@@ -170,3 +170,20 @@ def test_gate_holds_a_file_until_memory_is_released():
     waiter.join(timeout=2)
     assert started.is_set()
     assert gate.used_gb == 10.0
+
+
+def test_parse_refuses_an_integer_too_large_for_a_float(capsys):
+    assert batch_jobs.parse(10**400) == batch_jobs.AUTO
+    assert batch_jobs.parse("9" * 401) == batch_jobs.AUTO
+    assert "Invalid batch_jobs" in capsys.readouterr().out
+
+
+def test_gate_reads_empty_by_its_holders_despite_a_float_residue():
+    """Overlapping fractional needs leave 0.1 + 0.2 - 0.1 - 0.2 > 0; the last release resets it."""
+    gate = batch_jobs.MemoryGate(1.0)
+    gate.acquire(0.1)
+    gate.acquire(0.2)
+    gate.release(0.1)
+    gate.release(0.2)
+    assert (gate.holders, gate.used_gb) == (0, 0.0)
+    assert gate.fits(5.0)

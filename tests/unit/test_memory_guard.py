@@ -61,3 +61,15 @@ def test_a_stage_fails_the_file_in_a_batch_child(monkeypatch, tmp_path):
     monkeypatch.setenv(memory_guard.BATCH_CHILD_ENV, "1")
     with pytest.raises(MemoryError):
         impulse_repair.depop(wav, tmp_path)
+
+
+def test_cathars_quiet_window_search_fails_the_file_in_a_batch_child(monkeypatch, tmp_path):
+    """Solo, a failed search takes the print from the start; in a batch child the file fails instead."""
+    from modules import cathar
+
+    monkeypatch.setattr(cathar, "_read_mono_samples", lambda *_a: (_ for _ in ()).throw(MemoryError()))
+    monkeypatch.delenv(memory_guard.BATCH_CHILD_ENV, raising=False)
+    assert cathar._find_quiet_window(tmp_path / "a.wav", 0.75) == 0.0
+    monkeypatch.setenv(memory_guard.BATCH_CHILD_ENV, "1")
+    with pytest.raises(MemoryError):
+        cathar._find_quiet_window(tmp_path / "a.wav", 0.75)

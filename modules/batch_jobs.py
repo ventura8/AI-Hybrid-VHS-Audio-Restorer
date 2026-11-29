@@ -69,9 +69,10 @@ def _whole_number(raw_value):
         return None
     try:
         value = int(raw_value)
-    except (TypeError, ValueError):
+        exact = value == float(raw_value)
+    except (TypeError, ValueError, OverflowError):
         return None
-    return value if value == float(raw_value) else None
+    return value if exact else None
 
 
 def _rejected(raw_value):
@@ -170,27 +171,32 @@ class MemoryGate:
     """Holds a file back until its RAM need fits beside the files already running.
 
     A file that needs more than the whole budget still runs, alone: the gate admits anything
-    while nothing holds memory. Without a budget (RAM unknown) every file is admitted.
+    while no file holds memory. Without a budget (RAM unknown) every file is admitted. The gate
+    counts its holders and reads empty by that count, never by the balance: overlapping
+    fractional needs subtracted one by one can leave a float residue that would hold a file
+    larger than the budget back forever.
     """
 
     def __init__(self, budget_gb):
         import threading
 
-        self.budget_gb, self.used_gb = budget_gb, 0.0
+        self.budget_gb, self.used_gb, self.holders = budget_gb, 0.0, 0
         self._cond = threading.Condition()
 
     def fits(self, need_gb):
         """Whether a file needing `need_gb` may start now."""
-        return self.budget_gb is None or self.used_gb == 0.0 or self.used_gb + need_gb <= self.budget_gb
+        return self.budget_gb is None or self.holders == 0 or self.used_gb + need_gb <= self.budget_gb
 
     def acquire(self, need_gb):
         """Waits until `need_gb` fits, then holds it."""
         with self._cond:
             self._cond.wait_for(lambda: self.fits(need_gb))
             self.used_gb += need_gb
+            self.holders += 1
 
     def release(self, need_gb):
-        """Gives `need_gb` back and wakes the files waiting for it."""
+        """Gives `need_gb` back and wakes the files waiting for it; the last holder leaves the gate at 0."""
         with self._cond:
-            self.used_gb = max(self.used_gb - need_gb, 0.0)
+            self.holders -= 1
+            self.used_gb = max(self.used_gb - need_gb, 0.0) if self.holders else 0.0
             self._cond.notify_all()

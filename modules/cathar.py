@@ -388,6 +388,7 @@ def _find_quiet_window(wav_path, duration_s=0.75, mute_guard=False):
         mono, sr, source_start = _read_mono_samples(wav_path)
         return _quiet_start_s(mono, sr, source_start, int(duration_s * sr), mute_guard)
     except Exception as exc:
+        reraise_in_batch(exc)
         log_msg(f"    [Cathar] Quiet-window search failed ({exc}); the noise print is taken from the start.", level="WARNING")
         return 0.0
 
