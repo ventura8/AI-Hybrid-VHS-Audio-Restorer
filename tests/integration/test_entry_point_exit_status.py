@@ -134,7 +134,10 @@ def test_a_clean_batch_exits_zero():
 
 def test_the_parallel_batch_returns_its_failures(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    with patch.object(entry, "_restore_in_child", side_effect=lambda path, log_dir: 0 if path.name == "a.mp4" else 1):
+    with (
+        patch.object(entry, "_restore_in_child", side_effect=lambda path, log_dir, alone=False: 0 if path.name == "a.mp4" else 1),
+        patch.object(entry, "get_video_duration_sec", return_value=600.0),
+    ):
         assert entry._process_files([Path("a.mp4"), Path("b.mp4")], "GPU", jobs=2) == ["b.mp4"]
     capsys.readouterr()
 

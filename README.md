@@ -503,8 +503,12 @@ python restore_audio_hybrid.py "C:\Path\To\Video.mp4"
 Pass `--help` (or `-h`) to `start.sh`, `start.bat`, or
 `restore_audio_hybrid.py` to print usage and exit without processing.
 
-A folder of tapes goes faster with `batch_jobs` in `config.yaml`: that many
-files restore at once, each in its own interpreter with its own log under the
+A folder of tapes restores several files at once: `batch_jobs: auto` (the
+default in `config.yaml`) sizes the count to the mode and your machine's
+hardware (cores, RAM, GPU memory), starts each file only while its memory
+need fits, and restores a file that failed beside the others once more on its
+own (see `docs/configuration.md`, "Batches"); an integer caps the count. The
+files restore each in its own interpreter with its own log under the
 application's `logs/` folder (beside `session_log.txt`, never the folder you
 launch from), and every file's output is the same bytes as when it runs
 alone. The cathar engine is single-threaded, so this is the only way it uses

@@ -1,0 +1,196 @@
+"""How many files a batch restores at once, sized to this machine's hardware and each file's length.
+
+Every job is a child interpreter restoring one file, and its output is the same bytes as a solo
+run, so the job count changes only the time a folder takes and the memory it needs. The machine
+is read from its totals (physical cores, installed RAM under a container's limit, the GPU's
+memory), never from what is free at the moment: a batch started while another restoration runs
+read the RTX 5090 at 5.9 GB free one minute and 30 GB the next (2026-11-29).
+
+Per-job costs, measured on 2026-11-29 on seven `auto` jobs restoring 9-29 min tapes (RTX 5090,
+61.6 GB of RAM, sampled every 15 s): 3.7 GB of GPU memory each, and a host commit of 7 GB plus
+7.2 GB per hour of tape (8.1 GB at 8.9 min, 10.4 GB at 28.5 min). Eight such jobs committed
+more than the machine holds: six of eighteen tapes failed and one lost a stage. So:
+
+- the job count (`slots`) comes from the mode's own resource: cathar runs every stage
+  single-threaded, one physical core per file; the FFmpeg-only modes two cores per file; the
+  neural modes the GPU's memory over `NEURAL_VRAM_GB` (3.7 GB measured, 6 GB budgeted for the
+  inference peaks the 15 s samples miss; CUDA ran out at eight jobs), and one job on a machine
+  without a GPU, where one job's torch threads already fill the cores;
+- each file then starts only while its own RAM need (`file_ram_gb`, from its length) fits in
+  the host's budget beside the files already running (`restore_audio_hybrid`), so one 2 h tape
+  and three short ones may share a machine that could not hold four long ones.
+
+An integer `batch_jobs` caps the count instead of the cores or the GPU; the RAM admission
+still applies, since a count alone cannot know a folder's tape lengths.
+"""
+
+import os
+
+AUTO = "auto"
+MAX_JOBS = 16
+
+CPU_SERIAL_MODES = frozenset({"cathar", "cathar_vhs"})
+FFMPEG_MODES = frozenset({"vhs_native", "ffmpeg_native", "auto_vhs_native", "auto_ffmpeg_native", "arnndn_speech"})
+
+NEURAL_VRAM_GB = 6.0
+FFMPEG_CORES_PER_JOB = 2
+# The host commit per job: a base (interpreter, torch, the models' host side) plus the decoded
+# tape and its stage copies, which grow with length. Measured on the neural chain; the cathar and
+# FFmpeg chains hold the same float copies of the tape in their Python stages, without the models.
+NEURAL_BASE_RAM_GB = 7.0
+OTHER_BASE_RAM_GB = 3.0
+RAM_GB_PER_HOUR = 7.2
+RAM_MARGIN = 1.15
+# What the batch leaves to the system and other programs: a tenth of the RAM, at least 4 GB,
+# and 1.5 GB of the GPU for the desktop.
+RAM_RESERVE_SHARE, RAM_RESERVE_MIN_GB = 0.10, 4.0
+VRAM_RESERVE_GB = 1.5
+# Apple Silicon shares one memory between the GPU and the host: half of it goes to the models.
+MPS_GPU_SHARE = 0.5
+
+
+def parse(raw_value):
+    """`auto`, or the integer 1..MAX_JOBS the setting names; anything else is `auto` with a warning."""
+    if _means_auto(raw_value):
+        return AUTO
+    value = _whole_number(raw_value)
+    if value == 0:
+        return AUTO
+    return value if value is not None and 1 <= value <= MAX_JOBS else _rejected(raw_value)
+
+
+def _means_auto(raw_value):
+    return raw_value is None or (isinstance(raw_value, str) and raw_value.strip().lower() in (AUTO, ""))
+
+
+def _whole_number(raw_value):
+    """The integer the value spells exactly (3, 3.0, "3"), or None (True, 3.5, "three")."""
+    if isinstance(raw_value, bool):
+        return None
+    try:
+        value = int(raw_value)
+    except (TypeError, ValueError):
+        return None
+    return value if value == float(raw_value) else None
+
+
+def _rejected(raw_value):
+    print(f"[Warning] Invalid batch_jobs={raw_value!r}; expected 'auto' or 1..{MAX_JOBS}. Using 'auto'.")
+    return AUTO
+
+
+def mode_class(mode):
+    """`cpu` for cathar, `ffmpeg` for the FFmpeg-only modes, `neural` for every other mode."""
+    if mode in CPU_SERIAL_MODES:
+        return "cpu"
+    return "ffmpeg" if mode in FFMPEG_MODES else "neural"
+
+
+def physical_cores():
+    """The physical core count, the logical one when psutil cannot tell."""
+    try:
+        import psutil
+
+        cores = psutil.cpu_count(logical=False)
+    except (ImportError, OSError):
+        cores = None
+    return max(1, cores or os.cpu_count() or 1)
+
+
+def total_ram_gb():
+    """The installed RAM in GB, capped by a container's limit; None when unknown."""
+    from .denoise_chunking import cgroup_memory_gb
+
+    try:
+        import psutil
+
+        total = psutil.virtual_memory().total / 2**30
+    except (ImportError, OSError):
+        return None
+    limit = cgroup_memory_gb()
+    return total if limit is None else min(total, limit)
+
+
+def gpu_memory_gb(hardware):
+    """The GPU's memory in GB (`modules.hardware` reads the device's total), half of Apple's
+    unified memory, or 0 without a GPU."""
+    if hardware.IS_MPS:
+        return hardware.GPU_VRAM_GB * MPS_GPU_SHARE
+    if hardware.CUDA_DEVICE is None or str(hardware.CUDA_DEVICE) == "mps":
+        return 0.0
+    return float(hardware.GPU_VRAM_GB or 0.0)
+
+
+def machine():
+    """The hardware the batch is sized to."""
+    from . import hardware
+
+    return {"cores": physical_cores(), "ram_gb": total_ram_gb(), "vram_gb": gpu_memory_gb(hardware)}
+
+
+def ram_budget_gb(host):
+    """The RAM the batch's jobs may hold together; None when the RAM is unknown (no admission)."""
+    total = host["ram_gb"]
+    if total is None:
+        return None
+    return max(total - max(RAM_RESERVE_MIN_GB, total * RAM_RESERVE_SHARE), 1.0)
+
+
+def file_ram_gb(mode, seconds):
+    """The host memory one file of `seconds` needs in `mode`, with the margin."""
+    base = NEURAL_BASE_RAM_GB if mode_class(mode) == "neural" else OTHER_BASE_RAM_GB
+    return (base + RAM_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600) * RAM_MARGIN
+
+
+def slots(mode, host):
+    """The jobs the mode's own resource allows on `host`: cores for cathar and FFmpeg, GPU memory
+    for the neural modes (1 without a GPU)."""
+    kind = mode_class(mode)
+    if kind == "cpu":
+        return host["cores"]
+    if kind == "ffmpeg":
+        return host["cores"] // FFMPEG_CORES_PER_JOB
+    return int(max(host["vram_gb"] - VRAM_RESERVE_GB, 0.0) // NEURAL_VRAM_GB)
+
+
+def job_count(setting, mode, file_count, host):
+    """The parallel jobs for `file_count` files: `auto` from `slots`, an integer as given; at
+    least 1, at most the files and MAX_JOBS."""
+    count = slots(mode, host) if setting == AUTO else setting
+    return max(1, min(count, file_count, MAX_JOBS))
+
+
+def describe(host):
+    """One line naming the hardware read."""
+    ram = "unknown" if host["ram_gb"] is None else f"{host['ram_gb']:.0f} GB"
+    return f"{host['cores']} physical cores, {ram} RAM, {host['vram_gb']:.0f} GB GPU memory"
+
+
+class MemoryGate:
+    """Holds a file back until its RAM need fits beside the files already running.
+
+    A file that needs more than the whole budget still runs, alone: the gate admits anything
+    while nothing holds memory. Without a budget (RAM unknown) every file is admitted.
+    """
+
+    def __init__(self, budget_gb):
+        import threading
+
+        self.budget_gb, self.used_gb = budget_gb, 0.0
+        self._cond = threading.Condition()
+
+    def fits(self, need_gb):
+        """Whether a file needing `need_gb` may start now."""
+        return self.budget_gb is None or self.used_gb == 0.0 or self.used_gb + need_gb <= self.budget_gb
+
+    def acquire(self, need_gb):
+        """Waits until `need_gb` fits, then holds it."""
+        with self._cond:
+            self._cond.wait_for(lambda: self.fits(need_gb))
+            self.used_gb += need_gb
+
+    def release(self, need_gb):
+        """Gives `need_gb` back and wakes the files waiting for it."""
+        with self._cond:
+            self.used_gb = max(self.used_gb - need_gb, 0.0)
+            self._cond.notify_all()

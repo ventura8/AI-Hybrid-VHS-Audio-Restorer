@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  POETRY_VERSION: "2.5.1"
+  POETRY_VERSION: "2.5.2"
 
 jobs:
   validation:
@@ -173,8 +173,8 @@ jobs:
         run: echo "version=$(poetry version -s)" >> "$GITHUB_OUTPUT"
       - name: SonarQube Cloud Scan
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-        # SonarSource/sonarqube-scan-action@v8.4.0
-        uses: SonarSource/sonarqube-scan-action@4d1dc0c91ee400dcf8a6dddf2f705ac36542e304
+        # SonarSource/sonarqube-scan-action@v8.5.1
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
         with:
           # The project's new-code definition is "previous version": the version is the app's.
           args: -Dsonar.projectVersion=${{ steps.sonar_version.outputs.version }}

@@ -4,6 +4,8 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from . import batch_jobs as _batch_jobs
+
 try:
     import yaml
 except ImportError:
@@ -109,13 +111,6 @@ _NUMERIC_CONFIG_FIELDS = (
     ("enhance_nfe", int, MAX_ENHANCE_NFE, 1, MAX_ENHANCE_NFE),
     ("enhance_tau", float, 0.3, 0.0),
     ("dtw_resolution", int, 40, 1),
-    # Files restored at once in a batch. cathar.exe is single-threaded on every stage
-    # (CPU time equals wall time; RAYON_NUM_THREADS changes nothing) and a file's
-    # stages run in sequence, so the only way onto the other cores is more files at a
-    # time, each in its own interpreter with its own work directory: every file's
-    # output is the same bytes as when it runs alone. Neural modes hold their models on
-    # the GPU per job, so raise this with the GPU memory in mind.
-    ("batch_jobs", int, 1, 1, 16),
     # The mux's EBU R128 loudness range target. ffmpeg's loudnorm runs in linear mode only while
     # the measured LRA is at or under the target; a denoised interview whose pauses fell silent
     # measures well above 11 LU, so the filter falls back to dynamic mode and rides the gain
@@ -1248,7 +1243,9 @@ LOG_FILE = APP_DIR / "session_log.txt"
 
 EXTS = set(CONFIG["extensions"])
 KEEP_INPUT_FILES = os.environ.get("AI_RESTORE_TEST_MODE") == "1"
-BATCH_JOBS = int(CONFIG.get("batch_jobs", 1))
+# Files restored at once in a batch: "auto" (the default) sizes it per run to the mode and the machine
+# (modules/batch_jobs.py), an integer 1..16 pins it. Every file's output is the same bytes either way.
+BATCH_JOBS = _batch_jobs.parse(CONFIG.get("batch_jobs", _batch_jobs.AUTO))
 
 # Audio mix levels
 VOCAL_MIX_VOL = float(CONFIG["vocal_mix_volume"])

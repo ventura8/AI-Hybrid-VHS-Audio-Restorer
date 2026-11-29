@@ -38,6 +38,7 @@ except ImportError:
     sf = None
 
 from .hygiene import atomic_target
+from .memory_guard import reraise_in_batch
 from .utils import log_msg
 
 CHUNK_SECONDS = 60.0
@@ -106,6 +107,7 @@ def _load():
         model, state, _ = init_df(log_level="ERROR")
         _MODEL["model"] = (model, state, enhance, torch, torchaudio)
     except STAGE_FAILURES as exc:
+        reraise_in_batch(exc)
         log_msg(f"    [DeepFilterNet] Unavailable ({type(exc).__name__}: {str(exc)[:80]}); falling back.")
         _MODEL["model"] = None
     return _MODEL["model"]
@@ -203,6 +205,7 @@ def denoise_or(input_wav, output_dir, wanted, fallback):
         try:
             produced = denoise(input_wav, output_dir)
         except STAGE_FAILURES as exc:
+            reraise_in_batch(exc)
             log_msg(f"    [DeepFilterNet] Failed ({type(exc).__name__}: {str(exc)[:80]}); falling back.")
             # The stage streams into its output as it goes, so a failure part-way leaves a
             # file that reads as valid audio; it must not survive to be picked up later. A

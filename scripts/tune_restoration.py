@@ -275,6 +275,8 @@ def known_config_fields():
     fields["crt_detect_mode"] = (set(config_mod.VALID_CRT_DETECT_MODES), None, None)
     fields["scanner_mains_vote"] = (set(config_mod.VALID_SCANNER_MAINS_VOTES), None, None)
     fields["apl_neural_model"] = (str, None, None)
+    # `auto` or 1..16 (modules/batch_jobs.py); a tuning run pins 1 so each candidate renders alone.
+    fields["batch_jobs"] = (int, 1, config_mod._batch_jobs.MAX_JOBS)
     return fields
 
 

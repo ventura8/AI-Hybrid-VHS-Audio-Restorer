@@ -1269,3 +1269,14 @@ audio alignment, or FFmpeg multiplexing.
   was 39 % of the chain, spike repair 25 %, ffmpeg's two-pass loudness 17 %.
   Nothing in a stage can be split without changing bits, so the lever is
   `batch_jobs`: files at once, each in a child interpreter, outputs unchanged.
+  `auto` (the default since v1.4.3, `modules/batch_jobs.py`) reads the
+  hardware's totals, never free memory (a running restoration skews it):
+  cathar one job per physical core, the FFmpeg modes one per two cores, the
+  neural modes one per 6 GB of GPU memory (1 without a GPU). Each file starts
+  only while its RAM need (measured 2026-11-29: 7 GB + 7.2 GB per hour of tape
+  per neural job, 3.7 GB of GPU memory) fits under the RAM less a tenth; a
+  failed file is retried alone. Batch children fail on out-of-memory instead
+  of skipping a stage (`modules/memory_guard.py`, `reraise_in_batch` in every
+  stage's except block): fixed `batch_jobs: 8` on 61.6 GB failed six of 18
+  tapes and silently degraded one. Any new stage that skips on failure calls
+  `reraise_in_batch(exc)` first.

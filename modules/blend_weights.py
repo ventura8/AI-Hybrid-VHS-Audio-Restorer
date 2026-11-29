@@ -44,6 +44,7 @@ except ImportError:
     sf = None
 
 from .hygiene import atomic_target
+from .memory_guard import reraise_in_batch
 from .utils import log_msg
 
 # The analysis window the weights were fitted with. Changing it invalidates the model,
@@ -462,8 +463,10 @@ def _blend_files(original_wav, denoised_wav, target, model):
         with sf.SoundFile(str(original_wav)) as original, sf.SoundFile(str(denoised_wav)) as denoised:
             return _blend_open(original, denoised, target, model) or denoised_wav
     except (OSError, RuntimeError) as exc:
+        reraise_in_batch(exc)
         log_msg(f"    [Blend] Skipped, audio unreadable: {exc}", level="WARNING")
-    except MemoryError:
+    except MemoryError as exc:
+        reraise_in_batch(exc)
         log_msg("    [Blend] Skipped, out of memory.", level="WARNING")
     return denoised_wav
 

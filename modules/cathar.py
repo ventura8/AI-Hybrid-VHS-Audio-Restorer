@@ -93,6 +93,7 @@ from .config import (
     CATHAR_SPLIT_BAND_HZ,
     NOTCH_FREQ,
 )
+from .memory_guard import reraise_in_batch
 from .stage_names import stage_output
 from .tonal_persistence import material_is_music
 from .utils import CATHAR_BIN, FFMPEG_BIN, is_valid_audio, log_msg, run_command_with_progress
@@ -560,6 +561,7 @@ def _cathar_noiseprint_step(input_wav, output_dir, duration_s=CATHAR_NOISEPRINT_
     try:
         return _learn_noiseprint(_noiseprint_extractor(stitched, mute_guard), input_wav, slice_wav, duration_s, output_json)
     except Exception as exc:
+        reraise_in_batch(exc)
         log_msg(f"    [Cathar] Noiseprint extraction bypassed: {exc}", level="WARNING")
         return None
     finally:

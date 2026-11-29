@@ -6,8 +6,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from modules import batch_jobs
 from modules.config import APP_DIR, BATCH_JOBS, PROCESS_MODE
-from modules.processing import process_hybrid_audio
+from modules.memory_guard import BATCH_CHILD_ENV
+from modules.processing import get_video_duration_sec, process_hybrid_audio
 from modules.ui import _get_input_files, _show_banner, run_init_sequence, stdin_is_console
 from modules.utils import check_dependencies, one_line, open_private_log
 
@@ -133,14 +135,26 @@ def _report_failures(failed, total):
 
 
 def _process_files(files, gpu_name, jobs=None):
-    """The batch: `batch_jobs` files at a time in child interpreters, or one after another in this one.
+    """The batch: several files at a time in child interpreters, or one after another in this one.
 
-    Returns the names of the files that failed or were skipped.
+    `batch_jobs` (`auto`, or an integer that caps it) sets how many run at once on this machine
+    (`modules/batch_jobs.py`). Returns the names of the files that failed or were skipped.
     """
-    jobs = BATCH_JOBS if jobs is None else jobs
-    if jobs > 1 and len(files) > 1:
-        return _run_parallel_batch(files, jobs)
+    if len(files) > 1:
+        host = batch_jobs.machine()
+        count = _batch_job_count(len(files), host, jobs)
+        if count > 1:
+            return _run_parallel_batch(files, count, host)
     return _report_failures(_restore_in_this_process(files, gpu_name), len(files))
+
+
+def _batch_job_count(file_count, host, setting=None):
+    """The job count for this batch on `host`, said on the console with the hardware behind it."""
+    setting = BATCH_JOBS if setting is None else setting
+    count = batch_jobs.job_count(setting, PROCESS_MODE, file_count, host)
+    origin = "auto" if setting == batch_jobs.AUTO else f"capped at {setting}"
+    print(f"[System] batch_jobs {origin}: up to {count} at a time for {PROCESS_MODE} ({batch_jobs.describe(host)})")
+    return count
 
 
 def _restore_in_this_process(files, gpu_name):
@@ -160,43 +174,80 @@ def _batch_log_dir():
 _UNSAFE_NAME = str.maketrans(dict.fromkeys('<>:"/\\|?*', "_"))
 
 
-def batch_log_path(log_dir, video_path):
-    """`<log_dir>/<stem>.log`, the stem on one line and valid on every platform: a line break in a file's name never
-    reaches a log's name, and no character in it can name a folder."""
-    return Path(log_dir) / f"{one_line(video_path.stem).translate(_UNSAFE_NAME)}.log"
+def batch_log_path(log_dir, video_path, suffix=""):
+    """`<log_dir>/<stem><suffix>.log`, the stem on one line and valid on every platform: a line break in a file's name
+    never reaches a log's name, and no character in it can name a folder."""
+    return Path(log_dir) / f"{one_line(video_path.stem).translate(_UNSAFE_NAME)}{suffix}.log"
 
 
-def _run_parallel_batch(files, jobs):
-    """Restores `files` `jobs` at a time, each in its own interpreter with its own log beside the application.
+def _run_parallel_batch(files, jobs, host=None):
+    """Restores `files` up to `jobs` at a time, each in its own interpreter with its own log beside the application.
 
     A child is this same entry point on one file, so every file keeps the exact output of a
-    solo run (its own work directory, its own scanner profile); the parent only reports. A
-    symlinked log folder stops the batch before anything runs.
+    solo run (its own work directory, its own scanner profile); the parent only reports. Files
+    start longest first, each only while its RAM need fits beside the running ones; a file that
+    fails is restored once more on its own, so a failure the other jobs caused (memory) does not
+    stand. A symlinked log folder stops the batch before anything runs.
     """
     try:
         log_dir = _batch_log_dir()
     except OSError as exc:
         print(f"[System] {exc}; nothing was restored.")
         return _report_failures([path.name for path in files], len(files))
-    print(f"[System] {len(files)} files, {jobs} at a time; per-file logs under {log_dir}")
+    print(f"[System] {len(files)} files, up to {jobs} at a time; per-file logs under {log_dir}")
+    codes = _run_admitted(files, jobs, host, log_dir)
+    failed = [path for path in files if codes[path] != 0]
+    return _report_failures(_retry_alone(failed, log_dir), len(files))
+
+
+def _run_admitted(files, jobs, host, log_dir):
+    """Every file through a child, longest first, each once its RAM need fits; returns {path: exit code}."""
+    host = batch_jobs.machine() if host is None else host
+    needs = {path: batch_jobs.file_ram_gb(PROCESS_MODE, get_video_duration_sec(path)) for path in files}
+    gate = batch_jobs.MemoryGate(batch_jobs.ram_budget_gb(host))
+    order = sorted(files, key=needs.get, reverse=True)
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        results = list(pool.map(lambda path: _restore_in_child(path, log_dir), files))
-    failed = [path.name for path, code in zip(files, results) if code != 0]
-    return _report_failures(failed, len(files))
+        return dict(zip(order, pool.map(lambda path: _admitted_child(path, needs[path], gate, log_dir), order)))
 
 
-def _restore_in_child(video_path, log_dir):
-    """One file through a child interpreter, its stdout in a log opened refusing a symlink; returns its exit code."""
-    log_path, name = batch_log_path(log_dir, video_path), one_line(video_path.name)
+def _admitted_child(video_path, need_gb, gate, log_dir):
+    """One file through a child once its RAM need fits; returns the child's exit code."""
+    gate.acquire(need_gb)
+    try:
+        return _restore_in_child(video_path, log_dir)
+    finally:
+        gate.release(need_gb)
+
+
+def _retry_alone(failed, log_dir):
+    """Restores each failed file once more, one at a time with the machine to itself; returns the names still failing."""
+    if failed:
+        print(f"[System] {len(failed)} files failed beside the other jobs; restoring each again on its own.")
+    return [path.name for path in failed if _restore_in_child(path, log_dir, alone=True) != 0]
+
+
+def _restore_in_child(video_path, log_dir, alone=False):
+    """One file through a child interpreter, its stdout in a log opened refusing a symlink; returns its exit code.
+
+    Beside other jobs the child is marked a batch child, where running out of memory fails the
+    file instead of skipping a stage (`modules/memory_guard.py`); `alone` runs it as a solo run,
+    with its log as `<stem>.retry.log`.
+    """
+    log_path, name = batch_log_path(log_dir, video_path, ".retry" if alone else ""), one_line(video_path.name)
     started = time.time()
-    print(f"[Batch] start  {name}")
+    print(f"[Batch] {'retry' if alone else 'start'}  {name}")
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    if alone:
+        env.pop(BATCH_CHILD_ENV, None)
+    else:
+        env[BATCH_CHILD_ENV] = "1"
     with open_private_log(log_path, truncate=True) as log:
         completed = subprocess.run(
             [sys.executable, str(Path(__file__).resolve()), str(video_path)],
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
-            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            env=env,
             check=False,
         )
     state = "done  " if completed.returncode == 0 else f"FAILED ({completed.returncode})"

@@ -66,6 +66,7 @@ import numpy as np
 import soundfile as sf
 
 from .hygiene import atomic_target
+from .memory_guard import reraise_in_batch
 from .noiseprint_guard import NOISEPRINT_DIGITAL_FLOOR_DBFS, NOISEPRINT_MUTE_HELD_SHARE
 from .utils import log_msg
 
@@ -206,6 +207,7 @@ def quantile_print(wav_path, output_dir, fallback=FALLBACK):
             return None
         write_print(magnitudes, out_path)
     except (OSError, RuntimeError, ValueError) as exc:
+        reraise_in_batch(exc)
         log_msg(f"{LOG_PREFIX} could not be learned ({exc}); {fallback}", level="WARNING")
         return None
     seconds = SMOOTH_FRAMES * HOP / sf.info(str(wav_path)).samplerate
