@@ -67,6 +67,16 @@ alignment:
   samples (4.97 ms at 44.1 kHz) until `mux_limiter_latency_compensation`
   is signed off. A failed or skipped file makes the app exit 1, and no
   prompt waits on a stdin that is not a console.
+- **Batches**: `batch_jobs: auto` (the default since v1.4.3; the user,
+  2026-11-29: "batch mode should be auto, and corresponding with the users
+  hardware") sizes the parallel files to the machine's totals, never its
+  free memory, and starts each file only while its RAM need, which grows
+  with the tape's length, fits (`modules/batch_jobs.py`). A file that fails
+  beside the others is restored once more alone. In a batch child an
+  out-of-memory error fails the file instead of skipping a stage: every
+  stage that skips on failure calls `memory_guard.reraise_in_batch(exc)`
+  first. Fixed `batch_jobs: 8` on a 61.6 GB machine failed six of 18 tapes
+  and silently degraded one (`docs/configuration.md`, "Batches").
 
 ______________________________________________________________________
 
@@ -627,7 +637,7 @@ ______________________________________________________________________
     (`poetry install --with dev`).
 - **CUDA Runtime Stack**: Preserve NVIDIA CUDA 13.2 runtime stack compatibility.
 - **Locking**: lock with the repository's Poetry
-  (`.venv/bin/python -m poetry lock`, 2.5.1 like CI and the installers); it
+  (`.venv/bin/python -m poetry lock`, 2.5.2 like CI and the installers); it
   takes seconds. The torch, torchvision, torchaudio, audio-separator and
   onnxruntime pairs keep exactly complementary `sys_platform` markers, and the
   `nvidia-cublas` / `nvidia-cuda-nvrtc` pins follow torch's cuda-toolkit: a

@@ -51,6 +51,7 @@ except ImportError:
 
 from .config import APL_SURGICAL_RING_GUARD
 from .hygiene import atomic_target
+from .memory_guard import reraise_in_batch
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
 
@@ -150,6 +151,7 @@ def apply_when_enabled(source_wav, filtered_wav, enabled=None):
     try:
         produced, capped, frames = guard(source_wav, filtered_wav, target)
     except STAGE_FAILURES as exc:
+        reraise_in_batch(exc)
         log_msg(f"    [Surgical Pre-Denoise DSP] Ring guard skipped: {exc}", level="WARNING")
         return filtered_wav
     log_msg(

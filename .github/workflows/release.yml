@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 env:
-  POETRY_VERSION: "2.5.1"
+  POETRY_VERSION: "2.5.2"
 
 jobs:
   validate:
@@ -252,7 +252,10 @@ jobs:
           cd /Applications/AI-Hybrid-VHS-Audio-Restorer.app/Contents/Resources
           ./install_dependencies.sh
           if [ "${{ matrix.platform }}" = "macos-arm64" ]; then
-            ./.venv/bin/python -c 'import torch; assert torch.backends.mps.is_available(), "PyTorch MPS is unavailable"'
+            # The installer controls whether the wheel carries MPS (is_built); whether the device runs it
+            # (is_available) is the hardware's: GitHub's arm64 runners are VMs whose paravirtual GPU lacks
+            # Metal 2.0, and torch 2.15 skips such a device, which failed the v1.4.2 release run.
+            ./.venv/bin/python -c 'import torch; assert torch.backends.mps.is_built(), "PyTorch was built without MPS"; print("MPS available on this runner:", torch.backends.mps.is_available())'
           fi
           AI_RESTORE_DATA_ROOTS=/Applications/AI-Hybrid-VHS-Audio-Restorer.app/Contents/Resources python3 "$GITHUB_WORKSPACE/scripts/test_installed_executable.py" ai-hybrid-vhs-audio-restorer --config-dir /Applications/AI-Hybrid-VHS-Audio-Restorer.app/Contents/Resources
 
@@ -338,8 +341,8 @@ jobs:
 
       - name: Create GitHub Release (authored notes)
         if: steps.notes.outputs.use_body == 'true'
-        # softprops/action-gh-release@v3.0.3
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64
+        # softprops/action-gh-release@v3.0.4
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3
         with:
           tag_name: ${{ env.TAG }}
           name: ${{ env.TAG }}
@@ -350,8 +353,8 @@ jobs:
 
       - name: Create GitHub Release (generated fallback notes)
         if: steps.notes.outputs.use_body == 'false'
-        # softprops/action-gh-release@v3.0.3
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64
+        # softprops/action-gh-release@v3.0.4
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3
         with:
           tag_name: ${{ env.TAG }}
           name: ${{ env.TAG }}

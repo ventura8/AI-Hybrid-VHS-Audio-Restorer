@@ -70,6 +70,7 @@ from .config import (
     LINEAR_AIR_GAIN_DB,
     LINEAR_AIR_GATE,
 )
+from .memory_guard import reraise_in_batch
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
 
@@ -142,6 +143,7 @@ def decide(source_wav, restored_wav):
     try:
         reading = hiss_floor.read(source_wav, restored_wav)
     except STAGE_FAILURES as exc:
+        reraise_in_batch(exc)
         reading = {"reason": f"failed: {exc}"}
     shut = _shut_because(reading)
     why = shut or "hiss-dominated source with a residual under the programme"

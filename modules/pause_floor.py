@@ -77,6 +77,7 @@ from .config import (
 )
 from .hygiene import atomic_target
 from .impulse_repair import _spans
+from .memory_guard import reraise_in_batch
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
 
@@ -721,6 +722,7 @@ def apply_when_needed(reference_wav, restored_wav, audio_dir, strategy=None, sup
     try:
         return keep_floor(reference_wav, restored_wav, audio_dir, profile)
     except STAGE_FAILURES as exc:
+        reraise_in_batch(exc)
         log_msg(f"    [Pause Floor] Skipped after failure: {exc}")
         event_log.write_skip(STAGE, restored_wav, f"failed: {exc}", **_thresholds(profile))
         return restored_wav

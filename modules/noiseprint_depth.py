@@ -51,6 +51,7 @@ import numpy as np
 import soundfile as sf
 
 from . import noiseprint_quantile
+from .memory_guard import reraise_in_batch
 from .utils import log_msg
 
 # The loud frames: the p90 of the mono mix's frame RMS over 1024-sample frames.
@@ -163,6 +164,7 @@ def guard_print(np_path, wav_path, pick, min_depth_db, action):
         windows = pick()
         depth, loud_db, probe_db = print_depth_db(wav_path, windows)
     except (OSError, RuntimeError, ValueError) as exc:
+        reraise_in_batch(exc)
         log_msg(f"{LOG_PREFIX} could not measure the print's depth ({exc}); the learned print is kept", level="WARNING")
         return np_path
     reading = f"the print's {len(windows[0])} window(s) sit {depth:.1f} dB under the loud frames ({probe_db:.1f} / {loud_db:.1f} dBFS)"

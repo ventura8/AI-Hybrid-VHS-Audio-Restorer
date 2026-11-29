@@ -38,6 +38,7 @@ from .config import (
 )
 from .filters import _read_audio_for_analysis, estimate_snr_margin_db
 from .lean_spectra import stft_band
+from .memory_guard import reraise_in_batch
 from .stage_names import stage_output
 from .utils import log_msg
 
@@ -329,6 +330,7 @@ def apply_when_needed(source_wav, audio_dir, total_duration=None):
     try:
         subtracted = _subtract(source_wav, output_dir, total_duration)
     except (OSError, RuntimeError) as exc:
+        reraise_in_batch(exc)
         log_msg(f"    [Spectral Denoise] Skipped after failure: {exc}", level="WARNING")
         return source_wav
     if subtracted is None:
@@ -457,5 +459,6 @@ def apply_tonal_cleanup(source_wav, audio_dir, strategy=None, total_duration=Non
     try:
         return _run_tonal_stages(source_wav, output_dir, targets, total_duration)
     except (OSError, RuntimeError) as exc:
+        reraise_in_batch(exc)
         log_msg(f"    [Tonal Cleanup] Skipped after failure: {exc}", level="WARNING")
         return source_wav

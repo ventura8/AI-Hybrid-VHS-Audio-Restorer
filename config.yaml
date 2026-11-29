@@ -205,15 +205,20 @@ sync_dtw_enable: true
 # ------------------------------------------------------------------------------
 process_mode: "auto"
 enable_multipass: true
-# Files restored at the same time when a folder or several files are given. cathar is
-# single-threaded and its stages run one after another (measured on a 134 s tape: the
-# SBR enhance stage 12 s of CPU for 12 s of wall, the same with RAYON_NUM_THREADS set),
-# so more cores only help through more files at once; each file runs in its own
-# interpreter with its own work directory and its output is bit-identical to a solo
-# run. 1 keeps the sequential batch. Neural modes load their models once per job
-# (about 6 GB of GPU memory each for auto_pure_linear): 8 suits cathar on a 32-core
-# machine; use 2-4 for the neural modes.
-batch_jobs: 8
+# Files restored at the same time when a folder or several files are given. Each file runs
+# in its own interpreter with its own work directory, and its output is bit-identical to a
+# solo run, so this changes only the time a folder takes and the memory it needs.
+#   - "auto" (default): sized to this machine's hardware (modules/batch_jobs.py): cathar one
+#     file per physical core (it is single-threaded), the FFmpeg-only modes one per two cores,
+#     the neural modes (auto, auto_pure_linear, hybrid, ...) one per 6 GB of GPU memory and
+#     one at a time without a GPU. The console names the count and the hardware read.
+#   - 1..16: at most that many files at once.
+# Either way a file starts only while its RAM need fits beside the running ones (measured
+# 2026-11-29: 7 GB + 7.2 GB per hour of tape per neural file, under the installed RAM less
+# a tenth), longest tape first, and a file that fails beside the others is restored once
+# more on its own. 8 fixed jobs on a 61.6 GB machine had failed six of 18 tapes and
+# degraded one.
+batch_jobs: auto
 
 # ------------------------------------------------------------------------------
 # Native FFmpeg Filter Settings (for 'vhs_native' mode; 'ffmpeg_native' alias)

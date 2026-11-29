@@ -25,6 +25,7 @@ import scipy.signal
 
 from . import hum_cancel
 from .config import APL_ENABLE_TONE_CANCEL, APL_HUM_MAX_HARMONICS
+from .memory_guard import reraise_in_batch
 from .spectral_denoise import MAINS_DETECT_MIN_SAMPLES, _scannable_mono, detect_mains_hz
 from .stage_names import stage_output
 from .utils import log_msg
@@ -171,6 +172,7 @@ def _cancelled(source_wav, audio_dir, lines):
     try:
         produced = cancel_tones(source_wav, stage_output(output_dir, "tonecancel", source_wav), lines)
     except STAGE_FAILURES as exc:
+        reraise_in_batch(exc)
         log_msg(f"    [Tone Cancel] Skipped after failure: {exc}", level="WARNING")
         return None
     if produced is None:

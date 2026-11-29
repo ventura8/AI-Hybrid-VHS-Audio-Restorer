@@ -148,6 +148,11 @@ def get_audio_duration_sec(wav_path):
         return None
 
 
+# A container's duration is read from its header; a probe that hangs (a stalled network share) is
+# abandoned as an unknown duration rather than holding the batch's scheduler.
+DURATION_PROBE_TIMEOUT_S = 60
+
+
 def get_video_duration_sec(video_path):  # pragma: no cover
     """Probes container metadata using ffprobe to obtain video duration in seconds."""
     try:
@@ -161,7 +166,7 @@ def get_video_duration_sec(video_path):  # pragma: no cover
             "default=noprint_wrappers=1:nokey=1",
             str(video_path),
         ]
-        val = subprocess.check_output(cmd).decode("utf-8", "replace").strip()
+        val = subprocess.check_output(cmd, timeout=DURATION_PROBE_TIMEOUT_S).decode("utf-8", "replace").strip()
         return float(val)
     except Exception:  # pragma: no cover
         return None

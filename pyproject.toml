@@ -4,7 +4,7 @@ build-backend = "poetry.core.masonry.api"
 
 [project]
 name = "ai-hybrid-vhs-audio-restorer"
-version = "1.4.2"
+version = "1.4.3"
 description = "Hybrid AI VHS audio restoration pipeline"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -16,10 +16,14 @@ package-mode = false
 
 [tool.poetry.dependencies]
 python = ">=3.12,<3.13"
-numpy = "^2.5.4"
+numpy = "^2.5.5"
 scipy = "^1.18.1"
 soundfile = "^0.14.0"
-pyyaml = "^6.0.3"
+pyyaml = "^6.0.4"
+# psutil: physical cores and installed RAM for `batch_jobs: auto` (modules/batch_jobs.py) and the
+# neural chunk size (modules/denoise_chunking.py). It used to arrive only through accelerate in the
+# ml group, so an install without ml (Intel Macs) read logical cores and no RAM: no memory admission.
+psutil = "^7.2.2"
 tqdm = "^4.70.1"
 pyloudnorm = "^0.2.0"
 
@@ -69,8 +73,8 @@ audio-separator = [
   ], markers = "sys_platform == 'linux' or sys_platform == 'win32'" },
   { version = "^0.48.0", markers = "sys_platform != 'linux' and sys_platform != 'win32'" },
 ]
-onnxruntime-gpu = { version = "~1.31.1", markers = "sys_platform == 'linux' or sys_platform == 'win32'" }
-onnxruntime = { version = "^1.31.1", markers = "sys_platform != 'linux' and sys_platform != 'win32'" }
+onnxruntime-gpu = { version = "~1.32.0", markers = "sys_platform == 'linux' or sys_platform == 'win32'" }
+onnxruntime = { version = "^1.32.0", markers = "sys_platform != 'linux' and sys_platform != 'win32'" }
 # torch's cuda-toolkit pins these two behind its cublas/nvrtc extras only, while
 # nvidia-cudnn-cu13 and nvidia-cublas ask for them unpinned: left alone, the solver's
 # leftover branch takes the newest release and the lock carries two of each on Linux.
@@ -81,7 +85,7 @@ onnxruntime = { version = "^1.31.1", markers = "sys_platform != 'linux' and sys_
 # phantom entries in the lock.
 nvidia-cublas = { version = "13.4.1.3", markers = "platform_system == 'Linux'" }
 nvidia-cuda-nvrtc = { version = "13.2.86", markers = "platform_system == 'Linux'" }
-librosa = "^1.0.0"
+librosa = "^1.0.1"
 # Output-quality harness (scripts/restoration_quality): ASR consistency and the Audiobox
 # Aesthetics predictor. Weights are fetched by scripts/download_quality_models.py.
 jiwer = "^4.0.0"
@@ -95,44 +99,44 @@ audiobox-aesthetics = "^0.0.4"
 zimtohrli = { version = "0.2.1.post1", markers = "platform_machine == 'x86_64' or platform_machine == 'AMD64'" }
 # silero-vad (the pause VAD, approved 2026-10-08): the base install needs only torch and
 # packaging. Never an extra: [all] and [onnx-cpu] pull plain onnxruntime beside onnxruntime-gpu.
-silero-vad = "^6.2.3"
+silero-vad = "^6.3"
 # Declared explicitly because audio-separator imports it without declaring it, and
 # librosa 1.0 dropped the transitive dependency that used to supply it. Without this the
 # next lock regeneration silently removes audioread and every UVR-based mode dies on
 # "audio-separator is required for stem separation/denoising".
 audioread = "^3.1.0"
 fastdtw = "^0.3.4"
-transformers = "^5.22.1"
-accelerate = "^1.15.0"
+transformers = "^5.24.1"
+accelerate = "^1.16.0"
 omegaconf = "^2.4.0"
 rich = "^15.0.0"
-loguru = "^0.7.3"
-pandas = "^3.1.0"
+loguru = "^0.8.0"
+pandas = "^3.1.1"
 matplotlib = "^3.11.2"
 tabulate = "^0.10.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^9.2.0"
 pytest-cov = "^7.1.0"
-coverage = "^7.17.0"
+coverage = "^7.17.5"
 flake8 = "^7.5.0"
-ruff = "^0.17.3"
-pylint = "^4.1.3"
+ruff = "^0.17.6"
+pylint = "^4.1.4"
 radon = "^6.0.1"
 mypy = "^2.4.1"
 mdformat = "^1.0.0"
-pymarkdownlnt = "^0.9.41"
+pymarkdownlnt = "^0.9.42"
 isort = "^9.0.2"
 black = "^26.10.1"
 taplo = "^0.9.3"
 bandit = "^1.9.4"
 pip-audit = "^2.10.1"
 genbadge = "^1.1.3"
-pip = ">=26.2.2"
+pip = ">=26.3"
 mdformat-frontmatter = "^2.2.0"
 # optuna: the ear v3 settings search baseline (approved 2026-10-08). Never an extra: [document] and
 # [optional] pull torch from PyPI beside the cu132 build.
-optuna = "^5.0.0"
+optuna = "^5.1.0"
 
 [[tool.poetry.source]]
 name = "pytorch-cu132"

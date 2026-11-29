@@ -2455,8 +2455,9 @@ them. See `docs/validation.md`, "Output validation harness".
 
 ## Batches
 
-`batch_jobs` (1 when unset; the bundled `config.yaml` sets 8) is how many
-files restore at the same time when a folder or several files are given.
+`batch_jobs` (`auto` when unset and in the bundled `config.yaml`; an
+integer 1-16 pins it) is how many files restore at the same time when a
+folder or several files are given.
 Each file runs in a child interpreter on its own, with its own work
 directory and a log under `logs/<name>.log` in the
 application's folder, beside `session_log.txt` and never in the launch
@@ -2475,6 +2476,49 @@ and its stages run one after another, so parallel files are the only way it
 uses more cores: four jobs restore a folder of four tapes in the time of the
 longest one. Neural modes load their models once per job; count about 6 GB of
 GPU memory per `auto_pure_linear` job.
+
+`auto` (since v1.4.3, `modules/batch_jobs.py`) sizes the count to the
+machine's hardware, read from its totals: physical cores, installed RAM
+(under a container's limit) and the GPU's memory. It never reads what is free
+at the moment: on 2026-11-29 the RTX 5090 read 5.9 GB free one minute and 30
+GB the next while another restoration ran. The console names the count and
+the hardware behind it.
+
+| Class | Jobs | Host RAM per file |
+| --- | --- | --- |
+| cathar | 1 per physical core | 3 GB + 7.2 GB per hour of tape |
+| FFmpeg | 1 per two physical cores | 3 GB + 7.2 GB per hour |
+| Neural | 1 per 6 GB of GPU memory; 1 without a GPU | 7 GB + 7.2 GB per hour |
+
+cathar is `cathar` and `cathar_vhs`; FFmpeg is `vhs_native`, `ffmpeg_native`,
+`auto_ffmpeg_native` and `arnndn_speech`; neural is every other mode, `auto`
+included. The GPU count keeps 1.5 GB for the desktop.
+The RAM figures carry a 15 % margin. An integer `batch_jobs` caps the count
+in place of the cores or the GPU. Either way the parent starts the longest
+tape first, and starts each file only while its RAM need fits beside the
+running ones, under the installed RAM less a tenth (at least 4 GB). A file
+larger than the whole budget runs alone. A file that fails beside the other
+jobs is restored once more on its own, its log `logs/<name>.retry.log`.
+
+The figures were measured on 2026-11-29 on a folder of 18 `auto` tapes with
+`batch_jobs: 8` on a 16-core machine with 61.6 GB of RAM and an RTX 5090.
+Seven jobs sampled every 15 s held 3.7 GB of GPU memory each and committed
+8.1 GB (8.9 min tape) to 10.4 GB (28.5 min) of host memory, 65.6 GB in all.
+Six of the 18 tapes failed: numpy and torch could not allocate, cathar's
+decrackle and the depop ran out of memory, and CUDA ran out loading the
+RoFormer. A seventh skipped its plosive tamer on an allocation failure and
+carried on, so its output differed from a solo run. A batch child
+(`AI_RESTORE_BATCH_CHILD=1`, set by the parent) now fails the file on an
+out-of-memory error instead of skipping the stage
+(`modules/memory_guard.py`), and the solo retry restores it. A solo run keeps
+the designed fallbacks, such as the depop leaving a capture it cannot hold
+twice unrepaired. On that machine `auto` gives the neural modes 5 jobs under
+a 55.5 GB RAM budget: four 26-minute tapes (10.1 GB each with the
+margin), or the 2 h 12 min tape (26 GB)
+beside two short ones. Neither the count nor the admission changes an
+output's bytes, so neither needs the ear's confirmation. The cathar and
+FFmpeg RAM base is an estimate (their Python stages hold the same float
+copies of the tape, without the models), not a measurement.
 
 Each file's work directory, `.temp_work_<stem>`, sits beside the tape, a
 path a folder of tapes can plant too. Shipped as a link to the user's home,

@@ -39,6 +39,7 @@ import soundfile as sf
 
 from .config import APL_ENABLE_HUM_CANCEL, APL_HUM_BANDWIDTH_HZ, APL_HUM_MAX_HARMONICS, APL_HUM_SKIP_NOTCHED, APL_TONAL_FLATNESS_MAX
 from .hygiene import atomic_target
+from .memory_guard import reraise_in_batch
 from .spectral_denoise import (
     MAINS_HARMONICS,
     _scannable_mono,
@@ -484,6 +485,7 @@ def apply_when_needed(source_wav, audio_dir, strategy=None):
         output_dir.mkdir(parents=True, exist_ok=True)
         produced = cancel_mains(source_wav, target, *plan)
     except STAGE_FAILURES as exc:
+        reraise_in_batch(exc)
         log_msg(f"    [Hum Cancel] Skipped after failure: {exc}", level="WARNING")
         return source_wav
     if produced is None:
