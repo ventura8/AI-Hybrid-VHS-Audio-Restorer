@@ -20,6 +20,10 @@ numpy = "^2.5.5"
 scipy = "^1.18.1"
 soundfile = "^0.14.0"
 pyyaml = "^6.0.4"
+# psutil: physical cores and installed RAM for `batch_jobs: auto` (modules/batch_jobs.py) and the
+# neural chunk size (modules/denoise_chunking.py). It used to arrive only through accelerate in the
+# ml group, so an install without ml (Intel Macs) read logical cores and no RAM: no memory admission.
+psutil = "^7.2.2"
 tqdm = "^4.70.1"
 pyloudnorm = "^0.2.0"
 
