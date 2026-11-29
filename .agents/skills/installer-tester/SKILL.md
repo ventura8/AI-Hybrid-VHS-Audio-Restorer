@@ -30,6 +30,18 @@ installation workflow (`install_dependencies.ps1` and `start.bat`).
    - Ensures `models/` directory structure exists.
    - Verifies network connectivity and model integrity.
 
+## Unpacking Archives: Never Expand-Archive
+
+`install_dependencies.ps1` unpacks FFmpeg and cathar with its own
+`Expand-ZipToDirectory` (.NET's two-argument
+`ZipFile.ExtractToDirectory`), never `Expand-Archive`. On GitHub's
+`windows-2025-vs2026` image (2026-11-29), Windows PowerShell 5.1 run by the
+installed launcher loaded an Archive module whose three-argument
+`ExtractToDirectory` exists only on .NET Core: "Cannot find an overload for
+ExtractToDirectory and the argument count: 3". The v1.4.3 release's Windows
+smoke test failed there, and v1.4.3 never published. A plain 5.1 on a desktop
+does not reproduce it, so a new extraction site uses the helper too.
+
 ## Testing Commands
 
 ### 1. Dry-Run PowerShell Script Analysis
