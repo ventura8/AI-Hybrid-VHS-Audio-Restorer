@@ -16,8 +16,10 @@ not the tape's own and must not ship an output that differs from its solo run:
 Every stage that skips on failure calls `reraise_unrecoverable(exc)` first.
 """
 
+import ast
 import os
 import re
+from contextlib import contextmanager
 from pathlib import Path
 
 BATCH_CHILD_ENV = "AI_RESTORE_BATCH_CHILD"
@@ -27,8 +29,11 @@ WORK_DIR_MARKER = ".temp_work_"
 # not enough memory") and on CUDA ("CUDA out of memory"), Rust's cathar ("memory allocation of N
 # bytes failed"), and the CUDA runtime's error name.
 _MARKERS = ("out of memory", "not enough memory", "unable to allocate", "memory allocation of", "cudaerrormemoryallocation")
-# libsndfile names the file it could not open: "Error opening 'D:\\...\\x.wav': System error."
-_OPEN_FAILURE = re.compile(r"Error opening '(?P<path>[^']+)'")
+# libsndfile names the file it could not open as a Python repr, in either quote style:
+# "Error opening 'D:\\...\\x.wav': System error." (double quotes when the path holds an apostrophe).
+_OPEN_FAILURE = re.compile(r"""Error opening (?P<lit>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""")
+# The work directory of the file this interpreter is restoring (`guarding`), or None between files.
+_work_dir = None
 
 
 def in_batch_child():
@@ -52,14 +57,38 @@ def is_out_of_memory(exc):
     return any(marker in text.lower() for text in _texts(exc) for marker in _MARKERS)
 
 
+def _literal(text):
+    """A repr-quoted path decoded, or None when it does not parse."""
+    try:
+        return ast.literal_eval(text)
+    except (ValueError, SyntaxError):
+        return None
+
+
 def _named_paths(exc):
     """The paths the failure names: a FileNotFoundError's, and every file libsndfile could not open."""
-    opened = [match.group("path").replace("\\\\", "\\") for text in _texts(exc) for match in _OPEN_FAILURE.finditer(text)]
+    opened = [_literal(match.group("lit")) for text in _texts(exc) for match in _OPEN_FAILURE.finditer(text)]
     return [name for name in [getattr(exc, "filename", None), *opened] if name]
 
 
+@contextmanager
+def guarding(work_dir):
+    """Names `work_dir` as the restoration's own while it runs: a failure once it is gone ends the file."""
+    global _work_dir
+    previous, _work_dir = _work_dir, Path(work_dir)
+    try:
+        yield
+    finally:
+        _work_dir = previous
+
+
 def is_vanished_work_file(exc):
-    """Whether the failure names a file of a job's work directory that no longer exists."""
+    """Whether the restoration's own work directory is gone, or the failure names a work file that no longer exists.
+
+    The directory check covers a failure whose message names no file (a subprocess's exit status, say).
+    """
+    if _work_dir is not None and not _work_dir.exists():
+        return True
     return any(WORK_DIR_MARKER in str(name) and not Path(name).exists() for name in _named_paths(exc))
 
 

@@ -2536,10 +2536,16 @@ skipping the hiss gate, the reference suppressor and the pause floor, and
 shipped audio they could not sync ("Using unaligned"). So a file of the job's
 own `.temp_work_*` folder that vanishes mid-run now fails the file in every
 run, solo included. A missing file anywhere else (a model, a test fixture)
-keeps its stage's fallback. Ctrl+Break and closing the console (`SIGBREAK`)
-now also stop a run's subprocesses on Windows: the handler had been
-registered only when `sys.platform` read "Windows", which it never does (it
-reads "win32").
+keeps its stage's fallback. Ctrl+Break (`SIGBREAK`) now stops a run's
+subprocesses on Windows too: the handler had been registered only when
+`sys.platform` read "Windows", which it never does (it reads "win32").
+Closing the console raises the same signal, but Windows ends the process a
+few seconds later, so the cleanup may not finish; the watchdog above stops a
+batch's children either way. Once a child is stopping, any command it starts
+is killed at once (`utils.refuse_new_processes`), so none outlives it. A
+parent counts as gone once it no longer exists or is a zombie; its start time
+may drift up to 2 s (psutil reads Linux start times from the boot time, which
+a clock adjustment can move).
 
 Each file's work directory, `.temp_work_<stem>`, sits beside the tape, a
 path a folder of tapes can plant too. Shipped as a link to the user's home,

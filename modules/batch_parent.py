@@ -11,8 +11,12 @@ longer exists the child stops its own subprocesses (ffmpeg, cathar) and exits wi
 
 import os
 import threading
+from contextlib import suppress
 
 PARENT_ENV = "AI_RESTORE_BATCH_PARENT"
+# psutil derives a Linux start time from the boot time, which a clock adjustment can shift; two processes
+# that share a pid start further apart than this.
+CREATE_TIME_TOLERANCE_S = 2.0
 EXIT_PARENT_GONE = 3
 POLL_SECONDS = 5.0
 
@@ -31,7 +35,10 @@ def alive(parent):
 
     try:
         pid, created = parent.split(":", 1)
-        return psutil.Process(int(pid)).create_time() == float(created)
+        process = psutil.Process(int(pid))
+        if process.status() == psutil.STATUS_ZOMBIE:
+            return False
+        return abs(process.create_time() - float(created)) <= CREATE_TIME_TOLERANCE_S
     except (psutil.NoSuchProcess, psutil.ZombieProcess):
         return False
     except (ValueError, psutil.Error):
@@ -39,10 +46,14 @@ def alive(parent):
 
 
 def _stop():
-    from .utils import cleanup_subprocesses, log_msg
+    """Refuses new subprocesses, stops the running ones and exits; neither the log nor the cleanup can keep it alive."""
+    from . import utils
 
-    log_msg("[System] The batch that started this file has stopped; stopping too.", is_error=True)
-    cleanup_subprocesses()
+    with suppress(Exception):
+        utils.log_msg("[System] The batch that started this file has stopped; stopping too.", is_error=True)
+    with suppress(Exception):
+        utils.refuse_new_processes()
+        utils.cleanup_subprocesses()
     os._exit(EXIT_PARENT_GONE)
 
 

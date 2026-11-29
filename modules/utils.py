@@ -256,6 +256,22 @@ if _venv_scripts_missing:
 
 # === SUBPROCESS MANAGEMENT ===
 _active_processes: Set[subprocess.Popen] = set()
+# Set once the run is stopping (`refuse_new_processes`): a command started after the cleanup took its
+# snapshot is killed on the spot instead of outliving the interpreter.
+_refusing_processes = False
+
+
+def refuse_new_processes():
+    """From now on every command this run starts is killed as soon as it starts."""
+    global _refusing_processes
+    _refusing_processes = True
+
+
+def _register_process(process):
+    """Tracks a started command; kills it at once when the run is stopping."""
+    _active_processes.add(process)
+    if _refusing_processes:
+        process.kill()
 
 
 def _terminate_processes(processes, terminate_fn):
@@ -786,7 +802,7 @@ def run_command_with_progress(cmd, env=None, description=DEFAULT_PROGRESS_DESCRI
     process = subprocess.Popen(
         cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, encoding="utf-8", errors="replace"
     )
-    _active_processes.add(process)
+    _register_process(process)
 
     duration = max(0.1, total_duration) if total_duration else None
     tqdm_re = re.compile(r"(\d+)%\s*[|:]")

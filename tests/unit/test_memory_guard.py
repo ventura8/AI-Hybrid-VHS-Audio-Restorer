@@ -98,3 +98,21 @@ def test_a_work_file_that_still_exists_is_not_vanished(tmp_path):
     present.parent.mkdir()
     present.write_bytes(b"")
     assert not memory_guard.is_vanished_work_file(RuntimeError(f"Error opening '{present}': Format not recognised."))
+
+
+def test_a_double_quoted_path_with_an_apostrophe_is_read(tmp_path):
+    gone = tmp_path / ".temp_work_O'Brien tape" / "x.wav"
+    exc = RuntimeError(f"Error opening {str(gone)!r}: System error.")
+    assert '"' in str(exc)
+    assert memory_guard.is_vanished_work_file(exc)
+
+
+def test_the_jobs_own_work_directory_gone_fails_any_failure(tmp_path):
+    work = tmp_path / ".temp_work_tape"
+    work.mkdir()
+    with memory_guard.guarding(work):
+        assert not memory_guard.is_vanished_work_file(RuntimeError("cathar exited 1"))
+        work.rmdir()
+        with pytest.raises(RuntimeError):
+            memory_guard.reraise_unrecoverable(RuntimeError("cathar exited 1"))
+    assert memory_guard.reraise_unrecoverable(RuntimeError("cathar exited 1")) is None

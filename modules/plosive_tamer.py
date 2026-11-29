@@ -238,6 +238,8 @@ def _skip_reason(source_wav):
         return "switched off"
     tonality = estimate_tonality(source_wav)
     if tonality is None:
+        # A source gone from the work directory fails the file (memory_guard); one that exists but does not decode is skipped.
+        reraise_unrecoverable(FileNotFoundError(2, "No such file or directory", str(source_wav)))
         return "unreadable"
     if tonality < APL_TONAL_FLATNESS_MAX:
         return "tonal material"

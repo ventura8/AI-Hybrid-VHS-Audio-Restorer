@@ -195,6 +195,7 @@ def _scaled(np_path, gain_db, out_path, reading):
     try:
         scale_print(np_path, gain_db, out_path)
     except (OSError, ValueError) as exc:
+        reraise_unrecoverable(exc)
         log_msg(f"{LOG_PREFIX} {reading}, but the print could not be scaled ({exc}); the learned print is kept", level="WARNING")
         return np_path
     log_msg(f"{LOG_PREFIX} {reading}: the print is programme; scaled by {gain_db:.1f} dB into {Path(out_path).name}")

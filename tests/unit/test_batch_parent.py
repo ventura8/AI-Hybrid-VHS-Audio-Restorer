@@ -55,7 +55,46 @@ def test_the_watchdog_leaves_a_live_parent_alone():
 
 
 def test_stop_cleans_up_and_exits_with_the_parent_gone_code():
-    with patch("modules.utils.cleanup_subprocesses") as cleanup, patch.object(batch_parent.os, "_exit") as exit_:
+    with (
+        patch("modules.utils.cleanup_subprocesses") as cleanup,
+        patch("modules.utils.refuse_new_processes"),
+        patch.object(batch_parent.os, "_exit") as exit_,
+    ):
         batch_parent._stop()
     cleanup.assert_called_once()
+    exit_.assert_called_once_with(batch_parent.EXIT_PARENT_GONE)
+
+
+class _FakeProcess:
+    def __init__(self, status="running", created=100.0):
+        self._status, self._created = status, created
+
+    def status(self):
+        return self._status
+
+    def create_time(self):
+        return self._created
+
+
+def test_a_zombie_parent_reads_gone():
+    with patch("psutil.Process", return_value=_FakeProcess(status=psutil.STATUS_ZOMBIE)):
+        assert not batch_parent.alive("12:100.0")
+
+
+def test_a_start_time_drift_within_the_tolerance_reads_alive():
+    with patch("psutil.Process", return_value=_FakeProcess(created=101.5)):
+        assert batch_parent.alive("12:100.0")
+    with patch("psutil.Process", return_value=_FakeProcess(created=103.0)):
+        assert not batch_parent.alive("12:100.0")
+
+
+def test_stop_exits_even_when_logging_and_cleanup_fail():
+    with (
+        patch("modules.utils.log_msg", side_effect=OSError("disk full")),
+        patch("modules.utils.cleanup_subprocesses", side_effect=RuntimeError("stuck")),
+        patch("modules.utils.refuse_new_processes") as refuse,
+        patch.object(batch_parent.os, "_exit") as exit_,
+    ):
+        batch_parent._stop()
+    refuse.assert_called_once()
     exit_.assert_called_once_with(batch_parent.EXIT_PARENT_GONE)

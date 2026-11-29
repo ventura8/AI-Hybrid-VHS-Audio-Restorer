@@ -36,6 +36,7 @@ from . import denoise_chunking as _denoise_chunking
 from . import denoise_model as _denoise_model
 from . import enhance_chunking as _chunking
 from . import mastering as _mastering
+from . import memory_guard as _memory_guard
 from . import mux_format as _mux_format
 from . import neural_level as _neural_level
 from . import notch_ring_guard as _notch_ring_guard
@@ -1689,7 +1690,7 @@ def process_hybrid_audio(video_path, gpu_name, target_output_dir=None):
         sweep_partials(work_dir)
         original_wav = work_dir / "original.wav"
         video_dur = _log_video_duration(video_path)
-        with scoped_temp_dir(work_dir):
+        with scoped_temp_dir(work_dir), _memory_guard.guarding(work_dir):
             _extract_audio_step(video_path, original_wav, total_duration=video_dur)
             _run_processing_mode(work_dir, original_wav, video_path, final_output_video, video_dur)
 
