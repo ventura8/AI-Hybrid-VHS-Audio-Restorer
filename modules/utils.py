@@ -297,7 +297,8 @@ def signal_handler(sig, frame):
 atexit.register(cleanup_subprocesses)
 signal.signal(signal.SIGINT, signal_handler)
 signal.signal(signal.SIGTERM, signal_handler)
-if sys.platform == "Windows":
+# Ctrl+Break and closing the console arrive as SIGBREAK; sys.platform reads "win32" there, never "Windows".
+if sys.platform == "win32":
     sig_break = getattr(signal, "SIGBREAK", None)
     if sig_break is not None:
         signal.signal(sig_break, signal_handler)

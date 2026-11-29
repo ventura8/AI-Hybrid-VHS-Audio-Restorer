@@ -56,7 +56,7 @@ from .config import (
     APL_MUTE_SILENCE_DB,
 )
 from .filters import _read_audio_for_analysis
-from .memory_guard import reraise_in_batch
+from .memory_guard import reraise_unrecoverable
 from .utils import log_msg
 
 # Inter-channel skew worth correcting. Below this the correction moves the image by less
@@ -193,7 +193,7 @@ def _run_one(step, name, current, output_dir, total_duration):
     try:
         produced = step(current, output_dir, total_duration=total_duration)
     except STAGE_FAILURES as exc:
-        reraise_in_batch(exc)
+        reraise_unrecoverable(exc)
         log_msg(f"    [Repair] {name} bypassed: {exc}", level="WARNING")
         return current
     if produced and Path(produced).is_file():

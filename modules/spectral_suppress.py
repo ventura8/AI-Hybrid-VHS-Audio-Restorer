@@ -32,7 +32,7 @@ import soundfile as sf
 from . import noiseprint_quantile
 from .blend_weights import FRAME, HOP, _frame_count, _read_frames
 from .hygiene import atomic_target
-from .memory_guard import reraise_in_batch
+from .memory_guard import reraise_unrecoverable
 from .utils import log_msg
 
 BLOCK_FRAMES = 256
@@ -453,7 +453,7 @@ def suppress_by_reference_or_none(reference_wav, restored_wav, target_wav, **set
     try:
         return suppress_by_reference(reference_wav, restored_wav, target_wav, **settings)
     except STAGE_FAILURES as exc:
-        reraise_in_batch(exc)
+        reraise_unrecoverable(exc)
         log_msg(f"    [Reference Suppress] Failed ({exc}); keeping the restored audio.", level="WARNING")
         return None
 
@@ -463,6 +463,6 @@ def suppress_or_none(source_wav, target_wav, **settings):
     try:
         return suppress_file(source_wav, target_wav, **settings)
     except STAGE_FAILURES as exc:
-        reraise_in_batch(exc)
+        reraise_unrecoverable(exc)
         log_msg(f"    [Spectral Denoise] Native suppressor failed ({exc}); falling back.", level="WARNING")
         return None

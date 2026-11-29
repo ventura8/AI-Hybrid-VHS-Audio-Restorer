@@ -113,6 +113,7 @@ def test_restore_in_child_marks_a_batch_child_and_not_a_retry(tmp_path, monkeypa
     assert call.kwargs["env"][restore_audio_hybrid.BATCH_CHILD_ENV] == "1"
     _code, call = _restore_one_in_child(tmp_path, alone=True)
     assert restore_audio_hybrid.BATCH_CHILD_ENV not in call.kwargs["env"]
+    assert restore_audio_hybrid.batch_parent.alive(call.kwargs["env"][restore_audio_hybrid.batch_parent.PARENT_ENV])
     assert (tmp_path / "tape one.retry.log").exists()
 
 

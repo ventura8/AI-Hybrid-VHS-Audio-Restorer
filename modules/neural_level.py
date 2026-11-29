@@ -26,7 +26,7 @@ import soundfile as sf
 from . import hiss_floor
 from .config import APL_NEURAL_LEVEL_RESTORE
 from .hygiene import atomic_target
-from .memory_guard import reraise_in_batch
+from .memory_guard import reraise_unrecoverable
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
 
@@ -101,6 +101,6 @@ def restore_when_needed(neural_input_wav, neural_output_wav, audio_dir, stages):
     try:
         return restore(neural_input_wav, neural_output_wav, audio_dir)
     except STAGE_FAILURES as exc:
-        reraise_in_batch(exc)
+        reraise_unrecoverable(exc)
         log_msg(f"    [Neural Level] Skipped after failure: {exc}")
         return neural_output_wav

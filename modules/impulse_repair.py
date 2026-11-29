@@ -45,7 +45,7 @@ except ImportError:
     sf = None
 
 from .hygiene import atomic_target
-from .memory_guard import reraise_in_batch
+from .memory_guard import reraise_unrecoverable
 from .stage_names import stage_output
 from .utils import log_msg
 
@@ -236,11 +236,11 @@ def depop(input_wav, output_dir, threshold=DEFAULT_THRESHOLD, total_duration=Non
         audio, rate = sf.read(str(input_wav), dtype="float32", always_2d=True)
         repaired, total = _repaired_channels(audio, threshold, min_prominence_db)
     except (OSError, RuntimeError, ValueError) as exc:
-        reraise_in_batch(exc)
+        reraise_unrecoverable(exc)
         log_msg(f"    [Repair] depop skipped after failure: {exc}", level="WARNING")
         return None
     except MemoryError as exc:
-        reraise_in_batch(exc)
+        reraise_unrecoverable(exc)
         # A capture the host cannot hold twice over is left unrepaired rather than ending
         # the restoration.
         log_msg("    [Repair] depop skipped: not enough memory for this capture.", level="WARNING")

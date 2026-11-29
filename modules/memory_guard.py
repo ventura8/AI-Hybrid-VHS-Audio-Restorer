@@ -1,22 +1,34 @@
-"""Out-of-memory failures in a batch child end the file instead of skipping a stage.
+"""Failures that end the file instead of skipping a stage: memory in a batch, a vanished work file anywhere.
 
 A stage that fails is skipped and the restoration goes on: on a solo run that is the designed
-fallback (a capture the host cannot hold twice is left without its depop, say). In a batch the
-same failure means the other jobs held the memory, and a skipped stage made the file's output
-differ from its solo run: on 2026-11-29 eight neural jobs on a 61.6 GB host failed six tapes and
-shipped a seventh without its plosive tamer. The batch marks its children with `BATCH_CHILD_ENV`;
-in one, `reraise_in_batch` re-raises an out-of-memory failure so the file fails, and the parent
-restores it again on its own (`restore_audio_hybrid`).
+fallback (a capture the host cannot hold twice is left without its depop, say). Two failures are
+not the tape's own and must not ship an output that differs from its solo run:
+
+- out of memory in a batch child: the other jobs held the memory. On 2026-11-29 eight neural jobs
+  on a 61.6 GB host failed six tapes and shipped a seventh without its plosive tamer. The batch
+  marks its children with `BATCH_CHILD_ENV`; in one the failure ends the file, and the parent
+  restores it again on its own (`restore_audio_hybrid`).
+- a file of the job's own work directory (`.temp_work_<stem>`) gone mid-run, in every run: the
+  directory was removed under the job. On 2026-11-29 a batch stopped by hand and its work folders
+  cleaned while two orphaned jobs ran on: both skipped the hiss gate, the reference suppressor and
+  the pause floor, synced nothing ("Using unaligned"), and reported "Task Completed".
+
+Every stage that skips on failure calls `reraise_unrecoverable(exc)` first.
 """
 
 import os
+import re
+from pathlib import Path
 
 BATCH_CHILD_ENV = "AI_RESTORE_BATCH_CHILD"
+WORK_DIR_MARKER = ".temp_work_"
 
 # How the allocators say it: numpy ("Unable to allocate"), torch on the CPU ("DefaultCPUAllocator:
 # not enough memory") and on CUDA ("CUDA out of memory"), Rust's cathar ("memory allocation of N
 # bytes failed"), and the CUDA runtime's error name.
 _MARKERS = ("out of memory", "not enough memory", "unable to allocate", "memory allocation of", "cudaerrormemoryallocation")
+# libsndfile names the file it could not open: "Error opening 'D:\\...\\x.wav': System error."
+_OPEN_FAILURE = re.compile(r"Error opening '(?P<path>[^']+)'")
 
 
 def in_batch_child():
@@ -40,7 +52,18 @@ def is_out_of_memory(exc):
     return any(marker in text.lower() for text in _texts(exc) for marker in _MARKERS)
 
 
-def reraise_in_batch(exc):
-    """Re-raises `exc` when it is an out-of-memory failure inside a batch child; returns otherwise."""
-    if in_batch_child() and is_out_of_memory(exc):
+def _named_paths(exc):
+    """The paths the failure names: a FileNotFoundError's, and every file libsndfile could not open."""
+    opened = [match.group("path").replace("\\\\", "\\") for text in _texts(exc) for match in _OPEN_FAILURE.finditer(text)]
+    return [name for name in [getattr(exc, "filename", None), *opened] if name]
+
+
+def is_vanished_work_file(exc):
+    """Whether the failure names a file of a job's work directory that no longer exists."""
+    return any(WORK_DIR_MARKER in str(name) and not Path(name).exists() for name in _named_paths(exc))
+
+
+def reraise_unrecoverable(exc):
+    """Re-raises `exc` when the file must fail rather than skip the stage; returns otherwise."""
+    if is_vanished_work_file(exc) or (in_batch_child() and is_out_of_memory(exc)):
         raise exc

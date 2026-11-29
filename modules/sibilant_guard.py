@@ -35,7 +35,7 @@ from . import event_log
 from .config import APL_ENABLE_SIBILANT_GUARD, APL_SIBILANT_GUARD_HZ, APL_SIBILANT_HF_SHARE_MIN, APL_SIBILANT_MIX
 from .hygiene import atomic_target
 from .impulse_repair import _spans
-from .memory_guard import reraise_in_batch
+from .memory_guard import reraise_unrecoverable
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
 
@@ -233,7 +233,7 @@ def apply_when_needed(reference_wav, restored_wav, audio_dir, strategy=None):
     try:
         produced, count = _guarded(reference_wav, restored_wav, audio_dir)
     except STAGE_FAILURES as exc:
-        reraise_in_batch(exc)
+        reraise_unrecoverable(exc)
         log_msg(f"    [Sibilant Guard] Skipped after failure: {exc}")
         event_log.write_skip(STAGE, reference_wav, f"failed: {exc}", **_thresholds())
         return restored_wav

@@ -43,11 +43,11 @@ def test_other_failures_are_not_memory(exc):
 def test_reraises_only_inside_a_batch_child(monkeypatch):
     exc = MemoryError("held by the other jobs")
     monkeypatch.delenv(memory_guard.BATCH_CHILD_ENV, raising=False)
-    assert memory_guard.reraise_in_batch(exc) is None
+    assert memory_guard.reraise_unrecoverable(exc) is None
     monkeypatch.setenv(memory_guard.BATCH_CHILD_ENV, "1")
     with pytest.raises(MemoryError):
-        memory_guard.reraise_in_batch(exc)
-    assert memory_guard.reraise_in_batch(OSError("unreadable")) is None
+        memory_guard.reraise_unrecoverable(exc)
+    assert memory_guard.reraise_unrecoverable(OSError("unreadable")) is None
 
 
 def test_a_stage_fails_the_file_in_a_batch_child(monkeypatch, tmp_path):
@@ -73,3 +73,28 @@ def test_cathars_quiet_window_search_fails_the_file_in_a_batch_child(monkeypatch
     monkeypatch.setenv(memory_guard.BATCH_CHILD_ENV, "1")
     with pytest.raises(MemoryError):
         cathar._find_quiet_window(tmp_path / "a.wav", 0.75)
+
+
+def test_a_vanished_work_file_fails_the_file_in_every_run(monkeypatch, tmp_path):
+    """The 2026-11-29 cleanup: libsndfile could not open a preconditioned WAV its work folder lost."""
+    gone = tmp_path / ".temp_work_tape" / "preconditioned_audio.wav"
+    exc = RuntimeError(f"Error opening {str(gone)!r}: System error.")
+    monkeypatch.delenv(memory_guard.BATCH_CHILD_ENV, raising=False)
+    assert memory_guard.is_vanished_work_file(exc)
+    with pytest.raises(RuntimeError):
+        memory_guard.reraise_unrecoverable(exc)
+    with pytest.raises(FileNotFoundError):
+        memory_guard.reraise_unrecoverable(FileNotFoundError(2, "No such file", str(gone)))
+
+
+def test_a_missing_file_outside_a_work_directory_keeps_the_fallback(tmp_path):
+    exc = RuntimeError(f"Error opening {str(tmp_path / 'models' / 'absent.onnx')!r}: System error.")
+    assert not memory_guard.is_vanished_work_file(exc)
+    assert memory_guard.reraise_unrecoverable(exc) is None
+
+
+def test_a_work_file_that_still_exists_is_not_vanished(tmp_path):
+    present = tmp_path / ".temp_work_tape" / "x.wav"
+    present.parent.mkdir()
+    present.write_bytes(b"")
+    assert not memory_guard.is_vanished_work_file(RuntimeError(f"Error opening '{present}': Format not recognised."))
