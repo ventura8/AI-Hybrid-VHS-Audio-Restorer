@@ -30,6 +30,14 @@ downloads the platform artifacts into that folder and uploaded
 `release-assets/*`; it now uploads only `release-assets/<name>-vX.Y.Z-*`,
 and the stale file is no longer tracked.
 
+A release build that fails after its tag is pushed is fixed forward on the
+next patch version, never by moving the pushed tag. v1.4.2 (the macOS arm64
+check needed a Metal GPU the runner lacks) and v1.4.3 (the Windows
+installer's `Expand-Archive` on the `windows-2025-vs2026` image) are tags
+with no GitHub Release; v1.4.4 carried both fixes. The user chose to keep
+those tags, and the next release's changelog compares from the last tag
+that published.
+
 ## 0. Preflight: read the repository's own instructions
 
 Before touching anything, read in full, in this order, and hold every rule

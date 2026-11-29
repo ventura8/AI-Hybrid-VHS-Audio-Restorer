@@ -24,6 +24,25 @@ function Invoke-CheckedCommand {
     }
 }
 
+# Unpacks a zip into a fresh directory through .NET's two-argument ZipFile.ExtractToDirectory, which
+# every .NET Framework 4.5+ and .NET Core carries. Expand-Archive is not used: on GitHub's
+# windows-2025-vs2026 image (2026-11-29) Windows PowerShell 5.1 loaded an Archive module whose
+# three-argument ExtractToDirectory exists only on .NET Core ("Cannot find an overload for
+# ExtractToDirectory and the argument count: 3"), and the v1.4.3 installer failed to unpack FFmpeg.
+function Expand-ZipToDirectory {
+    param(
+        [string]$Path,
+        [string]$DestinationPath
+    )
+
+    if (Test-Path -LiteralPath $DestinationPath) {
+        Remove-Item -LiteralPath $DestinationPath -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $DestinationPath -Force | Out-Null
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($Path, $DestinationPath)
+}
+
 # 1. Check for Python
 try {
     $pyVersion = python --version 2>&1
@@ -110,7 +129,7 @@ if (-not (Test-Path $localFFmpegPath)) {
     }
 
     Write-Information "Extracting FFmpeg..."
-    Expand-Archive -Path $zip -DestinationPath $temp -Force
+    Expand-ZipToDirectory -Path $zip -DestinationPath $temp
 
     $bin = Get-ChildItem -Path $temp -Recurse -Filter "ffmpeg.exe" | Select-Object -ExpandProperty DirectoryName -First 1
     if ([string]::IsNullOrWhiteSpace($bin)) {
@@ -219,7 +238,7 @@ if (-not (Test-CatharExecutable $localCatharPath)) {
                 throw "cathar archive checksum mismatch. Expected $CatharSha256 but got $actual"
             }
 
-            Expand-Archive -Path $catharZip -DestinationPath $catharTemp -Force
+            Expand-ZipToDirectory -Path $catharZip -DestinationPath $catharTemp
             $catharBin = Get-ChildItem -Path $catharTemp -Recurse -Filter "cathar.exe" | Select-Object -First 1
             if (-not $catharBin) {
                 throw "cathar.exe was not found in the downloaded archive."
