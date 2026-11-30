@@ -1,5 +1,6 @@
 import atexit
 import collections
+import contextlib
 import datetime
 import functools
 import os
@@ -298,7 +299,9 @@ def cleanup_subprocesses():
     if not _active_processes:
         return
 
-    log_msg(f"\n[System] Cleaning up {_len_active()} processes...", level="DEBUG")
+    # Best-effort: a log that cannot flush must not keep the processes running.
+    with contextlib.suppress(Exception):
+        log_msg(f"\n[System] Cleaning up {_len_active()} processes...", level="DEBUG")
     active_processes = list(_active_processes)
     _terminate_processes(active_processes, lambda process: process.terminate())
 

@@ -83,8 +83,9 @@ def test_a_vanished_work_file_fails_the_file_in_every_run(monkeypatch, tmp_path)
     assert memory_guard.is_vanished_work_file(exc)
     with pytest.raises(RuntimeError):
         memory_guard.reraise_unrecoverable(exc)
+    not_found = FileNotFoundError(2, "No such file", str(gone))
     with pytest.raises(FileNotFoundError):
-        memory_guard.reraise_unrecoverable(FileNotFoundError(2, "No such file", str(gone)))
+        memory_guard.reraise_unrecoverable(not_found)
 
 
 def test_a_missing_file_outside_a_work_directory_keeps_the_fallback(tmp_path):
@@ -113,8 +114,9 @@ def test_the_jobs_own_work_directory_gone_fails_any_failure(tmp_path):
     with memory_guard.guarding(work):
         assert not memory_guard.is_vanished_work_file(RuntimeError("cathar exited 1"))
         work.rmdir()
+        failure = RuntimeError("cathar exited 1")
         with pytest.raises(RuntimeError):
-            memory_guard.reraise_unrecoverable(RuntimeError("cathar exited 1"))
+            memory_guard.reraise_unrecoverable(failure)
     assert memory_guard.reraise_unrecoverable(RuntimeError("cathar exited 1")) is None
 
 

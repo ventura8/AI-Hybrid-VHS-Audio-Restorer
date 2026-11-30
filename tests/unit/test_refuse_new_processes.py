@@ -57,3 +57,14 @@ def test_the_stop_waits_for_a_launch_between_its_start_and_registration(registry
         stopper.join(5)
     assert waited
     assert process in registry
+
+
+def test_the_cleanup_stops_its_processes_when_logging_fails(registry):
+    process = MagicMock()
+    process.poll.return_value = None
+    registry.add(process)
+    with patch("modules.utils.log_msg", side_effect=OSError("disk full")), patch("modules.utils.time.sleep"):
+        utils.cleanup_subprocesses()
+    process.terminate.assert_called_once()
+    process.kill.assert_called_once()
+    assert not utils._active_processes

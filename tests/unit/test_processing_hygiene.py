@@ -203,3 +203,14 @@ def test_cleanup_warns_when_the_work_directory_cannot_be_removed(tmp_path, capsy
     ):
         processing._cleanup_work_dir(work, tmp_path / "clip_Cleaned.mp4")
     assert "Could not remove" in capsys.readouterr().out
+
+
+def test_dsp_filter_failure_on_a_vanished_work_input_fails_the_file(tmp_path):
+    """The fallback hands on its input; a work input that is gone must end the file instead."""
+    work = tmp_path / ".temp_work_tape"
+    work.mkdir()
+    with (
+        patch("modules.processing.run_command_with_progress", side_effect=RuntimeError("ffmpeg exited 1")),
+        pytest.raises(RuntimeError),
+    ):
+        processing._run_dsp_filter_file(work / "gone.wav", tmp_path / "out.wav", "anull", "Test", 1.0)

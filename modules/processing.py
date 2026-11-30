@@ -1147,6 +1147,7 @@ def _run_dsp_filter_file(input_wav, output_wav, filter_expr, desc, total_duratio
         # Publication is gated on the command having finished, not on the file looking right.
         log_msg(f"    [Warning] {desc} failed: {e}", is_error=True)
         tmp_wav.unlink(missing_ok=True)
+        _memory_guard.reraise_unrecoverable(e, inputs=(input_wav,))
         return input_wav
     if is_valid_audio(tmp_wav):
         publish(tmp_wav, output_wav)
