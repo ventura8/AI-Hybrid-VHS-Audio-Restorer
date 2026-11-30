@@ -116,3 +116,51 @@ def test_the_jobs_own_work_directory_gone_fails_any_failure(tmp_path):
         with pytest.raises(RuntimeError):
             memory_guard.reraise_unrecoverable(RuntimeError("cathar exited 1"))
     assert memory_guard.reraise_unrecoverable(RuntimeError("cathar exited 1")) is None
+
+
+def _probe_written(_input_wav, slice_wav, _duration_s):
+    slice_wav.write_bytes(b"probe")
+    return True
+
+
+def _probe_lost(slice_wav, _output_json):
+    slice_wav.unlink()
+    raise subprocess.CalledProcessError(1, ["cathar", "noiseprint"])
+
+
+def test_a_probe_lost_with_its_folder_still_there_fails_the_file(monkeypatch, tmp_path):
+    """The cathar noise probe vanishing between its extraction and the print fails the file, not the print."""
+    from modules import cathar
+
+    work = tmp_path / ".temp_work_tape"
+    work.mkdir()
+    source = work / "pre.wav"
+    source.write_bytes(b"")
+    monkeypatch.setattr(cathar, "_noiseprint_extractor", lambda *_a: _probe_written)
+    monkeypatch.setattr(cathar, "_execute_noiseprint", _probe_lost)
+    with pytest.raises(FileNotFoundError):
+        cathar._cathar_noiseprint_step(source, work)
+
+
+def test_a_probe_failure_with_every_file_present_keeps_the_fallback(monkeypatch, tmp_path):
+    from modules import cathar
+
+    work = tmp_path / ".temp_work_tape"
+    work.mkdir()
+    source = work / "pre.wav"
+    source.write_bytes(b"")
+    failure = subprocess.CalledProcessError(1, ["cathar", "noiseprint"])
+    monkeypatch.setattr(cathar, "_noiseprint_extractor", lambda *_a: _probe_written)
+    monkeypatch.setattr(cathar, "_execute_noiseprint", lambda *_a: (_ for _ in ()).throw(failure))
+    assert cathar._cathar_noiseprint_step(source, work) is None
+
+
+def test_a_source_lost_before_the_probe_fails_the_file(monkeypatch, tmp_path):
+    from modules import cathar
+
+    work = tmp_path / ".temp_work_tape"
+    work.mkdir()
+    failure = subprocess.CalledProcessError(1, ["ffmpeg"])
+    monkeypatch.setattr(cathar, "_noiseprint_extractor", lambda *_a: lambda *_b: (_ for _ in ()).throw(failure))
+    with pytest.raises(subprocess.CalledProcessError):
+        cathar._cathar_noiseprint_step(work / "pre.wav", work)

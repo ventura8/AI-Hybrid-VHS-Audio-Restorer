@@ -2525,8 +2525,8 @@ copies of the tape, without the models), not a measurement. On a 3-hour tape
 under the model's 32.9 GB.
 
 Since v1.4.5 a batch child also stops when its parent is gone. The parent
-hands each child its process id and creation time (`AI_RESTORE_BATCH_PARENT`,
-so a reused id never passes for it), and the child checks every 5 s from a
+hands each child its process id and start (`AI_RESTORE_BATCH_PARENT`, so a
+reused id never passes for it), and the child checks every 5 s from a
 daemon thread (`modules/batch_parent.py`). Once the parent is gone, the child
 stops its ffmpeg and cathar subprocesses and exits with code 3, keeping its
 work directory for a resume. On 2026-11-29 a batch stopped by ending its
@@ -2541,11 +2541,14 @@ subprocesses on Windows too: the handler had been registered only when
 `sys.platform` read "Windows", which it never does (it reads "win32").
 Closing the console raises the same signal, but Windows ends the process a
 few seconds later, so the cleanup may not finish; the watchdog above stops a
-batch's children either way. Once a child is stopping, any command it starts
-is killed at once (`utils.refuse_new_processes`), so none outlives it. A
-parent counts as gone once it no longer exists or is a zombie; its start time
-may drift up to 2 s (psutil reads Linux start times from the boot time, which
-a clock adjustment can move).
+batch's children either way. Once a child is stopping it starts no command
+(`utils.refuse_new_processes`), and a command already launching registers
+before the cleanup reads the list, so none outlives it. A parent counts as
+gone once it no longer exists, is a zombie, or its start differs: on Linux
+the kernel's clock ticks from boot (`/proc/<pid>/stat`, which a clock step
+leaves alone, unlike psutil's `create_time()`), elsewhere the start time the
+kernel stored, compared exactly. A noise probe that cathar's print could not
+read because it vanished, its work folder still there, fails the file too.
 
 Each file's work directory, `.temp_work_<stem>`, sits beside the tape, a
 path a folder of tapes can plant too. Shipped as a link to the user's home,

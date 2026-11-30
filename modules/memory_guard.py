@@ -82,17 +82,22 @@ def guarding(work_dir):
         _work_dir = previous
 
 
-def is_vanished_work_file(exc):
-    """Whether the restoration's own work directory is gone, or the failure names a work file that no longer exists.
+def is_vanished_work_file(exc, inputs=()):
+    """Whether the restoration's own work directory is gone, or a work file the failure names or the stage read is.
 
-    The directory check covers a failure whose message names no file (a subprocess's exit status, say).
+    The directory check covers a failure whose message names no file (a subprocess's exit status, say);
+    `inputs`, the files the failed step read, cover one file of a work directory that is still there.
     """
     if _work_dir is not None and not _work_dir.exists():
         return True
-    return any(WORK_DIR_MARKER in str(name) and not Path(name).exists() for name in _named_paths(exc))
+    return any(WORK_DIR_MARKER in str(name) and not Path(name).exists() for name in [*_named_paths(exc), *inputs])
 
 
-def reraise_unrecoverable(exc):
-    """Re-raises `exc` when the file must fail rather than skip the stage; returns otherwise."""
-    if is_vanished_work_file(exc) or (in_batch_child() and is_out_of_memory(exc)):
+def reraise_unrecoverable(exc, inputs=()):
+    """Re-raises `exc` when the file must fail rather than skip the stage; returns otherwise.
+
+    `inputs` names the files the failed step read: one of the job's own work files gone among them ends
+    the file even when the failure (a subprocess's exit status) names none.
+    """
+    if is_vanished_work_file(exc, inputs) or (in_batch_child() and is_out_of_memory(exc)):
         raise exc

@@ -23,7 +23,7 @@ def test_a_reused_pid_does_not_pass_for_the_parent():
 
 def test_an_exited_parent_reads_gone():
     child = subprocess.Popen([sys.executable, "-c", "pass"])
-    token = f"{child.pid}:{psutil.Process(child.pid).create_time()!r}"
+    token = f"{child.pid}:{batch_parent._start_identity(psutil.Process(child.pid))}"
     child.wait()
     assert not batch_parent.alive(token)
 
@@ -66,8 +66,8 @@ def test_stop_cleans_up_and_exits_with_the_parent_gone_code():
 
 
 class _FakeProcess:
-    def __init__(self, status="running", created=100.0):
-        self._status, self._created = status, created
+    def __init__(self, status="running", created=100.0, pid=12):
+        self._status, self._created, self.pid = status, created, pid
 
     def status(self):
         return self._status
@@ -81,11 +81,45 @@ def test_a_zombie_parent_reads_gone():
         assert not batch_parent.alive("12:100.0")
 
 
-def test_a_start_time_drift_within_the_tolerance_reads_alive():
-    with patch("psutil.Process", return_value=_FakeProcess(created=101.5)):
+def test_a_replacement_started_within_a_second_does_not_pass_for_the_parent(monkeypatch):
+    monkeypatch.setattr(batch_parent.sys, "platform", "win32")
+    with patch("psutil.Process", return_value=_FakeProcess(created=100.0)):
         assert batch_parent.alive("12:100.0")
-    with patch("psutil.Process", return_value=_FakeProcess(created=103.0)):
+    with patch("psutil.Process", return_value=_FakeProcess(created=100.5)):
         assert not batch_parent.alive("12:100.0")
+
+
+def _write_stat(proc, pid, start_ticks):
+    fields = ["S", "1"] + ["0"] * 17 + [str(start_ticks)] + ["0"] * 10
+    (proc / str(pid)).mkdir()
+    (proc / str(pid) / "stat").write_text(f"{pid} (a (tricky) name) " + " ".join(fields), encoding="ascii")
+
+
+def test_linux_reads_the_start_in_ticks_from_boot(tmp_path):
+    _write_stat(tmp_path, 12, 987654)
+    assert batch_parent._linux_start_ticks(12, proc=tmp_path) == "987654"
+
+
+def test_on_linux_a_clock_step_leaves_the_parent_alive(monkeypatch):
+    monkeypatch.setattr(batch_parent.sys, "platform", "linux")
+    with patch.object(batch_parent, "_linux_start_ticks", return_value="987654"):
+        with patch("psutil.Process", return_value=_FakeProcess(created=100.0)):
+            parent = batch_parent.token()
+        with patch("psutil.Process", return_value=_FakeProcess(created=3700.0)):
+            assert batch_parent.alive(parent)
+
+
+def test_on_linux_a_reused_pid_reads_gone(monkeypatch):
+    monkeypatch.setattr(batch_parent.sys, "platform", "linux")
+    with patch("psutil.Process", return_value=_FakeProcess()), patch.object(batch_parent, "_linux_start_ticks", return_value="987655"):
+        assert not batch_parent.alive("12:ticks987654")
+
+
+def test_on_linux_a_parent_gone_from_proc_reads_gone(monkeypatch):
+    monkeypatch.setattr(batch_parent.sys, "platform", "linux")
+    gone = patch.object(batch_parent, "_linux_start_ticks", side_effect=FileNotFoundError)
+    with patch("psutil.Process", return_value=_FakeProcess()), gone:
+        assert not batch_parent.alive("12:ticks987654")
 
 
 def test_stop_exits_even_when_logging_and_cleanup_fail():

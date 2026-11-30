@@ -3,30 +3,47 @@
 The parent restores a folder by starting one child interpreter per file. On 2026-11-29 a batch on a
 folder of eight tapes was stopped by ending its parent: its three running children kept going on
 their own, with nobody to report them, retry them or keep a second run off their sources. The
-parent now hands each child its identity (`PARENT_ENV`: the process id and its creation time, so a
-reused id never passes for it), and the child watches it from a daemon thread. Once the parent no
+parent now hands each child its identity (`PARENT_ENV`: the process id and its start, so a reused id
+never passes for it), and the child watches it from a daemon thread. Once the parent no
 longer exists the child stops its own subprocesses (ffmpeg, cathar) and exits with
 `EXIT_PARENT_GONE`, leaving its work directory for a resume, as any failed run does.
 """
 
 import os
+import sys
 import threading
 from contextlib import suppress
+from pathlib import Path
 
 PARENT_ENV = "AI_RESTORE_BATCH_PARENT"
-# psutil derives a Linux start time from the boot time, which a clock adjustment can shift; two processes
-# that share a pid start further apart than this.
-CREATE_TIME_TOLERANCE_S = 2.0
 EXIT_PARENT_GONE = 3
 POLL_SECONDS = 5.0
+# A process's start, read so that it never moves while the process lives and differs for the next process
+# given its id. psutil's `create_time()` on Linux adds the boot time, which it derives from the wall clock:
+# a clock step moves it. The kernel's own count, clock ticks from boot to the start (field 22 of
+# /proc/<pid>/stat), does not. Windows and macOS keep the start time the kernel stored at creation.
+_STARTTIME_FIELD = 19  # field 22, counted after the ")" that closes field 2 (the command name)
+
+
+def _linux_start_ticks(pid, proc=Path("/proc")):
+    """The process's start in clock ticks from boot; FileNotFoundError once it is gone."""
+    stat = (proc / str(pid) / "stat").read_text(encoding="ascii", errors="replace")
+    return stat.rsplit(")", 1)[1].split()[_STARTTIME_FIELD]
+
+
+def _start_identity(process):
+    """A start identity that a clock step leaves alone, compared exactly."""
+    if sys.platform.startswith("linux"):
+        return f"ticks{_linux_start_ticks(process.pid)}"
+    return repr(process.create_time())
 
 
 def token():
-    """This process as a parent: `<pid>:<creation time>`."""
+    """This process as a parent: `<pid>:<start identity>`."""
     import psutil
 
     me = psutil.Process()
-    return f"{me.pid}:{me.create_time()!r}"
+    return f"{me.pid}:{_start_identity(me)}"
 
 
 def alive(parent):
@@ -34,14 +51,14 @@ def alive(parent):
     import psutil
 
     try:
-        pid, created = parent.split(":", 1)
+        pid, started = parent.split(":", 1)
         process = psutil.Process(int(pid))
         if process.status() == psutil.STATUS_ZOMBIE:
             return False
-        return abs(process.create_time() - float(created)) <= CREATE_TIME_TOLERANCE_S
-    except (psutil.NoSuchProcess, psutil.ZombieProcess):
+        return _start_identity(process) == started
+    except (psutil.NoSuchProcess, FileNotFoundError):
         return False
-    except (ValueError, psutil.Error):
+    except (ValueError, IndexError, OSError, psutil.Error):
         return True
 
 

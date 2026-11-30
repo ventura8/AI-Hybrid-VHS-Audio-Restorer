@@ -1281,6 +1281,6 @@ audio alignment, or FFmpeg multiplexing.
   in every stage's except block): fixed `batch_jobs: 8` on 61.6 GB failed six
   of 18 tapes and silently degraded one. Any new stage that skips on failure
   calls `reraise_unrecoverable(exc)` first. A batch child watches its parent
-  (`modules/batch_parent.py`, PID plus creation time) and exits 3 once it is
-  gone. Measured on a 3 h tape (2026-11-29): 20.7 GB of host commit at most,
-  under the model's 32.9 GB.
+  (`modules/batch_parent.py`, PID plus a clock-stable start) and exits 3 once
+  it is gone. Measured on a 3 h tape (2026-11-29): 20.7 GB of host commit at
+  most, under the model's 32.9 GB.

@@ -256,22 +256,32 @@ if _venv_scripts_missing:
 
 # === SUBPROCESS MANAGEMENT ===
 _active_processes: Set[subprocess.Popen] = set()
-# Set once the run is stopping (`refuse_new_processes`): a command started after the cleanup took its
-# snapshot is killed on the spot instead of outliving the interpreter.
+# Set once the run is stopping (`refuse_new_processes`): no command starts from then on. The flag is set,
+# and every command started and registered, under `_launch_lock`, so once `refuse_new_processes` returns
+# each running command is in `_active_processes`, where the cleanup's snapshot finds it.
 _refusing_processes = False
+_launch_lock = threading.Lock()
+
+
+class RunStoppingError(RuntimeError):
+    """A command was asked for after the run began stopping."""
 
 
 def refuse_new_processes():
-    """From now on every command this run starts is killed as soon as it starts."""
+    """From now on this run starts no command; a launch under way finishes registering first."""
     global _refusing_processes
-    _refusing_processes = True
+    with _launch_lock:
+        _refusing_processes = True
 
 
-def _register_process(process):
-    """Tracks a started command; kills it at once when the run is stopping."""
-    _active_processes.add(process)
-    if _refusing_processes:
-        process.kill()
+def _start_process(cmd, **kwargs):
+    """Starts and registers a command as one step against `refuse_new_processes`."""
+    with _launch_lock:
+        if _refusing_processes:
+            raise RunStoppingError(f"The run is stopping; {cmd[0]} was not started.")
+        process = subprocess.Popen(cmd, **kwargs)
+        _active_processes.add(process)
+    return process
 
 
 def _terminate_processes(processes, terminate_fn):
@@ -799,10 +809,9 @@ def run_command_with_progress(cmd, env=None, description=DEFAULT_PROGRESS_DESCRI
     sys.stdout.flush()
     env = _prepare_process_environment(env)
 
-    process = subprocess.Popen(
+    process = _start_process(
         cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, encoding="utf-8", errors="replace"
     )
-    _register_process(process)
 
     duration = max(0.1, total_duration) if total_duration else None
     tqdm_re = re.compile(r"(\d+)%\s*[|:]")

@@ -1,18 +1,59 @@
-"""A run that is stopping kills every command it starts from then on."""
+"""A run that is stopping starts no command, and every command it did start is registered for the cleanup."""
 
-from unittest.mock import MagicMock
+import threading
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 from modules import utils
 
 
-def test_a_command_started_while_stopping_is_killed(monkeypatch):
+@pytest.fixture(name="registry")
+def _registry(monkeypatch):
     monkeypatch.setattr(utils, "_refusing_processes", False)
     monkeypatch.setattr(utils, "_active_processes", set())
-    before = MagicMock()
-    utils._register_process(before)
-    before.kill.assert_not_called()
+    monkeypatch.setattr(utils, "_launch_lock", threading.Lock())
+    return utils._active_processes
+
+
+def test_a_command_started_before_the_stop_is_registered(registry):
+    process = MagicMock()
+    with patch("modules.utils.subprocess.Popen", return_value=process):
+        assert utils._start_process(["ffmpeg"]) is process
+    assert process in registry
+
+
+def test_no_command_starts_once_the_run_is_stopping(registry):
     utils.refuse_new_processes()
-    after = MagicMock()
-    utils._register_process(after)
-    after.kill.assert_called_once()
-    assert {before, after} <= utils._active_processes
+    with patch("modules.utils.subprocess.Popen") as popen, pytest.raises(utils.RunStoppingError):
+        utils._start_process(["cathar"])
+    popen.assert_not_called()
+    assert not registry
+
+
+def _launch_held_open(started, release, process):
+    """A Popen that signals once it runs and returns only when released: the gap before registration."""
+
+    def slow_popen(*_args, **_kwargs):
+        started.set()
+        release.wait(5)
+        return process
+
+    return slow_popen
+
+
+def test_the_stop_waits_for_a_launch_between_its_start_and_registration(registry):
+    started, release, process = threading.Event(), threading.Event(), MagicMock()
+    with patch("modules.utils.subprocess.Popen", side_effect=_launch_held_open(started, release, process)):
+        launcher = threading.Thread(target=utils._start_process, args=(["ffmpeg"],))
+        launcher.start()
+        started.wait(5)
+        stopper = threading.Thread(target=utils.refuse_new_processes)
+        stopper.start()
+        stopper.join(0.2)
+        waited = stopper.is_alive()
+        release.set()
+        launcher.join(5)
+        stopper.join(5)
+    assert waited
+    assert process in registry
