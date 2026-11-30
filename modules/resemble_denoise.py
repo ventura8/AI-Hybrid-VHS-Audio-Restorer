@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import enhance_chunking as _chunking
 from .hardware import CUDA_ENV, CUDA_VISIBLE_DEVICE
-from .memory_guard import reraise_in_batch
+from .memory_guard import reraise_unrecoverable
 from .stage_names import stage_output
 from .utils import _resolve_binary, is_valid_audio, log_msg, run_command_with_progress, scripts_dirs
 
@@ -68,7 +68,7 @@ def denoise_or(input_wav, output_dir, wanted, fallback, total_duration=None):
         try:
             produced = denoise(input_wav, output_dir, total_duration)
         except STAGE_FAILURES as exc:
-            reraise_in_batch(exc)
+            reraise_unrecoverable(exc)
             log_msg(f"    [Resemble Denoise] Failed ({type(exc).__name__}: {str(exc)[:80]}); falling back.")
             produced = None
         if produced is not None:

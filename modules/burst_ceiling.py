@@ -59,7 +59,7 @@ from . import event_log, hiss_floor
 from .config import APL_BURST_CEILING, APL_BURST_CEILING_DEPTH_DB
 from .hygiene import atomic_target
 from .impulse_repair import _spans
-from .memory_guard import reraise_in_batch
+from .memory_guard import reraise_unrecoverable
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
 
@@ -524,7 +524,7 @@ def apply_when_needed(reference_wav, restored_wav, audio_dir, stages):
     try:
         return cap(reference_wav, restored_wav, audio_dir)
     except STAGE_FAILURES as exc:
-        reraise_in_batch(exc)
+        reraise_unrecoverable(exc)
         log_msg(f"    [Burst Ceiling] Skipped after failure: {exc}")
         event_log.write_skip(STAGE, restored_wav, f"failed: {exc}", **_settings())
         return restored_wav

@@ -1276,7 +1276,11 @@ audio alignment, or FFmpeg multiplexing.
   only while its RAM need (measured 2026-11-29: 7 GB + 7.2 GB per hour of tape
   per neural job, 3.7 GB of GPU memory) fits under the RAM less a tenth; a
   failed file is retried alone. Batch children fail on out-of-memory instead
-  of skipping a stage (`modules/memory_guard.py`, `reraise_in_batch` in every
-  stage's except block): fixed `batch_jobs: 8` on 61.6 GB failed six of 18
-  tapes and silently degraded one. Any new stage that skips on failure calls
-  `reraise_in_batch(exc)` first.
+  of skipping a stage, and every run fails on a vanished file of its own
+  `.temp_work_*` folder (`modules/memory_guard.py`, `reraise_unrecoverable`
+  in every stage's except block): fixed `batch_jobs: 8` on 61.6 GB failed six
+  of 18 tapes and silently degraded one. Any new stage that skips on failure
+  calls `reraise_unrecoverable(exc)` first. A batch child watches its parent
+  (`modules/batch_parent.py`, PID plus a clock-stable start) and exits 3 once
+  it is gone. Measured on a 3 h tape (2026-11-29): 20.7 GB of host commit at
+  most, under the model's 32.9 GB.

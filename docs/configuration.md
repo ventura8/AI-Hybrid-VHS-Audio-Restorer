@@ -2494,9 +2494,10 @@ cathar is `cathar` and `cathar_vhs`; FFmpeg is `vhs_native`, `ffmpeg_native`,
 `auto_ffmpeg_native` and `arnndn_speech`; neural is every other mode, `auto`
 included. The GPU count keeps 1.5 GB for the desktop.
 The RAM figures carry a 15 % margin. An integer `batch_jobs` caps the count
-in place of the cores or the GPU. Either way the parent starts the longest
+in place of the cores or the GPU. Either way the parent queues the longest
 tape first, and starts each file only while its RAM need fits beside the
-running ones, under the installed RAM less a tenth (at least 4 GB). A file
+running ones, under the installed RAM less a tenth (at least 4 GB); while a
+long tape waits for memory, a shorter one that fits may start first. A file
 larger than the whole budget runs alone. A file that fails beside the other
 jobs is restored once more on its own, its log `logs/<name>.retry.log`.
 
@@ -2510,7 +2511,8 @@ RoFormer. A seventh skipped its plosive tamer on an allocation failure and
 carried on, so its output differed from a solo run. A batch child
 (`AI_RESTORE_BATCH_CHILD=1`, set by the parent) now fails the file on an
 out-of-memory error instead of skipping the stage
-(`modules/memory_guard.py`), and the solo retry restores it. A solo run keeps
+(`modules/memory_guard.py`, `reraise_unrecoverable`), and the solo retry
+restores it. A solo run keeps
 the designed fallbacks, such as the depop leaving a capture it cannot hold
 twice unrepaired. On that machine `auto` gives the neural modes 5 jobs under
 a 55.5 GB RAM budget: four 26-minute tapes (10.1 GB each with the
@@ -2518,7 +2520,35 @@ margin), or the 2 h 12 min tape (26 GB)
 beside two short ones. Neither the count nor the admission changes an
 output's bytes, so neither needs the ear's confirmation. The cathar and
 FFmpeg RAM base is an estimate (their Python stages hold the same float
-copies of the tape, without the models), not a measurement.
+copies of the tape, without the models), not a measurement. On a 3-hour tape
+(2026-11-29, beside a 1 h 16 min one) the job committed 20.7 GB at most,
+under the model's 32.9 GB.
+
+Since v1.4.5 a batch child also stops when its parent is gone. The parent
+hands each child its process id and start (`AI_RESTORE_BATCH_PARENT`, so a
+reused id never passes for it), and the child checks every 5 s from a
+daemon thread (`modules/batch_parent.py`). Once the parent is gone, the child
+stops its ffmpeg and cathar subprocesses and exits with code 3, keeping its
+work directory for a resume. On 2026-11-29 a batch stopped by ending its
+parent left three children running on their own, and the work folders were
+then cleaned by hand. Two of the children reported "Task Completed" after
+skipping the hiss gate, the reference suppressor and the pause floor, and
+shipped audio they could not sync ("Using unaligned"). So a file of the job's
+own `.temp_work_*` folder that vanishes mid-run now fails the file in every
+run, solo included. A missing file anywhere else (a model, a test fixture)
+keeps its stage's fallback. Ctrl+Break (`SIGBREAK`) now stops a run's
+subprocesses on Windows too: the handler had been registered only when
+`sys.platform` read "Windows", which it never does (it reads "win32").
+Closing the console raises the same signal, but Windows ends the process a
+few seconds later, so the cleanup may not finish; the watchdog above stops a
+batch's children either way. Once a child is stopping it starts no command
+(`utils.refuse_new_processes`), and a command already launching registers
+before the cleanup reads the list, so none outlives it. A parent counts as
+gone once it no longer exists, is a zombie, or its start differs: on Linux
+the kernel's clock ticks from boot (`/proc/<pid>/stat`, which a clock step
+leaves alone, unlike psutil's `create_time()`), elsewhere the start time the
+kernel stored, compared exactly. A noise probe that cathar's print could not
+read because it vanished, its work folder still there, fails the file too.
 
 Each file's work directory, `.temp_work_<stem>`, sits beside the tape, a
 path a folder of tapes can plant too. Shipped as a link to the user's home,

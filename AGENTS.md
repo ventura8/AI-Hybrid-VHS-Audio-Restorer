@@ -73,10 +73,14 @@ alignment:
   free memory, and starts each file only while its RAM need, which grows
   with the tape's length, fits (`modules/batch_jobs.py`). A file that fails
   beside the others is restored once more alone. In a batch child an
-  out-of-memory error fails the file instead of skipping a stage: every
-  stage that skips on failure calls `memory_guard.reraise_in_batch(exc)`
-  first. Fixed `batch_jobs: 8` on a 61.6 GB machine failed six of 18 tapes
-  and silently degraded one (`docs/configuration.md`, "Batches").
+  out-of-memory error fails the file instead of skipping a stage, and in
+  every run so does a file of the job's own `.temp_work_*` folder that has
+  vanished: every stage that skips on failure calls
+  `memory_guard.reraise_unrecoverable(exc)` first. A batch child stops when
+  its parent is gone (`modules/batch_parent.py`). Fixed `batch_jobs: 8` on a
+  61.6 GB machine failed six of 18 tapes and silently degraded one; a
+  stopped batch's orphaned children shipped two unsynced outputs
+  (`docs/configuration.md`, "Batches").
 
 ______________________________________________________________________
 

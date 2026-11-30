@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from modules import batch_jobs
+from modules import batch_jobs, batch_parent
 from modules.config import APP_DIR, BATCH_JOBS, PROCESS_MODE
 from modules.memory_guard import BATCH_CHILD_ENV
 from modules.processing import get_video_duration_sec, process_hybrid_audio
@@ -88,6 +88,8 @@ def _wait_for_console_user():
 
 
 def _run_restoration():
+    # A batch child stops with its parent (modules/batch_parent.py); a run started by hand watches nothing.
+    batch_parent.start_watchdog()
     # 1. Initialization Sequence
     _, gpu_name = run_init_sequence()
 
@@ -236,7 +238,7 @@ def _restore_in_child(video_path, log_dir, alone=False):
     log_path, name = batch_log_path(log_dir, video_path, ".retry" if alone else ""), one_line(video_path.name)
     started = time.time()
     print(f"[Batch] {'retry' if alone else 'start'}  {name}")
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", batch_parent.PARENT_ENV: batch_parent.token()}
     if alone:
         env.pop(BATCH_CHILD_ENV, None)
     else:

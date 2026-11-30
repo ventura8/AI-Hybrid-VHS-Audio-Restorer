@@ -1,5 +1,6 @@
 import atexit
 import collections
+import contextlib
 import datetime
 import functools
 import os
@@ -256,6 +257,32 @@ if _venv_scripts_missing:
 
 # === SUBPROCESS MANAGEMENT ===
 _active_processes: Set[subprocess.Popen] = set()
+# Set once the run is stopping (`refuse_new_processes`): no command starts from then on. The flag is set,
+# and every command started and registered, under `_launch_lock`, so once `refuse_new_processes` returns
+# each running command is in `_active_processes`, where the cleanup's snapshot finds it.
+_refusing_processes = False
+_launch_lock = threading.Lock()
+
+
+class RunStoppingError(RuntimeError):
+    """A command was asked for after the run began stopping."""
+
+
+def refuse_new_processes():
+    """From now on this run starts no command; a launch under way finishes registering first."""
+    global _refusing_processes
+    with _launch_lock:
+        _refusing_processes = True
+
+
+def _start_process(cmd, **kwargs):
+    """Starts and registers a command as one step against `refuse_new_processes`."""
+    with _launch_lock:
+        if _refusing_processes:
+            raise RunStoppingError(f"The run is stopping; {cmd[0]} was not started.")
+        process = subprocess.Popen(cmd, **kwargs)
+        _active_processes.add(process)
+    return process
 
 
 def _terminate_processes(processes, terminate_fn):
@@ -272,7 +299,9 @@ def cleanup_subprocesses():
     if not _active_processes:
         return
 
-    log_msg(f"\n[System] Cleaning up {_len_active()} processes...", level="DEBUG")
+    # Best-effort: a log that cannot flush must not keep the processes running.
+    with contextlib.suppress(Exception):
+        log_msg(f"\n[System] Cleaning up {_len_active()} processes...", level="DEBUG")
     active_processes = list(_active_processes)
     _terminate_processes(active_processes, lambda process: process.terminate())
 
@@ -297,7 +326,8 @@ def signal_handler(sig, frame):
 atexit.register(cleanup_subprocesses)
 signal.signal(signal.SIGINT, signal_handler)
 signal.signal(signal.SIGTERM, signal_handler)
-if sys.platform == "Windows":
+# Ctrl+Break and closing the console arrive as SIGBREAK; sys.platform reads "win32" there, never "Windows".
+if sys.platform == "win32":
     sig_break = getattr(signal, "SIGBREAK", None)
     if sig_break is not None:
         signal.signal(sig_break, signal_handler)
@@ -782,10 +812,9 @@ def run_command_with_progress(cmd, env=None, description=DEFAULT_PROGRESS_DESCRI
     sys.stdout.flush()
     env = _prepare_process_environment(env)
 
-    process = subprocess.Popen(
+    process = _start_process(
         cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, encoding="utf-8", errors="replace"
     )
-    _active_processes.add(process)
 
     duration = max(0.1, total_duration) if total_duration else None
     tqdm_re = re.compile(r"(\d+)%\s*[|:]")

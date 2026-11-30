@@ -7,7 +7,7 @@ from typing import Optional
 
 from .config import DTW_RESOLUTION, SYNC_DTW_ENABLE, SYNC_METHOD
 from .hardware import CPU_THREADS, GPU_VRAM_GB
-from .memory_guard import reraise_in_batch
+from .memory_guard import reraise_unrecoverable
 from .utils import _save_audio_atomic, draw_progress_bar, format_time, log_msg
 
 
@@ -489,7 +489,7 @@ def _align_stems_shift(original_wav, processed_wav, output_wav):
         return output_wav
 
     except Exception as e:
-        reraise_in_batch(e)
+        reraise_unrecoverable(e)
         log_msg(f"    [Warning] Sync failed ({e}). Using unaligned.", is_error=True)
         return _copy_unaligned_audio(processed_wav, output_wav, "Sync: Skipped (Fallback)")
 

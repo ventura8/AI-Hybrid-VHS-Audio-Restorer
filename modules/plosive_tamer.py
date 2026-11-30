@@ -34,7 +34,7 @@ from . import event_log
 from .config import APL_ENABLE_PLOSIVE_TAMER, APL_PLOSIVE_EXCESS_DB, APL_TONAL_FLATNESS_MAX
 from .hygiene import atomic_target
 from .impulse_repair import _spans
-from .memory_guard import reraise_in_batch
+from .memory_guard import reraise_unrecoverable
 from .spectral_denoise import estimate_tonality
 from .stage_names import stage_output
 from .utils import log_msg
@@ -238,6 +238,8 @@ def _skip_reason(source_wav):
         return "switched off"
     tonality = estimate_tonality(source_wav)
     if tonality is None:
+        # A source gone from the work directory fails the file (memory_guard); one that exists but does not decode is skipped.
+        reraise_unrecoverable(FileNotFoundError(2, "No such file or directory", str(source_wav)))
         return "unreadable"
     if tonality < APL_TONAL_FLATNESS_MAX:
         return "tonal material"
@@ -267,7 +269,7 @@ def apply_when_needed(source_wav, audio_dir, strategy=None):
         output_dir.mkdir(parents=True, exist_ok=True)
         produced = tame_file(source_wav, stage_output(output_dir, "tamed", source_wav), events, low_db, baseline)
     except STAGE_FAILURES as exc:
-        reraise_in_batch(exc)
+        reraise_unrecoverable(exc)
         log_msg(f"    [Plosive Tamer] Skipped after failure: {exc}", level="WARNING")
         event_log.write_skip(STAGE, source_wav, f"failed: {exc}", excess_db=APL_PLOSIVE_EXCESS_DB)
         return source_wav
