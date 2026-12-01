@@ -143,11 +143,16 @@ def _scan(source, engine):
     return scan_and_decide_restoration_strategy(source, executed_mode=None if engine == AUTO else engine)
 
 
-def render(source, folder, engine, strategy):
-    """The engine's chain (pre-conditioning, then its restore step) on `source`; returns the restored WAV."""
+def render(source, folder, engine, strategy, duration=None):
+    """The engine's chain (pre-conditioning, then its restore step) on `source`; returns the restored WAV.
+
+    `duration` is the `total_duration` the chain runs with (the source's own length when None); the incumbent takes the
+    single pass's, the video's, so it is that pass exactly where duration decides (cathar's noise-print length).
+    """
     from . import processing
 
-    duration = sf.info(str(source)).duration
+    if duration is None:
+        duration = sf.info(str(source)).duration
     engine_dir = folder / engine
     engine_dir.mkdir(parents=True, exist_ok=True)
     clean, strategy = processing._resolve_preconditioned_audio(engine_dir, source, duration, engine, strategy)
@@ -529,16 +534,17 @@ class Incumbent:
     strategy: dict
 
 
-def render_incumbent(original, folder, engine, strategy=None):
+def render_incumbent(original, folder, engine, strategy=None, duration=None):
     """The single pass on the whole `original` with `engine`, through the same `render` path as the groups.
 
     In auto `strategy` is the AUTO scan's (`_tape_scan`), the one the single pass runs its engine with, so the incumbent
-    is that pass exactly; without one the engine's own scan is taken, as a fixed mode's single pass does.
+    is that pass exactly; without one the engine's own scan is taken, as a fixed mode's single pass does. `duration` is
+    the single pass's `total_duration` (the video's, from `run`).
     """
     if strategy is None:
         strategy = _scan(original, engine)
-    fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, sf.info(str(original)).frames, config_digest()))
-    return Incumbent(render(original, folder / INCUMBENT, engine, strategy), strategy)
+    fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, sf.info(str(original)).frames, duration, config_digest()))
+    return Incumbent(render(original, folder / INCUMBENT, engine, strategy, duration), strategy)
 
 
 def cut_incumbent(incumbent_wav, group, path, rate_in):
@@ -622,7 +628,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     if not _applies(mode, tape_engine):
         return False
     folder = Path(work_dir) / "two_pass"
-    incumbent = render_incumbent(original_wav, folder, tape_engine, tape_strategy)
+    incumbent = render_incumbent(original_wav, folder, tape_engine, tape_strategy, video_dur)
     restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
     _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))
     return True

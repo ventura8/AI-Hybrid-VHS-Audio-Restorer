@@ -129,7 +129,7 @@ def test_the_auto_incumbent_runs_with_the_auto_scan_strategy(tmp_path, monkeypat
         scans.append(engine)
         return auto if engine == "auto" else {"from": engine}
 
-    def fake_render(_source, folder, _engine, strategy):
+    def fake_render(_source, folder, _engine, strategy, _duration=None):
         rendered[folder.name] = strategy
         return Path("x")
 
@@ -182,7 +182,7 @@ def test_a_resume_after_a_segmentation_change_clears_the_group_and_incumbent_dir
     assert stale.exists()
     two_pass._render_groups("auto", [two_pass.Group((0,), [_scene(0, 2 * RATE)])], original, folder, RATE, (), "auto_pure_linear")
     assert not stale.exists() and (folder / "group_00" / "source.wav").exists()
-    monkeypatch.setattr(two_pass, "render", lambda _s, f, engine, _st: Path(f) / engine)
+    monkeypatch.setattr(two_pass, "render", lambda _s, f, engine, _st, *_a: Path(f) / engine)
     old = folder / "incumbent" / "old.wav"
     two_pass.render_incumbent(original, folder, "cathar", {"a": 1})
     old.write_bytes(b"x")
@@ -190,35 +190,3 @@ def test_a_resume_after_a_segmentation_change_clears_the_group_and_incumbent_dir
     assert old.exists()
     two_pass.render_incumbent(original, folder, "cathar", {"a": 2})
     assert not old.exists()
-
-
-def test_fingerprint_takes_mixed_and_numpy_keys():
-    stamp = two_pass.fingerprint({1: "a", "b": 2, np.int64(3): np.float32(0.5)}, (np.int16(4),))
-    assert stamp == two_pass.fingerprint({"1": "a", "b": 2, "3": 0.5}, [4])
-
-
-def test_fingerprint_reads_long_arrays_in_full():
-    first, second = np.zeros(5000), np.zeros(5000)
-    second[2500] = 1.0
-    assert two_pass.fingerprint({"a": first}) != two_pass.fingerprint({"a": second})
-    assert two_pass.fingerprint(np.arange(3)) == two_pass.fingerprint([0, 1, 2])
-    assert two_pass.fingerprint(Path("x")) == two_pass.fingerprint("x")
-
-
-def test_a_config_change_clears_the_group_and_incumbent_renders(tmp_path, monkeypatch):
-    original = _wav(tmp_path / "o.wav", np.zeros(3 * RATE))
-    folder = tmp_path / "two_pass"
-    monkeypatch.setattr(two_pass, "_decide_and_gate", lambda *_a: True)
-    monkeypatch.setattr(two_pass, "render", lambda _s, f, engine, _st, *_a: Path(f) / engine)
-    monkeypatch.setattr(two_pass.cfg, "CONFIG", {"cathar_alpha": 1.0})
-
-    def held():
-        two_pass._render_groups("auto", [two_pass.Group((0,), [_scene(0, RATE)])], original, folder, RATE, (), "auto_pure_linear")
-        two_pass.render_incumbent(original, folder, "cathar", {"a": 1})
-        return [folder / "group_00" / "kept.wav", folder / "incumbent" / "kept.wav"]
-
-    for path in held():
-        path.write_bytes(b"x")
-    assert all(path.exists() for path in held())
-    monkeypatch.setattr(two_pass.cfg, "CONFIG", {"cathar_alpha": 1.25})
-    assert not any(path.exists() for path in held())

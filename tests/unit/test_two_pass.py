@@ -84,8 +84,8 @@ def test_a_one_scene_tape_runs_the_single_pass(tmp_path):
     assert "one scene" in logged.call_args.args[0]
 
 
-def _fake_render(source, folder, engine, strategy):
-    del strategy
+def _fake_render(source, folder, engine, strategy, duration=None):
+    del strategy, duration
     Path(folder).mkdir(parents=True, exist_ok=True)
     out = Path(folder) / f"{engine}.wav"
     data, rate = sf.read(str(source))
@@ -105,7 +105,7 @@ def test_ear_pick_renders_both_engines_and_asks_the_judge(tmp_path, monkeypatch)
 
     group = two_pass.Group((0,), [_scene(0, 100)])
     monkeypatch.setattr(two_pass, "_scan", lambda _s, engine: {"mode": engine})
-    monkeypatch.setattr(two_pass, "render", lambda _s, _f, engine, _st: Path(f"{engine}.wav"))
+    monkeypatch.setattr(two_pass, "render", lambda _s, _f, engine, _st, *_a: Path(f"{engine}.wav"))
     key = "hiss_prog_excess_db.output.median"
     good, bad = judge.Verdict({key: 0.3}, [], 0.9, 1.2), judge.Verdict({key: 1.7}, [], 5.1, 1.2)
     monkeypatch.setattr(judge, "judge", lambda _s, render: good if "cathar" in str(render) else bad)
@@ -156,7 +156,7 @@ def test_ear_pick_warns_when_neither_render_was_read(tmp_path, monkeypatch):
 
     group = two_pass.Group((0,), [_scene(0, 100)])
     monkeypatch.setattr(two_pass, "_scan", lambda _s, engine: {"mode": engine})
-    monkeypatch.setattr(two_pass, "render", lambda _s, _f, engine, _st: Path(f"{engine}.wav"))
+    monkeypatch.setattr(two_pass, "render", lambda _s, _f, engine, _st, *_a: Path(f"{engine}.wav"))
     monkeypatch.setattr(judge, "judge", lambda *_a: judge.Verdict())
     logged = []
     monkeypatch.setattr(two_pass, "log_msg", lambda message, **kw: logged.append((message, kw.get("level"))))
