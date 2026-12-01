@@ -25,7 +25,9 @@ three Tata tapes, SOTI's pause hiss tail +3.9 dB, Gaudeamus5's pump +13.3, Vacci
 the programme +0.8). It is rendered once on the whole tape, cut at each group's pieces, and a
 group keeps that span unless a render of its own passes every guard, moves no reading of
 `judge.MOVE_GUARDS` past its `max_move` against it, and wins outside the ties
-(`judge.prefer_over`). When every group keeps it, the incumbent render is muxed as it is.
+(`judge.prefer_over`). When every group keeps it, the incumbent render is muxed as it is. In auto the incumbent runs the engine
+with the whole tape's AUTO strategy, as `processing._process_auto_mode` does. APL's music stem path
+(`apl_music_stem_path`, off by default) is not used inside two-pass: `render` runs the mode's `restore_step`.
 """
 
 import json
@@ -409,7 +411,16 @@ def _decide_and_gate(mode, group, source, folder, rate, tape):
 
 def _tape_engine(mode, original):
     """The single pass's engine: in auto the scanner's pick on the whole tape, else the mode."""
-    return _scan(original, AUTO).get("mode") if mode == AUTO else mode
+    return _tape_scan(mode, original)[0]
+
+
+def _tape_scan(mode, original):
+    """`(engine, strategy)` of the single pass: in auto the scanner's pick and the AUTO strategy the single pass runs it
+    with (`processing._process_auto_mode`); in a fixed mode the mode and None (`render_incumbent` scans for it)."""
+    if mode != AUTO:
+        return mode, None
+    strategy = _scan(original, AUTO)
+    return strategy.get("mode"), strategy
 
 
 @dataclass
@@ -420,9 +431,14 @@ class Incumbent:
     strategy: dict
 
 
-def render_incumbent(original, folder, engine):
-    """The single pass on the whole `original` with `engine`, through the same `render` path as the groups."""
-    strategy = _scan(original, engine)
+def render_incumbent(original, folder, engine, strategy=None):
+    """The single pass on the whole `original` with `engine`, through the same `render` path as the groups.
+
+    In auto `strategy` is the AUTO scan's (`_tape_scan`), the one the single pass runs its engine with, so the incumbent
+    is that pass exactly; without one the engine's own scan is taken, as a fixed mode's single pass does.
+    """
+    if strategy is None:
+        strategy = _scan(original, engine)
     return Incumbent(render(original, folder / INCUMBENT, engine, strategy), strategy)
 
 
@@ -500,10 +516,10 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     _log_scenes(segmentation, segmentation.rate)
     groups = group_scenes(segmentation.scenes)
     folder = Path(work_dir) / "two_pass"
-    tape_engine = _tape_engine(mode, original_wav)
+    tape_engine, tape_strategy = _tape_scan(mode, original_wav)
     if tape_engine not in (APL, CATHAR):
         return False
-    incumbent = render_incumbent(original_wav, folder, tape_engine)
+    incumbent = render_incumbent(original_wav, folder, tape_engine, tape_strategy)
     if not _render_groups(mode, groups, original_wav, folder, segmentation.rate, segmentation.events, tape_engine, incumbent):
         return False
     (folder / "groups.json").write_text(json.dumps([{"key": list(g.key), "engine": g.engine} for g in groups]), encoding="utf-8")

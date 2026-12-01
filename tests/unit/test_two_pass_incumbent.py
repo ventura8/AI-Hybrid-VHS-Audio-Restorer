@@ -119,3 +119,14 @@ def test_gate_matches_a_winning_render_to_the_incumbent_span_not_the_source(tmp_
     group.renders["cathar"] = _wav(tmp_path / "cathar.wav", 0.2 * tone[: 2 * RATE])
     assert two_pass.gate(group, source, tmp_path, incumbent, RATE) == "cathar"
     assert group.gain == pytest.approx(2.0, rel=1e-3)
+
+
+def test_the_auto_incumbent_runs_with_the_auto_scan_strategy(tmp_path, monkeypatch):
+    scans, rendered = [], {}
+    auto = {"mode": "cathar", "sync_method": "shift", "from": "auto"}
+    monkeypatch.setattr(two_pass, "_scan", lambda _source, engine: scans.append(engine) or (auto if engine == "auto" else {"from": engine}))
+    monkeypatch.setattr(two_pass, "render", lambda _s, folder, engine, strategy: rendered.setdefault(folder.name, strategy) and Path("x"))
+    engine, strategy = two_pass._tape_scan("auto", tmp_path / "o.wav")
+    incumbent = two_pass.render_incumbent(tmp_path / "o.wav", tmp_path, engine, strategy)
+    assert (engine, incumbent.strategy, rendered["incumbent"]["from"], scans) == ("cathar", auto, "auto", ["auto"])
+    assert two_pass._tape_scan("cathar", tmp_path / "o.wav") == ("cathar", None)
