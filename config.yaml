@@ -1140,6 +1140,12 @@ two_pass_enable: true
 two_pass_engine_per_scene: true
 two_pass_engine_ear_pick: true
 two_pass_rule_damage_cathar: false
+# Hand pass 1's short events (dropouts and click bursts under
+# two_pass_event_max_s) to each group's APL physical repair as time ranges: a
+# click burst runs decrackle inside its range even when the file reads
+# click-free, a dropout is inpainted inside its range only. cathar's CLI runs
+# whole-file and is not confined. Off until the AI ear confirms it.
+two_pass_repair_events: false
 two_pass_hop_ms: 100.0
 two_pass_event_max_s: 2.0
 two_pass_pad_s: 10.0
