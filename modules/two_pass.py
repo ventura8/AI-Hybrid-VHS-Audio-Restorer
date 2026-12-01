@@ -118,6 +118,11 @@ def rule_engine(mode, group, strategy):
         return mode
     if not cfg.TWO_PASS_ENGINE_PER_SCENE:
         return None
+    return _auto_engine(group, strategy)
+
+
+def _auto_engine(group, strategy):
+    """In auto, cathar on a damaged group when the rule asks for it, else the scanner's pick when it is an engine of two-pass."""
     damaged = group.key[2] or group.key[3]
     if cfg.TWO_PASS_RULE_DAMAGE_CATHAR and damaged:
         return CATHAR
@@ -152,13 +157,25 @@ def _decide(mode, group, source, folder, rate):
     engine = rule_engine(mode, group, strategy)
     if engine is None:
         return False
-    group.strategies[engine] = strategy if strategy.get("mode") == engine or mode != AUTO else _scan(source, engine)
-    if mode == AUTO and cfg.TWO_PASS_ENGINE_EAR_PICK and group.seconds(rate) >= cfg.TWO_PASS_EAR_PICK_MIN_S:
+    group.strategies[engine] = _engine_strategy(mode, engine, strategy, source)
+    if _wants_ear_pick(mode, group, rate):
         engine = _ear_pick(group, source, folder, engine)
     group.engine = engine
     if engine not in group.renders:
         group.renders[engine] = render(source, folder, engine, group.strategies[engine])
     return True
+
+
+def _engine_strategy(mode, engine, strategy, source):
+    """The scan the engine renders with: the first one when it picked this engine (or the mode is fixed), else a fresh one."""
+    if strategy.get("mode") == engine or mode != AUTO:
+        return strategy
+    return _scan(source, engine)
+
+
+def _wants_ear_pick(mode, group, rate):
+    """True when auto lets the ear choose the engine of a group this long."""
+    return mode == AUTO and cfg.TWO_PASS_ENGINE_EAR_PICK and group.seconds(rate) >= cfg.TWO_PASS_EAR_PICK_MIN_S
 
 
 def _render_rate(groups):
@@ -239,16 +256,29 @@ def _copy(writer, plan, scene, start, stop):
 
 def stitch(groups, rate_in, total, out_path, pad):
     """The scenes' renders joined in tape order, crossfaded at each seam; the last scene runs to the tape's end."""
-    scenes = sorted((scene for group in groups for scene in group.scenes), key=lambda scene: scene.start)
+    scenes = _ordered_scenes(groups)
     scenes[-1].stop = total
-    owner = {id(scene): group for group in groups for scene in group.scenes}
-    rate_out = _render_rate(groups)
-    channels = max(sf.info(str(group.renders[group.engine])).channels for group in groups)
-    plan = Plan(scenes, owner, rate_in, rate_out, channels)
+    plan = Plan(scenes, _owners(groups), rate_in, _render_rate(groups), _render_channels(groups))
+    rate_out, channels = plan.rate_out, plan.channels
     with sf.SoundFile(str(out_path), "w", rate_out, channels, "FLOAT") as writer:
         for index in range(len(scenes)):
             _write_scene(writer, plan, index, pad)
     return out_path
+
+
+def _ordered_scenes(groups):
+    """Every group's scenes in tape order."""
+    return sorted((scene for group in groups for scene in group.scenes), key=lambda scene: scene.start)
+
+
+def _owners(groups):
+    """The group of each scene, keyed by the scene's id."""
+    return {id(scene): group for group in groups for scene in group.scenes}
+
+
+def _render_channels(groups):
+    """The widest channel count among the groups' renders."""
+    return max(sf.info(str(group.renders[group.engine])).channels for group in groups)
 
 
 def _sync_method(groups):

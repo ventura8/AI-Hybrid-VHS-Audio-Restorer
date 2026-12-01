@@ -161,12 +161,17 @@ def distance(flat, music=False):
     total, tie, read = 0.0, 0.0, 0
     for key, (target, dead_zone, scale, weight, tie_band) in RANKING.items():
         value = flat.get(key)
-        if value is None or (music and key.split(".", 1)[0] in SPEECH_ONLY):
+        if _unranked(key, value, music):
             continue
         total += weight * max(0.0, abs(value - target) - dead_zone) / scale
         tie += weight * tie_band / scale
         read += 1
     return (total, tie) if read else (None, 0.0)
+
+
+def _unranked(key, value, music):
+    """True when `key` was not read, or is a speech-only reading on music."""
+    return value is None or (music and key.split(".", 1)[0] in SPEECH_ONLY)
 
 
 def judge(source_wav, output_wav):
@@ -186,7 +191,7 @@ def judge(source_wav, output_wav):
 def prefer(verdicts, default):
     """The engine the ear keeps among `{engine: Verdict}`: `default` unless another passes every guard and wins outside
     the ties (or `default` itself tripped a guard and another did not)."""
-    passing = {engine: verdict for engine, verdict in verdicts.items() if verdict.passes}
+    passing = _passing(verdicts)
     if not passing:
         return default
     best = min(passing, key=lambda engine: passing[engine].distance)
@@ -194,3 +199,8 @@ def prefer(verdicts, default):
         return best
     margin = passing[default].distance - passing[best].distance
     return best if margin > max(passing[default].tie, passing[best].tie) else default
+
+
+def _passing(verdicts):
+    """The verdicts that pass every guard."""
+    return {engine: verdict for engine, verdict in verdicts.items() if verdict.passes}

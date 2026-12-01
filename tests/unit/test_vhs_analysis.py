@@ -35,6 +35,11 @@ def test_rows_cover_the_whole_tape_at_the_hop(tape):
     assert analysis.count == 160
     assert analysis.hop == int(0.1 * RATE)
     assert analysis.channels == 2
+    _assert_row_layout(analysis)
+
+
+def _assert_row_layout(analysis):
+    """Every reading is a row, the floor holds one column per band, and rows map to seconds and samples."""
     assert set(analysis.rows) == {"floor_db", "level_db", "hum_db", "hum_hz", "whistle_db", "clicks", "clip", "balance_db", "corr", "route"}
     assert analysis.rows["floor_db"].shape == (160, len(analysis.centres))
     assert analysis.seconds(10) == pytest.approx(1.0, abs=1e-3)

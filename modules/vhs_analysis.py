@@ -79,13 +79,18 @@ def _load_cached(path, key):
         return None
     try:
         with np.load(path, allow_pickle=False) as data:
-            if str(data["key"]) != key:
-                return None
-            rows = {name[4:]: data[name] for name in data.files if name.startswith("row_")}
-            rate, hop, channels = (int(value) for value in np.asarray(data["meta"]).tolist())
-            return Analysis(rate, hop, channels, data["centres"], rows)
+            return _from_archive(data, key)
     except (OSError, ValueError, KeyError):
         return None
+
+
+def _from_archive(data, key):
+    """The analysis an open cache archive holds when its key matches, else None."""
+    if str(data["key"]) != key:
+        return None
+    rows = {name[4:]: data[name] for name in data.files if name.startswith("row_")}
+    rate, hop, channels = (int(value) for value in np.asarray(data["meta"]).tolist())
+    return Analysis(rate, hop, channels, data["centres"], rows)
 
 
 def _save(path, analysis, key):
@@ -249,8 +254,12 @@ def read(source, hop_s=0.1):
         if len(audio) >= hop:
             rows, centres = _block_rows(audio, rate, hop)
             parts.append(rows)
-    merged = {name: np.concatenate([part[name] for part in parts]) for name in parts[0]} if parts else {}
-    return Analysis(rate, hop, int(info.channels), centres, merged)
+    return Analysis(rate, hop, int(info.channels), centres, _merge_parts(parts))
+
+
+def _merge_parts(parts):
+    """The blocks' rows joined end to end, per row name (empty when no block was read)."""
+    return {name: np.concatenate([part[name] for part in parts]) for name in parts[0]} if parts else {}
 
 
 def analyse(source, work_dir, hop_s=0.1):

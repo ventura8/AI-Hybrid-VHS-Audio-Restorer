@@ -64,17 +64,38 @@ def test_the_same_recording_returning_joins_its_cluster(tmp_path):
 
 
 def test_a_crackly_stretch_is_a_damage_scene_and_a_short_burst_an_event(tmp_path):
+    segmentation = vs.segment(_analysis(tmp_path, _crackly_tape()), event_max_s=2.0)
+    reasons = [scene.reason for scene in segmentation.scenes]
+    assert vs.DAMAGE in reasons
+    _assert_crackle_starts_near_12_s(segmentation)
+    _assert_click_burst_event_near_30_s(segmentation)
+
+
+def _crackly_tape():
+    """36 s of speech: clicks every 1/8 s over 12-24 s, and a half-second click burst at 30 s."""
     rng = np.random.default_rng(9)
     data = _speech(36, rng) + 0.003 * rng.standard_normal(36 * RATE)
     for start in range(12 * RATE, 24 * RATE, RATE // 8):
         data[start] += 0.7
     for start in range(30 * RATE, 30 * RATE + RATE // 2, RATE // 40):
         data[start] += 0.7
-    segmentation = vs.segment(_analysis(tmp_path, data), event_max_s=2.0)
-    reasons = [scene.reason for scene in segmentation.scenes]
-    assert vs.DAMAGE in reasons
-    crackly = [scene for scene in segmentation.scenes if scene.damage["crackle"]]
-    assert crackly and all(10.0 <= scene.start / RATE <= 14.0 for scene in crackly[:1])
+    return data
+
+
+def _crackly_scenes(segmentation):
+    """The scenes that read as crackle."""
+    return [scene for scene in segmentation.scenes if scene.damage["crackle"]]
+
+
+def _assert_crackle_starts_near_12_s(segmentation):
+    """A crackle scene exists, and the first one starts within 2 s of the crackle."""
+    crackly = _crackly_scenes(segmentation)
+    assert crackly
+    assert all(10.0 <= scene.start / RATE <= 14.0 for scene in crackly[:1])
+
+
+def _assert_click_burst_event_near_30_s(segmentation):
+    """The short click burst is an event near 30 s."""
     assert any(event["kind"] == "clicks" and 29 * RATE <= event["start"] <= 31 * RATE for event in segmentation.events)
 
 

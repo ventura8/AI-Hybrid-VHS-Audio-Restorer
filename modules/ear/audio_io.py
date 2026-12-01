@@ -252,12 +252,22 @@ def route_window(mono, rate):
     rms = float(np.sqrt(np.mean(np.asarray(mono, dtype=np.float64) ** 2)) + 1e-12)
     if 20.0 * np.log10(rms) < SILENCE_DBFS or infrasonic_share(mono, rate) > INFRASONIC_SHARE_MAX:
         return "silence"
+    return _programme_route(mono, rate)
+
+
+def _programme_route(mono, rate):
+    """speech | music | mixed for a window over the silence line."""
     power, freqs = _compute_chunk_spectrum(np.asarray(mono, dtype=np.float32), rate)
     speech = _speech_ratio_from_spectrum(power, freqs)
     music = _music_ratio_from_spectrum(power)
     persistence = tonal_persistence(mono, rate)
     if persistence >= PERSISTENCE_MUSIC and syllabic_modulation(mono, rate) < SYLLABIC_MAX_MUSIC:
         return "music"
+    return _ratio_route(speech, music, persistence)
+
+
+def _ratio_route(speech, music, persistence):
+    """The route the band ratios give, with persistence breaking a reading of neither."""
     if music >= MUSIC_RATIO_MIN:
         return "music" if speech < SPEECH_RATIO_MIN else "mixed"
     if persistence >= PERSISTENCE_MIXED:

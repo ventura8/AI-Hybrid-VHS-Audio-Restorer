@@ -47,6 +47,12 @@ def test_rule_engine(monkeypatch):
     assert two_pass.rule_engine("auto", group, {"mode": "cathar"}) == "cathar"
     assert two_pass.rule_engine("auto", group, {"mode": "auto_ffmpeg_native"}) is None
     assert two_pass.rule_engine("auto", damaged, {"mode": "auto_pure_linear"}) == "auto_pure_linear"
+
+
+def test_rule_engine_damage_rule_and_per_scene_switch(monkeypatch):
+    group = two_pass.Group((0, "speech", False, False), [])
+    damaged = two_pass.Group((0, "speech", True, False), [])
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_PER_SCENE", True)
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_RULE_DAMAGE_CATHAR", True)
     assert two_pass.rule_engine("auto", damaged, {"mode": "auto_pure_linear"}) == "cathar"
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_PER_SCENE", False)
@@ -150,6 +156,11 @@ def test_run_renders_each_group_stitches_syncs_and_muxes(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(processing, "_final_mux_single_audio_step", lambda *a, **kw: calls.update(mux=a))
     assert two_pass.run("auto", tmp_path, original, tmp_path / "v.mkv", tmp_path / "out.mkv", 4.0) is True
+    _assert_synced_stitch_and_groups(tmp_path, calls)
+
+
+def _assert_synced_stitch_and_groups(tmp_path, calls):
+    """The stitch was synced length-preserving, runs the whole tape, and the groups file names the engine."""
     assert calls["align"][2] == {"sync_method": "shift", "length_preserving": True}
     stitched, _rate = sf.read(str(calls["align"][1]))
     assert len(stitched) == 4 * RATE
@@ -173,6 +184,11 @@ def test_ear_pick_renders_both_engines_and_asks_the_judge(tmp_path, monkeypatch)
     monkeypatch.setattr(judge, "judge", lambda _s, render: good if "cathar" in str(render) else bad)
     assert two_pass._ear_pick(group, tmp_path / "s.wav", tmp_path, "auto_pure_linear") == "cathar"
     assert set(group.renders) == {"auto_pure_linear", "cathar"}
+
+
+def test_verdict_text_names_an_unread_verdict_and_its_trips():
+    from modules.ear import judge
+
     assert "unread" in two_pass._verdict_text("x", judge.Verdict())
     assert "trips 1" in two_pass._verdict_text("x", judge.Verdict({}, ["g"], 1.0))
 

@@ -72,13 +72,25 @@ def test_the_ear_prefers_the_cleaner_render_and_vetoes_the_dull_one(tmp_path):
         "same": speech + 0.01 * rng.standard_normal(n),
         "dull": np.convolve(speech, np.ones(8) / 8, "same") + 0.001 * rng.standard_normal(n),
     }
+    _write_takes(tmp_path, takes, paths)
+    verdicts = {name: judge.judge(paths["src"], paths[name]) for name in ("clean", "same", "dull")}
+    _assert_clean_wins_and_dull_trips(verdicts)
+    assert judge.prefer(verdicts, "same") == "clean"
+
+
+def _write_takes(tmp_path, takes, paths):
+    """Writes each take as a float WAV and records its path in `paths`."""
     for name, data in takes.items():
         paths[name] = tmp_path / f"{name}.wav"
         sf.write(str(paths[name]), data.astype(np.float32), RATE, subtype="FLOAT")
-    verdicts = {name: judge.judge(paths["src"], paths[name]) for name in ("clean", "same", "dull")}
-    assert verdicts["clean"].passes and verdicts["clean"].distance < verdicts["same"].distance
-    assert not verdicts["dull"].passes and "hiss_prog_kept_hf_db.output.median" in verdicts["dull"].trips
-    assert judge.prefer(verdicts, "same") == "clean"
+
+
+def _assert_clean_wins_and_dull_trips(verdicts):
+    """The cleaner render passes and reads closer; the dull one trips the kept-highs guard."""
+    assert verdicts["clean"].passes
+    assert verdicts["clean"].distance < verdicts["same"].distance
+    assert not verdicts["dull"].passes
+    assert "hiss_prog_kept_hf_db.output.median" in verdicts["dull"].trips
 
 
 def test_a_short_or_other_rate_render_is_unread(tmp_path):

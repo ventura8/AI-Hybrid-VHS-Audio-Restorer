@@ -157,10 +157,10 @@ def measure(source_path, restored_path, mains_hz, band="hum"):
     restored = _gain_matched(source, restored)
     if restored is None:
         return None
-    reader = hum_excess_db if band == "hum" else lambda data, r, _hz: _rumble_db(data, r)
+    reader = _band_reader(band)
     before, after = reader(source, rate, mains_hz), reader(restored, rate, mains_hz)
     deviation = _low_band_deviation_db(source, restored, rate, mains_hz)
-    if deviation is None or before is None or after is None:
+    if _any_missing(deviation, before, after):
         return None
     row = {
         "hum_excess_source_db": round(float(before), 3),
@@ -168,6 +168,21 @@ def measure(source_path, restored_path, mains_hz, band="hum"):
         "low_band_deviation_db": round(float(deviation), 3),
     }
     if band == "hum":
-        levels = hum_line_level_db(source, rate, mains_hz), hum_line_level_db(restored, rate, mains_hz)
-        row["hum_line_drop_db"] = None if None in levels else round(float(levels[0] - levels[1]), 3)
+        row["hum_line_drop_db"] = _line_drop_db(source, restored, rate, mains_hz)
     return row
+
+
+def _band_reader(band):
+    """The defect reading for `band`: the hum excess, or the quiet frames' rumble level."""
+    return hum_excess_db if band == "hum" else lambda data, r, _hz: _rumble_db(data, r)
+
+
+def _any_missing(*values):
+    """True when any reading is None."""
+    return any(value is None for value in values)
+
+
+def _line_drop_db(source, restored, rate, mains_hz):
+    """The drop of the mains lines' level from source to restored, or None when either cannot be read."""
+    levels = hum_line_level_db(source, rate, mains_hz), hum_line_level_db(restored, rate, mains_hz)
+    return None if None in levels else round(float(levels[0] - levels[1]), 3)

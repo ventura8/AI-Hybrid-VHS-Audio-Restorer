@@ -30,10 +30,20 @@ import scipy.ndimage
 from modules.ear.hum import HUM_PRESENT_DB
 from modules.vhs_analysis import ROUTES
 
+# The cut track reads the hiss where hiss leads: speech and music fill the valleys under 3 kHz (on the Tata tapes the
+# low regions moved 3-36 dB inside one recording), so only 3-8 kHz and 8 kHz up cut. The tracker's 10th percentile over
+# 8 s follows a recording's floor, not its loud passages. The summary readings keep all four regions.
 FLOOR_REGIONS_HZ = ((0.0, 500.0), (500.0, 3000.0), (3000.0, 8000.0), (8000.0, np.inf))
-FLOOR_SMOOTH_S = 3.0
-FLOOR_PERCENTILE = 20.0
+CUT_REGIONS = (2, 3)
+FLOOR_SMOOTH_S = 8.0
+FLOOR_PERCENTILE = 10.0
+# Channel state as categories: a dead channel or an inverted pair. Raw balance follows where the voice sits (the Tata
+# tapes moved 3-10 dB of it inside one recording) and never cuts.
+DEAD_CHANNEL_DB = 20.0
+INVERTED_CORR = -0.3
 FINE_SMOOTH_S = 0.5
+# How far a cut may move on the fine track: the 8 s tracker's 10th percentile shifts a step by up to 0.9 of its span.
+REFINE_S = 8.0
 RATE_SMOOTH_S = 2.0
 SNAP_S = 1.0
 MIN_SCENE_S = 2.0
@@ -47,8 +57,8 @@ UNITS = {
     "whistle_db": 6.0,
     "clicks": 1.0,
     "clip": 0.005,
-    "balance_db": 3.0,
-    "corr": 0.3,
+    "balance_db": 0.5,
+    "corr": 0.5,
     "route": 0.5,
 }
 RECORDING, DAMAGE, PROGRAMME, START = "recording", "damage", "programme", "start"
@@ -70,7 +80,7 @@ DROPOUT_PROGRAMME_DB = -50.0
 DROPOUT_CONTEXT_S = 5.0
 # A recording or programme scene shorter than twice the floor tracker's span is the tracker's own ramp across a seam:
 # it joins the neighbour it is closer to. A damage scene (a burst longer than an event) stays.
-TRANSITION_S = 2.0 * FLOOR_SMOOTH_S
+TRANSITION_S = 6.0
 CLUSTER_FLOOR_DB = 3.0
 
 
@@ -126,6 +136,11 @@ def _rate(values, analysis):
     return scipy.ndimage.uniform_filter1d(per_second, _rows_of(RATE_SMOOTH_S, analysis), mode="nearest")
 
 
+def _held(values, analysis):
+    """`values` read as a 2 s running median."""
+    return scipy.ndimage.median_filter(values, _rows_of(RATE_SMOOTH_S, analysis), mode="nearest")
+
+
 def _route_columns(analysis):
     route = analysis.rows["route"].astype(int)
     return np.stack([(route == ROUTES.index(name)).astype(float) for name in ("speech", "music", "silence")], axis=1)
@@ -136,14 +151,14 @@ def feature_track(analysis, smooth_s=FLOOR_SMOOTH_S):
     rows = analysis.rows
     hum_present = rows["hum_db"] >= HUM_PRESENT_DB
     parts = [
-        ("floor", _region_floor(analysis, smooth_s)),
+        ("floor", _region_floor(analysis, smooth_s)[:, CUT_REGIONS]),
         ("hum_db", rows["hum_db"][:, None]),
         ("hum_family", (hum_present * (rows["hum_hz"] > 55.0))[:, None].astype(float)),
         ("whistle_db", rows["whistle_db"][:, None]),
         ("clicks", np.log1p(_rate(rows["clicks"], analysis))[:, None]),
         ("clip", scipy.ndimage.uniform_filter1d(rows["clip"], _rows_of(RATE_SMOOTH_S, analysis))[:, None]),
-        ("balance_db", scipy.ndimage.median_filter(rows["balance_db"], _rows_of(1.0, analysis))[:, None]),
-        ("corr", scipy.ndimage.median_filter(rows["corr"], _rows_of(1.0, analysis))[:, None]),
+        ("balance_db", (np.abs(_held(rows["balance_db"], analysis)) >= DEAD_CHANNEL_DB)[:, None].astype(float)),
+        ("corr", (_held(rows["corr"], analysis) <= INVERTED_CORR)[:, None].astype(float)),
         ("route", _route_columns(analysis)),
     ]
     names = [name for name, block in parts for _ in range(block.shape[1])]
@@ -216,12 +231,27 @@ def _drop_cut(cuts, index, x):
     """Removes the cut that joins the short scene after `index` to the neighbour it is closer to."""
     lo = cuts[index - 1][0] if index >= 1 else 0
     start = cuts[index][0]
-    stop = cuts[index + 1][0] if index + 1 < len(cuts) else len(x)
-    end = cuts[index + 2][0] if index + 2 < len(cuts) else len(x)
+    stop = _cut_row(cuts, index + 1, len(x))
+    end = _cut_row(cuts, index + 2, len(x))
     middle = x[start:stop].mean(axis=0)
-    before = np.abs(middle - x[lo:start].mean(axis=0)).max() if start > lo else np.inf
-    after = np.abs(middle - x[stop:end].mean(axis=0)).max() if end > stop else np.inf
+    before = _distance_to(middle, x, lo, start)
+    after = _distance_to(middle, x, stop, end)
     del cuts[index if before <= after or index + 1 >= len(cuts) else index + 1]
+
+
+def _cut_row(cuts, index, default):
+    """The row of cut `index`, or `default` past the last cut."""
+    return cuts[index][0] if index < len(cuts) else default
+
+
+def _distance_to(middle, x, lo, hi):
+    """The largest feature distance from `middle` to the mean of rows `[lo, hi)` (infinite when they are empty)."""
+    return np.abs(middle - x[lo:hi].mean(axis=0)).max() if hi > lo else np.inf
+
+
+def _first_transitional(cuts, count, shortest):
+    """The first cut index (from -1) whose following scene is a short ramp, else None."""
+    return next((i for i in range(-1, len(cuts)) if _transitional(cuts, i, count, shortest)), None)
 
 
 def merge_transitions(cuts, x, shortest):
@@ -229,7 +259,7 @@ def merge_transitions(cuts, x, shortest):
     cuts = list(cuts)
     found = 0
     while cuts and found is not None:
-        found = next((i for i in range(-1, len(cuts)) if _transitional(cuts, i, len(x), shortest)), None)
+        found = _first_transitional(cuts, len(x), shortest)
         if found == -1:
             cuts.pop(0)
         elif found is not None:
@@ -246,10 +276,19 @@ def change_points(analysis, min_scene_s=MIN_SCENE_S):
     cuts = []
     _split(x, 0, (names, _rows_of(min_scene_s, analysis), penalty), cuts)
     fine, _names = feature_track(analysis, FINE_SMOOTH_S)
-    level, reach, span = analysis.rows["level_db"], _rows_of(SNAP_S, analysis), _rows_of(FLOOR_SMOOTH_S, analysis)
-    snapped = sorted((_snap(_refine(row, fine, span), level, reach), kind) for row, kind in cuts)
-    unique = [(row, kind) for i, (row, kind) in enumerate(snapped) if i == 0 or row > snapped[i - 1][0]]
-    return merge_transitions(unique, x, _rows_of(TRANSITION_S, analysis))
+    level, reach, span = analysis.rows["level_db"], _rows_of(SNAP_S, analysis), _rows_of(REFINE_S, analysis)
+    snapped = sorted((_snap(_refine(row, _of_kind(fine, names, kind), span), level, reach), kind) for row, kind in cuts)
+    return merge_transitions(_unique_rows(snapped), x, _rows_of(TRANSITION_S, analysis))
+
+
+def _of_kind(track, names, kind):
+    """The columns of `track` that read `kind` (a damage cut refines on the damage columns alone)."""
+    return track[:, [COLUMN_KIND[name] == kind for name in names]]
+
+
+def _unique_rows(snapped):
+    """`snapped` without the cuts that land on the row of the cut before them."""
+    return [(row, kind) for i, (row, kind) in enumerate(snapped) if i == 0 or row > snapped[i - 1][0]]
 
 
 def _readings(analysis, lo, hi):
@@ -320,12 +359,17 @@ def _signature(scene):
     return np.asarray(r["floor_db"]), (hum, r["whistle_db"] >= UNITS["whistle_db"], channel)
 
 
+def _matching_cluster(representatives, floor, kind):
+    """The first cluster of the same kind whose floors sit within `CLUSTER_FLOOR_DB`, else None."""
+    return next((i for i, (f, k) in enumerate(representatives) if k == kind and np.max(np.abs(f - floor)) < CLUSTER_FLOOR_DB), None)
+
+
 def cluster(scenes):
     """Numbers each scene's noise cluster in place: same hum family, whistle and channel state, floors within 3 dB."""
     representatives = []
     for scene in scenes:
         floor, kind = _signature(scene)
-        match = next((i for i, (f, k) in enumerate(representatives) if k == kind and np.max(np.abs(f - floor)) < CLUSTER_FLOOR_DB), None)
+        match = _matching_cluster(representatives, floor, kind)
         if match is None:
             representatives.append((floor, kind))
             match = len(representatives) - 1

@@ -39,7 +39,7 @@ READ_SITES = {
     # The polish expander's compand timing, read beside its depth and knee.
     "expander_attack_s": ("EXPANDER_ATTACK_S", {"filters.py:_build_full_audio_expander_filter"}),
     "expander_decay_s": ("EXPANDER_DECAY_S", {"filters.py:_build_full_audio_expander_filter"}),
-    "apl_expander_depth_db": ("APL_EXPANDER_DEPTH_DB", {"modes/auto_pure_linear.py:AutoPureLinearMode.execute.denoise_step"}),
+    "apl_expander_depth_db": ("APL_EXPANDER_DEPTH_DB", {"modes/auto_pure_linear.py:AutoPureLinearMode.restore_step.denoise_step"}),
     "apl_enable_sibilant_guard": ("APL_ENABLE_SIBILANT_GUARD", {"sibilant_guard.py:*"}),
     "apl_sibilant_mix": ("APL_SIBILANT_MIX", {"sibilant_guard.py:*"}),
     "apl_sibilant_guard_hz": ("APL_SIBILANT_GUARD_HZ", {"sibilant_guard.py:*"}),
@@ -186,12 +186,17 @@ def _import_names(node):
     The ear's package (`modules/ear/`) is not a sibling: its `hiss_floor` is the harness reading, not the post-cache
     stage of the same name, so an import from it brings in no sibling module.
     """
-    if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[:2] == ["modules", "ear"]:
+    if _from_ear(node):
         return []
     names = [alias.name.rsplit(".", 1)[-1] for alias in node.names]
     if isinstance(node, ast.ImportFrom) and node.module:
         names.append(node.module.rsplit(".", 1)[-1])
     return names
+
+
+def _from_ear(node):
+    """True when `node` imports from the ear's package (`modules.ear`)."""
+    return isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[:2] == ["modules", "ear"]
 
 
 def _imported_modules(tree):
