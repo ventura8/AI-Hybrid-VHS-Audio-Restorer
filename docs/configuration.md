@@ -73,8 +73,11 @@
   6.32 / 0.50 / 0.05 spans a second, Vaccin 12.11 / 1.38 / 0.27, the
   calibrated speech classes 2.75 / 0.17 / 0.04 (15 dB margin) and 5.20 /
   0.41 / 0.16 (9 dB); inside the pops of the five crackle fixtures +4.67 /
-  +4.35 / +4.25 dB of repair, 80 / 75 / 74% of the pops refilled. 6 dB waits
-  for a listening session. A value over 120 is refused with a warning and
+  +4.35 / +4.25 dB of repair, 80 / 75 / 74% of the pops refilled. 6 dB was
+  rejected by the AI ear (v4 at 86.8 dB SPL, 2026-12-02, 9 Tata excerpts,
+  `scripts/tune_grids/v150_confirm.yaml`), narrowly: vaccin_end's hiss
+  under the programme rose 0.73 dB, past its 0.4 tie; every other reading
+  tied. A value over 120 is refused with a warning and
   leaves the guard off (past about 6,165 dB its amplitude ratio would overflow
   and end the render). -
   `apl_enable_hum_cancel` (default **true**), `apl_hum_max_harmonics`
@@ -140,8 +143,13 @@
   127 quiet frames still rise 10 dB or more (491 without the guard). Vaccin,
   whose gaps the notch does not fill, moves on no reading, and
   on the calibrated hum fixtures the lines stay as far under the clean
-  reference as the notch put them. Off until a listening session judges it;
-  like `apl_surgical_mains_notch` it reaches `denoise_only`'s notch too. -
+  reference as the notch put them. Off: the AI ear (v4 at 86.8 dB SPL,
+  2026-12-02, 9 Tata excerpts) rejected it. The hiss tied on every excerpt,
+  but the soft programme's kept highs (`dsp.hiss_prog_kept_soft_db`) moved
+  past their 0.05 dB `max_move` on three: soti_start -0.80, soti_end -0.46,
+  gaudeamus5 end -0.18. That 0.05 limit is tight, a candidate for a
+  jitter-floor check before the guard is judged again. Like
+  `apl_surgical_mains_notch` it reaches `denoise_only`'s notch too. -
   `apl_enable_dehum` (default
   **false**). cathar's adaptive `dehum` inside this mode, never requested
   while the native canceller is on. Off because the stage's isolated gain
@@ -2087,7 +2095,11 @@ unguarded stitched pick keeps the quietest window, so on both one of the
 six pauses was that digital stretch; the key moves the stitched pick on
 those two tapes and on no other. The single-window pick moved on none.
 
-The guard stays off until a blind listening session judges it.
+The AI ear judged it on 2026-12-02 (ear v4 at 86.8 dB SPL, listener
+`user`, 9 Tata excerpts against cathar's baseline,
+`scripts/tune_grids/v150_confirm.yaml`, runs in
+`experiments/tune_v150_confirm/`): a tie, every reading identical on all
+nine. It stays off.
 
 ## cathar Noise-Print Depth Guard
 
@@ -2247,7 +2259,13 @@ on the 85 hunt clips it touches. It cures what `scale` at 13 cures, keeps
 more hiss removal than `scale`, and leaves the family tapes alone; 20 with
 `scale` cures 13 more failing clips, but the hiss floor under the
 programme then comes down 5 dB instead of 14 on the failing clips and the
-removal halves on all four Tata tapes. Not judged by ear.
+removal halves on all four Tata tapes.
+
+The AI ear rejected 13 with `quantile` on 2026-12-02 (ear v4 at 86.8 dB
+SPL, 9 Tata excerpts against cathar's baseline,
+`scripts/tune_grids/v150_confirm.yaml`): the pause tail rose 5.49 on
+Gaudeamus5's start, and Tele7abc's hiss under the programme rose 2.21 and
+its pause tail 5.23, three guard trips. The guard stays off.
 
 ## cathar Quantile Noise Print
 
@@ -2419,8 +2437,12 @@ the denoise stage (informative), `cathar_alpha` 1.25 with the quantile
 print brings the floor above 7 kHz to within 1.5 dB of the window's on all
 four (-14.5, -16.6, -16.0, -13.2 against -13.9, -15.2, -14.5, -14.3) at
 lkr 0.80, 0.71, 0.32, 0.38 (window 0.86, 1.25, 0.46, 0.46). Not judged by
-ear: the listening session gets `quantile` at alpha 1.0 and 1.25 against
-`window`, on the hunt clips that stop failing and on the Tata tapes.
+ear then. The AI ear rejected `quantile` (alpha 1.0) on 2026-12-02 (ear
+v4 at 86.8 dB SPL, 9 Tata excerpts against cathar's baseline,
+`scripts/tune_grids/v150_confirm.yaml`): worse on all nine, Vaccin's hiss
+under the programme up 4.4 to 5.3, soti_start's pause tail up 9.2 with the
+pump up 3.9 (past its 3.0 move) and the gap modulation past its bound of
+10, 20 guard trips. `window` stays the default.
 
 ### Real tape and limits
 

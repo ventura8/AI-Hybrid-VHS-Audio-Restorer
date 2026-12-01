@@ -1885,6 +1885,16 @@ the v3 grids stay for reproducibility.
   (it carries singing) and the programme excess at 1.5, the same pause
   entries, nine relative constraints (accepted music finals sit outside
   music_v3's uncalibrated R1 dead zones).
+- `v150_confirm` (2026-12-01): `tata_v4`'s ranking and constraints, one
+  variant per guard that waited for a listening session, each against its
+  engine's baseline with two-pass off (runs in
+  `experiments/tune_v150_confirm/`). Judged at 86.8 dB SPL on 2026-12-02:
+  the cathar mute guard tied, the depth guard at 13 with `quantile`, the
+  quantile print, the APL ring guard and depop at 6 dB were rejected
+  (`docs/configuration.md` beside each key). The ring guard's only trips
+  were `dsp.hiss_prog_kept_soft_db` past its 0.05 `max_move`, a limit worth
+  a jitter-floor check. A dsp-only `--rescore` kept the stored `meta`
+  (`l_crit_db` 75) until `merge_families` took the fresh one (2026-12-02).
 - `tie` is the jitter report's `tie_floor` for that flat key (the widest
   same-percept transform's p95), rounded up to 0.05, read on whole tapes since
   2026-10-19 (`--max-seconds 600`: the loop reads whole tapes, and there the

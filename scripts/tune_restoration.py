@@ -544,7 +544,9 @@ def merge_families(stored, fresh, families, gates):
     same and the pair is trimmed at the same lag (`lag_samples`): a pair the aligner now trims
     elsewhere (a re-score after the 2026-10-11 aligner change, `modules/ear/pair_alignment.py`)
     or that holds another number of windows is taken whole from `fresh`, so no document mixes
-    readings of two timelines under one `alignment` record.
+    readings of two timelines under one `alignment` record. The pair's `meta` takes the fresh
+    entries over the stored ones (2026-12-02): a dsp re-score at the calibrated listener's level
+    kept `meta.hiss_anchor.l_crit_db` at 75 while its readings stood at 86.8.
     """
     prefixes = tuple(f"{family}." for family in families)
     for label, variant in fresh["variants"].items():
@@ -572,6 +574,7 @@ def _merge_variant(old, fresh, prefixes, gates):
     old["aggregate"].update(keep(fresh["aggregate"]))
     old["file"], old["families"] = fresh["file"], {**old["families"], **fresh["families"]}
     old["alignment"] = fresh.get("alignment")
+    old["meta"] = {**old.get("meta", {}), **fresh.get("meta", {})}
     old["verdicts"] = gates_mod.evaluate_gates(old["aggregate"], gates, old.get("speaker_floor"))
     old["hard_failures"] = gates_mod.hard_failures(old["verdicts"])
     old["listener_flags"] = gates_mod.flag_failures(old["verdicts"])

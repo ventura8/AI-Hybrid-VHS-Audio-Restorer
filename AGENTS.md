@@ -231,8 +231,11 @@ The engine supports 10 execution modes configured in `config.yaml`:
     by ear v4's removal under the programme would pass, once that reading
     lives in `modules/`. `pause_floor_deficit` (`bands`, off) fills each
     band of a shelved fill to its own target (`docs/configuration.md`).
-  - Two guards wait for a listening session (2026-10-11; both off, so
-    every output keeps its bytes). SOTI's lifted pauses (332 of its 3,740
+  - Two guards (2026-10-11; both off, so every output keeps its bytes),
+    both rejected by the AI ear on 2026-12-02 (`v150_confirm`, 9 Tata
+    excerpts: the ring guard thins the soft programme's highs past their
+    0.05 move on 3, the depop guard at 6 dB lifts vaccin_end's hiss under
+    the programme 0.73). SOTI's lifted pauses (332 of its 3,740
     quietest frames up 10 dB or more) are the Q-30 surgical notch ringing
     into gaps after speech, not the pop repair, which lifts none:
     `apl_surgical_ring_guard` caps the notch's output at 1 dB over its
@@ -309,8 +312,8 @@ The engine supports 10 execution modes configured in `config.yaml`:
     added a median 0.42 dB of removal and cost lion-king-dodge 3.4 dB at
     8-16 kHz. cathar's own estimate without a print also reads the mute, so
     dropping the print alone changes nothing. Off keeps HEAD bb5fa2a's
-    command lines (`tests/unit/test_cathar_mute_guard.py`); it waits for a
-    blind listening session.
+    command lines (`tests/unit/test_cathar_mute_guard.py`); the AI ear
+    (2026-12-02, 9 Tata excerpts) read a tie, identical on all 9: off.
   - Noise-print depth guard (2026-10-12, `cathar_noiseprint_min_depth_db`,
     0 = off, and `cathar_noiseprint_shallow_action`, `scale`, `drop` or
     `quantile`): a print whose windows sit less than the key under the loud
@@ -324,8 +327,9 @@ The engine supports 10 execution modes configured in `config.yaml`:
     denoise-class failures) with more hiss removal and one new failure;
     it is the listening session's candidate. Off keeps HEAD 57bfdb8's
     command lines (`tests/unit/test_cathar_print_depth_guard.py`,
-    `tests/unit/test_cathar_shallow_quantile.py`); it waits for a blind
-    listening session.
+    `tests/unit/test_cathar_shallow_quantile.py`); the AI ear rejected 13
+    with `quantile` (2026-12-02: pause tails +5.2-5.5, Tele7abc's hiss
+    under the programme +2.21, 3 trips): off.
   - Quantile noise print (2026-10-12, `cathar_noiseprint_method`, `window`
     or `quantile`): `quantile` writes the print from the whole material, per
     bin the 5th percentile of the 0.37 s moving mean plus 0.62 dB, chosen
@@ -336,8 +340,9 @@ The engine supports 10 execution modes configured in `config.yaml`:
     programme down 10.2 dB, not 14.1; on the Tata tapes 1.5-3.1 dB more hiss
     above 7 kHz, while the stitched print's 3-6 kHz cut was speech);
     `cathar_alpha` 1.25 brings the removal back. `window` keeps HEAD
-    053ba30's command lines (`tests/unit/test_cathar_quantile_print.py`); it
-    waits for a blind listening session.
+    053ba30's command lines (`tests/unit/test_cathar_quantile_print.py`);
+    the AI ear rejected `quantile` (2026-12-02: worse on all 9 Tata
+    excerpts, 20 trips): `window` stays.
   - Reference-SNR suppressor (2026-10-17, `cathar_reference_suppress`,
     on by default since 2026-10-25): the MMSE-LSA gain read on the
     pre-conditioned source's SNR, against

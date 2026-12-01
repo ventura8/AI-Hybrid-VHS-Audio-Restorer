@@ -541,7 +541,9 @@ arnndn_enable_adeclick: true
 #     (15 s, CPU, 2026-10-12) the pick moved on all 7 and removal rose a median
 #     0.42 dB (0.01 to 2.60), while bbc-two-continuity's -86 dBFS analog floor
 #     stayed sample for sample. lion-king-dodge lost 3.4 dB at 8-16 kHz: its new
-#     window straddles the mute and programme. Not judged by ear yet; see
+#     window straddles the mute and programme. The AI ear (v4, 86.8 dB SPL,
+#     2026-12-02, 9 Tata excerpts, scripts/tune_grids/v150_confirm.yaml): a tie,
+#     every reading identical on all 9, so it stays off; see
 #     docs/configuration.md, "cathar Noise-Print Mute Guard". cathar mode only.
 #
 # cathar_noiseprint_min_depth_db / cathar_noiseprint_shallow_action (2026-10-12):
@@ -575,8 +577,11 @@ arnndn_enable_adeclick: true
 #     starts, and the hiss floor under the programme comes down 10.6 / 9.5 dB
 #     (failing / passing; shipped 14.1 / 10.7, 'scale' 9.3 / 8.8). At 20 it
 #     still leaves 30 (the quantile print does not depend on D; 'scale' 17).
-#     The Tata tapes keep their bytes at 13. Candidate for the listening
-#     session: 13 with 'quantile'.
+#     The Tata tapes keep their bytes at 13. The candidate, 13 with
+#     'quantile', was rejected by the AI ear (v4, 86.8 dB SPL, 2026-12-02, 9
+#     Tata excerpts): the pause tail +5.49 on Gaudeamus5's start, Tele7abc's
+#     hiss under the programme +2.21 and its pause tail +5.23, 3 guard trips.
+#     It stays off.
 #
 # cathar_noiseprint_method (2026-10-12):
 #   - 'window' (Default): the print is learned from the quietest 0.75 s (six
@@ -602,7 +607,10 @@ arnndn_enable_adeclick: true
 #     1.0-1.1 dB under the true-pause hiss at 6-10 kHz (Tata, 52 IA clips),
 #     +0.3 dB over on the fixtures, and it needs noise-only material in 5 %
 #     of the windows (about 1.1 s of a 15 s clip) or it learns the
-#     programme's floor (itv-continuity). Not judged by ear: see
+#     programme's floor (itv-continuity). Rejected by the AI ear (v4, 86.8 dB
+#     SPL, 2026-12-02, 9 Tata excerpts): worse on all 9, Vaccin's hiss under
+#     the programme +4.4 to +5.3, soti_start's pause tail +9.2 with the pump
+#     +3.9 (past 3.0) and gap modulation past its bound of 10, 20 trips; see
 #     docs/configuration.md, "cathar Quantile Noise Print". cathar speech
 #     profile only.
 #

@@ -404,8 +404,12 @@ audio alignment, or FFmpeg multiplexing.
    - `apl_depop_min_prominence_db` (off) refuses a span whose peak residual
      does not stand that far over every residual within 5 ms;
      `apl_surgical_ring_guard` (off) caps each 512-sample frame of the
-     notch's output at 1 dB over its input. Both keep today's bytes off and
-     wait for a listening session; the numbers are in
+     notch's output at 1 dB over its input. Both keep today's bytes off;
+     the AI ear rejected both on 2026-12-02 (`v150_confirm`, 9 Tata
+     excerpts): the ring guard tied on hiss but moved the soft programme's
+     kept highs past their 0.05 `max_move` on 3 (a tight limit, worth a
+     jitter-floor check), and 6 dB lifted vaccin_end's hiss under the
+     programme 0.73 past its 0.4 tie. The numbers are in
      `docs/configuration.md`.
    - Judge the ring guard in the notch's own band too. The 100-1000 Hz
      reading (332 lifted frames down to 3) hides what the broadband cap
@@ -1047,8 +1051,8 @@ audio alignment, or FFmpeg multiplexing.
   the level rule rejected nothing (no window under -69 dBFS); the held rule
   moved the stitched pick on two, a 1 s digital lead-in and a digital tail,
   and the single-window pick on none. Numbers and the table:
-  `docs/configuration.md`, "cathar Noise-Print Mute Guard". Pending a blind
-  listening session.
+  `docs/configuration.md`, "cathar Noise-Print Mute Guard". The AI ear
+  (2026-12-02, 9 Tata excerpts) read a tie, identical on all 9: off.
 - **cathar noise-print depth guard (2026-10-12)**: on a 15 s clip with no
   pause the quietest 0.75 s is programme, and the learned print strips the
   bed (56 of cathar's 64 `stems.octave_programme` failures on the IA hunt).
@@ -1095,7 +1099,9 @@ audio alignment, or FFmpeg multiplexing.
   `D:\ai_restore_work\scratch_shq\tools` (`shq_validate.py`,
   `shq_table.py`, `run_tata.py`, `tata_compare.py`); table in
   `docs/configuration.md`, "The three actions on one reading".
-  Pending a blind listening session.
+  The AI ear rejected 13 with `quantile` on 2026-12-02 (Gaudeamus5 start
+  pause tail +5.49, Tele7abc programme hiss +2.21 and pause tail +5.23,
+  3 trips): off.
 - **cathar quantile noise print (2026-10-12)**:
   `cathar_noiseprint_method: quantile` (default `window`;
   `modules/noiseprint_quantile.py`) writes cathar's print from the whole
@@ -1141,7 +1147,9 @@ audio alignment, or FFmpeg multiplexing.
   `fixture_pause.py`, `noise_ratio.py`, `synthetic.py`, `clip_profile.py`).
   Scripts and data: `D:\ai_restore_work\scratch_qprint` (`tools/calibrate3.py`,
   `cal3_table.py`, `hunt_validate.py`, `hunt_alpha.py`, `run_tata.py`,
-  `tata_measure.py`, `tata_alpha.py`). Pending a blind listening session.
+  `tata_measure.py`, `tata_alpha.py`). The AI ear rejected it on
+  2026-12-02: worse on all 9 Tata excerpts (Vaccin programme hiss +4.4 to
+  +5.3, soti_start pause tail +9.2, pump +3.9, 20 trips): `window` stays.
 - **Listener-round stages (2026-09-23)**: every new behaviour is a
   config-gated stage the tuning loop switches, shipped off until a loop
   accepts it (the pause floor and the sibilant guard are on since

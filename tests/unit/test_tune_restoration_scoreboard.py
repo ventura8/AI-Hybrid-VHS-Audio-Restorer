@@ -166,5 +166,15 @@ def test_merge_families_at_the_same_lag_keeps_the_other_families_and_takes_the_a
     assert merged["alignment"] == {"method": "gcc_phat_spans", "applied_lag_samples": 219}
 
 
+def test_merge_families_refreshes_the_meta_the_rescore_produced():
+    """A dsp re-score at 86.8 dB SPL: the stored anchor's 75 is replaced, entries the re-score did not write stay."""
+    stored, fresh = _pair(clicks=2.0, disc=-0.9), _pair(clicks=0.0, disc=-0.1)
+    stored["variants"]["v"]["meta"] = {"hiss_anchor": {"l_crit_db": 75.0}, "trade_skipped": "sample rates differ"}
+    fresh["variants"]["v"]["meta"] = {"hiss_anchor": {"l_crit_db": 86.8}}
+    merged = tr.merge_families(stored, fresh, ("dsp",), {})["variants"]["v"]
+    assert merged is stored["variants"]["v"]
+    assert merged["meta"] == {"hiss_anchor": {"l_crit_db": 86.8}, "trade_skipped": "sample rates differ"}
+
+
 def test_a_new_variant_is_never_on_a_stored_timeline():
     assert tr.same_timeline(None, {"rows": [], "lag_samples": 219}) is False
