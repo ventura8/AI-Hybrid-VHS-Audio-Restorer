@@ -216,6 +216,16 @@ def test_splice_handles_mono_and_a_range_at_the_start():
     assert out[0] > 0.0 and out[99] == 0.0
 
 
+def test_splice_repairs_an_event_at_the_file_edges_in_full():
+    """An edge clamped to the file's start or end is not ramped: the first and last samples take the repair whole."""
+    rate = 8000
+    out = physical_repair.splice_ranges(np.zeros(rate), np.ones(rate), [(0.0, 0.01), (0.99, 1.0)], rate)
+    fade = int(physical_repair.EVENT_FADE_S * rate)
+    assert np.all(out[slice(0, 80)] == 1.0)
+    assert np.all(out[slice(rate - 80, rate)] == 1.0)
+    assert 0.0 < out[80 + fade // 2] < 1.0
+
+
 def test_click_event_runs_decrackle_inside_its_range_on_a_click_free_file(tmp_path):
     """A click burst enables decrackle for its range though the file-level verdict is off; nothing outside moves."""
     rate = 8000

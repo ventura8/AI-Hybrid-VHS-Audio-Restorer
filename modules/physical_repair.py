@@ -274,23 +274,37 @@ def _edge_fade(count):
 
 
 def splice_ranges(base, repaired, ranges, rate):
-    """`base` with `repaired`'s samples inside each range, crossfaded over `EVENT_FADE_S` at both edges."""
+    """`base` with `repaired`'s samples inside each range, crossfaded over `EVENT_FADE_S` at both edges.
+
+    An edge clamped to the file's start or end has no base audio to fade from, so it takes the repair whole: an event at
+    the first or last sample is repaired fully there.
+    """
     out = np.array(base, dtype=np.float32, copy=True)
     length = min(len(base), len(repaired))
     fade = max(int(EVENT_FADE_S * rate), 1)
     for start_s, stop_s in ranges:
-        lo, hi = max(int(start_s * rate) - fade, 0), min(int(np.ceil(stop_s * rate)) + fade, length)
+        want_lo, want_hi = int(start_s * rate) - fade, int(np.ceil(stop_s * rate)) + fade
+        lo, hi = max(want_lo, 0), min(want_hi, length)
         if hi <= lo:
             continue
-        weight = np.ones(hi - lo, dtype=np.float32)
-        edge = min(fade, (hi - lo) // 2)
-        if edge:
-            ramp = _edge_fade(edge).astype(np.float32)
-            weight[slice(0, edge)] = ramp
-            weight[slice(hi - lo - edge, hi - lo)] = ramp[::-1]
+        weight = _splice_weight(hi - lo, fade, (want_lo >= 0, want_hi <= length))
         weight = weight.reshape((-1,) + (1,) * (out.ndim - 1))
         out[slice(lo, hi)] = out[slice(lo, hi)] * (1.0 - weight) + repaired[slice(lo, hi)] * weight
     return out
+
+
+def _splice_weight(count, fade, ramped):
+    """The repair's weight over `count` samples, ramped over `fade` at each edge `ramped` = `(head, tail)` names."""
+    weight = np.ones(count, dtype=np.float32)
+    edge = min(fade, count // 2)
+    if not edge:
+        return weight
+    ramp = _edge_fade(edge).astype(np.float32)
+    if ramped[0]:
+        weight[slice(0, edge)] = ramp
+    if ramped[1]:
+        weight[slice(count - edge, count)] = ramp[::-1]
+    return weight
 
 
 def _confined(step, name, current, output_dir, ranges, total_duration):
