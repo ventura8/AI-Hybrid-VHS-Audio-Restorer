@@ -1,0 +1,304 @@
+"""Two-pass restoration (v1.5.0): pass 1 maps the tape, pass 2 renders each group of alike scenes on its own.
+
+Pass 1 (`vhs_analysis`, `vhs_segments`) reads the whole `original.wav` with the AI human ear's
+source readings and cuts it into scenes where the VHS noise, the damage or the programme
+changes. Scenes that share a noise cluster, a route (speech, music, ...) and a damage profile
+form a group. Pass 2 renders each group as one file:
+
+1. the group's scenes, each with `two_pass_pad_s` of real audio on either side, joined;
+2. the scanner (`auto_scanner.scan_and_decide_restoration_strategy`) on that file: its
+   pre-conditioning, its models, its music profile and, in `auto`, its engine, all read on the
+   group's own audio rather than on four minutes of the whole tape;
+3. in `auto` with `two_pass_engine_ear_pick`, both engines render the group and the ear
+   (`modules/ear/judge.py`) keeps one: the rule's pick unless the other passes every v4 guard
+   and wins outside the ties; `two_pass_rule_damage_cathar` sends a crackly or clipped group
+   to cathar;
+4. the chosen engine's own chain after pre-conditioning (`restore_step` of the mode).
+
+The renders are cut back to their scenes and joined with a raised-cosine crossfade of
+`two_pass_crossfade_s` at each seam (inside the padding, so both sides are real renders of the
+same audio), then synchronised and muxed once, as the single pass does. A tape that reads as
+one scene returns False here and runs the single pass unchanged, byte for byte.
+"""
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+from . import config as cfg
+from . import vhs_analysis, vhs_segments
+from .utils import log_msg
+
+APL, CATHAR, AUTO = "auto_pure_linear", "cathar", "auto"
+MODES = (AUTO, APL, CATHAR)
+BLOCK = 1 << 18
+
+
+@dataclass
+class Group:
+    """Alike scenes rendered as one file, and how the file maps back onto the tape."""
+
+    key: tuple
+    scenes: list
+    pieces: list = field(default_factory=list)
+    engine: str = APL
+    renders: dict = field(default_factory=dict)
+    strategies: dict = field(default_factory=dict)
+
+    def seconds(self, rate):
+        """The group's scene time (padding excluded)."""
+        return sum(scene.stop - scene.start for scene in self.scenes) / float(rate)
+
+
+def wanted(mode):
+    """Whether the two-pass flow applies to `mode`."""
+    return cfg.TWO_PASS_ENABLE and mode in MODES
+
+
+def group_scenes(scenes):
+    """Groups of scenes sharing a noise cluster, a route and a damage profile, in order of first appearance."""
+    groups = {}
+    for scene in scenes:
+        key = (scene.cluster, scene.route, bool(scene.damage.get("crackle")), bool(scene.damage.get("clipped")))
+        groups.setdefault(key, Group(key, [])).scenes.append(scene)
+    return list(groups.values())
+
+
+def _pad_bounds(scene, pad, total):
+    return max(0, scene.start - pad), min(total, scene.stop + pad)
+
+
+def write_group_source(original, group, folder, pad):
+    """The group's padded scenes joined into `folder/source.wav`; records each piece's `(lo, hi, offset)`."""
+    path = folder / "source.wav"
+    info = sf.info(str(original))
+    group.pieces, offset = [], 0
+    with sf.SoundFile(str(original)) as reader, sf.SoundFile(str(path), "w", info.samplerate, info.channels, "FLOAT") as writer:
+        for scene in group.scenes:
+            lo, hi = _pad_bounds(scene, pad, info.frames)
+            reader.seek(lo)
+            writer.write(reader.read(hi - lo, dtype="float32", always_2d=True))
+            group.pieces.append((lo, hi, offset))
+            offset += hi - lo
+    return path
+
+
+def _mode(engine):
+    from .modes.registry import get_mode_instance
+
+    return get_mode_instance(engine)
+
+
+def _scan(source, engine):
+    from .auto_scanner import scan_and_decide_restoration_strategy
+
+    return scan_and_decide_restoration_strategy(source, executed_mode=None if engine == AUTO else engine)
+
+
+def render(source, folder, engine, strategy):
+    """The engine's chain (pre-conditioning, then its restore step) on `source`; returns the restored WAV."""
+    from . import processing
+
+    duration = sf.info(str(source)).duration
+    engine_dir = folder / engine
+    engine_dir.mkdir(parents=True, exist_ok=True)
+    clean, strategy = processing._resolve_preconditioned_audio(engine_dir, source, duration, engine, strategy)
+    step, dir_name = _mode(engine).restore_step(strategy)
+    out_dir = engine_dir / dir_name
+    out_dir.mkdir(exist_ok=True)
+    return Path(step(clean, out_dir, total_duration=duration))
+
+
+def rule_engine(mode, group, strategy):
+    """The engine the rules give `group`: the mode's own, or in auto the scanner's pick on the group's audio."""
+    if mode != AUTO:
+        return mode
+    if not cfg.TWO_PASS_ENGINE_PER_SCENE:
+        return None
+    damaged = group.key[2] or group.key[3]
+    if cfg.TWO_PASS_RULE_DAMAGE_CATHAR and damaged:
+        return CATHAR
+    picked = strategy.get("mode")
+    return picked if picked in (APL, CATHAR) else None
+
+
+def _ear_pick(group, source, folder, default):
+    """Both engines on the group; the ear keeps one (`judge.prefer`)."""
+    from .ear import judge
+
+    verdicts = {}
+    for engine in (APL, CATHAR):
+        if engine not in group.renders:
+            strategy = group.strategies.get(engine) or _scan(source, engine)
+            group.strategies[engine] = strategy
+            group.renders[engine] = render(source, folder, engine, strategy)
+        verdicts[engine] = judge.judge(source, group.renders[engine])
+    choice = judge.prefer(verdicts, default)
+    log_msg(f"    [Two-pass] Ear pick: {choice} (rule {default}; " + ", ".join(_verdict_text(e, v) for e, v in verdicts.items()) + ")")
+    return choice
+
+
+def _verdict_text(engine, verdict):
+    distance = "unread" if verdict.distance is None else f"{verdict.distance:.2f}"
+    return f"{engine} {distance}" + (f" trips {len(verdict.trips)}" if verdict.trips else "")
+
+
+def _decide(mode, group, source, folder, rate):
+    """Sets the group's engine and renders it."""
+    strategy = _scan(source, AUTO if mode == AUTO else mode)
+    engine = rule_engine(mode, group, strategy)
+    if engine is None:
+        return False
+    group.strategies[engine] = strategy if strategy.get("mode") == engine or mode != AUTO else _scan(source, engine)
+    if mode == AUTO and cfg.TWO_PASS_ENGINE_EAR_PICK and group.seconds(rate) >= cfg.TWO_PASS_EAR_PICK_MIN_S:
+        engine = _ear_pick(group, source, folder, engine)
+    group.engine = engine
+    if engine not in group.renders:
+        group.renders[engine] = render(source, folder, engine, group.strategies[engine])
+    return True
+
+
+def _render_rate(groups):
+    return sf.info(str(groups[0].renders[groups[0].engine])).samplerate
+
+
+def _piece_of(group, scene):
+    index = group.scenes.index(scene)
+    return group.pieces[index]
+
+
+def _read_span(group, scene, start, stop, rate_in, rate_out):
+    """Tape samples `[start, stop)` (at `rate_in`) of `scene`'s render, at `rate_out`, as `(n, channels)`."""
+    lo, _hi, offset = _piece_of(group, scene)
+    first = int(round((offset + start - lo) * rate_out / rate_in))
+    count = int(round((stop - start) * rate_out / rate_in))
+    with sf.SoundFile(str(group.renders[group.engine])) as handle:
+        handle.seek(max(0, min(first, handle.frames)))
+        data = handle.read(count, dtype="float32", always_2d=True)
+    return np.pad(data, ((0, count - len(data)), (0, 0)))
+
+
+def _as_channels(data, channels):
+    if data.shape[1] == channels:
+        return data
+    return np.repeat(data.mean(axis=1, keepdims=True), channels, axis=1)
+
+
+def _fade(count):
+    """The raised-cosine weights `(outgoing, incoming)` over `count` samples; they sum to one."""
+    ramp = 0.5 - 0.5 * np.cos(np.pi * (np.arange(count) + 0.5) / max(count, 1))
+    return (1.0 - ramp)[:, None], ramp[:, None]
+
+
+@dataclass
+class Plan:
+    """The ordered scenes, the group each belongs to, the tape's rate and the render rate."""
+
+    scenes: list
+    owner: dict
+    rate_in: int
+    rate_out: int
+    channels: int
+
+
+def _half_fade(plan, index, pad):
+    """Half the crossfade at the seam before scene `index`, in tape samples (no wider than the scenes or the padding)."""
+    if index == 0:
+        return 0
+    want = int(cfg.TWO_PASS_CROSSFADE_S * plan.rate_in / 2)
+    before, after = plan.scenes[index - 1], plan.scenes[index]
+    return max(0, min(want, pad, (before.stop - before.start) // 2, (after.stop - after.start) // 2))
+
+
+def _write_scene(writer, plan, index, pad):
+    """Scene `index` without its fades, then the crossfade into the next scene."""
+    scene = plan.scenes[index]
+    head = _half_fade(plan, index, pad)
+    tail = _half_fade(plan, index + 1, pad) if index + 1 < len(plan.scenes) else 0
+    _copy(writer, plan, scene, scene.start + head, scene.stop - tail)
+    if tail:
+        nxt = plan.scenes[index + 1]
+        out_part = _span(plan, scene, scene.stop - tail, scene.stop + tail)
+        in_part = _span(plan, nxt, nxt.start - tail, nxt.start + tail)
+        count = min(len(out_part), len(in_part))
+        fade_out, fade_in = _fade(count)
+        writer.write(out_part[:count] * fade_out + in_part[:count] * fade_in)
+
+
+def _span(plan, scene, start, stop):
+    return _as_channels(_read_span(plan.owner[id(scene)], scene, start, stop, plan.rate_in, plan.rate_out), plan.channels)
+
+
+def _copy(writer, plan, scene, start, stop):
+    for block_start in range(start, stop, BLOCK):
+        writer.write(_span(plan, scene, block_start, min(stop, block_start + BLOCK)))
+
+
+def stitch(groups, rate_in, total, out_path, pad):
+    """The scenes' renders joined in tape order, crossfaded at each seam; the last scene runs to the tape's end."""
+    scenes = sorted((scene for group in groups for scene in group.scenes), key=lambda scene: scene.start)
+    scenes[-1].stop = total
+    owner = {id(scene): group for group in groups for scene in group.scenes}
+    rate_out = _render_rate(groups)
+    channels = max(sf.info(str(group.renders[group.engine])).channels for group in groups)
+    plan = Plan(scenes, owner, rate_in, rate_out, channels)
+    with sf.SoundFile(str(out_path), "w", rate_out, channels, "FLOAT") as writer:
+        for index in range(len(scenes)):
+            _write_scene(writer, plan, index, pad)
+    return out_path
+
+
+def _sync_method(groups):
+    methods = {group.strategies.get(group.engine, {}).get("sync_method") for group in groups}
+    return "dtw" if "dtw" in methods else next(iter(methods - {None}), None)
+
+
+def _log_scenes(segmentation, rate):
+    for index, scene in enumerate(segmentation.scenes):
+        start, stop = scene.seconds(rate)
+        log_msg(f"    [Two-pass] Scene {index + 1}: {start:8.1f}-{stop:8.1f} s {scene.reason:9s} cluster {scene.cluster} {scene.route}")
+
+
+def _segmentation(original, work_dir):
+    analysis = vhs_analysis.analyse(original, work_dir, cfg.TWO_PASS_HOP_MS / 1000.0)
+    segmentation = vhs_segments.segment(analysis, cfg.TWO_PASS_EVENT_MAX_S, cfg.TWO_PASS_EVENT_MAX_S)
+    (Path(work_dir) / "vhs_segments.json").write_text(segmentation.to_json(), encoding="utf-8")
+    return segmentation
+
+
+def _render_groups(mode, groups, original, folder, rate):
+    pad = int(cfg.TWO_PASS_PAD_S * rate)
+    for index, group in enumerate(groups):
+        group_dir = folder / f"group_{index:02d}"
+        group_dir.mkdir(parents=True, exist_ok=True)
+        source = write_group_source(original, group, group_dir, pad)
+        if not _decide(mode, group, source, group_dir, rate):
+            return False
+        log_msg(f"    [Two-pass] Group {index + 1} ({len(group.scenes)} scene(s), {group.seconds(rate):.0f} s): {group.engine}")
+    return True
+
+
+def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur):
+    """Pass 1 and pass 2 for one tape; False when the tape is one scene (or no engine applies) and the single pass runs."""
+    from . import processing
+
+    segmentation = _segmentation(original_wav, work_dir)
+    if len(segmentation.scenes) < 2:
+        return False
+    log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
+    _log_scenes(segmentation, segmentation.rate)
+    groups = group_scenes(segmentation.scenes)
+    folder = Path(work_dir) / "two_pass"
+    if not _render_groups(mode, groups, original_wav, folder, segmentation.rate):
+        return False
+    total = sf.info(str(original_wav)).frames
+    stitched = stitch(groups, segmentation.rate, total, folder / "stitched.wav", int(cfg.TWO_PASS_PAD_S * segmentation.rate))
+    (folder / "groups.json").write_text(json.dumps([{"key": list(g.key), "engine": g.engine} for g in groups]), encoding="utf-8")
+    log_msg("  [Step 3/4] Smart Audio Sync (Two-pass)...")
+    aligned = processing.stage_output(work_dir, "aligned", stitched)
+    processing._align_stems(original_wav, stitched, aligned, sync_method=_sync_method(groups), length_preserving=True)
+    processing._final_mux_single_audio_step(video_path, aligned, final_output_video, total_duration=video_dur)
+    return True

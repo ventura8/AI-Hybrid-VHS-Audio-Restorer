@@ -1119,6 +1119,28 @@ apl_burst_ceiling_depth_db: 30.0
 preserve_original_audio_track: false
 
 # ------------------------------------------------------------------------------
+# TWO-PASS RESTORATION (v1.5.0)
+# ------------------------------------------------------------------------------
+# Pass 1 reads the whole tape with the AI human ear's own source readings (the
+# hiss floor per band, mains hum and its family, CRT whistle, clicks, clipping,
+# channel state, speech or music) every 100 ms, and cuts it into scenes where
+# the VHS noise, the damage or the programme changes. Pass 2 renders each group
+# of alike scenes with its own settings and, in auto, its own engine, then
+# crossfades the seams. A tape that reads as one scene keeps the single pass
+# byte for byte. Off: the single pass everywhere. Applies to auto,
+# auto_pure_linear and cathar. See docs/configuration.md, "Two-pass".
+# ------------------------------------------------------------------------------
+two_pass_enable: true
+two_pass_engine_per_scene: true
+two_pass_engine_ear_pick: true
+two_pass_rule_damage_cathar: false
+two_pass_hop_ms: 100.0
+two_pass_event_max_s: 2.0
+two_pass_pad_s: 10.0
+two_pass_crossfade_s: 1.0
+two_pass_ear_pick_min_s: 45.0
+
+# ------------------------------------------------------------------------------
 # Supported Video Extensions
 # ------------------------------------------------------------------------------
 # The application defines a whitelist of video file extensions to scan for within

@@ -1650,6 +1650,11 @@ def _resolve_output_dir(video_path, target_output_dir):
 
 
 def _run_processing_mode(work_dir, original_wav, video_path, final_output_video, video_dur):
+    from . import two_pass
+
+    # Two-pass (two_pass_enable, v1.5.0): a tape that reads as one scene falls through to the single pass, byte for byte.
+    if two_pass.wanted(PROCESS_MODE) and two_pass.run(PROCESS_MODE, work_dir, original_wav, video_path, final_output_video, video_dur):
+        return
     if PROCESS_MODE == "auto":
         _process_auto_mode(work_dir, original_wav, video_path, final_output_video, video_dur)
         return

@@ -493,6 +493,14 @@ _NUMERIC_CONFIG_FIELDS = (
     # measures a peak against its local background and never penalises removing the
     # programme with it. Kept behind a switch rather than deleted, for material where the
     # hum is genuinely isolated from content.
+    # Two-pass restoration (modules/two_pass.py, v1.5.0): pass 1's row hop, the shortest scene a change
+    # may start (a shorter burst is an event), the real audio each scene group renders with on either side, the
+    # crossfade at a seam, and the least material a group needs for the ear to pick its engine (3 of its windows).
+    ("two_pass_hop_ms", float, 100.0, 20.0, 1000.0),
+    ("two_pass_event_max_s", float, 2.0, 0.5, 30.0),
+    ("two_pass_pad_s", float, 10.0, 1.0, 60.0),
+    ("two_pass_crossfade_s", float, 1.0, 0.02, 10.0),
+    ("two_pass_ear_pick_min_s", float, 45.0, 15.0),
 )
 _BOOL_CONFIG_FIELDS = (
     ("afftdn_tn", True),
@@ -800,6 +808,17 @@ _BOOL_CONFIG_FIELDS = (
     ("cathar_reference_suppress", True),
     ("cathar_enable_dereverb", False),
     ("cathar_dereverb_wpe", True),
+    # Two-pass restoration (v1.5.0, the user 2026-12-01: "default ... 2 pass"): pass 1 maps the whole tape's VHS noise
+    # and damage, pass 2 renders each scene group with its own settings and, in auto, its own engine. A tape that reads
+    # as one scene runs the single pass unchanged, byte for byte.
+    ("two_pass_enable", True),
+    # In auto, each scene group may take its own engine (the scanner's rule on the group's own audio).
+    ("two_pass_engine_per_scene", True),
+    # In auto, render a group with both engines and keep the one the ear prefers (modules/ear/judge.py).
+    ("two_pass_engine_ear_pick", True),
+    # A crackly or clipped group goes to cathar (decrackle, inpaint and declip in one pass); no measured backing yet,
+    # so off until the ear confirms it.
+    ("two_pass_rule_damage_cathar", False),
 )
 
 
@@ -1456,6 +1475,15 @@ APL_TONAL_FLATNESS_MAX = float(CONFIG.get("apl_tonal_flatness_max", 0.035))
 AUTO_CATHAR_FLATNESS_MAX = float(CONFIG.get("auto_cathar_flatness_max", 0.04))
 AUTO_CATHAR_PROBE_SIMILARITY = float(CONFIG.get("auto_cathar_probe_similarity", 0.9))
 AUTO_CATHAR_TONAL = bool(CONFIG.get("auto_cathar_tonal", True))
+TWO_PASS_ENABLE = bool(CONFIG.get("two_pass_enable", True))
+TWO_PASS_ENGINE_PER_SCENE = bool(CONFIG.get("two_pass_engine_per_scene", True))
+TWO_PASS_ENGINE_EAR_PICK = bool(CONFIG.get("two_pass_engine_ear_pick", True))
+TWO_PASS_RULE_DAMAGE_CATHAR = bool(CONFIG.get("two_pass_rule_damage_cathar", False))
+TWO_PASS_HOP_MS = float(CONFIG.get("two_pass_hop_ms", 100.0))
+TWO_PASS_EVENT_MAX_S = float(CONFIG.get("two_pass_event_max_s", 2.0))
+TWO_PASS_PAD_S = float(CONFIG.get("two_pass_pad_s", 10.0))
+TWO_PASS_CROSSFADE_S = float(CONFIG.get("two_pass_crossfade_s", 1.0))
+TWO_PASS_EAR_PICK_MIN_S = float(CONFIG.get("two_pass_ear_pick_min_s", 45.0))
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
 APL_SPECTRAL_MARGIN_DB = float(CONFIG["apl_spectral_margin_db"])

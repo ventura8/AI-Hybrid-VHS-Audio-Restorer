@@ -30,6 +30,37 @@ class AutoPureLinearMode(BaseRestorationMode):
         from .. import processing
 
         clean_wav, strategy = processing._resolve_preconditioned_audio(work_dir, original_wav, video_dur, self.mode_name, strategy)
+        denoise_step, dir_name = self.restore_step(strategy)
+
+        from .. import apl_stems
+
+        # Music (held partials at or above apl_music_persistence_min) takes the stem path when it is
+        # switched on: the chain on the vocal stem, the music through the notches; a separator
+        # failure falls back to the single-track path below.
+        if apl_stems.wanted(strategy) and apl_stems.execute(
+            work_dir, clean_wav, original_wav, video_path, final_output_video, video_dur, strategy, denoise_step
+        ):
+            return
+        processing._process_single_track_pipeline(
+            work_dir,
+            clean_wav,
+            video_path,
+            final_output_video,
+            video_dur,
+            denoise_step,
+            dir_name,
+            self.display_name,
+            sync_method=self.resolve_strategy_val(strategy, "sync_method", None),
+            ref_wav=original_wav,
+        )
+
+    def restore_step(self, strategy):
+        """`(step(in_wav, out_dir, total_duration=None) -> restored wav, folder name)`: the chain after pre-conditioning.
+
+        The two-pass renderer (`modules/two_pass.py`) runs it on a scene group's own pre-conditioned audio.
+        """
+        from .. import processing
+
         denoise_model = self.resolve_strategy_val(strategy, "denoise_model", None)
 
         def denoise_step(in_wav, out_dir, total_duration=None):
@@ -70,24 +101,4 @@ class AutoPureLinearMode(BaseRestorationMode):
                 burst_ceiling=True,
             )
 
-        from .. import apl_stems
-
-        # Music (held partials at or above apl_music_persistence_min) takes the stem path when it is
-        # switched on: the chain on the vocal stem, the music through the notches; a separator
-        # failure falls back to the single-track path below.
-        if apl_stems.wanted(strategy) and apl_stems.execute(
-            work_dir, clean_wav, original_wav, video_path, final_output_video, video_dur, strategy, denoise_step
-        ):
-            return
-        processing._process_single_track_pipeline(
-            work_dir,
-            clean_wav,
-            video_path,
-            final_output_video,
-            video_dur,
-            denoise_step,
-            "denoised_preconditioned_audio",
-            self.display_name,
-            sync_method=self.resolve_strategy_val(strategy, "sync_method", None),
-            ref_wav=original_wav,
-        )
+        return denoise_step, "denoised_preconditioned_audio"
