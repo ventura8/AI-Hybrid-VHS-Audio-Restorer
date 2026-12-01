@@ -441,11 +441,15 @@ def _plain(value):
 
 def _plain_item(value):
     """A sequence's items made plain, a numpy value as Python's (an array in full), anything else as it is."""
-    if isinstance(value, (list, tuple)):
-        return [_plain(item) for item in value]
-    if isinstance(value, (set, frozenset)):
-        return sorted((_plain(item) for item in value), key=str)
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return _plain_sequence(value)
     return value.tolist() if isinstance(value, (np.ndarray, np.generic)) else value
+
+
+def _plain_sequence(value):
+    """A list's or tuple's items made plain in order; a set's sorted by their text (its order differs per process)."""
+    items = [_plain(item) for item in value]
+    return sorted(items, key=str) if isinstance(value, (set, frozenset)) else items
 
 
 def _json_default(value):
