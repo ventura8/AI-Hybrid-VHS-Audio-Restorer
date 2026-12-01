@@ -272,24 +272,36 @@ def _read_span(group, scene, start, stop, rate_in, rate_out):
     """Tape samples `[start, stop)` (at `rate_in`) of `scene`'s render, at `rate_out`, as `(n, channels)`.
 
     The positions are mapped through the render's own rate (a kept span is the incumbent's cut, at the incumbent's
-    rate), then the span is resampled to `rate_out` when the renders do not share one.
+    rate). When the render's rate is not `rate_out`, the span is read with a margin on both sides on the whole render's
+    resampling grid and trimmed, so consecutive blocks and seams equal one resample of the whole render (resampling
+    each block alone put the filter's edge transients, clicks, at every block boundary).
     """
     lo, _hi, offset = _piece_of(group, scene)
-    path = group.renders[group.engine]
-    with sf.SoundFile(str(path)) as handle:
-        own = handle.samplerate
-        first = _render_pos(offset - lo, start, rate_in, own)
-        data = _read_at(handle, first, _render_pos(offset - lo, stop, rate_in, own) - first) * np.float32(group.gain)
-    count = _render_pos(offset - lo, stop, rate_in, rate_out) - _render_pos(offset - lo, start, rate_in, rate_out)
-    return _fit(_resampled(data, own, rate_out), count)
+    first = _render_pos(offset - lo, start, rate_in, rate_out)
+    count = _render_pos(offset - lo, stop, rate_in, rate_out) - first
+    with sf.SoundFile(str(group.renders[group.engine])) as handle:
+        data = _resampled_read(handle, first, count, rate_out)
+    return data * np.float32(group.gain)
 
 
-def _resampled(data, rate_in, rate_out):
-    """`data` (`(n, channels)`) at `rate_out`; unchanged when the rates match."""
-    if rate_in == rate_out or not len(data):
-        return data
-    common = gcd(rate_in, rate_out)
-    return resample_poly(data, rate_out // common, rate_in // common, axis=0, padtype="line").astype(np.float32)
+def _resampled_read(handle, first, count, rate_out):
+    """`count` samples from `first` of `handle`'s render resampled (as a whole) to `rate_out`, zero past its ends."""
+    own = handle.samplerate
+    if own == rate_out:
+        return _read_at(handle, first, count)
+    common = gcd(own, rate_out)
+    up, down = rate_out // common, own // common
+    margin = _margin_periods(up, down)
+    base = first // up - margin
+    native = _read_at(handle, base * down, (first + count) * down // up + 1 + margin * down - base * down)
+    skip = first - base * up
+    return _fit(resample_poly(native, up, down, axis=0, padtype="line").astype(np.float32)[skip:], count)
+
+
+def _margin_periods(up, down):
+    """Whole resampling periods (`down` native samples each) covering twice `resample_poly`'s filter half-length."""
+    half_native = 10 * max(up, down) / up
+    return int(np.ceil(2 * half_native / down)) + 1
 
 
 def _fit(data, count):
@@ -517,10 +529,11 @@ def cut_incumbent(incumbent_wav, group, path, rate_in):
 
 
 def _read_at(reader, first, count):
-    """`count` frames of `reader` from `first`, zero-padded past its end."""
-    reader.seek(max(0, min(first, reader.frames)))
-    data = reader.read(count, dtype="float32", always_2d=True)
-    return np.pad(data, ((0, count - len(data)), (0, 0)))
+    """`count` frames of `reader` from `first`, zero-padded before its start and past its end."""
+    before = min(count, max(0, -first))
+    reader.seek(max(0, min(first + before, reader.frames)))
+    data = reader.read(count - before, dtype="float32", always_2d=True)
+    return np.pad(data, ((before, count - before - len(data)), (0, 0)))
 
 
 def gate(group, source, folder, incumbent, rate):

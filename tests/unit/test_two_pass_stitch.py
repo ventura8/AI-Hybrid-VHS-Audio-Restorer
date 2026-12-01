@@ -5,6 +5,7 @@ from unittest import mock
 import numpy as np
 import pytest
 import soundfile as sf
+from scipy.signal import resample_poly
 
 from modules import two_pass
 from tests.unit.test_two_pass import RATE, _scene, _wav
@@ -81,3 +82,28 @@ def test_stitch_reads_each_group_through_its_own_render_rate(tmp_path):
     data, rate = sf.read(str(two_pass.stitch(groups, RATE, 2 * RATE, tmp_path / "s.wav", 400)))
     assert rate == RATE and len(data) == 2 * RATE
     np.testing.assert_allclose(data[slice(RATE // 2, None)], signal[slice(RATE // 2, None)], atol=2e-3)
+
+
+def test_blocks_read_through_another_rate_equal_one_whole_resample(tmp_path, monkeypatch):
+    """Noise at 48 kHz read in blocks to 44.1 kHz: one resample of the whole render, no edge transient per block."""
+    monkeypatch.setattr(two_pass, "BLOCK", 4096)
+    tape = 44100
+    native = 0.3 * np.random.default_rng(3).standard_normal(48000)
+    group = two_pass.Group((0,), [_scene(0, tape, 0)], engine="cathar", pieces=[(0, tape, 0)])
+    group.renders["cathar"] = _wav(tmp_path / "r.wav", native, 48000)
+    plan = two_pass.Plan(group.scenes, [tape], {id(group.scenes[0]): group}, tape, tape, 1)
+    with sf.SoundFile(str(tmp_path / "s.wav"), "w", tape, 1, "FLOAT") as writer:
+        two_pass._copy(writer, plan, group.scenes[0], 0, tape)
+    data = sf.read(str(tmp_path / "s.wav"))[0]
+    whole = resample_poly(native, 147, 160)
+    assert len(data) == tape
+    inner = slice(2000, tape - 2000)
+    np.testing.assert_allclose(data[inner], whole[inner], atol=1e-4)
+
+
+def test_read_at_zero_pads_before_the_start(tmp_path):
+    path = _wav(tmp_path / "r.wav", np.arange(1, 11) / 10.0, RATE)
+    with sf.SoundFile(str(path)) as handle:
+        data = two_pass._read_at(handle, -3, 6)[:, 0]
+        np.testing.assert_allclose(data, [0, 0, 0, 0.1, 0.2, 0.3], atol=1e-6)
+        assert not two_pass._read_at(handle, -9, 4).any()
