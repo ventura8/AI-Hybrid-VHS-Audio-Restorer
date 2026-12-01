@@ -52,6 +52,7 @@ class Group:
     renders: dict = field(default_factory=dict)
     strategies: dict = field(default_factory=dict)
     gain: float = 1.0
+    events: list = field(default_factory=list)
 
     def seconds(self, rate):
         """The group's scene time (padding excluded)."""
@@ -89,6 +90,31 @@ def write_group_source(original, group, folder, pad):
             group.pieces.append((lo, hi, offset))
             offset += hi - lo
     return path
+
+
+def group_events(events, group, rate):
+    """Pass 1's events (tape samples at `rate`) in the group file's own timeline, in seconds.
+
+    An event is clipped to each padded piece it overlaps, so one that falls in two pieces' padding is listed in both.
+    Returns `[{"kind", "start_s", "stop_s"}]`, the form `physical_repair` reads from `strategy["repair_events"]`.
+    """
+    mapped = []
+    for lo, hi, offset in group.pieces:
+        for event in events:
+            start, stop = max(event["start"], lo), min(event["stop"], hi)
+            if stop > start:
+                mapped.append(
+                    {"kind": event["kind"], "start_s": (offset + start - lo) / float(rate), "stop_s": (offset + stop - lo) / float(rate)}
+                )
+    return sorted(mapped, key=lambda event: event["start_s"])
+
+
+def _scanned(group, source, engine):
+    """The scanner's strategy for the group, carrying the group's events when `two_pass_repair_events` is on."""
+    strategy = _scan(source, engine)
+    if group.events and isinstance(strategy, dict):
+        strategy["repair_events"] = list(group.events)
+    return strategy
 
 
 def _mode(engine):
@@ -146,7 +172,7 @@ def _ear_pick(group, source, folder, default):
     verdicts = {}
     for engine in (APL, CATHAR):
         if engine not in group.renders:
-            strategy = group.strategies.get(engine) or _scan(source, engine)
+            strategy = group.strategies.get(engine) or _scanned(group, source, engine)
             group.strategies[engine] = strategy
             group.renders[engine] = render(source, folder, engine, strategy)
         verdicts[engine] = judge.judge(source, group.renders[engine])
@@ -172,7 +198,7 @@ def _decide(mode, group, source, folder, rate, tape_engine=None):
     engine = rule_engine(mode, group, tape_engine)
     if engine is None:
         return False
-    group.strategies[engine] = _scan(source, engine)
+    group.strategies[engine] = _scanned(group, source, engine)
     if _wants_ear_pick(mode, group, rate):
         engine = _ear_pick(group, source, folder, engine)
     group.engine = engine
@@ -345,13 +371,15 @@ def _segmentation(original, work_dir):
     return segmentation
 
 
-def _render_groups(mode, groups, original, folder, rate):
+def _render_groups(mode, groups, original, folder, rate, events=()):
     pad = int(cfg.TWO_PASS_PAD_S * rate)
     tape_engine = _scan(original, AUTO).get("mode") if mode == AUTO else mode
     for index, group in enumerate(groups):
         group_dir = folder / f"group_{index:02d}"
         group_dir.mkdir(parents=True, exist_ok=True)
         source = write_group_source(original, group, group_dir, pad)
+        if cfg.TWO_PASS_REPAIR_EVENTS:
+            group.events = group_events(events, group, rate)
         if not _decide(mode, group, source, group_dir, rate, tape_engine):
             return False
         log_msg(f"    [Two-pass] Group {index + 1} ({len(group.scenes)} scene(s), {group.seconds(rate):.0f} s): {group.engine}")
@@ -369,7 +397,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     _log_scenes(segmentation, segmentation.rate)
     groups = group_scenes(segmentation.scenes)
     folder = Path(work_dir) / "two_pass"
-    if not _render_groups(mode, groups, original_wav, folder, segmentation.rate):
+    if not _render_groups(mode, groups, original_wav, folder, segmentation.rate, segmentation.events):
         return False
     total = sf.info(str(original_wav)).frames
     stitched = stitch(groups, segmentation.rate, total, folder / "stitched.wav", int(cfg.TWO_PASS_PAD_S * segmentation.rate))

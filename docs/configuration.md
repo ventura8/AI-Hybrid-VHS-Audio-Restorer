@@ -415,10 +415,23 @@ Gaudeamus5 (60 s). Pass 1 found 4 scenes. The ear kept cathar for the speech
 group (distance 0.10 against APL's 5.53) and APL for the choir (32.41 against
 36.03). The sync lag was 10 samples.
 
+**Short events** reach the repair stages with `two_pass_repair_events` (off
+until the ear confirms it, so every output keeps its bytes). Each event of
+pass 1 is clipped to every padded piece of its group and mapped into the group
+file's own timeline, in seconds (`two_pass.group_events`). The list rides in
+the group's strategy as `repair_events`. APL's physical repair
+(`modules/physical_repair.py`) then runs the stage of each kind the file-level
+plan did not already run, on the whole file, and keeps its output only inside
+the events' ranges, with a 5 ms raised-cosine crossfade at each edge. A click
+burst runs decrackle there even when the file reads click-free, and a dropout
+is inpainted there only. cathar is left as it is: its CLI runs every stage on
+the whole file, and its own declick, decrackle and inpaint already find the
+events.
+
 Not done yet:
 
-- Short events are logged but not yet passed to the repair stages as time
-  ranges.
+- The ear's confirmation of `two_pass_repair_events` on the Tata tapes, the
+  IA corpus and realistic-v2 has not run.
 - The ear's confirmation of the per-group decisions on the IA corpus and on
   realistic-v2 has not run.
 - The sibilance and learned (MOS, ASR) readings are not in the app's judge.

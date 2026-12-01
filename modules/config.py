@@ -827,6 +827,10 @@ _BOOL_CONFIG_FIELDS = (
     # A crackly or clipped group goes to cathar (decrackle, inpaint and declip in one pass); no measured backing yet,
     # so off until the ear confirms it.
     ("two_pass_rule_damage_cathar", False),
+    # Pass 1's short events (dropouts, click bursts) handed to each group's APL physical repair as time ranges: a click
+    # burst runs decrackle inside its range, a dropout inpaints inside its range. Off until the AI ear confirms it, so
+    # every output keeps its bytes.
+    ("two_pass_repair_events", False),
 )
 
 
@@ -1492,6 +1496,7 @@ MONO_TO_STEREO = bool(CONFIG.get("mono_to_stereo", True))
 TWO_PASS_ENGINE_PER_SCENE = bool(CONFIG.get("two_pass_engine_per_scene", True))
 TWO_PASS_ENGINE_EAR_PICK = bool(CONFIG.get("two_pass_engine_ear_pick", True))
 TWO_PASS_RULE_DAMAGE_CATHAR = bool(CONFIG.get("two_pass_rule_damage_cathar", False))
+TWO_PASS_REPAIR_EVENTS = bool(CONFIG.get("two_pass_repair_events", False))
 TWO_PASS_HOP_MS = float(CONFIG.get("two_pass_hop_ms", 100.0))
 TWO_PASS_EVENT_MAX_S = float(CONFIG.get("two_pass_event_max_s", 2.0))
 TWO_PASS_PAD_S = float(CONFIG.get("two_pass_pad_s", 10.0))
