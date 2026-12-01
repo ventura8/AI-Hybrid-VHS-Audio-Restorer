@@ -73,7 +73,7 @@ flowchart TD
 | `scripts/validate_restoration.py` | Entry point: one source, labelled outputs |
 | `restoration_quality/runner.py` | Loads, windows, runs families, aggregates |
 | `restoration_quality/audio_io.py` | Loading, resampling, the windows |
-| `scripts/pair_alignment.py` | Whole-file lag and polarity of each output |
+| `modules/ear/pair_alignment.py` | Whole-file lag and polarity of each output |
 | `restoration_quality/source_profile.py` | R0, what the capture carries |
 
 Every paired reading sits on the aligner `pair_alignment.py` names in the

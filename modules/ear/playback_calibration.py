@@ -43,7 +43,7 @@ import os
 import re
 from pathlib import Path
 
-from scripts.restoration_quality import ledger
+from modules.ear import ledger
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CALIBRATION_PATH = REPO_ROOT / "assets" / "quality_calibration" / "playback_calibration.jsonl"

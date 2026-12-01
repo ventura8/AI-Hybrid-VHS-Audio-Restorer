@@ -13,12 +13,12 @@ import numpy as np
 import soundfile as sf
 
 from modules.auto_scanner import _compute_chunk_spectrum, _music_ratio_from_spectrum, _speech_ratio_from_spectrum
+from modules.ear import pair_alignment
+from modules.ear.align import _match_gain
 
 # The router's readings, shared with the app (re-exported for the tests and the calibration).
 from modules.tonal_persistence import syllabic_modulation, tonal_persistence  # noqa: F401
 from modules.utils import FFMPEG_BIN
-from scripts import pair_alignment
-from scripts.score_reference import _match_gain
 
 NATIVE_RATE = 44100
 SPEECH_RATE = 16000
@@ -153,7 +153,7 @@ def align_pair(source, output, rate=NATIVE_RATE, method=None, prior_s=None):
     """Source and output on one timeline, the output gain-matched to the source; returns `(source, output, lag)`.
 
     The sync stage leaves lags of a few hundred samples; every paired metric would read
-    that lag as damage. Alignment (`scripts/pair_alignment.py`) and gain matching are the
+    that lag as damage. Alignment (`modules/ear/pair_alignment.py`) and gain matching are the
     primitives the reference scorer uses (`scripts/score_reference`); `aligned_pair` also
     returns the alignment's record (method, status, polarity).
     """

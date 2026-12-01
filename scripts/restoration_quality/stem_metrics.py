@@ -17,8 +17,9 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from modules.ear import audio_io, dsp_metrics
 from modules.utils import MODELS_DIR
-from scripts.restoration_quality import audio_io, dsp_metrics, judges, stem_octave
+from scripts.restoration_quality import judges, stem_octave
 from scripts.restoration_quality.runner import UNAVAILABLE_ERRORS, row_slice
 from scripts.score_reference import _lsd_db, _si_sdr_db
 

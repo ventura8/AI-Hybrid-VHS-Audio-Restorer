@@ -31,8 +31,8 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 tune = import_module("scripts.tune_restoration")
-audio_io = import_module("scripts.restoration_quality.audio_io")
-auditory = import_module("scripts.restoration_quality.auditory")
+audio_io = import_module("modules.ear.audio_io")
+auditory = import_module("modules.ear.auditory")
 
 PYTHON = str(REPO / ".venv" / "Scripts" / "python.exe") if (REPO / ".venv" / "Scripts" / "python.exe").exists() else sys.executable
 SCORER_PARALLEL = 2

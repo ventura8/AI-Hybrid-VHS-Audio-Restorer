@@ -101,7 +101,7 @@ from functools import lru_cache
 import numpy as np
 import scipy.ndimage
 
-from scripts.restoration_quality import auditory, balance_metrics, dsp_metrics, hiss_floor, pause_metrics
+from modules.ear import auditory, balance_metrics, dsp_metrics, hiss_floor, pause_metrics
 
 RING = (2, 3, 4)
 PEAK_CAP = 10.0

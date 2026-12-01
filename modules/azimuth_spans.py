@@ -34,7 +34,7 @@ The lag is how far the right channel runs behind the left, in samples (positive:
 channel is late), which is the sign the pre-conditioning graph corrects: a positive delay
 in milliseconds delays the left channel (`adelay=NS|0`).
 
-Nothing here is shared with `scripts/pair_alignment.py`, which reads a source against its
+Nothing here is shared with `modules/ear/pair_alignment.py`, which reads a source against its
 restored output on the same principle; modules never import scripts.
 """
 

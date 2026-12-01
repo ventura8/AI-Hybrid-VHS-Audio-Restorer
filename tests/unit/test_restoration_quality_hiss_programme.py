@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 import scipy.signal
 
+from modules.ear import hiss_floor, hiss_programme, pause_metrics
 from scripts import same_percept
-from scripts.restoration_quality import hiss_floor, hiss_programme, pause_metrics
 from tests.unit.test_restoration_quality_hiss_floor import RATE, anchor_of, capture, context_for
 
 WINDOW = slice(0, 15 * RATE)

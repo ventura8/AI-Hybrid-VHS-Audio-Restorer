@@ -48,8 +48,8 @@ relaxed the 40 ms sync-offset gate to 172 ms.
 
 import numpy as np
 
+from modules.ear import balance_metrics
 from scripts import quality_degradations as deg
-from scripts.restoration_quality import balance_metrics
 
 FLOOR_PERCENTILE = 95.0
 EFFECT_MULTIPLE = 3.0

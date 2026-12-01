@@ -165,9 +165,9 @@ import scipy.ndimage
 import scipy.signal
 from numpy.lib.stride_tricks import sliding_window_view
 
-from scripts.measure_tradeoff import LOUD_PERCENTILE
-from scripts.restoration_quality import auditory
-from scripts.restoration_quality.dsp_metrics import framed_psd
+from modules.ear import auditory
+from modules.ear.dsp_metrics import framed_psd
+from modules.ear.levels import LOUD_PERCENTILE
 
 FRAME_S = 0.02
 DEEP_PERCENTILE = 15.0

@@ -14,8 +14,8 @@ from pathlib import Path
 
 import numpy as np
 
+from modules.ear import audio_io
 from modules.utils import MODELS_DIR
-from scripts.restoration_quality import audio_io
 from scripts.score_perceptual import WINDOW_S as DNSMOS_MIN_S
 from scripts.score_perceptual import _sessions, score_audio
 

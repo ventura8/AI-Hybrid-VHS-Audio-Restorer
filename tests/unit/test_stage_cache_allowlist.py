@@ -181,7 +181,13 @@ def test_every_listed_site_still_reads_its_key():
 
 
 def _import_names(node):
-    """What one import brings in: each name, and for `from X import`, X's last part."""
+    """What one import brings in: each name, and for `from X import`, X's last part.
+
+    The ear's package (`modules/ear/`) is not a sibling: its `hiss_floor` is the harness reading, not the post-cache
+    stage of the same name, so an import from it brings in no sibling module.
+    """
+    if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[:2] == ["modules", "ear"]:
+        return []
     names = [alias.name.rsplit(".", 1)[-1] for alias in node.names]
     if isinstance(node, ast.ImportFrom) and node.module:
         names.append(node.module.rsplit(".", 1)[-1])
@@ -208,4 +214,6 @@ def _names_assets(node):
 
 def test_the_blend_weights_are_the_only_asset_a_module_reads():
     readers = {module for module, tree in _module_files() if any(_names_assets(node) for node in ast.walk(tree))}
-    assert readers == {"blend_weights.py"}
+    # The ear's listener calibration reads the verdict ledger (assets/quality_calibration) for the critical playback
+    # level; pass 1 reads it before the cached point and its settings reach the key through the strategy.
+    assert readers == {"blend_weights.py", "ear/ledger.py", "ear/playback_calibration.py"}

@@ -9,7 +9,7 @@ render cut short at either end must never read as a tie. The speech-like builder
 import numpy as np
 import pytest
 
-from scripts.restoration_quality import auditory
+from modules.ear import auditory
 from tests.unit.test_restoration_quality_audibility import RATE, _speech, _with_noise
 
 # A hop boundary of the frame grid inside a pause of `_speech` (1.138 s, 0.538 s into a 0.6 s cycle).

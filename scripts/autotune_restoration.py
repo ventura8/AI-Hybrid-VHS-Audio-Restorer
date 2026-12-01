@@ -158,7 +158,7 @@ if str(REPO) not in sys.path:
 
 # Imported by name once the repository is on sys.path, so the script runs from any directory.
 tune = import_module("scripts.tune_restoration")
-audio_io = import_module("scripts.restoration_quality.audio_io")
+audio_io = import_module("modules.ear.audio_io")
 guards_mod = import_module("scripts.autotune_guards")
 # Ear v4 (2026-10-12): critical of hiss under the programme and in the pauses, with the hard guards against dead air.
 DEFAULT_GRID = Path("scripts/tune_grids/tata_v4.yaml")

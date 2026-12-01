@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from scripts.restoration_quality import auditory, playback_calibration
+from modules.ear import auditory, playback_calibration
 from tests.unit.test_restoration_quality_ledger import _set
 
 LISTENER_ENV, PATH_ENV = playback_calibration.LISTENER_ENV, playback_calibration.PATH_ENV

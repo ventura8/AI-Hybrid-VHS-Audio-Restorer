@@ -108,7 +108,7 @@ air 0/150), so the cap stays.
 import numpy as np
 import scipy.signal
 
-from scripts.restoration_quality import audio_io, auditory, dsp_metrics
+from modules.ear import audio_io, auditory, dsp_metrics
 
 STFT_FRAME = 2048
 STFT_HOP = 512

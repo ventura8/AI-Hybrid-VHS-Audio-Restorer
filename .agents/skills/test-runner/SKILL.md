@@ -86,7 +86,7 @@ poetry run python tests/tooling/quality_gate.py
   `badge_report.py` as their own steps) and run targeted coverage from an empty
   directory.
 - **`--cov` takes a path, not a dotted module.**
-  `pytest --cov=scripts.restoration_quality.auditory` fails at collection
+  `pytest --cov=modules.ear.auditory` fails at collection
   with numpy's "cannot load module more than once per process"; pass the
   package directory instead (`--cov=scripts` or
   `--cov=scripts/restoration_quality`). With other agents in the checkout,

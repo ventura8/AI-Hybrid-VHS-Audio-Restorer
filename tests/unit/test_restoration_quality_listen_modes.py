@@ -5,7 +5,8 @@ import itertools
 import numpy as np
 import pytest
 
-from scripts.restoration_quality import ledger, listen_modes
+from modules.ear import ledger
+from scripts.restoration_quality import listen_modes
 
 
 def _record(mode, rid, result=0):

@@ -75,9 +75,10 @@ import numpy as np
 import scipy.optimize
 import scipy.signal
 
+from modules.ear import audio_io, auditory
 from scripts import autotune_judging as judging
 from scripts import degradations_v3
-from scripts.restoration_quality import audio_io, auditory, reward, runner, scorecard
+from scripts.restoration_quality import reward, runner, scorecard
 
 # The air shelf as the ledger heard it: every round-3 render ran `treble=f=7500` (`linear_air_freq_hz` was hard-coded
 # until 2026-10-09), so a reversal on `linear_air_gain_db` is a gain at this corner.

@@ -102,8 +102,8 @@ verdict (the plan's R2 note; listeners judging /s/ by peak place was a refuted c
 import numpy as np
 import scipy.signal
 
-from scripts.restoration_quality import auditory, balance_metrics
-from scripts.restoration_quality.dsp_metrics import framed_psd
+from modules.ear import auditory, balance_metrics
+from modules.ear.dsp_metrics import framed_psd
 
 FRAME_S = 0.01
 # A fricative is quieter than the vowels around it, so it is told from the pauses, not from

@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from scripts.restoration_quality import dsp_metrics, hiss_floor, pause_metrics, pause_partials, runner
+from modules.ear import dsp_metrics, hiss_floor, pause_metrics, pause_partials
+from scripts.restoration_quality import runner
 from tests.unit.test_restoration_quality_hiss_floor import RATE, hiss
 
 SCALE_HZ = (262.0, 294.0, 330.0, 349.0, 392.0, 440.0)

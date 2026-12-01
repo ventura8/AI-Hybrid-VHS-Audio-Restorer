@@ -103,7 +103,7 @@ the Antigravity agent system.
     the learned veto (family-wise), and the v4 grids' `constraints:` (hard
     guards on dsp readings, any one tape: no new hiss, no dead air, no gated
     hiss, no dulling, no musical noise);
-  - `scripts/pair_alignment.py` (a module under every paired reading, not a
+  - `modules/ear/pair_alignment.py` (a module under every paired reading, not a
     script): the lag by GCC-PHAT on the loudest spans voting, abstention
     and polarity; `AI_RESTORE_ALIGN_METHOD=xcorr_head` (or
     `--align-method` on `validate_restoration.py` and

@@ -61,10 +61,10 @@ import numpy as np
 import scipy.signal
 import soundfile as sf
 
+from modules.ear import audio_io, auditory
+from modules.ear.dsp_metrics import frame_levels, framed_psd
 from modules.utils import FFMPEG_BIN
 from scripts import cli_paths
-from scripts.restoration_quality import audio_io, auditory
-from scripts.restoration_quality.dsp_metrics import frame_levels, framed_psd
 from scripts.restoration_quality.listen_modes import CATCH_AIR, CATCH_RAW, FAMILIAR_A, FAMILIAR_B
 
 RATE = audio_io.NATIVE_RATE

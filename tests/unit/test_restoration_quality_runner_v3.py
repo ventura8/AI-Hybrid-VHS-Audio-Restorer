@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from scripts.restoration_quality import audio_io, dsp_metrics, pause_metrics, runner, sibilance, source_profile
+from modules.ear import audio_io, dsp_metrics, pause_metrics, source_profile
+from scripts.restoration_quality import runner, sibilance
 from scripts.restoration_quality.scorecard import ScoreCard
 from tests.unit.test_restoration_quality_sibilance import RATE, _voice_with_esses
 

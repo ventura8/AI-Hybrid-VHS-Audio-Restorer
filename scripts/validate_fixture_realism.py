@@ -69,9 +69,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from modules import physical_repair
 from modules.auto_scanner import scan_and_decide_restoration_strategy
+from modules.ear.levels import measure
 from scripts import sweep_denoise_settings as sweep
 from scripts.cli_paths import checked_number, checked_token, confined_path, existing_path_arg, path_arg
-from scripts.measure_tradeoff import measure
 
 REMOVAL_DOMINATES = "removal dominates"
 DEVIATION_DECIDES = "deviation decides"

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import scipy.signal
 
-from scripts.restoration_quality import hiss_floor, hiss_pause, pause_metrics
+from modules.ear import hiss_floor, hiss_pause, pause_metrics
 from tests.unit.test_restoration_quality_hiss_floor import PROG_BANDWIDTH_HZ, RATE, anchor_of, capture, context_for, hiss
 from tests.unit.test_restoration_quality_pause_partials import melody, under_the_vad
 

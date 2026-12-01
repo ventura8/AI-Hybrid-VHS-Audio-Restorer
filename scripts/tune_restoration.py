@@ -542,7 +542,7 @@ def merge_families(stored, fresh, families, gates):
     A detector fix is then a re-score of one family, not of the four. The kept families'
     readings stand on the fresh windows only when source, output and window settings are the
     same and the pair is trimmed at the same lag (`lag_samples`): a pair the aligner now trims
-    elsewhere (a re-score after the 2026-10-11 aligner change, `scripts/pair_alignment.py`)
+    elsewhere (a re-score after the 2026-10-11 aligner change, `modules/ear/pair_alignment.py`)
     or that holds another number of windows is taken whole from `fresh`, so no document mixes
     readings of two timelines under one `alignment` record.
     """

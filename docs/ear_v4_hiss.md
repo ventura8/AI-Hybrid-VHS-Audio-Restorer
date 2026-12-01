@@ -656,7 +656,7 @@ kept.
 
 ### The Second Anchor
 
-`scripts/restoration_quality/hiss_stationary.py` is tried only when the
+`modules/ear/hiss_stationary.py` is tried only when the
 pause anchor is not validated, and is carried as `Anchor.programme`. The
 pause reading keeps the pause anchor; the programme reading takes the second
 one only when it alone validated (`Anchor.for_programme`), so a source whose
@@ -1489,7 +1489,7 @@ of 40 on the corpus shape.
 
 The tape rows above were read with the head-search aligner (`xcorr_head`).
 The merge with `feature/v1.4.0` (2026-10-12) made GCC-PHAT the default
-(`scripts/pair_alignment.py`), and the hiss readings read its pair. The
+(`modules/ear/pair_alignment.py`), and the hiss readings read its pair. The
 merge's adversarial review re-scored the 29 pinned outputs of
 `tests/unit/test_tune_restoration_v4.py` with the merged dsp family (CPU):
 

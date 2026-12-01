@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import scipy.signal
 
-from scripts import pair_alignment as pa
+from modules.ear import pair_alignment as pa
 
 RATE = 44100
 MUX = 219

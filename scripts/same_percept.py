@@ -71,7 +71,7 @@ import numpy as np
 import scipy.ndimage
 import scipy.signal
 
-from scripts.restoration_quality import audio_io
+from modules.ear import audio_io
 
 STFT_FRAME = 1024
 STFT_OVERLAP = 768

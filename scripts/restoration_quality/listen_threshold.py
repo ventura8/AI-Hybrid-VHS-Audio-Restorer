@@ -57,7 +57,8 @@ import math
 
 import numpy as np
 
-from scripts.restoration_quality import audio_io, auditory, listen_modes
+from modules.ear import audio_io, auditory
+from scripts.restoration_quality import listen_modes
 
 FREQUENCIES_HZ = (1000.0, 2000.0, 4000.0, 8000.0, 12500.0)
 TONE_CAP_DBFS = -33.0

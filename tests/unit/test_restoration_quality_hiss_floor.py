@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import scipy.signal
 
-from scripts.restoration_quality import auditory, hiss_floor
+from modules.ear import auditory, hiss_floor
 
 RATE = 44100
 # The hiss level that puts the synthetic capture's programme margin near the realistic-v2 fixtures' (+9 dB at 75 dB SPL).

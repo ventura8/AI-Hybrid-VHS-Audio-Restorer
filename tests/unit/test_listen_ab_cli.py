@@ -10,8 +10,9 @@ import pytest
 import scipy.signal
 import soundfile as sf
 
+from modules.ear import ledger
 from scripts import listen_ab
-from scripts.restoration_quality import ledger, listen_cuts
+from scripts.restoration_quality import listen_cuts
 from scripts.restoration_quality.listen_modes import AbxMode
 from scripts.restoration_quality.listen_threshold import ThresholdMode
 

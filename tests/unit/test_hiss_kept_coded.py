@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from scripts.restoration_quality import hiss_floor
-from scripts.restoration_quality import hiss_programme as hp
+from modules.ear import hiss_floor
+from modules.ear import hiss_programme as hp
 
 RATE = 44100
 CODED_HZ = (9000.0, 13000.0)

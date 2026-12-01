@@ -3,9 +3,9 @@
 import numpy as np
 import pytest
 
+from modules.ear import pause_metrics
+from modules.ear.dsp_metrics import framed_psd
 from scripts import quality_degradations as deg
-from scripts.restoration_quality import pause_metrics
-from scripts.restoration_quality.dsp_metrics import framed_psd
 from tests.unit.test_restoration_quality_pause_residual import RATE, _parts, _read
 
 NOTCH_HZ = (10500.0, 12500.0)

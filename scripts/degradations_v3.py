@@ -99,7 +99,8 @@ import numpy as np
 import scipy.ndimage
 import scipy.signal
 
-from scripts.restoration_quality import audio_io, dsp_metrics, sibilance
+from modules.ear import audio_io, dsp_metrics
+from scripts.restoration_quality import sibilance
 
 # The shipped shelf corner (linear_air_freq_hz's default); air_shelf's freq_hz takes another.
 AIR_SHELF_HZ = 7500.0

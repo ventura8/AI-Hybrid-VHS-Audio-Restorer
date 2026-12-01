@@ -38,7 +38,7 @@ ranking:
   # all rumble or all hiss are what a listener calls dead or hissy pauses.
   dsp.pause_pumping_db.delta.median: down
   dsp.pause_tilt_abs_db.output.median: down
-  # The listener readings (scripts/restoration_quality/pause_metrics.py, sibilance.py): the air
+  # The listener readings (modules/ear/pause_metrics.py, sibilance.py): the air
   # left in the inter-word gaps is the objective side of the pauses (less hiss), capped by the
   # dead-air flag; the fricative centroid shift is the 's' changing shape either way.
   dsp.gap_air_db.output.median: down

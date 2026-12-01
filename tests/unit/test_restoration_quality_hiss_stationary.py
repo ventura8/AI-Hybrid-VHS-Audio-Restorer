@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import scipy.signal
 
-from scripts.restoration_quality import hiss_floor, hiss_programme, hiss_stationary
+from modules.ear import hiss_floor, hiss_programme, hiss_stationary
 from tests.unit.test_restoration_quality_hiss_floor import RATE, capture, hiss
 
 LONG_S = 30.0

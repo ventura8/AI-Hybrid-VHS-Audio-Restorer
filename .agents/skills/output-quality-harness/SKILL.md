@@ -425,7 +425,7 @@ their module docstrings hold the full measurements.
   and offset at most 40 ms (one PAL video frame), no unmatched anchor. The
   32 v2 final pairs read lags of 4.7-5.4 ms, drift 0.02-0.26 ms, none
   unmatched.
-- **Alignment** (`scripts/pair_alignment.py`, under every paired reading;
+- **Alignment** (`modules/ear/pair_alignment.py`, under every paired reading;
   2026-10-11). `gcc_phat_spans`: GCC-PHAT (150-7000 Hz) on up to seven of
   the source's loudest 1.5 s spans, the lag at least two and half of the
   spans with coherence 0.1 agree on within 2 samples, else an abstention
@@ -1578,7 +1578,7 @@ listener's threshold run, read with `AI_RESTORE_LISTENER`, puts it at the
 run's level plus 3 dB (`hiss_floor.critical_level_db`; 87 for the user's
 wired headphones at Windows 70 %).
 
-`scripts/restoration_quality/hiss_floor.py`, shared:
+`modules/ear/hiss_floor.py`, shared:
 
 - `stft_power`: Hann 2048 / hop 1024, centred, scaled so a band's sum is
   its mean square; `band_layout`: 1-ERB bands from 100 Hz to min(16 kHz,

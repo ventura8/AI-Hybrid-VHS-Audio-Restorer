@@ -3,7 +3,7 @@
 import numpy as np
 import scipy.signal
 
-from scripts.restoration_quality import pause_metrics
+from modules.ear import pause_metrics
 from scripts.restoration_quality.scorecard import WindowRow
 
 RATE = 44100

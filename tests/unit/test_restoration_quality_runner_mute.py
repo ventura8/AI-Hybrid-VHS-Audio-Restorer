@@ -5,7 +5,8 @@ import types
 import numpy as np
 import pytest
 
-from scripts.restoration_quality import audio_io, balance_metrics, runner
+from modules.ear import audio_io, balance_metrics
+from scripts.restoration_quality import runner
 from scripts.restoration_quality.scorecard import WindowRow
 from tests.unit.test_restoration_quality_runner_v3 import PROFILE, _score_short, _speech_with_pauses
 from tests.unit.test_restoration_quality_sibilance import RATE

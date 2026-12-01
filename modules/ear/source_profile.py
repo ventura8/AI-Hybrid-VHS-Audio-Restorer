@@ -111,10 +111,10 @@ never holds more than one block of spectra beside its samples.
 import numpy as np
 import scipy.ndimage
 
+from modules.ear.dsp_metrics import CRT_LINE_HALF_WIDTH_HZ, CRT_LINE_HZ, band_bins, frame_levels, framed_psd
+from modules.ear.hum import HARMONICS, MAINS_CANDIDATES_HZ, _mains_by_evidence, hum_excess_db
+from modules.ear.pause_metrics import MIN_CLASS_FRAMES, level_classes
 from modules.filters import DEAD_CHANNEL_DB
-from scripts.measure_hum import HARMONICS, MAINS_CANDIDATES_HZ, _mains_by_evidence, hum_excess_db
-from scripts.restoration_quality.dsp_metrics import CRT_LINE_HALF_WIDTH_HZ, CRT_LINE_HZ, band_bins, frame_levels, framed_psd
-from scripts.restoration_quality.pause_metrics import MIN_CLASS_FRAMES, level_classes
 
 EPS = 1e-20
 PPM = 1e6

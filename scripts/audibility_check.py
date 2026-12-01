@@ -29,7 +29,7 @@ candidate_sha256}`:
 
 One-sided: "inaudible" is trusted, "audible" proves nothing about better. Inputs are any
 file soundfile reads (the loop's candidates are WAVs); both must share a sample rate. The
-model and its calibration on the stored Tata files are in `scripts/restoration_quality/auditory.py`.
+model and its calibration on the stored Tata files are in `modules/ear/auditory.py`.
 """
 
 import argparse
@@ -38,12 +38,12 @@ import sys
 from pathlib import Path
 
 try:
+    from modules.ear import auditory
     from scripts.cli_paths import confined_path, existing_path_arg, path_arg
-    from scripts.restoration_quality import auditory
 except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from modules.ear import auditory
     from scripts.cli_paths import confined_path, existing_path_arg, path_arg
-    from scripts.restoration_quality import auditory
 
 
 def _parse_args(argv=None):

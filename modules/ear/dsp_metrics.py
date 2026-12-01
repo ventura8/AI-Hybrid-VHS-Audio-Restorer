@@ -9,8 +9,8 @@ import scipy.ndimage
 import scipy.signal
 import scipy.stats
 
-from scripts.measure_hum import hum_excess_db as _hum_excess_db
-from scripts.measure_tradeoff import LOUD_PERCENTILE, QUIET_PERCENTILE, measure
+from modules.ear.hum import hum_excess_db as _hum_excess_db
+from modules.ear.levels import LOUD_PERCENTILE, QUIET_PERCENTILE, measure
 
 FRAME = 1024
 STFT_FRAME = 1024
@@ -410,7 +410,7 @@ def _power_mean_db(levels_db):
 def trade(source_wav, output_wav, align_method=None, align_prior_s=None):
     """The branch's arbiter: noise removed (energy-averaged and per-frame median) and programme deviation.
 
-    `scripts.measure_tradeoff.measure`, aligned with `align_method` and `align_prior_s` (the
+    `modules.ear.levels.measure`, aligned with `align_method` and `align_prior_s` (the
     runner passes the pair's own, so both alignments agree).
     """
     return measure(str(source_wav), str(output_wav), align_method=align_method, align_prior_s=align_prior_s)

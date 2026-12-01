@@ -6,9 +6,10 @@ import types
 import numpy as np
 import pytest
 
+from modules.ear import audio_io, dsp_metrics
 from scripts import degradations_v3 as v3
 from scripts import quality_degradations as deg
-from scripts.restoration_quality import audio_io, dsp_metrics, runner
+from scripts.restoration_quality import runner
 from tests.unit.test_restoration_quality_file_metrics import RATE, _speech
 
 LEVELS = deg.DEGRADATIONS["dropouts"].levels

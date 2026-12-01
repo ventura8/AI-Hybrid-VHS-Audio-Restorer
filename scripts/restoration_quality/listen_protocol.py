@@ -37,7 +37,8 @@ import math
 
 import numpy as np
 
-from scripts.restoration_quality import ledger, listen_modes
+from modules.ear import ledger
+from scripts.restoration_quality import listen_modes
 
 CATCH_EVERY = 8
 FAMILIAR_TRIALS = {"abx": 2, "pair": 0, "blend": 2, "threshold": 5}

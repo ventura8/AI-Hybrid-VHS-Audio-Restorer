@@ -5,7 +5,7 @@ from unittest.mock import patch
 import numpy as np
 import soundfile as sf
 
-from scripts.restoration_quality import audio_io
+from modules.ear import audio_io
 
 RATE = 44100
 
@@ -29,7 +29,7 @@ def test_extract_wav_returns_a_wav_untouched(tmp_path):
 def test_extract_wav_calls_ffmpeg_for_a_container(tmp_path):
     video = tmp_path / "clip.mov"
     video.write_bytes(b"not really a video")
-    with patch("scripts.restoration_quality.audio_io.subprocess.run") as run:
+    with patch("modules.ear.audio_io.subprocess.run") as run:
         target = audio_io.extract_wav(video, tmp_path / "cache")
     assert target.parent == tmp_path / "cache"
     assert target.suffix == ".wav"
@@ -79,7 +79,7 @@ def test_resample_cached_returns_native_rate_untouched(tmp_path):
 
 def test_resample_cached_writes_and_reads_the_cache(tmp_path):
     mono = np.ones(100, dtype=np.float32)
-    with patch("scripts.restoration_quality.audio_io._resample", return_value=np.ones(36, dtype=np.float32)) as resample:
+    with patch("modules.ear.audio_io._resample", return_value=np.ones(36, dtype=np.float32)) as resample:
         first = audio_io.resample_cached(mono, RATE, 16000, tmp_path, "k")
         second = audio_io.resample_cached(mono, RATE, 16000, tmp_path, "k")
     assert resample.call_count == 1

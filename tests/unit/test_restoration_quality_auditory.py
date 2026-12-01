@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from scripts.restoration_quality import auditory
+from modules.ear import auditory
 
 RATE = 44100
 

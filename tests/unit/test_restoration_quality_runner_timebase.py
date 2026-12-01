@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from scripts.restoration_quality import audio_io, runner
+from modules.ear import audio_io
+from scripts.restoration_quality import runner
 from scripts.restoration_quality.gates import GATES, HARD, evaluate_gates, hard_failures
 from scripts.restoration_quality.scorecard import METRICS
 from tests.unit.test_restoration_quality_timebase import EVENTS, RATE, _programme, _warped

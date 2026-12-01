@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from scripts.restoration_quality import audio_io, dsp_metrics, hiss_floor, runner
+from modules.ear import audio_io, dsp_metrics, hiss_floor
+from scripts.restoration_quality import runner
 from tests.unit.test_restoration_quality_hiss_floor import RATE, capture
 
 HISS_FIELDS = ("dsp.hiss_prog_margin_db", "dsp.hiss_prog_excess_db", "dsp.hiss_pause_margin_db", "dsp.hiss_room_delta_db")

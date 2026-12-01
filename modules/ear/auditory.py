@@ -162,7 +162,7 @@ import numpy as np
 import scipy.signal
 from numpy.lib.stride_tricks import sliding_window_view
 
-from scripts.restoration_quality import audio_io, playback_calibration
+from modules.ear import audio_io, playback_calibration
 
 ERB_SCALE = 21.4
 ERB_CORNER = 4.37 / 1000.0

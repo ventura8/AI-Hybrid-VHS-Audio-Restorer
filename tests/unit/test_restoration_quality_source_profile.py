@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import scipy.signal
 
-from scripts.restoration_quality import source_profile
+from modules.ear import source_profile
 
 # 48 kHz puts the whole 15375-15984 Hz line band under Nyquist, as on the captures.
 RATE = 48000

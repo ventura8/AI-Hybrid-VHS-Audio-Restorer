@@ -74,7 +74,7 @@ weighs the floor's high bands at their audibility rather than its level.
 import numpy as np
 import scipy.ndimage
 
-from scripts.restoration_quality import auditory, hiss_floor, pause_metrics, pause_partials
+from modules.ear import auditory, hiss_floor, pause_metrics, pause_partials
 
 FRAME_S = pause_metrics.FRAME_S
 SMOOTH_BANDS = 5

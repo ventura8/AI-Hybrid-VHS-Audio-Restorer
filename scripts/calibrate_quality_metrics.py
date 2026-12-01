@@ -95,7 +95,7 @@ cordering = import_module("scripts.calibration_ordering")
 creport = import_module("scripts.calibration_report")
 runner = import_module("scripts.restoration_quality.runner")
 scorecard = import_module("scripts.restoration_quality.scorecard")
-source_profile = import_module("scripts.restoration_quality.source_profile")
+source_profile = import_module("modules.ear.source_profile")
 gates_mod = import_module("scripts.restoration_quality.gates")
 GATES = gates_mod.GATES
 

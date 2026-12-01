@@ -113,7 +113,7 @@ def test_score_round_launches_at_most_parallel_scorers_at_once(tmp_path):
 
 
 def test_drop_cache_entries_removes_the_scored_outputs_entries_and_keeps_the_sources(tmp_path):
-    from scripts.restoration_quality import audio_io
+    from modules.ear import audio_io
 
     wav = tmp_path / "cands" / "abc" / "soti.wav"
     wav.parent.mkdir(parents=True)

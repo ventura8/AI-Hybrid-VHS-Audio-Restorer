@@ -83,7 +83,7 @@ Ear v3 wiring (the dsp family):
 - R7 and the sync (`file_metrics.file_entries`) run once per pair on the raw, un-matched
   mono pair; the pause VAD that ran (`pause_metrics.resolved_vad_name`) goes into
   `card.meta["pause_vad"]`.
-- The alignment (`audio_io.aligned_pair`, `scripts/pair_alignment.py`) is recorded per
+- The alignment (`audio_io.aligned_pair`, `modules/ear/pair_alignment.py`) is recorded per
   variant as `alignment` (method, lag or None when the aligner abstained, the lag the pair
   was trimmed at, polarity, spans read and agreeing); `lag_samples` stays the applied lag.
   `align_method` selects the aligner (`xcorr_head` reproduces the scores stored before
@@ -132,30 +132,27 @@ from pathlib import Path
 
 import numpy as np
 
-from scripts import measure_hum, pair_alignment
-from scripts.restoration_quality import (
+from modules.ear import (
     audio_io,
     auditory,
     balance_metrics,
     dsp_metrics,
-    file_metrics,
     hiss_floor,
     hiss_pause,
     hiss_programme,
     hiss_stationary,
-    lf_metrics,
+    pair_alignment,
     pause_metrics,
     pause_partials,
-    sibilance,
     source_profile,
-    timebase_metrics,
-    transient_metrics,
 )
+from scripts import measure_hum
+from scripts.restoration_quality import file_metrics, lf_metrics, sibilance, timebase_metrics, transient_metrics
 from scripts.restoration_quality.gates import GATES, evaluate_gates, flag_failures, hard_failures
 from scripts.restoration_quality.scorecard import METRICS, ScoreCard, WindowRow, aggregate
 
 ALL_FAMILIES = ("dsp", "stems", "speech", "mos")
-# The aligners a scoring may name (`scripts/pair_alignment.py`); the first is the default.
+# The aligners a scoring may name (`modules/ear/pair_alignment.py`); the first is the default.
 ALIGN_METHODS = pair_alignment.ALIGN_METHODS
 SCHEMA = 1
 MOS_TARGET_LUFS = -23.0

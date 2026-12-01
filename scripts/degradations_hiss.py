@@ -44,9 +44,9 @@ import numpy as np
 import scipy.ndimage
 import scipy.signal
 
+from modules.ear import pause_metrics
 from scripts import degradations_v3 as v3
 from scripts import same_percept
-from scripts.restoration_quality import pause_metrics
 
 LINEAR_LOWPASS_HZ = 4500.0
 LOWPASS_ORDER = 8
