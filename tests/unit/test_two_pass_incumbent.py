@@ -203,3 +203,22 @@ def test_fingerprint_reads_long_arrays_in_full():
     assert two_pass.fingerprint({"a": first}) != two_pass.fingerprint({"a": second})
     assert two_pass.fingerprint(np.arange(3)) == two_pass.fingerprint([0, 1, 2])
     assert two_pass.fingerprint(Path("x")) == two_pass.fingerprint("x")
+
+
+def test_a_config_change_clears_the_group_and_incumbent_renders(tmp_path, monkeypatch):
+    original = _wav(tmp_path / "o.wav", np.zeros(3 * RATE))
+    folder = tmp_path / "two_pass"
+    monkeypatch.setattr(two_pass, "_decide_and_gate", lambda *_a: True)
+    monkeypatch.setattr(two_pass, "render", lambda _s, f, engine, _st, *_a: Path(f) / engine)
+    monkeypatch.setattr(two_pass.cfg, "CONFIG", {"cathar_alpha": 1.0})
+
+    def held():
+        two_pass._render_groups("auto", [two_pass.Group((0,), [_scene(0, RATE)])], original, folder, RATE, (), "auto_pure_linear")
+        two_pass.render_incumbent(original, folder, "cathar", {"a": 1})
+        return [folder / "group_00" / "kept.wav", folder / "incumbent" / "kept.wav"]
+
+    for path in held():
+        path.write_bytes(b"x")
+    assert all(path.exists() for path in held())
+    monkeypatch.setattr(two_pass.cfg, "CONFIG", {"cathar_alpha": 1.25})
+    assert not any(path.exists() for path in held())

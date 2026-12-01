@@ -446,6 +446,12 @@ def _json_default(value):
     return str(value)
 
 
+def config_digest():
+    """A hash of every configuration value (`cfg.CONFIG`): the renders depend on many of them, so a resume after a
+    settings change re-renders rather than reuse a render made under the old ones."""
+    return fingerprint(cfg.CONFIG)
+
+
 def fresh_dir(folder, stamp):
     """`folder` ready for a render whose inputs hash to `stamp`: cleared first when it holds another one's files.
 
@@ -463,9 +469,11 @@ def fresh_dir(folder, stamp):
 
 
 def _group_stamp(group, pad, tape, events):
-    """The fingerprint of a group's render inputs: its scenes, the padding, its key, `tape` and the events it repairs."""
+    """The fingerprint of a group's render inputs: its scenes, the padding, its key, `tape`, the events it repairs and
+    the configuration."""
     bounds = [(scene.start, scene.stop) for scene in group.scenes]
-    return fingerprint(bounds, pad, list(group.key), list(tape), list(events) if cfg.TWO_PASS_REPAIR_EVENTS else [])
+    repaired = list(events) if cfg.TWO_PASS_REPAIR_EVENTS else []
+    return fingerprint(bounds, pad, list(group.key), list(tape), repaired, config_digest())
 
 
 def _strategy_of(incumbent):
@@ -529,7 +537,7 @@ def render_incumbent(original, folder, engine, strategy=None):
     """
     if strategy is None:
         strategy = _scan(original, engine)
-    fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, sf.info(str(original)).frames))
+    fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, sf.info(str(original)).frames, config_digest()))
     return Incumbent(render(original, folder / INCUMBENT, engine, strategy), strategy)
 
 
