@@ -70,3 +70,14 @@ def test_stitch_from_a_48k_render_of_a_44k1_tape_keeps_length_and_continuity(tmp
     assert rate == rate_out and len(data) == length
     np.testing.assert_allclose(np.diff(data) * 2.0**20, 1.0, atol=1e-3)
     assert group.scenes[-1].stop == total - 5
+
+
+def test_stitch_reads_each_group_through_its_own_render_rate(tmp_path):
+    t = np.arange(2 * RATE) / RATE
+    signal = 0.5 * np.sin(2 * np.pi * 5.0 * t)
+    groups = _identity_groups(tmp_path, signal, [(0, RATE), (RATE, 2 * RATE)], 400)
+    t2 = (np.arange(2 * (RATE + 400)) / (2 * RATE)) + (RATE - 400) / RATE
+    _wav(groups[1].renders["cathar"], 0.5 * np.sin(2 * np.pi * 5.0 * t2), 2 * RATE)
+    data, rate = sf.read(str(two_pass.stitch(groups, RATE, 2 * RATE, tmp_path / "s.wav", 400)))
+    assert rate == RATE and len(data) == 2 * RATE
+    np.testing.assert_allclose(data[slice(RATE // 2, None)], signal[slice(RATE // 2, None)], atol=2e-3)

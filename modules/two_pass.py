@@ -34,10 +34,12 @@ import hashlib
 import json
 import shutil
 from dataclasses import dataclass, field
+from math import gcd
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+from scipy.signal import resample_poly
 
 from . import config as cfg
 from . import vhs_analysis, vhs_segments
@@ -257,6 +259,7 @@ def _wants_ear_pick(mode, group, rate):
 
 
 def _render_rate(groups):
+    """The stitch's rate: group 0's render's (each group is read through its own rate and resampled to it)."""
     return sf.info(str(groups[0].renders[groups[0].engine])).samplerate
 
 
@@ -266,14 +269,32 @@ def _piece_of(group, scene):
 
 
 def _read_span(group, scene, start, stop, rate_in, rate_out):
-    """Tape samples `[start, stop)` (at `rate_in`) of `scene`'s render, at `rate_out`, as `(n, channels)`."""
+    """Tape samples `[start, stop)` (at `rate_in`) of `scene`'s render, at `rate_out`, as `(n, channels)`.
+
+    The positions are mapped through the render's own rate (a kept span is the incumbent's cut, at the incumbent's
+    rate), then the span is resampled to `rate_out` when the renders do not share one.
+    """
     lo, _hi, offset = _piece_of(group, scene)
-    first = _render_pos(offset - lo, start, rate_in, rate_out)
-    count = _render_pos(offset - lo, stop, rate_in, rate_out) - first
-    with sf.SoundFile(str(group.renders[group.engine])) as handle:
-        handle.seek(max(0, min(first, handle.frames)))
-        data = handle.read(count, dtype="float32", always_2d=True) * np.float32(group.gain)
-    return np.pad(data, ((0, count - len(data)), (0, 0)))
+    path = group.renders[group.engine]
+    with sf.SoundFile(str(path)) as handle:
+        own = handle.samplerate
+        first = _render_pos(offset - lo, start, rate_in, own)
+        data = _read_at(handle, first, _render_pos(offset - lo, stop, rate_in, own) - first) * np.float32(group.gain)
+    count = _render_pos(offset - lo, stop, rate_in, rate_out) - _render_pos(offset - lo, start, rate_in, rate_out)
+    return _fit(_resampled(data, own, rate_out), count)
+
+
+def _resampled(data, rate_in, rate_out):
+    """`data` (`(n, channels)`) at `rate_out`; unchanged when the rates match."""
+    if rate_in == rate_out or not len(data):
+        return data
+    common = gcd(rate_in, rate_out)
+    return resample_poly(data, rate_out // common, rate_in // common, axis=0, padtype="line").astype(np.float32)
+
+
+def _fit(data, count):
+    """`data` cut or zero-padded to `count` frames."""
+    return np.pad(data[:count], ((0, max(0, count - len(data))), (0, 0)))
 
 
 def _render_pos(shift, tape, rate_in, rate_out):
