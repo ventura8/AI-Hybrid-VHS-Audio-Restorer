@@ -443,6 +443,8 @@ def _plain_item(value):
     """A sequence's items made plain, a numpy value as Python's (an array in full), anything else as it is."""
     if isinstance(value, (list, tuple)):
         return [_plain(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return sorted((_plain(item) for item in value), key=str)
     return value.tolist() if isinstance(value, (np.ndarray, np.generic)) else value
 
 
@@ -451,10 +453,14 @@ def _json_default(value):
     return str(value)
 
 
+# Settings that cannot change a render: a resume after toggling them keeps its renders.
+NON_RENDER_KEYS = ("debug_logging", "batch_jobs", "extensions")
+
+
 def config_digest():
-    """A hash of every configuration value (`cfg.CONFIG`): the renders depend on many of them, so a resume after a
-    settings change re-renders rather than reuse a render made under the old ones."""
-    return fingerprint(cfg.CONFIG)
+    """A hash of the configuration values a render depends on (`cfg.CONFIG` without `NON_RENDER_KEYS`): a resume
+    after a settings change re-renders rather than reuse a render made under the old ones."""
+    return fingerprint({key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS})
 
 
 def fresh_dir(folder, stamp):

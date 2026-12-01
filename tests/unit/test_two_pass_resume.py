@@ -57,3 +57,15 @@ def test_the_incumbent_runs_with_the_single_pass_duration(tmp_path, monkeypatch)
     monkeypatch.setattr(two_pass, "_mode", lambda _engine: Mode())
     assert two_pass.run("cathar", tmp_path, original, tmp_path / "v.mkv", tmp_path / "o.mkv", 7.25) is True
     assert seen["duration"] == 7.25
+
+
+def test_the_config_digest_ignores_settings_that_cannot_change_a_render(monkeypatch):
+    monkeypatch.setattr(two_pass.cfg, "CONFIG", {"cathar_alpha": 1.0, "debug_logging": False, "batch_jobs": "auto"})
+    first = two_pass.config_digest()
+    monkeypatch.setattr(two_pass.cfg, "CONFIG", {"cathar_alpha": 1.0, "debug_logging": True, "batch_jobs": 4})
+    assert two_pass.config_digest() == first
+
+
+def test_a_set_fingerprints_the_same_in_any_order():
+    assert two_pass.fingerprint({"b", "a", "c"}) == two_pass.fingerprint({"c", "b", "a"})
+    assert two_pass.fingerprint(frozenset({2, 1})) == two_pass.fingerprint([1, 2])
