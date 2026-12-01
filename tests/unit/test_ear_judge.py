@@ -32,7 +32,11 @@ def test_ranking_and_guards_copy_the_speech_grid():
 def test_move_guards_copy_the_speech_grid():
     grid = yaml.safe_load(GRID.read_text(encoding="utf-8"))
     constraints = grid["constraints"].items()
-    moving = {key.removeprefix("dsp."): (entry["worse"], entry["max_move"]) for key, entry in constraints if "max_move" in entry}
+    moving = {
+        key.removeprefix("dsp."): (entry["worse"], entry["max_move"], entry.get("bound"))
+        for key, entry in constraints
+        if "max_move" in entry
+    }
     assert judge.MOVE_GUARDS == moving
 
 
@@ -79,11 +83,35 @@ def test_prefer_ranks_only_the_readings_both_renders_carry():
 
 
 def test_prefer_over_keeps_the_incumbent_when_a_candidate_moves_a_guard_too_far():
+    held = _read(2.0, **{PAUSE_TAIL: 1.0})
+    assert judge.prefer_over(held, {"cathar": _read(0.5, **{PAUSE_TAIL: 1.4})}) == judge.INCUMBENT
+    assert judge.moved_worse(held, _read(0.5, **{PAUSE_TAIL: 1.4})) == [PAUSE_TAIL]
+    assert judge.prefer_over(held, {"cathar": _read(0.5, **{PAUSE_TAIL: 1.3})}) == "cathar"
+
+
+def test_a_bounded_move_guard_trips_only_past_its_bound():
     pump = "hiss_pump_db.output.median"
     held = _read(2.0, **{pump: 1.0})
-    assert judge.prefer_over(held, {"cathar": _read(0.5, **{pump: 4.5})}) == judge.INCUMBENT
-    assert judge.moved_worse(held, _read(0.5, **{pump: 4.5})) == [pump]
-    assert judge.prefer_over(held, {"cathar": _read(0.5, **{pump: 3.9})}) == "cathar"
+    assert not judge.moved_worse(held, _read(0.5, **{pump: 4.5}))
+    assert judge.prefer_over(held, {"cathar": _read(0.5, **{pump: 4.5})}) == "cathar"
+
+
+def test_a_bounded_move_guard_trips_past_its_bound_whatever_the_incumbent():
+    pump = "hiss_pump_db.output.median"
+    assert judge.moved_worse(_read(2.0, **{pump: 11.0}), _read(0.5, **{pump: 15.5})) == [pump]
+    assert not judge.moved_worse(_read(2.0, **{pump: 11.0}), _read(0.5, **{pump: 12.5}))
+    assert not judge.moved_worse(_read(2.0, **{pump: 14.0}), _read(0.5, **{pump: 13.0}))
+
+
+def test_a_move_guard_trips_on_a_lost_reading_not_an_unread_incumbent():
+    top = "balance_top_db.output.median"
+    assert judge.moved_worse(_read(2.0, **{top: 0.0}), _read(0.5)) == [top]
+    assert judge.moved_worse(_read(2.0, **{top: 0.0}), _read(0.5, **{top: float("nan")})) == [top]
+    assert not judge.moved_worse(_read(2.0), _read(0.5, **{top: -3.0}))
+
+
+def test_balance_top_is_a_bound_guard():
+    assert judge.trips({"balance_top_db.output.median": -1.5}) == ["balance_top_db.output.median"]
 
 
 def test_prefer_over_takes_the_best_candidate_only_outside_the_ties():

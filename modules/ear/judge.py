@@ -61,19 +61,22 @@ GUARDS = {
     "gap_mod_dist_db.output.median": ("up", 10.0),
     "balance_tilt_db_oct.output.median": ("down", -2.25),
     "balance_presence_db.output.median": ("down", -2.25),
+    "balance_top_db.output.median": ("down", -1.0),
 }
-# reading -> (worse, max_move), from tata_v4.yaml's constraints that carry a max_move: the most a render may move a
-# reading the worse way against the incumbent (the single pass) before `prefer_over` keeps the incumbent.
+# reading -> (worse, max_move, bound or None), from tata_v4.yaml's constraints that carry a max_move, tripped as the
+# grid's `reward.Constraint` trips them: worse than the incumbent (the single pass) by more than max_move where there
+# is no bound; with one, worse than the incumbent and past the bound, by more than max_move either way; and a reading
+# the incumbent has that the candidate lost trips too.
 MOVE_GUARDS = {
-    "hiss_prog_excess_db.output.median": ("up", 0.4),
-    "hiss_pause_excess_db.output.tail": ("up", 0.35),
-    "hiss_pump_db.output.median": ("up", 3.0),
-    "hiss_prog_kept_hf_db.output.median": ("down", 1.0),
-    "hiss_prog_kept_soft_db.output.median": ("down", 0.05),
-    "hiss_island_kurt.output.median": ("up", 0.3),
-    "gap_island_kurt.output.median": ("up", 0.3),
-    "gap_mod_dist_db.output.median": ("up", 1.2),
-    "balance_top_db.output.median": ("down", 0.25),
+    "hiss_prog_excess_db.output.median": ("up", 0.4, None),
+    "hiss_pause_excess_db.output.tail": ("up", 0.35, None),
+    "hiss_pump_db.output.median": ("up", 3.0, 12.0),
+    "hiss_prog_kept_hf_db.output.median": ("down", 1.0, -6.0),
+    "hiss_prog_kept_soft_db.output.median": ("down", 0.05, -27.0),
+    "hiss_island_kurt.output.median": ("up", 0.3, 2.0),
+    "gap_island_kurt.output.median": ("up", 0.3, 1.85),
+    "gap_mod_dist_db.output.median": ("up", 1.2, 10.0),
+    "balance_top_db.output.median": ("down", 0.25, -1.0),
 }
 INCUMBENT = "incumbent"
 # Which way is worse for the tail of a reading not in GUARDS (the hiss excesses: higher).
@@ -263,16 +266,31 @@ def _passing(verdicts):
 
 
 def moved_worse(incumbent, candidate):
-    """The `MOVE_GUARDS` readings `candidate` moves the worse way against `incumbent` by more than their max_move."""
-    return [key for key, (worse, max_move) in MOVE_GUARDS.items() if _step(incumbent, candidate, key, worse) > max_move]
+    """The `MOVE_GUARDS` readings `candidate` trips against `incumbent` (`reward.Constraint.trips`)."""
+    return [key for key, rule in MOVE_GUARDS.items() if _move_trips(incumbent.readings.get(key), candidate.readings.get(key), rule)]
 
 
-def _step(incumbent, candidate, key, worse):
-    """How far `candidate` moves `key` the worse way from `incumbent` (0 when either did not read it)."""
-    held, moved = incumbent.readings.get(key), candidate.readings.get(key)
-    if held is None or moved is None:
-        return 0.0
-    return moved - held if worse == "up" else held - moved
+def _finite(value):
+    return value is not None and bool(np.isfinite(value))
+
+
+def _move_trips(held, moved, rule):
+    """Whether `moved` trips `rule` against `held`: nothing when the incumbent did not read it, a trip when the
+    candidate lost it, else the move (and, with a bound, how far past it)."""
+    if not _finite(held):
+        return False
+    return not _finite(moved) or _worse_past_limit(float(held), float(moved), rule)
+
+
+def _worse_past_limit(held, moved, rule):
+    """Worse than `held` by more than max_move without a bound; with one, worse and past it, by more than max_move
+    either way (the limit does not follow the incumbent past the bound)."""
+    worse, max_move, bound = rule
+    sign = 1.0 if worse == "up" else -1.0
+    move = sign * (moved - held)
+    if bound is None:
+        return move > max_move
+    return move > 0.0 and max(move, sign * (moved - bound)) > max_move and sign * (moved - bound) > 0.0
 
 
 def prefer_over(incumbent, candidates):
@@ -298,7 +316,7 @@ def _eligible_margin(incumbent, candidate):
 
 
 def _eligible(incumbent, candidate):
-    """Passes every bound guard and moves no `MOVE_GUARDS` reading past its max_move."""
+    """Passes every bound guard and trips no `MOVE_GUARDS` reading against the incumbent."""
     return candidate.passes and not moved_worse(incumbent, candidate)
 
 
