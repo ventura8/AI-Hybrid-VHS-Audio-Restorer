@@ -130,3 +130,28 @@ def test_the_auto_incumbent_runs_with_the_auto_scan_strategy(tmp_path, monkeypat
     incumbent = two_pass.render_incumbent(tmp_path / "o.wav", tmp_path, engine, strategy)
     assert (engine, incumbent.strategy, rendered["incumbent"]["from"], scans) == ("cathar", auto, "auto", ["auto"])
     assert two_pass._tape_scan("cathar", tmp_path / "o.wav") == ("cathar", None)
+
+
+def test_auto_without_per_scene_engines_renders_no_incumbent(tmp_path, monkeypatch):
+    original = _wav(tmp_path / "o.wav", np.zeros(2 * RATE))
+    monkeypatch.setattr(two_pass, "_segmentation", lambda *_a: Segmentation(RATE, [_scene(0, RATE), _scene(RATE, 2 * RATE, 1)], []))
+    monkeypatch.setattr(two_pass, "_scan", lambda *_a: {"mode": "cathar"})
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_PER_SCENE", False)
+    rendered = []
+    monkeypatch.setattr(two_pass, "render", lambda *a: rendered.append(a))
+    assert two_pass.run("auto", tmp_path, original, tmp_path / "v.mkv", tmp_path / "o.mkv", 2.0) is False
+    assert rendered == []
+
+
+def test_groups_that_cannot_render_mux_the_incumbent(tmp_path, monkeypatch):
+    original = _wav(tmp_path / "o.wav", np.zeros(2 * RATE))
+    monkeypatch.setattr(two_pass, "_segmentation", lambda *_a: Segmentation(RATE, [_scene(0, RATE), _scene(RATE, 2 * RATE, 1)], []))
+    monkeypatch.setattr(two_pass, "_scan", lambda *_a: {"mode": "cathar", "sync_method": "dtw"})
+    monkeypatch.setattr(two_pass, "render", _fake_render)
+    monkeypatch.setattr(two_pass, "_render_groups", lambda *_a: False)
+    calls = {}
+    monkeypatch.setattr(processing, "_align_stems", lambda ref, src, dst, **kw: calls.update(align=(src, kw)) or Path(dst).write_bytes(b"x"))
+    monkeypatch.setattr(processing, "_final_mux_single_audio_step", lambda *a, **kw: None)
+    assert two_pass.run("cathar", tmp_path, original, tmp_path / "v.mkv", tmp_path / "o.mkv", 2.0) is True
+    assert Path(calls["align"][0]) == tmp_path / "two_pass" / "incumbent" / "cathar.wav"
+    assert calls["align"][1]["sync_method"] == "dtw"

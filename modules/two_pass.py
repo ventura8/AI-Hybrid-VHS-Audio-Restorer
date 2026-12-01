@@ -507,22 +507,39 @@ def _restored(groups, incumbent, original_wav, folder, rate):
 
 
 def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur):
-    """Pass 1 and pass 2 for one tape; False when the tape is one scene (or no engine applies) and the single pass runs."""
+    """Pass 1 and pass 2 for one tape; False when the tape is one scene (or no engine applies) and the single pass runs.
+
+    The preconditions are checked before the whole-tape incumbent is rendered, so a tape two-pass cannot take costs no
+    render; should the groups still fail after it, the incumbent (the single pass itself) is muxed.
+    """
     segmentation = _segmentation(original_wav, work_dir)
     if len(segmentation.scenes) < 2:
         log_msg("  [Two-pass] Pass 1: one scene: the single pass runs unchanged.")
         return False
     log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
     _log_scenes(segmentation, segmentation.rate)
-    groups = group_scenes(segmentation.scenes)
-    folder = Path(work_dir) / "two_pass"
     tape_engine, tape_strategy = _tape_scan(mode, original_wav)
-    if tape_engine not in (APL, CATHAR):
+    if not _applies(mode, tape_engine):
         return False
+    folder = Path(work_dir) / "two_pass"
     incumbent = render_incumbent(original_wav, folder, tape_engine, tape_strategy)
-    if not _render_groups(mode, groups, original_wav, folder, segmentation.rate, segmentation.events, tape_engine, incumbent):
-        return False
-    (folder / "groups.json").write_text(json.dumps([{"key": list(g.key), "engine": g.engine} for g in groups]), encoding="utf-8")
-    restored = _restored(groups, incumbent, original_wav, folder, segmentation.rate)
-    _mux(work_dir, original_wav, restored, _sync_method(groups), (video_path, final_output_video, video_dur))
+    restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
+    _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))
     return True
+
+
+def _applies(mode, tape_engine):
+    """Whether pass 2 can render groups: an engine of two-pass, and in auto the per-scene switch on."""
+    return tape_engine in (APL, CATHAR) and (mode != AUTO or cfg.TWO_PASS_ENGINE_PER_SCENE)
+
+
+def _pass_two(mode, segmentation, original_wav, folder, tape):
+    """`(restored, sync_method)`: the groups gated against the incumbent, or the incumbent when they cannot render."""
+    tape_engine, incumbent = tape
+    groups = group_scenes(segmentation.scenes)
+    rate = segmentation.rate
+    if not _render_groups(mode, groups, original_wav, folder, rate, segmentation.events, tape_engine, incumbent):
+        log_msg("  [Two-pass] No engine for a group: muxing the incumbent render (the single pass).")
+        return incumbent.path, incumbent.strategy.get("sync_method")
+    (folder / "groups.json").write_text(json.dumps([{"key": list(g.key), "engine": g.engine} for g in groups]), encoding="utf-8")
+    return _restored(groups, incumbent, original_wav, folder, rate), _sync_method(groups)
