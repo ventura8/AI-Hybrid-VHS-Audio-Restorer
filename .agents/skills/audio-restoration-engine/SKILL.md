@@ -1294,21 +1294,51 @@ audio alignment, or FFmpeg multiplexing.
 
 1. Pass 1 (`modules/vhs_analysis.py`) reads the ear's source readings every
    100 ms.
-1. The scenes (`modules/vhs_segments.py`) are cut by binary segmentation in
-   settings-relevant units.
+1. The scenes (`modules/vhs_segments.py`) are cut by binary segmentation of
+   a cut track: the hiss floor at 3-8 kHz and 8 kHz up (10th percentile over
+   8 s), the hum and its family, the whistle, the channel state (dead
+   channel, inverted pair), the damage and the route. A cut stands only when
+   a column of its own kind steps by a unit at the final snapped row (2 s
+   medians each side, the nearest 1 s skipped); a programme cut needs 20 s
+   on each side.
 1. Groups of alike scenes render as one padded file each, using the
-   scanner's strategy and the mode's `restore_step()`. In `auto` the group's
-   engine is chosen by the scanner and then by the ear
-   (`two_pass_engine_ear_pick`, both engines rendered).
+   scanner's strategy and the mode's `restore_step()`, level-matched to the
+   source's loud frames (clamped to +-12 dB). In `auto` a group keeps the
+   tape's engine unless the ear (`two_pass_engine_ear_pick`, both engines
+   rendered) prefers the other outside the ties.
+1. The incumbent gate: the single pass is rendered once on the whole tape
+   and cut at each group's pieces. A group render replaces that span only
+   when it passes every v4 bound guard, moves no `max_move` guard
+   (`judge.MOVE_GUARDS`) worse than the incumbent, and wins outside the ties
+   (`judge.prefer_over`). An all-incumbent tape muxes the incumbent
+   unstitched.
 1. The groups are joined with raised-cosine crossfades, then synced and
    muxed once.
 
-A one-scene tape returns to the single pass byte for byte.
+A one-scene tape returns to the single pass byte for byte. The judge runs at
+`ear_listener` "user" (86.8 dB SPL), ranks two renders only on the readings
+both carry, decides music from the source's route majority, and resamples a
+render at another rate. Stitch positions are rounded from the render rate,
+so a 48 kHz render of a 44.1 kHz tape does not drift.
+
+Why the gate: ear v4 at 86.8 dB SPL read two-pass without it worse than the
+single pass on SOTI, Gaudeamus5 and Vaccin: pause hiss +1.6 to +3.9 dB,
+Gaudeamus5's pump +13 dB, Vaccin's hiss under programme +0.8 dB, the level
+ride +1.6 to +2.6 LU. The gate costs one extra whole-tape render.
+
+Segmenter facts (2026-12-02): the local-step test moved the multi-scene
+counts on short clips from 40 to 41 (IA excerpts), 12 to 11 (`ia_corpus`)
+and 31 to 15 (realistic-v2), every Tata cut kept. The short-clip cuts left
+are recording cuts at 6-9 s, mostly false on synthetic fixtures; the gate
+keeps the incumbent there, at the cost of extra renders. A pause-only floor
+(branch `worktree-agent-a419e96b6e43fe08f`, 09878d4) cut the false cuts from
+67 to 32 but lost Gaudeamus5's real cuts at 26 s and 291 s: not taken.
 
 Known gaps:
 
-- Short events (dropouts, click bursts under 2 s) are not yet passed to the
-  repair stages.
+- Short events (dropouts, click bursts under 2 s) reach APL's physical
+  repair as time ranges only with `two_pass_repair_events` (off until the
+  ear confirms it); cathar runs its stages on the whole file.
 - `two_pass_rule_damage_cathar` stays off until the ear confirms it.
 - APL's music stem path is not used inside a group.
 

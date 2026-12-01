@@ -390,9 +390,15 @@ on each side, the 1 s nearest the row left out. The whole split's mean read a
 slow drift as a step; the 8 s cut track itself steps about 3 s off the
 refined row and lost real seams (SOTI at 164 s, Gaudeamus5 at 26 s). A
 programme cut also needs 20 s of tape on each side, so a route wobble or a
-sting is no render group of its own: 16 of the 31 multi-scene realistic-v2
-fixtures went back to one scene. A ramp shorter than 6 s joins its closer
-neighbour. A burst under
+sting is no render group of its own. On short clips the multi-scene counts
+went from 40 to 41 (IA excerpts), 12 to 11 (`ia_corpus`) and 31 to 15
+(realistic-v2), every Tata cut kept. The cuts left on short clips are
+recording cuts at 6-9 s, mostly false on the synthetic fixtures; the
+incumbent gate below keeps the single pass there, at the cost of extra
+renders. A floor read only in the pauses (branch
+`worktree-agent-a419e96b6e43fe08f`, 09878d4) cut the false cuts from 67 to 32
+but lost Gaudeamus5's real cuts at 26 s and 291 s, so it was not taken.
+A ramp shorter than 6 s joins its closer neighbour. A burst under
 `two_pass_event_max_s` (2 s) is listed as an event and does not cut. Scenes
 cluster by noise signature, so a recording that returns later rejoins its
 earlier scenes.
@@ -404,7 +410,9 @@ noise prints learn from all of a recording's material. The scanner runs on
 that file, so pre-conditioning, models, the music profile and the engine are
 read on the group's own audio. In `auto`:
 
-- each group can take its own engine (`two_pass_engine_per_scene`);
+- each group can take its own engine (`two_pass_engine_per_scene`), but
+  defaults to the whole tape's engine (the single pass's pick): the
+  scanner's engine rule, set on whole files, sent speech groups to cathar;
 - with `two_pass_engine_ear_pick`, a group of at least
   `two_pass_ear_pick_min_s` (45 s) is rendered by both engines and judged by
   `modules/ear/judge.py`. The judge applies `tata_v4.yaml`'s hiss, timbre and
@@ -413,9 +421,22 @@ read on the group's own audio. In `auto`:
 - `two_pass_rule_damage_cathar` (off) sends a crackly or clipped group to
   cathar. It has no measured backing yet.
 
-The renders are cut back to their scenes and joined with a raised-cosine
+The judge runs at the calibrated listener's level (`ear_listener` "user",
+86.8 dB SPL), named before the ear is imported; at the unmeasured 75 dB it
+read most hiss inaudible and tied every pair. It ranks two renders only on
+the readings both carry, decides music or speech once from the source's
+route majority, and resamples a render at another rate to the source's.
+
+Each group's render is brought to its source's loud-frame level
+(`two_pass.level_gain`, clamped to +-12 dB, unity under -90 dB), since
+unmatched groups raised the level ride 1.6-2.6 LU. The renders are cut back
+to their scenes and joined with a raised-cosine
 crossfade (`two_pass_crossfade_s`, 1 s) inside the padding. The joined track
-is then synced and muxed once. A tape that reads as one scene runs the single
+is then synced and muxed once. Block and crossfade positions are rounded
+from the render rate, so a 48 kHz render of a 44.1 kHz tape stitches without
+drift. Sync uses shift: `sync_dtw_enable` is false since v1.5.0, and the
+limiter's 219-sample delay is compensated
+(`mux_limiter_latency_compensation`). A tape that reads as one scene runs the single
 pass unchanged, byte for byte.
 
 End to end (2026-12-01) the joined tape was Tele7abc (60 s) followed by
@@ -446,7 +467,8 @@ Not done yet:
 
 **The incumbent gate.** Two-pass is never worse than the single pass. The
 ear (ear v4 at 86.8 dB SPL) scored v1.5.0's two-pass against the single pass
-on three Tata tapes and found regressions: SOTI's pause hiss tail up 3.9 dB,
+on three Tata tapes and found regressions: pause hiss up 1.6-3.9 dB (SOTI's
+tail 3.9 dB),
 Gaudeamus5's pump up 13.3 dB (a group the ear pick moved from APL to cathar;
 that pick has no `max_move` guards against an incumbent), and Vaccin's hiss
 under the programme up 0.8 dB. So `run` first renders the single pass on the

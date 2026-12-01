@@ -85,14 +85,21 @@ alignment:
   2026-12-01): pass 1 reads the whole tape with the AI human ear's source
   readings, which moved from `scripts/restoration_quality/` into
   `modules/ear/` (`modules/vhs_analysis.py`, a row every 100 ms). It cuts the
-  tape into scenes where the VHS noise, damage or programme changes
-  (`modules/vhs_segments.py`, never fixed windows). Pass 2 renders each group
-  of alike scenes with its own scanner strategy. In `auto` the group also
-  gets its own engine, which the ear picks (`modules/ear/judge.py`). The
+  tape where the hiss floor (3-8 kHz, 8 kHz up), the hum, the whistle, the
+  channel state, the damage or the route steps, and a cut stands only on a
+  local step at its final row (`modules/vhs_segments.py`, never fixed
+  windows). Pass 2 renders each group of alike scenes with its own scanner
+  strategy, level-matched to its source; in `auto` a group keeps the tape's
+  engine unless the ear (`modules/ear/judge.py`, at `ear_listener` "user",
+  86.8 dB SPL) prefers the other. The single pass is the incumbent: rendered
+  once on the whole tape, it keeps each group's span unless the group render
+  passes every v4 bound guard, moves no `max_move` guard worse and wins
+  outside the ties. Without that gate the ear read SOTI's pause hiss +3.9 dB,
+  Gaudeamus5's pump +13 dB and Vaccin's hiss under programme +0.8 dB. The
   seams are crossfaded, then the track is synced and muxed once
   (`modules/two_pass.py`). A one-scene tape keeps the single pass byte for
-  byte. A mono source is written as dual-mono stereo (`mono_to_stereo`).
-  See `docs/configuration.md`, "Two-Pass Restoration".
+  byte. A mono source is written as dual-mono stereo, panned before loudnorm
+  (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass Restoration".
 
 ______________________________________________________________________
 

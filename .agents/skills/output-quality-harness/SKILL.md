@@ -3057,7 +3057,15 @@ constraints with an absolute `bound`, on 15 s windows; on music it leaves out
 the pause entries. A guard trip excludes a render, and a win must clear the
 summed tie bands. `tests/unit/test_ear_judge.py` holds its copy of the grid
 equal to the YAML. It has no sibilance, MOS or ASR readings and no `max_move`
-guards: it judges two fresh renders, not a move from an incumbent.
+guards for that pick. Against the single pass, the incumbent two-pass renders
+once on the whole tape, `prefer_over` adds the `max_move` guards
+(`MOVE_GUARDS`, from `tata_v4.yaml`): a group render keeps its span only when
+it passes every bound guard, moves none of them worse than the incumbent past
+`max_move`, and wins outside the ties. Both rank only on the readings the two
+verdicts carry, decide music once from the source, resample a render at
+another rate, and run at `ear_listener` "user" (86.8 dB SPL; at the
+unmeasured 75 dB the app's judge read most hiss inaudible and tied every
+pair).
 
 A repo-wide path rewrite must skip `.claude/worktrees/`. The first run of the
 move rewrote 117 files in another session's worktree and had to be undone
