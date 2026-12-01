@@ -170,6 +170,16 @@ def balance_readings(source, output, rate, bandwidth_hz=None):
     }
 
 
+def top_db(presence, air):
+    """Presence or air, whichever moved further from the source; None when neither was read.
+
+    The harness's `balance_top_db` (`scripts/restoration_quality/runner.top_db`), which the bright / dull flags and the
+    v4 grid's max_move guard read; the app's ear (`modules/ear/judge.py`) reads it here.
+    """
+    read = [value for value in (presence, air) if value is not None]
+    return max(read, key=abs) if read else None
+
+
 def band_profile(source, output, rate, bandwidth_hz=None):
     """`(centres_hz, levels_db)` per ERB band after the programme gain match, or None when the window cannot be read.
 

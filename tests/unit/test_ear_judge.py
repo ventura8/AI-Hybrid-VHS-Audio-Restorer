@@ -161,3 +161,23 @@ def test_a_short_or_other_rate_render_is_unread(tmp_path):
     assert judge.judge(tmp_path / "a.wav", tmp_path / "b.wav").distance is None
     judge._append(entry := {"source": [], "output": [], "delta": []}, None, float("nan"))
     assert entry["output"] == []
+
+
+def test_top_db_matches_the_harness():
+    from scripts.restoration_quality import runner
+
+    from modules.ear import balance_metrics
+
+    for presence, air in ((None, None), (1.5, None), (None, -2.0), (1.0, -3.0), (-4.0, 2.0), (0.5, 0.5)):
+        assert balance_metrics.top_db(presence, air) == runner.top_db(presence, air)
+
+
+def test_every_ranked_or_guarded_reading_is_produced(tmp_path):
+    rng = np.random.default_rng(3)
+    n = 32 * RATE
+    speech = _speech(n, rng) * ((np.arange(n) / RATE) % 3.0 < 1.8)  # 1.2 s pauses every 3 s, for the pause readings
+    paths = {}
+    _write_takes(tmp_path, {"src": speech + 0.01 * rng.standard_normal(n), "out": speech + 0.002 * rng.standard_normal(n)}, paths)
+    produced = {key.split(".", 1)[0] for key in judge.judge(paths["src"], paths["out"]).readings}
+    wanted = {key.split(".", 1)[0] for table in (judge.RANKING, judge.GUARDS, judge.MOVE_GUARDS) for key in table}
+    assert wanted - produced == set()

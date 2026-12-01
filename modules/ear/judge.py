@@ -8,7 +8,8 @@ hopped by 7.5 s, with the readings that live in the app (`modules/ear/`):
 - ear v4's hiss readings (`hiss_programme.programme_readings`, `hiss_pause.pause_readings`):
   the hiss left under the programme and in the pauses over its masked threshold, at the
   critical playback level (`hiss_floor.L_CRIT_DB`);
-- the timbre balance (`balance_metrics.balance_readings`) and the true-pause residual
+- the timbre balance (`balance_metrics.balance_readings`, and `balance_metrics.top_db`, the
+  harness's `balance_top_db` that `MOVE_GUARDS` reads) and the true-pause residual
   (`pause_metrics.gap_residual_readings`), and the pause depth (`pause_metrics.pause_readings`).
 
 `RANKING` and `GUARDS` copy the speech grid `scripts/tune_grids/tata_v4.yaml` (ranking and
@@ -115,11 +116,18 @@ def _window_readings(src, out, rate, context):
     if route == SILENCE:
         return route, {}
     found = {**hiss_programme.programme_readings(src, out, rate, context), **hiss_pause.pause_readings(src, out, rate, context)}
-    found.update({name: (0.0, value) for name, value in balance_metrics.balance_readings(src, out, rate).items()})
+    found.update(_balance(balance_metrics.balance_readings(src, out, rate)))
     if route in SPEECH_ROUTES:
         found.update(pause_metrics.gap_residual_readings(src, out, rate))
         found.update(pause_metrics.pause_readings(src, out, rate))
     return route, found
+
+
+def _balance(readings):
+    """R1's readings paired as the runner pairs them (0 on the source side), with `balance_top_db` beside them."""
+    paired = {name: (0.0, value) for name, value in readings.items()}
+    paired["balance_top_db"] = (0.0, balance_metrics.top_db(readings.get("balance_presence_db"), readings.get("balance_air_db")))
+    return paired
 
 
 def _collect(source, output, rate):
