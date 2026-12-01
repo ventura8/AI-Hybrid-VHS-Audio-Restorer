@@ -504,8 +504,9 @@ can stand 18 dB over the band's flat floor) and the programme margin below
 the centre. Its benign floor is 0.292 dB (the `*_linear` cases, the fresh
 hiss draw carrying it). The run reads 123 of 215 checks passing with 12
 non-blind failures, none on a reading this change touches: the new builder
-draws nothing from the shared generator, so every other case and benign draw
-is the base tree's and every other reading is the base code's (`hiss`,
+draws nothing from the then shared generator (each case has its own seed
+since 2026-12-01), so every other case and benign draw was the base tree's
+and every other reading is the base code's (`hiss`,
 `hum`, `gated_pauses`, `hiss_in_pauses`, both `lf_highpass` cases,
 `pause_residual_scaled`, `pause_residual_islands` twice,
 `hifi_compander_mistrack`, `phasey_resynth`, `hiss_in_pauses_only` on

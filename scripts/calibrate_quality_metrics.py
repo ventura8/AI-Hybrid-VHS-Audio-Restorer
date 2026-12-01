@@ -213,32 +213,35 @@ def _write_pair(out_dir, case_id, source, output, rate):
     return _write(out_dir / f"{case_id}_source.wav", source, rate), _write(out_dir / f"{case_id}_output.wav", output, rate)
 
 
-def _degradation_cases(materials, language, out_dir, rng, names=None):
+def case_rng(language, name, level=None):
+    """One case's own generator, seeded from (language, name, level) alone (`quality_degradations.benign_rng`).
+
+    Until 2026-12-01 every degradation and the older benign cases drew in turn from one generator per
+    language (`default_rng(20260920 + index)`, `20261009 + index` per excerpt), so adding, removing or
+    reordering a row of the degradation table, or a language before another, moved the draws of every
+    case after it and with them the benign floors. A benign case's level is None, a degradation's never
+    is, so the two kinds never share a seed; the same-percept cases keep the seeds they always had.
+    """
+    return deg.benign_rng(language, name, level)
+
+
+def _degradation_cases(materials, language, out_dir, names=None):
     cases = []
     for name, spec in ((name, deg.DEGRADATIONS[name]) for name in (deg.DEGRADATIONS if names is None else names)):
         base = materials[spec.base]
         base_path = _write(out_dir / language / f"base_{spec.base}.wav", base, materials["rate"])
         for level in spec.levels:
-            source, output = deg.apply(name, level, base, materials["rate"], materials, rng)
+            source, output = deg.apply(name, level, base, materials["rate"], materials, case_rng(language, name, level))
             paths = _write_pair(out_dir / language, f"{name}_{level}", source, output, materials["rate"])
             cases.append(Case("degradation", name, level, language, *paths, base_path))
     return cases
 
 
-def _benign_rng(language, name, rng):
-    """A same-percept case's own generator, seeded from (language, name); the older cases keep drawing from `rng`.
-
-    The `*_linear` cases (ear v4) take `rng` too: only `requantise_linear` draws from it, after every older case, and the
-    others draw from their own seeds (`degradations_hiss`), so neither set moves the other's cases.
-    """
-    return deg.benign_rng(language, name) if name in deg.SAME_PERCEPT else rng
-
-
-def _benign_cases(materials, language, out_dir, rng, names=None):
+def _benign_cases(materials, language, out_dir, names=None):
     cases = []
     for name in deg.BENIGN if names is None else names:
         base = materials[deg.benign_base(name)]
-        source, output = deg.apply_benign(name, base, materials["rate"], _benign_rng(language, name, rng), materials)
+        source, output = deg.apply_benign(name, base, materials["rate"], case_rng(language, name), materials)
         paths = _write_pair(out_dir / language, f"benign_{name}", source, output, materials["rate"])
         cases.append(Case("benign", name, None, language, *paths))
     return cases
@@ -247,11 +250,10 @@ def _benign_cases(materials, language, out_dir, rng, names=None):
 def build_cases(fixtures_dir, languages, out_dir):
     """Every synthetic case for the requested languages, written to `out_dir/cases/<lang>/`."""
     cases = []
-    for index, language in enumerate(languages):
-        rng = np.random.default_rng(20260920 + index)
+    for language in languages:
         materials = _materials(fixtures_dir, language)
-        cases += _degradation_cases(materials, language, out_dir / "cases", rng)
-        cases += _benign_cases(materials, language, out_dir / "cases", rng)
+        cases += _degradation_cases(materials, language, out_dir / "cases")
+        cases += _benign_cases(materials, language, out_dir / "cases")
     return cases
 
 
@@ -294,11 +296,11 @@ def build_tape_cases(excerpts, out_dir):
     each excerpt's cases apart in the cache and in the monotonic share.
     """
     cases = []
-    for index, path in enumerate(excerpts or ()):
-        rng, language = np.random.default_rng(20261009 + index), f"{TAPE_LANGUAGE}-{Path(path).stem}"
+    for path in excerpts or ():
+        language = f"{TAPE_LANGUAGE}-{Path(path).stem}"
         materials = _tape_materials(path)
-        cases += _degradation_cases(materials, language, out_dir / "cases", rng, deg.on_tape())
-        cases += _benign_cases(materials, language, out_dir / "cases", rng, deg.on_tape_benign())
+        cases += _degradation_cases(materials, language, out_dir / "cases", deg.on_tape())
+        cases += _benign_cases(materials, language, out_dir / "cases", deg.on_tape_benign())
     return cases
 
 

@@ -148,23 +148,23 @@ def _materials():
     return {"speech": voice, "music": voice, "noise": noise, "rate": RATE, **linear}
 
 
-def _outputs(tmp_path, seed):
-    cases = cal._benign_cases(_materials(), "en", tmp_path, np.random.default_rng(seed))
+def _outputs(tmp_path, names=None):
+    cases = cal._benign_cases(_materials(), "en", tmp_path, names)
     return {case.name: sf.read(str(case.output), dtype="float32")[0] for case in cases}
 
 
-def test_the_new_cases_draw_from_their_own_generators_and_the_old_ones_from_the_shared_stream(tmp_path):
-    """Two runs on different shared streams: the same-percept outputs repeat exactly, requantisation does not."""
-    first, second = _outputs(tmp_path / "a", 1), _outputs(tmp_path / "b", 2)
-    assert all(np.array_equal(first[name], second[name]) for name in deg.SAME_PERCEPT)
-    assert not np.array_equal(first["requantise"], second["requantise"])
+def test_the_same_percept_cases_keep_the_seeds_they_had_before_every_case_took_its_own(tmp_path):
+    """Each same-percept case still draws from `benign_rng(language, name)`, as before 2026-12-01."""
+    outputs = _outputs(tmp_path)
+    for name in deg.SAME_PERCEPT:
+        _source, alone = deg.apply_benign(name, _materials()["speech"], RATE, deg.benign_rng("en", name), _materials())
+        assert np.array_equal(outputs[name], alone)
 
 
-def test_the_old_cases_are_bit_identical_to_the_set_before_the_new_ones(tmp_path):
-    """Requantisation draws the same samples from the shared stream as when it was the only benign case drawing."""
-    outputs = _outputs(tmp_path, 7)
-    _source, alone = deg.apply_benign("requantise", _materials()["speech"], RATE, np.random.default_rng(7))
-    assert np.array_equal(outputs["requantise"], alone)
+def test_requantisation_draws_from_its_own_seed_not_from_the_cases_built_before_it(tmp_path):
+    """Built alone or after every other benign case, requantisation draws the same samples."""
+    everything, alone = _outputs(tmp_path / "a"), _outputs(tmp_path / "b", ["requantise"])
+    assert np.array_equal(everything["requantise"], alone["requantise"])
 
 
 def _case(name):

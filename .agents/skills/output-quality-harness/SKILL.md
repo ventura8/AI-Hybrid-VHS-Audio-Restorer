@@ -1039,9 +1039,9 @@ would give no floor; 6 moved R11's band to its own STFT and paired
 `dsp.attack_db` on the onsets), so every cached v3 score is read again.
 Cases are written once and reused, so a rerun deletes the cases these
 changes rebuild (`hum`, `dropouts`, `sibilant_islands`, `sibilants_*`;
-`dropouts` no longer draws from the shared generator, so every later
-rng-driven case of a language changes on a fresh build: delete `cases/` to
-reproduce).
+`dropouts` no longer drew from the then shared generator, so every later
+rng-driven case of a language changed on a fresh build; since 2026-12-01
+each case has its own seed, "Per-case seeds" below).
 
 R11's entries (2026-10-10): `lf_shelf_boost_music`, `lf_shelf_cut_music`,
 `lf_highpass_music` and `lf_highpass` (speech, so it also runs on the tape
@@ -1100,9 +1100,22 @@ With two languages the median is their mean and the monotonic share is 0,
   (cathar 4.3-4.6 dB, APL 2.0) were read unpaired; re-check `music_v3`'s
   attack entry on a Round 0 music re-score before trusting its dead zone.
 
-Still open: seed each case's generator from (language, name, level) in
-`build_cases` / `build_tape_cases`, so the benign floors stop moving when
-the degradation table changes.
+Per-case seeds (2026-12-01): `build_cases` and `build_tape_cases` no
+longer share one generator per language (`default_rng(20260920 + index)`,
+`20261009 + index` per excerpt). Every case seeds its own from
+(language, name, level) (`calibrate_quality_metrics.case_rng`, the SHA-256
+of `language|name|level` that `quality_degradations.benign_rng` already
+gave the same-percept cases, which keep their seeds; a benign case's level
+is None, so it never shares a degradation's seed). Adding, removing or
+reordering a row of the degradation table, or a language or excerpt ahead
+of another, leaves every other case byte for byte
+(`tests/unit/test_quality_calibration.py`). Every other rng-driven case
+draws differently from before, so the benign floors and gates stored by
+earlier calibration runs (`experiments/quality_calibration*/report.json`,
+`gates*.json`) are not reproducible from this code: delete `cases/` (it is
+reused when present) and run the calibration again before a floor from it
+decides anything. `experiments/reward/noise_floor_benign.json` is not
+affected: `reward_noise_floor.py` builds it from the ledger's benign pairs.
 
 ### Round 0 (2026-10-09)
 

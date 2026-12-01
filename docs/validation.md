@@ -1336,8 +1336,9 @@ traced to its cause:
 The score cache's schema is 7 (R12's time-base readings are new,
 2026-10-12; 6 had R11 read on its own STFT and the attack paired), so every
 v3 score is read again; cases are built once and reused, so delete the
-cases a change rebuilds (or all of `cases/`, since `dropouts` no longer
-draws from the shared generator). The new `sync_holds` case asserts R12's
+cases a change rebuilds (or all of `cases/`: since 2026-12-01 every case
+seeds its own generator from (language, name, level), so a case built
+before then draws differently). The new `sync_holds` case asserts R12's
 holds and rate jumps and holds the three-anchor sync under its 40 ms gate;
 `sync_drift` also asserts R12's speed error up and its gated counts at 0.
 
