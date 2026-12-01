@@ -1334,6 +1334,17 @@ single pass on SOTI, Gaudeamus5 and Vaccin: pause hiss +1.6 to +3.9 dB,
 Gaudeamus5's pump +13 dB, Vaccin's hiss under programme +0.8 dB, the level
 ride +1.6 to +2.6 LU. The gate costs one extra whole-tape render.
 
+**Confirmed on the Tata tapes** (2026-12-02, commit 1db2c5b, ear v4 at
+86.8 dB SPL): on SOTI, Gaudeamus5 and Vaccin in `auto` every group kept the
+single pass, so each output is the incumbent's render (705-762 readings per
+tape, largest move 0.000, no trip). Five groups had an engine render with a
+lower distance (Vaccin G2 cathar 28.43 against 32.99, Gaudeamus5 G3 69.01
+against 84.70), but each moved a `max_move` guard (pump, kept soft programme)
+or won only inside the ties (Gaudeamus5 G4 12.90 against 15.56). Scene cuts:
+SOTI 20.7, 44.4, 99.0, 164.3 s (5 scenes; the earlier 144.5 s programme cut
+is gone), Gaudeamus5 26.3, 35.1, 291.0 s, Vaccin 329.2 s; Tele7abc is one
+scene and keeps its bytes. The cost is one extra whole-tape render.
+
 Segmenter facts (2026-12-02): the local-step test moved the multi-scene
 counts on short clips from 40 to 41 (IA excerpts), 12 to 11 (`ia_corpus`)
 and 31 to 15 (realistic-v2), every Tata cut kept. The short-clip cuts left

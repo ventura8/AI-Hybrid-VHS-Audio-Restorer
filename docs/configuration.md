@@ -498,6 +498,17 @@ nothing is stitched: the incumbent render is synced and muxed as it is, the
 single pass's output apart from sync. The cost is one extra whole-tape render
 and one more judgement per group.
 
+**Confirmed on the Tata tapes** (2026-12-02, commit 1db2c5b, ear v4 at
+86.8 dB SPL): on SOTI, Gaudeamus5 and Vaccin in `auto` every group kept the
+single pass, so each output is the incumbent's render (705-762 readings per
+tape, largest move 0.000, no trip). Five groups had an engine render with a
+lower distance (Vaccin G2 cathar 28.43 against 32.99, Gaudeamus5 G3 69.01
+against 84.70), but each moved a `max_move` guard (pump, kept soft programme)
+or won only inside the ties (Gaudeamus5 G4 12.90 against 15.56). Scene cuts:
+SOTI 20.7, 44.4, 99.0, 164.3 s (5 scenes; the earlier 144.5 s programme cut
+is gone), Gaudeamus5 26.3, 35.1, 291.0 s, Vaccin 329.2 s; Tele7abc is one
+scene and keeps its bytes. The cost is one extra whole-tape render.
+
 A mono source's restored track is written as dual-mono stereo at the final mux
 (`mono_to_stereo`, on). The pan comes before loudnorm and the limiter, so the
 delivered stereo track measures -16 LUFS.
