@@ -559,8 +559,11 @@ audio alignment, or FFmpeg multiplexing.
   cathar 5/5 against the old head). APL's reference is now `r3rc` (shipping
   defaults, `r3rc2` 3/3 run to run): every output advances 219 samples, the
   aligned interior residual is -59..-62 dBFS (AAC re-coding the shifted
-  signal), and the file ends in 219 samples of silence where the old file
-  still held programme (the length is kept). cathar's head is the run
+  signal). The old uncompensated limiter pushed a file's last 219 samples
+  past its end; with `latency=1` they stay (an impulse 50 samples before the
+  end keeps its sample, ffmpeg 8.0.1), so an old-against-new tail compared at
+  lag 0 reads programme against silence: that is the old file's loss, not the
+  new one's. cathar's head is the run
   `v150_rebase_2026_12_02` (previous kept as
   `cathar_ab_head_before_v150_rebase_2026_12_02`). Keep identity tags short
   (8 characters or so): a long tag nested the work path deep enough that a
