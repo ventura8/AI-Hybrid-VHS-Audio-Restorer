@@ -180,7 +180,8 @@ def test_ear_pick_renders_both_engines_and_asks_the_judge(tmp_path, monkeypatch)
     group = two_pass.Group((0,), [_scene(0, 100)])
     monkeypatch.setattr(two_pass, "_scan", lambda _s, engine: {"mode": engine})
     monkeypatch.setattr(two_pass, "render", lambda _s, _f, engine, _st: Path(f"{engine}.wav"))
-    good, bad = judge.Verdict({}, [], 1.0, 0.1), judge.Verdict({}, [], 5.0, 0.1)
+    key = "hiss_prog_excess_db.output.median"
+    good, bad = judge.Verdict({key: 0.3}, [], 0.9, 1.2), judge.Verdict({key: 1.7}, [], 5.1, 1.2)
     monkeypatch.setattr(judge, "judge", lambda _s, render: good if "cathar" in str(render) else bad)
     assert two_pass._ear_pick(group, tmp_path / "s.wav", tmp_path, "auto_pure_linear") == "cathar"
     assert set(group.renders) == {"auto_pure_linear", "cathar"}
@@ -206,8 +207,8 @@ def test_decide_takes_the_ear_pick_on_a_long_enough_group(tmp_path, monkeypatch)
 
 def test_level_gain_brings_the_render_to_its_source(tmp_path):
     loud = np.sin(np.arange(4 * RATE) / 3.0) * 0.5
-    source, restored = _wav(tmp_path / "s.wav", loud), _wav(tmp_path / "r.wav", loud * 0.25)
-    assert two_pass.level_gain(source, restored) == pytest.approx(4.0, rel=1e-3)
+    source, restored = _wav(tmp_path / "s.wav", loud), _wav(tmp_path / "r.wav", loud * 0.5)
+    assert two_pass.level_gain(source, restored) == pytest.approx(2.0, rel=1e-3)
     assert two_pass.level_gain(source, _wav(tmp_path / "e.wav", np.zeros(10))) == 1.0
 
 
@@ -222,3 +223,51 @@ def test_processing_runs_two_pass_first(monkeypatch, tmp_path):
     monkeypatch.setattr(processing, "_dispatch_mode_pipeline", lambda *a, **_k: ran.append(a[0]))
     processing._run_processing_mode(tmp_path, tmp_path / "o.wav", tmp_path / "v", tmp_path / "f", 1.0)
     assert ran == ["cathar"]
+
+
+def test_ear_pick_warns_when_neither_render_was_read(tmp_path, monkeypatch):
+    from modules.ear import judge
+
+    group = two_pass.Group((0,), [_scene(0, 100)])
+    monkeypatch.setattr(two_pass, "_scan", lambda _s, engine: {"mode": engine})
+    monkeypatch.setattr(two_pass, "render", lambda _s, _f, engine, _st: Path(f"{engine}.wav"))
+    monkeypatch.setattr(judge, "judge", lambda *_a: judge.Verdict())
+    logged = []
+    monkeypatch.setattr(two_pass, "log_msg", lambda message, **kw: logged.append((message, kw.get("level"))))
+    assert two_pass._ear_pick(group, tmp_path / "s.wav", tmp_path, "cathar") == "cathar"
+    assert any(level == "WARNING" and "neither" in message for message, level in logged)
+
+
+def test_level_gain_is_bounded_and_ignores_a_silent_render(tmp_path):
+    loud = np.sin(np.arange(4 * RATE) / 3.0) * 0.5
+    source = _wav(tmp_path / "s.wav", loud)
+    assert two_pass.level_gain(source, _wav(tmp_path / "q.wav", loud * 1e-3)) == pytest.approx(10.0 ** (12.0 / 20.0))
+    assert two_pass.level_gain(source, _wav(tmp_path / "z.wav", loud * 1e-6)) == 1.0
+    assert two_pass.level_gain(_wav(tmp_path / "t.wav", loud * 1e-3), _wav(tmp_path / "l.wav", loud)) == pytest.approx(10.0 ** (-0.6))
+
+
+def test_stitch_from_a_48k_render_of_a_44k1_tape_keeps_length_and_continuity(tmp_path, monkeypatch):
+    rate_in, rate_out, total = 44100, 48000, 44100 * 3 + 17
+    monkeypatch.setattr(two_pass, "BLOCK", 1001)
+    group = two_pass.Group((0,), [_scene(0, 44100), _scene(44100, total - 5)], engine="cathar")
+    group.pieces = [(0, 44100, 0), (44100, total, 44100)]
+    length = int(round(total * rate_out / rate_in))
+    group.renders["cathar"] = _wav(tmp_path / "r.wav", np.arange(length) / 2.0**20, rate_out)
+    data, rate = sf.read(str(two_pass.stitch([group], rate_in, total, tmp_path / "s.wav", 0)))
+    assert rate == rate_out and len(data) == length
+    np.testing.assert_allclose(np.diff(data) * 2.0**20, 1.0, atol=1e-3)
+    assert group.scenes[-1].stop == total - 5
+
+
+def test_segmentation_passes_the_scene_minimum(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(two_pass.vhs_analysis, "analyse", lambda *_a: "analysis")
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_EVENT_MAX_S", 0.5)
+
+    def fake_segment(analysis, min_scene_s, event_max_s):
+        seen["args"] = (analysis, min_scene_s, event_max_s)
+        return Segmentation(RATE, [], [])
+
+    monkeypatch.setattr(two_pass.vhs_segments, "segment", fake_segment)
+    two_pass._segmentation(tmp_path / "o.wav", tmp_path)
+    assert seen["args"] == ("analysis", two_pass.vhs_segments.MIN_SCENE_S, 0.5)

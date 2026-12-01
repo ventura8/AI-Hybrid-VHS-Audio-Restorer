@@ -37,6 +37,8 @@ MODES = (AUTO, APL, CATHAR)
 BLOCK = 1 << 18
 LEVEL_FRAME = 1024
 LOUD_PERCENTILE = 70.0
+MAX_GAIN_DB = 12.0
+SILENT_DB = -90.0
 
 
 @dataclass
@@ -149,8 +151,15 @@ def _ear_pick(group, source, folder, default):
             group.renders[engine] = render(source, folder, engine, strategy)
         verdicts[engine] = judge.judge(source, group.renders[engine])
     choice = judge.prefer(verdicts, default)
+    _warn_unread(verdicts, default)
     log_msg(f"    [Two-pass] Ear pick: {choice} (rule {default}; " + ", ".join(_verdict_text(e, v) for e, v in verdicts.items()) + ")")
     return choice
+
+
+def _warn_unread(verdicts, default):
+    """A WARNING when the ear read no render, so a pick that did nothing is not silent."""
+    if all(verdict.distance is None for verdict in verdicts.values()):
+        log_msg(f"    [Two-pass] WARNING: the ear read neither render; keeping the rule's {default}.", level="WARNING")
 
 
 def _verdict_text(engine, verdict):
@@ -196,9 +205,10 @@ def level_gain(source, restored):
     the level ride 1.6-2.6 LU up on the Tata tapes without it, 2026-12-01).
     """
     source_db, restored_db = loud_level_db(source), loud_level_db(restored)
-    if source_db is None or restored_db is None:
+    if source_db is None or restored_db is None or restored_db < SILENT_DB:
         return 1.0
-    return float(10.0 ** ((source_db - restored_db) / 20.0))
+    gain_db = float(np.clip(source_db - restored_db, -MAX_GAIN_DB, MAX_GAIN_DB))
+    return float(10.0 ** (gain_db / 20.0))
 
 
 def _wants_ear_pick(mode, group, rate):
@@ -218,12 +228,18 @@ def _piece_of(group, scene):
 def _read_span(group, scene, start, stop, rate_in, rate_out):
     """Tape samples `[start, stop)` (at `rate_in`) of `scene`'s render, at `rate_out`, as `(n, channels)`."""
     lo, _hi, offset = _piece_of(group, scene)
-    first = int(round((offset + start - lo) * rate_out / rate_in))
-    count = int(round((stop - start) * rate_out / rate_in))
+    first = _render_pos(offset - lo, start, rate_in, rate_out)
+    count = _render_pos(offset - lo, stop, rate_in, rate_out) - first
     with sf.SoundFile(str(group.renders[group.engine])) as handle:
         handle.seek(max(0, min(first, handle.frames)))
         data = handle.read(count, dtype="float32", always_2d=True) * np.float32(group.gain)
     return np.pad(data, ((0, count - len(data)), (0, 0)))
+
+
+def _render_pos(shift, tape, rate_in, rate_out):
+    """The render sample of tape sample `tape` in a piece `shift` samples from the render's start: whole spans and
+    their blocks round the same positions, so blocks never drift when the render's rate is not the tape's."""
+    return int(round((shift + tape) * rate_out / rate_in))
 
 
 def _as_channels(data, channels):
@@ -243,6 +259,7 @@ class Plan:
     """The ordered scenes, the group each belongs to, the tape's rate and the render rate."""
 
     scenes: list
+    stops: list
     owner: dict
     rate_in: int
     rate_out: int
@@ -254,8 +271,8 @@ def _half_fade(plan, index, pad):
     if index == 0:
         return 0
     want = int(cfg.TWO_PASS_CROSSFADE_S * plan.rate_in / 2)
-    before, after = plan.scenes[index - 1], plan.scenes[index]
-    return max(0, min(want, pad, (before.stop - before.start) // 2, (after.stop - after.start) // 2))
+    before, after = plan.scenes[index - 1].start, plan.scenes[index].start
+    return max(0, min(want, pad, (plan.stops[index - 1] - before) // 2, (plan.stops[index] - after) // 2))
 
 
 def _write_scene(writer, plan, index, pad):
@@ -263,10 +280,11 @@ def _write_scene(writer, plan, index, pad):
     scene = plan.scenes[index]
     head = _half_fade(plan, index, pad)
     tail = _half_fade(plan, index + 1, pad) if index + 1 < len(plan.scenes) else 0
-    _copy(writer, plan, scene, scene.start + head, scene.stop - tail)
+    stop = plan.stops[index]
+    _copy(writer, plan, scene, scene.start + head, stop - tail)
     if tail:
         nxt = plan.scenes[index + 1]
-        out_part = _span(plan, scene, scene.stop - tail, scene.stop + tail)
+        out_part = _span(plan, scene, stop - tail, stop + tail)
         in_part = _span(plan, nxt, nxt.start - tail, nxt.start + tail)
         count = min(len(out_part), len(in_part))
         fade_out, fade_in = _fade(count)
@@ -285,8 +303,8 @@ def _copy(writer, plan, scene, start, stop):
 def stitch(groups, rate_in, total, out_path, pad):
     """The scenes' renders joined in tape order, crossfaded at each seam; the last scene runs to the tape's end."""
     scenes = _ordered_scenes(groups)
-    scenes[-1].stop = total
-    plan = Plan(scenes, _owners(groups), rate_in, _render_rate(groups), _render_channels(groups))
+    stops = [scene.stop for scene in scenes[:-1]] + [total]
+    plan = Plan(scenes, stops, _owners(groups), rate_in, _render_rate(groups), _render_channels(groups))
     rate_out, channels = plan.rate_out, plan.channels
     with sf.SoundFile(str(out_path), "w", rate_out, channels, "FLOAT") as writer:
         for index in range(len(scenes)):
@@ -322,7 +340,7 @@ def _log_scenes(segmentation, rate):
 
 def _segmentation(original, work_dir):
     analysis = vhs_analysis.analyse(original, work_dir, cfg.TWO_PASS_HOP_MS / 1000.0)
-    segmentation = vhs_segments.segment(analysis, cfg.TWO_PASS_EVENT_MAX_S, cfg.TWO_PASS_EVENT_MAX_S)
+    segmentation = vhs_segments.segment(analysis, vhs_segments.MIN_SCENE_S, cfg.TWO_PASS_EVENT_MAX_S)
     (Path(work_dir) / "vhs_segments.json").write_text(segmentation.to_json(), encoding="utf-8")
     return segmentation
 

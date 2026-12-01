@@ -21,9 +21,11 @@ of the harness are not here: they need models the app does not load for this.
 """
 
 from dataclasses import dataclass, field
+from math import gcd
 
 import numpy as np
 import soundfile as sf
+from scipy.signal import resample_poly
 
 from modules.ear import audio_io, balance_metrics, hiss_floor, hiss_pause, hiss_programme, hiss_stationary, pause_metrics, source_profile
 
@@ -71,6 +73,7 @@ class Verdict:
     trips: list = field(default_factory=list)
     distance: float | None = None
     tie: float = 0.0
+    music: bool = False
 
     @property
     def passes(self):
@@ -174,18 +177,28 @@ def _unranked(key, value, music):
     return value is None or (music and key.split(".", 1)[0] in SPEECH_ONLY)
 
 
+def _to_rate(audio, rate_in, rate_out):
+    """`audio` resampled from `rate_in` to `rate_out` (unchanged when they match)."""
+    if rate_in == rate_out:
+        return audio
+    common = gcd(rate_in, rate_out)
+    return resample_poly(audio, rate_out // common, rate_in // common).astype(np.float32)
+
+
 def judge(source_wav, output_wav):
-    """The `Verdict` of one render against its source (both read as mono, aligned and gain-matched)."""
+    """The `Verdict` of one render against its source (both read as mono, the render at the source's rate, aligned and
+    gain-matched). `music` is the source's route majority, so two renders of one source are ranked the same way."""
     source, rate = _mono(source_wav)
     output, out_rate = _mono(output_wav)
-    if out_rate != rate or len(source) < int(WINDOW_S * rate):
+    if len(source) < int(WINDOW_S * rate):
         return Verdict()
+    output = _to_rate(output, out_rate, rate)
     aligned_source, aligned_output, _alignment = audio_io.aligned_pair(source, output, rate)
     collected, routes = _collect(aligned_source, aligned_output, rate)
     flat = summarise(collected)
     music = routes.count("music") > len(routes) / 2
     total, tie = distance(flat, music)
-    return Verdict(flat, trips(flat), total, tie)
+    return Verdict(flat, trips(flat), total, tie, music)
 
 
 def prefer(verdicts, default):
@@ -194,11 +207,32 @@ def prefer(verdicts, default):
     passing = _passing(verdicts)
     if not passing:
         return default
-    best = min(passing, key=lambda engine: passing[engine].distance)
-    if default not in passing:
+    scored = _common_scores(passing, next(iter(verdicts.values())).music)
+    if not scored:
+        return default if default in passing else next(iter(passing))
+    return _closer(scored, default)
+
+
+def _closer(scored, default):
+    """Among `{engine: (distance, tie)}`, the closest engine when `default` is not scored or loses outside the ties."""
+    best = min(scored, key=lambda engine: scored[engine][0])
+    if default not in scored:
         return best
-    margin = passing[default].distance - passing[best].distance
-    return best if margin > max(passing[default].tie, passing[best].tie) else default
+    margin = scored[default][0] - scored[best][0]
+    return best if margin > max(scored[default][1], scored[best][1]) else default
+
+
+def _common_scores(passing, music):
+    """`{engine: (distance, tie)}` over the ranked readings every passing verdict carries (empty when they share none):
+    a render whose reading abstained is not ranked on a set the other's distance does not include."""
+    common = set.intersection(*(set(verdict.readings) for verdict in passing.values())) & set(RANKING)
+    scores = {engine: distance(_only(verdict.readings, common), music) for engine, verdict in passing.items()}
+    return {engine: score for engine, score in scores.items() if score[0] is not None}
+
+
+def _only(readings, keys):
+    """`readings` restricted to `keys`."""
+    return {key: readings[key] for key in keys}
 
 
 def _passing(verdicts):

@@ -933,17 +933,28 @@ def _build_single_audio_mux_command(video_path, processed_audio_wav, tmp_output_
 DUAL_MONO_PAN = "pan=stereo|c0=c0|c1=c0"
 
 
-def _upmixed(filter_expr, processed_audio_wav):
-    """The mastering graph with a mono track written as dual-mono stereo (`mono_to_stereo`, v1.5.0).
+def _upmix_wanted(processed_audio_wav):
+    """True when a mono track is written as dual-mono stereo (`mono_to_stereo`, v1.5.0)."""
+    return bool(MONO_TO_STEREO) and _audio_channels(processed_audio_wav) == 1
 
-    The pan comes after loudnorm and the limiter, so each channel holds the mono render's samples: the measurement
-    and the levels are the mono track's. A stereo track keeps its graph.
+
+def _upmixed(filter_expr, upmix):
+    """The mastering graph with the dual-mono pan before the mastering chain when `upmix`.
+
+    loudnorm measures and applies on the stereo track the container receives: after it, a mono render's two equal
+    channels read about 3 LU over the target (the pan doubles the power). A stereo track keeps its graph.
     """
-    if not MONO_TO_STEREO or _audio_channels(processed_audio_wav) != 1:
+    if not upmix:
         return filter_expr
     if filter_expr is None:
         return f"[1:a]{DUAL_MONO_PAN}[mastered]"
-    return filter_expr[: -len("[mastered]")] + f",{DUAL_MONO_PAN}[mastered]"
+    return f"[1:a]{DUAL_MONO_PAN}," + filter_expr[slice(len("[1:a]"), None)]
+
+
+def _single_track_loudnorm(video_path, processed_audio_wav, duration, sample_rate, upmix):
+    """The measured loudness stage, read on the panned stereo track when `upmix`."""
+    extra = {"graph_prefix": f"[1:a]{DUAL_MONO_PAN},"} if upmix else {}
+    return _resolve_single_track_loudnorm_args(video_path, processed_audio_wav, total_duration=duration, sample_rate=sample_rate, **extra)
 
 
 def _audio_channels(path):
@@ -979,10 +990,9 @@ def _final_mux_single_audio_step(video_path, processed_audio_wav, final_output_v
     # The track starts where the source's audio started, at the rate the container keeps
     # (modules/mux_format.py); an unreadable source gives today's command.
     plan = _mux_format.plan_for(video_path, final_output_video.suffix)
-    loudnorm_args = _resolve_single_track_loudnorm_args(
-        video_path, processed_audio_wav, total_duration=duration, sample_rate=plan.sample_rate
-    )
-    filter_expr = _upmixed(_build_single_audio_filter_expression(loudnorm_args, sample_rate=plan.sample_rate), processed_audio_wav)
+    upmix = _upmix_wanted(processed_audio_wav)
+    loudnorm_args = _single_track_loudnorm(video_path, processed_audio_wav, duration, plan.sample_rate, upmix)
+    filter_expr = _upmixed(_build_single_audio_filter_expression(loudnorm_args, sample_rate=plan.sample_rate), upmix)
 
     def build_mux_cmd(threads):
         return _build_single_audio_mux_command(video_path, processed_audio_wav, tmp_output, audio_args, threads, filter_expr, plan)

@@ -46,12 +46,46 @@ def test_trips_and_distance():
     assert judge.distance({"pause_depth_db.delta.median": 40.0}, music=True) == (None, 0.0)
 
 
+HISS = "hiss_prog_excess_db.output.median"
+PAUSE_TAIL = "hiss_pause_excess_db.output.tail"
+
+
+def _read(value, tripped=(), music=False, **extra):
+    """A verdict whose ranked reading is the hiss under the programme at `value` (distance 3 x value, tie 1.2)."""
+    readings = {HISS: value, **extra}
+    return judge.Verdict(readings, list(tripped), 3.0 * value, 1.2, music)
+
+
 def test_prefer_keeps_the_default_inside_the_ties():
-    verdict = judge.Verdict
-    assert judge.prefer({"a": verdict({}, [], 5.0, 1.0), "b": verdict({}, [], 4.5, 1.0)}, "a") == "a"
-    assert judge.prefer({"a": verdict({}, [], 5.0, 1.0), "b": verdict({}, [], 3.0, 1.0)}, "a") == "b"
-    assert judge.prefer({"a": verdict({}, ["g"], 1.0, 1.0), "b": verdict({}, [], 9.0, 1.0)}, "a") == "b"
-    assert judge.prefer({"a": verdict(), "b": verdict({}, ["g"], 1.0)}, "a") == "a"
+    assert judge.prefer({"a": _read(2.0), "b": _read(1.8)}, "a") == "a"
+    assert judge.prefer({"a": _read(2.0), "b": _read(1.0)}, "a") == "b"
+    assert judge.prefer({"a": _read(0.3, ["g"]), "b": _read(3.0)}, "a") == "b"
+    assert judge.prefer({"a": judge.Verdict(), "b": _read(0.3, ["g"])}, "a") == "a"
+
+
+def test_prefer_ranks_only_the_readings_both_renders_carry():
+    a = _read(1.0, **{PAUSE_TAIL: 5.0})
+    a.distance = 18.0
+    assert judge.prefer({"a": a, "b": _read(1.0)}, "a") == "a"
+    assert judge.prefer({"a": judge.Verdict({"x": 1.0}, [], 1.0), "b": judge.Verdict({"y": 1.0}, [], 9.0)}, "b") == "b"
+    assert judge.prefer({"a": judge.Verdict({"x": 1.0}, [], 1.0), "b": _read(1.0, ["g"])}, "b") == "a"
+
+
+def test_prefer_takes_the_music_ranking_from_the_source_once():
+    a = _read(1.0, music=True, **{"pause_depth_db.delta.median": 40.0})
+    b = _read(1.0, music=False, **{"pause_depth_db.delta.median": 18.975})
+    assert judge.prefer({"a": a, "b": b}, "a") == "a"
+
+
+def test_the_ear_reads_a_render_at_another_rate(tmp_path):
+    rng = np.random.default_rng(1)
+    n = 20 * RATE
+    take = (_speech(n, rng) + 0.005 * rng.standard_normal(n)).astype(np.float32)
+    src, out = tmp_path / "src.wav", tmp_path / "out.wav"
+    sf.write(str(src), take, RATE, subtype="FLOAT")
+    sf.write(str(out), judge._to_rate(take, RATE, 48000), 48000, subtype="FLOAT")
+    verdict = judge.judge(src, out)
+    assert verdict.distance is not None and not verdict.music
 
 
 def _speech(n, rng):

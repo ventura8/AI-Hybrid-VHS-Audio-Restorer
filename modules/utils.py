@@ -163,14 +163,15 @@ def _console_text(message):
 
 
 def _print_log_message(message):
-    sys.stdout.write("\r\033[K")
-    sys.stdout.flush()
     text = _console_text(message)
-    try:
-        print(text)
-    except UnicodeEncodeError:
-        encoding = getattr(sys.stdout, "encoding", "utf-8") or "utf-8"
-        print(text.encode(encoding, errors="backslashreplace").decode(encoding))
+    with run_status._LOCK:
+        sys.stdout.write("\r\033[K")
+        sys.stdout.flush()
+        try:
+            print(text)
+        except UnicodeEncodeError:
+            encoding = getattr(sys.stdout, "encoding", "utf-8") or "utf-8"
+            print(text.encode(encoding, errors="backslashreplace").decode(encoding))
 
 
 # The session log lives in the launch directory and every run appends to it; without a

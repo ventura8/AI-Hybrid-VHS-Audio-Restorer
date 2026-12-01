@@ -219,9 +219,10 @@ def batch_log_path(log_dir, video_path, suffix=""):
 def _say(text):
     """A batch line on the console, clearing the status line it would otherwise follow (a terminal only: piped output
     keeps plain lines)."""
-    if run_status.console():
-        sys.stdout.write("\r\033[K")
-    print(text)
+    with run_status._LOCK:
+        if run_status.console():
+            sys.stdout.write("\r\033[K")
+        print(text)
 
 
 def _run_parallel_batch(files, jobs, host=None):
@@ -262,8 +263,20 @@ def _durations(files):
 
 
 def _batch_status(durations, log_dir):
-    """The parent's view of the batch for its status line: every file's length and progress file."""
-    return run_status.Batch(durations, {path: progress_path(log_dir, path) for path in durations})
+    """The parent's view of the batch for its status line: every file's length and progress file (an earlier batch's
+    file is removed, or the line would read it as done before the child starts)."""
+    progress = {path: progress_path(log_dir, path) for path in durations}
+    for path in progress.values():
+        _drop_progress(path)
+    return run_status.Batch(durations, progress)
+
+
+def _drop_progress(path):
+    """Removes a stale progress file; one that is not there (or cannot go) is left to the child to overwrite."""
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:
+        return
 
 
 def progress_path(log_dir, video_path):
@@ -301,6 +314,7 @@ def _restore_in_child(video_path, log_dir, alone=False):
     _say(f"[Batch] {'retry' if alone else 'start'}  {name}")
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", batch_parent.PARENT_ENV: batch_parent.token()}
     env[run_status.PROGRESS_ENV] = str(progress_path(log_dir, video_path))
+    _drop_progress(env[run_status.PROGRESS_ENV])
     if alone:
         env.pop(BATCH_CHILD_ENV, None)
     else:

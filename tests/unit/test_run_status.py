@@ -112,3 +112,46 @@ def test_an_unknown_length_counts_as_one_second(tty):
     assert run_status._RUN.durations == [1.0, 1.0, 5.0]
     run_status.begin_file(7)
     assert run_status._RUN.current_s == 1.0
+
+
+def test_a_new_batch_drops_an_earlier_batch_s_progress_files(tmp_path):
+    from pathlib import Path
+
+    import restore_audio_hybrid
+
+    video = Path("tape.mov")
+    stale = restore_audio_hybrid.progress_path(tmp_path, video)
+    stale.write_text("1.0", encoding="utf-8")
+    batch = restore_audio_hybrid._batch_status({video: 10.0}, tmp_path)
+    assert not stale.exists() and batch._file_fraction(video) == 0.0
+    restore_audio_hybrid._drop_progress(tmp_path)
+
+
+def test_a_child_starts_without_an_earlier_progress_file(tmp_path):
+    from pathlib import Path
+    from unittest.mock import MagicMock, patch
+
+    import restore_audio_hybrid
+
+    video = Path("tape.mov")
+    stale = restore_audio_hybrid.progress_path(tmp_path, video)
+    stale.write_text("1.0", encoding="utf-8")
+    seen = []
+    with patch("restore_audio_hybrid.subprocess.run", side_effect=lambda *_a, **_k: seen.append(stale.exists()) or MagicMock(returncode=0)):
+        restore_audio_hybrid._restore_in_child(video, tmp_path)
+    assert seen == [False]
+
+
+def test_console_writes_take_the_status_line_s_lock(monkeypatch):
+    import restore_audio_hybrid
+    from modules import utils
+
+    held = []
+    out = _Tty()
+    out.write = lambda text: held.append(run_status._LOCK.locked()) or len(text)
+    monkeypatch.setattr(run_status.sys, "stdout", out)
+    monkeypatch.setattr(utils.sys, "stdout", out)
+    monkeypatch.setattr(restore_audio_hybrid.sys, "stdout", out)
+    restore_audio_hybrid._say("line")
+    utils._print_log_message("message")
+    assert held and all(held)
