@@ -552,7 +552,20 @@ audio alignment, or FFmpeg multiplexing.
   2.14 runs (`after_deps_20261027`, `v141_final`) stay for the record.
   audio-separator 0.48.0 kept the bytes (3/3 with torch 2.14.1), and 0.49.1
   with transformers 5.25.0 kept them too (3/3 against `v142_torch215`,
-  run `v150_deps`, 2026-12-01; cathar 5/5). Re-based
+  run `v150_deps`, 2026-12-01; cathar 5/5). v1.5.0 re-based both
+  references on 2026-12-02 for `mux_limiter_latency_compensation`, the one
+  change that moves them (isolation renders with it off: APL `r1nc` 3/3
+  against `v142_torch215` with two-pass and DTW off, `r2nc` 3/3 with them on;
+  cathar 5/5 against the old head). APL's reference is now `r3rc` (shipping
+  defaults, `r3rc2` 3/3 run to run): every output advances 219 samples, the
+  aligned interior residual is -59..-62 dBFS (AAC re-coding the shifted
+  signal), and the file ends in 219 samples of silence where the old file
+  still held programme (the length is kept). cathar's head is the run
+  `v150_rebase_2026_12_02` (previous kept as
+  `cathar_ab_head_before_v150_rebase_2026_12_02`). Keep identity tags short
+  (8 characters or so): a long tag nested the work path deep enough that a
+  clip hung at its first ffprobe `CreateProcess`, and the same clip rendered
+  at once under a short tag. Re-based
   on 2026-10-25 for cathar's lighter defaults (run `hang_probe_1f9d106`,
   previous reference `cathar_ab_head_before_hang_probe_1f9d106`): four
   clips change, and tugs keeps its bytes (its print sits 16.9 dB under the
