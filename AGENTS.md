@@ -81,6 +81,18 @@ alignment:
   61.6 GB machine failed six of 18 tapes and silently degraded one; a
   stopped batch's orphaned children shipped two unsynced outputs
   (`docs/configuration.md`, "Batches").
+- **Two-pass restoration** (v1.5.0, `two_pass_enable`, on; the user,
+  2026-12-01): pass 1 reads the whole tape with the AI human ear's source
+  readings, which moved from `scripts/restoration_quality/` into
+  `modules/ear/` (`modules/vhs_analysis.py`, a row every 100 ms). It cuts the
+  tape into scenes where the VHS noise, damage or programme changes
+  (`modules/vhs_segments.py`, never fixed windows). Pass 2 renders each group
+  of alike scenes with its own scanner strategy. In `auto` the group also
+  gets its own engine, which the ear picks (`modules/ear/judge.py`). The
+  seams are crossfaded, then the track is synced and muxed once
+  (`modules/two_pass.py`). A one-scene tape keeps the single pass byte for
+  byte. A mono source is written as dual-mono stereo (`mono_to_stereo`).
+  See `docs/configuration.md`, "Two-Pass Restoration".
 
 ______________________________________________________________________
 

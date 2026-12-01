@@ -1284,3 +1284,31 @@ audio alignment, or FFmpeg multiplexing.
   (`modules/batch_parent.py`, PID plus a clock-stable start) and exits 3 once
   it is gone. Measured on a 3 h tape (2026-11-29): 20.7 GB of host commit at
   most, under the model's 32.9 GB.
+
+## Two-Pass Restoration (v1.5.0)
+
+`modules/two_pass.py` runs before the single pass for `auto`,
+`auto_pure_linear` and `cathar` (`two_pass_enable`, on):
+
+1. Pass 1 (`modules/vhs_analysis.py`) reads the ear's source readings every
+   100 ms.
+1. The scenes (`modules/vhs_segments.py`) are cut by binary segmentation in
+   settings-relevant units.
+1. Groups of alike scenes render as one padded file each, using the
+   scanner's strategy and the mode's `restore_step()`. In `auto` the group's
+   engine is chosen by the scanner and then by the ear
+   (`two_pass_engine_ear_pick`, both engines rendered).
+1. The groups are joined with raised-cosine crossfades, then synced and
+   muxed once.
+
+A one-scene tape returns to the single pass byte for byte.
+
+Known gaps:
+
+- Short events (dropouts, click bursts under 2 s) are not yet passed to the
+  repair stages.
+- `two_pass_rule_damage_cathar` stays off until the ear confirms it.
+- APL's music stem path is not used inside a group.
+
+The first end-to-end run was Tele7abc + Gaudeamus5 joined, 120 s. The ear
+picked cathar for the speech group and APL for the choir.

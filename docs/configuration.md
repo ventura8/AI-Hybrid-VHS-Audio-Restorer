@@ -351,6 +351,82 @@
     model file there that is a link pointing outside its folder is skipped; a
     model that is not found stops the run with a missing-model error.
 
+## Two-Pass Restoration
+
+Since v1.5.0 (`two_pass_enable`, on) `auto`, `auto_pure_linear` and `cathar`
+restore a tape in two passes (`modules/two_pass.py`). The user asked for it on
+2026-12-01: pass 1 reads the whole tape's VHS noise and damage with the AI
+human ear, pass 2 configures each part of the tape on its own.
+
+**Pass 1** (`modules/vhs_analysis.py`) streams the whole `original.wav` in
+60 s blocks and writes a row every `two_pass_hop_ms` (100 ms). Each row holds
+the ear's own source readings, which moved into the app as `modules/ear/`:
+
+- the hiss floor per 1-ERB band, as the ear's valley level, per row the
+  quietest frame so clicks do not lift it;
+- the level, the mains hum and its family (on the quieter half of 4 s spans,
+  so a voice's harmonics do not read as hum), and the CRT whistle;
+- clicks (the ear's click rule), clipping, balance and correlation;
+- the route: speech, music, mixed or silence.
+
+The rows are cached as `vhs_analysis.npz` in the work folder.
+
+**Scenes** (`modules/vhs_segments.py`) come from penalised binary
+segmentation of those rows, never from fixed windows. Every column is read in
+units of the smallest change that calls for other settings: 3 dB of hiss floor
+per region, `HUM_PRESENT_DB` of hum, 6 dB of whistle, and so on. A cut stands
+only when a column's mean moves by a unit and the cost gain clears a BIC
+penalty. Cuts come in three kinds:
+
+- **recording**: a step in the floor, the hum or its family, the whistle, or
+  the channel state;
+- **damage**: clicks or clipping rising and falling back;
+- **programme**: a change of route.
+
+Each cut is refined on a 0.5 s track and snapped to the quietest row within
+1 s. A ramp shorter than 6 s joins its closer neighbour. A burst under
+`two_pass_event_max_s` (2 s) is listed as an event and does not cut. Scenes
+cluster by noise signature, so a recording that returns later rejoins its
+earlier scenes.
+
+**Pass 2** renders each group of scenes as one file. A group shares a noise
+cluster, a route and a damage profile. The file is the group's scenes, each
+padded with `two_pass_pad_s` (10 s) of real audio on either side, so the
+noise prints learn from all of a recording's material. The scanner runs on
+that file, so pre-conditioning, models, the music profile and the engine are
+read on the group's own audio. In `auto`:
+
+- each group can take its own engine (`two_pass_engine_per_scene`);
+- with `two_pass_engine_ear_pick`, a group of at least
+  `two_pass_ear_pick_min_s` (45 s) is rendered by both engines and judged by
+  `modules/ear/judge.py`. The judge applies `tata_v4.yaml`'s hiss, timbre and
+  pause ranking and its bounded guards, on 15 s windows. A render that trips
+  a guard is out, and only a win outside the ties replaces the rule's pick;
+- `two_pass_rule_damage_cathar` (off) sends a crackly or clipped group to
+  cathar. It has no measured backing yet.
+
+The renders are cut back to their scenes and joined with a raised-cosine
+crossfade (`two_pass_crossfade_s`, 1 s) inside the padding. The joined track
+is then synced and muxed once. A tape that reads as one scene runs the single
+pass unchanged, byte for byte.
+
+End to end (2026-12-01) the joined tape was Tele7abc (60 s) followed by
+Gaudeamus5 (60 s). Pass 1 found 4 scenes. The ear kept cathar for the speech
+group (distance 0.10 against APL's 5.53) and APL for the choir (32.41 against
+36.03). The sync lag was 10 samples.
+
+Not done yet:
+
+- Short events are logged but not yet passed to the repair stages as time
+  ranges.
+- The ear's confirmation of the per-group decisions on the IA corpus and on
+  realistic-v2 has not run.
+- The sibilance and learned (MOS, ASR) readings are not in the app's judge.
+
+A mono source's restored track is written as dual-mono stereo at the final mux
+(`mono_to_stereo`, on): the pan follows loudnorm and the limiter, so each
+channel holds the mono render's samples.
+
 ## Listener-Round Settings
 
 Keys both engines share, set by the self-driving loops of the listener round

@@ -3020,3 +3020,32 @@ confirmation taught:
   run as modules from the repository root; every script refuses a path
   outside the repository and the temp directory unless its root is in
   `AI_RESTORE_DATA_ROOTS`.
+
+## The Ear Inside the App (v1.5.0)
+
+On 2026-12-01 the ear's source readings moved from `scripts/restoration_quality/`
+into `modules/ear/`, so the app's two-pass restoration can read them, because
+modules never import scripts:
+
+- moved: `hiss_floor`, `pause_metrics`, `audio_io`, `dsp_metrics`,
+  `source_profile`, `hiss_programme`, `hiss_pause`, `hiss_stationary`,
+  `pause_partials`, `auditory`, `playback_calibration`, `ledger`,
+  `balance_metrics` and `pair_alignment`;
+- new, from the analysis halves of `measure_tradeoff`, `measure_hum` and
+  `score_reference`: `modules/ear/levels.py`, `hum.py` and `align.py`. The
+  scripts keep their CLIs and import from there.
+
+Import the moved modules from `modules.ear`. `runner`, `gates`, `scorecard`,
+`reward`, `sibilance` and the listening tools stay in `scripts/`.
+
+`modules/ear/judge.py` is the app's ear pick between two renders of one scene
+group. It applies the ranking of `tata_v4.yaml` (hiss, timbre, pauses) and the
+constraints with an absolute `bound`, on 15 s windows; on music it leaves out
+the pause entries. A guard trip excludes a render, and a win must clear the
+summed tie bands. `tests/unit/test_ear_judge.py` holds its copy of the grid
+equal to the YAML. It has no sibilance, MOS or ASR readings and no `max_move`
+guards: it judges two fresh renders, not a move from an incumbent.
+
+A repo-wide path rewrite must skip `.claude/worktrees/`. The first run of the
+move rewrote 117 files in another session's worktree and had to be undone
+with a 3-way merge.
