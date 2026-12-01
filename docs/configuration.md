@@ -480,8 +480,14 @@ tail 3.9 dB),
 Gaudeamus5's pump up 13.3 dB (a group the ear pick moved from APL to cathar;
 that pick has no `max_move` guards against an incumbent), and Vaccin's hiss
 under the programme up 0.8 dB. So `run` first renders the single pass on the
-whole tape through the same `render` path (in `auto` with the engine the
-scanner picks for the whole tape) into `two_pass/incumbent/`. For each group
+whole tape through the same `render` path into `two_pass/incumbent/`. In
+`auto` it runs the engine the scanner picks for the whole tape with that same
+AUTO strategy, as the single pass does, so the incumbent is that pass
+exactly. APL's music stem path (`apl_music_stem_path`, off) is not used
+inside two-pass. The preconditions (an engine two-pass renders and, in
+`auto`, `two_pass_engine_per_scene` on) are checked before this render, so a
+tape two-pass cannot take costs no extra render; if the groups still cannot
+render afterwards, the incumbent is muxed with its own sync method. For each group
 the incumbent render is cut at the group's pieces (`two_pass.cut_incumbent`,
 the same layout as the group's source file, mapped through the render rate)
 and judged against the group source like any group render. A group render
@@ -493,7 +499,19 @@ replaces the incumbent's span only when `judge.prefer_over` allows it:
 - it wins on the ranked readings both carry by more than the wider tie band.
 
 Every group's decision and the distances are logged. A group that keeps the
-incumbent stitches the incumbent's span at gain 1. When every group keeps it,
+incumbent stitches the incumbent's span at gain 1, and a winning render is
+brought to that span's loud-frame level (not its source's), so the seams
+between kept and replaced groups stay level. Each span is read through its
+own render's rate and resampled to the stitch's. The gate's
+`balance_top_db` guard (presence or air, `max_move` 0.25 dB) is read by the
+app's judge through `balance_metrics.top_db`, the harness's computation.
+
+Resuming: group folders are named by position and every stage skips on an
+existing output, so each group folder and `two_pass/incumbent/` hold a
+`fingerprint.txt` (the scenes, the padding, the key, the mode, the engine and
+tape strategy, and the events repaired). A folder whose fingerprint differs
+is cleared before rendering, so a resume after a segmentation change never
+reuses another group's renders. When every group keeps it,
 nothing is stitched: the incumbent render is synced and muxed as it is, the
 single pass's output apart from sync. The cost is one extra whole-tape render
 and one more judgement per group.
