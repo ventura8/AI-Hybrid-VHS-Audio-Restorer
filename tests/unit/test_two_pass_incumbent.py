@@ -4,11 +4,14 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 import soundfile as sf
 
 from modules import processing, two_pass
 from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _fake_render, _scene, _wav
+
+HISS = "hiss_prog_excess_db.output.median"
 
 
 def test_run_renders_each_group_stitches_syncs_and_muxes(tmp_path, monkeypatch):
@@ -102,3 +105,17 @@ def test_cut_incumbent_maps_the_pieces_through_the_render_rate(tmp_path):
     np.testing.assert_allclose(cut[400:1400] * 8000.0, np.arange(6000, 7000), atol=1e-3)
     np.testing.assert_allclose(cut[1400:1600] * 8000.0, np.arange(7800, 8000), atol=1e-3)
     assert not cut[1600:].any()
+
+
+def test_gate_matches_a_winning_render_to_the_incumbent_span_not_the_source(tmp_path, monkeypatch):
+    from modules.ear import judge
+
+    verdicts = {"incumbent": judge.Verdict({HISS: 2.0}, [], 6.0, 1.2), "cathar": judge.Verdict({HISS: 0.2}, [], 0.6, 1.2)}
+    monkeypatch.setattr(judge, "judge", lambda _s, render: verdicts[Path(render).stem])
+    tone = np.sin(np.arange(4 * RATE) / 5.0)
+    incumbent = two_pass.Incumbent(_wav(tmp_path / "inc.wav", 0.4 * tone), {})
+    source = _wav(tmp_path / "s.wav", 0.1 * tone[: 2 * RATE])
+    group = two_pass.Group((0,), [_scene(0, 2 * RATE)], pieces=[(0, 2 * RATE, 0)], engine="cathar")
+    group.renders["cathar"] = _wav(tmp_path / "cathar.wav", 0.2 * tone[: 2 * RATE])
+    assert two_pass.gate(group, source, tmp_path, incumbent, RATE) == "cathar"
+    assert group.gain == pytest.approx(2.0, rel=1e-3)

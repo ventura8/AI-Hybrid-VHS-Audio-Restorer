@@ -234,6 +234,8 @@ def loud_level_db(path):
 def level_gain(source, restored):
     """The amplitude gain that puts `restored`'s loud frames at `source`'s level (1 when either is unreadable).
 
+    `source` is the level reference: the group's source without an incumbent, the incumbent's span with one (`gate`).
+
     Each engine (and its neural stage's own normalisation) leaves a group at its own level; the single pass has one
     level for the tape, so the groups are each brought to their source's before the seams are joined (the ear read
     the level ride 1.6-2.6 LU up on the Tata tapes without it, 2026-12-01).
@@ -447,7 +449,11 @@ def _read_at(reader, first, count):
 
 
 def gate(group, source, folder, incumbent, rate):
-    """The incumbent's span against the group's renders; the group keeps the span unless the ear prefers a render."""
+    """The incumbent's span against the group's renders; the group keeps the span unless the ear prefers a render.
+
+    A winning render is brought to the incumbent span's loud level, not its source's: a kept span is stitched as it is
+    (gain 1), so matching the replaced ones to the single pass keeps the seams between kept and replaced groups level.
+    """
     from .ear import judge
 
     span = cut_incumbent(incumbent.path, group, folder / "incumbent.wav", rate)
@@ -459,8 +465,8 @@ def gate(group, source, folder, incumbent, rate):
     if choice == INCUMBENT:
         group.renders[INCUMBENT], group.strategies[INCUMBENT] = span, incumbent.strategy
         group.engine, group.gain = INCUMBENT, 1.0
-    elif choice != group.engine:
-        group.engine, group.gain = choice, level_gain(source, group.renders[choice])
+    else:
+        group.engine, group.gain = choice, level_gain(span, group.renders[choice])
     return choice
 
 
