@@ -488,6 +488,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     """Pass 1 and pass 2 for one tape; False when the tape is one scene (or no engine applies) and the single pass runs."""
     segmentation = _segmentation(original_wav, work_dir)
     if len(segmentation.scenes) < 2:
+        log_msg("  [Two-pass] Pass 1: one scene: the single pass runs unchanged.")
         return False
     log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
     _log_scenes(segmentation, segmentation.rate)

@@ -79,7 +79,9 @@ def test_sync_method_prefers_dtw():
 def test_a_one_scene_tape_runs_the_single_pass(tmp_path):
     single = Segmentation(RATE, [_scene(0, 100)], [])
     with mock.patch.object(two_pass, "_segmentation", return_value=single):
-        assert two_pass.run("auto", tmp_path, tmp_path / "o.wav", tmp_path / "v.mkv", tmp_path / "out.mkv", 1.0) is False
+        with mock.patch.object(two_pass, "log_msg") as logged:
+            assert two_pass.run("auto", tmp_path, tmp_path / "o.wav", tmp_path / "v.mkv", tmp_path / "out.mkv", 1.0) is False
+    assert "one scene" in logged.call_args.args[0]
 
 
 def _fake_render(source, folder, engine, strategy):
