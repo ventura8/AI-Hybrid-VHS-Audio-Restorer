@@ -226,13 +226,23 @@ def _run_parallel_batch(files, jobs, host=None):
 def _run_admitted(files, jobs, host, log_dir):
     """Every file through a child, longest first, each once its RAM need fits; returns {path: exit code}."""
     host = batch_jobs.machine() if host is None else host
-    durations = {path: get_video_duration_sec(path) or 1.0 for path in files}
+    durations = _durations(files)
     needs = {path: batch_jobs.file_ram_gb(PROCESS_MODE, durations[path]) for path in files}
     gate = batch_jobs.MemoryGate(batch_jobs.ram_budget_gb(host))
     order = sorted(files, key=needs.get, reverse=True)
-    batch = run_status.Batch(durations, {path: progress_path(log_dir, path) for path in files})
+    batch = _batch_status(durations, log_dir)
     with run_status.BatchStatus(batch), ThreadPoolExecutor(max_workers=jobs) as pool:
         return dict(zip(order, pool.map(lambda path: _admitted_child(path, needs[path], gate, log_dir, batch), order)))
+
+
+def _durations(files):
+    """Every file's media length in seconds (an unreadable one counts as 1)."""
+    return {path: get_video_duration_sec(path) or 1.0 for path in files}
+
+
+def _batch_status(durations, log_dir):
+    """The parent's view of the batch for its status line: every file's length and progress file."""
+    return run_status.Batch(durations, {path: progress_path(log_dir, path) for path in durations})
 
 
 def progress_path(log_dir, video_path):

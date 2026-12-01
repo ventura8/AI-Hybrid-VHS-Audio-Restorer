@@ -33,6 +33,12 @@ def test_a_file_moves_by_its_steps_and_its_stage_bar(tty):
     run_status.note_percent(50.0)
     assert run_status._RUN.file_fraction() == pytest.approx(0.375)
     assert run_status._RUN.fraction() == pytest.approx(100 * 0.375 / 400)
+
+
+def test_a_finished_file_counts_whole(tty):
+    run_status.begin([100.0, 300.0])
+    run_status.begin_file(0)
+    run_status.note_log("[Step 2/4]")
     run_status.end_file()
     run_status.begin_file(1)
     assert run_status._RUN.fraction() == pytest.approx(0.25)
