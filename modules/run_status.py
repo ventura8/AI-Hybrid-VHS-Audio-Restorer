@@ -101,6 +101,13 @@ def note_log(message):
         _publish()
 
 
+def after_log(message, printed):
+    """The run's status line follows a `[Step n/m]` line and is redrawn under every printed message."""
+    note_log(message)
+    if printed:
+        redraw()
+
+
 def note_percent(percent):
     """The running stage's own progress bar stands at `percent`."""
     if _RUN is not None:

@@ -229,13 +229,6 @@ def _append_log_file(effective_level, clean_msg):
         f.write(f"[{timestamp}] [{effective_level:5}] {one_line(clean_msg)}\n")
 
 
-def _run_status_after_log(message, printed):
-    """The run's status line follows a `[Step n/m]` line and is redrawn under every printed message."""
-    run_status.note_log(message)
-    if printed:
-        run_status.redraw()
-
-
 def log_msg(message, is_error=False, console=True, level="INFO"):
     """
     Logs messages to console and log file.
@@ -252,7 +245,7 @@ def log_msg(message, is_error=False, console=True, level="INFO"):
 
     if should_print:
         _print_log_message(message)
-    _run_status_after_log(message, should_print)
+    run_status.after_log(message, should_print)
 
     clean_msg = message.strip()
 
