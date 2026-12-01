@@ -85,6 +85,16 @@ PY
 grep -rn --include='*.py' --include='*.toml' --include='*.yaml' --include='*.sh' --include='*.ps1' "${prev#v}" . | grep -v '\.venv\|docs/\|coverage'
 ```
 
+Two pins outside the grep's reach failed CI on PR #27 (v1.5.0, 2026-12-02):
+
+- `tests/unit/test_version.py` pins the version it expects; it failed with
+  `'1.5.0' == '1.4.5'`. The gate installs with `--no-root`, so no installed
+  metadata moves with `pyproject.toml`: update the test's string in the same step.
+- A module moved from `scripts/` (outside the per-file coverage gate) into
+  `modules/` comes under the >= 90% per-file gate: `modules/ear/hum.py`
+  arrived at 80.47% and failed CI until tests were added. Check every moved
+  module's coverage before pushing.
+
 Docs that quote an older version as history (benchmarks, research notes) are
 correct as they stand; do not rewrite them.
 
