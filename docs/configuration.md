@@ -442,7 +442,16 @@ to their scenes and joined with a raised-cosine
 crossfade (`two_pass_crossfade_s`, 1 s) inside the padding. The joined track
 is then synced and muxed once. Block and crossfade positions are rounded
 from the render rate, so a 48 kHz render of a 44.1 kHz tape stitches without
-drift. Sync uses shift: `sync_dtw_enable` is false since v1.5.0, and the
+drift. A render at another rate is resampled block by block on the whole
+render's grid, each block read with a margin and trimmed, so the blocks equal
+one resample of the whole render and no filter transient clicks at a block
+boundary or seam. Each group folder and the incumbent's carry a fingerprint
+of their inputs and of every configuration value (`cfg.CONFIG`), so a resume
+after a settings change renders again. The incumbent runs with the single
+pass's `total_duration` (the video's). Against the incumbent the judge's
+`max_move` guards trip as the grid's constraints do: past the bound where the
+constraint has one, and on a reading the incumbent has that the render lost.
+Sync uses shift: `sync_dtw_enable` is false since v1.5.0, and the
 limiter's 219-sample delay is compensated
 (`mux_limiter_latency_compensation`). A tape that reads as one scene runs the single
 pass unchanged, byte for byte.
