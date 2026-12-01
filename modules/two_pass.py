@@ -436,11 +436,16 @@ def _group_stamp(group, pad, tape, events):
     return fingerprint(bounds, pad, list(group.key), list(tape), list(events) if cfg.TWO_PASS_REPAIR_EVENTS else [])
 
 
+def _strategy_of(incumbent):
+    """The incumbent's strategy (None without one)."""
+    return incumbent.strategy if incumbent else None
+
+
 def _render_groups(mode, groups, original, folder, rate, events=(), tape_engine=None, incumbent=None):
     pad = int(cfg.TWO_PASS_PAD_S * rate)
     if tape_engine is None:
         tape_engine = _tape_engine(mode, original)
-    tape = (mode, tape_engine, incumbent.strategy if incumbent else None)
+    tape = (mode, tape_engine, _strategy_of(incumbent))
     for index, group in enumerate(groups):
         group_dir = fresh_dir(folder / f"group_{index:02d}", _group_stamp(group, pad, tape, events))
         source = write_group_source(original, group, group_dir, pad)

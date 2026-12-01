@@ -124,8 +124,17 @@ def test_gate_matches_a_winning_render_to_the_incumbent_span_not_the_source(tmp_
 def test_the_auto_incumbent_runs_with_the_auto_scan_strategy(tmp_path, monkeypatch):
     scans, rendered = [], {}
     auto = {"mode": "cathar", "sync_method": "shift", "from": "auto"}
-    monkeypatch.setattr(two_pass, "_scan", lambda _source, engine: scans.append(engine) or (auto if engine == "auto" else {"from": engine}))
-    monkeypatch.setattr(two_pass, "render", lambda _s, folder, engine, strategy: rendered.setdefault(folder.name, strategy) and Path("x"))
+
+    def scan(_source, engine):
+        scans.append(engine)
+        return auto if engine == "auto" else {"from": engine}
+
+    def fake_render(_source, folder, _engine, strategy):
+        rendered[folder.name] = strategy
+        return Path("x")
+
+    monkeypatch.setattr(two_pass, "_scan", scan)
+    monkeypatch.setattr(two_pass, "render", fake_render)
     original = _wav(tmp_path / "o.wav", np.zeros(RATE))
     engine, strategy = two_pass._tape_scan("auto", original)
     incumbent = two_pass.render_incumbent(original, tmp_path, engine, strategy)
@@ -151,7 +160,9 @@ def test_groups_that_cannot_render_mux_the_incumbent(tmp_path, monkeypatch):
     monkeypatch.setattr(two_pass, "render", _fake_render)
     monkeypatch.setattr(two_pass, "_render_groups", lambda *_a: False)
     calls = {}
-    monkeypatch.setattr(processing, "_align_stems", lambda ref, src, dst, **kw: calls.update(align=(src, kw)) or Path(dst).write_bytes(b"x"))
+    monkeypatch.setattr(
+        processing, "_align_stems", lambda ref, src, dst, **kw: calls.update(align=(src, kw)) or Path(dst).write_bytes(b"x")
+    )
     monkeypatch.setattr(processing, "_final_mux_single_audio_step", lambda *a, **kw: None)
     assert two_pass.run("cathar", tmp_path, original, tmp_path / "v.mkv", tmp_path / "o.mkv", 2.0) is True
     assert Path(calls["align"][0]) == tmp_path / "two_pass" / "incumbent" / "cathar.wav"

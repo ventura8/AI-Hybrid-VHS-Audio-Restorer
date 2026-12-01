@@ -164,9 +164,8 @@ def test_a_short_or_other_rate_render_is_unread(tmp_path):
 
 
 def test_top_db_matches_the_harness():
-    from scripts.restoration_quality import runner
-
     from modules.ear import balance_metrics
+    from scripts.restoration_quality import runner
 
     for presence, air in ((None, None), (1.5, None), (None, -2.0), (1.0, -3.0), (-4.0, 2.0), (0.5, 0.5)):
         assert balance_metrics.top_db(presence, air) == runner.top_db(presence, air)
