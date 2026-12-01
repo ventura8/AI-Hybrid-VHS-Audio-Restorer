@@ -384,7 +384,15 @@ penalty. Cuts come in three kinds:
 - **programme**: a change of route.
 
 Each cut is refined on a 0.5 s track and snapped to the quietest row within
-1 s. A ramp shorter than 6 s joins its closer neighbour. A burst under
+1 s. At that final row a column of the cut's own kind must step by a unit
+locally: the medians of the track with its floor tracked over 2 s, over 2 s
+on each side, the 1 s nearest the row left out. The whole split's mean read a
+slow drift as a step; the 8 s cut track itself steps about 3 s off the
+refined row and lost real seams (SOTI at 164 s, Gaudeamus5 at 26 s). A
+programme cut also needs 20 s of tape on each side, so a route wobble or a
+sting is no render group of its own: 16 of the 31 multi-scene realistic-v2
+fixtures went back to one scene. A ramp shorter than 6 s joins its closer
+neighbour. A burst under
 `two_pass_event_max_s` (2 s) is listed as an event and does not cut. Scenes
 cluster by noise signature, so a recording that returns later rejoins its
 earlier scenes.
