@@ -19,6 +19,13 @@ import modules.filters
 import modules.processing
 
 
+@pytest.fixture(autouse=True)
+def _uncompensated_limiter(monkeypatch):
+    """These graphs are read with the limiter as written before v1.5.0; its latency setting has its own tests
+    (`test_mux_limiter_and_rate.py`)."""
+    monkeypatch.setattr("modules.config.MUX_LIMITER_LATENCY_COMPENSATION", False)
+
+
 @pytest.mark.parametrize(
     "mode,expected_suffix",
     [
@@ -417,8 +424,9 @@ def test_execute_pure_restoration(mock_sep, mock_den_voc, mock_den_bg, mock_dees
 
 
 @patch("modules.modes.registry.get_mode_instance")
-def test_run_processing_mode_dispatch(mock_instance, tmp_path):
-    """Verify registry dispatches every non-auto mode to its mode instance."""
+def test_run_processing_mode_dispatch(mock_instance, tmp_path, monkeypatch):
+    """Verify registry dispatches every non-auto mode to its mode instance (two-pass off)."""
+    monkeypatch.setattr("modules.two_pass.wanted", lambda _mode: False)
     work_dir = tmp_path / "work"
     orig = tmp_path / "orig.wav"
     video = tmp_path / "video.mp4"

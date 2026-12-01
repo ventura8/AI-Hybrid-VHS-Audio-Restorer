@@ -13,6 +13,14 @@ import pytest
 import modules.config as cfg
 from modules import mastering
 
+
+@pytest.fixture(autouse=True)
+def _uncompensated_limiter(monkeypatch):
+    """These graphs are read with the limiter as written before v1.5.0; its latency setting has its own tests
+    (`test_mux_limiter_and_rate.py`)."""
+    monkeypatch.setattr("modules.config.MUX_LIMITER_LATENCY_COMPENSATION", False)
+
+
 TARGET = "I=-16.0:TP=-1.0:LRA=20.0"
 
 

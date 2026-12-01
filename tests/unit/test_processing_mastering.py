@@ -8,6 +8,14 @@ import soundfile as sf
 
 import modules.processing
 
+
+@pytest.fixture(autouse=True)
+def _uncompensated_limiter(monkeypatch):
+    """These graphs are read with the limiter as written before v1.5.0; its latency setting has its own tests
+    (`test_mux_limiter_and_rate.py`)."""
+    monkeypatch.setattr("modules.config.MUX_LIMITER_LATENCY_COMPENSATION", False)
+
+
 LOUDNORM_ANALYSIS_JSON = (
     '{\n"input_i" : "-37.20",\n"input_tp" : "-19.30",\n"input_lra" : "7.70",\n'
     '"input_thresh" : "-47.40",\n"output_i" : "-16.02",\n"target_offset" : "-0.20"\n}'
