@@ -126,8 +126,9 @@ def test_the_auto_incumbent_runs_with_the_auto_scan_strategy(tmp_path, monkeypat
     auto = {"mode": "cathar", "sync_method": "shift", "from": "auto"}
     monkeypatch.setattr(two_pass, "_scan", lambda _source, engine: scans.append(engine) or (auto if engine == "auto" else {"from": engine}))
     monkeypatch.setattr(two_pass, "render", lambda _s, folder, engine, strategy: rendered.setdefault(folder.name, strategy) and Path("x"))
-    engine, strategy = two_pass._tape_scan("auto", tmp_path / "o.wav")
-    incumbent = two_pass.render_incumbent(tmp_path / "o.wav", tmp_path, engine, strategy)
+    original = _wav(tmp_path / "o.wav", np.zeros(RATE))
+    engine, strategy = two_pass._tape_scan("auto", original)
+    incumbent = two_pass.render_incumbent(original, tmp_path, engine, strategy)
     assert (engine, incumbent.strategy, rendered["incumbent"]["from"], scans) == ("cathar", auto, "auto", ["auto"])
     assert two_pass._tape_scan("cathar", tmp_path / "o.wav") == ("cathar", None)
 
@@ -155,3 +156,26 @@ def test_groups_that_cannot_render_mux_the_incumbent(tmp_path, monkeypatch):
     assert two_pass.run("cathar", tmp_path, original, tmp_path / "v.mkv", tmp_path / "o.mkv", 2.0) is True
     assert Path(calls["align"][0]) == tmp_path / "two_pass" / "incumbent" / "cathar.wav"
     assert calls["align"][1]["sync_method"] == "dtw"
+
+
+def test_a_resume_after_a_segmentation_change_clears_the_group_and_incumbent_dirs(tmp_path, monkeypatch):
+    original = _wav(tmp_path / "o.wav", np.sin(np.arange(4 * RATE) / 5.0))
+    monkeypatch.setattr(two_pass, "_scan", lambda _source, engine: {"mode": "auto_pure_linear"})
+    monkeypatch.setattr(two_pass, "_decide_and_gate", lambda *_a: True)
+    folder = tmp_path / "two_pass"
+    two_pass._render_groups("auto", [two_pass.Group((0,), [_scene(0, RATE)])], original, folder, RATE, (), "auto_pure_linear")
+    stale = folder / "group_00" / "auto_pure_linear" / "stale.wav"
+    stale.parent.mkdir()
+    stale.write_bytes(b"x")
+    two_pass._render_groups("auto", [two_pass.Group((0,), [_scene(0, RATE)])], original, folder, RATE, (), "auto_pure_linear")
+    assert stale.exists()
+    two_pass._render_groups("auto", [two_pass.Group((0,), [_scene(0, 2 * RATE)])], original, folder, RATE, (), "auto_pure_linear")
+    assert not stale.exists() and (folder / "group_00" / "source.wav").exists()
+    monkeypatch.setattr(two_pass, "render", lambda _s, f, engine, _st: Path(f) / engine)
+    old = folder / "incumbent" / "old.wav"
+    two_pass.render_incumbent(original, folder, "cathar", {"a": 1})
+    old.write_bytes(b"x")
+    two_pass.render_incumbent(original, folder, "cathar", {"a": 1})
+    assert old.exists()
+    two_pass.render_incumbent(original, folder, "cathar", {"a": 2})
+    assert not old.exists()

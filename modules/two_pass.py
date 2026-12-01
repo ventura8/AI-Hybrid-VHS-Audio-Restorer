@@ -30,7 +30,9 @@ with the whole tape's AUTO strategy, as `processing._process_auto_mode` does. AP
 (`apl_music_stem_path`, off by default) is not used inside two-pass: `render` runs the mode's `restore_step`.
 """
 
+import hashlib
 import json
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -383,13 +385,43 @@ def _segmentation(original, work_dir):
     return segmentation
 
 
+FINGERPRINT = "fingerprint.txt"
+
+
+def fingerprint(*parts):
+    """A stable hash of `parts` (JSON, keys sorted, anything else by its text)."""
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def fresh_dir(folder, stamp):
+    """`folder` ready for a render whose inputs hash to `stamp`: cleared first when it holds another one's files.
+
+    Group folders are named by position and every stage skips on an existing output, so a resume after a segmentation
+    (or settings) change would otherwise reuse a different group's renders.
+    """
+    folder = Path(folder)
+    path = folder / FINGERPRINT
+    held = path.read_text(encoding="utf-8") if path.exists() else None
+    if held != stamp and folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    path.write_text(stamp, encoding="utf-8")
+    return folder
+
+
+def _group_stamp(group, pad, tape, events):
+    """The fingerprint of a group's render inputs: its scenes, the padding, its key, `tape` and the events it repairs."""
+    bounds = [(scene.start, scene.stop) for scene in group.scenes]
+    return fingerprint(bounds, pad, list(group.key), list(tape), list(events) if cfg.TWO_PASS_REPAIR_EVENTS else [])
+
+
 def _render_groups(mode, groups, original, folder, rate, events=(), tape_engine=None, incumbent=None):
     pad = int(cfg.TWO_PASS_PAD_S * rate)
     if tape_engine is None:
         tape_engine = _tape_engine(mode, original)
+    tape = (mode, tape_engine, incumbent.strategy if incumbent else None)
     for index, group in enumerate(groups):
-        group_dir = folder / f"group_{index:02d}"
-        group_dir.mkdir(parents=True, exist_ok=True)
+        group_dir = fresh_dir(folder / f"group_{index:02d}", _group_stamp(group, pad, tape, events))
         source = write_group_source(original, group, group_dir, pad)
         if cfg.TWO_PASS_REPAIR_EVENTS:
             group.events = group_events(events, group, rate)
@@ -439,6 +471,7 @@ def render_incumbent(original, folder, engine, strategy=None):
     """
     if strategy is None:
         strategy = _scan(original, engine)
+    fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, sf.info(str(original)).frames))
     return Incumbent(render(original, folder / INCUMBENT, engine, strategy), strategy)
 
 
