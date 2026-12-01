@@ -1145,6 +1145,10 @@ two_pass_event_max_s: 2.0
 two_pass_pad_s: 10.0
 two_pass_crossfade_s: 1.0
 two_pass_ear_pick_min_s: 45.0
+# The calibrated listener the app's own ear judges for: "user" plays the loud
+# frames at their measured level plus 4 dB (86.8 dB SPL), as the harness does
+# with AI_RESTORE_LISTENER. Empty: the unmeasured 75 dB SPL.
+ear_listener: "user"
 
 # ------------------------------------------------------------------------------
 # Supported Video Extensions

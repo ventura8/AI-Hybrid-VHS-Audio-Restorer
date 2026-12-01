@@ -43,10 +43,10 @@ def test_rule_engine(monkeypatch):
     damaged = two_pass.Group((0, "speech", True, False), [])
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_PER_SCENE", True)
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_RULE_DAMAGE_CATHAR", False)
-    assert two_pass.rule_engine("cathar", group, {"mode": "auto_pure_linear"}) == "cathar"
-    assert two_pass.rule_engine("auto", group, {"mode": "cathar"}) == "cathar"
-    assert two_pass.rule_engine("auto", group, {"mode": "auto_ffmpeg_native"}) is None
-    assert two_pass.rule_engine("auto", damaged, {"mode": "auto_pure_linear"}) == "auto_pure_linear"
+    assert two_pass.rule_engine("cathar", group, "auto_pure_linear") == "cathar"
+    assert two_pass.rule_engine("auto", group, "cathar") == "cathar"
+    assert two_pass.rule_engine("auto", group, "auto_ffmpeg_native") is None
+    assert two_pass.rule_engine("auto", damaged, "auto_pure_linear") == "auto_pure_linear"
 
 
 def test_rule_engine_damage_rule_and_per_scene_switch(monkeypatch):
@@ -54,9 +54,9 @@ def test_rule_engine_damage_rule_and_per_scene_switch(monkeypatch):
     damaged = two_pass.Group((0, "speech", True, False), [])
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_PER_SCENE", True)
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_RULE_DAMAGE_CATHAR", True)
-    assert two_pass.rule_engine("auto", damaged, {"mode": "auto_pure_linear"}) == "cathar"
+    assert two_pass.rule_engine("auto", damaged, "auto_pure_linear") == "cathar"
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_PER_SCENE", False)
-    assert two_pass.rule_engine("auto", group, {"mode": "cathar"}) is None
+    assert two_pass.rule_engine("auto", group, "cathar") is None
 
 
 def test_group_source_joins_the_padded_scenes(tmp_path):
@@ -199,8 +199,16 @@ def test_decide_takes_the_ear_pick_on_a_long_enough_group(tmp_path, monkeypatch)
     monkeypatch.setattr(two_pass, "_ear_pick", lambda g, *_a: g.renders.setdefault("cathar", Path("c.wav")) and "cathar")
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_EAR_PICK", True)
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_PER_SCENE", True)
-    assert two_pass._decide("auto", group, tmp_path / "s.wav", tmp_path, RATE)
-    assert group.engine == "cathar"
+    monkeypatch.setattr(two_pass, "level_gain", lambda *_a: 0.5)
+    assert two_pass._decide("auto", group, tmp_path / "s.wav", tmp_path, RATE, "auto_pure_linear")
+    assert (group.engine, group.gain) == ("cathar", 0.5)
+
+
+def test_level_gain_brings_the_render_to_its_source(tmp_path):
+    loud = np.sin(np.arange(4 * RATE) / 3.0) * 0.5
+    source, restored = _wav(tmp_path / "s.wav", loud), _wav(tmp_path / "r.wav", loud * 0.25)
+    assert two_pass.level_gain(source, restored) == pytest.approx(4.0, rel=1e-3)
+    assert two_pass.level_gain(source, _wav(tmp_path / "e.wav", np.zeros(10))) == 1.0
 
 
 def test_processing_runs_two_pass_first(monkeypatch, tmp_path):

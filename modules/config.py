@@ -1484,6 +1484,9 @@ AUTO_CATHAR_FLATNESS_MAX = float(CONFIG.get("auto_cathar_flatness_max", 0.04))
 AUTO_CATHAR_PROBE_SIMILARITY = float(CONFIG.get("auto_cathar_probe_similarity", 0.9))
 AUTO_CATHAR_TONAL = bool(CONFIG.get("auto_cathar_tonal", True))
 TWO_PASS_ENABLE = bool(CONFIG.get("two_pass_enable", True))
+# The calibrated listener the app's own ear judges for (two-pass engine pick): their measured playback level plus
+# 4 dB, 86.8 dB SPL for "user" (AGENTS.md section 3). Empty: the unmeasured 75 dB SPL.
+EAR_LISTENER = str(CONFIG.get("ear_listener", "user") or "").strip()
 APL_BURST_CEILING_PUMP_GUARD = bool(CONFIG.get("apl_burst_ceiling_pump_guard", True))
 MONO_TO_STEREO = bool(CONFIG.get("mono_to_stereo", True))
 TWO_PASS_ENGINE_PER_SCENE = bool(CONFIG.get("two_pass_engine_per_scene", True))

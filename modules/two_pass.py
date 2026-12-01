@@ -35,6 +35,8 @@ from .utils import log_msg
 APL, CATHAR, AUTO = "auto_pure_linear", "cathar", "auto"
 MODES = (AUTO, APL, CATHAR)
 BLOCK = 1 << 18
+LEVEL_FRAME = 1024
+LOUD_PERCENTILE = 70.0
 
 
 @dataclass
@@ -47,6 +49,7 @@ class Group:
     engine: str = APL
     renders: dict = field(default_factory=dict)
     strategies: dict = field(default_factory=dict)
+    gain: float = 1.0
 
     def seconds(self, rate):
         """The group's scene time (padding excluded)."""
@@ -112,22 +115,26 @@ def render(source, folder, engine, strategy):
     return Path(step(clean, out_dir, total_duration=duration))
 
 
-def rule_engine(mode, group, strategy):
-    """The engine the rules give `group`: the mode's own, or in auto the scanner's pick on the group's audio."""
+def rule_engine(mode, group, tape_engine):
+    """The engine the rules give `group`: the mode's own, or in auto the whole tape's (the single pass's pick).
+
+    The scanner's engine rule was set on whole files: on a group's own audio it sent speech to cathar (Vaccin's 329 s
+    of interview, 2026-12-01), where the ear read more hiss in the pauses. A group leaves the tape's engine only when
+    the ear prefers the other one outside the ties (`two_pass_engine_ear_pick`).
+    """
     if mode != AUTO:
         return mode
     if not cfg.TWO_PASS_ENGINE_PER_SCENE:
         return None
-    return _auto_engine(group, strategy)
+    return _auto_engine(group, tape_engine)
 
 
-def _auto_engine(group, strategy):
-    """In auto, cathar on a damaged group when the rule asks for it, else the scanner's pick when it is an engine of two-pass."""
+def _auto_engine(group, tape_engine):
+    """In auto, cathar on a damaged group when the rule asks for it, else the tape's engine when it is one of two-pass."""
     damaged = group.key[2] or group.key[3]
     if cfg.TWO_PASS_RULE_DAMAGE_CATHAR and damaged:
         return CATHAR
-    picked = strategy.get("mode")
-    return picked if picked in (APL, CATHAR) else None
+    return tape_engine if tape_engine in (APL, CATHAR) else None
 
 
 def _ear_pick(group, source, folder, default):
@@ -151,26 +158,47 @@ def _verdict_text(engine, verdict):
     return f"{engine} {distance}" + (f" trips {len(verdict.trips)}" if verdict.trips else "")
 
 
-def _decide(mode, group, source, folder, rate):
-    """Sets the group's engine and renders it."""
-    strategy = _scan(source, AUTO if mode == AUTO else mode)
-    engine = rule_engine(mode, group, strategy)
+def _decide(mode, group, source, folder, rate, tape_engine=None):
+    """Sets the group's engine, renders it with the group's own scan, and matches its level to the group's source."""
+    engine = rule_engine(mode, group, tape_engine)
     if engine is None:
         return False
-    group.strategies[engine] = _engine_strategy(mode, engine, strategy, source)
+    group.strategies[engine] = _scan(source, engine)
     if _wants_ear_pick(mode, group, rate):
         engine = _ear_pick(group, source, folder, engine)
     group.engine = engine
     if engine not in group.renders:
         group.renders[engine] = render(source, folder, engine, group.strategies[engine])
+    group.gain = level_gain(source, group.renders[engine])
     return True
 
 
-def _engine_strategy(mode, engine, strategy, source):
-    """The scan the engine renders with: the first one when it picked this engine (or the mode is fixed), else a fresh one."""
-    if strategy.get("mode") == engine or mode != AUTO:
-        return strategy
-    return _scan(source, engine)
+def loud_level_db(path):
+    """The mean-square level (dB) of the loud frames (>= p70 of 1024-sample frame power) of `path`'s mono mix, streamed."""
+    powers = []
+    with sf.SoundFile(str(path)) as handle:
+        for block in handle.blocks(blocksize=LEVEL_FRAME * 256, dtype="float32", always_2d=True):
+            mono = block.mean(axis=1)
+            count = len(mono) // LEVEL_FRAME
+            powers.append(np.mean(mono[: count * LEVEL_FRAME].reshape(count, LEVEL_FRAME).astype(np.float64) ** 2, axis=1))
+    power = np.concatenate(powers) if powers else np.zeros(0)
+    if not len(power):
+        return None
+    loud = power[power >= np.percentile(power, LOUD_PERCENTILE)]
+    return float(10.0 * np.log10(np.mean(loud) + 1e-20))
+
+
+def level_gain(source, restored):
+    """The amplitude gain that puts `restored`'s loud frames at `source`'s level (1 when either is unreadable).
+
+    Each engine (and its neural stage's own normalisation) leaves a group at its own level; the single pass has one
+    level for the tape, so the groups are each brought to their source's before the seams are joined (the ear read
+    the level ride 1.6-2.6 LU up on the Tata tapes without it, 2026-12-01).
+    """
+    source_db, restored_db = loud_level_db(source), loud_level_db(restored)
+    if source_db is None or restored_db is None:
+        return 1.0
+    return float(10.0 ** ((source_db - restored_db) / 20.0))
 
 
 def _wants_ear_pick(mode, group, rate):
@@ -194,7 +222,7 @@ def _read_span(group, scene, start, stop, rate_in, rate_out):
     count = int(round((stop - start) * rate_out / rate_in))
     with sf.SoundFile(str(group.renders[group.engine])) as handle:
         handle.seek(max(0, min(first, handle.frames)))
-        data = handle.read(count, dtype="float32", always_2d=True)
+        data = handle.read(count, dtype="float32", always_2d=True) * np.float32(group.gain)
     return np.pad(data, ((0, count - len(data)), (0, 0)))
 
 
@@ -301,11 +329,12 @@ def _segmentation(original, work_dir):
 
 def _render_groups(mode, groups, original, folder, rate):
     pad = int(cfg.TWO_PASS_PAD_S * rate)
+    tape_engine = _scan(original, AUTO).get("mode") if mode == AUTO else mode
     for index, group in enumerate(groups):
         group_dir = folder / f"group_{index:02d}"
         group_dir.mkdir(parents=True, exist_ok=True)
         source = write_group_source(original, group, group_dir, pad)
-        if not _decide(mode, group, source, group_dir, rate):
+        if not _decide(mode, group, source, group_dir, rate, tape_engine):
             return False
         log_msg(f"    [Two-pass] Group {index + 1} ({len(group.scenes)} scene(s), {group.seconds(rate):.0f} s): {group.engine}")
     return True

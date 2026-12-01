@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from modules import batch_jobs, batch_parent, run_status
-from modules.config import APP_DIR, BATCH_JOBS, PROCESS_MODE
+from modules.config import APP_DIR, BATCH_JOBS, EAR_LISTENER, PROCESS_MODE
 from modules.memory_guard import BATCH_CHILD_ENV
 from modules.processing import get_video_duration_sec, process_hybrid_audio
 from modules.ui import _get_input_files, _show_banner, run_init_sequence, stdin_is_console
@@ -87,9 +87,30 @@ def _wait_for_console_user():
         print(">> Exiting gracefully.")
 
 
+def select_ear_listener(environ=None):
+    """Names the calibrated listener (`ear_listener`) for the app's own ear before anything imports it.
+
+    The ear fixes its critical playback level at import from $AI_RESTORE_LISTENER; a name already set wins, and a
+    listener the calibration file does not hold leaves the unmeasured 75 dB SPL.
+    """
+    environ = os.environ if environ is None else environ
+    if environ.get("AI_RESTORE_LISTENER") or not EAR_LISTENER:
+        return
+    from modules.ear import playback_calibration
+
+    try:
+        playback_calibration.usable(
+            playback_calibration.latest_for(playback_calibration.read(), EAR_LISTENER), EAR_LISTENER, playback_calibration.CALIBRATION_PATH
+        )
+    except (playback_calibration.CalibrationError, OSError):
+        return
+    environ["AI_RESTORE_LISTENER"] = EAR_LISTENER
+
+
 def _run_restoration():
     # A batch child stops with its parent (modules/batch_parent.py); a run started by hand watches nothing.
     batch_parent.start_watchdog()
+    select_ear_listener()
     # 1. Initialization Sequence
     _, gpu_name = run_init_sequence()
 
