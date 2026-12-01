@@ -162,3 +162,39 @@ def test_signature_reads_the_channel_state():
     assert vs._signature(scene)[1][2] == "inverted"
     scene.readings.update(corr=1.0, balance_db=6.0)
     assert vs._signature(scene)[1][2] == "imbalanced"
+
+
+def _rows(route, floor):
+    """Rows of a synthetic tape (100 ms each): the given route and 3-8 kHz / 8 kHz+ hiss floors, nothing else."""
+    n = len(route)
+    rows = {name: np.zeros(n) for name in ("level_db", "hum_db", "whistle_db", "clicks", "clip", "balance_db")}
+    rows.update(floor_db=np.stack([floor, floor], axis=1), hum_hz=np.full(n, 50.0), corr=np.ones(n), route=np.asarray(route, float))
+    return va.Analysis(RATE, 2205, 2, np.array([4000.0, 10000.0]), rows)
+
+
+def _routes(*spans):
+    """Route indices per row from `(route name, seconds)` spans."""
+    return np.concatenate([np.full(int(seconds * 10), va.ROUTES.index(name)) for name, seconds in spans])
+
+
+def test_a_route_wobble_in_a_short_clip_stays_one_scene():
+    analysis = _rows(_routes(("speech", 6), ("mixed", 9)), np.full(150, -60.0))
+    assert vs.change_points(analysis) == []
+
+
+def test_slow_floor_drift_stays_one_scene():
+    analysis = _rows(_routes(("speech", 15)), np.linspace(-60.0, -54.0, 150))
+    assert vs.change_points(analysis) == []
+
+
+def test_a_programme_change_needs_long_scenes_on_both_sides():
+    long_sides = vs.change_points(_rows(_routes(("speech", 25), ("music", 25)), np.full(500, -60.0)))
+    assert [kind for _row, kind in long_sides] == [vs.PROGRAMME]
+    assert long_sides[0][0] == pytest.approx(250, abs=10)
+    assert vs.change_points(_rows(_routes(("speech", 10), ("music", 40)), np.full(500, -60.0))) == []
+
+
+def test_local_step_reads_medians_beside_the_row():
+    track = np.concatenate([np.zeros(30), np.full(30, 2.0)])[:, None]
+    assert vs._local_step(track, 30, 20, 3)[0] == 2.0
+    assert vs._local_step(track, 0, 20, 3)[0] == 0.0

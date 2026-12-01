@@ -81,6 +81,16 @@ DROPOUT_CONTEXT_S = 5.0
 # A recording or programme scene shorter than twice the floor tracker's span is the tracker's own ramp across a seam:
 # it joins the neighbour it is closer to. A damage scene (a burst longer than an event) stays.
 TRANSITION_S = 6.0
+# A cut stands only where its own kind's columns step by a unit right at its final row: the medians of the track with
+# its floor tracked over `LOCAL_S`, over `LOCAL_S` on each side, skipping `LOCAL_SKIP_S` nearest the row (that
+# tracker's ramp, up to 0.8 s). The whole split's mean read a slow drift (0.13-0.67 units locally) as a 1-3 unit step.
+# The 8 s cut track steps about 3 s from the refined row, so read at the row it lost real seams (SOTI at 164 s,
+# Gaudeamus5 at 26 s, both seams of a returning recording).
+LOCAL_S = 2.0
+LOCAL_SKIP_S = 1.0
+# A programme scene shorter than this is a route wobble or a sting, not a render group (17 synthetic fixtures cut at
+# 6 s on a speech->mixed flip alone).
+MIN_PROGRAMME_SCENE_S = 20.0
 CLUSTER_FLOOR_DB = 3.0
 
 
@@ -278,7 +288,44 @@ def change_points(analysis, min_scene_s=MIN_SCENE_S):
     fine, _names = feature_track(analysis, FINE_SMOOTH_S)
     level, reach, span = analysis.rows["level_db"], _rows_of(SNAP_S, analysis), _rows_of(REFINE_S, analysis)
     snapped = sorted((_snap(_refine(row, _of_kind(fine, names, kind), span), level, reach), kind) for row, kind in cuts)
-    return merge_transitions(_unique_rows(snapped), x, _rows_of(TRANSITION_S, analysis))
+    local = (_rows_of(LOCAL_S, analysis), _rows_of(LOCAL_SKIP_S, analysis))
+    local_track = feature_track(analysis, LOCAL_S)[0]
+    kept = [cut for cut in _unique_rows(snapped) if _steps_locally(local_track, names, cut, local)]
+    kept = _long_programme(kept, len(x), _rows_of(MIN_PROGRAMME_SCENE_S, analysis))
+    return merge_transitions(kept, x, _rows_of(TRANSITION_S, analysis))
+
+
+def _local_step(track, row, span, skip):
+    """Per-column step between the medians of `span` rows on each side of `row`, `skip` rows nearest it left out."""
+    before = track[slice(max(0, row - skip - span), max(0, row - skip))]
+    after = track[slice(row + skip, row + skip + span)]
+    if len(before) == 0 or len(after) == 0:
+        return np.zeros(track.shape[1])
+    return np.abs(np.median(before, axis=0) - np.median(after, axis=0))
+
+
+def _steps_locally(track, names, cut, local):
+    """Whether a column of the cut's own kind steps by a unit at the cut's final row."""
+    row, kind = cut
+    return bool((_local_step(_of_kind(track, names, kind), row, *local) >= 1.0).any())
+
+
+def _short_programme(cuts, index, count, shortest):
+    """Whether programme cut `index` leaves fewer than `shortest` rows on a side."""
+    row, kind = cuts[index]
+    lo = cuts[index - 1][0] if index > 0 else 0
+    return kind == PROGRAMME and min(row - lo, _cut_row(cuts, index + 1, count) - row) < shortest
+
+
+def _long_programme(cuts, count, shortest):
+    """`cuts` without the programme cuts that leave a scene shorter than `shortest` rows, dropped one at a time."""
+    cuts = list(cuts)
+    found = 0
+    while found is not None:
+        found = next((i for i in range(len(cuts)) if _short_programme(cuts, i, count, shortest)), None)
+        if found is not None:
+            del cuts[found]
+    return cuts
 
 
 def _of_kind(track, names, kind):
