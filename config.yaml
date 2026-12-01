@@ -1117,6 +1117,9 @@ apl_neural_level_restore: false
 apl_burst_ceiling: "none"
 apl_burst_ceiling_depth_db: 30.0
 preserve_original_audio_track: false
+# A mono source's restored track is written as dual-mono stereo (L = R), after
+# loudnorm and the limiter, so each channel holds the mono render's samples.
+mono_to_stereo: true
 
 # ------------------------------------------------------------------------------
 # TWO-PASS RESTORATION (v1.5.0)

@@ -812,6 +812,9 @@ _BOOL_CONFIG_FIELDS = (
     # and damage, pass 2 renders each scene group with its own settings and, in auto, its own engine. A tape that reads
     # as one scene runs the single pass unchanged, byte for byte.
     ("two_pass_enable", True),
+    # A mono source's restored track is written as dual-mono stereo (L = R, the mono render's samples) at the final
+    # mux (the user, 2026-12-01: "when input is only mono, convert it to stereo").
+    ("mono_to_stereo", True),
     # In auto, each scene group may take its own engine (the scanner's rule on the group's own audio).
     ("two_pass_engine_per_scene", True),
     # In auto, render a group with both engines and keep the one the ear prefers (modules/ear/judge.py).
@@ -1476,6 +1479,7 @@ AUTO_CATHAR_FLATNESS_MAX = float(CONFIG.get("auto_cathar_flatness_max", 0.04))
 AUTO_CATHAR_PROBE_SIMILARITY = float(CONFIG.get("auto_cathar_probe_similarity", 0.9))
 AUTO_CATHAR_TONAL = bool(CONFIG.get("auto_cathar_tonal", True))
 TWO_PASS_ENABLE = bool(CONFIG.get("two_pass_enable", True))
+MONO_TO_STEREO = bool(CONFIG.get("mono_to_stereo", True))
 TWO_PASS_ENGINE_PER_SCENE = bool(CONFIG.get("two_pass_engine_per_scene", True))
 TWO_PASS_ENGINE_EAR_PICK = bool(CONFIG.get("two_pass_engine_ear_pick", True))
 TWO_PASS_RULE_DAMAGE_CATHAR = bool(CONFIG.get("two_pass_rule_damage_cathar", False))

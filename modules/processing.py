@@ -57,6 +57,7 @@ from .config import (
     ENHANCE_NFE,
     ENHANCE_TAU,
     KEEP_INPUT_FILES,
+    MONO_TO_STEREO,
     OUTPUT_SUFFIX_BY_MODE,
     PRESERVE_ORIGINAL_AUDIO_TRACK,
     PROCESS_MODE,
@@ -929,6 +930,32 @@ def _build_single_audio_mux_command(video_path, processed_audio_wav, tmp_output_
     return cmd
 
 
+DUAL_MONO_PAN = "pan=stereo|c0=c0|c1=c0"
+
+
+def _upmixed(filter_expr, processed_audio_wav):
+    """The mastering graph with a mono track written as dual-mono stereo (`mono_to_stereo`, v1.5.0).
+
+    The pan comes after loudnorm and the limiter, so each channel holds the mono render's samples: the measurement
+    and the levels are the mono track's. A stereo track keeps its graph.
+    """
+    if not MONO_TO_STEREO or _audio_channels(processed_audio_wav) != 1:
+        return filter_expr
+    if filter_expr is None:
+        return f"[1:a]{DUAL_MONO_PAN}[mastered]"
+    return filter_expr[: -len("[mastered]")] + f",{DUAL_MONO_PAN}[mastered]"
+
+
+def _audio_channels(path):
+    """The channel count of a WAV, 0 when unreadable."""
+    import soundfile as sf
+
+    try:
+        return int(sf.info(str(path)).channels)
+    except (OSError, RuntimeError):
+        return 0
+
+
 def _final_mux_single_audio_step(video_path, processed_audio_wav, final_output_video, total_duration=None):
     """Final remux step for single processed track modes.
 
@@ -955,7 +982,7 @@ def _final_mux_single_audio_step(video_path, processed_audio_wav, final_output_v
     loudnorm_args = _resolve_single_track_loudnorm_args(
         video_path, processed_audio_wav, total_duration=duration, sample_rate=plan.sample_rate
     )
-    filter_expr = _build_single_audio_filter_expression(loudnorm_args, sample_rate=plan.sample_rate)
+    filter_expr = _upmixed(_build_single_audio_filter_expression(loudnorm_args, sample_rate=plan.sample_rate), processed_audio_wav)
 
     def build_mux_cmd(threads):
         return _build_single_audio_mux_command(video_path, processed_audio_wav, tmp_output, audio_args, threads, filter_expr, plan)
