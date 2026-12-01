@@ -263,7 +263,14 @@ names the release; update both the SHA and the comment to the latest release
 (`gh api repos/<owner>/<repo>/releases/latest --jq .tag_name`, then resolve
 the tag to its commit SHA; annotated tags need one more hop through
 `git/tags/<sha>`). `POETRY_VERSION` in both workflows and the
-`poetry==X.Y.Z` in `install_dependencies.sh` / `.ps1` move together.
+`poetry==X.Y.Z` in `install_dependencies.sh` / `.ps1` move together, with
+`$PoetryVersion` in `run_pipeline_locally.ps1` and `POETRY_VERSION` in
+`Dockerfile.test` (both still read 2.5.1 until v1.5.0). The Docker pins
+move too: `docker/Dockerfile.ubuntu`'s `ubuntu:24.04@sha256:` (the tag's
+index digest from Docker Hub) and the `ghcr.io/astral-sh/uv:X@sha256:`
+image (the index digest from `ghcr.io/v2/astral-sh/uv/manifests/X`, an
+anonymous pull token first). `tools/piper-tts/poetry.lock` refreshes with
+`.venv/bin/python -m poetry --directory tools/piper-tts update --lock`.
 
 Record every bump in the release notes: the security-motivated ones with
 their advisory ID, the rest as one list.

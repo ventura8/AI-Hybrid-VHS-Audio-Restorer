@@ -103,6 +103,57 @@ torch branch. Poetry 2.4.1 and 2.4.3 lock the fixed one in about 5 s. A solve
 that runs past a minute means a rule above was broken: find the pair that was
 added or changed instead of waiting it out.
 
+### 2a. Refreshing Dependencies Beside Other Work
+
+The v1.5.0 refresh (2026-12-01) ran in its own worktree while another
+session changed `modules/` in the main checkout. What made that safe:
+
+- The worktree gets its own `.venv`, never a junction to the main one: the
+  gate's `poetry install` would move the main venv to the new lock under the
+  other session. A fresh venv took 33 s from Poetry's cache:
+  `python -m venv .venv`, then `pip install poetry==2.5.2`, then
+  `poetry install --with dev,ml --no-root`. Copy `cathar.exe`,
+  `ffmpeg.exe` and `ffprobe.exe` from the main `.venv\Scripts`, and
+  hard-link the model files from the main `models/`
+  (`New-Item -ItemType HardLink`; `models/` is partly tracked, so a
+  junction over it is refused).
+- The identity checks then run from the worktree's code: a copy of
+  `experiments/apl_identity.py` and `experiments/cathar_ab.py` whose
+  `PROJECT` is the worktree, keeping the corpus, the references and the
+  outputs in the main checkout's `experiments/`. The main checkout's
+  `modules/` may hold the other session's unfinished edits.
+- The worktrees live under the main checkout (`.claude/worktrees/`): a
+  recursive search-and-replace run in the main checkout rewrites every
+  worktree too. On 2026-12-01 a `scripts/` to `modules/ear` path rewrite
+  touched 118 files in two worktrees. Exclude `.claude/worktrees` from such
+  edits, and check `git status` in a worktree before committing in it.
+
+What the v1.5.0 refresh moved and proved:
+
+- `poetry update --lock` (19 s) moved 12 packages and added one: astroid
+  4.4.0, audio-separator 0.49.1, coverage 7.18.0, cyclonedx-python-lib
+  11.14.0, httpcore2 / httpx2 2.17.0, narwhals 2.30.0, onnx-weekly
+  1.24.0.dev20261130, pandas 3.1.2, pylint 4.1.5, regex 2026.11.30,
+  transformers 5.25.0, and `kernels` 0.19.1 (new: transformers 5.25
+  requires it; it fetches compute kernels only for a model loaded with
+  `use_kernels`, which nothing here does).
+- audio-separator 0.49.1 declares the same requirements as 0.48.0, and
+  `apl_identity` read 3/3 against `v142_torch215` with the Mel-RoFormer
+  stage running (run `v150_deps`); cathar read 5/5 against
+  `cathar_ab_head`. The bump keeps every output's bytes, so it needs no ear
+  confirmation.
+- Still capped by their parents, not by us: beartype 0.18.5 (0.23.1),
+  rotary-embedding-torch 0.6.5 (0.9.2) and samplerate 0.1.0 (0.2.4) by
+  audio-separator's pins, mpmath 1.3.0 (1.4.1) by sympy, mando 0.7.1
+  (0.8.2) by radon.
+- torch 2.15.0+cu132, onnxruntime-gpu 1.32.0, numpy 2.5.5 and scipy 1.18.1
+  were already the newest; cathar 0.8.0 is still its newest release.
+- Piper's lock moved 21 packages and added two, onnxruntime 1.31.1 to 1.32.0
+  and transformers 5.22.1 to 5.25.0 among them. Piper's synthesis at the
+  fixture settings (`--noise-scale 0 --noise-w 0`) came out byte-identical
+  under both runtimes on three voices (en_US-lessac, de_DE-thorsten,
+  ar_JO-kareem), so a rebuilt realistic-v2 set keeps its programme.
+
 ### 3. Install Runtime-Only Dependencies (Installer Mode)
 
 ```powershell

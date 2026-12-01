@@ -546,7 +546,9 @@ audio alignment, or FFmpeg multiplexing.
   transformers, torch) takes it. The reference is `v142_torch215` since
   v1.4.2 (torch 2.15.0+cu132, rendered twice, 3/3 run to run); the torch
   2.14 runs (`after_deps_20261027`, `v141_final`) stay for the record.
-  audio-separator 0.48.0 kept the bytes (3/3 with torch 2.14.1). Re-based
+  audio-separator 0.48.0 kept the bytes (3/3 with torch 2.14.1), and 0.49.1
+  with transformers 5.25.0 kept them too (3/3 against `v142_torch215`,
+  run `v150_deps`, 2026-12-01; cathar 5/5). Re-based
   on 2026-10-25 for cathar's lighter defaults (run `hang_probe_1f9d106`,
   previous reference `cathar_ab_head_before_hang_probe_1f9d106`): four
   clips change, and tugs keeps its bytes (its print sits 16.9 dB under the

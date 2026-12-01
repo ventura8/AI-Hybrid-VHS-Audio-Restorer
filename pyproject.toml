@@ -68,10 +68,10 @@ torchaudio = [
   { version = "^2.11.1", markers = "sys_platform != 'linux' and sys_platform != 'win32'" },
 ]
 audio-separator = [
-  { version = "^0.48.0", extras = [
+  { version = "^0.49.1", extras = [
     "gpu",
   ], markers = "sys_platform == 'linux' or sys_platform == 'win32'" },
-  { version = "^0.48.0", markers = "sys_platform != 'linux' and sys_platform != 'win32'" },
+  { version = "^0.49.1", markers = "sys_platform != 'linux' and sys_platform != 'win32'" },
 ]
 onnxruntime-gpu = { version = "~1.32.0", markers = "sys_platform == 'linux' or sys_platform == 'win32'" }
 onnxruntime = { version = "^1.32.0", markers = "sys_platform != 'linux' and sys_platform != 'win32'" }
@@ -106,22 +106,22 @@ silero-vad = "^6.3"
 # "audio-separator is required for stem separation/denoising".
 audioread = "^3.1.0"
 fastdtw = "^0.3.4"
-transformers = "^5.24.1"
+transformers = "^5.25.0"
 accelerate = "^1.16.0"
 omegaconf = "^2.4.0"
 rich = "^15.0.0"
 loguru = "^0.8.0"
-pandas = "^3.1.1"
+pandas = "^3.1.2"
 matplotlib = "^3.11.2"
 tabulate = "^0.10.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^9.2.0"
 pytest-cov = "^7.1.0"
-coverage = "^7.17.5"
+coverage = "^7.18.0"
 flake8 = "^7.5.0"
 ruff = "^0.17.6"
-pylint = "^4.1.4"
+pylint = "^4.1.5"
 radon = "^6.0.1"
 mypy = "^2.4.1"
 mdformat = "^1.0.0"
