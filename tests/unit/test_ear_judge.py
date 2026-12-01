@@ -29,6 +29,13 @@ def test_ranking_and_guards_copy_the_speech_grid():
         assert (worse, bound) == (entry["worse"], entry["bound"])
 
 
+def test_move_guards_copy_the_speech_grid():
+    grid = yaml.safe_load(GRID.read_text(encoding="utf-8"))
+    constraints = grid["constraints"].items()
+    moving = {key.removeprefix("dsp."): (entry["worse"], entry["max_move"]) for key, entry in constraints if "max_move" in entry}
+    assert judge.MOVE_GUARDS == moving
+
+
 def test_summarise_takes_the_tail_at_the_bad_end():
     flat = judge.summarise(
         {"hiss_prog_excess_db": {"output": list(range(11)), "source": [], "delta": []}, "balance_tilt_db_oct": {"output": list(range(11))}}
@@ -69,6 +76,26 @@ def test_prefer_ranks_only_the_readings_both_renders_carry():
     assert judge.prefer({"a": a, "b": _read(1.0)}, "a") == "a"
     assert judge.prefer({"a": judge.Verdict({"x": 1.0}, [], 1.0), "b": judge.Verdict({"y": 1.0}, [], 9.0)}, "b") == "b"
     assert judge.prefer({"a": judge.Verdict({"x": 1.0}, [], 1.0), "b": _read(1.0, ["g"])}, "b") == "a"
+
+
+def test_prefer_over_keeps_the_incumbent_when_a_candidate_moves_a_guard_too_far():
+    pump = "hiss_pump_db.output.median"
+    held = _read(2.0, **{pump: 1.0})
+    assert judge.prefer_over(held, {"cathar": _read(0.5, **{pump: 4.5})}) == judge.INCUMBENT
+    assert judge.moved_worse(held, _read(0.5, **{pump: 4.5})) == [pump]
+    assert judge.prefer_over(held, {"cathar": _read(0.5, **{pump: 3.9})}) == "cathar"
+
+
+def test_prefer_over_takes_the_best_candidate_only_outside_the_ties():
+    held = _read(2.0)
+    assert judge.prefer_over(held, {"a": _read(1.8)}) == judge.INCUMBENT
+    assert judge.prefer_over(held, {"a": _read(1.0), "b": _read(0.2)}) == "b"
+
+
+def test_prefer_over_keeps_an_unread_or_unshared_incumbent_and_drops_a_tripped_candidate():
+    assert judge.prefer_over(_read(2.0), {"a": _read(0.2, ["g"])}) == judge.INCUMBENT
+    assert judge.prefer_over(judge.Verdict(), {"a": _read(0.2)}) == judge.INCUMBENT
+    assert judge.prefer_over(judge.Verdict({"x": 1.0}, [], 1.0), {"a": _read(0.2)}) == judge.INCUMBENT
 
 
 def test_prefer_takes_the_music_ranking_from_the_source_once():

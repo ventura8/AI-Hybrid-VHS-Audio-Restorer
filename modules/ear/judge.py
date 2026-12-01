@@ -61,6 +61,20 @@ GUARDS = {
     "balance_tilt_db_oct.output.median": ("down", -2.25),
     "balance_presence_db.output.median": ("down", -2.25),
 }
+# reading -> (worse, max_move), from tata_v4.yaml's constraints that carry a max_move: the most a render may move a
+# reading the worse way against the incumbent (the single pass) before `prefer_over` keeps the incumbent.
+MOVE_GUARDS = {
+    "hiss_prog_excess_db.output.median": ("up", 0.4),
+    "hiss_pause_excess_db.output.tail": ("up", 0.35),
+    "hiss_pump_db.output.median": ("up", 3.0),
+    "hiss_prog_kept_hf_db.output.median": ("down", 1.0),
+    "hiss_prog_kept_soft_db.output.median": ("down", 0.05),
+    "hiss_island_kurt.output.median": ("up", 0.3),
+    "gap_island_kurt.output.median": ("up", 0.3),
+    "gap_mod_dist_db.output.median": ("up", 1.2),
+    "balance_top_db.output.median": ("down", 0.25),
+}
+INCUMBENT = "incumbent"
 # Which way is worse for the tail of a reading not in GUARDS (the hiss excesses: higher).
 WORSE_UP = {"hiss_pause_excess_db", "hiss_prog_excess_db", "hiss_prog_excess_all_db"}
 
@@ -238,3 +252,53 @@ def _only(readings, keys):
 def _passing(verdicts):
     """The verdicts that pass every guard."""
     return {engine: verdict for engine, verdict in verdicts.items() if verdict.passes}
+
+
+def moved_worse(incumbent, candidate):
+    """The `MOVE_GUARDS` readings `candidate` moves the worse way against `incumbent` by more than their max_move."""
+    return [key for key, (worse, max_move) in MOVE_GUARDS.items() if _step(incumbent, candidate, key, worse) > max_move]
+
+
+def _step(incumbent, candidate, key, worse):
+    """How far `candidate` moves `key` the worse way from `incumbent` (0 when either did not read it)."""
+    held, moved = incumbent.readings.get(key), candidate.readings.get(key)
+    if held is None or moved is None:
+        return 0.0
+    return moved - held if worse == "up" else held - moved
+
+
+def prefer_over(incumbent, candidates):
+    """`INCUMBENT` unless a candidate of `{name: Verdict}` passes every guard, moves no `MOVE_GUARDS` reading worse than
+    the incumbent by more than its max_move, and wins on the readings both carry outside the ties; then the candidate
+    that wins by most. An unread incumbent is kept: there is nothing to hold a candidate to."""
+    if incumbent.distance is None:
+        return INCUMBENT
+    winners = _winners(incumbent, candidates)
+    return max(winners, key=winners.get) if winners else INCUMBENT
+
+
+def _winners(incumbent, candidates):
+    """`{name: margin}` of the eligible candidates that beat `incumbent` outside the ties."""
+    margins = {name: _eligible_margin(incumbent, verdict) for name, verdict in candidates.items()}
+    return {name: margin for name, margin in margins.items() if margin > 0.0}
+
+
+def _eligible_margin(incumbent, candidate):
+    """`_margin` of an eligible candidate; 0 (no win) for an ineligible one or one with no common reading."""
+    margin = _margin(incumbent, candidate) if _eligible(incumbent, candidate) else None
+    return 0.0 if margin is None else margin
+
+
+def _eligible(incumbent, candidate):
+    """Passes every bound guard and moves no `MOVE_GUARDS` reading past its max_move."""
+    return candidate.passes and not moved_worse(incumbent, candidate)
+
+
+def _margin(incumbent, candidate):
+    """How far `candidate` beats `incumbent` past the wider tie band, on their common ranked readings (None: none)."""
+    common = set(incumbent.readings) & set(candidate.readings) & set(RANKING)
+    held, held_tie = distance(_only(incumbent.readings, common), incumbent.music)
+    moved, moved_tie = distance(_only(candidate.readings, common), incumbent.music)
+    if held is None:
+        return None
+    return held - moved - max(held_tie, moved_tie)

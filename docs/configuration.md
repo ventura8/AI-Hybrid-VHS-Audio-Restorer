@@ -436,9 +436,33 @@ Not done yet:
   realistic-v2 has not run.
 - The sibilance and learned (MOS, ASR) readings are not in the app's judge.
 
+**The incumbent gate.** Two-pass is never worse than the single pass. The
+ear (ear v4 at 86.8 dB SPL) scored v1.5.0's two-pass against the single pass
+on three Tata tapes and found regressions: SOTI's pause hiss tail up 3.9 dB,
+Gaudeamus5's pump up 13.3 dB (a group the ear pick moved from APL to cathar;
+that pick has no `max_move` guards against an incumbent), and Vaccin's hiss
+under the programme up 0.8 dB. So `run` first renders the single pass on the
+whole tape through the same `render` path (in `auto` with the engine the
+scanner picks for the whole tape) into `two_pass/incumbent/`. For each group
+the incumbent render is cut at the group's pieces (`two_pass.cut_incumbent`,
+the same layout as the group's source file, mapped through the render rate)
+and judged against the group source like any group render. A group render
+replaces the incumbent's span only when `judge.prefer_over` allows it:
+
+- it passes every bound guard;
+- it moves no reading of `judge.MOVE_GUARDS` (the `tata_v4.yaml` constraints
+  that carry a `max_move`) worse than the incumbent by more than `max_move`;
+- it wins on the ranked readings both carry by more than the wider tie band.
+
+Every group's decision and the distances are logged. A group that keeps the
+incumbent stitches the incumbent's span at gain 1. When every group keeps it,
+nothing is stitched: the incumbent render is synced and muxed as it is, the
+single pass's output apart from sync. The cost is one extra whole-tape render
+and one more judgement per group.
+
 A mono source's restored track is written as dual-mono stereo at the final mux
-(`mono_to_stereo`, on): the pan follows loudnorm and the limiter, so each
-channel holds the mono render's samples.
+(`mono_to_stereo`, on). The pan comes before loudnorm and the limiter, so the
+delivered stereo track measures -16 LUFS.
 
 ## Listener-Round Settings
 

@@ -19,6 +19,13 @@ The renders are cut back to their scenes and joined with a raised-cosine crossfa
 `two_pass_crossfade_s` at each seam (inside the padding, so both sides are real renders of the
 same audio), then synchronised and muxed once, as the single pass does. A tape that reads as
 one scene returns False here and runs the single pass unchanged, byte for byte.
+
+The single pass is the incumbent (2026-12-01: the ear read v1.5.0's two-pass worse than it on
+three Tata tapes, SOTI's pause hiss tail +3.9 dB, Gaudeamus5's pump +13.3, Vaccin's hiss under
+the programme +0.8). It is rendered once on the whole tape, cut at each group's pieces, and a
+group keeps that span unless a render of its own passes every guard, moves no reading of
+`judge.MOVE_GUARDS` past its `max_move` against it, and wins outside the ties
+(`judge.prefer_over`). When every group keeps it, the incumbent render is muxed as it is.
 """
 
 import json
@@ -33,6 +40,7 @@ from . import vhs_analysis, vhs_segments
 from .utils import log_msg
 
 APL, CATHAR, AUTO = "auto_pure_linear", "cathar", "auto"
+INCUMBENT = "incumbent"
 MODES = (AUTO, APL, CATHAR)
 BLOCK = 1 << 18
 LEVEL_FRAME = 1024
@@ -371,25 +379,113 @@ def _segmentation(original, work_dir):
     return segmentation
 
 
-def _render_groups(mode, groups, original, folder, rate, events=()):
+def _render_groups(mode, groups, original, folder, rate, events=(), tape_engine=None, incumbent=None):
     pad = int(cfg.TWO_PASS_PAD_S * rate)
-    tape_engine = _scan(original, AUTO).get("mode") if mode == AUTO else mode
+    if tape_engine is None:
+        tape_engine = _tape_engine(mode, original)
     for index, group in enumerate(groups):
         group_dir = folder / f"group_{index:02d}"
         group_dir.mkdir(parents=True, exist_ok=True)
         source = write_group_source(original, group, group_dir, pad)
         if cfg.TWO_PASS_REPAIR_EVENTS:
             group.events = group_events(events, group, rate)
-        if not _decide(mode, group, source, group_dir, rate, tape_engine):
+        if not _decide_and_gate(mode, group, source, group_dir, rate, (tape_engine, incumbent)):
             return False
         log_msg(f"    [Two-pass] Group {index + 1} ({len(group.scenes)} scene(s), {group.seconds(rate):.0f} s): {group.engine}")
     return True
 
 
-def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur):
-    """Pass 1 and pass 2 for one tape; False when the tape is one scene (or no engine applies) and the single pass runs."""
+def _decide_and_gate(mode, group, source, folder, rate, tape):
+    """`_decide`, then the incumbent gate when there is an incumbent; `tape` is `(tape_engine, incumbent)`."""
+    tape_engine, incumbent = tape
+    if not _decide(mode, group, source, folder, rate, tape_engine):
+        return False
+    if incumbent is not None:
+        gate(group, source, folder, incumbent, rate)
+    return True
+
+
+def _tape_engine(mode, original):
+    """The single pass's engine: in auto the scanner's pick on the whole tape, else the mode."""
+    return _scan(original, AUTO).get("mode") if mode == AUTO else mode
+
+
+@dataclass
+class Incumbent:
+    """The single pass's render of the whole tape and the strategy it ran with."""
+
+    path: Path
+    strategy: dict
+
+
+def render_incumbent(original, folder, engine):
+    """The single pass on the whole `original` with `engine`, through the same `render` path as the groups."""
+    strategy = _scan(original, engine)
+    return Incumbent(render(original, folder / INCUMBENT, engine, strategy), strategy)
+
+
+def cut_incumbent(incumbent_wav, group, path, rate_in):
+    """The incumbent render cut at `group.pieces` (tape samples at `rate_in`) into `path`, in the group file's layout.
+
+    Each piece starts at render sample `round(offset * rate_out / rate_in)` of the cut, the position `stitch` reads it
+    from, so the span stitches exactly like a group render.
+    """
+    with sf.SoundFile(str(incumbent_wav)) as reader:
+        rate_out, channels = reader.samplerate, reader.channels
+        with sf.SoundFile(str(path), "w", rate_out, channels, "FLOAT") as writer:
+            for lo, hi, offset in group.pieces:
+                count = _render_pos(offset, hi - lo, rate_in, rate_out) - _render_pos(offset, 0, rate_in, rate_out)
+                writer.write(_read_at(reader, _render_pos(0, lo, rate_in, rate_out), count))
+    return path
+
+
+def _read_at(reader, first, count):
+    """`count` frames of `reader` from `first`, zero-padded past its end."""
+    reader.seek(max(0, min(first, reader.frames)))
+    data = reader.read(count, dtype="float32", always_2d=True)
+    return np.pad(data, ((0, count - len(data)), (0, 0)))
+
+
+def gate(group, source, folder, incumbent, rate):
+    """The incumbent's span against the group's renders; the group keeps the span unless the ear prefers a render."""
+    from .ear import judge
+
+    span = cut_incumbent(incumbent.path, group, folder / "incumbent.wav", rate)
+    held = judge.judge(source, span)
+    verdicts = {engine: judge.judge(source, path) for engine, path in group.renders.items()}
+    choice = judge.prefer_over(held, verdicts)
+    texts = ", ".join(_verdict_text(engine, verdict) for engine, verdict in verdicts.items())
+    log_msg(f"    [Two-pass] Incumbent gate: {choice} ({_verdict_text(INCUMBENT, held)}, {texts})")
+    if choice == INCUMBENT:
+        group.renders[INCUMBENT], group.strategies[INCUMBENT] = span, incumbent.strategy
+        group.engine, group.gain = INCUMBENT, 1.0
+    elif choice != group.engine:
+        group.engine, group.gain = choice, level_gain(source, group.renders[choice])
+    return choice
+
+
+def _mux(work_dir, original_wav, restored, sync_method, outputs):
+    """Syncs `restored` to the tape and muxes it; `outputs` is `(video_path, final_output_video, video_dur)`."""
     from . import processing
 
+    video_path, final_output_video, video_dur = outputs
+    log_msg("  [Step 3/4] Smart Audio Sync (Two-pass)...")
+    aligned = processing.stage_output(work_dir, "aligned", restored)
+    processing._align_stems(original_wav, restored, aligned, sync_method=sync_method, length_preserving=True)
+    processing._final_mux_single_audio_step(video_path, aligned, final_output_video, total_duration=video_dur)
+
+
+def _restored(groups, incumbent, original_wav, folder, rate):
+    """The incumbent render when every group kept it, else the groups' winners stitched."""
+    if all(group.engine == INCUMBENT for group in groups):
+        log_msg("  [Two-pass] Every group keeps the single pass: muxing the incumbent render.")
+        return incumbent.path
+    total = sf.info(str(original_wav)).frames
+    return stitch(groups, rate, total, folder / "stitched.wav", int(cfg.TWO_PASS_PAD_S * rate))
+
+
+def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur):
+    """Pass 1 and pass 2 for one tape; False when the tape is one scene (or no engine applies) and the single pass runs."""
     segmentation = _segmentation(original_wav, work_dir)
     if len(segmentation.scenes) < 2:
         return False
@@ -397,13 +493,13 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     _log_scenes(segmentation, segmentation.rate)
     groups = group_scenes(segmentation.scenes)
     folder = Path(work_dir) / "two_pass"
-    if not _render_groups(mode, groups, original_wav, folder, segmentation.rate, segmentation.events):
+    tape_engine = _tape_engine(mode, original_wav)
+    if tape_engine not in (APL, CATHAR):
         return False
-    total = sf.info(str(original_wav)).frames
-    stitched = stitch(groups, segmentation.rate, total, folder / "stitched.wav", int(cfg.TWO_PASS_PAD_S * segmentation.rate))
+    incumbent = render_incumbent(original_wav, folder, tape_engine)
+    if not _render_groups(mode, groups, original_wav, folder, segmentation.rate, segmentation.events, tape_engine, incumbent):
+        return False
     (folder / "groups.json").write_text(json.dumps([{"key": list(g.key), "engine": g.engine} for g in groups]), encoding="utf-8")
-    log_msg("  [Step 3/4] Smart Audio Sync (Two-pass)...")
-    aligned = processing.stage_output(work_dir, "aligned", stitched)
-    processing._align_stems(original_wav, stitched, aligned, sync_method=_sync_method(groups), length_preserving=True)
-    processing._final_mux_single_audio_step(video_path, aligned, final_output_video, total_duration=video_dur)
+    restored = _restored(groups, incumbent, original_wav, folder, segmentation.rate)
+    _mux(work_dir, original_wav, restored, _sync_method(groups), (video_path, final_output_video, video_dur))
     return True

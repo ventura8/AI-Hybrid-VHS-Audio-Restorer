@@ -1,0 +1,72 @@
+"""Two-pass stitching (`two_pass.stitch`): the renders joined in tape order with crossfades at the seams."""
+
+from unittest import mock
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from modules import two_pass
+from tests.unit.test_two_pass import RATE, _scene, _wav
+
+
+def _identity_groups(tmp_path, signal, bounds, pad):
+    """Each scene its own group whose render is the source itself (so the stitch must give the signal back)."""
+    original = _wav(tmp_path / "o.wav", signal)
+    groups = []
+    for index, (start, stop) in enumerate(bounds):
+        group = two_pass.Group((index,), [_scene(start, stop, index)], engine="cathar")
+        folder = tmp_path / f"g{index}"
+        folder.mkdir()
+        group.renders["cathar"] = two_pass.write_group_source(original, group, folder, pad)
+        groups.append(group)
+    return groups
+
+
+def test_stitch_gives_the_tape_back_when_every_render_is_the_source(tmp_path):
+    signal = np.sin(np.arange(4 * RATE) / 7.0) * 0.5
+    groups = _identity_groups(tmp_path, signal, [(0, RATE), (RATE, 2 * RATE + 77), (2 * RATE + 77, 4 * RATE - 5)], 800)
+    out = two_pass.stitch(groups, RATE, 4 * RATE, tmp_path / "s.wav", 800)
+    data, rate = sf.read(str(out))
+    assert rate == RATE and len(data) == 4 * RATE
+    np.testing.assert_allclose(data, signal, atol=1e-6)
+
+
+def test_stitch_crossfades_two_different_renders_without_a_level_dip(tmp_path):
+    signal = 0.3 * np.random.default_rng(0).standard_normal(2 * RATE)
+    groups = _identity_groups(tmp_path, signal, [(0, RATE), (RATE, 2 * RATE)], 800)
+    sf.write(str(groups[1].renders["cathar"]), sf.read(str(groups[1].renders["cathar"]))[0] * 0.5, RATE, subtype="FLOAT")
+    with mock.patch.object(two_pass.cfg, "TWO_PASS_CROSSFADE_S", 0.1):
+        data, _rate = sf.read(str(two_pass.stitch(groups, RATE, 2 * RATE, tmp_path / "s.wav", 800)))
+    window = slice(RATE - 400, RATE + 400)
+    seam = data[window] / signal[window]
+    assert np.all(np.diff(seam) <= 1e-6) and seam[0] == pytest.approx(1.0, abs=1e-3) and seam[-1] == pytest.approx(0.5, abs=1e-3)
+    np.testing.assert_allclose(data[: RATE - 400], signal[: RATE - 400], atol=1e-6)
+
+
+def test_stitch_reads_a_render_at_another_rate_and_width(tmp_path):
+    signal = np.zeros(2 * RATE)
+    groups = _identity_groups(tmp_path, signal, [(0, RATE), (RATE, 2 * RATE)], 400)
+    _wav(groups[0].renders["cathar"], np.ones((2 * (RATE + 400), 2)) * 0.25, 2 * RATE)
+    _wav(groups[1].renders["cathar"], np.ones(2 * (RATE + 400)) * 0.25, 2 * RATE)
+    data, rate = sf.read(str(two_pass.stitch(groups, RATE, 2 * RATE, tmp_path / "s.wav", 400)), always_2d=True)
+    assert rate == 2 * RATE and data.shape == (4 * RATE, 2)
+    np.testing.assert_allclose(data, 0.25, atol=1e-6)
+
+
+def test_fade_sums_to_one():
+    out, inc = two_pass._fade(37)
+    np.testing.assert_allclose(out + inc, 1.0)
+
+
+def test_stitch_from_a_48k_render_of_a_44k1_tape_keeps_length_and_continuity(tmp_path, monkeypatch):
+    rate_in, rate_out, total = 44100, 48000, 44100 * 3 + 17
+    monkeypatch.setattr(two_pass, "BLOCK", 1001)
+    group = two_pass.Group((0,), [_scene(0, 44100), _scene(44100, total - 5)], engine="cathar")
+    group.pieces = [(0, 44100, 0), (44100, total, 44100)]
+    length = int(round(total * rate_out / rate_in))
+    group.renders["cathar"] = _wav(tmp_path / "r.wav", np.arange(length) / 2.0**20, rate_out)
+    data, rate = sf.read(str(two_pass.stitch([group], rate_in, total, tmp_path / "s.wav", 0)))
+    assert rate == rate_out and len(data) == length
+    np.testing.assert_allclose(np.diff(data) * 2.0**20, 1.0, atol=1e-3)
+    assert group.scenes[-1].stop == total - 5
