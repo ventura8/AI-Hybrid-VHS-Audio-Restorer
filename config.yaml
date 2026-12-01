@@ -145,20 +145,20 @@ enhance_tau: 0.3
 #
 # sync_dtw_enable:
 #   - Type: Boolean
-#   - true (default): a tape the scanner reads as drifting (has_drift) takes DTW
-#     sync, as every release has run.
-#   - false: auto_pure_linear (its stem path too), cathar and every single-track
+#   - true: a tape the scanner reads as drifting (has_drift) takes DTW sync, as
+#     every release before v1.5.0 ran.
+#   - false (default since v1.5.0): auto_pure_linear (its stem path too), cathar and every single-track
 #     mode take shift sync instead, whatever the scanner or sync_method says. Their
 #     chains keep the source's length and time base, so a warp can only add error:
 #     the DTW path plays whole 40 ms frames at 0x or 2x. On the IA hunt's stored
 #     outputs (2026-10-12) 24 of 30 cathar and 15 of 30 auto_pure_linear outputs
 #     sent to DTW carry frozen holds, none of the 205 per engine sent to shift.
-#     The stem modes (hybrid, multipass_auto, auto_pure) keep DTW. Not yet heard
-#     by a listener, so the default keeps every output's bytes.
+#     The stem modes (hybrid, multipass_auto, auto_pure) keep DTW. The holds are
+#     the AI ear's own time-base reading, which alone decides since 2026-10-30.
 # ------------------------------------------------------------------------------
 sync_method: "shift"
 dtw_resolution: 25
-sync_dtw_enable: true
+sync_dtw_enable: false
 
 # ------------------------------------------------------------------------------
 # Processing Mode & Multi-Pass Cascaded Engine
@@ -1045,11 +1045,10 @@ cathar_dereverb_strength: 2.0
 #     synthetic impulse at sample 10000 came out at 10219, 219 samples or 4.97 ms at
 #     44.1 kHz (ffmpeg 9.0.1), so every output of every mode plays 4.97 ms late against
 #     its video and against the preserved original track.
-#   - false (Default): the limiter as every release has run it; every output keeps its
-#     bytes, which cathar's identity check compares.
-#   - true: alimiter's latency=1 removes the delay (the impulse stayed at 10000, the
-#     length unchanged). A pure time shift; it needs the user's sign-off on re-basing
-#     the identity check before it becomes the default.
+#   - false: the limiter as every release before v1.5.0 ran it.
+#   - true (Default since v1.5.0): alimiter's latency=1 removes the delay (the impulse
+#     stayed at 10000, the length unchanged). A pure time shift, which the ear's aligned
+#     readings tie; cathar's identity reference is re-based on it.
 #
 # mux_sample_rate:
 #   - Every stage runs at 44.1 kHz; this is the rate the mux encodes the restored track
@@ -1097,7 +1096,7 @@ cathar_pause_floor_hf_cut_db: 18.0
 cathar_pause_floor_fill_db: 24.0
 loudnorm_target_lra: 20.0
 loudnorm_linear_fallback: "ffmpeg"
-mux_limiter_latency_compensation: false
+mux_limiter_latency_compensation: true
 mux_sample_rate: "pipeline"
 crt_notch_q: 30.0
 enable_linear_air: true
@@ -1116,6 +1115,10 @@ cathar_suppress_gain_floor_db: -20.0
 apl_neural_level_restore: false
 apl_burst_ceiling: "none"
 apl_burst_ceiling_depth_db: 30.0
+# The ceiling in the gaps is held no deeper than the hiss the neural stage keeps
+# under the programme, so the hiss cannot pump with the words. Inert while
+# apl_burst_ceiling is none.
+apl_burst_ceiling_pump_guard: true
 preserve_original_audio_track: false
 # A mono source's restored track is written as dual-mono stereo (L = R), after
 # loudnorm and the limiter, so each channel holds the mono render's samples.

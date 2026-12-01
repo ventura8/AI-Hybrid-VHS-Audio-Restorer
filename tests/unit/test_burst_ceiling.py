@@ -96,6 +96,33 @@ def _capped_samples(tmp_path, scope, offset_s=0.25):
     return sf.read(str(out))[0][:, 0], restored, spans
 
 
+@pytest.fixture(autouse=True, name="unguarded")
+def _unguarded(monkeypatch):
+    """These fixtures keep their hiss under the programme near the source's floor; the stage's own cuts are read with
+    the pump guard off (`test_the_pump_guard_*` read it on)."""
+    monkeypatch.setattr(burst_ceiling, "APL_BURST_CEILING_PUMP_GUARD", False)
+
+
+def test_the_pump_guard_holds_the_depth_at_the_hiss_kept_under_the_programme(monkeypatch):
+    monkeypatch.setattr(burst_ceiling, "APL_BURST_CEILING_PUMP_GUARD", True)
+    depth = burst_ceiling.guarded_depth(30.0, np.array([-3.6, -40.0, 2.0]))
+    np.testing.assert_allclose(depth, [3.6, 30.0, 0.0])
+    assert burst_ceiling.guarded_depth(30.0, None) == 30.0
+
+
+def test_the_pump_guard_off_keeps_the_depth(monkeypatch):
+    monkeypatch.setattr(burst_ceiling, "APL_BURST_CEILING_PUMP_GUARD", False)
+    assert burst_ceiling.guarded_depth(30.0, np.array([-3.6])) == 30.0
+
+
+def test_the_programme_residual_reads_the_speech_blocks():
+    floor = np.ones((4, 2))
+    restored = np.array([[0.5, 1.0], [0.5, 1.0], [9.0, 9.0], [9.0, 9.0]])
+    speech = np.array([True, True, False, False])
+    np.testing.assert_allclose(burst_ceiling.programme_residual_db(restored, floor, speech), [-3.0103, 0.0], atol=1e-3)
+    assert burst_ceiling.programme_residual_db(restored, floor, np.zeros(4, dtype=bool)) is None
+
+
 @pytest.fixture(name="scoped")
 def scoped_fixture(monkeypatch, tmp_path):
     """The stage's keys set to a scope, the session log in the test folder, no event log."""

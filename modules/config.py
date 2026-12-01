@@ -751,9 +751,10 @@ _BOOL_CONFIG_FIELDS = (
     # The mux's limiter (alimiter, -1 dBFS) delays the audio by its lookahead: an impulse at
     # sample 10000 came out at 10219 (219 samples, 4.97 ms at 44.1 kHz), so every output of
     # every mode sits 4.97 ms late against its video. On, `latency=1` removes the delay (the
-    # impulse stayed at 10000, ffmpeg 9.0.1); off by default, since the shift changes every
-    # output's bytes and cathar's identity check compares them (modules/mastering.py).
-    ("mux_limiter_latency_compensation", False),
+    # impulse stayed at 10000, ffmpeg 9.0.1). On by default since v1.5.0: a pure time shift,
+    # which every ear reading aligns away, so the ear reads a tie; cathar's identity reference
+    # is re-based on it (modules/mastering.py).
+    ("mux_limiter_latency_compensation", True),
     # The scanner sends a tape it reads as drifting (`has_drift`) to DTW sync. The chains of
     # auto_pure_linear (its stem path too), cathar and every single-track mode keep the length and
     # the time base of the source they sync against, so a warp can only add error: the DTW path's
@@ -761,9 +762,10 @@ _BOOL_CONFIG_FIELDS = (
     # time-base reading) 24 of the 30 cathar and 15 of the 30 auto_pure_linear outputs sent to DTW
     # carry frozen holds (177 and 49 in all), none of the 205 per engine sent to shift. False sends
     # those chains to shift sync whatever the scanner or `sync_method` says; the stem modes (hybrid,
-    # multipass, auto_pure) keep DTW. True keeps every output's bytes until a listening session
-    # accepts the change.
-    ("sync_dtw_enable", True),
+    # multipass, auto_pure) keep DTW. Off by default since v1.5.0 on the ear's own reading (the
+    # user, 2026-10-30: the AI ear alone decides): the holds are R12's finding, and shift-synced
+    # length-preserving outputs carry none.
+    ("sync_dtw_enable", False),
     ("apl_music_stem_path", False),
     ("apl_enable_sibilant_guard", True),
     # The hiss the RoFormer passes (diagnosis of 2026-10-11, modules/post_neural_suppress.py): the
@@ -812,6 +814,9 @@ _BOOL_CONFIG_FIELDS = (
     # and damage, pass 2 renders each scene group with its own settings and, in auto, its own engine. A tape that reads
     # as one scene runs the single pass unchanged, byte for byte.
     ("two_pass_enable", True),
+    # The burst ceiling (apl_burst_ceiling, off) holds the gaps no deeper than the hiss the neural stage keeps under
+    # the programme, so the hiss cannot follow the words (the pump on abc-primetime). Inert while the stage is off.
+    ("apl_burst_ceiling_pump_guard", True),
     # A mono source's restored track is written as dual-mono stereo (L = R, the mono render's samples) at the final
     # mux (the user, 2026-12-01: "when input is only mono, convert it to stereo").
     ("mono_to_stereo", True),
@@ -1335,7 +1340,7 @@ NEURAL_CHUNK_SECONDS = float(CONFIG.get("neural_chunk_seconds", 0.0))
 ENHANCE_NFE = str(CONFIG["enhance_nfe"])
 ENHANCE_TAU = str(CONFIG["enhance_tau"])
 SYNC_METHOD = CONFIG["sync_method"]
-SYNC_DTW_ENABLE = bool(CONFIG.get("sync_dtw_enable", True))
+SYNC_DTW_ENABLE = bool(CONFIG.get("sync_dtw_enable", False))
 DTW_RESOLUTION = int(CONFIG["dtw_resolution"])
 PROCESS_MODE = CONFIG["process_mode"]
 ENABLE_MULTIPASS = bool(CONFIG.get("enable_multipass", True))
@@ -1421,7 +1426,7 @@ ENABLE_DYNAMIC_EXPANDER = bool(CONFIG.get("enable_dynamic_expander", True))
 ENABLE_LINEAR_AIR = bool(CONFIG.get("enable_linear_air", True))
 LOUDNORM_TARGET_LRA = float(CONFIG.get("loudnorm_target_lra", 20.0))
 LOUDNORM_LINEAR_FALLBACK = str(CONFIG.get("loudnorm_linear_fallback", "ffmpeg"))
-MUX_LIMITER_LATENCY_COMPENSATION = bool(CONFIG.get("mux_limiter_latency_compensation", False))
+MUX_LIMITER_LATENCY_COMPENSATION = bool(CONFIG.get("mux_limiter_latency_compensation", True))
 MUX_SAMPLE_RATE = str(CONFIG.get("mux_sample_rate", "pipeline"))
 AZIMUTH_REJECT_INVERTED_PAIR = bool(CONFIG.get("azimuth_reject_inverted_pair", False))
 AZIMUTH_ESTIMATE_METHOD = str(CONFIG.get("azimuth_estimate_method", "head"))
@@ -1479,6 +1484,7 @@ AUTO_CATHAR_FLATNESS_MAX = float(CONFIG.get("auto_cathar_flatness_max", 0.04))
 AUTO_CATHAR_PROBE_SIMILARITY = float(CONFIG.get("auto_cathar_probe_similarity", 0.9))
 AUTO_CATHAR_TONAL = bool(CONFIG.get("auto_cathar_tonal", True))
 TWO_PASS_ENABLE = bool(CONFIG.get("two_pass_enable", True))
+APL_BURST_CEILING_PUMP_GUARD = bool(CONFIG.get("apl_burst_ceiling_pump_guard", True))
 MONO_TO_STEREO = bool(CONFIG.get("mono_to_stereo", True))
 TWO_PASS_ENGINE_PER_SCENE = bool(CONFIG.get("two_pass_engine_per_scene", True))
 TWO_PASS_ENGINE_EAR_PICK = bool(CONFIG.get("two_pass_engine_ear_pick", True))
