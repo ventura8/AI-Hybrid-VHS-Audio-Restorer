@@ -190,3 +190,16 @@ def test_a_resume_after_a_segmentation_change_clears_the_group_and_incumbent_dir
     assert old.exists()
     two_pass.render_incumbent(original, folder, "cathar", {"a": 2})
     assert not old.exists()
+
+
+def test_fingerprint_takes_mixed_and_numpy_keys():
+    stamp = two_pass.fingerprint({1: "a", "b": 2, np.int64(3): np.float32(0.5)}, (np.int16(4),))
+    assert stamp == two_pass.fingerprint({"1": "a", "b": 2, "3": 0.5}, [4])
+
+
+def test_fingerprint_reads_long_arrays_in_full():
+    first, second = np.zeros(5000), np.zeros(5000)
+    second[2500] = 1.0
+    assert two_pass.fingerprint({"a": first}) != two_pass.fingerprint({"a": second})
+    assert two_pass.fingerprint(np.arange(3)) == two_pass.fingerprint([0, 1, 2])
+    assert two_pass.fingerprint(Path("x")) == two_pass.fingerprint("x")

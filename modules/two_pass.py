@@ -422,8 +422,28 @@ FINGERPRINT = "fingerprint.txt"
 
 
 def fingerprint(*parts):
-    """A stable hash of `parts` (JSON, keys sorted, anything else by its text)."""
-    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+    """A stable hash of `parts` (JSON, keys sorted and read as text, numpy values in full, anything else by its text)."""
+    return hashlib.sha256(json.dumps(_plain(parts), sort_keys=True, default=_json_default).encode("utf-8")).hexdigest()
+
+
+def _plain(value):
+    """`value` with every mapping's keys as text (mixed or numpy keys cannot be sorted) and numpy values as Python's:
+    an array in full, as its text elides a long one and two would collide."""
+    if isinstance(value, dict):
+        return {str(key): _plain(item) for key, item in value.items()}
+    return _plain_item(value)
+
+
+def _plain_item(value):
+    """A sequence's items made plain, a numpy value as Python's (an array in full), anything else as it is."""
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    return value.tolist() if isinstance(value, (np.ndarray, np.generic)) else value
+
+
+def _json_default(value):
+    """Anything JSON cannot write, by its text."""
+    return str(value)
 
 
 def fresh_dir(folder, stamp):
