@@ -31,3 +31,20 @@ def test_gate_text_names_why_a_candidate_lost(readings, trips, distance, choice,
 
     held = judge.Verdict({_PUMP: 1.0, _SOFT: -10.0}, [], 5.0, 1.0)
     assert gate_text.gate_text("c", judge.Verdict(readings, trips, distance, 1.0), held, choice) == expected
+
+
+@pytest.mark.parametrize(
+    ("readings", "trips", "distance", "kind", "names"),
+    [
+        ({}, [_PUMP], 1.0, "trips", "hiss_pump_db"),
+        ({_PUMP: 9.0, _SOFT: -20.0}, [], 2.0, "moved", "hiss_pump_db,hiss_prog_kept_soft_db"),
+    ],
+)
+def test_the_log_patterns_read_back_what_the_gate_writes(readings, trips, distance, kind, names):
+    from modules.ear import judge
+
+    held = judge.Verdict({_PUMP: 1.0, _SOFT: -10.0}, [], 5.0, 1.0)
+    text = gate_text.gate_text("c", judge.Verdict(readings, trips, distance, 1.0), held, "incumbent")
+    line = f"    [Two-pass] Incumbent gate: incumbent ({gate_text.verdict_text('incumbent', held)}, {text})"
+    entry = gate_text.GATE_ENTRY.match(gate_text.GATE_LINE.search(line).group(2).split(", ")[1])
+    assert (entry.group(1), entry.group(3), entry.group(4)) == ("c", kind, names)

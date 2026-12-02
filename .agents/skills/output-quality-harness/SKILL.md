@@ -3072,9 +3072,17 @@ confirmation taught:
 
 ## Confirming two-pass presets (2026-12-02)
 
+On the user's machine the work lives on the data drive: set
+`AI_RESTORE_WORK_ROOT=D:\ai_restore_work` before a run, so the roots resolve
+to `D:\ai_restore_work\v151_confirm` and `D:\ai_restore_work\v150_night`
+(v1.5.0's overnight test: `inputs.json`, the light copies in `src/`, the
+stored v1.5.0 renders in `fix/` and `new/`).
+
 `python -m scripts.confirm_two_pass_presets PRESET...` (roots
-`--work-root`, default `D:\ai_restore_work\v151_confirm`, and
-`--night-root`, default `D:\ai_restore_work\v150_night`) runs the three
+`--work-root`, default `<root>/v151_confirm`, and `--night-root`, default
+`<root>/v150_night`, where `<root>` is `AI_RESTORE_WORK_ROOT` or else the
+repository's `artifacts/two_pass_confirm`; the code names no drive) runs the
+three
 sets of the ear-only confirmation for `two_pass_candidates`: the 18 local
 tapes (strict tata_v4 trips and `confirm_trips`), the IA hunt set
 (`confirm_trips`) and realistic-v2 (distance to each fixture's target). The

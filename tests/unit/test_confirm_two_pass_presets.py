@@ -103,9 +103,19 @@ def test_grid_file_has_one_auto_variant(tmp_path):
     assert incumbent["variants"] == {"auto": {"ia_incumbent": {}}}
 
 
-def test_defaults_and_folders(tmp_path):
+def test_the_roots_come_from_the_env_or_artifacts(tmp_path, monkeypatch):
+    assert driver.work_root({}) == driver.REPO / "artifacts" / "two_pass_confirm"
+    assert driver.work_root({driver.WORK_ROOT_ENV: " "}) == driver.WORK_FALLBACK
+    assert driver.work_root({driver.WORK_ROOT_ENV: str(tmp_path)}) == tmp_path
+    monkeypatch.setenv(driver.WORK_ROOT_ENV, str(tmp_path))
     args = driver.parse_args([])
-    assert args.work_root == driver.DEFAULT_WORK and args.night_root == driver.DEFAULT_NIGHT and args.incumbent_rev == "04cef16"
+    assert (args.work_root, args.night_root) == (str(tmp_path / "v151_confirm"), str(tmp_path / "v150_night"))
+
+
+def test_defaults_and_folders(tmp_path, monkeypatch):
+    monkeypatch.delenv(driver.WORK_ROOT_ENV, raising=False)
+    args = driver.parse_args([])
+    assert args.work_root == str(driver.WORK_FALLBACK / "v151_confirm") and args.incumbent_rev == "04cef16"
     assert driver.out_folder(tmp_path, [], False) == ("none", tmp_path / "none")
     assert driver.out_folder(tmp_path, ["a", "b"], True) == ("a_b", tmp_path / "a_b_dry")
     assert driver.main_worktree(driver.REPO).is_dir()

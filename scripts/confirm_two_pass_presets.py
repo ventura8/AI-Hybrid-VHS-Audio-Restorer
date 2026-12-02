@@ -8,10 +8,10 @@ The candidate is this checkout with `two_pass_candidates` set to PRESET... ([] w
 `--incumbent-repo` (default: the repository's main worktree), checked blob for blob against `--incumbent-rev`
 (default 04cef16, v1.5.0) before it renders anything.
 
-Roots (defaults on the machine that ran v1.5.0's overnight test):
-  --work-root   D:\\ai_restore_work\\v151_confirm  where renders, reports, scene counts and confirm.log go;
-  --night-root  D:\\ai_restore_work\\v150_night    v1.5.0's overnight test: inputs.json, the light copies in src/,
-                                                   the stored v1.5.0 renders in fix/ and new/.
+Roots, under `AI_RESTORE_WORK_ROOT` (default: the repository's artifacts/two_pass_confirm):
+  --work-root   <root>/v151_confirm  where renders, reports, scene counts and confirm.log go;
+  --night-root  <root>/v150_night    v1.5.0's overnight test: inputs.json, the light copies in src/, the stored
+                                     v1.5.0 renders in fix/ and new/.
 
 Steps:
   local  the 18 local tapes (inputs 000-017, the four Tata tapes among them). Scored with validate_restoration
@@ -64,8 +64,8 @@ GRID_REL = Path("scripts") / "tune_grids" / "tata_v4.yaml"
 SUFFIX = "_Auto_Cleaned"
 SCORE_WORKERS = 3
 SOURCES = {"ia": "ia_v10_baseline", "rv2": "rv2_v10_baseline"}
-DEFAULT_WORK = r"D:\ai_restore_work\v151_confirm"
-DEFAULT_NIGHT = r"D:\ai_restore_work\v150_night"
+WORK_ROOT_ENV = "AI_RESTORE_WORK_ROOT"
+WORK_FALLBACK = REPO / "artifacts" / "two_pass_confirm"
 DEFAULT_REV = "04cef16"
 CODE_PATHS = ("modules", "scripts", "restore_audio_hybrid.py", "config.yaml")
 
@@ -96,6 +96,12 @@ class Context:
         print(line, flush=True)
         with open(self.work / "confirm.log", "a", encoding="utf-8") as handle:
             handle.write(line + "\n")
+
+
+def work_root(environ=None):
+    """The folder the work and night roots sit in: `AI_RESTORE_WORK_ROOT`, else artifacts/two_pass_confirm."""
+    value = (os.environ if environ is None else environ).get(WORK_ROOT_ENV, "").strip()
+    return Path(value) if value else WORK_FALLBACK
 
 
 def main_worktree(repo):
@@ -646,8 +652,9 @@ def parse_args(argv=None):
     parser.add_argument("--only", help="one local tape (its inputs.json name)")
     parser.add_argument("--max-clips", type=int, default=0, help="IA / rv2 inputs to take (0 = all); a dry run's sets get their own names")
     parser.add_argument("--no-wait", action="store_true", help="start even while other restorations run")
-    parser.add_argument("--work-root", default=DEFAULT_WORK)
-    parser.add_argument("--night-root", default=DEFAULT_NIGHT)
+    root = work_root()
+    parser.add_argument("--work-root", default=str(root / "v151_confirm"))
+    parser.add_argument("--night-root", default=str(root / "v150_night"))
     parser.add_argument("--incumbent-repo", default=None, help="the incumbent's checkout (default: the main worktree)")
     parser.add_argument("--incumbent-rev", default=DEFAULT_REV)
     parser.add_argument("--python", default=sys.executable)

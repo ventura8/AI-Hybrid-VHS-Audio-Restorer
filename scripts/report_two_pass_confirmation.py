@@ -31,6 +31,8 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from modules.gate_text import GATE_ENTRY as ENTRY
+from modules.gate_text import GATE_LINE as GATE
 from scripts.confirm_presets_tally import rv2_deltas
 
 TATA = ("001_", "008_", "010_", "017_")
@@ -39,9 +41,7 @@ RV2_TIE_DB = 0.01
 TRIP_SETS = (("local", "local_confirm_trips.txt"), ("IA", "ia_confirm_trips.txt"), ("held-out", "heldout_confirm_trips.txt"))
 SUMMARY = re.compile(r"^(\S+)\s+(\S+)\s+trips\s+(\d+) material\s+(\d+) /\s*(\d+)")
 CLIP = re.compile(r"^  (\S.*?)\s{2,}(.*)$")
-GATE = re.compile(r"\[Two-pass\] Incumbent gate: (\S+) \((.*)\)")
 GROUP = re.compile(r"\[Two-pass\] Group \d+ \(\d+ scene\(s\), (\d+) s\): (\S+)")
-ENTRY = re.compile(r"(\S+) (unread|-?[\d.]+)(?: (trips|moved) (\S+)| (tie))?$")
 ESC = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 

@@ -2,7 +2,15 @@
 
 A verdict reads as its name and distance; a candidate that lost the gate also names why: the bound guards it
 trips, the move guards it moves worse than the incumbent, or `tie` when it reads lower inside the tie band.
+The patterns that read those lines back (`scripts/report_two_pass_confirmation.py`) sit here beside the formatter, so
+the two cannot drift: `GATE_LINE` is one incumbent gate's log line, `GATE_ENTRY` one candidate's text in it (a v1.5.0
+log's `trips <n>` count included).
 """
+
+import re
+
+GATE_LINE = re.compile(r"\[Two-pass\] Incumbent gate: (\S+) \((.*)\)")
+GATE_ENTRY = re.compile(r"(\S+) (unread|-?[\d.]+)(?: (trips|moved) (\S+)| (tie))?$")
 
 
 def verdict_text(name, verdict):
