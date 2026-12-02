@@ -43,7 +43,15 @@ def test_whistle_and_wow_off_the_line_tone(tmp_path, seed):
     steady = whine(seed, line)
     assert fields(found(tmp_path, steady, "whistle"), "line_hz") == [(line,)]
     assert not found(tmp_path, steady, "wow")
-    assert fields(found(tmp_path, whine(seed, line, 0.005), "wow"), "severity") == [(pytest.approx(6.5, abs=2.5),)]
+    assert fields(found(tmp_path, whine(seed, line, 0.015), "wow"), "severity") == [(pytest.approx(25.0, abs=10.0),)]
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_a_healthy_linear_track_reads_no_wow(tmp_path, seed):
+    """0.4 % RMS (the SLP figure; 0.55 % peak at 0.6 Hz with 0.1 % at 8 Hz) on a steady line tone."""
+    linear = whine(seed, (15625.0, 15734.0)[seed % 2], 0.0055, flutter=0.001)
+    assert found(tmp_path, linear, "whistle")
+    assert not found(tmp_path, linear, "wow")
 
 
 def test_wow_needs_a_whine_and_a_fast_enough_rate():

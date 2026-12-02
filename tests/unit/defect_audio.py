@@ -110,11 +110,11 @@ def hum(seed, base=50.0, harmonics=8, level=0.01):
     return audio
 
 
-def whine(seed, line=15625.0, depth=0.0, seconds=12.0):
-    """Hiss with a line-rate tone whose speed swings by `depth` at 0.6 Hz."""
+def whine(seed, line=15625.0, depth=0.0, seconds=12.0, flutter=0.0):
+    """Hiss with a line-rate tone whose speed swings by `depth` at 0.6 Hz and by `flutter` at 8 Hz."""
     audio = noise(seed, seconds)
     time = np.arange(len(audio)) / RATE
-    speed = 1.0 + depth * np.sin(2 * np.pi * 0.6 * time)
+    speed = 1.0 + depth * np.sin(2 * np.pi * 0.6 * time) + flutter * np.sin(2 * np.pi * 8.0 * time)
     audio[:, 0] += 0.01 * np.sin(2 * np.pi * line * np.cumsum(speed) / RATE)
     return audio
 

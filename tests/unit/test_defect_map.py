@@ -30,7 +30,7 @@ def test_streaming_matches_one_block_and_keeps_a_boundary_click_once(tmp_path, m
 
 
 def test_streaming_keeps_the_span_kinds(tmp_path, monkeypatch):
-    path = write(tmp_path, whine(4, 15625.0, 0.005))
+    path = write(tmp_path, whine(4, 15625.0, 0.015))
     whole = defect_map.build_defect_map(path, sha="s")
     monkeypatch.setattr(defect_map, "BLOCK_S", 4.0)
     assert _starts(defect_map.build_defect_map(path, sha="s"), "whistle") == _starts(whole, "whistle")
