@@ -247,3 +247,16 @@ def test_rv2_paths_follow_the_root(world, tmp_path):
     ctx.rv2_root = tmp_path
     expected = ("rv2joined", tmp_path / "en", tmp_path / "tune")
     assert (driver.rv2_kind(ctx), driver.rv2_targets(ctx), driver.source_dir(ctx, "rv2joined")) == expected
+
+
+def test_split_halves_render_and_score_their_own_inputs(world, monkeypatch):
+    names = driver.local_names(driver.night_names(_ctx(world)[0]), None)
+    scored = []
+    for split in ("laptop", "desktop"):
+        _machine(monkeypatch, world)
+        ctx, args = _ctx(world, ["--steps", "local", "--split", split])
+        out = world["work"] / split
+        out.mkdir()
+        driver.step_local(ctx, out, [], args)
+        scored.append(json.loads((out / "local_verdict.json").read_text(encoding="utf-8"))["summary"]["of"])
+    assert sum(scored) == len(names)

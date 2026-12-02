@@ -3,6 +3,7 @@
 usage: python -m scripts.confirm_two_pass_presets [PRESET ...] [--steps local,ia,rv2] [--only NAME] [--max-clips N]
            [--no-wait] [--work-root DIR] [--night-root DIR] [--incumbent-repo DIR] [--incumbent-rev REV]
            [--search] [--search-knobs FILE] [--holdout-root DIR] [--rv2-root DIR]
+           [--feature KEY[=VALUE] ...] [--split laptop|desktop]
        python -m scripts.confirm_two_pass_presets scenes OUT_JSON CACHE_DIR LIST_FILE
 
 The candidate is this checkout with `two_pass_candidates` set to PRESET... ([] when none are named); the incumbent is
@@ -33,6 +34,11 @@ two_pass_search_knobs block (and implies --search). Both reach realistic-v2 thro
 folder is tagged <presets or none>_search (or _search-<sha8 of the knobs>), so a search run never shares the
 baseline's folder (scripts/confirm_presets_search.py).
 
+--feature KEY[=VALUE] (repeatable) confirms one two-pass v2 switch: the candidate is the incumbent's config with KEY
+set (bare = true, VALUE read as YAML), an unknown key stops the run, and the folder is tagged feat-<key>-<sha8>; the
+incumbent's renders stay shared. --split laptop|desktop renders one half of every set on each machine
+(scripts/confirm_presets_feature.py).
+
 A one-scene input returns to the single pass byte for byte, so presets cannot change it: ia and rv2 run pass 1 on every
 input (the `scenes` subcommand: two_pass._segmentation on the extraction the app makes) and render the candidate only
 where it reads 2 or more scenes; a one-scene input counts as identical. Each set proves the skip once on one
@@ -56,6 +62,7 @@ from pathlib import Path, PureWindowsPath
 
 import yaml
 
+from scripts import confirm_presets_feature as feature_settings
 from scripts import confirm_presets_search as search_settings
 from scripts.confirm_presets_plumbing import (
     audio_sha,
@@ -117,6 +124,8 @@ class Context:
         self.checked = False
         self.render_failures = []
         self.search = search_settings.from_args(args)
+        self.features = feature_settings.from_args(args)
+        self.split = getattr(args, "split", None)
         self.rv2_root = Path(args.rv2_root) if getattr(args, "rv2_root", None) else None
 
     def log(self, text):
@@ -158,27 +167,28 @@ def wait_idle(ctx, no_wait):
 # ----------------------------------------------------------------------------- configuration and judging
 
 
-def config_text(repo, candidates=None, search=None):
-    """`repo`'s config.yaml, with `two_pass_candidates` set to `candidates` unless None and `search`'s keys set."""
+def config_text(repo, candidates=None, search=None, features=None):
+    """`repo`'s config.yaml, with `two_pass_candidates` set to `candidates` unless None, `search`'s and `features`' keys set."""
     text = (repo / CONFIG_NAME).read_text(encoding="utf-8")
     if candidates is None:
         return text
     text, count = re.subn(r"^two_pass_candidates:.*$", f"two_pass_candidates: {json.dumps(candidates)}", text, flags=re.M)
     if count != 1:
         raise SystemExit(f"{repo / 'config.yaml'} has no two_pass_candidates line")
-    return search_settings.apply(text, search or search_settings.Search(), repo / CONFIG_NAME)
+    text = search_settings.apply(text, search or search_settings.Search(), repo / CONFIG_NAME)
+    return feature_settings.apply(text, features or feature_settings.Features(), repo / CONFIG_NAME)
 
 
 def candidate_config(ctx, presets):
-    """The candidate checkout's config with `presets` and the run's search settings."""
-    return config_text(ctx.candidate, presets, ctx.search)
+    """The candidate checkout's config with `presets`, the run's search settings and its features."""
+    return config_text(ctx.candidate, presets, ctx.search, ctx.features)
 
 
 def grid_file(ctx, out, label, candidates):
     """tata_v4 with one auto-mode variant: `candidates` None renders the incumbent (no override)."""
     grid = yaml.safe_load((ctx.candidate / GRID_REL).read_text(encoding="utf-8"))
     grid["engines"] = {"auto": {"process_mode": "auto", "suffix": SUFFIX}}
-    variant = {} if candidates is None else {"two_pass_candidates": candidates, **ctx.search.overrides()}
+    variant = {} if candidates is None else {"two_pass_candidates": candidates, **ctx.search.overrides(), **ctx.features.overrides()}
     grid["variants"] = {"auto": {label: variant}}
     path = out / f"grid_{label}.yaml"
     path.write_text(yaml.safe_dump(grid, sort_keys=False, allow_unicode=True), encoding="utf-8")
@@ -363,7 +373,7 @@ def ensure_incumbents(ctx, names):
 
 
 def step_local(ctx, out, presets, args):
-    names = local_names(night_names(ctx), args.only)
+    names = feature_settings.half(local_names(night_names(ctx), args.only), ctx.split)
     ensure_incumbents(ctx, names)
     tag = key_tag(proof_key(ctx, presets))
     cand, scores = out / f"cand_{tag}", out / f"scores_{tag}"
@@ -430,6 +440,7 @@ def split_by_scenes(ctx, kind, manifest, out):
     cmd = [ctx.python, "-m", "scripts.confirm_two_pass_presets", SCENES, record, ctx.work / f"scenes_{kind}", listing]
     run(ctx, cmd, ctx.candidate, out / f"{kind}_scenes.log")
     multi, single = split_rows(manifest[EXCERPTS], json.loads(record.read_text(encoding="utf-8")))
+    multi = feature_settings.half(multi, ctx.split, lambda row: Path(row[EXCERPT]).stem)
     ctx.log(
         f"{kind}: {len(multi)} of {len(manifest['excerpts'])} inputs read 2+ scenes; {len(single)} one-scene inputs skipped (identical)"
     )
@@ -684,12 +695,27 @@ def parse_args(argv=None):
     parser.add_argument("--search-knobs", default=None, help="YAML file replacing two_pass_search_knobs (implies --search)")
     parser.add_argument("--rv2-root", default=None, help="run the rv2 step on a joined set (scripts/make_realistic_joined_v2.py)")
     parser.add_argument("--holdout-root", default=str(root / "v151_holdout"), help="the held-out set (inputs.json, src/, incumbent/)")
+    parser.add_argument(
+        "--feature", action="append", default=[], metavar="KEY[=VALUE]", help="set a config key in the candidate (repeatable)"
+    )
+    parser.add_argument("--split", choices=feature_settings.SPLITS, default=None, help="render this machine's half of every set")
     return parser.parse_args(argv)
 
 
 def out_folder(work, presets, dry, search_tag=""):
     tag = "_".join([*presets, search_tag] if presets else ["none", search_tag]).strip("_")
     return tag, Path(work) / (f"{tag}_dry" if dry else tag)
+
+
+def log_start(ctx, presets, out):
+    """The run's first log line: what the candidate sets, which half it renders and where it writes."""
+    features = ctx.features.overrides() or "none"
+    ctx.log(f"presets {presets} search {ctx.search.tag() or 'off'} features {features} split {ctx.split or 'none'} -> {out}")
+
+
+def settings_tag(ctx):
+    """The run folder's suffix past the presets: the search's tag and the features' tag, joined by '_'."""
+    return "_".join(filter(None, (ctx.search.tag(), ctx.features.tag())))
 
 
 def _holdout():
@@ -705,9 +731,9 @@ def main(argv=None):
         return
     args = parse_args(argv)
     ctx = Context(args)
-    tag, out = out_folder(ctx.work, args.presets, bool(args.only or args.max_clips), ctx.search.tag())
+    tag, out = out_folder(ctx.work, args.presets, bool(args.only or args.max_clips), settings_tag(ctx))
     out.mkdir(parents=True, exist_ok=True)
-    ctx.log(f"presets {args.presets} search {ctx.search.tag() or 'off'} -> {out}")
+    log_start(ctx, args.presets, out)
     wait_idle(ctx, args.no_wait)
     run_steps(ctx, out, tag, args)
     ctx.log("done")

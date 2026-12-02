@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 from scripts import confirm_two_pass_presets as driver
+from scripts.confirm_presets_feature import half
 from scripts.confirm_presets_plumbing import pool, write_summary
 from scripts.confirm_presets_tally import key_tag
 
@@ -25,7 +26,7 @@ def holdout_names(root, only=None, max_clips=0):
 
 def step_holdout(ctx, out, presets, args):
     root = Path(args.holdout_root)
-    names = holdout_names(root, args.only, args.max_clips)
+    names = half(holdout_names(root, args.only, args.max_clips), getattr(ctx, "split", None))
     tag = key_tag(driver.proof_key(ctx, presets))
     cand, scores = out / f"heldout_cand_{tag}", out / f"heldout_scores_{tag}"
     driver.render_folder(ctx, cand, ctx.candidate, driver.candidate_config(ctx, presets), names, src=root / "src")
