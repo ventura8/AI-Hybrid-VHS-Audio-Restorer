@@ -1296,6 +1296,53 @@ two_pass_presets:
     engine: cathar
     overrides:
       cathar_suppress_noise_bias: 6.0
+# The per-group strength search (modules/two_pass_search.py): after its
+# engine render, each group of at least two_pass_preset_min_s walks its
+# engine's knobs below from the shipped values, one grid step milder or
+# stronger at a time, each step a preset child (the best overrides so far plus
+# the step). A step is kept only when the ear's gate prefers it over the best
+# so far and it passes every bound guard and moves no move guard past its
+# max_move against the incumbent (the single pass), so the search cannot
+# creep. A knob keeps stepping while it wins and stops on its first non-win;
+# passes repeat until one accepts nothing. The best found joins the group's
+# gate as search_<engine>. Off (the default): nothing renders and every output
+# keeps its bytes, until the AI ear confirms it.
+two_pass_search: false
+# The search's knobs per engine, in order (cheap first), each a key and its
+# grid. The grids come from the tuning history
+# (.agents/skills/output-quality-harness/SKILL.md):
+# - pause_floor_fill_db 12-30: the shipped 18, the APL v10 plateau's 24 (IA
+#   13 of 235 alone), one rung either side;
+# - pause_floor_hf_cut_db 6-24: the shipped 12 (an audibility tie with 18 on
+#   every Tata tape), the v10 plateau's 18 (IA 9 of the 39 alone);
+# - linear_air_gain_db 0 / 1: the v10 plateau's no air shelf, the shipped 1;
+# - apl_suppress_noise_bias 1-4: the v10 loop's bias ladder (plateau 2), a
+#   neural rerun per step, so last;
+# - cathar_pause_floor_fill_db 18-30: APL's shared 18, the cathar v10
+#   plateau's shipped 24, one rung past it;
+# - cathar_suppress_noise_bias 1-6: the v10 plateau's shipped 1.5, 2.5, the 4
+#   that took Tele7abc's hiss under speech from 3.57 to 0.63 dB over its
+#   threshold, and 6 past it;
+# - cathar_alpha 1.0-1.5: shipped 1.0, 1.25 (brought back the quantile
+#   print's lost removal), the v9 final's 1.5 (alone 29 of 57 IA trips),
+#   re-running the cathar denoise step, so last.
+two_pass_search_knobs:
+  auto_pure_linear:
+    - key: pause_floor_fill_db
+      grid: [12.0, 18.0, 24.0, 30.0]
+    - key: pause_floor_hf_cut_db
+      grid: [6.0, 12.0, 18.0, 24.0]
+    - key: linear_air_gain_db
+      grid: [0.0, 1.0]
+    - key: apl_suppress_noise_bias
+      grid: [1.0, 1.5, 2.0, 3.0, 4.0]
+  cathar:
+    - key: cathar_pause_floor_fill_db
+      grid: [18.0, 24.0, 30.0]
+    - key: cathar_suppress_noise_bias
+      grid: [1.0, 1.5, 2.5, 4.0, 6.0]
+    - key: cathar_alpha
+      grid: [1.0, 1.25, 1.5]
 # The calibrated listener the app's own ear judges for: "user" plays the loud
 # frames at their measured level plus 4 dB (86.8 dB SPL), as the harness does
 # with AI_RESTORE_LISTENER. Empty: the unmeasured 75 dB SPL.

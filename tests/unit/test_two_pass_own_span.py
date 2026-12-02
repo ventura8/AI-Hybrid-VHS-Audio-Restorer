@@ -72,7 +72,7 @@ def test_a_short_group_falls_back_to_its_cluster_with_context_around_its_own_sce
     original = _wav(tmp_path / "o.wav", clean)
     incumbent = two_pass.Incumbent(_wav(tmp_path / "inc.wav", clean), {"mode": "x"})
     group = two_pass.Group((0, "speech", False, False), [_scene(5 * RATE, 9 * RATE)])
-    assert two_pass._judged_with_cluster(group, RATE)
+    assert two_pass.judged_with_cluster(group, RATE)
     folder = tmp_path / "g"
     folder.mkdir()
     group.source = two_pass.write_group_source(original, group, folder, RATE)

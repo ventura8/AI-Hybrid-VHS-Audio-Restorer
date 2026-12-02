@@ -64,6 +64,8 @@ NON_RENDER_KEYS = (
     "two_pass_judge_own_span",
     "separator_cache_enable",
     "two_pass_concurrent_cathar",
+    "two_pass_search",
+    "two_pass_search_knobs",
 )
 
 

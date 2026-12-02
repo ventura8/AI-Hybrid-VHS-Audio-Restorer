@@ -44,7 +44,7 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from . import config as cfg
-from . import two_pass_cluster, two_pass_concurrency, vhs_analysis, vhs_segments
+from . import two_pass_cluster, two_pass_concurrency, two_pass_search, vhs_analysis, vhs_segments
 from .gate_text import gate_text, verdict_text
 from .log_context import log_prefix
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
@@ -74,6 +74,7 @@ class Group:
     events: list = field(default_factory=list)
     source: Path = None
     pending: bool = False
+    number: int = 0
 
     def seconds(self, rate):
         """The group's scene time (padding excluded)."""
@@ -564,6 +565,7 @@ def _prepare_group(index, group, where):
     `where` is `(original, folder, rate, pad, tape, events)`."""
     original, folder, rate, pad, tape, events = where
     group_dir = fresh_dir(folder / f"group_{index:02d}", _group_stamp(group, pad, tape, events))
+    group.number = index + 1
     source = write_group_source(original, group, group_dir, pad)
     if cfg.TWO_PASS_REPAIR_EVENTS:
         group.events = group_events(events, group, rate)
@@ -634,13 +636,14 @@ def _decide_and_gate(mode, group, source, folder, rate, tape):
         return False
     if incumbent is not None:
         add_presets(group, source, folder, rate)
-        group.source, group.pending = source, _judged_with_cluster(group, rate)
+        two_pass_search.add_search(group, source, folder, rate, incumbent)
+        group.source, group.pending = source, judged_with_cluster(group, rate)
         if not group.pending:
             gate(group, source, folder, incumbent, rate)
     return True
 
 
-def _judged_with_cluster(group, rate):
+def judged_with_cluster(group, rate):
     """Whether the group waits for its cluster's gate: `two_pass_cluster_gate` or `two_pass_judge_own_span` on (the
     latter falls back to its cluster, then to padding) and its own time under the ear's window."""
     return (cfg.TWO_PASS_CLUSTER_GATE or cfg.TWO_PASS_JUDGE_OWN_SPAN) and two_pass_cluster.is_short(group, rate)
@@ -671,14 +674,18 @@ def preset_judged_seconds(group, rate):
 
 def _presets_wanted(group, rate):
     """Whether the group's presets can be rendered and judged: some enabled, an interpreter, a span the ear reads."""
-    if not cfg.TWO_PASS_CANDIDATES:
-        return False
+    return bool(cfg.TWO_PASS_CANDIDATES) and children_judgeable(group, rate, ("Setting presets", "Presets"))
+
+
+def children_judgeable(group, rate, labels):
+    """Whether child renders of the group can run and be judged: an interpreter, a span the ear reads; `labels` name
+    them in the two skip messages."""
     if getattr(sys, "frozen", False):
-        log_msg("    [Two-pass] Setting presets need a Python interpreter; skipped in this build.")
+        log_msg(f"    [Two-pass] {labels[0]} need a Python interpreter; skipped in this build.")
         return False
     seconds = preset_judged_seconds(group, rate)
     if seconds < cfg.TWO_PASS_PRESET_MIN_S:
-        log_msg(f"    [Two-pass] Presets skipped: the group's judged span ({seconds:.1f} s) is under {cfg.TWO_PASS_PRESET_MIN_S:g} s.")
+        log_msg(f"    [Two-pass] {labels[1]} skipped: the group's judged span ({seconds:.1f} s) is under {cfg.TWO_PASS_PRESET_MIN_S:g} s.")
         return False
     return True
 
@@ -730,12 +737,12 @@ def _preset_or_reuse(group, where, name, preset, seen):
         group.renders[name], group.strategies[name] = group.renders[seen[key]], group.strategies[engine]
         log_msg(f"    [Two-pass] Preset {name}: the same render inputs as {seen[key]}; its render is reused.")
         return
-    _render_preset(group, source, folder, name, preset)
+    render_preset(group, source, folder, name, preset)
     if name in group.renders:
         seen[key] = name
 
 
-def _render_preset(group, source, folder, name, preset):
+def render_preset(group, source, folder, name, preset):
     """One preset's render into `group.renders[name]`; any failure, preparation included, logs a WARNING and adds
     nothing."""
     from . import memory_guard
@@ -841,7 +848,7 @@ def gate(group, source, folder, incumbent, rate):
     from .ear import judge
 
     span = cut_incumbent(incumbent.path, group, folder / "incumbent.wav", rate)
-    judged_source, judged = _judged_files(group, source, {INCUMBENT: span, **group.renders}, folder, rate)
+    judged_source, judged = judged_files(group, source, {INCUMBENT: span, **group.renders}, folder, rate)
     held = judge.judge(judged_source, judged[INCUMBENT])
     verdicts = {engine: judge.judge(judged_source, judged[engine]) for engine in group.renders}
     choice = judge.prefer_over(held, verdicts)
@@ -850,7 +857,7 @@ def gate(group, source, folder, incumbent, rate):
     return apply_choice(group, choice, span, incumbent)
 
 
-def _judged_files(group, source, files, folder, rate):
+def judged_files(group, source, files, folder, rate):
     """`(source, {name: path})` the ear reads: trimmed to the group's own span with `two_pass_judge_own_span` (only
     a group of at least the ear's window reaches here then; a shorter one is judged with its cluster), else as given.
     Only the decision moves: the level gain and the stitch read the untrimmed files."""

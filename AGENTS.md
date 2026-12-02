@@ -108,6 +108,15 @@ alignment:
   `two_pass_candidates` (empty) lets each group also render named setting
   presets (`two_pass_presets`) in a child process with an overlay config, for
   the gate to weigh; the shipped presets stay off until the ear confirms them.
+  `two_pass_search` (false, off until the ear confirms it) searches each
+  group's own strength instead: from the shipped values it steps the knobs of
+  `two_pass_search_knobs` one grid rung at a time, each step a preset child,
+  and keeps a step only when the gate prefers it over the best so far while
+  every bound and move guard holds against the incumbent, so it cannot creep;
+  its best joins the gate as `search_<engine>` (`modules/two_pass_search.py`).
+  On 2026-12-02 the strongest preset (apl_v10) won 2 of 23 groups, the rest
+  blocked by `hiss_prog_kept_soft_db` (12), `balance_top_db` (10) and
+  `hiss_pump_db` (6) moves: a fixed menu is too coarse per section.
   `two_pass_engine_candidate` (true, v1.5.0's bytes; false, off until the ear
   confirms it, lets the incumbent span stand for the tape engine's group
   render). `two_pass_judge_own_span` (false, off until the ear confirms it)
