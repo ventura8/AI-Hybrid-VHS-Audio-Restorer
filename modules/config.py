@@ -842,6 +842,12 @@ _BOOL_CONFIG_FIELDS = (
     # burst runs decrackle inside its range, a dropout inpaints inside its range. Off until the AI ear confirms it, so
     # every output keeps its bytes.
     ("two_pass_repair_events", False),
+    # The incumbent gate on a cluster's groups together (modules/two_pass_cluster.py); off until the ear confirms it.
+    ("two_pass_cluster_gate", False),
+    # Judge a group on its own pieces with the padding trimmed; off until the ear confirms it.
+    ("two_pass_judge_own_span", False),
+    # Render the tape's own engine on a group as a gate candidate; off lets the incumbent span stand for it.
+    ("two_pass_engine_candidate", True),
 )
 
 

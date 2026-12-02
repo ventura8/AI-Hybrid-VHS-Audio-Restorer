@@ -22,6 +22,7 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from . import config as cfg
+from .gate_text import gate_text, verdict_text
 from .utils import log_msg
 
 MIN_JUDGED_S = 15.0  # judge.WINDOW_S: the ear's window, kept here so the import stays lazy
@@ -161,15 +162,10 @@ def judge_cluster(members, spans, original, incumbent_wav, rate):
     return choice
 
 
-def _text(name, verdict):
-    distance = "unread" if verdict.distance is None else f"{verdict.distance:.2f}"
-    return f"{name} {distance}" + (f" trips {len(verdict.trips)}" if verdict.trips else "")
-
-
 def _log(members, rate, choice, held, verdicts):
     seconds = sum(member.seconds(rate) for member in members)
-    texts = ", ".join(_text(name, verdict) for name, verdict in verdicts.items())
-    log_msg(f"    [Two-pass] Cluster gate ({len(members)} group(s), {seconds:.0f} s): {choice} ({_text(INCUMBENT, held)}, {texts})")
+    texts = ", ".join(gate_text(name, verdict, held, choice) for name, verdict in verdicts.items())
+    log_msg(f"    [Two-pass] Cluster gate ({len(members)} group(s), {seconds:.0f} s): {choice} ({verdict_text(INCUMBENT, held)}, {texts})")
 
 
 def own_files(group, source, files, folder, rate):

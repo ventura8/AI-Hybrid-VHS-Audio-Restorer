@@ -113,34 +113,6 @@ def test_ear_pick_renders_both_engines_and_asks_the_judge(tmp_path, monkeypatch)
     assert set(group.renders) == {"auto_pure_linear", "cathar"}
 
 
-def test_verdict_text_names_an_unread_verdict_and_its_trips():
-    from modules.ear import judge
-
-    assert "unread" in two_pass._verdict_text("x", judge.Verdict())
-    assert "trips 1" in two_pass._verdict_text("x", judge.Verdict({}, ["g"], 1.0))
-
-
-_PUMP, _SOFT = "hiss_pump_db.output.median", "hiss_prog_kept_soft_db.output.median"
-
-
-@pytest.mark.parametrize(
-    ("readings", "trips", "distance", "choice", "expected"),
-    [
-        ({}, [_PUMP, "g.output.tail"], 1.0, "incumbent", "c 1.00 trips hiss_pump_db,g"),
-        ({_PUMP: 9.0, _SOFT: -20.0}, [], 2.0, "incumbent", "c 2.00 moved hiss_pump_db,hiss_prog_kept_soft_db"),
-        ({_PUMP: 1.0, _SOFT: -10.0}, [], 4.5, "incumbent", "c 4.50 tie"),
-        ({_PUMP: 1.0, _SOFT: -10.0}, [], 6.0, "incumbent", "c 6.00"),
-        ({_PUMP: 1.0, _SOFT: -10.0}, [], 4.5, "c", "c 4.50"),
-        ({}, [], None, "incumbent", "c unread"),
-    ],
-)
-def test_gate_text_names_why_a_candidate_lost(readings, trips, distance, choice, expected):
-    from modules.ear import judge
-
-    held = judge.Verdict({_PUMP: 1.0, _SOFT: -10.0}, [], 5.0, 1.0)
-    assert two_pass._gate_text("c", judge.Verdict(readings, trips, distance, 1.0), held, choice) == expected
-
-
 def test_decide_takes_the_ear_pick_on_a_long_enough_group(tmp_path, monkeypatch):
     group = two_pass.Group((0, "speech", False, False), [_scene(0, 60 * RATE)])
     monkeypatch.setattr(two_pass, "_scan", lambda _s, engine: {"mode": "auto_pure_linear" if engine == "auto" else engine})

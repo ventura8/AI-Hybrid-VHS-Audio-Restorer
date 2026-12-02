@@ -79,6 +79,25 @@ READ_SITES = {
     "dtw_resolution": ("DTW_RESOLUTION", {"sync.py:*"}),
     "sync_dtw_enable": ("SYNC_DTW_ENABLE", {"sync.py:*"}),
     "apl_music_bg_floor_db": ("APL_MUSIC_BG_FLOOR_DB", {"apl_stems.py:_background_pass"}),
+    # Two-pass reads its settings only in its own modules, around the renders, never inside one.
+    "two_pass_enable": ("TWO_PASS_ENABLE", {"two_pass.py:*"}),
+    "two_pass_engine_per_scene": ("TWO_PASS_ENGINE_PER_SCENE", {"two_pass.py:*"}),
+    "two_pass_engine_ear_pick": ("TWO_PASS_ENGINE_EAR_PICK", {"two_pass.py:*"}),
+    "two_pass_rule_damage_cathar": ("TWO_PASS_RULE_DAMAGE_CATHAR", {"two_pass.py:*"}),
+    "two_pass_repair_events": ("TWO_PASS_REPAIR_EVENTS", {"two_pass.py:*"}),
+    "two_pass_hop_ms": ("TWO_PASS_HOP_MS", {"two_pass.py:*"}),
+    "two_pass_event_max_s": ("TWO_PASS_EVENT_MAX_S", {"two_pass.py:*"}),
+    "two_pass_pad_s": ("TWO_PASS_PAD_S", {"two_pass.py:*"}),
+    "two_pass_crossfade_s": ("TWO_PASS_CROSSFADE_S", {"two_pass.py:*"}),
+    "two_pass_seam_fade": ("TWO_PASS_SEAM_FADE", {"two_pass.py:*"}),
+    "two_pass_ear_pick_min_s": ("TWO_PASS_EAR_PICK_MIN_S", {"two_pass.py:*"}),
+    "two_pass_preset_min_s": ("TWO_PASS_PRESET_MIN_S", {"two_pass.py:*"}),
+    # preset_render.py names the module two_pass_presets, the same token as the key; it reads no setting.
+    "two_pass_presets": ("TWO_PASS_PRESETS", {"two_pass.py:*", "preset_render.py:main"}),
+    "two_pass_cluster_gate": ("TWO_PASS_CLUSTER_GATE", {"two_pass.py:*"}),
+    "two_pass_judge_own_span": ("TWO_PASS_JUDGE_OWN_SPAN", {"two_pass.py:*", "two_pass_cluster.py:*"}),
+    "two_pass_engine_candidate": ("TWO_PASS_ENGINE_CANDIDATE", {"two_pass.py:*"}),
+    "two_pass_candidates": ("TWO_PASS_CANDIDATES", {"two_pass.py:*"}),
 }
 
 # processing and cathar's mode run the post-cache stages; the two post-neural hiss stages import the

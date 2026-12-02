@@ -44,6 +44,7 @@ from scipy.signal import resample_poly
 
 from . import config as cfg
 from . import two_pass_cluster, vhs_analysis, vhs_segments
+from .gate_text import gate_text, verdict_text
 from .utils import log_msg
 
 APL, CATHAR, AUTO = "auto_pure_linear", "cathar", "auto"
@@ -200,7 +201,7 @@ def _ear_pick(group, source, folder, default):
         verdicts[engine] = judge.judge(source, group.renders[engine])
     choice = judge.prefer(verdicts, default)
     _warn_unread(verdicts, default)
-    log_msg(f"    [Two-pass] Ear pick: {choice} (rule {default}; " + ", ".join(_verdict_text(e, v) for e, v in verdicts.items()) + ")")
+    log_msg(f"    [Two-pass] Ear pick: {choice} (rule {default}; " + ", ".join(verdict_text(e, v) for e, v in verdicts.items()) + ")")
     return choice
 
 
@@ -208,35 +209,6 @@ def _warn_unread(verdicts, default):
     """A WARNING when the ear read no render, so a pick that did nothing is not silent."""
     if all(verdict.distance is None for verdict in verdicts.values()):
         log_msg(f"    [Two-pass] WARNING: the ear read neither render; keeping the rule's {default}.", level="WARNING")
-
-
-def _verdict_text(engine, verdict):
-    distance = "unread" if verdict.distance is None else f"{verdict.distance:.2f}"
-    return f"{engine} {distance}" + (f" trips {len(verdict.trips)}" if verdict.trips else "")
-
-
-def _reading_names(keys):
-    """The reading names of `keys` (`hiss_pump_db.output.median` -> `hiss_pump_db`), comma-joined."""
-    return ",".join(key.split(".", 1)[0] for key in keys)
-
-
-def _gate_text(engine, verdict, held, choice):
-    """A gate candidate's distance and why it lost: the bound guards it trips, the move guards it moves worse than the
-    incumbent `held`, or `tie` when it reads lower but inside the tie band. Nothing for the pick or an unread render."""
-    distance = "unread" if verdict.distance is None else f"{verdict.distance:.2f}"
-    return f"{engine} {distance}" + ("" if engine == choice or verdict.distance is None else _gate_reason(verdict, held))
-
-
-def _gate_reason(verdict, held):
-    """The reason text of a read candidate that lost the gate to `held` (empty when it simply read higher)."""
-    from .ear import judge
-
-    if verdict.trips:
-        return f" trips {_reading_names(verdict.trips)}"
-    moved = judge.moved_worse(held, verdict)
-    if moved:
-        return f" moved {_reading_names(moved)}"
-    return " tie" if held.distance is not None and verdict.distance < held.distance else ""
 
 
 def _decide(mode, group, source, folder, rate, tape_engine=None, skip_own=False):
@@ -548,7 +520,19 @@ def _json_default(value):
 # Settings that cannot change a render: a resume after toggling them keeps its renders.
 # The preset table and its candidates: a preset's render lives in its own folder, stamped by its overrides
 # (`_preset_stamp`), so enabling one keeps the group's engine renders.
-NON_RENDER_KEYS = ("debug_logging", "batch_jobs", "extensions", "two_pass_candidates", "two_pass_presets", "two_pass_seam_fade")
+# The gate's switches change which renders exist or how the gate judges them, never a render's content.
+NON_RENDER_KEYS = (
+    "debug_logging",
+    "batch_jobs",
+    "extensions",
+    "two_pass_candidates",
+    "two_pass_presets",
+    "two_pass_seam_fade",
+    "two_pass_preset_min_s",
+    "two_pass_cluster_gate",
+    "two_pass_engine_candidate",
+    "two_pass_judge_own_span",
+)
 
 
 def config_digest():
@@ -659,10 +643,10 @@ def _preset_stamp(name, preset, strategy):
 
 
 def preset_judged_seconds(group, rate):
-    """The span the ear judges a group's renders on: its padded pieces (the group file), in seconds at `rate`.
+    """The length of the group file, its padded pieces, in seconds at `rate`: what the preset length check counts.
 
-    The one place the preset length check reads, so a judge that joins a group with its cluster-mates can count the
-    cluster's total here.
+    The per-group gate judges this padded file. The cluster gate (`two_pass_cluster_gate`) and the own-span judge
+    (`two_pass_judge_own_span`) judge other spans and do not use this count yet.
     """
     return sum(hi - lo for lo, hi, _offset in group.pieces) / float(rate)
 
@@ -796,8 +780,8 @@ def gate(group, source, folder, incumbent, rate):
     held = judge.judge(judged_source, judged[INCUMBENT])
     verdicts = {engine: judge.judge(judged_source, judged[engine]) for engine in group.renders}
     choice = judge.prefer_over(held, verdicts)
-    texts = ", ".join(_gate_text(engine, verdict, held, choice) for engine, verdict in verdicts.items())
-    log_msg(f"    [Two-pass] Incumbent gate: {choice} ({_verdict_text(INCUMBENT, held)}, {texts})")
+    texts = ", ".join(gate_text(engine, verdict, held, choice) for engine, verdict in verdicts.items())
+    log_msg(f"    [Two-pass] Incumbent gate: {choice} ({verdict_text(INCUMBENT, held)}, {texts})")
     return apply_choice(group, choice, span, incumbent)
 
 

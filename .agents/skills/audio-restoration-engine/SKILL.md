@@ -1340,8 +1340,8 @@ audio alignment, or FFmpeg multiplexing.
    unstitched.
 1. Short groups (`two_pass_cluster_gate`, off until the ear confirms it;
    on 15 s IA clips the candidates equalled the incumbent): a group under
-   15 s of its own waits; the short groups of one noise cluster are then judged as one
-   joined span per candidate (a member without the render lends its
+   15 s of its own waits; the short groups of one noise cluster are then
+   judged as one joined span per candidate (a member without the render lends its
    incumbent span), padded with the incumbent's render of the neighbouring
    tape to 15 s when still shorter (judging only, never stitched). The
    choice applies to each member that rendered it, at its own level gain;
@@ -1403,9 +1403,11 @@ Known gaps:
 - Setting presets (`two_pass_candidates`, `two_pass_presets`,
   `modules/two_pass_presets.py`) render each group in a child process with an
   overlay `config.yaml`, one at a time, so the gate also weighs named
-  settings; `apl_v10`, `cathar_final` and `cathar_bias4` ship defined but off
-  until the ear confirms them (`docs/configuration.md`, "Two-Pass
-  Restoration").
+  settings; eight presets ship defined but off until the ear confirms them
+  (`docs/configuration.md`, "Two-Pass Restoration"). A group whose file is
+  shorter than `two_pass_preset_min_s` (15 s) renders no preset: the ear
+  cannot judge a span that short, so the render could never be chosen. It is
+  the one skip two-pass keeps; no time budget skips a candidate.
 
 The first end-to-end run was Tele7abc + Gaudeamus5 joined, 120 s. The ear
 picked cathar for the speech group and APL for the choir.

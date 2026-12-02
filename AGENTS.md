@@ -104,18 +104,22 @@ alignment:
   `modules/two_pass_cluster.py`; 95
   of 106 such groups tied or went unread alone in the v1.5.0 logs). A
   one-scene tape keeps the single pass byte for byte.
-  `two_pass_candidates` (empty) lets each group also render named
-  setting presets (`two_pass_presets`) in a child process with an overlay
-  config, for the gate to weigh; the shipped presets stay off until the ear
-  confirms them. A mono source is written as dual-mono stereo, panned
-  before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
-  Restoration". Two-pass never caps or skips candidates to save time: no
-  time budget, no CPU-only skipping (the user, 2026-12-02: "we dont want
-  this two_pass_max_cost. we want to offer best audio vhs restoration"). A
-  speed change is allowed only when it leaves the output unchanged
-  (caching, reuse, skipping a render proven identical). The
-  `two_pass_preset_min_s` skip stays: the ear cannot judge a span under
-  15 s, so that render could never be chosen.
+  `two_pass_candidates` (empty) lets each group also render named setting
+  presets (`two_pass_presets`) in a child process with an overlay config, for
+  the gate to weigh; the shipped presets stay off until the ear confirms them.
+  `two_pass_engine_candidate` (true, v1.5.0's bytes; false, off until the ear
+  confirms it, lets the incumbent span stand for the tape engine's group
+  render). `two_pass_judge_own_span` (false, off until the ear confirms it)
+  judges a group on its own pieces, padding trimmed. `two_pass_seam_fade`
+  (`linear`; `adaptive`, off until the ear confirms it) shapes the crossfade at
+  each seam. A mono source is written as dual-mono stereo, panned before
+  loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
+  Restoration". Two-pass never caps or skips candidates to save time: no time
+  budget, no CPU-only skipping (the user, 2026-12-02: "we dont want this
+  two_pass_max_cost. we want to offer best audio vhs restoration"). A speed
+  change is allowed only when it leaves the output unchanged (caching, reuse,
+  skipping a render proven identical). The `two_pass_preset_min_s` skip stays:
+  the ear cannot judge a span under 15 s, so that render could never be chosen.
 
 ______________________________________________________________________
 

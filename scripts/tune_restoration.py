@@ -279,6 +279,7 @@ def known_config_fields():
     fields["batch_jobs"] = (int, 1, config_mod._batch_jobs.MAX_JOBS)
     # A list of preset names from the preset table (modules/two_pass_presets.py), each checked as a choice.
     fields["two_pass_candidates"] = (set(config_mod.TWO_PASS_PRESETS), None, None)
+    fields["two_pass_seam_fade"] = ({"linear", "adaptive"}, None, None)
     return fields
 
 

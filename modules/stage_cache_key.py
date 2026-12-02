@@ -121,6 +121,26 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "sync_dtw_enable",
         # The stem path's background pass, which never enters the cached stages.
         "apl_music_bg_floor_db",
+        # Two-pass (modules/two_pass.py, two_pass_cluster.py) decides which renders exist, from which input, and how
+        # they are judged and stitched; what reaches a render is its input WAV and strategy, both in the key, so
+        # the preset children of one group share neural outputs whatever these settings are.
+        "two_pass_enable",
+        "two_pass_engine_per_scene",
+        "two_pass_engine_ear_pick",
+        "two_pass_rule_damage_cathar",
+        "two_pass_repair_events",
+        "two_pass_hop_ms",
+        "two_pass_event_max_s",
+        "two_pass_pad_s",
+        "two_pass_crossfade_s",
+        "two_pass_seam_fade",
+        "two_pass_ear_pick_min_s",
+        "two_pass_preset_min_s",
+        "two_pass_presets",
+        "two_pass_cluster_gate",
+        "two_pass_judge_own_span",
+        "two_pass_engine_candidate",
+        "two_pass_candidates",
     }
 )
 
