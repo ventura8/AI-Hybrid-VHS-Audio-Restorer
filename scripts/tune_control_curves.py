@@ -32,13 +32,14 @@ A tape the two-pass gate keeps as one scene, or whose rows never reach a cell, r
 samples: the loop's inert hash sets those moves aside unscored.
 
     python -m scripts.tune_control_curves [--engine apl|cathar] [--tapes tata.json] [--corpus ia_heldout.json]
-        [--out experiments/control_curves] [--rounds 200] [--apply-to config.yaml]
+        [--out experiments/control_curves] [--rounds 200] [--max-hours 10] [--apply-to config.yaml]
 """
 
 import argparse
 import json
 import re
 import sys
+import time
 from importlib import import_module
 from pathlib import Path
 
@@ -209,6 +210,7 @@ def _parse_args(argv):
     parser.add_argument("--jitter-floors", type=Path, default=_existing(loop.judging.DEFAULT_JITTER_FLOORS))
     parser.add_argument("--stage-cache", type=Path, default=DEFAULT_OUT / "stage_cache", help="the neural-stage cache's folder")
     parser.add_argument("--stage-cache-gb", type=float, default=None)
+    parser.add_argument("--max-hours", type=float, default=None, help="start no round after this many hours (resume later)")
     parser.add_argument("--apply-to", type=Path, default=None, help="a config.yaml whose two_pass_control_table line the result sets")
     args = parser.parse_args(argv)
     args.families = tuple(args.families.split(","))
@@ -262,12 +264,25 @@ def main(argv=None):
     if not (out_dir / loop.LOG_MD).exists():
         (out_dir / loop.LOG_MD).write_text(f"# control curves {args.engine}\n\ntapes: {', '.join(tapes)}\n\n", encoding="utf-8")
     number = state.get("number", 0) + 1
-    while number <= args.rounds and not plateaued(state):
+    deadline = budget_deadline(time.monotonic(), args.max_hours)
+    while number <= args.rounds and not plateaued(state) and time.monotonic() < deadline:
         run_cell_round(args, tapes, out_dir, state, number)
         number += 1
     line = write_table(out_dir, state["incumbent"], args.apply_to)
-    print(f"{'plateau' if plateaued(state) else 'round cap'}: two_pass_control_table: {json.dumps(line)}", flush=True)
+    print(f"{stop_reason(state, number, args.rounds)}: two_pass_control_table: {json.dumps(line)}", flush=True)
     return 0
+
+
+def budget_deadline(started, max_hours):
+    """The monotonic time after which no new round starts; infinite without a budget. A round under way finishes."""
+    return float("inf") if max_hours is None else started + max_hours * 3600.0
+
+
+def stop_reason(state, number, rounds):
+    """Why the run stopped: the plateau, the round cap or the time budget (resume with the same command)."""
+    if plateaued(state):
+        return "plateau"
+    return "round cap" if number > rounds else "time budget spent, resume with the same command"
 
 
 if __name__ == "__main__":

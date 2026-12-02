@@ -1,6 +1,7 @@
 """The control-curve table's search (`scripts/tune_control_curves.py`) and its one-line form (`control_curves`)."""
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -182,3 +183,41 @@ def test_a_state_from_another_loop_starts_fresh(monkeypatch, tmp_path):
     state = tcc._prepare(args, tmp_path)
     assert state["cell"] == 0 and state["incumbent"] == {"k": 1, **tcc.SWITCHES}
     assert args.ranking == {"r": 1} and args.corpus_guard == "guard"
+
+
+def test_the_time_budget_sets_a_deadline_only_when_asked():
+    assert (tcc.budget_deadline(5.0, None), tcc.budget_deadline(5.0, 2.0)) == (float("inf"), 7205.0)
+
+
+def test_the_run_says_why_it_stopped():
+    state = tcc.fresh_state({})
+    assert tcc.stop_reason(state, 9, 8) == "round cap"
+    assert tcc.stop_reason(state, 3, 8).startswith("time budget")
+    state["quiet"] = len(tcc.CELLS)
+    assert tcc.stop_reason(state, 3, 8) == "plateau"
+
+
+def _default_input(path):
+    if not path.exists():
+        pytest.skip(f"{path} is a local input, not in this checkout")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_the_default_inputs_share_no_slug():
+    tapes = _default_input(tcc.DEFAULT_TAPES)
+    clips = _default_input(tcc.DEFAULT_CORPUS)
+    assert (len(tapes), len(clips), sorted(set(tapes) & set(clips))) == (4, 30, [])
+
+
+def _media_paths():
+    rows = {**_default_input(tcc.DEFAULT_TAPES), **_default_input(tcc.DEFAULT_CORPUS)}
+    paths = [Path(path) for path in rows.values()]
+    if not all(Path(path.anchor).exists() for path in paths):
+        pytest.skip("the media drives are not mounted here")
+    return paths
+
+
+def test_the_default_inputs_point_to_existing_distinct_media():
+    paths = _media_paths()
+    missing = [str(path) for path in paths if not path.is_file()]
+    assert (missing, len({str(path).lower() for path in paths})) == ([], 34)

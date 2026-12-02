@@ -3215,6 +3215,18 @@ python -m scripts.tune_control_curves [--engine apl|cathar]
   holds it (`--corpus`, at most `--corpus-max-trips` material trips). The
   tapes and the slice may share no slug and no file: a cell is never tuned
   and judged on one set. The incumbent stands otherwise.
+- The default inputs are committed despite `experiments/` being ignored
+  (`git add -f`, like the loop `.cmd` files); they hold paths, never media.
+  `tata_tapes.json` names the four v10 tapes as hard links in
+  `E:\ai_restore_work\control_curves\tapes` (from `tata_cathar`), so the app's
+  outputs land beside a copy no other loop reads. `ia_heldout.json` names 30
+  of the 52 multi-scene clips of `D:\ai_restore_work\v151_holdout` (sorted,
+  first 30; none in the v10 corpus guards or `experiments/ia_hunt`), hard
+  linked into `D:\ai_restore_work\control_curves\heldout`. That set's README
+  says never to tune on it. The guard only refuses moves, but it does steer
+  them, so the other 22 clips stay untouched for the final confirmation.
+- `--max-hours H` starts no round after H hours (a round under way
+  finishes); the same command resumes from `state.json`.
 - A cell that accepted a move is searched again; one that did not hands
   over to the next. A full pass of 16 quiet rounds is the plateau.
   `state.json` keeps the cursor, so a stopped run resumes.
