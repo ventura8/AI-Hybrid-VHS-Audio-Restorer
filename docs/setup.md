@@ -2,12 +2,20 @@
 
 ## Prerequisites
 
-- **Linux**: Ubuntu 22.04+, Debian 12+, Fedora, Arch Linux (with `ffmpeg`).
-- **macOS**: macOS 13+ on Apple Silicon (M1/M2/M3/M4) or Intel (with
-  `brew install ffmpeg`).
+- **Linux**: Ubuntu 22.04+, Debian 12+, Fedora, Arch Linux, x86_64 or arm64.
+- **macOS**: macOS 13+ on Apple Silicon (M1/M2/M3/M4) or Intel.
 - **Windows**: Windows 10/11 (64-bit).
 - **Python**: Python 3.12.x in PATH.
 - Internet access for first dependency install.
+
+Every installer provisions the same FFmpeg, 9.0.2, into the venv and the app
+uses that copy, never a distro or Homebrew one, whose version would move the
+output: `install_dependencies.ps1` the gyan.dev essentials build into
+`.venv\Scripts`, `install_dependencies.sh` the static builds of
+ffmpeg.martin-riedl.de (Linux and macOS, x86_64 and arm64) into `.venv/bin`,
+each pinned by exact URL and sha256. The app looks in the venv's own `bin`
+before the interpreter's resolved directory, since a POSIX venv's `python` is a
+symlink into `/usr/bin`.
 
 `cathar` is a `process_mode` built as a Rust binary, so the installer
 provisions one. If the machine has no `cargo`, it bootstraps a Rust toolchain

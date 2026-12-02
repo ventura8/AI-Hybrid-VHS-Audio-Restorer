@@ -30,6 +30,30 @@ installation workflow (`install_dependencies.ps1` and `start.bat`).
    - Ensures `models/` directory structure exists.
    - Verifies network connectivity and model integrity.
 
+## One Pinned FFmpeg on Every Platform
+
+Both installers pin FFmpeg 9.0.2 by exact URL and sha256 and install it into
+the venv; the app uses that copy, never a system one (the user, 2026-12-02:
+macOS too, no Homebrew, not even with a warning). Ubuntu 26.10 ships 8.1, and
+a distro or Homebrew FFmpeg of another version can move the output.
+
+- `install_dependencies.ps1`: gyan.dev essentials build into `.venv\Scripts`.
+- `install_dependencies.sh`: the static builds of ffmpeg.martin-riedl.de for
+  `linux-amd64`, `linux-arm64`, `macos-amd64` and `macos-arm64` into
+  `.venv/bin` (`ffmpeg_pin_for`: URL path, ffmpeg.zip and ffprobe.zip sha256),
+  unpacked with the venv's Python `zipfile`, the macOS quarantine flag cleared.
+  BtbN publishes only floating `n9.1-latest` builds and johnvansickle stopped
+  at 7.0.2, so neither can pin 9.0.2. Any other OS or CPU stops the installer.
+- `modules/binary_lookup.py::_get_scripts_dirs` (imported by
+  `modules/utils.py`) lists `Path(sys.executable).parent` and `.venv/bin`
+  before the resolved interpreter directory: a POSIX venv's `python` links
+  into `/usr/bin`, and resolving it alone found the distro `ffmpeg` first.
+- `scripts/remote_validate.sh` checks the remote venv's `ffmpeg` and
+  `ffprobe` (rerunning the installer when they are missing), never the host's.
+- When the pin moves, move it in both installers together;
+  `tests/unit/test_install_dependencies_sh_ffmpeg.py` fails when the two
+  versions differ.
+
 ## Unpacking Archives: Never Expand-Archive
 
 `install_dependencies.ps1` unpacks FFmpeg and cathar with its own
