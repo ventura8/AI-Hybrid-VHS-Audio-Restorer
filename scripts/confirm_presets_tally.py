@@ -121,10 +121,32 @@ def _rows_where(rows, test):
     return len([name for name, row in rows.items() if test(row)])
 
 
+def only_names(text):
+    """`--only NAME[,NAME...]` as a tuple of names, or None without it."""
+    names = tuple(name.strip() for name in (text or "").split(",") if name.strip())
+    return names or None
+
+
+def _as_names(only):
+    """`only` as a set of names: one name (a string) or several."""
+    return {only} if isinstance(only, str) else set(only)
+
+
+def is_wanted(only, *names):
+    """Whether any of `names` is one `--only` names (everything is, without `--only`)."""
+    return not only or bool(_as_names(only) & set(names))
+
+
+def row_wanted(only, row):
+    """Whether a manifest row is one `--only` names: its excerpt's stem, an IA clip's, or a realistic-v2 fixture's
+    name (the excerpt is the fixture's name without underscores)."""
+    stem = Path(row["excerpt"]).stem
+    return not only or any(stem in (name, name.replace("_", "")) for name in _as_names(only))
+
+
 def local_names(names, only=None):
-    """The local tapes (the first LOCAL_COUNT inputs), or only `only`."""
-    picked = [name for name in names if int(name[:3]) < LOCAL_COUNT]
-    return [only] if only in picked else ([] if only else picked)
+    """The local tapes (the first LOCAL_COUNT inputs), or only those `only` names."""
+    return [name for name in names if int(name[:3]) < LOCAL_COUNT and is_wanted(only, name)]
 
 
 def _one_scene(count):

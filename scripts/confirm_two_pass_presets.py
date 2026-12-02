@@ -1,6 +1,6 @@
 """The ear's confirmation for enabling two-pass setting presets (`two_pass_candidates`), against v1.5.0 as shipped.
 
-usage: python -m scripts.confirm_two_pass_presets [PRESET ...] [--steps local,ia,rv2] [--only NAME] [--max-clips N]
+usage: python -m scripts.confirm_two_pass_presets [PRESET ...] [--steps local,ia,rv2] [--only NAME[,NAME...]] [--max-clips N]
            [--no-wait] [--work-root DIR] [--night-root DIR] [--incumbent-repo DIR] [--incumbent-rev REV]
            [--search] [--search-knobs FILE] [--holdout-root DIR] [--rv2-root DIR]
            [--feature KEY[=VALUE] ...] [--split laptop|desktop]
@@ -81,7 +81,9 @@ from scripts.confirm_presets_tally import (
     local_names,
     local_summary,
     merged_manifest,
+    only_names,
     other_jobs,
+    row_wanted,
     rv2_summary,
     split_rows,
     strict_trips,
@@ -422,9 +424,11 @@ def rv2_targets(ctx):
     return root / "en"
 
 
-def source_manifest(ctx, kind, max_clips=0):
+def source_manifest(ctx, kind, max_clips=0, only=None):
+    """The set's manifest, its rows narrowed to `only` (`--only`) and then to the first `max_clips`."""
     path = source_dir(ctx, kind) / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest[EXCERPTS] = [row for row in manifest[EXCERPTS] if row_wanted(only, row)]
     if max_clips:
         manifest[EXCERPTS] = manifest[EXCERPTS][:max_clips]
     return manifest
@@ -572,8 +576,8 @@ def proof_current(path, key):
     return held.get("key") == key and held.get("identical") is True
 
 
-def prepare_set(ctx, kind, tag, presets, out, max_clips):
-    manifest = source_manifest(ctx, kind, max_clips)
+def prepare_set(ctx, kind, tag, presets, out, max_clips, only=None):
+    manifest = source_manifest(ctx, kind, max_clips, only)
     multi, single = split_by_scenes(ctx, kind, manifest, out)
     key = proof_key(ctx, presets)
     proof = single[0] if single and not proof_current(out / f"{kind}_skip_proof.json", key) else None
@@ -584,7 +588,7 @@ def prepare_set(ctx, kind, tag, presets, out, max_clips):
 
 
 def step_ia(ctx, out, tag, presets, args):
-    multi, single, side = prepare_set(ctx, "ia", tag, presets, out, args.max_clips)
+    multi, single, side = prepare_set(ctx, "ia", tag, presets, out, args.max_clips, args.only)
     reports = out / f"reports_ia_{key_tag(proof_key(ctx, presets))}"
     reports.mkdir(exist_ok=True)
 
@@ -617,7 +621,7 @@ def _score_fixture(side, row, target, tmp, score_pair):
 
 def step_rv2(ctx, out, tag, presets, args):
     kind = rv2_kind(ctx)
-    multi, single, side = prepare_set(ctx, kind, tag, presets, out, args.max_clips)
+    multi, single, side = prepare_set(ctx, kind, tag, presets, out, args.max_clips, args.only)
     sys.path.insert(0, str(ctx.candidate))
     from scripts.score_reference import score_pair
 
@@ -682,7 +686,12 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     parser.add_argument("presets", nargs="*", help="preset names for two_pass_candidates ([] when none)")
     parser.add_argument("--steps", default="local,ia,rv2")
-    parser.add_argument("--only", help="one local tape (its inputs.json name)")
+    parser.add_argument(
+        "--only",
+        type=only_names,
+        metavar="NAME[,NAME...]",
+        help="restrict every set: local / held-out tapes (inputs.json names), IA excerpt stems, realistic-v2 fixture names",
+    )
     parser.add_argument("--max-clips", type=int, default=0, help="IA / rv2 inputs to take (0 = all); a dry run's sets get their own names")
     parser.add_argument("--no-wait", action="store_true", help="start even while other restorations run")
     root = work_root()
@@ -731,7 +740,7 @@ def main(argv=None):
         return
     args = parse_args(argv)
     ctx = Context(args)
-    tag, out = out_folder(ctx.work, args.presets, bool(args.only or args.max_clips), settings_tag(ctx))
+    tag, out = out_folder(ctx.work, args.presets, bool(args.max_clips), settings_tag(ctx))
     out.mkdir(parents=True, exist_ok=True)
     log_start(ctx, args.presets, out)
     wait_idle(ctx, args.no_wait)

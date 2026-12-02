@@ -14,13 +14,13 @@ from pathlib import Path
 from scripts import confirm_two_pass_presets as driver
 from scripts.confirm_presets_feature import half
 from scripts.confirm_presets_plumbing import pool, write_summary
-from scripts.confirm_presets_tally import key_tag
+from scripts.confirm_presets_tally import is_wanted, key_tag
 
 
 def holdout_names(root, only=None, max_clips=0):
     """The held-out set's names, narrowed by `--only` and `--max-clips`."""
     names = list(json.loads((Path(root) / "inputs.json").read_text(encoding="utf-8")))
-    names = [n for n in names if n == only] if only else names
+    names = [n for n in names if is_wanted(only, n)]
     return names[:max_clips] if max_clips else names
 
 

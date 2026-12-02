@@ -3144,6 +3144,10 @@ The dry run on one tape, 6 IA clips and 6 fixtures (`--only`,
 `--max-clips 6`) proves the plumbing in a few minutes. A full run's length
 is not measured: at 4.5x realtime per candidate render the local tapes
 alone (20,159 s of audio) take about 25 h, and a search run costs more.
+`--only NAME[,NAME...]` restricts every set (local and held-out tapes by
+their inputs.json names, IA clips by excerpt stem, realistic-v2 fixtures by
+name) and, without `--max-clips`, writes into the full run's own folders, so
+a rerun of a few failed inputs resumes where the run left them.
 
 `--search` sets `two_pass_search: true` in the candidate's config, and
 `--search-knobs FILE` (a mapping engine to a list of `{key, grid}`) also
