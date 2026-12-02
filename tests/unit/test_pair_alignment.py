@@ -162,6 +162,41 @@ def test_align_trims_both_sides_and_names_its_method(monkeypatch):
     assert (legacy.method, legacy.status, legacy.lag) == (pa.ALIGN_LEGACY, pa.STATUS_LEGACY, MUX)
 
 
+def _early(signal, lead):
+    """`signal` `lead` samples early, its tail held at its own length with silence."""
+    return np.concatenate((signal[lead:], np.zeros(lead)))
+
+
+@pytest.mark.parametrize("lag", [-pa.MAX_LAG, -21, 0, 1, 7, MUX, 1000, pa.MAX_LAG])
+def test_the_same_output_at_any_lag_scores_the_same_frames(lag):
+    source = _speechlike(5.0, seed=13)
+    output = _late(source, lag) if lag >= 0 else _early(source, -lag)
+    on_time = pa.guarded(source, source, 0)
+    alignment = pa.read_alignment(source, output, RATE)
+    shifted = pa.guarded(source, output, alignment.applied_lag)
+    lost = max(0, -lag)
+    assert alignment.applied_lag == lag
+    assert len(shifted[0]) == len(shifted[1]) == len(source) - pa.MAX_LAG
+    np.testing.assert_array_equal(shifted[0], on_time[0])
+    np.testing.assert_array_equal(shifted[1][lost:], on_time[1][lost:])
+    assert not shifted[1][:lost].any()
+
+
+def test_a_short_pair_or_a_lag_past_the_bound_is_refused():
+    assert pa.guarded(np.arange(100), np.arange(100), 0) is None
+    long = np.arange(3 * pa.MAX_LAG)
+    assert pa.guarded(long, long, pa.MAX_LAG + 1) is None
+
+
+def test_an_early_stereo_output_keeps_its_channels():
+    source = np.stack([np.arange(3 * pa.MAX_LAG, dtype=float)] * 2, axis=1)
+    reference, output = pa.guarded(source, source[21:], -21)
+    end = 2 * pa.MAX_LAG - 21
+    assert output.shape == reference.shape == (end, 2)
+    assert not output[:21].any()
+    np.testing.assert_array_equal(output[21:], source[21:end])
+
+
 def test_trim_drops_the_head_of_whichever_side_is_late():
     reference, output = pa.trim(np.arange(10), np.arange(8), -3)
     assert reference.tolist() == [3, 4, 5, 6, 7, 8, 9]

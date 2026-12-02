@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from modules.ear import pair_alignment
 from scripts.restoration_quality import scorecard, stem_metrics
 
 RATE = 44100
@@ -80,6 +81,10 @@ def _registry(stems_dir, gain=1.0):
     return SimpleNamespace(get=lambda _name, _loader: _separator(stems_dir, gain), release=lambda: None)
 
 
+# The clip's one window ends where the runner's lag-invariant pair does (`pair_alignment.guarded`).
+WINDOW_END_S = 15.0 - pair_alignment.MAX_LAG / RATE
+
+
 def _song(seed, seconds=15.0):
     """A moving bed over hiss, mono: a new chord of three harmonic notes every 0.4 s, each with its attack and decay."""
     rng = np.random.default_rng(seed)
@@ -124,7 +129,7 @@ def test_score_fills_every_background_window_with_the_programme_octave(tmp_path,
     monkeypatch.setattr(stem_metrics.judges, "score_mert", lambda *_args: None)
     pair = _scoring_pair(tmp_path)
     registry = _registry(tmp_path / "stems")
-    card = scorecard.ScoreCard(rows=[scorecard.WindowRow(0, 0.0, 15.0, "music")])
+    card = scorecard.ScoreCard(rows=[scorecard.WindowRow(0, 0.0, WINDOW_END_S, "music")])
     stem_metrics.score(pair, card, registry)
     row = card.rows[0]
     assert row.output["stems.has_background"] == 1.0
@@ -139,7 +144,7 @@ def test_a_stem_the_separator_capped_leaves_the_programme_octave_unread(tmp_path
     monkeypatch.setattr(stem_metrics, "file_peak", lambda path: 0.9 if "instrumental" in Path(path).name else 0.5)
     pair = _scoring_pair(tmp_path)
     registry = _registry(tmp_path / "stems")
-    card = scorecard.ScoreCard(rows=[scorecard.WindowRow(0, 0.0, 15.0, "music")])
+    card = scorecard.ScoreCard(rows=[scorecard.WindowRow(0, 0.0, WINDOW_END_S, "music")])
     stem_metrics.score(pair, card, registry)
     assert card.rows[0].output[stem_metrics.PROGRAMME_OCTAVE] is None
     assert card.rows[0].output["stems.si_sdr_db"] is not None
@@ -154,7 +159,7 @@ def test_a_window_without_a_background_is_skipped_and_a_missing_mert_costs_only_
     monkeypatch.setattr(stem_metrics.judges, "score_mert", broken)
     pair = _scoring_pair(tmp_path)
     registry = _registry(tmp_path / "stems", 1e-4)
-    card = scorecard.ScoreCard(rows=[scorecard.WindowRow(0, 0.0, 15.0, "music")])
+    card = scorecard.ScoreCard(rows=[scorecard.WindowRow(0, 0.0, WINDOW_END_S, "music")])
     stem_metrics.score(pair, card, registry)
     assert card.rows[0].output == {"stems.has_background": 0.0}
     assert "unavailable: ImportError" in capsys.readouterr().out
