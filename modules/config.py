@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from . import batch_jobs as _batch_jobs
+from . import two_pass_presets as _two_pass_presets
 
 try:
     import yaml
@@ -1139,7 +1140,9 @@ def _apply_user_config(defaults, user_config):
     """Merges parsed configuration over the defaults, sanitising every value."""
     if not isinstance(user_config, Mapping):
         return False
+    known = set(defaults)
     defaults.update(user_config)
+    _two_pass_presets.normalize(defaults, known)
     extensions = defaults.get("extensions")
     if isinstance(extensions, (str, bytes)) or not isinstance(extensions, (list, tuple, set)):
         print(f"[Warning] Invalid extensions={extensions!r}; falling back to default extensions.")
@@ -1244,6 +1247,10 @@ def load_config():
         # output keeps its bytes) or that vote confirmed by the whole analysed signal's harmonic excess
         # ('confirmed', VALID_SCANNER_MAINS_VOTES); not yet judged by ear.
         "scanner_mains_vote": "head",
+        # Two-pass setting presets (modules/two_pass_presets.py): the table, and the names each group also
+        # renders in a child process. [] runs none, so every output keeps its bytes; off until the AI ear confirms.
+        "two_pass_presets": _two_pass_presets.default_presets(),
+        "two_pass_candidates": [],
     }
     defaults.update(_typed_config_defaults())
     config_path = _find_config_path()
@@ -1504,6 +1511,8 @@ TWO_PASS_EVENT_MAX_S = float(CONFIG.get("two_pass_event_max_s", 2.0))
 TWO_PASS_PAD_S = float(CONFIG.get("two_pass_pad_s", 10.0))
 TWO_PASS_CROSSFADE_S = float(CONFIG.get("two_pass_crossfade_s", 1.0))
 TWO_PASS_EAR_PICK_MIN_S = float(CONFIG.get("two_pass_ear_pick_min_s", 45.0))
+TWO_PASS_PRESETS = dict(CONFIG.get("two_pass_presets") or {})
+TWO_PASS_CANDIDATES = list(CONFIG.get("two_pass_candidates") or [])
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
 APL_SPECTRAL_MARGIN_DB = float(CONFIG["apl_spectral_margin_db"])

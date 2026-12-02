@@ -1376,6 +1376,12 @@ Known gaps:
   ear confirms it); cathar runs its stages on the whole file.
 - `two_pass_rule_damage_cathar` stays off until the ear confirms it.
 - APL's music stem path is not used inside a group.
+- Setting presets (`two_pass_candidates`, `two_pass_presets`,
+  `modules/two_pass_presets.py`) render each group in a child process with an
+  overlay `config.yaml`, one at a time, so the gate also weighs named
+  settings; `apl_v10`, `cathar_final` and `cathar_bias4` ship defined but off
+  until the ear confirms them (`docs/configuration.md`, "Two-Pass
+  Restoration").
 
 The first end-to-end run was Tele7abc + Gaudeamus5 joined, 120 s. The ear
 picked cathar for the speech group and APL for the choir.

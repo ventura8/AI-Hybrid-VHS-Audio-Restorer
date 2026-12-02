@@ -15,7 +15,8 @@ from pathlib import Path
 from modules import stage_cache_key
 
 MODULES = Path(stage_cache_key.__file__).resolve().parent
-SKIPPED = {"config.py", "stage_cache.py", "stage_cache_key.py"}
+# two_pass_presets.py names keys only as a preset table's data (written into a child's config.yaml), never reads them.
+SKIPPED = {"config.py", "stage_cache.py", "stage_cache_key.py", "two_pass_presets.py"}
 WHOLE = "*"
 
 # key -> (constant in modules/config.py, the sites allowed to read it: "<module>:<qualified function>" or "<module>:*").

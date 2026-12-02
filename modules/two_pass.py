@@ -458,7 +458,9 @@ def _json_default(value):
 
 
 # Settings that cannot change a render: a resume after toggling them keeps its renders.
-NON_RENDER_KEYS = ("debug_logging", "batch_jobs", "extensions")
+# The preset table and its candidates: a preset's render lives in its own folder, stamped by its overrides
+# (`_preset_stamp`), so enabling one keeps the group's engine renders.
+NON_RENDER_KEYS = ("debug_logging", "batch_jobs", "extensions", "two_pass_candidates", "two_pass_presets")
 
 
 def config_digest():
@@ -518,8 +520,63 @@ def _decide_and_gate(mode, group, source, folder, rate, tape):
     if not _decide(mode, group, source, folder, rate, tape_engine):
         return False
     if incumbent is not None:
+        add_presets(group, source, folder)
         gate(group, source, folder, incumbent, rate)
     return True
+
+
+def _engine_available(engine):
+    """Whether `engine` can run here: the neural denoiser for APL, the binary for cathar."""
+    from . import auto_scanner
+
+    if engine == CATHAR:
+        return auto_scanner._cathar_available()
+    return auto_scanner._neural_denoiser_available()
+
+
+def _preset_stamp(name, preset, strategy):
+    """The fingerprint of a preset's render inputs: its name, engine and overrides, the strategy and the configuration."""
+    return fingerprint(name, preset, strategy, config_digest())
+
+
+def add_presets(group, source, folder):
+    """Each enabled preset's render of the group, one child at a time, under the preset's name in `group.renders`.
+
+    A preset whose engine cannot run here is skipped; one whose child fails is left out with a WARNING, so the gate
+    chooses among what rendered. `two_pass_candidates: []` runs nothing.
+    """
+    from . import two_pass_presets as presets
+
+    if not cfg.TWO_PASS_CANDIDATES:
+        return
+    presets.ensure_stage_cache(folder.parent)
+    for name in cfg.TWO_PASS_CANDIDATES:
+        preset = cfg.TWO_PASS_PRESETS[name]
+        if not _engine_available(preset["engine"]):
+            log_msg(f"    [Two-pass] Preset {name}: {preset['engine']} is not installed; skipped.")
+            continue
+        _render_preset(group, source, folder, name, preset)
+
+
+def _render_preset(group, source, folder, name, preset):
+    """One preset's render into `group.renders[name]`; a failure logs a WARNING and adds nothing."""
+    from . import memory_guard
+    from . import two_pass_presets as presets
+
+    engine = preset["engine"]
+    strategy = group.strategies.get(engine) or _scanned(group, source, engine)
+    group.strategies[engine] = strategy
+    plain = _plain(strategy)
+    preset_dir = fresh_dir(folder / f"preset_{name}", _preset_stamp(name, preset, plain))
+    presets.seed_from(folder, preset_dir, engine)
+    presets.write_overlay(preset_dir, cfg.CONFIG, preset["overrides"])
+    try:
+        group.renders[name] = presets.run_child(source, preset_dir, engine, plain)
+    except Exception as exc:
+        memory_guard.reraise_unrecoverable(exc)
+        log_msg(f"    [Two-pass] WARNING: preset {name} failed ({exc}); left out of the gate.", level="WARNING")
+        return
+    group.strategies[name] = strategy
 
 
 def _tape_engine(mode, original):

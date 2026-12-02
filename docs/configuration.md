@@ -461,6 +461,27 @@ Gaudeamus5 (60 s). Pass 1 found 4 scenes. The ear kept cathar for the speech
 group (distance 0.10 against APL's 5.53) and APL for the choir (32.41 against
 36.03). The sync lag was 10 samples.
 
+**Setting presets** (`two_pass_candidates`, `[]`, and the table
+`two_pass_presets`, name to `engine` and `overrides`; `modules/two_pass_presets.py`)
+let each group also render named settings beside the engines, so the
+incumbent gate chooses among the single pass, the engines and the presets.
+The modules read their settings at import, so a preset renders in a child
+interpreter (`python -m modules.preset_render`) started in the preset's own
+folder, where an overlay `config.yaml` holds the active settings, the
+overrides and two-pass off; an override key the configuration does not know
+is ignored with a warning. The children run one at a time and stop with their
+parent. A cathar preset's folder is seeded with the group's cathar render so
+its step cache re-runs only what the overrides change, and APL children share
+the stage cache (`AI_RESTORE_STAGE_CACHE`, named under the work folder when
+unset). A preset whose engine is not installed is skipped, and a failed one
+is left out with a WARNING. Each preset folder is stamped with its overrides,
+so enabling one keeps the group's engine renders. Three presets ship defined
+but off until the AI ear confirms them: `apl_v10` (fill 24, cut 18, no air
+shelf, `apl_suppress_noise_bias` 2), `cathar_final` (`cathar_alpha` 1.5,
+`cathar_split_band_hz` 4000) and `cathar_bias4`
+(`cathar_suppress_noise_bias` 4). With the empty list every output keeps its
+bytes.
+
 **Short events** reach the repair stages with `two_pass_repair_events` (off
 until the ear confirms it, so every output keeps its bytes). Each event of
 pass 1 is clipped to every padded piece of its group and mapped into the group

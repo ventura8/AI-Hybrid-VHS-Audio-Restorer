@@ -98,7 +98,10 @@ alignment:
   Gaudeamus5's pump +13 dB and Vaccin's hiss under programme +0.8 dB. The
   seams are crossfaded, then the track is synced and muxed once
   (`modules/two_pass.py`). A one-scene tape keeps the single pass byte for
-  byte. A mono source is written as dual-mono stereo, panned before loudnorm
+  byte. `two_pass_candidates` (empty) lets each group also render named
+  setting presets (`two_pass_presets`) in a child process with an overlay
+  config, for the gate to weigh; the shipped presets stay off until the ear
+  confirms them. A mono source is written as dual-mono stereo, panned before loudnorm
   (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass Restoration".
 
 ______________________________________________________________________

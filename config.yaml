@@ -1159,6 +1159,30 @@ two_pass_event_max_s: 2.0
 two_pass_pad_s: 10.0
 two_pass_crossfade_s: 1.0
 two_pass_ear_pick_min_s: 45.0
+# Setting presets each group also renders, in a child process with an overlay
+# config.yaml (the active settings plus the preset's overrides), so the ear's
+# incumbent gate chooses among the single pass, the engines and the presets.
+# An unknown override key is ignored with a warning. Empty (the default): no
+# preset runs and every output keeps its bytes. The presets below are defined
+# but off until the AI ear confirms them.
+two_pass_candidates: []
+two_pass_presets:
+  apl_v10:
+    engine: auto_pure_linear
+    overrides:
+      pause_floor_fill_db: 24.0
+      pause_floor_hf_cut_db: 18.0
+      linear_air_gain_db: 0.0
+      apl_suppress_noise_bias: 2.0
+  cathar_final:
+    engine: cathar
+    overrides:
+      cathar_alpha: 1.5
+      cathar_split_band_hz: 4000.0
+  cathar_bias4:
+    engine: cathar
+    overrides:
+      cathar_suppress_noise_bias: 4.0
 # The calibrated listener the app's own ear judges for: "user" plays the loud
 # frames at their measured level plus 4 dB (86.8 dB SPL), as the harness does
 # with AI_RESTORE_LISTENER. Empty: the unmeasured 75 dB SPL.
