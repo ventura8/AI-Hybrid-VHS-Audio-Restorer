@@ -215,19 +215,47 @@ def _verdict_text(engine, verdict):
     return f"{engine} {distance}" + (f" trips {len(verdict.trips)}" if verdict.trips else "")
 
 
-def _decide(mode, group, source, folder, rate, tape_engine=None):
-    """Sets the group's engine, renders it with the group's own scan, and matches its level to the group's source."""
+def _decide(mode, group, source, folder, rate, tape_engine=None, skip_own=False):
+    """Sets the group's engine, renders it with the group's own scan, and matches its level to the group's source.
+
+    With `skip_own` (an incumbent and `two_pass_engine_candidate` off) a group whose engine is the tape's own is not
+    rendered with it: the incumbent span stands for that render, and the gate weighs it against the other engine
+    (rendered where the ear pick asks for it) and the presets. `group.engine` then names the tape's engine with no
+    render until the gate sets the choice.
+    """
     engine = rule_engine(mode, group, tape_engine)
     if engine is None:
         return False
     group.strategies[engine] = _scanned(group, source, engine)
+    if skip_own and engine == tape_engine:
+        _render_other(mode, group, (source, folder, rate), engine)
+        group.engine = engine
+    else:
+        _render_own(mode, group, (source, folder, rate), engine)
+    return True
+
+
+def _render_own(mode, group, where, engine):
+    """The ear pick where it applies, the chosen engine's render and its level gain; `where` is `(source, folder,
+    rate)`."""
+    source, folder, rate = where
     if _wants_ear_pick(mode, group, rate):
         engine = _ear_pick(group, source, folder, engine)
     group.engine = engine
     if engine not in group.renders:
         group.renders[engine] = render(source, folder, engine, group.strategies[engine])
     group.gain = level_gain(source, group.renders[engine])
-    return True
+
+
+def _render_other(mode, group, where, engine):
+    """The engine that is not `engine`, rendered with its own scan where the ear pick asks for it;
+    `where` is `(source, folder, rate)`."""
+    source, folder, rate = where
+    if not _wants_ear_pick(mode, group, rate):
+        return
+    other = CATHAR if engine == APL else APL
+    group.strategies[other] = group.strategies.get(other) or _scanned(group, source, other)
+    group.renders[other] = render(source, folder, other, group.strategies[other])
 
 
 def loud_level_db(path):
@@ -542,7 +570,8 @@ def _gate_cluster(members, original, incumbent, rate):
 def _decide_and_gate(mode, group, source, folder, rate, tape):
     """`_decide`, then the incumbent gate when there is an incumbent; `tape` is `(tape_engine, incumbent)`."""
     tape_engine, incumbent = tape
-    if not _decide(mode, group, source, folder, rate, tape_engine):
+    skip_own = incumbent is not None and not cfg.TWO_PASS_ENGINE_CANDIDATE
+    if not _decide(mode, group, source, folder, rate, tape_engine, skip_own):
         return False
     if incumbent is not None:
         add_presets(group, source, folder)
