@@ -444,6 +444,54 @@ their module docstrings hold the full measurements.
   search read it within 8 samples on 137 cathar / 199 APL outputs, the vote
   on 203 / 202; the Tata shipped outputs read exactly (head search: 5 of 8
   off by 6-181).
+- **Lag-invariant pair** (2026-12-02, `audio_io.span_centred`). The same
+  audio 219 samples late (the mux limiter, uncompensated) read differently
+  from it on time: on 081 (16 s) `dsp.hiss_pump_db` 7.50 against 13.52, on
+  SOTI the pause tail +0.37. The aligner read both lags right; the late
+  file, cut at the source's length, lacks its last 219 samples, so the
+  aligned pair ended 5 ms earlier, one band of the tail window fell under
+  its readable-cell count, the window read None and the median of two
+  windows became one. An early output (SOTI's compensated render, lag
+  -21) dropped the source's head instead, moving every frame 21 samples.
+  The whole-file DC removal (`load_audio`) also left the late copy a
+  1.7e-6 offset (residual noise and pause depth 0.1 dB). `gcc_phat_spans`
+  pairs are now read on the source's samples 0 to `MAX_LAG` (4096, 93 ms)
+  before the shorter file's end, an early output's lost head held as
+  silence (`pair_alignment.guarded`; a lag past +-4096 or a file under 8192
+  samples keeps `trim`'s pair), each side less its mean over that span:
+  any lag within +-4096 reads on the same frames, a late output on the
+  same samples (`test_the_dsp_readings_of_one_output_agree_at_any_lag`).
+  081 late / on time: pump 13.52 / 13.52 (was 7.50 / 13.52); SOTI late /
+  early: pump median 4.43 / 4.43 (was 4.43 / 4.87), pause excess tail 5.83
+  / 5.83 (was 5.83 / 6.20). Only file-level readings of the raw files
+  still differ (`file.lra` 0.24-0.29, `file.sync_*` the lag itself).
+  Trimming the head as well (the source from sample 4096) moved the
+  aligned readings themselves (081's pump 13.52 to 8.91, SOTI's tail 7.35
+  to 16.59): the window grid stays on the source's first sample. The
+  cost: an aligned pair loses its last 93 ms and re-centres, which moves
+  readings the tail decides (081 on time: `dsp.attack_db` tail 3.1 dB,
+  residual noise -21.92 to -21.86; SOTI on time, lag -21, now on the
+  source grid: `dsp.sib_centroid_hz` tail 57 Hz). Scores stored before
+  this compare like with like only after a re-score; `xcorr_head` pairs
+  keep the stored scores' samples. `pair_alignment.align` itself is
+  unchanged for its other callers (reference, defect, hum, levels).
+  What it invalidates: every stored scored JSON (tune, sweep, loop,
+  `confirm_trips`, IA and realistic-v2 confirmations, two-pass confirm
+  runs): re-score before it decides anything. Still valid: the verdict
+  ledger and `known_ordering*.json` (verdicts and file hashes, no
+  readings), `playback_calibration.jsonl`, and the jitter and tie floors:
+  `reward_noise_floor --transforms hiss --repeats 1 --max-seconds 125` on
+  SOTI and Vaccin (two-pass `off` renders), old code against new, read
+  every ranked hiss `tie_floor` the same (pause tail 0.475, median 0.296,
+  pump median 0.391, soft kept 0.005); the largest move, the pump tail
+  0.292 to 0.257, sits under the 0.05 rounding of the grids' ties, so
+  `tata_v4.yaml` and `music_v4.yaml` keep theirs. The app's own judge
+  (`modules/ear/judge.py`, the two-pass gate) reads this pair, so a
+  multi-scene tape's group choices can change; a one-scene tape never
+  reaches it and keeps its bytes (`test_a_one_scene_tape_never_reaches_the_ear`).
+  The v1.5.0 Tata gate logs kept the incumbent on every group; the only
+  near-tie, SOTI group 5 (incumbent 23.89, cathar 23.88), could flip. The
+  group renders were not kept, so a re-run decides it.
 - **Noise removed, per frame** (`file.noise_removed_median_db`, beside the
   pooled `file.noise_removed_db`). SOTI, shipped APL: the hottest 1 % of the
   quiet frames hold 34 % of their energy, pooled -5.17 dB, median +3.00;

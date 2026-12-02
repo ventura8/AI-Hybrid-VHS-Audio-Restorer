@@ -50,6 +50,55 @@ def test_aligned_pair_returns_the_record_and_takes_its_prior_in_seconds():
     assert audio_io.align_pair(source, _late(source, 7), RATE, pair_alignment.ALIGN_LEGACY)[2] == 7
 
 
+def test_a_late_output_with_another_file_offset_reads_the_same_pair():
+    source = _speechlike(6.0, seed=5)
+    on_time = audio_io.aligned_pair(source, source + 2e-4, RATE)
+    late = audio_io.aligned_pair(source, _late(source, MUX)[: len(source)] - 3e-4, RATE)
+    np.testing.assert_allclose(late[1], on_time[1], atol=1e-7)
+    np.testing.assert_array_equal(late[0], on_time[0])
+    legacy = audio_io.aligned_pair(source, source + 2e-4, RATE, pair_alignment.ALIGN_LEGACY)
+    assert float(np.mean(legacy[1])) > 1e-4
+    assert len(late[0]) == len(source) - pair_alignment.MAX_LAG
+
+
+def test_a_pair_past_the_lag_bound_keeps_its_trimmed_pair_and_its_offset():
+    source = _speechlike(6.0, seed=5)
+    stranger = _speechlike(6.0, seed=11) + 2e-4
+    far = audio_io.aligned_pair(source, stranger, RATE, prior_s=(pair_alignment.MAX_LAG + 500) / RATE)
+    assert (far[2].lag, far[2].applied_lag) == (None, pair_alignment.MAX_LAG + 500)
+    assert len(far[0]) == len(source) - pair_alignment.MAX_LAG - 500
+    assert float(np.mean(far[0])) != 0.0
+
+
+def _hissy_programme(seconds, seed=6):
+    rng = np.random.default_rng(seed)
+    return (_speechlike(seconds, seed) + 3e-3 * rng.standard_normal(int(seconds * RATE))).astype(np.float32)
+
+
+def _dsp_rows(tmp_path, source, output, name):
+    source_wav, output_wav = _write(tmp_path / f"s_{name}.wav", source), _write(tmp_path / f"o_{name}.wav", output)
+    card, _pair = runner.score_pair(source_wav, output_wav, families=("dsp",), cache_dir=tmp_path / f"cache_{name}")
+    return [_read(row) for row in card.rows]
+
+
+def _read(row):
+    """The window's source and output readings in one dict, the ones that read None left out."""
+    readings = {**row.source, **{f"out.{key}": value for key, value in row.output.items()}}
+    return {key: value for key, value in readings.items() if value is not None}
+
+
+def test_the_dsp_readings_of_one_output_agree_at_any_lag(tmp_path):
+    source = _hissy_programme(20.0)
+    output = (0.5 * source).astype(np.float32)
+    on_time = _dsp_rows(tmp_path, source, output, "on")
+    late = _dsp_rows(tmp_path, source, _late(output, MUX)[: len(output)], "late")
+    early = _dsp_rows(tmp_path, source, np.concatenate((output[21:], np.zeros(21, dtype=np.float32))), "early")
+    assert len(late) == len(early) == len(on_time)
+    for late_row, early_row, on_row in zip(late, early, on_time):
+        assert late_row == pytest.approx(on_row, abs=1e-3)
+        assert early_row == pytest.approx(on_row, abs=1e-3)
+
+
 def _scored_pair(tmp_path):
     source = _speechlike(6.0, seed=4)
     return _write(tmp_path / "s.wav", source), _write(tmp_path / "o.wav", _late(source, MUX, 0.7))
@@ -182,4 +231,4 @@ def test_the_stems_are_aligned_with_the_pairs_method_and_prior(tmp_path, monkeyp
     assert (calls, stems_read["rate"], len(stems_read["src"])) == ([("xcorr_head", None)], RATE, len(stems_read["out"]))
     # An unrelated stem pair abstains and is trimmed at the pair's prior, as the pair itself would be.
     stems_read = stem_metrics._stems(_stem_pair(tmp_path, "odd", align_method=None, align_prior_s=pair_alignment.MUX_DELAY_S), registry)
-    assert (calls[-1], len(stems_read["src"])) == ((None, pair_alignment.MUX_DELAY_S), len(source) - MUX)
+    assert (calls[-1], len(stems_read["src"])) == ((None, pair_alignment.MUX_DELAY_S), len(source) - pair_alignment.MAX_LAG)

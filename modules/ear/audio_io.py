@@ -172,8 +172,29 @@ def aligned_pair(source, output, rate=NATIVE_RATE, method=None, prior_s=None):
     prior = None if prior_s is None else int(round(prior_s * rate))
     source, output = np.asarray(source, dtype=np.float64), np.asarray(output, dtype=np.float64)
     aligned_source, aligned_output, alignment = pair_alignment.align(source, output, rate, method, prior)
+    aligned_source, aligned_output = span_centred(source, output, aligned_source, aligned_output, alignment)
     matched = _match_gain(aligned_source, aligned_output)
     return aligned_source.astype(np.float32), matched.astype(np.float32), alignment
+
+
+def span_centred(source, output, aligned_source, aligned_output, alignment):
+    """The aligned pair, lag-invariant: the span `pair_alignment.guarded` keeps, each side less its mean over it.
+
+    `gcc_phat_spans` pairs only; `xcorr_head` pairs, and a pair `guarded` refuses (a lag past
+    +-`MAX_LAG`, a file under twice it), stay exactly as `trim` left them.
+    A late output in a container cut at the source's length loses its last `lag`
+    samples, an early one its head (`pair_alignment`), and `load_audio` removes each file's mean
+    over the whole file, which the late output's zero head and cut tail move: on 081 the
+    same audio 219 samples late kept a 1.7e-6 offset that read 0.1 dB of residual noise
+    and pause depth (2026-12-02).
+    """
+    if alignment.method == pair_alignment.ALIGN_LEGACY:
+        return aligned_source, aligned_output
+    span = pair_alignment.guarded(source, output, alignment.applied_lag)
+    if span is None:
+        return aligned_source, aligned_output
+    aligned_source, aligned_output = span
+    return aligned_source - np.mean(aligned_source), aligned_output - np.mean(aligned_output)
 
 
 def resample_cached(mono, rate, target_rate, cache_dir, key):

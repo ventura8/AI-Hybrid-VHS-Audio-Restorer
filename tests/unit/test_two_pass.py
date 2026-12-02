@@ -84,6 +84,18 @@ def test_a_one_scene_tape_runs_the_single_pass(tmp_path):
     assert "one scene" in logged.call_args.args[0]
 
 
+def test_a_one_scene_tape_never_reaches_the_ear(tmp_path):
+    """The single pass keeps its bytes whatever the ear's pair does: neither the judge nor the aligner is called."""
+    from modules.ear import audio_io, judge
+
+    single = Segmentation(RATE, [_scene(0, 100)], [])
+    refused = mock.Mock(side_effect=AssertionError("the ear was asked"))
+    with mock.patch.object(two_pass, "_segmentation", return_value=single), mock.patch.object(two_pass, "log_msg"):
+        with mock.patch.object(judge, "judge", refused), mock.patch.object(audio_io, "aligned_pair", refused):
+            assert two_pass.run("auto", tmp_path, tmp_path / "o.wav", tmp_path / "v.mkv", tmp_path / "out.mkv", 1.0) is False
+    refused.assert_not_called()
+
+
 def _fake_render(source, folder, engine, strategy, duration=None):
     del strategy, duration
     Path(folder).mkdir(parents=True, exist_ok=True)

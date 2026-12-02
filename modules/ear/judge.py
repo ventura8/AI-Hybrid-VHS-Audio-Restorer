@@ -220,6 +220,8 @@ def judge(source_wav, output_wav):
         return Verdict()
     output = _to_rate(output, out_rate, rate)
     aligned_source, aligned_output, _alignment = audio_io.aligned_pair(source, output, rate)
+    if len(aligned_source) < int(WINDOW_S * rate):
+        return Verdict()
     collected, routes = _collect(aligned_source, aligned_output, rate)
     flat = summarise(collected)
     music = routes.count("music") > len(routes) / 2
