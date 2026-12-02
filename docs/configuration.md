@@ -766,6 +766,43 @@ SOTI 20.7, 44.4, 99.0, 164.3 s (5 scenes; the earlier 144.5 s programme cut
 is gone), Gaudeamus5 26.3, 35.1, 291.0 s, Vaccin 329.2 s; Tele7abc is one
 scene and keeps its bytes. The cost is one extra whole-tape render.
 
+**Model switch** (`two_pass_model_switch`, false;
+`modules/two_pass_switch.py`). Each choice other than the incumbent's own
+becomes a gate candidate for each group, named `switch_<choice>`: the engine
+(`auto_pure_linear` or `cathar`), APL's neural model set on speech and music
+alike (the Mel-RoFormer, the model `apl_music_neural_model` names or the
+chain's own choice when it is empty, UVR-DeNoise-Lite), and cathar's speech or
+music profile. A choice whose engine and model equal the incumbent's on the
+group is not rendered. Each renders in a preset child on the group plus at
+least 8 s of real audio either side (a wider `two_pass_pad_s` stands), never
+on a bare section, with the whole tape's prints: the reference suppressor's
+quantile and pause prints, cathar's noise print (the incumbent's own when it
+ran cathar) and the separator's input gain, learned once on the incumbent's
+pre-conditioned tape (`modules/tape_context.py`). The child reads them through
+`tape_context_dir` in its overlay, a folder named by its content, so the stage
+cache never replays a neural output made under another gain. The incumbent
+gate still decides.
+
+**Region choice** (`two_pass_region_select`, false, and
+`two_pass_region_candidates`, engines or preset names, both engines by
+default). The whole tape is rendered once more per candidate (the incumbent's
+own plain engine is skipped). Each render is cut at every group's pieces and
+joins its gate as `region_<name>`, so a kept region keeps its whole-tape
+context.
+
+**Gain-domain blend** (`two_pass_blend_ramp_s`, 0.5 s, held to 0.2-1 s;
+`modules/region_blend.py`). A kept `switch_` or `region_` render is not
+crossfaded as a waveform: the incumbent (or the stitch with that group's
+incumbent span) and the render are read on one STFT, the magnitudes are
+interpolated by raised-cosine weights centred on each region's edge, and the
+phase is that of the same weighted complex mix. An amplitude fade dips
+uncorrelated hiss 3 dB mid-fade and an equal-power fade lifts correlated
+programme 3 dB; the weighted magnitudes move monotonically between the two
+renders' levels whatever their correlation (no bump over 0.2 dB in the
+tests). A frame whose weights are all 0 adds exactly nothing, so every sample
+outside the ramps keeps the incumbent's bytes. Off, nothing here runs and
+every output keeps its bytes; all three wait for the ear's confirmation.
+
 A mono source's restored track is written as dual-mono stereo at the final mux
 (`mono_to_stereo`, on). The pan comes before loudnorm and the limiter, so the
 delivered stereo track measures -16 LUFS.

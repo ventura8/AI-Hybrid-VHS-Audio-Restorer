@@ -149,6 +149,12 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "two_pass_search",
         "two_pass_search_knobs",
         "two_pass_wow_correct",
+        # The model switch and the region choice (modules/two_pass_switch.py) pick and blend in the parent; the
+        # switched child's whole-tape prints reach the cached stages through `tape_context_dir`, which stays in.
+        "two_pass_model_switch",
+        "two_pass_region_select",
+        "two_pass_region_candidates",
+        "two_pass_blend_ramp_s",
     }
 )
 

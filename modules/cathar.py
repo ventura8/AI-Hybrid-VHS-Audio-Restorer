@@ -27,7 +27,7 @@ try:
 except ImportError:
     sf = None
 
-from . import cathar_declip_split, noiseprint_depth, noiseprint_guard, noiseprint_quantile
+from . import cathar_declip_split, noiseprint_depth, noiseprint_guard, noiseprint_quantile, tape_context
 from .config import (
     CATHAR_ALPHA,
     CATHAR_ALPHA_HIGH,
@@ -888,6 +888,9 @@ def _learned_print(current, work_dir, total_duration):
     `cathar_noiseprint_method` 'window' (the default) never reads the quantile module, so the
     slice, the noiseprint run and every command line are the window pick's as before.
     """
+    tape = tape_context.cathar_print()
+    if tape is not None:
+        return tape
     quantile = _quantile_print(current, work_dir)
     return quantile if quantile is not None else _window_print(current, work_dir, total_duration)
 

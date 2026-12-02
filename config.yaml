@@ -1379,6 +1379,20 @@ two_pass_search_knobs:
       grid: [1.0, 1.5, 2.5, 4.0, 6.0]
     - key: cathar_alpha
       grid: [1.0, 1.25, 1.5]
+# Switch a group's engine or model in pass 2 (modules/two_pass_switch.py):
+# each other choice (the engine, APL's neural model, cathar's music profile)
+# rendered in a child on the group plus at least 8 s either side, with the
+# whole tape's noise prints and separator gain, gated against the incumbent
+# and blended in the gain domain. Off until the AI ear confirms it.
+two_pass_model_switch: false
+# Per-region choice between whole-tape renders: each entry (an engine or a
+# preset) renders the whole tape once; each group's span of it joins the gate.
+# Off until the AI ear confirms it.
+two_pass_region_select: false
+two_pass_region_candidates: [auto_pure_linear, cathar]
+# The gain-domain blend's raised-cosine ramp at each switched region's edge
+# (modules/region_blend.py), 0.2-1 s.
+two_pass_blend_ramp_s: 0.5
 # The calibrated listener the app's own ear judges for: "user" plays the loud
 # frames at their measured level plus 4 dB (86.8 dB SPL), as the harness does
 # with AI_RESTORE_LISTENER. Empty: the unmeasured 75 dB SPL.

@@ -50,6 +50,7 @@ from . import source_checks as _source_checks
 from . import spectral_denoise as _spectral_denoise
 from . import stage_cache as _stage_cache
 from . import stage_cache_key as _stage_cache_key
+from . import tape_context as _tape_context
 from . import utils as _utils
 from .config import (
     APL_MUSIC_NEURAL_MODEL,
@@ -573,7 +574,7 @@ def _denoise_whole(input_wav, denoised_output_dir, model_name, warning_message, 
     """Denoises the track in one pass and selects the clean stem from what the separator wrote."""
     separator = _loaded_separator(denoised_output_dir, model_name)
     log_msg("    [AI] Starting Inference (GPU Accelerated)...")
-    _separator_cache.separate(separator, str(input_wav))
+    _separator_cache.separate(separator, str(_tape_context.scaled_input(input_wav, denoised_output_dir)))
     candidates_denoised = sorted(denoised_output_dir.glob(WAV_GLOB), key=lambda path: path.name.lower())
     return _select_denoised_candidate(candidates_denoised, warning_message, input_wav, fallback_on_failure, model_name)
 

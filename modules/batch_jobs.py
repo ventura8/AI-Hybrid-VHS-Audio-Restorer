@@ -157,11 +157,12 @@ def ram_budget_gb(host):
 
 
 def presets_enabled():
-    """Whether two-pass runs setting presets or the strength search, each render in a child process beside the file's
-    own (`two_pass_presets.run_child`)."""
+    """Whether two-pass runs setting presets, the strength search, the model switch or the region choice, each render
+    in a child process beside the file's own (`two_pass_presets.run_child`)."""
     from . import config as cfg
 
-    return bool(cfg.TWO_PASS_ENABLE and (cfg.TWO_PASS_CANDIDATES or cfg.TWO_PASS_SEARCH))
+    children = cfg.TWO_PASS_CANDIDATES or cfg.TWO_PASS_SEARCH or cfg.TWO_PASS_MODEL_SWITCH or cfg.TWO_PASS_REGION_SELECT
+    return bool(cfg.TWO_PASS_ENABLE and children)
 
 
 def processes_per_file():

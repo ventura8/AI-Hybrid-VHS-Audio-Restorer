@@ -28,6 +28,9 @@ group keeps that span unless a render of its own passes every guard, moves no re
 (`judge.prefer_over`). When every group keeps it, the incumbent render is muxed as it is. In auto the incumbent runs the engine
 with the whole tape's AUTO strategy, as `processing._process_auto_mode` does. APL's music stem path
 (`apl_music_stem_path`, off by default) is not used inside two-pass: `render` runs the mode's `restore_step`.
+
+`two_pass_model_switch` and `two_pass_region_select` (both off) add candidates to the same gate and join a kept one
+through the gain-domain blend (`modules/two_pass_switch.py`, `modules/region_blend.py`).
 """
 
 import copy
@@ -44,7 +47,7 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from . import config as cfg
-from . import two_pass_cluster, two_pass_concurrency, two_pass_search, vhs_analysis, vhs_segments, wow_correct
+from . import two_pass_cluster, two_pass_concurrency, two_pass_search, two_pass_switch, vhs_analysis, vhs_segments, wow_correct
 from .gate_text import gate_text, verdict_text
 from .log_context import log_prefix
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
@@ -58,6 +61,8 @@ LEVEL_FRAME = 1024
 LOUD_PERCENTILE = 70.0
 MAX_GAIN_DB = 12.0
 SILENT_DB = -90.0
+# The pre-conditioned audio each render folder's chain ran on (the whole tape's, for the switch's tape prints).
+PRECONDITIONED = {}
 
 
 @dataclass
@@ -200,6 +205,7 @@ def _render_now(source, folder, engine, strategy, duration=None):
     engine_dir = folder / engine
     engine_dir.mkdir(parents=True, exist_ok=True)
     clean, strategy = processing._resolve_preconditioned_audio(engine_dir, source, duration, engine, strategy)
+    PRECONDITIONED[str(Path(folder))] = clean
     step, dir_name = _mode(engine).restore_step(strategy)
     out_dir = engine_dir / dir_name
     out_dir.mkdir(exist_ok=True)
@@ -537,7 +543,7 @@ def _strategy_of(incumbent):
 
 
 def _render_groups(mode, groups, original, folder, rate, events=(), tape_engine=None, incumbent=None):
-    pad = int(cfg.TWO_PASS_PAD_S * rate)
+    pad = two_pass_switch.pad_samples(rate)
     if tape_engine is None:
         tape_engine = _tape_engine(mode, original)
     where = (original, folder, rate, pad, (mode, tape_engine, _strategy_of(incumbent)), events)
@@ -637,6 +643,8 @@ def _decide_and_gate(mode, group, source, folder, rate, tape):
     if incumbent is not None:
         add_presets(group, source, folder, rate)
         two_pass_search.add_search(group, source, folder, rate, incumbent)
+        two_pass_switch.add_switches(group, source, folder, rate, incumbent)
+        two_pass_switch.add_regions(group, folder, rate, incumbent)
         group.source, group.pending = source, judged_with_cluster(group, rate)
         if not group.pending:
             gate(group, source, folder, incumbent, rate)
@@ -797,10 +805,18 @@ def _tape_scan(mode, original):
 
 @dataclass
 class Incumbent:
-    """The single pass's render of the whole tape and the strategy it ran with."""
+    """The single pass's render of the whole tape and the strategy it ran with; for the switch and the region choice
+    (`modules/two_pass_switch.py`) also its engine, the tape, its folder and pre-conditioned audio, the whole-tape
+    alternates and the tape-context folders learned from it."""
 
     path: Path
     strategy: dict
+    engine: str = None
+    original: Path = None
+    folder: Path = None
+    reference: Path = None
+    alternates: dict = field(default_factory=dict)
+    contexts: dict = field(default_factory=dict)
 
 
 def render_incumbent(original, folder, engine, strategy=None, duration=None):
@@ -813,7 +829,9 @@ def render_incumbent(original, folder, engine, strategy=None, duration=None):
     if strategy is None:
         strategy = _scan(original, engine)
     fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, sf.info(str(original)).frames, duration, config_digest()))
-    return Incumbent(render(original, folder / INCUMBENT, engine, strategy, duration), strategy)
+    path = render(original, folder / INCUMBENT, engine, strategy, duration)
+    reference = PRECONDITIONED.get(str(Path(folder / INCUMBENT)))
+    return Incumbent(path, strategy, engine, Path(original), folder / INCUMBENT, reference)
 
 
 def cut_incumbent(incumbent_wav, group, path, rate_in):
@@ -893,7 +911,10 @@ def _restored(groups, incumbent, original_wav, folder, rate):
         log_msg("  [Two-pass] Every group keeps the single pass: muxing the incumbent render.")
         return incumbent.path
     total = sf.info(str(original_wav)).frames
-    return stitch(groups, rate, total, folder / "stitched.wav", int(cfg.TWO_PASS_PAD_S * rate))
+    blended = two_pass_switch.restore_blended(groups, incumbent, folder, rate, total)
+    if blended is not None:
+        return blended
+    return stitch(groups, rate, total, folder / "stitched.wav", two_pass_switch.pad_samples(rate))
 
 
 def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur):
@@ -917,6 +938,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
         return False
     folder = Path(work_dir) / "two_pass"
     incumbent = render_incumbent(original_wav, folder, tape_engine, tape_strategy, video_dur)
+    incumbent.alternates = two_pass_switch.render_alternates(original_wav, folder, incumbent, video_dur)
     restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
     _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))
     return True
