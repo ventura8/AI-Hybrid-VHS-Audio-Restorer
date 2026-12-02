@@ -144,6 +144,8 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "two_pass_candidates",
         "two_pass_search",
         "two_pass_search_knobs",
+        # Pass 1's defect map (modules/defect_map.py) reads the source, never a render's input.
+        "two_pass_defect_map",
     }
 )
 

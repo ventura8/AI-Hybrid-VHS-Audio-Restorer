@@ -1158,6 +1158,12 @@ two_pass_rule_damage_cathar: false
 # click-free, a dropout is inpainted inside its range only. cathar's CLI runs
 # whole-file and is not confined. Off until the AI ear confirms it.
 two_pass_repair_events: false
+# Two-pass v2's defect map (modules/defect_map.py): pass 1 lists every click
+# (AR prediction error over a robust local spread), crackle span, clipped run,
+# dropout, buzz, hum, whistle and wow span with its severity, cached in the
+# work folder as defect_map.json. Nothing reads it yet: off, and every output
+# keeps its bytes. See docs/configuration.md, "Two-Pass Restoration".
+two_pass_defect_map: false
 two_pass_hop_ms: 100.0
 two_pass_event_max_s: 2.0
 two_pass_pad_s: 10.0

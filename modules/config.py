@@ -853,6 +853,10 @@ _BOOL_CONFIG_FIELDS = (
     # stepped from the shipped values while the ear's gate prefers the step. Off (every output keeps its bytes)
     # until the AI ear confirms it.
     ("two_pass_search", False),
+    # Two-pass v2's defect map (modules/defect_map.py): pass 1 lists every click, crackle, clipped run, dropout, buzz,
+    # hum, whistle and wow span with its severity into the work folder's defect_map.json. Nothing reads it yet, so it
+    # stays off and every output keeps its bytes.
+    ("two_pass_defect_map", False),
 )
 
 
@@ -1557,6 +1561,7 @@ SEPARATOR_CACHE_ENABLE = bool(CONFIG.get("separator_cache_enable", True))
 TWO_PASS_CONCURRENT_CATHAR = bool(CONFIG.get("two_pass_concurrent_cathar", True))
 TWO_PASS_SEARCH = bool(CONFIG.get("two_pass_search", False))
 TWO_PASS_SEARCH_KNOBS = dict(CONFIG.get("two_pass_search_knobs") or {})
+TWO_PASS_DEFECT_MAP = bool(CONFIG.get("two_pass_defect_map", False))
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
 APL_SPECTRAL_MARGIN_DB = float(CONFIG["apl_spectral_margin_db"])
