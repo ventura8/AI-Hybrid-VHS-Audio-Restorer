@@ -1,11 +1,13 @@
 """Wow and flutter correction against the tape's own recorded line whine (`two_pass_wow_correct`, off).
 
-A VHS deck records the video's horizontal line rate (15625 Hz PAL, 15734 Hz NTSC) into the linear
+A VHS deck records the video's horizontal line rate (15625 Hz PAL, 15734.26 Hz NTSC) into the linear
 audio track as a faint whine. Recorded onto the tape, it carries the transport's speed error the way
 the programme does, so its frequency is a time base: 0.1 % of speed is 15.7 Hz of whine. A whine that
 leaks in from the capture chain (the monitor, the capture card) is steady while the programme wows,
 and correcting against it would put wow in, so the reference is used only when it moves with the
-programme (Pastuszak 2008, Archives of Acoustics).
+programme. That rule is this project's inference, not a published one: Pastuszak 2008 (Archives of
+Acoustics) tracked the NTSC MTS stereo pilot, not line whine, and states no such rule; where a
+line whine comes from is unverified (`v2_research/VERIFIED.md`, 04 rows).
 
 Per two-pass scene (pass 1's segmentation), on the scene's mono mix:
 
@@ -26,10 +28,10 @@ Per two-pass scene (pass 1's segmentation), on the scene's mono mix:
    Kaiser-windowed sinc whose coefficients are interpolated between `PHASES` table phases. Never
    linear interpolation of the signal.
 
-The tracker's values (+-200 Hz, ~1-2 kHz, 20-40 Hz loop, ~6 dB lock) are the research notes'
-(`v2_research/04_wow_hum_buzz.md`, marked unverified there); the validity thresholds are this
-module's own, set on synthetic tape. Off by default: every output keeps its bytes until the AI ear
-confirms it.
+The tracker's values (+-200 Hz, ~1-2 kHz, 20-40 Hz loop, ~6 dB lock) are a design proposal that
+the fact-check (`v2_research/VERIFIED.md`) found UNVERIFIABLE: no source; so is the advice against
+linear interpolation. The validity thresholds are this module's own, set on synthetic tape. Off by default:
+every output keeps its bytes until the AI ear confirms it.
 """
 
 import math
@@ -43,7 +45,8 @@ from . import config as cfg
 from .lean_spectra import welch
 from .utils import log_msg
 
-LINE_RATES_HZ = (15625.0, 15734.0)
+# PAL 15625 Hz; NTSC 15734.26 Hz (VERIFIED.md, confirmed against the broadcast standards).
+LINE_RATES_HZ = (15625.0, 15734.26)
 # The search band around each line rate (`auto_scanner._reference_band_indices`'s +-2 %).
 SEARCH_SHARE = 0.02
 # The whine's averaged peak over its band's median power (`auto_scanner.DRIFT_REF_PROMINENCE`'s 4x in magnitude).
@@ -62,7 +65,8 @@ LOCK_BLOCK_S = 0.05
 MIN_LOCKED_SHARE = 0.5
 HOLD_RAMP_S = 1.0
 SMOOTH_HZ = 40.0
-# Speed deviation (RMS) under which a whine is steady: a clean capture measures 0.0006 %, VHS linear ~0.2 %.
+# Speed deviation (RMS) under which a whine is steady: a clean capture measures 0.0006 %; VHS linear W&F is 0.2-0.4 %
+# WRMS (VERIFIED.md: Panasonic <0.2 % SP, 0.3 % LP, 0.4 % SLP; Audio 11/1984 measured 0.39 %).
 MIN_WOW = 2e-4
 PROGRAMME_FRAME_S = 0.17
 PROGRAMME_BAND_HZ = (80.0, 5000.0)

@@ -13,7 +13,7 @@ from modules.vhs_segments import Scene
 
 RATE = 48000
 SECONDS = 12.0
-WHINE_HZ = 15734.0
+WHINE_HZ = 15734.26
 TONE_HZ = 2500.0
 WOW = (0.003, 1.0)
 FLUTTER = (0.001, 10.0)
@@ -197,3 +197,13 @@ def test_two_pass_reads_the_corrected_source_only_with_the_key(monkeypatch, tmp_
     assert two_pass.run("vhs_native", tmp_path, tmp_path / "original.wav", "v.mp4", "o.mp4", 2.0) is False
     expected = tmp_path / "two_pass" / "original_wow.wav" if enabled else tmp_path / "original.wav"
     assert seen == [expected]
+
+
+def test_the_line_rates_are_the_broadcast_standards():
+    """PAL 15625 Hz and NTSC 15734.26 Hz (VERIFIED.md), not the rounded 15734."""
+    assert wow_correct.LINE_RATES_HZ == (15625.0, 15734.26)
+
+
+def test_the_steady_floor_sits_well_under_linear_track_wow():
+    """A deck's linear-track W&F is 0.2-0.4 % WRMS (VERIFIED.md): the steady floor stays a tenth of the lowest."""
+    assert wow_correct.MIN_WOW <= 0.002 / 10.0

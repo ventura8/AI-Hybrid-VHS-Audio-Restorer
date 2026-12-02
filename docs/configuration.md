@@ -613,12 +613,18 @@ Off keeps every output's bytes until the AI ear confirms it.
 whine the deck recorded onto the tape, before any scan or render reads it:
 
 - **Reference.** The whine's centre of gravity within 2 % of 15625 or
-  15734 Hz, at least 12 dB over its band's median. A whine is used only when
+  15734.26 Hz, at least 12 dB over its band's median. A whine is used only when
   the programme's held partials (the dominant partial of 0.17 s frames, held
   for 6 frames and 3 s in all) drift with it: Pearson r at least 0.5 and a
   slope of 0.5-2. A whine steadier than 0.02 % RMS is the capture chain's and
   is refused, like one the programme does not follow, with an INFO line; the
-  scene is then copied as it is.
+  scene is then copied as it is. The rule is this project's inference, not
+  a published one: Pastuszak 2008 tracked the NTSC MTS stereo pilot, not line
+  whine, and states no such rule, and where a line whine comes from (a CRT in
+  the room, leaking sync) is UNVERIFIABLE (`VERIFIED.md`, the 04 rows). The
+  0.02 % floor, r and slope bounds are this module's own, set on synthetic
+  tape; a deck's linear-track W&F is 0.2-0.4 % WRMS (Panasonic under 0.2 % at
+  SP, 0.3 % LP, 0.4 % SLP; Audio 11/1984 measured 0.39 %).
 - **Tracker.** Heterodyned to baseband, decimated to about 1.5 kHz, low-passed
   to +-200 Hz, then a third-order PLL with a 30 Hz loop. The phase estimate is
   the NCO's phase plus the discriminator's error, so the flutter the loop lags
@@ -633,8 +639,10 @@ whine the deck recorded onto the tape, before any scan or render reads it:
 
 On synthetic tape (a 2.5 kHz tone over speech, 0.3 % wow at 1 Hz and 0.1 %
 flutter at 10 Hz) the tone's drift fell from 0.224 % to 0.013 % RMS, 17x. The
-tracker's values are the research notes' and wait for the fact-check; the
-warp runs at about 3 s per minute of mono audio on CPU. Off keeps every
+tracker's values (+-200 Hz, ~1.5 kHz, the 30 Hz loop, the 6 dB lock) are
+UNVERIFIABLE: a design proposal the fact-check found no source for, as is the
+advice against linear interpolation; they stand on the synthetic test alone.
+The warp runs at about 3 s per minute of mono audio on CPU. Off keeps every
 output's bytes until the AI ear confirms it.
 
 A preset child that hangs (a CUDA deadlock, a stuck ffmpeg) is killed with its
