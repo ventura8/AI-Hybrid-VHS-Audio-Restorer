@@ -1518,6 +1518,9 @@ TWO_PASS_HOP_MS = float(CONFIG.get("two_pass_hop_ms", 100.0))
 TWO_PASS_EVENT_MAX_S = float(CONFIG.get("two_pass_event_max_s", 2.0))
 TWO_PASS_PAD_S = float(CONFIG.get("two_pass_pad_s", 10.0))
 TWO_PASS_CROSSFADE_S = float(CONFIG.get("two_pass_crossfade_s", 1.0))
+# The seam crossfade's weights (modules/two_pass.py, `_blend`): `linear` sums them to one (today's, byte for byte);
+# `adaptive` scales them by the two renders' correlation so uncorrelated hiss does not dip 3 dB mid-fade.
+TWO_PASS_SEAM_FADE = "adaptive" if str(CONFIG.get("two_pass_seam_fade", "linear")).strip().lower() == "adaptive" else "linear"
 TWO_PASS_EAR_PICK_MIN_S = float(CONFIG.get("two_pass_ear_pick_min_s", 45.0))
 TWO_PASS_PRESET_MIN_S = float(CONFIG.get("two_pass_preset_min_s", 15.0))
 TWO_PASS_PRESETS = dict(CONFIG.get("two_pass_presets") or {})
