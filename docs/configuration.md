@@ -810,11 +810,17 @@ bursts each):
 | sung notes, 0.6 s decay | - | 0 |
 | gated speech over steady hiss | - | 0 |
 
-On realistic-v2 the pump is found on 1 of the 5 `breathing` fixtures (that
-compander breathes at most 10 dB at the envelope's peak, 30 dB under the
-programme, with a 0.4 s release, so its pauses mostly move less than 4 dB),
-and on 13 of the 455 others (22 events in 114 min). Loosening the release
-to 10 dB and the flatness to 0.3 found 3 of 5 but flagged 166 others.
+On realistic-v2 the pump is found on 1 of the 5 `breathing` fixtures and
+on 13 of the 455 others (22 events in 114 min). That miss is right: the
+fixtures' breath noise sits 30 dB under the programme, 15 dB under their
+tape hiss, so even at its 10 dB swell it lifts the floor 1.0 dB at most,
+under loud speech, and 0.06-0.23 dB in the pauses (computed from each
+fixture's clean programme and the injector's envelope). A broadband
+noise's intensity JND is about 0.5-1 dB, so none of it is audible, and a
+synthetic compander breathing about 1 dB maps nothing on 10 seeds. The
+threshold is not the limit either: at 2.5 or 3 dB the same 1 of 5 is found
+(and 21 or 19 other files). Loosening the release to 10 dB and the
+flatness to 0.3 found 3 of 5 but flagged 166 others.
 
 ### Model cache
 

@@ -46,14 +46,14 @@ def follower(level, attack_s, release_s):
     return out
 
 
-def compander(seed, seconds=12.0, attack_s=0.005, release_s=0.07):
+def compander(seed, seconds=12.0, attack_s=0.005, release_s=0.07, depth=1.0):
     """Gated speech through a mistracking 2:1 compander: the hiss rides the decoder's gain, half the programme's peak
-    level in dB over the hiss, followed with `attack_s` and `release_s`. Returns the audio and the gates."""
+    level in dB over the hiss, followed with `attack_s` and `release_s` and scaled by `depth`. Returns the audio and the gates."""
     rng = np.random.default_rng(seed)
     gates = gates_of(rng, seconds)
     voice = speech(rng, seconds, gates)
     level = 20.0 * np.log10(np.abs(voice) + HISS)
-    gain_db = 0.5 * (follower(level, attack_s, release_s) - 20.0 * np.log10(HISS))
+    gain_db = depth * 0.5 * (follower(level, attack_s, release_s) - 20.0 * np.log10(HISS))
     return (voice + rng.normal(0.0, HISS, len(voice)) * 10.0 ** (gain_db / 20.0))[:, None], gates
 
 

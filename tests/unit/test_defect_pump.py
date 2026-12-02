@@ -36,6 +36,13 @@ def test_a_mistracking_compander_is_found_after_every_burst(attack_s):
         assert min(event["severity"] for event in events) >= defect_pump.PUMP_MIN_DB
 
 
+def test_a_breathing_under_the_noise_jnd_is_left_alone():
+    """A compander breathing about 1 dB at most, under a noise's intensity JND (realistic-v2's breathing moves its
+    pauses 0.23 dB at most), maps no pump."""
+    for seed in SEEDS:
+        assert not _events(pump_audio.compander(seed, depth=0.08)[0])
+
+
 def test_an_agc_dip_is_found():
     """An AGC's slow recovery is mapped as a dip after 80 % or more of the bursts, with no stray event."""
     found = total = 0
