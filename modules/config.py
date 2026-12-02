@@ -512,6 +512,8 @@ _NUMERIC_CONFIG_FIELDS = (
     ("two_pass_ear_pick_min_s", float, 45.0, 15.0),
     # The shortest judged span a group renders its presets for: the ear reads nothing under its 15 s window.
     ("two_pass_preset_min_s", float, 15.0, 0.0),
+    # The gain-domain blend's raised-cosine ramp at each switched region's edge (modules/region_blend.py).
+    ("two_pass_blend_ramp_s", float, 0.5, 0.2, 1.0),
 )
 _BOOL_CONFIG_FIELDS = (
     ("afftdn_tn", True),
@@ -853,6 +855,13 @@ _BOOL_CONFIG_FIELDS = (
     # stepped from the shipped values while the ear's gate prefers the step. Off (every output keeps its bytes)
     # until the AI ear confirms it.
     ("two_pass_search", False),
+    # Switch a group's engine or model in pass 2 (modules/two_pass_switch.py): each other choice (the engine, APL's
+    # neural model, cathar's music profile) rendered on the group plus at least 8 s either side with the whole tape's
+    # prints and input gain, gated against the incumbent and blended in the gain domain. Off until the ear confirms it.
+    ("two_pass_model_switch", False),
+    # Per-region choice between whole-tape renders (`two_pass_region_candidates`), through the same gate and blend.
+    # Off until the ear confirms it.
+    ("two_pass_region_select", False),
 )
 
 
@@ -1163,6 +1172,9 @@ def _apply_user_config(defaults, user_config):
     defaults.update(user_config)
     _two_pass_presets.normalize(defaults, known)
     _two_pass_search.normalize(defaults, known)
+    defaults["two_pass_region_candidates"] = _two_pass_presets.normalize_region_candidates(
+        defaults.get("two_pass_region_candidates"), defaults["two_pass_presets"]
+    )
     extensions = defaults.get("extensions")
     if isinstance(extensions, (str, bytes)) or not isinstance(extensions, (list, tuple, set)):
         print(f"[Warning] Invalid extensions={extensions!r}; falling back to default extensions.")
@@ -1273,6 +1285,11 @@ def load_config():
         "two_pass_candidates": [],
         # The strength search's knobs and grids per engine (modules/two_pass_search.py), cheap knobs first.
         "two_pass_search_knobs": _two_pass_search.default_knobs(),
+        # The whole-tape renders `two_pass_region_select` chooses between per region: engines or preset names; the
+        # incumbent's own plain engine is skipped.
+        "two_pass_region_candidates": [_two_pass_presets.APL, _two_pass_presets.CATHAR],
+        # Set only in a switched child's overlay (modules/tape_context.py): the folder of the whole tape's prints.
+        "tape_context_dir": "",
     }
     defaults.update(_typed_config_defaults())
     config_path = _find_config_path()
@@ -1557,6 +1574,11 @@ SEPARATOR_CACHE_ENABLE = bool(CONFIG.get("separator_cache_enable", True))
 TWO_PASS_CONCURRENT_CATHAR = bool(CONFIG.get("two_pass_concurrent_cathar", True))
 TWO_PASS_SEARCH = bool(CONFIG.get("two_pass_search", False))
 TWO_PASS_SEARCH_KNOBS = dict(CONFIG.get("two_pass_search_knobs") or {})
+TWO_PASS_MODEL_SWITCH = bool(CONFIG.get("two_pass_model_switch", False))
+TWO_PASS_REGION_SELECT = bool(CONFIG.get("two_pass_region_select", False))
+TWO_PASS_REGION_CANDIDATES = list(CONFIG.get("two_pass_region_candidates") or [])
+TWO_PASS_BLEND_RAMP_S = float(CONFIG.get("two_pass_blend_ramp_s", 0.5))
+TAPE_CONTEXT_DIR = str(CONFIG.get("tape_context_dir") or "")
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
 APL_SPECTRAL_MARGIN_DB = float(CONFIG["apl_spectral_margin_db"])

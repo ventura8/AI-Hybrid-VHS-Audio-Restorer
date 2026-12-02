@@ -68,6 +68,7 @@ import scipy.signal
 import soundfile as sf
 
 from . import denoise_model as _denoise_model
+from . import tape_context
 from .config import NEURAL_CHUNK_SECONDS
 from .hygiene import atomic_target
 from .utils import is_valid_audio, log_msg
@@ -358,7 +359,14 @@ def whole_file_input_gain(source):
 def _chunk_inputs(source, grid):
     """(anchor, gain) the grid gives every chunk: the loudest block or None, and the input gain."""
     anchor = anchor_range(source, grid.stride) if grid.anchored else None
-    return anchor, whole_file_input_gain(source) if grid.peak_matched else 1.0
+    return anchor, input_gain(source) if grid.peak_matched else 1.0
+
+
+def input_gain(source):
+    """`whole_file_input_gain(source)`, or the whole tape's when a two-pass switched render hands it in
+    (`modules/tape_context.py`), so a group is fed at the level the whole tape is."""
+    tape = tape_context.input_gain()
+    return tape if tape is not None else whole_file_input_gain(source)
 
 
 def _write_missing(source, paths, ranges, grid):

@@ -166,6 +166,17 @@ def _known_names(raw, presets):
     return names
 
 
+def normalize_region_candidates(raw, presets):
+    """`two_pass_region_candidates`: engines or preset names, in order, each once; anything else dropped with a
+    warning. Unset reads as both engines."""
+    if raw is None:
+        return list(ENGINES)
+    if isinstance(raw, str) or not isinstance(raw, (list, tuple)):
+        _warn(f"Invalid two_pass_region_candidates={raw!r}; falling back to both engines.")
+        return list(ENGINES)
+    return _known_names(raw, {**{engine: None for engine in ENGINES}, **presets})
+
+
 def normalize(defaults, known):
     """Normalises `two_pass_presets` and `two_pass_candidates` in `defaults` against the `known` keys."""
     defaults["two_pass_presets"] = normalize_presets(defaults.get("two_pass_presets"), known)

@@ -29,7 +29,7 @@ import numpy as np
 import scipy.signal
 import soundfile as sf
 
-from . import noiseprint_quantile
+from . import noiseprint_quantile, tape_context
 from .blend_weights import FRAME, HOP, _frame_count, _read_frames
 from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
@@ -413,11 +413,24 @@ def suppress_file(source_wav, target_wav, noise_bias, gain_floor_db, dd_alpha, p
     return Path(target_wav)
 
 
+def _reference_noise(reference_wav):
+    """`reference_noise`, or the whole tape's print and depth when a two-pass switched render hands them in
+    (`modules/tape_context.py`)."""
+    tape = tape_context.reference_print()
+    return (tape.noise, tape.depth) if tape is not None else reference_noise(reference_wav)
+
+
+def _pause_print(reference_wav, noise):
+    """`pause_print`, or the whole tape's pause print when a two-pass switched render hands it in."""
+    tape = tape_context.reference_print()
+    return tape.pause if tape is not None else pause_print(reference_wav, noise)
+
+
 def suppress_by_reference(reference_wav, restored_wav, target_wav, noise_bias, gain_floor_db, dd_alpha, release_db=0.0):
     """Writes the restored recording gained by the reference's SNR (`ReferenceSuppressor`, its programme release at
     `release_db` against the pause print, 0 off); returns the target, or None when the reference holds too few live
     windows to learn its noise from or its print holds programme (MIN_DEPTH_DB). Raises when the two rates differ."""
-    noise, depth = reference_noise(reference_wav)
+    noise, depth = _reference_noise(reference_wav)
     if noise is None:
         log_msg("    [Reference Suppress] Too little live audio in the source to learn its noise from.")
         return None
@@ -428,7 +441,7 @@ def suppress_by_reference(reference_wav, restored_wav, target_wav, noise_bias, g
         )
         return None
     log_msg(f"    [Reference Suppress] The source's noise print sits {depth:.1f} dB under its loud frames.")
-    release = (release_db, pause_print(reference_wav, noise) if release_db > 0.0 else None)
+    release = (release_db, _pause_print(reference_wav, noise) if release_db > 0.0 else None)
     with (
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(reference_wav)) as reference,

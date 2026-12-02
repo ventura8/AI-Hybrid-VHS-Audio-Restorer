@@ -144,6 +144,14 @@ alignment:
   change is allowed only when it leaves the output unchanged (caching, reuse,
   skipping a render proven identical). The `two_pass_preset_min_s` skip stays:
   the ear cannot judge a span under 15 s, so that render could never be chosen.
+  `two_pass_model_switch` (false) adds each other engine, APL neural model and
+  cathar profile as a group candidate, rendered on the group plus at least 8 s
+  either side with the whole tape's prints and separator gain
+  (`modules/tape_context.py`); `two_pass_region_select` (false) adds each
+  group's span of whole-tape renders (`two_pass_region_candidates`). A kept
+  one joins through the gain-domain blend (`modules/region_blend.py`,
+  `two_pass_blend_ramp_s`), never a waveform crossfade
+  (`modules/two_pass_switch.py`); both wait for the ear's confirmation.
 
 ______________________________________________________________________
 

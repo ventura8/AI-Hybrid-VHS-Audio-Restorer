@@ -66,6 +66,12 @@ NON_RENDER_KEYS = (
     "two_pass_concurrent_cathar",
     "two_pass_search",
     "two_pass_search_knobs",
+    # The switch and the region choice add renders in folders of their own (each stamped by its overlay) and move the
+    # blend; the padding a switch widens is in the group's own stamp.
+    "two_pass_model_switch",
+    "two_pass_region_select",
+    "two_pass_region_candidates",
+    "two_pass_blend_ramp_s",
 )
 
 
