@@ -479,11 +479,11 @@ Python stages after it (suppressor, pause floor, polish) never reuse a stale
 output. APL children get a stage cache (`AI_RESTORE_STAGE_CACHE`) in their own
 environment only. A preset whose engine is not installed is skipped, a frozen
 build skips the presets with one line, and a preset that fails, in its
-preparation or its child, is left out with a WARNING. Each preset folder is stamped with its overrides,
-so enabling one keeps the group's engine renders. Three presets ship defined
-but off until the AI ear confirms them: `apl_v10` (fill 24, cut 18, no air
-shelf, `apl_suppress_noise_bias` 2), `cathar_final` (`cathar_alpha` 1.5,
-`cathar_split_band_hz` 4000) and `cathar_bias4`
+preparation or its child, is left out with a WARNING. Each preset folder is
+stamped with its overrides, so enabling one keeps the group's engine renders.
+Three presets ship defined but off until the AI ear confirms them: `apl_v10`
+(fill 24, cut 18, no air shelf, `apl_suppress_noise_bias` 2), `cathar_final`
+(`cathar_alpha` 1.5, `cathar_split_band_hz` 4000) and `cathar_bias4`
 (`cathar_suppress_noise_bias` 4). With the empty list every output keeps its
 bytes.
 
