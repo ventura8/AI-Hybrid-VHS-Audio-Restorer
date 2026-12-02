@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from . import batch_jobs as _batch_jobs
+from . import model_switch as _model_switch
 from . import two_pass_presets as _two_pass_presets
 from . import two_pass_search as _two_pass_search
 
@@ -514,6 +515,10 @@ _NUMERIC_CONFIG_FIELDS = (
     ("two_pass_preset_min_s", float, 15.0, 0.0),
     # The gain-domain blend's raised-cosine ramp at each switched region's edge (modules/region_blend.py).
     ("two_pass_blend_ramp_s", float, 0.5, 0.2, 1.0),
+    # DeepFilterNet3's attenuation limit (modules/dfn_denoise.py), read only when neural_model_switch names it:
+    # the noisy spectrum mixed back at 10^(-limit/20), so no frame ends more than the limit under its input and
+    # the model never outputs silence. Bounded away from 0 (no limit) and 100 (libDF's "off"); 24 until the ear picks.
+    ("dfn_atten_lim_db", float, 24.0, 1.0, 60.0),
 )
 _BOOL_CONFIG_FIELDS = (
     ("afftdn_tn", True),
@@ -1205,6 +1210,7 @@ def _apply_user_config(defaults, user_config):
     defaults["two_pass_region_candidates"] = _two_pass_presets.normalize_region_candidates(
         defaults.get("two_pass_region_candidates"), defaults["two_pass_presets"]
     )
+    _model_switch.normalize(defaults)
     extensions = defaults.get("extensions")
     if isinstance(extensions, (str, bytes)) or not isinstance(extensions, (list, tuple, set)):
         print(f"[Warning] Invalid extensions={extensions!r}; falling back to default extensions.")
@@ -1320,6 +1326,12 @@ def load_config():
         "two_pass_region_candidates": [_two_pass_presets.APL, _two_pass_presets.CATHAR],
         # Set only in a switched child's overlay (modules/tape_context.py): the folder of the whole tape's prints.
         "tape_context_dir": "",
+        # The neural model switch (modules/model_switch.py): "" runs the chain's own model; "deepfilternet3" or
+        # "historical_music" runs that model in its place. two_pass_model_candidates lists the models two-pass also
+        # renders per group as `model_<name>` presets. Both off, so every output keeps its bytes until the ear
+        # confirms one.
+        "neural_model_switch": "",
+        "two_pass_model_candidates": [],
     }
     defaults.update(_typed_config_defaults())
     config_path = _find_config_path()
@@ -1602,6 +1614,9 @@ TWO_PASS_CLUSTER_GATE = bool(CONFIG.get("two_pass_cluster_gate", False))
 TWO_PASS_JUDGE_OWN_SPAN = bool(CONFIG.get("two_pass_judge_own_span", False))
 TWO_PASS_ENGINE_CANDIDATE = bool(CONFIG.get("two_pass_engine_candidate", True))
 TWO_PASS_CANDIDATES = list(CONFIG.get("two_pass_candidates") or [])
+NEURAL_MODEL_SWITCH = str(CONFIG.get("neural_model_switch") or "")
+TWO_PASS_MODEL_CANDIDATES = list(CONFIG.get("two_pass_model_candidates") or [])
+DFN_ATTEN_LIM_DB = float(CONFIG.get("dfn_atten_lim_db", 24.0))
 # Speed only, the output byte for byte (docs/configuration.md, "Model cache" and "Concurrent cathar renders"):
 # keep the audio-separator model loaded between the renders of one file (modules/separator_cache.py), and render
 # two-pass's cathar renders on a worker beside the APL ones (modules/two_pass_concurrency.py).

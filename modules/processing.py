@@ -31,6 +31,7 @@ except ImportError:
 from . import apl_chain as _apl_chain
 from . import apl_stems as _apl_stems
 from . import audio_gaps as _audio_gaps
+from . import config as _config
 from . import deepfilter_denoise as _deepfilter
 from . import denoise_cache as _denoise_cache
 from . import denoise_chunking as _denoise_chunking
@@ -38,6 +39,7 @@ from . import denoise_model as _denoise_model
 from . import enhance_chunking as _chunking
 from . import mastering as _mastering
 from . import memory_guard as _memory_guard
+from . import model_switch as _model_switch
 from . import mux_format as _mux_format
 from . import neural_level as _neural_level
 from . import notch_ring_guard as _notch_ring_guard
@@ -1354,7 +1356,19 @@ NEURAL_FLAGS = ("spectral_denoise", "physical_repair", "deepfilternet", "hum_can
 
 
 def _run_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration):
-    """The neural model: DeepFilterNet when asked for, else Resemble when asked for, else the UVR / RoFormer separator."""
+    """The neural model: the switched model when `neural_model_switch` names one (modules/model_switch.py), else
+    DeepFilterNet when asked for, else Resemble when asked for, else the UVR / RoFormer separator."""
+    return _model_switch.run_or(
+        _config.NEURAL_MODEL_SWITCH,
+        surgical_wav,
+        audio_dir,
+        lambda: _chain_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration),
+        _config.DFN_ATTEN_LIM_DB,
+    )
+
+
+def _chain_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration):
+    """The chain's own neural model: DeepFilterNet when asked for, else Resemble when asked for, else the separator."""
     return _deepfilter.denoise_or(
         surgical_wav,
         audio_dir / "deepfilter_denoised",

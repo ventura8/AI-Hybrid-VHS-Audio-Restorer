@@ -1568,3 +1568,22 @@ stamp, so two identical renders never share a sha256 (`docs/configuration.md`,
 
 The first end-to-end run was Tele7abc + Gaudeamus5 joined, 120 s. The ear
 picked cathar for the speech group and APL for the choir.
+
+## Model Switch Candidates (2026-12-02, off)
+
+`modules/model_switch.py` puts a candidate model in the neural stage's place
+(`neural_model_switch`) and two-pass presets for it (`two_pass_model_candidates`):
+
+- `deepfilternet3`: `modules/dfn_denoise.py` runs the official ONNX export
+  with a NumPy port of libDF (STFT, ERB and complex features, look-ahead,
+  mask, deep filter). It matched the official torch `df.enhance` to 76.7 dB
+  SNR. The attenuation limit (`dfn_atten_lim_db`, 24) floors every frame:
+  libDF's real-time runtime zeroes frames under -10 dB local SNR, the port
+  does not. RTF about 0.03 on CPU or GPU.
+- `historical_music`: the two-stage U-Net in `tools/historical-denoise`,
+  started as a subprocess; a regression model (not a mask), CPU only on
+  Windows, RTF about 1.2-1.5.
+
+Both fall back to the chain's model when absent and keep the stage cache out.
+The older `apl_use_deepfilternet` path tripled programme deviation on 50 real
+captures; the candidates enter only where the ear confirms them per region.

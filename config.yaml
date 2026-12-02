@@ -1268,6 +1268,23 @@ two_pass_judge_own_span: false
 # - cathar_bias6: the suppressor's bias past the 4 that took Tele7abc's hiss
 #   under speech from 3.57 to 0.63 dB over its threshold.
 two_pass_candidates: []
+# The neural model switch (modules/model_switch.py, docs/configuration.md,
+# "Model Switch Candidates"): "" runs the chain's own neural model;
+# "deepfilternet3" (DeepFilterNet3's official ONNX on onnxruntime-gpu,
+# modules/dfn_denoise.py) or "historical_music" (the Moliner & Valimaki
+# two-stage U-Net in tools/historical-denoise, modules/historical_music_denoise.py)
+# runs in its place in auto_pure_linear and denoise_only. Both are provisioned
+# by scripts/download_extra_denoisers.py; an absent one falls back.
+neural_model_switch: ""
+# The models two-pass also renders per group, each as an auto_pure_linear
+# preset named model_<name> added to two_pass_candidates. [] renders none, so
+# every output keeps its bytes until the AI ear confirms one.
+two_pass_model_candidates: []
+# DeepFilterNet3's attenuation limit in dB (1-60): the noisy spectrum is mixed
+# back so no frame ends more than this under its input, and the model never
+# outputs silence (a -10 dB SNR input lost at most 24.5 dB a frame). 24 until
+# the ear picks.
+dfn_atten_lim_db: 24.0
 # Speed only; each keeps the output byte for byte (docs/configuration.md,
 # "Model cache" and "Concurrent cathar renders"). separator_cache_enable keeps
 # the neural model loaded between one file's renders (released at the file's

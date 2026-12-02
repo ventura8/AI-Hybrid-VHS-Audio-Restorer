@@ -3207,6 +3207,99 @@ revisions; each directory carries a README with the licence and a
 `MANIFEST.json` with the sha256 of every file. No `config.yaml` key names
 them. See `docs/validation.md`, "Output validation harness".
 
+## Model Switch Candidates
+
+Two non-generative denoisers can take the neural stage's place in
+`auto_pure_linear` and `denoise_only` (`modules/model_switch.py`). Both are
+off: no output changes until the AI ear confirms one per region.
+
+- `neural_model_switch` (default `""`, the chain's own model):
+  `deepfilternet3` or `historical_music`. A model that is not provisioned,
+  or fails, falls back to the chain's own; the stage cache stays out of a
+  switched render (its weights are outside the model store).
+- `two_pass_model_candidates` (default `[]`): the models two-pass also renders
+  per group, each as an `auto_pure_linear` preset named `model_<name>`
+  (its overlay sets the switch) added to `two_pass_candidates`, where the
+  incumbent gate weighs it like any preset. With `two_pass_model_switch` on,
+  the region switch offers each listed model instead, as the choice
+  `switch_apl_<name>` rendered with the whole tape's prints and blended in
+  the gain domain (`modules/two_pass_switch.py`), and no preset renders it
+  a second time.
+- `dfn_atten_lim_db` (default 24.0, 1-60): DeepFilterNet3's attenuation
+  limit, the noisy spectrum mixed back at 10^(-limit/20). The ear picks the
+  value; it is never off.
+
+`scripts/download_extra_denoisers.py` fetches both checksum-pinned
+(2026-12-02: 8.0 MB in 2 s, 264 MB in 12 s; on disk 8.6 MB and 273 MB).
+
+### DeepFilterNet3
+
+The official ONNX export (`models/DeepFilterNet3_onnx.tar.gz` of
+Rikorose/DeepFilterNet, MIT or Apache-2.0; full band at 48 kHz) runs on the
+main venv's onnxruntime-gpu, CUDA where it is offered. The export holds only
+the three networks; `modules/dfn_denoise.py` ports libDF's STFT (Vorbis
+window, 960/480), its ERB and complex features with their running
+normalisations, the two-frame look-ahead, the ERB mask, the 5-tap deep
+filter on the lowest 96 bins and the attenuation limit, as `df.enhance`
+runs them offline. On a 30 s Tata excerpt the port matched the official
+torch `df.enhance` on the same weights to 76.7 dB SNR (24 dB limit) and
+78.7 dB (12 dB limit). No new dependency enters the main venv.
+
+libDF's real-time runtime zeroes a frame whose local SNR reads under -10 dB;
+`df.enhance` has no such gating, and neither has the port. The limit floors
+every frame: on a -10 dB SNR mix of a realistic-v2 target and white noise no
+100 ms frame lost more than 24.5 dB and none went silent.
+
+Long files render in 60 s pieces with 8 s of real audio either side and a
+0.5 s crossfade, each channel on its own, resampled to 48 kHz and back with
+the ear's Kaiser (beta 16) window.
+
+The `apl_use_deepfilternet` key above is the older path through the
+`deepfilternet` package; on 50 real captures in the full APL chain it
+tripled programme deviation, which is why this one enters only on speech
+regions the ear confirms.
+
+### The two-stage U-Net for historical music
+
+Moliner and Valimaki's ICASSP 2022 model
+(eloimoliner/denoising-historical-recordings, MIT; checkpoint of release
+v0.0, `unet.py` at commit 114fce7) was trained on classical music under real
+gramophone noise at 44.1 kHz. It is discriminative and deterministic: the
+first stage adds a predicted correction to the noisy STFT, the second
+regresses the clean complex STFT (an MAE-trained regression, not a mask), so
+on material far from its training it can colour the programme.
+
+TensorFlow stays out of the main venv: the model runs in
+`tools/historical-denoise/.venv` (TensorFlow 2.22 with tf-keras 2.22,
+Python 3.12; `poetry install --only main --no-root` in that folder took 59
+s, 1.75 GB on disk), started by
+`modules/historical_music_denoise.py` on
+`tools/historical-denoise/run_denoise.py`.
+The runner is upstream's inference (2048/512 Hamming STFT, 5 s segments
+overlapped by 2048 samples) with every channel denoised on its own. Native
+Windows TensorFlow has no GPU, so it runs on the CPU; its oneDNN kernels are
+off (`TF_ENABLE_ONEDNN_OPTS=0`) after they failed one stereo render of two.
+No package in the tool venv pulls plain `onnxruntime`.
+
+### Smoke test (2026-12-02, RTX 5090, 24 dB limit)
+
+| Input (seconds) | DFN3 GPU | DFN3 CPU | U-Net CPU | 8-16 kHz drop |
+| --------------- | -------- | -------- | --------- | ------------- |
+| Tele7abc (30) | 0.039 | 0.029 | 1.48 | 1.1 / 0.7 dB |
+| Gaudeamus5 (30) | 0.026 | 0.029 | 1.20 | 10.6 / 3.5 dB |
+| realistic-v2 (15) | 0.014 | 0.015 | 1.26 | 23.4 / 0.6 dB |
+| -10 dB SNR (15) | 0.018 | 0.014 | 1.16 | 23.8 / 21.3 dB |
+
+The three model columns are RTF; the drop is DFN3's then the U-Net's. The
+Tata excerpts are stereo, the others mono; the last is a realistic-v2 target
+under white noise at -10 dB SNR. RTF is wall time over audio length, the ONNX
+sessions already loaded; the
+U-Net's includes about 8 s of TensorFlow start-up per call. No output held a
+100 ms frame under -90 dBFS. On the realistic-v2 fixture
+(`mid00_bandlimited_m15`) the log-spectral distance to its target went from
+10.91 dB to 5.66 (DFN3) and 9.77 (U-Net). These are smoke readings, not the
+ear's: neither candidate is judged yet.
+
 ## Batches
 
 With `two_pass_enable` on (the default since v1.5.0) a batch restores one

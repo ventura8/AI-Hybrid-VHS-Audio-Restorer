@@ -1,0 +1,20 @@
+[tool.poetry]
+name = "ai-hybrid-vhs-historical-denoise"
+version = "1.0.0"
+description = "Isolated TensorFlow runtime for the Moliner & Valimaki two-stage U-Net (historical music denoiser)"
+package-mode = false
+
+[tool.poetry.dependencies]
+python = ">=3.12,<3.13"
+# Native Windows TensorFlow is CPU-only since 2.11: the model runs on the CPU there.
+tensorflow = "2.22.0"
+# The upstream model is a Keras 2 subclassed model with a TensorFlow-format checkpoint,
+# which Keras 3 cannot load: the legacy Keras runs it (TF_USE_LEGACY_KERAS=1).
+tf-keras = "2.22.0"
+numpy = ">=1.26"
+scipy = ">=1.13"
+soundfile = ">=0.12"
+
+[build-system]
+requires = ["poetry-core>=2.0.0"]
+build-backend = "poetry.core.masonry.api"

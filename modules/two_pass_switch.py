@@ -40,6 +40,8 @@ SWITCH_PREFIX, REGION_PREFIX = "switch_", "region_"
 SWITCH_PAD_S = 8.0
 CONTEXT_KEY = "tape_context_dir"
 _APL_MODEL_KEYS = ("apl_neural_model", "apl_music_neural_model")
+# The neural model switch's key (modules/model_switch.py): a model run in place of the chain's neural stage.
+SWITCH_MODEL_KEY = "neural_model_switch"
 
 
 def _tp():
@@ -73,7 +75,14 @@ def choices():
         "switch_apl_uvr": (APL, _both_models(cfg.DEFAULT_DENOISE_MODEL)),
         "switch_cathar_speech": (CATHAR, {"cathar_music_profile": False}),
         "switch_cathar_music": (CATHAR, {"cathar_music_profile": True, "cathar_music_persistence_min": 0.0}),
+        **_candidate_models(),
     }
+
+
+def _candidate_models():
+    """`two_pass_model_candidates` (modules/model_switch.py): each model APL's neural stage can switch to, as a choice
+    `switch_apl_<model>`; none with the list empty, the default."""
+    return {f"switch_apl_{model}": (APL, {SWITCH_MODEL_KEY: model}) for model in cfg.TWO_PASS_MODEL_CANDIDATES}
 
 
 def _setting(overrides, key):
@@ -95,6 +104,9 @@ def _cathar_profile(overrides, strategy):
 
 def _apl_model(overrides, strategy):
     """The neural model APL names for the strategy's material (`chain`: the chain's own choice)."""
+    switched = _setting(overrides, SWITCH_MODEL_KEY)
+    if switched:
+        return str(switched)
     music = material_is_music(strategy, cfg.CONFIG.get("apl_music_persistence_min", 0.05))
     model = _setting(overrides, _APL_MODEL_KEYS[1] if music else _APL_MODEL_KEYS[0])
     return Path(str(model)).name if model else "chain"

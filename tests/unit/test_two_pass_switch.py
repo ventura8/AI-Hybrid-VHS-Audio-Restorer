@@ -196,3 +196,17 @@ def test_region_candidates_normalise_to_engines_and_presets():
     assert presets.normalize_region_candidates(None, table) == [APL, CATHAR]
     assert presets.normalize_region_candidates("cathar", table) == [APL, CATHAR]
     assert presets.normalize_region_candidates([CATHAR, "apl_v10", "nope", CATHAR], table) == [CATHAR, "apl_v10"]
+
+
+def test_the_model_candidates_join_the_switch_choices(monkeypatch):
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_MODEL_CANDIDATES", ["deepfilternet3"])
+    chosen = switch.choices()["switch_apl_deepfilternet3"]
+    assert chosen == (APL, {"neural_model_switch": "deepfilternet3"})
+    assert switch.signature(*chosen, {}) == (APL, "deepfilternet3")
+
+
+def test_with_no_model_candidates_the_choices_are_the_shipped_five(monkeypatch):
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_MODEL_CANDIDATES", [])
+    monkeypatch.setitem(switch.cfg.CONFIG, "neural_model_switch", "")
+    assert len(switch.choices()) == 5
+    assert switch.signature(APL, {}, {})[1] != ""

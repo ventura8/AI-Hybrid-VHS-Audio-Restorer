@@ -16,8 +16,9 @@ from modules import stage_cache_key
 
 MODULES = Path(stage_cache_key.__file__).resolve().parent
 # two_pass_presets.py and two_pass_search.py name keys as a preset or knob table's data (written into a child's
-# config.yaml); two_pass_search.py reads only the two two_pass_search switches, never a render setting.
-SKIPPED = {"config.py", "stage_cache.py", "stage_cache_key.py", "two_pass_presets.py", "two_pass_search.py"}
+# config.yaml); two_pass_search.py reads only the two two_pass_search switches, never a render setting. model_switch.py
+# adds its presets to those tables while config.py normalises them, and reads no render setting.
+SKIPPED = {"config.py", "stage_cache.py", "stage_cache_key.py", "two_pass_presets.py", "two_pass_search.py", "model_switch.py"}
 WHOLE = "*"
 
 # key -> (constant in modules/config.py, the sites allowed to read it: "<module>:<qualified function>" or "<module>:*").
@@ -137,8 +138,10 @@ READ_SITES = {
         "TWO_PASS_CONTROL_CURVES",
         {"two_pass_maps.py:*", "reference_suppress.py:*", "pause_floor.py:*"},
     ),
-    # Nothing consumes the defect map yet; its module names the key in its docstring only.
+    # Pass 1 writes the defect map (two_pass_maps.write_defect_map) for event repair to read.
     "two_pass_defect_map": ("TWO_PASS_DEFECT_MAP", {"two_pass_maps.py:*"}),
+    # model_switch.py (SKIPPED) turns it into presets while config.py normalises; two_pass_switch offers it.
+    "two_pass_model_candidates": ("TWO_PASS_MODEL_CANDIDATES", {"two_pass_switch.py:*"}),
 }
 
 # processing and cathar's mode run the post-cache stages; the two post-neural hiss stages import the
