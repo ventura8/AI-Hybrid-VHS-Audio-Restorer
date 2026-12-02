@@ -69,19 +69,19 @@ alignment:
   prompt waits on a stdin that is not a console.
 - **Batches**: `batch_jobs: auto` (the default since v1.4.3; the user,
   2026-11-29: "batch mode should be auto, and corresponding with the users
-  hardware") sizes the parallel files to the machine's totals, never its
-  free memory, and starts each file only while its RAM need, which grows
-  with the tape's length, fits (`modules/batch_jobs.py`; cathar, and `auto`
-  which may route there, at 16 GB per hour for its declip). Files that fail
-  beside the others are retried side by side as RAM allows, then alone. In a batch child an
-  out-of-memory error fails the file instead of skipping a stage, and in
-  every run so does a file of the job's own `.temp_work_*` folder that has
-  vanished: every stage that skips on failure calls
-  `memory_guard.reraise_unrecoverable(exc)` first. A batch child stops when
-  its parent is gone (`modules/batch_parent.py`). Fixed `batch_jobs: 8` on a
-  61.6 GB machine failed six of 18 tapes and silently degraded one; a
-  stopped batch's orphaned children shipped two unsynced outputs
-  (`docs/configuration.md`, "Batches").
+  hardware") sizes the parallel files to the machine's totals, never its free
+  memory, and starts each file only while its RAM need, which grows with the
+  tape's length, fits (`modules/batch_jobs.py`; cathar, and `auto` which may
+  route there, at 16 GB per hour for its declip). Files that fail beside the
+  others are retried side by side as RAM allows, then alone. In a batch child an
+  out-of-memory error fails the file instead of skipping a stage, and in every
+  run so does a file of the job's own `.temp_work_*` folder that has vanished:
+  every stage that skips on failure calls
+  `memory_guard.reraise_unrecoverable(exc)` first. A batch child stops when its
+  parent is gone (`modules/batch_parent.py`). Fixed `batch_jobs: 8` on a 61.6 GB
+  machine failed six of 18 tapes and silently degraded one; a stopped batch's
+  orphaned children shipped two unsynced outputs (`docs/configuration.md`,
+  "Batches").
 - **Two-pass restoration** (v1.5.0, `two_pass_enable`, on; the user,
   2026-12-01): pass 1 reads the whole tape with the AI human ear's source
   readings, which moved from `scripts/restoration_quality/` into
