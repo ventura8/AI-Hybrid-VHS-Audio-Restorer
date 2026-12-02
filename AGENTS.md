@@ -51,6 +51,14 @@ alignment:
   DTW, none on 205 per engine sent to shift; `sync_dtw_enable: false` sends
   the length-preserving chains to shift (default true until a blind block),
   and the CPU DTW path falls back to shift today (`docs/configuration.md`).
+- **Model Switch Candidates** (2026-12-02, all off): `neural_model_switch`
+  runs DeepFilterNet3 (official ONNX on the main venv's onnxruntime-gpu,
+  `modules/dfn_denoise.py`, a NumPy port of libDF matching `df.enhance` to
+  77 dB, `dfn_atten_lim_db` 24 so it never outputs silence) or the Moliner &
+  Valimaki historical-music U-Net (`tools/historical-denoise/` TensorFlow
+  venv, CPU, `modules/historical_music_denoise.py`) in place of the neural
+  stage; `two_pass_model_switch` adds each as a `model_<name>` preset. Both
+  wait for the ear (`docs/configuration.md`, "Model Switch Candidates").
 - **Lossless Mastering & Container Remux**: 32-bit float PCM (`pcm_f32le`)
   intermediates end-to-end, two-pass loudness normalization (ffmpeg
   `loudnorm`, EBU R128 measurement, -16 LUFS and -1 dBTP) followed by a
@@ -739,6 +747,11 @@ ______________________________________________________________________
   untouched. Check each one's dependency tree for plain `onnxruntime`
   before it enters the main venv. MERT's CC-BY-NC-4.0 weights stay
   (research use).
+- **Model-switch candidates (the plan's R5, 2026-12-02)**: DeepFilterNet3's
+  ONNX export and the historical U-Net's checkpoint go to `models/` through
+  `scripts/download_extra_denoisers.py` (checksum-pinned); TensorFlow lives
+  only in `tools/historical-denoise/.venv` (no plain `onnxruntime` in it),
+  `poetry --directory tools/historical-denoise install --only main --no-root`.
 
 ______________________________________________________________________
 

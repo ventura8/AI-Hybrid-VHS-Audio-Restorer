@@ -16,8 +16,9 @@ from modules import stage_cache_key
 
 MODULES = Path(stage_cache_key.__file__).resolve().parent
 # two_pass_presets.py and two_pass_search.py name keys as a preset or knob table's data (written into a child's
-# config.yaml); two_pass_search.py reads only the two two_pass_search switches, never a render setting.
-SKIPPED = {"config.py", "stage_cache.py", "stage_cache_key.py", "two_pass_presets.py", "two_pass_search.py"}
+# config.yaml); two_pass_search.py reads only the two two_pass_search switches, never a render setting. model_switch.py
+# adds its presets to those tables while config.py normalises them, and reads no render setting.
+SKIPPED = {"config.py", "stage_cache.py", "stage_cache_key.py", "two_pass_presets.py", "two_pass_search.py", "model_switch.py"}
 WHOLE = "*"
 
 # key -> (constant in modules/config.py, the sites allowed to read it: "<module>:<qualified function>" or "<module>:*").
@@ -109,6 +110,8 @@ READ_SITES = {
     "two_pass_candidates": ("TWO_PASS_CANDIDATES", {"two_pass.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"}),
     "two_pass_search": ("TWO_PASS_SEARCH", {"two_pass.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"}),
     "two_pass_search_knobs": ("TWO_PASS_SEARCH_KNOBS", {"two_pass_stamps.py:<module>"}),
+    # Read only by model_switch.py (SKIPPED), which turns it into presets while config.py normalises.
+    "two_pass_model_switch": ("TWO_PASS_MODEL_SWITCH", set()),
 }
 
 # processing and cathar's mode run the post-cache stages; the two post-neural hiss stages import the

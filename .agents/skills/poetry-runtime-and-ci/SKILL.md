@@ -14,18 +14,32 @@ the end-user installer.
 ## Core Dependency Rules
 
 1. **Poetry as Single Source of Truth**:
+
    - Never use `requirements.txt` or `test-requirements.txt`.
    - All runtime dependencies belong in `[tool.poetry.dependencies]`.
    - All test and development tools belong in `[tool.poetry.group.dev.dependencies]`.
+
 1. **Runtime vs Development Isolation**:
+
    - The end-user installer (`install_dependencies.ps1`) installs only runtime
      dependencies (`poetry install --only main --verbose`).
    - CI and local validation pipelines install both runtime and dev tools
      (`poetry install --with dev`).
+
 1. **PyTorch & CUDA Runtime Constraints**:
+
    - Preserve CUDA 13.2 runtime compatibility.
    - Pinned wheel links and PyTorch extra index configurations must remain
      functional on Windows.
+
+1. **Isolated tool venvs**: `tools/piper-tts` (Piper) and
+   `tools/historical-denoise` (TensorFlow 2.22 + tf-keras for the
+   historical-music U-Net, 1.75 GB, CPU-only on Windows) each hold their own
+   `pyproject.toml`, `poetry.lock` and in-project `.venv`; install with
+   `poetry --directory tools/<name> install --only main --no-root`. Native
+   Windows TensorFlow needs tf-keras (Keras 3 cannot load the upstream
+   TF-format checkpoint) and `TF_ENABLE_ONEDNN_OPTS=0` (a oneDNN primitive
+   failed one stereo render of two).
 
 ## Dependency Commands
 
