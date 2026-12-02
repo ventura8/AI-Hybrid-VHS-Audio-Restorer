@@ -749,8 +749,15 @@ its type, sample span, channel and severity:
 - clip and dropout: the depth in dB (`modules/defect_levels.py`);
 - hum, whistle and the field-rate comb buzz: the excess in dB; wow: the
   line-rate tone's drift in cents (`modules/defect_spans.py`). Hum and buzz
-  must hold for two 4 s spans. The 3-cent wow line is 0.17 %, under a linear
-  track's own 0.2-0.4 % WRMS, and an NTSC 15734 Hz tone may be the MTS pilot.
+  must hold for two 4 s spans. The buzz comb takes each harmonic's loudest
+  bin within 0.15 % (an EMI buzz drifts with the mains). Wow is flagged only
+  past 0.6 % (10.4 cents), 1.5 times a linear track's own 0.4 % WRMS at SLP,
+  and an NTSC 15734 Hz tone may be the MTS pilot.
+
+Each click also carries `nmr_db` and `audible`: its AR error against the
+programme's masked threshold, the tape's loud frames played at ear v4's
+critical level (`modules/defect_audibility.py`), so repair can skip a
+masked one.
 
 The tape streams in 60 s blocks with 1 s of context, so memory stays bounded
 on a 4 h tape. Measured on realistic-v2 (2026-12-02,
@@ -759,17 +766,21 @@ rebuilt fixtures):
 
 | Kind | Recall | False alarms |
 | -------- | -------------- | ---------------------------------- |
-| click | 1159/1200 | 1775 in 75 min (622 programme) |
+| click, audible | 1158/1200 | 1463 in 75 min (472 programme) |
 | crackle | 1199/1200 | 28 spans in 111 min |
 | dropout | 53/58 | 0 |
 | clip | 3556/3570 runs | 1 |
 | hum | 103/105 files | 59/355 files (mostly music) |
 | whistle | 20/20 | 0/440 |
-| wow | 15/15 | 0/445 |
-| buzz | 5/10 | 0/450 |
+| wow | 0/15 | 0/445 |
+| buzz | 9/10 | 0/450 |
 
-Most click false alarms (1153) are the fixtures' own 4 s noise-tile seams,
-real discontinuities. Synthetic tests reach recall 0.95 or more with no
+All clicks: 1159/1200 found, 1775 false alarms (622 programme); the
+audibility flag drops 312 of them for one true click. Most audible false
+alarms (991) are the fixtures' own 4 s noise-tile seams, real
+discontinuities. The wow fixtures carry 0.5 % at 0.6 Hz and 0.1 % at 8 Hz
+(0.36 % RMS), within a healthy deck's figure, so none is flagged; a
+0.4 % RMS linear track reads no wow on ten seeds. Synthetic tests reach recall 0.95 or more with no
 false alarm on clean noise over 10 seeds. Pumping of the Hi-Fi 2:1
 compander (attack 3-10 ms, recovery 70 ms) is not mapped yet.
 

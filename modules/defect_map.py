@@ -16,7 +16,8 @@ mono mix (`channel` None).
 
 The tape is streamed in `BLOCK_S` blocks with `CONTEXT_S` of audio either side, each event kept by the block its start
 falls in, so the memory stays bounded on a 4 h tape. A whole-file prepass reads each channel's peak for the clipping
-rule. The map is cached in the work folder, keyed on the source's SHA-256 and `VERSION`.
+rule and the loud frames' level that sets each click's audibility (`modules/defect_audibility.py`).
+The map is cached in the work folder, keyed on the source's SHA-256 and `VERSION`.
 """
 
 import hashlib
@@ -27,7 +28,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from modules import defect_impulses, defect_levels, defect_spans
+from modules import defect_audibility, defect_impulses, defect_levels, defect_spans
 
 VERSION = 1
 CACHE_NAME = "defect_map.json"
@@ -71,21 +72,25 @@ def windows(wav_path, block, context):
             yield Window(handle.read(hi - lo, dtype="float64", always_2d=True), lo, (start, min(total, start + block)))
 
 
-def channel_peaks(wav_path, block):
-    """Each channel's whole-file `(max, -min)`, the two polarities' extremes: `(channels, 2)`."""
+def file_levels(wav_path, block):
+    """`(peaks, spl offset)`: each channel's whole-file `(max, -min)` as `(channels, 2)`, and the dB that plays the
+    tape's loud frames at ear v4's critical level (`defect_audibility.spl_offset_db`)."""
+    powers = []
     with sf.SoundFile(str(wav_path)) as handle:
         peaks = np.zeros((handle.channels, 2))
         for audio in handle.blocks(blocksize=block, dtype="float64", always_2d=True):
             peaks = np.maximum(peaks, np.column_stack([np.max(audio, axis=0), -np.min(audio, axis=0)]))
-    return peaks
+            powers.append(defect_audibility.frame_powers(audio))
+    return peaks, defect_audibility.spl_offset_db(defect_audibility.loud_power(np.concatenate(powers)))
 
 
-def _window_events(window, rate, peaks, clicks):
+def _window_events(window, rate, levels, clicks):
     """The clip and dropout events of one window; its clicks go to `clicks[channel]`."""
+    peaks, offset_db = levels
     events = []
     for channel in range(window.audio.shape[1]):
         samples = window.audio[:, channel]
-        clicks[channel] += defect_impulses.click_events(samples, rate, window.offset, window.core, channel)
+        clicks[channel] += defect_impulses.click_events(samples, rate, window.offset, window.core, channel, offset_db)
         events += defect_levels.clip_events(samples, peaks[channel], window.offset, window.core, channel)
     events += defect_levels.dropout_events(window.audio.mean(axis=1), rate, window.offset, window.core)
     return events
@@ -118,11 +123,11 @@ def build_defect_map(wav_path, analysis=None, sha=None):
     info = sf.info(str(wav_path))
     rate = int(info.samplerate)
     block = _block_frames(rate)
-    peaks = channel_peaks(wav_path, block)
+    levels = file_levels(wav_path, block)
     clicks = {channel: [] for channel in range(int(info.channels))}
     events, readings = [], []
     for window in windows(wav_path, block, int(CONTEXT_S * rate)):
-        events += _window_events(window, rate, peaks, clicks)
+        events += _window_events(window, rate, levels, clicks)
         readings += _window_spans(window, rate, analysis)
     events += _assemble(clicks, readings, rate, int(info.frames))
     events.sort(key=lambda event: (event["start"], EVENT_TYPES.index(event["type"]), -1 if event["channel"] is None else event["channel"]))

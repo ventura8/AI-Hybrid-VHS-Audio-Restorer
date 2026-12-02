@@ -214,11 +214,17 @@ def _score_truth(tally, found, truth):
     clicks = defect_map.events_of(found, "click")
     tally["click"]["truth"] += len(truth["crackle"])
     tally["click"]["hit"] += matched(truth["crackle"], clicks, TOLERANCE)
+    tally["click"]["hit_audible"] += matched(truth["crackle"], audible(clicks), TOLERANCE)
     tally["click_truth_severity"]["values"] += [_best_severity(span, clicks, TOLERANCE) for span in truth["crackle"]]
     tally["crackle"]["truth"] += len(truth["crackle"])
     tally["crackle"]["hit"] += matched(truth["crackle"], defect_map.events_of(found, "crackle"), TOLERANCE)
     tally["dropout"]["truth"] += len(truth["dropout"])
     tally["dropout"]["hit"] += matched(truth["dropout"], defect_map.events_of(found, "dropout"), TOLERANCE)
+
+
+def audible(clicks):
+    """The clicks the defect map reads as audible at ear v4's critical level."""
+    return [event for event in clicks if event["meta"].get("audible", True)]
 
 
 def _click_false_alarms(tally, record, root, found):
@@ -228,6 +234,10 @@ def _click_false_alarms(tally, record, root, found):
     clean = clean.mean(axis=1)
     clicks = defect_map.events_of(found, "click")
     programme = sum(_programme_click(clean, event) for event in clicks)
+    heard = audible(clicks)
+    heard_programme = sum(_programme_click(clean, event) for event in heard)
+    tally["click"]["fa_audible_programme"] += heard_programme
+    tally["click"]["fa_audible_tape"] += len(heard) - heard_programme
     tally["click"]["fa_minutes"] += int(record["frames"]) / float(record["sample_rate"]) / 60.0
     tally["click"]["fa_programme"] += programme
     tally["click"]["fa_tape"] += len(clicks) - programme

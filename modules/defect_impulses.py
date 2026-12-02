@@ -22,8 +22,11 @@ accepted: two heads that switch unequally repeat their pattern once per frame (2
 difference between the heads produces.
 """
 
+from dataclasses import dataclass
+
 import numpy as np
 
+from modules import defect_audibility
 from modules.ear import dsp_metrics
 from modules.vhs_segments import CRACKLE_CLICKS_PER_S
 
@@ -104,30 +107,54 @@ def _hit_groups(hits, merge):
     return np.split(index, np.flatnonzero(np.diff(index) > merge) + 1)
 
 
-def click_events(samples, rate, offset, core, channel):
+@dataclass
+class Buffer:
+    """One channel's buffer read for clicks: its samples, AR errors and scores, and where it sits in the file."""
+
+    samples: np.ndarray
+    error: np.ndarray
+    score: np.ndarray
+    rate: int
+    offset: int
+    channel: int
+
+
+def _scored(samples, offset):
+    """`(error, score)` of a buffer whose first sample is absolute sample `offset`.
+
+    The model's frames and the spread's blocks sit on absolute multiples of `AR_FRAME`, so a block read with its
+    context scores every sample of its own core exactly as the whole file read at once does.
+    """
+    pad = offset % AR_FRAME
+    error = prediction_error(np.concatenate([np.zeros(pad), np.asarray(samples, dtype=np.float64)]))
+    return error[pad:], (np.abs(error) / local_sigma(error))[pad:]
+
+
+def click_events(samples, rate, offset, core, channel, offset_db=None):
     """The clicks of one channel's buffer whose start falls inside `core` (absolute samples), as defect events.
 
     `offset` is the absolute sample of `samples[0]`; at the file's start the first `AR_ORDER` errors have no history
-    and are left out.
+    and are left out. With `offset_db` (`defect_audibility.spl_offset_db`) each click carries its audibility.
     """
-    # The model's frames and the spread's blocks sit on absolute multiples of `AR_FRAME`, so a block read with its
-    # context scores every sample of its own core exactly as the whole file read at once does.
-    pad = offset % AR_FRAME
-    error = prediction_error(np.concatenate([np.zeros(pad), np.asarray(samples, dtype=np.float64)]))
-    score = (np.abs(error) / local_sigma(error))[pad:]
-    error = error[pad:]
+    error, score = _scored(samples, offset)
     hits = (score > CLICK_THRESHOLD) & (np.abs(error) > CLICK_MIN_ERROR)
-    if offset == 0:
-        hits[:AR_ORDER] = False
+    hits[: AR_ORDER if offset == 0 else 0] = False
     merge = max(1, int(dsp_metrics.CLICK_REFRACTORY_S * rate))
-    events = []
-    for group in _hit_groups(hits, merge):
-        start = offset + int(group[0])
-        if core[0] <= start < core[1]:
-            peak = int(group[np.argmax(score[group])])
-            meta = {"peak": offset + peak}
-            events.append(make_event("click", start, offset + int(group[-1]) + 1, channel, float(score[peak]), meta))
-    return events
+    groups = [group for group in _hit_groups(hits, merge) if core[0] <= offset + int(group[0]) < core[1]]
+    buffer = Buffer(np.asarray(samples, dtype=np.float64), error, score, rate, offset, channel)
+    return [_click(buffer, group, offset_db) for group in groups]
+
+
+def _click(buffer, group, offset_db):
+    """One click event over the hit indices `group`, with its audibility when `offset_db` is given."""
+    peak = int(group[np.argmax(buffer.score[group])])
+    span = (int(group[0]), int(group[-1]) + 1)
+    meta = {"peak": buffer.offset + peak}
+    if offset_db is not None:
+        nmr = defect_audibility.click_nmr_db(buffer.samples, buffer.error, span, buffer.rate, offset_db)
+        meta.update({"nmr_db": nmr, "audible": nmr > defect_audibility.AUDIBLE_NMR_DB})
+    start, end = (buffer.offset + edge for edge in span)
+    return make_event("click", start, end, buffer.channel, float(buffer.score[peak]), meta)
 
 
 def make_event(kind, start, end, channel, severity, meta):
