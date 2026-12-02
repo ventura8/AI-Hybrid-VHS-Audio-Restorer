@@ -89,3 +89,12 @@ def test_strategy_round_trip_keeps_types(tmp_path):
     assert back["t"] == (1, (2.0, "x")) and back["p"] == Path("a/b") and back[4] == [None, True]
     assert isinstance(back["n"], np.float64) and back["n"] == 0.5 and back["i"].dtype == np.int32
     assert isinstance(back["arr"], np.ndarray) and back["arr"].tolist() == [0, 1, 2]
+
+
+def test_two_preset_children_share_a_stage_cache_key_environment(tmp_path):
+    from modules import stage_cache_key
+
+    first = {**presets.child_env(tmp_path / "preset_a" / "config.yaml", tmp_path / "cache"), "AI_RESTORE_LISTENER": "user"}
+    second = {**presets.child_env(tmp_path / "preset_b" / "config.yaml", tmp_path / "cache"), "AI_RESTORE_LISTENER": "user"}
+    second["AI_RESTORE_BATCH_PARENT"] = "1:2"
+    assert stage_cache_key.keyed_environment(first) == stage_cache_key.keyed_environment(second) == {"AI_RESTORE_LISTENER": "user"}

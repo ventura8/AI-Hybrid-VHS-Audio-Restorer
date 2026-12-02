@@ -19,7 +19,9 @@ KNOWN = {"pause_floor_fill_db", "cathar_alpha", "two_pass_enable"}
 def test_shipped_presets_are_defined_but_not_enabled():
     assert config.CONFIG["two_pass_candidates"] == []
     assert config.TWO_PASS_CANDIDATES == []
-    assert set(config.TWO_PASS_PRESETS) == {"apl_v10", "cathar_final", "cathar_bias4"}
+    strong = {"apl_v10", "cathar_final", "cathar_bias4"}
+    ladder = {"apl_fill24", "apl_bias15", "apl_v10_lite", "cathar_bias25", "cathar_alpha125"}
+    assert set(config.TWO_PASS_PRESETS) == strong | ladder
     assert config.TWO_PASS_PRESETS["cathar_bias4"] == {"engine": "cathar", "overrides": {"cathar_suppress_noise_bias": 4.0}}
 
 
@@ -229,3 +231,26 @@ def test_a_frozen_build_skips_the_presets(tmp_path, monkeypatch, capsys):
     _restored, groups = _incumbent_run(tmp_path, monkeypatch, {"incumbent": 2.0, "auto_pure_linear": 0.2, "apl_v10": 0.1})
     assert [group["engine"] for group in groups] == ["auto_pure_linear", "auto_pure_linear"]
     assert capsys.readouterr().out.count("skipped in this build") == 2
+
+
+def test_config_yaml_ships_the_code_table():
+    shipped = yaml.safe_load((presets.repo_root() / "config.yaml").read_text(encoding="utf-8"))
+    assert shipped["two_pass_presets"] == presets.DEFAULT_PRESETS
+    assert shipped["two_pass_candidates"] == []
+
+
+def test_the_lite_preset_changes_only_post_neural_keys():
+    from modules import stage_cache_key
+
+    post = set(stage_cache_key.POST_NEURAL_CONFIG_KEYS)
+    assert set(presets.DEFAULT_PRESETS["apl_v10_lite"]["overrides"]) <= post
+    assert set(presets.DEFAULT_PRESETS["apl_fill24"]["overrides"]) <= post
+    assert not set(presets.DEFAULT_PRESETS["apl_bias15"]["overrides"]) <= post
+
+
+def test_tuning_grids_take_a_list_of_presets():
+    from scripts import tune_restoration
+
+    assert not tune_restoration.validate_overrides({"two_pass_candidates": ["apl_v10", "cathar_bias4"]})
+    assert "not among" in tune_restoration.validate_overrides({"two_pass_candidates": ["ghost"]})[0]
+    assert "expected a list" in tune_restoration.validate_overrides({"two_pass_candidates": "apl_v10"})[0]
