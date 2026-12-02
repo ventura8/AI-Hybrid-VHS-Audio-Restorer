@@ -127,6 +127,10 @@ READ_SITES = {
     ),
     "two_pass_region_candidates": ("TWO_PASS_REGION_CANDIDATES", {"two_pass_switch.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_blend_ramp_s": ("TWO_PASS_BLEND_RAMP_S", {"two_pass_switch.py:*", "two_pass_stamps.py:<module>"}),
+    # The tracked print and the control curves act in the reference suppressor and the pause fill, both after the
+    # neural stage; two-pass only writes the timeline they read.
+    "two_pass_tracked_print": ("TWO_PASS_TRACKED_PRINT", {"two_pass.py:*", "reference_suppress.py:*"}),
+    "two_pass_control_curves": ("TWO_PASS_CONTROL_CURVES", {"two_pass.py:*", "reference_suppress.py:*", "pause_floor.py:*"}),
 }
 
 # processing and cathar's mode run the post-cache stages; the two post-neural hiss stages import the

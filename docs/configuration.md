@@ -645,6 +645,39 @@ advice against linear interpolation; they stand on the synthetic test alone.
 The warp runs at about 3 s per minute of mono audio on CPU. Off keeps every
 output's bytes until the AI ear confirms it.
 
+**A noise print that follows the tape** (`two_pass_tracked_print`, false) and
+**the suppressor's settings over time** (`two_pass_control_curves`, false) act
+inside the reference suppressor (`modules/reference_suppress.py`) of every
+two-pass render. With either on, two-pass writes `timeline.json` into the
+incumbent's and each group's folder: pass 1's files and the render file's
+pieces of tape (`modules/analysis_timeline.py`), which a stage finds by walking
+up from its own folder, a preset child's too.
+
+- The tracked print keeps the whole-file quantile print's shape and scales its
+  level per frame by pass 1's hiss floor (3 kHz up, a 1 s running median) over
+  its 10th percentile on the file, less 1 dB, within 0 and 12 dB. At each
+  change point (a scene start, or a join between a group's pieces) the
+  speech-presence-probability tracker (`modules/spp_noise_tracker.py`,
+  Gerkmann and Hendriks 2012: 32 ms frames, 50 % hop, prior 0.5, xi 15 dB,
+  alpha 0.8, the probability smoothed by 0.9 and capped at 0.99) reads the
+  next 20 s from the scaled print and may raise the print per bin, up to
+  12 dB over what the scale gives, never lower it. The print never drops
+  below the whole-file print. On a synthetic tape it follows a 6 dB noise step
+  within 0.5 s and does not follow speech bursts 30 dB over the hiss.
+- The control curves read `noise_bias`, `gain_floor_db` and the pause fill's
+  depth per frame from the bounded table of `modules/control_curves.py`,
+  keyed on pass 1's route and hiss audibility (the hiss floor over the tape's
+  loud rows, in four classes) and smoothed over 0.5 s. Its cells hold offsets
+  from the engine's shipped values; the shipped table holds 0 everywhere, so
+  the output keeps its samples until a learned table lands.
+  `scripts/learn_control_table.py` proposes one from the stored two-pass
+  verdicts (`result.json` under `D:/ai_restore_work`), a dry run that writes
+  nothing; on the v1.5.1 preset runs it read 219 groups and 2 preset wins, too
+  few to move a cell.
+
+Both stay off until the AI ear confirms them. Off, no timeline is written and
+every output keeps its bytes and its name.
+
 A preset child that hangs (a CUDA deadlock, a stuck ffmpeg) is killed with its
 whole process tree after 20 times the group's audio length plus 1800 s
 (`two_pass_presets.child_timeout`, `modules/process_watchdog.py`), and the

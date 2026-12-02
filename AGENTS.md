@@ -131,6 +131,16 @@ alignment:
   On 2026-12-02 the strongest preset (apl_v10) won 2 of 23 groups, the rest
   blocked by `hiss_prog_kept_soft_db` (12), `balance_top_db` (10) and
   `hiss_pump_db` (6) moves: a fixed menu is too coarse per section.
+  `two_pass_tracked_print` (false) lets the reference suppressor's print
+  follow the tape: its level scaled per frame by pass 1's hiss floor, raised
+  per bin at change points by an SPP tracker (`modules/spp_noise_tracker.py`),
+  never under the whole-file print. `two_pass_control_curves` (false) reads
+  the suppressor's bias and floor and the pause fill's depth per frame from a
+  bounded table keyed on route and hiss audibility
+  (`modules/control_curves.py`; shipped offsets 0, so the samples stay;
+  `scripts/learn_control_table.py` proposes a table, a dry run). Both reach a
+  render through `timeline.json` (`modules/analysis_timeline.py`) and stay off
+  until the ear confirms them.
   `two_pass_engine_candidate` (true, v1.5.0's bytes; false, off until the ear
   confirms it, lets the incumbent span stand for the tape engine's group
   render). `two_pass_judge_own_span` (false, off until the ear confirms it)

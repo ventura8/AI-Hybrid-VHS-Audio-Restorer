@@ -426,13 +426,9 @@ def _pause_print(reference_wav, noise):
     return tape.pause if tape is not None else pause_print(reference_wav, noise)
 
 
-def suppress_by_reference(
-    reference_wav, restored_wav, target_wav, noise_bias, gain_floor_db, dd_alpha, release_db=0.0, suppressor_class=ReferenceSuppressor
-):
-    """Writes the restored recording gained by the reference's SNR (`ReferenceSuppressor`, its programme release at
-    `release_db` against the pause print, 0 off); returns the target, or None when the reference holds too few live
-    windows to learn its noise from or its print holds programme (MIN_DEPTH_DB). Raises when the two rates differ.
-    `suppressor_class` builds the estimator from the same arguments (`suppressor_gain.UpgradedSuppressor`)."""
+def _usable_noise(reference_wav):
+    """The reference's whole-file print when the suppressor can run on it (enough live windows, deep enough under the
+    loud frames, MIN_DEPTH_DB); None with the reason logged."""
     noise, depth = _reference_noise(reference_wav)
     if noise is None:
         log_msg("    [Reference Suppress] Too little live audio in the source to learn its noise from.")
@@ -444,7 +440,37 @@ def suppress_by_reference(
         )
         return None
     log_msg(f"    [Reference Suppress] The source's noise print sits {depth:.1f} dB under its loud frames.")
+    return noise
+
+
+def _plain_build(noise, estimator, release, suppressor_class):
+    """The shipped suppressor: `suppressor_class` on the print, the estimator's settings and the release."""
+    return suppressor_class(noise, *estimator, release)
+
+
+def suppress_by_reference(
+    reference_wav,
+    restored_wav,
+    target_wav,
+    noise_bias,
+    gain_floor_db,
+    dd_alpha,
+    release_db=0.0,
+    suppressor_class=ReferenceSuppressor,
+    build=None,
+):
+    """Writes the restored recording gained by the reference's SNR (`ReferenceSuppressor`, its programme release at
+    `release_db` against the pause print, 0 off); returns the target, or None when the reference holds too few live
+    windows to learn its noise from or its print holds programme (MIN_DEPTH_DB). Raises when the two rates differ.
+
+    `suppressor_class` builds the estimator from the same arguments (`suppressor_gain.UpgradedSuppressor`).
+    `build(noise, (noise_bias, gain_floor_db, dd_alpha), release, suppressor_class)` makes the suppressor instead when
+    given (the two-pass tracked print, `reference_suppress`)."""
+    noise = _usable_noise(reference_wav)
+    if noise is None:
+        return None
     release = (release_db, _pause_print(reference_wav, noise) if release_db > 0.0 else None)
+    build = build or _plain_build
     with (
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(reference_wav)) as reference,
@@ -453,7 +479,7 @@ def suppress_by_reference(
     ):
         if reference.samplerate != restored.samplerate:
             raise ValueError(f"reference {reference.samplerate} Hz and restored {restored.samplerate} Hz do not match")
-        suppressor = suppressor_class(noise, noise_bias, gain_floor_db, dd_alpha, release)
+        suppressor = build(noise, (noise_bias, gain_floor_db, dd_alpha), release, suppressor_class)
 
         def gained(first, last):
             """The restored frames [first, last) gained by their reference frames."""

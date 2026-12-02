@@ -48,6 +48,7 @@ from scipy.signal import resample_poly
 
 from . import config as cfg
 from . import two_pass_cluster, two_pass_concurrency, two_pass_search, two_pass_switch, vhs_analysis, vhs_segments, wow_correct
+from .analysis_timeline import write as write_analysis_timeline
 from .gate_text import gate_text, verdict_text
 from .log_context import log_prefix
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
@@ -573,6 +574,7 @@ def _prepare_group(index, group, where):
     group_dir = fresh_dir(folder / f"group_{index:02d}", _group_stamp(group, pad, tape, events))
     group.number = index + 1
     source = write_group_source(original, group, group_dir, pad)
+    write_timeline(folder, group_dir, group.pieces)
     if cfg.TWO_PASS_REPAIR_EVENTS:
         group.events = group_events(events, group, rate)
     return source
@@ -828,10 +830,20 @@ def render_incumbent(original, folder, engine, strategy=None, duration=None):
     """
     if strategy is None:
         strategy = _scan(original, engine)
-    fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, sf.info(str(original)).frames, duration, config_digest()))
+    frames = sf.info(str(original)).frames
+    fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, frames, duration, config_digest()))
+    write_timeline(folder, folder / INCUMBENT, [(0, frames, 0)])
     path = render(original, folder / INCUMBENT, engine, strategy, duration)
     reference = PRECONDITIONED.get(str(Path(folder / INCUMBENT)))
     return Incumbent(path, strategy, engine, Path(original), folder / INCUMBENT, reference)
+
+
+def write_timeline(folder, render_dir, pieces):
+    """With `two_pass_tracked_print` or `two_pass_control_curves` on, pass 1's timeline for a render of `pieces`
+    (`(lo, hi, offset)` tape samples) into `render_dir` (`modules/analysis_timeline.py`); `folder` is the two-pass
+    folder, whose parent holds pass 1's files. Off, nothing is written and every render keeps its bytes."""
+    if cfg.TWO_PASS_TRACKED_PRINT or cfg.TWO_PASS_CONTROL_CURVES:
+        write_analysis_timeline(render_dir, Path(folder).parent, pieces)
 
 
 def cut_incumbent(incumbent_wav, group, path, rate_in):

@@ -1393,6 +1393,20 @@ two_pass_region_candidates: [auto_pure_linear, cathar]
 # The gain-domain blend's raised-cosine ramp at each switched region's edge
 # (modules/region_blend.py), 0.2-1 s.
 two_pass_blend_ramp_s: 0.5
+# The noise print that follows the tape (modules/reference_suppress.py): inside
+# a two-pass render the reference suppressor's whole-file quantile print keeps
+# its shape, its level scaled per frame by pass 1's hiss floor (1 s smoothed),
+# and at each change point the speech-presence-probability tracker
+# (modules/spp_noise_tracker.py, Gerkmann and Hendriks 2012) may raise it per
+# bin, never lower it. Off until the AI ear confirms it.
+two_pass_tracked_print: false
+# The suppressor's settings over time (modules/control_curves.py): noise bias,
+# gain floor and pause-fill depth per frame from a bounded table keyed on pass
+# 1's class and hiss audibility. The shipped table holds today's constants
+# (every offset 0), so the output keeps its bytes until a learned table lands
+# (scripts/learn_control_table.py proposes one; a dry run). Off until the AI
+# ear confirms a learned table.
+two_pass_control_curves: false
 # The calibrated listener the app's own ear judges for: "user" plays the loud
 # frames at their measured level plus 4 dB (86.8 dB SPL), as the harness does
 # with AI_RESTORE_LISTENER. Empty: the unmeasured 75 dB SPL.

@@ -874,6 +874,13 @@ _BOOL_CONFIG_FIELDS = (
     # Per-region choice between whole-tape renders (`two_pass_region_candidates`), through the same gate and blend.
     # Off until the ear confirms it.
     ("two_pass_region_select", False),
+    # The reference suppressor's print follows the tape inside a two-pass render (modules/reference_suppress.py):
+    # its level scaled per frame by pass 1's hiss floor, raised per bin at change points by the SPP tracker
+    # (modules/spp_noise_tracker.py), never under the whole-file print. Off until the AI ear confirms it.
+    ("two_pass_tracked_print", False),
+    # The suppressor's noise bias and gain floor and the pause fill's depth per frame from the bounded table of
+    # modules/control_curves.py (shipped offsets 0: the constants). Off until the AI ear confirms a learned table.
+    ("two_pass_control_curves", False),
 )
 
 
@@ -1595,6 +1602,8 @@ TWO_PASS_REGION_SELECT = bool(CONFIG.get("two_pass_region_select", False))
 TWO_PASS_REGION_CANDIDATES = list(CONFIG.get("two_pass_region_candidates") or [])
 TWO_PASS_BLEND_RAMP_S = float(CONFIG.get("two_pass_blend_ramp_s", 0.5))
 TAPE_CONTEXT_DIR = str(CONFIG.get("tape_context_dir") or "")
+TWO_PASS_TRACKED_PRINT = bool(CONFIG.get("two_pass_tracked_print", False))
+TWO_PASS_CONTROL_CURVES = bool(CONFIG.get("two_pass_control_curves", False))
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
 APL_SPECTRAL_MARGIN_DB = float(CONFIG["apl_spectral_margin_db"])
