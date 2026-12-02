@@ -3445,6 +3445,10 @@ overlapped by 2048 samples) with every channel denoised on its own. Native
 Windows TensorFlow has no GPU, so it runs on the CPU; its oneDNN kernels are
 off (`TF_ENABLE_ONEDNN_OPTS=0`) after they failed one stereo render of two.
 No package in the tool venv pulls plain `onnxruntime`.
+The runner reads one channel at a time from the file (the samples match the
+whole-file read; the overlap-add sum stays float64, which float32 would
+move), and a failed child logs the last 12 lines of its stderr before the
+stage falls back.
 
 ### Smoke test (2026-12-02, RTX 5090, 24 dB limit)
 

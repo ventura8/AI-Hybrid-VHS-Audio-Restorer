@@ -109,11 +109,27 @@ def run(input_wav, output_wav, model_dir):
     import tensorflow as tf
 
     model = load_model(model_dir)
-    audio, rate = sf.read(str(input_wav), dtype="float32", always_2d=True)
-    out = np.zeros_like(audio)
-    for channel in range(audio.shape[1]):
-        at_model = _resample(audio[:, channel], rate, MODEL_RATE).astype(np.float32)
-        restored = _resample(denoise_channel(tf, model, at_model), MODEL_RATE, rate)[: len(audio)]
+    write_denoised(input_wav, output_wav, lambda at_model: denoise_channel(tf, model, at_model))
+
+
+def read_channel(input_wav, channel, block=1 << 20):
+    """One channel of the file as float32, read block by block (the samples `sf.read(...)[:, channel]` gives)."""
+    with sf.SoundFile(str(input_wav)) as handle:
+        parts = [part[:, channel].copy() for part in handle.blocks(blocksize=block, dtype="float32", always_2d=True)]
+    return np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
+
+
+def write_denoised(input_wav, output_wav, denoise):
+    """Each channel read on its own, taken to the model's rate (float32), `denoise`d and brought back to the input's
+    rate and length, into a float32 output. Only one channel's input is held at a time; the overlap-add stays float64
+    (`denoise_channel`), as float32 would not give the same samples."""
+    info = sf.info(str(input_wav))
+    rate, frames = int(info.samplerate), int(info.frames)
+    out = np.zeros((frames, info.channels), dtype=np.float32)
+    for channel in range(info.channels):
+        at_model = _resample(read_channel(input_wav, channel), rate, MODEL_RATE).astype(np.float32)
+        restored = _resample(denoise(at_model), MODEL_RATE, rate)[:frames]
+        del at_model
         out[: len(restored), channel] = restored
     sf.write(str(output_wav), out, rate, subtype="FLOAT")
 

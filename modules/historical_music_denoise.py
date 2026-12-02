@@ -90,13 +90,27 @@ def denoise(input_wav, output_dir, tool_dir=TOOL_DIR, model_dir=MODEL_DIR):
     return target
 
 
+STDERR_TAIL_LINES = 12
+
+
+def stderr_tail(exc):
+    """The last `STDERR_TAIL_LINES` lines of a failed child's stderr, as indented log lines ('' without any)."""
+    lines = [line for line in _stderr_text(exc).strip().splitlines() if line.strip()][-STDERR_TAIL_LINES:]
+    return "".join(f"\n      {line}" for line in lines)
+
+
+def _stderr_text(exc):
+    stderr = getattr(exc, "stderr", None) or b""
+    return stderr.decode("utf-8", "replace") if isinstance(stderr, bytes) else str(stderr)
+
+
 def denoise_or(input_wav, output_dir, fallback):
     """The U-Net's output, or `fallback()` when it is not provisioned or fails (a partial output is removed)."""
     try:
         produced = denoise(input_wav, output_dir)
     except STAGE_FAILURES as exc:
         reraise_unrecoverable(exc)
-        log_msg(f"    [Historical U-Net] Failed ({type(exc).__name__}: {str(exc)[:80]}); falling back.")
+        log_msg(f"    [Historical U-Net] Failed ({type(exc).__name__}: {str(exc)[:80]}); falling back.{stderr_tail(exc)}")
         target_path(input_wav, output_dir).unlink(missing_ok=True)
         produced = None
     return produced if produced is not None else fallback()
