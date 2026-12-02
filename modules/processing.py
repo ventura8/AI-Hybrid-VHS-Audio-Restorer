@@ -358,7 +358,7 @@ def _loaded_separator(output_dir, model_name, normalization_threshold=_denoise_c
         return separator
 
     key = _separator_cache.cache_key(model_name, _separator_params(output_dir, normalization_threshold))
-    return _separator_cache.get(key, output_dir, build_and_load)
+    return _separator_cache.get(key, (output_dir, normalization_threshold), build_and_load)
 
 
 def _resolve_separation_result(separation_out_dir, original_wav, output_files):
@@ -420,7 +420,7 @@ def _separate_stems_step(original_wav, separation_out_dir, vocals_model=None):
         separator = _loaded_separator(separation_out_dir, model_name)
 
         log_msg("    [AI] Starting Inference (GPU Accelerated)...")
-        output_files = separator.separate(str(original_wav))
+        output_files = _separator_cache.separate(separator, str(original_wav))
 
         if output_files is None:
             raise RuntimeError("Separation completed but output stems were not identified.")
@@ -570,7 +570,7 @@ def _denoise_whole(input_wav, denoised_output_dir, model_name, warning_message, 
     """Denoises the track in one pass and selects the clean stem from what the separator wrote."""
     separator = _loaded_separator(denoised_output_dir, model_name)
     log_msg("    [AI] Starting Inference (GPU Accelerated)...")
-    separator.separate(str(input_wav))
+    _separator_cache.separate(separator, str(input_wav))
     candidates_denoised = sorted(denoised_output_dir.glob(WAV_GLOB), key=lambda path: path.name.lower())
     return _select_denoised_candidate(candidates_denoised, warning_message, input_wav, fallback_on_failure, model_name)
 
@@ -585,7 +585,7 @@ def _denoise_one_chunk(model_name):
     def denoise_chunk(chunk_wav, out_dir):
         out_dir.mkdir(parents=True, exist_ok=True)
         separator = _loaded_separator(out_dir, model_name, normalization_threshold=_denoise_chunking.CHUNK_PEAK)
-        separator.separate(str(chunk_wav))
+        _separator_cache.separate(separator, str(chunk_wav))
         produced = _denoise_chunking.clean_output_in(out_dir, model_name)
         if produced is None:
             raise RuntimeError(f"The denoiser ({model_name}) produced no clean stem for {chunk_wav.name}")

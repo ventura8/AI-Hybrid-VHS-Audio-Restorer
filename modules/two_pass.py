@@ -184,9 +184,10 @@ def render(source, folder, engine, strategy, duration=None):
     A render queued on the cathar worker (`two_pass_concurrent_cathar`) is taken from it instead.
     """
     queued = two_pass_concurrency.take(folder, engine)
-    if queued is not None:
-        return queued.result()
-    return _render_now(source, folder, engine, strategy, duration)
+    rendered = queued.result() if queued is not None else two_pass_concurrency.DEFERRED
+    if rendered is two_pass_concurrency.DEFERRED:
+        return _render_now(source, folder, engine, strategy, duration)
+    return rendered
 
 
 def _render_now(source, folder, engine, strategy, duration=None):
@@ -542,6 +543,7 @@ def _render_groups(mode, groups, original, folder, rate, events=(), tape_engine=
     with two_pass_concurrency.worker() as worker:
         sources = _queue_cathar(worker, mode, groups, where, incumbent)
         if not all(_decide_group(mode, index, group, where, (sources, tape_engine, incumbent)) for index, group in enumerate(groups)):
+            two_pass_concurrency.abort_active()
             return False
     _gate_short(groups, original, incumbent, rate)
     _log_groups(groups, rate)
@@ -576,7 +578,7 @@ def _queue_cathar(worker, mode, groups, where, incumbent):
     sources = [_prepare_group(index, group, where) for index, group in enumerate(groups)]
     for index, (group, source) in enumerate(zip(groups, sources)):
         if _wants_cathar(mode, group, where[2], (where[4][1], incumbent)):
-            _queue_group_cathar(worker, index, group, source)
+            _queue_group_cathar(worker, (index, mode), group, source)
     return sources
 
 
@@ -588,13 +590,19 @@ def _wants_cathar(mode, group, rate, tape):
     return two_pass_concurrency.wants_cathar(engine, skip_case, _wants_ear_pick(mode, group, rate), CATHAR)
 
 
-def _queue_group_cathar(worker, index, group, source):
-    """The group's cathar scan (kept for `_decide`) and its render queued on `worker`."""
+def _queue_group_cathar(worker, place, group, source):
+    """The group's cathar scan (kept for `_decide`) and its render queued on `worker`, started only while the RAM a
+    concurrent render needs (`batch_jobs.concurrent_render_ram_gb`, the group file's length) is free; `place` is
+    `(index, mode)`."""
+    from . import batch_jobs
+
+    index, mode = place
     strategy = group.strategies.get(CATHAR) or _scanned(group, source, CATHAR)
     group.strategies[CATHAR] = strategy
     folder = source.parent
     label = two_pass_concurrency.group_label(index, CATHAR)
-    worker.submit(two_pass_concurrency.render_key(folder, CATHAR), label, lambda: _render_now(source, folder, CATHAR, strategy))
+    need = batch_jobs.concurrent_render_ram_gb(mode, sf.info(str(source)).duration)
+    worker.submit(two_pass_concurrency.render_key(folder, CATHAR), label, lambda: _render_now(source, folder, CATHAR, strategy), need)
 
 
 def _log_groups(groups, rate):

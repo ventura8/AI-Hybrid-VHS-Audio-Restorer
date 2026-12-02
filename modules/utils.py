@@ -229,6 +229,10 @@ def _append_log_file(effective_level, clean_msg):
         f.write(f"[{timestamp}] [{effective_level:5}] {one_line(clean_msg)}\n")
 
 
+# The level counts and the log file are shared by two-pass's worker thread and the main thread.
+_LOG_LOCK = threading.Lock()
+
+
 def log_msg(message, is_error=False, console=True, level="INFO"):
     """
     Logs messages to console and log file.
@@ -241,7 +245,8 @@ def log_msg(message, is_error=False, console=True, level="INFO"):
     """
     message = log_context.prefixed(message)
     effective_level = _resolve_log_level(is_error, level)
-    _LEVEL_COUNTS[effective_level] += 1
+    with _LOG_LOCK:
+        _LEVEL_COUNTS[effective_level] += 1
     should_print = _should_print_log(console, effective_level)
 
     if should_print:
@@ -251,7 +256,8 @@ def log_msg(message, is_error=False, console=True, level="INFO"):
     clean_msg = message.strip()
 
     try:
-        _append_log_file(effective_level, clean_msg)
+        with _LOG_LOCK:
+            _append_log_file(effective_level, clean_msg)
     except Exception:
         pass
 
@@ -286,8 +292,14 @@ def _start_process(cmd, **kwargs):
         if _refusing_processes:
             raise RunStoppingError(f"The run is stopping; {cmd[0]} was not started.")
         process = subprocess.Popen(cmd, **kwargs)
+        process.started_by = threading.get_ident()
         _active_processes.add(process)
     return process
+
+
+def running_processes():
+    """The running commands (each tagged `started_by`, its thread's ident)."""
+    return list(_active_processes)
 
 
 def _terminate_processes(processes, terminate_fn):
