@@ -3091,8 +3091,11 @@ incumbent is the main worktree, checked blob for blob against
 
 - A one-scene input returns to the single pass byte for byte, so only
   inputs pass 1 reads as 2+ scenes get a candidate render (41 of 240 IA
-  clips, 87 of 92 realistic-v2 fixtures). Each set proves the skip once on
-  one one-scene input (identical decoded audio).
+  clips; the realistic-v2 count is not measured yet: an earlier "87 of 92"
+  was 87 ffmpeg errors from a CRLF listing, each path ending in a stray
+  `\r`). Listing lines are stripped and a stored error entry is counted
+  again, so a re-run re-reads it. Each set proves the skip once on one
+  one-scene input (identical decoded audio).
 - Stored v1.5.0 renders stand in for the incumbent: the overnight test's
   `fix/`, then `new/` once a fresh render matches it. The IA clips render
   from the overnight light copies, because a render of the tune set's .mp4
@@ -3121,8 +3124,23 @@ ship on partial or stale data):
   candidate's tune run imports the candidate's modules.
 
 The dry run on one tape, 6 IA clips and 6 fixtures (`--only`,
-`--max-clips 6`) proves the plumbing in a few minutes; a full run with
-presets is about 6-8 h, the local tapes most of it.
+`--max-clips 6`) proves the plumbing in a few minutes. A full run's length
+is not measured: at 4.5x realtime per candidate render the local tapes
+alone (20,159 s of audio) take about 25 h, and a search run costs more.
+
+`--search` sets `two_pass_search: true` in the candidate's config, and
+`--search-knobs FILE` (a mapping engine to a list of `{key, grid}`) also
+replaces its `two_pass_search_knobs` block and implies `--search`; the
+config is edited at the YAML level and read back, and realistic-v2's grid
+variant takes the same keys (`scripts/confirm_presets_search.py`). The
+run folder is tagged `<presets or none>_search` (`_search-<sha8>` with
+knobs), so a search run never shares the baseline's `none` folder.
+`--steps holdout` (opt-in, `--holdout-root`, default
+`<root>/v151_holdout`) runs the held-out IA set: the candidate rendered
+from its `src/`, the stored `incumbent/` only read (a missing render is
+logged and counted short), tallied like `local` into
+`heldout_verdict.json`, `heldout_summary.json` and
+`heldout_confirm_trips.txt` (`scripts/confirm_presets_holdout.py`).
 
 `python -m scripts.report_two_pass_confirmation RUN_DIR... [--out FILE]`
 turns the runs' outputs (`local_verdict.json`, the `*_confirm_trips.txt`

@@ -144,7 +144,7 @@ def test_rv2_summary():
     assert tally.rv2_summary({}, 0).endswith("closer on 0")
 
 
-def test_scenes_main_counts_once_and_records_errors(tmp_path, capsys):
+def test_scenes_main_counts_once_and_retries_errors(tmp_path, capsys):
     listing = tmp_path / "list.txt"
     listing.write_text("a/one.mp4\na/two.mp4\n\na/bad.mp4", encoding="utf-8")
     seen = []
@@ -160,7 +160,7 @@ def test_scenes_main_counts_once_and_records_errors(tmp_path, capsys):
     assert counts == {"one": 1, "two": 2, "bad": "error no audio"}
     assert json.loads(capsys.readouterr().out) == {"inputs": 3, "multi": 2}
     driver.scenes_main(out, tmp_path / "cache", listing, counter)
-    assert len(seen) == 3
+    assert seen.count("a/bad.mp4") == 2 and len(seen) == 4
 
 
 def test_main_dispatches_the_scenes_subcommand(tmp_path, monkeypatch):

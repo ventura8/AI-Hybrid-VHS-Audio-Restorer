@@ -2,6 +2,7 @@
 
 usage: python -m scripts.confirm_two_pass_presets [PRESET ...] [--steps local,ia,rv2] [--only NAME] [--max-clips N]
            [--no-wait] [--work-root DIR] [--night-root DIR] [--incumbent-repo DIR] [--incumbent-rev REV]
+           [--search] [--search-knobs FILE] [--holdout-root DIR]
        python -m scripts.confirm_two_pass_presets scenes OUT_JSON CACHE_DIR LIST_FILE
 
 The candidate is this checkout with `two_pass_candidates` set to PRESET... ([] when none are named); the incumbent is
@@ -21,6 +22,14 @@ Steps:
          so a stored incumbent and a fresh candidate share input and container; then confirm_trips.
   rv2    artifacts/realistic-v2 (tune_rv2_v10_baseline's 92 fixtures): both sides through tune_restoration, scored
          against each fixture's _target (LSD and residual noise, S against P).
+  holdout  the held-out IA set (--holdout-root, default <root>/v151_holdout; opt-in): the candidate rendered from its
+           src/, the stored incumbent/ only read; tallied like local, heldout_confirm_trips.txt for the report
+           (scripts/confirm_presets_holdout.py).
+
+--search sets two_pass_search: true in the candidate's config; --search-knobs FILE also replaces its
+two_pass_search_knobs block (and implies --search). Both reach realistic-v2 through the grid variant, and the run
+folder is tagged <presets or none>_search (or _search-<sha8 of the knobs>), so a search run never shares the
+baseline's folder (scripts/confirm_presets_search.py).
 
 A one-scene input returns to the single pass byte for byte, so presets cannot change it: ia and rv2 run pass 1 on every
 input (the `scenes` subcommand: two_pass._segmentation on the extraction the app makes) and render the candidate only
@@ -45,6 +54,7 @@ from pathlib import Path
 
 import yaml
 
+from scripts import confirm_presets_search as search_settings
 from scripts.confirm_presets_plumbing import (
     audio_sha,
     check_incumbent,
@@ -102,6 +112,7 @@ class Context:
             "AI_RESTORE_DATA_ROOTS": os.pathsep.join([str(self.work.parent), str(self.night.parent), str(self.incumbent)]),
         }
         self.checked = False
+        self.search = search_settings.from_args(args)
 
     def log(self, text):
         line = f"{time.strftime('%H:%M:%S')} {text}"
@@ -142,22 +153,28 @@ def wait_idle(ctx, no_wait):
 # ----------------------------------------------------------------------------- configuration and judging
 
 
-def config_text(repo, candidates=None):
-    """`repo`'s config.yaml, with `two_pass_candidates` set to `candidates` unless None."""
+def config_text(repo, candidates=None, search=None):
+    """`repo`'s config.yaml, with `two_pass_candidates` set to `candidates` unless None and `search`'s keys set."""
     text = (repo / CONFIG_NAME).read_text(encoding="utf-8")
     if candidates is None:
         return text
     text, count = re.subn(r"^two_pass_candidates:.*$", f"two_pass_candidates: {json.dumps(candidates)}", text, flags=re.M)
     if count != 1:
         raise SystemExit(f"{repo / 'config.yaml'} has no two_pass_candidates line")
-    return text
+    return search_settings.apply(text, search or search_settings.Search(), repo / CONFIG_NAME)
+
+
+def candidate_config(ctx, presets):
+    """The candidate checkout's config with `presets` and the run's search settings."""
+    return config_text(ctx.candidate, presets, ctx.search)
 
 
 def grid_file(ctx, out, label, candidates):
     """tata_v4 with one auto-mode variant: `candidates` None renders the incumbent (no override)."""
     grid = yaml.safe_load((ctx.candidate / GRID_REL).read_text(encoding="utf-8"))
     grid["engines"] = {"auto": {"process_mode": "auto", "suffix": SUFFIX}}
-    grid["variants"] = {"auto": {label: {} if candidates is None else {"two_pass_candidates": candidates}}}
+    variant = {} if candidates is None else {"two_pass_candidates": candidates, **ctx.search.overrides()}
+    grid["variants"] = {"auto": {label: variant}}
     path = out / f"grid_{label}.yaml"
     path.write_text(yaml.safe_dump(grid, sort_keys=False, allow_unicode=True), encoding="utf-8")
     return path
@@ -212,19 +229,20 @@ def first_output(folder, name):
     return path if path.is_file() else None
 
 
-def _stage_inputs(ctx, folder, names):
-    """Copies into `folder` the light copies of `names` it has no output for; returns their names."""
+def _stage_inputs(ctx, folder, names, src=None):
+    """Copies into `folder` the light copies of `names` (from `src`, default night/src) it has no output for; returns
+    their names."""
     todo = [name for name in names if first_output(folder, name) is None]
     for name in todo:
-        shutil.copyfile(ctx.night / "src" / f"{name}.mkv", folder / f"{name}.mkv")
+        shutil.copyfile(Path(src or ctx.night / "src") / f"{name}.mkv", folder / f"{name}.mkv")
     return todo
 
 
-def render_folder(ctx, folder, repo, config, names):
+def render_folder(ctx, folder, repo, config, names, src=None):
     """Renders the light copies of `names` that lack an output in `folder`, as one batch of `repo`'s app."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / CONFIG_NAME).write_text(config, encoding="utf-8")
-    todo = _stage_inputs(ctx, folder, names)
+    todo = _stage_inputs(ctx, folder, names, src)
     if not todo:
         return
     ctx.log(f"{folder.name}: rendering {len(todo)} with {repo}")
@@ -341,7 +359,7 @@ def step_local(ctx, out, presets, args):
     ensure_incumbents(ctx, names)
     tag = key_tag(proof_key(ctx, presets))
     cand, scores = out / f"cand_{tag}", out / f"scores_{tag}"
-    render_folder(ctx, cand, ctx.candidate, config_text(ctx.candidate, presets), names)
+    render_folder(ctx, cand, ctx.candidate, candidate_config(ctx, presets), names)
     scores.mkdir(exist_ok=True)
 
     def score(name):
@@ -351,14 +369,18 @@ def step_local(ctx, out, presets, args):
             return report if report.exists() else ctx.log(f"score: {name} missing (S {base is not None}, P {new is not None})")
         return validate(ctx, ctx.night / "src" / f"{name}.mkv", base, new, report, ctx.work / "cache_local")
 
-    reports = [r for r in pool(score, names) if r]
+    write_verdict(ctx, [r for r in pool(score, names) if r], len(names), out / "local_verdict.json")
+    confirm_trips(ctx, scores, out / "local_confirm_trips.txt")
+
+
+def write_verdict(ctx, reports, expected, path):
+    """The strict tata_v4 tally of `reports` (of `expected` inputs) written to `path`; returns its summary."""
     grid = yaml.safe_load((ctx.candidate / GRID_REL).read_text(encoding="utf-8"))
     rows = {r.stem: {**dict(zip(("trips", "hiss"), strict_trips(r, grid))), "unread": unread_both(r, grid)} for r in reports}
-    summary = local_summary(rows, len(names))
-    verdict = {"summary": summary, "rows": rows, "complete": STEP_COMPLETE}
-    (out / "local_verdict.json").write_text(json.dumps(verdict, indent=1), encoding="utf-8")
-    ctx.log(f"local strict: {json.dumps(summary)}")
-    confirm_trips(ctx, scores, out / "local_confirm_trips.txt")
+    summary = local_summary(rows, expected)
+    path.write_text(json.dumps({"summary": summary, "rows": rows, "complete": STEP_COMPLETE}, indent=1), encoding="utf-8")
+    ctx.log(f"{path.stem.split('_')[0]} strict: {json.dumps(summary)}")
+    return summary
 
 
 # ----------------------------------------------------------------------------- IA and realistic-v2
@@ -458,7 +480,7 @@ def night_renders(ctx, tag, presets, wanted):
     ensure_incumbents(ctx, names)
     cand = ctx.work / f"cand_ia_{tag}_{key_tag(proof_key(ctx, presets))}"
     if names:
-        render_folder(ctx, cand, ctx.candidate, config_text(ctx.candidate, presets), names)
+        render_folder(ctx, cand, ctx.candidate, candidate_config(ctx, presets), names)
     return {
         "S": lambda row: incumbent_output(ctx, name(row)),
         "P": lambda row: first_output(cand, name(row)),
@@ -486,7 +508,7 @@ def proof_key(ctx, presets):
     head = subprocess.run(
         [tool("git"), "-C", str(ctx.candidate), "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace"
     ).stdout.strip()
-    candidate = hashlib.sha256(config_text(ctx.candidate, presets).encode("utf-8")).hexdigest()
+    candidate = hashlib.sha256(candidate_config(ctx, presets).encode("utf-8")).hexdigest()
     return {**provenance_key(ctx), "candidate": head, "candidate_config_sha256": candidate}
 
 
@@ -585,16 +607,22 @@ def count_scenes(video, cache):
 
 
 def scenes_main(out_json, cache, listing, counter=count_scenes):
-    """Counts the scenes of every video `listing` names that `out_json` does not hold yet; returns the counts."""
+    """Counts the scenes of every video `listing` names that `out_json` holds no count for (an error entry is counted
+    again); lines are stripped, so a CRLF listing reads the same. Returns the counts."""
     out_json = Path(out_json)
     counts = json.loads(out_json.read_text(encoding="utf-8")) if out_json.exists() else {}
-    for video in filter(None, Path(listing).read_text(encoding="utf-8").splitlines()):
-        if Path(video).stem not in counts:
+    for video in listed(listing):
+        if not isinstance(counts.get(Path(video).stem), int):
             counts[Path(video).stem] = _count_or_error(counter, video, cache)
             out_json.write_text(json.dumps(counts, indent=1), encoding="utf-8")
     multi, _single = split_rows([{EXCERPT: stem} for stem in counts], counts)
     print(json.dumps({"inputs": len(counts), "multi": len(multi)}))
     return counts
+
+
+def listed(listing):
+    """The paths `listing` names, one a line, stripped (a CRLF file once left a stray \r on each), blanks skipped."""
+    return [line.strip() for line in Path(listing).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def _count_or_error(counter, video, cache):
@@ -620,12 +648,21 @@ def parse_args(argv=None):
     parser.add_argument("--incumbent-repo", default=None, help="the incumbent's checkout (default: the main worktree)")
     parser.add_argument("--incumbent-rev", default=DEFAULT_REV)
     parser.add_argument("--python", default=sys.executable)
+    parser.add_argument("--search", action="store_true", help="set two_pass_search: true in the candidate's config")
+    parser.add_argument("--search-knobs", default=None, help="YAML file replacing two_pass_search_knobs (implies --search)")
+    parser.add_argument("--holdout-root", default=str(root / "v151_holdout"), help="the held-out set (inputs.json, src/, incumbent/)")
     return parser.parse_args(argv)
 
 
-def out_folder(work, presets, dry):
-    tag = "_".join(presets) or "none"
+def out_folder(work, presets, dry, search_tag=""):
+    tag = "_".join([*presets, search_tag] if presets else ["none", search_tag]).strip("_")
     return tag, Path(work) / (f"{tag}_dry" if dry else tag)
+
+
+def _holdout():
+    from scripts import confirm_presets_holdout
+
+    return confirm_presets_holdout
 
 
 def main(argv=None):
@@ -635,18 +672,24 @@ def main(argv=None):
         return
     args = parse_args(argv)
     ctx = Context(args)
-    tag, out = out_folder(ctx.work, args.presets, bool(args.only or args.max_clips))
+    tag, out = out_folder(ctx.work, args.presets, bool(args.only or args.max_clips), ctx.search.tag())
     out.mkdir(parents=True, exist_ok=True)
-    ctx.log(f"presets {args.presets} -> {out}")
+    ctx.log(f"presets {args.presets} search {ctx.search.tag() or 'off'} -> {out}")
     wait_idle(ctx, args.no_wait)
+    run_steps(ctx, out, tag, args)
+    ctx.log("done")
+
+
+def run_steps(ctx, out, tag, args):
+    """Runs `--steps` in order."""
     steps = {
         "local": lambda: step_local(ctx, out, args.presets, args),
         "ia": lambda: step_ia(ctx, out, tag, args.presets, args),
         "rv2": lambda: step_rv2(ctx, out, tag, args.presets, args),
+        "holdout": lambda: _holdout().step_holdout(ctx, out, args.presets, args),
     }
     for step in args.steps.split(","):
         steps[step]()
-    ctx.log("done")
 
 
 if __name__ == "__main__":
