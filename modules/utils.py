@@ -50,10 +50,14 @@ def _get_scripts_dirs(base_dir):
     interpreter, and a binary installed next to that interpreter -- ffmpeg, cathar,
     resemble-enhance -- is the one the project was validated with. Looking there first
     keeps such a checkout from falling through to whatever the system path offers.
+    The unresolved directory comes first: a POSIX venv's python is a symlink to the
+    system interpreter, and resolving it alone put /usr/bin (the distro ffmpeg) ahead
+    of the pinned copy the installer writes into .venv/bin.
     """
     candidates = [
-        Path(sys.executable).resolve().parent,
+        Path(sys.executable).parent,
         base_dir / VENV_DIR_NAME / "bin",
+        Path(sys.executable).resolve().parent,
         base_dir / "venv" / "bin",
         base_dir / VENV_DIR_NAME / "Scripts",
         base_dir / "venv" / "Scripts",
