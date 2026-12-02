@@ -131,6 +131,10 @@ the Antigravity agent system.
     the local tapes, the IA hunt set and realistic-v2, rendering candidates
     only for inputs pass 1 reads as 2+ scenes; its pure parts live in
     `scripts/confirm_presets_tally.py`;
+  - `scripts/report_two_pass_confirmation.py`
+    (`python -m scripts.report_two_pass_confirmation RUN_DIR...`): those
+    runs' results as release-note Markdown, with a ships / does not ship
+    verdict per run by AGENTS.md section 3;
   - `scripts/autotune_corpus.py` (a module of the self-driving loop): the
     corpus guard of `--corpus FILE` / `--corpus-max-trips N`, a round's
     qualifying candidates rendered best first on sentinel IA clips, scored

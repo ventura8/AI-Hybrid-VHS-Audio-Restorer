@@ -3043,6 +3043,17 @@ The dry run on one tape, 6 IA clips and 6 fixtures (`--only`,
 `--max-clips 6`) proves the plumbing in a few minutes; a full run with
 presets is about 6-8 h, the local tapes most of it.
 
+`python -m scripts.report_two_pass_confirmation RUN_DIR... [--out FILE]`
+turns the runs' outputs (`local_verdict.json`, the `*_confirm_trips.txt`
+files, a held-out set's when present, `rv2_reference.json`, the candidate
+logs' incumbent-gate lines) into Markdown for the release notes. It gives,
+per set, the clips, the strict and material trips and the local hiss
+readings better and worse. Per render it gives the groups and seconds won
+and the losses with guard trips, then the realistic-v2 median LSD and
+noise moves. Each run gets a verdict by section 3: no material trip on a
+Tata tape (001, 008, 010, 017), no material IA or held-out trip, and
+realistic-v2 within 0.01 dB. A missing step never ships.
+
 ## Working on the harness code
 
 - `tests/conftest.py`'s session hook rebuilds `assets/coverage.svg` and runs the

@@ -1,0 +1,250 @@
+"""A Markdown summary of two-pass preset confirmation runs (`scripts/confirm_two_pass_presets.py`), for the release notes.
+
+usage: python -m scripts.report_two_pass_confirmation RUN_DIR [RUN_DIR ...] [--out FILE]
+
+Each RUN_DIR is one confirmation's output folder (`<work-root>/<presets joined by _>`). The report reads what the
+driver wrote there, and leaves out a section whose files are missing:
+  local_verdict.json          the local tapes' strict tally (rows: trips against tata_v4's constraints, hiss moves);
+  local_confirm_trips.txt     confirm_trips on the local tapes (material trips per clip, `*` marking material);
+  ia_confirm_trips.txt        confirm_trips on the IA hunt set;
+  heldout_confirm_trips.txt   a held-out set, when one was run;
+  rv2_reference.json          realistic-v2 scores against each fixture's target (S the incumbent, P the candidate);
+  cand*/run.log               the candidate renders' logs: each "[Two-pass] Incumbent gate:" line and the
+                              "[Two-pass] Group N (k scene(s), S s): <winner>" line after it.
+
+The verdict follows AGENTS.md section 3: a preset set ships only with no material trip on the Tata tapes, no more
+material IA (and held-out) trips than `MAX_MATERIAL` (the trips are the candidate's moves against the incumbent, so
+none means no worse), and realistic-v2 no further from its targets (median LSD and residual noise moves within
+`RV2_TIE_DB`). A missing step never ships.
+"""
+
+import argparse
+import json
+import re
+import statistics as st
+import sys
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from scripts.confirm_presets_tally import rv2_deltas
+
+TATA = ("001_", "008_", "010_", "017_")
+MAX_MATERIAL = 0
+RV2_TIE_DB = 0.01
+TRIP_SETS = (("local", "local_confirm_trips.txt"), ("IA", "ia_confirm_trips.txt"), ("held-out", "heldout_confirm_trips.txt"))
+SUMMARY = re.compile(r"^(\S+)\s+(\S+)\s+trips\s+(\d+) material\s+(\d+) /\s*(\d+)")
+CLIP = re.compile(r"^  (\S.*?)\s{2,}(.*)$")
+GATE = re.compile(r"\[Two-pass\] Incumbent gate: (\S+) \((.*)\)")
+GROUP = re.compile(r"\[Two-pass\] Group \d+ \(\d+ scene\(s\), (\d+) s\): (\S+)")
+ENTRY = re.compile(r"(\S+) (unread|-?[\d.]+)(?: trips (\d+))?")
+ESC = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+# ----------------------------------------------------------------------------- readers
+
+
+def read_trips(path):
+    """`{"clips", "strict", "material", "material_clips"}` from a confirm_trips report, None when it is missing."""
+    path = Path(path)
+    if not path.exists():
+        return None
+    totals = {"clips": 0, "strict": 0, "material": 0, "material_clips": []}
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        _read_line(line, totals)
+    return totals
+
+
+def _read_line(line, totals):
+    summary = SUMMARY.match(line)
+    if summary:
+        totals["strict"] += int(summary.group(3))
+        totals["material"] += int(summary.group(4))
+        totals["clips"] += int(summary.group(5))
+        return
+    clip = CLIP.match(line)
+    if clip and "*" in clip.group(2):
+        totals["material_clips"].append(clip.group(1).strip())
+
+
+def read_local(path):
+    """`{"summary", "rows"}` from local_verdict.json, None when missing."""
+    path = Path(path)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def hiss_counts(rows):
+    """`(better, worse)`: hiss readings that moved down and up past their tie, over every local tape."""
+    moves = _hiss_moves(rows)
+    return sum(delta < 0 for delta in moves), sum(delta > 0 for delta in moves)
+
+
+def _hiss_moves(rows):
+    return [delta for row in rows.values() for delta in row.get("hiss", {}).values()]
+
+
+def read_gates(run_dir):
+    """`[(choice, seconds, entries)]` for every gate in the candidate logs; entries are `{name: trips}`."""
+    gates = []
+    for log in sorted(Path(run_dir).glob("cand*/run.log")):
+        gates += _gates_in(log.read_text(encoding="utf-8", errors="replace"))
+    return gates
+
+
+def _gates_in(text):
+    gates, pending = [], None
+    for line in ESC.sub("", text).splitlines():
+        gate, group = GATE.search(line), GROUP.search(line)
+        if gate:
+            pending = (gate.group(1), _entries(gate.group(2)))
+        elif group and pending:
+            gates.append((pending[0], int(group.group(1)), pending[1]))
+            pending = None
+    return gates
+
+
+def _entries(text):
+    return {m.group(1): int(m.group(3) or 0) for m in (ENTRY.match(part.strip()) for part in text.split(",")) if m}
+
+
+def read_rv2(path):
+    """`(fixtures, median LSD move, median noise move)` of P against S, None when missing or empty."""
+    moves = _rv2_moves(Path(path))
+    if not moves:
+        return None
+    return len(moves), st.median(x[0] for x in moves), st.median(x[1] for x in moves)
+
+
+def _rv2_moves(path):
+    if not path.exists():
+        return []
+    return [x for rows in rv2_deltas(json.loads(path.read_text(encoding="utf-8"))).values() for x in rows]
+
+
+# ----------------------------------------------------------------------------- tallies
+
+
+def preset_wins(gates):
+    """`{name: {"groups", "seconds", "lost", "blocked"}}` over every render the gates weighed (the incumbent left out)."""
+    table = {}
+    for choice, seconds, entries in gates:
+        for name, trips in entries.items():
+            if name != "incumbent":
+                _tally(table.setdefault(name, {"groups": 0, "seconds": 0, "lost": 0, "blocked": 0}), name == choice, seconds, trips)
+    return table
+
+
+def _tally(row, won, seconds, trips):
+    if won:
+        row["groups"] += 1
+        row["seconds"] += seconds
+        return
+    row["lost"] += 1
+    row["blocked"] += 1 if trips else 0
+
+
+def tata_material(trips):
+    """The Tata tapes among a local report's material clips."""
+    return [clip for clip in (trips or {}).get("material_clips", []) if clip.startswith(TATA)]
+
+
+def verdict(local_trips, ia_trips, rv2, heldout=None):
+    """`(ships, reasons)` by AGENTS.md section 3's rules."""
+    reasons = _missing(local_trips, "local") + _missing(ia_trips, "IA") + _missing(rv2, "realistic-v2")
+    reasons += _tata_reason(local_trips) + _material_reason(ia_trips, "IA") + _material_reason(heldout, "held-out")
+    reasons += _rv2_reason(rv2)
+    return not reasons, reasons
+
+
+def _tata_reason(local_trips):
+    clips = tata_material(local_trips)
+    return ["material trips on the Tata tapes: " + ", ".join(clips)] if clips else []
+
+
+def _material_reason(trips, label):
+    return [f"{trips['material']} material {label} trips"] if trips and trips["material"] > MAX_MATERIAL else []
+
+
+def _rv2_reason(rv2):
+    if rv2 and max(rv2[1], rv2[2]) > RV2_TIE_DB:
+        return [f"realistic-v2 further from its targets (LSD {rv2[1]:+.2f}, noise {rv2[2]:+.2f} dB)"]
+    return []
+
+
+def _missing(value, label):
+    return [] if value else [f"no {label} step"]
+
+
+# ----------------------------------------------------------------------------- Markdown
+
+
+def set_lines(run_dir):
+    """The per-set table rows."""
+    run_dir = Path(run_dir)
+    hiss = _local_hiss(read_local(run_dir / "local_verdict.json"))
+    rows = ((label, read_trips(run_dir / name)) for label, name in TRIP_SETS)
+    return [_set_row(label, trips, hiss.get(label, "n/a")) for label, trips in rows if trips]
+
+
+def _local_hiss(local):
+    """`{"local": "better / worse"}` from the local verdict, empty without one."""
+    if not local:
+        return {}
+    better, worse = hiss_counts(local["rows"])
+    return {"local": f"{better} / {worse}"}
+
+
+def _set_row(label, trips, hiss):
+    return f"| {label} | {trips['clips']} | {trips['strict']} | {trips['material']} | {hiss} |"
+
+
+def preset_lines(gates):
+    """The per-preset table rows, most seconds won first."""
+    rows = sorted(preset_wins(gates).items(), key=lambda item: -item[1]["seconds"])
+    return [f"| {name} | {r['groups']} | {r['seconds']} | {r['lost']} | {r['blocked']} |" for name, r in rows]
+
+
+def rv2_line(rv2):
+    """The realistic-v2 sentence."""
+    if not rv2:
+        return "Realistic-v2: not run."
+    return f"Realistic-v2: {rv2[0]} multi-scene fixtures, median LSD move {rv2[1]:+.2f} dB, residual noise {rv2[2]:+.2f} dB."
+
+
+def run_section(run_dir):
+    """The Markdown section of one confirmation run."""
+    run_dir = Path(run_dir)
+    rv2 = read_rv2(run_dir / "rv2_reference.json")
+    trips = {label: read_trips(run_dir / name) for label, name in TRIP_SETS}
+    ships, reasons = verdict(trips["local"], trips["IA"], rv2, trips["held-out"])
+    head = [f"### Presets `{run_dir.name}`", "", "| Set | Clips | Strict trips | Material trips | Hiss better / worse |"]
+    head += ["| --- | --- | --- | --- | --- |"] + set_lines(run_dir) + [""]
+    head += ["| Render | Groups won | Seconds won | Groups lost | Lost with guard trips |", "| --- | --- | --- | --- | --- |"]
+    head += preset_lines(read_gates(run_dir)) + ["", rv2_line(rv2), ""]
+    return head + [f"Verdict: {'ships' if ships else 'does not ship'}" + ("" if ships else f" ({'; '.join(reasons)})") + ".", ""]
+
+
+def report(run_dirs):
+    """The whole Markdown report."""
+    lines = ["## Two-pass preset confirmation", ""]
+    for run_dir in run_dirs:
+        lines += run_section(run_dir)
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
+    parser.add_argument("runs", nargs="+", help="confirmation output folders")
+    parser.add_argument("--out", help="write the Markdown here (default: print)")
+    args = parser.parse_args(argv)
+    text = report(args.runs)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+    else:
+        print(text)
+    return text
+
+
+if __name__ == "__main__":
+    main()
