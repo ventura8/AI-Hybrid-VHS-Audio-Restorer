@@ -24,9 +24,15 @@ An integer `batch_jobs` caps the count instead of the cores or the GPU; the RAM 
 still applies, since a count alone cannot know a folder's tape lengths. Past this budget each file
 also waits for the system's free memory just before its child starts (`batch_free_memory`); that wait never changes
 the count.
+
+Two-pass restoration (`two_pass_enable`, on by default) restores a batch one file at a time
+(`two_pass_job_count`): the user, 2026-12-02, "lets hold off Batch parallelism for a future
+release. have it disabled for two pass for now." Parallel batches return for two-pass in a
+future release, after measurement; with two-pass off the sizing above is unchanged.
 """
 
 import contextlib
+import logging
 import os
 
 AUTO = "auto"
@@ -211,6 +217,20 @@ def job_count(setting, mode, file_count, host):
     least 1, at most the files and MAX_JOBS."""
     count = slots(mode, host) if setting == AUTO else setting
     return max(1, min(count, file_count, MAX_JOBS))
+
+
+def two_pass_job_count(count, setting, two_pass):
+    """`count` capped at 1 while two-pass is on (the user, 2026-12-02); an explicit setting above 1
+    is said once at INFO. With two-pass off, `count` as given."""
+    if not two_pass:
+        return count
+    if setting != AUTO and setting > 1:
+        logging.getLogger(__name__).info(
+            "batch_jobs %s capped at 1: two-pass restoration restores a batch one file at a time until parallel "
+            "batches are measured for it (two_pass_enable)",
+            setting,
+        )
+    return 1
 
 
 def describe(host):

@@ -218,6 +218,10 @@ enable_multipass: true
 # a tenth), longest tape first, and a file that fails beside the others is restored once
 # more on its own. 8 fixed jobs on a 61.6 GB machine had failed six of 18 tapes and
 # degraded one.
+# With two_pass_enable on (the default) a batch restores one file at a time: auto resolves
+# to 1 and an integer above 1 is capped at 1 with an INFO line (the user, 2026-12-02: "lets
+# hold off Batch parallelism for a future release. have it disabled for two pass for now").
+# Parallel batches return for two-pass in a future release, after measurement.
 batch_jobs: auto
 
 # ------------------------------------------------------------------------------

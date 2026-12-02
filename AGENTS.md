@@ -90,7 +90,12 @@ alignment:
   parent is gone (`modules/batch_parent.py`). Fixed `batch_jobs: 8` on a 61.6 GB
   machine failed six of 18 tapes and silently degraded one; a stopped batch's
   orphaned children shipped two unsynced outputs (`docs/configuration.md`,
-  "Batches").
+  "Batches"). With `two_pass_enable` on (the default) a batch restores one
+  file at a time: `auto` resolves to 1 and a larger integer is capped at 1
+  with an INFO line (`batch_jobs.two_pass_job_count`); the user, 2026-12-02:
+  "lets hold off Batch parallelism for a future release. have it disabled
+  for two pass for now." Parallel batches return for two-pass in a future
+  release, after measurement; with two-pass off the sizing is unchanged.
 - **Two-pass restoration** (v1.5.0, `two_pass_enable`, on; the user,
   2026-12-01): pass 1 reads the whole tape with the AI human ear's source
   readings, which moved from `scripts/restoration_quality/` into

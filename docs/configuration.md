@@ -2936,6 +2936,16 @@ them. See `docs/validation.md`, "Output validation harness".
 
 ## Batches
 
+With `two_pass_enable` on (the default since v1.5.0) a batch restores one
+file at a time: `auto` resolves to 1, and an integer above 1 is capped at 1
+with one INFO line saying why (`batch_jobs.two_pass_job_count`, v1.5.1). The
+user, 2026-12-02: "lets hold off Batch parallelism for a future release. have
+it disabled for two pass for now." Parallel batches return for two-pass in a
+future release, after measurement. Inside a file the concurrency stays (the
+separator cache, cathar beside APL); the free-memory wait before each file and
+the retry alone stay too. With `two_pass_enable: false` everything below
+applies unchanged.
+
 `batch_jobs` (`auto` when unset and in the bundled `config.yaml`; an
 integer 1-16 pins it) is how many files restore at the same time when a
 folder or several files are given.

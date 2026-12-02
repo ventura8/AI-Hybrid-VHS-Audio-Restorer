@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from modules import batch_free_memory, batch_jobs, batch_parent, run_status, separator_cache
-from modules.config import APP_DIR, BATCH_JOBS, EAR_LISTENER, PROCESS_MODE
+from modules.config import APP_DIR, BATCH_JOBS, EAR_LISTENER, PROCESS_MODE, TWO_PASS_ENABLE
 from modules.memory_guard import BATCH_CHILD_ENV
 from modules.processing import get_video_duration_sec, process_hybrid_audio
 from modules.ui import _get_input_files, _show_banner, run_init_sequence, stdin_is_console
@@ -191,6 +191,7 @@ def _batch_job_count(file_count, host, setting=None):
     """The job count for this batch on `host`, said on the console with the hardware behind it."""
     setting = BATCH_JOBS if setting is None else setting
     count = batch_jobs.job_count(setting, PROCESS_MODE, file_count, host)
+    count = batch_jobs.two_pass_job_count(count, setting, TWO_PASS_ENABLE)
     origin = "auto" if setting == batch_jobs.AUTO else f"capped at {setting}"
     print(f"[System] batch_jobs {origin}: up to {count} at a time for {PROCESS_MODE} ({batch_jobs.describe(host)})")
     return count

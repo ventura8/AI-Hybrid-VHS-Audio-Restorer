@@ -211,3 +211,22 @@ def test_gate_reads_empty_by_its_holders_despite_a_float_residue():
     gate.release(0.2)
     assert (gate.holders, gate.used_gb) == (0, 0.0)
     assert gate.fits(5.0)
+
+
+def test_two_pass_resolves_auto_to_one_job(caplog):
+    with caplog.at_level("INFO", logger="modules.batch_jobs"):
+        assert batch_jobs.two_pass_job_count(5, batch_jobs.AUTO, True) == 1
+    assert not caplog.records
+
+
+def test_two_pass_caps_an_explicit_count_with_one_info_line(caplog):
+    with caplog.at_level("INFO", logger="modules.batch_jobs"):
+        assert batch_jobs.two_pass_job_count(4, 4, True) == 1
+    assert len(caplog.records) == 1
+    assert caplog.records[0].levelname == "INFO"
+    assert "batch_jobs 4 capped at 1: two-pass" in caplog.text
+
+
+def test_two_pass_off_keeps_the_sizing():
+    assert batch_jobs.two_pass_job_count(5, batch_jobs.AUTO, False) == 5
+    assert batch_jobs.two_pass_job_count(4, 4, False) == 4

@@ -30,7 +30,8 @@ def test_process_files_runs_sequentially_when_jobs_is_one():
     parallel.assert_not_called()
 
 
-def test_process_files_uses_children_for_several_files_and_several_jobs():
+def test_process_files_uses_children_for_several_files_and_several_jobs(monkeypatch):
+    monkeypatch.setattr(restore_audio_hybrid, "TWO_PASS_ENABLE", False)
     files = [Path("a.mp4"), Path("b.mp4")]
     with (
         patch("restore_audio_hybrid.process_hybrid_audio") as process,
@@ -45,12 +46,21 @@ def test_process_files_uses_children_for_several_files_and_several_jobs():
 
 
 def test_auto_sizes_the_batch_to_the_hardware(capsys, monkeypatch):
+    monkeypatch.setattr(restore_audio_hybrid, "TWO_PASS_ENABLE", False)
     monkeypatch.setattr(restore_audio_hybrid, "BATCH_JOBS", "auto")
     monkeypatch.setattr(restore_audio_hybrid, "PROCESS_MODE", "auto")
     assert restore_audio_hybrid._batch_job_count(18, HOST) == 5
     assert "batch_jobs auto: up to 5 at a time for auto (16 physical cores, 62 GB RAM, 32 GB GPU memory)" in capsys.readouterr().out
     assert restore_audio_hybrid._batch_job_count(18, HOST, 8) == 8
     assert "capped at 8" in capsys.readouterr().out
+
+
+def test_two_pass_restores_the_batch_one_file_at_a_time(capsys, monkeypatch):
+    monkeypatch.setattr(restore_audio_hybrid, "TWO_PASS_ENABLE", True)
+    monkeypatch.setattr(restore_audio_hybrid, "PROCESS_MODE", "auto")
+    assert restore_audio_hybrid._batch_job_count(18, HOST, "auto") == 1
+    assert "up to 1 at a time" in capsys.readouterr().out
+    assert restore_audio_hybrid._batch_job_count(18, HOST, 4) == 1
 
 
 def _parallel(tmp_path, monkeypatch, codes, durations=None, host=HOST, jobs=2):

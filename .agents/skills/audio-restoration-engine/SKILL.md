@@ -1315,7 +1315,11 @@ audio alignment, or FFmpeg multiplexing.
   time 46-72 s whole against 25-38 s per channel. Time chunks do not split:
   cutting the 60 s excerpt at 30-31 s, 10-20 s from any clipped sample, changed
   10-89 samples (up to 0.025) 20-25 s away from the cut, so SPADE's frames see
-  the whole file; not shipped. Otherwise the lever is `batch_jobs`: files at
+  the whole file; not shipped. With two-pass on (the default) a batch runs one
+  file at a time since v1.5.1 (`batch_jobs.two_pass_job_count`; the user,
+  2026-12-02: "lets hold off Batch parallelism for a future release. have it
+  disabled for two pass for now"), until parallel batches are measured for
+  two-pass. With two-pass off the lever is `batch_jobs`: files at
   once, each in a child interpreter, outputs unchanged. `auto` (the default
   since v1.4.3, `modules/batch_jobs.py`) reads the hardware's totals, never free
   memory (a running restoration skews it): cathar one job per physical core, the
