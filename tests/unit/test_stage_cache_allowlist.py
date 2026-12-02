@@ -99,7 +99,7 @@ READ_SITES = {
     # The defect map reaches the chain only through the group strategy (keyed); the print source is post-neural.
     "two_pass_defect_repair": ("TWO_PASS_DEFECT_REPAIR", {"two_pass_maps.py:*"}),
     "two_pass_repair_before_print": ("TWO_PASS_REPAIR_BEFORE_PRINT", {"event_repair.py:print_source"}),
-    "two_pass_hop_ms": ("TWO_PASS_HOP_MS", {"two_pass.py:*"}),
+    "two_pass_hop_ms": ("TWO_PASS_HOP_MS", {"two_pass.py:*", "defect_map.py:settings_digest"}),
     "two_pass_event_max_s": ("TWO_PASS_EVENT_MAX_S", {"two_pass.py:*"}),
     "two_pass_pad_s": ("TWO_PASS_PAD_S", {"two_pass_switch.py:pad_samples"}),
     "two_pass_crossfade_s": ("TWO_PASS_CROSSFADE_S", {"two_pass.py:*"}),
@@ -288,3 +288,10 @@ def test_the_blend_weights_are_the_only_asset_a_module_reads():
     # The ear's listener calibration reads the verdict ledger (assets/quality_calibration) for the critical playback
     # level; pass 1 reads it before the cached point and its settings reach the key through the strategy.
     assert readers == {"blend_weights.py", "ear/ledger.py", "ear/playback_calibration.py"}
+
+
+def test_the_tracked_print_and_the_curves_replay_the_cached_neural_output():
+    """Both act only after the neural stage (review finding 17): toggling them, or the curves' table, keeps the key."""
+    base = {"two_pass_tracked_print": False, "two_pass_control_curves": False, "two_pass_control_table": "", "mode": "auto"}
+    moved = {**base, "two_pass_tracked_print": True, "two_pass_control_curves": True, "two_pass_control_table": "speech.faint noise_bias=1"}
+    assert stage_cache_key.config_identity(base) == stage_cache_key.config_identity(moved) == {"mode": "auto"}
