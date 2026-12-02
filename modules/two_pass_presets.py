@@ -52,6 +52,32 @@ DEFAULT_PRESETS = {
     },
     "cathar_bias25": {"engine": "cathar", "overrides": {"cathar_suppress_noise_bias": 2.5}},
     "cathar_alpha125": {"engine": "cathar", "overrides": {"cathar_alpha": 1.25}},
+    # The stronger ladder, so the gate can find the strongest safe step per section: the v10 loop's bias ladder
+    # (1 / 1.5 / 2 / 3 / 4) past its plateau's 2, and cathar's bias past the 4 that took Tele7abc's hiss under speech
+    # from 3.57 to 0.63 dB over its threshold.
+    "apl_v10_bias3": {
+        "engine": "auto_pure_linear",
+        "overrides": {
+            "pause_floor_fill_db": 24.0,
+            "pause_floor_hf_cut_db": 18.0,
+            "linear_air_gain_db": 0.0,
+            "apl_suppress_noise_bias": 3.0,
+        },
+    },
+    "apl_v10_bias4": {
+        "engine": "auto_pure_linear",
+        "overrides": {
+            "pause_floor_fill_db": 24.0,
+            "pause_floor_hf_cut_db": 18.0,
+            "linear_air_gain_db": 0.0,
+            "apl_suppress_noise_bias": 4.0,
+        },
+    },
+    "cathar_final_bias4": {
+        "engine": "cathar",
+        "overrides": {"cathar_alpha": 1.5, "cathar_split_band_hz": 4000.0, "cathar_suppress_noise_bias": 4.0},
+    },
+    "cathar_bias6": {"engine": "cathar", "overrides": {"cathar_suppress_noise_bias": 6.0}},
 }
 OVERLAY_NAME = "config.yaml"
 STRATEGY_NAME = "strategy.json"

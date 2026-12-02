@@ -1214,6 +1214,13 @@ two_pass_judge_own_span: false
 # - cathar_bias25: between the shipped 1.5 and bias4 on the same ladder;
 # - cathar_alpha125: cathar_alpha 1.25, which brought back the removal the
 #   quantile print gave up, short of the final's 1.5.
+# The stronger ladder, so the gate can find the strongest safe step per
+# section (every enabled step renders; the gate refuses an unsafe one):
+# - apl_v10_bias3, apl_v10_bias4: apl_v10 with apl_suppress_noise_bias 3 and
+#   4, the top rungs of the v10 loop's bias ladder (1 / 1.5 / 2 / 3 / 4);
+# - cathar_final_bias4: cathar_final plus cathar_suppress_noise_bias 4;
+# - cathar_bias6: the suppressor's bias past the 4 that took Tele7abc's hiss
+#   under speech from 3.57 to 0.63 dB over its threshold.
 two_pass_candidates: []
 # A group renders its presets only when the span the ear judges it on (its
 # padded scenes) reaches this many seconds: the judge reads nothing under its
@@ -1258,6 +1265,30 @@ two_pass_presets:
     engine: cathar
     overrides:
       cathar_alpha: 1.25
+  apl_v10_bias3:
+    engine: auto_pure_linear
+    overrides:
+      pause_floor_fill_db: 24.0
+      pause_floor_hf_cut_db: 18.0
+      linear_air_gain_db: 0.0
+      apl_suppress_noise_bias: 3.0
+  apl_v10_bias4:
+    engine: auto_pure_linear
+    overrides:
+      pause_floor_fill_db: 24.0
+      pause_floor_hf_cut_db: 18.0
+      linear_air_gain_db: 0.0
+      apl_suppress_noise_bias: 4.0
+  cathar_final_bias4:
+    engine: cathar
+    overrides:
+      cathar_alpha: 1.5
+      cathar_split_band_hz: 4000.0
+      cathar_suppress_noise_bias: 4.0
+  cathar_bias6:
+    engine: cathar
+    overrides:
+      cathar_suppress_noise_bias: 6.0
 # The calibrated listener the app's own ear judges for: "user" plays the loud
 # frames at their measured level plus 4 dB (86.8 dB SPL), as the harness does
 # with AI_RESTORE_LISTENER. Empty: the unmeasured 75 dB SPL.
