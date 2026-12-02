@@ -108,7 +108,14 @@ alignment:
   setting presets (`two_pass_presets`) in a child process with an overlay
   config, for the gate to weigh; the shipped presets stay off until the ear
   confirms them. A mono source is written as dual-mono stereo, panned
-  before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass Restoration".
+  before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
+  Restoration". Two-pass never caps or skips candidates to save time: no
+  time budget, no CPU-only skipping (the user, 2026-12-02: "we dont want
+  this two_pass_max_cost. we want to offer best audio vhs restoration"). A
+  speed change is allowed only when it leaves the output unchanged
+  (caching, reuse, skipping a render proven identical). The
+  `two_pass_preset_min_s` skip stays: the ear cannot judge a span under
+  15 s, so that render could never be chosen.
 
 ______________________________________________________________________
 
