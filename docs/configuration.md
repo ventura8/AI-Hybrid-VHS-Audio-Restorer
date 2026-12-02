@@ -2240,6 +2240,43 @@ Two keys, both defaulting to today's bytes outside MPEG-PS:
 Both are read only by the mux, so the stage cache leaves them out of its
 key, and the tuning driver knows them.
 
+## Gaps in the Source's Audio Timestamps
+
+The extraction keeps the source's audio on its own timeline, with no key. A
+plain `ffmpeg -i src -acodec pcm_f32le` joins the decoded packets end to
+end, so a stream whose timestamps jump lost the jumps: gutsy-subs (v1.5.1
+holdout) carries five gaps of about 3 s in its AAC audio (6.98-10.01,
+72.98-76.01, 78.98-82.01, 102.98-106.01 and 144.98-148.01 s), its
+extraction came out 136.0 s against the source's 150.98 s, and everything
+after 10 s played early, by up to 15 s at the end. Shift sync applies one
+constant offset and cannot catch it.
+
+`modules/audio_gaps.py` reads the first audio stream's packet timestamps
+(`ffprobe`, no decode). When a packet starts more than 0.1 s after the
+previous one ended, the extraction adds
+`aresample=async=1:min_hard_comp=0.1`, which writes silence where the
+timestamps jump and keeps the first sample where it was (no `first_pts`:
+the mux places the track at the source's audio start, see "Mux Timing and
+Rate"). A gap-free source gets no filter, because the filter is not neutral
+on every source: forced onto the Gaudeamus5 excerpts (AAC at 44.1 kHz) it
+changed the samples. With the gate, the extraction is sample-identical to
+the plain command on the nine Tata excerpts of
+`experiments/tune_v150_confirm/excerpts` and eight
+`experiments/ia_corpus_holdout` clips, stereo and mono alike. An unreadable
+probe keeps the plain command.
+
+Pass 1 of the two-pass restoration, the scanner and the ear's source
+readings all read the extracted WAV, so they see the same timeline; the
+ear's own `modules/ear/audio_io.extract_wav` still decodes a non-WAV file
+without the gap fill.
+
+Re-rendered in `auto` with the fix, gutsy-subs' restored track runs
+150.998 s, the source's audio length to the sample at 8 kHz, and
+cross-correlation against the source decoded on its timeline reads the
+output within 0.4 ms of it at 2, 12, 40, 77, 85, 95, 110 and 130 s (1.5 s
+windows, after every gap; 0.00 ms from 77 s on), where it had been up to
+15 s early.
+
 ## Exit Status and Prompts
 
 `restore_audio_hybrid.py` exits 0 when every file was restored (or already

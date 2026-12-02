@@ -243,6 +243,13 @@ audio alignment, or FFmpeg multiplexing.
      9.0.1 prints it for every broken MP2 frame of a damaged capture on a
      run that exits 0; an unreadable input is its "Error opening input"
      line, and a memory message always keeps the retry.
+   - `_extract_audio_step` fills a source's audio timestamp gaps with
+     silence (`modules/audio_gaps.py`): a packet starting over 0.1 s after
+     the previous one ended adds `aresample=async=1:min_hard_comp=0.1`
+     (gutsy-subs: five 3 s gaps, extracted 136.0 s of 150.98 s, up to 15 s
+     early). Only on a gap: forced on the Gaudeamus5 excerpts the filter
+     changed the samples, gated it is sample-identical on 17 real sources
+     (`docs/configuration.md`, "Gaps in the Source's Audio Timestamps").
 1. **`modules/denoise_model.py`** and **`modules/denoise_chunking.py`**:
    - `clean_stem`: the one rule for the denoised file, whole or chunked:
      `(No Noise)` (the VR models), then `(<training.target_instrument>)` from
