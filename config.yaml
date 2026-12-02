@@ -1158,6 +1158,14 @@ two_pass_hop_ms: 100.0
 two_pass_event_max_s: 2.0
 two_pass_pad_s: 10.0
 two_pass_crossfade_s: 1.0
+# The crossfade's weights at a seam. linear (the default, every output keeping
+# its bytes) sums them to one: right for correlated renders, but two renders
+# whose residual hiss is uncorrelated dip it up to 3 dB mid-fade. adaptive
+# measures the renders' correlation r over the fade and scales the weights by
+# 1/sqrt(a^2 + b^2 + 2rab), so the expected power stays flat: identical
+# renders are joined exactly as linear joins them, uncorrelated ones with the
+# equal-power fade. Off until the AI ear confirms it.
+two_pass_seam_fade: linear
 two_pass_ear_pick_min_s: 45.0
 # Setting presets each group also renders, in a child process with an overlay
 # config.yaml (the active settings plus the preset's overrides), so the ear's

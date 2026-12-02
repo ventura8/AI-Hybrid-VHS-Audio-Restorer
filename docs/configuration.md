@@ -440,7 +440,34 @@ Each group's render is brought to its source's loud-frame level
 unmatched groups raised the level ride 1.6-2.6 LU. The renders are cut back
 to their scenes and joined with a raised-cosine
 crossfade (`two_pass_crossfade_s`, 1 s) inside the padding. The joined track
-is then synced and muxed once. Block and crossfade positions are rounded
+is then synced and muxed once.
+
+The crossfade's weights sum to one (`two_pass_seam_fade: linear`, the
+default): right for correlated renders, but two renders whose residual hiss is
+uncorrelated (another engine, another preset) dip that hiss up to 3 dB in the
+middle of the fade. `adaptive` (off until the AI ear confirms it) measures the
+two renders' correlation r over the fade, clipped to [0, 1], and scales the
+weights a and b by 1/sqrt(a^2 + b^2 + 2rab): identical renders join exactly as
+`linear` joins them, uncorrelated white noise stays within 0.5 dB through the
+fade where `linear` dips 3 dB (`tests/unit/test_two_pass_stitch.py`). On the
+one seam pair of the v1.5.0 overnight test where a group left the incumbent
+(004, group 6 to cathar, 860.5 and 1055.7 s) `linear` showed no dip: the
+3-8 kHz frames tracked the single pass within 1 dB through the fade, the
+level and floor steps within 0.1 and 0.9 dB at 860.5 s, no click and a lag
+jump of 1 sample (2026-12-02).
+
+Design note, not built: a seam guard in the incumbent gate. At each edge of a
+group whose render replaces the incumbent span, read the 1 s level step and
+the 3-8 kHz floor step (10th percentile of 50 ms frames over 3 s each side) on
+the stitched result and on the incumbent at the same position, and refuse the
+replacement when the difference passes a bound (about 2 dB to start). Its
+calibration needs more seams than one tape: the bound's tie from same-percept
+near-copies (`scripts/same_percept.py`) read at seams, the IA corpus's
+replaced groups once setting sets ship (`scripts/confirm_trips.py`), and the
+pairs where a step is the tape's own scene change, which the incumbent shows
+too (004's floor steps of 10-28 dB).
+
+Block and crossfade positions are rounded
 from the render rate, so a 48 kHz render of a 44.1 kHz tape stitches without
 drift. A render at another rate is resampled block by block on the whole
 render's grid, each block read with a margin and trimmed, so the blocks equal

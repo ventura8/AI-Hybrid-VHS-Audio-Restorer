@@ -1337,7 +1337,10 @@ audio alignment, or FFmpeg multiplexing.
    (`judge.prefer_over`). An all-incumbent tape muxes the incumbent
    unstitched.
 1. The groups are joined with raised-cosine crossfades, then synced and
-   muxed once.
+   muxed once. `two_pass_seam_fade: adaptive` (off; `linear` keeps the
+   bytes) scales the weights by the renders' correlation r,
+   1/sqrt(a^2 + b^2 + 2rab), so uncorrelated hiss does not dip 3 dB
+   mid-fade; the seam guard is a design note in `docs/configuration.md`.
 
 A one-scene tape returns to the single pass byte for byte. The judge runs at
 `ear_listener` "user" (86.8 dB SPL), ranks two renders only on the readings

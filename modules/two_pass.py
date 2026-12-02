@@ -333,6 +333,40 @@ def _fade(count):
     return (1.0 - ramp)[:, None], ramp[:, None]
 
 
+def correlation(out_part, in_part):
+    """The two renders' normalised correlation over the crossfade window, clipped to [0, 1]; 1 when either is silent."""
+    energy = float(np.sum(out_part * out_part)) * float(np.sum(in_part * in_part))
+    if energy <= 0.0:
+        return 1.0
+    return min(1.0, max(0.0, float(np.sum(out_part * in_part)) / np.sqrt(energy)))
+
+
+def adaptive_fade(count, r):
+    """The raised-cosine weights scaled so the blend's expected power stays constant for renders correlated `r`.
+
+    With weights a and b and equal-power sides, the blend's power is a^2 + b^2 + 2rab; dividing both by its root keeps
+    it at one. At r = 1 the weights sum to one (`_fade`, unchanged); at r = 0 they are the equal-power fade, which lifts
+    the middle 3 dB where the amplitude fade dips uncorrelated hiss by as much.
+    """
+    fade_out, fade_in = _fade(count)
+    return _scaled(fade_out, fade_in, r)
+
+
+def _scaled(fade_out, fade_in, r):
+    gain = 1.0 / np.sqrt(fade_out**2 + fade_in**2 + 2.0 * r * fade_out * fade_in)
+    return fade_out * gain, fade_in * gain
+
+
+def _blend(out_part, in_part):
+    """The crossfade of two equal-length parts: `two_pass_seam_fade` `linear` (amplitude) or `adaptive`."""
+    count = len(out_part)
+    if cfg.TWO_PASS_SEAM_FADE == "adaptive":
+        fade_out, fade_in = adaptive_fade(count, correlation(out_part, in_part))
+    else:
+        fade_out, fade_in = _fade(count)
+    return out_part * fade_out + in_part * fade_in
+
+
 @dataclass
 class Plan:
     """The ordered scenes, the group each belongs to, the tape's rate and the render rate."""
@@ -366,8 +400,7 @@ def _write_scene(writer, plan, index, pad):
         out_part = _span(plan, scene, stop - tail, stop + tail)
         in_part = _span(plan, nxt, nxt.start - tail, nxt.start + tail)
         count = min(len(out_part), len(in_part))
-        fade_out, fade_in = _fade(count)
-        writer.write(out_part[:count] * fade_out + in_part[:count] * fade_in)
+        writer.write(_blend(out_part[:count], in_part[:count]))
 
 
 def _span(plan, scene, start, stop):
@@ -461,7 +494,7 @@ def _json_default(value):
 # Settings that cannot change a render: a resume after toggling them keeps its renders.
 # The preset table and its candidates: a preset's render lives in its own folder, stamped by its overrides
 # (`_preset_stamp`), so enabling one keeps the group's engine renders.
-NON_RENDER_KEYS = ("debug_logging", "batch_jobs", "extensions", "two_pass_candidates", "two_pass_presets")
+NON_RENDER_KEYS = ("debug_logging", "batch_jobs", "extensions", "two_pass_candidates", "two_pass_presets", "two_pass_seam_fade")
 
 
 def config_digest():
