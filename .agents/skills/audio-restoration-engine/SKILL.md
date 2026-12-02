@@ -1393,6 +1393,31 @@ keeps the incumbent there, at the cost of extra renders. A pause-only floor
 (branch `worktree-agent-a419e96b6e43fe08f`, 09878d4) cut the false cuts from
 67 to 32 but lost Gaudeamus5's real cuts at 26 s and 291 s: not taken.
 
+Measured on 2026-12-02 (v1.5.0 and the v1.5.1 branches):
+
+- Cost: two-pass takes a median 4.5x the single pass on real tapes
+  (2.6-9.4x on the local tapes, 2x on two-scene clips, 1.0 on one-scene
+  files, which return to the single pass). The model is 1 (the incumbent)
+  plus 0.3 (pass 1) plus about 0.5 per group, plus 10-15 s fixed per render.
+  Under the user's rule that quality comes first, it is never capped.
+- Ties on short clips: a 15 s two-scene clip's groups each render the whole
+  clip (the padding covers it), identical to the incumbent, so the gate
+  ties; they are read, not unread. 21% of the logged two-pass tape time sat
+  in tied groups. The cluster gate and own-span judging
+  (`two_pass_cluster_gate`, `two_pass_judge_own_span`) are the answer.
+- Seams: on tape 004 the two real seams read within about 1 dB of the single
+  pass, with no click and a 1-sample lag. The linear (amplitude) fade dips
+  uncorrelated hiss 2.2-3.8 dB mid-fade; `two_pass_seam_fade: adaptive`
+  holds it within +-0.5 dB.
+- Presets: no pass-1 source reading separates the clips the APL v10
+  settings trip on the IA corpus from those they pass (best AUC 0.74, the
+  source's pause depth). Only the ear's reading of the render does, so
+  two-pass renders every enabled preset and lets the gate filter. The cathar
+  presets render slowly: `cathar_final` took over an hour for 33 tapes on a
+  loaded host.
+- Failures: the 5 inputs that failed on both v1.4.5 and v1.5.0 were
+  truncated one-packet downloads; they are now skipped with a message.
+
 Known gaps:
 
 - Short events (dropouts, click bursts under 2 s) reach APL's physical
