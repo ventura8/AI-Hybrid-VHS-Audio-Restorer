@@ -93,7 +93,19 @@ def test_a_lone_short_group_is_padded_with_incumbent_context(tmp_path, monkeypat
     np.testing.assert_allclose(held[: 4 * RATE], 0.05 * np.sin(np.arange(4 * RATE) / 5.0), atol=1e-5)
 
 
+def test_the_switch_is_off_by_default_and_keeps_the_per_group_gate(tmp_path, monkeypatch):
+    from modules import config
+
+    assert config.TWO_PASS_CLUSTER_GATE is False
+    with mock.patch.object(tpc, "judge_cluster") as clustered:
+        _restored, groups = _incumbent_run(tmp_path, monkeypatch, {"incumbent": 2.0, "auto_pure_linear": 0.2})
+    clustered.assert_not_called()
+    assert (tmp_path / "two_pass" / "group_00" / "incumbent.wav").exists() and not (tmp_path / "two_pass" / "group_00" / "cluster").exists()
+    assert [g["engine"] for g in groups] == ["auto_pure_linear", "auto_pure_linear"]
+
+
 def test_the_run_gates_short_groups_by_cluster(tmp_path, monkeypatch):
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_CLUSTER_GATE", True)
     with mock.patch.object(tpc, "judge_cluster", wraps=tpc.judge_cluster) as gated:
         _restored, groups = _incumbent_run(tmp_path, monkeypatch, {"incumbent": 2.0, "auto_pure_linear": 0.2})
     assert gated.call_count == 2 and [g["engine"] for g in groups] == ["auto_pure_linear", "auto_pure_linear"]

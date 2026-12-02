@@ -100,7 +100,8 @@ alignment:
   (`modules/two_pass.py`). A group under the ear's 15 s window is judged
   with the other short groups of its noise cluster, padded with incumbent
   context to 15 s, and the shared winner applies to each member that
-  rendered it (`two_pass_cluster_gate`, `modules/two_pass_cluster.py`; 95
+  rendered it (`two_pass_cluster_gate`, off until the ear confirms it,
+  `modules/two_pass_cluster.py`; 95
   of 106 such groups tied or went unread alone in the v1.5.0 logs). A
   one-scene tape keeps the single pass byte for byte.
   `two_pass_candidates` (empty) lets each group also render named
