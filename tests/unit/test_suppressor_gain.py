@@ -160,11 +160,25 @@ def test_the_absence_estimate_starts_capped_and_falls_on_speech():
     assert np.all(quiet.current(64) == suppressor_gain.Q_MAX)
 
 
+def _paper_betas(rate):
+    """Breithaupt's three constants at `rate`'s hop."""
+    return [suppressor_gain.per_hop(beta, suppressor_gain.BREITHAUPT_HOP_S, rate) for beta in (0.5, 0.7, 0.97)]
+
+
 def test_the_cepstral_bands_scale_with_the_rate():
-    at_paper = suppressor_gain.cepstral_betas(8000, 129)
-    assert at_paper[2] == 0.5 and at_paper[3] == 0.7 and at_paper[19] == 0.7 and at_paper[20] == 0.97
+    envelope, middle, fine = _paper_betas(16000)
+    at_paper = suppressor_gain.cepstral_betas(16000, 257)
+    assert at_paper[2] == envelope and at_paper[3] == middle and at_paper[19] == middle and at_paper[20] == fine
+    envelope, middle, fine = _paper_betas(48000)
     at_48k = suppressor_gain.cepstral_betas(48000, 1025)
-    assert at_48k[17] == 0.5 and at_48k[18] == 0.7 and at_48k[119] == 0.7 and at_48k[120] == 0.97
+    assert at_48k[8] == envelope and at_48k[9] == middle and at_48k[59] == middle and at_48k[60] == fine
+
+
+def test_the_per_frame_constants_keep_their_time_constant():
+    rate = 16000.0
+    paper_hop_s = suppressor_gain.HOP / rate / 2.0
+    assert suppressor_gain.per_hop(0.7, paper_hop_s, rate) == pytest.approx(0.49)
+    assert suppressor_gain.AbsenceEstimator(44100).beta == pytest.approx(0.7 ** ((1024 / 44100) / 0.008))
 
 
 def test_the_pitch_quefrency_is_let_through():
@@ -174,7 +188,7 @@ def test_the_pitch_quefrency_is_let_through():
     peaked = flat.copy()
     peaked[RATE // 140] = 1.0
     betas = smoother._betas_for(peaked)
-    assert betas[RATE // 140] == suppressor_gain.PITCH_BETA
+    assert betas[RATE // 140] == smoother.pitch_beta < suppressor_gain.PITCH_BETA
     assert betas[RATE // 140 + 20] == smoother.betas[RATE // 140 + 20]
 
 

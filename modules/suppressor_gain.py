@@ -8,13 +8,14 @@ the AI ear confirms them:
   likelihood speech power smoothed over time in the cepstrum, in place of the decision-directed rule. The low
   quefrencies (the envelope) follow quickly, the high ones (the fine structure, where a noise bin's chance peaks live)
   are held, and the pitch quefrency of voiced frames is let through, so the isolated peaks that read as musical noise
-  stop flickering while the harmonics stay. The quefrency ranges are given at 8 kHz and rescaled by the file's rate:
-  a quefrency is a time, so its index grows with the rate.
+  stop flickering while the harmonics stay. The paper's grid is 16 kHz with a 512-point frame: its quefrency ranges
+  and pitch band are rescaled by the file's rate (a quefrency is a time, so its index grows with the rate) and its
+  per-frame smoothing constants by the hop's duration (`per_hop`).
 - `suppress_omlsa_gain` (Cohen 2001): G = G_H1^p * G_min^(1 - p), with G_H1 the log-spectral amplitude gain, G_min the
   suppressor's own gain floor and p the speech-presence probability, from the a priori speech-absence probability
   read on the recursively averaged a priori SNR over a local and a global span of bins (Cohen and Berdugo's local and
-  global terms; the frame term is left out). The bin spans are given at 8 kHz with a 256-point frame and rescaled to
-  the same width in Hz.
+  global terms; the frame term is left out). The paper's grid is a 512-point frame at a hop of 128 at 16 kHz: the
+  bin spans are rescaled to the same width in Hz and the recursive average to the same time constant (`per_hop`).
 - `suppress_masking_floor`: per band, G_floor = max(G_min, sqrt(T_mask / noise)), T_mask the masked threshold of the
   programme over the hiss (the source's band power less its hiss) by ear v4's own model
   (`ear.hiss_programme.masked_threshold_spl`: Johnston's offsets on the programme's tonality, the 27 / 12 dB per ERB
@@ -22,8 +23,11 @@ the AI ear confirms them:
   (`ear.hiss_floor.L_CRIT_DB` on the reference's loud frames). The hiss is cut no further than its masked threshold:
   hiss nobody can hear is never removed, so the stage cannot buy silence with dead air or dulling.
 
-The values below come from the research note `03_denoisers.md` (2026-12-02), which marks them unverified; its
-fact-check (`VERIFIED.md`) had not landed when this was written. Every key is off, so no output depends on them yet.
+The constants are the papers' own, confirmed by the fact-check of 2026-12-02 (`D:/ai_restore_work/v2_research/
+VERIFIED.md`, item 5 and file 03: Breithaupt 2008 Table 1, Cohen 2001 Table 1), except where marked. The fact-check
+corrected the masking floor's attribution: Virag 1999 adapts a subtraction factor and floor from the masking threshold
+and Tsoukalas 1997 uses a different gain; the sqrt(T / noise) floor is closer to Gustafsson, Jax and Vary 1998 (not
+checked). Every key is off, so no output depends on them until the AI ear confirms them.
 """
 
 import functools
@@ -36,26 +40,35 @@ import soundfile as sf
 from modules.ear import auditory, hiss_floor, hiss_programme
 
 from . import spectral_suppress
-from .blend_weights import FRAME
+from .blend_weights import FRAME, HOP
 from .config import SUPPRESS_CEPSTRAL_SMOOTHING, SUPPRESS_MASKING_FLOOR, SUPPRESS_OMLSA_GAIN
 
 CEPSTRAL, OMLSA, MASKING = "cepstral_smoothing", "omlsa_gain", "masking_floor"
 UPGRADES = (CEPSTRAL, OMLSA, MASKING)
 EPS = spectral_suppress.EPS
-# The papers' grid: 8 kHz, a 256-point frame.
-PAPER_RATE = 8000.0
-PAPER_FRAME = 256
-# Breithaupt 2008, per quefrency at 8 kHz: 0.5 for 0-2 (the envelope), 0.7 for 3-19, 0.97 from 20 (the fine
-# structure); 0.2 at the pitch quefrency. The pitch is the ML cepstrum's peak between 70 and 500 Hz, taken when it
-# stands over PITCH_THRESHOLD (natural-log units), with PITCH_HALF_WIDTH quefrencies either side at 8 kHz.
+# Both papers' grid: 16 kHz, a 512-point frame (31.25 Hz bins). Cohen's hop is 128 samples (8 ms); Breithaupt's is not
+# in the fact-check, and half the frame (16 ms) is assumed.
+PAPER_RATE = 16000.0
+PAPER_FRAME = 512
+BREITHAUPT_HOP_S = 256 / PAPER_RATE
+COHEN_HOP_S = 128 / PAPER_RATE
+# Breithaupt 2008 (Table 1), per quefrency at 16 kHz: 0.5 for 0-2 (the envelope), 0.7 for 3-19, 0.97 from 20 (the fine
+# structure); 0.2 at the pitch quefrency, the ML cepstrum's peak in the 70-300 Hz pitch band taken when it stands over
+# PITCH_THRESHOLD 0.2 (natural-log units), PITCH_HALF_WIDTH quefrencies either side at 16 kHz (not in the paper's
+# table: an assumption). The per-frame constants themselves are smoothed over time by BETA_FORGET 0.96 (eq. 7), and the
+# ML speech power is held at XI_ML_MIN (-27 dB) of the noise before its logarithm.
 CEPSTRAL_BANDS = ((3, 0.5), (20, 0.7))
 CEPSTRAL_BETA_FINE = 0.97
 PITCH_BETA = 0.2
-PITCH_HZ = (70.0, 500.0)
+PITCH_HZ = (70.0, 300.0)
 PITCH_THRESHOLD = 0.2
 PITCH_HALF_WIDTH = 1
-# Cohen 2001: the a priori SNR's recursive average (beta 0.7), its local and global spans (1 and 15 bins either side
-# at 8 kHz / 256 points), the presence ramp from -10 to -5 dB and the absence probability's cap 0.95.
+BETA_FORGET = 0.96
+XI_ML_MIN = 10.0 ** (-27.0 / 10.0)
+# Cohen 2001: the a priori SNR's recursive average (beta 0.7 per 8 ms hop), its local and global spans (1 and 15 bins
+# either side at 31.25 Hz; the global 15 is not in the fact-check), the presence ramp from -10 to -5 dB and the absence
+# probability's cap 0.95 (confirmed). Its alpha 0.92 and G_min -25 dB are the suppressor's own dd_alpha and gain floor
+# here, so OM-LSA changes only the gain rule.
 ZETA_BETA = 0.7
 LOCAL_HALF_BINS = 1
 GLOBAL_HALF_BINS = 15
@@ -71,8 +84,8 @@ SPREAD_HISTORY = 2
 # spread too (a band of n bins: 1 / sqrt(n) of its mean): a gain floor read on the hiss's own draws flickers. Without the
 # margin, on speech bursts in white hiss (tests/unit/test_suppressor_gain.py), a pause's few-bin bands read a masker in
 # one frame and none in the next: the musical-noise proxy of the noise-only frames (the variance of their isolated peaks,
-# each bin against its own median) read 11.7 dB^2 with the floor alone and 11.6 with all three upgrades, against 9.8 and
-# 5.9 with the margin (the shipped estimator 11.7).
+# each bin against its own median) read 11.7 dB^2 with the floor alone and 11.8 with all three upgrades, against 9.8 and
+# 5.4 with the margin (the shipped estimator 11.7).
 MASKER_SIGMAS = 3.0
 
 
@@ -96,17 +109,23 @@ def suppress_by_reference_or_none(reference_wav, restored_wav, target_wav, **set
 
 
 def paper_scale(rate):
-    """How many of this grid's quefrencies (samples) span one of the papers' 8 kHz quefrencies."""
+    """How many of this grid's quefrencies (samples) span one of the papers' 16 kHz quefrencies."""
     return float(rate) / PAPER_RATE
 
 
+def per_hop(constant, paper_hop_s, rate):
+    """A paper's per-frame recursive constant at this grid's hop, for the same time constant: constant^(hop / paper hop)."""
+    return np.asarray(constant, dtype=np.float64) ** ((HOP / float(rate)) / paper_hop_s)
+
+
 def cepstral_betas(rate, bins):
-    """Per quefrency 0..bins-1, Breithaupt's smoothing constant at `rate` (CEPSTRAL_BANDS rescaled)."""
+    """Per quefrency 0..bins-1, Breithaupt's smoothing constant at `rate`: CEPSTRAL_BANDS rescaled by the rate, each
+    constant by the hop (`per_hop`)."""
     paper_quefrency = np.arange(bins) / paper_scale(rate)
     betas = np.full(bins, CEPSTRAL_BETA_FINE)
     for edge, beta in reversed(CEPSTRAL_BANDS):
         betas[paper_quefrency < edge] = beta
-    return betas
+    return per_hop(betas, BREITHAUPT_HOP_S, rate)
 
 
 class CepstralSmoother:
@@ -115,9 +134,12 @@ class CepstralSmoother:
     def __init__(self, rate, bins=FRAME // 2 + 1):
         self.size = 2 * (bins - 1)
         self.betas = cepstral_betas(rate, bins)
+        self.pitch_beta = float(per_hop(PITCH_BETA, BREITHAUPT_HOP_S, rate))
+        self.forget = float(per_hop(BETA_FORGET, BREITHAUPT_HOP_S, rate))
         self.pitch_range = (int(rate / PITCH_HZ[1]), min(int(rate / PITCH_HZ[0]), bins - 1) + 1)
         self.half_width = max(1, int(round(PITCH_HALF_WIDTH * paper_scale(rate))))
         self.state = None
+        self.held = self.betas
 
     def _betas_for(self, cepstrum):
         """The smoothing constants for one frame: PITCH_BETA around a pitch peak that stands over PITCH_THRESHOLD."""
@@ -127,7 +149,7 @@ class CepstralSmoother:
             return self.betas
         betas = self.betas.copy()
         first, last = max(peak - self.half_width, 0), peak + self.half_width + 1
-        betas[first:last] = PITCH_BETA
+        betas[first:last] = self.pitch_beta
         return betas
 
     def smooth(self, speech_power):
@@ -136,8 +158,8 @@ class CepstralSmoother:
         if self.state is None:
             self.state = cepstrum
         else:
-            betas = self._betas_for(cepstrum)
-            self.state = betas * self.state + (1.0 - betas) * cepstrum
+            self.held = self.forget * self.held + (1.0 - self.forget) * self._betas_for(cepstrum)
+            self.state = self.held * self.state + (1.0 - self.held) * cepstrum
         mirrored = np.concatenate([self.state, self.state[-2:0:-1]])
         return np.exp(np.fft.rfft(mirrored).real)
 
@@ -162,6 +184,7 @@ class AbsenceEstimator:
     def __init__(self, rate):
         self.local = _span_window(LOCAL_HALF_BINS, rate)
         self.wide = _span_window(GLOBAL_HALF_BINS, rate)
+        self.beta = float(per_hop(ZETA_BETA, COHEN_HOP_S, rate))
         self.zeta = None
 
     def current(self, bins):
@@ -174,7 +197,7 @@ class AbsenceEstimator:
 
     def update(self, xi):
         """Feeds one frame's a priori SNR into the recursive average."""
-        self.zeta = xi.copy() if self.zeta is None else ZETA_BETA * self.zeta + (1.0 - ZETA_BETA) * xi
+        self.zeta = xi.copy() if self.zeta is None else self.beta * self.zeta + (1.0 - self.beta) * xi
 
 
 def presence_probability(gamma, xi, absence):
@@ -292,7 +315,7 @@ class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
     def _prior(self, power, noise, gamma):
         """The a priori SNR: cepstrally smoothed, or the decision-directed rule of the shipped estimator."""
         if self.cepstrum is not None:
-            smoothed = self.cepstrum.smooth(np.maximum(power - noise, spectral_suppress.XI_MIN * noise))
+            smoothed = self.cepstrum.smooth(np.maximum(power - noise, XI_ML_MIN * noise))
             return np.maximum(smoothed / noise, spectral_suppress.XI_MIN)
         estimate = self.alpha * self.gain**2 * self.gamma + (1.0 - self.alpha) * np.maximum(gamma - 1.0, 0.0)
         return np.maximum(estimate, spectral_suppress.XI_MIN)

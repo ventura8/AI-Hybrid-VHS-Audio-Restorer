@@ -856,8 +856,13 @@ audio alignment, or FFmpeg multiplexing.
   `ear.hiss_programme.masked_threshold_spl` (the split of `nmr`, unchanged
   in value) and imports `modules.ear` absolutely: the stage-cache allowlist
   test reads a relative `from .ear import hiss_floor` as the post-cache
-  `modules/hiss_floor.py`. Numbers and the musical-noise proxy:
-  `docs/configuration.md`, "The suppressor's gain upgrades".
+  `modules/hiss_floor.py`. The papers' constants are tied to their grids
+  (VERIFIED.md item 5: Breithaupt 16 kHz / 512, Cohen 512 / hop 128): scale
+  quefrencies and the pitch band by the rate and per-frame constants by the
+  hop's duration (`per_hop`), never copy them raw; raw 8 kHz-scaled betas
+  read a proxy of 6.9 where the rescaled ones read 4.6. Numbers and the
+  musical-noise proxy: `docs/configuration.md`, "The suppressor's gain
+  upgrades".
 - **Reference suppressor's programme release (2026-10-20)**:
   `apl_reference_release_db` / `cathar_reference_release_db` (0, off;
   `ReferenceSuppressor._released`, `RELEASE_SPAN_DB` 6). Of the IA trips
