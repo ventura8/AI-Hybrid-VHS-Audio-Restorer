@@ -128,11 +128,19 @@ def test_an_empty_decode_is_removed_and_skipped(tmp_path):
     assert not empty.exists()
 
 
+@pytest.mark.parametrize("frames", [1024, 4410])
+def test_a_decode_of_a_tenth_of_a_second_or_less_is_removed_and_skipped(tmp_path, frames):
+    short = _wav(tmp_path / "original.tmp.wav", frames)
+    with pytest.raises(SourceSkipped, match=rf"decodes to only {frames / 44100:.3f} s"):
+        source_checks.reject_empty_decode(short)
+    assert not short.exists()
+
+
 @pytest.mark.parametrize("content", ["frames", "garbage", "missing"])
 def test_anything_but_an_empty_decode_is_left_to_the_caller(tmp_path, content):
     path = tmp_path / "original.tmp.wav"
     if content == "frames":
-        _wav(path, 10)
+        _wav(path, 4411)
     elif content == "garbage":
         path.write_bytes(b"not a wav")
     source_checks.reject_empty_decode(path)
