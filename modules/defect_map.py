@@ -1,0 +1,184 @@
+"""Pass 1's defect map: every defect event of the tape, with its type, its sample span and its severity.
+
+Two-pass v2 (`two_pass_defect_map`, off; pass 1 writes the map with it or `two_pass_defect_repair`) repairs each event
+where it is and learns the noise from the repaired audio. The map is written as `defect_map.json`::
+
+    {"version": 1, "sample_rate": int, "source_sha": str,
+     "events": [{"type": "click" | "crackle" | "clip" | "dropout" | "buzz" | "hum" | "whistle" | "wow",
+                 "start": int, "end": int,          # samples, end exclusive
+                 "channel": int | None, "severity": float, "meta": {...}}]}
+
+Severity per type: a click, its AR prediction error over the local robust spread (Godsill & Rayner,
+`modules/defect_impulses.py`); crackle, impulses per second; clip and dropout, the depth in dB
+(`modules/defect_levels.py`); hum, whistle and buzz, the excess in dB; wow, the line-rate tone's drift in cents
+(`modules/defect_spans.py`). Clicks, crackle and clipping are read per channel; dropouts and the span kinds on the
+mono mix (`channel` None).
+
+The tape is streamed in `BLOCK_S` blocks with `CONTEXT_S` of audio either side, each event kept by the block its start
+falls in, so the memory stays bounded on a 4 h tape. A whole-file prepass reads each channel's peak for the clipping
+rule and the loud frames' level that sets each click's audibility (`modules/defect_audibility.py`).
+The map is cached in the work folder, keyed on the source's SHA-256 and `VERSION`.
+"""
+
+import hashlib
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+from modules import defect_audibility, defect_impulses, defect_levels, defect_spans
+
+VERSION = 1
+CACHE_NAME = "defect_map.json"
+EVENT_TYPES = ("click", "crackle", "clip", "dropout", "buzz", "hum", "whistle", "wow")
+BLOCK_S = 60.0
+CONTEXT_S = 1.0
+HASH_CHUNK = 1 << 23
+
+
+@dataclass
+class Window:
+    """One streamed block: its audio with context, the absolute sample of `audio[0]` and the block's own `[lo, hi)`."""
+
+    audio: np.ndarray
+    offset: int
+    core: tuple
+
+
+def source_sha(wav_path):
+    """The SHA-256 of the source file's bytes."""
+    digest = hashlib.sha256()
+    with open(wav_path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(HASH_CHUNK), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _block_frames(rate):
+    """A block's length in samples: a whole number of `SPAN_S` spans near `BLOCK_S`."""
+    span = max(1, int(defect_spans.SPAN_S * rate))
+    return max(1, int(BLOCK_S * rate) // span) * span
+
+
+def windows(wav_path, block, context):
+    """Each `block` of the file with up to `context` samples either side, as a `Window`."""
+    with sf.SoundFile(str(wav_path)) as handle:
+        total = handle.frames
+        for start in range(0, total, block):
+            lo, hi = max(0, start - context), min(total, start + block + context)
+            handle.seek(lo)
+            yield Window(handle.read(hi - lo, dtype="float64", always_2d=True), lo, (start, min(total, start + block)))
+
+
+def file_levels(wav_path, block):
+    """`(peaks, spl offset)`: each channel's whole-file `(max, -min)` as `(channels, 2)`, and the dB that plays the
+    tape's loud frames at ear v4's critical level (`defect_audibility.spl_offset_db`)."""
+    powers = []
+    with sf.SoundFile(str(wav_path)) as handle:
+        peaks = np.zeros((handle.channels, 2))
+        for audio in handle.blocks(blocksize=block, dtype="float64", always_2d=True):
+            peaks = np.maximum(peaks, np.column_stack([np.max(audio, axis=0), -np.min(audio, axis=0)]))
+            powers.append(defect_audibility.frame_powers(audio))
+    return peaks, defect_audibility.spl_offset_db(defect_audibility.loud_power(np.concatenate(powers)))
+
+
+def _window_events(window, rate, levels, clicks):
+    """The clip and dropout events of one window; its clicks go to `clicks[channel]`."""
+    peaks, offset_db = levels
+    events = []
+    for channel in range(window.audio.shape[1]):
+        samples = window.audio[:, channel]
+        clicks[channel] += defect_impulses.click_events(samples, rate, window.offset, window.core, channel, offset_db)
+        events += defect_levels.clip_events(samples, peaks[channel], window.offset, window.core, channel)
+    events += defect_levels.dropout_events(window.audio.mean(axis=1), rate, window.offset, window.core)
+    return events
+
+
+def _window_spans(window, rate, analysis):
+    """The span readings of one window's own block, one per `SPAN_S` (a last part under a second is left out)."""
+    span = max(1, int(defect_spans.SPAN_S * rate))
+    mono = window.audio.mean(axis=1)
+    readings = []
+    for start in range(window.core[0], window.core[1], span):
+        piece = mono[slice(start - window.offset, min(start + span, window.core[1]) - window.offset)]
+        if len(piece) >= rate:
+            readings.append(defect_spans.span_readings(piece, rate, start, analysis))
+    return readings
+
+
+def _assemble(clicks, readings, rate, total):
+    """Every event of the tape: the clicks and their crackle per channel, and the span kinds' joined spans."""
+    events = []
+    for channel, found in sorted(clicks.items()):
+        events += found + defect_impulses.crackle_events(found, rate, total, channel)
+    for kind in defect_spans.SPAN_KINDS:
+        events += defect_spans.span_events(readings, kind)
+    return events
+
+
+def build_defect_map(wav_path, analysis=None, sha=None):
+    """The defect map of `wav_path` (the module docstring); `analysis` (pass 1's rows) supplies the hum readings."""
+    info = sf.info(str(wav_path))
+    rate = int(info.samplerate)
+    block = _block_frames(rate)
+    levels = file_levels(wav_path, block)
+    clicks = {channel: [] for channel in range(int(info.channels))}
+    events, readings = [], []
+    for window in windows(wav_path, block, int(CONTEXT_S * rate)):
+        events += _window_events(window, rate, levels, clicks)
+        readings += _window_spans(window, rate, analysis)
+    events += _assemble(clicks, readings, rate, int(info.frames))
+    events.sort(key=lambda event: (event["start"], EVENT_TYPES.index(event["type"]), -1 if event["channel"] is None else event["channel"]))
+    return {"version": VERSION, "sample_rate": rate, "source_sha": sha or source_sha(wav_path), "events": events}
+
+
+def write(defect_map, work_dir):
+    """Writes the map to the work folder's `defect_map.json` (atomically) and returns its path."""
+    path = Path(work_dir) / CACHE_NAME
+    temp = path.with_name(path.stem + ".partial.json")
+    temp.write_text(json.dumps(defect_map), encoding="utf-8")
+    temp.replace(path)
+    return path
+
+
+def _read_cache(path):
+    """The cache file's JSON object, or None when it is missing, unreadable or not an object."""
+    try:
+        cached = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return cached if isinstance(cached, dict) else None
+
+
+def load(work_dir, wav_path=None, sha=None):
+    """The cached map when it was built by this `VERSION` from this source (its SHA, or `wav_path`'s), else None."""
+    cached = _read_cache(Path(work_dir) / CACHE_NAME) or {}
+    key = (cached.get("version"), cached.get("source_sha"))
+    return cached if key == (VERSION, _wanted_sha(wav_path, sha)) else None
+
+
+def _wanted_sha(wav_path, sha):
+    """The SHA a cached map must carry: `sha`, else `wav_path`'s, else one no map carries."""
+    if sha:
+        return sha
+    return source_sha(wav_path) if wav_path is not None else object()
+
+
+def defect_map_for(wav_path, work_dir, analysis=None):
+    """The source's defect map from the work folder's cache, or built and cached there."""
+    sha = source_sha(wav_path)
+    cached = load(work_dir, sha=sha)
+    if cached is not None:
+        return cached
+    defect_map = build_defect_map(wav_path, analysis, sha)
+    write(defect_map, work_dir)
+    return defect_map
+
+
+def events_of(defect_map, kind):
+    """The map's events of one type, in order."""
+    if kind not in EVENT_TYPES:
+        raise ValueError(f"unknown defect type {kind!r}; expected one of {EVENT_TYPES}")
+    return [event for event in defect_map["events"] if event["type"] == kind]

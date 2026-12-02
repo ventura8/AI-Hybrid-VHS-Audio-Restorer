@@ -103,3 +103,22 @@ def test_cathar_reference_suppressor_reads_the_print_source(tmp_path):
         step(tmp_path / "in.wav", tmp_path)
     source.assert_called_once_with(tmp_path / "in.wav", tmp_path, strategy)
     assert suppressed.call_args.args[0] == printed
+
+
+@pytest.mark.parametrize("keys", [(True, False), (False, True)])
+def test_pass_one_writes_the_defect_map_event_repair_reads(tmp_path, keys):
+    with patch.object(two_pass.cfg, "TWO_PASS_DEFECT_MAP", keys[0]), patch.object(two_pass.cfg, "TWO_PASS_DEFECT_REPAIR", keys[1]):
+        written = two_pass.write_defect_map(_original(tmp_path), tmp_path, None)
+    assert written["version"] == event_repair.MAP_VERSION
+    assert event_repair.load_map(tmp_path / event_repair.DEFECT_MAP_NAME) is not None
+
+
+def test_with_both_keys_off_pass_one_writes_no_defect_map(tmp_path):
+    with (
+        patch.object(two_pass.cfg, "TWO_PASS_DEFECT_MAP", False),
+        patch.object(two_pass.cfg, "TWO_PASS_DEFECT_REPAIR", False),
+        patch("modules.defect_map.defect_map_for") as built,
+    ):
+        assert two_pass.write_defect_map(_original(tmp_path), tmp_path, None) is None
+    built.assert_not_called()
+    assert not (tmp_path / event_repair.DEFECT_MAP_NAME).exists()

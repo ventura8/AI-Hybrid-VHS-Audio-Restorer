@@ -52,7 +52,7 @@ from .gate_text import gate_text, verdict_text
 from .log_context import log_prefix
 from .two_pass_maps import group_defect_map as _group_defect_map
 from .two_pass_maps import pad_bounds as _pad_bounds
-from .two_pass_maps import write_timeline
+from .two_pass_maps import write_defect_map, write_timeline
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .utils import log_msg
 
@@ -528,6 +528,7 @@ def _segmentation(original, work_dir):
     analysis = vhs_analysis.analyse(original, work_dir, cfg.TWO_PASS_HOP_MS / 1000.0)
     segmentation = vhs_segments.segment(analysis, vhs_segments.MIN_SCENE_S, cfg.TWO_PASS_EVENT_MAX_S)
     (Path(work_dir) / "vhs_segments.json").write_text(segmentation.to_json(), encoding="utf-8")
+    write_defect_map(original, work_dir, analysis)
     return segmentation
 
 

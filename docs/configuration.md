@@ -898,6 +898,60 @@ A mono source's restored track is written as dual-mono stereo at the final mux
 (`mono_to_stereo`, on). The pan comes before loudnorm and the limiter, so the
 delivered stereo track measures -16 LUFS.
 
+### Defect map
+
+`two_pass_defect_map` (off, so every output keeps its bytes) names two-pass
+v2's per-event defect list
+(`modules/defect_map.py`), cached in the work folder as `defect_map.json`
+and keyed on the source's SHA-256 and the map's version. Each event carries
+its type, sample span, channel and severity. Pass 1 writes it
+(`two_pass_maps.write_defect_map`) when `two_pass_defect_map` or
+`two_pass_defect_repair` is on, the latter's event repair reading it:
+
+- click: the AR(24) prediction error over its local robust spread
+  (Godsill & Rayner), from 10 sigma (`modules/defect_impulses.py`);
+- crackle: a run of 2 or more clicks a second over 2 s, in impulses per
+  second; a run that keeps the field rate (50 or 59.94 Hz, one field or one
+  frame apart) is head-switching buzz instead;
+- clip and dropout: the depth in dB (`modules/defect_levels.py`);
+- hum, whistle and the field-rate comb buzz: the excess in dB; wow: the
+  line-rate tone's drift in cents (`modules/defect_spans.py`). Hum and buzz
+  must hold for two 4 s spans. The buzz comb takes each harmonic's loudest
+  bin within 0.15 % (an EMI buzz drifts with the mains). Wow is flagged only
+  past 0.6 % (10.4 cents), 1.5 times a linear track's own 0.4 % WRMS at SLP,
+  and an NTSC 15734 Hz tone may be the MTS pilot.
+
+Each click also carries `nmr_db` and `audible`: its AR error against the
+programme's masked threshold, the tape's loud frames played at ear v4's
+critical level (`modules/defect_audibility.py`), so repair can skip a
+masked one.
+
+The tape streams in 60 s blocks with 1 s of context, so memory stays bounded
+on a 4 h tape. Measured on realistic-v2 (2026-12-02,
+`scripts/measure_defect_map.py`, 465 fixtures, positions from 20 verified
+rebuilt fixtures):
+
+| Kind | Recall | False alarms |
+| -------- | -------------- | ---------------------------------- |
+| click, audible | 1158/1200 | 1463 in 75 min (472 programme) |
+| crackle | 1199/1200 | 28 spans in 111 min |
+| dropout | 53/58 | 0 |
+| clip | 3556/3570 runs | 1 |
+| hum | 103/105 files | 59/355 files (mostly music) |
+| whistle | 20/20 | 0/440 |
+| wow | 0/15 | 0/445 |
+| buzz | 9/10 | 0/450 |
+
+All clicks: 1159/1200 found, 1775 false alarms (622 programme); the
+audibility flag drops 312 of them for one true click. Most audible false
+alarms (991) are the fixtures' own 4 s noise-tile seams, real
+discontinuities. The wow fixtures carry 0.5 % at 0.6 Hz and 0.1 % at 8 Hz
+(0.36 % RMS), within a healthy deck's figure, so none is flagged; a
+0.4 % RMS linear track reads no wow on ten seeds. Synthetic tests reach
+recall 0.95 or more with no false alarm on clean noise over 10 seeds.
+Pumping of the Hi-Fi 2:1
+compander (attack 3-10 ms, recovery 70 ms) is not mapped yet.
+
 ### Model cache
 
 `separator_cache_enable` (on) keeps the audio-separator model

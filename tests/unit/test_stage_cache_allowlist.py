@@ -137,6 +137,8 @@ READ_SITES = {
         "TWO_PASS_CONTROL_CURVES",
         {"two_pass_maps.py:*", "reference_suppress.py:*", "pause_floor.py:*"},
     ),
+    # Nothing consumes the defect map yet; its module names the key in its docstring only.
+    "two_pass_defect_map": ("TWO_PASS_DEFECT_MAP", {"two_pass_maps.py:*"}),
 }
 
 # processing and cathar's mode run the post-cache stages; the two post-neural hiss stages import the

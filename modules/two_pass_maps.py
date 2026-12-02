@@ -1,5 +1,7 @@
 """Two-pass helpers that place pass 1's per-tape files on a render's timeline (`modules/two_pass.py`).
 
+- `write_defect_map`: pass 1's defect map in `<work_dir>/defect_map.json` (`two_pass_defect_map`, or
+  `two_pass_defect_repair`, whose repair reads it).
 - `group_defect_map`: the tape's defect map in a group file's timeline (`two_pass_defect_repair`).
 - `write_timeline`: pass 1's analysis rows under a render (`two_pass_tracked_print`, `two_pass_control_curves`).
 
@@ -11,13 +13,21 @@ from pathlib import Path
 import soundfile as sf
 
 from . import config as cfg
-from . import event_repair
+from . import defect_map, event_repair
 from .analysis_timeline import write as write_analysis_timeline
 
 
 def pad_bounds(scene, pad, total):
     """A scene's `(lo, hi)` widened by `pad` samples each side, within `[0, total)`."""
     return max(0, scene.start - pad), min(total, scene.stop + pad)
+
+
+def write_defect_map(original, work_dir, analysis):
+    """With `two_pass_defect_map` or `two_pass_defect_repair` on, pass 1's defect map of `original` cached in
+    `work_dir` (`defect_map.defect_map_for`, the file event repair reads); None, and nothing read, with both off."""
+    if not (cfg.TWO_PASS_DEFECT_MAP or cfg.TWO_PASS_DEFECT_REPAIR):
+        return None
+    return defect_map.defect_map_for(original, work_dir, analysis)
 
 
 def group_defect_map(folder, original, group, timing):

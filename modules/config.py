@@ -888,6 +888,10 @@ _BOOL_CONFIG_FIELDS = (
     # The suppressor's noise bias and gain floor and the pause fill's depth per frame from the bounded table of
     # modules/control_curves.py (shipped offsets 0: the constants). Off until the AI ear confirms a learned table.
     ("two_pass_control_curves", False),
+    # Two-pass v2's defect map (modules/defect_map.py): pass 1 lists every click, crackle, clipped run, dropout, buzz,
+    # hum, whistle and wow span with its severity into the work folder's defect_map.json. Nothing reads it yet, so it
+    # stays off and every output keeps its bytes.
+    ("two_pass_defect_map", False),
 )
 
 
@@ -1613,6 +1617,7 @@ TWO_PASS_BLEND_RAMP_S = float(CONFIG.get("two_pass_blend_ramp_s", 0.5))
 TAPE_CONTEXT_DIR = str(CONFIG.get("tape_context_dir") or "")
 TWO_PASS_TRACKED_PRINT = bool(CONFIG.get("two_pass_tracked_print", False))
 TWO_PASS_CONTROL_CURVES = bool(CONFIG.get("two_pass_control_curves", False))
+TWO_PASS_DEFECT_MAP = bool(CONFIG.get("two_pass_defect_map", False))
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
 APL_SPECTRAL_MARGIN_DB = float(CONFIG["apl_spectral_margin_db"])

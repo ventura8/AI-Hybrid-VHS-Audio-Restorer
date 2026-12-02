@@ -163,6 +163,8 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         # neural stage (modules/reference_suppress.py, pause_floor.py).
         "two_pass_tracked_print",
         "two_pass_control_curves",
+        # Pass 1's defect map (modules/defect_map.py) reads the source, never a render's input.
+        "two_pass_defect_map",
     }
 )
 
