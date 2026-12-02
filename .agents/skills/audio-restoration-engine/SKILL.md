@@ -1339,15 +1339,19 @@ audio alignment, or FFmpeg multiplexing.
    (`judge.prefer_over`). An all-incumbent tape muxes the incumbent
    unstitched.
 1. Short groups (`two_pass_cluster_gate`, off until the ear confirms it;
-   on 15 s IA clips the candidates equalled the incumbent): a group under 15 s of its
-   own waits; the short groups of one noise cluster are then judged as one
+   on 15 s IA clips the candidates equalled the incumbent): a group under
+   15 s of its own waits; the short groups of one noise cluster are then judged as one
    joined span per candidate (a member without the render lends its
    incumbent span), padded with the incumbent's render of the neighbouring
    tape to 15 s when still shorter (judging only, never stitched). The
    choice applies to each member that rendered it, at its own level gain;
-   the rest keep the incumbent (`modules/two_pass_cluster.py`). Alone, 95 of
-   106 groups under 15 s in the v1.5.0 logs tied the incumbent or went
+   the rest keep the incumbent (`modules/two_pass_cluster.py`). Alone, 95
+   of 106 groups under 15 s in the v1.5.0 logs tied the incumbent or went
    unread.
+1. `two_pass_engine_candidate` (on, v1.5.0's bytes): off, a group on the
+   tape's own engine skips that render (9 of 178 logged wins; identical to
+   the incumbent on short clips); the gate weighs the incumbent span against
+   the other engine where the ear pick asks and the presets.
 1. The groups are joined with raised-cosine crossfades, then synced and
    muxed once.
 

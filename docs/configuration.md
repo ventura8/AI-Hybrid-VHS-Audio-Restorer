@@ -478,6 +478,18 @@ clips (048, 123) every short group's candidate was sample-identical to the
 incumbent (the 10 s padding made each group source the whole clip), so the
 gate read 0.00 for both and the gain, if any, must come from long tapes.
 
+**The tape's own engine as a candidate** (`two_pass_engine_candidate`, on).
+On, each group is rendered with its engine at the shipped settings, as in
+v1.5.0. In the v1.5.0 logs that render won 9 of 178 groups, and on 15 s
+clips it was sample-identical to the incumbent, so with presets enabled it
+costs one full render per group for little gain. Off, a group whose engine
+is the tape's own skips that render: the incumbent span stands for it, and
+the gate weighs it against the other engine (rendered only where the ear
+pick asks for it, with no ear pick between the two) and the presets. With
+neither, the group keeps the incumbent. A group sent to another engine (the
+damage rule) still renders it. Whether to turn it off waits for the
+experiment's data and the ear's confirmation.
+
 End to end (2026-12-01) the joined tape was Tele7abc (60 s) followed by
 Gaudeamus5 (60 s). Pass 1 found 4 scenes. The ear kept cathar for the speech
 group (distance 0.10 against APL's 5.53) and APL for the choir (32.41 against
