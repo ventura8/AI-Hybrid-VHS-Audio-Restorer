@@ -191,3 +191,36 @@ def test_unread_guards_are_reported_not_blocking(tmp_path):
     assert "Guards neither side reads: 001_Tele7abc (dsp.x.output.median)." in text
     assert text[-2] == "Verdict: ships."
     assert rep.verdict(None, None, None) == (False, ["no local step", "no IA step", "no realistic-v2 step", "no set counts"])
+
+
+def _clean_run(tmp_path):
+    clean = LOCAL_TRIPS.replace("material   1", "material   0").replace("*pump", "pump")
+    return _run(tmp_path, local_trips=clean, hiss=(-0.5, -0.3))
+
+
+def _joined(run, lsd_move, scored=2):
+    pair = _rv2(lsd_move, 0.0)["mid01_speech_m1"]
+    (run / "rv2joined_reference.json").write_text(json.dumps({"join00_hiss": pair, "join01_hum": pair}), encoding="utf-8")
+    (run / "rv2joined_summary.json").write_text(_complete({"expected": 2, "scored": scored}), encoding="utf-8")
+
+
+def test_the_joined_set_reports_its_line_and_ships_when_it_holds(tmp_path):
+    run = _clean_run(tmp_path)
+    _joined(run, 0.0)
+    text = rep.run_section(run)
+    assert "Realistic-v2 joined: 2 multi-scene fixtures, median LSD move +0.00 dB, residual noise +0.00 dB." in text
+    assert text[-2] == "Verdict: ships."
+
+
+def test_the_joined_set_drifting_or_scored_short_blocks(tmp_path):
+    run = _clean_run(tmp_path)
+    _joined(run, 0.3, scored=1)
+    verdict = _ships(run)
+    assert "realistic-v2 joined further from its targets (LSD +0.30" in verdict and "rv2joined scored 1 of 2" in verdict
+    (run / "rv2joined_summary.json").unlink()
+    assert "no rv2joined count" in _ships(run)
+
+
+def test_a_run_without_the_joined_set_has_no_joined_line(tmp_path):
+    text = rep.run_section(_clean_run(tmp_path))
+    assert not [line for line in text if line.startswith("Realistic-v2 joined")]

@@ -3110,6 +3110,9 @@ incumbent is the main worktree, checked blob for blob against
   trackswitch and ghost defects after plain speech). Its records are named
   `rv2joined_*` (`scenes_rv2joined.json`, `rv2joined_reference.json`,
   `rv2joined_summary.json`), its fixtures tally as the class `joined`.
+  `scripts/report_two_pass_confirmation.py` reads them when present: a
+  "Realistic-v2 joined" line, and its drift past `RV2_TIE_DB` or a short
+  or missing count blocks the verdict like realistic-v2's.
 - Stored v1.5.0 renders stand in for the incumbent: the overnight test's
   `fix/`, then `new/` once a fresh render matches it. The IA clips render
   from the overnight light copies, because a render of the tune set's .mp4

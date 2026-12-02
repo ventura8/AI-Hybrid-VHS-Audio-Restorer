@@ -9,6 +9,8 @@ driver wrote there, and leaves out a section whose files are missing:
   ia_confirm_trips.txt        confirm_trips on the IA hunt set;
   heldout_confirm_trips.txt   a held-out set, when one was run;
   rv2_reference.json          realistic-v2 scores against each fixture's target (S the incumbent, P the candidate);
+  rv2joined_reference.json    the same on the joined set (`--rv2-root`, scripts/make_realistic_joined_v2.py), when run:
+                              its line, its drift and its count (rv2joined_summary.json) then join the verdict;
   cand*/run.log               the candidate renders' logs: each "[Two-pass] Incumbent gate:" line and the
                               "[Two-pass] Group N (k scene(s), S s): <winner>" line after it. A loser reads
                               `<name> <dist> trips <n>` (v1.5.0: a count) or, from v1.5.1's gate reasons,
@@ -39,7 +41,9 @@ MATERIAL, MATERIAL_CLIPS, SECONDS = "material", "material_clips", "seconds"
 TATA = ("001_", "008_", "010_", "017_")
 MAX_MATERIAL = 0
 COUNTED = ("ia", "rv2")
-SETS_COUNTED = ("ia", "rv2", "heldout")
+SETS_COUNTED = ("ia", "rv2", "rv2joined", "heldout")
+JOINED = "rv2joined"
+JOINED_LABEL = "realistic-v2 joined"
 RV2_TIE_DB = 0.01
 TRIP_SETS = (("local", "local_confirm_trips.txt"), ("IA", "ia_confirm_trips.txt"), ("held-out", "heldout_confirm_trips.txt"))
 SUMMARY = re.compile(r"^(\S+)\s+(\S+)\s+trips\s+(\d+) material\s+(\d+) /\s*(\d+)")
@@ -191,12 +195,13 @@ def tata_material(trips):
     return [clip for clip in (trips or {}).get(MATERIAL_CLIPS, []) if clip.startswith(TATA)]
 
 
-def verdict(local_trips, ia_trips, rv2, heldout=None, counts=None):
+def verdict(local_trips, ia_trips, rv2, heldout=None, counts=None, joined=None):
     """`(ships, reasons)` by AGENTS.md section 3's rules. `counts` (`run_counts`) holds each set's scored and expected
-    counts and the local verdict; without it nothing ships, since a partial run must not read as a clean one."""
+    counts and the local verdict; without it nothing ships, since a partial run must not read as a clean one. `joined`,
+    the joined realistic-v2 set's reading, blocks like realistic-v2 when it drifts."""
     reasons = _missing(local_trips, "local") + _missing(ia_trips, "IA") + _missing(rv2, "realistic-v2")
     reasons += _local_reason(local_trips) + _material_reason(ia_trips, "IA") + _material_reason(heldout, "held-out")
-    reasons += _rv2_reason(rv2) + coverage_reasons(counts)
+    reasons += _rv2_reason(rv2) + _rv2_reason(joined, JOINED_LABEL) + coverage_reasons(counts)
     return not reasons, reasons
 
 
@@ -223,6 +228,8 @@ def run_counts(run_dir, heldout_ran):
     counts.update({label: read_count(run_dir / f"{label}_summary.json") for label in COUNTED})
     if heldout_ran:
         counts["heldout"] = read_count(run_dir / "heldout_summary.json")
+    if (run_dir / f"{JOINED}_reference.json").exists():
+        counts[JOINED] = read_count(run_dir / f"{JOINED}_summary.json")
     return counts
 
 
@@ -269,9 +276,9 @@ def unread_line(run_dir):
     return "Guards neither side reads: " + ("; ".join(texts) or "none") + "."
 
 
-def _rv2_reason(rv2):
+def _rv2_reason(rv2, label="realistic-v2"):
     if rv2 and max(rv2[1], rv2[2]) > RV2_TIE_DB:
-        return [f"realistic-v2 further from its targets (LSD {rv2[1]:+.2f}, noise {rv2[2]:+.2f} dB)"]
+        return [f"{label} further from its targets (LSD {rv2[1]:+.2f}, noise {rv2[2]:+.2f} dB)"]
     return []
 
 
@@ -312,28 +319,32 @@ def _guard_text(guards):
     return ", ".join(f"{name} {count}" for name, count in guards.most_common()) or "-"
 
 
-def rv2_line(rv2):
-    """The realistic-v2 sentence."""
+def rv2_line(rv2, label="Realistic-v2"):
+    """The realistic-v2 sentence (`label` names the set)."""
     if not rv2:
-        return "Realistic-v2: not run."
-    return f"Realistic-v2: {rv2[0]} multi-scene fixtures, median LSD move {rv2[1]:+.2f} dB, residual noise {rv2[2]:+.2f} dB."
+        return f"{label}: not run."
+    return f"{label}: {rv2[0]} multi-scene fixtures, median LSD move {rv2[1]:+.2f} dB, residual noise {rv2[2]:+.2f} dB."
+
+
+def joined_lines(joined):
+    """The joined set's sentence and a blank line, nothing when it was not run."""
+    return [rv2_line(joined, "Realistic-v2 joined"), ""] if joined else []
 
 
 def run_section(run_dir):
     """The Markdown section of one confirmation run."""
     run_dir = Path(run_dir)
-    rv2 = read_rv2(run_dir / "rv2_reference.json")
+    rv2, joined = read_rv2(run_dir / "rv2_reference.json"), read_rv2(run_dir / f"{JOINED}_reference.json")
     trips = {label: read_trips(run_dir / name) for label, name in TRIP_SETS}
-    ships, reasons = verdict(
-        trips["local"], trips["IA"], rv2, trips["held-out"], run_counts(run_dir, (run_dir / "heldout_confirm_trips.txt").exists())
-    )
+    counts = run_counts(run_dir, (run_dir / "heldout_confirm_trips.txt").exists())
+    ships, reasons = verdict(trips["local"], trips["IA"], rv2, trips["held-out"], counts, joined)
     head = [f"### Presets `{run_dir.name}`", "", "| Set | Clips | Strict trips | Material trips | Hiss better / worse |"]
     head += ["| --- | --- | --- | --- | --- |"] + set_lines(run_dir) + [""]
     head += [
         "| Render | Groups won | Seconds won | Groups lost | Lost to a guard | Blocking guards |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
-    head += preset_lines(read_gates(run_dir)) + ["", rv2_line(rv2), "", unread_line(run_dir), ""]
+    head += preset_lines(read_gates(run_dir)) + ["", rv2_line(rv2), ""] + joined_lines(joined) + [unread_line(run_dir), ""]
     return head + [f"Verdict: {'ships' if ships else 'does not ship'}" + ("" if ships else f" ({'; '.join(reasons)})") + ".", ""]
 
 
