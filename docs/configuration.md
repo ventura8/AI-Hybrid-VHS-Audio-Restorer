@@ -796,6 +796,55 @@ Not done yet:
 - The ear's confirmation of `two_pass_repair_events`,
   `two_pass_defect_repair` and `two_pass_repair_before_print` on the Tata
   tapes, the IA corpus and realistic-v2 has not run.
+
+**Defect-map repairs** (`two_pass_buzz_repair`, `two_pass_buzz_template`,
+`two_pass_hum_subtract`, all off until the ear confirms them, so every output
+keeps its bytes) read pass 1's defect map, version 1, from the strategy's
+`defect_map` (the map or the path of its JSON file; events in samples at the
+map's `sample_rate`, in the timeline of the file being repaired, `channel`
+null for every channel). `apl_chain.defect_repairs` runs them in APL ahead of
+the surgical notch, buzz first, and each writes only inside its events' spans
+(`modules/defect_span_apply.py`): the source's bytes everywhere else, its estimate
+ramped in and out over 100 ms at a span's edges.
+
+- Head-switch buzz (`modules/headswitch_buzz.py`). The fundamental is the
+  video field rate, 50 Hz or 59.94 Hz, one switch per field (IEC 60774-1;
+  hifi-decode's `headswitch_hz = field_rate`, VERIFIED.md 8). The outlier
+  envelope (the prediction residual read both ways, the smaller kept) is
+  searched for the strongest comb within hifi-decode's ±10 % of either rate,
+  folded on its period, and each glitch is found to the sample within 200 µs
+  of one field after the last. Its core, padded 35 µs, is refilled by Janssen
+  LSAR (p = min(3H + 2, w / 3), 50 iterations), then, for a core over 8
+  samples, by gap-wise Burg Janssen (order 1280, 4096 samples of context, 3
+  passes, as `modules/event_repair.py`) on the LSAR-cleaned context. Measured
+  on these widths: LSAR 0.3 dB better at 6 samples, Burg 0.2-1.3 dB better at
+  12 and 0.9-3.4 dB at 20; read on the raw train, Burg's context held the
+  neighbouring glitches and left the buzz only 4 dB down. Never a notch
+  comb. With `two_pass_buzz_template` the median of the 50-200 quietest frames
+  (two fields, one per head) is subtracted at each glitch first, and only a
+  glitch the template left standing is interpolated. On synthetic tests the
+  interpolation takes the glitches 20 dB down under music and under a voice
+  at a 0.2 glitch level, but costs programme under loud speech: a glitch
+  21 dB under the voice came down 16 dB by interpolation alone, 26 dB with
+  the template.
+- Mains hum (`modules/hum_subtract.py`). The family is the event's
+  `meta.f0_hz` or `meta.mains_hz`, else the scanner's, else the one of 50 and
+  60 Hz whose lines stand out in the span's quiet spectrum (the 20th
+  percentile over frames). Up to 16 harmonics are kept, each a peak 6 dB over
+  its neighbourhood, and a series without its fundamental is not hum. The
+  drift is tracked from the low harmonics' phase turn between 150 ms frames
+  overlapping by half, and each frame's harmonics are fitted by Hann-weighted
+  least squares on the tracked phase, steadied by a 15-frame running median
+  and overlap-added. On synthetic tests the hum (drifting 0.3 Hz) came down
+  33-35 dB under a voice and a chord, the programme moved under -30 dB.
+
+Not done yet:
+
+- `strategy["defect_map"]` is written by the event-repair branch's two-pass
+  hook (`modules/event_repair.py`, from `<work_dir>/defect_map.json`); the
+  ear's confirmation of the defect-map repairs has not run.
+- The ear's confirmation of `two_pass_repair_events` on the Tata tapes, the
+  IA corpus and realistic-v2 has not run.
 - The ear's confirmation of the per-group decisions on the IA corpus and on
   realistic-v2 has not run.
 - The sibilance and learned (MOS, ASR) readings are not in the app's judge.

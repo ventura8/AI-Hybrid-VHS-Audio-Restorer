@@ -2,12 +2,23 @@
 
 import functools
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import analysis_timeline, reference_suppress, spectral_suppress, suppressor_gain, two_pass, utils, vhs_analysis, vhs_segments
+from modules import (
+    analysis_timeline,
+    reference_suppress,
+    spectral_suppress,
+    suppressor_gain,
+    tape_context,
+    two_pass,
+    utils,
+    vhs_analysis,
+    vhs_segments,
+)
 from modules.blend_weights import FRAME
 from tests.unit.test_hiss_floor import RATE, _bursts, _hiss, _write
 
@@ -172,6 +183,60 @@ def test_the_shipped_class_builds_the_tracked_suppressor_itself():
         spectral_suppress.ReferenceSuppressor, np.ones(2), (1.0, -20.0, 0.96), (0.0, None), _ones_plan(2, 2)
     )
     assert type(built) is reference_suppress.TrackedReferenceSuppressor
+
+
+def _switched_child(tmp_path, monkeypatch):
+    """A switched child's context (`tape_context_dir`: a louder tape's prints), the three gain upgrades and the tracked
+    print on; returns the context's print."""
+    tape_wav = _write(tmp_path / "tape.wav", _programme(30.0) + 1.5 * _hiss(30.0))
+    monkeypatch.setattr(tape_context.cfg, "TAPE_CONTEXT_DIR", str(tape_context.build(tape_wav, tmp_path / "ctx")))
+    for flag in ("SUPPRESS_CEPSTRAL_SMOOTHING", "SUPPRESS_OMLSA_GAIN", "SUPPRESS_MASKING_FLOOR"):
+        monkeypatch.setattr(suppressor_gain, flag, True)
+    monkeypatch.setattr(reference_suppress, "TWO_PASS_TRACKED_PRINT", True)
+    return tape_context.reference_print()
+
+
+def _record_built(monkeypatch):
+    built, tracked = [], reference_suppress.tracked_suppressor
+
+    def record(*args):
+        built.append(tracked(*args))
+        return built[-1]
+
+    monkeypatch.setattr(reference_suppress, "tracked_suppressor", record)
+    return built
+
+
+def _run_switched(tmp_path, monkeypatch):
+    """`reference_suppress.suppress` in a switched child with every piece on; `(output, suppressor, tape print,
+    source, plain target)`."""
+    source, restored, audio_dir = _tape(tmp_path)
+    tape = _switched_child(tmp_path, monkeypatch)
+    built = _record_built(monkeypatch)
+    settings = {**SETTINGS, "release_db": 3.0}
+    output = reference_suppress.suppress(source, restored, audio_dir, settings)
+    [suppressor] = built
+    return output, suppressor, tape, source, (Path(restored), reference_suppress.target_for(restored, audio_dir, settings))
+
+
+def test_a_switched_child_runs_the_tracked_print_over_every_upgrade(tmp_path, monkeypatch):
+    """Inside a switched child (`tape_context_dir` set), `two_pass_tracked_print` with the three gain upgrades on: the
+    estimator is the upgraded one with each upgrade built, following the tape's plan, and its output is named apart."""
+    output, suppressor, _tape_print, _source, plain = _run_switched(tmp_path, monkeypatch)
+    assert output not in plain
+    assert isinstance(suppressor, suppressor_gain.UpgradedSuppressor)
+    assert isinstance(suppressor, reference_suppress.TrackedReferenceSuppressor)
+    assert None not in (suppressor.cepstrum, suppressor.absence, suppressor.masking)
+
+
+def test_a_switched_child_s_tracked_print_starts_from_the_tapes_prints(tmp_path, monkeypatch):
+    """The print and the release's pause print are the whole tape's (`tape_context`), not the group source's, and the
+    tracked plan raises it where the tape's hiss rises."""
+    _output, suppressor, tape, source, _plain_names = _run_switched(tmp_path, monkeypatch)
+    assert np.array_equal(suppressor.base_noise, tape.noise)
+    assert np.array_equal(suppressor.base_release, tape.pause)
+    assert not np.array_equal(tape.noise, spectral_suppress.reference_noise(source)[0])
+    assert np.max(suppressor.plan.scale) > 1.0
 
 
 # ----------------------------------------------------------------------------- pass 1's timeline

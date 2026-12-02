@@ -1,0 +1,393 @@
+"""Head-switching buzz repair: interpolation over each field-locked glitch, inside the defect map's buzz spans.
+
+A helical-scan deck switches video heads once per field, and on a Hi-Fi or a linear track that picks up the switch
+the audio carries a short glitch at every switch: a train whose fundamental is the video field rate (50 Hz PAL,
+60000/1001 Hz NTSC), its spectrum a comb on that rate's harmonics. A comb of notches would take that comb out, and
+the midrange with it, so this never notches (hifi-decode interpolates over the switch, the method this follows):
+
+1. Detect. The span is whitened by a short prediction filter, so programme reads as a flat residual and the glitch
+   as an outlier (read forward and backward, the smaller kept, so neither filter's smear counts). The fundamental is
+   the field rate, one switch per field (VERIFIED.md 8): the outlier envelope's spectrum is searched for the
+   strongest comb of its harmonics within hifi-decode's +-10 % of each standard's rate, and a fold of the envelope
+   on the comb's period must peak well over its median, or there is no train.
+2. Locate. From the fold's phase each glitch is predicted one field after the last and found to the sample as the
+   envelope's peak within hifi-decode's 200 us of the prediction; a glitch the programme hides keeps its prediction.
+3. Template (`two_pass_buzz_template`, off). Over one frame (two fields, one per head, so a difference between the
+   heads is taken too), the median of the 50-200 quietest frames is each head's own transient and its ringing; it
+   is subtracted at every glitch of that head.
+4. Repair. Each glitch's core, padded by hifi-decode's 35 us, is refilled by Janssen's iterated least-squares
+   autoregressive interpolation (order min(3H + 2, w / 3) for a gap of H samples in a window of w, 50 iterations:
+   the confirmed frame-wise baseline of Mokry and Rajmic 2020).
+
+The change is ramped in and out at the span's edges (`defect_span_apply.edge_ramp`), and nothing outside a span moves.
+Key `two_pass_buzz_repair`, off until the AI ear confirms it.
+"""
+
+from pathlib import Path
+
+import numpy as np
+
+from . import defect_span_apply
+from .config import TWO_PASS_BUZZ_REPAIR, TWO_PASS_BUZZ_TEMPLATE
+from .impulse_repair import _ar_coefficients, _residual
+from .memory_guard import reraise_unrecoverable
+from .stage_names import stage_output
+from .utils import log_msg
+
+# Video field rates, the buzz's fundamental (VERIFIED.md 8: IEC 60774-1 section 5.5.2 puts one head switch in every
+# field, and hifi-decode sets `headswitch_hz = field_rate`): PAL 50 Hz, NTSC 60000/1001 Hz.
+FIELD_RATES_HZ = (50.0, 60000.0 / 1001.0)
+# The comb search either side of each nominal rate (hifi-decode's +-10 % drift), on this many harmonics of the
+# outlier envelope's spectrum, read over the span's first `SEARCH_S`.
+RATE_DRIFT = 0.10
+COMB_HARMONICS = 20
+SEARCH_S = 20.0
+# The fold the phase and the glitch's shape are read on: this long, its rate refined over +-`FOLD_SEARCH_STEPS`
+# steps of a fifth of the comb's resolution.
+FOLD_S = 2.0
+FOLD_SEARCH_STEPS = 10
+# A train is there when its fold peaks this far over the fold's median, in robust deviations of the fold.
+MIN_COMB_PROMINENCE = 8.0
+# Fewer fields than this cannot show a train.
+MIN_FIELDS = 8
+# The glitch's core: the fold's bins this many robust deviations over its median and at least this share of the
+# peak's height, padded by hifi-decode's 35 us either side, no longer than the maximum.
+GLITCH_EDGE_DEVIATIONS = 4.0
+GLITCH_EDGE_SHARE = 0.05
+GLITCH_PAD_S = 35e-6
+GLITCH_MAX_S = 0.002
+# How far from its prediction a glitch is looked for (hifi-decode's 200 us neighbour range), and the outlier
+# envelope (in block deviations) it must reach there.
+LOCATE_RADIUS_S = 200e-6
+LOCATE_MIN = 4.0
+# Janssen: iterations (VERIFIED.md 2: the frame-wise baseline's 50) and the context either side of a gap as a
+# multiple of the order, so the window w keeps the order rule's w / 3 at or over 3H + 2.
+JANSSEN_ITERATIONS = 50
+CONTEXT_FACTOR = 4
+MIN_CONTEXT = 256
+# Gaps over this many samples take gap-wise Burg Janssen (Mokry & Rajmic 2024, VERIFIED.md 1-2: order 1280 of its
+# 512-2048, 4096 samples of context either side, three passes, as modules/event_repair.py). Measured on this
+# module's glitch widths (60 gaps each, a formant voice and a chord): at 6 samples LSAR read 0.3 dB better, at 12
+# Burg 0.2-1.3 dB, at 20 Burg 0.9-3.4 dB. Burg costs about 0.1 s a glitch.
+LSAR_MAX_SAMPLES = 8
+BURG_ORDER = 1280
+BURG_CONTEXT = 4096
+BURG_ITERATIONS = 3
+# Template: built over one frame (two fields, one per head; VERIFIED.md 8), the median of the quietest frames, at
+# least 50 and at most 200 of them, around each glitch for this half-length.
+TEMPLATE_MIN_FRAMES = 50
+TEMPLATE_MAX_FRAMES = 200
+TEMPLATE_HALF_S = 0.001
+STAGE_FAILURES = (OSError, RuntimeError, ValueError, MemoryError, np.linalg.LinAlgError)
+
+
+def fold(envelope, period, bins):
+    """The mean of `envelope` in each of `bins` phase bins of `period` samples."""
+    phase = np.floor(np.mod(np.arange(len(envelope)), period) * (bins / period)).astype(np.int64) % bins
+    counts = np.bincount(phase, minlength=bins)
+    return np.bincount(phase, weights=envelope, minlength=bins) / np.maximum(counts, 1)
+
+
+def _spread(profile):
+    """(median, robust deviation) of a fold."""
+    median = float(np.median(profile))
+    return median, 1.4826 * float(np.median(np.abs(profile - median))) + 1e-12
+
+
+def prominence(profile):
+    """How far a fold's peak stands over its median, in robust deviations."""
+    median, spread = _spread(profile)
+    return (float(np.max(profile)) - median) / spread
+
+
+def comb_rate(envelope, sample_rate, rates=FIELD_RATES_HZ):
+    """(rate, step) of the strongest comb on the envelope's spectrum within `RATE_DRIFT` of a field rate.
+
+    `step` is the search's own resolution in hertz: the spectrum's bin over the harmonics summed.
+    """
+    power = np.abs(np.fft.rfft(envelope - np.mean(envelope))) ** 2
+    resolution = sample_rate / float(len(envelope))
+    harmonics = np.arange(1, COMB_HARMONICS + 1)
+    best = (float(rates[0]), -1.0)
+    for nominal in rates:
+        candidates = np.arange(nominal * (1 - RATE_DRIFT), nominal * (1 + RATE_DRIFT), resolution / COMB_HARMONICS)
+        bins = np.rint(np.outer(candidates, harmonics) / resolution).astype(np.int64)
+        scores = power[np.clip(bins, 0, len(power) - 1)].sum(axis=1)
+        index = int(np.argmax(scores))
+        if scores[index] > best[1]:
+            best = (float(candidates[index]), float(scores[index]))
+    return best[0], resolution / COMB_HARMONICS
+
+
+def best_period(envelope, sample_rate, rate, step_hz):
+    """(period in samples, prominence) of the sharpest fold near the comb's rate."""
+    best = (sample_rate / rate, 0.0)
+    for candidate in rate + 0.2 * step_hz * np.arange(-FOLD_SEARCH_STEPS, FOLD_SEARCH_STEPS + 1):
+        period = sample_rate / candidate
+        score = prominence(fold(envelope, period, int(round(period))))
+        if score > best[1]:
+            best = (float(period), score)
+    return best
+
+
+def _edge_level(profile):
+    """The fold's level the glitch's core stands over.
+
+    `GLITCH_EDGE_DEVIATIONS` robust deviations over its median, and no less than `GLITCH_EDGE_SHARE` of the peak's
+    height over it: a fold of many fields is smooth, and its deviation alone would take in the glitch's faint skirts,
+    whose interpolation costs more programme than they hold.
+    """
+    median, spread = _spread(profile)
+    return median + max(GLITCH_EDGE_DEVIATIONS * spread, GLITCH_EDGE_SHARE * (float(np.max(profile)) - median))
+
+
+def _extent(profile, peak, level, step, limit):
+    """How many bins next to the peak, going `step` (+1 or -1), stay over `level`, up to `limit`."""
+    bins = len(profile)
+    count = 0
+    while count < limit and profile[(peak + step * (count + 1)) % bins] > level:
+        count += 1
+    return count
+
+
+def glitch_shape(profile, period, sample_rate):
+    """(phase of the glitch's peak in samples, samples before it, samples after it) from the train's fold."""
+    peak = int(np.argmax(profile))
+    level = _edge_level(profile)
+    limit = max(1, int(GLITCH_MAX_S * sample_rate) // 2)
+    scale = period / len(profile)
+    pad = int(np.ceil(GLITCH_PAD_S * sample_rate))
+    before = int(np.ceil(_extent(profile, peak, level, -1, limit) * scale)) + pad
+    after = int(np.ceil(_extent(profile, peak, level, 1, limit) * scale)) + pad + 1
+    return peak * scale, before, after
+
+
+def locate(envelope, phase, period, radius):
+    """The sample of each glitch: the envelope's peak within `radius` of one field after the last, or the prediction."""
+    instants = []
+    predicted = phase
+    while predicted < len(envelope):
+        centre = min(int(round(predicted)), len(envelope) - 1)
+        low, high = max(0, centre - radius), min(len(envelope), centre + radius + 1)
+        found = low + int(np.argmax(envelope[low:high]))
+        instant = found if envelope[found] >= LOCATE_MIN else centre
+        instants.append(instant)
+        predicted = instant + period
+    return np.asarray(instants, dtype=np.int64)
+
+
+def _one_way(signal):
+    """The magnitude of a signal's prediction residual in its blocks' robust deviations (0 where a block is unread)."""
+    residual, scale = _residual(signal)
+    return np.where(np.isfinite(scale), np.abs(residual) / scale, 0.0)
+
+
+def outlier_envelope(signal):
+    """How far each sample stands out of what predicts it, read both ways and the smaller kept.
+
+    A forward prediction filter smears an impulse over the order's samples after it, a backward one over those before
+    it; only the impulse itself stands out both ways, so the glitch is located, and sized, without the smear.
+    """
+    signal = np.asarray(signal, dtype=np.float64)
+    return np.minimum(_one_way(signal), _one_way(signal[::-1])[::-1])
+
+
+def detect(signal, sample_rate, rates=FIELD_RATES_HZ):
+    """(glitch samples, before, after, period) of a field-locked train in a mono signal, or None when there is none.
+
+    The glitches are located one per field: the buzz's fundamental is the field rate (VERIFIED.md 8).
+    """
+    envelope = outlier_envelope(signal)
+    head = envelope[: int(SEARCH_S * sample_rate)]
+    if len(head) < MIN_FIELDS * sample_rate / min(rates):
+        return None
+    rate, step_hz = comb_rate(head, sample_rate, rates)
+    window = head[: int(FOLD_S * sample_rate)]
+    period, score = best_period(window, sample_rate, rate, step_hz)
+    if score < MIN_COMB_PROMINENCE:
+        return None
+    phase, before, after = glitch_shape(fold(window, period, int(round(period))), period, sample_rate)
+    instants = locate(envelope, phase, period, max(1, int(round(LOCATE_RADIUS_S * sample_rate))))
+    return instants, before, after, period
+
+
+def burg(samples, order):
+    """Prediction coefficients [1, a1..ap] by Burg's method (the forward and backward errors' harmonic mean)."""
+    forward, backward = samples[1:].astype(np.float64), samples[:-1].astype(np.float64)
+    coefficients = np.ones(1)
+    for _ in range(order):
+        energy = float(forward @ forward + backward @ backward)
+        reflection = -2.0 * float(forward @ backward) / energy if energy > 0.0 else 0.0
+        extended = np.concatenate([coefficients, [0.0]])
+        coefficients = extended + reflection * extended[::-1]
+        forward, backward = (forward + reflection * backward)[1:], (backward + reflection * forward)[:-1]
+    return coefficients
+
+
+def burg_janssen(samples, start, stop):
+    """Refills samples[start:stop] in place by gap-wise Burg Janssen; False when the context is short."""
+    low, high = start - BURG_CONTEXT, stop + BURG_CONTEXT
+    if low < 0 or high > len(samples):
+        return False
+    window = samples[low:high].astype(np.float64)
+    inner = slice(BURG_CONTEXT, BURG_CONTEXT + stop - start)
+    window[inner] = 0.0
+    for _ in range(BURG_ITERATIONS):
+        window[inner] = _lsar(window, BURG_CONTEXT, stop - start, burg(window, BURG_ORDER))
+    samples[start:stop] = window[inner]
+    return True
+
+
+def fill_gaps(samples, instants, before, after):
+    """Every glitch refilled: LSAR first, then, for gaps over `LSAR_MAX_SAMPLES`, gap-wise Burg Janssen.
+
+    Burg's 4096-sample context spans five or six fields, so it is read only once LSAR has taken the glitches out of
+    it; on the raw train it learned the neighbouring glitches and left the buzz 4 dB down.
+    """
+    for instant in instants:
+        janssen(samples, instant - before, instant + after)
+    if before + after > LSAR_MAX_SAMPLES:
+        for instant in instants:
+            burg_janssen(samples, instant - before, instant + after)
+
+
+def fill_gap(samples, start, stop):
+    """LSAR for a gap of `LSAR_MAX_SAMPLES` or fewer, gap-wise Burg Janssen above."""
+    if stop - start <= LSAR_MAX_SAMPLES:
+        return janssen(samples, start, stop)
+    return burg_janssen(samples, start, stop)
+
+
+def janssen(samples, start, stop, iterations=JANSSEN_ITERATIONS):
+    """Refills samples[start:stop] in place by Janssen's iterated LSAR interpolation; False when the context is short."""
+    gap = stop - start
+    order = 3 * gap + 2
+    context = max(CONTEXT_FACTOR * order, MIN_CONTEXT)
+    order = min(order, (2 * context + gap) // 3)
+    low, high = start - context, stop + context
+    if low < 0 or high > len(samples):
+        return False
+    window = samples[low:high].astype(np.float64)
+    inner = slice(context, context + gap)
+    window[inner] = 0.0
+    for _ in range(iterations):
+        window[inner] = _lsar(window, context, gap, _ar_coefficients(window, order))
+    samples[start:stop] = window[inner]
+    return True
+
+
+def _lsar(window, start, gap, coefficients):
+    """The least-squares AR fill of window[start:start + gap] for the given prediction coefficients."""
+    order = len(coefficients) - 1
+    piece = window[slice(start - order, start + gap + order)].copy()
+    unknown = slice(order, order + gap)
+    piece[unknown] = 0.0
+    known = np.convolve(piece, coefficients)[slice(order, order + gap + order)]
+    column = np.zeros(gap + order)
+    column[: order + 1] = coefficients
+    rows = np.arange(gap + order)[:, None] - np.arange(gap)[None, :]
+    on_unknown = np.where((rows >= 0) & (rows <= order), column[np.clip(rows, 0, order)], 0.0)
+    normal = on_unknown.T @ on_unknown + 1e-9 * np.eye(gap)
+    return np.linalg.solve(normal, -on_unknown.T @ known)
+
+
+def _quiet_frames(signal, instants, half, period):
+    """Each head's aligned windows around its glitch in the quietest frames, or None when there are too few.
+
+    A frame is two fields, one switch from each head; its level is read between its first glitch and the next frame.
+    """
+    usable = instants[instants + int(2 * period) <= len(signal)]
+    frames = usable[: 2 * (len(usable) // 2)].reshape(-1, 2)
+    if len(frames) < TEMPLATE_MIN_FRAMES:
+        return None
+    levels = np.array([np.sqrt(np.mean(signal[slice(first + half, first + int(2 * period) - half)] ** 2)) for first, _ in frames])
+    take = int(np.clip(len(frames) // 4, TEMPLATE_MIN_FRAMES, TEMPLATE_MAX_FRAMES))
+    chosen = frames[np.argsort(levels)[:take]]
+    return [np.stack([signal[slice(i - half, i + half)] for i in chosen[:, head]]) for head in (0, 1)]
+
+
+def subtract_template(signal, instants, sample_rate, period):
+    """Subtracts, in place, each head's median quiet-frame waveform at each of its glitches; False when too few.
+
+    The template spans one frame, locked to the field instants (VERIFIED.md 8), so a difference between the two
+    heads' transients, which repeats every two fields, is taken too.
+    """
+    half = max(1, int(TEMPLATE_HALF_S * sample_rate))
+    usable = instants[(instants >= half) & (instants + half <= len(signal))]
+    heads = _quiet_frames(signal, usable, half, period)
+    if heads is None:
+        return False
+    templates = [np.median(windows, axis=0) for windows in heads]
+    for index, instant in enumerate(usable):
+        signal[slice(instant - half, instant + half)] -= templates[index % 2]
+    return True
+
+
+def repair(signal, start, end, sample_rate, template=False, rates=FIELD_RATES_HZ):
+    """The change that repairs the glitch train in signal[start:end] (the amount to subtract), or None without one."""
+    found = detect(signal[start:end], sample_rate, rates)
+    if found is None:
+        return None
+    instants, before, after, period = found
+    repaired = np.asarray(signal, dtype=np.float64).copy()
+    instants = instants + start
+    if template and subtract_template(repaired, instants, sample_rate, period):
+        instants = _left_by_template(repaired, start, end, instants, before, after)
+    fill_gaps(repaired, instants, before, after)
+    return signal[start:end] - repaired[start:end]
+
+
+def _left_by_template(repaired, start, end, instants, before, after):
+    """The glitches whose core still stands out once the template is subtracted; only those are interpolated.
+
+    Interpolation replaces the programme under a glitch with a prediction of it, which costs programme where the
+    programme is loud; where the template took the glitch, the programme under it stays as it was.
+    """
+    envelope = outlier_envelope(repaired[start:end])
+    left = [
+        i
+        for i in instants
+        if float(np.max(envelope[slice(max(0, i - start - before), max(1, i - start + after))], initial=0.0)) >= LOCATE_MIN
+    ]
+    return np.asarray(left, dtype=np.int64)
+
+
+def _rates(span):
+    """The field rates to search: the event's own when it names one, else both standards."""
+    rate = span.meta.get("field_rate_hz")
+    return (float(rate),) if rate else FIELD_RATES_HZ
+
+
+def _estimate(signal, start, end, sample_rate, span):
+    """`defect_span_apply.patch`'s estimate for one buzz span's channel."""
+    return repair(signal, start, end, sample_rate, template=TWO_PASS_BUZZ_TEMPLATE, rates=_rates(span))
+
+
+def apply_when_needed(source_wav, audio_dir, strategy=None):
+    """Repairs the head-switch buzz in the defect map's buzz spans; returns the new path, or the input untouched."""
+    if not TWO_PASS_BUZZ_REPAIR:
+        return source_wav
+    try:
+        return _apply(source_wav, audio_dir, defect_span_apply.load(strategy))
+    except STAGE_FAILURES as exc:
+        reraise_unrecoverable(exc)
+        log_msg(f"    [Buzz Repair] Skipped after failure: {exc}", level="WARNING")
+        return source_wav
+
+
+def _apply(source_wav, audio_dir, defect_map):
+    """The repair on the map's buzz spans; the input when there are none or none changed."""
+    found = defect_span_apply.spans_in_file(defect_map, "buzz", source_wav)
+    if not found:
+        log_msg("    [Buzz Repair] Skipped: no buzz span in the defect map.")
+        return source_wav
+    output_dir = Path(audio_dir) / "buzz_repair"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    target = stage_output(output_dir, "debuzzed", source_wav)
+    changed = defect_span_apply.patch(source_wav, target, found, _estimate, defect_span_apply.context_samples(source_wav))
+    if not changed:
+        target.unlink(missing_ok=True)
+        log_msg(f"    [Buzz Repair] Skipped: no field-locked glitch train in {len(found)} span(s).")
+        return source_wav
+    log_msg(f"    [Buzz Repair] Repaired {changed} of {len(found)} buzz span(s).")
+    return target

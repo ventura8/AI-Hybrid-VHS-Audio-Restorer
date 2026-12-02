@@ -1492,6 +1492,18 @@ Known gaps:
   `declip` (SPADE) only on 256-sample-aligned cuts at least 1 s away. Only
   `inpaint` takes a range (`--start-ms`/`--len-ms`). See
   `docs/configuration.md`, "Two-Pass Restoration".
+- Pass 1's defect map (version 1, `strategy["defect_map"]`) drives APL's
+  head-switch buzz repair (`modules/headswitch_buzz.py`,
+  `two_pass_buzz_repair`, `two_pass_buzz_template`) and mains hum subtraction
+  (`modules/hum_subtract.py`, `two_pass_hum_subtract`) ahead of the surgical
+  notch, only inside the events' spans, all off until the ear confirms them.
+  The buzz's fundamental is the field rate (VERIFIED.md 8), never the frame
+  rate; its template spans one frame (two heads). Interpolation alone costs
+  programme under loud speech (a glitch 21 dB under the voice came down
+  16 dB, 26 dB with the template). Gaps over 8 samples take Burg Janssen
+  after LSAR; pass 1 writes the map (`two_pass_maps.write_defect_map`) with
+  `two_pass_defect_map` or `two_pass_defect_repair` on
+  (`docs/configuration.md`, "Two-Pass Restoration").
 - `two_pass_rule_damage_cathar` stays off until the ear confirms it.
 - APL's music stem path is not used inside a group.
 - Setting presets (`two_pass_candidates`, `two_pass_presets`,

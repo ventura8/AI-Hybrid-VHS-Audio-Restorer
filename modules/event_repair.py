@@ -116,7 +116,12 @@ def repair_events(defect_map):
 
 
 def _repairable(event):
-    if not isinstance(event, dict) or event.get("type") not in REPAIR_KINDS:
+    return _spanned(event) and event.get("type") in REPAIR_KINDS
+
+
+def _spanned(event):
+    """Whether `event` is a dict with a non-empty integer sample range."""
+    if not isinstance(event, dict):
         return False
     start, end = event.get("start"), event.get("end")
     return isinstance(start, int) and isinstance(end, int) and 0 <= start < end
@@ -134,18 +139,26 @@ def active_map(strategy):
     return defect_map if repair_events(defect_map) else None
 
 
-def group_map(defect_map, pieces, rate):
+def group_map(defect_map, pieces, rate, kinds=REPAIR_KINDS):
     """`defect_map` in a two-pass group file's own timeline at `rate`; `pieces` are the group's `(lo, hi, offset)`.
 
-    An event is clipped to each piece it overlaps (listed once per piece). None without a usable map.
+    An event of one of `kinds` (any type with a span: the repair kinds here, buzz and hum for `apl_chain.defect_repairs`;
+    each consumer filters its own) is clipped to each piece it overlaps (listed once per piece). None without a usable
+    map.
     """
     defect_map = load_map(defect_map)
     if defect_map is None:
         return None
     ratio = rate / float(defect_map["sample_rate"])
-    mapped = [_in_piece(event, ratio, piece) for piece in pieces for event in repair_events(defect_map)]
+    events = _of_kinds(defect_map, kinds)
+    mapped = [_in_piece(event, ratio, piece) for piece in pieces for event in events]
     events = sorted(filter(None, mapped), key=lambda event: event["start"])
     return {**defect_map, "sample_rate": int(rate), "events": events}
+
+
+def _of_kinds(defect_map, kinds):
+    """The map's spanned events whose type is one of `kinds`, in order."""
+    return [event for event in defect_map["events"] if _spanned(event) and event.get("type") in kinds]
 
 
 def _in_piece(event, ratio, piece):

@@ -23,17 +23,18 @@ def pad_bounds(scene, pad, total):
 
 
 def write_defect_map(original, work_dir, analysis):
-    """With `two_pass_defect_map` or `two_pass_defect_repair` on, pass 1's defect map of `original` cached in
+    """With `two_pass_defect_map` or any key `map_kinds` reads on, pass 1's defect map of `original` cached in
     `work_dir` (`defect_map.defect_map_for`, the file event repair reads); None, and nothing read, with both off."""
-    if not (cfg.TWO_PASS_DEFECT_MAP or cfg.TWO_PASS_DEFECT_REPAIR):
+    if not (cfg.TWO_PASS_DEFECT_MAP or map_kinds()):
         return None
     return defect_map.defect_map_for(original, work_dir, analysis)
 
 
 def group_defect_map(folder, original, group, timing):
-    """The tape's defect map (`<work_dir>/defect_map.json`) in the group file's timeline when `two_pass_defect_repair`
-    is on; None otherwise or without a map. `timing` is `(rate, pad)`; the pieces are the ones the source will have."""
-    if not cfg.TWO_PASS_DEFECT_REPAIR:
+    """The tape's defect map (`<work_dir>/defect_map.json`) in the group file's timeline, its events those `map_kinds`
+    names; None with every defect key off or without a map. `timing` is `(rate, pad)`; the pieces are the ones the source will have."""
+    kinds = map_kinds()
+    if not kinds:
         return None
     rate, pad = timing
     frames = sf.info(str(original)).frames
@@ -42,7 +43,19 @@ def group_defect_map(folder, original, group, timing):
         lo, hi = pad_bounds(scene, pad, frames)
         pieces.append((lo, hi, offset))
         offset += hi - lo
-    return event_repair.group_map(Path(folder).parent / event_repair.DEFECT_MAP_NAME, pieces, rate)
+    return event_repair.group_map(Path(folder).parent / event_repair.DEFECT_MAP_NAME, pieces, rate, kinds)
+
+
+def map_kinds():
+    """The defect types a group's map carries: event repair's with `two_pass_defect_repair`, the buzz with
+    `two_pass_buzz_repair` or `two_pass_buzz_template`, the hum with `two_pass_hum_subtract`; empty (no map) with all
+    off. Each consumer sees only the events its own key asked for, so one key never switches another's repair on."""
+    kinds = set(event_repair.REPAIR_KINDS) if cfg.TWO_PASS_DEFECT_REPAIR else set()
+    if cfg.TWO_PASS_BUZZ_REPAIR or cfg.TWO_PASS_BUZZ_TEMPLATE:
+        kinds.add("buzz")
+    if cfg.TWO_PASS_HUM_SUBTRACT:
+        kinds.add("hum")
+    return frozenset(kinds)
 
 
 def write_timeline(folder, render_dir, pieces):

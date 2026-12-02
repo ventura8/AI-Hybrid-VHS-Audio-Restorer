@@ -9,7 +9,7 @@ import pytest
 import soundfile as sf
 
 import modules.processing as processing
-from modules import event_repair, post_neural_suppress, two_pass
+from modules import defect_span_apply, event_repair, post_neural_suppress, two_pass
 from modules.modes.cathar import CatharMode
 from modules.vhs_segments import Scene
 
@@ -122,3 +122,50 @@ def test_with_both_keys_off_pass_one_writes_no_defect_map(tmp_path):
         assert two_pass.write_defect_map(_original(tmp_path), tmp_path, None) is None
     built.assert_not_called()
     assert not (tmp_path / event_repair.DEFECT_MAP_NAME).exists()
+
+
+def _defect_keys(monkeypatch, keys):
+    for name in ("TWO_PASS_DEFECT_REPAIR", "TWO_PASS_BUZZ_REPAIR", "TWO_PASS_BUZZ_TEMPLATE", "TWO_PASS_HUM_SUBTRACT"):
+        monkeypatch.setattr(two_pass.cfg, name, keys.get(name, False))
+
+
+def _kinds_reached(strategy):
+    """The defect kinds whose consumer finds work in `strategy`: the buzz and hum stages' spans, event repair's map."""
+    found = {kind for kind in ("buzz", "hum") if defect_span_apply.spans(strategy["defect_map"], kind, RATE, 10 * RATE, 1)}
+    return found | ({"dropout"} if event_repair.active_map(strategy) is not None else set())
+
+
+def _typed_map():
+    spans = {"dropout": (RATE, RATE + 80), "buzz": (2 * RATE, 3 * RATE), "hum": (4 * RATE, 6 * RATE)}
+    events = [{"type": kind, "start": lo, "end": hi, "channel": None, "severity": 0.5, "meta": {}} for kind, (lo, hi) in spans.items()]
+    return {"version": 1, "sample_rate": RATE, "source_sha": "0" * 64, "events": events}
+
+
+@pytest.mark.parametrize(
+    "keys, kinds",
+    [
+        ({"TWO_PASS_BUZZ_REPAIR": True}, {"buzz"}),
+        ({"TWO_PASS_BUZZ_TEMPLATE": True}, {"buzz"}),
+        ({"TWO_PASS_HUM_SUBTRACT": True}, {"hum"}),
+        ({"TWO_PASS_DEFECT_REPAIR": True}, {"dropout"}),
+        ({"TWO_PASS_DEFECT_REPAIR": True, "TWO_PASS_BUZZ_REPAIR": True, "TWO_PASS_HUM_SUBTRACT": True}, {"dropout", "buzz", "hum"}),
+    ],
+)
+def test_each_defect_key_brings_its_own_events_into_the_group_map(tmp_path, monkeypatch, keys, kinds):
+    _defect_keys(monkeypatch, keys)
+    (tmp_path / event_repair.DEFECT_MAP_NAME).write_text(json.dumps(_typed_map()), encoding="utf-8")
+    group = two_pass.Group(("k",), [_scene(0, 10 * RATE)])
+    mapped = two_pass._group_defect_map(tmp_path / "two_pass", _original(tmp_path), group, (RATE, 0))
+    assert {event["type"] for event in mapped["events"]} == kinds
+    monkeypatch.setattr(two_pass, "_scan", lambda _s, engine: {"mode": engine})
+    group.defect_map = mapped
+    strategy = two_pass._scanned(group, "s.wav", "auto_pure_linear")
+    # The buzz and hum stages read their spans from the strategy's map; the event repair only its own kinds.
+    assert _kinds_reached(strategy) == kinds
+
+
+def test_with_every_defect_key_off_a_group_takes_no_map(tmp_path, monkeypatch):
+    _defect_keys(monkeypatch, {})
+    (tmp_path / event_repair.DEFECT_MAP_NAME).write_text(json.dumps(_typed_map()), encoding="utf-8")
+    group = two_pass.Group(("k",), [_scene(0, 10 * RATE)])
+    assert two_pass._group_defect_map(tmp_path / "two_pass", _original(tmp_path), group, (RATE, 0)) is None
