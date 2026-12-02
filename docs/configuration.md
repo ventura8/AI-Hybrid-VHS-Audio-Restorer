@@ -989,8 +989,10 @@ quantile and pause prints, cathar's noise print (the incumbent's own when it
 ran cathar) and the separator's input gain, learned once on the incumbent's
 pre-conditioned tape (`modules/tape_context.py`). The child reads them through
 `tape_context_dir` in its overlay, a folder named by its content, so the stage
-cache never replays a neural output made under another gain. The incumbent
-gate still decides.
+cache never replays a neural output made under another gain. Each build
+learns into a staging folder of its own and renames it to that name in one
+step. Should learning the prints fail, the choice is left out with a WARNING,
+as a failed render is. The incumbent gate still decides.
 
 **Region choice** (`two_pass_region_select`, false, and
 `two_pass_region_candidates`, engines or preset names, both engines by

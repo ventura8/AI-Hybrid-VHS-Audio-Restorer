@@ -15,6 +15,7 @@ neural output made under another tape's gain.
 import hashlib
 import json
 import shutil
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -94,12 +95,24 @@ def scaled_input(input_wav, denoised_output_dir):
 def build(reference_wav, root, cathar_json=None):
     """Learns the whole tape's prints and gain on `reference_wav` and writes them into `root/tape_<digest>`; returns
     that folder. `cathar_json`, when given, is copied in as the cathar print. A reference print that cannot be learned
-    is left out, so the render learns its own (as without the context)."""
+    is left out, so the render learns its own (as without the context).
+
+    Each build learns into a staging folder of its own (a unique `tempfile.mkdtemp` name under `root`), renamed to its
+    final name in one step: two builds never share or delete each other's staging, and a failed one leaves none."""
+    Path(root).mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix="staging_", dir=str(root)))
+    try:
+        _learn_into(staging, reference_wav, cathar_json)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    return _settled(staging, Path(root))
+
+
+def _learn_into(staging, reference_wav, cathar_json):
+    """The prints, the gain and the cathar print written into `staging`."""
     from . import denoise_chunking, spectral_suppress
 
-    staging = Path(root) / "staging"
-    shutil.rmtree(staging, ignore_errors=True)
-    staging.mkdir(parents=True)
     noise, depth = spectral_suppress.reference_noise(reference_wav)
     if noise is not None:
         pause = spectral_suppress.pause_print(reference_wav, noise)
@@ -109,7 +122,6 @@ def build(reference_wav, root, cathar_json=None):
     (staging / GAIN_NAME).write_text(json.dumps({"gain": gain}), encoding="utf-8")
     if cathar_json is not None and Path(cathar_json).is_file():
         shutil.copyfile(cathar_json, staging / CATHAR_NAME)
-    return _settled(staging, Path(root))
 
 
 def _digest(staging):
@@ -121,10 +133,14 @@ def _digest(staging):
 
 
 def _settled(staging, root):
-    """`staging` moved to `root/tape_<digest of its files>` (kept as it is when that folder already exists)."""
+    """`staging` (a folder of its own) renamed to `root/tape_<digest of its files>` in one step; when that folder
+    already exists (another build of the same content won), it is kept and `staging` removed."""
     final = root / f"tape_{_digest(staging)}"
-    if final.is_dir():
-        shutil.rmtree(staging)
-    else:
+    try:
         staging.rename(final)
+    except OSError:
+        if not final.is_dir():
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        shutil.rmtree(staging, ignore_errors=True)
     return final

@@ -145,10 +145,26 @@ def _switch_one(group, where, choice, state):
     if model in held:
         return
     held.add(model)
-    context = context_folder(incumbent, folder.parent, engine == CATHAR)
+    context = _guarded_context(incumbent, folder.parent, (name, engine == CATHAR))
+    if context is None:
+        return
     preset = {presets.ENGINE_KEY: engine, presets.OVERRIDES_KEY: {**overrides, CONTEXT_KEY: str(context)}}
     log_msg(f"    [Two-pass] Model switch {name}: {model[0]} with {model[1]} on the group, whole-tape prints.")
     tp._preset_or_reuse(group, (source, folder), name, preset, seen)
+
+
+def _guarded_context(incumbent, root, choice):
+    """`context_folder` under the per-choice guard `render_preset` keeps: a failure logs a WARNING and leaves the
+    choice `(name, with_cathar)` out of the gate (None), unless it must fail the file."""
+    from . import memory_guard
+
+    name, with_cathar = choice
+    try:
+        return context_folder(incumbent, root, with_cathar)
+    except Exception as exc:
+        memory_guard.reraise_unrecoverable(exc)
+        log_msg(f"    [Two-pass] WARNING: model switch {name}: the whole tape's prints failed ({exc}); left out.", level="WARNING")
+        return None
 
 
 def context_folder(incumbent, root, with_cathar):
