@@ -138,8 +138,8 @@ alignment:
   (`linear`; `adaptive`, off until the ear confirms it) shapes the crossfade at
   each seam. `two_pass_wow_correct` (false, off until the ear confirms it)
   undoes each scene's wow against the line whine recorded on the tape, keeping
-  the scene's length, and refuses a steady whine (the capture chain's) or one
-  the programme does not follow (`modules/wow_correct.py`). A mono source is
+  the scene's length; a steady whine, or one the programme does not follow,
+  is not used as a time base (`modules/wow_correct.py`). A mono source is
   written as dual-mono stereo, panned before
   loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
   Restoration". Two-pass never caps or skips candidates to save time: no time
