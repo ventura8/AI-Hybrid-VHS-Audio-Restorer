@@ -3091,11 +3091,25 @@ incumbent is the main worktree, checked blob for blob against
 
 - A one-scene input returns to the single pass byte for byte, so only
   inputs pass 1 reads as 2+ scenes get a candidate render (41 of 240 IA
-  clips; the realistic-v2 count is not measured yet: an earlier "87 of 92"
-  was 87 ffmpeg errors from a CRLF listing, each path ending in a stray
-  `\r`). Listing lines are stripped and a stored error entry is counted
-  again, so a re-run re-reads it. Each set proves the skip once on one
-  one-scene input (identical decoded audio).
+  clips; all 92 realistic-v2 fixtures read one scene, and the earlier
+  "87 of 92" multi-scene figure was 87 ffmpeg errors from a CRLF listing,
+  each path ending in a stray `\r`). Listing lines are stripped and a
+  stored error entry is counted again, so a re-run re-reads it. Each set
+  proves the skip once on one one-scene input (identical decoded audio).
+- Because every realistic-v2 fixture is one scene, the rv2 step on it
+  cannot tell a preset or the search from the single pass. `--rv2-root`
+  with `artifacts\realistic-v2-joined` runs it on the joined set instead
+  (`scripts/make_realistic_joined_v2.py`, seed 151): two or three fixtures
+  end to end, chosen so the sections differ where the segmenter looks (hiss
+  margin m09 against m24 or m12 against m18, hum off then on, speech next
+  to music alone, a defect fixture after plain speech, four triples), each
+  with its joined `_target`, `_clean`, a tape under `tapes/` and the
+  tune_restoration set under `tune/`. Of the 58 joins planned, 53 read 2+
+  scenes (50 two, 3 three); `--drop-one-scene` removed the 5 that read one
+  (`mid01` speech next to music alone at m09 and m15, and the plosive,
+  trackswitch and ghost defects after plain speech). Its records are named
+  `rv2joined_*` (`scenes_rv2joined.json`, `rv2joined_reference.json`,
+  `rv2joined_summary.json`), its fixtures tally as the class `joined`.
 - Stored v1.5.0 renders stand in for the incumbent: the overnight test's
   `fix/`, then `new/` once a fresh render matches it. The IA clips render
   from the overnight light copies, because a render of the tune set's .mp4

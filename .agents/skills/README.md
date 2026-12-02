@@ -131,7 +131,13 @@ the Antigravity agent system.
     the local tapes, the IA hunt set and realistic-v2, rendering candidates
     only for inputs pass 1 reads as 2+ scenes; its pure parts live in
     `scripts/confirm_presets_tally.py` and its process plumbing in
-    `scripts/confirm_presets_plumbing.py`;
+    `scripts/confirm_presets_plumbing.py`; `--rv2-root` runs its rv2 step
+    on a joined set;
+  - `scripts/make_realistic_joined_v2.py`
+    (`python -m scripts.make_realistic_joined_v2 --drop-one-scene`):
+    `artifacts/realistic-v2-joined`, two or three realistic-v2 fixtures end
+    to end with joined targets, so pass 1 cuts them (every plain fixture
+    reads one scene); a join that reads one scene is dropped;
   - `scripts/report_two_pass_confirmation.py`
     (`python -m scripts.report_two_pass_confirmation RUN_DIR...`): those
     runs' results as release-note Markdown, with a ships / does not ship

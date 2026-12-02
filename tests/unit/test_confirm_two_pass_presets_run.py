@@ -195,3 +195,35 @@ def test_tool_resolves_or_exits(monkeypatch):
         plumbing.tool("ffmpeg")
     monkeypatch.setattr(plumbing.shutil, "which", lambda name: f"/bin/{name}")
     assert plumbing.tool("git") == "/bin/git"
+
+
+def _joined_root(tmp_path):
+    root = tmp_path / "joined"
+    (root / "tune" / "excerpts").mkdir(parents=True)
+    (root / "en").mkdir()
+    rows = [{"excerpt": name, "source_wav": name.replace(".mkv", ".src.wav")} for name in ("join00hiss.mkv", "one.mkv")]
+    (root / "tune" / "manifest.json").write_text(json.dumps({"tapes_dir": "x", "excerpts": rows}), encoding="utf-8")
+    for row in rows:
+        (root / "tune" / "excerpts" / row["excerpt"]).write_bytes(b"clip")
+    (root / "en" / "join00_hiss_target.wav").write_bytes(b"t")
+    return root
+
+
+def test_rv2_root_runs_the_step_on_the_joined_set(world, monkeypatch, tmp_path):
+    _machine(monkeypatch, world)
+    ctx, args = _ctx(world, ["--rv2-root", str(_joined_root(tmp_path))])
+    out = world["work"] / "none"
+    out.mkdir()
+    driver.step_rv2(ctx, out, "none", [], args)
+    scores = json.loads((out / "rv2joined_reference.json").read_text(encoding="utf-8"))
+    assert list(scores) == ["join00_hiss"] and set(scores["join00_hiss"]) == {"S", "P"}
+    assert (out / "rv2joined_summary.json").exists() and (out / "rv2joined_skip_proof.json").exists()
+    assert (world["work"] / "scenes_rv2joined.json").exists()
+
+
+def test_rv2_paths_follow_the_root(world, tmp_path):
+    ctx, _args = _ctx(world)
+    assert (driver.rv2_kind(ctx), driver.rv2_targets(ctx)) == ("rv2", world["incumbent"] / "artifacts" / "realistic-v2" / "en")
+    ctx.rv2_root = tmp_path
+    expected = ("rv2joined", tmp_path / "en", tmp_path / "tune")
+    assert (driver.rv2_kind(ctx), driver.rv2_targets(ctx), driver.source_dir(ctx, "rv2joined")) == expected

@@ -203,6 +203,26 @@ own random stream and is off by default, so the default set, its manifest
 and `validate_fixture_realism.py`, whose variant lists do not name it, are
 unchanged.
 
+Every fixture of the set is one 15 s scene to the two-pass segmenter
+(`modules/vhs_segments.py`), so it cannot show what a two-pass preset or the
+per-section search does. `scripts/make_realistic_joined_v2.py` builds
+`artifacts/realistic-v2-joined` from it: two or three fixtures end to end
+(the same programme at two hiss margins, hum off then on, speech next to
+music alone, a defect fixture after plain speech at a margin the seed
+draws, four triples), the degraded, target and clean files joined alike so
+each joined fixture keeps its target. It writes a manifest in this set's
+schema with each fixture's `parts`, a tape per fixture under `tapes/` and
+the tune_restoration set under `tune/`; `--drop-one-scene` reads every tape
+through the confirmation driver's scene counter and removes a join that
+reads one scene. At seed 151, 53 of 58 joins read 2+ scenes (50 two, 3
+three). The confirmation's rv2 step runs on it when
+`scripts.confirm_two_pass_presets` is given `--rv2-root` and the set's
+folder.
+
+```powershell
+.venv\Scripts\python.exe -m scripts.make_realistic_joined_v2 --drop-one-scene
+```
+
 ### Does it predict real tape
 
 `validate_fixture_realism.py` reruns the four comparisons whose real-tape

@@ -2,7 +2,7 @@
 
 usage: python -m scripts.confirm_two_pass_presets [PRESET ...] [--steps local,ia,rv2] [--only NAME] [--max-clips N]
            [--no-wait] [--work-root DIR] [--night-root DIR] [--incumbent-repo DIR] [--incumbent-rev REV]
-           [--search] [--search-knobs FILE] [--holdout-root DIR]
+           [--search] [--search-knobs FILE] [--holdout-root DIR] [--rv2-root DIR]
        python -m scripts.confirm_two_pass_presets scenes OUT_JSON CACHE_DIR LIST_FILE
 
 The candidate is this checkout with `two_pass_candidates` set to PRESET... ([] when none are named); the incumbent is
@@ -21,7 +21,9 @@ Steps:
   ia     the IA hunt set (tune_ia_v10_baseline's 240 clips), rendered from the night's light copies, as night/new was,
          so a stored incumbent and a fresh candidate share input and container; then confirm_trips.
   rv2    artifacts/realistic-v2 (tune_rv2_v10_baseline's 92 fixtures): both sides through tune_restoration, scored
-         against each fixture's _target (LSD and residual noise, S against P).
+         against each fixture's _target (LSD and residual noise, S against P). Every one of those 92 fixtures reads one
+         scene, so --rv2-root DIR runs the step on a joined set instead (scripts/make_realistic_joined_v2.py, e.g.
+         artifacts/realistic-v2-joined): its tune/ set rendered, its en/ targets scored, its records named rv2joined_*.
   holdout  the held-out IA set (--holdout-root, default <root>/v151_holdout; opt-in): the candidate rendered from its
            src/, the stored incumbent/ only read; tallied like local, heldout_confirm_trips.txt for the report
            (scripts/confirm_presets_holdout.py).
@@ -86,6 +88,7 @@ GRID_REL = Path(SCRIPTS_DIR) / "tune_grids" / "tata_v4.yaml"
 SUFFIX = "_Auto_Cleaned"
 SCORE_WORKERS = 3
 SOURCES = {"ia": "ia_v10_baseline", "rv2": "rv2_v10_baseline"}
+JOINED = "rv2joined"
 WORK_ROOT_ENV = "AI_RESTORE_WORK_ROOT"
 WORK_FALLBACK = REPO / "artifacts" / "two_pass_confirm"
 DEFAULT_REV = "04cef16"
@@ -113,6 +116,7 @@ class Context:
         }
         self.checked = False
         self.search = search_settings.from_args(args)
+        self.rv2_root = Path(args.rv2_root) if getattr(args, "rv2_root", None) else None
 
     def log(self, text):
         line = f"{time.strftime('%H:%M:%S')} {text}"
@@ -386,8 +390,26 @@ def write_verdict(ctx, reports, expected, path):
 # ----------------------------------------------------------------------------- IA and realistic-v2
 
 
+def source_dir(ctx, kind):
+    """The tune_restoration set `kind` renders from: the joined set's tune/ for rv2joined, else the incumbent's."""
+    if kind == JOINED:
+        return ctx.rv2_root / "tune"
+    return ctx.incumbent / EXPERIMENTS / f"tune_{SOURCES[kind]}"
+
+
+def rv2_kind(ctx):
+    """The rv2 step's set: rv2joined with --rv2-root, else rv2."""
+    return JOINED if ctx.rv2_root else "rv2"
+
+
+def rv2_targets(ctx):
+    """The folder holding the rv2 step's `<fixture>_target.wav` files."""
+    root = ctx.rv2_root or ctx.incumbent / "artifacts" / "realistic-v2"
+    return root / "en"
+
+
 def source_manifest(ctx, kind, max_clips=0):
-    path = ctx.incumbent / EXPERIMENTS / f"tune_{SOURCES[kind]}" / "manifest.json"
+    path = source_dir(ctx, kind) / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if max_clips:
         manifest[EXCERPTS] = manifest[EXCERPTS][:max_clips]
@@ -395,7 +417,7 @@ def source_manifest(ctx, kind, max_clips=0):
 
 
 def source_excerpt(ctx, kind, row):
-    return ctx.incumbent / EXPERIMENTS / f"tune_{SOURCES[kind]}" / EXCERPTS / row[EXCERPT]
+    return source_dir(ctx, kind) / EXCERPTS / row[EXCERPT]
 
 
 def split_by_scenes(ctx, kind, manifest, out):
@@ -579,18 +601,19 @@ def _score_fixture(side, row, target, tmp, score_pair):
 
 
 def step_rv2(ctx, out, tag, presets, args):
-    multi, single, side = prepare_set(ctx, "rv2", tag, presets, out, args.max_clips)
+    kind = rv2_kind(ctx)
+    multi, single, side = prepare_set(ctx, kind, tag, presets, out, args.max_clips)
     sys.path.insert(0, str(ctx.candidate))
     from scripts.score_reference import score_pair
 
-    targets = fixture_targets(ctx.incumbent / "artifacts" / "realistic-v2" / "en", multi)
+    targets = fixture_targets(rv2_targets(ctx), multi)
     scores = {}
     with tempfile.TemporaryDirectory() as tmp:
         for fx, (target, row) in targets.items():
             scores[fx] = _score_fixture(side, row, target, Path(tmp), score_pair)
-    (out / "rv2_reference.json").write_text(json.dumps(scores, indent=1, default=str), encoding="utf-8")
+    (out / f"{kind}_reference.json").write_text(json.dumps(scores, indent=1, default=str), encoding="utf-8")
     scored = sum(1 for pair in scores.values() if pair.get("S") and pair.get("P"))
-    write_summary(out / "rv2_summary.json", len(multi), scored)
+    write_summary(out / f"{kind}_summary.json", len(multi), scored)
     ctx.log(rv2_summary(scores, len(single)))
 
 
@@ -655,6 +678,7 @@ def parse_args(argv=None):
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--search", action="store_true", help="set two_pass_search: true in the candidate's config")
     parser.add_argument("--search-knobs", default=None, help="YAML file replacing two_pass_search_knobs (implies --search)")
+    parser.add_argument("--rv2-root", default=None, help="run the rv2 step on a joined set (scripts/make_realistic_joined_v2.py)")
     parser.add_argument("--holdout-root", default=str(root / "v151_holdout"), help="the held-out set (inputs.json, src/, incumbent/)")
     return parser.parse_args(argv)
 

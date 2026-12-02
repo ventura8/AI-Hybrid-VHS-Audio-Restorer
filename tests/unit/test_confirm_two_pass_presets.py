@@ -182,3 +182,7 @@ def test_main_runs_the_named_steps(tmp_path, monkeypatch):
 def test_path_stem_reads_windows_and_posix_paths():
     assert driver.path_stem(r"E:\Test\001_tape.mkv") == "001_tape"
     assert driver.path_stem("/home/u/src/001_tape.mkv") == "001_tape"
+
+
+def test_a_joined_fixture_is_its_own_class():
+    assert tally.fixture_group("join03_hiss") == "joined"

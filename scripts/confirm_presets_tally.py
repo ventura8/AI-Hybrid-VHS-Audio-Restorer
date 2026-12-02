@@ -146,7 +146,9 @@ def merged_manifest(base, held, rows):
 
 
 def fixture_group(fx):
-    """A realistic-v2 fixture's class: speech, music, musicled, musiconly, or defects."""
+    """A realistic-v2 fixture's class: speech, music, musicled, musiconly, or defects; a joined fixture's is joined."""
+    if fx.startswith("join"):
+        return "joined"
     match = re.match(r"^mid\d\d_(.+?)_m\d+(_hum)?$", fx)
     kind = match.group(1) if match else fx
     return kind if kind in CLASSES else "defects"
