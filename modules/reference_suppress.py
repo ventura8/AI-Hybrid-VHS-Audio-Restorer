@@ -112,6 +112,11 @@ class TrackedReferenceSuppressor(spectral_suppress.ReferenceSuppressor):
         self.base_bias, self.base_floor_db = estimator[0], estimator[1]
         self.plan, self.frame = plan, 0
 
+    def seek(self, frame):
+        """The next `_gain` call is frame `frame`: `suppress_by_reference` names each block's first frame, so the plan
+        is read at the frame the block holds, however the blocks are cut (one call per frame within a block)."""
+        self.frame = int(frame)
+
     def _gain(self, power):
         """One frame's gain with the frame's print and settings, advancing the frame."""
         frame = min(self.frame, len(self.plan.scale) - 1)
@@ -193,11 +198,20 @@ def _tracked(reference_wav, timeline, noise, frames):
     """`(scale, scenes, raises)` of the tracked print, or the plain print's (ones) with `two_pass_tracked_print` off.
     `frames` is `(times, rows)`."""
     times, rows = frames
-    if not TWO_PASS_TRACKED_PRINT:
+    if not TWO_PASS_TRACKED_PRINT or not _trackable(timeline, times):
         return np.ones(len(times)), np.zeros(len(times), dtype=np.int64), np.ones((1, len(noise)))
     scale = hiss_scale(timeline, rows)
     scenes, raises = scene_raises(reference_wav, timeline, noise, (times, scale))
     return scale, scenes, raises
+
+
+def _trackable(timeline, times):
+    """Whether the print can follow `timeline` over `times`: pass 1 has a row and the render a frame. A tape shorter
+    than one row (or a render shorter than a frame) keeps the untracked whole-file print, with a line in the log."""
+    if timeline.count and len(times):
+        return True
+    log_msg("    [Reference Suppress] Too short for the print to follow the tape: the whole-file print is used.")
+    return False
 
 
 def frame_plan(reference_wav, noise, settings, timeline):
@@ -207,7 +221,7 @@ def frame_plan(reference_wav, noise, settings, timeline):
     times = np.arange(_frame_count(info.frames)) * HOP / float(info.samplerate)
     rows = timeline.rows_at(times)
     scale, scenes, raises = _tracked(reference_wav, timeline, noise, (times, rows))
-    curves = control_curves.suppressor_curves(timeline, rows, settings) if TWO_PASS_CONTROL_CURVES else {}
+    curves = control_curves.suppressor_curves(timeline, rows, settings) if TWO_PASS_CONTROL_CURVES and timeline.count else {}
     return FramePlan(scale, scenes, raises, curves)
 
 

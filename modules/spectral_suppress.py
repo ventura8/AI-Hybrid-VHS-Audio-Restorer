@@ -336,6 +336,10 @@ class ReferenceSuppressor(Suppressor):
         self.release_db, release_noise = release
         self.release_noise = noise if release_noise is None else release_noise
 
+    def seek(self, frame):
+        """Where the next block starts (frames); the shipped estimator reads no plan, so it keeps no position."""
+        del frame
+
     def apply_pair(self, reference, restored):
         """Gains every restored frame of a block by the gain its reference frame reads, in order."""
         out = np.empty_like(restored)
@@ -484,6 +488,7 @@ def suppress_by_reference(
         def gained(first, last):
             """The restored frames [first, last) gained by their reference frames."""
             ref = _spectra(_read_frames(reference, first, last, reference.frames))
+            suppressor.seek(first)
             return suppressor.apply_pair(ref, _spectra(_read_frames(restored, first, last, restored.frames)))
 
         _stream(out, restored.frames, restored.channels, gained)

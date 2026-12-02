@@ -704,7 +704,10 @@ up from its own folder, a preset child's too.
   next 20 s from the scaled print and may raise the print per bin, up to
   12 dB over what the scale gives, never lower it. The print never drops
   below the whole-file print. On a synthetic tape it follows a 6 dB noise step
-  within 0.5 s and does not follow speech bursts 30 dB over the hiss.
+  within 0.5 s and does not follow speech bursts 30 dB over the hiss. A tape
+  shorter than one of pass 1's rows (or a render shorter than a frame) keeps
+  the untracked print. The suppressor is told each block's first frame, so
+  the plan is read at the frames the block holds however the blocks fall.
 - The control curves read `noise_bias`, `gain_floor_db` and the pause fill's
   depth per frame from the bounded table of `modules/control_curves.py`,
   keyed on pass 1's route and hiss audibility (the hiss floor over the tape's
