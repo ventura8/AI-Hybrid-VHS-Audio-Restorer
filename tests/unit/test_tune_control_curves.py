@@ -209,6 +209,25 @@ def test_the_default_inputs_share_no_slug():
     assert (len(tapes), len(clips), sorted(set(tapes) & set(clips))) == (4, 30, [])
 
 
+# The sets the held-out slice must stay out of: v151's confirmation holdout (never tuned on), the v10 loops'
+# corpus guards and the IA hunt the confirmations read.
+HOLDOUT = Path(r"D:\ai_restore_work\v151_holdout\inputs.json")
+GUARDS = (Path(r"E:\ai_restore_work\corpus_apl.json"), Path(r"E:\ai_restore_work\corpus_cathar.json"))
+HUNT = (Path(r"D:\ai_restore_work\v151_confirm\scenes_ia.json"),)
+
+
+def _slugs(paths):
+    if not all(path.exists() for path in paths):
+        pytest.skip("the excluded sets' manifests are not on this machine")
+    return set().union(*(json.loads(path.read_text(encoding="utf-8")) for path in paths))
+
+
+def test_the_held_out_slice_stays_out_of_the_holdout_the_guards_and_the_hunt():
+    clips = set(_default_input(tcc.DEFAULT_CORPUS))
+    excluded = _slugs((HOLDOUT, *GUARDS, *HUNT))
+    assert sorted(clips & excluded) == []
+
+
 def _media_paths():
     rows = {**_default_input(tcc.DEFAULT_TAPES), **_default_input(tcc.DEFAULT_CORPUS)}
     paths = [Path(path) for path in rows.values()]
