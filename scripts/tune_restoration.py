@@ -277,14 +277,30 @@ def known_config_fields():
     fields["apl_neural_model"] = (str, None, None)
     # `auto` or 1..16 (modules/batch_jobs.py); a tuning run pins 1 so each candidate renders alone.
     fields["batch_jobs"] = (int, 1, config_mod._batch_jobs.MAX_JOBS)
+    # A list of preset names from the preset table (modules/two_pass_presets.py), each checked as a choice.
+    fields["two_pass_candidates"] = (set(config_mod.TWO_PASS_PRESETS), None, None)
     return fields
+
+
+# Settings whose value is a list of choices rather than one.
+LIST_FIELDS = ("two_pass_candidates",)
 
 
 def _choice_problem(name, value, choices):
     """A choice outside the set; a bool is never one (False == 0 would pass cathar_dehum_freq's {'scanner', 0})."""
+    if name in LIST_FIELDS:
+        return _list_problem(name, value, choices)
     if value in choices and not isinstance(value, bool):
         return None
     return f"{name}: {value!r} is not one of {sorted(choices, key=str)}"
+
+
+def _list_problem(name, value, choices):
+    """A list setting that is not a list of choices from the set."""
+    if not isinstance(value, list):
+        return f"{name}: expected a list, got {value!r}"
+    bad = [item for item in value if item not in choices]
+    return f"{name}: {bad!r} not among {sorted(choices)}" if bad else None
 
 
 def _problem(name, value, spec):

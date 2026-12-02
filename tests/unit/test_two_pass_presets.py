@@ -229,3 +229,11 @@ def test_a_frozen_build_skips_the_presets(tmp_path, monkeypatch, capsys):
     _restored, groups = _incumbent_run(tmp_path, monkeypatch, {"incumbent": 2.0, "auto_pure_linear": 0.2, "apl_v10": 0.1})
     assert [group["engine"] for group in groups] == ["auto_pure_linear", "auto_pure_linear"]
     assert capsys.readouterr().out.count("skipped in this build") == 2
+
+
+def test_tuning_grids_take_a_list_of_presets():
+    from scripts import tune_restoration
+
+    assert not tune_restoration.validate_overrides({"two_pass_candidates": ["apl_v10", "cathar_bias4"]})
+    assert "not among" in tune_restoration.validate_overrides({"two_pass_candidates": ["ghost"]})[0]
+    assert "expected a list" in tune_restoration.validate_overrides({"two_pass_candidates": "apl_v10"})[0]
