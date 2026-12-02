@@ -509,6 +509,8 @@ _NUMERIC_CONFIG_FIELDS = (
     ("two_pass_pad_s", float, 10.0, 1.0, 60.0),
     ("two_pass_crossfade_s", float, 1.0, 0.02, 10.0),
     ("two_pass_ear_pick_min_s", float, 45.0, 15.0),
+    # The shortest judged span a group renders its presets for: the ear reads nothing under its 15 s window.
+    ("two_pass_preset_min_s", float, 15.0, 0.0),
 )
 _BOOL_CONFIG_FIELDS = (
     ("afftdn_tn", True),
@@ -1517,6 +1519,7 @@ TWO_PASS_EVENT_MAX_S = float(CONFIG.get("two_pass_event_max_s", 2.0))
 TWO_PASS_PAD_S = float(CONFIG.get("two_pass_pad_s", 10.0))
 TWO_PASS_CROSSFADE_S = float(CONFIG.get("two_pass_crossfade_s", 1.0))
 TWO_PASS_EAR_PICK_MIN_S = float(CONFIG.get("two_pass_ear_pick_min_s", 45.0))
+TWO_PASS_PRESET_MIN_S = float(CONFIG.get("two_pass_preset_min_s", 15.0))
 TWO_PASS_PRESETS = dict(CONFIG.get("two_pass_presets") or {})
 TWO_PASS_CANDIDATES = list(CONFIG.get("two_pass_candidates") or [])
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
