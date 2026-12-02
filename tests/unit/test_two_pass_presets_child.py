@@ -41,6 +41,12 @@ def test_seed_without_a_group_render_copies_nothing(tmp_path):
     assert not (tmp_path / "p").exists()
 
 
+def test_an_apl_preset_is_never_seeded(tmp_path):
+    _step(tmp_path / "auto_pure_linear", "decrackle", ["decrackle"])
+    presets.seed_from(tmp_path, tmp_path / "p", "auto_pure_linear")
+    assert not (tmp_path / "p").exists()
+
+
 def test_child_command_and_env_leave_the_parent_environment_alone(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", "elsewhere")
     monkeypatch.delenv(presets.STAGE_CACHE_ENV, raising=False)

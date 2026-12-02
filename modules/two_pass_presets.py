@@ -179,12 +179,14 @@ def _is_step_sidecar(path):
 def seed_from(group_dir, preset_dir, engine):
     """Copies the group's cathar CLI step outputs and their sidecars into the preset's folder, once.
 
-    Only the sidecar-keyed steps are seeded: cathar re-runs a step whose command or input changed. The Python stages
-    after cathar (the reference suppressor, the pause floor, the polish) skip on any output of the same name, so
+    Only cathar is seeded: an APL preset's folder must start empty, or the stage cache refuses to store its neural
+    output (a decrackle step of the APL chain carries a sidecar too). Only the sidecar-keyed steps are seeded:
+    cathar re-runs a step whose command or input changed. The Python stages after cathar (the reference suppressor,
+    the pause floor, the polish) skip on any output of the same name, so
     seeding theirs would reuse outputs made from the old denoise.
     """
     own, seeded = Path(group_dir) / engine, Path(preset_dir) / engine
-    if not own.is_dir() or seeded.exists():
+    if engine != "cathar" or not own.is_dir() or seeded.exists():
         return
     for sidecar in filter(_is_step_sidecar, own.rglob("*.json")):
         target = seeded / sidecar.relative_to(own)
