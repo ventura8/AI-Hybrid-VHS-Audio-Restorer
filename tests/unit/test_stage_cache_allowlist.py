@@ -112,6 +112,7 @@ READ_SITES = {
     ),
     "two_pass_cluster_gate": ("TWO_PASS_CLUSTER_GATE", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_judge_own_span": ("TWO_PASS_JUDGE_OWN_SPAN", {"two_pass.py:*", "two_pass_cluster.py:*", "two_pass_stamps.py:<module>"}),
+    "two_pass_gate_whole_file_check": ("TWO_PASS_GATE_WHOLE_FILE_CHECK", {"two_pass_whole_gate.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_engine_candidate": ("TWO_PASS_ENGINE_CANDIDATE", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_concurrent_cathar": (
         "TWO_PASS_CONCURRENT_CATHAR",

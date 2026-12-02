@@ -158,7 +158,13 @@ alignment:
   `two_pass_engine_candidate` (true, v1.5.0's bytes; false, off until the ear
   confirms it, lets the incumbent span stand for the tape engine's group
   render). `two_pass_judge_own_span` (false, off until the ear confirms it)
-  judges a group on its own pieces, padding trimmed. `two_pass_seam_fade`
+  judges a group on its own pieces, padding trimmed.
+  `two_pass_gate_whole_file_check` (false, off until the ear confirms it)
+  re-reads, on the whole stitched tape against the whole incumbent, the
+  guards a group render tripped only by `max_move`, and ships the render
+  when none still trips: v1.5.1's centred group window tripped tempo-video
+  G1 and genshin G4 where the whole tape read the same
+  (`modules/two_pass_whole_gate.py`). `two_pass_seam_fade`
   (`linear`; `adaptive`, off until the ear confirms it) shapes the crossfade at
   each seam. `two_pass_wow_correct` (false, off until the ear confirms it)
   undoes each scene's wow against the line whine recorded on the tape, keeping

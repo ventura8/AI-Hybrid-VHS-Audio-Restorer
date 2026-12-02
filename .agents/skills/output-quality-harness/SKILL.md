@@ -3279,6 +3279,19 @@ shifted 219 samples (the limiter compensation) moved 081's pump 7.44 to
 13.52 and SOTI's pause tail +0.37. Before calling such a move a regression,
 check the outputs for identity at the lag.
 
+A group-window move trip can be an artefact of the window. v1.5.1 centres
+the aligned pair on its span and reads the 15 s window untrimmed, and the
+gate then refused tempo-video G1 (`hiss_prog_excess_db` past 0.4) and
+genshin G4 (`balance_top_db` past 0.25), renders v1.5.0 shipped; on the
+whole tape those readings were identical with and without the pick, and
+tempo's pause excess read 0.37 against 1.78
+(`D:\ai_restore_work\v151_confirm\none\trip_probe`).
+`two_pass_gate_whole_file_check` (off until the ear confirms it,
+`modules/two_pass_whole_gate.py`) re-reads only such move-only trips on the
+whole stitched tape against the whole incumbent. A bound trip, a lost
+reading or a veto still refuses at the group, and a move that holds on the
+whole tape still refuses, so the rule cannot creep.
+
 A repo-wide path rewrite must skip `.claude/worktrees/`. The first run of the
 move rewrote 117 files in another session's worktree and had to be undone
 with a 3-way merge.

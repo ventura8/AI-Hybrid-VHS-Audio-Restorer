@@ -62,6 +62,7 @@ NON_RENDER_KEYS = (
     "two_pass_cluster_gate",
     "two_pass_engine_candidate",
     "two_pass_judge_own_span",
+    "two_pass_gate_whole_file_check",
     "separator_cache_enable",
     "two_pass_concurrent_cathar",
     "two_pass_search",
