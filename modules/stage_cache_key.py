@@ -148,6 +148,7 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         # neural stage (modules/reference_suppress.py, pause_floor.py).
         "two_pass_tracked_print",
         "two_pass_control_curves",
+        "two_pass_control_table",
     }
 )
 

@@ -1414,5 +1414,13 @@ def main(argv=None):
     return 0
 
 
+# The round's steps under public names, for a driver that proposes its own candidates (scripts/tune_control_curves.py).
+run_and_judge = _run_and_judge
+corpus_check = _corpus_check
+settle = _settle
+report_round = _report_round
+loop_floors = _floors
+
+
 if __name__ == "__main__":
     sys.exit(main())

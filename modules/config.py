@@ -1280,6 +1280,10 @@ def load_config():
         "two_pass_candidates": [],
         # The strength search's knobs and grids per engine (modules/two_pass_search.py), cheap knobs first.
         "two_pass_search_knobs": _two_pass_search.default_knobs(),
+        # The control-curve table's learned offsets (modules/control_curves.py, `parse_table`): cells as
+        # `route.audibility knob=offset ...` joined by `;`, written by scripts/tune_control_curves.py. Empty: every
+        # offset 0, the shipped constants.
+        "two_pass_control_table": "",
     }
     defaults.update(_typed_config_defaults())
     config_path = _find_config_path()
@@ -1566,6 +1570,7 @@ TWO_PASS_SEARCH = bool(CONFIG.get("two_pass_search", False))
 TWO_PASS_SEARCH_KNOBS = dict(CONFIG.get("two_pass_search_knobs") or {})
 TWO_PASS_TRACKED_PRINT = bool(CONFIG.get("two_pass_tracked_print", False))
 TWO_PASS_CONTROL_CURVES = bool(CONFIG.get("two_pass_control_curves", False))
+TWO_PASS_CONTROL_TABLE = str(CONFIG.get("two_pass_control_table") or "")
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
 APL_SPECTRAL_MARGIN_DB = float(CONFIG["apl_spectral_margin_db"])
