@@ -533,7 +533,10 @@ replaces the incumbent's span only when `judge.prefer_over` allows it:
   that carry a `max_move`) worse than the incumbent by more than `max_move`;
 - it wins on the ranked readings both carry by more than the wider tie band.
 
-Every group's decision and the distances are logged. A group that keeps the
+Every group's decision and the distances are logged, each losing candidate
+with its reason: the bound guards it trips (`trips hiss_pump_db`), the move
+guards it moves worse (`moved hiss_pump_db,hiss_prog_kept_soft_db`), or `tie`
+when it reads lower inside the tie band. A group that keeps the
 incumbent stitches the incumbent's span at gain 1, and a winning render is
 brought to that span's loud-frame level (not its source's), so the seams
 between kept and replaced groups stay level. Each span is read through its
