@@ -57,7 +57,9 @@ def _run(tmp_path, monkeypatch, fast):
         monkeypatch.setattr(two_pass, "render_key", lambda *_a: next(counter))
         monkeypatch.setattr(two_pass, "_memo_scan", _unmemoized)
     restored, groups = _incumbent_run(tmp_path, monkeypatch, {"incumbent": 2.0, APL: 0.2, "diff": 1.0})
-    return Path(restored).read_bytes(), [group["engine"] for group in groups], children
+    # Samples, not file bytes: libsndfile stamps the write time into a float WAV's PEAK chunk, so two equal
+    # renders a second apart never share their bytes.
+    return sf.read(str(restored), dtype="float32")[0].tobytes(), [group["engine"] for group in groups], children
 
 
 def test_presets_both_ways_stitch_the_same_bytes(tmp_path, monkeypatch):
