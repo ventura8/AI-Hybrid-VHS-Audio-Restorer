@@ -413,10 +413,13 @@ def suppress_file(source_wav, target_wav, noise_bias, gain_floor_db, dd_alpha, p
     return Path(target_wav)
 
 
-def suppress_by_reference(reference_wav, restored_wav, target_wav, noise_bias, gain_floor_db, dd_alpha, release_db=0.0):
+def suppress_by_reference(
+    reference_wav, restored_wav, target_wav, noise_bias, gain_floor_db, dd_alpha, release_db=0.0, suppressor_class=ReferenceSuppressor
+):
     """Writes the restored recording gained by the reference's SNR (`ReferenceSuppressor`, its programme release at
     `release_db` against the pause print, 0 off); returns the target, or None when the reference holds too few live
-    windows to learn its noise from or its print holds programme (MIN_DEPTH_DB). Raises when the two rates differ."""
+    windows to learn its noise from or its print holds programme (MIN_DEPTH_DB). Raises when the two rates differ.
+    `suppressor_class` builds the estimator from the same arguments (`suppressor_gain.UpgradedSuppressor`)."""
     noise, depth = reference_noise(reference_wav)
     if noise is None:
         log_msg("    [Reference Suppress] Too little live audio in the source to learn its noise from.")
@@ -437,7 +440,7 @@ def suppress_by_reference(reference_wav, restored_wav, target_wav, noise_bias, g
     ):
         if reference.samplerate != restored.samplerate:
             raise ValueError(f"reference {reference.samplerate} Hz and restored {restored.samplerate} Hz do not match")
-        suppressor = ReferenceSuppressor(noise, noise_bias, gain_floor_db, dd_alpha, release)
+        suppressor = suppressor_class(noise, noise_bias, gain_floor_db, dd_alpha, release)
 
         def gained(first, last):
             """The restored frames [first, last) gained by their reference frames."""

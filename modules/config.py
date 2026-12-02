@@ -820,6 +820,14 @@ _BOOL_CONFIG_FIELDS = (
     # tapes (session2_lite_vs_shipped), IA 6 of 235 clips past a v4 guard, realistic-v2 LSD -0.01 dB. A file whose
     # print the suppressor refuses keeps cathar's output and the release fill; its expander still moves.
     ("cathar_reference_suppress", True),
+    # The reference suppressor's gain upgrades (modules/suppressor_gain.py), each off so every output keeps its bytes
+    # until the AI ear confirms it: the a priori SNR smoothed over time in the cepstrum (Breithaupt 2008, against
+    # musical noise), the OM-LSA gain weighted by the speech-presence probability (Cohen 2001), and a gain floor per
+    # band at the hiss's masked threshold under the programme (ear v4's masking model), so no hiss is cut that could
+    # not be heard. They reach both engines' reference suppressor (apl_reference_suppress, cathar_reference_suppress).
+    ("suppress_cepstral_smoothing", False),
+    ("suppress_omlsa_gain", False),
+    ("suppress_masking_floor", False),
     ("cathar_enable_dereverb", False),
     ("cathar_dereverb_wpe", True),
     # Two-pass restoration (v1.5.0, the user 2026-12-01: "default ... 2 pass"): pass 1 maps the whole tape's VHS noise
@@ -1435,6 +1443,9 @@ CATHAR_ENABLE_DEPLOSIVE = bool(CONFIG.get("cathar_enable_deplosive", True))
 CATHAR_DEPLOSIVE_STRENGTH = int(CONFIG.get("cathar_deplosive_strength", 4))
 CATHAR_ENABLE_DEESSER = bool(CONFIG.get("cathar_enable_deesser", True))
 CATHAR_REFERENCE_SUPPRESS = bool(CONFIG.get("cathar_reference_suppress", True))
+SUPPRESS_CEPSTRAL_SMOOTHING = bool(CONFIG.get("suppress_cepstral_smoothing", False))
+SUPPRESS_OMLSA_GAIN = bool(CONFIG.get("suppress_omlsa_gain", False))
+SUPPRESS_MASKING_FLOOR = bool(CONFIG.get("suppress_masking_floor", False))
 CATHAR_REFERENCE_RELEASE_DB = float(CONFIG.get("cathar_reference_release_db", 6.0))
 CATHAR_SUPPRESS_NOISE_BIAS = float(CONFIG.get("cathar_suppress_noise_bias", 1.5))
 CATHAR_SUPPRESS_GAIN_FLOOR_DB = float(CONFIG.get("cathar_suppress_gain_floor_db", -20.0))

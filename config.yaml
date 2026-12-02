@@ -994,6 +994,24 @@ cathar_dereverb_strength: 2.0
 #     auto_pure_linear 0 (Default): off. cathar 6 (Default since 2026-10-25,
 #     with its suppressor; without it Gaudeamus5's loud highs fell 2.35 dB).
 #
+# suppress_cepstral_smoothing / suppress_omlsa_gain / suppress_masking_floor:
+#   - The reference suppressor's gain upgrades (modules/suppressor_gain.py),
+#     both engines. Each is off until the AI ear confirms it; off, every output
+#     keeps its bytes. The values they use come from an unverified research note
+#     and wait for the fact-checker's VERIFIED.md and the ear.
+#   - suppress_cepstral_smoothing: the a priori SNR smoothed over time in the
+#     cepstrum (Breithaupt, Gerkmann and Martin 2008) in place of the
+#     decision-directed rule: the envelope follows fast, the fine structure is
+#     held, the pitch quefrency kept, so isolated noise peaks (musical noise)
+#     stop flickering. Quefrency ranges rescaled from 8 kHz to the file's rate.
+#   - suppress_omlsa_gain: G = G_H1^p * G_min^(1-p) (Cohen 2001), p the speech
+#     presence probability, G_min the suppressor's own gain floor.
+#   - suppress_masking_floor: per band, the gain never falls under
+#     sqrt(T_mask / noise), T_mask the hiss's masked threshold under the
+#     programme by ear v4's model (modules/ear/hiss_programme.py) at the
+#     critical playback level: hiss under its threshold is never cut, so no
+#     dead air and no dulling for hiss nobody hears.
+#
 # cathar_suppress_noise_bias / cathar_suppress_gain_floor_db (cathar only):
 #   - cathar's reference suppressor strength (2026-10-26): the MMSE-LSA noise
 #     bias (the print scaled by it before the SNR is read) and how far a cell
@@ -1120,6 +1138,9 @@ apl_post_neural_suppress_floor_gap_db: 3.0
 apl_post_neural_suppress_min_residual_db: 6.0
 apl_reference_suppress: true
 cathar_reference_suppress: true
+suppress_cepstral_smoothing: false
+suppress_omlsa_gain: false
+suppress_masking_floor: false
 apl_reference_release_db: 0.0
 cathar_reference_release_db: 6.0
 cathar_suppress_noise_bias: 1.5

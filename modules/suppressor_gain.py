@@ -1,0 +1,316 @@
+"""The reference suppressor's gain upgrades: cepstral smoothing of the a priori SNR, the OM-LSA gain, the masking floor.
+
+`reference_suppress.suppress` hands its settings here (`with_upgrades`, `suppress_by_reference_or_none`); with every key
+off the call is `spectral_suppress`'s own and the output keeps its bytes. Each upgrade has its own key, all off until
+the AI ear confirms them:
+
+- `suppress_cepstral_smoothing` (Breithaupt, Gerkmann and Martin 2008): the a priori SNR is read from the maximum-
+  likelihood speech power smoothed over time in the cepstrum, in place of the decision-directed rule. The low
+  quefrencies (the envelope) follow quickly, the high ones (the fine structure, where a noise bin's chance peaks live)
+  are held, and the pitch quefrency of voiced frames is let through, so the isolated peaks that read as musical noise
+  stop flickering while the harmonics stay. The quefrency ranges are given at 8 kHz and rescaled by the file's rate:
+  a quefrency is a time, so its index grows with the rate.
+- `suppress_omlsa_gain` (Cohen 2001): G = G_H1^p * G_min^(1 - p), with G_H1 the log-spectral amplitude gain, G_min the
+  suppressor's own gain floor and p the speech-presence probability, from the a priori speech-absence probability
+  read on the recursively averaged a priori SNR over a local and a global span of bins (Cohen and Berdugo's local and
+  global terms; the frame term is left out). The bin spans are given at 8 kHz with a 256-point frame and rescaled to
+  the same width in Hz.
+- `suppress_masking_floor`: per band, G_floor = max(G_min, sqrt(T_mask / noise)), T_mask the masked threshold of the
+  programme over the hiss (the source's band power less its hiss) by ear v4's own model
+  (`ear.hiss_programme.masked_threshold_spl`: Johnston's offsets on the programme's tonality, the 27 / 12 dB per ERB
+  spread, PEAQ's forward spread, Terhardt's threshold in quiet) at ear v4's critical playback level
+  (`ear.hiss_floor.L_CRIT_DB` on the reference's loud frames). The hiss is cut no further than its masked threshold:
+  hiss nobody can hear is never removed, so the stage cannot buy silence with dead air or dulling.
+
+The values below come from the research note `03_denoisers.md` (2026-12-02), which marks them unverified; its
+fact-check (`VERIFIED.md`) had not landed when this was written. Every key is off, so no output depends on them yet.
+"""
+
+import functools
+import itertools
+from dataclasses import dataclass
+
+import numpy as np
+import soundfile as sf
+
+from modules.ear import auditory, hiss_floor, hiss_programme
+
+from . import spectral_suppress
+from .blend_weights import FRAME
+from .config import SUPPRESS_CEPSTRAL_SMOOTHING, SUPPRESS_MASKING_FLOOR, SUPPRESS_OMLSA_GAIN
+
+CEPSTRAL, OMLSA, MASKING = "cepstral_smoothing", "omlsa_gain", "masking_floor"
+UPGRADES = (CEPSTRAL, OMLSA, MASKING)
+EPS = spectral_suppress.EPS
+# The papers' grid: 8 kHz, a 256-point frame.
+PAPER_RATE = 8000.0
+PAPER_FRAME = 256
+# Breithaupt 2008, per quefrency at 8 kHz: 0.5 for 0-2 (the envelope), 0.7 for 3-19, 0.97 from 20 (the fine
+# structure); 0.2 at the pitch quefrency. The pitch is the ML cepstrum's peak between 70 and 500 Hz, taken when it
+# stands over PITCH_THRESHOLD (natural-log units), with PITCH_HALF_WIDTH quefrencies either side at 8 kHz.
+CEPSTRAL_BANDS = ((3, 0.5), (20, 0.7))
+CEPSTRAL_BETA_FINE = 0.97
+PITCH_BETA = 0.2
+PITCH_HZ = (70.0, 500.0)
+PITCH_THRESHOLD = 0.2
+PITCH_HALF_WIDTH = 1
+# Cohen 2001: the a priori SNR's recursive average (beta 0.7), its local and global spans (1 and 15 bins either side
+# at 8 kHz / 256 points), the presence ramp from -10 to -5 dB and the absence probability's cap 0.95.
+ZETA_BETA = 0.7
+LOCAL_HALF_BINS = 1
+GLOBAL_HALF_BINS = 15
+ZETA_MIN = 10.0 ** (-10.0 / 10.0)
+ZETA_MAX = 10.0 ** (-5.0 / 10.0)
+Q_MAX = 0.95
+# The suppressor's spectra are a periodic square-root Hann's rfft; 2 / (FRAME * sum(w^2)), sum(w^2) = FRAME / 2, turns
+# a bin's power into its mean-square share, the scale of the ear's `hiss_floor.stft_power`.
+MEAN_SQUARE_SCALE = 4.0 / float(FRAME) ** 2
+# PEAQ's forward spread reads two frames back; the masking floor carries them across blocks.
+SPREAD_HISTORY = 2
+# The masker is the band's power less its hiss, as the ear reads it, but less MASKER_SIGMAS of the hiss's own frame-to-frame
+# spread too (a band of n bins: 1 / sqrt(n) of its mean): a gain floor read on the hiss's own draws flickers. Without the
+# margin, on speech bursts in white hiss (tests/unit/test_suppressor_gain.py), a pause's few-bin bands read a masker in
+# one frame and none in the next: the musical-noise proxy of the noise-only frames (the variance of their isolated peaks,
+# each bin against its own median) read 11.7 dB^2 with the floor alone and 11.6 with all three upgrades, against 9.8 and
+# 5.9 with the margin (the shipped estimator 11.7).
+MASKER_SIGMAS = 3.0
+
+
+def upgrades():
+    """The names of the upgrades switched on."""
+    flags = {CEPSTRAL: SUPPRESS_CEPSTRAL_SMOOTHING, OMLSA: SUPPRESS_OMLSA_GAIN, MASKING: SUPPRESS_MASKING_FLOOR}
+    return tuple(name for name in UPGRADES if flags[name])
+
+
+def with_upgrades(settings):
+    """`settings` with each upgrade switched on as a 1.0 entry, so the output's name carries it; as they are with none."""
+    return {**settings, **{name: 1.0 for name in upgrades()}}
+
+
+def suppress_by_reference_or_none(reference_wav, restored_wav, target_wav, **settings):
+    """`spectral_suppress.suppress_by_reference_or_none`, its estimator upgraded by the entries `with_upgrades` added."""
+    chosen = frozenset(name for name in UPGRADES if settings.pop(name, 0.0))
+    if chosen:
+        settings["suppressor_class"] = functools.partial(UpgradedSuppressor, upgrades=chosen, reference_wav=reference_wav)
+    return spectral_suppress.suppress_by_reference_or_none(reference_wav, restored_wav, target_wav, **settings)
+
+
+def paper_scale(rate):
+    """How many of this grid's quefrencies (samples) span one of the papers' 8 kHz quefrencies."""
+    return float(rate) / PAPER_RATE
+
+
+def cepstral_betas(rate, bins):
+    """Per quefrency 0..bins-1, Breithaupt's smoothing constant at `rate` (CEPSTRAL_BANDS rescaled)."""
+    paper_quefrency = np.arange(bins) / paper_scale(rate)
+    betas = np.full(bins, CEPSTRAL_BETA_FINE)
+    for edge, beta in reversed(CEPSTRAL_BANDS):
+        betas[paper_quefrency < edge] = beta
+    return betas
+
+
+class CepstralSmoother:
+    """The ML speech power's cepstrum smoothed over time per quefrency, the pitch quefrency let through."""
+
+    def __init__(self, rate, bins=FRAME // 2 + 1):
+        self.size = 2 * (bins - 1)
+        self.betas = cepstral_betas(rate, bins)
+        self.pitch_range = (int(rate / PITCH_HZ[1]), min(int(rate / PITCH_HZ[0]), bins - 1) + 1)
+        self.half_width = max(1, int(round(PITCH_HALF_WIDTH * paper_scale(rate))))
+        self.state = None
+
+    def _betas_for(self, cepstrum):
+        """The smoothing constants for one frame: PITCH_BETA around a pitch peak that stands over PITCH_THRESHOLD."""
+        low, stop = self.pitch_range
+        peak = low + int(np.argmax(cepstrum[low:stop]))
+        if cepstrum[peak] <= PITCH_THRESHOLD:
+            return self.betas
+        betas = self.betas.copy()
+        first, last = max(peak - self.half_width, 0), peak + self.half_width + 1
+        betas[first:last] = PITCH_BETA
+        return betas
+
+    def smooth(self, speech_power):
+        """The smoothed speech power for one frame's ML estimate (positive, per bin)."""
+        cepstrum = np.fft.irfft(np.log(speech_power), n=self.size)[: len(self.betas)]
+        if self.state is None:
+            self.state = cepstrum
+        else:
+            betas = self._betas_for(cepstrum)
+            self.state = betas * self.state + (1.0 - betas) * cepstrum
+        mirrored = np.concatenate([self.state, self.state[-2:0:-1]])
+        return np.exp(np.fft.rfft(mirrored).real)
+
+
+def _span_window(half_bins, rate):
+    """A normalised Hann window over `half_bins` bins either side at the papers' resolution, rescaled to this grid's."""
+    paper_bin_hz, bin_hz = PAPER_RATE / PAPER_FRAME, float(rate) / FRAME
+    half = max(1, int(round(half_bins * paper_bin_hz / bin_hz)))
+    window = np.hanning(2 * half + 3)[1:-1]
+    return window / window.sum()
+
+
+def presence_of(zeta):
+    """Cohen's presence term of an averaged a priori SNR: 0 under ZETA_MIN, 1 over ZETA_MAX, log-linear between."""
+    ramp = np.log(np.maximum(zeta, EPS) / ZETA_MIN) / np.log(ZETA_MAX / ZETA_MIN)
+    return np.clip(ramp, 0.0, 1.0)
+
+
+class AbsenceEstimator:
+    """The a priori speech-absence probability per bin (Cohen 2001, local and global terms), from the previous frames."""
+
+    def __init__(self, rate):
+        self.local = _span_window(LOCAL_HALF_BINS, rate)
+        self.wide = _span_window(GLOBAL_HALF_BINS, rate)
+        self.zeta = None
+
+    def current(self, bins):
+        """The absence probability for the frame about to be gained; Q_MAX before any frame was seen."""
+        if self.zeta is None:
+            return np.full(bins, Q_MAX)
+        local = presence_of(np.convolve(self.zeta, self.local, mode="same"))
+        wide = presence_of(np.convolve(self.zeta, self.wide, mode="same"))
+        return np.minimum(1.0 - local * wide, Q_MAX)
+
+    def update(self, xi):
+        """Feeds one frame's a priori SNR into the recursive average."""
+        self.zeta = xi.copy() if self.zeta is None else ZETA_BETA * self.zeta + (1.0 - ZETA_BETA) * xi
+
+
+def presence_probability(gamma, xi, absence):
+    """The conditional speech-presence probability p of a bin (Cohen 2001)."""
+    nu = gamma * xi / (1.0 + xi)
+    odds = absence / (1.0 - absence) * (1.0 + xi) * np.exp(-nu)
+    return 1.0 / (1.0 + odds)
+
+
+def omlsa_gain(gain_h1, presence, gain_min):
+    """G = G_H1^p * G_min^(1 - p)."""
+    return np.maximum(gain_h1, EPS) ** presence * gain_min ** (1.0 - presence)
+
+
+@dataclass(frozen=True)
+class BandGrid:
+    """The ear's 1-ERB bands on the suppressor's bins: what `ear.hiss_programme`'s masking and tonality read."""
+
+    kindex: np.ndarray
+    centres: np.ndarray
+    rate: int
+    shape: np.ndarray
+
+    @property
+    def nb(self):
+        """The number of bands."""
+        return len(self.centres)
+
+    @property
+    def nbins(self):
+        """The bins in each band."""
+        return np.bincount(self.kindex[self.kindex >= 0], minlength=self.nb).astype(np.float64)
+
+    def band_power(self, power):
+        """`(frames, bands)` power summed over each band's bins."""
+        onehot = (self.kindex[:, np.newaxis] == np.arange(self.nb)[np.newaxis, :]).astype(np.float64)
+        return power @ onehot
+
+
+def band_grid(rate, noise_ms):
+    """The band grid at `rate`, its shape the print's (`ear.hiss_floor.band_shape` of the one row)."""
+    freqs = np.fft.rfftfreq(FRAME, 1.0 / rate)
+    kindex, centres = hiss_floor.band_layout(freqs, rate)
+    return BandGrid(kindex, centres, int(rate), hiss_floor.band_shape(noise_ms[np.newaxis, :]))
+
+
+def loud_power(path):
+    """The mean-square level of the reference's loud 1024-sample frames (>= p70 over every channel), read a block at a
+    time: `ear.auditory.loud_frame_power` without the whole file in memory."""
+    powers = []
+    with sf.SoundFile(str(path)) as handle:
+        for block in handle.blocks(blocksize=auditory.LEVEL_FRAME * 256, dtype="float64", always_2d=True):
+            count = len(block) // auditory.LEVEL_FRAME
+            frames = block[: count * auditory.LEVEL_FRAME].reshape(count, auditory.LEVEL_FRAME, block.shape[1])
+            powers.append(np.mean(frames**2, axis=(1, 2)))
+    power = np.concatenate(powers) if powers else np.zeros(0)
+    if not power.size:
+        return EPS
+    return float(np.mean(power[power >= np.percentile(power, auditory.LOUD_FRAME_PERCENTILE)])) + EPS
+
+
+def spl_offset_db(path):
+    """dB to add to a mean-square dBFS so the reference's loud frames play at ear v4's critical level."""
+    return hiss_floor.L_CRIT_DB - 10.0 * np.log10(loud_power(path))
+
+
+class MaskingFloor:
+    """Per frame and bin, the gain under which the hiss left would fall below its masked threshold: sqrt(T / noise)."""
+
+    def __init__(self, noise, rate, spl_db, gain_min):
+        noise_ms = noise * MEAN_SQUARE_SCALE
+        self.grid = band_grid(rate, noise_ms)
+        self.hiss = self.grid.band_power(noise_ms[np.newaxis, :])[0]
+        self.floor_mean = self.hiss / np.maximum(self.grid.nbins, 1.0)
+        self.hiss_margin = self.hiss * (1.0 + MASKER_SIGMAS / np.sqrt(np.maximum(self.grid.nbins, 1.0)))
+        self.spl_db, self.gain_min = float(spl_db), float(gain_min)
+        self.history = (np.zeros((SPREAD_HISTORY, self.grid.nb)), np.zeros((SPREAD_HISTORY, self.grid.nb)))
+
+    def thresholds(self, power_ms):
+        """`(frames, bands)` masked threshold in SPL power of the programme over the hiss (MASKER_SIGMAS above)."""
+        masker = np.maximum(self.grid.band_power(power_ms) - self.hiss_margin[np.newaxis, :], 0.0)
+        floor = np.broadcast_to(self.floor_mean, masker.shape)
+        alpha = hiss_programme.programme_tonality(power_ms, self.grid, floor)
+        maskers, alphas = np.vstack([self.history[0], masker]), np.vstack([self.history[1], alpha])
+        self.history = (maskers[-SPREAD_HISTORY:], alphas[-SPREAD_HISTORY:])
+        return hiss_programme.masked_threshold_spl(maskers, alphas, self.grid, self.spl_db)[SPREAD_HISTORY:]
+
+    def rows(self, powers):
+        """The floor per frame and bin of a block of reference powers `(frames, bins)` on the suppressor's scale."""
+        hiss_spl = np.maximum(self.hiss, EPS) * 10.0 ** (self.spl_db / 10.0)
+        band_floor = np.sqrt(self.thresholds(powers * MEAN_SQUARE_SCALE) / hiss_spl[np.newaxis, :])
+        out = np.full(powers.shape, self.gain_min)
+        kept = self.grid.kindex >= 0
+        out[:, kept] = np.maximum(self.gain_min, band_floor[:, self.grid.kindex[kept]])
+        return np.minimum(out, 1.0)
+
+
+class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
+    """The reference suppressor with the upgrades in `upgrades` (module docstring); the rest is the shipped estimator."""
+
+    def __init__(self, noise, noise_bias, gain_floor_db, dd_alpha, release=(0.0, None), *, upgrades, reference_wav):
+        super().__init__(noise, noise_bias, gain_floor_db, dd_alpha, release)
+        rate = sf.info(str(reference_wav)).samplerate
+        self.cepstrum = CepstralSmoother(rate) if CEPSTRAL in upgrades else None
+        self.absence = AbsenceEstimator(rate) if OMLSA in upgrades else None
+        self.masking = MaskingFloor(noise, rate, spl_offset_db(reference_wav), self.floor) if MASKING in upgrades else None
+        self.floors = itertools.repeat(self.floor)
+
+    def apply_pair(self, reference, restored):
+        """The shipped pass, with the masking floor of each reference frame read for the block first."""
+        if self.masking is not None:
+            self.floors = iter(self.masking.rows(np.mean(np.abs(reference) ** 2, axis=1)))
+        return super().apply_pair(reference, restored)
+
+    def _prior(self, power, noise, gamma):
+        """The a priori SNR: cepstrally smoothed, or the decision-directed rule of the shipped estimator."""
+        if self.cepstrum is not None:
+            smoothed = self.cepstrum.smooth(np.maximum(power - noise, spectral_suppress.XI_MIN * noise))
+            return np.maximum(smoothed / noise, spectral_suppress.XI_MIN)
+        estimate = self.alpha * self.gain**2 * self.gamma + (1.0 - self.alpha) * np.maximum(gamma - 1.0, 0.0)
+        return np.maximum(estimate, spectral_suppress.XI_MIN)
+
+    def _rule(self, gamma, xi):
+        """The gain for the frame: the LSA gain, or OM-LSA's presence-weighted one."""
+        gain = spectral_suppress.lsa_gain(gamma, xi)
+        if self.absence is None:
+            return gain
+        presence = presence_probability(gamma, xi, self.absence.current(len(xi)))
+        self.absence.update(xi)
+        return omlsa_gain(gain, presence, self.floor)
+
+    def _gain(self, power):
+        """One frame's gain from its channel-power mean, advancing the state; floored per bin by the masking floor."""
+        noise = self.bias * self.noise * self.tracker.update(float(np.mean(power / self.noise)))
+        gamma = power / noise
+        xi = self._prior(power, noise, gamma)
+        self.gain = np.clip(self._rule(gamma, xi), next(self.floors), 1.0)
+        self.gamma = gamma
+        return self.gain

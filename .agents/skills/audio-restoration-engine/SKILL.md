@@ -846,6 +846,18 @@ audio alignment, or FFmpeg multiplexing.
   output exactly. The APL v9 loop accepted the suppressor in round 2 (with
   the per-frame fill shelved at 2 kHz, fill 18 dB) and plateaued there in
   round 3 (2026-10-20).
+- **Reference suppressor's gain upgrades (2026-12-02)**:
+  `suppress_cepstral_smoothing`, `suppress_omlsa_gain` and
+  `suppress_masking_floor` (all off) live in `modules/suppressor_gain.py`;
+  `reference_suppress.suppress` is the one hook (`with_upgrades` names the
+  output, `suppress_by_reference_or_none` passes
+  `suppressor_class=UpgradedSuppressor` to `spectral_suppress` only when a
+  key is on). The masking floor reuses ear v4's model through
+  `ear.hiss_programme.masked_threshold_spl` (the split of `nmr`, unchanged
+  in value) and imports `modules.ear` absolutely: the stage-cache allowlist
+  test reads a relative `from .ear import hiss_floor` as the post-cache
+  `modules/hiss_floor.py`. Numbers and the musical-noise proxy:
+  `docs/configuration.md`, "The suppressor's gain upgrades".
 - **Reference suppressor's programme release (2026-10-20)**:
   `apl_reference_release_db` / `cathar_reference_release_db` (0, off;
   `ReferenceSuppressor._released`, `RELEASE_SPAN_DB` 6). Of the IA trips

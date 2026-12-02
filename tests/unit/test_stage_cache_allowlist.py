@@ -61,6 +61,10 @@ READ_SITES = {
     "apl_post_neural_suppress_min_residual_db": ("APL_POST_NEURAL_SUPPRESS_MIN_RESIDUAL_DB", {"post_neural_suppress.py:*"}),
     "apl_reference_suppress": ("APL_REFERENCE_SUPPRESS", {"post_neural_suppress.py:*"}),
     "apl_reference_release_db": ("APL_REFERENCE_RELEASE_DB", {"post_neural_suppress.py:*"}),
+    # The reference suppressor's gain upgrades.
+    "suppress_cepstral_smoothing": ("SUPPRESS_CEPSTRAL_SMOOTHING", {"suppressor_gain.py:*"}),
+    "suppress_omlsa_gain": ("SUPPRESS_OMLSA_GAIN", {"suppressor_gain.py:*"}),
+    "suppress_masking_floor": ("SUPPRESS_MASKING_FLOOR", {"suppressor_gain.py:*"}),
     "linear_air_gate": ("LINEAR_AIR_GATE", {"post_neural_suppress.py:*"}),
     "apl_neural_level_restore": ("APL_NEURAL_LEVEL_RESTORE", {"neural_level.py:*"}),
     # The burst ceiling after the polish.
