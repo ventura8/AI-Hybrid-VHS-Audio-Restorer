@@ -48,7 +48,6 @@ from pathlib import Path
 import yaml
 
 from scripts.confirm_presets_tally import (
-    LOCAL_COUNT,
     blob_mismatches,
     eta_text,
     local_names,
@@ -262,7 +261,9 @@ def night_names(ctx):
 
 
 def first_output(folder, name):
-    return next(Path(folder).glob(f"{name}_*Cleaned.mkv"), None)
+    """`folder/<name>_Auto_Cleaned.mkv` (auto mode's own suffix) when it exists."""
+    path = Path(folder) / f"{name}{SUFFIX}.mkv"
+    return path if path.is_file() else None
 
 
 def _stage_inputs(ctx, folder, names):
@@ -283,32 +284,85 @@ def render_folder(ctx, folder, repo, config, names):
     ctx.log(f"{folder.name}: rendering {len(todo)} with {repo}")
 
     def count():
-        return len(list(folder.glob("*_Cleaned.mkv")))
+        return len(list(folder.glob(f"*{SUFFIX}.mkv")))
 
     cmd = [ctx.python, repo / "restore_audio_hybrid.py", *[f"{n}.mkv" for n in todo]]
     ctx.log(f"{folder.name}: exit {run(ctx, cmd, folder, folder / 'run.log', progress=(folder.name, count, count() + len(todo)))}")
 
 
-def new_is_current(ctx):
-    """Whether night/new holds the incumbent's output: one fresh incumbent render must match it (recorded once)."""
-    record = ctx.work / "new_check.json"
-    if record.exists():
-        return json.loads(record.read_text(encoding="utf-8"))["same"]
-    name = next(n for n in night_names(ctx) if int(n[:3]) >= LOCAL_COUNT)
-    check_incumbent(ctx)
-    render_folder(ctx, ctx.work / "new_check", ctx.incumbent, config_text(ctx.incumbent), [name])
-    same = audio_sha(first_output(ctx.work / "new_check", name)) == audio_sha(first_output(ctx.night / "new", name))
-    record.write_text(json.dumps({"clip": name, "same": same}), encoding="utf-8")
-    ctx.log(f"night/new {'matches' if same else 'does NOT match'} a fresh incumbent render of {name}")
+STORED = ("fix", "new")
+PROOF_CLIPS = {"fix": 1, "new": 3}
+
+
+def provenance_key(ctx):
+    """What a stored incumbent must have been rendered by: the incumbent revision and its config.yaml's digest."""
+    return {"rev": ctx.rev, "config_sha256": hashlib.sha256(config_text(ctx.incumbent).encode("utf-8")).hexdigest()}
+
+
+def _shortest_first(ctx, label):
+    """The night/<label> clips, shortest light copy first."""
+    names = [n for n in night_names(ctx) if first_output(ctx.night / label, n)]
+    return sorted(names, key=lambda n: (ctx.night / "src" / f"{n}.mkv").stat().st_size)
+
+
+def _multi_scene(counts, name):
+    count = counts.get(name)
+    return isinstance(count, int) and count >= 2
+
+
+def proof_clips(ctx, label):
+    """The night/<label> clips a fresh render must reproduce: the shortest with 2+ scenes, then the shortest others."""
+    names = _shortest_first(ctx, label)
+    counts = night_scene_counts(ctx, names[: PROOF_CLIPS[label] * 4], label)
+    multi = [n for n in names if _multi_scene(counts, n)][:1]
+    return (multi + [n for n in names if n not in multi])[: PROOF_CLIPS[label]]
+
+
+def night_scene_counts(ctx, names, label):
+    """Pass 1's scene counts of night light copies (the scenes subcommand, cached in the work root)."""
+    listing = ctx.work / f"proof_{label}_inputs.txt"
+    listing.write_text("\n".join(str(ctx.night / "src" / f"{n}.mkv") for n in names), encoding="utf-8")
+    record = ctx.work / "scenes_night.json"
+    cmd = [ctx.python, "-m", "scripts.confirm_two_pass_presets", "scenes", record, ctx.work / "scenes_night", listing]
+    run(ctx, cmd, ctx.candidate, ctx.work / "scenes_night.log")
+    return json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+
+
+def stored_is_current(ctx, label):
+    """Whether night/<label> holds the incumbent revision's renders: proven once per revision and config by fresh
+    renders of PROOF_CLIPS[label] clips (a multi-scene one first), compared on decoded audio; recorded in the work root."""
+    record, key = ctx.work / f"provenance_{label}.json", provenance_key(ctx)
+    held = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+    if held.get("key") == key:
+        return held["same"]
+    clips = proof_clips(ctx, label)
+    same = _prove_stored(ctx, label, clips)
+    record.write_text(json.dumps({"key": key, "clips": clips, "same": same}), encoding="utf-8")
+    ctx.log(
+        f"night/{label} {'matches' if same else 'does NOT match'} fresh {ctx.rev} renders of {clips}: {'reused' if same else 'not reused'}"
+    )
     return same
 
 
+def _prove_stored(ctx, label, clips):
+    """Fresh incumbent renders of `clips` against night/<label>'s: all identical on decoded audio (and at least one)."""
+    check_incumbent(ctx)
+    folder = ctx.work / f"provenance_{label}"
+    render_folder(ctx, folder, ctx.incumbent, config_text(ctx.incumbent), clips)
+    return bool(clips) and all(_same_audio(first_output(folder, n), first_output(ctx.night / label, n)) for n in clips)
+
+
+def _same_audio(fresh, stored):
+    return bool(fresh and stored) and audio_sha(fresh) == audio_sha(stored)
+
+
 def incumbent_output(ctx, name):
-    """A stored incumbent render: night/fix, night/new when current, then this driver's own."""
-    found = first_output(ctx.night / "fix", name)
-    if found is None and (ctx.night / "new").exists() and new_is_current(ctx):
-        found = first_output(ctx.night / "new", name)
-    return found or first_output(ctx.work / "incumbent", name)
+    """A stored incumbent render proven to be the incumbent revision's (night/fix, then night/new), else this driver's own."""
+    for label in STORED:
+        found = first_output(ctx.night / label, name)
+        if found and stored_is_current(ctx, label):
+            return found
+    return first_output(ctx.work / "incumbent", name)
 
 
 def ensure_incumbents(ctx, names):
@@ -461,24 +515,41 @@ def renders(ctx, kind, tag, presets, out, wanted, max_clips):
     }
 
 
-def prove_skip(ctx, kind, side, row, out):
-    """One one-scene input rendered by both sides: identical decoded audio, or the skip is unsound."""
+def proof_key(ctx, presets):
+    """The skip proof's key: the incumbent's revision and config, the candidate's commit and config with `presets`."""
+    head = subprocess.run(
+        ["git", "-C", str(ctx.candidate), "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace"
+    ).stdout.strip()
+    candidate = hashlib.sha256(config_text(ctx.candidate, presets).encode("utf-8")).hexdigest()
+    return {**provenance_key(ctx), "candidate": head, "candidate_config_sha256": candidate}
+
+
+def prove_skip(ctx, kind, side, row, out, key):
+    """One one-scene input rendered by both sides: identical decoded audio, or the run stops (the skip is unsound)."""
     s, p = side["S"](row), side["P"](row)
-    same = bool(s and p) and audio_sha(s) == audio_sha(p)
-    (out / f"{kind}_skip_proof.json").write_text(
-        json.dumps({"clip": row["excerpt"], "S": str(s), "P": str(p), "identical": same}), encoding="utf-8"
-    )
+    same = _same_audio(s, p)
+    record = {"key": key, "clip": row["excerpt"], "S": str(s), "P": str(p), "identical": same}
+    (out / f"{kind}_skip_proof.json").write_text(json.dumps(record), encoding="utf-8")
     ctx.log(f"{kind}: skip proof on {row['excerpt']}: {'identical' if same else 'NOT identical: the skip is unsound'}")
+    if not same:
+        raise SystemExit(f"{kind}: a one-scene input rendered differently by the two sides ({row['excerpt']}); no clip is marked identical")
     return same
+
+
+def proof_current(path, key):
+    """Whether `path` holds a passed skip proof made under `key`."""
+    held = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return held.get("key") == key and held.get("identical") is True
 
 
 def prepare_set(ctx, kind, tag, presets, out, max_clips):
     manifest = source_manifest(ctx, kind, max_clips)
     multi, single = split_by_scenes(ctx, kind, manifest, out)
-    proof = single[0] if single and not (out / f"{kind}_skip_proof.json").exists() else None
+    key = proof_key(ctx, presets)
+    proof = single[0] if single and not proof_current(out / f"{kind}_skip_proof.json", key) else None
     side = renders(ctx, kind, tag, presets, out, multi + ([proof] if proof else []), max_clips)
     if proof:
-        prove_skip(ctx, kind, side, proof, out)
+        prove_skip(ctx, kind, side, proof, out, key)
     return multi, single, side
 
 

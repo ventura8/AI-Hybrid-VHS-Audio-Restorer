@@ -56,7 +56,11 @@ def test_every_step_proves_its_skip_and_logs(world, monkeypatch):
     out, log, _calls = _full_run(world, monkeypatch)
     proofs = [json.loads((out / f"{kind}_skip_proof.json").read_text(encoding="utf-8"))["identical"] for kind in ("ia", "rv2")]
     assert proofs == [True, True]
-    expected = ("ia: 1 of 2 inputs read 2+ scenes", "rv2: 1 multi-scene fixtures scored (1 one-scene identical)", "night/new matches")
+    expected = (
+        "ia: 1 of 2 inputs read 2+ scenes",
+        "rv2: 1 multi-scene fixtures scored (1 one-scene identical)",
+        "night/new matches fresh 04cef16 renders",
+    )
     assert [line for line in expected if line not in log] == []
 
 
@@ -76,7 +80,7 @@ def test_a_missing_render_is_logged_not_scored(world, monkeypatch):
     ctx, args = _ctx(world)
     monkeypatch.setattr(driver, "render_folder", lambda *a: None)
     monkeypatch.setattr(driver, "ensure_incumbents", lambda *a: None)
-    (world["work"] / "new_check.json").write_text(json.dumps({"same": True}), encoding="utf-8")
+    monkeypatch.setattr(driver, "stored_is_current", lambda ctx, label: True)
     out = world["work"] / "none"
     out.mkdir()
     driver.step_local(ctx, out, [], args)
@@ -96,16 +100,38 @@ def test_a_stale_night_new_is_not_reused(world, monkeypatch):
     _machine(monkeypatch, world)
     (world["night"] / "new" / "018_one_Auto_Cleaned.mkv").write_bytes(b"older")
     ctx, _args = _ctx(world)
-    assert not driver.new_is_current(ctx)
-    assert not driver.new_is_current(ctx)
     assert driver.incumbent_output(ctx, "019_two") is None
+    record = json.loads((world["work"] / "provenance_new.json").read_text(encoding="utf-8"))
+    assert record["clips"] == ["018_one", "019_two"] and record["same"] is False
 
 
-def test_an_unsound_skip_is_reported(world, monkeypatch):
+def test_provenance_is_redone_when_the_revision_changes(world, monkeypatch):
+    machine = _machine(monkeypatch, world)
+    ctx, _args = _ctx(world)
+    assert driver.stored_is_current(ctx, "fix")
+    renders = len(machine.calls)
+    assert driver.stored_is_current(ctx, "fix")
+    assert len(machine.calls) == renders
+    ctx.rev = "other"
+    ctx.checked = True
+    driver.stored_is_current(ctx, "fix")
+    assert len(machine.calls) > renders
+
+
+def test_an_unsound_skip_stops_the_run(world):
     ctx, _args = _ctx(world)
     side = {"S": lambda row: None, "P": lambda row: None}
-    assert not driver.prove_skip(ctx, "ia", side, {"excerpt": "one.mkv"}, world["work"])
+    with pytest.raises(SystemExit, match="no clip is marked identical"):
+        driver.prove_skip(ctx, "ia", side, {"excerpt": "one.mkv"}, world["work"], {"rev": "r"})
     assert "NOT identical" in (world["work"] / "confirm.log").read_text(encoding="utf-8")
+
+
+def test_a_skip_proof_holds_only_under_its_key(tmp_path):
+    path = tmp_path / "proof.json"
+    assert not driver.proof_current(path, {"rev": "a"})
+    path.write_text(json.dumps({"key": {"rev": "a"}, "identical": True}), encoding="utf-8")
+    assert driver.proof_current(path, {"rev": "a"})
+    assert not driver.proof_current(path, {"rev": "b"})
 
 
 def test_tune_render_with_no_rows_renders_nothing(world, monkeypatch):
