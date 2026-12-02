@@ -711,8 +711,15 @@ and clipping in a 100 ms event (cathar 0.8.0, 2026-12-02): `decrackle`,
 `declick` (at `-t 3`) and `inpaint` give the event's samples bit for bit on
 a chunk cut 0.25 s or more either side of it, at any cut; `declip` (SPADE)
 matches only on cuts that fall on a multiple of 256 samples at least 1 s
-from the event, and differs by up to 0.23 at 0.25 s. cathar's stages are not
-wired to the defect map yet.
+from the event, and differs by up to 0.23 at 0.25 s. With a defect map in
+the strategy (`two_pass_defect_repair` on), cathar's chain follows those cuts
+(`modules/cathar_spans.py`): `declick` and `decrackle` run on chunks 0.25 s
+around the click and crackle events, `inpaint` on a chunk around each dropout
+with its span named, and `declip` on 256-aligned chunks 1 s around the clip
+events, the clip events replacing the scanner's declip verdict. Only the
+events' own samples and channels are spliced back; a stage with no event of
+its kind does not run. Without a map every stage keeps today's whole-file
+command and its bytes (`tests/unit/test_cathar_spans.py`).
 
 Not done yet:
 
