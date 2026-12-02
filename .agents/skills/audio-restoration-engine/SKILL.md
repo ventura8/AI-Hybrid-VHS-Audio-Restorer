@@ -1336,6 +1336,15 @@ audio alignment, or FFmpeg multiplexing.
    (`judge.MOVE_GUARDS`) worse than the incumbent, and wins outside the ties
    (`judge.prefer_over`). An all-incumbent tape muxes the incumbent
    unstitched.
+1. Short groups (`two_pass_cluster_gate`, on): a group under 15 s of its
+   own waits; the short groups of one noise cluster are then judged as one
+   joined span per candidate (a member without the render lends its
+   incumbent span), padded with the incumbent's render of the neighbouring
+   tape to 15 s when still shorter (judging only, never stitched). The
+   choice applies to each member that rendered it, at its own level gain;
+   the rest keep the incumbent (`modules/two_pass_cluster.py`). Alone, 95 of
+   106 groups under 15 s in the v1.5.0 logs tied the incumbent or went
+   unread.
 1. The groups are joined with raised-cosine crossfades, then synced and
    muxed once.
 

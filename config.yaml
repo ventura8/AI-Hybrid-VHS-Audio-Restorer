@@ -1159,6 +1159,13 @@ two_pass_event_max_s: 2.0
 two_pass_pad_s: 10.0
 two_pass_crossfade_s: 1.0
 two_pass_ear_pick_min_s: 45.0
+# A group under the ear's 15 s window is judged together with the other short
+# groups of its noise cluster (the joined spans of every candidate against the
+# joined sources), padded with the incumbent's render of the neighbouring
+# scenes to 15 s when still shorter; the winner applies to each member that
+# rendered it. On the v1.5.0 logs 95 of 106 groups under 15 s tied or went
+# unread when gated alone. false: each group gated alone (v1.5.0).
+two_pass_cluster_gate: true
 # Setting presets each group also renders, in a child process with an overlay
 # config.yaml (the active settings plus the preset's overrides), so the ear's
 # incumbent gate chooses among the single pass, the engines and the presets.

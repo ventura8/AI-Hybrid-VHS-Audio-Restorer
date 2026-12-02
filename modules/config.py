@@ -1518,6 +1518,9 @@ TWO_PASS_PAD_S = float(CONFIG.get("two_pass_pad_s", 10.0))
 TWO_PASS_CROSSFADE_S = float(CONFIG.get("two_pass_crossfade_s", 1.0))
 TWO_PASS_EAR_PICK_MIN_S = float(CONFIG.get("two_pass_ear_pick_min_s", 45.0))
 TWO_PASS_PRESETS = dict(CONFIG.get("two_pass_presets") or {})
+# A group under the ear's 15 s window is judged with its noise cluster's other short groups, padded with incumbent
+# context to 15 s when still shorter (`modules/two_pass_cluster.py`); off gates each group alone, as v1.5.0.
+TWO_PASS_CLUSTER_GATE = bool(CONFIG.get("two_pass_cluster_gate", True))
 TWO_PASS_CANDIDATES = list(CONFIG.get("two_pass_candidates") or [])
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
