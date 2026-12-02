@@ -43,8 +43,9 @@ import scipy.signal
 import soundfile as sf
 
 from . import config as cfg
-from . import impulse_repair
+from . import impulse_repair, wav_blocks
 from .azimuth_shift import shift_map
+from .hygiene import atomic_target
 from .utils import log_msg
 
 DEFECT_MAP_NAME = "defect_map.json"
@@ -440,29 +441,62 @@ def repair_array(audio, rate, defect_map):
     `audio` is `(frames, channels)` at `rate`; the map's samples are scaled from its own rate to it.
     """
     out = np.array(audio, dtype=np.float32, copy=True)
-    defect_map = load_map(defect_map)
-    if defect_map is None:
-        return out, 0
-    ratio = rate / float(defect_map["sample_rate"])
-    repaired = 0
-    for event in repair_events(defect_map):
-        start, stop = _scaled(event, ratio, len(out))
-        if stop > start and repair_one(out, event, (start, stop), rate):
-            repaired += 1
+    repaired = _repair_spans(len(out), rate, defect_map, (lambda lo, hi: out[lo:hi], _store_into(out)))
     return out, repaired
 
 
+def _store_into(out):
+    def store(first, rows):
+        out[slice(first, first + len(rows))] = rows
+
+    return store
+
+
+def _repair_spans(frames, rate, defect_map, access):
+    """Repairs each event on its own context window: `access` is `(fetch(lo, hi), store(first, rows))`; the window
+    holds `repair_one`'s own margin, so a window repair equals a whole-array one. Returns how many events changed."""
+    defect_map = load_map(defect_map)
+    if defect_map is None:
+        return 0
+    fetch, store = access
+    ratio, repaired = rate / float(defect_map["sample_rate"]), 0
+    for event in repair_events(defect_map):
+        start, stop = _scaled(event, ratio, frames)
+        if stop > start:
+            repaired += _repair_window(event, (start, stop), (frames, rate), access=(fetch, store))
+    return repaired
+
+
+def _repair_window(event, span, shape, access):
+    """One event repaired in its context window; 1 when a channel changed (its event samples stored back), else 0."""
+    (start, stop), (frames, rate), (fetch, store) = span, shape, access
+    margin = max(CONTEXT_MIN_SAMPLES, stop - start)
+    low, high = max(0, start - margin), min(frames, stop + margin)
+    window = np.array(fetch(low, high), dtype=np.float32, copy=True)
+    if not repair_one(window, event, (start - low, stop - low), rate):
+        return 0
+    store(start, window[slice(start - low, stop - low)])
+    return 1
+
+
 def repair_file(source_wav, output_dir, defect_map, label="Event Repair"):
-    """`source_wav` with its events repaired, written into `output_dir`; `source_wav` itself when nothing was repaired."""
-    audio, rate = sf.read(str(source_wav), dtype="float32", always_2d=True)
-    repaired, count = repair_array(audio, rate, defect_map)
-    if not count:
-        log_msg(f"    [{label}] No event needed a repair.")
-        return source_wav
+    """`source_wav` with its events repaired, written into `output_dir`; `source_wav` itself when nothing was repaired.
+
+    Streamed: the source is copied blockwise as 32-bit float (`wav_blocks.copy_float`), then each event's context is
+    read from the copy and only the event's samples written back, so a long group file is never held whole."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     target = output_dir / f"{Path(source_wav).stem}_events.wav"
-    sf.write(str(target), repaired, rate, subtype="FLOAT")
+    with atomic_target(target) as partial:
+        rate = wav_blocks.copy_float(source_wav, partial)
+        with sf.SoundFile(str(partial), "r+") as handle:
+            access = (lambda lo, hi: wav_blocks.read_rows(handle, lo, hi), lambda first, rows: wav_blocks.write_rows(handle, first, rows))
+            count = _repair_spans(handle.frames, rate, defect_map, access)
+        if not count:
+            Path(partial).unlink()
+    if not count:
+        log_msg(f"    [{label}] No event needed a repair.")
+        return source_wav
     log_msg(f"    [{label}] Repaired {count} of {len(repair_events(load_map(defect_map)))} defect-map event(s) in place.")
     return target
 

@@ -842,6 +842,14 @@ events' own samples and channels are spliced back; a stage with no event of
 its kind does not run. Without a map every stage keeps today's whole-file
 command and its bytes (`tests/unit/test_cathar_spans.py`).
 
+**Memory.** The event stages stream their files (`modules/wav_blocks.py`):
+the input is copied blockwise as 32-bit float, then only each event's
+context is read and only its samples written back with `soundfile`'s seek
+(`event_repair.repair_file`, which `print_source` uses, and
+`cathar_spans.run_on_events`). A four-hour group file is never held whole
+(about 11 GB as float32 stereo); the samples are the same as the whole-file
+read's.
+
 **Azimuth.** The map counts the raw tape's samples, but every repair (APL's
 event repair, cathar's event spans, the buzz and hum spans, the print source)
 reads the pre-conditioned audio, where the azimuth correction's `adelay`

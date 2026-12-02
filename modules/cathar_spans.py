@@ -19,7 +19,7 @@ from contextvars import ContextVar
 import numpy as np
 import soundfile as sf
 
-from . import event_repair
+from . import event_repair, wav_blocks
 from .utils import CATHAR_BIN, run_command_with_progress
 
 # stage -> (event kinds it repairs, margin in seconds, cut alignment in samples)
@@ -121,18 +121,23 @@ def _run_chunk(cathar_args, chunk_audio, rate, tmp_wav, task_desc):
 
 
 def _splice(out, repaired, lo, spans):
-    """Writes the chunk's repaired samples back on the events' own samples and channels only."""
+    """Writes the chunk's repaired samples back on the events' own samples and channels only (`out` an open file)."""
     for start, stop, channels in spans:
-        out[start:stop, list(channels)] = repaired[slice(start - lo, stop - lo)][:, list(channels)]
+        rows = wav_blocks.read_rows(out, start, stop)
+        rows[:, list(channels)] = repaired[slice(start - lo, stop - lo)][:, list(channels)]
+        wav_blocks.write_rows(out, start, rows)
 
 
 def run_on_events(stage, cmd_args, input_wav, tmp_wav, task_desc, _total_duration=None):
     """A `_run_cathar_step` runner: `input_wav` with the stage run on each event chunk and only the events' samples
-    spliced back, written to `tmp_wav`."""
-    audio, rate = sf.read(str(input_wav), dtype="float32", always_2d=True)
+    spliced back, written to `tmp_wav`.
+
+    Streamed: the input is copied blockwise into `tmp_wav` (`wav_blocks.copy_float`); each chunk is read from the
+    input and only its events' samples are written over the copy, so a long group file is never held whole."""
+    rate = wav_blocks.copy_float(input_wav, tmp_wav)
     args = [arg for arg in cmd_args if not str(arg).startswith(EVENTS_TAG)]
-    out = audio.copy()
-    for lo, hi, spans in _chunks(_spans(stage, len(audio), rate, audio.shape[1]), len(audio), rate, stage):
-        repaired = _run_chunk(args + _span_args(stage, lo, spans, rate), audio[lo:hi], rate, tmp_wav, task_desc)
-        _splice(out, repaired, lo, spans)
-    sf.write(str(tmp_wav), out, rate, subtype="FLOAT")
+    with sf.SoundFile(str(input_wav)) as source, sf.SoundFile(str(tmp_wav), "r+") as out:
+        length = source.frames
+        for lo, hi, spans in _chunks(_spans(stage, length, rate, source.channels), length, rate, stage):
+            chunk = wav_blocks.read_rows(source, lo, hi)
+            _splice(out, _run_chunk(args + _span_args(stage, lo, spans, rate), chunk, rate, tmp_wav, task_desc), lo, spans)
