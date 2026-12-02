@@ -64,9 +64,10 @@ GUARDS = {
     "balance_top_db.output.median": ("down", -1.0),
 }
 # reading -> (worse, max_move, bound or None), from tata_v4.yaml's constraints that carry a max_move, tripped as the
-# grid's `reward.Constraint` trips them: worse than the incumbent (the single pass) by more than max_move where there
-# is no bound; with one, worse than the incumbent and past the bound, by more than max_move either way; and a reading
-# the incumbent has that the candidate lost trips too.
+# incumbent gate trips them: worse than the incumbent (the single pass) by more than max_move, bound or not, and with a
+# bound also worse and more than max_move past it; a reading the incumbent has that the candidate lost trips too. The
+# gate is stricter than a loop's `reward.Constraint`, which lets a move inside the bound pass: the overnight v1.5.0
+# run (2026-12-02) let cathar groups in that way, and the stitched tapes read the pump up to +11.6 dB (Gaudeamus).
 MOVE_GUARDS = {
     "hiss_prog_excess_db.output.median": ("up", 0.4, None),
     "hiss_pause_excess_db.output.tail": ("up", 0.35, None),
@@ -283,14 +284,12 @@ def _move_trips(held, moved, rule):
 
 
 def _worse_past_limit(held, moved, rule):
-    """Worse than `held` by more than max_move without a bound; with one, worse and past it, by more than max_move
-    either way (the limit does not follow the incumbent past the bound)."""
+    """Worse than `held` by more than max_move; with a bound, also worse and more than max_move past it."""
     worse, max_move, bound = rule
     sign = 1.0 if worse == "up" else -1.0
     move = sign * (moved - held)
-    if bound is None:
-        return move > max_move
-    return move > 0.0 and max(move, sign * (moved - bound)) > max_move and sign * (moved - bound) > 0.0
+    past = 0.0 if bound is None else sign * (moved - bound)
+    return move > max_move or (move > 0.0 and past > max_move)
 
 
 def prefer_over(incumbent, candidates):

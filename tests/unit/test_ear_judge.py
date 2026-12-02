@@ -89,11 +89,12 @@ def test_prefer_over_keeps_the_incumbent_when_a_candidate_moves_a_guard_too_far(
     assert judge.prefer_over(held, {"cathar": _read(0.5, **{PAUSE_TAIL: 1.3})}) == "cathar"
 
 
-def test_a_bounded_move_guard_trips_only_past_its_bound():
+def test_a_bounded_move_guard_trips_on_a_move_inside_its_bound():
     pump = "hiss_pump_db.output.median"
     held = _read(2.0, **{pump: 1.0})
-    assert not judge.moved_worse(held, _read(0.5, **{pump: 4.5}))
-    assert judge.prefer_over(held, {"cathar": _read(0.5, **{pump: 4.5})}) == "cathar"
+    assert judge.moved_worse(held, _read(0.5, **{pump: 4.5})) == [pump]
+    assert judge.prefer_over(held, {"cathar": _read(0.5, **{pump: 4.5})}) == judge.INCUMBENT
+    assert judge.prefer_over(held, {"cathar": _read(0.5, **{pump: 3.9})}) == "cathar"
 
 
 def test_a_bounded_move_guard_trips_past_its_bound_whatever_the_incumbent():
