@@ -115,6 +115,7 @@ class Context:
             "AI_RESTORE_DATA_ROOTS": os.pathsep.join([str(self.work.parent), str(self.night.parent), str(self.incumbent)]),
         }
         self.checked = False
+        self.render_failures = []
         self.search = search_settings.from_args(args)
         self.rv2_root = Path(args.rv2_root) if getattr(args, "rv2_root", None) else None
 
@@ -255,7 +256,10 @@ def render_folder(ctx, folder, repo, config, names, src=None):
         return len(list(folder.glob(f"*{SUFFIX}.mkv")))
 
     cmd = [ctx.python, repo / "restore_audio_hybrid.py", *[f"{n}.mkv" for n in todo]]
-    ctx.log(f"{folder.name}: exit {run(ctx, cmd, folder, folder / 'run.log', progress=(folder.name, count, count() + len(todo)))}")
+    code = run(ctx, cmd, folder, folder / "run.log", progress=(folder.name, count, count() + len(todo)))
+    ctx.log(f"{folder.name}: exit {code}")
+    if code != 0:
+        ctx.render_failures.append(folder.name)
 
 
 STORED = ("fix", "new")
@@ -707,6 +711,14 @@ def main(argv=None):
     wait_idle(ctx, args.no_wait)
     run_steps(ctx, out, tag, args)
     ctx.log("done")
+    stop_on_render_failures(ctx)
+
+
+def stop_on_render_failures(ctx):
+    """Exits 1 when any render batch of the run failed, so a caller never reads a partial run as a clean one."""
+    if ctx.render_failures:
+        ctx.log(f"render failed in {', '.join(ctx.render_failures)}: exit 1")
+        raise SystemExit(1)
 
 
 def run_steps(ctx, out, tag, args):
