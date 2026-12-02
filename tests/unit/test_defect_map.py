@@ -40,7 +40,7 @@ def test_contract_fields(tmp_path):
     audio, _truth = with_clicks(1, count=3)
     path = write(tmp_path, audio)
     found = defect_map.build_defect_map(path)
-    assert set(found) == {"version", "sample_rate", "source_sha", "events"}
+    assert set(found) == {"version", "settings", "sample_rate", "source_sha", "events"}
     assert (found["version"], found["sample_rate"], found["source_sha"]) == (defect_map.VERSION, RATE, defect_map.source_sha(path))
     assert found["events"]
     assert _event_shapes(found["events"]) == {(True, True, int, True)}

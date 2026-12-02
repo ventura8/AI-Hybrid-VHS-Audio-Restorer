@@ -19,19 +19,22 @@ mono mix (`channel` None), and so is pumping.
 The tape is streamed in `BLOCK_S` blocks with `CONTEXT_S` of audio either side, each event kept by the block its start
 falls in, so the memory stays bounded on a 4 h tape. A whole-file prepass reads each channel's peak for the clipping
 rule and the loud frames' level that sets each click's audibility (`modules/defect_audibility.py`).
-The map is cached in the work folder, keyed on the source's SHA-256 and `VERSION`. Version 2 adds the pump type; the
+The map is cached in the work folder, keyed on the source's SHA-256, `VERSION` and `settings_digest` (the detectors'
+constants, the critical level and `two_pass_hop_ms`). Version 2 adds the pump type; the
 contract's shape is unchanged, but a version 1 map cached before it holds no pump events, so the version moved to rebuild
 it rather than read it as pump-free.
 """
 
 import hashlib
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
 
+from modules import config as cfg
 from modules import defect_audibility, defect_impulses, defect_levels, defect_pump, defect_spans
 
 VERSION = 2
@@ -137,7 +140,13 @@ def build_defect_map(wav_path, analysis=None, sha=None):
         readings += _window_spans(window, rate, analysis)
     events += _assemble(clicks, readings, rate, int(info.frames))
     events.sort(key=lambda event: (event["start"], EVENT_TYPES.index(event["type"]), -1 if event["channel"] is None else event["channel"]))
-    return {"version": VERSION, "sample_rate": rate, "source_sha": sha or source_sha(wav_path), "events": events}
+    return {
+        "version": VERSION,
+        "settings": settings_digest(),
+        "sample_rate": rate,
+        "source_sha": sha or source_sha(wav_path),
+        "events": events,
+    }
 
 
 def write(defect_map, work_dir):
@@ -159,10 +168,28 @@ def _read_cache(path):
 
 
 def load(work_dir, wav_path=None, sha=None):
-    """The cached map when it was built by this `VERSION` from this source (its SHA, or `wav_path`'s), else None."""
+    """The cached map when it was built by this `VERSION` with these settings (`settings_digest`) from this source (its
+    SHA, or `wav_path`'s), else None."""
     cached = _read_cache(Path(work_dir) / CACHE_NAME) or {}
-    key = (cached.get("version"), cached.get("source_sha"))
-    return cached if key == (VERSION, _wanted_sha(wav_path, sha)) else None
+    key = (cached.get("version"), cached.get("settings"), cached.get("source_sha"))
+    return cached if key == (VERSION, settings_digest(), _wanted_sha(wav_path, sha)) else None
+
+
+def _constants(module):
+    """A module's upper-case constants that are plain values (numbers, strings, tuples of them), by name."""
+    plain = (int, float, str, bool, tuple, frozenset)
+    return {name: repr(value) for name, value in sorted(vars(module).items()) if name.isupper() and isinstance(value, plain)}
+
+
+def settings_digest():
+    """A digest of everything the map depends on besides the source: this module's and the detectors' constants (the
+    map's own `VERSION` included), the critical level the clicks' audibility is read at, and `two_pass_hop_ms`, the
+    row the pass 1 readings the span kinds take are cut at. A change to any of them rebuilds a cached map."""
+    detectors = (sys.modules[__name__], defect_audibility, defect_impulses, defect_levels, defect_pump, defect_spans)
+    document = {module.__name__: _constants(module) for module in detectors}
+    document["critical_level_db"] = repr(defect_audibility.hiss_floor.L_CRIT_DB)
+    document["two_pass_hop_ms"] = repr(cfg.TWO_PASS_HOP_MS)
+    return hashlib.sha256(json.dumps(document, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 
 def _wanted_sha(wav_path, sha):

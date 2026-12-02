@@ -1028,7 +1028,10 @@ delivered stereo track measures -16 LUFS.
 `two_pass_defect_map` (off, so every output keeps its bytes) names two-pass
 v2's per-event defect list
 (`modules/defect_map.py`), cached in the work folder as `defect_map.json`
-and keyed on the source's SHA-256 and the map's version. Each event carries
+and keyed on the source's SHA-256, the map's version and a digest of its
+settings (`settings_digest`: the detectors' constants, the critical level
+clicks are judged at and `two_pass_hop_ms`), so a change to any of them
+rebuilds a cached map. Each event carries
 its type, sample span, channel and severity. Pass 1 writes it
 (`two_pass_maps.write_defect_map`) when `two_pass_defect_map` or
 `two_pass_defect_repair` is on, the latter's event repair reading it:
