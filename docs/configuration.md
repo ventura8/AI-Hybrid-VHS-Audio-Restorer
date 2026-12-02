@@ -713,7 +713,11 @@ scan the flow uses; `two_pass.render` takes the queued result where the
 serial flow would have rendered it, so the gate still decides group by group
 on the main thread. The worker's log lines carry `[G<n> cathar]` and the
 main thread's `[G<n>]`. The presets' child processes stay serial. The batch
-counts the worker's render in each file's RAM
+counts the worker's render in each file's RAM, and the worker starts a render
+only while that much RAM is available (else the main thread renders it, the
+same output); an error or an early end cancels the queue and kills the running
+render's processes, and a failed render nobody took is logged, or raised when
+unrecoverable (`memory_guard`). The batch also counts it
 (`batch_jobs.concurrent_render_ram_gb`: 1 GB plus 14.8 GB per hour of tape,
 from cathar's declip at about 7.9 GB on a 32 min tape) in `auto` and
 `cathar`. Speed only: a mocked three-group auto run gives the same group

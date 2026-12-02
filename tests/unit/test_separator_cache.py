@@ -54,14 +54,34 @@ def test_on_reuses_the_loaded_model_aimed_at_each_calls_folder(fake, monkeypatch
     assert (tmp_path / "b").is_dir()
 
 
-def test_the_key_separates_models_and_thresholds_and_holds_at_most_two(fake, monkeypatch, tmp_path):
+def test_the_threshold_is_set_per_call_and_the_key_holds_at_most_two(fake, monkeypatch, tmp_path):
     monkeypatch.setattr(separator_cache.cfg, "SEPARATOR_CACHE_ENABLE", True)
     whole = processing._loaded_separator(tmp_path / "a", "m.ckpt")
     chunk = processing._loaded_separator(tmp_path / "a", "m.ckpt", normalization_threshold=1.0)
+    assert chunk is whole and fake.built == 1
+    assert whole.normalization_threshold == 1.0 == whole.model_instance.normalization_threshold
     other = processing._loaded_separator(tmp_path / "a", "n.ckpt")
-    assert len({id(whole), id(chunk), id(other)}) == 3 and separator_cache.size() == separator_cache.MAX_ENTRIES
-    assert processing._loaded_separator(tmp_path / "c", "n.ckpt") is other
+    third = processing._loaded_separator(tmp_path / "a", "o.ckpt")
+    assert len({id(whole), id(other), id(third)}) == 3 and separator_cache.size() == separator_cache.MAX_ENTRIES
     assert processing._loaded_separator(tmp_path / "c", "m.ckpt") is not whole
+
+
+def test_a_separation_that_raises_drops_the_separator(fake, monkeypatch, tmp_path):
+    monkeypatch.setattr(separator_cache.cfg, "SEPARATOR_CACHE_ENABLE", True)
+    freed = []
+    monkeypatch.setattr(separator_cache, "_free_device_memory", lambda: freed.append(1))
+    separator = processing._loaded_separator(tmp_path / "a", "m.ckpt")
+
+    def broken(_path):
+        raise RuntimeError("CUDA error")
+
+    separator.separate = broken
+    with pytest.raises(RuntimeError, match="CUDA error"):
+        separator_cache.separate(separator, "x.wav")
+    assert separator_cache.size() == 0 and freed == [1]
+    assert processing._loaded_separator(tmp_path / "a", "m.ckpt") is not separator
+    separator.separate = lambda path: [path]
+    assert separator_cache.separate(separator, "y.wav") == ["y.wav"]
 
 
 def test_cache_key_leaves_the_output_folder_out():

@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import log_context, processing, two_pass, two_pass_concurrency, utils
+from modules import log_context, memory_guard, processing, two_pass, two_pass_concurrency, utils
 from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _scene, _wav
 from tests.unit.test_two_pass_incumbent import _judge_by_name
@@ -127,3 +127,101 @@ def test_log_prefix_goes_after_the_leading_whitespace_and_only_in_its_thread(mon
         other.join()
     utils.log_msg("after")
     assert printed == ["    [G1] [Two-pass] hello", "  plain", "after"]
+
+
+def test_an_error_while_unwinding_cancels_the_queue_and_kills_the_running_render(monkeypatch):
+    monkeypatch.setattr(two_pass_concurrency.cfg, "TWO_PASS_CONCURRENT_CATHAR", True)
+    started, release, ran, killed = threading.Event(), threading.Event(), [], []
+    monkeypatch.setattr(two_pass_concurrency, "kill_thread_processes", lambda ident: killed.append(ident) or release.set())
+
+    def running():
+        started.set()
+        release.wait(5)
+
+    with pytest.raises(ValueError, match="main thread"):
+        with two_pass_concurrency.worker() as worker:
+            worker.submit(("a", "cathar"), "", running)
+            worker.submit(("b", "cathar"), "", lambda: ran.append("b"))
+            started.wait(5)
+            raise ValueError("main thread")
+    assert killed and not ran
+
+
+def test_an_early_end_aborts_the_active_worker(monkeypatch):
+    monkeypatch.setattr(two_pass_concurrency.cfg, "TWO_PASS_CONCURRENT_CATHAR", True)
+    aborted = []
+    with two_pass_concurrency.worker() as worker:
+        monkeypatch.setattr(worker, "abort", lambda: aborted.append(1))
+        two_pass_concurrency.abort_active()
+    two_pass_concurrency.abort_active()
+    assert aborted == [1]
+
+
+def test_kill_thread_processes_kills_only_that_threads_commands(monkeypatch):
+    mine, other = mock_process(1, 7), mock_process(2, 8)
+    monkeypatch.setattr(two_pass_concurrency, "running_processes", lambda: [mine, other])
+    killed = []
+    monkeypatch.setattr(two_pass_concurrency.process_watchdog, "kill_process_tree", killed.append)
+    two_pass_concurrency.kill_thread_processes(7)
+    assert killed == [1]
+
+
+def mock_process(pid, ident):
+    """A stand-in for a running command started by thread `ident`."""
+    return type("P", (), {"pid": pid, "started_by": ident})()
+
+
+def test_an_unused_failed_render_is_logged_or_reraised_when_unrecoverable(monkeypatch):
+    monkeypatch.setattr(two_pass_concurrency.cfg, "TWO_PASS_CONCURRENT_CATHAR", True)
+    logged = []
+    monkeypatch.setattr(two_pass_concurrency, "log_msg", lambda message, **_kw: logged.append(message))
+
+    def fail():
+        raise RuntimeError("cathar failed")
+
+    with two_pass_concurrency.worker() as worker:
+        worker.submit(("a", "cathar"), "", fail)
+    assert "unused cathar render failed" in logged[-1]
+    monkeypatch.setattr(memory_guard, "reraise_unrecoverable", lambda exc, inputs=(): (_ for _ in ()).throw(exc))
+    with pytest.raises(RuntimeError, match="cathar failed"):
+        with two_pass_concurrency.worker() as worker:
+            worker.submit(("a", "cathar"), "", fail)
+
+
+def test_a_render_whose_ram_is_not_free_is_left_to_the_main_thread(monkeypatch, tmp_path):
+    monkeypatch.setattr(two_pass_concurrency.cfg, "TWO_PASS_CONCURRENT_CATHAR", True)
+    monkeypatch.setattr(two_pass_concurrency, "ram_fits", lambda need: need < 10)
+    calls = []
+    monkeypatch.setattr(two_pass, "_render_now", lambda *a, **_kw: calls.append(threading.current_thread().name) or Path("main.wav"))
+    with two_pass_concurrency.worker() as worker:
+        worker.submit(two_pass_concurrency.render_key(tmp_path, "cathar"), "", lambda: Path("worker.wav"), 50.0)
+        assert two_pass.render(tmp_path / "s.wav", tmp_path, "cathar", {}) == Path("main.wav")
+    assert calls == ["MainThread"]
+
+
+def test_ram_fits_reads_the_available_memory(monkeypatch):
+    import psutil
+
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: type("V", (), {"available": 8 * 2**30})())
+    assert two_pass_concurrency.ram_fits(0) and two_pass_concurrency.ram_fits(7.9)
+    assert not two_pass_concurrency.ram_fits(8.1)
+
+
+def test_concurrent_log_lines_are_all_counted(monkeypatch):
+    monkeypatch.setattr(utils, "_print_log_message", lambda _m: None)
+    monkeypatch.setattr(utils, "_append_log_file", lambda *_a: None)
+    before = utils._LEVEL_COUNTS["INFO"]
+    _run_threads([threading.Thread(target=_log_many) for _ in range(4)])
+    assert utils._LEVEL_COUNTS["INFO"] - before == 800
+
+
+def _log_many():
+    for _ in range(200):
+        utils.log_msg("x")
+
+
+def _run_threads(threads):
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
