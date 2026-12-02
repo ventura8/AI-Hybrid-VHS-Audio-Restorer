@@ -727,7 +727,11 @@ up from its own folder, a preset child's too.
   `speech.faint noise_bias=0.5; music.loud fill_db=-3`; offsets past the
   table's bounds are clipped, an unknown cell or knob stops the app at
   start-up. The key acts after the neural stage, so it stays out of the
-  stage cache's key.
+  stage cache's key. Under the suppressor upgrades the masking floor is read
+  without the gain floor and the two meet per bin and frame: the gain floor
+  is max(the curve's floor, the masking floor), so a table offset on
+  `gain_floor_db` reaches an upgraded suppressor too (a constant floor gives
+  the floor as before, bit for bit).
 
 Both stay off until the AI ear confirms them. Off, no timeline is written and
 every output keeps its bytes and its name.

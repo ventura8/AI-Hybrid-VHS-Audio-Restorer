@@ -303,8 +303,11 @@ class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
         rate = sf.info(str(reference_wav)).samplerate
         self.cepstrum = CepstralSmoother(rate) if CEPSTRAL in upgrades else None
         self.absence = AbsenceEstimator(rate) if OMLSA in upgrades else None
-        self.masking = MaskingFloor(noise, rate, spl_offset_db(reference_wav), self.floor) if MASKING in upgrades else None
-        self.floors = itertools.repeat(self.floor)
+        # The masking floor is read without the gain floor (0) and the two meet per frame in `_gain`, so a gain floor
+        # that moves per frame (the control curves) composes: max(curve floor, masking floor) per bin and frame. With
+        # a constant gain floor max(G_min, max(0, F)) is max(G_min, F), the floor as before, bit for bit.
+        self.masking = MaskingFloor(noise, rate, spl_offset_db(reference_wav), 0.0) if MASKING in upgrades else None
+        self.floors = itertools.repeat(0.0)
 
     def apply_pair(self, reference, restored):
         """The shipped pass, with the masking floor of each reference frame read for the block first."""
@@ -334,6 +337,6 @@ class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
         noise = self.bias * self.noise * self.tracker.update(float(np.mean(power / self.noise)))
         gamma = power / noise
         xi = self._prior(power, noise, gamma)
-        self.gain = np.clip(self._rule(gamma, xi), next(self.floors), 1.0)
+        self.gain = np.clip(self._rule(gamma, xi), np.maximum(next(self.floors), self.floor), 1.0)
         self.gamma = gamma
         return self.gain
