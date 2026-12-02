@@ -30,6 +30,7 @@ with the whole tape's AUTO strategy, as `processing._process_auto_mode` does. AP
 (`apl_music_stem_path`, off by default) is not used inside two-pass: `render` runs the mode's `restore_step`.
 """
 
+import copy
 import hashlib
 import json
 import shutil
@@ -127,12 +128,38 @@ def group_events(events, group, rate):
     return sorted(mapped, key=lambda event: event["start_s"])
 
 
+_SCAN_MEMO = {}
+
+
 def _scanned(group, source, engine):
-    """The scanner's strategy for the group, carrying the group's events when `two_pass_repair_events` is on."""
-    strategy = _scan(source, engine)
+    """The scanner's strategy for the group, carrying the group's events when `two_pass_repair_events` is on.
+
+    The scan is memoized per (source sha256, engine) within one run (`run` clears it), so the own render, the other
+    engine's and the presets share one scanner call; each caller gets its own deep copy, equal to a fresh scan's.
+    """
+    strategy = _memo_scan(source, engine)
     if group.events and isinstance(strategy, dict):
         strategy["repair_events"] = list(group.events)
     return strategy
+
+
+def file_sha256(path):
+    """The sha256 of `path`'s bytes, streamed."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _memo_scan(source, engine):
+    """`_scan(source, engine)`, once per (content, engine) in this run; a deep copy, so a caller's edits stay its own."""
+    if not Path(source).is_file():
+        return _scan(source, engine)
+    key = (file_sha256(source), engine)
+    if key not in _SCAN_MEMO:
+        _SCAN_MEMO[key] = _scan(source, engine)
+    return copy.deepcopy(_SCAN_MEMO[key])
 
 
 def _mode(engine):
@@ -674,12 +701,47 @@ def add_presets(group, source, folder, rate):
     """
     if not _presets_wanted(group, rate):
         return
+    seen = _engine_render_keys(group, source)
     for name in cfg.TWO_PASS_CANDIDATES:
         preset = cfg.TWO_PASS_PRESETS[name]
         if not _engine_available(preset["engine"]):
             log_msg(f"    [Two-pass] Preset {name}: {preset['engine']} is not installed; skipped.")
             continue
-        _render_preset(group, source, folder, name, preset)
+        _preset_or_reuse(group, (source, folder), name, preset, seen)
+
+
+def render_key(engine, overrides, strategy, source):
+    """The full inputs of a render: the engine, the overlay applied to the complete resolved configuration (not
+    `config_digest`, which leaves keys out), the strategy and the source's bytes. Equal keys render equal bytes."""
+    from . import two_pass_presets as presets
+
+    return fingerprint(engine, presets.overlay(cfg.CONFIG, overrides), _plain(strategy), file_sha256(source))
+
+
+def _engine_render_keys(group, source):
+    """`{render_key: name}` of the group's engine renders made with the configuration as it is (the incumbent span
+    is not one: it is cut from another file)."""
+    return {
+        render_key(engine, {}, group.strategies[engine], source): engine
+        for engine in (APL, CATHAR)
+        if engine in group.renders and engine in group.strategies
+    }
+
+
+def _preset_or_reuse(group, where, name, preset, seen):
+    """The preset's render, or the earlier render whose key it shares (the same inputs, so the same bytes);
+    `where` is `(source, folder)`."""
+    source, folder = where
+    engine = preset["engine"]
+    group.strategies[engine] = group.strategies.get(engine) or _scanned(group, source, engine)
+    key = render_key(engine, preset["overrides"], group.strategies[engine], source)
+    if key in seen:
+        group.renders[name], group.strategies[name] = group.renders[seen[key]], group.strategies[engine]
+        log_msg(f"    [Two-pass] Preset {name}: the same render inputs as {seen[key]}; its render is reused.")
+        return
+    _render_preset(group, source, folder, name, preset)
+    if name in group.renders:
+        seen[key] = name
 
 
 def _render_preset(group, source, folder, name, preset):
@@ -842,6 +904,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     The preconditions are checked before the whole-tape incumbent is rendered, so a tape two-pass cannot take costs no
     render; should the groups still fail after it, the incumbent (the single pass itself) is muxed.
     """
+    _SCAN_MEMO.clear()
     segmentation = _segmentation(original_wav, work_dir)
     if len(segmentation.scenes) < 2:
         log_msg("  [Two-pass] Pass 1: one scene: the single pass runs unchanged.")
