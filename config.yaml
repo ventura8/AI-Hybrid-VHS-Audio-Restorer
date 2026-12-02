@@ -1158,6 +1158,20 @@ two_pass_rule_damage_cathar: false
 # click-free, a dropout is inpainted inside its range only. cathar's CLI runs
 # whole-file and is not confined. Off until the AI ear confirms it.
 two_pass_repair_events: false
+# Repairs driven by pass 1's defect map (strategy "defect_map", version 1), in
+# auto_pure_linear ahead of the surgical notch, each only inside its events'
+# spans and ramped in and out over 100 ms at their edges. Off until the AI ear
+# confirms them, so every output keeps its bytes.
+# Head-switch buzz: each field-locked glitch found to the sample and refilled
+# by Janssen AR interpolation (modules/headswitch_buzz.py); never a notch comb.
+two_pass_buzz_repair: false
+# Before the interpolation, subtract the median of the 50-200 quietest aligned
+# fields around each glitch (the switch's own waveform).
+two_pass_buzz_template: false
+# Mains hum: the drifting fundamental tracked, each harmonic's amplitude and
+# phase fitted by least squares over 150 ms frames and subtracted
+# (modules/hum_subtract.py).
+two_pass_hum_subtract: false
 two_pass_hop_ms: 100.0
 two_pass_event_max_s: 2.0
 two_pass_pad_s: 10.0

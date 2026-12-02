@@ -7,7 +7,9 @@ summary, and reports which stages changed the audio so the caller can follow it 
 deep separator partners the subtraction only when the subtraction actually ran).
 """
 
+from . import headswitch_buzz as _headswitch_buzz
 from . import hum_cancel as _hum_cancel
+from . import hum_subtract as _hum_subtract
 from . import physical_repair as _physical_repair
 from . import plosive_tamer as _plosive_tamer
 from . import spectral_denoise as _spectral_denoise
@@ -94,3 +96,15 @@ def run(source_wav, plan):
             current = produced
     _log_outcomes(outcomes)
     return current, [name for name, changed in outcomes if changed]
+
+
+def defect_repairs(source_wav, audio_dir, strategy):
+    """Pass 1's defect-map repairs, ahead of the surgical notch: head-switch buzz, then mains hum.
+
+    Each runs only inside its events' spans (`strategy["defect_map"]`) and behind its own key
+    (`two_pass_buzz_repair`, `two_pass_hum_subtract`, both off), returning its input untouched otherwise. The buzz
+    goes first: an impulse train is a comb on the field rate, and at 50 Hz its lines sit on the mains harmonics the
+    hum fit would otherwise take for hum. The notch comes after, so the fits see the lines it would flatten.
+    """
+    repaired = _headswitch_buzz.apply_when_needed(source_wav, audio_dir, strategy=strategy)
+    return _hum_subtract.apply_when_needed(repaired, audio_dir, strategy=strategy)

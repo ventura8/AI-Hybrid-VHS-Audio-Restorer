@@ -1,0 +1,164 @@
+"""The defect map's event spans, read for the repairs that work only inside them.
+
+Pass 1 writes a defect map (version 1)::
+
+    {"version": 1, "sample_rate": int, "source_sha": str,
+     "events": [{"type": "buzz" | "hum" | ..., "start": int, "end": int,
+                 "channel": int | None, "severity": float, "meta": {}}]}
+
+`start` and `end` are samples at `sample_rate` in the timeline of the file the repair reads (the caller maps a tape's
+events onto a group file, as `two_pass.group_events` does for the repair events); `channel` None is every channel.
+The map reaches a stage as `strategy["defect_map"]`, a dict or the path of its JSON file. A repair changes nothing
+outside a span, and ramps its estimate in and out at the span's edges (`edge_ramp`), so a span never starts or stops
+with a step.
+"""
+
+import json
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+from .hygiene import atomic_target
+
+MAP_VERSION = 1
+# The subtracted estimate rises 0 -> 1 over this at a span's start and falls back at its end (the plan's 50-200 ms,
+# "applying the analysis without seams"); a span shorter than twice it ramps over half its own length.
+RAMP_S = 0.1
+# What a repair may read either side of a span (its model's context); it writes only inside the span.
+CONTEXT_S = 0.5
+
+
+@dataclass(frozen=True)
+class Span:
+    """One event, in samples of the file being repaired, with the channels it covers."""
+
+    start: int
+    end: int
+    channels: tuple
+    severity: float = 0.0
+    meta: dict = field(default_factory=dict)
+
+
+def _from_path(value):
+    """The map in the JSON file at `value`, None when it cannot be read."""
+    try:
+        return json.loads(Path(value).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def load(strategy):
+    """The defect map the strategy carries, or None when there is none or it is not version 1."""
+    value = strategy.get("defect_map") if isinstance(strategy, dict) else None
+    if isinstance(value, (str, Path)):
+        value = _from_path(value)
+    return value if _well_formed(value) else None
+
+
+def _well_formed(value):
+    """Whether `value` is a version-1 map with an event list and a sample rate."""
+    if not isinstance(value, dict) or value.get("version") != MAP_VERSION:
+        return False
+    return isinstance(value.get("events"), list) and int(value.get("sample_rate") or 0) > 0
+
+
+def _channels(event, channel_count):
+    """The channels an event covers: its own, or all of them when it names none or one the file does not have."""
+    channel = event.get("channel")
+    if isinstance(channel, int) and 0 <= channel < channel_count:
+        return (channel,)
+    return tuple(range(channel_count))
+
+
+def _bounds(event, scale, length):
+    """The event's [start, end) in the file's samples, clipped to the file."""
+    start = int(round(float(event.get("start", 0)) * scale))
+    end = int(round(float(event.get("end", 0)) * scale))
+    return max(0, start), min(length, end)
+
+
+def spans(defect_map, kind, sample_rate, length, channel_count):
+    """The map's events of `kind` as `Span`s in the file's samples, sorted, the empty ones left out."""
+    if not defect_map:
+        return []
+    scale = float(sample_rate) / float(defect_map["sample_rate"])
+    events = [event for event in defect_map["events"] if _is_kind(event, kind)]
+    return sorted(_non_empty(_span(event, scale, length, channel_count) for event in events), key=lambda span: (span.start, span.end))
+
+
+def _non_empty(found):
+    """The spans that hold at least one sample."""
+    return [span for span in found if span.end > span.start]
+
+
+def _is_kind(event, kind):
+    """Whether `event` is an event of `kind`."""
+    return isinstance(event, dict) and event.get("type") == kind
+
+
+def _span(event, scale, length, channel_count):
+    """One event as a `Span` in the file's samples (empty when it falls outside the file)."""
+    start, end = _bounds(event, scale, length)
+    meta = event.get("meta") if isinstance(event.get("meta"), dict) else {}
+    return Span(start, end, _channels(event, channel_count), float(event.get("severity") or 0.0), meta)
+
+
+def spans_in_file(defect_map, kind, wav):
+    """`spans` of `kind` in the samples of the WAV at `wav`."""
+    if not defect_map:
+        return []
+    info = sf.info(str(wav))
+    return spans(defect_map, kind, info.samplerate, info.frames, info.channels)
+
+
+def context_samples(wav, seconds=CONTEXT_S):
+    """The context a repair reads either side of a span, in samples of the WAV at `wav`."""
+    return int(round(seconds * sf.info(str(wav)).samplerate))
+
+
+def edge_ramp(length, sample_rate, ramp_s=RAMP_S):
+    """Weights 0 -> 1 -> 0 over a span of `length` samples: raised-cosine edges of `ramp_s`, flat between."""
+    ramp = max(1, min(int(round(ramp_s * sample_rate)), length // 2))
+    weights = np.ones(length)
+    rise = 0.5 - 0.5 * np.cos(np.pi * (np.arange(ramp) + 0.5) / ramp)
+    weights[:ramp] = rise
+    weights[slice(length - ramp, length)] = rise[::-1]
+    return weights
+
+
+def _patch_span(handle, span, estimate, context):
+    """Subtracts the ramped estimate inside one span of the open file; True when any channel changed."""
+    low, high = max(0, span.start - context), min(handle.frames, span.end + context)
+    handle.seek(low)
+    block = handle.read(high - low, dtype="float64", always_2d=True)
+    start, end = span.start - low, span.end - low
+    weights = edge_ramp(end - start, handle.samplerate)
+    changed = False
+    for channel in span.channels:
+        found = estimate(block[:, channel], start, end, handle.samplerate, span)
+        if found is not None:
+            block[start:end, channel] -= weights * found
+            changed = True
+    if changed:
+        handle.seek(span.start)
+        handle.write(block[start:end].astype(np.float32))
+    return changed
+
+
+def patch(source_wav, target_wav, found_spans, estimate, context):
+    """Writes `target_wav`: the source's own bytes, less each span's ramped estimate; returns the spans changed.
+
+    `estimate(signal, start, end, sample_rate, span)` reads one channel of the span with `context` samples either side
+    (`signal[start:end]` is the span) and returns what to subtract over the span, or None to leave it. Every sample
+    outside the spans, and every channel a span does not name, keeps the source's value.
+    """
+    changed = 0
+    with atomic_target(target_wav) as partial:
+        shutil.copyfile(str(source_wav), str(partial))
+        with sf.SoundFile(str(partial), "r+") as handle:
+            for span in found_spans:
+                changed += int(_patch_span(handle, span, estimate, context))
+    return changed

@@ -54,11 +54,24 @@ def test_the_gate_settings_do_not_move_the_render_digest(monkeypatch):
     assert two_pass.config_digest() == held
 
 
+# Pass 1's defect-map repairs run inside the cached stage (apl_chain.defect_repairs, ahead of the surgical notch): with
+# the same input and strategy they move its output, so they stay in the key.
+CACHED_STAGE_KEYS = {"two_pass_buzz_repair", "two_pass_buzz_template", "two_pass_hum_subtract"}
+
+
 def test_every_two_pass_key_stays_out_of_the_stage_cache_key():
-    keys = set(filter(lambda key: key.startswith("two_pass_"), cfg.CONFIG))
+    keys = set(filter(lambda key: key.startswith("two_pass_"), cfg.CONFIG)) - CACHED_STAGE_KEYS
     changed = {**cfg.CONFIG, **dict.fromkeys(keys, "changed")}
     assert keys <= cache_key.POST_NEURAL_CONFIG_KEYS
     assert cache_key.config_identity(changed) == cache_key.config_identity(cfg.CONFIG)
+
+
+def test_the_defect_map_repair_keys_stay_in_the_stage_cache_key():
+    """A repair key moves the neural stage's input, so a cached neural output must miss when it changes."""
+    assert CACHED_STAGE_KEYS <= set(cfg.CONFIG)
+    assert not CACHED_STAGE_KEYS & cache_key.POST_NEURAL_CONFIG_KEYS
+    changed = {**cfg.CONFIG, **dict.fromkeys(CACHED_STAGE_KEYS, True)}
+    assert cache_key.config_identity(changed) != cache_key.config_identity(cfg.CONFIG)
 
 
 def test_the_cluster_gate_logs_why_a_candidate_lost():

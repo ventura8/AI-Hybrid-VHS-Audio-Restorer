@@ -843,6 +843,13 @@ _BOOL_CONFIG_FIELDS = (
     # burst runs decrackle inside its range, a dropout inpaints inside its range. Off until the AI ear confirms it, so
     # every output keeps its bytes.
     ("two_pass_repair_events", False),
+    # Pass 1's defect map (strategy["defect_map"]) handed to APL ahead of the surgical notch: the head-switch buzz's
+    # field-locked glitches interpolated (modules/headswitch_buzz.py), optionally after a quiet-field template is
+    # subtracted, and the tracked mains harmonics fitted and subtracted (modules/hum_subtract.py), each only inside its
+    # events' spans. Off until the AI ear confirms them, so every output keeps its bytes.
+    ("two_pass_buzz_repair", False),
+    ("two_pass_buzz_template", False),
+    ("two_pass_hum_subtract", False),
     # The incumbent gate on a cluster's groups together (modules/two_pass_cluster.py); off until the ear confirms it.
     ("two_pass_cluster_gate", False),
     # Judge a group on its own pieces with the padding trimmed; off until the ear confirms it.
@@ -1528,6 +1535,9 @@ TWO_PASS_ENGINE_PER_SCENE = bool(CONFIG.get("two_pass_engine_per_scene", True))
 TWO_PASS_ENGINE_EAR_PICK = bool(CONFIG.get("two_pass_engine_ear_pick", True))
 TWO_PASS_RULE_DAMAGE_CATHAR = bool(CONFIG.get("two_pass_rule_damage_cathar", False))
 TWO_PASS_REPAIR_EVENTS = bool(CONFIG.get("two_pass_repair_events", False))
+TWO_PASS_BUZZ_REPAIR = bool(CONFIG.get("two_pass_buzz_repair", False))
+TWO_PASS_BUZZ_TEMPLATE = bool(CONFIG.get("two_pass_buzz_template", False))
+TWO_PASS_HUM_SUBTRACT = bool(CONFIG.get("two_pass_hum_subtract", False))
 TWO_PASS_HOP_MS = float(CONFIG.get("two_pass_hop_ms", 100.0))
 TWO_PASS_EVENT_MAX_S = float(CONFIG.get("two_pass_event_max_s", 2.0))
 TWO_PASS_PAD_S = float(CONFIG.get("two_pass_pad_s", 10.0))
