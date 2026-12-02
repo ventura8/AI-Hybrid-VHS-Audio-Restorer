@@ -101,7 +101,14 @@ class Context:
 
 def main_worktree(repo):
     """The first worktree `git worktree list` names: the repository's main checkout."""
-    out = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(
+        ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
+    ).stdout
     return Path(out.splitlines()[0].split(" ", 1)[1])
 
 
@@ -154,6 +161,8 @@ def busy(ctx):
         ],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     ).stdout
     return other_jobs(out.splitlines())
 
@@ -169,10 +178,16 @@ def check_incumbent(ctx):
     if ctx.checked:
         return
     git = ["git", "-C", str(ctx.candidate)]
-    listing = subprocess.run([*git, "ls-tree", "-r", ctx.rev, "--", *CODE_PATHS], capture_output=True, text=True, check=True).stdout
+    listing = subprocess.run(
+        [*git, "ls-tree", "-r", ctx.rev, "--", *CODE_PATHS], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True
+    ).stdout
     wanted = {line.split("\t", 1)[1]: line.split()[2] for line in listing.splitlines()}
     held = subprocess.run(
-        [*git, "hash-object", "--no-filters", *[str(ctx.incumbent / rel) for rel in wanted]], capture_output=True, text=True
+        [*git, "hash-object", "--no-filters", *[str(ctx.incumbent / rel) for rel in wanted]],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     differ = blob_mismatches(wanted, held.stdout.split())
     if differ:
