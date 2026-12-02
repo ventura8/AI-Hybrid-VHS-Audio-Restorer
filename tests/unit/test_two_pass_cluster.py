@@ -51,11 +51,9 @@ def test_clusters_and_candidates_keep_first_appearance():
 
 
 def test_context_pads_to_the_window_and_moves_the_rest_past_the_tape_start():
-    group = two_pass.Group((0,), [], pieces=[(RATE, 4 * RATE, 0)])
-    before, after = tpc.context_bounds([group], RATE, 100 * RATE)
+    before, after = tpc.context_bounds((RATE, 4 * RATE), 3 * RATE, RATE, 100 * RATE)
     assert before == (0, RATE) and after == (4 * RATE, 4 * RATE + 11 * RATE)
-    long = two_pass.Group((0,), [], pieces=[(0, 16 * RATE, 0)])
-    assert tpc.context_bounds([long], RATE, 100 * RATE) == ((0, 0), (16 * RATE, 16 * RATE))
+    assert tpc.context_bounds((0, 16 * RATE), 16 * RATE, RATE, 100 * RATE) == ((0, 0), (16 * RATE, 16 * RATE))
 
 
 def test_resampled_and_fit():

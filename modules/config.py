@@ -1527,6 +1527,10 @@ TWO_PASS_CLUSTER_GATE = bool(CONFIG.get("two_pass_cluster_gate", False))
 # The group render with the tape's own engine at the shipped settings: true (v1.5.0's bytes) renders it; false lets
 # the incumbent span stand for it (it won 9 of 178 logged groups and equals the incumbent on short clips), keeping
 # the other engine where the ear pick asks and the presets. Off waits for the experiment's data and the ear.
+# Judge each group on its own pieces, the padding trimmed (a group under 15 s falls back to its cluster, then to
+# incumbent context): the padded file lets up to 20 s of neighbouring audio dilute the verdict. Off keeps v1.5.0's
+# decisions until the ear confirms it; the level gain and the stitch read the untrimmed files either way.
+TWO_PASS_JUDGE_OWN_SPAN = bool(CONFIG.get("two_pass_judge_own_span", False))
 TWO_PASS_ENGINE_CANDIDATE = bool(CONFIG.get("two_pass_engine_candidate", True))
 TWO_PASS_CANDIDATES = list(CONFIG.get("two_pass_candidates") or [])
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))

@@ -1352,6 +1352,11 @@ audio alignment, or FFmpeg multiplexing.
    tape's own engine skips that render (9 of 178 logged wins; identical to
    the incumbent on short clips); the gate weighs the incumbent span against
    the other engine where the ear pick asks and the presets.
+1. `two_pass_judge_own_span` (off until the ear confirms it): the gate
+   reads each group's own pieces, padding trimmed, when they reach 15 s
+   (shorter: the cluster gate on the members' own spans, then incumbent
+   context). The padded file let 20 s of neighbours dilute a verdict. The
+   level gain and the stitch stay untrimmed.
 1. The groups are joined with raised-cosine crossfades, then synced and
    muxed once.
 

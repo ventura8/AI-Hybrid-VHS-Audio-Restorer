@@ -1177,6 +1177,13 @@ two_pass_cluster_gate: false
 # to the incumbent. Whether to turn it off waits for the experiment's data and
 # the AI ear.
 two_pass_engine_candidate: true
+# Judge each group only on its own pieces with the padding trimmed, when that
+# span is at least 15 s; a shorter group falls back to the cluster gate and
+# then to incumbent context. The padded file lets up to 20 s of neighbouring
+# audio dilute a verdict, so a preset that ruins the group's own span could
+# pass. Only the decision changes: the level gain and the stitch are
+# untouched. Off (v1.5.0's decisions) until the AI ear confirms it.
+two_pass_judge_own_span: false
 # Setting presets each group also renders, in a child process with an overlay
 # config.yaml (the active settings plus the preset's overrides), so the ear's
 # incumbent gate chooses among the single pass, the engines and the presets.

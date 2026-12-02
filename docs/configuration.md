@@ -490,6 +490,17 @@ neither, the group keeps the incumbent. A group sent to another engine (the
 damage rule) still renders it. Whether to turn it off waits for the
 experiment's data and the ear's confirmation.
 
+**Judging the group's own span** (`two_pass_judge_own_span`, off until the
+ear confirms it). The gate reads the padded group file, so up to 20 s of
+neighbouring audio (10 s a side) dilutes a group's verdict, and a preset that
+ruins the group's own span can still pass. On, the incumbent span and every
+candidate are trimmed to the group's own pieces (each scene without its
+padding) before the judge reads them, when that span is at least 15 s. A
+shorter group falls back to the cluster gate, which joins the members' own
+spans, and then to incumbent context around its first scene. Only the
+decision changes: the level gain and the stitch read the untrimmed files.
+Off keeps v1.5.0's decisions.
+
 End to end (2026-12-01) the joined tape was Tele7abc (60 s) followed by
 Gaudeamus5 (60 s). Pass 1 found 4 scenes. The ear kept cathar for the speech
 group (distance 0.10 against APL's 5.53) and APL for the choir (32.41 against
