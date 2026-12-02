@@ -18,7 +18,8 @@ def test_shipped_presets_are_defined_but_not_enabled():
     assert config.TWO_PASS_CANDIDATES == []
     strong = {"apl_v10", "cathar_final", "cathar_bias4"}
     ladder = {"apl_fill24", "apl_bias15", "apl_v10_lite", "cathar_bias25", "cathar_alpha125"}
-    assert set(config.TWO_PASS_PRESETS) == strong | ladder
+    stronger = {"apl_v10_bias3", "apl_v10_bias4", "cathar_final_bias4", "cathar_bias6"}
+    assert set(config.TWO_PASS_PRESETS) == strong | ladder | stronger
     assert config.TWO_PASS_PRESETS["cathar_bias4"] == {"engine": "cathar", "overrides": {"cathar_suppress_noise_bias": 4.0}}
 
 
@@ -100,3 +101,18 @@ def test_tuning_grids_take_a_list_of_presets():
     assert not tune_restoration.validate_overrides({"two_pass_candidates": ["apl_v10", "cathar_bias4"]})
     assert "not among" in tune_restoration.validate_overrides({"two_pass_candidates": ["ghost"]})[0]
     assert "expected a list" in tune_restoration.validate_overrides({"two_pass_candidates": "apl_v10"})[0]
+
+
+@pytest.mark.parametrize("bias", [3.0, 4.0])
+def test_the_apl_stronger_steps_are_apl_v10_with_a_higher_bias(bias):
+    presets = config.TWO_PASS_PRESETS
+    step = presets[f"apl_v10_bias{int(bias)}"]
+    assert step["engine"] == "auto_pure_linear"
+    assert step["overrides"] == {**presets["apl_v10"]["overrides"], "apl_suppress_noise_bias": bias}
+
+
+def test_the_cathar_stronger_steps_build_on_their_sources():
+    presets = config.TWO_PASS_PRESETS
+    assert presets["cathar_final_bias4"]["overrides"] == {**presets["cathar_final"]["overrides"], "cathar_suppress_noise_bias": 4.0}
+    assert presets["cathar_bias6"] == {"engine": "cathar", "overrides": {"cathar_suppress_noise_bias": 6.0}}
+    assert config.TWO_PASS_CANDIDATES == []

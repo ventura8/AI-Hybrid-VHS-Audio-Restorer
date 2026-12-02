@@ -570,8 +570,15 @@ alone), `apl_bias15` (one rung of the v10 loop's bias ladder 1 / 1.5 / 2 /
 3 / 4), `apl_v10_lite` (`apl_v10` without the bias), `cathar_bias25`
 (between the shipped 1.5 and `cathar_bias4`) and `cathar_alpha125`
 (`cathar_alpha` 1.25, which brought back the removal the quantile print gave
-up, short of the final's 1.5). With the empty list every output keeps its
-bytes.
+up, short of the final's 1.5). Four are a stronger ladder, so the gate can
+find the strongest safe step per section (every enabled step renders, since
+skipping one could skip the winner): `apl_v10_bias3` and `apl_v10_bias4`
+(`apl_v10` with `apl_suppress_noise_bias` 3 and 4, the top rungs of the v10
+loop's bias ladder), `cathar_final_bias4` (`cathar_final` plus
+`cathar_suppress_noise_bias` 4) and `cathar_bias6` (the bias past the 4 that
+took Tele7abc's hiss under speech from 3.57 to 0.63 dB over its threshold).
+All are off until the ear confirms them. With the empty list every output
+keeps its bytes.
 
 `apl_v10_lite` changes only post-neural keys, so an APL child replays the
 neural output from the children's stage cache when an earlier APL child of
