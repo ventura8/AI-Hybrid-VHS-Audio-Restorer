@@ -3049,7 +3049,8 @@ files, a held-out set's when present, `rv2_reference.json`, the candidate
 logs' incumbent-gate lines) into Markdown for the release notes. It gives,
 per set, the clips, the strict and material trips and the local hiss
 readings better and worse. Per render it gives the groups and seconds won
-and the losses with guard trips, then the realistic-v2 median LSD and
+and the losses with the guards that blocked them (named from v1.5.1's gate
+reasons, `trips`, `moved` or `tie`; a count from v1.5.0's logs), then the realistic-v2 median LSD and
 noise moves. Each run gets a verdict by section 3: no material trip on a
 Tata tape (001, 008, 010, 017), no material IA or held-out trip, and
 realistic-v2 within 0.01 dB. A missing step never ships.

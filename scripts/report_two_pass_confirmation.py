@@ -10,7 +10,9 @@ driver wrote there, and leaves out a section whose files are missing:
   heldout_confirm_trips.txt   a held-out set, when one was run;
   rv2_reference.json          realistic-v2 scores against each fixture's target (S the incumbent, P the candidate);
   cand*/run.log               the candidate renders' logs: each "[Two-pass] Incumbent gate:" line and the
-                              "[Two-pass] Group N (k scene(s), S s): <winner>" line after it.
+                              "[Two-pass] Group N (k scene(s), S s): <winner>" line after it. A loser reads
+                              `<name> <dist> trips <n>` (v1.5.0: a count) or, from v1.5.1's gate reasons,
+                              `trips <guard,...>`, `moved <guard,...>` or `tie`.
 
 The verdict follows AGENTS.md section 3: a preset set ships only with no material trip on the Tata tapes, no more
 material IA (and held-out) trips than `MAX_MATERIAL` (the trips are the candidate's moves against the incumbent, so
@@ -23,6 +25,7 @@ import json
 import re
 import statistics as st
 import sys
+from collections import Counter
 from pathlib import Path
 
 if __package__ in (None, ""):
@@ -38,7 +41,7 @@ SUMMARY = re.compile(r"^(\S+)\s+(\S+)\s+trips\s+(\d+) material\s+(\d+) /\s*(\d+)
 CLIP = re.compile(r"^  (\S.*?)\s{2,}(.*)$")
 GATE = re.compile(r"\[Two-pass\] Incumbent gate: (\S+) \((.*)\)")
 GROUP = re.compile(r"\[Two-pass\] Group \d+ \(\d+ scene\(s\), (\d+) s\): (\S+)")
-ENTRY = re.compile(r"(\S+) (unread|-?[\d.]+)(?: trips (\d+))?")
+ENTRY = re.compile(r"(\S+) (unread|-?[\d.]+)(?: (trips|moved) (\S+)| (tie))?$")
 ESC = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
@@ -105,7 +108,24 @@ def _gates_in(text):
 
 
 def _entries(text):
-    return {m.group(1): int(m.group(3) or 0) for m in (ENTRY.match(part.strip()) for part in text.split(",")) if m}
+    """`{name: reasons}`: the guards that blocked each render (`moved` ones marked), `tie`, or `<n> trips` from a
+    count; empty when it simply read higher. Entries are split on ", " (a reason's guards are joined by "," alone)."""
+    return {m.group(1): _reasons(m) for m in (ENTRY.match(part.strip()) for part in text.split(", ")) if m}
+
+
+def _reasons(match):
+    kind, names, tie = match.group(3), match.group(4), match.group(5)
+    if tie:
+        return ["tie"]
+    return _named(kind, names) if kind else []
+
+
+def _named(kind, names):
+    """The guards of a `trips` or `moved` reason; v1.5.0's bare count as `<n> trips`."""
+    if names.isdigit():
+        return [f"{names} trips"] if int(names) else []
+    suffix = " (moved)" if kind == "moved" else ""
+    return [name + suffix for name in names.split(",")]
 
 
 def read_rv2(path):
@@ -126,22 +146,28 @@ def _rv2_moves(path):
 
 
 def preset_wins(gates):
-    """`{name: {"groups", "seconds", "lost", "blocked"}}` over every render the gates weighed (the incumbent left out)."""
+    """`{name: {"groups", "seconds", "lost", "blocked", "guards"}}` over every render the gates weighed (the incumbent
+    left out); `blocked` counts the losses a guard (or a tie) explains, `guards` what explained them."""
     table = {}
     for choice, seconds, entries in gates:
-        for name, trips in entries.items():
+        for name, reasons in entries.items():
             if name != "incumbent":
-                _tally(table.setdefault(name, {"groups": 0, "seconds": 0, "lost": 0, "blocked": 0}), name == choice, seconds, trips)
+                _tally(table.setdefault(name, _new_row()), name == choice, seconds, reasons)
     return table
 
 
-def _tally(row, won, seconds, trips):
+def _new_row():
+    return {"groups": 0, "seconds": 0, "lost": 0, "blocked": 0, "guards": Counter()}
+
+
+def _tally(row, won, seconds, reasons):
     if won:
         row["groups"] += 1
         row["seconds"] += seconds
         return
     row["lost"] += 1
-    row["blocked"] += 1 if trips else 0
+    row["blocked"] += 1 if reasons else 0
+    row["guards"].update(reasons)
 
 
 def tata_material(trips):
@@ -202,7 +228,11 @@ def _set_row(label, trips, hiss):
 def preset_lines(gates):
     """The per-preset table rows, most seconds won first."""
     rows = sorted(preset_wins(gates).items(), key=lambda item: -item[1]["seconds"])
-    return [f"| {name} | {r['groups']} | {r['seconds']} | {r['lost']} | {r['blocked']} |" for name, r in rows]
+    return [f"| {name} | {r['groups']} | {r['seconds']} | {r['lost']} | {r['blocked']} | {_guard_text(r['guards'])} |" for name, r in rows]
+
+
+def _guard_text(guards):
+    return ", ".join(f"{name} {count}" for name, count in guards.most_common()) or "-"
 
 
 def rv2_line(rv2):
@@ -220,7 +250,10 @@ def run_section(run_dir):
     ships, reasons = verdict(trips["local"], trips["IA"], rv2, trips["held-out"])
     head = [f"### Presets `{run_dir.name}`", "", "| Set | Clips | Strict trips | Material trips | Hiss better / worse |"]
     head += ["| --- | --- | --- | --- | --- |"] + set_lines(run_dir) + [""]
-    head += ["| Render | Groups won | Seconds won | Groups lost | Lost with guard trips |", "| --- | --- | --- | --- | --- |"]
+    head += [
+        "| Render | Groups won | Seconds won | Groups lost | Lost to a guard | Blocking guards |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
     head += preset_lines(read_gates(run_dir)) + ["", rv2_line(rv2), ""]
     return head + [f"Verdict: {'ships' if ships else 'does not ship'}" + ("" if ships else f" ({'; '.join(reasons)})") + ".", ""]
 

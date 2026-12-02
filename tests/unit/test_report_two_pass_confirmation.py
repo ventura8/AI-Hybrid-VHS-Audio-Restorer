@@ -52,10 +52,30 @@ def test_trip_reports_are_summed_and_material_clips_named(tmp_path):
 
 def test_gates_count_wins_seconds_and_blocked_losers(tmp_path):
     gates = rep.read_gates(_run(tmp_path))
-    assert gates[0] == ("apl_v10", 30, {"incumbent": 0, "auto_pure_linear": 1, "apl_v10": 0})
+    assert gates[0] == ("apl_v10", 30, {"incumbent": [], "auto_pure_linear": ["1 trips"], "apl_v10": []})
     wins = rep.preset_wins(gates)
-    assert wins["apl_v10"] == {"groups": 1, "seconds": 30, "lost": 1, "blocked": 0}
-    assert wins["auto_pure_linear"] == {"groups": 0, "seconds": 0, "lost": 2, "blocked": 1}
+    assert {k: v for k, v in wins["apl_v10"].items() if k != "guards"} == {"groups": 1, "seconds": 30, "lost": 1, "blocked": 0}
+    assert wins["auto_pure_linear"]["lost"] == 2 and wins["auto_pure_linear"]["blocked"] == 1
+    assert dict(wins["auto_pure_linear"]["guards"]) == {"1 trips": 1}
+
+
+def test_v151_gate_reasons_name_the_blocking_guards():
+    line = (
+        "    [Two-pass] Incumbent gate: incumbent (incumbent 1.00, auto_pure_linear 2.00 trips hiss_pump_db,hiss_prog_kept_hf_db, "
+        "apl_v10 0.50 moved hiss_pump_db, cathar_bias4 0.90 tie, cathar 3.00)\n    [Two-pass] Group 1 (1 scene(s), 20 s): incumbent\n"
+    )
+    entries = rep._gates_in(line)[0][2]
+    assert entries["auto_pure_linear"] == ["hiss_pump_db", "hiss_prog_kept_hf_db"]
+    assert entries["apl_v10"] == ["hiss_pump_db (moved)"] and entries["cathar_bias4"] == ["tie"] and entries["cathar"] == []
+    rows = rep.preset_lines(rep._gates_in(line))
+    assert "| auto_pure_linear | 0 | 0 | 1 | 1 | hiss_pump_db 1, hiss_prog_kept_hf_db 1 |" in rows
+    assert "| cathar | 0 | 0 | 1 | 0 | - |" in rows
+
+
+def test_v150_trip_counts_still_read():
+    line = "[Two-pass] Incumbent gate: incumbent (incumbent 1.00, cathar 2.00 trips 3, auto_pure_linear 1.50 trips 0)\n"
+    line += "[Two-pass] Group 1 (1 scene(s), 9 s): incumbent\n"
+    assert rep._gates_in(line)[0][2] == {"incumbent": [], "cathar": ["3 trips"], "auto_pure_linear": []}
 
 
 def test_hiss_and_rv2_readings(tmp_path):
@@ -77,7 +97,7 @@ def test_a_material_trip_on_a_tata_tape_and_rv2_drift_refuse(tmp_path):
     verdict = text[-2]
     assert verdict.startswith("Verdict: does not ship") and "Tata" in verdict and "realistic-v2 further" in verdict
     assert "| local | 3 | 2 | 1 | 1 / 1 |" in text and "| IA | 50 | 4 | 0 | n/a |" in text
-    assert "| apl_v10 | 1 | 30 | 1 | 0 |" in text
+    assert "| apl_v10 | 1 | 30 | 1 | 0 | - |" in text
 
 
 def test_a_clean_run_ships(tmp_path):
