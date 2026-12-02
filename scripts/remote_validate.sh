@@ -326,7 +326,7 @@ fi
 ssh_run "test -x ${WORK_DIR}/.venv/bin/ffmpeg && test -x ${WORK_DIR}/.venv/bin/ffprobe" ||
 	die "the pinned FFmpeg is missing from ${WORK_DIR}/.venv/bin on ${REMOTE_HOST}; rerun with --install"
 note "ffmpeg: $(ssh_run "${WORK_DIR}/.venv/bin/ffmpeg -version | head -1" | tr -d '\r')"
-ssh_run "${WORK_DIR}/.venv/bin/ffmpeg -hide_banner -filters 2>/dev/null | grep -q arnndn" ||
+ssh_run "filters=\$(${WORK_DIR}/.venv/bin/ffmpeg -hide_banner -filters 2>/dev/null); grep -q arnndn <<<\"\$filters\"" ||
 	note "WARNING: the pinned FFmpeg on ${REMOTE_HOST} has no arnndn filter; arnndn_speech is unavailable"
 # Single quotes around the -c program, double quotes around the whole argument: the string
 # crosses this shell, ssh and the remote shell, and an escaped quote does not survive all

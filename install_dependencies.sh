@@ -165,7 +165,8 @@ if [ -n "$SYSTEM_FFMPEG" ] && [ "$SYSTEM_FFMPEG" != "$VENV_DIR/bin/ffmpeg" ]; th
 fi
 
 FFMPEG_DETECTED="$VENV_DIR/bin/ffmpeg"
-if ! "$FFMPEG_DETECTED" -filters 2>/dev/null | grep -q "arnndn"; then
+FFMPEG_FILTERS="$("$FFMPEG_DETECTED" -hide_banner -filters 2>/dev/null || true)"
+if ! grep -q "arnndn" <<<"$FFMPEG_FILTERS"; then
     echo "WARNING: Pinned FFmpeg does not support the 'arnndn' filter. 'arnndn_speech' mode will be unavailable." >&2
 fi
 
