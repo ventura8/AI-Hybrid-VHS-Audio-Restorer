@@ -22,6 +22,7 @@ import numpy as np
 import soundfile as sf
 
 from . import config as cfg
+from . import wav_blocks
 from .hygiene import atomic_target
 
 REFERENCE_NAME = "reference_print.npz"
@@ -78,16 +79,15 @@ def scaled_input(input_wav, denoised_output_dir):
     """The separator's input (`processing._denoise_whole`), or with a context the input at the whole tape's gain,
     written beside the output folder (the separator reads every WAV inside it): the group is then fed at the tape's
     level, and under the separator's 0.9 threshold it is not normalised again. Without a context, or at unity gain,
-    the input itself."""
+    the input itself. Written block by block (`wav_blocks.copy_float`), never whole in memory."""
     gain = input_gain()
     if gain is None or gain == 1.0:
         return input_wav
     target = Path(denoised_output_dir).parent / "tape_gain" / f"{Path(input_wav).stem}_g{gain:.9g}.wav"
     if not target.is_file():
         target.parent.mkdir(parents=True, exist_ok=True)
-        data, rate = sf.read(str(input_wav), dtype="float32", always_2d=True)
         with atomic_target(target) as partial:
-            sf.write(str(partial), (data * gain).astype(np.float32), rate, subtype="FLOAT", format="WAV")
+            wav_blocks.copy_float(input_wav, partial, gain)
     return target
 
 

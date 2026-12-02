@@ -98,3 +98,18 @@ def test_without_a_context_the_separator_input_is_the_groups(tmp_path, monkeypat
     assert tape_context.scaled_input(path, tmp_path / "denoised") == path
     with sf.SoundFile(str(path)) as handle:
         assert abs(denoise_chunking.input_gain(handle) - 0.5) < 1e-6
+
+
+def test_the_scaled_input_is_written_block_by_block(monkeypatch, tmp_path):
+    """No whole-file read: the gain is applied per block, the samples those of the whole-file product."""
+    from modules import wav_blocks
+
+    path = tmp_path / "group.wav"
+    data = (0.1 * np.random.default_rng(9).standard_normal((9000, 2))).astype(np.float32)
+    sf.write(str(path), data, 44100, subtype="FLOAT")
+    monkeypatch.setattr(tape_context, "input_gain", lambda: 1.7)
+    monkeypatch.setattr(wav_blocks, "BLOCK", 1000)
+    monkeypatch.setattr(tape_context.sf, "read", None)
+    scaled = tape_context.scaled_input(path, tmp_path / "denoised")
+    monkeypatch.undo()
+    np.testing.assert_array_equal(sf.read(str(scaled), dtype="float32")[0], (data * 1.7).astype(np.float32))
