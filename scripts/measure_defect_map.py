@@ -11,20 +11,17 @@ from the manifest's labels. Click false alarms are counted on the fixtures with 
 split by whether the clean reference holds the same impulse (the programme's own transient) or not (the tape noise,
 whose 4 s bank windows are tiled with a seam every 4 s).
 
-    poetry run python scripts/measure_defect_map.py --truth-cache truth.json --out result.json
+    poetry run python -m scripts.measure_defect_map --truth-cache truth.json --out result.json
 """
 
 import argparse
 import json
-import sys
 import tempfile
 from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from modules import defect_impulses, defect_map
 from scripts import make_realistic_fixtures_v2 as fixtures
@@ -86,24 +83,46 @@ def rebuild_truth(clean_root, corpus_dir, wanted, seed=4242, segment_s=15.0):
     catalog = json.loads((corpus_dir / "catalog_1000.json").read_text(encoding="utf-8"))
     scratch = Path(tempfile.mkdtemp(prefix="defect_truth_"))
     bank = fixtures.build_noise_bank(corpus_dir, catalog, scratch / "_noise_probe", count=24)
-    languages = {name: paths for name, paths in fixtures._discover_languages(clean_root).items() if name in wanted}
+    languages = _wanted_languages(clean_root, wanted)
     frames = int(segment_s * fixtures.FIXTURE_SAMPLE_RATE)
     voices = {language: fixtures._first_segment(paths[0], frames) for language, paths in languages.items()}
     truth = {}
     for index, (language, paths) in enumerate(languages.items()):
-        crackle, dropout = [], []
-        fixtures.inject_crackle = _recording(realistic_defects.inject_crackle, _crackle_draws, crackle)
-        fixtures.inject_dropouts = _recording(realistic_defects.inject_dropouts, _dropout_draws, dropout)
-        others = [voice for name, voice in voices.items() if name != language]
-        (scratch / language).mkdir(parents=True, exist_ok=True)
-        records = fixtures._build_defect_classes(paths, scratch / language, frames, bank, others, np.random.default_rng([seed + 2, index]))
-        crackle_iter, dropout_iter = iter(crackle), iter(dropout)
-        for record in records:
-            truth[(language, record["name"])] = {
-                "crackle": next(crackle_iter) if "crackle" in record["defects"] else [],
-                "dropout": next(dropout_iter) if "dropout" in record["defects"] else [],
-            }
+        others = _other_voices(voices, language)
+        build = (paths, scratch / language, frames, bank, others, np.random.default_rng([seed + 2, index]))
+        truth.update(_recorded_build(language, build))
     return truth
+
+
+def _wanted_languages(clean_root, wanted):
+    """The clean languages the set was built from, in discovery order."""
+    return {name: paths for name, paths in fixtures._discover_languages(clean_root).items() if name in wanted}
+
+
+def _other_voices(voices, language):
+    """Every voice but `language`'s own."""
+    return [voice for name, voice in voices.items() if name != language]
+
+
+def _recorded_build(language, build):
+    """One language's defect classes rebuilt with the crackle and dropout draws recorded."""
+    crackle, dropout = [], []
+    fixtures.inject_crackle = _recording(realistic_defects.inject_crackle, _crackle_draws, crackle)
+    fixtures.inject_dropouts = _recording(realistic_defects.inject_dropouts, _dropout_draws, dropout)
+    build[1].mkdir(parents=True, exist_ok=True)
+    records = fixtures._build_defect_classes(*build)
+    return _paired(language, records, iter(crackle), iter(dropout))
+
+
+def _paired(language, records, crackle_iter, dropout_iter):
+    """Each record's recorded draws, taken in order by the classes it carries."""
+    return {
+        (language, record["name"]): {
+            "crackle": next(crackle_iter) if "crackle" in record["defects"] else [],
+            "dropout": next(dropout_iter) if "dropout" in record["defects"] else [],
+        }
+        for record in records
+    }
 
 
 def matched(truth, events, tolerance=0):
@@ -137,13 +156,29 @@ def verified_truth(root, manifest, truth):
         anchored = anchor is not None and dropouts_in_step(anchor, root / language / "mid00_dropout_m15_vhs.wav")
         for record in records:
             entry = truth.get((language, record["name"]))
-            if entry is None or not (entry["crackle"] or entry["dropout"]):
-                continue
-            if dropouts_in_step(entry, root / language / record["degraded"]) if entry["dropout"] else anchored:
+            if _trusted(entry, root / language / record["degraded"], anchored, f"{language}/{record['name']}"):
                 trusted[(language, record["name"])] = entry
-            else:
-                print(f"  {language}/{record['name']}: the rebuilt positions are not the file's; left out")
     return trusted
+
+
+def _trusted(entry, path, anchored, label):
+    """Whether a record's rebuilt positions are in step with its file (a record without any is skipped quietly)."""
+    if not _has_positions(entry):
+        return False
+    if _in_step(entry, path, anchored):
+        return True
+    print(f"  {label}: the rebuilt positions are not the file's; left out")
+    return False
+
+
+def _has_positions(entry):
+    """Whether a rebuilt entry holds any crackle or dropout position."""
+    return entry is not None and bool(entry["crackle"] or entry["dropout"])
+
+
+def _in_step(entry, path, anchored):
+    """A dropout entry is checked against its own holes; a crackle-only one trusts the language's anchor."""
+    return dropouts_in_step(entry, path) if entry["dropout"] else anchored
 
 
 def clip_truth(path):
@@ -272,12 +307,13 @@ def measure(root, truth):
 
 def _cached_truth(path, build):
     """The rebuilt positions from `path` when it holds them, else built and stored there."""
-    if path is not None and path.is_file():
+    if path is None:
+        return build()
+    if path.is_file():
         stored = json.loads(path.read_text(encoding="utf-8"))
         return {tuple(key.split("/", 1)): value for key, value in stored.items()}
     truth = build()
-    if path is not None:
-        path.write_text(json.dumps({"/".join(key): value for key, value in truth.items()}), encoding="utf-8")
+    path.write_text(json.dumps({"/".join(key): value for key, value in truth.items()}), encoding="utf-8")
     return truth
 
 

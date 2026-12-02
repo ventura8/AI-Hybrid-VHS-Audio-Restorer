@@ -1056,8 +1056,8 @@ masked one.
 
 The tape streams in 60 s blocks with 1 s of context, so memory stays bounded
 on a 4 h tape. Measured on realistic-v2 (2026-12-02,
-`scripts/measure_defect_map.py`, 465 fixtures, positions from 20 verified
-rebuilt fixtures):
+`scripts/measure_defect_map.py`, run as `python -m scripts.measure_defect_map`,
+465 fixtures, positions from 20 verified rebuilt fixtures):
 
 | Kind | Recall | False alarms |
 | -------- | -------------- | ---------------------------------- |
