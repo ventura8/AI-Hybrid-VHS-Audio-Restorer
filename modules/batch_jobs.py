@@ -47,6 +47,10 @@ RAM_GB_PER_HOUR = 7.2
 CATHAR_RAM_GB_PER_HOUR = 16.0
 AUTO_MODES = frozenset({"auto"})
 RAM_MARGIN = 1.15
+# A two-pass cathar render on the worker beside the file's own chain (`two_pass_concurrent_cathar`) holds its own
+# float copies of the group at cathar's declip slope (`CATHAR_RAM_GB_PER_HOUR`) over its own 1 GB base.
+CATHAR_RENDER_BASE_GB = 1.0
+CONCURRENT_CATHAR_MODES = frozenset({AUTO, "cathar", "cathar_vhs"})
 # What the batch leaves to the system and other programs: a tenth of the RAM, at least 4 GB,
 # and 1.5 GB of the GPU for the desktop.
 RAM_RESERVE_SHARE, RAM_RESERVE_MIN_GB = 0.10, 4.0
@@ -158,13 +162,25 @@ def processes_per_file():
 def file_ram_gb(mode, seconds):
     """The host memory one file of `seconds` needs in `mode`, with the margin; a preset child's need again when presets
     run (a neural child takes about 7 GB plus 7.2 GB per hour, as the parent does). cathar takes 3 GB plus 16 GB per
-    hour (its declip), and `auto`, which may route there, the larger of its two models."""
+    hour (its declip), and `auto`, which may route there, the larger of its two models; two-pass's concurrent cathar
+    render adds its own need (`concurrent_render_ram_gb`)."""
     hours = max(seconds or 0.0, 0.0) / 3600
     one = _own_ram_gb(mode, hours)
     if mode in AUTO_MODES:
         one = max(one, OTHER_BASE_RAM_GB + CATHAR_RAM_GB_PER_HOUR * hours)
     child = NEURAL_BASE_RAM_GB + RAM_GB_PER_HOUR * hours if presets_enabled() else 0.0
-    return (one + child) * RAM_MARGIN
+    return (one + child + concurrent_render_ram_gb(mode, seconds)) * RAM_MARGIN
+
+
+def concurrent_render_ram_gb(mode, seconds):
+    """The RAM two-pass's concurrent cathar render (`modules/two_pass_concurrency.py`) holds beside the file's own
+    chain: a group at most the tape's length at cathar's declip slope, in the modes whose groups render cathar; none
+    with the switch off."""
+    from . import config as cfg
+
+    if mode not in CONCURRENT_CATHAR_MODES or not (cfg.TWO_PASS_ENABLE and cfg.TWO_PASS_CONCURRENT_CATHAR):
+        return 0.0
+    return CATHAR_RENDER_BASE_GB + CATHAR_RAM_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600
 
 
 def _own_ram_gb(mode, hours):

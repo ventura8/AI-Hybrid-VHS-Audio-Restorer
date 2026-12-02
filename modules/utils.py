@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Set
 
-from modules import process_watchdog, run_status
+from modules import log_context, process_watchdog, run_status
 
 try:
     import soundfile as sf
@@ -239,6 +239,7 @@ def log_msg(message, is_error=False, console=True, level="INFO"):
         console: If True, prints to console (unless level is DEBUG).
         level: Log level - 'INFO', 'DEBUG', or 'ERROR'. DEBUG never prints to console.
     """
+    message = log_context.prefixed(message)
     effective_level = _resolve_log_level(is_error, level)
     _LEVEL_COUNTS[effective_level] += 1
     should_print = _should_print_log(console, effective_level)

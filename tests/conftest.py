@@ -78,6 +78,17 @@ def _stage_cache_off(monkeypatch):
         monkeypatch.delenv(name)
 
 
+@pytest.fixture(autouse=True)
+def _separator_cache_off(monkeypatch):
+    """No test keeps a (mocked) separator loaded for the next one: the cache is off unless a test turns it on, and
+    emptied after every test (`modules/separator_cache.py`)."""
+    from modules import config, separator_cache
+
+    monkeypatch.setattr(config, "SEPARATOR_CACHE_ENABLE", False)
+    yield
+    separator_cache.release()
+
+
 def pytest_sessionstart(session):
     """Record the coverage reports' modification times, so the finish hook reads only reports this run writes."""
     session.config.stash[REPORT_MTIMES_KEY] = {path: _report_mtime_ns(path) for path in COVERAGE_REPORTS}

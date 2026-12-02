@@ -173,6 +173,7 @@ def test_a_resume_after_a_segmentation_change_clears_the_group_and_incumbent_dir
     original = _wav(tmp_path / "o.wav", np.sin(np.arange(4 * RATE) / 5.0))
     monkeypatch.setattr(two_pass, "_scan", lambda _source, engine: {"mode": "auto_pure_linear"})
     monkeypatch.setattr(two_pass, "_decide_and_gate", lambda *_a: True)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_CONCURRENT_CATHAR", False)
     folder = tmp_path / "two_pass"
     two_pass._render_groups("auto", [two_pass.Group((0,), [_scene(0, RATE)])], original, folder, RATE, (), "auto_pure_linear")
     stale = folder / "group_00" / "auto_pure_linear" / "stale.wav"

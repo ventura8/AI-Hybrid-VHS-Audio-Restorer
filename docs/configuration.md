@@ -682,6 +682,48 @@ A mono source's restored track is written as dual-mono stereo at the final mux
 (`mono_to_stereo`, on). The pan comes before loudnorm and the limiter, so the
 delivered stereo track measures -16 LUFS.
 
+### Model cache
+
+`separator_cache_enable` (on) keeps the audio-separator model
+(the Mel-RoFormer denoiser, BS-RoFormer, UVR) loaded between the renders of
+one file (`modules/separator_cache.py`): two-pass renders the same model for
+every group, the other engine's render and the incumbent. A loaded separator
+is keyed by its model file, its normalization threshold and every constructor
+and batch parameter, pointed at each call's output folder, held at most two
+at a time, and released at the end of the file (each batch child restores
+one file, so it releases too). Speed only: on 2026-12-02 an APL render of a
+60 s Tele7abc excerpt gave the same samples uncached, cold and warm (every
+stage file, maximum difference 0; a WAV's bytes differ between any two runs,
+since libsndfile stamps a time in its `PEAK` chunk, so the proofs compare
+decoded samples), and the whole auto restore of the two-scene
+`048_bbc-london` clip decoded to the same audio cached and uncached
+(sha256 `f89b6ff3...`). The render took 1.9 s warm against 5.2 s
+cold; the whole 15 s clip 21.0 s against 23.2 s. No cuDNN
+benchmark or padding state survives between calls: the stems match sample
+for sample.
+
+### Concurrent cathar renders
+
+`two_pass_concurrent_cathar` (on) renders two-pass's cathar
+renders (CPU, single-threaded per stage) on a worker thread beside the APL
+renders (GPU) (`modules/two_pass_concurrency.py`). Before the first group is
+decided, each cathar render the serial flow will ask for (the rule's engine,
+the ear pick's pair, the other engine) is queued in group order with the
+scan the flow uses; `two_pass.render` takes the queued result where the
+serial flow would have rendered it, so the gate still decides group by group
+on the main thread. The worker's log lines carry `[G<n> cathar]` and the
+main thread's `[G<n>]`. The presets' child processes stay serial. The batch
+counts the worker's render in each file's RAM
+(`batch_jobs.concurrent_render_ram_gb`: 1 GB plus 14.8 GB per hour of tape,
+from cathar's declip at about 7.9 GB on a 32 min tape) in `auto` and
+`cathar`. Speed only: a mocked three-group auto run gives the same group
+renders, gate and stitch serially and concurrently
+(`tests/unit/test_two_pass_concurrency.py`), and on 2026-12-02 the auto
+restore of `016_Inregistrari_Sabina_31.12.1996_` (207 s, six groups, the ear
+pick rendering both engines on two)
+decoded to the same audio with both switches on as with both off (sha256
+`ae8dad4d...`), in 323.6 s against 431.7 s.
+
 ## Listener-Round Settings
 
 Keys both engines share, set by the self-driving loops of the listener round

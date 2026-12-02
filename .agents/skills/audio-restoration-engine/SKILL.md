@@ -1467,5 +1467,16 @@ Known gaps:
   preset equal to the defaults reuses the own render's path, one differing
   in one key still renders, and the memoized strategy equals a fresh scan.
 
+Two speed switches keep the output byte for byte (the user's rule: speed
+work only when the decoded audio is identical, each proven):
+`separator_cache_enable` keeps the separator model loaded between a file's
+renders (`modules/separator_cache.py`, released at the file's end), and
+`two_pass_concurrent_cathar` queues the cathar renders on a worker beside the
+APL ones (`modules/two_pass_concurrency.py`, log lines `[G<n>]`), counted by
+`batch_jobs.concurrent_render_ram_gb`, the one place for that RAM. Compare
+decoded samples, never WAV bytes: libsndfile's `PEAK` chunk carries a time
+stamp, so two identical renders never share a sha256 (`docs/configuration.md`,
+"Model cache" and "Concurrent cathar renders").
+
 The first end-to-end run was Tele7abc + Gaudeamus5 joined, 120 s. The ear
 picked cathar for the speech group and APL for the choir.
