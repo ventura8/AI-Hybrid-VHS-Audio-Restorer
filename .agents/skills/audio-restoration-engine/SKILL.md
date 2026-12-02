@@ -1428,7 +1428,7 @@ Known gaps:
 - Setting presets (`two_pass_candidates`, `two_pass_presets`,
   `modules/two_pass_presets.py`) render each group in a child process with an
   overlay `config.yaml`, one at a time, so the gate also weighs named
-  settings; eight presets ship defined but off until the ear confirms them
+  settings; twelve presets ship defined but off until the ear confirms them
   (`docs/configuration.md`, "Two-Pass Restoration"). A group whose file is
   shorter than `two_pass_preset_min_s` (15 s) renders no preset: the ear
   cannot judge a span that short, so the render could never be chosen. It is

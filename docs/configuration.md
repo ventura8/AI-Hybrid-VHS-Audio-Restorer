@@ -557,7 +557,7 @@ A group whose judged span (its padded scenes, `two_pass.preset_judged_seconds`)
 is under `two_pass_preset_min_s` (15 s, the judge's window, under which it
 reads nothing) renders no preset.
 
-Eight presets ship defined but off until the AI ear confirms them. Three are
+Twelve presets ship defined but off until the AI ear confirms them. Three are
 strong steps from the tuning history: `apl_v10`, the APL v10 loop's plateau
 (fill 24, cut 18, no air shelf, `apl_suppress_noise_bias` 2; its IA
 confirmation tripped 31 of 235 clips), `cathar_final`, the cathar v9 final's
