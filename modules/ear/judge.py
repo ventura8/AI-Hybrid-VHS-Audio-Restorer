@@ -216,12 +216,12 @@ def judge(source_wav, output_wav):
     gain-matched). `music` is the source's route majority, so two renders of one source are ranked the same way."""
     source, rate = _mono(source_wav)
     output, out_rate = _mono(output_wav)
-    if len(source) < int(WINDOW_S * rate):
-        return Verdict()
     output = _to_rate(output, out_rate, rate)
-    aligned_source, aligned_output, _alignment = audio_io.aligned_pair(source, output, rate)
-    if len(aligned_source) < int(WINDOW_S * rate):
+    # The 15 s is read on the untrimmed pair, as v1.5.0 read it: `pair_alignment.guarded` trims MAX_LAG samples off
+    # the aligned pair, and a group just over 15 s must stay judged.
+    if min(len(source), len(output)) < int(WINDOW_S * rate):
         return Verdict()
+    aligned_source, aligned_output, _alignment = audio_io.aligned_pair(source, output, rate)
     collected, routes = _collect(aligned_source, aligned_output, rate)
     flat = summarise(collected)
     music = routes.count("music") > len(routes) / 2

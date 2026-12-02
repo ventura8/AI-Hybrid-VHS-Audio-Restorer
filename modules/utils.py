@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Set
 
-from modules import log_context, process_watchdog, run_status
+from modules import log_context, process_owner, process_watchdog, run_status
 
 try:
     import soundfile as sf
@@ -272,7 +272,7 @@ _active_processes: Set[subprocess.Popen] = set()
 # and every command started and registered, under `_launch_lock`, so once `refuse_new_processes` returns
 # each running command is in `_active_processes`, where the cleanup's snapshot finds it.
 _refusing_processes = False
-_launch_lock = threading.Lock()
+_launch_lock = process_owner.LAUNCH_LOCK
 
 
 class RunStoppingError(RuntimeError):
@@ -287,18 +287,21 @@ def refuse_new_processes():
 
 
 def _start_process(cmd, **kwargs):
-    """Starts and registers a command as one step against `refuse_new_processes`."""
+    """Starts and registers a command as one step against `refuse_new_processes` and `process_owner.stop`."""
+    # The owner, not always this thread: a two-pass worker's render and the pools it starts share the worker's,
+    # so its abort refuses and kills every command of the render (`two_pass_concurrency.Worker.abort`).
+    owner = process_owner.current()
     with _launch_lock:
-        if _refusing_processes:
+        if _refusing_processes or owner in process_owner.STOPPED:
             raise RunStoppingError(f"The run is stopping; {cmd[0]} was not started.")
         process = subprocess.Popen(cmd, **kwargs)
-        process.started_by = threading.get_ident()
+        process.started_by = owner
         _active_processes.add(process)
     return process
 
 
 def running_processes():
-    """The running commands (each tagged `started_by`, its thread's ident)."""
+    """The running commands (each tagged `started_by`, its owner: `process_owner.current`)."""
     return list(_active_processes)
 
 

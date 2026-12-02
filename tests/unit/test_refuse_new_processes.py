@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from modules import utils
+from modules import process_owner, utils
 
 
 @pytest.fixture(name="registry")
@@ -68,3 +68,22 @@ def test_the_cleanup_stops_its_processes_when_logging_fails(registry):
     process.terminate.assert_called_once()
     process.kill.assert_called_once()
     assert not utils._active_processes
+
+
+def test_a_command_is_tagged_with_its_owner_and_a_stopped_owner_starts_none(registry, monkeypatch):
+    monkeypatch.setattr(process_owner, "STOPPED", set())
+    process = MagicMock()
+    with patch("modules.utils.subprocess.Popen", return_value=process):
+        utils._start_process(["ffmpeg"])
+        assert process.started_by == threading.get_ident()
+        with process_owner.owned_by("render"):
+            utils._start_process(["cathar"])
+            assert process.started_by == "render"
+            process_owner.stop("render")
+            with pytest.raises(utils.RunStoppingError):
+                utils._start_process(["cathar"])
+        utils._start_process(["ffmpeg"])
+        process_owner.release("render")
+        with process_owner.owned_by("render"):
+            utils._start_process(["cathar"])
+    assert process_owner.current() == threading.get_ident()
