@@ -39,8 +39,9 @@ LABELS = {
     "crackle": {"crackle"},
     "dropout": {"dropout"},
     "clip": {"clip"},
+    "pump": {"breathing"},
 }
-SPAN_KINDS = ("hum", "whistle", "wow", "buzz")
+SPAN_KINDS = ("hum", "whistle", "wow", "buzz", "pump")
 # Dropouts and crackle that a later time warp (the transport classes' flutter) moved by up to ~60 samples.
 TOLERANCE = 128
 THRESHOLDS = (6, 8, 10, 12, 15, 20, 30, 50)
@@ -178,7 +179,8 @@ def _score_spans(tally, defects, found, frames):
         events = defect_map.events_of(found, kind)
         if defects & LABELS[kind]:
             tally[kind]["present_files"] += 1
-            tally[kind]["present_detected"] += int(coverage(events, frames) >= 0.5)
+            # A pump is a few hundred ms after each loud passage: a file is found when any is mapped.
+            tally[kind]["present_detected"] += int(bool(events) if kind == "pump" else coverage(events, frames) >= 0.5)
         else:
             tally[kind]["absent_files"] += 1
             tally[kind]["absent_detected"] += int(bool(events))

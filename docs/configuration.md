@@ -780,9 +780,41 @@ audibility flag drops 312 of them for one true click. Most audible false
 alarms (991) are the fixtures' own 4 s noise-tile seams, real
 discontinuities. The wow fixtures carry 0.5 % at 0.6 Hz and 0.1 % at 8 Hz
 (0.36 % RMS), within a healthy deck's figure, so none is flagged; a
-0.4 % RMS linear track reads no wow on ten seeds. Synthetic tests reach recall 0.95 or more with no
-false alarm on clean noise over 10 seeds. Pumping of the Hi-Fi 2:1
-compander (attack 3-10 ms, recovery 70 ms) is not mapped yet.
+0.4 % RMS linear track reads no wow on ten seeds. Synthetic tests reach
+recall 0.95 or more with no false alarm on clean noise over 10 seeds.
+
+A pump is the noise floor riding a loud passage: the Hi-Fi 2:1 compander
+(IEC 60774-2: attack 3-10 ms, recovery 70 ms) mistracking, or an AGC
+(`modules/defect_pump.py`, on the mono mix). Per 10 ms frame the 4-8 kHz
+hiss band and the 200-2000 Hz programme band are read over their floors
+(their medians over the pause frames). A pump frame stands 4 dB or more off
+the floor in the hiss band, with a noise-like spectrum (flatness 0.4 or
+more), while the programme band sits under 15 dB and off its own floor by
+as much, within 6 dB: the whole floor moved. A run of 50 ms or more counts
+when the programme band stood 15 dB up within the 50 ms before it. The
+severity is the largest modulation in dB; `meta` holds the direction
+(`swell` or `dip`), the length and the recovery slope in dB/s. A reverb
+tail or a sung decay carries the programme's spectrum and an 's' stands in
+the hiss band alone, so neither reads. The map moved to version 2 so that
+a cached version 1 map, which holds no pumps, is rebuilt.
+
+Measured 2026-12-02 (`tests/unit/test_defect_pump.py`, 10 seeds, 74
+bursts each):
+
+| Tape | Recall | False alarms |
+| ------------------------------------------------- | ------ | ------------ |
+| 2:1 compander, attack 3 ms, recovery 70 ms | 74/74 | 0 |
+| 2:1 compander, attack 10 ms, recovery 70 ms | 74/74 | 0 |
+| AGC, 8 dB dip, 0.4 s recovery | 61/74 | 0 |
+| reverb 1.2 s (speech; bright noise bursts) | - | 0; 0 |
+| sung notes, 0.6 s decay | - | 0 |
+| gated speech over steady hiss | - | 0 |
+
+On realistic-v2 the pump is found on 1 of the 5 `breathing` fixtures (that
+compander breathes at most 10 dB at the envelope's peak, 30 dB under the
+programme, with a 0.4 s release, so its pauses mostly move less than 4 dB),
+and on 13 of the 455 others (22 events in 114 min). Loosening the release
+to 10 dB and the flatness to 0.3 found 3 of 5 but flagged 166 others.
 
 ### Model cache
 
