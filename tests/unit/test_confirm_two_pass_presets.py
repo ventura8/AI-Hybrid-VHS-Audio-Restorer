@@ -48,7 +48,7 @@ def test_strict_trips_and_hiss_moves(tmp_path):
     assert hiss == {"dsp.hiss_prog_excess_db.output.median": 0.5}
     assert tally.reading({}, "dsp.x.output.median") is None
     summary = tally.local_summary({"a": {"trips": trips, "hiss": hiss}, "b": {"trips": {}, "hiss": {}}}, 3)
-    assert summary == {"scored": 2, "of": 3, "tripped": 1, "hiss_worse": 1}
+    assert summary == {"scored": 2, "of": 3, "tripped": 1, "hiss_worse": 1, "unread": 0}
 
 
 def test_split_rows_keeps_unread_inputs_as_multi_scene():

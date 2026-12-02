@@ -3,15 +3,18 @@
 import json
 
 from scripts import report_two_pass_confirmation as rep
+from scripts.confirm_presets_tally import STEP_COMPLETE
 
 LOCAL_TRIPS = """clips held by every report: 3
 P      speech     trips   2 material   1 /   3  {'hiss_pump_db': 2}
 P speech
   008_Interviu_SOTI                            *pump 1.0 -> 3.0; soft -20 -> -21
   012_Inregistrari                             soft -20 -> -21
+# step complete
 """
 IA_TRIPS = """P      speech     trips   3 material   0 /  40  {}
 P      music      trips   1 material   0 /  10  {}
+# step complete
 """
 LOG = """\x1b[K    [Two-pass] Incumbent gate: apl_v10 (incumbent 2.00, auto_pure_linear 1.00 trips 1, apl_v10 0.20)
 \x1b[K    [Two-pass] Group 1 (1 scene(s), 30 s): apl_v10
@@ -26,17 +29,29 @@ def _rv2(lsd_move, noise_move):
     return {"mid01_speech_m1": pair, "mid02_music_m3": pair, "broken": {"S": None}}
 
 
-def _run(tmp_path, local_trips=LOCAL_TRIPS, rv2=(0.0, 0.0), heldout=None):
+TATA_ROWS = {"001_Tele7abc": {}, "008_SOTI": {"x": [1, 3]}, "010_Vaccin": {}, "017_gaudeamus5": {}}
+
+
+def _complete(data):
+    return json.dumps({**data, "complete": STEP_COMPLETE})
+
+
+def _run(tmp_path, local_trips=LOCAL_TRIPS, rv2=(0.0, 0.0), heldout=None, hiss=(-0.5, 0.3)):
     run = tmp_path / "apl_v10"
     (run / "cand").mkdir(parents=True)
-    rows = {"001_Tele7abc": {"trips": {}, "hiss": {"a": -0.5, "b": 0.3}}, "008_SOTI": {"trips": {"x": [1, 3]}, "hiss": {}}}
-    (run / "local_verdict.json").write_text(json.dumps({"summary": {}, "rows": rows}), encoding="utf-8")
+    rows = {name: {"trips": trips, "hiss": {}} for name, trips in TATA_ROWS.items()}
+    rows["001_Tele7abc"]["hiss"] = dict(zip("ab", hiss))
+    summary = {"scored": 4, "of": 4, "tripped": 1, "hiss_worse": 0, "unread": 0}
+    (run / "local_verdict.json").write_text(_complete({"summary": summary, "rows": rows}), encoding="utf-8")
     (run / "local_confirm_trips.txt").write_text(local_trips, encoding="utf-8")
     (run / "ia_confirm_trips.txt").write_text(IA_TRIPS, encoding="utf-8")
+    (run / "ia_summary.json").write_text(_complete({"expected": 50, "scored": 50}), encoding="utf-8")
     if heldout:
-        (run / "heldout_confirm_trips.txt").write_text(heldout, encoding="utf-8")
+        (run / "heldout_confirm_trips.txt").write_text(heldout + STEP_COMPLETE + "\n", encoding="utf-8")
+        (run / "heldout_summary.json").write_text(_complete({"expected": 5, "scored": 5}), encoding="utf-8")
     if rv2:
         (run / "rv2_reference.json").write_text(json.dumps(_rv2(*rv2)), encoding="utf-8")
+        (run / "rv2_summary.json").write_text(_complete({"expected": 2, "scored": 2}), encoding="utf-8")
     (run / "cand" / "run.log").write_text(LOG, encoding="utf-8")
     return run
 
@@ -102,7 +117,7 @@ def test_a_material_trip_on_a_tata_tape_and_rv2_drift_refuse(tmp_path):
 
 def test_a_clean_run_ships(tmp_path):
     clean = LOCAL_TRIPS.replace("material   1", "material   0").replace("*pump", "pump")
-    run = _run(tmp_path, local_trips=clean, heldout="P      speech     trips   0 material   0 /   5  {}\n")
+    run = _run(tmp_path, local_trips=clean, heldout="P      speech     trips   0 material   0 /   5  {}\n", hiss=(-0.5, -0.3))
     text = rep.report([run])
     assert "Verdict: ships." in text and "| held-out | 5 | 0 | 0 | n/a |" in text
 
@@ -123,3 +138,54 @@ def test_main_prints_or_writes(tmp_path, capsys):
     assert out.read_text(encoding="utf-8").startswith("## Two-pass")
     rep.main([str(run)])
     assert "### Presets `apl_v10`" in capsys.readouterr().out
+
+
+def _ships(run):
+    return rep.run_section(run)[-2]
+
+
+def test_an_unfinished_trips_file_is_missing_not_zero(tmp_path):
+    run = _run(tmp_path)
+    (run / "ia_confirm_trips.txt").write_text("P      speech     trips   0 material   0 /  40  {}\n", encoding="utf-8")
+    assert rep.read_trips(run / "ia_confirm_trips.txt") is None
+    assert "no IA step" in _ships(run)
+
+
+def test_a_set_scored_short_or_without_its_count_never_ships(tmp_path):
+    clean = LOCAL_TRIPS.replace("material   1", "material   0").replace("*pump", "pump")
+    run = _run(tmp_path, local_trips=clean, hiss=(-0.5, -0.3))
+    (run / "ia_summary.json").write_text(_complete({"expected": 50, "scored": 49}), encoding="utf-8")
+    (run / "rv2_summary.json").unlink()
+    verdict = _ships(run)
+    assert "ia scored 49 of 50" in verdict and "no rv2 count" in verdict
+
+
+def test_a_missing_tata_tape_or_a_short_local_run_never_ships(tmp_path):
+    run = _run(tmp_path)
+    local = json.loads((run / "local_verdict.json").read_text(encoding="utf-8"))
+    del local["rows"]["010_Vaccin"]
+    local["summary"]["scored"] = 3
+    del local["complete"]
+    (run / "local_verdict.json").write_text(json.dumps(local), encoding="utf-8")
+    assert "no local verdict" in _ships(run)
+    (run / "local_verdict.json").write_text(_complete(local), encoding="utf-8")
+    verdict = _ships(run)
+    assert "Tata tape 010_* not scored" in verdict and "local scored 3 of 4" in verdict
+
+
+def test_material_trips_on_any_local_tape_and_worse_hiss_block(tmp_path):
+    other = LOCAL_TRIPS.replace("*pump", "pump").replace("soft -20 -> -21\n# step", "*soft -20 -> -21\n# step")
+    verdict = _ships(_run(tmp_path, local_trips=other))
+    assert "material trips on other local tapes: 012_Inregistrari" in verdict and "1 local hiss readings worse" in verdict
+
+
+def test_unread_guards_are_reported_not_blocking(tmp_path):
+    clean = LOCAL_TRIPS.replace("material   1", "material   0").replace("*pump", "pump")
+    run = _run(tmp_path, local_trips=clean, hiss=(-0.5, -0.3))
+    local = json.loads((run / "local_verdict.json").read_text(encoding="utf-8"))
+    local["rows"]["001_Tele7abc"]["unread"] = ["dsp.x.output.median"]
+    (run / "local_verdict.json").write_text(_complete(local), encoding="utf-8")
+    text = rep.run_section(run)
+    assert "Guards neither side reads: 001_Tele7abc (dsp.x.output.median)." in text
+    assert text[-2] == "Verdict: ships."
+    assert rep.verdict(None, None, None) == (False, ["no local step", "no IA step", "no realistic-v2 step", "no set counts"])

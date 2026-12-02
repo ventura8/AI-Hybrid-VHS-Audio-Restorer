@@ -33,10 +33,12 @@ if __package__ in (None, ""):
 
 from modules.gate_text import GATE_ENTRY as ENTRY
 from modules.gate_text import GATE_LINE as GATE
-from scripts.confirm_presets_tally import rv2_deltas
+from scripts.confirm_presets_tally import STEP_COMPLETE, rv2_deltas
 
 TATA = ("001_", "008_", "010_", "017_")
 MAX_MATERIAL = 0
+COUNTED = ("ia", "rv2")
+SETS_COUNTED = ("ia", "rv2", "heldout")
 RV2_TIE_DB = 0.01
 TRIP_SETS = (("local", "local_confirm_trips.txt"), ("IA", "ia_confirm_trips.txt"), ("held-out", "heldout_confirm_trips.txt"))
 SUMMARY = re.compile(r"^(\S+)\s+(\S+)\s+trips\s+(\d+) material\s+(\d+) /\s*(\d+)")
@@ -49,12 +51,14 @@ ESC = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 def read_trips(path):
-    """`{"clips", "strict", "material", "material_clips"}` from a confirm_trips report, None when it is missing."""
+    """`{"clips", "strict", "material", "material_clips"}` from a confirm_trips report; None when it is missing or
+    unfinished (no STEP_COMPLETE line: a crash or a kill), so a partial report never reads as zero trips."""
     path = Path(path)
-    if not path.exists():
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
+    if STEP_COMPLETE not in lines:
         return None
     totals = {"clips": 0, "strict": 0, "material": 0, "material_clips": []}
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in lines:
         _read_line(line, totals)
     return totals
 
@@ -72,9 +76,19 @@ def _read_line(line, totals):
 
 
 def read_local(path):
-    """`{"summary", "rows"}` from local_verdict.json, None when missing."""
+    """`{"summary", "rows"}` from local_verdict.json, None when missing or unfinished."""
+    return _complete_json(path)
+
+
+def read_count(path):
+    """`{"expected", "scored"}` from a set's `<set>_summary.json`, None when missing or unfinished."""
+    return _complete_json(path)
+
+
+def _complete_json(path):
     path = Path(path)
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    return data if data and data.get("complete") == STEP_COMPLETE else None
 
 
 def hiss_counts(rows):
@@ -175,21 +189,82 @@ def tata_material(trips):
     return [clip for clip in (trips or {}).get("material_clips", []) if clip.startswith(TATA)]
 
 
-def verdict(local_trips, ia_trips, rv2, heldout=None):
-    """`(ships, reasons)` by AGENTS.md section 3's rules."""
+def verdict(local_trips, ia_trips, rv2, heldout=None, counts=None):
+    """`(ships, reasons)` by AGENTS.md section 3's rules. `counts` (`run_counts`) holds each set's scored and expected
+    counts and the local verdict; without it nothing ships, since a partial run must not read as a clean one."""
     reasons = _missing(local_trips, "local") + _missing(ia_trips, "IA") + _missing(rv2, "realistic-v2")
-    reasons += _tata_reason(local_trips) + _material_reason(ia_trips, "IA") + _material_reason(heldout, "held-out")
-    reasons += _rv2_reason(rv2)
+    reasons += _local_reason(local_trips) + _material_reason(ia_trips, "IA") + _material_reason(heldout, "held-out")
+    reasons += _rv2_reason(rv2) + coverage_reasons(counts)
     return not reasons, reasons
 
 
-def _tata_reason(local_trips):
-    clips = tata_material(local_trips)
-    return ["material trips on the Tata tapes: " + ", ".join(clips)] if clips else []
+def _local_reason(local_trips):
+    """Material trips on any local tape block: the Tata tapes named on their own, then the others."""
+    clips = (local_trips or {}).get("material_clips", [])
+    tata = tata_material(local_trips)
+    others = [clip for clip in clips if clip not in tata]
+    return _named_clips("the Tata tapes", tata) + _named_clips("other local tapes", others)
+
+
+def _named_clips(where, clips):
+    return [f"material trips on {where}: {', '.join(clips)}"] if clips else []
 
 
 def _material_reason(trips, label):
     return [f"{trips['material']} material {label} trips"] if trips and trips["material"] > MAX_MATERIAL else []
+
+
+def run_counts(run_dir, heldout_ran):
+    """What `coverage_reasons` checks: the local verdict and the IA, realistic-v2 (and held-out) summaries."""
+    run_dir = Path(run_dir)
+    counts = {"local": read_local(run_dir / "local_verdict.json")}
+    counts.update({label: read_count(run_dir / f"{label}_summary.json") for label in COUNTED})
+    if heldout_ran:
+        counts["heldout"] = read_count(run_dir / "heldout_summary.json")
+    return counts
+
+
+def coverage_reasons(counts):
+    """Every set scored in full, every Tata tape among the local rows, no local hiss worse and no unread guard."""
+    if counts is None:
+        return ["no set counts"]
+    reasons = [_short(label, counts[label]) for label in SETS_COUNTED if label in counts]
+    return list(filter(None, reasons)) + _local_coverage(counts.get("local"))
+
+
+def _short(label, count):
+    if count is None:
+        return f"no {label} count"
+    return "" if count["scored"] == count["expected"] else f"{label} scored {count['scored']} of {count['expected']}"
+
+
+def _local_coverage(local):
+    if local is None:
+        return ["no local verdict"]
+    summary = local["summary"]
+    reasons = [] if summary["scored"] == summary["of"] else [f"local scored {summary['scored']} of {summary['of']}"]
+    return reasons + _tata_unscored(local["rows"]) + _local_flags(local)
+
+
+def _tata_unscored(rows):
+    return [f"Tata tape {prefix}* not scored" for prefix in TATA if not _any_prefix(rows, prefix)]
+
+
+def _any_prefix(rows, prefix):
+    return any(name.startswith(prefix) for name in rows)
+
+
+def _local_flags(local):
+    """Local hiss readings that moved the worse way past their tie."""
+    worse = hiss_counts(local["rows"])[1]
+    return [f"{worse} local hiss readings worse"] if worse else []
+
+
+def unread_line(run_dir):
+    """The guards neither side read (missing or NaN on both), reported: they judge nothing either way."""
+    rows = (read_local(Path(run_dir) / "local_verdict.json") or {}).get("rows", {})
+    texts = [f"{name} ({', '.join(row['unread'])})" for name, row in rows.items() if row.get("unread")]
+    return "Guards neither side reads: " + ("; ".join(texts) or "none") + "."
 
 
 def _rv2_reason(rv2):
@@ -247,14 +322,16 @@ def run_section(run_dir):
     run_dir = Path(run_dir)
     rv2 = read_rv2(run_dir / "rv2_reference.json")
     trips = {label: read_trips(run_dir / name) for label, name in TRIP_SETS}
-    ships, reasons = verdict(trips["local"], trips["IA"], rv2, trips["held-out"])
+    ships, reasons = verdict(
+        trips["local"], trips["IA"], rv2, trips["held-out"], run_counts(run_dir, (run_dir / "heldout_confirm_trips.txt").exists())
+    )
     head = [f"### Presets `{run_dir.name}`", "", "| Set | Clips | Strict trips | Material trips | Hiss better / worse |"]
     head += ["| --- | --- | --- | --- | --- |"] + set_lines(run_dir) + [""]
     head += [
         "| Render | Groups won | Seconds won | Groups lost | Lost to a guard | Blocking guards |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
-    head += preset_lines(read_gates(run_dir)) + ["", rv2_line(rv2), ""]
+    head += preset_lines(read_gates(run_dir)) + ["", rv2_line(rv2), "", unread_line(run_dir), ""]
     return head + [f"Verdict: {'ships' if ships else 'does not ship'}" + ("" if ships else f" ({'; '.join(reasons)})") + ".", ""]
 
 

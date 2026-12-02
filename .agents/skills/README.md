@@ -130,7 +130,8 @@ the Antigravity agent system.
     confirmation for enabling two-pass presets against v1.5.0 as shipped, on
     the local tapes, the IA hunt set and realistic-v2, rendering candidates
     only for inputs pass 1 reads as 2+ scenes; its pure parts live in
-    `scripts/confirm_presets_tally.py`;
+    `scripts/confirm_presets_tally.py` and its process plumbing in
+    `scripts/confirm_presets_plumbing.py`;
   - `scripts/report_two_pass_confirmation.py`
     (`python -m scripts.report_two_pass_confirmation RUN_DIR...`): those
     runs' results as release-note Markdown, with a ships / does not ship
