@@ -3043,6 +3043,19 @@ The dry run on one tape, 6 IA clips and 6 fixtures (`--only`,
 `--max-clips 6`) proves the plumbing in a few minutes; a full run with
 presets is about 6-8 h, the local tapes most of it.
 
+What the ear showed about two-pass on 2026-12-02:
+
+- A tie is not an unread group. On a 15 s two-scene clip each group's padded
+  render is the whole clip, so it reads the same as the incumbent and the
+  gate ties; 21% of the logged two-pass tape time sat in such groups.
+  Judging a group needs audio that differs from the incumbent's, which is
+  why the cluster gate joins short groups and own-span judging trims the
+  padding.
+- The ear is the only filter for presets. No pass-1 source reading predicts
+  which IA clips the APL v10 settings trip a guard on (best AUC 0.74, the
+  source's pause depth), so a per-tape rule cannot replace rendering each
+  enabled preset and letting the incumbent gate judge it.
+
 ## Working on the harness code
 
 - `tests/conftest.py`'s session hook rebuilds `assets/coverage.svg` and runs the
