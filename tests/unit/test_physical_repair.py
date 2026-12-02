@@ -178,3 +178,93 @@ def test_the_rejected_stages_are_not_wired_in():
     assert "_cathar_repair_step" not in source
     assert "_cathar_deplosive_step" not in source
     assert "_cathar_declick_step" not in source
+
+
+def _write(path, data, rate=8000):
+    sf.write(str(path), np.asarray(data, dtype=np.float32), rate, subtype="FLOAT")
+    return path
+
+
+def test_event_ranges_read_only_their_kind():
+    """Two-pass events reach a stage by kind; a malformed or empty strategy hands none."""
+    strategy = {"repair_events": [{"kind": "clicks", "start_s": 1.0, "stop_s": 1.5}, {"kind": "dropout", "start_s": 2.0, "stop_s": 2.1}]}
+    assert physical_repair.event_ranges(strategy, "clicks") == [(1.0, 1.5)]
+    assert physical_repair.event_ranges(strategy, "dropout") == [(2.0, 2.1)]
+
+
+def test_event_ranges_skip_empty_events_and_strategies():
+    assert physical_repair.event_ranges({"repair_events": [{"kind": "clicks", "start_s": 1.0, "stop_s": 1.0}]}, "clicks") == []
+    assert physical_repair.event_ranges(None, "clicks") == []
+    assert physical_repair.event_ranges({}, "clicks") == []
+
+
+def test_splice_keeps_the_repair_only_inside_its_range():
+    """Outside the range (and its edge fades) every sample is the base's; inside, the repair's."""
+    rate = 8000
+    base = np.zeros((rate, 2), dtype=np.float32)
+    repaired = np.ones((rate, 2), dtype=np.float32)
+    out = physical_repair.splice_ranges(base, repaired, [(0.5, 0.6), (2.0, 3.0)], rate)
+    fade = int(physical_repair.EVENT_FADE_S * rate)
+    assert np.all(out[slice(0, 4000 - fade)] == 0.0)
+    assert np.all(out[slice(4800 + fade, rate)] == 0.0)
+    assert np.all(out[slice(4000, 4800)] == 1.0)
+    assert 0.0 < out[4000 - fade // 2, 0] < 1.0
+
+
+def test_splice_handles_mono_and_a_range_at_the_start():
+    out = physical_repair.splice_ranges(np.zeros(100), np.ones(100), [(0.0, 0.002)], 8000)
+    assert out[0] > 0.0 and out[99] == 0.0
+
+
+def test_splice_repairs_an_event_at_the_file_edges_in_full():
+    """An edge clamped to the file's start or end is not ramped: the first and last samples take the repair whole."""
+    rate = 8000
+    out = physical_repair.splice_ranges(np.zeros(rate), np.ones(rate), [(0.0, 0.01), (0.99, 1.0)], rate)
+    fade = int(physical_repair.EVENT_FADE_S * rate)
+    assert np.all(out[slice(0, 80)] == 1.0)
+    assert np.all(out[slice(rate - 80, rate)] == 1.0)
+    assert 0.0 < out[80 + fade // 2] < 1.0
+
+
+def test_click_event_runs_decrackle_inside_its_range_on_a_click_free_file(tmp_path):
+    """A click burst enables decrackle for its range though the file-level verdict is off; nothing outside moves."""
+    rate = 8000
+    source = _write(tmp_path / "source.wav", np.zeros(rate))
+    produced = _write(tmp_path / "decrackled.wav", np.full(rate, 0.5))
+    strategy = {"profile": {}, "repair_events": [{"kind": "clicks", "start_s": 0.25, "stop_s": 0.5}]}
+    with (
+        patch.object(physical_repair, "detect_mute_spans", return_value=0),
+        patch("modules.cathar._require_cathar_binary"),
+        patch("modules.cathar._cathar_decrackle_step", return_value=produced) as mock_decrackle,
+        patch("modules.cathar._cathar_inpaint_step") as mock_inpaint,
+    ):
+        result = physical_repair.apply_when_needed(source, tmp_path, strategy=strategy)
+    mock_decrackle.assert_called_once()
+    mock_inpaint.assert_not_called()
+    data, _ = sf.read(str(result))
+    assert np.all(data[slice(2000, 4000)] == 0.5)
+    assert np.all(data[slice(0, 1900)] == 0.0) and np.all(data[slice(4100, rate)] == 0.0)
+
+
+def test_dropout_event_inpaints_inside_its_range_only(tmp_path):
+    rate = 8000
+    source = _write(tmp_path / "source.wav", np.zeros(rate))
+    produced = _write(tmp_path / "inpainted.wav", np.full(rate, 0.25))
+    strategy = {"repair_events": [{"kind": "dropout", "start_s": 0.5, "stop_s": 0.55}]}
+    with (
+        patch.object(physical_repair, "detect_mute_spans", return_value=0),
+        patch("modules.cathar._require_cathar_binary"),
+        patch("modules.cathar._cathar_inpaint_step", return_value=produced),
+    ):
+        result = physical_repair.apply_when_needed(source, tmp_path, strategy=strategy)
+    data, _ = sf.read(str(result))
+    assert np.all(data[slice(4000, 4400)] == 0.25) and data[100] == 0.0 and data[7000] == 0.0
+
+
+def test_an_event_stage_the_plan_ran_is_not_run_again(quiet_wav, tmp_path):
+    """A file-level decrackle already covers the click events; a failed event stage leaves the audio as it was."""
+    strategy = {"repair_events": [{"kind": "clicks", "start_s": 0.0, "stop_s": 0.1}]}
+    assert physical_repair.repair_events(quiet_wav, tmp_path, strategy, plan={"decrackle": True}) == quiet_wav
+    assert physical_repair.repair_events(quiet_wav, tmp_path, None) == quiet_wav
+    with patch("modules.cathar._cathar_decrackle_step", side_effect=RuntimeError("boom")):
+        assert physical_repair.repair_events(quiet_wav, tmp_path, strategy) == Path(quiet_wav)

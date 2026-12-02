@@ -13,7 +13,7 @@ record the rest of the playback chain as text (Bluetooth or USB and its format, 
 noise cancelling on or off, virtual surround on or off). Files outside the repository and the
 temp directory need their root in $AI_RESTORE_DATA_ROOTS (`D:\\Tata` for the family tapes). A
 comparison block's records go to the verdict ledger (`assets/quality_calibration/verdicts.jsonl`,
-schema in `scripts/restoration_quality/ledger.py`), a threshold run's to the playback
+schema in `modules/ear/ledger.py`), a threshold run's to the playback
 calibration file (`playback_calibration.py`), once the last answer is in, in one write after
 every record is validated; Ctrl+C before that writes nothing. When the file refuses them (a
 broken line, a full disk), the answers go to `<file>.unsaved-<block id>.json` beside it, the
@@ -66,8 +66,9 @@ from pathlib import Path
 
 import numpy as np
 
+from modules.ear import ledger, playback_calibration
 from scripts import cli_paths
-from scripts.restoration_quality import ledger, listen_cuts, listen_protocol, playback_calibration
+from scripts.restoration_quality import listen_cuts, listen_protocol
 from scripts.restoration_quality.listen_modes import AbxMode, BlendMode, PairMode
 from scripts.restoration_quality.listen_page import PAGE
 from scripts.restoration_quality.listen_threshold import CATCH_TONE, PERIOD_S, ThresholdMode

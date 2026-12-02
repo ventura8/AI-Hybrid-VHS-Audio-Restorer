@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from scripts.restoration_quality import dsp_metrics
+from modules.ear import dsp_metrics
 
 RATE = 44100
 

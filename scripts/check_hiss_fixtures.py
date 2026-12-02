@@ -37,9 +37,9 @@ import numpy as np
 import scipy.signal
 import soundfile as sf
 
+from modules.ear import hiss_floor, hiss_pause, hiss_programme, hiss_stationary, pause_metrics, source_profile
 from scripts import degradations_hiss, quality_degradations, same_percept
 from scripts.cli_paths import confined_path
-from scripts.restoration_quality import hiss_floor, hiss_pause, hiss_programme, hiss_stationary, pause_metrics, source_profile
 
 DEFAULT_FIXTURES = Path("artifacts/realistic-v2")
 DEFAULT_OUT = Path("experiments/hiss_v4/fixtures.jsonl")

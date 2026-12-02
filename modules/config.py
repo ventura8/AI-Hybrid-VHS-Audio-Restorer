@@ -416,7 +416,8 @@ _NUMERIC_CONFIG_FIELDS = (
     # SOTI 6.32 / 0.50 / 0.05, Vaccin 12.11 / 1.38 / 0.27, the calibrated speech classes 2.75 /
     # 0.17 / 0.04 (m15) and 5.20 / 0.41 / 0.16 (m09); inside the pops of the five crackle
     # fixtures +4.67 / +4.35 / +4.25 dB of repair, 80 / 75 / 74% of the pops refilled. Not yet
-    # judged by ear: off, 6 is the candidate for the listening session. Capped at 120 dB, far
+    # judged by ear: off; 6 was rejected by the AI ear on 2026-12-02 (vaccin_end's hiss under the
+    # programme +0.73 dB, past its 0.4 tie; every other reading tied). Capped at 120 dB, far
     # past any setting that still refills a click; above about 6,165 dB the guard's amplitude
     # ratio (10 ** (dB / 20)) overflows a float and would end the render.
     ("apl_depop_min_prominence_db", float, 0.0, 0.0, 120.0),
@@ -493,6 +494,14 @@ _NUMERIC_CONFIG_FIELDS = (
     # measures a peak against its local background and never penalises removing the
     # programme with it. Kept behind a switch rather than deleted, for material where the
     # hum is genuinely isolated from content.
+    # Two-pass restoration (modules/two_pass.py, v1.5.0): pass 1's row hop, the shortest scene a change
+    # may start (a shorter burst is an event), the real audio each scene group renders with on either side, the
+    # crossfade at a seam, and the least material a group needs for the ear to pick its engine (3 of its windows).
+    ("two_pass_hop_ms", float, 100.0, 20.0, 1000.0),
+    ("two_pass_event_max_s", float, 2.0, 0.5, 30.0),
+    ("two_pass_pad_s", float, 10.0, 1.0, 60.0),
+    ("two_pass_crossfade_s", float, 1.0, 0.02, 10.0),
+    ("two_pass_ear_pick_min_s", float, 45.0, 15.0),
 )
 _BOOL_CONFIG_FIELDS = (
     ("afftdn_tn", True),
@@ -590,9 +599,10 @@ _BOOL_CONFIG_FIELDS = (
     # cathar's lifts 4). With the guard the notch's output lifts 3, its quiet frames sit
     # 0.80 dB over the source's instead of 5.83, and 77% of the samples pass to the bit; on
     # Vaccin it caps 2.7% of the frames and no reading moves; on the hum fixtures the lines
-    # stay where the notch put them (-8.81 against -8.79 dB under the clean reference). Off
-    # until a listening session judges it; like the switch above it reaches denoise_only's
-    # notch too.
+    # stay where the notch put them (-8.81 against -8.79 dB under the clean reference). Off:
+    # the AI ear rejected it on 2026-12-02 (the hiss tied everywhere, but the soft programme's
+    # kept highs moved past their 0.05 max_move on 3 of 9 Tata excerpts); like the switch above
+    # it reaches denoise_only's notch too.
     ("apl_surgical_ring_guard", False),
     # When the scanner reported mains hum, the shared pre-conditioning has already notched
     # the fundamental and its second harmonic (Q 15) before the canceller sees the audio, so
@@ -743,9 +753,10 @@ _BOOL_CONFIG_FIELDS = (
     # The mux's limiter (alimiter, -1 dBFS) delays the audio by its lookahead: an impulse at
     # sample 10000 came out at 10219 (219 samples, 4.97 ms at 44.1 kHz), so every output of
     # every mode sits 4.97 ms late against its video. On, `latency=1` removes the delay (the
-    # impulse stayed at 10000, ffmpeg 9.0.1); off by default, since the shift changes every
-    # output's bytes and cathar's identity check compares them (modules/mastering.py).
-    ("mux_limiter_latency_compensation", False),
+    # impulse stayed at 10000, ffmpeg 9.0.1). On by default since v1.5.0: a pure time shift,
+    # which every ear reading aligns away, so the ear reads a tie; cathar's identity reference
+    # is re-based on it (modules/mastering.py).
+    ("mux_limiter_latency_compensation", True),
     # The scanner sends a tape it reads as drifting (`has_drift`) to DTW sync. The chains of
     # auto_pure_linear (its stem path too), cathar and every single-track mode keep the length and
     # the time base of the source they sync against, so a warp can only add error: the DTW path's
@@ -753,9 +764,10 @@ _BOOL_CONFIG_FIELDS = (
     # time-base reading) 24 of the 30 cathar and 15 of the 30 auto_pure_linear outputs sent to DTW
     # carry frozen holds (177 and 49 in all), none of the 205 per engine sent to shift. False sends
     # those chains to shift sync whatever the scanner or `sync_method` says; the stem modes (hybrid,
-    # multipass, auto_pure) keep DTW. True keeps every output's bytes until a listening session
-    # accepts the change.
-    ("sync_dtw_enable", True),
+    # multipass, auto_pure) keep DTW. Off by default since v1.5.0 on the ear's own reading (the
+    # user, 2026-10-30: the AI ear alone decides): the holds are R12's finding, and shift-synced
+    # length-preserving outputs carry none.
+    ("sync_dtw_enable", False),
     ("apl_music_stem_path", False),
     ("apl_enable_sibilant_guard", True),
     # The hiss the RoFormer passes (diagnosis of 2026-10-11, modules/post_neural_suppress.py): the
@@ -800,6 +812,27 @@ _BOOL_CONFIG_FIELDS = (
     ("cathar_reference_suppress", True),
     ("cathar_enable_dereverb", False),
     ("cathar_dereverb_wpe", True),
+    # Two-pass restoration (v1.5.0, the user 2026-12-01: "default ... 2 pass"): pass 1 maps the whole tape's VHS noise
+    # and damage, pass 2 renders each scene group with its own settings and, in auto, its own engine. A tape that reads
+    # as one scene runs the single pass unchanged, byte for byte.
+    ("two_pass_enable", True),
+    # The burst ceiling (apl_burst_ceiling, off) holds the gaps no deeper than the hiss the neural stage keeps under
+    # the programme, so the hiss cannot follow the words (the pump on abc-primetime). Inert while the stage is off.
+    ("apl_burst_ceiling_pump_guard", True),
+    # A mono source's restored track is written as dual-mono stereo (L = R, the mono render's samples) at the final
+    # mux (the user, 2026-12-01: "when input is only mono, convert it to stereo").
+    ("mono_to_stereo", True),
+    # In auto, each scene group may take its own engine (the scanner's rule on the group's own audio).
+    ("two_pass_engine_per_scene", True),
+    # In auto, render a group with both engines and keep the one the ear prefers (modules/ear/judge.py).
+    ("two_pass_engine_ear_pick", True),
+    # A crackly or clipped group goes to cathar (decrackle, inpaint and declip in one pass); no measured backing yet,
+    # so off until the ear confirms it.
+    ("two_pass_rule_damage_cathar", False),
+    # Pass 1's short events (dropouts, click bursts) handed to each group's APL physical repair as time ranges: a click
+    # burst runs decrackle inside its range, a dropout inpaints inside its range. Off until the AI ear confirms it, so
+    # every output keeps its bytes.
+    ("two_pass_repair_events", False),
 )
 
 
@@ -1313,7 +1346,7 @@ NEURAL_CHUNK_SECONDS = float(CONFIG.get("neural_chunk_seconds", 0.0))
 ENHANCE_NFE = str(CONFIG["enhance_nfe"])
 ENHANCE_TAU = str(CONFIG["enhance_tau"])
 SYNC_METHOD = CONFIG["sync_method"]
-SYNC_DTW_ENABLE = bool(CONFIG.get("sync_dtw_enable", True))
+SYNC_DTW_ENABLE = bool(CONFIG.get("sync_dtw_enable", False))
 DTW_RESOLUTION = int(CONFIG["dtw_resolution"])
 PROCESS_MODE = CONFIG["process_mode"]
 ENABLE_MULTIPASS = bool(CONFIG.get("enable_multipass", True))
@@ -1399,7 +1432,7 @@ ENABLE_DYNAMIC_EXPANDER = bool(CONFIG.get("enable_dynamic_expander", True))
 ENABLE_LINEAR_AIR = bool(CONFIG.get("enable_linear_air", True))
 LOUDNORM_TARGET_LRA = float(CONFIG.get("loudnorm_target_lra", 20.0))
 LOUDNORM_LINEAR_FALLBACK = str(CONFIG.get("loudnorm_linear_fallback", "ffmpeg"))
-MUX_LIMITER_LATENCY_COMPENSATION = bool(CONFIG.get("mux_limiter_latency_compensation", False))
+MUX_LIMITER_LATENCY_COMPENSATION = bool(CONFIG.get("mux_limiter_latency_compensation", True))
 MUX_SAMPLE_RATE = str(CONFIG.get("mux_sample_rate", "pipeline"))
 AZIMUTH_REJECT_INVERTED_PAIR = bool(CONFIG.get("azimuth_reject_inverted_pair", False))
 AZIMUTH_ESTIMATE_METHOD = str(CONFIG.get("azimuth_estimate_method", "head"))
@@ -1456,6 +1489,21 @@ APL_TONAL_FLATNESS_MAX = float(CONFIG.get("apl_tonal_flatness_max", 0.035))
 AUTO_CATHAR_FLATNESS_MAX = float(CONFIG.get("auto_cathar_flatness_max", 0.04))
 AUTO_CATHAR_PROBE_SIMILARITY = float(CONFIG.get("auto_cathar_probe_similarity", 0.9))
 AUTO_CATHAR_TONAL = bool(CONFIG.get("auto_cathar_tonal", True))
+TWO_PASS_ENABLE = bool(CONFIG.get("two_pass_enable", True))
+# The calibrated listener the app's own ear judges for (two-pass engine pick): their measured playback level plus
+# 4 dB, 86.8 dB SPL for "user" (AGENTS.md section 3). Empty: the unmeasured 75 dB SPL.
+EAR_LISTENER = str(CONFIG.get("ear_listener", "user") or "").strip()
+APL_BURST_CEILING_PUMP_GUARD = bool(CONFIG.get("apl_burst_ceiling_pump_guard", True))
+MONO_TO_STEREO = bool(CONFIG.get("mono_to_stereo", True))
+TWO_PASS_ENGINE_PER_SCENE = bool(CONFIG.get("two_pass_engine_per_scene", True))
+TWO_PASS_ENGINE_EAR_PICK = bool(CONFIG.get("two_pass_engine_ear_pick", True))
+TWO_PASS_RULE_DAMAGE_CATHAR = bool(CONFIG.get("two_pass_rule_damage_cathar", False))
+TWO_PASS_REPAIR_EVENTS = bool(CONFIG.get("two_pass_repair_events", False))
+TWO_PASS_HOP_MS = float(CONFIG.get("two_pass_hop_ms", 100.0))
+TWO_PASS_EVENT_MAX_S = float(CONFIG.get("two_pass_event_max_s", 2.0))
+TWO_PASS_PAD_S = float(CONFIG.get("two_pass_pad_s", 10.0))
+TWO_PASS_CROSSFADE_S = float(CONFIG.get("two_pass_crossfade_s", 1.0))
+TWO_PASS_EAR_PICK_MIN_S = float(CONFIG.get("two_pass_ear_pick_min_s", 45.0))
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
 APL_SPECTRAL_MARGIN_DB = float(CONFIG["apl_spectral_margin_db"])

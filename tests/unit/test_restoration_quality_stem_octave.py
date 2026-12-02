@@ -7,8 +7,9 @@ tests hold the reading, not BS-RoFormer; the real separator's checks are the GPU
 import numpy as np
 import pytest
 
+from modules.ear import audio_io
 from scripts import quality_degradations as deg
-from scripts.restoration_quality import audio_io, stem_metrics, stem_octave
+from scripts.restoration_quality import stem_metrics, stem_octave
 from scripts.restoration_quality.lf_metrics import stft_power
 
 RATE = 44100

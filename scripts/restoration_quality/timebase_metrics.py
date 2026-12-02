@@ -84,7 +84,7 @@ import scipy.fft
 import scipy.ndimage
 import scipy.signal
 
-from scripts.restoration_quality import dsp_metrics
+from modules.ear import dsp_metrics
 
 # Holds.
 HOLD_FRAME_S = 0.005

@@ -14,6 +14,8 @@ import time
 from pathlib import Path
 from typing import Set
 
+from modules import run_status
+
 try:
     import soundfile as sf
 except ImportError:
@@ -161,14 +163,15 @@ def _console_text(message):
 
 
 def _print_log_message(message):
-    sys.stdout.write("\r\033[K")
-    sys.stdout.flush()
     text = _console_text(message)
-    try:
-        print(text)
-    except UnicodeEncodeError:
-        encoding = getattr(sys.stdout, "encoding", "utf-8") or "utf-8"
-        print(text.encode(encoding, errors="backslashreplace").decode(encoding))
+    with run_status._LOCK:
+        sys.stdout.write("\r\033[K")
+        sys.stdout.flush()
+        try:
+            print(text)
+        except UnicodeEncodeError:
+            encoding = getattr(sys.stdout, "encoding", "utf-8") or "utf-8"
+            print(text.encode(encoding, errors="backslashreplace").decode(encoding))
 
 
 # The session log lives in the launch directory and every run appends to it; without a
@@ -242,6 +245,7 @@ def log_msg(message, is_error=False, console=True, level="INFO"):
 
     if should_print:
         _print_log_message(message)
+    run_status.after_log(message, should_print)
 
     clean_msg = message.strip()
 
@@ -631,8 +635,9 @@ def _draw_bar_line(width, filled_length, info_str, label=""):
     else:
         line_content = f"   [{bar}] {info_str}"
 
-    # Terminal width safety
+    # Terminal width safety; the run's status follows the bar where it fits (modules/run_status.py)
     cols = _get_terminal_columns()
+    line_content += run_status.suffix(cols - 1 - len(line_content))
     if len(line_content) >= cols:
         line_content = line_content[: cols - 1]
 
@@ -647,6 +652,7 @@ def draw_progress_bar(percent, label="", width=20, elapsed_sec=None, media_sec=N
     global _last_bar_time, _last_bar_pc
 
     percent = max(0.0, min(100.0, float(percent)))
+    run_status.note_percent(percent)
     now = time.time()
 
     # Rate limit: Max 20 FPS, but always allow 0%, 100%, or major jumps

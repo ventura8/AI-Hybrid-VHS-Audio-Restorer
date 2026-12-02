@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from modules.ear import ledger
 from scripts import listen_ab
-from scripts.restoration_quality import ledger
 from scripts.restoration_quality.listen_modes import AbxMode, BlendMode, PairMode
 
 PORT = 8765

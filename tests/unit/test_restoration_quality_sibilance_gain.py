@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 import scipy.signal
 
-from scripts.restoration_quality import auditory, balance_metrics, sibilance
+from modules.ear import auditory, balance_metrics
+from scripts.restoration_quality import sibilance
 from tests.unit.test_restoration_quality_sibilance import RATE, _r2, _voice_with_esses
 
 

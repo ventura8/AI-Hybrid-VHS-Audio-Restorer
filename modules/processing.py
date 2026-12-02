@@ -57,6 +57,7 @@ from .config import (
     ENHANCE_NFE,
     ENHANCE_TAU,
     KEEP_INPUT_FILES,
+    MONO_TO_STEREO,
     OUTPUT_SUFFIX_BY_MODE,
     PRESERVE_ORIGINAL_AUDIO_TRACK,
     PROCESS_MODE,
@@ -929,6 +930,43 @@ def _build_single_audio_mux_command(video_path, processed_audio_wav, tmp_output_
     return cmd
 
 
+DUAL_MONO_PAN = "pan=stereo|c0=c0|c1=c0"
+
+
+def _upmix_wanted(processed_audio_wav):
+    """True when a mono track is written as dual-mono stereo (`mono_to_stereo`, v1.5.0)."""
+    return bool(MONO_TO_STEREO) and _audio_channels(processed_audio_wav) == 1
+
+
+def _upmixed(filter_expr, upmix):
+    """The mastering graph with the dual-mono pan before the mastering chain when `upmix`.
+
+    loudnorm measures and applies on the stereo track the container receives: after it, a mono render's two equal
+    channels read about 3 LU over the target (the pan doubles the power). A stereo track keeps its graph.
+    """
+    if not upmix:
+        return filter_expr
+    if filter_expr is None:
+        return f"[1:a]{DUAL_MONO_PAN}[mastered]"
+    return f"[1:a]{DUAL_MONO_PAN}," + filter_expr[slice(len("[1:a]"), None)]
+
+
+def _single_track_loudnorm(video_path, processed_audio_wav, duration, sample_rate, upmix):
+    """The measured loudness stage, read on the panned stereo track when `upmix`."""
+    extra = {"graph_prefix": f"[1:a]{DUAL_MONO_PAN},"} if upmix else {}
+    return _resolve_single_track_loudnorm_args(video_path, processed_audio_wav, total_duration=duration, sample_rate=sample_rate, **extra)
+
+
+def _audio_channels(path):
+    """The channel count of a WAV, 0 when unreadable."""
+    import soundfile as sf
+
+    try:
+        return int(sf.info(str(path)).channels)
+    except (OSError, RuntimeError):
+        return 0
+
+
 def _final_mux_single_audio_step(video_path, processed_audio_wav, final_output_video, total_duration=None):
     """Final remux step for single processed track modes.
 
@@ -952,10 +990,9 @@ def _final_mux_single_audio_step(video_path, processed_audio_wav, final_output_v
     # The track starts where the source's audio started, at the rate the container keeps
     # (modules/mux_format.py); an unreadable source gives today's command.
     plan = _mux_format.plan_for(video_path, final_output_video.suffix)
-    loudnorm_args = _resolve_single_track_loudnorm_args(
-        video_path, processed_audio_wav, total_duration=duration, sample_rate=plan.sample_rate
-    )
-    filter_expr = _build_single_audio_filter_expression(loudnorm_args, sample_rate=plan.sample_rate)
+    upmix = _upmix_wanted(processed_audio_wav)
+    loudnorm_args = _single_track_loudnorm(video_path, processed_audio_wav, duration, plan.sample_rate, upmix)
+    filter_expr = _upmixed(_build_single_audio_filter_expression(loudnorm_args, sample_rate=plan.sample_rate), upmix)
 
     def build_mux_cmd(threads):
         return _build_single_audio_mux_command(video_path, processed_audio_wav, tmp_output, audio_args, threads, filter_expr, plan)
@@ -1650,6 +1687,11 @@ def _resolve_output_dir(video_path, target_output_dir):
 
 
 def _run_processing_mode(work_dir, original_wav, video_path, final_output_video, video_dur):
+    from . import two_pass
+
+    # Two-pass (two_pass_enable, v1.5.0): a tape that reads as one scene falls through to the single pass, byte for byte.
+    if two_pass.wanted(PROCESS_MODE) and two_pass.run(PROCESS_MODE, work_dir, original_wav, video_path, final_output_video, video_dur):
+        return
     if PROCESS_MODE == "auto":
         _process_auto_mode(work_dir, original_wav, video_path, final_output_video, video_dur)
         return

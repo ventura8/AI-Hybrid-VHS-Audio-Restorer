@@ -97,7 +97,7 @@ def render_from_files(picks, source_wav, outputs, out_dir, prefix=""):
 
     `outputs` is `{label: wav_or_video}`; returns the index lines written.
     """
-    from scripts.restoration_quality import audio_io
+    from modules.ear import audio_io
 
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

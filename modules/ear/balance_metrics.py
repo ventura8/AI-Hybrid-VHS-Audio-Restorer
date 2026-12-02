@@ -108,7 +108,7 @@ air 0/150), so the cap stays.
 import numpy as np
 import scipy.signal
 
-from scripts.restoration_quality import audio_io, auditory, dsp_metrics
+from modules.ear import audio_io, auditory, dsp_metrics
 
 STFT_FRAME = 2048
 STFT_HOP = 512
@@ -168,6 +168,16 @@ def balance_readings(source, output, rate, bandwidth_hz=None):
         "balance_air_db": _band_mean(centres, levels, AIR_HZ),
         "balance_body_db": _band_mean(centres, levels, BODY_HZ),
     }
+
+
+def top_db(presence, air):
+    """Presence or air, whichever moved further from the source; None when neither was read.
+
+    The harness's `balance_top_db` (`scripts/restoration_quality/runner.top_db`), which the bright / dull flags and the
+    v4 grid's max_move guard read; the app's ear (`modules/ear/judge.py`) reads it here.
+    """
+    read = [value for value in (presence, air) if value is not None]
+    return max(read, key=abs) if read else None
 
 
 def band_profile(source, output, rate, bandwidth_hz=None):

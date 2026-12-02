@@ -9,8 +9,9 @@ import numpy as np
 import pytest
 import scipy.signal
 
+from modules.ear import pause_metrics
 from scripts import quality_degradations as deg
-from scripts.restoration_quality import pause_metrics, sibilance, transient_metrics
+from scripts.restoration_quality import sibilance, transient_metrics
 
 RATE = 44100
 HIT_S = 0.03

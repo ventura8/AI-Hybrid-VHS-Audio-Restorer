@@ -46,6 +46,7 @@ import functools
 from pathlib import Path
 
 import numpy as np
+import soundfile as sf
 
 from .config import (
     APL_DEPOP_MIN_PROMINENCE_DB,
@@ -67,6 +68,10 @@ AZIMUTH_MIN_MS = 0.05
 # file the wrapper rejects (RuntimeError), a capture a stage's arithmetic refuses (ValueError),
 # a capture the host cannot hold for a stage that works in memory (MemoryError).
 STAGE_FAILURES = (OSError, RuntimeError, ValueError, MemoryError)
+# Two-pass events (`two_pass_repair_events`): the stage each event kind runs, confined to the event's range, and the
+# raised-cosine crossfade at each edge of a spliced range.
+EVENT_STAGES = {"clicks": "decrackle", "dropout": "inpaint"}
+EVENT_FADE_S = 0.005
 
 
 def _profile_value(strategy, key, default):
@@ -237,12 +242,98 @@ def apply_when_needed(source_wav, audio_dir, strategy=None, total_duration=None)
     """
     if not APL_ENABLE_PHYSICAL_REPAIR or not _cli_available():
         return source_wav
-    source_wav = Path(source_wav)
-    plan = _stage_plan(source_wav, strategy)
-    if not any(plan.values()):
-        return source_wav
+    plan = _stage_plan(Path(source_wav), strategy)
+    repaired = _apply_plan(Path(source_wav), audio_dir, plan, total_duration) if any(plan.values()) else source_wav
+    return repair_events(repaired, audio_dir, strategy, total_duration, plan)
 
+
+def _apply_plan(source_wav, audio_dir, plan, total_duration):
     output_dir = Path(audio_dir) / "physical_repair"
     output_dir.mkdir(parents=True, exist_ok=True)
     log_msg(f"    [Repair] Damage detected: {_plan_summary(plan)}.")
     return _run_stages(source_wav, output_dir, plan, total_duration)
+
+
+def event_ranges(strategy, kind):
+    """The `(start_s, stop_s)` of the two-pass events of `kind` in `strategy["repair_events"]`."""
+    events = strategy.get("repair_events") if isinstance(strategy, dict) else None
+    return [(float(e["start_s"]), float(e["stop_s"])) for e in events or () if _is_range_of(e, kind)]
+
+
+def _is_range_of(event, kind):
+    return event.get("kind") == kind and event["stop_s"] > event["start_s"]
+
+
+def _pending_stages(strategy, plan):
+    """The `(kind, stage)` pairs with events whose stage the file-level plan did not run."""
+    return [(kind, stage) for kind, stage in EVENT_STAGES.items() if event_ranges(strategy, kind) and not plan.get(stage)]
+
+
+def _edge_fade(count):
+    return 0.5 - 0.5 * np.cos(np.pi * (np.arange(count) + 0.5) / count)
+
+
+def splice_ranges(base, repaired, ranges, rate):
+    """`base` with `repaired`'s samples inside each range, crossfaded over `EVENT_FADE_S` at both edges.
+
+    An edge clamped to the file's start or end has no base audio to fade from, so it takes the repair whole: an event at
+    the first or last sample is repaired fully there.
+    """
+    out = np.array(base, dtype=np.float32, copy=True)
+    length = min(len(base), len(repaired))
+    fade = max(int(EVENT_FADE_S * rate), 1)
+    for start_s, stop_s in ranges:
+        want_lo, want_hi = int(start_s * rate) - fade, int(np.ceil(stop_s * rate)) + fade
+        lo, hi = max(want_lo, 0), min(want_hi, length)
+        if hi <= lo:
+            continue
+        weight = _splice_weight(hi - lo, fade, (want_lo >= 0, want_hi <= length))
+        weight = weight.reshape((-1,) + (1,) * (out.ndim - 1))
+        out[slice(lo, hi)] = out[slice(lo, hi)] * (1.0 - weight) + repaired[slice(lo, hi)] * weight
+    return out
+
+
+def _splice_weight(count, fade, ramped):
+    """The repair's weight over `count` samples, ramped over `fade` at each edge `ramped` = `(head, tail)` names."""
+    weight = np.ones(count, dtype=np.float32)
+    edge = min(fade, count // 2)
+    if not edge:
+        return weight
+    ramp = _edge_fade(edge).astype(np.float32)
+    if ramped[0]:
+        weight[slice(0, edge)] = ramp
+    if ramped[1]:
+        weight[slice(count - edge, count)] = ramp[::-1]
+    return weight
+
+
+def _confined(step, name, current, output_dir, ranges, total_duration):
+    """Runs `step` on the whole file and keeps its output only inside `ranges`."""
+    produced = _run_one(step, name, current, output_dir, total_duration)
+    if produced == current:
+        return current
+    base, rate = sf.read(str(current), dtype="float32", always_2d=True)
+    repaired, _ = sf.read(str(produced), dtype="float32", always_2d=True)
+    target = Path(output_dir) / f"events_{name}.wav"
+    sf.write(str(target), splice_ranges(base, repaired, ranges, rate), rate, subtype="FLOAT")
+    log_msg(f"    [Repair] {name} kept inside {len(ranges)} two-pass event range(s).")
+    return target
+
+
+def repair_events(source_wav, audio_dir, strategy=None, total_duration=None, plan=None):
+    """Repairs the two-pass events the file-level plan did not cover, each stage confined to its events' ranges.
+
+    A click burst runs decrackle inside its range even when the file reads click-free; a dropout is inpainted only inside
+    its range. A stage the plan already ran on the whole file is not run again. Returns `source_wav` unchanged when no
+    event is pending (the default: `two_pass_repair_events` off hands no events).
+    """
+    pending = _pending_stages(strategy, plan or {})
+    if not pending:
+        return source_wav
+    current = Path(source_wav)
+    output_dir = Path(audio_dir) / "physical_repair" / "events"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    steps = _steps()
+    for kind, stage in pending:
+        current = _confined(steps[stage], stage, current, output_dir, event_ranges(strategy, kind), total_duration)
+    return current

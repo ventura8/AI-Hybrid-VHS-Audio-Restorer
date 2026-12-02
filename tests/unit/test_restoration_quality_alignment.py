@@ -7,8 +7,9 @@ import pytest
 import scipy.signal
 import soundfile as sf
 
-from scripts import measure_hum, pair_alignment, score_defect_repair, score_reference, validate_restoration
-from scripts.restoration_quality import audio_io, dsp_metrics, report, runner, stem_metrics
+from modules.ear import align, audio_io, dsp_metrics, pair_alignment
+from scripts import measure_hum, score_defect_repair, score_reference, validate_restoration
+from scripts.restoration_quality import report, runner, stem_metrics
 
 RATE = 44100
 MUX = 219
@@ -130,9 +131,9 @@ def test_validate_restoration_passes_the_align_flags(tmp_path, monkeypatch):
 
 def test_the_reference_scorer_records_its_alignment(tmp_path):
     clean = _speechlike(5.0, seed=6)
-    reference, estimate, lag = score_reference._align(clean, _late(clean, MUX), RATE)
+    reference, estimate, lag = align._align(clean, _late(clean, MUX), RATE)
     assert (lag, len(reference)) == (MUX, len(estimate))
-    assert score_reference._align(clean, _late(clean, MUX), method=pair_alignment.ALIGN_LEGACY)[2] == MUX
+    assert align._align(clean, _late(clean, MUX), method=pair_alignment.ALIGN_LEGACY)[2] == MUX
     scored = score_reference.score_pair(_write(tmp_path / "c.wav", clean), _write(tmp_path / "r.wav", _late(clean, MUX)))
     assert (scored["align_lag_samples"], scored["alignment"]["method"]) == (MUX, pair_alignment.ALIGN_GCC)
 

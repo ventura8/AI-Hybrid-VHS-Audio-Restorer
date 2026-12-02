@@ -28,7 +28,7 @@ skill holds the readings, their status and the measured facts behind them.
    events where the harness found 30; tuning its mix moved nothing audible.
 1. Record the verdict in the ledger,
    `assets/quality_calibration/verdicts.jsonl`
-   (`scripts/restoration_quality/ledger.py`): a `flag` record (flags and
+   (`modules/ear/ledger.py`): a `flag` record (flags and
    clean lists only from the user's words; `clean["*"]` for an output
    accepted with no complaint), a `preference` for an unblinded choice, or
    the `abx` / `pair` / `blend` records `listen_ab.py` writes. Add a

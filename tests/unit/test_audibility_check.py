@@ -10,8 +10,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from modules.ear import auditory
 from scripts import audibility_check, cli_paths
-from scripts.restoration_quality import auditory
 
 RATE = 44100
 SCRIPT = Path(audibility_check.__file__)

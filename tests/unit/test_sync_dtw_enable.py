@@ -40,22 +40,22 @@ def _aligned(sync_method, length_preserving, enabled=True, default_method="shift
     return name, log
 
 
-def test_the_key_defaults_to_dtw_in_the_code_and_in_the_shipped_config():
-    """No config entry and the repository's config.yaml both keep DTW on, as every release has run."""
+def test_the_key_defaults_to_shift_in_the_code_and_in_the_shipped_config():
+    """No config entry and the repository's config.yaml both turn DTW off for length-preserving chains (v1.5.0)."""
     conf, warn = _loaded({"process_mode": "cathar"})
-    assert conf["sync_dtw_enable"] is True
+    assert conf["sync_dtw_enable"] is False
     warn.assert_not_called()
     shipped = yaml.safe_load((REPO / "config.yaml").read_text(encoding="utf-8"))
-    assert shipped["sync_dtw_enable"] is True
-    assert modules.config.SYNC_DTW_ENABLE is True
-    assert ("sync_dtw_enable", True) in modules.config._BOOL_CONFIG_FIELDS
+    assert shipped["sync_dtw_enable"] is False
+    assert modules.config.SYNC_DTW_ENABLE is False
+    assert ("sync_dtw_enable", False) in modules.config._BOOL_CONFIG_FIELDS
 
 
 @pytest.mark.parametrize(
-    "raw, expected, warned", [("false", False, False), ("0", False, False), ("on", True, False), ("maybe", True, True)]
+    "raw, expected, warned", [("false", False, False), ("0", False, False), ("on", True, False), ("maybe", False, True)]
 )
 def test_the_key_parses_like_every_boolean(raw, expected, warned):
-    """A quoted 'false' or '0' is off and 'on' is on; anything else warns and keeps DTW on."""
+    """A quoted 'false' or '0' is off and 'on' is on; anything else warns and keeps the default (off)."""
     conf, warn = _loaded({"sync_dtw_enable": raw})
     assert conf["sync_dtw_enable"] is expected
     assert warn.called is warned

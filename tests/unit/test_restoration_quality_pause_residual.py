@@ -5,7 +5,7 @@ from functools import lru_cache
 import numpy as np
 import scipy.signal
 
-from scripts.restoration_quality import pause_metrics
+from modules.ear import pause_metrics
 
 RATE = 44100
 FRAME = int(pause_metrics.FRAME_S * RATE)

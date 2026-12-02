@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from scripts.restoration_quality import auditory, listen_modes, listen_protocol, listen_threshold, playback_calibration
+from modules.ear import auditory, playback_calibration
+from scripts.restoration_quality import listen_modes, listen_protocol, listen_threshold
 
 LEVEL = -23.0
 INTERVALS = listen_threshold.INTERVALS

@@ -31,7 +31,7 @@ judges are vetoes now, never in a score sum (plan principle 7), so the composite
 - a tape whose variants read none of the grid's readings is unranked: `ranked_on` is 0 and
   the rules that need a ranking read None instead of testing listing order.
 
-Listener verdicts come from the ledger (`scripts/restoration_quality/ledger.py`,
+Listener verdicts come from the ledger (`modules/ear/ledger.py`,
 `assets/quality_calibration/verdicts.jsonl`) when the module and records exist: per manifest
 tape, the ledger tape it belongs to (the entry's `ledger_tape`, the tape's own name, or the
 longest ledger tape the name starts with followed by `_`, so `tele7abc_listen` reads
@@ -81,7 +81,7 @@ FLAT_STATS = ("median", "tail")
 def _ledger():
     """The ledger module, or None when it is not there."""
     try:
-        return import_module("scripts.restoration_quality.ledger")
+        return import_module("modules.ear.ledger")
     except ImportError:
         return None
 

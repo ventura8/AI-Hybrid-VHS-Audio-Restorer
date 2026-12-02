@@ -4,7 +4,8 @@ import types
 
 import pytest
 
-from scripts.restoration_quality import audio_io, balance_metrics, lf_metrics, runner, scorecard, source_profile
+from modules.ear import audio_io, balance_metrics, source_profile
+from scripts.restoration_quality import lf_metrics, runner, scorecard
 from scripts.restoration_quality.scorecard import WindowRow
 from tests.unit.test_restoration_quality_runner_v3 import PROFILE, _recorder, _registry, _speech_with_pauses, _write_pair
 from tests.unit.test_restoration_quality_sibilance import RATE

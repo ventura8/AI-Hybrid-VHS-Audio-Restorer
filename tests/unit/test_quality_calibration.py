@@ -276,3 +276,70 @@ def test_no_excerpt_adds_no_case(tmp_path):
 def test_the_default_languages_carry_a_voice_whose_windows_hold_enough_fricatives():
     """en alone left the texture check on one window of 10 fricative frames; fr holds 102."""
     assert cal._parse_args([]).languages == ["en", "fr"] == list(cal.DEFAULT_LANGUAGES)
+
+
+# Degradations that draw from their generator (their output changes with the seed) and build in milliseconds.
+DRAWING = ("clicks", "treble_dropouts", "whistle")
+
+
+FULL_TABLE = dict(deg.DEGRADATIONS)
+
+
+def _table(monkeypatch, names):
+    """The degradation table holding `names`, in that order."""
+    monkeypatch.setattr(deg, "DEGRADATIONS", {name: FULL_TABLE[name] for name in names})
+
+
+def _bytes(cases):
+    """`{case id: output samples}` for every built case."""
+    return {case.case_id: sf.read(str(case.output), dtype="float32")[0].tobytes() for case in cases}
+
+
+def _shared(first, second):
+    """The case ids two builds share, and whether each one's samples match byte for byte."""
+    return {case_id: first[case_id] == second[case_id] for case_id in first.keys() & second.keys()}
+
+
+@pytest.mark.usefixtures("fake_scoring")
+def test_adding_or_reordering_a_degradation_leaves_every_other_case_byte_identical(tmp_path, monkeypatch):
+    """Each case seeds from (language, name, level): a new row ahead of the others moves none of their draws."""
+    _table(monkeypatch, DRAWING[1:])
+    before = _bytes(cal.build_cases("unused", ["en"], tmp_path / "a"))
+    _table(monkeypatch, (DRAWING[2], DRAWING[0], DRAWING[1]))
+    after = _bytes(cal.build_cases("unused", ["en"], tmp_path / "b"))
+    shared = _shared(before, after)
+    assert len(shared) == len(before)
+    assert all(shared.values())
+
+
+@pytest.mark.usefixtures("fake_scoring")
+def test_a_language_built_first_leaves_the_next_languages_cases_byte_identical(tmp_path, monkeypatch):
+    """The seed carries the language, not its position in `--languages`."""
+    _table(monkeypatch, DRAWING)
+    alone = _bytes(cal.build_cases("unused", ["en"], tmp_path / "a"))
+    after_fr = _bytes(cal.build_cases("unused", ["fr", "en"], tmp_path / "b"))
+    assert all(_shared(alone, after_fr).values())
+    assert len(after_fr) == 2 * len(alone)
+
+
+@pytest.mark.usefixtures("fake_scoring")
+def test_a_tape_excerpts_cases_ignore_the_table_order_and_the_excerpts_before_it(tmp_path, monkeypatch):
+    """`build_tape_cases` seeds the same way: another excerpt first and a reordered table change no sample."""
+    excerpts = []
+    for stem in ("SOTI", "Tele7abc"):
+        excerpts.append(tmp_path / f"{stem}.wav")
+        sf.write(str(excerpts[-1]), _materials(None, None)["vhs"], RATE, subtype="FLOAT")
+    _table(monkeypatch, DRAWING[:2])
+    alone = _bytes(cal.build_tape_cases(excerpts[1:], tmp_path / "a"))
+    _table(monkeypatch, DRAWING[::-1])
+    both = _bytes(cal.build_tape_cases(excerpts, tmp_path / "b"))
+    assert all(_shared(alone, both).values())
+    assert len(_shared(alone, both)) == len(alone)
+
+
+def test_each_case_draws_from_its_own_seed():
+    """Two levels, two names or two languages never share a generator; a benign case (level None) is its own too."""
+    keys = (("en", "hum", 1), ("en", "hum", 2), ("en", "clicks", 1), ("fr", "hum", 1), ("en", "hum"))
+    draws = {key: cal.case_rng(*key).integers(1 << 62) for key in keys}
+    assert len(set(draws.values())) == len(draws)
+    assert cal.case_rng("en", "hum", 1).integers(1 << 62) == draws[("en", "hum", 1)]

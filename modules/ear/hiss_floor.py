@@ -54,7 +54,7 @@ import numpy as np
 import scipy.ndimage
 from numpy.lib.stride_tricks import sliding_window_view
 
-from scripts.restoration_quality import auditory, balance_metrics, dsp_metrics, pause_metrics
+from modules.ear import auditory, balance_metrics, dsp_metrics, pause_metrics
 
 # Each file's loud frames (>= p70) play at the critical level: the critical side of one listener's volume. Unmeasured,
 # it sits UNMEASURED_ALLOWANCE_DB over the audibility check's assumed 65 dB SPL (75: at 65 the programme prototype

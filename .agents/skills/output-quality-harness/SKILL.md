@@ -425,7 +425,7 @@ their module docstrings hold the full measurements.
   and offset at most 40 ms (one PAL video frame), no unmatched anchor. The
   32 v2 final pairs read lags of 4.7-5.4 ms, drift 0.02-0.26 ms, none
   unmatched.
-- **Alignment** (`scripts/pair_alignment.py`, under every paired reading;
+- **Alignment** (`modules/ear/pair_alignment.py`, under every paired reading;
   2026-10-11). `gcc_phat_spans`: GCC-PHAT (150-7000 Hz) on up to seven of
   the source's loudest 1.5 s spans, the lag at least two and half of the
   spans with coherence 0.1 agree on within 2 samples, else an abstention
@@ -1039,9 +1039,9 @@ would give no floor; 6 moved R11's band to its own STFT and paired
 `dsp.attack_db` on the onsets), so every cached v3 score is read again.
 Cases are written once and reused, so a rerun deletes the cases these
 changes rebuild (`hum`, `dropouts`, `sibilant_islands`, `sibilants_*`;
-`dropouts` no longer draws from the shared generator, so every later
-rng-driven case of a language changes on a fresh build: delete `cases/` to
-reproduce).
+`dropouts` no longer drew from the then shared generator, so every later
+rng-driven case of a language changed on a fresh build; since 2026-12-01
+each case has its own seed, "Per-case seeds" below).
 
 R11's entries (2026-10-10): `lf_shelf_boost_music`, `lf_shelf_cut_music`,
 `lf_highpass_music` and `lf_highpass` (speech, so it also runs on the tape
@@ -1100,9 +1100,22 @@ With two languages the median is their mean and the monotonic share is 0,
   (cathar 4.3-4.6 dB, APL 2.0) were read unpaired; re-check `music_v3`'s
   attack entry on a Round 0 music re-score before trusting its dead zone.
 
-Still open: seed each case's generator from (language, name, level) in
-`build_cases` / `build_tape_cases`, so the benign floors stop moving when
-the degradation table changes.
+Per-case seeds (2026-12-01): `build_cases` and `build_tape_cases` no
+longer share one generator per language (`default_rng(20260920 + index)`,
+`20261009 + index` per excerpt). Every case seeds its own from
+(language, name, level) (`calibrate_quality_metrics.case_rng`, the SHA-256
+of `language|name|level` that `quality_degradations.benign_rng` already
+gave the same-percept cases, which keep their seeds; a benign case's level
+is None, so it never shares a degradation's seed). Adding, removing or
+reordering a row of the degradation table, or a language or excerpt ahead
+of another, leaves every other case byte for byte
+(`tests/unit/test_quality_calibration.py`). Every other rng-driven case
+draws differently from before, so the benign floors and gates stored by
+earlier calibration runs (`experiments/quality_calibration*/report.json`,
+`gates*.json`) are not reproducible from this code: delete `cases/` (it is
+reused when present) and run the calibration again before a floor from it
+decides anything. `experiments/reward/noise_floor_benign.json` is not
+affected: `reward_noise_floor.py` builds it from the ledger's benign pairs.
 
 ### Round 0 (2026-10-09)
 
@@ -1578,7 +1591,7 @@ listener's threshold run, read with `AI_RESTORE_LISTENER`, puts it at the
 run's level plus 3 dB (`hiss_floor.critical_level_db`; 87 for the user's
 wired headphones at Windows 70 %).
 
-`scripts/restoration_quality/hiss_floor.py`, shared:
+`modules/ear/hiss_floor.py`, shared:
 
 - `stft_power`: Hann 2048 / hop 1024, centred, scaled so a band's sum is
   its mean square; `band_layout`: 1-ERB bands from 100 Hz to min(16 kHz,
@@ -1872,6 +1885,16 @@ the v3 grids stay for reproducibility.
   (it carries singing) and the programme excess at 1.5, the same pause
   entries, nine relative constraints (accepted music finals sit outside
   music_v3's uncalibrated R1 dead zones).
+- `v150_confirm` (2026-12-01): `tata_v4`'s ranking and constraints, one
+  variant per guard that waited for a listening session, each against its
+  engine's baseline with two-pass off (runs in
+  `experiments/tune_v150_confirm/`). Judged at 86.8 dB SPL on 2026-12-02:
+  the cathar mute guard tied, the depth guard at 13 with `quantile`, the
+  quantile print, the APL ring guard and depop at 6 dB were rejected
+  (`docs/configuration.md` beside each key). The ring guard's only trips
+  were `dsp.hiss_prog_kept_soft_db` past its 0.05 `max_move`, a limit worth
+  a jitter-floor check. A dsp-only `--rescore` kept the stored `meta`
+  (`l_crit_db` 75) until `merge_families` took the fresh one (2026-12-02).
 - `tie` is the jitter report's `tie_floor` for that flat key (the widest
   same-percept transform's p95), rounded up to 0.05, read on whole tapes since
   2026-10-19 (`--max-seconds 600`: the loop reads whole tapes, and there the
@@ -3020,3 +3043,49 @@ confirmation taught:
   run as modules from the repository root; every script refuses a path
   outside the repository and the temp directory unless its root is in
   `AI_RESTORE_DATA_ROOTS`.
+
+## The Ear Inside the App (v1.5.0)
+
+On 2026-12-01 the ear's source readings moved from `scripts/restoration_quality/`
+into `modules/ear/`, so the app's two-pass restoration can read them, because
+modules never import scripts:
+
+- moved: `hiss_floor`, `pause_metrics`, `audio_io`, `dsp_metrics`,
+  `source_profile`, `hiss_programme`, `hiss_pause`, `hiss_stationary`,
+  `pause_partials`, `auditory`, `playback_calibration`, `ledger`,
+  `balance_metrics` and `pair_alignment`;
+- new, from the analysis halves of `measure_tradeoff`, `measure_hum` and
+  `score_reference`: `modules/ear/levels.py`, `hum.py` and `align.py`. The
+  scripts keep their CLIs and import from there.
+
+Import the moved modules from `modules.ear`. `runner`, `gates`, `scorecard`,
+`reward`, `sibilance` and the listening tools stay in `scripts/`.
+
+`modules/ear/judge.py` is the app's ear pick between two renders of one scene
+group. It applies the ranking of `tata_v4.yaml` (hiss, timbre, pauses) and the
+constraints with an absolute `bound`, on 15 s windows; on music it leaves out
+the pause entries. A guard trip excludes a render, and a win must clear the
+summed tie bands. `tests/unit/test_ear_judge.py` holds its copy of the grid
+equal to the YAML. It has no sibilance, MOS or ASR readings and no `max_move`
+guards for that pick. Against the single pass, the incumbent two-pass renders
+once on the whole tape, `prefer_over` adds the `max_move` guards
+(`MOVE_GUARDS`, from `tata_v4.yaml`): a group render keeps its span only when
+it passes every bound guard, moves none of them worse than the incumbent past
+`max_move`, and wins outside the ties. Both rank only on the readings the two
+verdicts carry, decide music once from the source, resample a render at
+another rate, and run at `ear_listener` "user" (86.8 dB SPL; at the
+unmeasured 75 dB the app's judge read most hiss inaudible and tied every
+pair).
+
+The incumbent gate's move guards trip on any move past `max_move`, bound or
+not (stricter than `reward.Constraint`): under the bounded rule the overnight
+v1.5.0 test (2026-12-02) let cathar groups in on four long local tapes,
+whose stitched outputs read the pump up to +11.6 dB over v1.4.5. The same run
+showed the v4 readings are not shift-invariant: a sample-identical output
+shifted 219 samples (the limiter compensation) moved 081's pump 7.44 to
+13.52 and SOTI's pause tail +0.37. Before calling such a move a regression,
+check the outputs for identity at the lag.
+
+A repo-wide path rewrite must skip `.claude/worktrees/`. The first run of the
+move rewrote 117 files in another session's worktree and had to be undone
+with a 3-way merge.

@@ -29,6 +29,15 @@ On Windows:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\run_pipeline_locally.ps1
 ```
 
+From Git Bash, bash eats the backslash in `.\run_pipeline_locally.ps1` and
+the launch fails (2026-12-02): pass `-File ./run_pipeline_locally.ps1`, or
+run the command from PowerShell.
+
+The gate installs with `poetry install --no-root`, so the project's own
+package metadata is never installed. A test that reads the version
+(`tests/unit/test_version.py::test_module_version_exports`) checks the string
+it pins, not installed metadata: bump it with `pyproject.toml`.
+
 ## Pipeline Execution Sequence
 
 The local pipeline executes the following stages sequentially:

@@ -7,11 +7,12 @@ import sys
 import numpy as np
 import soundfile as sf
 
+from modules.ear import levels
+from modules.ear import pair_alignment as pa
 from scripts import measure_tradeoff as mt
-from scripts import pair_alignment as pa
 
 RATE = 44100
-FRAME = mt.FRAME
+FRAME = levels.FRAME
 
 
 def _frames_signal(count=1200, seed=21):
@@ -70,20 +71,20 @@ def test_the_row_can_carry_the_alignment_it_was_read_on(tmp_path, monkeypatch):
 def test_a_source_without_spread_or_frames_is_refused(tmp_path):
     steady = np.random.default_rng(3).standard_normal(40 * FRAME) * 0.1
     assert mt.measure(_write(tmp_path / "s.wav", steady), _write(tmp_path / "r.wav", steady)) is None
-    assert mt.quiet_and_loud(np.zeros(4 * FRAME), np.zeros(4 * FRAME)) is None
-    assert mt.trade_readings(np.zeros(10), np.zeros(10), RATE) is None
+    assert levels.quiet_and_loud(np.zeros(4 * FRAME), np.zeros(4 * FRAME)) is None
+    assert levels.trade_readings(np.zeros(10), np.zeros(10), RATE) is None
 
 
 def test_a_non_finite_source_reads_no_quiet_or_loud_frames():
     source, _hiss = _frames_signal(count=40, seed=4)
     source[5] = np.nan
-    assert mt.quiet_and_loud(source, source) is None
+    assert levels.quiet_and_loud(source, source) is None
 
 
 def test_median_drop_is_per_frame():
     source = np.ones((4, 8))
     restored = np.vstack([np.full(8, 0.1)] * 3 + [np.full(8, 100.0)])
-    assert abs(mt.median_drop_db(source, restored) - 20.0) < 1e-6
+    assert abs(levels.median_drop_db(source, restored) - 20.0) < 1e-6
 
 
 def _fake_extract(sources):

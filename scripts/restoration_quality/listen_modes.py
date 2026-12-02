@@ -39,7 +39,7 @@ import math
 
 import numpy as np
 
-from scripts.restoration_quality import ledger
+from modules.ear import ledger
 
 ABX_ALPHA = 0.05
 QUEST_GRID = np.geomspace(0.01, 2.0, 160)

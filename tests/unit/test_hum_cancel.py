@@ -12,7 +12,7 @@ import pytest
 import soundfile as sf
 
 from modules import hum_cancel
-from scripts.measure_hum import hum_excess_db
+from modules.ear.hum import hum_excess_db
 
 RATE = 44100
 SECONDS = 8.0

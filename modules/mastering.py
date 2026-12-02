@@ -509,6 +509,11 @@ def _resolve_loudnorm_args(
     return _resolve_measured_loudnorm(inputs, f"{base_filter},", total_duration=total_duration, sample_rate=sample_rate)
 
 
-def _resolve_single_track_loudnorm_args(video_path, processed_audio_wav, total_duration=None, sample_rate=PIPELINE_SAMPLE_RATE):
-    """Measures a single processed track before normalisation is applied."""
-    return _resolve_measured_loudnorm((video_path, processed_audio_wav), "[1:a]", total_duration=total_duration, sample_rate=sample_rate)
+def _resolve_single_track_loudnorm_args(
+    video_path, processed_audio_wav, total_duration=None, sample_rate=PIPELINE_SAMPLE_RATE, graph_prefix="[1:a]"
+):
+    """Measures a single processed track before normalisation is applied (`graph_prefix`: the graph up to loudnorm, the
+    track's label or the dual-mono pan that comes before it)."""
+    return _resolve_measured_loudnorm(
+        (video_path, processed_audio_wav), graph_prefix, total_duration=total_duration, sample_rate=sample_rate
+    )

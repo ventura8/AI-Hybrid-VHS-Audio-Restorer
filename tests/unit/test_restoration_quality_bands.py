@@ -3,7 +3,7 @@
 import numpy as np
 import scipy.signal
 
-from scripts.restoration_quality import dsp_metrics as dsp
+from modules.ear import dsp_metrics as dsp
 from scripts.restoration_quality import scorecard as sc
 
 RATE = 44100

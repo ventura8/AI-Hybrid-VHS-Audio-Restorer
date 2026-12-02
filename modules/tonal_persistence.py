@@ -13,7 +13,7 @@ windows of a whole file:
 
 Singing is told from instrumental by syllabic modulation, the envelope's power density at
 3-8 Hz over 0.5-3 Hz; a steady envelope reads 0. The output-quality harness routes its
-windows on the same two readings (`scripts/restoration_quality/audio_io.py`).
+windows on the same two readings (`modules/ear/audio_io.py`).
 """
 
 import numpy as np

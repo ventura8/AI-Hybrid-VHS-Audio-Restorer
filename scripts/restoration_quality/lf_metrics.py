@@ -84,7 +84,7 @@ to 101 samples.
 import numpy as np
 import scipy.signal
 
-from scripts.restoration_quality import audio_io, auditory, balance_metrics
+from modules.ear import audio_io, auditory, balance_metrics
 
 READING = "lf_programme_db"
 LF_BAND_HZ = (40.0, 200.0)

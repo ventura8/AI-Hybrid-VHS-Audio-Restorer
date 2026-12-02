@@ -39,8 +39,8 @@ import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from modules.ear.align import _align, _match_gain
 from scripts.cli_paths import confined_path, existing_path_arg, path_arg
-from scripts.score_reference import _align, _match_gain
 
 EPS = 1e-12
 # Fraction of samples treated as damaged. The injected defects are sparse by construction:

@@ -7,9 +7,9 @@ each file's maintainability index at grade A.
 import numpy as np
 import pytest
 
+from modules.ear.dsp_metrics import framed_psd
 from scripts import degradations_v3 as v3
 from scripts.restoration_quality import sibilance
-from scripts.restoration_quality.dsp_metrics import framed_psd
 from tests.unit.test_restoration_quality_sibilance import RATE, _r2, _voice_with_esses
 
 

@@ -39,7 +39,7 @@ READ_SITES = {
     # The polish expander's compand timing, read beside its depth and knee.
     "expander_attack_s": ("EXPANDER_ATTACK_S", {"filters.py:_build_full_audio_expander_filter"}),
     "expander_decay_s": ("EXPANDER_DECAY_S", {"filters.py:_build_full_audio_expander_filter"}),
-    "apl_expander_depth_db": ("APL_EXPANDER_DEPTH_DB", {"modes/auto_pure_linear.py:AutoPureLinearMode.execute.denoise_step"}),
+    "apl_expander_depth_db": ("APL_EXPANDER_DEPTH_DB", {"modes/auto_pure_linear.py:AutoPureLinearMode.restore_step.denoise_step"}),
     "apl_enable_sibilant_guard": ("APL_ENABLE_SIBILANT_GUARD", {"sibilant_guard.py:*"}),
     "apl_sibilant_mix": ("APL_SIBILANT_MIX", {"sibilant_guard.py:*"}),
     "apl_sibilant_guard_hz": ("APL_SIBILANT_GUARD_HZ", {"sibilant_guard.py:*"}),
@@ -181,11 +181,22 @@ def test_every_listed_site_still_reads_its_key():
 
 
 def _import_names(node):
-    """What one import brings in: each name, and for `from X import`, X's last part."""
+    """What one import brings in: each name, and for `from X import`, X's last part.
+
+    The ear's package (`modules/ear/`) is not a sibling: its `hiss_floor` is the harness reading, not the post-cache
+    stage of the same name, so an import from it brings in no sibling module.
+    """
+    if _from_ear(node):
+        return []
     names = [alias.name.rsplit(".", 1)[-1] for alias in node.names]
     if isinstance(node, ast.ImportFrom) and node.module:
         names.append(node.module.rsplit(".", 1)[-1])
     return names
+
+
+def _from_ear(node):
+    """True when `node` imports from the ear's package (`modules.ear`)."""
+    return isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[:2] == ["modules", "ear"]
 
 
 def _imported_modules(tree):
@@ -208,4 +219,6 @@ def _names_assets(node):
 
 def test_the_blend_weights_are_the_only_asset_a_module_reads():
     readers = {module for module, tree in _module_files() if any(_names_assets(node) for node in ast.walk(tree))}
-    assert readers == {"blend_weights.py"}
+    # The ear's listener calibration reads the verdict ledger (assets/quality_calibration) for the critical playback
+    # level; pass 1 reads it before the cached point and its settings reach the key through the strategy.
+    assert readers == {"blend_weights.py", "ear/ledger.py", "ear/playback_calibration.py"}

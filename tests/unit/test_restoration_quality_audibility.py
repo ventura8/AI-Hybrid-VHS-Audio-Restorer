@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import scipy.signal
 
-from scripts.restoration_quality import auditory
+from modules.ear import auditory
 
 RATE = 44100
 

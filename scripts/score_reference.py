@@ -62,13 +62,13 @@ if hasattr(sys.stderr, "reconfigure"):
 
 import numpy as np
 import scipy.signal
-import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from modules.ear import pair_alignment
+from modules.ear.align import _match_gain, _read_mono
 from modules.hardware import get_gpu_name
 from modules.utils import FFMPEG_BIN
-from scripts import pair_alignment
 from scripts.cli_paths import confined_path, existing_path_arg, path_arg
 from scripts.ia_benchmark_common import _run_mode_restoration
 from scripts.run_hardware_validation import _make_video_fixture
@@ -76,7 +76,7 @@ from scripts.run_hardware_validation import _make_video_fixture
 # The pipeline time-aligns its output against the source, so a restored track can sit a
 # few hundred samples off the reference; measured lags run 209-219 samples. Sample-aligned
 # metrics collapse under even a small shift, so the lag is removed before scoring
-# (`scripts/pair_alignment.py`: the loudest spans voting, the old head search selectable).
+# (`modules/ear/pair_alignment.py`: the loudest spans voting, the old head search selectable).
 MAX_ALIGN_LAG = pair_alignment.MAX_LAG
 STFT_FRAME = 1024
 
@@ -140,34 +140,6 @@ HUM_BIN_HALF_WIDTH_HZ = 3.0
 HUM_NPERSEG = 32768
 
 METRIC_KEYS = ("lsd_db", "defect_band_db", "hum_excess_db", "residual_noise_db", "si_sdr_db")
-
-
-def _to_mono(samples):
-    """Downmixes to mono; the defects under test are not stereo-specific."""
-    return samples.mean(axis=1) if samples.ndim > 1 else samples
-
-
-def _read_mono(path):
-    """Reads a WAV as float32 mono."""
-    samples, sample_rate = sf.read(str(path), dtype="float32", always_2d=True)
-    return _to_mono(samples), sample_rate
-
-
-def _align(reference, estimate, rate=pair_alignment.NATIVE_RATE, method=None, prior_lag=None):
-    """Removes the residual time offset the sync stage can leave behind; returns both signals and the lag applied.
-
-    `method` names the aligner (`pair_alignment.ALIGN_METHODS`; None: `AI_RESTORE_ALIGN_METHOD`
-    or the default). When the default aligner abstains the pair is trimmed at `prior_lag`
-    (0 without one); `pair_alignment.align` returns the full record.
-    """
-    reference, estimate, alignment = pair_alignment.align(reference, estimate, rate, method, prior_lag)
-    return reference, estimate, alignment.applied_lag
-
-
-def _match_gain(reference, estimate):
-    """Rescales the estimate onto the reference so every metric ignores level."""
-    scale = float(np.dot(estimate, reference)) / (float(np.dot(estimate, estimate)) + 1e-12)
-    return estimate * scale
 
 
 def _band_limit(signal_data, sample_rate, cutoff_hz):

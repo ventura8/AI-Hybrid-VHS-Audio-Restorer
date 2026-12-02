@@ -101,7 +101,7 @@ METRICS = {
         MetricSpec("dsp.dropouts", "dsp", LOWER, "count", extremes=True),
         MetricSpec("dsp.whistle_db", "dsp", LOWER, "dB", ALL_ROUTES),
         MetricSpec("dsp.hum_excess_db", "dsp", LOWER, "dB", ALL_ROUTES),
-        # Listener readings (scripts/restoration_quality/pause_metrics.py, sibilance.py, transient_metrics.py).
+        # Listener readings (modules/ear/pause_metrics.py, sibilance.py, transient_metrics.py).
         MetricSpec("dsp.gap_air_db", "dsp", LOWER, "dB", SPEECH_ROUTES),
         MetricSpec("dsp.pause_depth_db", "dsp", LOWER, "dB", SPEECH_ROUTES),
         MetricSpec("dsp.output_silent", "dsp", LOWER, ""),

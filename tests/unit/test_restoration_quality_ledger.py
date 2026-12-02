@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from scripts.restoration_quality import ledger
+from modules.ear import ledger
 
 # The sets experiments/tata_listen/check_verdicts.py hard-coded before it read the ledger.
 OLD_EXPECTED = {

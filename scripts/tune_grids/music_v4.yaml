@@ -10,7 +10,7 @@
 #
 # What v4 changes against v3 (everything after this paragraph is the v3 grid verbatim, its notes
 # and sums included, apart from the lines marked v4):
-# - Two families, hiss_programme and hiss_pause (scripts/restoration_quality/hiss_programme.py,
+# - Two families, hiss_programme and hiss_pause (modules/ear/hiss_programme.py,
 #   hiss_pause.py), ranked one-sided: the excess max(0, margin), the margin in dB over the
 #   audibility threshold at the critical playback level L_crit = 75 dB SPL (each file's loud
 #   frames; hiss_floor.L_CRIT_DB), target 0, dead zone 0, so any audible hiss is charged and none

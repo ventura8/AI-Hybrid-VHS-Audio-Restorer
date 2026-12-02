@@ -57,7 +57,7 @@ rank correlation (no help with the hum, singing 49 %), a 500 Hz low edge (the hu
 import numpy as np
 import scipy.ndimage
 
-from scripts.restoration_quality import dsp_metrics, pause_metrics
+from modules.ear import dsp_metrics, pause_metrics
 
 FRAME = 2048
 BAND_HZ = (250.0, 4000.0)
@@ -142,7 +142,9 @@ def run_correlations(source, rate, pauses, spectrum=None):
     keep = judged_bins(source, rate, mask)
     control = file_control(spectrum, len(keep))
     spans = [(start, stop) for start, stop in pause_metrics.run_spans(runs) if mask[start:stop].any()]
-    return [(start, stop, split_correlation(fine_power(source[start * frame : stop * frame]), keep, control)) for start, stop in spans]
+    return [
+        (start, stop, split_correlation(fine_power(source[slice(start * frame, stop * frame)]), keep, control)) for start, stop in spans
+    ]
 
 
 def held(found):

@@ -145,20 +145,20 @@ enhance_tau: 0.3
 #
 # sync_dtw_enable:
 #   - Type: Boolean
-#   - true (default): a tape the scanner reads as drifting (has_drift) takes DTW
-#     sync, as every release has run.
-#   - false: auto_pure_linear (its stem path too), cathar and every single-track
+#   - true: a tape the scanner reads as drifting (has_drift) takes DTW sync, as
+#     every release before v1.5.0 ran.
+#   - false (default since v1.5.0): auto_pure_linear (its stem path too), cathar and every single-track
 #     mode take shift sync instead, whatever the scanner or sync_method says. Their
 #     chains keep the source's length and time base, so a warp can only add error:
 #     the DTW path plays whole 40 ms frames at 0x or 2x. On the IA hunt's stored
 #     outputs (2026-10-12) 24 of 30 cathar and 15 of 30 auto_pure_linear outputs
 #     sent to DTW carry frozen holds, none of the 205 per engine sent to shift.
-#     The stem modes (hybrid, multipass_auto, auto_pure) keep DTW. Not yet heard
-#     by a listener, so the default keeps every output's bytes.
+#     The stem modes (hybrid, multipass_auto, auto_pure) keep DTW. The holds are
+#     the AI ear's own time-base reading, which alone decides since 2026-10-30.
 # ------------------------------------------------------------------------------
 sync_method: "shift"
 dtw_resolution: 25
-sync_dtw_enable: true
+sync_dtw_enable: false
 
 # ------------------------------------------------------------------------------
 # Processing Mode & Multi-Pass Cascaded Engine
@@ -541,7 +541,9 @@ arnndn_enable_adeclick: true
 #     (15 s, CPU, 2026-10-12) the pick moved on all 7 and removal rose a median
 #     0.42 dB (0.01 to 2.60), while bbc-two-continuity's -86 dBFS analog floor
 #     stayed sample for sample. lion-king-dodge lost 3.4 dB at 8-16 kHz: its new
-#     window straddles the mute and programme. Not judged by ear yet; see
+#     window straddles the mute and programme. The AI ear (v4, 86.8 dB SPL,
+#     2026-12-02, 9 Tata excerpts, scripts/tune_grids/v150_confirm.yaml): a tie,
+#     every reading identical on all 9, so it stays off; see
 #     docs/configuration.md, "cathar Noise-Print Mute Guard". cathar mode only.
 #
 # cathar_noiseprint_min_depth_db / cathar_noiseprint_shallow_action (2026-10-12):
@@ -575,8 +577,11 @@ arnndn_enable_adeclick: true
 #     starts, and the hiss floor under the programme comes down 10.6 / 9.5 dB
 #     (failing / passing; shipped 14.1 / 10.7, 'scale' 9.3 / 8.8). At 20 it
 #     still leaves 30 (the quantile print does not depend on D; 'scale' 17).
-#     The Tata tapes keep their bytes at 13. Candidate for the listening
-#     session: 13 with 'quantile'.
+#     The Tata tapes keep their bytes at 13. The candidate, 13 with
+#     'quantile', was rejected by the AI ear (v4, 86.8 dB SPL, 2026-12-02, 9
+#     Tata excerpts): the pause tail +5.49 on Gaudeamus5's start, Tele7abc's
+#     hiss under the programme +2.21 and its pause tail +5.23, 3 guard trips.
+#     It stays off.
 #
 # cathar_noiseprint_method (2026-10-12):
 #   - 'window' (Default): the print is learned from the quietest 0.75 s (six
@@ -602,7 +607,10 @@ arnndn_enable_adeclick: true
 #     1.0-1.1 dB under the true-pause hiss at 6-10 kHz (Tata, 52 IA clips),
 #     +0.3 dB over on the fixtures, and it needs noise-only material in 5 %
 #     of the windows (about 1.1 s of a 15 s clip) or it learns the
-#     programme's floor (itv-continuity). Not judged by ear: see
+#     programme's floor (itv-continuity). Rejected by the AI ear (v4, 86.8 dB
+#     SPL, 2026-12-02, 9 Tata excerpts): worse on all 9, Vaccin's hiss under
+#     the programme +4.4 to +5.3, soti_start's pause tail +9.2 with the pump
+#     +3.9 (past 3.0) and gap modulation past its bound of 10, 20 trips; see
 #     docs/configuration.md, "cathar Quantile Noise Print". cathar speech
 #     profile only.
 #
@@ -1045,11 +1053,10 @@ cathar_dereverb_strength: 2.0
 #     synthetic impulse at sample 10000 came out at 10219, 219 samples or 4.97 ms at
 #     44.1 kHz (ffmpeg 9.0.1), so every output of every mode plays 4.97 ms late against
 #     its video and against the preserved original track.
-#   - false (Default): the limiter as every release has run it; every output keeps its
-#     bytes, which cathar's identity check compares.
-#   - true: alimiter's latency=1 removes the delay (the impulse stayed at 10000, the
-#     length unchanged). A pure time shift; it needs the user's sign-off on re-basing
-#     the identity check before it becomes the default.
+#   - false: the limiter as every release before v1.5.0 ran it.
+#   - true (Default since v1.5.0): alimiter's latency=1 removes the delay (the impulse
+#     stayed at 10000, the length unchanged). A pure time shift, which the ear's aligned
+#     readings tie; cathar's identity reference is re-based on it.
 #
 # mux_sample_rate:
 #   - Every stage runs at 44.1 kHz; this is the rate the mux encodes the restored track
@@ -1097,7 +1104,7 @@ cathar_pause_floor_hf_cut_db: 18.0
 cathar_pause_floor_fill_db: 24.0
 loudnorm_target_lra: 20.0
 loudnorm_linear_fallback: "ffmpeg"
-mux_limiter_latency_compensation: false
+mux_limiter_latency_compensation: true
 mux_sample_rate: "pipeline"
 crt_notch_q: 30.0
 enable_linear_air: true
@@ -1116,7 +1123,46 @@ cathar_suppress_gain_floor_db: -20.0
 apl_neural_level_restore: false
 apl_burst_ceiling: "none"
 apl_burst_ceiling_depth_db: 30.0
+# The ceiling in the gaps is held no deeper than the hiss the neural stage keeps
+# under the programme, so the hiss cannot pump with the words. Inert while
+# apl_burst_ceiling is none.
+apl_burst_ceiling_pump_guard: true
 preserve_original_audio_track: false
+# A mono source's restored track is written as dual-mono stereo (L = R), after
+# loudnorm and the limiter, so each channel holds the mono render's samples.
+mono_to_stereo: true
+
+# ------------------------------------------------------------------------------
+# TWO-PASS RESTORATION (v1.5.0)
+# ------------------------------------------------------------------------------
+# Pass 1 reads the whole tape with the AI human ear's own source readings (the
+# hiss floor per band, mains hum and its family, CRT whistle, clicks, clipping,
+# channel state, speech or music) every 100 ms, and cuts it into scenes where
+# the VHS noise, the damage or the programme changes. Pass 2 renders each group
+# of alike scenes with its own settings and, in auto, its own engine, then
+# crossfades the seams. A tape that reads as one scene keeps the single pass
+# byte for byte. Off: the single pass everywhere. Applies to auto,
+# auto_pure_linear and cathar. See docs/configuration.md, "Two-pass".
+# ------------------------------------------------------------------------------
+two_pass_enable: true
+two_pass_engine_per_scene: true
+two_pass_engine_ear_pick: true
+two_pass_rule_damage_cathar: false
+# Hand pass 1's short events (dropouts and click bursts under
+# two_pass_event_max_s) to each group's APL physical repair as time ranges: a
+# click burst runs decrackle inside its range even when the file reads
+# click-free, a dropout is inpainted inside its range only. cathar's CLI runs
+# whole-file and is not confined. Off until the AI ear confirms it.
+two_pass_repair_events: false
+two_pass_hop_ms: 100.0
+two_pass_event_max_s: 2.0
+two_pass_pad_s: 10.0
+two_pass_crossfade_s: 1.0
+two_pass_ear_pick_min_s: 45.0
+# The calibrated listener the app's own ear judges for: "user" plays the loud
+# frames at their measured level plus 4 dB (86.8 dB SPL), as the harness does
+# with AI_RESTORE_LISTENER. Empty: the unmeasured 75 dB SPL.
+ear_listener: "user"
 
 # ------------------------------------------------------------------------------
 # Supported Video Extensions

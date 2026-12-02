@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from scripts.restoration_quality import auditory, listen_cuts
+from modules.ear import auditory
+from scripts.restoration_quality import listen_cuts
 
 # The rate the listening page serves: a WAV at it is read in place, anything else is decoded through ffmpeg.
 RATE = listen_cuts.RATE

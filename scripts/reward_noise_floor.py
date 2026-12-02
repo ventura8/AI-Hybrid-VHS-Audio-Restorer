@@ -126,10 +126,11 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import resample_poly
 
+from modules.ear import audio_io, ledger
 from scripts import quality_degradations as deg
 from scripts import same_percept
 from scripts.cli_paths import confined_path, existing_path_arg, language_arg, path_arg
-from scripts.restoration_quality import audio_io, ledger, runner
+from scripts.restoration_quality import runner
 
 SCHEMA = 3
 KIND = "reward_noise_floor"

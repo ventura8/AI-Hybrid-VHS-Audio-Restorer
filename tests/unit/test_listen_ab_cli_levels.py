@@ -6,8 +6,9 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from modules.ear import ledger, playback_calibration
 from scripts import listen_ab
-from scripts.restoration_quality import ledger, listen_cuts, listen_protocol, playback_calibration
+from scripts.restoration_quality import listen_cuts, listen_protocol
 from tests.unit.test_listen_ab_cli import PLAYBACK, RATE, _answering_serve, _args, _recorded_block, _voice_file
 
 

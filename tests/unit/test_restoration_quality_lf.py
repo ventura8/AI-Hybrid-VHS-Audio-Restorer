@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 import scipy.signal
 
+from modules.ear import auditory, balance_metrics
 from scripts import degradations_v3 as v3
-from scripts.restoration_quality import auditory, balance_metrics
 from scripts.restoration_quality import lf_metrics as lf
 
 RATE = 44100

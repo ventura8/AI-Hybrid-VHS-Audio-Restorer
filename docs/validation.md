@@ -585,7 +585,7 @@ level of the quiet frames was lower on the hissy output), and nothing read
 the 's'. Every restoration drives the deepest pauses to -96..-104 dBFS, so a
 mean over them is noise; the ear reacts elsewhere. Three readings, all
 native-rate DSP on the source's own frame classes, reproduce the verdicts
-(`scripts/restoration_quality/pause_metrics.py`, `sibilance.py`,
+(`modules/ear/pause_metrics.py`, `sibilance.py`,
 `transient_metrics.py`):
 
 - `dsp.gap_air_db`: the 3-10 kHz power in the inter-word gaps (source
@@ -707,7 +707,7 @@ adopted yet, is [ear_v3_round0.md](ear_v3_round0.md).
 
 #### The new readings
 
-- **The capture profile (R0)**, `scripts/restoration_quality/source_profile.py`,
+- **The capture profile (R0)**, `modules/ear/source_profile.py`,
   read once per source on the raw multichannel file and cached under the
   scorer's cache (`profile/<source key>_<code hash>.json`), shown as
   `meta.*`: the programme bandwidth (the highest 1/6-octave band where the
@@ -792,7 +792,7 @@ adopted yet, is [ear_v3_round0.md](ear_v3_round0.md).
   and end of the raw pair, which every window reading aligns away. Hard
   gates at one PAL video frame (40 ms) and no unmatched anchor; the 32 v2
   final pairs read 4.7-5.4 ms of constant lag and under 0.3 ms of drift.
-- **Alignment**, `scripts/pair_alignment.py`: every paired reading (the
+- **Alignment**, `modules/ear/pair_alignment.py`: every paired reading (the
   windows, the trade metric, the hum reading, the reference, defect and
   listening scorers) runs on a pair trimmed to one timeline. Until
   2026-10-11 the lag was the peak of |corr| over the first 1.86 s
@@ -945,7 +945,7 @@ first listening session repeats it as an ABX.
 
 Every verdict the user gives is one line of
 `assets/quality_calibration/verdicts.jsonl`, append-only
-(`scripts/restoration_quality/ledger.py` holds the schema): the files heard with
+(`modules/ear/ledger.py` holds the schema): the files heard with
 their sha256, the windows, the question (`abx`, `pair`, `blend`, `flag` or
 `preference`), the answer and the user's own words. Flags and clean lists come
 only from those words, and `clean["*"]` marks an output accepted with no
@@ -1336,8 +1336,9 @@ traced to its cause:
 The score cache's schema is 7 (R12's time-base readings are new,
 2026-10-12; 6 had R11 read on its own STFT and the attack paired), so every
 v3 score is read again; cases are built once and reused, so delete the
-cases a change rebuilds (or all of `cases/`, since `dropouts` no longer
-draws from the shared generator). The new `sync_holds` case asserts R12's
+cases a change rebuilds (or all of `cases/`: since 2026-12-01 every case
+seeds its own generator from (language, name, level), so a case built
+before then draws differently). The new `sync_holds` case asserts R12's
 holds and rate jumps and holds the three-anchor sync under its 40 ms gate;
 `sync_drift` also asserts R12's speed error up and its gated counts at 0.
 

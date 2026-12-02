@@ -39,12 +39,12 @@ import sys
 from pathlib import Path
 
 try:
+    from modules.ear import auditory
     from scripts.cli_paths import confined_path, existing_path_arg, path_arg
-    from scripts.restoration_quality import auditory
 except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from modules.ear import auditory
     from scripts.cli_paths import confined_path, existing_path_arg, path_arg
-    from scripts.restoration_quality import auditory
 
 # Session 0's ABX control (0.7.3 against 0.7.5 alpha 2, Tele7abc 105 s): -17.6 dB, heard 8/16.
 DEFAULT_HEARD_DB = -17.6

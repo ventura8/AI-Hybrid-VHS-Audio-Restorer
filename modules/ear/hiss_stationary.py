@@ -53,7 +53,7 @@ import dataclasses
 
 import numpy as np
 
-from scripts.restoration_quality import hiss_floor
+from modules.ear import hiss_floor
 
 BLOCK_S = 3.0
 EDGE_BLOCK_S = 1.0

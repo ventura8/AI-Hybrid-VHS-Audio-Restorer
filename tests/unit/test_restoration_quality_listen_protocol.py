@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from scripts.restoration_quality import ledger, listen_modes, listen_protocol
+from modules.ear import ledger
+from scripts.restoration_quality import listen_modes, listen_protocol
 
 CATCH, SCORED, FAMILIAR = listen_protocol.CATCH, listen_protocol.SCORED, listen_protocol.FAMILIAR
 

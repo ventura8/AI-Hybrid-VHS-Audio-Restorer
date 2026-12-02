@@ -85,6 +85,16 @@ PY
 grep -rn --include='*.py' --include='*.toml' --include='*.yaml' --include='*.sh' --include='*.ps1' "${prev#v}" . | grep -v '\.venv\|docs/\|coverage'
 ```
 
+Two pins outside the grep's reach failed CI on PR #27 (v1.5.0, 2026-12-02):
+
+- `tests/unit/test_version.py` pins the version it expects; it failed with
+  `'1.5.0' == '1.4.5'`. The gate installs with `--no-root`, so no installed
+  metadata moves with `pyproject.toml`: update the test's string in the same step.
+- A module moved from `scripts/` (outside the per-file coverage gate) into
+  `modules/` comes under the >= 90% per-file gate: `modules/ear/hum.py`
+  arrived at 80.47% and failed CI until tests were added. Check every moved
+  module's coverage before pushing.
+
 Docs that quote an older version as history (benchmarks, research notes) are
 correct as they stand; do not rewrite them.
 
@@ -263,7 +273,14 @@ names the release; update both the SHA and the comment to the latest release
 (`gh api repos/<owner>/<repo>/releases/latest --jq .tag_name`, then resolve
 the tag to its commit SHA; annotated tags need one more hop through
 `git/tags/<sha>`). `POETRY_VERSION` in both workflows and the
-`poetry==X.Y.Z` in `install_dependencies.sh` / `.ps1` move together.
+`poetry==X.Y.Z` in `install_dependencies.sh` / `.ps1` move together, with
+`$PoetryVersion` in `run_pipeline_locally.ps1` and `POETRY_VERSION` in
+`Dockerfile.test` (both still read 2.5.1 until v1.5.0). The Docker pins
+move too: `docker/Dockerfile.ubuntu`'s `ubuntu:24.04@sha256:` (the tag's
+index digest from Docker Hub) and the `ghcr.io/astral-sh/uv:X@sha256:`
+image (the index digest from `ghcr.io/v2/astral-sh/uv/manifests/X`, an
+anonymous pull token first). `tools/piper-tts/poetry.lock` refreshes with
+`.venv/bin/python -m poetry --directory tools/piper-tts update --lock`.
 
 Record every bump in the release notes: the security-motivated ones with
 their advisory ID, the rest as one list.

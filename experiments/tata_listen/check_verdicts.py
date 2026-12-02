@@ -2,7 +2,7 @@
 
 usage: check_verdicts.py [--ledger assets/quality_calibration/verdicts.jsonl] [--scores experiments/tata_listen/scores]
 
-The verdicts come from the ledger (`scripts/restoration_quality/ledger.py`); this script used to
+The verdicts come from the ledger (`modules/ear/ledger.py`); this script used to
 hard-code them. For every scored tape (`<scores>/<slug>.json`) and every label that report scored:
 
 - a label a `flag` record flags with F must carry F;
@@ -58,15 +58,21 @@ DISPLAY_ONLY_ALONE = "on display-only gates alone"
 DISPLAY_ONLY = "display-only flags"
 
 
+# The harness modules that moved into the app's ear package (`modules/ear/`) on 2026-12-01; the rest stay in scripts.
+EAR_MODULES = {"ledger", "playback_calibration"}
+
+
 def restoration_module(name):
-    """`scripts.restoration_quality.<name>`, with the repository on the import path when run as a script."""
+    """`modules.ear.<name>` or `scripts.restoration_quality.<name>`, with the repository on the import path when run as a
+    script."""
     if str(REPO) not in sys.path:
         sys.path.insert(0, str(REPO))
-    return importlib.import_module(f"scripts.restoration_quality.{name}")
+    package = "modules.ear" if name in EAR_MODULES else "scripts.restoration_quality"
+    return importlib.import_module(f"{package}.{name}")
 
 
 def ledger_module():
-    """`scripts.restoration_quality.ledger`."""
+    """`modules.ear.ledger`."""
     return restoration_module("ledger")
 
 

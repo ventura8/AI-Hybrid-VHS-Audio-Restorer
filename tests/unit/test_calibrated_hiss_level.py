@@ -12,9 +12,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from modules.ear import hiss_floor
 from scripts import autotune_scoring as scoring
 from scripts import rejudge_autotune as rejudge
-from scripts.restoration_quality import hiss_floor
 from tests.unit.test_restoration_quality_playback_calibration import LISTENER_ENV, PATH_ENV, _file, _record
 
 REPO = Path(__file__).resolve().parents[2]
@@ -29,7 +29,7 @@ def test_unmeasured_the_level_is_75_and_a_record_takes_its_own_level_and_the_sma
 def _level_at_import(environ):
     """`hiss_floor.L_CRIT_DB` as a fresh interpreter imports it under `environ` (a reload here would redefine the
     module's dataclasses under the other tests)."""
-    code = "from scripts.restoration_quality import hiss_floor; print(hiss_floor.L_CRIT_DB)"
+    code = "from modules.ear import hiss_floor; print(hiss_floor.L_CRIT_DB)"
     done = subprocess.run([sys.executable, "-c", code], cwd=REPO, env=environ, capture_output=True, text=True, check=True)
     return float(done.stdout.strip())
 

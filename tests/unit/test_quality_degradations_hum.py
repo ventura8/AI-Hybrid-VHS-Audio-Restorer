@@ -3,9 +3,10 @@
 import numpy as np
 import scipy.signal
 
+from modules.ear import dsp_metrics, source_profile
 from scripts import quality_degradations as deg
 from scripts import realistic_defects as defects
-from scripts.restoration_quality import dsp_metrics, runner, source_profile
+from scripts.restoration_quality import runner
 
 RATE = 16000
 LEVELS = deg.DEGRADATIONS["hum"].levels

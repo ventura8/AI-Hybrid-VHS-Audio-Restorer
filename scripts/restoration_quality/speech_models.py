@@ -13,8 +13,8 @@ from pathlib import Path
 
 import numpy as np
 
+from modules.ear import audio_io
 from modules.utils import MODELS_DIR
-from scripts.restoration_quality import audio_io
 
 WHISPER_DIR = "whisper-large-v3-turbo"
 WAVLM_DIR = "wavlm-base-plus-sv"

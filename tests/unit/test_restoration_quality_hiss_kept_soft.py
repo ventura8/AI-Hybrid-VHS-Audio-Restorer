@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import scipy.signal
 
-from scripts.restoration_quality import hiss_programme
+from modules.ear import hiss_programme
 from tests.unit.test_restoration_quality_hiss_floor import RATE, capture, context_for
 
 WINDOW = slice(0, 15 * RATE)

@@ -56,7 +56,7 @@ import scipy.signal
 import soundfile as sf
 
 from . import event_log, hiss_floor
-from .config import APL_BURST_CEILING, APL_BURST_CEILING_DEPTH_DB
+from .config import APL_BURST_CEILING, APL_BURST_CEILING_DEPTH_DB, APL_BURST_CEILING_PUMP_GUARD
 from .hygiene import atomic_target
 from .impulse_repair import _spans
 from .memory_guard import reraise_unrecoverable
@@ -347,6 +347,26 @@ def cut_db(restored_bands, ceiling, share):
     return np.where(share > 0.0, over, held)
 
 
+def programme_residual_db(restored_bands, floor, speech):
+    """Per band, the restored energy over the source's floor in dB under the programme (the median over the speech
+    blocks); None with no speech block."""
+    if not speech.any():
+        return None
+    return db(np.median(restored_bands[speech] / (floor[speech] + hiss_floor.EPS), axis=0))
+
+
+def guarded_depth(depth_db, programme_db):
+    """Per band, the ceiling's depth under the floor: `depth_db`, no deeper than the restored hiss under the programme.
+
+    Where the neural stage keeps the hiss under the words near the source's level (abc-primetime: -3.6 dB), a 30 dB
+    ceiling in the gaps made the hiss follow the words (frame-to-frame 3-16 kHz change in the gaps and edges 2.6 ->
+    4.3 dB): the pump. The guard holds the gaps at the level the programme keeps (`apl_burst_ceiling_pump_guard`).
+    """
+    if not APL_BURST_CEILING_PUMP_GUARD or programme_db is None:
+        return depth_db
+    return np.minimum(depth_db, np.maximum(0.0, -programme_db))
+
+
 def matched_gain(stats):
     """The amplitude gain that puts the restored programme at the source's level, or None when the pair does not match."""
     gain, correlation = hiss_floor.programme_match(stats)
@@ -366,10 +386,11 @@ def plan_cuts(stats, gain, scope, depth_db):
     background = gap_background_db(restored, floor, speech, block_s)
     if background is None:
         return "too few gaps to read the restored floor in"
-    active = active_bands(background, floor, stft, depth_db)
+    depth = guarded_depth(depth_db, programme_residual_db(restored, floor, speech))
+    active = active_bands(background, floor, stft, depth) & (np.asarray(depth) > 0.0)
     if not active.any():
         return f"the neural stage left every band's gaps within {depth_db:g} dB of the source's floor"
-    cuts = cut_db(restored, *ceiling_db(source, floor, depth_db))
+    cuts = cut_db(restored, *ceiling_db(source, floor, depth))
     scoped = cuts * scope_weight(speech, scope, block_s)[:, None] * active[None, :]
     return Plan(scoped, stft, rate, active, background, float(20.0 * np.log10(gain)))
 

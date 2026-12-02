@@ -43,7 +43,7 @@ import os
 import re
 from pathlib import Path
 
-from scripts.restoration_quality import ledger
+from modules.ear import ledger
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CALIBRATION_PATH = REPO_ROOT / "assets" / "quality_calibration" / "playback_calibration.jsonl"
@@ -237,8 +237,13 @@ def threshold_shift(record):
     if record is None or record["spl_full_scale_db"] is None:
         return (), ()
     full_scale = float(record["spl_full_scale_db"])
-    points = sorted((float(entry["hz"]), full_scale - float(entry["spl_offset_db"])) for entry in record["thresholds"])
+    points = _shift_points(record, full_scale)
     return tuple(hz for hz, _shift in points), tuple(shift for _hz, shift in points)
+
+
+def _shift_points(record, full_scale):
+    """The record's `(hz, shift_db)` pairs at `full_scale`, sorted by frequency."""
+    return sorted((float(entry["hz"]), full_scale - float(entry["spl_offset_db"])) for entry in record["thresholds"])
 
 
 def rule_suffix(record):

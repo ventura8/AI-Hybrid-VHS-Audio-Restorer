@@ -97,7 +97,7 @@ gate, never failed; the raw octave stays on the scorecard for it.
 
 import numpy as np
 
-from scripts.restoration_quality import auditory, balance_metrics, dsp_metrics
+from modules.ear import auditory, balance_metrics, dsp_metrics
 from scripts.restoration_quality.lf_metrics import stft_power
 
 # From 125 Hz: both engines run an 80 Hz rumble high-pass by design, so the 63-125 Hz octave

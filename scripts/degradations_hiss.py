@@ -35,18 +35,18 @@ reading uses. With p that weight, n the noise and P the programme:
   the hiss's own mean per bin, from 1 kHz up, cut L dB, + n at -30 dB: an SNR-dependent
   suppressor that takes the soft programme with the hiss (the soft-programme guard's proof).
 
-The builders draw from their own seeds, never from the calibration's shared generator: the
-benign cases are built after the degradations, and a draw taken here would move every
-existing benign floor.
+The builders draw from their own seeds. Until 2026-12-01 the calibration shared one generator
+per language, so a draw taken here would have moved every later benign floor; every case now
+seeds its own (`calibrate_quality_metrics.case_rng`).
 """
 
 import numpy as np
 import scipy.ndimage
 import scipy.signal
 
+from modules.ear import pause_metrics
 from scripts import degradations_v3 as v3
 from scripts import same_percept
-from scripts.restoration_quality import pause_metrics
 
 LINEAR_LOWPASS_HZ = 4500.0
 LOWPASS_ORDER = 8
@@ -243,7 +243,7 @@ def fresh_noise_linear(_base, rate, materials):
 
 
 # The same-percept transforms on the linear capture, from `scripts/same_percept.py` (one set for every consumer), and
-# the exact redraw of its hiss; `quality_degradations.LINEAR_BENIGN` adds `requantise_linear` on the shared generator.
+# the exact redraw of its hiss; `quality_degradations.LINEAR_BENIGN` adds `requantise_linear` on its own seed.
 LINEAR_BENIGN = {
     "identity_linear": lambda base, _rate, _materials: np.asarray(base, dtype=np.float64).copy(),
     "resample_linear": lambda base, rate, _materials: same_percept.soxr_round_trip(base, rate, same_percept.round_trip_rate(rate)),

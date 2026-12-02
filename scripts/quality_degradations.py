@@ -153,11 +153,11 @@ import numpy as np
 import scipy.ndimage
 import scipy.signal
 
+from modules.ear import audio_io, source_profile
 from scripts import degradations_hiss as hiss_gen
 from scripts import degradations_v3 as v3
 from scripts import realistic_defects as defects
 from scripts import same_percept
-from scripts.restoration_quality import audio_io, source_profile
 
 WHISTLE_HZ = 15625.0
 # Where R0 names no mains on a hum case's base: the runner's own fallback (`runner.DEFAULT_MAINS_HZ`).

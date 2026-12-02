@@ -1,0 +1,329 @@
+"""The app's ear pick: which of two renders of one stretch of tape the AI human ear prefers.
+
+Pass 2 of the two-pass restoration can render a group of scenes with both engines and keep
+the one the ear prefers (`two_pass_engine_ear_pick`). This module scores a render against its
+own source the way the harness does (`scripts/restoration_quality/runner.py`), on 15 s windows
+hopped by 7.5 s, with the readings that live in the app (`modules/ear/`):
+
+- ear v4's hiss readings (`hiss_programme.programme_readings`, `hiss_pause.pause_readings`):
+  the hiss left under the programme and in the pauses over its masked threshold, at the
+  critical playback level (`hiss_floor.L_CRIT_DB`);
+- the timbre balance (`balance_metrics.balance_readings`, and `balance_metrics.top_db`, the
+  harness's `balance_top_db` that `MOVE_GUARDS` reads) and the true-pause residual
+  (`pause_metrics.gap_residual_readings`), and the pause depth (`pause_metrics.pause_readings`).
+
+`RANKING` and `GUARDS` copy the speech grid `scripts/tune_grids/tata_v4.yaml` (ranking and
+the absolute `bound` of each constraint; `tests/unit/test_ear_judge.py` holds them equal), and
+`music_v4.yaml`'s differences are not used: on music the ranking drops the pause entries, whose
+targets were read on speech. A render that trips a guard is out; between two that pass, the
+lower weighted two-sided distance wins only by more than the summed tie bands of the readings
+that decide it, so a tie keeps the rule's pick. The sibilance and learned (MOS, ASR) readings
+of the harness are not here: they need models the app does not load for this.
+"""
+
+from dataclasses import dataclass, field
+from math import gcd
+
+import numpy as np
+import soundfile as sf
+from scipy.signal import resample_poly
+
+from modules.ear import audio_io, balance_metrics, hiss_floor, hiss_pause, hiss_programme, hiss_stationary, pause_metrics, source_profile
+
+WINDOW_S, HOP_S = 15.0, 7.5
+TAIL_PERCENTILE = 10.0
+SILENCE = "silence"
+SPEECH_ROUTES = ("speech", "mixed")
+# reading -> (target, dead_zone, scale, weight, tie), from tata_v4.yaml's ranking.
+RANKING = {
+    "hiss_prog_excess_db.output.median": (0.0, 0.0, 1.0, 3.0, 0.4),
+    "hiss_prog_excess_all_db.output.median": (0.0, 0.0, 1.0, 1.5, 0.45),
+    "hiss_pause_excess_db.output.tail": (0.0, 0.0, 1.0, 3.0, 0.35),
+    "hiss_pause_excess_db.output.median": (0.0, 0.0, 1.0, 1.5, 0.35),
+    "balance_tilt_db_oct.output.median": (0.0, 2.25, 0.1, 1.5, 0.0),
+    "balance_presence_db.output.median": (0.0, 2.25, 0.1, 1.5, 0.0),
+    "balance_body_db.output.median": (0.0, 2.35, 0.1, 1.5, 0.0),
+    "pause_depth_db.delta.median": (18.975, 16.025, 1.0, 1.0, 0.0),
+    "gap_mod_dist_db.output.median": (0.0, 10.0, 1.2, 1.0, 0.0),
+    "gap_island_kurt.output.median": (0.0, 1.85, 0.1, 1.0, 0.0),
+}
+SPEECH_ONLY = ("pause_depth_db", "gap_mod_dist_db", "gap_island_kurt")
+# reading -> (worse, bound), from tata_v4.yaml's constraints with an absolute bound.
+GUARDS = {
+    "hiss_prog_margin_db.delta.median": ("up", 0.35),
+    "hiss_pause_margin_db.delta.tail": ("up", 0.35),
+    "hiss_room_delta_db.output.median": ("down", -54.0),
+    "hiss_pump_db.output.median": ("up", 12.0),
+    "hiss_prog_kept_hf_db.output.median": ("down", -6.0),
+    "hiss_prog_kept_soft_db.output.median": ("down", -27.0),
+    "hiss_island_kurt.output.median": ("up", 2.0),
+    "gap_island_kurt.output.median": ("up", 1.85),
+    "gap_mod_dist_db.output.median": ("up", 10.0),
+    "balance_tilt_db_oct.output.median": ("down", -2.25),
+    "balance_presence_db.output.median": ("down", -2.25),
+    "balance_top_db.output.median": ("down", -1.0),
+}
+# reading -> (worse, max_move, bound or None), from tata_v4.yaml's constraints that carry a max_move, tripped as the
+# incumbent gate trips them: worse than the incumbent (the single pass) by more than max_move, bound or not, and with a
+# bound also worse and more than max_move past it; a reading the incumbent has that the candidate lost trips too. The
+# gate is stricter than a loop's `reward.Constraint`, which lets a move inside the bound pass: the overnight v1.5.0
+# run (2026-12-02) let cathar groups in that way, and the stitched tapes read the pump up to +11.6 dB (Gaudeamus).
+MOVE_GUARDS = {
+    "hiss_prog_excess_db.output.median": ("up", 0.4, None),
+    "hiss_pause_excess_db.output.tail": ("up", 0.35, None),
+    "hiss_pump_db.output.median": ("up", 3.0, 12.0),
+    "hiss_prog_kept_hf_db.output.median": ("down", 1.0, -6.0),
+    "hiss_prog_kept_soft_db.output.median": ("down", 0.05, -27.0),
+    "hiss_island_kurt.output.median": ("up", 0.3, 2.0),
+    "gap_island_kurt.output.median": ("up", 0.3, 1.85),
+    "gap_mod_dist_db.output.median": ("up", 1.2, 10.0),
+    "balance_top_db.output.median": ("down", 0.25, -1.0),
+}
+INCUMBENT = "incumbent"
+# Which way is worse for the tail of a reading not in GUARDS (the hiss excesses: higher).
+WORSE_UP = {"hiss_pause_excess_db", "hiss_prog_excess_db", "hiss_prog_excess_all_db"}
+
+
+@dataclass
+class Verdict:
+    """One render's readings, its guard trips and its weighted distance (None when nothing could be read)."""
+
+    readings: dict = field(default_factory=dict)
+    trips: list = field(default_factory=list)
+    distance: float | None = None
+    tie: float = 0.0
+    music: bool = False
+
+    @property
+    def passes(self):
+        """Read, and no guard tripped."""
+        return self.distance is not None and not self.trips
+
+
+def _mono(path):
+    audio, rate = sf.read(str(path), dtype="float32", always_2d=True)
+    return audio.mean(axis=1), int(rate)
+
+
+def _context(source, output, rate):
+    """The hiss context the runner builds (`runner.hiss_context`): R0's programme band and brickwall, the anchor, the
+    loud-frame levels. Without R0's band the anchor never validates and the hiss readings abstain."""
+    profile = source_profile.capture_profile(source, rate)
+    anchor = hiss_stationary.source_anchor(source, rate, profile.get("prog_bandwidth_hz"), profile.get("brickwall_hz"))
+    loud = hiss_floor.loud_db(source)
+    return hiss_floor.HissContext(anchor, profile.get("brickwall_hz"), hiss_floor.L_CRIT_DB - loud, loud, hiss_floor.loud_db(output))
+
+
+def _window_readings(src, out, rate, context):
+    """`{name: (source, output)}` of one window, its route first."""
+    route = audio_io.route_window(src, rate)
+    if route == SILENCE:
+        return route, {}
+    found = {**hiss_programme.programme_readings(src, out, rate, context), **hiss_pause.pause_readings(src, out, rate, context)}
+    found.update(_balance(balance_metrics.balance_readings(src, out, rate)))
+    if route in SPEECH_ROUTES:
+        found.update(pause_metrics.gap_residual_readings(src, out, rate))
+        found.update(pause_metrics.pause_readings(src, out, rate))
+    return route, found
+
+
+def _balance(readings):
+    """R1's readings paired as the runner pairs them (0 on the source side), with `balance_top_db` beside them."""
+    paired = {name: (0.0, value) for name, value in readings.items()}
+    paired["balance_top_db"] = (0.0, balance_metrics.top_db(readings.get("balance_presence_db"), readings.get("balance_air_db")))
+    return paired
+
+
+def _collect(source, output, rate):
+    """`({name: {"source": [...], "output": [...]}}, routes)` over every window."""
+    context = _context(source, output, rate)
+    collected, routes = {}, []
+    for window in audio_io.windows(len(source), rate, WINDOW_S, HOP_S):
+        sl = window.slice_of(rate)
+        route, found = _window_readings(source[sl], output[sl], rate, context)
+        routes.append(route)
+        for name, (src_value, out_value) in found.items():
+            entry = collected.setdefault(name, {"source": [], "output": [], "delta": []})
+            _append(entry, src_value, out_value)
+    return collected, routes
+
+
+def _append(entry, src_value, out_value):
+    if out_value is None or not np.isfinite(out_value):
+        return
+    entry["output"].append(float(out_value))
+    if src_value is not None and np.isfinite(src_value):
+        entry["source"].append(float(src_value))
+        entry["delta"].append(float(out_value) - float(src_value))
+
+
+def _worse(name):
+    base = name.split(".", 1)[0]
+    guard = next((worse for key, (worse, _bound) in GUARDS.items() if key.startswith(base + ".")), None)
+    return guard or ("up" if base in WORSE_UP else "down")
+
+
+def summarise(collected):
+    """`{"<name>.<side>.<median|tail>": value}`: the median and the tail at the bad end of every reading."""
+    flat = {}
+    for name, sides in collected.items():
+        bad_up = _worse(name) == "up"
+        for side, values in sides.items():
+            if values:
+                flat[f"{name}.{side}.median"] = float(np.median(values))
+                flat[f"{name}.{side}.tail"] = float(np.percentile(values, 100.0 - TAIL_PERCENTILE if bad_up else TAIL_PERCENTILE))
+    return flat
+
+
+def trips(flat):
+    """The guards `flat` breaks."""
+    found = []
+    for key, (worse, bound) in GUARDS.items():
+        value = flat.get(key)
+        if value is not None and (value > bound if worse == "up" else value < bound):
+            found.append(key)
+    return found
+
+
+def distance(flat, music=False):
+    """`(weighted two-sided distance, summed tie band)` over the ranked readings `flat` carries; None when none."""
+    total, tie, read = 0.0, 0.0, 0
+    for key, (target, dead_zone, scale, weight, tie_band) in RANKING.items():
+        value = flat.get(key)
+        if _unranked(key, value, music):
+            continue
+        total += weight * max(0.0, abs(value - target) - dead_zone) / scale
+        tie += weight * tie_band / scale
+        read += 1
+    return (total, tie) if read else (None, 0.0)
+
+
+def _unranked(key, value, music):
+    """True when `key` was not read, or is a speech-only reading on music."""
+    return value is None or (music and key.split(".", 1)[0] in SPEECH_ONLY)
+
+
+def _to_rate(audio, rate_in, rate_out):
+    """`audio` resampled from `rate_in` to `rate_out` (unchanged when they match)."""
+    if rate_in == rate_out:
+        return audio
+    common = gcd(rate_in, rate_out)
+    return resample_poly(audio, rate_out // common, rate_in // common).astype(np.float32)
+
+
+def judge(source_wav, output_wav):
+    """The `Verdict` of one render against its source (both read as mono, the render at the source's rate, aligned and
+    gain-matched). `music` is the source's route majority, so two renders of one source are ranked the same way."""
+    source, rate = _mono(source_wav)
+    output, out_rate = _mono(output_wav)
+    if len(source) < int(WINDOW_S * rate):
+        return Verdict()
+    output = _to_rate(output, out_rate, rate)
+    aligned_source, aligned_output, _alignment = audio_io.aligned_pair(source, output, rate)
+    collected, routes = _collect(aligned_source, aligned_output, rate)
+    flat = summarise(collected)
+    music = routes.count("music") > len(routes) / 2
+    total, tie = distance(flat, music)
+    return Verdict(flat, trips(flat), total, tie, music)
+
+
+def prefer(verdicts, default):
+    """The engine the ear keeps among `{engine: Verdict}`: `default` unless another passes every guard and wins outside
+    the ties (or `default` itself tripped a guard and another did not)."""
+    passing = _passing(verdicts)
+    if not passing:
+        return default
+    scored = _common_scores(passing, next(iter(verdicts.values())).music)
+    if not scored:
+        return default if default in passing else next(iter(passing))
+    return _closer(scored, default)
+
+
+def _closer(scored, default):
+    """Among `{engine: (distance, tie)}`, the closest engine when `default` is not scored or loses outside the ties."""
+    best = min(scored, key=lambda engine: scored[engine][0])
+    if default not in scored:
+        return best
+    margin = scored[default][0] - scored[best][0]
+    return best if margin > max(scored[default][1], scored[best][1]) else default
+
+
+def _common_scores(passing, music):
+    """`{engine: (distance, tie)}` over the ranked readings every passing verdict carries (empty when they share none):
+    a render whose reading abstained is not ranked on a set the other's distance does not include."""
+    common = set.intersection(*(set(verdict.readings) for verdict in passing.values())) & set(RANKING)
+    scores = {engine: distance(_only(verdict.readings, common), music) for engine, verdict in passing.items()}
+    return {engine: score for engine, score in scores.items() if score[0] is not None}
+
+
+def _only(readings, keys):
+    """`readings` restricted to `keys`."""
+    return {key: readings[key] for key in keys}
+
+
+def _passing(verdicts):
+    """The verdicts that pass every guard."""
+    return {engine: verdict for engine, verdict in verdicts.items() if verdict.passes}
+
+
+def moved_worse(incumbent, candidate):
+    """The `MOVE_GUARDS` readings `candidate` trips against `incumbent` (`reward.Constraint.trips`)."""
+    return [key for key, rule in MOVE_GUARDS.items() if _move_trips(incumbent.readings.get(key), candidate.readings.get(key), rule)]
+
+
+def _finite(value):
+    return value is not None and bool(np.isfinite(value))
+
+
+def _move_trips(held, moved, rule):
+    """Whether `moved` trips `rule` against `held`: nothing when the incumbent did not read it, a trip when the
+    candidate lost it, else the move (and, with a bound, how far past it)."""
+    if not _finite(held):
+        return False
+    return not _finite(moved) or _worse_past_limit(float(held), float(moved), rule)
+
+
+def _worse_past_limit(held, moved, rule):
+    """Worse than `held` by more than max_move; with a bound, also worse and more than max_move past it."""
+    worse, max_move, bound = rule
+    sign = 1.0 if worse == "up" else -1.0
+    move = sign * (moved - held)
+    past = 0.0 if bound is None else sign * (moved - bound)
+    return move > max_move or (move > 0.0 and past > max_move)
+
+
+def prefer_over(incumbent, candidates):
+    """`INCUMBENT` unless a candidate of `{name: Verdict}` passes every guard, moves no `MOVE_GUARDS` reading worse than
+    the incumbent by more than its max_move, and wins on the readings both carry outside the ties; then the candidate
+    that wins by most. An unread incumbent is kept: there is nothing to hold a candidate to."""
+    if incumbent.distance is None:
+        return INCUMBENT
+    winners = _winners(incumbent, candidates)
+    return max(winners, key=winners.get) if winners else INCUMBENT
+
+
+def _winners(incumbent, candidates):
+    """`{name: margin}` of the eligible candidates that beat `incumbent` outside the ties."""
+    margins = {name: _eligible_margin(incumbent, verdict) for name, verdict in candidates.items()}
+    return {name: margin for name, margin in margins.items() if margin > 0.0}
+
+
+def _eligible_margin(incumbent, candidate):
+    """`_margin` of an eligible candidate; 0 (no win) for an ineligible one or one with no common reading."""
+    margin = _margin(incumbent, candidate) if _eligible(incumbent, candidate) else None
+    return 0.0 if margin is None else margin
+
+
+def _eligible(incumbent, candidate):
+    """Passes every bound guard and trips no `MOVE_GUARDS` reading against the incumbent."""
+    return candidate.passes and not moved_worse(incumbent, candidate)
+
+
+def _margin(incumbent, candidate):
+    """How far `candidate` beats `incumbent` past the wider tie band, on their common ranked readings (None: none)."""
+    common = set(incumbent.readings) & set(candidate.readings) & set(RANKING)
+    held, held_tie = distance(_only(incumbent.readings, common), incumbent.music)
+    moved, moved_tie = distance(_only(candidate.readings, common), incumbent.music)
+    if held is None:
+        return None
+    return held - moved - max(held_tie, moved_tie)

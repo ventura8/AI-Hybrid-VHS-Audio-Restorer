@@ -42,9 +42,29 @@ class CatharMode(BaseRestorationMode):
     ) -> None:
         """Executes pure-Rust Cathar DSP restoration pipeline tailored for VHS captures."""
         from .. import processing
-        from ..cathar import filter_cathar_vhs_pipeline, polish_depth_db, polish_timing_s
 
         clean_wav, strategy = processing._resolve_preconditioned_audio(work_dir, original_wav, video_dur, self.mode_name, strategy)
+        cathar_step, dir_name = self.restore_step(strategy)
+        processing._process_single_track_pipeline(
+            work_dir,
+            clean_wav,
+            video_path,
+            final_output_video,
+            video_dur,
+            cathar_step,
+            dir_name,
+            self.display_name,
+            ref_wav=original_wav,
+            sync_method=self.resolve_strategy_val(strategy, "sync_method", None),
+        )
+
+    def restore_step(self, strategy):
+        """`(step(in_wav, out_dir, total_duration=None) -> restored wav, folder name)`: the chain after pre-conditioning.
+
+        The two-pass renderer (`modules/two_pass.py`) runs it on a scene group's own pre-conditioned audio.
+        """
+        from .. import processing
+        from ..cathar import filter_cathar_vhs_pipeline, polish_depth_db, polish_timing_s
 
         def cathar_step(in_wav, out_dir, total_duration=None):
             from .. import pause_floor
@@ -74,15 +94,4 @@ class CatharMode(BaseRestorationMode):
                 fill_db=CATHAR_PAUSE_FLOOR_FILL_DB,
             )
 
-        processing._process_single_track_pipeline(
-            work_dir,
-            clean_wav,
-            video_path,
-            final_output_video,
-            video_dur,
-            cathar_step,
-            "cathar_restored",
-            self.display_name,
-            ref_wav=original_wav,
-            sync_method=self.resolve_strategy_val(strategy, "sync_method", None),
-        )
+        return cathar_step, "cathar_restored"

@@ -404,8 +404,12 @@ audio alignment, or FFmpeg multiplexing.
    - `apl_depop_min_prominence_db` (off) refuses a span whose peak residual
      does not stand that far over every residual within 5 ms;
      `apl_surgical_ring_guard` (off) caps each 512-sample frame of the
-     notch's output at 1 dB over its input. Both keep today's bytes off and
-     wait for a listening session; the numbers are in
+     notch's output at 1 dB over its input. Both keep today's bytes off;
+     the AI ear rejected both on 2026-12-02 (`v150_confirm`, 9 Tata
+     excerpts): the ring guard tied on hiss but moved the soft programme's
+     kept highs past their 0.05 `max_move` on 3 (a tight limit, worth a
+     jitter-floor check), and 6 dB lifted vaccin_end's hiss under the
+     programme 0.73 past its 0.4 tie. The numbers are in
      `docs/configuration.md`.
    - Judge the ring guard in the notch's own band too. The 100-1000 Hz
      reading (332 lifted frames down to 3) hides what the broadband cap
@@ -546,7 +550,25 @@ audio alignment, or FFmpeg multiplexing.
   transformers, torch) takes it. The reference is `v142_torch215` since
   v1.4.2 (torch 2.15.0+cu132, rendered twice, 3/3 run to run); the torch
   2.14 runs (`after_deps_20261027`, `v141_final`) stay for the record.
-  audio-separator 0.48.0 kept the bytes (3/3 with torch 2.14.1). Re-based
+  audio-separator 0.48.0 kept the bytes (3/3 with torch 2.14.1), and 0.49.1
+  with transformers 5.25.0 kept them too (3/3 against `v142_torch215`,
+  run `v150_deps`, 2026-12-01; cathar 5/5). v1.5.0 re-based both
+  references on 2026-12-02 for `mux_limiter_latency_compensation`, the one
+  change that moves them (isolation renders with it off: APL `r1nc` 3/3
+  against `v142_torch215` with two-pass and DTW off, `r2nc` 3/3 with them on;
+  cathar 5/5 against the old head). APL's reference is now `r3rc` (shipping
+  defaults, `r3rc2` 3/3 run to run): every output advances 219 samples, the
+  aligned interior residual is -59..-62 dBFS (AAC re-coding the shifted
+  signal). The old uncompensated limiter pushed a file's last 219 samples
+  past its end; with `latency=1` they stay (an impulse 50 samples before the
+  end keeps its sample, ffmpeg 8.0.1), so an old-against-new tail compared at
+  lag 0 reads programme against silence: that is the old file's loss, not the
+  new one's. cathar's head is the run
+  `v150_rebase_2026_12_02` (previous kept as
+  `cathar_ab_head_before_v150_rebase_2026_12_02`). Keep identity tags short
+  (8 characters or so): a long tag nested the work path deep enough that a
+  clip hung at its first ffprobe `CreateProcess`, and the same clip rendered
+  at once under a short tag. Re-based
   on 2026-10-25 for cathar's lighter defaults (run `hang_probe_1f9d106`,
   previous reference `cathar_ab_head_before_hang_probe_1f9d106`): four
   clips change, and tugs keeps its bytes (its print sits 16.9 dB under the
@@ -1045,8 +1067,8 @@ audio alignment, or FFmpeg multiplexing.
   the level rule rejected nothing (no window under -69 dBFS); the held rule
   moved the stitched pick on two, a 1 s digital lead-in and a digital tail,
   and the single-window pick on none. Numbers and the table:
-  `docs/configuration.md`, "cathar Noise-Print Mute Guard". Pending a blind
-  listening session.
+  `docs/configuration.md`, "cathar Noise-Print Mute Guard". The AI ear
+  (2026-12-02, 9 Tata excerpts) read a tie, identical on all 9: off.
 - **cathar noise-print depth guard (2026-10-12)**: on a 15 s clip with no
   pause the quietest 0.75 s is programme, and the learned print strips the
   bed (56 of cathar's 64 `stems.octave_programme` failures on the IA hunt).
@@ -1093,7 +1115,9 @@ audio alignment, or FFmpeg multiplexing.
   `D:\ai_restore_work\scratch_shq\tools` (`shq_validate.py`,
   `shq_table.py`, `run_tata.py`, `tata_compare.py`); table in
   `docs/configuration.md`, "The three actions on one reading".
-  Pending a blind listening session.
+  The AI ear rejected 13 with `quantile` on 2026-12-02 (Gaudeamus5 start
+  pause tail +5.49, Tele7abc programme hiss +2.21 and pause tail +5.23,
+  3 trips): off.
 - **cathar quantile noise print (2026-10-12)**:
   `cathar_noiseprint_method: quantile` (default `window`;
   `modules/noiseprint_quantile.py`) writes cathar's print from the whole
@@ -1139,7 +1163,9 @@ audio alignment, or FFmpeg multiplexing.
   `fixture_pause.py`, `noise_ratio.py`, `synthetic.py`, `clip_profile.py`).
   Scripts and data: `D:\ai_restore_work\scratch_qprint` (`tools/calibrate3.py`,
   `cal3_table.py`, `hunt_validate.py`, `hunt_alpha.py`, `run_tata.py`,
-  `tata_measure.py`, `tata_alpha.py`). Pending a blind listening session.
+  `tata_measure.py`, `tata_alpha.py`). The AI ear rejected it on
+  2026-12-02: worse on all 9 Tata excerpts (Vaccin programme hiss +4.4 to
+  +5.3, soti_start pause tail +9.2, pump +3.9, 20 trips): `window` stays.
 - **Listener-round stages (2026-09-23)**: every new behaviour is a
   config-gated stage the tuning loop switches, shipped off until a loop
   accepts it (the pause floor and the sibilant guard are on since
@@ -1284,3 +1310,72 @@ audio alignment, or FFmpeg multiplexing.
   (`modules/batch_parent.py`, PID plus a clock-stable start) and exits 3 once
   it is gone. Measured on a 3 h tape (2026-11-29): 20.7 GB of host commit at
   most, under the model's 32.9 GB.
+
+## Two-Pass Restoration (v1.5.0)
+
+`modules/two_pass.py` runs before the single pass for `auto`,
+`auto_pure_linear` and `cathar` (`two_pass_enable`, on):
+
+1. Pass 1 (`modules/vhs_analysis.py`) reads the ear's source readings every
+   100 ms.
+1. The scenes (`modules/vhs_segments.py`) are cut by binary segmentation of
+   a cut track: the hiss floor at 3-8 kHz and 8 kHz up (10th percentile over
+   8 s), the hum and its family, the whistle, the channel state (dead
+   channel, inverted pair), the damage and the route. A cut stands only when
+   a column of its own kind steps by a unit at the final snapped row (2 s
+   medians each side, the nearest 1 s skipped); a programme cut needs 20 s
+   on each side.
+1. Groups of alike scenes render as one padded file each, using the
+   scanner's strategy and the mode's `restore_step()`, level-matched to the
+   source's loud frames (clamped to +-12 dB). In `auto` a group keeps the
+   tape's engine unless the ear (`two_pass_engine_ear_pick`, both engines
+   rendered) prefers the other outside the ties.
+1. The incumbent gate: the single pass is rendered once on the whole tape
+   and cut at each group's pieces. A group render replaces that span only
+   when it passes every v4 bound guard, moves no `max_move` guard
+   (`judge.MOVE_GUARDS`) worse than the incumbent, and wins outside the ties
+   (`judge.prefer_over`). An all-incumbent tape muxes the incumbent
+   unstitched.
+1. The groups are joined with raised-cosine crossfades, then synced and
+   muxed once.
+
+A one-scene tape returns to the single pass byte for byte. The judge runs at
+`ear_listener` "user" (86.8 dB SPL), ranks two renders only on the readings
+both carry, decides music from the source's route majority, and resamples a
+render at another rate. Stitch positions are rounded from the render rate,
+so a 48 kHz render of a 44.1 kHz tape does not drift.
+
+Why the gate: ear v4 at 86.8 dB SPL read two-pass without it worse than the
+single pass on SOTI, Gaudeamus5 and Vaccin: pause hiss +1.6 to +3.9 dB,
+Gaudeamus5's pump +13 dB, Vaccin's hiss under programme +0.8 dB, the level
+ride +1.6 to +2.6 LU. The gate costs one extra whole-tape render.
+
+**Confirmed on the Tata tapes** (2026-12-02, commit 1db2c5b, ear v4 at
+86.8 dB SPL): on SOTI, Gaudeamus5 and Vaccin in `auto` every group kept the
+single pass, so each output is the incumbent's render (705-762 readings per
+tape, largest move 0.000, no trip). Five groups had an engine render with a
+lower distance (Vaccin G2 cathar 28.43 against 32.99, Gaudeamus5 G3 69.01
+against 84.70), but each moved a `max_move` guard (pump, kept soft programme)
+or won only inside the ties (Gaudeamus5 G4 12.90 against 15.56). Scene cuts:
+SOTI 20.7, 44.4, 99.0, 164.3 s (5 scenes; the earlier 144.5 s programme cut
+is gone), Gaudeamus5 26.3, 35.1, 291.0 s, Vaccin 329.2 s; Tele7abc is one
+scene and keeps its bytes. The cost is one extra whole-tape render.
+
+Segmenter facts (2026-12-02): the local-step test moved the multi-scene
+counts on short clips from 40 to 41 (IA excerpts), 12 to 11 (`ia_corpus`)
+and 31 to 15 (realistic-v2), every Tata cut kept. The short-clip cuts left
+are recording cuts at 6-9 s, mostly false on synthetic fixtures; the gate
+keeps the incumbent there, at the cost of extra renders. A pause-only floor
+(branch `worktree-agent-a419e96b6e43fe08f`, 09878d4) cut the false cuts from
+67 to 32 but lost Gaudeamus5's real cuts at 26 s and 291 s: not taken.
+
+Known gaps:
+
+- Short events (dropouts, click bursts under 2 s) reach APL's physical
+  repair as time ranges only with `two_pass_repair_events` (off until the
+  ear confirms it); cathar runs its stages on the whole file.
+- `two_pass_rule_damage_cathar` stays off until the ear confirms it.
+- APL's music stem path is not used inside a group.
+
+The first end-to-end run was Tele7abc + Gaudeamus5 joined, 120 s. The ear
+picked cathar for the speech group and APL for the choir.

@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from scripts.restoration_quality import audio_io
+from modules.ear import audio_io
 
 RATE = 16000
 

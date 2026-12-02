@@ -4,9 +4,10 @@ import numpy as np
 import pytest
 import scipy.signal
 
+from modules.ear import audio_io
 from scripts import degradations_v3 as v3
 from scripts import quality_degradations as deg
-from scripts.restoration_quality import audio_io, lf_metrics
+from scripts.restoration_quality import lf_metrics
 from tests.unit.test_restoration_quality_lf import RATE, _source
 
 LF_ENTRIES = ("lf_shelf_boost_music", "lf_shelf_cut_music", "lf_highpass_music", "lf_highpass")

@@ -3,7 +3,7 @@
 import numpy as np
 import scipy.signal
 
-from scripts.restoration_quality import balance_metrics as balance
+from modules.ear import balance_metrics as balance
 
 RATE = 44100
 SECONDS = 15.0

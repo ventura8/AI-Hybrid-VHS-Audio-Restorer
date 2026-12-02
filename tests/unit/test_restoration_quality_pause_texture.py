@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import scipy.signal
 
-from scripts.restoration_quality import pause_metrics
+from modules.ear import pause_metrics
 
 RATE = 44100
 SCALE = 10.0 ** (-12.0 / 20.0)

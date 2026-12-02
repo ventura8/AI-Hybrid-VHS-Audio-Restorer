@@ -32,9 +32,9 @@ def test_the_limiter_compensates_its_delay_only_when_asked(monkeypatch, compensa
     assert mastering._limiter_filter() == expected
 
 
-def test_the_default_limiter_is_todays_filter():
-    assert cfg.MUX_LIMITER_LATENCY_COMPENSATION is False
-    assert mastering._limiter_filter() == mastering.LOUDNORM_TRUE_PEAK_LIMITER
+def test_the_default_limiter_compensates_its_latency():
+    assert cfg.MUX_LIMITER_LATENCY_COMPENSATION is True
+    assert mastering._limiter_filter() == mastering.LOUDNORM_TRUE_PEAK_LIMITER + ":latency=1"
 
 
 @pytest.mark.parametrize(("compensate", "suffix"), [(False, ""), (True, ":latency=1")])
@@ -46,7 +46,8 @@ def test_both_mux_graphs_carry_the_limiter_setting(monkeypatch, loudnorm_on, com
     assert mix.endswith(f",loudnorm={TARGET},aresample=44100,{LIMITER}{suffix}[mixed]")
 
 
-def test_the_graphs_resample_to_the_mux_rate_before_the_limiter(loudnorm_on):
+def test_the_graphs_resample_to_the_mux_rate_before_the_limiter(monkeypatch, loudnorm_on):
+    monkeypatch.setattr(cfg, "MUX_LIMITER_LATENCY_COMPENSATION", False)
     single = mastering._build_single_audio_filter_expression(TARGET, sample_rate=48000)
     mix = mastering._build_mix_filter_expression(None, None, TARGET, sample_rate=48000)
     assert single == f"[1:a]loudnorm={TARGET},aresample=48000,{LIMITER}[mastered]"
@@ -54,6 +55,7 @@ def test_the_graphs_resample_to_the_mux_rate_before_the_limiter(loudnorm_on):
 
 
 def test_the_fallback_record_renders_at_the_mux_rate(tmp_path, monkeypatch, loudnorm_on):
+    monkeypatch.setattr(cfg, "MUX_LIMITER_LATENCY_COMPENSATION", False)
     monkeypatch.setenv("AI_RESTORE_EVENT_LOG", str(tmp_path / "events"))
     monkeypatch.setattr(cfg, "LOUDNORM_LINEAR_FALLBACK", "gain_limiter")
     track = tmp_path / ".temp_work_Tape" / "cathar" / "processed.wav"
@@ -168,7 +170,7 @@ def _loaded(user):
 
 def test_an_older_config_resolves_todays_mux_quietly():
     conf, warn = _loaded({"process_mode": "cathar"})
-    assert (conf["mux_limiter_latency_compensation"], conf["mux_sample_rate"]) == (False, "pipeline")
+    assert (conf["mux_limiter_latency_compensation"], conf["mux_sample_rate"]) == (True, "pipeline")
     warn.assert_not_called()
 
 
@@ -190,9 +192,9 @@ def test_the_limiter_compensation_is_a_switch(raw, expected):
 
 def test_the_repository_config_keeps_both_defaults():
     text = (Path(cfg.__file__).resolve().parents[1] / "config.yaml").read_text(encoding="utf-8")
-    assert "\nmux_limiter_latency_compensation: false\n" in text
+    assert "\nmux_limiter_latency_compensation: true\n" in text
     assert '\nmux_sample_rate: "pipeline"\n' in text
-    assert (cfg.MUX_LIMITER_LATENCY_COMPENSATION, cfg.MUX_SAMPLE_RATE) == (False, "pipeline")
+    assert (cfg.MUX_LIMITER_LATENCY_COMPENSATION, cfg.MUX_SAMPLE_RATE) == (True, "pipeline")
 
 
 def test_the_tuning_driver_knows_both_keys():

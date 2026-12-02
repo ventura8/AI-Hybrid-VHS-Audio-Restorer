@@ -504,8 +504,9 @@ can stand 18 dB over the band's flat floor) and the programme margin below
 the centre. Its benign floor is 0.292 dB (the `*_linear` cases, the fresh
 hiss draw carrying it). The run reads 123 of 215 checks passing with 12
 non-blind failures, none on a reading this change touches: the new builder
-draws nothing from the shared generator, so every other case and benign draw
-is the base tree's and every other reading is the base code's (`hiss`,
+draws nothing from the then shared generator (each case has its own seed
+since 2026-12-01), so every other case and benign draw was the base tree's
+and every other reading is the base code's (`hiss`,
 `hum`, `gated_pauses`, `hiss_in_pauses`, both `lf_highpass` cases,
 `pause_residual_scaled`, `pause_residual_islands` twice,
 `hifi_compander_mistrack`, `phasey_resynth`, `hiss_in_pauses_only` on
@@ -656,7 +657,7 @@ kept.
 
 ### The Second Anchor
 
-`scripts/restoration_quality/hiss_stationary.py` is tried only when the
+`modules/ear/hiss_stationary.py` is tried only when the
 pause anchor is not validated, and is carried as `Anchor.programme`. The
 pause reading keeps the pause anchor; the programme reading takes the second
 one only when it alone validated (`Anchor.for_programme`), so a source whose
@@ -1489,7 +1490,7 @@ of 40 on the corpus shape.
 
 The tape rows above were read with the head-search aligner (`xcorr_head`).
 The merge with `feature/v1.4.0` (2026-10-12) made GCC-PHAT the default
-(`scripts/pair_alignment.py`), and the hiss readings read its pair. The
+(`modules/ear/pair_alignment.py`), and the hiss readings read its pair. The
 merge's adversarial review re-scored the 29 pinned outputs of
 `tests/unit/test_tune_restoration_v4.py` with the merged dsp family (CPU):
 

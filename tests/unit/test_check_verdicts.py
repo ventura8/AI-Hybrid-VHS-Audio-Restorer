@@ -5,7 +5,8 @@ import json
 import sys
 from pathlib import Path
 
-from scripts.restoration_quality import gates, ledger
+from modules.ear import ledger
+from scripts.restoration_quality import gates
 from tests.unit.test_restoration_quality_ledger import _base
 
 CHECK_PATH = Path(__file__).resolve().parents[2] / "experiments" / "tata_listen" / "check_verdicts.py"

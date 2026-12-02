@@ -6,8 +6,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from modules import batch_jobs, batch_parent
-from modules.config import APP_DIR, BATCH_JOBS, PROCESS_MODE
+from modules import batch_jobs, batch_parent, run_status
+from modules.config import APP_DIR, BATCH_JOBS, EAR_LISTENER, PROCESS_MODE
 from modules.memory_guard import BATCH_CHILD_ENV
 from modules.processing import get_video_duration_sec, process_hybrid_audio
 from modules.ui import _get_input_files, _show_banner, run_init_sequence, stdin_is_console
@@ -87,9 +87,30 @@ def _wait_for_console_user():
         print(">> Exiting gracefully.")
 
 
+def select_ear_listener(environ=None):
+    """Names the calibrated listener (`ear_listener`) for the app's own ear before anything imports it.
+
+    The ear fixes its critical playback level at import from $AI_RESTORE_LISTENER; a name already set wins, and a
+    listener the calibration file does not hold leaves the unmeasured 75 dB SPL.
+    """
+    environ = os.environ if environ is None else environ
+    if environ.get("AI_RESTORE_LISTENER") or not EAR_LISTENER:
+        return
+    from modules.ear import playback_calibration
+
+    try:
+        playback_calibration.usable(
+            playback_calibration.latest_for(playback_calibration.read(), EAR_LISTENER), EAR_LISTENER, playback_calibration.CALIBRATION_PATH
+        )
+    except (playback_calibration.CalibrationError, OSError):
+        return
+    environ["AI_RESTORE_LISTENER"] = EAR_LISTENER
+
+
 def _run_restoration():
     # A batch child stops with its parent (modules/batch_parent.py); a run started by hand watches nothing.
     batch_parent.start_watchdog()
+    select_ear_listener()
     # 1. Initialization Sequence
     _, gpu_name = run_init_sequence()
 
@@ -160,8 +181,21 @@ def _batch_job_count(file_count, host, setting=None):
 
 
 def _restore_in_this_process(files, gpu_name):
-    """One file after another in this interpreter, each output beside its source; returns the names that failed."""
-    return [path.name for path in files if not process_hybrid_audio(path, gpu_name, target_output_dir=path.parent)]
+    """One file after another in this interpreter, each output beside its source; returns the names that failed.
+
+    The run's status line (modules/run_status.py) weighs each file by its length.
+    """
+    run_status.begin([get_video_duration_sec(path) for path in files])
+    return [path.name for index, path in enumerate(files) if not _restore_tracked(index, path, gpu_name)]
+
+
+def _restore_tracked(index, path, gpu_name):
+    """One file of the run, its share of the status line opened and closed around it."""
+    run_status.begin_file(index)
+    try:
+        return process_hybrid_audio(path, gpu_name, target_output_dir=path.parent)
+    finally:
+        run_status.end_file()
 
 
 def _batch_log_dir():
@@ -180,6 +214,15 @@ def batch_log_path(log_dir, video_path, suffix=""):
     """`<log_dir>/<stem><suffix>.log`, the stem on one line and valid on every platform: a line break in a file's name
     never reaches a log's name, and no character in it can name a folder."""
     return Path(log_dir) / f"{one_line(video_path.stem).translate(_UNSAFE_NAME)}{suffix}.log"
+
+
+def _say(text):
+    """A batch line on the console, clearing the status line it would otherwise follow (a terminal only: piped output
+    keeps plain lines)."""
+    with run_status._LOCK:
+        if run_status.console():
+            sys.stdout.write("\r\033[K")
+        print(text)
 
 
 def _run_parallel_batch(files, jobs, host=None):
@@ -205,20 +248,51 @@ def _run_parallel_batch(files, jobs, host=None):
 def _run_admitted(files, jobs, host, log_dir):
     """Every file through a child, longest first, each once its RAM need fits; returns {path: exit code}."""
     host = batch_jobs.machine() if host is None else host
-    needs = {path: batch_jobs.file_ram_gb(PROCESS_MODE, get_video_duration_sec(path)) for path in files}
+    durations = _durations(files)
+    needs = {path: batch_jobs.file_ram_gb(PROCESS_MODE, durations[path]) for path in files}
     gate = batch_jobs.MemoryGate(batch_jobs.ram_budget_gb(host))
     order = sorted(files, key=needs.get, reverse=True)
-    with ThreadPoolExecutor(max_workers=jobs) as pool:
-        return dict(zip(order, pool.map(lambda path: _admitted_child(path, needs[path], gate, log_dir), order)))
+    batch = _batch_status(durations, log_dir)
+    with run_status.BatchStatus(batch), ThreadPoolExecutor(max_workers=jobs) as pool:
+        return dict(zip(order, pool.map(lambda path: _admitted_child(path, needs[path], gate, log_dir, batch), order)))
 
 
-def _admitted_child(video_path, need_gb, gate, log_dir):
-    """One file through a child once its RAM need fits; returns the child's exit code."""
+def _durations(files):
+    """Every file's media length in seconds (an unreadable one counts as 1)."""
+    return {path: get_video_duration_sec(path) or 1.0 for path in files}
+
+
+def _batch_status(durations, log_dir):
+    """The parent's view of the batch for its status line: every file's length and progress file (an earlier batch's
+    file is removed, or the line would read it as done before the child starts)."""
+    progress = {path: progress_path(log_dir, path) for path in durations}
+    for path in progress.values():
+        _drop_progress(path)
+    return run_status.Batch(durations, progress)
+
+
+def _drop_progress(path):
+    """Removes a stale progress file; one that is not there (or cannot go) is left to the child to overwrite."""
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:
+        return
+
+
+def progress_path(log_dir, video_path):
+    """Where a batch child publishes its file's progress for the parent's status line."""
+    return batch_log_path(log_dir, video_path, ".progress")
+
+
+def _admitted_child(video_path, need_gb, gate, log_dir, batch=None):
+    """One file through a child once its RAM need fits; returns the child's exit code (the file then counts as done)."""
     gate.acquire(need_gb)
     try:
         return _restore_in_child(video_path, log_dir)
     finally:
         gate.release(need_gb)
+        if batch is not None:
+            batch.finished.add(video_path)
 
 
 def _retry_alone(failed, log_dir):
@@ -237,8 +311,10 @@ def _restore_in_child(video_path, log_dir, alone=False):
     """
     log_path, name = batch_log_path(log_dir, video_path, ".retry" if alone else ""), one_line(video_path.name)
     started = time.time()
-    print(f"[Batch] {'retry' if alone else 'start'}  {name}")
+    _say(f"[Batch] {'retry' if alone else 'start'}  {name}")
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", batch_parent.PARENT_ENV: batch_parent.token()}
+    env[run_status.PROGRESS_ENV] = str(progress_path(log_dir, video_path))
+    _drop_progress(env[run_status.PROGRESS_ENV])
     if alone:
         env.pop(BATCH_CHILD_ENV, None)
     else:
@@ -253,7 +329,7 @@ def _restore_in_child(video_path, log_dir, alone=False):
             check=False,
         )
     state = "done  " if completed.returncode == 0 else f"FAILED ({completed.returncode})"
-    print(f"[Batch] {state} {name} in {time.time() - started:.0f} s (log: {log_path})")
+    _say(f"[Batch] {state} {name} in {time.time() - started:.0f} s (log: {log_path})")
     return completed.returncode
 
 
