@@ -481,6 +481,9 @@ environment only. A preset whose engine is not installed is skipped, a frozen
 build skips the presets with one line, and a preset that fails, in its
 preparation or its child, is left out with a WARNING. Each preset folder is
 stamped with its overrides, so enabling one keeps the group's engine renders.
+A group whose judged span (its padded scenes, `two_pass.preset_judged_seconds`)
+is under `two_pass_preset_min_s` (15 s, the judge's window, under which it
+reads nothing) renders no preset.
 
 Eight presets ship defined but off until the AI ear confirms them. Three are
 strong steps from the tuning history: `apl_v10`, the APL v10 loop's plateau

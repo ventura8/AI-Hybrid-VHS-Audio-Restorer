@@ -1182,6 +1182,10 @@ two_pass_ear_pick_min_s: 45.0
 # - cathar_alpha125: cathar_alpha 1.25, which brought back the removal the
 #   quantile print gave up, short of the final's 1.5.
 two_pass_candidates: []
+# A group renders its presets only when the span the ear judges it on (its
+# padded scenes) reaches this many seconds: the judge reads nothing under its
+# 15 s window, so a shorter group's preset renders could never win.
+two_pass_preset_min_s: 15.0
 two_pass_presets:
   apl_v10:
     engine: auto_pure_linear

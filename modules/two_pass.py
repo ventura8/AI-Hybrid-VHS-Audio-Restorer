@@ -521,7 +521,7 @@ def _decide_and_gate(mode, group, source, folder, rate, tape):
     if not _decide(mode, group, source, folder, rate, tape_engine):
         return False
     if incumbent is not None:
-        add_presets(group, source, folder)
+        add_presets(group, source, folder, rate)
         gate(group, source, folder, incumbent, rate)
     return True
 
@@ -540,16 +540,37 @@ def _preset_stamp(name, preset, strategy):
     return fingerprint(name, preset, strategy, config_digest())
 
 
-def add_presets(group, source, folder):
+def preset_judged_seconds(group, rate):
+    """The span the ear judges a group's renders on: its padded pieces (the group file), in seconds at `rate`.
+
+    The one place the preset length check reads, so a judge that joins a group with its cluster-mates can count the
+    cluster's total here.
+    """
+    return sum(hi - lo for lo, hi, _offset in group.pieces) / float(rate)
+
+
+def _presets_wanted(group, rate):
+    """Whether the group's presets can be rendered and judged: some enabled, an interpreter, a span the ear reads."""
+    if not cfg.TWO_PASS_CANDIDATES:
+        return False
+    if getattr(sys, "frozen", False):
+        log_msg("    [Two-pass] Setting presets need a Python interpreter; skipped in this build.")
+        return False
+    seconds = preset_judged_seconds(group, rate)
+    if seconds < cfg.TWO_PASS_PRESET_MIN_S:
+        log_msg(f"    [Two-pass] Presets skipped: the group's judged span ({seconds:.1f} s) is under {cfg.TWO_PASS_PRESET_MIN_S:g} s.")
+        return False
+    return True
+
+
+def add_presets(group, source, folder, rate):
     """Each enabled preset's render of the group, one child at a time, under the preset's name in `group.renders`.
 
     A preset whose engine cannot run here is skipped; one whose child fails is left out with a WARNING, so the gate
-    chooses among what rendered. `two_pass_candidates: []` runs nothing.
+    chooses among what rendered. `two_pass_candidates: []` runs nothing, and neither does a group the ear cannot
+    judge (`preset_judged_seconds` under `two_pass_preset_min_s`, the judge's 15 s window).
     """
-    if not cfg.TWO_PASS_CANDIDATES:
-        return
-    if getattr(sys, "frozen", False):
-        log_msg("    [Two-pass] Setting presets need a Python interpreter; skipped in this build.")
+    if not _presets_wanted(group, rate):
         return
     for name in cfg.TWO_PASS_CANDIDATES:
         preset = cfg.TWO_PASS_PRESETS[name]
