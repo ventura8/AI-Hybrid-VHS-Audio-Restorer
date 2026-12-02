@@ -111,7 +111,7 @@ READ_SITES = {
     "two_pass_search": ("TWO_PASS_SEARCH", {"two_pass.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"}),
     "two_pass_search_knobs": ("TWO_PASS_SEARCH_KNOBS", {"two_pass_stamps.py:<module>"}),
     # Read only by model_switch.py (SKIPPED), which turns it into presets while config.py normalises.
-    "two_pass_model_switch": ("TWO_PASS_MODEL_SWITCH", set()),
+    "two_pass_model_candidates": ("TWO_PASS_MODEL_CANDIDATES", set()),
 }
 
 # processing and cathar's mode run the post-cache stages; the two post-neural hiss stages import the

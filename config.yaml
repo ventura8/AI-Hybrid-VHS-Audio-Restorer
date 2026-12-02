@@ -1237,7 +1237,7 @@ neural_model_switch: ""
 # The models two-pass also renders per group, each as an auto_pure_linear
 # preset named model_<name> added to two_pass_candidates. [] renders none, so
 # every output keeps its bytes until the AI ear confirms one.
-two_pass_model_switch: []
+two_pass_model_candidates: []
 # DeepFilterNet3's attenuation limit in dB (1-60): the noisy spectrum is mixed
 # back so no frame ends more than this under its input, and the model never
 # outputs silence (a -10 dB SNR input lost at most 24.5 dB a frame). 24 until

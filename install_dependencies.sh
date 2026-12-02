@@ -340,6 +340,14 @@ for piper_attempt in 1 2 3; do
   fi
 done
 
+# Model-switch candidates (docs/configuration.md, "Model Switch Candidates"): checksum-pinned weights, and the
+# historical-music U-Net's isolated TensorFlow venv. Neither touches the main venv's onnxruntime-gpu.
+echo "Provisioning model-switch candidates..."
+"$VENV_PY" "$SCRIPT_DIR/scripts/download_extra_denoisers.py" ||
+  echo "WARNING: model-switch weights could not be fetched; the candidates fall back to the chain's model." >&2
+POETRY_VIRTUALENVS_CREATE=true POETRY_VIRTUALENVS_IN_PROJECT=true   "$VENV_PY" -m poetry --directory "$SCRIPT_DIR/tools/historical-denoise" install   --only main --no-root --no-interaction ||
+  echo "WARNING: historical-music runtime installation failed; that candidate falls back." >&2
+
 if [ ! -f "poetry.lock" ]; then
     echo "Generating poetry.lock..."
     "$VENV_PY" -m poetry lock --no-interaction

@@ -1521,7 +1521,7 @@ picked cathar for the speech group and APL for the choir.
 ## Model Switch Candidates (2026-12-02, off)
 
 `modules/model_switch.py` puts a candidate model in the neural stage's place
-(`neural_model_switch`) and two-pass presets for it (`two_pass_model_switch`):
+(`neural_model_switch`) and two-pass presets for it (`two_pass_model_candidates`):
 
 - `deepfilternet3`: `modules/dfn_denoise.py` runs the official ONNX export
   with a NumPy port of libDF (STFT, ERB and complex features, look-ahead,

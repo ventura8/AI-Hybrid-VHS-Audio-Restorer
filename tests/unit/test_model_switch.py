@@ -9,7 +9,7 @@ from modules import config, model_switch, processing, stage_cache
 def test_defaults_are_off():
     """Neither the switch nor a two-pass model is on, so every output keeps its bytes."""
     assert config.NEURAL_MODEL_SWITCH == ""
-    assert config.TWO_PASS_MODEL_SWITCH == []
+    assert config.TWO_PASS_MODEL_CANDIDATES == []
     assert config.DFN_ATTEN_LIM_DB == 24.0
     assert not any(name.startswith(model_switch.PRESET_PREFIX) for name in config.TWO_PASS_CANDIDATES)
 
@@ -32,7 +32,7 @@ def test_normalize_models():
 
 def test_normalize_adds_presets_and_candidates():
     """Each listed model becomes an APL preset with the switch set, and a candidate once."""
-    defaults = {"two_pass_model_switch": ["deepfilternet3"], "two_pass_presets": {}, "two_pass_candidates": ["model_deepfilternet3"]}
+    defaults = {"two_pass_model_candidates": ["deepfilternet3"], "two_pass_presets": {}, "two_pass_candidates": ["model_deepfilternet3"]}
     model_switch.normalize(defaults)
     assert defaults["two_pass_presets"]["model_deepfilternet3"] == {
         "engine": "auto_pure_linear",
@@ -44,7 +44,7 @@ def test_normalize_adds_presets_and_candidates():
 
 def test_normalize_without_a_preset_table():
     """No table, nothing added."""
-    defaults = {"two_pass_model_switch": ["deepfilternet3"], "two_pass_presets": None}
+    defaults = {"two_pass_model_candidates": ["deepfilternet3"], "two_pass_presets": None}
     model_switch.normalize(defaults)
     assert "two_pass_candidates" not in defaults
 
@@ -52,7 +52,7 @@ def test_normalize_without_a_preset_table():
 def test_config_applies_the_switch():
     """A user config listing a model gets its preset through the real loader."""
     defaults, _ = config.load_config()
-    config._apply_user_config(defaults, {"two_pass_model_switch": ["historical_music"], "neural_model_switch": "bogus"})
+    config._apply_user_config(defaults, {"two_pass_model_candidates": ["historical_music"], "neural_model_switch": "bogus"})
     assert "model_historical_music" in defaults["two_pass_candidates"]
     assert defaults["neural_model_switch"] == ""
 

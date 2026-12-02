@@ -2951,10 +2951,13 @@ off: no output changes until the AI ear confirms one per region.
   `deepfilternet3` or `historical_music`. A model that is not provisioned,
   or fails, falls back to the chain's own; the stage cache stays out of a
   switched render (its weights are outside the model store).
-- `two_pass_model_switch` (default `[]`): the models two-pass also renders
+- `two_pass_model_candidates` (default `[]`): the models two-pass also renders
   per group, each as an `auto_pure_linear` preset named `model_<name>`
   (its overlay sets the switch) added to `two_pass_candidates`, where the
-  incumbent gate weighs it like any preset.
+  incumbent gate weighs it like any preset. Distinct from
+  `two_pass_model_switch`, feat/region-switch's per-region switch: when the
+  two branches merge, region-switch reads this list
+  (`config.TWO_PASS_MODEL_CANDIDATES`) for its candidate models.
 - `dfn_atten_lim_db` (default 24.0, 1-60): DeepFilterNet3's attenuation
   limit, the noisy spectrum mixed back at 10^(-limit/20). The ear picks the
   value; it is never off.

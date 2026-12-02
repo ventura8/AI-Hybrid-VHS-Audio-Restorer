@@ -1280,11 +1280,11 @@ def load_config():
         # The strength search's knobs and grids per engine (modules/two_pass_search.py), cheap knobs first.
         "two_pass_search_knobs": _two_pass_search.default_knobs(),
         # The neural model switch (modules/model_switch.py): "" runs the chain's own model; "deepfilternet3" or
-        # "historical_music" runs that model in its place. two_pass_model_switch lists the models two-pass also
+        # "historical_music" runs that model in its place. two_pass_model_candidates lists the models two-pass also
         # renders per group as `model_<name>` presets. Both off, so every output keeps its bytes until the ear
         # confirms one.
         "neural_model_switch": "",
-        "two_pass_model_switch": [],
+        "two_pass_model_candidates": [],
     }
     defaults.update(_typed_config_defaults())
     config_path = _find_config_path()
@@ -1563,7 +1563,7 @@ TWO_PASS_JUDGE_OWN_SPAN = bool(CONFIG.get("two_pass_judge_own_span", False))
 TWO_PASS_ENGINE_CANDIDATE = bool(CONFIG.get("two_pass_engine_candidate", True))
 TWO_PASS_CANDIDATES = list(CONFIG.get("two_pass_candidates") or [])
 NEURAL_MODEL_SWITCH = str(CONFIG.get("neural_model_switch") or "")
-TWO_PASS_MODEL_SWITCH = list(CONFIG.get("two_pass_model_switch") or [])
+TWO_PASS_MODEL_CANDIDATES = list(CONFIG.get("two_pass_model_candidates") or [])
 DFN_ATTEN_LIM_DB = float(CONFIG.get("dfn_atten_lim_db", 24.0))
 # Speed only, the output byte for byte (docs/configuration.md, "Model cache" and "Concurrent cathar renders"):
 # keep the audio-separator model loaded between the renders of one file (modules/separator_cache.py), and render

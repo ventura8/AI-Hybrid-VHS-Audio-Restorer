@@ -57,7 +57,7 @@ alignment:
   77 dB, `dfn_atten_lim_db` 24 so it never outputs silence) or the Moliner &
   Valimaki historical-music U-Net (`tools/historical-denoise/` TensorFlow
   venv, CPU, `modules/historical_music_denoise.py`) in place of the neural
-  stage; `two_pass_model_switch` adds each as a `model_<name>` preset. Both
+  stage; `two_pass_model_candidates` adds each as a `model_<name>` preset. Both
   wait for the ear (`docs/configuration.md`, "Model Switch Candidates").
 - **Lossless Mastering & Container Remux**: 32-bit float PCM (`pcm_f32le`)
   intermediates end-to-end, two-pass loudness normalization (ffmpeg

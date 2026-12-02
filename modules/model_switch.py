@@ -7,7 +7,7 @@ default, changes nothing. The switch reaches the modes whose neural stage that i
 (`auto_pure_linear`, `denoise_only`); a model that is not provisioned or fails falls back to
 the chain's own.
 
-`two_pass_model_switch` lists the switch's models two-pass also renders for each group: each
+`two_pass_model_candidates` lists the switch's models two-pass also renders for each group: each
 becomes an `auto_pure_linear` preset named `model_<name>` (`neural_model_switch` set in its
 overlay) and joins `two_pass_candidates`, where the incumbent gate weighs it like any preset.
 `[]`, the default, adds none, so every output keeps its bytes until the AI ear confirms one.
@@ -17,7 +17,7 @@ from collections.abc import Mapping
 
 DFN3, HISTORICAL = "deepfilternet3", "historical_music"
 CHOICES = (DFN3, HISTORICAL)
-SWITCH_KEY, PRESETS_KEY, LIST_KEY = "neural_model_switch", "two_pass_model_switch", "two_pass_candidates"
+SWITCH_KEY, PRESETS_KEY, LIST_KEY = "neural_model_switch", "two_pass_model_candidates", "two_pass_candidates"
 PRESET_PREFIX = "model_"
 
 
