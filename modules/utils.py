@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Set
 
-from modules import log_context, process_owner, process_watchdog, run_status
+from modules import log_context, oom_report, process_owner, process_watchdog, run_status
 
 try:
     import soundfile as sf
@@ -986,11 +986,7 @@ def check_dependencies(process_mode=None):
         if command is None:
             missing.append(name)
             return
-        try:
-            result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=10)
-            if result.returncode != 0:
-                missing.append(name)
-        except (OSError, subprocess.SubprocessError):
+        if not oom_report.probe_succeeds(name, command, log_msg):
             missing.append(name)
 
     # FFmpeg and FFprobe are universally required across all modes

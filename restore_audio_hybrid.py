@@ -107,6 +107,22 @@ def select_ear_listener(environ=None):
     environ["AI_RESTORE_LISTENER"] = EAR_LISTENER
 
 
+def _dependency_failure():
+    """None when every dependency loads; else the exit status.
+
+    A dependency that failed to load for lack of memory is not a broken install
+    (`modules/oom_report.py`): it fails the run, so a batch restores the file again alone.
+    """
+    try:
+        if check_dependencies():
+            return None
+    except MemoryError:
+        print("\n[Init] Critical Error: Out of memory while loading dependencies (they are installed).")
+        return EXIT_TASKS_FAILED
+    print("\n[Init] Critical Error: Dependencies Missing.")
+    return EXIT_NOTHING_RAN
+
+
 def _run_restoration():
     # A batch child stops with its parent (modules/batch_parent.py); a run started by hand watches nothing.
     batch_parent.start_watchdog()
@@ -114,9 +130,9 @@ def _run_restoration():
     # 1. Initialization Sequence
     _, gpu_name = run_init_sequence()
 
-    if not check_dependencies():
-        print("\n[Init] Critical Error: Dependencies Missing.")
-        return EXIT_NOTHING_RAN
+    dependency_failure = _dependency_failure()
+    if dependency_failure is not None:
+        return dependency_failure
 
     # 2. Show Banner
     # We retrieve names again or pass them. _show_banner gets them internally

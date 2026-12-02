@@ -2974,6 +2974,16 @@ copies of the tape, without the models), not a measurement. On a 3-hour tape
 (2026-11-29, beside a 1 h 16 min one) the job committed 20.7 GB at most,
 under the model's 32.9 GB.
 
+Out of memory is reported as out of memory (`modules/oom_report.py`). A
+dependency probe whose import fails on an allocation (`MemoryError`, Windows
+error 1455 "paging file is too small", "DefaultCPUAllocator: not enough
+memory", "Unable to allocate") no longer reads "Missing: Audio-Separator":
+the run logs that the machine ran out of memory and exits 1, so a batch
+restores the file again alone. A separator model whose load fails on an
+allocation anywhere in its cause chain is never purged: the log says the
+model file is fine and must not be deleted, whatever audio-separator says
+about a corrupt or incomplete file, and the load raises `MemoryError`.
+
 Since v1.4.5 a batch child also stops when its parent is gone. The parent
 hands each child its process id and start (`AI_RESTORE_BATCH_PARENT`, so a
 reused id never passes for it), and the child checks every 5 s from a

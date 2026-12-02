@@ -1329,7 +1329,10 @@ audio alignment, or FFmpeg multiplexing.
   `reraise_unrecoverable(exc)` first. A batch child watches its parent
   (`modules/batch_parent.py`, PID plus a clock-stable start) and exits 3 once it
   is gone. Measured on a 3 h tape (2026-11-29): 20.7 GB of host commit at most,
-  under the model's 32.9 GB.
+  under the model's 32.9 GB. An allocation failure in a dependency probe or a
+  separator model load is reported as out of memory and raised as
+  `MemoryError` (`modules/oom_report.py`), never as a missing dependency or a
+  corrupt model to delete.
 
 ## Two-Pass Restoration (v1.5.0)
 
