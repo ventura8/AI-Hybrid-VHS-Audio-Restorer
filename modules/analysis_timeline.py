@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import wow_warp
 from .vhs_analysis import ROUTES
 
 FILE_NAME = "timeline.json"
@@ -39,6 +40,7 @@ class Timeline:
     centres: np.ndarray
     cuts: np.ndarray
     pieces: list
+    warp: wow_warp.Warp = None
 
     @property
     def count(self):
@@ -55,7 +57,7 @@ class Timeline:
         last_lo, last_hi, last_offset = self.pieces[-1]
         beyond = position >= last_offset + last_hi - last_lo
         out[beyond] = last_hi - 1
-        return out
+        return out if self.warp is None else self.warp.inverse(out, self.rate)
 
     def rows_at(self, seconds):
         """The pass 1 row of each render time (seconds, an array)."""
@@ -82,15 +84,18 @@ class Timeline:
         return np.asarray(ROUTES)[np.clip(self.rows["route"].astype(int), 0, len(ROUTES) - 1)]
 
 
-def write(folder, work_dir, pieces):
+def write(folder, work_dir, pieces, warp=None):
     """Writes `folder/timeline.json` for a render of `pieces` (`(lo, hi, offset)` tape samples at pass 1's rate), pass
-    1's files in `work_dir`."""
+    1's files in `work_dir`; `warp`, the wow correction's time maps (`modules/wow_warp.py`) when the render reads the
+    corrected tape, carries its samples back to the raw tape pass 1 read."""
     work_dir = Path(work_dir)
     document = {
         "analysis": str(work_dir / "vhs_analysis.npz"),
         "segments": str(work_dir / "vhs_segments.json"),
         "pieces": [[int(value) for value in piece] for piece in pieces],
     }
+    if warp is not None:
+        document["warp"] = str(warp)
     path = Path(folder) / FILE_NAME
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(document), encoding="utf-8")
@@ -121,7 +126,12 @@ def _read(document):
         rate, hop, _channels = (int(value) for value in np.asarray(data["meta"]).tolist())
         centres = np.asarray(data["centres"])
     pieces = [tuple(piece) for piece in document["pieces"]]
-    return Timeline(rate, hop, rows, centres, _scene_starts(document["segments"], rate), pieces)
+    return Timeline(rate, hop, rows, centres, _scene_starts(document["segments"], rate), pieces, _warp(document))
+
+
+def _warp(document):
+    """The wow correction's time maps the document names (`write`'s `warp`), or None."""
+    return wow_warp.load_warp(Path(document["warp"]).parent) if document.get("warp") else None
 
 
 def load(path):

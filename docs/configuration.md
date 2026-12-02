@@ -636,6 +636,14 @@ whine the deck recorded onto the tape, before any scan or render reads it:
   coefficients interpolated). Each scene keeps its sample count, so the A/V
   sync holds; the scans, the renders and the sync reference all read the
   corrected source.
+- **Pass 1's positions.** The defect map and the analysis rows count the raw
+  tape's samples, and the warp moves a scene's samples by up to tens of ms.
+  Each corrected scene's time map is saved as its knots in
+  `two_pass/wow_warp.npz` (`modules/wow_warp.py`): a group's defect map
+  carries every event forward through it, so a repair lands on the click in
+  the corrected tape, and `timeline.json` names it, so a render's time reads
+  the row of the raw sample it came from. Both use the resampler's own map. A
+  scene the tracker fails on is copied unchanged with a WARNING.
 - **Failure.** `two_pass/original_wow.wav` is written to a partial and
   published with `os.replace`. Should the correction fail, the tape goes on
   uncorrected with a WARNING; an out-of-memory error in a batch child or a

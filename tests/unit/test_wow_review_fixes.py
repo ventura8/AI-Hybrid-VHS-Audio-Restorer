@@ -132,3 +132,101 @@ def test_the_streamed_welch_matches_scipy(monkeypatch):
     assert (
         wow_spectra.streamed_welch(samples[:100], RATE, 64)[1].shape == welch(samples[:100].astype(np.float64), RATE, nperseg=64)[1].shape
     )
+
+
+def _wow_knots(length, depth=0.004, hz=0.5):
+    """Knots of a 0.4 % wow at 0.5 Hz over `length` samples (decimation 32)."""
+    speed = 1.0 + depth * np.sin(2.0 * np.pi * hz * np.arange(length // 32 + 2) * 32 / RATE)
+    return wow_correct.knots(speed / speed.mean(), 32, length)
+
+
+def _click_tape(tmp_path, length, click):
+    times = np.arange(length) / RATE
+    tape = 0.2 * np.sin(2.0 * np.pi * 300.0 * times)
+    tape[slice(click, click + 4)] += 0.8
+    source = tmp_path / "raw.wav"
+    sf.write(str(source), np.stack([tape, tape], axis=1).astype(np.float32), RATE, subtype="FLOAT")
+    return source
+
+
+def test_a_click_survives_the_warp_and_is_repaired_on_target(monkeypatch, tmp_path):
+    """The defect map counts raw-tape samples; carried through the saved warp it lands on the click in the corrected
+    tape, which event repair then removes. Read raw, the refill lands beside the click and the click stays."""
+    from modules import event_repair, wow_warp
+
+    length, click = RATE * 4, RATE + 1234
+    source = _click_tape(tmp_path, length, click)
+    monkeypatch.setattr(wow_correct, "warp_knots", lambda mono, _rate, _number: _wow_knots(len(mono)))
+    corrected = wow_correct.correct_file(source, tmp_path / "original_wow.wav", [(0, length)])
+    audio = sf.read(str(corrected), dtype="float32", always_2d=True)[0]
+    raw_map = {"version": 2, "sample_rate": RATE, "events": [{"type": "click", "start": click, "end": click + 4, "channel": None}]}
+    warped = wow_warp.warp_map(raw_map, wow_warp.load_warp(tmp_path))
+    moved = warped["events"][0]
+    assert abs(moved["start"] - click) > 20
+    peak = int(np.argmax(np.abs(np.diff(audio[slice(click - 400, click + 400), 0])))) + click - 400
+    assert moved["start"] - 3 <= peak <= moved["end"] + 3
+    on_target, _count = event_repair.repair_array(audio, RATE, warped)
+    beside, _count = event_repair.repair_array(audio, RATE, raw_map)
+    window = slice(moved["start"] - 8, moved["end"] + 8)
+    assert np.max(np.abs(on_target[window, 0])) < 0.25
+    assert np.max(np.abs(beside[window, 0])) > 0.5
+
+
+def test_the_warp_maps_both_ways_and_leaves_unwarped_samples(tmp_path):
+    from modules import wow_warp
+
+    times, material = _wow_knots(RATE)
+    wow_warp.save_warp(tmp_path / wow_warp.WARP_NAME, [(RATE, 2 * RATE, times, material)], RATE)
+    warp = wow_warp.load_warp(tmp_path)
+    raw = np.array([10.0, RATE + 5000.0, RATE + 30000.0, 3 * RATE])
+    forward = warp.forward(raw)
+    assert forward[0] == 10.0
+    assert forward[-1] == 3 * RATE
+    np.testing.assert_allclose(warp.inverse(forward), raw, atol=1e-6)
+    np.testing.assert_allclose(warp.forward(raw / 2, RATE // 2), forward / 2, atol=1e-6)
+
+
+def test_no_corrected_scene_leaves_no_warp_and_moves_nothing(tmp_path):
+    from modules import wow_warp
+
+    times, material = _wow_knots(RATE)
+    wow_warp.save_warp(tmp_path / wow_warp.WARP_NAME, [(RATE, 2 * RATE, times, material)], RATE)
+    warp = wow_warp.load_warp(tmp_path)
+    assert wow_warp.save_warp(tmp_path / wow_warp.WARP_NAME, [], RATE) is None
+    assert wow_warp.load_warp(tmp_path) is None
+    assert wow_warp.warp_map({"events": []}, None) == {"events": []}
+    assert wow_warp.warp_map({"sample_rate": RATE, "events": ["junk"]}, warp)["events"] == ["junk"]
+
+
+def test_the_timeline_reads_the_row_of_the_raw_sample(monkeypatch, tmp_path):
+    """A render of the corrected tape asks for the analysis row pass 1 read at the raw sample its time came from."""
+    import json
+
+    from modules import analysis_timeline, two_pass_maps, wow_warp
+
+    times, material = _wow_knots(RATE * 4)
+    folder = tmp_path / "two_pass"
+    folder.mkdir()
+    wow_warp.save_warp(folder / wow_warp.WARP_NAME, [(0, RATE * 4, times, material)], RATE)
+    monkeypatch.setattr(two_pass_maps.cfg, "TWO_PASS_TRACKED_PRINT", True)
+    monkeypatch.setattr(two_pass_maps.cfg, "TWO_PASS_WOW_CORRECT", True)
+    two_pass_maps.write_timeline(folder, folder / "render", [(0, RATE * 4, 0)])
+    document = json.loads((folder / "render" / "timeline.json").read_text(encoding="utf-8"))
+    assert document["warp"] == str(folder / wow_warp.WARP_NAME)
+    pieces = [(0, RATE * 4, 0)]
+    plain = analysis_timeline.Timeline(RATE, 4800, {"level_db": np.zeros(40)}, None, None, pieces)
+    warped = analysis_timeline.Timeline(RATE, 4800, {"level_db": np.zeros(40)}, None, None, pieces, wow_warp.load_warp(folder))
+    seconds = np.array([1.0])
+    expected = wow_warp.load_warp(folder).inverse(plain.tape_samples(seconds))
+    np.testing.assert_allclose(warped.tape_samples(seconds), expected)
+    assert abs(expected[0] - plain.tape_samples(seconds)[0]) > 20
+    monkeypatch.setattr(two_pass_maps.cfg, "TWO_PASS_WOW_CORRECT", False)
+    assert two_pass_maps.tape_warp(folder) is None
+
+
+def test_a_scene_the_tracker_fails_on_is_copied_unchanged(monkeypatch, tmp_path):
+    source = _click_tape(tmp_path, RATE, RATE // 2)
+    monkeypatch.setattr(wow_correct, "warp_knots", _boom)
+    out = wow_correct.correct_file(source, tmp_path / "out.wav", [(0, RATE)])
+    np.testing.assert_array_equal(sf.read(str(out))[0], sf.read(str(source))[0])
+    assert not (tmp_path / "wow_warp.npz").exists()

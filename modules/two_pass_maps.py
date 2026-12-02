@@ -13,7 +13,7 @@ from pathlib import Path
 import soundfile as sf
 
 from . import config as cfg
-from . import defect_map, event_repair
+from . import defect_map, event_repair, wow_warp
 from .analysis_timeline import write as write_analysis_timeline
 
 
@@ -43,7 +43,14 @@ def group_defect_map(folder, original, group, timing):
         lo, hi = pad_bounds(scene, pad, frames)
         pieces.append((lo, hi, offset))
         offset += hi - lo
-    return event_repair.group_map(Path(folder).parent / event_repair.DEFECT_MAP_NAME, pieces, rate, kinds)
+    tape_map = event_repair.load_map(Path(folder).parent / event_repair.DEFECT_MAP_NAME)
+    return event_repair.group_map(wow_warp.warp_map(tape_map, tape_warp(folder)), pieces, rate, kinds)
+
+
+def tape_warp(folder):
+    """The wow correction's time maps (`modules/wow_warp.py`) with `two_pass_wow_correct` on, else None: pass 1 read
+    the raw tape, and the renders read the corrected one."""
+    return wow_warp.load_warp(folder) if cfg.TWO_PASS_WOW_CORRECT else None
 
 
 def map_kinds():
@@ -63,4 +70,5 @@ def write_timeline(folder, render_dir, pieces):
     (`(lo, hi, offset)` tape samples) into `render_dir` (`modules/analysis_timeline.py`); `folder` is the two-pass
     folder, whose parent holds pass 1's files. Off, nothing is written and every render keeps its bytes."""
     if cfg.TWO_PASS_TRACKED_PRINT or cfg.TWO_PASS_CONTROL_CURVES:
-        write_analysis_timeline(render_dir, Path(folder).parent, pieces)
+        warp = Path(folder) / wow_warp.WARP_NAME if tape_warp(folder) is not None else None
+        write_analysis_timeline(render_dir, Path(folder).parent, pieces, warp)

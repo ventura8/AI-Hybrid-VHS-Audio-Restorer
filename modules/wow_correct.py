@@ -46,6 +46,7 @@ from . import memory_guard
 from .hygiene import atomic_target
 from .utils import log_msg
 from .wow_spectra import streamed_welch
+from .wow_warp import WARP_NAME, save_warp
 
 # PAL 15625 Hz; NTSC 15734.26 Hz (VERIFIED.md, confirmed against the broadcast standards).
 LINE_RATES_HZ = (15625.0, 15734.26)
@@ -102,21 +103,27 @@ def apply(original_wav, work_dir, segmentation):
         return correct_file(original_wav, folder / "original_wow.wav", bounds)
     except Exception as exc:
         memory_guard.reraise_unrecoverable(exc, (original_wav,))
+        (folder / WARP_NAME).unlink(missing_ok=True)
         log_msg(f"    [Wow] WARNING: wow correction failed ({exc}); every scene left as it is.", level="WARNING")
         return original_wav
 
 
 def correct_file(source, target, bounds):
     """`source` written to `target` with each `(start, stop)` span (samples) corrected on its own; the rest copied
-    blockwise. The file is written to a partial and published with `os.replace` (`hygiene.atomic_target`)."""
+    blockwise. The file is written to a partial and published with `os.replace` (`hygiene.atomic_target`); the
+    corrected scenes' time maps are saved beside it (`wow_warp.WARP_NAME`), so pass 1's positions follow the warp."""
+    warps = []
     with sf.SoundFile(str(source)) as reader, atomic_target(target) as partial:
         with sf.SoundFile(str(partial), "w", reader.samplerate, reader.channels, "FLOAT", format="WAV") as writer:
             position = 0
             for index, (start, stop) in enumerate(sorted(bounds)):
                 _copy(reader, writer, position, start)
-                correct_span(reader, writer, (start, stop), index + 1)
+                found = correct_span(reader, writer, (start, stop), index + 1)
+                warps += [] if found is None else [(start, stop, *found)]
                 position = max(position, stop)
             _copy(reader, writer, position, reader.frames)
+        rate = reader.samplerate
+    save_warp(Path(target).parent / WARP_NAME, warps, rate)
     return Path(target)
 
 
@@ -151,7 +158,7 @@ def correct_span(reader, writer, span, number):
     Only the scene's float32 mono is held whole (the tracker reads all of it); the warp is read and written in chunks
     of `CHUNK` output samples, each from its own context."""
     start, stop = span
-    found = warp_knots(scene_mono(reader, start, stop), reader.samplerate, number)
+    found = _scene_knots(reader, span, number)
     if found is None:
         _copy(reader, writer, start, stop)
         return None
@@ -160,6 +167,16 @@ def correct_span(reader, writer, span, number):
         positions = np.interp(np.arange(lo, min(lo + CHUNK, stop - start), dtype=np.float64), material, times)
         writer.write(_resample_at(lambda first, count: _read(reader, start + first, count), positions).astype(np.float32))
     return found
+
+
+def _scene_knots(reader, span, number):
+    """The scene's `warp_knots`, or None (the scene copied unchanged) when tracking it fails, with a WARNING."""
+    try:
+        return warp_knots(scene_mono(reader, *span), reader.samplerate, number)
+    except Exception as exc:
+        memory_guard.reraise_unrecoverable(exc)
+        log_msg(f"    [Wow] WARNING: scene {number} could not be tracked ({exc}); left as it is.", level="WARNING")
+        return None
 
 
 def warp_positions(mono, rate, number=1):
