@@ -44,8 +44,8 @@ from scipy.signal import butter, resample_poly, sosfiltfilt
 from . import config as cfg
 from . import memory_guard
 from .hygiene import atomic_target
-from .lean_spectra import welch
 from .utils import log_msg
+from .wow_spectra import streamed_welch
 
 # PAL 15625 Hz; NTSC 15734.26 Hz (VERIFIED.md, confirmed against the broadcast standards).
 LINE_RATES_HZ = (15625.0, 15734.26)
@@ -84,6 +84,8 @@ KAISER_BETA = 8.6
 CUTOFF = 0.97
 CHUNK = 1 << 14
 DECIMATE_CHUNK = 1 << 20
+# Frames copied or mixed to mono per block: a scene is never held whole in stereo.
+COPY_BLOCK = 1 << 20
 
 
 def apply(original_wav, work_dir, segmentation):
@@ -105,16 +107,16 @@ def apply(original_wav, work_dir, segmentation):
 
 
 def correct_file(source, target, bounds):
-    """`source` written to `target` with each `(start, stop)` span (samples) corrected on its own; the rest copied.
-    The file is written to a partial and published with `os.replace` (`hygiene.atomic_target`)."""
+    """`source` written to `target` with each `(start, stop)` span (samples) corrected on its own; the rest copied
+    blockwise. The file is written to a partial and published with `os.replace` (`hygiene.atomic_target`)."""
     with sf.SoundFile(str(source)) as reader, atomic_target(target) as partial:
         with sf.SoundFile(str(partial), "w", reader.samplerate, reader.channels, "FLOAT", format="WAV") as writer:
             position = 0
             for index, (start, stop) in enumerate(sorted(bounds)):
-                writer.write(_read(reader, position, start - position))
-                writer.write(correct_span(reader, start, stop, index + 1))
+                _copy(reader, writer, position, start)
+                correct_span(reader, writer, (start, stop), index + 1)
                 position = max(position, stop)
-            writer.write(_read(reader, position, reader.frames - position))
+            _copy(reader, writer, position, reader.frames)
     return Path(target)
 
 
@@ -127,19 +129,47 @@ def _read(reader, first, count):
     return np.pad(data, ((before, count - before - len(data)), (0, 0)))
 
 
-def correct_span(reader, start, stop, number):
-    """Scene `number`'s `[start, stop)` corrected, or as read when its whine is refused; the length is kept."""
-    margin = TAPS // 2
-    context = _read(reader, start - margin, stop - start + 2 * margin)
-    audio = context[margin:-margin]
-    positions = warp_positions(audio.mean(axis=1), reader.samplerate, number)
-    if positions is None:
-        return audio
-    return variable_resample(context, positions + margin).astype(np.float32)
+def _copy(reader, writer, first, last):
+    """Frames `[first, last)` copied from `reader` to `writer` in blocks of `COPY_BLOCK`."""
+    for lo in range(first, last, COPY_BLOCK):
+        writer.write(_read(reader, lo, min(COPY_BLOCK, last - lo)))
+
+
+def scene_mono(reader, start, stop):
+    """The scene's mono mix (float32, each frame's channel mean, as `audio.mean(axis=1)` gives it), read in blocks."""
+    mono = np.empty(max(0, stop - start), dtype=np.float32)
+    for lo in range(0, len(mono), COPY_BLOCK):
+        count = min(COPY_BLOCK, len(mono) - lo)
+        mono[slice(lo, lo + count)] = _read(reader, start + lo, count).mean(axis=1)
+    return mono
+
+
+def correct_span(reader, writer, span, number):
+    """Scene `number`'s `[start, stop)` written corrected, or copied as read when its whine is refused; the length is
+    kept. Returns the scene's time map as knots (`knots`), or None when copied.
+
+    Only the scene's float32 mono is held whole (the tracker reads all of it); the warp is read and written in chunks
+    of `CHUNK` output samples, each from its own context."""
+    start, stop = span
+    found = warp_knots(scene_mono(reader, start, stop), reader.samplerate, number)
+    if found is None:
+        _copy(reader, writer, start, stop)
+        return None
+    times, material = found
+    for lo in range(0, stop - start, CHUNK):
+        positions = np.interp(np.arange(lo, min(lo + CHUNK, stop - start), dtype=np.float64), material, times)
+        writer.write(_resample_at(lambda first, count: _read(reader, start + first, count), positions).astype(np.float32))
+    return found
 
 
 def warp_positions(mono, rate, number=1):
     """The input position of each output sample, or None when the scene has no valid whine."""
+    found = warp_knots(mono, rate, number)
+    return None if found is None else np.interp(np.arange(len(mono), dtype=np.float64), found[1], found[0])
+
+
+def warp_knots(mono, rate, number=1):
+    """The scene's time map as knots `(input times, output times)` (`knots`), or None without a valid whine."""
     track = track_whine(mono, rate)
     if track is None:
         log_msg(f"    [Wow] Scene {number}: no line whine to track; left as it is.")
@@ -151,7 +181,7 @@ def warp_positions(mono, rate, number=1):
     log_msg(
         f"    [Wow] Scene {number}: corrected against the whine at {track.centre_hz:.1f} Hz, speed deviation {track.wow * 100:.3f} % RMS."
     )
-    return time_map(track.speed, track.decimation, len(mono))
+    return knots(track.speed, track.decimation, len(mono))
 
 
 class Track:
@@ -191,7 +221,7 @@ def track_whine(mono, rate):
 
 def whine_centre(mono, rate):
     """The whine's centre of gravity near a line rate, or None when no line stands out."""
-    freqs, psd = welch(np.asarray(mono, dtype=np.float64), rate, DETECT_NPERSEG)
+    freqs, psd = streamed_welch(mono, rate, DETECT_NPERSEG)
     band = (freqs >= min(LINE_RATES_HZ) * (1.0 - SEARCH_SHARE)) & (freqs <= max(LINE_RATES_HZ) * (1.0 + SEARCH_SHARE))
     if not np.any(band):
         return None
@@ -224,18 +254,25 @@ def _decimate_chunk(mono, rate, centre, decimation, first):
 
 def pll(baseband, rate):
     """The whine's phase per sample: a third-order PLL's NCO phase plus its discriminator's error. The loop unwraps;
-    the estimate keeps the flutter the loop lags behind (0.84 rad RMS of error at 0.1 % and 10 Hz)."""
-    count = len(baseband)
+    the estimate keeps the flutter the loop lags behind (0.84 rad RMS of error at 0.1 % and 10 Hz).
+
+    Each step needs the last step's phase through a non-linear discriminator, so the loop cannot be vectorised
+    exactly; it runs as one inlined scalar loop doing `_discriminate` and `_advance`'s arithmetic in their order (the
+    same output, bit for bit, without two calls and a list per sample)."""
     w0 = LOOP_BANDWIDTH_HZ / LOOP_BN_PER_W0
-    gains = (LOOP_B3 * w0, LOOP_A3 * w0 * w0, w0**3)
-    state = [float(np.angle(baseband[0])) if count else 0.0, _initial_frequency(baseband, rate), 0.0]
-    estimate = np.empty(count)
-    period = 1.0 / rate
-    for index, (real, imag) in enumerate(zip(baseband.real.tolist(), baseband.imag.tolist())):
-        error = _discriminate(real, imag, state[0])
-        estimate[index] = state[0] + error
-        _advance(state, error, gains, period)
-    return estimate
+    proportional, integral, double = LOOP_B3 * w0, LOOP_A3 * w0 * w0, w0**3
+    phase = float(np.angle(baseband[0])) if len(baseband) else 0.0
+    frequency, slope, period = _initial_frequency(baseband, rate), 0.0, 1.0 / rate
+    estimate = []
+    cos, sin, atan2 = math.cos, math.sin, math.atan2
+    for real, imag in zip(baseband.real.tolist(), baseband.imag.tolist()):
+        c, s = cos(phase), sin(phase)
+        error = atan2(imag * c - real * s, real * c + imag * s)
+        estimate.append(phase + error)
+        slope += double * error * period
+        frequency += (integral * error + slope) * period
+        phase += (frequency + proportional * error) * period
+    return np.asarray(estimate, dtype=np.float64)
 
 
 def _discriminate(real, imag, phase):
@@ -313,12 +350,19 @@ def local_median(freq_hz, locked, rate):
     return np.repeat(medians, block)[: len(freq_hz)]
 
 
-def time_map(speed, decimation, length):
-    """The input position of each of `length` output samples: the speed integrated, scaled so the map ends at
-    `length` (the scene keeps its length) and inverted."""
+def knots(speed, decimation, length):
+    """`(times, material)`: input times at the decimated rate and the output time each maps to, the speed integrated
+    and scaled so the map ends at `length` (the scene keeps its length). An input time `t` plays at
+    `interp(t, times, material)`; output sample `n` reads input `interp(n, material, times)`."""
     times = np.arange(len(speed) + 1, dtype=np.float64) * decimation
     material = np.concatenate([[0.0], np.cumsum(speed) * decimation])
     material *= length / float(np.interp(length, times, material))
+    return times, material
+
+
+def time_map(speed, decimation, length):
+    """The input position of each of `length` output samples: the `knots` map inverted."""
+    times, material = knots(speed, decimation, length)
     return np.interp(np.arange(length, dtype=np.float64), material, times)
 
 
@@ -403,11 +447,30 @@ def _split(indices):
 
 
 def variable_resample(context, positions):
-    """`context` (frames x channels) read at the fractional `positions` with a Kaiser-windowed sinc of `TAPS` taps."""
+    """`context` (frames x channels) read at the fractional `positions` with a Kaiser-windowed sinc of `TAPS` taps,
+    zero outside it; chunk by chunk, so only a chunk's own context is held in float64."""
+    context = np.asarray(context)
+    return _resample_at(lambda first, count: _slice_padded(context, first, count), positions, context.shape[1])
+
+
+def _slice_padded(array, first, count):
+    """`array[first:first + count]`, zero-padded outside it."""
+    lo, hi = min(max(0, first), len(array)), min(max(0, first + count), len(array))
+    before = min(count, lo - first)
+    return np.pad(array[lo:hi], ((before, count - before - (hi - lo)), (0, 0)))
+
+
+def _resample_at(fetch, positions, channels=None):
+    """The sinc read at `positions`; `fetch(first, count)` returns frames `[first, first + count)` zero-padded. A chunk
+    is shifted by a whole number of samples, which keeps its fractional phases, and so its output, exact."""
     table = _sinc_table()
-    padded = np.pad(np.asarray(context, dtype=np.float64), ((TAPS, TAPS), (0, 0)))
-    parts = [_resample_chunk(padded, positions[i:][:CHUNK], table) for i in range(0, len(positions), CHUNK)]
-    return np.concatenate(parts) if parts else np.zeros((0, padded.shape[1]))
+    parts = []
+    for i in range(0, len(positions), CHUNK):
+        chunk = positions[i:][:CHUNK]
+        base = int(np.floor(chunk[0]))
+        local = fetch(base - TAPS, int(np.floor(chunk[-1])) - base + 2 * TAPS + 1).astype(np.float64)
+        parts.append(_resample_chunk(local, chunk - base, table))
+    return np.concatenate(parts) if parts else np.zeros((0, channels or 1))
 
 
 def _resample_chunk(padded, positions, table):

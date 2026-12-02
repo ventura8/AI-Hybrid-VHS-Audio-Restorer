@@ -647,7 +647,14 @@ flutter at 10 Hz) the tone's drift fell from 0.224 % to 0.013 % RMS, 17x. The
 tracker's values (+-200 Hz, ~1.5 kHz, the 30 Hz loop, the 6 dB lock) are
 UNVERIFIABLE: a design proposal the fact-check found no source for, as is the
 advice against linear interpolation; they stand on the synthetic test alone.
-The warp runs at about 3 s per minute of mono audio on CPU. Off keeps every
+The warp runs at about 3 s per minute of mono audio on CPU. Memory is bounded
+by the scene's float32 mono mix (the tracker reads all of it: about 0.7 GB per
+hour at 48 kHz): the scene is copied, mixed and warped in blocks, each warp
+chunk reading its own context in float64, and the whine's spectrum is averaged
+block by block (`modules/wow_spectra.py`, scipy's Welch to 1e-9). The
+output is the same sample for sample. The PLL is recursive and non-linear, so
+it cannot be vectorised exactly; it runs as one inlined scalar loop, bit for
+bit the same. Off keeps every
 output's bytes until the AI ear confirms it.
 
 **A noise print that follows the tape** (`two_pass_tracked_print`, false) and
