@@ -149,7 +149,7 @@ def test_adaptive_weights_follow_the_correlation():
     np.testing.assert_allclose(out**2 + inc**2, 1.0)
     silent = np.zeros((8, 1))
     assert two_pass.correlation(silent, silent) == 1.0
-    assert two_pass.correlation(np.ones((8, 1)), -np.ones((8, 1))) == 0.0
+    assert two_pass.correlation(np.ones((8, 1)), -np.ones((8, 1))) == pytest.approx(0.0)
 
 
 def test_a_group_keeping_the_incumbent_is_untouched_by_adaptive(tmp_path, monkeypatch):

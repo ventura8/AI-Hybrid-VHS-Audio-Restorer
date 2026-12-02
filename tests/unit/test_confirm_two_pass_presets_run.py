@@ -9,7 +9,7 @@ import pytest
 from scripts import confirm_presets_plumbing as plumbing
 from scripts import confirm_two_pass_presets as driver
 from scripts import score_reference
-from tests.unit.confirm_presets_fakes import FakeMachine, build_world
+from tests.unit.confirm_presets_fakes import FakeMachine, build_world, fake_run
 
 
 @pytest.fixture(name="world")
@@ -29,7 +29,7 @@ def _ctx(world, argv=()):
 
 def _machine(monkeypatch, world, differ=False):
     machine = FakeMachine(world, differ)
-    monkeypatch.setattr(driver.subprocess, "run", machine)
+    fake_run(monkeypatch, machine)
     monkeypatch.setattr(score_reference, "score_pair", lambda target, wav: {"lsd_db": 1.0, "residual_noise_db": -30.0})
     return machine
 
@@ -145,7 +145,7 @@ def test_tune_render_with_no_rows_renders_nothing(world, monkeypatch):
 def test_run_logs_the_command_and_its_eta(world, monkeypatch):
     ctx, _args = _ctx(world)
     seen = {}
-    monkeypatch.setattr(driver.subprocess, "run", lambda cmd, **kw: seen.update(cmd=cmd, cwd=kw["cwd"]) or SimpleNamespace(returncode=3))
+    fake_run(monkeypatch, lambda cmd, **kw: seen.update(cmd=cmd, cwd=kw["cwd"]) or SimpleNamespace(returncode=3))
     assert driver.run(ctx, ["tool", Path("x")], world["work"], world["work"] / "o.log", progress=("t", lambda: 0, 4)) == 3
     assert seen["cmd"] == ["tool", "x"] and "$ tool x" in (world["work"] / "o.log").read_text(encoding="utf-8")
 
@@ -174,7 +174,7 @@ def test_wait_idle_waits_for_other_jobs(world, monkeypatch):
 def test_busy_reads_the_process_list(world, monkeypatch):
     ctx, _args = _ctx(world)
     out = "python restore_audio_hybrid.py a\npython -m scripts.confirm_two_pass_presets\n"
-    monkeypatch.setattr(driver.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout=out))
+    fake_run(monkeypatch, lambda cmd, **kw: SimpleNamespace(stdout=out))
     assert driver.busy(ctx) == ["python restore_audio_hybrid.py a"]
 
 
@@ -182,8 +182,16 @@ def test_count_scenes_extracts_once_and_segments(tmp_path, monkeypatch):
     from modules import two_pass
 
     calls = []
-    monkeypatch.setattr(driver.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or Path(cmd[-1]).write_bytes(b"w"))
+    fake_run(monkeypatch, lambda cmd, **kw: calls.append(cmd) or Path(cmd[-1]).write_bytes(b"w"))
     monkeypatch.setattr(two_pass, "_segmentation", lambda wav, folder: SimpleNamespace(scenes=[1, 2, 3]))
     assert driver.count_scenes(tmp_path / "clip.mp4", tmp_path / "cache") == 3
     assert driver.count_scenes(tmp_path / "clip.mp4", tmp_path / "cache") == 3
     assert len(calls) == 1
+
+
+def test_tool_resolves_or_exits(monkeypatch):
+    monkeypatch.setattr(plumbing.shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit, match="ffmpeg is not installed"):
+        plumbing.tool("ffmpeg")
+    monkeypatch.setattr(plumbing.shutil, "which", lambda name: f"/bin/{name}")
+    assert plumbing.tool("git") == "/bin/git"

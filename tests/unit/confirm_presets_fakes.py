@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+from scripts import confirm_presets_plumbing as plumbing
 from scripts import confirm_two_pass_presets as driver
 
 NIGHT = {
@@ -104,3 +105,10 @@ def build_world(tmp_path):
     (incumbent / "artifacts" / "realistic-v2" / "en").mkdir(parents=True)
     (incumbent / "artifacts" / "realistic-v2" / "en" / "mid00_azimuth_m15_target.wav").write_bytes(b"t")
     return {"incumbent": incumbent, "night": night, "work": work}
+
+
+def fake_run(monkeypatch, handler):
+    """Routes the driver's subprocess.run to `handler`, with git and ffmpeg resolved to fixed paths."""
+    monkeypatch.setattr(plumbing.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(driver.subprocess, "run", handler)
+    return handler

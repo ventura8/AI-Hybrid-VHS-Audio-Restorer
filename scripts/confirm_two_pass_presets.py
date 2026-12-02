@@ -52,6 +52,7 @@ from scripts.confirm_presets_plumbing import (
     mark_complete,
     pool,
     run,
+    tool,
     write_summary,
 )
 from scripts.confirm_presets_tally import (
@@ -68,15 +69,17 @@ from scripts.confirm_presets_tally import (
     unread_both,
 )
 
+EXCERPTS, EXCERPT, EXPERIMENTS, SCENES = "excerpts", "excerpt", "experiments", "scenes"
+SCRIPTS_DIR, CONFIG_NAME = "scripts", "config.yaml"
 REPO = Path(__file__).resolve().parent.parent
-GRID_REL = Path("scripts") / "tune_grids" / "tata_v4.yaml"
+GRID_REL = Path(SCRIPTS_DIR) / "tune_grids" / "tata_v4.yaml"
 SUFFIX = "_Auto_Cleaned"
 SCORE_WORKERS = 3
 SOURCES = {"ia": "ia_v10_baseline", "rv2": "rv2_v10_baseline"}
 WORK_ROOT_ENV = "AI_RESTORE_WORK_ROOT"
 WORK_FALLBACK = REPO / "artifacts" / "two_pass_confirm"
 DEFAULT_REV = "04cef16"
-CODE_PATHS = ("modules", "scripts", "restore_audio_hybrid.py", "config.yaml")
+CODE_PATHS = ("modules", SCRIPTS_DIR, "restore_audio_hybrid.py", CONFIG_NAME)
 
 
 # ----------------------------------------------------------------------------- plumbing
@@ -141,7 +144,7 @@ def wait_idle(ctx, no_wait):
 
 def config_text(repo, candidates=None):
     """`repo`'s config.yaml, with `two_pass_candidates` set to `candidates` unless None."""
-    text = (repo / "config.yaml").read_text(encoding="utf-8")
+    text = (repo / CONFIG_NAME).read_text(encoding="utf-8")
     if candidates is None:
         return text
     text, count = re.subn(r"^two_pass_candidates:.*$", f"two_pass_candidates: {json.dumps(candidates)}", text, flags=re.M)
@@ -220,7 +223,7 @@ def _stage_inputs(ctx, folder, names):
 def render_folder(ctx, folder, repo, config, names):
     """Renders the light copies of `names` that lack an output in `folder`, as one batch of `repo`'s app."""
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "config.yaml").write_text(config, encoding="utf-8")
+    (folder / CONFIG_NAME).write_text(config, encoding="utf-8")
     todo = _stage_inputs(ctx, folder, names)
     if not todo:
         return
@@ -274,7 +277,7 @@ def night_scene_counts(ctx, names, label):
     listing = ctx.work / f"proof_{label}_inputs.txt"
     listing.write_text("\n".join(str(ctx.night / "src" / f"{n}.mkv") for n in names), encoding="utf-8")
     record = ctx.work / "scenes_night.json"
-    cmd = [ctx.python, "-m", "scripts.confirm_two_pass_presets", "scenes", record, ctx.work / "scenes_night", listing]
+    cmd = [ctx.python, "-m", "scripts.confirm_two_pass_presets", SCENES, record, ctx.work / "scenes_night", listing]
     run(ctx, cmd, ctx.candidate, ctx.work / "scenes_night.log")
     return json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
 
@@ -362,23 +365,23 @@ def step_local(ctx, out, presets, args):
 
 
 def source_manifest(ctx, kind, max_clips=0):
-    path = ctx.incumbent / "experiments" / f"tune_{SOURCES[kind]}" / "manifest.json"
+    path = ctx.incumbent / EXPERIMENTS / f"tune_{SOURCES[kind]}" / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if max_clips:
-        manifest["excerpts"] = manifest["excerpts"][:max_clips]
+        manifest[EXCERPTS] = manifest[EXCERPTS][:max_clips]
     return manifest
 
 
 def source_excerpt(ctx, kind, row):
-    return ctx.incumbent / "experiments" / f"tune_{SOURCES[kind]}" / "excerpts" / row["excerpt"]
+    return ctx.incumbent / EXPERIMENTS / f"tune_{SOURCES[kind]}" / EXCERPTS / row[EXCERPT]
 
 
 def split_by_scenes(ctx, kind, manifest, out):
     record, listing = ctx.work / f"scenes_{kind}.json", out / f"{kind}_inputs.txt"
-    listing.write_text("\n".join(str(source_excerpt(ctx, kind, row)) for row in manifest["excerpts"]), encoding="utf-8")
-    cmd = [ctx.python, "-m", "scripts.confirm_two_pass_presets", "scenes", record, ctx.work / f"scenes_{kind}", listing]
+    listing.write_text("\n".join(str(source_excerpt(ctx, kind, row)) for row in manifest[EXCERPTS]), encoding="utf-8")
+    cmd = [ctx.python, "-m", "scripts.confirm_two_pass_presets", SCENES, record, ctx.work / f"scenes_{kind}", listing]
     run(ctx, cmd, ctx.candidate, out / f"{kind}_scenes.log")
-    multi, single = split_rows(manifest["excerpts"], json.loads(record.read_text(encoding="utf-8")))
+    multi, single = split_rows(manifest[EXCERPTS], json.loads(record.read_text(encoding="utf-8")))
     ctx.log(
         f"{kind}: {len(multi)} of {len(manifest['excerpts'])} inputs read 2+ scenes; {len(single)} one-scene inputs skipped (identical)"
     )
@@ -387,8 +390,8 @@ def split_by_scenes(ctx, kind, manifest, out):
 
 def _link_row(ctx, kind, row, folder):
     """Hardlinks a manifest row's excerpt and source WAV into `folder` (each once)."""
-    for key in ("excerpt", "source_wav"):
-        src, dst = source_excerpt(ctx, kind, {"excerpt": row[key]}), folder / row[key]
+    for key in (EXCERPT, "source_wav"):
+        src, dst = source_excerpt(ctx, kind, {EXCERPT: row[key]}), folder / row[key]
         if src.exists() and not dst.exists():
             os.link(src, dst)
 
@@ -396,13 +399,13 @@ def _link_row(ctx, kind, row, folder):
 def write_set(ctx, name, kind, rows, repo=None):
     """experiments/tune_<name> in `repo` (default the incumbent checkout): `rows` merged into its manifest, their
     excerpts hardlinked."""
-    target = (repo or ctx.incumbent) / "experiments" / f"tune_{name}"
-    (target / "excerpts").mkdir(parents=True, exist_ok=True)
+    target = (repo or ctx.incumbent) / EXPERIMENTS / f"tune_{name}"
+    (target / EXCERPTS).mkdir(parents=True, exist_ok=True)
     path = target / "manifest.json"
     held = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
     manifest = merged_manifest(source_manifest(ctx, kind), held, rows)
-    for row in manifest["excerpts"]:
-        _link_row(ctx, kind, row, target / "excerpts")
+    for row in manifest[EXCERPTS]:
+        _link_row(ctx, kind, row, target / EXCERPTS)
     path.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     return target, manifest
 
@@ -414,7 +417,7 @@ def tune_render(ctx, spec, rows, out):
     kind, label, repo, name, candidates = spec
     variant = "incumbent" if candidates is None else "presets"
     target, manifest = write_set(ctx, name, kind, rows, repo)
-    folder = target / "runs" / f"auto__{kind}_{variant}" / "excerpts"
+    folder = target / "runs" / f"auto__{kind}_{variant}" / EXCERPTS
     if not rows:
         return folder
     if repo == ctx.incumbent:
@@ -425,21 +428,21 @@ def tune_render(ctx, spec, rows, out):
 
     cmd = [
         ctx.python,
-        repo / "scripts" / "tune_restoration.py",
+        repo / SCRIPTS_DIR / "tune_restoration.py",
         "run",
         "--name",
         name,
         "--grid",
         grid_file(ctx, out, f"{kind}_{variant}", candidates),
     ]
-    progress = (f"{kind} {label}", count, len(manifest["excerpts"]))
+    progress = (f"{kind} {label}", count, len(manifest[EXCERPTS]))
     code = run(ctx, cmd, repo, out / f"{kind}_{label}_render.log", progress=progress, env={"PYTHONPATH": str(repo)})
     ctx.log(f"{kind} {label}: {len(manifest['excerpts'])} clips in {name}, exit {code}")
     return folder
 
 
 def rendered(folder, row):
-    excerpt = Path(row["excerpt"])
+    excerpt = Path(row[EXCERPT])
     path = Path(folder) / f"{excerpt.stem}{SUFFIX}{excerpt.suffix}"
     return path if path.exists() else None
 
@@ -449,7 +452,7 @@ def night_renders(ctx, tag, presets, wanted):
     stems = {Path(p).stem: n for n, p in night_names(ctx).items()}
 
     def name(row):
-        return stems[Path(row["excerpt"]).stem]
+        return stems[Path(row[EXCERPT]).stem]
 
     names = [name(row) for row in wanted]
     ensure_incumbents(ctx, names)
@@ -481,7 +484,7 @@ def renders(ctx, kind, tag, presets, out, wanted, max_clips):
 def proof_key(ctx, presets):
     """The skip proof's key: the incumbent's revision and config, the candidate's commit and config with `presets`."""
     head = subprocess.run(
-        ["git", "-C", str(ctx.candidate), "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace"
+        [tool("git"), "-C", str(ctx.candidate), "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace"
     ).stdout.strip()
     candidate = hashlib.sha256(config_text(ctx.candidate, presets).encode("utf-8")).hexdigest()
     return {**provenance_key(ctx), "candidate": head, "candidate_config_sha256": candidate}
@@ -491,7 +494,7 @@ def prove_skip(ctx, kind, side, row, out, key):
     """One one-scene input rendered by both sides: identical decoded audio, or the run stops (the skip is unsound)."""
     s, p = side["S"](row), side["P"](row)
     same = _same_audio(s, p)
-    record = {"key": key, "clip": row["excerpt"], "S": str(s), "P": str(p), "identical": same}
+    record = {"key": key, "clip": row[EXCERPT], "S": str(s), "P": str(p), "identical": same}
     (out / f"{kind}_skip_proof.json").write_text(json.dumps(record), encoding="utf-8")
     ctx.log(f"{kind}: skip proof on {row['excerpt']}: {'identical' if same else 'NOT identical: the skip is unsound'}")
     if not same:
@@ -542,7 +545,7 @@ def _score_fixture(side, row, target, tmp, score_pair):
         if video:
             wav = tmp / f"{label}.wav"
             subprocess.run(
-                ["ffmpeg", "-v", "error", "-y", "-i", str(video), "-vn", "-acodec", "pcm_f32le", "-ar", "44100", str(wav)], check=True
+                [tool("ffmpeg"), "-v", "error", "-y", "-i", str(video), "-vn", "-acodec", "pcm_f32le", "-ar", "44100", str(wav)], check=True
             )
             scores[label] = score_pair(target, wav)
     return scores
@@ -575,7 +578,9 @@ def count_scenes(video, cache):
     folder.mkdir(parents=True, exist_ok=True)
     wav = folder / "original.wav"
     if not wav.exists():
-        subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-acodec", "pcm_f32le", "-ar", "44100", "-y", str(wav)], check=True)
+        subprocess.run(
+            [tool("ffmpeg"), "-v", "error", "-i", str(video), "-acodec", "pcm_f32le", "-ar", "44100", "-y", str(wav)], check=True
+        )
     return len(two_pass._segmentation(wav, folder).scenes)
 
 
@@ -587,7 +592,7 @@ def scenes_main(out_json, cache, listing, counter=count_scenes):
         if Path(video).stem not in counts:
             counts[Path(video).stem] = _count_or_error(counter, video, cache)
             out_json.write_text(json.dumps(counts, indent=1), encoding="utf-8")
-    multi, _single = split_rows([{"excerpt": stem} for stem in counts], counts)
+    multi, _single = split_rows([{EXCERPT: stem} for stem in counts], counts)
     print(json.dumps({"inputs": len(counts), "multi": len(multi)}))
     return counts
 
@@ -625,7 +630,7 @@ def out_folder(work, presets, dry):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if argv[:1] == ["scenes"]:
+    if argv[:1] == [SCENES]:
         scenes_main(*argv[1:4])
         return
     args = parse_args(argv)

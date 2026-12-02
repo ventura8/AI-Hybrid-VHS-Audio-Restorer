@@ -35,6 +35,7 @@ from modules.gate_text import GATE_ENTRY as ENTRY
 from modules.gate_text import GATE_LINE as GATE
 from scripts.confirm_presets_tally import STEP_COMPLETE, rv2_deltas
 
+MATERIAL, MATERIAL_CLIPS, SECONDS = "material", "material_clips", "seconds"
 TATA = ("001_", "008_", "010_", "017_")
 MAX_MATERIAL = 0
 COUNTED = ("ia", "rv2")
@@ -51,13 +52,13 @@ ESC = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 def read_trips(path):
-    """`{"clips", "strict", "material", "material_clips"}` from a confirm_trips report; None when it is missing or
+    """`{"clips", "strict", MATERIAL, MATERIAL_CLIPS}` from a confirm_trips report; None when it is missing or
     unfinished (no STEP_COMPLETE line: a crash or a kill), so a partial report never reads as zero trips."""
     path = Path(path)
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
     if STEP_COMPLETE not in lines:
         return None
-    totals = {"clips": 0, "strict": 0, "material": 0, "material_clips": []}
+    totals = {"clips": 0, "strict": 0, MATERIAL: 0, MATERIAL_CLIPS: []}
     for line in lines:
         _read_line(line, totals)
     return totals
@@ -67,12 +68,12 @@ def _read_line(line, totals):
     summary = SUMMARY.match(line)
     if summary:
         totals["strict"] += int(summary.group(3))
-        totals["material"] += int(summary.group(4))
+        totals[MATERIAL] += int(summary.group(4))
         totals["clips"] += int(summary.group(5))
         return
     clip = CLIP.match(line)
     if clip and "*" in clip.group(2):
-        totals["material_clips"].append(clip.group(1).strip())
+        totals[MATERIAL_CLIPS].append(clip.group(1).strip())
 
 
 def read_local(path):
@@ -160,7 +161,7 @@ def _rv2_moves(path):
 
 
 def preset_wins(gates):
-    """`{name: {"groups", "seconds", "lost", "blocked", "guards"}}` over every render the gates weighed (the incumbent
+    """`{name: {"groups", SECONDS, "lost", "blocked", "guards"}}` over every render the gates weighed (the incumbent
     left out); `blocked` counts the losses a guard (or a tie) explains, `guards` what explained them."""
     table = {}
     for choice, seconds, entries in gates:
@@ -171,13 +172,13 @@ def preset_wins(gates):
 
 
 def _new_row():
-    return {"groups": 0, "seconds": 0, "lost": 0, "blocked": 0, "guards": Counter()}
+    return {"groups": 0, SECONDS: 0, "lost": 0, "blocked": 0, "guards": Counter()}
 
 
 def _tally(row, won, seconds, reasons):
     if won:
         row["groups"] += 1
-        row["seconds"] += seconds
+        row[SECONDS] += seconds
         return
     row["lost"] += 1
     row["blocked"] += 1 if reasons else 0
@@ -186,7 +187,7 @@ def _tally(row, won, seconds, reasons):
 
 def tata_material(trips):
     """The Tata tapes among a local report's material clips."""
-    return [clip for clip in (trips or {}).get("material_clips", []) if clip.startswith(TATA)]
+    return [clip for clip in (trips or {}).get(MATERIAL_CLIPS, []) if clip.startswith(TATA)]
 
 
 def verdict(local_trips, ia_trips, rv2, heldout=None, counts=None):
@@ -200,7 +201,7 @@ def verdict(local_trips, ia_trips, rv2, heldout=None, counts=None):
 
 def _local_reason(local_trips):
     """Material trips on any local tape block: the Tata tapes named on their own, then the others."""
-    clips = (local_trips or {}).get("material_clips", [])
+    clips = (local_trips or {}).get(MATERIAL_CLIPS, [])
     tata = tata_material(local_trips)
     others = [clip for clip in clips if clip not in tata]
     return _named_clips("the Tata tapes", tata) + _named_clips("other local tapes", others)
@@ -211,7 +212,7 @@ def _named_clips(where, clips):
 
 
 def _material_reason(trips, label):
-    return [f"{trips['material']} material {label} trips"] if trips and trips["material"] > MAX_MATERIAL else []
+    return [f"{trips['material']} material {label} trips"] if trips and trips[MATERIAL] > MAX_MATERIAL else []
 
 
 def run_counts(run_dir, heldout_ran):
@@ -302,7 +303,7 @@ def _set_row(label, trips, hiss):
 
 def preset_lines(gates):
     """The per-preset table rows, most seconds won first."""
-    rows = sorted(preset_wins(gates).items(), key=lambda item: -item[1]["seconds"])
+    rows = sorted(preset_wins(gates).items(), key=lambda item: -item[1][SECONDS])
     return [f"| {name} | {r['groups']} | {r['seconds']} | {r['lost']} | {r['blocked']} | {_guard_text(r['guards'])} |" for name, r in rows]
 
 

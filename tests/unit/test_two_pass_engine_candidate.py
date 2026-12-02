@@ -3,6 +3,8 @@ for it."""
 
 from pathlib import Path
 
+import pytest
+
 from modules import config, two_pass
 from tests.unit.test_two_pass import RATE, _scene
 from tests.unit.test_two_pass_incumbent import _incumbent_run
@@ -58,7 +60,7 @@ def test_skip_own_does_not_apply_to_another_engine(tmp_path, monkeypatch):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_RULE_DAMAGE_CATHAR", True)
     damaged = two_pass.Group((0, "speech", True, False), [_scene(0, 5 * RATE)])
     assert two_pass._decide("auto", damaged, tmp_path / "s.wav", tmp_path, RATE, "auto_pure_linear", True)
-    assert rendered == ["cathar"] and damaged.gain == 0.5
+    assert rendered == ["cathar"] and damaged.gain == pytest.approx(0.5)
 
 
 def test_off_with_no_other_candidate_keeps_the_incumbent_everywhere(tmp_path, monkeypatch):
