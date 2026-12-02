@@ -2,13 +2,13 @@
 
 The modules read their settings by value at import (`from .config import X`), so a preset cannot be applied inside
 the running process. A preset's group render runs in a child interpreter instead (`modules.preset_render`), started
-in the preset's own folder, where an overlay `config.yaml` (the active configuration, the preset's overrides, two-pass
-off) is the configuration the child reads (`config._config_paths` reads the launch directory first).
+with the parent's working directory (relative paths in the settings resolve as the parent's do) and `AI_RESTORE_CONFIG`
+naming an overlay `config.yaml` in the preset's folder: the active configuration, the preset's overrides, two-pass off.
 
 The children run one at a time: the batch sizing charges one process per file, and a neural child needs about 6 GB
-of VRAM. A cathar preset's folder is seeded with the group's own cathar render, so cathar's step cache (a sidecar per
-step keyed on the command and the input) re-runs only the steps the overrides change; an APL child shares the stage
-cache (`AI_RESTORE_STAGE_CACHE`, set for the parent too) and replays the neural output wherever its key matches.
+of VRAM. A cathar preset's folder is seeded with the group's cathar CLI step outputs and their sidecars (keyed on the
+command and the input), so cathar re-runs only the steps the overrides change; the Python stages after it are never
+seeded. APL children share a stage cache (`AI_RESTORE_STAGE_CACHE`, set in the children's environment only).
 
 `two_pass_candidates: []` (the default) runs no child, so every output keeps its bytes. The shipped presets are off
 until the AI ear confirms them.
@@ -21,6 +21,8 @@ import shutil
 import sys
 from collections.abc import Mapping
 from pathlib import Path
+
+import numpy as np
 
 ENGINES = ("auto_pure_linear", "cathar")
 # Keys an overlay may not set: the overlay turns two-pass off itself and runs no presets of its own.
@@ -131,12 +133,29 @@ def normalize(defaults, known):
     defaults["two_pass_candidates"] = normalize_candidates(defaults.get("two_pass_candidates"), defaults["two_pass_presets"])
 
 
+def yaml_safe(value):
+    """`value` as plain YAML data: mappings and sequences recursively, numpy values as Python's, a Path as its text."""
+    if isinstance(value, Mapping):
+        return {str(key): yaml_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [yaml_safe(item) for item in value]
+    return _yaml_scalar(value)
+
+
+def _yaml_scalar(value):
+    if isinstance(value, (np.ndarray, np.generic)):
+        return yaml_safe(value.tolist())
+    if isinstance(value, Path):
+        return str(value)
+    return value
+
+
 def overlay(config, overrides):
-    """The child's configuration: `config` with `overrides`, two-pass off and no presets of its own."""
+    """The child's configuration: `config` with `overrides`, two-pass off and no presets of its own, as YAML data."""
     data = dict(config)
     data.update(overrides)
     data.update({"two_pass_enable": False, "two_pass_candidates": []})
-    return data
+    return yaml_safe(data)
 
 
 def write_overlay(folder, config, overrides):
@@ -148,20 +167,30 @@ def write_overlay(folder, config, overrides):
     return path
 
 
+def _is_step_sidecar(path):
+    """Whether `path` is a cathar CLI step's sidecar (`cathar._run_cathar_step`) beside its output WAV."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and set(data) == {"command", "input_sha256"} and path.with_suffix(".wav").is_file()
+
+
 def seed_from(group_dir, preset_dir, engine):
-    """Copies the group's own `engine` render folder into the preset's, once, so cathar's step cache can skip."""
+    """Copies the group's cathar CLI step outputs and their sidecars into the preset's folder, once.
+
+    Only the sidecar-keyed steps are seeded: cathar re-runs a step whose command or input changed. The Python stages
+    after cathar (the reference suppressor, the pause floor, the polish) skip on any output of the same name, so
+    seeding theirs would reuse outputs made from the old denoise.
+    """
     own, seeded = Path(group_dir) / engine, Path(preset_dir) / engine
-    if own.is_dir() and not seeded.exists():
-        shutil.copytree(own, seeded)
-
-
-def ensure_stage_cache(work_folder):
-    """Names a stage cache for the parent and its children when none is set; returns the one in force."""
-    current = os.environ.get(STAGE_CACHE_ENV, "").strip()
-    if not current:
-        current = str((Path(work_folder) / "stage_cache").resolve())
-        os.environ[STAGE_CACHE_ENV] = current
-    return current
+    if not own.is_dir() or seeded.exists():
+        return
+    for sidecar in filter(_is_step_sidecar, own.rglob("*.json")):
+        target = seeded / sidecar.relative_to(own)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(sidecar.with_suffix(".wav"), target.with_suffix(".wav"))
+        shutil.copy2(sidecar, target)
 
 
 def repo_root():
@@ -183,12 +212,80 @@ def child_command(source, preset_dir, engine, duration):
     ]
 
 
-def child_env():
-    """The child's environment additions: this process as its parent, the repository on its path."""
+def child_env(overlay_path, stage_cache=None):
+    """The child's environment additions: its overlay, this process as its parent, the repository on its path and,
+    unless the parent's environment names one, `stage_cache`; the parent's own environment is left alone."""
     from . import batch_parent
+    from .config import CONFIG_ENV
 
     paths = [str(repo_root())] + [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]
-    return {batch_parent.PARENT_ENV: batch_parent.token(), "PYTHONPATH": os.pathsep.join(paths)}
+    env = {
+        CONFIG_ENV: str(Path(overlay_path).resolve()),
+        batch_parent.PARENT_ENV: batch_parent.token(),
+        "PYTHONPATH": os.pathsep.join(paths),
+    }
+    if stage_cache is not None and not os.environ.get(STAGE_CACHE_ENV, "").strip():
+        env[STAGE_CACHE_ENV] = str(Path(stage_cache).resolve())
+    return env
+
+
+def _encode(value):
+    """`value` as JSON data that keeps its types: mappings (any keys), tuples, Paths and numpy values are tagged."""
+    for kind, encode in _ENCODERS:
+        if isinstance(value, kind):
+            return encode(value)
+    return value
+
+
+def _encode_numpy(value):
+    return {"__numpy__": value.tolist(), "dtype": str(value.dtype), "array": isinstance(value, np.ndarray)}
+
+
+_ENCODERS = (
+    (dict, lambda value: {"__dict__": [[_encode(key), _encode(item)] for key, item in value.items()]}),
+    (tuple, lambda value: {"__tuple__": [_encode(item) for item in value]}),
+    (list, lambda value: [_encode(item) for item in value]),
+    (Path, lambda value: {"__path__": str(value)}),
+    ((np.ndarray, np.generic), _encode_numpy),
+)
+
+
+def _decode(value):
+    """The inverse of `_encode`."""
+    if isinstance(value, list):
+        return [_decode(item) for item in value]
+    if isinstance(value, dict):
+        return _decode_tagged(value)
+    return value
+
+
+def _decode_numpy(value):
+    array = np.array(value["__numpy__"], dtype=value["dtype"])
+    return array if value["array"] else array[()]
+
+
+_DECODERS = {
+    "__dict__": lambda value: {_decode(key): _decode(item) for key, item in value["__dict__"]},
+    "__tuple__": lambda value: tuple(_decode(item) for item in value["__tuple__"]),
+    "__path__": lambda value: Path(value["__path__"]),
+    "__numpy__": _decode_numpy,
+}
+
+
+def _decode_tagged(value):
+    """A tagged value back as its type."""
+    tag = next(tag for tag in _DECODERS if tag in value)
+    return _DECODERS[tag](value)
+
+
+def dump_strategy(strategy, path):
+    """Writes `strategy` so `load_strategy` returns an equal one (tuples, Paths, numpy values and key types kept)."""
+    Path(path).write_text(json.dumps(_encode(strategy)), encoding="utf-8")
+
+
+def load_strategy(path):
+    """The strategy `dump_strategy` wrote."""
+    return _decode(json.loads(Path(path).read_text(encoding="utf-8")))
 
 
 def read_result(preset_dir):
@@ -200,9 +297,10 @@ def read_result(preset_dir):
     return wav if wav.is_file() else None
 
 
-def run_child(source, preset_dir, engine, strategy, duration=None):
-    """Renders `source` with `engine` in a child started in `preset_dir`; returns the restored WAV.
+def run_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=None):
+    """Renders `source` with `engine` in a child reading `overlay_path`, into `preset_dir`; returns the restored WAV.
 
+    The child keeps the parent's working directory, so relative paths in the settings resolve as the parent's do.
     Raises RuntimeError when the child fails or records no output. A recorded output from an earlier run is reused.
     """
     from .utils import run_command_with_progress
@@ -210,11 +308,10 @@ def run_child(source, preset_dir, engine, strategy, duration=None):
     done = read_result(preset_dir)
     if done is not None:
         return done
-    (Path(preset_dir) / STRATEGY_NAME).write_text(json.dumps(strategy, default=str), encoding="utf-8")
+    dump_strategy(strategy, Path(preset_dir) / STRATEGY_NAME)
     try:
-        run_command_with_progress(
-            child_command(source, preset_dir, engine, duration), env=child_env(), description="Two-pass preset", cwd=preset_dir
-        )
+        cmd = child_command(source, preset_dir, engine, None)
+        run_command_with_progress(cmd, env=child_env(overlay_path, stage_cache), description="Two-pass preset")
     except Exception as exc:
         raise RuntimeError(f"preset render in {preset_dir} failed: {exc}") from exc
     wav = read_result(preset_dir)

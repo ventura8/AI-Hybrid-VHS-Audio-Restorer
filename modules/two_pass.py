@@ -33,6 +33,7 @@ with the whole tape's AUTO strategy, as `processing._process_auto_mode` does. AP
 import hashlib
 import json
 import shutil
+import sys
 from dataclasses import dataclass, field
 from math import gcd
 from pathlib import Path
@@ -545,11 +546,11 @@ def add_presets(group, source, folder):
     A preset whose engine cannot run here is skipped; one whose child fails is left out with a WARNING, so the gate
     chooses among what rendered. `two_pass_candidates: []` runs nothing.
     """
-    from . import two_pass_presets as presets
-
     if not cfg.TWO_PASS_CANDIDATES:
         return
-    presets.ensure_stage_cache(folder.parent)
+    if getattr(sys, "frozen", False):
+        log_msg("    [Two-pass] Setting presets need a Python interpreter; skipped in this build.")
+        return
     for name in cfg.TWO_PASS_CANDIDATES:
         preset = cfg.TWO_PASS_PRESETS[name]
         if not _engine_available(preset["engine"]):
@@ -559,24 +560,30 @@ def add_presets(group, source, folder):
 
 
 def _render_preset(group, source, folder, name, preset):
-    """One preset's render into `group.renders[name]`; a failure logs a WARNING and adds nothing."""
+    """One preset's render into `group.renders[name]`; any failure, preparation included, logs a WARNING and adds
+    nothing."""
     from . import memory_guard
+
+    try:
+        group.renders[name] = _preset_render(group, source, folder, name, preset)
+    except Exception as exc:
+        memory_guard.reraise_unrecoverable(exc)
+        log_msg(f"    [Two-pass] WARNING: preset {name} failed ({exc}); left out of the gate.", level="WARNING")
+        return
+    group.strategies[name] = group.strategies[preset["engine"]]
+
+
+def _preset_render(group, source, folder, name, preset):
+    """Scans (once per engine), prepares the preset's folder and renders it in a child; returns the restored WAV."""
     from . import two_pass_presets as presets
 
     engine = preset["engine"]
     strategy = group.strategies.get(engine) or _scanned(group, source, engine)
     group.strategies[engine] = strategy
-    plain = _plain(strategy)
-    preset_dir = fresh_dir(folder / f"preset_{name}", _preset_stamp(name, preset, plain))
+    preset_dir = fresh_dir(folder / f"preset_{name}", _preset_stamp(name, preset, _plain(strategy)))
     presets.seed_from(folder, preset_dir, engine)
-    presets.write_overlay(preset_dir, cfg.CONFIG, preset["overrides"])
-    try:
-        group.renders[name] = presets.run_child(source, preset_dir, engine, plain)
-    except Exception as exc:
-        memory_guard.reraise_unrecoverable(exc)
-        log_msg(f"    [Two-pass] WARNING: preset {name} failed ({exc}); left out of the gate.", level="WARNING")
-        return
-    group.strategies[name] = strategy
+    overlay = presets.write_overlay(preset_dir, cfg.CONFIG, preset["overrides"])
+    return presets.run_child(source, preset_dir, engine, strategy, overlay, folder.parent / "stage_cache")
 
 
 def _tape_engine(mode, original):

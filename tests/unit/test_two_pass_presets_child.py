@@ -1,0 +1,85 @@
+"""Two-pass presets on the child's side: the cathar seed, the child's environment, the overlay and the strategy file."""
+
+import json
+import os
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+from modules import config
+from modules import two_pass_presets as presets
+
+
+def _step(folder, name, command):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.wav").write_bytes(b"wav")
+    (folder / f"{name}.json").write_text(json.dumps({"command": command, "input_sha256": "0"}), encoding="utf-8")
+
+
+def test_seed_copies_only_the_sidecar_keyed_cathar_steps_once(tmp_path):
+    own = tmp_path / "cathar"
+    _step(own, "declick", ["declick"])
+    _step(own / "restore", "denoise", ["denoise"])
+    (own / "restore" / "reference_suppressed.wav").write_bytes(b"stale")
+    (own / "restore" / "polished_x.wav").write_bytes(b"stale")
+    (own / "restore" / "notes.json").write_text("{}", encoding="utf-8")
+    (own / "lonely.json").write_text(json.dumps({"command": [], "input_sha256": "0"}), encoding="utf-8")
+    (own / "broken.json").write_text("{", encoding="utf-8")
+    preset_dir = tmp_path / "preset_x"
+    preset_dir.mkdir()
+    presets.seed_from(tmp_path, preset_dir, "cathar")
+    seeded = sorted(path.relative_to(preset_dir).as_posix() for path in preset_dir.rglob("*") if path.is_file())
+    assert seeded == ["cathar/declick.json", "cathar/declick.wav", "cathar/restore/denoise.json", "cathar/restore/denoise.wav"]
+    (own / "declick.wav").write_bytes(b"new")
+    presets.seed_from(tmp_path, preset_dir, "cathar")
+    assert (preset_dir / "cathar" / "declick.wav").read_bytes() == b"wav"
+
+
+def test_seed_without_a_group_render_copies_nothing(tmp_path):
+    presets.seed_from(tmp_path, tmp_path / "p", "cathar")
+    assert not (tmp_path / "p").exists()
+
+
+def test_child_command_and_env_leave_the_parent_environment_alone(tmp_path, monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", "elsewhere")
+    monkeypatch.delenv(presets.STAGE_CACHE_ENV, raising=False)
+    cmd = presets.child_command(tmp_path / "s.wav", tmp_path, "cathar", None)
+    assert cmd[1:3] == ["-m", "modules.preset_render"] and cmd[-1] == "" and cmd[-3] == "cathar"
+    assert presets.child_command(tmp_path / "s.wav", tmp_path, "cathar", 2)[-1] == "2.0"
+    env = presets.child_env(tmp_path / "config.yaml", tmp_path / "cache")
+    assert env["PYTHONPATH"].split(os.pathsep) == [str(presets.repo_root()), "elsewhere"]
+    assert str(os.getpid()) in env["AI_RESTORE_BATCH_PARENT"]
+
+
+def test_child_env_names_the_overlay_and_a_stage_cache_without_touching_the_parent(tmp_path, monkeypatch):
+    monkeypatch.delenv(presets.STAGE_CACHE_ENV, raising=False)
+    env = presets.child_env(tmp_path / "config.yaml", tmp_path / "cache")
+    assert env[config.CONFIG_ENV] == str((tmp_path / "config.yaml").resolve())
+    assert env[presets.STAGE_CACHE_ENV] == str((tmp_path / "cache").resolve())
+    assert presets.STAGE_CACHE_ENV not in os.environ
+    monkeypatch.setenv(presets.STAGE_CACHE_ENV, "given")
+    assert presets.STAGE_CACHE_ENV not in presets.child_env(tmp_path / "config.yaml", tmp_path / "cache")
+
+
+def test_config_env_names_the_first_config_path(tmp_path, monkeypatch):
+    monkeypatch.setenv(config.CONFIG_ENV, str(tmp_path / "o.yaml"))
+    assert config._config_paths()[0] == tmp_path / "o.yaml"
+    monkeypatch.delenv(config.CONFIG_ENV)
+    assert len(config._config_paths()) == 2
+
+
+def test_overlay_coerces_tuples_paths_and_numpy(tmp_path):
+    raw = {"a": (1, 2), "b": Path("x/y"), "c": np.float32(1.5), "d": np.arange(2), "e": {"f": {3}}}
+    data = yaml.safe_load(presets.write_overlay(tmp_path, raw, {}).read_text(encoding="utf-8"))
+    assert data["a"] == [1, 2] and data["b"] == str(Path("x/y")) and data["c"] == 1.5 and data["d"] == [0, 1]
+    assert data["e"] == {"f": [3]}
+
+
+def test_strategy_round_trip_keeps_types(tmp_path):
+    strategy = {"t": (1, (2.0, "x")), "p": Path("a/b"), "n": np.float64(0.5), "i": np.int32(3), "arr": np.arange(3), 4: [None, True]}
+    presets.dump_strategy(strategy, tmp_path / "s.json")
+    back = presets.load_strategy(tmp_path / "s.json")
+    assert back["t"] == (1, (2.0, "x")) and back["p"] == Path("a/b") and back[4] == [None, True]
+    assert isinstance(back["n"], np.float64) and back["n"] == 0.5 and back["i"].dtype == np.int32
+    assert isinstance(back["arr"], np.ndarray) and back["arr"].tolist() == [0, 1, 2]

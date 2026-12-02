@@ -466,15 +466,20 @@ group (distance 0.10 against APL's 5.53) and APL for the choir (32.41 against
 let each group also render named settings beside the engines, so the
 incumbent gate chooses among the single pass, the engines and the presets.
 The modules read their settings at import, so a preset renders in a child
-interpreter (`python -m modules.preset_render`) started in the preset's own
-folder, where an overlay `config.yaml` holds the active settings, the
-overrides and two-pass off; an override key the configuration does not know
-is ignored with a warning. The children run one at a time and stop with their
-parent. A cathar preset's folder is seeded with the group's cathar render so
-its step cache re-runs only what the overrides change, and APL children share
-the stage cache (`AI_RESTORE_STAGE_CACHE`, named under the work folder when
-unset). A preset whose engine is not installed is skipped, and a failed one
-is left out with a WARNING. Each preset folder is stamped with its overrides,
+interpreter (`python -m modules.preset_render`) with the parent's working
+directory, so relative paths resolve alike, and `AI_RESTORE_CONFIG` naming an
+overlay `config.yaml` in the preset's folder: the active settings (tuples,
+Paths and numpy values made plain), the overrides and two-pass off. An
+override key the configuration does not know is ignored with a warning. The
+strategy reaches the child in a typed JSON file that keeps tuples, Paths and
+numpy values. The children run one at a time and stop with their parent. A
+cathar preset's folder is seeded only with the cathar CLI step outputs that
+carry a command sidecar, so cathar re-runs what the overrides change and the
+Python stages after it (suppressor, pause floor, polish) never reuse a stale
+output. APL children get a stage cache (`AI_RESTORE_STAGE_CACHE`) in their own
+environment only. A preset whose engine is not installed is skipped, a frozen
+build skips the presets with one line, and a preset that fails, in its
+preparation or its child, is left out with a WARNING. Each preset folder is stamped with its overrides,
 so enabling one keeps the group's engine renders. Three presets ship defined
 but off until the AI ear confirms them: `apl_v10` (fill 24, cut 18, no air
 shelf, `apl_suppress_noise_bias` 2), `cathar_final` (`cathar_alpha` 1.5,

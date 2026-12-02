@@ -31,6 +31,7 @@ VALID_PROCESS_MODES = {
 }
 DEFAULT_PROCESS_MODE = "auto"
 CONFIG_FILE_NAME = "config.yaml"
+CONFIG_ENV = "AI_RESTORE_CONFIG"
 DEFAULT_EXTENSIONS = [".mp4", ".mkv", ".avi", ".mov", ".mpg", ".mpeg", ".ts", ".m2ts"]
 
 # Single source of truth for mode-specific output naming. Both the processing
@@ -61,11 +62,16 @@ CLEANED_OUTPUT_SUFFIXES = tuple(dict.fromkeys(OUTPUT_SUFFIX_BY_MODE.values())) +
 
 
 def _config_paths():
-    """Returns launch-directory and bundled configuration paths in priority order."""
+    """Returns the named, launch-directory and bundled configuration paths in priority order.
+
+    `CONFIG_ENV` names a file read before the launch directory's: a two-pass preset child reads its overlay so,
+    with the parent's working directory, so relative paths in the settings resolve as the parent's do.
+    """
     launch_config = Path.cwd() / CONFIG_FILE_NAME
     bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
     bundled_config = bundle_root / CONFIG_FILE_NAME
-    return (launch_config, bundled_config)
+    named = os.environ.get(CONFIG_ENV, "").strip()
+    return ((Path(named),) if named else ()) + (launch_config, bundled_config)
 
 
 def _normalize_process_mode(raw_value):

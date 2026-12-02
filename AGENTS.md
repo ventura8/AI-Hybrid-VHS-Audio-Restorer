@@ -101,8 +101,8 @@ alignment:
   byte. `two_pass_candidates` (empty) lets each group also render named
   setting presets (`two_pass_presets`) in a child process with an overlay
   config, for the gate to weigh; the shipped presets stay off until the ear
-  confirms them. A mono source is written as dual-mono stereo, panned before loudnorm
-  (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass Restoration".
+  confirms them. A mono source is written as dual-mono stereo, panned
+  before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass Restoration".
 
 ______________________________________________________________________
 

@@ -808,19 +808,18 @@ def _finish_command(process, cmd, description, start_time, duration, output_buff
     raise subprocess.CalledProcessError(process.returncode, cmd, output="".join(output_buffer))
 
 
-def run_command_with_progress(cmd, env=None, description=DEFAULT_PROGRESS_DESCRIPTION, total_duration=None, cwd=None):
+def run_command_with_progress(cmd, env=None, description=DEFAULT_PROGRESS_DESCRIPTION, total_duration=None):
     """
     Runs a subprocess and parses progress from its output.
-    Supports FFmpeg and TQDM-style output; `cwd`, when given, is the command's working directory.
+    Supports FFmpeg and TQDM-style output.
     """
     start_time = time.time()
     sys.stdout.write("\n")  # Ensure we start on a new line
     sys.stdout.flush()
     env = _prepare_process_environment(env)
 
-    where = {"cwd": str(cwd)} if cwd is not None else {}
     process = _start_process(
-        cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, encoding="utf-8", errors="replace", **where
+        cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, encoding="utf-8", errors="replace"
     )
 
     duration = max(0.1, total_duration) if total_duration else None
