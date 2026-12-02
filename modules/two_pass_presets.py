@@ -42,6 +42,16 @@ DEFAULT_PRESETS = {
     },
     "cathar_final": {"engine": "cathar", "overrides": {"cathar_alpha": 1.5, "cathar_split_band_hz": 4000.0}},
     "cathar_bias4": {"engine": "cathar", "overrides": {"cathar_suppress_noise_bias": 4.0}},
+    # The milder ladder: a group a strong preset trips a guard on may pass one step down.
+    "apl_fill24": {"engine": "auto_pure_linear", "overrides": {"pause_floor_fill_db": 24.0}},
+    "apl_bias15": {"engine": "auto_pure_linear", "overrides": {"apl_suppress_noise_bias": 1.5}},
+    # apl_v10 without the bias: post-neural keys only, so its neural stage can replay from the stage cache.
+    "apl_v10_lite": {
+        "engine": "auto_pure_linear",
+        "overrides": {"pause_floor_fill_db": 24.0, "pause_floor_hf_cut_db": 18.0, "linear_air_gain_db": 0.0},
+    },
+    "cathar_bias25": {"engine": "cathar", "overrides": {"cathar_suppress_noise_bias": 2.5}},
+    "cathar_alpha125": {"engine": "cathar", "overrides": {"cathar_alpha": 1.25}},
 }
 OVERLAY_NAME = "config.yaml"
 STRATEGY_NAME = "strategy.json"
