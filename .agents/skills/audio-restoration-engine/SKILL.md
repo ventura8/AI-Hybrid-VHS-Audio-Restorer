@@ -1462,6 +1462,19 @@ Known gaps:
 - Short events (dropouts, click bursts under 2 s) reach APL's physical
   repair as time ranges only with `two_pass_repair_events` (off until the
   ear confirms it); cathar runs its stages on the whole file.
+- Repair at each defect-map event (`two_pass_defect_repair`, off) and the
+  print learned from the repaired source (`two_pass_repair_before_print`,
+  off): `modules/event_repair.py` replaces APL's whole-file depop,
+  decrackle, declip and inpaint with gap-wise Burg Janssen (every gap over
+  8 samples up to 80 ms, order 512-2048, 4096 context per side; LSAR at 8
+  samples or fewer and past 80 ms), a severity-lowered declick and run-only
+  declip on each event, every other sample kept exactly. Declip stays
+  run-limited: SPADE is validated on digital clipping only, and VHS clips in
+  the analog domain. cathar splicing (0.8.0, measured 2026-12-02): `decrackle`,
+  `declick` and `inpaint` are exact on any chunk cut 0.25 s from the event;
+  `declip` (SPADE) only on 256-sample-aligned cuts at least 1 s away. Only
+  `inpaint` takes a range (`--start-ms`/`--len-ms`). See
+  `docs/configuration.md`, "Two-Pass Restoration".
 - `two_pass_rule_damage_cathar` stays off until the ear confirms it.
 - APL's music stem path is not used inside a group.
 - Setting presets (`two_pass_candidates`, `two_pass_presets`,

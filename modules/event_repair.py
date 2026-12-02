@@ -1,0 +1,456 @@
+"""Repair at each event of the defect map, sized from its severity (`two_pass_defect_repair`, off).
+
+APL's gated repair stages run on the whole file once its scan flags a defect, so a tape with
+one click burst has every sample of it put through decrackle. With the key on, two-pass hands
+each group the tape's defect map (`strategy["defect_map"]`, the contract of
+`modules/defect_map.py`), and the click,
+crackle, clip and dropout stages run here instead, on each event only:
+
+- a click or a dropout up to `BURG_GAP_MAX_S` (80 ms) is refilled by gap-wise Janssen with a
+  Burg model (Mokry & Rajmic 2024: order up to 2048, 4096 samples of context either side,
+  ahead of A-SPAIN over 10-80 ms), three passes, each refitting the model on the context with
+  the gap's last estimate and solving the gap's normal equations (a Toeplitz system); a gap of
+  `LSAR_MAX_SAMPLES` or fewer keeps the one-model LSAR, which read better there; a gap past
+  80 ms, where AR starts to fail, takes LSAR at twice the order, solved banded. Where the
+  file's edge leaves no room either side, the side that has audio continues it by AR synthesis
+  (its free response plus its model driven by noise at its residual level);
+- inside a crackle span the declick runs with its threshold lowered by the event's severity
+  (from `impulse_repair.DEFAULT_THRESHOLD`, the global stage's 7, down to 4); outside it the
+  threshold is never lowered, the trade-off CEDAR documents;
+- declip runs only on the clipped runs of a clip event: each run is interpolated and then held
+  at or beyond the clip level with its original sign. The declipping literature (SPADE and
+  the Zaviska survey) covers digital clipping only; VHS AGC and tape saturation clip in the
+  analog domain, low-passed before the A/D, which the survey says needs other methods, so the
+  repair stays confined to the detected runs.
+
+The severity (0-1) sets the Burg order (512 to 2048) and the LSAR order (48 to 96). Each repair reads a read-only
+margin around its event for context and writes only the event's own samples: every sample outside the
+events keeps its value exactly, and an event list with no repairable event leaves the file as
+it came. The other kinds (buzz, hum, whistle, wow) belong to the notches and dewow and pass
+through untouched.
+
+`two_pass_repair_before_print` (off) hands the reference suppressor and the hiss gate the
+event-repaired source, so clicks and crackle stay out of the quantile print and the hiss
+readings (`print_source`).
+"""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import scipy.linalg
+import scipy.signal
+import soundfile as sf
+
+from . import config as cfg
+from . import impulse_repair
+from .utils import log_msg
+
+DEFECT_MAP_NAME = "defect_map.json"
+MAP_VERSION = 1
+REPAIR_KINDS = frozenset({"click", "crackle", "clip", "dropout"})
+# A clip run this long or shorter is interpolated.
+AR_GAP_MAX_S = 0.020
+# The context read either side of an event: at least this, and at least the event's own length.
+CONTEXT_MIN_SAMPLES = 4096
+# The LSAR order at severity 0 and 1 (gaps of `LSAR_MAX_SAMPLES` or fewer, past `BURG_GAP_MAX_S`, clip runs). On a
+# 10 ms gap in two partials over a -40 dB floor, three LSAR passes left the error +1.4 dB against the gap's own
+# energy at order 16 (no repair), -16.8 at 32, -26.4 at 48 and -26.5 at 96.
+AR_ORDER_MIN = 48
+AR_ORDER_MAX = 96
+# A gap past `BURG_GAP_MAX_S` takes this many times the LSAR order: on a 100 ms gap in the two partials the error read
+# -0.8 dB at order 32, -21.8 at 48, -24.3 at 64 and -26.5 at 96.
+LONG_ORDER_SCALE = 2
+# Gap-wise Burg Janssen (Mokry & Rajmic 2024, arXiv 2403.04433): every gap over `LSAR_MAX_SAMPLES` up to 80 ms, the
+# Burg order from `BURG_ORDER_MIN` at severity 0 to `BURG_ORDER_MAX` at 1 (the paper's best; 3072 gave nothing more),
+# fitted on `BURG_CONTEXT` samples either side. Measured 2026-12-02 at 48 kHz (error against the gap's own energy,
+# LSAR at order 72 / Burg Janssen at 1280, three passes): on a 220 Hz voice with 5 Hz vibrato and seven harmonics,
+# 64 samples -18.0 / -29.8 dB, 480 -1.3 / about -29, 3840 -4.3 / about -17; on band-limited noise with a hiss floor
+# 16-64 samples 1-4 dB in Burg's favour; at 8 samples or fewer LSAR read 1-3 dB better on every signal, so it keeps
+# those. Burg Janssen takes about 0.1 s per short gap and 2-10 s per 80 ms gap.
+LSAR_MAX_SAMPLES = 8
+BURG_GAP_MAX_S = 0.080
+BURG_ORDER_MIN = 512
+BURG_ORDER_MAX = 2048
+BURG_CONTEXT = 4096
+DEFAULT_SEVERITY = 0.5
+JANSSEN_ITERATIONS = 3
+# The declick threshold inside a crackle span, in robust residual scales: the global stage's at
+# severity 0, this at severity 1.
+CRACKLE_THRESHOLD_MIN = 4.0
+# The longest impulse refilled inside a crackle span: the pop stage's 160 samples at 44.1 kHz.
+CRACKLE_MAX_SPAN_S = impulse_repair.MAX_SPAN_SAMPLES / 44100.0
+# A sample of a clip event at or above this share of the event's peak is a clipped sample.
+CLIP_LEVEL_SHARE = 0.995
+CLIP_MIN_LEVEL = 1e-4
+
+
+def load_map(source):
+    """The defect map in `source` (a dict, or a path to its JSON), or None when there is none or it is malformed."""
+    document = _read(source) if isinstance(source, (str, Path)) else source
+    return document if _well_formed(document) else None
+
+
+def _well_formed(document):
+    if not isinstance(document, dict) or document.get("version") != MAP_VERSION:
+        return False
+    return isinstance(document.get("events"), list) and _positive_rate(document)
+
+
+def _read(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _positive_rate(document):
+    rate = document.get("sample_rate")
+    return isinstance(rate, int) and not isinstance(rate, bool) and rate > 0
+
+
+def repair_events(defect_map):
+    """The events of `defect_map` this module repairs: a repairable kind with a non-empty range."""
+    events = (defect_map or {}).get("events") or ()
+    return [event for event in events if _repairable(event)]
+
+
+def _repairable(event):
+    if not isinstance(event, dict) or event.get("type") not in REPAIR_KINDS:
+        return False
+    start, end = event.get("start"), event.get("end")
+    return isinstance(start, int) and isinstance(end, int) and 0 <= start < end
+
+
+def active_map(strategy):
+    """The strategy's defect map when it lists a repairable event, else None (every repair stage then runs as today).
+
+    Two-pass puts the map into a group's strategy only with `two_pass_defect_repair` on (`two_pass._scanned`), so the
+    key reaches the cached chain through the strategy, which the stage cache keys, and is never read here.
+    """
+    if not isinstance(strategy, dict):
+        return None
+    defect_map = load_map(strategy.get("defect_map"))
+    return defect_map if repair_events(defect_map) else None
+
+
+def group_map(defect_map, pieces, rate):
+    """`defect_map` in a two-pass group file's own timeline at `rate`; `pieces` are the group's `(lo, hi, offset)`.
+
+    An event is clipped to each piece it overlaps (listed once per piece). None without a usable map.
+    """
+    defect_map = load_map(defect_map)
+    if defect_map is None:
+        return None
+    ratio = rate / float(defect_map["sample_rate"])
+    mapped = [_in_piece(event, ratio, piece) for piece in pieces for event in repair_events(defect_map)]
+    events = sorted(filter(None, mapped), key=lambda event: event["start"])
+    return {**defect_map, "sample_rate": int(rate), "events": events}
+
+
+def _in_piece(event, ratio, piece):
+    lo, hi, offset = piece
+    start, end = max(int(event["start"] * ratio), lo), min(int(np.ceil(event["end"] * ratio)), hi)
+    if end <= start:
+        return None
+    return {**event, "start": offset + start - lo, "end": offset + end - lo}
+
+
+def severity_of(event):
+    """The event's severity clamped to 0-1; `DEFAULT_SEVERITY` when it is missing or not a number."""
+    value = event.get("severity", DEFAULT_SEVERITY)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not np.isfinite(value):
+        return DEFAULT_SEVERITY
+    return float(min(max(value, 0.0), 1.0))
+
+
+def ar_order(severity):
+    """The AR model order for a severity: `AR_ORDER_MIN` at 0, `AR_ORDER_MAX` at 1."""
+    return int(round(AR_ORDER_MIN + severity * (AR_ORDER_MAX - AR_ORDER_MIN)))
+
+
+def crackle_threshold(severity):
+    """The declick threshold inside a crackle span: the global stage's at severity 0, `CRACKLE_THRESHOLD_MIN` at 1."""
+    return impulse_repair.DEFAULT_THRESHOLD - severity * (impulse_repair.DEFAULT_THRESHOLD - CRACKLE_THRESHOLD_MIN)
+
+
+def _coefficients(samples, order):
+    """AR coefficients on `samples`, or None when they are too short or silent to model."""
+    if len(samples) < 4 * order or float(np.max(np.abs(samples))) < 1e-9:
+        return None
+    return impulse_repair._ar_coefficients(samples, order)
+
+
+def lsar(window, start, stop, coefficients):
+    """Refills `window[start:stop]` by least-squares AR interpolation (Janssen), in place; False without room.
+
+    The normal matrix of a contiguous gap with every prediction row present is the banded Toeplitz of the
+    coefficients' own autocorrelation, so a gap of any length is solved in O(gap x order^2) by a banded Cholesky;
+    on a gap the dense solver of `impulse_repair` can hold the two agree to 1e-5.
+    """
+    order = len(coefficients) - 1
+    if start < order or stop + order > len(window):
+        return False
+    lags = _lags(coefficients)
+    known = window[slice(start - order, stop + order)].copy()
+    known[slice(order, order + stop - start)] = 0.0
+    rhs = -np.convolve(known, np.concatenate([lags[:0:-1], lags]), "valid")
+    try:
+        window[start:stop] = scipy.linalg.solveh_banded(_banded(lags, stop - start), rhs)
+    except (np.linalg.LinAlgError, ValueError):
+        return False
+    return True
+
+
+def _lags(coefficients):
+    """The autocorrelation of the coefficient vector, lag 0 to the order, lag 0 nudged up so the solve stays definite."""
+    order = len(coefficients) - 1
+    lags = np.array([np.dot(coefficients[slice(0, order + 1 - lag)], coefficients[lag:]) for lag in range(order + 1)])
+    lags[0] *= 1.0 + 1e-9
+    return lags
+
+
+def _banded(lags, count):
+    """The `count`-square symmetric banded Toeplitz of `lags`, in `solveh_banded`'s upper form."""
+    order = len(lags) - 1
+    banded = np.zeros((order + 1, count))
+    for lag in range(order + 1):
+        banded[order - lag, lag:] = lags[lag]
+    return banded
+
+
+def interpolate(window, start, stop, order):
+    """Refills `window[start:stop]` by Janssen's iterated LSAR; False when it cannot.
+
+    The first model is fitted either side of the gap; each of the `JANSSEN_ITERATIONS - 1` further passes refits it on
+    the window with the gap filled and solves again, as cathar's `inpaint` does (3 passes).
+    """
+    coefficients = _coefficients(np.concatenate([window[:start], window[stop:]]), order)
+    if coefficients is None or not lsar(window, start, stop, coefficients):
+        return False
+    for _ in range(JANSSEN_ITERATIONS - 1):
+        lsar(window, start, stop, impulse_repair._ar_coefficients(window, order))
+    return True
+
+
+def burg(samples, order):
+    """Prediction coefficients [1, a1..ap] by Burg's method (the forward and backward errors' harmonic mean)."""
+    forward, backward = samples[1:].astype(np.float64), samples[:-1].astype(np.float64)
+    coefficients = np.ones(1)
+    for _ in range(order):
+        energy = float(forward @ forward + backward @ backward)
+        reflection = -2.0 * float(forward @ backward) / energy if energy > 0.0 else 0.0
+        extended = np.concatenate([coefficients, [0.0]])
+        coefficients = extended + reflection * extended[::-1]
+        forward, backward = (forward + reflection * backward)[1:], (backward + reflection * forward)[:-1]
+    return coefficients
+
+
+def toeplitz_lsar(window, start, stop, coefficients):
+    """`lsar` solved as the dense symmetric Toeplitz system it is, by Levinson: for an order near or past the gap's
+    length, where the band is the whole matrix. Needs `order` known samples either side."""
+    order = len(coefficients) - 1
+    lags = np.correlate(coefficients, coefficients, "full")[order:]
+    lags[0] *= 1.0 + 1e-9
+    known = window[slice(start - order, stop + order)].copy()
+    known[slice(order, order + stop - start)] = 0.0
+    rhs = -np.convolve(known, np.concatenate([lags[:0:-1], lags]), "valid")
+    column = np.zeros(stop - start)
+    column[: min(stop - start, order + 1)] = lags[: min(stop - start, order + 1)]
+    window[start:stop] = scipy.linalg.solve_toeplitz(column, rhs)
+
+
+def burg_order(severity):
+    """The Burg Janssen order for a severity: `BURG_ORDER_MIN` at 0, `BURG_ORDER_MAX` at 1."""
+    return int(round(BURG_ORDER_MIN + severity * (BURG_ORDER_MAX - BURG_ORDER_MIN)))
+
+
+def burg_janssen(window, start, stop, severity):
+    """Refills `window[start:stop]` by gap-wise Janssen on a Burg model over `BURG_CONTEXT` either side; False when the
+    context cannot hold the lowest order. The order is capped by the context the window has on each side."""
+    low, high = max(0, start - BURG_CONTEXT), min(len(window), stop + BURG_CONTEXT)
+    order = min(burg_order(severity), start - low, high - stop)
+    segment = window[low:high].copy()
+    if order < AR_ORDER_MIN or float(np.max(np.abs(segment))) < 1e-9:
+        return False
+    gap = slice(start - low, stop - low)
+    segment[gap] = 0.0
+    try:
+        for _ in range(JANSSEN_ITERATIONS):
+            toeplitz_lsar(segment, gap.start, gap.stop, burg(segment, order))
+    except (np.linalg.LinAlgError, ValueError):
+        return False
+    window[start:stop] = segment[gap]
+    return True
+
+
+def _continuation(past, count, order, rng):
+    """`(coherent, noise)`: `count` samples continuing `past` by its AR model, its free response and the model driven
+    by noise at `past`'s residual level; None when `past` cannot be modelled."""
+    coefficients = _coefficients(past, order)
+    if coefficients is None:
+        return None
+    sigma = float(np.std(scipy.signal.lfilter(coefficients, [1.0], past)[order:]))
+    initial = scipy.signal.lfiltic([1.0], coefficients, y=past[::-1][:order])
+    coherent, _ = scipy.signal.lfilter([1.0], coefficients, np.zeros(count), zi=initial)
+    return coherent, scipy.signal.lfilter([1.0], coefficients, rng.standard_normal(count) * sigma)
+
+
+def synthesise(window, start, stop, order, seed):
+    """Refills `window[start:stop]` from both sides' AR continuations; False when neither side can be modelled.
+
+    The free responses (the programme carried on) meet in a linear crossfade, as coherent signals do; the noise parts
+    (the floor, so a long hole is not left quiet) at equal power, as uncorrelated ones do.
+    """
+    count = stop - start
+    rng = np.random.default_rng(seed)
+    forward = _continuation(window[:start], count, order, rng)
+    backward = _continuation(window[stop:][::-1], count, order, rng)
+    if forward is None and backward is None:
+        return False
+    window[start:stop] = _joined(forward, _reversed(backward), count)
+    return True
+
+
+def _reversed(parts):
+    return None if parts is None else tuple(part[::-1] for part in parts)
+
+
+def _joined(forward, backward, count):
+    if backward is None:
+        return forward[0] + forward[1]
+    if forward is None:
+        return backward[0] + backward[1]
+    ramp = (np.arange(count) + 0.5) / count
+    angle = 0.5 * np.pi * ramp
+    return forward[0] * (1.0 - ramp) + backward[0] * ramp + forward[1] * np.cos(angle) + backward[1] * np.sin(angle)
+
+
+def gap_order(severity, count, rate):
+    """The LSAR order for a gap of `count` samples: `ar_order` up to `BURG_GAP_MAX_S`, `LONG_ORDER_SCALE` times it
+    beyond."""
+    order = ar_order(severity)
+    return order * LONG_ORDER_SCALE if count > BURG_GAP_MAX_S * rate else order
+
+
+def _refilled(window, start, stop, severity, rate):
+    """Burg Janssen for a gap over `LSAR_MAX_SAMPLES` up to `BURG_GAP_MAX_S`, LSAR otherwise; False when neither has
+    room."""
+    count = stop - start
+    if LSAR_MAX_SAMPLES < count <= BURG_GAP_MAX_S * rate and burg_janssen(window, start, stop, severity):
+        return True
+    return interpolate(window, start, stop, gap_order(severity, count, rate))
+
+
+def fill_gap(window, start, stop, severity, rate):
+    """A click or dropout refilled (`_refilled`); AR synthesis from the side that has audio where neither has room."""
+    if _refilled(window, start, stop, severity, rate):
+        return True
+    return synthesise(window, start, stop, gap_order(severity, stop - start, rate), seed=start + stop)
+
+
+def declick(window, start, stop, severity, rate):
+    """The impulses inside a crackle span refilled, found at the threshold the severity lowers; True when any was.
+
+    One model is fitted on the whole window and each impulse refilled by one LSAR pass on it: a crackle span holds
+    hundreds of impulses, and refitting per impulse would cost a model per click.
+    """
+    residual, scale = impulse_repair._residual(window)
+    mask = np.zeros(len(window), dtype=bool)
+    mask[start:stop] = np.abs(residual[start:stop]) > crackle_threshold(severity) * scale[start:stop]
+    spans = impulse_repair._merged(impulse_repair._spans(mask), impulse_repair.MERGE_SAMPLES)
+    guard, longest = impulse_repair.GUARD_SAMPLES, CRACKLE_MAX_SPAN_S * rate
+    bounded = [(max(start, lo - guard), min(stop, hi + guard)) for lo, hi in spans]
+    coefficients = _coefficients(window, ar_order(severity))
+    if coefficients is None:
+        return False
+    return sum(bool(hi - lo <= longest and lsar(window, lo, hi, coefficients)) for lo, hi in bounded) > 0
+
+
+def declip(window, start, stop, severity, rate):
+    """The clipped runs of a clip event interpolated, then held at or beyond the clip level with their sign."""
+    original = window[start:stop].copy()
+    level = float(np.max(np.abs(original)))
+    if level < CLIP_MIN_LEVEL:
+        return False
+    clipped = np.abs(original) >= level * CLIP_LEVEL_SHARE
+    order, changed = ar_order(severity), False
+    for lo, hi in impulse_repair._spans(clipped):
+        if hi - lo <= AR_GAP_MAX_S * rate and interpolate(window, start + lo, start + hi, order):
+            run = slice(start + lo, start + hi)
+            window[run] = np.sign(original[lo:hi]) * np.maximum(np.abs(window[run]), level)
+            changed = True
+    return changed
+
+
+REPAIRS = {"click": fill_gap, "dropout": fill_gap, "crackle": declick, "clip": declip}
+
+
+def _channels(event, count):
+    channel = event.get("channel")
+    if channel is None:
+        return range(count)
+    return [channel] if isinstance(channel, int) and not isinstance(channel, bool) and 0 <= channel < count else []
+
+
+def _scaled(event, ratio, length):
+    """The event's `(start, stop)` in the audio's samples, clamped to it."""
+    return min(int(event["start"] * ratio), length), min(int(np.ceil(event["end"] * ratio)), length)
+
+
+def repair_one(out, event, span, rate):
+    """Repairs one event on each of its channels of `out` (in place); returns how many channels changed."""
+    start, stop = span
+    margin = max(CONTEXT_MIN_SAMPLES, stop - start)
+    low, high = max(0, start - margin), min(len(out), stop + margin)
+    changed = 0
+    for channel in _channels(event, out.shape[1]):
+        window = out[low:high, channel].astype(np.float64)
+        if REPAIRS[event["type"]](window, start - low, stop - low, severity_of(event), rate):
+            out[start:stop, channel] = window[slice(start - low, stop - low)].astype(out.dtype)
+            changed += 1
+    return changed
+
+
+def repair_array(audio, rate, defect_map):
+    """`(repaired copy of audio, events repaired)`: each repairable event of `defect_map` repaired in its own samples only.
+
+    `audio` is `(frames, channels)` at `rate`; the map's samples are scaled from its own rate to it.
+    """
+    out = np.array(audio, dtype=np.float32, copy=True)
+    defect_map = load_map(defect_map)
+    if defect_map is None:
+        return out, 0
+    ratio = rate / float(defect_map["sample_rate"])
+    repaired = 0
+    for event in repair_events(defect_map):
+        start, stop = _scaled(event, ratio, len(out))
+        if stop > start and repair_one(out, event, (start, stop), rate):
+            repaired += 1
+    return out, repaired
+
+
+def repair_file(source_wav, output_dir, defect_map, label="Event Repair"):
+    """`source_wav` with its events repaired, written into `output_dir`; `source_wav` itself when nothing was repaired."""
+    audio, rate = sf.read(str(source_wav), dtype="float32", always_2d=True)
+    repaired, count = repair_array(audio, rate, defect_map)
+    if not count:
+        log_msg(f"    [{label}] No event needed a repair.")
+        return source_wav
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    target = output_dir / f"{Path(source_wav).stem}_events.wav"
+    sf.write(str(target), repaired, rate, subtype="FLOAT")
+    log_msg(f"    [{label}] Repaired {count} of {len(repair_events(load_map(defect_map)))} defect-map event(s) in place.")
+    return target
+
+
+def print_source(source_wav, audio_dir, strategy):
+    """The audio the noise prints learn from: the event-repaired source with `two_pass_repair_before_print` on and a
+    repairable event in the strategy's defect map, else `source_wav` itself."""
+    if not cfg.TWO_PASS_REPAIR_BEFORE_PRINT or not isinstance(strategy, dict):
+        return source_wav
+    defect_map = load_map(strategy.get("defect_map"))
+    if not repair_events(defect_map):
+        return source_wav
+    return repair_file(source_wav, Path(audio_dir) / "print_source", defect_map, label="Print Source")

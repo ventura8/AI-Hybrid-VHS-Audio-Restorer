@@ -44,7 +44,7 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from . import config as cfg
-from . import two_pass_cluster, two_pass_concurrency, two_pass_search, vhs_analysis, vhs_segments
+from . import event_repair, two_pass_cluster, two_pass_concurrency, two_pass_search, vhs_analysis, vhs_segments
 from .gate_text import gate_text, verdict_text
 from .log_context import log_prefix
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
@@ -72,6 +72,7 @@ class Group:
     strategies: dict = field(default_factory=dict)
     gain: float = 1.0
     events: list = field(default_factory=list)
+    defect_map: dict = None
     source: Path = None
     pending: bool = False
     number: int = 0
@@ -143,6 +144,8 @@ def _scanned(group, source, engine):
     strategy = _memo_scan(source, engine)
     if group.events and isinstance(strategy, dict):
         strategy["repair_events"] = list(group.events)
+    if group.defect_map and isinstance(strategy, dict):
+        strategy["defect_map"] = group.defect_map
     return strategy
 
 
@@ -528,7 +531,8 @@ def _group_stamp(group, pad, tape, events):
     the configuration."""
     bounds = [(scene.start, scene.stop) for scene in group.scenes]
     repaired = list(events) if cfg.TWO_PASS_REPAIR_EVENTS else []
-    return fingerprint(bounds, pad, list(group.key), list(tape), repaired, config_digest())
+    extra = [group.defect_map] if group.defect_map else []
+    return fingerprint(bounds, pad, list(group.key), list(tape), repaired, config_digest(), *extra)
 
 
 def _strategy_of(incumbent):
@@ -564,12 +568,28 @@ def _prepare_group(index, group, where):
     """Group `index`'s folder (fresh for its inputs) and padded source file; returns the source.
     `where` is `(original, folder, rate, pad, tape, events)`."""
     original, folder, rate, pad, tape, events = where
+    group.defect_map = _group_defect_map(folder, original, group, (rate, pad))
     group_dir = fresh_dir(folder / f"group_{index:02d}", _group_stamp(group, pad, tape, events))
     group.number = index + 1
     source = write_group_source(original, group, group_dir, pad)
     if cfg.TWO_PASS_REPAIR_EVENTS:
         group.events = group_events(events, group, rate)
     return source
+
+
+def _group_defect_map(folder, original, group, timing):
+    """The tape's defect map (`<work_dir>/defect_map.json`) in the group file's timeline when `two_pass_defect_repair`
+    is on; None otherwise or without a map. `timing` is `(rate, pad)`; the pieces are the ones the source will have."""
+    if not cfg.TWO_PASS_DEFECT_REPAIR:
+        return None
+    rate, pad = timing
+    frames = sf.info(str(original)).frames
+    pieces, offset = [], 0
+    for scene in group.scenes:
+        lo, hi = _pad_bounds(scene, pad, frames)
+        pieces.append((lo, hi, offset))
+        offset += hi - lo
+    return event_repair.group_map(Path(folder).parent / event_repair.DEFECT_MAP_NAME, pieces, rate)
 
 
 def _queue_cathar(worker, mode, groups, where, incumbent):

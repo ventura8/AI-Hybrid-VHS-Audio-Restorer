@@ -90,6 +90,9 @@ READ_SITES = {
     "two_pass_engine_ear_pick": ("TWO_PASS_ENGINE_EAR_PICK", {"two_pass.py:*"}),
     "two_pass_rule_damage_cathar": ("TWO_PASS_RULE_DAMAGE_CATHAR", {"two_pass.py:*"}),
     "two_pass_repair_events": ("TWO_PASS_REPAIR_EVENTS", {"two_pass.py:*"}),
+    # The defect map reaches the chain only through the group strategy (keyed); the print source is post-neural.
+    "two_pass_defect_repair": ("TWO_PASS_DEFECT_REPAIR", {"two_pass.py:*"}),
+    "two_pass_repair_before_print": ("TWO_PASS_REPAIR_BEFORE_PRINT", {"event_repair.py:print_source"}),
     "two_pass_hop_ms": ("TWO_PASS_HOP_MS", {"two_pass.py:*"}),
     "two_pass_event_max_s": ("TWO_PASS_EVENT_MAX_S", {"two_pass.py:*"}),
     "two_pass_pad_s": ("TWO_PASS_PAD_S", {"two_pass.py:*"}),

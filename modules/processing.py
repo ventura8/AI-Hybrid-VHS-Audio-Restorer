@@ -1461,7 +1461,7 @@ def _post_neural_stages(original_wav, surgical_wav, cleaned_wav, audio_dir, tota
 
         cleaned_wav = _sibilant_guard.apply_when_needed(surgical_wav, cleaned_wav, audio_dir, strategy=strategy)
     # The post-neural suppressor and the air gate, each read only when opted in and its key is on.
-    cleaned_wav, apply_air = _post_neural_suppress.apply_when_needed(original_wav, cleaned_wav, audio_dir, stages)
+    cleaned_wav, apply_air = _post_neural_suppress.apply_when_needed(original_wav, cleaned_wav, audio_dir, stages, strategy)
     polished = _polish_full_audio_step(
         cleaned_wav,
         audio_dir,
