@@ -1,0 +1,129 @@
+"""Two-pass's cathar renders on a worker (`modules/two_pass_concurrency.py`): the same renders, gate and stitch."""
+
+import json
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from modules import log_context, processing, two_pass, two_pass_concurrency, utils
+from modules.vhs_segments import Segmentation
+from tests.unit.test_two_pass import RATE, _scene, _wav
+from tests.unit.test_two_pass_incumbent import _judge_by_name
+
+
+def _two_pass_run(tmp_path, monkeypatch, concurrent):
+    """A mocked auto two-pass on three groups (both engines rendered, the ear pick on); returns what it produced."""
+    tmp_path.mkdir()
+    original = _wav(tmp_path / "o.wav", np.sin(np.arange(6 * RATE) / 5.0))
+    scenes = [_scene(0, RATE * 2, 0), _scene(RATE * 2, RATE * 4, 1, "music"), _scene(RATE * 4, RATE * 6, 2, crackle=True)]
+    monkeypatch.setattr(two_pass, "_segmentation", lambda *_a: Segmentation(RATE, scenes, []))
+    monkeypatch.setattr(two_pass, "_scan", lambda _source, engine: {"mode": "auto_pure_linear" if engine == "auto" else engine})
+    threads = []
+
+    def fake_render(source, folder, engine, strategy, duration=None):
+        del duration
+        threads.append((engine, threading.current_thread().name))
+        if engine == "cathar":
+            time.sleep(0.05)
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        out = Path(folder) / f"{engine}.wav"
+        data, rate = sf.read(str(source))
+        sf.write(str(out), data * (0.5 if engine == "cathar" else 0.8) + len(strategy) * 1e-3, rate, subtype="FLOAT")
+        return out
+
+    monkeypatch.setattr(two_pass, "_render_now", fake_render)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_EAR_PICK", True)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_EAR_PICK_MIN_S", 0.0)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_PER_SCENE", True)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_CONCURRENT_CATHAR", concurrent)
+    _judge_by_name(monkeypatch, {"incumbent": 2.0, "cathar": 0.2, "auto_pure_linear": 1.0})
+    calls = {}
+    monkeypatch.setattr(processing, "_align_stems", lambda ref, src, dst, **kw: calls.update(align=src) or Path(dst).write_bytes(b"x"))
+    monkeypatch.setattr(processing, "_final_mux_single_audio_step", lambda *a, **kw: None)
+    assert two_pass.run("auto", tmp_path, original, tmp_path / "v.mkv", tmp_path / "out.mkv", 6.0) is True
+    renders = {path.relative_to(tmp_path).as_posix(): sf.read(str(path))[0] for path in sorted(tmp_path.glob("two_pass/group_*/*.wav"))}
+    groups = json.loads((tmp_path / "two_pass" / "groups.json").read_text(encoding="utf-8"))
+    return sf.read(str(calls["align"]))[0], renders, groups, threads
+
+
+def test_concurrent_cathar_renders_give_the_serial_renders_gate_and_stitch(tmp_path, monkeypatch):
+    serial = _two_pass_run(tmp_path / "serial", monkeypatch, False)
+    concurrent = _two_pass_run(tmp_path / "concurrent", monkeypatch, True)
+    assert np.array_equal(serial[0], concurrent[0])
+    _assert_same_renders(serial[1], concurrent[1])
+    assert serial[2] == concurrent[2]
+    assert _render_threads(serial[3]) == {"MainThread"}
+    assert {name.split("_")[0] for name in _render_threads(concurrent[3], "cathar")} == {"two-pass-cathar"}
+
+
+def _assert_same_renders(serial, concurrent):
+    """The same group files, three cathar renders among them, sample for sample."""
+    assert serial.keys() == concurrent.keys()
+    assert sum(name.endswith("/cathar.wav") for name in serial) == 3
+    assert all(np.array_equal(serial[name], concurrent[name]) for name in serial)
+
+
+def _render_threads(threads, engine=None):
+    """The threads the renders (of `engine`, or all) ran on."""
+    return {name for rendered, name in threads if engine in (None, rendered)}
+
+
+@pytest.mark.parametrize(
+    ("engine", "skip_case", "ear_pick", "wanted"),
+    [
+        (None, False, True, False),
+        ("cathar", False, False, True),
+        ("auto_pure_linear", False, False, False),
+        ("auto_pure_linear", False, True, True),
+        ("auto_pure_linear", True, True, True),
+        ("cathar", True, True, False),
+        ("auto_pure_linear", True, False, False),
+    ],
+)
+def test_wants_cathar_follows_the_serial_flow(engine, skip_case, ear_pick, wanted):
+    assert two_pass_concurrency.wants_cathar(engine, skip_case, ear_pick, "cathar") is wanted
+
+
+def test_the_worker_hands_each_queued_render_over_once_and_reraises_its_failure(monkeypatch):
+    monkeypatch.setattr(two_pass_concurrency.cfg, "TWO_PASS_CONCURRENT_CATHAR", True)
+    assert two_pass_concurrency.take("f", "cathar") is None
+
+    def fail():
+        raise RuntimeError("cathar failed")
+
+    with two_pass_concurrency.worker() as worker:
+        worker.submit(two_pass_concurrency.render_key("f", "cathar"), "[G1 cathar] ", lambda: Path("f/cathar.wav"))
+        worker.submit(two_pass_concurrency.render_key("g", "cathar"), "[G2 cathar] ", fail)
+        assert two_pass_concurrency.take("f", "cathar").result() == Path("f/cathar.wav")
+        assert two_pass_concurrency.take("f", "cathar") is None
+        with pytest.raises(RuntimeError, match="cathar failed"):
+            two_pass_concurrency.take("g", "cathar").result()
+    assert two_pass_concurrency.take("g", "cathar") is None
+
+
+def test_the_worker_is_off_with_the_switch(monkeypatch):
+    monkeypatch.setattr(two_pass_concurrency.cfg, "TWO_PASS_CONCURRENT_CATHAR", False)
+    with two_pass_concurrency.worker() as worker:
+        assert worker is None
+
+
+def test_group_labels():
+    assert two_pass_concurrency.group_label(0) == "[G1] "
+    assert two_pass_concurrency.group_label(2, "cathar") == "[G3 cathar] "
+
+
+def test_log_prefix_goes_after_the_leading_whitespace_and_only_in_its_thread(monkeypatch):
+    printed = []
+    monkeypatch.setattr(utils, "_print_log_message", printed.append)
+    monkeypatch.setattr(utils, "_append_log_file", lambda *_a: None)
+    with log_context.log_prefix("[G1] "):
+        utils.log_msg("    [Two-pass] hello")
+        other = threading.Thread(target=lambda: utils.log_msg("  plain"))
+        other.start()
+        other.join()
+    utils.log_msg("after")
+    assert printed == ["    [G1] [Two-pass] hello", "  plain", "after"]

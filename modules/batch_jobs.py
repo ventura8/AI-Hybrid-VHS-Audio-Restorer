@@ -41,6 +41,10 @@ NEURAL_BASE_RAM_GB = 7.0
 OTHER_BASE_RAM_GB = 3.0
 RAM_GB_PER_HOUR = 7.2
 RAM_MARGIN = 1.15
+# A two-pass cathar render on the worker beside the file's own chain (`two_pass_concurrent_cathar`) holds its own
+# float copies of the group: cathar's declip took about 7.9 GB on a 32 min tape (2026-12-02).
+CATHAR_RENDER_BASE_GB, CATHAR_RENDER_GB_PER_HOUR = 1.0, 14.8
+CONCURRENT_CATHAR_MODES = frozenset({AUTO, "cathar", "cathar_vhs"})
 # What the batch leaves to the system and other programs: a tenth of the RAM, at least 4 GB,
 # and 1.5 GB of the GPU for the desktop.
 RAM_RESERVE_SHARE, RAM_RESERVE_MIN_GB = 0.10, 4.0
@@ -155,7 +159,18 @@ def file_ram_gb(mode, seconds):
     base = NEURAL_BASE_RAM_GB if mode_class(mode) == "neural" else OTHER_BASE_RAM_GB
     one = base + RAM_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600
     child = NEURAL_BASE_RAM_GB + RAM_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600 if presets_enabled() else 0.0
-    return (one + child) * RAM_MARGIN
+    return (one + child + concurrent_render_ram_gb(mode, seconds)) * RAM_MARGIN
+
+
+def concurrent_render_ram_gb(mode, seconds):
+    """The RAM two-pass's concurrent cathar render (`modules/two_pass_concurrency.py`) holds beside the file's own
+    chain: a group at most the tape's length, in the modes whose groups render cathar; none with the switch off.
+    The one place a concurrent render is counted (a cathar RAM model replaces the line below when it lands)."""
+    from . import config as cfg
+
+    if mode not in CONCURRENT_CATHAR_MODES or not (cfg.TWO_PASS_ENABLE and cfg.TWO_PASS_CONCURRENT_CATHAR):
+        return 0.0
+    return CATHAR_RENDER_BASE_GB + CATHAR_RENDER_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600
 
 
 def slots(mode, host):

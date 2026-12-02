@@ -43,8 +43,9 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from . import config as cfg
-from . import two_pass_cluster, vhs_analysis, vhs_segments
+from . import two_pass_cluster, two_pass_concurrency, vhs_analysis, vhs_segments
 from .gate_text import gate_text, verdict_text
+from .log_context import log_prefix
 from .utils import log_msg
 
 APL, CATHAR, AUTO = "auto_pure_linear", "cathar", "auto"
@@ -152,7 +153,16 @@ def render(source, folder, engine, strategy, duration=None):
 
     `duration` is the `total_duration` the chain runs with (the source's own length when None); the incumbent takes the
     single pass's, the video's, so it is that pass exactly where duration decides (cathar's noise-print length).
+    A render queued on the cathar worker (`two_pass_concurrent_cathar`) is taken from it instead.
     """
+    queued = two_pass_concurrency.take(folder, engine)
+    if queued is not None:
+        return queued.result()
+    return _render_now(source, folder, engine, strategy, duration)
+
+
+def _render_now(source, folder, engine, strategy, duration=None):
+    """`render` in this thread."""
     from . import processing
 
     if duration is None:
@@ -222,7 +232,7 @@ def _decide(mode, group, source, folder, rate, tape_engine=None, skip_own=False)
     engine = rule_engine(mode, group, tape_engine)
     if engine is None:
         return False
-    group.strategies[engine] = _scanned(group, source, engine)
+    group.strategies[engine] = group.strategies.get(engine) or _scanned(group, source, engine)
     if skip_own and engine == tape_engine:
         _render_other(mode, group, (source, folder, rate), engine)
         group.engine = engine
@@ -532,6 +542,8 @@ NON_RENDER_KEYS = (
     "two_pass_cluster_gate",
     "two_pass_engine_candidate",
     "two_pass_judge_own_span",
+    "separator_cache_enable",
+    "two_pass_concurrent_cathar",
 )
 
 
@@ -574,17 +586,63 @@ def _render_groups(mode, groups, original, folder, rate, events=(), tape_engine=
     pad = int(cfg.TWO_PASS_PAD_S * rate)
     if tape_engine is None:
         tape_engine = _tape_engine(mode, original)
-    tape = (mode, tape_engine, _strategy_of(incumbent))
-    for index, group in enumerate(groups):
-        group_dir = fresh_dir(folder / f"group_{index:02d}", _group_stamp(group, pad, tape, events))
-        source = write_group_source(original, group, group_dir, pad)
-        if cfg.TWO_PASS_REPAIR_EVENTS:
-            group.events = group_events(events, group, rate)
-        if not _decide_and_gate(mode, group, source, group_dir, rate, (tape_engine, incumbent)):
+    where = (original, folder, rate, pad, (mode, tape_engine, _strategy_of(incumbent)), events)
+    with two_pass_concurrency.worker() as worker:
+        sources = _queue_cathar(worker, mode, groups, where, incumbent)
+        if not all(_decide_group(mode, index, group, where, (sources, tape_engine, incumbent)) for index, group in enumerate(groups)):
             return False
     _gate_short(groups, original, incumbent, rate)
     _log_groups(groups, rate)
     return True
+
+
+def _decide_group(mode, index, group, where, tape):
+    """Group `index` prepared (or taken from the queued `sources`), decided and gated, in order; `tape` is
+    `(sources, tape_engine, incumbent)`. With a worker its log lines carry `[G<n>]`."""
+    sources, tape_engine, incumbent = tape
+    source = sources[index] if sources else _prepare_group(index, group, where)
+    with log_prefix(two_pass_concurrency.group_label(index) if sources else ""):
+        return _decide_and_gate(mode, group, source, source.parent, where[2], (tape_engine, incumbent))
+
+
+def _prepare_group(index, group, where):
+    """Group `index`'s folder (fresh for its inputs) and padded source file; returns the source.
+    `where` is `(original, folder, rate, pad, tape, events)`."""
+    original, folder, rate, pad, tape, events = where
+    group_dir = fresh_dir(folder / f"group_{index:02d}", _group_stamp(group, pad, tape, events))
+    source = write_group_source(original, group, group_dir, pad)
+    if cfg.TWO_PASS_REPAIR_EVENTS:
+        group.events = group_events(events, group, rate)
+    return source
+
+
+def _queue_cathar(worker, mode, groups, where, incumbent):
+    """With a worker, every group prepared and each cathar render the serial flow asks for queued on it, in group
+    order (`modules/two_pass_concurrency.py`); returns the sources (None without a worker)."""
+    if worker is None:
+        return None
+    sources = [_prepare_group(index, group, where) for index, group in enumerate(groups)]
+    for index, (group, source) in enumerate(zip(groups, sources)):
+        if _wants_cathar(mode, group, where[2], (where[4][1], incumbent)):
+            _queue_group_cathar(worker, index, group, source)
+    return sources
+
+
+def _wants_cathar(mode, group, rate, tape):
+    """Whether `_decide` renders cathar for `group`; `tape` is `(tape_engine, incumbent)`."""
+    tape_engine, incumbent = tape
+    engine = rule_engine(mode, group, tape_engine)
+    skip_case = incumbent is not None and not cfg.TWO_PASS_ENGINE_CANDIDATE and engine == tape_engine
+    return two_pass_concurrency.wants_cathar(engine, skip_case, _wants_ear_pick(mode, group, rate), CATHAR)
+
+
+def _queue_group_cathar(worker, index, group, source):
+    """The group's cathar scan (kept for `_decide`) and its render queued on `worker`."""
+    strategy = group.strategies.get(CATHAR) or _scanned(group, source, CATHAR)
+    group.strategies[CATHAR] = strategy
+    folder = source.parent
+    label = two_pass_concurrency.group_label(index, CATHAR)
+    worker.submit(two_pass_concurrency.render_key(folder, CATHAR), label, lambda: _render_now(source, folder, CATHAR, strategy))
 
 
 def _log_groups(groups, rate):

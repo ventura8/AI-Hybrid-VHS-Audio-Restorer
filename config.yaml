@@ -1222,6 +1222,13 @@ two_pass_judge_own_span: false
 # - cathar_bias6: the suppressor's bias past the 4 that took Tele7abc's hiss
 #   under speech from 3.57 to 0.63 dB over its threshold.
 two_pass_candidates: []
+# Speed only; each keeps the output byte for byte (docs/configuration.md,
+# "Model cache" and "Concurrent cathar renders"). separator_cache_enable keeps
+# the neural model loaded between one file's renders (released at the file's
+# end); two_pass_concurrent_cathar renders two-pass's cathar renders (CPU) on a
+# worker beside the APL ones (GPU), the gate still deciding in group order.
+separator_cache_enable: true
+two_pass_concurrent_cathar: true
 # A group renders its presets only when the span the ear judges it on (its
 # padded scenes) reaches this many seconds: the judge reads nothing under its
 # 15 s window, so a shorter group's preset renders could never win.

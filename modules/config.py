@@ -1542,6 +1542,11 @@ TWO_PASS_CLUSTER_GATE = bool(CONFIG.get("two_pass_cluster_gate", False))
 TWO_PASS_JUDGE_OWN_SPAN = bool(CONFIG.get("two_pass_judge_own_span", False))
 TWO_PASS_ENGINE_CANDIDATE = bool(CONFIG.get("two_pass_engine_candidate", True))
 TWO_PASS_CANDIDATES = list(CONFIG.get("two_pass_candidates") or [])
+# Speed only, the output byte for byte (docs/configuration.md, "Model cache" and "Concurrent cathar renders"):
+# keep the audio-separator model loaded between the renders of one file (modules/separator_cache.py), and render
+# two-pass's cathar renders on a worker beside the APL ones (modules/two_pass_concurrency.py).
+SEPARATOR_CACHE_ENABLE = bool(CONFIG.get("separator_cache_enable", True))
+TWO_PASS_CONCURRENT_CATHAR = bool(CONFIG.get("two_pass_concurrent_cathar", True))
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
 APL_SPECTRAL_MARGIN_DB = float(CONFIG["apl_spectral_margin_db"])

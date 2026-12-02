@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from modules import batch_jobs, batch_parent, run_status
+from modules import batch_jobs, batch_parent, run_status, separator_cache
 from modules.config import APP_DIR, BATCH_JOBS, EAR_LISTENER, PROCESS_MODE
 from modules.memory_guard import BATCH_CHILD_ENV
 from modules.processing import get_video_duration_sec, process_hybrid_audio
@@ -195,6 +195,7 @@ def _restore_tracked(index, path, gpu_name):
     try:
         return process_hybrid_audio(path, gpu_name, target_output_dir=path.parent)
     finally:
+        separator_cache.release()
         run_status.end_file()
 
 

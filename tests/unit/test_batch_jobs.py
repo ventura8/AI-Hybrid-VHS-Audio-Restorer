@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from modules import batch_jobs
+from modules import batch_jobs, config
 
 
 @pytest.mark.parametrize("raw", ["auto", "AUTO", " auto ", None, "", 0, "0"])
@@ -75,16 +75,18 @@ def test_job_count_bounds_auto_and_an_integer(setting, mode, files, host, expect
     assert batch_jobs.job_count(setting, mode, files, host) == expected
 
 
-def test_file_ram_grows_with_the_tape_length():
+def test_file_ram_grows_with_the_tape_length(monkeypatch):
+    monkeypatch.setattr(config, "TWO_PASS_CONCURRENT_CATHAR", False)
     assert batch_jobs.file_ram_gb("auto", 0) == pytest.approx(7.0 * 1.15)
     assert batch_jobs.file_ram_gb("auto", 3600) == pytest.approx(14.2 * 1.15)
     assert batch_jobs.file_ram_gb("cathar", 3600) == pytest.approx(10.2 * 1.15)
     assert batch_jobs.file_ram_gb("auto", None) == batch_jobs.file_ram_gb("auto", 0)
 
 
-def test_measured_batch_no_longer_fits_eight_long_tapes():
+def test_measured_batch_no_longer_fits_eight_long_tapes(monkeypatch):
     """The 2026-11-29 folder: eight 26-minute tapes overrun the budget, four fit, and the 2 h 12 min one
-    fits beside two of them."""
+    fits beside two of them (without the concurrent cathar render, which v1.5.0 did not run)."""
+    monkeypatch.setattr(config, "TWO_PASS_CONCURRENT_CATHAR", False)
     budget, need = batch_jobs.ram_budget_gb(HOST), batch_jobs.file_ram_gb("auto", 26 * 60)
     assert 4 * need <= budget < 5 * need
     assert batch_jobs.file_ram_gb("auto", 7900) + 2 * need <= budget

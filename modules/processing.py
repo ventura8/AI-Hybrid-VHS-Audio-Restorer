@@ -43,6 +43,7 @@ from . import notch_ring_guard as _notch_ring_guard
 from . import post_neural_suppress as _post_neural_suppress
 from . import reference_suppress as _reference_suppress
 from . import resemble_denoise as _resemble
+from . import separator_cache as _separator_cache
 from . import source_checks as _source_checks
 from . import spectral_denoise as _spectral_denoise
 from . import stage_cache as _stage_cache
@@ -326,21 +327,38 @@ def _verify_separation_output(separation_out_dir, original_wav):
     return None, None
 
 
+def _separator_params(output_dir, normalization_threshold=_denoise_chunking.WHOLE_FILE_PEAK):
+    """The audio-separator constructor's arguments: the output folder, the threshold and the batching parameters."""
+    return {
+        "output_dir": str(output_dir),
+        "model_file_dir": str(MODELS_DIR),
+        "output_format": "wav",
+        "use_soundfile": True,
+        "normalization_threshold": normalization_threshold,
+        "vr_params": {"batch_size": GPU_BATCH_SIZE, "window_size": 320},
+        "mdxc_params": {"batch_size": GPU_BATCH_SIZE},
+        "mdx_params": {"batch_size": GPU_BATCH_SIZE},
+    }
+
+
 def _build_separator(output_dir, normalization_threshold=_denoise_chunking.WHOLE_FILE_PEAK):
     """Configures audio-separator instance with dynamic batching parameters."""
     separator_class = _get_audio_separator_class()
-    model_dir = MODELS_DIR
-    model_dir.mkdir(parents=True, exist_ok=True)
-    return separator_class(
-        output_dir=str(output_dir),
-        model_file_dir=str(model_dir),
-        output_format="wav",
-        use_soundfile=True,
-        normalization_threshold=normalization_threshold,
-        vr_params={"batch_size": GPU_BATCH_SIZE, "window_size": 320},
-        mdxc_params={"batch_size": GPU_BATCH_SIZE},
-        mdx_params={"batch_size": GPU_BATCH_SIZE},
-    )
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    return separator_class(**_separator_params(output_dir, normalization_threshold))
+
+
+def _loaded_separator(output_dir, model_name, normalization_threshold=_denoise_chunking.WHOLE_FILE_PEAK):
+    """A separator with `model_name` loaded, writing into `output_dir`: kept loaded between renders of the file when
+    `separator_cache_enable` is on (`modules/separator_cache.py`), else built and loaded for this call."""
+
+    def build_and_load():
+        separator = _build_separator(output_dir, normalization_threshold=normalization_threshold)
+        _load_separator_model(separator, model_name)
+        return separator
+
+    key = _separator_cache.cache_key(model_name, _separator_params(output_dir, normalization_threshold))
+    return _separator_cache.get(key, output_dir, build_and_load)
 
 
 def _resolve_separation_result(separation_out_dir, original_wav, output_files):
@@ -398,10 +416,8 @@ def _separate_stems_step(original_wav, separation_out_dir, vocals_model=None):
     log_msg("  [Step 1/5] Separating Stems (BS-Roformer - AI Engine)...")
 
     try:
-        separator = _build_separator(separation_out_dir)
-
         model_name = _resolve_override(vocals_model, VOCALS_MODEL)
-        _load_separator_model(separator, model_name)
+        separator = _loaded_separator(separation_out_dir, model_name)
 
         log_msg("    [AI] Starting Inference (GPU Accelerated)...")
         output_files = separator.separate(str(original_wav))
@@ -552,8 +568,7 @@ def _select_denoised_candidate(candidates_denoised, warning_message, input_wav, 
 
 def _denoise_whole(input_wav, denoised_output_dir, model_name, warning_message, fallback_on_failure):
     """Denoises the track in one pass and selects the clean stem from what the separator wrote."""
-    separator = _build_separator(denoised_output_dir)
-    _load_separator_model(separator, model_name)
+    separator = _loaded_separator(denoised_output_dir, model_name)
     log_msg("    [AI] Starting Inference (GPU Accelerated)...")
     separator.separate(str(input_wav))
     candidates_denoised = sorted(denoised_output_dir.glob(WAV_GLOB), key=lambda path: path.name.lower())
@@ -569,8 +584,7 @@ def _denoise_one_chunk(model_name):
 
     def denoise_chunk(chunk_wav, out_dir):
         out_dir.mkdir(parents=True, exist_ok=True)
-        separator = _build_separator(out_dir, normalization_threshold=_denoise_chunking.CHUNK_PEAK)
-        _load_separator_model(separator, model_name)
+        separator = _loaded_separator(out_dir, model_name, normalization_threshold=_denoise_chunking.CHUNK_PEAK)
         separator.separate(str(chunk_wav))
         produced = _denoise_chunking.clean_output_in(out_dir, model_name)
         if produced is None:
