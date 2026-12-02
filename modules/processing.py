@@ -40,6 +40,7 @@ from . import memory_guard as _memory_guard
 from . import mux_format as _mux_format
 from . import neural_level as _neural_level
 from . import notch_ring_guard as _notch_ring_guard
+from . import oom_report as _oom_report
 from . import post_neural_suppress as _post_neural_suppress
 from . import reference_suppress as _reference_suppress
 from . import resemble_denoise as _resemble
@@ -392,14 +393,11 @@ def _purge_corrupted_model_file(model_name):
 
 
 def _load_separator_model(separator, model_name):
-    """Loads model into separator, automatically purging and re-downloading if corrupt."""
+    """Loads model into separator, purging and re-downloading it if corrupt; out of memory raises and keeps the file."""
     log_msg(f"    [AI] Loading Model: {model_name}")
-    try:
-        separator.load_model(model_filename=model_name)
-    except Exception as exc:
-        log_msg(f"    [Warning] Initial model load failed ({exc}). Purging local file and retrying...", is_error=True)
-        _purge_corrupted_model_file(model_name)
-        separator.load_model(model_filename=model_name)
+    _oom_report.load_model_or_purge(
+        lambda: separator.load_model(model_filename=model_name), model_name, _purge_corrupted_model_file, log_msg
+    )
 
 
 def _separate_stems_step(original_wav, separation_out_dir, vocals_model=None):
