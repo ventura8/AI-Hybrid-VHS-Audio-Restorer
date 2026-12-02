@@ -2061,6 +2061,53 @@ pause hiss both renders keep is the next target: a per-file pause depth
 read on the hiss removed under the programme (APL v10, "Pause Floor
 Keeper").
 
+### The suppressor's gain upgrades (2026-12-02)
+
+Three keys, each off, change how the reference suppressor reads its gain
+(`modules/suppressor_gain.py`; `modules/reference_suppress.py` hands its
+settings there and, with every key off, calls the shipped estimator, so every
+output keeps its samples and its name). They reach both engines' suppressor:
+
+- `suppress_cepstral_smoothing`: the a priori SNR comes from the
+  maximum-likelihood speech power smoothed over time in the cepstrum
+  (Breithaupt, Gerkmann and Martin 2008) instead of the decision-directed
+  rule: 0.5 on the envelope quefrencies, 0.7 in the middle, 0.97 on the fine
+  structure, 0.2 at a voiced frame's pitch quefrency (70-300 Hz), the
+  constants themselves smoothed by 0.96 and the ML speech power held at
+  -27 dB of the noise. The paper's grid is 16 kHz with a 512-point frame: the
+  quefrency ranges and the pitch band are rescaled by the file's rate, and
+  every per-frame constant by the hop's duration, c^(hop / paper hop), the
+  paper's hop taken as half its frame (not in the fact-check).
+- `suppress_omlsa_gain`: G = G_H1^p * G_min^(1 - p) (Cohen 2001), G_min the
+  suppressor's own gain floor and p the speech-presence probability, from
+  the a priori absence probability of the averaged a priori SNR over a local
+  and a global span of bins (capped at 0.95; the frame term left out). The
+  spans keep their width in Hz from Cohen's 512-point frame at 16 kHz and the
+  average (0.7 per 8 ms hop) its time constant.
+- `suppress_masking_floor`: per band, the gain never falls under
+  sqrt(T_mask / noise). T_mask is the masked threshold of the programme over
+  the hiss by ear v4's model (`hiss_programme.masked_threshold_spl`, the
+  reading `dsp.hiss_prog_excess_db` stands on) at its critical playback
+  level, so hiss under its threshold is never cut: no dead air and no
+  dulling for hiss nobody hears. The masker leaves out three standard
+  deviations of the hiss's own band power, or the floor flickers with the
+  hiss's draws. The fact-check corrected the floor's attribution: Virag 1999
+  adapts a subtraction factor and floor from the threshold, Tsoukalas 1997
+  uses another gain; this form is closer to Gustafsson, Jax and Vary 1998.
+
+On voiced bursts in white hiss (`tests/unit/test_suppressor_gain.py`) the
+musical-noise proxy of the noise-only frames (the variance of their isolated
+peaks, each bin against its own median) read 11.7 dB^2 with the shipped
+estimator, 4.6 with cepstral smoothing, 6.0 with OM-LSA, 9.8 with the masking
+floor and 5.4 with all three; the speech level held within 0.01 dB. The
+masking floor left the pauses 7.4 dB down where the shipped estimator took
+14.7: on that fixture the rest of the hiss sat under the threshold in quiet
+at the critical level. The papers' constants are confirmed by the fact-check
+of 2026-12-02; no key is on until the AI ear confirms it on the Tata tapes,
+the IA corpus and realistic-v2, and no MOS predictor both tunes and judges
+them (Ochiai et al. 2026, confirmed: optimising against MOS predictors
+raised those predictors, not a held-out one).
+
 ## auto_pure_linear Burst Ceiling
 
 Two `auto_pure_linear` keys added on 2026-10-12 for the hiss the

@@ -24,7 +24,7 @@ or that cannot be read leaves the restored file as it came.
 import hashlib
 from pathlib import Path
 
-from . import spectral_suppress
+from . import suppressor_gain
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
 
@@ -54,13 +54,16 @@ def target_for(restored_wav, audio_dir, settings):
 
 def suppress(source_wav, restored_wav, audio_dir, settings):
     """The restored audio gained by the source's SNR; the restored input when it could not run."""
+    # Gain hook (modules/suppressor_gain.py): the gain upgrades switched on join the settings, so the output's name
+    # carries them; with every one off the settings, the name and the estimator are the shipped ones.
+    settings = suppressor_gain.with_upgrades(settings)
     target = target_for(restored_wav, audio_dir, settings)
     if is_valid_audio(target):
         log_msg(f"    [Reference Suppress] Reusing {target.name}.")
         return target
     target.parent.mkdir(parents=True, exist_ok=True)
     log_msg("    [Reference Suppress] MMSE-LSA gain read on the source's SNR, applied to the restored audio...")
-    result = spectral_suppress.suppress_by_reference_or_none(source_wav, restored_wav, target, **settings)
+    result = suppressor_gain.suppress_by_reference_or_none(source_wav, restored_wav, target, **settings)
     if result is None:
         log_msg("    [Reference Suppress] Skipped: the restored audio goes on as it came.")
         return Path(restored_wav)
