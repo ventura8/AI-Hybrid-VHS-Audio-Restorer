@@ -335,13 +335,33 @@ def read_result(preset_dir):
     return wav if wav.is_file() else None
 
 
+CHILD_TIMEOUT_PER_SECOND = 20.0
+CHILD_TIMEOUT_BASE_S = 1800.0
+
+
+def child_timeout(source):
+    """Seconds a preset child may run before it counts as hung: 20 x the group's audio length + 1800 s.
+
+    Quality before speed: the bound only catches a real hang (a CUDA deadlock, a stuck ffmpeg), never a slow render.
+    """
+    import soundfile as sf
+
+    try:
+        length = sf.info(str(source)).duration
+    except Exception:
+        length = 0.0
+    return CHILD_TIMEOUT_PER_SECOND * length + CHILD_TIMEOUT_BASE_S
+
+
 def run_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=None):
     """Renders `source` with `engine` in a child reading `overlay_path`, into `preset_dir`; returns the restored WAV.
 
     The child keeps the parent's working directory, so relative paths in the settings resolve as the parent's do.
     Raises RuntimeError when the child fails or records no output. A recorded output from an earlier run is reused.
     """
-    from .utils import run_command_with_progress
+    import subprocess
+
+    from .utils import log_msg, run_command_with_progress
 
     done = read_result(preset_dir)
     if done is not None:
@@ -349,7 +369,11 @@ def run_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=No
     dump_strategy(strategy, Path(preset_dir) / STRATEGY_NAME)
     try:
         cmd = child_command(source, preset_dir, engine, None)
-        run_command_with_progress(cmd, env=child_env(overlay_path, stage_cache), description="Two-pass preset")
+        limit = child_timeout(source)
+        run_command_with_progress(cmd, env=child_env(overlay_path, stage_cache), description="Two-pass preset", timeout=limit)
+    except subprocess.TimeoutExpired as exc:
+        log_msg(f"    [Two-pass] WARNING: preset child in {preset_dir} hung past {limit:.0f} s; killed.", level="WARNING")
+        raise RuntimeError(f"preset render in {preset_dir} timed out after {limit:.0f} s") from exc
     except Exception as exc:
         raise RuntimeError(f"preset render in {preset_dir} failed: {exc}") from exc
     wav = read_result(preset_dir)

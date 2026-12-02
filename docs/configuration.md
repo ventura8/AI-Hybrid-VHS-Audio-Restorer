@@ -557,6 +557,19 @@ A group whose judged span (its padded scenes, `two_pass.preset_judged_seconds`)
 is under `two_pass_preset_min_s` (15 s, the judge's window, under which it
 reads nothing) renders no preset.
 
+A preset child that hangs (a CUDA deadlock, a stuck ffmpeg) is killed with its
+whole process tree after 20 times the group's audio length plus 1800 s
+(`two_pass_presets.child_timeout`, `modules/process_watchdog.py`), and the
+preset is left out with a WARNING; the bound catches hangs only, never a slow
+render. A preset folder without `rendered.txt` is emptied before a resume, so
+a killed child's half-written files are never reused. With presets enabled a
+batch sizes each file for two processes: the child's RAM (7 GB plus 7.2 GB
+per hour) is added to the file's need and each neural file counts twice
+`NEURAL_VRAM_GB` (`modules/batch_jobs.py`); without presets the numbers are
+unchanged. The cluster gate reads its tape context at the scenes' rate,
+resampling a source captured at another rate, and writes each cluster into a
+cleared folder of its own (`cluster_<id>_<hash>`).
+
 Twelve presets ship defined but off until the AI ear confirms them. Three are
 strong steps from the tuning history: `apl_v10`, the APL v10 loop's plateau
 (fill 24, cut 18, no air shelf, `apl_suppress_noise_bias` 2; its IA

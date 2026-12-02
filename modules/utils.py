@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Set
 
-from modules import run_status
+from modules import process_watchdog, run_status
 
 try:
     import soundfile as sf
@@ -808,10 +808,12 @@ def _finish_command(process, cmd, description, start_time, duration, output_buff
     raise subprocess.CalledProcessError(process.returncode, cmd, output="".join(output_buffer))
 
 
-def run_command_with_progress(cmd, env=None, description=DEFAULT_PROGRESS_DESCRIPTION, total_duration=None):
+def run_command_with_progress(cmd, env=None, description=DEFAULT_PROGRESS_DESCRIPTION, total_duration=None, timeout=None):
     """
     Runs a subprocess and parses progress from its output.
     Supports FFmpeg and TQDM-style output.
+
+    With `timeout` (seconds) a hung command's whole process tree is killed and `subprocess.TimeoutExpired` raised.
     """
     start_time = time.time()
     sys.stdout.write("\n")  # Ensure we start on a new line
@@ -824,7 +826,8 @@ def run_command_with_progress(cmd, env=None, description=DEFAULT_PROGRESS_DESCRI
 
     duration = max(0.1, total_duration) if total_duration else None
     tqdm_re = re.compile(r"(\d+)%\s*[|:]")
-    output_buffer = _drain_process_output(process, start_time, duration, description, tqdm_re)
+    drain = functools.partial(_drain_process_output, process, start_time, duration, description, tqdm_re)
+    output_buffer = process_watchdog.watched(process, cmd, timeout, drain, _active_processes.discard)
     _finish_command(process, cmd, description, start_time, duration, output_buffer)
 
 

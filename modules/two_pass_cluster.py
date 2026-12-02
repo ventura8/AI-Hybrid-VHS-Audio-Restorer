@@ -15,6 +15,8 @@ the context is equal on every side and only dilutes. This padding is for judging
 each group's own span.
 """
 
+import hashlib
+import shutil
 from math import gcd
 
 import numpy as np
@@ -109,11 +111,15 @@ def context_bounds(span, judged, rate, total):
     return (lo - before, lo), (hi, hi + after)
 
 
-def tape_mono(path, lo, hi):
-    """Tape samples `[lo, hi)` of `path`'s mono mix (at its own rate)."""
-    with sf.SoundFile(str(path)) as reader:
-        reader.seek(lo)
-        return reader.read(hi - lo, dtype="float32", always_2d=True).mean(axis=1)
+def tape_frames(path, rate):
+    """`path`'s length in samples at `rate` (the scenes' rate), whatever its own rate."""
+    info = sf.info(str(path))
+    return round(info.frames * rate / info.samplerate)
+
+
+def tape_mono(path, lo, hi, rate):
+    """Tape samples `[lo, hi)` (at `rate`, the scenes' rate) of `path`'s mono mix, resampled to `rate`."""
+    return incumbent_mono(path, lo, hi, rate)
 
 
 def incumbent_mono(incumbent_wav, lo, hi, rate):
@@ -129,8 +135,8 @@ def incumbent_mono(incumbent_wav, lo, hi, rate):
 def context(members, judged, original, incumbent_wav, rate):
     """`(source_before, source_after, held_before, held_after)` mono at `rate` around the first member, bringing
     `judged` samples to the ear's window; empty when no padding is needed."""
-    (b_lo, b_hi), (a_lo, a_hi) = context_bounds(anchor(members[0]), judged, rate, sf.info(str(original)).frames)
-    tape = (tape_mono(original, b_lo, b_hi), tape_mono(original, a_lo, a_hi))
+    (b_lo, b_hi), (a_lo, a_hi) = context_bounds(anchor(members[0]), judged, rate, tape_frames(original, rate))
+    tape = (tape_mono(original, b_lo, b_hi, rate), tape_mono(original, a_lo, a_hi, rate))
     held = (incumbent_mono(incumbent_wav, b_lo, b_hi, rate), incumbent_mono(incumbent_wav, a_lo, a_hi, rate))
     return tape + held
 
@@ -142,12 +148,22 @@ def joined(members, paths, rate, around, path):
     return path
 
 
+def cluster_folder(members):
+    """A cleared folder of the cluster's own: its id plus a short hash of its members, so clusters never share files."""
+    names = "|".join(str(member.source) for member in members)
+    digest = hashlib.sha256(names.encode("utf-8")).hexdigest()[:10]
+    folder = members[0].source.parent / f"cluster_{members[0].key[0]}_{digest}"
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir(parents=True)
+    return folder
+
+
 def judge_cluster(members, spans, original, incumbent_wav, rate):
     """The ear's choice for `members` judged together, `spans` being their incumbent cuts."""
     from .ear import judge
 
-    folder = members[0].source.parent / "cluster"
-    folder.mkdir(parents=True, exist_ok=True)
+    folder = cluster_folder(members)
     judged = sum(len(member_mono(m, m.source, rate)) for m in members)
     pad = context(members, judged, original, incumbent_wav, rate)
     source = joined(members, [m.source for m in members], rate, pad[:2], folder / "source.wav")

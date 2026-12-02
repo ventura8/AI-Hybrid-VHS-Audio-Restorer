@@ -137,10 +137,25 @@ def ram_budget_gb(host):
     return max(total - max(RAM_RESERVE_MIN_GB, total * RAM_RESERVE_SHARE), 1.0)
 
 
+def presets_enabled():
+    """Whether two-pass runs setting presets, each in a child process beside the file's own (`two_pass_presets.run_child`)."""
+    from . import config as cfg
+
+    return bool(cfg.TWO_PASS_ENABLE and cfg.TWO_PASS_CANDIDATES)
+
+
+def processes_per_file():
+    """The restoring processes one file holds at its peak: 2 while a preset child renders beside the parent, else 1."""
+    return 2 if presets_enabled() else 1
+
+
 def file_ram_gb(mode, seconds):
-    """The host memory one file of `seconds` needs in `mode`, with the margin."""
+    """The host memory one file of `seconds` needs in `mode`, with the margin; a preset child's need again when presets
+    run (a neural child takes about 7 GB plus 7.2 GB per hour, as the parent does)."""
     base = NEURAL_BASE_RAM_GB if mode_class(mode) == "neural" else OTHER_BASE_RAM_GB
-    return (base + RAM_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600) * RAM_MARGIN
+    one = base + RAM_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600
+    child = NEURAL_BASE_RAM_GB + RAM_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600 if presets_enabled() else 0.0
+    return (one + child) * RAM_MARGIN
 
 
 def slots(mode, host):
@@ -151,7 +166,7 @@ def slots(mode, host):
         return host["cores"]
     if kind == "ffmpeg":
         return host["cores"] // FFMPEG_CORES_PER_JOB
-    return int(max(host["vram_gb"] - VRAM_RESERVE_GB, 0.0) // NEURAL_VRAM_GB)
+    return int(max(host["vram_gb"] - VRAM_RESERVE_GB, 0.0) // (NEURAL_VRAM_GB * processes_per_file()))
 
 
 def job_count(setting, mode, file_count, host):
