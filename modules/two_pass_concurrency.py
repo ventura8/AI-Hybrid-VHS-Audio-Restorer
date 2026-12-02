@@ -10,16 +10,18 @@ A render queued but never asked for (a group after one with no engine) is cancel
 the groups end. Its memory is counted by `batch_jobs.concurrent_render_ram_gb`.
 """
 
-import threading
+import itertools
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 from . import config as cfg
 from . import process_watchdog
 from .log_context import log_prefix
+from .process_owner import owned_by, release, stop
 from .utils import log_msg, running_processes
 
 _ACTIVE = {"worker": None}
+_OWNERS = itertools.count(1)
 
 
 def enabled():
@@ -37,7 +39,8 @@ class Worker:
     def __init__(self):
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="two-pass-cathar")
         self._futures = {}
-        self.thread_ident = None
+        # The owner every command of this worker's renders is tagged with, nested pools included (`owned_by`).
+        self.owner = ("two-pass-cathar", next(_OWNERS))
 
     def submit(self, key, label, task, need_gb=0.0):
         """Queues `task()` under `key`, its log lines prefixed with `label`; it starts only while `need_gb` of RAM
@@ -45,8 +48,7 @@ class Worker:
         self._futures[key] = self._executor.submit(self._run, label, task, need_gb)
 
     def _run(self, label, task, need_gb):
-        self.thread_ident = threading.get_ident()
-        with log_prefix(label):
+        with owned_by(self.owner), log_prefix(label):
             if not ram_fits(need_gb):
                 log_msg(f"    [Two-pass] {need_gb:.1f} GB of RAM is not free: this cathar render waits for the main thread.")
                 return DEFERRED
@@ -65,17 +67,23 @@ class Worker:
         _report(failures)
 
     def abort(self):
-        """Unwinding on an error: cancels what has not started, kills the running render's processes, no wait."""
-        self._executor.shutdown(wait=False, cancel_futures=True)
-        self._futures.clear()
-        if self.thread_ident is not None:
-            kill_thread_processes(self.thread_ident)
+        """Unwinding on an error: no command of the worker starts any more, what has not started is cancelled, the
+        running render's processes are killed, and the worker is waited for and swept again, so nothing it started
+        outlives the groups or writes into a group folder after them."""
+        stop(self.owner)
+        try:
+            kill_thread_processes(self.owner)
+            self._executor.shutdown(wait=True, cancel_futures=True)
+            self._futures.clear()
+            kill_thread_processes(self.owner)
+        finally:
+            release(self.owner)
 
 
-def kill_thread_processes(thread_ident):
-    """Kills, with their process trees, the running commands thread `thread_ident` started."""
+def kill_thread_processes(owner):
+    """Kills, with their process trees, the running commands tagged `started_by = owner`."""
     for process in running_processes():
-        if getattr(process, "started_by", None) == thread_ident:
+        if getattr(process, "started_by", None) == owner:
             process_watchdog.kill_process_tree(process.pid)
 
 

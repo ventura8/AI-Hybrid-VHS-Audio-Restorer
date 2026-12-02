@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import log_context, memory_guard, processing, two_pass, two_pass_concurrency, utils
+from modules import log_context, memory_guard, process_owner, processing, two_pass, two_pass_concurrency, utils
 from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _scene, _wav
 from tests.unit.test_two_pass_incumbent import _judge_by_name
@@ -225,3 +225,28 @@ def _run_threads(threads):
         thread.start()
     for thread in threads:
         thread.join()
+
+
+def test_an_abort_stops_the_workers_next_command_and_waits_for_the_worker(monkeypatch):
+    monkeypatch.setattr(two_pass_concurrency.cfg, "TWO_PASS_CONCURRENT_CATHAR", True)
+    monkeypatch.setattr(process_owner, "STOPPED", set())
+    started, release, outcome = threading.Event(), threading.Event(), []
+    monkeypatch.setattr(two_pass_concurrency, "kill_thread_processes", lambda owner: release.set())
+    monkeypatch.setattr(utils.subprocess, "Popen", lambda *_a, **_kw: outcome.append("started"))
+
+    def render():
+        started.set()
+        release.wait(5)
+        time.sleep(0.05)
+        try:
+            utils._start_process(["cathar", "next-step"])
+        except utils.RunStoppingError:
+            outcome.append("refused")
+
+    with pytest.raises(ValueError):
+        with two_pass_concurrency.worker() as worker:
+            worker.submit(("a", "cathar"), "", render)
+            started.wait(5)
+            raise ValueError("main thread")
+    assert outcome == ["refused"]
+    assert worker.owner not in process_owner.STOPPED

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import cathar, cathar_declip_split
+from modules import cathar, cathar_declip_split, process_owner
 
 
 def _fake_cathar(seen):
@@ -68,3 +68,16 @@ def test_the_per_channel_runner_hands_the_tmp_output_to_the_split(tmp_path):
     with patch.object(cathar_declip_split, "declip_channels") as split:
         cathar._run_per_channel(["declip"], tmp_path / "a.wav", tmp_path / "b.tmp.wav", "Cathar Declip", 3.0)
     split.assert_called_once_with(["declip"], tmp_path / "a.wav", tmp_path / "b.tmp.wav", 3.0)
+
+
+def test_each_channels_command_carries_the_callers_owner(tmp_path):
+    source, _audio = _stereo(tmp_path)
+    owners = []
+
+    def run(cmd, description=None, total_duration=None):
+        owners.append(process_owner.current())
+        shutil.copyfile(cmd[-4], cmd[-2])
+
+    with patch.object(cathar_declip_split, "run_command_with_progress", side_effect=run), process_owner.owned_by("worker"):
+        cathar_declip_split.declip_channels(["declip"], source, tmp_path / "declipped_in.tmp.wav", 1.0)
+    assert owners == ["worker", "worker"]

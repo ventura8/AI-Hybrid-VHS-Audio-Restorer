@@ -209,3 +209,12 @@ def test_every_ranked_or_guarded_reading_is_produced(tmp_path):
     produced = {key.split(".", 1)[0] for key in judge.judge(paths["src"], paths["out"]).readings}
     wanted = {key.split(".", 1)[0] for table in (judge.RANKING, judge.GUARDS, judge.MOVE_GUARDS) for key in table}
     assert wanted - produced == set()
+
+
+def test_a_group_just_over_the_window_is_read_although_alignment_trims_it(tmp_path):
+    rng = np.random.default_rng(3)
+    n = int(judge.WINDOW_S * RATE) + 5
+    take = (_speech(n, rng) + 0.005 * rng.standard_normal(n)).astype(np.float32)
+    path = tmp_path / "group.wav"
+    sf.write(str(path), take, RATE, subtype="FLOAT")
+    assert judge.judge(path, path).distance is not None

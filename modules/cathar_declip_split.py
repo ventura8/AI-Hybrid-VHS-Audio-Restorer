@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import soundfile as sf
 
+from .process_owner import current, owned_by
 from .utils import CATHAR_BIN, run_command_with_progress
 
 
@@ -43,7 +44,13 @@ def _split(input_wav, tmp_wav):
     return parts, rate
 
 
-def _declip_one(cmd_args, part, out, total_duration):
+def _declip_one(cmd_args, part, out, total_duration, owner):
+    """Declips one channel; its command is tagged with `owner`, the caller's, so an abort of the caller kills it."""
+    with owned_by(owner):
+        return _run_declip(cmd_args, part, out, total_duration)
+
+
+def _run_declip(cmd_args, part, out, total_duration):
     cmd = [CATHAR_BIN] + list(cmd_args) + [str(part), "-o", str(out), "--no-banner"]
     run_command_with_progress(cmd, description=f"Cathar Declip ({part.stem[-3:]})", total_duration=total_duration)
     return out
@@ -63,9 +70,10 @@ def declip_channels(cmd_args, input_wav, tmp_wav, total_duration=None):
     """Declips every channel of `input_wav` concurrently and writes the merged result to `tmp_wav`."""
     parts, rate = _split(input_wav, tmp_wav)
     outputs = [_part(tmp_wav, "out", index) for index in range(len(parts))]
+    owner = current()
     try:
         with ThreadPoolExecutor(max_workers=len(parts)) as pool:
-            list(pool.map(lambda pair: _declip_one(cmd_args, pair[0], pair[1], total_duration), zip(parts, outputs)))
+            list(pool.map(lambda pair: _declip_one(cmd_args, pair[0], pair[1], total_duration, owner), zip(parts, outputs)))
         _merge(outputs, rate, tmp_wav)
     finally:
         _remove(parts + outputs)
