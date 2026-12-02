@@ -97,8 +97,14 @@ alignment:
   outside the ties. Without that gate the ear read SOTI's pause hiss +3.9 dB,
   Gaudeamus5's pump +13 dB and Vaccin's hiss under programme +0.8 dB. The
   seams are crossfaded, then the track is synced and muxed once
-  (`modules/two_pass.py`). A one-scene tape keeps the single pass byte for
-  byte. `two_pass_candidates` (empty) lets each group also render named
+  (`modules/two_pass.py`). A group under the ear's 15 s window is judged
+  with the other short groups of its noise cluster, padded with incumbent
+  context to 15 s, and the shared winner applies to each member that
+  rendered it (`two_pass_cluster_gate`, off until the ear confirms it,
+  `modules/two_pass_cluster.py`; 95
+  of 106 such groups tied or went unread alone in the v1.5.0 logs). A
+  one-scene tape keeps the single pass byte for byte.
+  `two_pass_candidates` (empty) lets each group also render named
   setting presets (`two_pass_presets`) in a child process with an overlay
   config, for the gate to weigh; the shipped presets stay off until the ear
   confirms them. A mono source is written as dual-mono stereo, panned

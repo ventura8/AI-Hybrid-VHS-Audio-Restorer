@@ -456,6 +456,28 @@ limiter's 219-sample delay is compensated
 (`mux_limiter_latency_compensation`). A tape that reads as one scene runs the single
 pass unchanged, byte for byte.
 
+**Short groups** (`two_pass_cluster_gate`, off until the ear confirms it;
+`modules/two_pass_cluster.py`).
+The judge reads 15 s windows, and on the v1.5.0 logs 95 of 106 groups under
+15 s tied the incumbent or went unread when gated alone (21% of the logged
+tape seconds sat in tied groups). A group whose own scene time is under 15 s
+now waits until every group has rendered. It is then judged together with
+the other short groups of its noise cluster: for the incumbent, each engine
+and each preset, the members' spans are joined in order against their joined
+sources, each fit to its source's length. A member without a candidate's
+render lends its incumbent span there, so every candidate is read against
+the same source. The ear's choice applies to every member that rendered it,
+each level-matched to its own incumbent span; a member without it keeps the
+incumbent. When the joined source is still under 15 s, it is padded with
+real tape from the scenes around the first member's first piece. The
+candidates get the incumbent's render of that same tape. The padding is for
+judging only: the stitch reads each group's own span. A group of 15 s or
+more is gated alone, as before. Off (the default) gates every group alone and
+keeps v1.5.0's bytes. It waits for the ear's confirmation: on two 15 s IA
+clips (048, 123) every short group's candidate was sample-identical to the
+incumbent (the 10 s padding made each group source the whole clip), so the
+gate read 0.00 for both and the gain, if any, must come from long tapes.
+
 End to end (2026-12-01) the joined tape was Tele7abc (60 s) followed by
 Gaudeamus5 (60 s). Pass 1 found 4 scenes. The ear kept cathar for the speech
 group (distance 0.10 against APL's 5.53) and APL for the choir (32.41 against

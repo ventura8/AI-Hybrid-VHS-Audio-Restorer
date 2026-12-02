@@ -43,7 +43,7 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from . import config as cfg
-from . import vhs_analysis, vhs_segments
+from . import two_pass_cluster, vhs_analysis, vhs_segments
 from .utils import log_msg
 
 APL, CATHAR, AUTO = "auto_pure_linear", "cathar", "auto"
@@ -68,6 +68,8 @@ class Group:
     strategies: dict = field(default_factory=dict)
     gain: float = 1.0
     events: list = field(default_factory=list)
+    source: Path = None
+    pending: bool = False
 
     def seconds(self, rate):
         """The group's scene time (padding excluded)."""
@@ -535,8 +537,30 @@ def _render_groups(mode, groups, original, folder, rate, events=(), tape_engine=
             group.events = group_events(events, group, rate)
         if not _decide_and_gate(mode, group, source, group_dir, rate, (tape_engine, incumbent)):
             return False
-        log_msg(f"    [Two-pass] Group {index + 1} ({len(group.scenes)} scene(s), {group.seconds(rate):.0f} s): {group.engine}")
+    _gate_short(groups, original, incumbent, rate)
+    _log_groups(groups, rate)
     return True
+
+
+def _log_groups(groups, rate):
+    for index, group in enumerate(groups):
+        log_msg(f"    [Two-pass] Group {index + 1} ({len(group.scenes)} scene(s), {group.seconds(rate):.0f} s): {group.engine}")
+
+
+def _gate_short(groups, original, incumbent, rate):
+    """The short groups left pending, judged with their cluster-mates (`two_pass_cluster`), each taking the choice."""
+    pending = [group for group in groups if group.pending]
+    for members in two_pass_cluster.clusters(pending).values():
+        _gate_cluster(members, original, incumbent, rate)
+
+
+def _gate_cluster(members, original, incumbent, rate):
+    """One cluster's short groups judged together; each takes the shared choice (the incumbent without its render)."""
+    spans = [cut_incumbent(incumbent.path, m, m.source.parent / "incumbent.wav", rate) for m in members]
+    choice = two_pass_cluster.judge_cluster(members, spans, original, incumbent.path, rate)
+    for member, span in zip(members, spans):
+        apply_choice(member, choice, span, incumbent)
+        member.pending = False
 
 
 def _decide_and_gate(mode, group, source, folder, rate, tape):
@@ -546,8 +570,16 @@ def _decide_and_gate(mode, group, source, folder, rate, tape):
         return False
     if incumbent is not None:
         add_presets(group, source, folder, rate)
-        gate(group, source, folder, incumbent, rate)
+        group.source, group.pending = source, _judged_with_cluster(group, rate)
+        if not group.pending:
+            gate(group, source, folder, incumbent, rate)
     return True
+
+
+def _judged_with_cluster(group, rate):
+    """Whether the group waits for its cluster's gate: `two_pass_cluster_gate` on and its own time under the ear's
+    window."""
+    return cfg.TWO_PASS_CLUSTER_GATE and two_pass_cluster.is_short(group, rate)
 
 
 def _engine_available(engine):
@@ -703,11 +735,16 @@ def gate(group, source, folder, incumbent, rate):
     choice = judge.prefer_over(held, verdicts)
     texts = ", ".join(_gate_text(engine, verdict, held, choice) for engine, verdict in verdicts.items())
     log_msg(f"    [Two-pass] Incumbent gate: {choice} ({_verdict_text(INCUMBENT, held)}, {texts})")
-    if choice == INCUMBENT:
+    return apply_choice(group, choice, span, incumbent)
+
+
+def apply_choice(group, choice, span, incumbent):
+    """The group takes `choice`, level-matched to its incumbent `span`; the incumbent when it has no such render."""
+    if choice not in group.renders or choice == INCUMBENT:
         group.renders[INCUMBENT], group.strategies[INCUMBENT] = span, incumbent.strategy
         group.engine, group.gain = INCUMBENT, 1.0
-    else:
-        group.engine, group.gain = choice, level_gain(span, group.renders[choice])
+        return INCUMBENT
+    group.engine, group.gain = choice, level_gain(span, group.renders[choice])
     return choice
 
 
