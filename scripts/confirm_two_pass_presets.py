@@ -50,7 +50,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import yaml
 
@@ -469,12 +469,17 @@ def rendered(folder, row):
     return path if path.exists() else None
 
 
+def path_stem(path):
+    """A file's stem from a Windows or POSIX path, on any host (inputs.json holds Windows paths)."""
+    return PureWindowsPath(path).stem
+
+
 def night_renders(ctx, tag, presets, wanted):
     """IA renders from the night's light copies: {'S', 'P', 'src': fn(row)}."""
-    stems = {Path(p).stem: n for n, p in night_names(ctx).items()}
+    stems = {path_stem(p): n for n, p in night_names(ctx).items()}
 
     def name(row):
-        return stems[Path(row[EXCERPT]).stem]
+        return stems[path_stem(row[EXCERPT])]
 
     names = [name(row) for row in wanted]
     ensure_incumbents(ctx, names)

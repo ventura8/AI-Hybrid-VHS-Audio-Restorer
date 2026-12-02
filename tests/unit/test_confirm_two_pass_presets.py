@@ -177,3 +177,8 @@ def test_main_runs_the_named_steps(tmp_path, monkeypatch):
     driver.main(["apl_v10", "--steps", "ia", "--no-wait", "--work-root", str(tmp_path), "--incumbent-repo", str(tmp_path)])
     assert ran == [("wait", True), ("ia", "apl_v10", "apl_v10")]
     assert "done" in (tmp_path / "confirm.log").read_text(encoding="utf-8")
+
+
+def test_path_stem_reads_windows_and_posix_paths():
+    assert driver.path_stem(r"E:\Test\001_tape.mkv") == "001_tape"
+    assert driver.path_stem("/home/u/src/001_tape.mkv") == "001_tape"
