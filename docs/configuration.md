@@ -557,6 +557,13 @@ A group whose judged span (its padded scenes, `two_pass.preset_judged_seconds`)
 is under `two_pass_preset_min_s` (15 s, the judge's window, under which it
 reads nothing) renders no preset.
 
+Measured against v1.5.0 (2026-12-02), the `none` baseline (no presets)
+passed: Tata 4 of 4 tapes with 0 trips and the audibility check identical,
+IA 40 of 41 multi-scene clips with 0 trips, realistic-v2 identical. No
+preset tried (`apl_v10`, `apl_fill24`, `apl_v10_lite`, `apl_bias15`) gave a
+measured gain; `apl_v10` won only 5 of 117 groups, so `two_pass_candidates`
+stays empty.
+
 **Per-group strength search** (`two_pass_search`, false, and the table
 `two_pass_search_knobs`, engine to an ordered list of `key` and `grid`;
 `modules/two_pass_search.py`) finds each group's own cleaning strength with the
