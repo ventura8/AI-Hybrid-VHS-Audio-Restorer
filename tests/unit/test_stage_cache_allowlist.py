@@ -122,7 +122,7 @@ READ_SITES = {
     "two_pass_candidates": ("TWO_PASS_CANDIDATES", {"two_pass.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"}),
     "two_pass_search": ("TWO_PASS_SEARCH", {"two_pass.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"}),
     "two_pass_search_knobs": ("TWO_PASS_SEARCH_KNOBS", {"two_pass_stamps.py:<module>"}),
-    "two_pass_wow_correct": ("TWO_PASS_WOW_CORRECT", {"wow_correct.py:apply"}),
+    "two_pass_wow_correct": ("TWO_PASS_WOW_CORRECT", {"wow_correct.py:apply", "two_pass_maps.py:tape_warp"}),
     "two_pass_model_switch": (
         "TWO_PASS_MODEL_SWITCH",
         {"two_pass_switch.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"},
