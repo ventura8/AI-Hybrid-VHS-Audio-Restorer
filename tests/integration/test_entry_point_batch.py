@@ -52,9 +52,9 @@ def _parallel(tmp_path, monkeypatch, codes, durations=None, host=HOST, jobs=2):
     files = [Path(name) for name in codes]
     calls = []
 
-    def child(path, log_dir, alone=False):
-        calls.append((path.name, alone))
-        return codes[path.name][1] if alone else codes[path.name][0]
+    def child(path, log_dir, alone=False, retry=False):
+        calls.append((path.name, alone) if not retry else (path.name, "side"))
+        return codes[path.name][min(len(codes[path.name]) - 1, 2)] if retry else codes[path.name][1 if alone else 0]
 
     durations = durations or {}
     with (
@@ -71,7 +71,30 @@ def test_run_parallel_batch_retries_a_failed_file_alone(tmp_path, capsys, monkey
     assert failed == []
     assert [call for call in calls if call[1]] == [("b.mp4", True)]
     assert "3 files, up to 2 at a time" in out
-    assert "1 files failed beside the other jobs" in out
+
+
+def test_a_single_failed_file_skips_the_side_by_side_retry(tmp_path, capsys, monkeypatch):
+    _parallel(tmp_path, monkeypatch, {"a.mp4": (0, 0), "b.mp4": (1, 0), "c.mp4": (0, 0)})
+    out = capsys.readouterr().out
+    assert "1 files still failing; restoring each again on its own" in out
+    assert "side by side" not in out
+
+
+def test_run_parallel_batch_retries_several_failed_files_side_by_side(tmp_path, capsys, monkeypatch):
+    codes = {"a.mp4": (1, 0, 0), "b.mp4": (1, 0, 1), "c.mp4": (0, 0)}
+    failed, calls = _parallel(tmp_path, monkeypatch, codes)
+    out = capsys.readouterr().out
+    assert failed == []
+    assert sorted(call for call in calls if call[1] == "side") == [("a.mp4", "side"), ("b.mp4", "side")]
+    assert [call for call in calls if call[1] is True] == [("b.mp4", True)]
+    assert "2 files failed beside the other jobs; restoring them again side by side as RAM allows." in out
+
+
+def test_admitted_child_passes_the_retry_on(tmp_path):
+    gate = restore_audio_hybrid.batch_jobs.MemoryGate(20.0)
+    with patch("restore_audio_hybrid._restore_in_child", return_value=0) as child:
+        restore_audio_hybrid._admitted_child(Path("a.mp4"), 1.0, gate, tmp_path, None, True)
+    child.assert_called_once_with(Path("a.mp4"), tmp_path, retry=True)
 
 
 def test_run_parallel_batch_logs_beside_the_application(tmp_path, monkeypatch):
@@ -115,6 +138,14 @@ def test_restore_in_child_marks_a_batch_child_and_not_a_retry(tmp_path, monkeypa
     assert restore_audio_hybrid.BATCH_CHILD_ENV not in call.kwargs["env"]
     assert restore_audio_hybrid.batch_parent.alive(call.kwargs["env"][restore_audio_hybrid.batch_parent.PARENT_ENV])
     assert (tmp_path / "tape one.retry.log").exists()
+
+
+def test_a_side_by_side_retry_stays_a_batch_child_with_the_retry_log(tmp_path):
+    completed = MagicMock(returncode=0)
+    with patch("restore_audio_hybrid.subprocess.run", return_value=completed) as run:
+        restore_audio_hybrid._restore_in_child(Path("tape two.mov"), tmp_path, retry=True)
+    assert run.call_args.kwargs["env"][restore_audio_hybrid.BATCH_CHILD_ENV] == "1"
+    assert (tmp_path / "tape two.retry.log").exists()
 
 
 def test_restore_in_child_runs_this_entry_point_on_one_file(tmp_path):

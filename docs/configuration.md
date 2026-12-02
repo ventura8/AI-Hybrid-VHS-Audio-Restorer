@@ -2833,20 +2833,28 @@ the hardware behind it.
 
 | Class | Jobs | Host RAM per file |
 | --- | --- | --- |
-| cathar | 1 per physical core | 3 GB + 7.2 GB per hour of tape |
+| cathar | 1 per physical core | 3 GB + 16 GB per hour of tape |
 | FFmpeg | 1 per two physical cores | 3 GB + 7.2 GB per hour |
 | Neural | 1 per 6 GB of GPU memory; 1 without a GPU | 7 GB + 7.2 GB per hour |
 
 cathar is `cathar` and `cathar_vhs`; FFmpeg is `vhs_native`, `ffmpeg_native`,
 `auto_ffmpeg_native` and `arnndn_speech`; neural is every other mode, `auto`
-included. The GPU count keeps 1.5 GB for the desktop.
+included; `auto` takes the larger of its neural need and cathar's, since it
+may route a tape to cathar. cathar's figure is its SPADE declip, which held
+7.9 GB on a 32 min tape (2026-12-02): under the shared 7.2 GB per hour about
+11 long cathar files started at once on 61.6 GB and at least 5 ran out of
+memory in declick. The declip runs each channel of a stereo file in its own
+process at once and merges them, sample-identical to the whole-file declip.
+The GPU count keeps 1.5 GB for the desktop.
 The RAM figures carry a 15 % margin. An integer `batch_jobs` caps the count
 in place of the cores or the GPU. Either way the parent queues the longest
 tape first, and starts each file only while its RAM need fits beside the
 running ones, under the installed RAM less a tenth (at least 4 GB); while a
 long tape waits for memory, a shorter one that fits may start first. A file
-larger than the whole budget runs alone. A file that fails beside the other
-jobs is restored once more on its own, its log `logs/<name>.retry.log`.
+larger than the whole budget runs alone. Files that fail beside the other
+jobs are restored once more, side by side as RAM allows and still as batch
+children, their logs `logs/<name>.retry.log`; a file that fails again, or a
+single failed file, is restored on its own.
 
 The figures were measured on 2026-11-29 on a folder of 18 `auto` tapes with
 `batch_jobs: 8` on a 16-core machine with 61.6 GB of RAM and an RTX 5090.

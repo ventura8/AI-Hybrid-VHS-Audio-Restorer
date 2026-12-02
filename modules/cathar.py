@@ -27,7 +27,7 @@ try:
 except ImportError:
     sf = None
 
-from . import noiseprint_depth, noiseprint_guard, noiseprint_quantile
+from . import cathar_declip_split, noiseprint_depth, noiseprint_guard, noiseprint_quantile
 from .config import (
     CATHAR_ALPHA,
     CATHAR_ALPHA_HIGH,
@@ -132,7 +132,18 @@ def _is_cathar_cached(cmd_args, input_wav, output_wav, cache_path):
     return _cathar_cache_matches(cache_path, cache_key)
 
 
-def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration=None):
+def _run_whole_file(cmd_args, input_wav, tmp_wav, task_desc, total_duration):
+    """One cathar process on the whole file."""
+    cmd = [CATHAR_BIN] + list(cmd_args) + [str(input_wav), "-o", str(tmp_wav), "--no-banner"]
+    run_command_with_progress(cmd, description=task_desc, total_duration=total_duration)
+
+
+def _run_per_channel(cmd_args, input_wav, tmp_wav, _task_desc, total_duration):
+    """Every channel in its own cathar process at once, merged (declip only: proven sample-identical)."""
+    cathar_declip_split.declip_channels(cmd_args, input_wav, tmp_wav, total_duration)
+
+
+def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration=None, runner=_run_whole_file):
     """Executes a Cathar CLI restoration command with atomic tmp handling."""
     cache_path = output_wav.with_suffix(".json")
     if _is_cathar_cached(cmd_args, input_wav, output_wav, cache_path):
@@ -140,9 +151,8 @@ def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, tot
         return output_wav
     log_msg(f"    [Cathar] Applying {step_label}...")
     tmp_wav = output_wav.with_suffix(".tmp.wav")
-    cmd = [CATHAR_BIN] + list(cmd_args) + [str(input_wav), "-o", str(tmp_wav), "--no-banner"]
     try:
-        run_command_with_progress(cmd, description=task_desc, total_duration=total_duration)
+        runner(cmd_args, input_wav, tmp_wav, task_desc, total_duration)
     except Exception as exc:
         if tmp_wav.exists():
             tmp_wav.unlink()
@@ -243,7 +253,8 @@ def _cathar_enhance_step(
 def _cathar_declip_step(input_wav, output_dir, threshold=CATHAR_DECLIP_THRESHOLD, total_duration=None):
     output_wav = stage_output(output_dir, "declipped", input_wav)
     cmd = ["declip", "--method", "spade", "--threshold", str(threshold)]
-    return _run_cathar_step(cmd, input_wav, output_wav, "Peak Saturation Declip", "Cathar Declip", total_duration)
+    runner = _run_per_channel if cathar_declip_split.channel_count(input_wav) > 1 else _run_whole_file
+    return _run_cathar_step(cmd, input_wav, output_wav, "Peak Saturation Declip", "Cathar Declip", total_duration, runner)
 
 
 MAINS_FUNDAMENTAL_BY_HARMONIC = {100.0: 50.0, 120.0: 60.0}
