@@ -212,6 +212,30 @@ def _verdict_text(engine, verdict):
     return f"{engine} {distance}" + (f" trips {len(verdict.trips)}" if verdict.trips else "")
 
 
+def _reading_names(keys):
+    """The reading names of `keys` (`hiss_pump_db.output.median` -> `hiss_pump_db`), comma-joined."""
+    return ",".join(key.split(".", 1)[0] for key in keys)
+
+
+def _gate_text(engine, verdict, held, choice):
+    """A gate candidate's distance and why it lost: the bound guards it trips, the move guards it moves worse than the
+    incumbent `held`, or `tie` when it reads lower but inside the tie band. Nothing for the pick or an unread render."""
+    distance = "unread" if verdict.distance is None else f"{verdict.distance:.2f}"
+    return f"{engine} {distance}" + ("" if engine == choice or verdict.distance is None else _gate_reason(verdict, held))
+
+
+def _gate_reason(verdict, held):
+    """The reason text of a read candidate that lost the gate to `held` (empty when it simply read higher)."""
+    from .ear import judge
+
+    if verdict.trips:
+        return f" trips {_reading_names(verdict.trips)}"
+    moved = judge.moved_worse(held, verdict)
+    if moved:
+        return f" moved {_reading_names(moved)}"
+    return " tie" if held.distance is not None and verdict.distance < held.distance else ""
+
+
 def _decide(mode, group, source, folder, rate, tape_engine=None):
     """Sets the group's engine, renders it with the group's own scan, and matches its level to the group's source."""
     engine = rule_engine(mode, group, tape_engine)
@@ -649,7 +673,7 @@ def gate(group, source, folder, incumbent, rate):
     held = judge.judge(source, span)
     verdicts = {engine: judge.judge(source, path) for engine, path in group.renders.items()}
     choice = judge.prefer_over(held, verdicts)
-    texts = ", ".join(_verdict_text(engine, verdict) for engine, verdict in verdicts.items())
+    texts = ", ".join(_gate_text(engine, verdict, held, choice) for engine, verdict in verdicts.items())
     log_msg(f"    [Two-pass] Incumbent gate: {choice} ({_verdict_text(INCUMBENT, held)}, {texts})")
     if choice == INCUMBENT:
         group.renders[INCUMBENT], group.strategies[INCUMBENT] = span, incumbent.strategy
