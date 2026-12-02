@@ -241,12 +241,24 @@ def _run_parallel_batch(files, jobs, host=None):
         return _report_failures([path.name for path in files], len(files))
     print(f"[System] {len(files)} files, up to {jobs} at a time; per-file logs under {log_dir}")
     codes = _run_admitted(files, jobs, host, log_dir)
-    failed = [path for path in files if codes[path] != 0]
+    failed = _retry_side_by_side([path for path in files if codes[path] != 0], jobs, host, log_dir)
     return _report_failures(_retry_alone(failed, log_dir), len(files))
 
 
-def _run_admitted(files, jobs, host, log_dir):
-    """Every file through a child, longest first, each once its RAM need fits; returns {path: exit code}."""
+def _retry_side_by_side(failed, jobs, host, log_dir):
+    """Several failed files restored again together, as many as RAM admits and still batch children (out of memory fails
+    the file, never skips a stage); returns the files still failing, which then get the machine to themselves. A single
+    failed file goes straight to its solo retry."""
+    if len(failed) < 2:
+        return failed
+    print(f"[System] {len(failed)} files failed beside the other jobs; restoring them again side by side as RAM allows.")
+    codes = _run_admitted(failed, jobs, host, log_dir, retry=True)
+    return [path for path in failed if codes[path] != 0]
+
+
+def _run_admitted(files, jobs, host, log_dir, retry=False):
+    """Every file through a child, longest first, each once its RAM need fits; returns {path: exit code}. `retry` names
+    each child's log `<stem>.retry.log`."""
     host = batch_jobs.machine() if host is None else host
     durations = _durations(files)
     needs = {path: batch_jobs.file_ram_gb(PROCESS_MODE, durations[path]) for path in files}
@@ -254,7 +266,7 @@ def _run_admitted(files, jobs, host, log_dir):
     order = sorted(files, key=needs.get, reverse=True)
     batch = _batch_status(durations, log_dir)
     with run_status.BatchStatus(batch), ThreadPoolExecutor(max_workers=jobs) as pool:
-        return dict(zip(order, pool.map(lambda path: _admitted_child(path, needs[path], gate, log_dir, batch), order)))
+        return dict(zip(order, pool.map(lambda path: _admitted_child(path, needs[path], gate, log_dir, batch, retry), order)))
 
 
 def _durations(files):
@@ -284,11 +296,11 @@ def progress_path(log_dir, video_path):
     return batch_log_path(log_dir, video_path, ".progress")
 
 
-def _admitted_child(video_path, need_gb, gate, log_dir, batch=None):
+def _admitted_child(video_path, need_gb, gate, log_dir, batch=None, retry=False):
     """One file through a child once its RAM need fits; returns the child's exit code (the file then counts as done)."""
     gate.acquire(need_gb)
     try:
-        return _restore_in_child(video_path, log_dir)
+        return _restore_in_child(video_path, log_dir, retry=True) if retry else _restore_in_child(video_path, log_dir)
     finally:
         gate.release(need_gb)
         if batch is not None:
@@ -298,20 +310,13 @@ def _admitted_child(video_path, need_gb, gate, log_dir, batch=None):
 def _retry_alone(failed, log_dir):
     """Restores each failed file once more, one at a time with the machine to itself; returns the names still failing."""
     if failed:
-        print(f"[System] {len(failed)} files failed beside the other jobs; restoring each again on its own.")
+        print(f"[System] {len(failed)} files still failing; restoring each again on its own.")
     return [path.name for path in failed if _restore_in_child(path, log_dir, alone=True) != 0]
 
 
-def _restore_in_child(video_path, log_dir, alone=False):
-    """One file through a child interpreter, its stdout in a log opened refusing a symlink; returns its exit code.
-
-    Beside other jobs the child is marked a batch child, where running out of memory fails the
-    file instead of skipping a stage (`modules/memory_guard.py`); `alone` runs it as a solo run,
-    with its log as `<stem>.retry.log`.
-    """
-    log_path, name = batch_log_path(log_dir, video_path, ".retry" if alone else ""), one_line(video_path.name)
-    started = time.time()
-    _say(f"[Batch] {'retry' if alone else 'start'}  {name}")
+def _child_env(video_path, log_dir, alone):
+    """A child's environment: its parent's token, its progress file (a stale one removed), and the batch-child mark
+    unless it runs alone."""
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", batch_parent.PARENT_ENV: batch_parent.token()}
     env[run_status.PROGRESS_ENV] = str(progress_path(log_dir, video_path))
     _drop_progress(env[run_status.PROGRESS_ENV])
@@ -319,13 +324,27 @@ def _restore_in_child(video_path, log_dir, alone=False):
         env.pop(BATCH_CHILD_ENV, None)
     else:
         env[BATCH_CHILD_ENV] = "1"
+    return env
+
+
+def _restore_in_child(video_path, log_dir, alone=False, retry=False):
+    """One file through a child interpreter, its stdout in a log opened refusing a symlink; returns its exit code.
+
+    Beside other jobs the child is marked a batch child, where running out of memory fails the
+    file instead of skipping a stage (`modules/memory_guard.py`); `alone` runs it as a solo run,
+    with its log as `<stem>.retry.log`; `retry` keeps it a batch child with that log (a side-by-side retry).
+    """
+    again = alone or retry
+    log_path, name = batch_log_path(log_dir, video_path, ".retry" if again else ""), one_line(video_path.name)
+    started = time.time()
+    _say(f"[Batch] {'retry' if again else 'start'}  {name}")
     with open_private_log(log_path, truncate=True) as log:
         completed = subprocess.run(
             [sys.executable, str(Path(__file__).resolve()), str(video_path)],
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
-            env=env,
+            env=_child_env(video_path, log_dir, alone),
             check=False,
         )
     state = "done  " if completed.returncode == 0 else f"FAILED ({completed.returncode})"

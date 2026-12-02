@@ -40,6 +40,12 @@ FFMPEG_CORES_PER_JOB = 2
 NEURAL_BASE_RAM_GB = 7.0
 OTHER_BASE_RAM_GB = 3.0
 RAM_GB_PER_HOUR = 7.2
+# cathar's own peak: `declip --method spade` held 7.9 GB on a 32 min tape (14.8 GB per hour), and
+# declick's allocations failed beside it (a 33-tape cathar batch, 2026-12-02: about 11 long files
+# started at once under the shared slope, at least 5 ran out of memory in declick). 16 GB per hour
+# keeps 8 % over the measured slope; `auto` may route to cathar, so it takes the larger model.
+CATHAR_RAM_GB_PER_HOUR = 16.0
+AUTO_MODES = frozenset({"auto"})
 RAM_MARGIN = 1.15
 # What the batch leaves to the system and other programs: a tenth of the RAM, at least 4 GB,
 # and 1.5 GB of the GPU for the desktop.
@@ -151,11 +157,22 @@ def processes_per_file():
 
 def file_ram_gb(mode, seconds):
     """The host memory one file of `seconds` needs in `mode`, with the margin; a preset child's need again when presets
-    run (a neural child takes about 7 GB plus 7.2 GB per hour, as the parent does)."""
-    base = NEURAL_BASE_RAM_GB if mode_class(mode) == "neural" else OTHER_BASE_RAM_GB
-    one = base + RAM_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600
-    child = NEURAL_BASE_RAM_GB + RAM_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600 if presets_enabled() else 0.0
+    run (a neural child takes about 7 GB plus 7.2 GB per hour, as the parent does). cathar takes 3 GB plus 16 GB per
+    hour (its declip), and `auto`, which may route there, the larger of its two models."""
+    hours = max(seconds or 0.0, 0.0) / 3600
+    one = _own_ram_gb(mode, hours)
+    if mode in AUTO_MODES:
+        one = max(one, OTHER_BASE_RAM_GB + CATHAR_RAM_GB_PER_HOUR * hours)
+    child = NEURAL_BASE_RAM_GB + RAM_GB_PER_HOUR * hours if presets_enabled() else 0.0
     return (one + child) * RAM_MARGIN
+
+
+def _own_ram_gb(mode, hours):
+    """One process's need without the margin: cathar's declip slope for cathar, the shared slope otherwise."""
+    kind = mode_class(mode)
+    if kind == "cpu":
+        return OTHER_BASE_RAM_GB + CATHAR_RAM_GB_PER_HOUR * hours
+    return (NEURAL_BASE_RAM_GB if kind == "neural" else OTHER_BASE_RAM_GB) + RAM_GB_PER_HOUR * hours
 
 
 def slots(mode, host):

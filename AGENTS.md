@@ -71,8 +71,9 @@ alignment:
   2026-11-29: "batch mode should be auto, and corresponding with the users
   hardware") sizes the parallel files to the machine's totals, never its
   free memory, and starts each file only while its RAM need, which grows
-  with the tape's length, fits (`modules/batch_jobs.py`). A file that fails
-  beside the others is restored once more alone. In a batch child an
+  with the tape's length, fits (`modules/batch_jobs.py`; cathar, and `auto`
+  which may route there, at 16 GB per hour for its declip). Files that fail
+  beside the others are retried side by side as RAM allows, then alone. In a batch child an
   out-of-memory error fails the file instead of skipping a stage, and in
   every run so does a file of the job's own `.temp_work_*` folder that has
   vanished: every stage that skips on failure calls

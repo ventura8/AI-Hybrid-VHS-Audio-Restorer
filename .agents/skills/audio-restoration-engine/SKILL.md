@@ -1295,15 +1295,36 @@ audio alignment, or FFmpeg multiplexing.
   134 s tape: SBR enhance 12 s, spike repair 3 s, dehum 2 s, denoise 0.3 s)
   and a file's stages run in sequence; on four full tapes the enhance stage
   was 39 % of the chain, spike repair 25 %, ffmpeg's two-pass loudness 17 %.
-  Nothing in a stage can be split without changing bits, so the lever is
-  `batch_jobs`: files at once, each in a child interpreter, outputs unchanged.
+  One stage splits without changing bits: `declip --method spade`
+  (single-threaded, 0.40x realtime on clipped tapes, about 7.9 GB on a 32 min
+  tape, 84 of 89 min on tape 002 of the 2026-12-02 cathar batch) treats the
+  channels independently, so a stereo input is split into mono files,
+  declipped in two processes at once and merged
+  (`modules/cathar_declip_split.py`). Proof (2026-12-02, cathar 0.8.0,
+  sha256 of the float32 samples, whole file against split-and-merge): tape
+  003's declip input at 370-430 s (19 clipped samples) `72bc535d...` both
+  ways; tape 016's at 90-150 s (383) `ac448963...` both ways; the same
+  excerpt pushed into hard clipping at 0.99 (1238 samples over 0.95)
+  `d1ed6e39...` both ways. Wall time 46-72 s whole against 25-38 s per
+  channel. Time chunks do not split: cutting the 60 s excerpt at 30-31 s,
+  10-20 s from any clipped sample, changed 10-89 samples (up to 0.025)
+  20-25 s away from
+  the cut, so SPADE's frames see the whole file; not shipped. Otherwise the
+  lever is `batch_jobs`: files at once, each in a child interpreter, outputs
+  unchanged.
   `auto` (the default since v1.4.3, `modules/batch_jobs.py`) reads the
   hardware's totals, never free memory (a running restoration skews it):
   cathar one job per physical core, the FFmpeg modes one per two cores, the
   neural modes one per 6 GB of GPU memory (1 without a GPU). Each file starts
   only while its RAM need (measured 2026-11-29: 7 GB + 7.2 GB per hour of tape
-  per neural job, 3.7 GB of GPU memory) fits under the RAM less a tenth; a
-  failed file is retried alone. Batch children fail on out-of-memory instead
+  per neural job, 3.7 GB of GPU memory) fits under the RAM less a tenth.
+  cathar takes 3 GB + 16 GB per hour (its declip's 7.9 GB at 32 min plus 8 %),
+  `auto` the larger of the neural and cathar models since it may route to
+  cathar: on 2026-12-02 the shared 7.2 GB per hour let about 11 long cathar
+  files start at once on 61.6 GB, and at least 5 ran out of memory in declick
+  ("memory allocation of 240-338 MB failed"). Several failed files are
+  retried side by side through the same RAM gate, still as batch children;
+  what fails again, or a single failed file, is retried alone. Batch children fail on out-of-memory instead
   of skipping a stage, and every run fails on a vanished file of its own
   `.temp_work_*` folder (`modules/memory_guard.py`, `reraise_unrecoverable`
   in every stage's except block): fixed `batch_jobs: 8` on 61.6 GB failed six
