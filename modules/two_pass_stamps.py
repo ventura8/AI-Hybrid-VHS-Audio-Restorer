@@ -1,0 +1,89 @@
+"""Two-pass render stamps: a stable hash of a render's inputs and the folder it lives in (`modules/two_pass.py`).
+
+A group or preset folder holds a fingerprint of everything its render read; a resume keeps the folder only when the
+stamp matches, so a segmentation or settings change re-renders rather than reuse another render's files.
+"""
+
+import hashlib
+import json
+import shutil
+from pathlib import Path
+
+import numpy as np
+
+from . import config as cfg
+
+FINGERPRINT = "fingerprint.txt"
+
+
+def fingerprint(*parts):
+    """A stable hash of `parts` (JSON, keys sorted and read as text, numpy values in full, anything else by its text)."""
+    return hashlib.sha256(json.dumps(_plain(parts), sort_keys=True, default=_json_default).encode("utf-8")).hexdigest()
+
+
+def _plain(value):
+    """`value` with every mapping's keys as text (mixed or numpy keys cannot be sorted) and numpy values as Python's:
+    an array in full, as its text elides a long one and two would collide."""
+    if isinstance(value, dict):
+        return {str(key): _plain(item) for key, item in value.items()}
+    return _plain_item(value)
+
+
+def _plain_item(value):
+    """A sequence's items made plain, a numpy value as Python's (an array in full), anything else as it is."""
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return _plain_sequence(value)
+    return value.tolist() if isinstance(value, (np.ndarray, np.generic)) else value
+
+
+def _plain_sequence(value):
+    """A list's or tuple's items made plain in order; a set's sorted by their text (its order differs per process)."""
+    items = [_plain(item) for item in value]
+    return sorted(items, key=str) if isinstance(value, (set, frozenset)) else items
+
+
+def _json_default(value):
+    """Anything JSON cannot write, by its text."""
+    return str(value)
+
+
+# Settings that cannot change a render: a resume after toggling them keeps its renders.
+# The preset table and its candidates: a preset's render lives in its own folder, stamped by its overrides
+# (`_preset_stamp`), so enabling one keeps the group's engine renders.
+# The gate's switches change which renders exist or how the gate judges them, never a render's content.
+NON_RENDER_KEYS = (
+    "debug_logging",
+    "batch_jobs",
+    "extensions",
+    "two_pass_candidates",
+    "two_pass_presets",
+    "two_pass_seam_fade",
+    "two_pass_preset_min_s",
+    "two_pass_cluster_gate",
+    "two_pass_engine_candidate",
+    "two_pass_judge_own_span",
+    "separator_cache_enable",
+    "two_pass_concurrent_cathar",
+)
+
+
+def config_digest():
+    """A hash of the configuration values a render depends on (`cfg.CONFIG` without `NON_RENDER_KEYS`): a resume
+    after a settings change re-renders rather than reuse a render made under the old ones."""
+    return fingerprint({key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS})
+
+
+def fresh_dir(folder, stamp):
+    """`folder` ready for a render whose inputs hash to `stamp`: cleared first when it holds another one's files.
+
+    Group folders are named by position and every stage skips on an existing output, so a resume after a segmentation
+    (or settings) change would otherwise reuse a different group's renders.
+    """
+    folder = Path(folder)
+    path = folder / FINGERPRINT
+    held = path.read_text(encoding="utf-8") if path.exists() else None
+    if held != stamp and folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    path.write_text(stamp, encoding="utf-8")
+    return folder

@@ -7,7 +7,7 @@ import pytest
 import soundfile as sf
 from scipy.signal import resample_poly
 
-from modules import two_pass
+from modules import two_pass, two_pass_stamps
 from tests.unit.test_two_pass import RATE, _scene, _wav
 
 
@@ -166,4 +166,4 @@ def test_the_shipped_seam_fade_is_linear():
     from modules import config
 
     assert config.CONFIG["two_pass_seam_fade"] == "linear" and config.TWO_PASS_SEAM_FADE == "linear"
-    assert "two_pass_seam_fade" in two_pass.NON_RENDER_KEYS
+    assert "two_pass_seam_fade" in two_pass_stamps.NON_RENDER_KEYS

@@ -80,7 +80,7 @@ READ_SITES = {
     "sync_dtw_enable": ("SYNC_DTW_ENABLE", {"sync.py:*"}),
     "apl_music_bg_floor_db": ("APL_MUSIC_BG_FLOOR_DB", {"apl_stems.py:_background_pass"}),
     # Two-pass reads its settings only in its own modules, around the renders, never inside one; batch_jobs reads
-    # whether presets run only to size the parallel files.
+    # whether presets run only to size the parallel files; two_pass_stamps names the keys a render ignores.
     "two_pass_enable": (
         "TWO_PASS_ENABLE",
         {"two_pass.py:*", "batch_jobs.py:presets_enabled", "batch_jobs.py:concurrent_render_ram_gb"},
@@ -93,19 +93,19 @@ READ_SITES = {
     "two_pass_event_max_s": ("TWO_PASS_EVENT_MAX_S", {"two_pass.py:*"}),
     "two_pass_pad_s": ("TWO_PASS_PAD_S", {"two_pass.py:*"}),
     "two_pass_crossfade_s": ("TWO_PASS_CROSSFADE_S", {"two_pass.py:*"}),
-    "two_pass_seam_fade": ("TWO_PASS_SEAM_FADE", {"two_pass.py:*"}),
+    "two_pass_seam_fade": ("TWO_PASS_SEAM_FADE", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_ear_pick_min_s": ("TWO_PASS_EAR_PICK_MIN_S", {"two_pass.py:*"}),
-    "two_pass_preset_min_s": ("TWO_PASS_PRESET_MIN_S", {"two_pass.py:*"}),
+    "two_pass_preset_min_s": ("TWO_PASS_PRESET_MIN_S", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     # preset_render.py names the module two_pass_presets, the same token as the key; it reads no setting.
-    "two_pass_presets": ("TWO_PASS_PRESETS", {"two_pass.py:*", "preset_render.py:main"}),
-    "two_pass_cluster_gate": ("TWO_PASS_CLUSTER_GATE", {"two_pass.py:*"}),
-    "two_pass_judge_own_span": ("TWO_PASS_JUDGE_OWN_SPAN", {"two_pass.py:*", "two_pass_cluster.py:*"}),
-    "two_pass_engine_candidate": ("TWO_PASS_ENGINE_CANDIDATE", {"two_pass.py:*"}),
+    "two_pass_presets": ("TWO_PASS_PRESETS", {"two_pass.py:*", "preset_render.py:main", "two_pass_stamps.py:<module>"}),
+    "two_pass_cluster_gate": ("TWO_PASS_CLUSTER_GATE", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
+    "two_pass_judge_own_span": ("TWO_PASS_JUDGE_OWN_SPAN", {"two_pass.py:*", "two_pass_cluster.py:*", "two_pass_stamps.py:<module>"}),
+    "two_pass_engine_candidate": ("TWO_PASS_ENGINE_CANDIDATE", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_concurrent_cathar": (
         "TWO_PASS_CONCURRENT_CATHAR",
-        {"two_pass.py:*", "two_pass_concurrency.py:*", "batch_jobs.py:concurrent_render_ram_gb"},
+        {"two_pass_concurrency.py:*", "batch_jobs.py:concurrent_render_ram_gb", "two_pass_stamps.py:<module>"},
     ),
-    "two_pass_candidates": ("TWO_PASS_CANDIDATES", {"two_pass.py:*", "batch_jobs.py:presets_enabled"}),
+    "two_pass_candidates": ("TWO_PASS_CANDIDATES", {"two_pass.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"}),
 }
 
 # processing and cathar's mode run the post-cache stages; the two post-neural hiss stages import the

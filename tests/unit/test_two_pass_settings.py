@@ -7,7 +7,7 @@ import pytest
 
 from modules import config as cfg
 from modules import stage_cache_key as cache_key
-from modules import two_pass, two_pass_cluster
+from modules import two_pass, two_pass_cluster, two_pass_stamps
 from modules.ear import judge
 from scripts import tune_restoration
 
@@ -50,7 +50,7 @@ def test_the_gate_settings_do_not_move_the_render_digest(monkeypatch):
     held = two_pass.config_digest()
     for key in GATE_KEYS:
         monkeypatch.setitem(cfg.CONFIG, key, "changed")
-    assert set(GATE_KEYS) <= set(two_pass.NON_RENDER_KEYS)
+    assert set(GATE_KEYS) <= set(two_pass_stamps.NON_RENDER_KEYS)
     assert two_pass.config_digest() == held
 
 
