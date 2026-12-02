@@ -1433,6 +1433,18 @@ Known gaps:
   shorter than `two_pass_preset_min_s` (15 s) renders no preset: the ear
   cannot judge a span that short, so the render could never be chosen. It is
   the one skip two-pass keeps; no time budget skips a candidate.
+- Speedups that keep the bytes (`modules/two_pass.py`, v1.5.1). A preset
+  whose `render_key` (the engine, the overlay applied to the whole resolved
+  `cfg.CONFIG`, not `config_digest`, which leaves keys out; the strategy; the
+  source's sha256) equals the group's own or other engine render's, or an
+  earlier preset's, points at that render instead of starting a child, and
+  logs it. The engine scan is memoized per (group source sha256, engine)
+  within one `run`, each caller taking a deep copy, so the own render, the
+  other engine and the presets share one scanner call. Proof:
+  `tests/unit/test_two_pass_identical.py` runs a mocked two-pass with
+  presets with both speedups on and off and compares the stitched bytes; a
+  preset equal to the defaults reuses the own render's path, one differing
+  in one key still renders, and the memoized strategy equals a fresh scan.
 
 The first end-to-end run was Tele7abc + Gaudeamus5 joined, 120 s. The ear
 picked cathar for the speech group and APL for the choir.
