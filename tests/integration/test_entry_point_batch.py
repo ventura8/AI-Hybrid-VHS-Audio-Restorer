@@ -4,9 +4,18 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 import restore_audio_hybrid
 
 HOST = {"cores": 16, "ram_gb": 61.6, "vram_gb": 31.8}
+
+
+@pytest.fixture(autouse=True)
+def _ample_free_memory():
+    """The free-memory start gate reads ample memory, so these tests never wait on the machine's own load."""
+    with patch("modules.batch_free_memory.free_gb", return_value=(1000.0, 1000.0)):
+        yield
 
 
 def test_process_files_runs_sequentially_when_jobs_is_one():

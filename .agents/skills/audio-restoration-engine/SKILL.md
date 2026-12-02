@@ -1318,7 +1318,13 @@ audio alignment, or FFmpeg multiplexing.
   7.9 GB at 32 min plus 8 %), `auto` the larger of the neural and cathar models
   since it may route to cathar: on 2026-12-02 the shared 7.2 GB per hour let
   about 11 long cathar files start at once on 61.6 GB, and at least 5 ran out of
-  memory in declick ("memory allocation of 240-338 MB failed"). Several failed
+  memory in declick ("memory allocation of 240-338 MB failed"). Each batch
+  file then waits for the system's free memory (physical available and commit
+  headroom, `GetPerformanceInfo` on Windows) to hold its need plus 1 GB,
+  polling every 5 s, and starts anyway after 120 s when nothing else of the
+  batch runs (`modules/batch_free_memory.py`; count and output unchanged):
+  on 2026-12-02 52 clips at 5 jobs on 62 GB beside other heavy processes
+  failed 23 files on the commit limit, all fine alone. Several failed
   files are retried side by side through the same RAM gate, still as batch
   children; what fails again, or a single failed file, is retried alone. Batch
   children fail on out-of-memory instead of skipping a stage, and every run

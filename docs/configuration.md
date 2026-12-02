@@ -2946,7 +2946,23 @@ in place of the cores or the GPU. Either way the parent queues the longest
 tape first, and starts each file only while its RAM need fits beside the
 running ones, under the installed RAM less a tenth (at least 4 GB); while a
 long tape waits for memory, a shorter one that fits may start first. A file
-larger than the whole budget runs alone. Files that fail beside the other
+larger than the whole budget runs alone.
+
+Other programs share the machine, so since v1.5.1 a batch file admitted by
+that budget also waits, just before its child starts, until the system's free
+memory holds its need plus 1 GB (`modules/batch_free_memory.py`): both the
+physical RAM available and the commit headroom (the commit limit less the
+committed bytes, read with `GetPerformanceInfo` on Windows; available RAM plus
+free swap elsewhere). It re-checks every 5 s and logs the wait once per file.
+A file with no other file of the batch running starts anyway after 120 s, so
+a batch cannot stall, and that start is logged. The job count never drops,
+no output changes, and a single file never waits. On 2026-12-02 a held-out
+batch of 52 clips ran up to 5 at a time on 62 GB while other heavy processes
+held the memory: 23 files failed on the exhausted commit limit (numpy "Unable
+to allocate", WinError 1455, torch's `DefaultCPUAllocator`), and every one
+restored on the retry-alone pass.
+
+Files that fail beside the other
 jobs are restored once more, side by side as RAM allows and still as batch
 children, their logs `logs/<name>.retry.log`; a file that fails again, or a
 single failed file, is restored on its own.
