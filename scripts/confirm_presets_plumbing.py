@@ -4,6 +4,7 @@ its log and completion marker, the measured ETA, decoded-audio digests and the i
 import concurrent.futures
 import hashlib
 import json
+import shutil
 import subprocess
 import threading
 import time
@@ -15,10 +16,19 @@ SCORE_WORKERS = 3
 CODE_PATHS = ("modules", "scripts", "restore_audio_hybrid.py", "config.yaml")
 
 
+def tool(name):
+    """The absolute path of the executable `name`, so no command runs on a bare name; SystemExit when it is not
+    installed."""
+    path = shutil.which(name)
+    if path is None:
+        raise SystemExit(f"{name} is not installed or not on PATH; install it before running the confirmation")
+    return path
+
+
 def main_worktree(repo):
     """The first worktree `git worktree list` names: the repository's main checkout."""
     out = subprocess.run(
-        ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
+        [tool("git"), "-C", str(repo), "worktree", "list", "--porcelain"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -66,7 +76,7 @@ def _eta(ctx, label, count_fn, total, stop):
 
 def audio_sha(video):
     """The SHA-256 of `video`'s first audio stream, decoded to float."""
-    cmd = ["ffmpeg", "-v", "error", "-i", str(video), "-map", "0:a:0", "-f", "f32le", "-"]
+    cmd = [tool("ffmpeg"), "-v", "error", "-i", str(video), "-map", "0:a:0", "-f", "f32le", "-"]
     return hashlib.sha256(subprocess.run(cmd, capture_output=True, check=True).stdout).hexdigest()
 
 
@@ -79,7 +89,7 @@ def check_incumbent(ctx):
     """The incumbent checkout's code and config.yaml are `ctx.rev`'s, blob for blob (once per run)."""
     if ctx.checked:
         return
-    git = ["git", "-C", str(ctx.candidate)]
+    git = [tool("git"), "-C", str(ctx.candidate)]
     listing = subprocess.run(
         [*git, "ls-tree", "-r", ctx.rev, "--", *CODE_PATHS], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True
     ).stdout
@@ -102,7 +112,7 @@ def check_incumbent(ctx):
 def untracked_code(repo):
     """Untracked .py files under modules/ and scripts/ of `repo`: code a blob check cannot see."""
     out = subprocess.run(
-        ["git", "-C", str(repo), "ls-files", "--others", "--exclude-standard", "--", "modules", "scripts"],
+        [tool("git"), "-C", str(repo), "ls-files", "--others", "--exclude-standard", "--", "modules", "scripts"],
         capture_output=True,
         text=True,
         encoding="utf-8",

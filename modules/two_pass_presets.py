@@ -24,60 +24,63 @@ from pathlib import Path
 
 import numpy as np
 
-ENGINES = ("auto_pure_linear", "cathar")
+APL, CATHAR = "auto_pure_linear", "cathar"
+ENGINES = (APL, CATHAR)
 # Keys an overlay may not set: the overlay turns two-pass off itself and runs no presets of its own.
 PROTECTED_KEYS = ("two_pass_enable", "two_pass_candidates", "two_pass_presets")
 # Names that would collide with a group's render keys (the engines, the incumbent).
 RESERVED_NAMES = ENGINES + ("incumbent", "auto")
 _NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+ENGINE_KEY, OVERRIDES_KEY, FILL_KEY = "engine", "overrides", "pause_floor_fill_db"
+
+
+def _row(engine, overrides):
+    """A preset table row: `engine` with `overrides`."""
+    return {ENGINE_KEY: engine, OVERRIDES_KEY: overrides}
+
+
 DEFAULT_PRESETS = {
-    "apl_v10": {
-        "engine": "auto_pure_linear",
-        "overrides": {
-            "pause_floor_fill_db": 24.0,
+    "apl_v10": _row(
+        APL,
+        {
+            FILL_KEY: 24.0,
             "pause_floor_hf_cut_db": 18.0,
             "linear_air_gain_db": 0.0,
             "apl_suppress_noise_bias": 2.0,
         },
-    },
-    "cathar_final": {"engine": "cathar", "overrides": {"cathar_alpha": 1.5, "cathar_split_band_hz": 4000.0}},
-    "cathar_bias4": {"engine": "cathar", "overrides": {"cathar_suppress_noise_bias": 4.0}},
+    ),
+    "cathar_final": _row(CATHAR, {"cathar_alpha": 1.5, "cathar_split_band_hz": 4000.0}),
+    "cathar_bias4": _row(CATHAR, {"cathar_suppress_noise_bias": 4.0}),
     # The milder ladder: a group a strong preset trips a guard on may pass one step down.
-    "apl_fill24": {"engine": "auto_pure_linear", "overrides": {"pause_floor_fill_db": 24.0}},
-    "apl_bias15": {"engine": "auto_pure_linear", "overrides": {"apl_suppress_noise_bias": 1.5}},
+    "apl_fill24": _row(APL, {FILL_KEY: 24.0}),
+    "apl_bias15": _row(APL, {"apl_suppress_noise_bias": 1.5}),
     # apl_v10 without the bias: post-neural keys only, so its neural stage can replay from the stage cache.
-    "apl_v10_lite": {
-        "engine": "auto_pure_linear",
-        "overrides": {"pause_floor_fill_db": 24.0, "pause_floor_hf_cut_db": 18.0, "linear_air_gain_db": 0.0},
-    },
-    "cathar_bias25": {"engine": "cathar", "overrides": {"cathar_suppress_noise_bias": 2.5}},
-    "cathar_alpha125": {"engine": "cathar", "overrides": {"cathar_alpha": 1.25}},
+    "apl_v10_lite": _row(APL, {FILL_KEY: 24.0, "pause_floor_hf_cut_db": 18.0, "linear_air_gain_db": 0.0}),
+    "cathar_bias25": _row(CATHAR, {"cathar_suppress_noise_bias": 2.5}),
+    "cathar_alpha125": _row(CATHAR, {"cathar_alpha": 1.25}),
     # The stronger ladder, so the gate can find the strongest safe step per section: the v10 loop's bias ladder
     # (1 / 1.5 / 2 / 3 / 4) past its plateau's 2, and cathar's bias past the 4 that took Tele7abc's hiss under speech
     # from 3.57 to 0.63 dB over its threshold.
-    "apl_v10_bias3": {
-        "engine": "auto_pure_linear",
-        "overrides": {
-            "pause_floor_fill_db": 24.0,
+    "apl_v10_bias3": _row(
+        APL,
+        {
+            FILL_KEY: 24.0,
             "pause_floor_hf_cut_db": 18.0,
             "linear_air_gain_db": 0.0,
             "apl_suppress_noise_bias": 3.0,
         },
-    },
-    "apl_v10_bias4": {
-        "engine": "auto_pure_linear",
-        "overrides": {
-            "pause_floor_fill_db": 24.0,
+    ),
+    "apl_v10_bias4": _row(
+        APL,
+        {
+            FILL_KEY: 24.0,
             "pause_floor_hf_cut_db": 18.0,
             "linear_air_gain_db": 0.0,
             "apl_suppress_noise_bias": 4.0,
         },
-    },
-    "cathar_final_bias4": {
-        "engine": "cathar",
-        "overrides": {"cathar_alpha": 1.5, "cathar_split_band_hz": 4000.0, "cathar_suppress_noise_bias": 4.0},
-    },
-    "cathar_bias6": {"engine": "cathar", "overrides": {"cathar_suppress_noise_bias": 6.0}},
+    ),
+    "cathar_final_bias4": _row(CATHAR, {"cathar_alpha": 1.5, "cathar_split_band_hz": 4000.0, "cathar_suppress_noise_bias": 4.0}),
+    "cathar_bias6": _row(CATHAR, {"cathar_suppress_noise_bias": 6.0}),
 }
 OVERLAY_NAME = "config.yaml"
 STRATEGY_NAME = "strategy.json"
@@ -115,8 +118,8 @@ def _valid_spec(name, spec):
     return (
         _valid_name(name)
         and isinstance(spec, Mapping)
-        and spec.get("engine") in ENGINES
-        and isinstance(spec.get("overrides") or {}, Mapping)
+        and spec.get(ENGINE_KEY) in ENGINES
+        and isinstance(spec.get(OVERRIDES_KEY) or {}, Mapping)
     )
 
 
@@ -125,7 +128,7 @@ def _preset(name, spec, known):
     if not _valid_spec(name, spec):
         _warn(f"two_pass_presets: invalid preset {name!r} (engine one of {ENGINES}, overrides a mapping) ignored.")
         return None
-    return {"engine": spec["engine"], "overrides": _known_overrides(name, spec.get("overrides") or {}, known)}
+    return _row(spec[ENGINE_KEY], _known_overrides(name, spec.get(OVERRIDES_KEY) or {}, known))
 
 
 def normalize_presets(raw, known):
@@ -222,7 +225,7 @@ def seed_from(group_dir, preset_dir, engine):
     seeding theirs would reuse outputs made from the old denoise.
     """
     own, seeded = Path(group_dir) / engine, Path(preset_dir) / engine
-    if engine != "cathar" or not own.is_dir() or seeded.exists():
+    if engine != CATHAR or not own.is_dir() or seeded.exists():
         return
     for sidecar in filter(_is_step_sidecar, own.rglob("*.json")):
         target = seeded / sidecar.relative_to(own)
@@ -348,7 +351,7 @@ def child_timeout(source):
 
     try:
         length = sf.info(str(source)).duration
-    except Exception:
+    except (OSError, RuntimeError):  # sf.LibsndfileError is a RuntimeError
         length = 0.0
     return CHILD_TIMEOUT_PER_SECOND * length + CHILD_TIMEOUT_BASE_S
 

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 import numpy as np
+import pytest
 import yaml
 
 from modules import config
@@ -87,7 +88,7 @@ def test_strategy_round_trip_keeps_types(tmp_path):
     presets.dump_strategy(strategy, tmp_path / "s.json")
     back = presets.load_strategy(tmp_path / "s.json")
     assert back["t"] == (1, (2.0, "x")) and back["p"] == Path("a/b") and back[4] == [None, True]
-    assert isinstance(back["n"], np.float64) and back["n"] == 0.5 and back["i"].dtype == np.int32
+    assert isinstance(back["n"], np.float64) and back["n"] == pytest.approx(0.5) and back["i"].dtype == np.int32
     assert isinstance(back["arr"], np.ndarray) and back["arr"].tolist() == [0, 1, 2]
 
 
@@ -98,3 +99,14 @@ def test_two_preset_children_share_a_stage_cache_key_environment(tmp_path):
     second = {**presets.child_env(tmp_path / "preset_b" / "config.yaml", tmp_path / "cache"), "AI_RESTORE_LISTENER": "user"}
     second["AI_RESTORE_BATCH_PARENT"] = "1:2"
     assert stage_cache_key.keyed_environment(first) == stage_cache_key.keyed_environment(second) == {"AI_RESTORE_LISTENER": "user"}
+
+
+def test_child_timeout_reads_the_length_or_falls_back(tmp_path):
+    import soundfile as sf
+
+    wav = tmp_path / "a.wav"
+    sf.write(str(wav), np.zeros(4410, dtype=np.float32), 44100)
+    assert presets.child_timeout(wav) == pytest.approx(presets.CHILD_TIMEOUT_BASE_S + 2.0)
+    assert presets.child_timeout(tmp_path / "missing.wav") == pytest.approx(presets.CHILD_TIMEOUT_BASE_S)
+    (tmp_path / "junk.wav").write_bytes(b"not audio")
+    assert presets.child_timeout(tmp_path / "junk.wav") == pytest.approx(presets.CHILD_TIMEOUT_BASE_S)

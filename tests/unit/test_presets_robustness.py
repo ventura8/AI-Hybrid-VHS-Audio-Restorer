@@ -77,7 +77,7 @@ def test_a_finished_preset_folder_is_reused(tmp_path, monkeypatch):
 def test_opposite_polarity_sides_take_the_equal_power_fade(monkeypatch):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_SEAM_FADE", "adaptive")
     side = np.random.default_rng(0).standard_normal((256, 1))
-    assert two_pass.correlation(side, -side) == 0.0
+    assert two_pass.correlation(side, -side) == pytest.approx(0.0)
     out, inc = two_pass._fade(256)
     np.testing.assert_allclose(two_pass._blend(side, -side), side * (out - inc) / np.sqrt(out**2 + inc**2))
 

@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from scripts import report_two_pass_confirmation as rep
 from scripts.confirm_presets_tally import STEP_COMPLETE
 
@@ -98,7 +100,7 @@ def test_hiss_and_rv2_readings(tmp_path):
     assert rep.hiss_counts(rep.read_local(run / "local_verdict.json")["rows"]) == (1, 1)
     assert rep.read_local(tmp_path / "missing.json") is None
     fixtures, lsd, noise = rep.read_rv2(run / "rv2_reference.json")
-    assert fixtures == 2 and round(lsd, 2) == 0.2 and round(noise, 2) == -1.0
+    assert fixtures == 2 and lsd == pytest.approx(0.2, abs=0.005) and noise == pytest.approx(-1.0, abs=0.005)
 
 
 def test_missing_or_empty_rv2_reads_none(tmp_path):
