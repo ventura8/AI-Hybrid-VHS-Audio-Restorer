@@ -1454,6 +1454,25 @@ Known gaps:
   shorter than `two_pass_preset_min_s` (15 s) renders no preset: the ear
   cannot judge a span that short, so the render could never be chosen. It is
   the one skip two-pass keeps; no time budget skips a candidate.
+- Strength search (`two_pass_search`, off until the ear confirms it;
+  `modules/two_pass_search.py`, the knob table `two_pass_search_knobs`). A
+  fixed preset menu was too coarse per section: on 2026-12-02 apl_v10 won 2
+  of 23 groups, the losers blocked by `hiss_prog_kept_soft_db` (12),
+  `balance_top_db` (10) and `hiss_pump_db` (6) moves. The search is a
+  coordinate climb from the shipped values over each engine's knobs, cheap
+  first (APL: fill, cut, air shelf, then the bias, which re-runs the neural
+  stage; cathar: fill, bias, then alpha, which re-runs the denoise step).
+  Each step is a preset child (`SearchSteps`, a folder
+  `preset_search_<engine>_<hash>` stamped by the overrides, so resume reuses
+  it) judged against the best so far with `judge.prefer_over`, and it must
+  also pass `judge.moved_worse` against the incumbent: guards are held to
+  the incumbent, never the moving best, so the climb cannot creep. A won
+  knob keeps its direction and stops on the first non-win; passes repeat
+  until none moves; a tie never moves. The best joins the gate as
+  `search_apl` / `search_cathar`. The helpers it calls in `two_pass.py` are
+  public for it (`render_preset`, `judged_files`, `judged_with_cluster`,
+  `children_judgeable`). `batch_jobs.presets_enabled` counts the search as
+  a child per file. Tests: `tests/unit/test_two_pass_search.py`.
 - Speedups that keep the bytes (`modules/two_pass.py`, v1.5.1). A preset
   whose `render_key` (the engine, the overlay applied to the whole resolved
   `cfg.CONFIG`, not `config_digest`, which leaves keys out; the strategy; the

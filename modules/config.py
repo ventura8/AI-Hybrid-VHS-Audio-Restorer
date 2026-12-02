@@ -6,6 +6,7 @@ from pathlib import Path
 
 from . import batch_jobs as _batch_jobs
 from . import two_pass_presets as _two_pass_presets
+from . import two_pass_search as _two_pass_search
 
 try:
     import yaml
@@ -848,6 +849,10 @@ _BOOL_CONFIG_FIELDS = (
     ("two_pass_judge_own_span", False),
     # Render the tape's own engine on a group as a gate candidate; off lets the incumbent span stand for it.
     ("two_pass_engine_candidate", True),
+    # The per-group strength search (modules/two_pass_search.py): each group's knobs of `two_pass_search_knobs`
+    # stepped from the shipped values while the ear's gate prefers the step. Off (every output keeps its bytes)
+    # until the AI ear confirms it.
+    ("two_pass_search", False),
 )
 
 
@@ -1157,6 +1162,7 @@ def _apply_user_config(defaults, user_config):
     known = set(defaults)
     defaults.update(user_config)
     _two_pass_presets.normalize(defaults, known)
+    _two_pass_search.normalize(defaults, known)
     extensions = defaults.get("extensions")
     if isinstance(extensions, (str, bytes)) or not isinstance(extensions, (list, tuple, set)):
         print(f"[Warning] Invalid extensions={extensions!r}; falling back to default extensions.")
@@ -1265,6 +1271,8 @@ def load_config():
         # renders in a child process. [] runs none, so every output keeps its bytes; off until the AI ear confirms.
         "two_pass_presets": _two_pass_presets.default_presets(),
         "two_pass_candidates": [],
+        # The strength search's knobs and grids per engine (modules/two_pass_search.py), cheap knobs first.
+        "two_pass_search_knobs": _two_pass_search.default_knobs(),
     }
     defaults.update(_typed_config_defaults())
     config_path = _find_config_path()
@@ -1542,6 +1550,8 @@ TWO_PASS_CLUSTER_GATE = bool(CONFIG.get("two_pass_cluster_gate", False))
 TWO_PASS_JUDGE_OWN_SPAN = bool(CONFIG.get("two_pass_judge_own_span", False))
 TWO_PASS_ENGINE_CANDIDATE = bool(CONFIG.get("two_pass_engine_candidate", True))
 TWO_PASS_CANDIDATES = list(CONFIG.get("two_pass_candidates") or [])
+TWO_PASS_SEARCH = bool(CONFIG.get("two_pass_search", False))
+TWO_PASS_SEARCH_KNOBS = dict(CONFIG.get("two_pass_search_knobs") or {})
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
 APL_SPECTRAL_MARGIN_DB = float(CONFIG["apl_spectral_margin_db"])

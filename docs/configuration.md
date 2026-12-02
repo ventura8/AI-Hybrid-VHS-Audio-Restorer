@@ -557,6 +557,50 @@ A group whose judged span (its padded scenes, `two_pass.preset_judged_seconds`)
 is under `two_pass_preset_min_s` (15 s, the judge's window, under which it
 reads nothing) renders no preset.
 
+**Per-group strength search** (`two_pass_search`, false, and the table
+`two_pass_search_knobs`, engine to an ordered list of `key` and `grid`;
+`modules/two_pass_search.py`) finds each group's own cleaning strength with the
+ear instead of a fixed menu. On 2026-12-02 the strongest preset (apl_v10) won 2
+of 23 groups; the others were blocked by moves of `hiss_prog_kept_soft_db` (12),
+`balance_top_db` (10) and `hiss_pump_db` (6). After a group's engine renders,
+the search starts from the shipped values and, knob by knob in the table's
+order, renders the grid's next value either side of the current one as a
+preset child (the best overrides so far plus the step). A step is kept only
+when `judge.prefer_over` prefers it over the best so far and it passes every
+bound guard and moves no `judge.MOVE_GUARDS` reading past its `max_move`
+against the incumbent, the single pass's span: the guards are held to the
+incumbent, never to the moving best, so the search cannot creep. A knob that
+won keeps stepping the same way and stops on its first non-win, and passes over
+the knobs repeat until one accepts nothing; a tie never moves. The best found
+joins the group's renders as `search_apl` or `search_cathar`, and the normal
+incumbent gate still weighs it against the incumbent, the engines and the
+presets. Each step's folder (`preset_search_<engine>_<hash>`) is stamped by its
+overrides, so a resume reuses the finished ones; a cathar step is seeded with
+the group's cathar CLI step outputs, so only the steps downstream of the
+changed setting re-run, and APL steps share the tape's stage cache, so a
+post-neural step replays the neural stage. A group under
+`two_pass_preset_min_s`, or one judged with its cluster, is not searched. The
+batch sizing charges a child per file while the search is on. The log names
+each step and the final overrides, one line per group and engine:
+
+```text
+[Two-pass] Search group 3 (auto_pure_linear): pause_floor_fill_db 18 -> 24 won (dist 41.2 -> 38.9); apl_suppress_noise_bias 1 -> 1.5 moved hiss_prog_kept_soft_db; final pause_floor_fill_db 24
+```
+
+The shipped knobs, cheap first, take their grids from the tuning history
+(`.agents/skills/output-quality-harness/SKILL.md`): on APL
+`pause_floor_fill_db` 12 / 18 / 24 / 30 (shipped 18, the v10 plateau's 24),
+`pause_floor_hf_cut_db` 6 / 12 / 18 / 24 (shipped 12, the plateau's 18),
+`linear_air_gain_db` 0 / 1 (the plateau's no shelf, shipped 1) and
+`apl_suppress_noise_bias` 1 / 1.5 / 2 / 3 / 4 (the v10 loop's ladder, a neural
+rerun per step); on cathar `cathar_pause_floor_fill_db` 18 / 24 / 30 (the v10
+plateau's 24), `cathar_suppress_noise_bias` 1 / 1.5 / 2.5 / 4 / 6 (shipped 1.5,
+bias 4 took Tele7abc's hiss under speech from 3.57 to 0.63 dB over its
+threshold) and `cathar_alpha` 1.0 / 1.25 / 1.5 (the v9 final's 1.5 alone
+tripped 29 IA clips). An unknown engine, a key the configuration does not know
+or protects, or a grid that is not a list of numbers is dropped with a warning.
+Off keeps every output's bytes until the AI ear confirms it.
+
 A preset child that hangs (a CUDA deadlock, a stuck ffmpeg) is killed with its
 whole process tree after 20 times the group's audio length plus 1800 s
 (`two_pass_presets.child_timeout`, `modules/process_watchdog.py`), and the

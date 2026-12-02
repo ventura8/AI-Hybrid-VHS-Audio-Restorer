@@ -141,6 +141,8 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "two_pass_judge_own_span",
         "two_pass_engine_candidate",
         "two_pass_candidates",
+        "two_pass_search",
+        "two_pass_search_knobs",
     }
 )
 
