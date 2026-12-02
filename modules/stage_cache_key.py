@@ -133,6 +133,10 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "two_pass_engine_ear_pick",
         "two_pass_rule_damage_cathar",
         "two_pass_repair_events",
+        # The defect repair reaches the cached chain only through the group strategy's `defect_map`, which two-pass
+        # attaches with the key on (the strategy is in the key); the print source is read after the cached point.
+        "two_pass_defect_repair",
+        "two_pass_repair_before_print",
         "two_pass_hop_ms",
         "two_pass_event_max_s",
         "two_pass_pad_s",

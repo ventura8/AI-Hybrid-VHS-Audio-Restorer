@@ -79,7 +79,7 @@ def test_the_hiss_stages_sit_between_the_guard_and_the_polish(tmp_path):
     ) as hiss:
         result, polish, _guard, _floor = _run(stages, tmp_path)
     assert result.name == "cleaned.wav.guarded.suppressed.polished"
-    assert hiss.call_args.args == (tmp_path / "orig.wav", tmp_path / "cleaned.wav.guarded", tmp_path, stages)
+    assert hiss.call_args.args == (tmp_path / "orig.wav", tmp_path / "cleaned.wav.guarded", tmp_path, stages, {"profile": {}})
     assert polish.call_args.kwargs["apply_air"] is False
 
 

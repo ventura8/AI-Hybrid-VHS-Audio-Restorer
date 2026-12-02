@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from .. import reference_suppress
+from .. import event_repair, reference_suppress
 from ..config import (
     CATHAR_PAUSE_FLOOR_FILL_DB,
     CATHAR_PAUSE_FLOOR_HF_CUT_DB,
@@ -71,7 +71,9 @@ class CatharMode(BaseRestorationMode):
 
             raw_restored = filter_cathar_vhs_pipeline(in_wav, out_dir, total_duration=total_duration, strategy=strategy)
             # The source's SNR on cathar's output (cathar_reference_suppress, on): it only removes.
-            raw_restored = reference_suppressed(in_wav, raw_restored, out_dir)
+            # With two_pass_repair_before_print on, its print is learned from the event-repaired source.
+            print_wav = event_repair.print_source(in_wav, out_dir, strategy) if CATHAR_REFERENCE_SUPPRESS else in_wav
+            raw_restored = reference_suppressed(print_wav, raw_restored, out_dir)
             # The expander's depth follows the material (cathar's on speech, the music profile's on music); its timing is cathar's.
             polished = processing._polish_full_audio_step(
                 raw_restored,

@@ -51,6 +51,9 @@ def stage_plan(
     would have nothing to remove. Hum cancellation sits between the two for the same reason:
     with the hum gone before the probe, the profile is hiss and the subtraction spends its
     floor on hiss.
+
+    With `two_pass_defect_repair` on and a defect map in `strategy["defect_map"]`, the physical
+    repair runs on the map's events alone (`modules/event_repair.py`), every other sample kept.
     """
     return (
         (

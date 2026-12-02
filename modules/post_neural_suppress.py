@@ -55,7 +55,7 @@ defaults nothing is read and the audio is untouched.
 import hashlib
 from pathlib import Path
 
-from . import event_log, hiss_floor, reference_suppress, spectral_suppress
+from . import event_log, event_repair, hiss_floor, reference_suppress, spectral_suppress
 from .config import (
     APL_NOISEPRINT_DURATION_S,
     APL_POST_NEURAL_SUPPRESS,
@@ -221,19 +221,22 @@ def _air_after(apply_air, gate_air, verdict):
     return apply_air and not gated
 
 
-def apply_when_needed(source_wav, restored_wav, audio_dir, stages):
+def apply_when_needed(source_wav, restored_wav, audio_dir, stages, strategy=None):
     """`(audio, apply_air)` after the opted-in stages: the suppressor and the air gate, both decided on one reading.
 
     `source_wav` is the pre-conditioned audio the chain started from; `stages` the caller's
     post-neural switches (`apply_air`, `post_neural_suppress`, `air_gate`). A caller opts in
     to each stage; its key (`apl_post_neural_suppress`, `apl_reference_suppress`, which the
     `post_neural_suppress` opt-in also reaches, `linear_air_gate`) then decides. With none
-    wanted, nothing is read and both values come back as they went in.
+    wanted, nothing is read and both values come back as they went in. With
+    `two_pass_repair_before_print` on and a defect map in `strategy`, the reading and the print
+    come from the event-repaired source (`event_repair.print_source`).
     """
     apply_air = bool(stages.get("apply_air", False))
     wanted = _wanted(stages)
     if not any(wanted):
         return restored_wav, apply_air
+    source_wav = event_repair.print_source(source_wav, audio_dir, strategy)
     wants_suppress, wants_air_gate, wants_reference = wanted
     verdict = decide(source_wav, restored_wav)
     gated = suppress(restored_wav, audio_dir) if wants_suppress and verdict["open"] else Path(restored_wav)

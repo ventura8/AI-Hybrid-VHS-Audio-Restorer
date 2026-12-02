@@ -1,0 +1,43 @@
+"""Two-pass helpers that place pass 1's per-tape files on a render's timeline (`modules/two_pass.py`).
+
+- `group_defect_map`: the tape's defect map in a group file's timeline (`two_pass_defect_repair`).
+- `write_timeline`: pass 1's analysis rows under a render (`two_pass_tracked_print`, `two_pass_control_curves`).
+
+With their keys off neither reads nor writes anything, so every render keeps its bytes.
+"""
+
+from pathlib import Path
+
+import soundfile as sf
+
+from . import config as cfg
+from . import event_repair
+from .analysis_timeline import write as write_analysis_timeline
+
+
+def pad_bounds(scene, pad, total):
+    """A scene's `(lo, hi)` widened by `pad` samples each side, within `[0, total)`."""
+    return max(0, scene.start - pad), min(total, scene.stop + pad)
+
+
+def group_defect_map(folder, original, group, timing):
+    """The tape's defect map (`<work_dir>/defect_map.json`) in the group file's timeline when `two_pass_defect_repair`
+    is on; None otherwise or without a map. `timing` is `(rate, pad)`; the pieces are the ones the source will have."""
+    if not cfg.TWO_PASS_DEFECT_REPAIR:
+        return None
+    rate, pad = timing
+    frames = sf.info(str(original)).frames
+    pieces, offset = [], 0
+    for scene in group.scenes:
+        lo, hi = pad_bounds(scene, pad, frames)
+        pieces.append((lo, hi, offset))
+        offset += hi - lo
+    return event_repair.group_map(Path(folder).parent / event_repair.DEFECT_MAP_NAME, pieces, rate)
+
+
+def write_timeline(folder, render_dir, pieces):
+    """With `two_pass_tracked_print` or `two_pass_control_curves` on, pass 1's timeline for a render of `pieces`
+    (`(lo, hi, offset)` tape samples) into `render_dir` (`modules/analysis_timeline.py`); `folder` is the two-pass
+    folder, whose parent holds pass 1's files. Off, nothing is written and every render keeps its bytes."""
+    if cfg.TWO_PASS_TRACKED_PRINT or cfg.TWO_PASS_CONTROL_CURVES:
+        write_analysis_timeline(render_dir, Path(folder).parent, pieces)

@@ -1182,6 +1182,18 @@ two_pass_rule_damage_cathar: false
 # click-free, a dropout is inpainted inside its range only. cathar's CLI runs
 # whole-file and is not confined. Off until the AI ear confirms it.
 two_pass_repair_events: false
+# Repair at each event of the defect map (modules/event_repair.py): APL's
+# gated repair stages run only on the map's click, crackle, clip and dropout
+# events plus a read-only margin, each sized from its severity (gap-wise
+# Burg Janssen up to 80 ms, a declick threshold lowered only inside crackle,
+# declip only on clipped runs: SPADE is validated on digital clipping only,
+# VHS clips in the analog domain). Every
+# sample outside the events keeps its value. Off until the AI ear confirms it.
+two_pass_defect_repair: false
+# Learn the noise prints (the reference suppressor's quantile print and the
+# hiss gate's reading; APL's subtraction probe already runs after the repair)
+# from the event-repaired audio. Off until the AI ear confirms it.
+two_pass_repair_before_print: false
 two_pass_hop_ms: 100.0
 two_pass_event_max_s: 2.0
 two_pass_pad_s: 10.0

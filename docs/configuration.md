@@ -734,10 +734,68 @@ is inpainted there only. cathar is left as it is: its CLI runs every stage on
 the whole file, and its own declick, decrackle and inpaint already find the
 events.
 
+**Repair at each event** (`two_pass_defect_repair`, off until the ear
+confirms it). With the key on, two-pass reads the tape's defect map
+(`<work_dir>/defect_map.json`, the contract of `modules/defect_map.py`), maps
+its events into each group file's timeline (`event_repair.group_map`) and
+hands it in the group's strategy as `defect_map`. APL's physical repair then
+leaves depop, decrackle, declip and inpaint off the whole file and repairs
+each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
+
+- a click or a dropout up to 80 ms by gap-wise Janssen with a Burg model
+  (Mokry & Rajmic 2024, arXiv 2403.04433: ahead of A-SPAIN over 10-80 ms),
+  4096 samples of context either side, three passes, the order 512 to 2048
+  by the event's severity; a gap of 8 samples or fewer keeps one-model LSAR
+  (order 48 to 96), which read 1-3 dB better there; a gap past 80 ms, where
+  AR starts to fail, takes LSAR at twice that order, solved banded;
+- a crackle span by a declick whose threshold the severity lowers from the
+  pop stage's 7 robust scales to 4, inside the span only;
+- a clip event on its clipped runs only, each interpolated and held at or
+  past the clip level with its sign. SPADE and the declipping survey
+  (Zaviska) cover digital clipping only; VHS AGC and tape saturation clip in
+  the analog domain, low-passed before the A/D, which the survey says needs
+  other methods. So declip stays confined to the detected runs, cathar's
+  SPADE included.
+
+Each repair reads a margin of at least 4096 samples for context and writes
+only its event's samples: every other sample keeps its value exactly, and a
+map with no repairable event leaves the gated stages deciding as today, byte
+for byte. Azimuth still runs on the whole file after the repair. Measured at
+48 kHz (2026-12-02, error against the gap's own energy, LSAR at order 72
+against Burg Janssen at 1280): on a 220 Hz voice with 5 Hz vibrato and seven
+harmonics a 64-sample gap read -18.0 / -29.8 dB, 10 ms -1.3 / -29 and 80 ms
+-4.3 / -17; on steady partials the two tie. Burg Janssen takes about 0.1 s
+per short gap and 2-10 s per 80 ms gap. On the sung tone it beats cathar's
+whole-file `inpaint` at 10 and 40 ms (`tests/unit/test_event_repair.py`).
+
+**Repair before the print** (`two_pass_repair_before_print`, off until the
+ear confirms it): the reference suppressor's quantile print and the hiss
+gate's reading (`post_neural_suppress`, cathar's `reference_suppressed`) are
+learned from the event-repaired source, so clicks and crackle stay out of
+them. APL's subtraction probe already learns after the physical repair.
+
+**cathar on event spans.** Only `inpaint` takes a range (`--start-ms`,
+`--len-ms`, one span per call); `declick`, `decrackle` and `declip` run on
+the whole input. Measured on a 12 s stereo excerpt with a click, a 20 ms mute
+and clipping in a 100 ms event (cathar 0.8.0, 2026-12-02): `decrackle`,
+`declick` (at `-t 3`) and `inpaint` give the event's samples bit for bit on
+a chunk cut 0.25 s or more either side of it, at any cut; `declip` (SPADE)
+matches only on cuts that fall on a multiple of 256 samples at least 1 s
+from the event, and differs by up to 0.23 at 0.25 s. With a defect map in
+the strategy (`two_pass_defect_repair` on), cathar's chain follows those cuts
+(`modules/cathar_spans.py`): `declick` and `decrackle` run on chunks 0.25 s
+around the click and crackle events, `inpaint` on a chunk around each dropout
+with its span named, and `declip` on 256-aligned chunks 1 s around the clip
+events, the clip events replacing the scanner's declip verdict. Only the
+events' own samples and channels are spliced back; a stage with no event of
+its kind does not run. Without a map every stage keeps today's whole-file
+command and its bytes (`tests/unit/test_cathar_spans.py`).
+
 Not done yet:
 
-- The ear's confirmation of `two_pass_repair_events` on the Tata tapes, the
-  IA corpus and realistic-v2 has not run.
+- The ear's confirmation of `two_pass_repair_events`,
+  `two_pass_defect_repair` and `two_pass_repair_before_print` on the Tata
+  tapes, the IA corpus and realistic-v2 has not run.
 - The ear's confirmation of the per-group decisions on the IA corpus and on
   realistic-v2 has not run.
 - The sibilance and learned (MOS, ASR) readings are not in the app's judge.

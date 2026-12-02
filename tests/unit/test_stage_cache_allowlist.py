@@ -94,6 +94,9 @@ READ_SITES = {
     "two_pass_engine_ear_pick": ("TWO_PASS_ENGINE_EAR_PICK", {"two_pass.py:*"}),
     "two_pass_rule_damage_cathar": ("TWO_PASS_RULE_DAMAGE_CATHAR", {"two_pass.py:*"}),
     "two_pass_repair_events": ("TWO_PASS_REPAIR_EVENTS", {"two_pass.py:*"}),
+    # The defect map reaches the chain only through the group strategy (keyed); the print source is post-neural.
+    "two_pass_defect_repair": ("TWO_PASS_DEFECT_REPAIR", {"two_pass_maps.py:*"}),
+    "two_pass_repair_before_print": ("TWO_PASS_REPAIR_BEFORE_PRINT", {"event_repair.py:print_source"}),
     "two_pass_hop_ms": ("TWO_PASS_HOP_MS", {"two_pass.py:*"}),
     "two_pass_event_max_s": ("TWO_PASS_EVENT_MAX_S", {"two_pass.py:*"}),
     "two_pass_pad_s": ("TWO_PASS_PAD_S", {"two_pass_switch.py:pad_samples"}),
@@ -129,8 +132,11 @@ READ_SITES = {
     "two_pass_blend_ramp_s": ("TWO_PASS_BLEND_RAMP_S", {"two_pass_switch.py:*", "two_pass_stamps.py:<module>"}),
     # The tracked print and the control curves act in the reference suppressor and the pause fill, both after the
     # neural stage; two-pass only writes the timeline they read.
-    "two_pass_tracked_print": ("TWO_PASS_TRACKED_PRINT", {"two_pass.py:*", "reference_suppress.py:*"}),
-    "two_pass_control_curves": ("TWO_PASS_CONTROL_CURVES", {"two_pass.py:*", "reference_suppress.py:*", "pause_floor.py:*"}),
+    "two_pass_tracked_print": ("TWO_PASS_TRACKED_PRINT", {"two_pass_maps.py:*", "reference_suppress.py:*"}),
+    "two_pass_control_curves": (
+        "TWO_PASS_CONTROL_CURVES",
+        {"two_pass_maps.py:*", "reference_suppress.py:*", "pause_floor.py:*"},
+    ),
 }
 
 # processing and cathar's mode run the post-cache stages; the two post-neural hiss stages import the

@@ -48,9 +48,11 @@ from scipy.signal import resample_poly
 
 from . import config as cfg
 from . import two_pass_cluster, two_pass_concurrency, two_pass_search, two_pass_switch, vhs_analysis, vhs_segments, wow_correct
-from .analysis_timeline import write as write_analysis_timeline
 from .gate_text import gate_text, verdict_text
 from .log_context import log_prefix
+from .two_pass_maps import group_defect_map as _group_defect_map
+from .two_pass_maps import pad_bounds as _pad_bounds
+from .two_pass_maps import write_timeline
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .utils import log_msg
 
@@ -78,6 +80,7 @@ class Group:
     strategies: dict = field(default_factory=dict)
     gain: float = 1.0
     events: list = field(default_factory=list)
+    defect_map: dict = None
     source: Path = None
     pending: bool = False
     number: int = 0
@@ -99,10 +102,6 @@ def group_scenes(scenes):
         key = (scene.cluster, scene.route, bool(scene.damage.get("crackle")), bool(scene.damage.get("clipped")))
         groups.setdefault(key, Group(key, [])).scenes.append(scene)
     return list(groups.values())
-
-
-def _pad_bounds(scene, pad, total):
-    return max(0, scene.start - pad), min(total, scene.stop + pad)
 
 
 def write_group_source(original, group, folder, pad):
@@ -149,6 +148,8 @@ def _scanned(group, source, engine):
     strategy = _memo_scan(source, engine)
     if group.events and isinstance(strategy, dict):
         strategy["repair_events"] = list(group.events)
+    if group.defect_map and isinstance(strategy, dict):
+        strategy["defect_map"] = group.defect_map
     return strategy
 
 
@@ -535,7 +536,8 @@ def _group_stamp(group, pad, tape, events):
     the configuration."""
     bounds = [(scene.start, scene.stop) for scene in group.scenes]
     repaired = list(events) if cfg.TWO_PASS_REPAIR_EVENTS else []
-    return fingerprint(bounds, pad, list(group.key), list(tape), repaired, config_digest())
+    extra = [group.defect_map] if group.defect_map else []
+    return fingerprint(bounds, pad, list(group.key), list(tape), repaired, config_digest(), *extra)
 
 
 def _strategy_of(incumbent):
@@ -571,6 +573,7 @@ def _prepare_group(index, group, where):
     """Group `index`'s folder (fresh for its inputs) and padded source file; returns the source.
     `where` is `(original, folder, rate, pad, tape, events)`."""
     original, folder, rate, pad, tape, events = where
+    group.defect_map = _group_defect_map(folder, original, group, (rate, pad))
     group_dir = fresh_dir(folder / f"group_{index:02d}", _group_stamp(group, pad, tape, events))
     group.number = index + 1
     source = write_group_source(original, group, group_dir, pad)
@@ -836,14 +839,6 @@ def render_incumbent(original, folder, engine, strategy=None, duration=None):
     path = render(original, folder / INCUMBENT, engine, strategy, duration)
     reference = PRECONDITIONED.get(str(Path(folder / INCUMBENT)))
     return Incumbent(path, strategy, engine, Path(original), folder / INCUMBENT, reference)
-
-
-def write_timeline(folder, render_dir, pieces):
-    """With `two_pass_tracked_print` or `two_pass_control_curves` on, pass 1's timeline for a render of `pieces`
-    (`(lo, hi, offset)` tape samples) into `render_dir` (`modules/analysis_timeline.py`); `folder` is the two-pass
-    folder, whose parent holds pass 1's files. Off, nothing is written and every render keeps its bytes."""
-    if cfg.TWO_PASS_TRACKED_PRINT or cfg.TWO_PASS_CONTROL_CURVES:
-        write_analysis_timeline(render_dir, Path(folder).parent, pieces)
 
 
 def cut_incumbent(incumbent_wav, group, path, rate_in):

@@ -33,6 +33,10 @@ Two measurement notes worth keeping, because both inverted a verdict:
   not merely wasteful: `decrackle` scores -11.09 dB on material whose only defect is azimuth
   skew.
 
+With `two_pass_defect_repair` on and a defect map in the strategy, the four event stages
+(depop, decrackle, declip, inpaint) give way to `modules/event_repair.py`, which repairs each
+event of the map alone and leaves every other sample as it came (`repair_at_events`).
+
 `declip` is the one stage with a real runtime cost, and gating is what makes it affordable.
 Measured on an 8 s fixture, `decrackle`, `azimuth` and `inpaint` take 0.02-0.03 s between
 them while `declip` takes 5.29 s -- roughly 0.66x the audio duration, so it about doubles a
@@ -48,6 +52,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from . import event_repair
 from .config import (
     APL_DEPOP_MIN_PROMINENCE_DB,
     APL_DEPOP_THRESHOLD,
@@ -240,11 +245,32 @@ def apply_when_needed(source_wav, audio_dir, strategy=None, total_duration=None)
     or when the Cathar CLI is unavailable, so a host that never provisioned it can still run
     the mode.
     """
-    if not APL_ENABLE_PHYSICAL_REPAIR or not _cli_available():
+    if not APL_ENABLE_PHYSICAL_REPAIR:
+        return source_wav
+    defect_map = event_repair.active_map(strategy)
+    if defect_map is not None:
+        return repair_at_events(source_wav, audio_dir, strategy, total_duration, defect_map)
+    if not _cli_available():
         return source_wav
     plan = _stage_plan(Path(source_wav), strategy)
     repaired = _apply_plan(Path(source_wav), audio_dir, plan, total_duration) if any(plan.values()) else source_wav
     return repair_events(repaired, audio_dir, strategy, total_duration, plan)
+
+
+def repair_at_events(source_wav, audio_dir, strategy, total_duration, defect_map):
+    """The defect map's events repaired in their own samples (`two_pass_defect_repair`), then azimuth when the scan asks.
+
+    Depop, decrackle, declip and inpaint do not run on the whole file: `modules/event_repair.py` repairs each click,
+    crackle, clip and dropout event alone and leaves every other sample as it came. Azimuth is a whole-file skew, not
+    an event, so it runs as the plan has it, after the repair (the events count in the source's timeline).
+    """
+    output_dir = Path(audio_dir) / "physical_repair"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    repaired = event_repair.repair_file(source_wav, output_dir, defect_map, label="Repair")
+    wants_azimuth = abs(float(_profile_value(strategy, "azimuth_delay_ms", 0.0))) >= AZIMUTH_MIN_MS
+    if not wants_azimuth or not _cli_available():
+        return repaired
+    return _run_stages(Path(repaired), output_dir, {"azimuth": True}, total_duration)
 
 
 def _apply_plan(source_wav, audio_dir, plan, total_duration):
