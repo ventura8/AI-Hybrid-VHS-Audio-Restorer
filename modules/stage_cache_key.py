@@ -144,6 +144,7 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "two_pass_candidates",
         "two_pass_search",
         "two_pass_search_knobs",
+        "two_pass_wow_correct",
     }
 )
 

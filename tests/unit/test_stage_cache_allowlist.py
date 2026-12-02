@@ -109,6 +109,7 @@ READ_SITES = {
     "two_pass_candidates": ("TWO_PASS_CANDIDATES", {"two_pass.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"}),
     "two_pass_search": ("TWO_PASS_SEARCH", {"two_pass.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"}),
     "two_pass_search_knobs": ("TWO_PASS_SEARCH_KNOBS", {"two_pass_stamps.py:<module>"}),
+    "two_pass_wow_correct": ("TWO_PASS_WOW_CORRECT", {"wow_correct.py:apply"}),
 }
 
 # processing and cathar's mode run the post-cache stages; the two post-neural hiss stages import the

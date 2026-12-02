@@ -136,7 +136,11 @@ alignment:
   render). `two_pass_judge_own_span` (false, off until the ear confirms it)
   judges a group on its own pieces, padding trimmed. `two_pass_seam_fade`
   (`linear`; `adaptive`, off until the ear confirms it) shapes the crossfade at
-  each seam. A mono source is written as dual-mono stereo, panned before
+  each seam. `two_pass_wow_correct` (false, off until the ear confirms it)
+  undoes each scene's wow against the line whine recorded on the tape, keeping
+  the scene's length; a steady whine, or one the programme does not follow,
+  is not used as a time base (`modules/wow_correct.py`). A mono source is
+  written as dual-mono stereo, panned before
   loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
   Restoration". Two-pass never caps or skips candidates to save time: no time
   budget, no CPU-only skipping (the user, 2026-12-02: "we dont want this

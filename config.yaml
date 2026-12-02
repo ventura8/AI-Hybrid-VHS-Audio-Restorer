@@ -1312,6 +1312,14 @@ two_pass_presets:
 # gate as search_<engine>. Off (the default): nothing renders and every output
 # keeps its bytes, until the AI ear confirms it.
 two_pass_search: false
+# Wow and flutter correction (modules/wow_correct.py): each scene's speed is
+# tracked on the line whine the deck recorded (15625/15734.26 Hz; heterodyne,
+# +-200 Hz, a third-order PLL with a 30 Hz loop, lock lost under 6 dB) and
+# undone with a 64-tap windowed-sinc warp that keeps the scene's length. A
+# whine is used only when the programme's held partials drift with it; a steady
+# whine is the capture chain's and is refused. Off (the default): every output
+# keeps its bytes, until the AI ear confirms it.
+two_pass_wow_correct: false
 # The search's knobs per engine, in order (cheap first), each a key and its
 # grid. The grids come from the tuning history
 # (.agents/skills/output-quality-harness/SKILL.md):

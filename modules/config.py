@@ -853,6 +853,10 @@ _BOOL_CONFIG_FIELDS = (
     # stepped from the shipped values while the ear's gate prefers the step. Off (every output keeps its bytes)
     # until the AI ear confirms it.
     ("two_pass_search", False),
+    # Wow and flutter corrected per scene against the tape's recorded line whine (modules/wow_correct.py), only where
+    # the whine moves with the programme; a steady whine is the capture chain's and is refused. Off (every output keeps
+    # its bytes) until the AI ear confirms it.
+    ("two_pass_wow_correct", False),
 )
 
 
@@ -1557,6 +1561,7 @@ SEPARATOR_CACHE_ENABLE = bool(CONFIG.get("separator_cache_enable", True))
 TWO_PASS_CONCURRENT_CATHAR = bool(CONFIG.get("two_pass_concurrent_cathar", True))
 TWO_PASS_SEARCH = bool(CONFIG.get("two_pass_search", False))
 TWO_PASS_SEARCH_KNOBS = dict(CONFIG.get("two_pass_search_knobs") or {})
+TWO_PASS_WOW_CORRECT = bool(CONFIG.get("two_pass_wow_correct", False))
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
 APL_SPECTRAL_MARGIN_DB = float(CONFIG["apl_spectral_margin_db"])

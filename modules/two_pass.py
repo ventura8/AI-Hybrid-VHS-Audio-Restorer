@@ -44,7 +44,7 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from . import config as cfg
-from . import two_pass_cluster, two_pass_concurrency, two_pass_search, vhs_analysis, vhs_segments
+from . import two_pass_cluster, two_pass_concurrency, two_pass_search, vhs_analysis, vhs_segments, wow_correct
 from .gate_text import gate_text, verdict_text
 from .log_context import log_prefix
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
@@ -900,7 +900,9 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     """Pass 1 and pass 2 for one tape; False when the tape is one scene (or no engine applies) and the single pass runs.
 
     The preconditions are checked before the whole-tape incumbent is rendered, so a tape two-pass cannot take costs no
-    render; should the groups still fail after it, the incumbent (the single pass itself) is muxed.
+    render; should the groups still fail after it, the incumbent (the single pass itself) is muxed. With
+    `two_pass_wow_correct` every later step (the scans, the renders, the sync reference) reads the scenes' wow-corrected
+    source (`wow_correct.apply`), which keeps each scene's length; off, it reads `original_wav` itself.
     """
     _SCAN_MEMO.clear()
     segmentation = _segmentation(original_wav, work_dir)
@@ -909,6 +911,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
         return False
     log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
     _log_scenes(segmentation, segmentation.rate)
+    original_wav = wow_correct.apply(original_wav, work_dir, segmentation)
     tape_engine, tape_strategy = _tape_scan(mode, original_wav)
     if not _applies(mode, tape_engine):
         return False
