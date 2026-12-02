@@ -636,6 +636,11 @@ whine the deck recorded onto the tape, before any scan or render reads it:
   coefficients interpolated). Each scene keeps its sample count, so the A/V
   sync holds; the scans, the renders and the sync reference all read the
   corrected source.
+- **Failure.** `two_pass/original_wow.wav` is written to a partial and
+  published with `os.replace`. Should the correction fail, the tape goes on
+  uncorrected with a WARNING; an out-of-memory error in a batch child or a
+  vanished work file still fails the file
+  (`memory_guard.reraise_unrecoverable`).
 
 On synthetic tape (a 2.5 kHz tone over speech, 0.3 % wow at 1 Hz and 0.1 %
 flutter at 10 Hz) the tone's drift fell from 0.224 % to 0.013 % RMS, 17x. The

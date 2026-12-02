@@ -42,6 +42,8 @@ import soundfile as sf
 from scipy.signal import butter, resample_poly, sosfiltfilt
 
 from . import config as cfg
+from . import memory_guard
+from .hygiene import atomic_target
 from .lean_spectra import welch
 from .utils import log_msg
 
@@ -85,24 +87,34 @@ DECIMATE_CHUNK = 1 << 20
 
 
 def apply(original_wav, work_dir, segmentation):
-    """`original_wav` with each scene's wow corrected (a new file), or `original_wav` itself with the key off."""
+    """`original_wav` with each scene's wow corrected (a new file), or `original_wav` itself with the key off.
+
+    Should the correction fail, the tape goes on as it is with a WARNING (the scenes copied unchanged); an error that
+    must fail the file (`memory_guard.reraise_unrecoverable`) is raised."""
     if not cfg.TWO_PASS_WOW_CORRECT:
         return original_wav
     folder = Path(work_dir) / "two_pass"
     folder.mkdir(parents=True, exist_ok=True)
     bounds = [(scene.start, scene.stop) for scene in segmentation.scenes]
-    return correct_file(original_wav, folder / "original_wow.wav", bounds)
+    try:
+        return correct_file(original_wav, folder / "original_wow.wav", bounds)
+    except Exception as exc:
+        memory_guard.reraise_unrecoverable(exc, (original_wav,))
+        log_msg(f"    [Wow] WARNING: wow correction failed ({exc}); every scene left as it is.", level="WARNING")
+        return original_wav
 
 
 def correct_file(source, target, bounds):
-    """`source` written to `target` with each `(start, stop)` span (samples) corrected on its own; the rest copied."""
-    with sf.SoundFile(str(source)) as reader, sf.SoundFile(str(target), "w", reader.samplerate, reader.channels, "FLOAT") as writer:
-        position = 0
-        for index, (start, stop) in enumerate(sorted(bounds)):
-            writer.write(_read(reader, position, start - position))
-            writer.write(correct_span(reader, start, stop, index + 1))
-            position = max(position, stop)
-        writer.write(_read(reader, position, reader.frames - position))
+    """`source` written to `target` with each `(start, stop)` span (samples) corrected on its own; the rest copied.
+    The file is written to a partial and published with `os.replace` (`hygiene.atomic_target`)."""
+    with sf.SoundFile(str(source)) as reader, atomic_target(target) as partial:
+        with sf.SoundFile(str(partial), "w", reader.samplerate, reader.channels, "FLOAT", format="WAV") as writer:
+            position = 0
+            for index, (start, stop) in enumerate(sorted(bounds)):
+                writer.write(_read(reader, position, start - position))
+                writer.write(correct_span(reader, start, stop, index + 1))
+                position = max(position, stop)
+            writer.write(_read(reader, position, reader.frames - position))
     return Path(target)
 
 
