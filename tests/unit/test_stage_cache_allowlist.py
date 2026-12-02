@@ -79,8 +79,9 @@ READ_SITES = {
     "dtw_resolution": ("DTW_RESOLUTION", {"sync.py:*"}),
     "sync_dtw_enable": ("SYNC_DTW_ENABLE", {"sync.py:*"}),
     "apl_music_bg_floor_db": ("APL_MUSIC_BG_FLOOR_DB", {"apl_stems.py:_background_pass"}),
-    # Two-pass reads its settings only in its own modules, around the renders, never inside one.
-    "two_pass_enable": ("TWO_PASS_ENABLE", {"two_pass.py:*"}),
+    # Two-pass reads its settings only in its own modules, around the renders, never inside one; batch_jobs reads
+    # whether presets run only to size the parallel files.
+    "two_pass_enable": ("TWO_PASS_ENABLE", {"two_pass.py:*", "batch_jobs.py:presets_enabled"}),
     "two_pass_engine_per_scene": ("TWO_PASS_ENGINE_PER_SCENE", {"two_pass.py:*"}),
     "two_pass_engine_ear_pick": ("TWO_PASS_ENGINE_EAR_PICK", {"two_pass.py:*"}),
     "two_pass_rule_damage_cathar": ("TWO_PASS_RULE_DAMAGE_CATHAR", {"two_pass.py:*"}),
@@ -97,7 +98,7 @@ READ_SITES = {
     "two_pass_cluster_gate": ("TWO_PASS_CLUSTER_GATE", {"two_pass.py:*"}),
     "two_pass_judge_own_span": ("TWO_PASS_JUDGE_OWN_SPAN", {"two_pass.py:*", "two_pass_cluster.py:*"}),
     "two_pass_engine_candidate": ("TWO_PASS_ENGINE_CANDIDATE", {"two_pass.py:*"}),
-    "two_pass_candidates": ("TWO_PASS_CANDIDATES", {"two_pass.py:*"}),
+    "two_pass_candidates": ("TWO_PASS_CANDIDATES", {"two_pass.py:*", "batch_jobs.py:presets_enabled"}),
 }
 
 # processing and cathar's mode run the post-cache stages; the two post-neural hiss stages import the
