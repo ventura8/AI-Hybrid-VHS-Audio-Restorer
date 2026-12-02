@@ -1,0 +1,138 @@
+"""cathar's repair stages on the defect map's event spans, spliced back sample for sample (`two_pass_defect_repair`).
+
+With a defect map active (`filter_cathar_vhs_pipeline` sets it from the strategy, which two-pass fills only with the
+key on), declick and decrackle run on chunks around the click and crackle events, inpaint on a chunk around each
+dropout with its span named (`--start-ms`, `--len-ms`), and declip on chunks around the clip events. Only the events'
+own samples are written back; every other sample keeps its value, and a stage with no event of its kind does not run.
+
+The chunk cuts follow what makes a chunk's output equal the whole file's inside the event (cathar 0.8.0, measured
+2026-12-02 on a 12 s stereo excerpt with a click, a 20 ms mute and clipping): decrackle, declick and inpaint match bit
+for bit on any cut 0.25 s or more from the event; declip (SPADE, 8192-sample blocks) only on cuts at a multiple of 256
+samples and at least 1 s from the clipping, and it differed by up to 0.23 at 0.25 s (`cut_bounds`).
+"""
+
+import hashlib
+import json
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+import numpy as np
+import soundfile as sf
+
+from . import event_repair
+from .utils import CATHAR_BIN, run_command_with_progress
+
+# stage -> (event kinds it repairs, margin in seconds, cut alignment in samples)
+STAGES = {
+    "declick": (("click", "crackle"), 0.25, 1),
+    "decrackle": (("click", "crackle"), 0.25, 1),
+    "inpaint": (("dropout",), 0.25, 1),
+    "declip": (("clip",), 1.0, 256),
+}
+# Appended to a stage's arguments in event mode so the step cache keys the events; stripped before cathar runs.
+EVENTS_TAG = "--events-sha256="
+WHOLE, SKIP, EVENTS = "whole", "skip", "events"
+
+_ACTIVE = ContextVar("cathar_defect_map", default=None)
+
+
+@contextmanager
+def active(defect_map):
+    """The defect map the cathar steps inside this block confine themselves to (None: every stage runs whole-file)."""
+    token = _ACTIVE.set(defect_map)
+    try:
+        yield
+    finally:
+        _ACTIVE.reset(token)
+
+
+def events_for(stage):
+    """The active map's events this stage repairs, or None with no map active."""
+    defect_map = _ACTIVE.get()
+    if defect_map is None:
+        return None
+    return [event for event in event_repair.repair_events(defect_map) if event["type"] in STAGES[stage][0]]
+
+
+def mode(stage):
+    """`WHOLE` with no map active (today's run), `SKIP` with no event of the stage's kinds, `EVENTS` otherwise."""
+    events = events_for(stage)
+    if events is None:
+        return WHOLE
+    return EVENTS if events else SKIP
+
+
+def keyed(stage, cmd_args):
+    """`cmd_args` with the stage's events' digest, so a cached whole-file output is never taken for an event run."""
+    digest = hashlib.sha256(json.dumps(events_for(stage), sort_keys=True).encode("utf-8")).hexdigest()
+    return list(cmd_args) + [EVENTS_TAG + digest]
+
+
+def cut_bounds(span, length, rate, stage):
+    """The chunk `(lo, hi)` around `span`: the stage's margin either side, each cut on its alignment, clamped to the
+    file (a file edge is a natural cut)."""
+    _kinds, margin_s, align = STAGES[stage]
+    margin = int(np.ceil(margin_s * rate))
+    lo = max(0, (span[0] - margin) // align * align)
+    hi = min(length, -(-(span[1] + margin) // align) * align)
+    return lo, hi
+
+
+def _chunks(spans, length, rate, stage):
+    """`[(lo, hi, [spans])]`: overlapping chunks merged (inpaint keeps one chunk per dropout, as it names its span)."""
+    chunks = []
+    for span in sorted(spans):
+        lo, hi = cut_bounds(span[:2], length, rate, stage)
+        if chunks and stage != "inpaint" and lo <= chunks[-1][1]:
+            chunks[-1] = (chunks[-1][0], max(hi, chunks[-1][1]), chunks[-1][2] + [span])
+        else:
+            chunks.append((lo, hi, [span]))
+    return chunks
+
+
+def _spans(stage, length, rate, channels):
+    """The stage's events as `(start, stop, channels)` in the audio's samples."""
+    ratio = rate / float(_ACTIVE.get()["sample_rate"])
+    spans = []
+    for event in events_for(stage):
+        start, stop = event_repair._scaled(event, ratio, length)
+        if stop > start:
+            spans.append((start, stop, tuple(event_repair._channels(event, channels))))
+    return spans
+
+
+def _span_args(stage, lo, spans, rate):
+    if stage != "inpaint":
+        return []
+    start, stop, _channels = spans[0]
+    return ["--start-ms", f"{(start - lo) * 1000.0 / rate:.6f}", "--len-ms", f"{(stop - start) * 1000.0 / rate:.6f}"]
+
+
+def _run_chunk(cathar_args, chunk_audio, rate, tmp_wav, task_desc):
+    """cathar on one chunk; its output's samples."""
+    part, out = tmp_wav.with_name(f"{tmp_wav.stem}.part.wav"), tmp_wav.with_name(f"{tmp_wav.stem}.part_out.wav")
+    sf.write(str(part), chunk_audio, rate, subtype="FLOAT")
+    try:
+        run_command_with_progress([CATHAR_BIN] + cathar_args + [str(part), "-o", str(out), "--no-banner"], description=task_desc)
+        return sf.read(str(out), dtype="float32", always_2d=True)[0]
+    finally:
+        part.unlink(missing_ok=True)
+        out.unlink(missing_ok=True)
+
+
+def _splice(out, repaired, lo, spans):
+    """Writes the chunk's repaired samples back on the events' own samples and channels only."""
+    for start, stop, channels in spans:
+        out[start:stop, list(channels)] = repaired[slice(start - lo, stop - lo)][:, list(channels)]
+
+
+def run_on_events(stage, cmd_args, input_wav, tmp_wav, task_desc, _total_duration=None):
+    """A `_run_cathar_step` runner: `input_wav` with the stage run on each event chunk and only the events' samples
+    spliced back, written to `tmp_wav`."""
+    audio, rate = sf.read(str(input_wav), dtype="float32", always_2d=True)
+    args = [arg for arg in cmd_args if not str(arg).startswith(EVENTS_TAG)]
+    out = audio.copy()
+    for lo, hi, spans in _chunks(_spans(stage, len(audio), rate, audio.shape[1]), len(audio), rate, stage):
+        repaired = _run_chunk(args + _span_args(stage, lo, spans, rate), audio[lo:hi], rate, tmp_wav, task_desc)
+        _splice(out, repaired, lo, spans)
+    sf.write(str(tmp_wav), out, rate, subtype="FLOAT")
