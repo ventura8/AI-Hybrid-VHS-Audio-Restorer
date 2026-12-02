@@ -3159,6 +3159,32 @@ logged and counted short), tallied like `local` into
 `heldout_verdict.json`, `heldout_summary.json` and
 `heldout_confirm_trips.txt` (`scripts/confirm_presets_holdout.py`).
 
+`--feature KEY[=VALUE]` (repeatable) confirms one two-pass v2 switch
+(`two_pass_defect_map`, `two_pass_tracked_print`, `suppress_omlsa_gain`
+and the rest): the candidate is the incumbent's config with KEY set, a
+bare KEY true and VALUE read as YAML
+(`--feature two_pass_model_candidates=[a, b]`). A key `modules/config.py`
+does not know stops the run before anything renders; the known keys are
+read at run time from the candidate's own defaults, loaded through an
+empty named config, never from a list. The config is edited at the YAML
+level (an existing entry removed, one block appended, read back), and
+realistic-v2's grid variant takes the same keys. The run folder is tagged
+`<presets or none>_feat-<first key>[+N]-<sha8>`, and the candidate's render
+folders and skip proofs are keyed by its config's digest, so two features
+never share a render; the incumbent's renders are keyed by the incumbent
+alone and are rendered once for every feature
+(`scripts/confirm_presets_feature.py`). `--split laptop|desktop` keeps one
+half of every set's inputs (local, the multi-scene IA and realistic-v2
+inputs, held-out), chosen by a digest of each input's name, so the two
+machines render disjoint halves; each half logs the same summary lines.
+Copy one machine's run folder over the other's and run once more without
+`--split`: every render and score resumes and the summaries read the whole
+set. Example:
+
+```powershell
+.venv\Scripts\python.exe -m scripts.confirm_two_pass_presets --feature two_pass_defect_map --split laptop
+```
+
 `python -m scripts.report_two_pass_confirmation RUN_DIR... [--out FILE]`
 turns the runs' outputs (`local_verdict.json`, the `*_confirm_trips.txt`
 files, a held-out set's when present, `rv2_reference.json`, the candidate
