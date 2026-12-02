@@ -44,10 +44,12 @@ a distro or Homebrew FFmpeg of another version can move the output.
   unpacked with the venv's Python `zipfile`, the macOS quarantine flag cleared.
   BtbN publishes only floating `n9.1-latest` builds and johnvansickle stopped
   at 7.0.2, so neither can pin 9.0.2. Any other OS or CPU stops the installer.
-- `modules/utils.py::_get_scripts_dirs` lists `Path(sys.executable).parent`
-  and `.venv/bin` before the resolved interpreter directory: a POSIX venv's
-  `python` links into `/usr/bin`, and resolving it alone found the distro
-  `ffmpeg` first.
+- `modules/binary_lookup.py::_get_scripts_dirs` (imported by
+  `modules/utils.py`) lists `Path(sys.executable).parent` and `.venv/bin`
+  before the resolved interpreter directory: a POSIX venv's `python` links
+  into `/usr/bin`, and resolving it alone found the distro `ffmpeg` first.
+- `scripts/remote_validate.sh` checks the remote venv's `ffmpeg` and
+  `ffprobe` (rerunning the installer when they are missing), never the host's.
 - When the pin moves, move it in both installers together;
   `tests/unit/test_install_dependencies_sh_ffmpeg.py` fails when the two
   versions differ.
