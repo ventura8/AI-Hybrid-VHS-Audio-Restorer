@@ -3100,6 +3100,26 @@ incumbent is the main worktree, checked blob for blob against
   failed on exactly that).
 - One restore batch at a time, with a measured ETA once 3 outputs exist.
 
+What keeps its verdict honest (the review of 2026-12-02 found it could
+ship on partial or stale data):
+
+- Each step writes its file fresh and ends it with `# step complete`; a file
+  without the marker, or a non-zero exit, reads as a missing step, and a
+  missing step never ships.
+- Every set records how many inputs it expected and scored
+  (`local_verdict.json`, `ia_summary.json`, `rv2_summary.json`); any
+  shortfall, or a Tata tape not scored, blocks the verdict by name.
+- Material trips on any local tape and local hiss moved worse block it; a
+  reading the candidate lost (missing or NaN) is a trip, and one neither side
+  reads is listed, not passed.
+- Candidate renders and scores live in folders keyed by the candidate's
+  commit, its config and the preset list, so a resume after any of them
+  changes renders again.
+- The incumbent check also refuses untracked code under `modules/` and
+  `scripts/`; night/fix and night/new are proved on 3 clips with a
+  multi-scene one; realistic-v2 fixtures match their targets exactly; the
+  candidate's tune run imports the candidate's modules.
+
 The dry run on one tape, 6 IA clips and 6 fixtures (`--only`,
 `--max-clips 6`) proves the plumbing in a few minutes; a full run with
 presets is about 6-8 h, the local tapes most of it.

@@ -1,12 +1,16 @@
 """The two-pass preset confirmation's pure parts (`scripts/confirm_two_pass_presets.py`): guard trips, scene splits,
 manifests, realistic-v2 summaries and the ETA line."""
 
+import hashlib
 import json
+import math
 import re
 import statistics as st
 from pathlib import Path
 
 ETA_AFTER = 3
+# The line a step writes last; a step's file without it (a crash, a kill) is MISSING, never a pass.
+STEP_COMPLETE = "# step complete"
 LOCAL_COUNT = 18
 JOB_KEYS = ("restore_audio_hybrid", "tune_restoration", "validate_restoration", "autotune")
 CLASSES = ("speech", "music", "musicled", "musiconly")
@@ -33,10 +37,11 @@ def blob_mismatches(wanted, held):
 
 
 def reading(aggregate, key):
-    """A grid key's value (`metric.side.stat`) in a report's aggregate, None when absent."""
+    """A grid key's value (`metric.side.stat`) in a report's aggregate, None when absent or NaN."""
     name, side, stat = key.rsplit(".", 2)
     entry = aggregate.get(name, {}).get(side, {})
-    return entry.get(stat) if isinstance(entry, dict) else None
+    value = entry.get(stat) if isinstance(entry, dict) else None
+    return None if value is None or math.isnan(value) else value
 
 
 def _past(spec, value):
@@ -59,23 +64,40 @@ def worse(spec, base, new):
     return "move" if _moves_past(spec, base, new) else None
 
 
-def _pairs(base, new, keys):
-    """`{key: (S, P)}` for the keys both aggregates carry."""
+def _pairs(base, new, keys, need_new=True):
+    """`{key: (S, P)}` for the keys the incumbent reads (and, with `need_new`, the candidate too); P may be None."""
     pairs = {key: (reading(base, key), reading(new, key)) for key in keys}
-    return {key: pair for key, pair in pairs.items() if None not in pair}
+    return {key: pair for key, pair in pairs.items() if _kept(pair, need_new)}
+
+
+def _kept(pair, need_new):
+    base, new = pair
+    return base is not None and (new is not None or not need_new)
 
 
 def strict_trips(report, grid):
     """`(trips, hiss)`: the constraints P trips against S, and the hiss readings that moved past their tie."""
     data = json.loads(Path(report).read_text(encoding="utf-8"))["variants"]
     base, new = data["S"]["aggregate"], data["P"]["aggregate"]
-    limits = _pairs(base, new, grid["constraints"])
+    limits = _pairs(base, new, grid["constraints"], need_new=False)
     ranked = _pairs(base, new, [key for key in grid["ranking"] if "hiss" in key])
     return _tripped(limits, grid["constraints"]), _hiss_moves(ranked, grid["ranking"])
 
 
 def _tripped(pairs, constraints):
-    return {key: [round(b, 2), round(n, 2)] for key, (b, n) in pairs.items() if worse(constraints[key], b, n)}
+    """The constraints P trips: worse past its bound or move, or unread (missing or NaN) where S reads it."""
+    return {key: [round(b, 2), None if n is None else round(n, 2)] for key, (b, n) in pairs.items() if _trips(constraints[key], b, n)}
+
+
+def _trips(spec, base, new):
+    return new is None or bool(worse(spec, base, new))
+
+
+def unread_both(report, grid):
+    """The constraints neither side reads (missing or NaN on both): reported, since they judge nothing."""
+    data = json.loads(Path(report).read_text(encoding="utf-8"))["variants"]
+    base, new = data["S"]["aggregate"], data["P"]["aggregate"]
+    return sorted(key for key in grid["constraints"] if reading(base, key) is None and reading(new, key) is None)
 
 
 def _hiss_moves(pairs, ranking):
@@ -86,11 +108,17 @@ def _hiss_worse(row):
     return any(delta > 0 for delta in row["hiss"].values())
 
 
+SUMMARY_TESTS = {"tripped": lambda row: bool(row["trips"]), "hiss_worse": _hiss_worse, "unread": lambda row: bool(row.get("unread"))}
+
+
 def local_summary(rows, total):
     """The local tapes' tally: scored, tripped, and hiss readings moved the worse way."""
-    tripped = [name for name, row in rows.items() if row["trips"]]
-    louder = [name for name, row in rows.items() if _hiss_worse(row)]
-    return {"scored": len(rows), "of": total, "tripped": len(tripped), "hiss_worse": len(louder)}
+    counts = {key: _rows_where(rows, test) for key, test in SUMMARY_TESTS.items()}
+    return {"scored": len(rows), "of": total, **counts}
+
+
+def _rows_where(rows, test):
+    return len([name for name, row in rows.items() if test(row)])
 
 
 def local_names(names, only=None):
@@ -152,3 +180,30 @@ def rv2_summary(scores, singles):
     further, closer = _count(every, lambda lsd: lsd > 0.01), _count(every, lambda lsd: lsd < -0.01)
     line = f"rv2: {len(every)} multi-scene fixtures scored ({singles} one-scene identical); LSD further on {further}, closer on {closer}"
     return line + "; " + _medians(sorted(rows.items()) + [("ALL", every)]) if every else line
+
+
+def key_tag(key):
+    """A short, stable name for a key (`proof_key`, `provenance_key`): its folders change when it does."""
+    return hashlib.sha256(json.dumps(key, sort_keys=True).encode("utf-8")).hexdigest()[:12]
+
+
+def _targets_by_excerpt(folder):
+    """`{excerpt stem: [target paths]}`: each `<fixture>_target.wav` under its fixture name without underscores."""
+    names = {}
+    for target in sorted(Path(folder).glob("*_target.wav")):
+        names.setdefault(target.name[: -len("_target.wav")].replace("_", ""), []).append(target)
+    return names
+
+
+def fixture_targets(folder, rows):
+    """`{fixture: (target, row)}`: each row's excerpt matched exactly to one `<fixture>_target.wav` (the excerpt is the
+    fixture's name without underscores); a row no target matches, or one two targets match, is an error."""
+    names = _targets_by_excerpt(folder)
+    unmatched = [row["excerpt"] for row in rows if len(names.get(Path(row["excerpt"]).stem, [])) != 1]
+    if unmatched:
+        raise SystemExit(f"realistic-v2: no single target for {unmatched[:10]}")
+    return {_fixture(names, row): (names[Path(row["excerpt"]).stem][0], row) for row in rows}
+
+
+def _fixture(names, row):
+    return names[Path(row["excerpt"]).stem][0].name[: -len("_target.wav")]

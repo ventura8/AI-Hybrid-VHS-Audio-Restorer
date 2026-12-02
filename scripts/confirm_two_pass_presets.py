@@ -32,7 +32,6 @@ Every step resumes. See the output-quality-harness skill, "Confirming two-pass p
 """
 
 import argparse
-import concurrent.futures
 import hashlib
 import json
 import os
@@ -41,15 +40,24 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 
 import yaml
 
+from scripts.confirm_presets_plumbing import (
+    audio_sha,
+    check_incumbent,
+    main_worktree,
+    mark_complete,
+    pool,
+    run,
+    write_summary,
+)
 from scripts.confirm_presets_tally import (
-    blob_mismatches,
-    eta_text,
+    STEP_COMPLETE,
+    fixture_targets,
+    key_tag,
     local_names,
     local_summary,
     merged_manifest,
@@ -57,6 +65,7 @@ from scripts.confirm_presets_tally import (
     rv2_summary,
     split_rows,
     strict_trips,
+    unread_both,
 )
 
 REPO = Path(__file__).resolve().parent.parent
@@ -104,57 +113,6 @@ def work_root(environ=None):
     return Path(value) if value else WORK_FALLBACK
 
 
-def main_worktree(repo):
-    """The first worktree `git worktree list` names: the repository's main checkout."""
-    out = subprocess.run(
-        ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=True,
-    ).stdout
-    return Path(out.splitlines()[0].split(" ", 1)[1])
-
-
-def run(ctx, cmd, cwd, out, progress=None):
-    """Runs `cmd`, appending to `out`; `progress` is `(label, count_fn, total)` for a measured ETA while it runs."""
-    stop = threading.Event()
-    if progress:
-        threading.Thread(target=_eta, args=(ctx, *progress, stop), daemon=True).start()
-    try:
-        with open(out, "a", encoding="utf-8") as handle:
-            handle.write(f"\n$ {' '.join(map(str, cmd))}\n")
-            handle.flush()
-            command = [str(c) for c in cmd]
-            return subprocess.run(
-                command, cwd=cwd, env=ctx.env, stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT
-            ).returncode
-    finally:
-        stop.set()
-
-
-def _eta(ctx, label, count_fn, total, stop):
-    start, first, said = time.time(), count_fn(), 0
-    while not stop.wait(60):
-        done = count_fn() - first
-        text = eta_text(label, done, total - first, time.time() - start)
-        if text and done != said:
-            ctx.log(text)
-            said = done
-
-
-def audio_sha(video):
-    """The SHA-256 of `video`'s first audio stream, decoded to float."""
-    cmd = ["ffmpeg", "-v", "error", "-i", str(video), "-map", "0:a:0", "-f", "f32le", "-"]
-    return hashlib.sha256(subprocess.run(cmd, capture_output=True, check=True).stdout).hexdigest()
-
-
-def pool(func, items):
-    with concurrent.futures.ThreadPoolExecutor(SCORE_WORKERS) as executor:
-        return list(executor.map(func, items))
-
-
 def busy(ctx):
     """Other restorations, sweeps or scorings running on this machine (their command lines)."""
     out = subprocess.run(
@@ -176,29 +134,6 @@ def wait_idle(ctx, no_wait):
     while not no_wait and busy(ctx):
         ctx.log("waiting for the running restorations to finish")
         time.sleep(300)
-
-
-def check_incumbent(ctx):
-    """The incumbent checkout's code and config.yaml are `ctx.rev`'s, blob for blob (once per run)."""
-    if ctx.checked:
-        return
-    git = ["git", "-C", str(ctx.candidate)]
-    listing = subprocess.run(
-        [*git, "ls-tree", "-r", ctx.rev, "--", *CODE_PATHS], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True
-    ).stdout
-    wanted = {line.split("\t", 1)[1]: line.split()[2] for line in listing.splitlines()}
-    held = subprocess.run(
-        [*git, "hash-object", "--no-filters", *[str(ctx.incumbent / rel) for rel in wanted]],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    differ = blob_mismatches(wanted, held.stdout.split())
-    if differ:
-        raise SystemExit(f"{ctx.incumbent} is not {ctx.rev}: {differ[:10]}")
-    ctx.checked = True
-    ctx.log(f"incumbent checkout matches {ctx.rev} ({len(wanted)} files)")
 
 
 # ----------------------------------------------------------------------------- configuration and judging
@@ -238,7 +173,9 @@ def confirm_trips(ctx, reports, out_txt):
         f"P={reports}",
         "--verbose",
     ]
-    ctx.log(f"confirm_trips {reports.name}: exit {run(ctx, cmd, ctx.candidate, out_txt)}, {out_txt}")
+    code = mark_complete(out_txt, run(ctx, cmd, ctx.candidate, out_txt, fresh=True))
+    ctx.log(f"confirm_trips {reports.name}: exit {code}, {out_txt}")
+    return code
 
 
 def validate(ctx, source, base, new, report, cache):
@@ -297,7 +234,7 @@ def render_folder(ctx, folder, repo, config, names):
 
 
 STORED = ("fix", "new")
-PROOF_CLIPS = {"fix": 1, "new": 3}
+PROOF_CLIPS = {"fix": 3, "new": 3}
 
 
 def provenance_key(ctx):
@@ -320,8 +257,16 @@ def proof_clips(ctx, label):
     """The night/<label> clips a fresh render must reproduce: the shortest with 2+ scenes, then the shortest others."""
     names = _shortest_first(ctx, label)
     counts = night_scene_counts(ctx, names[: PROOF_CLIPS[label] * 4], label)
-    multi = [n for n in names if _multi_scene(counts, n)][:1]
+    multi = _first_multi(names, counts, label)
     return (multi + [n for n in names if n not in multi])[: PROOF_CLIPS[label]]
+
+
+def _first_multi(names, counts, label):
+    """The shortest multi-scene clip, as a list; none among `names` stops the run."""
+    multi = [n for n in names if _multi_scene(counts, n)][:1]
+    if names and not multi:
+        raise SystemExit(f"night/{label}: no multi-scene clip to prove it on")
+    return multi
 
 
 def night_scene_counts(ctx, names, label):
@@ -352,6 +297,8 @@ def stored_is_current(ctx, label):
 
 def _prove_stored(ctx, label, clips):
     """Fresh incumbent renders of `clips` against night/<label>'s: all identical on decoded audio (and at least one)."""
+    if not clips:
+        raise SystemExit(f"night/{label}: no clip to prove it on")
     check_incumbent(ctx)
     folder = ctx.work / f"provenance_{label}"
     render_folder(ctx, folder, ctx.incumbent, config_text(ctx.incumbent), clips)
@@ -368,14 +315,19 @@ def incumbent_output(ctx, name):
         found = first_output(ctx.night / label, name)
         if found and stored_is_current(ctx, label):
             return found
-    return first_output(ctx.work / "incumbent", name)
+    return first_output(incumbent_folder(ctx), name)
+
+
+def incumbent_folder(ctx):
+    """This driver's own incumbent renders, keyed by the incumbent revision and config."""
+    return ctx.work / f"incumbent_{key_tag(provenance_key(ctx))}"
 
 
 def ensure_incumbents(ctx, names):
     missing = [n for n in names if incumbent_output(ctx, n) is None]
     if missing:
         check_incumbent(ctx)
-        render_folder(ctx, ctx.work / "incumbent", ctx.incumbent, config_text(ctx.incumbent), missing)
+        render_folder(ctx, incumbent_folder(ctx), ctx.incumbent, config_text(ctx.incumbent), missing)
 
 
 # ----------------------------------------------------------------------------- local tapes
@@ -384,12 +336,13 @@ def ensure_incumbents(ctx, names):
 def step_local(ctx, out, presets, args):
     names = local_names(night_names(ctx), args.only)
     ensure_incumbents(ctx, names)
-    cand = out / "cand"
+    tag = key_tag(proof_key(ctx, presets))
+    cand, scores = out / f"cand_{tag}", out / f"scores_{tag}"
     render_folder(ctx, cand, ctx.candidate, config_text(ctx.candidate, presets), names)
-    (out / "scores").mkdir(exist_ok=True)
+    scores.mkdir(exist_ok=True)
 
     def score(name):
-        report = out / "scores" / f"{name}.json"
+        report = scores / f"{name}.json"
         base, new = incumbent_output(ctx, name), first_output(cand, name)
         if report.exists() or not (base and new):
             return report if report.exists() else ctx.log(f"score: {name} missing (S {base is not None}, P {new is not None})")
@@ -397,11 +350,12 @@ def step_local(ctx, out, presets, args):
 
     reports = [r for r in pool(score, names) if r]
     grid = yaml.safe_load((ctx.candidate / GRID_REL).read_text(encoding="utf-8"))
-    rows = {r.stem: dict(zip(("trips", "hiss"), strict_trips(r, grid))) for r in reports}
+    rows = {r.stem: {**dict(zip(("trips", "hiss"), strict_trips(r, grid))), "unread": unread_both(r, grid)} for r in reports}
     summary = local_summary(rows, len(names))
-    (out / "local_verdict.json").write_text(json.dumps({"summary": summary, "rows": rows}, indent=1), encoding="utf-8")
+    verdict = {"summary": summary, "rows": rows, "complete": STEP_COMPLETE}
+    (out / "local_verdict.json").write_text(json.dumps(verdict, indent=1), encoding="utf-8")
     ctx.log(f"local strict: {json.dumps(summary)}")
-    confirm_trips(ctx, out / "scores", out / "local_confirm_trips.txt")
+    confirm_trips(ctx, scores, out / "local_confirm_trips.txt")
 
 
 # ----------------------------------------------------------------------------- IA and realistic-v2
@@ -439,9 +393,10 @@ def _link_row(ctx, kind, row, folder):
             os.link(src, dst)
 
 
-def write_set(ctx, name, kind, rows):
-    """experiments/tune_<name> in the incumbent checkout: `rows` merged into its manifest, their excerpts hardlinked."""
-    target = ctx.incumbent / "experiments" / f"tune_{name}"
+def write_set(ctx, name, kind, rows, repo=None):
+    """experiments/tune_<name> in `repo` (default the incumbent checkout): `rows` merged into its manifest, their
+    excerpts hardlinked."""
+    target = (repo or ctx.incumbent) / "experiments" / f"tune_{name}"
     (target / "excerpts").mkdir(parents=True, exist_ok=True)
     path = target / "manifest.json"
     held = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
@@ -458,7 +413,7 @@ def tune_render(ctx, spec, rows, out):
     `spec` is `(kind, label, repo, set name, candidates)`: candidates None renders the incumbent."""
     kind, label, repo, name, candidates = spec
     variant = "incumbent" if candidates is None else "presets"
-    target, manifest = write_set(ctx, name, kind, rows)
+    target, manifest = write_set(ctx, name, kind, rows, repo)
     folder = target / "runs" / f"auto__{kind}_{variant}" / "excerpts"
     if not rows:
         return folder
@@ -477,7 +432,8 @@ def tune_render(ctx, spec, rows, out):
         "--grid",
         grid_file(ctx, out, f"{kind}_{variant}", candidates),
     ]
-    code = run(ctx, cmd, ctx.incumbent, out / f"{kind}_{label}_render.log", progress=(f"{kind} {label}", count, len(manifest["excerpts"])))
+    progress = (f"{kind} {label}", count, len(manifest["excerpts"]))
+    code = run(ctx, cmd, repo, out / f"{kind}_{label}_render.log", progress=progress, env={"PYTHONPATH": str(repo)})
     ctx.log(f"{kind} {label}: {len(manifest['excerpts'])} clips in {name}, exit {code}")
     return folder
 
@@ -497,7 +453,7 @@ def night_renders(ctx, tag, presets, wanted):
 
     names = [name(row) for row in wanted]
     ensure_incumbents(ctx, names)
-    cand = ctx.work / f"cand_ia_{tag}"
+    cand = ctx.work / f"cand_ia_{tag}_{key_tag(proof_key(ctx, presets))}"
     if names:
         render_folder(ctx, cand, ctx.candidate, config_text(ctx.candidate, presets), names)
     return {
@@ -512,6 +468,7 @@ def renders(ctx, kind, tag, presets, out, wanted, max_clips):
     if kind == "ia":
         return night_renders(ctx, tag, presets, wanted)
     suffix = f"_dry{max_clips}" if max_clips else ""
+    tag = f"{tag}_{key_tag(proof_key(ctx, presets))}"
     s_folder = tune_render(ctx, (kind, "S", ctx.incumbent, f"{kind}_v151_base{suffix}", None), wanted, out)
     p_folder = tune_render(ctx, (kind, "P", ctx.candidate, f"{kind}_v151_{tag}{suffix}", presets), wanted, out)
     return {
@@ -561,7 +518,7 @@ def prepare_set(ctx, kind, tag, presets, out, max_clips):
 
 def step_ia(ctx, out, tag, presets, args):
     multi, single, side = prepare_set(ctx, "ia", tag, presets, out, args.max_clips)
-    reports = out / "reports_ia"
+    reports = out / f"reports_ia_{key_tag(proof_key(ctx, presets))}"
     reports.mkdir(exist_ok=True)
 
     def score(row):
@@ -573,6 +530,7 @@ def step_ia(ctx, out, tag, presets, args):
 
     done = [r for r in pool(score, multi) if r]
     ctx.log(f"ia: scored {len(done)} of {len(multi)} multi-scene clips ({len(single)} one-scene clips identical, 0 trips)")
+    write_summary(out / "ia_summary.json", len(multi), len(done))
     confirm_trips(ctx, reports, out / "ia_confirm_trips.txt")
 
 
@@ -595,15 +553,14 @@ def step_rv2(ctx, out, tag, presets, args):
     sys.path.insert(0, str(ctx.candidate))
     from scripts.score_reference import score_pair
 
-    by_name = {Path(row["excerpt"]).stem: row for row in multi}
+    targets = fixture_targets(ctx.incumbent / "artifacts" / "realistic-v2" / "en", multi)
     scores = {}
     with tempfile.TemporaryDirectory() as tmp:
-        for target in sorted((ctx.incumbent / "artifacts" / "realistic-v2" / "en").glob("*_target.wav")):
-            fx = target.name[: -len("_target.wav")]
-            row = by_name.get(fx.replace("_", ""))
-            if row:
-                scores[fx] = _score_fixture(side, row, target, Path(tmp), score_pair)
+        for fx, (target, row) in targets.items():
+            scores[fx] = _score_fixture(side, row, target, Path(tmp), score_pair)
     (out / "rv2_reference.json").write_text(json.dumps(scores, indent=1, default=str), encoding="utf-8")
+    scored = sum(1 for pair in scores.values() if pair.get("S") and pair.get("P"))
+    write_summary(out / "rv2_summary.json", len(multi), scored)
     ctx.log(rv2_summary(scores, len(single)))
 
 

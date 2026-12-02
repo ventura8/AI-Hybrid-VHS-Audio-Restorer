@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from scripts import confirm_presets_plumbing as plumbing
 from scripts import confirm_two_pass_presets as driver
 from scripts import score_reference
 from tests.unit.confirm_presets_fakes import FakeMachine, build_world
@@ -47,8 +48,8 @@ def _full_run(world, monkeypatch):
 def test_every_step_writes_its_verdict(world, monkeypatch):
     out, _log, calls = _full_run(world, monkeypatch)
     summary = json.loads((out / "local_verdict.json").read_text(encoding="utf-8"))["summary"]
-    assert summary == {"scored": 2, "of": 2, "tripped": 0, "hiss_worse": 0}
-    assert (out / "cand" / "config.yaml").read_text(encoding="utf-8") == 'two_pass_candidates: ["apl_v10"]\n'
+    assert {key: summary[key] for key in ("scored", "of", "tripped", "hiss_worse")} == {"scored": 2, "of": 2, "tripped": 0, "hiss_worse": 0}
+    assert next(out.glob("cand_*/config.yaml")).read_text(encoding="utf-8") == 'two_pass_candidates: ["apl_v10"]\n'
     assert "tune_restoration.py" in json.dumps(calls)
 
 
@@ -154,8 +155,8 @@ def test_eta_logs_each_new_count(world, monkeypatch):
     counts = iter([0, 3, 3, 6])
     waits = iter([False, False, False, True])
     stop = SimpleNamespace(wait=lambda seconds: next(waits))
-    monkeypatch.setattr(driver.time, "time", lambda: 100.0)
-    driver._eta(ctx, "ia P", lambda: next(counts), 9, stop)
+    monkeypatch.setattr(plumbing.time, "time", lambda: 100.0)
+    plumbing._eta(ctx, "ia P", lambda: next(counts), 9, stop)
     log = (world["work"] / "confirm.log").read_text(encoding="utf-8")
     assert log.count("ia P:") == 2
 
