@@ -3,21 +3,25 @@
 Two-pass v2 (`two_pass_defect_map`, off; pass 1 writes the map with it or `two_pass_defect_repair`) repairs each event
 where it is and learns the noise from the repaired audio. The map is written as `defect_map.json`::
 
-    {"version": 1, "sample_rate": int, "source_sha": str,
-     "events": [{"type": "click" | "crackle" | "clip" | "dropout" | "buzz" | "hum" | "whistle" | "wow",
+    {"version": 2, "sample_rate": int, "source_sha": str,
+     "events": [{"type": "click" | "crackle" | "clip" | "dropout" | "buzz" | "hum" | "whistle" | "wow"
+                          | "pump",
                  "start": int, "end": int,          # samples, end exclusive
                  "channel": int | None, "severity": float, "meta": {...}}]}
 
 Severity per type: a click, its AR prediction error over the local robust spread (Godsill & Rayner,
 `modules/defect_impulses.py`); crackle, impulses per second; clip and dropout, the depth in dB
 (`modules/defect_levels.py`); hum, whistle and buzz, the excess in dB; wow, the line-rate tone's drift in cents
-(`modules/defect_spans.py`). Clicks, crackle and clipping are read per channel; dropouts and the span kinds on the
-mono mix (`channel` None).
+(`modules/defect_spans.py`); pump, the noise floor's modulation in dB after a loud passage (`modules/defect_pump.py`).
+Clicks, crackle and clipping are read per channel; dropouts and the span kinds on the
+mono mix (`channel` None), and so is pumping.
 
 The tape is streamed in `BLOCK_S` blocks with `CONTEXT_S` of audio either side, each event kept by the block its start
 falls in, so the memory stays bounded on a 4 h tape. A whole-file prepass reads each channel's peak for the clipping
 rule and the loud frames' level that sets each click's audibility (`modules/defect_audibility.py`).
-The map is cached in the work folder, keyed on the source's SHA-256 and `VERSION`.
+The map is cached in the work folder, keyed on the source's SHA-256 and `VERSION`. Version 2 adds the pump type; the
+contract's shape is unchanged, but a version 1 map cached before it holds no pump events, so the version moved to rebuild
+it rather than read it as pump-free.
 """
 
 import hashlib
@@ -28,11 +32,11 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from modules import defect_audibility, defect_impulses, defect_levels, defect_spans
+from modules import defect_audibility, defect_impulses, defect_levels, defect_pump, defect_spans
 
-VERSION = 1
+VERSION = 2
 CACHE_NAME = "defect_map.json"
-EVENT_TYPES = ("click", "crackle", "clip", "dropout", "buzz", "hum", "whistle", "wow")
+EVENT_TYPES = ("click", "crackle", "clip", "dropout", "buzz", "hum", "whistle", "wow", "pump")
 BLOCK_S = 60.0
 CONTEXT_S = 1.0
 HASH_CHUNK = 1 << 23
@@ -85,14 +89,16 @@ def file_levels(wav_path, block):
 
 
 def _window_events(window, rate, levels, clicks):
-    """The clip and dropout events of one window; its clicks go to `clicks[channel]`."""
+    """The clip, dropout and pump events of one window; its clicks go to `clicks[channel]`."""
     peaks, offset_db = levels
     events = []
     for channel in range(window.audio.shape[1]):
         samples = window.audio[:, channel]
         clicks[channel] += defect_impulses.click_events(samples, rate, window.offset, window.core, channel, offset_db)
         events += defect_levels.clip_events(samples, peaks[channel], window.offset, window.core, channel)
-    events += defect_levels.dropout_events(window.audio.mean(axis=1), rate, window.offset, window.core)
+    mono = window.audio.mean(axis=1)
+    events += defect_levels.dropout_events(mono, rate, window.offset, window.core)
+    events += defect_pump.pump_events(mono, rate, window.offset, window.core)
     return events
 
 

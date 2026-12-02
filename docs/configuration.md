@@ -1003,8 +1003,45 @@ discontinuities. The wow fixtures carry 0.5 % at 0.6 Hz and 0.1 % at 8 Hz
 (0.36 % RMS), within a healthy deck's figure, so none is flagged; a
 0.4 % RMS linear track reads no wow on ten seeds. Synthetic tests reach
 recall 0.95 or more with no false alarm on clean noise over 10 seeds.
-Pumping of the Hi-Fi 2:1
-compander (attack 3-10 ms, recovery 70 ms) is not mapped yet.
+
+A pump is the noise floor riding a loud passage: the Hi-Fi 2:1 compander
+(IEC 60774-2: attack 3-10 ms, recovery 70 ms) mistracking, or an AGC
+(`modules/defect_pump.py`, on the mono mix). Per 10 ms frame the 4-8 kHz
+hiss band and the 200-2000 Hz programme band are read over their floors
+(their medians over the pause frames). A pump frame stands 4 dB or more off
+the floor in the hiss band, with a noise-like spectrum (flatness 0.4 or
+more), while the programme band sits under 15 dB and off its own floor by
+as much, within 6 dB: the whole floor moved. A run of 50 ms or more counts
+when the programme band stood 15 dB up within the 50 ms before it. The
+severity is the largest modulation in dB; `meta` holds the direction
+(`swell` or `dip`), the length and the recovery slope in dB/s. A reverb
+tail or a sung decay carries the programme's spectrum and an 's' stands in
+the hiss band alone, so neither reads. The map moved to version 2 so that
+a cached version 1 map, which holds no pumps, is rebuilt.
+
+Measured 2026-12-02 (`tests/unit/test_defect_pump.py`, 10 seeds, 74
+bursts each):
+
+| Tape | Recall | False alarms |
+| ------------------------------------------------- | ------ | ------------ |
+| 2:1 compander, attack 3 ms, recovery 70 ms | 74/74 | 0 |
+| 2:1 compander, attack 10 ms, recovery 70 ms | 74/74 | 0 |
+| AGC, 8 dB dip, 0.4 s recovery | 61/74 | 0 |
+| reverb 1.2 s (speech; bright noise bursts) | - | 0; 0 |
+| sung notes, 0.6 s decay | - | 0 |
+| gated speech over steady hiss | - | 0 |
+
+On realistic-v2 the pump is found on 1 of the 5 `breathing` fixtures and
+on 13 of the 455 others (22 events in 114 min). That miss is right: the
+fixtures' breath noise sits 30 dB under the programme, 15 dB under their
+tape hiss, so even at its 10 dB swell it lifts the floor 1.0 dB at most,
+under loud speech, and 0.06-0.23 dB in the pauses (computed from each
+fixture's clean programme and the injector's envelope). A broadband
+noise's intensity JND is about 0.5-1 dB, so none of it is audible, and a
+synthetic compander breathing about 1 dB maps nothing on 10 seeds. The
+threshold is not the limit either: at 2.5 or 3 dB the same 1 of 5 is found
+(and 21 or 19 other files). Loosening the release to 10 dB and the
+flatness to 0.3 found 3 of 5 but flagged 166 others.
 
 ### Model cache
 

@@ -23,7 +23,9 @@ import soundfile as sf
 
 from .hygiene import atomic_target
 
-MAP_VERSION = 1
+# Version 2 added the "pump" event; the fields every reader uses are unchanged, so both are read.
+MAP_VERSION = 2
+MAP_VERSIONS = (1, 2)
 # The subtracted estimate rises 0 -> 1 over this at a span's start and falls back at its end (the plan's 50-200 ms,
 # "applying the analysis without seams"); a span shorter than twice it ramps over half its own length.
 RAMP_S = 0.1
@@ -59,8 +61,8 @@ def load(strategy):
 
 
 def _well_formed(value):
-    """Whether `value` is a version-1 map with an event list and a sample rate."""
-    if not isinstance(value, dict) or value.get("version") != MAP_VERSION:
+    """Whether `value` is a version 1 or 2 map with an event list and a sample rate."""
+    if not isinstance(value, dict) or value.get("version") not in MAP_VERSIONS:
         return False
     return isinstance(value.get("events"), list) and int(value.get("sample_rate") or 0) > 0
 

@@ -250,9 +250,9 @@ def test_the_map_is_read_from_a_dict_or_a_file(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "value", ["missing.json", {"version": 2, "sample_rate": RATE, "events": []}, {"version": 1, "sample_rate": 0, "events": []}, None]
+    "value", ["missing.json", {"version": 3, "sample_rate": RATE, "events": []}, {"version": 1, "sample_rate": 0, "events": []}, None]
 )
-def test_a_map_that_is_not_version_1_is_refused(tmp_path, value):
+def test_a_map_of_an_unknown_version_is_refused(tmp_path, value):
     """An unreadable file, another version or a map without a rate is no map."""
     value = str(tmp_path / value) if isinstance(value, str) else value
     assert defect_span_apply.load({"defect_map": value}) is None

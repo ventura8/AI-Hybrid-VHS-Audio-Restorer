@@ -90,7 +90,7 @@ def test_load_map_reads_a_dict_and_a_path(tmp_path):
     [
         None,
         [],
-        {"version": 2, "sample_rate": RATE, "events": []},
+        {"version": 3, "sample_rate": RATE, "events": []},
         {"version": 1, "sample_rate": RATE, "events": {}},
         {"version": 1, "sample_rate": True, "events": []},
         {"version": 1, "sample_rate": 0, "events": []},

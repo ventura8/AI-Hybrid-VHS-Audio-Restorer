@@ -47,7 +47,9 @@ from . import impulse_repair
 from .utils import log_msg
 
 DEFECT_MAP_NAME = "defect_map.json"
-MAP_VERSION = 1
+# Version 2 added the "pump" event; the fields every reader uses are unchanged, so both are read.
+MAP_VERSION = 2
+MAP_VERSIONS = (1, 2)
 REPAIR_KINDS = frozenset({"click", "crackle", "clip", "dropout"})
 # A clip run this long or shorter is interpolated.
 AR_GAP_MAX_S = 0.020
@@ -92,7 +94,7 @@ def load_map(source):
 
 
 def _well_formed(document):
-    if not isinstance(document, dict) or document.get("version") != MAP_VERSION:
+    if not isinstance(document, dict) or document.get("version") not in MAP_VERSIONS:
         return False
     return isinstance(document.get("events"), list) and _positive_rate(document)
 
