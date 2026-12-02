@@ -150,6 +150,26 @@ def test_run_logs_the_command_and_its_eta(world, monkeypatch):
     assert seen["cmd"] == ["tool", "x"] and "$ tool x" in (world["work"] / "o.log").read_text(encoding="utf-8")
 
 
+def test_a_failed_render_is_recorded(world, monkeypatch):
+    ctx, _args = _ctx(world)
+    fake_run(monkeypatch, lambda cmd, **kw: SimpleNamespace(returncode=1))
+    (world["night"] / "src").mkdir(parents=True, exist_ok=True)
+    (world["night"] / "src" / "clip.mkv").write_bytes(b"x")
+    driver.render_folder(ctx, world["work"] / "cand_x", world["incumbent"], "a: 1", ["clip"])
+    assert ctx.render_failures == ["cand_x"]
+
+
+def test_main_exits_non_zero_after_a_failed_render(world, monkeypatch):
+    monkeypatch.setattr(driver, "busy", lambda ctx: [])
+    monkeypatch.setattr(driver, "run_steps", lambda ctx, out, tag, args: ctx.render_failures.append("cand_x"))
+    argv = ["--incumbent-repo", str(world["incumbent"]), "--night-root", str(world["night"]), "--work-root", str(world["work"])]
+    world["work"].mkdir(exist_ok=True)
+    with pytest.raises(SystemExit) as stop:
+        driver.main(argv)
+    assert stop.value.code == 1
+    assert "render failed in cand_x: exit 1" in (world["work"] / "confirm.log").read_text(encoding="utf-8")
+
+
 def test_eta_logs_each_new_count(world, monkeypatch):
     ctx, _args = _ctx(world)
     counts = iter([0, 3, 3, 6])
