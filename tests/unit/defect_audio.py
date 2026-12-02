@@ -119,6 +119,17 @@ def whine(seed, line=15625.0, depth=0.0, seconds=12.0):
     return audio
 
 
+def emi_buzz(seed, base=60.0, relative_db=-6.0, drift=0.002):
+    """Hiss with an 80-harmonic mains buzz `relative_db` under it, drifting by `drift` at 0.13 Hz."""
+    audio = noise(seed)
+    time = np.arange(len(audio)) / RATE
+    phase = 2 * np.pi * np.cumsum(base * (1.0 + drift * np.sin(2 * np.pi * 0.13 * time))) / RATE
+    rng = np.random.default_rng(seed)
+    buzz = sum(np.sin(k * phase + rng.uniform(0, 6.28)) / k**0.3 for k in range(1, 81))
+    audio[:, 0] += buzz * NOISE * 10.0 ** (relative_db / 20.0) / np.std(buzz)
+    return audio
+
+
 def column(events, key):
     """One field of every event, as an array."""
     return np.array([event[key] for event in events])

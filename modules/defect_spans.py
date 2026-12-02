@@ -6,9 +6,12 @@
   from `WHISTLE_PRESENT_DB` (pass 1's whistle unit, `vhs_segments.UNITS`);
 - buzz: the comb past hum's eight harmonics on the video field rate (`defect_impulses.FIELD_RATES_HZ`, 50 and
   59.94 Hz): a Hi-Fi head switch bursts once per field, so its fundamental is the field rate and its harmonics run
-  to several kHz, and an EMI mains buzz (to the eightieth harmonic) lies within `BUZZ_PEAK_BINS` of that comb up to
-  `BUZZ_TOP_HZ`. Each harmonic from the ninth up is read against the valleys midway to its neighbours, summed as
-  energy, on the span's quieter half; present from `BUZZ_PRESENT_DB` for `MIN_SPANS` spans;
+  to several kHz, and an EMI mains buzz (to the eightieth harmonic) drifts with the mains by up to 0.2 %. Each
+  harmonic from the ninth up to `BUZZ_TOP_HZ` takes its loudest bin within `BUZZ_DRIFT` of its frequency, and the
+  mean of those log levels is read against the same reading midway between the harmonics, on the span's quieter
+  half; present from `BUZZ_PRESENT_DB` for `MIN_SPANS` spans. The drift window and the averaging of many harmonics
+  find a buzz whose harmonics stand no higher than the hiss in any one bin: realistic-v2's EMI buzz reads 1.9-2.8 dB
+  where every class without one reads 0.9 or less (a peak-over-valley comb read it 2-3 dB, as it read hiss);
 - wow: the line-rate tone recorded on the tape, tracked per `WOW_FRAME` (`auto_scanner`'s speed reference: the peak
   of the line-rate band, prominent by `DRIFT_REF_PROMINENCE`), its RMS deviation from the span's median in cents;
   present from `WOW_MIN_CENTS`, and read only in a span whose tone stands out as a whistle (a faint or notched tone
@@ -37,10 +40,9 @@ SPAN_S = 4.0
 WHISTLE_PRESENT_DB = UNITS["whistle_db"]
 BUZZ_FIRST_HARMONIC = 9
 BUZZ_TOP_HZ = 4000.0
-BUZZ_NPERSEG = 8192
-BUZZ_PEAK_BINS = 2
-BUZZ_VALLEY_HZ = (21.0, 27.0)
-BUZZ_PRESENT_DB = 8.0
+BUZZ_NPERSEG = 16384
+BUZZ_DRIFT = 0.0015
+BUZZ_PRESENT_DB = 1.6
 BUZZ_BASES_HZ = FIELD_RATES_HZ
 WOW_FRAME = 8192
 WOW_BAND_HZ = (15450.0, 15900.0)
@@ -73,17 +75,23 @@ def whistle_reading(span, rate):
     return max(readings) if readings else (0.0, 0.0)
 
 
+def _loudest_db(level_db, step, target_hz):
+    """The loudest bin of `level_db` within `BUZZ_DRIFT` of `target_hz` (at least one bin either side)."""
+    half = max(1, int(np.ceil(BUZZ_DRIFT * target_hz / step)))
+    centre = int(round(target_hz / step))
+    return float(np.max(level_db[slice(centre - half, centre + half + 1)]))
+
+
 def _comb_excess_db(freqs, psd, base_hz):
-    """The comb from `BUZZ_FIRST_HARMONIC` up over the valleys between its harmonics, in dB."""
+    """The harmonics from `BUZZ_FIRST_HARMONIC` up over the points midway between them, mean log level in dB."""
     step = freqs[1] - freqs[0]
-    lo, hi = (int(round(hz / step)) for hz in BUZZ_VALLEY_HZ)
-    peaks, valleys = 0.0, 0.0
-    for harmonic in range(BUZZ_FIRST_HARMONIC, int(min(BUZZ_TOP_HZ, freqs[-1] - 30.0) // base_hz) + 1):
-        centre = int(round(harmonic * base_hz / step))
-        peaks += float(np.max(psd[slice(centre - BUZZ_PEAK_BINS, centre + BUZZ_PEAK_BINS + 1)]))
-        sides = (psd[slice(centre - hi, centre - lo + 1)], psd[slice(centre + lo, centre + hi + 1)])
-        valleys += float(np.mean(np.concatenate(sides)))
-    return 10.0 * np.log10((peaks + 1e-30) / (valleys + 1e-30)) if valleys > 0.0 else 0.0
+    level_db = 10.0 * np.log10(psd + 1e-30)
+    harmonics = np.arange(BUZZ_FIRST_HARMONIC, int(min(BUZZ_TOP_HZ, freqs[-1] - 30.0) // base_hz) + 1)
+    if not len(harmonics):
+        return 0.0
+    on = [_loudest_db(level_db, step, k * base_hz) for k in harmonics]
+    off = [_loudest_db(level_db, step, (k + 0.5) * base_hz) for k in harmonics]
+    return float(np.mean(on) - np.mean(off))
 
 
 def buzz_reading(span, rate):

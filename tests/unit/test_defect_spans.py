@@ -5,7 +5,7 @@ import pytest
 
 from modules import defect_spans
 from modules.vhs_analysis import Analysis
-from tests.unit.defect_audio import RATE, SEEDS, fields, found, hum, noise, whine
+from tests.unit.defect_audio import RATE, SEEDS, emi_buzz, fields, found, hum, noise, whine
 
 
 def test_hum_found_with_its_family_and_not_on_clean_noise(tmp_path):
@@ -21,6 +21,20 @@ def test_comb_buzz_on_the_field_rate_past_the_hum_harmonics(tmp_path):
     assert fields(buzz[:1], "field_hz") == [(59.94,)]
     assert buzz[0]["severity"] >= defect_spans.BUZZ_PRESENT_DB
     assert defect_spans.buzz_reading(np.zeros(100), RATE) == (0.0, 0.0)
+
+
+@pytest.mark.parametrize("base", [50.0, 60.0])
+def test_a_drifting_emi_buzz_under_the_hiss_is_found(tmp_path, base):
+    assert fields(found(tmp_path, emi_buzz(3, base), "buzz"), "start", "end") == [(0, 12 * RATE)]
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_no_buzz_on_clean_noise(tmp_path, seed):
+    assert not found(tmp_path, noise(seed), "buzz")
+
+
+def test_comb_on_a_band_too_narrow_for_its_harmonics():
+    assert defect_spans._comb_excess_db(np.linspace(0.0, 300.0, 100), np.ones(100), 50.0) == 0.0
 
 
 @pytest.mark.parametrize("seed", SEEDS)
