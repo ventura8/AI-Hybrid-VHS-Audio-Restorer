@@ -1491,6 +1491,27 @@ Known gaps:
   public for it (`render_preset`, `judged_files`, `judged_with_cluster`,
   `children_judgeable`). `batch_jobs.presets_enabled` counts the search as
   a child per file. Tests: `tests/unit/test_two_pass_search.py`.
+- Tracked print and control curves (`two_pass_tracked_print`,
+  `two_pass_control_curves`, both off until the ear confirms them; plan items
+  3 and 4). `two_pass.write_timeline` puts `timeline.json` (pass 1's files and
+  the render's `(lo, hi, offset)` pieces) in the incumbent's and each group's
+  folder only while a key is on; `analysis_timeline.for_folder` finds it from
+  a stage's output folder (six levels up), so preset children read it too.
+  `reference_suppress` hands `spectral_suppress.suppress_by_reference` a
+  `build` factory: a `TrackedReferenceSuppressor` whose `FramePlan` sets the
+  print (whole-file print x hiss-floor scale x per-scene SPP raise, every
+  factor at least 1), the release reference, the bias and the floor per frame.
+  The SPP raise is read against the print as the scale already holds it over
+  the 20 s span: read against the scale at the cut alone, a cut snapped 0.4 s
+  before a 6 dB step stacked a 4 dB raise on the scale's own 6 dB.
+  `pause_floor.with_curve` gives the fill its depth per source frame
+  (`Profile.fill_curve`, `_cc<hash>` in the name). A table with no offset on
+  the tape returns no curve, so the samples are the plain path's bit for bit
+  (`tests/unit/test_tracked_print.py`, `test_control_curves.py`). The SPP
+  tracker sits about 1 dB under white noise, so it raises conservatively.
+  `scripts/learn_control_table.py` reads `result.json` verdicts (dry run);
+  on v151_presets 219 groups carried a source hiss reading and only 2 of the
+  10 preset wins did (the others lack every source hiss reading).
 - Speedups that keep the bytes (`modules/two_pass.py`, v1.5.1). A preset
   whose `render_key` (the engine, the overlay applied to the whole resolved
   `cfg.CONFIG`, not `config_digest`, which leaves keys out; the strategy; the

@@ -142,6 +142,10 @@ the Antigravity agent system.
     (`python -m scripts.report_two_pass_confirmation RUN_DIR...`): those
     runs' results as release-note Markdown, with a ships / does not ship
     verdict per run by AGENTS.md section 3;
+  - `scripts/learn_control_table.py` (`--root DIR`, `--min-wins N`,
+    `--json FILE`): a dry run proposing `modules/control_curves.py` table
+    offsets from stored two-pass `result.json` verdicts per route and source
+    hiss class; writes nothing;
   - `scripts/autotune_corpus.py` (a module of the self-driving loop): the
     corpus guard of `--corpus FILE` / `--corpus-max-trips N`, a round's
     qualifying candidates rendered best first on sentinel IA clips, scored

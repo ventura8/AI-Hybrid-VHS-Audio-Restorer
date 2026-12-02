@@ -19,18 +19,44 @@ it took the hiss under speech to inaudible on both engines (`docs/configuration.
 "Reference-SNR Suppressor"). The output's name carries the settings, so a changed setting is
 never reused stale; a source whose print learned the programme (`spectral_suppress.MIN_DEPTH_DB`)
 or that cannot be read leaves the restored file as it came.
+
+Inside a two-pass render (`analysis_timeline`: pass 1's rows on the render's timeline), two keys,
+both off, let the suppressor follow the tape over time:
+
+- `two_pass_tracked_print`: the whole-file quantile print keeps its shape; its level is scaled per
+  frame by pass 1's hiss floor (3 kHz up, a 1 s running median) over its 10th percentile on this
+  file, less `HISS_DEAD_DB`, never under 0 dB and at most `MAX_RAISE_DB`. At each change point
+  (a scene start, or a join between a group's pieces) the speech-presence-probability tracker
+  (`spp_noise_tracker`) runs on the next `SPP_READ_S` of the source from the scaled print, and its
+  median after `SPP_SETTLE_S` may raise the print per bin up to `MAX_RAISE_DB`, never lower it.
+  The print therefore never drops below the whole-file print.
+- `two_pass_control_curves`: `noise_bias` and `gain_floor_db` per frame from `control_curves`
+  (shipped offsets 0: the constants themselves, byte for byte).
 """
 
 import hashlib
 from pathlib import Path
 
-from . import spectral_suppress
+import numpy as np
+import scipy.ndimage
+import soundfile as sf
+
+from . import analysis_timeline, control_curves, spectral_suppress, spp_noise_tracker
+from .blend_weights import FRAME, HOP, _frame_count
+from .config import TWO_PASS_CONTROL_CURVES, TWO_PASS_TRACKED_PRINT
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
 
 STAGE = "reference_suppress"
 # cathar's settings: the estimator's own (auto_pure_linear's apl_suppress_* defaults).
 CATHAR_SETTINGS = {"noise_bias": 1.0, "gain_floor_db": -20.0, "dd_alpha": 0.96}
+# The tracked print (`two_pass_tracked_print`).
+HISS_SMOOTH_S = 1.0
+HISS_REFERENCE_PERCENTILE = 10.0
+HISS_DEAD_DB = 1.0
+MAX_RAISE_DB = 12.0
+SPP_READ_S = 20.0
+SPP_SETTLE_S = 0.5
 
 
 def with_release(settings, release_db):
@@ -45,22 +71,176 @@ def is_output(path):
     return path.parent.name == STAGE and path.name.startswith("referenced_")
 
 
+def _named(value):
+    """A setting as the output's name spells it: a number by `:g`, anything else as text."""
+    return f"{value:g}" if isinstance(value, (int, float)) else str(value)
+
+
 def target_for(restored_wav, audio_dir, settings):
     """Where the suppressed audio goes: its settings in the name."""
-    text = ",".join(f"{key}={value:g}" for key, value in sorted(settings.items()))
+    text = ",".join(f"{key}={_named(value)}" for key, value in sorted(settings.items()))
     fingerprint = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
     return stage_output(Path(audio_dir) / STAGE, f"referenced_{fingerprint}", restored_wav)
 
 
+class FramePlan:
+    """Per suppressor frame: the print's level `scale`, the scene whose per-bin raise (`raises`) applies, and the
+    settings' curves (`{knob: per frame or None}`)."""
+
+    def __init__(self, scale, scenes, raises, curves):
+        self.scale, self.scenes, self.raises, self.curves = scale, scenes, raises, curves
+
+    def noise_factor(self, frame):
+        """The print's factor per bin at `frame`: never under one."""
+        return self.scale[frame] * self.raises[self.scenes[frame]]
+
+    def setting(self, knob, frame, default):
+        """`knob` at `frame`: its curve's value, or `default` without one."""
+        values = self.curves.get(knob)
+        return default if values is None else float(values[frame])
+
+
+class TrackedReferenceSuppressor(spectral_suppress.ReferenceSuppressor):
+    """The reference suppressor with its print, its release reference and its settings read per frame (`FramePlan`).
+
+    With a plan of ones and no curves every frame computes what `ReferenceSuppressor` does, bit for bit.
+    """
+
+    def __init__(self, noise, estimator, release, plan):
+        super().__init__(noise, *estimator, release)
+        self.base_noise, self.base_release = noise, self.release_noise
+        self.base_bias, self.base_floor_db = estimator[0], estimator[1]
+        self.plan, self.frame = plan, 0
+
+    def _gain(self, power):
+        """One frame's gain with the frame's print and settings, advancing the frame."""
+        frame = min(self.frame, len(self.plan.scale) - 1)
+        factor = self.plan.noise_factor(frame)
+        self.noise, self.release_noise = self.base_noise * factor, self.base_release * factor
+        self.bias = self.plan.setting("noise_bias", frame, self.base_bias)
+        self.floor = 10.0 ** (self.plan.setting("gain_floor_db", frame, self.base_floor_db) / 20.0)
+        self.frame += 1
+        return super()._gain(power)
+
+
+def _rows_of(seconds, timeline):
+    return max(1, int(round(seconds * timeline.rate / timeline.hop)))
+
+
+def hiss_scale(timeline, rows):
+    """The print's level factor per frame (pass 1 `rows`): the hiss floor over its HISS_REFERENCE_PERCENTILE on this
+    file, less HISS_DEAD_DB, within 0 and MAX_RAISE_DB."""
+    hiss = scipy.ndimage.median_filter(timeline.hiss_db(), _rows_of(HISS_SMOOTH_S, timeline), mode="nearest")[rows]
+    offset = hiss - np.percentile(hiss, HISS_REFERENCE_PERCENTILE) - HISS_DEAD_DB
+    return 10.0 ** (np.clip(offset, 0.0, MAX_RAISE_DB) / 10.0)
+
+
+def _read_seconds(path, span):
+    """`(samples (n, channels), rate)` of `path` over `span` (start, stop) in seconds."""
+    with sf.SoundFile(str(path)) as handle:
+        first = int(span[0] * handle.samplerate)
+        handle.seek(min(first, handle.frames))
+        return handle.read(max(0, int(span[1] * handle.samplerate) - first), dtype="float32", always_2d=True), handle.samplerate
+
+
+def spp_raise(reference_wav, span, prints):
+    """The per-bin raise the SPP tracker reads over `span` (seconds) of the source: started from `prints[0]` (the
+    print scaled at the change point, on the suppressor's bins), its median after SPP_SETTLE_S over `prints[1]` (the
+    print as scaled over the span), within 1 and MAX_RAISE_DB."""
+    start_print, span_print = prints
+    samples, rate = _read_seconds(reference_wav, span)
+    length = spp_noise_tracker.frame_length(rate)
+    tracker_freqs, own_freqs = np.fft.rfftfreq(length, 1.0 / rate), np.fft.rfftfreq(FRAME, 1.0 / rate)
+    # Both windows are square-root Hann: a bin's expected noise power scales with the frame length.
+    to_tracker = length / float(FRAME)
+    noise, _freqs = spp_noise_tracker.track(samples, rate, np.interp(tracker_freqs, own_freqs, start_print) * to_tracker)
+    settle = int(SPP_SETTLE_S / spp_noise_tracker.hop_seconds(rate))
+    if len(noise) <= settle:
+        return np.ones_like(span_print)
+    tracked = np.interp(own_freqs, tracker_freqs, np.median(noise[settle:], axis=0)) / to_tracker
+    return np.clip(tracked / span_print, 1.0, 10.0 ** (MAX_RAISE_DB / 10.0))
+
+
+def scene_raises(reference_wav, timeline, noise, frames):
+    """`(scene per frame, per-bin raise per scene)`: scene 0 before the first change point keeps the print, each later
+    one starts at a change point (`Timeline.render_cuts`) with the SPP tracker's raise over what the level scale
+    already gives it there (the raise and the scale multiply). `frames` is `(times, scale)`."""
+    times, scale = frames
+    cuts = timeline.render_cuts()
+    cuts = cuts[(cuts > 0.0) & (cuts < times[-1])]
+    ends = np.append(cuts[1:], times[-1])
+    raises = [np.ones_like(noise)]
+    for cut, end in zip(cuts, ends):
+        stop = min(cut + SPP_READ_S, end)
+        at, until = np.searchsorted(times, cut), np.searchsorted(times, stop)
+        held = float(np.median(scale[slice(at, max(until, at + 1))]))
+        raises.append(spp_raise(reference_wav, (cut, stop), (noise * scale[min(at, len(times) - 1)], noise * held)))
+    return np.searchsorted(cuts, times, side="right"), np.asarray(raises)
+
+
+def _tracked(reference_wav, timeline, noise, frames):
+    """`(scale, scenes, raises)` of the tracked print, or the plain print's (ones) with `two_pass_tracked_print` off.
+    `frames` is `(times, rows)`."""
+    times, rows = frames
+    if not TWO_PASS_TRACKED_PRINT:
+        return np.ones(len(times)), np.zeros(len(times), dtype=np.int64), np.ones((1, len(noise)))
+    scale = hiss_scale(timeline, rows)
+    scenes, raises = scene_raises(reference_wav, timeline, noise, (times, scale))
+    return scale, scenes, raises
+
+
+def frame_plan(reference_wav, noise, settings, timeline):
+    """The `FramePlan` of a source on `timeline` (pass 1's rows on the render's timeline), for its whole-file print
+    `noise` and the suppressor's `settings` (`noise_bias`, `gain_floor_db`)."""
+    info = sf.info(str(reference_wav))
+    times = np.arange(_frame_count(info.frames)) * HOP / float(info.samplerate)
+    rows = timeline.rows_at(times)
+    scale, scenes, raises = _tracked(reference_wav, timeline, noise, (times, rows))
+    curves = control_curves.suppressor_curves(timeline, rows, settings) if TWO_PASS_CONTROL_CURVES else {}
+    return FramePlan(scale, scenes, raises, curves)
+
+
+def _builder(reference_wav, timeline):
+    """The suppressor factory `spectral_suppress.suppress_by_reference` takes: a `TrackedReferenceSuppressor` on
+    `reference_wav`'s `FramePlan`."""
+
+    def build(noise, estimator, release):
+        plan = frame_plan(reference_wav, noise, {"noise_bias": estimator[0], "gain_floor_db": estimator[1]}, timeline)
+        raised = float(10.0 * np.log10(np.max(plan.scale) * np.max(plan.raises)))
+        log_msg(
+            f"    [Reference Suppress] The print follows the tape: {len(plan.raises) - 1} change point(s), raised up to {raised:.1f} dB."
+        )
+        return TrackedReferenceSuppressor(noise, estimator, release, plan)
+
+    return build
+
+
+def _timeline_for(audio_dir):
+    """Pass 1's timeline for a render writing under `audio_dir` while either two-pass key is on; else None."""
+    if not (TWO_PASS_TRACKED_PRINT or TWO_PASS_CONTROL_CURVES):
+        return None
+    return analysis_timeline.for_folder(audio_dir)
+
+
+def _plan_tags(timeline):
+    """The keys that move a planned output, for its name; none without a timeline (the plain output's name)."""
+    if timeline is None:
+        return {}
+    curves = control_curves.digest() if TWO_PASS_CONTROL_CURVES else "off"
+    return {"two_pass_tracked_print": int(TWO_PASS_TRACKED_PRINT), "two_pass_control_curves": curves}
+
+
 def suppress(source_wav, restored_wav, audio_dir, settings):
     """The restored audio gained by the source's SNR; the restored input when it could not run."""
-    target = target_for(restored_wav, audio_dir, settings)
+    timeline = _timeline_for(audio_dir)
+    target = target_for(restored_wav, audio_dir, {**settings, **_plan_tags(timeline)})
     if is_valid_audio(target):
         log_msg(f"    [Reference Suppress] Reusing {target.name}.")
         return target
     target.parent.mkdir(parents=True, exist_ok=True)
     log_msg("    [Reference Suppress] MMSE-LSA gain read on the source's SNR, applied to the restored audio...")
-    result = spectral_suppress.suppress_by_reference_or_none(source_wav, restored_wav, target, **settings)
+    planned = {} if timeline is None else {"build": _builder(source_wav, timeline)}
+    result = spectral_suppress.suppress_by_reference_or_none(source_wav, restored_wav, target, **settings, **planned)
     if result is None:
         log_msg("    [Reference Suppress] Skipped: the restored audio goes on as it came.")
         return Path(restored_wav)

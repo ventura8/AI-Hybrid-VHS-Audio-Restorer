@@ -144,6 +144,10 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "two_pass_candidates",
         "two_pass_search",
         "two_pass_search_knobs",
+        # The tracked print and the control curves move only the reference suppressor and the pause fill, after the
+        # neural stage (modules/reference_suppress.py, pause_floor.py).
+        "two_pass_tracked_print",
+        "two_pass_control_curves",
     }
 )
 

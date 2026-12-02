@@ -1347,6 +1347,20 @@ two_pass_search_knobs:
       grid: [1.0, 1.5, 2.5, 4.0, 6.0]
     - key: cathar_alpha
       grid: [1.0, 1.25, 1.5]
+# The noise print that follows the tape (modules/reference_suppress.py): inside
+# a two-pass render the reference suppressor's whole-file quantile print keeps
+# its shape, its level scaled per frame by pass 1's hiss floor (1 s smoothed),
+# and at each change point the speech-presence-probability tracker
+# (modules/spp_noise_tracker.py, Gerkmann and Hendriks 2012) may raise it per
+# bin, never lower it. Off until the AI ear confirms it.
+two_pass_tracked_print: false
+# The suppressor's settings over time (modules/control_curves.py): noise bias,
+# gain floor and pause-fill depth per frame from a bounded table keyed on pass
+# 1's class and hiss audibility. The shipped table holds today's constants
+# (every offset 0), so the output keeps its bytes until a learned table lands
+# (scripts/learn_control_table.py proposes one; a dry run). Off until the AI
+# ear confirms a learned table.
+two_pass_control_curves: false
 # The calibrated listener the app's own ear judges for: "user" plays the loud
 # frames at their measured level plus 4 dB (86.8 dB SPL), as the harness does
 # with AI_RESTORE_LISTENER. Empty: the unmeasured 75 dB SPL.

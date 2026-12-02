@@ -1,0 +1,103 @@
+"""The suppressor's settings over time (`two_pass_control_curves`): a bounded lookup on pass 1's rows.
+
+One setting for a whole tape cannot fit a tape that joins recordings: the presets of 2026-12-02
+won 2 of 23 groups, the rest blocked by guards a milder or stronger section would pass. With the
+key on, the reference suppressor's `noise_bias` and `gain_floor_db` and the pause fill's depth
+(`fill_db`) are read per frame from a table keyed on pass 1's class and hiss audibility:
+
+- the class is the row's route (`vhs_analysis.ROUTES`: silence, speech, mixed, music);
+- the hiss audibility is the row's hiss floor (`analysis_timeline.Timeline.hiss_db`, 3 kHz up,
+  smoothed over 1 s) over the tape's loud rows (the 90th percentile of `level_db`): the loud rows
+  play at the ear's critical level, so this is how loud the hiss plays beside them. It is binned
+  at `AUDIBILITY_EDGES_DB` into four classes, quietest first.
+
+Each cell holds offsets from the engine's shipped values, bounded by `BOUNDS` and the result by
+`LIMITS`. The offsets are smoothed over `SMOOTH_S` on the row grid, so a setting glides between
+sections rather than steps.
+
+The table's initial values are today's shipped constants (every offset 0): a curve that is zero
+over the whole file is no curve, so the output keeps its bytes until a learned table lands
+(`scripts/learn_control_table.py` proposes one from the stored ear readings; a dry run only).
+"""
+
+import hashlib
+import json
+
+import numpy as np
+import scipy.ndimage
+
+from .vhs_analysis import ROUTES
+
+KNOBS = ("noise_bias", "gain_floor_db", "fill_db")
+AUDIBILITY_EDGES_DB = (-60.0, -45.0, -30.0)
+AUDIBILITY_CLASSES = ("inaudible", "faint", "audible", "loud")
+LOUD_PERCENTILE = 90.0
+HISS_SMOOTH_S = 1.0
+SMOOTH_S = 0.5
+# The offsets a cell may hold, and the values a curve may reach.
+BOUNDS = {"noise_bias": (-1.0, 3.0), "gain_floor_db": (-10.0, 6.0), "fill_db": (-12.0, 12.0)}
+LIMITS = {"noise_bias": (0.25, 8.0), "gain_floor_db": (-40.0, -3.0), "fill_db": (0.0, 48.0)}
+
+
+def default_table():
+    """The shipped table: every (route, audibility) cell at offset 0 on every knob."""
+    return {(route, level): {knob: 0.0 for knob in KNOBS} for route in ROUTES for level in AUDIBILITY_CLASSES}
+
+
+TABLE = default_table()
+
+
+def bounded(table):
+    """`table` with every offset clipped to `BOUNDS` and missing knobs at 0."""
+    return {cell: {knob: float(np.clip(entry.get(knob, 0.0), *BOUNDS[knob])) for knob in KNOBS} for cell, entry in table.items()}
+
+
+def digest(table=None):
+    """A short hash of the table, for an output's name."""
+    rows = sorted((list(cell), entry) for cell, entry in bounded(TABLE if table is None else table).items())
+    return hashlib.sha256(json.dumps(rows).encode("utf-8")).hexdigest()[:10]
+
+
+def _rows_of(seconds, timeline):
+    return max(1, int(round(seconds * timeline.rate / timeline.hop)))
+
+
+def audibility(timeline):
+    """Per row, the hiss floor over the tape's loud rows in dB (smoothed over HISS_SMOOTH_S)."""
+    hiss = scipy.ndimage.median_filter(timeline.hiss_db(), _rows_of(HISS_SMOOTH_S, timeline), mode="nearest")
+    return hiss - np.percentile(timeline.rows["level_db"], LOUD_PERCENTILE)
+
+
+def audibility_classes(timeline):
+    """Per row, the audibility class's name."""
+    return np.asarray(AUDIBILITY_CLASSES)[np.digitize(audibility(timeline), AUDIBILITY_EDGES_DB)]
+
+
+def offset_rows(timeline, knob, table=None):
+    """Per row, `knob`'s bounded offset from the table, smoothed over SMOOTH_S; None when it is zero everywhere."""
+    cells = bounded(TABLE if table is None else table)
+    keys = zip(timeline.routes(), audibility_classes(timeline))
+    raw = np.asarray([cells.get((route, level), {}).get(knob, 0.0) for route, level in keys], dtype=np.float64)
+    if not np.any(raw):
+        return None
+    return scipy.ndimage.uniform_filter1d(raw, _rows_of(SMOOTH_S, timeline), mode="nearest")
+
+
+def curve(timeline, rows, knob, base, table=None):
+    """`knob` per frame at `rows` (pass 1 rows): `base` plus the table's offset, within LIMITS; None when the table
+    holds no offset for it on this tape (the shipped constant, byte for byte)."""
+    offsets = offset_rows(timeline, knob, table)
+    if offsets is None:
+        return None
+    return np.clip(base + offsets[np.asarray(rows)], *LIMITS[knob])
+
+
+def suppressor_curves(timeline, rows, settings, table=None):
+    """`{"noise_bias": per frame or None, "gain_floor_db": per frame or None}` for the reference suppressor."""
+    return {knob: curve(timeline, rows, knob, float(settings[knob]), table) for knob in ("noise_bias", "gain_floor_db")}
+
+
+def fill_curve(timeline, seconds, fill_db, table=None):
+    """The pause fill's depth per pause-floor frame (their times in seconds); None when the table leaves it at
+    `fill_db` everywhere."""
+    return curve(timeline, timeline.rows_at(seconds), "fill_db", float(fill_db), table)
