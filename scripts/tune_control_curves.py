@@ -1,0 +1,289 @@
+"""Fill the control-curve table (`two_pass_control_curves`, `modules/control_curves.py`) with the ear on real tape.
+
+`scripts/learn_control_table.py` found 2 usable preset wins in the stored renders, too few to learn
+the table from. This driver searches it instead, with the autotune loop's own machinery
+(`scripts/autotune_restoration.py`: rendering, the inert hash, the audibility tie, two-stage
+scoring, the v4 judgement with its constraints and vetoes, the corpus guard, the round log):
+
+- one round is one cell (route x hiss audibility, `control_curves.ROUTES` x `AUDIBILITY_CLASSES`)
+  and its six one-step moves: each knob (`noise_bias`, `gain_floor_db`, `fill_db`) up and down by
+  `STEPS`, inside `control_curves.BOUNDS`. A candidate is the incumbent's settings with the moved
+  table as `two_pass_control_table` (`control_curves.encode_table`) and `two_pass_control_curves`
+  on, so every render is a real two-pass render of the tape;
+- a move is accepted only as the loop accepts one: better mean rank than the incumbent, ahead past
+  the tie on at least half the tapes, no hard gate or listener flag more, no constraint worse past
+  its `max_move` or bound (`autotune_guards.allowed`), no learned veto; else the incumbent stands;
+- each accepted move is held on the held-out IA slice (`--corpus`, the corpus guard,
+  `scripts/autotune_corpus.py`) before it counts, so a cell is tuned on the Tata tapes and checked on
+  clips it was never tuned on (never tune and judge on one set); the two sets must not share a
+  slug or a file (`overlap`);
+- a cell that accepted a move is searched again from there; one that did not hands over to the next
+  cell. A full pass over the cells with no accepted move is the plateau (`plateaued`);
+- the table's knobs all act after the neural stage (`stage_cache_key.POST_NEURAL_CONFIG_KEYS`), so
+  with `--stage-cache` (on by default) an APL candidate replays the incumbent's neural output;
+  cathar never uses the cache and renders whole;
+- `state.json` under `--out/<engine>` holds the incumbent, the cell cursor and every round, so a
+  stopped run resumes where it stopped; each round is appended to `log.md`;
+- the learned table is written to `control_table.json` (`{"two_pass_control_table": line, ...}`)
+  and, with `--apply-to config.yaml`, set as that file's `two_pass_control_table` line. It ships only
+  on the ear's confirmation (AGENTS.md): the IA corpus and realistic-v2 runs still follow.
+
+A tape the two-pass gate keeps as one scene, or whose rows never reach a cell, renders the incumbent's
+samples: the loop's inert hash sets those moves aside unscored.
+
+    python -m scripts.tune_control_curves [--engine apl|cathar] [--tapes tata.json] [--corpus ia_heldout.json]
+        [--out experiments/control_curves] [--rounds 200] [--max-hours 10] [--apply-to config.yaml]
+"""
+
+import argparse
+import json
+import re
+import sys
+import time
+from importlib import import_module
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+control_curves = import_module("modules.control_curves")
+loop = import_module("scripts.autotune_restoration")
+
+TABLE_KEY = "two_pass_control_table"
+SWITCHES = {"two_pass_enable": True, "two_pass_control_curves": True}
+# One bounded step per knob: about one tie band of the readings each moves (the v10 loops' grids stepped the
+# suppressor's bias by 0.5 and the fill by 6 dB; half of that keeps a cell's move inside one percept step).
+STEPS = {"noise_bias": 0.5, "gain_floor_db": 2.0, "fill_db": 3.0}
+CELLS = control_curves.CELLS
+MOVES = tuple((knob, sign) for knob in control_curves.KNOBS for sign in (1, -1))
+DEFAULT_OUT = Path("experiments/control_curves")
+DEFAULT_TAPES = DEFAULT_OUT / "tata_tapes.json"
+DEFAULT_CORPUS = DEFAULT_OUT / "ia_heldout.json"
+TABLE_JSON = "control_table.json"
+
+
+# ----------------------------------------------------------------------------- the search, pure
+
+
+def table_of(overrides):
+    """The bounded table a candidate's settings name (the shipped table without the key)."""
+    return control_curves.parse_table(overrides.get(TABLE_KEY, ""))
+
+
+def with_table(base, table):
+    """`base` with `table` as its `two_pass_control_table`; the key left out when every offset is 0 (the app's default)."""
+    settings = {key: value for key, value in base.items() if key != TABLE_KEY}
+    line = control_curves.encode_table(table)
+    return {**settings, TABLE_KEY: line} if line else settings
+
+
+def stepped(table, cell, knob, sign):
+    """`table` with `cell`'s `knob` moved one step `sign` (+1 / -1), bounded; None when the bound leaves it where it was."""
+    low, high = control_curves.BOUNDS[knob]
+    current = table[cell][knob]
+    value = min(high, max(low, current + sign * STEPS[knob]))
+    if value == current:
+        return None
+    moved = {key: dict(entry) for key, entry in table.items()}
+    moved[cell][knob] = value
+    return moved
+
+
+def cell_moves(incumbent, cell):
+    """`{cid: settings}`: the incumbent's one-step moves of `cell`, each knob up and down, within the bounds."""
+    table = table_of(incumbent)
+    tables = [stepped(table, cell, knob, sign) for knob, sign in MOVES]
+    moves = [with_table(incumbent, moved) for moved in tables if moved]
+    return {loop.candidate_id(settings): settings for settings in moves}
+
+
+def fresh_state(start):
+    """A new run's state: the start settings, the first cell, no round yet."""
+    return {"incumbent": start, "rounds": [], "candidates": {}, "cell": 0, "quiet": 0}
+
+
+def current_cell(state):
+    """The cell the next round searches."""
+    return CELLS[state["cell"] % len(CELLS)]
+
+
+def advance(state, accepted):
+    """After a round: an accepted move keeps the cell (it may want another step); otherwise the next cell, one more quiet."""
+    if accepted:
+        state["quiet"] = 0
+        return
+    state["cell"] = (state["cell"] + 1) % len(CELLS)
+    state["quiet"] += 1
+
+
+def plateaued(state):
+    """True once every cell had a round in a row with no move accepted."""
+    return state["quiet"] >= len(CELLS)
+
+
+def overlap(tapes, clips):
+    """The slugs and files the tuning tapes and the held-out clips share (sorted): the slice must be disjoint."""
+    shared = set(tapes) & set(clips)
+    files = {str(Path(path).resolve()).lower() for path in tapes.values()}
+    shared |= {slug for slug, path in clips.items() if str(Path(path).resolve()).lower() in files}
+    return sorted(shared)
+
+
+def table_rows(table):
+    """The table's non-zero cells as JSON-ready rows, in table order."""
+    cells = control_curves.bounded(table)
+    rows = [{"route": route, "audibility": level, **cells[(route, level)]} for route, level in CELLS]
+    return [row for row in rows if any(row[knob] for knob in control_curves.KNOBS)]
+
+
+def set_config_line(text, line):
+    """`text` (a config.yaml) with its `two_pass_control_table` line set to `line`, appended when it has none."""
+    entry = f"{TABLE_KEY}: {json.dumps(line)}"
+    pattern = re.compile(rf"^{TABLE_KEY}:.*$", re.MULTILINE)
+    if pattern.search(text):
+        return pattern.sub(lambda _match: entry, text, count=1)
+    return f"{text.rstrip()}\n{entry}\n"
+
+
+def write_table(out_dir, incumbent, apply_to=None):
+    """Writes the incumbent's table to `control_table.json` and, with `apply_to`, into that config file; returns the line."""
+    table = table_of(incumbent)
+    line = control_curves.encode_table(table)
+    document = {TABLE_KEY: line, "digest": control_curves.digest(table), "cells": table_rows(table)}
+    (Path(out_dir) / TABLE_JSON).write_text(json.dumps(document, indent=1), encoding="utf-8")
+    if apply_to is not None:
+        path = Path(apply_to)
+        path.write_text(set_config_line(path.read_text(encoding="utf-8"), line), encoding="utf-8")
+    return line
+
+
+# ----------------------------------------------------------------------------- the driver
+
+
+def run_cell_round(args, tapes, out_dir, state, number):
+    """One round on the current cell through the loop's judgement; True when a move was accepted."""
+    incumbent = state["incumbent"]
+    cell = current_cell(state)
+    moves = cell_moves(incumbent, cell)
+    print(f"round {number}: cell {cell[0]}.{cell[1]}, incumbent {loop.candidate_id(incumbent)}; {len(moves)} moves", flush=True)
+    accepted = None
+    if moves:
+        everything = {loop.candidate_id(incumbent): incumbent, **moves}
+        verdicts = loop.run_and_judge(args, args.engine, everything, tapes, out_dir, state, args.ranking, incumbent)
+        accept = loop.corpus_check(args, args.engine, everything, verdicts)
+        accepted = loop.settle(state, number, incumbent, everything, verdicts, accept)
+        state["rounds"][-1]["cell"] = list(cell)
+        loop.report_round(
+            out_dir,
+            state["rounds"][-1],
+            incumbent,
+            everything,
+            len(tapes),
+            floors=args.floors,
+            ranking=args.ranking,
+            guard=args.corpus_guard,
+        )
+    advance(state, accepted is not None)
+    state["number"] = number
+    loop.save_state(out_dir, state)
+    return accepted is not None
+
+
+def _parse_args(argv):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--engine", choices=list(loop.ENGINES), default="apl")
+    parser.add_argument("--tapes", type=Path, default=DEFAULT_TAPES, help="JSON {slug: video path}: the tapes a cell is tuned on")
+    parser.add_argument(
+        "--corpus", type=Path, default=DEFAULT_CORPUS, help="JSON {slug: clip path}: the held-out IA slice a move must hold"
+    )
+    parser.add_argument("--corpus-max-trips", type=int, default=2, help="held-out clips a move may trip a constraint on")
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--grid", type=Path, default=loop.DEFAULT_GRID)
+    parser.add_argument("--rounds", type=int, default=200, help="a safety cap; the run stops at the plateau")
+    parser.add_argument("--start", default="{}", help="JSON settings to start from (the table key included, if any)")
+    parser.add_argument("--families", default=loop.scoring.AUTO_FAMILIES)
+    parser.add_argument("--language", default="ro")
+    parser.add_argument("--parallel", type=int, default=loop.SCORER_PARALLEL)
+    parser.add_argument("--gates", type=Path, default=loop.tune.DEFAULT_GATES if loop.tune.DEFAULT_GATES.exists() else None)
+    parser.add_argument("--noise-floors", type=Path, default=_existing(loop.guards_mod.DEFAULT_NOISE_FLOORS))
+    parser.add_argument("--jitter-floors", type=Path, default=_existing(loop.judging.DEFAULT_JITTER_FLOORS))
+    parser.add_argument("--stage-cache", type=Path, default=DEFAULT_OUT / "stage_cache", help="the neural-stage cache's folder")
+    parser.add_argument("--stage-cache-gb", type=float, default=None)
+    parser.add_argument("--max-hours", type=float, default=None, help="start no round after this many hours (resume later)")
+    parser.add_argument("--apply-to", type=Path, default=None, help="a config.yaml whose two_pass_control_table line the result sets")
+    args = parser.parse_args(argv)
+    args.families = tuple(args.families.split(","))
+    return args
+
+
+def _existing(path):
+    return path if path.exists() else None
+
+
+def _read_tapes(path):
+    """`{slug: video path}` from `--tapes`."""
+    return {slug: str(Path(p)) for slug, p in json.loads(Path(path).read_text(encoding="utf-8")).items()}
+
+
+def _read_sets(args):
+    """`(tapes, clips)` from `--tapes` and `--corpus`; stops the run when either is missing or they overlap."""
+    missing = [str(path) for path in (args.tapes, args.corpus) if not Path(path).exists()]
+    if missing:
+        raise SystemExit(f"not found: {', '.join(missing)} (JSON {{slug: path}}; see the module docstring)")
+    tapes = _read_tapes(args.tapes)
+    shared = overlap(tapes, loop.corpus.load_clips(args.corpus))
+    if shared:
+        raise SystemExit(f"--tapes and --corpus share {', '.join(shared)}: a cell is never tuned and judged on one set")
+    return tapes
+
+
+def _prepare(args, out_dir):
+    """Sets the run's grid, floors, guards and families on `args`; returns the state, resumed when one is saved."""
+    grid = loop.tune.load_grid(args.grid)
+    args.ranking = grid["ranking"]
+    args.floors = loop.loop_floors(args)
+    args.guards = loop.guards_mod.loop_guards(grid, loop.judging.veto_floors(args.floors), loop.ALL_KNOBS)
+    args.families = loop.scoring.resolve_families(args.families, grid, args.gates)
+    start = {**json.loads(args.start), **SWITCHES}
+    state = loop.load_state(out_dir, start)
+    state = state if "cell" in state else fresh_state(start)
+    state.pop("failed", None)
+    args.corpus_guard = loop.corpus.guard_from_args(args, out_dir, (loop.candidate_id(start), start))
+    return state
+
+
+def main(argv=None):
+    """Searches the table cell by cell until a plateau or the round cap, then writes it."""
+    args = _parse_args(argv)
+    tapes = _read_sets(args)
+    loop.enable_stage_cache(args.stage_cache, args.stage_cache_gb)
+    out_dir = args.out / args.engine
+    out_dir.mkdir(parents=True, exist_ok=True)
+    state = _prepare(args, out_dir)
+    if not (out_dir / loop.LOG_MD).exists():
+        (out_dir / loop.LOG_MD).write_text(f"# control curves {args.engine}\n\ntapes: {', '.join(tapes)}\n\n", encoding="utf-8")
+    number = state.get("number", 0) + 1
+    deadline = budget_deadline(time.monotonic(), args.max_hours)
+    while number <= args.rounds and not plateaued(state) and time.monotonic() < deadline:
+        run_cell_round(args, tapes, out_dir, state, number)
+        number += 1
+    line = write_table(out_dir, state["incumbent"], args.apply_to)
+    print(f"{stop_reason(state, number, args.rounds)}: two_pass_control_table: {json.dumps(line)}", flush=True)
+    return 0
+
+
+def budget_deadline(started, max_hours):
+    """The monotonic time after which no new round starts; infinite without a budget. A round under way finishes."""
+    return float("inf") if max_hours is None else started + max_hours * 3600.0
+
+
+def stop_reason(state, number, rounds):
+    """Why the run stopped: the plateau, the round cap or the time budget (resume with the same command)."""
+    if plateaued(state):
+        return "plateau"
+    return "round cap" if number > rounds else "time budget spent, resume with the same command"
+
+
+if __name__ == "__main__":
+    sys.exit(main())

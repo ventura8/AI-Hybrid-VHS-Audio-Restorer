@@ -3210,6 +3210,71 @@ What the ear showed about two-pass on 2026-12-02:
   source's pause depth), so a per-tape rule cannot replace rendering each
   enabled preset and letting the incumbent gate judge it.
 
+## Tuning the control-curve table (2026-12-02)
+
+`scripts/learn_control_table.py` found 2 usable preset wins in the stored
+renders: too few to learn `modules/control_curves.py`'s table from. The
+table is searched instead by `scripts/tune_control_curves.py`, a driver
+on the self-driving loop's own round (`autotune_restoration.run_and_judge`,
+`settle`, `report_round`, `corpus_check`: render, inert hash, audibility
+tie, two-stage scoring, the v4 constraints and vetoes, the corpus guard):
+
+```text
+python -m scripts.tune_control_curves [--engine apl|cathar]
+    [--tapes experiments/control_curves/tata_tapes.json]
+    [--corpus experiments/control_curves/ia_heldout.json]
+    [--out experiments/control_curves] [--grid scripts/tune_grids/tata_v4.yaml]
+    [--stage-cache experiments/control_curves/stage_cache] [--rounds 200]
+    [--apply-to config.yaml]
+```
+
+- One round is one cell (route x hiss audibility, 16 cells) and its six
+  one-step moves: `noise_bias` +-0.5, `gain_floor_db` +-2 dB, `fill_db`
+  +-3 dB, inside `control_curves.BOUNDS`. A candidate is the incumbent with
+  `two_pass_control_curves` on and the moved table as
+  `two_pass_control_table`, the one-line form `control_curves.encode_table`
+  writes and `parse_table` reads, for example
+  `speech.faint noise_bias=0.5; music.loud fill_db=-3`.
+- A move is accepted as the loop accepts one (better mean rank, ahead past
+  the tie on half the tapes, no gate or flag more, no constraint worse past
+  `max_move` or its bound, no veto) and then only if the held-out IA slice
+  holds it (`--corpus`, at most `--corpus-max-trips` material trips). The
+  tapes and the slice may share no slug and no file: a cell is never tuned
+  and judged on one set. The incumbent stands otherwise.
+- The default inputs are committed despite `experiments/` being ignored
+  (`git add -f`, like the loop `.cmd` files); they hold paths, never media.
+  `tata_tapes.json` names the four v10 tapes as hard links in
+  `E:\ai_restore_work\control_curves\tapes` (from `tata_cathar`), so the app's
+  outputs land beside a copy no other loop reads. `ia_heldout.json` names 30
+  `experiments/ia_corpus_1000` clips that pass 1 reads as 2+ scenes
+  (`v151_confirm/scenes.py`), hard linked (same volume) into the main
+  checkout's `experiments\control_curves_heldout`. They are in none of
+  `v151_holdout`, the v10 corpus guards (`E:\ai_restore_work\corpus_*.json`)
+  or the IA hunt (`experiments/ia_hunt`, `v151_confirm/scenes_ia.json`); a test
+  checks all three. `v151_holdout` stays untouched: its rule is never tune on
+  it, and a guard that only refuses moves still steers the search.
+- `--max-hours H` starts no round after H hours (a round under way
+  finishes); the same command resumes from `state.json`.
+- A cell that accepted a move is searched again; one that did not hands
+  over to the next. A full pass of 16 quiet rounds is the plateau.
+  `state.json` keeps the cursor, so a stopped run resumes.
+- The table's keys are post-neural (`stage_cache_key`), so an APL move
+  replays the incumbent's neural output from the stage cache (on by
+  default); cathar never uses the cache and renders whole.
+- At the end `control_table.json` holds the line, its digest and the moved
+  cells; `--apply-to` sets that line in a config file. It ships only on the
+  ear's confirmation (IA corpus, realistic-v2) like any default.
+- A one-scene tape, or a cell no row of the tapes reaches, renders the
+  incumbent's samples: the inert hash sets the move aside unscored, so such
+  a round costs a replay, not a score.
+- Cost, estimated (not measured; the machine was busy): a scored APL move on
+  the four Tata tapes about 9 min with the cache (the uncached ~205 s
+  render less the neural stage, plus ~8 min of scoring), an inert one about
+  2 min. With about half the cells reached by the tapes, one pass of 16
+  rounds is about 48 scored and 48 inert moves, ~9 h; a run of 3-4 passes
+  to the plateau, plus the held-out renders of accepted moves, about 1.5
+  days. Record the measured figures here after the first run.
+
 ## Working on the harness code
 
 - `tests/conftest.py`'s session hook rebuilds `assets/coverage.svg` and runs the

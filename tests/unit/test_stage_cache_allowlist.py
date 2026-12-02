@@ -48,6 +48,7 @@ READ_SITES = {
     "apl_sibilant_guard_hz": ("APL_SIBILANT_GUARD_HZ", {"sibilant_guard.py:*"}),
     "apl_sibilant_hf_share_min": ("APL_SIBILANT_HF_SHARE_MIN", {"sibilant_guard.py:*"}),
     "enable_pause_floor": ("ENABLE_PAUSE_FLOOR", {"pause_floor.py:*"}),
+    "two_pass_control_table": ("TWO_PASS_CONTROL_TABLE", {"control_curves.py:*"}),
     "pause_floor_fill_db": ("PAUSE_FLOOR_FILL_DB", {"pause_floor.py:*"}),
     "pause_floor_quiet_percentile": ("PAUSE_FLOOR_QUIET_PERCENTILE", {"pause_floor.py:*"}),
     "pause_floor_target": ("PAUSE_FLOOR_TARGET", {"pause_floor.py:*"}),

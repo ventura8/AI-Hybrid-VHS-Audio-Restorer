@@ -146,6 +146,10 @@ the Antigravity agent system.
     `--json FILE`): a dry run proposing `modules/control_curves.py` table
     offsets from stored two-pass `result.json` verdicts per route and source
     hiss class; writes nothing;
+  - `scripts/tune_control_curves.py` (`--engine`, `--tapes`, `--corpus`,
+    `--out`, `--apply-to FILE`): searches that table cell by cell with the
+    loop's round and the ear, each step held on a disjoint IA slice, until a
+    quiet pass; writes `two_pass_control_table`;
   - `scripts/autotune_corpus.py` (a module of the self-driving loop): the
     corpus guard of `--corpus FILE` / `--corpus-max-trips N`, a round's
     qualifying candidates rendered best first on sentinel IA clips, scored

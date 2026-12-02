@@ -1340,6 +1340,10 @@ def load_config():
         # confirms one.
         "neural_model_switch": "",
         "two_pass_model_candidates": [],
+        # The control-curve table's learned offsets (modules/control_curves.py, `parse_table`): cells as
+        # `route.audibility knob=offset ...` joined by `;`, written by scripts/tune_control_curves.py. Empty: every
+        # offset 0, the shipped constants.
+        "two_pass_control_table": "",
     }
     defaults.update(_typed_config_defaults())
     config_path = _find_config_path()
@@ -1648,6 +1652,7 @@ TAPE_CONTEXT_DIR = str(CONFIG.get("tape_context_dir") or "")
 TWO_PASS_TRACKED_PRINT = bool(CONFIG.get("two_pass_tracked_print", False))
 TWO_PASS_CONTROL_CURVES = bool(CONFIG.get("two_pass_control_curves", False))
 TWO_PASS_DEFECT_MAP = bool(CONFIG.get("two_pass_defect_map", False))
+TWO_PASS_CONTROL_TABLE = str(CONFIG.get("two_pass_control_table") or "")
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
 APL_SPECTRAL_MARGIN_DB = float(CONFIG["apl_spectral_margin_db"])

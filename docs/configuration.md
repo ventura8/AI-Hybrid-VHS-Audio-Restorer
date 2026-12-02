@@ -714,7 +714,17 @@ up from its own folder, a preset child's too.
   `scripts/learn_control_table.py` proposes one from the stored two-pass
   verdicts (`result.json` under `D:/ai_restore_work`), a dry run that writes
   nothing; on the v1.5.1 preset runs it read 219 groups and 2 preset wins, too
-  few to move a cell.
+  few to move a cell. `scripts/tune_control_curves.py` searches the table
+  instead, one cell and one bounded step at a time with the ear on the Tata
+  tapes, each accepted step held on a disjoint IA slice, until a full pass
+  over the cells accepts nothing (the output-quality-harness skill, "Tuning
+  the control-curve table"). It writes the result as
+  `two_pass_control_table` (empty by default: every offset 0), one line of
+  cells `route.audibility knob=offset ...` joined by `;`, for example
+  `speech.faint noise_bias=0.5; music.loud fill_db=-3`; offsets past the
+  table's bounds are clipped, an unknown cell or knob stops the app at
+  start-up. The key acts after the neural stage, so it stays out of the
+  stage cache's key.
 
 Both stay off until the AI ear confirms them. Off, no timeline is written and
 every output keeps its bytes and its name.

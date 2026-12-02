@@ -1466,6 +1466,10 @@ two_pass_tracked_print: false
 # (scripts/learn_control_table.py proposes one; a dry run). Off until the AI
 # ear confirms a learned table.
 two_pass_control_curves: false
+# The table's learned offsets, one line: cells `route.audibility knob=offset ...`
+# joined by `;` (scripts/tune_control_curves.py writes it). Empty: every offset
+# 0, the shipped constants.
+two_pass_control_table: ""
 # The calibrated listener the app's own ear judges for: "user" plays the loud
 # frames at their measured level plus 4 dB (86.8 dB SPL), as the harness does
 # with AI_RESTORE_LISTENER. Empty: the unmeasured 75 dB SPL.
