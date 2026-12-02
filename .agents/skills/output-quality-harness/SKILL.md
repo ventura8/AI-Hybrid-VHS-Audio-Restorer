@@ -475,7 +475,12 @@ their module docstrings hold the full measurements.
   this compare like with like only after a re-score; `xcorr_head` pairs
   keep the stored scores' samples. `pair_alignment.align` itself is
   unchanged for its other callers (reference, defect, hum, levels).
-  What it invalidates: every stored scored JSON (tune, sweep, loop,
+  The fixed cut is chosen (review, 2026-12-02): trimming only what each
+  lag needs keeps a lag-0 pair's last 93 ms but gives the late pair 219
+  samples less than the on-time one, the exact 081 flip (pump 7.50 against
+  13.52). Identical audio reading the same at any lag outranks those
+  93 ms, and the floors did not move. What it invalidates: every stored
+  scored JSON (tune, sweep, loop,
   `confirm_trips`, IA and realistic-v2 confirmations, two-pass confirm
   runs): re-score before it decides anything. Still valid: the verdict
   ledger and `known_ordering*.json` (verdicts and file hashes, no
