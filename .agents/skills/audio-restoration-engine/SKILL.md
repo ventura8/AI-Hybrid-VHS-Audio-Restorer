@@ -232,7 +232,9 @@ audio alignment, or FFmpeg multiplexing.
      archival track is kept), and `-itsoffset` is taken against that.
    - `_extract_audio_step`: a source ffprobe reads without an audio stream,
      and an extraction with a header and no samples (an edit list hiding
-     every packet: hunt v3's Pooh, Powerpuff, Rocky), raise
+     every packet: hunt v3's Pooh, Powerpuff, Rocky) or with 0.1 s or
+     less (a 1-2 KB truncated copy holding one AAC frame; v1.5.0 night),
+     raise
      `source_checks.SourceSkipped`; `process_hybrid_audio` logs `[Skip]`
      and returns False. `utils.attempt_cpu_run_with_retry` raises at once on
      a failure `ffmpeg_failures.is_deterministic_failure` reads from the

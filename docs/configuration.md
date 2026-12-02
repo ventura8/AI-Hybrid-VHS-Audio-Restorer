@@ -1819,12 +1819,14 @@ key, and the tuning driver knows them.
 `restore_audio_hybrid.py` exits 0 when every file was restored (or already
 was), 1 when any file failed or was skipped, and 2 when nothing ran
 (dependencies missing, or no files). A source with no audio stream, or one
-whose audio decodes to no samples (an edit list that hides every packet),
-is a `[Skip]` line with the reason and counts as failed; it used to retry
-six times or fail as "Output audio is invalid". An ffmpeg failure that no
-retry changes (no stream in the output, a `-map` matching nothing, an
-unreadable input, an unknown filter or option; `modules/ffmpeg_failures.py`)
-is raised at once instead of retried on fewer threads. A memory message
+whose audio decodes to no samples (an edit list that hides every packet)
+or to 0.1 s or less (a truncated file holding one AAC frame; five such
+inputs failed v1.4.5 and v1.5.0 alike), is a `[Skip]` line with the
+reason and counts as failed; it used to retry six times or fail as "Output
+audio is invalid". An ffmpeg failure that no retry changes (no stream in
+the output, a `-map` matching nothing, an unreadable input, an unknown
+filter or option; `modules/ffmpeg_failures.py`) is raised at once instead
+of retried on fewer threads. A memory message
 keeps the retry, and a damaged capture's decode warnings ("Invalid data
 found when processing input", printed for every broken MP2 frame on a run
 that succeeds) never count: only ffmpeg's "Error opening input" names an
