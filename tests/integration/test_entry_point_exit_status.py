@@ -133,7 +133,10 @@ def test_a_clean_batch_exits_zero():
 
 
 def test_the_parallel_batch_returns_its_failures(tmp_path, monkeypatch, capsys):
+    # Two-pass (on by default) restores a batch one file at a time (batch_jobs.two_pass_job_count, the user's rule of
+    # 2026-12-02), which would send both files down the serial path; the parallel batch is what this test exercises.
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(entry, "TWO_PASS_ENABLE", False)
     with (
         patch.object(entry, "_restore_in_child", side_effect=lambda path, log_dir, alone=False: 0 if path.name == "a.mp4" else 1),
         patch.object(entry, "get_video_duration_sec", return_value=600.0),
