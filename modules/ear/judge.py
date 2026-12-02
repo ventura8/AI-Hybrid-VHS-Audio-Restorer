@@ -329,3 +329,41 @@ def _margin(incumbent, candidate):
     if held is None:
         return None
     return held - moved - max(held_tie, moved_tie)
+
+
+def provisional_trips(incumbent, candidate):
+    """The `MOVE_GUARDS` keys `candidate` trips on its move alone, when that is its only failure: it passes every
+    bound guard and learned veto, no tripped reading is lost or past its bound, and it wins outside the ties. Empty
+    otherwise (the gate's refusal stands)."""
+    keys = moved_worse(incumbent, candidate) if _readable(incumbent, candidate) else []
+    return keys if _move_only(incumbent, candidate, keys) and _wins(incumbent, candidate) else []
+
+
+def _move_only(incumbent, candidate, keys):
+    """Some `keys` tripped, and none by a lost reading or past its bound."""
+    return bool(keys) and not any(_bound_trip(incumbent, candidate, key) for key in keys)
+
+
+def _wins(incumbent, candidate):
+    """Whether `candidate` beats `incumbent` outside the ties on their common ranked readings."""
+    return (_margin(incumbent, candidate) or 0.0) > 0.0
+
+
+def _readable(incumbent, candidate):
+    """The incumbent was read and the candidate passes every bound guard and veto."""
+    return incumbent.distance is not None and candidate.passes
+
+
+def _bound_trip(incumbent, candidate, key):
+    """Whether `key` trips by a lost reading or by moving worse and more than max_move past its bound."""
+    moved = candidate.readings.get(key)
+    if not _finite(moved):
+        return True
+    worse, max_move, bound = MOVE_GUARDS[key]
+    sign = 1.0 if worse == "up" else -1.0
+    return bound is not None and sign * (float(moved) - float(incumbent.readings[key])) > 0.0 and sign * (float(moved) - bound) > max_move
+
+
+def still_trips(incumbent, candidate, keys):
+    """The `keys` `candidate` still trips against `incumbent` (by move or bound), read on other files."""
+    return [key for key in keys if _move_trips(incumbent.readings.get(key), candidate.readings.get(key), MOVE_GUARDS[key])]

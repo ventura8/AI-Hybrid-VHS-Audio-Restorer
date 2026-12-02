@@ -1252,6 +1252,16 @@ two_pass_engine_candidate: true
 # pass. Only the decision changes: the level gain and the stitch are
 # untouched. Off (v1.5.0's decisions) until the AI ear confirms it.
 two_pass_judge_own_span: false
+# A group render the incumbent gate refuses only for a max_move trip (it
+# passes every bound guard and learned veto and wins outside the ties) is
+# provisional: it is stitched into the incumbent with the seam crossfade, the
+# tripped guards are read again on the whole stitched tape against the whole
+# incumbent, and it ships only if none still moves past its max_move or its
+# bound there. v1.5.1's centred group window tripped tempo-video G1
+# (hiss_prog_excess_db) and genshin G4 (balance_top_db) where the whole tape
+# read those guards the same. One whole-file read per provisional group. Off
+# until the AI ear confirms it.
+two_pass_gate_whole_file_check: false
 # Setting presets each group also renders, in a child process with an overlay
 # config.yaml (the active settings plus the preset's overrides), so the ear's
 # incumbent gate chooses among the single pass, the engines and the presets.

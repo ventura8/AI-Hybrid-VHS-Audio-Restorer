@@ -47,7 +47,16 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from . import config as cfg
-from . import two_pass_cluster, two_pass_concurrency, two_pass_search, two_pass_switch, vhs_analysis, vhs_segments, wow_correct
+from . import (
+    two_pass_cluster,
+    two_pass_concurrency,
+    two_pass_search,
+    two_pass_switch,
+    two_pass_whole_gate,
+    vhs_analysis,
+    vhs_segments,
+    wow_correct,
+)
 from .gate_text import gate_text, verdict_text
 from .log_context import log_prefix
 from .two_pass_maps import group_defect_map as _group_defect_map
@@ -823,6 +832,7 @@ class Incumbent:
     reference: Path = None
     alternates: dict = field(default_factory=dict)
     contexts: dict = field(default_factory=dict)
+    whole_verdict: object = None
 
 
 def render_incumbent(original, folder, engine, strategy=None, duration=None):
@@ -877,7 +887,7 @@ def gate(group, source, folder, incumbent, rate):
     judged_source, judged = judged_files(group, source, {INCUMBENT: span, **group.renders}, folder, rate)
     held = judge.judge(judged_source, judged[INCUMBENT])
     verdicts = {engine: judge.judge(judged_source, judged[engine]) for engine in group.renders}
-    choice = judge.prefer_over(held, verdicts)
+    choice = two_pass_whole_gate.recheck(judge.prefer_over(held, verdicts), group, (held, verdicts), (span, incumbent), rate)
     texts = ", ".join(gate_text(engine, verdict, held, choice) for engine, verdict in verdicts.items())
     log_msg(f"    [Two-pass] Incumbent gate: {choice} ({verdict_text(INCUMBENT, held)}, {texts})")
     return apply_choice(group, choice, span, incumbent)

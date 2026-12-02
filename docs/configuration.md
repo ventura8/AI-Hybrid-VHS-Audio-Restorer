@@ -528,6 +528,27 @@ spans, and then to incumbent context around its first scene. Only the
 decision changes: the level gain and the stitch read the untrimmed files.
 Off keeps v1.5.0's decisions.
 
+**The gate's whole-file check** (`two_pass_gate_whole_file_check`, off until
+the ear confirms it; `modules/two_pass_whole_gate.py`). v1.5.1 reads a
+group's window centred on its span and untrimmed, and with that the
+`max_move` rule refuses group renders v1.5.0 shipped: tempo-video G1 trips
+`hiss_prog_excess_db` (max_move 0.4) and genshin G4 `balance_top_db` (0.25),
+while on the whole tape those readings are identical with the pick and
+without it, and tempo's pause excess reads 0.37 against 1.78, its soft
+programme -5.48 against -6.64. On, a render the gate refused only for a
+`max_move` trip (it passes every bound guard and learned veto, no tripped
+reading is lost or past its bound, and it wins outside the ties) is
+provisional. The closest such render is stitched into the incumbent with
+the stitch's crossfade, and the tripped guards are read again on the whole
+stitched tape against the whole incumbent; it ships only if none still
+moves past its max_move or its bound there, so a real move still refuses
+and nothing creeps. The cost is one whole-file read per provisional group;
+the whole incumbent is read once per tape. Each decision is logged with
+the guard values before and after. With `two_pass_judge_own_span` on, the
+group-level verdicts that make a render provisional are read on the trimmed
+span; the whole-file check reads the whole tape either way. Short groups
+judged by the cluster gate do not reach it.
+
 End to end (2026-12-01) the joined tape was Tele7abc (60 s) followed by
 Gaudeamus5 (60 s). Pass 1 found 4 scenes. The ear kept cathar for the speech
 group (distance 0.10 against APL's 5.53) and APL for the choir (32.41 against

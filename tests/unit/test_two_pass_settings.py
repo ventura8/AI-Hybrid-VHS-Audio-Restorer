@@ -11,7 +11,12 @@ from modules import two_pass, two_pass_cluster, two_pass_stamps
 from modules.ear import judge
 from scripts import tune_restoration
 
-GATE_BOOLS = {"two_pass_cluster_gate": False, "two_pass_judge_own_span": False, "two_pass_engine_candidate": True}
+GATE_BOOLS = {
+    "two_pass_cluster_gate": False,
+    "two_pass_judge_own_span": False,
+    "two_pass_gate_whole_file_check": False,
+    "two_pass_engine_candidate": True,
+}
 GATE_KEYS = ("two_pass_preset_min_s", *GATE_BOOLS)
 
 
