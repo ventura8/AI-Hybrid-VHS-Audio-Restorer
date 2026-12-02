@@ -811,6 +811,16 @@ events' own samples and channels are spliced back; a stage with no event of
 its kind does not run. Without a map every stage keeps today's whole-file
 command and its bytes (`tests/unit/test_cathar_spans.py`).
 
+**Azimuth.** The map counts the raw tape's samples, but every repair (APL's
+event repair, cathar's event spans, the buzz and hum spans, the print source)
+reads the pre-conditioned audio, where the azimuth correction's `adelay`
+delays one channel by `round(|azimuth_delay_ms| x 44.1)` samples (up to about
+1 ms). Each channel's events are moved by that channel's delay, and an event
+on the mix splits into one event per channel (`modules/azimuth_shift.py`);
+with no delay the map is used as it is. cathar's own `azimuth` stage, run
+inside its chain before `declick`, estimates its skew itself; that shift is
+not known here and is not followed.
+
 Not done yet:
 
 - The ear's confirmation of `two_pass_repair_events`,

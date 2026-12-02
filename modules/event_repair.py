@@ -44,6 +44,7 @@ import soundfile as sf
 
 from . import config as cfg
 from . import impulse_repair
+from .azimuth_shift import shift_map
 from .utils import log_msg
 
 DEFECT_MAP_NAME = "defect_map.json"
@@ -135,10 +136,16 @@ def active_map(strategy):
     Two-pass puts the map into a group's strategy only with `two_pass_defect_repair` on (`two_pass._scanned`), so the
     key reaches the cached chain through the strategy, which the stage cache keys, and is never read here.
     """
+    defect_map = strategy_map(strategy)
+    return defect_map if repair_events(defect_map) else None
+
+
+def strategy_map(strategy):
+    """The strategy's defect map on the pre-conditioned audio the repairs read: each channel's events moved by the
+    azimuth delay applied to it (`azimuth_shift.shift_map`); None without a well-formed map."""
     if not isinstance(strategy, dict):
         return None
-    defect_map = load_map(strategy.get("defect_map"))
-    return defect_map if repair_events(defect_map) else None
+    return shift_map(load_map(strategy.get("defect_map")), strategy)
 
 
 def group_map(defect_map, pieces, rate, kinds=REPAIR_KINDS):
@@ -465,7 +472,7 @@ def print_source(source_wav, audio_dir, strategy):
     repairable event in the strategy's defect map, else `source_wav` itself."""
     if not cfg.TWO_PASS_REPAIR_BEFORE_PRINT or not isinstance(strategy, dict):
         return source_wav
-    defect_map = load_map(strategy.get("defect_map"))
+    defect_map = strategy_map(strategy)
     if not repair_events(defect_map):
         return source_wav
     return repair_file(source_wav, Path(audio_dir) / "print_source", defect_map, label="Print Source")

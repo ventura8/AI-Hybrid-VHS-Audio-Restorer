@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from . import azimuth_shift
 from .hygiene import atomic_target
 
 # Version 2 added the "pump" event; the fields every reader uses are unchanged, so both are read.
@@ -57,7 +58,7 @@ def load(strategy):
     value = strategy.get("defect_map") if isinstance(strategy, dict) else None
     if isinstance(value, (str, Path)):
         value = _from_path(value)
-    return value if _well_formed(value) else None
+    return azimuth_shift.shift_map(value, strategy) if _well_formed(value) else None
 
 
 def _well_formed(value):
