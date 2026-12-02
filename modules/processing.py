@@ -30,6 +30,7 @@ except ImportError:
 
 from . import apl_chain as _apl_chain
 from . import apl_stems as _apl_stems
+from . import audio_gaps as _audio_gaps
 from . import deepfilter_denoise as _deepfilter
 from . import denoise_cache as _denoise_cache
 from . import denoise_chunking as _denoise_chunking
@@ -193,6 +194,9 @@ def _extract_audio_step(video_path, original_wav, total_duration=None):
     tmp_wav = original_wav.with_suffix(".tmp.wav")
     remove_stale(tmp_wav)
 
+    # A gapped stream's packets would be joined end to end; the gaps become silence (modules/audio_gaps.py).
+    gap_fill = _audio_gaps.gap_filter_args(video_path)
+
     def build_extract_cmd(threads):
         return [
             FFMPEG_BIN,
@@ -202,6 +206,7 @@ def _extract_audio_step(video_path, original_wav, total_duration=None):
             str(threads),
             "-i",
             str(video_path),
+            *gap_fill,
             "-acodec",
             "pcm_f32le",
             "-ar",
