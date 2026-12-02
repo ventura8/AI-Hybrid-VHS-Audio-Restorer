@@ -135,7 +135,7 @@ alignment:
   head-switch buzz repair (field-rate glitches interpolated, never a notch
   comb; `two_pass_buzz_repair`, `two_pass_buzz_template`) and tracked hum
   subtraction (`two_pass_hum_subtract`) ahead of the surgical notch, only
-  inside the events' spans (`modules/defect_spans.py`); all off until the ear
+  inside the events' spans (`modules/defect_span_apply.py`); all off until the ear
   confirms them, and those keys stay in the stage-cache key.
   `two_pass_engine_candidate` (true, v1.5.0's bytes; false, off until the ear
   confirms it, lets the incumbent span stand for the tape engine's group

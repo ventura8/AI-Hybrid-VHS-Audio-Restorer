@@ -671,7 +671,7 @@ keeps its bytes) read pass 1's defect map, version 1, from the strategy's
 map's `sample_rate`, in the timeline of the file being repaired, `channel`
 null for every channel). `apl_chain.defect_repairs` runs them in APL ahead of
 the surgical notch, buzz first, and each writes only inside its events' spans
-(`modules/defect_spans.py`): the source's bytes everywhere else, its estimate
+(`modules/defect_span_apply.py`): the source's bytes everywhere else, its estimate
 ramped in and out over 100 ms at a span's edges.
 
 - Head-switch buzz (`modules/headswitch_buzz.py`). The fundamental is the
@@ -681,8 +681,12 @@ ramped in and out over 100 ms at a span's edges.
   searched for the strongest comb within hifi-decode's ±10 % of either rate,
   folded on its period, and each glitch is found to the sample within 200 µs
   of one field after the last. Its core, padded 35 µs, is refilled by Janssen
-  LSAR interpolation (p = min(3H + 2, w / 3), 50 iterations). Never a notch
-  comb. With `two_pass_buzz_template` the median of the 50-200 quietest frames
+  LSAR (p = min(3H + 2, w / 3), 50 iterations), then, for a core over 8
+  samples, by gap-wise Burg Janssen (order 1280, 4096 samples of context, 3
+  passes, as `modules/event_repair.py`) on the LSAR-cleaned context. Measured
+  on these widths: LSAR 0.3 dB better at 6 samples, Burg 0.2-1.3 dB better at
+  12 and 0.9-3.4 dB at 20; read on the raw train, Burg's context held the
+  neighbouring glitches and left the buzz only 4 dB down. Never a notch comb. With `two_pass_buzz_template` the median of the 50-200 quietest frames
   (two fields, one per head) is subtracted at each glitch first, and only a
   glitch the template left standing is interpolated. On synthetic tests the
   interpolation takes the glitches 20 dB down under music and under a voice
@@ -702,8 +706,9 @@ ramped in and out over 100 ms at a span's edges.
 
 Not done yet:
 
-- Pass 1 does not write the defect map into the group strategies yet, and
-  the ear's confirmation of the defect-map repairs has not run.
+- `strategy["defect_map"]` is written by the event-repair branch's two-pass
+  hook (`modules/event_repair.py`, from `<work_dir>/defect_map.json`); the
+  ear's confirmation of the defect-map repairs has not run.
 - The ear's confirmation of `two_pass_repair_events` on the Tata tapes, the
   IA corpus and realistic-v2 has not run.
 - The ear's confirmation of the per-group decisions on the IA corpus and on

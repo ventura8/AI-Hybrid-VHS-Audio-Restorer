@@ -19,7 +19,7 @@ the midrange with it, so this never notches (hifi-decode interpolates over the s
    autoregressive interpolation (order min(3H + 2, w / 3) for a gap of H samples in a window of w, 50 iterations:
    the confirmed frame-wise baseline of Mokry and Rajmic 2020).
 
-The change is ramped in and out at the span's edges (`defect_spans.edge_ramp`), and nothing outside a span moves.
+The change is ramped in and out at the span's edges (`defect_span_apply.edge_ramp`), and nothing outside a span moves.
 Key `two_pass_buzz_repair`, off until the AI ear confirms it.
 """
 
@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import defect_spans
+from . import defect_span_apply
 from .config import TWO_PASS_BUZZ_REPAIR, TWO_PASS_BUZZ_TEMPLATE
 from .impulse_repair import _ar_coefficients, _residual
 from .memory_guard import reraise_unrecoverable
@@ -65,6 +65,14 @@ LOCATE_MIN = 4.0
 JANSSEN_ITERATIONS = 50
 CONTEXT_FACTOR = 4
 MIN_CONTEXT = 256
+# Gaps over this many samples take gap-wise Burg Janssen (Mokry & Rajmic 2024, VERIFIED.md 1-2: order 1280 of its
+# 512-2048, 4096 samples of context either side, three passes, as modules/event_repair.py). Measured on this
+# module's glitch widths (60 gaps each, a formant voice and a chord): at 6 samples LSAR read 0.3 dB better, at 12
+# Burg 0.2-1.3 dB, at 20 Burg 0.9-3.4 dB. Burg costs about 0.1 s a glitch.
+LSAR_MAX_SAMPLES = 8
+BURG_ORDER = 1280
+BURG_CONTEXT = 4096
+BURG_ITERATIONS = 3
 # Template: built over one frame (two fields, one per head; VERIFIED.md 8), the median of the quietest frames, at
 # least 50 and at most 200 of them, around each glitch for this half-length.
 TEMPLATE_MIN_FRAMES = 50
@@ -203,6 +211,53 @@ def detect(signal, sample_rate, rates=FIELD_RATES_HZ):
     return instants, before, after, period
 
 
+def burg(samples, order):
+    """Prediction coefficients [1, a1..ap] by Burg's method (the forward and backward errors' harmonic mean)."""
+    forward, backward = samples[1:].astype(np.float64), samples[:-1].astype(np.float64)
+    coefficients = np.ones(1)
+    for _ in range(order):
+        energy = float(forward @ forward + backward @ backward)
+        reflection = -2.0 * float(forward @ backward) / energy if energy > 0.0 else 0.0
+        extended = np.concatenate([coefficients, [0.0]])
+        coefficients = extended + reflection * extended[::-1]
+        forward, backward = (forward + reflection * backward)[1:], (backward + reflection * forward)[:-1]
+    return coefficients
+
+
+def burg_janssen(samples, start, stop):
+    """Refills samples[start:stop] in place by gap-wise Burg Janssen; False when the context is short."""
+    low, high = start - BURG_CONTEXT, stop + BURG_CONTEXT
+    if low < 0 or high > len(samples):
+        return False
+    window = samples[low:high].astype(np.float64)
+    inner = slice(BURG_CONTEXT, BURG_CONTEXT + stop - start)
+    window[inner] = 0.0
+    for _ in range(BURG_ITERATIONS):
+        window[inner] = _lsar(window, BURG_CONTEXT, stop - start, burg(window, BURG_ORDER))
+    samples[start:stop] = window[inner]
+    return True
+
+
+def fill_gaps(samples, instants, before, after):
+    """Every glitch refilled: LSAR first, then, for gaps over `LSAR_MAX_SAMPLES`, gap-wise Burg Janssen.
+
+    Burg's 4096-sample context spans five or six fields, so it is read only once LSAR has taken the glitches out of
+    it; on the raw train it learned the neighbouring glitches and left the buzz 4 dB down.
+    """
+    for instant in instants:
+        janssen(samples, instant - before, instant + after)
+    if before + after > LSAR_MAX_SAMPLES:
+        for instant in instants:
+            burg_janssen(samples, instant - before, instant + after)
+
+
+def fill_gap(samples, start, stop):
+    """LSAR for a gap of `LSAR_MAX_SAMPLES` or fewer, gap-wise Burg Janssen above."""
+    if stop - start <= LSAR_MAX_SAMPLES:
+        return janssen(samples, start, stop)
+    return burg_janssen(samples, start, stop)
+
+
 def janssen(samples, start, stop, iterations=JANSSEN_ITERATIONS):
     """Refills samples[start:stop] in place by Janssen's iterated LSAR interpolation; False when the context is short."""
     gap = stop - start
@@ -278,8 +333,7 @@ def repair(signal, start, end, sample_rate, template=False, rates=FIELD_RATES_HZ
     instants = instants + start
     if template and subtract_template(repaired, instants, sample_rate, period):
         instants = _left_by_template(repaired, start, end, instants, before, after)
-    for instant in instants:
-        janssen(repaired, instant - before, instant + after)
+    fill_gaps(repaired, instants, before, after)
     return signal[start:end] - repaired[start:end]
 
 
@@ -305,7 +359,7 @@ def _rates(span):
 
 
 def _estimate(signal, start, end, sample_rate, span):
-    """`defect_spans.patch`'s estimate for one buzz span's channel."""
+    """`defect_span_apply.patch`'s estimate for one buzz span's channel."""
     return repair(signal, start, end, sample_rate, template=TWO_PASS_BUZZ_TEMPLATE, rates=_rates(span))
 
 
@@ -314,7 +368,7 @@ def apply_when_needed(source_wav, audio_dir, strategy=None):
     if not TWO_PASS_BUZZ_REPAIR:
         return source_wav
     try:
-        return _apply(source_wav, audio_dir, defect_spans.load(strategy))
+        return _apply(source_wav, audio_dir, defect_span_apply.load(strategy))
     except STAGE_FAILURES as exc:
         reraise_unrecoverable(exc)
         log_msg(f"    [Buzz Repair] Skipped after failure: {exc}", level="WARNING")
@@ -323,14 +377,14 @@ def apply_when_needed(source_wav, audio_dir, strategy=None):
 
 def _apply(source_wav, audio_dir, defect_map):
     """The repair on the map's buzz spans; the input when there are none or none changed."""
-    found = defect_spans.spans_in_file(defect_map, "buzz", source_wav)
+    found = defect_span_apply.spans_in_file(defect_map, "buzz", source_wav)
     if not found:
         log_msg("    [Buzz Repair] Skipped: no buzz span in the defect map.")
         return source_wav
     output_dir = Path(audio_dir) / "buzz_repair"
     output_dir.mkdir(parents=True, exist_ok=True)
     target = stage_output(output_dir, "debuzzed", source_wav)
-    changed = defect_spans.patch(source_wav, target, found, _estimate, defect_spans.context_samples(source_wav))
+    changed = defect_span_apply.patch(source_wav, target, found, _estimate, defect_span_apply.context_samples(source_wav))
     if not changed:
         target.unlink(missing_ok=True)
         log_msg(f"    [Buzz Repair] Skipped: no field-locked glitch train in {len(found)} span(s).")

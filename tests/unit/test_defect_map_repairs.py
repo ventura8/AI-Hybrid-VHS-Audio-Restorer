@@ -12,7 +12,7 @@ import pytest
 import scipy.signal
 import soundfile as sf
 
-from modules import apl_chain, config, defect_spans, headswitch_buzz, hum_subtract
+from modules import apl_chain, config, defect_span_apply, headswitch_buzz, hum_subtract
 
 RATE = 44100
 SECONDS = 6.0
@@ -107,13 +107,15 @@ def test_no_train_no_repair():
 def test_janssen_refuses_a_gap_without_context_and_the_template_too_few_frames():
     samples = np.zeros(100)
     assert not headswitch_buzz.janssen(samples, 10, 20)
+    assert not headswitch_buzz.fill_gap(samples, 10, 30)
+    assert headswitch_buzz.burg(np.zeros(64), 4).tolist() == [1.0, 0.0, 0.0, 0.0, 0.0]
     assert not headswitch_buzz.subtract_template(np.zeros(RATE), np.array([100, 835]), RATE, RATE / NTSC_FIELD)
 
 
 def test_a_span_names_its_own_field_rate():
-    span = defect_spans.Span(0, 10, (0,), meta={"field_rate_hz": 50.0})
+    span = defect_span_apply.Span(0, 10, (0,), meta={"field_rate_hz": 50.0})
     assert headswitch_buzz._rates(span) == (50.0,)
-    assert headswitch_buzz._rates(defect_spans.Span(0, 10, (0,))) == headswitch_buzz.FIELD_RATES_HZ
+    assert headswitch_buzz._rates(defect_span_apply.Span(0, 10, (0,))) == headswitch_buzz.FIELD_RATES_HZ
 
 
 # --- hum ----------------------------------------------------------------------------------------------------------
@@ -135,9 +137,9 @@ def test_hum_with_the_family_given_and_none_without_hum():
 
 
 def test_the_hum_family_comes_from_the_span_then_the_scanner():
-    span = defect_spans.Span(0, 10, (0,), meta={"mains_hz": 60.0})
+    span = defect_span_apply.Span(0, 10, (0,), meta={"mains_hz": 60.0})
     assert hum_subtract._nominal(span, {}) == 60.0
-    plain = defect_spans.Span(0, 10, (0,))
+    plain = defect_span_apply.Span(0, 10, (0,))
     assert hum_subtract._nominal(plain, {"profile": {"notch_hz": 50.0}}) == 50.0
     assert hum_subtract._nominal(plain, None) is None
 
@@ -233,7 +235,7 @@ def test_a_failure_keeps_the_input(tmp_path, monkeypatch, stage):
     def broken(*_args, **_kwargs):
         raise OSError("disk")
 
-    monkeypatch.setattr(defect_spans, "patch", broken)
+    monkeypatch.setattr(defect_span_apply, "patch", broken)
     wav = _write(tmp_path / "in.wav", [_music()])
     assert module.apply_when_needed(wav, tmp_path / "work", strategy={"defect_map": _map(kind, 1.0, 5.0)}) == wav
 
@@ -243,8 +245,8 @@ def test_the_map_is_read_from_a_dict_or_a_file(tmp_path):
     good = _map("buzz", 1.0, 2.0)
     path = tmp_path / "map.json"
     path.write_text(json.dumps(good), encoding="utf-8")
-    assert defect_spans.load({"defect_map": good}) == good
-    assert defect_spans.load({"defect_map": str(path)}) == good
+    assert defect_span_apply.load({"defect_map": good}) == good
+    assert defect_span_apply.load({"defect_map": str(path)}) == good
 
 
 @pytest.mark.parametrize(
@@ -253,7 +255,7 @@ def test_the_map_is_read_from_a_dict_or_a_file(tmp_path):
 def test_a_map_that_is_not_version_1_is_refused(tmp_path, value):
     """An unreadable file, another version or a map without a rate is no map."""
     value = str(tmp_path / value) if isinstance(value, str) else value
-    assert defect_spans.load({"defect_map": value}) is None
+    assert defect_span_apply.load({"defect_map": value}) is None
 
 
 def test_spans_rescale_to_the_file_rate_and_name_their_channels():
@@ -265,22 +267,22 @@ def test_spans_rescale_to_the_file_rate_and_name_their_channels():
         {"type": "buzz", "start": 0, "end": 4800, "channel": 1},
         "not an event",
     ]
-    found = defect_spans.spans({"sample_rate": 48000, "events": events}, "hum", RATE, 10 * RATE, 2)
+    found = defect_span_apply.spans({"sample_rate": 48000, "events": events}, "hum", RATE, 10 * RATE, 2)
     assert [(span.start, span.end, span.channels) for span in found] == [(0, 4410, (0, 1)), (22050, 44100, (0, 1))]
     assert found[0].meta == {}
-    assert defect_spans.spans(None, "hum", RATE, 10, 1) == []
-    assert defect_spans.spans_in_file(None, "hum", Path("unused.wav")) == []
+    assert defect_span_apply.spans(None, "hum", RATE, 10, 1) == []
+    assert defect_span_apply.spans_in_file(None, "hum", Path("unused.wav")) == []
 
 
 def test_the_ramp_rises_and_falls_inside_the_span():
     """Raised-cosine edges of 100 ms, flat between; a short span ramps over half its length."""
-    weights = defect_spans.edge_ramp(RATE, RATE)
-    ramp = int(defect_spans.RAMP_S * RATE)
+    weights = defect_span_apply.edge_ramp(RATE, RATE)
+    ramp = int(defect_span_apply.RAMP_S * RATE)
     assert max(weights[0], weights[-1]) < 1e-3
     assert np.all(weights[ramp:-ramp] == 1.0)
-    short = defect_spans.edge_ramp(100, RATE)
+    short = defect_span_apply.edge_ramp(100, RATE)
     assert short.max() < 1.0
-    assert defect_spans.edge_ramp(1, RATE).tolist() == pytest.approx([0.5])
+    assert defect_span_apply.edge_ramp(1, RATE).tolist() == pytest.approx([0.5])
 
 
 def test_the_apl_chain_runs_the_buzz_then_the_hum(monkeypatch):

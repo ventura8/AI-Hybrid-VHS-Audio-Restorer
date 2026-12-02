@@ -1470,8 +1470,8 @@ Known gaps:
   The buzz's fundamental is the field rate (VERIFIED.md 8), never the frame
   rate; its template spans one frame (two heads). Interpolation alone costs
   programme under loud speech (a glitch 21 dB under the voice came down
-  16 dB, 26 dB with the template). Nothing writes the map into the group
-  strategies yet (`docs/configuration.md`, "Two-Pass Restoration").
+  16 dB, 26 dB with the template). Gaps over 8 samples take Burg Janssen after LSAR;
+  event-repair's two-pass hook writes the map (`docs/configuration.md`, "Two-Pass Restoration").
 - `two_pass_rule_damage_cathar` stays off until the ear confirms it.
 - APL's music stem path is not used inside a group.
 - Setting presets (`two_pass_candidates`, `two_pass_presets`,

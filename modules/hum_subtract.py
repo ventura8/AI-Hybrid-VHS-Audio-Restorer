@@ -14,7 +14,7 @@ per span:
 4. The fit. Against the tracked phase each frame's harmonics are fitted by least squares (amplitude and phase per
    harmonic), resynthesised, overlap-added with a Hann window, and subtracted.
 
-The estimate is ramped in and out at the span's edges (`defect_spans.edge_ramp`), and nothing outside a span moves.
+The estimate is ramped in and out at the span's edges (`defect_span_apply.edge_ramp`), and nothing outside a span moves.
 Key `two_pass_hum_subtract`, off until the AI ear confirms it. The speed should be corrected first, so the harmonics
 stay narrow; this tracks what drift is left.
 """
@@ -25,7 +25,7 @@ import numpy as np
 import scipy.ndimage
 import scipy.signal
 
-from . import defect_spans
+from . import defect_span_apply
 from .config import TWO_PASS_HUM_SUBTRACT
 from .hum_cancel import _scanner_notch_hz
 from .memory_guard import reraise_unrecoverable
@@ -245,7 +245,7 @@ def _nominal(span, strategy):
 
 
 def _estimator(strategy):
-    """`defect_spans.patch`'s estimate for one hum span's channel."""
+    """`defect_span_apply.patch`'s estimate for one hum span's channel."""
 
     def estimate(signal, start, end, sample_rate, span):
         return estimate_hum(signal[start:end], sample_rate, _nominal(span, strategy))
@@ -267,14 +267,14 @@ def apply_when_needed(source_wav, audio_dir, strategy=None):
 
 def _apply(source_wav, audio_dir, strategy):
     """The subtraction on the map's hum spans; the input when there are none or none changed."""
-    found = defect_spans.spans_in_file(defect_spans.load(strategy), "hum", source_wav)
+    found = defect_span_apply.spans_in_file(defect_span_apply.load(strategy), "hum", source_wav)
     if not found:
         log_msg("    [Hum Subtract] Skipped: no hum span in the defect map.")
         return source_wav
     output_dir = Path(audio_dir) / "hum_subtract"
     output_dir.mkdir(parents=True, exist_ok=True)
     target = stage_output(output_dir, "dehummed", source_wav)
-    changed = defect_spans.patch(source_wav, target, found, _estimator(strategy), 0)
+    changed = defect_span_apply.patch(source_wav, target, found, _estimator(strategy), 0)
     if not changed:
         target.unlink(missing_ok=True)
         log_msg(f"    [Hum Subtract] Skipped: no mains line stands out in {len(found)} span(s).")
