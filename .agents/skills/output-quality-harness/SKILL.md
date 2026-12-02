@@ -3077,6 +3077,15 @@ another rate, and run at `ear_listener` "user" (86.8 dB SPL; at the
 unmeasured 75 dB the app's judge read most hiss inaudible and tied every
 pair).
 
+The incumbent gate's move guards trip on any move past `max_move`, bound or
+not (stricter than `reward.Constraint`): under the bounded rule the overnight
+v1.5.0 test (2026-12-02) let cathar groups in on four long local tapes,
+whose stitched outputs read the pump up to +11.6 dB over v1.4.5. The same run
+showed the v4 readings are not shift-invariant: a sample-identical output
+shifted 219 samples (the limiter compensation) moved 081's pump 7.44 to
+13.52 and SOTI's pause tail +0.37. Before calling such a move a regression,
+check the outputs for identity at the lag.
+
 A repo-wide path rewrite must skip `.claude/worktrees/`. The first run of the
 move rewrote 117 files in another session's worktree and had to be undone
 with a 3-way merge.
