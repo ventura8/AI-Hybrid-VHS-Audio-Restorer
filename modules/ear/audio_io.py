@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from modules import audio_gaps
 from modules.auto_scanner import _compute_chunk_spectrum, _music_ratio_from_spectrum, _speech_ratio_from_spectrum
 from modules.ear import pair_alignment
 from modules.ear.align import _match_gain
@@ -91,6 +92,8 @@ def extract_wav(source, cache_dir):
         "-map",
         "0:a:0",
         "-vn",
+        # A gapped stream on its own timeline, as the restoration extracts it (modules/audio_gaps.py).
+        *audio_gaps.gap_filter_args(source),
         "-acodec",
         "pcm_f32le",
         "-ar",
