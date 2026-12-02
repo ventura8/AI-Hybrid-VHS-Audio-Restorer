@@ -3017,6 +3017,32 @@ confirmation taught:
   pump built on it did not track `hiss_pump_db` at all (0.0). Calibrate an
   engine copy of a reading against the reading before steering with it.
 
+## Confirming two-pass presets (2026-12-02)
+
+`python -m scripts.confirm_two_pass_presets PRESET...` (roots
+`--work-root`, default `D:\ai_restore_work\v151_confirm`, and
+`--night-root`, default `D:\ai_restore_work\v150_night`) runs the three
+sets of the ear-only confirmation for `two_pass_candidates`: the 18 local
+tapes (strict tata_v4 trips and `confirm_trips`), the IA hunt set
+(`confirm_trips`) and realistic-v2 (distance to each fixture's target). The
+incumbent is the main worktree, checked blob for blob against
+`--incumbent-rev` (04cef16, v1.5.0) before it renders. What keeps it short:
+
+- A one-scene input returns to the single pass byte for byte, so only
+  inputs pass 1 reads as 2+ scenes get a candidate render (41 of 240 IA
+  clips, 87 of 92 realistic-v2 fixtures). Each set proves the skip once on
+  one one-scene input (identical decoded audio).
+- Stored v1.5.0 renders stand in for the incumbent: the overnight test's
+  `fix/`, then `new/` once a fresh render matches it. The IA clips render
+  from the overnight light copies, because a render of the tune set's .mp4
+  is muxed differently from one of the light .mkv (the first skip proof
+  failed on exactly that).
+- One restore batch at a time, with a measured ETA once 3 outputs exist.
+
+The dry run on one tape, 6 IA clips and 6 fixtures (`--only`,
+`--max-clips 6`) proves the plumbing in a few minutes; a full run with
+presets is about 6-8 h, the local tapes most of it.
+
 ## Working on the harness code
 
 - `tests/conftest.py`'s session hook rebuilds `assets/coverage.svg` and runs the
