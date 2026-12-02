@@ -21,6 +21,7 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import resample_poly
 
+from . import config as cfg
 from .utils import log_msg
 
 MIN_JUDGED_S = 15.0  # judge.WINDOW_S: the ear's window, kept here so the import stays lazy
@@ -67,11 +68,39 @@ def fit(mono, count):
     return np.pad(mono[:count], (0, max(0, count - len(mono))))
 
 
-def context_bounds(members, rate, total):
-    """`((lo, hi), (lo, hi))`: tape around the first member's first piece that brings the joined source to
-    `MIN_JUDGED_S`, half before and half after, the rest moved to the other side at the tape's ends."""
-    lo, hi, _offset = members[0].pieces[0]
-    judged = sum(member.pieces[-1][2] + member.pieces[-1][1] - member.pieces[-1][0] for member in members)
+def own_ranges(group):
+    """Each scene's own samples in the group file (its piece without the padding), as `(start, stop)`."""
+    return [(offset + scene.start - lo, offset + scene.stop - lo) for scene, (lo, _hi, offset) in zip(group.scenes, group.pieces)]
+
+
+def file_frames(group):
+    """The group file's length in samples: its padded pieces joined."""
+    lo, hi, offset = group.pieces[-1]
+    return offset + hi - lo
+
+
+def own_mono(group, path, rate):
+    """`path` (in the group file's layout) as mono at `rate`, trimmed to the scenes' own samples."""
+    whole = mono_at(path, rate, file_frames(group))
+    return np.concatenate([whole[start:stop] for start, stop in own_ranges(group)])
+
+
+def member_mono(group, path, rate):
+    """What the ear judges of a member's file: its own span (`two_pass_judge_own_span`) or the whole padded file."""
+    return own_mono(group, path, rate) if cfg.TWO_PASS_JUDGE_OWN_SPAN else mono_at(path, rate, file_frames(group))
+
+
+def anchor(group):
+    """The tape span the context pads around: the first scene with `two_pass_judge_own_span`, else its padded piece."""
+    if cfg.TWO_PASS_JUDGE_OWN_SPAN:
+        return group.scenes[0].start, group.scenes[0].stop
+    return group.pieces[0][:2]
+
+
+def context_bounds(span, judged, rate, total):
+    """`((lo, hi), (lo, hi))`: tape around `span` that brings `judged` samples to `MIN_JUDGED_S`, half before and half
+    after, the rest moved to the other side at the tape's ends."""
+    lo, hi = span
     need = max(0, int(MIN_JUDGED_S * rate) - judged)
     before = min(lo, need // 2)
     after = min(total - hi, need - before)
@@ -96,17 +125,18 @@ def incumbent_mono(incumbent_wav, lo, hi, rate):
     return fit(resampled(data, own, rate), hi - lo)
 
 
-def context(members, original, incumbent_wav, rate):
-    """`(source_before, source_after, held_before, held_after)` mono at `rate`; empty when no padding is needed."""
-    (b_lo, b_hi), (a_lo, a_hi) = context_bounds(members, rate, sf.info(str(original)).frames)
+def context(members, judged, original, incumbent_wav, rate):
+    """`(source_before, source_after, held_before, held_after)` mono at `rate` around the first member, bringing
+    `judged` samples to the ear's window; empty when no padding is needed."""
+    (b_lo, b_hi), (a_lo, a_hi) = context_bounds(anchor(members[0]), judged, rate, sf.info(str(original)).frames)
     tape = (tape_mono(original, b_lo, b_hi), tape_mono(original, a_lo, a_hi))
     held = (incumbent_mono(incumbent_wav, b_lo, b_hi, rate), incumbent_mono(incumbent_wav, a_lo, a_hi, rate))
     return tape + held
 
 
-def joined(paths, lengths, rate, around, path):
-    """`paths` as mono at `rate`, each fit to its source's length, between `around`'s two pieces, into `path`."""
-    parts = [around[0]] + [mono_at(p, rate, n) for p, n in zip(paths, lengths)] + [around[1]]
+def joined(members, paths, rate, around, path):
+    """Each member's `paths` entry as the ear judges it (`member_mono`), in order between `around`'s two pieces."""
+    parts = [around[0]] + [member_mono(m, p, rate) for m, p in zip(members, paths)] + [around[1]]
     sf.write(str(path), np.concatenate(parts), rate, subtype="FLOAT")
     return path
 
@@ -117,12 +147,12 @@ def judge_cluster(members, spans, original, incumbent_wav, rate):
 
     folder = members[0].source.parent / "cluster"
     folder.mkdir(parents=True, exist_ok=True)
-    lengths = [sf.info(str(m.source)).frames for m in members]
-    pad = context(members, original, incumbent_wav, rate)
-    source = joined([m.source for m in members], lengths, rate, pad[:2], folder / "source.wav")
+    judged = sum(len(member_mono(m, m.source, rate)) for m in members)
+    pad = context(members, judged, original, incumbent_wav, rate)
+    source = joined(members, [m.source for m in members], rate, pad[:2], folder / "source.wav")
 
     def read(name, paths):
-        return judge.judge(source, joined(paths, lengths, rate, pad[2:], folder / f"{name}.wav"))
+        return judge.judge(source, joined(members, paths, rate, pad[2:], folder / f"{name}.wav"))
 
     held = read(INCUMBENT, spans)
     verdicts = {name: read(name, [m.renders.get(name, s) for m, s in zip(members, spans)]) for name in candidates(members)}
@@ -140,3 +170,16 @@ def _log(members, rate, choice, held, verdicts):
     seconds = sum(member.seconds(rate) for member in members)
     texts = ", ".join(_text(name, verdict) for name, verdict in verdicts.items())
     log_msg(f"    [Two-pass] Cluster gate ({len(members)} group(s), {seconds:.0f} s): {choice} ({_text(INCUMBENT, held)}, {texts})")
+
+
+def own_files(group, source, files, folder, rate):
+    """`(source, {name: path})` trimmed to the group's own span, written as mono into `folder`."""
+    folder.mkdir(parents=True, exist_ok=True)
+    trimmed = write_mono(own_mono(group, source, rate), rate, folder / "source.wav")
+    return trimmed, {name: write_mono(own_mono(group, path, rate), rate, folder / f"{name}.wav") for name, path in files.items()}
+
+
+def write_mono(mono, rate, path):
+    """`mono` written to `path` at `rate`; returns the path."""
+    sf.write(str(path), mono, rate, subtype="FLOAT")
+    return path

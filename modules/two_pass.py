@@ -582,9 +582,9 @@ def _decide_and_gate(mode, group, source, folder, rate, tape):
 
 
 def _judged_with_cluster(group, rate):
-    """Whether the group waits for its cluster's gate: `two_pass_cluster_gate` on and its own time under the ear's
-    window."""
-    return cfg.TWO_PASS_CLUSTER_GATE and two_pass_cluster.is_short(group, rate)
+    """Whether the group waits for its cluster's gate: `two_pass_cluster_gate` or `two_pass_judge_own_span` on (the
+    latter falls back to its cluster, then to padding) and its own time under the ear's window."""
+    return (cfg.TWO_PASS_CLUSTER_GATE or cfg.TWO_PASS_JUDGE_OWN_SPAN) and two_pass_cluster.is_short(group, rate)
 
 
 def _engine_available(engine):
@@ -735,12 +735,22 @@ def gate(group, source, folder, incumbent, rate):
     from .ear import judge
 
     span = cut_incumbent(incumbent.path, group, folder / "incumbent.wav", rate)
-    held = judge.judge(source, span)
-    verdicts = {engine: judge.judge(source, path) for engine, path in group.renders.items()}
+    judged_source, judged = _judged_files(group, source, {INCUMBENT: span, **group.renders}, folder, rate)
+    held = judge.judge(judged_source, judged[INCUMBENT])
+    verdicts = {engine: judge.judge(judged_source, judged[engine]) for engine in group.renders}
     choice = judge.prefer_over(held, verdicts)
     texts = ", ".join(_verdict_text(engine, verdict) for engine, verdict in verdicts.items())
     log_msg(f"    [Two-pass] Incumbent gate: {choice} ({_verdict_text(INCUMBENT, held)}, {texts})")
     return apply_choice(group, choice, span, incumbent)
+
+
+def _judged_files(group, source, files, folder, rate):
+    """`(source, {name: path})` the ear reads: trimmed to the group's own span with `two_pass_judge_own_span` (only
+    a group of at least the ear's window reaches here then; a shorter one is judged with its cluster), else as given.
+    Only the decision moves: the level gain and the stitch read the untrimmed files."""
+    if not cfg.TWO_PASS_JUDGE_OWN_SPAN:
+        return source, files
+    return two_pass_cluster.own_files(group, source, files, folder / "own", rate)
 
 
 def apply_choice(group, choice, span, incumbent):
