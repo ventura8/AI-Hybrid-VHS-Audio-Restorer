@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from modules import batch_jobs, batch_parent, run_status, separator_cache
+from modules import batch_free_memory, batch_jobs, batch_parent, run_status, separator_cache
 from modules.config import APP_DIR, BATCH_JOBS, EAR_LISTENER, PROCESS_MODE
 from modules.memory_guard import BATCH_CHILD_ENV
 from modules.processing import get_video_duration_sec, process_hybrid_audio
@@ -317,7 +317,9 @@ def _admitted_child(video_path, need_gb, gate, log_dir, batch=None, retry=False)
     """One file through a child once its RAM need fits; returns the child's exit code (the file then counts as done)."""
     gate.acquire(need_gb)
     try:
-        return _restore_in_child(video_path, log_dir, retry=True) if retry else _restore_in_child(video_path, log_dir)
+        batch_free_memory.wait_for_memory(one_line(video_path.name), need_gb, lambda: gate.running > 0)
+        with gate.started():
+            return _restore_in_child(video_path, log_dir, retry=True) if retry else _restore_in_child(video_path, log_dir)
     finally:
         gate.release(need_gb)
         if batch is not None:

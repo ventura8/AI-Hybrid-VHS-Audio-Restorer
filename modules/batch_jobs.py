@@ -21,9 +21,12 @@ more than the machine holds: six of eighteen tapes failed and one lost a stage. 
   and three short ones may share a machine that could not hold four long ones.
 
 An integer `batch_jobs` caps the count instead of the cores or the GPU; the RAM admission
-still applies, since a count alone cannot know a folder's tape lengths.
+still applies, since a count alone cannot know a folder's tape lengths. Past this budget each file
+also waits for the system's free memory just before its child starts (`batch_free_memory`); that wait never changes
+the count.
 """
 
+import contextlib
 import os
 
 AUTO = "auto"
@@ -229,8 +232,19 @@ class MemoryGate:
     def __init__(self, budget_gb):
         import threading
 
-        self.budget_gb, self.used_gb, self.holders = budget_gb, 0.0, 0
+        self.budget_gb, self.used_gb, self.holders, self.running = budget_gb, 0.0, 0, 0
         self._cond = threading.Condition()
+
+    @contextlib.contextmanager
+    def started(self):
+        """Counts a holder whose child runs (past the free-memory wait) while the block lasts."""
+        with self._cond:
+            self.running += 1
+        try:
+            yield
+        finally:
+            with self._cond:
+                self.running -= 1
 
     def fits(self, need_gb):
         """Whether a file needing `need_gb` may start now."""
