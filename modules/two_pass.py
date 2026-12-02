@@ -696,6 +696,17 @@ def _render_preset(group, source, folder, name, preset):
     group.strategies[name] = group.strategies[preset["engine"]]
 
 
+def _unfinished_cleared(preset_dir, read_result):
+    """`preset_dir`, emptied unless its child recorded a finished render (`rendered.txt`).
+
+    A child killed mid-render leaves half-written files, and every stage skips on an existing file name, so a resume
+    would otherwise reuse them.
+    """
+    if preset_dir.exists() and read_result(preset_dir) is None:
+        shutil.rmtree(preset_dir)
+    return preset_dir
+
+
 def _preset_render(group, source, folder, name, preset):
     """Scans (once per engine), prepares the preset's folder and renders it in a child; returns the restored WAV."""
     from . import two_pass_presets as presets
@@ -703,7 +714,8 @@ def _preset_render(group, source, folder, name, preset):
     engine = preset["engine"]
     strategy = group.strategies.get(engine) or _scanned(group, source, engine)
     group.strategies[engine] = strategy
-    preset_dir = fresh_dir(folder / f"preset_{name}", _preset_stamp(name, preset, _plain(strategy)))
+    preset_dir = _unfinished_cleared(folder / f"preset_{name}", presets.read_result)
+    preset_dir = fresh_dir(preset_dir, _preset_stamp(name, preset, _plain(strategy)))
     presets.seed_from(folder, preset_dir, engine)
     overlay = presets.write_overlay(preset_dir, cfg.CONFIG, preset["overrides"])
     return presets.run_child(source, preset_dir, engine, strategy, overlay, folder.parent / "stage_cache")

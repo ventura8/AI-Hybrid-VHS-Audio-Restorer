@@ -25,7 +25,7 @@ def test_run_child_names_the_overlay_and_reads_its_result(tmp_path, monkeypatch)
     wav.write_bytes(b"x")
     seen = {}
 
-    def fake(cmd, env=None, description=None):
+    def fake(cmd, env=None, description=None, timeout=None):
         seen.update(cmd=cmd, description=description, env=env)
         _record(tmp_path, wav)
 

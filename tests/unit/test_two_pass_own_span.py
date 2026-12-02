@@ -79,7 +79,7 @@ def test_a_short_group_falls_back_to_its_cluster_with_context_around_its_own_sce
     span = two_pass.cut_incumbent(incumbent.path, group, folder / "incumbent.wav", RATE)
     monkeypatch.setattr(judge, "judge", lambda *_a: judge.Verdict({HISS: 1.0}, [], 1.0, 1.2))
     assert tpc.judge_cluster([group], [span], original, incumbent.path, RATE) == "incumbent"
-    joined, _ = sf.read(str(folder / "cluster" / "source.wav"))
+    joined, _ = sf.read(str(next(folder.glob("cluster_*")) / "source.wav"))
     np.testing.assert_allclose(joined, clean[: 15 * RATE], atol=1e-6)
 
 

@@ -87,7 +87,7 @@ def test_a_lone_short_group_is_padded_with_incumbent_context(tmp_path, monkeypat
     monkeypatch.setattr(judge, "judge", lambda s, r: frames.append(sf.info(str(s)).frames) or _verdict(1.0))
     assert tpc.judge_cluster([a], [a.renders["cathar"]], original, incumbent.path, RATE) == "incumbent"
     assert frames == [15 * RATE, 15 * RATE]
-    held, _rate = sf.read(str(tmp_path / "a" / "cluster" / "incumbent.wav"))
+    held, _rate = sf.read(str(next((tmp_path / "a").glob("cluster_*")) / "incumbent.wav"))
     np.testing.assert_allclose(held[: 4 * RATE], 0.05 * np.sin(np.arange(4 * RATE) / 5.0), atol=1e-5)
 
 
