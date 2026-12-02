@@ -19,7 +19,9 @@ KNOWN = {"pause_floor_fill_db", "cathar_alpha", "two_pass_enable"}
 def test_shipped_presets_are_defined_but_not_enabled():
     assert config.CONFIG["two_pass_candidates"] == []
     assert config.TWO_PASS_CANDIDATES == []
-    assert set(config.TWO_PASS_PRESETS) == {"apl_v10", "cathar_final", "cathar_bias4"}
+    strong = {"apl_v10", "cathar_final", "cathar_bias4"}
+    ladder = {"apl_fill24", "apl_bias15", "apl_v10_lite", "cathar_bias25", "cathar_alpha125"}
+    assert set(config.TWO_PASS_PRESETS) == strong | ladder
     assert config.TWO_PASS_PRESETS["cathar_bias4"] == {"engine": "cathar", "overrides": {"cathar_suppress_noise_bias": 4.0}}
 
 
@@ -158,6 +160,7 @@ def test_preset_render_usage():
 def _presets_on(monkeypatch, tmp_path, fail=(), missing=()):
     monkeypatch.setenv(presets.STAGE_CACHE_ENV, str(tmp_path / "cache"))
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_CANDIDATES", ["apl_v10", "cathar_bias4"])
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_PRESET_MIN_S", 0.0)
     monkeypatch.setattr(two_pass, "_engine_available", lambda engine: engine not in missing)
 
     def fake_child(source, preset_dir, engine, strategy, overlay_path, stage_cache):
@@ -229,6 +232,36 @@ def test_a_frozen_build_skips_the_presets(tmp_path, monkeypatch, capsys):
     _restored, groups = _incumbent_run(tmp_path, monkeypatch, {"incumbent": 2.0, "auto_pure_linear": 0.2, "apl_v10": 0.1})
     assert [group["engine"] for group in groups] == ["auto_pure_linear", "auto_pure_linear"]
     assert capsys.readouterr().out.count("skipped in this build") == 2
+
+
+def test_a_group_shorter_than_the_judge_window_renders_no_preset(tmp_path, monkeypatch, capsys):
+    _presets_on(monkeypatch, tmp_path)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_PRESET_MIN_S", 15.0)
+    monkeypatch.setattr(presets, "run_child", lambda *a: pytest.fail("child ran"))
+    _restored, groups = _incumbent_run(tmp_path, monkeypatch, {"incumbent": 2.0, "auto_pure_linear": 0.2, "apl_v10": 0.1})
+    assert [group["engine"] for group in groups] == ["auto_pure_linear", "auto_pure_linear"]
+    assert capsys.readouterr().out.count("judged span") == 2
+
+
+def test_preset_judged_seconds_counts_the_padded_pieces():
+    group = two_pass.Group(("k",), [], pieces=[(0, 300, 0), (1000, 1600, 300)])
+    assert two_pass.preset_judged_seconds(group, 100) == 9.0
+    assert config.TWO_PASS_PRESET_MIN_S == 15.0
+
+
+def test_config_yaml_ships_the_code_table():
+    shipped = yaml.safe_load((presets.repo_root() / "config.yaml").read_text(encoding="utf-8"))
+    assert shipped["two_pass_presets"] == presets.DEFAULT_PRESETS
+    assert shipped["two_pass_candidates"] == []
+
+
+def test_the_lite_preset_changes_only_post_neural_keys():
+    from modules import stage_cache_key
+
+    post = set(stage_cache_key.POST_NEURAL_CONFIG_KEYS)
+    assert set(presets.DEFAULT_PRESETS["apl_v10_lite"]["overrides"]) <= post
+    assert set(presets.DEFAULT_PRESETS["apl_fill24"]["overrides"]) <= post
+    assert not set(presets.DEFAULT_PRESETS["apl_bias15"]["overrides"]) <= post
 
 
 def test_tuning_grids_take_a_list_of_presets():

@@ -513,13 +513,34 @@ Python stages after it (suppressor, pause floor, polish) never reuse a stale
 output. APL children get a stage cache (`AI_RESTORE_STAGE_CACHE`) in their own
 environment only. A preset whose engine is not installed is skipped, a frozen
 build skips the presets with one line, and a preset that fails, in its
-preparation or its child, is left out with a WARNING. Each preset folder is stamped with its overrides,
-so enabling one keeps the group's engine renders. Three presets ship defined
-but off until the AI ear confirms them: `apl_v10` (fill 24, cut 18, no air
-shelf, `apl_suppress_noise_bias` 2), `cathar_final` (`cathar_alpha` 1.5,
-`cathar_split_band_hz` 4000) and `cathar_bias4`
-(`cathar_suppress_noise_bias` 4). With the empty list every output keeps its
+preparation or its child, is left out with a WARNING. Each preset folder is
+stamped with its overrides, so enabling one keeps the group's engine renders.
+A group whose judged span (its padded scenes, `two_pass.preset_judged_seconds`)
+is under `two_pass_preset_min_s` (15 s, the judge's window, under which it
+reads nothing) renders no preset.
+
+Eight presets ship defined but off until the AI ear confirms them. Three are
+strong steps from the tuning history: `apl_v10`, the APL v10 loop's plateau
+(fill 24, cut 18, no air shelf, `apl_suppress_noise_bias` 2; its IA
+confirmation tripped 31 of 235 clips), `cathar_final`, the cathar v9 final's
+`cathar_alpha` 1.5 and `cathar_split_band_hz` 4000 (preferred on hiss-only
+top ends, dulling on bright programme), and `cathar_bias4`
+(`cathar_suppress_noise_bias` 4, which took Tele7abc's hiss under speech
+from 3.57 to 0.63 dB over its threshold). Five are a milder ladder, for a
+group a strong preset trips a guard on: `apl_fill24` (the plateau's fill
+alone), `apl_bias15` (one rung of the v10 loop's bias ladder 1 / 1.5 / 2 /
+3 / 4), `apl_v10_lite` (`apl_v10` without the bias), `cathar_bias25`
+(between the shipped 1.5 and `cathar_bias4`) and `cathar_alpha125`
+(`cathar_alpha` 1.25, which brought back the removal the quantile print gave
+up, short of the final's 1.5). With the empty list every output keeps its
 bytes.
+
+`apl_v10_lite` changes only post-neural keys, so an APL child replays the
+neural output from the children's stage cache when an earlier APL child of
+the same group stored it with the same pre-neural settings (`apl_fill24`
+does). The parent's own neural output is not stored: the cache is set in the
+children's environment only, unless the parent's `AI_RESTORE_STAGE_CACHE`
+is set, which the app does not do.
 
 **Short events** reach the repair stages with `two_pass_repair_events` (off
 until the ear confirms it, so every output keeps its bytes). Each event of

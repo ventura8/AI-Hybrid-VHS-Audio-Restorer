@@ -173,8 +173,12 @@ ENV_PREFIXES = (
 )
 ENV_NAMES = frozenset({"PYTHONHASHSEED"})
 # Matched by a prefix, but naming only where this run keeps its cache and its event records
-# (the event log bypasses the cache).
-ENV_UNKEYED = frozenset({CACHE_ENV_VAR, "AI_RESTORE_STAGE_CACHE_MAX_GB", "AI_RESTORE_EVENT_LOG"})
+# (the event log bypasses the cache), where this run reads its configuration (the values it reads are keyed
+# in `config`; a two-pass preset child names its overlay's path, which differs per preset) and which process
+# started it (a batch or preset child's parent): keyed, no two preset children could share a neural output.
+ENV_UNKEYED = frozenset(
+    {CACHE_ENV_VAR, "AI_RESTORE_STAGE_CACHE_MAX_GB", "AI_RESTORE_EVENT_LOG", "AI_RESTORE_CONFIG", "AI_RESTORE_BATCH_PARENT"}
+)
 
 # audio-separator's model parameter tables, read beside every model file.
 MODEL_DATA_FILES = frozenset({"vr_model_data.json", "mdx_model_data.json", "download_checks.json"})

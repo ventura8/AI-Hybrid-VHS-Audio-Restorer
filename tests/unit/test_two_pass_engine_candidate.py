@@ -78,7 +78,7 @@ def test_off_with_the_cluster_gate_and_no_candidate_keeps_the_incumbent(tmp_path
 def test_off_lets_a_preset_win_and_stitch(tmp_path, monkeypatch):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_CANDIDATE", False)
 
-    def preset(group, source, folder):
+    def preset(group, source, folder, _rate):
         group.renders["bright"] = two_pass.render(source, folder, "bright", None)
         group.strategies["bright"] = {"sync_method": "shift"}
 

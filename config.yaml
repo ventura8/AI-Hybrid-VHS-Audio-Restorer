@@ -1182,8 +1182,28 @@ two_pass_engine_candidate: true
 # incumbent gate chooses among the single pass, the engines and the presets.
 # An unknown override key is ignored with a warning. Empty (the default): no
 # preset runs and every output keeps its bytes. The presets below are defined
-# but off until the AI ear confirms them.
+# but off until the AI ear confirms them. Their sources in the tuning history
+# (.agents/skills/output-quality-harness/SKILL.md):
+# - apl_v10: the APL v10 loop's plateau (2026-10-26: fill 24, cut 18, no air
+#   shelf, bias 2), whose IA confirmation tripped 31 of 235 clips;
+# - cathar_final: the cathar v9 final's alpha 1.5 and 4 kHz split band,
+#   preferred on hiss-only top ends, dulling on bright programme;
+# - cathar_bias4: the suppressor's strength at bias 4 (Tele7abc's hiss under
+#   speech 3.57 to 0.63 dB over its threshold, loud highs unmoved).
+# The milder ladder, one step down from those, for a group a strong preset
+# trips a guard on:
+# - apl_fill24: the v10 plateau's fill alone;
+# - apl_bias15: one rung of the v10 loop's bias ladder (1 / 1.5 / 2 / 3 / 4);
+# - apl_v10_lite: apl_v10 without the bias, post-neural keys only, so the
+#   neural stage can replay from the stage cache;
+# - cathar_bias25: between the shipped 1.5 and bias4 on the same ladder;
+# - cathar_alpha125: cathar_alpha 1.25, which brought back the removal the
+#   quantile print gave up, short of the final's 1.5.
 two_pass_candidates: []
+# A group renders its presets only when the span the ear judges it on (its
+# padded scenes) reaches this many seconds: the judge reads nothing under its
+# 15 s window, so a shorter group's preset renders could never win.
+two_pass_preset_min_s: 15.0
 two_pass_presets:
   apl_v10:
     engine: auto_pure_linear
@@ -1201,6 +1221,28 @@ two_pass_presets:
     engine: cathar
     overrides:
       cathar_suppress_noise_bias: 4.0
+  apl_fill24:
+    engine: auto_pure_linear
+    overrides:
+      pause_floor_fill_db: 24.0
+  apl_bias15:
+    engine: auto_pure_linear
+    overrides:
+      apl_suppress_noise_bias: 1.5
+  apl_v10_lite:
+    engine: auto_pure_linear
+    overrides:
+      pause_floor_fill_db: 24.0
+      pause_floor_hf_cut_db: 18.0
+      linear_air_gain_db: 0.0
+  cathar_bias25:
+    engine: cathar
+    overrides:
+      cathar_suppress_noise_bias: 2.5
+  cathar_alpha125:
+    engine: cathar
+    overrides:
+      cathar_alpha: 1.25
 # The calibrated listener the app's own ear judges for: "user" plays the loud
 # frames at their measured level plus 4 dB (86.8 dB SPL), as the harness does
 # with AI_RESTORE_LISTENER. Empty: the unmeasured 75 dB SPL.

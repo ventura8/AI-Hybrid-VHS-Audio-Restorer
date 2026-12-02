@@ -125,6 +125,12 @@ the Antigravity agent system.
     plateau's corpus confirmation tabulated, per clip the grid constraints a
     candidate trips against the incumbent, strict (the loop's rule) and
     material (past `max_move`), split by a clip-group map;
+  - `scripts/confirm_two_pass_presets.py`
+    (`python -m scripts.confirm_two_pass_presets PRESET...`): the ear's
+    confirmation for enabling two-pass presets against v1.5.0 as shipped, on
+    the local tapes, the IA hunt set and realistic-v2, rendering candidates
+    only for inputs pass 1 reads as 2+ scenes; its pure parts live in
+    `scripts/confirm_presets_tally.py`;
   - `scripts/autotune_corpus.py` (a module of the self-driving loop): the
     corpus guard of `--corpus FILE` / `--corpus-max-trips N`, a round's
     qualifying candidates rendered best first on sentinel IA clips, scored
