@@ -250,6 +250,7 @@ audio alignment, or FFmpeg multiplexing.
      early). Only on a gap: forced on the Gaudeamus5 excerpts the filter
      changed the samples, gated it is sample-identical on 17 real sources
      (`docs/configuration.md`, "Gaps in the Source's Audio Timestamps").
+     The ear's `modules/ear/audio_io.extract_wav` takes the same gate.
 1. **`modules/denoise_model.py`** and **`modules/denoise_chunking.py`**:
    - `clean_stem`: the one rule for the denoised file, whole or chunked:
      `(No Noise)` (the VR models), then `(<training.target_instrument>)` from

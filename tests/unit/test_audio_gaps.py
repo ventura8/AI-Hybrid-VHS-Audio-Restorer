@@ -10,6 +10,7 @@ import pytest
 import soundfile as sf
 
 from modules import audio_gaps, processing, utils
+from modules.ear import audio_io
 
 RATE = 48000
 
@@ -114,3 +115,12 @@ def test_gap_filter_args_names_the_filter_on_a_gap_and_nothing_when_the_probe_fa
         assert audio_gaps.gap_filter_args("x.mkv") == ["-af", audio_gaps.GAP_FILL_FILTER]
     with patch.object(audio_gaps, "_packets", side_effect=OSError):
         assert not audio_gaps.gap_filter_args("x.mkv")
+
+
+@needs_ffmpeg
+def test_ear_decodes_a_gapped_source_on_its_timeline(tmp_path):
+    """The ear's own decode reaches the last packet's end, as the restoration's extraction does."""
+    video = _gapped_aac(tmp_path / "gapped.mkv")
+    base, packets = audio_gaps._packets(video)
+    info = sf.info(str(audio_io.extract_wav(video, tmp_path / "cache")))
+    assert info.frames / info.samplerate == pytest.approx(sum(packets[-1]) * base, abs=0.03)

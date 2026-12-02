@@ -2266,9 +2266,11 @@ the plain command on the nine Tata excerpts of
 probe keeps the plain command.
 
 Pass 1 of the two-pass restoration, the scanner and the ear's source
-readings all read the extracted WAV, so they see the same timeline; the
-ear's own `modules/ear/audio_io.extract_wav` still decodes a non-WAV file
-without the gap fill.
+readings all read the extracted WAV, so they see the same timeline. The
+ear's own decode of a non-WAV file (`modules/ear/audio_io.extract_wav`)
+takes the same gated filter, so its readings compare like with like: on the
+17 sources above it is sample-identical to its plain decode, and
+gutsy-subs decodes to 150.998 s where it read 135.957 s.
 
 Re-rendered in `auto` with the fix, gutsy-subs' restored track runs
 150.998 s, the source's audio length to the sample at 8 kHz, and
