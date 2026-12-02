@@ -28,6 +28,14 @@ except ImportError:
     sf = None
 
 from . import cathar_declip_split, cathar_spans, event_repair, noiseprint_depth, noiseprint_guard, noiseprint_quantile, tape_context
+from .cathar_pause_windows import (
+    NOISEPRINT_CROSSFADE_S,
+    NOISEPRINT_HOP_S,
+    NOISEPRINT_WINDOW_S,
+    _pick_pause_windows,
+    _stitch_windows,
+    _window_levels,
+)
 from .config import (
     CATHAR_ALPHA,
     CATHAR_ALPHA_HIGH,
@@ -162,10 +170,10 @@ def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, tot
     return result
 
 
-def _run_confinable(stage, cmd_args, input_wav, output_wav, labels, runner=_run_whole_file):
+def _run_confinable(stage, cmd_args, input_wav, output_wav, labels, runner=_run_whole_file, confine=True):
     """A repair step whole-file as today, or, with a defect map active (`modules/cathar_spans.py`), on its events'
     spans only (and skipped when the map has none of its kinds). `labels` is `(step_label, task_desc, total_duration)`."""
-    confined = cathar_spans.mode(stage)
+    confined = cathar_spans.mode(stage) if confine else cathar_spans.WHOLE
     if confined == cathar_spans.SKIP:
         return input_wav
     if confined == cathar_spans.EVENTS:
@@ -265,7 +273,9 @@ def _cathar_declip_step(input_wav, output_dir, threshold=CATHAR_DECLIP_THRESHOLD
     output_wav = stage_output(output_dir, "declipped", input_wav)
     cmd = ["declip", "--method", "spade", "--threshold", str(threshold)]
     runner = _run_per_channel if cathar_declip_split.channel_count(input_wav) > 1 else _run_whole_file
-    return _run_confinable("declip", cmd, input_wav, output_wav, ("Peak Saturation Declip", "Cathar Declip", total_duration), runner)
+    # `always` declips the whole file even with a defect map active; only `detected` defers to the map's clip events.
+    labels = ("Peak Saturation Declip", "Cathar Declip", total_duration)
+    return _run_confinable("declip", cmd, input_wav, output_wav, labels, runner, CATHAR_DECLIP_MODE == "detected")
 
 
 MAINS_FUNDAMENTAL_BY_HARMONIC = {100.0: 50.0, 120.0: 60.0}
@@ -445,75 +455,6 @@ def _extract_noiseprint_slice(input_wav, slice_wav, duration_s, mute_guard=False
     ]
     run_command_with_progress(cmd_slice, description="Cathar Noise Probe Extraction")
     return is_valid_audio(slice_wav)
-
-
-# A pause on a dialogue tape is short: a single 4 s window rarely fits inside one, so it
-# carries speech and the print learns sibilance (measured on a 134 s tape: the quietest 4 s
-# sat 12 dB above the quietest 0.75 s, correlated 0.86 with the loud frames in the speech
-# band, and the subtraction took 6 dB more off speech at 8-12 kHz). A single 0.75 s window
-# is a pause but too short to average the hiss. So on a tape the print is stitched from
-# several 0.75 s pauses spread across the quietest fifth of the windows: the shape of a
-# pause, the level of the typical floor, the length to average it.
-NOISEPRINT_WINDOW_S = 0.75
-NOISEPRINT_HOP_S = 0.25
-NOISEPRINT_LEVEL_SHARE = 0.2
-NOISEPRINT_CROSSFADE_S = 0.01
-
-
-def _window_levels(wav_path, hop_frames, window_hops):
-    """RMS of every window (window_hops hops long) at hop spacing, streamed from the file."""
-    energies = []
-    with sf.SoundFile(str(wav_path)) as handle:
-        for block in handle.blocks(blocksize=hop_frames * 240, dtype="float32", always_2d=True):
-            mono = block.mean(axis=1)
-            frames = len(mono) // hop_frames
-            energies.extend(np.mean(mono[: frames * hop_frames].reshape(frames, hop_frames) ** 2, axis=1).tolist())
-    energies = np.asarray(energies, dtype=np.float64)
-    if len(energies) < window_hops:
-        return np.zeros(0), np.zeros(0, dtype=int)
-    summed = np.convolve(energies, np.ones(window_hops), mode="valid")
-    return np.sqrt(summed / window_hops), np.arange(len(summed)) * hop_frames
-
-
-def _pick_pause_windows(levels, starts, window_frames, count, level_share=NOISEPRINT_LEVEL_SHARE):
-    """Starts of `count` non-overlapping windows spread evenly by level over the quietest share."""
-    if len(levels) == 0:
-        return []
-    picked = _quietest_non_overlapping(levels, starts, window_frames, level_share)
-    if not picked:
-        return []
-    by_level = sorted(picked, key=lambda s: levels[int(np.searchsorted(starts, s))])
-    chosen = np.linspace(0, len(by_level) - 1, min(count, len(by_level))).astype(int)
-    return sorted(by_level[k] for k in chosen)
-
-
-def _quietest_non_overlapping(levels, starts, window_frames, level_share):
-    """Starts of the windows within the quietest share, quietest first, each at least a window apart."""
-    cut = np.percentile(levels, level_share * 100.0)
-    order = [int(k) for k in np.argsort(levels, kind="stable") if levels[k] <= cut]
-    picked = []
-    for k in order:
-        if _clear_of(int(starts[k]), picked, window_frames):
-            picked.append(int(starts[k]))
-    return picked
-
-
-def _clear_of(start, picked, window_frames):
-    return all(abs(start - j) >= window_frames for j in picked)
-
-
-def _stitch_windows(wav_path, starts, window_frames, crossfade_frames):
-    """Concatenates the windows with short crossfades so the seams add no click to the print."""
-    ramp = np.linspace(0.0, 1.0, crossfade_frames, dtype=np.float32)[:, None]
-    out = None
-    for start in starts:
-        seg, _rate = sf.read(str(wav_path), dtype="float32", start=start, frames=window_frames, always_2d=True)
-        if out is None:
-            out = seg.copy()
-            continue
-        out[-crossfade_frames:] = out[-crossfade_frames:] * (1.0 - ramp) + seg[:crossfade_frames] * ramp
-        out = np.concatenate([out, seg[crossfade_frames:]])
-    return out
 
 
 def _stitched_picks(input_wav, duration_s, mute_guard=False):
@@ -725,10 +666,10 @@ def _declip_wanted(strategy):
 
 
 def _declip_now(strategy):
-    """The chain's declip decision; with a defect map active, whether it lists a clip event (the event replaces the
-    file-level verdict, as in APL's physical repair)."""
+    """The chain's declip decision; under `detected` with a defect map active, whether it lists a clip event (the event
+    replaces the file-level verdict, as in APL's physical repair)."""
     confined = cathar_spans.mode("declip")
-    if confined == cathar_spans.WHOLE:
+    if confined == cathar_spans.WHOLE or CATHAR_DECLIP_MODE != "detected":
         return _declip_wanted(strategy)
     return confined == cathar_spans.EVENTS
 

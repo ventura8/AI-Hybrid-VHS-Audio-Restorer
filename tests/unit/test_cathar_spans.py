@@ -2,6 +2,7 @@
 
 import os
 import shutil
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
@@ -118,12 +119,31 @@ def test_confinable_step_skips_or_confines():
 
 
 def test_declip_follows_the_map_when_one_is_active():
-    with patch.object(cathar, "_declip_wanted", return_value=True):
+    with patch.object(cathar, "_declip_wanted", return_value=True), patch.object(cathar, "CATHAR_DECLIP_MODE", "detected"):
         assert cathar._declip_now({}) is True
         with cathar_spans.active(_map(_event("click", 1, 2))):
             assert cathar._declip_now({}) is False
         with cathar_spans.active(_map(_event("clip", 1, 2))):
             assert cathar._declip_now({}) is True
+
+
+def test_always_declips_the_whole_file_even_with_a_map_and_no_clip_event(monkeypatch):
+    """`cathar_declip_mode: always` wins over the map: the whole-file command, no events digest."""
+    monkeypatch.setattr(cathar.cathar_declip_split, "channel_count", lambda _wav: 2)
+    monkeypatch.setattr(cathar, "CATHAR_DECLIP_MODE", "always")
+    monkeypatch.setattr(cathar, "CATHAR_ENABLE_DECLIP", True)
+    with cathar_spans.active(_map(_event("click", 1, 2))):
+        assert cathar._declip_now({}) is True
+        with patch.object(cathar, "_run_cathar_step", return_value="out") as step:
+            assert cathar._cathar_declip_step(Path("in.wav"), Path("."), total_duration=1.0) == "out"
+    assert not any(str(arg).startswith(cathar_spans.EVENTS_TAG) for arg in step.call_args.args[0])
+
+
+def test_detected_declip_defers_to_the_map(monkeypatch):
+    monkeypatch.setattr(cathar.cathar_declip_split, "channel_count", lambda _wav: 2)
+    monkeypatch.setattr(cathar, "CATHAR_DECLIP_MODE", "detected")
+    with cathar_spans.active(_map(_event("click", 1, 2))):
+        assert cathar._cathar_declip_step(Path("in.wav"), Path("."), total_duration=1.0) == Path("in.wav")
 
 
 @pytest.mark.skipif(not (CATHAR_BIN and os.path.exists(str(CATHAR_BIN))), reason="cathar not installed")
