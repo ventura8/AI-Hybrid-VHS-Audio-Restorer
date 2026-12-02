@@ -111,14 +111,15 @@ def read_gates(run_dir):
 
 
 def _gates_in(text):
-    gates, pending = [], None
+    gates, pending = [], ()
     for line in ESC.sub("", text).splitlines():
         gate, group = GATE.search(line), GROUP.search(line)
         if gate:
             pending = (gate.group(1), _entries(gate.group(2)))
         elif group and pending:
-            gates.append((pending[0], int(group.group(1)), pending[1]))
-            pending = None
+            choice, entries = pending
+            gates.append((choice, int(group.group(1)), entries))
+            pending = ()
     return gates
 
 
