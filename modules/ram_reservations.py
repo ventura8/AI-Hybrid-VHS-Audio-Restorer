@@ -7,8 +7,10 @@ to jobs (`batch_jobs.ram_budget_gb`) and in the commit headroom (available RAM p
 never waits, so a lone stage runs exactly as before. Only the order in time changes, never an input, a setting or a
 sample.
 
-`others_gb()` is what the other threads have reserved: cathar's declip subtracts it from the available RAM when it
-decides between the whole-file and the chunked declip (`cathar_declip_split.needs_chunks`).
+`others_gb()` is what the other threads have reserved. A reservation is compared with the machine's budget, never
+subtracted from the RAM available now (a stage that has allocated its reservation is already missing from that
+reading, so subtracting it would count it twice). cathar's whole-file declip reserves through `topped_up` before it
+starts; its path (whole or chunked) never depends on the free RAM (`cathar_declip_split.declips_in_chunks`).
 
 Units: GiB (2**30 bytes), as `batch_jobs.total_ram_gb` and every RAM model in `batch_jobs` read them.
 """
@@ -30,14 +32,11 @@ def others_gb():
 
 
 def headroom_gb():
-    """(available RAM, available RAM plus free page file) in GiB, or (None, None) when psutil cannot tell."""
-    try:
-        import psutil
+    """(available RAM, commit headroom) in GiB, `batch_free_memory.free_gb`'s reading (on Windows `GetPerformanceInfo`:
+    commit limit less committed, never available RAM plus free swap), or (None, None) when the system cannot tell."""
+    from . import batch_free_memory
 
-        available = psutil.virtual_memory().available / 2**30
-        return available, available + psutil.swap_memory().free / 2**30
-    except (ImportError, OSError):
-        return None, None
+    return batch_free_memory.free_gb() or (None, None)
 
 
 def budget_gb():
@@ -93,6 +92,16 @@ def reserved(label, need_gb):
             else:
                 _HELD.pop(me, None)
             _COND.notify_all()
+
+
+@contextmanager
+def topped_up(label, need_gb):
+    """`reserved` for what `need_gb` exceeds the calling thread's own reservation (a concurrent cathar render already
+    holds its declip's peak), so one stage is never reserved twice."""
+    with _COND:
+        own = _HELD.get(threading.get_ident(), 0.0)
+    with reserved(label, max(float(need_gb or 0.0) - own, 0.0)):
+        yield
 
 
 def held_gb():

@@ -1373,12 +1373,24 @@ on the main thread: only the scheduling changes, the same samples
 A queued render also reserves its need (`modules/ram_reservations.py`,
 2026-12-03), as the APL neural stage reserves its chunk (32 GB per hour of
 one chunk): while one holds a reservation the other waits until both fit
-the RAM less the reserve and the commit headroom (available RAM plus free
-page file); a stage alone never waits. Only the order in time changes,
-never an input or a sample (`tests/unit/test_ram_reservations.py`).
-cathar's declip chooses the whole-file or the chunked path on the RAM
-available now, less the reserve and the other stage's reservation
-(`cathar_declip_split.declip_room_gb`), not on the machine's total.
+the RAM less the reserve and the commit headroom (the commit limit less the
+committed bytes, `GetPerformanceInfo` on Windows, as the batch gate reads
+it); a stage alone never waits. A reservation is compared with the budget,
+never subtracted from the RAM free now, which already lacks what a running
+stage has allocated. Only the order in time changes, never an input or a
+sample (`tests/unit/test_ram_reservations.py`). cathar's declip chooses the
+whole-file or the chunked path on the tape (its length and channels) and
+the machine's total RAM only (`batch_jobs.declips_in_chunks`): chunked when
+`cathar_declip_chunked` is on or the whole-file need (45 GB per hour of
+stereo) exceeds the RAM less the reserve, with a WARNING; on 64 GB that is
+a stereo tape past about 1.27 h. The chunked declip equals the whole one
+only where proven (14 files, up to about 28 min), so the RAM free at that
+moment never picks the path: the same tape on the same machine always
+takes the same one. Free RAM only schedules: a whole-file declip waits
+until its need fits beside the other stages' reservations
+(`cathar_declip_split.whole_file_reserved`) and then starts. The batch
+sizing, `cathar_render_need_gb` and the render share that one decision, so
+a declip that will chunk is charged at its chunked need.
 On 64 GB a 20 min group runs beside (10.6 + 20.1 GB), a 1 h group or
 longer does not.
 
@@ -1880,7 +1892,7 @@ listening session decides otherwise:
   (about 0.4x realtime on a clipped tape, 7.9 GB on a 32 min tape). It already
   ran each channel in its own process; with the switch on each channel is also
   cut in time and every (channel, chunk) part runs at once, one per physical
-  core and no more than the free RAM holds at 14 GB per channel-hour of the
+  core and no more than the free RAM holds at 22.5 GB per channel-hour of the
   longest part (`modules/cathar_declip_split.py`). The cuts keep the output the
   whole-file declip's, sample for sample (`modules/cathar_declip_chunks.py`):
   the threshold is absolute, so a chunk needs nothing from the rest of the file,
@@ -1906,11 +1918,12 @@ listening session decides otherwise:
   declip input of the 71 min tape; SOTI 28 and Gaudeamus 2x 25 were milder
   tapes). The scan for cuts, the split and the merge stream 2^20 frames at a
   time. When the switch is off and the whole-file declip's estimate exceeds the
-  machine's RAM (about 2.2 h of stereo tape on 64 GB), the stage logs a WARNING
-  and takes the chunked path anyway: whole, it would run out of memory. A declip
-  that runs out of memory raises `memory_guard.UnrecoverableOutOfMemory`, which
-  `reraise_unrecoverable` passes on in every run, so a solo run fails the file
-  rather than shipping it undeclipped.
+  machine's RAM less its reserve (about 1.27 h of stereo tape on 64 GB; the
+  tape and the total RAM decide, never the RAM free now), the stage logs a
+  WARNING and takes the chunked path anyway: whole, it would run out of memory.
+  A declip that runs out of memory raises
+  `memory_guard.UnrecoverableOutOfMemory`, which `reraise_unrecoverable` passes
+  on in every run, so a solo run fails the file rather than shipping it undeclipped.
 - `cathar_dehum_freq` (`scanner`, or `0`): `scanner` gives `dehum --freq`
   the scanner's mains family (`notch_hz` 50 or 100 gives 50, 60 or 120
   gives 60; `notch_freq` when the strategy carries no reading) and runs no

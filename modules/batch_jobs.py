@@ -182,7 +182,7 @@ def file_ram_gb(mode, seconds):
     hours = max(seconds or 0.0, 0.0) / 3600
     one = _own_ram_gb(mode, hours)
     if mode in AUTO_MODES:
-        one = max(one, OTHER_BASE_RAM_GB + CATHAR_RAM_GB_PER_HOUR * hours)
+        one = max(one, OTHER_BASE_RAM_GB + cathar_declip_ram_gb(seconds))
     child = NEURAL_BASE_RAM_GB + RAM_GB_PER_HOUR * hours if presets_enabled() else 0.0
     return (one + child + concurrent_render_ram_gb(mode, seconds)) * RAM_MARGIN
 
@@ -195,7 +195,71 @@ def concurrent_render_ram_gb(mode, seconds):
 
     if mode not in CONCURRENT_CATHAR_MODES or not (cfg.TWO_PASS_ENABLE and cfg.TWO_PASS_CONCURRENT_CATHAR):
         return 0.0
-    return CATHAR_RENDER_BASE_GB + CATHAR_RAM_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600
+    return CATHAR_RENDER_BASE_GB + cathar_declip_ram_gb(seconds)
+
+
+def cathar_declip_ram_gb(seconds):
+    """cathar's declip peak on a stereo tape of `seconds` on this machine: 45 GB per hour whole, or the chunked need
+    when the render's own rule chunks it (`cathar_declip_split.declip_need_gb`)."""
+    seconds = max(seconds or 0.0, 0.0)
+    if declips_in_chunks(seconds, 2, total_ram_gb()):
+        return declip_chunked_need_gb(seconds, 2)
+    return CATHAR_RAM_GB_PER_HOUR * seconds / 3600
+
+
+# A cathar declip process's RAM (`cathar_declip_split`): the cathar slope (`CATHAR_RAM_GB_PER_HOUR`, per hour of
+# stereo tape) split over the two channels, plus a small base.
+DECLIP_PART_BASE_GB = 0.3
+DECLIP_PART_GB_PER_CHANNEL_HOUR = CATHAR_RAM_GB_PER_HOUR / 2.0
+
+
+def declip_part_need_gb(frames, rate):
+    """The RAM one mono declip process of `frames` samples holds, in GB."""
+    return DECLIP_PART_BASE_GB + DECLIP_PART_GB_PER_CHANNEL_HOUR * frames / rate / 3600.0
+
+
+def declip_whole_need_gb(frames, rate, channels):
+    """The RAM the whole-file declip (one process, or every channel's at once) of `channels` channels holds, in GB."""
+    return DECLIP_PART_BASE_GB + DECLIP_PART_GB_PER_CHANNEL_HOUR * channels * frames / rate / 3600.0
+
+
+def declip_whole_fits(seconds, channels, total_gb):
+    """Whether the whole-file declip of `seconds` of `channels` channels ever fits the machine: its need within
+    `total_gb` less the system's reserve (`RAM_RESERVE_*`). A function of the tape and the machine's total RAM only,
+    never of the RAM free now, so the path, and with it every sample, is the same on every run; True when the RAM is
+    unknown."""
+    if total_gb is None:
+        return True
+    budget = total_gb - max(RAM_RESERVE_MIN_GB, total_gb * RAM_RESERVE_SHARE)
+    return declip_whole_need_gb(max(seconds or 0.0, 0.0), 1.0, channels) <= budget
+
+
+def declips_in_chunks(seconds, channels, total_gb):
+    """Whether cathar's declip runs in time chunks: `cathar_declip_chunked` on, or the whole file never fits
+    (`declip_whole_fits`). The one decision the render (`cathar_declip_split.needs_chunks`) and the RAM models share."""
+    from . import config as cfg
+
+    return bool(getattr(cfg, "CATHAR_DECLIP_CHUNKED", False)) or not declip_whole_fits(seconds, channels, total_gb)
+
+
+def declip_chunked_need_gb(seconds, channels):
+    """The chunked declip's RAM: one mono part per physical core at once (`cathar_declip_split.worker_count`), each of
+    one chunk's length (`cathar_declip_chunk_minutes`), `channels` channels' parts in all; never over the whole need."""
+    from . import config as cfg
+
+    seconds = max(seconds or 0.0, 0.0)
+    chunk = min(seconds, float(getattr(cfg, "CATHAR_DECLIP_CHUNK_MINUTES", 5.0)) * 60.0)
+    if chunk <= 0:
+        return 0.0
+    parts = channels * int(-(-seconds // chunk))
+    return min(min(parts, physical_cores()) * declip_part_need_gb(chunk, 1.0), declip_whole_need_gb(seconds, 1.0, channels))
+
+
+def declip_need_gb(seconds, channels, total_gb):
+    """The declip's peak on this machine: the chunked need when it chunks (`declips_in_chunks`), else the whole file's."""
+    if declips_in_chunks(seconds, channels, total_gb):
+        return declip_chunked_need_gb(seconds, channels)
+    return declip_whole_need_gb(max(seconds or 0.0, 0.0), 1.0, channels)
 
 
 def apl_render_peak_gb(seconds, total_gb):
@@ -203,7 +267,7 @@ def apl_render_peak_gb(seconds, total_gb):
     separator on one chunk, sized to half of `total_gb` (`denoise_chunking`), or the whole group when shorter."""
     from . import denoise_chunking
 
-    chunk = denoise_chunking.NEURAL_CHUNK_SECONDS or denoise_chunking.chunk_seconds_for_host(total_gb)
+    chunk = denoise_chunking.resolved_chunk_seconds(total_gb)
     seconds = max(seconds or 0.0, 0.0)
     neural = denoise_chunking.HOST_GB_PER_HOUR * min(seconds, chunk) / 3600
     return NEURAL_BASE_RAM_GB + RAM_GB_PER_HOUR * seconds / 3600 + neural
@@ -222,7 +286,7 @@ def _own_ram_gb(mode, hours):
     """One process's need without the margin: cathar's declip slope for cathar, the shared slope otherwise."""
     kind = mode_class(mode)
     if kind == "cpu":
-        return OTHER_BASE_RAM_GB + CATHAR_RAM_GB_PER_HOUR * hours
+        return OTHER_BASE_RAM_GB + cathar_declip_ram_gb(hours * 3600)
     return (NEURAL_BASE_RAM_GB if kind == "neural" else OTHER_BASE_RAM_GB) + RAM_GB_PER_HOUR * hours
 
 

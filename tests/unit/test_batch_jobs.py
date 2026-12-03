@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from modules import batch_jobs, config
+from modules import batch_jobs, cathar_declip_split, config
 
 
 @pytest.mark.parametrize("raw", ["auto", "AUTO", " auto ", None, "", 0, "0"])
@@ -107,13 +107,31 @@ def test_cathar_batch_of_32_minute_tapes_no_longer_starts_eleven(monkeypatch):
 
 def test_measured_batch_no_longer_fits_eight_long_tapes(monkeypatch):
     """The 2026-11-29 folder: eight 26-minute tapes overrun the budget, two fit under cathar's declip slope, and
-    the 2 h 12 min one fits beside one of them on the neural chain; `auto` reserves cathar's whole-file declip for
-    it, past the machine (the declip then chunks, `cathar_declip_split.needs_chunks`)."""
+    the 2 h 12 min one fits beside one of them on the neural chain; `auto` charges cathar's declip on it at the
+    chunked need, since its whole-file declip never fits the machine and so chunks (`cathar_declip_split.needs_chunks`)."""
     monkeypatch.setattr(config, "TWO_PASS_CONCURRENT_CATHAR", False)
+    monkeypatch.setattr(config, "CATHAR_DECLIP_CHUNKED", False)
+    monkeypatch.setattr(batch_jobs, "total_ram_gb", lambda: HOST["ram_gb"])
+    monkeypatch.setattr(batch_jobs, "physical_cores", lambda: 8)
     budget, need = batch_jobs.ram_budget_gb(HOST), batch_jobs.file_ram_gb("auto", 26 * 60)
     assert 2 * need <= budget < 3 * need
     assert batch_jobs.file_ram_gb("auto_pure_linear", 7900) + need <= budget
-    assert batch_jobs.file_ram_gb("auto", 7900) > budget
+    whole = batch_jobs.OTHER_BASE_RAM_GB + batch_jobs.CATHAR_RAM_GB_PER_HOUR * 7900 / 3600
+    assert batch_jobs.file_ram_gb("auto", 7900) < whole * batch_jobs.RAM_MARGIN
+    assert batch_jobs.file_ram_gb("auto", 7900) <= budget
+
+
+def test_a_declip_that_fits_whole_is_charged_whole_and_one_that_chunks_at_the_chunked_need(monkeypatch):
+    """`file_ram_gb` and `concurrent_render_ram_gb` follow the render's own declip decision."""
+    monkeypatch.setattr(config, "CATHAR_DECLIP_CHUNKED", False)
+    monkeypatch.setattr(config, "TWO_PASS_ENABLE", True)
+    monkeypatch.setattr(config, "TWO_PASS_CONCURRENT_CATHAR", True)
+    monkeypatch.setattr(batch_jobs, "total_ram_gb", lambda: 64.0)
+    monkeypatch.setattr(batch_jobs, "physical_cores", lambda: 8)
+    assert batch_jobs.cathar_declip_ram_gb(1800) == pytest.approx(batch_jobs.CATHAR_RAM_GB_PER_HOUR / 2)
+    four = batch_jobs.cathar_declip_ram_gb(4 * 3600)
+    assert four == pytest.approx(cathar_declip_split.chunked_need_gb(4 * 3600, 2)) and four < 30
+    assert batch_jobs.concurrent_render_ram_gb("auto", 4 * 3600) == pytest.approx(batch_jobs.CATHAR_RENDER_BASE_GB + four)
 
 
 def test_ram_budget_keeps_a_tenth_and_at_least_4_gb():

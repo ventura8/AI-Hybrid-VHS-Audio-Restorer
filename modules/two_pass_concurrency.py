@@ -43,19 +43,20 @@ class Worker:
         self.owner = ("two-pass-cathar", next(_OWNERS))
 
     def submit(self, key, label, task, need_gb=0.0):
-        """Queues `task()` under `key`, its log lines prefixed with `label`; it first waits until `need_gb` fits beside
-        the neural stage's reservation (`ram_reservations.reserved`), then starts only while `need_gb` of RAM is
-        available, else it is left to the main thread (`DEFERRED`)."""
+        """Queues `task()` under `key`, its log lines prefixed with `label`; it is left to the main thread (`DEFERRED`)
+        when `need_gb` of RAM is not available, checked first so it never waits out the neural stage for nothing; else
+        it waits until `need_gb` fits beside the neural stage's reservation (`ram_reservations.reserved`) and starts."""
         self._futures[key] = self._executor.submit(self._run, label, task, need_gb)
 
     def _run(self, label, task, need_gb):
         from . import ram_reservations
 
-        with owned_by(self.owner), log_prefix(label), ram_reservations.reserved("the concurrent cathar render", need_gb):
+        with owned_by(self.owner), log_prefix(label):
             if not ram_fits(need_gb):
                 log_msg(f"    [Two-pass] {need_gb:.1f} GB of RAM is not free: this cathar render waits for the main thread.")
                 return DEFERRED
-            return task()
+            with ram_reservations.reserved("the concurrent cathar render", need_gb):
+                return task()
 
     def take(self, key):
         """The future queued under `key` (removed), or None."""
@@ -142,36 +143,19 @@ STEREO = 2
 
 
 def cathar_render_need_gb(seconds, total_gb):
-    """A stereo cathar group render's peak, its declip's: the whole-file need (`CATHAR_RAM_GB_PER_HOUR`, 45 GB per
-    hour) unless declip runs in time chunks (`cathar_declip_chunked`, or `cathar_declip_split.needs_chunks` because
-    the whole file would not fit `total_gb`); then the chunk-bounded need (`chunked_declip_need_gb`). Over the
-    render's 1 GB base."""
+    """A stereo cathar group render's peak, its declip's, over the render's 1 GB base: the need of the path the render
+    itself takes (`cathar_declip_split.declip_need_gb`, the same `declips_in_chunks` decision), the whole file at 45
+    GB per hour or the chunk-bounded need."""
     from . import batch_jobs, cathar_declip_split
 
-    seconds = max(seconds or 0.0, 0.0)
-    whole = cathar_declip_split.whole_need_gb(seconds, 1.0, STEREO)
-    if _declips_in_chunks(whole, total_gb):
-        whole = min(whole, chunked_declip_need_gb(seconds))
-    return batch_jobs.CATHAR_RENDER_BASE_GB + whole
-
-
-def _declips_in_chunks(whole_gb, total_gb):
-    """Whether cathar's declip will chunk: switched on, or the whole-file need over the machine (`needs_chunks`)."""
-    if getattr(cfg, "CATHAR_DECLIP_CHUNKED", False):
-        return True
-    return total_gb is not None and whole_gb > total_gb
+    return batch_jobs.CATHAR_RENDER_BASE_GB + cathar_declip_split.declip_need_gb(seconds, STEREO, total_gb)
 
 
 def chunked_declip_need_gb(seconds):
-    """The chunked declip's RAM: one mono part per physical core at once (`cathar_declip_split.worker_count`), each of
-    one chunk's length (`cathar_declip_chunk_minutes`), two channels' parts in all."""
-    from . import batch_jobs, cathar_declip_split
+    """The stereo chunked declip's RAM (`cathar_declip_split.chunked_need_gb`)."""
+    from . import cathar_declip_split
 
-    chunk = min(seconds, float(getattr(cfg, "CATHAR_DECLIP_CHUNK_MINUTES", 5.0)) * 60.0)
-    if chunk <= 0:
-        return 0.0
-    parts = STEREO * int(-(-seconds // chunk))
-    return min(parts, batch_jobs.physical_cores()) * cathar_declip_split.part_need_gb(chunk, 1.0)
+    return cathar_declip_split.chunked_need_gb(seconds, STEREO)
 
 
 def render_key(folder, engine):
