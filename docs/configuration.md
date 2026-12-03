@@ -1924,6 +1924,15 @@ listening session decides otherwise:
   A declip that runs out of memory raises
   `memory_guard.UnrecoverableOutOfMemory`, which `reraise_unrecoverable` passes
   on in every run, so a solo run fails the file rather than shipping it undeclipped.
+  A tape clipped throughout may hold few or no safe cuts, so one part can be a
+  whole channel (about 90 GB on a 4 h tape). Once the cuts are planned the stage
+  reserves its running parts at the longest planned span
+  (`cathar_declip_split.longest_span_s`, `ram_reservations.topped_up`), and a
+  part past the commit limit (RAM plus page file, read by
+  `batch_free_memory.commit_limit_gb`) fails the file at once with
+  `UnrecoverableOutOfMemory`, naming the span, instead of paging. The batch and
+  two-pass models take the planned span where known (`longest_s`) and assume
+  one chunk before the plan.
 - `cathar_dehum_freq` (`scanner`, or `0`): `scanner` gives `dehum --freq`
   the scanner's mains family (`notch_hz` 50 or 100 gives 50, 60 or 120
   gives 60; `notch_freq` when the strategy carries no reading) and runs no

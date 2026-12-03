@@ -100,12 +100,14 @@ def _report(failures):
 
 
 def ram_fits(need_gb):
-    """Whether `need_gb` of RAM is available now (always, for no need)."""
+    """Whether `need_gb` of RAM is available now and fits the commit headroom (`ram_reservations.headroom_gb`: on
+    Windows the commit limit less committed), always for no need; a reading the system cannot give does not refuse."""
     if need_gb <= 0:
         return True
-    import psutil
+    from . import ram_reservations
 
-    return psutil.virtual_memory().available / 2**30 >= need_gb
+    available, commit = ram_reservations.headroom_gb()
+    return all(reading is None or reading >= need_gb for reading in (available, commit))
 
 
 @contextmanager

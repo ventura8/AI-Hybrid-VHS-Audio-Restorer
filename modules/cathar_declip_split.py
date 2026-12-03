@@ -34,7 +34,7 @@ from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 import numpy as np
 import soundfile as sf
 
-from . import batch_jobs, cathar_declip_chunks
+from . import batch_free_memory, batch_jobs, cathar_declip_chunks, memory_guard, ram_reservations
 from .batch_jobs import physical_cores, total_ram_gb
 from .process_owner import current, owned_by
 from .process_watchdog import kill_process_tree
@@ -105,8 +105,6 @@ def whole_file_reserved(runner, input_wav):
 
     @functools.wraps(runner)
     def run(*args, **kwargs):
-        from . import ram_reservations
-
         with ram_reservations.topped_up("the whole-file declip", need):
             return runner(*args, **kwargs)
 
@@ -213,16 +211,40 @@ def _plan(input_wav, chunk_s, threshold):
     return cathar_declip_chunks.bounds(cuts, frames), rate, channel_count(input_wav)
 
 
+def longest_span_s(spans, rate):
+    """The longest planned span in seconds: a tape clipped throughout may have no safe cut, so one part is a whole
+    channel, however short the configured chunk."""
+    return max(end - start for start, end in spans) / rate
+
+
+def refuse_past_commit(part_gb, span_s):
+    """Raises `memory_guard.UnrecoverableOutOfMemory` when one part of `part_gb` cannot fit the commit limit (RAM plus
+    page file, read by `batch_free_memory.commit_limit_gb`): it would page to death and fail anyway, so the file
+    fails now, naming why, instead of skipping its declip."""
+    limit = batch_free_memory.commit_limit_gb()
+    if limit is not None and part_gb > limit:
+        raise memory_guard.UnrecoverableOutOfMemory(
+            f"{memory_guard.UNRECOVERABLE_MARKER} cathar declip: one part of {span_s / 60:.0f} min needs about "
+            f"{part_gb:.0f} GB, over this machine's {limit:.0f} GB commit limit (RAM plus page file); the tape is "
+            "clipped too densely for a safe time cut."
+        )
+
+
 def declip_channels(cmd_args, input_wav, tmp_wav, total_duration=None, chunk_s=0.0, threshold=1.0):
     """Declips every channel (and, with `chunk_s` > 0, every safe chunk of it) of `input_wav` concurrently and
-    writes the merged result to `tmp_wav`; `threshold` is the declip's own, which the cuts keep clear of."""
+    writes the merged result to `tmp_wav`; `threshold` is the declip's own, which the cuts keep clear of. The parts
+    running at once reserve their need at the longest planned span (`ram_reservations.topped_up`), and a part that
+    cannot fit the commit limit fails the stage before anything is split (`refuse_past_commit`)."""
     spans, rate, channels = _plan(input_wav, chunk_s, threshold)
+    span_s = longest_span_s(spans, rate)
+    part_gb = part_need_gb(span_s, 1.0)
+    refuse_past_commit(part_gb, span_s)
     pairs = part_pairs(tmp_wav, channels, len(spans))
     try:
         _split(input_wav, spans, pairs)
-        longest = max(end - start for start, end in spans)
-        workers = worker_count(len(pairs), part_need_gb(longest, rate), whole_need_gb(spans[-1][1], rate, channels))
-        _run_parts(cmd_args, pairs, workers, total_duration)
+        workers = worker_count(len(pairs), part_gb, whole_need_gb(spans[-1][1], rate, channels))
+        with ram_reservations.topped_up("the chunked declip", workers * part_gb):
+            _run_parts(cmd_args, pairs, workers, total_duration)
         _merge([out for _part_in, out in pairs], channels, rate, tmp_wav)
     finally:
         _remove([path for pair in pairs for path in pair])

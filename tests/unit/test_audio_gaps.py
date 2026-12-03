@@ -152,7 +152,7 @@ def test_a_probe_timeout_warns():
         patch.object(audio_gaps, "log_msg") as log,
     ):
         assert audio_gaps.default_audio_stream("x.mkv") is None
-    assert "failed" in log.call_args.args[0]
+    assert "timed out after 600 s" in log.call_args.args[0]
 
 
 def test_default_audio_stream_follows_ffmpeg_automatic_pick():

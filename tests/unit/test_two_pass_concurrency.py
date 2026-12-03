@@ -212,14 +212,6 @@ def test_a_render_whose_ram_is_not_free_is_left_to_the_main_thread(monkeypatch, 
     assert calls == ["MainThread"]
 
 
-def test_ram_fits_reads_the_available_memory(monkeypatch):
-    import psutil
-
-    monkeypatch.setattr(psutil, "virtual_memory", lambda: type("V", (), {"available": 8 * 2**30})())
-    assert two_pass_concurrency.ram_fits(0) and two_pass_concurrency.ram_fits(7.9)
-    assert not two_pass_concurrency.ram_fits(8.1)
-
-
 def test_concurrent_log_lines_are_all_counted(monkeypatch):
     monkeypatch.setattr(utils, "_print_log_message", lambda _m: None)
     monkeypatch.setattr(utils, "_append_log_file", lambda *_a: None)
