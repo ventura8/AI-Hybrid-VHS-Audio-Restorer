@@ -85,12 +85,12 @@ def test_score_round_launches_at_most_parallel_scorers_at_once(tmp_path):
 
     launched, alive = [], []
 
-    def fake_launch(slug, tape, cids, out_dir, families, gates, language, stage=""):
+    def fake_launch(slug, *_args, **_kwargs):
         launched.append(slug)
         alive.append(slug)
         return None, None
 
-    def fake_harvest(slug, cids, log, proc, out_dir, stage=""):
+    def fake_harvest(slug, cids, _log, _proc, out_dir, _stage=""):
         alive.remove(slug)
         for cid in cids:
             scoring._score_path(out_dir, cid, slug).parent.mkdir(parents=True, exist_ok=True)

@@ -10,9 +10,9 @@ import soundfile as sf
 from modules import processing, two_pass
 from modules import two_pass_cluster as tpc
 from modules import two_pass_presets as presets
-from modules.ear import judge
 from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _scene, _wav
+from tests.unit.two_pass_fakes import install_fakes
 
 SECONDS = 30
 # Each candidate's render is the group source scaled by its own factor, so every level gain is known.
@@ -28,28 +28,6 @@ SWITCHES = {
 }
 
 
-def _scaled(source, out, scale):
-    data, rate = sf.read(str(source))
-    return _wav(out, data * scale, rate)
-
-
-def _fake_render(source, folder, engine, strategy, duration=None):
-    del strategy, duration
-    Path(folder).mkdir(parents=True, exist_ok=True)
-    return _scaled(source, Path(folder) / f"{engine}.wav", SCALE[engine])
-
-
-def _fake_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=None):
-    del engine, strategy, overlay_path, stage_cache
-    name = Path(preset_dir).name.removeprefix("preset_")
-    return _scaled(source, Path(preset_dir) / f"{name}.wav", SCALE[name])
-
-
-def _verdict(_source, render):
-    value = DISTANCE[Path(render).stem]
-    return judge.Verdict({"hiss_prog_excess_db.output.median": value}, [], value, 0.1)
-
-
 @pytest.fixture(name="tape")
 def _tape(tmp_path, monkeypatch):
     """A 30 s tape: one 20 s speech scene (cluster 0) and two 5 s scenes of cluster 1 (speech, then music)."""
@@ -57,10 +35,7 @@ def _tape(tmp_path, monkeypatch):
     scenes = [_scene(0, 20 * RATE, 0), _scene(20 * RATE, 25 * RATE, 1), _scene(25 * RATE, SECONDS * RATE, 1, "music")]
     monkeypatch.setattr(two_pass, "_segmentation", lambda *_a: Segmentation(RATE, scenes, []))
     monkeypatch.setattr(two_pass, "_scan", lambda _source, engine: {"mode": "auto_pure_linear", "sync_method": "shift"})
-    monkeypatch.setattr(two_pass, "render", _fake_render)
-    monkeypatch.setattr(two_pass, "_engine_available", lambda engine: True)
-    monkeypatch.setattr(presets, "run_child", _fake_child)
-    monkeypatch.setattr(judge, "judge", _verdict)
+    install_fakes(monkeypatch, SCALE, DISTANCE)
     return original
 
 

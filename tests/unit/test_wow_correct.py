@@ -63,7 +63,7 @@ def test_wow_and_flutter_are_reduced_tenfold():
     assert after * 10.0 <= before
 
 
-def test_a_steady_whine_under_a_drifting_programme_is_refused(caplog):
+def test_a_steady_whine_under_a_drifting_programme_is_refused():
     mono = _tape(steady_whine=True)
     track = wow_correct.track_whine(mono, RATE)
     assert track is not None

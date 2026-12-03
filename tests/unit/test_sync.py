@@ -62,7 +62,7 @@ def test_align_stems_mono_to_stereo(tmp_path):
 
 
 @patch("modules.sync.sf.read")
-def test_align_stems_empty_audio(mock_read, tmp_path):
+def test_align_stems_empty_audio(mock_read):
     """Empty audio skips the sync and copies the track unaligned."""
     mock_read.return_value = (np.zeros((0, 2)), 44100)
     with patch("modules.sync.stream_shift.shift_file", return_value=True) as mock_copy:

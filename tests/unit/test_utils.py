@@ -401,9 +401,9 @@ def test_len_active():
     modules.utils._active_processes.clear()
 
 
-@patch("modules.utils.draw_progress_bar")
+@patch("modules.utils.draw_progress_bar", MagicMock())
 @patch("modules.utils.subprocess.Popen")
-def test_run_command_with_progress_adds_to_active(mock_popen, mock_bar):
+def test_run_command_with_progress_adds_to_active(mock_popen):
     """Verify process is added to _active_processes during execution."""
     mock_proc = MagicMock()
     mock_proc.returncode = 0
@@ -522,8 +522,8 @@ def test_adjust_layout_extreme_truncate():
     assert len(label) < 20
 
 
-@patch("modules.utils.is_valid_audio", return_value=False)
-def test_save_atomic_fail_cleanup(mock_valid, tmp_path, mock_utils_sf):
+@patch("modules.utils.is_valid_audio", MagicMock(return_value=False))
+def test_save_atomic_fail_cleanup(tmp_path, mock_utils_sf):
     """Test atomic save cleans up invalid temp file."""
     f = tmp_path / "test.wav"
     f.with_suffix(".tmp.wav").write_text("temp")
@@ -596,7 +596,7 @@ def test_log_msg_debug_level(tmp_path, capsys, monkeypatch):
     assert "debug message" not in captured.out
 
 
-def test_log_msg_with_error_flag(tmp_path, capsys, monkeypatch):
+def test_log_msg_with_error_flag(tmp_path, monkeypatch):
     """Test log_msg with is_error=True."""
     log_file = tmp_path / "test.log"
     monkeypatch.setattr("modules.utils.LOG_FILE", str(log_file))
@@ -658,8 +658,9 @@ def test_check_dependencies_all_present(mock_run):
         assert call.kwargs["timeout"] == 10
 
 
+@pytest.mark.usefixtures("mock_utils_sf")
 @patch("modules.utils.is_valid_audio")
-def test_save_atomic_invalid_output(mock_valid, tmp_path, mock_utils_sf):
+def test_save_atomic_invalid_output(mock_valid, tmp_path):
     """Test save_atomic_file when output validation fails."""
     mock_valid.return_value = False
 
@@ -721,9 +722,9 @@ def test_draw_bar_line_truncates_when_terminal_small(mock_stdout):
 
 
 @patch("modules.utils._draw_bar_line")
-@patch("modules.utils._get_terminal_columns", return_value=80)
-@patch("modules.utils.time.time", side_effect=[1.0, 2.0])
-def test_draw_progress_bar_min_width(mock_time, mock_cols, mock_draw, monkeypatch):
+@patch("modules.utils._get_terminal_columns", MagicMock(return_value=80))
+@patch("modules.utils.time.time", MagicMock(side_effect=[1.0, 2.0]))
+def test_draw_progress_bar_min_width(mock_draw, monkeypatch):
     """Test draw_progress_bar enforces minimum width of 2."""
     monkeypatch.setattr(modules.utils, "_last_bar_time", 0)
     monkeypatch.setattr(modules.utils, "_last_bar_pc", -1.0)
@@ -740,9 +741,9 @@ def test_draw_progress_bar_min_width(mock_time, mock_cols, mock_draw, monkeypatc
     assert called_filled == 2
 
 
-@patch("modules.utils.log_msg")
+@patch("modules.utils.log_msg", MagicMock())
 @patch("modules.utils.subprocess.Popen")
-def test_run_command_with_progress_copies_explicit_env(mock_popen, mock_log):
+def test_run_command_with_progress_copies_explicit_env(mock_popen):
     """run_command_with_progress should merge the provided environment."""
     mock_proc = MagicMock()
     mock_proc.returncode = 1
@@ -803,13 +804,13 @@ def test_attempt_cpu_run_with_retry_no_plain_print_when_duration(mock_print, moc
 
 
 @patch("modules.utils.log_msg")
-@patch("modules.utils.is_valid_audio", return_value=True)
-def test_save_audio_atomic_replaces_existing_file(mock_valid, mock_log, tmp_path, mock_utils_sf):
+@patch("modules.utils.is_valid_audio", MagicMock(return_value=True))
+def test_save_audio_atomic_replaces_existing_file(mock_log, tmp_path, mock_utils_sf):
     """Test atomic save removes existing destination before rename."""
     dst = tmp_path / "out.wav"
     dst.write_bytes(b"old")
 
-    def _write_side_effect(path, data, sample_rate, subtype="FLOAT"):
+    def _write_side_effect(path, *_args, **_kwargs):
         Path(path).write_bytes(b"new")
 
     mock_utils_sf.write.side_effect = _write_side_effect

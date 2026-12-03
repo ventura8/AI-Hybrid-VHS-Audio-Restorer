@@ -13,7 +13,7 @@ from tests.unit.wav_bytes import stable_bytes
 
 
 def _fake_cathar(seen):
-    def run(cmd, description=None, total_duration=None):
+    def run(cmd, **_kwargs):
         seen.append((cmd, threading.get_ident()))
         source, target = cmd[-4], cmd[-2]
         shutil.copyfile(source, target)
@@ -75,7 +75,7 @@ def test_each_channels_command_carries_the_callers_owner(tmp_path):
     source, _audio = _stereo(tmp_path)
     owners = []
 
-    def run(cmd, description=None, total_duration=None):
+    def run(cmd, **_kwargs):
         owners.append(process_owner.current())
         shutil.copyfile(cmd[-4], cmd[-2])
 
@@ -125,7 +125,7 @@ def test_a_failed_channel_kills_its_siblings_command(tmp_path, monkeypatch):
     sibling = type("Process", (), {"pid": 4242, "args": []})()
     monkeypatch.setattr(cathar_declip_split, "KILL_POLL_S", 0.01)
 
-    def run(cmd, description=None, total_duration=None):
+    def run(cmd, **_kwargs):
         if cmd[-4].endswith("in0_0.wav"):
             started.wait(5)
             raise RuntimeError("left failed")
@@ -161,7 +161,7 @@ def test_chunks_of_every_channel_run_under_the_callers_owner_and_concatenate_to_
     source, audio = _long(tmp_path, channels=channels)
     tmp_wav, owners, seen = tmp_path / "declipped_long.tmp.wav", [], []
 
-    def run(cmd, description=None, total_duration=None):
+    def run(cmd, **_kwargs):
         owners.append(process_owner.current())
         seen.append((cmd[-4].rsplit(".", 2)[-2], sf.info(cmd[-4]).frames))
         shutil.copyfile(cmd[-4], cmd[-2])
@@ -208,7 +208,7 @@ def test_a_failed_part_cancels_the_parts_not_started(tmp_path, monkeypatch):
     monkeypatch.setattr(cathar_declip_split, "worker_count", lambda *_args: 1)
     monkeypatch.setattr(cathar_declip_split, "running_processes", lambda: [])
 
-    def run(cmd, description=None, total_duration=None):
+    def run(cmd, **_kwargs):
         started.append(cmd[-4])
         raise RuntimeError("first failed")
 

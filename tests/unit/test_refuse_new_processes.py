@@ -70,7 +70,8 @@ def test_the_cleanup_stops_its_processes_when_logging_fails(registry):
     assert not utils._active_processes
 
 
-def test_a_command_is_tagged_with_its_owner_and_a_stopped_owner_starts_none(registry, monkeypatch):
+@pytest.mark.usefixtures("registry")
+def test_a_command_is_tagged_with_its_owner_and_a_stopped_owner_starts_none(monkeypatch):
     monkeypatch.setattr(process_owner, "STOPPED", set())
     process = MagicMock()
     with patch("modules.utils.subprocess.Popen", return_value=process):

@@ -33,7 +33,7 @@ def test_music_material_is_the_persistence_floor_alone():
 def _run(tmp_path, floor_db, separator=None, suppressor=None):
     calls = {}
 
-    def denoise_step(in_wav, out_dir, total_duration=None):
+    def denoise_step(in_wav, out_dir, **_kwargs):
         calls["vocals"] = (in_wav, out_dir)
         return out_dir / "restored_vocals.wav"
 
@@ -101,7 +101,7 @@ def test_the_mode_takes_the_stem_path_only_when_wanted(tmp_path):
 
 
 def test_a_failing_separator_hands_back_to_the_single_track_path(tmp_path):
-    def broken(*args, **kwargs):
+    def broken(*_args, **_kwargs):
         raise Exception("no GPU")
 
     delivered, calls, _cleanup, _suppress, mix = _run(tmp_path, -10.0, separator=broken)

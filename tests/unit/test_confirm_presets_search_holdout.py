@@ -68,7 +68,7 @@ def test_scenes_main_strips_crlf_and_recounts_errors(tmp_path, capsys):
     out.write_text(json.dumps({"one": 1, "two": "error exit -22"}), encoding="utf-8")
     seen = []
 
-    def counter(video, cache):
+    def counter(video, _cache):
         seen.append(video)
         return 3
 

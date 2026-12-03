@@ -329,7 +329,7 @@ def test_the_chunk_step_raises_when_only_residuals_came_back(tmp_path):
     out_dir = tmp_path / "out_0000"
 
     class _ResidualOnly(_FakeMdxc):
-        def separate(self, path):
+        def separate(self, _path):
             _wav(out_dir / f"chunk_0000_(other)_{MODEL_STEM}.wav", 3)
 
     build, load = _separators(_ResidualOnly, [])

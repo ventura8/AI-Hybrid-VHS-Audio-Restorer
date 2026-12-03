@@ -28,8 +28,8 @@ def test_config_paths_prioritize_launch_directory(monkeypatch, tmp_path):
     assert bundled_config == tmp_path / "bundle" / "config.yaml"
 
 
-@patch("modules.config.Path.exists", return_value=True)
-def test_load_config_fail(mock_exists):
+@patch("modules.config.Path.exists", new=MagicMock(return_value=True))
+def test_load_config_fail():
     """Test config loading failure handling."""
     mock_yaml = MagicMock()
     mock_yaml.safe_load.side_effect = Exception("YAML parse error")
@@ -58,8 +58,8 @@ def test_load_config_fail(mock_exists):
         "arnndn_speech",
     ],
 )
-@patch("modules.config.Path.exists", return_value=True)
-def test_load_config_normalizes_valid_process_mode(mock_exists, valid_mode):
+@patch("modules.config.Path.exists", new=MagicMock(return_value=True))
+def test_load_config_normalizes_valid_process_mode(valid_mode):
     mock_yaml = MagicMock()
     mock_yaml.safe_load.return_value = {"process_mode": valid_mode}
     with patch.object(modules.config, "yaml", mock_yaml), patch("builtins.open", MagicMock()):
@@ -67,8 +67,8 @@ def test_load_config_normalizes_valid_process_mode(mock_exists, valid_mode):
         assert conf["process_mode"] == valid_mode
 
 
-@patch("modules.config.Path.exists", return_value=True)
-def test_load_config_fallback_process_mode(mock_exists):
+@patch("modules.config.Path.exists", new=MagicMock(return_value=True))
+def test_load_config_fallback_process_mode():
     mock_yaml = MagicMock()
     mock_yaml.safe_load.return_value = {"process_mode": "INVALID_MODE"}
     with patch.object(modules.config, "yaml", mock_yaml), patch("builtins.open", MagicMock()):
@@ -90,8 +90,8 @@ def test_normalize_process_mode_warns_for_unknown_string(mock_print):
     mock_print.assert_called_once()
 
 
-@patch("modules.config.Path.exists", return_value=True)
-def test_load_config_defaults_when_pyyaml_missing_and_config_exists(mock_exists):
+@patch("modules.config.Path.exists", new=MagicMock(return_value=True))
+def test_load_config_defaults_when_pyyaml_missing_and_config_exists():
     expected_defaults = {
         "process_mode": "auto",
         "afftdn_nr": 10.0,
@@ -110,8 +110,8 @@ def test_load_config_defaults_when_pyyaml_missing_and_config_exists(mock_exists)
         assert all(conf[k] == v for k, v in expected_defaults.items())
 
 
-@patch("modules.config.Path.exists", return_value=True)
-def test_load_config_non_mapping_yaml(mock_exists):
+@patch("modules.config.Path.exists", new=MagicMock(return_value=True))
+def test_load_config_non_mapping_yaml():
     mock_yaml = MagicMock()
     mock_yaml.safe_load.return_value = ["item1", "item2"]
     with patch.object(modules.config, "yaml", mock_yaml), patch("builtins.open", MagicMock()):
@@ -146,8 +146,8 @@ def test_normalize_mix_volume_invalid_and_malicious(mock_print, bad_value):
     mock_print.assert_called_once()
 
 
-@patch("modules.config.Path.exists", return_value=True)
-def test_load_config_sanitizes_mix_volumes(mock_exists):
+@patch("modules.config.Path.exists", new=MagicMock(return_value=True))
+def test_load_config_sanitizes_mix_volumes():
     mock_yaml = MagicMock()
     mock_yaml.safe_load.return_value = {
         "vocal_mix_volume": "1.0;ametadata=mode=print:file=wiped",
@@ -212,8 +212,8 @@ def test_coerce_bool_falls_back_for_unparseable(mock_print):
     mock_print.assert_called_once()
 
 
-@patch("modules.config.Path.exists", return_value=True)
-def test_load_config_normalizes_typed_fields(mock_exists):
+@patch("modules.config.Path.exists", new=MagicMock(return_value=True))
+def test_load_config_normalizes_typed_fields():
     mock_yaml = MagicMock()
     mock_yaml.safe_load.return_value = {
         "afftdn_nr": None,
@@ -230,8 +230,8 @@ def test_load_config_normalizes_typed_fields(mock_exists):
 
 
 @pytest.mark.parametrize("extensions", [".mp4", 123, None])
-@patch("modules.config.Path.exists", return_value=True)
-def test_load_config_rejects_scalar_extensions(mock_exists, extensions):
+@patch("modules.config.Path.exists", new=MagicMock(return_value=True))
+def test_load_config_rejects_scalar_extensions(extensions):
     """Scalar extension values must not be converted into character sets."""
     mock_yaml = MagicMock()
     mock_yaml.safe_load.return_value = {"extensions": extensions}

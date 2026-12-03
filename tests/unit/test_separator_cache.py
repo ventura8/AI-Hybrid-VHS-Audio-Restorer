@@ -66,7 +66,8 @@ def test_the_threshold_is_set_per_call_and_the_key_holds_at_most_two(fake, monke
     assert processing._loaded_separator(tmp_path / "c", "m.ckpt") is not whole
 
 
-def test_a_separation_that_raises_drops_the_separator(fake, monkeypatch, tmp_path):
+@pytest.mark.usefixtures("fake")
+def test_a_separation_that_raises_drops_the_separator(monkeypatch, tmp_path):
     monkeypatch.setattr(separator_cache.cfg, "SEPARATOR_CACHE_ENABLE", True)
     freed = []
     monkeypatch.setattr(separator_cache, "_free_device_memory", lambda: freed.append(1))

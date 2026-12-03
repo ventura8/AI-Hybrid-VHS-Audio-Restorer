@@ -25,7 +25,7 @@ def test_run_child_names_the_overlay_and_reads_its_result(tmp_path, monkeypatch)
     wav.write_bytes(b"x")
     seen = {}
 
-    def fake(cmd, env=None, description=None, timeout=None):
+    def fake(cmd, env=None, description=None, **_kwargs):
         seen.update(cmd=cmd, description=description, env=env)
         _record(tmp_path, wav)
 
@@ -95,7 +95,7 @@ def _presets_on(monkeypatch, tmp_path, fail=(), missing=()):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_PRESET_MIN_S", 0.0)
     monkeypatch.setattr(two_pass, "_engine_available", lambda engine: engine not in missing)
 
-    def fake_child(source, preset_dir, engine, strategy, overlay_path, stage_cache):
+    def fake_child(source, preset_dir, _engine, strategy, overlay_path, stage_cache):
         assert overlay_path == Path(preset_dir) / presets.OVERLAY_NAME and stage_cache.name == "stage_cache"
         name = Path(preset_dir).name.removeprefix("preset_")
         if name in fail:

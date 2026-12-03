@@ -117,7 +117,7 @@ def test_negligible_azimuth_skew_is_left_alone(quiet_wav):
         assert physical_repair._stage_plan(quiet_wav, strategy)["azimuth"] is False
 
 
-def test_a_malformed_strategy_does_not_decide_a_stage(quiet_wav):
+def test_a_malformed_strategy_does_not_decide_a_stage():
     """Strategy shapes vary across callers, so the gate reads defensively."""
     assert physical_repair._profile_value(None, "has_clicks", False) is False
     assert physical_repair._profile_value({"profile": {"has_clicks": "yes"}}, "has_clicks", False) is False

@@ -99,7 +99,7 @@ def test_write_table_saves_the_line_and_sets_the_config(tmp_path):
 def _fake_loop(monkeypatch, accepted):
     calls = {}
 
-    def settle(state, number, incumbent, everything, verdicts, accept):
+    def settle(state, number, _incumbent, everything, verdicts, accept):
         calls["settle"] = (number, sorted(everything), accept)
         state["rounds"].append({"round": number, "verdicts": verdicts, "accepted": accepted})
         return accepted

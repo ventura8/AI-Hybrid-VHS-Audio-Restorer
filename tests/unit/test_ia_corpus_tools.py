@@ -52,7 +52,7 @@ def test_download_clip_copy_success(tmp_path):
     """Downloads clip via copy without needing fallback."""
     target = tmp_path / "out.mp4"
 
-    def fake_exec(cmd, **kwargs):
+    def fake_exec(cmd, **_kwargs):
         Path(cmd[-1]).touch()
         return True
 
@@ -69,7 +69,7 @@ def test_download_clip_fallback_transcode(tmp_path):
     target = tmp_path / "out.mp4"
     calls = 0
 
-    def fake_exec(cmd, **kwargs):
+    def fake_exec(cmd, **_kwargs):
         nonlocal calls
         calls += 1
         if calls == 1:
@@ -259,7 +259,7 @@ def test_benchmark_eval_single_clip_cleans_wavs(tmp_path):
 
     rest_vid = out_dir / "test_clip_Cathar_Cleaned.mp4"
 
-    def mock_extract(src, dst):
+    def mock_extract(_src, dst):
         dst.touch()
         return True
 

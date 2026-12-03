@@ -355,7 +355,7 @@ def test_denoise_one_chunk_writes_at_full_scale_and_returns_the_clean_stem(tmp_p
     out_dir = tmp_path / "out_0000"
     separator = MagicMock()
 
-    def separate(path):
+    def separate(_path):
         _wav(out_dir / "chunk_0000_(No Noise)_M.wav", 3)
 
     separator.separate.side_effect = separate

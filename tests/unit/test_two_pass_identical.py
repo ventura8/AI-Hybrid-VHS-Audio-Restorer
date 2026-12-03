@@ -84,7 +84,7 @@ def test_a_preset_equal_to_the_defaults_reuses_the_own_render(tmp_path, monkeypa
     assert "same render inputs as auto_pure_linear" in capsys.readouterr().out
 
 
-def test_render_key_reads_the_whole_resolved_config(tmp_path, monkeypatch):
+def test_render_key_reads_the_whole_resolved_config(tmp_path):
     source = tmp_path / "s.wav"
     source.write_bytes(b"abc")
     base = two_pass.render_key(APL, {}, {"mode": APL}, source)

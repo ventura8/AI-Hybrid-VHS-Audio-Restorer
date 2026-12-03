@@ -118,7 +118,7 @@ def test_search_keys_leave_the_render_digest_alone(monkeypatch):
 def _fill_child():
     """A child that names its render by the overlay's fill (`fill_<dB>`), for the judge that reads by stem."""
 
-    def child(source, preset_dir, engine, strategy, overlay_path, stage_cache):
+    def child(source, preset_dir, _engine, _strategy, overlay_path, _stage_cache):
         fill = yaml.safe_load(Path(overlay_path).read_text(encoding="utf-8"))[FILL]
         out = Path(preset_dir) / f"fill_{fill:g}.wav"
         data, rate = sf.read(str(source))
@@ -182,7 +182,7 @@ def test_resume_reuses_a_stamped_step(tmp_path, monkeypatch):
     group, source = _group(tmp_path)
     runs = []
 
-    def child(cmd, env=None, description=None, timeout=None):
+    def child(cmd, **_kwargs):
         runs.append(cmd)
         out = Path(cmd[4]) / "out.wav"
         sf.write(str(out), [0.0] * 400, 100, subtype="FLOAT")
@@ -221,7 +221,7 @@ def test_a_cathar_step_is_seeded_with_the_group_cli_steps_only(tmp_path, monkeyp
     sf.write(str(own / "polished.wav"), [0.0] * 10, 100)
     seen = {}
 
-    def child(source_path, preset_dir, engine, strategy, overlay_path, stage_cache):
+    def child(source_path, preset_dir, _engine, _strategy, overlay_path, stage_cache):
         seen.update(files=sorted(p.name for p in (Path(preset_dir) / "cathar").iterdir()), cache=stage_cache)
         seen["alpha"] = yaml.safe_load(Path(overlay_path).read_text(encoding="utf-8"))["cathar_alpha"]
         return source_path

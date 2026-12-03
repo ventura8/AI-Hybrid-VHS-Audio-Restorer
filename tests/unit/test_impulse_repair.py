@@ -164,7 +164,7 @@ def test_a_capture_the_host_cannot_hold_is_left_unrepaired(tmp_path, monkeypatch
     assert impulse_repair.depop(source, tmp_path / "out") is None
 
 
-def test_an_empty_file_yields_an_empty_repair(tmp_path):
+def test_an_empty_file_yields_an_empty_repair():
     """A zero-frame WAV is valid audio with nothing in it; the stage must not index into it."""
     assert impulse_repair._spans(np.zeros(0, dtype=bool)) == []
     repaired, count = impulse_repair.remove_pops(np.zeros(0, dtype=np.float32))

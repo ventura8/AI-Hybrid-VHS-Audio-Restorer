@@ -149,7 +149,7 @@ def test_scenes_main_counts_once_and_retries_errors(tmp_path, capsys):
     listing.write_text("a/one.mp4\na/two.mp4\n\na/bad.mp4", encoding="utf-8")
     seen = []
 
-    def counter(video, cache):
+    def counter(video, _cache):
         seen.append(video)
         if "bad" in video:
             raise RuntimeError("no audio")
@@ -163,7 +163,7 @@ def test_scenes_main_counts_once_and_retries_errors(tmp_path, capsys):
     assert seen.count("a/bad.mp4") == 2 and len(seen) == 4
 
 
-def test_main_dispatches_the_scenes_subcommand(tmp_path, monkeypatch):
+def test_main_dispatches_the_scenes_subcommand(monkeypatch):
     calls = []
     monkeypatch.setattr(driver, "scenes_main", lambda *a: calls.append(a))
     driver.main(["scenes", "o.json", "cache", "list.txt"])
