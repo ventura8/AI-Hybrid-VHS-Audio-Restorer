@@ -702,9 +702,15 @@ flutter at 10 Hz) the tone's drift fell from 0.224 % to 0.013 % RMS, 17x. The
 tracker's values (+-200 Hz, ~1.5 kHz, the 30 Hz loop, the 6 dB lock) are
 UNVERIFIABLE: a design proposal the fact-check found no source for, as is the
 advice against linear interpolation; they stand on the synthetic test alone.
-The warp runs at about 3 s per minute of mono audio on CPU. Memory is bounded
-by the scene's float32 mono mix (the tracker reads all of it: about 0.7 GB per
-hour at 48 kHz): the scene is copied, mixed and warped in blocks, each warp
+The warp runs at about 3 s per minute of mono audio on CPU. The scene's mono
+mix is never held whole (2026-12-03, `wow_correct.SceneMono`): the tracker
+reads it from the file in slices as it needs them, and the PLL turns its
+baseband into Python floats 65,536 samples at a time. What grows with the
+scene is only the decimated (about 1.5 kHz) tracker arrays. Measured with
+tracemalloc on a 48 kHz stereo scene, before: 439 MiB at 5 min and 604 MiB
+at 20 min, 11 MiB a minute (the float32 mono), about 3.0 GiB on a 4 h scene;
+after: 384 MiB at 5 and 20 min and 500 MiB at 60, under 3 MiB a minute,
+about 1.0 GiB on 4 h. The scene is copied, mixed and warped in blocks, each warp
 chunk reading its own context in float64, and the whine's spectrum is averaged
 block by block (`modules/wow_spectra.py`, scipy's Welch to 1e-9). The
 output is the same sample for sample. The PLL is recursive and non-linear, so
