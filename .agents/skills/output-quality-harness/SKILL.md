@@ -3424,3 +3424,30 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
   larger than the tape noise's 3 dB wobble and 15 s clips hold too few loud
   passages. A pump fixture needs a lift well over the wobble on a longer
   clip, or tape noise without it (`docs/configuration.md`, "Defect map").
+- Held fixes. A fix that changes a switch's output while that switch is
+  being screened is held until the verdict. If the switch fails, merge the
+  fix freely; if it passes, re-screen with the fix staged or ship without
+  it. A re-screen costs about 4.8 render-hours (18 renders of 16 min);
+  staging before the bundle avoids the bundle's 10-11 h. The plan template
+  is `HELD_FIXES_PLAN.md` in the campaign folder (`v151_v2_confirm`).
+- `stage_held_fixes.ps1` (campaign folder) stages them. It refuses while
+  `cathar.exe`, `restore_audio_hybrid` or `confirm_two_pass_presets` runs.
+  It builds `campaign-base-fixes` from `campaign-base`: a whole-file
+  checkout only where the fix's parent equals the base, otherwise a
+  per-file `git apply -3 --ignore-whitespace` (the base is CRLF, the
+  branches LF). It then moves `campaign-base`, runs
+  `checkout -f --detach` in the campaign worktree and checks that
+  `diff campaign-base` is empty. Old screen and `cand_*` folders are moved
+  aside, never deleted. `-DryRun` proves the patches apply on a temporary
+  index.
+- Swap the campaign code only between phases: every driver and render
+  process imports its modules at start.
+- The stage cache's key (`modules/stage_cache_key.py`) hashes the input
+  WAV's decoded samples and the source of every pre-cache module
+  (`event_repair`, `hum_subtract`, `physical_repair`, `apl_chain`
+  included), so a staged repair fix misses the cache and never replays
+  stale neural output; a fresh cache folder is optional. `drift` refuses
+  to store when code changes mid-process.
+- The gap probe's default decision was audited on all 2,123 confirmation
+  sources (299 night-run, 52 held-out, 1,395 realistic-v2, 376 joined,
+  1 IA): unchanged, and only `gutsy-subs` (held-out) has gaps.
