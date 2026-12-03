@@ -121,7 +121,12 @@ def _dropout(reference, levels, lo, hi, start, stop):
 
 
 def dropout_events(mono, rate, offset, core):
-    """The dropouts and mutes of a mono buffer that start inside `core`, their depth in dB."""
+    """The dropouts and mutes of a mono buffer that start inside `core`, their depth in dB.
+
+    Every statistic is the buffer's own, not the whole file's: the median the levels are taken about, the quiet level a
+    mute is read against (`_tape_floor`) and the local floor are read over this window (its core and context), so the
+    same samples can read differently in another window.
+    """
     frame = max(1, int(DROPOUT_FRAME_S * rate))
     data, offset = _aligned(mono, rate, offset)
     levels = frame_levels_db(data, frame)

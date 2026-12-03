@@ -126,7 +126,8 @@ def write_denoised(input_wav, output_wav, denoise):
     info = sf.info(str(input_wav))
     rate, frames = int(info.samplerate), int(info.frames)
     out = np.zeros((frames, info.channels), dtype=np.float32)
-    for channel in range(info.channels):
+    # A zero-length input has nothing to denoise (the resampler refuses an empty signal): it is written back empty.
+    for channel in range(info.channels if frames else 0):
         at_model = _resample(read_channel(input_wav, channel), rate, MODEL_RATE).astype(np.float32)
         restored = _resample(denoise(at_model), MODEL_RATE, rate)[:frames]
         del at_model

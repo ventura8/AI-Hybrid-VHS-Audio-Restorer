@@ -467,13 +467,19 @@ replaced groups once setting sets ship (`scripts/confirm_trips.py`), and the
 pairs where a step is the tape's own scene change, which the incumbent shows
 too (004's floor steps of 10-28 dB).
 
-Block and crossfade positions are rounded
-from the render rate, so a 48 kHz render of a 44.1 kHz tape stitches without
-drift. A render at another rate is resampled block by block on the whole
-render's grid, each block read with a margin and trimmed, so the blocks equal
-one resample of the whole render and no filter transient clicks at a block
-boundary or seam. Each group folder and the incumbent's carry a fingerprint
-of their inputs and of every configuration value (`cfg.CONFIG`), so a resume
+Every block and crossfade boundary is one number on the output grid,
+`round(tape_sample * k)` (`modules/two_pass_grid.py`), whatever piece a scene
+is read through: a span writes exactly the grid's count, both sides of a seam
+hold the same count and the track is `round(total * k)` samples long. Rounding
+each read on its own piece's shift had made the two sides of a seam and
+consecutive scenes differ by a sample, so a render at another rate came out a
+sample or more off the tape's length. At equal rates the grid is the identity
+and the stitch keeps its bytes. A render at another rate is resampled block by
+block on the whole render's grid, each block read with a margin and trimmed,
+so the blocks equal one resample of the whole render and no filter transient
+clicks at a block boundary or seam. Each group folder and the incumbent's
+carry a fingerprint of their inputs and of every configuration value
+(`cfg.CONFIG`), so a resume
 after a settings change renders again. The incumbent runs with the single
 pass's `total_duration` (the video's). Against the incumbent the judge's
 `max_move` guards trip as the grid's constraints do: past the bound where the
@@ -806,7 +812,11 @@ file's own timeline, in seconds (`two_pass.group_events`). The list rides in
 the group's strategy as `repair_events`. APL's physical repair
 (`modules/physical_repair.py`) then runs the stage of each kind the file-level
 plan did not already run, on the whole file, and keeps its output only inside
-the events' ranges, with a 5 ms raised-cosine crossfade at each edge. A click
+the events' ranges, with a 5 ms raised-cosine crossfade at each edge. The
+stage stays whole-file (neither decrackle nor inpaint is shown local on every
+tape), but the splice streams block by block and reads only the ranges from
+the stage's output (`physical_repair.splice_files`, the bytes the whole-file
+splice wrote). A click
 burst runs decrackle there even when the file reads click-free, and a dropout
 is inpainted there only. cathar is left as it is: its CLI runs every stage on
 the whole file, and its own declick, decrackle and inpaint already find the

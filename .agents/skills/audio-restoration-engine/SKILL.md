@@ -421,6 +421,13 @@ audio alignment, or FFmpeg multiplexing.
      jitter-floor check), and 6 dB lifted vaccin_end's hiss under the
      programme 0.73 past its 0.4 tie. The numbers are in
      `docs/configuration.md`.
+   - `depop` streams (2026-12-03; held whole, float64, a 4 h tape peaked
+     near 30 GB): decisions on 64-block windows with one block of margin on
+     the residual's own block grid, refills in order on a carried buffer.
+     Its file equals the whole-channel `remove_pops` path's bytes
+     (`tests/unit/test_impulse_stream.py`, the PEAK chunk's write time
+     aside); a write that fails part-way now skips the stage like a read
+     failure instead of raising.
    - Judge the ring guard in the notch's own band too. The 100-1000 Hz
      reading (332 lifted frames down to 3) hides what the broadband cap
      leaves: at 200-300 Hz against the notch's input, 127 of SOTI's quiet
@@ -1336,7 +1343,10 @@ audio alignment, or FFmpeg multiplexing.
   declip input at 370-430 s (19 clipped samples) `72bc535d...` both ways; tape
   016's at 90-150 s (383) `ac448963...` both ways; the same excerpt pushed into
   hard clipping at 0.99 (1238 samples over 0.95) `d1ed6e39...` both ways. Wall
-  time 46-72 s whole against 25-38 s per channel. Time chunks do not split:
+  time 46-72 s whole against 25-38 s per channel. The split and the merge
+  stream 2^20 frames at a time and write the bytes the whole-file read and
+  write did (`test_the_streamed_split_and_merge_write_the_whole_file_bytes`);
+  a channel that fails kills its sibling's process. Time chunks do not split:
   cutting the 60 s excerpt at 30-31 s, 10-20 s from any clipped sample, changed
   10-89 samples (up to 0.025) 20-25 s away from the cut, so SPADE's frames see
   the whole file; not shipped. With two-pass on (the default) a batch runs one

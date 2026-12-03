@@ -92,7 +92,11 @@ def _event(hiss, span, hop, rate, offset):
 
 
 def pump_events(mono, rate, offset, core):
-    """The pump events of a mono buffer (absolute sample `offset`) whose start falls inside `core`."""
+    """The pump events of a mono buffer (absolute sample `offset`) whose start falls inside `core`.
+
+    Each band's floor (`excess_db`) is read over this buffer, the window's core and context, not over the whole file:
+    the same samples can read differently in another window.
+    """
     if min(len(mono) / FFT_SIZE, rate / 2.0 / HISS_BAND_HZ[1]) <= 1.0:
         return []
     frames = band_levels_db(mono, rate)

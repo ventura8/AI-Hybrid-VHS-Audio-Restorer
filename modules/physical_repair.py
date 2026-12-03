@@ -52,7 +52,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import event_repair
+from . import event_repair, wav_blocks
 from .config import (
     APL_DEPOP_MIN_PROMINENCE_DB,
     APL_DEPOP_THRESHOLD,
@@ -303,20 +303,55 @@ def splice_ranges(base, repaired, ranges, rate):
     """`base` with `repaired`'s samples inside each range, crossfaded over `EVENT_FADE_S` at both edges.
 
     An edge clamped to the file's start or end has no base audio to fade from, so it takes the repair whole: an event at
-    the first or last sample is repaired fully there.
+    the first or last sample is repaired fully there. `base` and `repaired` must have the same channels.
     """
+    if np.shape(base)[1:] != np.shape(repaired)[1:]:
+        raise ValueError(f"splice: channel layouts differ ({np.shape(base)[1:]} and {np.shape(repaired)[1:]})")
     out = np.array(base, dtype=np.float32, copy=True)
-    length = min(len(base), len(repaired))
-    fade = max(int(EVENT_FADE_S * rate), 1)
-    for start_s, stop_s in ranges:
-        want_lo, want_hi = int(start_s * rate) - fade, int(np.ceil(stop_s * rate)) + fade
-        lo, hi = max(want_lo, 0), min(want_hi, length)
-        if hi <= lo:
-            continue
-        weight = _splice_weight(hi - lo, fade, (want_lo >= 0, want_hi <= length))
+    for lo, hi, weight in _splice_windows(ranges, rate, min(len(base), len(repaired))):
         weight = weight.reshape((-1,) + (1,) * (out.ndim - 1))
         out[slice(lo, hi)] = out[slice(lo, hi)] * (1.0 - weight) + repaired[slice(lo, hi)] * weight
     return out
+
+
+def _splice_windows(ranges, rate, length):
+    """Each range's `(lo, hi, weight)` in samples, its fades included and clamped to `length`; empty ranges left out."""
+    fade = max(int(EVENT_FADE_S * rate), 1)
+    windows = []
+    for start_s, stop_s in ranges:
+        want_lo, want_hi = int(start_s * rate) - fade, int(np.ceil(stop_s * rate)) + fade
+        lo, hi = max(want_lo, 0), min(want_hi, length)
+        if hi > lo:
+            windows.append((lo, hi, _splice_weight(hi - lo, fade, (want_lo >= 0, want_hi <= length))))
+    return windows
+
+
+def splice_files(base_wav, repaired_wav, ranges, target):
+    """`splice_ranges` from file to file, `wav_blocks.BLOCK` frames at a time: only the ranges are read from the repair.
+
+    Writes the bytes `sf.write(target, splice_ranges(base, repaired, ranges, rate), rate, subtype="FLOAT")` would, holding
+    one block of the base and one range of the repair, never a whole tape. The two files must share rate and channels.
+    """
+    with sf.SoundFile(str(base_wav)) as base, sf.SoundFile(str(repaired_wav)) as repaired:
+        if (base.samplerate, base.channels) != (repaired.samplerate, repaired.channels):
+            raise ValueError(f"splice: {repaired_wav} is not at {base_wav}'s rate and channel count")
+        windows = _splice_windows(ranges, base.samplerate, min(base.frames, repaired.frames))
+        with sf.SoundFile(str(target), "w", base.samplerate, base.channels, "FLOAT", format="WAV") as writer:
+            for first in range(0, base.frames, wav_blocks.BLOCK):
+                block = wav_blocks.read_rows(base, first, min(base.frames, first + wav_blocks.BLOCK))
+                writer.write(_spliced_block(block, first, repaired, windows))
+    return target
+
+
+def _spliced_block(block, first, repaired, windows):
+    """One base block from frame `first` with every window that reaches it spliced in, in the windows' order."""
+    last = first + len(block)
+    for lo, hi, weight in windows:
+        a, b = max(lo, first), min(hi, last)
+        if a < b:
+            part, rows = weight[slice(a - lo, b - lo)].reshape(-1, 1), slice(a - first, b - first)
+            block[rows] = block[rows] * (1.0 - part) + wav_blocks.read_rows(repaired, a, b) * part
+    return block
 
 
 def _splice_weight(count, fade, ramped):
@@ -334,14 +369,16 @@ def _splice_weight(count, fade, ramped):
 
 
 def _confined(step, name, current, output_dir, ranges, total_duration):
-    """Runs `step` on the whole file and keeps its output only inside `ranges`."""
+    """Runs `step` on the whole file and keeps its output only inside `ranges`.
+
+    The stage runs on the whole file because neither event stage is shown local for every tape: cathar's decrackle
+    matched the whole file's samples on chunks cut 0.25 s from an event on one excerpt (`cathar_spans`), and inpaint run
+    without a named span finds its own gaps. The splice streams (`splice_files`), so the step holds no copy of the tape.
+    """
     produced = _run_one(step, name, current, output_dir, total_duration)
     if produced == current:
         return current
-    base, rate = sf.read(str(current), dtype="float32", always_2d=True)
-    repaired, _ = sf.read(str(produced), dtype="float32", always_2d=True)
-    target = Path(output_dir) / f"events_{name}.wav"
-    sf.write(str(target), splice_ranges(base, repaired, ranges, rate), rate, subtype="FLOAT")
+    target = splice_files(current, produced, ranges, Path(output_dir) / f"events_{name}.wav")
     log_msg(f"    [Repair] {name} kept inside {len(ranges)} two-pass event range(s).")
     return target
 

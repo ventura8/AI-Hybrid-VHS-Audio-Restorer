@@ -33,6 +33,7 @@ keeps +4.35 of the +4.67 dB of repair inside the crackle fixtures' pops and refi
 spans a second per channel on SOTI and 1.38 on Vaccin (6.32 and 12.11 without it).
 """
 
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +45,7 @@ try:
 except ImportError:
     sf = None
 
+from . import wav_blocks
 from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
 from .stage_names import stage_output
@@ -74,6 +76,18 @@ ISOLATION_MAX_DENSITY = 0.01
 # the crackle fixtures kept +3.88 dB of repair against +4.35 at 5 ms, for 0.19 spans/s per
 # channel on SOTI against 0.50.
 PROMINENCE_WINDOW_SAMPLES = 220
+# `depop` streams (a four-hour tape's float64 residual, scale and copies peaked near 30 GB in memory). The decisions
+# are read on windows of `DECISION_CHUNK` core samples with `WINDOW_MARGIN` either side, on the residual's own block
+# grid, so every reading a span of the core needs (its merge, the isolation and prominence windows, the guard) is the
+# whole signal's. A span longer than the margin can read differently there, but it is far over `MAX_SPAN_SAMPLES` both
+# ways and never refilled. The refills then run in order on a buffer carried from one `REPAIR_CHUNK` to the next, which
+# holds `REPAIR_BEHIND` samples before a chunk (an earlier refill a later one's context reads) and `REPAIR_AHEAD`
+# after it (the context of a span starting at its end). The output is the whole-signal `remove_pops`'s, byte for byte.
+DECISION_CHUNK = 64 * BLOCK_SAMPLES
+WINDOW_MARGIN = BLOCK_SAMPLES
+REPAIR_CHUNK = DECISION_CHUNK
+REPAIR_BEHIND = CONTEXT_SAMPLES + AR_ORDER
+REPAIR_AHEAD = CONTEXT_SAMPLES + AR_ORDER + MAX_SPAN_SAMPLES + 2 * GUARD_SAMPLES
 
 
 def _ar_coefficients(samples, order):
@@ -87,24 +101,27 @@ def _ar_coefficients(samples, order):
     return np.concatenate(([1.0], tail))
 
 
-def _residual(samples):
+def _residual(samples, pad=0):
     """The prediction residual of a mono signal, block by block, and each sample's block scale.
 
     A block too short or too quiet to model keeps a zero residual and an infinite scale, so
-    nothing in it reads as an outlier.
+    nothing in it reads as an outlier. With `pad`, the first `pad` samples are the history
+    ahead of a window that starts on the block grid (`_window_decisions`): the blocks start
+    after them and the readings cover the rest, as the whole signal's blocks read there.
     """
-    residual = np.zeros(len(samples))
-    scale = np.full(len(samples), np.inf)
-    for start in range(0, len(samples), BLOCK_SAMPLES):
+    residual = np.zeros(len(samples) - pad)
+    scale = np.full(len(samples) - pad, np.inf)
+    for start in range(pad, len(samples), BLOCK_SAMPLES):
         stop = min(start + BLOCK_SAMPLES, len(samples))
         low = max(0, start - AR_ORDER)
         block = samples[low:stop].astype(np.float64)
         if len(block) < 4 * AR_ORDER or float(np.max(np.abs(block))) < 1e-6:
             continue
         skip = stop - low - (stop - start)
-        residual[start:stop] = scipy.signal.lfilter(_ar_coefficients(block, AR_ORDER), [1.0], block)[skip:]
-        block_residual = residual[start:stop]
-        scale[start:stop] = 1.4826 * float(np.median(np.abs(block_residual - np.median(block_residual)))) + 1e-9
+        cells = slice(start - pad, stop - pad)
+        residual[cells] = scipy.signal.lfilter(_ar_coefficients(block, AR_ORDER), [1.0], block)[skip:]
+        block_residual = residual[cells]
+        scale[cells] = 1.4826 * float(np.median(np.abs(block_residual - np.median(block_residual)))) + 1e-9
     return residual, scale
 
 
@@ -199,23 +216,25 @@ def remove_pops(samples, threshold=DEFAULT_THRESHOLD, min_prominence_db=0.0):
     residual, scale = _residual(repaired)
     mask = np.abs(residual) > threshold * scale
     count = 0
-    for start, stop in _merged(_spans(mask), MERGE_SAMPLES):
-        if not _isolated(mask, start, stop):
-            continue
-        start, stop = max(0, start - GUARD_SAMPLES), min(len(repaired), stop + GUARD_SAMPLES)
-        if _refillable(residual, start, stop, min_prominence_db) and _repair_span(repaired, start, stop):
+    for start, stop, _merged_start in _attempts(mask, residual, len(repaired), min_prominence_db):
+        if _repair_span(repaired, start, stop):
             count += 1
     return repaired.astype(np.float32), count
 
 
-def _repaired_channels(audio, threshold, min_prominence_db=0.0):
-    """Every channel of a capture with its pops refilled, and how many spans that took."""
-    repaired = np.empty_like(audio)
-    total = 0
-    for channel in range(audio.shape[1]):
-        repaired[:, channel], count = remove_pops(audio[:, channel], threshold, min_prominence_db)
-        total += count
-    return repaired, total
+def _attempts(mask, residual, length, min_prominence_db):
+    """The guarded spans `remove_pops` would try to refill, in order, as `(start, stop, merged_start)`.
+
+    `length` is the signal's length, the guard's clamp.
+    """
+    attempts = []
+    for start, stop in _merged(_spans(mask), MERGE_SAMPLES):
+        if not _isolated(mask, start, stop):
+            continue
+        low, high = max(0, start - GUARD_SAMPLES), min(length, stop + GUARD_SAMPLES)
+        if _refillable(residual, low, high, min_prominence_db):
+            attempts.append((low, high, start))
+    return attempts
 
 
 def _guard_note(min_prominence_db):
@@ -223,32 +242,100 @@ def _guard_note(min_prominence_db):
     return f" (prominence guard {min_prominence_db:g} dB)" if min_prominence_db > 0.0 else ""
 
 
+def _window_attempts(reader, core, threshold, min_prominence_db):
+    """Per channel, the attempts (absolute `(start, stop)`) whose merged span starts inside `core`."""
+    first, last = max(0, core[0] - WINDOW_MARGIN), min(reader.frames, core[1] + WINDOW_MARGIN)
+    pad = min(first, AR_ORDER)
+    rows = wav_blocks.read_rows(reader, first - pad, last)
+    found = []
+    for channel in range(rows.shape[1]):
+        residual, scale = _residual(rows[:, channel].astype(np.float64), pad)
+        mask = np.abs(residual) > threshold * scale
+        spans = _attempts(mask, residual, len(mask), min_prominence_db)
+        found.append([(first + start, first + stop) for start, stop, merged in spans if core[0] <= first + merged < core[1]])
+    return found
+
+
+def _all_attempts(reader, threshold, min_prominence_db):
+    """Each channel's attempts over the whole file, in order, as a queue."""
+    attempts = [deque() for _ in range(reader.channels)]
+    for start in range(0, reader.frames, DECISION_CHUNK):
+        core = (start, min(reader.frames, start + DECISION_CHUNK))
+        for queue, found in zip(attempts, _window_attempts(reader, core, threshold, min_prominence_db)):
+            queue.extend(found)
+    return attempts
+
+
+def _extended(reader, buffer, low, high):
+    """The per-channel float64 buffer from `low` read on to `high` from the file's original samples."""
+    end = low + len(buffer[0])
+    if high <= end:
+        return buffer
+    rows = wav_blocks.read_rows(reader, end, high)
+    return [np.concatenate([channel, rows[:, index].astype(np.float64)]) for index, channel in enumerate(buffer)]
+
+
+def _repair_owned(samples, low, pending, last):
+    """Refills, in order, the pending spans starting before `last`, in a buffer starting at `low`; returns the count."""
+    count = 0
+    while pending and pending[0][0] < last:
+        start, stop = pending.popleft()
+        count += int(_repair_span(samples, start - low, stop - low))
+    return count
+
+
+def _repair_stream(reader, writer, attempts):
+    """Every channel's attempts refilled, chunk by chunk, into `writer`; returns how many spans were refilled."""
+    count, state = 0, ([np.zeros(0) for _ in range(reader.channels)], 0)
+    for first in range(0, reader.frames, REPAIR_CHUNK):
+        refilled, state = _repair_chunk(reader, writer, attempts, state, (first, min(reader.frames, first + REPAIR_CHUNK)))
+        count += refilled
+    return count
+
+
+def _repair_chunk(reader, writer, attempts, state, chunk):
+    """One chunk's refills on the carried `(buffer, low)`, its samples written; returns the count and the next state."""
+    buffer, low = state
+    first, last = chunk
+    buffer = _extended(reader, buffer, low, min(reader.frames, last + REPAIR_AHEAD))
+    count = sum(_repair_owned(channel, low, pending, last) for channel, pending in zip(buffer, attempts))
+    rows = slice(first - low, last - low)
+    writer.write(np.stack([channel[rows] for channel in buffer], axis=1).astype(np.float32))
+    keep = max(0, last - REPAIR_BEHIND)
+    return count, ([channel[slice(keep - low, None)] for channel in buffer], keep)
+
+
+def _depop_file(input_wav, target, threshold, min_prominence_db):
+    """Streams `input_wav` through the stage into `target`; returns the number of spans refilled."""
+    with sf.SoundFile(str(input_wav)) as reader, atomic_target(target) as partial:
+        attempts = _all_attempts(reader, threshold, min_prominence_db)
+        with sf.SoundFile(str(partial), "w", reader.samplerate, reader.channels, "FLOAT", format="WAV") as writer:
+            return _repair_stream(reader, writer, attempts)
+
+
 def depop(input_wav, output_dir, threshold=DEFAULT_THRESHOLD, total_duration=None, min_prominence_db=0.0):
     """Removes pops from a WAV, channel by channel; returns the output path or None.
 
     `total_duration` is accepted for the repair runner's uniform stage signature and unused.
     `min_prominence_db` is the prominence guard (`apl_depop_min_prominence_db`); 0 is off.
+    The file streams (see `DECISION_CHUNK`); its output is `remove_pops` on each whole channel, byte for byte.
     """
     del total_duration
     if sf is None or threshold <= 0.0:
         return None
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    target = stage_output(output_dir, "depopped", input_wav)
     try:
-        audio, rate = sf.read(str(input_wav), dtype="float32", always_2d=True)
-        repaired, total = _repaired_channels(audio, threshold, min_prominence_db)
+        total = _depop_file(input_wav, target, threshold, min_prominence_db)
     except (OSError, RuntimeError, ValueError) as exc:
         reraise_unrecoverable(exc)
         log_msg(f"    [Repair] depop skipped after failure: {exc}", level="WARNING")
         return None
     except MemoryError as exc:
         reraise_unrecoverable(exc)
-        # A capture the host cannot hold twice over is left unrepaired rather than ending
-        # the restoration.
+        # A capture the host cannot hold is left unrepaired rather than ending the restoration.
         log_msg("    [Repair] depop skipped: not enough memory for this capture.", level="WARNING")
         return None
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    target = stage_output(output_dir, "depopped", input_wav)
-    with atomic_target(target) as partial:
-        sf.write(str(partial), repaired, rate, subtype="FLOAT")
     log_msg(f"    [Repair] Refilled {total} pop spans{_guard_note(min_prominence_db)}.")
     return target
