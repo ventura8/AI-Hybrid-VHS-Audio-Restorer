@@ -934,7 +934,18 @@ Each block fits its own hum series and finds its own glitch train.
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.
   Not capped yet; the candidates are a time budget per span or LSAR alone
-  (no Burg Janssen) past a glitch count.
+  (no Burg Janssen) past a glitch count. Speedups that change no sample
+  (2026-12-03, `tests/unit/test_buzz_repair_speed.py` compares each with the
+  form it replaced, bit for bit): Burg updates its errors and coefficients in
+  place (the same products and sums in the same order; 1.12x on Burg, whose
+  1280 sequential steps are bound by Python's per-call cost, not by
+  arithmetic), LSAR reads its banded layout from a cache, and the channels of
+  a span, and a long span's 60 s blocks, are estimated side by side in up to
+  `MAX_WORKERS` (4) processes once the spans hold `POOL_MIN_S` (20 s) of
+  audio over all channels, each estimate written as the serial loop wrote it.
+  A stereo 20 s span went from 104 s to 48 s (2.2x, the same samples). One
+  channel's train cannot be split: each glitch's Burg context holds its
+  neighbours' refills, so a mono span under 60 s keeps about 1.1x.
 - Mains hum (`modules/hum_subtract.py`). The family is the event's
   `meta.f0_hz` or `meta.mains_hz`, else the scanner's, else the one of 50 and
   60 Hz whose lines stand out in the span's quiet spectrum (the 20th
