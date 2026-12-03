@@ -62,3 +62,16 @@ def test_the_streamed_channels_give_the_whole_file_samples(tmp_path):
     expected = _whole_file(module, source, denoise)
     np.testing.assert_array_equal(sf.read(str(tmp_path / "out.wav"), dtype="float32", always_2d=True)[0], expected)
     np.testing.assert_array_equal(module.read_channel(source, 1, block=1000), sf.read(str(source), dtype="float32")[0][:, 1])
+
+
+def test_a_zero_length_input_is_written_back_empty(tmp_path):
+    module = _runner()
+    source = tmp_path / "empty.wav"
+    sf.write(str(source), np.zeros((0, 2), dtype=np.float32), 48000, subtype="FLOAT")
+
+    def denoise(at_model):
+        raise AssertionError("an empty input reaches no model")
+
+    module.write_denoised(source, tmp_path / "out.wav", denoise)
+    data, rate = sf.read(str(tmp_path / "out.wav"), dtype="float32", always_2d=True)
+    assert rate == 48000 and data.shape == (0, 2)
