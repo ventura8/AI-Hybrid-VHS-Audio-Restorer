@@ -246,6 +246,8 @@ _NUMERIC_CONFIG_FIELDS = (
     ("cathar_declick_threshold", float, 8.0, 0.0),
     ("cathar_decrackle_sensitivity", int, 6, 0),
     ("cathar_declip_threshold", float, 0.95, 0.0, 1.0),
+    # The target length of a declip chunk (cathar_declip_chunked); each cut moves to the nearest safe one.
+    ("cathar_declip_chunk_minutes", float, 5.0, 0.1),
     ("cathar_azimuth_max_ms", float, 5.0, 0.0),
     ("cathar_repair_strength", int, 2, 0),
     ("cathar_inpaint_max_gap_ms", int, 50, 0),
@@ -720,6 +722,9 @@ _BOOL_CONFIG_FIELDS = (
     ("cathar_enable_decrackle", True),
     ("cathar_enable_inpaint", True),
     ("cathar_enable_declip", True),
+    # cathar's declip cut in time chunks run in parallel (modules/cathar_declip_split.py): cuts on SPADE's
+    # 256-sample grid, 1 s clear of clipping, give the whole-file declip's samples back (docs/configuration.md).
+    ("cathar_declip_chunked", False),
     ("cathar_enable_dehum", True),
     ("cathar_dehum_adaptive", True),
     ("cathar_enable_repair", True),
@@ -1485,6 +1490,8 @@ CATHAR_INPAINT_ITERATIONS = int(CONFIG.get("cathar_inpaint_iterations", 3))
 CATHAR_ENABLE_DECLIP = bool(CONFIG.get("cathar_enable_declip", True))
 CATHAR_DECLIP_THRESHOLD = float(CONFIG.get("cathar_declip_threshold", 0.95))
 CATHAR_DECLIP_MODE = str(CONFIG.get("cathar_declip_mode", "always"))
+CATHAR_DECLIP_CHUNKED = bool(CONFIG.get("cathar_declip_chunked", False))
+CATHAR_DECLIP_CHUNK_MINUTES = float(CONFIG.get("cathar_declip_chunk_minutes", 5.0))
 CATHAR_ENABLE_DEHUM = bool(CONFIG.get("cathar_enable_dehum", True))
 CATHAR_DEHUM_ADAPTIVE = bool(CONFIG.get("cathar_dehum_adaptive", True))
 CATHAR_DEHUM_HARMONICS = int(CONFIG.get("cathar_dehum_harmonics", 8))
