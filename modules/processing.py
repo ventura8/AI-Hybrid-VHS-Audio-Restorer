@@ -45,6 +45,7 @@ from . import neural_level as _neural_level
 from . import notch_ring_guard as _notch_ring_guard
 from . import oom_report as _oom_report
 from . import post_neural_suppress as _post_neural_suppress
+from . import ram_reservations as _ram_reservations
 from . import reference_suppress as _reference_suppress
 from . import resemble_denoise as _resemble
 from . import separator_cache as _separator_cache
@@ -616,13 +617,14 @@ def _run_denoise_separator(
     """
     try:
         model_name = _resolve_override(denoise_model, DENOISE_MODEL)
-        if _denoise_chunking.duration_needs_chunking(input_wav):
-            fetch = _model_fetcher(model_name, denoised_output_dir)
-            result = _denoise_chunking.run(
-                input_wav, denoised_output_dir, _denoise_one_chunk(model_name), model_name=model_name, fetch_model=fetch
-            )
-        else:
-            result = _denoise_whole(input_wav, denoised_output_dir, model_name, warning_message, fallback_on_failure)
+        with _ram_reservations.reserved("the neural denoiser", _denoise_chunking.reservation_gb(input_wav)):
+            if _denoise_chunking.duration_needs_chunking(input_wav):
+                fetch = _model_fetcher(model_name, denoised_output_dir)
+                result = _denoise_chunking.run(
+                    input_wav, denoised_output_dir, _denoise_one_chunk(model_name), model_name=model_name, fetch_model=fetch
+                )
+            else:
+                result = _denoise_whole(input_wav, denoised_output_dir, model_name, warning_message, fallback_on_failure)
         log_msg(f"    {selected_label}: {result.name}")
         return _ensure_float_pcm(result)
 

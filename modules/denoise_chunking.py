@@ -235,6 +235,16 @@ def _core_frames(frames, longest_core, stride=None):
     return -(-core // stride) * stride
 
 
+def reservation_gb(source_wav):
+    """The host RAM the separator holds on `source_wav`, in GiB: `HOST_GB_PER_HOUR` over one chunk, or over the whole
+    file when it is shorter (`ram_reservations`, so a concurrent cathar render waits for it); 0 when unreadable."""
+    try:
+        seconds = sf.info(str(source_wav)).duration
+    except (OSError, RuntimeError, ValueError):
+        return 0.0
+    return HOST_GB_PER_HOUR * min(seconds, resolved_chunk_seconds()) / 3600
+
+
 def duration_needs_chunking(source_wav, chunk_seconds=None):
     """Whether the file is longer than one chunk; an unreadable file is denoised whole as before."""
     try:

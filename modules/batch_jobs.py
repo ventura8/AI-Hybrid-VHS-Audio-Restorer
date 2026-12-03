@@ -49,13 +49,15 @@ FFMPEG_CORES_PER_JOB = 2
 NEURAL_BASE_RAM_GB = 7.0
 OTHER_BASE_RAM_GB = 3.0
 RAM_GB_PER_HOUR = 7.2
-# cathar's own peak, `declip --method spade` on a stereo tape: 3.41 GB on SOTI (7.2 min, 28 GB per
-# hour), 11.8 GB on Gaudeamus 2x (28 min, 25 GB per hour), past 26 GB on a 71 min tape (Windows error
-# 1455, over 24 GB per hour), 7.9 GB on a 32 min tape of the 2026-12-02 batch (14.8 GB per hour, the
-# outlier: SPADE's work follows the clipped samples). 28 GB per hour is the steep, measured slope;
-# 16 (the 32 min reading) let about 11 long files start at once on 2026-12-02, at least 5 of which ran
-# out of memory. `auto` may route to cathar, so it takes the larger model.
-CATHAR_RAM_GB_PER_HOUR = 28.0
+# cathar's own peak, `declip --method spade` on a stereo tape, in GiB (2**30 bytes, as `total_ram_gb`): the two
+# per-channel SPADE processes summed 50.17 GB (46.7 GiB) of RSS, about 25.3 GB each, on a 65.4 min stereo 48 kHz
+# tape, every third segment gained x4 into clipping (`D:/ai_restore_work/v151_longtape/mem_cathar.csv`, t=7228 s,
+# the summed RSS of the process tree; the declip input `longtape1h.in.wav`): 42.9 GiB per hour. Earlier readings
+# were lower bounds or milder tapes: SOTI 3.41 GB (7.2 min, 44.1 kHz, mildly clipped, 28 GB per hour), Gaudeamus 2x
+# 11.8 GB (28 min, 25), a 32 min tape 7.9 GB (14.8), and "past 26 GB" only where a run died with Windows error 1455.
+# SPADE's work follows the clipped samples, so the steep, measured slope is the model, with a 5 % margin. `auto` may
+# route to cathar, so it takes the larger model.
+CATHAR_RAM_GB_PER_HOUR = 45.0
 AUTO_MODES = frozenset({"auto"})
 RAM_MARGIN = 1.15
 # A two-pass cathar render on the worker beside the file's own chain (`two_pass_concurrent_cathar`) holds its own
@@ -174,7 +176,7 @@ def processes_per_file():
 
 def file_ram_gb(mode, seconds):
     """The host memory one file of `seconds` needs in `mode`, with the margin; a preset child's need again when presets
-    run (a neural child takes about 7 GB plus 7.2 GB per hour, as the parent does). cathar takes 3 GB plus 28 GB per
+    run (a neural child takes about 7 GB plus 7.2 GB per hour, as the parent does). cathar takes 3 GB plus 45 GB per
     hour (its declip), and `auto`, which may route there, the larger of its two models; two-pass's concurrent cathar
     render adds its own need (`concurrent_render_ram_gb`)."""
     hours = max(seconds or 0.0, 0.0) / 3600

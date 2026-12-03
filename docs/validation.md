@@ -1964,8 +1964,10 @@ behind it is `D:\ai_restore_work\long_tape_memory_audit.md`.
 
 ### Measured memory (2026-12-02/03)
 
-- Whole-file cathar SPADE declip needs about 25-28 GB per hour of stereo
-  and ran out of memory at 26 GB on the 71 min tape (Windows error 1455).
+- Whole-file cathar SPADE declip needs about 45 GiB per hour of stereo (the
+  summed RSS of both per-channel processes, 50.17 GB on a 65.4 min input; 25-28
+  was a milder tape) and ran out of memory at 26 GB on the 71 min tape (Windows
+  error 1455).
 - The audit's projected peaks at 4 h: the concurrent cathar render about
   65 GB, the ear judge 30-35 GB, the neural chunk 32 GB, the per-sample gain
   curves about 20 GB transient.

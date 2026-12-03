@@ -41,16 +41,16 @@ def test_available_ram_reads_psutil_and_gives_none_when_it_fails():
 
 
 def test_the_ram_estimate_follows_the_measured_slope():
-    assert batch_jobs.CATHAR_RAM_GB_PER_HOUR == 28.0
+    assert batch_jobs.CATHAR_RAM_GB_PER_HOUR == 45.0
     rate, hour = 44100, 3600 * 44100
     assert cathar_declip_split.part_need_gb(0, rate) == cathar_declip_split.PART_BASE_GB
-    assert cathar_declip_split.part_need_gb(hour, rate) == pytest.approx(0.3 + 14.0)
+    assert cathar_declip_split.part_need_gb(hour, rate) == pytest.approx(0.3 + 22.5)
 
 
 def test_the_whole_file_estimate_puts_a_3_hour_tape_past_64_gb():
     rate, hour = 44100, 3600 * 44100
-    assert cathar_declip_split.whole_need_gb(hour, rate, 2) == pytest.approx(0.3 + 28.0)
-    # A 3 h stereo tape needs about 84 GB whole: past a 64 GB machine.
+    assert cathar_declip_split.whole_need_gb(hour, rate, 2) == pytest.approx(0.3 + 45.0)
+    # A 3 h stereo tape needs about 135 GB whole: past a 64 GB machine.
     assert cathar_declip_split.whole_need_gb(3 * hour, rate, 2) > 64
 
 
