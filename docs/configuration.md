@@ -1255,6 +1255,33 @@ donaldundco-1, pingu-a-very-special-wedding) read lifts of 2.7-5.0 dB at
 spreads of 2.41-2.46 dB and slopes of 0.17-0.26, on the law's edge; whether
 their decks pumped is not known.
 
+The opt-in `breathing_hiss` class (the floor lifted 3-6 dB at the
+programme's peak, none 20 dB under it, 70 ms recovery; 20 fixtures from
+`--only-wow-pump-classes`) reads 1 of 20, and no reading of the mono mix
+tried on 2026-12-03 found more without a false alarm. The lift is real but
+no larger than what a tape-noise fixture shows by chance: injected into
+`realistic-v2` speech fixtures it raises the noise's own upper bands (the
+capture minus its target) 2.5-3 dB under the loud frames, while the same
+fixtures before injection already read -1.8 to +1.1 dB there, and up to
++5 dB on French (the 3 dB tape-noise wobble at 0.3-1 Hz lining up with the
+words over 15 s). Read on that isolated noise, with the pause floor
+tracked locally (within 0.5-1 s) to cancel the wobble, the 20
+`breathing_hiss` fixtures read a median lift of 0.84 dB (at most 2.99) and
+40 tape-noise speech fixtures 0.23 dB (at most 3.98): even a perfect floor
+tracker cannot set a threshold that finds most of them and none of the
+others. Readings tried on the capture itself, each with the pump rule kept
+and the new rule added only where realistic-v2 stays at 0 of 455 and IA at
+3 of 238, found 0 more fixtures: the floor regressed on the programme
+level (slope, lift and residual over 2-4 dB level bins, per band, the
+median or lowest band, 10th-50th percentile floors); the per-frame floor
+read as the 20th-50th percentile of the bins over 1.8 or 4 kHz against the
+pause spectrum, at matched programme levels, against a hinge on the top
+20 dB of the programme as the injector draws it, high-passed to strip the
+wobble, or against the pause floor tracked locally; and the pauses taken
+from the whole band (no fricatives) instead of the programme band. A
+fixture meant to test this recall needs a lift well over the wobble (or a
+tape noise without it), or a longer programme. The detector is unchanged.
+
 ### Model cache
 
 `separator_cache_enable` (on) keeps the audio-separator model
