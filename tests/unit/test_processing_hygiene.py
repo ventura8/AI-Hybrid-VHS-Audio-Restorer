@@ -4,7 +4,7 @@ import errno
 import os
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -28,7 +28,7 @@ def test_dsp_filter_publishes_only_a_complete_render(tmp_path):
     source = _wav(tmp_path / "in.wav")
     output = tmp_path / "out.wav"
 
-    def render(cmd, **kwargs):
+    def render(cmd, **_kwargs):
         assert Path(cmd[-1]) == hygiene.partial_path(output)
         _wav(Path(cmd[-1]))
 
@@ -43,7 +43,7 @@ def test_dsp_filter_failure_leaves_no_partial_and_falls_back(tmp_path):
     source = _wav(tmp_path / "in.wav")
     output = tmp_path / "out.wav"
 
-    def cut_off(cmd, **kwargs):
+    def cut_off(cmd, **_kwargs):
         _wav(Path(cmd[-1]))
         assert utils.is_valid_audio(Path(cmd[-1]))
         raise RuntimeError("power cut")
@@ -146,7 +146,7 @@ def test_final_remux_renders_inside_the_work_directory(mock_valid_video, mock_re
     final = tmp_path / "clip_Cleaned.mp4"
     mock_valid_video.side_effect = [False, True]
 
-    def render(cmd_builder, threads, **kwargs):
+    def render(cmd_builder, threads, **_kwargs):
         rendered = Path(cmd_builder(threads)[-1])
         assert rendered.parent == work
         rendered.write_text("render")
@@ -172,9 +172,9 @@ def test_skipping_an_existing_output_still_removes_a_stale_work_directory(tmp_pa
 
 
 @patch("modules.processing._run_processing_mode")
-@patch("modules.processing._extract_audio_step")
-@patch("modules.processing.get_video_duration_sec", return_value=1.0)
-def test_a_resumed_run_sweeps_partials_and_scopes_temp_to_the_work_directory(mock_dur, mock_extract, mock_mode, tmp_path):
+@patch("modules.processing._extract_audio_step", new=MagicMock())
+@patch("modules.processing.get_video_duration_sec", new=MagicMock(return_value=1.0))
+def test_a_resumed_run_sweeps_partials_and_scopes_temp_to_the_work_directory(mock_mode, tmp_path):
     video = tmp_path / "clip.mp4"
     video.write_text("video")
     work = tmp_path / ".temp_work_clip"
@@ -182,7 +182,7 @@ def test_a_resumed_run_sweeps_partials_and_scopes_temp_to_the_work_directory(moc
     (work / "original.tmp.wav").write_text("cut off")
     seen = {}
 
-    def run_mode(*args, **kwargs):
+    def run_mode(*_args, **_kwargs):
         seen["tempdir"] = tempfile.gettempdir()
         seen["partial"] = (work / "original.tmp.wav").exists()
 

@@ -139,7 +139,7 @@ def test_inpaint_second_chunk_sees_the_first_repair(tmp_path, monkeypatch):
 
 
 def test_run_chunk_runs_cathar_and_cleans_up(tmp_path):
-    def run(cmd, description=None):
+    def run(cmd, **_kwargs):
         shutil.copyfile(cmd[-4], cmd[-2])
 
     chunk = np.ones((10, 2), dtype=np.float32) * 0.25

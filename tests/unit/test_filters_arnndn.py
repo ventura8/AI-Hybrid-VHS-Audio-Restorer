@@ -46,7 +46,8 @@ def test_resolve_arnndn_model_path_ignores_working_directory_store(store_dir, tm
     assert modules.filters._resolve_arnndn_model_path("planted.rnnn") is None
 
 
-def test_resolve_arnndn_model_path_confines_absolute_to_store(store_dir, tmp_path):
+@pytest.mark.usefixtures("store_dir")
+def test_resolve_arnndn_model_path_confines_absolute_to_store(tmp_path):
     """An absolute model path is reduced to its basename under the store, never opened as given."""
     outside = tmp_path / "outside" / "evil.rnnn"
     outside.parent.mkdir(parents=True)
@@ -54,7 +55,8 @@ def test_resolve_arnndn_model_path_confines_absolute_to_store(store_dir, tmp_pat
     assert modules.filters._resolve_arnndn_model_path(str(outside)) is None
 
 
-def test_resolve_arnndn_model_path_confines_traversal_to_store(store_dir):
+@pytest.mark.usefixtures("store_dir")
+def test_resolve_arnndn_model_path_confines_traversal_to_store():
     """A parent-traversal model name cannot escape the model store."""
     assert modules.filters._resolve_arnndn_model_path("../../secret.rnnn") is None
 
@@ -204,7 +206,7 @@ def test_resolve_arnndn_model_path_triggers_download(tmp_path, monkeypatch):
     monkeypatch.setattr(modules.filters, "MODELS_DIR", store)
     target_path = store / "arnndn" / "bd.rnnn"
 
-    def fake_download(model_name, dest):
+    def fake_download(_model_name, dest):
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(b"downloaded_bd_model_data_bytes" * 5)
         return dest.resolve()
@@ -215,7 +217,8 @@ def test_resolve_arnndn_model_path_triggers_download(tmp_path, monkeypatch):
         mock_dl.assert_called_once_with("bd.rnnn", target_path)
 
 
-def test_resolve_arnndn_model_path_unknown_is_none(store_dir):
+@pytest.mark.usefixtures("store_dir")
+def test_resolve_arnndn_model_path_unknown_is_none():
     """An unknown model absent from the store resolves to None, so the caller fails closed."""
     assert modules.filters._resolve_arnndn_model_path("unknown.rnnn") is None
 
@@ -239,7 +242,7 @@ def test_escape_ffmpeg_filter_path_escapes_drive_colon():
     assert escaped == Path("C:/models/cb.rnnn").resolve().as_posix().replace(":", r"\:")
 
 
-def _run_arnndn_graph(tmp_path, model_path):
+def _run_arnndn_graph(model_path):
     """Runs the arnndn graph for model_path on a synthetic input and returns FFmpeg stderr."""
     graph = modules.filters._build_arnndn_filter_string(str(model_path), highpass_freq=0, enable_adeclick=False)
     cmd = [modules.filters.FFMPEG_BIN, "-hide_banner", "-nostdin", "-f", "lavfi", "-i", _SYNTH_INPUT, "-af", graph, "-f", "null", "-"]
@@ -251,7 +254,7 @@ def test_escape_roundtrips_spaced_path_through_ffmpeg(tmp_path):
     """FFmpeg receives a spaced, drive-coloned model path literally, with no injected filter."""
     model = tmp_path / "sub dir" / "mo del.rnnn"
     model.parent.mkdir(parents=True)
-    stderr = _run_arnndn_graph(tmp_path, model)
+    stderr = _run_arnndn_graph(model)
     assert model.resolve().as_posix() in stderr
     assert "amovie" not in stderr.lower()
 
@@ -291,7 +294,7 @@ def test_resolve_arnndn_model_path_redownloads_corrupt_file(tmp_path, monkeypatc
     target_path.write_bytes(b"corrupt")
     monkeypatch.setattr(modules.filters, "MODELS_DIR", store)
 
-    def fake_download(model_name, dest):
+    def fake_download(_model_name, dest):
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(b"downloaded_good_model" * 10)
         return dest.resolve()

@@ -69,7 +69,7 @@ def test_a_zero_length_input_is_written_back_empty(tmp_path):
     source = tmp_path / "empty.wav"
     sf.write(str(source), np.zeros((0, 2), dtype=np.float32), 48000, subtype="FLOAT")
 
-    def denoise(at_model):
+    def denoise(_at_model):
         raise AssertionError("an empty input reaches no model")
 
     module.write_denoised(source, tmp_path / "out.wav", denoise)
@@ -108,7 +108,7 @@ def test_the_block_streamed_denoise_gives_the_whole_file_samples_at_48_khz(tmp_p
     np.testing.assert_array_equal(streamed, whole)
 
 
-def test_a_resampled_range_is_the_whole_signals(tmp_path):
+def test_a_resampled_range_is_the_whole_signals():
     module = _runner()
     signal = np.random.default_rng(1).standard_normal(20000).astype(np.float32)
     whole = module._resample(signal, 48000, 44100)

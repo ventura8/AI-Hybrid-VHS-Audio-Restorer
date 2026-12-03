@@ -26,7 +26,7 @@ def test_child_timeout_is_twenty_times_the_audio_plus_half_an_hour(tmp_path):
 def test_a_hung_child_is_killed_logged_and_dropped(tmp_path, monkeypatch):
     seen, logged = {}, []
 
-    def hang(cmd, env=None, description=None, timeout=None):
+    def hang(cmd, timeout=None, **_kwargs):
         seen["timeout"] = timeout
         raise subprocess.TimeoutExpired(cmd, timeout)
 

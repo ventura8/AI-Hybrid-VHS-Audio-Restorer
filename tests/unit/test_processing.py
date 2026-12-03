@@ -12,9 +12,9 @@ import modules.utils
 # ---------------------------------------------------------
 
 
-@patch("modules.processing.is_valid_audio", return_value=True)
-@patch("modules.processing.is_valid_video", return_value=True)
-def test_process_skip(mock_valid_vid, mock_valid_aud, tmp_path):
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=True))
+@patch("modules.processing.is_valid_video", new=MagicMock(return_value=True))
+def test_process_skip(tmp_path):
     """Test process skips when valid audio exists."""
     vid = tmp_path / "vid.mp4"
     vid.write_text("x")
@@ -31,7 +31,7 @@ def test_extract_audio_step(mock_valid, mock_retry, tmp_path):
     output = tmp_path / "audio.wav"
 
     # Fix: Create tmp file via side_effect so rename works
-    def create_tmp(*args, **kwargs):
+    def create_tmp(*_args, **_kwargs):
         tmp_wav = output.with_suffix(".tmp.wav")
         tmp_wav.write_text("fake audio")
         return True
@@ -43,8 +43,8 @@ def test_extract_audio_step(mock_valid, mock_retry, tmp_path):
 
 
 @patch("modules.processing.attempt_cpu_run_with_retry")
-@patch("modules.processing.is_valid_audio", return_value=True)
-def test_extract_audio_step_skip(mock_valid, mock_retry, tmp_path, capsys):
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=True))
+def test_extract_audio_step_skip(mock_retry, tmp_path):
     """Test audio extraction step skips when valid audio exists."""
     video = tmp_path / "video.mp4"
     video.write_text("video data")
@@ -111,8 +111,8 @@ def test_separate_stems_step_renames_background_candidate(mock_valid, tmp_path):
 
 
 @patch("modules.processing.attempt_run_with_retry")
-@patch("modules.processing.is_valid_audio", return_value=True)
-def test_separate_stems_step_skip(mock_valid, mock_retry, tmp_path):
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=True))
+def test_separate_stems_step_skip(mock_retry, tmp_path):
     """Test stem separation skips when valid stems exist."""
     audio = tmp_path / "audio.wav"
     audio.write_text("d")
@@ -137,9 +137,9 @@ def test_separate_stems_step_skip(mock_valid, mock_retry, tmp_path):
 
 
 @patch("modules.processing.run_command_with_progress")
-@patch("modules.processing.shutil.copy")
-@patch("modules.processing.shutil.rmtree")
-@patch("modules.processing.is_valid_audio", return_value=False)
+@patch("modules.processing.shutil.copy", new=MagicMock())
+@patch("modules.processing.shutil.rmtree", new=MagicMock())
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=False))
 @pytest.mark.parametrize(
     ("cuda_visible_device", "cuda_env"),
     [
@@ -154,7 +154,7 @@ def test_separate_stems_step_skip(mock_valid, mock_retry, tmp_path):
         ),
     ],
 )
-def test_enhance_vocals_step(mock_valid, mock_rm, mock_cp, mock_run, tmp_path, cuda_visible_device, cuda_env):
+def test_enhance_vocals_step(mock_run, tmp_path, cuda_visible_device, cuda_env):
     """Test vocal enhancement step."""
     vocals = tmp_path / "vocals.wav"
     vocals.write_text("vocals data")
@@ -179,9 +179,9 @@ def test_enhance_vocals_step(mock_valid, mock_rm, mock_cp, mock_run, tmp_path, c
 
 
 @patch("modules.processing.run_command_with_progress")
-@patch("modules.processing.shutil.copy")
-@patch("modules.processing.is_valid_audio", return_value=True)
-def test_enhance_vocals_step_skip(mock_valid, mock_cp, mock_run, tmp_path):
+@patch("modules.processing.shutil.copy", new=MagicMock())
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=True))
+def test_enhance_vocals_step_skip(mock_run, tmp_path):
     """Test enhance step skips when valid enhanced audio exists."""
     vocals = tmp_path / "vocals.wav"
     vocals.write_text("vocals")
@@ -196,11 +196,11 @@ def test_enhance_vocals_step_skip(mock_valid, mock_cp, mock_run, tmp_path):
     assert result == existing
 
 
-@patch("modules.processing.run_command_with_progress")
+@patch("modules.processing.run_command_with_progress", new=MagicMock())
 @patch("modules.processing.shutil.copy")
-@patch("modules.processing.shutil.rmtree")
-@patch("modules.processing.is_valid_audio", return_value=False)
-def test_enhance_vocals_step_fallback(mock_valid, mock_rm, mock_cp, mock_run, tmp_path):
+@patch("modules.processing.shutil.rmtree", new=MagicMock())
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=False))
+def test_enhance_vocals_step_fallback(mock_cp, tmp_path):
     """Test enhance step fallback when no output is produced."""
     vocals = tmp_path / "vocals.wav"
     vocals.write_text("vocals data")
@@ -294,10 +294,10 @@ def test_denoise_background_step_fallback_to_regular(mock_valid, tmp_path):
         assert result == regular
 
 
-@patch("modules.processing.attempt_run_with_retry")
-@patch("modules.processing.is_valid_audio", return_value=False)
+@patch("modules.processing.attempt_run_with_retry", new=MagicMock())
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=False))
 @patch("modules.processing.log_msg")
-def test_denoise_background_step_fallback_to_raw(mock_log, mock_valid, mock_retry, tmp_path):
+def test_denoise_background_step_fallback_to_raw(mock_log, tmp_path):
     """Test denoise step falls back to raw background when denoising fails."""
     background = tmp_path / "background.wav"
     background.write_text("background data")
@@ -311,8 +311,8 @@ def test_denoise_background_step_fallback_to_raw(mock_log, mock_valid, mock_retr
 
 
 @patch("modules.processing.attempt_run_with_retry")
-@patch("modules.processing.is_valid_audio", side_effect=[True])
-def test_denoise_background_step_skip(mock_valid, mock_retry, tmp_path):
+@patch("modules.processing.is_valid_audio", new=MagicMock(side_effect=[True]))
+def test_denoise_background_step_skip(mock_retry, tmp_path):
     """Test denoise step skips when valid denoised exists."""
     background = tmp_path / "background.wav"
     background.write_text("background")
@@ -329,8 +329,8 @@ def test_denoise_background_step_skip(mock_valid, mock_retry, tmp_path):
 
 
 @patch("modules.processing._run_denoise_separator")
-@patch("modules.processing.is_valid_audio", return_value=True)
-def test_denoise_vocals_step(mock_valid, mock_run_sep, tmp_path):
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=True))
+def test_denoise_vocals_step(mock_run_sep, tmp_path):
     """Test denoise vocals step runs separator."""
     vocals = tmp_path / "vocals.wav"
     vocals.write_text("vocals")
@@ -343,8 +343,8 @@ def test_denoise_vocals_step(mock_valid, mock_run_sep, tmp_path):
     assert result.name == "clean_vocals.wav"
 
 
-@patch("modules.processing.is_valid_audio", return_value=True)
-def test_denoise_vocals_step_skip(mock_valid, tmp_path):
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=True))
+def test_denoise_vocals_step_skip(tmp_path):
     """Test denoise vocals step skips when valid denoised exists."""
     vocals = tmp_path / "vocals.wav"
     vocals.write_text("vocals")
@@ -358,9 +358,9 @@ def test_denoise_vocals_step_skip(mock_valid, tmp_path):
 
 
 @patch("modules.processing.attempt_cpu_run_with_retry")
-@patch("modules.processing.get_audio_duration_sec", return_value=60.0)
+@patch("modules.processing.get_audio_duration_sec", new=MagicMock(return_value=60.0))
 @patch("modules.processing.is_valid_video")
-def test_final_mix_step(mock_is_valid_vid, mock_dur, mock_retry, tmp_path):
+def test_final_mix_step(mock_is_valid_vid, mock_retry, tmp_path):
     """Test final mix step."""
     mock_is_valid_vid.side_effect = iter([False] + [True] * 20)
     video = tmp_path / "video.mp4"
@@ -371,7 +371,7 @@ def test_final_mix_step(mock_is_valid_vid, mock_dur, mock_retry, tmp_path):
     background.write_text("background")
     output = tmp_path / "final.mp4"
 
-    def create_tmp(*args, **kwargs):
+    def create_tmp(*_args, **_kwargs):
         tmp_mp4 = output.with_suffix(".tmp.mp4")
         tmp_mp4.write_text("fake video")
         return True
@@ -382,17 +382,17 @@ def test_final_mix_step(mock_is_valid_vid, mock_dur, mock_retry, tmp_path):
     mock_retry.assert_called_once()
 
 
-@patch("modules.processing._filter_precondition_step", side_effect=lambda orig, precond, *args, **kwargs: orig)
-@patch("modules.processing._extract_audio_step")
+@patch("modules.processing._filter_precondition_step", new=MagicMock(side_effect=lambda orig, precond, *args, **kwargs: orig))
+@patch("modules.processing._extract_audio_step", new=MagicMock())
 @patch("modules.processing._separate_stems_step")
-@patch("modules.processing._enhance_vocals_step")
-@patch("modules.processing._denoise_background_step")
-@patch("modules.processing._align_stems")
-@patch("modules.processing._final_mix_step")
-@patch("modules.processing.is_valid_audio", return_value=False)
-@patch("modules.processing.shutil.rmtree")
-@patch("modules.processing.shutil.copy")
-def test_full_pipeline_coverage(mc, mr, mv, s6, s5, s4, s3, s2, s1, m_prec, tmp_path):
+@patch("modules.processing._enhance_vocals_step", new=MagicMock())
+@patch("modules.processing._denoise_background_step", new=MagicMock())
+@patch("modules.processing._align_stems", new=MagicMock())
+@patch("modules.processing._final_mix_step", new=MagicMock())
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=False))
+@patch("modules.processing.shutil.rmtree", new=MagicMock())
+@patch("modules.processing.shutil.copy", new=MagicMock())
+def test_full_pipeline_coverage(s2, tmp_path):
     """Test full pipeline coverage."""
     v = tmp_path / "v.mp4"
     v.write_text("d")
@@ -413,7 +413,7 @@ def test_full_pipeline_coverage(mc, mr, mv, s6, s5, s4, s3, s2, s1, m_prec, tmp_
         assert modules.processing.process_hybrid_audio(v, "GPU", out) is True
 
 
-@patch("modules.processing._filter_precondition_step", side_effect=lambda orig, precond, *args, **kwargs: orig)
+@patch("modules.processing._filter_precondition_step", new=MagicMock(side_effect=lambda orig, precond, *args, **kwargs: orig))
 @patch("modules.processing._extract_audio_step")
 @patch("modules.processing._denoise_full_audio_step", return_value=Path("denoised.wav"))
 @patch("modules.processing._align_stems")
@@ -421,9 +421,8 @@ def test_full_pipeline_coverage(mc, mr, mv, s6, s5, s4, s3, s2, s1, m_prec, tmp_
 @patch("modules.processing._separate_stems_step")
 @patch("modules.processing._enhance_vocals_step")
 @patch("modules.processing._denoise_background_step")
-@patch("modules.processing.is_valid_video", side_effect=[False, True])
+@patch("modules.processing.is_valid_video", new=MagicMock(side_effect=[False, True]))
 def test_process_hybrid_audio_denoise_only_mode(
-    mock_is_valid,
     mock_background_denoise,
     mock_enhance,
     mock_separate,
@@ -431,7 +430,6 @@ def test_process_hybrid_audio_denoise_only_mode(
     mock_align,
     mock_full_denoise,
     mock_extract,
-    mock_precond,
     tmp_path,
 ):
     video = tmp_path / "v.mp4"
@@ -474,21 +472,17 @@ def test_get_audio_duration_sec(monkeypatch):
 
 
 @patch("modules.processing.is_valid_video", return_value=False)
-@patch("modules.processing.get_video_duration_sec", return_value=10.0)
-@patch("modules.processing._extract_audio_step")
+@patch("modules.processing.get_video_duration_sec", new=MagicMock(return_value=10.0))
+@patch("modules.processing._extract_audio_step", new=MagicMock())
 @patch("modules.processing._separate_stems_step")
 @patch("modules.processing._enhance_vocals_step")
 @patch("modules.processing._denoise_background_step")
-@patch("modules.processing._align_stems")
-@patch("modules.processing._final_mix_step")
+@patch("modules.processing._align_stems", new=MagicMock())
+@patch("modules.processing._final_mix_step", new=MagicMock())
 def test_process_hybrid_audio_preservation(
-    mock_mix,
-    mock_align,
     mock_denoise,
     mock_enhance,
     mock_sep,
-    mock_ext,
-    mock_dur,
     mock_valid,
     tmp_path,
     capsys,
@@ -517,25 +511,17 @@ def test_process_hybrid_audio_preservation(
     assert "Preservation: Keeping" in captured.out
 
 
-@patch("modules.processing._filter_precondition_step", side_effect=lambda orig, precond, *args, **kwargs: orig)
-@patch("modules.processing._extract_audio_step")
-@patch("modules.processing._separate_stems_step", return_value=(Path("v.wav"), Path("b.wav")))
-@patch("modules.processing._enhance_vocals_step", return_value=Path("ev.wav"))
-@patch("modules.processing._denoise_background_step", return_value=Path("db.wav"))
-@patch("modules.processing._align_stems")
-@patch("modules.processing._final_mix_step")
-@patch("modules.processing.shutil.rmtree", side_effect=OSError("Access Denied"))
+@patch("modules.processing._filter_precondition_step", new=MagicMock(side_effect=lambda orig, precond, *args, **kwargs: orig))
+@patch("modules.processing._extract_audio_step", new=MagicMock())
+@patch("modules.processing._separate_stems_step", new=MagicMock(return_value=(Path("v.wav"), Path("b.wav"))))
+@patch("modules.processing._enhance_vocals_step", new=MagicMock(return_value=Path("ev.wav")))
+@patch("modules.processing._denoise_background_step", new=MagicMock(return_value=Path("db.wav")))
+@patch("modules.processing._align_stems", new=MagicMock())
+@patch("modules.processing._final_mix_step", new=MagicMock())
+@patch("modules.processing.shutil.rmtree", new=MagicMock(side_effect=OSError("Access Denied")))
 @patch("modules.processing.is_valid_video")
 def test_process_rmtree_errors(
     mock_valid,
-    mock_rmtree,
-    mock_mix,
-    mock_align,
-    mock_den,
-    mock_enh,
-    mock_sep,
-    mock_ext,
-    mock_precond,
     tmp_path,
 ):
     """Test rmtree failure handling."""
@@ -576,9 +562,9 @@ def test_process_hybrid_audio_file_not_found(tmp_path, capsys):
     assert "[Error] File not found" in captured.out
 
 
-@patch("modules.processing._extract_audio_step", side_effect=Exception("Step Failed"))
-@patch("modules.processing.get_video_duration_sec", return_value=10.0)
-def test_process_hybrid_audio_error_handling(mock_dur, mock_ext, tmp_path, capsys):
+@patch("modules.processing._extract_audio_step", new=MagicMock(side_effect=Exception("Step Failed")))
+@patch("modules.processing.get_video_duration_sec", new=MagicMock(return_value=10.0))
+def test_process_hybrid_audio_error_handling(tmp_path, capsys):
     """Test process catches exception and returns False."""
     video = tmp_path / "v.mp4"
     video.write_text("v")
@@ -588,10 +574,10 @@ def test_process_hybrid_audio_error_handling(mock_dur, mock_ext, tmp_path, capsy
     assert "[Error] Processing failed: Step Failed" in captured.out
 
 
-@patch("modules.processing.attempt_cpu_run_with_retry")
-@patch("modules.processing.is_valid_video", return_value=False)  # Output invalid
-@patch("modules.processing.get_audio_duration_sec", return_value=123)
-def test_final_mix_step_failure(mock_dur, mock_valid, mock_retry, tmp_path):
+@patch("modules.processing.attempt_cpu_run_with_retry", new=MagicMock())
+@patch("modules.processing.is_valid_video", new=MagicMock(return_value=False))  # Output invalid
+@patch("modules.processing.get_audio_duration_sec", new=MagicMock(return_value=123))
+def test_final_mix_step_failure(tmp_path):
     """Test final mix raises exception if output is invalid."""
     video = tmp_path / "v.mp4"
     voc = tmp_path / "v.wav"
@@ -611,8 +597,8 @@ def test_get_video_duration_sec_success(mock_output):
     assert result == 123.45
 
 
-@patch("modules.processing.subprocess.check_output", side_effect=Exception("ffprobe error"))
-def test_get_video_duration_sec_failure(mock_output):
+@patch("modules.processing.subprocess.check_output", new=MagicMock(side_effect=Exception("ffprobe error")))
+def test_get_video_duration_sec_failure():
     """Test get_video_duration_sec returns None on failure."""
     result = modules.processing.get_video_duration_sec("missing.mp4")
     assert result is None
@@ -634,7 +620,7 @@ def test_final_mux_single_audio_step(mock_valid_video, mock_retry, tmp_path):
     processed_audio.write_text("audio")
     output = tmp_path / "final.mp4"
 
-    def create_tmp(*args, **kwargs):
+    def create_tmp(*_args, **_kwargs):
         tmp_mp4 = output.with_suffix(".tmp.mp4")
         tmp_mp4.write_text("fake video")
         return True
@@ -659,7 +645,7 @@ def test_final_mux_single_audio_step_uses_container_compatible_codec(mock_valid_
     mp4_output = tmp_path / "final.mp4"
     mov_output = tmp_path / "final.mov"
 
-    def create_tmp(cmd_builder, threads, **kwargs):
+    def create_tmp(cmd_builder, threads, **_kwargs):
         cmd = cmd_builder(threads)
         Path(cmd[-1]).write_text("fake video")
         return True
@@ -688,7 +674,7 @@ def test_final_mux_single_audio_step_invalid_tmp_output_cleans_up_and_raises(moc
     output = tmp_path / "final.mp4"
     tmp_output = output.with_suffix(".tmp.mp4")
 
-    def create_tmp(*args, **kwargs):
+    def create_tmp(*_args, **_kwargs):
         tmp_output.write_text("invalid video")
         return True
 
@@ -702,8 +688,8 @@ def test_final_mux_single_audio_step_invalid_tmp_output_cleans_up_and_raises(moc
     mock_retry.assert_called_once()
 
 
-@patch("modules.processing.is_valid_audio", return_value=True)
-def test_denoise_full_audio_step_skip(mock_valid, tmp_path):
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=True))
+def test_denoise_full_audio_step_skip(tmp_path):
     original = tmp_path / "original.wav"
     original.write_text("audio")
     denoised_dir = tmp_path / "denoised"
@@ -715,8 +701,8 @@ def test_denoise_full_audio_step_skip(mock_valid, tmp_path):
     assert result == existing
 
 
-@patch("modules.processing.is_valid_audio", return_value=False)
-def test_denoise_full_audio_step_failure_raises(mock_valid, tmp_path):
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=False))
+def test_denoise_full_audio_step_failure_raises(tmp_path):
     original = tmp_path / "original.wav"
     original.write_text("audio")
     denoised_dir = tmp_path / "denoised"
@@ -731,17 +717,14 @@ def test_denoise_full_audio_step_failure_raises(mock_valid, tmp_path):
             modules.processing._denoise_full_audio_step(original, denoised_dir)
 
 
-@patch("modules.processing._extract_audio_step")
-@patch("modules.processing._denoise_full_audio_step", side_effect=RuntimeError("denoise failed"))
+@patch("modules.processing._extract_audio_step", new=MagicMock())
+@patch("modules.processing._denoise_full_audio_step", new=MagicMock(side_effect=RuntimeError("denoise failed")))
 @patch("modules.processing._align_stems")
 @patch("modules.processing._final_mux_single_audio_step")
-@patch("modules.processing.is_valid_video", side_effect=[False, False])
+@patch("modules.processing.is_valid_video", new=MagicMock(side_effect=[False, False]))
 def test_process_hybrid_audio_denoise_only_failure_returns_false(
-    mock_is_valid,
     mock_final_mux,
     mock_align,
-    mock_full_denoise,
-    mock_extract,
     tmp_path,
 ):
     video = tmp_path / "v.mp4"
@@ -794,8 +777,8 @@ def test_verify_separation_fallback_pattern2(mock_valid, tmp_path):
 
 
 @patch("modules.processing.shutil.copy")
-@patch("modules.processing.is_valid_audio", return_value=True)
-def test_handle_enhance_output_fallback(mock_valid, mock_copy, tmp_path):
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=True))
+def test_handle_enhance_output_fallback(mock_copy, tmp_path):
     """Test _handle_enhance_output fallback when no output produced."""
     # Mock empty directory
     enhanced_dir = tmp_path / "enhanced"
@@ -835,8 +818,8 @@ def test_handle_enhance_output_success(mock_valid, tmp_path):
 
 
 @patch("modules.processing._run_denoise_separator")
-@patch("modules.processing.is_valid_audio", return_value=False)
-def test_denoise_background_step_no_selection(mock_valid, mock_run_separator, tmp_path):
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=False))
+def test_denoise_background_step_no_selection(mock_run_separator, tmp_path):
     """Test _denoise_background_step when no noise selection available."""
     bg_wav = tmp_path / "background.wav"
     bg_wav.write_text("background")
@@ -853,8 +836,8 @@ def test_denoise_background_step_no_selection(mock_valid, mock_run_separator, tm
     mock_run_separator.assert_called_once()
 
 
-@patch("modules.processing.is_valid_audio", return_value=True)
-def test_separate_stems_exception_handling(mock_valid, tmp_path):
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=True))
+def test_separate_stems_exception_handling(tmp_path):
     """Test _separate_stems_step handles separation exceptions."""
     audio = tmp_path / "audio.wav"
     audio.write_text("audio")
@@ -874,8 +857,8 @@ def test_separate_stems_exception_handling(mock_valid, tmp_path):
 
 
 @patch("modules.processing._run_denoise_separator")
-@patch("modules.processing.is_valid_audio", return_value=False)
-def test_denoise_background_step_success(mock_valid, mock_run_separator, tmp_path):
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=False))
+def test_denoise_background_step_success(mock_run_separator, tmp_path):
     """Test _denoise_background_step successful denoising."""
     bg_wav = tmp_path / "background.wav"
     bg_wav.write_text("background")
@@ -892,8 +875,8 @@ def test_denoise_background_step_success(mock_valid, mock_run_separator, tmp_pat
     mock_run_separator.assert_called_once()
 
 
-@patch("modules.processing.is_valid_video", return_value=True)
-def test_final_mix_step_skip(mock_video, tmp_path):
+@patch("modules.processing.is_valid_video", new=MagicMock(return_value=True))
+def test_final_mix_step_skip(tmp_path):
     """Test final_mix_step skips when output exists."""
     output = tmp_path / "output.mp4"
     output.write_text("output")
@@ -904,9 +887,9 @@ def test_final_mix_step_skip(mock_video, tmp_path):
         # Should skip without errors
 
 
-@patch("modules.processing.log_msg")
-@patch("modules.processing.is_valid_audio", return_value=True)
-def test_handle_enhance_output_with_valid_enhanced(mock_valid, mock_log, tmp_path):
+@patch("modules.processing.log_msg", new=MagicMock())
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=True))
+def test_handle_enhance_output_with_valid_enhanced(tmp_path):
     """Test _handle_enhance_output selects valid enhanced file."""
     enhanced_dir = tmp_path / "enhanced"
     enhanced_dir.mkdir()
@@ -938,9 +921,9 @@ def test_denoise_with_audio_validation(mock_run, mock_valid, tmp_path):
     assert result.exists()
 
 
-@patch("modules.processing.is_valid_audio", return_value=True)
-@patch("modules.processing.is_valid_video", return_value=True)
-def test_process_skip_no_reprocessing(mock_video, mock_audio, tmp_path):
+@patch("modules.processing.is_valid_audio", new=MagicMock(return_value=True))
+@patch("modules.processing.is_valid_video", new=MagicMock(return_value=True))
+def test_process_skip_no_reprocessing(tmp_path):
     """Test process skips when valid output already exists."""
     vid = tmp_path / "vid.mp4"
     vid.write_text("x")
@@ -961,7 +944,7 @@ def test_extract_audio_step_cleans_up_tmp(mock_valid, tmp_path):
 
     with patch("modules.processing.attempt_cpu_run_with_retry") as mock_retry:
 
-        def create_bad_tmp(*args, **kwargs):
+        def create_bad_tmp(*_args, **_kwargs):
             tmp_output.write_text("bad")
             return True
 
@@ -974,9 +957,9 @@ def test_extract_audio_step_cleans_up_tmp(mock_valid, tmp_path):
     assert not output.exists()
 
 
-@patch("modules.processing.log_msg")
+@patch("modules.processing.log_msg", new=MagicMock())
 @patch("modules.processing.is_valid_audio")
-def test_verify_separation_rename_background(mock_valid, mock_log, tmp_path):
+def test_verify_separation_rename_background(mock_valid, tmp_path):
     """Test _verify_separation_output renames background file."""
     sep_dir = tmp_path / "sep"
     sep_dir.mkdir()

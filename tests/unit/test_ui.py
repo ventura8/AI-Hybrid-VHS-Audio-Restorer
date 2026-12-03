@@ -14,8 +14,8 @@ def test_show_banner(capsys):
     assert "HARDWARE DETECTED" in captured.out
 
 
-@patch("modules.ui.input")
-def test_get_input_files_cli_valid(mock_input, tmp_path):
+@patch("modules.ui.input", MagicMock())
+def test_get_input_files_cli_valid(tmp_path):
     """Test _get_input_files with valid CLI argument."""
     video = tmp_path / "test.mp4"
     video.write_text("video")
@@ -183,18 +183,18 @@ def test_get_interactive_files_not_found(mock_input, capsys):
     assert "[Error] File not found" in captured.out
 
 
-@patch("modules.ui.input", side_effect=EOFError)
-def test_get_interactive_files_eof(mock_input):
+@patch("modules.ui.input", MagicMock(side_effect=EOFError))
+def test_get_interactive_files_eof():
     """Test _get_interactive_files handles EOFError."""
     files, use_source = modules.ui._get_interactive_files()
     assert files == []
 
 
 @patch("modules.ui.draw_progress_bar")
-@patch("modules.ui.time.sleep")
-@patch("modules.ui.get_cpu_name", return_value="TestCPU")
-@patch("modules.ui.get_gpu_name", return_value="TestGPU")
-def test_run_init_sequence(mock_gpu, mock_cpu, mock_sleep, mock_bar):
+@patch("modules.ui.time.sleep", MagicMock())
+@patch("modules.ui.get_cpu_name", MagicMock(return_value="TestCPU"))
+@patch("modules.ui.get_gpu_name", MagicMock(return_value="TestGPU"))
+def test_run_init_sequence(mock_bar):
     """Test run_init_sequence coverage."""
     cpu, gpu = modules.ui.run_init_sequence()
     assert cpu == "TestCPU"

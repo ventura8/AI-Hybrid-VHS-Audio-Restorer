@@ -353,7 +353,8 @@ def test_repair_file_writes_the_repaired_audio(tmp_path):
     assert _error_db(repaired.astype(np.float64), clean, SHORT_DROPOUT) < 5.0
 
 
-def test_print_source_is_the_source_unless_the_key_and_an_event_ask(tmp_path, print_on):
+@pytest.mark.usefixtures("print_on")
+def test_print_source_is_the_source_unless_the_key_and_an_event_ask(tmp_path):
     source = _write(tmp_path, "source.wav", _damaged(_clean()))
     strategy = {"defect_map": _map(_event("dropout", SHORT_DROPOUT))}
     assert event_repair.print_source(source, tmp_path, strategy) == tmp_path / "print_source" / "source_events.wav"

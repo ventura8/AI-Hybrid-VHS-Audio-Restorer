@@ -31,7 +31,7 @@ def test_extract_audio_step_cleanup_on_fail(tmp_path):
     with patch("modules.processing.is_valid_audio", return_value=False):
         with patch("modules.processing.attempt_cpu_run_with_retry") as mock_retry:
 
-            def create_bad_tmp(*args, **kwargs):
+            def create_bad_tmp(*_args, **_kwargs):
                 tmp = out.with_suffix(".tmp.wav")
                 tmp.write_text("corrupt")
                 return True
@@ -57,7 +57,7 @@ def test_extract_audio_step_existing_unlink(tmp_path):
     with patch("modules.processing.is_valid_audio", side_effect=[False, True]):
         with patch("modules.processing.attempt_cpu_run_with_retry") as mock_retry:
 
-            def create_tmp(*args, **kwargs):
+            def create_tmp(*_args, **_kwargs):
                 tmp = out.with_suffix(".tmp.wav")
                 tmp.write_text("replacement-audio")
                 return True
@@ -216,7 +216,7 @@ def test_final_mix_step_existing_unlink(tmp_path):
     with patch("modules.processing.is_valid_video", side_effect=[False, True]):
         with patch("modules.processing.attempt_cpu_run_with_retry") as mock_retry:
 
-            def create_tmp(*args, **kwargs):
+            def create_tmp(*_args, **_kwargs):
                 tmp = out.with_suffix(".tmp.mp4")
                 tmp.touch()
                 return True
@@ -227,27 +227,23 @@ def test_final_mix_step_existing_unlink(tmp_path):
             assert out.exists()
 
 
-@patch("modules.processing._filter_precondition_step", side_effect=lambda orig, precond, *args, **kwargs: orig)
-@patch("modules.processing.get_video_duration_sec", return_value=10)
-@patch("modules.processing._extract_audio_step")
+@patch("modules.processing._filter_precondition_step", new=MagicMock(side_effect=lambda orig, precond, *args, **kwargs: orig))
+@patch("modules.processing.get_video_duration_sec", new=MagicMock(return_value=10))
+@patch("modules.processing._extract_audio_step", new=MagicMock())
 @patch("modules.processing._denoise_full_audio_step", return_value=Path("df.wav"))
 @patch("modules.processing._separate_stems_step")
 @patch("modules.processing._enhance_vocals_step")
 @patch("modules.processing._denoise_background_step")
 @patch("modules.processing._align_stems")
 @patch("modules.processing._final_mux_single_audio_step")
-@patch("modules.processing.is_valid_video", side_effect=[False, True])
+@patch("modules.processing.is_valid_video", new=MagicMock(side_effect=[False, True]))
 def test_process_hybrid_audio_denoise_only(
-    mock_is_valid,
     mock_final_mux,
     mock_align,
     mock_bg_denoise,
     mock_enhance,
     mock_sep,
     mock_full_denoise,
-    mock_extract,
-    mock_dur,
-    mock_precond,
     tmp_path,
 ):
     """Ensure denoise_only mode bypasses separation/enhancement branches."""
@@ -461,7 +457,7 @@ def test_the_optional_neural_stage_writes_apart_from_the_fallback_and_stale_outp
     stale.write_text("partial")
     seen = {}
 
-    def fake_denoise_or(source, output_dir, wanted, fallback):
+    def fake_denoise_or(_source, output_dir, wanted, fallback):
         seen["dir"] = output_dir
         seen["wanted"] = wanted
         return fallback()

@@ -125,7 +125,7 @@ def _pauses(count, spans):
     return mask, mask.copy()
 
 
-def _with_song(noise, spans, song_spans):
+def _with_song(noise, song_spans):
     """`noise` with a melody under the VAD in `song_spans` (20 ms frame spans of `spans`)."""
     out = noise.copy()
     frame = int(pause_metrics.FRAME_S * RATE)
@@ -141,7 +141,7 @@ SPANS = [(50, 100), (200, 240), (400, 460)]
 def test_a_sung_run_leaves_the_mask_alone():
     """Of three runs one holds a melody: only its frames leave (40 of 150, under half)."""
     noise = tape_hiss(10.0, 7)
-    source = _with_song(noise, SPANS, [SPANS[1]])
+    source = _with_song(noise, [SPANS[1]])
     pauses = _pauses(len(source) // int(pause_metrics.FRAME_S * RATE), SPANS)
     kept = pause_partials.unsung(source, RATE, pauses)
     left_out = (int(pauses[0].sum() - kept.sum()), bool(kept[200:240].any()), bool(kept[50:100].all()), bool(kept[400:460].all()))
@@ -151,7 +151,7 @@ def test_a_sung_run_leaves_the_mask_alone():
 def test_a_sung_passage_keeps_no_pause():
     """Two of the three runs sung (100 of 150 frames): the window is a sung passage and keeps none."""
     noise = tape_hiss(10.0, 8)
-    source = _with_song(noise, SPANS, SPANS[1:])
+    source = _with_song(noise, SPANS[1:])
     pauses = _pauses(len(source) // int(pause_metrics.FRAME_S * RATE), SPANS)
     assert not pause_partials.unsung(source, RATE, pauses).any()
 

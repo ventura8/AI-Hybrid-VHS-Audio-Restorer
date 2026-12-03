@@ -1,4 +1,4 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -83,8 +83,8 @@ def test_analyze_vhs_audio_profile(tmp_path):
     assert prof["notch"] == 50.0
 
 
-@patch("modules.filters.is_valid_audio", return_value=True)
-def test_filter_auto_vhs_native_step_skips_when_valid(mock_valid, tmp_path):
+@patch("modules.filters.is_valid_audio", new=MagicMock(return_value=True))
+def test_filter_auto_vhs_native_step_skips_when_valid(tmp_path):
     """Step skips filtering if output is already valid."""
     orig = tmp_path / "orig.wav"
     out_dir = tmp_path / "out_dir"
@@ -106,7 +106,7 @@ def test_filter_auto_vhs_native_step_success(mock_valid, mock_retry, tmp_path):
     output_wav = out_dir / "auto_vhs_filtered_orig.wav"
     tmp_wav = output_wav.with_suffix(".tmp.wav")
 
-    def fake_retry(cmd_builder, threads, description, total_duration):
+    def fake_retry(*_args, **_kwargs):
         tmp_wav.write_text("filtered")
         return True
 
@@ -570,7 +570,7 @@ def test_cathar_noiseprint_step_regenerates_corrupt_json(tmp_path):
     corrupt_json = out_dir / f"noise_corrupt_test_single_{cathar.CATHAR_NOISEPRINT_DURATION_S:g}s.np.json"
     corrupt_json.write_text("{invalid json content")
 
-    def fake_execute(slice_wav, output_json):
+    def fake_execute(_slice_wav, _output_json):
         assert not corrupt_json.exists()
         return corrupt_json
 

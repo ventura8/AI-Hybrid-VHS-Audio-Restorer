@@ -299,7 +299,7 @@ def test_a_failure_inside_the_stage_leaves_the_audio_usable(humming, tmp_path):
     assert "after failure" in log.call_args[0][0]
 
 
-def test_the_cap_bounds_a_passing_partial(tmp_path):
+def test_the_cap_bounds_a_passing_partial():
     """A voiced harmonic parked on a line for a moment cannot lift the estimate past the cap."""
     frames = 400
     envelope = np.full((frames, 1, 1), 0.01 + 0j)

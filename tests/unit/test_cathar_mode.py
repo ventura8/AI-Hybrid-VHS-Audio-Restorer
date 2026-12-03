@@ -89,7 +89,7 @@ def test_run_cathar_step_executes_command(tmp_path):
     in_wav.write_bytes(b"input")
     tmp_wav = out_wav.with_suffix(".tmp.wav")
 
-    def fake_run(cmd, description=None, total_duration=None):
+    def fake_run(*_args, **_kwargs):
         tmp_wav.write_bytes(b"valid_audio_data")
 
     with (
@@ -108,7 +108,7 @@ def test_run_cathar_step_cleans_tmp_on_exception(tmp_path):
     in_wav.write_bytes(b"input")
     tmp_wav = out_wav.with_suffix(".tmp.wav")
 
-    def fake_fail(cmd, description=None, total_duration=None):
+    def fake_fail(*_args, **_kwargs):
         tmp_wav.write_bytes(b"corrupt")
         raise OSError("Process failed")
 

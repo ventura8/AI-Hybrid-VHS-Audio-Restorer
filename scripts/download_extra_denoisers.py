@@ -92,7 +92,7 @@ def sha256_file(path):
 
 def fetch(url, expected):
     """The bytes at `url`; refused unless they hash to `expected`."""
-    if url not in PINNED_URLS:
+    if not url.startswith("https://") or url not in PINNED_URLS:
         raise SystemExit(f"{url}: not one of the pinned URLs; refusing to fetch it")
     with urllib.request.urlopen(url) as response:
         data = response.read()
