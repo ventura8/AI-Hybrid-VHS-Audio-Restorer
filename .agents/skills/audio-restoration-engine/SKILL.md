@@ -1501,7 +1501,12 @@ Known gaps:
   rate; its template spans one frame (two heads). Interpolation alone costs
   programme under loud speech (a glitch 21 dB under the voice came down
   16 dB, 26 dB with the template). Gaps over 8 samples take Burg Janssen
-  after LSAR; pass 1 writes the map (`two_pass_maps.write_defect_map`) with
+  after LSAR, about 3.3x real time a channel. Its speedups change no sample
+  (`tests/unit/test_buzz_repair_speed.py`): Burg in place, a cached LSAR
+  layout, and a span's channels and 60 s blocks in up to 4 processes
+  (stereo 2.2x); one channel's glitches stay serial, each Burg reading its
+  neighbours' refills. A WAV's bytes differ run to run only in libsndfile's
+  PEAK timestamp, so compare samples. Pass 1 writes the map (`two_pass_maps.write_defect_map`) with
   `two_pass_defect_map` or `two_pass_defect_repair` on
   (`docs/configuration.md`, "Two-Pass Restoration").
 - `two_pass_rule_damage_cathar` stays off until the ear confirms it.

@@ -160,7 +160,17 @@ def ramp_slice(length, sample_rate, low, high, ramp_s=RAMP_S):
     return weights
 
 
-def _patch_whole(handle, span, estimate, context):
+def _channel_jobs(block, start, end, rate, span):
+    """`estimate`'s arguments for each channel the span names."""
+    return [(block[:, channel], start, end, rate, span) for channel in span.channels]
+
+
+def _estimated(estimate, jobs, mapper):
+    """`estimate` over each job's arguments, in the jobs' order: by the builtin `map`, or a pool's."""
+    return list(mapper(estimate, *zip(*jobs))) if jobs else []
+
+
+def _patch_whole(handle, span, estimate, context, mapper=map):
     """Subtracts the ramped estimate inside one span of the open file, read whole; True when any channel changed."""
     low, high = max(0, span.start - context), min(handle.frames, span.end + context)
     handle.seek(low)
@@ -168,8 +178,7 @@ def _patch_whole(handle, span, estimate, context):
     start, end = span.start - low, span.end - low
     weights = edge_ramp(end - start, handle.samplerate)
     changed = False
-    for channel in span.channels:
-        found = estimate(block[:, channel], start, end, handle.samplerate, span)
+    for channel, found in zip(span.channels, _estimated(estimate, _channel_jobs(block, start, end, handle.samplerate, span), mapper)):
         if found is not None:
             block[start:end, channel] -= weights * found
             changed = True
@@ -185,20 +194,43 @@ def blocks(length, core, overlap):
     return [(max(start - half, 0), min(start + core + half, length)) for start in range(0, length, core)]
 
 
-def _block_estimate(source, span, keep, estimate, context):
-    """`(source samples, estimate)` over one block's kept samples ([n, channels], the estimate zero where none)."""
+def _read_block(source, span, keep, context):
+    """`(block, first - low, last - low)`: one block's kept samples with `context` either side, read from the source."""
     first, last = span.start + keep[0], span.start + keep[1]
     low, high = max(0, first - context), min(source.frames, last + context)
     source.seek(low)
-    block = source.read(high - low, dtype="float64", always_2d=True)
-    found = np.zeros((last - first, block.shape[1]))
+    return source.read(high - low, dtype="float64", always_2d=True), first - low, last - low
+
+
+def _block_estimates(source, span, keeps, estimate, context, mapper=map):
+    """`(source samples, estimate, changed)` per kept block ([n, channels], the estimate zero where none).
+
+    Every block's channels go to `mapper` in one call, so a pool estimates them side by side; each block reads only
+    the untouched source, so the order they are estimated in changes nothing.
+    """
+    reads = [_read_block(source, span, keep, context) for keep in keeps]
+    values = _estimated(
+        estimate, sum((_channel_jobs(block, start, end, source.samplerate, span) for block, start, end in reads), []), mapper
+    )
+    shares = _groups(values, len(span.channels))
+    return [_assemble(block, start, end, span, share) for (block, start, end), share in zip(reads, shares)]
+
+
+def _groups(items, size):
+    """`items` in consecutive groups of `size` (the last may be shorter)."""
+    starts = range(0, len(items), size)
+    return [items[first:][:size] for first in starts]
+
+
+def _assemble(block, start, end, span, values):
+    """One block's `(source samples, estimate, changed)` from its channels' estimates."""
+    found = np.zeros((end - start, block.shape[1]))
     changed = False
-    for channel in span.channels:
-        value = estimate(block[:, channel], first - low, last - low, source.samplerate, span)
+    for channel, value in zip(span.channels, values):
         if value is not None:
             found[:, channel] = value
             changed = True
-    return block[slice(first - low, last - low)], found, changed
+    return block[start:end], found, changed
 
 
 def _crossfaded(held, found):
@@ -209,31 +241,50 @@ def _crossfaded(held, found):
     return found
 
 
-def _patch_blocked(handle, source, span, estimate, context):
-    """`_patch_whole` for a long span: each block's estimate read from the untouched source, crossfaded and written."""
-    rate, length = handle.samplerate, span.end - span.start
-    pieces = blocks(length, int(round(BLOCK_S * rate)), int(round(BLOCK_OVERLAP_S * rate)))
-    nexts = [after[0] for after in pieces[1:]] + [length]
+def _patch_blocked(handle, source, span, estimate, context, mapper=map, width=1):
+    """`_patch_whole` for a long span: each block's estimate read from the untouched source, crossfaded and written.
+
+    `width` blocks are estimated per `mapper` call (a pool's worker count); they are written in order as before.
+    """
+    length = span.end - span.start
+    pieces = blocks(length, int(round(BLOCK_S * handle.samplerate)), int(round(BLOCK_OVERLAP_S * handle.samplerate)))
+    bounds = list(zip(pieces, [after[0] for after in pieces[1:]] + [length]))
     held, changed = np.zeros((0, handle.channels)), False
-    for keep, next_start in zip(pieces, nexts):
-        samples, found, any_channel = _block_estimate(source, span, keep, estimate, context)
-        found, changed = _crossfaded(held, found), changed or any_channel
-        final = next_start - keep[0]
-        handle.seek(span.start + keep[0])
-        weights = ramp_slice(length, rate, keep[0], next_start).reshape(-1, 1)
-        handle.write((samples[:final] - weights * found[:final]).astype(np.float32))
-        held = found[final:]
+    for group in _groups(bounds, width):
+        estimates = _block_estimates(source, span, [keep for keep, _ in group], estimate, context, mapper)
+        held, any_channel = _write_group(handle, span, group, estimates, held)
+        changed = changed or any_channel
     return changed
 
 
-def _patch_span(handle, source, span, estimate, context):
+def _write_group(handle, span, group, estimates, held):
+    """Writes a group of blocks in order; returns `(tail to hold, whether any block changed)`."""
+    changed = False
+    for bound, estimated in zip(group, estimates):
+        held, any_channel = _write_block(handle, span, bound, estimated, held)
+        changed = changed or any_channel
+    return held, changed
+
+
+def _write_block(handle, span, bound, estimated, held):
+    """Writes one block's kept samples less its crossfaded, ramped estimate; returns `(tail to hold, changed)`."""
+    (keep, next_start), (samples, found, any_channel) = bound, estimated
+    found = _crossfaded(held, found)
+    final = next_start - keep[0]
+    handle.seek(span.start + keep[0])
+    weights = ramp_slice(span.end - span.start, handle.samplerate, keep[0], next_start).reshape(-1, 1)
+    handle.write((samples[:final] - weights * found[:final]).astype(np.float32))
+    return found[final:], any_channel
+
+
+def _patch_span(handle, source, span, estimate, context, mapper=map, width=1):
     """One span patched whole, or block by block when it runs past `BLOCK_S`."""
     if span.end - span.start <= int(round(BLOCK_S * handle.samplerate)):
-        return _patch_whole(handle, span, estimate, context)
-    return _patch_blocked(handle, source, span, estimate, context)
+        return _patch_whole(handle, span, estimate, context, mapper)
+    return _patch_blocked(handle, source, span, estimate, context, mapper, width)
 
 
-def patch(source_wav, target_wav, found_spans, estimate, context):
+def patch(source_wav, target_wav, found_spans, estimate, context, mapper=map, width=1):
     """Writes `target_wav`: the source's own bytes, less each span's ramped estimate; returns the spans changed.
 
     `estimate(signal, start, end, sample_rate, span)` reads one channel of the span with `context` samples either side
@@ -246,5 +297,5 @@ def patch(source_wav, target_wav, found_spans, estimate, context):
         shutil.copyfile(str(source_wav), str(partial))
         with sf.SoundFile(str(partial), "r+") as handle, sf.SoundFile(str(source_wav)) as source:
             for span in found_spans:
-                changed += int(_patch_span(handle, source, span, estimate, context))
+                changed += int(_patch_span(handle, source, span, estimate, context, mapper, width))
     return changed

@@ -23,9 +23,14 @@ The change is ramped in and out at the span's edges (`defect_span_apply.edge_ram
 Key `two_pass_buzz_repair`, off until the AI ear confirms it.
 """
 
+import contextlib
+import functools
+import os
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
+import soundfile as sf
 
 from . import defect_span_apply
 from .config import TWO_PASS_BUZZ_REPAIR, TWO_PASS_BUZZ_TEMPLATE
@@ -78,6 +83,13 @@ BURG_ITERATIONS = 3
 TEMPLATE_MIN_FRAMES = 50
 TEMPLATE_MAX_FRAMES = 200
 TEMPLATE_HALF_S = 0.001
+# The spans' channels, and a long span's blocks, read only the untouched source, so they are estimated side by side
+# in this many processes at most (fewer on a smaller machine), each result written exactly as the serial loop wrote
+# it. Below `POOL_MIN_S` of span audio (all channels) the processes' start-up would cost more than they save: the
+# repair runs at about 3x real time a channel, Burg's 1280 sequential steps a glitch, and each glitch's Burg reads its
+# neighbours' refills, so one channel's train cannot be split.
+MAX_WORKERS = 4
+POOL_MIN_S = 20.0
 STAGE_FAILURES = (OSError, RuntimeError, ValueError, MemoryError, np.linalg.LinAlgError)
 
 
@@ -212,15 +224,28 @@ def detect(signal, sample_rate, rates=FIELD_RATES_HZ):
 
 
 def burg(samples, order):
-    """Prediction coefficients [1, a1..ap] by Burg's method (the forward and backward errors' harmonic mean)."""
-    forward, backward = samples[1:].astype(np.float64), samples[:-1].astype(np.float64)
-    coefficients = np.ones(1)
-    for _ in range(order):
+    """Prediction coefficients [1, a1..ap] by Burg's method (the forward and backward errors' harmonic mean).
+
+    The errors are updated in place in two buffers that shrink by a sample a step, and the coefficients in place in
+    one array: every product and sum is the one the allocating form computed, in the same order, so the result is
+    identical to the bit (tests/unit/test_buzz_repair_speed.py) at a fifth less time.
+    """
+    forward_all, backward_all = samples[1:].astype(np.float64), samples[:-1].astype(np.float64)
+    count = len(forward_all)
+    scaled_backward, scaled_forward = np.empty(count), np.empty(count)
+    coefficients = np.zeros(order + 1)
+    coefficients[0] = 1.0
+    for step in range(order):
+        size = count - step
+        forward, backward = forward_all[step:], backward_all[:size]
         energy = float(forward @ forward + backward @ backward)
         reflection = -2.0 * float(forward @ backward) / energy if energy > 0.0 else 0.0
-        extended = np.concatenate([coefficients, [0.0]])
-        coefficients = extended + reflection * extended[::-1]
-        forward, backward = (forward + reflection * backward)[1:], (backward + reflection * forward)[:-1]
+        head = coefficients[: step + 2]
+        head += reflection * head[::-1]
+        np.multiply(backward, reflection, out=scaled_backward[:size])
+        np.multiply(forward, reflection, out=scaled_forward[:size])
+        forward += scaled_backward[:size]
+        backward += scaled_forward[:size]
     return coefficients
 
 
@@ -285,10 +310,20 @@ def _lsar(window, start, gap, coefficients):
     known = np.convolve(piece, coefficients)[slice(order, order + gap + order)]
     column = np.zeros(gap + order)
     column[: order + 1] = coefficients
-    rows = np.arange(gap + order)[:, None] - np.arange(gap)[None, :]
-    on_unknown = np.where((rows >= 0) & (rows <= order), column[np.clip(rows, 0, order)], 0.0)
-    normal = on_unknown.T @ on_unknown + 1e-9 * np.eye(gap)
+    inside, index, ridge = _lsar_layout(gap, order)
+    on_unknown = np.where(inside, column[index], 0.0)
+    normal = on_unknown.T @ on_unknown + ridge
     return np.linalg.solve(normal, -on_unknown.T @ known)
+
+
+@functools.lru_cache(maxsize=64)
+def _lsar_layout(gap, order):
+    """`_lsar`'s banded layout for one (gap, order): which cells hold a coefficient, which one, and the ridge.
+
+    They depend only on the shape, so each glitch's 50 iterations (and every glitch of a train) read them once.
+    """
+    rows = np.arange(gap + order)[:, None] - np.arange(gap)[None, :]
+    return (rows >= 0) & (rows <= order), np.clip(rows, 0, order), 1e-9 * np.eye(gap)
 
 
 def _quiet_frames(signal, instants, half, period):
@@ -358,9 +393,29 @@ def _rates(span):
     return (float(rate),) if rate else FIELD_RATES_HZ
 
 
-def _estimate(signal, start, end, sample_rate, span):
-    """`defect_span_apply.patch`'s estimate for one buzz span's channel."""
-    return repair(signal, start, end, sample_rate, template=TWO_PASS_BUZZ_TEMPLATE, rates=_rates(span))
+def _estimate(signal, start, end, sample_rate, span, template=None):
+    """`defect_span_apply.patch`'s estimate for one buzz span's channel (`template` None reads the config key)."""
+    template = TWO_PASS_BUZZ_TEMPLATE if template is None else template
+    return repair(signal, start, end, sample_rate, template=template, rates=_rates(span))
+
+
+def pool_width(found, sample_rate):
+    """How many processes estimate side by side: 1 under `POOL_MIN_S` of span audio, else the most jobs one span has."""
+    if sum((span.end - span.start) * len(span.channels) for span in found) < POOL_MIN_S * sample_rate:
+        return 1
+    block = max(1, int(round(defect_span_apply.BLOCK_S * sample_rate)))
+    jobs = max(len(span.channels) * -(-(span.end - span.start) // block) for span in found)
+    return max(1, min(MAX_WORKERS, os.cpu_count() or 1, jobs))
+
+
+@contextlib.contextmanager
+def _mapper(width):
+    """`(map, width)` to estimate with: the builtin `map`, or a process pool's `map` over `width` workers."""
+    if width < 2:
+        yield map, 1
+        return
+    with ProcessPoolExecutor(max_workers=width) as pool:
+        yield pool.map, width
 
 
 def apply_when_needed(source_wav, audio_dir, strategy=None):
@@ -384,10 +439,18 @@ def _apply(source_wav, audio_dir, defect_map):
     output_dir = Path(audio_dir) / "buzz_repair"
     output_dir.mkdir(parents=True, exist_ok=True)
     target = stage_output(output_dir, "debuzzed", source_wav)
-    changed = defect_span_apply.patch(source_wav, target, found, _estimate, defect_span_apply.context_samples(source_wav))
+    # The template key is read here and handed to every worker, so a worker's own import cannot read another value.
+    estimate = functools.partial(_estimate, template=TWO_PASS_BUZZ_TEMPLATE)
+    with _mapper(pool_width(found, _sample_rate(source_wav))) as (mapper, width):
+        changed = defect_span_apply.patch(source_wav, target, found, estimate, defect_span_apply.context_samples(source_wav), mapper, width)
     if not changed:
         target.unlink(missing_ok=True)
         log_msg(f"    [Buzz Repair] Skipped: no field-locked glitch train in {len(found)} span(s).")
         return source_wav
     log_msg(f"    [Buzz Repair] Repaired {changed} of {len(found)} buzz span(s).")
     return target
+
+
+def _sample_rate(path):
+    """The file's sample rate."""
+    return sf.info(str(path)).samplerate
