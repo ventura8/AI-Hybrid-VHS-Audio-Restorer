@@ -111,3 +111,11 @@ def test_the_tracked_whine_needs_a_long_span_and_a_fast_rate():
     """Too short a span, or a rate whose Nyquist sits under the band and its neighbourhood, reads 0."""
     assert defect_spans.tracked_whistle_db(np.zeros(1000), RATE) == 0.0
     assert defect_spans.tracked_whistle_db(np.zeros(4 * RATE), 32000) == 0.0
+
+
+def test_a_nan_whistle_reading_is_zero(monkeypatch):
+    """`whistle_line_db` NaN (or None) reads 0, never NaN, so the max over the line rates stays finite."""
+    readings = iter([float("nan"), None])
+    monkeypatch.setattr(defect_spans.dsp_metrics, "whistle_line_db", lambda *_args: next(readings))
+    excess, _line = defect_spans.whistle_reading(np.zeros(4000), 44100)
+    assert excess == 0.0

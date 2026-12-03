@@ -2946,7 +2946,7 @@ key, and the tuning driver knows them.
 
 ## Gaps in the Source's Audio Timestamps
 
-The extraction keeps the source's audio on its own timeline, with no key. A
+The extraction keeps the source's audio on its own timeline. A
 plain `ffmpeg -i src -acodec pcm_f32le` joins the decoded packets end to
 end, so a stream whose timestamps jump lost the jumps: gutsy-subs (v1.5.1
 holdout) carries five gaps of about 3 s in its AAC audio (6.98-10.01,
@@ -2955,26 +2955,45 @@ extraction came out 136.0 s against the source's 150.98 s, and everything
 after 10 s played early, by up to 15 s at the end. Shift sync applies one
 constant offset and cannot catch it.
 
-`modules/audio_gaps.py` reads the first audio stream's packet timestamps
-(`ffprobe`, no decode). When a packet starts more than 0.1 s after the
-previous one ended, the extraction adds
-`aresample=async=1:min_hard_comp=0.1`, which writes silence where the
+`modules/audio_gaps.py` reads the packet timestamps (`ffprobe`, no decode)
+of the stream the extraction decodes. The restoration's extraction passes no
+`-map`, so ffmpeg takes its automatic pick (the most channels, a
+default-flagged stream first, the first stream on a tie), and the probe
+reads that same stream; the ear's decode maps `0:a:0` and probes `a:0`. When
+a packet starts more than 0.1 s after the previous one ended, the extraction
+adds `aresample=async=1:min_hard_comp=0.1`, which writes silence where the
 timestamps jump and keeps the first sample where it was (no `first_pts`:
 the mux places the track at the source's audio start, see "Mux Timing and
-Rate"). A gap-free source gets no filter, because the filter is not neutral
+Rate"). `async=1` also sets `min_comp` to 0.001, so the filter soft-stretches
+every smaller timestamp deviation over 1 ms as well.
+`audio_gap_fill_hard_only` (off) adds `min_comp=1.0`, so only the hard fill
+acts; on gutsy-subs the two render the same samples (its only deviations
+are the five gaps), and no other source measured has a gap (2026-12-03), so
+the key moves no measured output and waits for the ear like any output
+change. A gap-free source gets no filter, because the filter is not neutral
 on every source: forced onto the Gaudeamus5 excerpts (AAC at 44.1 kHz) it
 changed the samples. With the gate, the extraction is sample-identical to
 the plain command on the nine Tata excerpts of
 `experiments/tune_v150_confirm/excerpts` and eight
-`experiments/ia_corpus_holdout` clips, stereo and mono alike. An unreadable
-probe keeps the plain command.
+`experiments/ia_corpus_holdout` clips, stereo and mono alike.
+
+The probe reads the packets in stream order and splits them where the pts
+steps back past the previous packet's start (a timestamp reset), so a reset
+is never read as one gap spanning both runs. A packet without a pts is
+skipped and one without a duration is taken to reach the next packet, so
+neither opens a gap. A probe that times out, exits non-zero or cannot be
+parsed logs a WARNING and keeps the plain command.
 
 Pass 1 of the two-pass restoration, the scanner and the ear's source
 readings all read the extracted WAV, so they see the same timeline. The
 ear's own decode of a non-WAV file (`modules/ear/audio_io.extract_wav`)
 takes the same gated filter, so its readings compare like with like: on the
 17 sources above it is sample-identical to its plain decode, and
-gutsy-subs decodes to 150.998 s where it read 135.957 s.
+gutsy-subs decodes to 150.998 s where it read 135.957 s. Its cache name
+carries a version and which fill ran (`_v2nofill`, `_v2fill`,
+`_v2hardfill`), so a decode from before the fill, or under the other
+setting, is never reused, and ffmpeg writes a partial beside the cache that
+is published only when it succeeds, so a killed run leaves no truncated WAV.
 
 Re-rendered in `auto` with the fix, gutsy-subs' restored track runs
 150.998 s, the source's audio length to the sample at 8 kHz, and

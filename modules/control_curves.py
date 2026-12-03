@@ -118,7 +118,8 @@ def audibility(timeline):
 
 def audibility_classes(timeline):
     """Per row, the audibility class's name."""
-    return np.asarray(AUDIBILITY_CLASSES)[np.digitize(audibility(timeline), AUDIBILITY_EDGES_DB)]
+    # A NaN row (no hiss reading) is inaudible, not loud: digitize puts NaN past every edge.
+    return np.asarray(AUDIBILITY_CLASSES)[np.digitize(np.nan_to_num(audibility(timeline), nan=-np.inf), AUDIBILITY_EDGES_DB)]
 
 
 def offset_rows(timeline, knob, table=None):

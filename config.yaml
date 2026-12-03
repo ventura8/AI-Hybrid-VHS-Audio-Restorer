@@ -1481,6 +1481,12 @@ two_pass_control_curves: false
 # joined by `;` (scripts/tune_control_curves.py writes it). Empty: every offset
 # 0, the shipped constants.
 two_pass_control_table: ""
+# Gap fill on a source whose audio timestamps jump (modules/audio_gaps.py). The
+# default filter, aresample=async=1:min_hard_comp=0.1, fills jumps over 0.1 s
+# with silence and also soft-stretches every smaller deviation over 1 ms
+# (async=1 sets min_comp 0.001). true adds min_comp=1.0, so only the hard fill
+# acts. Off keeps today's extraction; an output change awaiting the ear.
+audio_gap_fill_hard_only: false
 # The calibrated listener the app's own ear judges for: "user" plays the loud
 # frames at their measured level plus 4 dB (86.8 dB SPL), as the harness does
 # with AI_RESTORE_LISTENER. Empty: the unmeasured 75 dB SPL.

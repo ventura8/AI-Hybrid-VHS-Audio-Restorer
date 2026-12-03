@@ -6,6 +6,7 @@ import numpy as np
 import soundfile as sf
 
 from modules.ear import audio_io
+from modules.hygiene import partial_path
 
 RATE = 44100
 
@@ -33,7 +34,8 @@ def test_extract_wav_calls_ffmpeg_for_a_container(tmp_path):
         target = audio_io.extract_wav(video, tmp_path / "cache")
     assert target.parent == tmp_path / "cache"
     assert target.suffix == ".wav"
-    assert run.call_args[0][0][-1] == str(target)
+    # ffmpeg writes the partial beside the target, published only on success (hygiene.atomic_target).
+    assert run.call_args[0][0][-1] == str(partial_path(target))
 
 
 def test_windows_keep_a_tail_of_at_least_five_seconds():
