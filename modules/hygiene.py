@@ -24,6 +24,8 @@ removes a stale one first (`remove_stale`).
 
 import contextlib
 import filecmp
+import gc
+import itertools
 import os
 import secrets
 import shutil
@@ -31,9 +33,13 @@ import tempfile
 import time
 from pathlib import Path
 
+import psutil
+
 from .utils import log_msg
 
 PARTIAL_MARKER = ".tmp"
+# The AI ear's disk-backed scratch (modules/ear/judge.py, Scratch): memmaps a Windows process may still hold.
+JUDGE_SCRATCH_PREFIX = ".judge_scratch_"
 _TEMP_ENV_KEYS = ("TMPDIR", "TEMP", "TMP")
 
 
@@ -227,7 +233,72 @@ def sweep_partials(work_dir):
         _remove_swept(path, removed, _remove_link, "link")
     if removed:
         log_msg(f"  [Hygiene] Removed {len(removed)} unfinished partial file(s) or link(s) from the previous run.")
+    sweep_judge_scratch(work_dir)
     return removed
+
+
+def judge_scratch_dirs(root):
+    """Every `.judge_scratch_*` folder under `root` that is a real directory, walked without following a link and
+    without descending into a scratch folder."""
+    if is_link(root) or not Path(root).is_dir():
+        return []
+    found = []
+    for here, dirs, _files in os.walk(root, followlinks=False):
+        found += _split_scratch(here, dirs)
+    return found
+
+
+def _split_scratch(here, dirs):
+    """The judge scratch folders among `dirs`; `dirs` is left holding the real, non-scratch ones to descend into."""
+    real = _real_dirs(here, dirs)
+    scratch = list(filter(_is_judge_scratch, real))
+    dirs[:] = list(itertools.filterfalse(_is_judge_scratch, real))
+    return [Path(here) / name for name in scratch]
+
+
+def _is_judge_scratch(name):
+    """Whether a directory name is a judge scratch folder's."""
+    return name.startswith(JUDGE_SCRATCH_PREFIX)
+
+
+def _process_start():
+    """This process's start time, seconds since the epoch (a folder modified before it is no live judge's here)."""
+    return psutil.Process().create_time()
+
+
+def sweep_judge_scratch(work_dir):
+    """Removes the AI ear's scratch folders an earlier process left under `work_dir` (a still-mapped memmap made its
+    delete fail on Windows); returns the folders removed. A folder modified since this process started may be a live
+    judge's and is left alone; one that stays locked is kept with a WARNING."""
+    started = _process_start()
+    removed = []
+    for folder in judge_scratch_dirs(work_dir):
+        if _modified_before(folder, started) and remove_scratch(folder):
+            removed.append(folder)
+    if removed:
+        log_msg(f"  [Hygiene] Removed {len(removed)} leftover judge scratch folder(s) from an earlier run.")
+    return removed
+
+
+def _modified_before(folder, started):
+    """Whether `folder` was last modified before `started` (False when it has gone meanwhile)."""
+    try:
+        return folder.stat().st_mtime < started
+    except OSError:
+        return False
+
+
+def remove_scratch(folder, attempts=5, delay_s=0.2):
+    """Removes a judge scratch folder once the garbage collector has released its memmaps, retrying briefly for the
+    handles Windows releases late; logs a WARNING and returns False when it stays."""
+    gc.collect()
+    if remove_tree(folder, attempts=attempts, delay_s=delay_s):
+        return True
+    log_msg(
+        f"    [Warning] Could not remove the judge scratch folder {folder}; it is removed when the work directory is reopened.",
+        level="WARNING",
+    )
+    return False
 
 
 def _restore_env(saved_env):

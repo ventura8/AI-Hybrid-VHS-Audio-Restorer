@@ -1831,6 +1831,20 @@ fails, and the clip falls back to shift. A machine without a CUDA GPU of
 4 GB or more therefore already syncs drift clips by shift; the hunt's DTW
 outputs came from the GPU path.
 
+A non-finite sample (NaN or inf) in the track the CPU warp reads now stays
+local. The warp is streamed (`modules/sync.py`, `_warp_block_cpu`): each
+block prefilters its spline on the span it reads plus `SPLINE_MARGIN`, so
+a NaN spoils only the blocks whose span holds it. The whole-track
+prefilter it replaced is recursive, and one NaN spread to every sample of
+its channel. On finite input every sample is the whole-track spline's
+(`tests/unit/test_dtw_warp_cpu_streamed.py`). No guard checks the samples
+before the warp: the lag estimate reads non-finite samples as 0 for its
+correlation only (`_calculate_cross_correlation_lag`), and the warp
+indices fall back to the whole track when one is not finite
+(`_coefficient_span`). In
+practice the track is finite: it is the chain's last stage output, a
+`pcm_f32le` WAV written by ffmpeg or by the app's stages.
+
 ## cathar Declip and Dehum
 
 Two `cathar` keys added on 2026-10-10 for round C4, both defaulting to what

@@ -31,6 +31,7 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import resample_poly
 
+from modules import hygiene
 from modules.ear import (
     audio_io,
     balance_metrics,
@@ -116,7 +117,7 @@ class Verdict:
 MONO_BLOCK_FRAMES = 1 << 20
 
 
-SCRATCH_PREFIX = ".judge_scratch_"
+SCRATCH_PREFIX = hygiene.JUDGE_SCRATCH_PREFIX
 
 
 class Scratch:
@@ -271,12 +272,17 @@ def judge(source_wav, output_wav):
 
     The whole-file signals live in a scratch folder beside the render (`Scratch`), removed on return; on a failure
     the traceback's frames are cleared first, so no mapped file stays open."""
-    with tempfile.TemporaryDirectory(prefix=SCRATCH_PREFIX, dir=Path(output_wav).parent, ignore_cleanup_errors=True) as folder:
-        try:
-            return _judge_on(source_wav, output_wav, Scratch(folder).allocate)
-        except BaseException as exc:
-            traceback.clear_frames(exc.__traceback__)
-            raise
+    folder = Path(tempfile.mkdtemp(prefix=SCRATCH_PREFIX, dir=Path(output_wav).parent))
+    try:
+        return _judge_on(source_wav, output_wav, Scratch(folder).allocate)
+    except BaseException as exc:
+        traceback.clear_frames(exc.__traceback__)
+        raise
+    finally:
+        # Every memmap is a local of `_judge_on`, gone on return; `remove_scratch` collects any cycle still holding
+        # one, retries the delete Windows refuses while a view is mapped, and logs a WARNING if the folder stays (the
+        # work directory's sweep removes it later, `hygiene.sweep_judge_scratch`).
+        hygiene.remove_scratch(folder)
 
 
 def _judge_on(source_wav, output_wav, allocate):

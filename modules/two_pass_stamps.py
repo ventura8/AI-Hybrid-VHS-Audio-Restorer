@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import config as cfg
+from . import hygiene
 
 FINGERPRINT = "fingerprint.txt"
 
@@ -82,6 +83,26 @@ def config_digest():
     return fingerprint({key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS})
 
 
+def _clear(folder):
+    """Removes `folder`'s tree. A judge scratch folder Windows still holds mapped (`hygiene.remove_scratch`, retried,
+    WARNING logged) is left behind with its ancestors; any other failure raises as `shutil.rmtree` does."""
+    kept = [scratch for scratch in hygiene.judge_scratch_dirs(folder) if not hygiene.remove_scratch(scratch)]
+    if not kept:
+        shutil.rmtree(folder)
+        return
+
+    def _skip_kept(_function, path, exc):
+        if not any(_holds(Path(path), scratch) for scratch in kept):
+            raise exc
+
+    shutil.rmtree(folder, onexc=_skip_kept)
+
+
+def _holds(path, scratch):
+    """Whether `path` is a kept scratch folder, inside one, or one of its ancestors (non-empty while it stays)."""
+    return path == scratch or scratch in path.parents or path in scratch.parents
+
+
 def fresh_dir(folder, stamp):
     """`folder` ready for a render whose inputs hash to `stamp`: cleared first when it holds another one's files.
 
@@ -92,7 +113,7 @@ def fresh_dir(folder, stamp):
     path = folder / FINGERPRINT
     held = path.read_text(encoding="utf-8") if path.exists() else None
     if held != stamp and folder.exists():
-        shutil.rmtree(folder)
+        _clear(folder)
     folder.mkdir(parents=True, exist_ok=True)
     path.write_text(stamp, encoding="utf-8")
     return folder

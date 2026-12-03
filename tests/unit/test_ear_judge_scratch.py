@@ -116,3 +116,21 @@ def test_loud_frame_power_is_its_two_steps():
     audio = np.random.default_rng(5).standard_normal((5000, 2)).astype(np.float32)
     assert auditory.loud_frame_power(audio) == auditory.loud_mean(auditory.level_frame_powers(audio))
     assert auditory.level_frame_powers(audio).shape == (4,)
+
+
+@pytest.mark.parametrize("length", [(1 << 20) + 1, (1 << 21) + 517, 3 * (1 << 20) + 1023])
+def test_the_blocked_loud_level_matches_at_full_block_size_with_a_partial_tail(length):
+    rng = np.random.default_rng(length)
+    mono = (rng.standard_normal(length) * np.exp(rng.standard_normal(length))).astype(np.float32)
+    whole = (length // auditory.LEVEL_FRAME) * auditory.LEVEL_FRAME
+    mono[whole:] = 50.0  # a loud partial tail the whole-file read drops as well
+    assert length % auditory.LEVEL_FRAME and hiss_floor.LOUD_BLOCK == 1 << 20
+    expected = _whole_loud_db(mono)
+    assert hiss_floor.loud_db(mono) == expected
+    assert expected == _whole_loud_db(mono[:whole])
+
+
+def test_loud_frame_power_drops_a_trailing_partial_frame():
+    audio = np.ones((3 * auditory.LEVEL_FRAME + 100, 1), dtype=np.float32)
+    audio[-100:] = 1000.0
+    assert auditory.loud_frame_power(audio) == auditory.loud_frame_power(audio[: 3 * auditory.LEVEL_FRAME])
