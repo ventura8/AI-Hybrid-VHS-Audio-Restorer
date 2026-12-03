@@ -3529,6 +3529,32 @@ may route a tape to cathar. cathar's figure is its SPADE declip, which held
 memory in declick. The declip runs each channel of a stereo file in its own
 process at once and merges them, sample-identical to the whole-file declip.
 The GPU count keeps 1.5 GB for the desktop.
+
+After the declip the long-tape RAM test (`v151_longtape`, 65 min)
+peaked in the sync and the ear judge; three of those peaks are now smaller,
+each byte for byte the output it replaced (`tests/unit/test_stream_shift.py`,
+synthetic audio, every lag, channel count and source subtype):
+
+- The shift sync (`modules/stream_shift.py`) writes the processed track in
+  blocks of 2^20 frames instead of reading it whole as float64 and rolling a
+  copy: about 5 GB per hour of stereo tape at 44.1 kHz (5.65 GB on 65 min)
+  becomes about 50 MB whatever the length. Each write but the last starts
+  at a multiple of the block, so libsndfile's PEAK chunk is the one the
+  single write produced; the only bytes two writes ever differ in are the
+  chunk's wall-clock timestamp, as two whole-file writes do. The unaligned
+  copy (sync skipped or failed) takes the same path at a shift of 0.
+- The DTW warp reads a FLOAT track as float32 (the values the float64 read
+  gave) and builds the CPU output as float32 (the rounding the FLOAT writer
+  applied), and drops each per-sample grid once the next is built: from
+  about 11 GB to about 6 GB per hour of stereo tape at 44.1 kHz (the audio,
+  the output, three grids and the spline's float64 copy, down to one grid).
+  The grids stay whole: the Savitzky-Golay edges and the cubic spline's
+  prefilter read the whole signal, so blocks would move the output.
+- The ear judge (`modules/ear/judge.py`) averages each file's channels in
+  blocks into one float32 mono array: the whole stereo float32 read (1.3 GB
+  per hour per file) no longer sits beside the mono one (0.6 GB); the two
+  files of a judge peak about 2.5 GB lower per hour of group.
+
 The RAM figures carry a 15 % margin. An integer `batch_jobs` caps the count
 in place of the cores or the GPU. Either way the parent queues the longest
 tape first, and starts each file only while its RAM need fits beside the
