@@ -54,7 +54,6 @@ cuts differ in nothing but the restoration, so:
 
 import io
 import subprocess
-import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -142,7 +141,7 @@ def _stereo(audio):
 def _segments(paths, start_s, seconds, work_dir):
     """Every stimulus's segment as stereo; decoded into a temporary directory, deleted afterwards, when `work_dir` is None."""
     if work_dir is None:
-        with tempfile.TemporaryDirectory(prefix=TEMP_PREFIX, ignore_cleanup_errors=True) as temp:
+        with cli_paths.scratch_dir(TEMP_PREFIX) as temp:
             return _segments(paths, start_s, seconds, temp)
     return {label: _stereo(read_segment(path, start_s, seconds, work_dir)) for label, path in paths.items()}
 
@@ -370,6 +369,6 @@ def decode_mono(path, work_dir, rate=PICK_RATE):
 
 def pick_start(first_path, second_path, seconds):
     """Where to cut when no start is given: the window where the first two stimuli differ most audibly."""
-    with tempfile.TemporaryDirectory(prefix=TEMP_PREFIX, ignore_cleanup_errors=True) as temp:
+    with cli_paths.scratch_dir(TEMP_PREFIX) as temp:
         first, second = decode_mono(first_path, temp), decode_mono(second_path, temp)
     return best_window(first, second, seconds, PICK_RATE)

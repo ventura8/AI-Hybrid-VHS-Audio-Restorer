@@ -20,6 +20,15 @@ import tempfile
 from pathlib import Path
 
 
+def _scratch_parent():
+    """$AI_RESTORE_WORK_ROOT (created) when set, else None (the system temp); standalone, so no scripts.cli_paths."""
+    root = os.environ.get("AI_RESTORE_WORK_ROOT", "").strip()
+    if not root:
+        return None
+    Path(root).mkdir(parents=True, exist_ok=True)
+    return root
+
+
 def _not_an_option(value):
     """An argparse type: a command-line value that is not shaped like an option."""
     text = str(value)
@@ -207,7 +216,7 @@ def main():
 
     launcher_cmd = _launcher_command(args.launcher)
 
-    temp_dir = Path(tempfile.mkdtemp(prefix="ai_vhs_e2e_"))
+    temp_dir = Path(tempfile.mkdtemp(prefix="ai_vhs_e2e_", dir=_scratch_parent()))
     try:
         print(f"Starting E2E verification suite for: {launcher_cmd}")
         print(f"Working in temporary sandbox: {temp_dir}")

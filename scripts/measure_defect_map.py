@@ -16,7 +16,6 @@ whose 4 s bank windows are tiled with a seam every 4 s).
 
 import argparse
 import json
-import tempfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -26,7 +25,7 @@ import soundfile as sf
 from modules import defect_impulses, defect_map
 from scripts import make_realistic_fixtures_v2 as fixtures
 from scripts import realistic_defects
-from scripts.cli_paths import checked_token, confined_path
+from scripts.cli_paths import checked_token, confined_path, scratch_dir
 
 CLICK_FREE = {"tape_noise", "hum"}
 LABELS = {
@@ -83,7 +82,13 @@ def rebuild_truth(clean_root, corpus_dir, wanted, seed=4242, segment_s=15.0):
     `wanted` are the languages the set was built from: a voice index and the other voices follow from that list.
     """
     catalog = json.loads((corpus_dir / "catalog_1000.json").read_text(encoding="utf-8"))
-    scratch = Path(tempfile.mkdtemp(prefix="defect_truth_"))
+    with scratch_dir("defect_truth_") as temp:
+        return _rebuild_in(Path(temp), clean_root, corpus_dir, catalog, (wanted, seed, segment_s))
+
+
+def _rebuild_in(scratch, clean_root, corpus_dir, catalog, spec):
+    """`rebuild_truth`'s work inside `scratch`; `spec` is (wanted, seed, segment_s)."""
+    wanted, seed, segment_s = spec
     bank = fixtures.build_noise_bank(corpus_dir, catalog, scratch / "_noise_probe", count=24)
     languages = _wanted_languages(clean_root, wanted)
     frames = int(segment_s * fixtures.FIXTURE_SAMPLE_RATE)

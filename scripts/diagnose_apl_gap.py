@@ -20,7 +20,6 @@ import argparse
 import json
 import statistics
 import sys
-import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -44,7 +43,7 @@ from modules.filters import (
     _read_audio_for_analysis,
 )
 from scripts.benchmark_ia_corpus_batch import _extract_audio_pcm
-from scripts.cli_paths import confined_path, existing_path_arg, path_arg
+from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
 
 # The window the current detectors use, and the cap on how many such windows the
 # whole-file comparison walks. 120 windows of 32768 covers ~89 s at 44.1 kHz, well beyond
@@ -281,7 +280,7 @@ def main():
         raise SystemExit(f"No clips found from {catalog} under {args.corpus_dir}")
 
     rows = []
-    with tempfile.TemporaryDirectory(prefix="apl_gap_") as tmp:
+    with scratch_dir("apl_gap_") as tmp:
         work_dir = Path(tmp)
         for index, (clip, region, nominal_crt) in enumerate(entries, start=1):
             row = _process_clip(clip, region, nominal_crt, work_dir, not args.no_scan)

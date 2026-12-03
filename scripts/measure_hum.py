@@ -24,7 +24,6 @@ import argparse
 import json
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -38,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from modules.ear.hum import HUM_PRESENT_DB, _mains_by_evidence, hum_excess_db, measure
 from modules.ear.levels import LOUD_PERCENTILE, MIN_DYNAMIC_SPREAD_DB, QUIET_PERCENTILE, _frames, _mono
-from scripts.cli_paths import confined_path, existing_path_arg, path_arg
+from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
 from scripts.measure_tradeoff import _extract
 
 
@@ -151,7 +150,7 @@ def main():
     results["refused"] = []
     sources = []
 
-    with tempfile.TemporaryDirectory(prefix="hum_") as temp:
+    with scratch_dir("hum_") as temp:
         temp_dir = Path(temp)
         for record in catalog:
             clip = args.corpus_dir / record["file"]
