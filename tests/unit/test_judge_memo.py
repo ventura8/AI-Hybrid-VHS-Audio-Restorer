@@ -60,9 +60,16 @@ def test_verdict_copy_cannot_change_the_memo(tmp_path):
 def test_eviction_keeps_the_newest(monkeypatch):
     monkeypatch.setattr(judge_memo, "MAX_ENTRIES", 2)
     judge_memo.clear()
-    got = [judge_memo.source_side(key, lambda key=key: key.upper()) for key in "abc"]
+    got = [judge_memo.source_side(key, key.upper) for key in ("a", "b", "c")]
     assert got == ["A", "B", "C"]
     assert list(judge_memo._SOURCE) == ["b", "c"]
+
+
+def test_a_hit_is_kept_newest_and_clear_forgets(monkeypatch):
+    monkeypatch.setattr(judge_memo, "MAX_ENTRIES", 2)
+    judge_memo.clear()
+    judge_memo.source_side("b", lambda: "B")
+    judge_memo.source_side("c", lambda: "C")
     assert judge_memo.source_side("b", lambda: "fresh") == "B"
     assert list(judge_memo._SOURCE) == ["c", "b"]
     judge_memo.clear()

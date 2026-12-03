@@ -15,8 +15,7 @@ def test_stage_logs_each_run_and_the_totals(monkeypatch):
     with pytest.raises(ValueError), two_pass_timing.stage("mux"):
         raise ValueError("boom")
     two_pass_timing.summary()
-    text = "
-".join(lines)
+    text = " | ".join(lines)
     assert text.count("Timing: gate") == 2
     assert "Timing: mux" in text
     assert "Timing total: gate" in text and "over 2" in text
