@@ -28,6 +28,21 @@ DATA_ROOTS_ENV = "AI_RESTORE_DATA_ROOTS"
 WORK_ROOT_ENV = "AI_RESTORE_WORK_ROOT"
 
 
+def scratch_parent():
+    """The folder scripts put scratch under: $AI_RESTORE_WORK_ROOT when set (created), else None (the system temp)."""
+    root = os.environ.get(WORK_ROOT_ENV, "").strip()
+    if not root:
+        return None
+    parent = Path(root).resolve()
+    parent.mkdir(parents=True, exist_ok=True)
+    return str(parent)
+
+
+def scratch_dir(prefix):
+    """A TemporaryDirectory under `scratch_parent()`, removed on exit even if a file inside is still held."""
+    return tempfile.TemporaryDirectory(prefix=prefix, dir=scratch_parent(), ignore_cleanup_errors=True)
+
+
 def _resolved(value):
     """The value resolved to an absolute path; a value shaped like an option is refused."""
     text = str(value)

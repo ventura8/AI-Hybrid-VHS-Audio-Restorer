@@ -52,7 +52,6 @@ import re
 import statistics
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -69,7 +68,7 @@ from modules.ear import pair_alignment
 from modules.ear.align import _match_gain, _read_mono
 from modules.hardware import get_gpu_name
 from modules.utils import FFMPEG_BIN
-from scripts.cli_paths import confined_path, existing_path_arg, path_arg
+from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
 from scripts.ia_benchmark_common import _run_mode_restoration
 from scripts.run_hardware_validation import _make_video_fixture
 
@@ -392,7 +391,7 @@ def main():
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     gpu_name = get_gpu_name()
 
-    temp_dir = None if args.work_dir else tempfile.TemporaryDirectory(prefix="score_ref_")
+    temp_dir = None if args.work_dir else scratch_dir("score_ref_")
     work_root = args.work_dir if args.work_dir else Path(temp_dir.name)
     rows = []
     try:

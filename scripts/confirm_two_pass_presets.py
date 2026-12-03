@@ -56,7 +56,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path, PureWindowsPath
 
@@ -64,7 +63,7 @@ import yaml
 
 from scripts import confirm_presets_feature as feature_settings
 from scripts import confirm_presets_search as search_settings
-from scripts.cli_paths import checked_name, checked_number, checked_python, checked_token, confined_path
+from scripts.cli_paths import checked_name, checked_number, checked_python, checked_token, confined_path, scratch_dir
 from scripts.confirm_presets_plumbing import (
     audio_sha,
     check_incumbent,
@@ -644,7 +643,7 @@ def _score_fixture(side, row, target, tmp, score_pair):
 
 def _rv2_scores(side, targets, score_pair):
     """`{fixture: _score_fixture(...)}` for each of `targets` (`{fixture: (target, row)}`)."""
-    with tempfile.TemporaryDirectory() as tmp:
+    with scratch_dir("rv2_") as tmp:
         return {fx: _score_fixture(side, row, target, Path(tmp), score_pair) for fx, (target, row) in targets.items()}
 
 
