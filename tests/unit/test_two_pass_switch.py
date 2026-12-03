@@ -210,3 +210,35 @@ def test_with_no_model_candidates_the_choices_are_the_shipped_five(monkeypatch):
     monkeypatch.setitem(switch.cfg.CONFIG, "neural_model_switch", "")
     assert len(switch.choices()) == 5
     assert switch.signature(APL, {}, {})[1] != ""
+
+
+def test_a_later_pieces_padding_never_overwrites_an_earlier_scene(tmp_path):
+    render = _wav(tmp_path / "r.wav", np.concatenate([np.full(150, 1.0), np.full(150, 2.0)]))
+    group = two_pass.Group(("k",), [_scene(0, 100), _scene(100, 200)], pieces=[(0, 150, 0), (50, 200, 150)])
+    group.renders, group.engine = {APL: render}, APL
+    out = switch.GroupSource(group, (RATE, RATE)).read(0, 200)[:, 0]
+    assert np.all(out[:100] == 1.0) and np.all(out[100:] == 2.0)
+
+
+def test_the_groups_choices_come_back_when_the_base_fails(tmp_path, monkeypatch):
+    span = _wav(tmp_path / "incumbent.wav", np.zeros(10))
+    group = two_pass.Group(("k",), [_scene(0, 10)], pieces=[(0, 10, 0)], engine="switch_apl_uvr", gain=0.5, source=tmp_path / "g.wav")
+    group.renders = {two_pass.INCUMBENT: span}
+
+    def failing(*_a):
+        assert group.engine == two_pass.INCUMBENT and group.gain == 1.0
+        raise RuntimeError("stitch")
+
+    monkeypatch.setattr(switch, "_base", failing)
+    monkeypatch.setattr(two_pass, "cut_incumbent", lambda *_a: pytest.fail("the gate's span is reused"))
+    with pytest.raises(RuntimeError):
+        switch._base_without([group], [group], None, (tmp_path, RATE, 10))
+    assert (group.engine, group.gain, group.renders[two_pass.INCUMBENT]) == ("switch_apl_uvr", 0.5, span)
+
+
+def test_a_group_the_gate_left_no_span_is_cut(tmp_path, monkeypatch):
+    group = two_pass.Group(("k",), [_scene(0, 10)], pieces=[(0, 10, 0)], source=tmp_path / "g.wav")
+    incumbent = type("Incumbent", (), {"path": tmp_path / "whole.wav"})()
+    monkeypatch.setattr(two_pass, "cut_incumbent", lambda wav, grp, path, rate: Path(path))
+    switch._as_incumbent(group, incumbent, RATE)
+    assert group.renders[two_pass.INCUMBENT] == tmp_path / "incumbent.wav"
