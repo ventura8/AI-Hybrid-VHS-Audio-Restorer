@@ -1642,3 +1642,14 @@ captures; the candidates enter only where the ear confirms them per region.
   Chunked declip on 256-aligned chunks, the cuts at which cathar 0.8.0
   gives the same samples (`modules/cathar_spans.py`), is pending.
 - The control table ships all-zero; its tuning is deferred.
+- cathar `dehum` is not local: its adaptive tracker reads the whole file,
+  so dehum run on chunks differs from the whole-file run by -45 to -55
+  dBFS. The hybrid therefore runs dehum on the whole file and splices only
+  the hum events into the chunked render.
+- A bit-identical numba kernel must keep NumPy's summation order: call the
+  OpenBLAS `ddot` NumPy bundles by its address instead of a numba loop,
+  keep `fastmath` off, and check the compiled assembly holds no `vfmadd`
+  (a fused multiply-add rounds differently). numba 0.68 caps NumPy below
+  2.6 (poetry-runtime-and-ci skill).
+- Byte-identity tests on float WAVs zero the 4 bytes of libsndfile's PEAK
+  chunk timestamp first (`tests/unit/wav_bytes.py`); see above.

@@ -132,3 +132,7 @@ The local pipeline executes the following stages sequentially:
     `experiments/reward/noise_floor_benign.json`): tests pass there, but
     never run a tuning loop or a scorer from a worktree, where those
     defaults resolve to nothing.
+  - `git worktree remove` may refuse a worktree "locked by claude agent".
+    Pass `-f -f` only for a finished agent's clean, merged worktree, after
+    its `.venv` junction is unlinked as above. Deep paths under a worktree
+    can exceed `MAX_PATH`: prefix them with `\\?\` to delete them.

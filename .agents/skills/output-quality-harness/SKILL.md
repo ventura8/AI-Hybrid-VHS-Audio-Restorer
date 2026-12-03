@@ -3386,3 +3386,12 @@ missing, 0 scored) and is PENDING. A tie keeps a key off: it moves
 bytes for no audible gain. The remaining sets are PENDING; record each
 verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
 `docs/releases/v1.5.1.md`.
+
+### Campaign pitfalls (2026-12-03)
+
+- A screen that scored 0 of N clips was once read as a tie, and its key
+  kept off on no evidence. `collect.py` now gives a verdict only when
+  `scored == of`; anything less is PENDING.
+- Each Tata screen writes 7-20 GB. Keep more than 20 GB free on the work
+  drive: below that the stage cache stops storing and renders fail with
+  `WinError 112` (set 05 lost 16 of 18 renders that way).
