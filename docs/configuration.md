@@ -812,13 +812,22 @@ each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
   run's window) and a span past 60 s is declicked in 60 s blocks, each with
   its own model (2026-12-03: pass 1 joins crackle runs without a bound);
 - a clip event on its clipped runs only, each interpolated and held at or
-  past the clip level with its sign, each run's AR fits leaving out every
-  other sample of the window at the clip level (since 2026-12-03; they used
-  to model the other runs' flat tops as programme). SPADE and the declipping
+  past its polarity's own clip level with its sign, each run's AR fits
+  leaving out every other sample of the window at a clip level (since
+  2026-12-03; they used to model the other runs' flat tops as programme).
+  Runs closer than the AR order to each other are solved together, and a
+  repaired run is no longer damage for the next one's fit (2026-12-03: one
+  level for both sides missed the lower side's runs). SPADE and the declipping
   survey (Zaviska) cover digital clipping only; VHS AGC and tape saturation
   clip in the analog domain, low-passed before the A/D, which the survey says
   needs other methods. So declip stays confined to the detected runs, cathar's
   SPADE included.
+
+The map writes each severity in its detector's unit; the repair reads it on
+0-1 (`event_repair.SEVERITY_SCALES`, since 2026-12-03; every event used to
+clamp to 1): a click from 10 local sigmas (the detector's threshold) to 100,
+crackle from 2 impulses a second to 20, both on a log axis; a clip from 0.05
+dB of overshoot to 6; a dropout from 20 dB deep to 60.
 
 Each repair reads a margin of at least 4096 samples for context and writes
 only its event's samples: every other sample keeps its value exactly, and a
@@ -1942,6 +1951,13 @@ source held only hiss loses up to `apl_suppress_gain_floor_db` (-20); a
 cell where the programme stood over the hiss keeps its level. It can only
 remove, so it runs ungated. With `apl_post_neural_suppress` also on, the
 gated suppressor runs first and this one on its output.
+
+A source and a restored file at different rates used to make the suppressor
+raise and its guarded entry skip it silently; since 2026-12-03 the source is
+resampled to the restored rate first, with a WARNING
+(`spectral_suppress.reference_at_rate`). No default stage changes the rate
+(every stage runs at 44.1 kHz, and cathar's `enhance -r 48000` is off,
+`cathar_enable_enhance`); at equal rates the samples are unchanged.
 
 Why the gated suppressor could not do this on the Tata tapes:
 
@@ -3470,7 +3486,10 @@ s, 1.75 GB on disk), started by
 `modules/historical_music_denoise.py` on
 `tools/historical-denoise/run_denoise.py`.
 The runner is upstream's inference (2048/512 Hamming STFT, 5 s segments
-overlapped by 2048 samples) with every channel denoised on its own. Native
+overlapped by 2048 samples) with every channel denoised on its own,
+streamed segment by segment (`write_streamed`: each segment resampled from
+whole periods around it, the overlap-add held about a segment long; samples
+equal to the whole-file run at 44.1 and 48 kHz). Native
 Windows TensorFlow has no GPU, so it runs on the CPU; its oneDNN kernels are
 off (`TF_ENABLE_ONEDNN_OPTS=0`) after they failed one stereo render of two.
 No package in the tool venv pulls plain `onnxruntime`.
