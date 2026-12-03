@@ -32,12 +32,13 @@ CLICK_FREE = {"tape_noise", "hum"}
 LABELS = {
     "hum": {"hum"},
     "whistle": {"whistle", "recordedwhine"},
-    "wow": {"flutter"},
+    # The flutter classes' wow is a healthy deck's 0.35 % RMS; only `wow_defect` is past the map's 0.6 %.
+    "wow": {"flutter", "wowdefect"},
     "buzz": {"buzz", "hifibuzz"},
     "crackle": {"crackle"},
     "dropout": {"dropout"},
     "clip": {"clip"},
-    "pump": {"breathing"},
+    "pump": {"breathing", "breathinghiss"},
 }
 SPAN_KINDS = ("hum", "whistle", "wow", "buzz", "pump")
 # Dropouts and crackle that a later time warp (the transport classes' flutter) moved by up to ~60 samples.

@@ -163,7 +163,7 @@ def _main_build_flags(tmp_path, extra):
     calls = []
 
     def build(*args):
-        calls.append(args[7:])
+        calls.append(args[7:9])
         return [{"name": "en_voice00_speech_m15"}]
 
     argv = ["make_realistic_fixtures_v2.py", "--output-dir", str(tmp_path / "out"), "--catalog", str(catalog), *extra]

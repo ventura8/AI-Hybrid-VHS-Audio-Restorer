@@ -103,9 +103,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts.realistic_defects import (
     NOISE_WOBBLE_DB,
+    WOW_DEFECT_RMS,
+    WOW_HEALTHY_RMS,
     assemble_stereo,
     build_noise_bank,
     inject_breathing,
+    inject_breathing_hiss,
     inject_clipping,
     inject_codec,
     inject_crackle,
@@ -274,7 +277,7 @@ CLIP_SCALE = 1.97
 BAND_LIMITS = {"bandlimited": (3000.0, 4), "sprolloff": (8000.0, 2), "eprolloff": (4500.0, 4)}
 # Faults that move audio in time. The blend is fitted bin against bin, so these are left
 # out of its dataset; the realism check reads them through the reference-free metric.
-TIMING_DEFECTS = ("flutter", "scrapeflutter")
+TIMING_DEFECTS = ("flutter", "scrapeflutter", "wowdefect", "wowhealthy")
 # Music-led classes: music at full level with speech 12 dB under it, and music alone.
 MUSIC_LED_SPEECH_DB = -12.0
 MUSIC_NOTE_SECONDS = 1.2
@@ -286,6 +289,16 @@ MUSIC_ROOTS_HZ = (110.0, 130.8, 146.8, 164.8, 196.0, 220.0)
 # -100 dBFS, under the -90 dBFS level cathar's mute guard reads as no tape at all
 # (modules/noiseprint_guard.py). 0.75 s is the single-window print's length, so the shortest
 # gap still holds a whole candidate window.
+# The pump and wow classes (opt-in, `--wow-pump-classes`), on a stream of their own so the
+# default set keeps its bytes. The defaults cannot test two detectors: `breathing` swells 30
+# dB under the programme, 13-17 dB under the hiss, and the transport classes' wow is a
+# healthy deck's 0.35 % RMS, under the defect map's 0.6 %. Each wow class carries a recorded
+# whine, put on before the warp (`TAPE_FAULTS`'s order), so the whine carries the wow.
+PUMP_WOW_CLASSES = {
+    "breathing_hiss": ("breathinghiss",),
+    "wow_defect": ("recordedwhine", "wowdefect"),
+    "wow_healthy": ("recordedwhine", "wowhealthy"),
+}
 DIGITAL_MUTE_CLASS = "digitalmute"
 DIGITAL_MUTE_GAPS = (1, 3)
 DIGITAL_MUTE_GAP_S = (0.75, 3.0)
@@ -678,6 +691,8 @@ TAPE_FAULTS = (
     ("crackle", lambda x, rate, _n, rng, _w: inject_crackle(x, rate, rng)),
     ("dropout", lambda x, rate, _n, rng, _w: inject_dropouts(x, rate, rng)),
     ("flutter", lambda x, rate, _n, _r, _w: inject_wow_and_flutter(x, rate)),
+    ("wowdefect", lambda x, rate, _n, rng, _w: inject_wow_and_flutter(x, rate, _wow_peak(rng, WOW_DEFECT_RMS), 0.0)),
+    ("wowhealthy", lambda x, rate, _n, rng, _w: inject_wow_and_flutter(x, rate, _wow_peak(rng, WOW_HEALTHY_RMS), 0.0)),
     ("scrapeflutter", lambda x, rate, _n, rng, _w: inject_scrape_flutter(x, rate, rng)),
     ("whistle", lambda x, rate, _n, rng, _w: inject_line_whistle(x, rate, rng)),
     ("rumble", lambda x, rate, _n, rng, _w: inject_rumble(x, rate, rng)),
@@ -689,12 +704,18 @@ TAPE_FAULTS = (
     ("squeal", lambda x, rate, _n, rng, _w: inject_squeal(x, rate, rng)),
     ("modnoise", lambda x, rate, _n, rng, _w: inject_modulation_noise(x, rate, rng)),
     ("breathing", lambda x, rate, noise, rng, _w: inject_breathing(x, rate, noise, rng)),
+    ("breathinghiss", lambda x, rate, noise, rng, _w: inject_breathing_hiss(x, rate, noise, rng, DEFECT_MARGIN_DB)),
     ("trackswitch", lambda x, rate, noise, rng, _w: inject_track_switch(x, rate, noise, rng)),
     ("dolbyb", lambda x, rate, _n, _r, _w: inject_undecoded_dolby_b(x, rate)),
     ("edgedamage", lambda x, rate, _n, rng, _w: inject_edge_damage(x, rate, rng)),
     ("headclog", lambda x, rate, _n, rng, _w: inject_head_clog(x, rate, rng)),
     ("codec", lambda x, rate, _n, _r, work: inject_codec(x, rate, work)),
 )
+
+
+def _wow_peak(rng, rms_range):
+    """A sine wow's peak depth for an RMS speed deviation drawn from `rms_range`."""
+    return float(rng.uniform(*rms_range)) * np.sqrt(2.0)
 
 
 def _tape_faults(degraded, rate, defects, noise, rng, work_dir):
@@ -766,11 +787,11 @@ def degrade_with(programme, rate, noise, margin_db, defects, rng, other=None, wo
     return reference.astype(np.float32), target.astype(np.float32), degraded.astype(np.float32)
 
 
-def _build_defect_classes(clean_paths, out_dir, segment_frames, noise_bank, others, rng):
-    """One fixture per voice and defect class, on the speech-led base."""
+def _build_defect_classes(clean_paths, out_dir, segment_frames, noise_bank, others, rng, classes=None):
+    """One fixture per voice and defect class (`DEFECT_CLASSES` unless `classes` names others), on the speech-led base."""
     records = []
     for stem, index, segment in _clean_segments(clean_paths, segment_frames, 1):
-        for name, defects in DEFECT_CLASSES.items():
+        for name, defects in (classes or DEFECT_CLASSES).items():
             other = others[int(rng.integers(len(others)))] if others else None
             programme = condition_programme(segment, FIXTURE_SAMPLE_RATE, rng, False, other)
             noise = noise_bank[int(rng.integers(len(noise_bank)))]
@@ -847,15 +868,42 @@ def _build_digital_mute(clean_paths, out_dir, segment_frames, noise_bank, others
     return records
 
 
-def _build(clean_paths, out_dir, segment_frames, max_segments, noise_bank, others, seed, voice=0, digital_mute=False):
+def _build_pump_wow(clean_paths, out_dir, segment_frames, noise_bank, others, rng, segments=1):
+    """The pump and wow classes: `segments` fixtures per voice and class, on the speech-led base."""
+    records = []
+    for draw in range(segments):
+        for record in _build_defect_classes(clean_paths, out_dir, segment_frames, noise_bank, others, rng, PUMP_WOW_CLASSES):
+            if segments > 1:
+                record = _renamed(out_dir, record, f"_d{draw:02d}")
+            records.append(record)
+    return records
+
+
+def _renamed(out_dir, record, suffix):
+    """Moves a written fixture's files to names carrying `suffix`, so a later draw does not overwrite them."""
+    name = record["name"] + suffix
+    renamed = dict(record, name=name)
+    for key in ("clean", "target", "degraded"):
+        new = name + record[key][len(record["name"]) :]
+        (out_dir / record[key]).replace(out_dir / new)
+        renamed[key] = new
+    return renamed
+
+
+def _build(clean_paths, out_dir, segment_frames, max_segments, noise_bank, others, seed, voice=0, digital_mute=False, options=None):
     """Writes every variant for one language and returns the manifest records.
 
     Every class draws on a stream seeded by the voice as well as the run, so five voices do
     not share one noise window, one room, one chord sequence, one resonance centre, one
     dropout pattern, one field rate: a median over five voices is then a median over five
     draws of everything, not five voices under one draw. The opt-in digital-mute class has a
-    stream of its own, so asking for it leaves every other fixture bit-identical.
+    stream of its own, so asking for it leaves every other fixture bit-identical, and so do the
+    opt-in pump and wow classes (`options`: `pump_wow` draws per voice, `only` for those alone).
     """
+    options = options or {}
+    if options.get("only"):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options)
     out_dir.mkdir(parents=True, exist_ok=True)
     records = _build_speech_led(
         clean_paths, out_dir, segment_frames, max_segments, noise_bank, others, np.random.default_rng([seed, voice])
@@ -864,7 +912,16 @@ def _build(clean_paths, out_dir, segment_frames, max_segments, noise_bank, other
     records += _build_defect_classes(clean_paths, out_dir, segment_frames, noise_bank, others, np.random.default_rng([seed + 2, voice]))
     if digital_mute:
         records += _build_digital_mute(clean_paths, out_dir, segment_frames, noise_bank, others, np.random.default_rng([seed + 3, voice]))
-    return records
+    return records + _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options)
+
+
+def _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options):
+    """The opt-in pump and wow classes on their own stream (seed + 4), or none when `options` asks for none."""
+    draws = int(options.get("pump_wow", 0))
+    if draws <= 0:
+        return []
+    rng = np.random.default_rng([seed + 4, voice])
+    return _build_pump_wow(clean_paths, out_dir, segment_frames, noise_bank, others, rng, draws)
 
 
 def _first_segment(path, segment_frames):
@@ -892,6 +949,14 @@ def _parse_args():
         action="store_true",
         help="Also write the digital-mute class (exact-zero or <= -100 dBFS gaps cut into the upload); off keeps the default set",
     )
+    parser.add_argument(
+        "--wow-pump-classes",
+        type=int,
+        default=0,
+        metavar="DRAWS",
+        help="Also write DRAWS fixtures per voice of each pump and wow class (breathing_hiss, wow_defect, wow_healthy); 0: none",
+    )
+    parser.add_argument("--only-wow-pump-classes", action="store_true", help="Write only the pump and wow classes")
     return parser.parse_args()
 
 
@@ -919,6 +984,7 @@ def main():
             args.seed,
             index,
             args.digital_mute,
+            {"pump_wow": args.wow_pump_classes, "only": args.only_wow_pump_classes},
         )
         manifest["languages"][language] = records
         print(f"  {language}: {len(records)} paired fixtures")
