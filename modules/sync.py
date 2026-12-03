@@ -386,10 +386,9 @@ def _warp_map_block(warp_func, start, stop, num_frames, max_ref_idx):
         return warp_func(_warp_grid_block(start, stop, num_frames, max_ref_idx))
     lo, hi = _smoothing_span(start, stop, num_frames)
     values = warp_func(_warp_grid_block(lo, hi, num_frames, max_ref_idx))
-    try:
-        values = scipy_signal.savgol_filter(values, SAVGOL_WINDOW, 3)
-    except Exception:
-        pass
+    # _smoothing_span gives at least one window of input here (num_frames > SAVGOL_WINDOW), the only precondition
+    # savgol_filter's interp mode checks, so the fit runs on every block.
+    values = scipy_signal.savgol_filter(values, SAVGOL_WINDOW, 3)
     first = start - lo
     last = first + stop - start
     return values[first:last]

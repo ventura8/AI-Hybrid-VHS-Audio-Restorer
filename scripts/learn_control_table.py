@@ -1,8 +1,8 @@
 """Propose `modules/control_curves.py` table entries from the per-group ear readings already stored. A dry run only.
 
-The two-pass confirmation drivers store each tape's verdicts as `result.json` (under `D:/ai_restore_work`, e.g.
-`v151_presets/.../work_*/<tape>/result.json`): per group its route, the incumbent's v4 readings and, per preset
-candidate, the gate's verdict (`winner`). A preset's overrides (`two_pass_presets`) move the knobs the table holds
+The two-pass confirmation drivers store each tape's verdicts as `result.json` (under `AI_RESTORE_WORK_ROOT`,
+default `D:/ai_restore_work`, e.g. `v151_presets/.../work_*/<tape>/result.json`): per group its route, the incumbent's v4
+readings and, per preset candidate, the gate's verdict (`winner`). A preset's overrides (`two_pass_presets`) move the knobs the table holds
 (`noise_bias`, `gain_floor_db`, `fill_db`), so a group a preset won says which offset its cell wanted:
 
 - the cell is the group's route and its source hiss audibility. The stored readings carry the ear's
@@ -15,11 +15,12 @@ candidate, the gate's verdict (`winner`). A preset's overrides (`two_pass_preset
 Nothing is written into the code or the configuration: the report is printed, and with `--json` saved. A learned table
 ships only on the AI ear's confirmation (AGENTS.md).
 
-    python scripts/learn_control_table.py [--root DIR ...] [--min-wins 3] [--json report.json]
+    python scripts/learn_control_table.py [--root DIR ... | --work-root DIR] [--min-wins 3] [--json report.json]
 """
 
 import argparse
 import json
+import os
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -36,7 +37,17 @@ except ModuleNotFoundError:
     from modules import control_curves
     from scripts.cli_paths import confined_path
 
-DEFAULT_ROOTS = (Path("D:/ai_restore_work"), Path(__file__).resolve().parents[1] / "assets")
+# The confirmation drivers' work folder: `--work-root`, else `AI_RESTORE_WORK_ROOT`, else the drive the drivers use.
+WORK_ROOT_ENV = "AI_RESTORE_WORK_ROOT"
+FALLBACK_WORK_ROOT = "D:/ai_restore_work"
+ASSETS_ROOT = Path(__file__).resolve().parents[1] / "assets"
+
+
+def default_roots(work_root=None):
+    """The work folder (`work_root`, else `AI_RESTORE_WORK_ROOT`, else `FALLBACK_WORK_ROOT`) and the repository's assets."""
+    return (Path(work_root or os.environ.get(WORK_ROOT_ENV) or FALLBACK_WORK_ROOT), ASSETS_ROOT)
+
+
 RESULT_NAME = "result.json"
 # The hiss under the programme over its masked threshold; a group too short or too sparse to read it (every group a
 # preset won in v151_presets) falls back to the pause hiss over the threshold in quiet.
@@ -147,19 +158,22 @@ def _text(rows):
     return "\n".join(lines)
 
 
-def _roots(given):
+def _roots(given, work_root=None):
     """`--root`'s folders, each confined (scripts/cli_paths.py), or the default roots without the option."""
-    return [confined_path(root, "--root") for root in given] if given else DEFAULT_ROOTS
+    return [confined_path(root, "--root") for root in given] if given else default_roots(work_root)
 
 
 def main(argv=None):
     """Prints (and with `--json` saves) the proposed table; never edits the code or the configuration."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", action="append", type=Path, help="a folder to search for result.json (repeatable)")
+    parser.add_argument(
+        "--work-root", help=f"the work folder searched without --root (default: ${WORK_ROOT_ENV}, else {FALLBACK_WORK_ROOT})"
+    )
     parser.add_argument("--min-wins", type=int, default=3, help="wins a cell needs before an offset is proposed")
     parser.add_argument("--json", type=Path, help="also save the report here")
     args = parser.parse_args(argv)
-    paths = find_results(_roots(args.root))
+    paths = find_results(_roots(args.root, args.work_root))
     cells = collect(paths, cfg.TWO_PASS_PRESETS, cfg.CONFIG)
     rows = report(cells, propose(cells, args.min_wins))
     print(f"{len(paths)} result file(s), {sum(row['groups'] for row in rows)} group(s) read. Dry run: nothing is written.")

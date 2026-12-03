@@ -759,7 +759,8 @@ up from its own folder, a preset child's too.
   from the engine's shipped values; the shipped table holds 0 everywhere, so
   the output keeps its samples until a learned table lands.
   `scripts/learn_control_table.py` proposes one from the stored two-pass
-  verdicts (`result.json` under `D:/ai_restore_work`), a dry run that writes
+  verdicts (`result.json` under `--work-root`, else the environment variable
+  `AI_RESTORE_WORK_ROOT`, else `D:/ai_restore_work`), a dry run that writes
   nothing; on the v1.5.1 preset runs it read 219 groups and 2 preset wins, too
   few to move a cell. `scripts/tune_control_curves.py` searches the table
   instead, one cell and one bounded step at a time with the ear on the Tata

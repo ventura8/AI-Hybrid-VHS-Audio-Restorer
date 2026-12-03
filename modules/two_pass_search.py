@@ -215,8 +215,9 @@ def _climb(search, state, key):
 def run(search, start_path, start_verdict):
     """The best `State` the coordinate search finds from the shipped render (`start_path`, `start_verdict`)."""
     state = State({}, start_path, start_verdict)
-    while _one_pass(search, state):
-        pass
+    moved = True
+    while moved:
+        moved = _one_pass(search, state)
     return state
 
 

@@ -134,12 +134,11 @@ def test_gpu_output_equals_whole_warp():
     assert np.array_equal(streamed.view(np.uint32), _whole_gpu_warp(torch, audio, source).view(np.uint32))
 
 
-def test_smoothing_failure_leaves_the_block_unsmoothed():
-    """A savgol failure skips the smoothing, as the whole-array try/except did."""
+def test_a_smoothing_failure_is_no_longer_swallowed():
+    """Every smoothed block holds a full window (`_smoothing_span`), so savgol cannot fail on its input; an
+    unexpected failure now surfaces instead of leaving the block unsmoothed."""
     warp_func = _warp_func(30, 30, 1)
     broken = MagicMock()
     broken.savgol_filter.side_effect = ValueError("no savgol")
-    with patch.object(modules.sync, "scipy_signal", broken):
-        blocked = _blocked_indices(warp_func, 200, 30, 30, BLOCK)
-    expected = warp_func(np.linspace(0, 29, 200)) * (200 / 29)
-    assert np.array_equal(blocked, expected)
+    with patch.object(modules.sync, "scipy_signal", broken), pytest.raises(ValueError, match="no savgol"):
+        _blocked_indices(warp_func, 200, 30, 30, BLOCK)
