@@ -30,7 +30,8 @@ def _floor_lift(seed, margin_db=15.0):
     pump = defects.inject_pump_strong(programme, RATE, noise, np.random.default_rng(seed), margin_db) - programme
     hiss = float(np.sqrt(np.mean(programme.astype(np.float64) ** 2))) / 10.0 ** (margin_db / 20.0)
     bursts = pump.reshape(-1, RATE // 2)
-    loud, quiet = bursts[0::2, RATE // 8 :], bursts[1::2, RATE // 4 :]
+    loud_start, quiet_start = RATE // 8, RATE // 4
+    loud, quiet = bursts[0::2, loud_start:], bursts[1::2, quiet_start:]
 
     def lift(part):
         return 10.0 * np.log10(1.0 + np.mean(part.astype(np.float64) ** 2) / hiss**2)
