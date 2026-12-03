@@ -987,7 +987,8 @@ Each block fits its own hum series and finds its own glitch train.
   levels, buzz windows at order 1280, a whole Burg Janssen refill). One
   1280-order Burg on 8.5k samples went from 15.3 ms to 4.2 ms (3.6x); a
   serial stereo span, 10 s, from 44.3 s to 19.8 s (2.2x, the same
-  samples), 30 s from 130.9 s to 51.5 s (2.5x, the same samples). Without numba, or with
+  samples), 30 s from 130.9 s to 51.5 s (2.5x, the same samples). Without
+  numba, or with
   `AI_RESTORE_BURG_NUMPY` set, the NumPy form runs. numba caps NumPy below
   2.6.
 - Mains hum (`modules/hum_subtract.py`). The family is the event's
