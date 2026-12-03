@@ -23,7 +23,9 @@ removes a stale one first (`remove_stale`).
 """
 
 import contextlib
+import filecmp
 import os
+import secrets
 import shutil
 import tempfile
 import time
@@ -35,10 +37,15 @@ PARTIAL_MARKER = ".tmp"
 _TEMP_ENV_KEYS = ("TMPDIR", "TEMP", "TMP")
 
 
-def partial_path(target):
-    """The same-directory partial a stage writes before publishing `target`."""
+def partial_path(target, unique=False):
+    """The same-directory partial a stage writes before publishing `target`.
+
+    `unique` adds the process id and a random suffix, so two processes writing the same target (two ear runs filling
+    one cache) never share a partial; the name keeps the marker, so the sweep still finds it.
+    """
     target = Path(target)
-    return target.with_name(f"{target.stem}{PARTIAL_MARKER}{target.suffix}")
+    tag = f".{os.getpid()}-{secrets.token_hex(4)}" if unique else ""
+    return target.with_name(f"{target.stem}{PARTIAL_MARKER}{tag}{target.suffix}")
 
 
 class WorkDirRefused(OSError):
@@ -81,29 +88,52 @@ def _remove_link(path):
         os.rmdir(path)
 
 
-def _finish_partial(partial, target, completed):
+def _finish_partial(partial, target, completed, unique=False):
     """Publishes a completed partial that was written; removes the partial of a failed stage."""
     if not completed:
         remove_stale(partial)
     elif partial.exists():
+        (publish_shared if unique else publish)(partial, target)
+
+
+def _same_content(first, second):
+    """Whether two files hold the same bytes (False when either cannot be read)."""
+    try:
+        return filecmp.cmp(str(first), str(second), shallow=False)
+    except OSError:
+        return False
+
+
+def publish_shared(partial, target):
+    """`publish` for a target other processes may write at the same time with the same content (a cache entry).
+
+    A losing `os.replace` (Windows refuses one while another writer's replace holds the target) is harmless when the
+    target already holds the same bytes: the partial is dropped and the target kept. Any other failure is raised.
+    """
+    try:
         publish(partial, target)
+    except OSError:
+        if not _same_content(partial, target):
+            raise
+        remove_stale(partial)
 
 
 @contextlib.contextmanager
-def atomic_target(target):
+def atomic_target(target, unique=False):
     """Yields the partial to write; publishes it over `target` on success, removes it otherwise.
 
-    A stage that writes nothing (it returned before opening the partial) publishes nothing.
+    A stage that writes nothing (it returned before opening the partial) publishes nothing. `unique` gives the
+    partial a per-process name and publishes through `publish_shared`, for targets concurrent processes share.
     """
     target = Path(target)
-    partial = partial_path(target)
+    partial = partial_path(target, unique)
     remove_stale(partial)
     completed = False
     try:
         yield partial
         completed = True
     finally:
-        _finish_partial(partial, target, completed)
+        _finish_partial(partial, target, completed, unique)
 
 
 # Directory entries are made durable on POSIX by syncing the directory; Windows cannot open

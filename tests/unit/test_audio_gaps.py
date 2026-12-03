@@ -242,7 +242,7 @@ def test_a_cache_hit_runs_no_probe(tmp_path):
     source.write_bytes(b"not media")
     cache = tmp_path / "cache"
     with (
-        patch.object(audio_gaps, "has_gaps", return_value=True) as probe,
+        patch.object(audio_gaps, "probe_gaps", return_value=True) as probe,
         patch.object(audio_io.subprocess, "run", side_effect=lambda cmd, **_kw: Path(cmd[-1]).write_bytes(b"RIFF")),
     ):
         first = audio_io.extract_wav(source, cache)
@@ -264,7 +264,7 @@ def test_a_changed_source_probes_again(tmp_path):
     source.write_bytes(b"not media")
     cache = tmp_path / "cache"
     cache.mkdir()
-    with patch.object(audio_gaps, "has_gaps", return_value=False) as probe:
+    with patch.object(audio_gaps, "probe_gaps", return_value=False) as probe:
         assert audio_io._cached_gap_fill(source, "k1", cache) == []
         assert audio_io._cached_gap_fill(source, "k2", cache) == []
     assert probe.call_count == 2
@@ -276,7 +276,7 @@ def test_a_bad_memo_probes_again(tmp_path):
     source.write_bytes(b"not media")
     cache = tmp_path / "cache"
     cache.mkdir()
-    with patch.object(audio_gaps, "has_gaps", return_value=False) as probe:
+    with patch.object(audio_gaps, "probe_gaps", return_value=False) as probe:
         memo = cache / f"k1_{audio_gaps.params_tag()}.gapprobe.json"
         fills = [_fill_after_bad_memo(memo, bad, source, cache) for bad in ("not json", '{"gapped": "yes"}', "[1]")]
     assert fills == [[], [], []]
@@ -294,10 +294,40 @@ def test_ear_cache_writes_atomically(tmp_path):
         raise subprocess.CalledProcessError(1, cmd)
 
     with (
-        patch.object(audio_gaps, "has_gaps", return_value=False) as probe,
+        patch.object(audio_gaps, "probe_gaps", return_value=False) as probe,
         patch.object(audio_io.subprocess, "run", side_effect=half_write),
         pytest.raises(subprocess.CalledProcessError),
     ):
         audio_io.extract_wav(source, tmp_path / "cache")
     assert probe.call_args.kwargs == {"stream": "a:0"}
     assert not list((tmp_path / "cache").glob("*.wav"))
+
+
+def test_a_failed_probe_is_not_memoised_and_a_later_success_is(tmp_path):
+    """A failed probe extracts unfilled and writes no memo; the next call probes again and memoises its verdict."""
+    source = tmp_path / "src.mkv"
+    source.write_bytes(b"not media")
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    memo = cache / f"k1_{audio_gaps.params_tag()}.gapprobe.json"
+    with patch.object(audio_gaps, "probe_gaps", side_effect=[None, True]) as probe:
+        fills = [audio_io._cached_gap_fill(source, "k1", cache)]
+        memo_after_failure = memo.exists()
+        fills += [audio_io._cached_gap_fill(source, "k1", cache) for _ in range(2)]
+    assert (fills, memo_after_failure, probe.call_count) == (
+        [[], ["-af", audio_gaps.fill_filter()], ["-af", audio_gaps.fill_filter()]],
+        False,
+        2,
+    )
+    assert audio_io._read_memo(memo) is True and not list(cache.glob("*.tmp*"))
+
+
+def test_probe_gaps_tells_unreadable_from_gap_free():
+    """A non-zero exit reads None (has_gaps still False, the restorer's decision); a clean read reads False."""
+    with patch.object(audio_gaps, "_packets", return_value=(None, [])), patch.object(audio_gaps, "log_msg"):
+        assert audio_gaps.probe_gaps("x.mkv", "a:0") is None
+        assert audio_gaps.has_gaps("x.mkv", "a:0") is False
+    with patch.object(audio_gaps, "_packets", return_value=(0.001, [(0, 1024), (1024, 1024)])):
+        assert audio_gaps.probe_gaps("x.mkv", "a:0") is False
+    with patch.object(audio_gaps, "_packets", side_effect=ValueError("bad")), patch.object(audio_gaps, "log_msg"):
+        assert audio_gaps.probe_gaps("x.mkv", "a:0") is None
