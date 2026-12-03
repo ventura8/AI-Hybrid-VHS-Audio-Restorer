@@ -103,6 +103,9 @@ def with_upgrades(settings):
 def suppress_by_reference_or_none(reference_wav, restored_wav, target_wav, **settings):
     """`spectral_suppress.suppress_by_reference_or_none`, its estimator upgraded by the entries `with_upgrades` added."""
     chosen = frozenset(name for name in UPGRADES if settings.pop(name, 0.0))
+    reference_wav = spectral_suppress.matched_reference_or_none(reference_wav, restored_wav, target_wav)
+    if reference_wav is None:
+        return None
     if chosen:
         settings["suppressor_class"] = functools.partial(UpgradedSuppressor, upgrades=chosen, reference_wav=reference_wav)
     return spectral_suppress.suppress_by_reference_or_none(reference_wav, restored_wav, target_wav, **settings)
