@@ -23,7 +23,8 @@ crackle, clip and dropout stages run here instead, on each event only:
   analog domain, low-passed before the A/D, which the survey says needs other methods, so the
   repair stays confined to the detected runs.
 
-The severity (each kind's raw reading on 0-1, `SEVERITY_SCALES`) sets the Burg order (512 to 2048) and the LSAR order (48 to 96). Each repair reads a read-only
+The severity (each kind's raw reading on 0-1, `SEVERITY_SCALES`) sets the Burg order (512 to 2048) and the LSAR
+order (48 to 96). Each repair reads a read-only
 margin around its event for context and writes only the event's own samples: every sample outside the
 events keeps its value exactly, and an event list with no repairable event leaves the file as
 it came. The other kinds (buzz, hum, whistle, wow) belong to the notches and dewow and pass
