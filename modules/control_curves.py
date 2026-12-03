@@ -102,10 +102,18 @@ def _rows_of(seconds, timeline):
     return max(1, int(round(seconds * timeline.rate / timeline.hop)))
 
 
+def finite_percentile(values, percentile):
+    """`np.percentile` over the finite values only (a digital-silence row reads -inf, a failed one NaN); 0 when none
+    is finite. On all-finite values it is `np.percentile` itself."""
+    values = np.asarray(values)
+    finite = values[np.isfinite(values)]
+    return np.percentile(finite, percentile) if finite.size else np.float64(0.0)
+
+
 def audibility(timeline):
     """Per row, the hiss floor over the tape's loud rows in dB (smoothed over HISS_SMOOTH_S)."""
     hiss = scipy.ndimage.median_filter(timeline.hiss_db(), _rows_of(HISS_SMOOTH_S, timeline), mode="nearest")
-    return hiss - np.percentile(timeline.rows["level_db"], LOUD_PERCENTILE)
+    return hiss - finite_percentile(timeline.rows["level_db"], LOUD_PERCENTILE)
 
 
 def audibility_classes(timeline):

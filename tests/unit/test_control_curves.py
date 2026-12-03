@@ -105,3 +105,11 @@ def test_the_pause_fill_target_reads_the_curve_on_the_aligned_frames():
     target, gain_db = pause_floor._target(env, profile)
     assert gain_db is None and np.allclose(target, 10.0 ** (-1.0))
     assert pause_floor._fill_db(env, profile._replace(fill_curve=None)) == profile.fill_db
+
+
+def test_the_loud_percentile_leaves_out_silent_and_failed_rows():
+    values = np.array([-20.0, -30.0, -np.inf, np.nan, -25.0])
+    assert control_curves.finite_percentile(values, 50) == np.percentile([-20.0, -30.0, -25.0], 50)
+    assert control_curves.finite_percentile(np.array([-np.inf, np.nan]), 50) == 0.0
+    finite = np.array([-20.0, -30.0], dtype=np.float32)
+    assert control_curves.finite_percentile(finite, 95) == np.percentile(finite, 95)
