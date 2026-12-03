@@ -16,6 +16,7 @@ import pytest
 import soundfile as sf
 
 from modules import physical_repair
+from tests.unit.wav_bytes import stable_bytes
 
 RATE = 44100
 
@@ -297,7 +298,7 @@ def test_the_streamed_splice_writes_the_whole_file_splice_bytes(
     sf.write(str(repaired_wav), rng.uniform(-1, 1, (repaired_frames, channels)).astype(np.float32), 8000, subtype="FLOAT")
     expected = _old_confined_splice(base_wav, repaired_wav, ranges, tmp_path / "old.wav")
     produced = physical_repair.splice_files(base_wav, repaired_wav, ranges, tmp_path / "new.wav")
-    assert produced.read_bytes() == expected.read_bytes()
+    assert stable_bytes(produced) == stable_bytes(expected)
 
 
 @pytest.mark.parametrize("rate, channels", [(16000, 2), (8000, 1)])

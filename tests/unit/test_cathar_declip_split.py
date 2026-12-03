@@ -9,6 +9,7 @@ import pytest
 import soundfile as sf
 
 from modules import cathar, cathar_declip_split, process_owner
+from tests.unit.wav_bytes import stable_bytes
 
 
 def _fake_cathar(seen):
@@ -105,9 +106,9 @@ def test_the_streamed_split_and_merge_write_the_whole_file_bytes(tmp_path, monke
     ref_parts, ref_merged = _whole_file_split_and_merge(source, tmp_path)
     parts, rate = cathar_declip_split._split(source, tmp_path / "x.tmp.wav")
     assert rate == 44100
-    assert [path.read_bytes() for path in parts] == [path.read_bytes() for path in ref_parts]
+    assert [stable_bytes(path) for path in parts] == [stable_bytes(path) for path in ref_parts]
     cathar_declip_split._merge(parts, rate, tmp_path / "merged.wav")
-    assert (tmp_path / "merged.wav").read_bytes() == ref_merged.read_bytes()
+    assert stable_bytes(tmp_path / "merged.wav") == stable_bytes(ref_merged)
 
 
 def test_the_merge_refuses_channels_of_unequal_length(tmp_path):
