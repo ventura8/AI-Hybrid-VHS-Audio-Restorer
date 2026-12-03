@@ -1379,7 +1379,13 @@ audio alignment, or FFmpeg multiplexing.
 ## Two-Pass Restoration (v1.5.0)
 
 `modules/two_pass.py` runs before the single pass for `auto`,
-`auto_pure_linear` and `cathar` (`two_pass_enable`, on):
+`auto_pure_linear` and `cathar` (`two_pass_enable`, on). Its stitch, its
+setting presets and its incumbent gate live in `modules/two_pass_stitch.py`,
+`modules/two_pass_group_presets.py` and `modules/two_pass_incumbent.py`
+(split out 2026-12-03 for Radon MI); `modules/two_pass.py` re-exports every
+name, and the names tests patch (`render`, `_scan`, `level_gain`,
+`render_key`, `_engine_available`, `_blend`, `BLOCK`) are read through it,
+so patch them on `modules.two_pass`:
 
 1. Pass 1 (`modules/vhs_analysis.py`) reads the ear's source readings every
    100 ms.
