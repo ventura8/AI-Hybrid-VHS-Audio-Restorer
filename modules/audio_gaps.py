@@ -4,43 +4,111 @@ A plain `ffmpeg -i src -acodec pcm_f32le` joins the decoded packets end to end, 
 whose packet timestamps jump loses the jumps: gutsy-subs (v1.5.1 holdout) carries five gaps
 of about 3 s in its AAC audio, its extraction came out 136.0 s against the source's 150.98 s,
 and everything after 10 s played early, up to 15 s by the end, which no constant sync offset
-can catch. When the probe finds a gap, the extraction adds `aresample=async=1:min_hard_comp=0.1`,
-which inserts silence where the timestamps jump (and keeps the first sample where it is; the
-mux places the track at the source's audio start, `modules/mux_format.py`). A gap-free source
-gets no filter, so its extraction stays sample-identical to the plain command.
+can catch. When the probe finds a gap, the extraction adds `aresample=async=1:min_hard_comp=0.1`.
+That filter inserts silence where the timestamps jump by more than 0.1 s, and, because
+`async=1` also sets `min_comp` to 0.001, it soft-stretches (resamples) the audio to absorb
+every smaller deviation over 1 ms as well; the first sample stays where it is (the mux places
+the track at the source's audio start, `modules/mux_format.py`). `audio_gap_fill_hard_only`
+(off) adds `min_comp=HARD_ONLY_MIN_COMP_S`, so only the hard fill acts. A gap-free source gets
+no filter, so its extraction stays sample-identical to the plain command.
+
+The probe reads the stream the extraction decodes: the restoration passes no `-map`, so ffmpeg
+takes its automatic pick (`default_audio_stream`); the ear's cache maps `a:0` and says so.
 """
 
 import subprocess
 
-from .utils import FFPROBE_BIN
+from .config import CONFIG
+from .utils import FFPROBE_BIN, log_msg
 
 GAP_MIN_S = 0.1
 GAP_FILL_FILTER = f"aresample=async=1:min_hard_comp={GAP_MIN_S}"
+# Above GAP_MIN_S, so no deviation the hard fill leaves is ever stretched.
+HARD_ONLY_MIN_COMP_S = 1.0
+HARD_ONLY_FILTER = f"{GAP_FILL_FILTER}:min_comp={HARD_ONLY_MIN_COMP_S}"
 PROBE_TIMEOUT_S = 600
+# ffmpeg's automatic audio pick (fftools map_auto_audio): the most channels, a default-flagged
+# stream ahead by this bonus, the first on a tie.
+DEFAULT_DISPOSITION_BONUS = 5000000
 
 
-def _packets(video_path):
-    """(time base, [(pts, duration), ...]) of the first audio stream's packets, in time-base units."""
+def hard_only():
+    """`audio_gap_fill_hard_only` (off): fill gaps without the soft stretch under 0.1 s."""
+    return bool(CONFIG.get("audio_gap_fill_hard_only", False))
+
+
+def fill_filter():
+    """The extraction's gap filter at the configured setting."""
+    return HARD_ONLY_FILTER if hard_only() else GAP_FILL_FILTER
+
+
+def _warn(message):
+    log_msg(f"  [WARNING] Audio gap probe {message}; extracting without gap fill.", level="WARNING")
+
+
+def _run_probe(cmd):
+    """ffprobe's stdout, or None with a WARNING when it fails or exits non-zero."""
+    try:
+        out = subprocess.run(cmd, capture_output=True, timeout=PROBE_TIMEOUT_S, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        _warn(f"failed ({exc})")
+        return None
+    if out.returncode != 0:
+        _warn(f"exited {out.returncode}")
+        return None
+    return out.stdout.decode("utf-8", "replace")
+
+
+def _stream_score(row):
+    """(ffmpeg's automatic-pick score, -index, index) of an ffprobe 'index,channels,default' row, or None."""
+    fields = row.split(",")
+    if len(fields) < 3 or not all(field.strip().isdigit() for field in fields[:3]):
+        return None
+    index, channels, default = (int(field) for field in fields[:3])
+    return channels + DEFAULT_DISPOSITION_BONUS * bool(default), -index, index
+
+
+def default_audio_stream(video_path):
+    """The absolute index of the audio stream ffmpeg decodes without `-map`, or None when unreadable."""
     cmd = [
         FFPROBE_BIN,
         "-v",
         "error",
         "-select_streams",
-        "a:0",
+        "a",
+        "-show_entries",
+        "stream=index,channels:stream_disposition=default",
+        "-of",
+        "csv=p=0",
+        str(video_path),
+    ]
+    text = _run_probe(cmd)
+    scores = [score for score in map(_stream_score, (text or "").split()) if score]
+    return max(scores)[2] if scores else None
+
+
+def _packets(video_path, stream):
+    """(time base, [(pts, duration), ...]) of `stream`'s packets in time-base units, or (None, []) on failure."""
+    cmd = [
+        FFPROBE_BIN,
+        "-v",
+        "error",
+        "-select_streams",
+        str(stream),
         "-show_entries",
         "stream=time_base:packet=pts,duration",
         "-of",
         "csv=p=0",
         str(video_path),
     ]
-    out = subprocess.run(cmd, capture_output=True, timeout=PROBE_TIMEOUT_S, check=False)
-    return _parse(out.stdout.decode("utf-8", "replace"))
+    text = _run_probe(cmd)
+    return (None, []) if text is None else _parse(text)
 
 
 def _parse(text):
-    """Splits ffprobe's csv into the stream's time base and its packets' (pts, duration)."""
+    """Splits ffprobe's csv into the stream's time base and its packets' (pts, duration), in stream order."""
     rows = [line.split(",") for line in text.split()]
-    return _time_base(rows), sorted(filter(None, map(_packet, rows)))
+    return _time_base(rows), list(filter(None, map(_packet, rows)))
 
 
 def _time_base(rows):
@@ -56,28 +124,58 @@ def _fraction(text):
 
 
 def _packet(row):
-    """(pts, duration) from a packet row, or None when either is missing (N/A)."""
-    if len(row) < 2 or not (row[0].lstrip("-").isdigit() and row[1].isdigit()):
+    """(pts, duration) from a packet row; None without a pts, duration None when it is missing (N/A)."""
+    if len(row) < 2 or not row[0].lstrip("-").isdigit():
         return None
-    return int(row[0]), int(row[1])
+    return int(row[0]), (int(row[1]) if row[1].isdigit() else None)
 
 
-def find_gaps(base, packets):
-    """[(start_s, end_s), ...] where a packet starts more than GAP_MIN_S after the previous one ended."""
-    if not base:
-        return []
+def _starts_run(previous, packet):
+    """Whether `packet` steps back past `previous`'s start (a pts reset or discontinuity)."""
+    return packet[0] < previous[0] - (previous[1] or 0)
+
+
+def _runs(packets):
+    """The packets split where the pts steps back past the previous packet's start, each run sorted by pts."""
+    cuts = [0] + [i for i in range(1, len(packets)) if _starts_run(packets[i - 1], packets[i])] + [len(packets)]
+    return [sorted(packets[start:end], key=lambda packet: packet[0]) for start, end in zip(cuts, cuts[1:]) if end > start]
+
+
+def _run_gaps(base, run):
+    """The gaps inside one monotonic run of packets; a packet without a duration ends nowhere, so opens no gap."""
     gaps = []
-    for (pts, dur), (nxt, _) in zip(packets, packets[1:]):
-        end = pts + dur
+    for (pts, dur), (nxt, _) in zip(run, run[1:]):
+        end = pts + (dur if dur is not None else nxt - pts)
         if (nxt - end) * base > GAP_MIN_S:
             gaps.append((end * base, nxt * base))
     return gaps
 
 
-def gap_filter_args(video_path):
-    """['-af', GAP_FILL_FILTER] when the source's audio timestamps jump, else [] (today's extraction)."""
-    try:
-        gaps = find_gaps(*_packets(video_path))
-    except (OSError, subprocess.SubprocessError, ValueError):
+def find_gaps(base, packets):
+    """[(start_s, end_s), ...] where a packet starts more than GAP_MIN_S after the previous one ended.
+
+    Packets come in stream order and split into runs wherever the pts steps back by more than a
+    packet (a reset or discontinuity; reordering within a packet is sorted out), so a reset is
+    never read as a gap spanning two runs. A packet without a pts is skipped; one without a duration
+    is taken to reach the next packet.
+    """
+    if not base:
         return []
-    return ["-af", GAP_FILL_FILTER] if gaps else []
+    return [gap for run in _runs(packets) for gap in _run_gaps(base, run)]
+
+
+def gap_filter_args(video_path, stream=None):
+    """['-af', fill filter] when the stream's audio timestamps jump, else [] (today's extraction).
+
+    `stream` is the ffprobe stream specifier the caller's extraction decodes; None means
+    ffmpeg's automatic pick, the stream an extraction without `-map` decodes.
+    """
+    try:
+        if stream is None:
+            index = default_audio_stream(video_path)
+            stream = "a:0" if index is None else str(index)
+        gaps = find_gaps(*_packets(video_path, stream))
+    except ValueError as exc:
+        _warn(f"unreadable ({exc})")
+        return []
+    return ["-af", fill_filter()] if gaps else []

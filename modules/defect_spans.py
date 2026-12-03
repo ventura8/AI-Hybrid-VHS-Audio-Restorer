@@ -80,9 +80,14 @@ def hum_from_analysis(analysis, start, stop):
     return float(np.median(excess)), float(values[int(np.argmax(counts))])
 
 
+def _finite(value):
+    """`value` as a float, 0 when it is None, NaN or infinite."""
+    return float(value) if value is not None and np.isfinite(value) else 0.0
+
+
 def whistle_reading(span, rate):
     """`(excess dB, line Hz)`: the louder of the two line rates' whistles (0 when the span is too short)."""
-    readings = [(dsp_metrics.whistle_line_db(span, rate, line) or 0.0, line) for line in SPEED_REFERENCE_HZ if line < rate / 2.0]
+    readings = [(_finite(dsp_metrics.whistle_line_db(span, rate, line)), line) for line in SPEED_REFERENCE_HZ if line < rate / 2.0]
     return max(readings) if readings else (0.0, 0.0)
 
 

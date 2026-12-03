@@ -113,3 +113,11 @@ def test_the_loud_percentile_leaves_out_silent_and_failed_rows():
     assert control_curves.finite_percentile(np.array([-np.inf, np.nan]), 50) == 0.0
     finite = np.array([-20.0, -30.0], dtype=np.float32)
     assert control_curves.finite_percentile(finite, 95) == np.percentile(finite, 95)
+
+
+def test_a_nan_hiss_row_reads_inaudible_not_loud(monkeypatch):
+    timeline = _synthetic()
+    readings = np.array([np.nan, -70.0, -50.0, -40.0, -10.0, np.nan])
+    monkeypatch.setattr(control_curves, "audibility", lambda _timeline: readings)
+    classes = control_curves.audibility_classes(timeline)
+    assert list(classes) == ["inaudible", "inaudible", "faint", "audible", "loud", "inaudible"]

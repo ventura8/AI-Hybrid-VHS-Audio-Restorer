@@ -15,6 +15,7 @@ import soundfile as sf
 from modules import audio_gaps
 from modules.auto_scanner import _compute_chunk_spectrum, _music_ratio_from_spectrum, _speech_ratio_from_spectrum
 from modules.ear import pair_alignment
+from modules.hygiene import atomic_target
 
 # The router's readings, shared with the app (re-exported for the tests and the calibration).
 from modules.tonal_persistence import syllabic_modulation, tonal_persistence  # noqa: F401
@@ -71,6 +72,16 @@ def file_key(path):
     return digest[:16]
 
 
+# Bumped when the cached extraction's command changes, so an older WAV is never reused.
+EXTRACT_CACHE_VERSION = 2
+
+
+def _fill_tag(gap_fill):
+    """The cache name's tag: the version and which gap fill (if any) the extraction ran."""
+    filter_tag = "nofill" if not gap_fill else ("hardfill" if gap_fill[-1] == audio_gaps.HARD_ONLY_FILTER else "fill")
+    return f"v{EXTRACT_CACHE_VERSION}{filter_tag}"
+
+
 def extract_wav(source, cache_dir):
     """The source as a 44.1 kHz float WAV: itself when it already is one, else ffmpeg into the cache."""
     source = Path(source)
@@ -78,28 +89,33 @@ def extract_wav(source, cache_dir):
         return source
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    target = cache_dir / f"{file_key(source)}_{source.stem[:40]}.wav"
+    # The ear decodes the first audio stream; the probe reads that one too (modules/audio_gaps.py).
+    gap_fill = audio_gaps.gap_filter_args(source, stream="a:0")
+    target = cache_dir / f"{file_key(source)}_{source.stem[:40]}_{_fill_tag(gap_fill)}.wav"
     if target.exists():
         return target
-    cmd = [
-        FFMPEG_BIN,
-        "-y",
-        "-v",
-        "error",
-        "-i",
-        str(source),
-        "-map",
-        "0:a:0",
-        "-vn",
-        # A gapped stream on its own timeline, as the restoration extracts it (modules/audio_gaps.py).
-        *audio_gaps.gap_filter_args(source),
-        "-acodec",
-        "pcm_f32le",
-        "-ar",
-        str(NATIVE_RATE),
-        str(target),
-    ]
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800)
+    with atomic_target(target) as partial:
+        cmd = [
+            FFMPEG_BIN,
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            str(source),
+            "-map",
+            "0:a:0",
+            "-vn",
+            # A gapped stream on its own timeline, as the restoration extracts it.
+            *gap_fill,
+            "-acodec",
+            "pcm_f32le",
+            "-ar",
+            str(NATIVE_RATE),
+            "-f",
+            "wav",
+            str(partial),
+        ]
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800)
     return target
 
 
