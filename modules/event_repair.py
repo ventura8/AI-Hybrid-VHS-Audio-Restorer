@@ -137,6 +137,12 @@ def _positive_rate(document):
     return isinstance(rate, int) and not isinstance(rate, bool) and rate > 0
 
 
+def has_spans(defect_map):
+    """Whether `defect_map` (a dict or a path) is well formed and lists an event with a non-empty sample range."""
+    defect_map = load_map(defect_map)
+    return defect_map is not None and any(_spanned(event) for event in defect_map["events"])
+
+
 def repair_events(defect_map):
     """The events of `defect_map` this module repairs: a repairable kind with a non-empty range."""
     events = (defect_map or {}).get("events") or ()

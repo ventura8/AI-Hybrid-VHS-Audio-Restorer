@@ -11,7 +11,7 @@ from pathlib import Path
 import soundfile as sf
 
 from . import config as cfg
-from . import two_pass_cluster, two_pass_whole_gate
+from . import two_pass_cathar_auto, two_pass_cluster, two_pass_whole_gate
 from .gate_text import gate_text, verdict_text
 from .two_pass_maps import write_timeline
 from .two_pass_stamps import config_digest, fingerprint, fresh_dir
@@ -71,8 +71,7 @@ def render_incumbent(original, folder, engine, strategy=None, duration=None):
     is that pass exactly; without one the engine's own scan is taken, as a fixed mode's single pass does. `duration` is
     the single pass's `total_duration` (the video's, from `run`).
     """
-    if strategy is None:
-        strategy = _tp()._scan(original, engine)
+    strategy = two_pass_cathar_auto.for_render(engine, _tp()._scan(original, engine) if strategy is None else strategy)
     frames = sf.info(str(original)).frames
     fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, frames, duration, config_digest()))
     write_timeline(folder, folder / INCUMBENT, [(0, frames, 0)])

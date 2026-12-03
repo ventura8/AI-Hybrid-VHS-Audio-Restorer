@@ -43,7 +43,16 @@ from pathlib import Path
 import soundfile as sf
 
 from . import config as cfg
-from . import two_pass_cluster, two_pass_concurrency, two_pass_search, two_pass_switch, vhs_analysis, vhs_segments, wow_correct
+from . import (
+    two_pass_cathar_auto,
+    two_pass_cluster,
+    two_pass_concurrency,
+    two_pass_search,
+    two_pass_switch,
+    vhs_analysis,
+    vhs_segments,
+    wow_correct,
+)
 from .gate_text import verdict_text
 from .log_context import log_prefix
 
@@ -74,8 +83,7 @@ from .two_pass_incumbent import (
     judged_files,
     render_incumbent,
 )
-from .two_pass_maps import group_defect_map as _group_defect_map
-from .two_pass_maps import write_defect_map, write_timeline
+from .two_pass_maps import set_group_maps, stamp_maps, with_maps, write_defect_map, write_timeline
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_stitch import (
     BLOCK,
@@ -194,6 +202,7 @@ class Group:
     gain: float = 1.0
     events: list = field(default_factory=list)
     defect_map: dict = None
+    cathar_repair_map: dict = None
     source: Path = None
     pending: bool = False
     number: int = 0
@@ -246,9 +255,7 @@ def _scanned(group, source, engine):
     strategy = _memo_scan(source, engine)
     if group.events and isinstance(strategy, dict):
         strategy["repair_events"] = list(group.events)
-    if group.defect_map and isinstance(strategy, dict):
-        strategy["defect_map"] = group.defect_map
-    return strategy
+    return with_maps(group, strategy)
 
 
 def file_sha256(path):
@@ -304,6 +311,7 @@ def _render_now(source, folder, engine, strategy, duration=None):
         duration = sf.info(str(source)).duration
     engine_dir = folder / engine
     engine_dir.mkdir(parents=True, exist_ok=True)
+    strategy = two_pass_cathar_auto.for_render(engine, strategy)
     clean, strategy = processing._resolve_preconditioned_audio(engine_dir, source, duration, engine, strategy)
     PRECONDITIONED[str(Path(folder))] = clean
     step, dir_name = _mode(engine).restore_step(strategy)
@@ -431,8 +439,7 @@ def _group_stamp(group, pad, tape, events):
     the configuration."""
     bounds = [(scene.start, scene.stop) for scene in group.scenes]
     repaired = list(events) if cfg.TWO_PASS_REPAIR_EVENTS else []
-    extra = [group.defect_map] if group.defect_map else []
-    return fingerprint(bounds, pad, list(group.key), list(tape), repaired, config_digest(), *extra)
+    return fingerprint(bounds, pad, list(group.key), list(tape), repaired, config_digest(), *stamp_maps(group))
 
 
 def _strategy_of(incumbent):
@@ -468,7 +475,7 @@ def _prepare_group(index, group, where):
     """Group `index`'s folder (fresh for its inputs) and padded source file; returns the source.
     `where` is `(original, folder, rate, pad, tape, events)`."""
     original, folder, rate, pad, tape, events = where
-    group.defect_map = _group_defect_map(folder, original, group, (rate, pad))
+    set_group_maps(folder, original, group, (rate, pad))
     group_dir = fresh_dir(folder / f"group_{index:02d}", _group_stamp(group, pad, tape, events))
     group.number = index + 1
     source = write_group_source(original, group, group_dir, pad)
@@ -601,22 +608,23 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     source (`wow_correct.apply`), which keeps each scene's length; off, it reads `original_wav` itself.
     """
     _SCAN_MEMO.clear()
-    segmentation = _segmentation(original_wav, work_dir)
-    if len(segmentation.scenes) < 2:
-        log_msg("  [Two-pass] Pass 1: one scene: the single pass runs unchanged.")
-        return False
-    log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
-    _log_scenes(segmentation, segmentation.rate)
-    original_wav = wow_correct.apply(original_wav, work_dir, segmentation)
-    tape_engine, tape_strategy = _tape_scan(mode, original_wav)
-    if not _applies(mode, tape_engine):
-        return False
-    folder = Path(work_dir) / "two_pass"
-    incumbent = render_incumbent(original_wav, folder, tape_engine, tape_strategy, video_dur)
-    incumbent.alternates = two_pass_switch.render_alternates(original_wav, folder, incumbent, video_dur)
-    restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
-    _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))
-    return True
+    with two_pass_cathar_auto.running(mode):
+        segmentation = _segmentation(original_wav, work_dir)
+        if len(segmentation.scenes) < 2:
+            log_msg("  [Two-pass] Pass 1: one scene: the single pass runs unchanged.")
+            return False
+        log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
+        _log_scenes(segmentation, segmentation.rate)
+        original_wav = wow_correct.apply(original_wav, work_dir, segmentation)
+        tape_engine, tape_strategy = _tape_scan(mode, original_wav)
+        if not _applies(mode, tape_engine):
+            return False
+        folder = Path(work_dir) / "two_pass"
+        incumbent = render_incumbent(original_wav, folder, tape_engine, tape_strategy, video_dur)
+        incumbent.alternates = two_pass_switch.render_alternates(original_wav, folder, incumbent, video_dur)
+        restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
+        _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))
+        return True
 
 
 def _applies(mode, tape_engine):

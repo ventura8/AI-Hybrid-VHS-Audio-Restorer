@@ -64,6 +64,12 @@ RAM_MARGIN = 1.15
 # float copies of the group at cathar's declip slope (`CATHAR_RAM_GB_PER_HOUR`) over its own 1 GB base.
 CATHAR_RENDER_BASE_GB = 1.0
 CONCURRENT_CATHAR_MODES = frozenset({AUTO, "cathar", "cathar_vhs"})
+# cathar's whole-file dehum ahead of APL (`two_pass_cathar_repair_for_apl`, `auto_cathar_repair_for_apl`,
+# `modules/cathar_repair_apl.py`): the CLI's peak working set was 83.7 MB on a 60 s stereo 48 kHz float file
+# (cathar 0.8.0, `dehum --freq 50 --harmonics 8 --adaptive`, sampled every 20 ms, 2026-12-03), 4.9 GB per hour; 5 GB per
+# hour of the group, beside the parent's own copies, only with a key on in the modes whose groups render APL.
+DEHUM_RAM_GB_PER_HOUR = 5.0
+APL_GROUP_MODES = frozenset({AUTO, "auto_pure_linear"})
 # What the batch leaves to the system and other programs: a tenth of the RAM, at least 4 GB,
 # and 1.5 GB of the GPU for the desktop.
 RAM_RESERVE_SHARE, RAM_RESERVE_MIN_GB = 0.10, 4.0
@@ -178,14 +184,32 @@ def file_ram_gb(mode, seconds, longest_s=None):
     """The host memory one file of `seconds` needs in `mode`, with the margin; a preset child's need again when presets
     run (a neural child takes about 7 GB plus 7.2 GB per hour, as the parent does). cathar takes 3 GB plus 45 GB per
     hour (its declip), and `auto`, which may route there, the larger of its two models; two-pass's concurrent cathar
-    render adds its own need (`concurrent_render_ram_gb`). `longest_s` is the chunked declip's longest planned span
-    when known (`declip_chunked_need_gb`)."""
+    render adds its own need (`concurrent_render_ram_gb`), and cathar's dehum ahead of APL its own
+    (`cathar_repair_ram_gb`). `longest_s` is the chunked declip's longest planned span when known
+    (`declip_chunked_need_gb`)."""
     hours = max(seconds or 0.0, 0.0) / 3600
     one = _own_ram_gb(mode, hours, longest_s)
     if mode in AUTO_MODES:
         one = max(one, OTHER_BASE_RAM_GB + cathar_declip_ram_gb(seconds, longest_s))
     child = NEURAL_BASE_RAM_GB + RAM_GB_PER_HOUR * hours if presets_enabled() else 0.0
-    return (one + child + concurrent_render_ram_gb(mode, seconds, longest_s)) * RAM_MARGIN
+    need = one + child + concurrent_render_ram_gb(mode, seconds, longest_s) + cathar_repair_ram_gb(mode, seconds)
+    return need * RAM_MARGIN
+
+
+def cathar_repair_ram_gb(mode, seconds):
+    """cathar dehum's peak beside an APL group render with cathar's repair ahead of APL on (`DEHUM_RAM_GB_PER_HOUR`
+    over the tape's length, a group's upper bound); none with both keys off, two-pass off or a mode without APL groups."""
+    if not _cathar_repair_keyed(mode):
+        return 0.0
+    return DEHUM_RAM_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600
+
+
+def _cathar_repair_keyed(mode):
+    """Whether two-pass may run cathar's dehum ahead of APL in `mode`."""
+    from . import config as cfg
+
+    keyed = cfg.TWO_PASS_CATHAR_REPAIR_FOR_APL or (mode == AUTO and cfg.AUTO_CATHAR_REPAIR_FOR_APL)
+    return bool(mode in APL_GROUP_MODES and cfg.TWO_PASS_ENABLE and keyed)
 
 
 def concurrent_render_ram_gb(mode, seconds, longest_s=None):
