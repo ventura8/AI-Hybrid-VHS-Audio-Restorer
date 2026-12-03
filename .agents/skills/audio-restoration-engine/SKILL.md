@@ -1512,7 +1512,12 @@ Known gaps:
   decrackle, declip and inpaint with gap-wise Burg Janssen (every gap over
   8 samples up to 80 ms, order 512-2048, 4096 context per side; LSAR at 8
   samples or fewer and past 80 ms), a severity-lowered declick and run-only
-  declip on each event, every other sample kept exactly. Declip stays
+  declip on each event, every other sample kept exactly. Severity reads on
+  0-1 (`event_repair.SEVERITY_SCALES`): click 10-30 sigmas and crackle 2-12
+  a second on log axes (2026-12-03: on 41 IA clips and the Tata tapes clicks
+  ran p95 22.9 sigmas, max 71, crackle 2-14 a second; the old 100 and 20
+  tops left the scales mostly unused), clip 0.05-6 dB, dropout 20-60 dB.
+  A 0-frame source maps to no events. Declip stays
   run-limited: SPADE is validated on digital clipping only, and VHS clips in
   the analog domain. cathar splicing (0.8.0, measured 2026-12-02): `decrackle`,
   `declick` and `inpaint` are exact on any chunk cut 0.25 s from the event;
@@ -1654,8 +1659,10 @@ captures; the candidates enter only where the ear confirms them per region.
 - Event severities in the defect map are raw units: click sigmas, clip and
   dropout depths in dB, crackle impulses per second. `event_repair` places
   each on 0-1 through `SEVERITY_SCALES` (from the detector's threshold to
-  an upper end); the upper ends (10x the click and crackle thresholds, 6 dB
-  for clips, 60 dB for dropouts) are judgement calls pending the ear.
+  an upper end). The click (30 sigmas) and crackle (12 a second) tops come
+  from real maps (2026-12-03); the clip (6 dB) and dropout (60 dB) tops, and
+  how hard a top-severity event is repaired, are judgement calls pending the
+  ear.
 - cathar `dehum` is not local: its adaptive tracker reads the whole file,
   so dehum run on chunks differs from the whole-file run by -45 to -55
   dBFS. The hybrid therefore runs dehum on the whole file and splices only

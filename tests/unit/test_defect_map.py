@@ -2,6 +2,7 @@
 
 import json
 
+import numpy as np
 import pytest
 
 from modules import defect_map
@@ -95,3 +96,12 @@ def test_a_changed_source_is_rebuilt(tmp_path):
 def test_events_of_rejects_an_unknown_type():
     with pytest.raises(ValueError):
         defect_map.events_of({"events": []}, "hiss")
+
+
+@pytest.mark.parametrize("seconds", [0.0, 0.5, 3.0])
+def test_short_or_silent_input_yields_an_empty_map(tmp_path, seconds):
+    # A 0-frame stream (two IA clips extract to one) used to raise "need at least one array to concatenate".
+    path = write(tmp_path, np.zeros((int(seconds * RATE), 2)))
+    built = defect_map.build_defect_map(path, sha="x")
+    assert built["events"] == []
+    assert built["sample_rate"] == RATE

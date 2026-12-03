@@ -131,6 +131,13 @@ def build_defect_map(wav_path, analysis=None, sha=None):
     """The defect map of `wav_path` (the module docstring); `analysis` (pass 1's rows) supplies the hum readings."""
     info = sf.info(str(wav_path))
     rate = int(info.samplerate)
+    return _map(rate, sha or source_sha(wav_path), _events(wav_path, info, analysis) if info.frames > 0 else [])
+
+
+def _events(wav_path, info, analysis):
+    """The sorted events of a file with at least one sample (a 0-frame stream, as two IA clips extract to, has none:
+    its levels would raise "need at least one array to concatenate")."""
+    rate = int(info.samplerate)
     block = _block_frames(rate)
     levels = file_levels(wav_path, block)
     clicks = {channel: [] for channel in range(int(info.channels))}
@@ -140,13 +147,12 @@ def build_defect_map(wav_path, analysis=None, sha=None):
         readings += _window_spans(window, rate, analysis)
     events += _assemble(clicks, readings, rate, int(info.frames))
     events.sort(key=lambda event: (event["start"], EVENT_TYPES.index(event["type"]), -1 if event["channel"] is None else event["channel"]))
-    return {
-        "version": VERSION,
-        "settings": settings_digest(),
-        "sample_rate": rate,
-        "source_sha": sha or source_sha(wav_path),
-        "events": events,
-    }
+    return events
+
+
+def _map(rate, sha, events):
+    """The map's JSON object."""
+    return {"version": VERSION, "settings": settings_digest(), "sample_rate": rate, "source_sha": sha, "events": events}
 
 
 def write(defect_map, work_dir):

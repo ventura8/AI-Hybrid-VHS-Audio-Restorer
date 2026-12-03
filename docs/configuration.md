@@ -855,9 +855,14 @@ each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
 
 The map writes each severity in its detector's unit; the repair reads it on
 0-1 (`event_repair.SEVERITY_SCALES`, since 2026-12-03; every event used to
-clamp to 1): a click from 10 local sigmas (the detector's threshold) to 100,
-crackle from 2 impulses a second to 20, both on a log axis; a clip from 0.05
-dB of overshoot to 6; a dropout from 20 dB deep to 60.
+clamp to 1): a click from 10 local sigmas (the detector's threshold) to 30,
+crackle from 2 impulses a second to 12, both on a log axis; a clip from 0.05
+dB of overshoot to 6; a dropout from 20 dB deep to 60. The click and crackle
+tops come from the maps of 41 IA clips and the four Tata tapes (2026-12-03):
+click severities ran p95 22.9 sigmas, max 71, so a 100-sigma top left the
+upper 60% of the scale unused, and crackle spans ran 2-14 a second, so 20
+never reached 1. Dropouts read bimodal (real mutes saturate at 60); clip
+events were too few to judge. A file with no samples maps to no events.
 
 Each repair reads a margin of at least 4096 samples for context and writes
 only its event's samples: every other sample keeps its value exactly, and a
