@@ -126,6 +126,7 @@ from scripts.realistic_defects import (
     inject_modulation_noise,
     inject_plosives,
     inject_print_through,
+    inject_pump_strong,
     inject_rumble,
     inject_scrape_flutter,
     inject_squeal,
@@ -299,6 +300,10 @@ PUMP_WOW_CLASSES = {
     "wow_defect": ("recordedwhine", "wowdefect"),
     "wow_healthy": ("recordedwhine", "wowhealthy"),
 }
+# `pump_strong` (opt-in with the classes above) lifts the hiss 6-10 dB, past the tape noise's
+# own 3 dB wobble that hides `breathing_hiss`; on a stream of its own (seed + 5), so asking for
+# it leaves the classes above sample-identical as well.
+PUMP_STRONG_CLASSES = {"pump_strong": ("pumpstrong",)}
 DIGITAL_MUTE_CLASS = "digitalmute"
 DIGITAL_MUTE_GAPS = (1, 3)
 DIGITAL_MUTE_GAP_S = (0.75, 3.0)
@@ -705,6 +710,7 @@ TAPE_FAULTS = (
     ("modnoise", lambda x, rate, _n, rng, _w: inject_modulation_noise(x, rate, rng)),
     ("breathing", lambda x, rate, noise, rng, _w: inject_breathing(x, rate, noise, rng)),
     ("breathinghiss", lambda x, rate, noise, rng, _w: inject_breathing_hiss(x, rate, noise, rng, DEFECT_MARGIN_DB)),
+    ("pumpstrong", lambda x, rate, noise, rng, _w: inject_pump_strong(x, rate, noise, rng, DEFECT_MARGIN_DB)),
     ("trackswitch", lambda x, rate, noise, rng, _w: inject_track_switch(x, rate, noise, rng)),
     ("dolbyb", lambda x, rate, _n, _r, _w: inject_undecoded_dolby_b(x, rate)),
     ("edgedamage", lambda x, rate, _n, rng, _w: inject_edge_damage(x, rate, rng)),
@@ -868,11 +874,11 @@ def _build_digital_mute(clean_paths, out_dir, segment_frames, noise_bank, others
     return records
 
 
-def _build_pump_wow(clean_paths, out_dir, segment_frames, noise_bank, others, rng, segments=1):
-    """The pump and wow classes: `segments` fixtures per voice and class, on the speech-led base."""
+def _build_pump_wow(clean_paths, out_dir, segment_frames, noise_bank, others, rng, segments=1, classes=None):
+    """The pump and wow classes (or `classes`): `segments` fixtures per voice and class, on the speech-led base."""
     records = []
     for draw in range(segments):
-        for record in _build_defect_classes(clean_paths, out_dir, segment_frames, noise_bank, others, rng, PUMP_WOW_CLASSES):
+        for record in _build_defect_classes(clean_paths, out_dir, segment_frames, noise_bank, others, rng, classes or PUMP_WOW_CLASSES):
             if segments > 1:
                 record = _renamed(out_dir, record, f"_d{draw:02d}")
             records.append(record)
@@ -920,8 +926,9 @@ def _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, 
     draws = int(options.get("pump_wow", 0))
     if draws <= 0:
         return []
-    rng = np.random.default_rng([seed + 4, voice])
-    return _build_pump_wow(clean_paths, out_dir, segment_frames, noise_bank, others, rng, draws)
+    records = _build_pump_wow(clean_paths, out_dir, segment_frames, noise_bank, others, np.random.default_rng([seed + 4, voice]), draws)
+    strong = np.random.default_rng([seed + 5, voice])
+    return records + _build_pump_wow(clean_paths, out_dir, segment_frames, noise_bank, others, strong, draws, PUMP_STRONG_CLASSES)
 
 
 def _first_segment(path, segment_frames):
@@ -954,7 +961,7 @@ def _parse_args():
         type=int,
         default=0,
         metavar="DRAWS",
-        help="Also write DRAWS fixtures per voice of each pump and wow class (breathing_hiss, wow_defect, wow_healthy); 0: none",
+        help="DRAWS fixtures per voice of each pump and wow class (breathing_hiss, wow_defect, wow_healthy, pump_strong); 0: none",
     )
     parser.add_argument("--only-wow-pump-classes", action="store_true", help="Write only the pump and wow classes")
     return parser.parse_args()

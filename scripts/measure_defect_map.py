@@ -38,7 +38,7 @@ LABELS = {
     "crackle": {"crackle"},
     "dropout": {"dropout"},
     "clip": {"clip"},
-    "pump": {"breathing", "breathinghiss"},
+    "pump": {"breathing", "breathinghiss", "pumpstrong"},
 }
 SPAN_KINDS = ("hum", "whistle", "wow", "buzz", "pump")
 # Dropouts and crackle that a later time warp (the transport classes' flutter) moved by up to ~60 samples.
@@ -223,6 +223,18 @@ def _score_spans(tally, defects, found, frames):
             tally[kind]["absent_detected"] += int(bool(events))
 
 
+def pump_class(defects):
+    """The class a fixture's pump reading is tallied under: its pump label, else its defects but the tape noise."""
+    return "+".join(sorted(defects & LABELS["pump"] or defects - {"tape_noise"})) or "tape_noise"
+
+
+def _score_pump_classes(tally, defects, found):
+    """Per class, the fixtures and those with a pump mapped: recall on a pump class, false alarms on the rest."""
+    name = pump_class(defects)
+    tally["pump_by_class"][f"{name}/files"] += 1
+    tally["pump_by_class"][f"{name}/detected"] += int(bool(defect_map.events_of(found, "pump")))
+
+
 def _score_false_alarms(tally, defects, found, minutes):
     for kind in ("crackle", "dropout", "clip"):
         excluded = LABELS[kind] | ({"hifibuzz"} if kind == "crackle" else set())
@@ -235,6 +247,7 @@ def _score_events(tally, record, path, found, truth):
     defects = set(record["defects"])
     frames = int(record["frames"])
     _score_spans(tally, defects, found, frames)
+    _score_pump_classes(tally, defects, found)
     _score_false_alarms(tally, defects, found, frames / float(record["sample_rate"]) / 60.0)
     if truth is not None:
         _score_truth(tally, found, truth)
