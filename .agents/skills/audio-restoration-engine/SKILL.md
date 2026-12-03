@@ -1365,12 +1365,16 @@ audio alignment, or FFmpeg multiplexing.
   near every `cathar_declip_chunk_minutes` (5) at such a point, or not at all
   where none lies within 60 s (`modules/cathar_declip_chunks.py`), and runs
   every (channel, chunk) part at once, one per physical core, within the free
-  RAM at 14 GB per channel-hour and never past the whole-file declip's own need,
-  under the caller's process owner. A file clipped everywhere has no cut and
-  runs whole per channel. Proof (2026-12-02, cathar 0.8.0, sha256 of the float32
-  samples, whole file against the split): identical on all 14 files tried. Tata
-  tapes as captured (Tele7abc, SOTI, Vaccin; no sample over 0.95) and pushed
-  into clipping (SOTI x4: 74,190 clipped samples, 17 cuts, 220.6 s to 35.9 s;
+  RAM at 22.5 GB per channel-hour and never past the whole-file declip's own
+  need, under the caller's process owner. Whole or chunked is decided on the
+  tape's length and channels and the machine's total RAM only
+  (`batch_jobs.declips_in_chunks`), never on the RAM free now: chunked equals
+  whole only where proven, so free RAM only schedules the whole-file start. A
+  file clipped everywhere has no cut and runs whole per channel. Proof
+  (2026-12-02, cathar 0.8.0, sha256 of the float32 samples, whole file against
+  the split): identical on all 14 files tried. Tata tapes as captured
+  (Tele7abc, SOTI, Vaccin; no sample over 0.95) and pushed into clipping
+  (SOTI x4: 74,190 clipped samples, 17 cuts, 220.6 s to 35.9 s;
   Gaudeamus 1991 x2, 27.9 min: 27 cuts, 1503.5 s to 37.1 s, peak RAM 11.8 to 3.5
   GB; Tele7abc x8: 6,231 clipped, 71.2 to 34.2 s; Vaccin x6: 17,095 clipped,
   535.7 to 58.5 s, RAM 3.8 to 6.0 GB), six clipped IA clips at 4 s chunks (1 to

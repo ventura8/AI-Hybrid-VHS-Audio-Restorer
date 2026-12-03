@@ -208,9 +208,10 @@ def chunk_seconds_for_host(total_gb=None):
     return float(int(min(max(seconds, MIN_CHUNK_SECONDS), MAX_CHUNK_SECONDS)) // 60 * 60)
 
 
-def resolved_chunk_seconds():
-    """The configured chunk length, or the one sized for this machine when the setting is 0."""
-    return NEURAL_CHUNK_SECONDS if NEURAL_CHUNK_SECONDS > 0 else chunk_seconds_for_host()
+def resolved_chunk_seconds(total_gb=None):
+    """The configured chunk length, or the one sized for this machine (or for `total_gb`) when the setting is 0; the
+    one chunk length the separator, its reservation and `batch_jobs.apl_render_peak_gb` share."""
+    return NEURAL_CHUNK_SECONDS if NEURAL_CHUNK_SECONDS > 0 else chunk_seconds_for_host(total_gb)
 
 
 def plan(frames, rate, chunk_seconds=None, overlap_seconds=CHUNK_OVERLAP_SECONDS, stride=None):

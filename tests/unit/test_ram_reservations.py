@@ -8,7 +8,7 @@ from unittest.mock import patch
 import numpy as np
 import soundfile as sf
 
-from modules import batch_jobs, cathar_declip_split, denoise_chunking, ram_reservations, two_pass_concurrency
+from modules import batch_free_memory, batch_jobs, cathar_declip_split, config, denoise_chunking, ram_reservations, two_pass_concurrency
 
 
 def _write(path, seconds, rate=8000, channels=2):
@@ -42,12 +42,32 @@ def test_budget_reads_the_machine(monkeypatch):
     assert ram_reservations.budget_gb() == batch_jobs.ram_budget_gb({"ram_gb": 64.0})
 
 
-def test_headroom_without_psutil():
-    """No psutil: no reading; with it, commit at least the available RAM."""
-    with patch.dict("sys.modules", {"psutil": None}):
-        assert ram_reservations.headroom_gb() == (None, None)
-    available, commit = ram_reservations.headroom_gb()
-    assert 0 < available <= commit
+def test_headroom_reads_the_batch_gate_s_reading(monkeypatch):
+    """The headroom is `batch_free_memory.free_gb`'s, and (None, None) when the system cannot tell."""
+    monkeypatch.setattr(batch_free_memory, "free_gb", lambda: (12.0, 30.0))
+    assert ram_reservations.headroom_gb() == (12.0, 30.0)
+    monkeypatch.setattr(batch_free_memory, "free_gb", lambda: None)
+    assert ram_reservations.headroom_gb() == (None, None)
+
+
+def test_headroom_on_windows_is_the_commit_limit_less_committed(monkeypatch):
+    """On Windows the commit headroom is GetPerformanceInfo's CommitLimit - CommitTotal, not available plus free swap;
+    only the ctypes call is mocked."""
+    import ctypes
+
+    def performance_info(pointer, _size):
+        info = pointer._obj
+        info.PageSize, info.PhysicalAvailable = 4096, 3 * 2**18
+        info.CommitLimit, info.CommitTotal = 100 * 2**18, 90 * 2**18
+        return 1
+
+    monkeypatch.setattr(batch_free_memory.sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(psapi=SimpleNamespace(GetPerformanceInfo=performance_info)), raising=False)
+    assert ram_reservations.headroom_gb() == (3.0, 10.0)
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(psapi=SimpleNamespace(GetPerformanceInfo=lambda *_: 0)), raising=False)
+    assert ram_reservations.headroom_gb() == (None, None)
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(), raising=False)
+    assert ram_reservations.headroom_gb() == (None, None)
 
 
 def test_the_second_stage_waits_until_the_first_releases(monkeypatch):
@@ -107,31 +127,58 @@ def test_the_neural_reservation_is_one_chunk_or_the_file(tmp_path, monkeypatch):
     assert denoise_chunking.reservation_gb(tmp_path / "missing.wav") == 0.0
 
 
-def test_declip_room_takes_the_reserve_and_the_reservations(monkeypatch):
-    """The declip's room is the available RAM less the reserve and the other stages' reservations."""
-    monkeypatch.setattr(ram_reservations, "headroom_gb", lambda: (50.0, 90.0))
-    monkeypatch.setattr(ram_reservations, "others_gb", lambda: 20.0)
-    assert cathar_declip_split.declip_room_gb(64.0) == 50.0 - 6.4 - 20.0
-    assert cathar_declip_split.declip_room_gb(None) == 50.0 - 5.0 - 20.0
-    monkeypatch.setattr(ram_reservations, "headroom_gb", lambda: (None, None))
-    assert cathar_declip_split.declip_room_gb(64.0) == 64.0
-
-
-def test_a_long_group_chunks_beside_the_neural_chunk(tmp_path, monkeypatch):
-    """A 1.2 h stereo group fits a 128 GiB machine whole, but not beside a 31 GiB neural reservation on 60 free."""
-    source = tmp_path / "group.wav"
-    _write(source, 1.0)
-    group = SimpleNamespace(frames=int(1.2 * 3600 * 8000), samplerate=8000, channels=2)
-    monkeypatch.setattr(cathar_declip_split, "total_ram_gb", lambda: 128.0)
+def _group(monkeypatch, hours, total_gb=128.0):
+    """A stereo group of `hours` read through a patched `sf.info` on a `total_gb` machine."""
+    group = SimpleNamespace(frames=int(hours * 3600 * 8000), samplerate=8000, channels=2)
+    monkeypatch.setattr(cathar_declip_split, "total_ram_gb", lambda: total_gb)
     monkeypatch.setattr(cathar_declip_split.sf, "info", lambda _path: group)
-    monkeypatch.setattr(ram_reservations, "headroom_gb", lambda: (100.0, 150.0))
-    monkeypatch.setattr(ram_reservations, "others_gb", lambda: 0.0)
-    assert not cathar_declip_split.needs_chunks(source)
-    monkeypatch.setattr(ram_reservations, "headroom_gb", lambda: (60.0, 100.0))
-    monkeypatch.setattr(ram_reservations, "others_gb", lambda: 31.0)
+    monkeypatch.setattr(config, "CATHAR_DECLIP_CHUNKED", False)
+
+
+def test_the_declip_path_never_follows_the_free_ram(tmp_path, monkeypatch):
+    """The same tape on the same machine takes the same path whatever is free now or reserved by others."""
+    source = _write(tmp_path / "group.wav", 1.0)
+    _group(monkeypatch, 1.2)
+    paths = set()
+    for free, others in ((100.0, 0.0), (60.0, 31.0), (2.0, 90.0), (None, 0.0)):
+        monkeypatch.setattr(ram_reservations, "headroom_gb", lambda free=free: (free, free))
+        monkeypatch.setattr(ram_reservations, "others_gb", lambda others=others: others)
+        paths.add(cathar_declip_split.needs_chunks(source))
+    assert paths == {False}
+
+
+def test_a_group_past_the_machine_s_budget_chunks_with_a_warning(tmp_path, monkeypatch):
+    """1.5 h of stereo needs 67.8 GiB, over a 64 GiB machine's 57.6 budget: chunked, logged."""
+    source = _write(tmp_path / "group.wav", 1.0)
+    _group(monkeypatch, 1.5, 64.0)
     with patch.object(cathar_declip_split, "log_msg") as log:
         assert cathar_declip_split.needs_chunks(source)
-    assert "may take now" in log.call_args[0][0]
+    assert "leaves to jobs" in log.call_args[0][0]
+    assert cathar_declip_split.whole_fits(3600.0, 2, None)
+
+
+def test_the_whole_file_declip_waits_for_its_reservation(tmp_path, monkeypatch):
+    """The whole-file runner holds the declip's need while it runs, topped up over the thread's own reservation."""
+    source = _write(tmp_path / "group.wav", 1.0)
+    seen = []
+    runner = cathar_declip_split.whole_file_reserved(lambda *args: seen.append(dict(ram_reservations.held_gb())), source)
+    need = cathar_declip_split.whole_need_gb(8000, 8000, 2)
+    runner()
+    assert list(seen[-1].values()) == [need]
+    with ram_reservations.reserved("render", 10.0):
+        runner()
+    assert list(seen[-1].values()) == [10.0]
+    assert not ram_reservations.held_gb()
+    cathar_declip_split.whole_file_reserved(lambda: seen.append("ran"), tmp_path / "missing.wav")()
+    assert seen[-1] == "ran"
+
+
+def test_a_reservation_is_never_subtracted_from_the_free_ram_it_already_took(monkeypatch):
+    """Once the neural stage has allocated its reservation the free RAM read already lacks it: the fit compares the
+    reservations with the budget and the need alone with the commit, so it is not counted twice."""
+    monkeypatch.setattr(ram_reservations, "budget_gb", lambda: 57.6)
+    monkeypatch.setattr(ram_reservations, "headroom_gb", lambda: (25.0, 25.0))
+    assert ram_reservations.fits(20.0, 31.0)
 
 
 def test_the_slope_is_the_measured_long_tape():

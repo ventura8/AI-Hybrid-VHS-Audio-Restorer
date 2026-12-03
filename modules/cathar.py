@@ -156,11 +156,12 @@ def _run_per_channel(cmd_args, input_wav, tmp_wav, _task_desc, total_duration, c
 
 def _declip_runner(input_wav, threshold):
     """The declip's runner: split by channel and by time chunk (`cathar_declip_chunked`, or on its own with a WARNING
-    when the whole-file declip would need more than the machine's RAM), or one whole-file process for a mono file
-    that is not chunked."""
+    when the whole-file declip would never fit the machine's RAM), or one whole-file process for a mono file
+    that is not chunked; a whole-file declip waits for its RAM beside the other stages (`whole_file_reserved`)."""
     if CATHAR_DECLIP_CHUNKED or cathar_declip_split.needs_chunks(input_wav):
         return functools.partial(_run_per_channel, chunk_s=CATHAR_DECLIP_CHUNK_MINUTES * 60.0, threshold=float(threshold))
-    return _run_per_channel if cathar_declip_split.channel_count(input_wav) > 1 else _run_whole_file
+    runner = _run_per_channel if cathar_declip_split.channel_count(input_wav) > 1 else _run_whole_file
+    return cathar_declip_split.whole_file_reserved(runner, input_wav)
 
 
 def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration=None, runner=_run_whole_file):

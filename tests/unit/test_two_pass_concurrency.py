@@ -4,6 +4,7 @@ import json
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -11,11 +12,13 @@ import soundfile as sf
 
 from modules import (
     batch_jobs,
+    cathar_declip_split,
     denoise_chunking,
     log_context,
     memory_guard,
     process_owner,
     processing,
+    ram_reservations,
     two_pass,
     two_pass_concurrency,
     utils,
@@ -336,3 +339,29 @@ def test_runs_beside_reads_the_machine(monkeypatch):
     monkeypatch.setattr(batch_jobs, "total_ram_gb", lambda: 64.0)
     assert two_pass_concurrency.runs_beside(600, 1200)
     assert not two_pass_concurrency.runs_beside(4 * 3600, 4 * 3600)
+
+
+@pytest.mark.parametrize("hours", [0.0, 0.5, 1.0, 1.2, 1.3, 2.0, 4.0])
+@pytest.mark.parametrize("total", [None, 16.0, 64.0, 128.0])
+def test_the_scheduler_and_the_render_take_one_declip_decision(monkeypatch, tmp_path, hours, total):
+    """`cathar_render_need_gb` charges the path `needs_chunks` makes the render take, on every length and machine."""
+    _declip(monkeypatch, False)
+    tape = SimpleNamespace(frames=int(hours * 3600 * 1000), samplerate=1000, channels=2)
+    monkeypatch.setattr(cathar_declip_split.sf, "info", lambda _path: tape)
+    monkeypatch.setattr(cathar_declip_split, "total_ram_gb", lambda: total)
+    monkeypatch.setattr(cathar_declip_split, "log_msg", lambda *_a, **_kw: None)
+    chunks = cathar_declip_split.needs_chunks(tmp_path / "tape.wav")
+    need = two_pass_concurrency.cathar_render_need_gb(hours * 3600, total) - batch_jobs.CATHAR_RENDER_BASE_GB
+    expected = cathar_declip_split.chunked_need_gb(hours * 3600, 2) if chunks else cathar_declip_split.whole_need_gb(hours * 3600, 1.0, 2)
+    assert need == pytest.approx(expected)
+    assert chunks == cathar_declip_split.declips_in_chunks(hours * 3600, 2, total)
+
+
+def test_a_render_whose_ram_is_not_free_never_waits_for_the_reservation(monkeypatch):
+    """`ram_fits` is read before the reservation: a deferred render returns at once, holding nothing."""
+    monkeypatch.setattr(two_pass_concurrency, "ram_fits", lambda need: False)
+    monkeypatch.setattr(ram_reservations, "reserved", lambda *_a: pytest.fail("reserved before the fit check"))
+    worker = two_pass_concurrency.Worker()
+    worker.submit("k", "", lambda: "ran", 50.0)
+    assert worker.take("k").result() is two_pass_concurrency.DEFERRED
+    worker.close()

@@ -61,8 +61,8 @@ def test_the_declip_step_splits_a_stereo_file_and_keeps_a_mono_one_whole(tmp_pat
     with patch.object(cathar, "_run_cathar_step", return_value="out") as step:
         cathar._cathar_declip_step(stereo, tmp_path)
         cathar._cathar_declip_step(mono, tmp_path)
-    assert step.call_args_list[0].args[-1] is cathar._run_per_channel
-    assert step.call_args_list[1].args[-1] is cathar._run_whole_file
+    assert step.call_args_list[0].args[-1].__wrapped__ is cathar._run_per_channel
+    assert step.call_args_list[1].args[-1].__wrapped__ is cathar._run_whole_file
 
 
 def test_the_per_channel_runner_hands_the_tmp_output_to_the_split(tmp_path):
