@@ -1651,7 +1651,10 @@ work only when the decoded audio is identical, each proven):
 renders (`modules/separator_cache.py`, released at the file's end), and
 `two_pass_concurrent_cathar` queues the cathar renders on a worker beside the
 APL ones (`modules/two_pass_concurrency.py`, log lines `[G<n>]`), counted by
-`batch_jobs.concurrent_render_ram_gb`, the one place for that RAM. Compare
+`batch_jobs.concurrent_render_ram_gb`, the one place for that RAM; a render
+starts beside APL only when its peak (whole or chunked declip) and the APL
+chain's (neural chunk included) fit the machine together, else it runs
+after the APL render (`two_pass_concurrency.runs_beside`). Compare
 decoded samples, never WAV bytes: libsndfile's `PEAK` chunk carries a time
 stamp, so two identical renders never share a sha256 (`docs/configuration.md`,
 "Model cache" and "Concurrent cathar renders").

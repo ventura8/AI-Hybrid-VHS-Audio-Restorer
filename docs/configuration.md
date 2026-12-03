@@ -1300,6 +1300,21 @@ pick rendering both engines on two)
 decoded to the same audio with both switches on as with both off (sha256
 `ae8dad4d...`), in 323.6 s against 431.7 s.
 
+A cathar render goes on the worker only when its peak and the APL chain's
+own peak fit the machine together (`two_pass_concurrency.runs_beside`,
+`batch_jobs.concurrent_render_fits`, 2026-12-03): the RAM less a tenth (at
+least 4 GB) must hold cathar's declip, 1 GB plus 28 GB per hour of the
+group (`CATHAR_RAM_GB_PER_HOUR`), or, when declip runs in time chunks
+(`cathar_declip_chunked`, or on its own because the whole file would not
+fit), one part per physical core of one chunk's length; plus the APL
+chain on the longest group, 7 GB plus 7.2 GB per hour plus the neural
+stage's chunk at 32 GB per hour (half the machine's RAM). Otherwise the
+render is not queued and the serial flow renders it after the APL render,
+on the main thread: only the scheduling changes, the same samples
+(`test_a_render_that_does_not_fit_beside_apl_runs_serially_with_the_same_output`).
+On 64 GB a 20 min group runs beside (10.6 + 20.1 GB), a 1 h group or
+longer does not.
+
 ### Two-pass v2 status
 
 Every two-pass v2 key is off by default, so every output keeps v1.5.0's

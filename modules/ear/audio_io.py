@@ -15,7 +15,6 @@ import soundfile as sf
 from modules import audio_gaps
 from modules.auto_scanner import _compute_chunk_spectrum, _music_ratio_from_spectrum, _speech_ratio_from_spectrum
 from modules.ear import pair_alignment
-from modules.ear.align import _match_gain
 
 # The router's readings, shared with the app (re-exported for the tests and the calibration).
 from modules.tonal_persistence import syllabic_modulation, tonal_persistence  # noqa: F401
@@ -164,20 +163,58 @@ def align_pair(source, output, rate=NATIVE_RATE, method=None, prior_s=None):
     return aligned_source, aligned_output, alignment.applied_lag
 
 
-def aligned_pair(source, output, rate=NATIVE_RATE, method=None, prior_s=None):
+def aligned_pair(source, output, rate=NATIVE_RATE, method=None, prior_s=None, owned=False):
     """`(source, output, Alignment)` on one timeline, the output gain-matched to the source.
 
     `method` names the aligner (None: `AI_RESTORE_ALIGN_METHOD` or the default,
     `gcc_phat_spans`); `prior_s` is an expected lag in seconds (the mux's is
     `pair_alignment.MUX_DELAY_S`), which breaks ties and is where an abstaining aligner
     trims the pair (0 without one).
+
+    The arithmetic is float64 as it always was, but on one private float64 copy of each side:
+    the mean removal and the gain match run in place on it, and each side is dropped as soon as
+    its float32 result is cast. `owned=True` says the caller hands over float64 arrays it no
+    longer holds, which are then used (and changed) without a copy; every sample is the one the
+    copying arithmetic gave (`tests/unit/test_ear_judge_memory.py`).
     """
     prior = None if prior_s is None else int(round(prior_s * rate))
-    source, output = np.asarray(source, dtype=np.float64), np.asarray(output, dtype=np.float64)
+    source, output = _float64(source, owned), _float64(output, owned)
     aligned_source, aligned_output, alignment = pair_alignment.align(source, output, rate, method, prior)
-    aligned_source, aligned_output = span_centred(source, output, aligned_source, aligned_output, alignment)
-    matched = _match_gain(aligned_source, aligned_output)
-    return aligned_source.astype(np.float32), matched.astype(np.float32), alignment
+    pair = _span_centred_in_place(source, output, [aligned_source, aligned_output], alignment)
+    del source, output, aligned_source, aligned_output
+    _match_gain_in_place(pair[0], pair[1])
+    return (*_float32_of(pair), alignment)
+
+
+def _float64(audio, owned):
+    """`audio` as float64: itself when `owned` (already a private float64 array), else a fresh copy."""
+    return np.asarray(audio, dtype=np.float64) if owned else np.array(audio, dtype=np.float64, copy=True)
+
+
+def _span_centred_in_place(source, output, pair, alignment):
+    """`span_centred` on private arrays: `pair` (the trimmed views) becomes the guarded span, each side less its mean
+    over it, subtracted in place. The same samples as `span_centred`'s new arrays."""
+    if alignment.method == pair_alignment.ALIGN_LEGACY:
+        return pair
+    span = pair_alignment.guarded(source, output, alignment.applied_lag)
+    if span is None:
+        return pair
+    pair[:] = span
+    for side in pair:
+        side -= np.mean(side)
+    return pair
+
+
+def _match_gain_in_place(reference, estimate):
+    """`modules.ear.align._match_gain` in place: `estimate` rescaled onto `reference` with the same scale and product."""
+    scale = float(np.dot(estimate, reference)) / (float(np.dot(estimate, estimate)) + 1e-12)
+    estimate *= scale
+
+
+def _float32_of(pair):
+    """`(source, output)` cast to float32 one side at a time, each float64 side released once cast (`pair` emptied)."""
+    source = pair.pop(0).astype(np.float32)
+    return source, pair.pop(0).astype(np.float32)
 
 
 def span_centred(source, output, aligned_source, aligned_output, alignment):

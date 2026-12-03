@@ -484,10 +484,16 @@ def _queue_cathar(worker, mode, groups, where, incumbent):
     if worker is None:
         return None
     sources = [_prepare_group(index, group, where) for index, group in enumerate(groups)]
+    longest = _longest_seconds(sources)
     for index, (group, source) in enumerate(zip(groups, sources)):
         if _wants_cathar(mode, group, where[2], (where[4][1], incumbent)):
-            _queue_group_cathar(worker, (index, mode), group, source)
+            _queue_group_cathar(worker, (index, mode, longest), group, source)
     return sources
+
+
+def _longest_seconds(sources):
+    """The longest group file's length in seconds (the APL render the concurrent cathar render may meet)."""
+    return max([sf.info(str(source)).duration for source in sources] or [0.0])
 
 
 def _wants_cathar(mode, group, rate, tape):
@@ -501,15 +507,20 @@ def _wants_cathar(mode, group, rate, tape):
 def _queue_group_cathar(worker, place, group, source):
     """The group's cathar scan (kept for `_decide`) and its render queued on `worker`, started only while the RAM a
     concurrent render needs (`batch_jobs.concurrent_render_ram_gb`, the group file's length) is free; `place` is
-    `(index, mode)`."""
+    `(index, mode, longest)`. A render whose peak and the APL chain's on the `longest` group do not fit the machine
+    together (`two_pass_concurrency.runs_beside`) is not queued: the serial flow renders it after the APL render."""
     from . import batch_jobs
 
-    index, mode = place
+    index, mode, longest = place
+    seconds = sf.info(str(source)).duration
+    if not two_pass_concurrency.runs_beside(seconds, longest):
+        log_msg(f"    [Two-pass] Group {index + 1}: cathar and APL do not fit in RAM together; cathar renders after APL.")
+        return
     strategy = group.strategies.get(CATHAR) or _scanned(group, source, CATHAR)
     group.strategies[CATHAR] = strategy
     folder = source.parent
     label = two_pass_concurrency.group_label(index, CATHAR)
-    need = batch_jobs.concurrent_render_ram_gb(mode, sf.info(str(source)).duration)
+    need = batch_jobs.concurrent_render_ram_gb(mode, seconds)
     worker.submit(two_pass_concurrency.render_key(folder, CATHAR), label, lambda: _render_now(source, folder, CATHAR, strategy), need)
 
 

@@ -245,7 +245,22 @@ def judge(source_wav, output_wav):
     output, out_rate = _mono(output_wav)
     output = _to_rate(output, out_rate, rate)
     key = (judge_memo.digest(source, output), rate, hiss_floor.L_CRIT_DB)
-    return judge_memo.verdict(key, lambda: _judged(source, output, rate))
+    pair = [source, output]
+    del source, output
+    return judge_memo.verdict(key, lambda: _judged_handed(pair, rate))
+
+
+def _judged_handed(pair, rate):
+    """`_judged` on `[source, output]` handed over (the list is emptied): each side is widened to float64 and its
+    float32 read dropped before the next, and the float64 pair goes to `aligned_pair` without a further copy. The same
+    samples and readings as `_judged`; on a 4 h group about a third of its peak."""
+    if min(len(side) for side in pair) < int(WINDOW_S * rate):
+        pair.clear()
+        return Verdict()
+    for index, side in enumerate(pair):
+        pair[index] = side.astype(np.float64)
+        del side
+    return _verdict_of(*audio_io.aligned_pair(pair.pop(0), pair.pop(0), rate, owned=True)[:2], rate)
 
 
 def _judged(source, output, rate):
@@ -255,6 +270,11 @@ def _judged(source, output, rate):
     if min(len(source), len(output)) < int(WINDOW_S * rate):
         return Verdict()
     aligned_source, aligned_output, _alignment = audio_io.aligned_pair(source, output, rate)
+    return _verdict_of(aligned_source, aligned_output, rate)
+
+
+def _verdict_of(aligned_source, aligned_output, rate):
+    """The `Verdict` of an aligned, gain-matched pair."""
     collected, routes = _collect(aligned_source, aligned_output, rate)
     flat = summarise(collected)
     music = routes.count("music") > len(routes) / 2

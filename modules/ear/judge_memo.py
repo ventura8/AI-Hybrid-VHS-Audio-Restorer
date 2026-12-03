@@ -31,7 +31,8 @@ def digest(*arrays):
     for array in arrays:
         array = np.ascontiguousarray(array)
         sha.update(f"{array.dtype.str}{array.shape}".encode())
-        sha.update(array.tobytes())
+        # The array's own buffer, not a `tobytes()` copy of it (a whole tape twice over on a long group).
+        sha.update(array.reshape(-1).view(np.uint8))
     return sha.hexdigest()
 
 
