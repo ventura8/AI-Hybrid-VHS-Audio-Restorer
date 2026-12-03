@@ -19,7 +19,7 @@ from contextvars import ContextVar
 import numpy as np
 import soundfile as sf
 
-from . import event_repair, wav_blocks
+from . import config, event_repair, wav_blocks
 from .utils import CATHAR_BIN, run_command_with_progress
 
 # stage -> (event kinds it repairs, margin in seconds, cut alignment in samples)
@@ -90,14 +90,20 @@ def _chunks(spans, length, rate, stage):
     return chunks
 
 
+def azimuth_pad(rate):
+    """The samples each event is widened by either side: cathar's own azimuth step (ahead of every confined stage)
+    shifts a channel by up to `cathar_azimuth_max_ms` with GCC-PHAT, by an amount and on a side the map cannot know."""
+    return int(np.ceil(config.CATHAR_AZIMUTH_MAX_MS * rate / 1000.0)) if config.CATHAR_ENABLE_AZIMUTH else 0
+
+
 def _spans(stage, length, rate, channels):
-    """The stage's events as `(start, stop, channels)` in the audio's samples."""
-    ratio = rate / float(_ACTIVE.get()["sample_rate"])
+    """The stage's events as `(start, stop, channels)` in the audio's samples, widened by `azimuth_pad`."""
+    ratio, pad = rate / float(_ACTIVE.get()["sample_rate"]), azimuth_pad(rate)
     spans = []
     for event in events_for(stage):
         start, stop = event_repair._scaled(event, ratio, length)
         if stop > start:
-            spans.append((start, stop, tuple(event_repair._channels(event, channels))))
+            spans.append((max(0, start - pad), min(length, stop + pad), tuple(event_repair._channels(event, channels))))
     return spans
 
 

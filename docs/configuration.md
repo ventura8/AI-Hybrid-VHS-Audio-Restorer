@@ -850,8 +850,11 @@ with its span named, and `declip` on 256-aligned chunks 1 s around the clip
 events, the clip events replacing the scanner's declip verdict under
 `cathar_declip_mode: detected`. Under `always` declip runs on the whole file
 as without a map, clip event or not: only `detected` defers to the map. Only
-the events' own samples and channels are spliced back; a stage with no event
-of its kind does not run. Without a map every stage keeps today's whole-file
+the events' own samples and channels are spliced back, each event widened
+by `cathar_azimuth_max_ms` either side while `cathar_enable_azimuth` is on:
+cathar's own GCC-PHAT azimuth step, ahead of every one of these stages, can
+shift a channel that far, by an amount and on a side the map does not know
+(2026-12-03). A stage with no event of its kind does not run. Without a map every stage keeps today's whole-file
 command and its bytes (`tests/unit/test_cathar_spans.py`).
 
 **Memory.** The event stages stream their files (`modules/wav_blocks.py`):
