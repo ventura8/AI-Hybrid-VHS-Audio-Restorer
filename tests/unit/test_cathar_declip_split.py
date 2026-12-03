@@ -68,7 +68,7 @@ def test_the_declip_step_splits_a_stereo_file_and_keeps_a_mono_one_whole(tmp_pat
 def test_the_per_channel_runner_hands_the_tmp_output_to_the_split(tmp_path):
     with patch.object(cathar_declip_split, "declip_channels") as split:
         cathar._run_per_channel(["declip"], tmp_path / "a.wav", tmp_path / "b.tmp.wav", "Cathar Declip", 3.0)
-    split.assert_called_once_with(["declip"], tmp_path / "a.wav", tmp_path / "b.tmp.wav", 3.0)
+    split.assert_called_once_with(["declip"], tmp_path / "a.wav", tmp_path / "b.tmp.wav", 3.0, 0.0, 1.0)
 
 
 def test_each_channels_command_carries_the_callers_owner(tmp_path):
@@ -104,10 +104,11 @@ def test_the_streamed_split_and_merge_write_the_whole_file_bytes(tmp_path, monke
     source = tmp_path / "in.wav"
     sf.write(str(source), np.random.default_rng(frames).uniform(-1, 1, (frames, 2)).astype(np.float32), 44100, subtype="FLOAT")
     ref_parts, ref_merged = _whole_file_split_and_merge(source, tmp_path)
-    parts, rate = cathar_declip_split._split(source, tmp_path / "x.tmp.wav")
-    assert rate == 44100
+    pairs = cathar_declip_split.part_pairs(tmp_path / "x.tmp.wav", 2, 1)
+    cathar_declip_split._split(source, [(0, frames)], pairs)
+    parts = [part for part, _out in pairs]
     assert [stable_bytes(path) for path in parts] == [stable_bytes(path) for path in ref_parts]
-    cathar_declip_split._merge(parts, rate, tmp_path / "merged.wav")
+    cathar_declip_split._merge(parts, 2, 44100, tmp_path / "merged.wav")
     assert stable_bytes(tmp_path / "merged.wav") == stable_bytes(ref_merged)
 
 
@@ -115,7 +116,7 @@ def test_the_merge_refuses_channels_of_unequal_length(tmp_path):
     for index, frames in enumerate((10, 11)):
         sf.write(str(tmp_path / f"o{index}.wav"), np.zeros(frames, dtype=np.float32), 44100, subtype="FLOAT")
     with pytest.raises(ValueError, match="differ in length"):
-        cathar_declip_split._merge([tmp_path / "o0.wav", tmp_path / "o1.wav"], 44100, tmp_path / "m.wav")
+        cathar_declip_split._merge([tmp_path / "o0.wav", tmp_path / "o1.wav"], 2, 44100, tmp_path / "m.wav")
 
 
 def test_a_failed_channel_kills_its_siblings_command(tmp_path, monkeypatch):
@@ -125,7 +126,7 @@ def test_a_failed_channel_kills_its_siblings_command(tmp_path, monkeypatch):
     monkeypatch.setattr(cathar_declip_split, "KILL_POLL_S", 0.01)
 
     def run(cmd, description=None, total_duration=None):
-        if cmd[-4].endswith("in0.wav"):
+        if cmd[-4].endswith("in0_0.wav"):
             started.wait(5)
             raise RuntimeError("left failed")
         sibling.args = list(cmd)
@@ -144,3 +145,75 @@ def test_a_failed_channel_kills_its_siblings_command(tmp_path, monkeypatch):
         cathar_declip_split.declip_channels(["declip"], source, tmp_path / "x.tmp.wav")
     assert killed.is_set()
     assert sorted(path.name for path in tmp_path.iterdir()) == ["in.wav"]
+
+
+def _long(tmp_path, seconds=12, rate=1000, channels=2):
+    audio = np.random.default_rng(2).uniform(-0.5, 0.5, (seconds * rate, channels)).astype(np.float32)
+    audio[5000, 0] = 0.99
+    path = tmp_path / "long.wav"
+    sf.write(str(path), audio, rate, subtype="FLOAT")
+    return path, audio
+
+
+@pytest.mark.parametrize("channels, block", [(2, 1 << 20), (2, 700), (1, 333)])
+def test_chunks_of_every_channel_run_under_the_callers_owner_and_concatenate_to_the_input(tmp_path, monkeypatch, channels, block):
+    monkeypatch.setattr(cathar_declip_split, "BLOCK", block)
+    source, audio = _long(tmp_path, channels=channels)
+    tmp_wav, owners, seen = tmp_path / "declipped_long.tmp.wav", [], []
+
+    def run(cmd, description=None, total_duration=None):
+        owners.append(process_owner.current())
+        seen.append((cmd[-4].rsplit(".", 2)[-2], sf.info(cmd[-4]).frames))
+        shutil.copyfile(cmd[-4], cmd[-2])
+
+    with patch.object(cathar_declip_split, "run_command_with_progress", side_effect=run), process_owner.owned_by("worker"):
+        cathar_declip_split.declip_channels(["declip"], source, tmp_wav, 1.0, chunk_s=3.0, threshold=0.95)
+    assert np.array_equal(sf.read(str(tmp_wav), dtype="float32", always_2d=True)[0], audio)
+    _assert_parts(seen, channels, audio.size)
+    assert set(owners) == {"worker"}
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["declipped_long.tmp.wav", "long.wav"]
+
+
+def _assert_parts(seen, channels, size):
+    names = [name for name, _frames in seen]
+    assert sorted(names) == sorted(f"in{ch}_{k}" for ch in range(channels) for k in range(4))
+    assert sum(frames for _name, frames in seen) == size
+
+
+def test_the_chunk_cuts_keep_clear_of_the_clipped_sample_and_on_the_grid(tmp_path):
+    source, _audio = _long(tmp_path)
+    spans, rate, channels = cathar_declip_split._plan(source, 3.0, 0.95)
+    assert (rate, channels) == (1000, 2)
+    cuts = [start for start, _end in spans[1:]]
+    assert all(cut % 256 == 0 and abs(cut - 5000) > rate for cut in cuts)
+    assert spans[0][0] == 0 and spans[-1][1] == 12_000
+
+
+def test_the_merge_interleaves_each_chunk_s_channels_in_chunk_order(tmp_path):
+    paths = []
+    for channel in range(2):
+        for chunk, frames in enumerate((3, 5)):
+            path = tmp_path / f"o{channel}_{chunk}.wav"
+            sf.write(str(path), np.full(frames, channel * 10 + chunk, dtype=np.float32), 1000, subtype="FLOAT")
+            paths.append(path)
+    cathar_declip_split._merge(paths, 2, 1000, tmp_path / "m.wav")
+    merged = sf.read(str(tmp_path / "m.wav"), dtype="float32", always_2d=True)[0]
+    assert merged[:, 0].tolist() == [0] * 3 + [1] * 5
+    assert merged[:, 1].tolist() == [10] * 3 + [11] * 5
+
+
+def test_a_failed_part_cancels_the_parts_not_started(tmp_path, monkeypatch):
+    source, _audio = _long(tmp_path)
+    started = []
+    monkeypatch.setattr(cathar_declip_split, "worker_count", lambda *_args: 1)
+    monkeypatch.setattr(cathar_declip_split, "running_processes", lambda: [])
+
+    def run(cmd, description=None, total_duration=None):
+        started.append(cmd[-4])
+        raise RuntimeError("first failed")
+
+    monkeypatch.setattr(cathar_declip_split, "run_command_with_progress", run)
+    with pytest.raises(RuntimeError, match="first failed"):
+        cathar_declip_split.declip_channels(["declip"], source, tmp_path / "x.tmp.wav", chunk_s=3.0, threshold=0.95)
+    assert len(started) < 8
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["long.wav"]

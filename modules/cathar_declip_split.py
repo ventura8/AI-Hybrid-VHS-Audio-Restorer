@@ -1,18 +1,26 @@
-"""cathar's SPADE declip on each channel of a stereo file at once, merged back sample for sample.
+"""cathar's SPADE declip on each channel, and each safe time chunk of it, at once, merged back sample for sample.
 
 `cathar declip --method spade` runs on one thread at about 0.4x realtime on a clipped tape (84 of
 89 minutes on a 32 min tape of the 2026-12-02 cathar batch). It treats the channels independently:
 on clipped stereo excerpts the left and right files declipped on their own and stacked again hash
 to the same samples as the whole-file declip (sha256 of the float32 samples, the proof recorded in
-the audio-restoration-engine skill). So the two channels run as two processes side by side and the
-output is unchanged; the wall time of the stage is about halved.
+the audio-restoration-engine skill). With `cathar_declip_chunked` each channel, a mono file's one
+included, is also cut in time where `cathar_declip_chunks.plan_cuts_from` finds a cut that keeps
+SPADE's frame grid and stays 1 s clear of clipping, so the chunks declip to the whole file's samples
+too (14 files identical; the 71 min tape's proof is pending). Every (channel, chunk) part runs in
+its own process, as many at once as the physical cores and the free RAM allow.
 
-The split files and the per-channel outputs live beside the stage's output and are removed after
-the merge; the stage's cache sidecar is the whole-file command's, so a finished declip is reused
-either way. The split and the merge stream `wav_blocks.BLOCK` frames at a time, so the stage never
-holds a whole tape (a four-hour stereo file is about 11 GB as float32); the files they write hold
-the samples, and the bytes, the whole-file `sf.read` / `sf.write` wrote. When one channel's
-process fails, its sibling's is killed rather than left to run on for an hour.
+Memory: the whole-file declip grows about 28 GB per hour of stereo tape (`CATHAR_RAM_GB_PER_HOUR`),
+so a tape past about 2 h cannot be declipped whole in 64 GB, and the per-channel split runs both
+channels at once (SOTI 3.41 to 2.62 GB). When that estimate exceeds the machine's RAM the stage
+logs a WARNING and takes the chunked path (`needs_chunks`), whose parts are bounded by the chunk.
+
+The split files and the per-part outputs live beside the stage's output and are removed after the
+merge; the stage's cache sidecar is the whole-file command's, so a finished declip is reused
+either way. The scan, the split and the merge stream `wav_blocks.BLOCK` frames at a time, so the
+stage never holds a whole tape (a four-hour stereo file is about 11 GB as float32); the files they
+write hold the samples, and the bytes, the whole-file `sf.read` / `sf.write` wrote. When one part's
+process fails, the parts not started never start and the running ones are killed.
 """
 
 import contextlib
@@ -21,13 +29,20 @@ from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 import numpy as np
 import soundfile as sf
 
+from . import cathar_declip_chunks
+from .batch_jobs import CATHAR_RAM_GB_PER_HOUR, physical_cores, total_ram_gb
 from .process_owner import current, owned_by
 from .process_watchdog import kill_process_tree
-from .utils import CATHAR_BIN, run_command_with_progress, running_processes
+from .utils import CATHAR_BIN, log_msg, run_command_with_progress, running_processes
 from .wav_blocks import BLOCK
 
 # How often a failed declip re-kills a sibling that was still starting when the first kill ran.
 KILL_POLL_S = 0.2
+
+# A declip process's RAM: the cathar slope (`CATHAR_RAM_GB_PER_HOUR`, per hour of stereo tape) split over the
+# two channels, plus a small base.
+PART_BASE_GB = 0.3
+PART_GB_PER_CHANNEL_HOUR = CATHAR_RAM_GB_PER_HOUR / 2.0
 
 
 def channel_count(wav_path):
@@ -38,42 +53,106 @@ def channel_count(wav_path):
         return 1
 
 
-def _part(tmp_wav, kind, index):
-    return tmp_wav.with_name(f"{tmp_wav.stem}.{kind}{index}.wav")
+def part_need_gb(frames, rate):
+    """The RAM one mono declip process of `frames` samples holds, in GB."""
+    return PART_BASE_GB + PART_GB_PER_CHANNEL_HOUR * frames / rate / 3600.0
 
 
-def _split(input_wav, tmp_wav):
-    """One mono float file per channel beside the stage's tmp output, block by block; returns their paths and the rate."""
-    with sf.SoundFile(str(input_wav)) as reader, contextlib.ExitStack() as stack:
-        parts = [_part(tmp_wav, "in", index) for index in range(reader.channels)]
-        writers = [stack.enter_context(_float_writer(path, reader.samplerate, 1)) for path in parts]
-        for block in reader.blocks(blocksize=BLOCK, dtype="float32", always_2d=True):
-            for index, writer in enumerate(writers):
-                writer.write(block[:, index])
-        return parts, reader.samplerate
+def whole_need_gb(frames, rate, channels):
+    """The RAM the whole-file declip (one process, or every channel's at once) of `channels` channels holds, in GB."""
+    return PART_BASE_GB + PART_GB_PER_CHANNEL_HOUR * channels * frames / rate / 3600.0
+
+
+def available_ram_gb():
+    """The RAM available now, in GB (None when psutil cannot tell)."""
+    try:
+        import psutil
+
+        return psutil.virtual_memory().available / 2**30
+    except (ImportError, OSError):
+        return None
+
+
+def needs_chunks(wav_path):
+    """Whether the whole-file declip of `wav_path` needs more than the machine's RAM; logs a WARNING when it does."""
+    try:
+        info = sf.info(str(wav_path))
+    except (OSError, RuntimeError, ValueError):
+        return False
+    need, total = whole_need_gb(info.frames, info.samplerate, info.channels), total_ram_gb()
+    if total is None or need <= total:
+        return False
+    log_msg(
+        f"    [Cathar] Whole-file declip of {info.frames / info.samplerate / 60:.0f} min needs about {need:.0f} GB, "
+        f"over this machine's {total:.0f} GB: declipping in time chunks (sample-identical where proven).",
+        level="WARNING",
+    )
+    return True
+
+
+def worker_count(parts, need_gb, ceiling_gb=None):
+    """How many parts run at once: one per physical core, no more than the free RAM holds at `need_gb` each, and
+    no more than `ceiling_gb` (the whole-file declip's own need) holds, so the split never needs more RAM than the
+    one process it replaces. Each process carries a fixed base, so 16 short parts at once held 6.0 GB where the
+    whole-file declip of Vaccin x6 (7.7 min) held 3.8."""
+    workers = min(parts, physical_cores())
+    for limit in (available_ram_gb(), ceiling_gb):
+        if limit is not None and need_gb > 0:
+            workers = min(workers, int(limit // need_gb))
+    return max(1, workers)
+
+
+def _part(tmp_wav, kind, channel, chunk):
+    return tmp_wav.with_name(f"{tmp_wav.stem}.{kind}{channel}_{chunk}.wav")
 
 
 def _float_writer(path, rate, channels):
     return sf.SoundFile(str(path), "w", rate, channels, "FLOAT", format="WAV")
 
 
-def _declip_one(cmd_args, part, out, total_duration, owner):
-    """Declips one channel; its command is tagged with `owner`, the caller's, so an abort of the caller kills it."""
-    with owned_by(owner):
-        return _run_declip(cmd_args, part, out, total_duration)
+def part_pairs(tmp_wav, channels, chunks):
+    """The (input, output) part paths, channel by channel, each channel's chunks in order."""
+    return [(_part(tmp_wav, "in", ch, k), _part(tmp_wav, "out", ch, k)) for ch in range(channels) for k in range(chunks)]
 
 
-def _run_declip(cmd_args, part, out, total_duration):
-    cmd = [CATHAR_BIN] + list(cmd_args) + [str(part), "-o", str(out), "--no-banner"]
-    run_command_with_progress(cmd, description=f"Cathar Declip ({part.stem[-3:]})", total_duration=total_duration)
-    return out
+def _pieces(spans, start, end):
+    """`(chunk, lo, hi)` for every chunk the frames `start`-`end` overlap, `lo`/`hi` relative to `start`."""
+    for chunk, (first, last) in enumerate(spans):
+        lo, hi = max(first, start), min(last, end)
+        if lo < hi:
+            yield chunk, lo - start, hi - start
 
 
-def _merge(outputs, rate, tmp_wav):
-    """The per-channel outputs interleaved into `tmp_wav`, block by block; outputs of unequal length are refused."""
+def _open_parts(stack, pairs, rate, channels):
+    """One mono writer per part input, as rows of channels holding their chunks."""
+    writers = [stack.enter_context(_float_writer(part, rate, 1)) for part, _out in pairs]
+    chunks = len(writers) // channels
+    return [list(row) for row in zip(*[iter(writers)] * chunks)]
+
+
+def _split(input_wav, spans, pairs):
+    """Writes every (channel, chunk) part of `input_wav` block by block; `pairs` are `part_pairs`' paths."""
+    with sf.SoundFile(str(input_wav)) as reader, contextlib.ExitStack() as stack:
+        rows, start = _open_parts(stack, pairs, reader.samplerate, reader.channels), 0
+        for block in reader.blocks(blocksize=BLOCK, dtype="float32", always_2d=True):
+            for chunk, lo, hi in _pieces(spans, start, start + block.shape[0]):
+                for channel, row in enumerate(rows):
+                    row[chunk].write(block[lo:hi, channel])
+            start += block.shape[0]
+
+
+def _merge(outputs, channels, rate, tmp_wav):
+    """Each chunk's channel outputs interleaved into `tmp_wav` in chunk order, block by block; a chunk whose channel
+    outputs differ in length is refused."""
+    chunks = len(outputs) // channels
+    with _float_writer(tmp_wav, rate, channels) as writer:
+        for chunk in range(chunks):
+            _merge_chunk([outputs[channel * chunks + chunk] for channel in range(channels)], writer)
+
+
+def _merge_chunk(paths, writer):
     with contextlib.ExitStack() as stack:
-        readers = _equal_length([stack.enter_context(sf.SoundFile(str(path))) for path in outputs])
-        writer = stack.enter_context(_float_writer(tmp_wav, rate, len(readers)))
+        readers = _equal_length([stack.enter_context(sf.SoundFile(str(path))) for path in paths])
         for blocks in zip(*(reader.blocks(blocksize=BLOCK, dtype="float32") for reader in readers)):
             writer.write(np.stack(blocks, axis=1))
 
@@ -89,31 +168,62 @@ def _remove(paths):
         path.unlink(missing_ok=True)
 
 
-def declip_channels(cmd_args, input_wav, tmp_wav, total_duration=None):
-    """Declips every channel of `input_wav` concurrently and writes the merged result to `tmp_wav`."""
-    parts, rate = _split(input_wav, tmp_wav)
-    outputs = [_part(tmp_wav, "out", index) for index in range(len(parts))]
+def _declip_one(cmd_args, part, out, total_duration, owner):
+    """Declips one part; its command is tagged with `owner`, the caller's, so an abort of the caller kills it."""
+    with owned_by(owner):
+        cmd = [CATHAR_BIN] + list(cmd_args) + [str(part), "-o", str(out), "--no-banner"]
+        run_command_with_progress(cmd, description=f"Cathar Declip ({part.stem.rsplit('.', 1)[-1]})", total_duration=total_duration)
+        return out
+
+
+def _run_parts(cmd_args, pairs, workers, total_duration):
     owner = current()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_declip_one, cmd_args, part, out, total_duration, owner) for part, out in pairs]
+        _settle(futures, [part for part, _out in pairs])
+
+
+def _plan(input_wav, chunk_s, threshold):
+    """`(spans, rate, channels)`: the chunk spans of `input_wav` (one span when `chunk_s` is 0)."""
+    clips, frames, rate = cathar_declip_chunks.scan_clips(input_wav, threshold, BLOCK)
+    cuts = cathar_declip_chunks.plan_cuts_from(clips, frames, rate, chunk_s)
+    return cathar_declip_chunks.bounds(cuts, frames), rate, channel_count(input_wav)
+
+
+def declip_channels(cmd_args, input_wav, tmp_wav, total_duration=None, chunk_s=0.0, threshold=1.0):
+    """Declips every channel (and, with `chunk_s` > 0, every safe chunk of it) of `input_wav` concurrently and
+    writes the merged result to `tmp_wav`; `threshold` is the declip's own, which the cuts keep clear of."""
+    spans, rate, channels = _plan(input_wav, chunk_s, threshold)
+    pairs = part_pairs(tmp_wav, channels, len(spans))
     try:
-        with ThreadPoolExecutor(max_workers=len(parts)) as pool:
-            futures = [pool.submit(_declip_one, cmd_args, part, out, total_duration, owner) for part, out in zip(parts, outputs)]
-            _settle(futures, parts)
-        _merge(outputs, rate, tmp_wav)
+        _split(input_wav, spans, pairs)
+        longest = max(end - start for start, end in spans)
+        workers = worker_count(len(pairs), part_need_gb(longest, rate), whole_need_gb(spans[-1][1], rate, channels))
+        _run_parts(cmd_args, pairs, workers, total_duration)
+        _merge([out for _part_in, out in pairs], channels, rate, tmp_wav)
     finally:
-        _remove(parts + outputs)
+        _remove([path for pair in pairs for path in pair])
     return tmp_wav
 
 
 def _settle(futures, parts):
-    """Waits for every channel; on the first failure kills the siblings' commands until they end, then raises it."""
+    """Waits for every part; on the first failure cancels the parts not started, kills the running ones' commands
+    until they end, then raises it."""
     done, pending = wait(futures, return_when=FIRST_EXCEPTION)
     failed = next((future.exception() for future in done if future.exception() is not None), None)
     if failed is None:
         return
+    _stop(pending, parts)
+    raise failed
+
+
+def _stop(pending, parts):
+    """Cancels the parts not started and kills the running ones' commands until they end."""
+    for future in pending:
+        future.cancel()
     while pending:
         _kill_channels(parts)
         pending = wait(pending, timeout=KILL_POLL_S).not_done
-    raise failed
 
 
 def _kill_channels(parts):

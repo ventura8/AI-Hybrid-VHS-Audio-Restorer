@@ -1768,6 +1768,41 @@ listening session decides otherwise:
   without being flagged; `detected` also saves the stage's runtime (5.29 s
   on an 8 s fixture). `cathar_enable_declip` false runs no declip in either
   mode.
+- `cathar_declip_chunked` (false until the 65 min proof) and
+  `cathar_declip_chunk_minutes` (5): cathar's SPADE declip is single-threaded
+  (about 0.4x realtime on a clipped tape, 7.9 GB on a 32 min tape). It already
+  ran each channel in its own process; with the switch on each channel is also
+  cut in time and every (channel, chunk) part runs at once, one per physical
+  core and no more than the free RAM holds at 14 GB per channel-hour of the
+  longest part (`modules/cathar_declip_split.py`). The cuts keep the output the
+  whole-file declip's, sample for sample (`modules/cathar_declip_chunks.py`):
+  the threshold is absolute, so a chunk needs nothing from the rest of the file,
+  but SPADE's frame grid is anchored at the file's first sample, so a cut lands
+  only on a multiple of 256 samples from the start, and only where no channel
+  reaches the threshold within 1 s of it. A cut off that grid changed clipped
+  samples 15 s away; one 0.01 s from clipping changed 12. Each cut is the safe
+  grid point nearest a multiple of the chunk length; where none lies within 60 s
+  (or half a chunk) of the target, the file is not cut there, and a file clipped
+  everywhere runs whole per channel. Proof (2026-12-02, cathar 0.8.0, sha256 of
+  the float32 samples, whole file against the split): identical on all 14 files
+  tried. Tata tapes as captured (Tele7abc, SOTI, Vaccin; no sample over 0.95)
+  and pushed into clipping (SOTI x4: 74,190 clipped samples, 17 cuts, 220.6 s to
+  35.9 s; Gaudeamus 1991 x2, 27.9 min: 27 cuts, 1503.5 s to 37.1 s, peak RAM
+  11.8 to 3.5 GB; Tele7abc x8: 6,231 clipped, 71.2 to 34.2 s; Vaccin x6: 17,095
+  clipped, 535.7 to 58.5 s, RAM 3.8 to 6.0 GB), six clipped IA clips at 4 s
+  chunks (1 to 34,161 clipped samples, 1.7-7.3x). Long tape: the whole-file pass
+  ran out of memory at about 26 GB on a 71 min tape; identity proof pending; the
+  switch stays off until it shows no differing sample. Mono tapes chunk too.
+  Each part's RAM is 0.3 GB plus 14 GB per channel-hour
+  (`batch_jobs.CATHAR_RAM_GB_PER_HOUR`, 28 GB per hour of stereo tape, the steep
+  slope measured: SOTI 28, Gaudeamus 2x 25, a 65 min tape past 26 GB). The scan
+  for cuts, the split and the merge stream 2^20 frames at a time. When the
+  switch is off and the whole-file declip's estimate exceeds the machine's RAM
+  (about 2.2 h of stereo tape on 64 GB), the stage logs a WARNING and takes the
+  chunked path anyway: whole, it would run out of memory. A declip that runs out
+  of memory raises `memory_guard.UnrecoverableOutOfMemory`, which
+  `reraise_unrecoverable` passes on in every run, so a solo run fails the file
+  rather than shipping it undeclipped.
 - `cathar_dehum_freq` (`scanner`, or `0`): `scanner` gives `dehum --freq`
   the scanner's mains family (`notch_hz` 50 or 100 gives 50, 60 or 120
   gives 60; `notch_freq` when the strategy carries no reading) and runs no
@@ -3701,15 +3736,18 @@ the hardware behind it.
 
 | Class | Jobs | Host RAM per file |
 | --- | --- | --- |
-| cathar | 1 per physical core | 3 GB + 16 GB per hour of tape |
+| cathar | 1 per physical core | 3 GB + 28 GB per hour of tape |
 | FFmpeg | 1 per two physical cores | 3 GB + 7.2 GB per hour |
 | Neural | 1 per 6 GB of GPU memory; 1 without a GPU | 7 GB + 7.2 GB per hour |
 
 cathar is `cathar` and `cathar_vhs`; FFmpeg is `vhs_native`, `ffmpeg_native`,
 `auto_ffmpeg_native` and `arnndn_speech`; neural is every other mode, `auto`
 included; `auto` takes the larger of its neural need and cathar's, since it
-may route a tape to cathar. cathar's figure is its SPADE declip, which held
-7.9 GB on a 32 min tape (2026-12-02): under the shared 7.2 GB per hour about
+may route a tape to cathar. cathar's figure is its SPADE declip's steep
+measured slope: 3.41 GB on SOTI (7.2 min, 28 GB per hour), 11.8 GB on
+Gaudeamus 2x (28 min, 25), past 26 GB on a 65 min tape (Windows error 1455);
+7.9 GB on a 32 min tape (2026-12-02, 14.8) was the outlier, SPADE's work
+following the clipped samples. Under the shared 7.2 GB per hour about
 11 long cathar files started at once on 61.6 GB and at least 5 ran out of
 memory in declick. The declip runs each channel of a stereo file in its own
 process at once and merges them, sample-identical to the whole-file declip.

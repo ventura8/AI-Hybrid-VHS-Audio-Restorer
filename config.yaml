@@ -675,6 +675,17 @@ cathar_inpaint_iterations: 3
 cathar_enable_declip: true
 cathar_declip_threshold: 0.95
 cathar_declip_mode: "always"
+# cathar_declip_chunked: declip each channel in time chunks of about
+# cathar_declip_chunk_minutes, all at once (bounded by the physical cores and
+# the free RAM), cut only at multiples of 256 samples from the file start with
+# no sample at or above cathar_declip_threshold within 1 s; the output is the
+# whole-file declip's, sample for sample (docs/configuration.md). Off until the
+# long-tape identity proof: the whole-file pass ran out of memory at about 26 GB
+# on a 71 min tape; identity proof pending. A tape whose whole-file declip
+# (about 28 GB per hour of stereo) exceeds the machine's RAM chunks anyway, with
+# a WARNING.
+cathar_declip_chunked: false
+cathar_declip_chunk_minutes: 5.0
 cathar_enable_dehum: true
 cathar_dehum_freq: "scanner"
 cathar_enable_repair: true

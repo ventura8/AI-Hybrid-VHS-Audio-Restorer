@@ -43,6 +43,8 @@ from .config import (
     CATHAR_AZIMUTH_METHOD,
     CATHAR_BETA,
     CATHAR_DECLICK_THRESHOLD,
+    CATHAR_DECLIP_CHUNK_MINUTES,
+    CATHAR_DECLIP_CHUNKED,
     CATHAR_DECLIP_MODE,
     CATHAR_DECLIP_THRESHOLD,
     CATHAR_DECRACKLE_SENSITIVITY,
@@ -102,7 +104,7 @@ from .config import (
     CATHAR_SPLIT_BAND_HZ,
     NOTCH_FREQ,
 )
-from .memory_guard import is_vanished_work_file, reraise_unrecoverable
+from .memory_guard import UNRECOVERABLE_MARKER, UnrecoverableOutOfMemory, is_out_of_memory, is_vanished_work_file, reraise_unrecoverable
 from .stage_names import stage_output
 from .tonal_persistence import material_is_music
 from .utils import CATHAR_BIN, FFMPEG_BIN, is_valid_audio, log_msg, run_command_with_progress
@@ -146,9 +148,19 @@ def _run_whole_file(cmd_args, input_wav, tmp_wav, task_desc, total_duration):
     run_command_with_progress(cmd, description=task_desc, total_duration=total_duration)
 
 
-def _run_per_channel(cmd_args, input_wav, tmp_wav, _task_desc, total_duration):
-    """Every channel in its own cathar process at once, merged (declip only: proven sample-identical)."""
-    cathar_declip_split.declip_channels(cmd_args, input_wav, tmp_wav, total_duration)
+def _run_per_channel(cmd_args, input_wav, tmp_wav, _task_desc, total_duration, chunk_s=0.0, threshold=1.0):
+    """Every channel, and every safe time chunk of it, in its own cathar process at once, merged (declip only:
+    proven sample-identical)."""
+    cathar_declip_split.declip_channels(cmd_args, input_wav, tmp_wav, total_duration, chunk_s, threshold)
+
+
+def _declip_runner(input_wav, threshold):
+    """The declip's runner: split by channel and by time chunk (`cathar_declip_chunked`, or on its own with a WARNING
+    when the whole-file declip would need more than the machine's RAM), or one whole-file process for a mono file
+    that is not chunked."""
+    if CATHAR_DECLIP_CHUNKED or cathar_declip_split.needs_chunks(input_wav):
+        return functools.partial(_run_per_channel, chunk_s=CATHAR_DECLIP_CHUNK_MINUTES * 60.0, threshold=float(threshold))
+    return _run_per_channel if cathar_declip_split.channel_count(input_wav) > 1 else _run_whole_file
 
 
 def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration=None, runner=_run_whole_file):
@@ -272,10 +284,21 @@ def _cathar_enhance_step(
 def _cathar_declip_step(input_wav, output_dir, threshold=CATHAR_DECLIP_THRESHOLD, total_duration=None):
     output_wav = stage_output(output_dir, "declipped", input_wav)
     cmd = ["declip", "--method", "spade", "--threshold", str(threshold)]
-    runner = _run_per_channel if cathar_declip_split.channel_count(input_wav) > 1 else _run_whole_file
+    runner = _declip_runner(input_wav, threshold)
     # `always` declips the whole file even with a defect map active; only `detected` defers to the map's clip events.
     labels = ("Peak Saturation Declip", "Cathar Declip", total_duration)
-    return _run_confinable("declip", cmd, input_wav, output_wav, labels, runner, CATHAR_DECLIP_MODE == "detected")
+    try:
+        return _run_confinable("declip", cmd, input_wav, output_wav, labels, runner, CATHAR_DECLIP_MODE == "detected")
+    except Exception as exc:
+        raise_declip_out_of_memory(exc)
+        raise
+
+
+def raise_declip_out_of_memory(exc):
+    """Re-raises a declip that ran out of memory as `memory_guard.UnrecoverableOutOfMemory`, which every stage's
+    `reraise_unrecoverable` passes on even on a solo run: a skipped declip would ship the tape unrepaired."""
+    if is_out_of_memory(exc):
+        raise UnrecoverableOutOfMemory(f"{UNRECOVERABLE_MARKER} cathar declip: {exc}") from exc
 
 
 MAINS_FUNDAMENTAL_BY_HARMONIC = {100.0: 50.0, 120.0: 60.0}

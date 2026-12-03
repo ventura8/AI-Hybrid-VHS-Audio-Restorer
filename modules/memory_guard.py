@@ -13,6 +13,10 @@ not the tape's own and must not ship an output that differs from its solo run:
   cleaned while two orphaned jobs ran on: both skipped the hiss gate, the reference suppressor and
   the pause floor, synced nothing ("Using unaligned"), and reported "Task Completed".
 
+- a stage that must never be skipped ran out of memory (`UnrecoverableOutOfMemory`), in every run:
+  cathar's SPADE declip on a long tape (about 28 GB per hour) skipped on a solo run would ship the
+  tape without its declip and say nothing.
+
 Every stage that skips on failure calls `reraise_unrecoverable(exc)` first.
 """
 
@@ -27,13 +31,44 @@ WORK_DIR_MARKER = ".temp_work_"
 
 # How the allocators say it: numpy ("Unable to allocate"), torch on the CPU ("DefaultCPUAllocator:
 # not enough memory") and on CUDA ("CUDA out of memory"), Rust's cathar ("memory allocation of N
-# bytes failed"), and the CUDA runtime's error name.
-_MARKERS = ("out of memory", "not enough memory", "unable to allocate", "memory allocation of", "cudaerrormemoryallocation")
+# bytes failed"), the CUDA runtime's error name, and Windows' error 1455 ("The paging file is too small",
+# the whole-file declip of a 65 min tape past 26 GB).
+_MARKERS = (
+    "paging file is too small",
+    "out of memory",
+    "not enough memory",
+    "unable to allocate",
+    "memory allocation of",
+    "cudaerrormemoryallocation",
+)
 # libsndfile names the file it could not open as a Python repr, in either quote style:
 # "Error opening 'D:\\...\\x.wav': System error." (double quotes when the path holds an apostrophe).
 _OPEN_FAILURE = re.compile(r"""Error opening (?P<lit>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""")
 # The work directory of the file this interpreter is restoring (`guarding`), or None between files.
 _work_dir = None
+
+
+class UnrecoverableOutOfMemory(MemoryError):
+    """An out-of-memory failure of a stage that must fail the file on every run, never be skipped. Its message starts
+    with `UNRECOVERABLE_MARKER`, so a parent that only sees a child's output (a two-pass preset render) passes it on."""
+
+
+UNRECOVERABLE_MARKER = "Unrecoverable out of memory:"
+
+
+def _chain(exc):
+    """The exception and its causes, four deep."""
+    seen = 0
+    while exc is not None and seen < 4:
+        yield exc
+        exc, seen = exc.__cause__ or exc.__context__, seen + 1
+
+
+def is_unrecoverable_out_of_memory(exc):
+    """Whether the failure, or one it was raised from or whose output it carries, is an `UnrecoverableOutOfMemory`."""
+    if any(isinstance(link, UnrecoverableOutOfMemory) for link in _chain(exc)):
+        return True
+    return any(UNRECOVERABLE_MARKER in text for text in _texts(exc))
 
 
 def in_batch_child():
@@ -99,5 +134,7 @@ def reraise_unrecoverable(exc, inputs=()):
     `inputs` names the files the failed step read: one of the job's own work files gone among them ends
     the file even when the failure (a subprocess's exit status) names none.
     """
+    if is_unrecoverable_out_of_memory(exc):
+        raise exc
     if is_vanished_work_file(exc, inputs) or (in_batch_child() and is_out_of_memory(exc)):
         raise exc
