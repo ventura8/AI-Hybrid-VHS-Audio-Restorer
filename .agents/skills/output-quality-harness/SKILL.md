@@ -3364,3 +3364,14 @@ whole tape still refuses, so the rule cannot creep.
 A repo-wide path rewrite must skip `.claude/worktrees/`. The first run of the
 move rewrote 117 files in another session's worktree and had to be undone
 with a 3-way merge.
+
+## Two-pass v2 confirmation verdicts (2026-12-03)
+
+`scripts/confirm_two_pass_presets.py --feature KEY` sets so far: 01
+`two_pass_defect_repair` a tie (off); 04 `suppress_masking_floor` refused,
+7 material IA trips and the hiss reading worse on 12 (off); 05
+`suppress_cepstral_smoothing` failed on a full disk (16 of 18 renders
+missing, 0 scored) and is PENDING. A tie keeps a key off: it moves
+bytes for no audible gain. The remaining sets are PENDING; record each
+verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
+`docs/releases/v1.5.1.md`.

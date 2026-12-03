@@ -1599,3 +1599,17 @@ picked cathar for the speech group and APL for the choir.
 Both fall back to the chain's model when absent and keep the stage cache out.
 The older `apl_use_deepfilternet` path tripled programme deviation on 50 real
 captures; the candidates enter only where the ear confirms them per region.
+
+## Two-pass v2: verdicts and long-tape memory (2026-12-03)
+
+- The ear's verdicts so far: `two_pass_defect_repair` a tie (set 01),
+  `suppress_masking_floor` refused (set 04: 7 material trips, hiss worse on
+  12). Both stay off; the other v2 keys are PENDING, cepstral smoothing
+  among them (set 05 failed on a full disk, 0 scored)
+  (`docs/configuration.md`, "Two-pass v2 status").
+- cathar's declip on the whole file takes about 46 GB per tape hour; APL's
+  two-pass fits a 4 h tape in about 28 GB
+  (`D:/ai_restore_work/v151_longtape`). Chunked declip on 256-aligned
+  chunks, the cuts at which cathar 0.8.0 gives the same samples
+  (`modules/cathar_spans.py`), is pending.
+- The control table ships all-zero; its tuning is deferred.

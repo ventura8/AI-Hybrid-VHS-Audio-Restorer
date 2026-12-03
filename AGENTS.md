@@ -149,12 +149,30 @@ alignment:
   `scripts/learn_control_table.py` proposes a table, a dry run). Both reach a
   render through `timeline.json` (`modules/analysis_timeline.py`) and stay off
   until the ear confirms them.
-  Pass 1's defect map (`strategy["defect_map"]`, version 1) drives APL's
+  Pass 1's defect map (`strategy["defect_map"]`, version 2,
+  `modules/defect_map.py`) drives APL's
   head-switch buzz repair (field-rate glitches interpolated, never a notch
   comb; `two_pass_buzz_repair`, `two_pass_buzz_template`) and tracked hum
   subtraction (`two_pass_hum_subtract`) ahead of the surgical notch, only
   inside the events' spans (`modules/defect_span_apply.py`); all off until the ear
   confirms them, and those keys stay in the stage-cache key.
+  `two_pass_defect_repair` repairs each click, dropout, crackle span and
+  clip alone (`modules/event_repair.py`, gap-wise Burg Janssen to 80 ms) and
+  cathar's repair stages run on chunks around the events, spliced back
+  (`modules/cathar_spans.py`); `two_pass_repair_before_print` learns the
+  print from the repaired source; `suppress_cepstral_smoothing`,
+  `suppress_omlsa_gain` and `suppress_masking_floor` change the reference
+  suppressor's gain (`modules/suppressor_gain.py`); `two_pass_region_select`
+  and `two_pass_model_candidates` render alternates with the whole tape's
+  prints (`modules/tape_context.py`), blended per group in the gain domain
+  (`modules/region_blend.py`). All off. The ear's verdicts (2026-12-03):
+  defect repair a tie, the masking floor refused (7 material trips, hiss
+  worse on 12): both stay off; the other v2 keys are PENDING (cepstral
+  smoothing's set 05 failed on a full disk). The control table ships
+  all-zero (its tuning deferred).
+  Long tapes: APL's two-pass fits 4 h in about 28 GB; cathar's whole-file
+  declip takes about 46 GB per tape hour, and chunked declip is pending
+  (`docs/configuration.md`, "Two-pass v2 status").
   `two_pass_engine_candidate` (true, v1.5.0's bytes; false, off until the ear
   confirms it, lets the incumbent span stand for the tape engine's group
   render). `two_pass_judge_own_span` (false, off until the ear confirms it)

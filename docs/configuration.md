@@ -1172,6 +1172,44 @@ pick rendering both engines on two)
 decoded to the same audio with both switches on as with both off (sha256
 `ae8dad4d...`), in 323.6 s against 431.7 s.
 
+### Two-pass v2 status
+
+Every two-pass v2 key is off by default, so every output keeps v1.5.0's
+bytes. The ear's confirmation campaign
+(`scripts/confirm_two_pass_presets.py --feature KEY[=VALUE]`) stands at:
+
+| Key | Ear verdict |
+| -------------------------------- | ----------------------------------- |
+| `two_pass_defect_map` | PENDING |
+| `two_pass_defect_repair` | tie (set 01): off |
+| `two_pass_repair_before_print` | PENDING |
+| `two_pass_buzz_repair` | PENDING |
+| `two_pass_buzz_template` | PENDING |
+| `two_pass_hum_subtract` | PENDING |
+| `two_pass_wow_correct` | PENDING |
+| `suppress_cepstral_smoothing` | PENDING (set 05 failed: disk full) |
+| `suppress_omlsa_gain` | PENDING |
+| `suppress_masking_floor` | refused (set 04): off |
+| `two_pass_tracked_print` | PENDING |
+| `two_pass_control_curves` | deferred: the table is all-zero |
+| `two_pass_region_select` | PENDING |
+| `two_pass_model_candidates` | PENDING |
+| `two_pass_gate_whole_file_check` | PENDING |
+
+The masking floor tripped 7 material IA guards and read the hiss worse on 12
+clips. The control curves are deferred: `two_pass_control_table` ships with
+every offset 0 and `scripts/tune_control_curves.py` has not filled it, so
+turning the curves on changes no sample.
+
+**Long tapes and memory** (2026-12-02, a 4 h tape restored alone,
+`D:/ai_restore_work/v151_longtape`): APL's two-pass fits 4 h in about
+28 GB. cathar's declip on the whole file takes about 46 GB per tape hour,
+so a long tape at `cathar_declip_mode: always` can exhaust a 64 GB machine.
+Chunked declip (the 256-aligned chunks `modules/cathar_spans.py` already
+cuts around the defect map's clip events, extended to the whole file) is
+pending; until it lands, restore tapes over an hour with APL or with
+`cathar_declip_mode: detected`.
+
 ## Listener-Round Settings
 
 Keys both engines share, set by the self-driving loops of the listener round
