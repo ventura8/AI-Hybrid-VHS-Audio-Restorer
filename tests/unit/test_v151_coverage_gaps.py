@@ -47,7 +47,7 @@ def test_declip_and_hold_refuses_a_too_long_cluster():
 
 def test_scanned_carries_the_defect_map(monkeypatch):
     monkeypatch.setattr(two_pass, "_memo_scan", lambda *_a: {"mode": "x"})
-    group = SimpleNamespace(events=[], defect_map={"spans": [1]})
+    group = SimpleNamespace(events=[], defect_map={"spans": [1]}, cathar_repair_map=None)
     assert two_pass._scanned(group, "s.wav", "cathar") == {"mode": "x", "defect_map": {"spans": [1]}}
 
 
