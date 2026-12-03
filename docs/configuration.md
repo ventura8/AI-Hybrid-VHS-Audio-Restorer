@@ -946,6 +946,19 @@ Each block fits its own hum series and finds its own glitch train.
   A stereo 20 s span went from 104 s to 48 s (2.2x, the same samples). One
   channel's train cannot be split: each glitch's Burg context holds its
   neighbours' refills, so a mono span under 60 s keeps about 1.1x.
+  With numba installed (a main dependency since 2026-12-03, numba 0.68.1
+  and llvmlite 0.50.0, earlier only in `ml` through librosa) Burg's steps
+  run compiled (`modules/burg_kernel.py`): the inner products call the
+  very OpenBLAS `ddot` NumPy's `@` calls, the updates multiply then add in
+  NumPy's order with fastmath off (no fused multiply-add in the assembly),
+  so every coefficient is the NumPy form's to the bit
+  (`tests/unit/test_burg_kernel.py`: 120 seeded orders, lengths, types and
+  levels, buzz windows at order 1280, a whole Burg Janssen refill). One
+  1280-order Burg on 8.5k samples went from 15.3 ms to 4.2 ms (3.6x); a
+  serial stereo span, 10 s, from 44.3 s to 19.8 s (2.2x, the same
+  samples), 30 s from 130.9 s to 51.5 s (2.5x, the same samples). Without numba, or with
+  `AI_RESTORE_BURG_NUMPY` set, the NumPy form runs. numba caps NumPy below
+  2.6.
 - Mains hum (`modules/hum_subtract.py`). The family is the event's
   `meta.f0_hz` or `meta.mains_hz`, else the scanner's, else the one of 50 and
   60 Hz whose lines stand out in the span's quiet spectrum (the 20th
