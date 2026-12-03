@@ -1472,6 +1472,8 @@ bytes. The ear's confirmation campaign
 | `two_pass_model_switch` | PENDING |
 | `two_pass_model_candidates` | PENDING |
 | `two_pass_gate_whole_file_check` | PENDING |
+| `two_pass_cathar_repair_for_apl` | PENDING |
+| `auto_cathar_repair_for_apl` | PENDING |
 
 Defect repair (set 01, 2026-12-03) trips under the strict screen rule (any
 guard worse than its `max_move`, group wins counted beyond the no-switch
