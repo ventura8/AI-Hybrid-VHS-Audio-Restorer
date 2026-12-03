@@ -92,6 +92,18 @@ def test_the_separator_input_takes_the_tapes_gain(tmp_path, monkeypatch):
     assert tape_context.scaled_input(group, tmp_path / "denoised") == scaled
 
 
+def test_a_rewritten_input_is_scaled_again(tmp_path, monkeypatch):
+    """An input rewritten under the same name never takes the earlier copy (its size and time name the cache)."""
+    _built(tmp_path, monkeypatch)
+    group = tmp_path / "group.wav"
+    sf.write(str(group), np.full((RATE, 1), 0.4, dtype=np.float32), RATE, subtype="FLOAT")
+    scaled = tape_context.scaled_input(group, tmp_path / "denoised")
+    sf.write(str(group), np.full((2 * RATE, 1), 0.8, dtype=np.float32), RATE, subtype="FLOAT")
+    rewritten = tape_context.scaled_input(group, tmp_path / "denoised")
+    assert rewritten != scaled
+    assert np.allclose(sf.read(str(rewritten))[0], 0.4)
+
+
 def test_without_a_context_the_separator_input_is_the_groups(tmp_path, monkeypatch):
     monkeypatch.setattr(tape_context.cfg, "TAPE_CONTEXT_DIR", "")
     path = _reference(tmp_path / "ref.wav")
