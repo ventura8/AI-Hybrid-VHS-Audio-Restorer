@@ -62,3 +62,44 @@ def test_the_streamed_channels_give_the_whole_file_samples(tmp_path):
     expected = _whole_file(module, source, denoise)
     np.testing.assert_array_equal(sf.read(str(tmp_path / "out.wav"), dtype="float32", always_2d=True)[0], expected)
     np.testing.assert_array_equal(module.read_channel(source, 1, block=1000), sf.read(str(source), dtype="float32")[0][:, 1])
+
+
+def _segment_denoise(segment):
+    """A stand-in for the model: nonlinear, and reading the whole segment, so a misplaced segment shows."""
+    segment = np.asarray(segment, dtype=np.float32)
+    return np.tanh(3.0 * segment) * 0.4 + np.float32(np.mean(segment))
+
+
+def _streamed_and_whole(tmp_path, rate, seconds=30.0, channels=2):
+    module = _runner()
+    source = tmp_path / f"in{rate}.wav"
+    t = np.arange(int(seconds * rate)) / rate
+    noise = 0.05 * np.random.default_rng(rate).standard_normal((len(t), channels))
+    sf.write(str(source), (0.3 * np.sin(2 * np.pi * 440 * t)[:, None] + noise).astype(np.float32), rate, subtype="FLOAT")
+    module.denoise_segment = lambda _tf, _model, segment: _segment_denoise(segment)
+    module.write_denoised(source, tmp_path / "whole.wav", lambda at_model: module.denoise_channel(None, None, at_model))
+    module.write_streamed(source, tmp_path / "streamed.wav", _segment_denoise)
+    read = [sf.read(str(tmp_path / name), dtype="float32", always_2d=True) for name in ("whole.wav", "streamed.wav")]
+    assert read[0][1] == read[1][1] == rate
+    return read[0][0], read[1][0]
+
+
+def test_the_block_streamed_denoise_gives_the_whole_file_samples_at_the_model_rate(tmp_path):
+    whole, streamed = _streamed_and_whole(tmp_path, 44100)
+    np.testing.assert_array_equal(streamed, whole)
+
+
+def test_the_block_streamed_denoise_gives_the_whole_file_samples_at_48_khz(tmp_path):
+    whole, streamed = _streamed_and_whole(tmp_path, 48000)
+    assert streamed.shape == whole.shape
+    np.testing.assert_array_equal(streamed, whole)
+
+
+def test_a_resampled_range_is_the_whole_signals(tmp_path):
+    module = _runner()
+    signal = np.random.default_rng(1).standard_normal(20000).astype(np.float32)
+    whole = module._resample(signal, 48000, 44100)
+    for first, count in ((0, 500), (7001, 3000), (len(whole) - 100, 400)):
+        part = module.resampled_range(lambda a, n: signal[slice(a, a + n)], len(signal), (48000, 44100), first, count)
+        np.testing.assert_array_equal(part, whole[slice(first, first + count)])
+    assert module.resampled_length(len(signal), 48000, 44100) == len(whole)
