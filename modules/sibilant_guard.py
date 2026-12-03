@@ -32,6 +32,7 @@ import scipy.signal
 import soundfile as sf
 
 from . import event_log
+from .blocked_curve import BlockedCurve
 from .config import APL_ENABLE_SIBILANT_GUARD, APL_SIBILANT_GUARD_HZ, APL_SIBILANT_HF_SHARE_MIN, APL_SIBILANT_MIX
 from .hygiene import atomic_target
 from .impulse_repair import _spans
@@ -129,19 +130,35 @@ def detect_events(reference_wav, guard_hz=APL_SIBILANT_GUARD_HZ):
 
 
 def gain_curve(events, length, rate, mix):
-    """Per-sample weight on the reference's high band: the mix inside the events, zero outside, ramped at the edges."""
-    weight = np.zeros(length, dtype=np.float64)
-    for start, stop in events:
-        weight[start:stop] = mix
+    """Per-sample weight on the reference's high band: the mix inside the events, zero outside, ramped at the edges.
+
+    A `BlockedCurve`, built a slice at a time.
+    """
     ramp = max(int(RAMP_MS * rate / 1000.0), 1)
-    kernel = np.hanning(ramp + 2)[1:-1]
-    padded = np.pad(weight, ramp, mode="edge")
-    inner = slice(ramp, ramp + length)
-    smoothed = np.convolve(padded, kernel / kernel.sum(), mode="same")[inner]
+    # Built a block at a time (modules/blocked_curve.py), equal to the whole curve to the bit.
     # The kernel's tails leave rounding dust; snapped, the weight is exactly zero away from
     # the events and the output there is the restored audio to the bit.
-    smoothed[np.abs(smoothed) < 1e-9] = 0.0
-    return smoothed
+    return BlockedCurve(_event_weight(events, mix), length, ramp, 0.0)
+
+
+def _nonempty(events):
+    """The events that cover a sample, in start order."""
+    return sorted((start, stop) for start, stop in events if stop > start)
+
+
+def _event_weight(events, mix):
+    """The raw weight at sample indices: `mix` inside any event, zero outside."""
+    spans = _nonempty(events)
+    if not spans:
+        return lambda samples: np.zeros(len(samples), dtype=np.float64)
+    starts = np.array([start for start, _stop in spans], dtype=np.int64)
+    reach = np.maximum.accumulate(np.array([stop for _start, stop in spans], dtype=np.int64))
+
+    def raw(samples):
+        last = np.searchsorted(starts, samples, side="right") - 1
+        return np.where((last >= 0) & (samples < reach[np.maximum(last, 0)]), mix, 0.0)
+
+    return raw
 
 
 def _matched(reference, restored):
@@ -181,7 +198,7 @@ def guard_file(reference_wav, restored_wav, target_wav, events, mix, guard_hz):
                 source_high = scipy.signal.sosfiltfilt(high, _padded_block(reference, low, top), axis=0)[inner]
                 block = _padded_block(restored, low, top)
                 restored_high = scipy.signal.sosfiltfilt(high, block, axis=0)[inner]
-                out.write((block[inner] + weight[start:stop, None] * (source_high - restored_high)).astype(np.float32))
+                out.write((block[inner] + weight[start:stop][:, None] * (source_high - restored_high)).astype(np.float32))
     return Path(target_wav)
 
 

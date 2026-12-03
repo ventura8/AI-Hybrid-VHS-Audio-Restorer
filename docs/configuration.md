@@ -3751,6 +3751,20 @@ synthetic audio, every lag, channel count and source subtype):
   4.0 GB (about 48 GB at 4 h) to about 0.5 GB, one channel's spline
   coefficients (about 4.8 GB at 4 h on the CPU path, none on the GPU path)
   plus about 100 MB of block work.
+- The plosive tamer's gain, the sibilant guard's weight and the pause
+  floor's gain are per-sample curves (`modules/blocked_curve.py`,
+  `perf/blocked-gain-curves`): each stage keeps only the rule that gives the
+  raw curve at a sample (the hop or frame gains, or the event spans) and
+  builds the Hann-smoothed curve one 2^20-sample block at a time, read with
+  the kernel's reach on each side and the edge padding as clamped indices.
+  Each sample is the same dot product either way, so the curve and the
+  written samples are bit-identical to the whole-array build
+  (`tests/unit/test_blocked_curve.py`: lengths 1 to 2^21+37, every block
+  edge, both rates, and each stage's output file). On a synthetic 20 min
+  curve at 48 kHz (tracemalloc, curve built and read block by block) each
+  stage's peak fell from about 2,200 MiB to 33-35 MiB and the held curve
+  from 440 MiB to under 4 MiB: about 20 GB transient and 5 GB held at 4 h
+  become about 35 MB.
 - The ear judge (`modules/ear/judge.py`) averages each file's channels in
   blocks into one float32 mono array: the whole stereo float32 read (1.3 GB
   per hour per file) no longer sits beside the mono one (0.6 GB); the two

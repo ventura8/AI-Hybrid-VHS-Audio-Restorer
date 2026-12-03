@@ -31,6 +31,7 @@ import scipy.signal
 import soundfile as sf
 
 from . import event_log
+from .blocked_curve import BlockedCurve, interp_at
 from .config import APL_ENABLE_PLOSIVE_TAMER, APL_PLOSIVE_EXCESS_DB, APL_TONAL_FLATNESS_MAX
 from .hygiene import atomic_target
 from .impulse_repair import _spans
@@ -183,23 +184,21 @@ def detect_events(source_wav, excess_db=APL_PLOSIVE_EXCESS_DB):
 
 
 def gain_curve(events, low_db, baseline, length, rate):
-    """Per-sample gain on the low band: one outside the events, the excess taken out inside, ramped at the edges."""
+    """Per-sample gain on the low band: one outside the events, the excess taken out inside, ramped at the edges.
+
+    A `BlockedCurve`, built a slice at a time.
+    """
     hop_gain = np.ones(len(low_db), dtype=np.float64)
     for start, stop in events:
         first, last = start // HOP, stop // HOP
         target = baseline[first]
         hop_gain[first:last] = np.minimum(1.0, 10.0 ** ((target - low_db[first:last]) / 20.0))
     centres = (np.arange(len(low_db)) + 0.5) * HOP
-    gain = np.interp(np.arange(length), centres, hop_gain)
     ramp = max(int(RAMP_MS * rate / 1000.0), 1)
-    kernel = np.hanning(ramp + 2)[1:-1]
-    padded = np.pad(gain, ramp, mode="edge")
-    inner = slice(ramp, ramp + length)
-    smoothed = np.convolve(padded, kernel / kernel.sum(), mode="same")[inner]
+    # Built a block at a time (modules/blocked_curve.py), equal to the whole curve to the bit.
     # The kernel's weights sum to one only to rounding; snapped, the gain is exactly one
     # away from the events and the output there is the input to the bit.
-    smoothed[np.abs(smoothed - 1.0) < 1e-9] = 1.0
-    return smoothed
+    return BlockedCurve(lambda samples: interp_at(samples, centres, hop_gain), length, ramp, 1.0)
 
 
 def _low_band(samples, rate):

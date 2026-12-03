@@ -1663,6 +1663,14 @@ captures; the candidates enter only where the ear confirms them per region.
   cathar about 138-184 GB) are linear extrapolations, not measurements.
   Chunked declip on 256-aligned chunks, the cuts at which cathar 0.8.0
   gives the same samples (`modules/cathar_spans.py`), is pending.
+- The plosive tamer, sibilant guard and pause floor build their per-sample
+  gain curves a block at a time (`modules/blocked_curve.py`,
+  `BlockedCurve`, sliced like an array): bit-identical to the whole-array
+  curve and output (`tests/unit/test_blocked_curve.py`), the 20 min peak
+  about 2,200 MiB down to 35 MiB per stage (`docs/configuration.md`,
+  "Batches"). A new per-sample curve should take the same route; the
+  float WAV's PEAK chunk stamps the write time, so compare samples, not
+  file bytes.
 - The control table ships all-zero; its tuning is deferred.
 - Event severities in the defect map are raw units: click sigmas, clip and
   dropout depths in dB, crackle impulses per second. `event_repair` places

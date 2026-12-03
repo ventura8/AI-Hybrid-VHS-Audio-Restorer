@@ -68,6 +68,7 @@ import scipy.signal
 import soundfile as sf
 
 from . import analysis_timeline, control_curves, event_log, pause_fill_shape
+from .blocked_curve import BlockedCurve, interp_at
 from .config import (
     ENABLE_PAUSE_FLOOR,
     PAUSE_FLOOR_DEFICIT,
@@ -346,14 +347,9 @@ def fill_gains(reference, restored, weight, fill_db):
 def gain_curve(frame_gain, length, frame, rate):
     """Per-sample gain from the per-frame gains, 20 ms Hann-smoothed, snapped to exactly zero away from the fill."""
     centres = (np.arange(len(frame_gain)) + 0.5) * frame
-    gain = np.interp(np.arange(length), centres, frame_gain)
     ramp = max(int(FRAME_S * rate), 1)
-    kernel = np.hanning(ramp + 2)[1:-1]
-    padded = np.pad(gain, ramp, mode="edge")
-    inner = slice(ramp, ramp + length)
-    smoothed = np.convolve(padded, kernel / kernel.sum(), mode="same")[inner]
-    smoothed[np.abs(smoothed) < 1e-9] = 0.0
-    return smoothed
+    # Built a block at a time (modules/blocked_curve.py), equal to the whole curve to the bit.
+    return BlockedCurve(lambda samples: interp_at(samples, centres, frame_gain), length, ramp, 0.0)
 
 
 def fill_file(reference_wav, restored_wav, target_wav, gain, shaper=None):
