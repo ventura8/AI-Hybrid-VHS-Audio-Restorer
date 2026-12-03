@@ -19,7 +19,7 @@ takes its automatic pick (`default_audio_stream`); the ear's cache maps `a:0` an
 import hashlib
 import subprocess
 
-from . import process_start
+from . import memory_guard, process_start
 from .config import CONFIG
 from .utils import FFPROBE_BIN, log_msg
 
@@ -67,9 +67,19 @@ def _failure_cause(out):
     return f"exited {out.returncode}" + (f" ({lines[-1]})" if lines else "")
 
 
+def _fail_on_start_failure(cmd, out):
+    """Fails the file (`memory_guard.reraise_unrecoverable`) when the probe could not start after its retries: the
+    condition is transient, and extracting without the gap fill would change the output for it."""
+    if process_start.is_start_failure_code(out.returncode):
+        error = RuntimeError(f"Audio gap probe {_failure_cause(out)}; failing the file rather than skip its gap fill.")
+        error.__cause__ = subprocess.CalledProcessError(out.returncode, cmd, out.stdout, out.stderr)
+        memory_guard.reraise_unrecoverable(error)
+
+
 def _run_probe(cmd):
-    """ffprobe's stdout, or None with a WARNING naming the cause (a timeout, a start failure, an exit status); a
-    transient start failure (0xC0000142) is retried first (`process_start.retrying`)."""
+    """ffprobe's stdout, or None with a WARNING naming the cause (a timeout, an error, an exit status); a transient
+    start failure (0xC0000142, WinError 1455) is retried first (`process_start.retrying`) and fails the file when it
+    outlasts the retries (`memory_guard.reraise_unrecoverable`)."""
     done = []
     try:
         process_start.retrying(lambda: _probe_once(cmd, done), "Audio gap probe", log=log_msg)
@@ -77,9 +87,11 @@ def _run_probe(cmd):
         _warn(f"timed out after {PROBE_TIMEOUT_S:g} s")
         return None
     except (OSError, subprocess.SubprocessError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         _warn(f"failed ({type(exc).__name__}: {exc})")
         return None
     if done[-1].returncode != 0:
+        _fail_on_start_failure(cmd, done[-1])
         _warn(_failure_cause(done[-1]))
         return None
     return done[-1].stdout.decode("utf-8", "replace")

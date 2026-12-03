@@ -160,8 +160,9 @@ def _declip_runner(input_wav, threshold):
     that is not chunked; a whole-file declip waits for its RAM beside the other stages (`whole_file_reserved`)."""
     if CATHAR_DECLIP_CHUNKED or cathar_declip_split.needs_chunks(input_wav):
         return functools.partial(_run_per_channel, chunk_s=CATHAR_DECLIP_CHUNK_MINUTES * 60.0, threshold=float(threshold))
-    runner = _run_per_channel if cathar_declip_split.channel_count(input_wav) > 1 else _run_whole_file
-    return cathar_declip_split.whole_file_reserved(runner, input_wav)
+    if cathar_declip_split.channel_count(input_wav) > 1:
+        return cathar_declip_split.whole_file_reserved(_run_per_channel, input_wav)
+    return cathar_declip_split.whole_file_reserved(_run_whole_file, input_wav, refuse=True)
 
 
 def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration=None, runner=_run_whole_file):
