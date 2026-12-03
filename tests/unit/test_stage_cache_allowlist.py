@@ -90,7 +90,7 @@ READ_SITES = {
     # whether presets run only to size the parallel files; two_pass_stamps names the keys a render ignores.
     "two_pass_enable": (
         "TWO_PASS_ENABLE",
-        {"two_pass.py:*", "batch_jobs.py:presets_enabled", "batch_jobs.py:concurrent_render_ram_gb"},
+        {"two_pass.py:*", "batch_jobs.py:presets_enabled", "batch_jobs.py:concurrent_render_ram_gb", "batch_jobs.py:_cathar_repair_keyed"},
     ),
     "two_pass_engine_per_scene": ("TWO_PASS_ENGINE_PER_SCENE", {"two_pass.py:*"}),
     "two_pass_engine_ear_pick": ("TWO_PASS_ENGINE_EAR_PICK", {"two_pass.py:*"}),
