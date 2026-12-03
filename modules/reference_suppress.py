@@ -175,7 +175,7 @@ def spp_raise(reference_wav, span, prints):
     if len(noise) <= settle:
         return np.ones_like(span_print)
     tracked = np.interp(own_freqs, tracker_freqs, np.median(noise[settle:], axis=0)) / to_tracker
-    return np.clip(tracked / span_print, 1.0, 10.0 ** (MAX_RAISE_DB / 10.0))
+    return np.clip(tracked / np.maximum(span_print, spectral_suppress.EPS), 1.0, 10.0 ** (MAX_RAISE_DB / 10.0))
 
 
 def scene_raises(reference_wav, timeline, noise, frames):

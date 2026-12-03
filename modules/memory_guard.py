@@ -19,6 +19,7 @@ Every stage that skips on failure calls `reraise_unrecoverable(exc)` first.
 import ast
 import os
 import re
+from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -51,8 +52,9 @@ def _texts(exc):
 
 
 def is_out_of_memory(exc):
-    """Whether the failure is an allocation the host or the GPU refused."""
-    if isinstance(exc, MemoryError) or type(exc).__name__ == "OutOfMemoryError":
+    """Whether the failure is an allocation the host or the GPU refused. A broken process pool counts: its worker
+    was killed, on a batch machine by the memory it ran out of, and the pool names no cause."""
+    if isinstance(exc, (MemoryError, BrokenProcessPool)) or type(exc).__name__ == "OutOfMemoryError":
         return True
     return any(marker in text.lower() for text in _texts(exc) for marker in _MARKERS)
 

@@ -167,3 +167,9 @@ def test_streamed_mono_is_the_whole_file_mean(tmp_path, monkeypatch, channels, f
     assert mono_rate == rate == 48000
     assert mono.dtype == np.float32
     assert mono.tobytes() == whole.mean(axis=1).tobytes()
+
+
+def test_a_failed_unaligned_copy_raises_rather_than_returning_a_missing_file(tmp_path):
+    with patch("modules.sync.stream_shift.shift_file", return_value=False):
+        with pytest.raises(RuntimeError, match="unaligned audio"):
+            modules.sync._copy_unaligned_audio(tmp_path / "p.wav", tmp_path / "o.wav", "Sync: Skipped")

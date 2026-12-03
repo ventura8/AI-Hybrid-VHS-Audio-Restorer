@@ -26,6 +26,8 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from .hygiene import atomic_target
+
 FRAME = 2048
 HOP = FRAME // 4
 # The periodic Hann window squared, summed over the four frames covering each sample (analysis times synthesis).
@@ -181,7 +183,7 @@ def blend(base_path, layers, out_path, ramp_s=RAMP_DEFAULT_S):
         return Path(base_path)
     with sf.SoundFile(str(base_path)) as base:
         plan = _Plan(base, base.frames, base.channels, layers, clamp_ramp(ramp_s) * base.samplerate)
-        with sf.SoundFile(str(out_path), "w", base.samplerate, base.channels, "FLOAT") as writer:
+        with atomic_target(out_path) as partial, sf.SoundFile(str(partial), "w", base.samplerate, base.channels, "FLOAT") as writer:
             for block in _chunks(plan):
                 writer.write(block)
     return Path(out_path)
