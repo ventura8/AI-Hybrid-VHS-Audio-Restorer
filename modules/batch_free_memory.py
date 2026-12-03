@@ -72,23 +72,36 @@ def _windows_free_gb():
     if not ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(info), info.cb):
         return None
     page = info.PageSize / GIB
-    return info.PhysicalAvailable * page, (info.CommitLimit - info.CommitTotal) * page
+    return info.PhysicalAvailable * page, (info.CommitLimit - info.CommitTotal) * page, info.CommitLimit * page
 
 
 def _psutil_free_gb():
-    """(physical available, available plus free swap) in GB from psutil."""
+    """(physical available, available plus free swap, RAM plus swap) in GB from psutil."""
     import psutil
 
-    available = psutil.virtual_memory().available / GIB
-    return available, available + psutil.swap_memory().free / GIB
+    memory, swap = psutil.virtual_memory(), psutil.swap_memory()
+    return memory.available / GIB, (memory.available + swap.free) / GIB, (memory.total + swap.total) / GIB
 
 
-def free_gb():
-    """(physical available, commit headroom) in GB; None when the system cannot tell (the gate then admits)."""
+def _reading():
+    """`_windows_free_gb` or `_psutil_free_gb`'s triple; None when the system cannot tell."""
     try:
         return _windows_free_gb() if sys.platform == "win32" else _psutil_free_gb()
     except (ImportError, OSError, AttributeError):
         return None
+
+
+def free_gb():
+    """(physical available, commit headroom) in GB; None when the system cannot tell (the gate then admits)."""
+    reading = _reading()
+    return None if reading is None else tuple(reading[:2])
+
+
+def commit_limit_gb():
+    """The commit limit in GB, read, never assumed: RAM plus the page file (Windows `GetPerformanceInfo`'s CommitLimit,
+    psutil's RAM plus swap elsewhere); None when the system cannot tell. No process can hold more."""
+    reading = _reading()
+    return None if reading is None else reading[2]
 
 
 def _no_reservation():

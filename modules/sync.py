@@ -400,11 +400,30 @@ def _cuda_ready():
         return False
 
 
+def gpu_warp_host_gb(processed_wav):
+    """The host RAM the GPU warp holds, in GiB: the whole track as read (`_read_for_warp`) and the warped float32 copy
+    returned from the GPU; 0 when the file cannot be read (the read then fails on its own)."""
+    try:
+        info = sf.info(str(processed_wav))
+    except (OSError, RuntimeError, ValueError):
+        return 0.0
+    itemsize = np.dtype(_warp_dtype(processed_wav)).itemsize
+    return info.frames * info.channels * (itemsize + np.dtype(np.float32).itemsize) / 2**30
+
+
 def _warp_on_gpu(processed_wav, output_wav, index_blocks):
     """The GPU warp of the whole track, saved; False when no CUDA device is seen or the warp failed (the track is read
-    whole only for the GPU)."""
+    whole only for the GPU). Its host copies are reserved beside the other heavy stages (`ram_reservations.reserved`)."""
     if not _cuda_ready():
         return False
+    from . import ram_reservations
+
+    with ram_reservations.reserved("the GPU warp", gpu_warp_host_gb(processed_wav)):
+        return _warp_whole_on_gpu(processed_wav, output_wav, index_blocks)
+
+
+def _warp_whole_on_gpu(processed_wav, output_wav, index_blocks):
+    """`_warp_on_gpu`'s read, warp and save, once its RAM is reserved."""
     full_proc_audio, full_sr = _read_for_warp(processed_wav)
     warped_gpu = _apply_warp_gpu(full_proc_audio, index_blocks)
     del full_proc_audio

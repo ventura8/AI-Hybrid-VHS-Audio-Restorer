@@ -19,6 +19,7 @@ takes its automatic pick (`default_audio_stream`); the ear's cache maps `a:0` an
 import hashlib
 import subprocess
 
+from . import process_start
 from .config import CONFIG
 from .utils import FFPROBE_BIN, log_msg
 
@@ -51,17 +52,37 @@ def _warn(message):
     log_msg(f"  [WARNING] Audio gap probe {message}; extracting without gap fill.", level="WARNING")
 
 
+def _probe_once(cmd, done):
+    """One ffprobe run, its CompletedProcess kept in `done`; returns its exit status (`process_start.retrying`)."""
+    done.append(subprocess.run(cmd, capture_output=True, timeout=PROBE_TIMEOUT_S, check=False))
+    return done[-1].returncode
+
+
+def _failure_cause(out):
+    """Why a probe that exited non-zero failed: a start failure (0xC0000142) that outlasted the retries, or its exit
+    status and the last line ffprobe wrote to stderr."""
+    if process_start.is_start_failure_code(out.returncode):
+        return f"could not start (0x{out.returncode & 0xFFFFFFFF:08X}, commit exhausted) after {process_start.RETRIES} retries"
+    lines = (out.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+    return f"exited {out.returncode}" + (f" ({lines[-1]})" if lines else "")
+
+
 def _run_probe(cmd):
-    """ffprobe's stdout, or None with a WARNING when it fails or exits non-zero."""
+    """ffprobe's stdout, or None with a WARNING naming the cause (a timeout, a start failure, an exit status); a
+    transient start failure (0xC0000142) is retried first (`process_start.retrying`)."""
+    done = []
     try:
-        out = subprocess.run(cmd, capture_output=True, timeout=PROBE_TIMEOUT_S, check=False)
+        process_start.retrying(lambda: _probe_once(cmd, done), "Audio gap probe", log=log_msg)
+    except subprocess.TimeoutExpired:
+        _warn(f"timed out after {PROBE_TIMEOUT_S:g} s")
+        return None
     except (OSError, subprocess.SubprocessError) as exc:
-        _warn(f"failed ({exc})")
+        _warn(f"failed ({type(exc).__name__}: {exc})")
         return None
-    if out.returncode != 0:
-        _warn(f"exited {out.returncode}")
+    if done[-1].returncode != 0:
+        _warn(_failure_cause(done[-1]))
         return None
-    return out.stdout.decode("utf-8", "replace")
+    return done[-1].stdout.decode("utf-8", "replace")
 
 
 def _stream_score(row):

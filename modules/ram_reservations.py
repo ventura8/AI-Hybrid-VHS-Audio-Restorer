@@ -50,38 +50,59 @@ def fits(need_gb, others_held_gb):
     """Whether a stage of `need_gb` may start beside the `others_held_gb` other stages hold: always when none is held."""
     if others_held_gb <= 0 or need_gb <= 0:
         return True
-    return _within_budget(need_gb + others_held_gb) and _within_commit(need_gb)
+    return _fits_reading(need_gb, others_held_gb, _reading())
 
 
-def _within_budget(total_gb):
-    budget = budget_gb()
-    return budget is None or total_gb <= budget
+def _reading():
+    """(budget, commit headroom) in GiB, read without the lock: system readings, no shared state."""
+    return budget_gb(), headroom_gb()[1]
 
 
-def _within_commit(need_gb):
-    _available, commit = headroom_gb()
-    return commit is None or need_gb <= commit
+def _fits_reading(need_gb, others_held_gb, reading):
+    """`fits` against an already taken `_reading`."""
+    if others_held_gb <= 0 or need_gb <= 0:
+        return True
+    budget, commit = reading
+    return _at_most(need_gb + others_held_gb, budget) and _at_most(need_gb, commit)
 
 
-def _wait_turn(need_gb):
-    """Under the lock: waits until `need_gb` fits beside the other threads' reservations, then holds it."""
-    me = threading.get_ident()
-    while not fits(need_gb, others_gb_locked(me)):
-        _COND.wait(POLL_S)
+def _at_most(value, limit):
+    """Whether `value` is within `limit`; an unknown limit (None) never refuses."""
+    return limit is None or value <= limit
+
+
+def _try_hold(me, need_gb, reading):
+    """Under the lock: holds `need_gb` for thread `me` when it fits beside the others now; whether it did."""
+    if not _fits_reading(need_gb, others_gb_locked(me), reading):
+        return False
     _HELD[me] = _HELD.get(me, 0.0) + need_gb
+    return True
+
+
+def _wait_turn(label, need_gb):
+    """Waits until `need_gb` fits beside the other threads' reservations, then holds it. The machine is read and the
+    wait is logged outside the lock; the check and the wait share one critical section, so no release is missed."""
+    from .utils import log_msg
+
+    me, logged = threading.get_ident(), False
+    while True:
+        reading = _reading()
+        with _COND:
+            if _try_hold(me, need_gb, reading):
+                return
+            if logged:
+                _COND.wait(POLL_S)
+                continue
+        log_msg(f"    [RAM] {label} ({need_gb:.1f} GB) waits: it does not fit beside the stage running.")
+        logged = True
 
 
 @contextmanager
 def reserved(label, need_gb):
     """Holds `need_gb` GiB for the calling thread while the block runs, after waiting for it to fit (`fits`)."""
-    from .utils import log_msg
-
     need_gb = max(float(need_gb or 0.0), 0.0)
     me = threading.get_ident()
-    with _COND:
-        if not fits(need_gb, others_gb_locked(me)):
-            log_msg(f"    [RAM] {label} ({need_gb:.1f} GB) waits: it does not fit beside the stage running.")
-        _wait_turn(need_gb)
+    _wait_turn(label, need_gb)
     try:
         yield
     finally:

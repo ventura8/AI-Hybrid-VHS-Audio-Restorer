@@ -174,20 +174,21 @@ def processes_per_file():
     return 2 if presets_enabled() else 1
 
 
-def file_ram_gb(mode, seconds):
+def file_ram_gb(mode, seconds, longest_s=None):
     """The host memory one file of `seconds` needs in `mode`, with the margin; a preset child's need again when presets
     run (a neural child takes about 7 GB plus 7.2 GB per hour, as the parent does). cathar takes 3 GB plus 45 GB per
     hour (its declip), and `auto`, which may route there, the larger of its two models; two-pass's concurrent cathar
-    render adds its own need (`concurrent_render_ram_gb`)."""
+    render adds its own need (`concurrent_render_ram_gb`). `longest_s` is the chunked declip's longest planned span
+    when known (`declip_chunked_need_gb`)."""
     hours = max(seconds or 0.0, 0.0) / 3600
-    one = _own_ram_gb(mode, hours)
+    one = _own_ram_gb(mode, hours, longest_s)
     if mode in AUTO_MODES:
-        one = max(one, OTHER_BASE_RAM_GB + cathar_declip_ram_gb(seconds))
+        one = max(one, OTHER_BASE_RAM_GB + cathar_declip_ram_gb(seconds, longest_s))
     child = NEURAL_BASE_RAM_GB + RAM_GB_PER_HOUR * hours if presets_enabled() else 0.0
-    return (one + child + concurrent_render_ram_gb(mode, seconds)) * RAM_MARGIN
+    return (one + child + concurrent_render_ram_gb(mode, seconds, longest_s)) * RAM_MARGIN
 
 
-def concurrent_render_ram_gb(mode, seconds):
+def concurrent_render_ram_gb(mode, seconds, longest_s=None):
     """The RAM two-pass's concurrent cathar render (`modules/two_pass_concurrency.py`) holds beside the file's own
     chain: a group at most the tape's length at cathar's declip slope, in the modes whose groups render cathar; none
     with the switch off."""
@@ -195,15 +196,15 @@ def concurrent_render_ram_gb(mode, seconds):
 
     if mode not in CONCURRENT_CATHAR_MODES or not (cfg.TWO_PASS_ENABLE and cfg.TWO_PASS_CONCURRENT_CATHAR):
         return 0.0
-    return CATHAR_RENDER_BASE_GB + cathar_declip_ram_gb(seconds)
+    return CATHAR_RENDER_BASE_GB + cathar_declip_ram_gb(seconds, longest_s)
 
 
-def cathar_declip_ram_gb(seconds):
+def cathar_declip_ram_gb(seconds, longest_s=None):
     """cathar's declip peak on a stereo tape of `seconds` on this machine: 45 GB per hour whole, or the chunked need
     when the render's own rule chunks it (`cathar_declip_split.declip_need_gb`)."""
     seconds = max(seconds or 0.0, 0.0)
     if declips_in_chunks(seconds, 2, total_ram_gb()):
-        return declip_chunked_need_gb(seconds, 2)
+        return declip_chunked_need_gb(seconds, 2, longest_s)
     return CATHAR_RAM_GB_PER_HOUR * seconds / 3600
 
 
@@ -242,23 +243,33 @@ def declips_in_chunks(seconds, channels, total_gb):
     return bool(getattr(cfg, "CATHAR_DECLIP_CHUNKED", False)) or not declip_whole_fits(seconds, channels, total_gb)
 
 
-def declip_chunked_need_gb(seconds, channels):
+def declip_chunked_need_gb(seconds, channels, longest_s=None):
     """The chunked declip's RAM: one mono part per physical core at once (`cathar_declip_split.worker_count`), each of
-    one chunk's length (`cathar_declip_chunk_minutes`), `channels` channels' parts in all; never over the whole need."""
-    from . import config as cfg
-
+    the longest planned span, `longest_s` (`cathar_declip_split.longest_span_s`), or, before the cuts are planned, one
+    chunk's length (`cathar_declip_chunk_minutes`); `channels` channels' parts in all; never over the whole need. A tape
+    clipped throughout has few or no safe cuts, so its longest span, and the stage's reservation, may be a whole
+    channel: the stage reserves that once planned (`cathar_declip_split.declip_channels`)."""
     seconds = max(seconds or 0.0, 0.0)
-    chunk = min(seconds, float(getattr(cfg, "CATHAR_DECLIP_CHUNK_MINUTES", 5.0)) * 60.0)
+    chunk = min(seconds, _span_s(longest_s))
     if chunk <= 0:
         return 0.0
     parts = channels * int(-(-seconds // chunk))
     return min(min(parts, physical_cores()) * declip_part_need_gb(chunk, 1.0), declip_whole_need_gb(seconds, 1.0, channels))
 
 
-def declip_need_gb(seconds, channels, total_gb):
+def _span_s(longest_s):
+    """The planned longest span, or the configured chunk length when the cuts are not planned yet."""
+    from . import config as cfg
+
+    if longest_s is not None:
+        return max(float(longest_s), 0.0)
+    return float(getattr(cfg, "CATHAR_DECLIP_CHUNK_MINUTES", 5.0)) * 60.0
+
+
+def declip_need_gb(seconds, channels, total_gb, longest_s=None):
     """The declip's peak on this machine: the chunked need when it chunks (`declips_in_chunks`), else the whole file's."""
     if declips_in_chunks(seconds, channels, total_gb):
-        return declip_chunked_need_gb(seconds, channels)
+        return declip_chunked_need_gb(seconds, channels, longest_s)
     return declip_whole_need_gb(max(seconds or 0.0, 0.0), 1.0, channels)
 
 
@@ -282,11 +293,11 @@ def concurrent_render_fits(cathar_need_gb, apl_seconds, total_gb):
     return cathar_need_gb + apl_render_peak_gb(apl_seconds, total_gb) <= budget
 
 
-def _own_ram_gb(mode, hours):
+def _own_ram_gb(mode, hours, longest_s=None):
     """One process's need without the margin: cathar's declip slope for cathar, the shared slope otherwise."""
     kind = mode_class(mode)
     if kind == "cpu":
-        return OTHER_BASE_RAM_GB + cathar_declip_ram_gb(hours * 3600)
+        return OTHER_BASE_RAM_GB + cathar_declip_ram_gb(hours * 3600, longest_s)
     return (NEURAL_BASE_RAM_GB if kind == "neural" else OTHER_BASE_RAM_GB) + RAM_GB_PER_HOUR * hours
 
 
