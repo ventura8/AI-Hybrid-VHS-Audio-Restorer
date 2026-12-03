@@ -63,8 +63,16 @@ def mode(stage):
 
 
 def keyed(stage, cmd_args):
-    """`cmd_args` with the stage's events' digest, so a cached whole-file output is never taken for an event run."""
-    digest = hashlib.sha256(json.dumps(events_for(stage), sort_keys=True).encode("utf-8")).hexdigest()
+    """`cmd_args` with the digest of everything the confined spans are built from (the stage's events, the map's rate,
+    the stage's margin and alignment, the azimuth widening), so a cached output is never taken for another span set;
+    the input file the cache already keys supplies the length and the rate."""
+    spanned = {
+        "events": events_for(stage),
+        "sample_rate": _ACTIVE.get()["sample_rate"],
+        "stage": STAGES[stage],
+        "azimuth": [bool(config.CATHAR_ENABLE_AZIMUTH), float(config.CATHAR_AZIMUTH_MAX_MS)],
+    }
+    digest = hashlib.sha256(json.dumps(spanned, sort_keys=True).encode("utf-8")).hexdigest()
     return list(cmd_args) + [EVENTS_TAG + digest]
 
 

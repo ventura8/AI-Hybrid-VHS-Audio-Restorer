@@ -109,7 +109,7 @@ def run(input_wav, output_wav, model_dir):
     import tensorflow as tf
 
     model = load_model(model_dir)
-    write_denoised(input_wav, output_wav, lambda at_model: denoise_channel(tf, model, at_model))
+    write_streamed(input_wav, output_wav, lambda segment: denoise_segment(tf, model, segment))
 
 
 def read_channel(input_wav, channel, block=1 << 20):
@@ -133,6 +133,154 @@ def write_denoised(input_wav, output_wav, denoise):
         del at_model
         out[: len(restored), channel] = restored
     sf.write(str(output_wav), out, rate, subtype="FLOAT")
+
+
+# resample_poly's filter reaches `RESAMPLE_HALF_TAPS * max(up, down)` upsampled samples either side of each output.
+RESAMPLE_HALF_TAPS = 10
+
+
+def _ratio(rate_in, rate_out):
+    """`(up, down)` of `_resample`."""
+    common = np.gcd(int(rate_in), int(rate_out))
+    return int(rate_out) // common, int(rate_in) // common
+
+
+def _margin_periods(up, down):
+    """Whole periods (`down` input samples, `up` output samples) of context either side of a resampled range: more
+    than the filter reaches, so the range's samples are those of the whole signal resampled at once."""
+    reach = RESAMPLE_HALF_TAPS * max(up, down) // up + 2
+    return -(-reach // down) + 1
+
+
+def resampled_length(frames, rate_in, rate_out):
+    """`len(_resample(x))` for `frames` samples."""
+    up, down = _ratio(rate_in, rate_out)
+    return -(-frames * up // down)
+
+
+def resampled_range(read, frames, rates, first, count):
+    """`_resample(x, *rates)[first:first + count]` (shorter at the end) of a signal of `frames` samples that
+    `read(start, n)` returns a piece of: resampled from whole periods around the range, so its samples are the whole
+    signal's (the slice starts on a period, so the polyphase filter meets every input at the same phase)."""
+    if rates[0] == rates[1]:
+        return read(first, min(count, frames - first))
+    up, down = _ratio(*rates)
+    periods = _margin_periods(up, down)
+    p_lo = max(0, first // up - periods)
+    lo, hi = p_lo * down, min(frames, ((first + count) // up + 1 + periods) * down)
+    skip = first - p_lo * up
+    return _resample(read(lo, hi - lo), *rates)[slice(skip, skip + count)]
+
+
+class _Tail:
+    """The model-rate output still needed: samples from `base` on, overlap-added in float64 as `denoise_channel` adds
+    them (each sample its segments' predictions in segment order, from zero)."""
+
+    def __init__(self):
+        self.base, self.data = 0, np.zeros(0, dtype=np.float64)
+
+    def add(self, start, pred):
+        """Adds `pred` at model sample `start`."""
+        end = start + len(pred) - self.base
+        if end > len(self.data):
+            self.data = np.concatenate([self.data, np.zeros(end - len(self.data))])
+        self.data[slice(start - self.base, end)] += pred
+
+    def read(self, start, count):
+        """Model samples `[start, start + count)`."""
+        return self.data[slice(start - self.base, start - self.base + count)]
+
+    def drop_before(self, start):
+        """Forgets the samples before `start`."""
+        cut = max(0, start - self.base)
+        self.data, self.base = self.data[cut:], self.base + cut
+
+
+def _segment_prediction(denoise, piece, index, count):
+    """One segment's windowed prediction, as `denoise_channel` makes it."""
+    window = np.hanning(2 * OVERLAP)
+    segment = np.zeros(SEGMENT, dtype=np.float32)
+    segment[: len(piece)] = piece
+    pred = np.asarray(denoise(segment))[: len(piece)].astype(np.float64)
+    if index > 0:
+        pred[:OVERLAP] *= window[:OVERLAP]
+    if index < count - 1:
+        pred[-OVERLAP:] *= window[OVERLAP:]
+    return pred
+
+
+class _Stream:
+    """One file's streamed denoise: the input read by range, every channel's model-rate output overlap-added in a
+    `_Tail`, and the output written in rows as its model samples become final."""
+
+    def __init__(self, handle, writer):
+        self.handle, self.writer = handle, writer
+        self.rate, self.frames = int(handle.samplerate), int(handle.frames)
+        self.length = resampled_length(self.frames, self.rate, MODEL_RATE)
+        self.tails = [_Tail() for _ in range(handle.channels)]
+        self.emitted = 0
+
+    def _input(self, channel):
+        def read(start, count):
+            self.handle.seek(start)
+            return self.handle.read(count, dtype="float32", always_2d=True)[:, channel].copy()
+
+        return read
+
+    def model_piece(self, channel, start):
+        """The model-rate input of the segment at `start`, float32 as `write_denoised` takes it."""
+        count = min(SEGMENT, self.length - start)
+        rates = (self.rate, MODEL_RATE)
+        return resampled_range(self._input(channel), self.frames, rates, start, count).astype(np.float32)
+
+    def emit(self, final):
+        """Writes every output row whose model samples are final up to `final` (`self.length`: all of them)."""
+        rates = (MODEL_RATE, self.rate)
+        stop = self._ready(final, rates)
+        if stop <= self.emitted:
+            return
+        rows = np.zeros((stop - self.emitted, len(self.tails)), dtype=np.float32)
+        for channel, tail in enumerate(self.tails):
+            back = resampled_range(tail.read, self.length, rates, self.emitted, stop - self.emitted)
+            rows[: len(back), channel] = back
+        self.writer.write(rows)
+        self.emitted = stop
+        for tail in self.tails:
+            tail.drop_before(self._needed_from(rates))
+
+    def _ready(self, final, rates):
+        """The output row before which every row reads only model samples before `final`."""
+        if final >= self.length:
+            return self.frames
+        if rates[0] == rates[1]:
+            return min(self.frames, final)
+        up, down = _ratio(*rates)
+        return min(self.frames, max(0, (final // down - 1 - _margin_periods(up, down)) * up))
+
+    def _needed_from(self, rates):
+        """The first model sample the next rows read."""
+        if rates[0] == rates[1]:
+            return self.emitted
+        up, down = _ratio(*rates)
+        return max(0, self.emitted // up - _margin_periods(up, down)) * down
+
+
+def write_streamed(input_wav, output_wav, denoise):
+    """`write_denoised` block by block: each 5 s segment of every channel taken to the model's rate from whole
+    resampling periods around it, `denoise`d (one zero-padded `SEGMENT` in, its prediction out), overlap-added in
+    float64 and brought back to the input's rate as soon as its samples are final. Holds about a segment per channel;
+    the samples are `write_denoised`'s with `denoise_channel` on the same `denoise`."""
+    info = sf.info(str(input_wav))
+    with (
+        sf.SoundFile(str(input_wav)) as handle,
+        sf.SoundFile(str(output_wav), "w", int(info.samplerate), info.channels, "FLOAT") as writer,
+    ):
+        stream = _Stream(handle, writer)
+        starts = _starts(stream.length)
+        for index, start in enumerate(starts):
+            for channel, tail in enumerate(stream.tails):
+                tail.add(start, _segment_prediction(denoise, stream.model_piece(channel, start), index, len(starts)))
+            stream.emit(starts[index + 1] if index + 1 < len(starts) else stream.length)
 
 
 def main(argv):

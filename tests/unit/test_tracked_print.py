@@ -279,3 +279,12 @@ def test_the_output_name_spells_text_settings_as_they_are(tmp_path):
     named = reference_suppress.target_for(tmp_path / "r.wav", tmp_path, {**SETTINGS, "two_pass_control_curves": "abc"})
     assert named != reference_suppress.target_for(tmp_path / "r.wav", tmp_path, SETTINGS)
     assert reference_suppress._named(1.5) == "1.5" and reference_suppress._named("abc") == "abc"
+
+
+def test_the_hiss_scale_reads_its_percentile_over_finite_rows_only():
+    floor = np.full((300, 3), -60.0)
+    floor[200:, :] = -40.0
+    clean = reference_suppress.hiss_scale(_synthetic(floor=floor), np.arange(300))
+    floor[:20, :] = np.nan
+    holed = reference_suppress.hiss_scale(_synthetic(floor=floor), np.arange(300))
+    assert np.all(np.isfinite(holed)) and np.array_equal(holed[40:], clean[40:])

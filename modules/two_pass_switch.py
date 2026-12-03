@@ -286,9 +286,12 @@ class GroupSource:
         """`count` samples from `first`; zero where no piece reaches."""
         with sf.SoundFile(str(self.path)) as handle:
             out = np.zeros((count, handle.channels), dtype=np.float32)
-            for (lo, hi, offset), scene in zip(self.group.pieces, self.group.scenes):
-                for span in ((lo, hi), (scene.start, scene.stop)):
-                    self._fill(handle, out, (first, lo, offset), span)
+            # Every padding first, then every scene: a later piece's padding never overwrites an earlier scene.
+            pieces = list(zip(self.group.pieces, self.group.scenes))
+            spans = [((lo, offset), (lo, hi)) for (lo, hi, offset), _scene in pieces]
+            spans += [((lo, offset), (scene.start, scene.stop)) for (lo, _hi, offset), scene in pieces]
+            for (lo, offset), span in spans:
+                self._fill(handle, out, (first, lo, offset), span)
         return out * np.float32(self.gain)
 
     def _fill(self, handle, out, where, span):
@@ -326,19 +329,21 @@ def _base_without(groups, chosen, incumbent, where):
     choice; `where` is `(folder, rate, total)`."""
     folder, rate, total = where
     picks = [(group.engine, group.gain) for group in chosen]
-    for group in chosen:
-        _as_incumbent(group, incumbent, rate)
-    base = _base(groups, incumbent, folder, (rate, total))
-    for group, (engine, gain) in zip(chosen, picks):
-        group.engine, group.gain = engine, gain
-    return base
+    try:
+        for group in chosen:
+            _as_incumbent(group, incumbent, rate)
+        return _base(groups, incumbent, folder, (rate, total))
+    finally:
+        for group, (engine, gain) in zip(chosen, picks):
+            group.engine, group.gain = engine, gain
 
 
 def _as_incumbent(group, incumbent, rate):
-    """The group set to its incumbent span (cut when the gate did not leave one), at gain 1."""
+    """The group set to its incumbent span (cut only when the gate did not leave one), at gain 1."""
     tp = _tp()
-    span = Path(group.source).parent / "incumbent.wav"
-    group.renders[tp.INCUMBENT] = tp.cut_incumbent(incumbent.path, group, span, rate)
+    if group.renders.get(tp.INCUMBENT) is None:
+        span = Path(group.source).parent / "incumbent.wav"
+        group.renders[tp.INCUMBENT] = tp.cut_incumbent(incumbent.path, group, span, rate)
     group.engine, group.gain = tp.INCUMBENT, 1.0
 
 

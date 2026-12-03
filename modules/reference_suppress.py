@@ -147,7 +147,8 @@ def hiss_scale(timeline, rows):
     """The print's level factor per frame (pass 1 `rows`): the hiss floor over its HISS_REFERENCE_PERCENTILE on this
     file, less HISS_DEAD_DB, within 0 and MAX_RAISE_DB."""
     hiss = scipy.ndimage.median_filter(timeline.hiss_db(), _rows_of(HISS_SMOOTH_S, timeline), mode="nearest")[rows]
-    offset = hiss - np.percentile(hiss, HISS_REFERENCE_PERCENTILE) - HISS_DEAD_DB
+    # Over the finite rows only; a row that reads no hiss (NaN) is not raised.
+    offset = np.nan_to_num(hiss - control_curves.finite_percentile(hiss, HISS_REFERENCE_PERCENTILE) - HISS_DEAD_DB, nan=0.0)
     return 10.0 ** (np.clip(offset, 0.0, MAX_RAISE_DB) / 10.0)
 
 
