@@ -14,6 +14,7 @@ neural output made under another tape's gain.
 
 import hashlib
 import json
+import math
 import shutil
 import tempfile
 from dataclasses import dataclass
@@ -89,7 +90,7 @@ def scaled_input(input_wav, denoised_output_dir):
     level, and under the separator's 0.9 threshold it is not normalised again. Without a context, or at unity gain,
     the input itself. Written block by block (`wav_blocks.copy_float`), never whole in memory."""
     gain = input_gain()
-    if gain is None or gain == 1.0:
+    if gain is None or math.isclose(gain, 1.0, rel_tol=1e-12, abs_tol=0.0):
         return input_wav
     target = Path(denoised_output_dir).parent / "tape_gain" / f"{Path(input_wav).stem}_g{gain:.9g}_{_input_key(input_wav)}.wav"
     if not target.is_file():
