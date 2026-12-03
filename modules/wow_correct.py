@@ -87,6 +87,8 @@ CHUNK = 1 << 14
 DECIMATE_CHUNK = 1 << 20
 # Frames copied or mixed to mono per block: a scene is never held whole in stereo.
 COPY_BLOCK = 1 << 20
+# Decimated samples the PLL turns into Python floats at a time.
+PLL_BLOCK = 1 << 16
 
 
 def apply(original_wav, work_dir, segmentation):
@@ -142,6 +144,25 @@ def _copy(reader, writer, first, last):
         writer.write(_read(reader, lo, min(COPY_BLOCK, last - lo)))
 
 
+class SceneMono:
+    """A scene's mono mix read from the file on demand: `len` and slices with a step of 1, each slice the frames' channel
+    mean in float32 (as `scene_mono` gives it), so the tracker never holds the scene whole. On a 4 h scene at 48 kHz
+    the whole mono alone was 2.6 GiB."""
+
+    def __init__(self, reader, start, stop):
+        self.reader, self.start, self.length = reader, start, max(0, stop - start)
+
+    def __len__(self):
+        return self.length
+
+    def __getitem__(self, index):
+        lo, hi, _step = index.indices(self.length)
+        return _read(self.reader, self.start + lo, max(0, hi - lo)).mean(axis=1)
+
+    def __array__(self, dtype=None, copy=None):
+        return np.asarray(self[:], dtype=dtype)
+
+
 def scene_mono(reader, start, stop):
     """The scene's mono mix (float32, each frame's channel mean, as `audio.mean(axis=1)` gives it), read in blocks."""
     mono = np.empty(max(0, stop - start), dtype=np.float32)
@@ -155,8 +176,8 @@ def correct_span(reader, writer, span, number):
     """Scene `number`'s `[start, stop)` written corrected, or copied as read when its whine is refused; the length is
     kept. Returns the scene's time map as knots (`knots`), or None when copied.
 
-    Only the scene's float32 mono is held whole (the tracker reads all of it); the warp is read and written in chunks
-    of `CHUNK` output samples, each from its own context."""
+    The scene's mono is read from the file as the tracker needs it (`SceneMono`), never held whole; the warp is read
+    and written in chunks of `CHUNK` output samples, each from its own context."""
     start, stop = span
     found = _scene_knots(reader, span, number)
     if found is None:
@@ -172,7 +193,7 @@ def correct_span(reader, writer, span, number):
 def _scene_knots(reader, span, number):
     """The scene's `warp_knots`, or None (the scene copied unchanged) when tracking it fails, with a WARNING."""
     try:
-        return warp_knots(scene_mono(reader, *span), reader.samplerate, number)
+        return warp_knots(SceneMono(reader, *span), reader.samplerate, number)
     except Exception as exc:
         memory_guard.reraise_unrecoverable(exc)
         log_msg(f"    [Wow] WARNING: scene {number} could not be tracked ({exc}); left as it is.", level="WARNING")
@@ -275,21 +296,26 @@ def pll(baseband, rate):
 
     Each step needs the last step's phase through a non-linear discriminator, so the loop cannot be vectorised
     exactly; it runs as one inlined scalar loop doing `_discriminate` and `_advance`'s arithmetic in their order (the
-    same output, bit for bit, without two calls and a list per sample)."""
+    same output, bit for bit, without two calls and a list per sample). The baseband is walked in blocks of
+    `PLL_BLOCK`, so the Python floats of only one block are alive at a time."""
     w0 = LOOP_BANDWIDTH_HZ / LOOP_BN_PER_W0
     proportional, integral, double = LOOP_B3 * w0, LOOP_A3 * w0 * w0, w0**3
     phase = float(np.angle(baseband[0])) if len(baseband) else 0.0
     frequency, slope, period = _initial_frequency(baseband, rate), 0.0, 1.0 / rate
-    estimate = []
+    estimate = np.empty(len(baseband), dtype=np.float64)
     cos, sin, atan2 = math.cos, math.sin, math.atan2
-    for real, imag in zip(baseband.real.tolist(), baseband.imag.tolist()):
-        c, s = cos(phase), sin(phase)
-        error = atan2(imag * c - real * s, real * c + imag * s)
-        estimate.append(phase + error)
-        slope += double * error * period
-        frequency += (integral * error + slope) * period
-        phase += (frequency + proportional * error) * period
-    return np.asarray(estimate, dtype=np.float64)
+    for first in range(0, len(baseband), PLL_BLOCK):
+        piece = baseband[first:][:PLL_BLOCK]
+        values = []
+        for real, imag in zip(piece.real.tolist(), piece.imag.tolist()):
+            c, s = cos(phase), sin(phase)
+            error = atan2(imag * c - real * s, real * c + imag * s)
+            values.append(phase + error)
+            slope += double * error * period
+            frequency += (integral * error + slope) * period
+            phase += (frequency + proportional * error) * period
+        estimate[first:][: len(values)] = values
+    return estimate
 
 
 def _discriminate(real, imag, phase):
@@ -439,7 +465,9 @@ def programme_pitch(mono, rate, frame):
 
 def _frame_peaks(mono, starts, frame, window, band):
     """Each frame's strongest band bin, refined by a parabola on the log magnitude."""
-    spectra = np.log(np.abs(np.fft.rfft(np.stack([mono[s:][:frame] for s in starts]) * window, axis=1)) + 1e-12)
+    block = np.asarray(mono[slice(int(starts[0]), int(starts[-1]) + frame)])
+    frames = np.stack([block[slice(offset, offset + frame)] for offset in starts - starts[0]])
+    spectra = np.log(np.abs(np.fft.rfft(frames * window, axis=1)) + 1e-12)
     peak = band[np.argmax(spectra[:, band], axis=1)]
     rows = np.arange(len(starts))
     left, centre, right = spectra[rows, peak - 1], spectra[rows, peak], spectra[rows, peak + 1]

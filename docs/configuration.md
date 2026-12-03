@@ -702,9 +702,15 @@ flutter at 10 Hz) the tone's drift fell from 0.224 % to 0.013 % RMS, 17x. The
 tracker's values (+-200 Hz, ~1.5 kHz, the 30 Hz loop, the 6 dB lock) are
 UNVERIFIABLE: a design proposal the fact-check found no source for, as is the
 advice against linear interpolation; they stand on the synthetic test alone.
-The warp runs at about 3 s per minute of mono audio on CPU. Memory is bounded
-by the scene's float32 mono mix (the tracker reads all of it: about 0.7 GB per
-hour at 48 kHz): the scene is copied, mixed and warped in blocks, each warp
+The warp runs at about 3 s per minute of mono audio on CPU. The scene's mono
+mix is never held whole (2026-12-03, `wow_correct.SceneMono`): the tracker
+reads it from the file in slices as it needs them, and the PLL turns its
+baseband into Python floats 65,536 samples at a time. What grows with the
+scene is only the decimated (about 1.5 kHz) tracker arrays. Measured with
+tracemalloc on a 48 kHz stereo scene, before: 439 MiB at 5 min and 604 MiB
+at 20 min, 11 MiB a minute (the float32 mono), about 3.0 GiB on a 4 h scene;
+after: 384 MiB at 5 and 20 min and 500 MiB at 60, under 3 MiB a minute,
+about 1.0 GiB on 4 h. The scene is copied, mixed and warped in blocks, each warp
 chunk reading its own context in float64, and the whine's spectrum is averaged
 block by block (`modules/wow_spectra.py`, scipy's Welch to 1e-9). The
 output is the same sample for sample. The PLL is recursive and non-linear, so
@@ -886,6 +892,19 @@ harmonics a 64-sample gap read -18.0 / -29.8 dB, 10 ms -1.3 / -29 and 80 ms
 -4.3 / -17; on steady partials the two tie. Burg Janssen takes about 0.1 s
 per short gap and 2-10 s per 80 ms gap. On the sung tone it beats cathar's
 whole-file `inpaint` at 10 and 40 ms (`tests/unit/test_event_repair.py`).
+Since 2026-12-03 Burg Janssen's first model is fitted on the reliable samples
+either side of the gap alone (`event_repair.burg_segments`: Burg's recursion
+over the two runs, the energies summed, no error crossing the gap); it was
+fitted on the segment with the gap zeroed, which biased the coefficients
+towards silence. Each later pass refits on the segment with the gap filled,
+as before. Measured at 48 kHz at severity 0.5 (order 1280), the error against
+the gap's own energy, mean of three gap positions, before / after: after the
+first pass alone, on the voice above -20.0 / -33.1 dB at 64 samples,
+-23.6 / -32.8 at 480, -8.9 / -13.2 at 1920 and -3.0 / -6.5 at 3840; after
+the shipped three passes -32.8 / -32.8, -32.5 / -32.4, -15.0 / -14.0 and
+-6.8 / -6.6, the later refits washing the bias out. On band-limited noise
+(300-3000 Hz over a floor) 0.5-1.8 dB before and 0.5-1.9 after, no
+prediction either way.
 
 **Repair before the print** (`two_pass_repair_before_print`, off until the
 ear confirms it): the reference suppressor's quantile print and the hiss
@@ -1018,6 +1037,16 @@ Each block fits its own hum series and finds its own glitch train.
   least squares on the tracked phase, steadied by a 15-frame running median
   and overlap-added. On synthetic tests the hum (drifting 0.3 Hz) came down
   33-35 dB under a voice and a chord, the programme moved under -30 dB.
+  Overlapping hum spans that share a channel are joined before the fit
+  (`hum_subtract.merged`, 2026-12-03): spans are patched in turn, and a span
+  fitted after an overlapping one used to read audio that span had already
+  patched, so its fit took the first span's residual for hum. Joined, every
+  estimate reads the unpatched input. Measured at 48 kHz on 12 s of a gliding
+  440 Hz tone over a 50 Hz series (harmonics 1, 2, 3, 5, 7, drifting 0.2 Hz),
+  the residual hum in the overlap against the hum there, before / after:
+  spans 0-8 s and 4-12 s -25.7 / -38.1 dB (whole file -11.4 / -22.1), 0-7 s
+  and 5-12 s -26.5 / -38.6, a 3-9 s span inside 0-12 s -39.6 / -39.6; spans
+  that only touch or do not overlap are patched as before, byte for byte.
 
 Not done yet:
 

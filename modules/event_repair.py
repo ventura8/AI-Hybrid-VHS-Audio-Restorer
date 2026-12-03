@@ -309,6 +309,27 @@ def burg(samples, order):
     return coefficients
 
 
+def burg_segments(segments, order):
+    """`burg` over several separate runs of reliable samples (the context either side of a gap): each run's forward
+    and backward errors stay inside it and the reflection reads their energies summed, so no fit crosses the gap
+    and the gap's samples (zeroed or not) never enter it. A run too short for a step adds nothing to it."""
+    errors = [(run[1:].astype(np.float64), run[:-1].astype(np.float64)) for run in segments]
+    coefficients = np.ones(1)
+    for _ in range(order):
+        reflection = _reflection(errors)
+        extended = np.concatenate([coefficients, [0.0]])
+        coefficients = extended + reflection * extended[::-1]
+        errors = [((f + reflection * b)[1:], (b + reflection * f)[:-1]) for f, b in errors]
+    return coefficients
+
+
+def _reflection(errors):
+    """Burg's reflection coefficient over the runs' `(forward, backward)` errors, their energies summed."""
+    energy = sum(float(forward @ forward + backward @ backward) for forward, backward in errors)
+    cross = sum(float(forward @ backward) for forward, backward in errors)
+    return -2.0 * cross / energy if energy > 0.0 else 0.0
+
+
 def toeplitz_lsar(window, start, stop, coefficients):
     """`lsar` solved as the dense symmetric Toeplitz system it is, by Levinson: for an order near or past the gap's
     length, where the band is the whole matrix. Needs `order` known samples either side."""
@@ -330,16 +351,20 @@ def burg_order(severity):
 
 def burg_janssen(window, start, stop, severity):
     """Refills `window[start:stop]` by gap-wise Janssen on a Burg model over `BURG_CONTEXT` either side; False when the
-    context cannot hold the lowest order. The order is capped by the context the window has on each side."""
+    context cannot hold the lowest order. The order is capped by the context the window has on each side. The first
+    model is fitted on the two reliable runs either side (`burg_segments`), never on the gap zeroed; each later pass
+    refits it on the segment with the gap filled."""
     low, high = max(0, start - BURG_CONTEXT), min(len(window), stop + BURG_CONTEXT)
     order = min(burg_order(severity), start - low, high - stop)
     segment = window[low:high].copy()
     if order < AR_ORDER_MIN or float(np.max(np.abs(segment))) < 1e-9:
         return False
     gap = slice(start - low, stop - low)
+    first = burg_segments((segment[slice(0, start - low)], segment[slice(stop - low, None)]), order)
     segment[gap] = 0.0
     try:
-        for _ in range(JANSSEN_ITERATIONS):
+        toeplitz_lsar(segment, gap.start, gap.stop, first)
+        for _ in range(JANSSEN_ITERATIONS - 1):
             toeplitz_lsar(segment, gap.start, gap.stop, burg(segment, order))
     except (np.linalg.LinAlgError, ValueError):
         return False
