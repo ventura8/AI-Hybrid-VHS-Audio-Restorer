@@ -139,11 +139,13 @@ def run_on_events(stage, cmd_args, input_wav, tmp_wav, task_desc, _total_duratio
     spliced back, written to `tmp_wav`.
 
     Streamed: the input is copied blockwise into `tmp_wav` (`wav_blocks.copy_float`); each chunk is read from the
-    input and only its events' samples are written over the copy, so a long group file is never held whole."""
+    copy and only its events' samples are written over it, so a long group file is never held whole. Reading the copy
+    keeps an earlier chunk's repair where inpaint's chunks (one per dropout) overlap; merged chunks never overlap, so
+    for the other stages it reads the input's own samples."""
     rate = wav_blocks.copy_float(input_wav, tmp_wav)
     args = [arg for arg in cmd_args if not str(arg).startswith(EVENTS_TAG)]
     with sf.SoundFile(str(input_wav)) as source, sf.SoundFile(str(tmp_wav), "r+") as out:
         length = source.frames
         for lo, hi, spans in _chunks(_spans(stage, length, rate, source.channels), length, rate, stage):
-            chunk = wav_blocks.read_rows(source, lo, hi)
+            chunk = wav_blocks.read_rows(out, lo, hi)
             _splice(out, _run_chunk(args + _span_args(stage, lo, spans, rate), chunk, rate, tmp_wav, task_desc), lo, spans)
