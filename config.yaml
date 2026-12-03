@@ -1024,7 +1024,10 @@ cathar_dereverb_strength: 2.0
 #     sqrt(T_mask / noise), T_mask the hiss's masked threshold under the
 #     programme by ear v4's model (modules/ear/hiss_programme.py) at the
 #     critical playback level: hiss under its threshold is never cut, so no
-#     dead air and no dulling for hiss nobody hears.
+#     dead air and no dulling for hiss nobody hears. Ear verdict (2026-12-03,
+#     set 04): material trips on 7 of 18 Tata clips (pause hiss tail up to
+#     +4.04 dB on six, hiss under Vaccin's programme +0.97), hiss worse on 7
+#     and better on 3, 3 of 87 groups won: off.
 #
 # cathar_suppress_noise_bias / cathar_suppress_gain_floor_db (cathar only):
 #   - cathar's reference suppressor strength (2026-10-26): the MMSE-LSA noise
