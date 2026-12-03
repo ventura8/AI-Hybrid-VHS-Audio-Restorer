@@ -1144,20 +1144,31 @@ critical level (`modules/defect_audibility.py`), so repair can skip a
 masked one.
 
 The tape streams in 60 s blocks with 1 s of context, so memory stays bounded
-on a 4 h tape. Measured on realistic-v2 (2026-12-02,
-`scripts/measure_defect_map.py`, run as `python -m scripts.measure_defect_map`,
-465 fixtures, positions from 20 verified rebuilt fixtures):
+on a 4 h tape. Measured on realistic-v2 (re-measured 2026-12-03 at
+feature/v1.5.1 7a779e0f, after the v2 review fixes and the severity scales,
+`python -m scripts.measure_defect_map`, 465 fixtures, positions from 20
+verified rebuilt fixtures). An event matches an injected click, crackle or
+dropout when it overlaps it within 128 samples (2.7 ms at 48 kHz, the
+transport classes' flutter moving a position by up to ~60), a clipped run
+when it overlaps it; a span kind is found when its events cover half the
+file (a pump: any event). Timing is the matched event's start minus the
+injected start, median and 95th percentile of its size:
 
-| Kind | Recall | False alarms |
-| -------- | -------------- | ---------------------------------- |
-| click, audible | 1158/1200 | 1463 in 75 min (472 programme) |
-| crackle | 1199/1200 | 28 spans in 111 min |
-| dropout | 53/58 | 0 |
-| clip | 3556/3570 runs | 1 |
-| hum | 103/105 files | 59/355 files (mostly music) |
-| whistle | 20/20 | 0/440 |
-| wow | 0/15 | 0/445 |
-| buzz | 9/10 | 0/450 |
+| Kind | Recall | False alarms | Timing (median / p95) |
+| -------- | -------------- | ------------------------- | --------------------- |
+| click, audible | 1158/1200 | 19.5/min (6.3 programme) | 0.05 / 2.7 ms |
+| crackle | 1199/1200 | 0.25 spans/min | span, not an onset |
+| dropout | 53/58 | 0/min | 0.7 / 2.0 ms |
+| clip | 3556/3570 runs | 0.009/min | 0 / 0 ms |
+| hum | 103/105 files | 59/355 files (mostly music) | per file |
+| whistle | 20/20 | 0/440 files | per file |
+| wow | 0/15 | 0/445 files | per file |
+| buzz | 9/10 | 0/450 files | per file |
+| pump | 1/5 files | 13/455 files | per file |
+
+The click, crackle, dropout, clip, hum, whistle, wow and buzz counts are the
+same as on 2026-12-02: today's detector changes moved none of them. The
+pump (map version 2) is new here and misses 4 of the 5 breathing fixtures.
 
 All clicks: 1159/1200 found, 1775 false alarms (622 programme); the
 audibility flag drops 312 of them for one true click. Most audible false
