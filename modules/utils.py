@@ -32,6 +32,7 @@ from .binary_lookup import VENV_DIR_NAME, _cargo_bin_dirs, _get_scripts_dirs, _r
 from .config import DEBUG_LOGGING, LOG_FILE, PROCESS_MODE
 from .ffmpeg_failures import is_deterministic_failure
 from .hardware import get_nvidia_paths, prepare_runtime_library_paths
+from .memory_guard import UNRECOVERABLE_MARKER
 
 DEFAULT_PROGRESS_DESCRIPTION = "Running..."
 
@@ -703,18 +704,39 @@ def _handle_progress_output_line(process, line, start_time, duration, descriptio
 
 
 def _monitor_process_output(process, start_time, duration, description, tqdm_re):
-    """Monitors process stdout for progress updates."""
+    """Monitors process stdout for progress updates; returns the last 20 lines, led by an unrecoverable
+    out-of-memory line printed earlier (`_with_marker`)."""
     output_buffer = collections.deque(maxlen=20)
+    marker = None
 
+    for line in _output_lines(process):
+        output_buffer.append(line)
+        marker = marker or _unrecoverable_line(line)
+        _handle_progress_output_line(process, line, start_time, duration, description, tqdm_re)
+    return _with_marker(output_buffer, marker)
+
+
+def _output_lines(process):
+    """The child's non-empty output lines until it has exited and its pipe is drained."""
     while True:
         line = process.stdout.readline()
         if not line and process.poll() is not None:
-            break
-
+            return
         if line:
-            output_buffer.append(line)
-            _handle_progress_output_line(process, line, start_time, duration, description, tqdm_re)
-    return output_buffer
+            yield line
+
+
+def _unrecoverable_line(line):
+    """`line` when it carries `memory_guard.UNRECOVERABLE_MARKER`, else None."""
+    return line if UNRECOVERABLE_MARKER in line else None
+
+
+def _with_marker(output_buffer, marker):
+    """The output tail, led by the child's unrecoverable out-of-memory line when it scrolled out of the tail, so a
+    parent reading the error's output still finds the marker however many lines followed it."""
+    if marker is None or marker in output_buffer:
+        return output_buffer
+    return [marker, *output_buffer]
 
 
 def _cleanup_after_monitor_error(process):

@@ -17,8 +17,11 @@ batch running it starts anyway after `ALONE_WAIT_S`, so a batch never stalls on 
 never get; that start is logged too. The single-file path never calls this gate.
 
 Free memory is read, never reserved, so `Admission` serialises the batch's admissions: one
-file waits at a time, and each admitted file's need stays reserved (subtracted from the free
-memory read) until its child ends or `SETTLE_S` has passed, by when the child has allocated.
+file waits at a time, and each admitted file keeps reserved (subtracted from the free memory
+read) until its child ends the part of its need its process tree has not allocated yet:
+max(0, need - the tree's resident set). A file's need is a peak, often reached long after it
+starts (cathar's SPADE declip), so no fixed settling time can stand for it, and the memory a
+child already holds is already missing from the free memory read, so it is not counted twice.
 Without it three files needing 12 GB each could all pass on 30 GB free before any allocated.
 Only the file holding the admission can reach the alone fallback, and only while no admitted
 file is still running, so that fallback starts exactly one file.
@@ -31,7 +34,6 @@ import time
 MARGIN_GB = 1.0
 POLL_S = 5.0
 ALONE_WAIT_S = 120.0
-SETTLE_S = 60.0
 GIB = 2**30
 
 
@@ -131,20 +133,64 @@ def wait_for_memory(name, need_gb, others_running, log=print, clock=time.monoton
     return clock() - start
 
 
-class Admission:
-    """The batch's admissions, one at a time, each admitted file's need reserved until it settles or ends."""
+def _tree_rss(process):
+    """Resident bytes of `process` and its descendants; one that ended or is denied counts 0."""
+    import psutil
 
-    def __init__(self, clock=time.monotonic, sleep=_sleep, log=print):
+    total = 0
+    try:
+        for member in [process, *process.children(recursive=True)]:
+            total += _rss(member)
+    except psutil.Error:
+        return total
+    return total
+
+
+def _rss(member):
+    """One process's resident bytes; 0 once it ended or is denied."""
+    import psutil
+
+    try:
+        return member.memory_info().rss
+    except psutil.Error:
+        return 0
+
+
+def _names(child, key):
+    """Whether the batch child `child` restores `key` (its last argument)."""
+    import psutil
+
+    try:
+        return child.cmdline()[-1:] == [str(key)]
+    except (psutil.Error, OSError):
+        return False
+
+
+def child_tree_rss_gb(key):
+    """GB resident in the process trees of this process's children restoring `key`; 0 when psutil cannot tell."""
+    try:
+        import psutil
+
+        children = psutil.Process().children()
+    except (ImportError, OSError):
+        return 0.0
+    return sum(_tree_rss(child) for child in children if _names(child, key)) / GIB
+
+
+class Admission:
+    """The batch's admissions, one at a time, each admitted file reserving what it has not allocated until it ends."""
+
+    def __init__(self, clock=time.monotonic, sleep=_sleep, log=print, rss_gb=child_tree_rss_gb):
         self._turn = threading.Lock()
         self._book = threading.Lock()
         self._held = {}
-        self._clock, self._sleep, self._log = clock, sleep, log
+        self._clock, self._sleep, self._log, self._rss_gb = clock, sleep, log, rss_gb
 
     def reserved_gb(self):
-        """The needs of admitted files still running and admitted less than `SETTLE_S` ago."""
-        now = self._clock()
+        """What the admitted files still running have yet to allocate: per file max(0, need - its tree's RSS)."""
         with self._book:
-            return sum(need for need, since in self._held.values() if now - since < SETTLE_S)
+            held = list(self._held.items())
+        return sum(max(0.0, need - self._rss_gb(key)) for key, need in held)
 
     def running(self):
         """How many admitted files have not ended."""
@@ -158,7 +204,7 @@ class Admission:
                 name, need_gb, lambda: self.running() > 0 or others_running(), self._log, self._clock, self._sleep, self.reserved_gb
             )
             with self._book:
-                self._held[key] = (need_gb, self._clock())
+                self._held[key] = need_gb
         return waited
 
     def release(self, key):

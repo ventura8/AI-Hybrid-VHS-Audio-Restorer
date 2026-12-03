@@ -1401,8 +1401,10 @@ audio alignment, or FFmpeg multiplexing.
   available and commit headroom, `GetPerformanceInfo` on Windows) to hold its
   need plus 1 GB, polling every 5 s, and starts anyway after 120 s when nothing
   else of the batch runs (`modules/batch_free_memory.py`; count and output
-  unchanged; `Admission` admits one file at a time and reserves each admitted
-  need until its child ends or `SETTLE_S` 60 s pass, so concurrent files
+  unchanged; `Admission` admits one file at a time and, until each admitted
+  child ends, reserves the part of its need its process tree has not
+  allocated, max(0, need - tree RSS), since a need peaks late (SPADE declip)
+  and no settling time stands for it, so concurrent files
   cannot all pass one free reading, and the alone fallback starts exactly one
   file): on 2026-12-02 52 clips at 5 jobs on 62 GB beside other heavy
   processes failed 23 files on the commit limit, all fine alone. Several failed
