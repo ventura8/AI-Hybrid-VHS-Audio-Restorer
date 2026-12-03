@@ -1650,6 +1650,11 @@ captures; the candidates enter only where the ear confirms them per region.
   Chunked declip on 256-aligned chunks, the cuts at which cathar 0.8.0
   gives the same samples (`modules/cathar_spans.py`), is pending.
 - The control table ships all-zero; its tuning is deferred.
+- Event severities in the defect map are raw units: click sigmas, clip and
+  dropout depths in dB, crackle impulses per second. `event_repair` places
+  each on 0-1 through `SEVERITY_SCALES` (from the detector's threshold to
+  an upper end); the upper ends (10x the click and crackle thresholds, 6 dB
+  for clips, 60 dB for dropouts) are judgement calls pending the ear.
 - cathar `dehum` is not local: its adaptive tracker reads the whole file,
   so dehum run on chunks differs from the whole-file run by -45 to -55
   dBFS. The hybrid therefore runs dehum on the whole file and splices only
