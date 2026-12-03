@@ -479,8 +479,13 @@ audio alignment, or FFmpeg multiplexing.
      its timestamp ever differs, as between any two writes); the DTW warp
      reads FLOAT tracks as float32 and writes the CPU output as float32.
      Both byte-identical to the whole-tape code
-     (`tests/unit/test_stream_shift.py`); the warp's grids stay whole, since
-     the savgol edges and the spline prefilter read the whole signal.
+     (`tests/unit/test_stream_shift.py`). The warp map streams too
+     (`WARP_BLOCK`, 2^20 output samples): per-block linspace grid,
+     `interp1d` and savgol over the block plus 25 samples each side (at
+     least 51), indices applied per block; only the CPU spline's float64
+     coefficients stay whole, one channel at a time. Bit-identical
+     (`tests/unit/test_dtw_warp_streaming.py`); 20 min stereo peak 4.4 GB
+     to 0.9 GB (`docs/configuration.md`).
    - Dynamic Time Warping (DTW) with GPU PyTorch tensor acceleration and CPU
      `fastdtw` fallback to correct analog VHS tape speed drift.
    - The DTW warp is linear between whole 40 ms chroma frames

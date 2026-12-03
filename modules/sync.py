@@ -27,6 +27,14 @@ scipy_signal = _load_optional("scipy.signal")
 sf = _load_optional("soundfile")
 interp1d = _load_optional("scipy.interpolate", "interp1d")
 map_coordinates = _load_optional("scipy.ndimage", "map_coordinates")
+spline_filter = _load_optional("scipy.ndimage", "spline_filter")
+
+# The DTW warp map is built and applied WARP_BLOCK output samples at a time, so its memory does not grow with the
+# tape (whole-tape float64 maps cost 5.1 GB each at 4 h and 44.1 kHz). Every block reproduces the whole-array
+# result bit for bit (tests/unit/test_dtw_warp_streaming.py).
+WARP_BLOCK = 1 << 20
+SAVGOL_WINDOW = 51
+SAVGOL_HALF = SAVGOL_WINDOW // 2
 
 # Optional imports for DTW
 DTW_IMPORT_ERROR: Optional[str] = None
@@ -114,53 +122,40 @@ def _run_gpu_dtw_chunk(args):
     return wp.tolist()
 
 
-def _apply_warp_gpu(audio_np, source_indices_np):
+def _gpu_warp_block(torch, audio_t, source_indices_np, w_in, device):
+    """Bicubic grid_sample of one block of output samples; each output reads only its own source index."""
+    indices_t = torch.from_numpy(source_indices_np).float().to(device)
+    grid_x = 2.0 * indices_t / (w_in - 1) - 1.0
+    # Grid (N, H_out, W_out, 2): y is always 0 (centre of the 1-pixel height).
+    grid = torch.zeros(1, 1, len(source_indices_np), 2, device=device)
+    grid[0, 0, :, 0] = grid_x
+    grid[0, 0, :, 1] = 0
+    # align_corners=True maps -1 to index 0 and +1 to index W-1.
+    warped = torch.nn.functional.grid_sample(audio_t, grid, mode="bicubic", padding_mode="zeros", align_corners=True)
+    # (1, C, 1, W_out) -> (W_out, C)
+    return warped.squeeze(2).squeeze(0).permute(1, 0).cpu().numpy()
+
+
+def _apply_warp_gpu(audio_np, index_blocks):
     """
     Applies warping using GPU acceleration (torch.nn.functional.grid_sample).
-    Audio: (samples, channels) numpy
-    Indices: (output_samples,) numpy - The source index for each output sample.
+    Audio: (samples, channels) numpy, uploaded once.
+    index_blocks: callable returning an iterator of (start, stop, source indices) for the output samples.
     """
     try:
         torch = importlib.import_module("torch")
         if not torch.cuda.is_available():
             return None
-
-        device = torch.device("cuda")
-
-        # Prepare Audio: (N, C, H, W) -> (1, Channels, 1, Samples)
-        # Audio is currently (Samples, Channels) from soundfile
-        # Transpose to (Channels, Samples)
-        audio_t = torch.from_numpy(audio_np.T).float().unsqueeze(0).unsqueeze(2).to(device)
-
-        # Normalize Indices to [-1, 1] for grid_sample
-        # -1 = 0, +1 = MaxSample
         w_in = audio_np.shape[0]
-        # Avoid division by zero
         if w_in <= 1:
             return None
-
-        indices_t = torch.from_numpy(source_indices_np).float().to(device)
-        grid_x = 2.0 * indices_t / (w_in - 1) - 1.0
-
-        # Construct Grid: (N, H_out, W_out, 2)
-        # Here H_out=1, W_out=LenIndices
-        w_out = len(source_indices_np)
-
-        # Stack (x, y) coordinates
-        # y is always 0 (center of 1-pixel height)
-        # Shape: (1, 1, W_out, 2)
-        grid = torch.zeros(1, 1, w_out, 2, device=device)
-        grid[0, 0, :, 0] = grid_x
-        grid[0, 0, :, 1] = 0
-
-        # Resample
-        # align_corners=True ensures -1 maps to index 0 and 1 maps to index W-1
-        warped = torch.nn.functional.grid_sample(audio_t, grid, mode="bicubic", padding_mode="zeros", align_corners=True)
-
-        # Output: (1, C, 1, W_out)
-        # Back to (W_out, C)
-        warped_np = warped.squeeze(2).squeeze(0).permute(1, 0).cpu().numpy()
-        return warped_np
+        device = torch.device("cuda")
+        # (Samples, Channels) -> (1, Channels, 1, Samples)
+        audio_t = torch.from_numpy(audio_np.T).float().unsqueeze(0).unsqueeze(2).to(device)
+        out = np.empty(audio_np.shape, dtype=np.float32)
+        for start, stop, indices in index_blocks():
+            out[start:stop] = _gpu_warp_block(torch, audio_t, indices, w_in, device)
+        return out
 
     except Exception as e:
         log_msg(f"    [Warning] GPU Warp failed ({e}). Fallback to CPU.")
@@ -324,13 +319,19 @@ def _stitch_dtw_path(path_segments, chunk_starts):
     return path
 
 
-def _warp_aligned_audio_cpu(full_proc_audio, source_indices, num_channels, output_wav, full_sr):
-    """Fallback CPU warping."""
+def _warp_aligned_audio_cpu(full_proc_audio, index_blocks, num_channels, output_wav, full_sr):
+    """Fallback CPU warping: map_coordinates(order=3) block by block on the channel's whole-track spline
+    coefficients, the prefilter map_coordinates runs itself, so every block equals the whole-array call."""
     log_msg("    GPU Warp unavailable/failed. Using CPU (scipy)...")
     # float32: the FLOAT writer rounds each float64 sample to float32 anyway, and the cast here is the same rounding.
     out_audio = np.zeros(full_proc_audio.shape, dtype=np.float32)
     for ch in range(num_channels):
-        out_audio[:, ch] = map_coordinates(full_proc_audio[:, ch], [source_indices], order=3)
+        coeffs = spline_filter(full_proc_audio[:, ch], 3, output=np.float64, mode="constant")
+        for start, stop, indices in index_blocks():
+            out_audio[start:stop, ch] = map_coordinates(
+                coeffs, [indices], order=3, mode="constant", prefilter=False, output=full_proc_audio.dtype
+            )
+        del coeffs
     _save_audio_atomic(output_wav, out_audio, full_sr, subtype="FLOAT")
 
 
@@ -340,6 +341,66 @@ def _read_for_warp(processed_wav):
     otherwise."""
     dtype = "float32" if sf.info(str(processed_wav)).subtype == "FLOAT" else "float64"
     return sf.read(str(processed_wav), dtype=dtype, always_2d=True)
+
+
+def _scale_grid(y, num_frames, max_ref_idx):
+    """linspace's scaling of arange(num) by delta / div, in place where linspace scales in place."""
+    delta = np.subtract(max_ref_idx, 0, dtype=np.float64)
+    div = num_frames - 1
+    if div <= 0:
+        return y * delta
+    step = delta / div
+    if step == 0:
+        y /= div
+        y *= delta
+    else:
+        y *= step
+    return y
+
+
+def _warp_grid_block(start, stop, num_frames, max_ref_idx):
+    """np.linspace(0, max_ref_idx, num_frames)[start:stop], computed with linspace's own operations."""
+    y = _scale_grid(np.arange(start, stop, dtype=np.float64), num_frames, max_ref_idx)
+    y += 0.0
+    if num_frames > 1 and stop == num_frames > start:
+        y[-1] = max_ref_idx
+    return y
+
+
+def _smoothing_span(start, stop, num_frames):
+    """The input span whose savgol output equals the whole map's at [start, stop): the window's half on each side,
+    and never fewer than one window, so an edge block fits the same 51 points the whole-array edge fit does."""
+    lo = max(0, start - SAVGOL_HALF)
+    hi = min(num_frames, stop + SAVGOL_HALF)
+    if hi - lo < SAVGOL_WINDOW:
+        lo = max(0, hi - SAVGOL_WINDOW)
+        hi = min(num_frames, lo + SAVGOL_WINDOW)
+    return lo, hi
+
+
+def _warp_map_block(warp_func, start, stop, num_frames, max_ref_idx):
+    """The smoothed feature-domain warp map at output samples [start, stop)."""
+    if num_frames <= SAVGOL_WINDOW:
+        return warp_func(_warp_grid_block(start, stop, num_frames, max_ref_idx))
+    lo, hi = _smoothing_span(start, stop, num_frames)
+    values = warp_func(_warp_grid_block(lo, hi, num_frames, max_ref_idx))
+    try:
+        values = scipy_signal.savgol_filter(values, SAVGOL_WINDOW, 3)
+    except Exception:
+        pass
+    first = start - lo
+    last = first + stop - start
+    return values[first:last]
+
+
+def _warp_index_blocks(warp_func, num_frames, max_ref_idx, max_proc_idx, block=WARP_BLOCK):
+    """Yields (start, stop, source sample indices) for the output, block by block."""
+    scale = num_frames / max_proc_idx
+    for start in range(0, num_frames, block):
+        stop = min(num_frames, start + block)
+        source_indices = _warp_map_block(warp_func, start, stop, num_frames, max_ref_idx)
+        source_indices *= scale
+        yield start, stop, source_indices
 
 
 def _warp_aligned_audio(processed_wav, output_wav, path, ref_features_len, proc_features_len):
@@ -358,35 +419,18 @@ def _warp_aligned_audio(processed_wav, output_wav, path, ref_features_len, proc_
     num_frames = len(full_proc_audio)
     num_channels = full_proc_audio.shape[1]
 
-    max_ref_idx = ref_features_len - 1
-    max_proc_idx = proc_features_len - 1
-
-    # Map: Full Sample Index -> Feature Index
-    grid_in_feature_domain = np.linspace(0, max_ref_idx, num_frames)
-    warped_feature_indices = warp_func(grid_in_feature_domain)
-    del grid_in_feature_domain
-
-    # Smoothing
-    window_length = 51  # minimal default
-    if len(warped_feature_indices) > window_length:
-        try:
-            savgol_filter = scipy_signal.savgol_filter
-            warped_feature_indices = savgol_filter(warped_feature_indices, window_length, 3)
-        except Exception:
-            pass
-
-    # Feature Index -> Full Sample Index
-    source_indices = warped_feature_indices
-    source_indices *= num_frames / max_proc_idx
+    # Sample index -> feature index -> smoothed -> source sample index, streamed in blocks.
+    def index_blocks():
+        return _warp_index_blocks(warp_func, num_frames, ref_features_len - 1, proc_features_len - 1)
 
     t0 = time.time()
-    warped_gpu = _apply_warp_gpu(full_proc_audio, source_indices)
+    warped_gpu = _apply_warp_gpu(full_proc_audio, index_blocks)
 
     if warped_gpu is not None:
         log_msg(f"    GPU Warping complete in {time.time() - t0:.2f}s")
         _save_audio_atomic(output_wav, warped_gpu, full_sr, subtype="FLOAT")
     else:
-        _warp_aligned_audio_cpu(full_proc_audio, source_indices, num_channels, output_wav, full_sr)
+        _warp_aligned_audio_cpu(full_proc_audio, index_blocks, num_channels, output_wav, full_sr)
 
     draw_progress_bar(100, "Sync: Complete")
     sys.stdout.write("\n")
