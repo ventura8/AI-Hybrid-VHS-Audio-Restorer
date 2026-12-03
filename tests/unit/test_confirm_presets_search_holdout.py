@@ -116,6 +116,6 @@ def test_holdout_names_narrow(tmp_path):
 def test_main_dispatches_the_holdout_step(tmp_path, monkeypatch):
     ran = []
     monkeypatch.setattr(holdout, "step_holdout", lambda *a: ran.append(a))
-    monkeypatch.setattr(driver, "busy", lambda ctx: [])
+    monkeypatch.setattr(driver, "busy", lambda: [])
     driver.main(["--steps", "holdout", "--search", "--work-root", str(tmp_path), "--incumbent-repo", str(tmp_path)])
     assert len(ran) == 1 and (tmp_path / "none_search").is_dir()

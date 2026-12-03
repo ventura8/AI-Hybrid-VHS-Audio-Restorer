@@ -29,10 +29,12 @@ import numpy as np
 try:
     from modules import config as cfg
     from modules import control_curves
+    from scripts.cli_paths import confined_path
 except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from modules import config as cfg
     from modules import control_curves
+    from scripts.cli_paths import confined_path
 
 DEFAULT_ROOTS = (Path("D:/ai_restore_work"), Path(__file__).resolve().parents[1] / "assets")
 RESULT_NAME = "result.json"
@@ -145,6 +147,11 @@ def _text(rows):
     return "\n".join(lines)
 
 
+def _roots(given):
+    """`--root`'s folders, each confined (scripts/cli_paths.py), or the default roots without the option."""
+    return [confined_path(root, "--root") for root in given] if given else DEFAULT_ROOTS
+
+
 def main(argv=None):
     """Prints (and with `--json` saves) the proposed table; never edits the code or the configuration."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -152,13 +159,15 @@ def main(argv=None):
     parser.add_argument("--min-wins", type=int, default=3, help="wins a cell needs before an offset is proposed")
     parser.add_argument("--json", type=Path, help="also save the report here")
     args = parser.parse_args(argv)
-    paths = find_results(args.root or DEFAULT_ROOTS)
+    paths = find_results(_roots(args.root))
     cells = collect(paths, cfg.TWO_PASS_PRESETS, cfg.CONFIG)
     rows = report(cells, propose(cells, args.min_wins))
     print(f"{len(paths)} result file(s), {sum(row['groups'] for row in rows)} group(s) read. Dry run: nothing is written.")
     print(_text(rows))
     if args.json:
-        args.json.write_text(json.dumps({"result_files": [str(p) for p in paths], "cells": rows}, indent=1), encoding="utf-8")
+        confined_path(args.json, "--json").write_text(
+            json.dumps({"result_files": [str(p) for p in paths], "cells": rows}, indent=1), encoding="utf-8"
+        )
     return 0
 
 

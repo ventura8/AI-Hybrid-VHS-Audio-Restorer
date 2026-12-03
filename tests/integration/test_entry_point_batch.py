@@ -71,7 +71,7 @@ def _parallel(tmp_path, monkeypatch, codes, durations=None, host=HOST, jobs=2):
     files = [Path(name) for name in codes]
     calls = []
 
-    def child(path, log_dir, alone=False, retry=False):
+    def child(path, _log_dir, alone=False, retry=False):
         calls.append((path.name, alone) if not retry else (path.name, "side"))
         return codes[path.name][min(len(codes[path.name]) - 1, 2)] if retry else codes[path.name][1 if alone else 0]
 

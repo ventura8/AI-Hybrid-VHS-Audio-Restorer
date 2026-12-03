@@ -49,6 +49,7 @@ if str(REPO) not in sys.path:
 
 control_curves = import_module("modules.control_curves")
 loop = import_module("scripts.autotune_restoration")
+confined_path = import_module("scripts.cli_paths").confined_path
 
 TABLE_KEY = "two_pass_control_table"
 SWITCHES = {"two_pass_enable": True, "two_pass_control_curves": True}
@@ -214,6 +215,24 @@ def _parse_args(argv):
     parser.add_argument("--apply-to", type=Path, default=None, help="a config.yaml whose two_pass_control_table line the result sets")
     args = parser.parse_args(argv)
     args.families = tuple(args.families.split(","))
+    return _confine_paths(args)
+
+
+def _confined_or_none(value, what):
+    return None if value is None else confined_path(value, what)
+
+
+def _confine_paths(args):
+    """Every path option resolved and required to lie inside an allowed root (scripts/cli_paths.py); unset ones stay None."""
+    args.tapes = confined_path(args.tapes, "--tapes")
+    args.corpus = confined_path(args.corpus, "--corpus")
+    args.out = confined_path(args.out, "--out")
+    args.grid = confined_path(args.grid, "--grid")
+    args.stage_cache = confined_path(args.stage_cache, "--stage-cache")
+    args.gates = _confined_or_none(args.gates, "--gates")
+    args.noise_floors = _confined_or_none(args.noise_floors, "--noise-floors")
+    args.jitter_floors = _confined_or_none(args.jitter_floors, "--jitter-floors")
+    args.apply_to = _confined_or_none(args.apply_to, "--apply-to")
     return args
 
 

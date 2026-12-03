@@ -29,6 +29,7 @@ import numpy as np
 import soundfile as sf
 
 from scripts import tune_restoration
+from scripts.cli_paths import checked_number, checked_token, confined_path
 from scripts.confirm_presets_plumbing import tool
 
 REPO = Path(__file__).resolve().parent.parent
@@ -78,7 +79,7 @@ def _defect_joins(names, rng):
 
 def plan_joins(names, seed=DEFAULT_SEED):
     """`[(name, kind, parts)]`: every join whose parts all exist in `names`, numbered in order; deterministic."""
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # seeds a reproducible fixture layout, not security: the joined set must rebuild identically
     joins = _hiss_joins() + _hum_joins() + _programme_joins() + _triple_joins() + _defect_joins(names, rng)
     present = set(names)
     kept = [(kind, parts) for kind, parts in joins if all(part in present for part in parts)]
@@ -229,14 +230,17 @@ def parse_args(argv=None):
 
 def main(argv=None, counter=None):
     args = parse_args(argv)
-    manifest = build(args.source, args.out, args.seed, args.language)
-    print(f"{len(manifest['languages'][args.language])} joined fixtures under {args.out}")
+    source = confined_path(args.source, "--source", must_exist=True)
+    out = confined_path(args.out, "--out")
+    language = checked_token(args.language, "--language")
+    manifest = build(source, out, checked_number(args.seed, "--seed", kind=int), language)
+    print(f"{len(manifest['languages'][language])} joined fixtures under {out}")
     if args.drop_one_scene:
         from scripts.confirm_two_pass_presets import count_scenes
 
-        counts = count_all(args.out, counter or count_scenes)
-        Path(args.out, "scenes.json").write_text(json.dumps(counts, indent=1), encoding="utf-8")
-        dropped = drop_one_scene(args.out, args.language, counts)
+        counts = count_all(out, counter or count_scenes)
+        (out / "scenes.json").write_text(json.dumps(counts, indent=1), encoding="utf-8")
+        dropped = drop_one_scene(out, language, counts)
         print(json.dumps({"scenes": distribution(counts), "dropped": dropped}))
 
 
