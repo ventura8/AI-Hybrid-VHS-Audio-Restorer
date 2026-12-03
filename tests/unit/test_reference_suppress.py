@@ -7,6 +7,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 import soundfile as sf
+from scipy.signal import resample_poly
 
 from modules import hiss_floor, noiseprint_quantile, post_neural_suppress, reference_suppress, spectral_suppress, utils
 from modules.blend_weights import FRAME
@@ -123,11 +124,31 @@ def test_the_restored_length_is_kept_when_the_reference_is_shorter(tmp_path):
     assert sf.info(str(output)).frames == sf.info(str(restored)).frames
 
 
-def test_mismatched_rates_and_a_silent_reference_hand_back_none(tmp_path):
+def test_a_reference_at_another_rate_is_resampled_to_the_restored_rate_with_a_warning(tmp_path):
+    source, restored, programme, _gaps_ = _leaky_pair(tmp_path, seconds=8.0)
+    samples = sf.read(str(restored), dtype="float32", always_2d=True)[0]
+    quiet = _gaps(np.round(resample_poly(sf.read(str(programme), dtype="float64", always_2d=True)[0][:, 0], 160, 147), 4))
+    other = tmp_path / "restored48.wav"
+    sf.write(str(other), resample_poly(samples, 160, 147, axis=0), 48000, subtype="FLOAT")
+    output = spectral_suppress.suppress_by_reference_or_none(source, other, tmp_path / "a.wav", **SETTINGS)
+    assert output is not None and sf.info(str(output)).samplerate == 48000
+    assert sf.info(str(output)).frames == sf.info(str(other)).frames
+    assert sf.info(str(tmp_path / "a.reference_48000.wav")).samplerate == 48000
+    log = (tmp_path / "session_log.txt").read_text(encoding="utf-8")
+    assert "resampling the reference to 48000 Hz" in log and "WARNING" in log
+    # The hiss the restored audio kept still comes down, as at equal rates.
+    assert _band_db(output, 3000, 16000, quiet) < _band_db(other, 3000, 16000, quiet) - 12.0
+
+
+def test_at_equal_rates_the_reference_is_read_as_it_is(tmp_path):
     source, restored, _programme, _gaps_ = _leaky_pair(tmp_path, seconds=6.0)
-    other = tmp_path / "other.wav"
-    sf.write(str(other), sf.read(str(restored))[0], 48000, subtype="FLOAT")
-    assert spectral_suppress.suppress_by_reference_or_none(source, other, tmp_path / "a.wav", **SETTINGS) is None
+    assert spectral_suppress.reference_at_rate(source, restored, tmp_path / "out.wav") is source
+    assert not list(tmp_path.glob("*.reference_*"))
+
+
+def test_a_failure_and_a_silent_reference_hand_back_none(tmp_path):
+    source, restored, _programme, _gaps_ = _leaky_pair(tmp_path, seconds=6.0)
+    assert spectral_suppress.suppress_by_reference_or_none(source, tmp_path / "missing.wav", tmp_path / "a.wav", **SETTINGS) is None
     assert "[Reference Suppress] Failed" in (tmp_path / "session_log.txt").read_text(encoding="utf-8")
     silent = _write(tmp_path / "silent.wav", np.zeros(int(6.0 * RATE)))
     assert spectral_suppress.suppress_by_reference_or_none(silent, restored, tmp_path / "b.wav", **SETTINGS) is None
