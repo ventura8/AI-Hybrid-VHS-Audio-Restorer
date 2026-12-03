@@ -102,9 +102,11 @@ def _cached_gap_fill(source, key, cache_dir):
     gapped = _read_memo(memo)
     if gapped is None:
         # The ear decodes the first audio stream; the probe reads that one too (modules/audio_gaps.py).
-        gapped = audio_gaps.has_gaps(source, stream="a:0")
-        with atomic_target(memo) as partial:
-            Path(partial).write_text(json.dumps({"gapped": gapped}), encoding="utf-8")
+        gapped = audio_gaps.probe_gaps(source, stream="a:0")
+        if gapped is not None:
+            # Only a probe that read the stream is memoised; a failed one (None) is extracted unfilled and probed again.
+            with atomic_target(memo, unique=True) as partial:
+                Path(partial).write_text(json.dumps({"gapped": gapped}), encoding="utf-8")
     return audio_gaps.filter_args_for(gapped)
 
 
@@ -120,7 +122,7 @@ def extract_wav(source, cache_dir):
     target = cache_dir / f"{key}_{source.stem[:40]}_{_fill_tag(gap_fill)}.wav"
     if target.exists():
         return target
-    with atomic_target(target) as partial:
+    with atomic_target(target, unique=True) as partial:
         cmd = [
             FFMPEG_BIN,
             "-y",

@@ -1,12 +1,12 @@
 """Keys, windows, routing, alignment and the resample cache."""
 
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 import soundfile as sf
 
 from modules.ear import audio_io
-from modules.hygiene import partial_path
 
 RATE = 44100
 
@@ -35,7 +35,8 @@ def test_extract_wav_calls_ffmpeg_for_a_container(tmp_path):
     assert target.parent == tmp_path / "cache"
     assert target.suffix == ".wav"
     # ffmpeg writes the partial beside the target, published only on success (hygiene.atomic_target).
-    assert run.call_args[0][0][-1] == str(partial_path(target))
+    written = Path(run.call_args[0][0][-1])
+    assert written.parent == target.parent and written.name.startswith(f"{target.stem}.tmp.") and written.suffix == ".wav"
 
 
 def test_windows_keep_a_tail_of_at_least_five_seconds():

@@ -3033,6 +3033,11 @@ published only when it succeeds, so a killed run leaves no truncated WAV.
 The probe's verdict is memoised beside it
 (`<key>_<hash>.gapprobe.json`, keyed like the WAV on the source's path,
 size and mtime), so a cache hit runs no `ffprobe` and gets the same name.
+Only a probe that read the stream is memoised: a timeout, a launch failure
+or a non-zero exit extracts without the fill and probes again next time.
+The memo and the WAV are written through a per-process partial, and a
+writer that loses the final rename to another writing the same bytes
+keeps the target.
 
 The automatic pick scores a stream as ffmpeg's `map_auto_audio` does: its
 channel count (0 where ffprobe reads N/A, never dropped), plus 5,000,000 for

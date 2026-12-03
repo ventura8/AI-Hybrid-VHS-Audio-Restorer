@@ -174,8 +174,10 @@ def find_gaps(base, packets):
     return [gap for run in _runs(packets) for gap in _run_gaps(base, run)]
 
 
-def has_gaps(video_path, stream=None):
-    """Whether the stream's audio timestamps jump by more than GAP_MIN_S (False when unreadable).
+def probe_gaps(video_path, stream=None):
+    """True or False when the stream's audio timestamps were read (they jump by more than GAP_MIN_S, or not); None
+    when the probe failed (a timeout, a launch failure, a non-zero exit, unparsable output or no time base), with a
+    WARNING, so a cache can tell "no gaps" from "unreadable" and keep only the former.
 
     `stream` is the ffprobe stream specifier the caller's extraction decodes; None means
     ffmpeg's automatic pick, the stream an extraction without `-map` decodes.
@@ -184,10 +186,16 @@ def has_gaps(video_path, stream=None):
         if stream is None:
             index = default_audio_stream(video_path)
             stream = "a:0" if index is None else str(index)
-        return bool(find_gaps(*_packets(video_path, stream)))
+        base, packets = _packets(video_path, stream)
+        return None if base is None else bool(find_gaps(base, packets))
     except ValueError as exc:
         _warn(f"unreadable ({exc})")
-        return False
+        return None
+
+
+def has_gaps(video_path, stream=None):
+    """Whether the stream's audio timestamps jump by more than GAP_MIN_S (False when unreadable, see `probe_gaps`)."""
+    return bool(probe_gaps(video_path, stream))
 
 
 def filter_args_for(gapped):
