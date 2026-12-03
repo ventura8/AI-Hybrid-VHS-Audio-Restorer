@@ -1348,37 +1348,58 @@ audio alignment, or FFmpeg multiplexing.
   declip input at 370-430 s (19 clipped samples) `72bc535d...` both ways; tape
   016's at 90-150 s (383) `ac448963...` both ways; the same excerpt pushed into
   hard clipping at 0.99 (1238 samples over 0.95) `d1ed6e39...` both ways. Wall
-  time 46-72 s whole against 25-38 s per channel. The split and the merge
-  stream 2^20 frames at a time and write the bytes the whole-file read and
-  write did (`test_the_streamed_split_and_merge_write_the_whole_file_bytes`);
-  a channel that fails kills its sibling's process. Time chunks do not split:
-  cutting the 60 s excerpt at 30-31 s, 10-20 s from any clipped sample, changed
-  10-89 samples (up to 0.025) 20-25 s away from the cut, so SPADE's frames see
-  the whole file; not shipped. With two-pass on (the default) a batch runs one
-  file at a time since v1.5.1 (`batch_jobs.two_pass_job_count`; the user,
-  2026-12-02: "lets hold off Batch parallelism for a future release. have it
-  disabled for two pass for now"), until parallel batches are measured for
-  two-pass. With two-pass off the lever is `batch_jobs`: files at
-  once, each in a child interpreter, outputs unchanged. `auto` (the default
-  since v1.4.3, `modules/batch_jobs.py`) reads the hardware's totals, never free
-  memory (a running restoration skews it): cathar one job per physical core, the
-  FFmpeg modes one per two cores, the neural modes one per 6 GB of GPU memory (1
-  without a GPU). Each file starts only while its RAM need (measured 2026-11-29:
-  7 GB + 7.2 GB per hour of tape per neural job, 3.7 GB of GPU memory) fits
-  under the RAM less a tenth. cathar takes 3 GB + 16 GB per hour (its declip's
-  7.9 GB at 32 min plus 8 %), `auto` the larger of the neural and cathar models
-  since it may route to cathar: on 2026-12-02 the shared 7.2 GB per hour let
-  about 11 long cathar files start at once on 61.6 GB, and at least 5 ran out of
-  memory in declick ("memory allocation of 240-338 MB failed"). Each batch
-  file then waits for the system's free memory (physical available and commit
-  headroom, `GetPerformanceInfo` on Windows) to hold its need plus 1 GB,
-  polling every 5 s, and starts anyway after 120 s when nothing else of the
-  batch runs (`modules/batch_free_memory.py`; count and output unchanged;
-  `Admission` admits one file at a time and reserves each admitted need until
-  its child ends or `SETTLE_S` 60 s pass, so concurrent files cannot all pass
-  one free reading, and the alone fallback starts exactly one file):
-  on 2026-12-02 52 clips at 5 jobs on 62 GB beside other heavy processes
-  failed 23 files on the commit limit, all fine alone. Several failed
+  time 46-72 s whole against 25-38 s per channel. Time chunks split too, on one
+  condition: SPADE's Gabor frame grid is anchored at the file's first sample, so
+  a cut off a multiple of 256 samples shifted it (cutting the 60 s excerpt at
+  30-31 s changed 10-89 samples 20-25 s away). A cut on that grid with no sample
+  at or above the threshold (absolute, 0.95) within 1 s gives the whole file's
+  samples back; a grid cut 0.01 s from clipping changed 12.
+  `cathar_declip_chunked` (off until the 65 min proof below) cuts each channel
+  near every `cathar_declip_chunk_minutes` (5) at such a point, or not at all
+  where none lies within 60 s (`modules/cathar_declip_chunks.py`), and runs
+  every (channel, chunk) part at once, one per physical core, within the free
+  RAM at 14 GB per channel-hour and never past the whole-file declip's own need,
+  under the caller's process owner. A file clipped everywhere has no cut and
+  runs whole per channel. Proof (2026-12-02, cathar 0.8.0, sha256 of the float32
+  samples, whole file against the split): identical on all 14 files tried. Tata
+  tapes as captured (Tele7abc, SOTI, Vaccin; no sample over 0.95) and pushed
+  into clipping (SOTI x4: 74,190 clipped samples, 17 cuts, 220.6 s to 35.9 s;
+  Gaudeamus 1991 x2, 27.9 min: 27 cuts, 1503.5 s to 37.1 s, peak RAM 11.8 to 3.5
+  GB; Tele7abc x8: 6,231 clipped, 71.2 to 34.2 s; Vaccin x6: 17,095 clipped,
+  535.7 to 58.5 s, RAM 3.8 to 6.0 GB), six clipped IA clips at 4 s chunks (1 to
+  34,161 clipped samples, 1.7-7.3x). Long tape: the whole-file pass ran out of
+  memory at about 26 GB on a 71 min tape; identity proof pending; the switch
+  stays off until it shows no differing sample. The scan, split and merge stream
+  2^20 frames at a time; mono tapes chunk too; a failed part cancels the parts
+  not started and kills the running ones. Whole-file declip needs about 28 GB
+  per hour of stereo tape (`CATHAR_RAM_GB_PER_HOUR`): where that exceeds the
+  machine's RAM the stage logs a WARNING and chunks anyway, and a declip out of
+  memory raises `memory_guard.UnrecoverableOutOfMemory`, never skipped, solo run
+  or batch. With two-pass on (the default) a batch runs one file at a time since
+  v1.5.1 (`batch_jobs.two_pass_job_count`; the user, 2026-12-02: "lets hold off
+  Batch parallelism for a future release. have it disabled for two pass for
+  now"), until parallel batches are measured for two-pass. With two-pass off the
+  lever is `batch_jobs`: files at once, each in a child interpreter, outputs
+  unchanged. `auto` (the default since v1.4.3, `modules/batch_jobs.py`) reads
+  the hardware's totals, never free memory (a running restoration skews it):
+  cathar one job per physical core, the FFmpeg modes one per two cores, the
+  neural modes one per 6 GB of GPU memory (1 without a GPU). Each file starts
+  only while its RAM need (measured 2026-11-29: 7 GB + 7.2 GB per hour of tape
+  per neural job, 3.7 GB of GPU memory) fits under the RAM less a tenth. cathar
+  takes 3 GB + 28 GB per hour (its declip's steep measured slope: SOTI 28,
+  Gaudeamus 2x 25, a 65 min tape past 26 GB), `auto` the larger of the neural
+  and cathar models since it may route to cathar: on 2026-12-02 the shared 7.2
+  GB per hour let about 11 long cathar files start at once on 61.6 GB, and at
+  least 5 ran out of memory in declick ("memory allocation of 240-338 MB
+  failed"). Each batch file then waits for the system's free memory (physical
+  available and commit headroom, `GetPerformanceInfo` on Windows) to hold its
+  need plus 1 GB, polling every 5 s, and starts anyway after 120 s when nothing
+  else of the batch runs (`modules/batch_free_memory.py`; count and output
+  unchanged; `Admission` admits one file at a time and reserves each admitted
+  need until its child ends or `SETTLE_S` 60 s pass, so concurrent files cannot
+  all pass one free reading, and the alone fallback starts exactly one file):
+  on 2026-12-02 52 clips at 5 jobs on 62 GB beside other heavy
+  processes failed 23 files on the commit limit, all fine alone. Several failed
   files are retried side by side through the same RAM gate, still as batch
   children; what fails again, or a single failed file, is retried alone. Batch
   children fail on out-of-memory instead of skipping a stage, and every run
@@ -1390,9 +1411,9 @@ audio alignment, or FFmpeg multiplexing.
   (`modules/batch_parent.py`, PID plus a clock-stable start) and exits 3 once it
   is gone. Measured on a 3 h tape (2026-11-29): 20.7 GB of host commit at most,
   under the model's 32.9 GB. An allocation failure in a dependency probe or a
-  separator model load is reported as out of memory and raised as
-  `MemoryError` (`modules/oom_report.py`), never as a missing dependency or a
-  corrupt model to delete.
+  separator model load is reported as out of memory and raised as `MemoryError`
+  (`modules/oom_report.py`), never as a missing dependency or a corrupt model to
+  delete.
 
 ## Two-Pass Restoration (v1.5.0)
 

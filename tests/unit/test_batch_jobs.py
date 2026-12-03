@@ -84,34 +84,36 @@ def test_file_ram_grows_with_the_tape_length(monkeypatch):
 
 def test_cathar_takes_its_declip_slope_and_ffmpeg_the_shared_one(monkeypatch):
     monkeypatch.setattr(config, "TWO_PASS_CONCURRENT_CATHAR", False)
-    assert batch_jobs.file_ram_gb("cathar", 3600) == pytest.approx(19.0 * 1.15)
+    assert batch_jobs.file_ram_gb("cathar", 3600) == pytest.approx(31.0 * 1.15)
     assert batch_jobs.file_ram_gb("vhs_native", 3600) == pytest.approx(10.2 * 1.15)
 
 
 def test_auto_takes_the_larger_of_the_neural_and_cathar_models(monkeypatch):
-    """`auto` may route to cathar, whose declip slope passes the neural chain's past about 39 minutes."""
+    """`auto` may route to cathar, whose declip slope (28 GB per hour) passes the neural chain's past about 12 minutes."""
     monkeypatch.setattr(config, "TWO_PASS_CONCURRENT_CATHAR", False)
-    assert batch_jobs.file_ram_gb("auto", 26 * 60) == batch_jobs.file_ram_gb("auto_pure_linear", 26 * 60)
+    assert batch_jobs.file_ram_gb("auto", 10 * 60) == batch_jobs.file_ram_gb("auto_pure_linear", 10 * 60)
+    assert batch_jobs.file_ram_gb("auto", 26 * 60) == batch_jobs.file_ram_gb("cathar", 26 * 60)
     assert batch_jobs.file_ram_gb("auto", 3600) == batch_jobs.file_ram_gb("cathar", 3600)
 
 
 def test_cathar_batch_of_32_minute_tapes_no_longer_starts_eleven(monkeypatch):
     """The 2026-12-02 cathar batch: 7.9 GB of declip on a 32 min tape; eleven long files started at once and five
-    ran out of memory. The budget now admits four."""
+    ran out of memory. At the steep measured slope (28 GB per hour) the budget admits two."""
     monkeypatch.setattr(config, "TWO_PASS_CONCURRENT_CATHAR", False)
     budget, need = batch_jobs.ram_budget_gb(HOST), batch_jobs.file_ram_gb("cathar", 32 * 60)
     assert need >= 7.9 * 1.15
-    assert 4 * need <= budget < 5 * need
+    assert 2 * need <= budget < 3 * need
 
 
 def test_measured_batch_no_longer_fits_eight_long_tapes(monkeypatch):
-    """The 2026-11-29 folder: eight 26-minute tapes overrun the budget, four fit, and the 2 h 12 min one
-    fits beside two of them on the neural chain (`auto` reserves cathar's larger need for it)."""
+    """The 2026-11-29 folder: eight 26-minute tapes overrun the budget, three fit under cathar's declip slope, and
+    the 2 h 12 min one fits beside one of them on the neural chain; `auto` reserves cathar's whole-file declip for
+    it, past the machine (the declip then chunks, `cathar_declip_split.needs_chunks`)."""
     monkeypatch.setattr(config, "TWO_PASS_CONCURRENT_CATHAR", False)
     budget, need = batch_jobs.ram_budget_gb(HOST), batch_jobs.file_ram_gb("auto", 26 * 60)
-    assert 4 * need <= budget < 5 * need
-    assert batch_jobs.file_ram_gb("auto_pure_linear", 7900) + 2 * need <= budget
-    assert batch_jobs.file_ram_gb("auto", 7900) <= budget < batch_jobs.file_ram_gb("auto", 7900) + need
+    assert 3 * need <= budget < 4 * need
+    assert batch_jobs.file_ram_gb("auto_pure_linear", 7900) + need <= budget
+    assert batch_jobs.file_ram_gb("auto", 7900) > budget
 
 
 def test_ram_budget_keeps_a_tenth_and_at_least_4_gb():
