@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Set
 
-from modules import log_context, oom_report, process_owner, process_start, process_watchdog, run_status
+from modules import batch_parent, log_context, oom_report, process_owner, process_start, process_watchdog, run_status
 
 try:
     import soundfile as sf
@@ -224,10 +224,9 @@ if _venv_scripts_missing:
 
 # === SUBPROCESS MANAGEMENT ===
 _active_processes: Set[subprocess.Popen] = set()
-# Set once the run is stopping (`refuse_new_processes`): no command starts from then on. The flag is set,
-# and every command started and registered, under `_launch_lock`, so once `refuse_new_processes` returns
+# Once the run is stopping (`refuse_new_processes`, `process_owner.REFUSING`) no command starts. The flag is set,
+# and every command started and registered, under the launch lock, so once `refuse_new_processes` returns
 # each running command is in `_active_processes`, where the cleanup's snapshot finds it.
-_refusing_processes = False
 _launch_lock = process_owner.LAUNCH_LOCK
 
 
@@ -237,9 +236,19 @@ class RunStoppingError(RuntimeError):
 
 def refuse_new_processes():
     """From now on this run starts no command; a launch under way finishes registering first."""
-    global _refusing_processes
     with _launch_lock:
-        _refusing_processes = True
+        process_owner.REFUSING = True
+
+
+def stop_for_lost_parent():
+    """A batch child whose parent is gone (`batch_parent.start_watchdog`): refuses new subprocesses, stops the running
+    ones and exits; neither the log nor the cleanup can keep it alive."""
+    with contextlib.suppress(Exception):
+        log_msg("[System] The batch that started this file has stopped; stopping too.", is_error=True)
+    with contextlib.suppress(Exception):
+        refuse_new_processes()
+        cleanup_subprocesses()
+    os._exit(batch_parent.EXIT_PARENT_GONE)
 
 
 def _start_process(cmd, **kwargs):
@@ -248,7 +257,7 @@ def _start_process(cmd, **kwargs):
     # so its abort refuses and kills every command of the render (`two_pass_concurrency.Worker.abort`).
     owner = process_owner.current()
     with _launch_lock:
-        if _refusing_processes or owner in process_owner.STOPPED:
+        if process_owner.REFUSING or owner in process_owner.STOPPED:
             raise RunStoppingError(f"The run is stopping; {cmd[0]} was not started.")
         process = subprocess.Popen(cmd, **kwargs)
         process.started_by = owner

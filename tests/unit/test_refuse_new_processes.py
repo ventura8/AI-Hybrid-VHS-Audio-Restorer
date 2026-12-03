@@ -10,7 +10,7 @@ from modules import process_owner, utils
 
 @pytest.fixture(name="registry")
 def _registry(monkeypatch):
-    monkeypatch.setattr(utils, "_refusing_processes", False)
+    monkeypatch.setattr(process_owner, "REFUSING", False)
     monkeypatch.setattr(utils, "_active_processes", set())
     monkeypatch.setattr(utils, "_launch_lock", threading.Lock())
     return utils._active_processes

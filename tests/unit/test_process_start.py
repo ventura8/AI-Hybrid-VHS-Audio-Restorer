@@ -225,7 +225,7 @@ def test_a_render_short_of_commit_resumes_the_missing_files(monkeypatch, tmp_pat
         return process_start.EXIT_RESOURCE if len(batches) == 1 else 0
 
     monkeypatch.setattr(driver, "run", run)
-    monkeypatch.setattr(resume.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(process_start.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(process_start, "wait_for_commit", lambda: True)
     driver.render_folder(ctx, folder, tmp_path, "cfg", ["a", "b"])
     assert batches == [["a", "b"], ["b"]] and not ctx.render_failures
@@ -234,7 +234,7 @@ def test_a_render_short_of_commit_resumes_the_missing_files(monkeypatch, tmp_pat
 def test_a_render_that_stays_short_of_commit_is_recorded(monkeypatch, tmp_path):
     ctx, folder = _render_ctx(tmp_path), tmp_path / "cand"
     monkeypatch.setattr(driver, "run", lambda *args, **kwargs: SIGNED)
-    monkeypatch.setattr(resume.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(process_start.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(process_start, "wait_for_commit", lambda: True)
     driver.render_folder(ctx, folder, tmp_path, "cfg", ["a"])
     assert ctx.render_failures == ["cand"]
@@ -243,7 +243,7 @@ def test_a_render_that_stays_short_of_commit_is_recorded(monkeypatch, tmp_path):
 def test_a_resume_with_nothing_left_ends_the_retries(monkeypatch, tmp_path):
     ctx, folder = _render_ctx(tmp_path), tmp_path / "cand"
     monkeypatch.setattr(driver, "run", lambda *args, **kwargs: process_start.EXIT_RESOURCE)
-    monkeypatch.setattr(resume.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(process_start.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(process_start, "wait_for_commit", lambda: True)
     stages = [[]]
     monkeypatch.setattr(driver, "_stage_inputs", lambda *args: stages.pop(0))

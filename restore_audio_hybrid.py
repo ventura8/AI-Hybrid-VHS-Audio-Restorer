@@ -11,7 +11,7 @@ from modules.config import APP_DIR, BATCH_JOBS, EAR_LISTENER, PROCESS_MODE, TWO_
 from modules.memory_guard import BATCH_CHILD_ENV
 from modules.processing import get_video_duration_sec, process_hybrid_audio
 from modules.ui import _get_input_files, _show_banner, run_init_sequence, stdin_is_console
-from modules.utils import check_dependencies, one_line, open_private_log
+from modules.utils import check_dependencies, one_line, open_private_log, stop_for_lost_parent
 
 # The batch's per-file logs sit beside the application, like session_log.txt, never in the launch directory: a
 # folder of tapes shipping logs/<stem>.log as a symlink to ~/.bashrc or ~/.ssh/authorized_keys would otherwise have
@@ -125,7 +125,7 @@ def _dependency_failure():
 
 def _run_restoration():
     # A batch child stops with its parent (modules/batch_parent.py); a run started by hand watches nothing.
-    batch_parent.start_watchdog()
+    batch_parent.start_watchdog(stop_for_lost_parent)
     select_ear_listener()
     # 1. Initialization Sequence
     _, gpu_name = run_init_sequence()

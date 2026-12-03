@@ -103,15 +103,15 @@ def free_commit_gb():
 def stopping():
     """Whether the run is stopping: no command starts any more (`utils.refuse_new_processes`), this thread's owner was
     stopped (`process_owner.stop`), or the batch that started this process is gone."""
-    from . import batch_parent, process_owner, utils
+    from . import batch_parent, process_owner
 
-    if utils._refusing_processes or process_owner.current() in process_owner.STOPPED:
+    if process_owner.REFUSING or process_owner.current() in process_owner.STOPPED:
         return True
     parent = os.environ.get(batch_parent.PARENT_ENV, "").strip()
     return bool(parent) and not batch_parent.alive(parent)
 
 
-def _nap(seconds, sleep):
+def nap(seconds, sleep):
     """Sleeps `seconds` in steps of at most STEP_S; returns False as soon as the run is stopping."""
     left = seconds
     while left > 0:
@@ -132,7 +132,7 @@ def wait_for_commit(need_gb=MIN_FREE_COMMIT_GB, sleep=None, clock=time.monotonic
         if clock() - start >= COMMIT_WAIT_S:
             _LOG.warning("Commit still short after %.0f s (need %.1f GB free); going on.", COMMIT_WAIT_S, need_gb)
             return False
-        if not _nap(POLL_S, sleep):
+        if not nap(POLL_S, sleep):
             return False
     return True
 
@@ -145,7 +145,7 @@ def _commit_free(free, need_gb):
 def _pause(attempt, label, log, sleep):
     """The wait before retry `attempt`: the backoff, then the free commit; returns False when the run is stopping."""
     log(f"[System] {label}: could not start (0xC0000142, commit exhausted); retry {attempt} of {RETRIES} in {BACKOFF_S:.0f} s.")
-    if not _nap(BACKOFF_S, sleep):
+    if not nap(BACKOFF_S, sleep):
         return False
     wait_for_commit(sleep=sleep)
     return not stopping()

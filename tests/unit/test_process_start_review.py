@@ -97,7 +97,7 @@ def test_a_tracked_file_counts_only_its_own_start_failure(monkeypatch):
 
 def _stop_by(monkeypatch, stop):
     if stop == "refusing":
-        monkeypatch.setattr(utils, "_refusing_processes", True)
+        monkeypatch.setattr(process_owner, "REFUSING", True)
     elif stop == "owner":
         monkeypatch.setattr(process_owner, "STOPPED", {process_owner.current()})
     else:
@@ -127,7 +127,7 @@ def test_a_stop_during_the_backoff_ends_the_retries(monkeypatch):
     def sleep(seconds):
         sleeps.append(seconds)
         if len(sleeps) == 3:
-            monkeypatch.setattr(utils, "_refusing_processes", True)
+            monkeypatch.setattr(process_owner, "REFUSING", True)
 
     start, calls = _codes(UNSIGNED, 0)
     assert process_start.retrying(start, "ffmpeg", log=lambda text: None, sleep=sleep) == UNSIGNED
@@ -135,15 +135,15 @@ def test_a_stop_during_the_backoff_ends_the_retries(monkeypatch):
 
 
 def test_a_stop_during_the_commit_wait_ends_the_retries(monkeypatch):
-    monkeypatch.setattr(process_start, "_nap", lambda seconds, sleep: True)
-    monkeypatch.setattr(process_start, "wait_for_commit", lambda sleep: monkeypatch.setattr(utils, "_refusing_processes", True))
+    monkeypatch.setattr(process_start, "nap", lambda seconds, sleep: True)
+    monkeypatch.setattr(process_start, "wait_for_commit", lambda sleep: monkeypatch.setattr(process_owner, "REFUSING", True))
     start, calls = _codes(UNSIGNED, 0)
     assert process_start.retrying(start, "ffmpeg", log=lambda text: None) == UNSIGNED and len(calls) == 1
 
 
 def test_a_nap_that_ends_while_stopping_says_so(monkeypatch):
     monkeypatch.setattr(process_start, "stopping", iter([False, True]).__next__)
-    assert not process_start._nap(0.5, lambda seconds: None)
+    assert not process_start.nap(0.5, lambda seconds: None)
 
 
 def test_a_popen_short_of_commit_is_a_start_failure_and_retried():
