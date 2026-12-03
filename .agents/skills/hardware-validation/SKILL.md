@@ -67,3 +67,13 @@ inference. Physical execution tests are strictly opt-in and skipped unless
 the operator explicitly sets `AI_RESTORE_HARDWARE_TESTS=1`. Add `--execute` to
 `run_hardware_validation.py` only when actual inference and runner report
 validation on physical hardware are intended.
+
+## Long-tape memory test
+
+A 3-4 h tape must restore inside 64 GB (the user, 2026-12-03). The kit in
+`D:\ai_restore_work\long_tape_test` (`build_tapes.py`, `run_long_tape.py`
+and `.cmd`, `run_declip_proof.cmd`) builds 3 h and 4 h tapes and records the
+whole process tree's RAM per stage. It needs an idle machine, fails a run
+over 60 GB and kills the tree over 62 GB. Run `rmdir wt\models` before
+`git worktree remove`, and never robocopy through that junction. Usage and
+the measured peaks: `docs/validation.md`, "Long-tape memory test".
