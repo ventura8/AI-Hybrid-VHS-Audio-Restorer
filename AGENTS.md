@@ -170,7 +170,7 @@ alignment:
   worse on 12): both stay off; the other v2 keys are PENDING (cepstral
   smoothing's set 05 failed on a full disk). The control table ships
   all-zero (its tuning deferred).
-  Long tapes (a 65 min stereo 48 kHz tape, 2026-12-02/03): cathar peaked
+  Long tapes (a 71 min stereo 48 kHz tape, 2026-12-02/03): cathar peaked
   at 50.2 GB in its whole-file SPADE declip, `auto` at 17.35 GB (APL stages
   7.6 GB); 3-4 h (APL about 21-28 GB, cathar about 138-184 GB) is a linear
   extrapolation, not measured. Chunked declip is pending

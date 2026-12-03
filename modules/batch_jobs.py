@@ -50,7 +50,7 @@ NEURAL_BASE_RAM_GB = 7.0
 OTHER_BASE_RAM_GB = 3.0
 RAM_GB_PER_HOUR = 7.2
 # cathar's own peak, `declip --method spade` on a stereo tape: 3.41 GB on SOTI (7.2 min, 28 GB per
-# hour), 11.8 GB on Gaudeamus 2x (28 min, 25 GB per hour), past 26 GB on a 65 min tape (Windows error
+# hour), 11.8 GB on Gaudeamus 2x (28 min, 25 GB per hour), past 26 GB on a 71 min tape (Windows error
 # 1455, over 24 GB per hour), 7.9 GB on a 32 min tape of the 2026-12-02 batch (14.8 GB per hour, the
 # outlier: SPADE's work follows the clipped samples). 28 GB per hour is the steep, measured slope;
 # 16 (the 32 min reading) let about 11 long files start at once on 2026-12-02, at least 5 of which ran

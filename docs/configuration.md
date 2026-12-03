@@ -1332,7 +1332,7 @@ turning the curves on changes no sample. `two_pass_model_switch` is the
 switch that selects the region switch (its renders, padding and stage-cache
 key); `two_pass_model_candidates` only lists the extra models it may offer.
 
-**Long tapes and memory** (measured 2026-12-02/03 on a 65 min, 1.09 h,
+**Long tapes and memory** (measured 2026-12-02/03 on a 71 min, 1.18 h,
 stereo 48 kHz tape, `D:/ai_restore_work/v151_longtape`, `mem_cathar.csv`
 and `mem_auto.csv`): cathar peaked at 50.2 GB, in its whole-file SPADE
 declip (two per-channel processes); `auto` peaked at 17.35 GB, its APL
@@ -1768,7 +1768,7 @@ listening session decides otherwise:
   without being flagged; `detected` also saves the stage's runtime (5.29 s
   on an 8 s fixture). `cathar_enable_declip` false runs no declip in either
   mode.
-- `cathar_declip_chunked` (false until the 65 min proof) and
+- `cathar_declip_chunked` (false until the 71 min proof) and
   `cathar_declip_chunk_minutes` (5): cathar's SPADE declip is single-threaded
   (about 0.4x realtime on a clipped tape, 7.9 GB on a 32 min tape). It already
   ran each channel in its own process; with the switch on each channel is also
@@ -1795,7 +1795,7 @@ listening session decides otherwise:
   switch stays off until it shows no differing sample. Mono tapes chunk too.
   Each part's RAM is 0.3 GB plus 14 GB per channel-hour
   (`batch_jobs.CATHAR_RAM_GB_PER_HOUR`, 28 GB per hour of stereo tape, the steep
-  slope measured: SOTI 28, Gaudeamus 2x 25, a 65 min tape past 26 GB). The scan
+  slope measured: SOTI 28, Gaudeamus 2x 25, a 71 min tape past 26 GB). The scan
   for cuts, the split and the merge stream 2^20 frames at a time. When the
   switch is off and the whole-file declip's estimate exceeds the machine's RAM
   (about 2.2 h of stereo tape on 64 GB), the stage logs a WARNING and takes the
@@ -3745,7 +3745,7 @@ cathar is `cathar` and `cathar_vhs`; FFmpeg is `vhs_native`, `ffmpeg_native`,
 included; `auto` takes the larger of its neural need and cathar's, since it
 may route a tape to cathar. cathar's figure is its SPADE declip's steep
 measured slope: 3.41 GB on SOTI (7.2 min, 28 GB per hour), 11.8 GB on
-Gaudeamus 2x (28 min, 25), past 26 GB on a 65 min tape (Windows error 1455);
+Gaudeamus 2x (28 min, 25), past 26 GB on a 71 min tape (Windows error 1455);
 7.9 GB on a 32 min tape (2026-12-02, 14.8) was the outlier, SPADE's work
 following the clipped samples. Under the shared 7.2 GB per hour about
 11 long cathar files started at once on 61.6 GB and at least 5 ran out of
@@ -3753,14 +3753,14 @@ memory in declick. The declip runs each channel of a stereo file in its own
 process at once and merges them, sample-identical to the whole-file declip.
 The GPU count keeps 1.5 GB for the desktop.
 
-After the declip the long-tape RAM test (`v151_longtape`, 65 min)
+After the declip the long-tape RAM test (`v151_longtape`, 71 min)
 peaked in the sync and the ear judge; three of those peaks are now smaller,
 each byte for byte the output it replaced (`tests/unit/test_stream_shift.py`,
 synthetic audio, every lag, channel count and source subtype):
 
 - The shift sync (`modules/stream_shift.py`) writes the processed track in
   blocks of 2^20 frames instead of reading it whole as float64 and rolling a
-  copy: about 5 GB per hour of stereo tape at 44.1 kHz (5.65 GB on 65 min)
+  copy: about 5 GB per hour of stereo tape at 44.1 kHz (5.65 GB on 71 min)
   becomes about 50 MB whatever the length. Each write but the last starts
   at a multiple of the block, so libsndfile's PEAK chunk is the one the
   single write produced; the only bytes two writes ever differ in are the

@@ -33,7 +33,7 @@ WORK_DIR_MARKER = ".temp_work_"
 # How the allocators say it: numpy ("Unable to allocate"), torch on the CPU ("DefaultCPUAllocator:
 # not enough memory") and on CUDA ("CUDA out of memory"), Rust's cathar ("memory allocation of N
 # bytes failed"), the CUDA runtime's error name, and Windows' error 1455 ("The paging file is too small",
-# the whole-file declip of a 65 min tape past 26 GB).
+# the whole-file declip of a 71 min tape past 26 GB).
 _MARKERS = (
     "paging file is too small",
     "out of memory",

@@ -1354,7 +1354,7 @@ audio alignment, or FFmpeg multiplexing.
   30-31 s changed 10-89 samples 20-25 s away). A cut on that grid with no sample
   at or above the threshold (absolute, 0.95) within 1 s gives the whole file's
   samples back; a grid cut 0.01 s from clipping changed 12.
-  `cathar_declip_chunked` (off until the 65 min proof below) cuts each channel
+  `cathar_declip_chunked` (off until the 71 min proof below) cuts each channel
   near every `cathar_declip_chunk_minutes` (5) at such a point, or not at all
   where none lies within 60 s (`modules/cathar_declip_chunks.py`), and runs
   every (channel, chunk) part at once, one per physical core, within the free
@@ -1387,7 +1387,7 @@ audio alignment, or FFmpeg multiplexing.
   only while its RAM need (measured 2026-11-29: 7 GB + 7.2 GB per hour of tape
   per neural job, 3.7 GB of GPU memory) fits under the RAM less a tenth. cathar
   takes 3 GB + 28 GB per hour (its declip's steep measured slope: SOTI 28,
-  Gaudeamus 2x 25, a 65 min tape past 26 GB), `auto` the larger of the neural
+  Gaudeamus 2x 25, a 71 min tape past 26 GB), `auto` the larger of the neural
   and cathar models since it may route to cathar: on 2026-12-02 the shared 7.2
   GB per hour let about 11 long cathar files start at once on 61.6 GB, and at
   least 5 ran out of memory in declick ("memory allocation of 240-338 MB
@@ -1677,7 +1677,7 @@ captures; the candidates enter only where the ear confirms them per region.
   12). Both stay off; the other v2 keys are PENDING, cepstral smoothing
   among them (set 05 failed on a full disk, 0 scored)
   (`docs/configuration.md`, "Two-pass v2 status").
-- On a 65 min stereo 48 kHz tape (2026-12-02/03,
+- On a 71 min stereo 48 kHz tape (2026-12-02/03,
   `D:/ai_restore_work/v151_longtape`, `mem_*.csv`) cathar peaked at 50.2 GB
   in its whole-file SPADE declip (two per-channel processes), `auto` at
   17.35 GB, its APL stages at 7.6 GB. The 3-4 h figures (APL about 21-28 GB,
