@@ -1390,7 +1390,7 @@ bytes. The ear's confirmation campaign
 | `two_pass_wow_correct` | not screened (no Tata scene): off |
 | `suppress_cepstral_smoothing` | PENDING (set 05 failed: disk full) |
 | `suppress_omlsa_gain` | PENDING |
-| `suppress_masking_floor` | tripped (7 material IA trips): off |
+| `suppress_masking_floor` | tripped (7 of 18 Tata clips): off |
 | `two_pass_tracked_print` | PENDING |
 | `two_pass_control_curves` | deferred: the table is all-zero |
 | `two_pass_region_select` | PENDING |
@@ -1398,8 +1398,17 @@ bytes. The ear's confirmation campaign
 | `two_pass_model_candidates` | PENDING |
 | `two_pass_gate_whole_file_check` | PENDING |
 
-The masking floor tripped 7 material IA guards and read the hiss worse on 12
-clips. The control curves are deferred: `two_pass_control_table` ships with
+The masking floor (set 04, `none_feat-suppress_masking_floor-2c389f69`,
+2026-12-03) tripped material guards on 7 of the 18 Tata clips: the pause
+hiss tail (`dsp.hiss_pause_excess_db`) on six (000 13.89 to 16.00 dB, 002
+9.73 to 11.31, 003 20.72 to 23.68, 004 15.53 to 19.57, Campanie 20.61 to
+22.66, SOTI 5.83 to 8.15) and the hiss under the programme on Vaccin (5.98
+to 6.95). 12 clips tripped any guard (the pause modulation
+`dsp.gap_mod_dist_db` on five, the pump `dsp.hiss_pump_db` on four, up to
+-1.70 to 4.24 dB on Sabina 19.10.1996). The hiss read worse on 7 clips and
+better on 3; its groups won 3 of 87 (650 s, two cathar, one APL), the rest
+kept the incumbent. Per the ear it stays off. The control curves are
+deferred: `two_pass_control_table` ships with
 every offset 0 and `scripts/tune_control_curves.py` has not filled it, so
 turning the curves on changes no sample. `two_pass_model_switch` is the
 switch that selects the region switch (its renders, padding and stage-cache
