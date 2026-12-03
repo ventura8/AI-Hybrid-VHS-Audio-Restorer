@@ -79,3 +79,35 @@ def test_span_events_split_on_family_and_gaps_and_hum_must_persist():
     hum_events = defect_spans.span_events(readings, "hum")
     assert fields(hum_events, "start", "end", "severity", "mains_hz") == [(0, 20, 12.0, 50.0), (20, 40, 9.0, 60.0)]
     assert fields(defect_spans.span_events(readings, "whistle"), "start", "end") == [(0, 40), (50, 70)]
+
+
+def _swept_line(level, hiss=0.003, wow_percent=2.0, seconds=4.0):
+    """A 15625 Hz line swept by a 0.5 Hz wow of `wow_percent` peak over white `hiss`, plus a loud 1 kHz programme."""
+    t = np.arange(int(seconds * RATE)) / RATE
+    hz = 15625.0 * (1.0 + wow_percent / 100.0 * np.sin(2.0 * np.pi * 0.5 * t))
+    tone = level * np.sin(2.0 * np.pi * np.cumsum(hz) / RATE)
+    floor = hiss * np.random.default_rng(7).standard_normal(len(t))
+    return tone + floor + 0.3 * np.sin(2.0 * np.pi * 1000.0 * t)
+
+
+def test_a_drifting_line_gates_wow_past_a_smeared_whistle():
+    """A 1.4 % RMS wow smears the whistle's Welch peak under its present line; the tracked whine still reads it."""
+    span = _swept_line(0.01)
+    assert defect_spans.whistle_reading(span, RATE)[0] < defect_spans.WHISTLE_PRESENT_DB
+    assert defect_spans.tracked_whistle_db(span, RATE) >= defect_spans.WOW_TRACKED_PRESENT_DB
+    readings = defect_spans.span_readings(span, RATE, 0)
+    assert readings["wow"][0] >= defect_spans.WOW_MIN_CENTS
+    assert readings["whistle"] == defect_spans.whistle_reading(span, RATE)
+
+
+def test_the_tracked_whine_reads_no_noise_and_no_empty_band():
+    """Hiss alone stays under the present line, and a band under the floor reads 0."""
+    assert defect_spans.tracked_whistle_db(_swept_line(0.0), RATE) < defect_spans.WOW_TRACKED_PRESENT_DB
+    assert defect_spans.tracked_whistle_db(_swept_line(0.0, hiss=1e-6), RATE) == 0.0
+    assert defect_spans.span_readings(_swept_line(0.0), RATE, 0)["wow"] == (0.0, 0.0)
+
+
+def test_the_tracked_whine_needs_a_long_span_and_a_fast_rate():
+    """Too short a span, or a rate whose Nyquist sits under the band and its neighbourhood, reads 0."""
+    assert defect_spans.tracked_whistle_db(np.zeros(1000), RATE) == 0.0
+    assert defect_spans.tracked_whistle_db(np.zeros(4 * RATE), 32000) == 0.0
