@@ -129,20 +129,27 @@ def untracked_code(repo):
     return [f"untracked {line}" for line in out.splitlines() if line.endswith(".py")]
 
 
-def nothing_scored(path, expected, scored, log=print):
+def nothing_scored(path, expected, scored, log=print, stale=()):
     """Whether a step scored 0 of its `expected` inputs (a render or scorer that could not start, 2026-12-02): its file
-    `path` is then removed, never written, so the step stays incomplete and a resumed run redoes it."""
+    `path` and the files derived from it (`stale`: its confirm_trips table, its reference scores) are then removed,
+    never written, so the step stays incomplete and a resumed run redoes it.
+
+    A partial count (some but not all scored) is not a resume trigger: a missing score does not say why it is
+    missing (a render that could not start, or one that failed for its input), so the step's summary records
+    `scored` of `expected` and the report shows the gap.
+    """
     if scored or not expected:
         return False
-    Path(path).unlink(missing_ok=True)
+    for stale_path in (path, *stale):
+        Path(stale_path).unlink(missing_ok=True)
     log(f"{Path(path).stem}: 0 of {expected} scored; left incomplete for the resume")
     return True
 
 
-def write_summary(path, expected, scored):
+def write_summary(path, expected, scored, stale=()):
     """A set's `{"expected", "scored"}` count, written fresh with the completion marker the report requires; returns
-    whether it was written (not when 0 of `expected` were scored, `nothing_scored`)."""
-    if nothing_scored(path, expected, scored, log=lambda text: None):
+    whether it was written (not when 0 of `expected` were scored, `nothing_scored`, which also removes `stale`)."""
+    if nothing_scored(path, expected, scored, log=lambda text: None, stale=stale):
         return False
     path.write_text(json.dumps({"expected": expected, "scored": scored, "complete": STEP_COMPLETE}), encoding="utf-8")
     return True

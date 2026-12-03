@@ -24,9 +24,9 @@ def main(argv):
         print(USAGE, file=sys.stderr)
         return 2
     os.environ.pop("AI_RESTORE_EVENT_LOG", None)
-    from . import batch_parent, two_pass, two_pass_presets
+    from . import batch_parent, two_pass, two_pass_presets, utils
 
-    batch_parent.start_watchdog()
+    batch_parent.start_watchdog(utils.stop_for_lost_parent)
     source, out_dir, engine, strategy_path, duration = argv
     strategy = two_pass_presets.load_strategy(strategy_path)
     wav = two_pass.render(Path(source), Path(out_dir), engine, strategy, _duration(duration))

@@ -42,7 +42,8 @@ def step_holdout(ctx, out, presets, args):
         return driver.validate(ctx, root / "src" / f"{name}.mkv", base, new, report, out / "cache_holdout")
 
     reports = [r for r in pool(score, names) if r]
-    if driver.write_verdict(ctx, reports, len(names), out / "heldout_verdict.json") is None:
+    summary, trips = out / "heldout_summary.json", out / "heldout_confirm_trips.txt"
+    if driver.write_verdict(ctx, reports, len(names), out / "heldout_verdict.json", stale=(summary, trips)) is None:
         return
-    write_summary(out / "heldout_summary.json", len(names), len(reports))
-    driver.confirm_trips(ctx, scores, out / "heldout_confirm_trips.txt")
+    write_summary(summary, len(names), len(reports))
+    driver.confirm_trips(ctx, scores, trips)

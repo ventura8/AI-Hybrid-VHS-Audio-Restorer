@@ -7,7 +7,7 @@ import restore_audio_hybrid as app
 
 
 def test_run_restoration_returns_the_dependency_failure(monkeypatch):
-    monkeypatch.setattr(app.batch_parent, "start_watchdog", lambda: None)
+    monkeypatch.setattr(app.batch_parent, "start_watchdog", lambda stop: None)
     monkeypatch.setattr(app, "select_ear_listener", lambda: None)
     monkeypatch.setattr(app, "run_init_sequence", lambda: ("cpu", "gpu"))
     monkeypatch.setattr(app, "_dependency_failure", lambda: app.EXIT_NOTHING_RAN)

@@ -65,7 +65,7 @@ def test_preset_render_entry_point(tmp_path, monkeypatch):
         return out
 
     monkeypatch.setattr(two_pass, "render", fake_render)
-    monkeypatch.setattr(batch_parent, "start_watchdog", lambda: calls.update(watched=True))
+    monkeypatch.setattr(batch_parent, "start_watchdog", lambda stop: calls.update(watched=True))
     monkeypatch.setenv("AI_RESTORE_EVENT_LOG", str(tmp_path))
     assert preset_render.main([str(tmp_path / "s.wav"), str(tmp_path), "cathar", str(strategy), "3.5"]) == 0
     assert calls["args"][2:] == ("cathar", {"mode": "cathar"}, 3.5) and calls["watched"]
@@ -80,7 +80,7 @@ def test_preset_render_without_a_duration(tmp_path, monkeypatch):
     presets.dump_strategy({}, strategy)
     seen = []
     monkeypatch.setattr(two_pass, "render", lambda s, folder, e, st, duration: seen.append(duration) or (folder / "s.wav"))
-    monkeypatch.setattr(batch_parent, "start_watchdog", lambda: None)
+    monkeypatch.setattr(batch_parent, "start_watchdog", lambda stop: None)
     assert preset_render.main([str(tmp_path / "s.wav"), str(tmp_path), "cathar", str(strategy), ""]) == 0
     assert seen == [None]
 

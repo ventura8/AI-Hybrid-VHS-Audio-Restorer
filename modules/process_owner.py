@@ -16,6 +16,9 @@ _OWNER = contextvars.ContextVar("process_owner", default=None)
 LAUNCH_LOCK = threading.Lock()
 # The owners whose commands no longer start.
 STOPPED = set()
+# Set, under LAUNCH_LOCK, once the whole run is stopping (`utils.refuse_new_processes`): no command starts from then on. It lives here,
+# not in `utils`, so `process_start.stopping` reads it without importing `utils`, which imports `process_start`.
+REFUSING = False
 
 
 def current():

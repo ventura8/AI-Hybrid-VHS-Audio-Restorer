@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Set
 
-from modules import log_context, oom_report, process_owner, process_start, process_watchdog, run_status
+from modules import batch_parent, log_context, oom_report, process_owner, process_start, process_watchdog, run_status
 
 try:
     import soundfile as sf
@@ -224,10 +224,9 @@ if _venv_scripts_missing:
 
 # === SUBPROCESS MANAGEMENT ===
 _active_processes: Set[subprocess.Popen] = set()
-# Set once the run is stopping (`refuse_new_processes`): no command starts from then on. The flag is set,
-# and every command started and registered, under `_launch_lock`, so once `refuse_new_processes` returns
+# Once the run is stopping (`refuse_new_processes`, `process_owner.REFUSING`) no command starts. The flag is set,
+# and every command started and registered, under the launch lock, so once `refuse_new_processes` returns
 # each running command is in `_active_processes`, where the cleanup's snapshot finds it.
-_refusing_processes = False
 _launch_lock = process_owner.LAUNCH_LOCK
 
 
@@ -237,9 +236,19 @@ class RunStoppingError(RuntimeError):
 
 def refuse_new_processes():
     """From now on this run starts no command; a launch under way finishes registering first."""
-    global _refusing_processes
     with _launch_lock:
-        _refusing_processes = True
+        process_owner.REFUSING = True
+
+
+def stop_for_lost_parent():
+    """A batch child whose parent is gone (`batch_parent.start_watchdog`): refuses new subprocesses, stops the running
+    ones and exits; neither the log nor the cleanup can keep it alive."""
+    with contextlib.suppress(Exception):
+        log_msg("[System] The batch that started this file has stopped; stopping too.", is_error=True)
+    with contextlib.suppress(Exception):
+        refuse_new_processes()
+        cleanup_subprocesses()
+    os._exit(batch_parent.EXIT_PARENT_GONE)
 
 
 def _start_process(cmd, **kwargs):
@@ -248,7 +257,7 @@ def _start_process(cmd, **kwargs):
     # so its abort refuses and kills every command of the render (`two_pass_concurrency.Worker.abort`).
     owner = process_owner.current()
     with _launch_lock:
-        if _refusing_processes or owner in process_owner.STOPPED:
+        if process_owner.REFUSING or owner in process_owner.STOPPED:
             raise RunStoppingError(f"The run is stopping; {cmd[0]} was not started.")
         process = subprocess.Popen(cmd, **kwargs)
         process.started_by = owner
@@ -843,7 +852,8 @@ def _clear_cuda_retry_state():
 
 def attempt_run_with_retry(command_builder_func, initial_batch_size, description=DEFAULT_PROGRESS_DESCRIPTION, total_duration=None):
     """
-    Retries a command with reduced GPU batch sizes on OOM.
+    Retries a command with reduced GPU batch sizes on OOM; a start failure that outlasted
+    `process_start.retrying` is raised at once.
     command_builder_func: Accepts 'batch_size' (int), returns [cmd, args...].
     """
     current_batch_size = initial_batch_size
@@ -856,7 +866,7 @@ def attempt_run_with_retry(command_builder_func, initial_batch_size, description
             return True  # Success
 
         except subprocess.CalledProcessError as e:
-            if current_batch_size > 1:
+            if current_batch_size > 1 and not process_start.is_start_failure(e):
                 log_msg("    [Warning] GPU failed. Retrying with reduced batch...", is_error=True)
                 _clear_cuda_retry_state()
                 current_batch_size = max(1, current_batch_size // 2)
@@ -879,8 +889,9 @@ def _replace_with_valid_audio(temp_path, final_path):
 
 
 def _retry_with_fewer_threads(error, threads):
-    """Whether a failed CPU run is worth another try on fewer threads; a deterministic failure (ffmpeg_failures) is not."""
-    if threads <= 1:
+    """Whether a failed CPU run is worth another try on fewer threads; a deterministic failure (ffmpeg_failures) is not,
+    nor a start failure that already outlasted `process_start.retrying` (fewer threads would only wait it out again)."""
+    if threads <= 1 or process_start.is_start_failure(error):
         return False
     if is_deterministic_failure(error):
         log_msg("    [Error] The command failed for a reason fewer threads cannot change; not retrying.", is_error=True)

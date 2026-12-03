@@ -148,7 +148,8 @@ def reraise_unrecoverable(exc, inputs=()):
 
 
 def _must_fail(exc, inputs):
-    """Whether `exc` fails the file: see `reraise_unrecoverable`. A start failure is noted for the exit status."""
+    """Whether `exc` fails the file: see `reraise_unrecoverable`. A start failure is noted for the current file
+    (`process_start.note`), which the exit status counts once the file has failed."""
     if process_start.is_start_failure(exc):
         process_start.note()
         return True
