@@ -49,7 +49,8 @@ RV2_TIE_DB = 0.01
 TRIP_SETS = (("local", "local_confirm_trips.txt"), ("IA", "ia_confirm_trips.txt"), ("held-out", "heldout_confirm_trips.txt"))
 SUMMARY = re.compile(r"^(\S+)\s+(\S+)\s+trips\s+(\d+) material\s+(\d+) /\s*(\d+)")
 CLIP = re.compile(r"^  (\S.*?)\s{2,}(.*)$")
-GROUP = re.compile(r"\[Two-pass\] Group \d+ \(\d+ scene\(s\), (\d+) s\): (\S+)")
+GROUP = re.compile(r"\[Two-pass\] Group (\d+) \(\d+ scene\(s\), (\d+) s\): (\S+)")
+GATE_NUMBER = re.compile(r"\[G(\d+)(?: [^\]]*)?\] \[Two-pass\] Incumbent gate:")
 ESC = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
@@ -116,16 +117,32 @@ def read_gates(run_dir):
 
 
 def _gates_in(text):
-    gates, pending = [], ()
+    """Pair each gate with its group's summary line. A tape logs every group's gate (`[Gk]`) before all of its
+    `Group k` lines, so a numbered gate waits for the group of its own number; an unnumbered one (a v1.5.0 log)
+    waits in order for the next group line without a numbered gate."""
+    gates, numbered, unnumbered = [], {}, []
     for line in ESC.sub("", text).splitlines():
         gate, group = GATE.search(line), GROUP.search(line)
         if gate:
-            pending = (gate.group(1), _entries(gate.group(2)))
-        elif group and pending:
-            choice, entries = pending
-            gates.append((choice, int(group.group(1)), entries))
-            pending = ()
+            _queue(gate, GATE_NUMBER.search(line), numbered, unnumbered)
+        elif group:
+            _pair(group, numbered, unnumbered, gates)
     return gates
+
+
+def _queue(gate, number, numbered, unnumbered):
+    pending = (gate.group(1), _entries(gate.group(2)))
+    if number:
+        numbered[int(number.group(1))] = pending
+    else:
+        unnumbered.append(pending)
+
+
+def _pair(group, numbered, unnumbered, gates):
+    index = int(group.group(1))
+    pending = numbered.pop(index, None) or (unnumbered.pop(0) if unnumbered else None)
+    if pending:
+        gates.append((pending[0], int(group.group(2)), pending[1]))
 
 
 def _entries(text):
