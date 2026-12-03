@@ -786,7 +786,11 @@ file's own timeline, in seconds (`two_pass.group_events`). The list rides in
 the group's strategy as `repair_events`. APL's physical repair
 (`modules/physical_repair.py`) then runs the stage of each kind the file-level
 plan did not already run, on the whole file, and keeps its output only inside
-the events' ranges, with a 5 ms raised-cosine crossfade at each edge. A click
+the events' ranges, with a 5 ms raised-cosine crossfade at each edge. The
+stage stays whole-file (neither decrackle nor inpaint is shown local on every
+tape), but the splice streams block by block and reads only the ranges from
+the stage's output (`physical_repair.splice_files`, the bytes the whole-file
+splice wrote). A click
 burst runs decrackle there even when the file reads click-free, and a dropout
 is inpainted there only. cathar is left as it is: its CLI runs every stage on
 the whole file, and its own declick, decrackle and inpaint already find the

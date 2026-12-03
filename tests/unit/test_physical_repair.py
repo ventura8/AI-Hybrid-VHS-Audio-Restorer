@@ -268,3 +268,46 @@ def test_an_event_stage_the_plan_ran_is_not_run_again(quiet_wav, tmp_path):
     assert physical_repair.repair_events(quiet_wav, tmp_path, None) == quiet_wav
     with patch("modules.cathar._cathar_decrackle_step", side_effect=RuntimeError("boom")):
         assert physical_repair.repair_events(quiet_wav, tmp_path, strategy) == Path(quiet_wav)
+
+
+def _old_confined_splice(base_wav, repaired_wav, ranges, target):
+    """The splice as `_confined` wrote it before streaming: both files whole in memory."""
+    base, rate = sf.read(str(base_wav), dtype="float32", always_2d=True)
+    repaired, _ = sf.read(str(repaired_wav), dtype="float32", always_2d=True)
+    sf.write(str(target), physical_repair.splice_ranges(base, repaired, ranges, rate), rate, subtype="FLOAT")
+    return target
+
+
+SPLICE_CASES = [
+    (2, 8000, 8000, [(0.5, 0.6), (0.55, 0.7), (0.0, 0.01), (0.99, 1.0)], 777),
+    (1, 8001, 7990, [(0.2, 0.2004), (0.9, 1.2)], 100),
+    (2, 44100, 44100, [(0.25, 0.5)], 1 << 20),
+    (2, 3000, 3000, [(0.1, 0.11), (0.3, 0.2)], 1),
+]
+
+
+@pytest.mark.parametrize("channels, base_frames, repaired_frames, ranges, block", SPLICE_CASES)
+def test_the_streamed_splice_writes_the_whole_file_splice_bytes(
+    tmp_path, monkeypatch, channels, base_frames, repaired_frames, ranges, block
+):
+    monkeypatch.setattr(physical_repair.wav_blocks, "BLOCK", block)
+    rng = np.random.default_rng(base_frames)
+    base_wav, repaired_wav = tmp_path / "base.wav", tmp_path / "rep.wav"
+    sf.write(str(base_wav), rng.uniform(-1, 1, (base_frames, channels)).astype(np.float32), 8000, subtype="FLOAT")
+    sf.write(str(repaired_wav), rng.uniform(-1, 1, (repaired_frames, channels)).astype(np.float32), 8000, subtype="FLOAT")
+    expected = _old_confined_splice(base_wav, repaired_wav, ranges, tmp_path / "old.wav")
+    produced = physical_repair.splice_files(base_wav, repaired_wav, ranges, tmp_path / "new.wav")
+    assert produced.read_bytes() == expected.read_bytes()
+
+
+@pytest.mark.parametrize("rate, channels", [(16000, 2), (8000, 1)])
+def test_the_streamed_splice_refuses_another_rate_or_channel_count(tmp_path, rate, channels):
+    sf.write(str(tmp_path / "base.wav"), np.zeros((100, 2), dtype=np.float32), 8000, subtype="FLOAT")
+    sf.write(str(tmp_path / "rep.wav"), np.zeros((100, channels), dtype=np.float32), rate, subtype="FLOAT")
+    with pytest.raises(ValueError, match="rate and channel count"):
+        physical_repair.splice_files(tmp_path / "base.wav", tmp_path / "rep.wav", [(0.0, 0.001)], tmp_path / "out.wav")
+
+
+def test_splice_ranges_refuses_another_channel_layout():
+    with pytest.raises(ValueError, match="channel layouts differ"):
+        physical_repair.splice_ranges(np.zeros((10, 2)), np.zeros((10, 1)), [(0.0, 0.001)], 8000)
