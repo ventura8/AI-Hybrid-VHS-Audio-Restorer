@@ -174,7 +174,7 @@ def processes_per_file():
 
 def file_ram_gb(mode, seconds):
     """The host memory one file of `seconds` needs in `mode`, with the margin; a preset child's need again when presets
-    run (a neural child takes about 7 GB plus 7.2 GB per hour, as the parent does). cathar takes 3 GB plus 16 GB per
+    run (a neural child takes about 7 GB plus 7.2 GB per hour, as the parent does). cathar takes 3 GB plus 28 GB per
     hour (its declip), and `auto`, which may route there, the larger of its two models; two-pass's concurrent cathar
     render adds its own need (`concurrent_render_ram_gb`)."""
     hours = max(seconds or 0.0, 0.0) / 3600

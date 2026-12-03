@@ -1291,8 +1291,9 @@ cathar's per-channel declip pool included, carries the worker's owner
 (`modules/process_owner.py`), so the kill finds both SPADE processes. A failed
 render nobody took is logged, or raised when unrecoverable (`memory_guard`).
 The batch also counts it (`batch_jobs.concurrent_render_ram_gb`: 1 GB plus
-14.8 GB per hour of tape, from cathar's declip at about 7.9 GB on a 32 min
-tape) in `auto` and `cathar`. Speed only: a mocked three-group auto run gives
+28 GB per hour of tape, the measured whole-file declip slope in
+`CATHAR_RAM_GB_PER_HOUR`) in `auto` and `cathar`. Speed only: a mocked
+three-group auto run gives
 the same group renders, gate and stitch serially and concurrently
 (`tests/unit/test_two_pass_concurrency.py`), and on 2026-12-02 the auto
 restore of `016_Inregistrari_Sabina_31.12.1996_` (207 s, six groups, the ear

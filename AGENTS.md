@@ -80,7 +80,7 @@ alignment:
   hardware") sizes the parallel files to the machine's totals, never its free
   memory, and starts each file only while its RAM need, which grows with the
   tape's length, fits (`modules/batch_jobs.py`; cathar, and `auto` which may
-  route there, at 16 GB per hour for its declip). Just before its child
+  route there, at 28 GB per hour for its declip). Just before its child
   starts, each batch file also waits until the system's free memory, both the
   physical RAM available and the commit headroom, holds its need plus 1 GB,
   re-checking every 5 s and logging the wait once; with no other file
