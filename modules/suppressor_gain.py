@@ -157,7 +157,7 @@ class CepstralSmoother:
 
     def smooth(self, speech_power):
         """The smoothed speech power for one frame's ML estimate (positive, per bin)."""
-        cepstrum = np.fft.irfft(np.log(speech_power), n=self.size)[: len(self.betas)]
+        cepstrum = np.fft.irfft(np.log(np.maximum(speech_power, EPS)), n=self.size)[: len(self.betas)]
         if self.state is None:
             self.state = cepstrum
         else:

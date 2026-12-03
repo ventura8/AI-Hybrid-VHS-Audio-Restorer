@@ -71,6 +71,7 @@ def test_parallel_dtw_logic():
                     MagicMock(savgol_filter=MagicMock(side_effect=lambda arr, *_args, **_kwargs: arr)),
                 ),
                 patch("modules.sync._save_audio_atomic", return_value=True),
+                patch("modules.sync.stream_shift.shift_file", return_value=True),
                 patch("modules.sync.sf.read", return_value=(np.zeros((N * 100, 2)), 44100)),
                 patch("modules.sync.sf.write"),
             ):
@@ -146,6 +147,7 @@ def test_align_stems_dtw_dispatches_gpu():
             patch("modules.sync.librosa") as mock_librosa,
             patch.object(modules.sync, "fastdtw", MagicMock()),
             patch("modules.sync.sf.read", return_value=(np.zeros((1000, 2)), 44100)),
+            patch("modules.sync.stream_shift.shift_file", return_value=True),
             patch("modules.sync.sf.write"),
         ):
             # Setup librosa to return dummy features

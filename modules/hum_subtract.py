@@ -199,8 +199,12 @@ def tracked_phase(f0, offsets, starts, frame, length, sample_rate):
 
 
 def estimate_hum(signal, sample_rate, nominal=None):
-    """The hum in a mono signal, tracked and fitted; None when no mains family stands out."""
+    """The hum in a mono signal, tracked and fitted; None when no mains family stands out, or when the signal is
+    shorter than one fit frame (`FRAME_S`): a span that short holds too few mains periods to fit, and one sample made
+    the spectrum's peak search index past its single bin."""
     signal = np.asarray(signal, dtype=np.float64)
+    if len(signal) < round(FRAME_S * sample_rate):
+        return None
     planned = plan(signal, sample_rate, nominal)
     return None if planned is None else fit_hum(signal, sample_rate, *planned)
 

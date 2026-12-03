@@ -287,7 +287,8 @@ def _execute_parallel_dtw(chunks):
 
 
 def _copy_unaligned_audio(processed_wav, output_wav, progress_label):
-    stream_shift.shift_file(processed_wav, output_wav, 0)
+    if not stream_shift.shift_file(processed_wav, output_wav, 0):
+        raise RuntimeError(f"Alignment Failed: Could not save unaligned audio to {output_wav}")
     draw_progress_bar(100, progress_label)
     sys.stdout.write("\n")
     return output_wav
