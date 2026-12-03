@@ -3428,6 +3428,19 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
 - A screen that scored 0 of N clips was once read as a tie, and its key
   kept off on no evidence. `collect.py` now gives a verdict only when
   `scored == of`; anything less is PENDING.
+- The screen rule is strict (the user, 2026-12-03). A screen trips on any
+  guard that moves worse than its `max_move`, bound or not
+  (`local_verdict.json`'s `rows[*].trips`), as v1.5.0's incumbent gate does
+  since 03a8ff38: `confirm_trips`' material count trips a bounded guard
+  only past its bound and let screen 01 through on 0 material trips. Group
+  wins count only beyond the no-switch baseline's: screens 01 and 04 won
+  the same three groups (004 G6 cathar 118 s, 007 G3 cathar 502 s, 014 G4
+  `auto_pure_linear` 30 s), so the engine alternates win them, not the
+  switch. With no full no-switch Tata run, `collect.py` holds those three
+  as `BASELINE_WINS`, keyed (engine, seconds) as `read_gates` reports
+  them. Rescored that way, 01 trips (1 strict) and 04 trips (7 material,
+  18 strict). `collect.py` refuses to screen on a gate parser without
+  `GATE_NUMBER` (before fix/gate-parser it read 14 of 87 gates).
 - Each Tata screen writes 7-20 GB. Keep more than 20 GB free on the work
   drive: below that the stage cache stops storing and renders fail with
   `WinError 112` (set 05 lost 16 of 18 renders that way).
