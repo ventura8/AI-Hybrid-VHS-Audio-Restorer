@@ -870,8 +870,9 @@ the events' own samples and channels are spliced back, each event widened
 by `cathar_azimuth_max_ms` either side while `cathar_enable_azimuth` is on:
 cathar's own GCC-PHAT azimuth step, ahead of every one of these stages, can
 shift a channel that far, by an amount and on a side the map does not know
-(2026-12-03). A stage with no event of its kind does not run. Without a map every stage keeps today's whole-file
-command and its bytes (`tests/unit/test_cathar_spans.py`).
+(2026-12-03). A stage with no event of its kind does not run. Without a map
+every stage keeps today's whole-file command and its
+bytes (`tests/unit/test_cathar_spans.py`).
 
 **cathar's repair ahead of APL** (`two_pass_cathar_repair_for_apl`, off
 until the ear confirms it, so every output keeps its bytes;
@@ -881,8 +882,11 @@ crackle, clip, dropout and hum events under its own strategy key
 `auto_pure_linear`, before the defect-map repairs, the surgical notch and the
 gated physical repair, cathar's `declick`, `decrackle`, `inpaint`, `declip`
 and `dehum` run on those events only through the span machinery above
-(`dehum` on 1 s chunks around each hum event, not measured against a
-whole-file run). Each keeps its `cathar_enable_*` switch; `declip` stays on
+(`dehum` runs on the whole file and only the hum events' samples are
+spliced back: on chunks with 1-8 s either side it differed from the
+whole-file run inside the event by -45 to -54 dBFS, synthetic drifting hum
+and a real 50 Hz IA clip, as its adaptive tracker reads the whole
+recording). Each keeps its `cathar_enable_*` switch; `declip` stays on
 the clip events whatever `cathar_declip_mode` says. cathar's noise-print
 denoise, de-esser, SBR and expander never run here; APL's neural stage,
 suppressors and polish follow unchanged. Nothing is repaired twice: APL's

@@ -1521,7 +1521,9 @@ Known gaps:
   `modules/cathar_repair_apl.py`): the group's click, crackle, clip, dropout
   and hum events (`strategy["cathar_repair_map"]`, its own key so no other
   repair reads them) repaired by cathar's declick, decrackle, inpaint,
-  declip (always event-confined) and dehum through `cathar_spans`, before
+  declip (always event-confined) and dehum through `cathar_spans` (dehum
+  run on the whole file, its events spliced: chunks of 1-8 s context read
+  -45 to -54 dBFS off the whole-file run, 2026-12-03), before
   APL's defect repairs and notch. APL's event repair skips those events
   (`unrepaired`), its whole-file physical repair gets cathar's samples put
   back on them with azimuth run after the splice (`protect`), and the hum

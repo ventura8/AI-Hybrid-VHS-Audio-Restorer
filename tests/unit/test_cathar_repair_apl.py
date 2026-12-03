@@ -46,7 +46,15 @@ def _halving(switch):
         seen.append(list(args))
         return chunk * 0.5
 
+    def whole(cmd, description=None):
+        """dehum runs on the whole file (`cathar_spans._run_whole`): halve it the same way."""
+        seen.append([str(arg) for arg in cmd[1:-4]])
+        audio = sf.read(cmd[-4], dtype="float32", always_2d=True)[0]
+        sf.write(cmd[-2], audio * 0.5, RATE, subtype="FLOAT")
+        return description
+
     switch.setattr(cathar_spans, "_run_chunk", fake)
+    switch.setattr(cathar_spans, "run_command_with_progress", whole)
     return seen
 
 

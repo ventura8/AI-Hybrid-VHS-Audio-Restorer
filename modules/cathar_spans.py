@@ -9,6 +9,13 @@ The chunk cuts follow what makes a chunk's output equal the whole file's inside 
 2026-12-02 on a 12 s stereo excerpt with a click, a 20 ms mute and clipping): decrackle, declick and inpaint match bit
 for bit on any cut 0.25 s or more from the event; declip (SPADE, 8192-sample blocks) only on cuts at a multiple of 256
 samples and at least 1 s from the clipping, and it differed by up to 0.23 at 0.25 s (`cut_bounds`).
+
+dehum is not local (2026-12-03, `dehum --harmonics 8 --adaptive`, a 2 s event in 20 s): a chunk with 1, 2, 4 or 8 s
+either side differed from the whole-file run inside the event by -45 to -54 dBFS on drifting synthetic hum under
+speech-like noise (44.1/48 kHz, mono and stereo, 50/60 Hz; up to 0.013 peak, 17-27 dB under the signal) and on a
+real 50 Hz IA clip (totp-07072000-rockdj, -45 dBFS, 0.03 peak) until the chunk was the whole file: its tracker reads
+the whole recording. dehum (margin None) therefore runs on the whole file and only the events' samples are spliced
+from its output, equal to the whole-file run inside the events by construction (`_run_whole`).
 """
 
 import hashlib
@@ -28,9 +35,9 @@ STAGES = {
     "decrackle": (("click", "crackle"), 0.25, 1),
     "inpaint": (("dropout",), 0.25, 1),
     "declip": (("clip",), 1.0, 256),
-    # Only `modules/cathar_repair_apl.py` confines dehum (cathar's own chain runs it whole-file); its adaptive tracker
-    # takes the same 1 s of context as declip. Not measured against a whole-file run.
-    "dehum": (("hum",), 1.0, 1),
+    # Only `modules/cathar_repair_apl.py` confines dehum (cathar's own chain runs it whole-file); a margin of None runs
+    # the stage on the whole file and splices only its events (dehum's tracker reads the whole recording).
+    "dehum": (("hum",), None, 1),
 }
 # Appended to a stage's arguments in event mode so the step cache keys the events; stripped before cathar runs.
 EVENTS_TAG = "--events-sha256="
@@ -86,8 +93,10 @@ def keyed(stage, cmd_args):
 
 def cut_bounds(span, length, rate, stage):
     """The chunk `(lo, hi)` around `span`: the stage's margin either side, each cut on its alignment, clamped to the
-    file (a file edge is a natural cut)."""
+    file (a file edge is a natural cut); the whole file for a stage without a margin."""
     _kinds, margin_s, align = STAGES[stage]
+    if margin_s is None:
+        return 0, length
     margin = int(np.ceil(margin_s * rate))
     lo = max(0, (span[0] - margin) // align * align)
     hi = min(length, -(-(span[1] + margin) // align) * align)
@@ -160,8 +169,25 @@ def run_on_events(stage, cmd_args, input_wav, tmp_wav, task_desc, _total_duratio
     for the other stages it reads the input's own samples."""
     rate = wav_blocks.copy_float(input_wav, tmp_wav)
     args = [arg for arg in cmd_args if not str(arg).startswith(EVENTS_TAG)]
+    if STAGES[stage][1] is None:
+        _run_whole(stage, args, (input_wav, tmp_wav), task_desc)
+        return
     with sf.SoundFile(str(input_wav)) as source, sf.SoundFile(str(tmp_wav), "r+") as out:
         length = source.frames
         for lo, hi, spans in _chunks(_spans(stage, length, rate, source.channels), length, rate, stage):
             chunk = wav_blocks.read_rows(out, lo, hi)
             _splice(out, _run_chunk(args + _span_args(stage, lo, spans, rate), chunk, rate, tmp_wav, task_desc), lo, spans)
+
+
+def _run_whole(stage, args, paths, task_desc):
+    """The stage on the whole of `input_wav`, its output's samples spliced into `tmp_wav` (a copy of the input) on
+    the events' own samples and channels only, one span at a time (`paths` is `(input_wav, tmp_wav)`)."""
+    input_wav, tmp_wav = paths
+    whole = tmp_wav.with_name(f"{tmp_wav.stem}.whole_out.wav")
+    try:
+        run_command_with_progress([CATHAR_BIN] + args + [str(input_wav), "-o", str(whole), "--no-banner"], description=task_desc)
+        with sf.SoundFile(str(whole)) as repaired, sf.SoundFile(str(tmp_wav), "r+") as out:
+            for start, stop, channels in _spans(stage, out.frames, out.samplerate, out.channels):
+                _splice(out, wav_blocks.read_rows(repaired, start, stop), start, [(start, stop, channels)])
+    finally:
+        whole.unlink(missing_ok=True)
