@@ -923,6 +923,60 @@ shift a channel that far, by an amount and on a side the map does not know
 every stage keeps today's whole-file command and its bytes
 (`tests/unit/test_cathar_spans.py`).
 
+**cathar's repair ahead of APL** (`two_pass_cathar_repair_for_apl`, off
+until the ear confirms it, so every output keeps its bytes;
+`modules/cathar_repair_apl.py`). Two-pass hands each group the tape's click,
+crackle, clip, dropout and hum events under its own strategy key
+(`cathar_repair_map`, so no other repair sees them), and in
+`auto_pure_linear`, before the defect-map repairs, the surgical notch and the
+gated physical repair, cathar's `declick`, `decrackle`, `inpaint`, `declip`
+and `dehum` run on those events only through the span machinery above
+(`dehum` runs on the whole file and only the hum events' samples are
+spliced back: on chunks with 1-8 s either side it differed from the
+whole-file run inside the event by -45 to -54 dBFS, synthetic drifting hum
+and a real 50 Hz IA clip, as its adaptive tracker reads the whole
+recording). Each keeps its `cathar_enable_*` switch; `declip` stays on
+the clip events whatever `cathar_declip_mode` says. cathar's noise-print
+denoise, de-esser, SBR and expander never run here; APL's neural stage,
+suppressors and polish follow unchanged. Nothing is repaired twice: APL's
+event repair (`two_pass_defect_repair`) leaves the events cathar repaired,
+APL's whole-file physical repair has cathar's samples put back on its spans
+(its azimuth moved after that splice; a failed splice keeps APL's repair
+unprotected and still runs azimuth, an out-of-memory error or a vanished work
+file still failing the file), and the hum subtraction loses the hum events
+cathar dehummed. APL's tracked hum cancellation (`apl_enable_hum_cancel`) runs
+and then has its own input put back on the dehummed spans
+(`cathar_dehummed_map`), so the hum there is treated once; the surgical mains
+notch still runs there, as it does in the incumbent on every sample, and
+reads only what cathar's dehum left. A repair covers an APL event only on a
+shared channel (a `channel` of null is every channel). Each splice edge of
+the hybrid is a 3 ms equal-gain crossfade inside the azimuth margin the event
+was widened by, so the event's own samples are all cathar's (no fade with
+cathar's azimuth off); cathar's own event path keeps its hard splice. The
+whole-file dehum output is kept per input and command (a sha256 of both) in
+the group folder (`group_NN/cathar_dehum/`), so the ear pick, the search and
+the presets reuse one run: the cache and the spliced output are the two
+group-length copies on disk. With a key on, a batch adds cathar dehum's
+peak, 5 GB per hour of tape (83.7 MB measured on 60 s of 48 kHz stereo),
+to an APL or `auto` file's RAM need (`batch_jobs.cathar_repair_ram_gb`).
+The groups' maps enter their fingerprint each under its key. No map, no
+event of these kinds, no cathar CLI or a failed stage leave the input and
+the strategy as they came. The key stays in
+the stage cache's neural key, and the map reaches it through the strategy.
+Pass 1 writes the map with this key on alone; the confirmation campaign runs
+it as switch `12_cathar_repair_apl` (with `two_pass_defect_map`).
+`auto_cathar_repair_for_apl` (off until the ear confirms it) engages the
+same repair in `auto` alone (`modules/two_pass_cathar_auto.py`), so a user
+who runs `auto_pure_linear` keeps their bytes. Either key fires only on a
+render whose engine is APL (the group's final engine, after the damage rule
+and the ear pick; a cathar group already repairs) and whose map lists an
+event with a span (`event_repair.has_spans`); `_render_now` and
+`render_incumbent` take the map off any other render's strategy. Pass 1
+writes the map and the groups carry it when a key could engage it in the
+tape's mode; the single pass never carries it, so a one-scene tape keeps its
+bytes. Both keys stay in the stage cache's neural key. The default flips only
+after the hybrid phase confirms it (`hybrid_default_plan.md`).
+
 **Memory.** The event stages stream their files (`modules/wav_blocks.py`):
 the input is copied blockwise as 32-bit float, then only each event's
 context is read and only its samples written back with `soundfile`'s seek

@@ -61,7 +61,8 @@ def test_the_gate_settings_do_not_move_the_render_digest(monkeypatch):
 
 # Pass 1's defect-map repairs run inside the cached stage (apl_chain.defect_repairs, ahead of the surgical notch): with
 # the same input and strategy they move its output, so they stay in the key.
-CACHED_STAGE_KEYS = {"two_pass_buzz_repair", "two_pass_buzz_template", "two_pass_hum_subtract"}
+# cathar's repair ahead of APL's chain (`two_pass_cathar_repair_for_apl`) moves the neural input the same way.
+CACHED_STAGE_KEYS = {"two_pass_buzz_repair", "two_pass_buzz_template", "two_pass_hum_subtract", "two_pass_cathar_repair_for_apl"}
 
 
 def test_every_two_pass_key_stays_out_of_the_stage_cache_key():

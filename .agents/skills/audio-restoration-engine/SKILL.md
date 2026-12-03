@@ -1609,6 +1609,29 @@ Known gaps:
   Pass 1 writes the map (`two_pass_maps.write_defect_map`) with
   `two_pass_defect_map` or `two_pass_defect_repair` on
   (`docs/configuration.md`, "Two-Pass Restoration").
+- cathar's repair ahead of APL (`two_pass_cathar_repair_for_apl`, off;
+  `modules/cathar_repair_apl.py`): the group's click, crackle, clip, dropout
+  and hum events (`strategy["cathar_repair_map"]`, its own key so no other
+  repair reads them) repaired by cathar's declick, decrackle, inpaint,
+  declip (always event-confined) and dehum through `cathar_spans` (dehum
+  run on the whole file, its events spliced: chunks of 1-8 s context read
+  -45 to -54 dBFS off the whole-file run, 2026-12-03), before
+  APL's defect repairs and notch. APL's event repair skips those events
+  (`unrepaired`), its whole-file physical repair gets cathar's samples put
+  back on them with azimuth run after the splice (`protect`), and the hum
+  subtraction drops the dehummed hum events; `hum_cancel` gets its input
+  put back on them (`protect_hum`), the surgical notch still runs there
+  (incumbent behaviour). A failed `protect` falls back to the unprotected
+  file (azimuth still runs). Hybrid splices fade 3 ms inside the azimuth
+  margin; the whole-file dehum is cached per sha256 of input and command in
+  `group_NN/cathar_dehum/`; the batch adds 5 GB/h of dehum peak with a key
+  on (83.7 MB on 60 s 48 kHz stereo, 2026-12-03). No denoise, de-esser, SBR
+  or expander from cathar. Streamed; in the neural cache key. Campaign switch
+  `12_cathar_repair_apl`.
+  `auto_cathar_repair_for_apl` (off) engages it in `auto` only, on APL
+  groups whose map has a spanned event (`modules/two_pass_cathar_auto.py`:
+  `engaged`, `for_render` at `_render_now` and `render_incumbent`); explicit
+  `auto_pure_linear` and one-scene tapes keep their bytes.
 - `two_pass_rule_damage_cathar` stays off until the ear confirms it.
 - APL's music stem path is not used inside a group.
 - Setting presets (`two_pass_candidates`, `two_pass_presets`,
