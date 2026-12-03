@@ -9,16 +9,25 @@ output is unchanged; the wall time of the stage is about halved.
 
 The split files and the per-channel outputs live beside the stage's output and are removed after
 the merge; the stage's cache sidecar is the whole-file command's, so a finished declip is reused
-either way.
+either way. The split and the merge stream `wav_blocks.BLOCK` frames at a time, so the stage never
+holds a whole tape (a four-hour stereo file is about 11 GB as float32); the files they write hold
+the samples, and the bytes, the whole-file `sf.read` / `sf.write` wrote. When one channel's
+process fails, its sibling's is killed rather than left to run on for an hour.
 """
 
-from concurrent.futures import ThreadPoolExecutor
+import contextlib
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 
 import numpy as np
 import soundfile as sf
 
 from .process_owner import current, owned_by
-from .utils import CATHAR_BIN, run_command_with_progress
+from .process_watchdog import kill_process_tree
+from .utils import CATHAR_BIN, run_command_with_progress, running_processes
+from .wav_blocks import BLOCK
+
+# How often a failed declip re-kills a sibling that was still starting when the first kill ran.
+KILL_POLL_S = 0.2
 
 
 def channel_count(wav_path):
@@ -34,14 +43,18 @@ def _part(tmp_wav, kind, index):
 
 
 def _split(input_wav, tmp_wav):
-    """One mono float file per channel beside the stage's tmp output; returns their paths and the sample rate."""
-    audio, rate = sf.read(str(input_wav), dtype="float32", always_2d=True)
-    parts = []
-    for index in range(audio.shape[1]):
-        path = _part(tmp_wav, "in", index)
-        sf.write(str(path), audio[:, index], rate, subtype="FLOAT")
-        parts.append(path)
-    return parts, rate
+    """One mono float file per channel beside the stage's tmp output, block by block; returns their paths and the rate."""
+    with sf.SoundFile(str(input_wav)) as reader, contextlib.ExitStack() as stack:
+        parts = [_part(tmp_wav, "in", index) for index in range(reader.channels)]
+        writers = [stack.enter_context(_float_writer(path, reader.samplerate, 1)) for path in parts]
+        for block in reader.blocks(blocksize=BLOCK, dtype="float32", always_2d=True):
+            for index, writer in enumerate(writers):
+                writer.write(block[:, index])
+        return parts, reader.samplerate
+
+
+def _float_writer(path, rate, channels):
+    return sf.SoundFile(str(path), "w", rate, channels, "FLOAT", format="WAV")
 
 
 def _declip_one(cmd_args, part, out, total_duration, owner):
@@ -57,8 +70,18 @@ def _run_declip(cmd_args, part, out, total_duration):
 
 
 def _merge(outputs, rate, tmp_wav):
-    channels = [sf.read(str(path), dtype="float32")[0] for path in outputs]
-    sf.write(str(tmp_wav), np.stack(channels, axis=1), rate, subtype="FLOAT")
+    """The per-channel outputs interleaved into `tmp_wav`, block by block; outputs of unequal length are refused."""
+    with contextlib.ExitStack() as stack:
+        readers = _equal_length([stack.enter_context(sf.SoundFile(str(path))) for path in outputs])
+        writer = stack.enter_context(_float_writer(tmp_wav, rate, len(readers)))
+        for blocks in zip(*(reader.blocks(blocksize=BLOCK, dtype="float32") for reader in readers)):
+            writer.write(np.stack(blocks, axis=1))
+
+
+def _equal_length(readers):
+    if len({reader.frames for reader in readers}) != 1:
+        raise ValueError("cathar declip: the channels' outputs differ in length")
+    return readers
 
 
 def _remove(paths):
@@ -73,8 +96,29 @@ def declip_channels(cmd_args, input_wav, tmp_wav, total_duration=None):
     owner = current()
     try:
         with ThreadPoolExecutor(max_workers=len(parts)) as pool:
-            list(pool.map(lambda pair: _declip_one(cmd_args, pair[0], pair[1], total_duration, owner), zip(parts, outputs)))
+            futures = [pool.submit(_declip_one, cmd_args, part, out, total_duration, owner) for part, out in zip(parts, outputs)]
+            _settle(futures, parts)
         _merge(outputs, rate, tmp_wav)
     finally:
         _remove(parts + outputs)
     return tmp_wav
+
+
+def _settle(futures, parts):
+    """Waits for every channel; on the first failure kills the siblings' commands until they end, then raises it."""
+    done, pending = wait(futures, return_when=FIRST_EXCEPTION)
+    failed = next((future.exception() for future in done if future.exception() is not None), None)
+    if failed is None:
+        return
+    while pending:
+        _kill_channels(parts)
+        pending = wait(pending, timeout=KILL_POLL_S).not_done
+    raise failed
+
+
+def _kill_channels(parts):
+    """Kills, with their trees, the running commands that read one of `parts`."""
+    names = {str(part) for part in parts}
+    for process in running_processes():
+        if names.intersection(map(str, getattr(process, "args", None) or ())):
+            kill_process_tree(process.pid)

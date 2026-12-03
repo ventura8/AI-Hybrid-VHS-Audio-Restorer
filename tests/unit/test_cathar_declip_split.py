@@ -81,3 +81,65 @@ def test_each_channels_command_carries_the_callers_owner(tmp_path):
     with patch.object(cathar_declip_split, "run_command_with_progress", side_effect=run), process_owner.owned_by("worker"):
         cathar_declip_split.declip_channels(["declip"], source, tmp_path / "declipped_in.tmp.wav", 1.0)
     assert owners == ["worker", "worker"]
+
+
+def _whole_file_split_and_merge(source, folder):
+    """The split and merge as they were before streaming: whole-file `sf.read` and `sf.write`."""
+    audio, rate = sf.read(str(source), dtype="float32", always_2d=True)
+    parts = []
+    for index in range(audio.shape[1]):
+        path = folder / f"ref_in{index}.wav"
+        sf.write(str(path), audio[:, index], rate, subtype="FLOAT")
+        parts.append(path)
+    channels = [sf.read(str(path), dtype="float32")[0] for path in parts]
+    merged = folder / "ref_merged.wav"
+    sf.write(str(merged), np.stack(channels, axis=1), rate, subtype="FLOAT")
+    return parts, merged
+
+
+@pytest.mark.parametrize("frames, block", [(4410, 1000), (4410, 4410), (7, 3), (12345, 1 << 20)])
+def test_the_streamed_split_and_merge_write_the_whole_file_bytes(tmp_path, monkeypatch, frames, block):
+    monkeypatch.setattr(cathar_declip_split, "BLOCK", block)
+    source = tmp_path / "in.wav"
+    sf.write(str(source), np.random.default_rng(frames).uniform(-1, 1, (frames, 2)).astype(np.float32), 44100, subtype="FLOAT")
+    ref_parts, ref_merged = _whole_file_split_and_merge(source, tmp_path)
+    parts, rate = cathar_declip_split._split(source, tmp_path / "x.tmp.wav")
+    assert rate == 44100
+    assert [path.read_bytes() for path in parts] == [path.read_bytes() for path in ref_parts]
+    cathar_declip_split._merge(parts, rate, tmp_path / "merged.wav")
+    assert (tmp_path / "merged.wav").read_bytes() == ref_merged.read_bytes()
+
+
+def test_the_merge_refuses_channels_of_unequal_length(tmp_path):
+    for index, frames in enumerate((10, 11)):
+        sf.write(str(tmp_path / f"o{index}.wav"), np.zeros(frames, dtype=np.float32), 44100, subtype="FLOAT")
+    with pytest.raises(ValueError, match="differ in length"):
+        cathar_declip_split._merge([tmp_path / "o0.wav", tmp_path / "o1.wav"], 44100, tmp_path / "m.wav")
+
+
+def test_a_failed_channel_kills_its_siblings_command(tmp_path, monkeypatch):
+    source, _audio = _stereo(tmp_path)
+    killed, started = threading.Event(), threading.Event()
+    sibling = type("Process", (), {"pid": 4242, "args": []})()
+    monkeypatch.setattr(cathar_declip_split, "KILL_POLL_S", 0.01)
+
+    def run(cmd, description=None, total_duration=None):
+        if cmd[-4].endswith("in0.wav"):
+            started.wait(5)
+            raise RuntimeError("left failed")
+        sibling.args = list(cmd)
+        started.set()
+        assert killed.wait(5), "the sibling was never killed"
+        raise RuntimeError("killed")
+
+    def kill(pid):
+        assert pid == 4242
+        killed.set()
+
+    monkeypatch.setattr(cathar_declip_split, "run_command_with_progress", run)
+    monkeypatch.setattr(cathar_declip_split, "running_processes", lambda: [sibling, type("Other", (), {"pid": 1, "args": ["x"]})()])
+    monkeypatch.setattr(cathar_declip_split, "kill_process_tree", kill)
+    with pytest.raises(RuntimeError, match="left failed"):
+        cathar_declip_split.declip_channels(["declip"], source, tmp_path / "x.tmp.wav")
+    assert killed.is_set()
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["in.wav"]
