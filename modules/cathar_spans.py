@@ -42,7 +42,7 @@ import numpy as np
 import soundfile as sf
 
 from . import config, event_repair, wav_blocks
-from .utils import CATHAR_BIN, run_command_with_progress
+from .utils import CATHAR_BIN, log_msg, run_command_with_progress
 
 # stage -> (event kinds it repairs, margin in seconds, cut alignment in samples)
 STAGES = {
@@ -265,12 +265,33 @@ def _run_whole(stage, args, paths, task_desc):
         if not whole.is_file():
             _run_into(args, input_wav, whole, task_desc)
         with sf.SoundFile(str(whole)) as repaired, sf.SoundFile(str(tmp_wav), "r+") as out:
-            check_shape(repaired, out)
-            for start, stop, channels in _spans(stage, out.frames, out.samplerate, out.channels):
+            length = _checked_length(repaired, out, cached)
+            for start, stop, channels in _spans(stage, length, out.samplerate, out.channels):
                 _splice(out, wav_blocks.read_rows(repaired, start, stop), start, [(start, stop, channels)])
     finally:
         if cached is None:
             whole.unlink(missing_ok=True)
+
+
+def _checked_length(repaired, out, cached):
+    """The length the spans are clamped to. The hybrid refuses a cathar output whose shape is not its input's and
+    deletes a cached one, so the next render runs cathar again; plain cathar mode keeps its old behaviour, the spans
+    clamped to the shorter file and spliced, with a WARNING."""
+    if _HYBRID.get() is None:
+        if (repaired.frames, repaired.channels, repaired.samplerate) != (out.frames, out.channels, out.samplerate):
+            log_msg(
+                f"cathar's whole-file output has {repaired.frames} frames, its input {out.frames}: splicing the clamped spans",
+                level="WARNING",
+            )
+        return min(out.frames, repaired.frames)
+    try:
+        check_shape(repaired, out)
+    except ValueError:
+        if cached is not None:
+            repaired.close()
+            Path(cached).unlink(missing_ok=True)
+        raise
+    return out.frames
 
 
 def check_shape(produced, expected):
