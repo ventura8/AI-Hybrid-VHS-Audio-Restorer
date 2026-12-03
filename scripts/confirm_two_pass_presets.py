@@ -64,6 +64,7 @@ import yaml
 
 from scripts import confirm_presets_feature as feature_settings
 from scripts import confirm_presets_search as search_settings
+from scripts.cli_paths import checked_name, checked_number, checked_python, checked_token, confined_path
 from scripts.confirm_presets_plumbing import (
     audio_sha,
     check_incumbent,
@@ -112,11 +113,11 @@ class Context:
 
     def __init__(self, args):
         self.candidate = REPO
-        self.incumbent = Path(args.incumbent_repo) if args.incumbent_repo else main_worktree(REPO)
-        self.rev = args.incumbent_rev
-        self.work = Path(args.work_root)
-        self.night = Path(args.night_root)
-        self.python = args.python
+        self.incumbent = confined_path(args.incumbent_repo, "--incumbent-repo") if args.incumbent_repo else main_worktree(REPO)
+        self.rev = checked_token(args.incumbent_rev, "--incumbent-rev")
+        self.work = confined_path(args.work_root, "--work-root")
+        self.night = confined_path(args.night_root, "--night-root")
+        self.python = checked_python(args.python, "--python")
         self.env = {
             **os.environ,
             "AI_RESTORE_LISTENER": "user",
@@ -128,7 +129,8 @@ class Context:
         self.search = search_settings.from_args(args)
         self.features = feature_settings.from_args(args)
         self.split = getattr(args, "split", None)
-        self.rv2_root = Path(args.rv2_root) if getattr(args, "rv2_root", None) else None
+        rv2_root = getattr(args, "rv2_root", None)
+        self.rv2_root = confined_path(rv2_root, "--rv2-root") if rv2_root else None
 
     def log(self, text):
         line = f"{time.strftime('%H:%M:%S')} {text}"
@@ -143,11 +145,11 @@ def work_root(environ=None):
     return Path(value) if value else WORK_FALLBACK
 
 
-def busy(ctx):
+def busy():
     """Other restorations, sweeps or scorings running on this machine (their command lines)."""
     out = subprocess.run(
         [
-            "powershell",
+            tool("powershell"),
             "-NoProfile",
             "-Command",
             "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Select-Object -ExpandProperty CommandLine",
@@ -160,8 +162,15 @@ def busy(ctx):
     return other_jobs(out.splitlines())
 
 
+def checked_only(only):
+    """`--only`'s names checked where they select inputs: each one a plain name, None without the option."""
+    if only is None:
+        return None
+    return checked_name(only, "--only") if isinstance(only, str) else tuple(checked_name(name, "--only") for name in only)
+
+
 def wait_idle(ctx, no_wait):
-    while not no_wait and busy(ctx):
+    while not no_wait and busy():
         ctx.log("waiting for the running restorations to finish")
         time.sleep(300)
 
@@ -375,7 +384,7 @@ def ensure_incumbents(ctx, names):
 
 
 def step_local(ctx, out, presets, args):
-    names = feature_settings.half(local_names(night_names(ctx), args.only), ctx.split)
+    names = feature_settings.half(local_names(night_names(ctx), checked_only(args.only)), ctx.split)
     ensure_incumbents(ctx, names)
     tag = key_tag(proof_key(ctx, presets))
     cand, scores = out / f"cand_{tag}", out / f"scores_{tag}"
@@ -577,6 +586,8 @@ def proof_current(path, key):
 
 
 def prepare_set(ctx, kind, tag, presets, out, max_clips, only=None):
+    max_clips = checked_number(max_clips, "--max-clips", kind=int)
+    only = checked_only(only)
     manifest = source_manifest(ctx, kind, max_clips, only)
     multi, single = split_by_scenes(ctx, kind, manifest, out)
     key = proof_key(ctx, presets)

@@ -76,6 +76,9 @@ SHA-256 as fetched:
 """
 
 
+PINNED_URLS = frozenset((DFN_URL, HIST_URL, HIST_UNET_URL))
+
+
 def sha256_bytes(data):
     """The SHA-256 of `data`."""
     return hashlib.sha256(data).hexdigest()
@@ -89,7 +92,9 @@ def sha256_file(path):
 
 def fetch(url, expected):
     """The bytes at `url`; refused unless they hash to `expected`."""
-    with urllib.request.urlopen(url) as response:  # the two pinned GitHub URLs above
+    if url not in PINNED_URLS:
+        raise SystemExit(f"{url}: not one of the pinned URLs; refusing to fetch it")
+    with urllib.request.urlopen(url) as response:
         data = response.read()
     actual = sha256_bytes(data)
     if actual != expected:

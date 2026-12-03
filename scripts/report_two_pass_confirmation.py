@@ -35,6 +35,7 @@ if __package__ in (None, ""):
 
 from modules.gate_text import GATE_ENTRY as ENTRY
 from modules.gate_text import GATE_LINE as GATE
+from scripts.cli_paths import confined_path
 from scripts.confirm_presets_tally import STEP_COMPLETE, rv2_deltas
 
 MATERIAL, MATERIAL_CLIPS, SECONDS = "material", "material_clips", "seconds"
@@ -361,9 +362,9 @@ def main(argv=None):
     parser.add_argument("runs", nargs="+", help="confirmation output folders")
     parser.add_argument("--out", help="write the Markdown here (default: print)")
     args = parser.parse_args(argv)
-    text = report(args.runs)
+    text = report([confined_path(run, "run folder", must_exist=True) for run in args.runs])
     if args.out:
-        Path(args.out).write_text(text, encoding="utf-8")
+        confined_path(args.out, "--out").write_text(text, encoding="utf-8")
     else:
         print(text)
     return text

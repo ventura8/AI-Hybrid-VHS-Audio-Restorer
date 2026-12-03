@@ -9,17 +9,23 @@ against a strict pattern.
 import argparse
 import os
 import re
+import sys
 import tempfile
 from pathlib import Path
 
 LANGUAGE_RE = re.compile(r"^[a-z]{2,3}$")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_.]+$")
 URL_RE = re.compile(r"^https?://[^\s]+$")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]*$")
+PYTHON_RE = re.compile(r"^python(\d+(\.\d+)?)?(\.exe)?$", re.IGNORECASE)
 REPO_ROOT = Path(__file__).resolve().parents[1]
 # Extra directories a script may read or write outside the repository (local tapes on another
 # drive, a corpus elsewhere), separated by os.pathsep. The repository and the temp directory
 # are always allowed.
 DATA_ROOTS_ENV = "AI_RESTORE_DATA_ROOTS"
+# The two-pass confirmation's work root (scripts/confirm_two_pass_presets.py), an operator setting
+# like the data roots: its folder is allowed too.
+WORK_ROOT_ENV = "AI_RESTORE_WORK_ROOT"
 
 
 def _resolved(value):
@@ -60,8 +66,10 @@ def checked_path(value, what, must_exist=False):
 
 
 def allowed_roots():
-    """The directories a command-line path may resolve under: the repository, the temp dir, $AI_RESTORE_DATA_ROOTS."""
-    extra = [Path(entry).resolve() for entry in os.environ.get(DATA_ROOTS_ENV, "").split(os.pathsep) if entry.strip()]
+    """The directories a command-line path may resolve under: the repository, the temp dir, $AI_RESTORE_DATA_ROOTS
+    and $AI_RESTORE_WORK_ROOT."""
+    entries = [*os.environ.get(DATA_ROOTS_ENV, "").split(os.pathsep), os.environ.get(WORK_ROOT_ENV, "")]
+    extra = [Path(entry).resolve() for entry in entries if entry.strip()]
     return (REPO_ROOT, Path(tempfile.gettempdir()).resolve(), *extra)
 
 
@@ -114,3 +122,23 @@ def checked_url(value, what):
     if not URL_RE.match(text):
         raise SystemExit(f"{what} must be an http(s) URL: {text!r}")
     return text
+
+
+def checked_name(value, what):
+    """A clip, tape or fixture name from the command line: letters, digits, '_', '.', '-', never option-shaped."""
+    text = str(value)
+    if not NAME_RE.match(text):
+        raise SystemExit(f"{what} must be letters, digits, '_', '.' or '-' and not start with '-': {text!r}")
+    return text
+
+
+def checked_python(value, what):
+    """A Python interpreter from the command line: this one (sys.executable), or an existing python executable
+    inside an allowed root (a worktree's venv); SystemExit otherwise."""
+    current = Path(sys.executable).resolve()
+    if checked_path(value, what) == current:
+        return str(current)
+    resolved = confined_path(value, what, must_exist=True)
+    if not (resolved.is_file() and PYTHON_RE.match(resolved.name)):
+        raise SystemExit(f"{what} must be a python executable: {value!r}")
+    return str(resolved)

@@ -26,6 +26,7 @@ import soundfile as sf
 from modules import defect_impulses, defect_map
 from scripts import make_realistic_fixtures_v2 as fixtures
 from scripts import realistic_defects
+from scripts.cli_paths import checked_token, confined_path
 
 CLICK_FREE = {"tape_noise", "hum"}
 LABELS = {
@@ -317,7 +318,7 @@ def _cached_truth(path, build):
     return truth
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("artifacts/realistic-v2"))
     parser.add_argument("--clean-root", type=Path, default=Path("artifacts/multi-clean"))
@@ -325,13 +326,18 @@ def main():
     parser.add_argument("--languages", nargs="*", default=None, help="Clean languages the set was built from (default: the manifest's)")
     parser.add_argument("--truth-cache", type=Path, default=None, help="Where the rebuilt positions are kept between runs")
     parser.add_argument("--out", type=Path, default=None)
-    args = parser.parse_args()
-    languages = args.languages or list(json.loads((args.root / "manifest.json").read_text(encoding="utf-8"))["languages"])
-    truth = _cached_truth(args.truth_cache, lambda: rebuild_truth(args.clean_root, args.corpus_dir, set(languages)))
-    result = measure(args.root, truth)
+    args = parser.parse_args(argv)
+    root = confined_path(args.root, "--root", must_exist=True)
+    clean_root = confined_path(args.clean_root, "--clean-root")
+    corpus_dir = confined_path(args.corpus_dir, "--corpus-dir")
+    truth_cache = confined_path(args.truth_cache, "--truth-cache") if args.truth_cache else None
+    named = args.languages or json.loads((root / "manifest.json").read_text(encoding="utf-8"))["languages"]
+    languages = [checked_token(language, "--languages") for language in named]
+    truth = _cached_truth(truth_cache, lambda: rebuild_truth(clean_root, corpus_dir, set(languages)))
+    result = measure(root, truth)
     print(json.dumps(result, indent=2))
     if args.out:
-        args.out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        confined_path(args.out, "--out").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

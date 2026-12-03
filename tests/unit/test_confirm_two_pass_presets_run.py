@@ -37,7 +37,7 @@ def _machine(monkeypatch, world, differ=False):
 def _full_run(world, monkeypatch):
     """main() with every step on the fake machine; returns (out folder, confirm.log text, the machine's calls)."""
     machine = _machine(monkeypatch, world)
-    monkeypatch.setattr(driver, "busy", lambda ctx: [])
+    monkeypatch.setattr(driver, "busy", lambda: [])
     monkeypatch.setattr(driver, "REPO", world["incumbent"])
     driver.main(
         ["apl_v10", "--incumbent-repo", str(world["incumbent"]), "--night-root", str(world["night"]), "--work-root", str(world["work"])]
@@ -160,7 +160,7 @@ def test_a_failed_render_is_recorded(world, monkeypatch):
 
 
 def test_main_exits_non_zero_after_a_failed_render(world, monkeypatch):
-    monkeypatch.setattr(driver, "busy", lambda ctx: [])
+    monkeypatch.setattr(driver, "busy", lambda: [])
     monkeypatch.setattr(driver, "run_steps", lambda ctx, out, tag, args: ctx.render_failures.append("cand_x"))
     argv = ["--incumbent-repo", str(world["incumbent"]), "--night-root", str(world["night"]), "--work-root", str(world["work"])]
     world["work"].mkdir(exist_ok=True)
@@ -184,7 +184,7 @@ def test_eta_logs_each_new_count(world, monkeypatch):
 def test_wait_idle_waits_for_other_jobs(world, monkeypatch):
     ctx, _args = _ctx(world)
     answers = iter([["python restore_audio_hybrid.py x"], []])
-    monkeypatch.setattr(driver, "busy", lambda c: next(answers))
+    monkeypatch.setattr(driver, "busy", lambda: next(answers))
     monkeypatch.setattr(driver.time, "sleep", lambda seconds: None)
     driver.wait_idle(ctx, False)
     assert "waiting" in (world["work"] / "confirm.log").read_text(encoding="utf-8")
@@ -195,7 +195,8 @@ def test_busy_reads_the_process_list(world, monkeypatch):
     ctx, _args = _ctx(world)
     out = "python restore_audio_hybrid.py a\npython -m scripts.confirm_two_pass_presets\n"
     fake_run(monkeypatch, lambda cmd, **kw: SimpleNamespace(stdout=out))
-    assert driver.busy(ctx) == ["python restore_audio_hybrid.py a"]
+    monkeypatch.setattr(driver, "tool", lambda name: name)
+    assert driver.busy() == ["python restore_audio_hybrid.py a"]
 
 
 def test_count_scenes_extracts_once_and_segments(tmp_path, monkeypatch):
