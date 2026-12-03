@@ -1,0 +1,192 @@
+   [System] Processing Task: 000_2015_12_17_10_56_3.mkv
+[K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 154.98 trips 1, auto_pure_linear 202.48 trips hiss_pump_db,gap_mod_dist_db)
+[K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 141.64, auto_pure_linear 194.27 trips balance_top_db)
+[K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 54.95, auto_pure_linear 45.90 trips balance_top_db, cathar 25.51 trips hiss_pump_db)
+[K    [Two-pass] Group 1 (1 scene(s), 16 s): incumbent
+[K    [Two-pass] Group 2 (1 scene(s), 18 s): incumbent
+[K    [Two-pass] Group 3 (1 scene(s), 418 s): incumbent
+   [System] Processing Task: 001_Interviu_Tele7abc_Dr._Alexandrescu_Cristian_Feb_1997.mkv
+   [System] Processing Task: 002_2015_12_16_12_6_15.mkv
+[K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 133.95, auto_pure_linear 134.38 moved hiss_pause_excess_db, cathar 176.88 moved hiss_pause_excess_db)
+[K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 89.41, auto_pure_linear 259.40 moved hiss_prog_excess_db,hiss_pause_excess_db, cathar 276.79 moved hiss_prog_excess_db,hiss_pause_excess_db,gap_island_kurt,balance_top_db)
+[K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 48.71, auto_pure_linear 37.41 moved hiss_prog_kept_soft_db)
+[K    [G4] [Two-pass] Incumbent gate: incumbent (incumbent 129.76, auto_pure_linear 184.05 moved hiss_prog_excess_db,hiss_pause_excess_db, cathar 175.19 moved hiss_prog_excess_db,hiss_prog_kept_hf_db,hiss_prog_kept_soft_db,balance_top_db)
+[K    [G5] [Two-pass] Incumbent gate: incumbent (incumbent 2.92, auto_pure_linear 2.90 moved hiss_pump_db, cathar 75.39 trips hiss_pause_margin_db)
+[K    [G6] [Two-pass] Incumbent gate: incumbent (incumbent 48.80 trips 3, auto_pure_linear 44.84 trips hiss_prog_kept_hf_db,gap_mod_dist_db,balance_tilt_db_oct,balance_top_db, cathar 34.99 trips balance_top_db)
+[K    [Two-pass] Group 1 (1 scene(s), 48 s): incumbent
+[K    [Two-pass] Group 2 (1 scene(s), 563 s): incumbent
+[K    [Two-pass] Group 3 (1 scene(s), 24 s): incumbent
+[K    [Two-pass] Group 4 (1 scene(s), 190 s): incumbent
+[K    [Two-pass] Group 5 (1 scene(s), 1089 s): incumbent
+[K    [Two-pass] Group 6 (1 scene(s), 95 s): incumbent
+   [System] Processing Task: 003_2015_12_17_11_27_6.mkv
+[K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 93.00, auto_pure_linear 62.52 moved hiss_prog_kept_soft_db, cathar 275.43 trips hiss_prog_margin_db,hiss_pump_db)
+[K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 79.96, auto_pure_linear 162.52 moved hiss_pause_excess_db,hiss_island_kurt,gap_mod_dist_db, cathar 161.74 moved hiss_pause_excess_db,hiss_pump_db,hiss_island_kurt,gap_island_kurt,gap_mod_dist_db)
+[K    [Two-pass] Group 1 (1 scene(s), 1710 s): incumbent
+[K    [Two-pass] Group 2 (1 scene(s), 207 s): incumbent
+   [System] Processing Task: 004_2015_12_17_11_3_53.mkv
+[K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 25.76, auto_pure_linear 68.74 trips hiss_pause_margin_db, cathar 36.22 moved hiss_pump_db,hiss_prog_kept_soft_db,hiss_island_kurt,gap_mod_dist_db)
+[K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 111.45, auto_pure_linear 198.83 trips hiss_pause_margin_db, cathar 233.89 moved hiss_prog_excess_db,hiss_pause_excess_db,hiss_prog_kept_soft_db,hiss_island_kurt,gap_mod_dist_db,balance_top_db)
+[K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 68.02, auto_pure_linear 68.33, cathar 53.96 moved hiss_prog_kept_soft_db,gap_island_kurt,gap_mod_dist_db)
+[K    [G4] [Two-pass] Incumbent gate: incumbent (incumbent 65.24, auto_pure_linear 122.48 moved hiss_pause_excess_db,hiss_island_kurt,gap_mod_dist_db, cathar 229.12 moved hiss_prog_excess_db,hiss_pause_excess_db,hiss_prog_kept_soft_db,hiss_island_kurt)
+[K    [G5] [Two-pass] Incumbent gate: incumbent (incumbent 103.67, auto_pure_linear 266.59 trips hiss_pause_margin_db, cathar 182.97 trips balance_top_db)
+[K    [G6] [Two-pass] Incumbent gate: cathar (incumbent 0.90 trips 1, auto_pure_linear 1.64, cathar 0.00)
+[K    [G7] [Two-pass] Incumbent gate: incumbent (incumbent 26.30 trips 4, auto_pure_linear 17.30 trips hiss_prog_kept_hf_db)
+[K    [G8] [Two-pass] Incumbent gate: incumbent (incumbent 178.52 trips 3, auto_pure_linear 105.83 trips hiss_prog_kept_hf_db)
+[K    [Two-pass] Group 1 (1 scene(s), 199 s): incumbent
+[K    [Two-pass] Group 2 (1 scene(s), 141 s): incumbent
+[K    [Two-pass] Group 3 (3 scene(s), 491 s): incumbent
+[K    [Two-pass] Group 4 (1 scene(s), 186 s): incumbent
+[K    [Two-pass] Group 5 (1 scene(s), 195 s): incumbent
+[K    [Two-pass] Group 6 (1 scene(s), 118 s): cathar
+[K    [Two-pass] Group 7 (1 scene(s), 41 s): incumbent
+[K    [Two-pass] Group 8 (1 scene(s), 11 s): incumbent
+   [System] Processing Task: 005_Campanie_Electorala_Mai_1992_Dr._Cristian_Alexandrescu.mkv
+   [System] Processing Task: 006_Gaudeamus_Dr._Cristian_Alexandrescu_Oct_1991_V3.mkv
+[K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 0.00, auto_pure_linear 6.76)
+[K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 84.89, auto_pure_linear 84.82 tie, cathar 71.51 moved hiss_pump_db,hiss_island_kurt,gap_island_kurt,gap_mod_dist_db)
+[K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 13.74, auto_pure_linear 176.00 moved hiss_prog_excess_db,hiss_pause_excess_db,hiss_island_kurt)
+[K    [G4] [Two-pass] Incumbent gate: incumbent (incumbent 112.28, auto_pure_linear 110.30 moved hiss_prog_kept_soft_db, cathar 101.79 moved hiss_prog_kept_hf_db,hiss_prog_kept_soft_db,gap_island_kurt,gap_mod_dist_db,balance_top_db)
+[K    [G5] [Two-pass] Incumbent gate: incumbent (incumbent 50.10, auto_pure_linear 52.00, cathar 39.09 trips balance_top_db)
+[K    [Two-pass] Group 1 (1 scene(s), 35 s): incumbent
+[K    [Two-pass] Group 2 (1 scene(s), 256 s): incumbent
+[K    [Two-pass] Group 3 (1 scene(s), 40 s): incumbent
+[K    [Two-pass] Group 4 (1 scene(s), 620 s): incumbent
+[K    [Two-pass] Group 5 (1 scene(s), 722 s): incumbent
+   [System] Processing Task: 007_Interviu_Dr._Cristian_Alexandrescu_pentru_Spitalul_pentru_st.mkv
+[K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 121.80 trips 3, auto_pure_linear 0.00 trips balance_top_db)
+[K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 0.00 trips 1, auto_pure_linear 0.00 moved gap_island_kurt)
+[K    [G3] [Two-pass] Incumbent gate: cathar (incumbent 2.53, auto_pure_linear 1.20 tie, cathar 0.00)
+[K    [G4] [Two-pass] Incumbent gate: incumbent (incumbent 0.21, auto_pure_linear 0.00 tie)
+[K    [G5] [Two-pass] Incumbent gate: incumbent (incumbent 155.86, auto_pure_linear 187.98 moved hiss_pause_excess_db, cathar 185.70 moved hiss_pause_excess_db)
+[K    [G6] [Two-pass] Incumbent gate: incumbent (incumbent 0.00 trips 1, auto_pure_linear 0.00 trips balance_top_db, cathar 0.00 trips balance_top_db)
+[K    [G7] [Two-pass] Incumbent gate: incumbent (incumbent 164.10 trips 3, auto_pure_linear 103.96 trips balance_tilt_db_oct,balance_top_db)
+[K    [Two-pass] Group 1 (1 scene(s), 12 s): incumbent
+[K    [Two-pass] Group 2 (1 scene(s), 44 s): incumbent
+[K    [Two-pass] Group 3 (1 scene(s), 502 s): cathar
+[K    [Two-pass] Group 4 (1 scene(s), 27 s): incumbent
+[K    [Two-pass] Group 5 (1 scene(s), 564 s): incumbent
+[K    [Two-pass] Group 6 (1 scene(s), 534 s): incumbent
+[K    [Two-pass] Group 7 (1 scene(s), 10 s): incumbent
+   [System] Processing Task: 008_Interviu_SOTI_Dr._Cristian_Alexandrescu_1994.mkv
+[K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 14.96 trips 1, cathar 68.26 moved hiss_prog_excess_db,hiss_pause_excess_db,hiss_pump_db)
+[K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 28.88, cathar 68.71 moved hiss_prog_excess_db,hiss_pause_excess_db,gap_mod_dist_db)
+[K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 13.41 trips 1, auto_pure_linear 21.42 moved hiss_pause_excess_db, cathar 36.68 moved hiss_pause_excess_db)
+[K    [G4] [Two-pass] Incumbent gate: incumbent (incumbent 21.12 trips 1, auto_pure_linear 43.19 moved hiss_pause_excess_db, cathar 53.88 trips gap_mod_dist_db)
+[K    [G5] [Two-pass] Incumbent gate: incumbent (incumbent 23.89, auto_pure_linear 60.51 moved hiss_pause_excess_db, cathar 23.86 moved hiss_prog_kept_soft_db)
+[K    [Two-pass] Group 1 (1 scene(s), 21 s): incumbent
+[K    [Two-pass] Group 2 (1 scene(s), 24 s): incumbent
+[K    [Two-pass] Group 3 (1 scene(s), 55 s): incumbent
+[K    [Two-pass] Group 4 (1 scene(s), 65 s): incumbent
+[K    [Two-pass] Group 5 (1 scene(s), 270 s): incumbent
+   [System] Processing Task: 009_vhs_bingo.mkv
+[K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 41.84 trips 4, auto_pure_linear 41.54 trips hiss_prog_kept_hf_db,balance_tilt_db_oct,balance_presence_db,balance_top_db, cathar 225.33 trips hiss_prog_margin_db,hiss_pump_db,hiss_prog_kept_hf_db,balance_tilt_db_oct,balance_presence_db,balance_top_db)
+[K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 67.44 trips 4, auto_pure_linear 65.76 moved hiss_pause_excess_db)
+[K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 65.00 trips 4, auto_pure_linear 40.01 trips balance_top_db)
+[K    [G4] [Two-pass] Incumbent gate: incumbent (incumbent 39.10 trips 4, auto_pure_linear 173.68 trips balance_top_db)
+[K    [G5] [Two-pass] Incumbent gate: incumbent (incumbent 39.32 trips 4, auto_pure_linear 239.30 trips hiss_pause_margin_db,balance_top_db)
+[K    [Two-pass] Group 1 (1 scene(s), 2010 s): incumbent
+[K    [Two-pass] Group 2 (1 scene(s), 11 s): incumbent
+[K    [Two-pass] Group 3 (1 scene(s), 35 s): incumbent
+[K    [Two-pass] Group 4 (1 scene(s), 22 s): incumbent
+[K    [Two-pass] Group 5 (1 scene(s), 23 s): incumbent
+   [System] Processing Task: 010__i-ai_vaccinat_feti_a_mpotriva_cancerului_de_col_uterin_2010.mkv
+[K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 42.18, auto_pure_linear 86.09 moved hiss_prog_excess_db,hiss_pause_excess_db, cathar 38.19 moved hiss_prog_kept_soft_db)
+[K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 33.39, auto_pure_linear 52.69 moved hiss_pause_excess_db, cathar 25.03 moved hiss_prog_kept_soft_db)
+[K    [Two-pass] Group 1 (1 scene(s), 329 s): incumbent
+[K    [Two-pass] Group 2 (1 scene(s), 131 s): incumbent
+   [System] Processing Task: 011_Inregistrari_Sabina_12.6.1997_.mkv
+   [System] Processing Task: 012_Inregistrari_Sabina_19.10.1996_.mkv
+[K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 27.58, auto_pure_linear 25.74 tie, cathar 228.19 trips hiss_prog_margin_db)
+[K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 94.40, auto_pure_linear 139.35 moved hiss_pause_excess_db, cathar 199.21 moved hiss_prog_excess_db,hiss_pause_excess_db,hiss_prog_kept_hf_db,hiss_prog_kept_soft_db,hiss_island_kurt,balance_top_db)
+[K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 2.37, auto_pure_linear 2.93)
+[K    [G4] [Two-pass] Incumbent gate: incumbent (incumbent 2.76, auto_pure_linear 2.97 trips hiss_pump_db, cathar 0.09 trips hiss_pump_db)
+[K    [Two-pass] Group 1 (1 scene(s), 1435 s): incumbent
+[K    [Two-pass] Group 2 (1 scene(s), 149 s): incumbent
+[K    [Two-pass] Group 3 (1 scene(s), 19 s): incumbent
+[K    [Two-pass] Group 4 (1 scene(s), 237 s): incumbent
+   [System] Processing Task: 013_Inregistrari_Sabina_19.5.1996_.mkv
+   [System] Processing Task: 014_Inregistrari_Sabina_22.3.1997_.mkv
+[K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 165.54 trips 1, auto_pure_linear 166.17 trips hiss_pause_margin_db, cathar 203.59 moved hiss_prog_excess_db,hiss_pump_db,hiss_prog_kept_hf_db,hiss_prog_kept_soft_db)
+[K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 3.01, auto_pure_linear 2.70 moved hiss_prog_kept_soft_db)
+[K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 2.89, auto_pure_linear 2.85 moved hiss_prog_kept_soft_db)
+[K    [G4] [Two-pass] Incumbent gate: auto_pure_linear (incumbent 2.87, auto_pure_linear 2.85)
+[K    [G5] [Two-pass] Incumbent gate: incumbent (incumbent 2.90, auto_pure_linear 2.95 moved hiss_prog_kept_soft_db, cathar 0.00 moved hiss_prog_kept_soft_db)
+[K    [G6] [Two-pass] Incumbent gate: incumbent (incumbent 185.89 trips 1, auto_pure_linear 39.56 moved hiss_prog_kept_soft_db,gap_mod_dist_db)
+[K    [G7] [Two-pass] Incumbent gate: incumbent (incumbent 24.60, auto_pure_linear 3.84 trips hiss_pump_db)
+[K    [G8] [Two-pass] Incumbent gate: incumbent (incumbent 191.22, auto_pure_linear 192.46 moved hiss_prog_kept_soft_db)
+[K    [G9] [Two-pass] Incumbent gate: incumbent (incumbent 275.04 trips 1, auto_pure_linear 257.63 moved hiss_prog_kept_soft_db)
+[K    [G10] [Two-pass] Incumbent gate: incumbent (incumbent 249.25, auto_pure_linear 223.44 moved hiss_prog_kept_soft_db)
+[K    [G11] [Two-pass] Incumbent gate: incumbent (incumbent 195.68, auto_pure_linear 182.53 moved hiss_prog_kept_soft_db, cathar 207.96 moved hiss_prog_excess_db,hiss_prog_kept_soft_db,gap_mod_dist_db,balance_top_db)
+[K    [G12] [Two-pass] Incumbent gate: incumbent (incumbent 200.84 trips 1, auto_pure_linear 48.45 moved hiss_prog_kept_soft_db,gap_mod_dist_db)
+[K    [G13] [Two-pass] Incumbent gate: incumbent (incumbent 287.50 trips 1, auto_pure_linear 37.20 moved hiss_prog_kept_hf_db,hiss_prog_kept_soft_db,gap_mod_dist_db)
+[K    [G14] [Two-pass] Incumbent gate: incumbent (incumbent 286.21 trips 1, auto_pure_linear 52.11 moved hiss_prog_kept_soft_db,gap_mod_dist_db, cathar 39.51 moved hiss_prog_kept_soft_db,gap_island_kurt,gap_mod_dist_db)
+[K    [G15] [Two-pass] Incumbent gate: incumbent (incumbent 283.23 trips 1, auto_pure_linear 51.00 moved hiss_prog_kept_soft_db,gap_mod_dist_db, cathar 12.17 moved hiss_prog_kept_soft_db,gap_island_kurt,gap_mod_dist_db)
+[K    [G16] [Two-pass] Incumbent gate: incumbent (incumbent 190.83 trips 1, auto_pure_linear 73.92 moved hiss_prog_kept_soft_db,gap_mod_dist_db)
+[K    [G17] [Two-pass] Incumbent gate: incumbent (incumbent 237.94, auto_pure_linear 214.83 moved hiss_prog_kept_soft_db)
+[K    [G18] [Two-pass] Incumbent gate: incumbent (incumbent 251.38, auto_pure_linear 250.24 moved hiss_prog_kept_soft_db)
+[K    [G19] [Two-pass] Incumbent gate: incumbent (incumbent 263.98 trips 1, auto_pure_linear 261.42 trips balance_tilt_db_oct)
+[K    [G20] [Two-pass] Incumbent gate: incumbent (incumbent 256.72, auto_pure_linear 257.47 moved hiss_prog_kept_soft_db)
+[K    [G21] [Two-pass] Incumbent gate: incumbent (incumbent 181.62, auto_pure_linear 179.11 moved hiss_prog_excess_db, cathar 180.53 moved hiss_prog_excess_db,hiss_prog_kept_soft_db,gap_island_kurt,gap_mod_dist_db)
+[K    [G22] [Two-pass] Incumbent gate: incumbent (incumbent 250.55, auto_pure_linear 250.28 moved hiss_prog_kept_soft_db, cathar 232.11 trips gap_mod_dist_db,balance_top_db)
+[K    [G23] [Two-pass] Incumbent gate: incumbent (incumbent 2.86, auto_pure_linear 2.87 moved hiss_prog_kept_soft_db)
+[K    [G24] [Two-pass] Incumbent gate: incumbent (incumbent 3.46 trips 1, auto_pure_linear 2.93 tie, cathar 21.82 trips balance_top_db)
+[K    [G25] [Two-pass] Incumbent gate: incumbent (incumbent 192.01 trips 1, auto_pure_linear 42.35 moved hiss_prog_kept_hf_db,hiss_prog_kept_soft_db,gap_mod_dist_db,balance_top_db)
+[K    [Two-pass] Group 1 (3 scene(s), 474 s): incumbent
+[K    [Two-pass] Group 2 (1 scene(s), 10 s): incumbent
+[K    [Two-pass] Group 3 (1 scene(s), 24 s): incumbent
+[K    [Two-pass] Group 4 (1 scene(s), 30 s): auto_pure_linear
+[K    [Two-pass] Group 5 (1 scene(s), 94 s): incumbent
+[K    [Two-pass] Group 6 (1 scene(s), 13 s): incumbent
+[K    [Two-pass] Group 7 (2 scene(s), 18 s): incumbent
+[K    [Two-pass] Group 8 (1 scene(s), 21 s): incumbent
+[K    [Two-pass] Group 9 (1 scene(s), 36 s): incumbent
+[K    [Two-pass] Group 10 (1 scene(s), 43 s): incumbent
+[K    [Two-pass] Group 11 (1 scene(s), 89 s): incumbent
+[K    [Two-pass] Group 12 (1 scene(s), 25 s): incumbent
+[K    [Two-pass] Group 13 (1 scene(s), 16 s): incumbent
+[K    [Two-pass] Group 14 (1 scene(s), 49 s): incumbent
+[K    [Two-pass] Group 15 (1 scene(s), 162 s): incumbent
+[K    [Two-pass] Group 16 (1 scene(s), 37 s): incumbent
+[K    [Two-pass] Group 17 (1 scene(s), 28 s): incumbent
+[K    [Two-pass] Group 18 (1 scene(s), 14 s): incumbent
+[K    [Two-pass] Group 19 (1 scene(s), 33 s): incumbent
+[K    [Two-pass] Group 20 (1 scene(s), 26 s): incumbent
+[K    [Two-pass] Group 21 (1 scene(s), 83 s): incumbent
+[K    [Two-pass] Group 22 (1 scene(s), 101 s): incumbent
+[K    [Two-pass] Group 23 (1 scene(s), 34 s): incumbent
+[K    [Two-pass] Group 24 (1 scene(s), 57 s): incumbent
+[K    [Two-pass] Group 25 (1 scene(s), 34 s): incumbent
+   [System] Processing Task: 015_Inregistrari_Sabina_28.4.1996_.mkv
+[K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 93.57 trips 1, auto_pure_linear 91.20 trips balance_top_db)
+[K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 228.91, auto_pure_linear 244.23 moved hiss_prog_excess_db,hiss_prog_kept_soft_db, cathar 233.95 moved hiss_prog_excess_db,hiss_prog_kept_hf_db,gap_island_kurt,balance_top_db)
+[K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 224.18, auto_pure_linear 80.84 moved hiss_prog_kept_hf_db,hiss_prog_kept_soft_db)
+[K    [G4] [Two-pass] Incumbent gate: incumbent (incumbent 292.60, auto_pure_linear 235.18 moved hiss_prog_kept_soft_db,hiss_island_kurt,gap_mod_dist_db, cathar 282.19 moved hiss_prog_excess_db,gap_island_kurt,gap_mod_dist_db)
+[K    [G5] [Two-pass] Incumbent gate: incumbent (incumbent 190.06 trips 1, auto_pure_linear 32.07 moved hiss_prog_kept_hf_db,hiss_prog_kept_soft_db,balance_top_db, cathar 29.86 moved hiss_pump_db,hiss_prog_kept_soft_db,gap_island_kurt,gap_mod_dist_db,balance_top_db)
+[K    [Two-pass] Group 1 (1 scene(s), 19 s): incumbent
+[K    [Two-pass] Group 2 (1 scene(s), 184 s): incumbent
+[K    [Two-pass] Group 3 (1 scene(s), 20 s): incumbent
+[K    [Two-pass] Group 4 (1 scene(s), 62 s): incumbent
+[K    [Two-pass] Group 5 (1 scene(s), 69 s): incumbent
+   [System] Processing Task: 016_Inregistrari_Sabina_31.12.1996_.mkv
+[K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 207.63 trips 1, auto_pure_linear 207.03 trips hiss_pump_db, cathar 217.28 moved hiss_pause_excess_db)
+[K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 2.79, auto_pure_linear 2.76 moved balance_top_db)
+[K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 35.65, auto_pure_linear 3.53 trips gap_mod_dist_db)
+[K    [G4] [Two-pass] Incumbent gate: incumbent (incumbent 268.54 trips 1, auto_pure_linear 187.16 trips gap_mod_dist_db,balance_top_db)
+[K    [G5] [Two-pass] Incumbent gate: incumbent (incumbent 230.67 trips 2, auto_pure_linear 157.25 moved hiss_prog_kept_hf_db,hiss_prog_kept_soft_db)
+[K    [G6] [Two-pass] Incumbent gate: incumbent (incumbent 147.47, auto_pure_linear 143.36 moved hiss_prog_kept_soft_db,hiss_island_kurt,gap_mod_dist_db, cathar 246.29 moved hiss_prog_excess_db,hiss_pump_db,hiss_island_kurt,gap_island_kurt,gap_mod_dist_db)
+[K    [Two-pass] Group 1 (1 scene(s), 82 s): incumbent
+[K    [Two-pass] Group 2 (1 scene(s), 7 s): incumbent
+[K    [Two-pass] Group 3 (1 scene(s), 11 s): incumbent
+[K    [Two-pass] Group 4 (1 scene(s), 16 s): incumbent
+[K    [Two-pass] Group 5 (1 scene(s), 27 s): incumbent
+[K    [Two-pass] Group 6 (1 scene(s), 64 s): incumbent
+   [System] Processing Task: 017_gaudeamus5__source.mkv
+[K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 231.38 trips 1, auto_pure_linear 244.77 trips hiss_pump_db)
+[K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 0.00 trips 1, auto_pure_linear 6.50)
+[K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 84.70, auto_pure_linear 84.26 tie, cathar 69.00 moved hiss_pump_db,hiss_prog_kept_soft_db,hiss_island_kurt,gap_island_kurt,gap_mod_dist_db)
+[K    [G4] [Two-pass] Incumbent gate: incumbent (incumbent 15.53, auto_pure_linear 12.93 moved hiss_prog_kept_soft_db,balance_top_db)
+[K    [Two-pass] Group 1 (1 scene(s), 26 s): incumbent
+[K    [Two-pass] Group 2 (1 scene(s), 9 s): incumbent
+[K    [Two-pass] Group 3 (1 scene(s), 256 s): incumbent
+[K    [Two-pass] Group 4 (1 scene(s), 9 s): incumbent
