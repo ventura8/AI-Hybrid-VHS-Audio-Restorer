@@ -1213,6 +1213,49 @@ pick rendering both engines on two)
 decoded to the same audio with both switches on as with both off (sha256
 `ae8dad4d...`), in 323.6 s against 431.7 s.
 
+### Two-pass v2 status
+
+Every two-pass v2 key is off by default, so every output keeps v1.5.0's
+bytes. The ear's confirmation campaign
+(`scripts/confirm_two_pass_presets.py --feature KEY[=VALUE]`) stands at:
+
+| Key | Ear verdict |
+| -------------------------------- | ----------------------------------- |
+| `two_pass_defect_map` | PENDING |
+| `two_pass_defect_repair` | tie (set 01): off |
+| `two_pass_repair_before_print` | PENDING |
+| `two_pass_buzz_repair` | PENDING |
+| `two_pass_buzz_template` | PENDING |
+| `two_pass_hum_subtract` | PENDING |
+| `two_pass_wow_correct` | PENDING |
+| `suppress_cepstral_smoothing` | PENDING (set 05 failed: disk full) |
+| `suppress_omlsa_gain` | PENDING |
+| `suppress_masking_floor` | refused (set 04): off |
+| `two_pass_tracked_print` | PENDING |
+| `two_pass_control_curves` | deferred: the table is all-zero |
+| `two_pass_region_select` | PENDING |
+| `two_pass_model_switch` | PENDING |
+| `two_pass_model_candidates` | PENDING |
+| `two_pass_gate_whole_file_check` | PENDING |
+
+The masking floor tripped 7 material IA guards and read the hiss worse on 12
+clips. The control curves are deferred: `two_pass_control_table` ships with
+every offset 0 and `scripts/tune_control_curves.py` has not filled it, so
+turning the curves on changes no sample. `two_pass_model_switch` is the
+switch that selects the region switch (its renders, padding and stage-cache
+key); `two_pass_model_candidates` only lists the extra models it may offer.
+
+**Long tapes and memory** (measured 2026-12-02/03 on a 65 min, 1.09 h,
+stereo 48 kHz tape, `D:/ai_restore_work/v151_longtape`, `mem_cathar.csv`
+and `mem_auto.csv`): cathar peaked at 50.2 GB, in its whole-file SPADE
+declip (two per-channel processes); `auto` peaked at 17.35 GB, its APL
+stages at 7.6 GB. Extrapolated linearly, not measured: a 3-4 h tape would
+take about 21-28 GB in APL and about 138-184 GB in cathar's declip.
+Chunked declip (the 256-aligned chunks `modules/cathar_spans.py` already
+cuts around the defect map's clip events, extended to the whole file) is
+pending; until it lands, restore tapes over an hour with APL or with
+`cathar_declip_mode: detected`.
+
 ## Listener-Round Settings
 
 Keys both engines share, set by the self-driving loops of the listener round
