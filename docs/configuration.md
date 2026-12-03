@@ -921,6 +921,11 @@ Each block fits its own hum series and finds its own glitch train.
   at a 0.2 glitch level, but costs programme under loud speech: a glitch
   21 dB under the voice came down 16 dB by interpolation alone, 26 dB with
   the template.
+  Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
+  glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
+  time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.
+  Not capped yet; the candidates are a time budget per span or LSAR alone
+  (no Burg Janssen) past a glitch count.
 - Mains hum (`modules/hum_subtract.py`). The family is the event's
   `meta.f0_hz` or `meta.mains_hz`, else the scanner's, else the one of 50 and
   60 Hz whose lines stand out in the span's quiet spectrum (the 20th
