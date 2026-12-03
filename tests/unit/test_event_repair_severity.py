@@ -30,22 +30,34 @@ def _tape(seconds=6.0):
     return audio
 
 
-def test_real_map_events_land_inside_zero_to_one(tmp_path):
-    wav = tmp_path / "tape.wav"
-    sf.write(str(wav), np.stack([_tape()] * 2, axis=1).astype(np.float32), RATE, subtype="FLOAT")
-    events = defect_map.build_defect_map(wav)["events"]
-    by_kind = {}
-    for event in events:
-        by_kind.setdefault(event["type"], []).append(event)
+def _assert_raw_readings_in_detector_units(by_kind):
     assert {"click", "clip", "dropout"} <= set(by_kind)
     # The raw readings are the detectors' units: sigmas over 10, dB.
     assert all(event["severity"] >= defect_impulses.CLICK_THRESHOLD for event in by_kind["click"])
     assert all(event["severity"] >= defect_levels.DROPOUT_DEPTH_DB for event in by_kind["dropout"])
+
+
+def _by_kind(events):
+    by_kind = {}
+    for event in events:
+        by_kind.setdefault(event["type"], []).append(event)
+    return by_kind
+
+
+def _assert_on_zero_to_one_and_not_clamped(events, kind):
+    severities = [event_repair.severity_of(event) for event in events]
+    assert all(0.0 <= value <= 1.0 for value in severities), kind
+    # Before the scales every one of them clamped to 1.
+    assert min(severities) < 1.0, kind
+
+
+def test_real_map_events_land_inside_zero_to_one(tmp_path):
+    wav = tmp_path / "tape.wav"
+    sf.write(str(wav), np.stack([_tape()] * 2, axis=1).astype(np.float32), RATE, subtype="FLOAT")
+    by_kind = _by_kind(defect_map.build_defect_map(wav)["events"])
+    _assert_raw_readings_in_detector_units(by_kind)
     for kind in ("click", "clip", "dropout"):
-        severities = [event_repair.severity_of(event) for event in by_kind[kind]]
-        assert all(0.0 <= value <= 1.0 for value in severities), kind
-        # Before the scales every one of them clamped to 1.
-        assert min(severities) < 1.0, kind
+        _assert_on_zero_to_one_and_not_clamped(by_kind[kind], kind)
     clicks = sorted(by_kind["click"], key=lambda event: event["severity"])
     assert event_repair.severity_of(clicks[0]) < event_repair.severity_of(clicks[-1])
 

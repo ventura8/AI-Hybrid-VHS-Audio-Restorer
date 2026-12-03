@@ -124,18 +124,32 @@ def test_the_restored_length_is_kept_when_the_reference_is_shorter(tmp_path):
     assert sf.info(str(output)).frames == sf.info(str(restored)).frames
 
 
+def _assert_resampled_to_48k_with_a_warning(tmp_path, output, other):
+    assert output is not None
+    assert sf.info(str(output)).samplerate == 48000
+    assert sf.info(str(output)).frames == sf.info(str(other)).frames
+    assert sf.info(str(tmp_path / "a.reference_48000.wav")).samplerate == 48000
+    _assert_the_resample_was_warned(tmp_path)
+
+
+def _assert_the_resample_was_warned(tmp_path):
+    log = (tmp_path / "session_log.txt").read_text(encoding="utf-8")
+    assert "resampling the reference to 48000 Hz" in log
+    assert "WARNING" in log
+
+
+def _gaps_at_48k(programme):
+    return _gaps(np.round(resample_poly(sf.read(str(programme), dtype="float64", always_2d=True)[0][:, 0], 160, 147), 4))
+
+
 def test_a_reference_at_another_rate_is_resampled_to_the_restored_rate_with_a_warning(tmp_path):
     source, restored, programme, _gaps_ = _leaky_pair(tmp_path, seconds=8.0)
     samples = sf.read(str(restored), dtype="float32", always_2d=True)[0]
-    quiet = _gaps(np.round(resample_poly(sf.read(str(programme), dtype="float64", always_2d=True)[0][:, 0], 160, 147), 4))
+    quiet = _gaps_at_48k(programme)
     other = tmp_path / "restored48.wav"
     sf.write(str(other), resample_poly(samples, 160, 147, axis=0), 48000, subtype="FLOAT")
     output = spectral_suppress.suppress_by_reference_or_none(source, other, tmp_path / "a.wav", **SETTINGS)
-    assert output is not None and sf.info(str(output)).samplerate == 48000
-    assert sf.info(str(output)).frames == sf.info(str(other)).frames
-    assert sf.info(str(tmp_path / "a.reference_48000.wav")).samplerate == 48000
-    log = (tmp_path / "session_log.txt").read_text(encoding="utf-8")
-    assert "resampling the reference to 48000 Hz" in log and "WARNING" in log
+    _assert_resampled_to_48k_with_a_warning(tmp_path, output, other)
     # The hiss the restored audio kept still comes down, as at equal rates.
     assert _band_db(output, 3000, 16000, quiet) < _band_db(other, 3000, 16000, quiet) - 12.0
 
