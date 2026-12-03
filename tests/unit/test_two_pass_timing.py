@@ -19,6 +19,13 @@ def test_stage_logs_each_run_and_the_totals(monkeypatch):
     assert text.count("Timing: gate") == 2
     assert "Timing: mux" in text
     assert "Timing total: gate" in text and "over 2" in text
+
+
+def test_reset_forgets_the_totals(monkeypatch):
+    lines = []
+    monkeypatch.setattr("modules.utils.log_msg", lines.append)
+    with two_pass_timing.stage("gate"):
+        pass
     two_pass_timing.reset()
     lines.clear()
     two_pass_timing.summary()
