@@ -1,19 +1,29 @@
 """AGC and compander pumping for the defect map (`modules/defect_map.py`), read on the mono mix.
 
 A Hi-Fi deck's noise reduction is a 2:1 compander (IEC 60774-2: peak detection, attack 3-10 ms, recovery 70 ms); a
-mistracking one, or an AGC, leaves the tape's noise floor moving with the programme: after a loud passage stops, the
-hiss swells and decays back (the expander's recovery) or dips and recovers slowly (an AGC), over tens to hundreds of
-milliseconds of what should be a steady pause.
+mistracking one leaves the tape's noise floor riding the programme: the hiss rises under each loud passage, at half its
+level in dB, and falls back after it with the expander's recovery. An AGC does the opposite: it pulls the floor down
+under a loud passage and lets it recover slowly.
 
-Per `FRAME_S` frame the level of the hiss band (`HISS_BAND_HZ`) and of the programme band (`PROGRAMME_BAND_HZ`) is
-read against each band's floor over the window (`FLOOR_PERCENTILE`). A pump frame is one whose hiss band stands
-`PUMP_MIN_DB` or more off its floor while the programme band stands off its own floor by the same amount, within
-`SHAPE_TOLERANCE_DB`: the whole noise floor moved, keeping the hiss's spectrum. A reverb tail or a sung note's decay
-carries the programme's spectrum, standing far higher over the programme band's floor than over the hiss band's; a
-word-final 's' stands over the hiss band alone. Neither is read. A run of `MIN_FRAMES` or more pump frames counts only
-when it starts within `RELEASE_S` of the programme band standing `LOUD_DB` over its floor: pumping follows a loud
-passage. Its severity is the largest modulation in dB; `meta` carries the direction (`swell` or `dip`), the run's
-length and its recovery slope in dB per second.
+The floor is read where the programme does not reach. The window's spectrum is split into `BANDS` log-spaced bands
+from `BAND_HZ[0]` to `BAND_HZ[1]` (or 0.45 of the rate); the lowest `PROGRAMME_BANDS` (200 Hz to 1.8 kHz) carry the
+programme's level. Each band is read over its own floor, its median over the pause frames (the programme band within
+`QUIET_DB` of its `FLOOR_PERCENTILE`). Of the bands above the programme bands, the free band is the one whose median
+over the loud frames (`LOUD_DB` over the programme's floor) stands nearest its floor: the programme reaches it least,
+so what moves there under the programme is the tape's floor. The window pumps when all three hold:
+
+- the lift: the free band's median over the loud frames stands `LIFT_DB` or more off its pause median, up (a swell)
+  or down (a dip);
+- the block: the free band's interquartile range over the loud frames stays within `SPREAD_DB`, the floor moved as a
+  whole; programme reaching the band (a fricative, a cymbal, full-band music) scatters it far wider;
+- the law: the free band follows the programme band at a slope (dB per dB, over the loud and pause frames) within
+  `SLOPE_RANGE` in the lift's direction; a 2:1 compander's floor follows at about 0.2-0.4 once the frames are
+  smoothed, programme content at about 1, and a floor that wobbles on its own at about 0.
+
+A pumping window maps one event per loud passage (`LOUD_DB` runs of `MIN_LOUD_S` or more, bridged over gaps under
+`BRIDGE_S`) that ends inside the core: from its release to `RECOVERY_S` after it, where the floor recovers. Its
+severity is the window's lift in dB; `meta` carries the direction (`swell` or `dip`), the length, the free band, its
+spread and its slope. Recall and false alarms: `docs/configuration.md`, the pump paragraphs of "The Defect Map".
 """
 
 import numpy as np
@@ -22,92 +32,136 @@ from modules.defect_impulses import make_event, true_runs
 
 FRAME_S = 0.01
 FFT_SIZE = 2048
-HISS_BAND_HZ = (4000.0, 8000.0)
-PROGRAMME_BAND_HZ = (200.0, 2000.0)
+BAND_HZ = (200.0, 16000.0)
+BANDS = 16
+PROGRAMME_BANDS = 8
+SMOOTH_FRAMES = 5
 FLOOR_PERCENTILE = 10.0
-QUIET_DB = 10.0
-SMOOTH_FRAMES = 3
-PUMP_MIN_DB = 4.0
-SHAPE_TOLERANCE_DB = 6.0
-LOUD_DB = 15.0
-RELEASE_S = 0.05
-MIN_FRAMES = 5
-MIN_FLATNESS = 0.4
+QUIET_DB = 3.0
+LOUD_DB = 10.0
+MIN_FRAMES = 20
+LIFT_DB = 2.0
+SPREAD_DB = 2.5
+SLOPE_RANGE = (0.15, 0.6)
+DIP_SLOPE_RANGE = (0.05, 0.6)
+MIN_LOUD_S = 0.05
+BRIDGE_S = 0.1
+RECOVERY_S = 0.3
+MIN_TOP_HZ = 4000.0
 
 
-def _spectra(mono, rate):
-    """The power spectra of `FFT_SIZE` frames every `FRAME_S`, their bin frequencies and the hop."""
+def _edges(rate):
+    """The `BANDS + 1` band edges in Hz the rate holds."""
+    return np.geomspace(BAND_HZ[0], min(BAND_HZ[1], 0.45 * rate), BANDS + 1)
+
+
+def band_levels_db(mono, rate):
+    """Per `FRAME_S` frame the level in dB of each of the `BANDS` bands (smoothed over `SMOOTH_FRAMES`), and the hop."""
     hop = max(1, int(FRAME_S * rate))
     data = np.asarray(mono, dtype=np.float64)
     count = max(0, (len(data) - FFT_SIZE) // hop + 1)
     index = np.arange(FFT_SIZE)[None, :] + hop * np.arange(count)[:, None]
     power = np.abs(np.fft.rfft(data[index] * np.hanning(FFT_SIZE), axis=1)) ** 2
-    return power, np.fft.rfftfreq(FFT_SIZE, 1.0 / rate), hop
-
-
-def band_levels_db(mono, rate):
-    """Per `FRAME_S` frame: the hiss and programme band levels in dB (each smoothed over `SMOOTH_FRAMES`), the hiss
-    band's spectral flatness, and the hop."""
-    power, freqs, hop = _spectra(mono, rate)
+    freqs = np.fft.rfftfreq(FFT_SIZE, 1.0 / rate)
+    edges = _edges(rate)
+    bands = np.stack([power[:, (freqs >= lo) & (freqs < hi)].mean(axis=1) for lo, hi in zip(edges[:-1], edges[1:])], axis=1)
     kernel = np.ones(SMOOTH_FRAMES) / SMOOTH_FRAMES
-    bands = [power[:, (freqs >= lo) & (freqs < hi)] + 1e-30 for lo, hi in (HISS_BAND_HZ, PROGRAMME_BAND_HZ)]
-    levels = [np.convolve(10.0 * np.log10(np.mean(band, axis=1)), kernel, mode="same") for band in bands]
-    flatness = np.exp(np.mean(np.log(bands[0]), axis=1)) / np.mean(bands[0], axis=1)
-    return {"hiss": levels[0], "programme": levels[1], "flatness": np.convolve(flatness, kernel, mode="same"), "hop": hop}
+    smoothed = np.stack([np.convolve(column, kernel, mode="same") for column in bands.T], axis=1)
+    return 10.0 * np.log10(smoothed + 1e-30), hop
 
 
-def excess_db(hiss, programme):
-    """Each band's frame levels over its floor: its median over the quiet frames, those whose programme band stands
-    within `QUIET_DB` of its `FLOOR_PERCENTILE` (the pauses, wherever the floor rides in them)."""
-    quiet = programme <= float(np.percentile(programme, FLOOR_PERCENTILE)) + QUIET_DB
-    return hiss - float(np.median(hiss[quiet])), programme - float(np.median(programme[quiet]))
+def programme_db(levels):
+    """The programme bands' level per frame, in dB."""
+    return 10.0 * np.log10(np.mean(10.0 ** (levels[:, :PROGRAMME_BANDS] / 10.0), axis=1))
 
 
-def pump_mask(hiss, programme, flatness):
-    """Frames where the noise floor itself moved: the hiss band off its floor and noise-like, the programme band
-    under `LOUD_DB` and off its floor by as much."""
-    shaped = np.abs(programme - hiss) <= SHAPE_TOLERANCE_DB
-    return (np.abs(hiss) >= PUMP_MIN_DB) & shaped & (programme < LOUD_DB) & (flatness >= MIN_FLATNESS)
+def frame_classes(programme):
+    """`(quiet, loud)` frame masks: the programme within `QUIET_DB` of its `FLOOR_PERCENTILE`, or `LOUD_DB` over it."""
+    floor = float(np.percentile(programme, FLOOR_PERCENTILE))
+    return programme <= floor + QUIET_DB, programme >= floor + LOUD_DB
 
 
-def _after_release(programme, lo, lookback):
-    """Whether the programme band stood `LOUD_DB` over its floor within `lookback` frames before frame `lo`."""
-    before = programme[slice(max(0, lo - lookback), lo)]
-    return bool(len(before) and np.max(before) >= LOUD_DB)
+def reading(levels):
+    """The window's pump reading `{lift, spread, slope, band}`, or None when it holds too few pause or loud frames."""
+    programme = programme_db(levels)
+    quiet, loud = frame_classes(programme)
+    if min(int(quiet.sum()), int(loud.sum())) < MIN_FRAMES:
+        return None
+    excess = levels - np.median(levels[quiet], axis=0)
+    upper = np.median(excess[loud, PROGRAMME_BANDS:], axis=0)
+    band = PROGRAMME_BANDS + int(np.argmin(np.abs(upper)))
+    q75, q25 = np.percentile(excess[loud, band], [75, 25])
+    both = quiet | loud
+    slope = float(np.polyfit(programme[both], excess[both, band], 1)[0])
+    return {"lift": float(upper[band - PROGRAMME_BANDS]), "spread": float(q75 - q25), "slope": slope, "band": band}
 
 
-def _event(hiss, span, hop, rate, offset):
-    """The pump event over frames `[lo, hi)`: severity the largest modulation, its direction and recovery slope."""
-    lo, hi = span
-    run = hiss[lo:hi]
-    peak = int(np.argmax(np.abs(run)))
-    seconds = (hi - lo) * hop / float(rate)
-    slope = abs(float(run[peak] - run[-1])) / max(seconds, FRAME_S)
+def _moved_as_a_block(found):
+    """Whether the free band stood `LIFT_DB` off its floor and within `SPREAD_DB` through the loud frames."""
+    return found is not None and abs(found["lift"]) >= LIFT_DB and found["spread"] <= SPREAD_DB
+
+
+def _on_the_law(sign, slope):
+    """Whether the free band followed the programme at a slope within the direction's range."""
+    low, high = SLOPE_RANGE if sign > 0 else DIP_SLOPE_RANGE
+    return low <= sign * slope <= high
+
+
+def pumps(found):
+    """The direction of a pumping reading (+1 a swell, -1 a dip), or 0."""
+    if not _moved_as_a_block(found):
+        return 0
+    sign = 1 if found["lift"] > 0 else -1
+    return sign if _on_the_law(sign, found["slope"]) else 0
+
+
+def loud_runs(loud):
+    """The loud passages `[(lo, hi)]` in frames: runs bridged over gaps under `BRIDGE_S`, `MIN_LOUD_S` or longer."""
+    bridge, shortest = int(BRIDGE_S / FRAME_S), int(MIN_LOUD_S / FRAME_S)
+    filled = loud.copy()
+    for lo, hi in true_runs(~loud):
+        filled[lo:hi] |= _inner_gap(lo, hi, len(loud), bridge)
+    return [(lo, hi) for lo, hi in true_runs(filled) if hi - lo >= shortest]
+
+
+def _inner_gap(lo, hi, length, bridge):
+    """Whether the gap `[lo, hi)` lies between two loud frames and is shorter than `bridge`."""
+    return hi - lo < bridge and 0 < lo and hi < length
+
+
+def _event(release, found, sign, rate):
+    """The pump event from the sample `release` to `RECOVERY_S` after it."""
+    edges = _edges(rate)
     meta = {
-        "direction": "swell" if run[peak] > 0 else "dip",
-        "duration_ms": round(1000.0 * seconds, 1),
-        "recovery_db_per_s": round(slope, 1),
+        "direction": "swell" if sign > 0 else "dip",
+        "duration_ms": round(1000.0 * RECOVERY_S, 1),
+        "band_hz": [round(float(edges[found["band"]]), 1), round(float(edges[found["band"] + 1]), 1)],
+        "spread_db": round(found["spread"], 2),
+        "slope": round(found["slope"], 3),
     }
-    return make_event("pump", offset + lo * hop, offset + hi * hop, None, float(np.abs(run[peak])), meta)
+    return make_event("pump", release, release + int(RECOVERY_S * rate), None, abs(found["lift"]), meta)
 
 
 def pump_events(mono, rate, offset, core):
-    """The pump events of a mono buffer (absolute sample `offset`) whose start falls inside `core`.
+    """The pump events of a mono buffer (absolute sample `offset`) whose loud passage ends inside `core`.
 
-    Each band's floor (`excess_db`) is read over this buffer, the window's core and context, not over the whole file:
-    the same samples can read differently in another window.
+    The reading is taken over this buffer, the window's core and context, not over the whole file: the same samples
+    can read differently in another window.
     """
-    if min(len(mono) / FFT_SIZE, rate / 2.0 / HISS_BAND_HZ[1]) <= 1.0:
+    if not _readable(mono, rate):
         return []
-    frames = band_levels_db(mono, rate)
-    hop = frames["hop"]
-    hiss, programme = excess_db(frames["hiss"], frames["programme"])
-    runs = _runs(hiss, programme, frames["flatness"])
-    return [_event(hiss, run, hop, rate, offset) for run in runs if core[0] <= offset + run[0] * hop < core[1]]
+    levels, hop = band_levels_db(mono, rate)
+    found = reading(levels)
+    sign = pumps(found)
+    releases = _releases(levels, hop, offset) if sign else []
+    return [_event(release, found, sign, rate) for release in releases if core[0] <= release < core[1]]
 
 
-def _runs(hiss, programme, flatness):
-    """The runs of `MIN_FRAMES` or more pump frames that start just after a loud passage."""
-    lookback = max(1, int(RELEASE_S / FRAME_S))
-    runs = [(lo, hi) for lo, hi in true_runs(pump_mask(hiss, programme, flatness)) if hi - lo >= MIN_FRAMES]
-    return [(lo, hi) for lo, hi in runs if _after_release(programme, lo, lookback)]
+def _readable(mono, rate):
+    """Whether the buffer holds four FFT frames and the rate a top band edge of `MIN_TOP_HZ` or more."""
+    return len(mono) >= 4 * FFT_SIZE and _edges(rate)[-1] >= MIN_TOP_HZ
+
+
+def _releases(levels, hop, offset):
+    """The absolute sample at which each loud passage ends (the centre of its first quiet frame)."""
+    return [offset + hi * hop + FFT_SIZE // 2 for _lo, hi in loud_runs(frame_classes(programme_db(levels))[1])]

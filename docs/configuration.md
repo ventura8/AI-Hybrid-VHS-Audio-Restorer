@@ -1169,42 +1169,67 @@ recall 0.95 or more with no false alarm on clean noise over 10 seeds.
 
 A pump is the noise floor riding a loud passage: the Hi-Fi 2:1 compander
 (IEC 60774-2: attack 3-10 ms, recovery 70 ms) mistracking, or an AGC
-(`modules/defect_pump.py`, on the mono mix). Per 10 ms frame the 4-8 kHz
-hiss band and the 200-2000 Hz programme band are read over their floors
-(their medians over the pause frames). A pump frame stands 4 dB or more off
-the floor in the hiss band, with a noise-like spectrum (flatness 0.4 or
-more), while the programme band sits under 15 dB and off its own floor by
-as much, within 6 dB: the whole floor moved. A run of 50 ms or more counts
-when the programme band stood 15 dB up within the 50 ms before it. The
-severity is the largest modulation in dB; `meta` holds the direction
-(`swell` or `dip`), the length and the recovery slope in dB/s. A reverb
-tail or a sung decay carries the programme's spectrum and an 's' stands in
-the hiss band alone, so neither reads. The map moved to version 2 so that
-a cached version 1 map, which holds no pumps, is rebuilt.
+(`modules/defect_pump.py`, on the mono mix). Since 2026-12-03 it is read
+per window, where the programme does not reach. The spectrum is split into
+16 log bands from 200 Hz to 16 kHz; the lowest eight (to 1.8 kHz) carry
+the programme's level, and each band is read over its median in the pause
+frames (the programme within 3 dB of its 10th percentile). Of the upper
+bands, the free one is the band whose median over the loud frames (10 dB
+over the programme's floor) stands nearest its floor. The window pumps when
+the free band's median under the loud frames stands 2 dB or more off its
+pause median (the lift), its interquartile range there stays within 2.5 dB
+(the floor moved as a block; a fricative, a cymbal or full-band music
+scatters it far wider), and it follows the programme at a slope of 0.15-0.6
+dB per dB (a dip, an AGC's fixed pull, 0.05-0.6 the other way): a 2:1
+compander follows at 0.2-0.4 once the frames are smoothed, programme
+content at about 1, and a floor that wanders on its own (realistic-v2's
+3 dB tape-noise wobble) at about 0. A pumping window maps one event per
+loud passage, from its release to 300 ms after it; the severity is the
+lift in dB, and `meta` holds the direction (`swell` or `dip`), the free
+band, its spread and its slope. No repair reads the event yet (the event
+repair and the span repair read only their own types), so the change moves
+no output.
 
-Measured 2026-12-02 (`tests/unit/test_defect_pump.py`, 10 seeds, 74
-bursts each):
+The detector it replaced read 10 ms frames whose 4-8 kHz band stood 4 dB
+off its floor within 50 ms of the programme standing 15 dB up. On
+realistic-v2 material the programme band rarely stands 15 dB over a 15 dB
+margin's floor, and a compander's swell after a word sits under the word's
+own tail, so it mapped none of 100 laid-on compander pumps; and a word's
+tail that passed its shape test read as a pump on 13 fixtures and 30 IA
+excerpts.
 
-| Tape | Recall | False alarms |
-| ------------------------------------------------- | ------ | ------------ |
-| 2:1 compander, attack 3 ms, recovery 70 ms | 74/74 | 0 |
-| 2:1 compander, attack 10 ms, recovery 70 ms | 74/74 | 0 |
-| AGC, 8 dB dip, 0.4 s recovery | 61/74 | 0 |
-| reverb 1.2 s (speech; bright noise bursts) | - | 0; 0 |
-| sung notes, 0.6 s decay | - | 0 |
-| gated speech over steady hiss | - | 0 |
+Measured 2026-12-03 with `scripts/measure_defect_map.py` (the pump row) and
+a laid-on 2:1 compander (attack 5 ms, recovery 70 ms, the hiss riding half
+the programme's peak level in dB, 12 dB over the floor at full level,
+floor-shaped noise) on every third tape-noise or hum fixture of
+realistic-v2; the IA rows are the 238 hunt excerpts
+(`experiments/tune_ia_hunt_v3/excerpts/*.src.wav`), whose truth is unknown,
+so a flag there counts as a false alarm:
 
-On realistic-v2 the pump is found on 1 of the 5 `breathing` fixtures and
-on 13 of the 455 others (22 events in 114 min). That miss is right: the
-fixtures' breath noise sits 30 dB under the programme, 15 dB under their
-tape hiss, so even at its 10 dB swell it lifts the floor 1.0 dB at most,
-under loud speech, and 0.06-0.23 dB in the pauses (computed from each
-fixture's clean programme and the injector's envelope). A broadband
-noise's intensity JND is about 0.5-1 dB, so none of it is audible, and a
-synthetic compander breathing about 1 dB maps nothing on 10 seeds. The
-threshold is not the limit either: at 2.5 or 3 dB the same 1 of 5 is found
-(and 21 or 19 other files). Loosening the release to 10 dB and the
-flatness to 0.3 found 3 of 5 but flagged 166 others.
+| Set | Before | After |
+| -------------------------------------------------------- | ------ | ----- |
+| realistic-v2 `breathing` fixtures found | 1/5 | 0/5 |
+| realistic-v2 other fixtures flagged | 13/455 | 0/455 |
+| IA hunt excerpts flagged | 30/238 | 3/238 |
+| realistic-v2 + 2:1 compander, 12 dB at full level | 0/100 | 69/100 |
+| realistic-v2 + 2:1 compander, 6 dB at full level | - | 11/100 |
+| synthetic 2:1 compander, attack 3 ms / 10 ms (10 seeds) | 74/74 | 74/74 |
+| synthetic AGC, 8 dB dip, 0.4 s recovery (10 seeds) | 61/74 | 74/74 |
+| synthetic reverb, sung decays, gated speech (10 seeds) | 0 | 0 |
+
+The 31 laid-on pumps it misses are music and music-led fixtures without
+20 pause frames (no floor to read) or with programme in every upper band.
+The `breathing` fixtures stay unfound, rightly: their breath noise sits
+30 dB under the programme, 13-17 dB under their tape hiss, so even at its
+10 dB swell it lifts the floor 0.7-1.5 dB at most, 0.1-0.7 dB at the median
+(computed from each fixture's own envelope through the injector), under the
+tape noise's own 3 dB wobble at 0.3-1 Hz and a broadband noise's 0.5-1 dB
+intensity JND; the hit before was one of the frame detector's false alarms.
+A fixture that is to test pump recall needs its breath set against the tape
+hiss, not the programme. The three IA excerpts (capture-a-1789,
+donaldundco-1, pingu-a-very-special-wedding) read lifts of 2.7-5.0 dB at
+spreads of 2.41-2.46 dB and slopes of 0.17-0.26, on the law's edge; whether
+their decks pumped is not known.
 
 ### Model cache
 

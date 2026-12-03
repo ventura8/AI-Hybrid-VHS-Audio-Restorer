@@ -27,13 +27,13 @@ def _hits(events, gates):
 
 @pytest.mark.parametrize("attack_s", [0.003, 0.01])
 def test_a_mistracking_compander_is_found_after_every_burst(attack_s):
-    """A 2:1 compander's swell is mapped after every burst, nowhere else, at 4 dB or more."""
+    """A 2:1 compander's swell is mapped after every burst, nowhere else, at `LIFT_DB` or more."""
     for seed in SEEDS:
         audio, gates = pump_audio.compander(seed, attack_s=attack_s)
         events = _events(audio)
         assert _hits(events, gates) == (len(gates), 0)
         assert {event["meta"]["direction"] for event in events} == {"swell"}
-        assert min(event["severity"] for event in events) >= defect_pump.PUMP_MIN_DB
+        assert min(event["severity"] for event in events) >= defect_pump.LIFT_DB
 
 
 def test_a_breathing_under_the_noise_jnd_is_left_alone():
@@ -94,3 +94,22 @@ def test_the_map_carries_pump_events_through_its_blocks(tmp_path, monkeypatch):
     monkeypatch.setattr(defect_map, "BLOCK_S", 4.0)
     blocked = defect_map.events_of(defect_map.build_defect_map(path, sha="s"), "pump")
     assert len(blocked) == len(gates)
+
+
+@pytest.mark.parametrize(
+    ("found", "direction"),
+    [
+        (None, 0),
+        ({"lift": 1.5, "spread": 1.0, "slope": 0.3}, 0),
+        ({"lift": 6.0, "spread": 4.0, "slope": 0.3}, 0),
+        ({"lift": 6.0, "spread": 1.0, "slope": 0.9}, 0),
+        ({"lift": 6.0, "spread": 1.0, "slope": 0.05}, 0),
+        ({"lift": 6.0, "spread": 1.0, "slope": 0.3}, 1),
+        ({"lift": -6.0, "spread": 1.0, "slope": -0.08}, -1),
+        ({"lift": -6.0, "spread": 1.0, "slope": 0.08}, 0),
+    ],
+)
+def test_a_window_pumps_only_on_the_lift_the_block_and_the_law(found, direction):
+    """Too small a lift, a scattered band (programme reaching it), a slope of programme content (about 1) or of a floor
+    that moves on its own (about 0), or a slope against the lift, reads no pump."""
+    assert defect_pump.pumps(found) == direction
