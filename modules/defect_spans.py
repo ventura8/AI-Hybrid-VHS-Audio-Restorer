@@ -15,14 +15,19 @@
 - wow: the line-rate tone recorded on the tape, tracked per `WOW_FRAME` (`auto_scanner`'s speed reference: the peak
   of the line-rate band, prominent by `DRIFT_REF_PROMINENCE`), its RMS deviation from the span's median in cents;
   present from `WOW_MIN_CENTS`, and read only in a span whose tone stands out as a whistle (a faint or notched tone
-  tracks its own noise: 8-13 cents on realistic-v2 fixtures without wow). Programme pitch never moves this reference,
-  so music is not read as wow. A deck's own linear track carries wow and flutter (under 0.2 % WRMS at SP, 0.3 % at
-  LP, 0.4 % at SLP in Panasonic's service manual; 0.39 % measured), so wow is flagged only clearly past the worst of
-  those: `WOW_MIN_CENTS` is `WOW_DECK_PERCENT` times `WOW_MARGIN` (0.6 %, 10.4 cents). The reading is unweighted RMS,
-  which reads a slow wow no lower than WRMS does, so a healthy SLP track stays under it. On NTSC the
-  15734 Hz tone may be the broadcast's MTS stereo pilot rather than the line whine (Pastuszak 2008 tracked the
-  pilot); a copy that adds a pilot of its own carries a steady tone that reads no wow, so a tape's wow is read
-  only off a tone that moves with it.
+  tracks its own noise: 8-13 cents on realistic-v2 fixtures without wow). The whine that gates it is the whistle
+  reading or the tracked one (`tracked_whistle_db`, from `WOW_TRACKED_PRESENT_DB`): a 1 % wow sweeps the 15.6 kHz
+  line by about 220 Hz, past the whistle's +-30 Hz core, and its Welch peak smears into its neighbourhood (1-6 dB on
+  4 of 20 realistic-v2 `wow_defect` fixtures), while each 0.19 s frame still holds it 31-45 dB over its
+  neighbourhood's median, 46-50 dB under the frames' power; on the default realistic-v2 set a band of noise alone
+  read up to 22 dB, at 72 dB or more under the frames' power (`WOW_TRACKED_FLOOR_DB`). The whistle span itself, and
+  the CRT notch, keep the whistle reading. Programme pitch never moves this reference, so music is not read as wow. A
+  deck's own linear track carries wow and flutter (under 0.2 % WRMS at SP, 0.3 % at LP, 0.4 % at SLP in Panasonic's
+  service manual; 0.39 % measured), so wow is flagged only clearly past the worst of those: `WOW_MIN_CENTS` is
+  `WOW_DECK_PERCENT` times `WOW_MARGIN` (0.6 %, 10.4 cents). The reading is unweighted RMS, which reads a slow wow no
+  lower than WRMS does, so a healthy SLP track stays under it. On NTSC the 15734 Hz tone may be the broadcast's MTS
+  stereo pilot rather than the line whine (Pastuszak 2008 tracked the pilot); a copy that adds a pilot of its own
+  carries a steady tone that reads no wow, so a tape's wow is read only off a tone that moves with it.
 
 Consecutive spans that carry the same defect at the same frequency join into one event whose severity is the largest.
 """
@@ -48,6 +53,9 @@ BUZZ_BASES_HZ = FIELD_RATES_HZ
 WOW_FRAME = 8192
 WOW_BAND_HZ = (15450.0, 15900.0)
 WOW_MIN_SHARE = 0.5
+WOW_NEIGHBOURHOOD_HZ = 500.0
+WOW_TRACKED_PRESENT_DB = 28.0
+WOW_TRACKED_FLOOR_DB = -65.0
 WOW_DECK_PERCENT = 0.4
 WOW_MARGIN = 1.5
 WOW_MIN_CENTS = float(1200.0 * np.log2(1.0 + WOW_DECK_PERCENT * WOW_MARGIN / 100.0))
@@ -119,6 +127,34 @@ def _whine_track(span, rate):
     return np.asarray(track), float(np.mean(prominent))
 
 
+def _frame_spectra(span, rate):
+    """Power spectra of the span's `WOW_FRAME` frames and their bin frequencies."""
+    count = len(span) // WOW_FRAME
+    frames = np.asarray(span[: count * WOW_FRAME], dtype=np.float64).reshape(count, WOW_FRAME)
+    return np.abs(np.fft.rfft(frames * np.hanning(WOW_FRAME), axis=1)) ** 2, np.fft.rfftfreq(WOW_FRAME, 1.0 / rate)
+
+
+def tracked_whistle_db(span, rate):
+    """How far the line whine stands out frame by frame, wherever it drifts in `WOW_BAND_HZ`: the median over
+    `WOW_FRAME` frames of the band's peak over the median of the `WOW_NEIGHBOURHOOD_HZ` around the band, in dB
+    (0 when the span is too short, the rate too low, or that peak under `WOW_TRACKED_FLOOR_DB` of the frames' mean power:
+    an empty band's noise stands as far over its own median)."""
+    if rate / 2.0 <= WOW_BAND_HZ[1] + WOW_NEIGHBOURHOOD_HZ or len(span) < 4 * WOW_FRAME:
+        return 0.0
+    power, freqs = _frame_spectra(span, rate)
+    band = (freqs >= WOW_BAND_HZ[0]) & (freqs <= WOW_BAND_HZ[1])
+    around = (freqs >= WOW_BAND_HZ[0] - WOW_NEIGHBOURHOOD_HZ) & (freqs <= WOW_BAND_HZ[1] + WOW_NEIGHBOURHOOD_HZ) & ~band
+    peaks = power[:, band].max(axis=1)
+    if np.median(peaks) < np.mean(power.sum(axis=1)) * 10.0 ** (WOW_TRACKED_FLOOR_DB / 10.0):
+        return 0.0
+    return max(0.0, float(10.0 * np.log10(np.median(peaks / (np.median(power[:, around], axis=1) + 1e-30)) + 1e-30)))
+
+
+def _whine_present(span, rate, whistle_db):
+    """Whether the span's line whine stands out enough to read wow off: as a whistle, or tracked frame by frame."""
+    return whistle_db >= WHISTLE_PRESENT_DB or tracked_whistle_db(span, rate) >= WOW_TRACKED_PRESENT_DB
+
+
 def wow_reading(span, rate):
     """`(RMS drift in cents, mean line Hz)` of the line whine over the span, (0, 0) where no whine can be tracked."""
     if rate / 2.0 <= WOW_BAND_HZ[1] or len(span) < 4 * WOW_FRAME:
@@ -135,8 +171,8 @@ def span_readings(mono, rate, start, analysis=None):
     stop = start + len(mono)
     hum = hum_from_analysis(analysis, start, stop) if analysis is not None else hum_reading(mono, rate)
     whistle = whistle_reading(mono, rate)
-    # Wow is read only off a whine that stands out as a whistle: a faint or notched one tracks its noise, not the tape.
-    wow = wow_reading(mono, rate) if whistle[0] >= WHISTLE_PRESENT_DB else (0.0, 0.0)
+    # Wow is read only off a whine that stands out: a faint or notched one tracks its noise, not the tape.
+    wow = wow_reading(mono, rate) if _whine_present(mono, rate, whistle[0]) else (0.0, 0.0)
     return {"start": start, "stop": stop, "hum": hum, "whistle": whistle, "buzz": buzz_reading(mono, rate), "wow": wow}
 
 

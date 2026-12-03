@@ -1154,7 +1154,13 @@ its type, sample span, channel and severity. Pass 1 writes it
   must hold for two 4 s spans. The buzz comb takes each harmonic's loudest
   bin within 0.15 % (an EMI buzz drifts with the mains). Wow is flagged only
   past 0.6 % (10.4 cents), 1.5 times a linear track's own 0.4 % WRMS at SLP,
-  and an NTSC 15734 Hz tone may be the MTS pilot.
+  and an NTSC 15734 Hz tone may be the MTS pilot. Wow is read where the line tone
+  stands out as a whistle or, frame by frame, 28 dB over its neighbourhood
+  (`tracked_whistle_db`): a 1 % wow sweeps the line by about 220 Hz and
+  smeared the whistle reading under its line on 4 of 20 `wow_defect`
+  fixtures, which now read wow (20 of 20; `wow_healthy` 0 of 20, the default
+  realistic-v2 set unchanged). The whistle events keep their own reading,
+  and no output reads wow events.
 
 Each click also carries `nmr_db` and `audible`: its AR error against the
 programme's masked threshold, the tape's loud frames played at ear v4's
