@@ -516,22 +516,28 @@ def declip(window, start, stop, severity, rate):
     clipped = at_ceiling(original, levels)
     if not clipped.any():
         return False
-    order, changed = ar_order(severity), False
-    damaged = at_ceiling(window, levels)
-    for cluster in _clusters([(start + lo, start + hi) for lo, hi in impulse_repair._spans(clipped)], order):
-        lo, hi = cluster[0][0], cluster[-1][1]
-        if hi - lo <= AR_GAP_MAX_S * rate and _declip_cluster(window, cluster, damaged, order):
-            _hold(window, original, (start, lo, hi), levels)
-            damaged[lo:hi] = False
-            changed = True
-    return changed
+    order, damaged = ar_order(severity), at_ceiling(window, levels)
+    clusters = _clusters([(start + lo, start + hi) for lo, hi in impulse_repair._spans(clipped)], order)
+    return sum(_declip_and_hold(window, original, (start, cluster), (damaged, levels, order), rate) for cluster in clusters) > 0
+
+
+def _declip_and_hold(window, original, placed, state, rate):
+    """One cluster interpolated and held (`_hold`); its samples stop counting as damage. False when too long or unsolved."""
+    start, cluster = placed
+    damaged, levels, order = state
+    lo, hi = cluster[0][0], cluster[-1][1]
+    if hi - lo > AR_GAP_MAX_S * rate or not _declip_cluster(window, cluster, damaged, order):
+        return False
+    _hold(window, original, (start, lo, hi), levels)
+    damaged[lo:hi] = False
+    return True
 
 
 def _hold(window, original, span, levels):
     """Each clipped sample of `window[lo:hi]` held at or beyond its polarity's level with its original sign; the
     cluster's unclipped samples keep their original value."""
     start, lo, hi = span
-    source = original[lo - start : hi - start]
+    source = original[slice(lo - start, hi - start)]
     was = at_ceiling(source, levels)
     ceiling = np.where(source > 0.0, levels[0], levels[1])
     held = np.sign(source) * np.maximum(np.abs(window[lo:hi]), ceiling)
