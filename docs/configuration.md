@@ -3733,8 +3733,24 @@ synthetic audio, every lag, channel count and source subtype):
   applied), and drops each per-sample grid once the next is built: from
   about 11 GB to about 6 GB per hour of stereo tape at 44.1 kHz (the audio,
   the output, three grids and the spline's float64 copy, down to one grid).
-  The grids stay whole: the Savitzky-Golay edges and the cubic spline's
-  prefilter read the whole signal, so blocks would move the output.
+  Since `perf/dtw-warp-streaming` the warp map is built and applied in
+  blocks of 2^20 output samples (`WARP_BLOCK`): each block computes its
+  linspace grid with linspace's own arithmetic, its `interp1d` map and its
+  Savitzky-Golay smoothing over the block plus 25 samples each side (never
+  under 51, so an edge block fits the same 51 points), and the GPU
+  `grid_sample` or the CPU `map_coordinates` reads the block's indices. The
+  CPU spline prefilter still reads the whole channel: its float64
+  coefficients (one channel at a time, the copy `map_coordinates` made
+  itself before) are computed once and every block interpolates on them.
+  The output is bit-identical to the whole-array warp
+  (`tests/unit/test_dtw_warp_streaming.py`: lengths at every block and
+  window edge, the CPU fallback on float32 and float64 tracks, and the GPU
+  on CUDA). On a synthetic 20 min stereo track at 44.1 kHz (tracemalloc,
+  CPU path) the peak above the input fell from 4,443 MiB to 906 MiB, of
+  which 404 MiB is the output: the maps and their temporaries from about
+  4.0 GB (about 48 GB at 4 h) to about 0.5 GB, one channel's spline
+  coefficients (about 4.8 GB at 4 h on the CPU path, none on the GPU path)
+  plus about 100 MB of block work.
 - The ear judge (`modules/ear/judge.py`) averages each file's channels in
   blocks into one float32 mono array: the whole stereo float32 read (1.3 GB
   per hour per file) no longer sits beside the mono one (0.6 GB); the two

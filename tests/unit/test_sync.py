@@ -116,9 +116,9 @@ def test_apply_warp_gpu_mocked():
     indices_np = np.zeros(10)
 
     with patch.dict(sys.modules, {"torch": mock_torch}):
-        result = modules.sync._apply_warp_gpu(audio_np, indices_np)
+        result = modules.sync._apply_warp_gpu(audio_np, lambda: iter([(0, 1, indices_np[:1])]))
 
-        assert result is expected_output
+        assert result[0].tolist() == pytest.approx([0.1, 0.2])
         mock_torch.nn.functional.grid_sample.assert_called_once()
 
 
@@ -141,6 +141,7 @@ def test_align_shift_failure_fallback(mock_read, tmp_path, capsys):
     assert "Sync failed" in captured.err or "Sync failed" in captured.out
 
 
+@patch("modules.sync.spline_filter", lambda data, *_args, **_kwargs: data)
 @patch("modules.sync.map_coordinates")
 @patch("modules.sync._save_audio_atomic")
 def test_warp_aligned_audio_cpu(mock_save, mock_map, tmp_path):
@@ -153,7 +154,7 @@ def test_warp_aligned_audio_cpu(mock_save, mock_map, tmp_path):
     mock_map.return_value = np.zeros(100)
     mock_save.return_value = True
 
-    modules.sync._warp_aligned_audio_cpu(proc, indices, 2, out, 44100)
+    modules.sync._warp_aligned_audio_cpu(proc, lambda: iter([(0, 100, indices)]), 2, out, 44100)
 
     assert mock_map.call_count == 2  # Once per channel
     assert mock_save.called
@@ -205,7 +206,7 @@ def test_apply_warp_gpu_exception(capsys):
     mock_torch.from_numpy.side_effect = Exception("GPU Boom")
 
     with patch.dict(sys.modules, {"torch": mock_torch}):
-        res = modules.sync._apply_warp_gpu(np.zeros((10, 2)), np.zeros(10))
+        res = modules.sync._apply_warp_gpu(np.zeros((10, 2)), lambda: iter([(0, 10, np.zeros(10))]))
         assert res is None
         captured = capsys.readouterr()
         assert "GPU Warp failed" in captured.out
@@ -276,7 +277,7 @@ def test_apply_warp_gpu_returns_none_when_cuda_unavailable():
     mock_torch.cuda.is_available.return_value = False
 
     with patch.dict(sys.modules, {"torch": mock_torch}):
-        result = modules.sync._apply_warp_gpu(np.zeros((10, 2)), np.zeros(10))
+        result = modules.sync._apply_warp_gpu(np.zeros((10, 2)), lambda: iter([(0, 10, np.zeros(10))]))
 
     assert result is None
 
@@ -288,7 +289,7 @@ def test_apply_warp_gpu_returns_none_for_tiny_input():
     mock_torch.from_numpy.return_value.float.return_value.unsqueeze.return_value.unsqueeze.return_value.to.return_value = MagicMock()
 
     with patch.dict(sys.modules, {"torch": mock_torch}):
-        result = modules.sync._apply_warp_gpu(np.zeros((1, 2)), np.zeros(1))
+        result = modules.sync._apply_warp_gpu(np.zeros((1, 2)), lambda: iter([(0, 1, np.zeros(1))]))
 
     assert result is None
 
