@@ -1282,6 +1282,23 @@ from the whole band (no fricatives) instead of the programme band. A
 fixture meant to test this recall needs a lift well over the wobble (or a
 tape noise without it), or a longer programme. The detector is unchanged.
 
+A later attempt (2026-12-03) read 755 files: 40 `breathing_hiss` and 20
+`pump_strong` positives, 695 negatives (realistic-v2 speech and music, the
+wow fixtures, clean sources). The hiss's spectral shape (the per-frame gain
+of the bands over 3.1 kHz against the file's 10th-percentile print, on
+hiss-shaped frames only, regressed on the programme level) found 10-25% of
+`breathing_hiss` and 40-55% of `pump_strong` at 5% false alarms. The 70 ms
+recovery (the median drop from 10-50 ms to 150-500 ms after loud frames:
+0.56 dB on `pump_strong`, 0.02 on `breathing_hiss`, 0.21 on speech) found
+at most 10%. Both together, as a compander-law matched filter (a 70 ms peak
+follower, correlation at least 0.5, slope 3-12 dB), found 35% and 60% at
+4.7% false alarms, against a target of 70% on both at 5% or less. The shape
+test cannot admit a pumping file's frames and keep speech's high end out,
+`breathing_hiss`'s 3-6 dB lift is no larger than the tape noise's own 3 dB
+wobble, and 15 s clips hold too few loud passages to judge the timing. Next:
+fixtures with a lift well over the wobble on longer clips, or tape noise
+without the wobble. The detector stays as it is.
+
 ### Model cache
 
 `separator_cache_enable` (on) keeps the audio-separator model

@@ -1743,6 +1743,17 @@ captures; the candidates enter only where the ear confirms them per region.
   `wow_defect`, `wow_healthy`), built outside `artifacts/realistic-v2`; on
   2026-12-03 (e0d60e31) pump recall 1/20, wow 16/20 (the misses are whines
   the whistle reading lost), wow false alarms 0/20 (`docs/validation.md`).
+- Pump recall is not reachable on today's fixtures (2026-12-03, 755 files:
+  40 `breathing_hiss`, 20 `pump_strong`, 695 negatives). At 5% false alarms
+  the hiss-shape cue (bands over 3.1 kHz against the 10th-percentile print,
+  regressed on programme level) found 10-25% / 40-55%, the 70 ms recovery
+  cue at most 10% (median drop 0.56 dB pump_strong, 0.02 breathing_hiss,
+  0.21 speech), and a compander-law matched filter (70 ms peak follower,
+  r >= 0.5, slope 3-12 dB) 35% / 60% at 4.7%; the target was 70% on both.
+  The shape test lets speech's highs in, breathing_hiss's 3-6 dB lift is no
+  larger than the tape noise's 3 dB wobble, and 15 s clips hold too few loud
+  passages. Next: a lift well over the wobble on longer clips, or tape noise
+  without it. The detector is unchanged (`docs/configuration.md`).
 - cathar `dehum` is not local: its adaptive tracker reads the whole file,
   so dehum run on chunks differs from the whole-file run by -45 to -55
   dBFS. The hybrid therefore runs dehum on the whole file and splices only
