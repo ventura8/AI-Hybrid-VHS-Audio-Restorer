@@ -26,6 +26,9 @@ pyyaml = "^6.0.4"
 psutil = "^7.2.2"
 tqdm = "^4.70.1"
 pyloudnorm = "^0.2.0"
+# numba: the head-switching buzz repair's Burg recursion compiled (modules/burg_kernel.py), bit-identical
+# to its NumPy form and 3.6x faster on a 1280-order window; it used to arrive only through librosa in ml.
+numba = "^0.68.1"
 
 [tool.poetry.group.ml]
 optional = true
