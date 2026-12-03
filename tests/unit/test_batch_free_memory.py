@@ -1,6 +1,7 @@
 """The batch launcher's free-memory start gate (`modules/batch_free_memory.py`)."""
 
 import sys
+import threading
 from pathlib import Path
 from unittest.mock import patch
 
@@ -90,3 +91,67 @@ def test_admitted_child_waits_for_memory_without_changing_the_job_count(tmp_path
     assert order == ["slept", 1]
     assert gate.running == 0
     assert batch_jobs.job_count(batch_jobs.AUTO, "auto", 52, host) == jobs_before == 5
+
+
+def _admit_all(admission, needs, others=lambda: False):
+    """Admits every (key, need) from its own thread at once; returns {key: seconds waited}."""
+    waited, barrier = {}, threading.Barrier(len(needs))
+
+    def one(key, need):
+        barrier.wait()
+        waited[key] = admission.admit(key, key, need, others)
+
+    threads = [threading.Thread(target=one, args=item) for item in needs]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+    return waited
+
+
+def test_admission_reserves_what_it_admitted_until_it_settles():
+    clock, logs = Clock(), []
+    admission = bfm.Admission(clock, clock.sleep, logs.append)
+    with patch.object(bfm, "free_gb", return_value=(30.0, 30.0)):
+        waited = _admit_all(admission, [("a", 12.0), ("b", 12.0), ("c", 12.0)], others=lambda: True)
+    assert sorted(waited.values())[:2] == [0.0, 0.0]
+    assert max(waited.values()) >= bfm.SETTLE_S
+    assert len(logs) == 1
+
+
+def test_admission_reservation_ends_with_the_file():
+    clock = Clock()
+    admission = bfm.Admission(clock, clock.sleep, lambda _m: None)
+    with patch.object(bfm, "free_gb", return_value=(30.0, 30.0)):
+        admission.admit("a", "a", 12.0, lambda: True)
+        admission.admit("b", "b", 12.0, lambda: True)
+        assert admission.reserved_gb() == 24.0
+        admission.release("a")
+        assert admission.reserved_gb() == 12.0
+        assert admission.admit("c", "c", 12.0, lambda: True) == 0.0
+
+
+def test_the_alone_fallback_admits_exactly_one_file():
+    clock, starts = Clock(), []
+    admission = bfm.Admission(clock, lambda s: _tick(clock, admission, s), lambda _m: None)
+    original = admission.admit
+
+    def admit(key, name, need, others):
+        waited = original(key, name, need, others)
+        starts.append((key, admission.running()))
+        return waited
+
+    admission.admit = admit
+    with patch.object(bfm, "free_gb", return_value=(1.0, 1.0)):
+        waited = _admit_all(admission, [("a", 10.0), ("b", 10.0)])
+    assert [running for _key, running in starts] == [1, 1]
+    assert sorted(waited.values())[0] == bfm.ALONE_WAIT_S
+    assert sorted(waited.values())[1] > 2 * bfm.ALONE_WAIT_S
+
+
+def _tick(clock, admission, seconds):
+    """Advances the fake clock; past three alone-waits the first admitted file ends."""
+    clock.sleep(seconds)
+    if clock.now > 3 * bfm.ALONE_WAIT_S:
+        admission.release("a")
+        admission.release("b")
