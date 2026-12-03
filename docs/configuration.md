@@ -1932,7 +1932,10 @@ listening session decides otherwise:
   `batch_free_memory.commit_limit_gb`) fails the file at once with
   `UnrecoverableOutOfMemory`, naming the span, instead of paging. The batch and
   two-pass models take the planned span where known (`longest_s`) and assume
-  one chunk before the plan.
+  one chunk before the plan. The unchunked mono declip, one cathar process on
+  the whole file, is refused the same way when its whole-file need passes the
+  commit limit (`whole_file_reserved(..., refuse=True)`), naming the need and
+  the limit; a tape that fits declips as before.
 - `cathar_dehum_freq` (`scanner`, or `0`): `scanner` gives `dehum --freq`
   the scanner's mains family (`notch_hz` 50 or 100 gives 50, 60 or 120
   gives 60; `notch_freq` when the strategy carries no reading) and runs no
@@ -3046,7 +3049,11 @@ adds `aresample=async=1:min_hard_comp=0.1`, which writes silence where the
 timestamps jump and keeps the first sample where it was (no `first_pts`:
 the mux places the track at the source's audio start, see "Mux Timing and
 Rate"). `async=1` also sets `min_comp` to 0.001, so the filter soft-stretches
-every smaller timestamp deviation over 1 ms as well.
+every smaller timestamp deviation over 1 ms as well. A probe that times out
+or that ffprobe fails extracts without the fill and logs a WARNING; a probe
+that cannot start (0xC0000142, or Popen's WinError 1455) after
+`process_start.retrying` fails the file (`memory_guard.reraise_unrecoverable`),
+since a transient shortage must not change the output.
 `audio_gap_fill_hard_only` (off) adds `min_comp=1.0`, so only the hard fill
 acts; on gutsy-subs the two render the same samples (its only deviations
 are the five gaps), and no other source measured has a gap (2026-12-03), so

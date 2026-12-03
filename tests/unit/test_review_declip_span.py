@@ -166,12 +166,11 @@ def test_the_gap_probe_retries_a_start_failure(monkeypatch):
 
 
 def test_the_gap_probe_names_its_cause(monkeypatch):
-    """The WARNING names a start failure that outlasted the retries, ffprobe's last stderr line, or the error."""
+    """The WARNING names ffprobe's last stderr line or the error (a start failure fails the file instead)."""
     monkeypatch.setattr(process_start, "nap", lambda *_a: True)
     monkeypatch.setattr(process_start, "wait_for_commit", lambda **_k: None)
     monkeypatch.setattr(process_start, "stopping", lambda: False)
     cases = [
-        (dict(return_value=_done(process_start.DLL_INIT_FAILED)), "could not start (0xC0000142"),
         (dict(return_value=_done(1, b"first\nx.mkv: Invalid data\n")), "exited 1 (x.mkv: Invalid data)"),
         (dict(side_effect=OSError("gone")), "failed (OSError: gone)"),
     ]

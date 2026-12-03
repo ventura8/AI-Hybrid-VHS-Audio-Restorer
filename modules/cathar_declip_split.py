@@ -94,17 +94,21 @@ def needs_chunks(wav_path):
     return True
 
 
-def whole_file_reserved(runner, input_wav):
+def whole_file_reserved(runner, input_wav, refuse=False):
     """`runner` wrapped so it starts only once the whole-file declip's need fits beside the other stages of this process
-    (`ram_reservations.topped_up`): the free RAM schedules the start, never the path."""
+    (`ram_reservations.topped_up`): the free RAM schedules the start, never the path. With `refuse` (one cathar
+    process on the whole file) a need past the commit limit fails the file before it starts (`refuse_past_commit`)."""
     try:
         info = sf.info(str(input_wav))
         need = whole_need_gb(info.frames, info.samplerate, info.channels)
+        length_s = info.frames / info.samplerate
     except (OSError, RuntimeError, ValueError):
-        need = 0.0
+        need, length_s = 0.0, 0.0
 
     @functools.wraps(runner)
     def run(*args, **kwargs):
+        if refuse:
+            refuse_past_commit(need, length_s, "the whole-file declip")
         with ram_reservations.topped_up("the whole-file declip", need):
             return runner(*args, **kwargs)
 
@@ -217,16 +221,16 @@ def longest_span_s(spans, rate):
     return max(end - start for start, end in spans) / rate
 
 
-def refuse_past_commit(part_gb, span_s):
+def refuse_past_commit(part_gb, span_s, what="one part"):
     """Raises `memory_guard.UnrecoverableOutOfMemory` when one part of `part_gb` cannot fit the commit limit (RAM plus
     page file, read by `batch_free_memory.commit_limit_gb`): it would page to death and fail anyway, so the file
     fails now, naming why, instead of skipping its declip."""
     limit = batch_free_memory.commit_limit_gb()
     if limit is not None and part_gb > limit:
         raise memory_guard.UnrecoverableOutOfMemory(
-            f"{memory_guard.UNRECOVERABLE_MARKER} cathar declip: one part of {span_s / 60:.0f} min needs about "
-            f"{part_gb:.0f} GB, over this machine's {limit:.0f} GB commit limit (RAM plus page file); the tape is "
-            "clipped too densely for a safe time cut."
+            f"{memory_guard.UNRECOVERABLE_MARKER} cathar declip: {what} of {span_s / 60:.0f} min needs about "
+            f"{part_gb:.0f} GB, over this machine's {limit:.0f} GB commit limit (RAM plus page file); "
+            + ("the tape is clipped too densely for a safe time cut." if what == "one part" else "turn on cathar_declip_chunked.")
         )
 
 
