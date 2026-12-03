@@ -50,6 +50,7 @@ from . import config as cfg
 from . import (
     two_pass_cluster,
     two_pass_concurrency,
+    two_pass_grid,
     two_pass_search,
     two_pass_switch,
     two_pass_whole_gate,
@@ -361,13 +362,13 @@ def _read_span(group, scene, start, stop, rate_in, rate_out):
     """Tape samples `[start, stop)` (at `rate_in`) of `scene`'s render, at `rate_out`, as `(n, channels)`.
 
     The positions are mapped through the render's own rate (a kept span is the incumbent's cut, at the incumbent's
-    rate). When the render's rate is not `rate_out`, the span is read with a margin on both sides on the whole render's
-    resampling grid and trimmed, so consecutive blocks and seams equal one resample of the whole render (resampling
+    rate) on the stitch's one grid (`two_pass_grid`: the count is the output's, the start the scene's anchor). When
+    the render's rate is not `rate_out`, the span is read with a margin on both sides on the whole render's resampling
+    grid and trimmed, so consecutive blocks and seams equal one resample of the whole render (resampling
     each block alone put the filter's edge transients, clicks, at every block boundary).
     """
     lo, _hi, offset = _piece_of(group, scene)
-    first = _render_pos(offset - lo, start, rate_in, rate_out)
-    count = _render_pos(offset - lo, stop, rate_in, rate_out) - first
+    first, count = two_pass_grid.render_span(offset - lo, scene.start, (start, stop), (rate_in, rate_out))
     with sf.SoundFile(str(group.renders[group.engine])) as handle:
         data = _resampled_read(handle, first, count, rate_out)
     return data * np.float32(group.gain)
