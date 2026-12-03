@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Set
 
-from modules import log_context, oom_report, process_owner, process_watchdog, run_status
+from modules import log_context, oom_report, process_owner, process_start, process_watchdog, run_status
 
 try:
     import soundfile as sf
@@ -807,7 +807,16 @@ def run_command_with_progress(cmd, env=None, description=DEFAULT_PROGRESS_DESCRI
     Supports FFmpeg and TQDM-style output.
 
     With `timeout` (seconds) a hung command's whole process tree is killed and `subprocess.TimeoutExpired` raised.
+    A command Windows could not start for want of commit (0xC0000142) is waited for and started again
+    (`modules/process_start.py`).
     """
+    label = Path(str(cmd[0])).name
+    once = functools.partial(_run_command_once, cmd, env, description, total_duration, timeout)
+    process_start.retrying(once, label, log=lambda text: log_msg(text, is_error=True))
+
+
+def _run_command_once(cmd, env, description, total_duration, timeout):
+    """One run of `run_command_with_progress`'s command."""
     start_time = time.time()
     sys.stdout.write("\n")  # Ensure we start on a new line
     sys.stdout.flush()

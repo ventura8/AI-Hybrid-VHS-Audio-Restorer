@@ -3927,6 +3927,23 @@ jobs are restored once more, side by side as RAM allows and still as batch
 children, their logs `logs/<name>.retry.log`; a file that fails again, or a
 single failed file, is restored on its own.
 
+A process Windows cannot start for want of commit is not the file's failure
+(`modules/process_start.py`). Twice on 2026-12-02 (21:01 and 22:50) two
+cathar declips beside a batch reached the 124 GB commit limit (61.6 GB of RAM
+plus a fixed 64 GB pagefile), and every process then started failed in its
+DLL initialisation, 0xC0000142 (exit 3221225794, or -1073741502): ffmpeg in
+the batch children and the python of `confirm_trips`. The run recorded "44 of
+52 files failed" and an empty verdict; the same commands a minute later
+succeeded. Since then a command that exits so (every ffmpeg run through
+`run_command_with_progress`, and a batch child itself) is started again up to
+3 times, 60 s apart, each retry first waiting up to 600 s for 4 GB of free
+commit. A stage whose command still cannot start is never skipped
+(`memory_guard.reraise_unrecoverable`): the file fails, and the app exits 75
+(`process_start.EXIT_RESOURCE`) instead of 1. A file whose solo retry exits
+so is restored alone once more after the commit frees. The free-memory start
+gate above already requires both the physical RAM and the commit headroom to
+hold the file's need plus 1 GB, and says so in `fits`.
+
 The figures were measured on 2026-11-29 on a folder of 18 `auto` tapes with
 `batch_jobs: 8` on a 16-core machine with 61.6 GB of RAM and an RTX 5090.
 Seven jobs sampled every 15 s held 3.7 GB of GPU memory each and committed

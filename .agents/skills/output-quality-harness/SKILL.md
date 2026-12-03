@@ -3129,6 +3129,15 @@ ship on partial or stale data):
 - Every set records how many inputs it expected and scored
   (`local_verdict.json`, `ia_summary.json`, `rv2_summary.json`); any
   shortfall, or a Tata tape not scored, blocks the verdict by name.
+- A step that scored 0 of its inputs writes no verdict or summary (and
+  removes a stale one) and runs no `confirm_trips`, so it stays incomplete
+  and the resume redoes it: on 2026-12-02 the commit limit made every new
+  process exit 0xC0000142 and the run recorded an empty verdict. A command
+  that exits so (`confirm_trips`, a scorer, a render) is started again 3
+  times 60 s apart after waiting for free commit (`run` in
+  `scripts/confirm_presets_plumbing.py`, `modules/process_start.py`), and a
+  render that exits 75 (`EXIT_RESOURCE`, a file lost to the commit limit) is
+  resumed on the files without an output (`scripts/confirm_presets_resume.py`).
 - Material trips on any local tape and local hiss moved worse block it; a
   reading the candidate lost (missing or NaN) is a trip, and one neither side
   reads is listed, not passed.

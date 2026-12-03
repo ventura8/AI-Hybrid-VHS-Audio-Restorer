@@ -10,6 +10,7 @@ import threading
 import time
 from pathlib import Path
 
+from modules import process_start
 from scripts.confirm_presets_tally import STEP_COMPLETE, blob_mismatches, eta_text
 
 SCORE_WORKERS = 3
@@ -40,20 +41,26 @@ def main_worktree(repo):
 
 def run(ctx, cmd, cwd, out, progress=None, fresh=False, env=None):
     """Runs `cmd`, appending to `out` (truncating it first with `fresh`); `progress` is `(label, count_fn, total)` for a
-    measured ETA while it runs; `env` adds variables to the run's environment."""
+    measured ETA while it runs; `env` adds variables to the run's environment. A command Windows could not start for
+    want of commit (0xC0000142, 2026-12-02) is waited for and started again (`modules/process_start.py`)."""
     stop = threading.Event()
     if progress:
         threading.Thread(target=_eta, args=(ctx, *progress, stop), daemon=True).start()
     try:
         with open(out, "w" if fresh else "a", encoding="utf-8") as handle:
-            handle.write(f"\n$ {' '.join(map(str, cmd))}\n")
-            handle.flush()
-            command = [str(c) for c in cmd]
-            return subprocess.run(
-                command, cwd=cwd, env={**ctx.env, **(env or {})}, stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT
-            ).returncode
+            return process_start.retrying(lambda: _run_once(ctx, cmd, cwd, env, handle), Path(str(cmd[0])).name, log=ctx.log)
     finally:
         stop.set()
+
+
+def _run_once(ctx, cmd, cwd, env, handle):
+    """One start of `cmd` writing into `handle`; its exit status."""
+    handle.write(f"\n$ {' '.join(map(str, cmd))}\n")
+    handle.flush()
+    command = [str(c) for c in cmd]
+    return subprocess.run(
+        command, cwd=cwd, env={**ctx.env, **(env or {})}, stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT
+    ).returncode
 
 
 def mark_complete(path, code):
@@ -122,6 +129,20 @@ def untracked_code(repo):
     return [f"untracked {line}" for line in out.splitlines() if line.endswith(".py")]
 
 
+def nothing_scored(path, expected, scored, log=print):
+    """Whether a step scored 0 of its `expected` inputs (a render or scorer that could not start, 2026-12-02): its file
+    `path` is then removed, never written, so the step stays incomplete and a resumed run redoes it."""
+    if scored or not expected:
+        return False
+    Path(path).unlink(missing_ok=True)
+    log(f"{Path(path).stem}: 0 of {expected} scored; left incomplete for the resume")
+    return True
+
+
 def write_summary(path, expected, scored):
-    """A set's `{"expected", "scored"}` count, written fresh with the completion marker the report requires."""
+    """A set's `{"expected", "scored"}` count, written fresh with the completion marker the report requires; returns
+    whether it was written (not when 0 of `expected` were scored, `nothing_scored`)."""
+    if nothing_scored(path, expected, scored, log=lambda text: None):
+        return False
     path.write_text(json.dumps({"expected": expected, "scored": scored, "complete": STEP_COMPLETE}), encoding="utf-8")
+    return True

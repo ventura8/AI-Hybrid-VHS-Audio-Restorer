@@ -17,6 +17,11 @@ not the tape's own and must not ship an output that differs from its solo run:
   cathar's SPADE declip on a long tape (about 28 GB per hour) skipped on a solo run would ship the
   tape without its declip and say nothing.
 
+- a command Windows could not start for want of commit (0xC0000142, `process_start`), in every
+  run: the condition is transient, and a stage skipped for it would ship a tape that a rerun a
+  minute later restores whole. `process_start.retrying` waits and retries first; one that outlasts
+  that fails the file, and the app exits `process_start.EXIT_RESOURCE`.
+
 Every stage that skips on failure calls `reraise_unrecoverable(exc)` first.
 """
 
@@ -26,6 +31,8 @@ import re
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from pathlib import Path
+
+from . import process_start
 
 BATCH_CHILD_ENV = "AI_RESTORE_BATCH_CHILD"
 WORK_DIR_MARKER = ".temp_work_"
@@ -136,7 +143,15 @@ def reraise_unrecoverable(exc, inputs=()):
     `inputs` names the files the failed step read: one of the job's own work files gone among them ends
     the file even when the failure (a subprocess's exit status) names none.
     """
-    if is_unrecoverable_out_of_memory(exc):
+    if _must_fail(exc, inputs):
         raise exc
-    if is_vanished_work_file(exc, inputs) or (in_batch_child() and is_out_of_memory(exc)):
-        raise exc
+
+
+def _must_fail(exc, inputs):
+    """Whether `exc` fails the file: see `reraise_unrecoverable`. A start failure is noted for the exit status."""
+    if process_start.is_start_failure(exc):
+        process_start.note()
+        return True
+    if is_unrecoverable_out_of_memory(exc) or is_vanished_work_file(exc, inputs):
+        return True
+    return in_batch_child() and is_out_of_memory(exc)
