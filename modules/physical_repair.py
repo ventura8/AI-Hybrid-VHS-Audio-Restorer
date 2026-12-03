@@ -273,8 +273,19 @@ def _around_cathar(source_wav, audio_dir, strategy, total_duration, plan):
     repaired = repair_events(repaired, audio_dir, strategy, total_duration, plan)
     output_dir = Path(audio_dir) / "physical_repair"
     output_dir.mkdir(parents=True, exist_ok=True)
-    kept = cathar_repair_apl.protect(repaired, source_wav, strategy, output_dir)
+    kept = _protected(repaired, source_wav, strategy, output_dir)
     return _run_stages(Path(kept), output_dir, {"azimuth": True}, total_duration) if plan["azimuth"] else kept
+
+
+def _protected(repaired, source_wav, strategy, output_dir):
+    """`cathar_repair_apl.protect`, or the unprotected `repaired` file when the splice fails (an unrecoverable error,
+    out of memory in a batch child or a vanished work file, still fails the file)."""
+    try:
+        return cathar_repair_apl.protect(repaired, source_wav, strategy, output_dir)
+    except cathar_repair_apl.STAGE_FAILURES as exc:
+        reraise_unrecoverable(exc)
+        log_msg(f"    [Repair] Kept APL's repair unprotected after a failed splice: {exc}", level="WARNING")
+        return repaired
 
 
 def repair_at_events(source_wav, audio_dir, strategy, total_duration, defect_map):

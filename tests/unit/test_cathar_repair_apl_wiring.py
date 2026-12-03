@@ -114,7 +114,7 @@ def test_on_a_group_carries_the_cathar_map_alone(tmp_path, monkeypatch):
     group = _group(tmp_path)
     assert group.defect_map is None
     assert [e["type"] for e in group.cathar_repair_map["events"]] == ["click", "hum"]
-    assert two_pass_maps.stamp_maps(group) == [group.cathar_repair_map]
+    assert two_pass_maps.stamp_maps(group) == [["cathar_repair_map", group.cathar_repair_map]]
 
 
 def test_the_group_strategy_takes_the_cathar_map(tmp_path, monkeypatch):

@@ -12,8 +12,12 @@ denoise, de-esser, SBR and expander never run here: APL's neural stage, suppress
 What cathar repaired is not repaired again: the strategy handed on to APL's chain names the repaired click, crackle,
 clip and dropout spans (`cathar_repaired_map`). APL's event repair (`two_pass_defect_repair`) leaves the events that
 overlap one of them (`unrepaired`); APL's whole-file physical repair runs and then has cathar's samples put back on
-them (`protect`), its azimuth moved after that splice, as a whole-file skew; and the hum subtraction
-(`two_pass_hum_subtract`) loses the hum events cathar dehummed.
+them (`protect`), its azimuth moved after that splice, as a whole-file skew; the hum subtraction
+(`two_pass_hum_subtract`) loses the hum events cathar dehummed; and APL's tracked hum cancellation (`hum_cancel`) runs
+and then has its own input put back on the dehummed spans (`protect_hum`, `cathar_dehummed_map`), so it never treats
+them twice. The surgical mains notch still runs there: it is the incumbent's behaviour on every sample, and it reads
+what is left of the hum after cathar's dehum, never cathar's samples. Every splice edge of the hybrid is an equal-gain
+crossfade inside the azimuth margin (`cathar_spans.FADE_MS`); the event's own samples stay all cathar's.
 
 Off, without a map, or with no event of these kinds, the input and the strategy come back as they were, so every
 output keeps its bytes. Every step streams (`wav_blocks`): a 3-4 h group file is copied blockwise and only the spans
@@ -34,6 +38,8 @@ from .utils import log_msg
 
 MAP_KEY = "cathar_repair_map"
 REPAIRED_KEY = "cathar_repaired_map"
+DEHUMMED_KEY = "cathar_dehummed_map"
+HUM_KINDS = frozenset({"hum"})
 KINDS = frozenset({"click", "crackle", "clip", "dropout", "hum"})
 # The kinds APL's whole-file physical repair would repair again (decrackle, depop, declip, inpaint); hum is the notch's.
 PROTECTED_KINDS = event_repair.REPAIR_KINDS
@@ -86,13 +92,22 @@ def _run(source_wav, work_dir, defect_map, context):
     cathar._require_cathar_binary()
     work_dir.mkdir(parents=True, exist_ok=True)
     current, kinds = source_wav, set()
-    with cathar_spans.active(defect_map):
+    with cathar_spans.active(defect_map, hybrid={"cache_dir": cache_dir(work_dir)}):
         for stage, step in STEPS:
             produced = step(current, work_dir, context)
             if Path(produced) != Path(current):
                 kinds.update(cathar_spans.STAGES[stage][0])
                 current = Path(produced)
     return current, frozenset(kinds)
+
+
+def cache_dir(work_dir):
+    """Where the whole-file dehum output is kept: `cathar_dehum` in the nearest `group_*` folder above `work_dir`
+    (every render of a group, ear pick, search and presets included, sits under it), else in `work_dir`."""
+    for folder in (Path(work_dir), *Path(work_dir).parents):
+        if folder.name.startswith("group_"):
+            return folder / "cathar_dehum"
+    return Path(work_dir) / "cathar_dehum"
 
 
 def _transient(name):
@@ -147,6 +162,8 @@ def handed_strategy(strategy, defect_map, kinds):
     reads) and, when cathar dehummed, without the defect map's hum events it covered (the hum subtraction's)."""
     handed = dict(strategy)
     handed[REPAIRED_KEY] = {**defect_map, "events": events_of(defect_map, kinds & PROTECTED_KINDS)}
+    if "hum" in kinds:
+        handed[DEHUMMED_KEY] = {**defect_map, "events": events_of(defect_map, HUM_KINDS)}
     apl_map = event_repair.load_map(strategy.get("defect_map"))
     if apl_map is not None and "hum" in kinds:
         handed["defect_map"] = _without(apl_map, events_of(event_repair.load_map(strategy.get(MAP_KEY)), {"hum"}))
@@ -168,7 +185,15 @@ def _without(apl_map, repaired):
 def _covered(event, repaired):
     if not event_repair._spanned(event):
         return False
-    return any(other["type"] == event.get("type") and other["start"] < event["end"] and event["start"] < other["end"] for other in repaired)
+    return any(other["type"] == event.get("type") and _overlap(other, event) for other in repaired)
+
+
+def _overlap(other, event):
+    """Whether two events share samples and a channel (a `channel` of None is every channel)."""
+    if not (other["start"] < event["end"] and event["start"] < other["end"]):
+        return False
+    first, second = other.get("channel"), event.get("channel")
+    return first is None or second is None or first == second
 
 
 def protects(strategy):
@@ -176,41 +201,53 @@ def protects(strategy):
     return bool(events_of(_repaired(strategy), PROTECTED_KINDS))
 
 
-def _repaired(strategy):
-    return strategy.get(REPAIRED_KEY) if isinstance(strategy, dict) else None
+def _repaired(strategy, key=REPAIRED_KEY):
+    return strategy.get(key) if isinstance(strategy, dict) else None
 
 
-def protect(produced_wav, reference_wav, strategy, output_dir):
+def protect(produced_wav, reference_wav, strategy, output_dir, which=(REPAIRED_KEY, PROTECTED_KINDS)):
     """`produced_wav` with `reference_wav`'s samples (cathar's repair) put back on the repaired spans and channels.
+    `which` is `(strategy key, event kinds)`: cathar's click, crackle, clip and dropout repairs by default.
 
-    Streamed: `produced_wav` is copied blockwise, then only the spans are read from both and written. `produced_wav`
-    itself when nothing is protected or the stage left the audio as it came."""
-    repaired = _repaired(strategy)
-    if not events_of(repaired, PROTECTED_KINDS) or Path(produced_wav) == Path(reference_wav):
+    Streamed: `produced_wav` is copied blockwise, then only the spans are read from both and written, each edge an
+    equal-gain crossfade inside the azimuth margin. `produced_wav` itself when nothing is protected or the stage left
+    the audio as it came."""
+    key, kinds = which
+    repaired = _repaired(strategy, key)
+    if not events_of(repaired, kinds) or Path(produced_wav) == Path(reference_wav):
         return produced_wav
+    Path(output_dir).mkdir(parents=True, exist_ok=True)
     target = Path(output_dir) / f"{Path(produced_wav).stem}_cathar_kept.wav"
     with atomic_target(target) as partial:
         rate = wav_blocks.copy_float(produced_wav, partial)
         with sf.SoundFile(str(reference_wav)) as reference, sf.SoundFile(str(partial), "r+") as out:
-            for start, stop, channels in spans(repaired, min(out.frames, reference.frames), (rate, out.channels)):
+            for start, stop, channels in spans(repaired, min(out.frames, reference.frames), (rate, out.channels), kinds):
                 _keep(out, reference, (start, stop), channels)
-    log_msg(f"    [{LABEL}] Kept cathar's repair on its spans after APL's physical repair.")
+    stage = "hum cancellation" if key == DEHUMMED_KEY else "physical repair"
+    log_msg(f"    [{LABEL}] Kept cathar's repair on its spans after APL's {stage}.")
     return target
+
+
+def protect_hum(produced_wav, input_wav, strategy, output_dir):
+    """`produced_wav` (APL's hum cancellation) with its input put back on the spans cathar dehummed, so the hum there
+    is treated once; `produced_wav` itself with no dehummed span."""
+    return protect(produced_wav, input_wav, strategy, output_dir, (DEHUMMED_KEY, HUM_KINDS))
 
 
 def _keep(out, reference, span, channels):
     rows = wav_blocks.read_rows(out, *span)
-    rows[:, channels] = wav_blocks.read_rows(reference, *span)[:, channels]
+    fade = cathar_spans.edge_fade(out.samplerate, span[1] - span[0])
+    rows[:, channels] = cathar_spans.crossfade(rows[:, channels], wav_blocks.read_rows(reference, *span)[:, channels], fade)
     wav_blocks.write_rows(out, span[0], rows)
 
 
-def spans(repaired, length, shape):
-    """The repaired events as `(start, stop, [channels])` in the audio's samples, widened by cathar's azimuth reach as
-    `cathar_spans` widened them before its splice. `shape` is `(rate, channels)`."""
+def spans(repaired, length, shape, kinds=PROTECTED_KINDS):
+    """The repaired events of `kinds` as `(start, stop, [channels])` in the audio's samples, widened by cathar's azimuth
+    reach as `cathar_spans` widened them before its splice. `shape` is `(rate, channels)`."""
     rate, count = shape
     ratio, pad = rate / float(repaired["sample_rate"]), cathar_spans.azimuth_pad(rate)
     found = []
-    for event in events_of(repaired, PROTECTED_KINDS):
+    for event in events_of(repaired, kinds):
         start, stop = event_repair._scaled(event, ratio, length)
         channels = list(event_repair._channels(event, count))
         if stop > start and channels:

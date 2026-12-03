@@ -942,23 +942,23 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     source (`wow_correct.apply`), which keeps each scene's length; off, it reads `original_wav` itself.
     """
     _SCAN_MEMO.clear()
-    two_pass_cathar_auto.begin(mode)
-    segmentation = _segmentation(original_wav, work_dir)
-    if len(segmentation.scenes) < 2:
-        log_msg("  [Two-pass] Pass 1: one scene: the single pass runs unchanged.")
-        return False
-    log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
-    _log_scenes(segmentation, segmentation.rate)
-    original_wav = wow_correct.apply(original_wav, work_dir, segmentation)
-    tape_engine, tape_strategy = _tape_scan(mode, original_wav)
-    if not _applies(mode, tape_engine):
-        return False
-    folder = Path(work_dir) / "two_pass"
-    incumbent = render_incumbent(original_wav, folder, tape_engine, tape_strategy, video_dur)
-    incumbent.alternates = two_pass_switch.render_alternates(original_wav, folder, incumbent, video_dur)
-    restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
-    _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))
-    return True
+    with two_pass_cathar_auto.running(mode):
+        segmentation = _segmentation(original_wav, work_dir)
+        if len(segmentation.scenes) < 2:
+            log_msg("  [Two-pass] Pass 1: one scene: the single pass runs unchanged.")
+            return False
+        log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
+        _log_scenes(segmentation, segmentation.rate)
+        original_wav = wow_correct.apply(original_wav, work_dir, segmentation)
+        tape_engine, tape_strategy = _tape_scan(mode, original_wav)
+        if not _applies(mode, tape_engine):
+            return False
+        folder = Path(work_dir) / "two_pass"
+        incumbent = render_incumbent(original_wav, folder, tape_engine, tape_strategy, video_dur)
+        incumbent.alternates = two_pass_switch.render_alternates(original_wav, folder, incumbent, video_dur)
+        restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
+        _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))
+        return True
 
 
 def _applies(mode, tape_engine):

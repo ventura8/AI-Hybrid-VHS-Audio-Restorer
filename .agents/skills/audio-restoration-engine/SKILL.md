@@ -1527,8 +1527,14 @@ Known gaps:
   APL's defect repairs and notch. APL's event repair skips those events
   (`unrepaired`), its whole-file physical repair gets cathar's samples put
   back on them with azimuth run after the splice (`protect`), and the hum
-  subtraction drops the dehummed hum events. No denoise, de-esser, SBR or
-  expander from cathar. Streamed; in the neural cache key. Campaign switch
+  subtraction drops the dehummed hum events; `hum_cancel` gets its input
+  put back on them (`protect_hum`), the surgical notch still runs there
+  (incumbent behaviour). A failed `protect` falls back to the unprotected
+  file (azimuth still runs). Hybrid splices fade 3 ms inside the azimuth
+  margin; the whole-file dehum is cached per sha256 of input and command in
+  `group_NN/cathar_dehum/`; the batch adds 5 GB/h of dehum peak with a key
+  on (83.7 MB on 60 s 48 kHz stereo, 2026-12-03). No denoise, de-esser, SBR
+  or expander from cathar. Streamed; in the neural cache key. Campaign switch
   `12_cathar_repair_apl`.
   `auto_cathar_repair_for_apl` (off) engages it in `auto` only, on APL
   groups whose map has a spanned event (`modules/two_pass_cathar_auto.py`:

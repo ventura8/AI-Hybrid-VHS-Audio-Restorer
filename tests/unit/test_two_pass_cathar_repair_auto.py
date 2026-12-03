@@ -148,10 +148,26 @@ def test_pass_one_writes_the_map_for_auto_with_the_auto_key(auto_key, tmp_path):
     assert two_pass_maps.write_defect_map("o.wav", tmp_path, None) == {} and len(written) == 1
 
 
-def test_run_names_the_mode_and_a_one_scene_tape_keeps_the_single_pass(monkeypatch, tmp_path):
-    monkeypatch.setattr(two_pass, "_segmentation", lambda _o, _w: type("S", (), {"scenes": [1]})())
+def test_run_names_the_mode_during_the_run_and_forgets_it_after(monkeypatch, tmp_path):
+    seen = []
+
+    def segmentation(_o, _w):
+        seen.append(two_pass_cathar_auto.current_mode())
+        return type("S", (), {"scenes": [1]})()
+
+    monkeypatch.setattr(two_pass, "_segmentation", segmentation)
     assert two_pass.run(AUTO, tmp_path, "o.wav", "v.mp4", "out.mp4", 1.0) is False
-    assert two_pass_cathar_auto.current_mode() == AUTO
+    assert seen == [AUTO] and two_pass_cathar_auto.current_mode() is None
+
+
+def test_run_forgets_the_mode_when_it_fails(monkeypatch, tmp_path):
+    def segmentation(_o, _w):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(two_pass, "_segmentation", segmentation)
+    with pytest.raises(RuntimeError):
+        two_pass.run(AUTO, tmp_path, "o.wav", "v.mp4", "out.mp4", 1.0)
+    assert two_pass_cathar_auto.current_mode() is None
 
 
 def test_has_spans_reads_a_path_too(tmp_path):

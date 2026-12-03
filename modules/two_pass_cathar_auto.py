@@ -4,10 +4,12 @@ Two keys reach it: `two_pass_cathar_repair_for_apl`, the explicit switch, engage
 `auto_cathar_repair_for_apl` engages it in `auto` alone, so a user who runs `auto_pure_linear` keeps their bytes. Both
 ship off. Either way it fires only on a render whose engine is `auto_pure_linear` (the group's final engine, after the
 damage rule and the ear pick: cathar already repairs) and whose strategy carries a cathar repair map with a spanned
-event. `run` names the mode once per tape (`begin`); the map is built for the groups when a key could engage it
+event. `run` names the mode for the tape's run (`running`, reset after it); the map is built for the groups when a key could engage it
 (`wanted`), and `for_render` takes it off a strategy the render must not repair with. The single pass never carries
 the map, so a one-scene tape keeps its bytes.
 """
+
+from contextlib import contextmanager
 
 from . import config as cfg
 from . import event_repair
@@ -20,6 +22,17 @@ _RUN = {"mode": None}
 def begin(mode):
     """Names the mode of the tape two-pass is restoring."""
     _RUN["mode"] = mode
+
+
+@contextmanager
+def running(mode):
+    """Names `mode` (`begin`) while the block restores the tape, and forgets it after, however the block ends, so no
+    later render outside two-pass reads a stale mode."""
+    begin(mode)
+    try:
+        yield
+    finally:
+        begin(None)
 
 
 def current_mode():

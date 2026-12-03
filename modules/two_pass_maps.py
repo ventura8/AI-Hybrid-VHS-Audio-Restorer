@@ -66,8 +66,11 @@ def with_maps(group, strategy):
 
 
 def stamp_maps(group):
-    """The group's maps that enter its fingerprint, in a fixed order (empty with every key off)."""
-    return [found for found in (group.defect_map, group.cathar_repair_map) if found]
+    """The group's maps that enter its fingerprint, each tagged with its key and in a fixed order (empty with every key
+    off), so one map can never be read as the other: the same events as a defect map or as a cathar repair map stamp
+    differently."""
+    tagged = (("defect_map", group.defect_map), (CATHAR_REPAIR_KEY, group.cathar_repair_map))
+    return [[name, found] for name, found in tagged if found]
 
 
 def _group_map(folder, original, group, timing, kinds):

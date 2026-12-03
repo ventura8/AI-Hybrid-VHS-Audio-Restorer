@@ -16,12 +16,21 @@ speech-like noise (44.1/48 kHz, mono and stereo, 50/60 Hz; up to 0.013 peak, 17-
 real 50 Hz IA clip (totp-07072000-rockdj, -45 dBFS, 0.03 peak) until the chunk was the whole file: its tracker reads
 the whole recording. dehum (margin None) therefore runs on the whole file and only the events' samples are spliced
 from its output, equal to the whole-file run inside the events by construction (`_run_whole`).
+
+The hybrid (`modules/cathar_repair_apl.py`, `active(..., hybrid=...)`) adds two things the cathar engine's own event
+path never takes, so its output keeps its bytes. Each splice edge is an equal-gain crossfade of `FADE_MS`, laid inside
+the azimuth margin each event is widened by (never longer than it, so the event's own samples are all cathar's; none
+with azimuth off). The whole-file dehum output is kept in the hybrid's cache folder (the group folder) under the
+digest of its input and command, so every render of a group (the ear pick, the search, the presets) reuses one run;
+the cache then holds one group-length copy and the spliced output the other.
 """
 
 import hashlib
 import json
+import os
 from contextlib import contextmanager
 from contextvars import ContextVar
+from pathlib import Path
 
 import numpy as np
 import soundfile as sf
@@ -43,17 +52,46 @@ STAGES = {
 EVENTS_TAG = "--events-sha256="
 WHOLE, SKIP, EVENTS = "whole", "skip", "events"
 
+# The hybrid's splice crossfade (equal gain), at most the azimuth margin each event is widened by.
+FADE_MS = 3.0
+DIGEST_BLOCK = 1 << 22
+
 _ACTIVE = ContextVar("cathar_defect_map", default=None)
+_HYBRID = ContextVar("cathar_spans_hybrid", default=None)
 
 
 @contextmanager
-def active(defect_map):
-    """The defect map the cathar steps inside this block confine themselves to (None: every stage runs whole-file)."""
-    token = _ACTIVE.set(defect_map)
+def active(defect_map, hybrid=None):
+    """The defect map the cathar steps inside this block confine themselves to (None: every stage runs whole-file).
+    `hybrid`, the hybrid's own options (`{"cache_dir": Path}`), turns on its splice crossfade and its dehum cache."""
+    token, hybrid_token = _ACTIVE.set(defect_map), _HYBRID.set(hybrid)
     try:
         yield
     finally:
+        _HYBRID.reset(hybrid_token)
         _ACTIVE.reset(token)
+
+
+def fade_length(rate, span_length):
+    """The crossfade samples at each splice edge: none outside the hybrid, else `FADE_MS` within the azimuth margin
+    and half the span."""
+    return 0 if _HYBRID.get() is None else edge_fade(rate, span_length)
+
+
+def edge_fade(rate, span_length):
+    """`FADE_MS` in samples, within the azimuth margin and half the span."""
+    return max(0, min(int(round(FADE_MS * rate / 1000.0)), azimuth_pad(rate), span_length // 2))
+
+
+def crossfade(old, new, fade):
+    """`new` with its first and last `fade` rows faded in from and out to `old` at equal gain (`new` itself at 0)."""
+    if fade <= 0:
+        return new
+    ramp = ((np.arange(fade, dtype=np.float32) + 0.5) / fade)[:, None]
+    blended = new.copy()
+    blended[:fade] = old[:fade] + (new[:fade] - old[:fade]) * ramp
+    blended[-fade:] = old[-fade:] + (new[-fade:] - old[-fade:]) * ramp[::-1]
+    return blended
 
 
 def events_for(stage):
@@ -155,7 +193,9 @@ def _splice(out, repaired, lo, spans):
     """Writes the chunk's repaired samples back on the events' own samples and channels only (`out` an open file)."""
     for start, stop, channels in spans:
         rows = wav_blocks.read_rows(out, start, stop)
-        rows[:, list(channels)] = repaired[slice(start - lo, stop - lo)][:, list(channels)]
+        picked = list(channels)
+        fade = fade_length(out.samplerate, stop - start)
+        rows[:, picked] = crossfade(rows[:, picked], repaired[slice(start - lo, stop - lo)][:, picked], fade)
         wav_blocks.write_rows(out, start, rows)
 
 
@@ -183,11 +223,43 @@ def _run_whole(stage, args, paths, task_desc):
     """The stage on the whole of `input_wav`, its output's samples spliced into `tmp_wav` (a copy of the input) on
     the events' own samples and channels only, one span at a time (`paths` is `(input_wav, tmp_wav)`)."""
     input_wav, tmp_wav = paths
-    whole = tmp_wav.with_name(f"{tmp_wav.stem}.whole_out.wav")
+    cached = _cached_whole(args, input_wav)
+    whole = cached or tmp_wav.with_name(f"{tmp_wav.stem}.whole_out.wav")
     try:
-        run_command_with_progress([CATHAR_BIN] + args + [str(input_wav), "-o", str(whole), "--no-banner"], description=task_desc)
+        if not whole.is_file():
+            _run_into(args, input_wav, whole, task_desc)
         with sf.SoundFile(str(whole)) as repaired, sf.SoundFile(str(tmp_wav), "r+") as out:
             for start, stop, channels in _spans(stage, out.frames, out.samplerate, out.channels):
                 _splice(out, wav_blocks.read_rows(repaired, start, stop), start, [(start, stop, channels)])
     finally:
-        whole.unlink(missing_ok=True)
+        if cached is None:
+            whole.unlink(missing_ok=True)
+
+
+def _run_into(args, input_wav, whole, task_desc):
+    """cathar's whole-file run written to `whole` through a partial name, so a stopped run never leaves a cache hit."""
+    partial = whole.with_name(f"{whole.stem}.partial.wav")
+    try:
+        run_command_with_progress([CATHAR_BIN] + args + [str(input_wav), "-o", str(partial), "--no-banner"], description=task_desc)
+        os.replace(partial, whole)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def _cached_whole(args, input_wav):
+    """The hybrid's cache file for this input and command (`<cache_dir>/dehum_<digest>.wav`), or None outside it."""
+    hybrid = _HYBRID.get()
+    if not hybrid or hybrid.get("cache_dir") is None:
+        return None
+    folder = Path(hybrid["cache_dir"])
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / f"dehum_{whole_digest(args, input_wav)}.wav"
+
+
+def whole_digest(args, input_wav):
+    """The sha256 of the command and of the input file's bytes (read in blocks)."""
+    digest = hashlib.sha256(json.dumps([str(arg) for arg in args]).encode("utf-8"))
+    with open(input_wav, "rb") as handle:
+        for block in iter(lambda: handle.read(DIGEST_BLOCK), b""):
+            digest.update(block)
+    return digest.hexdigest()
