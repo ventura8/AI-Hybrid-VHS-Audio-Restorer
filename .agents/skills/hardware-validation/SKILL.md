@@ -60,6 +60,11 @@ Preview the selected fixtures and all ten canonical modes without inference:
 poetry run python scripts/run_hardware_validation.py core
 ```
 
+In a git worktree this fails with "Generate fixtures first": `artifacts/` is
+per checkout, so the worktree has no fixtures. Point it at the main
+checkout's set with
+`--fixtures-dir <main checkout>\artifacts\audio-matrix`.
+
 Pytest checks under `tests/hardware/` serve as metadata, planning, and dry-run
 verification checks rather than physical GPU validation; they inspect catalog
 integrity, monkeypatch device settings, and build dry-run reports without model

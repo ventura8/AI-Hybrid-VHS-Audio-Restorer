@@ -1324,15 +1324,15 @@ bytes. The ear's confirmation campaign
 | Key | Ear verdict |
 | -------------------------------- | ----------------------------------- |
 | `two_pass_defect_map` | PENDING |
-| `two_pass_defect_repair` | tie (set 01): off |
+| `two_pass_defect_repair` | PENDING |
 | `two_pass_repair_before_print` | PENDING |
 | `two_pass_buzz_repair` | PENDING |
 | `two_pass_buzz_template` | PENDING |
 | `two_pass_hum_subtract` | PENDING |
-| `two_pass_wow_correct` | PENDING |
+| `two_pass_wow_correct` | not screened (no Tata scene): off |
 | `suppress_cepstral_smoothing` | PENDING (set 05 failed: disk full) |
 | `suppress_omlsa_gain` | PENDING |
-| `suppress_masking_floor` | refused (set 04): off |
+| `suppress_masking_floor` | tripped (7 material IA trips): off |
 | `two_pass_tracked_print` | PENDING |
 | `two_pass_control_curves` | deferred: the table is all-zero |
 | `two_pass_region_select` | PENDING |
