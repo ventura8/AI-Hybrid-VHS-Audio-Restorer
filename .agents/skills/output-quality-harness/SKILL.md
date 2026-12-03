@@ -3417,3 +3417,10 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
 - Each Tata screen writes 7-20 GB. Keep more than 20 GB free on the work
   drive: below that the stage cache stops storing and renders fail with
   `WinError 112` (set 05 lost 16 of 18 renders that way).
+- The defect map's pump detector cannot be judged on today's fixtures
+  (2026-12-03, 755 files): its best cue, a compander-law matched filter,
+  found 35% of `breathing_hiss` and 60% of `pump_strong` at 4.7% false
+  alarms against a 70% target, because `breathing_hiss`'s 3-6 dB lift is no
+  larger than the tape noise's 3 dB wobble and 15 s clips hold too few loud
+  passages. A pump fixture needs a lift well over the wobble on a longer
+  clip, or tape noise without it (`docs/configuration.md`, "Defect map").
