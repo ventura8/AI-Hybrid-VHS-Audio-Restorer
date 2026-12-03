@@ -1193,18 +1193,23 @@ bytes. The ear's confirmation campaign
 | `two_pass_tracked_print` | PENDING |
 | `two_pass_control_curves` | deferred: the table is all-zero |
 | `two_pass_region_select` | PENDING |
+| `two_pass_model_switch` | PENDING |
 | `two_pass_model_candidates` | PENDING |
 | `two_pass_gate_whole_file_check` | PENDING |
 
 The masking floor tripped 7 material IA guards and read the hiss worse on 12
 clips. The control curves are deferred: `two_pass_control_table` ships with
 every offset 0 and `scripts/tune_control_curves.py` has not filled it, so
-turning the curves on changes no sample.
+turning the curves on changes no sample. `two_pass_model_switch` is the
+switch that selects the region switch (its renders, padding and stage-cache
+key); `two_pass_model_candidates` only lists the extra models it may offer.
 
-**Long tapes and memory** (2026-12-02, a 4 h tape restored alone,
-`D:/ai_restore_work/v151_longtape`): APL's two-pass fits 4 h in about
-28 GB. cathar's declip on the whole file takes about 46 GB per tape hour,
-so a long tape at `cathar_declip_mode: always` can exhaust a 64 GB machine.
+**Long tapes and memory** (measured 2026-12-02/03 on a 65 min, 1.09 h,
+stereo 48 kHz tape, `D:/ai_restore_work/v151_longtape`, `mem_cathar.csv`
+and `mem_auto.csv`): cathar peaked at 50.2 GB, in its whole-file SPADE
+declip (two per-channel processes); `auto` peaked at 17.35 GB, its APL
+stages at 7.6 GB. Extrapolated linearly, not measured: a 3-4 h tape would
+take about 21-28 GB in APL and about 138-184 GB in cathar's declip.
 Chunked declip (the 256-aligned chunks `modules/cathar_spans.py` already
 cuts around the defect map's clip events, extended to the whole file) is
 pending; until it lands, restore tapes over an hour with APL or with

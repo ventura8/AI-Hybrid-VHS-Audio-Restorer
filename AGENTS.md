@@ -170,8 +170,10 @@ alignment:
   worse on 12): both stay off; the other v2 keys are PENDING (cepstral
   smoothing's set 05 failed on a full disk). The control table ships
   all-zero (its tuning deferred).
-  Long tapes: APL's two-pass fits 4 h in about 28 GB; cathar's whole-file
-  declip takes about 46 GB per tape hour, and chunked declip is pending
+  Long tapes (a 65 min stereo 48 kHz tape, 2026-12-02/03): cathar peaked
+  at 50.2 GB in its whole-file SPADE declip, `auto` at 17.35 GB (APL stages
+  7.6 GB); 3-4 h (APL about 21-28 GB, cathar about 138-184 GB) is a linear
+  extrapolation, not measured. Chunked declip is pending
   (`docs/configuration.md`, "Two-pass v2 status").
   `two_pass_engine_candidate` (true, v1.5.0's bytes; false, off until the ear
   confirms it, lets the incumbent span stand for the tape engine's group
