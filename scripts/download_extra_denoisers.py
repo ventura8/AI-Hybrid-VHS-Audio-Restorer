@@ -143,7 +143,7 @@ def provision_historical(target_dir=MODELS / "historical-denoise"):
 def write_readme(target_dir, text, pins):
     """The provenance note with the pinned hashes."""
     lines = text + "".join(f"- `{name}`: `{digest}`\n" for name, digest in pins.items())
-    (Path(target_dir) / "README.md").write_text(lines, encoding="utf-8")
+    (Path(target_dir) / "README.md").write_text(lines, encoding="utf-8", newline="\n")
     print(f"{target_dir}: ready")
 
 
