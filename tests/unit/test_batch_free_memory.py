@@ -3,7 +3,7 @@
 import sys
 import threading
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -109,19 +109,106 @@ def _admit_all(admission, needs, others=lambda: False):
     return waited
 
 
-def test_admission_reserves_what_it_admitted_until_it_settles():
+def test_admission_holds_the_third_file_until_one_ends():
     clock, logs = Clock(), []
-    admission = bfm.Admission(clock, clock.sleep, logs.append)
+    admission = bfm.Admission(clock, lambda s: _end_a_late(clock, admission, s), logs.append, rss_gb=lambda _k: 0.0)
     with patch.object(bfm, "free_gb", return_value=(30.0, 30.0)):
         waited = _admit_all(admission, [("a", 12.0), ("b", 12.0), ("c", 12.0)], others=lambda: True)
     assert sorted(waited.values())[:2] == [0.0, 0.0]
-    assert max(waited.values()) >= bfm.SETTLE_S
+    assert max(waited.values()) >= 600.0
     assert len(logs) == 1
+
+
+def _end_a_late(clock, admission, seconds):
+    """Advances the fake clock; at 600 s (long after any settling time) the earliest admitted file ends."""
+    clock.sleep(seconds)
+    if clock.now >= 600.0:
+        admission.release(next(iter(admission._held)))
+
+
+class FakeRss:
+    """A child tree's resident GB per key, set by the test."""
+
+    def __init__(self):
+        self.gb = {}
+
+    def __call__(self, key):
+        return self.gb.get(key, 0.0)
+
+
+def _two_admitted(rss):
+    admission = bfm.Admission(Clock(), Clock().sleep, lambda _m: None, rss_gb=rss)
+    admission.admit("a", "a", 12.0, lambda: True)
+    admission.admit("b", "b", 8.0, lambda: True)
+    return admission
+
+
+def test_late_allocation_keeps_the_whole_need_reserved():
+    rss = FakeRss()
+    admission = _two_admitted(rss)
+    rss.gb = {"a": 0.5, "b": 0.0}
+    assert admission.reserved_gb() == 19.5
+
+
+def test_early_allocation_reserves_only_the_rest():
+    rss = FakeRss()
+    admission = _two_admitted(rss)
+    rss.gb = {"a": 9.0, "b": 2.0}
+    assert admission.reserved_gb() == 9.0
+
+
+def test_a_child_that_ends_reserves_nothing():
+    rss = FakeRss()
+    admission = _two_admitted(rss)
+    rss.gb = {"a": 4.0}
+    admission.release("b")
+    assert admission.running() == 1
+    assert admission.reserved_gb() == 8.0
+
+
+def test_rss_above_the_need_reserves_nothing_and_never_frees_another_files_share():
+    rss = FakeRss()
+    admission = _two_admitted(rss)
+    rss.gb = {"a": 30.0, "b": 3.0}
+    assert admission.reserved_gb() == 5.0
+
+
+def test_child_tree_rss_sums_the_children_restoring_the_key():
+    leaf = _proc(["x"], 1 * bfm.GIB)
+    mine = _proc(["python", "app.py", "tape.mov"], 2 * bfm.GIB, [leaf])
+    other = _proc(["python", "app.py", "other.mov"], 5 * bfm.GIB)
+    me = _proc([], 0, [mine, other])
+    with patch("psutil.Process", return_value=me):
+        assert bfm.child_tree_rss_gb(Path("tape.mov")) == 3.0
+
+
+def test_child_tree_rss_counts_zero_for_vanished_processes():
+    import psutil
+
+    gone = _proc(["tape.mov"], 0)
+    gone.memory_info.side_effect = psutil.NoSuchProcess(1)
+    denied = _proc([], 0)
+    denied.cmdline.side_effect = psutil.AccessDenied(2)
+    broken = _proc(["tape.mov"], 1 * bfm.GIB)
+    broken.children.side_effect = psutil.NoSuchProcess(3)
+    me = _proc([], 0, [gone, denied, broken])
+    with patch("psutil.Process", return_value=me):
+        assert bfm.child_tree_rss_gb("tape.mov") == 0.0
+    with patch("psutil.Process", side_effect=OSError):
+        assert bfm.child_tree_rss_gb("tape.mov") == 0.0
+
+
+def _proc(cmdline, rss, children=()):
+    proc = MagicMock()
+    proc.cmdline.return_value = cmdline
+    proc.memory_info.return_value.rss = rss
+    proc.children.return_value = list(children)
+    return proc
 
 
 def test_admission_reservation_ends_with_the_file():
     clock = Clock()
-    admission = bfm.Admission(clock, clock.sleep, lambda _m: None)
+    admission = bfm.Admission(clock, clock.sleep, lambda _m: None, rss_gb=lambda _k: 0.0)
     with patch.object(bfm, "free_gb", return_value=(30.0, 30.0)):
         admission.admit("a", "a", 12.0, lambda: True)
         admission.admit("b", "b", 12.0, lambda: True)
@@ -133,7 +220,7 @@ def test_admission_reservation_ends_with_the_file():
 
 def test_the_alone_fallback_admits_exactly_one_file():
     clock, starts = Clock(), []
-    admission = bfm.Admission(clock, lambda s: _tick(clock, admission, s), lambda _m: None)
+    admission = bfm.Admission(clock, lambda s: _tick(clock, admission, s), lambda _m: None, rss_gb=lambda _k: 0.0)
     original = admission.admit
 
     def admit(key, name, need, others):

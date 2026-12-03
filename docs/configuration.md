@@ -3823,10 +3823,13 @@ committed bytes, read with `GetPerformanceInfo` on Windows; available RAM plus
 free swap elsewhere). It re-checks every 5 s and logs the wait once per file.
 A file with no other file of the batch running starts anyway after 120 s, so
 a batch cannot stall, and that start is logged. Free memory is read, not
-reserved, so the batch admits one file at a time and subtracts each admitted
-file's need from the free memory read until its child ends or 60 s have passed
-(`SETTLE_S`, by when the child has allocated): three files of 12 GB on 30 GB
-free no longer all start before any allocates. Only the file holding that turn
+reserved, so the batch admits one file at a time and, until each admitted
+file's child ends, subtracts from the free memory read the part of its need
+the child's process tree has not allocated yet: max(0, need - the tree's RSS).
+A need is a peak, often reached long after the start (cathar's SPADE declip),
+so no fixed settling time stands for it, and what a child already holds is not
+counted twice: three files of 12 GB on 30 GB free no longer all start before
+any allocates. Only the file holding that turn
 can take the 120 s fallback, and only while no admitted file still runs, so
 the fallback starts exactly one file. The job count never drops,
 no output changes, and a single file never waits. On 2026-12-02 a held-out
