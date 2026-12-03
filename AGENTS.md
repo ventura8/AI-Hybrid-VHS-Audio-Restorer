@@ -175,6 +175,9 @@ alignment:
   7.6 GB); 3-4 h (APL about 21-28 GB, cathar about 138-184 GB) is a linear
   extrapolation, not measured. Chunked declip is pending
   (`docs/configuration.md`, "Two-pass v2 status").
+  The user's rule (2026-12-03): a 3-4 h tape must restore inside 64 GB,
+  the machine the app runs on, so no stage may hold a whole long tape's
+  working set at once. Long-tape memory test: `docs/validation.md`.
   `two_pass_engine_candidate` (true, v1.5.0's bytes; false, off until the ear
   confirms it, lets the incumbent span stand for the tape engine's group
   render). `two_pass_judge_own_span` (false, off until the ear confirms it)

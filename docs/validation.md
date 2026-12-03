@@ -1835,6 +1835,69 @@ $env:AI_RESTORE_DATA_ROOTS = 'D:\ai_restore_work'
   --jitter-floors experiments\reward\noise_floor.json --null-draws 400
 ```
 
+## Long-tape memory test
+
+The user's rule (2026-12-03): a 3-4 h tape must restore inside 64 GB, the
+machine this app runs on; a tape that only fits on a larger machine does not
+restore at all. The kit lives outside the repository, in
+`D:\ai_restore_work\long_tape_test` (its `README.md`); the memory audit
+behind it is `D:\ai_restore_work\long_tape_memory_audit.md`.
+
+### The kit
+
+- `build_tapes.py` builds `tapes\longtape_180min.mkv` and
+  `longtape_240min.mkv` (skipped when present): the 18 local Tata sources
+  concatenated in segments of at most 1/12 of the tape, every third segment
+  gained x4 and hard-clipped, stereo 44.1 kHz `pcm_s16le`, plus a static
+  H.264 video stream (the app scans only video containers and stream-copies
+  the video). A `.json` manifest lists the segments and clipped samples.
+- `run_long_tape.py` restores one tape at the branch's `config.yaml` with
+  only `process_mode` changed (`--set key=value` adds overrides, for example
+  `--set cathar_declip_chunked=true`). Every 2 s it samples the whole process
+  tree's RSS, system RAM and the current stage (`ram.csv`) and writes
+  `result.json` (exit, wall, `peak_gb`, `per_stage_gb`, `per_process_gb`,
+  `timeline`, `status`, `reasons`) under `runs\<min>min_<mode>\`.
+- `run_long_tape.cmd` runs four restorations in sequence (180 min cathar,
+  180 auto, 240 cathar, 240 auto), or one: `run_long_tape.cmd 240 auto`. On
+  first use it creates `wt\`, a detached worktree at feature/v1.5.1's tip
+  with a `models` junction to the main checkout.
+- `run_declip_proof.cmd` (about 1-2 h) compares whole-file and chunked
+  per-channel SPADE declip (chunk 300 s) on the 71 min tape and on Vaccin
+  gained x6, and exits 1 unless both rows are sample-identical.
+
+### Rules for a run
+
+- It needs an idle machine: it measures the whole tree's RAM, so anything
+  else running spoils the numbers and can push the machine into paging.
+  `run_long_tape.py` waits (5 min polls) until no restoration, `prove.py` or
+  cathar process runs and 56 GB are free; `run_declip_proof.cmd` does not
+  wait, so start it only on an idle machine.
+- A run fails (exit 1) when the app exits non-zero, writes no `*_Cleaned`
+  output, or the tree peaks over 60 GB (`--limit-gb`). Past 62 GB
+  (`--abort-gb`) the tree is killed to keep the machine out of paging.
+- The `models` junction: run `rmdir wt\models` before
+  `git worktree remove --force wt`, and never robocopy or delete through
+  it; a robocopy through a worktree junction once emptied the main
+  checkout's virtual environments.
+- Disk: up to 100 GB per run while it runs (f32 stereo intermediates of
+  3.8 GB at 3 h, 5.1 GB at 4 h apiece); delete
+  `runs\*\tapes\.temp_work_*` after reading the results.
+
+### Measured memory (2026-12-02/03)
+
+- Whole-file cathar SPADE declip needs about 25-28 GB per hour of stereo
+  and ran out of memory at 26 GB on the 71 min tape (Windows error 1455).
+- The audit's projected peaks at 4 h: the concurrent cathar render about
+  65 GB, the ear judge 30-35 GB, the neural chunk 32 GB, the per-sample gain
+  curves about 20 GB transient.
+- Fixed: the DTW warp is blocked (4.4 GB to 0.9 GB at 20 min), the gain
+  curves are blocked (`modules/blocked_curve.py`, 2.2 GB to 35 MB), and
+  declip runs chunked with an automatic fallback to the whole file
+  (`cathar_declip_chunked`; see the audio-restoration-engine skill and
+  `docs/configuration.md`, "Batches").
+- When testing a streamed rewrite, compare samples, not file bytes: the
+  libsndfile PEAK chunk of a float WAV carries a write timestamp.
+
 ## CI Parity
 
 CI workflow mirrors local validation ordering and tooling to avoid environment
