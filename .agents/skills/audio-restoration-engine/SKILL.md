@@ -1683,6 +1683,13 @@ captures; the candidates enter only where the ear confirms them per region.
   238 IA excerpts; 69 of 100 found under a laid-on 2:1 compander. The
   `breathing` fixtures are undetectable by construction (breath 13-17 dB
   under the hiss). See `docs/configuration.md`, "Defect map".
+- realistic-v2's default classes cannot test the pump or the wow detector:
+  `breathing` sits 13-17 dB under the hiss and the transport classes' wow is
+  0.35 % RMS, under the map's 0.6 %. Measure them on the opt-in classes
+  (`make_realistic_fixtures_v2.py --wow-pump-classes N`, `breathing_hiss`,
+  `wow_defect`, `wow_healthy`), built outside `artifacts/realistic-v2`; on
+  2026-12-03 (e0d60e31) pump recall 1/20, wow 16/20 (the misses are whines
+  the whistle reading lost), wow false alarms 0/20 (`docs/validation.md`).
 - cathar `dehum` is not local: its adaptive tracker reads the whole file,
   so dehum run on chunks differs from the whole-file run by -45 to -55
   dBFS. The hybrid therefore runs dehum on the whole file and splices only

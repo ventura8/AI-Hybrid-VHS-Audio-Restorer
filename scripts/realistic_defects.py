@@ -395,10 +395,18 @@ def inject_rumble(mono, rate, rng):
     return (mono + rumble * rms * (10.0 ** (RUMBLE_DB / 20.0)) / (np.sqrt(np.mean(rumble**2)) + 1e-12)).astype(np.float32)
 
 
-def inject_wow_and_flutter(mono, rate):
-    """Tape-speed modulation: a slow wow and a faster flutter, applied as a time warp."""
+# The wow classes (opt-in, `make_realistic_fixtures_v2 --wow-pump-classes`) set the wow by
+# its RMS speed deviation, alone (no flutter): `wow_defect` past the defect map's 0.6 %
+# (`modules/defect_spans.WOW_MIN_CENTS`), `wow_healthy` inside a healthy deck's 0.2-0.4 %.
+# The flutter classes' 0.5 % peak sine is 0.35 % RMS: a healthy deck's, never a defect.
+WOW_DEFECT_RMS = (0.008, 0.012)
+WOW_HEALTHY_RMS = (0.002, 0.004)
+
+
+def inject_wow_and_flutter(mono, rate, wow_depth=WOW_DEPTH, flutter_depth=FLUTTER_DEPTH):
+    """Tape-speed modulation: a slow wow and a faster flutter (peak depths), applied as a time warp."""
     time = np.arange(len(mono), dtype=np.float64) / rate
-    speed = 1.0 + WOW_DEPTH * np.sin(2.0 * np.pi * WOW_HZ * time) + FLUTTER_DEPTH * np.sin(2.0 * np.pi * FLUTTER_HZ * time)
+    speed = 1.0 + wow_depth * np.sin(2.0 * np.pi * WOW_HZ * time) + flutter_depth * np.sin(2.0 * np.pi * FLUTTER_HZ * time)
     position = np.cumsum(speed) / rate
     return np.interp(position, time, mono).astype(np.float32)
 
@@ -550,6 +558,30 @@ def inject_breathing(mono, rate, noise, rng):
     breath = noise[offset : offset + len(mono)] / (_level_of(noise) + 1e-12)
     gain = _level_of(mono) * (10.0 ** ((BREATHING_DB - 40.0) / 20.0))
     return (mono + breath * gain * (1.0 + (10.0 ** (BREATHING_DB / 20.0) - 1.0) * envelope)).astype(np.float32)
+
+
+# Breathing against the hiss (opt-in class `breathing_hiss`): the floor lifts 3-6 dB under
+# the loudest programme, following it at the lift per `BREATHING_HISS_RANGE_DB` of programme
+# (a slope of 0.15-0.3 dB per dB, a mistracking 2:1 compander's), and none 20 dB under it.
+# `inject_breathing` sets its swell 30 dB under the programme, 13-17 dB under the hiss. The
+# floor recovers with the expander's 70 ms (IEC 60774-2); `breathing`'s 0.4 s release held
+# the pauses between words lifted as well, 1.7 dB of a 5 dB swell, and left 1.5 dB to read.
+BREATHING_HISS_LIFT_DB = (3.0, 6.0)
+BREATHING_HISS_RANGE_DB = 20.0
+BREATHING_HISS_RELEASE_S = 0.07
+
+
+def inject_breathing_hiss(mono, rate, noise, rng, margin_db):
+    """A compander's floor riding the programme: the hiss (`margin_db` under the programme) lifted 3-6 dB at its peaks."""
+    envelope = _envelope(mono, rate, BREATHING_HISS_RELEASE_S)
+    envelope_db = 20.0 * np.log10(envelope / (np.max(envelope) + 1e-12) + 1e-12)
+    lift_db = float(rng.uniform(*BREATHING_HISS_LIFT_DB)) * np.clip(1.0 + envelope_db / BREATHING_HISS_RANGE_DB, 0.0, 1.0)
+    if len(noise) < len(mono):
+        noise = np.tile(noise, int(np.ceil(len(mono) / len(noise))))
+    offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
+    hiss_rms = _level_of(mono) / (10.0 ** (margin_db / 20.0))
+    extra = noise[offset : offset + len(mono)] / _level_of(noise) * hiss_rms * np.sqrt(10.0 ** (lift_db / 10.0) - 1.0)
+    return (mono + extra).astype(np.float32)
 
 
 def inject_track_switch(mono, rate, noise, rng):

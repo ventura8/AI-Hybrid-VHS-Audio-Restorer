@@ -203,6 +203,52 @@ own random stream and is off by default, so the default set, its manifest
 and `validate_fixture_realism.py`, whose variant lists do not name it, are
 unchanged.
 
+`--wow-pump-classes N` adds N draws per voice of three opt-in classes that
+the default set cannot test the defect map with (`--only-wow-pump-classes`
+writes them alone). The default `breathing` class swells 30 dB under the
+programme, 13-17 dB under the tape hiss, so no ear and no detector hears it;
+the transport classes' wow (0.5 % peak) is 0.35 % RMS, a healthy deck's,
+under the map's 0.6 % (`WOW_MIN_CENTS`, `modules/defect_spans.py`).
+
+- `breathing_hiss`: the hiss itself lifted 3-6 dB (drawn per fixture) under
+  the loudest programme, following it at the lift per 20 dB of programme
+  (0.15-0.3 dB per dB, a 2:1 compander's slope) and recovering in 70 ms
+  (IEC 60774-2); `breathing`'s 0.4 s release kept the pauses between words
+  lifted too.
+- `wow_defect`: a 0.6 Hz wow alone at 0.8-1.2 % RMS.
+- `wow_healthy`: the same at 0.2-0.4 % RMS, which must read no wow.
+
+Each wow class carries a recorded whine, put on before the warp (the order
+of `TAPE_FAULTS`, which the default `flutter`, `ep` and `worn` classes
+already follow), so the whine carries the wow. The classes draw on their own
+stream (seed + 4), so the default set keeps its samples: regenerated for two
+languages with and without the option, all 546 WAVs matched sample for
+sample (the files' bytes differ run to run only in libsndfile's PEAK chunk
+timestamp). `scripts/measure_defect_map.py` counts `breathinghiss` as a pump
+and `wowdefect` as wow. On 60 fixtures (five voices, four draws, 2026-12-03,
+the pump detector of e0d60e31; an empty `--truth-cache` skips the crackle
+rebuild):
+
+| Class | Fixtures | Read as | Recall | False alarms |
+| --- | --- | --- | --- | --- |
+| `breathing_hiss` | 20 | pump | 1 / 20 | - |
+| `wow_defect` | 20 | wow | 16 / 20 | - |
+| `wow_healthy` | 20 | wow | - | 0 / 20 |
+| wow and breathing | 40 | pump | - | 0 / 40 |
+
+The four wow misses are the four whines the whistle reading lost: 1 % of
+wow sweeps the 15.6 kHz whine about 220 Hz, and wow is read only in a span
+the whistle reading found. The pump detector reads the floor's lift over its
+pause median in its free band and asks the loud frames' spread to stay within
+2.5 dB; a floor that rides the programme spreads 3-10 dB there, over the
+fixtures' own 3 dB hiss wobble, and its median lift reads under 2 dB. On the
+whole file a swell of 12 dB was found on 1 of 8, none at 3-9 dB.
+
+```powershell
+.venv\Scripts\python.exe -m scripts.make_realistic_fixtures_v2 --output-dir D:\ai_restore_work\realistic_v2_classes --wow-pump-classes 4 --only-wow-pump-classes
+ealistic_v2_classes --wow-pump-classes 4 --only-wow-pump-classes
+```
+
 Every fixture of the set is one 15 s scene to the two-pass segmenter
 (`modules/vhs_segments.py`), so it cannot show what a two-pass preset or the
 per-section search does. `scripts/make_realistic_joined_v2.py` builds
