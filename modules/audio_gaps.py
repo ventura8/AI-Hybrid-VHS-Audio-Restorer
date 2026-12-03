@@ -16,6 +16,7 @@ The probe reads the stream the extraction decodes: the restoration passes no `-m
 takes its automatic pick (`default_audio_stream`); the ear's cache maps `a:0` and says so.
 """
 
+import hashlib
 import subprocess
 
 from .config import CONFIG
@@ -28,7 +29,11 @@ HARD_ONLY_MIN_COMP_S = 1.0
 HARD_ONLY_FILTER = f"{GAP_FILL_FILTER}:min_comp={HARD_ONLY_MIN_COMP_S}"
 PROBE_TIMEOUT_S = 600
 # ffmpeg's automatic audio pick (fftools map_auto_audio): the most channels, a default-flagged
-# stream ahead by this bonus, the first on a tie.
+# stream ahead by this bonus, the first on a tie; a stream whose channel count reads N/A counts 0
+# channels there, never dropped. Not modelled: map_auto_audio also adds 100000000 to a stream that
+# delivered packets while avformat_find_stream_info probed (AVSTREAM_EVENT_FLAG_NEW_PACKETS), which
+# ffprobe does not print. A file whose higher-scoring audio stream sends no packet in the probe
+# window can therefore be read on another stream than ffmpeg decodes.
 DEFAULT_DISPOSITION_BONUS = 5000000
 
 
@@ -61,11 +66,16 @@ def _run_probe(cmd):
 
 def _stream_score(row):
     """(ffmpeg's automatic-pick score, -index, index) of an ffprobe 'index,channels,default' row, or None."""
-    fields = row.split(",")
-    if len(fields) < 3 or not all(field.strip().isdigit() for field in fields[:3]):
+    index, channels, default = ([_count(field) for field in row.split(",")] + [None] * 3)[:3]
+    if index is None or default is None:
         return None
-    index, channels, default = (int(field) for field in fields[:3])
-    return channels + DEFAULT_DISPOSITION_BONUS * bool(default), -index, index
+    return (channels or 0) + DEFAULT_DISPOSITION_BONUS * bool(default), -index, index
+
+
+def _count(field):
+    """A non-negative integer field, or None when it reads otherwise (N/A)."""
+    field = field.strip()
+    return int(field) if field.isdigit() else None
 
 
 def default_audio_stream(video_path):
@@ -164,8 +174,8 @@ def find_gaps(base, packets):
     return [gap for run in _runs(packets) for gap in _run_gaps(base, run)]
 
 
-def gap_filter_args(video_path, stream=None):
-    """['-af', fill filter] when the stream's audio timestamps jump, else [] (today's extraction).
+def has_gaps(video_path, stream=None):
+    """Whether the stream's audio timestamps jump by more than GAP_MIN_S (False when unreadable).
 
     `stream` is the ffprobe stream specifier the caller's extraction decodes; None means
     ffmpeg's automatic pick, the stream an extraction without `-map` decodes.
@@ -174,8 +184,23 @@ def gap_filter_args(video_path, stream=None):
         if stream is None:
             index = default_audio_stream(video_path)
             stream = "a:0" if index is None else str(index)
-        gaps = find_gaps(*_packets(video_path, stream))
+        return bool(find_gaps(*_packets(video_path, stream)))
     except ValueError as exc:
         _warn(f"unreadable ({exc})")
-        return []
-    return ["-af", fill_filter()] if gaps else []
+        return False
+
+
+def filter_args_for(gapped):
+    """['-af', fill filter] for a gapped stream, else [] (today's extraction)."""
+    return ["-af", fill_filter()] if gapped else []
+
+
+def gap_filter_args(video_path, stream=None):
+    """['-af', fill filter] when the stream's audio timestamps jump, else [] (see `has_gaps`)."""
+    return filter_args_for(has_gaps(video_path, stream))
+
+
+def params_tag():
+    """A short hash of every gap-fill parameter, so a cache keyed on it drops stale entries on any change."""
+    text = f"{GAP_MIN_S}|{HARD_ONLY_MIN_COMP_S}|{GAP_FILL_FILTER}|{HARD_ONLY_FILTER}"
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]

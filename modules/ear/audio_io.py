@@ -5,6 +5,7 @@ inside the resampler so the pure-DSP path (and the unit tests) never need it.
 """
 
 import hashlib
+import json
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,9 +78,34 @@ EXTRACT_CACHE_VERSION = 2
 
 
 def _fill_tag(gap_fill):
-    """The cache name's tag: the version and which gap fill (if any) the extraction ran."""
+    """The cache name's tag: the version, which gap fill (if any) the extraction ran, and the fill parameters' hash."""
     filter_tag = "nofill" if not gap_fill else ("hardfill" if gap_fill[-1] == audio_gaps.HARD_ONLY_FILTER else "fill")
-    return f"v{EXTRACT_CACHE_VERSION}{filter_tag}"
+    return f"v{EXTRACT_CACHE_VERSION}{filter_tag}{audio_gaps.params_tag()}"
+
+
+def _read_memo(memo):
+    """The stored probe verdict (True / False), or None when the memo is missing or unreadable."""
+    try:
+        value = json.loads(memo.read_text(encoding="utf-8")).get("gapped")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return value if isinstance(value, bool) else None
+
+
+def _cached_gap_fill(source, key, cache_dir):
+    """The extraction's gap-fill args, the probe's verdict read from a memo keyed on the source's path, size and mtime.
+
+    `key` is `file_key(source)`; the memo name also carries the fill parameters' hash, so a cache hit
+    costs no ffprobe and a parameter change probes again.
+    """
+    memo = cache_dir / f"{key}_{audio_gaps.params_tag()}.gapprobe.json"
+    gapped = _read_memo(memo)
+    if gapped is None:
+        # The ear decodes the first audio stream; the probe reads that one too (modules/audio_gaps.py).
+        gapped = audio_gaps.has_gaps(source, stream="a:0")
+        with atomic_target(memo) as partial:
+            Path(partial).write_text(json.dumps({"gapped": gapped}), encoding="utf-8")
+    return audio_gaps.filter_args_for(gapped)
 
 
 def extract_wav(source, cache_dir):
@@ -89,9 +115,9 @@ def extract_wav(source, cache_dir):
         return source
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    # The ear decodes the first audio stream; the probe reads that one too (modules/audio_gaps.py).
-    gap_fill = audio_gaps.gap_filter_args(source, stream="a:0")
-    target = cache_dir / f"{file_key(source)}_{source.stem[:40]}_{_fill_tag(gap_fill)}.wav"
+    key = file_key(source)
+    gap_fill = _cached_gap_fill(source, key, cache_dir)
+    target = cache_dir / f"{key}_{source.stem[:40]}_{_fill_tag(gap_fill)}.wav"
     if target.exists():
         return target
     with atomic_target(target) as partial:
