@@ -1532,7 +1532,10 @@ Known gaps:
   (`tests/unit/test_buzz_repair_speed.py`): Burg in place, a cached LSAR
   layout, and a span's channels and 60 s blocks in up to 4 processes
   (stereo 2.2x); one channel's glitches stay serial, each Burg reading its
-  neighbours' refills. A WAV's bytes differ run to run only in libsndfile's
+  neighbours' refills. With numba, Burg runs compiled and bit-identical
+  (`modules/burg_kernel.py`: NumPy's own OpenBLAS `ddot` called by
+  address, fastmath off, no FMA; 3.6x per Burg, serial stereo 2.2x;
+  `AI_RESTORE_BURG_NUMPY` or no numba keeps NumPy). A WAV's bytes differ run to run only in libsndfile's
   PEAK timestamp, so compare samples. Pass 1 writes the map (`two_pass_maps.write_defect_map`) with
   `two_pass_defect_map` or `two_pass_defect_repair` on
   (`docs/configuration.md`, "Two-Pass Restoration").
