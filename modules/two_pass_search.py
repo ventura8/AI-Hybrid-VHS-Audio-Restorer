@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .two_pass_presets import APL, CATHAR, ENGINES, PROTECTED_KEYS
+from .two_pass_timing import timed
 
 KEY, GRID = "key", "grid"
 INCUMBENT = "incumbent"
@@ -261,6 +262,7 @@ def search_wanted(group, rate):
     return tp.children_judgeable(group, rate, ("Search steps", "Search"))
 
 
+@timed("group search")
 def add_search(group, source, folder, rate, incumbent):
     """The search of each engine the group rendered that has knobs; a search that found better than the shipped values
     joins `group.renders` as `search_<engine>`, for the incumbent gate to weigh."""

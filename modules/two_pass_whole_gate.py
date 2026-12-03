@@ -18,6 +18,7 @@ import soundfile as sf
 
 from . import config as cfg
 from .ear import judge
+from .two_pass_timing import timed
 from .utils import log_msg
 
 INCUMBENT = "incumbent"
@@ -50,6 +51,7 @@ def _provisional(held, verdicts):
     return name, tripped[name]
 
 
+@timed("whole-file check")
 def _whole_passes(name, keys, incumbent, stitched):
     """Whether `stitched` trips none of `keys` against the whole incumbent; logs the readings before and after."""
     whole_held = whole_incumbent(incumbent)
@@ -76,6 +78,7 @@ def whole_incumbent(incumbent):
     return incumbent.whole_verdict
 
 
+@timed("whole-file stitch")
 def stitch_into(group, name, span, incumbent, rate):
     """The incumbent with `group`'s scenes taken from its `name` render (level-matched to `span`), crossfaded at each
     seam as the final stitch does, in `whole_<name>.wav` beside the group's renders."""

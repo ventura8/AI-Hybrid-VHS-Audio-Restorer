@@ -33,6 +33,7 @@ from . import region_blend
 from . import two_pass_presets as presets
 from .tonal_persistence import material_is_music
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
+from .two_pass_timing import timed
 from .utils import log_msg
 
 APL, CATHAR = presets.APL, presets.CATHAR
@@ -124,6 +125,7 @@ def _wanted(group, rate, incumbent):
     return _tp().children_judgeable(group, rate, ("Model switches", "Model switches"))
 
 
+@timed("group switches")
 def add_switches(group, source, folder, rate, incumbent):
     """Each switchable choice that differs from the incumbent's, rendered on the group with the whole tape's prints,
     into `group.renders` for the gate; a failed one is left out with a WARNING."""
@@ -197,6 +199,7 @@ def _cathar_print(incumbent, reference, root):
         return None
 
 
+@timed("incumbent alternates")
 def render_alternates(original, folder, incumbent, duration):
     """`{name: wav}`: the whole tape rendered per `two_pass_region_candidates` entry (`two_pass_region_select`); an
     entry that cannot run or fails is left out with a line in the log."""
@@ -257,6 +260,7 @@ def _render_alternate(original, where, incumbent, spec):
     return presets.run_child(original, where, engine, strategy, overlay, where.parent / "stage_cache")
 
 
+@timed("group regions")
 def add_regions(group, folder, rate, incumbent):
     """Each whole-tape alternate cut at the group's pieces, into `group.renders` as `region_<name>` for the gate."""
     if incumbent is None:

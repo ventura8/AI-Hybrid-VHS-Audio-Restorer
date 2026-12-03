@@ -549,6 +549,26 @@ group-level verdicts that make a render provisional are read on the trimmed
 span; the whole-file check reads the whole tape either way. Short groups
 judged by the cluster gate do not reach it.
 
+**Stage timing and the ear's memos** (2026-12-03, logging and caching only:
+every output and every verdict keeps its bytes). Each two-pass step logs
+`[Two-pass] Timing: <step> <s> s` (pass 1, the incumbent render and its
+alternates, a group's engine renders, presets, search, switches and
+regions, its incumbent gate, the cluster gates, the whole-file check and
+its stitch, the stitch, the sync and mux), and the run ends with each
+step's total and count, longest first (`modules/two_pass_timing.py`). The
+ear pick (`modules/ear/judge.py`) memoises, for one run
+(`modules/ear/judge_memo.py`), the source's half of the hiss context (R0's
+capture profile, the stationary anchor, the loud level), keyed on the
+aligned source's samples, and each verdict, keyed on both signals' samples
+and the critical level. A group's gate reads one source against the
+incumbent span and every render: on a 60 s span at 44.1 kHz the source
+half costs 0.6 s of a 3 s judge, so each judge after the first saves about
+a fifth; the whole-file check stops re-reading the whole tape's source half
+for each provisional group, and a render equal to another file already
+judged against that source (a preset the incumbent equals) costs no
+scoring. `tests/unit/test_judge_memo.py` holds memoised verdicts equal to
+fresh ones.
+
 End to end (2026-12-01) the joined tape was Tele7abc (60 s) followed by
 Gaudeamus5 (60 s). Pass 1 found 4 scenes. The ear kept cathar for the speech
 group (distance 0.10 against APL's 5.53) and APL for the choir (32.41 against

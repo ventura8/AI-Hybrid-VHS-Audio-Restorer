@@ -3214,6 +3214,17 @@ What the ear showed about two-pass on 2026-12-02:
   source's pause depth), so a per-tape rule cannot replace rendering each
   enabled preset and letting the incumbent gate judge it.
 
+Each distinct output is scored once (2026-12-03,
+`scripts/restoration_quality/variant_memo.py`): `validate_restoration.py`
+without `--listen-dir` stores each dsp-only card under
+`<cache-dir>/variant_memo/`, keyed on the source's and the output's WAV
+bytes, the options, the gates and every Python file under `modules/` and
+`scripts/restoration_quality/`. A screen's incumbent (S) is then read once
+per campaign, and a candidate equal to it sample for sample (15 of 18 tapes
+on the defect-repair screen) costs no scoring; the screen spent 46 minutes
+scoring. A report built from the memo is the fresh report byte for byte
+(`tests/unit/test_variant_memo.py`). The model families are never memoised.
+
 ## Tuning the control-curve table (2026-12-02)
 
 `scripts/learn_control_table.py` found 2 usable preset wins in the stored

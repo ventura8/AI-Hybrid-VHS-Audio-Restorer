@@ -145,6 +145,7 @@ def main(argv=None):
         language=args.language,
         align_method=args.align_method,
         align_prior_s=_seconds(args.align_prior_ms),
+        memo=not args.listen_dir,
     )
     listen_index = listening.render_listening_set(result, cards, args.listen_dir, count=args.worst) if args.listen_dir else None
     result = _merged(result, args, gates)
