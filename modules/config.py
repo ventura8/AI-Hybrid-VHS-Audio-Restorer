@@ -905,6 +905,10 @@ _BOOL_CONFIG_FIELDS = (
     # hum, whistle and wow span with its severity into the work folder's defect_map.json. Nothing reads it yet, so it
     # stays off and every output keeps its bytes.
     ("two_pass_defect_map", False),
+    # cathar's declick, decrackle, inpaint, declip and dehum on the defect map's click, crackle, dropout, clip and hum
+    # events ahead of APL's chain (modules/cathar_repair_apl.py), APL's own repair skipped there. Off (every output
+    # keeping its bytes) until the AI ear confirms it.
+    ("two_pass_cathar_repair_for_apl", False),
 )
 
 
@@ -1652,6 +1656,7 @@ TAPE_CONTEXT_DIR = str(CONFIG.get("tape_context_dir") or "")
 TWO_PASS_TRACKED_PRINT = bool(CONFIG.get("two_pass_tracked_print", False))
 TWO_PASS_CONTROL_CURVES = bool(CONFIG.get("two_pass_control_curves", False))
 TWO_PASS_DEFECT_MAP = bool(CONFIG.get("two_pass_defect_map", False))
+TWO_PASS_CATHAR_REPAIR_FOR_APL = bool(CONFIG.get("two_pass_cathar_repair_for_apl", False))
 TWO_PASS_CONTROL_TABLE = str(CONFIG.get("two_pass_control_table") or "")
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))

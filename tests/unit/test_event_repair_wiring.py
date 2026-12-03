@@ -9,7 +9,7 @@ import pytest
 import soundfile as sf
 
 import modules.processing as processing
-from modules import defect_span_apply, event_repair, post_neural_suppress, two_pass
+from modules import defect_span_apply, event_repair, post_neural_suppress, two_pass, two_pass_maps
 from modules.modes.cathar import CatharMode
 from modules.vhs_segments import Scene
 
@@ -37,7 +37,7 @@ def test_a_group_takes_the_tape_map_in_its_own_timeline_behind_the_switch(tmp_pa
     folder = tmp_path / "two_pass"
     (tmp_path / event_repair.DEFECT_MAP_NAME).write_text(json.dumps(_map((5 * RATE, 5 * RATE + 80))), encoding="utf-8")
     group = two_pass.Group(("k",), [_scene(0, RATE), _scene(5 * RATE, 6 * RATE)])
-    mapped = two_pass._group_defect_map(folder, _original(tmp_path), group, (RATE, RATE // 2))
+    mapped = two_pass_maps.group_defect_map(folder, _original(tmp_path), group, (RATE, RATE // 2))
     if not enabled:
         assert mapped is None
         return
@@ -48,7 +48,7 @@ def test_a_group_takes_the_tape_map_in_its_own_timeline_behind_the_switch(tmp_pa
 def test_a_group_without_a_tape_map_takes_none(tmp_path, monkeypatch):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_DEFECT_REPAIR", True)
     group = two_pass.Group(("k",), [_scene(0, RATE)])
-    assert two_pass._group_defect_map(tmp_path / "two_pass", _original(tmp_path), group, (RATE, 0)) is None
+    assert two_pass_maps.group_defect_map(tmp_path / "two_pass", _original(tmp_path), group, (RATE, 0)) is None
 
 
 def test_scanned_carries_the_group_map_and_the_stamp_follows_it(monkeypatch):
@@ -155,7 +155,7 @@ def test_each_defect_key_brings_its_own_events_into_the_group_map(tmp_path, monk
     _defect_keys(monkeypatch, keys)
     (tmp_path / event_repair.DEFECT_MAP_NAME).write_text(json.dumps(_typed_map()), encoding="utf-8")
     group = two_pass.Group(("k",), [_scene(0, 10 * RATE)])
-    mapped = two_pass._group_defect_map(tmp_path / "two_pass", _original(tmp_path), group, (RATE, 0))
+    mapped = two_pass_maps.group_defect_map(tmp_path / "two_pass", _original(tmp_path), group, (RATE, 0))
     assert {event["type"] for event in mapped["events"]} == kinds
     monkeypatch.setattr(two_pass, "_scan", lambda _s, engine: {"mode": engine})
     group.defect_map = mapped
@@ -168,4 +168,4 @@ def test_with_every_defect_key_off_a_group_takes_no_map(tmp_path, monkeypatch):
     _defect_keys(monkeypatch, {})
     (tmp_path / event_repair.DEFECT_MAP_NAME).write_text(json.dumps(_typed_map()), encoding="utf-8")
     group = two_pass.Group(("k",), [_scene(0, 10 * RATE)])
-    assert two_pass._group_defect_map(tmp_path / "two_pass", _original(tmp_path), group, (RATE, 0)) is None
+    assert two_pass_maps.group_defect_map(tmp_path / "two_pass", _original(tmp_path), group, (RATE, 0)) is None

@@ -873,6 +873,28 @@ shift a channel that far, by an amount and on a side the map does not know
 (2026-12-03). A stage with no event of its kind does not run. Without a map every stage keeps today's whole-file
 command and its bytes (`tests/unit/test_cathar_spans.py`).
 
+**cathar's repair ahead of APL** (`two_pass_cathar_repair_for_apl`, off
+until the ear confirms it, so every output keeps its bytes;
+`modules/cathar_repair_apl.py`). Two-pass hands each group the tape's click,
+crackle, clip, dropout and hum events under its own strategy key
+(`cathar_repair_map`, so no other repair sees them), and in
+`auto_pure_linear`, before the defect-map repairs, the surgical notch and the
+gated physical repair, cathar's `declick`, `decrackle`, `inpaint`, `declip`
+and `dehum` run on those events only through the span machinery above
+(`dehum` on 1 s chunks around each hum event, not measured against a
+whole-file run). Each keeps its `cathar_enable_*` switch; `declip` stays on
+the clip events whatever `cathar_declip_mode` says. cathar's noise-print
+denoise, de-esser, SBR and expander never run here; APL's neural stage,
+suppressors and polish follow unchanged. Nothing is repaired twice: APL's
+event repair (`two_pass_defect_repair`) leaves the events cathar repaired,
+APL's whole-file physical repair has cathar's samples put back on its spans
+(its azimuth moved after that splice), and the hum subtraction loses the hum
+events cathar dehummed. No map, no event of these kinds, no cathar CLI or a
+failed stage leave the input and the strategy as they came. The key stays in
+the stage cache's neural key, and the map reaches it through the strategy.
+Pass 1 writes the map with this key on alone; the confirmation campaign runs
+it as switch `12_cathar_repair_apl` (with `two_pass_defect_map`).
+
 **Memory.** The event stages stream their files (`modules/wav_blocks.py`):
 the input is copied blockwise as 32-bit float, then only each event's
 context is read and only its samples written back with `soundfile`'s seek

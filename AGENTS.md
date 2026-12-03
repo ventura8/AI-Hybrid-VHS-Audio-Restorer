@@ -155,6 +155,11 @@ alignment:
   subtraction (`two_pass_hum_subtract`) ahead of the surgical notch, only
   inside the events' spans (`modules/defect_span_apply.py`); all off until the ear
   confirms them, and those keys stay in the stage-cache key.
+  `two_pass_cathar_repair_for_apl` (off until the ear confirms it;
+  `modules/cathar_repair_apl.py`) runs cathar's declick, decrackle,
+  inpaint, declip and dehum on the map's click, crackle, dropout, clip and
+  hum events ahead of APL's chain, APL's own repair skipped there, never
+  cathar's denoise, de-esser, SBR or expander; in the stage-cache key.
   `two_pass_engine_candidate` (true, v1.5.0's bytes; false, off until the ear
   confirms it, lets the incumbent span stand for the tape engine's group
   render). `two_pass_judge_own_span` (false, off until the ear confirms it)

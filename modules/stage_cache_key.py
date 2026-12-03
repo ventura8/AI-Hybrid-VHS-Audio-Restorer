@@ -164,6 +164,9 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         # neural stage (modules/reference_suppress.py, pause_floor.py).
         "two_pass_tracked_print",
         "two_pass_control_curves",
+        # `two_pass_cathar_repair_for_apl` is deliberately not here: cathar's repair (modules/cathar_repair_apl.py)
+        # runs inside the cached stages and changes the neural input, so the key stays in the config part, and its
+        # map reaches the key through the strategy's `cathar_repair_map`.
         # Pass 1's defect map (modules/defect_map.py) reads the source, never a render's input.
         "two_pass_defect_map",
         # The model-switch presets two-pass adds (modules/model_switch.py); a preset child's own switch is in its key.

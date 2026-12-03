@@ -28,6 +28,9 @@ STAGES = {
     "decrackle": (("click", "crackle"), 0.25, 1),
     "inpaint": (("dropout",), 0.25, 1),
     "declip": (("clip",), 1.0, 256),
+    # Only `modules/cathar_repair_apl.py` confines dehum (cathar's own chain runs it whole-file); its adaptive tracker
+    # takes the same 1 s of context as declip. Not measured against a whole-file run.
+    "dehum": (("hum",), 1.0, 1),
 }
 # Appended to a stage's arguments in event mode so the step cache keys the events; stripped before cathar runs.
 EVENTS_TAG = "--events-sha256="
@@ -51,7 +54,12 @@ def events_for(stage):
     defect_map = _ACTIVE.get()
     if defect_map is None:
         return None
-    return [event for event in event_repair.repair_events(defect_map) if event["type"] in STAGES[stage][0]]
+    return [event for event in defect_map.get("events") or () if _of_kind(event, STAGES[stage][0])]
+
+
+def _of_kind(event, kinds):
+    """Whether `event` has a span and one of `kinds` (dehum's hum is not one of event repair's kinds)."""
+    return event_repair._spanned(event) and event.get("type") in kinds
 
 
 def mode(stage):

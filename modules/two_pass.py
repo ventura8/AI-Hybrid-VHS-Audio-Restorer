@@ -59,9 +59,8 @@ from . import (
 )
 from .gate_text import gate_text, verdict_text
 from .log_context import log_prefix
-from .two_pass_maps import group_defect_map as _group_defect_map
 from .two_pass_maps import pad_bounds as _pad_bounds
-from .two_pass_maps import write_defect_map, write_timeline
+from .two_pass_maps import set_group_maps, stamp_maps, with_maps, write_defect_map, write_timeline
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .utils import log_msg
 
@@ -90,6 +89,7 @@ class Group:
     gain: float = 1.0
     events: list = field(default_factory=list)
     defect_map: dict = None
+    cathar_repair_map: dict = None
     source: Path = None
     pending: bool = False
     number: int = 0
@@ -157,9 +157,7 @@ def _scanned(group, source, engine):
     strategy = _memo_scan(source, engine)
     if group.events and isinstance(strategy, dict):
         strategy["repair_events"] = list(group.events)
-    if group.defect_map and isinstance(strategy, dict):
-        strategy["defect_map"] = group.defect_map
-    return strategy
+    return with_maps(group, strategy)
 
 
 def file_sha256(path):
@@ -546,8 +544,7 @@ def _group_stamp(group, pad, tape, events):
     the configuration."""
     bounds = [(scene.start, scene.stop) for scene in group.scenes]
     repaired = list(events) if cfg.TWO_PASS_REPAIR_EVENTS else []
-    extra = [group.defect_map] if group.defect_map else []
-    return fingerprint(bounds, pad, list(group.key), list(tape), repaired, config_digest(), *extra)
+    return fingerprint(bounds, pad, list(group.key), list(tape), repaired, config_digest(), *stamp_maps(group))
 
 
 def _strategy_of(incumbent):
@@ -583,7 +580,7 @@ def _prepare_group(index, group, where):
     """Group `index`'s folder (fresh for its inputs) and padded source file; returns the source.
     `where` is `(original, folder, rate, pad, tape, events)`."""
     original, folder, rate, pad, tape, events = where
-    group.defect_map = _group_defect_map(folder, original, group, (rate, pad))
+    set_group_maps(folder, original, group, (rate, pad))
     group_dir = fresh_dir(folder / f"group_{index:02d}", _group_stamp(group, pad, tape, events))
     group.number = index + 1
     source = write_group_source(original, group, group_dir, pad)

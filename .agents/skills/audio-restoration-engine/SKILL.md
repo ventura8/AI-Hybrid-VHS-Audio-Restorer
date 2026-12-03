@@ -1517,6 +1517,17 @@ Known gaps:
   PEAK timestamp, so compare samples. Pass 1 writes the map (`two_pass_maps.write_defect_map`) with
   `two_pass_defect_map` or `two_pass_defect_repair` on
   (`docs/configuration.md`, "Two-Pass Restoration").
+- cathar's repair ahead of APL (`two_pass_cathar_repair_for_apl`, off;
+  `modules/cathar_repair_apl.py`): the group's click, crackle, clip, dropout
+  and hum events (`strategy["cathar_repair_map"]`, its own key so no other
+  repair reads them) repaired by cathar's declick, decrackle, inpaint,
+  declip (always event-confined) and dehum through `cathar_spans`, before
+  APL's defect repairs and notch. APL's event repair skips those events
+  (`unrepaired`), its whole-file physical repair gets cathar's samples put
+  back on them with azimuth run after the splice (`protect`), and the hum
+  subtraction drops the dehummed hum events. No denoise, de-esser, SBR or
+  expander from cathar. Streamed; in the neural cache key. Campaign switch
+  `12_cathar_repair_apl`.
 - `two_pass_rule_damage_cathar` stays off until the ear confirms it.
 - APL's music stem path is not used inside a group.
 - Setting presets (`two_pass_candidates`, `two_pass_presets`,

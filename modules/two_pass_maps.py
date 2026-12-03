@@ -3,6 +3,9 @@
 - `write_defect_map`: pass 1's defect map in `<work_dir>/defect_map.json` (`two_pass_defect_map`, or
   `two_pass_defect_repair`, whose repair reads it).
 - `group_defect_map`: the tape's defect map in a group file's timeline (`two_pass_defect_repair`).
+- `set_group_maps`, `with_maps`, `stamp_maps`: a group's maps set, handed to its strategy and fingerprinted; the cathar
+  repair map (`two_pass_cathar_repair_for_apl`, `modules/cathar_repair_apl.py`) rides beside the defect map under its
+  own strategy key, so no other repair sees its events.
 - `write_timeline`: pass 1's analysis rows under a render (`two_pass_tracked_print`, `two_pass_control_curves`).
 
 With their keys off neither reads nor writes anything, so every render keeps its bytes.
@@ -15,6 +18,8 @@ import soundfile as sf
 from . import config as cfg
 from . import defect_map, event_repair, wow_warp
 from .analysis_timeline import write as write_analysis_timeline
+from .cathar_repair_apl import KINDS as CATHAR_REPAIR_KINDS
+from .cathar_repair_apl import MAP_KEY as CATHAR_REPAIR_KEY
 
 
 def pad_bounds(scene, pad, total):
@@ -25,7 +30,7 @@ def pad_bounds(scene, pad, total):
 def write_defect_map(original, work_dir, analysis):
     """With `two_pass_defect_map` or any key `map_kinds` reads on, pass 1's defect map of `original` cached in
     `work_dir` (`defect_map.defect_map_for`, the file event repair reads); None, and nothing read, with both off."""
-    if not (cfg.TWO_PASS_DEFECT_MAP or map_kinds()):
+    if not (cfg.TWO_PASS_DEFECT_MAP or map_kinds() or cfg.TWO_PASS_CATHAR_REPAIR_FOR_APL):
         return None
     return defect_map.defect_map_for(original, work_dir, analysis)
 
@@ -33,7 +38,36 @@ def write_defect_map(original, work_dir, analysis):
 def group_defect_map(folder, original, group, timing):
     """The tape's defect map (`<work_dir>/defect_map.json`) in the group file's timeline, its events those `map_kinds`
     names; None with every defect key off or without a map. `timing` is `(rate, pad)`; the pieces are the ones the source will have."""
-    kinds = map_kinds()
+    return _group_map(folder, original, group, timing, map_kinds())
+
+
+def cathar_repair_map(folder, original, group, timing):
+    """The tape's click, crackle, clip, dropout and hum events in the group file's timeline with
+    `two_pass_cathar_repair_for_apl` on (`modules/cathar_repair_apl.py`); None with it off or without a map."""
+    return _group_map(folder, original, group, timing, CATHAR_REPAIR_KINDS if cfg.TWO_PASS_CATHAR_REPAIR_FOR_APL else ())
+
+
+def set_group_maps(folder, original, group, timing):
+    """Sets the group's defect map and cathar repair map (each None with its keys off)."""
+    group.defect_map = group_defect_map(folder, original, group, timing)
+    group.cathar_repair_map = cathar_repair_map(folder, original, group, timing)
+
+
+def with_maps(group, strategy):
+    """Puts the group's maps into its strategy, each under its own key, when it has them."""
+    if group.defect_map and isinstance(strategy, dict):
+        strategy["defect_map"] = group.defect_map
+    if group.cathar_repair_map and isinstance(strategy, dict):
+        strategy[CATHAR_REPAIR_KEY] = group.cathar_repair_map
+    return strategy
+
+
+def stamp_maps(group):
+    """The group's maps that enter its fingerprint, in a fixed order (empty with every key off)."""
+    return [found for found in (group.defect_map, group.cathar_repair_map) if found]
+
+
+def _group_map(folder, original, group, timing, kinds):
     if not kinds:
         return None
     rate, pad = timing

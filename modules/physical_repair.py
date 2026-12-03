@@ -52,7 +52,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import event_repair
+from . import cathar_repair_apl, event_repair
 from .config import (
     APL_DEPOP_MIN_PROMINENCE_DB,
     APL_DEPOP_THRESHOLD,
@@ -253,8 +253,28 @@ def apply_when_needed(source_wav, audio_dir, strategy=None, total_duration=None)
     if not _cli_available():
         return source_wav
     plan = _stage_plan(Path(source_wav), strategy)
+    if cathar_repair_apl.protects(strategy):
+        return _around_cathar(source_wav, audio_dir, strategy, total_duration, plan)
+    return _whole_file(source_wav, audio_dir, strategy, total_duration, plan)
+
+
+def _whole_file(source_wav, audio_dir, strategy, total_duration, plan):
+    """The gated stages the plan names, then the two-pass event ranges."""
     repaired = _apply_plan(Path(source_wav), audio_dir, plan, total_duration) if any(plan.values()) else source_wav
     return repair_events(repaired, audio_dir, strategy, total_duration, plan)
+
+
+def _around_cathar(source_wav, audio_dir, strategy, total_duration, plan):
+    """The plan with cathar's samples kept on the spans it repaired (`two_pass_cathar_repair_for_apl`): the gated
+    stages and the event ranges run, cathar's spans are put back (`cathar_repair_apl.protect`), and azimuth, a
+    whole-file skew, runs last on the result so the splice never meets a shifted channel."""
+    core = {**plan, "azimuth": False}
+    repaired = _apply_plan(Path(source_wav), audio_dir, core, total_duration) if any(core.values()) else source_wav
+    repaired = repair_events(repaired, audio_dir, strategy, total_duration, plan)
+    output_dir = Path(audio_dir) / "physical_repair"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    kept = cathar_repair_apl.protect(repaired, source_wav, strategy, output_dir)
+    return _run_stages(Path(kept), output_dir, {"azimuth": True}, total_duration) if plan["azimuth"] else kept
 
 
 def repair_at_events(source_wav, audio_dir, strategy, total_duration, defect_map):
@@ -266,7 +286,7 @@ def repair_at_events(source_wav, audio_dir, strategy, total_duration, defect_map
     """
     output_dir = Path(audio_dir) / "physical_repair"
     output_dir.mkdir(parents=True, exist_ok=True)
-    repaired = event_repair.repair_file(source_wav, output_dir, defect_map, label="Repair")
+    repaired = event_repair.repair_file(source_wav, output_dir, cathar_repair_apl.unrepaired(defect_map, strategy), label="Repair")
     wants_azimuth = abs(float(_profile_value(strategy, "azimuth_delay_ms", 0.0))) >= AZIMUTH_MIN_MS
     if not wants_azimuth or not _cli_available():
         return repaired
