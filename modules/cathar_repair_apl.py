@@ -60,11 +60,7 @@ def repair_map(strategy):
 def events_of(defect_map, kinds):
     """The map's spanned events whose type is one of `kinds`, in order."""
     events = defect_map.get("events") if isinstance(defect_map, dict) else None
-    return [event for event in events or () if _of_kind(event, kinds)]
-
-
-def _of_kind(event, kinds):
-    return event_repair._spanned(event) and event.get("type") in kinds
+    return [event for event in events or () if event_repair.spanned_of_kind(event, kinds)]
 
 
 def apply_when_needed(source_wav, audio_dir, strategy, total_duration=None):
@@ -197,7 +193,7 @@ def _without(apl_map, repaired):
 
 
 def _covered(event, repaired):
-    if not event_repair._spanned(event):
+    if not event_repair.spanned(event):
         return False
     return any(other["type"] == event.get("type") and _overlap(other, event) for other in repaired)
 

@@ -5,28 +5,18 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import soundfile as sf
 
 import modules.config as cfg
 import modules.processing as processing
 from modules import cathar_repair_apl, event_repair, physical_repair, stage_cache_key, two_pass, two_pass_maps
 from modules.vhs_segments import Scene
+from tests.unit import cathar_repair_apl_audio as shared
 
-RATE = 8000
+RATE = shared.RATE
+_event = shared.event
+_map = shared.defect_map
+_wav = shared.wav
 FLAGS = dict.fromkeys(processing.NEURAL_FLAGS, False)
-
-
-def _event(kind, start, end, channel=None):
-    return {"type": kind, "start": start, "end": end, "channel": channel, "severity": 0.5, "meta": {}}
-
-
-def _wav(path, audio):
-    sf.write(str(path), audio, RATE, subtype="FLOAT")
-    return path
-
-
-def _map(*events):
-    return {"version": 2, "sample_rate": RATE, "source_sha": "0" * 64, "events": list(events)}
 
 
 def test_the_switch_ships_off():

@@ -140,7 +140,7 @@ def _positive_rate(document):
 def has_spans(defect_map):
     """Whether `defect_map` (a dict or a path) is well formed and lists an event with a non-empty sample range."""
     defect_map = load_map(defect_map)
-    return defect_map is not None and any(_spanned(event) for event in defect_map["events"])
+    return defect_map is not None and any(spanned(event) for event in defect_map["events"])
 
 
 def repair_events(defect_map):
@@ -150,15 +150,20 @@ def repair_events(defect_map):
 
 
 def _repairable(event):
-    return _spanned(event) and event.get("type") in REPAIR_KINDS
+    return spanned_of_kind(event, REPAIR_KINDS)
 
 
-def _spanned(event):
+def spanned(event):
     """Whether `event` is a dict with a non-empty integer sample range."""
     if not isinstance(event, dict):
         return False
     start, end = event.get("start"), event.get("end")
     return isinstance(start, int) and isinstance(end, int) and 0 <= start < end
+
+
+def spanned_of_kind(event, kinds):
+    """Whether `event` has a span and one of `kinds`."""
+    return spanned(event) and event.get("type") in kinds
 
 
 def active_map(strategy):
@@ -198,7 +203,7 @@ def group_map(defect_map, pieces, rate, kinds=REPAIR_KINDS):
 
 def _of_kinds(defect_map, kinds):
     """The map's spanned events whose type is one of `kinds`, in order."""
-    return [event for event in defect_map["events"] if _spanned(event) and event.get("type") in kinds]
+    return [event for event in defect_map["events"] if spanned_of_kind(event, kinds)]
 
 
 def _in_piece(event, ratio, piece):

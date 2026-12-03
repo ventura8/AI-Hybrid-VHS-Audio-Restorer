@@ -131,12 +131,7 @@ def events_for(stage):
     defect_map = _ACTIVE.get()
     if defect_map is None:
         return None
-    return [event for event in defect_map.get("events") or () if _of_kind(event, STAGES[stage][0])]
-
-
-def _of_kind(event, kinds):
-    """Whether `event` has a span and one of `kinds` (dehum's hum is not one of event repair's kinds)."""
-    return event_repair._spanned(event) and event.get("type") in kinds
+    return [event for event in defect_map.get("events") or () if event_repair.spanned_of_kind(event, STAGES[stage][0])]
 
 
 def mode(stage):

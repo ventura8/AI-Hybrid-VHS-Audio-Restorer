@@ -112,17 +112,28 @@ def _hiss_moves(rows):
 def read_gates(run_dir):
     """`[(choice, seconds, entries)]` for every gate in the candidate logs; entries are `{name: trips}`."""
     gates = []
-    for log in sorted(Path(run_dir).glob("cand*/run.log")):
-        gates += _gates_in(log.read_text(encoding="utf-8", errors="replace"))
+    for lines in _log_texts(run_dir):
+        gates += _gates_of(lines)
     return gates
+
+
+def _log_texts(folder):
+    """Each candidate log's lines, its terminal colour codes removed, in path order."""
+    for log in sorted(Path(folder).glob("cand*/run.log")):
+        yield ESC.sub("", log.read_text(encoding="utf-8", errors="replace")).splitlines()
 
 
 def _gates_in(text):
     """Pair each gate with its group's summary line. A tape logs every group's gate (`[Gk]`) before all of its
     `Group k` lines, so a numbered gate waits for the group of its own number; an unnumbered one (a v1.5.0 log)
     waits in order for the next group line without a numbered gate."""
+    return _gates_of(ESC.sub("", text).splitlines())
+
+
+def _gates_of(lines):
+    """`_gates_in` over a log's colour-free lines."""
     gates, numbered, unnumbered = [], {}, []
-    for line in ESC.sub("", text).splitlines():
+    for line in lines:
         gate, group = GATE.search(line), GROUP.search(line)
         if gate:
             _queue(gate, GATE_NUMBER.search(line), numbered, unnumbered)
@@ -136,15 +147,10 @@ def read_gates_by_clip(folder):
     runs its tapes one after another, so each `Processing Task: <clip>.<ext>` line starts a new clip (None before the
     first) and its gates pair with its own `Group k` lines, the way `read_gates` pairs them."""
     rows = []
-    for log in sorted(Path(folder).glob("cand*/run.log")):
-        rows += _clip_gates_in(log.read_text(encoding="utf-8", errors="replace"))
-    return rows
-
-
-def _clip_gates_in(text):
-    rows, state = [], {"clip": None, "numbered": {}, "unnumbered": []}
-    for line in ESC.sub("", text).splitlines():
-        rows += _clip_line(line, state)
+    for lines in _log_texts(folder):
+        state = {"clip": None, "numbered": {}, "unnumbered": []}
+        for line in lines:
+            rows += _clip_line(line, state)
     return rows
 
 
