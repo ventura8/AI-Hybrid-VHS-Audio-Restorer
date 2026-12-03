@@ -43,12 +43,15 @@ class Worker:
         self.owner = ("two-pass-cathar", next(_OWNERS))
 
     def submit(self, key, label, task, need_gb=0.0):
-        """Queues `task()` under `key`, its log lines prefixed with `label`; it starts only while `need_gb` of RAM
-        is available, else it is left to the main thread (`DEFERRED`)."""
+        """Queues `task()` under `key`, its log lines prefixed with `label`; it first waits until `need_gb` fits beside
+        the neural stage's reservation (`ram_reservations.reserved`), then starts only while `need_gb` of RAM is
+        available, else it is left to the main thread (`DEFERRED`)."""
         self._futures[key] = self._executor.submit(self._run, label, task, need_gb)
 
     def _run(self, label, task, need_gb):
-        with owned_by(self.owner), log_prefix(label):
+        from . import ram_reservations
+
+        with owned_by(self.owner), log_prefix(label), ram_reservations.reserved("the concurrent cathar render", need_gb):
             if not ram_fits(need_gb):
                 log_msg(f"    [Two-pass] {need_gb:.1f} GB of RAM is not free: this cathar render waits for the main thread.")
                 return DEFERRED
@@ -139,7 +142,7 @@ STEREO = 2
 
 
 def cathar_render_need_gb(seconds, total_gb):
-    """A stereo cathar group render's peak, its declip's: the whole-file need (`CATHAR_RAM_GB_PER_HOUR`, 28 GB per
+    """A stereo cathar group render's peak, its declip's: the whole-file need (`CATHAR_RAM_GB_PER_HOUR`, 45 GB per
     hour) unless declip runs in time chunks (`cathar_declip_chunked`, or `cathar_declip_split.needs_chunks` because
     the whole file would not fit `total_gb`); then the chunk-bounded need (`chunked_declip_need_gb`). Over the
     render's 1 GB base."""

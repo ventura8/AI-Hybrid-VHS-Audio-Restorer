@@ -10,10 +10,11 @@ SPADE's frame grid and stays 1 s clear of clipping, so the chunks declip to the 
 too (14 files identical; the 71 min tape's proof is pending). Every (channel, chunk) part runs in
 its own process, as many at once as the physical cores and the free RAM allow.
 
-Memory: the whole-file declip grows about 28 GB per hour of stereo tape (`CATHAR_RAM_GB_PER_HOUR`),
-so a tape past about 2 h cannot be declipped whole in 64 GB, and the per-channel split runs both
-channels at once (SOTI 3.41 to 2.62 GB). When that estimate exceeds the machine's RAM the stage
-logs a WARNING and takes the chunked path (`needs_chunks`), whose parts are bounded by the chunk.
+Memory: the whole-file declip grows about 45 GiB per hour of stereo tape (`CATHAR_RAM_GB_PER_HOUR`;
+the two per-channel processes summed 50.17 GB of RSS on a 65.4 min tape), so a tape past about an
+hour cannot be declipped whole in 64 GB. When that estimate exceeds the RAM available now, less the
+system's reserve and the reservations of concurrent stages (`ram_reservations`), the stage logs a
+WARNING and takes the chunked path (`needs_chunks`), whose parts are bounded by the chunk.
 
 The split files and the per-part outputs live beside the stage's output and are removed after the
 merge; the stage's cache sidecar is the whole-file command's, so a finished declip is reused
@@ -73,18 +74,35 @@ def available_ram_gb():
         return None
 
 
+def declip_room_gb(total_gb):
+    """The RAM a whole-file declip may take now, in GiB: the machine's, or less the system's reserve
+    (`batch_jobs.RAM_RESERVE_*`) when the available RAM is known, the available RAM less that reserve and less what
+    concurrent stages of this process have reserved and not yet taken (`ram_reservations.others_gb`: the APL neural
+    chunk beside a two-pass cathar render); None when neither is known."""
+    from . import batch_jobs, ram_reservations
+
+    available, _commit = ram_reservations.headroom_gb()
+    if available is None:
+        return total_gb
+    reserve = max(batch_jobs.RAM_RESERVE_MIN_GB, (total_gb or available) * batch_jobs.RAM_RESERVE_SHARE)
+    room = available - reserve - ram_reservations.others_gb()
+    return room if total_gb is None else min(total_gb, room)
+
+
 def needs_chunks(wav_path):
-    """Whether the whole-file declip of `wav_path` needs more than the machine's RAM; logs a WARNING when it does."""
+    """Whether the whole-file declip of `wav_path` needs more than the RAM it may take now (`declip_room_gb`); logs a
+    WARNING when it does. The chunked path it then takes gives the whole file's samples back (the proof in the
+    audio-restoration-engine skill), so only the memory and the time change."""
     try:
         info = sf.info(str(wav_path))
     except (OSError, RuntimeError, ValueError):
         return False
-    need, total = whole_need_gb(info.frames, info.samplerate, info.channels), total_ram_gb()
-    if total is None or need <= total:
+    need, room = whole_need_gb(info.frames, info.samplerate, info.channels), declip_room_gb(total_ram_gb())
+    if room is None or need <= room:
         return False
     log_msg(
         f"    [Cathar] Whole-file declip of {info.frames / info.samplerate / 60:.0f} min needs about {need:.0f} GB, "
-        f"over this machine's {total:.0f} GB: declipping in time chunks (sample-identical where proven).",
+        f"over the {max(room, 0.0):.0f} GB it may take now: declipping in time chunks (sample-identical where proven).",
         level="WARNING",
     )
     return True

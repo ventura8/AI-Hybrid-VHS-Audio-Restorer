@@ -80,7 +80,7 @@ alignment:
   hardware") sizes the parallel files to the machine's totals, never its free
   memory, and starts each file only while its RAM need, which grows with the
   tape's length, fits (`modules/batch_jobs.py`; cathar, and `auto` which may
-  route there, at 28 GB per hour for its declip). Just before its child
+  route there, at 45 GB per hour for its declip). Just before its child
   starts, each batch file also waits until the system's free memory, both the
   physical RAM available and the commit headroom, holds its need plus 1 GB,
   re-checking every 5 s and logging the wait once; with no other file
@@ -171,7 +171,8 @@ alignment:
   smoothing's set 05 failed on a full disk). The control table ships
   all-zero (its tuning deferred).
   Long tapes (a 71 min stereo 48 kHz tape, 2026-12-02/03): cathar peaked
-  at 50.2 GB in its whole-file SPADE declip, `auto` at 17.35 GB (APL stages
+  at 50.2 GB in its whole-file SPADE declip (the summed RSS of both
+  per-channel processes), `auto` at 17.35 GB (APL stages
   7.6 GB); 3-4 h (APL about 21-28 GB, cathar about 138-184 GB) is a linear
   extrapolation, not measured. Chunked declip is pending
   (`docs/configuration.md`, "Two-pass v2 status").

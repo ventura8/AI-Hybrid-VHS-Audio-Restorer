@@ -1377,56 +1377,67 @@ audio alignment, or FFmpeg multiplexing.
   memory at about 26 GB on a 71 min tape; identity proof pending; the switch
   stays off until it shows no differing sample. The scan, split and merge stream
   2^20 frames at a time; mono tapes chunk too; a failed part cancels the parts
-  not started and kills the running ones. Whole-file declip needs about 28 GB
-  per hour of stereo tape (`CATHAR_RAM_GB_PER_HOUR`): where that exceeds the
-  machine's RAM the stage logs a WARNING and chunks anyway, and a declip out of
-  memory raises `memory_guard.UnrecoverableOutOfMemory`, never skipped, solo run
-  or batch. With two-pass on (the default) a batch runs one file at a time since
-  v1.5.1 (`batch_jobs.two_pass_job_count`; the user, 2026-12-02: "lets hold off
-  Batch parallelism for a future release. have it disabled for two pass for
-  now"), until parallel batches are measured for two-pass. With two-pass off the
-  lever is `batch_jobs`: files at once, each in a child interpreter, outputs
-  unchanged. `auto` (the default since v1.4.3, `modules/batch_jobs.py`) reads
-  the hardware's totals, never free memory (a running restoration skews it):
-  cathar one job per physical core, the FFmpeg modes one per two cores, the
-  neural modes one per 6 GB of GPU memory (1 without a GPU). Each file starts
-  only while its RAM need (measured 2026-11-29: 7 GB + 7.2 GB per hour of tape
-  per neural job, 3.7 GB of GPU memory) fits under the RAM less a tenth. cathar
-  takes 3 GB + 28 GB per hour (its declip's steep measured slope: SOTI 28,
-  Gaudeamus 2x 25, a 71 min tape past 26 GB), `auto` the larger of the neural
-  and cathar models since it may route to cathar: on 2026-12-02 the shared 7.2
-  GB per hour let about 11 long cathar files start at once on 61.6 GB, and at
-  least 5 ran out of memory in declick ("memory allocation of 240-338 MB
-  failed"). Each batch file then waits for the system's free memory (physical
-  available and commit headroom, `GetPerformanceInfo` on Windows) to hold its
-  need plus 1 GB, polling every 5 s, and starts anyway after 120 s when nothing
-  else of the batch runs (`modules/batch_free_memory.py`; count and output
-  unchanged; `Admission` admits one file at a time and, until each admitted
-  child ends, reserves the part of its need its process tree has not
-  allocated, max(0, need - tree RSS), since a need peaks late (SPADE declip)
-  and no settling time stands for it, so concurrent files
-  cannot all pass one free reading, and the alone fallback starts exactly one
-  file): on 2026-12-02 52 clips at 5 jobs on 62 GB beside other heavy
-  processes failed 23 files on the commit limit, all fine alone. Several failed
-  files are retried side by side through the same RAM gate, still as batch
-  children; what fails again, or a single failed file, is retried alone. Batch
-  children fail on out-of-memory instead of skipping a stage, and every run
-  fails on a vanished file of its own `.temp_work_*` folder
+  not started and kills the running ones. Whole-file declip needs about 45 GiB
+  per hour of stereo tape (`CATHAR_RAM_GB_PER_HOUR`, the summed RSS of both
+  per-channel SPADE processes, 50.17 GB on the 65.4 min declip input of the 71
+  min tape, 42.9 GiB per hour, plus a margin): where that exceeds the RAM
+  available now, less the system's reserve and what concurrent stages reserved
+  (`modules/ram_reservations.py`), the stage logs a WARNING and chunks anyway,
+  and a declip out of memory raises `memory_guard.UnrecoverableOutOfMemory`,
+  never skipped, solo run or batch. Two-pass's concurrent cathar render and the
+  APL neural stage (one chunk at 32 GB per hour) each reserve their peak in
+  `modules/ram_reservations.py`; one waits while the other holds its own and
+  the two do not fit the RAM less the reserve and the commit headroom. A lone
+  stage never waits; only the order changes, never a sample. At 45 GB per hour
+  a two-pass cathar group renders beside APL up to about 35 min on 64 GB (44 at
+  28), and with two-pass off a batch admits 3 cathar files of 15 min at once
+  (5 at 28), 1 of 30 min (2). With two-pass on (the default) a batch runs
+  one file at a time since v1.5.1 (`batch_jobs.two_pass_job_count`; the user,
+  2026-12-02: "lets hold off Batch parallelism for a future release. have it
+  disabled for two pass for now"), until parallel batches are measured for
+  two-pass. With two-pass off the lever is `batch_jobs`: files at once, each in
+  a child interpreter, outputs unchanged. `auto` (the default since v1.4.3,
+  `modules/batch_jobs.py`) reads the hardware's totals, never free memory (a
+  running restoration skews it): cathar one job per physical core, the FFmpeg
+  modes one per two cores, the neural modes one per 6 GB of GPU memory (1
+  without a GPU). Each file starts only while its RAM need (measured 2026-11-29:
+  7 GB + 7.2 GB per hour of tape per neural job, 3.7 GB of GPU memory) fits
+  under the RAM less a tenth. cathar takes 3 GB + 45 GB per hour (its declip's
+  measured slope: the summed RSS of both per-channel SPADE processes, 50.17 GB
+  on the 65.4 min declip input of the 71 min tape; SOTI 28, Gaudeamus 2x 25 were
+  milder tapes, and "past 26 GB" only the lower bound of a run that died with
+  error 1455), `auto` the larger of the neural and cathar models since it may
+  route to cathar: on 2026-12-02 the shared 7.2 GB per hour let about 11 long
+  cathar files start at once on 61.6 GB, and at least 5 ran out of memory in
+  declick ("memory allocation of 240-338 MB failed"). Each batch file then waits
+  for the system's free memory (physical available and commit headroom,
+  `GetPerformanceInfo` on Windows) to hold its need plus 1 GB, polling every 5
+  s, and starts anyway after 120 s when nothing else of the batch runs
+  (`modules/batch_free_memory.py`; count and output unchanged; `Admission`
+  admits one file at a time and, until each admitted child ends, reserves the
+  part of its need its process tree has not allocated, max(0, need - tree RSS),
+  since a need peaks late (SPADE declip) and no settling time stands for it, so
+  concurrent files cannot all pass one free reading, and the alone fallback
+  starts exactly one file): on 2026-12-02 52 clips at 5 jobs on 62 GB beside
+  other heavy processes failed 23 files on the commit limit, all fine alone.
+  Several failed files are retried side by side through the same RAM gate, still
+  as batch children; what fails again, or a single failed file, is retried
+  alone. Batch children fail on out-of-memory instead of skipping a stage, and
+  every run fails on a vanished file of its own `.temp_work_*` folder
   (`modules/memory_guard.py`, `reraise_unrecoverable` in every stage's except
   block): fixed `batch_jobs: 8` on 61.6 GB failed six of 18 tapes and silently
   degraded one. Any new stage that skips on failure calls
   `reraise_unrecoverable(exc)` first. A command that exits 0xC0000142
-  (3221225794 / -1073741502: Windows could not start it, commit exhausted;
-  twice on 2026-12-02, "44 of 52 files failed" a minute before a rerun
-  passed) is transient (`modules/process_start.py`): ffmpeg runs and batch
-  children are retried 3 times 60 s apart after waiting for 4 GB of free
-  commit; past that the stage is never skipped, the app exits 75
-  (`EXIT_RESOURCE`) and a file whose solo retry exits so is run alone once
-  more. Only a failed file lost to it counts for exit 75 (noted in
-  `memory_guard._must_fail`, reset per file); thread halving raises it at
-  once; WinError 1455 from Popen counts; waits stop with the run (2026-12-03).
-  The free-memory gate checks RAM and commit separately (`fits`).
-  A batch child watches its parent
+  (3221225794 / -1073741502: Windows could not start it, commit exhausted; twice
+  on 2026-12-02, "44 of 52 files failed" a minute before a rerun passed) is
+  transient (`modules/process_start.py`): ffmpeg runs and batch children are
+  retried 3 times 60 s apart after waiting for 4 GB of free commit; past that
+  the stage is never skipped, the app exits 75 (`EXIT_RESOURCE`) and a file
+  whose solo retry exits so is run alone once more. Only a failed file lost to
+  it counts for exit 75 (noted in `memory_guard._must_fail`, reset per file);
+  thread halving raises it at once; WinError 1455 from Popen counts; waits stop
+  with the run (2026-12-03). The free-memory gate checks RAM and commit
+  separately (`fits`). A batch child watches its parent
   (`modules/batch_parent.py`, PID plus a clock-stable start) and exits 3 once it
   is gone. Measured on a 3 h tape (2026-11-29): 20.7 GB of host commit at most,
   under the model's 32.9 GB. An allocation failure in a dependency probe or a
@@ -1700,12 +1711,13 @@ captures; the candidates enter only where the ear confirms them per region.
   among them (set 05 failed on a full disk, 0 scored)
   (`docs/configuration.md`, "Two-pass v2 status").
 - On a 71 min stereo 48 kHz tape (2026-12-02/03,
-  `D:/ai_restore_work/v151_longtape`, `mem_*.csv`) cathar peaked at 50.2 GB
-  in its whole-file SPADE declip (two per-channel processes), `auto` at
-  17.35 GB, its APL stages at 7.6 GB. The 3-4 h figures (APL about 21-28 GB,
-  cathar about 138-184 GB) are linear extrapolations, not measurements.
-  Chunked declip on 256-aligned chunks, the cuts at which cathar 0.8.0
-  gives the same samples (`modules/cathar_spans.py`), is pending.
+  `D:/ai_restore_work/v151_longtape`, `mem_*.csv`) cathar peaked at 50.2 GB (the
+  summed RSS of both per-channel declip processes, about 25 GB each) in its
+  whole-file SPADE declip (two per-channel processes), `auto` at 17.35 GB, its
+  APL stages at 7.6 GB. The 3-4 h figures (APL about 21-28 GB, cathar about
+  138-184 GB) are linear extrapolations, not measurements. Chunked declip on
+  256-aligned chunks, the cuts at which cathar 0.8.0 gives the same samples
+  (`modules/cathar_spans.py`), is pending.
 - The plosive tamer, sibilant guard and pause floor build their per-sample
   gain curves a block at a time (`modules/blocked_curve.py`,
   `BlockedCurve`, sliced like an array): bit-identical to the whole-array

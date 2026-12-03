@@ -1348,7 +1348,7 @@ cathar's per-channel declip pool included, carries the worker's owner
 (`modules/process_owner.py`), so the kill finds both SPADE processes. A failed
 render nobody took is logged, or raised when unrecoverable (`memory_guard`).
 The batch also counts it (`batch_jobs.concurrent_render_ram_gb`: 1 GB plus
-28 GB per hour of tape, the measured whole-file declip slope in
+45 GB per hour of tape, the measured whole-file declip slope in
 `CATHAR_RAM_GB_PER_HOUR`) in `auto` and `cathar`. Speed only: a mocked
 three-group auto run gives
 the same group renders, gate and stitch serially and concurrently
@@ -1361,7 +1361,7 @@ decoded to the same audio with both switches on as with both off (sha256
 A cathar render goes on the worker only when its peak and the APL chain's
 own peak fit the machine together (`two_pass_concurrency.runs_beside`,
 `batch_jobs.concurrent_render_fits`, 2026-12-03): the RAM less a tenth (at
-least 4 GB) must hold cathar's declip, 1 GB plus 28 GB per hour of the
+least 4 GB) must hold cathar's declip, 1 GB plus 45 GB per hour of the
 group (`CATHAR_RAM_GB_PER_HOUR`), or, when declip runs in time chunks
 (`cathar_declip_chunked`, or on its own because the whole file would not
 fit), one part per physical core of one chunk's length; plus the APL
@@ -1370,6 +1370,15 @@ stage's chunk at 32 GB per hour (half the machine's RAM). Otherwise the
 render is not queued and the serial flow renders it after the APL render,
 on the main thread: only the scheduling changes, the same samples
 (`test_a_render_that_does_not_fit_beside_apl_runs_serially_with_the_same_output`).
+A queued render also reserves its need (`modules/ram_reservations.py`,
+2026-12-03), as the APL neural stage reserves its chunk (32 GB per hour of
+one chunk): while one holds a reservation the other waits until both fit
+the RAM less the reserve and the commit headroom (available RAM plus free
+page file); a stage alone never waits. Only the order in time changes,
+never an input or a sample (`tests/unit/test_ram_reservations.py`).
+cathar's declip chooses the whole-file or the chunked path on the RAM
+available now, less the reserve and the other stage's reservation
+(`cathar_declip_split.declip_room_gb`), not on the machine's total.
 On 64 GB a 20 min group runs beside (10.6 + 20.1 GB), a 1 h group or
 longer does not.
 
@@ -1408,9 +1417,11 @@ key); `two_pass_model_candidates` only lists the extra models it may offer.
 **Long tapes and memory** (measured 2026-12-02/03 on a 71 min, 1.18 h,
 stereo 48 kHz tape, `D:/ai_restore_work/v151_longtape`, `mem_cathar.csv`
 and `mem_auto.csv`): cathar peaked at 50.2 GB, in its whole-file SPADE
-declip (two per-channel processes); `auto` peaked at 17.35 GB, its APL
-stages at 7.6 GB. Extrapolated linearly, not measured: a 3-4 h tape would
-take about 21-28 GB in APL and about 138-184 GB in cathar's declip.
+declip: the summed RSS of both per-channel processes, about 25.3 GB each, on
+the 65.4 min declip input (42.9 GiB per hour, `CATHAR_RAM_GB_PER_HOUR`
+45); `auto` peaked at 17.35 GB, its APL stages at 7.6 GB. Extrapolated
+linearly, not measured: a 3-4 h tape would take about 21-28 GB in APL and
+about 138-184 GB in cathar's declip.
 Chunked declip (the 256-aligned chunks `modules/cathar_spans.py` already
 cuts around the defect map's clip events, extended to the whole file) is
 pending; until it lands, restore tapes over an hour with APL or with
@@ -1867,13 +1878,14 @@ listening session decides otherwise:
   ran out of memory at about 26 GB on a 71 min tape; identity proof pending; the
   switch stays off until it shows no differing sample. Mono tapes chunk too.
   Each part's RAM is 0.3 GB plus 14 GB per channel-hour
-  (`batch_jobs.CATHAR_RAM_GB_PER_HOUR`, 28 GB per hour of stereo tape, the steep
-  slope measured: SOTI 28, Gaudeamus 2x 25, a 71 min tape past 26 GB). The scan
-  for cuts, the split and the merge stream 2^20 frames at a time. When the
-  switch is off and the whole-file declip's estimate exceeds the machine's RAM
-  (about 2.2 h of stereo tape on 64 GB), the stage logs a WARNING and takes the
-  chunked path anyway: whole, it would run out of memory. A declip that runs out
-  of memory raises `memory_guard.UnrecoverableOutOfMemory`, which
+  (`batch_jobs.CATHAR_RAM_GB_PER_HOUR`, 45 GiB per hour of stereo tape: the
+  summed RSS of both per-channel SPADE processes, 50.17 GB on the 65.4 min
+  declip input of the 71 min tape; SOTI 28 and Gaudeamus 2x 25 were milder
+  tapes). The scan for cuts, the split and the merge stream 2^20 frames at a
+  time. When the switch is off and the whole-file declip's estimate exceeds the
+  machine's RAM (about 2.2 h of stereo tape on 64 GB), the stage logs a WARNING
+  and takes the chunked path anyway: whole, it would run out of memory. A declip
+  that runs out of memory raises `memory_guard.UnrecoverableOutOfMemory`, which
   `reraise_unrecoverable` passes on in every run, so a solo run fails the file
   rather than shipping it undeclipped.
 - `cathar_dehum_freq` (`scanner`, or `0`): `scanner` gives `dehum --freq`
@@ -3852,22 +3864,24 @@ the hardware behind it.
 
 | Class | Jobs | Host RAM per file |
 | --- | --- | --- |
-| cathar | 1 per physical core | 3 GB + 28 GB per hour of tape |
+| cathar | 1 per physical core | 3 GB + 45 GB per hour of tape |
 | FFmpeg | 1 per two physical cores | 3 GB + 7.2 GB per hour |
 | Neural | 1 per 6 GB of GPU memory; 1 without a GPU | 7 GB + 7.2 GB per hour |
 
 cathar is `cathar` and `cathar_vhs`; FFmpeg is `vhs_native`, `ffmpeg_native`,
 `auto_ffmpeg_native` and `arnndn_speech`; neural is every other mode, `auto`
-included; `auto` takes the larger of its neural need and cathar's, since it
-may route a tape to cathar. cathar's figure is its SPADE declip's steep
-measured slope: 3.41 GB on SOTI (7.2 min, 28 GB per hour), 11.8 GB on
-Gaudeamus 2x (28 min, 25), past 26 GB on a 71 min tape (Windows error 1455);
-7.9 GB on a 32 min tape (2026-12-02, 14.8) was the outlier, SPADE's work
-following the clipped samples. Under the shared 7.2 GB per hour about
-11 long cathar files started at once on 61.6 GB and at least 5 ran out of
-memory in declick. The declip runs each channel of a stereo file in its own
-process at once and merges them, sample-identical to the whole-file declip.
-The GPU count keeps 1.5 GB for the desktop.
+included; `auto` takes the larger of its neural need and cathar's, since it may
+route a tape to cathar. cathar's figure is its SPADE declip's steep measured
+slope: the summed RSS of both per-channel SPADE processes, 50.17 GB on the 65.4
+min declip input of the 71 min tape (42.9 GiB per hour); 3.41 GB on SOTI (7.2
+min, 28 GB per hour) and 11.8 GB on Gaudeamus 2x (28 min, 25) were milder tapes,
+and "past 26 GB" only the lower bound of a run that died with Windows error
+1455; 7.9 GB on a 32 min tape (2026-12-02, 14.8) was the outlier, SPADE's work
+following the clipped samples. Under the shared 7.2 GB per hour about 11 long
+cathar files started at once on 61.6 GB and at least 5 ran out of memory in
+declick. The declip runs each channel of a stereo file in its own process at
+once and merges them, sample-identical to the whole-file declip. The GPU count
+keeps 1.5 GB for the desktop.
 
 After the declip the long-tape RAM test (`v151_longtape`, 71 min)
 peaked in the sync and the ear judge; three of those peaks are now smaller,

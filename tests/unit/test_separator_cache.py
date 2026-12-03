@@ -123,6 +123,6 @@ def test_a_concurrent_cathar_render_is_counted_in_the_files_ram(monkeypatch):
     assert batch_jobs.concurrent_render_ram_gb("auto", 1920) == 0.0
     monkeypatch.setattr(separator_cache.cfg, "TWO_PASS_CONCURRENT_CATHAR", True)
     extra = batch_jobs.concurrent_render_ram_gb("auto", 1920)
-    assert extra == pytest.approx(1.0 + 28.0 * 1920 / 3600)
+    assert extra == pytest.approx(1.0 + batch_jobs.CATHAR_RAM_GB_PER_HOUR * 1920 / 3600)
     assert batch_jobs.file_ram_gb("auto", 1920) == pytest.approx(base + extra * batch_jobs.RAM_MARGIN)
     assert batch_jobs.concurrent_render_ram_gb("auto_pure_linear", 1920) == 0.0
