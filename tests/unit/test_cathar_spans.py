@@ -45,6 +45,16 @@ def test_keyed_tags_the_events_digest():
     assert first != second
 
 
+def test_keyed_tags_what_moves_the_spans_beyond_the_events(monkeypatch):
+    with cathar_spans.active(_map(_event("click", 100, 110))):
+        first = cathar_spans.keyed("declick", ["declick"])
+        monkeypatch.setattr(cathar_spans.config, "CATHAR_AZIMUTH_MAX_MS", cathar_spans.config.CATHAR_AZIMUTH_MAX_MS + 1.0)
+        wider = cathar_spans.keyed("declick", ["declick"])
+    with cathar_spans.active({**_map(_event("click", 100, 110)), "sample_rate": RATE * 2}):
+        faster = cathar_spans.keyed("declick", ["declick"])
+    assert len({first[1], wider[1], faster[1]}) == 3
+
+
 def test_cut_bounds_keep_the_margin_and_the_declip_alignment():
     assert cathar_spans.cut_bounds((RATE, RATE + 10), 10 * RATE, RATE, "declick") == (RATE - 11025, RATE + 10 + 11025)
     lo, hi = cathar_spans.cut_bounds((3 * RATE + 7, 3 * RATE + 50), 10 * RATE, RATE, "declip")
