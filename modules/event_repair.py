@@ -23,7 +23,7 @@ crackle, clip and dropout stages run here instead, on each event only:
   analog domain, low-passed before the A/D, which the survey says needs other methods, so the
   repair stays confined to the detected runs.
 
-The severity (0-1) sets the Burg order (512 to 2048) and the LSAR order (48 to 96). Each repair reads a read-only
+The severity (each kind's raw reading on 0-1, `SEVERITY_SCALES`) sets the Burg order (512 to 2048) and the LSAR order (48 to 96). Each repair reads a read-only
 margin around its event for context and writes only the event's own samples: every sample outside the
 events keeps its value exactly, and an event list with no repairable event leaves the file as
 it came. The other kinds (buzz, hum, whistle, wow) belong to the notches and dewow and pass
@@ -43,7 +43,7 @@ import scipy.signal
 import soundfile as sf
 
 from . import config as cfg
-from . import impulse_repair, wav_blocks
+from . import defect_impulses, defect_levels, impulse_repair, wav_blocks
 from .azimuth_shift import shift_map
 from .hygiene import atomic_target
 from .utils import log_msg
@@ -82,6 +82,23 @@ BURG_ORDER_MIN = 512
 BURG_ORDER_MAX = 2048
 BURG_CONTEXT = 4096
 DEFAULT_SEVERITY = 0.5
+# The defect map writes each kind's severity in its detector's own unit (`defect_impulses`, `defect_levels`); the repair
+# reads it on 0-1 from `(low, high, logarithmic)`, `low` the detector's own threshold, so the weakest event it can map
+# repairs at severity 0 and only a clearly heavier one reaches 1 (before 2026-12-03 every raw reading clamped to 1):
+# - click: AR prediction error over its local sigma, detected from `CLICK_THRESHOLD` (10, the K of the abs(d) > K
+#   sigma rule, VERIFIED.md); one decade over it (100 sigma, 20 dB) is 1;
+# - crackle: impulses per second, mapped from `CRACKLE_MIN_PER_S` (2, pass 1's crackle rate); a decade over it, 20
+#   a second, is 1;
+# - clip: the overshoot in dB past the ceiling, from `CLIP_MIN_DEPTH_DB` (0.05); 6 dB, a waveform cut to half its
+#   height, is 1;
+# - dropout: the quiet level over the hole in dB, from `DROPOUT_DEPTH_DB` (20); 60 dB, a hole at the -90 dBFS mute
+#   floor under a -30 dBFS hiss, is 1.
+SEVERITY_SCALES = {
+    "click": (defect_impulses.CLICK_THRESHOLD, 10.0 * defect_impulses.CLICK_THRESHOLD, True),
+    "crackle": (defect_impulses.CRACKLE_MIN_PER_S, 10.0 * defect_impulses.CRACKLE_MIN_PER_S, True),
+    "clip": (defect_levels.CLIP_MIN_DEPTH_DB, 6.0, False),
+    "dropout": (defect_levels.DROPOUT_DEPTH_DB, 60.0, False),
+}
 JANSSEN_ITERATIONS = 3
 # The declick threshold inside a crackle span, in robust residual scales: the global stage's at
 # severity 0, this at severity 1.
@@ -184,11 +201,23 @@ def _in_piece(event, ratio, piece):
 
 
 def severity_of(event):
-    """The event's severity clamped to 0-1; `DEFAULT_SEVERITY` when it is missing or not a number."""
+    """The event's severity on 0-1: the map's raw reading placed on its kind's `SEVERITY_SCALES` (a kind without one
+    is read as 0-1 already), clamped; `DEFAULT_SEVERITY` when it is missing or not a number."""
     value = event.get("severity", DEFAULT_SEVERITY)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not np.isfinite(value):
         return DEFAULT_SEVERITY
+    scale = SEVERITY_SCALES.get(event.get("type"))
+    if scale is not None:
+        value = _on_scale(float(value), *scale)
     return float(min(max(value, 0.0), 1.0))
+
+
+def _on_scale(value, low, high, logarithmic):
+    """`value`'s place between `low` (0) and `high` (1), on a log axis when `logarithmic`; a non-positive value on a
+    log axis is 0."""
+    if logarithmic:
+        return float(np.log(value / low) / np.log(high / low)) if value > 0.0 else 0.0
+    return (value - low) / (high - low)
 
 
 def ar_order(severity):
