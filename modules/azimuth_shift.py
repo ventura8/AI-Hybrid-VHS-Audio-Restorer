@@ -4,9 +4,9 @@ Pass 1 maps the raw tape, but the repairs run on the pre-conditioned audio, wher
 (`filters._append_azimuth_and_declip`) delays one channel by `round(|azimuth_delay_ms| x 44.1)` samples with ffmpeg's
 `adelay` (`NS|0` delays the left channel for a positive skew, `0|NS` the right for a negative one; up to about 1 ms).
 Scaling by the sample rate does not move an event by that, so each channel's event positions are shifted by its own
-delay here: an event on one channel by that channel's delay, an event on the mix (`channel` None) split into one
-event per channel when the two delays differ. With no delay the map is returned as it is, so every output without an
-azimuth correction keeps its bytes.
+delay here (counted in 44.1 kHz samples, so scaled to the map's own `sample_rate`): an event on one channel by that
+channel's delay, an event on the mix (`channel` None) split into one event per channel when the two delays differ.
+With no delay the map is returned as it is, so every output without an azimuth correction keeps its bytes.
 """
 
 from .filters import AZIMUTH_SAMPLE_RATE
@@ -36,7 +36,18 @@ def shift_map(defect_map, strategy):
     delays = channel_delays(strategy)
     if not any(delays) or not isinstance(defect_map, dict):
         return defect_map
-    return {**defect_map, "events": _shifted_events(defect_map.get("events") or (), delays)}
+    return {**defect_map, "events": _shifted_events(defect_map.get("events") or (), at_map_rate(delays, defect_map))}
+
+
+def at_map_rate(delays, defect_map):
+    """`delays` (samples at `AZIMUTH_SAMPLE_RATE`, as `adelay` applies them) in samples at the map's own rate."""
+    try:
+        rate = float(defect_map.get("sample_rate") or AZIMUTH_SAMPLE_RATE)
+    except (TypeError, ValueError):
+        rate = float(AZIMUTH_SAMPLE_RATE)
+    if rate == AZIMUTH_SAMPLE_RATE:
+        return delays
+    return tuple(int(round(delay * rate / AZIMUTH_SAMPLE_RATE)) for delay in delays)
 
 
 def _shifted_events(events, delays):

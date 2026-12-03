@@ -871,9 +871,11 @@ reads the pre-conditioned audio, where the azimuth correction's `adelay`
 delays one channel by `round(|azimuth_delay_ms| x 44.1)` samples (up to about
 1 ms). Each channel's events are moved by that channel's delay, and an event
 on the mix splits into one event per channel (`modules/azimuth_shift.py`);
-with no delay the map is used as it is. cathar's own `azimuth` stage, run
-inside its chain before `declick`, estimates its skew itself; that shift is
-not known here and is not followed.
+the delay, counted in 44.1 kHz samples, is scaled to the map's own
+`sample_rate` (2026-12-03; it was added unscaled). With no delay the map is
+used as it is. cathar's own `azimuth` stage, run inside its chain before
+`declick`, estimates its skew itself; that shift is not known here, so
+cathar's event spans are widened by its `--max-ms` either side instead.
 
 Not done yet:
 
