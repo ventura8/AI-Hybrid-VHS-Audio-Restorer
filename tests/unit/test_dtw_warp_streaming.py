@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+import soundfile as sf
 from scipy import signal as scipy_signal
 from scipy.interpolate import interp1d
 from scipy.ndimage import map_coordinates
@@ -70,21 +71,17 @@ def test_full_size_block_edge_equals_whole_map():
     assert np.array_equal(blocked.view(np.uint64), whole.view(np.uint64))
 
 
-def _run_warp(audio, path, ref_len, proc_len):
-    saved = {}
-
-    def _save(_path, data, _sr, subtype):
-        saved["audio"], saved["subtype"] = np.array(data), subtype
-        return True
-
+def _run_warp(tmp_path, audio, path, ref_len, proc_len):
+    source = tmp_path / "in.wav"
+    sf.write(str(source), audio, 44100, subtype="FLOAT" if audio.dtype == np.float32 else "DOUBLE")
     with (
-        patch("modules.sync._read_for_warp", return_value=(audio, 44100)),
-        patch("modules.sync._apply_warp_gpu", return_value=None),
-        patch("modules.sync._save_audio_atomic", side_effect=_save),
+        patch("modules.sync._cuda_ready", return_value=False),
+        patch("modules.sync._replace_with_valid_audio", side_effect=lambda temp, final: temp.replace(final)),
         patch("modules.sync.WARP_BLOCK", BLOCK),
     ):
-        modules.sync._warp_aligned_audio("in.wav", "out.wav", path, ref_len, proc_len)
-    return saved["audio"]
+        modules.sync._warp_aligned_audio(source, tmp_path / "out.wav", path, ref_len, proc_len)
+    written, _rate = sf.read(str(tmp_path / "out.wav"), dtype="float32", always_2d=True)
+    return written
 
 
 def _whole_cpu_warp(audio, path, ref_len, proc_len):
@@ -100,13 +97,13 @@ def _whole_cpu_warp(audio, path, ref_len, proc_len):
 
 @pytest.mark.parametrize("num_frames", [52, BLOCK, BLOCK + 1, 3 * BLOCK + 25, 1500])
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_cpu_fallback_output_equals_whole_warp(num_frames, dtype):
+def test_cpu_fallback_output_equals_whole_warp(tmp_path, num_frames, dtype):
     """The CPU fallback writes the whole-array map_coordinates samples bit for bit."""
     rng = np.random.default_rng(num_frames)
     audio = rng.standard_normal((num_frames, 2)).astype(dtype)
     steps = np.minimum(np.cumsum(rng.integers(0, 3, 30)), 29)
     path = np.stack([np.arange(30), steps], axis=1)
-    streamed = _run_warp(audio, path, 30, 30)
+    streamed = _run_warp(tmp_path, audio, path, 30, 30)
     whole = _whole_cpu_warp(audio, path, 30, 30)
     assert np.array_equal(streamed.view(np.uint32), whole.view(np.uint32))
 

@@ -21,8 +21,11 @@ that decide it, so a tie keeps the rule's pick. The sibilance and learned (MOS, 
 of the harness are not here: they need models the app does not load for this.
 """
 
+import tempfile
+import traceback
 from dataclasses import dataclass, field
 from math import gcd
+from pathlib import Path
 
 import numpy as np
 import soundfile as sf
@@ -113,11 +116,31 @@ class Verdict:
 MONO_BLOCK_FRAMES = 1 << 20
 
 
-def _mono(path):
-    """The file as float32 mono, its channels averaged block by block into one preallocated array: each frame's mean is
+SCRATCH_PREFIX = ".judge_scratch_"
+
+
+class Scratch:
+    """Disk-backed arrays for one `judge` call: `allocate(length, dtype)` gives a writable `np.memmap` in `folder`
+    (an empty array for no samples). The judge's whole-file signals live there instead of in RAM, and every window
+    is read back from them; the arithmetic on them is the RAM arrays' (same dtype, layout and operations), so every
+    reading is the same float (`tests/unit/test_ear_judge_scratch.py`)."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.count = 0
+
+    def allocate(self, length, dtype):
+        if length == 0:
+            return np.empty(0, dtype=dtype)
+        self.count += 1
+        return np.memmap(self.folder / f"{self.count}.f{np.dtype(dtype).itemsize * 8}", dtype=dtype, mode="w+", shape=(length,))
+
+
+def _mono(path, allocate=np.empty):
+    """The file as float32 mono, its channels averaged block by block into one `allocate`d array: each frame's mean is
     the one the whole-file read gave, without the whole multichannel copy beside it."""
     with sf.SoundFile(str(path)) as handle:
-        mono = np.empty(handle.frames, dtype=np.float32)
+        mono = allocate(handle.frames, np.float32)
         start = 0
         for block in handle.blocks(blocksize=MONO_BLOCK_FRAMES, dtype="float32", always_2d=True):
             stop = start + len(block)
@@ -230,27 +253,44 @@ def _unranked(key, value, music):
     return value is None or (music and key.split(".", 1)[0] in SPEECH_ONLY)
 
 
-def _to_rate(audio, rate_in, rate_out):
-    """`audio` resampled from `rate_in` to `rate_out` (unchanged when they match)."""
+def _to_rate(audio, rate_in, rate_out, allocate=np.empty):
+    """`audio` resampled from `rate_in` to `rate_out` (unchanged when they match), cast to float32 into an `allocate`d
+    array. resample_poly runs on the whole signal as before (its FIR phases are not split)."""
     if rate_in == rate_out:
         return audio
     common = gcd(rate_in, rate_out)
-    return resample_poly(audio, rate_out // common, rate_in // common).astype(np.float32)
+    resampled = resample_poly(audio, rate_out // common, rate_in // common)
+    cast = allocate(len(resampled), np.float32)
+    cast[...] = resampled
+    return cast
 
 
 def judge(source_wav, output_wav):
     """The `Verdict` of one render against its source (both read as mono, the render at the source's rate, aligned and
-    gain-matched). `music` is the source's route majority, so two renders of one source are ranked the same way."""
-    source, rate = _mono(source_wav)
-    output, out_rate = _mono(output_wav)
-    output = _to_rate(output, out_rate, rate)
+    gain-matched). `music` is the source's route majority, so two renders of one source are ranked the same way.
+
+    The whole-file signals live in a scratch folder beside the render (`Scratch`), removed on return; on a failure
+    the traceback's frames are cleared first, so no mapped file stays open."""
+    with tempfile.TemporaryDirectory(prefix=SCRATCH_PREFIX, dir=Path(output_wav).parent, ignore_cleanup_errors=True) as folder:
+        try:
+            return _judge_on(source_wav, output_wav, Scratch(folder).allocate)
+        except BaseException as exc:
+            traceback.clear_frames(exc.__traceback__)
+            raise
+
+
+def _judge_on(source_wav, output_wav, allocate):
+    """`judge` with its whole-file arrays made by `allocate`."""
+    source, rate = _mono(source_wav, allocate)
+    output, out_rate = _mono(output_wav, allocate)
+    output = _to_rate(output, out_rate, rate, allocate)
     key = (judge_memo.digest(source, output), rate, hiss_floor.L_CRIT_DB)
     pair = [source, output]
     del source, output
-    return judge_memo.verdict(key, lambda: _judged_handed(pair, rate))
+    return judge_memo.verdict(key, lambda: _judged_handed(pair, rate, allocate))
 
 
-def _judged_handed(pair, rate):
+def _judged_handed(pair, rate, allocate=np.empty):
     """`_judged` on `[source, output]` handed over (the list is emptied): each side is widened to float64 and its
     float32 read dropped before the next, and the float64 pair goes to `aligned_pair` without a further copy. The same
     samples and readings as `_judged`; on a 4 h group about a third of its peak."""
@@ -258,9 +298,16 @@ def _judged_handed(pair, rate):
         pair.clear()
         return Verdict()
     for index, side in enumerate(pair):
-        pair[index] = side.astype(np.float64)
+        pair[index] = _widened(side, allocate)
         del side
-    return _verdict_of(*audio_io.aligned_pair(pair.pop(0), pair.pop(0), rate, owned=True)[:2], rate)
+    return _verdict_of(*audio_io.aligned_pair(pair.pop(0), pair.pop(0), rate, owned=True, allocate=allocate)[:2], rate)
+
+
+def _widened(side, allocate):
+    """`side.astype(np.float64)` in an `allocate`d array (the exact widening, sample for sample)."""
+    wide = allocate(len(side), np.float64)
+    wide[...] = side
+    return wide
 
 
 def _judged(source, output, rate):
