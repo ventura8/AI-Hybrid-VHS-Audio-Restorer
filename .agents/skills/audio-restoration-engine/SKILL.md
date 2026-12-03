@@ -466,7 +466,14 @@ audio alignment, or FFmpeg multiplexing.
      included) were exact. The welch, one FFT per frame, takes any block.
 1. **`modules/sync.py`**:
    - `_align_stems`: Sub-sample audio synchronization.
-   - Cross-correlation lag estimation for linear delay.
+   - Cross-correlation lag estimation for linear delay. The shift itself
+     streams (`modules/stream_shift.py`, 2^20-frame blocks aligned to the
+     output, so libsndfile's PEAK chunk matches the whole-file write; only
+     its timestamp ever differs, as between any two writes); the DTW warp
+     reads FLOAT tracks as float32 and writes the CPU output as float32.
+     Both byte-identical to the whole-tape code
+     (`tests/unit/test_stream_shift.py`); the warp's grids stay whole, since
+     the savgol edges and the spline prefilter read the whole signal.
    - Dynamic Time Warping (DTW) with GPU PyTorch tensor acceleration and CPU
      `fastdtw` fallback to correct analog VHS tape speed drift.
    - The DTW warp is linear between whole 40 ms chroma frames

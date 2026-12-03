@@ -100,9 +100,20 @@ class Verdict:
         return self.distance is not None and not self.trips
 
 
+MONO_BLOCK_FRAMES = 1 << 20
+
+
 def _mono(path):
-    audio, rate = sf.read(str(path), dtype="float32", always_2d=True)
-    return audio.mean(axis=1), int(rate)
+    """The file as float32 mono, its channels averaged block by block into one preallocated array: each frame's mean is
+    the one the whole-file read gave, without the whole multichannel copy beside it."""
+    with sf.SoundFile(str(path)) as handle:
+        mono = np.empty(handle.frames, dtype=np.float32)
+        start = 0
+        for block in handle.blocks(blocksize=MONO_BLOCK_FRAMES, dtype="float32", always_2d=True):
+            stop = start + len(block)
+            mono[start:stop] = block.mean(axis=1)
+            start = stop
+        return mono[:start], int(handle.samplerate)
 
 
 def _context(source, output, rate):

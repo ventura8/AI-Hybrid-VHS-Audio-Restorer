@@ -5,6 +5,7 @@ import sys
 import time
 from typing import Optional
 
+from . import stream_shift
 from .config import DTW_RESOLUTION, SYNC_DTW_ENABLE, SYNC_METHOD
 from .hardware import CPU_THREADS, GPU_VRAM_GB
 from .memory_guard import reraise_unrecoverable
@@ -290,15 +291,8 @@ def _execute_parallel_dtw(chunks):
     return path_segments
 
 
-def _write_stereo_copy(output_wav, data, rate):
-    if data.shape[1] == 1:
-        data = np.tile(data, (1, 2))
-    _save_audio_atomic(output_wav, data, rate, subtype="FLOAT")
-
-
 def _copy_unaligned_audio(processed_wav, output_wav, progress_label):
-    data, rate = sf.read(str(processed_wav), always_2d=True)
-    _write_stereo_copy(output_wav, data, rate)
+    stream_shift.shift_file(processed_wav, output_wav, 0)
     draw_progress_bar(100, progress_label)
     sys.stdout.write("\n")
     return output_wav
@@ -333,10 +327,19 @@ def _stitch_dtw_path(path_segments, chunk_starts):
 def _warp_aligned_audio_cpu(full_proc_audio, source_indices, num_channels, output_wav, full_sr):
     """Fallback CPU warping."""
     log_msg("    GPU Warp unavailable/failed. Using CPU (scipy)...")
-    out_audio = np.zeros_like(full_proc_audio)
+    # float32: the FLOAT writer rounds each float64 sample to float32 anyway, and the cast here is the same rounding.
+    out_audio = np.zeros(full_proc_audio.shape, dtype=np.float32)
     for ch in range(num_channels):
         out_audio[:, ch] = map_coordinates(full_proc_audio[:, ch], [source_indices], order=3)
     _save_audio_atomic(output_wav, out_audio, full_sr, subtype="FLOAT")
+
+
+def _read_for_warp(processed_wav):
+    """The processed track for the warp: float32 when the file holds float32 samples (every value the float64 read
+    gave, at half the memory; the warp reads it as float32 on the GPU and as float64 in the CPU spline), float64
+    otherwise."""
+    dtype = "float32" if sf.info(str(processed_wav)).subtype == "FLOAT" else "float64"
+    return sf.read(str(processed_wav), dtype=dtype, always_2d=True)
 
 
 def _warp_aligned_audio(processed_wav, output_wav, path, ref_features_len, proc_features_len):
@@ -351,7 +354,7 @@ def _warp_aligned_audio(processed_wav, output_wav, path, ref_features_len, proc_
 
     warp_func = interp1d(target_t, source_t, kind="linear", fill_value="extrapolate")
 
-    full_proc_audio, full_sr = sf.read(str(processed_wav), always_2d=True)
+    full_proc_audio, full_sr = _read_for_warp(processed_wav)
     num_frames = len(full_proc_audio)
     num_channels = full_proc_audio.shape[1]
 
@@ -361,6 +364,7 @@ def _warp_aligned_audio(processed_wav, output_wav, path, ref_features_len, proc_
     # Map: Full Sample Index -> Feature Index
     grid_in_feature_domain = np.linspace(0, max_ref_idx, num_frames)
     warped_feature_indices = warp_func(grid_in_feature_domain)
+    del grid_in_feature_domain
 
     # Smoothing
     window_length = 51  # minimal default
@@ -372,7 +376,8 @@ def _warp_aligned_audio(processed_wav, output_wav, path, ref_features_len, proc_
             pass
 
     # Feature Index -> Full Sample Index
-    source_indices = warped_feature_indices * (num_frames / max_proc_idx)
+    source_indices = warped_feature_indices
+    source_indices *= num_frames / max_proc_idx
 
     t0 = time.time()
     warped_gpu = _apply_warp_gpu(full_proc_audio, source_indices)
@@ -433,30 +438,11 @@ def _calculate_cross_correlation_lag(ref_audio, proc_audio, sr):
 
 
 def _apply_shift_to_audio(processed_wav, output_wav, lag):
-    """Applies shift to audio and saves it."""
+    """Applies shift to audio and saves it, block by block (`stream_shift`: the bytes the whole-tape roll wrote)."""
     draw_progress_bar(80, "Sync: Applying Shift...")
-
-    proc_audio, proc_sr = sf.read(str(processed_wav), always_2d=True)
-    if proc_audio.shape[1] == 1:
-        proc_audio = np.tile(proc_audio, (1, 2))
-
     shift_samples = -lag
-
-    if shift_samples != 0:
-        log_msg(f"    Applying shift: {shift_samples} samples")
-        shifted_audio = np.roll(proc_audio, shift_samples, axis=0)
-
-        # Zero out wrapped around part to avoid artifacts
-        if shift_samples > 0:
-            shifted_audio[:shift_samples] = 0
-        else:
-            shifted_audio[shift_samples:] = 0
-    else:
-        log_msg("    No shift needed.")
-        shifted_audio = proc_audio
-
-    # Atomic Write
-    if not _save_audio_atomic(output_wav, shifted_audio, proc_sr, subtype="FLOAT"):
+    log_msg(f"    Applying shift: {shift_samples} samples" if shift_samples else "    No shift needed.")
+    if not stream_shift.shift_file(processed_wav, output_wav, shift_samples):
         raise RuntimeError(f"Alignment Failed: Could not save shifted audio to {output_wav}")
 
 
