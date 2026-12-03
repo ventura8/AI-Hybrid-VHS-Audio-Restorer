@@ -527,6 +527,18 @@ def suppress_by_reference_or_none(reference_wav, restored_wav, target_wav, **set
         return None
 
 
+def matched_reference_or_none(reference_wav, restored_wav, target_wav):
+    """`reference_at_rate`, guarded like `suppress_by_reference_or_none`: a failure is logged and returns None. Callers
+    that build from the reference (the tracked print, the gain upgrades) read this copy, so their rate and length are
+    the restored audio's."""
+    try:
+        return reference_at_rate(reference_wav, restored_wav, target_wav)
+    except STAGE_FAILURES as exc:
+        reraise_unrecoverable(exc)
+        log_msg(f"    [Reference Suppress] Failed ({exc}); keeping the restored audio.", level="WARNING")
+        return None
+
+
 def suppress_or_none(source_wav, target_wav, **settings):
     """The stage's guarded entry: a failure inside the estimator is logged and returns None, so the caller can fall back."""
     try:

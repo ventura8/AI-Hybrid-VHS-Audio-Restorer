@@ -256,6 +256,15 @@ def _plan_tags(timeline):
     return {"two_pass_tracked_print": int(TWO_PASS_TRACKED_PRINT), "two_pass_control_curves": curves}
 
 
+def _suppressed(reference_wav, restored_wav, target, settings, timeline):
+    """The suppressor on `reference_wav` (the source at the restored audio's rate, None when it could not be made): the
+    tracked print, its frame plan and the gain upgrades all read that copy's rate and length."""
+    if reference_wav is None:
+        return None
+    planned = {} if timeline is None else {"build": _builder(reference_wav, timeline)}
+    return suppressor_gain.suppress_by_reference_or_none(reference_wav, restored_wav, target, **settings, **planned)
+
+
 def suppress(source_wav, restored_wav, audio_dir, settings):
     """The restored audio gained by the source's SNR; the restored input when it could not run."""
     # Gain hook (modules/suppressor_gain.py): the gain upgrades switched on join the settings, so the output's name
@@ -268,8 +277,8 @@ def suppress(source_wav, restored_wav, audio_dir, settings):
         return target
     target.parent.mkdir(parents=True, exist_ok=True)
     log_msg("    [Reference Suppress] MMSE-LSA gain read on the source's SNR, applied to the restored audio...")
-    planned = {} if timeline is None else {"build": _builder(source_wav, timeline)}
-    result = suppressor_gain.suppress_by_reference_or_none(source_wav, restored_wav, target, **settings, **planned)
+    matched = spectral_suppress.matched_reference_or_none(source_wav, restored_wav, target)
+    result = _suppressed(matched, restored_wav, target, settings, timeline)
     if result is None:
         log_msg("    [Reference Suppress] Skipped: the restored audio goes on as it came.")
         return Path(restored_wav)
