@@ -38,8 +38,7 @@ def write_group_source(original, group, folder, pad):
     with sf.SoundFile(str(original)) as reader, sf.SoundFile(str(path), "w", info.samplerate, info.channels, "FLOAT") as writer:
         for scene in group.scenes:
             lo, hi = _pad_bounds(scene, pad, info.frames)
-            reader.seek(lo)
-            writer.write(reader.read(hi - lo, dtype="float32", always_2d=True))
+            _copy_frames(reader, writer, lo, hi - lo)
             group.pieces.append((lo, hi, offset))
             offset += hi - lo
     return path
@@ -262,8 +261,21 @@ def cut_incumbent(incumbent_wav, group, path, rate_in):
         with sf.SoundFile(str(path), "w", rate_out, channels, "FLOAT") as writer:
             for lo, hi, offset in group.pieces:
                 count = _render_pos(offset, hi - lo, rate_in, rate_out) - _render_pos(offset, 0, rate_in, rate_out)
-                writer.write(_read_at(reader, _render_pos(0, lo, rate_in, rate_out), count))
+                _copy_at(reader, writer, _render_pos(0, lo, rate_in, rate_out), count)
     return path
+
+
+def _copy_frames(reader, writer, first, count):
+    """`count` frames of `reader` from `first` written to `writer` in blocks of `BLOCK` (never a whole piece at once)."""
+    reader.seek(first)
+    for start in range(0, count, _tp().BLOCK):
+        writer.write(reader.read(min(_tp().BLOCK, count - start), dtype="float32", always_2d=True))
+
+
+def _copy_at(reader, writer, first, count):
+    """`_read_at(reader, first, count)` written to `writer` in blocks of `BLOCK`, sample for sample."""
+    for start in range(0, count, _tp().BLOCK):
+        writer.write(_read_at(reader, first + start, min(_tp().BLOCK, count - start)))
 
 
 def _read_at(reader, first, count):

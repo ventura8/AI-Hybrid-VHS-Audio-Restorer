@@ -54,6 +54,7 @@ def test_parallel_dtw_logic():
             # We need to bypass the optional DTW dependency check with scoped patches.
             with (
                 patch.object(modules.sync, "librosa", mock_librosa),
+                patch.object(modules.sync.dtw_load, "load_mono", return_value=np.zeros(N * 100)),
                 patch.object(modules.sync, "fastdtw", MagicMock()),
                 patch.object(
                     modules.sync,
@@ -145,6 +146,7 @@ def test_align_stems_dtw_dispatches_gpu():
             patch("concurrent.futures.ThreadPoolExecutor") as MockThreadPool,
             patch("concurrent.futures.ProcessPoolExecutor") as MockProcessPool,
             patch("modules.sync.librosa") as mock_librosa,
+            patch("modules.sync.dtw_load.load_mono", return_value=np.zeros(100)),
             patch.object(modules.sync, "fastdtw", MagicMock()),
             patch("modules.sync.sf.read", return_value=(np.zeros((1000, 2)), 44100)),
             patch("modules.sync.stream_shift.shift_file", return_value=True),
