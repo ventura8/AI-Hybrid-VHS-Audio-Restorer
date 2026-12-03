@@ -3350,6 +3350,19 @@ another rate, and run at `ear_listener` "user" (86.8 dB SPL; at the
 unmeasured 75 dB the app's judge read most hiss inaudible and tied every
 pair).
 
+The judge's memory (2026-12-03): `judge.judge` widens each side to float64
+and drops its float32 read before the next, hands the pair to
+`audio_io.aligned_pair(..., owned=True)`, which centres and gain-matches in
+place and casts each side back to float32 as soon as it is done, and
+`judge_memo.digest` hashes the array's buffer instead of a `tobytes()` copy.
+The arithmetic stays float64, so every reading and verdict is bit for bit
+the copying code's (`tests/unit/test_ear_judge_memory.py`, synthetic pairs
+at lags 0, 219, -150, the legacy aligner, a 48 kHz render, and
+realistic-v2 fixtures). tracemalloc on a 20 min stereo pair: 2.76 GiB
+before, 0.99 after (about 35 GB to 13 GB on a 4 h group). What remains is
+the float32 pair and `hiss_floor.loud_db`'s float64 frame power; the window
+readings already read views of the pair, so there is nothing left to stream.
+
 The incumbent gate's move guards trip on any move past `max_move`, bound or
 not (stricter than `reward.Constraint`): under the bounded rule the overnight
 v1.5.0 test (2026-12-02) let cathar groups in on four long local tapes,

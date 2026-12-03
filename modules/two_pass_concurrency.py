@@ -123,6 +123,54 @@ def worker():
         _ACTIVE["worker"] = None
 
 
+def runs_beside(cathar_seconds, longest_seconds):
+    """Whether a cathar render of `cathar_seconds` starts on the worker: its peak (`cathar_render_need_gb`) and the
+    APL chain's own peak on the longest group fit the machine's RAM together (`batch_jobs.concurrent_render_fits`).
+    Otherwise the serial flow renders it after the APL render, on the main thread; only the scheduling changes, never
+    a sample."""
+    from . import batch_jobs
+
+    total = batch_jobs.total_ram_gb()
+    need = cathar_render_need_gb(cathar_seconds, total)
+    return batch_jobs.concurrent_render_fits(need, longest_seconds, total)
+
+
+STEREO = 2
+
+
+def cathar_render_need_gb(seconds, total_gb):
+    """A stereo cathar group render's peak, its declip's: the whole-file need (`CATHAR_RAM_GB_PER_HOUR`, 28 GB per
+    hour) unless declip runs in time chunks (`cathar_declip_chunked`, or `cathar_declip_split.needs_chunks` because
+    the whole file would not fit `total_gb`); then the chunk-bounded need (`chunked_declip_need_gb`). Over the
+    render's 1 GB base."""
+    from . import batch_jobs, cathar_declip_split
+
+    seconds = max(seconds or 0.0, 0.0)
+    whole = cathar_declip_split.whole_need_gb(seconds, 1.0, STEREO)
+    if _declips_in_chunks(whole, total_gb):
+        whole = min(whole, chunked_declip_need_gb(seconds))
+    return batch_jobs.CATHAR_RENDER_BASE_GB + whole
+
+
+def _declips_in_chunks(whole_gb, total_gb):
+    """Whether cathar's declip will chunk: switched on, or the whole-file need over the machine (`needs_chunks`)."""
+    if getattr(cfg, "CATHAR_DECLIP_CHUNKED", False):
+        return True
+    return total_gb is not None and whole_gb > total_gb
+
+
+def chunked_declip_need_gb(seconds):
+    """The chunked declip's RAM: one mono part per physical core at once (`cathar_declip_split.worker_count`), each of
+    one chunk's length (`cathar_declip_chunk_minutes`), two channels' parts in all."""
+    from . import batch_jobs, cathar_declip_split
+
+    chunk = min(seconds, float(getattr(cfg, "CATHAR_DECLIP_CHUNK_MINUTES", 5.0)) * 60.0)
+    if chunk <= 0:
+        return 0.0
+    parts = STEREO * int(-(-seconds // chunk))
+    return min(parts, batch_jobs.physical_cores()) * cathar_declip_split.part_need_gb(chunk, 1.0)
+
+
 def render_key(folder, engine):
     """The key a render of `engine` into `folder` is queued under."""
     return (str(folder), str(engine))

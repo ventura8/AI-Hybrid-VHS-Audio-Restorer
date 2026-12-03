@@ -196,6 +196,26 @@ def concurrent_render_ram_gb(mode, seconds):
     return CATHAR_RENDER_BASE_GB + CATHAR_RAM_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600
 
 
+def apl_render_peak_gb(seconds, total_gb):
+    """The APL chain's own peak on a group of `seconds`: the neural base and its float copies (7.2 GB/h), plus the
+    separator on one chunk, sized to half of `total_gb` (`denoise_chunking`), or the whole group when shorter."""
+    from . import denoise_chunking
+
+    chunk = denoise_chunking.NEURAL_CHUNK_SECONDS or denoise_chunking.chunk_seconds_for_host(total_gb)
+    seconds = max(seconds or 0.0, 0.0)
+    neural = denoise_chunking.HOST_GB_PER_HOUR * min(seconds, chunk) / 3600
+    return NEURAL_BASE_RAM_GB + RAM_GB_PER_HOUR * seconds / 3600 + neural
+
+
+def concurrent_render_fits(cathar_need_gb, apl_seconds, total_gb):
+    """Whether a cathar render holding `cathar_need_gb` may run beside the APL chain on groups up to `apl_seconds`:
+    both peaks together within the RAM the machine leaves to jobs (`ram_budget_gb`); never when the RAM is unknown."""
+    budget = ram_budget_gb({"ram_gb": total_gb})
+    if budget is None:
+        return False
+    return cathar_need_gb + apl_render_peak_gb(apl_seconds, total_gb) <= budget
+
+
 def _own_ram_gb(mode, hours):
     """One process's need without the margin: cathar's declip slope for cathar, the shared slope otherwise."""
     kind = mode_class(mode)

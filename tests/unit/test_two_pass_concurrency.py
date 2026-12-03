@@ -9,7 +9,17 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import log_context, memory_guard, process_owner, processing, two_pass, two_pass_concurrency, utils
+from modules import (
+    batch_jobs,
+    denoise_chunking,
+    log_context,
+    memory_guard,
+    process_owner,
+    processing,
+    two_pass,
+    two_pass_concurrency,
+    utils,
+)
 from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _scene, _wav
 from tests.unit.test_two_pass_incumbent import _judge_by_name
@@ -250,3 +260,79 @@ def test_an_abort_stops_the_workers_next_command_and_waits_for_the_worker(monkey
             raise ValueError("main thread")
     assert outcome == ["refused"]
     assert worker.owner not in process_owner.STOPPED
+
+
+def test_a_render_that_does_not_fit_beside_apl_runs_serially_with_the_same_output(tmp_path, monkeypatch):
+    serial = _two_pass_run(tmp_path / "serial", monkeypatch, False)
+    asked = []
+    monkeypatch.setattr(two_pass_concurrency, "runs_beside", _never_beside(asked))
+    held = _two_pass_run(tmp_path / "held", monkeypatch, True)
+    assert np.array_equal(serial[0], held[0])
+    _assert_same_renders(serial[1], held[1])
+    assert serial[2] == held[2]
+    assert _render_threads(held[3]) == {"MainThread"}
+    assert _asked_against_the_longest(asked) == 3
+
+
+def _asked_against_the_longest(asked):
+    """How many renders were asked about, each against a group at least its own length."""
+    assert all(longest >= seconds for seconds, longest in asked)
+    return len(asked)
+
+
+def _never_beside(asked):
+    """A `runs_beside` that records its question and never lets the render run beside APL."""
+
+    def answer(seconds, longest):
+        asked.append((seconds, longest))
+        return False
+
+    return answer
+
+
+def _declip(monkeypatch, chunked):
+    """cathar's declip settings and an 8-core machine."""
+    monkeypatch.setattr(two_pass_concurrency.cfg, "CATHAR_DECLIP_CHUNKED", chunked, raising=False)
+    monkeypatch.setattr(two_pass_concurrency.cfg, "CATHAR_DECLIP_CHUNK_MINUTES", 5.0, raising=False)
+    monkeypatch.setattr(batch_jobs, "physical_cores", lambda: 8)
+
+
+def test_the_cathar_need_is_the_whole_file_declips(monkeypatch):
+    _declip(monkeypatch, False)
+    hour = two_pass_concurrency.cathar_render_need_gb(3600, 64.0)
+    assert hour == pytest.approx(batch_jobs.CATHAR_RENDER_BASE_GB + 0.3 + batch_jobs.CATHAR_RAM_GB_PER_HOUR)
+    assert two_pass_concurrency.cathar_render_need_gb(0, None) == pytest.approx(batch_jobs.CATHAR_RENDER_BASE_GB + 0.3)
+
+
+def test_a_declip_past_the_machine_takes_the_chunk_bounded_need(monkeypatch):
+    _declip(monkeypatch, False)
+    # 4 h would need 112 GB whole: the declip chunks itself, 8 five-minute parts at once.
+    four = two_pass_concurrency.cathar_render_need_gb(4 * 3600, 64.0)
+    assert four == pytest.approx(batch_jobs.CATHAR_RENDER_BASE_GB + 8 * (0.3 + batch_jobs.CATHAR_RAM_GB_PER_HOUR / 2 / 12))
+
+
+def test_chunked_declip_takes_the_chunk_bounded_need(monkeypatch):
+    _declip(monkeypatch, True)
+    whole = batch_jobs.CATHAR_RENDER_BASE_GB + 0.3 + batch_jobs.CATHAR_RAM_GB_PER_HOUR
+    assert two_pass_concurrency.cathar_render_need_gb(3600, 64.0) < whole
+    assert two_pass_concurrency.chunked_declip_need_gb(0.0) == 0.0
+
+
+def test_the_apl_peak_counts_its_neural_chunk(monkeypatch):
+    monkeypatch.setattr(denoise_chunking, "NEURAL_CHUNK_SECONDS", 0.0)
+    # 64 GB: one-hour neural chunks; a 20 min group's APL peak is 7 + 2.4 + 10.7 GB.
+    assert batch_jobs.apl_render_peak_gb(1200, 64.0) == pytest.approx(7.0 + 7.2 / 3 + 32.0 / 3)
+    assert batch_jobs.apl_render_peak_gb(4 * 3600, 64.0) == pytest.approx(7.0 + 7.2 * 4 + 32.0)
+
+
+def test_the_fit_counts_both_peaks(monkeypatch):
+    monkeypatch.setattr(denoise_chunking, "NEURAL_CHUNK_SECONDS", 0.0)
+    assert batch_jobs.concurrent_render_fits(10.0, 1200, 64.0)
+    assert not batch_jobs.concurrent_render_fits(30.0, 3600, 64.0)
+    assert not batch_jobs.concurrent_render_fits(1.0, 60, None)
+
+
+def test_runs_beside_reads_the_machine(monkeypatch):
+    monkeypatch.setattr(batch_jobs, "total_ram_gb", lambda: 64.0)
+    assert two_pass_concurrency.runs_beside(600, 1200)
+    assert not two_pass_concurrency.runs_beside(4 * 3600, 4 * 3600)
