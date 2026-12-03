@@ -32,6 +32,12 @@ MAP_VERSIONS = (1, 2)
 RAMP_S = 0.1
 # What a repair may read either side of a span (its model's context); it writes only inside the span.
 CONTEXT_S = 0.5
+# A span longer than this is repaired block by block (each block with the same context either side), the blocks'
+# estimates crossfaded over `BLOCK_OVERLAP_S`: an event map joins its 4 s spans without a bound, and a whole 3 h span
+# read as float64 (with the hum fit's span-length arrays) wanted about 30 GB. A span this long or shorter is repaired
+# whole, as before.
+BLOCK_S = 60.0
+BLOCK_OVERLAP_S = 1.0
 
 
 @dataclass(frozen=True)
@@ -132,8 +138,20 @@ def edge_ramp(length, sample_rate, ramp_s=RAMP_S):
     return weights
 
 
-def _patch_span(handle, span, estimate, context):
-    """Subtracts the ramped estimate inside one span of the open file; True when any channel changed."""
+def ramp_slice(length, sample_rate, low, high, ramp_s=RAMP_S):
+    """`edge_ramp(length, sample_rate, ramp_s)[low:high]`, without the span-length array."""
+    ramp = max(1, min(int(round(ramp_s * sample_rate)), length // 2))
+    rise = 0.5 - 0.5 * np.cos(np.pi * (np.arange(ramp) + 0.5) / ramp)
+    index = np.arange(low, high)
+    weights = np.ones(high - low)
+    head, tail = index < ramp, index >= length - ramp
+    weights[head] = rise[index[head]]
+    weights[tail] = rise[length - 1 - index[tail]]
+    return weights
+
+
+def _patch_whole(handle, span, estimate, context):
+    """Subtracts the ramped estimate inside one span of the open file, read whole; True when any channel changed."""
     low, high = max(0, span.start - context), min(handle.frames, span.end + context)
     handle.seek(low)
     block = handle.read(high - low, dtype="float64", always_2d=True)
@@ -151,17 +169,72 @@ def _patch_span(handle, span, estimate, context):
     return changed
 
 
+def blocks(length, core, overlap):
+    """`(keep_start, keep_stop)` per block of a span `length` long: `core` apart, neighbours overlapping by `overlap`."""
+    half = overlap // 2
+    return [(max(start - half, 0), min(start + core + half, length)) for start in range(0, length, core)]
+
+
+def _block_estimate(source, span, keep, estimate, context):
+    """`(source samples, estimate)` over one block's kept samples ([n, channels], the estimate zero where none)."""
+    first, last = span.start + keep[0], span.start + keep[1]
+    low, high = max(0, first - context), min(source.frames, last + context)
+    source.seek(low)
+    block = source.read(high - low, dtype="float64", always_2d=True)
+    found = np.zeros((last - first, block.shape[1]))
+    changed = False
+    for channel in span.channels:
+        value = estimate(block[:, channel], first - low, last - low, source.samplerate, span)
+        if value is not None:
+            found[:, channel] = value
+            changed = True
+    return block[slice(first - low, last - low)], found, changed
+
+
+def _crossfaded(held, found):
+    """`found` with its head crossfaded linearly from the previous block's `held` tail."""
+    fade = min(len(held), len(found))
+    ramp = np.linspace(0.0, 1.0, fade).reshape(-1, 1)
+    found[:fade] = held[:fade] * (1.0 - ramp) + found[:fade] * ramp
+    return found
+
+
+def _patch_blocked(handle, source, span, estimate, context):
+    """`_patch_whole` for a long span: each block's estimate read from the untouched source, crossfaded and written."""
+    rate, length = handle.samplerate, span.end - span.start
+    pieces = blocks(length, int(round(BLOCK_S * rate)), int(round(BLOCK_OVERLAP_S * rate)))
+    nexts = [after[0] for after in pieces[1:]] + [length]
+    held, changed = np.zeros((0, handle.channels)), False
+    for keep, next_start in zip(pieces, nexts):
+        samples, found, any_channel = _block_estimate(source, span, keep, estimate, context)
+        found, changed = _crossfaded(held, found), changed or any_channel
+        final = next_start - keep[0]
+        handle.seek(span.start + keep[0])
+        weights = ramp_slice(length, rate, keep[0], next_start).reshape(-1, 1)
+        handle.write((samples[:final] - weights * found[:final]).astype(np.float32))
+        held = found[final:]
+    return changed
+
+
+def _patch_span(handle, source, span, estimate, context):
+    """One span patched whole, or block by block when it runs past `BLOCK_S`."""
+    if span.end - span.start <= int(round(BLOCK_S * handle.samplerate)):
+        return _patch_whole(handle, span, estimate, context)
+    return _patch_blocked(handle, source, span, estimate, context)
+
+
 def patch(source_wav, target_wav, found_spans, estimate, context):
     """Writes `target_wav`: the source's own bytes, less each span's ramped estimate; returns the spans changed.
 
     `estimate(signal, start, end, sample_rate, span)` reads one channel of the span with `context` samples either side
     (`signal[start:end]` is the span) and returns what to subtract over the span, or None to leave it. Every sample
-    outside the spans, and every channel a span does not name, keeps the source's value.
+    outside the spans, and every channel a span does not name, keeps the source's value. A span past `BLOCK_S` is
+    estimated block by block (`_patch_blocked`), so memory stays bounded on a span hours long.
     """
     changed = 0
     with atomic_target(target_wav) as partial:
         shutil.copyfile(str(source_wav), str(partial))
-        with sf.SoundFile(str(partial), "r+") as handle:
+        with sf.SoundFile(str(partial), "r+") as handle, sf.SoundFile(str(source_wav)) as source:
             for span in found_spans:
-                changed += int(_patch_span(handle, span, estimate, context))
+                changed += int(_patch_span(handle, source, span, estimate, context))
     return changed

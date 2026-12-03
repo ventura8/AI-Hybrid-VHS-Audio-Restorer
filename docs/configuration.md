@@ -807,7 +807,10 @@ each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
   (order 48 to 96), which read 1-3 dB better there; a gap past 80 ms, where
   AR starts to fail, takes LSAR at twice that order, solved banded;
 - a crackle span by a declick whose threshold the severity lowers from the
-  pop stage's 7 robust scales to 4, inside the span only;
+  pop stage's 7 robust scales to 4, inside the span only. Its context is
+  capped at 0.5 s either side (it was the span's own length, tripling a long
+  run's window) and a span past 60 s is declicked in 60 s blocks, each with
+  its own model (2026-12-03: pass 1 joins crackle runs without a bound);
 - a clip event on its clipped runs only, each interpolated and held at or
   past the clip level with its sign. SPADE and the declipping survey
   (Zaviska) cover digital clipping only; VHS AGC and tape saturation clip in
@@ -883,7 +886,13 @@ map's `sample_rate`, in the timeline of the file being repaired, `channel`
 null for every channel). `apl_chain.defect_repairs` runs them in APL ahead of
 the surgical notch, buzz first, and each writes only inside its events' spans
 (`modules/defect_span_apply.py`): the source's bytes everywhere else, its estimate
-ramped in and out over 100 ms at a span's edges.
+ramped in and out over 100 ms at a span's edges. A span past 60 s (pass 1
+joins its 4 s spans without a bound, so a span can run the whole tape) is
+estimated in 60 s blocks, each with the stage's context either side, read
+from the untouched source, the blocks' estimates crossfaded over 1 s and the
+edge ramp kept on the whole span; read whole, a 3 h hum span wanted about
+30 GB. A span of 60 s or less is repaired whole, byte for byte as before.
+Each block fits its own hum series and finds its own glitch train.
 
 - Head-switch buzz (`modules/headswitch_buzz.py`). The fundamental is the
   video field rate, 50 Hz or 59.94 Hz, one switch per field (IEC 60774-1;

@@ -57,6 +57,10 @@ REPAIR_KINDS = frozenset({"click", "crackle", "clip", "dropout"})
 AR_GAP_MAX_S = 0.020
 # The context read either side of an event: at least this, and at least the event's own length.
 CONTEXT_MIN_SAMPLES = 4096
+# A crackle span reads at most this either side (else its own length, which tripled a long run's window), and one
+# longer than `CRACKLE_BLOCK_S` is declicked block by block: the pass-1 map joins crackle runs without a bound.
+CRACKLE_CONTEXT_S = 0.5
+CRACKLE_BLOCK_S = 60.0
 # The LSAR order at severity 0 and 1 (gaps of `LSAR_MAX_SAMPLES` or fewer, past `BURG_GAP_MAX_S`, clip runs). On a
 # 10 ms gap in two partials over a -40 dB floor, three LSAR passes left the error +1.4 dB against the gap's own
 # energy at order 16 (no repair), -16.8 at 32, -26.4 at 48 and -26.5 at 96.
@@ -421,10 +425,27 @@ def _scaled(event, ratio, length):
     return min(int(event["start"] * ratio), length), min(int(np.ceil(event["end"] * ratio)), length)
 
 
+def context_margin(event, start, stop, rate):
+    """The context read either side of an event: its own length, at least `CONTEXT_MIN_SAMPLES`; a crackle span's
+    capped at `CRACKLE_CONTEXT_S` (or `CONTEXT_MIN_SAMPLES` when that is longer)."""
+    margin = max(CONTEXT_MIN_SAMPLES, stop - start)
+    if event.get("type") == "crackle":
+        margin = min(margin, max(CONTEXT_MIN_SAMPLES, int(round(CRACKLE_CONTEXT_S * rate))))
+    return margin
+
+
+def pieces(event, start, stop, rate):
+    """The `(start, stop)` pieces an event is repaired in: a crackle span past `CRACKLE_BLOCK_S` in blocks of it."""
+    block = int(round(CRACKLE_BLOCK_S * rate))
+    if event.get("type") != "crackle" or stop - start <= block:
+        return [(start, stop)]
+    return [(first, min(first + block, stop)) for first in range(start, stop, block)]
+
+
 def repair_one(out, event, span, rate):
     """Repairs one event on each of its channels of `out` (in place); returns how many channels changed."""
     start, stop = span
-    margin = max(CONTEXT_MIN_SAMPLES, stop - start)
+    margin = context_margin(event, start, stop, rate)
     low, high = max(0, start - margin), min(len(out), stop + margin)
     changed = 0
     for channel in _channels(event, out.shape[1]):
@@ -463,14 +484,16 @@ def _repair_spans(frames, rate, defect_map, access):
     for event in repair_events(defect_map):
         start, stop = _scaled(event, ratio, frames)
         if stop > start:
-            repaired += _repair_window(event, (start, stop), (frames, rate), access=(fetch, store))
+            repaired += max(
+                _repair_window(event, piece, (frames, rate), access=(fetch, store)) for piece in pieces(event, start, stop, rate)
+            )
     return repaired
 
 
 def _repair_window(event, span, shape, access):
     """One event repaired in its context window; 1 when a channel changed (its event samples stored back), else 0."""
     (start, stop), (frames, rate), (fetch, store) = span, shape, access
-    margin = max(CONTEXT_MIN_SAMPLES, stop - start)
+    margin = context_margin(event, start, stop, rate)
     low, high = max(0, start - margin), min(frames, stop + margin)
     window = np.array(fetch(low, high), dtype=np.float32, copy=True)
     if not repair_one(window, event, (start - low, stop - low), rate):
