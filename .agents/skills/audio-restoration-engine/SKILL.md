@@ -1654,8 +1654,26 @@ captures; the candidates enter only where the ear confirms them per region.
 - Event severities in the defect map are raw units: click sigmas, clip and
   dropout depths in dB, crackle impulses per second. `event_repair` places
   each on 0-1 through `SEVERITY_SCALES` (from the detector's threshold to
-  an upper end); the upper ends (10x the click and crackle thresholds, 6 dB
-  for clips, 60 dB for dropouts) are judgement calls pending the ear.
+  an upper end). Since `fix/severity-scales` (5f93f1b9, 2026-12-03) the
+  tops are measured on the maps of 41 IA clips and the four Tata tapes:
+  click 10 to 30 sigmas and crackle 2 to 12 a second (log), clip 0.05 to
+  6 dB, dropout 20 to 60 dB. Raw click p95 was 22.9 sigmas (max 71), so
+  100 left 60 % of the scale unused; half the crackle spans sit at the 2 a
+  second floor; dropouts are bimodal (21-26 dB, mutes at 60-100 dB). An
+  empty (0-sample) IA source maps to no events.
+- `two_pass_wow_correct` never fires on the Tata tapes or the IA clips
+  (2026-12-03): `WHINE_PROMINENCE` 16x refuses Tele7abc's 14-15x line,
+  `MIN_LOCKED_SHARE` 0.5 refuses Gaudeamus5 and SOTI (locked 1-5 % of a
+  scene), Vaccin has no whine, and `MIN_WOW` 0.02 % RMS refuses the IA
+  whines, steady at 0.005-0.01 % (the capture chain's). The campaign does
+  not screen it (a tie by construction); it stays off. The defect map's
+  `WOW_MIN_CENTS` (0.6 %, 1.5x the 0.4 % deck ceiling) stands: faint tones
+  tracking their own noise read 8-13 cents.
+- The pump event (`modules/defect_pump.py`, `feat/pump-detector`
+  e0d60e31): false alarms 13 to 0 of 455 realistic-v2 files and 30 to 3 of
+  238 IA excerpts; 69 of 100 found under a laid-on 2:1 compander. The
+  `breathing` fixtures are undetectable by construction (breath 13-17 dB
+  under the hiss). See `docs/configuration.md`, "Defect map".
 - cathar `dehum` is not local: its adaptive tracker reads the whole file,
   so dehum run on chunks differs from the whole-file run by -45 to -55
   dBFS. The hybrid therefore runs dehum on the whole file and splices only
