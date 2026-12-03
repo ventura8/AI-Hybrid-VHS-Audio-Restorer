@@ -428,26 +428,114 @@ def declick(window, start, stop, severity, rate):
     return sum(bool(hi - lo <= longest and lsar(window, lo, hi, coefficients)) for lo, hi in bounded) > 0
 
 
-def declip(window, start, stop, severity, rate):
-    """The clipped runs of a clip event interpolated, then held at or beyond the clip level with their sign.
+def clip_levels(original):
+    """`(positive, negative)`: each polarity's own ceiling in a clip event (its extreme, as a magnitude). A VHS AGC or
+    a DC offset clips the two sides at different levels, and one level for both missed the lower side's runs."""
+    return float(max(np.max(original), 0.0)), float(max(-np.min(original), 0.0))
 
-    Each run's fits leave out every other sample of the window at the clip level (the event's other runs and clipping
-    in its context), so a flat top is never modelled as programme."""
-    original = window[start:stop].copy()
-    level = float(np.max(np.abs(original)))
-    if level < CLIP_MIN_LEVEL:
+
+def at_ceiling(samples, levels):
+    """Where `samples` sit at their polarity's ceiling (`CLIP_LEVEL_SHARE` of it); a ceiling under `CLIP_MIN_LEVEL`
+    marks nothing."""
+    positive, negative = levels
+    mask = np.zeros(len(samples), dtype=bool)
+    if positive >= CLIP_MIN_LEVEL:
+        mask |= samples >= positive * CLIP_LEVEL_SHARE
+    if negative >= CLIP_MIN_LEVEL:
+        mask |= samples <= -negative * CLIP_LEVEL_SHARE
+    return mask
+
+
+def masked_lsar(window, missing, coefficients):
+    """Refills the samples of `window` at the sorted indices `missing` jointly by least-squares AR interpolation, in
+    place; False without room. The unknowns need not be contiguous: the known samples between two runs stay as they
+    are and both runs are solved together, so neither is modelled from the other's flat top."""
+    order = len(coefficients) - 1
+    low, high = int(missing[0]) - order, int(missing[-1]) + 1 + order
+    if low < 0 or high > len(window):
         return False
-    clipped = np.abs(original) >= level * CLIP_LEVEL_SHARE
+    lags = _lags(coefficients)
+    band = np.zeros(high - low)
+    band[: order + 1] = lags
+    toeplitz = scipy.linalg.toeplitz(band)
+    unknown = np.asarray(missing) - low
+    known = np.setdiff1d(np.arange(high - low), unknown)
+    rhs = -toeplitz[np.ix_(unknown, known)] @ window[low:high][known]
+    try:
+        window[missing] = scipy.linalg.solve(toeplitz[np.ix_(unknown, unknown)], rhs, assume_a="pos")
+    except (np.linalg.LinAlgError, ValueError):
+        return False
+    return True
+
+
+def interpolate_runs(window, missing, order, exclude):
+    """`interpolate` for the clipped samples `missing` of several runs at once (Janssen's passes on `masked_lsar`)."""
+    keep = ~np.asarray(exclude, dtype=bool)
+    gap = keep.copy()
+    gap[missing] = False
+    coefficients = _coefficients(window[gap], order)
+    if coefficients is None or not masked_lsar(window, missing, coefficients):
+        return False
+    for _ in range(JANSSEN_ITERATIONS - 1):
+        masked_lsar(window, missing, impulse_repair._ar_coefficients(window[keep], order))
+    return True
+
+
+def _declip_cluster(window, cluster, damaged, order):
+    """Interpolates one cluster of clipped runs (`(lo, hi)` in the window): a lone run as before, runs closer than the
+    order to each other jointly. `damaged` marks the window's samples still at a ceiling; the cluster's own are left
+    out of the fit as unknowns, the others as damage."""
+    lo, hi = cluster[0][0], cluster[-1][1]
+    others = damaged.copy()
+    others[lo:hi] = False
+    if len(cluster) == 1:
+        return interpolate(window, lo, hi, order, others)
+    missing = np.concatenate([np.arange(a, b) for a, b in cluster])
+    return interpolate_runs(window, missing, order, others | np.isin(np.arange(len(window)), missing))
+
+
+def _clusters(runs, order):
+    """The runs grouped where one starts within `order` samples of the last one's end."""
+    groups = []
+    for run in runs:
+        if groups and run[0] - groups[-1][-1][1] <= order:
+            groups[-1].append(run)
+        else:
+            groups.append([run])
+    return groups
+
+
+def declip(window, start, stop, severity, rate):
+    """The clipped runs of a clip event interpolated, then held at or beyond their polarity's clip level with their sign.
+
+    Each polarity has its own ceiling (`clip_levels`). Runs closer than the AR order are solved together
+    (`interpolate_runs`); clusters are repaired in order, and a repaired cluster is no longer damage, so the next one
+    fits on its repaired samples. Every other sample of the window at a ceiling stays out of the fits."""
+    original = window[start:stop].copy()
+    levels = clip_levels(original)
+    clipped = at_ceiling(original, levels)
+    if not clipped.any():
+        return False
     order, changed = ar_order(severity), False
-    damaged = np.abs(window) >= level * CLIP_LEVEL_SHARE
-    for lo, hi in impulse_repair._spans(clipped):
-        others = damaged.copy()
-        others[slice(start + lo, start + hi)] = False
-        if hi - lo <= AR_GAP_MAX_S * rate and interpolate(window, start + lo, start + hi, order, others):
-            run = slice(start + lo, start + hi)
-            window[run] = np.sign(original[lo:hi]) * np.maximum(np.abs(window[run]), level)
+    damaged = at_ceiling(window, levels)
+    for cluster in _clusters([(start + lo, start + hi) for lo, hi in impulse_repair._spans(clipped)], order):
+        lo, hi = cluster[0][0], cluster[-1][1]
+        if hi - lo <= AR_GAP_MAX_S * rate and _declip_cluster(window, cluster, damaged, order):
+            _hold(window, original, (start, lo, hi), levels)
+            damaged[lo:hi] = False
             changed = True
     return changed
+
+
+def _hold(window, original, span, levels):
+    """Each clipped sample of `window[lo:hi]` held at or beyond its polarity's level with its original sign; the
+    cluster's unclipped samples keep their original value."""
+    start, lo, hi = span
+    source = original[lo - start : hi - start]
+    was = at_ceiling(source, levels)
+    ceiling = np.where(source > 0.0, levels[0], levels[1])
+    held = np.sign(source) * np.maximum(np.abs(window[lo:hi]), ceiling)
+    window[lo:hi] = np.where(was, held, source)
 
 
 REPAIRS = {"click": fill_gap, "dropout": fill_gap, "crackle": declick, "clip": declip}
