@@ -139,9 +139,9 @@ def test_the_classes_are_opt_in_and_draw_on_a_stream_of_their_own(tmp_path, monk
     gen._build([], tmp_path, RATE, 1, [np.zeros(RATE)], [], 4242, 0, False, {"pump_wow": 2})
     gen._build([], tmp_path, RATE, 1, [np.zeros(RATE)], [], 4242, 1, False, {"pump_wow": 2})
     own = seen.pop("_build_pump_wow")
-    assert own[0] != own[1]
+    assert len(set(own)) == 4
     assert own[0] not in {draws[1] for draws in seen.values()}
-    assert gen._build([], tmp_path, RATE, 1, [np.zeros(RATE)], [], 4242, 0, False, {"pump_wow": 1, "only": True}) == ["_build_pump_wow"]
+    assert gen._build([], tmp_path, RATE, 1, [np.zeros(RATE)], [], 4242, 0, False, {"pump_wow": 1, "only": True}) == ["_build_pump_wow"] * 2
 
 
 def test_the_flags_parse_off_by_default():

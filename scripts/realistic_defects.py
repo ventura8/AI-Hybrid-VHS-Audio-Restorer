@@ -584,6 +584,28 @@ def inject_breathing_hiss(mono, rate, noise, rng, margin_db):
     return (mono + extra).astype(np.float32)
 
 
+# A testable pump (opt-in class `pump_strong`): `breathing_hiss`'s 3-6 dB lift is no bigger
+# than the tape noise's own slow wobble (3 dB at 0.3-1 Hz over a 15 s clip), so no reader can
+# separate it. A 2:1 compander (IEC 60774-2, 2:1 log compression, 70 ms recovery) moves its
+# floor by half the programme's level change: a 12-20 dB swing lifts the hiss 6-10 dB, the
+# range drawn here, at 0.5 dB per dB of programme over `PUMP_STRONG_RANGE_DB` (20 dB).
+PUMP_STRONG_LIFT_DB = (6.0, 10.0)
+PUMP_STRONG_RANGE_DB = 20.0
+
+
+def inject_pump_strong(mono, rate, noise, rng, margin_db):
+    """A tracking 2:1 compander's floor: the hiss lifted 6-10 dB at the programme's peaks, none 20 dB under them."""
+    envelope = _envelope(mono, rate, BREATHING_HISS_RELEASE_S)
+    envelope_db = 20.0 * np.log10(envelope / (np.max(envelope) + 1e-12) + 1e-12)
+    lift_db = float(rng.uniform(*PUMP_STRONG_LIFT_DB)) * np.clip(1.0 + envelope_db / PUMP_STRONG_RANGE_DB, 0.0, 1.0)
+    if len(noise) < len(mono):
+        noise = np.tile(noise, int(np.ceil(len(mono) / len(noise))))
+    offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
+    hiss_rms = _level_of(mono) / (10.0 ** (margin_db / 20.0))
+    extra = noise[offset : offset + len(mono)] / _level_of(noise) * hiss_rms * np.sqrt(10.0 ** (lift_db / 10.0) - 1.0)
+    return (mono + extra).astype(np.float32)
+
+
 def inject_track_switch(mono, rate, noise, rng):
     """The deck loses the Hi-Fi carrier and falls back to the linear track for a stretch, then returns."""
     length = int(rng.uniform(*TRACK_SWITCH_S) * rate)

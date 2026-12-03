@@ -246,8 +246,41 @@ whole file a swell of 12 dB was found on 1 of 8, none at 3-9 dB.
 
 ```powershell
 .venv\Scripts\python.exe -m scripts.make_realistic_fixtures_v2 --output-dir D:\ai_restore_work\realistic_v2_classes --wow-pump-classes 4 --only-wow-pump-classes
-ealistic_v2_classes --wow-pump-classes 4 --only-wow-pump-classes
 ```
+
+`breathing_hiss` cannot test pump recall: its 2.5-3 dB lift is no bigger
+than the tape noise's own 3 dB wobble at 0.3-1 Hz over a 15 s clip, so even
+a perfect reader separates nothing (`docs/configuration.md`). The same
+option therefore writes a fourth class, `pump_strong`: the hiss lifted 6-10
+dB (drawn per fixture) under the loudest programme, none 20 dB under it,
+recovering in 70 ms. The range is a tracking 2:1 compander's (IEC 60774-2,
+verified in `D:\ai_restore_work\v2_research\VERIFIED.md`): its floor moves
+half the programme's level change, so a 12-20 dB swing lifts it 6-10 dB,
+twice the wobble or more. It draws on a stream of its own (seed + 5), so the
+three classes above keep their samples as well: regenerated for two
+languages at 2 draws with and without it, all 592 WAVs of the default set
+and the three classes matched sample for sample.
+`scripts/measure_defect_map.py` counts `pumpstrong` as a pump and writes
+`pump_by_class`, the fixtures and those with a pump mapped per class. On 80
+fixtures (five voices, four draws, 2026-12-03, the detector of 597c7db5),
+into `D:\ai_restore_work\realistic_v2_classes\pump_strong`:
+
+| Class | Fixtures | Pump mapped |
+| --- | --- | --- |
+| `pump_strong` | 20 | 1 (recall 5 %) |
+| `breathing_hiss` | 20 | 1 (recall 5 %) |
+| `wow_defect` | 20 | 0 (false alarms) |
+| `wow_healthy` | 20 | 0 (false alarms) |
+
+The class is now separable on the detector's own whole-file reading (free
+band lift median 3.19 dB, -1.83 to 6.71, slope 0.22; `breathing_hiss` 1.07
+and 0.09; the wow classes 0.04 and 0.00), but 19 of 20 fail its block gate:
+the loud frames' spread is 2.1-11.2 dB (median 4.5) against `SPREAD_DB`
+2.5. A floor that follows the programme's level scatters with it, so the
+gate refuses the very law the slope test asks for; 9 also read under the 2
+dB lift (the median over loud frames 10 dB or more over the floor sits about
+halfway up the law) and 5 off the slope range. Recall waits on a detector
+that reads the law, not the block.
 
 Every fixture of the set is one 15 s scene to the two-pass segmenter
 (`modules/vhs_segments.py`), so it cannot show what a two-pass preset or the
