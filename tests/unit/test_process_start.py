@@ -11,7 +11,6 @@ from modules import batch_free_memory as bfm
 from modules import batch_parent, memory_guard, process_start, utils
 from scripts import confirm_presets_holdout as holdout
 from scripts import confirm_presets_plumbing as plumbing
-from scripts import confirm_presets_resume as resume
 from scripts import confirm_two_pass_presets as driver
 
 UNSIGNED, SIGNED = 3221225794, -1073741502
