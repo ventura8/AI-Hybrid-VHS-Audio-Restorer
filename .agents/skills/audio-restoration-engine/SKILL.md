@@ -421,6 +421,13 @@ audio alignment, or FFmpeg multiplexing.
      jitter-floor check), and 6 dB lifted vaccin_end's hiss under the
      programme 0.73 past its 0.4 tie. The numbers are in
      `docs/configuration.md`.
+   - `depop` streams (2026-12-03; held whole, float64, a 4 h tape peaked
+     near 30 GB): decisions on 64-block windows with one block of margin on
+     the residual's own block grid, refills in order on a carried buffer.
+     Its file equals the whole-channel `remove_pops` path's bytes
+     (`tests/unit/test_impulse_stream.py`, the PEAK chunk's write time
+     aside); a write that fails part-way now skips the stage like a read
+     failure instead of raising.
    - Judge the ring guard in the notch's own band too. The 100-1000 Hz
      reading (332 lifted frames down to 3) hides what the broadband cap
      leaves: at 200-300 Hz against the notch's input, 127 of SOTI's quiet

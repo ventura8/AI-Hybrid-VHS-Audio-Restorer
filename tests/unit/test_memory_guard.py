@@ -55,7 +55,7 @@ def test_a_stage_fails_the_file_in_a_batch_child(monkeypatch, tmp_path):
     from modules import impulse_repair
 
     wav = tmp_path / "a.wav"
-    monkeypatch.setattr(impulse_repair.sf, "read", lambda *_a, **_k: (_ for _ in ()).throw(MemoryError()))
+    monkeypatch.setattr(impulse_repair, "_depop_file", lambda *_a, **_k: (_ for _ in ()).throw(MemoryError()))
     monkeypatch.delenv(memory_guard.BATCH_CHILD_ENV, raising=False)
     assert impulse_repair.depop(wav, tmp_path) is None
     monkeypatch.setenv(memory_guard.BATCH_CHILD_ENV, "1")

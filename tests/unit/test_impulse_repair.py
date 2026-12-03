@@ -160,7 +160,7 @@ def test_a_capture_the_host_cannot_hold_is_left_unrepaired(tmp_path, monkeypatch
     """Running out of memory inside the stage skips it rather than ending the restoration."""
     source = tmp_path / "in.wav"
     sf.write(str(source), _voiced(0.5), RATE, subtype="FLOAT")
-    monkeypatch.setattr(impulse_repair, "remove_pops", lambda *_a, **_k: (_ for _ in ()).throw(MemoryError()))
+    monkeypatch.setattr(impulse_repair, "_all_attempts", lambda *_a, **_k: (_ for _ in ()).throw(MemoryError()))
     assert impulse_repair.depop(source, tmp_path / "out") is None
 
 

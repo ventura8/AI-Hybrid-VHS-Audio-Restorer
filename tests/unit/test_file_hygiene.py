@@ -315,11 +315,11 @@ def test_depop_interrupted_mid_write_leaves_nothing(tmp_path, monkeypatch):
     source = _wav(tmp_path / "in.wav", channels=1)
     out_dir = tmp_path / "repair"
 
-    def cut(path, *args, **kwargs):
-        Path(path).write_bytes(b"RIFF" + b"\0" * 2000)
+    def cut(_reader, writer, _attempts):
+        writer.write(np.zeros((2000, 1), dtype=np.float32))
         raise RuntimeError("cut")
 
-    monkeypatch.setattr(impulse_repair.sf, "write", cut)
-    with pytest.raises(RuntimeError):
-        impulse_repair.depop(source, out_dir, threshold=0.5)
+    # The stage streams into its partial: a write cut short skips the stage and publishes nothing.
+    monkeypatch.setattr(impulse_repair, "_repair_stream", cut)
+    assert impulse_repair.depop(source, out_dir, threshold=0.5) is None
     assert _only_files(out_dir) == []
