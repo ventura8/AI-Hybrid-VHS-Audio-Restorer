@@ -876,8 +876,9 @@ the events' own samples and channels are spliced back, each event widened
 by `cathar_azimuth_max_ms` either side while `cathar_enable_azimuth` is on:
 cathar's own GCC-PHAT azimuth step, ahead of every one of these stages, can
 shift a channel that far, by an amount and on a side the map does not know
-(2026-12-03). A stage with no event of its kind does not run. Without a map every stage keeps today's whole-file
-command and its bytes (`tests/unit/test_cathar_spans.py`).
+(2026-12-03). A stage with no event of its kind does not run. Without a map
+every stage keeps today's whole-file command and its bytes
+(`tests/unit/test_cathar_spans.py`).
 
 **Memory.** The event stages stream their files (`modules/wav_blocks.py`):
 the input is copied blockwise as 32-bit float, then only each event's
