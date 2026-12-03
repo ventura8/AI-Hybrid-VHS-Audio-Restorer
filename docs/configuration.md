@@ -3421,7 +3421,11 @@ every frame: on a -10 dB SNR mix of a realistic-v2 target and white noise no
 
 Long files render in 60 s pieces with 8 s of real audio either side and a
 0.5 s crossfade, each channel on its own, resampled to 48 kHz and back with
-the ear's Kaiser (beta 16) window.
+the ear's Kaiser (beta 16) window. The kept spans are clamped to the file,
+so a file whose last piece runs under the half crossfade (length mod 60 s
+under 0.25 s) comes back whole; until 2026-12-03 it came back up to 0.25 s
+short with its tail smeared. The stage fails rather than write a length
+other than its input's.
 
 The `apl_use_deepfilternet` key above is the older path through the
 `deepfilternet` package; on 50 real captures in the full APL chain it
