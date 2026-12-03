@@ -101,7 +101,9 @@ skill holds the readings, their status and the measured facts behind them.
    is retried on the next run. Watch the process, not a word in the log:
    a watcher that waited for "failed" or "Traceback" missed both stops.
    Free a drive by moving only folders with no junction in them: robocopy
-   follows junctions (pipeline-runner skill).
+   follows junctions (pipeline-runner skill). A Tata screen writes 7-20 GB;
+   under 20 GB free the stage cache stops storing and renders fail with
+   `WinError 112`.
 1. Read the guard lines of a move that should have helped. A guard that
    names a dependency (cathar's reference suppressor emptying the room band
    while its pause fill was off, 2026-10-20) means the loop cannot get there

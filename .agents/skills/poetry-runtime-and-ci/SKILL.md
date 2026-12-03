@@ -199,3 +199,10 @@ range (`virtualenv>=20.26.6`); the lock is unchanged.
 ```powershell
 poetry run taplo fmt --check pyproject.toml
 ```
+
+### 7. numba and NumPy
+
+numba 0.68 caps NumPy below 2.6: a NumPy bump past that waits for a numba
+release that allows it. The bit-identical kernels call NumPy's bundled
+OpenBLAS `ddot` by address (audio-restoration-engine skill), so a NumPy
+upgrade that changes its OpenBLAS build is checked for byte identity.

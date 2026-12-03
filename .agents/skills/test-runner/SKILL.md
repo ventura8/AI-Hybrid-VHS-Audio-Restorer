@@ -131,3 +131,6 @@ poetry run python tests/tooling/quality_gate.py
    (Grade A). Use `@pytest.mark.parametrize` instead of consecutive assertions.
 1. **Coverage Floor**: Strict $\\ge 90.00%$ coverage required on every single
    source module.
+1. **Byte-Identity on Float WAVs**: libsndfile writes the write time into 4
+   bytes of a float WAV's PEAK chunk, so two identical renders differ there.
+   Compare through `tests/unit/wav_bytes.py`, which zeroes those bytes.
