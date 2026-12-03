@@ -51,6 +51,7 @@ SUMMARY = re.compile(r"^(\S+)\s+(\S+)\s+trips\s+(\d+) material\s+(\d+) /\s*(\d+)
 CLIP = re.compile(r"^  (\S.*?)\s{2,}(.*)$")
 GROUP = re.compile(r"\[Two-pass\] Group (\d+) \(\d+ scene\(s\), (\d+) s\): (\S+)")
 GATE_NUMBER = re.compile(r"\[G(\d+)(?: [^\]]*)?\] \[Two-pass\] Incumbent gate:")
+TASK = re.compile(r"\[System\] Processing Task: (.+?)\.\w+\s*$")
 ESC = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
@@ -128,6 +129,42 @@ def _gates_in(text):
         elif group:
             _pair(group, numbered, unnumbered, gates)
     return gates
+
+
+def read_gates_by_clip(folder):
+    """`[(clip, group, engine, seconds)]` for every gate in the candidate logs, the incumbent's included. A batch log
+    runs its tapes one after another, so each `Processing Task: <clip>.<ext>` line starts a new clip (None before the
+    first) and its gates pair with its own `Group k` lines, the way `read_gates` pairs them."""
+    rows = []
+    for log in sorted(Path(folder).glob("cand*/run.log")):
+        rows += _clip_gates_in(log.read_text(encoding="utf-8", errors="replace"))
+    return rows
+
+
+def _clip_gates_in(text):
+    rows, state = [], {"clip": None, "numbered": {}, "unnumbered": []}
+    for line in ESC.sub("", text).splitlines():
+        rows += _clip_line(line, state)
+    return rows
+
+
+def _clip_line(line, state):
+    """The rows one log line completes; a task line starts a new clip with empty queues."""
+    task, gate, group = TASK.search(line), GATE.search(line), GROUP.search(line)
+    if task:
+        state.update(clip=task.group(1), numbered={}, unnumbered=[])
+    elif gate:
+        _queue(gate, GATE_NUMBER.search(line), state["numbered"], state["unnumbered"])
+    elif group:
+        paired = _paired(group, state["numbered"], state["unnumbered"])
+        return [(state["clip"], int(group.group(1)), choice, seconds) for choice, seconds, _ in paired]
+    return []
+
+
+def _paired(group, numbered, unnumbered):
+    paired = []
+    _pair(group, numbered, unnumbered, paired)
+    return paired
 
 
 def _queue(gate, number, numbered, unnumbered):
