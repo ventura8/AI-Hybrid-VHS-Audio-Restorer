@@ -169,6 +169,35 @@ def test_pieces_reconstruct_identity(tmp_path):
     assert np.allclose(sf.read(tmp_path / "out.wav", dtype="float32")[0], audio, atol=1e-6)
 
 
+@pytest.mark.parametrize("remainder", [0, 10, 25, 30])
+def test_pieces_keep_the_length_when_the_last_piece_is_short(tmp_path, remainder):
+    """A file 60k s + r long (here 100 Hz: 0, 0.1, 0.25, 0.3 s) comes back whole, sample for sample."""
+    rate, total = 100, 3 * 6000 + remainder
+    audio = np.random.default_rng(remainder).normal(0, 0.1, (total, 1)).astype(np.float32)
+    sf.write(tmp_path / "in.wav", audio, rate, subtype="FLOAT")
+    pieces = dfn_denoise.segments(total, 60 * rate, 8 * rate, rate // 2)
+    assert all(piece[3] <= total for piece in pieces)
+    with (
+        sf.SoundFile(str(tmp_path / "in.wav")) as source,
+        sf.SoundFile(str(tmp_path / "out.wav"), "w", samplerate=rate, channels=1, subtype="FLOAT") as out,
+    ):
+        dfn_denoise._write_pieces(source, out, pieces, lambda block: block)
+    restored = sf.read(tmp_path / "out.wav", dtype="float32", always_2d=True)[0]
+    assert len(restored) == total
+    assert np.allclose(restored, audio, atol=1e-6)
+
+
+def test_pieces_refuse_a_short_output(tmp_path):
+    """A process that loses samples fails the stage instead of shifting the track."""
+    sf.write(tmp_path / "in.wav", np.zeros((1000, 1), np.float32), 1000, subtype="FLOAT")
+    with (
+        sf.SoundFile(str(tmp_path / "in.wav")) as source,
+        sf.SoundFile(str(tmp_path / "out.wav"), "w", samplerate=1000, channels=1, subtype="FLOAT") as out,
+    ):
+        with pytest.raises(ValueError, match="wrote"):
+            dfn_denoise._write_pieces(source, out, dfn_denoise.segments(1000, 300, 50, 40), lambda block: block[:-5])
+
+
 def test_providers_prefer_cuda():
     """CUDA first when onnxruntime offers it; the CPU always."""
     fake = MagicMock(get_available_providers=lambda: ["CUDAExecutionProvider", "CPUExecutionProvider"])

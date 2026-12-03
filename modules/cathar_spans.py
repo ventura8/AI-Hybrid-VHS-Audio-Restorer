@@ -19,7 +19,7 @@ from contextvars import ContextVar
 import numpy as np
 import soundfile as sf
 
-from . import event_repair, wav_blocks
+from . import config, event_repair, wav_blocks
 from .utils import CATHAR_BIN, run_command_with_progress
 
 # stage -> (event kinds it repairs, margin in seconds, cut alignment in samples)
@@ -90,14 +90,20 @@ def _chunks(spans, length, rate, stage):
     return chunks
 
 
+def azimuth_pad(rate):
+    """The samples each event is widened by either side: cathar's own azimuth step (ahead of every confined stage)
+    shifts a channel by up to `cathar_azimuth_max_ms` with GCC-PHAT, by an amount and on a side the map cannot know."""
+    return int(np.ceil(config.CATHAR_AZIMUTH_MAX_MS * rate / 1000.0)) if config.CATHAR_ENABLE_AZIMUTH else 0
+
+
 def _spans(stage, length, rate, channels):
-    """The stage's events as `(start, stop, channels)` in the audio's samples."""
-    ratio = rate / float(_ACTIVE.get()["sample_rate"])
+    """The stage's events as `(start, stop, channels)` in the audio's samples, widened by `azimuth_pad`."""
+    ratio, pad = rate / float(_ACTIVE.get()["sample_rate"]), azimuth_pad(rate)
     spans = []
     for event in events_for(stage):
         start, stop = event_repair._scaled(event, ratio, length)
         if stop > start:
-            spans.append((start, stop, tuple(event_repair._channels(event, channels))))
+            spans.append((max(0, start - pad), min(length, stop + pad), tuple(event_repair._channels(event, channels))))
     return spans
 
 
@@ -133,11 +139,13 @@ def run_on_events(stage, cmd_args, input_wav, tmp_wav, task_desc, _total_duratio
     spliced back, written to `tmp_wav`.
 
     Streamed: the input is copied blockwise into `tmp_wav` (`wav_blocks.copy_float`); each chunk is read from the
-    input and only its events' samples are written over the copy, so a long group file is never held whole."""
+    copy and only its events' samples are written over it, so a long group file is never held whole. Reading the copy
+    keeps an earlier chunk's repair where inpaint's chunks (one per dropout) overlap; merged chunks never overlap, so
+    for the other stages it reads the input's own samples."""
     rate = wav_blocks.copy_float(input_wav, tmp_wav)
     args = [arg for arg in cmd_args if not str(arg).startswith(EVENTS_TAG)]
     with sf.SoundFile(str(input_wav)) as source, sf.SoundFile(str(tmp_wav), "r+") as out:
         length = source.frames
         for lo, hi, spans in _chunks(_spans(stage, length, rate, source.channels), length, rate, stage):
-            chunk = wav_blocks.read_rows(source, lo, hi)
+            chunk = wav_blocks.read_rows(out, lo, hi)
             _splice(out, _run_chunk(args + _span_args(stage, lo, spans, rate), chunk, rate, tmp_wav, task_desc), lo, spans)

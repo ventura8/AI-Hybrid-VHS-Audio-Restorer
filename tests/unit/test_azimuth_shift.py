@@ -41,6 +41,14 @@ def test_each_channel_moves_by_its_own_delay_and_a_mix_event_splits():
     assert "junk" in events
 
 
+def test_the_delay_is_scaled_to_the_map_s_own_rate():
+    """adelay's 22 samples at 44.1 kHz are 24 at a 48 kHz map and 11 at 22.05 kHz; 44.1 kHz keeps them."""
+    for rate, moved in ((48000, 124), (22050, 111), (RATE, 122)):
+        defect_map = {**_map({"type": "click", "start": 100, "end": 104, "channel": 0}), "sample_rate": rate}
+        assert azimuth_shift.shift_map(defect_map, _strategy(0.5, defect_map))["events"][0]["start"] == moved
+    assert azimuth_shift.at_map_rate((22, 0), {"sample_rate": "x"}) == (22, 0)
+
+
 def _clicked(delay):
     """Two channels of a 300 Hz tone, a click at 20000 on the left, the left then delayed by `delay` samples."""
     tone = 0.2 * np.sin(2.0 * np.pi * 300.0 * np.arange(RATE) / RATE)
@@ -65,7 +73,8 @@ def test_cathar_spans_and_the_span_repairs_read_the_shifted_map():
     )
     strategy = _strategy(-0.5, defect_map)
     with cathar_spans.active(event_repair.active_map(strategy)):
-        assert cathar_spans._spans("declick", RATE, RATE, 2) == [(20000, 20004, (0,))]
+        pad = cathar_spans.azimuth_pad(RATE)
+        assert cathar_spans._spans("declick", RATE, RATE, 2) == [(20000 - pad, 20004 + pad, (0,))]
     buzz = defect_span_apply.spans(defect_span_apply.load(strategy), "buzz", RATE, RATE, 2)
     assert [(span.start, span.channels) for span in buzz] == [(5, (0,)), (27, (1,))]
     assert event_repair.strategy_map(None) is None

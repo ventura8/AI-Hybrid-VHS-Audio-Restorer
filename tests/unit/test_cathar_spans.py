@@ -72,7 +72,8 @@ def _source(tmp_path):
     return path, audio
 
 
-def test_run_on_events_splices_only_the_events_samples_and_channels(tmp_path):
+def test_run_on_events_splices_only_the_events_samples_and_channels(tmp_path, monkeypatch):
+    monkeypatch.setattr(cathar_spans.config, "CATHAR_ENABLE_AZIMUTH", False)
     source, audio = _source(tmp_path)
     seen = []
 
@@ -88,6 +89,43 @@ def test_run_on_events_splices_only_the_events_samples_and_channels(tmp_path):
     expected[slice(RATE, RATE + 20), 1] += 1.0
     assert np.array_equal(out, expected)
     assert seen == [["declick"]]
+
+
+def test_spliced_spans_widen_by_cathar_s_azimuth_shift(tmp_path, monkeypatch):
+    """cathar's azimuth step can shift a channel by up to its --max-ms either way: the splice covers that much more."""
+    monkeypatch.setattr(cathar_spans.config, "CATHAR_ENABLE_AZIMUTH", True)
+    monkeypatch.setattr(cathar_spans.config, "CATHAR_AZIMUTH_MAX_MS", 5.0)
+    pad = cathar_spans.azimuth_pad(RATE)
+    assert pad == int(np.ceil(5.0 * RATE / 1000.0))
+    source, audio = _source(tmp_path)
+    with cathar_spans.active(_map(_event("click", RATE, RATE + 20, channel=1))):
+        with patch.object(cathar_spans, "_run_chunk", side_effect=lambda args, chunk, *_: chunk + 1.0):
+            cathar_spans.run_on_events("declick", ["declick"], source, tmp_path / "o.wav", "d")
+    out = sf.read(str(tmp_path / "o.wav"), dtype="float32", always_2d=True)[0]
+    expected = audio.copy()
+    expected[slice(RATE - pad, RATE + 20 + pad), 1] += 1.0
+    assert np.array_equal(out, expected)
+    monkeypatch.setattr(cathar_spans.config, "CATHAR_ENABLE_AZIMUTH", False)
+    assert cathar_spans.azimuth_pad(RATE) == 0
+
+
+def test_inpaint_second_chunk_sees_the_first_repair(tmp_path, monkeypatch):
+    """The chunk handed to cathar for the second dropout already holds the first dropout's repaired samples."""
+    monkeypatch.setattr(cathar_spans.config, "CATHAR_ENABLE_AZIMUTH", False)
+    source, audio = _source(tmp_path)
+    events = (_event("dropout", RATE, RATE + 20, channel=0), _event("dropout", RATE + 100, RATE + 120, channel=0))
+    seen = []
+
+    def fake(_args, chunk, *_rest):
+        seen.append(chunk.copy())
+        return chunk + 1.0
+
+    with cathar_spans.active(_map(*events)):
+        with patch.object(cathar_spans, "_run_chunk", side_effect=fake):
+            cathar_spans.run_on_events("inpaint", ["inpaint"], source, tmp_path / "o.wav", "d")
+    lo = cathar_spans.cut_bounds((RATE + 100, RATE + 120), 3 * RATE, RATE, "inpaint")[0]
+    first = slice(RATE - lo, RATE + 20 - lo)
+    assert np.allclose(seen[1][first, 0], audio[slice(RATE, RATE + 20), 0] + 1.0)
 
 
 def test_run_chunk_runs_cathar_and_cleans_up(tmp_path):

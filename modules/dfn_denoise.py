@@ -245,7 +245,7 @@ def segments(total, core, context, crossfade):
     pieces, start = [], 0
     while start < total:
         stop = min(start + core, total)
-        keep = (max(start - half, 0), stop if stop >= total else stop + half)
+        keep = (max(start - half, 0), min(stop + half, total))
         pieces.append((max(keep[0] - context, 0), min(keep[1] + context, total)) + keep)
         start = stop
     return pieces
@@ -261,10 +261,12 @@ def _blend(held, piece):
 def _write_pieces(source, target, pieces, process):
     """Renders each piece with its context, keeps its span and writes it, the overlaps crossfaded.
 
-    Only the overlap with the next piece is held back; everything before it is final.
+    Only the overlap with the next piece is held back; everything before it is final. The overlaps
+    come from the kept spans as clamped to the file, and the frames written must equal the file's:
+    a short output would shift every later sample.
     """
-    overlaps = [piece[3] - after[2] for piece, after in zip(pieces, pieces[1:])] + [0]
-    held = None
+    overlaps = [max(piece[3] - after[2], 0) for piece, after in zip(pieces, pieces[1:])] + [0]
+    held, written = None, 0
     for (read_start, read_stop, keep_start, keep_stop), overlap in zip(pieces, overlaps):
         source.seek(read_start)
         block = source.read(read_stop - read_start, dtype="float32", always_2d=True)
@@ -274,7 +276,15 @@ def _write_pieces(source, target, pieces, process):
             kept = _blend(held, kept)
         final = len(kept) - overlap
         target.write(kept[:final])
+        written += final
         held = kept[final:]
+    _check_length(written, pieces[-1][3] if pieces else 0)
+
+
+def _check_length(written, expected):
+    """Raises when the pieces wrote a different length from the input's."""
+    if written != expected:
+        raise ValueError(f"DFN3 pieces wrote {written} frames for {expected}")
 
 
 def providers():

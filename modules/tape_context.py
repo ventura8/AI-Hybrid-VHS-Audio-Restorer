@@ -76,6 +76,13 @@ def input_gain():
     return float(json.loads(path.read_text(encoding="utf-8"))["gain"])
 
 
+def _input_key(input_wav):
+    """A short digest of the input's size and modification time: a cached scaled copy of an input rewritten under the
+    same name (another group, a re-render) is never reused."""
+    stat = Path(input_wav).stat()
+    return hashlib.sha256(f"{stat.st_size}:{stat.st_mtime_ns}".encode("utf-8")).hexdigest()[:12]
+
+
 def scaled_input(input_wav, denoised_output_dir):
     """The separator's input (`processing._denoise_whole`), or with a context the input at the whole tape's gain,
     written beside the output folder (the separator reads every WAV inside it): the group is then fed at the tape's
@@ -84,7 +91,7 @@ def scaled_input(input_wav, denoised_output_dir):
     gain = input_gain()
     if gain is None or gain == 1.0:
         return input_wav
-    target = Path(denoised_output_dir).parent / "tape_gain" / f"{Path(input_wav).stem}_g{gain:.9g}.wav"
+    target = Path(denoised_output_dir).parent / "tape_gain" / f"{Path(input_wav).stem}_g{gain:.9g}_{_input_key(input_wav)}.wav"
     if not target.is_file():
         target.parent.mkdir(parents=True, exist_ok=True)
         with atomic_target(target) as partial:

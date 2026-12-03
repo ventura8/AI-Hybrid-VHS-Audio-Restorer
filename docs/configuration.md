@@ -807,12 +807,17 @@ each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
   (order 48 to 96), which read 1-3 dB better there; a gap past 80 ms, where
   AR starts to fail, takes LSAR at twice that order, solved banded;
 - a crackle span by a declick whose threshold the severity lowers from the
-  pop stage's 7 robust scales to 4, inside the span only;
+  pop stage's 7 robust scales to 4, inside the span only. Its context is
+  capped at 0.5 s either side (it was the span's own length, tripling a long
+  run's window) and a span past 60 s is declicked in 60 s blocks, each with
+  its own model (2026-12-03: pass 1 joins crackle runs without a bound);
 - a clip event on its clipped runs only, each interpolated and held at or
-  past the clip level with its sign. SPADE and the declipping survey
-  (Zaviska) cover digital clipping only; VHS AGC and tape saturation clip in
-  the analog domain, low-passed before the A/D, which the survey says needs
-  other methods. So declip stays confined to the detected runs, cathar's
+  past the clip level with its sign, each run's AR fits leaving out every
+  other sample of the window at the clip level (since 2026-12-03; they used
+  to model the other runs' flat tops as programme). SPADE and the declipping
+  survey (Zaviska) cover digital clipping only; VHS AGC and tape saturation
+  clip in the analog domain, low-passed before the A/D, which the survey says
+  needs other methods. So declip stays confined to the detected runs, cathar's
   SPADE included.
 
 Each repair reads a margin of at least 4096 samples for context and writes
@@ -847,8 +852,11 @@ with its span named, and `declip` on 256-aligned chunks 1 s around the clip
 events, the clip events replacing the scanner's declip verdict under
 `cathar_declip_mode: detected`. Under `always` declip runs on the whole file
 as without a map, clip event or not: only `detected` defers to the map. Only
-the events' own samples and channels are spliced back; a stage with no event
-of its kind does not run. Without a map every stage keeps today's whole-file
+the events' own samples and channels are spliced back, each event widened
+by `cathar_azimuth_max_ms` either side while `cathar_enable_azimuth` is on:
+cathar's own GCC-PHAT azimuth step, ahead of every one of these stages, can
+shift a channel that far, by an amount and on a side the map does not know
+(2026-12-03). A stage with no event of its kind does not run. Without a map every stage keeps today's whole-file
 command and its bytes (`tests/unit/test_cathar_spans.py`).
 
 **Memory.** The event stages stream their files (`modules/wav_blocks.py`):
@@ -865,9 +873,11 @@ reads the pre-conditioned audio, where the azimuth correction's `adelay`
 delays one channel by `round(|azimuth_delay_ms| x 44.1)` samples (up to about
 1 ms). Each channel's events are moved by that channel's delay, and an event
 on the mix splits into one event per channel (`modules/azimuth_shift.py`);
-with no delay the map is used as it is. cathar's own `azimuth` stage, run
-inside its chain before `declick`, estimates its skew itself; that shift is
-not known here and is not followed.
+the delay, counted in 44.1 kHz samples, is scaled to the map's own
+`sample_rate` (2026-12-03; it was added unscaled). With no delay the map is
+used as it is. cathar's own `azimuth` stage, run inside its chain before
+`declick`, estimates its skew itself; that shift is not known here, so
+cathar's event spans are widened by its `--max-ms` either side instead.
 
 Not done yet:
 
@@ -883,7 +893,13 @@ map's `sample_rate`, in the timeline of the file being repaired, `channel`
 null for every channel). `apl_chain.defect_repairs` runs them in APL ahead of
 the surgical notch, buzz first, and each writes only inside its events' spans
 (`modules/defect_span_apply.py`): the source's bytes everywhere else, its estimate
-ramped in and out over 100 ms at a span's edges.
+ramped in and out over 100 ms at a span's edges. A span past 60 s (pass 1
+joins its 4 s spans without a bound, so a span can run the whole tape) is
+estimated in 60 s blocks, each with the stage's context either side, read
+from the untouched source, the blocks' estimates crossfaded over 1 s and the
+edge ramp kept on the whole span; read whole, a 3 h hum span wanted about
+30 GB. A span of 60 s or less is repaired whole, byte for byte as before.
+Each block fits its own hum series and finds its own glitch train.
 
 - Head-switch buzz (`modules/headswitch_buzz.py`). The fundamental is the
   video field rate, 50 Hz or 59.94 Hz, one switch per field (IEC 60774-1;
@@ -905,6 +921,11 @@ ramped in and out over 100 ms at a span's edges.
   at a 0.2 glitch level, but costs programme under loud speech: a glitch
   21 dB under the voice came down 16 dB by interpolation alone, 26 dB with
   the template.
+  Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
+  glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
+  time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.
+  Not capped yet; the candidates are a time budget per span or LSAR alone
+  (no Burg Janssen) past a glitch count.
 - Mains hum (`modules/hum_subtract.py`). The family is the event's
   `meta.f0_hz` or `meta.mains_hz`, else the scanner's, else the one of 50 and
   60 Hz whose lines stand out in the span's quiet spectrum (the 20th
@@ -3421,7 +3442,11 @@ every frame: on a -10 dB SNR mix of a realistic-v2 target and white noise no
 
 Long files render in 60 s pieces with 8 s of real audio either side and a
 0.5 s crossfade, each channel on its own, resampled to 48 kHz and back with
-the ear's Kaiser (beta 16) window.
+the ear's Kaiser (beta 16) window. The kept spans are clamped to the file,
+so a file whose last piece runs under the half crossfade (length mod 60 s
+under 0.25 s) comes back whole; until 2026-12-03 it came back up to 0.25 s
+short with its tail smeared. The stage fails rather than write a length
+other than its input's.
 
 The `apl_use_deepfilternet` key above is the older path through the
 `deepfilternet` package; on 50 real captures in the full APL chain it
