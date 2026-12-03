@@ -1,6 +1,7 @@
 """The two-pass preset confirmation report (`scripts/report_two_pass_confirmation.py`) on synthetic driver outputs."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -87,6 +88,31 @@ def test_v151_gate_reasons_name_the_blocking_guards():
     rows = rep.preset_lines(rep._gates_in(line))
     assert "| auto_pure_linear | 0 | 0 | 1 | 1 | hiss_pump_db 1, hiss_prog_kept_hf_db 1 |" in rows
     assert "| cathar | 0 | 0 | 1 | 0 | - |" in rows
+
+
+SCREEN01 = Path(__file__).resolve().parents[1] / "fixtures" / "two_pass_gates" / "screen01_gates.log"
+
+
+def test_numbered_gates_pair_with_their_own_group():
+    """v1.5.1 logs every `[Gk]` gate before all the `Group k` lines; the last gate must not take Group 1's slot."""
+    text = (
+        "[G1] [Two-pass] Incumbent gate: incumbent (incumbent 1.00, cathar 2.00)\n"
+        "[G2 retry] [Two-pass] Incumbent gate: cathar (incumbent 0.90 trips 1, cathar 0.00)\n"
+        "[Two-pass] Group 1 (1 scene(s), 16 s): incumbent\n"
+        "[Two-pass] Group 2 (1 scene(s), 18 s): cathar\n"
+        "[Two-pass] Group 3 (1 scene(s), 9 s): incumbent\n"
+    )
+    assert [gate[:2] for gate in rep._gates_in(text)] == [("incumbent", 16), ("cathar", 18)]
+
+
+def test_screen01_log_reads_every_gate_and_its_three_wins():
+    """Screen 01's gate and group lines (`two_pass_defect_repair`): 87 gates, wins on 118 s, 502 s and 30 s."""
+    gates = rep._gates_in(SCREEN01.read_text(encoding="utf-8"))
+    assert len(gates) == 87
+    assert [gate[:2] for gate in gates if gate[0] != "incumbent"] == [("cathar", 118), ("cathar", 502), ("auto_pure_linear", 30)]
+    wins = rep.preset_wins(gates)
+    assert (wins["cathar"]["groups"], wins["cathar"]["seconds"]) == (2, 620)
+    assert (wins["auto_pure_linear"]["groups"], wins["auto_pure_linear"]["seconds"]) == (1, 30)
 
 
 def test_v150_trip_counts_still_read():
