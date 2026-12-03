@@ -812,7 +812,10 @@ each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
   run's window) and a span past 60 s is declicked in 60 s blocks, each with
   its own model (2026-12-03: pass 1 joins crackle runs without a bound);
 - a clip event on its clipped runs only, each interpolated and held at or
-  past the clip level with its sign. SPADE and the declipping survey
+  past the clip level with its sign, each run's AR fits leaving out every
+  other sample of the window at the clip level (since 2026-12-03; they used
+  to model the other runs' flat tops as programme). SPADE and the declipping
+  survey
   (Zaviska) cover digital clipping only; VHS AGC and tape saturation clip in
   the analog domain, low-passed before the A/D, which the survey says needs
   other methods. So declip stays confined to the detected runs, cathar's

@@ -246,17 +246,21 @@ def _banded(lags, count):
     return banded
 
 
-def interpolate(window, start, stop, order):
+def interpolate(window, start, stop, order, exclude=None):
     """Refills `window[start:stop]` by Janssen's iterated LSAR; False when it cannot.
 
     The first model is fitted either side of the gap; each of the `JANSSEN_ITERATIONS - 1` further passes refits it on
-    the window with the gap filled and solves again, as cathar's `inpaint` does (3 passes).
+    the window with the gap filled and solves again, as cathar's `inpaint` does (3 passes). `exclude`, a boolean mask
+    over the window, keeps other damaged samples (a clip event's other clipped runs) out of every fit.
     """
-    coefficients = _coefficients(np.concatenate([window[:start], window[stop:]]), order)
+    keep = np.ones(len(window), dtype=bool) if exclude is None else ~np.asarray(exclude, dtype=bool)
+    gap = keep.copy()
+    gap[start:stop] = False
+    coefficients = _coefficients(window[gap], order)
     if coefficients is None or not lsar(window, start, stop, coefficients):
         return False
     for _ in range(JANSSEN_ITERATIONS - 1):
-        lsar(window, start, stop, impulse_repair._ar_coefficients(window, order))
+        lsar(window, start, stop, impulse_repair._ar_coefficients(window[keep], order))
     return True
 
 
@@ -395,15 +399,21 @@ def declick(window, start, stop, severity, rate):
 
 
 def declip(window, start, stop, severity, rate):
-    """The clipped runs of a clip event interpolated, then held at or beyond the clip level with their sign."""
+    """The clipped runs of a clip event interpolated, then held at or beyond the clip level with their sign.
+
+    Each run's fits leave out every other sample of the window at the clip level (the event's other runs and clipping
+    in its context), so a flat top is never modelled as programme."""
     original = window[start:stop].copy()
     level = float(np.max(np.abs(original)))
     if level < CLIP_MIN_LEVEL:
         return False
     clipped = np.abs(original) >= level * CLIP_LEVEL_SHARE
     order, changed = ar_order(severity), False
+    damaged = np.abs(window) >= level * CLIP_LEVEL_SHARE
     for lo, hi in impulse_repair._spans(clipped):
-        if hi - lo <= AR_GAP_MAX_S * rate and interpolate(window, start + lo, start + hi, order):
+        others = damaged.copy()
+        others[slice(start + lo, start + hi)] = False
+        if hi - lo <= AR_GAP_MAX_S * rate and interpolate(window, start + lo, start + hi, order, others):
             run = slice(start + lo, start + hi)
             window[run] = np.sign(original[lo:hi]) * np.maximum(np.abs(window[run]), level)
             changed = True
