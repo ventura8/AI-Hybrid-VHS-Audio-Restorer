@@ -1403,7 +1403,7 @@ bytes. The ear's confirmation campaign
 | Key | Ear verdict |
 | -------------------------------- | ----------------------------------- |
 | `two_pass_defect_map` | PENDING |
-| `two_pass_defect_repair` | PENDING |
+| `two_pass_defect_repair` | tripped (1 strict, 0 material): off |
 | `two_pass_repair_before_print` | PENDING |
 | `two_pass_buzz_repair` | PENDING |
 | `two_pass_buzz_template` | PENDING |
@@ -1411,13 +1411,21 @@ bytes. The ear's confirmation campaign
 | `two_pass_wow_correct` | not screened (no Tata scene): off |
 | `suppress_cepstral_smoothing` | PENDING (set 05 failed: disk full) |
 | `suppress_omlsa_gain` | PENDING |
-| `suppress_masking_floor` | tripped (7 of 18 Tata clips): off |
+| `suppress_masking_floor` | tripped (7 material, 18 strict): off |
 | `two_pass_tracked_print` | PENDING |
 | `two_pass_control_curves` | deferred: the table is all-zero |
 | `two_pass_region_select` | PENDING |
 | `two_pass_model_switch` | PENDING |
 | `two_pass_model_candidates` | PENDING |
 | `two_pass_gate_whole_file_check` | PENDING |
+
+Defect repair (set 01, 2026-12-03) trips under the strict screen rule (any
+guard worse than its `max_move`, group wins counted beyond the no-switch
+baseline's): clip 002's `hiss_island_kurt` moves from 0.0 to 0.42, past its
+`max_move` 0.3 (bound 2.0). No material guard trips, the hiss reads worse on
+no clip, and its three group wins equal the baseline's, so it stays off.
+`two_pass_repair_before_print` turns defect repair on with it; its screen
+(set 08) still runs.
 
 The masking floor (set 04, `none_feat-suppress_masking_floor-2c389f69`,
 2026-12-03) tripped material guards on 7 of the 18 Tata clips: the pause
@@ -1426,8 +1434,9 @@ hiss tail (`dsp.hiss_pause_excess_db`) on six (000 13.89 to 16.00 dB, 002
 22.66, SOTI 5.83 to 8.15) and the hiss under the programme on Vaccin (5.98
 to 6.95). 12 clips tripped any guard (the pause modulation
 `dsp.gap_mod_dist_db` on five, the pump `dsp.hiss_pump_db` on four, up to
--1.70 to 4.24 dB on Sabina 19.10.1996). The hiss read worse on 7 clips and
-better on 3; its groups won 3 of 87 (650 s, two cathar, one APL), the rest
+-1.70 to 4.24 dB on Sabina 19.10.1996). Under the strict rule it
+trips 18 guards on 12 clips, the hiss worse on 12 (the pause hiss up on 6,
+the pump on 4); its groups won 3 of 87 (650 s, two cathar, one APL), the rest
 kept the incumbent. Per the ear it stays off. The control curves are
 deferred: `two_pass_control_table` ships with
 every offset 0 and `scripts/tune_control_curves.py` has not filled it, so
