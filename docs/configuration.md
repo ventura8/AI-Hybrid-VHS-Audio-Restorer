@@ -815,10 +815,9 @@ each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
   past the clip level with its sign, each run's AR fits leaving out every
   other sample of the window at the clip level (since 2026-12-03; they used
   to model the other runs' flat tops as programme). SPADE and the declipping
-  survey
-  (Zaviska) cover digital clipping only; VHS AGC and tape saturation clip in
-  the analog domain, low-passed before the A/D, which the survey says needs
-  other methods. So declip stays confined to the detected runs, cathar's
+  survey (Zaviska) cover digital clipping only; VHS AGC and tape saturation
+  clip in the analog domain, low-passed before the A/D, which the survey says
+  needs other methods. So declip stays confined to the detected runs, cathar's
   SPADE included.
 
 Each repair reads a margin of at least 4096 samples for context and writes
