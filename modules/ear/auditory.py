@@ -384,8 +384,19 @@ def loud_frame_power(audio):
     count = len(audio) // LEVEL_FRAME
     if count == 0:
         return float(np.sum(np.square(audio, dtype=np.float64)) / max(audio.size, 1)) + EPS
+    return loud_mean(level_frame_powers(audio))
+
+
+def level_frame_powers(audio):
+    """The mean-square power of each whole `LEVEL_FRAME`-sample frame of `(frames, channels)` (a partial tail dropped).
+    Each frame's sum is its own, so a block of whole frames gives the whole signal's values for those frames."""
+    count = len(audio) // LEVEL_FRAME
     frames = audio[: count * LEVEL_FRAME].reshape(count, LEVEL_FRAME, -1)
-    power = np.einsum("ijk,ijk->i", frames, frames, dtype=np.float64) / (LEVEL_FRAME * frames.shape[2])
+    return np.einsum("ijk,ijk->i", frames, frames, dtype=np.float64) / (LEVEL_FRAME * frames.shape[2])
+
+
+def loud_mean(power):
+    """`loud_frame_power` of the frame powers `power`: the mean of those at or over their 70th percentile."""
     return float(np.mean(power[power >= np.percentile(power, LOUD_FRAME_PERCENTILE)])) + EPS
 
 

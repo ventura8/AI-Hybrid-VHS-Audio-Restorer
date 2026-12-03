@@ -3904,7 +3904,15 @@ synthetic audio, every lag, channel count and source subtype):
   which 404 MiB is the output: the maps and their temporaries from about
   4.0 GB (about 48 GB at 4 h) to about 0.5 GB, one channel's spline
   coefficients (about 4.8 GB at 4 h on the CPU path, none on the GPU path)
-  plus about 100 MB of block work.
+  plus about 100 MB of block work. Since perf/judge-dtw-memory the CPU path
+  streams the rest: each block reads its span of the track plus
+  `SPLINE_MARGIN` (4,096) samples each side, prefilters that span's
+  coefficients (the prefilter's poles forget their start within 64 samples,
+  so each coefficient is the whole-track one) and is written to the output
+  with `sf.SoundFile`; the track is read whole only for the GPU. Samples
+  bit-identical on 1, 5 and 20 min (48 kHz stereo; FLOAT, PCM_16, PCM_24)
+  and in `tests/unit/test_dtw_warp_cpu_streamed.py`; tracemalloc 20 min
+  FLOAT 1,415 MiB to 97 MiB (about 17 GB to 0.1 GB at 4 h).
 - The plosive tamer's gain, the sibilant guard's weight and the pause
   floor's gain are per-sample curves (`modules/blocked_curve.py`,
   `perf/blocked-gain-curves`): each stage keeps only the rule that gives the

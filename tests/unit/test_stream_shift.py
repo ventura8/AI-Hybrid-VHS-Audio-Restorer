@@ -148,7 +148,11 @@ def test_gpu_warp_input_is_unchanged(tmp_path):
     def _blocked(audio, index_blocks):
         return np.concatenate([_torch_like_warp(audio, indices) for _start, _stop, indices in index_blocks()])
 
-    with patch("modules.sync._apply_warp_gpu", side_effect=_blocked), patch("modules.sync.WARP_BLOCK", 4096):
+    with (
+        patch("modules.sync._cuda_ready", return_value=True),
+        patch("modules.sync._apply_warp_gpu", side_effect=_blocked),
+        patch("modules.sync.WARP_BLOCK", 4096),
+    ):
         modules.sync._warp_aligned_audio(src, tmp_path / "new.wav", path, 200, 190)
     assert _bytes(tmp_path / "new.wav") == _bytes(tmp_path / "legacy.wav")
 

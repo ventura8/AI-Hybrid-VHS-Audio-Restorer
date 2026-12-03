@@ -143,21 +143,20 @@ def test_align_shift_failure_fallback(mock_read, tmp_path, capsys):
 
 @patch("modules.sync.spline_filter", lambda data, *_args, **_kwargs: data)
 @patch("modules.sync.map_coordinates")
-@patch("modules.sync._save_audio_atomic")
-def test_warp_aligned_audio_cpu(mock_save, mock_map, tmp_path):
+def test_warp_aligned_audio_cpu(mock_map, tmp_path):
     """Test CPU warping fallback."""
-    # Setup inputs
-    proc = np.zeros((100, 2))
+    proc = tmp_path / "proc.wav"
+    sf.write(str(proc), np.zeros((100, 2), dtype=np.float32), 44100, subtype="FLOAT")
     indices = np.zeros(100)
     out = tmp_path / "out.wav"
 
     mock_map.return_value = np.zeros(100)
-    mock_save.return_value = True
 
-    modules.sync._warp_aligned_audio_cpu(proc, lambda: iter([(0, 100, indices)]), 2, out, 44100)
+    with patch("modules.sync._replace_with_valid_audio", side_effect=lambda temp, final: temp.replace(final)):
+        modules.sync._warp_aligned_audio_cpu(proc, lambda: iter([(0, 100, indices)]), out)
 
     assert mock_map.call_count == 2  # Once per channel
-    assert mock_save.called
+    assert sf.info(str(out)).frames == 100
 
 
 def test_run_fastdtw_chunk():
@@ -387,8 +386,10 @@ def test_warp_aligned_audio_handles_savgol_error_and_gpu_success(tmp_path):
     mock_signal = MagicMock()
     mock_signal.savgol_filter.side_effect = ValueError("savgol fail")
     gpu_audio = np.zeros((60, 2))
+    sf.write(str(processed), gpu_audio, 44100, subtype="FLOAT")
 
     with (
+        patch("modules.sync._cuda_ready", return_value=True),
         patch.object(modules.sync, "interp1d", mock_interp),
         patch.object(modules.sync, "scipy_signal", mock_signal),
         patch("modules.sync._read_for_warp", return_value=(np.zeros((60, 2)), 44100)),

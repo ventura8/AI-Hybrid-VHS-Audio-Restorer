@@ -3,13 +3,14 @@ import importlib
 import multiprocessing
 import sys
 import time
+from pathlib import Path
 from typing import Optional
 
 from . import dtw_load, stream_shift
 from .config import DTW_RESOLUTION, SYNC_DTW_ENABLE, SYNC_METHOD
 from .hardware import CPU_THREADS, GPU_VRAM_GB
 from .memory_guard import reraise_unrecoverable
-from .utils import _save_audio_atomic, draw_progress_bar, format_time, log_msg
+from .utils import _remove_if_exists, _replace_with_valid_audio, _save_audio_atomic, draw_progress_bar, format_time, log_msg
 
 
 def _load_optional(module_name, attr_name=None):
@@ -35,6 +36,11 @@ spline_filter = _load_optional("scipy.ndimage", "spline_filter")
 WARP_BLOCK = 1 << 20
 SAVGOL_WINDOW = 51
 SAVGOL_HALF = SAVGOL_WINDOW // 2
+# The CPU warp prefilters each block's spline coefficients on the span its indices read (SPLINE_REACH samples to
+# spare) plus SPLINE_MARGIN samples on each side: the recursive prefilter's poles (|z| = 0.268) forget their start
+# within 64 samples, so every coefficient is the whole-track one bit for bit (1, 5 and 20 min checked, 2026-12-03).
+SPLINE_REACH = 8
+SPLINE_MARGIN = 4096
 
 # Optional imports for DTW
 DTW_IMPORT_ERROR: Optional[str] = None
@@ -321,28 +327,98 @@ def _stitch_dtw_path(path_segments, chunk_starts):
     return path
 
 
-def _warp_aligned_audio_cpu(full_proc_audio, index_blocks, num_channels, output_wav, full_sr):
-    """Fallback CPU warping: map_coordinates(order=3) block by block on the channel's whole-track spline
-    coefficients, the prefilter map_coordinates runs itself, so every block equals the whole-array call."""
-    log_msg("    GPU Warp unavailable/failed. Using CPU (scipy)...")
+def _coefficient_span(indices, num_frames):
+    """`[lo, hi)`: the samples whose spline coefficients the cubic evaluation at `indices` reads, with
+    `SPLINE_REACH` to spare on each side, clamped to the track (the whole track when an index is not finite)."""
+    low, high = np.min(indices), np.max(indices)
+    if not (np.isfinite(low) and np.isfinite(high)):
+        return 0, num_frames
+    lo = max(0, min(int(np.floor(low)), num_frames) - SPLINE_REACH)
+    hi = min(num_frames, max(int(np.floor(high)), lo) + SPLINE_REACH)
+    return lo, hi
+
+
+def _read_frames(handle, start, stop, dtype):
+    """Frames `[start, stop)` of the open `handle`, `(frames, channels)` in `dtype`."""
+    handle.seek(start)
+    return handle.read(stop - start, dtype=dtype, always_2d=True)
+
+
+def _warp_block_cpu(handle, dtype, start_stop_indices):
+    """One output block `(frames, channels)` float32: each channel's spline coefficients prefiltered on the span the
+    block reads plus `SPLINE_MARGIN` on each side (the recursive prefilter's start forgotten well before the span, so
+    every coefficient is the whole-track one), then map_coordinates on that span."""
+    start, stop, indices = start_stop_indices
+    lo, hi = _coefficient_span(indices, handle.frames)
+    first = max(0, lo - SPLINE_MARGIN)
+    frames = _read_frames(handle, first, min(handle.frames, hi + SPLINE_MARGIN), dtype)
     # float32: the FLOAT writer rounds each float64 sample to float32 anyway, and the cast here is the same rounding.
-    out_audio = np.zeros(full_proc_audio.shape, dtype=np.float32)
-    for ch in range(num_channels):
-        coeffs = spline_filter(full_proc_audio[:, ch], 3, output=np.float64, mode="constant")
-        for start, stop, indices in index_blocks():
-            out_audio[start:stop, ch] = map_coordinates(
-                coeffs, [indices], order=3, mode="constant", prefilter=False, output=full_proc_audio.dtype
-            )
-        del coeffs
-    _save_audio_atomic(output_wav, out_audio, full_sr, subtype="FLOAT")
+    out = np.empty((stop - start, frames.shape[1]), dtype=np.float32)
+    shifted = indices - lo
+    keep = slice(lo - first, hi - first)
+    for ch in range(frames.shape[1]):
+        coeffs = spline_filter(frames[:, ch], 3, output=np.float64, mode="constant")[keep]
+        out[:, ch] = map_coordinates(coeffs, [shifted], order=3, mode="constant", prefilter=False, output=frames.dtype)
+    return out
+
+
+def _warp_aligned_audio_cpu(processed_wav, index_blocks, output_wav):
+    """Fallback CPU warping, streamed: each output block is read, warped (`_warp_block_cpu`) and written in turn, so
+    neither the track, the output nor a channel's float64 coefficients are held whole. Every sample equals the
+    whole-track spline's (tests/unit/test_dtw_warp_cpu_streamed.py)."""
+    log_msg("    GPU Warp unavailable/failed. Using CPU (scipy)...")
+    dtype = _warp_dtype(processed_wav)
+    path = Path(output_wav)
+    temp_path = path.with_suffix(f".tmp{path.suffix}")
+    try:
+        with sf.SoundFile(str(processed_wav)) as handle:
+            _write_warped(handle, dtype, index_blocks, temp_path)
+    except Exception:
+        _remove_if_exists(temp_path)
+        raise
+    # As `_save_audio_atomic` did here: an invalid result is logged and removed, and the output is not written.
+    _replace_with_valid_audio(temp_path, path)
+
+
+def _write_warped(handle, dtype, index_blocks, temp_path):
+    """Writes every warped block of `handle` to `temp_path` (FLOAT WAV at the track's rate and channels)."""
+    with sf.SoundFile(str(temp_path), "w", samplerate=handle.samplerate, channels=handle.channels, subtype="FLOAT") as out:
+        for block in index_blocks():
+            out.write(_warp_block_cpu(handle, dtype, block))
+
+
+def _warp_dtype(processed_wav):
+    """float32 when the file holds float32 samples, float64 otherwise (`_read_for_warp`)."""
+    return "float32" if sf.info(str(processed_wav)).subtype == "FLOAT" else "float64"
+
+
+def _cuda_ready():
+    """Whether torch sees a CUDA device: the whole track is read for the GPU warp only then."""
+    try:
+        return bool(importlib.import_module("torch").cuda.is_available())
+    except Exception:
+        return False
+
+
+def _warp_on_gpu(processed_wav, output_wav, index_blocks):
+    """The GPU warp of the whole track, saved; False when no CUDA device is seen or the warp failed (the track is read
+    whole only for the GPU)."""
+    if not _cuda_ready():
+        return False
+    full_proc_audio, full_sr = _read_for_warp(processed_wav)
+    warped_gpu = _apply_warp_gpu(full_proc_audio, index_blocks)
+    del full_proc_audio
+    if warped_gpu is None:
+        return False
+    _save_audio_atomic(output_wav, warped_gpu, full_sr, subtype="FLOAT")
+    return True
 
 
 def _read_for_warp(processed_wav):
     """The processed track for the warp: float32 when the file holds float32 samples (every value the float64 read
     gave, at half the memory; the warp reads it as float32 on the GPU and as float64 in the CPU spline), float64
     otherwise."""
-    dtype = "float32" if sf.info(str(processed_wav)).subtype == "FLOAT" else "float64"
-    return sf.read(str(processed_wav), dtype=dtype, always_2d=True)
+    return sf.read(str(processed_wav), dtype=_warp_dtype(processed_wav), always_2d=True)
 
 
 def _scale_grid(y, num_frames, max_ref_idx):
@@ -416,22 +492,16 @@ def _warp_aligned_audio(processed_wav, output_wav, path, ref_features_len, proc_
 
     warp_func = interp1d(target_t, source_t, kind="linear", fill_value="extrapolate")
 
-    full_proc_audio, full_sr = _read_for_warp(processed_wav)
-    num_frames = len(full_proc_audio)
-    num_channels = full_proc_audio.shape[1]
+    num_frames = sf.info(str(processed_wav)).frames
 
     # Sample index -> feature index -> smoothed -> source sample index, streamed in blocks.
     def index_blocks():
         return _warp_index_blocks(warp_func, num_frames, ref_features_len - 1, proc_features_len - 1)
 
     t0 = time.time()
-    warped_gpu = _apply_warp_gpu(full_proc_audio, index_blocks)
-
-    if warped_gpu is not None:
-        log_msg(f"    GPU Warping complete in {time.time() - t0:.2f}s")
-        _save_audio_atomic(output_wav, warped_gpu, full_sr, subtype="FLOAT")
-    else:
-        _warp_aligned_audio_cpu(full_proc_audio, index_blocks, num_channels, output_wav, full_sr)
+    if not _warp_on_gpu(processed_wav, output_wav, index_blocks):
+        _warp_aligned_audio_cpu(processed_wav, index_blocks, output_wav)
+    log_msg(f"    Warping complete in {time.time() - t0:.2f}s")
 
     draw_progress_bar(100, "Sync: Complete")
     sys.stdout.write("\n")

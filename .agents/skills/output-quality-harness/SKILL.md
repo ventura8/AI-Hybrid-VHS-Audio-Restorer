@@ -3371,6 +3371,20 @@ realistic-v2 fixtures). tracemalloc on a 20 min stereo pair: 2.76 GiB
 before, 0.99 after (about 35 GB to 13 GB on a 4 h group). What remains is
 the float32 pair and `hiss_floor.loud_db`'s float64 frame power; the window
 readings already read views of the pair, so there is nothing left to stream.
+Since perf/judge-dtw-memory (2026-12-03) the whole-file arrays (the two mono
+reads, the float64 pair, the aligned float32 pair) are `np.memmap` files in a
+`.judge_scratch_*` folder beside the render (`judge.Scratch`), removed on
+return or failure, and `loud_db` reads its frame powers 2^20 samples at a
+time. Same dtype, layout and operations, so every verdict's JSON is identical
+(`tests/unit/test_ear_judge_scratch.py`; synthetic pairs at 10, 30 and 60
+min). tracemalloc: 549 / 1,648 / 3,296 MiB before, 268 / 277 / 290 after
+(about 13 GB to 0.4 GB at 4 h, 48 kHz). The memmap pages are file-backed and
+not in that count; the scratch takes about 22 GB of disk at 4 h. Still whole
+in RAM: `resample_poly` when the render's rate differs, and the
+concatenated output of an early (negative-lag) render in
+`pair_alignment.guarded`. The mean, the gain match's BLAS dot and the
+alignment stay whole-file computations (over the memmaps): a blocked dot
+cannot reproduce BLAS's summation order.
 
 The incumbent gate's move guards trip on any move past `max_move`, bound or
 not (stricter than `reward.Constraint`): under the bounded rule the overnight

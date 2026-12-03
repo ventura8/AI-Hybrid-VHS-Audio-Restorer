@@ -482,8 +482,9 @@ audio alignment, or FFmpeg multiplexing.
      (`tests/unit/test_stream_shift.py`). The warp map streams too
      (`WARP_BLOCK`, 2^20 output samples): per-block linspace grid,
      `interp1d` and savgol over the block plus 25 samples each side (at
-     least 51), indices applied per block; only the CPU spline's float64
-     coefficients stay whole, one channel at a time. Bit-identical
+     least 51), indices applied per block; the CPU spline's coefficients are
+     prefiltered per block on its span plus 4,096 samples, read and written
+     block by block (`tests/unit/test_dtw_warp_cpu_streamed.py`). Bit-identical
      (`tests/unit/test_dtw_warp_streaming.py`); 20 min stereo peak 4.4 GB
      to 0.9 GB (`docs/configuration.md`). The DTW features' audio streams
      too (`modules/dtw_load.py`: 2^18-frame blocks, float32 mono mix, a
