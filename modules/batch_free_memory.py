@@ -15,14 +15,23 @@ each file").
 A file waits, re-checking every `POLL_S`, and logs its wait once. With no other file of the
 batch running it starts anyway after `ALONE_WAIT_S`, so a batch never stalls on memory it can
 never get; that start is logged too. The single-file path never calls this gate.
+
+Free memory is read, never reserved, so `Admission` serialises the batch's admissions: one
+file waits at a time, and each admitted file's need stays reserved (subtracted from the free
+memory read) until its child ends or `SETTLE_S` has passed, by when the child has allocated.
+Without it three files needing 12 GB each could all pass on 30 GB free before any allocated.
+Only the file holding the admission can reach the alone fallback, and only while no admitted
+file is still running, so that fallback starts exactly one file.
 """
 
 import sys
+import threading
 import time
 
 MARGIN_GB = 1.0
 POLL_S = 5.0
 ALONE_WAIT_S = 120.0
+SETTLE_S = 60.0
 GIB = 2**30
 
 
@@ -80,10 +89,16 @@ def free_gb():
         return None
 
 
-def fits(need_gb):
-    """Whether `need_gb` plus the margin fits both in the physical RAM available and in the commit headroom now."""
+def _no_reservation():
+    """No memory reserved for files admitted earlier."""
+    return 0.0
+
+
+def fits(need_gb, reserved_gb=0.0):
+    """Whether `need_gb` plus the margin fits both in the physical RAM available and in the commit headroom now,
+    less `reserved_gb` held for files admitted but not yet allocated."""
     free = free_gb()
-    return free is None or min(free) >= need_gb + MARGIN_GB
+    return free is None or min(free) - reserved_gb >= need_gb + MARGIN_GB
 
 
 def _sleep(seconds):
@@ -99,18 +114,54 @@ def _gave_up(name, need_gb, others_running, waited_s, log):
     return True
 
 
-def wait_for_memory(name, need_gb, others_running, log=print, clock=time.monotonic, sleep=_sleep):
-    """Holds the file `name` until `need_gb` fits in free memory; returns the seconds waited.
+def wait_for_memory(name, need_gb, others_running, log=print, clock=time.monotonic, sleep=_sleep, reserved=_no_reservation):
+    """Holds the file `name` until `need_gb` fits in free memory less `reserved()`; returns the seconds waited.
 
     `others_running()` says whether another file of the batch is running; while none is, the
     file starts anyway once it has waited `ALONE_WAIT_S`. The wait is logged once.
     """
     start = clock()
-    if fits(need_gb):
+    if fits(need_gb, reserved()):
         return 0.0
     log(f"[System] {name}: waiting for {need_gb:.1f} GB of free memory (other programs hold it); re-checking every {POLL_S:.0f} s.")
     while not _gave_up(name, need_gb, others_running, clock() - start, log):
         sleep(POLL_S)
-        if fits(need_gb):
+        if fits(need_gb, reserved()):
             break
     return clock() - start
+
+
+class Admission:
+    """The batch's admissions, one at a time, each admitted file's need reserved until it settles or ends."""
+
+    def __init__(self, clock=time.monotonic, sleep=_sleep, log=print):
+        self._turn = threading.Lock()
+        self._book = threading.Lock()
+        self._held = {}
+        self._clock, self._sleep, self._log = clock, sleep, log
+
+    def reserved_gb(self):
+        """The needs of admitted files still running and admitted less than `SETTLE_S` ago."""
+        now = self._clock()
+        with self._book:
+            return sum(need for need, since in self._held.values() if now - since < SETTLE_S)
+
+    def running(self):
+        """How many admitted files have not ended."""
+        with self._book:
+            return len(self._held)
+
+    def admit(self, key, name, need_gb, others_running):
+        """Waits for `need_gb` (holding the turn), then reserves it under `key`; returns the seconds waited."""
+        with self._turn:
+            waited = wait_for_memory(
+                name, need_gb, lambda: self.running() > 0 or others_running(), self._log, self._clock, self._sleep, self.reserved_gb
+            )
+            with self._book:
+                self._held[key] = (need_gb, self._clock())
+        return waited
+
+    def release(self, key):
+        """The file `key` ended: its reservation goes."""
+        with self._book:
+            self._held.pop(key, None)

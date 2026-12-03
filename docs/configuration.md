@@ -3754,7 +3754,13 @@ physical RAM available and the commit headroom (the commit limit less the
 committed bytes, read with `GetPerformanceInfo` on Windows; available RAM plus
 free swap elsewhere). It re-checks every 5 s and logs the wait once per file.
 A file with no other file of the batch running starts anyway after 120 s, so
-a batch cannot stall, and that start is logged. The job count never drops,
+a batch cannot stall, and that start is logged. Free memory is read, not
+reserved, so the batch admits one file at a time and subtracts each admitted
+file's need from the free memory read until its child ends or 60 s have passed
+(`SETTLE_S`, by when the child has allocated): three files of 12 GB on 30 GB
+free no longer all start before any allocates. Only the file holding that turn
+can take the 120 s fallback, and only while no admitted file still runs, so
+the fallback starts exactly one file. The job count never drops,
 no output changes, and a single file never waits. On 2026-12-02 a held-out
 batch of 52 clips ran up to 5 at a time on 62 GB while other heavy processes
 held the memory: 23 files failed on the exhausted commit limit (numpy "Unable

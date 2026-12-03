@@ -281,10 +281,11 @@ def _run_admitted(files, jobs, host, log_dir, retry=False):
     durations = _durations(files)
     needs = {path: batch_jobs.file_ram_gb(PROCESS_MODE, durations[path]) for path in files}
     gate = batch_jobs.MemoryGate(batch_jobs.ram_budget_gb(host))
+    admission = batch_free_memory.Admission()
     order = sorted(files, key=needs.get, reverse=True)
     batch = _batch_status(durations, log_dir)
     with run_status.BatchStatus(batch), ThreadPoolExecutor(max_workers=jobs) as pool:
-        return dict(zip(order, pool.map(lambda path: _admitted_child(path, needs[path], gate, log_dir, batch, retry), order)))
+        return dict(zip(order, pool.map(lambda path: _admitted_child(path, needs[path], gate, log_dir, batch, retry, admission), order)))
 
 
 def _durations(files):
@@ -314,14 +315,16 @@ def progress_path(log_dir, video_path):
     return batch_log_path(log_dir, video_path, ".progress")
 
 
-def _admitted_child(video_path, need_gb, gate, log_dir, batch=None, retry=False):
+def _admitted_child(video_path, need_gb, gate, log_dir, batch=None, retry=False, admission=None):
     """One file through a child once its RAM need fits; returns the child's exit code (the file then counts as done)."""
+    admission = batch_free_memory.Admission() if admission is None else admission
     gate.acquire(need_gb)
     try:
-        batch_free_memory.wait_for_memory(one_line(video_path.name), need_gb, lambda: gate.running > 0)
+        admission.admit(video_path, one_line(video_path.name), need_gb, lambda: gate.running > 0)
         with gate.started():
             return _restore_in_child(video_path, log_dir, retry=True) if retry else _restore_in_child(video_path, log_dir)
     finally:
+        admission.release(video_path)
         gate.release(need_gb)
         if batch is not None:
             batch.finished.add(video_path)
