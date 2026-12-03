@@ -712,6 +712,18 @@ it cannot be vectorised exactly; it runs as one inlined scalar loop, bit for
 bit the same. Off keeps every
 output's bytes until the AI ear confirms it.
 
+It never fires on real tape (2026-12-03): its own gates refuse every scene
+of the four Tata tapes and of the IA clips. A whine must stand 16x over its
+band's median (`WHINE_PROMINENCE`), stay locked for half the scene
+(`MIN_LOCKED_SHARE` 0.5) and drift at least 0.02 % RMS (`MIN_WOW`).
+Tele7abc's line stands 14-15x, Gaudeamus5 and SOTI lock for 1-5 % of a
+scene, Vaccin carries no whine, and the IA whines hold steady at
+0.005-0.01 % RMS, the capture chain's. The campaign does not screen it (a
+tie by construction), so it stays off. The defect map's own wow reading
+counts from `WOW_MIN_CENTS` (0.6 %, 1.5 times a deck's 0.4 % WRMS
+ceiling); the margin stands, because faint tones that track their own noise
+read 8-13 cents.
+
 **A noise print that follows the tape** (`two_pass_tracked_print`, false) and
 **the suppressor's settings over time** (`two_pass_control_curves`, false) act
 inside the reference suppressor (`modules/reference_suppress.py`) of every
