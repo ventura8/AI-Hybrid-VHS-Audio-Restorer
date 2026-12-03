@@ -485,7 +485,13 @@ audio alignment, or FFmpeg multiplexing.
      least 51), indices applied per block; only the CPU spline's float64
      coefficients stay whole, one channel at a time. Bit-identical
      (`tests/unit/test_dtw_warp_streaming.py`); 20 min stereo peak 4.4 GB
-     to 0.9 GB (`docs/configuration.md`).
+     to 0.9 GB (`docs/configuration.md`). The DTW features' audio streams
+     too (`modules/dtw_load.py`: 2^18-frame blocks, float32 mono mix, a
+     `soxr_hq` stream, cut to librosa's length), bit-identical to
+     `librosa.load(sr=8192, mono=True)`, which decoded each file whole
+     (7.6 GB per file at 4 h; 20 min peak 834 to 113 MiB). Two-pass
+     copies its group pieces and incumbent cuts in `two_pass.BLOCK` blocks
+     (`tests/unit/test_blocked_stream_reads.py`).
    - Dynamic Time Warping (DTW) with GPU PyTorch tensor acceleration and CPU
      `fastdtw` fallback to correct analog VHS tape speed drift.
    - The DTW warp is linear between whole 40 ms chroma frames

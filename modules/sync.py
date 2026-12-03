@@ -5,7 +5,7 @@ import sys
 import time
 from typing import Optional
 
-from . import stream_shift
+from . import dtw_load, stream_shift
 from .config import DTW_RESOLUTION, SYNC_DTW_ENABLE, SYNC_METHOD
 from .hardware import CPU_THREADS, GPU_VRAM_GB
 from .memory_guard import reraise_unrecoverable
@@ -168,8 +168,9 @@ def _load_dtw_features(original_wav, processed_wav):
     hop_length = int(ANALYSIS_SR / DTW_RESOLUTION)
 
     t0 = time.time()
-    ref_y, _ = librosa.load(str(original_wav), sr=ANALYSIS_SR, mono=True)
-    proc_y, _ = librosa.load(str(processed_wav), sr=ANALYSIS_SR, mono=True)
+    # Blocked, sample for sample `librosa.load(path, sr=ANALYSIS_SR, mono=True)` without the whole-file decode.
+    ref_y = dtw_load.load_mono(original_wav, ANALYSIS_SR)
+    proc_y = dtw_load.load_mono(processed_wav, ANALYSIS_SR)
     log_msg(f"    Loaded for analysis in {time.time() - t0:.2f}s")
 
     audio_dur = len(ref_y) / ANALYSIS_SR

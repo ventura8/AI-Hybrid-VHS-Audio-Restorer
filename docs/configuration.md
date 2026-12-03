@@ -3807,6 +3807,22 @@ synthetic audio, every lag, channel count and source subtype):
   blocks into one float32 mono array: the whole stereo float32 read (1.3 GB
   per hour per file) no longer sits beside the mono one (0.6 GB); the two
   files of a judge peak about 2.5 GB lower per hour of group.
+- The DTW features' audio (`modules/dtw_load.py`, since
+  `perf/stream-stitch-dtw-load`) is read in blocks of 2^18 frames, each
+  mixed to mono in float32 and fed to a `soxr_hq` stream, then cut or padded
+  to the length `librosa.load` returns: bit-identical to `librosa.load` at
+  8192 Hz mono, which decoded each file whole first (about 7.6 GB per file
+  at 4 h). soxr's stream gives its one-shot output exactly
+  (`tests/unit/test_blocked_stream_reads.py`: block edges, 1, 2 and 6
+  channels, native 8192 Hz). On 20 min of synthetic stereo at 44.1 kHz
+  (tracemalloc) the peak fell from 834 MiB to 113 MiB, most of it the
+  8192 Hz result and its pieces.
+- Two-pass copies each group's padded pieces into its source file
+  (`write_group_source`) and cuts the incumbent at them (`cut_incumbent`) in
+  blocks of `two_pass.BLOCK` (2^18 frames) instead of one read per piece (up
+  to 5.08 GB and 10.2 GB at 4 h), sample for sample the whole read, the
+  zero padding past the render's end included. On 20 min of one piece:
+  404 MiB to 2 MiB and 807 MiB to 4 MiB.
 
 The RAM figures carry a 15 % margin. An integer `batch_jobs` caps the count
 in place of the cores or the GPU. Either way the parent queues the longest
