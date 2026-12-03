@@ -1485,7 +1485,12 @@ Known gaps:
   decrackle, declip and inpaint with gap-wise Burg Janssen (every gap over
   8 samples up to 80 ms, order 512-2048, 4096 context per side; LSAR at 8
   samples or fewer and past 80 ms), a severity-lowered declick and run-only
-  declip on each event, every other sample kept exactly. Declip stays
+  declip on each event, every other sample kept exactly. Severity reads on
+  0-1 (`event_repair.SEVERITY_SCALES`): click 10-30 sigmas and crackle 2-12
+  a second on log axes (2026-12-03: on 41 IA clips and the Tata tapes clicks
+  ran p95 22.9 sigmas, max 71, crackle 2-14 a second; the old 100 and 20
+  tops left the scales mostly unused), clip 0.05-6 dB, dropout 20-60 dB.
+  A 0-frame source maps to no events. Declip stays
   run-limited: SPADE is validated on digital clipping only, and VHS clips in
   the analog domain. cathar splicing (0.8.0, measured 2026-12-02): `decrackle`,
   `declick` and `inpaint` are exact on any chunk cut 0.25 s from the event;
