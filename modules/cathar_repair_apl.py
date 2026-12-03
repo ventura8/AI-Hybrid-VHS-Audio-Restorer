@@ -17,7 +17,8 @@ them (`protect`), its azimuth moved after that splice, as a whole-file skew; the
 and then has its own input put back on the dehummed spans (`protect_hum`, `cathar_dehummed_map`), so it never treats
 them twice. The surgical mains notch still runs there: it is the incumbent's behaviour on every sample, and it reads
 what is left of the hum after cathar's dehum, never cathar's samples. Every splice edge of the hybrid is an equal-gain
-crossfade inside the azimuth margin (`cathar_spans.FADE_MS`); the event's own samples stay all cathar's.
+crossfade of `cathar_spans.FADE_MS` inside the margin each event is widened by, none at the file's start or end
+(`cathar_spans.edge_fades`); the event's own samples stay all cathar's. Each stage fails alone (`_attempt`).
 
 Off, without a map, or with no event of these kinds, the input and the strategy come back as they were, so every
 output keeps its bytes. Every step streams (`wav_blocks`): a 3-4 h group file is copied blockwise and only the spans
@@ -86,7 +87,9 @@ def apply_when_needed(source_wav, audio_dir, strategy, total_duration=None):
 
 
 def _run(source_wav, work_dir, defect_map, context):
-    """cathar's five repair stages confined to the map's events, in cathar's order; `(output, kinds repaired)`."""
+    """cathar's five repair stages confined to the map's events, in cathar's order; `(output, kinds repaired)`. A
+    failed stage is skipped alone: its kinds are not named, so APL's chain still repairs them (no dehummed spans
+    without a dehum that succeeded)."""
     from . import cathar
 
     cathar._require_cathar_binary()
@@ -94,11 +97,22 @@ def _run(source_wav, work_dir, defect_map, context):
     current, kinds = source_wav, set()
     with cathar_spans.active(defect_map, hybrid={"cache_dir": cache_dir(work_dir)}):
         for stage, step in STEPS:
-            produced = step(current, work_dir, context)
+            produced = _attempt(stage, step, current, (work_dir, context))
             if Path(produced) != Path(current):
                 kinds.update(cathar_spans.STAGES[stage][0])
                 current = Path(produced)
     return current, frozenset(kinds)
+
+
+def _attempt(stage, step, current, where):
+    """One stage's output, or `current` when it fails, so the other stages keep their repairs (an unrecoverable failure,
+    out of memory in a batch child or a vanished work file, still propagates). `where` is `(work_dir, context)`."""
+    try:
+        return step(current, *where)
+    except STAGE_FAILURES as exc:
+        reraise_unrecoverable(exc)
+        log_msg(f"    [{LABEL}] cathar's {stage} skipped after failure: {exc}", level="WARNING")
+        return current
 
 
 def cache_dir(work_dir):
@@ -236,16 +250,16 @@ def protect_hum(produced_wav, input_wav, strategy, output_dir):
 
 def _keep(out, reference, span, channels):
     rows = wav_blocks.read_rows(out, *span)
-    fade = cathar_spans.edge_fade(out.samplerate, span[1] - span[0])
+    fade = cathar_spans.edge_fades(out.samplerate, span, out.frames)
     rows[:, channels] = cathar_spans.crossfade(rows[:, channels], wav_blocks.read_rows(reference, *span)[:, channels], fade)
     wav_blocks.write_rows(out, span[0], rows)
 
 
 def spans(repaired, length, shape, kinds=PROTECTED_KINDS):
     """The repaired events of `kinds` as `(start, stop, [channels])` in the audio's samples, widened by cathar's azimuth
-    reach as `cathar_spans` widened them before its splice. `shape` is `(rate, channels)`."""
+    reach (at least the splice fade) as `cathar_spans` widened them before its splice. `shape` is `(rate, channels)`."""
     rate, count = shape
-    ratio, pad = rate / float(repaired["sample_rate"]), cathar_spans.azimuth_pad(rate)
+    ratio, pad = rate / float(repaired["sample_rate"]), cathar_spans.hybrid_pad(rate)
     found = []
     for event in events_of(repaired, kinds):
         start, stop = event_repair._scaled(event, ratio, length)

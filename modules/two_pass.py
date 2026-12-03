@@ -799,7 +799,7 @@ def _preset_render(group, source, folder, name, preset):
     preset_dir = _unfinished_cleared(folder / f"preset_{name}", presets.read_result)
     preset_dir = fresh_dir(preset_dir, _preset_stamp(name, preset, _plain(strategy)))
     presets.seed_from(folder, preset_dir, engine)
-    overlay = presets.write_overlay(preset_dir, cfg.CONFIG, preset["overrides"])
+    overlay = presets.write_overlay(preset_dir, cfg.CONFIG, two_pass_cathar_auto.carried(preset["overrides"]))
     return presets.run_child(source, preset_dir, engine, strategy, overlay, folder.parent / "stage_cache")
 
 

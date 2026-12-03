@@ -18,16 +18,22 @@ the whole recording. dehum (margin None) therefore runs on the whole file and on
 from its output, equal to the whole-file run inside the events by construction (`_run_whole`).
 
 The hybrid (`modules/cathar_repair_apl.py`, `active(..., hybrid=...)`) adds two things the cathar engine's own event
-path never takes, so its output keeps its bytes. Each splice edge is an equal-gain crossfade of `FADE_MS`, laid inside
-the azimuth margin each event is widened by (never longer than it, so the event's own samples are all cathar's; none
-with azimuth off). The whole-file dehum output is kept in the hybrid's cache folder (the group folder) under the
-digest of its input and command, so every render of a group (the ear pick, the search, the presets) reuses one run;
-the cache then holds one group-length copy and the spliced output the other.
+path never takes, so its output keeps its bytes. Each splice edge is an equal-gain crossfade of `FADE_MS`, whether
+cathar's azimuth is on or not (the hybrid never runs it), laid inside the margin each event is widened by: the azimuth
+reach, or `FADE_MS` where that is shorter (`hybrid_pad`), so the event's own samples are all cathar's. An edge a
+widened span shares with the file's start or end takes no fade: nothing lies beyond it to blend with, and a fade there
+would reach into an event the clamp left closer to the edge than its margin. The whole-file dehum output is kept in
+the hybrid's cache folder (the group folder) under the digest of its input and command, so every render of a group
+(the ear pick, the search, the presets) reuses one run; the cache then holds one group-length copy and the spliced
+output the other. The key also names the cathar binary (its path, size and modification time), so an upgraded cathar
+never reuses an older build's output. cathar's whole-file output must have the input's frames, channels and rate, or
+the stage fails (`ValueError`).
 """
 
 import hashlib
 import json
 import os
+import shutil
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -72,26 +78,52 @@ def active(defect_map, hybrid=None):
         _ACTIVE.reset(token)
 
 
-def fade_length(rate, span_length):
-    """The crossfade samples at each splice edge: none outside the hybrid, else `FADE_MS` within the azimuth margin
-    and half the span."""
-    return 0 if _HYBRID.get() is None else edge_fade(rate, span_length)
+def fade_length(rate, span, length):
+    """The crossfade samples at the splice's two edges, `(lo, hi)`: none outside the hybrid, else `edge_fades`."""
+    return (0, 0) if _HYBRID.get() is None else edge_fades(rate, span, length)
+
+
+def fade_samples(rate):
+    """`FADE_MS` in samples."""
+    return int(round(FADE_MS * rate / 1000.0))
 
 
 def edge_fade(rate, span_length):
-    """`FADE_MS` in samples, within the azimuth margin and half the span."""
-    return max(0, min(int(round(FADE_MS * rate / 1000.0)), azimuth_pad(rate), span_length // 2))
+    """`FADE_MS` in samples, within half the span (the hybrid widens every event by at least this, `hybrid_pad`)."""
+    return max(0, min(fade_samples(rate), span_length // 2))
+
+
+def edge_fades(rate, span, length):
+    """`(lo, hi)`: `edge_fade` at each edge of `span`, none at an edge on the file's start (0) or end (`length`)."""
+    fade = edge_fade(rate, span[1] - span[0])
+    return (0 if span[0] <= 0 else fade), (0 if span[1] >= length else fade)
+
+
+def hybrid_pad(rate):
+    """The hybrid's widening either side: the azimuth reach, at least the splice fade."""
+    return max(azimuth_pad(rate), fade_samples(rate))
 
 
 def crossfade(old, new, fade):
-    """`new` with its first and last `fade` rows faded in from and out to `old` at equal gain (`new` itself at 0)."""
-    if fade <= 0:
+    """`new` with its first and last rows faded in from and out to `old` at equal gain; `fade` is the rows at both
+    edges, or `(lo, hi)` per edge (`new` itself at 0)."""
+    lo, hi = (fade, fade) if np.isscalar(fade) else fade
+    if lo <= 0 and hi <= 0:
         return new
-    ramp = ((np.arange(fade, dtype=np.float32) + 0.5) / fade)[:, None]
     blended = new.copy()
-    blended[:fade] = old[:fade] + (new[:fade] - old[:fade]) * ramp
-    blended[-fade:] = old[-fade:] + (new[-fade:] - old[-fade:]) * ramp[::-1]
+    _fade_in(blended, old, lo)
+    _fade_in(blended[::-1], old[::-1], hi)
     return blended
+
+
+def _fade_in(blended, old, count):
+    """`blended`'s first `count` rows faded in from `old`'s, in place (a reversed view fades the end out)."""
+    if count > 0:
+        blended[:count] = old[:count] + (blended[:count] - old[:count]) * _ramp(count)
+
+
+def _ramp(count):
+    return ((np.arange(count, dtype=np.float32) + 0.5) / count)[:, None]
 
 
 def events_for(stage):
@@ -125,6 +157,8 @@ def keyed(stage, cmd_args):
         "stage": STAGES[stage],
         "azimuth": [bool(config.CATHAR_ENABLE_AZIMUTH), float(config.CATHAR_AZIMUTH_MAX_MS)],
     }
+    if _HYBRID.get() is not None:
+        spanned["hybrid_fade_ms"] = FADE_MS
     digest = hashlib.sha256(json.dumps(spanned, sort_keys=True).encode("utf-8")).hexdigest()
     return list(cmd_args) + [EVENTS_TAG + digest]
 
@@ -160,8 +194,10 @@ def azimuth_pad(rate):
 
 
 def _spans(stage, length, rate, channels):
-    """The stage's events as `(start, stop, channels)` in the audio's samples, widened by `azimuth_pad`."""
-    ratio, pad = rate / float(_ACTIVE.get()["sample_rate"]), azimuth_pad(rate)
+    """The stage's events as `(start, stop, channels)` in the audio's samples, widened by `azimuth_pad` (in the hybrid
+    `hybrid_pad`)."""
+    pad = azimuth_pad(rate) if _HYBRID.get() is None else hybrid_pad(rate)
+    ratio = rate / float(_ACTIVE.get()["sample_rate"])
     spans = []
     for event in events_for(stage):
         start, stop = event_repair._scaled(event, ratio, length)
@@ -194,7 +230,7 @@ def _splice(out, repaired, lo, spans):
     for start, stop, channels in spans:
         rows = wav_blocks.read_rows(out, start, stop)
         picked = list(channels)
-        fade = fade_length(out.samplerate, stop - start)
+        fade = fade_length(out.samplerate, (start, stop), out.frames)
         rows[:, picked] = crossfade(rows[:, picked], repaired[slice(start - lo, stop - lo)][:, picked], fade)
         wav_blocks.write_rows(out, start, rows)
 
@@ -229,11 +265,20 @@ def _run_whole(stage, args, paths, task_desc):
         if not whole.is_file():
             _run_into(args, input_wav, whole, task_desc)
         with sf.SoundFile(str(whole)) as repaired, sf.SoundFile(str(tmp_wav), "r+") as out:
+            check_shape(repaired, out)
             for start, stop, channels in _spans(stage, out.frames, out.samplerate, out.channels):
                 _splice(out, wav_blocks.read_rows(repaired, start, stop), start, [(start, stop, channels)])
     finally:
         if cached is None:
             whole.unlink(missing_ok=True)
+
+
+def check_shape(produced, expected):
+    """Raises ValueError unless `produced` (cathar's output, an open file) has `expected`'s frames, channels and rate."""
+    got = (produced.frames, produced.channels, produced.samplerate)
+    want = (expected.frames, expected.channels, expected.samplerate)
+    if got != want:
+        raise ValueError(f"cathar's output has (frames, channels, rate) {got}, its input {want}")
 
 
 def _run_into(args, input_wav, whole, task_desc):
@@ -257,9 +302,20 @@ def _cached_whole(args, input_wav):
 
 
 def whole_digest(args, input_wav):
-    """The sha256 of the command and of the input file's bytes (read in blocks)."""
-    digest = hashlib.sha256(json.dumps([str(arg) for arg in args]).encode("utf-8"))
+    """The sha256 of the cathar binary (`binary_identity`), the command and the input file's bytes (read in blocks)."""
+    digest = hashlib.sha256(json.dumps([binary_identity()] + [str(arg) for arg in args]).encode("utf-8"))
     with open(input_wav, "rb") as handle:
         for block in iter(lambda: handle.read(DIGEST_BLOCK), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def binary_identity():
+    """The cathar binary as the cache key names it: its resolved path, size and modification time (the path alone
+    when it cannot be read)."""
+    found = shutil.which(CATHAR_BIN) or CATHAR_BIN
+    try:
+        stat = os.stat(found)
+    except OSError:
+        return [str(found)]
+    return [str(Path(found).resolve()), stat.st_size, stat.st_mtime_ns]

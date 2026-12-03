@@ -29,7 +29,7 @@ import numpy as np
 import soundfile as sf
 
 from . import config as cfg
-from . import region_blend
+from . import region_blend, two_pass_cathar_auto
 from . import two_pass_presets as presets
 from .tonal_persistence import material_is_music
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
@@ -253,7 +253,7 @@ def _render_alternate(original, where, incumbent, spec):
         fresh_dir(where, stamp)
         return tp.render(original, where, engine, strategy, duration)
     fresh_dir(tp._unfinished_cleared(where, presets.read_result), stamp)
-    overlay = presets.write_overlay(where, cfg.CONFIG, overrides)
+    overlay = presets.write_overlay(where, cfg.CONFIG, two_pass_cathar_auto.carried(overrides))
     return presets.run_child(original, where, engine, strategy, overlay, where.parent / "stage_cache")
 
 

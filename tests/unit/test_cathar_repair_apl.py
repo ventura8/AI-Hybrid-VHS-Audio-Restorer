@@ -94,7 +94,12 @@ def test_the_events_are_repaired_alone(tmp_path, switch, halving):
     expected[CLICK] *= 0.25
     expected[CLIP, 1] *= 0.5
     expected[HUM] *= 0.5
-    np.testing.assert_array_equal(out, expected)
+    pad = cathar_spans.hybrid_pad(RATE)
+    outside = np.ones(len(audio), bool)
+    for span in (CLICK, CLIP, HUM):
+        np.testing.assert_array_equal(out[span], expected[span])
+        outside[slice(span.start - pad, span.stop + pad)] = False
+    np.testing.assert_array_equal(out[outside], audio[outside])
     assert halving
 
 
@@ -168,10 +173,15 @@ def test_protect_puts_cathars_samples_back_on_its_spans(tmp_path, switch):
     ref_path, produced_path = _wav(tmp_path / "ref.wav", reference), _wav(tmp_path / "apl.wav", produced)
     strategy = {"cathar_repaired_map": _map(_event("click", 100, 140, 0), _event("dropout", 400, 480), _event("crackle", 9, 9))}
     kept = sf.read(str(cathar_repair_apl.protect(produced_path, ref_path, strategy, tmp_path)), dtype="float32", always_2d=True)[0]
-    expected = produced.copy()
-    expected[100:140, 0] = reference[100:140, 0]
-    expected[400:480] = reference[400:480]
-    np.testing.assert_array_equal(kept, expected)
+    pad = cathar_spans.hybrid_pad(RATE)
+    np.testing.assert_array_equal(kept[100:140, 0], reference[100:140, 0])
+    np.testing.assert_array_equal(kept[400:480], reference[400:480])
+    untouched = np.ones(produced.shape, bool)
+    first, second, lead = slice(100 - pad, 140 + pad), slice(400 - pad, 480 + pad), slice(100 - pad, 100)
+    untouched[first, 0] = False
+    untouched[second] = False
+    np.testing.assert_array_equal(kept[untouched], produced[untouched])
+    assert not np.array_equal(kept[lead, 0], produced[lead, 0])
     assert cathar_repair_apl.protect(produced_path, ref_path, {}, tmp_path) == produced_path
     assert cathar_repair_apl.protect(ref_path, ref_path, strategy, tmp_path) == ref_path
 

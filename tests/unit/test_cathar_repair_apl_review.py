@@ -109,9 +109,11 @@ def test_hum_cancel_has_its_input_put_back_on_the_dehummed_spans(tmp_path, monke
     monkeypatch.setattr(apl_chain._hum_cancel, "apply_when_needed", lambda *_a, **_k: cancelled)
     strategy = {cathar_repair_apl.DEHUMMED_KEY: _map(_event("hum", 1000, 3000, channel=1))}
     out = _read(apl_chain.hum_cancel_step(source, tmp_path, strategy))
-    expected = _read(cancelled)
-    expected[1000:3000, 1] = _read(source)[1000:3000, 1]
-    assert np.array_equal(out, expected)
+    pad, cancelled_audio = cathar_spans.hybrid_pad(RATE), _read(cancelled)
+    assert np.array_equal(out[1000:3000, 1], _read(source)[1000:3000, 1])
+    untouched = np.ones(out.shape, bool)
+    untouched[slice(1000 - pad, 3000 + pad), 1] = False
+    assert np.array_equal(out[untouched], cancelled_audio[untouched])
 
 
 def test_a_failed_hum_splice_keeps_the_cancellation(tmp_path, monkeypatch):
@@ -216,13 +218,52 @@ def test_the_file_need_adds_dehum_with_the_key_on(monkeypatch):
 # 4. the splice crossfade
 
 
-def test_the_fade_stays_inside_the_azimuth_margin(azimuth):
+def test_the_fade_is_fade_ms_whatever_the_azimuth(azimuth):
     assert cathar_spans.edge_fade(RATE, 1000) == 24
     assert cathar_spans.edge_fade(RATE, 30) == 15
     azimuth.setattr(cfg, "CATHAR_AZIMUTH_MAX_MS", 1.0)
-    assert cathar_spans.edge_fade(RATE, 1000) == 8
+    assert (cathar_spans.edge_fade(RATE, 1000), cathar_spans.hybrid_pad(RATE)) == (24, 24)
     azimuth.setattr(cfg, "CATHAR_ENABLE_AZIMUTH", False)
-    assert cathar_spans.edge_fade(RATE, 1000) == 0
+    assert (cathar_spans.edge_fade(RATE, 1000), cathar_spans.hybrid_pad(RATE), cathar_spans.azimuth_pad(RATE)) == (24, 24, 0)
+
+
+def test_no_fade_at_the_files_edges():
+    assert cathar_spans.edge_fades(RATE, (0, 500), 1000) == (0, 24)
+    assert cathar_spans.edge_fades(RATE, (500, 1000), 1000) == (24, 0)
+    assert cathar_spans.edge_fades(RATE, (100, 500), 1000) == (24, 24)
+
+
+def _hybrid_splice(tmp_path, monkeypatch, event):
+    """`run_on_events` in the hybrid with azimuth off and cathar replaced by a chunk zeroer."""
+    monkeypatch.setattr(cfg, "CATHAR_ENABLE_AZIMUTH", False)
+    monkeypatch.setattr(cathar_spans, "_run_chunk", lambda _a, chunk, *_r: np.zeros_like(chunk))
+    audio = _audio()
+    source = _wav(tmp_path / "in.wav", audio)
+    with cathar_spans.active(_map(event), hybrid={"cache_dir": tmp_path / "cache"}):
+        cathar_spans.run_on_events("declick", ["declick"], source, tmp_path / "o.wav", "d")
+    return audio, _read(tmp_path / "o.wav")
+
+
+def test_the_hybrid_crossfades_with_azimuth_off(tmp_path, monkeypatch):
+    audio, out = _hybrid_splice(tmp_path, monkeypatch, _event("click", 1000, 1040))
+    assert not out[1000:1040].any()
+    ramp = (np.arange(24, dtype=np.float32) + 0.5) / 24
+    np.testing.assert_allclose(out[976:1000, 0], audio[976:1000, 0] * (1 - ramp), atol=1e-7)
+    assert np.array_equal(out[:976], audio[:976]) and np.array_equal(out[1064:], audio[1064:])
+
+
+def test_an_event_at_the_files_start_stays_all_cathars(tmp_path, monkeypatch):
+    audio, out = _hybrid_splice(tmp_path, monkeypatch, _event("click", 5, 40))
+    assert not out[:40].any()
+    assert np.array_equal(out[64:], audio[64:])
+
+
+def test_an_event_at_the_files_end_stays_all_cathars(tmp_path, monkeypatch):
+    length = len(_audio())
+    audio, out = _hybrid_splice(tmp_path, monkeypatch, _event("click", length - 40, length - 5))
+    tail, head = slice(length - 40, None), slice(None, length - 64)
+    assert not out[tail].any()
+    assert np.array_equal(out[head], audio[head])
 
 
 def test_crossfade_is_equal_gain_and_keeps_the_middle():
@@ -289,3 +330,113 @@ def test_each_map_is_tagged_in_the_fingerprint():
     assert two_pass_maps.stamp_maps(as_defect) == [["defect_map", same]]
     assert two_pass_maps.stamp_maps(as_cathar) == [["cathar_repair_map", same]]
     assert two_pass_maps.stamp_maps(SimpleNamespace(defect_map=None, cathar_repair_map=None)) == []
+
+
+# The second review: cathar mode's bytes, a stage failing alone, the output's shape, the binary in the cache key.
+
+
+def test_cathar_modes_own_splice_stays_a_hard_cut(tmp_path, monkeypatch):
+    """Outside the hybrid the event path writes cathar's samples on the azimuth-widened span and nothing else."""
+    monkeypatch.setattr(cfg, "CATHAR_ENABLE_AZIMUTH", False)
+    monkeypatch.setattr(cathar_spans, "_run_chunk", lambda _a, chunk, *_r: np.zeros_like(chunk))
+    audio = _audio()
+    source = _wav(tmp_path / "in.wav", audio)
+    with cathar_spans.active(_map(_event("click", 1000, 1040))):
+        cathar_spans.run_on_events("declick", ["declick"], source, tmp_path / "o.wav", "d")
+    expected = audio.copy()
+    expected[1000:1040] = 0.0
+    assert _read(tmp_path / "o.wav").tobytes() == expected.tobytes()
+    assert cathar_spans.fade_length(RATE, (1000, 1040), len(audio)) == (0, 0)
+
+
+def _three_stages(tmp_path, monkeypatch, failing):
+    """cathar's repair with every stage stubbed to append a suffix, the `failing` ones raising."""
+    from modules import cathar
+
+    monkeypatch.setattr(cfg, "TWO_PASS_CATHAR_REPAIR_FOR_APL", True)
+    monkeypatch.setattr(cathar, "_require_cathar_binary", lambda: None)
+
+    def stub(stage):
+        def step(current, work_dir, _context):
+            if stage in failing:
+                raise RuntimeError(stage)
+            return Path(work_dir) / f"{Path(current).stem}_{stage}.wav"
+
+        return step
+
+    monkeypatch.setattr(cathar_repair_apl, "STEPS", tuple((stage, stub(stage)) for stage, _step in cathar_repair_apl.STEPS))
+    events = [_event("click", 10, 20), _event("clip", 30, 40), _event("hum", 50, 90)]
+    strategy = {"cathar_repair_map": _map(*events)}
+    return cathar_repair_apl.apply_when_needed(tmp_path / "in.wav", tmp_path, strategy)
+
+
+def test_a_failed_stage_keeps_the_others(tmp_path, monkeypatch):
+    wav, handed = _three_stages(tmp_path, monkeypatch, {"declip"})
+    assert Path(wav).stem == "in_declick_decrackle_inpaint_dehum"
+    assert [e["type"] for e in handed[cathar_repair_apl.REPAIRED_KEY]["events"]] == ["click"]
+    assert cathar_repair_apl.DEHUMMED_KEY in handed
+
+
+def test_a_failed_dehum_names_no_dehummed_span(tmp_path, monkeypatch):
+    wav, handed = _three_stages(tmp_path, monkeypatch, {"dehum"})
+    assert Path(wav).stem == "in_declick_decrackle_inpaint_declip"
+    assert cathar_repair_apl.DEHUMMED_KEY not in handed
+
+
+def test_every_failed_stage_hands_back_the_input(tmp_path, monkeypatch):
+    stages = {stage for stage, _step in cathar_repair_apl.STEPS}
+    strategy_source = tmp_path / "in.wav"
+    wav, handed = _three_stages(tmp_path, monkeypatch, stages)
+    assert wav == strategy_source and cathar_repair_apl.REPAIRED_KEY not in handed
+
+
+def test_an_unrecoverable_stage_failure_propagates(tmp_path, monkeypatch):
+    def unrecoverable(exc):
+        raise exc
+
+    monkeypatch.setattr(cathar_repair_apl, "reraise_unrecoverable", unrecoverable)
+    with pytest.raises(RuntimeError):
+        _three_stages(tmp_path, monkeypatch, {"declick"})
+
+
+def _whole_dehum(tmp_path, monkeypatch, written):
+    def run(cmd, description=None):
+        sf.write(cmd[-2], written, RATE, subtype="FLOAT")
+        return description
+
+    monkeypatch.setattr(cathar_spans, "run_command_with_progress", run)
+    source = _wav(tmp_path / "in.wav", _audio())
+    with cathar_spans.active(_map(_event("hum", 10, 20))):
+        cathar_spans.run_on_events("dehum", ["dehum"], source, tmp_path / "o.wav", "d")
+
+
+@pytest.mark.parametrize("written", [_audio()[:-1], _audio()[:, :1]])
+def test_a_misshapen_dehum_output_fails_the_stage(tmp_path, monkeypatch, written):
+    with pytest.raises(ValueError):
+        _whole_dehum(tmp_path, monkeypatch, written)
+
+
+def test_a_dehum_output_at_another_rate_fails_the_stage(tmp_path, monkeypatch):
+    def run(cmd, description=None):
+        sf.write(cmd[-2], _audio(), RATE * 2, subtype="FLOAT")
+        return description
+
+    monkeypatch.setattr(cathar_spans, "run_command_with_progress", run)
+    source = _wav(tmp_path / "in.wav", _audio())
+    with cathar_spans.active(_map(_event("hum", 10, 20))), pytest.raises(ValueError):
+        cathar_spans.run_on_events("dehum", ["dehum"], source, tmp_path / "o.wav", "d")
+
+
+def test_the_digest_follows_the_binary(tmp_path, monkeypatch):
+    source = _wav(tmp_path / "a.wav", _audio())
+    binary = tmp_path / "cathar.exe"
+    binary.write_bytes(b"one")
+    monkeypatch.setattr(cathar_spans, "CATHAR_BIN", str(binary))
+    first = cathar_spans.whole_digest(["dehum"], source)
+    binary.write_bytes(b"newer build")
+    assert cathar_spans.whole_digest(["dehum"], source) != first
+
+
+def test_an_unreadable_binary_is_named_by_its_path(monkeypatch):
+    monkeypatch.setattr(cathar_spans, "CATHAR_BIN", "no-such-cathar-binary")
+    assert cathar_spans.binary_identity() == ["no-such-cathar-binary"]

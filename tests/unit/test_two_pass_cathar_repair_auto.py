@@ -174,3 +174,51 @@ def test_has_spans_reads_a_path_too(tmp_path):
     path = tmp_path / "m.json"
     path.write_text(json.dumps(MAP), encoding="utf-8")
     assert event_repair.has_spans(path) and not event_repair.has_spans(EMPTY)
+
+
+def _child_render(tmp_path, monkeypatch, mode, overrides):
+    """`two_pass_switch._render_alternate` with the child mocked: it reads the overlay as the child's configuration and
+    renders through `for_render` without the run's mode (a child interpreter never sees it); its strategy comes back."""
+    import yaml
+
+    from modules import two_pass_presets, two_pass_switch
+
+    seen = {}
+
+    def child(_source, _where, engine, strategy, overlay, _cache):
+        data = yaml.safe_load(Path(overlay).read_text(encoding="utf-8"))
+        two_pass_cathar_auto.begin(None)
+        monkeypatch.setattr(cfg, "TWO_PASS_CATHAR_REPAIR_FOR_APL", bool(data.get("two_pass_cathar_repair_for_apl")))
+        monkeypatch.setattr(cfg, "AUTO_CATHAR_REPAIR_FOR_APL", bool(data.get("auto_cathar_repair_for_apl")))
+        seen["strategy"] = two_pass_cathar_auto.for_render(engine, strategy)
+        return Path("out.wav")
+
+    monkeypatch.setattr(two_pass_presets, "run_child", child)
+    original = tmp_path / "tape.wav"
+    sf.write(str(original), np.zeros((RATE, 2), np.float32), RATE)
+    incumbent = two_pass.Incumbent(Path("i.wav"), {"cathar_repair_map": MAP}, APL)
+    with two_pass_cathar_auto.running(mode):
+        two_pass_switch._render_alternate(original, tmp_path / "alt", incumbent, (APL, overrides, 1.0))
+    return seen["strategy"]
+
+
+def test_a_child_render_keeps_the_auto_decision(auto_key, tmp_path):
+    assert "cathar_repair_map" in _child_render(tmp_path, auto_key, AUTO, {"apl_expander_depth_db": 9})
+
+
+def test_a_child_render_outside_auto_drops_the_map(auto_key, tmp_path):
+    assert "cathar_repair_map" not in _child_render(tmp_path, auto_key, APL, {"apl_expander_depth_db": 9})
+
+
+def test_carried_sets_the_explicit_key_only_when_engaged(auto_key):
+    assert two_pass_cathar_auto.carried({"a": 1}, AUTO) == {"a": 1, "two_pass_cathar_repair_for_apl": True}
+    plain = {"a": 1}
+    assert two_pass_cathar_auto.carried(plain, APL) is plain
+    named = {"two_pass_cathar_repair_for_apl": False}
+    assert two_pass_cathar_auto.carried(named, AUTO) is named
+
+
+def test_carried_keeps_the_overrides_with_both_keys_off(monkeypatch):
+    plain = {}
+    two_pass_cathar_auto.begin(AUTO)
+    assert two_pass_cathar_auto.carried(plain) is plain

@@ -5,8 +5,10 @@ Two keys reach it: `two_pass_cathar_repair_for_apl`, the explicit switch, engage
 ship off. Either way it fires only on a render whose engine is `auto_pure_linear` (the group's final engine, after the
 damage rule and the ear pick: cathar already repairs) and whose strategy carries a cathar repair map with a spanned
 event. `run` names the mode for the tape's run (`running`, reset after it); the map is built for the groups when a key could engage it
-(`wanted`), and `for_render` takes it off a strategy the render must not repair with. The single pass never carries
-the map, so a one-scene tape keeps its bytes.
+(`wanted`), and `for_render` takes it off a strategy the render must not repair with. A preset or alternate render runs
+in a child interpreter that never sees this run's mode, so the decision travels in the overlay it reads (`carried`):
+with the auto key engaging the repair, the overlay sets the explicit key, which engages it in any mode. The single pass
+never carries the map, so a one-scene tape keeps its bytes.
 """
 
 from contextlib import contextmanager
@@ -16,6 +18,7 @@ from . import event_repair
 from .cathar_repair_apl import MAP_KEY
 
 APL, AUTO = "auto_pure_linear", "auto"
+EXPLICIT_KEY = "two_pass_cathar_repair_for_apl"
 _RUN = {"mode": None}
 
 
@@ -62,3 +65,13 @@ def for_render(engine, strategy):
 
 def _without_map(strategy):
     return {key: value for key, value in strategy.items() if key != MAP_KEY}
+
+
+def carried(overrides, mode=None):
+    """A child render's overrides with this run's decision in them: the explicit key set when a key engages the repair
+    in `mode` (the run's, `current_mode`, by default), so the child, which never sees the run's mode, keeps the map;
+    `overrides` as they were otherwise, or when they name the key themselves."""
+    mode = current_mode() if mode is None else mode
+    if EXPLICIT_KEY in overrides or not wanted(mode):
+        return overrides
+    return {**overrides, EXPLICIT_KEY: True}
