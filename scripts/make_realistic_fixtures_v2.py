@@ -103,6 +103,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts.realistic_defects import (
     NOISE_WOBBLE_DB,
+    PUMP_LONG_WOBBLE_DB,
     WOW_DEFECT_RMS,
     WOW_HEALTHY_RMS,
     assemble_stereo,
@@ -126,6 +127,7 @@ from scripts.realistic_defects import (
     inject_modulation_noise,
     inject_plosives,
     inject_print_through,
+    inject_pump_long,
     inject_pump_strong,
     inject_rumble,
     inject_scrape_flutter,
@@ -304,6 +306,15 @@ PUMP_WOW_CLASSES = {
 # own 3 dB wobble that hides `breathing_hiss`; on a stream of its own (seed + 5), so asking for
 # it leaves the classes above sample-identical as well.
 PUMP_STRONG_CLASSES = {"pump_strong": ("pumpstrong",)}
+# `pump_long` (opt-in, `--pump-long DRAWS`): a Hi-Fi compander's pump on a 60 s take, the hiss
+# lifted 8-12 dB at 0.5 dB per dB of programme and recovering in 50-150 ms, over a floor that
+# wanders `PUMP_LONG_WOBBLE_DB` (1 dB), not 3 (`scripts/realistic_defects.py` holds the
+# compander's case). `pump_long_control` is the same take and the same steady floor with no
+# pump: the negative a detector's false alarms are read on at that length. Both draw on a
+# stream of their own (seed + 6), so every other class keeps its bytes.
+PUMP_LONG_CLASSES = {"pump_long": ("pumplong",), "pump_long_control": ("steadyfloor",)}
+PUMP_LONG_SECONDS = 60.0
+STEADY_FLOOR_DEFECTS = frozenset({"pumplong", "steadyfloor"})
 DIGITAL_MUTE_CLASS = "digitalmute"
 DIGITAL_MUTE_GAPS = (1, 3)
 DIGITAL_MUTE_GAP_S = (0.75, 3.0)
@@ -711,6 +722,7 @@ TAPE_FAULTS = (
     ("breathing", lambda x, rate, noise, rng, _w: inject_breathing(x, rate, noise, rng)),
     ("breathinghiss", lambda x, rate, noise, rng, _w: inject_breathing_hiss(x, rate, noise, rng, DEFECT_MARGIN_DB)),
     ("pumpstrong", lambda x, rate, noise, rng, _w: inject_pump_strong(x, rate, noise, rng, DEFECT_MARGIN_DB)),
+    ("pumplong", lambda x, rate, noise, rng, _w: inject_pump_long(x, rate, noise, rng, DEFECT_MARGIN_DB)),
     ("trackswitch", lambda x, rate, noise, rng, _w: inject_track_switch(x, rate, noise, rng)),
     ("dolbyb", lambda x, rate, _n, _r, _w: inject_undecoded_dolby_b(x, rate)),
     ("edgedamage", lambda x, rate, _n, rng, _w: inject_edge_damage(x, rate, rng)),
@@ -780,7 +792,7 @@ def degrade_with(programme, rate, noise, margin_db, defects, rng, other=None, wo
         programme = _with_crowd(programme, rate, rng)
     programme = _camcorder_faults(_band_limit(programme, rate, defects), rate, defects, rng, other)
     reference, target, recorded = _record(programme, rate, "hum" in defects, rng)
-    noisy = inject_tape_noise(recorded, noise, margin_db, rng=rng, wobble_db=NOISE_WOBBLE_DB)
+    noisy = inject_tape_noise(recorded, noise, margin_db, rng=rng, wobble_db=floor_wobble_db(defects))
     if "clip" in defects:
         reference, target, noisy = _clipped_capture(reference, target, noisy)
     degraded = _tape_faults(noisy, rate, defects, noise, rng, work_dir)
@@ -793,23 +805,61 @@ def degrade_with(programme, rate, noise, margin_db, defects, rng, other=None, wo
     return reference.astype(np.float32), target.astype(np.float32), degraded.astype(np.float32)
 
 
+def floor_wobble_db(defects):
+    """The tape noise's slow wobble: the Hi-Fi floor's `PUMP_LONG_WOBBLE_DB` on the long pump classes, else 3 dB."""
+    return PUMP_LONG_WOBBLE_DB if STEADY_FLOOR_DEFECTS & set(defects) else NOISE_WOBBLE_DB
+
+
 def _build_defect_classes(clean_paths, out_dir, segment_frames, noise_bank, others, rng, classes=None):
     """One fixture per voice and defect class (`DEFECT_CLASSES` unless `classes` names others), on the speech-led base."""
     records = []
     for stem, index, segment in _clean_segments(clean_paths, segment_frames, 1):
         for name, defects in (classes or DEFECT_CLASSES).items():
-            other = others[int(rng.integers(len(others)))] if others else None
-            programme = condition_programme(segment, FIXTURE_SAMPLE_RATE, rng, False, other)
-            noise = noise_bank[int(rng.integers(len(noise_bank)))]
-            margin = CLASS_MARGIN_DB.get(name, DEFECT_MARGIN_DB)
-            # The ghost is another voice under this one; with a single language there is no
-            # other voice, so the same segment, rolled by a third, stands in.
-            ghost = None
-            if "ghost" in defects:
-                ghost = others[int(rng.integers(len(others)))] if others else np.roll(segment, len(segment) // 3)
-            signals = degrade_with(programme, FIXTURE_SAMPLE_RATE, noise, margin, defects, rng, ghost, out_dir / "_codec")
-            fixture = f"{stem}{index:02d}_{name}_m{int(margin):02d}"
-            records.append(_write_pair(out_dir, fixture, signals, ["tape_noise", *defects], False, margin))
+            records.append(_class_fixture(out_dir, (stem, index, segment), (name, defects), noise_bank, others, rng))
+    return records
+
+
+def _class_fixture(out_dir, source, kind, noise_bank, others, rng):
+    """One fixture of the class `kind` = (name, defects) on `source` = (stem, index, mono segment)."""
+    stem, index, segment = source
+    name, defects = kind
+    other = others[int(rng.integers(len(others)))] if others else None
+    programme = condition_programme(segment, FIXTURE_SAMPLE_RATE, rng, False, other)
+    noise = noise_bank[int(rng.integers(len(noise_bank)))]
+    margin = CLASS_MARGIN_DB.get(name, DEFECT_MARGIN_DB)
+    # The ghost is another voice under this one; with a single language there is no
+    # other voice, so the same segment, rolled by a third, stands in.
+    ghost = None
+    if "ghost" in defects:
+        ghost = others[int(rng.integers(len(others)))] if others else np.roll(segment, len(segment) // 3)
+    signals = degrade_with(programme, FIXTURE_SAMPLE_RATE, noise, margin, defects, rng, ghost, out_dir / "_codec")
+    fixture = f"{stem}{index:02d}_{name}_m{int(margin):02d}"
+    return _write_pair(out_dir, fixture, signals, ["tape_noise", *defects], False, margin)
+
+
+def long_programme(clean_paths, frames, rng):
+    """A `frames`-long take of one voice: its sources, pauses trimmed, joined, started at a drawn point, repeated to length.
+
+    The clean sources run 5-45 s, under the 60 s a long pump fixture needs; the voice's own
+    material, joined, stands in for a longer take rather than padding it with silence.
+    """
+    joined = np.concatenate([_trim_pauses(_mono(_load_clean(path)), FIXTURE_SAMPLE_RATE) for path in clean_paths])
+    start = int(rng.integers(len(joined)))
+    return np.resize(np.roll(joined, -start), frames)
+
+
+def _mono(samples):
+    return samples.mean(axis=1) if samples.ndim > 1 else samples
+
+
+def _pump_long_records(clean_paths, out_dir, noise_bank, others, seed, voice, draws):
+    """`draws` takes per voice of each `PUMP_LONG_CLASSES` class, `PUMP_LONG_SECONDS` long, on the stream seed + 6."""
+    rng = np.random.default_rng([seed + 6, voice])
+    frames = int(PUMP_LONG_SECONDS * FIXTURE_SAMPLE_RATE)
+    records = []
+    for draw in range(draws):
+        source = ("long", draw, long_programme(clean_paths, frames, rng))
+        records += [_class_fixture(out_dir, source, kind, noise_bank, others, rng) for kind in PUMP_LONG_CLASSES.items()]
     return records
 
 
@@ -909,7 +959,8 @@ def _build(clean_paths, out_dir, segment_frames, max_segments, noise_bank, other
     options = options or {}
     if options.get("only"):
         out_dir.mkdir(parents=True, exist_ok=True)
-        return _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options)
+        records = _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options)
+        return records + _pump_long_of(clean_paths, out_dir, noise_bank, others, (seed, voice, options))
     out_dir.mkdir(parents=True, exist_ok=True)
     records = _build_speech_led(
         clean_paths, out_dir, segment_frames, max_segments, noise_bank, others, np.random.default_rng([seed, voice])
@@ -918,7 +969,14 @@ def _build(clean_paths, out_dir, segment_frames, max_segments, noise_bank, other
     records += _build_defect_classes(clean_paths, out_dir, segment_frames, noise_bank, others, np.random.default_rng([seed + 2, voice]))
     if digital_mute:
         records += _build_digital_mute(clean_paths, out_dir, segment_frames, noise_bank, others, np.random.default_rng([seed + 3, voice]))
-    return records + _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options)
+    records += _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options)
+    return records + _pump_long_of(clean_paths, out_dir, noise_bank, others, (seed, voice, options))
+
+
+def _pump_long_of(clean_paths, out_dir, noise_bank, others, run):
+    """The opt-in long pump classes, `options["pump_long"]` draws per voice; none by default."""
+    seed, voice, options = run
+    return _pump_long_records(clean_paths, out_dir, noise_bank, others, seed, voice, int(options.get("pump_long", 0)))
 
 
 def _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options):
@@ -963,7 +1021,14 @@ def _parse_args():
         metavar="DRAWS",
         help="DRAWS fixtures per voice of each pump and wow class (breathing_hiss, wow_defect, wow_healthy, pump_strong); 0: none",
     )
-    parser.add_argument("--only-wow-pump-classes", action="store_true", help="Write only the pump and wow classes")
+    parser.add_argument(
+        "--pump-long",
+        type=int,
+        default=0,
+        metavar="DRAWS",
+        help="DRAWS 60 s takes per voice of pump_long and its control pump_long_control; 0: none",
+    )
+    parser.add_argument("--only-wow-pump-classes", action="store_true", help="Write only the pump and wow classes (and --pump-long's)")
     return parser.parse_args()
 
 
@@ -991,7 +1056,7 @@ def main():
             args.seed,
             index,
             args.digital_mute,
-            {"pump_wow": args.wow_pump_classes, "only": args.only_wow_pump_classes},
+            {"pump_wow": args.wow_pump_classes, "pump_long": args.pump_long, "only": args.only_wow_pump_classes},
         )
         manifest["languages"][language] = records
         print(f"  {language}: {len(records)} paired fixtures")

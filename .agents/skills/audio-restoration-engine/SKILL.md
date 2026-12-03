@@ -1743,6 +1743,13 @@ captures; the candidates enter only where the ear confirms them per region.
   `wow_defect`, `wow_healthy`), built outside `artifacts/realistic-v2`; on
   2026-12-03 (e0d60e31) pump recall 1/20, wow 16/20 (the misses are whines
   the whistle reading lost), wow false alarms 0/20 (`docs/validation.md`).
+  `--pump-long N` writes `pump_long` (60 s, the hiss lifted 8-12 dB at 0.5
+  dB per dB, 50-150 ms recovery, a 1 dB floor wobble, the Hi-Fi
+  compander's case) and its control `pump_long_control`; on 40 each
+  (2026-12-03) `defect_pump` found 5 / 40 and the law matched filter 60 %
+  at 5 % false alarms (65 % refit in sample), under 70 %, so the detector
+  stays as it is: speech reaching the hiss band, not the lift or the
+  length, limits every reader tried.
 - cathar `dehum` is not local: its adaptive tracker reads the whole file,
   so dehum run on chunks differs from the whole-file run by -45 to -55
   dBFS. The hybrid therefore runs dehum on the whole file and splices only
