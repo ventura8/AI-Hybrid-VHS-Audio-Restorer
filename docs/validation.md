@@ -282,6 +282,52 @@ dB lift (the median over loud frames 10 dB or more over the floor sits about
 halfway up the law) and 5 off the slope range. Recall waits on a detector
 that reads the law, not the block.
 
+No cue reached 70 % recall at 5 % false alarms on the 15 s classes; the best,
+a matched filter on the compander's law (a 70 ms peak follower on the level,
+the hiss band's median lift regressed on it), found 35 % of `breathing_hiss`
+and 60 % of `pump_strong`. Two things limit them: a 3-6 dB lift is no larger
+than the floor's own 3 dB wobble, and a 15 s clip holds few loud passages.
+`--pump-long DRAWS` writes a class without either limit, on a stream of its
+own (seed + 6), into its own folder:
+
+- `pump_long`: a 60 s take of one voice (its sources joined, pauses trimmed,
+  started at a drawn point and repeated to length; the sources run 5-45 s),
+  the hiss lifted 8-12 dB at the programme's peaks, 0.5 dB per dB of
+  programme, recovering in 50-150 ms, drawn per fixture.
+- `pump_long_control`: the same kind of take with no pump, the negative a
+  detector's false alarms are read on at that length.
+
+The values follow the Hi-Fi compander (`scripts/realistic_defects.py`): VHS
+Hi-Fi noise reduction is a dbx-style 2:1 log compander (IEC 60774-2), so a
+mistracking expander moves the floor half of every dB the programme moves,
+and speech 16-24 dB over its pauses lifts it 8-12 dB. Its recovery is
+specified at 70 ms, and programme-dependent detectors (dbx's RMS detector,
+Dolby's sliding band) recover in 50-150 ms. The Hi-Fi floor is the FM
+carrier's demodulation noise, which the limiter holds steady against head
+contact, so both long classes wander 1 dB (`PUMP_LONG_WOBBLE_DB`, under 1.5)
+where every other class keeps the linear track's 3 dB. Generated for two
+languages at the base commit and with the option, all 576 WAVs of the
+default set and the pump and wow classes matched sample for sample.
+
+On 40 `pump_long` and 40 `pump_long_control` fixtures (five voices, eight
+draws, 2026-12-03), against the 15 s negatives (the wow classes, realistic-v2's
+degraded fixtures and its clean references, 695 files; 735 negatives with the
+control):
+
+| Reader | `pump_long` | Control | All 735 negatives |
+| --- | --- | --- | --- |
+| `defect_pump` | 5 / 40 (12.5 %) | 0 / 40 | 0.7 % (clean speech 8 %) |
+| Law filter (r 0.5, slope 3-12) | 24 / 40 (60 %) | 2 / 40 (5 %) | 4.8 % |
+| Best of 81, refit in sample | 26 / 40 (65 %) | 1 / 40 (2.5 %) | 3.7 % |
+
+Neither reaches 70 % at 5 %, so the detector is unchanged. The defect map's
+reader reads the free band's lift at 4.2 dB median (control -0.1), but its
+block gate still refuses the law: the loud frames' spread is 5.7 dB median,
+as wide as on the control (6.0), because speech reaches the band. The
+matched filter's misses read the slope (median 8.0 dB per unit of law, the
+control 3.2) at a correlation under 0.5: speech in the hiss band scatters
+the regression on a quarter to a half of the takes.
+
 Every fixture of the set is one 15 s scene to the two-pass segmenter
 (`modules/vhs_segments.py`), so it cannot show what a two-pass preset or the
 per-section search does. `scripts/make_realistic_joined_v2.py` builds

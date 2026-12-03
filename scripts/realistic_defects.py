@@ -595,9 +595,40 @@ PUMP_STRONG_RANGE_DB = 20.0
 
 def inject_pump_strong(mono, rate, noise, rng, margin_db):
     """A tracking 2:1 compander's floor: the hiss lifted 6-10 dB at the programme's peaks, none 20 dB under them."""
-    envelope = _envelope(mono, rate, BREATHING_HISS_RELEASE_S)
+    peak_db = float(rng.uniform(*PUMP_STRONG_LIFT_DB))
+    return _compander_floor(mono, rate, noise, rng, margin_db, (peak_db, PUMP_STRONG_RANGE_DB, BREATHING_HISS_RELEASE_S))
+
+
+# A Hi-Fi compander's pump as a long take shows it (opt-in class `pump_long`, 60 s). VHS Hi-Fi
+# noise reduction is a dbx-style 2:1 log compander (IEC 60774-2): the expander moves the
+# floor by half of every dB the programme moves, so speech whose loud passages stand 16-24
+# dB over its pauses lifts a mistracking deck's floor 8-12 dB, 0.5 dB per dB of programme.
+# Its recovery is specified at 70 ms; a detector built on programme-dependent time constants
+# (dbx's RMS detector, Dolby's sliding-band release) recovers in 50-150 ms, so each fixture
+# draws one release in that range. The Hi-Fi floor is the FM carrier's demodulation noise,
+# which a limiter holds steady against head contact: it wanders under 1.5 dB, not the 3 dB
+# of the linear track `NOISE_WOBBLE_DB` models, and the class's tape noise takes
+# `PUMP_LONG_WOBBLE_DB`. A 15 s clip holds a handful of loud passages; 60 s holds four times
+# as many, which is what a file-level reading averages over.
+PUMP_LONG_LIFT_DB = (8.0, 12.0)
+PUMP_LONG_SLOPE = 0.5
+PUMP_LONG_RELEASE_S = (0.05, 0.15)
+PUMP_LONG_WOBBLE_DB = 1.0
+
+
+def inject_pump_long(mono, rate, noise, rng, margin_db):
+    """A tracking 2:1 compander's floor: the hiss lifted 8-12 dB at the peaks, 0.5 dB per dB, recovering in 50-150 ms."""
+    release_s = float(rng.uniform(*PUMP_LONG_RELEASE_S))
+    peak_db = float(rng.uniform(*PUMP_LONG_LIFT_DB))
+    return _compander_floor(mono, rate, noise, rng, margin_db, (peak_db, peak_db / PUMP_LONG_SLOPE, release_s))
+
+
+def _compander_floor(mono, rate, noise, rng, margin_db, law):
+    """The hiss (`margin_db` under the programme) lifted by `law` = (peak lift dB, range dB, release s) on the envelope."""
+    peak_db, range_db, release_s = law
+    envelope = _envelope(mono, rate, release_s)
     envelope_db = 20.0 * np.log10(envelope / (np.max(envelope) + 1e-12) + 1e-12)
-    lift_db = float(rng.uniform(*PUMP_STRONG_LIFT_DB)) * np.clip(1.0 + envelope_db / PUMP_STRONG_RANGE_DB, 0.0, 1.0)
+    lift_db = peak_db * np.clip(1.0 + envelope_db / range_db, 0.0, 1.0)
     if len(noise) < len(mono):
         noise = np.tile(noise, int(np.ceil(len(mono) / len(noise))))
     offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
