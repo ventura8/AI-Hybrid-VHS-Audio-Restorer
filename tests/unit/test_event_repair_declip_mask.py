@@ -15,7 +15,8 @@ def _clean():
 
 
 def test_declip_keeps_the_other_clipped_runs_out_of_each_fit(monkeypatch):
-    """No AR fit for a clipped run reads another run's clipped samples."""
+    """No AR fit reads a clipped run not yet repaired: the first fit sees no flat top; later ones may read the runs
+    already repaired (held past the level), which are no longer damage (2026-12-03)."""
     clipped = np.clip(_clean() * 3.0, -0.9, 0.9)
     span = (20000, 22000)
     fitted = []
@@ -31,7 +32,7 @@ def test_declip_keeps_the_other_clipped_runs_out_of_each_fit(monkeypatch):
     assert len(runs) > 1
     assert event_repair.declip(window, 4096, 4096 + span[1] - span[0], 0.5, RATE)
     assert len(fitted) == len(runs)
-    assert max(fitted) < 0.9 * event_repair.CLIP_LEVEL_SHARE
+    assert fitted[0] < 0.9 * event_repair.CLIP_LEVEL_SHARE
 
 
 def test_interpolate_without_an_exclusion_keeps_the_gap_only_fit():

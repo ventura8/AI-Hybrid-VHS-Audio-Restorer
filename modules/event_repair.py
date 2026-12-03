@@ -518,7 +518,17 @@ def declip(window, start, stop, severity, rate):
         return False
     order, damaged = ar_order(severity), at_ceiling(window, levels)
     clusters = _clusters([(start + lo, start + hi) for lo, hi in impulse_repair._spans(clipped)], order)
-    return sum(_declip_and_hold(window, original, (start, cluster), (damaged, levels, order), rate) for cluster in clusters) > 0
+    state = (damaged, levels, order)
+    return sum(_declip_cluster_or_runs(window, original, (start, cluster), state, rate) for cluster in clusters) > 0
+
+
+def _declip_cluster_or_runs(window, original, placed, state, rate):
+    """A cluster solved jointly; one longer than `AR_GAP_MAX_S` (a dense clipped stretch) run by run, in order, each
+    fit reading the runs already repaired. Returns how many solves changed the window."""
+    start, cluster = placed
+    if len(cluster) > 1 and cluster[-1][1] - cluster[0][0] > AR_GAP_MAX_S * rate:
+        return sum(_declip_and_hold(window, original, (start, [run]), state, rate) for run in cluster)
+    return int(_declip_and_hold(window, original, placed, state, rate))
 
 
 def _declip_and_hold(window, original, placed, state, rate):
