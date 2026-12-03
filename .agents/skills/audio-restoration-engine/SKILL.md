@@ -1528,6 +1528,10 @@ Known gaps:
   subtraction drops the dehummed hum events. No denoise, de-esser, SBR or
   expander from cathar. Streamed; in the neural cache key. Campaign switch
   `12_cathar_repair_apl`.
+  `auto_cathar_repair_for_apl` (off) engages it in `auto` only, on APL
+  groups whose map has a spanned event (`modules/two_pass_cathar_auto.py`:
+  `engaged`, `for_render` at `_render_now` and `render_incumbent`); explicit
+  `auto_pure_linear` and one-scene tapes keep their bytes.
 - `two_pass_rule_damage_cathar` stays off until the ear confirms it.
 - APL's music stem path is not used inside a group.
 - Setting presets (`two_pass_candidates`, `two_pass_presets`,

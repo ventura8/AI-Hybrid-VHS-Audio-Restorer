@@ -1,0 +1,51 @@
+"""When a two-pass render takes cathar's repair ahead of APL's chain (`modules/cathar_repair_apl.py`).
+
+Two keys reach it: `two_pass_cathar_repair_for_apl`, the explicit switch, engages it in any mode, and
+`auto_cathar_repair_for_apl` engages it in `auto` alone, so a user who runs `auto_pure_linear` keeps their bytes. Both
+ship off. Either way it fires only on a render whose engine is `auto_pure_linear` (the group's final engine, after the
+damage rule and the ear pick: cathar already repairs) and whose strategy carries a cathar repair map with a spanned
+event. `run` names the mode once per tape (`begin`); the map is built for the groups when a key could engage it
+(`wanted`), and `for_render` takes it off a strategy the render must not repair with. The single pass never carries
+the map, so a one-scene tape keeps its bytes.
+"""
+
+from . import config as cfg
+from . import event_repair
+from .cathar_repair_apl import MAP_KEY
+
+APL, AUTO = "auto_pure_linear", "auto"
+_RUN = {"mode": None}
+
+
+def begin(mode):
+    """Names the mode of the tape two-pass is restoring."""
+    _RUN["mode"] = mode
+
+
+def current_mode():
+    """The mode `begin` named (None before any run)."""
+    return _RUN["mode"]
+
+
+def wanted(mode):
+    """Whether a key could engage the repair in `mode`: the groups then carry the map."""
+    return cfg.TWO_PASS_CATHAR_REPAIR_FOR_APL or (mode == AUTO and cfg.AUTO_CATHAR_REPAIR_FOR_APL)
+
+
+def engaged(mode, engine, defect_map):
+    """Whether a render of `engine` in `mode` with `defect_map` takes cathar's repair first."""
+    if engine != APL or not event_repair.has_spans(defect_map):
+        return False
+    return wanted(mode)
+
+
+def for_render(engine, strategy):
+    """`strategy` as the render of `engine` reads it: the same object unless it carries a map the render must not use,
+    else a copy without it."""
+    if isinstance(strategy, dict) and MAP_KEY in strategy and not engaged(_RUN["mode"], engine, strategy[MAP_KEY]):
+        return _without_map(strategy)
+    return strategy
+
+
+def _without_map(strategy):
+    return {key: value for key, value in strategy.items() if key != MAP_KEY}

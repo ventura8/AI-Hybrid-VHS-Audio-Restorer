@@ -48,6 +48,7 @@ from scipy.signal import resample_poly
 
 from . import config as cfg
 from . import (
+    two_pass_cathar_auto,
     two_pass_cluster,
     two_pass_concurrency,
     two_pass_search,
@@ -213,6 +214,7 @@ def _render_now(source, folder, engine, strategy, duration=None):
         duration = sf.info(str(source)).duration
     engine_dir = folder / engine
     engine_dir.mkdir(parents=True, exist_ok=True)
+    strategy = two_pass_cathar_auto.for_render(engine, strategy)
     clean, strategy = processing._resolve_preconditioned_audio(engine_dir, source, duration, engine, strategy)
     PRECONDITIONED[str(Path(folder))] = clean
     step, dir_name = _mode(engine).restore_step(strategy)
@@ -839,8 +841,7 @@ def render_incumbent(original, folder, engine, strategy=None, duration=None):
     is that pass exactly; without one the engine's own scan is taken, as a fixed mode's single pass does. `duration` is
     the single pass's `total_duration` (the video's, from `run`).
     """
-    if strategy is None:
-        strategy = _scan(original, engine)
+    strategy = two_pass_cathar_auto.for_render(engine, _scan(original, engine) if strategy is None else strategy)
     frames = sf.info(str(original)).frames
     fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, frames, duration, config_digest()))
     write_timeline(folder, folder / INCUMBENT, [(0, frames, 0)])
@@ -941,6 +942,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     source (`wow_correct.apply`), which keeps each scene's length; off, it reads `original_wav` itself.
     """
     _SCAN_MEMO.clear()
+    two_pass_cathar_auto.begin(mode)
     segmentation = _segmentation(original_wav, work_dir)
     if len(segmentation.scenes) < 2:
         log_msg("  [Two-pass] Pass 1: one scene: the single pass runs unchanged.")

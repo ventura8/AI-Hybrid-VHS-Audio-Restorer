@@ -160,6 +160,8 @@ alignment:
   inpaint, declip and dehum on the map's click, crackle, dropout, clip and
   hum events ahead of APL's chain, APL's own repair skipped there, never
   cathar's denoise, de-esser, SBR or expander; in the stage-cache key.
+  `auto_cathar_repair_for_apl` (off) engages it in `auto` alone, on APL
+  groups with a spanned event (`modules/two_pass_cathar_auto.py`).
   `two_pass_engine_candidate` (true, v1.5.0's bytes; false, off until the ear
   confirms it, lets the incumbent span stand for the tape engine's group
   render). `two_pass_judge_own_span` (false, off until the ear confirms it)

@@ -16,7 +16,7 @@ from pathlib import Path
 import soundfile as sf
 
 from . import config as cfg
-from . import defect_map, event_repair, wow_warp
+from . import defect_map, event_repair, two_pass_cathar_auto, wow_warp
 from .analysis_timeline import write as write_analysis_timeline
 from .cathar_repair_apl import KINDS as CATHAR_REPAIR_KINDS
 from .cathar_repair_apl import MAP_KEY as CATHAR_REPAIR_KEY
@@ -30,7 +30,7 @@ def pad_bounds(scene, pad, total):
 def write_defect_map(original, work_dir, analysis):
     """With `two_pass_defect_map` or any key `map_kinds` reads on, pass 1's defect map of `original` cached in
     `work_dir` (`defect_map.defect_map_for`, the file event repair reads); None, and nothing read, with both off."""
-    if not (cfg.TWO_PASS_DEFECT_MAP or map_kinds() or cfg.TWO_PASS_CATHAR_REPAIR_FOR_APL):
+    if not (cfg.TWO_PASS_DEFECT_MAP or map_kinds() or two_pass_cathar_auto.wanted(two_pass_cathar_auto.current_mode())):
         return None
     return defect_map.defect_map_for(original, work_dir, analysis)
 
@@ -43,8 +43,11 @@ def group_defect_map(folder, original, group, timing):
 
 def cathar_repair_map(folder, original, group, timing):
     """The tape's click, crackle, clip, dropout and hum events in the group file's timeline with
-    `two_pass_cathar_repair_for_apl` on (`modules/cathar_repair_apl.py`); None with it off or without a map."""
-    return _group_map(folder, original, group, timing, CATHAR_REPAIR_KINDS if cfg.TWO_PASS_CATHAR_REPAIR_FOR_APL else ())
+    `two_pass_cathar_repair_for_apl` on, or `auto_cathar_repair_for_apl` in auto (`modules/two_pass_cathar_auto.py`);
+    None with both off or without a map."""
+    return _group_map(
+        folder, original, group, timing, CATHAR_REPAIR_KINDS if two_pass_cathar_auto.wanted(two_pass_cathar_auto.current_mode()) else ()
+    )
 
 
 def set_group_maps(folder, original, group, timing):

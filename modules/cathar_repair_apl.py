@@ -44,7 +44,7 @@ LABEL = "Cathar Repair"
 def repair_map(strategy):
     """The strategy's cathar repair map (shifted by the azimuth delays, as `event_repair.strategy_map`) when the key is
     on and it lists an event of `KINDS`, else None."""
-    if not config.TWO_PASS_CATHAR_REPAIR_FOR_APL or not isinstance(strategy, dict):
+    if not (config.TWO_PASS_CATHAR_REPAIR_FOR_APL or config.AUTO_CATHAR_REPAIR_FOR_APL) or not isinstance(strategy, dict):
         return None
     defect_map = shift_map(event_repair.load_map(strategy.get(MAP_KEY)), strategy)
     return defect_map if events_of(defect_map, KINDS) else None

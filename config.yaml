@@ -1206,6 +1206,11 @@ two_pass_defect_map: false
 # its whole-file physical repair on their spans are skipped. cathar's denoise,
 # de-esser, SBR and expander never run here. Off keeps every output's bytes.
 two_pass_cathar_repair_for_apl: false
+# The same repair engaged in auto alone, on a two-pass group whose engine is
+# auto_pure_linear and whose defect map has an event
+# (modules/two_pass_cathar_auto.py); explicit auto_pure_linear keeps its
+# bytes. Off until the AI ear confirms it; off keeps every output's bytes.
+auto_cathar_repair_for_apl: false
 # Repairs driven by pass 1's defect map (strategy "defect_map", version 1), in
 # auto_pure_linear ahead of the surgical notch, each only inside its events'
 # spans and ramped in and out over 100 ms at their edges. Off until the AI ear

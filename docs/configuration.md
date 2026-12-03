@@ -894,6 +894,17 @@ failed stage leave the input and the strategy as they came. The key stays in
 the stage cache's neural key, and the map reaches it through the strategy.
 Pass 1 writes the map with this key on alone; the confirmation campaign runs
 it as switch `12_cathar_repair_apl` (with `two_pass_defect_map`).
+`auto_cathar_repair_for_apl` (off until the ear confirms it) engages the
+same repair in `auto` alone (`modules/two_pass_cathar_auto.py`), so a user
+who runs `auto_pure_linear` keeps their bytes. Either key fires only on a
+render whose engine is APL (the group's final engine, after the damage rule
+and the ear pick; a cathar group already repairs) and whose map lists an
+event with a span (`event_repair.has_spans`); `_render_now` and
+`render_incumbent` take the map off any other render's strategy. Pass 1
+writes the map and the groups carry it when a key could engage it in the
+tape's mode; the single pass never carries it, so a one-scene tape keeps its
+bytes. Both keys stay in the stage cache's neural key. The default flips only
+after the hybrid phase confirms it (`hybrid_default_plan.md`).
 
 **Memory.** The event stages stream their files (`modules/wav_blocks.py`):
 the input is copied blockwise as 32-bit float, then only each event's
