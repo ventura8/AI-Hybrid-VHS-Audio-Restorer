@@ -63,6 +63,10 @@ from .two_pass_maps import group_defect_map as _group_defect_map
 from .two_pass_maps import pad_bounds as _pad_bounds
 from .two_pass_maps import write_defect_map, write_timeline
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
+
+# Each `@timed` step logs its elapsed time and `@timed_run` logs the run's totals per step (`two_pass_timing`):
+# logging only, no audio or verdict reads them. `run` also starts and ends with the ear's memos cleared (`judge_memo`).
+from .two_pass_timing import timed, timed_run
 from .utils import log_msg
 
 APL, CATHAR, AUTO = "auto_pure_linear", "cathar", "auto"
@@ -268,6 +272,7 @@ def _warn_unread(verdicts, default):
         log_msg(f"    [Two-pass] WARNING: the ear read neither render; keeping the rule's {default}.", level="WARNING")
 
 
+@timed("group engine renders")
 def _decide(mode, group, source, folder, rate, tape_engine=None, skip_own=False):
     """Sets the group's engine, renders it with the group's own scan, and matches its level to the group's source.
 
@@ -533,6 +538,7 @@ def _log_scenes(segmentation, rate):
         log_msg(f"    [Two-pass] Scene {index + 1}: {start:8.1f}-{stop:8.1f} s {scene.reason:9s} cluster {scene.cluster} {scene.route}")
 
 
+@timed("pass 1")
 def _segmentation(original, work_dir):
     analysis = vhs_analysis.analyse(original, work_dir, cfg.TWO_PASS_HOP_MS / 1000.0)
     segmentation = vhs_segments.segment(analysis, vhs_segments.MIN_SCENE_S, cfg.TWO_PASS_EVENT_MAX_S)
@@ -633,6 +639,7 @@ def _log_groups(groups, rate):
         log_msg(f"    [Two-pass] Group {index + 1} ({len(group.scenes)} scene(s), {group.seconds(rate):.0f} s): {group.engine}")
 
 
+@timed("cluster gates")
 def _gate_short(groups, original, incumbent, rate):
     """The short groups left pending, judged with their cluster-mates (`two_pass_cluster`), each taking the choice."""
     pending = [group for group in groups if group.pending]
@@ -713,6 +720,7 @@ def children_judgeable(group, rate, labels):
     return True
 
 
+@timed("group presets")
 def add_presets(group, source, folder, rate):
     """Each enabled preset's render of the group, one child at a time, under the preset's name in `group.renders`.
 
@@ -835,6 +843,7 @@ class Incumbent:
     whole_verdict: object = None
 
 
+@timed("incumbent render")
 def render_incumbent(original, folder, engine, strategy=None, duration=None):
     """The single pass on the whole `original` with `engine`, through the same `render` path as the groups.
 
@@ -875,6 +884,7 @@ def _read_at(reader, first, count):
     return np.pad(data, ((before, count - before - len(data)), (0, 0)))
 
 
+@timed("group incumbent gate")
 def gate(group, source, folder, incumbent, rate):
     """The incumbent's span against the group's renders; the group keeps the span unless the ear prefers a render.
 
@@ -912,6 +922,7 @@ def apply_choice(group, choice, span, incumbent):
     return choice
 
 
+@timed("sync and mux")
 def _mux(work_dir, original_wav, restored, sync_method, outputs):
     """Syncs `restored` to the tape and muxes it; `outputs` is `(video_path, final_output_video, video_dur)`."""
     from . import processing
@@ -923,6 +934,7 @@ def _mux(work_dir, original_wav, restored, sync_method, outputs):
     processing._final_mux_single_audio_step(video_path, aligned, final_output_video, total_duration=video_dur)
 
 
+@timed("stitch")
 def _restored(groups, incumbent, original_wav, folder, rate):
     """The incumbent render when every group kept it, else the groups' winners stitched."""
     if all(group.engine == INCUMBENT for group in groups):
@@ -935,6 +947,7 @@ def _restored(groups, incumbent, original_wav, folder, rate):
     return stitch(groups, rate, total, folder / "stitched.wav", two_pass_switch.pad_samples(rate))
 
 
+@timed_run
 def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur):
     """Pass 1 and pass 2 for one tape; False when the tape is one scene (or no engine applies) and the single pass runs.
 

@@ -28,7 +28,17 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import resample_poly
 
-from modules.ear import audio_io, balance_metrics, hiss_floor, hiss_pause, hiss_programme, hiss_stationary, pause_metrics, source_profile
+from modules.ear import (
+    audio_io,
+    balance_metrics,
+    hiss_floor,
+    hiss_pause,
+    hiss_programme,
+    hiss_stationary,
+    judge_memo,
+    pause_metrics,
+    source_profile,
+)
 
 WINDOW_S, HOP_S = 15.0, 7.5
 TAIL_PERCENTILE = 10.0
@@ -108,10 +118,16 @@ def _mono(path):
 def _context(source, output, rate):
     """The hiss context the runner builds (`runner.hiss_context`): R0's programme band and brickwall, the anchor, the
     loud-frame levels. Without R0's band the anchor never validates and the hiss readings abstain."""
+    key = (judge_memo.digest(source), rate, hiss_floor.L_CRIT_DB)
+    profile, anchor, loud = judge_memo.source_side(key, lambda: _source_side(source, rate))
+    return hiss_floor.HissContext(anchor, profile.get("brickwall_hz"), hiss_floor.L_CRIT_DB - loud, loud, hiss_floor.loud_db(output))
+
+
+def _source_side(source, rate):
+    """`(profile, anchor, loud)`: the source's half of the hiss context."""
     profile = source_profile.capture_profile(source, rate)
     anchor = hiss_stationary.source_anchor(source, rate, profile.get("prog_bandwidth_hz"), profile.get("brickwall_hz"))
-    loud = hiss_floor.loud_db(source)
-    return hiss_floor.HissContext(anchor, profile.get("brickwall_hz"), hiss_floor.L_CRIT_DB - loud, loud, hiss_floor.loud_db(output))
+    return profile, anchor, hiss_floor.loud_db(source)
 
 
 def _window_readings(src, out, rate, context):
@@ -217,6 +233,12 @@ def judge(source_wav, output_wav):
     source, rate = _mono(source_wav)
     output, out_rate = _mono(output_wav)
     output = _to_rate(output, out_rate, rate)
+    key = (judge_memo.digest(source, output), rate, hiss_floor.L_CRIT_DB)
+    return judge_memo.verdict(key, lambda: _judged(source, output, rate))
+
+
+def _judged(source, output, rate):
+    """`judge` on the read signals (the source at `rate`, the output resampled to it)."""
     # The 15 s is read on the untrimmed pair, as v1.5.0 read it: `pair_alignment.guarded` trims MAX_LAG samples off
     # the aligned pair, and a group just over 15 s must stay judged.
     if min(len(source), len(output)) < int(WINDOW_S * rate):

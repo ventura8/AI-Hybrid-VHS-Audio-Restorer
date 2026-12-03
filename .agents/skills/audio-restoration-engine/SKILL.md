@@ -1394,6 +1394,10 @@ audio alignment, or FFmpeg multiplexing.
    (`judge.MOVE_GUARDS`) worse than the incumbent, and wins outside the ties
    (`judge.prefer_over`). An all-incumbent tape muxes the incumbent
    unstitched.
+   Every step logs its elapsed time and the run its totals
+   (`modules/two_pass_timing.py`); the ear's source half and verdicts are
+   memoised per run on the samples they read (`modules/ear/judge_memo.py`),
+   so a gate's renders share one source reading, bit for bit.
 1. Short groups (`two_pass_cluster_gate`, off until the ear confirms it;
    on 15 s IA clips the candidates equalled the incumbent): a group under
    15 s of its own waits; the short groups of one noise cluster are then
