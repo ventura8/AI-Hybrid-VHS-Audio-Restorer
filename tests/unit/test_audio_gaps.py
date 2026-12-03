@@ -163,6 +163,11 @@ def test_default_audio_stream_follows_ffmpeg_automatic_pick():
         (["1,2,0", "2,2,0"], 1),
         (["3,2,1", "4,2,1"], 3),
         (["garbage"], None),
+        # A channel count ffprobe cannot read counts 0, as in map_auto_audio, rather than dropping the stream.
+        (["1,N/A,0"], 1),
+        (["1,N/A,0", "2,1,0"], 2),
+        (["1,N/A,1", "2,6,0"], 1),
+        (["N/A,2,0", "2,1,0"], 2),
     ]
     for rows, expected in cases:
         done = subprocess.CompletedProcess([], 0, stdout="\n".join(rows).encode(), stderr=b"")
@@ -212,10 +217,71 @@ def test_ear_decodes_a_gapped_source_on_its_timeline(tmp_path):
 
 
 def test_ear_cache_key_names_the_version_and_the_fill():
-    """The cache name carries the version and which fill ran."""
-    assert audio_io._fill_tag([]) == f"v{audio_io.EXTRACT_CACHE_VERSION}nofill"
-    assert audio_io._fill_tag(["-af", audio_gaps.GAP_FILL_FILTER]) == f"v{audio_io.EXTRACT_CACHE_VERSION}fill"
-    assert audio_io._fill_tag(["-af", audio_gaps.HARD_ONLY_FILTER]).endswith("hardfill")
+    """The cache name carries the version, which fill ran and the fill parameters' hash."""
+    params = audio_gaps.params_tag()
+    assert audio_io._fill_tag([]) == f"v{audio_io.EXTRACT_CACHE_VERSION}nofill{params}"
+    assert audio_io._fill_tag(["-af", audio_gaps.GAP_FILL_FILTER]) == f"v{audio_io.EXTRACT_CACHE_VERSION}fill{params}"
+    assert audio_io._fill_tag(["-af", audio_gaps.HARD_ONLY_FILTER]).endswith(f"hardfill{params}")
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [("GAP_MIN_S", 0.2), ("HARD_ONLY_MIN_COMP_S", 2.0), ("GAP_FILL_FILTER", "aresample=async=1"), ("HARD_ONLY_FILTER", "x")],
+)
+def test_any_fill_parameter_change_renames_the_cache(name, value):
+    """Every gap-fill parameter is in the cache tag, so changing one never reuses an older WAV."""
+    before = audio_io._fill_tag([])
+    with patch.object(audio_gaps, name, value):
+        assert audio_io._fill_tag([]) != before
+    assert audio_io._fill_tag([]) == before
+
+
+def test_a_cache_hit_runs_no_probe(tmp_path):
+    """The probe's verdict is memoised on the source's path, size and mtime: the second call runs no ffprobe."""
+    source = tmp_path / "src.mkv"
+    source.write_bytes(b"not media")
+    cache = tmp_path / "cache"
+    with (
+        patch.object(audio_gaps, "has_gaps", return_value=True) as probe,
+        patch.object(audio_io.subprocess, "run", side_effect=lambda cmd, **_kw: Path(cmd[-1]).write_bytes(b"RIFF")),
+    ):
+        first = audio_io.extract_wav(source, cache)
+        second = audio_io.extract_wav(source, cache)
+    assert first == second and first.name.endswith(f"fill{audio_gaps.params_tag()}.wav")
+    assert probe.call_count == 1
+    assert probe.call_args.kwargs == {"stream": "a:0"}
+
+
+def _fill_after_bad_memo(memo, bad, source, cache):
+    """The gap fill read after `memo` was overwritten with `bad` (which must make it probe again)."""
+    memo.write_text(bad, encoding="utf-8")
+    return audio_io._cached_gap_fill(source, "k1", cache)
+
+
+def test_a_changed_source_probes_again(tmp_path):
+    """A new size or mtime is a new key, so the probe runs again."""
+    source = tmp_path / "src.mkv"
+    source.write_bytes(b"not media")
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    with patch.object(audio_gaps, "has_gaps", return_value=False) as probe:
+        assert audio_io._cached_gap_fill(source, "k1", cache) == []
+        assert audio_io._cached_gap_fill(source, "k2", cache) == []
+    assert probe.call_count == 2
+
+
+def test_a_bad_memo_probes_again(tmp_path):
+    """An unreadable or mistyped memo is probed again rather than trusted."""
+    source = tmp_path / "src.mkv"
+    source.write_bytes(b"not media")
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    with patch.object(audio_gaps, "has_gaps", return_value=False) as probe:
+        memo = cache / f"k1_{audio_gaps.params_tag()}.gapprobe.json"
+        fills = [_fill_after_bad_memo(memo, bad, source, cache) for bad in ("not json", '{"gapped": "yes"}', "[1]")]
+    assert fills == [[], [], []]
+    assert probe.call_count == 3
+    assert audio_io._read_memo(cache / "missing.json") is None
 
 
 def test_ear_cache_writes_atomically(tmp_path):
@@ -228,10 +294,10 @@ def test_ear_cache_writes_atomically(tmp_path):
         raise subprocess.CalledProcessError(1, cmd)
 
     with (
-        patch.object(audio_gaps, "gap_filter_args", return_value=[]) as probe,
+        patch.object(audio_gaps, "has_gaps", return_value=False) as probe,
         patch.object(audio_io.subprocess, "run", side_effect=half_write),
         pytest.raises(subprocess.CalledProcessError),
     ):
         audio_io.extract_wav(source, tmp_path / "cache")
     assert probe.call_args.kwargs == {"stream": "a:0"}
-    assert not list((tmp_path / "cache").iterdir())
+    assert not list((tmp_path / "cache").glob("*.wav"))

@@ -2994,6 +2994,17 @@ the plain command on the nine Tata excerpts of
 `experiments/tune_v150_confirm/excerpts` and eight
 `experiments/ia_corpus_holdout` clips, stereo and mono alike.
 
+The probe as merged in 414f1d64 (the automatic stream pick, packets without
+a duration kept, runs split at pts resets) was checked against the probe
+before it on every source the ear confirms on (2026-12-03, `ffprobe` only):
+the 299 inputs of the v1.5.0 night set (the 18 local tapes, the Tata tapes
+among them, and the IA hunt clips) and their 299 light copies, the 52
+held-out clips (`v151_holdout`) and their light copies, the 1,395 files of
+`artifacts/realistic-v2`, the 376 of `artifacts/realistic-v2-joined` and
+the one media file under `experiments/ia_corpus`. No source changed its
+fill decision; gutsy-subs (held out) is the only one filled under either
+probe. The default output is unchanged on every confirmation set.
+
 The probe reads the packets in stream order and splits them where the pts
 steps back past the previous packet's start (a timestamp reset), so a reset
 is never read as one gap spanning both runs. A packet without a pts is
@@ -3007,10 +3018,23 @@ ear's own decode of a non-WAV file (`modules/ear/audio_io.extract_wav`)
 takes the same gated filter, so its readings compare like with like: on the
 17 sources above it is sample-identical to its plain decode, and
 gutsy-subs decodes to 150.998 s where it read 135.957 s. Its cache name
-carries a version and which fill ran (`_v2nofill`, `_v2fill`,
-`_v2hardfill`), so a decode from before the fill, or under the other
-setting, is never reused, and ffmpeg writes a partial beside the cache that
-is published only when it succeeds, so a killed run leaves no truncated WAV.
+carries a version, which fill ran and a hash of every fill parameter
+(`GAP_MIN_S`, `HARD_ONLY_MIN_COMP_S` and both filter strings), as in
+`_v2nofill<hash>`, `_v2fill<hash>` or `_v2hardfill<hash>`, so a decode from
+before the fill, under the other setting or under changed parameters is
+never reused, and ffmpeg writes a partial beside the cache that is
+published only when it succeeds, so a killed run leaves no truncated WAV.
+The probe's verdict is memoised beside it
+(`<key>_<hash>.gapprobe.json`, keyed like the WAV on the source's path,
+size and mtime), so a cache hit runs no `ffprobe` and gets the same name.
+
+The automatic pick scores a stream as ffmpeg's `map_auto_audio` does: its
+channel count (0 where ffprobe reads N/A, never dropped), plus 5,000,000 for
+a default-flagged stream, the first stream on a tie. One term is not
+modelled: ffmpeg also adds 100,000,000 to a stream that delivered packets
+while it probed the input, which ffprobe does not print, so a file whose
+higher-scoring audio stream is silent through the probe window may be
+probed on another stream than ffmpeg decodes.
 
 Re-rendered in `auto` with the fix, gutsy-subs' restored track runs
 150.998 s, the source's audio length to the sample at 8 kHz, and
