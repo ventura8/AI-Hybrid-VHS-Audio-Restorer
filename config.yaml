@@ -1241,6 +1241,9 @@ two_pass_crossfade_s: 1.0
 # renders are joined exactly as linear joins them, uncorrelated ones with the
 # equal-power fade. Off until the AI ear confirms it.
 two_pass_seam_fade: linear
+# Internal: set per preset child to the whole tape's prints folder
+# (modules/tape_context.py); never set it by hand.
+# tape_context_dir: ""
 two_pass_ear_pick_min_s: 45.0
 # A group under the ear's 15 s window is judged together with the other short
 # groups of its noise cluster (the joined spans of every candidate against the

@@ -442,6 +442,7 @@ to their scenes and joined with a raised-cosine
 crossfade (`two_pass_crossfade_s`, 1 s) inside the padding. The joined track
 is then synced and muxed once.
 
+`two_pass_seam_fade` (`linear`; `adaptive` off until the ear confirms it).
 The crossfade's weights sum to one (`two_pass_seam_fade: linear`, the
 default): right for correlated renders, but two renders whose residual hiss is
 uncorrelated (another engine, another preset) dip that hiss up to 3 dB in the
@@ -1107,7 +1108,8 @@ on a bare section, with the whole tape's prints: the reference suppressor's
 quantile and pause prints, cathar's noise print (the incumbent's own when it
 ran cathar) and the separator's input gain, learned once on the incumbent's
 pre-conditioned tape (`modules/tape_context.py`). The child reads them through
-`tape_context_dir` in its overlay, a folder named by its content, so the stage
+`tape_context_dir` (internal: set per preset child, never by the user) in
+its overlay, a folder named by its content, so the stage
 cache never replays a neural output made under another gain. Each build
 learns into a staging folder of its own and renames it to that name in one
 step. Should learning the prints fail, the choice is left out with a WARNING,
@@ -1396,8 +1398,11 @@ longer does not.
 
 ### Two-pass v2 status
 
-Every two-pass v2 key is off by default, so every output keeps v1.5.0's
-bytes. The ear's confirmation campaign
+Every v1.5.1 key that can change the output is off by default (or, for
+`two_pass_engine_candidate`, at v1.5.0's `true`), so every output keeps
+v1.5.0's bytes; `separator_cache_enable` and `two_pass_concurrent_cathar` are
+on and speed-only (the same samples, see "Model cache" and "Concurrent cathar
+renders"). The ear's confirmation campaign
 (`scripts/confirm_two_pass_presets.py --feature KEY[=VALUE]`) stands at:
 
 | Key | Ear verdict |
@@ -1418,6 +1423,17 @@ bytes. The ear's confirmation campaign
 | `two_pass_model_switch` | PENDING |
 | `two_pass_model_candidates` | PENDING |
 | `two_pass_gate_whole_file_check` | PENDING |
+| `two_pass_control_table` | deferred: not filled yet |
+| `neural_model_switch` | PENDING |
+| `dfn_atten_lim_db` | PENDING (24) |
+| `two_pass_search` | PENDING |
+| `two_pass_candidates`, `_presets` | PENDING: none renders |
+| `two_pass_cluster_gate` | PENDING |
+| `two_pass_judge_own_span` | PENDING |
+| `two_pass_engine_candidate` | PENDING: false is the off experiment |
+| `two_pass_seam_fade` | PENDING: `adaptive` |
+| `cathar_declip_chunked` | PENDING: proof past 28 min (65 min queued) |
+| `audio_gap_fill_hard_only` | PENDING |
 
 Defect repair (set 01, 2026-12-03) trips under the strict screen rule (any
 guard worse than its `max_move`, group wins counted beyond the no-switch
