@@ -404,14 +404,16 @@ def step_local(ctx, out, presets, args):
             return report if report.exists() else ctx.log(f"score: {name} missing (S {base is not None}, P {new is not None})")
         return validate(ctx, ctx.night / "src" / f"{name}.mkv", base, new, report, ctx.work / "cache_local")
 
-    if write_verdict(ctx, [r for r in pool(score, names) if r], len(names), out / "local_verdict.json") is not None:
-        confirm_trips(ctx, scores, out / "local_confirm_trips.txt")
+    trips = out / "local_confirm_trips.txt"
+    if write_verdict(ctx, [r for r in pool(score, names) if r], len(names), out / "local_verdict.json", stale=(trips,)) is not None:
+        confirm_trips(ctx, scores, trips)
 
 
-def write_verdict(ctx, reports, expected, path):
+def write_verdict(ctx, reports, expected, path, stale=()):
     """The strict tata_v4 tally of `reports` (of `expected` inputs) written to `path`; returns its summary, or None when
-    0 of `expected` were scored (nothing written: the step stays incomplete for the resume)."""
-    if nothing_scored(path, expected, len(reports), ctx.log):
+    0 of `expected` were scored (nothing written, `path` and `stale` removed: the step stays incomplete for the
+    resume)."""
+    if nothing_scored(path, expected, len(reports), ctx.log, stale=stale):
         return None
     grid = yaml.safe_load((ctx.candidate / GRID_REL).read_text(encoding="utf-8"))
     rows = {r.stem: {**dict(zip(("trips", "hiss"), strict_trips(r, grid))), "unread": unread_both(r, grid)} for r in reports}
@@ -621,8 +623,9 @@ def step_ia(ctx, out, tag, presets, args):
 
     done = [r for r in pool(score, multi) if r]
     ctx.log(f"ia: scored {len(done)} of {len(multi)} multi-scene clips ({len(single)} one-scene clips identical, 0 trips)")
-    if write_summary(out / "ia_summary.json", len(multi), len(done)):
-        confirm_trips(ctx, reports, out / "ia_confirm_trips.txt")
+    trips = out / "ia_confirm_trips.txt"
+    if write_summary(out / "ia_summary.json", len(multi), len(done), stale=(trips,)):
+        confirm_trips(ctx, reports, trips)
 
 
 def _score_fixture(side, row, target, tmp, score_pair):
@@ -639,20 +642,23 @@ def _score_fixture(side, row, target, tmp, score_pair):
     return scores
 
 
+def _rv2_scores(side, targets, score_pair):
+    """`{fixture: _score_fixture(...)}` for each of `targets` (`{fixture: (target, row)}`)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        return {fx: _score_fixture(side, row, target, Path(tmp), score_pair) for fx, (target, row) in targets.items()}
+
+
 def step_rv2(ctx, out, tag, presets, args):
     kind = rv2_kind(ctx)
     multi, single, side = prepare_set(ctx, kind, tag, presets, out, args.max_clips, args.only)
     sys.path.insert(0, str(ctx.candidate))
     from scripts.score_reference import score_pair
 
-    targets = fixture_targets(rv2_targets(ctx), multi)
-    scores = {}
-    with tempfile.TemporaryDirectory() as tmp:
-        for fx, (target, row) in targets.items():
-            scores[fx] = _score_fixture(side, row, target, Path(tmp), score_pair)
-    (out / f"{kind}_reference.json").write_text(json.dumps(scores, indent=1, default=str), encoding="utf-8")
+    scores = _rv2_scores(side, fixture_targets(rv2_targets(ctx), multi), score_pair)
     scored = sum(1 for pair in scores.values() if pair.get("S") and pair.get("P"))
-    write_summary(out / f"{kind}_summary.json", len(multi), scored)
+    reference = out / f"{kind}_reference.json"
+    if write_summary(out / f"{kind}_summary.json", len(multi), scored, stale=(reference,)):
+        reference.write_text(json.dumps(scores, indent=1, default=str), encoding="utf-8")
     ctx.log(rv2_summary(scores, len(single)))
 
 

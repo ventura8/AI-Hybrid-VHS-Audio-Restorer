@@ -3944,6 +3944,21 @@ so is restored alone once more after the commit frees. The free-memory start
 gate above already requires both the physical RAM and the commit headroom to
 hold the file's need plus 1 GB, and says so in `fits`.
 
+The review of 2026-12-03 tightened the retry, all output-neutral. A thread
+or batch-size halving (`attempt_cpu_run_with_retry`, `attempt_run_with_retry`)
+raises a start failure at once instead of starting another cycle of retries.
+The start failure is noted only where a file fails (`memory_guard._must_fail`),
+reset per file, so exit 75 marks only a run whose failed files were lost to it.
+Popen's own WinError 1455 (the paging file too small) counts as a start
+failure; only an exception's `__cause__` is followed, never its `__context__`.
+Every wait sleeps in 1 s steps and ends once the run stops (no new process,
+a stopped owner, the batch parent gone); a commit wait that times out logs a
+WARNING. In the preset confirmation a step that scored 0 of its inputs also
+removes its `*_confirm_trips.txt`, `heldout_summary.json` or
+`{kind}_reference.json`, so it reads incomplete. A partial count is no resume
+trigger: a missing score does not say whether its render could not start or
+failed for its input, so the summary records the gap and the report shows it.
+
 The figures were measured on 2026-11-29 on a folder of 18 `auto` tapes with
 `batch_jobs: 8` on a 16-core machine with 61.6 GB of RAM and an RTX 5090.
 Seven jobs sampled every 15 s held 3.7 GB of GPU memory each and committed

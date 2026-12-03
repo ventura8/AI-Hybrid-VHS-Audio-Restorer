@@ -8,7 +8,7 @@ import pytest
 
 import restore_audio_hybrid as app
 from modules import batch_free_memory as bfm
-from modules import memory_guard, process_start, utils
+from modules import batch_parent, memory_guard, process_start, utils
 from scripts import confirm_presets_holdout as holdout
 from scripts import confirm_presets_plumbing as plumbing
 from scripts import confirm_presets_resume as resume
@@ -20,7 +20,9 @@ UNSIGNED, SIGNED = 3221225794, -1073741502
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
     monkeypatch.setattr(process_start, "_seen", [])
+    monkeypatch.setattr(process_start, "_file", [])
     monkeypatch.setattr(process_start, "free_commit_gb", lambda: 100.0)
+    monkeypatch.delenv(batch_parent.PARENT_ENV, raising=False)
 
 
 def _codes(*codes):
@@ -56,14 +58,15 @@ def test_a_start_failure_is_retried_after_the_backoff():
     start, calls = _codes(UNSIGNED, SIGNED, 0)
     sleeps, logs = [], []
     assert process_start.retrying(start, "ffmpeg", log=logs.append, sleep=sleeps.append) == 0
-    assert len(calls) == 3 and sleeps == [process_start.BACKOFF_S] * 2 and len(logs) == 2
+    assert len(calls) == 3 and sum(sleeps) == process_start.BACKOFF_S * 2 and len(logs) == 2
+    assert max(sleeps) <= process_start.STEP_S
     assert not process_start.seen()
 
 
-def test_retries_are_bounded_and_the_failure_is_noted():
+def test_retries_are_bounded_and_only_a_failed_file_is_noted():
     start, calls = _codes(*[UNSIGNED] * 10)
     assert process_start.retrying(start, "ffmpeg", log=lambda text: None, sleep=lambda s: None) == UNSIGNED
-    assert len(calls) == process_start.RETRIES + 1 and process_start.seen()
+    assert len(calls) == process_start.RETRIES + 1 and not process_start.seen() and not process_start._file
 
 
 def test_an_ordinary_failure_is_not_retried():
@@ -78,7 +81,7 @@ def test_a_raised_start_failure_is_retried_then_raised():
 
     with pytest.raises(subprocess.CalledProcessError):
         process_start.retrying(start, "ffmpeg", log=lambda text: None, sleep=lambda s: None)
-    assert process_start.seen()
+    assert not process_start.seen()
 
 
 def test_a_raised_ordinary_failure_is_raised_at_once():
@@ -93,7 +96,7 @@ def test_a_raised_ordinary_failure_is_raised_at_once():
 def test_wait_for_commit_polls_until_the_commit_frees():
     readings, sleeps = iter([1.0, 2.0, 50.0]), []
     assert process_start.wait_for_commit(10.0, sleep=sleeps.append, read=lambda: next(readings))
-    assert sleeps == [process_start.POLL_S] * 2
+    assert sum(sleeps) == process_start.POLL_S * 2 and max(sleeps) <= process_start.STEP_S
 
 
 def test_wait_for_commit_is_bounded():
@@ -122,7 +125,9 @@ def test_a_start_failure_is_never_skipped_as_a_stage(monkeypatch):
     monkeypatch.delenv(memory_guard.BATCH_CHILD_ENV, raising=False)
     with pytest.raises(subprocess.CalledProcessError):
         memory_guard.reraise_unrecoverable(subprocess.CalledProcessError(UNSIGNED, ["ffmpeg"]))
-    assert process_start.seen()
+    assert process_start._file and not process_start.seen()
+    process_start.end_file(False)
+    assert process_start.seen() and not process_start._file
     memory_guard.reraise_unrecoverable(subprocess.CalledProcessError(1, ["ffmpeg"]))
 
 
@@ -143,7 +148,7 @@ def test_run_command_with_progress_retries_a_start_failure(monkeypatch):
 def test_the_app_exits_resource_when_a_command_never_started():
     assert app._exit_status([]) == app.EXIT_OK
     assert app._exit_status(["a"]) == app.EXIT_TASKS_FAILED
-    process_start.note()
+    process_start.note_failed_file()
     assert app._exit_status(["a"]) == process_start.EXIT_RESOURCE
 
 

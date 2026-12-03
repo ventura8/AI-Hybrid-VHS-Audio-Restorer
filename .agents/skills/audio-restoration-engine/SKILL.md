@@ -1422,7 +1422,10 @@ audio alignment, or FFmpeg multiplexing.
   children are retried 3 times 60 s apart after waiting for 4 GB of free
   commit; past that the stage is never skipped, the app exits 75
   (`EXIT_RESOURCE`) and a file whose solo retry exits so is run alone once
-  more. The free-memory gate checks RAM and commit separately (`fits`).
+  more. Only a failed file lost to it counts for exit 75 (noted in
+  `memory_guard._must_fail`, reset per file); thread halving raises it at
+  once; WinError 1455 from Popen counts; waits stop with the run (2026-12-03).
+  The free-memory gate checks RAM and commit separately (`fits`).
   A batch child watches its parent
   (`modules/batch_parent.py`, PID plus a clock-stable start) and exits 3 once it
   is gone. Measured on a 3 h tape (2026-11-29): 20.7 GB of host commit at most,

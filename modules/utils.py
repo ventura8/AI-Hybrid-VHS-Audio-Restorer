@@ -843,7 +843,8 @@ def _clear_cuda_retry_state():
 
 def attempt_run_with_retry(command_builder_func, initial_batch_size, description=DEFAULT_PROGRESS_DESCRIPTION, total_duration=None):
     """
-    Retries a command with reduced GPU batch sizes on OOM.
+    Retries a command with reduced GPU batch sizes on OOM; a start failure that outlasted
+    `process_start.retrying` is raised at once.
     command_builder_func: Accepts 'batch_size' (int), returns [cmd, args...].
     """
     current_batch_size = initial_batch_size
@@ -856,7 +857,7 @@ def attempt_run_with_retry(command_builder_func, initial_batch_size, description
             return True  # Success
 
         except subprocess.CalledProcessError as e:
-            if current_batch_size > 1:
+            if current_batch_size > 1 and not process_start.is_start_failure(e):
                 log_msg("    [Warning] GPU failed. Retrying with reduced batch...", is_error=True)
                 _clear_cuda_retry_state()
                 current_batch_size = max(1, current_batch_size // 2)
@@ -879,8 +880,9 @@ def _replace_with_valid_audio(temp_path, final_path):
 
 
 def _retry_with_fewer_threads(error, threads):
-    """Whether a failed CPU run is worth another try on fewer threads; a deterministic failure (ffmpeg_failures) is not."""
-    if threads <= 1:
+    """Whether a failed CPU run is worth another try on fewer threads; a deterministic failure (ffmpeg_failures) is not,
+    nor a start failure that already outlasted `process_start.retrying` (fewer threads would only wait it out again)."""
+    if threads <= 1 or process_start.is_start_failure(error):
         return False
     if is_deterministic_failure(error):
         log_msg("    [Error] The command failed for a reason fewer threads cannot change; not retrying.", is_error=True)
