@@ -87,16 +87,18 @@ DEFAULT_SEVERITY = 0.5
 # reads it on 0-1 from `(low, high, logarithmic)`, `low` the detector's own threshold, so the weakest event it can map
 # repairs at severity 0 and only a clearly heavier one reaches 1 (before 2026-12-03 every raw reading clamped to 1):
 # - click: AR prediction error over its local sigma, detected from `CLICK_THRESHOLD` (10, the K of the abs(d) > K
-#   sigma rule, VERIFIED.md); one decade over it (100 sigma, 20 dB) is 1;
-# - crackle: impulses per second, mapped from `CRACKLE_MIN_PER_S` (2, pass 1's crackle rate); a decade over it, 20
-#   a second, is 1;
+#   sigma rule, VERIFIED.md); 30 sigma is 1 (2026-12-03: on 41 IA clips and the four Tata tapes the click
+#   severities ran p95 22.9 sigma, max 71, so the former 100 sigma top left the upper 60% of the log scale unused);
+# - crackle: impulses per second, mapped from `CRACKLE_MIN_PER_S` (2, pass 1's crackle rate); 12 a second is 1
+#   (the same maps held crackle spans at 2-14 a second, so the former 20 a second never reached 1);
 # - clip: the overshoot in dB past the ceiling, from `CLIP_MIN_DEPTH_DB` (0.05); 6 dB, a waveform cut to half its
 #   height, is 1;
 # - dropout: the quiet level over the hole in dB, from `DROPOUT_DEPTH_DB` (20); 60 dB, a hole at the -90 dBFS mute
-#   floor under a -30 dBFS hiss, is 1.
+#   floor under a -30 dBFS hiss, is 1 (kept: the same maps read dropouts bimodal, real mutes saturating);
+# clip keeps its scale: too few clip events on those maps to judge it.
 SEVERITY_SCALES = {
-    "click": (defect_impulses.CLICK_THRESHOLD, 10.0 * defect_impulses.CLICK_THRESHOLD, True),
-    "crackle": (defect_impulses.CRACKLE_MIN_PER_S, 10.0 * defect_impulses.CRACKLE_MIN_PER_S, True),
+    "click": (defect_impulses.CLICK_THRESHOLD, 3.0 * defect_impulses.CLICK_THRESHOLD, True),
+    "crackle": (defect_impulses.CRACKLE_MIN_PER_S, 6.0 * defect_impulses.CRACKLE_MIN_PER_S, True),
     "clip": (defect_levels.CLIP_MIN_DEPTH_DB, 6.0, False),
     "dropout": (defect_levels.DROPOUT_DEPTH_DB, 60.0, False),
 }
