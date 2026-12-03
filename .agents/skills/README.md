@@ -131,7 +131,9 @@ the Antigravity agent system.
     the local tapes, the IA hunt set and realistic-v2, rendering candidates
     only for inputs pass 1 reads as 2+ scenes; its pure parts live in
     `scripts/confirm_presets_tally.py` and its process plumbing in
-    `scripts/confirm_presets_plumbing.py`; `--rv2-root` runs its rv2 step
+    `scripts/confirm_presets_plumbing.py` (a command that exits 0xC0000142
+    is retried) and its resume of a render short of commit in
+    `scripts/confirm_presets_resume.py`; `--rv2-root` runs its rv2 step
     on a joined set;
   - `scripts/make_realistic_joined_v2.py`
     (`python -m scripts.make_realistic_joined_v2 --drop-one-scene`):

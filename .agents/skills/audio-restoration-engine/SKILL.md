@@ -1415,7 +1415,15 @@ audio alignment, or FFmpeg multiplexing.
   (`modules/memory_guard.py`, `reraise_unrecoverable` in every stage's except
   block): fixed `batch_jobs: 8` on 61.6 GB failed six of 18 tapes and silently
   degraded one. Any new stage that skips on failure calls
-  `reraise_unrecoverable(exc)` first. A batch child watches its parent
+  `reraise_unrecoverable(exc)` first. A command that exits 0xC0000142
+  (3221225794 / -1073741502: Windows could not start it, commit exhausted;
+  twice on 2026-12-02, "44 of 52 files failed" a minute before a rerun
+  passed) is transient (`modules/process_start.py`): ffmpeg runs and batch
+  children are retried 3 times 60 s apart after waiting for 4 GB of free
+  commit; past that the stage is never skipped, the app exits 75
+  (`EXIT_RESOURCE`) and a file whose solo retry exits so is run alone once
+  more. The free-memory gate checks RAM and commit separately (`fits`).
+  A batch child watches its parent
   (`modules/batch_parent.py`, PID plus a clock-stable start) and exits 3 once it
   is gone. Measured on a 3 h tape (2026-11-29): 20.7 GB of host commit at most,
   under the model's 32.9 GB. An allocation failure in a dependency probe or a

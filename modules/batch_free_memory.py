@@ -100,7 +100,12 @@ def fits(need_gb, reserved_gb=0.0):
     """Whether `need_gb` plus the margin fits both in the physical RAM available and in the commit headroom now,
     less `reserved_gb` held for files admitted but not yet allocated."""
     free = free_gb()
-    return free is None or min(free) - reserved_gb >= need_gb + MARGIN_GB
+    if free is None:
+        return True
+    physical, commit = free
+    # Both, never RAM alone: on 2026-12-02 the commit limit (RAM plus a fixed 64 GB pagefile) ran out first, and
+    # every process then started failed in its DLL initialisation (0xC0000142, `process_start`).
+    return physical - reserved_gb >= need_gb + MARGIN_GB and commit - reserved_gb >= need_gb + MARGIN_GB
 
 
 def _sleep(seconds):

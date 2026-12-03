@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from modules import batch_free_memory, batch_jobs, batch_parent, run_status, separator_cache
+from modules import batch_free_memory, batch_jobs, batch_parent, process_start, run_status, separator_cache
 from modules.config import APP_DIR, BATCH_JOBS, EAR_LISTENER, PROCESS_MODE, TWO_PASS_ENABLE
 from modules.memory_guard import BATCH_CHILD_ENV
 from modules.processing import get_video_duration_sec, process_hybrid_audio
@@ -163,7 +163,15 @@ def _run_restoration():
     print("   BATCH PROCESSING COMPLETE")
     print("=" * 60)
     _wait_for_console_user()
-    return EXIT_TASKS_FAILED if failed else EXIT_OK
+    return _exit_status(failed)
+
+
+def _exit_status(failed):
+    """EXIT_OK; EXIT_TASKS_FAILED when a file failed, or `process_start.EXIT_RESOURCE` when this run also lost a command
+    to the commit limit (0xC0000142), so a batch parent or a driver knows a later run can restore it."""
+    if not failed:
+        return EXIT_OK
+    return process_start.EXIT_RESOURCE if process_start.seen() else EXIT_TASKS_FAILED
 
 
 def _report_failures(failed, total):
@@ -334,7 +342,22 @@ def _retry_alone(failed, log_dir):
     """Restores each failed file once more, one at a time with the machine to itself; returns the names still failing."""
     if failed:
         print(f"[System] {len(failed)} files still failing; restoring each again on its own.")
-    return [path.name for path in failed if _restore_in_child(path, log_dir, alone=True) != 0]
+    return [path.name for path in failed if _alone_until_started(path, log_dir) != 0]
+
+
+def _alone_until_started(path, log_dir):
+    """One file restored alone; when it failed for want of commit (`process_start.is_transient_exit`) it is restored
+    alone once more after the commit frees, and a failure that still stands is noted, so the batch exits
+    `process_start.EXIT_RESOURCE`."""
+    code = _restore_in_child(path, log_dir, alone=True)
+    if not process_start.is_transient_exit(code):
+        return code
+    print(f"[System] {one_line(path.name)}: short of commit (exit {code}); waiting, then restoring it alone once more.")
+    process_start.wait_for_commit()
+    code = _restore_in_child(path, log_dir, alone=True)
+    if process_start.is_transient_exit(code):
+        process_start.note()
+    return code
 
 
 def _child_env(video_path, log_dir, alone):
@@ -362,17 +385,23 @@ def _restore_in_child(video_path, log_dir, alone=False, retry=False):
     started = time.time()
     _say(f"[Batch] {'retry' if again else 'start'}  {name}")
     with open_private_log(log_path, truncate=True) as log:
-        completed = subprocess.run(
-            [sys.executable, str(Path(__file__).resolve()), str(video_path)],
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            env=_child_env(video_path, log_dir, alone),
-            check=False,
-        )
-    state = "done  " if completed.returncode == 0 else f"FAILED ({completed.returncode})"
+        code = process_start.retrying(lambda: _child_status(video_path, log_dir, alone, log), name, log=_say)
+    state = "done  " if code == 0 else f"FAILED ({code})"
     _say(f"[Batch] {state} {name} in {time.time() - started:.0f} s (log: {log_path})")
-    return completed.returncode
+    return code
+
+
+def _child_status(video_path, log_dir, alone, log):
+    """One start of the child interpreter restoring `video_path`; its exit status (0xC0000142 when Windows could not
+    start it for want of commit, which `process_start.retrying` waits out)."""
+    return subprocess.run(
+        [sys.executable, str(Path(__file__).resolve()), str(video_path)],
+        stdin=subprocess.DEVNULL,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        env=_child_env(video_path, log_dir, alone),
+        check=False,
+    ).returncode
 
 
 if __name__ == "__main__":

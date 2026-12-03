@@ -70,11 +70,13 @@ from scripts.confirm_presets_plumbing import (
     check_incumbent,
     main_worktree,
     mark_complete,
+    nothing_scored,
     pool,
     run,
     tool,
     write_summary,
 )
+from scripts.confirm_presets_resume import render_with_resume
 from scripts.confirm_presets_tally import (
     STEP_COMPLETE,
     fixture_targets,
@@ -265,7 +267,8 @@ def _stage_inputs(ctx, folder, names, src=None):
 
 
 def render_folder(ctx, folder, repo, config, names, src=None):
-    """Renders the light copies of `names` that lack an output in `folder`, as one batch of `repo`'s app."""
+    """Renders the light copies of `names` that lack an output in `folder`, as one batch of `repo`'s app; a batch short
+    of commit is resumed (`scripts/confirm_presets_resume.py`)."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / CONFIG_NAME).write_text(config, encoding="utf-8")
     todo = _stage_inputs(ctx, folder, names, src)
@@ -276,10 +279,13 @@ def render_folder(ctx, folder, repo, config, names, src=None):
     def count():
         return len(list(folder.glob(f"*{SUFFIX}.mkv")))
 
-    cmd = [ctx.python, repo / "restore_audio_hybrid.py", *[f"{n}.mkv" for n in todo]]
-    code = run(ctx, cmd, folder, folder / "run.log", progress=(folder.name, count, count() + len(todo)))
-    ctx.log(f"{folder.name}: exit {code}")
-    if code != 0:
+    def render(todo):
+        cmd = [ctx.python, repo / "restore_audio_hybrid.py", *[f"{n}.mkv" for n in todo]]
+        code = run(ctx, cmd, folder, folder / "run.log", progress=(folder.name, count, count() + len(todo)))
+        ctx.log(f"{folder.name}: exit {code}")
+        return code
+
+    if render_with_resume(ctx, folder.name, render, todo, lambda: _stage_inputs(ctx, folder, names, src)) != 0:
         ctx.render_failures.append(folder.name)
 
 
@@ -398,12 +404,15 @@ def step_local(ctx, out, presets, args):
             return report if report.exists() else ctx.log(f"score: {name} missing (S {base is not None}, P {new is not None})")
         return validate(ctx, ctx.night / "src" / f"{name}.mkv", base, new, report, ctx.work / "cache_local")
 
-    write_verdict(ctx, [r for r in pool(score, names) if r], len(names), out / "local_verdict.json")
-    confirm_trips(ctx, scores, out / "local_confirm_trips.txt")
+    if write_verdict(ctx, [r for r in pool(score, names) if r], len(names), out / "local_verdict.json") is not None:
+        confirm_trips(ctx, scores, out / "local_confirm_trips.txt")
 
 
 def write_verdict(ctx, reports, expected, path):
-    """The strict tata_v4 tally of `reports` (of `expected` inputs) written to `path`; returns its summary."""
+    """The strict tata_v4 tally of `reports` (of `expected` inputs) written to `path`; returns its summary, or None when
+    0 of `expected` were scored (nothing written: the step stays incomplete for the resume)."""
+    if nothing_scored(path, expected, len(reports), ctx.log):
+        return None
     grid = yaml.safe_load((ctx.candidate / GRID_REL).read_text(encoding="utf-8"))
     rows = {r.stem: {**dict(zip(("trips", "hiss"), strict_trips(r, grid))), "unread": unread_both(r, grid)} for r in reports}
     summary = local_summary(rows, expected)
@@ -612,8 +621,8 @@ def step_ia(ctx, out, tag, presets, args):
 
     done = [r for r in pool(score, multi) if r]
     ctx.log(f"ia: scored {len(done)} of {len(multi)} multi-scene clips ({len(single)} one-scene clips identical, 0 trips)")
-    write_summary(out / "ia_summary.json", len(multi), len(done))
-    confirm_trips(ctx, reports, out / "ia_confirm_trips.txt")
+    if write_summary(out / "ia_summary.json", len(multi), len(done)):
+        confirm_trips(ctx, reports, out / "ia_confirm_trips.txt")
 
 
 def _score_fixture(side, row, target, tmp, score_pair):
