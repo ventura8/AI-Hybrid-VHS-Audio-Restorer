@@ -71,7 +71,15 @@ def _well_formed(value):
     """Whether `value` is a version 1 or 2 map with an event list and a sample rate."""
     if not isinstance(value, dict) or value.get("version") not in MAP_VERSIONS:
         return False
-    return isinstance(value.get("events"), list) and int(value.get("sample_rate") or 0) > 0
+    return isinstance(value.get("events"), list) and _positive_rate(value.get("sample_rate"))
+
+
+def _positive_rate(value):
+    """Whether `value` reads as a positive sample rate (a non-numeric one does not)."""
+    try:
+        return int(value or 0) > 0
+    except (TypeError, ValueError):
+        return False
 
 
 def _channels(event, channel_count):
@@ -82,10 +90,12 @@ def _channels(event, channel_count):
     return tuple(range(channel_count))
 
 
-def _bounds(event, scale, length):
-    """The event's [start, end) in the file's samples, clipped to the file."""
-    start = int(round(float(event.get("start", 0)) * scale))
-    end = int(round(float(event.get("end", 0)) * scale))
+def _bounds(event, scale, length):  # scale: (the file's rate, the map's rate)
+    """The event's [start, end) in the file's samples, clipped to the file: the start floored and the end ceiled, as
+    `event_repair` scales them, so a rescaled span never loses its edge samples."""
+    (rate, map_rate), first, last = scale, float(event.get("start", 0)), float(event.get("end", 0))
+    start = int(np.floor(first * rate / map_rate))
+    end = int(np.ceil(last * rate / map_rate)) if last > first else start
     return max(0, start), min(length, end)
 
 
@@ -93,7 +103,7 @@ def spans(defect_map, kind, sample_rate, length, channel_count):
     """The map's events of `kind` as `Span`s in the file's samples, sorted, the empty ones left out."""
     if not defect_map:
         return []
-    scale = float(sample_rate) / float(defect_map["sample_rate"])
+    scale = (float(sample_rate), float(defect_map["sample_rate"]))
     events = [event for event in defect_map["events"] if _is_kind(event, kind)]
     return sorted(_non_empty(_span(event, scale, length, channel_count) for event in events), key=lambda span: (span.start, span.end))
 

@@ -86,3 +86,15 @@ def test_blocks_overlap_and_cover_the_span():
     """Neighbouring blocks overlap by the overlap and the last one ends at the span's end."""
     assert defect_span_apply.blocks(250, 100, 10) == [(0, 105), (95, 205), (195, 250)]
     assert defect_span_apply.blocks(202, 100, 10) == [(0, 105), (95, 202), (195, 202)]
+
+
+def test_bounds_floor_the_start_and_ceil_the_end():
+    """A rescaled event keeps its edge samples: 3 -> 3.3 floors to 3, 7 -> 7.7 ceils to 8."""
+    found = defect_span_apply.spans({"sample_rate": 10, "events": [{"type": "hum", "start": 3, "end": 7}]}, "hum", 11, 100, 1)
+    assert [(span.start, span.end) for span in found] == [(3, 8)]
+
+
+def test_a_non_numeric_rate_is_no_map():
+    """A map whose sample rate does not read as a number is not loaded (no exception)."""
+    assert defect_span_apply.load({"defect_map": {"version": 2, "events": [], "sample_rate": "fast"}}) is None
+    assert defect_span_apply.load({"defect_map": {"version": 2, "events": [], "sample_rate": [1]}}) is None
