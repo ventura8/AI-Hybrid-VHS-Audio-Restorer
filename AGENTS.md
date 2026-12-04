@@ -171,7 +171,8 @@ alignment:
   floor tripped (7 material, 18 strict, hiss worse on 12), cepstral
   smoothing tripped (0 material, 13 strict, all on
   `dsp.hiss_prog_kept_soft_db`: more hiss taken, the soft programme's highs
-  thinned on 13 of 18 clips): all three stay off;
+  thinned on 13 of 18 clips), OM-LSA gain tripped the same way (0
+  material, 13 strict, all on that soft-programme guard): all four stay off;
   wow correction is not screened (no Tata scene): off; the other v2 keys
   are PENDING. The
   control table ships all-zero (its tuning deferred).

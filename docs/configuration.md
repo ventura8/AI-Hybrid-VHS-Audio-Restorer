@@ -1415,7 +1415,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_hum_subtract` | PENDING |
 | `two_pass_wow_correct` | not screened (no Tata scene): off |
 | `suppress_cepstral_smoothing` | tripped (0 material, 13 strict): off |
-| `suppress_omlsa_gain` | PENDING |
+| `suppress_omlsa_gain` | tripped (0 material, 13 strict): off |
 | `suppress_masking_floor` | tripped (7 material, 18 strict): off |
 | `two_pass_tracked_print` | PENDING |
 | `two_pass_control_curves` | deferred: the table is all-zero |
@@ -1465,6 +1465,18 @@ to -13.37, 005 -4.51 to -5.52, Gaudeamus -13.32 to -14.63, SOTI -13.80 to
 moved better on 16 and worse on 2; its groups won 2 beyond the baseline
 (clip 007 groups 2 and 3, APL). Smoothing the a priori SNR in the cepstrum
 takes more hiss but thins the soft programme's highs on 13 of 18 clips, so
+per the ear it stays off.
+
+OM-LSA gain (set 06, 2026-12-04) tripped no material guard and 13 strict
+ones, all on the same soft-programme dulling guard, every one lower: 000
+-12.93 to -13.88 dB, Tele7abc -5.94 to -6.63, 002 -7.07 to -7.66, 003 -7.64
+to -8.12, 004 -10.89 to -11.45, 005 -4.51 to -4.93, Gaudeamus -13.32 to
+-14.40, SOTI -13.80 to -14.45, 009 -7.46 to -7.85, Vaccin -11.54 to -11.91,
+011 -17.56 to -19.62, 012 -14.16 to -15.98 and gaudeamus5 -16.48 to -18.21.
+The hiss readings moved better on 14 and worse on 2; its groups won 2
+beyond the baseline (clip 004 group 6 and clip 007 group 2, APL). Like
+cepstral smoothing it takes more hiss but thins the soft programme's highs
+on 13 of 18 clips: both suppressor upgrades trip the same dulling guard, so
 per the ear it stays off. The control curves are
 deferred: `two_pass_control_table` ships with
 every offset 0 and `scripts/tune_control_curves.py` has not filled it, so
