@@ -1932,12 +1932,16 @@ the gap readings drop tonal bins, and the NMR's bands start at 50 Hz with
 their first bin at 64.6 / 70.3 Hz, so a 50 Hz line falls in no band.
 `dsp.hum_line_margin_db` is a file entry per side: each side's loud frames
 at `hiss_floor.L_CRIT_DB`, 2 s Hann stretches every 1 s at 2 kHz, and per
-mains family (50 and 60 Hz) a fundamental f0' measured within +-5 % of h1
-(else h2), held in at least half the quiet stretches, and h1-h4 read at
-k * f0' (so a partial near h3 or h4 is not hum), the median over the
-quietest 30 % of stretches of its level over ISO 226:2003 at its own
-frequency; a stretch without a held line (lobe 3 dB over its +-6 Hz ring)
-reads the floor, so only a line steady across the quiet stretches counts.
+mains family (50 and 60 Hz) a fundamental f0' voted from every quiet
+stretch's held peak within +-5 % of h1 and of h2 halved (the most-voted
+cluster), and h1-h4 read at k * f0' (so a partial near h3 or h4 is not
+hum). The level is the median held level (lobe 3 dB over its +-6 Hz ring)
+over the quietest 30 % of stretches, weighted by the held share (full from
+0.5, ramped to none at 0.25), over ISO 226:2003 at its own frequency, floored
+at -30 dB. It is continuous since 2026-12-04: the old switch (held in half
+the stretches, else -110) moved a noise redraw 100+ dB. Tone-safe redraws
+still move 14 of 87 draws 20 dB or more, through the f0' vote on clips with
+five quiet stretches (`v151_v2_confirm/HUM_LINE_CONTINUOUS.md`, local).
 The file reads its most audible line; `dsp.hum_line_excess_db` is the
 one-sided max(0, .), and `listener.hum` (0 dB on the margin's output) is a
 soft gate, reported only. Masking is left out: at 50-240 Hz the spread

@@ -97,3 +97,33 @@ def test_harmonics_follow_the_measured_fundamental_and_skip_partials_off_it():
     assert lines[100.0][1] == pytest.approx(101.0, abs=0.5)
     assert lines[100.0][0] > 0.0
     assert lines[200.0][0] < 0.0 and lines[240.0][0] < 0.0
+
+
+def test_a_line_held_in_fewer_stretches_ramps_down_instead_of_dropping():
+    """Held in every stretch it reads its median; in a third, 10 log10 of the ramp's weight under it; in a fifth, none."""
+    power = np.full(10, 4.0)
+    held = np.ones(10)
+    assert hum_line.steady_power(power, held) == pytest.approx(4.0)
+    third = np.array([1.0] * 4 + [0.0] * 6)
+    assert hum_line.steady_power(power, third) == pytest.approx(4.0 * (0.4 - 0.25) / 0.25)
+    assert hum_line.steady_power(power, np.array([1.0] * 2 + [0.0] * 8)) == 0.0
+
+
+def test_the_weighted_median_follows_the_weights():
+    """A heavy weight pulls the median to its value."""
+    assert hum_line.weighted_median(np.array([1.0, 2.0, 3.0]), np.array([1.0, 1.0, 1.0])) == 2.0
+    assert hum_line.weighted_median(np.array([1.0, 2.0, 3.0]), np.array([0.1, 0.1, 5.0])) == 3.0
+
+
+def test_no_line_reads_the_floor_not_minus_110():
+    """A side with no line reads `MARGIN_FLOOR_DB` on every harmonic."""
+    lines = hum_line.side_lines(_programme(40), RATE)
+    assert min(margin for margin, _ in lines.values()) == hum_line.MARGIN_FLOOR_DB
+
+
+def test_f0_follows_the_most_voted_peak_and_falls_back_to_the_nominal():
+    """The fundamental is the peak most stretches hold; with no held peak, the nominal."""
+    spectra = hum_line.quiet_spectra(_programme(40, 49.0, -30.0), RATE)
+    assert hum_line.family_f0_hz(spectra, 50.0) == pytest.approx(49.0, abs=0.3)
+    flat = hum_line.Spectra(spectra.freqs, np.ones_like(spectra.power))
+    assert hum_line.family_f0_hz(flat, 50.0) == 50.0
