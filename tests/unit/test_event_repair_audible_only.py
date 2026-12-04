@@ -2,9 +2,8 @@
 
 import numpy as np
 
-from modules import cathar_repair_apl, cathar_spans
-from modules import config as cfg
-from modules import event_repair
+import modules.config as cfg
+from modules import cathar_repair_apl, cathar_spans, event_repair
 
 
 def _click(start, audible=None):
