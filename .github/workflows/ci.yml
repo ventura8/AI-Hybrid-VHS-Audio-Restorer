@@ -99,12 +99,12 @@ jobs:
       - name: Run Radon Gates and Reports
         shell: bash
         run: |
-          poetry run radon cc modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts/apply_patches.py -s > radon-report.txt
-          poetry run radon cc modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts/apply_patches.py -j -O radon-cc-report.json
-          poetry run radon mi modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts/apply_patches.py -s > radon-mi-report.txt
-          poetry run radon mi modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts/apply_patches.py -j -O radon-mi-report.json
-          poetry run radon raw modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts/apply_patches.py > radon-raw-report.txt
-          poetry run radon hal modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts/apply_patches.py > radon-hal-report.txt
+          poetry run radon cc modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts tests/tooling -s > radon-report.txt
+          poetry run radon cc modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts tests/tooling -j -O radon-cc-report.json
+          poetry run radon mi modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts tests/tooling -s > radon-mi-report.txt
+          poetry run radon mi modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts tests/tooling -j -O radon-mi-report.json
+          poetry run radon raw modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts tests/tooling > radon-raw-report.txt
+          poetry run radon hal modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts tests/tooling > radon-hal-report.txt
           {
             echo "## Radon Cyclomatic Complexity"
             echo

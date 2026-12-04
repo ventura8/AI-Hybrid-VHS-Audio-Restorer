@@ -114,23 +114,27 @@ def _resolve_file_path(filename, source_roots):
     return None
 
 
+def _complexity_for(filename, source_roots):
+    """The radon complexity attribute for one coverage class's file."""
+    target_file = _resolve_file_path(filename, source_roots)
+    return str(get_complexity(target_file)) if target_file else COMPLEXITY_UNAVAILABLE
+
+
+def _source_roots(root):
+    return [source_el.text.strip() for source_el in root.findall("./sources/source") if source_el.text]
+
+
+def _python_classes(root):
+    """`[(class element, filename)]` for every coverage class whose file is Python."""
+    named = [(cls, cls.get("filename")) for cls in root.findall(".//class")]
+    return [(cls, filename) for cls, filename in named if filename and filename.endswith(".py")]
+
+
 def update_complexity(root):
     """Update complexity for each class using radon."""
-    source_roots = []
-    for source_el in root.findall("./sources/source"):
-        if source_el.text:
-            source_roots.append(source_el.text.strip())
-
-    for cls in root.findall(".//class"):
-        filename = cls.get("filename")
-        if filename and filename.endswith(".py"):
-            target_file = _resolve_file_path(filename, source_roots)
-
-            if target_file:
-                cc = get_complexity(target_file)
-                cls.set("complexity", str(cc))
-            else:
-                cls.set("complexity", COMPLEXITY_UNAVAILABLE)
+    source_roots = _source_roots(root)
+    for cls, filename in _python_classes(root):
+        cls.set("complexity", _complexity_for(filename, source_roots))
 
 
 def _copy_package_metrics(new_pkg, cls):
@@ -144,12 +148,8 @@ def _copy_package_metrics(new_pkg, cls):
             new_pkg.set(attr, "0.0")
 
 
-def transform_coverage(xml_file):
-    xml_path = Path(xml_file)
-    if not xml_path.exists():
-        print(f"Error: {xml_file} not found")
-        sys.exit(1)
-
+def _parsed_packages(xml_path):
+    """`(tree, packages element)` after the complexity update and the badge; exits on a missing or unreadable report."""
     try:
         tree = ET.parse(xml_path)
         root = tree.getroot()
@@ -168,13 +168,27 @@ def transform_coverage(xml_file):
     except ET.ParseError as e:
         print(f"Error parsing XML: {e}")
         sys.exit(1)
+    return tree, packages_el
 
-    # Collect all classes from all existing packages
+
+def _all_classes(packages_el):
+    """Every class element of every existing package."""
     all_classes = []
     for pkg in packages_el.findall("package"):
         classes_el = pkg.find("classes")
         if classes_el is not None:
             all_classes.extend(classes_el.findall("class"))
+    return all_classes
+
+
+def transform_coverage(xml_file):
+    xml_path = Path(xml_file)
+    if not xml_path.exists():
+        print(f"Error: {xml_file} not found")
+        sys.exit(1)
+
+    tree, packages_el = _parsed_packages(xml_path)
+    all_classes = _all_classes(packages_el)
 
     # Clear existing packages
     packages_el.clear()
