@@ -143,10 +143,50 @@ def test_a_voted_f0_without_two_harmonics_falls_back_to_the_nominal_family():
     assert hum_line.family_f0_hz(spectra, 50.0) == 50.0
 
 
-def test_a_lone_line_without_a_second_harmonic_reads_no_hum():
-    """One steady line with no harmonic beside it (a programme partial near 50 Hz) confirms no family."""
-    lines = hum_line.side_lines(_programme(40) + _tone(40, 50.0, -30.0), RATE)
+def test_a_lone_line_off_the_mains_ratios_reads_no_hum():
+    """One steady 54 Hz line with no harmonic beside it (8 % off 50 Hz, at no PAL ratio) confirms no family."""
+    lines = hum_line.side_lines(_programme(40) + _tone(40, 54.0, -30.0), RATE)
     assert max(margin for margin, _ in lines.values()) == hum_line.MARGIN_FLOOR_DB
+
+
+def test_a_lone_steady_mains_line_reads_hum():
+    """One steady line alone confirms its family at a mains ratio: 50 Hz h1 (mtv), and 125 Hz, h2 of 62.5 Hz."""
+    margin, line_hz = hum_line.side_margin(hum_line.side_lines(_programme(40) + _tone(40, 50.0, -30.0), RATE))
+    assert margin > 0.0 and line_hz == pytest.approx(50.0, abs=0.5)
+    lines = hum_line.side_lines(_programme(40) + _tone(40, 125.0, -30.0), RATE)
+    assert lines[120.0][0] > 0.0 and lines[120.0][1] == pytest.approx(125.0, abs=0.5)
+
+
+def test_the_mains_ratios_hold_within_half_a_percent():
+    """50, 60 and their 25/24 and 24/25 speed-ups pass; 57.125 Hz (0.8 % off 57.6) and 54 Hz do not."""
+    for f0 in (50.0, 60.0, 62.5, 52.1, 57.6, 48.0, 62.7):
+        assert hum_line.mains_ratio(f0)
+    for f0 in (57.125, 54.0, 51.75):
+        assert not hum_line.mains_ratio(f0)
+
+
+def test_the_single_line_needs_half_the_stretches_and_no_level_slack():
+    """A line held in under half the stretches, or one whose level varies more than its ring's, confirms nothing."""
+    spectra = hum_line.quiet_spectra(_programme(40) + _tone(40, 50.0, -30.0), RATE)
+    assert hum_line.single_line(spectra, 50.0)
+    assert not hum_line.single_line(hum_line.Spectra(spectra.freqs, np.ones_like(spectra.power)), 50.0)
+    sparse = spectra.power.copy()
+    near = np.flatnonzero(np.abs(spectra.freqs - 50.0) <= 1.0)
+    third = len(sparse) // 3
+    sparse[third:, near] = 0.0
+    assert not hum_line.single_line(hum_line.Spectra(spectra.freqs, sparse), 50.0)
+    wobbly = spectra.power.copy()
+    wobbly[::2, near] *= 1e8
+    assert not hum_line.single_line(hum_line.Spectra(spectra.freqs, wobbly), 50.0)
+
+
+def test_the_coarse_slack_widens_only_on_coarse_high_harmonics():
+    """Under ten quiet stretches h3/h4 (from 140 Hz) take `COARSE_LEVEL_SLACK_DB`; h1/h2, or a long side, the base."""
+    coarse = hum_line.Spectra(np.zeros(3), np.ones((5, 3)))
+    long_side = hum_line.Spectra(np.zeros(3), np.ones((20, 3)))
+    assert hum_line.level_slack_db(coarse, 180.0) == hum_line.COARSE_LEVEL_SLACK_DB
+    assert hum_line.level_slack_db(coarse, 120.0) == hum_line.LEVEL_SLACK_DB
+    assert hum_line.level_slack_db(long_side, 180.0) == hum_line.LEVEL_SLACK_DB
 
 
 def test_a_vote_from_a_few_stretches_falls_back_to_the_nominal():
@@ -171,6 +211,13 @@ def test_a_wandering_or_level_following_partial_is_not_steady():
     assert not hum_line.is_steady(np.array([99.0, 100.0, 101.0]), np.full(3, 10.0), ring, 100.0)
     assert not hum_line.is_steady(freqs, np.array([1.0, 100.0, 10000.0]), ring, 100.0)
     assert not hum_line.is_steady(freqs[:1], np.full(1, 10.0), ring[:1], 100.0)
+
+
+def test_the_level_slack_is_an_argument():
+    """A level std of 4.7 dB over a flat ring fails with no slack and passes with 5 dB."""
+    freqs, ring, level = np.full(3, 100.0), np.ones(3), np.array([10.0, 100.0, 10.0])
+    assert not hum_line.is_steady(freqs, level, ring, 100.0, 0.0)
+    assert hum_line.is_steady(freqs, level, ring, 100.0, 5.0)
 
 
 def test_short_sides_are_flagged_coarse():

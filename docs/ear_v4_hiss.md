@@ -43,10 +43,14 @@ stretch's held peak within +-5 % of h1, and of h2 halved, is a vote, and f0'
 is the median of the votes that agree with the most-voted one. It stands
 only when its votes come from a quarter of the quiet stretches and two of
 h1-h4 at k times f0' are steady lines; else the nominal family must pass the
-same test; else the family reads no line (-30 dB). A steady line is held in
-more than a quarter of the stretches, 80 % of its peaks sit within 0.5 % of
-their median, and its level varies no more than its ring's plus 1.5 dB (a
-programme partial follows the programme). A stretch holds a line where its
+same test. Failing both, one steady line at h1-h4 confirms f0' when it is
+held in half the quiet stretches with no level slack and f0' sits within
++-0.5 % of 50 or 60 Hz or their 25/24 and 24/25 PAL speed-ups (62.5,
+52.08, 57.6, 48 Hz). Else the family reads no line (-30 dB). A steady line
+is held in more than a quarter of the stretches, 80 % of its peaks sit
+within 0.5 % of their median, and its level varies no more than its ring's
+plus 1.5 dB, 2 dB for h3/h4 on a coarse side (a programme partial follows
+the programme). A stretch holds a line where its
 lobe stands 3 dB over its ring. The reading is the median held level over
 the quietest 30 % of 2 s stretches, weighted by the held share: in full
 from half the stretches, ramped linearly to none at a quarter. It is read
@@ -55,7 +59,12 @@ file keeps its most audible line. A side with under 10 quiet stretches is
 flagged `meta.hum_line_coarse`. With the gates (2026-12-04) tone-safe
 redraws move 13 of 87 draws 20 dB or more, all on coarse clips, and the IA
 outputs read audible 7 of 36 (9 before the vote, 22 with it ungated)
-(`v151_v2_confirm/HUM_LINE_GATED.md`, local).
+(`v151_v2_confirm/HUM_LINE_GATED.md`, local). The single-line path and the
+coarse h3/h4 slack (`HUM_LINE_SINGLE.md`) add 229-out (a 62.5 Hz family),
+254-out and the IA-1000 positive yt (61.5 Hz), each verified by
+spectrum. A +-1 % window also fired three unverified outputs (111, 136 at
+57.1-58.1 Hz, 129 at 51.75 Hz), and a slack over 2 dB fired the 196 Hz and
+245 Hz programme series, so both stop there.
 The hiss readings cannot see hum by design (w(f), 1 kHz summaries, tonal
 bins dropped), and the NMR's bands leave the 50 Hz bin out. No grid
 (`tata_v4.yaml`, `music_v4.yaml`), guard or loop reads it until the ear's

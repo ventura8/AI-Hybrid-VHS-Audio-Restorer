@@ -14,9 +14,12 @@ left out); the line's power there is the lobe less that ring. For each mains fam
 fundamental f0' is voted: every quiet stretch's held peak within +-5 % of h1, and of h2 halved, is a vote, and f0' is
 the median of the votes agreeing (+-0.5 %, at least 0.25 Hz) with the most-voted one. The voted f0' stands only when
 its cluster comes from at least a quarter of the quiet stretches and two of h1-h4 at k * f0' are steady lines; else
-the nominal family stands on the same two-harmonic test; else the family reads no line (the -30 dB floor). A steady
-line is held in more than a quarter of the stretches, 80 % of its held peaks sit within 0.5 % (at least a bin) of
-their median, and its level varies no more than its ring's plus 1.5 dB: a programme partial follows the programme.
+the nominal family stands on the same two-harmonic test; failing both, the voted (else nominal) f0' stands on a single
+steady line at k <= 4 held in half the quiet stretches with no level slack, when f0' sits within +-0.5 % of 50, 60 Hz
+or their 25/24 and 24/25 PAL speed-ups (62.5, 52.08, 57.6, 48 Hz); else the family reads no line (the -30 dB floor).
+A steady line is held in more than a quarter of the stretches, 80 % of its held peaks sit within 0.5 % (at least a
+bin) of their median, and its level varies no more than its ring's plus 1.5 dB (2 dB for h3/h4 on a coarse side):
+a programme partial follows the programme.
 Each steady harmonic reads the median power of the stretches holding it, weighted by their share s, in full from
 s = 0.5 and ramped linearly to none at s = 0.25. The margin is that level in dB SPL less ISO 226 at the line's
 frequency, never under -30 dB; the file's margin is the most audible line's. A side with fewer than 10 quiet
@@ -26,7 +29,9 @@ Until 2026-12-04 the median ran over every stretch with the unheld ones at -200 
 half the stretches: a noise redraw that moved one stretch across that switch moved the margin 100 dB or more
 (v151_v2_confirm/HUM_LINE_JITTER.md). The ungated vote that replaced it let a few programme peaks set f0' and h3/h4
 lock onto partials at 195-250 Hz (IA outputs audible 9 -> 22, HUM_LINE_CONTINUOUS.md); the gates are
-HUM_LINE_GATED.md's.
+HUM_LINE_GATED.md's. The single-line path and the coarse h3/h4 slack (HUM_LINE_SINGLE.md) read mtv's lone 50 Hz,
+229-out's 62.5 Hz family and yt's 61.5 Hz h4, which the two-harmonic gate missed; a +-1 % ratio window also admitted
+three unverified outputs, and a 2 dB slack on h2 a 51.75 Hz series.
 
 Pending the ear's confirmation (AGENTS.md section 3): scored and stored on every card, read by no grid, guard or loop.
 """
@@ -66,8 +71,15 @@ MIN_HARMONICS = 2
 # and its level varies no more than its ring's
 # plus this slack (dB std over the held stretches).
 STEADY_REL, STEADY_FREQ_SHARE, LEVEL_SLACK_DB = 0.005, 0.8, 1.5
-# Under this many quiet stretches the held share moves in steps of 1/n or more: the reading is flagged coarse.
+# Under this many quiet stretches the held share moves in steps of 1/n or more: the reading is flagged coarse, and the
+# ring's level std over so few stretches (0.2-1.8 dB) reads tight, so the slack widens (HUM_LINE_SINGLE.md).
 COARSE_STRETCHES = 10
+# It widens on h3/h4 only (lines from COARSE_SLACK_MIN_HZ): a 2 dB slack on h2 let 129-out's 51.75 Hz series pass.
+COARSE_LEVEL_SLACK_DB, COARSE_SLACK_MIN_HZ = 2.0, 140.0
+# One steady line alone confirms a fundamental within +-SINGLE_REL of a mains frequency or its 25/24 and 24/25 PAL
+# speed-up (60 x 25/24 = 62.5 Hz): held in SINGLE_SHARE of the quiet stretches, its level no less steady than its ring.
+SINGLE_F0_HZ = (50.0, 60.0, 62.5, 1250.0 / 24.0, 57.6, 48.0)
+SINGLE_REL, SINGLE_SHARE, SINGLE_SLACK_DB = 0.005, 0.5, 0.0
 # A side at or under this RMS (dBFS) reads no line (digital silence).
 MIN_LEVEL_DBFS = -90.0
 NAMES = ("hum_line_margin_db", "hum_line_excess_db")
@@ -131,13 +143,48 @@ def voted_f0_hz(spectra, family_hz):
     return float(np.median(candidates[cluster]))
 
 
+def _two_harmonics(spectra, f0):
+    """True when `MIN_HARMONICS` of h1-h4 at k * `f0` are steady lines."""
+    return sum(steady_line(spectra, k * f0)[0] > 0 for k in HARMONICS) >= MIN_HARMONICS
+
+
+def mains_ratio(f0):
+    """True when `f0` sits within +-`SINGLE_REL` of a mains frequency or its PAL speed-up (`SINGLE_F0_HZ`)."""
+    return bool(np.min(np.abs(np.asarray(SINGLE_F0_HZ) / f0 - 1.0)) <= SINGLE_REL)
+
+
+def single_line(spectra, f0):
+    """True when one of h1-h4 at k * `f0` is held in `SINGLE_SHARE` of the quiet stretches as a steady line with no
+    level slack (mtv's lone 50 Hz h1, 229-out's 125 Hz h2 of a 62.5 Hz family: HUM_GATED_LOSSES.md).
+    """
+    for k in HARMONICS:
+        peaks, power, held, ring = _held_peaks(spectra, k * f0, READ_REL, READ_MIN_HZ)
+        on = held > 0
+        if np.mean(held) >= SINGLE_SHARE and is_steady(spectra.freqs[peaks[on]], power[on], ring[on], k * f0, SINGLE_SLACK_DB):
+            return True
+    return False
+
+
+def _single_mains_line(spectra, f0):
+    """True when `f0` sits at a mains ratio and holds a single steady line."""
+    return mains_ratio(f0) and single_line(spectra, f0)
+
+
+def _f0_candidates(spectra, family_hz):
+    """The voted fundamental (when it stands) and the nominal one, in that order."""
+    return [f0 for f0 in (voted_f0_hz(spectra, family_hz), family_hz) if f0 is not None]
+
+
 def family_f0_hz(spectra, family_hz):
     """The family's fundamental: the voted one when two harmonics hold at its multiples, else the nominal when two
-    hold there, else None (the family reads no line).
+    hold there; failing both, the voted (else nominal) one at a mains ratio that holds a single steady line; else None
+    (the family reads no line).
     """
-    for f0 in (voted_f0_hz(spectra, family_hz), family_hz):
-        if f0 is not None and sum(steady_line(spectra, k * f0)[0] > 0 for k in HARMONICS) >= MIN_HARMONICS:
-            return f0
+    candidates = _f0_candidates(spectra, family_hz)
+    for confirms in (_two_harmonics, _single_mains_line):
+        for f0 in candidates:
+            if confirms(spectra, f0):
+                return f0
     return None
 
 
@@ -193,23 +240,31 @@ def _db(values):
     return 10.0 * np.log10(np.maximum(values, 1e-30))
 
 
-def is_steady(freqs, power, ring, line_hz):
+def is_steady(freqs, power, ring, line_hz, slack_db=LEVEL_SLACK_DB):
     """True when `STEADY_FREQ_SHARE` of the held stretches' peaks sit within `STEADY_REL` of `line_hz` (at least a bin)
     of their median, and the line's level
-    varies no more than its ring's (plus `LEVEL_SLACK_DB`): a mains line is steady, a programme partial follows the
+    varies no more than its ring's (plus `slack_db`): a mains line is steady, a programme partial follows the
     programme. Needs two held stretches.
     """
     if len(freqs) < 2:
         return False
     narrow = np.mean(np.abs(freqs - np.median(freqs)) <= max(STEADY_REL * line_hz, READ_MIN_HZ)) >= STEADY_FREQ_SHARE
-    return bool(narrow and np.std(_db(power)) <= np.std(_db(ring)) + LEVEL_SLACK_DB)
+    return bool(narrow and np.std(_db(power)) <= np.std(_db(ring)) + slack_db)
+
+
+def level_slack_db(spectra, line_hz):
+    """`COARSE_LEVEL_SLACK_DB` for an h3/h4 line (from `COARSE_SLACK_MIN_HZ`) on a coarse side (under
+    `COARSE_STRETCHES` quiet stretches), else `LEVEL_SLACK_DB`.
+    """
+    coarse = len(spectra.power) < COARSE_STRETCHES and line_hz >= COARSE_SLACK_MIN_HZ
+    return COARSE_LEVEL_SLACK_DB if coarse else LEVEL_SLACK_DB
 
 
 def steady_line(spectra, line_hz):
     """(the line's share-weighted steady power at `line_hz`, 0 when it is not a steady line; the frequency read)."""
     peaks, power, held, ring = _held_peaks(spectra, line_hz, READ_REL, READ_MIN_HZ)
     on = held > 0
-    if not is_steady(spectra.freqs[peaks[on]], power[on], ring[on], line_hz):
+    if not is_steady(spectra.freqs[peaks[on]], power[on], ring[on], line_hz, level_slack_db(spectra, line_hz)):
         return 0.0, line_hz
     return max(steady_power(power, held), 0.0), line_hz
 

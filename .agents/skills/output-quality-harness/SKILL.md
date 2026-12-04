@@ -1898,7 +1898,7 @@ Card fields (all `dsp.*`, programme routes; `meta.*` source side):
 | `meta.hiss_anchor_pause_s` | source | none | display |
 | `meta.hiss_anchor_validated` | source | none | display |
 | `meta.hiss_anchor_how` | source | none | display (anchor path) |
-| `dsp.hum_line_margin_db` | src, out (file) | lower | `listener.hum` (soft); pending |
+| `dsp.hum_line_margin_db` | src, out | lower | `listener.hum` (soft); pending |
 | `dsp.hum_line_excess_db` | max(0, .) (file) | lower | display; pending |
 | `meta.hum_line_hz` | src, out | none | display (the line read) |
 
@@ -1936,10 +1936,19 @@ mains family (50 and 60 Hz) a fundamental f0' voted from every quiet
 stretch's held peak within +-5 % of h1 and of h2 halved (the most-voted
 cluster, kept only when it comes from a quarter of the stretches and two of
 h1-h4 at k times f0' are steady lines; else the nominal family on the same
-test; else no line). A steady line is held in over a quarter of the
-stretches, 80 % of its peaks within 0.5 % of their median, its level no more
-variable than its ring's plus 1.5 dB (a programme partial follows the
-programme). The level is the median held level (lobe 3 dB over its +-6 Hz
+test; failing both, a single steady h1-h4 line held in half the quiet
+stretches with no level slack, when f0' sits within +-0.5 % of 50, 60 Hz or
+their 25/24 and 24/25 speed-ups 62.5, 52.08, 57.6, 48 Hz; else no line). A
+steady line is held in over a quarter of the stretches, 80 % of its peaks
+within 0.5 % of their median, its level no more variable than its ring's
+plus 1.5 dB, 2 dB for h3/h4 (from 140 Hz) on a coarse side (a programme
+partial follows the programme). Measured limits (`HUM_LINE_SINGLE.md`): a
++-1 % ratio window fires 111-, 136- and 129-out, unverified; a 2 dB slack on
+h2 fires 129-out's 51.75 Hz series; 2.5 dB fires 184-out's programme line
+and 3 dB 196's 245 Hz series. The harness reads the IA-1000 hum positives
+on their labelled 60 s excerpts (`ear_hum_reading_gated.labelled`), never
+the 240/480 s ones a prefix glob picks first. The level is the median held
+level (lobe 3 dB over its +-6 Hz
 ring) over the quietest 30 % of stretches, weighted by the held share (full
 from 0.5, ramped to none at 0.25), over ISO 226:2003 at its own frequency,
 floored at -30 dB. Under 10 quiet stretches a side is flagged
