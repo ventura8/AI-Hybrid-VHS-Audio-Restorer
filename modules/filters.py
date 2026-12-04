@@ -688,7 +688,7 @@ def _detect_mains_buzz_notch(signal_data, sr, line_rate_hz=0.0):
     if SCANNER_MAINS_VOTE == "audible":
         from . import mains_audible
 
-        return mains_audible.audible_notch(signal_data, sr, notch)
+        return mains_audible.audible_notch(signal_data, sr, notch, line_rate_hz)
     return mains_vote.confirmed_notch(signal_data, sr, notch)
 
 

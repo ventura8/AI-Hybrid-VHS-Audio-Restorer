@@ -36,6 +36,7 @@ from modules.ear import auditory, hiss_floor
 
 from . import mains_vote
 from .config import MAINS_NOTCH_CENTER
+from .filters import MAINS_CANDIDATES_BY_LINE_RATE
 from .utils import log_msg
 
 # A harmonic is notched when its quiet-stretch line clears ISO 226 by this many dB.
@@ -131,8 +132,16 @@ def _readable(signal_data):
     return 20.0 * np.log10(rms + 1e-20) > MIN_LEVEL_DBFS
 
 
-def family_margins(signal_data, sample_rate):
-    """{(family, harmonic): quiet margin dB} for 50 / 60 Hz, h1 and h2; {} when the file is silent or too short."""
+def allowed_families(line_rate_hz=0.0):
+    """The mains families the video line rate allows (`filters.MAINS_CANDIDATES_BY_LINE_RATE`): PAL 50, NTSC 60, both
+    when the line rate names no standard."""
+    candidates = MAINS_CANDIDATES_BY_LINE_RATE.get(line_rate_hz)
+    return (candidates[0],) if candidates else FAMILIES_HZ
+
+
+def family_margins(signal_data, sample_rate, line_rate_hz=0.0):
+    """{(family, harmonic): quiet margin dB} for the families the line rate allows (50 / 60 Hz), h1 and h2; {} when
+    the file is silent or too short."""
     if not _readable(signal_data):
         return {}
     freqs, power, level = stretch_spectra(signal_data, sample_rate)
@@ -143,7 +152,7 @@ def family_margins(signal_data, sample_rate):
     spectra = mains_vote.MeasuredSpectra(signal_data, sample_rate)
     return {
         (family, harmonic): quiet_margin_db(freqs, power, quiet, _line_hz(signal_data, sample_rate, family, harmonic, spectra), offset)
-        for family in FAMILIES_HZ
+        for family in allowed_families(line_rate_hz)
         for harmonic in HARMONICS
     }
 
@@ -162,15 +171,16 @@ def too_short(signal_data, sample_rate):
     return math.ceil(len(signal_data) * READ_RATE / sample_rate) < STRETCH
 
 
-def audible_notch(signal_data, sample_rate, head_notch):
+def audible_notch(signal_data, sample_rate, head_notch, line_rate_hz=0.0):
     """'audible': the notch `notch_from_margins` reads from the whole analysed signal (logged), the head ignored.
 
     A signal under one 2 s stretch (a two-pass group that short) reads no line at all, so it keeps the head's vote
-    rather than losing a notch nobody measured.
+    rather than losing a notch nobody measured. A known line rate limits the vote to its own family (a PAL tape never
+    votes 60 Hz).
     """
     if too_short(signal_data, sample_rate):
         return head_notch
-    margins = family_margins(signal_data, sample_rate)
+    margins = family_margins(signal_data, sample_rate, line_rate_hz)
     notch = notch_from_margins(margins)
     if margins and notch != head_notch:
         readings = ", ".join(f"{family * harmonic:g} Hz {value:+.1f}" for (family, harmonic), value in margins.items())

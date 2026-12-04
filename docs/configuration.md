@@ -2119,8 +2119,11 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   quiet stretches. With `measured` the 5% centre search finds the music
   beds' 98 Hz partial again (15 of 150 music fixtures). A signal under one
   2 s stretch (a short two-pass group) reads no line and keeps the head's
-  vote rather than dropping it. Opt-in until the
-  ear (`tests/unit/test_scanner_mains_audible.py`).
+  vote rather than dropping it. A known video line rate limits the read to
+  its own family (`MAINS_CANDIDATES_BY_LINE_RATE`: PAL 50 Hz, NTSC 60 Hz),
+  as the other votes do, so a PAL tape never votes 60 Hz; the offline
+  counts above read both families. Opt-in until the ear
+  (`tests/unit/test_scanner_mains_audible.py`).
   `mains_notch_center` (`nominal`, the default, keeps every output's bytes;
   `measured`) centres every ffmpeg mains notch, whichever vote placed it,
   on `k*f0'`: the strongest quiet-frame line within 5% of the notched one,

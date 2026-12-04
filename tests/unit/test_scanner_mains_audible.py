@@ -118,6 +118,16 @@ def test_notch_from_margins_takes_the_best_family_and_the_margin():
     assert mains_audible.notch_from_margins({}) == 0.0
 
 
+def test_pal_line_rate_never_votes_60():
+    """An audible 60 Hz line on a tape whose line rate reads PAL: only the 50 Hz family is read, so no notch."""
+    signal = np.asarray(_programme() + _hum(60.0, 0.01), dtype=np.float32)
+    with patch(LOG), patch(LEVEL, 86.8):
+        assert mains_audible.audible_notch(signal, RATE, 0.0) == 60.0
+        assert mains_audible.audible_notch(signal, RATE, 0.0, 15625.0) == 0.0
+        assert set(mains_audible.family_margins(signal, RATE, 15625.0)) == {(50.0, 1), (50.0, 2)}
+        assert set(mains_audible.family_margins(signal, RATE, 15734.0)) == {(60.0, 1), (60.0, 2)}
+
+
 def test_a_changed_vote_is_logged():
     """The vote that differs from the head's is logged with each line's margin; an equal one is not."""
     signal = (_programme() + _hum(50.0, 0.01)).astype(np.float32)
@@ -136,6 +146,7 @@ def test_audible_is_reached_only_under_its_value():
         assert not audible.called
         with patch("modules.filters.SCANNER_MAINS_VOTE", "audible"):
             assert filters._detect_mains_buzz_notch(signal, RATE, 15625.0) == 100.0
+        assert audible.call_args.args[3] == 15625.0
     assert head == filters._head_mains_vote(signal, RATE, 15625.0)
 
 
