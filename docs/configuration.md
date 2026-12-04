@@ -4480,6 +4480,12 @@ the kernel's clock ticks from boot (`/proc/<pid>/stat`, which a clock step
 leaves alone, unlike psutil's `create_time()`), elsewhere the start time the
 kernel stored, compared exactly. A noise probe that cathar's print could not
 read because it vanished, its work folder still there, fails the file too.
+A stage's own partial (`*.tmp.*`) is the exception: its `atomic_target`
+removes it when the stage fails, so a failure naming it skips the stage
+unless its folder is gone too. Before that rule the buzz repair's refused
+`r+` open failed 009_vhs_bingo whole (v1.5.1 campaign, screen 02); the span
+patch now writes its working copy with soundfile, since libsndfile refuses
+read/write mode on an ffmpeg WAV's LIST/INFO string chunk.
 
 Each file's work directory, `.temp_work_<stem>`, sits beside the tape, a
 path a folder of tapes can plant too. Shipped as a link to the user's home,

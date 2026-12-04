@@ -36,6 +36,8 @@ from . import process_start
 
 BATCH_CHILD_ENV = "AI_RESTORE_BATCH_CHILD"
 WORK_DIR_MARKER = ".temp_work_"
+# `hygiene.PARTIAL_MARKER`, the mark of a stage's partial (hygiene imports utils, which imports this module).
+PARTIAL_MARKER = ".tmp"
 
 # How the allocators say it: numpy ("Unable to allocate"), torch on the CPU ("DefaultCPUAllocator:
 # not enough memory") and on CUDA ("CUDA out of memory"), Rust's cathar ("memory allocation of N
@@ -134,7 +136,18 @@ def is_vanished_work_file(exc, inputs=()):
     """
     if _work_dir is not None and not _work_dir.exists():
         return True
-    return any(WORK_DIR_MARKER in str(name) and not Path(name).exists() for name in [*_named_paths(exc), *inputs])
+    return any(_vanished(name) for name in [*_named_paths(exc), *inputs])
+
+
+def _vanished(name):
+    """Whether a named work file is gone. A stage's partial (`hygiene.PARTIAL_MARKER`) is removed by its own
+    `atomic_target` when the stage fails, so its absence says the work directory is gone only with its folder."""
+    path = Path(name)
+    if WORK_DIR_MARKER not in str(path):
+        return False
+    if PARTIAL_MARKER in path.name:
+        return not path.parent.exists()
+    return not path.exists()
 
 
 def reraise_unrecoverable(exc, inputs=()):
