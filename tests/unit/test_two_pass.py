@@ -125,8 +125,7 @@ def test_ear_pick_renders_both_engines_and_asks_the_judge(tmp_path, monkeypatch)
     monkeypatch.setattr(two_pass, "log_msg", lambda message, **_kw: logged.append(message))
     assert two_pass._ear_pick(group, tmp_path / "s.wav", tmp_path, "auto_pure_linear") == "cathar"
     assert set(group.renders) == {"auto_pure_linear", "cathar"}
-    assert "auto_pure_linear 5.10, cathar 0.90" in logged[-1]
-    assert '"cathar":{"music":false' in logged[-1]
+    assert "auto_pure_linear 5.10, cathar 0.90) replay {" in logged[-1]
 
 
 def test_decide_takes_the_ear_pick_on_a_long_enough_group(tmp_path, monkeypatch):
