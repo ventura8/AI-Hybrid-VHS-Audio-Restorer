@@ -3198,6 +3198,28 @@ set. Example:
 .venv\Scripts\python.exe -m scripts.confirm_two_pass_presets --feature two_pass_defect_map --split laptop
 ```
 
+`--all-inputs` renders every ia and rv2 (and rv2joined) input on both
+sides: no scene count, no one-scene skip and no skip proof
+(`scripts/confirm_presets_inputs.py`). The skip rests on a one-scene input
+returning to the single pass byte for byte, which a key that also changes
+the single pass breaks (every realistic-v2 fixture reads one scene). The
+steps run so are written to the run folder's `inputs_mode.json`
+(`{"ia": "all", "rv2": "all"}`), only when the switch is on, so a default
+run keeps its files byte for byte; the report then prints an `Inputs:` line
+and drops "multi-scene" from those realistic-v2 lines. The run folder's
+name does not change: the candidate's config, and so its renders, are the
+same in both modes, so `local` and `holdout` (which render every input
+anyway) and the all-inputs ia and rv2 steps share one folder and one
+verdict. A `--feature` key in `SINGLE_PASS_KEYS` (`crt_detect_mode`,
+`scanner_mains_vote`, `azimuth_estimate_method`,
+`azimuth_reject_inverted_pair`) is refused in an ia or rv2 step without
+`--all-inputs`. The list is explicit, not exhaustive: stage switches that
+also run on a one-scene tape (`hum_cancel_family_guard`, the suppressor
+variants) change the single pass too, but the campaign of 2026-12-04
+confirms them as two-pass questions on multi-scene inputs, so refusing
+them would have stopped its runners. `run_phase_crt.cmd` passes the switch
+on its ia, rv2 and rv2joined steps.
+
 `python -m scripts.report_two_pass_confirmation RUN_DIR... [--out FILE]`
 turns the runs' outputs (`local_verdict.json`, the `*_confirm_trips.txt`
 files, a held-out set's when present, `rv2_reference.json`, the candidate

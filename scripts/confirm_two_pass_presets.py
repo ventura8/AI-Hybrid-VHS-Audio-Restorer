@@ -3,7 +3,7 @@
 usage: python -m scripts.confirm_two_pass_presets [PRESET ...] [--steps local,ia,rv2] [--only NAME[,NAME...]] [--max-clips N]
            [--no-wait] [--work-root DIR] [--night-root DIR] [--incumbent-repo DIR] [--incumbent-rev REV]
            [--search] [--search-knobs FILE] [--holdout-root DIR] [--rv2-root DIR]
-           [--feature KEY[=VALUE] ...] [--split laptop|desktop]
+           [--feature KEY[=VALUE] ...] [--split laptop|desktop] [--all-inputs]
        python -m scripts.confirm_two_pass_presets scenes OUT_JSON CACHE_DIR LIST_FILE
 
 The candidate is this checkout with `two_pass_candidates` set to PRESET... ([] when none are named); the incumbent is
@@ -46,6 +46,10 @@ one-scene input rendered by both sides (identical decoded audio, `<set>_skip_pro
 where they exist: night/fix, then night/new once a fresh incumbent render matches it (new_check.json), then earlier
 runs' renders. One restore batch runs at a time (host RAM); each logs a measured ETA once 3 of its outputs exist.
 Every step resumes. See the output-quality-harness skill, "Confirming two-pass presets".
+
+--all-inputs renders every ia and rv2 input on both sides instead (no scene count, no skip proof), for a key that also
+changes the single pass; the mode goes to the run folder's inputs_mode.json, and a --feature key known to change the
+single pass is refused in those steps without it (scripts/confirm_presets_inputs.py).
 """
 
 import argparse
@@ -62,6 +66,7 @@ from pathlib import Path, PureWindowsPath
 import yaml
 
 from scripts import confirm_presets_feature as feature_settings
+from scripts import confirm_presets_inputs as inputs_mode
 from scripts import confirm_presets_search as search_settings
 from scripts.cli_paths import checked_name, checked_number, checked_python, checked_token, confined_path, scratch_dir
 from scripts.confirm_presets_plumbing import (
@@ -130,6 +135,7 @@ class Context:
         self.search = search_settings.from_args(args)
         self.features = feature_settings.from_args(args)
         self.split = getattr(args, "split", None)
+        self.all_inputs = bool(getattr(args, "all_inputs", False))
         rv2_root = getattr(args, "rv2_root", None)
         self.rv2_root = confined_path(rv2_root, "--rv2-root") if rv2_root else None
 
@@ -458,6 +464,8 @@ def source_excerpt(ctx, kind, row):
 
 
 def split_by_scenes(ctx, kind, manifest, out):
+    if ctx.all_inputs:
+        return inputs_mode.every_row(ctx, kind, manifest[EXCERPTS])
     record, listing = ctx.work / f"scenes_{kind}.json", out / f"{kind}_inputs.txt"
     listing.write_text("\n".join(str(source_excerpt(ctx, kind, row)) for row in manifest[EXCERPTS]), encoding="utf-8")
     cmd = [ctx.python, "-m", "scripts.confirm_two_pass_presets", SCENES, record, ctx.work / f"scenes_{kind}", listing]
@@ -600,6 +608,7 @@ def prepare_set(ctx, kind, tag, presets, out, max_clips, only=None):
     only = checked_only(only)
     manifest = source_manifest(ctx, kind, max_clips, only)
     multi, single = split_by_scenes(ctx, kind, manifest, out)
+    inputs_mode.record(out, kind, ctx.all_inputs)
     key = proof_key(ctx, presets)
     proof = single[0] if single and not proof_current(out / f"{kind}_skip_proof.json", key) else None
     side = renders(ctx, kind, tag, presets, out, multi + ([proof] if proof else []), max_clips)
@@ -732,6 +741,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--feature", action="append", default=[], metavar="KEY[=VALUE]", help="set a config key in the candidate (repeatable)"
     )
+    inputs_mode.add_argument(parser)
     parser.add_argument("--split", choices=feature_settings.SPLITS, default=None, help="render this machine's half of every set")
     return parser.parse_args(argv)
 
@@ -765,6 +775,7 @@ def main(argv=None):
         return
     args = parse_args(argv)
     ctx = Context(args)
+    inputs_mode.check_features(ctx.features.overrides(), args.steps, ctx.all_inputs)
     tag, out = out_folder(ctx.work, args.presets, bool(args.max_clips), settings_tag(ctx))
     out.mkdir(parents=True, exist_ok=True)
     log_start(ctx, args.presets, out)
