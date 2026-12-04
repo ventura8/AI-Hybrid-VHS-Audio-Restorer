@@ -14,7 +14,6 @@ with a step.
 """
 
 import json
-import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -38,6 +37,8 @@ CONTEXT_S = 0.5
 # whole, as before.
 BLOCK_S = 60.0
 BLOCK_OVERLAP_S = 1.0
+# The working copy is written this many frames at a time, so memory stays bounded on an hours-long file.
+COPY_BLOCK_FRAMES = 1 << 20
 
 
 @dataclass(frozen=True)
@@ -284,8 +285,35 @@ def _patch_span(handle, source, span, estimate, context, mapper=map, width=1):
     return _patch_blocked(handle, source, span, estimate, context, mapper, width)
 
 
+def _working_copy(source, partial):
+    """Writes the source's samples to `partial` in its own format and subtype, block by block, with no header chunks.
+
+    libsndfile refuses read/write mode on a WAV whose header holds string data, and ffmpeg writes a LIST/INFO chunk
+    (its ISFT encoder tag) into every WAV it makes, so a byte copy of an ffmpeg file could not be patched in place.
+    The samples round-trip exactly: float64 holds every float32 and every integer PCM value.
+    """
+    source.seek(0)
+    with sf.SoundFile(str(partial), "w", source.samplerate, source.channels, source.subtype, format=source.format) as copy:
+        for block in source.blocks(blocksize=COPY_BLOCK_FRAMES, dtype="float64", always_2d=True):
+            copy.write(block)
+    source.seek(0)
+    _check_frames(partial, source.frames)
+
+
+class TruncatedCopyError(ValueError):
+    """The working copy reads back fewer or more frames than its source: a stage failure, never an unrecoverable one."""
+
+
+def _check_frames(partial, expected):
+    """Raises `TruncatedCopyError` unless the copy's header reports `expected` frames (a plain WAV's 32-bit sizes
+    overflow past 4 GB, which would silently truncate the repair's output)."""
+    found = sf.info(str(partial)).frames
+    if found != expected:
+        raise TruncatedCopyError(f"working copy holds {found} frames, its source {expected}")
+
+
 def patch(source_wav, target_wav, found_spans, estimate, context, mapper=map, width=1):
-    """Writes `target_wav`: the source's own bytes, less each span's ramped estimate; returns the spans changed.
+    """Writes `target_wav`: the source's own samples, less each span's ramped estimate; returns the spans changed.
 
     `estimate(signal, start, end, sample_rate, span)` reads one channel of the span with `context` samples either side
     (`signal[start:end]` is the span) and returns what to subtract over the span, or None to leave it. Every sample
@@ -293,9 +321,9 @@ def patch(source_wav, target_wav, found_spans, estimate, context, mapper=map, wi
     estimated block by block (`_patch_blocked`), so memory stays bounded on a span hours long.
     """
     changed = 0
-    with atomic_target(target_wav) as partial:
-        shutil.copyfile(str(source_wav), str(partial))
-        with sf.SoundFile(str(partial), "r+") as handle, sf.SoundFile(str(source_wav)) as source:
+    with atomic_target(target_wav) as partial, sf.SoundFile(str(source_wav)) as source:
+        _working_copy(source, partial)
+        with sf.SoundFile(str(partial), "r+") as handle:
             for span in found_spans:
                 changed += int(_patch_span(handle, source, span, estimate, context, mapper, width))
     return changed
