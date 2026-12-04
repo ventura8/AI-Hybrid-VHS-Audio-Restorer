@@ -80,7 +80,7 @@ invoke_poetry run bandit -ll -ii -r modules restore_audio_hybrid.py scripts/appl
 echo "==> Step 12: Run pip-audit Dependency Scan"
 invoke_poetry run pip-audit
 
-echo "==> Step 13: Run Radon Cyclomatic Complexity & Maintainability Gates"
+echo "==> Step 13: Run Radon Cyclomatic Complexity & Maintainability Gates (CC grade A, MI >= 20)"
 invoke_poetry run radon cc modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts/apply_patches.py -s > radon-report.txt
 invoke_poetry run radon cc modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts/apply_patches.py -j -O radon-cc-report.json
 invoke_poetry run radon mi modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts/apply_patches.py -s > radon-mi-report.txt

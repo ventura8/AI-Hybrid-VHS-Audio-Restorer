@@ -150,73 +150,8 @@ def test_a_clean_run_ships(tmp_path):
     assert "Verdict: ships." in text and "| held-out | 5 | 0 | 0 | n/a |" in text
 
 
-def test_missing_steps_and_material_ia_trips_never_ship(tmp_path):
-    run = _run(tmp_path, rv2=None, heldout="P      speech     trips   2 material   2 /   5  {}\n")
-    ships, reasons = rep.verdict(
-        rep.read_trips(run / "local_confirm_trips.txt"), None, None, rep.read_trips(run / "heldout_confirm_trips.txt")
-    )
-    assert not ships and "no IA step" in reasons and "no realistic-v2 step" in reasons and "2 material held-out trips" in reasons
-    assert "Realistic-v2: not run." in rep.run_section(run)
-
-
-def test_main_prints_or_writes(tmp_path, capsys):
-    run = _run(tmp_path)
-    out = tmp_path / "r.md"
-    assert rep.main([str(run), "--out", str(out)]).startswith("## Two-pass preset confirmation")
-    assert out.read_text(encoding="utf-8").startswith("## Two-pass")
-    rep.main([str(run)])
-    assert "### Presets `apl_v10`" in capsys.readouterr().out
-
-
 def _ships(run):
     return rep.run_section(run)[-2]
-
-
-def test_an_unfinished_trips_file_is_missing_not_zero(tmp_path):
-    run = _run(tmp_path)
-    (run / "ia_confirm_trips.txt").write_text("P      speech     trips   0 material   0 /  40  {}\n", encoding="utf-8")
-    assert rep.read_trips(run / "ia_confirm_trips.txt") is None
-    assert "no IA step" in _ships(run)
-
-
-def test_a_set_scored_short_or_without_its_count_never_ships(tmp_path):
-    clean = LOCAL_TRIPS.replace("material   1", "material   0").replace("*pump", "pump")
-    run = _run(tmp_path, local_trips=clean, hiss=(-0.5, -0.3))
-    (run / "ia_summary.json").write_text(_complete({"expected": 50, "scored": 49}), encoding="utf-8")
-    (run / "rv2_summary.json").unlink()
-    verdict = _ships(run)
-    assert "ia scored 49 of 50" in verdict and "no rv2 count" in verdict
-
-
-def test_a_missing_tata_tape_or_a_short_local_run_never_ships(tmp_path):
-    run = _run(tmp_path)
-    local = json.loads((run / "local_verdict.json").read_text(encoding="utf-8"))
-    del local["rows"]["010_Vaccin"]
-    local["summary"]["scored"] = 3
-    del local["complete"]
-    (run / "local_verdict.json").write_text(json.dumps(local), encoding="utf-8")
-    assert "no local verdict" in _ships(run)
-    (run / "local_verdict.json").write_text(_complete(local), encoding="utf-8")
-    verdict = _ships(run)
-    assert "Tata tape 010_* not scored" in verdict and "local scored 3 of 4" in verdict
-
-
-def test_material_trips_on_any_local_tape_and_worse_hiss_block(tmp_path):
-    other = LOCAL_TRIPS.replace("*pump", "pump").replace("soft -20 -> -21\n# step", "*soft -20 -> -21\n# step")
-    verdict = _ships(_run(tmp_path, local_trips=other))
-    assert "material trips on other local tapes: 012_Inregistrari" in verdict and "1 local hiss readings worse" in verdict
-
-
-def test_unread_guards_are_reported_not_blocking(tmp_path):
-    clean = LOCAL_TRIPS.replace("material   1", "material   0").replace("*pump", "pump")
-    run = _run(tmp_path, local_trips=clean, hiss=(-0.5, -0.3))
-    local = json.loads((run / "local_verdict.json").read_text(encoding="utf-8"))
-    local["rows"]["001_Tele7abc"]["unread"] = ["dsp.x.output.median"]
-    (run / "local_verdict.json").write_text(_complete(local), encoding="utf-8")
-    text = rep.run_section(run)
-    assert "Guards neither side reads: 001_Tele7abc (dsp.x.output.median)." in text
-    assert text[-2] == "Verdict: ships."
-    assert rep.verdict(None, None, None) == (False, ["no local step", "no IA step", "no realistic-v2 step", "no set counts"])
 
 
 def _clean_run(tmp_path):
@@ -228,25 +163,3 @@ def _joined(run, lsd_move, scored=2):
     pair = _rv2(lsd_move, 0.0)["mid01_speech_m1"]
     (run / "rv2joined_reference.json").write_text(json.dumps({"join00_hiss": pair, "join01_hum": pair}), encoding="utf-8")
     (run / "rv2joined_summary.json").write_text(_complete({"expected": 2, "scored": scored}), encoding="utf-8")
-
-
-def test_the_joined_set_reports_its_line_and_ships_when_it_holds(tmp_path):
-    run = _clean_run(tmp_path)
-    _joined(run, 0.0)
-    text = rep.run_section(run)
-    assert "Realistic-v2 joined: 2 multi-scene fixtures, median LSD move +0.00 dB, residual noise +0.00 dB." in text
-    assert text[-2] == "Verdict: ships."
-
-
-def test_the_joined_set_drifting_or_scored_short_blocks(tmp_path):
-    run = _clean_run(tmp_path)
-    _joined(run, 0.3, scored=1)
-    verdict = _ships(run)
-    assert "realistic-v2 joined further from its targets (LSD +0.30" in verdict and "rv2joined scored 1 of 2" in verdict
-    (run / "rv2joined_summary.json").unlink()
-    assert "no rv2joined count" in _ships(run)
-
-
-def test_a_run_without_the_joined_set_has_no_joined_line(tmp_path):
-    text = rep.run_section(_clean_run(tmp_path))
-    assert not [line for line in text if line.startswith("Realistic-v2 joined")]

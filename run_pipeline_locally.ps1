@@ -334,7 +334,7 @@ try {
         Invoke-PoetryCommand @("run", "python", "tests/tooling/radon_cc_gate.py", "radon-cc-report.json")
     }
 
-    Invoke-Step "Enforce Radon maintainability A grade" {
+    Invoke-Step "Enforce Radon maintainability A grade and MI >= 20" {
         Invoke-PoetryCommand @(
             "run",
             "radon",

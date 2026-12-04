@@ -127,3 +127,20 @@ every other one. Exclusions belong in the properties file with a reason.
   (the 2026-09-21 gate
   forced `test_cathar_noiseprint.py`, `test_tune_restoration_scoreboard.py`
   and `test_utils_binaries.py` out of files that had grown past that).
+- **MI Is Numeric**: radon's letter A starts above 19, not at 20, so a
+  grade-only check let 19.0-19.99 through: until 2026-12-04
+  `radon_mi_gate.py` checked the letter alone and passed `modules/filters.py`
+  at 19.36, `modules/processing.py` at 19.22 and nine unit test files. The
+  gate now also requires `MI_MIN_SCORE` (20.0) on every reported file. List
+  the near misses with
+  `radon mi -s modules tests/unit tests/integration | awk -F'[()]' '$2+0<20'`.
+  To raise a module, move a self-contained helper group into its own module
+  and import it back, leaving the names tests patch (`modules.filters.X`)
+  where they are looked up (`modules/enclosure_resonance.py`,
+  `modules/stem_naming.py`); a test file splits into `<name>_part2.py`,
+  importing its helpers from the first half and copying its fixtures. The
+  gate reads `modules`, `tests/conftest.py`, `tests/unit`,
+  `tests/integration`, `restore_audio_hybrid.py` and
+  `scripts/apply_patches.py` only: `scripts/tune_restoration.py` (0.00),
+  `scripts/autotune_restoration.py` (18.33) and `tests/tooling/mock_numpy.py`
+  (7.53) sit outside it.
