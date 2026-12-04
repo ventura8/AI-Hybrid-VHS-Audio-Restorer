@@ -1878,3 +1878,47 @@ captures; the candidates enter only where the ear confirms them per region.
   2.6 (poetry-runtime-and-ci skill).
 - Byte-identity tests on float WAVs zero the 4 bytes of libsndfile's PEAK
   chunk timestamp first (`tests/unit/wav_bytes.py`); see above.
+
+## Hum: what we know (2026-12-04)
+
+The whole investigation is in `HUM_FINDINGS_SUMMARY.md`
+(`D:\ai_restore_work\v151_v2_confirm`, with its eleven source reports).
+Read it before measuring hum again. No holdout clip was used.
+
+- The head vote is mostly noise: it fires on 168 of 299 clips, 135 of them
+  hum-free and 15 on the wrong family. It notches 10 of the 18 hum-free
+  local tapes. The line rate it reads from hiss can bar the right family.
+- Real tape hum is often 1-5% off 50 / 60 Hz: 52.12 Hz (IA 239), 58.7
+  (043), 63.39 (184), 98 (126, 207, 267). A Q 15 notch at the nominal
+  frequency cuts that hum by only 1.4-5.7 dB. hum_cancel refines within
+  +-0.5 Hz, so it misses the hum too. Any added notch must sit on the
+  measured line (f0'). Otherwise it only cuts programme.
+- A spurious notch costs low-mid programme. On the local tapes the
+  pre-conditioning pair takes 0.1-2.5 dB at 40-80 Hz. APL's full set
+  takes 0.9-2.7 dB at 80-160 Hz. cathar's `dehum --adaptive` takes 1-3 dB
+  at 40-160 Hz. Its "added 50 Hz" is a start-up transient that happens
+  when a file starts mid-waveform. It is gone by 0.5 s and never reaches
+  shipped output. A measurement on an excerpt must prefix 1 ms of zeros
+  or drop the first second.
+- `series` (`scanner_mains_vote`, per-frame gate 4.5 dB) finds 10 of 26
+  missed IA hums, all on the right family. It adds 14 notches on 150
+  hum-free music fixtures, because their beds sit 2-10 Hz off mains
+  multiples. It adds 14 on 79 IA-1000 music clips, of which only 3-5 are
+  real hum.
+- Tried and failed, measured: a 0.5 Hz line tolerance (keeps 1 of 10 IA
+  hits). One common f0' over N held harmonics (at most 7 of 10 IA hits;
+  a bass note holds more harmonics than hum does). The video line whine
+  as the speed reference (it sits on nominal; servo playback). A
+  transfer-ratio lattice (7 of 55 hits, chance 8.7%). Re-keying the
+  fixture music (series false positives went from 19 to 46).
+  `apl_hum_own_evidence` (new cancels on 37 of 205 hum-free speech
+  fixtures). `fresh_floor` destroys a hum line's phase, so its flips do
+  not count against a hum detector.
+- Open: a structural hum-versus-music discriminator (phase continuity
+  overlaps on noisy hum), the notch on the measured line, and the ear's
+  screen of `confirmed` or `family` and of a gated cathar dehum.
+- Branches. All are off or opt-in, and every default output keeps its
+  bytes: `fix/mains-family-vote` (merged), `fix/mains-series-vote`
+  b135eaf9 (its line and speed gates are off; 268779d2 and 4a3d16d2 are
+  merged), `fix/hum-cancel-own-evidence` ec631608, and
+  `fix/mains-notch-measured` (no commits yet).
