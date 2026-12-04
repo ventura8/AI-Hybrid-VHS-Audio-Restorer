@@ -11,6 +11,8 @@ driver wrote there, and leaves out a section whose files are missing:
   rv2_reference.json          realistic-v2 scores against each fixture's target (S the incumbent, P the candidate);
   rv2joined_reference.json    the same on the joined set (`--rv2-root`, scripts/make_realistic_joined_v2.py), when run:
                               its line, its drift and its count (rv2joined_summary.json) then join the verdict;
+  inputs_mode.json            the steps run with --all-inputs (every input rendered, no one-scene skip), when any:
+                              named in an "Inputs:" line, and their realistic-v2 lines drop "multi-scene";
   cand*/run.log               the candidate renders' logs: each "[Two-pass] Incumbent gate:" line and the
                               "[Two-pass] Group N (k scene(s), S s): <winner>" line after it. A loser reads
                               `<name> <dist> trips <n>` (v1.5.0: a count) or, from v1.5.1's gate reasons,
@@ -36,6 +38,7 @@ if __package__ in (None, ""):
 from modules import gate_text
 from modules.gate_text import GATE_ENTRY as ENTRY
 from modules.gate_text import GATE_LINE as GATE
+from scripts import confirm_presets_inputs as inputs_mode
 from scripts.cli_paths import confined_path
 from scripts.confirm_presets_tally import STEP_COMPLETE, rv2_deltas
 
@@ -400,16 +403,18 @@ def _guard_text(guards):
     return ", ".join(f"{name} {count}" for name, count in guards.most_common()) or "-"
 
 
-def rv2_line(rv2, label="Realistic-v2"):
-    """The realistic-v2 sentence (`label` names the set)."""
+def rv2_line(rv2, label="Realistic-v2", every=False):
+    """The realistic-v2 sentence (`label` names the set; `every` when it rendered every input, --all-inputs)."""
     if not rv2:
         return f"{label}: not run."
-    return f"{label}: {rv2[0]} multi-scene fixtures, median LSD move {rv2[1]:+.2f} dB, residual noise {rv2[2]:+.2f} dB."
+    return (
+        f"{label}: {rv2[0]} {'' if every else 'multi-scene '}fixtures, median LSD move {rv2[1]:+.2f} dB, residual noise {rv2[2]:+.2f} dB."
+    )
 
 
-def joined_lines(joined):
+def joined_lines(joined, every=False):
     """The joined set's sentence and a blank line, nothing when it was not run."""
-    return [rv2_line(joined, "Realistic-v2 joined"), ""] if joined else []
+    return [rv2_line(joined, "Realistic-v2 joined", every), ""] if joined else []
 
 
 def run_section(run_dir):
@@ -425,7 +430,8 @@ def run_section(run_dir):
         "| Render | Groups won | Seconds won | Groups lost | Lost to a guard | Blocking guards |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
-    head += preset_lines(read_gates(run_dir)) + ["", rv2_line(rv2), ""] + joined_lines(joined) + [unread_line(run_dir), ""]
+    head += preset_lines(read_gates(run_dir)) + ["", rv2_line(rv2, every=inputs_mode.every_input(run_dir, "rv2")), ""]
+    head += joined_lines(joined, inputs_mode.every_input(run_dir, JOINED)) + inputs_mode.report_lines(run_dir) + [unread_line(run_dir), ""]
     return head + [f"Verdict: {'ships' if ships else 'does not ship'}" + ("" if ships else f" ({'; '.join(reasons)})") + ".", ""]
 
 
