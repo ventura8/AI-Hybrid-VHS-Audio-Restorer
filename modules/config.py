@@ -1631,6 +1631,9 @@ TWO_PASS_ENABLE = bool(CONFIG.get("two_pass_enable", True))
 # The calibrated listener the app's own ear judges for (two-pass engine pick): their measured playback level plus
 # 4 dB, 86.8 dB SPL for "user" (AGENTS.md section 3). Empty: the unmeasured 75 dB SPL.
 EAR_LISTENER = str(CONFIG.get("ear_listener", "user") or "").strip()
+# The route the two-pass engine pick ranks on (judge.prefer): off reads the first verdict's music flag (v1.5.0's
+# picks); on reads the default's when it passes, else the first passing one's. Off until the ear's screen confirms it.
+EAR_JUDGE_PREFER_MUSIC = bool(CONFIG.get("ear_judge_prefer_music", False))
 APL_BURST_CEILING_PUMP_GUARD = bool(CONFIG.get("apl_burst_ceiling_pump_guard", True))
 MONO_TO_STEREO = bool(CONFIG.get("mono_to_stereo", True))
 TWO_PASS_ENGINE_PER_SCENE = bool(CONFIG.get("two_pass_engine_per_scene", True))

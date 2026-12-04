@@ -3375,6 +3375,12 @@ their logs lack the music flags. The record is strict JSON: a non-finite
 number is `null` (read back as unread), and a value that cannot be written
 leaves `replay {}`, so the line never fails a group.
 
+`ear_judge_prefer_music` (default false, v1.5.0's picks) routes the pick's
+music call through the passing renders instead of the first verdict; off until
+screen 18 confirms it, because the replay left 34 cathar-default picks
+unsettled. The ear pick's replay record carries each engine's `music` flag,
+so a pick replays.
+
 The judge's memory (2026-12-03): `judge.judge` widens each side to float64
 and drops its float32 read before the next, hands the pair to
 `audio_io.aligned_pair(..., owned=True)`, which centres and gain-matches in

@@ -449,6 +449,9 @@ The judge runs at the calibrated listener's level (`ear_listener` "user",
 read most hiss inaudible and tied every pair. It ranks two renders only on
 the readings both carry, decides music or speech once from the source's
 route majority, and resamples a render at another rate to the source's.
+That route is the first verdict's (APL's); `ear_judge_prefer_music` (off
+until its screen) takes the default engine's when it passes, else the first
+passing one's, which can move a pick only where the default is cathar.
 
 Each group's render is brought to its source's loud-frame level
 (`two_pass.level_gain`, clamped to +-12 dB, unity under -90 dB), since
@@ -1582,6 +1585,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_judge_own_span` | PENDING |
 | `two_pass_engine_candidate` | PENDING: false is the off experiment |
 | `two_pass_seam_fade` | PENDING: `adaptive` |
+| `ear_judge_prefer_music` | PENDING: screen 18 |
 | `cathar_declip_chunked` | PENDING: proof past 28 min (65 min queued) |
 | `audio_gap_fill_hard_only` | PENDING |
 | `hum_cancel_family_guard` | PENDING |
