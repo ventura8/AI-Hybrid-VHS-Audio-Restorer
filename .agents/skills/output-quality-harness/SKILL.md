@@ -3366,7 +3366,9 @@ text and ends in `replay {json}`, per engine its `music` flag, its `trips`
 record on a v1.5.0 line), and `judge.prefer` on Verdicts rebuilt from the
 record returns the logged choice (`tests/unit/test_ear_pick_replay.py`). The
 34 v1.5.0 picks with rule cathar and both engines passing cannot be replayed:
-their logs lack the music flags.
+their logs lack the music flags. The record is strict JSON: a non-finite
+number is `null` (read back as unread), and a value that cannot be written
+leaves `replay {}`, so the line never fails a group.
 
 The judge's memory (2026-12-03): `judge.judge` widens each side to float64
 and drops its float32 read before the next, hands the pair to

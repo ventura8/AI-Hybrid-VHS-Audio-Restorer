@@ -10,6 +10,7 @@ log's `trips <n>` count included). `EAR_PICK` is the auto engine pick's line; si
 """
 
 import json
+import math
 import re
 
 GATE_LINE = re.compile(r"\[Two-pass\] Incumbent gate: (\S+) \((.*)\)")
@@ -47,21 +48,39 @@ def gate_reason(verdict, held):
 
 
 def pick_replay_text(verdicts, ranked):
-    """` replay {json}`: per engine its music flag, trip names, distance and the readings of `ranked` it carries."""
-    record = {name: _replay_entry(verdict, ranked) for name, verdict in verdicts.items()}
-    return " replay " + json.dumps(record, separators=(",", ":"))
+    """` replay {json}`: per engine its music flag, trip names, distance and the readings of `ranked` it carries.
+    Strict JSON: a non-finite number is null; a value that cannot be written gives an empty record, never an error."""
+    try:
+        record = {str(name): _replay_entry(verdict, ranked) for name, verdict in verdicts.items()}
+        return " replay " + json.dumps(record, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError, AttributeError):
+        return " replay {}"
+
+
+def _number(value):
+    """`value` as a float, None when it is None or not finite."""
+    number = None if value is None else float(value)
+    return number if number is not None and math.isfinite(number) else None
 
 
 def _replay_entry(verdict, ranked):
     """One verdict's replay fields."""
-    readings = {key: verdict.readings[key] for key in ranked if key in verdict.readings}
-    return {"music": bool(verdict.music), "trips": list(verdict.trips), "distance": verdict.distance, "readings": readings}
+    readings = {key: _number(verdict.readings[key]) for key in ranked if key in verdict.readings}
+    trips = [str(trip) for trip in verdict.trips]
+    return {"music": bool(verdict.music), "trips": trips, "distance": _number(verdict.distance), "readings": readings}
 
 
 def parse_ear_pick(line):
-    """`(choice, default, {engine: fields})` of an Ear pick line (fields empty on a pre-v1.5.1 line); None otherwise."""
+    """`(choice, default, {engine: fields})` of an Ear pick line (fields empty on a pre-v1.5.1 line); None otherwise.
+    A null reading is unread and left out."""
     match = EAR_PICK.search(line)
     if not match:
         return None
     record = json.loads(match.group(4)) if match.group(4) else {}
-    return match.group(1), match.group(2), record
+    return match.group(1), match.group(2), {name: _read_fields(fields) for name, fields in record.items()}
+
+
+def _read_fields(fields):
+    """One engine's parsed fields with its null (unread) readings left out."""
+    readings = {key: value for key, value in fields["readings"].items() if value is not None}
+    return {**fields, "readings": readings}

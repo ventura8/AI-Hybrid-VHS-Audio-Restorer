@@ -72,3 +72,44 @@ def test_a_pre_v151_line_parses_without_replay_fields():
 def test_replay_keeps_only_ranked_readings():
     verdict = judge.Verdict({_HISS: 1.0, "other.output.median": 2.0}, [], 1.0)
     assert '"other' not in gate_text.pick_replay_text({"e": verdict}, judge.RANKING)
+
+
+def _replay(verdicts, default):
+    """Format, parse and replay `verdicts` with `default`; the replayed choice."""
+    line = f"[Two-pass] Ear pick: x (rule {default}; y)" + gate_text.pick_replay_text(verdicts, judge.RANKING)
+    _choice, logged_default, record = gate_text.parse_ear_pick(line)
+    return judge.prefer(_replayed(record), logged_default), record
+
+
+def test_non_finite_values_are_null_and_replay_as_unread():
+    verdicts = {"a": judge.Verdict({_HISS: float("nan"), _PAUSE: 0.1}, [], float("inf")), "b": _verdict({_HISS: 0.2})}
+    text = gate_text.pick_replay_text(verdicts, judge.RANKING)
+    assert "NaN" not in text and "Infinity" not in text
+    replayed, record = _replay(verdicts, "b")
+    assert (record["a"]["distance"], record["a"]["readings"]) == (None, {_PAUSE: 0.1})
+    assert replayed == judge.prefer(_replayed(record), "b")
+
+
+def test_different_ranked_key_sets_replay():
+    verdicts = {"auto_pure_linear": _verdict({_HISS: 0.1, _PAUSE: 9.0}), "cathar": _verdict({_HISS: 3.0})}
+    assert _replay(verdicts, "cathar")[0] == judge.prefer(verdicts, "cathar")
+
+
+def test_a_default_missing_from_the_verdicts_replays():
+    verdicts = {"auto_pure_linear": _verdict({_HISS: 0.1}), "cathar": _verdict({_HISS: 3.0})}
+    assert _replay(verdicts, "other")[0] == judge.prefer(verdicts, "other")
+
+
+def test_a_numpy_reading_is_written_as_a_float():
+    import numpy as np
+
+    verdicts = {"e": judge.Verdict({_HISS: np.float32(0.5)}, [], np.float64(1.5))}
+    assert _replay(verdicts, "e")[1]["e"]["readings"] == {_HISS: 0.5}
+
+
+def test_an_unwritable_value_gives_an_empty_record_and_the_pick_stands(tmp_path, monkeypatch):
+    bad = {"auto_pure_linear": judge.Verdict({_HISS: object()}, [], 1.0), "cathar": _verdict({_HISS: 3.0})}
+    assert gate_text.pick_replay_text(bad, judge.RANKING) == " replay {}"
+    monkeypatch.setattr(judge, "prefer", lambda _v, _d: "cathar")
+    choice, line = _picked(bad, "cathar", tmp_path, monkeypatch)
+    assert choice == "cathar" and gate_text.parse_ear_pick(line)[2] == {}
