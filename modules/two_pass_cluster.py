@@ -26,6 +26,7 @@ from scipy.signal import resample_poly
 from . import config as cfg
 from .gate_text import gate_text, verdict_text
 from .utils import log_msg
+from .wav_rf64 import sf_format
 
 MIN_JUDGED_S = 15.0  # judge.WINDOW_S: the ear's window, kept here so the import stays lazy
 INCUMBENT = "incumbent"
@@ -144,7 +145,8 @@ def context(members, judged, original, incumbent_wav, rate):
 def joined(members, paths, rate, around, path):
     """Each member's `paths` entry as the ear judges it (`member_mono`), in order between `around`'s two pieces."""
     parts = [around[0]] + [member_mono(m, p, rate) for m, p in zip(members, paths)] + [around[1]]
-    sf.write(str(path), np.concatenate(parts), rate, subtype="FLOAT")
+    audio = np.concatenate(parts)
+    sf.write(str(path), audio, rate, subtype="FLOAT", format=sf_format(len(audio), 1))
     return path
 
 
@@ -193,5 +195,5 @@ def own_files(group, source, files, folder, rate):
 
 def write_mono(mono, rate, path):
     """`mono` written to `path` at `rate`; returns the path."""
-    sf.write(str(path), mono, rate, subtype="FLOAT")
+    sf.write(str(path), mono, rate, subtype="FLOAT", format=sf_format(len(mono), 1))
     return path

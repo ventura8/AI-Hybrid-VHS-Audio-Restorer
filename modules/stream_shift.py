@@ -13,6 +13,7 @@ import soundfile as sf
 
 from .memory_guard import reraise_unrecoverable
 from .utils import _remove_if_exists, _replace_with_valid_audio, log_msg
+from .wav_rf64 import sf_format
 
 BLOCK_FRAMES = 1 << 20
 
@@ -48,7 +49,7 @@ def _stream(src, temp_path, shift_samples, subtype):
     whole-tape write put them."""
     channels = _out_channels(src.channels)
     lead, skip, body, _tail = layout(src.frames, shift_samples)
-    with sf.SoundFile(str(temp_path), "w", samplerate=src.samplerate, channels=channels, subtype=subtype) as dst:
+    with sf.SoundFile(str(temp_path), "w", src.samplerate, channels, subtype, format=sf_format(src.frames, channels, subtype)) as dst:
         for out_start in range(0, src.frames, BLOCK_FRAMES):
             block = np.zeros((min(BLOCK_FRAMES, src.frames - out_start), channels))
             _read_into(src, block, out_start, lead, skip, body)

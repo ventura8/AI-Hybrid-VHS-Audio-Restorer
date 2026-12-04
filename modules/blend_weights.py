@@ -46,6 +46,7 @@ except ImportError:
 from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
 from .utils import log_msg
+from .wav_rf64 import sf_format
 
 # The analysis window the weights were fitted with. Changing it invalidates the model,
 # because every feature is expressed in terms of these bins.
@@ -419,7 +420,12 @@ def _write_blend(sources, rate, length, channels, model, target):
     target.parent.mkdir(parents=True, exist_ok=True)
     statistics = _recording_statistics(sources[0], rate, length, channels, target.with_suffix(".magnitudes"))
     try:
-        with atomic_target(target) as partial, sf.SoundFile(str(partial), "w", samplerate=rate, channels=channels, subtype="FLOAT") as out:
+        with (
+            atomic_target(target) as partial,
+            sf.SoundFile(
+                str(partial), "w", samplerate=rate, channels=channels, subtype="FLOAT", format=sf_format(_frame_count(length), channels)
+            ) as out,
+        ):
             for first in range(0, _frame_count(length), BLOCK_FRAMES):
                 last = min(first + BLOCK_FRAMES, _frame_count(length))
                 block = _blend_block(sources, rate, length, channels, model, statistics, first, last)

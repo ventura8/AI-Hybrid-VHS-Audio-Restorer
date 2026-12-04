@@ -9,6 +9,8 @@ float WAV and then read and write only the spans they change, with `soundfile`'s
 import numpy as np
 import soundfile as sf
 
+from .wav_rf64 import sf_format
+
 BLOCK = 1 << 20
 
 
@@ -16,7 +18,9 @@ def copy_float(source, target, gain=None):
     """`source` written to `target` as 32-bit float WAV, `BLOCK` frames at a time, each block times `gain` (float32)
     when one is given. Returns the sample rate."""
     with sf.SoundFile(str(source)) as reader:
-        with sf.SoundFile(str(target), "w", reader.samplerate, reader.channels, "FLOAT", format="WAV") as writer:
+        with sf.SoundFile(
+            str(target), "w", reader.samplerate, reader.channels, "FLOAT", format=sf_format(reader.frames, reader.channels)
+        ) as writer:
             for block in reader.blocks(blocksize=BLOCK, dtype="float32", always_2d=True):
                 writer.write(block if gain is None else (block * gain).astype(np.float32))
         return reader.samplerate

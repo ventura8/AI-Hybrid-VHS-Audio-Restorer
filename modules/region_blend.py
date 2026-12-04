@@ -27,6 +27,7 @@ import numpy as np
 import soundfile as sf
 
 from .hygiene import atomic_target
+from .wav_rf64 import sf_format
 
 FRAME = 2048
 HOP = FRAME // 4
@@ -183,7 +184,12 @@ def blend(base_path, layers, out_path, ramp_s=RAMP_DEFAULT_S):
         return Path(base_path)
     with sf.SoundFile(str(base_path)) as base:
         plan = _Plan(base, base.frames, base.channels, layers, clamp_ramp(ramp_s) * base.samplerate)
-        with atomic_target(out_path) as partial, sf.SoundFile(str(partial), "w", base.samplerate, base.channels, "FLOAT") as writer:
+        with (
+            atomic_target(out_path) as partial,
+            sf.SoundFile(
+                str(partial), "w", base.samplerate, base.channels, "FLOAT", format=sf_format(base.frames, base.channels)
+            ) as writer,
+        ):
             for block in _chunks(plan):
                 writer.write(block)
     return Path(out_path)

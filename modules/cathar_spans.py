@@ -41,7 +41,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import config, event_repair, wav_blocks
+from . import cathar_wav, config, event_repair, wav_blocks
 from .utils import CATHAR_BIN, log_msg, run_command_with_progress
 
 # stage -> (event kinds it repairs, margin in seconds, cut alignment in samples)
@@ -213,7 +213,8 @@ def _run_chunk(cathar_args, chunk_audio, rate, tmp_wav, task_desc):
     part, out = tmp_wav.with_name(f"{tmp_wav.stem}.part.wav"), tmp_wav.with_name(f"{tmp_wav.stem}.part_out.wav")
     sf.write(str(part), chunk_audio, rate, subtype="FLOAT")
     try:
-        run_command_with_progress([CATHAR_BIN] + cathar_args + [str(part), "-o", str(out), "--no-banner"], description=task_desc)
+        with cathar_wav.cathar_files(part, out) as readable:
+            run_command_with_progress([CATHAR_BIN] + cathar_args + [str(readable), "-o", str(out), "--no-banner"], description=task_desc)
         return sf.read(str(out), dtype="float32", always_2d=True)[0]
     finally:
         part.unlink(missing_ok=True)
@@ -301,7 +302,8 @@ def _run_into(args, input_wav, whole, task_desc):
     """cathar's whole-file run written to `whole` through a partial name, so a stopped run never leaves a cache hit."""
     partial = whole.with_name(f"{whole.stem}.partial.wav")
     try:
-        run_command_with_progress([CATHAR_BIN] + args + [str(input_wav), "-o", str(partial), "--no-banner"], description=task_desc)
+        with cathar_wav.cathar_files(input_wav, partial) as readable:
+            run_command_with_progress([CATHAR_BIN] + args + [str(readable), "-o", str(partial), "--no-banner"], description=task_desc)
         os.replace(partial, whole)
     finally:
         partial.unlink(missing_ok=True)

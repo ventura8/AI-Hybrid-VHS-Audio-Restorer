@@ -29,6 +29,7 @@ from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
+from .wav_rf64 import sf_format
 
 # Under half a decibel the stage leaves the output alone. The separator rescales only an
 # input that peaks over 0.9; on the 218 hunt and diagnosis clips whose input did not, the gain
@@ -57,7 +58,9 @@ def _scaled(source_wav, target_wav, gain):
     with (
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(source_wav)) as source,
-        sf.SoundFile(str(partial), "w", samplerate=source.samplerate, channels=source.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", source.samplerate, source.channels, "FLOAT", format=sf_format(source.frames, source.channels)
+        ) as out,
     ):
         for block in source.blocks(blocksize=BLOCK_SAMPLES, dtype="float64", always_2d=True):
             out.write((block * gain).astype(np.float32))

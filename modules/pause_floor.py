@@ -86,6 +86,7 @@ from .impulse_repair import _spans
 from .memory_guard import reraise_unrecoverable
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
+from .wav_rf64 import sf_format
 
 FRAME_S = 0.02
 # A pause's frames sit within this many dB of the quietest ones; the speech 20 dB and more above.
@@ -366,7 +367,9 @@ def fill_file_parts(reference_wav, restored_wav, target_wav, parts):
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(reference_wav)) as reference,
         sf.SoundFile(str(restored_wav)) as restored,
-        sf.SoundFile(str(partial), "w", samplerate=restored.samplerate, channels=restored.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", restored.samplerate, restored.channels, "FLOAT", format=sf_format(restored.frames, restored.channels)
+        ) as out,
     ):
         for start in range(0, restored.frames, BLOCK_SAMPLES):
             block = restored.read(BLOCK_SAMPLES, dtype="float32", always_2d=True)

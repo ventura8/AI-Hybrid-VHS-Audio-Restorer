@@ -13,6 +13,7 @@ import soundfile as sf
 
 from .stage_names import stage_output
 from .utils import log_msg
+from .wav_rf64 import sf_format
 
 # Long enough to cover a spoken word either side of a seam, short enough to stay negligible
 # against the shortest chunk.
@@ -77,7 +78,7 @@ def join_enhanced_chunks(chunk_paths, destination, overlap_seconds=CHUNK_OVERLAP
         blended = tail * (1.0 - fade) + block[:overlap_len] * fade
         joined = np.concatenate([head, blended, block[overlap_len:]], axis=0)
 
-    sf.write(str(destination), joined, sample_rate, subtype="FLOAT")
+    sf.write(str(destination), joined, sample_rate, subtype="FLOAT", format=sf_format(*joined.reshape(len(joined), -1).shape))
     return destination
 
 

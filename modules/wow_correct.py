@@ -45,6 +45,7 @@ from . import config as cfg
 from . import memory_guard
 from .hygiene import atomic_target
 from .utils import log_msg
+from .wav_rf64 import sf_format
 from .wow_spectra import streamed_welch
 from .wow_warp import WARP_NAME, save_warp
 
@@ -116,7 +117,9 @@ def correct_file(source, target, bounds):
     corrected scenes' time maps are saved beside it (`wow_warp.WARP_NAME`), so pass 1's positions follow the warp."""
     warps = []
     with sf.SoundFile(str(source)) as reader, atomic_target(target) as partial:
-        with sf.SoundFile(str(partial), "w", reader.samplerate, reader.channels, "FLOAT", format="WAV") as writer:
+        with sf.SoundFile(
+            str(partial), "w", reader.samplerate, reader.channels, "FLOAT", format=sf_format(reader.frames, reader.channels)
+        ) as writer:
             position = 0
             for index, (start, stop) in enumerate(sorted(bounds)):
                 _copy(reader, writer, position, start)

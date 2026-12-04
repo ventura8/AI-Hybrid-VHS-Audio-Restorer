@@ -15,6 +15,7 @@ from scipy.signal import resample_poly
 from . import config as cfg
 from . import two_pass_grid
 from .two_pass_maps import pad_bounds as _pad_bounds
+from .wav_rf64 import sf_format
 
 BLOCK = 1 << 18
 LEVEL_FRAME = 1024
@@ -35,7 +36,10 @@ def write_group_source(original, group, folder, pad):
     path = folder / "source.wav"
     info = sf.info(str(original))
     group.pieces, offset = [], 0
-    with sf.SoundFile(str(original)) as reader, sf.SoundFile(str(path), "w", info.samplerate, info.channels, "FLOAT") as writer:
+    with (
+        sf.SoundFile(str(original)) as reader,
+        sf.SoundFile(str(path), "w", info.samplerate, info.channels, "FLOAT", format=sf_format(info.frames, info.channels)) as writer,
+    ):
         for scene in group.scenes:
             lo, hi = _pad_bounds(scene, pad, info.frames)
             _copy_frames(reader, writer, lo, hi - lo)
@@ -229,7 +233,8 @@ def stitch(groups, rate_in, total, out_path, pad):
     stops = [scene.stop for scene in scenes[:-1]] + [total]
     plan = Plan(scenes, stops, _owners(groups), rate_in, _render_rate(groups), _render_channels(groups))
     rate_out, channels = plan.rate_out, plan.channels
-    with sf.SoundFile(str(out_path), "w", rate_out, channels, "FLOAT") as writer:
+    frames = total * rate_out // max(1, rate_in)
+    with sf.SoundFile(str(out_path), "w", rate_out, channels, "FLOAT", format=sf_format(frames, channels)) as writer:
         for index in range(len(scenes)):
             _write_scene(writer, plan, index, pad)
     return out_path
@@ -258,7 +263,7 @@ def cut_incumbent(incumbent_wav, group, path, rate_in):
     """
     with sf.SoundFile(str(incumbent_wav)) as reader:
         rate_out, channels = reader.samplerate, reader.channels
-        with sf.SoundFile(str(path), "w", rate_out, channels, "FLOAT") as writer:
+        with sf.SoundFile(str(path), "w", rate_out, channels, "FLOAT", format=sf_format(reader.frames, channels)) as writer:
             for lo, hi, offset in group.pieces:
                 count = _render_pos(offset, hi - lo, rate_in, rate_out) - _render_pos(offset, 0, rate_in, rate_out)
                 _copy_at(reader, writer, _render_pos(0, lo, rate_in, rate_out), count)

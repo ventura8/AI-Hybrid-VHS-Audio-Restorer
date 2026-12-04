@@ -11,6 +11,7 @@ from .config import DTW_RESOLUTION, SYNC_DTW_ENABLE, SYNC_METHOD
 from .hardware import CPU_THREADS, GPU_VRAM_GB
 from .memory_guard import reraise_unrecoverable
 from .utils import _remove_if_exists, _replace_with_valid_audio, _save_audio_atomic, draw_progress_bar, format_time, log_msg
+from .wav_rf64 import sf_format
 
 
 def _load_optional(module_name, attr_name=None):
@@ -382,7 +383,9 @@ def _warp_aligned_audio_cpu(processed_wav, index_blocks, output_wav):
 
 def _write_warped(handle, dtype, index_blocks, temp_path):
     """Writes every warped block of `handle` to `temp_path` (FLOAT WAV at the track's rate and channels)."""
-    with sf.SoundFile(str(temp_path), "w", samplerate=handle.samplerate, channels=handle.channels, subtype="FLOAT") as out:
+    with sf.SoundFile(
+        str(temp_path), "w", handle.samplerate, handle.channels, "FLOAT", format=sf_format(handle.frames, handle.channels)
+    ) as out:
         for block in index_blocks():
             out.write(_warp_block_cpu(handle, dtype, block))
 

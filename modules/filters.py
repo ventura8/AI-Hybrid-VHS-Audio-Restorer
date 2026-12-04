@@ -69,6 +69,7 @@ from .utils import (
     log_msg,
 )
 from .version import __version__
+from .wav_rf64 import RF64_AUTO_ARGS
 
 __all__ = [
     "build_post_denoise_cleanup_filter",
@@ -510,6 +511,7 @@ def _build_filter_audio_cmd(input_wav, output_tmp_wav, filter_str, threads):
         filter_str,
         "-acodec",
         "pcm_f32le",
+        *RF64_AUTO_ARGS,
         "-ar",
         "44100",
         "-y",

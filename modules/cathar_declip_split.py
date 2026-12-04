@@ -36,10 +36,12 @@ import soundfile as sf
 
 from . import batch_free_memory, batch_jobs, cathar_declip_chunks, memory_guard, ram_reservations
 from .batch_jobs import physical_cores, total_ram_gb
+from .cathar_wav import cathar_files
 from .process_owner import current, owned_by
 from .process_watchdog import kill_process_tree
 from .utils import CATHAR_BIN, log_msg, run_command_with_progress, running_processes
 from .wav_blocks import BLOCK
+from .wav_rf64 import sf_format
 
 # How often a failed declip re-kills a sibling that was still starting when the first kill ran.
 KILL_POLL_S = 0.2
@@ -131,8 +133,8 @@ def _part(tmp_wav, kind, channel, chunk):
     return tmp_wav.with_name(f"{tmp_wav.stem}.{kind}{channel}_{chunk}.wav")
 
 
-def _float_writer(path, rate, channels):
-    return sf.SoundFile(str(path), "w", rate, channels, "FLOAT", format="WAV")
+def _float_writer(path, rate, channels, frames):
+    return sf.SoundFile(str(path), "w", rate, channels, "FLOAT", format=sf_format(frames, channels))
 
 
 def part_pairs(tmp_wav, channels, chunks):
@@ -148,9 +150,10 @@ def _pieces(spans, start, end):
             yield chunk, lo - start, hi - start
 
 
-def _open_parts(stack, pairs, rate, channels):
-    """One mono writer per part input, as rows of channels holding their chunks."""
-    writers = [stack.enter_context(_float_writer(part, rate, 1)) for part, _out in pairs]
+def _open_parts(stack, pairs, reader):
+    """One mono writer per part input, as rows of channels holding their chunks (each at most the reader's length)."""
+    rate, channels = reader.samplerate, reader.channels
+    writers = [stack.enter_context(_float_writer(part, rate, 1, reader.frames)) for part, _out in pairs]
     chunks = len(writers) // channels
     return [list(row) for row in zip(*[iter(writers)] * chunks)]
 
@@ -158,7 +161,7 @@ def _open_parts(stack, pairs, rate, channels):
 def _split(input_wav, spans, pairs):
     """Writes every (channel, chunk) part of `input_wav` block by block; `pairs` are `part_pairs`' paths."""
     with sf.SoundFile(str(input_wav)) as reader, contextlib.ExitStack() as stack:
-        rows, start = _open_parts(stack, pairs, reader.samplerate, reader.channels), 0
+        rows, start = _open_parts(stack, pairs, reader), 0
         for block in reader.blocks(blocksize=BLOCK, dtype="float32", always_2d=True):
             for chunk, lo, hi in _pieces(spans, start, start + block.shape[0]):
                 for channel, row in enumerate(rows):
@@ -170,7 +173,8 @@ def _merge(outputs, channels, rate, tmp_wav):
     """Each chunk's channel outputs interleaved into `tmp_wav` in chunk order, block by block; a chunk whose channel
     outputs differ in length is refused."""
     chunks = len(outputs) // channels
-    with _float_writer(tmp_wav, rate, channels) as writer:
+    frames = sum(sf.info(str(path)).frames for path in outputs[:chunks])
+    with _float_writer(tmp_wav, rate, channels, frames) as writer:
         for chunk in range(chunks):
             _merge_chunk([outputs[channel * chunks + chunk] for channel in range(channels)], writer)
 
@@ -196,8 +200,9 @@ def _remove(paths):
 def _declip_one(cmd_args, part, out, total_duration, owner):
     """Declips one part; its command is tagged with `owner`, the caller's, so an abort of the caller kills it."""
     with owned_by(owner):
-        cmd = [CATHAR_BIN] + list(cmd_args) + [str(part), "-o", str(out), "--no-banner"]
-        run_command_with_progress(cmd, description=f"Cathar Declip ({part.stem.rsplit('.', 1)[-1]})", total_duration=total_duration)
+        with cathar_files(part, out) as readable:
+            cmd = [CATHAR_BIN] + list(cmd_args) + [str(readable), "-o", str(out), "--no-banner"]
+            run_command_with_progress(cmd, description=f"Cathar Declip ({part.stem.rsplit('.', 1)[-1]})", total_duration=total_duration)
         return out
 
 

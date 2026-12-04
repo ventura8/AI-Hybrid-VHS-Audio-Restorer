@@ -56,6 +56,7 @@ from . import stage_cache as _stage_cache
 from . import stage_cache_key as _stage_cache_key
 from . import tape_context as _tape_context
 from . import utils as _utils
+from . import wav_rf64 as _wav_rf64
 from .config import (
     APL_MUSIC_NEURAL_MODEL,
     APL_NEURAL_MODEL,
@@ -214,6 +215,7 @@ def _extract_audio_step(video_path, original_wav, total_duration=None):
             *gap_fill,
             "-acodec",
             "pcm_f32le",
+            *_wav_rf64.RF64_AUTO_ARGS,
             "-ar",
             str(PIPELINE_SAMPLE_RATE),
             "-y",
@@ -639,7 +641,8 @@ def _run_denoise_separator(
 def _write_float_blocks_atomic(wav_path, info, temp_path):
     """Streams audio blocks to a temporary float32 WAV and replaces target."""
     try:
-        with sf.SoundFile(str(temp_path), mode="w", samplerate=info.samplerate, channels=info.channels, subtype="FLOAT") as out_f:
+        fmt = _wav_rf64.sf_format(info.frames, info.channels)
+        with sf.SoundFile(str(temp_path), "w", info.samplerate, info.channels, "FLOAT", format=fmt) as out_f:
             for block in sf.blocks(str(wav_path), blocksize=65536, dtype="float32", always_2d=True):
                 out_f.write(block)
         temp_path.replace(wav_path)
@@ -1194,6 +1197,7 @@ def _run_dsp_filter_file(input_wav, output_wav, filter_expr, desc, total_duratio
         filter_expr,
         "-acodec",
         "pcm_f32le",
+        *_wav_rf64.RF64_AUTO_ARGS,
         "-ar",
         str(PIPELINE_SAMPLE_RATE),
         "-y",

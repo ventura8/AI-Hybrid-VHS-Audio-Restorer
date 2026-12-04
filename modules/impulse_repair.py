@@ -50,6 +50,7 @@ from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
 from .stage_names import stage_output
 from .utils import log_msg
+from .wav_rf64 import sf_format
 
 # Model order, detection block, and the span limits. A tape's pops are a few samples to a
 # couple of milliseconds; anything longer than MAX_SPAN_SAMPLES is not a pop and is left to
@@ -309,7 +310,9 @@ def _depop_file(input_wav, target, threshold, min_prominence_db):
     """Streams `input_wav` through the stage into `target`; returns the number of spans refilled."""
     with sf.SoundFile(str(input_wav)) as reader, atomic_target(target) as partial:
         attempts = _all_attempts(reader, threshold, min_prominence_db)
-        with sf.SoundFile(str(partial), "w", reader.samplerate, reader.channels, "FLOAT", format="WAV") as writer:
+        with sf.SoundFile(
+            str(partial), "w", reader.samplerate, reader.channels, "FLOAT", format=sf_format(reader.frames, reader.channels)
+        ) as writer:
             return _repair_stream(reader, writer, attempts)
 
 

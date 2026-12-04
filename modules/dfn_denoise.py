@@ -38,6 +38,7 @@ from scipy.signal import lfilter, resample_poly
 from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
 from .utils import log_msg
+from .wav_rf64 import sf_format
 
 MODEL_DIR = Path(__file__).resolve().parent.parent / "models" / "deepfilternet3"
 NETWORKS = ("enc", "erb_dec", "df_dec")
@@ -336,7 +337,7 @@ def denoise(input_wav, output_dir, atten_lim_db=DEFAULT_ATTEN_LIM_DB, model_dir=
     with atomic_target(target) as partial, sf.SoundFile(str(input_wav)) as source:
         rate = source.samplerate
         pieces = segments(source.frames, int(SEGMENT_S * rate), int(CONTEXT_S * rate), int(CROSSFADE_S * rate))
-        with sf.SoundFile(str(partial), "w", samplerate=rate, channels=source.channels, subtype="FLOAT") as out:
+        with sf.SoundFile(str(partial), "w", rate, source.channels, "FLOAT", format=sf_format(source.frames, source.channels)) as out:
             _write_pieces(source, out, pieces, lambda block: enhance_block(block, rate, sessions, params, atten_lim_db))
     log_msg(f"    [DFN3] Denoised with an attenuation limit of {abs(float(atten_lim_db)):.1f} dB.")
     return target
