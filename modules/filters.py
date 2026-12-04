@@ -10,7 +10,7 @@ and robust process execution for VHS native DSP restoration and pre-conditioning
 - Stage 4: Analog Preamp De-Clipping (peak clipping threshold reconstruction via adeclip).
 - Stage 5: Impulsive Pop/Click Suppression (adeclick) and Motor Rumble Highpass (45-75 Hz).
 - Stage 6: Fundamental & Harmonic Mains Buzz Rejection (50/60/100/120 Hz notch filters;
-  scanner_mains_vote keeps the head's vote or confirms it on the whole analysed signal).
+  scanner_mains_vote keeps the head's vote, confirms it or takes its family from the whole analysed signal).
 - Stage 7: CRT Horizontal Flyback Line Whine Notch (15.625 kHz PAL / 15.734 kHz NTSC; crt_detect_mode
   finds the line in the first 0.74 s or in the whole file's averaged spectrum).
 - Stage 8: Camcorder Plastic Enclosure Acoustic Resonance Notching (1.5 kHz - 3.5 kHz).
@@ -648,8 +648,10 @@ MAINS_CANDIDATES_DEFAULT = (50.0, 60.0, 100.0, 120.0)
 def _detect_mains_buzz_notch(signal_data, sr, line_rate_hz=0.0):
     """Detects 50Hz (PAL), 59.94/60Hz (NTSC), or harmonic buzz peaks.
 
-    `scanner_mains_vote` picks the vote: 'head' (`_head_mains_vote`, every release's) or
-    'confirmed' (`modules/mains_vote.py`: that vote, kept where the whole signal carries hum).
+    `scanner_mains_vote` picks the vote: 'head' (`_head_mains_vote`, every release's),
+    'confirmed' (`modules/mains_vote.py`: that vote, kept where the whole signal carries hum) or
+    'family' (the head's vote only as the trigger; the family and its fundamental from the whole
+    signal's harmonics, the line rate breaking an exact tie).
 
     Args:
         signal_data (numpy.ndarray): Mono audio waveform samples.
@@ -661,10 +663,12 @@ def _detect_mains_buzz_notch(signal_data, sr, line_rate_hz=0.0):
         float: Detected notch frequency in Hz (0.0 if no buzz detected).
     """
     notch = _head_mains_vote(signal_data, sr, line_rate_hz)
-    if SCANNER_MAINS_VOTE != "confirmed":
+    if SCANNER_MAINS_VOTE == "head":
         return notch
     from . import mains_vote
 
+    if SCANNER_MAINS_VOTE == "family":
+        return mains_vote.family_notch(signal_data, sr, notch, line_rate_hz)
     return mains_vote.confirmed_notch(signal_data, sr, notch)
 
 

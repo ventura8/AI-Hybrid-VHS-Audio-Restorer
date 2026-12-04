@@ -1,0 +1,160 @@
+"""scanner_mains_vote 'family': the head only triggers; the whole signal's harmonics name the family, notched at its fundamental.
+
+The head (filters._head_mains_vote) fires on noise and its candidates are forced by a line rate the CRT head
+search reads off hiss, so a PAL tape read at 15734 Hz can never name its 50 Hz hum. 'family' keeps the head's
+vote as the trigger, reads spectral_denoise.harmonic_excess_db at 50 and 60 Hz over the whole analysed
+signal, keeps the larger at 6 dB or more, and lets the line rate break only an exact tie.
+The notch flows to the pre-conditioning pair, auto_pure_linear's harmonics, cathar's dehum family and
+hum_cancel's waiver through the strategy's notch_hz, the one value they all read.
+"""
+
+from unittest.mock import patch
+
+import numpy as np
+import pytest
+
+from modules import auto_scanner, cathar, filters, hum_cancel, mains_vote, spectral_denoise
+
+RATE = 44100
+VOTE_CONSTANT = "modules.filters.SCANNER_MAINS_VOTE"
+FAMILY = "family"
+LOG = "modules.mains_vote.log_msg"
+READING = "harmonic_excess_db"
+NTSC_LINE_HZ = 15734.0
+PAL_LINE_HZ = 15625.0
+
+
+def _series(mains_hz, seconds=10, seed=1, scale=1.0):
+    """An eight-harmonic mains series (1/k amplitudes from 0.02 times `scale`) in white noise at 0.01."""
+    rng = np.random.default_rng(seed)
+    t = np.arange(seconds * RATE) / RATE
+    hum = sum((0.02 * scale / k) * np.sin(2 * np.pi * mains_hz * k * t + k) for k in range(1, 9))
+    return (hum + 0.01 * rng.standard_normal(len(t))).astype(np.float32)
+
+
+def _noise(seed, seconds=10):
+    """White noise at 0.1."""
+    return (0.1 * np.random.default_rng(seed).standard_normal(seconds * RATE)).astype(np.float32)
+
+
+def _family(signal, line_rate_hz):
+    """`_detect_mains_buzz_notch` under 'family', the log silenced."""
+    with patch(VOTE_CONSTANT, FAMILY), patch(LOG):
+        return filters._detect_mains_buzz_notch(signal, RATE, line_rate_hz)
+
+
+def test_head_never_reaches_the_family_vote():
+    """The default keeps every release's vote: the family reading is not called."""
+    with patch.object(mains_vote, "family_notch") as family:
+        notch = filters._detect_mains_buzz_notch(_series(50.0), RATE, PAL_LINE_HZ)
+    assert (notch, family.called) == (50.0, False)
+
+
+def _ntsc_head_fire_on_50_hz():
+    """The first draw of 49.95 Hz hum (0.005 fundamental) in noise where the NTSC-held head fires, by chance, at 60/120."""
+    for seed in range(60):
+        signal = _series(49.95, seconds=4, seed=seed, scale=0.25)
+        if filters._head_mains_vote(signal, RATE, NTSC_LINE_HZ) > 0:
+            return signal
+    raise AssertionError("no chance fire")
+
+
+def test_a_50_hz_hum_read_as_ntsc_is_notched_at_50():
+    """49.95 Hz hum with the line rate forced to 15734: the head can only offer 60/120, the family names 50."""
+    signal = _ntsc_head_fire_on_50_hz()
+    assert filters._head_mains_vote(signal, RATE, NTSC_LINE_HZ) in (60.0, 120.0)
+    assert _family(signal, NTSC_LINE_HZ) == 50.0
+
+
+def test_a_60_hz_hum_read_as_pal_is_notched_at_60():
+    """60 Hz hum with the line rate forced to 15625, the PAL-held head firing at 50 or 100, is notched at 60."""
+    with patch.object(filters, "_head_mains_vote", return_value=100.0):
+        assert _family(_series(60.0), PAL_LINE_HZ) == 60.0
+
+
+def test_a_second_harmonic_vote_notches_the_fundamental():
+    """A 60 Hz series whose head votes 120 is notched at 60 (the pair covers 120)."""
+    signal = _series(60.0)
+    assert (filters._head_mains_vote(signal, RATE, 0.0), _family(signal, 0.0)) == (120.0, 60.0)
+
+
+def test_white_noise_with_a_head_fire_keeps_no_notch():
+    """A head fire on noise reads under 6 dB at both families and is dropped, with both readings logged."""
+    with patch.object(filters, "_head_mains_vote", return_value=60.0), patch(VOTE_CONSTANT, FAMILY), patch(LOG) as log:
+        notch = filters._detect_mains_buzz_notch(_noise(5), RATE, NTSC_LINE_HZ)
+    assert notch == 0.0
+    assert "at 50 / 60 Hz, under 6); no notch." in log.call_args.args[0]
+
+
+def _short_noise(seed):
+    """2 s of white noise at 0.1."""
+    return _noise(seed, seconds=2)
+
+
+def _head_fires(signal):
+    """Whether the free head vote notches `signal`."""
+    return filters._head_mains_vote(signal, RATE, 0.0) > 0
+
+
+def _free_family(signal):
+    """The family vote with no line rate."""
+    return _family(signal, 0.0)
+
+
+def test_the_head_fires_on_noise_and_the_family_vote_clears_every_fire():
+    """The mechanism: over 40 draws of 2 s of white noise the head notches many; the family vote keeps none."""
+    fires = list(filter(_head_fires, map(_short_noise, range(40))))
+    assert len(fires) >= 10
+    assert list(map(_free_family, fires)) == [0.0] * len(fires)
+
+
+def test_a_head_that_did_not_fire_reads_nothing():
+    """No head vote, no notch and no whole-signal reading: the vote never adds a notch."""
+    with patch.object(filters, "_head_mains_vote", return_value=0.0), patch.object(spectral_denoise, READING) as reading:
+        assert _family(_series(50.0), 0.0) == 0.0
+    assert reading.called is False
+
+
+def test_the_trigger_is_the_shipped_head_vote():
+    """The trigger is the head as shipped, held to the line rate: 'family' adds no notch where 'head' had none."""
+    with patch.object(filters, "_head_mains_vote", return_value=0.0) as head:
+        _family(_series(50.0), NTSC_LINE_HZ)
+    assert head.call_args.args[2] == NTSC_LINE_HZ
+
+
+@pytest.mark.parametrize(
+    "readings, line_rate_hz, expected",
+    [
+        ({50.0: 9.0, 60.0: 9.0}, NTSC_LINE_HZ, 60.0),
+        ({50.0: 9.0, 60.0: 9.0}, PAL_LINE_HZ, 50.0),
+        ({50.0: 9.0, 60.0: 9.0}, 0.0, 50.0),
+        ({50.0: 6.55, 60.0: 6.30}, NTSC_LINE_HZ, 50.0),
+        ({50.0: 6.0, 60.0: 0.0}, 0.0, 50.0),
+        ({50.0: 5.99, 60.0: 0.0}, 0.0, 0.0),
+        ({50.0: 5.9, 60.0: 5.9}, NTSC_LINE_HZ, 0.0),
+    ],
+)
+def test_the_line_rate_only_breaks_a_tie(readings, line_rate_hz, expected):
+    """Only an exact tie goes to the line rate's family (a-e home video's 6.55 / 6.30 under 15734 stays 50); 6 dB is inclusive."""
+    with patch.object(spectral_denoise, READING, side_effect=lambda _s, _r, hz: readings[hz]), patch(LOG):
+        assert mains_vote.family_notch(np.zeros(4), RATE, 100.0, line_rate_hz) == expected
+
+
+def test_a_corrected_family_is_logged():
+    """A head 120 on a 50 Hz tape names both frequencies."""
+    with patch.object(spectral_denoise, READING, side_effect=lambda _s, _r, hz: 9.0 if hz == 50.0 else 1.0), patch(LOG) as log:
+        mains_vote.family_notch(np.zeros(4), RATE, 120.0)
+    assert "the head's 120 Hz corrected to 50 Hz (9.00 dB" in log.call_args.args[0]
+
+
+def test_the_family_flows_to_every_consumer():
+    """A head 120 on 49.95 Hz hum: notch_hz carries 50 to the pre-conditioning pair, cathar's dehum and hum_cancel."""
+    head_120 = patch.object(filters, "_head_mains_vote", return_value=120.0)
+    with patch(VOTE_CONSTANT, FAMILY), patch(LOG), head_120:
+        profile = auto_scanner._extract_profile_from_signal(_series(49.95), RATE)
+    notch = profile["notch_hz"]
+    graph = filters._precondition_filter_from_config({"highpass_hz": 80, "notch_hz": notch})
+    assert notch == 50.0
+    assert "f=50.0" in graph and "f=100.0" in graph
+    assert cathar._dehum_freq_arg(notch, autodetect=False) == "50"
+    assert hum_cancel._scanner_notch_hz({"profile": {"notch_hz": notch}}) == 50.0

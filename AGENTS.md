@@ -34,7 +34,8 @@ alignment:
 - **Surgical Tone Notching**: mains hum constrained to the family the detected
   video line rate allows and always notched at its fundamental (the scan's
   0.74 s vote fires on noise; `scanner_mains_vote: confirmed` keeps a notch
-  only where the whole scanned signal carries the hum, off), 15.625k/15.734k
+  only where the whole scanned signal carries the hum, and `family` also
+  takes the family from it, both off), 15.625k/15.734k
   CRT flyback whistle located by band search (`crt_detect_mode`: the first
   0.74 s, `head`, the default, whose threshold hiss alone clears, or the whole
   file's averaged spectrum, `welch`), and enclosure acoustic resonance gated so
