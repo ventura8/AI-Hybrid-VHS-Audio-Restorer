@@ -362,6 +362,16 @@ batch_jobs: auto
 #     in the right family; 42 of the 355 hum-free realistic-v2 fixtures (19 of
 #     150 music, 109 without the per-frame gate). Waits for the ear
 #     (MAINS_SERIES.md).
+#   - 'audible' (2026-12-04, opt-in): the head ignored; 50 / 60 Hz h1 or h2 is
+#     notched only where its line, as a median over the quietest 30% of 2 s
+#     stretches with each file's loud frames at ear v4's critical level (86.8 dB
+#     SPL with AI_RESTORE_LISTENER, else 75), clears ISO 226 at its own
+#     frequency (read at k * f0' with mains_notch_center 'measured'). Offline at
+#     0 dB: 8 of the 10 local noise fires lose their notch (lines 7-15 dB under
+#     the threshold), 55 of 125 IA noise fires keep one, all 105 realistic-v2
+#     hum fixtures notched, 14 of 355 hum-free ones; but only 7 of 18 IA
+#     head/family 'agree' clips and 1 of 10 series hits carry an audible h1 / h2
+#     line. Waits for the ear (HUM_AUDIBLE_VOTE.md).
 # mains_notch_center (2026-12-04, opt-in): where every ffmpeg mains notch sits once a
 #   vote placed one (the pre-conditioning Q 15 pair, auto_pure_linear's Q 30 third to
 #   fifth harmonics and its post-denoise Q 40, auto_ffmpeg_native's pair).

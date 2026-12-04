@@ -2031,6 +2031,32 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   while a held A1 bass bed is a full series at 55 Hz (realistic-v2's
   music-only fixtures, 5-6 harmonics). At 3 it keeps 3 of the 10 IA hits
   and still adds 10 hum-free music fixtures; at 1, 7 of 10 and 25. Off.
+- `audible` (2026-12-04, `mains_audible.audible_notch`, opt-in) ignores
+  the head and asks whether the listener hears the line. Each file's loud
+  frames play at ear v4's critical level (`ear.hiss_floor.L_CRIT_DB`:
+  86.8 dB SPL with `AI_RESTORE_LISTENER`, else 75), and the 50 / 60 Hz
+  families' h1 and h2 are read in 2 s Hann stretches every 1 s (0.5 Hz
+  bins): the strongest bin within 0.5% that is a local peak, its +-3-bin
+  lobe less the +-6 Hz ring's mean, held only 3 dB over the ring. A
+  harmonic is notched where that line, as a median over the quietest 30% of
+  stretches, clears ISO 226 at its own frequency by `AUDIBLE_MARGIN_DB`
+  (0); the best margin's family wins, at h1 when h1 clears, else at h2.
+  With `mains_notch_center: measured` each harmonic is read at `k*f0'`,
+  where its notch would sit. ISO 226, not the ear's masked threshold, which
+  floors the band holding 50 Hz at about 53.7 dB SPL (its centre's
+  threshold). Offline on the scan's analysis audio
+  (`D:/ai_restore_work/v151_v2_confirm/HUM_AUDIBLE_VOTE.md`, local): 8 of
+  the 10 local noise fires drop their notch (008, 009, 011-016, lines 7-15
+  dB under the threshold), 007 moves to 50 Hz (+2.5) and Vaccin keeps
+  120 Hz (+39.8); it adds a notch on Tele7abc (60 Hz nominal, 50 measured)
+  and on both Gaudeamus tapes (100 Hz, +20). Of the 125 IA noise fires it
+  keeps 55; of realistic-v2's 105 hum fixtures all, of the 355 hum-free
+  14 (`head` 79, `family` 37, `series` 42). It finds 7 of the 18 IA
+  head/family `agree` clips and 1 of the 10 `series` hits (5 with
+  `measured`): most labelled hum carries no audible h1 / h2 line in its
+  quiet stretches. With `measured` the 5% centre search finds the music
+  beds' 98 Hz partial again (15 of 150 music fixtures). Opt-in until the
+  ear (`tests/unit/test_scanner_mains_audible.py`).
   `mains_notch_center` (`nominal`, the default, keeps every output's bytes;
   `measured`) centres every ffmpeg mains notch, whichever vote placed it,
   on `k*f0'`: the strongest quiet-frame line within 5% of the notched one,

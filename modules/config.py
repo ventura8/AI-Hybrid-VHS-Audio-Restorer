@@ -1054,7 +1054,9 @@ VALID_CRT_DETECT_MODES = {"head", "welch"}
 # right-family notch kept) and that does not test it; against realistic-v2's labels it clears 17 of the 29 false
 # fires and drops 5 of the 71 right-family hum notches. Not judged by ear yet.
 # 'series' (opt-in) may add a notch the head missed (mains_vote.series_notch; MAINS_SERIES.md).
-VALID_SCANNER_MAINS_VOTES = {"head", "confirmed", "family", "series"}
+# 'audible' (opt-in) notches a 50 / 60 Hz family's h1 or h2 only where its line, in the quietest 30% of 2 s stretches
+# at ear v4's critical level, clears ISO 226 at its own frequency (mains_audible.audible_notch; HUM_AUDIBLE_VOTE.md).
+VALID_SCANNER_MAINS_VOTES = {"head", "confirmed", "family", "series", "audible"}
 VALID_MAINS_NOTCH_CENTERS = {"nominal", "measured"}
 
 
@@ -1359,7 +1361,8 @@ def load_config():
         "crt_detect_mode": "head",
         # The scan's mains vote: the first 32768 samples' single-bin vote ('head', every release's, so every
         # output keeps its bytes) or that vote confirmed by the whole analysed signal's harmonic excess
-        # ('confirmed', 'family' or 'series', VALID_SCANNER_MAINS_VOTES); not yet judged by ear.
+        # ('confirmed', 'family' or 'series', VALID_SCANNER_MAINS_VOTES), or replaced by the line's audibility at the
+        # listener's level ('audible'); not yet judged by ear.
         "scanner_mains_vote": "head",
         # Where every ffmpeg mains notch sits once a vote placed one: the nominal family k * 50 / 60 Hz ('nominal',
         # every release's, so every output keeps its bytes) or the line the tape carries, k * f0' fitted on the whole

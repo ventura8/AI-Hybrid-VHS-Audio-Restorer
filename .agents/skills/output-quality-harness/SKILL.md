@@ -802,6 +802,19 @@ something even when nothing is heard:
   -96 dBFS meet a 16-bit output's floor: record the format in
   `--connection`.
 
+Known limitation (2026-12-04, no ear code changed): `auditory.masked_threshold`
+is blind at mains frequencies. It floors each 1-ERB band at the threshold in
+quiet of the band's centre, and the band holding 50 Hz is centred near 30 Hz,
+so its floor reads about 53.7 dB SPL there, 10 dB over ISO 226 at 50 Hz (44.0)
+and 27 over it at 100 Hz (26.5): every hum line under that floor reads masked.
+The listener's measured threshold covers only 1-12.5 kHz, so nothing corrects
+it below. Never judge hum audibility with `masked_threshold` or `band_nmr`.
+Read the line's own level against ISO 226 at its own frequency (the spreading
+term alone, without the floor, where masking matters), as
+`modules/mains_audible.py` and `v151_v2_confirm/HUM_AUDIBILITY.md` do; at
+50-120 Hz the programme's spread sits 10-40 dB under ISO 226 in the quiet
+frames, so the absolute threshold decides.
+
 Session 1 commands written before 2026-10-12 need `--device` and
 `--volume` (they pass both), and Block 1 now plays at -23 dBFS instead of
 APL's own -14.6 dBFS: raise the volume by the difference, record the
