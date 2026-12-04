@@ -196,7 +196,7 @@ set's hum was 0.045 linear on exactly 50 Hz, set so the low band lands at the
 corpus figure against Piper speech. At the calibrated listener's level (loud
 frames at 86.8 dB SPL) that put every line +24 to +49 dB over ISO 226, where
 the IA clips read -15 to +37 dB, many under the threshold, and real tape hum
-is often 1-5 % off the grid. The default `ia` model draws, per hum fixture,
+is often 1-5 % off the grid. The `ia` model draws, per hum fixture,
 the video standard of the tape's line whine as the 68 IA hum clips read it
 (none 34, PAL 22, NTSC 12) and records that whine unless the class records
 its own; the family given that standard, from the same clips' most audible
@@ -205,14 +205,28 @@ speed-shifted series on 8 in 43 (offsets from the 18 shifted IA centres, with
 an on-grid companion on 15 in 18 of them); and the h1 and h2 quiet-stretch
 margins over ISO 226 as one IA clip read them together
 (`HUM_AUDIBLE_VOTE.csv`), "no held line" left out of the series (35 of 68
-clips hold neither). The manifest lists them (`hum_lines`). Its draws come
-from a stream seeded off the shared generator's state without advancing it,
-so every hum-free fixture keeps its samples and its bytes but for
-libsndfile's PEAK timestamp. `fixed` is the old hum. Trial 1 drew one margin
-read at each clip's strongest 40-130 Hz line and put 60 Hz beside PAL whine
-(`FIXTURE_HUM_REALISM.md`); trial 2 and the IA reference's selection bias
-are in `FIXTURE_HUM_REALISM_2.md` (v1.5.1 confirmation folder). Do not
-regenerate `artifacts/realistic-v2` with it until the ear's screen says so.
+clips hold neither). Each margin is read against the clean programme's loud
+frames as the ear reads them (`modules.ear.auditory.loud_frame_power`, the
+mean of the 1024-sample frames at or over their 70th percentile), before the
+recorder's gain control, its 0.7-peak rescale and the tape's faults; on a
+finished hum-plus-hiss fixture the line reads within 3 dB of its drawn margin
+(0.5 dB on the test's fixture). The manifest lists the series that put hum
+on the tape (`hum_lines`, each with `family`, `f0`, `margin_db`,
+`margin_h2_db`, `level`, `level_h2`, `standard`), `hum_present` (false where
+the drawn clip held no line: the class still lists "hum" in `defects` but the
+tape carries none, `hum_lines` empty) and the drawn whine (`hum_standard`).
+Its draws come from a stream seeded off the shared generator's state without
+advancing it, so every hum-free fixture keeps its samples and its bytes but
+for libsndfile's PEAK timestamp. `fixed`, the default, is the old hum: 0.045
+on 50 Hz, its record in the same schema (margins and standard None). Trial 1
+drew one margin read at each clip's strongest 40-130 Hz line and put 60 Hz
+beside PAL whine (`FIXTURE_HUM_REALISM.md`); trial 2 and the IA reference's
+selection bias are in `FIXTURE_HUM_REALISM_2.md` (v1.5.1 confirmation
+folder). The default stays `fixed` until the ear's screen passes. `ia`
+changes every hum fixture's audio, so their verdict and LSD histories no
+longer compare across the switch; after regenerating with it, run
+`scripts/validate_fixture_realism.py` and re-baseline the hum fixtures'
+scores before any setting is judged on them.
 
 `--digital-mute` adds one opt-in class, `digitalmute_m15`: the speech-led
 base with tape noise only, and one or two gaps of 0.75-3 s cut hard into the

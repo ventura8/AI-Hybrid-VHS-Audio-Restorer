@@ -594,8 +594,16 @@ def _write_pair(out_dir, name, signals, defects, music, margin):
         "degraded": f"{name}_vhs.wav",
     }
     if "hum" in defects:
-        record["hum_lines"] = realistic_hum.last_plan()
+        record.update(_hum_record(realistic_hum.last_plan()))
     return record
+
+
+def _hum_record(plan):
+    """A hum fixture's manifest fields: the series that put hum on the tape (`hum_lines`),
+    whether any did (`hum_present`: False where the drawn IA clip held no line, so the class
+    lists "hum" but the tape carries none), and the drawn whine standard (`hum_standard`)."""
+    lines = realistic_hum.held_lines(plan)
+    return {"hum_lines": lines, "hum_present": bool(lines), "hum_standard": plan[0]["standard"] if plan else None}
 
 
 def _discover_languages(fixtures_dir):
@@ -752,6 +760,13 @@ def _tape_faults(degraded, rate, defects, noise, rng, work_dir):
 def _record(programme, rate, hum, rng, whine=True):
     """The recorder: hum from its supply (with its line whine unless the class records its own),
     and its gain control riding the level.
+
+    The `ia` hum's margins are set here, against the clean programme's loud frames, before the
+    gain control, the 0.7-peak rescale and the tape's faults. The rescale and a uniform gain
+    move programme and hum alike; the slow gain control lifts the quiet frames, the hum with
+    them, and the hiss adds to the loud frames, so on the finished output of a hum-plus-hiss
+    fixture the line reads within 3 dB of its drawn margin
+    (`test_realistic_hum.test_the_margin_holds_on_a_finished_degraded_fixture`).
 
     Levelled back to the programme's 0.7 peak afterwards, since the gain control lifted a
     dense music-led fixture past full scale and the clipping detector read it as clipped.
@@ -1038,8 +1053,11 @@ def _parse_args():
     parser.add_argument(
         "--hum-model",
         choices=realistic_hum.HUM_MODELS,
-        default="ia",
-        help="ia: level and frequency drawn from real IA hum at the calibrated level; fixed: 0.045 on 50 Hz (the old set)",
+        default="fixed",
+        help=(
+            "fixed (default until the ear's screen passes): 0.045 on 50 Hz, the set as validated; "
+            "ia: level and frequency drawn from real IA hum at the calibrated level, which changes every hum fixture"
+        ),
     )
     return parser.parse_args()
 

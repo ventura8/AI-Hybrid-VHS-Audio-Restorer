@@ -8,6 +8,7 @@ puts each line at the margin it drew, on the frequency it drew.
 import numpy as np
 import pytest
 
+from modules.ear import auditory
 from scripts import make_realistic_fixtures_v2 as gen
 from scripts import realistic_defects as defects
 from scripts import realistic_hum as hum
@@ -17,10 +18,10 @@ RATE = 44100
 
 @pytest.fixture(autouse=True)
 def _ia_model():
-    """Every test starts and ends on the default model."""
+    """Every test starts on the ia model and leaves the module on its default, fixed."""
     hum.set_model("ia")
     yield
-    hum.set_model("ia")
+    hum.set_model("fixed")
 
 
 def _speech(seconds=4.0):
@@ -65,10 +66,43 @@ def _held_seed():
     raise AssertionError("no seed")
 
 
+def _ear_loud_db(signal):
+    """The ear's own loud-frame level (modules.ear.auditory), not the generator's copy of it."""
+    return 10.0 * np.log10(auditory.loud_frame_power(np.asarray(signal, dtype=np.float64)[:, np.newaxis]))
+
+
 def _margin_read(hummed, speech, freq):
     line = _line_db(hummed.astype(np.float64) - speech, freq)
-    loud_db = 10.0 * np.log10(hum.loud_frame_power(speech))
-    return line - loud_db + hum.LISTENER_LEVEL_DB - hum.iso226_threshold_db(freq)
+    return line - _ear_loud_db(speech) + hum.LISTENER_LEVEL_DB - hum.iso226_threshold_db(freq)
+
+
+def test_the_loud_frame_power_is_the_ears_mean_over_the_70th_percentile():
+    speech = _speech()
+    frames = speech[: len(speech) // 1024 * 1024].astype(np.float64).reshape(-1, 1024)
+    power = np.mean(frames**2, axis=1)
+    expected = np.mean(power[power >= np.percentile(power, 70.0)])
+    assert hum.loud_frame_power(speech) == pytest.approx(expected, rel=1e-9)
+    assert 10.0 * np.log10(hum.loud_frame_power(speech)) == pytest.approx(_ear_loud_db(speech), abs=1e-9)
+
+
+def _degraded_with_held_lines(speech, noise):
+    """A finished hum-plus-hiss fixture whose one series holds both h1 and h2, and that series."""
+    for seed in range(500):
+        _, _, degraded = gen.degrade((speech, speech), RATE, noise, 24.0, True, np.random.default_rng(seed))
+        plan = hum.last_plan()
+        if len(plan) == 1 and not plan[0]["standard"] and None not in (plan[0]["margin_db"], plan[0]["margin_h2_db"]):
+            return degraded, plan[0]
+    raise AssertionError("no seed")
+
+
+def test_the_margin_holds_on_a_finished_degraded_fixture():
+    """The margin is set on the clean programme; after gain control, rescale and hiss it stays within 3 dB."""
+    speech = _speech()
+    noise = np.random.default_rng(11).normal(0.0, 1.0, len(speech)).astype(np.float32)
+    degraded, main = _degraded_with_held_lines(speech, noise)
+    for freq, margin in ((main["f0"], main["margin_db"]), (2 * main["f0"], main["margin_h2_db"])):
+        read = _line_db(degraded, freq) - _ear_loud_db(degraded) + hum.LISTENER_LEVEL_DB - hum.iso226_threshold_db(freq)
+        assert read == pytest.approx(margin, abs=3.0)
 
 
 def test_the_ia_model_lands_h1_and_h2_at_their_drawn_margins():
@@ -185,5 +219,33 @@ def test_a_hum_fixture_record_lists_its_lines(tmp_path):
     hum.add_hum(_speech(1.0), RATE, np.random.default_rng(4))
     signals = (_speech(1.0), _speech(1.0), _speech(1.0))
     record = gen._write_pair(tmp_path, "x_hum", signals, ["tape_noise", "hum"], False, 15.0)
-    assert record["hum_lines"] == hum.last_plan()
+    assert record["hum_lines"] == hum.held_lines(hum.last_plan())
+    assert record["hum_present"] is bool(record["hum_lines"])
     assert "hum_lines" not in gen._write_pair(tmp_path, "x", signals, ["tape_noise"], False, 15.0)
+
+
+def test_a_hum_fixture_whose_clip_held_no_line_is_flagged_hum_free(tmp_path):
+    speech = _speech(1.0)
+    seed = next(seed for seed in range(200) if _unheld(speech, seed)[0])
+    hum.add_hum(speech, RATE, np.random.default_rng(seed), whine=False)
+    record = gen._write_pair(tmp_path, "x_hum", (speech, speech, speech), ["tape_noise", "hum"], False, 15.0)
+    assert record["hum_lines"] == [] and record["hum_present"] is False
+    assert record["hum_standard"] == 0.0
+
+
+def test_the_fixed_models_record_carries_the_ia_schema():
+    hum.set_model("fixed")
+    hum.add_hum(_speech(1.0), RATE, np.random.default_rng(3))
+    hum.set_model("ia")
+    fixed = hum.last_plan()[0]
+    hum.add_hum(_speech(1.0), RATE, np.random.default_rng(3))
+    assert set(fixed) == set(hum.last_plan()[0])
+    assert fixed["margin_h2_db"] is None and fixed["standard"] is None
+    assert fixed["level_h2"] == pytest.approx(hum.FIXED_LEVEL / 2.0**defects.HUM_ROLLOFF)
+
+
+def test_the_cli_keeps_the_fixed_hum_until_the_ears_screen_passes(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["make_realistic_fixtures_v2.py"])
+    assert gen._parse_args().hum_model == "fixed"
+    monkeypatch.setattr("sys.argv", ["make_realistic_fixtures_v2.py", "--hum-model", "ia"])
+    assert gen._parse_args().hum_model == "ia"
