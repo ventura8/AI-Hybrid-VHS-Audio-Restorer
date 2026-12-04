@@ -596,6 +596,9 @@ pick. Each `cumulative_<name>.wav` is deleted once judged, even on an
 error (retried, and only a WARNING if it stays): one is about 4.4 GB on a
 3.5 h stereo tape. The gate line of a held group reads "held for the
 cumulative check"; the cumulative line that follows names its verdict.
+The report (`scripts/report_two_pass_confirmation.py`) reads that line
+as a gate and takes its choice from the group's later `Group n` line,
+so a pick the check kept counts as a group win.
 Off, nothing is held and every output keeps its bytes.
 
 **Stage timing and the ear's memos** (2026-12-03, logging and caching only:
