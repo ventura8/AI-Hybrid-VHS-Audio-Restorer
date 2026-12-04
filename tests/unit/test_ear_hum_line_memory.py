@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from modules.ear import hum_line
-from tests.unit.test_ear_hum_line import RATE, _programme
+from tests.unit.hum_line_audio import RATE, programme
 
 
 def _matrix_votes(candidates, tolerance):
@@ -43,7 +43,7 @@ def _whole_quiet_power(mono):
 
 def test_the_blockwise_quiet_spectra_equal_the_whole_array_ones(monkeypatch):
     """Blocks of 3 stretches give bit for bit the spectra of the whole array, float32 input included."""
-    mono = _programme(60, 50.0)
+    mono = programme(60, 50.0)
     reference = _whole_quiet_power(mono)
     monkeypatch.setattr(hum_line, "BLOCK_STRETCHES", 3)
     assert np.array_equal(hum_line.quiet_spectra(mono, RATE).power, reference)
@@ -54,7 +54,7 @@ def test_the_blockwise_quiet_spectra_equal_the_whole_array_ones(monkeypatch):
 def test_a_float32_side_reads_as_its_float64_copy(monkeypatch):
     """The side is no longer copied to float64: a float32 side reads bit for bit what its float64 copy reads."""
     monkeypatch.setattr(hum_line, "BLOCK_STRETCHES", 4)
-    single = _programme(60, 50.0).astype(np.float32)
+    single = programme(60, 50.0).astype(np.float32)
     assert hum_line.side_reading(single, RATE) == hum_line.side_reading(single.astype(np.float64), RATE)
 
 
@@ -67,7 +67,7 @@ def test_digitally_silent_stretches_are_left_out_of_the_quiet_quantile():
 
 def test_a_muted_head_keeps_the_hum_reading():
     """A third of the side digitally muted leaves the line's reading where the unmuted programme puts it."""
-    mono = _programme(60, 50.0)
+    mono = programme(60, 50.0)
     muted = np.concatenate([np.zeros(30 * RATE), mono])
     assert hum_line.side_margin(hum_line.side_lines(muted, RATE))[1] == pytest.approx(50.0, abs=0.5)
     # Only the stretch that ends where the programme starts (its edge under the Hann taper) reads near silence.
@@ -77,7 +77,7 @@ def test_a_muted_head_keeps_the_hum_reading():
 def test_an_all_silent_read_reads_no_spectra(monkeypatch):
     """When every stretch is under the silence level the side reads no spectra."""
     monkeypatch.setattr(hum_line, "quiet_rows", lambda level: np.array([], dtype=np.int64))
-    assert hum_line.quiet_spectra(_programme(10), RATE) is None
+    assert hum_line.quiet_spectra(programme(10), RATE) is None
 
 
 def test_the_whine_reads_the_averaged_spectrum_once(monkeypatch):
@@ -85,12 +85,12 @@ def test_the_whine_reads_the_averaged_spectrum_once(monkeypatch):
     calls = []
     real = hum_line.crt_line.averaged_power
     monkeypatch.setattr(hum_line.crt_line, "averaged_power", lambda mono: calls.append(1) or real(mono))
-    hum_line.whine_standard(_programme(10), 44100)
+    hum_line.whine_standard(programme(10), 44100)
     assert len(calls) == 1
 
 
 def test_the_blockwise_level_reads_silence_and_sound(monkeypatch):
     """The side's level is summed a block at a time and still tells silence from sound."""
     monkeypatch.setattr(hum_line, "BLOCK_STRETCHES", 1)
-    assert hum_line.side_lines(_programme(10), RATE)
+    assert hum_line.side_lines(programme(10), RATE)
     assert not hum_line.side_lines(np.zeros(10 * RATE), RATE)
