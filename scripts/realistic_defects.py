@@ -192,6 +192,44 @@ def build_noise_bank(corpus_dir, catalog, work_dir, count=24, seconds=4.0):
     return bank
 
 
+# The bank's windows are 4 s, and a 15 s fixture repeats one end to end: a butt join puts a
+# step at every seam, which the defect map read as a click (991 of realistic-v2's 1,463
+# audible click false alarms fell on a seam, 2026-12-04). `--tile-crossfade-ms` overlaps the
+# copies instead, an equal-power (sin/cos) fade: the tail and the head of a window are
+# uncorrelated, so the fade keeps the noise's power and spectrum at every sample. Zero, the
+# default, keeps the butt join and every calibrated fixture's bytes.
+_TILE_CROSSFADE = {"seconds": 0.0}
+
+
+def set_tile_crossfade(seconds):
+    """Sets the equal-power overlap (seconds) every tiled noise window is joined with; 0 keeps the butt join."""
+    _TILE_CROSSFADE["seconds"] = max(0.0, float(seconds))
+
+
+def _crossfaded_tile(noise, length, overlap):
+    """`noise` repeated to at least `length` samples, each seam an `overlap`-sample equal-power fade."""
+    phase = (np.arange(overlap, dtype=np.float64) + 0.5) / overlap * (np.pi / 2.0)
+    fade_out, fade_in = np.cos(phase), np.sin(phase)
+    pieces, total = [noise[:-overlap]], len(noise) - overlap
+    while total + overlap < length:
+        pieces.append(noise[-overlap:] * fade_out + noise[:overlap] * fade_in)
+        pieces.append(noise[overlap:-overlap])
+        total += len(noise) - overlap
+    pieces.append(noise[-overlap:])
+    return np.concatenate(pieces).astype(noise.dtype)
+
+
+def tile_noise(noise, length):
+    """`noise` repeated to at least `length` samples: butt-joined, or crossfaded when set_tile_crossfade asked for it."""
+    noise = np.asarray(noise)
+    if len(noise) >= length:
+        return noise
+    overlap = int(_TILE_CROSSFADE["seconds"] * TARGET_RATE)
+    if overlap <= 0 or 2 * overlap >= len(noise):
+        return np.tile(noise, int(np.ceil(length / len(noise))))
+    return _crossfaded_tile(noise, length, overlap)
+
+
 # How far a tape's noise floor wanders over a second or two: head contact, tape-path friction
 # and the recorder's own gain all move it. Across the quiet frames of 102 real clips the
 # per-band level spread (10th to 90th percentile) is 11-14 dB in every band; the bank's
@@ -221,9 +259,7 @@ def inject_tape_noise(mono, noise, target_margin_db, rng=None, wobble_db=0.0):
     exact behaviour.
     """
     rng = rng or np.random.default_rng(7)
-    if len(noise) < len(mono):
-        repeats = int(np.ceil(len(mono) / len(noise)))
-        noise = np.tile(noise, repeats)
+    noise = tile_noise(noise, len(mono))
     offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
     stop = offset + len(mono)
     noise = noise[offset:stop]
@@ -552,8 +588,7 @@ def inject_breathing(mono, rate, noise, rng):
     """A Hi-Fi compander mistracking: the noise floor swells after the programme, with a lag."""
     envelope = _envelope(mono, rate, BREATHING_RELEASE_S)
     envelope = envelope / (np.max(envelope) + 1e-12)
-    if len(noise) < len(mono):
-        noise = np.tile(noise, int(np.ceil(len(mono) / len(noise))))
+    noise = tile_noise(noise, len(mono))
     offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
     breath = noise[offset : offset + len(mono)] / (_level_of(noise) + 1e-12)
     gain = _level_of(mono) * (10.0 ** ((BREATHING_DB - 40.0) / 20.0))
@@ -576,8 +611,7 @@ def inject_breathing_hiss(mono, rate, noise, rng, margin_db):
     envelope = _envelope(mono, rate, BREATHING_HISS_RELEASE_S)
     envelope_db = 20.0 * np.log10(envelope / (np.max(envelope) + 1e-12) + 1e-12)
     lift_db = float(rng.uniform(*BREATHING_HISS_LIFT_DB)) * np.clip(1.0 + envelope_db / BREATHING_HISS_RANGE_DB, 0.0, 1.0)
-    if len(noise) < len(mono):
-        noise = np.tile(noise, int(np.ceil(len(mono) / len(noise))))
+    noise = tile_noise(noise, len(mono))
     offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
     hiss_rms = _level_of(mono) / (10.0 ** (margin_db / 20.0))
     extra = noise[offset : offset + len(mono)] / _level_of(noise) * hiss_rms * np.sqrt(10.0 ** (lift_db / 10.0) - 1.0)
@@ -629,8 +663,7 @@ def _compander_floor(mono, rate, noise, rng, margin_db, law):
     envelope = _envelope(mono, rate, release_s)
     envelope_db = 20.0 * np.log10(envelope / (np.max(envelope) + 1e-12) + 1e-12)
     lift_db = peak_db * np.clip(1.0 + envelope_db / range_db, 0.0, 1.0)
-    if len(noise) < len(mono):
-        noise = np.tile(noise, int(np.ceil(len(mono) / len(noise))))
+    noise = tile_noise(noise, len(mono))
     offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
     hiss_rms = _level_of(mono) / (10.0 ** (margin_db / 20.0))
     extra = noise[offset : offset + len(mono)] / _level_of(noise) * hiss_rms * np.sqrt(10.0 ** (lift_db / 10.0) - 1.0)
@@ -645,8 +678,7 @@ def inject_track_switch(mono, rate, noise, rng):
     start = int(rng.integers(rate // 2, len(mono) - length - rate // 2))
     b, a = scipy.signal.butter(4, TRACK_SWITCH_LOWPASS_HZ / (rate / 2), "low")
     linear = scipy.signal.lfilter(b, a, mono[start : start + length])
-    if len(noise) < length:
-        noise = np.tile(noise, int(np.ceil(length / len(noise))))
+    noise = tile_noise(noise, length)
     hiss = noise[:length] / (_level_of(noise) + 1e-12) * _level_of(mono) * (10.0 ** ((TRACK_SWITCH_NOISE_DB - 30.0) / 20.0))
     out = mono.astype(np.float32).copy()
     out[start : start + length] = (linear + hiss).astype(np.float32)
