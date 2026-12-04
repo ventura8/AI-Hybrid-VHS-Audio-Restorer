@@ -140,6 +140,21 @@
   detected fundamental;
   otherwise the refusal fires. That render lost the incumbent gate, so
   v1.5.0's shipped output of the tape does not carry the cancel. -
+  `apl_hum_own_evidence` (default **false**; every output keeps its bytes).
+  The canceller re-reads three refusals ("no line at the fundamental",
+  "the lines do not agree on a mains fundamental", "no harmonic stands above
+  its neighbourhood") on the recording alone (`modules/hum_evidence.py`):
+  the fundamental is searched within 6.5% of the detected family on the
+  quiet frames' harmonic comb (hum recorded on tape plays back at the deck's
+  speed: IA 043 at 59.07 Hz, 178 at 57.22), agreed by most of four evenly
+  spaced stretches, and kept when two or more of h1-h8 sit on it and its
+  lowest line stands a median 4.5 dB frame by frame in the quietest 30% of
+  frames and on the series in most stretches. Offline, 12 of the 26 real
+  missed-hum IA clips gain a cancel (10 off nominal by 0.6-3.4 Hz), a median
+  0.68 dB of quiet-frame harmonic excess removed; none of the 18 local tapes
+  changes (all read "no mains hum"); but 91 of realistic-v2's 355 hum-free
+  fixtures are newly cancelled (37 speech, 54 music), so it is not a default
+  candidate yet (`v151_v2_confirm/HUM_CANCEL_OWN_EVIDENCE.md`). -
   `apl_surgical_ring_guard`
   (default **false**; every output keeps its bytes). Caps each 512-sample
   frame of those third-to-fifth harmonic notches' output at 1 dB over the
@@ -1589,6 +1604,7 @@ renders"). The ear's confirmation campaign
 | `cathar_declip_chunked` | PENDING: proof past 28 min (65 min queued) |
 | `audio_gap_fill_hard_only` | PENDING |
 | `hum_cancel_family_guard` | PENDING |
+| `apl_hum_own_evidence` | PENDING |
 | `scanner_mains_vote` | PENDING: `family` |
 
 Defect repair (set 01, 2026-12-03) trips under the strict screen rule (any

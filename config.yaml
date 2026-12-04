@@ -1201,6 +1201,13 @@ apl_burst_ceiling_depth_db: 30.0
 # notch waives it). Clip 012 G4: a 50 Hz notch let a 60.30 Hz programme series be
 # cancelled. Off until the AI ear confirms it.
 hum_cancel_family_guard: false
+# apl_hum_own_evidence: the canceller re-reads its "no line at the fundamental", "lines do
+# not agree" and "no harmonic stands out" refusals on the recording alone: the fundamental
+# found within 6.5% of the family (the deck's speed), agreed over four stretches, two or
+# more of h1-h8 on it, its lowest line held in the quiet frames (modules/hum_evidence.py).
+# Offline: 12 of 26 missed-hum IA clips cancelled, 0 of 18 local tapes, but 91 of 355
+# hum-free realistic-v2 fixtures (HUM_CANCEL_OWN_EVIDENCE.md). Off keeps the bytes.
+apl_hum_own_evidence: false
 # The ceiling in the gaps is held no deeper than the hiss the neural stage keeps
 # under the programme, so the hiss cannot pump with the words. Inert while
 # apl_burst_ceiling is none.

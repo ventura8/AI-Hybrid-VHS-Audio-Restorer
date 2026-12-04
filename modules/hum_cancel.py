@@ -37,10 +37,12 @@ import scipy.ndimage
 import scipy.signal
 import soundfile as sf
 
+from . import hum_evidence
 from .config import (
     APL_ENABLE_HUM_CANCEL,
     APL_HUM_BANDWIDTH_HZ,
     APL_HUM_MAX_HARMONICS,
+    APL_HUM_OWN_EVIDENCE,
     APL_HUM_SKIP_NOTCHED,
     APL_TONAL_FLATNESS_MAX,
     HUM_CANCEL_FAMILY_GUARD,
@@ -194,9 +196,10 @@ def _peak_offset_hz(spectrum, freqs, target_hz, search_hz):
     return freqs[local] + shift * (freqs[1] - freqs[0]) - target_hz
 
 
-def _long_spectrum(mono_signal, sample_rate):
-    """One long transform of the opening stretch, bins of 0.04 Hz, or (None, None) when the stretch is too short."""
-    segment = mono_signal[:REFINE_SAMPLES]
+def _long_spectrum(mono_signal, sample_rate, start=0):
+    """One long transform of the stretch at `start` (the opening one), bins of 0.04 Hz, or (None, None) when too short."""
+    end = start + REFINE_SAMPLES
+    segment = mono_signal[start:end]
     if len(segment) < MIN_FRAMES * ANALYSIS_HOP:
         return None, None
     spectrum = np.abs(np.fft.rfft(segment * np.hanning(len(segment)), n=REFINE_SAMPLES))
@@ -248,13 +251,41 @@ def refine_f0(mono_signal, sample_rate, f0, harmonics):
     it is refused rather than held to the edge of the range, which is where every such
     series used to land.
     """
-    spectrum, freqs = _long_spectrum(mono_signal, sample_rate)
-    if spectrum is None or not harmonics:
+    offset = _stretch_offset(mono_signal, sample_rate, f0, harmonics)
+    if offset is None:
         return f0
+    return None if abs(offset) > MAX_REFINE_HZ else f0 + offset
+
+
+def _stretch_offset(mono_signal, sample_rate, f0, harmonics, start=0):
+    """The median of the harmonics' offsets from the series, each divided by its number, in one stretch; None when unreadable."""
+    spectrum, freqs = _long_spectrum(mono_signal, sample_rate, start)
+    if spectrum is None or not harmonics:
+        return None
     search = MAX_REFINE_HZ * REFINE_SEARCH_FACTOR
     offsets = [_peak_offset_hz(spectrum, freqs, harmonic * f0, search * harmonic) / harmonic for harmonic in harmonics]
-    offset = float(np.median(offsets))
-    return None if abs(offset) > MAX_REFINE_HZ else f0 + offset
+    return float(np.median(offsets))
+
+
+def refine_across(mono_signal, sample_rate, f0, harmonics):
+    """`refine_f0` read over evenly spaced stretches of the whole file: the fundamental most of them agree on, or None."""
+    starts = hum_evidence.stretch_starts(len(mono_signal), REFINE_SAMPLES)
+    if len(starts) < 2:
+        return refine_f0(mono_signal, sample_rate, f0, harmonics)
+    offsets = [_stretch_offset(mono_signal, sample_rate, f0, harmonics, start) for start in starts]
+    offset = hum_evidence.agreeing_offset(offsets, MAX_REFINE_HZ)
+    return None if offset is None else f0 + offset
+
+
+def on_series_share(mono_signal, sample_rate, f0, harmonic):
+    """The share of the file's stretches in which `harmonic` sits on the series within the canceller's tolerance."""
+    tolerance = series_tolerance_hz(harmonic)
+    hits = []
+    for start in hum_evidence.stretch_starts(len(mono_signal), REFINE_SAMPLES):
+        spectrum, freqs = _long_spectrum(mono_signal, sample_rate, start)
+        if spectrum is not None:
+            hits.append(abs(_peak_offset_hz(spectrum, freqs, harmonic * f0, tolerance + MAX_REFINE_HZ)) <= tolerance)
+    return float(np.mean(hits)) if hits else 0.0
 
 
 def _demod_kernel(freqs_hz, sample_rate, length=ANALYSIS_WINDOW):
@@ -444,6 +475,13 @@ def notched_harmonics(strategy):
 FAMILY_TOLERANCE_HZ = 1.0
 # A direct call that names its skip and waiver itself, rather than a scanner report.
 _NO_REPORT = object()
+# The refusals `apl_hum_own_evidence` re-reads on the recording's own evidence. The third is
+# what hum played back a few percent off the mains (the deck's speed) reads at nominal.
+OWN_EVIDENCE_REFUSALS = (
+    "no line at the fundamental",
+    "the lines do not agree on a mains fundamental",
+    "no harmonic stands above its neighbourhood",
+)
 
 
 def _same_family(f0, strategy):
@@ -486,9 +524,49 @@ def _plan(source_wav, skip=(), fundamental_upstream=False, strategy=_NO_REPORT):
         return None, "unreadable" if f0 is None else "no mains hum"
     skip, fundamental_upstream = _upstream(f0, strategy, skip, fundamental_upstream)
     mono_signal, sample_rate = _scannable_mono(source_wav)
-    refined, gated = plan_harmonics(mono_signal, sample_rate, f0, _series_length(source_wav), skip)
+    count = _series_length(source_wav)
+    refined, gated = plan_harmonics(mono_signal, sample_rate, f0, count, skip)
     reason = _refusal(refined, gated, fundamental_upstream)
-    return (None, reason) if reason else ((refined, gated), None)
+    return _decided(mono_signal, sample_rate, (f0, count, skip), (refined, gated), reason)
+
+
+def _decided(mono_signal, sample_rate, request, planned, reason):
+    """The plan, or the refusal, re-read on the recording's own evidence when `apl_hum_own_evidence` is on."""
+    if reason in OWN_EVIDENCE_REFUSALS and APL_HUM_OWN_EVIDENCE:
+        return _own_evidence_plan(mono_signal, sample_rate, request, reason)
+    return (None, reason) if reason else (planned, None)
+
+
+def own_evidence_series(mono_signal, sample_rate, f0, count, skip=()):
+    """`plan_harmonics` at the deck's own speed: the fundamental found within 6.5% of the detected
+    family `f0` on the quiet frames' comb (`hum_evidence.comb_f0`), then agreed over the file's stretches.
+
+    (None, []) when the stretches disagree.
+    """
+    freqs, psd = quiet_psd(mono_signal, sample_rate)
+    if psd is None:
+        return f0, []
+    ceiling = sample_rate / 2.0 - TOP_MARGIN_HZ
+    f0 = hum_evidence.comb_f0(freqs, psd, f0)
+    core = [harmonic for harmonic, _line, _floor in gate_harmonics(freqs, psd, f0, MAINS_HARMONICS, ceiling, skip)]
+    refined = refine_across(mono_signal, sample_rate, f0, core)
+    if refined is None:
+        return None, []
+    return refined, on_series(mono_signal, sample_rate, refined, gate_harmonics(freqs, psd, refined, count, ceiling, skip))
+
+
+def _own_evidence_plan(mono_signal, sample_rate, request, reason):
+    """The plan `apl_hum_own_evidence` reads from the recording alone, or the original refusal (`hum_evidence`)."""
+    f0, count, skip = request
+    refined, gated = own_evidence_series(mono_signal, sample_rate, f0, count, skip)
+    if refined is None or not gated:
+        return None, reason
+    if not hum_evidence.held_series(
+        mono_signal, sample_rate, gated, lambda harmonic: on_series_share(mono_signal, sample_rate, refined, harmonic)
+    ):
+        return None, reason
+    log_msg(f"    [Hum Cancel] Own evidence overrides: {reason}.")
+    return (refined, gated), None
 
 
 def _has_fundamental(gated):

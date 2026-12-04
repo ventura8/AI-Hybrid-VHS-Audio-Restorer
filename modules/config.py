@@ -641,6 +641,13 @@ _BOOL_CONFIG_FIELDS = (
     # 50 Hz notch let programme partials on a 60.30 Hz series (h3 +14.2 dB, h1 +1.1)
     # be cancelled on a tape with real 50 Hz hum. Off until the AI ear confirms it.
     ("hum_cancel_family_guard", False),
+    # The canceller decides on the recording's own evidence (modules/hum_evidence.py) where
+    # it would refuse "no line at the fundamental", "the lines do not agree" or "no harmonic
+    # stands out": the fundamental searched within 6.5% of the family (the deck's speed) and
+    # agreed over four stretches, kept when two or more of h1-h8 sit on it and its lowest
+    # line holds (4.5 dB frame by frame in the quiet frames, on the series in most stretches). Off keeps the bytes; measured
+    # offline in v151_v2_confirm/HUM_CANCEL_OWN_EVIDENCE.md. Off until the AI ear confirms it.
+    ("apl_hum_own_evidence", False),
     # The mode's own noise suppressor in the subtraction slot: per-bin MMSE log-spectral
     # gain with a tracked noise level, in place of cathar's global factor. Off, on real-tape
     # evidence, the same way DeepFilterNet is: on the calibrated fixtures it lands at 5.9-6.2
@@ -1721,6 +1728,7 @@ APL_SURGICAL_RING_GUARD = bool(CONFIG.get("apl_surgical_ring_guard", False))
 APL_DEPOP_MIN_PROMINENCE_DB = float(CONFIG.get("apl_depop_min_prominence_db", 0.0))
 APL_HUM_SKIP_NOTCHED = bool(CONFIG.get("apl_hum_skip_notched", False))
 HUM_CANCEL_FAMILY_GUARD = bool(CONFIG.get("hum_cancel_family_guard", False))
+APL_HUM_OWN_EVIDENCE = bool(CONFIG.get("apl_hum_own_evidence", False))
 APL_HUM_MAX_HARMONICS = int(CONFIG.get("apl_hum_max_harmonics", 40))
 APL_HUM_BANDWIDTH_HZ = float(CONFIG.get("apl_hum_bandwidth_hz", 1.5))
 APL_USE_NATIVE_SUPPRESS = bool(CONFIG.get("apl_use_native_suppress", False))
