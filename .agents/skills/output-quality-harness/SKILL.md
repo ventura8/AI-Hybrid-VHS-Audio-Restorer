@@ -3209,6 +3209,11 @@ reasons, `trips`, `moved` or `tie`; a count from v1.5.0's logs), then the
 realistic-v2 median LSD and noise moves. Each run gets a verdict by section
 3: no material trip on a Tata tape (001, 008, 010, 017), no material IA or
 held-out trip, and realistic-v2 within 0.01 dB. A missing step never ships.
+`read_gates(run_dir, deltas=True)` adds a fourth item per gate:
+`{render: {reading: (incumbent, candidate, max_move, bound)}}` from the
+`Gate deltas:` line logged after each incumbent gate (`modules/gate_text.py`,
+`deltas_text` and `read_deltas`), so a loss shows how far past `max_move` it
+went. Logs without that line read the same, with empty deltas.
 
 What the ear showed about two-pass on 2026-12-02:
 

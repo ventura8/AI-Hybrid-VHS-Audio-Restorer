@@ -96,6 +96,41 @@ def test_gate_keeps_the_incumbent_when_the_render_moves_a_guard_past_max_move(tm
     assert (group.engine, group.gain, group.strategies["incumbent"]) == ("incumbent", 1.0, {"sync_method": "dtw"})
 
 
+def test_gate_deltas_line_is_log_text_only(tmp_path, monkeypatch):
+    """The `Gate deltas:` line follows the gate line and leaves the decision as `prefer_over` made it."""
+    from modules import two_pass_incumbent
+    from modules.ear import judge
+
+    pump = "hiss_pump_db.output.median"
+    verdicts = {"incumbent": judge.Verdict({pump: 1.0}, [], 6.0, 1.2), "cathar": judge.Verdict({pump: 9.0}, [], 0.1, 1.2)}
+    monkeypatch.setattr(judge, "judge", lambda _s, render: verdicts[Path(render).stem])
+    lines = []
+    monkeypatch.setattr(two_pass_incumbent, "log_msg", lines.append)
+    original = _wav(tmp_path / "o.wav", np.arange(400) / 400.0)
+    group = two_pass.Group((0,), [_scene(100, 200)], pieces=[(50, 250, 0)], engine="cathar", gain=0.5)
+    group.renders["cathar"] = _wav(tmp_path / "cathar.wav", np.zeros(200))
+    expected = judge.prefer_over(verdicts["incumbent"], {"cathar": verdicts["cathar"]})
+    choice = two_pass.gate(group, tmp_path / "s.wav", tmp_path, two_pass.Incumbent(original, {}), RATE)
+    assert choice == expected == "incumbent"
+    assert "Incumbent gate: incumbent" in lines[0]
+    assert lines[1] == "    [Two-pass] Gate deltas: cathar=hiss_pump_db:1.00>9.00/3.00/12.00"
+
+
+def test_gate_logs_no_deltas_line_when_nothing_moved(tmp_path, monkeypatch):
+    from modules import two_pass_incumbent
+    from modules.ear import judge
+
+    verdicts = {"incumbent": judge.Verdict({HISS: 2.0}, [], 6.0, 1.2), "cathar": judge.Verdict({HISS: 0.2}, [], 0.6, 1.2)}
+    monkeypatch.setattr(judge, "judge", lambda _s, render: verdicts[Path(render).stem])
+    lines = []
+    monkeypatch.setattr(two_pass_incumbent, "log_msg", lines.append)
+    original = _wav(tmp_path / "o.wav", np.arange(400) / 400.0)
+    group = two_pass.Group((0,), [_scene(100, 200)], pieces=[(50, 250, 0)], engine="cathar", gain=0.5)
+    group.renders["cathar"] = _wav(tmp_path / "cathar.wav", np.zeros(200))
+    two_pass.gate(group, tmp_path / "s.wav", tmp_path, two_pass.Incumbent(original, {}), RATE)
+    assert len(lines) == 1 and "Incumbent gate:" in lines[0]
+
+
 def test_cut_incumbent_maps_the_pieces_through_the_render_rate(tmp_path):
     render = _wav(tmp_path / "inc.wav", np.arange(2 * 4000) / 8000.0, rate=2 * RATE)
     group = two_pass.Group((0,), [], pieces=[(100, 300, 0), (3000, 3500, 200), (3900, 4100, 700)])

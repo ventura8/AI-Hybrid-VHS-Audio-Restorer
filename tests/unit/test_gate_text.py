@@ -48,3 +48,28 @@ def test_the_log_patterns_read_back_what_the_gate_writes(readings, trips, distan
     line = f"    [Two-pass] Incumbent gate: incumbent ({gate_text.verdict_text('incumbent', held)}, {text})"
     entry = gate_text.GATE_ENTRY.match(gate_text.GATE_LINE.search(line).group(2).split(", ")[1])
     assert (entry.group(1), entry.group(3), entry.group(4)) == ("c", kind, names)
+
+
+def test_deltas_text_lists_only_the_guards_a_read_candidate_moves_worse():
+    from modules.ear import judge
+
+    held = judge.Verdict({_PUMP: 1.0, _SOFT: -10.0, "balance_top_db.output.median": -0.5}, [], 2.0)
+    verdicts = {
+        "cathar": judge.Verdict({_PUMP: 4.5, _SOFT: -9.0, "hiss_room_delta_db.output.median": -60.0}, [], 1.0),
+        "apl": judge.Verdict({_PUMP: 0.5, _SOFT: -9.0, "balance_top_db.output.median": -0.5}, [], 1.0),
+        "unread": judge.Verdict({_PUMP: 20.0}),
+    }
+    text = gate_text.deltas_text(verdicts, held)
+    assert text == "cathar=hiss_pump_db:1.00>4.50/3.00/12.00,balance_top_db:-0.50>-/0.25/-1.00,hiss_room_delta_db:->-60.00/-/-54.00"
+    assert gate_text.read_deltas(text) == {
+        "cathar": {
+            "hiss_pump_db": (1.0, 4.5, 3.0, 12.0),
+            "balance_top_db": (-0.5, None, 0.25, -1.0),
+            "hiss_room_delta_db": (None, -60.0, None, -54.0),
+        }
+    }
+    assert gate_text.deltas_text({"apl": verdicts["apl"]}, held) == ""
+
+
+def test_read_deltas_skips_empty_parts_and_malformed_entries():
+    assert gate_text.read_deltas("a=x:1.00>2.00/-/-,junk; ; b=") == {"a": {"x": (1.0, 2.0, None, None)}, "b": {}}

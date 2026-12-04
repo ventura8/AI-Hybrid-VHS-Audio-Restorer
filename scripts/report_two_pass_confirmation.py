@@ -33,6 +33,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from modules import gate_text
 from modules.gate_text import GATE_ENTRY as ENTRY
 from modules.gate_text import GATE_LINE as GATE
 from scripts.cli_paths import confined_path
@@ -109,11 +110,13 @@ def _hiss_moves(rows):
     return [delta for row in rows.values() for delta in row.get("hiss", {}).values()]
 
 
-def read_gates(run_dir):
-    """`[(choice, seconds, entries)]` for every gate in the candidate logs; entries are `{name: trips}`."""
+def read_gates(run_dir, deltas=False):
+    """`[(choice, seconds, entries)]` for every gate in the candidate logs; entries are `{name: trips}`. With `deltas`
+    each gate also carries `{name: {reading: (incumbent, candidate, max_move, bound)}}` from its `Gate deltas:` line
+    (empty for a log written before that line existed)."""
     gates = []
     for lines in _log_texts(run_dir):
-        gates += _gates_of(lines)
+        gates += _gates_of(lines, deltas)
     return gates
 
 
@@ -123,23 +126,38 @@ def _log_texts(folder):
         yield ESC.sub("", log.read_text(encoding="utf-8", errors="replace")).splitlines()
 
 
-def _gates_in(text):
+def _gates_in(text, deltas=False):
     """Pair each gate with its group's summary line. A tape logs every group's gate (`[Gk]`) before all of its
     `Group k` lines, so a numbered gate waits for the group of its own number; an unnumbered one (a v1.5.0 log)
-    waits in order for the next group line without a numbered gate."""
-    return _gates_of(ESC.sub("", text).splitlines())
+    waits in order for the next group line without a numbered gate. A `Gate deltas:` line belongs to the gate
+    logged just before it."""
+    return _gates_of(ESC.sub("", text).splitlines(), deltas)
 
 
-def _gates_of(lines):
+def _new_state(clip=None):
+    return {"clip": clip, "numbered": {}, "unnumbered": [], "last": None}
+
+
+def _gates_of(lines, deltas=False):
     """`_gates_in` over a log's colour-free lines."""
-    gates, numbered, unnumbered = [], {}, []
+    gates, state = [], _new_state()
     for line in lines:
-        gate, group = GATE.search(line), GROUP.search(line)
-        if gate:
-            _queue(gate, GATE_NUMBER.search(line), numbered, unnumbered)
-        elif group:
-            _pair(group, numbered, unnumbered, gates)
+        group = _read_gate_line(line, state)
+        if group:
+            _pair(group, state, gates, deltas)
     return gates
+
+
+def _read_gate_line(line, state):
+    """Queue a gate line or attach a deltas line; the `Group k` match of any other line (None when it is none)."""
+    gate, moved = GATE.search(line), gate_text.GATE_DELTAS.search(line)
+    if gate:
+        _queue(gate, GATE_NUMBER.search(line), state)
+    elif moved and state["last"]:
+        state["last"][2].update(gate_text.read_deltas(moved.group(1)))
+    else:
+        return GROUP.search(line)
+    return None
 
 
 def read_gates_by_clip(folder):
@@ -148,7 +166,7 @@ def read_gates_by_clip(folder):
     first) and its gates pair with its own `Group k` lines, the way `read_gates` pairs them."""
     rows = []
     for lines in _log_texts(folder):
-        state = {"clip": None, "numbered": {}, "unnumbered": []}
+        state = _new_state()
         for line in lines:
             rows += _clip_line(line, state)
     return rows
@@ -156,36 +174,32 @@ def read_gates_by_clip(folder):
 
 def _clip_line(line, state):
     """The rows one log line completes; a task line starts a new clip with empty queues."""
-    task, gate, group = TASK.search(line), GATE.search(line), GROUP.search(line)
+    task = TASK.search(line)
     if task:
-        state.update(clip=task.group(1), numbered={}, unnumbered=[])
-    elif gate:
-        _queue(gate, GATE_NUMBER.search(line), state["numbered"], state["unnumbered"])
-    elif group:
-        paired = _paired(group, state["numbered"], state["unnumbered"])
-        return [(state["clip"], int(group.group(1)), choice, seconds) for choice, seconds, _ in paired]
-    return []
-
-
-def _paired(group, numbered, unnumbered):
+        state.update(_new_state(task.group(1)))
+        return []
+    group = _read_gate_line(line, state)
+    if not group:
+        return []
     paired = []
-    _pair(group, numbered, unnumbered, paired)
-    return paired
+    _pair(group, state, paired, False)
+    return [(state["clip"], int(group.group(1)), choice, seconds) for choice, seconds, _ in paired]
 
 
-def _queue(gate, number, numbered, unnumbered):
-    pending = (gate.group(1), _entries(gate.group(2)))
+def _queue(gate, number, state):
+    pending = (gate.group(1), _entries(gate.group(2)), {})
+    state["last"] = pending
     if number:
-        numbered[int(number.group(1))] = pending
+        state["numbered"][int(number.group(1))] = pending
     else:
-        unnumbered.append(pending)
+        state["unnumbered"].append(pending)
 
 
-def _pair(group, numbered, unnumbered, gates):
+def _pair(group, state, gates, deltas):
     index = int(group.group(1))
-    pending = numbered.pop(index, None) or (unnumbered.pop(0) if unnumbered else None)
+    pending = state["numbered"].pop(index, None) or (state["unnumbered"].pop(0) if state["unnumbered"] else None)
     if pending:
-        gates.append((pending[0], int(group.group(2)), pending[1]))
+        gates.append((pending[0], int(group.group(2))) + ((pending[1], pending[2]) if deltas else (pending[1],)))
 
 
 def _entries(text):

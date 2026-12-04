@@ -7,6 +7,7 @@ the two cannot drift: `GATE_LINE` is one incumbent gate's log line, `GATE_ENTRY`
 log's `trips <n>` count included).
 """
 
+import math
 import re
 
 GATE_LINE = re.compile(r"\[Two-pass\] Incumbent gate: (\S+) \((.*)\)")
@@ -40,3 +41,68 @@ def gate_reason(verdict, held):
     if moved:
         return f" moved {reading_names(moved)}"
     return " tie" if held.distance is not None and verdict.distance < held.distance else ""
+
+
+# One line after an incumbent gate's: per read candidate, each guard it reads worse than the incumbent (or lost), as
+# `reading:incumbent>candidate/max_move/bound` (`-` for no max_move, no bound or an unread value), candidates split by
+# "; ". Log text only: the gate's decision is made before it is written.
+GATE_DELTAS = re.compile(r"\[Two-pass\] Gate deltas: (.*)$")
+DELTA_ENTRY = re.compile(r"([^:,]+):(\S+?)>(\S+?)/(\S+?)/(\S+)$")
+
+
+def deltas_text(verdicts, held):
+    """The `Gate deltas:` text of the read candidates in `verdicts` against the incumbent `held`; empty when none moved."""
+    parts = [_candidate_deltas(name, verdict, held) for name, verdict in verdicts.items() if verdict.distance is not None]
+    return "; ".join(part for part in parts if part)
+
+
+def _candidate_deltas(name, verdict, held):
+    entries = [_delta(key, held.readings.get(key), verdict.readings.get(key), rule) for key, rule in _rules().items()]
+    entries = [entry for entry in entries if entry]
+    return f"{name}=" + ",".join(entries) if entries else ""
+
+
+def _rules():
+    """`{reading: (worse, max_move or None, bound or None)}`: the move guards, then the bound guards they lack."""
+    from .ear import judge
+
+    rules = dict(judge.MOVE_GUARDS)
+    rules.update({key: (worse, None, bound) for key, (worse, bound) in judge.GUARDS.items() if key not in rules})
+    return rules
+
+
+def _delta(key, held, moved, rule):
+    """`reading:held>moved/max/bound` when `moved` is worse than `held` (or lost while `held` was read)."""
+    worse, max_move, bound = rule
+    if not _shown(held, moved, worse):
+        return ""
+    return f"{key.split('.', 1)[0]}:{_num(held)}>{_num(moved)}/{_num(max_move)}/{_num(bound)}"
+
+
+def _shown(held, moved, worse):
+    """Whether a guard's pair goes in the deltas line: one side unread but not both, or a move the worse way."""
+    if not (_read(held) and _read(moved)):
+        return _read(held) or _read(moved)
+    return (moved - held) * (1.0 if worse == "up" else -1.0) > 0.0
+
+
+def _read(value):
+    return value is not None and math.isfinite(value)
+
+
+def _num(value):
+    return f"{value:.2f}" if _read(value) else "-"
+
+
+def read_deltas(text):
+    """`{name: {reading: (held, moved, max_move, bound)}}` from a `Gate deltas:` text (None for each `-`)."""
+    found = {}
+    for part in filter(None, (piece.strip() for piece in text.split("; "))):
+        name, _, body = part.partition("=")
+        found[name] = dict(_parsed(entry) for entry in body.split(",") if DELTA_ENTRY.match(entry))
+    return found
+
+
+def _parsed(entry):
+    match = DELTA_ENTRY.match(entry)
+    return match.group(1), tuple(None if value == "-" else float(value) for value in match.groups()[1:])
