@@ -1918,6 +1918,9 @@ Card fields (all `dsp.*`, programme routes; `meta.*` source side):
 | `meta.hiss_anchor_pause_s` | source | none | display |
 | `meta.hiss_anchor_validated` | source | none | display |
 | `meta.hiss_anchor_how` | source | none | display (anchor path) |
+| `dsp.hum_line_margin_db` | src, out | lower | `listener.hum` (soft); pending |
+| `dsp.hum_line_excess_db` | max(0, .) (file) | lower | display; pending |
+| `meta.hum_line_hz` | src, out | none | display (the line read) |
 
 Decisions that reconciled the two designs: one level (75) for both places;
 the margin in dB over the threshold in both, ranked as the one-sided
@@ -1941,6 +1944,60 @@ and a room-tone-only pause is charged; a shaped fill reads slope
 (`gates.USER_RULE_FIXED`): a gates file entry for them is ignored, and
 `calibration_gates` derives none, because 13 pre-rule `clean["*"]` records
 count as clean on every listener flag and would relax them.
+
+Audible mains hum (2026-12-04, `modules/ear/hum_line.py`; pending the ear's
+confirmation, read by no grid, guard or loop): no other reading judges hum
+present in a file. The hiss family is w(f)-weighted and reads from 1 kHz,
+the gap readings drop tonal bins, and the NMR's bands start at 50 Hz with
+their first bin at 64.6 / 70.3 Hz, so a 50 Hz line falls in no band.
+`dsp.hum_line_margin_db` is a file entry per side: each side's loud frames
+at `hiss_floor.L_CRIT_DB`, 2 s Hann stretches every 1 s at 2 kHz, and per
+mains family (50 and 60 Hz) a fundamental f0' voted from every quiet
+stretch's held peak within +-5 % of h1 and of h2 halved (the most-voted
+cluster, kept only when it comes from a quarter of the stretches and two of
+h1-h4 at k times f0' are steady lines; else the nominal family on the same
+test; failing both, a single steady h1-h4 line held in half the quiet
+stretches with no level slack, when f0' sits within +-0.5 % of 50, 60 Hz or
+their 25/24 and 24/25 speed-ups 62.5, 52.08, 57.6, 48 Hz; else no line). A
+steady line is held in over a quarter of the stretches, 80 % of its peaks
+within 0.5 % of their median, its level no more variable than its ring's
+plus 1.5 dB, 2 dB for h3/h4 (from 140 Hz) on a coarse side (a programme
+partial follows the programme). Measured limits (`HUM_LINE_SINGLE.md`): a
++-1 % ratio window fires 111-, 136- and 129-out, unverified; a 2 dB slack on
+h2 fires 129-out's 51.75 Hz series; 2.5 dB fires 184-out's programme line
+and 3 dB 196's 245 Hz series. The side's video line whine (the scan's
+whole-file `crt_line` search: a line within 30 Hz of 15625 / 15734 Hz, 6 dB
+over the other rate's strongest bin) names its standard: a single-path f0
+within +-1 Hz of the other standard's mains is refused (W), one within
++-1 Hz of its own takes the 1.5 dB slack (S), and 62.5 / 57.6 / 52.08 /
+48 Hz stay unmapped. W+S adds mtv (IA-1000 4 of 5) and moves no other count
+(`HUM_LINE_WHINE.md`, local); the prototype's 6 dB ring-band stand-in
+decided 50 of 169 rows, the scan's search 34, with one margin apart (032,
+-11.3 against -30, inaudible either way). The harness reads the IA-1000 hum positives
+on their labelled 60 s excerpts (`ear_hum_reading_gated.labelled`), never
+the 240/480 s ones a prefix glob picks first. The level is the median held
+level (lobe 3 dB over its +-6 Hz
+ring) over the quietest 30 % of stretches, weighted by the held share (full
+from 0.5, ramped to none at 0.25), over ISO 226:2003 at its own frequency,
+floored at -30 dB. Under 10 quiet stretches a side is flagged
+`meta.hum_line_coarse`. Since the gates (2026-12-04) tone-safe redraws move
+20 dB or more only on coarse clips (13 of 87), and the IA outputs read
+audible 7 of 36; ungated, the vote read 22 as programme partials at
+195-250 Hz set f0' (`v151_v2_confirm/HUM_LINE_GATED.md`, local).
+The file reads its most audible line; `dsp.hum_line_excess_db` is the
+one-sided max(0, .), and `listener.hum` (0 dB on the margin's output) is a
+soft gate, reported only. Masking is left out: at 50-240 Hz the spread
+excitation sits 10-40 dB under ISO 226 in the quiet stretches. Offline
+scores of the local tapes, their v1.5.0 renders and the IA hum sets are in
+`D:/ai_restore_work/v151_v2_confirm/EAR_HUM_READING.md` (local). Before a
+grid ranks it, the ear's confirmation must place it: its jitter floor
+(`--jitter-floors`), the realistic-v2 hum fixtures and the IA confirmation.
+Jitter floor (`scripts/hum_line_jitter.py`, `HUM_LINE_JITTER.md`, local):
+tie 0.05 dB for the deterministic transforms (p95 0.01, max 0.05); a fresh
+redraw ties at 6.0 dB (continuous p95 5.9) only with the tone-safe
+`fresh_floor` of `fix/fresh-floor-tones` (e83036e2; plain redraws p95 16,
+113.6 with cliffs). Coarse sides (`meta.hum_line_coarse`) are left out of
+ranking; `listener.hum` stays soft and the v4 grids do not read it.
 
 The v4 grids (`scripts/tune_grids/tata_v4.yaml`, `music_v4.yaml`) are the
 default `--grid` of `autotune_restoration.py` and `tune_restoration.py`;

@@ -216,6 +216,10 @@ METRICS = {
         # The holes over the whole aligned pair (runner.dropout_entry): the window median of
         # `dsp.dropouts` reads 0 wherever a long file holds a few (calibration v3).
         MetricSpec("file.dropouts", "file", LOWER, "count"),
+        # Audible mains hum (hum_line.py): the most audible 50/60 Hz h1-h4 line's quiet-stretch level over ISO 226 at
+        # the critical playback level, once per file. Pending the ear's confirmation: no grid, guard or loop reads it.
+        MetricSpec("dsp.hum_line_margin_db", "dsp", LOWER, "dB"),
+        MetricSpec("dsp.hum_line_excess_db", "dsp", LOWER, "dB"),
         # R7 and the sync (file_metrics.py): the raw pair, once per file. The ride is shown,
         # not flagged, until the loudnorm_ride degradation calibrates it (the accepted v2
         # finals read up to 1.80 LU p95); the sync readings are gated in gates.py.
