@@ -81,16 +81,16 @@ def probe(job):
     mono = load(path)
     rows = []
     base = reading(mono)
+    top = max(base[2], key=base[2].get, default=None)
     for name, function in [("identity", lambda m: m), *transforms(tone_safe_module(tone_path)).items()]:
         margin, line_hz, lines = base if name == "identity" else reading(function(mono))
-        top = max(base[2], key=base[2].get) if base[2] else None
         rows.append(
             dict(
                 label=label,
                 transform=name,
                 margin=margin,
                 line_hz=line_hz,
-                base_line_margin=lines.get(top) if top else None,
+                base_line_margin=lines.get(top),
                 lines=" ".join(f"{k:g}:{v:+.2f}" for k, v in sorted(lines.items())),
             )
         )
