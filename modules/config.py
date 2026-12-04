@@ -632,6 +632,12 @@ _BOOL_CONFIG_FIELDS = (
     # tape moved by a decibel, the broadband trade to the hundredth. The notch has already
     # taken those two lines, and cancelling what it leaves neither helps nor harms.
     ("apl_hum_skip_notched", False),
+    # The canceller waives its "no line at the fundamental" refusal (and, with the key
+    # above, skips h1-h2) when the scanner notched mains upstream. Off, any notch waives
+    # it; on, only a notch within 1 Hz of the detected fundamental. On clip 012 G4 a
+    # 50 Hz notch let programme partials on a 60.30 Hz series (h3 +14.2 dB, h1 +1.1)
+    # be cancelled on a tape with real 50 Hz hum. Off until the AI ear confirms it.
+    ("hum_cancel_family_guard", False),
     # The mode's own noise suppressor in the subtraction slot: per-bin MMSE log-spectral
     # gain with a tracked noise level, in place of cathar's global factor. Off, on real-tape
     # evidence, the same way DeepFilterNet is: on the calibrated fixtures it lands at 5.9-6.2
@@ -1688,6 +1694,7 @@ APL_SURGICAL_MAINS_NOTCH = bool(CONFIG.get("apl_surgical_mains_notch", True))
 APL_SURGICAL_RING_GUARD = bool(CONFIG.get("apl_surgical_ring_guard", False))
 APL_DEPOP_MIN_PROMINENCE_DB = float(CONFIG.get("apl_depop_min_prominence_db", 0.0))
 APL_HUM_SKIP_NOTCHED = bool(CONFIG.get("apl_hum_skip_notched", False))
+HUM_CANCEL_FAMILY_GUARD = bool(CONFIG.get("hum_cancel_family_guard", False))
 APL_HUM_MAX_HARMONICS = int(CONFIG.get("apl_hum_max_harmonics", 40))
 APL_HUM_BANDWIDTH_HZ = float(CONFIG.get("apl_hum_bandwidth_hz", 1.5))
 APL_USE_NATIVE_SUPPRESS = bool(CONFIG.get("apl_use_native_suppress", False))

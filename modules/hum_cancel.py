@@ -37,7 +37,15 @@ import scipy.ndimage
 import scipy.signal
 import soundfile as sf
 
-from .config import APL_ENABLE_HUM_CANCEL, APL_HUM_BANDWIDTH_HZ, APL_HUM_MAX_HARMONICS, APL_HUM_SKIP_NOTCHED, APL_TONAL_FLATNESS_MAX
+from .config import (
+    APL_ENABLE_HUM_CANCEL,
+    APL_HUM_BANDWIDTH_HZ,
+    APL_HUM_MAX_HARMONICS,
+    APL_HUM_SKIP_NOTCHED,
+    APL_TONAL_FLATNESS_MAX,
+    HUM_CANCEL_FAMILY_GUARD,
+)
+from .filters import MAINS_FUNDAMENTAL_BY_HARMONIC
 from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
 from .spectral_denoise import (
@@ -430,18 +438,53 @@ def notched_harmonics(strategy):
     return ()
 
 
-def _plan(source_wav, skip=(), fundamental_upstream=False):
+# How far the detected fundamental may sit from the scanner's notch and still be the
+# family the notch took. detect_mains_hz returns the nominal 50 or 60, 10 Hz apart, so the
+# tolerance only absorbs a scanner report that is not exactly nominal.
+FAMILY_TOLERANCE_HZ = 1.0
+# A direct call that names its skip and waiver itself, rather than a scanner report.
+_NO_REPORT = object()
+
+
+def _same_family(f0, strategy):
+    """Whether the scanner notched the detected mains family upstream of this stage.
+
+    With `hum_cancel_family_guard` off, any notch counts (the v1.5.0 behaviour). On, the
+    notch must sit on the detected fundamental: after a 50/100 Hz notch, programme
+    partials on a 60 Hz series at the third harmonic and up won detection on clip 012's
+    fourth scene, and the waiver for the missing fundamental cancelled them.
+    """
+    notch = _scanner_notch_hz(strategy)
+    # The scanner's vote can land on the second harmonic; pre-conditioning notches its family.
+    notch = MAINS_FUNDAMENTAL_BY_HARMONIC.get(notch, notch)
+    if notch <= 0:
+        return False
+    return not HUM_CANCEL_FAMILY_GUARD or abs(float(f0) - notch) < FAMILY_TOLERANCE_HZ
+
+
+def _upstream(f0, strategy, skip, fundamental_upstream):
+    """The harmonics to skip and the fundamental waiver, for the family actually detected."""
+    if strategy is _NO_REPORT:
+        return skip, fundamental_upstream
+    if _same_family(f0, strategy):
+        return notched_harmonics(strategy), True
+    return (), False
+
+
+def _plan(source_wav, skip=(), fundamental_upstream=False, strategy=_NO_REPORT):
     """The refined fundamental and the gated harmonics, or a reason to skip.
 
     A series without a line at the fundamental is not mains hum: a voice or a note whose
     pitch sits at twice the mains frequency puts every harmonic on the series and steady,
     and nothing at the fundamental. Hum has the fundamental unless the shared scanner
     reported it and the pre-conditioning notched it before this stage, which the caller
-    says with `fundamental_upstream`.
+    says with `fundamental_upstream`, or `strategy`, whose notch is checked against the
+    detected family.
     """
     f0 = detect_mains_hz(source_wav)
     if not f0:
         return None, "unreadable" if f0 is None else "no mains hum"
+    skip, fundamental_upstream = _upstream(f0, strategy, skip, fundamental_upstream)
     mono_signal, sample_rate = _scannable_mono(source_wav)
     refined, gated = plan_harmonics(mono_signal, sample_rate, f0, _series_length(source_wav), skip)
     reason = _refusal(refined, gated, fundamental_upstream)
@@ -478,7 +521,7 @@ def apply_when_needed(source_wav, audio_dir, strategy=None):
     try:
         # Planning reads a long transform of the opening stretch, so it can fail the same
         # way the cancellation can, and is guarded the same way.
-        plan, reason = _plan(source_wav, notched_harmonics(strategy), fundamental_upstream=_scanner_notch_hz(strategy) > 0)
+        plan, reason = _plan(source_wav, strategy=strategy)
         if plan is None:
             log_msg(f"    [Hum Cancel] Skipped: {reason}.")
             return source_wav

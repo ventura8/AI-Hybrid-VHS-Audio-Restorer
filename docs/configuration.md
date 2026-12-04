@@ -125,7 +125,22 @@
   at the median and worse by more than a decibel on 8 tapes against better
   on 1; leaving the two pre-conditioned harmonics out of the canceller's
   plan and refinement (the second on) changes nothing measurable. The notch
-  and the canceller do better together. - `apl_surgical_ring_guard`
+  and the canceller do better together. - `hum_cancel_family_guard`
+  (default **false**, PENDING the ear). The canceller waives its "no line at
+  the fundamental" refusal, and with `apl_hum_skip_notched` skips the first
+  two harmonics, whenever the scanner notched mains upstream, whatever the
+  family it detects. On clip 012's fourth scene (1602.7-1839.6 s, tonal) a
+  50 Hz notch let programme partials on a 60.30 Hz series win detection and
+  be cancelled (3 lines): the 60.3 Hz fundamental reads +1.1 dB over its
+  neighbourhood and h2 +2.8, while h3-h6 read +6.5 to +14.2 dB but sit off the
+  series and move block to block; 50 Hz reads +23.2 dB at h1, 29 of 29 8 s
+  blocks over 6 dB against 2 of 29 for 60.3 Hz. On, the waiver and the skip
+  hold only when the notch (a 100 or 120 Hz scanner vote read as its 50 or
+  60 Hz family, as the pre-conditioning notches it) sits within 1 Hz of the
+  detected fundamental;
+  otherwise the refusal fires. That render lost the incumbent gate, so
+  v1.5.0's shipped output of the tape does not carry the cancel. -
+  `apl_surgical_ring_guard`
   (default **false**; every output keeps its bytes). Caps each 512-sample
   frame of those third-to-fifth harmonic notches' output at 1 dB over the
   frame's input energy (`modules/notch_ring_guard.py`). A Q-30 notch rings at
@@ -1490,6 +1505,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_seam_fade` | PENDING: `adaptive` |
 | `cathar_declip_chunked` | PENDING: proof past 28 min (65 min queued) |
 | `audio_gap_fill_hard_only` | PENDING |
+| `hum_cancel_family_guard` | PENDING |
 
 Defect repair (set 01, 2026-12-03) trips under the strict screen rule (any
 guard worse than its `max_move`, group wins counted beyond the no-switch
