@@ -84,27 +84,56 @@ SPEECH_LED_CLASSES = ("speech", "music")
 MUSIC_ONLY_CLASSES = ("musicled", "musiconly")
 
 # (label, better variant, worse variant, classes to judge on, rule, what real tape found)
+# The factor, the probe and the tonal gate belong to the subtraction stage, which ships off
+# (`apl_enable_spectral_denoise`, the listener round of 2026-09-25): patched alone they reach
+# nothing, and both sides of three comparisons rendered identical outputs (2026-12-04). Those
+# three are measured with the stage switched on in both variants.
 COMPARISONS = (
     (
         "alpha 3.0 vs 1.8 (speech-led)",
-        "no_tonal_gate",
-        "alpha_1_8",
+        "subtraction_on_no_tonal_gate",
+        "subtraction_on_alpha_1_8",
         SPEECH_LED_CLASSES,
         REMOVAL_DOMINATES,
         "+3.35 dB removal for +0.07 deviation",
     ),
-    ("probe 2.5 s vs 0.75 s", "current", "apl_probe_0s75", None, REMOVAL_DOMINATES, "+3.39 dB removal for +0.12 deviation"),
+    (
+        "probe 2.5 s vs 0.75 s",
+        "subtraction_on_probe_2s5",
+        "subtraction_on_probe_0s75",
+        None,
+        REMOVAL_DOMINATES,
+        "+3.39 dB removal for +0.12 deviation",
+    ),
     ("UVR-DeNoise vs DeepFilterNet", "current", "deepfilternet", None, DEVIATION_DECIDES, "deviation 0.22 against 0.66"),
-    ("tonal gate on vs off (music)", "current", "no_tonal_gate", MUSIC_CLASSES, DEVIATION_DECIDES, "deviation 0.49 to 0.33"),
+    (
+        "tonal gate on vs off (music)",
+        "subtraction_on",
+        "subtraction_on_no_tonal_gate",
+        MUSIC_CLASSES,
+        DEVIATION_DECIDES,
+        "deviation 0.49 to 0.33",
+    ),
 )
+# What each comparison must change in the resolved configuration for its two sides to be
+# different chains: (stage switch both sides need on, or None; settings the sides must differ
+# on). Checked before any fixture is scored, so a comparison of a stage the chain no longer
+# runs fails at once instead of reporting a tie after hours of rendering.
+EFFECTIVE = {
+    "alpha 3.0 vs 1.8 (speech-led)": ("apl_enable_spectral_denoise", ("apl_spectral_alpha",)),
+    "probe 2.5 s vs 0.75 s": ("apl_enable_spectral_denoise", ("apl_noiseprint_duration_s",)),
+    "UVR-DeNoise vs DeepFilterNet": (None, ("apl_use_deepfilternet",)),
+    "tonal gate on vs off (music)": ("apl_enable_spectral_denoise", ("apl_tonal_flatness_max",)),
+    "alpha 3.0 vs 1.8 (music-only)": ("apl_enable_spectral_denoise", ("apl_spectral_alpha",)),
+}
 # Comparisons a fixture class is known not to reproduce: reported under the table with the
 # real-tape reading they miss, and excused from the exit status.
 # (label, better variant, worse variant, classes, why)
 BLIND_SPOTS = (
     (
         "alpha 3.0 vs 1.8 (music-only)",
-        "no_tonal_gate",
-        "alpha_1_8",
+        "subtraction_on_no_tonal_gate",
+        "subtraction_on_alpha_1_8",
         MUSIC_ONLY_CLASSES,
         "no quiet frames that are noise, so the factor's cost reads as programme lost; real tape's most tonal tenth: +2.77 dB for +0.00",
     ),
@@ -295,6 +324,37 @@ def _measure_all(configs, fixtures_dir, variants, limit, work_root):
     finally:
         sweep._git_restore(targets)
     return results
+
+
+def _ineffective(label, resolved_better, resolved_worse):
+    """Why a comparison's two resolved configurations are not two different chains, or None."""
+    switch, keys = EFFECTIVE[label]
+    for name, resolved in (("better", resolved_better), ("worse", resolved_worse)):
+        if switch and resolved.get(switch) != "True":
+            return f"{label}: {switch} is off on the {name} side, so the setting reaches no stage"
+    if all(resolved_better.get(key) == resolved_worse.get(key) for key in keys):
+        return f"{label}: both sides resolve {', '.join(keys)} the same"
+    return None
+
+
+def _resolve(name):
+    """The configuration one variant resolves to, the tree patched and restored around the read."""
+    targets = sweep._files_touched([name]) if name != "current" else []
+    try:
+        if name != "current":
+            sweep._apply(name)
+        return sweep._resolved_config(name)
+    finally:
+        sweep._git_restore(targets)
+
+
+def _check_effective():
+    """Refuses to run when any comparison's patch does not change a setting a running stage reads."""
+    pairs = [(c[0], c[1], c[2]) for c in COMPARISONS] + [(b[0], b[1], b[2]) for b in BLIND_SPOTS]
+    resolved = {name: _resolve(name) for name in sorted({n for _, a, b in pairs for n in (a, b)})}
+    problems = [p for p in (_ineffective(label, resolved[a], resolved[b]) for label, a, b in pairs) if p]
+    if problems:
+        raise SystemExit("comparisons that would measure nothing: " + "; ".join(problems))
 
 
 def _trade_medians(results, better, worse, classes):
@@ -555,6 +615,7 @@ def main():
     checks = [name for on_name, off_name, _damaged in STAGE_CHECKS for name in (on_name, off_name) if name != "current"]
     patched = [c for c in configs if c != "current"] + ([] if args.skip_defects else ["no_repair", *checks])
     sweep._require_clean(sweep._files_touched(patched))
+    _check_effective()
     results = _measure_all(configs, args.fixtures_dir, args.variants, args.limit, args.work_dir)
     agree = _report_trade(results)
     _report_reference(results)
