@@ -36,6 +36,21 @@ In two-pass (`tape_family`, entered by `two_pass.run`) each group's head stays i
 family and the 6 dB gate come from the whole tape's analysis audio, the material the incumbent's
 scan reads: hum belongs to the deck, so the groups agree with each other and with the incumbent,
 and a short group no longer reads borderline hum one way and its neighbour the other.
+
+'series' (2026-12-04, opt-in) may also add a notch the head never voted, for the hum tapes the
+head misses (26 real IA clips in `v151_v2_confirm/MISSED_HUM.md`: a 0.74 s single bin under 1.8,
+a head in silence, a line rate that forbids the real family). It adds one only when all hold: the
+file is louder than `SERIES_MIN_LEVEL_DBFS` (digital silence reads float round-off as 33 dB of
+excess at both families); the family (from the excess, the line rate breaking an exact tie, as
+'family') stands `MIN_EXCESS_DB` over its neighbourhood in the whole signal and again over the
+quietest 30% of frames (`spectral_denoise.quiet_psd`: a chord's partials sit in the loud frames,
+hum stays in the quiet ones); and the harmonic notched stands `MIN_EXCESS_DB` on its own in those
+quiet frames (the fundamental, else the second harmonic; an h3+-only series gains nothing from the
+pair and is left to hum_cancel and dehum); and that harmonic's own line, read frame by frame, stands a
+median `SERIES_MIN_FRAME_PROMINENCE_DB` over its neighbourhood across those quiet frames (a
+held chord bed's partials are present in some quiet frames and gone in others, so their average
+passes while the per-frame median does not; steady hum is in each frame). Otherwise it is 'confirmed'. It reads the group's own
+signal in two-pass. Measured offline in `v151_v2_confirm/MAINS_SERIES.md`.
 """
 
 from contextlib import contextmanager
@@ -55,6 +70,15 @@ from .utils import log_msg
 MIN_EXCESS_DB = 6.0
 # The two families' fundamentals 'family' chooses between, as detect_mains_hz does.
 FAMILIES_HZ = (50.0, 60.0)
+# 'series': a file at or under this RMS (dBFS) adds no notch.
+SERIES_MIN_LEVEL_DBFS = -90.0
+# 'series': the notched line's median per-frame prominence (dB) over the quietest 30% of frames. The
+# 10 real IA hits read 5.05-25.07 (018 the lowest), realistic-v2's hum-free music the series used to
+# notch a median 0.87, its hum fixtures all over it (v151_v2_confirm/MAINS_SERIES.md, "Per-frame
+# gate"). 4.5, not 5: under nine same-percept transforms and MP3/AAC 018 reads 4.33-5.25 and fails 5
+# under a fresh floor; 4.0-4.5 keeps all 10 IA hits with the fewest flips and passes the same 13 music
+# fixtures as 5 (MAINS_SERIES_ROBUST.md, threshold sweep).
+SERIES_MIN_FRAME_PROMINENCE_DB = 4.5
 # The whole tape's readings while two-pass renders its groups ({} outside `tape_family`).
 _TAPE_EXCESS = {}
 
@@ -167,3 +191,72 @@ def tape_family(wav_path):
         yield
     finally:
         _TAPE_EXCESS.clear()
+
+
+def _level_dbfs(signal_data):
+    """The signal's RMS in dBFS (-inf-safe)."""
+    rms = float(np.sqrt(np.mean(np.square(signal_data, dtype=np.float64)))) if len(signal_data) else 0.0
+    return 20.0 * np.log10(rms + 1e-20)
+
+
+def _quiet_readings(signal_data, sample_rate, family):
+    """(excess dB, [each harmonic's dB]) of `family` over the quietest frames; (0.0, []) when too short."""
+    freqs, psd = spectral_denoise.quiet_psd(signal_data, sample_rate)
+    if psd is None:
+        return 0.0, []
+    triples = spectral_denoise.harmonic_triples(freqs, psd, family, spectral_denoise.MAINS_HARMONICS)
+    return _excess_db(triples), [float(10.0 * np.log10(peak / floor)) for _harmonic, peak, floor in triples]
+
+
+def _series_harmonic(per_harmonic_db):
+    """The harmonic (1 or 2) the quiet frames carry at `MIN_EXCESS_DB`, the fundamental first; 0 for neither."""
+    for harmonic, level_db in enumerate(per_harmonic_db[:2], start=1):
+        if level_db >= MIN_EXCESS_DB:
+            return harmonic
+    return 0
+
+
+def quiet_frame_prominence_db(signal_data, sample_rate, line_hz):
+    """The median over the quietest 30% of frames of `line_hz`'s per-frame excess over its neighbourhood (dB)."""
+    freqs, power, level = spectral_denoise.frame_powers(signal_data, sample_rate)
+    if power is None:
+        return 0.0
+    quiet = power[:, level <= np.quantile(level, spectral_denoise.QUIET_FRACTION)]
+    index = int(np.argmin(np.abs(freqs - line_hz)))
+    peak_rows = np.arange(max(index - 1, 0), index + 2)
+    floor_rows = np.r_[np.arange(max(index - 30, 0), max(index - 2, 0)), np.arange(index + 3, index + 33)]
+    peak = quiet.take(peak_rows, axis=0).max(axis=0) + 1e-20
+    floor = np.median(quiet.take(floor_rows, axis=0), axis=0) + 1e-20
+    return float(np.median(10.0 * np.log10(peak / floor)))
+
+
+def _held_in_quiet_frames(signal_data, sample_rate, line_hz):
+    """True when `line_hz` stands `SERIES_MIN_FRAME_PROMINENCE_DB` frame by frame in the quiet frames (0 Hz: False)."""
+    return line_hz > 0 and quiet_frame_prominence_db(signal_data, sample_rate, line_hz) >= SERIES_MIN_FRAME_PROMINENCE_DB
+
+
+def _quiet_series_notch(signal_data, sample_rate, family):
+    """`family`'s harmonic (1 or 2) the quiet frames' averaged spectrum carries, in Hz; 0.0 when its gates fail."""
+    quiet_db, per_harmonic_db = _quiet_readings(signal_data, sample_rate, family)
+    return family * _series_harmonic(per_harmonic_db) if quiet_db >= MIN_EXCESS_DB else 0.0
+
+
+def series_added_notch(signal_data, sample_rate, line_rate_hz=0.0):
+    """The notch 'series' reads from the whole signal and its quiet frames, 0.0 when one of its gates fails."""
+    if len(signal_data) == 0 or _level_dbfs(signal_data) <= SERIES_MIN_LEVEL_DBFS:
+        return 0.0
+    family = family_from_excess(excess_by_family(signal_data, sample_rate), line_rate_hz)
+    if family <= 0:
+        return 0.0
+    notch = _quiet_series_notch(signal_data, sample_rate, family)
+    return notch if _held_in_quiet_frames(signal_data, sample_rate, notch) else 0.0
+
+
+def series_notch(signal_data, sample_rate, head_notch, line_rate_hz=0.0):
+    """'series': the series reading's notch where all its gates pass (logged), else `confirmed_notch` of the head."""
+    notch = series_added_notch(signal_data, sample_rate, line_rate_hz)
+    if notch <= 0:
+        return confirmed_notch(signal_data, sample_rate, head_notch)
+    if notch != head_notch:
+        log_msg(f"    [Auto-Scan] Mains vote: series reading notches {notch:g} Hz (the head's vote {head_notch:g} Hz).")
+    return notch

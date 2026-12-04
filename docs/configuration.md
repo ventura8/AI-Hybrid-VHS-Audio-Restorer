@@ -1998,6 +1998,32 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   same harmonic excess `family` votes on. It changes the output wherever
   the head fires, so it waits for the ear's screen (Tata audibility and v4
   guards, IA `confirm_trips`, realistic-v2).
+- `series` (2026-12-04, `mains_vote.series_notch`, opt-in): may add the
+  notch the head missed. It adds one only when the file is louder than
+  -90 dBFS, the family (from the excess, the line rate breaking an exact
+  tie) stands 6 dB over its neighbourhood in the whole signal and again
+  over the quietest 30% of frames (`spectral_denoise.quiet_psd`), and the
+  harmonic notched (the fundamental, else the second) stands 6 dB on its
+  own in those quiet frames, and that line, read frame by frame, stands a
+  median 4.5 dB over its neighbourhood across the quiet frames
+  (`SERIES_MIN_FRAME_PROMINENCE_DB`; a chord bed's partials come and go
+  with its notes, hum is in every frame); otherwise it is `confirmed`.
+  4.5, not 5: under nine same-percept transforms and MP3/AAC the IA hit
+  018 reads 4.33-5.25 dB and a fresh floor fails it at 5; 4.0-4.5 dB keeps
+  all 10 IA hits with the fewest flips and passes the same 13 of the 18
+  music fixtures `series` notches as 5 dB, no codec or sample-level
+  transform flipping any decision
+  (`D:/ai_restore_work/v151_v2_confirm/MAINS_SERIES_ROBUST.md`, local). It
+  reads the group's own signal in two-pass. Measured offline
+  (`D:/ai_restore_work/v151_v2_confirm/MAINS_SERIES.md`, local): it
+  notches 10 of the 26 real IA hum clips the head misses, each in the
+  right family (`head` and `family` 0), 99 of realistic-v2's 105 hum
+  fixtures (`family` 72), and 42 of the 355 hum-free fixtures (`head` 79,
+  `family` 37): 23 of 205 speech, 19 of 150 music (14 added, 5 the head's
+  own vote kept by `confirmed`; 4.5 dB adds fr/mid00_musiconly_m15 over
+  5 dB). Without the per-frame gate it notched
+  109 music fixtures. It adds nothing on the 135 real IA noise fires.
+  Opt-in until the ear's screen (`tests/unit/test_scanner_mains_series.py`).
 
 Measured on 2026-10-12 with `cathar` 0.8.0 on CPU (scratch evidence:
 `D:/ai_restore_work/scratch_hum`, local). Clips without hum are the IA hunt

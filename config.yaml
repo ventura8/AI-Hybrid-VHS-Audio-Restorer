@@ -352,6 +352,16 @@ batch_jobs: auto
 #     60 s blocks, only the first 60 s under 240 s ('confirmed' too). In
 #     two-pass each group's head triggers, the whole tape's readings decide.
 #     Changes bytes wherever the head fires; not judged by ear yet.
+#   - 'series' (2026-12-04, opt-in): may add the notch the head missed, where
+#     the file is over -90 dBFS, the family's excess is 6 dB in the whole signal
+#     and over its quietest 30% of frames, and the notched harmonic (h1, else
+#     h2) is 6 dB there, and that line's per-frame median over the quiet
+#     frames is 4.5 dB (a chord bed's partials come and go; 5 dB failed IA
+#     clip 018 under a fresh noise floor, MAINS_SERIES_ROBUST.md); otherwise
+#     'confirmed'. Offline: 10 of the 26 real missed-hum IA clips notched, all
+#     in the right family; 42 of the 355 hum-free realistic-v2 fixtures (19 of
+#     150 music, 109 without the per-frame gate). Waits for the ear
+#     (MAINS_SERIES.md).
 # ------------------------------------------------------------------------------
 afftdn_nr: 10.0
 afftdn_nf: -55.0
