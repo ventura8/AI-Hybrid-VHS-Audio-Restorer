@@ -46,6 +46,7 @@ from .filters import (
     _estimate_noise_floor_and_reduction,
     _read_stereo_audio_for_analysis,
 )
+from .mains_vote import notch_centre
 from .utils import CATHAR_BIN, log_msg
 
 # Upper bound on sliding temporal windows, mirroring the flutter detector cap.
@@ -616,6 +617,7 @@ def evaluate_restoration_strategy(profile):
         "precondition_filters": {
             "highpass_hz": rumble,
             "notch_hz": profile.get("notch_hz", 0.0),
+            **_notch_centre_entry(profile),
             "enable_adeclick": profile.get("has_clicks", True),
             "enable_adeclip": profile.get("has_clipping", False),
             "azimuth_delay_ms": profile.get("azimuth_delay_ms", 0.0),
@@ -647,6 +649,12 @@ def _detect_clipping_any_channel(stereo_signal, mono_clipping):
     if stereo_signal is None:
         return mono_clipping
     return _detect_analog_clipping(stereo_signal)
+
+
+def _notch_centre_entry(profile):
+    """{"notch_centre_hz": f0'} when `mains_notch_center: measured` read one, else {} (the report keeps its keys)."""
+    centre = float(profile.get("notch_centre_hz", 0.0) or 0.0)
+    return {"notch_centre_hz": centre} if centre > 0 else {}
 
 
 def _extract_profile_from_signal(mono_signal, sr, stereo_signal=None):
@@ -683,6 +691,7 @@ def _extract_profile_from_signal(mono_signal, sr, stereo_signal=None):
         "noise_floor_db": nf_db,
         "reduction_db": nr_db,
         "notch_hz": notch,
+        **_notch_centre_entry({"notch_centre_hz": notch_centre(mono_signal, sr, notch)}),
         "highpass_hz": hp_freq,
         "has_clicks": clicks,
         "has_clipping": has_clip,

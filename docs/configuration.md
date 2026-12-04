@@ -2031,6 +2031,18 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   while a held A1 bass bed is a full series at 55 Hz (realistic-v2's
   music-only fixtures, 5-6 harmonics). At 3 it keeps 3 of the 10 IA hits
   and still adds 10 hum-free music fixtures; at 1, 7 of 10 and 25. Off.
+  `mains_notch_center` (`nominal`, the default, keeps every output's bytes;
+  `measured`) centres every ffmpeg mains notch, whichever vote placed it,
+  on `k*f0'`: the strongest quiet-frame line within 5% of the notched one,
+  refitted on its harmonics, nominal where no line holds. Offline on the
+  source clips (`v151_v2_confirm/NOTCH_MEASURED.md`): of the 10 series hits
+  6 centre (48.96-60.14 Hz) and the five notches' h1-h8 cut rises from a
+  median 2.7 to 5.7 dB (IA 239 h1 2.2 to 15.5 dB, 043 3.4 to 9.3); on the
+  135 noise fires and 18 local tapes the 40-200 Hz programme removed off
+  the lines moves by under 0.1 dB. cathar's dehum and APL's hum_cancel keep
+  the nominal family (cathar accepts a fractional `--freq` and cuts 52.12 Hz
+  hum 69 dB there, 0 dB at `--freq 50`; hum_cancel refines only 0.5 Hz).
+  Opt-in until the ear (`tests/unit/test_mains_notch_measured.py`).
 
 Measured on 2026-10-12 with `cathar` 0.8.0 on CPU (scratch evidence:
 `D:/ai_restore_work/scratch_hum`, local). Clips without hum are the IA hunt

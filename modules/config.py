@@ -1055,6 +1055,7 @@ VALID_CRT_DETECT_MODES = {"head", "welch"}
 # fires and drops 5 of the 71 right-family hum notches. Not judged by ear yet.
 # 'series' (opt-in) may add a notch the head missed (mains_vote.series_notch; MAINS_SERIES.md).
 VALID_SCANNER_MAINS_VOTES = {"head", "confirmed", "family", "series"}
+VALID_MAINS_NOTCH_CENTERS = {"nominal", "measured"}
 
 
 def _reject_config_value(param_name, raw_value, default):
@@ -1100,6 +1101,10 @@ def _normalize_crt_detect_mode(raw_value):
 
 def _normalize_scanner_mains_vote(raw_value):
     return _normalize_choice(raw_value, VALID_SCANNER_MAINS_VOTES, "scanner_mains_vote", "head")
+
+
+def _normalize_mains_notch_center(raw_value):
+    return _normalize_choice(raw_value, VALID_MAINS_NOTCH_CENTERS, "mains_notch_center", "nominal")
 
 
 def _normalize_cathar_declip_mode(raw_value):
@@ -1277,6 +1282,7 @@ def _apply_user_config(defaults, user_config):
     defaults["azimuth_estimate_method"] = _normalize_azimuth_estimate_method(defaults.get("azimuth_estimate_method"))
     defaults["crt_detect_mode"] = _normalize_crt_detect_mode(defaults.get("crt_detect_mode"))
     defaults["scanner_mains_vote"] = _normalize_scanner_mains_vote(defaults.get("scanner_mains_vote"))
+    defaults["mains_notch_center"] = _normalize_mains_notch_center(defaults.get("mains_notch_center"))
     defaults["vocal_mix_volume"] = _normalize_mix_volume(defaults.get("vocal_mix_volume"), "vocal_mix_volume")
     defaults["background_mix_volume"] = _normalize_mix_volume(defaults.get("background_mix_volume"), "background_mix_volume")
     _normalize_typed_config_fields(defaults)
@@ -1355,6 +1361,11 @@ def load_config():
         # output keeps its bytes) or that vote confirmed by the whole analysed signal's harmonic excess
         # ('confirmed', 'family' or 'series', VALID_SCANNER_MAINS_VOTES); not yet judged by ear.
         "scanner_mains_vote": "head",
+        # Where every ffmpeg mains notch sits once a vote placed one: the nominal family k * 50 / 60 Hz ('nominal',
+        # every release's, so every output keeps its bytes) or the line the tape carries, k * f0' fitted on the whole
+        # file's quiet frames ('measured', nominal where no line holds within 5%; VALID_MAINS_NOTCH_CENTERS). Tape hum
+        # moves with playback speed (52.12, 58.68, 63.39 Hz on IA clips), where a nominal Q 15 notch cuts it 1.4-5.7 dB.
+        "mains_notch_center": "nominal",
         # Two-pass setting presets (modules/two_pass_presets.py): the table, and the names each group also
         # renders in a child process. [] runs none, so every output keeps its bytes; off until the AI ear confirms.
         "two_pass_presets": _two_pass_presets.default_presets(),
@@ -1576,6 +1587,7 @@ AZIMUTH_REJECT_INVERTED_PAIR = bool(CONFIG.get("azimuth_reject_inverted_pair", F
 AZIMUTH_ESTIMATE_METHOD = str(CONFIG.get("azimuth_estimate_method", "head"))
 CRT_DETECT_MODE = str(CONFIG.get("crt_detect_mode", "head"))
 SCANNER_MAINS_VOTE = str(CONFIG.get("scanner_mains_vote", "head"))
+MAINS_NOTCH_CENTER = str(CONFIG.get("mains_notch_center", "nominal"))
 EXPANDER_DEPTH_DB = float(CONFIG.get("expander_depth_db", 7.0))
 EXPANDER_KNEE_OFFSET_DB = float(CONFIG.get("expander_knee_offset_db", 8.0))
 EXPANDER_ATTACK_S = float(CONFIG.get("expander_attack_s", 0.04))

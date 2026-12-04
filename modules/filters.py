@@ -677,6 +677,11 @@ def _detect_mains_buzz_notch(signal_data, sr, line_rate_hz=0.0):
     return mains_vote.confirmed_notch(signal_data, sr, notch)
 
 
+def _centred_notch(notch, centre):
+    """The notch the graphs take: the measured fundamental when there is one, else the vote's own."""
+    return centre if centre > 0 and notch > 0 else notch
+
+
 def _head_mains_vote(signal_data, sr, line_rate_hz):
     """The 'head' vote: the first 32768 samples, each candidate's bin against the bins two either side (over 1.8 wins)."""
     if len(signal_data) < 8192 or np is None:
@@ -990,13 +995,16 @@ def _analyze_vhs_audio_profile(wav_path):
     mono_signal = np.mean(stereo_data, axis=1) if stereo_data.ndim > 1 else stereo_data
     nf_db, nr_db = _estimate_noise_floor_and_reduction(mono_signal)
     crt = _detect_crt_flyback_notch(mono_signal, sr)
+    from .mains_vote import notch_centre
+
+    notch = _detect_mains_buzz_notch(mono_signal, sr, crt)
     return {
         "nr": nr_db,
         "nf": nf_db,
         "tn": True,
         "highpass": _detect_low_frequency_rumble(mono_signal, sr),
         "adeclick": _detect_click_density(mono_signal),
-        "notch": _detect_mains_buzz_notch(mono_signal, sr, crt),
+        "notch": _centred_notch(notch, notch_centre(mono_signal, sr, notch)),
         "clipping": _detect_analog_clipping(stereo_data),
         "azimuth": _detect_stereo_azimuth_skew(stereo_data, sr),
         "dc_block": _detect_dc_offset_bias(mono_signal),
@@ -1262,7 +1270,7 @@ def _precondition_filter_from_config(precond_config):
     return _build_precondition_filter_string(
         highpass_freq=int(precond_config.get("highpass_hz", 80)),
         enable_adeclick=bool(precond_config.get("enable_adeclick", True)),
-        notch_freq=float(precond_config.get("notch_hz", 0.0)),
+        notch_freq=_centred_notch(float(precond_config.get("notch_hz", 0.0)), float(precond_config.get("notch_centre_hz", 0.0))),
         enable_adeclip=bool(precond_config.get("enable_adeclip", False)),
         azimuth_delay_ms=float(precond_config.get("azimuth_delay_ms", 0.0)),
         enable_dc_block=bool(precond_config.get("enable_dc_block", False)),
@@ -1383,7 +1391,7 @@ def _get_strategy_freq(strategy, key):
 
 def _extract_notch_and_crt(strategy):
     """Extracts detected mains notch and CRT line whistle frequencies from strategy."""
-    notch_hz = _get_strategy_freq(strategy, "notch_hz")
+    notch_hz = _centred_notch(_get_strategy_freq(strategy, "notch_hz"), _get_strategy_freq(strategy, "notch_centre_hz"))
     crt_hz = _get_strategy_freq(strategy, "crt_notch_hz")
     return notch_hz, crt_hz
 

@@ -203,7 +203,10 @@ audio alignment, or FFmpeg multiplexing.
      notches there (a nominal Q 15 notch cuts 52.12 Hz hum 2.2 dB), but a
      held A1 bass bed is a full 55 Hz series while real tape hum holds 1-4
      harmonics: at 3, 3 of 10 IA hits kept and 10 music fixtures added, so
-     it stays off. Robustness
+     it stays off. `mains_notch_center: measured` (opt-in) centres every
+     ffmpeg mains notch on the tape's fitted line `k*f0'` instead (10 series
+     hits: h1-h8 cut 2.7 -> 5.7 dB; programme off the lines under 0.1 dB;
+     `v151_v2_confirm/NOTCH_MEASURED.md`). Robustness
      (`v151_v2_confirm/MAINS_SERIES_ROBUST.md`): delay, gain, soxr, 16-bit,
      MP3 and AAC flip no decision at 4-6 dB; every flip is a fresh noise
      draw, mostly at the averaged gates. The threshold sweep keeps 10/10 IA

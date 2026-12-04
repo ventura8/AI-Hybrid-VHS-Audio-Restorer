@@ -62,6 +62,7 @@ import numpy as np
 import scipy.signal
 
 from . import filters, spectral_denoise
+from .config import MAINS_NOTCH_CENTER
 from .filters import MAINS_CANDIDATES_BY_LINE_RATE, MAINS_FUNDAMENTAL_BY_HARMONIC
 from .utils import log_msg
 
@@ -109,6 +110,9 @@ SERIES_SPEED_TOLERANCE_HZ = 0.4
 SERIES_SPEED_TOLERANCE_REL = 0.003
 # A line is a peak of the quiet spectrum at least this many dB over its neighbourhood.
 SERIES_SPEED_LINE_MIN_DB = 6.0
+# `mains_notch_center: measured`: how far (relative) the tape's line may sit from the notched nominal line and still be
+# the hum the notch was placed for; past it, or with no line 6 dB over its neighbourhood, the notch stays nominal.
+MEASURED_CENTRE_MAX_REL = 0.05
 # The whole tape's readings while two-pass renders its groups ({} outside `tape_family`).
 _TAPE_EXCESS = {}
 
@@ -425,3 +429,44 @@ def series_notch(signal_data, sample_rate, head_notch, line_rate_hz=0.0):
     if notch != head_notch:
         log_msg(f"    [Auto-Scan] Mains vote: series reading notches {notch:g} Hz (the head's vote {head_notch:g} Hz).")
     return notch
+
+
+def _strongest_line_near(freqs, psd, line_hz):
+    """The fitted frequency of the strongest quiet line within `MEASURED_CENTRE_MAX_REL` of `line_hz`, 0.0 for none."""
+    lines = quiet_lines_hz(freqs, psd)
+    near = np.flatnonzero(np.abs(lines - line_hz) <= MEASURED_CENTRE_MAX_REL * line_hz)
+    if near.size == 0:
+        return 0.0
+    indices = np.searchsorted(freqs, lines[near])
+    return float(lines[near][int(np.argmax(psd.take(np.clip(indices, 0, len(psd) - 1))))])
+
+
+def measured_centre_hz(signal_data, sample_rate, notch):
+    """The fundamental f0' the tape's hum line sits on for `notch` (0.01 Hz), 0.0 to keep the nominal centre.
+
+    The whole file's quietest 30% of frames, averaged: the strongest line within 5% of the notched (nominal) line,
+    over its harmonic number, refined on the harmonics it carries (`speed_series`); refused when no line holds or
+    the fit leaves 5% of the family.
+    """
+    if notch <= 0:
+        return 0.0
+    freqs, quiet = _quiet_frames(signal_data, sample_rate)
+    if quiet is None:
+        return 0.0
+    psd = quiet.mean(axis=1)
+    family = MAINS_FUNDAMENTAL_BY_HARMONIC.get(notch, notch)
+    line_hz = _strongest_line_near(freqs, psd, notch)
+    if line_hz <= 0:
+        return 0.0
+    f0_hz, _matched = speed_series(quiet_lines_hz(freqs, psd), line_hz / round(notch / family))
+    return round(f0_hz, 2) if abs(f0_hz - family) <= MEASURED_CENTRE_MAX_REL * family else 0.0
+
+
+def notch_centre(signal_data, sample_rate, notch):
+    """`mains_notch_center`: 0.0 ('nominal', or no line holds) or the fitted fundamental every mains notch centres on."""
+    if MAINS_NOTCH_CENTER != "measured" or notch <= 0:
+        return 0.0
+    centre = measured_centre_hz(signal_data, sample_rate, notch)
+    if centre > 0:
+        log_msg(f"    [Auto-Scan] Mains notch centred on the tape's line: {centre:g} Hz (the vote {notch:g} Hz).")
+    return centre
