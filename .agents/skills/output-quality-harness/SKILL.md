@@ -3468,6 +3468,28 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
   18 strict). `collect.py` refuses to screen on a gate parser without
   `GATE_NUMBER` (before fix/gate-parser it read 14 of 87 gates).
 
+- Facts from the campaign (2026-12-05):
+
+  - In `scripts/confirm_presets_tally.py` a row's `unread` lists only the
+    constraints neither side reads (`unread_both`). A reading the incumbent
+    has and the candidate loses is a trip (`new is None`), not unread. On
+    the v1.5.1 Tata local set every complete 18-clip screen reads unread 13
+    (mostly `sib_abs_level_db`, `sib_texture_db`): normal.
+  - `BASELINE_WINS` in `D:\ai_restore_work\v151_v2_confirm\collect.py` is
+    now keyed by clip (004 G6 cathar, 007 G3 cathar, 014 G4 APL). It only
+    discounts group wins; it never excludes a trip.
+  - Screens 01 (`two_pass_defect_repair`) and 08
+    (`two_pass_repair_before_print` with the defect repair and the defect
+    map) tripped on the same single strict move: clip
+    002_2015_12_16_12_6_15, `dsp.hiss_island_kurt.output.median` 0.00 to
+    0.42 (tata_v4: worse up, `max_move` 0.3, bound 2.0; 0 material trips).
+    The defect repair carries it; both switches stay off under the strict
+    rule.
+  - The driver's `busy()` waits while any python command line contains
+    `restore_audio_hybrid`, `tune_restoration`, `validate_restoration` or
+    `autotune` (`JOB_KEYS`), so a gate pytest with
+    `--cov=restore_audio_hybrid` stalls a running campaign.
+
 - Each Tata screen writes 7-20 GB. Keep more than 20 GB free on the work
   drive: below that the stage cache stops storing and renders fail with
   `WinError 112` (set 05 lost 16 of 18 renders that way).
