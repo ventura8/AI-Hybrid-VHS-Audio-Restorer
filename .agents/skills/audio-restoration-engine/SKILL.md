@@ -895,8 +895,10 @@ audio alignment, or FFmpeg multiplexing.
   extra cut sat in the soft cells (05 broadband in 6-12 dB SNR cells, 06 at
   9-14 kHz through G_min; D:/ai_restore_work/v151_v2_confirm/
   SUPPRESSOR_DULLING.md). The guard keeps max(upgraded, shipped) gain where
-  the reference cell and its 3 x 3 mean stand 6 dB over the print, the mask
-  smoothed 3 x 3. It enters the settings (and the output's name) only with
+  the reference cell and its 3 x 3 mean stand 6 dB over the print, 1 kHz
+  and up. Weight is max(mask, 3 x 3 smoothed mask): a plain smoothing gave a
+  1-bin held partial 0.33, region edges 0.67 and corners 0.44 (review of
+  dec707d9). It enters the settings (and the output's name) only with
   the cepstral or OM-LSA key on, so every other output keeps its bytes.
 - **Reference suppressor's programme release (2026-10-20)**:
   `apl_reference_release_db` / `cathar_reference_release_db` (0, off;

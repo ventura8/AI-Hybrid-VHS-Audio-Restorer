@@ -2915,13 +2915,18 @@ output keeps its samples and its name). They reach both engines' suppressor:
   guard. Under `suppress_cepstral_smoothing` or `suppress_omlsa_gain`, a
   cell where the reference and its 3 x 3 neighbourhood mean stand 6 dB or
   more over the whole-file print (the ear's `soft_cells` test on the
-  suppressor's grid) takes max(upgraded, shipped) gain; elsewhere the
-  upgraded gain stays. The 0/1 mask is smoothed 3 x 3 and blends the two,
-  so the gate does not flicker at programme edges (the pump risk). A shadow
-  of the shipped estimator runs beside the upgraded one, whose own state
-  keeps the upgraded gain; the mask reads one block at a time, its edges
-  held. Off, or with neither upgrade on (the masking floor alone included),
-  every output keeps its bytes and its name
+  suppressor's grid, 1 kHz and up like the ear's) takes max(upgraded,
+  shipped) gain; elsewhere the upgraded gain stays, so the upgrade's
+  sub-1 kHz cut, which the soft reading never measures, is kept. Every
+  masked cell keeps weight 1 (max of the mask and its 3 x 3 smoothing); only
+  its surroundings feather, so the gate does not flicker at programme edges
+  (the pump risk). A shadow of the shipped estimator runs beside the
+  upgraded one, whose own state keeps the upgraded gain. Approximations: the
+  6 dB margin stands on the per-bin print, not the ear's band-shaped floor,
+  with no 18 dB ceiling (both gains sit near 1 there); the mask reads one
+  block at a time, so a block's edge frames see no neighbour across it.
+  Off, or with neither upgrade on (the masking floor alone included), every
+  output keeps its bytes and its name
   (`tests/unit/test_suppressor_soft_guard.py`). Not screened yet.
 
 On voiced bursts in white hiss (`tests/unit/test_suppressor_gain.py`) the

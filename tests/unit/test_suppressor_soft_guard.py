@@ -64,7 +64,8 @@ def test_the_guard_only_raises_and_keeps_the_shipped_gain_in_soft_cells(tmp_path
         upgraded = np.abs(plain.apply_pair(spectra, spectra))
         kept = np.abs(guarded.apply_pair(spectra, spectra))
         assert np.all(kept >= upgraded - 1e-12)
-        full = suppressor_gain.soft_weights(np.mean(np.abs(spectra) ** 2, axis=1), noise) >= 1.0
+        band = suppressor_gain.soft_bins(44100)
+        full = suppressor_gain.soft_weights(np.mean(np.abs(spectra) ** 2, axis=1), noise, band) >= 1.0
         assert full.any()
         assert np.all(kept[:, 0, :][full] >= np.maximum(upgraded, np.abs(shipped))[:, 0, :][full] - 1e-12)
 
@@ -93,3 +94,22 @@ def test_the_guard_composes_with_the_tracked_print(tmp_path):
     )
     tracked = reference_suppress.tracked_suppressor(build, noise, (1.0, -20.0, 0.96), (0.0, None), plan)
     assert np.allclose(tracked.apply_pair(spectra, spectra), guarded.apply_pair(spectra, spectra), rtol=0.0, atol=1e-12)
+
+
+def test_a_one_bin_line_and_a_region_corner_keep_weight_one():
+    noise = np.ones(64)
+    power = np.full((50, 64), 0.5)
+    power[:, 10] = 1000.0
+    power[20:30, 40:50] = 1000.0
+    weights = suppressor_gain.soft_weights(power, noise)
+    assert np.all(weights[1:-1, 10] == 1.0)
+    assert weights[20, 40] == 1.0 and weights[29, 49] == 1.0
+    assert 0.0 < weights[19, 39] < 1.0
+
+
+def test_the_guard_reads_only_bins_of_one_khz_and_up():
+    band = suppressor_gain.soft_bins(44100)
+    noise = np.ones(len(band))
+    weights = suppressor_gain.soft_weights(np.full((10, len(band)), 1000.0), noise, band)
+    assert np.all(weights[:, band] == 1.0)
+    assert np.all(weights[:, ~band][:, :-1] == 0.0)
