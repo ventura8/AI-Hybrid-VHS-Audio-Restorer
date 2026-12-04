@@ -371,8 +371,13 @@ batch_jobs: auto
 #     frames through the strongest line within 5% of the notched one; nominal where no
 #     line 6 dB over its neighbourhood holds there. Tape hum moves with playback speed
 #     (IA 52.12, 58.68, 63.39, ~98 Hz), where a nominal Q 15 notch cuts it 1.4-5.7 dB.
-#     cathar's dehum and APL's hum_cancel keep the nominal family. Waits for the ear
-#     (v151_v2_confirm/NOTCH_MEASURED.md).
+#     Where the on-grid line also holds 6 dB over its neighbourhood at 0.25 Hz,
+#     more than 0.5 Hz from f0' (15 of 18 shifted centres, IA 136 among them), the
+#     nominal notches stay beside the centred ones; centred alone they cut that
+#     50 Hz line ~2-6 dB, not ~20. With cathar_dehum_freq 'scanner', cathar's
+#     dehum takes --freq f0' (two decimals) and APL's hum_cancel is seeded on f0'
+#     (family check against f0'), both on the family where the on-grid line holds.
+#     Waits for the ear (v151_v2_confirm/NOTCH_MEASURED.md).
 # ------------------------------------------------------------------------------
 afftdn_nr: 10.0
 afftdn_nf: -55.0

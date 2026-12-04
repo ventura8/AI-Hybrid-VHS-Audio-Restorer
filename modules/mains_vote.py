@@ -113,6 +113,14 @@ SERIES_SPEED_LINE_MIN_DB = 6.0
 # `mains_notch_center: measured`: how far (relative) the tape's line may sit from the notched nominal line and still be
 # the hum the notch was placed for; past it, or with no line 6 dB over its neighbourhood, the notch stays nominal.
 MEASURED_CENTRE_MAX_REL = 0.05
+# The on-grid check behind it: the quiet frames read in 4 s windows (0.25 Hz bins, the scan's 2.7 Hz bins hold 50
+# and 52.16 in one), a line counts within 0.3 Hz, 6 dB over its 1-5 Hz neighbourhood. IA 136 (vote 100, f0' 52.16)
+# carries a 50 Hz line 25.5 dB over its neighbourhood beside its 52.16 Hz one, 126 and 207 a 50 Hz line beside their
+# 98.1 Hz one: centred alone, the pair cut 136's 50 Hz line 2.1 dB, not 24.8. Where the on-grid line holds apart from
+# f0', the nominal notches stay beside the centred ones (`notch_keep_nominal`; v151_v2_confirm/NOTCH_MEASURED.md).
+MEASURED_FINE_WINDOW_S = 4.0
+MEASURED_FINE_LINE_HZ = 0.3
+MEASURED_FINE_SEPARATION_HZ = 0.5
 # The whole tape's readings while two-pass renders its groups ({} outside `tape_family`).
 _TAPE_EXCESS = {}
 
@@ -462,6 +470,34 @@ def measured_centre_hz(signal_data, sample_rate, notch):
     return round(f0_hz, 2) if abs(f0_hz - family) <= MEASURED_CENTRE_MAX_REL * family else 0.0
 
 
+def _fine_quiet_psd(signal_data, sample_rate):
+    """(freqs, the quietest 30% of 4 s windows' mean power) at 0.25 Hz bins; (None, None) under two windows."""
+    size = int(MEASURED_FINE_WINDOW_S * sample_rate)
+    count = len(signal_data) // size
+    if count < 2:
+        return None, None
+    power = np.abs(np.fft.rfft(np.asarray(signal_data[: count * size]).reshape(count, size) * np.hanning(size), axis=1)) ** 2
+    level = power.sum(axis=1)
+    return np.fft.rfftfreq(size, 1.0 / sample_rate), power[level <= np.quantile(level, spectral_denoise.QUIET_FRACTION)].mean(axis=0)
+
+
+def _fine_prominence_db(freqs, psd, line_hz):
+    """The peak within 0.3 Hz of `line_hz`, in dB over the median of its 1-5 Hz neighbourhood."""
+    offset = np.abs(freqs - line_hz)
+    peak = float(psd[offset <= MEASURED_FINE_LINE_HZ].max())
+    floor = float(np.median(psd[(offset > 1.0) & (offset <= 5.0)]))
+    return 10.0 * np.log10((peak + 1e-30) / (floor + 1e-30))
+
+
+def nominal_line_holds(signal_data, sample_rate, notch, centre):
+    """True when the on-grid fundamental of `notch` is a line of its own, more than 0.5 Hz from f0' `centre`."""
+    family = MAINS_FUNDAMENTAL_BY_HARMONIC.get(notch, notch)
+    if centre <= 0 or abs(centre - family) <= MEASURED_FINE_SEPARATION_HZ:
+        return False
+    freqs, psd = _fine_quiet_psd(signal_data, sample_rate)
+    return freqs is not None and _fine_prominence_db(freqs, psd, family) >= SERIES_SPEED_LINE_MIN_DB
+
+
 def notch_centre(signal_data, sample_rate, notch):
     """`mains_notch_center`: 0.0 ('nominal', or no line holds) or the fitted fundamental every mains notch centres on."""
     if MAINS_NOTCH_CENTER != "measured" or notch <= 0:
@@ -470,3 +506,15 @@ def notch_centre(signal_data, sample_rate, notch):
     if centre > 0:
         log_msg(f"    [Auto-Scan] Mains notch centred on the tape's line: {centre:g} Hz (the vote {notch:g} Hz).")
     return centre
+
+
+def centre_entry(signal_data, sample_rate, notch):
+    """The profile's centre keys: {} ('nominal', or no line), {"notch_centre_hz": f0'}, plus `notch_keep_nominal`
+    when the on-grid line holds beside it (every mains notch then also stays on the nominal family)."""
+    centre = notch_centre(signal_data, sample_rate, notch)
+    if centre <= 0:
+        return {}
+    if not nominal_line_holds(signal_data, sample_rate, notch, centre):
+        return {"notch_centre_hz": centre}
+    log_msg(f"    [Auto-Scan] Mains notch: the on-grid line holds beside {centre:g} Hz; both are notched.")
+    return {"notch_centre_hz": centre, "notch_keep_nominal": True}

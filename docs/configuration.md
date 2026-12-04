@@ -2039,10 +2039,22 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   6 centre (48.96-60.14 Hz) and the five notches' h1-h8 cut rises from a
   median 2.7 to 5.7 dB (IA 239 h1 2.2 to 15.5 dB, 043 3.4 to 9.3); on the
   135 noise fires and 18 local tapes the 40-200 Hz programme removed off
-  the lines moves by under 0.1 dB. cathar's dehum and APL's hum_cancel keep
-  the nominal family (cathar accepts a fractional `--freq` and cuts 52.12 Hz
-  hum 69 dB there, 0 dB at `--freq 50`; hum_cancel refines only 0.5 Hz).
-  Opt-in until the ear (`tests/unit/test_mains_notch_measured.py`).
+  the lines moves by under 0.1 dB. Where the on-grid line also holds (6 dB
+  over its 1-5 Hz neighbourhood in the quiet 4 s windows, more than 0.5 Hz
+  from `f0'`; `notch_keep_nominal`), the nominal notches stay beside the
+  centred ones: IA 136 (vote 100 Hz, `f0'` 52.16) carries a 50 Hz line
+  25.5 dB over its neighbourhood, which the centred pair alone cut 2.1 dB
+  instead of 24.8. So do 15 of the 18 shifted centres; both notched, the
+  on-grid line's cut is back (136: 27.2 dB) for about twice the programme
+  cost (0.16 to 0.33 dB, 40-200 Hz off the lines). Measured, cathar's dehum
+  takes `--freq f0'` (two decimals) when `cathar_dehum_freq` is `scanner`,
+  and APL's hum_cancel is seeded on `f0'` with its family check against
+  `f0'`; both keep the family where the on-grid line holds. On real tape
+  the shipped adaptive dehum leaves most hum clips untouched either way (0 dB
+  on 13 of 18 head-agree clips); the synthetic 69.9 dB at `--freq 52.12` does
+  not carry over. Opt-in until the ear
+  (`tests/unit/test_mains_notch_measured.py`,
+  `tests/unit/test_mains_centre_dehum.py`).
 
 Measured on 2026-10-12 with `cathar` 0.8.0 on CPU (scratch evidence:
 `D:/ai_restore_work/scratch_hum`, local). Clips without hum are the IA hunt

@@ -1365,6 +1365,8 @@ def load_config():
         # every release's, so every output keeps its bytes) or the line the tape carries, k * f0' fitted on the whole
         # file's quiet frames ('measured', nominal where no line holds within 5%; VALID_MAINS_NOTCH_CENTERS). Tape hum
         # moves with playback speed (52.12, 58.68, 63.39 Hz on IA clips), where a nominal Q 15 notch cuts it 1.4-5.7 dB.
+        # Measured, the nominal notches stay beside f0' where the on-grid line holds too (`notch_keep_nominal`), and
+        # cathar dehum (`cathar_dehum_freq` 'scanner') and hum_cancel take f0' where it does not.
         "mains_notch_center": "nominal",
         # Two-pass setting presets (modules/two_pass_presets.py): the table, and the names each group also
         # renders in a child process. [] runs none, so every output keeps its bytes; off until the AI ear confirms.

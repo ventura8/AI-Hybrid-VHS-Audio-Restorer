@@ -206,7 +206,12 @@ audio alignment, or FFmpeg multiplexing.
      it stays off. `mains_notch_center: measured` (opt-in) centres every
      ffmpeg mains notch on the tape's fitted line `k*f0'` instead (10 series
      hits: h1-h8 cut 2.7 -> 5.7 dB; programme off the lines under 0.1 dB;
-     `v151_v2_confirm/NOTCH_MEASURED.md`). Robustness
+     `v151_v2_confirm/NOTCH_MEASURED.md`); where the on-grid line holds
+     beside `f0'` (15 of 18 shifted centres, IA 136) the nominal notches stay
+     too (`notch_keep_nominal`, `modules/mains_centre.py`), and cathar dehum
+     (`--freq f0'`) and hum_cancel (seeded on `f0'`) take the centre
+     otherwise. cathar's adaptive dehum passes most real hum clips through
+     untouched either way. Robustness
      (`v151_v2_confirm/MAINS_SERIES_ROBUST.md`): delay, gain, soxr, 16-bit,
      MP3 and AAC flip no decision at 4-6 dB; every flip is a fresh noise
      draw, mostly at the averaged gates. The threshold sweep keeps 10/10 IA
