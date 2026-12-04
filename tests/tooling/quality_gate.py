@@ -38,39 +38,43 @@ def main(argv=None) -> int:
     with args.coverage_json.open("r", encoding="utf-8") as f:
         payload = json.load(f)
 
-    files = payload.get("files", {})
-    failing = []
-    measured_production_files = 0
+    measured, failing = _measured_files(payload.get("files", {}), args.threshold)
+    return _report(measured, failing, args.threshold)
 
-    for filename, details in files.items():
-        filename_normalized = filename.replace("\\", "/")
-        path_parts = filename_normalized.split("/")
-        if "tests" in path_parts:
-            continue
 
-        summary = details.get("summary", {})
-        percent = float(summary.get("percent_covered", 0.0))
-        statements = int(summary.get("num_statements", 0))
+def _production_summary(filename, details):
+    """`(normalised path, percent, statements)`, or None for a file under tests/."""
+    filename_normalized = filename.replace("\\", "/")
+    if "tests" in filename_normalized.split("/"):
+        return None
+    summary = details.get("summary", {})
+    return filename_normalized, float(summary.get("percent_covered", 0.0)), int(summary.get("num_statements", 0))
 
-        if statements == 0:
-            continue
 
-        measured_production_files += 1
+def _measured_rows(files):
+    """The production files with statements, as `(path, percent, statements)`."""
+    rows = [_production_summary(filename, details) for filename, details in files.items()]
+    return [row for row in rows if row is not None and row[2] != 0]
 
-        if percent < args.threshold:
-            failing.append((filename_normalized, percent))
 
+def _measured_files(files, threshold):
+    """`(measured production files, [(path, percent)] under the threshold)`; files without statements are not measured."""
+    measured = _measured_rows(files)
+    return len(measured), [(path, percent) for path, percent, _statements in measured if percent < threshold]
+
+
+def _report(measured_production_files, failing, threshold):
     if measured_production_files == 0:
         print("FAIL: No measured production files found in coverage report")
         return 1
 
     if failing:
-        print(f"FAIL: Per-file coverage must be >= {args.threshold:.2f}%")
+        print(f"FAIL: Per-file coverage must be >= {threshold:.2f}%")
         for path, percent in sorted(failing):
             print(f"  - {path}: {percent:.2f}%")
         return 1
 
-    print(f"PASS: All measured files are >= {args.threshold:.2f}% coverage")
+    print(f"PASS: All measured files are >= {threshold:.2f}% coverage")
     return 0
 
 

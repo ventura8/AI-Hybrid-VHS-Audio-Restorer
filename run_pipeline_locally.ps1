@@ -268,7 +268,8 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
-            "scripts/apply_patches.py",
+            "scripts",
+            "tests/tooling",
             "-s"
         )
     }
@@ -283,7 +284,8 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
-            "scripts/apply_patches.py",
+            "scripts",
+            "tests/tooling",
             "-s"
         )
     }
@@ -298,7 +300,8 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
-            "scripts/apply_patches.py"
+            "scripts",
+            "tests/tooling"
         )
     }
 
@@ -312,7 +315,8 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
-            "scripts/apply_patches.py"
+            "scripts",
+            "tests/tooling"
         )
     }
 
@@ -326,7 +330,8 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
-            "scripts/apply_patches.py",
+            "scripts",
+            "tests/tooling",
             "-j",
             "-O",
             "radon-cc-report.json"
@@ -334,7 +339,7 @@ try {
         Invoke-PoetryCommand @("run", "python", "tests/tooling/radon_cc_gate.py", "radon-cc-report.json")
     }
 
-    Invoke-Step "Enforce Radon maintainability A grade" {
+    Invoke-Step "Enforce Radon maintainability A grade and MI >= 20" {
         Invoke-PoetryCommand @(
             "run",
             "radon",
@@ -344,7 +349,8 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
-            "scripts/apply_patches.py",
+            "scripts",
+            "tests/tooling",
             "-j",
             "-O",
             "radon-mi-report.json"
