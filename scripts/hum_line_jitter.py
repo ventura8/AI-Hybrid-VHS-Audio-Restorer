@@ -10,23 +10,28 @@ transform: a repeat, +-0.1 dB, a 0.37-sample delay, a soxr round trip via 48 kHz
 import csv
 import importlib.util
 import os
-import shutil
 import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
+from modules.utils import FFMPEG_BIN
+
 RATE = 44100
+LOAD_TIMEOUT_S = 600
 SEEDS = (1, 2, 3)
 
 
 def load(path):
     """The file's first 600 s, mono float64 at `RATE`."""
+    if not FFMPEG_BIN:
+        raise RuntimeError("ffmpeg not found: install it or set the app's ffmpeg path")
     raw = subprocess.run(
-        [shutil.which("ffmpeg"), "-v", "error", "-t", "600", "-i", path, "-vn", "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
+        [FFMPEG_BIN, "-v", "error", "-t", "600", "-i", path, "-vn", "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
         capture_output=True,
         check=True,
+        timeout=LOAD_TIMEOUT_S,
     ).stdout
     return np.frombuffer(raw, np.float32).astype(np.float64)
 

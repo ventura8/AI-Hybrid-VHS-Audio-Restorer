@@ -14,6 +14,7 @@ from modules import config as config_mod
 
 REPO = Path(__file__).resolve().parent.parent
 PROBE_RATIO_KEY = "cathar_noiseprint_duration_s"
+RESOLVE_TIMEOUT_S = 300
 
 
 def known_config_fields():
@@ -155,7 +156,15 @@ def resolved_config(variant_dir, python, extra_env=None):
     code = "import json, modules.config as c; print(json.dumps(c.CONFIG, default=str))"
     env = {**os.environ, **(extra_env or {}), "PYTHONPATH": str(REPO), "PYTHONIOENCODING": "utf-8"}
     result = subprocess.run(
-        [python, "-c", code], cwd=str(variant_dir), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True
+        [python, "-c", code],
+        cwd=str(variant_dir),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
+        timeout=RESOLVE_TIMEOUT_S,
     )
     return json.loads(result.stdout.strip().splitlines()[-1])
 
