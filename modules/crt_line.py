@@ -117,11 +117,18 @@ def search(mono, rate):
     """The `Search` of `mono`, or None when it is shorter than a segment or the band lies over Nyquist."""
     if len(mono) < SEGMENT:
         return None
+    return search_power(*averaged_power(mono), rate)
+
+
+def search_power(power, segments, rate):
+    """The `Search` of an `averaged_power` result at `rate`, or None when the band lies over Nyquist.
+
+    A caller that also reads the averaged spectrum computes it once and passes it here (`hum_line.whine_standard`).
+    """
     freqs = np.fft.rfftfreq(SEGMENT, 1.0 / rate)
     band = np.flatnonzero((freqs >= SEARCH_HZ[0]) & (freqs <= SEARCH_HZ[1]))
     if len(band) == 0:
         return None
-    power, segments = averaged_power(mono)
     level = 10.0 * np.log10((power + EPS) / (np.median(power[band]) + EPS))
     peak = int(band[np.argmax(level[band])])
     sides = min(_side_db(level, peak, -1), _side_db(level, peak, 1))
