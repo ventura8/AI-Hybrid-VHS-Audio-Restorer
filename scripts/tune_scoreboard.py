@@ -44,16 +44,27 @@ def aggregate_variant(pairs, manifest):
     by_slug = {row["excerpt"].rsplit(".", 1)[0]: row["slug"] for row in manifest["excerpts"]}
     metrics, per_tape, failures = {}, {}, {}
     for stem, flat in pairs.items():
-        slug = by_slug.get(stem, stem)
-        for key, value in flat.items():
-            if key == "hard_failures":
-                failures.setdefault(slug, []).extend([(stem, gate) for gate in value])
-            elif value is not None:
-                metrics.setdefault(key, []).append(value)
-                per_tape.setdefault(slug, {}).setdefault(key, []).append(value)
-    summary = {key: {"median": _median_or_none(v), "p10": float(np.percentile(v, 10))} for key, v in metrics.items()}
-    tapes = {slug: {key: _median_or_none(v) for key, v in entries.items()} for slug, entries in per_tape.items()}
-    return {"metrics": summary, "per_tape": tapes, "failures": failures, "n_excerpts": len(pairs)}
+        _collect_pair(stem, flat, by_slug.get(stem, stem), (metrics, per_tape, failures))
+    return {"metrics": _metric_summary(metrics), "per_tape": _tape_medians(per_tape), "failures": failures, "n_excerpts": len(pairs)}
+
+
+def _collect_pair(stem, flat, slug, sinks):
+    """One excerpt's readings into the `(metrics, per_tape, failures)` accumulators."""
+    metrics, per_tape, failures = sinks
+    for key, value in flat.items():
+        if key == "hard_failures":
+            failures.setdefault(slug, []).extend([(stem, gate) for gate in value])
+        elif value is not None:
+            metrics.setdefault(key, []).append(value)
+            per_tape.setdefault(slug, {}).setdefault(key, []).append(value)
+
+
+def _metric_summary(metrics):
+    return {key: {"median": _median_or_none(v), "p10": float(np.percentile(v, 10))} for key, v in metrics.items()}
+
+
+def _tape_medians(per_tape):
+    return {slug: {key: _median_or_none(v) for key, v in entries.items()} for slug, entries in per_tape.items()}
 
 
 def apply_gates(summary, max_failed_excerpts, baseline_failed=0):
@@ -64,23 +75,38 @@ def apply_gates(summary, max_failed_excerpts, baseline_failed=0):
     its own engine's baseline: it may not fail on more excerpts than the baseline does.
     Per tape any failure vetoes that tape for the per-tape recommendation.
     """
-    failed_excerpts = {stem for stems in summary["failures"].values() for stem, _gate in stems}
-    reasons = sorted({gate for stems in summary["failures"].values() for _stem, gate in stems})
+    failed = _failed_pairs(summary)
+    failed_excerpts = {stem for stem, _gate in failed}
+    reasons = sorted({gate for _stem, gate in failed})
     per_tape = {slug: bool(stems) for slug, stems in summary["failures"].items()}
     summary["failed_excerpts"] = len(failed_excerpts)
     return len(failed_excerpts) > max(max_failed_excerpts, baseline_failed), reasons, per_tape
 
 
+def _failed_pairs(summary):
+    """Every `(stem, gate)` hard failure across the tapes."""
+    return [(stem, gate) for stems in summary["failures"].values() for stem, gate in stems]
+
+
+def _rank_sort_key(value, direction):
+    """Sort key for `_ranks`: None last, then best first ("up" ranks the highest first)."""
+    if value is None:
+        return (True, 0.0)
+    return (False, -value if direction == "up" else value)
+
+
+def _same_run(order, position, values):
+    """The indices from `position` on in `order` whose value equals the one at `position`."""
+    return [j for j in order[position:] if values[j] == values[order[position]]]
+
+
 def _ranks(values, direction):
     """Average ranks (1 = best) with ties averaged; None ranks last."""
-    order = sorted(
-        range(len(values)),
-        key=lambda i: (values[i] is None, -values[i] if values[i] is not None and direction == "up" else values[i] or 0.0),
-    )
+    order = sorted(range(len(values)), key=lambda i: _rank_sort_key(values[i], direction))
     ranks = [0.0] * len(values)
     position = 0
     while position < len(order):
-        same = [j for j in order[position:] if values[j] == values[order[position]]]
+        same = _same_run(order, position, values)
         for j in same:
             ranks[j] = position + (len(same) + 1) / 2.0
         position += len(same)
@@ -165,17 +191,23 @@ def rank_variants(summaries, ranking):
 
 def best_engine_per_tape(summaries, ranking):
     """For every tape, the variant (of either engine) that ranks best on that tape's own excerpts, ignoring vetoed tapes."""
-    tapes = sorted({slug for summary in summaries.values() for slug in summary["per_tape"]})
     out = {}
-    for slug in tapes:
-        candidates = [
-            label for label, summary in summaries.items() if slug in summary["per_tape"] and not summary["per_tape_vetoed"].get(slug)
-        ]
+    for slug in _all_tapes(summaries):
+        candidates = _tape_candidates(summaries, slug)
         if not candidates:
             continue
         per_label = {label: summaries[label]["per_tape"][slug] for label in candidates}
         out[slug] = _best_on_tape(per_label, ranking)
     return out
+
+
+def _all_tapes(summaries):
+    return sorted({slug for summary in summaries.values() for slug in summary["per_tape"]})
+
+
+def _tape_candidates(summaries, slug):
+    """The variants that read `slug` and were not vetoed on it."""
+    return [label for label, summary in summaries.items() if slug in summary["per_tape"] and not summary["per_tape_vetoed"].get(slug)]
 
 
 def _best_on_tape(per_label, ranking):
@@ -222,37 +254,59 @@ def render_scoreboard_md(board):
         "",
     ]
     for engine in board["engines"]:
-        labels = sorted(
-            (label for label in board["variants"] if label.startswith(engine + "__")),
-            key=lambda label: (
-                board["variants"][label]["vetoed"],
-                board["variants"][label]["rank_score"] is None,
-                board["variants"][label]["rank_score"] or 0.0,
-            ),
-        )
-        lines += [f"## {engine}", "", "median (p10) across excerpts; rank order, vetoed last", ""]
-        lines += _table(labels, board["variants"], ranking + trade) + [""]
-    lines += (
-        ["## Best variant per tape", ""]
-        + [f"- **{slug}**: {entry['variant']} (rank {entry['rank_score']:.2f})" for slug, entry in board["per_tape_engine"].items()]
-        + [""]
-    )
-    lines += ["## Recommendation", ""]
-    for engine, rec in board["recommendation"].items():
-        lines.append(
-            f"- **{engine}**: {rec['best'] or 'no variant survived the gates'} (runner-up {rec['runner_up'] or '-'}); "
-            f"overrides: `{json.dumps(rec['config_diff'])}`"
-        )
+        lines += _engine_section(board, engine, ranking + trade)
+    lines += _per_tape_lines(board)
+    lines += ["## Recommendation", ""] + [_recommendation_line(engine, rec) for engine, rec in board["recommendation"].items()]
     lines += ["", "## Warnings", ""] + [f"- {w}" for w in board["warnings"]] + ["", "## Confirmation run", ""] + board["confirmation"]
     return "\n".join(lines) + "\n"
 
 
-def _recommendation(board, engine):
+def _board_order(variant):
+    """Rank order with vetoed and unranked variants last."""
+    return (variant["vetoed"], variant["rank_score"] is None, variant["rank_score"] or 0.0)
+
+
+def _engine_section(board, engine, keys):
+    """One engine's heading and its variants' table."""
+    labels = sorted(
+        (label for label in board["variants"] if label.startswith(engine + "__")),
+        key=lambda label: _board_order(board["variants"][label]),
+    )
+    lines = [f"## {engine}", "", "median (p10) across excerpts; rank order, vetoed last", ""]
+    return lines + _table(labels, board["variants"], keys) + [""]
+
+
+def _per_tape_lines(board):
+    return (
+        ["## Best variant per tape", ""]
+        + [f"- **{slug}**: {entry['variant']} (rank {entry['rank_score']:.2f})" for slug, entry in board["per_tape_engine"].items()]
+        + [""]
+    )
+
+
+def _recommendation_line(engine, rec):
+    return (
+        f"- **{engine}**: {rec['best'] or 'no variant survived the gates'} (runner-up {rec['runner_up'] or '-'}); "
+        f"overrides: `{json.dumps(rec['config_diff'])}`"
+    )
+
+
+def _ranked_labels(board, engine):
+    """The engine's ranked variants, best first."""
     ranked = [
         label for label in board["variants"] if label.startswith(engine + "__") and board["variants"][label]["rank_score"] is not None
     ]
     ranked.sort(key=lambda label: board["variants"][label]["rank_score"])
-    survivors = [label for label in ranked if not board["variants"][label]["vetoed"]]
+    return ranked
+
+
+def _survivors(board, ranked):
+    return [label for label in ranked if not board["variants"][label]["vetoed"]]
+
+
+def _recommendation(board, engine):
+    ranked = _ranked_labels(board, engine)
+    survivors = _survivors(board, ranked)
     best = survivors[0] if survivors else None
     return {
         "best": best,

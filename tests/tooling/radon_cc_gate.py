@@ -37,10 +37,7 @@ CC_LEGACY_EXCLUDED_FILES = frozenset(
         "scripts/score_reference.py",
         "scripts/sweep_denoise_settings.py",
         "scripts/train_blend_weights.py",
-        "scripts/tune_config_checks.py",
-        "scripts/tune_excerpts.py",
         "scripts/tune_restoration.py",
-        "scripts/tune_scoreboard.py",
         "scripts/validate_fixture_realism.py",
     }
 )
