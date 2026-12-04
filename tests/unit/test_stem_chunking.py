@@ -54,6 +54,12 @@ def _read(path):
     return sf.read(str(path), dtype="float32", always_2d=True)[0]
 
 
+@pytest.fixture(name="keep_chunks")
+def _keep_chunks(monkeypatch):
+    """The run stops after the join, before its chunks are deleted, as an interrupted run would."""
+    monkeypatch.setattr(chunking, "discard_chunks", lambda *_args: False)
+
+
 def test_identity_stems_join_back_to_the_input(tmp_path):
     """Identity stems join back to the input."""
     source, audio = _source(tmp_path)
@@ -67,6 +73,7 @@ def test_identity_stems_join_back_to_the_input(tmp_path):
     assert sf.info(str(vocals)).format == "WAV"
 
 
+@pytest.mark.usefixtures("keep_chunks")
 def test_a_second_run_reuses_every_finished_chunk(tmp_path):
     """A second run reuses every finished chunk."""
     source, _audio = _source(tmp_path)
@@ -77,6 +84,7 @@ def test_a_second_run_reuses_every_finished_chunk(tmp_path):
     assert not calls
 
 
+@pytest.mark.usefixtures("keep_chunks")
 def test_an_interrupted_chunk_is_separated_again(tmp_path):
     """An interrupted chunk is separated again."""
     source, _audio = _source(tmp_path)
@@ -89,6 +97,7 @@ def test_an_interrupted_chunk_is_separated_again(tmp_path):
     assert calls == ["chunk_0001.wav"]
 
 
+@pytest.mark.usefixtures("keep_chunks")
 def test_a_limited_chunk_is_separated_again_at_half_scale(tmp_path):
     """A limited chunk is separated again at half scale."""
     source, audio = _source(tmp_path)
@@ -184,3 +193,19 @@ def test_the_chunk_separator_writes_at_full_scale(tmp_path):
         produced = stem_chunking.chunk_separator(processing._loaded_separator, "m.ckpt")(tmp_path / "chunk.wav", tmp_path)
     assert produced == [stem]
     loaded.assert_called_once_with(tmp_path, "m.ckpt", normalization_threshold=chunking.CHUNK_PEAK)
+
+
+def test_a_finished_run_deletes_its_chunks(tmp_path):
+    """Every stem joined whole: the chunk folder goes."""
+    source, _audio = _source(tmp_path)
+    outputs = stem_chunking.run(source, tmp_path, _identity([]), chunk_seconds=CHUNK_SECONDS)
+    assert all(Path(path).is_file() for path in outputs)
+    assert not list(tmp_path.glob("stem_chunks_*"))
+
+
+def test_a_short_joined_stem_keeps_the_chunks(tmp_path, monkeypatch):
+    """A joined stem missing frames keeps the chunks for the next run."""
+    source, _audio = _source(tmp_path)
+    monkeypatch.setattr(chunking, "_frames_of", lambda _path: 1)
+    stem_chunking.run(source, tmp_path, _identity([]), chunk_seconds=CHUNK_SECONDS)
+    assert list(tmp_path.glob("stem_chunks_*"))

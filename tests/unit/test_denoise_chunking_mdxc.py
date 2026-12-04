@@ -155,6 +155,12 @@ def _whole_and_chunked(tmp_path, source, model, fake=_FakeMdxc, chunk_model=None
 # --------------------------------------------------------------------------- the grid
 
 
+@pytest.fixture(name="keep_chunks")
+def _keep_chunks(monkeypatch):
+    """The run stops after the join, before its chunks are deleted, as an interrupted run would."""
+    monkeypatch.setattr(chunking, "discard_chunks", lambda *_args: False)
+
+
 def test_grid_for_an_mdxc_model_is_its_step_with_a_window_of_context():
     assert chunking.grid_for(MODEL) == chunking.Grid(STEP, WINDOW, anchored=False, peak_matched=True, tag=f"_mdxc{STEP}")
 
@@ -270,6 +276,7 @@ def _assert_cut_to_the_mdxc_grid(tmp_path, joined, whole):
     np.testing.assert_allclose(_read(joined), _read(whole), rtol=0, atol=1e-6)
 
 
+@pytest.mark.usefixtures("keep_chunks")
 def test_the_denoise_runner_hands_its_model_to_the_chunked_pass(tmp_path):
     """A track over the chunk length is cut to the model's grid; a store holding its yaml fetches nothing."""
     calls = []
@@ -278,6 +285,7 @@ def test_the_denoise_runner_hands_its_model_to_the_chunked_pass(tmp_path):
     assert not [call for call in calls if call.startswith("download")]
 
 
+@pytest.mark.usefixtures("keep_chunks")
 def test_a_fresh_store_fetches_the_model_before_its_chunks_are_cut(tmp_path, _small_store):
     """The yaml arrives with the model's first load; without the fetch a first long tape would be cut to the VR grid."""
     config = _small_store / f"{Path(MODEL).stem}_config.yaml"
@@ -297,6 +305,7 @@ def test_the_fetcher_downloads_the_model_files_without_loading_the_model(tmp_pat
     assert build.return_value.load_model.call_count == 0
 
 
+@pytest.mark.usefixtures("keep_chunks")
 def test_the_chunk_directory_names_the_grid(tmp_path):
     source = _wav(tmp_path / "in.wav", 30)
     _whole, _joined, _calls = _whole_and_chunked(tmp_path, source, MODEL, chunk_model=MODEL)

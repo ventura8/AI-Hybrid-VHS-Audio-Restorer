@@ -60,6 +60,7 @@ keeps only one overlap in hand.
 """
 
 import math
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -609,6 +610,26 @@ def joined_name(input_wav, chunk_path, chunk_output):
     return Path(input_wav).stem + Path(chunk_output).name[suffix_at:]
 
 
+def _frames_of(path):
+    """The frame count of `path`, or -1 when it cannot be read."""
+    try:
+        return sf.info(str(path)).frames
+    except (OSError, RuntimeError):
+        return -1
+
+
+def discard_chunks(chunk_dir, targets, frames):
+    """Deletes `chunk_dir` once every joined target holds `frames` frames; returns whether it did.
+
+    A target that is missing or short keeps the chunks, so the next run resumes from them.
+    """
+    if any(_frames_of(target) != frames for target in targets):
+        log_msg(f"    [WARNING] Keeping {Path(chunk_dir).name}: a joined output is missing or short.")
+        return False
+    shutil.rmtree(chunk_dir, ignore_errors=True)
+    return True
+
+
 def run(input_wav, output_dir, denoise_chunk, chunk_seconds=None, model_name=None, *, fetch_model=None):
     """Denoises a long file in overlapping chunks; returns the joined clean track.
 
@@ -617,7 +638,8 @@ def run(input_wav, output_dir, denoise_chunk, chunk_seconds=None, model_name=Non
     stem a previous run left (`denoise_model.clean_stem`); `fetch_model()`, when given,
     downloads an MDXC model's files before the chunks are cut if its yaml is not in the store
     yet (`grid_after_fetch`). Every chunk output is kept until the join is published, so an
-    interrupted run resumes from the chunks it finished. The chunk directory is named after
+    interrupted run resumes from the chunks it finished; the chunks are deleted once the
+    joined track is written whole (`discard_chunks`). The chunk directory is named after
     the plan and the grid, so a changed setting never reuses chunks cut to another grid.
     """
     input_wav, output_dir = Path(input_wav), Path(output_dir)
@@ -628,4 +650,6 @@ def run(input_wav, output_dir, denoise_chunk, chunk_seconds=None, model_name=Non
     log_msg(f"    [Neural] Denoising in {len(ranges)} overlapping chunks: the track is longer than one pass holds.")
     chunk_paths, margins = split(input_wav, chunk_dir, ranges, grid)
     outputs, gains = _denoise_chunks(chunk_paths, chunk_dir, denoise_chunk, model_name)
-    return join(outputs, ranges, output_dir / joined_name(input_wav, chunk_paths[0], outputs[0]), margins, gains)
+    target = join(outputs, ranges, output_dir / joined_name(input_wav, chunk_paths[0], outputs[0]), margins, gains)
+    discard_chunks(chunk_dir, [target], ranges[-1][1])
+    return target

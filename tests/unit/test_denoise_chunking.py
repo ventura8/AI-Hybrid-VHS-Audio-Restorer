@@ -53,6 +53,12 @@ def _identity_denoiser(calls):
 # --------------------------------------------------------------------------- plan
 
 
+@pytest.fixture(name="keep_chunks")
+def _keep_chunks(monkeypatch):
+    """The run stops after the join, before its chunks are deleted, as an interrupted run would."""
+    monkeypatch.setattr(chunking, "discard_chunks", lambda *_args: False)
+
+
 def test_plan_is_empty_when_the_file_fits_or_the_chunk_would_not_clear_the_fade():
     assert chunking.plan(7 * RATE, RATE, chunk_seconds=7) == []
     assert chunking.plan(10**6, RATE, chunk_seconds=2 * chunking.CHUNK_OVERLAP_SECONDS) == []
@@ -218,6 +224,7 @@ def test_run_applies_the_whole_file_peak_rule_once_over_the_join(tmp_path):
     np.testing.assert_allclose(out, src * (chunking.WHOLE_FILE_PEAK / np.abs(src).max()), atol=1e-6)
 
 
+@pytest.mark.usefixtures("keep_chunks")
 def test_run_resumes_from_finished_chunks(tmp_path):
     source = _wav(tmp_path / "in.wav", 30)
     first, second = [], []
@@ -296,6 +303,7 @@ def test_a_peak_limited_chunk_is_denoised_again_at_half_scale_and_the_join_undoe
     np.testing.assert_allclose(_read(joined), _read(source), atol=1e-6)
 
 
+@pytest.mark.usefixtures("keep_chunks")
 def test_a_finished_retry_is_reused_on_resume(tmp_path):
     source = _wav(tmp_path / "in.wav", 30)
     chunking.run(source, tmp_path / "out", _limiting_denoiser([]), chunk_seconds=7)
@@ -304,6 +312,7 @@ def test_a_finished_retry_is_reused_on_resume(tmp_path):
     assert again == []
 
 
+@pytest.mark.usefixtures("keep_chunks")
 def test_a_retry_input_left_by_an_interrupted_run_is_denoised_without_being_rewritten(tmp_path):
     source = _wav(tmp_path / "in.wav", 30)
     chunking.run(source, tmp_path / "out", _limiting_denoiser([]), chunk_seconds=7)
@@ -377,3 +386,46 @@ def test_denoise_one_chunk_raises_when_the_separator_wrote_no_clean_stem(tmp_pat
         pytest.raises(RuntimeError, match="no clean stem"),
     ):
         chunk_step(chunk_wav, out_dir)
+
+
+# --------------------------------------------------------------------------- the chunks after the join
+
+
+def test_a_finished_run_deletes_its_chunks(tmp_path):
+    source = _wav(tmp_path / "in.wav", 30)
+    joined = chunking.run(source, tmp_path / "out", _identity_denoiser([]), chunk_seconds=7)
+    assert joined.is_file()
+    assert not list((tmp_path / "out").glob("chunks_*"))
+
+
+def test_a_failed_join_keeps_the_chunks_for_the_resume(tmp_path, monkeypatch):
+    source = _wav(tmp_path / "in.wav", 30)
+
+    def failing_join(*_args):
+        raise RuntimeError("join failed")
+
+    monkeypatch.setattr(chunking, "join", failing_join)
+    with pytest.raises(RuntimeError, match="join failed"):
+        chunking.run(source, tmp_path / "out", _identity_denoiser([]), chunk_seconds=7)
+    assert list((tmp_path / "out").glob("chunks_*/out_*"))
+
+
+def _chunk_dir_and_target(tmp_path):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    target = _wav(tmp_path / "joined.wav", 2)
+    return chunk_dir, target, sf.info(str(target)).frames
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_discard_chunks_keeps_the_folder_when_a_target_is_short_or_missing(tmp_path, missing):
+    chunk_dir, target, frames = _chunk_dir_and_target(tmp_path)
+    checked = (tmp_path / "missing.wav", frames) if missing else (target, frames + 1)
+    assert chunking.discard_chunks(chunk_dir, [checked[0]], checked[1]) is False
+    assert chunk_dir.is_dir()
+
+
+def test_discard_chunks_deletes_the_folder_when_every_target_is_whole(tmp_path):
+    chunk_dir, target, frames = _chunk_dir_and_target(tmp_path)
+    assert chunking.discard_chunks(chunk_dir, [target], frames) is True
+    assert not chunk_dir.exists()

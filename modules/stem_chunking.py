@@ -120,7 +120,8 @@ def run(input_wav, output_dir, separate_chunk, model_name=None, *, chunk_seconds
     the output limit at full scale and returns the stems it wrote. `model_name` picks the
     chunk grid (`denoise_chunking.grid_for`); `fetch_model()` downloads its files first when
     its yaml is not in the store yet. Chunks and their stems are kept under a directory named
-    after the plan and the grid, so an interrupted run resumes from the chunks it finished.
+    after the plan and the grid, so an interrupted run resumes from the chunks it finished; they are deleted once every joined
+    stem is written whole.
     """
     input_wav, output_dir = Path(input_wav), Path(output_dir)
     grid = _chunking.grid_after_fetch(model_name, fetch_model)
@@ -131,7 +132,9 @@ def run(input_wav, output_dir, separate_chunk, model_name=None, *, chunk_seconds
     chunk_paths, margins = _chunking.split(input_wav, chunk_dir, ranges, grid, gain_of=_chunking.whole_file_input_gain)
     count = len(chunk_paths)
     results = [_separate_one(path, chunk_dir, (index, count), separate_chunk) for index, path in enumerate(chunk_paths)]
-    return join_stems(input_wav, output_dir, ranges, margins, results)
+    targets = join_stems(input_wav, output_dir, ranges, margins, results)
+    _chunking.discard_chunks(chunk_dir, targets, ranges[-1][1])
+    return targets
 
 
 def separate(original_wav, output_dir, model_name, load_separator, fetch_model=None):
