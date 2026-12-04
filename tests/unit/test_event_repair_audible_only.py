@@ -56,12 +56,14 @@ def test_on_leaves_inaudible_click_samples_unchanged(monkeypatch):
 
 
 def test_cathar_repair_for_apl_keeps_inaudible_clicks_off(monkeypatch):
+    """Off, the cathar repair for APL takes every click, inaudible or not."""
     monkeypatch.setattr(cfg, "TWO_PASS_REPAIR_AUDIBLE_ONLY", False)
     events = [_click(10, audible=False), _click(100, audible=True), _click(200)]
     assert cathar_repair_apl.events_of(_map(events), ("click",)) == events
 
 
 def test_cathar_repair_for_apl_skips_inaudible_clicks_on(monkeypatch):
+    """On, the cathar repair for APL leaves the clicks read inaudible."""
     monkeypatch.setattr(cfg, "TWO_PASS_REPAIR_AUDIBLE_ONLY", True)
     events = [_click(10, audible=False), _click(100, audible=True), _click(200)]
     assert cathar_repair_apl.events_of(_map(events), ("click",)) == events[1:]
