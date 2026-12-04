@@ -169,6 +169,14 @@ audio alignment, or FFmpeg multiplexing.
      with no hum), so it notched 112 of the 200; hum_cancel's quiet-frame
      reading fires on 99 because the beds never pause. R0's frame-median
      evidence separates the fixtures (hum p10 53.7, hum-free p90 34.4).
+     `apl_hum_own_evidence` (2026-12-04, off, `modules/hum_evidence.py`)
+     lets hum_cancel overrule three of its refusals on its own reading (a
+     comb within 6.5% of the family, for hum played back at the deck's
+     speed; agreement over four stretches; the lowest of two or more h1-h8
+     lines held 4.5 dB per quiet frame). Offline: 12 of 26 missed-hum IA
+     clips cancelled, 0 of 18 local tapes, but 91 of 355 hum-free
+     realistic-v2 fixtures (37 speech), so the per-frame hold does not
+     separate a speed-free comb from programme; tighten before the ear.
      `family` (2026-12-04, `mains_vote.family_notch`, off) corrects the
      family too: the head's vote only triggers, the larger of the whole
      signal's excess at 50 / 60 Hz (6 dB or more) names the family, notched
