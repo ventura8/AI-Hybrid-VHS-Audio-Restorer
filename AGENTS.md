@@ -186,7 +186,7 @@ alignment:
   `two_pass_concurrent_cathar` renders the cathar groups on a worker beside
   the APL renders, the gate still deciding in group order
   (`docs/configuration.md`, "Concurrent cathar renders").
-  Long tapes (a 71 min stereo 48 kHz tape, 2026-12-02/03): cathar peaked
+  Long tapes (a 65 min stereo 48 kHz tape, 2026-12-02/03): cathar peaked
   at 50.2 GB in its whole-file SPADE declip (the summed RSS of both
   per-channel processes), `auto` at 17.35 GB (APL stages
   7.6 GB); 3-4 h (APL about 21-28 GB, cathar about 138-184 GB) is a linear
