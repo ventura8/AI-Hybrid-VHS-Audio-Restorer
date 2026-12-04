@@ -2019,6 +2019,18 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   tape hum moves with the deck's playback speed (IA 239's phase-coherent
   hum at 52.1 Hz, 043's at 58.7 Hz) while a fixture's 98 Hz G2 sits only
   2% off 100 Hz. No tolerance separates the two, so it stays off.
+  A speed gate (`SERIES_SPEED_MIN_HARMONICS`, 0 = off, the default) fits
+  one common fundamental f0' in 45-66 Hz through the notched line and asks
+  that many of h1..h8 to sit on `k*f0'` (0.4 Hz plus 0.3%) and hold frame by
+  frame in the quiet frames; the notch then goes on f0', and a fundamental
+  in 45-66 Hz keeps its second-harmonic notch. A nominal Q 15 notch cuts
+  speed-shifted hum by only 1.4-5.7 dB (52.12 Hz -2.2, 58.68 -5.1, 63.39
+  -1.4, 98 Hz under a 100 Hz notch -5.7), against about 21 dB at 0.15 Hz
+  of grid drift. It separates nothing either: the real IA hits hold 1-4
+  harmonics in their quiet frames (018, 261 and 283 none on the series),
+  while a held A1 bass bed is a full series at 55 Hz (realistic-v2's
+  music-only fixtures, 5-6 harmonics). At 3 it keeps 3 of the 10 IA hits
+  and still adds 10 hum-free music fixtures; at 1, 7 of 10 and 25. Off.
 
 Measured on 2026-10-12 with `cathar` 0.8.0 on CPU (scratch evidence:
 `D:/ai_restore_work/scratch_hum`, local). Clips without hum are the IA hunt

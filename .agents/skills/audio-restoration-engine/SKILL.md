@@ -198,7 +198,12 @@ audio alignment, or FFmpeg multiplexing.
      (`v151_v2_confirm/MAINS_SERIES.md`). A line-frequency gate
      (`SERIES_LINE_TOLERANCE_HZ`, off) refuses lines off `k*f0`: 26 -> 2
      fixture adds, but 1 of 10 real IA hits kept (tape hum drifts with
-     playback speed, 52.1 / 58.7 Hz), so it stays off. Robustness
+     playback speed, 52.1 / 58.7 Hz), so it stays off. A speed gate
+     (`SERIES_SPEED_MIN_HARMONICS`, off) fits one f0' in 45-66 Hz and
+     notches there (a nominal Q 15 notch cuts 52.12 Hz hum 2.2 dB), but a
+     held A1 bass bed is a full 55 Hz series while real tape hum holds 1-4
+     harmonics: at 3, 3 of 10 IA hits kept and 10 music fixtures added, so
+     it stays off. Robustness
      (`v151_v2_confirm/MAINS_SERIES_ROBUST.md`): delay, gain, soxr, 16-bit,
      MP3 and AAC flip no decision at 4-6 dB; every flip is a fresh noise
      draw, mostly at the averaged gates. The threshold sweep keeps 10/10 IA

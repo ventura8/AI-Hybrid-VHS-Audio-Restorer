@@ -96,6 +96,19 @@ SERIES_LINE_TOLERANCE_HZ = 0.0
 SERIES_MAINS_DRIFT = 0.003
 # Bins either side of k*f0 searched for the line's peak (about 10.8 Hz at 16384 samples, 44.1 kHz).
 SERIES_LINE_SEARCH_BINS = 4
+# 'series' speed gate (opt-in, 0 = off): the hum a tape recorded moves with the deck's playback speed, so
+# its harmonics sit on k*f0' for one common f0' a few percent off 50 or 60 Hz (IA 239 at 52.1, 043 at 58.7,
+# 184 at 63.4). The gate fits that f0' on the quiet frames' lines and asks at least this many of h1..h8 to
+# sit on k*f0' and be held frame by frame in the quiet frames; the notch then goes on h*f0', not on h*50.
+SERIES_SPEED_MIN_HARMONICS = 0
+# The free fundamental's range (Hz) and the family split: under it the series is 50 Hz hum, over it 60.
+SERIES_SPEED_F0_RANGE_HZ = filters.MAINS_SPEED_RANGE_HZ
+SERIES_SPEED_FAMILY_SPLIT_HZ = 55.0
+# A quiet-frame line counts on k*f0' within this many Hz (the quadratic fit's error) plus this fraction of k*f0'.
+SERIES_SPEED_TOLERANCE_HZ = 0.4
+SERIES_SPEED_TOLERANCE_REL = 0.003
+# A line is a peak of the quiet spectrum at least this many dB over its neighbourhood.
+SERIES_SPEED_LINE_MIN_DB = 6.0
 # The whole tape's readings while two-pass renders its groups ({} outside `tape_family`).
 _TAPE_EXCESS = {}
 
@@ -233,18 +246,30 @@ def _series_harmonic(per_harmonic_db):
     return 0
 
 
-def quiet_frame_prominence_db(signal_data, sample_rate, line_hz):
-    """The median over the quietest 30% of frames of `line_hz`'s per-frame excess over its neighbourhood (dB)."""
-    freqs, power, level = spectral_denoise.frame_powers(signal_data, sample_rate)
-    if power is None:
-        return 0.0
-    quiet = power[:, level <= np.quantile(level, spectral_denoise.QUIET_FRACTION)]
-    index = int(np.argmin(np.abs(freqs - line_hz)))
+def _line_prominence_db(power, index):
+    """`power`'s (bins, or bins x frames) peak within a bin of `index` over the median of bins 3-32 out, in dB."""
     peak_rows = np.arange(max(index - 1, 0), index + 2)
     floor_rows = np.r_[np.arange(max(index - 30, 0), max(index - 2, 0)), np.arange(index + 3, index + 33)]
-    peak = quiet.take(peak_rows, axis=0).max(axis=0) + 1e-20
-    floor = np.median(quiet.take(floor_rows, axis=0), axis=0) + 1e-20
-    return float(np.median(10.0 * np.log10(peak / floor)))
+    peak = power.take(peak_rows, axis=0).max(axis=0) + 1e-20
+    floor = np.median(power.take(floor_rows, axis=0), axis=0) + 1e-20
+    return 10.0 * np.log10(peak / floor)
+
+
+def _quiet_frames(signal_data, sample_rate):
+    """(freqs, the quietest 30% of frames' power, bins x frames), (None, None) when too short."""
+    freqs, power, level = spectral_denoise.frame_powers(signal_data, sample_rate)
+    if power is None:
+        return None, None
+    return freqs, power[:, level <= np.quantile(level, spectral_denoise.QUIET_FRACTION)]
+
+
+def quiet_frame_prominence_db(signal_data, sample_rate, line_hz):
+    """The median over the quietest 30% of frames of `line_hz`'s per-frame excess over its neighbourhood (dB)."""
+    freqs, quiet = _quiet_frames(signal_data, sample_rate)
+    if quiet is None:
+        return 0.0
+    index = int(np.argmin(np.abs(freqs - line_hz)))
+    return float(np.median(_line_prominence_db(quiet, index)))
 
 
 def _held_in_quiet_frames(signal_data, sample_rate, line_hz):
@@ -252,16 +277,115 @@ def _held_in_quiet_frames(signal_data, sample_rate, line_hz):
     return line_hz > 0 and quiet_frame_prominence_db(signal_data, sample_rate, line_hz) >= SERIES_MIN_FRAME_PROMINENCE_DB
 
 
+def _fitted_peak_hz(freqs, psd, peak):
+    """Bin `peak`'s frequency refined by a quadratic fit of its log power (offset clamped to half a bin)."""
+    left, centre, right = np.log(psd.take([peak - 1, peak, peak + 1]) + 1e-30)
+    curvature = left - 2.0 * centre + right
+    offset = float(np.clip(0.5 * (left - right) / curvature, -0.5, 0.5)) if curvature < 0 else 0.0
+    return float(freqs[peak] + offset * (freqs[1] - freqs[0]))
+
+
 def line_frequency_hz(freqs, psd, line_hz):
     """The frequency of the strongest line within `SERIES_LINE_SEARCH_BINS` of `line_hz` (quadratic fit on log power)."""
     index = int(np.argmin(np.abs(freqs - line_hz)))
     low = max(index - SERIES_LINE_SEARCH_BINS, 1)
     high = min(index + SERIES_LINE_SEARCH_BINS + 1, len(freqs) - 1)
-    peak = low + int(np.argmax(psd[low:high]))
-    left, centre, right = np.log(psd.take([peak - 1, peak, peak + 1]) + 1e-30)
-    curvature = left - 2.0 * centre + right
-    offset = float(np.clip(0.5 * (left - right) / curvature, -0.5, 0.5)) if curvature < 0 else 0.0
-    return float(freqs[peak] + offset * (freqs[1] - freqs[0]))
+    return _fitted_peak_hz(freqs, psd, low + int(np.argmax(psd[low:high])))
+
+
+def _local_peaks(psd, bins):
+    """The `bins` (none at either edge) whose power is no lower than either neighbour's."""
+    return [int(i) for i in bins[(psd[bins] >= psd[bins - 1]) & (psd[bins] >= psd[bins + 1])]]
+
+
+def quiet_lines_hz(freqs, psd):
+    """The fitted frequencies of the spectrum's local peaks `SERIES_SPEED_LINE_MIN_DB` over their neighbourhood, up to h8."""
+    low, high = SERIES_SPEED_F0_RANGE_HZ
+    band = np.flatnonzero((freqs >= 0.98 * low) & (freqs <= 1.02 * high * spectral_denoise.MAINS_HARMONICS))
+    peaks = _local_peaks(psd, band[(band > 0) & (band < len(psd) - 1)])
+    lines = [_fitted_peak_hz(freqs, psd, i) for i in peaks if _line_prominence_db(psd, i) >= SERIES_SPEED_LINE_MIN_DB]
+    return np.asarray(lines, dtype=float)
+
+
+def _matched_harmonics(lines, f0_hz):
+    """{k: line Hz} for each k of 1..8 with a line within the tolerance of k * `f0_hz`."""
+    matched = {}
+    for harmonic in range(1, spectral_denoise.MAINS_HARMONICS + 1):
+        target = harmonic * f0_hz
+        error = np.abs(lines - target)
+        nearest = int(np.argmin(error))
+        if error[nearest] <= SERIES_SPEED_TOLERANCE_HZ + SERIES_SPEED_TOLERANCE_REL * target:
+            matched[harmonic] = float(lines[nearest])
+    return matched
+
+
+def _refit_f0(matched):
+    """The least-squares common fundamental of matched {k: Hz} lines."""
+    harmonics = np.fromiter(matched, dtype=float)
+    return float(harmonics @ np.fromiter(matched.values(), dtype=float) / (harmonics @ harmonics))
+
+
+def _in_speed_range(f0_hz):
+    low, high = SERIES_SPEED_F0_RANGE_HZ
+    return low <= f0_hz <= high
+
+
+def speed_series(lines, seed_hz):
+    """(f0', {k: Hz}): the fundamental `seed_hz` refined on the quiet lines it carries as harmonics; (0.0, {}) for none.
+
+    Refined once by least squares on the harmonics matched at the seed, and matched again; outside the speed range
+    it reads none.
+    """
+    if lines.size == 0 or not _in_speed_range(seed_hz):
+        return 0.0, {}
+    matched = _matched_harmonics(lines, seed_hz)
+    f0_hz = _refit_f0(matched) if matched else seed_hz
+    return (f0_hz, _matched_harmonics(lines, f0_hz)) if _in_speed_range(f0_hz) else (0.0, {})
+
+
+def speed_series_reading(signal_data, sample_rate, notch):
+    """(f0', {k: Hz} on k*f0', [the k held frame by frame]) over the quietest frames; (0.0, {}, []) when too short.
+
+    The seed is the notched line itself: the strongest line within `SERIES_LINE_SEARCH_BINS` of `notch` in the quiet
+    frames' spectrum, divided by its harmonic number, so the series is the one through the line every other gate read.
+    """
+    freqs, quiet = _quiet_frames(signal_data, sample_rate)
+    if quiet is None:
+        return 0.0, {}, []
+    psd = quiet.mean(axis=1)
+    harmonic = round(notch / MAINS_FUNDAMENTAL_BY_HARMONIC.get(notch, notch))
+    f0_hz, matched = speed_series(quiet_lines_hz(freqs, psd), line_frequency_hz(freqs, psd, notch) / harmonic)
+    held = [
+        harmonic
+        for harmonic, line_hz in matched.items()
+        if np.median(_line_prominence_db(quiet, int(np.argmin(np.abs(freqs - line_hz))))) >= SERIES_MIN_FRAME_PROMINENCE_DB
+    ]
+    return f0_hz, matched, held
+
+
+def _speed_family(f0_hz):
+    """The nominal family a speed-shifted fundamental belongs to."""
+    return FAMILIES_HZ[0] if f0_hz < SERIES_SPEED_FAMILY_SPLIT_HZ else FAMILIES_HZ[1]
+
+
+def speed_series_notch(signal_data, sample_rate, notch):
+    """The fitted fundamental f0' (rounded to 0.01 Hz) for `notch`'s family when enough harmonics hold on k*f0', else 0.0.
+
+    The fundamental, not `notch`'s harmonic: the pre-conditioning graph notches a fundamental in the speed range and
+    its second harmonic, and a nominal Q 15 notch cuts 52.12 Hz hum by 2.2 dB, 63.39 Hz by 1.4.
+    """
+    f0_hz, _matched, held = speed_series_reading(signal_data, sample_rate, notch)
+    family = MAINS_FUNDAMENTAL_BY_HARMONIC.get(notch, notch)
+    if len(held) < SERIES_SPEED_MIN_HARMONICS or _speed_family(f0_hz) != family:
+        return 0.0
+    return round(f0_hz, 2)
+
+
+def _speed_placed(signal_data, sample_rate, notch):
+    """`notch` as the gates read it, or on the speed-shifted series when that gate is on."""
+    if SERIES_SPEED_MIN_HARMONICS <= 0:
+        return notch
+    return speed_series_notch(signal_data, sample_rate, notch)
 
 
 def _on_mains_line(signal_data, sample_rate, line_hz):
@@ -290,7 +414,7 @@ def series_added_notch(signal_data, sample_rate, line_rate_hz=0.0):
         return 0.0
     notch = _quiet_series_notch(signal_data, sample_rate, family)
     held = _held_in_quiet_frames(signal_data, sample_rate, notch) and _on_mains_line(signal_data, sample_rate, notch)
-    return notch if held else 0.0
+    return _speed_placed(signal_data, sample_rate, notch) if held else 0.0
 
 
 def series_notch(signal_data, sample_rate, head_notch, line_rate_hz=0.0):

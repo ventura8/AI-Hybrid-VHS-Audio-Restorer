@@ -313,6 +313,9 @@ def test_is_resonance_shaped(contrast, width_hz, expected):
         # A harmonic win must still notch the fundamental it belongs to.
         (100.0, ["50.0", "100.0"]),
         (120.0, ["60.0", "120.0"]),
+        (59.94, ["59.94", "119.88"]),
+        # The series speed gate's speed-shifted fundamental keeps its second harmonic.
+        (52.12, ["52.12", "104.24"]),
     ],
 )
 def test_append_mains_notches_covers_the_fundamental(detected, expected):

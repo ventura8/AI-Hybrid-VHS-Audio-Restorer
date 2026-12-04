@@ -170,3 +170,53 @@ def test_a_flat_spectrum_reads_its_strongest_bin():
     """No curvature (a flat top) keeps the bin centre."""
     freqs = np.arange(64) * 2.0
     assert mains_vote.line_frequency_hz(freqs, np.ones(64), 50.0) == freqs[21]
+
+
+def test_the_speed_gate_is_off_by_default():
+    """Off: 52 Hz speed-shifted hum still notches at the nominal 50 Hz (every output keeps its bytes)."""
+    assert mains_vote.SERIES_SPEED_MIN_HARMONICS == 0
+    assert _series(_hum(50.0) + _noise()) == 50.0
+
+
+@patch.object(mains_vote, "SERIES_SPEED_MIN_HARMONICS", 3)
+def test_speed_shifted_hum_is_notched_on_its_own_fundamental():
+    """Hum played 4% fast (52.1 Hz) and 2% slow (58.7 Hz) keeps its notch, placed on the fitted fundamental."""
+    assert abs(_series(_hum(52.12) + _noise()) - 52.12) < 0.1
+    assert abs(_series(_hum(58.7) + _noise()) - 58.7) < 0.1
+    assert abs(_series(_hum(50.0, harmonics=range(2, 9)) + _noise()) - 50.0) < 0.1
+
+
+@patch.object(mains_vote, "SERIES_SPEED_MIN_HARMONICS", 3)
+def test_a_lone_partial_near_a_mains_line_adds_nothing():
+    """A held 98 Hz partial over a few stray lines is no harmonic series of one fundamental: no notch."""
+    assert _series(_tone(98.0, scale=0.2) + _noise()) == 0.0
+
+
+@patch.object(mains_vote, "SERIES_SPEED_MIN_HARMONICS", 3)
+def test_a_series_of_the_other_family_adds_nothing():
+    """A series fitted at 56 Hz (60 Hz side of the split) does not stand for a 50 Hz notch."""
+    with patch.object(mains_vote, "speed_series_reading", return_value=(56.0, {1: 56.0}, [1, 2, 3])):
+        assert mains_vote.speed_series_notch(_noise(), RATE, 50.0) == 0.0
+    with patch.object(mains_vote, "speed_series_reading", return_value=(51.0, {1: 51.0}, [1, 2, 3])):
+        assert mains_vote.speed_series_notch(_noise(), RATE, 100.0) == 51.0
+
+
+def test_speed_series_reads_the_common_fundamental():
+    """Lines at k * 52.12 with one stray line fit f0' = 52.12 and match only the harmonics."""
+    lines = np.array([52.1, 104.3, 156.3, 171.0, 208.5])
+    f0_hz, matched = mains_vote.speed_series(lines, 52.0)
+    assert abs(f0_hz - 52.12) < 0.05
+    assert sorted(matched) == [1, 2, 3, 4]
+
+
+def test_speed_series_outside_the_range_or_without_lines_reads_none():
+    """A seed outside 45-66 Hz, a refit that leaves it, or no lines at all read (0.0, {})."""
+    assert mains_vote.speed_series(np.array([40.0, 80.0]), 40.0) == (0.0, {})
+    assert mains_vote.speed_series(np.array([]), 50.0) == (0.0, {})
+    assert mains_vote.speed_series(np.array([132.5]), 65.9) == (0.0, {})
+    assert mains_vote.speed_series(np.array([310.0]), 50.0) == (50.0, {})
+
+
+def test_speed_series_reading_of_a_short_signal_is_empty():
+    """Too short for the quiet frames: nothing read."""
+    assert mains_vote.speed_series_reading(_noise()[:1000], RATE, 50.0) == (0.0, {}, [])

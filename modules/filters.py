@@ -99,7 +99,9 @@ ARNNDN_MODEL_SHA256 = {
 # Mains hum is often dominated by its second harmonic, so the detector can pick
 # 100/120 Hz. Notching only that leaves the fundamental untouched, so map back.
 MAINS_FUNDAMENTAL_BY_HARMONIC = {100.0: 50.0, 120.0: 60.0}
-MAINS_FUNDAMENTALS = (50.0, 59.94, 60.0)
+# A fundamental the second harmonic is notched with: the nominal 50 / 59.94 / 60 and the speed-shifted
+# fundamental `scanner_mains_vote: series` places with its speed gate (tape hum moves with playback speed).
+MAINS_SPEED_RANGE_HZ = (45.0, 66.0)
 AZIMUTH_SAMPLE_RATE = 44100
 
 
@@ -115,7 +117,7 @@ def _append_mains_notches(filters, notch_freq):
 
     fundamental = MAINS_FUNDAMENTAL_BY_HARMONIC.get(notch_freq, notch_freq)
     filters.append(f"bandreject=f={fundamental}:width_type=q:w=15")
-    if fundamental in MAINS_FUNDAMENTALS:
+    if MAINS_SPEED_RANGE_HZ[0] <= fundamental <= MAINS_SPEED_RANGE_HZ[1]:
         harmonic = round(fundamental * 2.0, 2)
         filters.append(f"bandreject=f={harmonic}:width_type=q:w=15")
 
