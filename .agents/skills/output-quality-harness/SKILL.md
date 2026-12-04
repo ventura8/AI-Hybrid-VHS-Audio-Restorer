@@ -3359,6 +3359,12 @@ another rate, and run at `ear_listener` "user" (86.8 dB SPL; at the
 unmeasured 75 dB the app's judge read most hiss inaudible and tied every
 pair).
 
+`ear_judge_prefer_music` (default false, v1.5.0's picks) routes the pick's
+music call through the passing renders instead of the first verdict; off until
+screen 18 confirms it, because the replay left 34 cathar-default picks
+unsettled. The ear pick's log line prints `music=<flag>` per engine so a pick
+replays.
+
 The judge's memory (2026-12-03): `judge.judge` widens each side to float64
 and drops its float32 read before the next, hands the pair to
 `audio_io.aligned_pair(..., owned=True)`, which centres and gain-matches in

@@ -355,7 +355,11 @@ def _ear_pick(group, source, folder, default):
         verdicts[engine] = judge.judge(source, group.renders[engine])
     choice = judge.prefer(verdicts, default, cfg.EAR_JUDGE_PREFER_MUSIC)
     _warn_unread(verdicts, default)
-    log_msg(f"    [Two-pass] Ear pick: {choice} (rule {default}; " + ", ".join(verdict_text(e, v) for e, v in verdicts.items()) + ")")
+    log_msg(
+        f"    [Two-pass] Ear pick: {choice} (rule {default}; "
+        + ", ".join(f"{verdict_text(e, v)} music={v.music}" for e, v in verdicts.items())
+        + ")"
+    )
     return choice
 
 
