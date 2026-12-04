@@ -53,7 +53,7 @@ from . import (
     vhs_segments,
     wow_correct,
 )
-from .gate_text import verdict_text
+from .gate_text import pick_replay_text, verdict_text
 from .log_context import log_prefix
 
 # The stitch, the presets and the incumbent gate live in their own modules (`two_pass_stitch`, `two_pass_group_presets`,
@@ -355,7 +355,8 @@ def _ear_pick(group, source, folder, default):
         verdicts[engine] = judge.judge(source, group.renders[engine])
     choice = judge.prefer(verdicts, default)
     _warn_unread(verdicts, default)
-    log_msg(f"    [Two-pass] Ear pick: {choice} (rule {default}; " + ", ".join(verdict_text(e, v) for e, v in verdicts.items()) + ")")
+    entries = ", ".join(verdict_text(e, v) for e, v in verdicts.items())
+    log_msg(f"    [Two-pass] Ear pick: {choice} (rule {default}; {entries})" + pick_replay_text(verdicts, judge.RANKING))
     return choice
 
 

@@ -4,12 +4,16 @@ A verdict reads as its name and distance; a candidate that lost the gate also na
 trips, the move guards it moves worse than the incumbent, or `tie` when it reads lower inside the tie band.
 The patterns that read those lines back (`scripts/report_two_pass_confirmation.py`) sit here beside the formatter, so
 the two cannot drift: `GATE_LINE` is one incumbent gate's log line, `GATE_ENTRY` one candidate's text in it (a v1.5.0
-log's `trips <n>` count included).
+log's `trips <n>` count included). `EAR_PICK` is the auto engine pick's line; since v1.5.1 it ends in
+` replay {json}` (`pick_replay_text`), each engine's music flag, trip names, distance and ranked readings, which
+`parse_ear_pick` reads back so `judge.prefer` can re-run the pick.
 """
 
+import json
 import re
 
 GATE_LINE = re.compile(r"\[Two-pass\] Incumbent gate: (\S+) \((.*)\)")
+EAR_PICK = re.compile(r"\[Two-pass\] Ear pick: (\S+) \(rule (\S+); (.*?)\)(?: replay (\{.*\}))?\s*$")
 GATE_ENTRY = re.compile(r"(\S+) (unread|-?[\d.]+)(?: (trips|moved) (\S+)| (tie))?$")
 
 
@@ -40,3 +44,24 @@ def gate_reason(verdict, held):
     if moved:
         return f" moved {reading_names(moved)}"
     return " tie" if held.distance is not None and verdict.distance < held.distance else ""
+
+
+def pick_replay_text(verdicts, ranked):
+    """` replay {json}`: per engine its music flag, trip names, distance and the readings of `ranked` it carries."""
+    record = {name: _replay_entry(verdict, ranked) for name, verdict in verdicts.items()}
+    return " replay " + json.dumps(record, separators=(",", ":"))
+
+
+def _replay_entry(verdict, ranked):
+    """One verdict's replay fields."""
+    readings = {key: verdict.readings[key] for key in ranked if key in verdict.readings}
+    return {"music": bool(verdict.music), "trips": list(verdict.trips), "distance": verdict.distance, "readings": readings}
+
+
+def parse_ear_pick(line):
+    """`(choice, default, {engine: fields})` of an Ear pick line (fields empty on a pre-v1.5.1 line); None otherwise."""
+    match = EAR_PICK.search(line)
+    if not match:
+        return None
+    record = json.loads(match.group(4)) if match.group(4) else {}
+    return match.group(1), match.group(2), record
