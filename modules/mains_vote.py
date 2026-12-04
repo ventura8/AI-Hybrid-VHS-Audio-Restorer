@@ -269,15 +269,6 @@ def _series_harmonic(per_harmonic_db):
     return 0
 
 
-def _line_prominence_db(power, index):
-    """`power`'s (bins, or bins x frames) peak within a bin of `index` over the median of bins 3-32 out, in dB."""
-    peak_rows = np.arange(max(index - 1, 0), index + 2)
-    floor_rows = np.r_[np.arange(max(index - 30, 0), max(index - 2, 0)), np.arange(index + 3, index + 33)]
-    peak = power.take(peak_rows, axis=0).max(axis=0) + 1e-20
-    floor = np.median(power.take(floor_rows, axis=0), axis=0) + 1e-20
-    return 10.0 * np.log10(peak / floor)
-
-
 def _stft_reader(signal_data, sample_rate):
     """(freqs, block reader, frame count) of `spectral_denoise.frame_powers`' STFT; count 0 when too short."""
     if len(signal_data) < 2 * spectral_denoise.MAINS_DETECT_MIN_SAMPLES:
@@ -326,11 +317,7 @@ def _spectra_for(signal_data, sample_rate, spectra):
 
 def quiet_frame_prominence_db(signal_data, sample_rate, line_hz):
     """The median over the quietest 30% of frames of `line_hz`'s per-frame excess over its neighbourhood (dB)."""
-    freqs, quiet = _quiet_frames(signal_data, sample_rate)
-    if quiet is None:
-        return 0.0
-    index = int(np.argmin(np.abs(freqs - line_hz)))
-    return float(np.median(_line_prominence_db(quiet, index)))
+    return mains_spectra.quiet_frame_prominence_db(*_quiet_frames(signal_data, sample_rate), line_hz)
 
 
 def _held_in_quiet_frames(signal_data, sample_rate, line_hz):
@@ -364,7 +351,7 @@ def quiet_lines_hz(freqs, psd):
     low, high = SERIES_SPEED_F0_RANGE_HZ
     band = np.flatnonzero((freqs >= 0.98 * low) & (freqs <= 1.02 * high * spectral_denoise.MAINS_HARMONICS))
     peaks = _local_peaks(psd, band[(band > 0) & (band < len(psd) - 1)])
-    lines = [_fitted_peak_hz(freqs, psd, i) for i in peaks if _line_prominence_db(psd, i) >= SERIES_SPEED_LINE_MIN_DB]
+    lines = [_fitted_peak_hz(freqs, psd, i) for i in peaks if mains_spectra.line_prominence_db(psd, i) >= SERIES_SPEED_LINE_MIN_DB]
     return np.asarray(lines, dtype=float)
 
 
@@ -419,7 +406,7 @@ def speed_series_reading(signal_data, sample_rate, notch):
     held = [
         harmonic
         for harmonic, line_hz in matched.items()
-        if np.median(_line_prominence_db(quiet, int(np.argmin(np.abs(freqs - line_hz))))) >= SERIES_MIN_FRAME_PROMINENCE_DB
+        if np.median(mains_spectra.line_prominence_db(quiet, int(np.argmin(np.abs(freqs - line_hz))))) >= SERIES_MIN_FRAME_PROMINENCE_DB
     ]
     return f0_hz, matched, held
 

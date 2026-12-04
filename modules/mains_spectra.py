@@ -89,3 +89,26 @@ def quiet_mean(block, count):
         total = total + rows.sum(axis=0)
         frames += len(rows)
     return total / frames if frames else np.full(_bins(block, count), np.nan)
+
+
+def line_prominence_db(power, index, floor_far_below=30):
+    """`power`'s (bins, or bins x frames) peak within a bin of `index` over the median of its neighbourhood, in dB.
+
+    The neighbourhood is bins 3 to `floor_far_below` under `index` (the scan's series vote reads 30, the hum
+    canceller's own evidence 33) and 3-32 over it, clipped to the spectrum.
+    """
+    peak_rows = np.arange(max(index - 1, 0), index + 2)
+    below = np.arange(max(index - floor_far_below, 0), max(index - 2, 0))
+    floor_rows = np.r_[below, np.arange(index + 3, index + 33)]
+    floor_rows = floor_rows[floor_rows < power.shape[0]]
+    peak = power.take(peak_rows, axis=0).max(axis=0) + 1e-20
+    floor = np.median(power.take(floor_rows, axis=0), axis=0) + 1e-20
+    return 10.0 * np.log10(peak / floor)
+
+
+def quiet_frame_prominence_db(freqs, quiet, line_hz, floor_far_below=30):
+    """The median over the quiet frames (`quiet`, bins x frames; None: 0.0) of `line_hz`'s per-frame prominence (dB)."""
+    if quiet is None:
+        return 0.0
+    index = int(np.argmin(np.abs(freqs - line_hz)))
+    return float(np.median(line_prominence_db(quiet, index, floor_far_below)))

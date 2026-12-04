@@ -3,8 +3,9 @@ one averaged whine spectrum, and digitally silent stretches left out of the quie
 
 import numpy as np
 import pytest
+import scipy.signal
 
-from modules.ear import hum_line
+from modules.ear import hum_line, iso226
 from tests.unit.hum_line_audio import RATE, programme
 
 
@@ -33,10 +34,10 @@ def test_a_single_candidate_votes_for_itself():
 
 def _whole_quiet_power(mono):
     """The whole-array quiet spectra `quiet_spectra` computed before 2026-12-05 (no silence filter)."""
-    low = hum_line.scipy.signal.resample_poly(np.asarray(mono, dtype=np.float64), hum_line.READ_RATE, RATE)
-    window = np.hanning(hum_line.STRETCH)
-    stretches = np.lib.stride_tricks.sliding_window_view(low, hum_line.STRETCH)[:: hum_line.HOP]
-    power = 2.0 / (hum_line.STRETCH * np.sum(window**2)) * np.abs(np.fft.rfft(stretches * window, axis=1)) ** 2
+    low = scipy.signal.resample_poly(np.asarray(mono, dtype=np.float64), iso226.READ_RATE, RATE)
+    window = np.hanning(iso226.STRETCH)
+    stretches = np.lib.stride_tricks.sliding_window_view(low, iso226.STRETCH)[:: iso226.HOP]
+    power = 2.0 / (iso226.STRETCH * np.sum(window**2)) * np.abs(np.fft.rfft(stretches * window, axis=1)) ** 2
     level = np.mean(stretches**2, axis=1)
     return power[level <= np.quantile(level, hum_line.QUIET_FRACTION)]
 
@@ -45,7 +46,7 @@ def test_the_blockwise_quiet_spectra_equal_the_whole_array_ones(monkeypatch):
     """Blocks of 3 stretches give bit for bit the spectra of the whole array, float32 input included."""
     mono = programme(60, 50.0)
     reference = _whole_quiet_power(mono)
-    monkeypatch.setattr(hum_line, "BLOCK_STRETCHES", 3)
+    monkeypatch.setattr(iso226, "BLOCK_STRETCHES", 3)
     assert np.array_equal(hum_line.quiet_spectra(mono, RATE).power, reference)
     single = mono.astype(np.float32)
     assert np.array_equal(hum_line.quiet_spectra(single, RATE).power, _whole_quiet_power(single))
@@ -53,7 +54,7 @@ def test_the_blockwise_quiet_spectra_equal_the_whole_array_ones(monkeypatch):
 
 def test_a_float32_side_reads_as_its_float64_copy(monkeypatch):
     """The side is no longer copied to float64: a float32 side reads bit for bit what its float64 copy reads."""
-    monkeypatch.setattr(hum_line, "BLOCK_STRETCHES", 4)
+    monkeypatch.setattr(iso226, "BLOCK_STRETCHES", 4)
     single = programme(60, 50.0).astype(np.float32)
     assert hum_line.side_reading(single, RATE) == hum_line.side_reading(single.astype(np.float64), RATE)
 
@@ -91,6 +92,6 @@ def test_the_whine_reads_the_averaged_spectrum_once(monkeypatch):
 
 def test_the_blockwise_level_reads_silence_and_sound(monkeypatch):
     """The side's level is summed a block at a time and still tells silence from sound."""
-    monkeypatch.setattr(hum_line, "BLOCK_STRETCHES", 1)
+    monkeypatch.setattr(iso226, "BLOCK_STRETCHES", 1)
     assert hum_line.side_lines(programme(10), RATE)
     assert not hum_line.side_lines(np.zeros(10 * RATE), RATE)

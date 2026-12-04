@@ -45,20 +45,13 @@ Pending the ear's confirmation (AGENTS.md section 3): scored and stored on every
 from dataclasses import dataclass
 
 import numpy as np
-import scipy.signal
 
 from modules import crt_line
-from modules.ear import auditory, hiss_floor
+from modules.ear import hiss_floor, iso226
+from modules.ear.iso226 import QUIET_FRACTION, iso226_threshold_db, spl_offset_db
 
 FAMILIES_HZ = (50.0, 60.0)
 HARMONICS = (1, 2, 3, 4)
-# ISO 226:2003 threshold in quiet (dB SPL), interpolated on log frequency, clamped at 20-250 Hz.
-ISO_226_HZ = (20.0, 25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0)
-ISO_226_DB = (78.5, 68.7, 59.5, 51.1, 44.0, 37.5, 31.5, 26.5, 22.1, 17.9, 14.4, 11.4)
-READ_RATE = 2000
-STRETCH = 2 * READ_RATE
-HOP = READ_RATE
-QUIET_FRACTION = 0.3
 # Where a line's measured frequency may sit, and how closely it is then read.
 FIND_REL = 0.05
 READ_REL, READ_MIN_HZ = 0.005, 0.5
@@ -97,8 +90,6 @@ WHINE_OVER_DB, WHINE_BIN_HZ, STANDARD_HZ = 6.0, 30.0, 1.0
 # A side at or under this RMS (dBFS) reads no line (digital silence); a stretch at or under it (a mute, the leader)
 # is left out before the quiet quantile, so it never dilutes the held shares.
 MIN_LEVEL_DBFS = -90.0
-# Stretches (and samples, x STRETCH) per block: a 4 h side's spectra are read without materialising them all.
-BLOCK_STRETCHES = 512
 NAMES = ("hum_line_margin_db", "hum_line_excess_db")
 
 
@@ -108,26 +99,6 @@ class Spectra:
 
     freqs: np.ndarray
     power: np.ndarray
-
-
-def iso226_threshold_db(freq_hz):
-    """ISO 226:2003's threshold in quiet at `freq_hz` (dB SPL)."""
-    return float(np.interp(np.log(freq_hz), np.log(ISO_226_HZ), ISO_226_DB))
-
-
-def spl_offset_db(mono):
-    """dB to add to a mean-square dBFS so the side's loud frames play at the critical level."""
-    return float(hiss_floor.L_CRIT_DB - 10.0 * np.log10(auditory.loud_frame_power(mono[:, np.newaxis])))
-
-
-def _blocks(count):
-    """Slices of `BLOCK_STRETCHES` over `count` rows."""
-    return [slice(start, start + BLOCK_STRETCHES) for start in range(0, count, BLOCK_STRETCHES)]
-
-
-def stretch_levels(stretches):
-    """Each stretch's mean square, block by block (row by row the same sums as over the whole array)."""
-    return np.concatenate([np.mean(stretches[rows] ** 2, axis=1) for rows in _blocks(len(stretches))])
 
 
 def quiet_rows(level):
@@ -141,26 +112,17 @@ def quiet_rows(level):
     return np.flatnonzero(live & (level <= np.quantile(level[live], QUIET_FRACTION)))
 
 
-def _stretch_power(stretches, rows):
-    """The mean-square scaled power spectra of the stretches `rows`, computed a block at a time."""
-    window = np.hanning(STRETCH)
-    scale = 2.0 / (STRETCH * np.sum(window**2))
-    return np.concatenate([scale * np.abs(np.fft.rfft(stretches[rows[block]] * window, axis=1)) ** 2 for block in _blocks(len(rows))])
-
-
 def quiet_spectra(mono, rate):
-    """The quietest `QUIET_FRACTION` of the 2 s stretches at `READ_RATE` that are not digitally silent; None when the
-    side is too short or every stretch is silent. Only the quiet stretches' spectra are ever computed.
+    """The quietest `QUIET_FRACTION` of the 2 s stretches at `iso226.READ_RATE` that are not digitally silent; None
+    when the side is too short or every stretch is silent. Only the quiet stretches' spectra are ever computed.
     """
-    # The float64 copy lives only while it is resampled (to READ_RATE, 1/22 of it): a float32 side reads as before.
-    low = scipy.signal.resample_poly(np.asarray(mono, dtype=np.float64), READ_RATE, int(rate))
-    if len(low) < STRETCH:
+    rows = iso226.stretches(mono, rate)
+    if rows is None:
         return None
-    stretches = np.lib.stride_tricks.sliding_window_view(low, STRETCH)[::HOP]
-    rows = quiet_rows(stretch_levels(stretches))
-    if not rows.size:
+    quiet = quiet_rows(iso226.stretch_levels(rows))
+    if not quiet.size:
         return None
-    return Spectra(np.fft.rfftfreq(STRETCH, 1.0 / READ_RATE), _stretch_power(stretches, rows))
+    return Spectra(iso226.stretch_freqs(), iso226.stretch_power(rows, quiet))
 
 
 def _held_candidates(spectra, nominal_hz):
@@ -413,7 +375,7 @@ def _audible_level(mono):
     """True when the side is louder than `MIN_LEVEL_DBFS` (digital silence reads no line)."""
     if not mono.size:
         return False
-    step = BLOCK_STRETCHES * STRETCH
+    step = iso226.BLOCK_STRETCHES * iso226.STRETCH
     total = sum(float(np.sum(np.square(block, dtype=np.float64))) for block in (mono[start:][:step] for start in range(0, mono.size, step)))
     rms = float(np.sqrt(total / mono.size))
     return 20.0 * np.log10(rms + 1e-20) > MIN_LEVEL_DBFS
