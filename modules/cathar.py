@@ -102,6 +102,7 @@ from .config import (
     CATHAR_NOISEPRINT_SHALLOW_ACTION,
     CATHAR_REPAIR_STRENGTH,
     CATHAR_SPLIT_BAND_HZ,
+    MAINS_NOTCH_CENTER,
     NOTCH_FREQ,
 )
 from .memory_guard import UNRECOVERABLE_MARKER, UnrecoverableOutOfMemory, is_out_of_memory, is_vanished_work_file, reraise_unrecoverable
@@ -314,17 +315,36 @@ def _mains_family(freq):
     return 50 if abs(freq - 50.0) < abs(freq - 60.0) else 60
 
 
-def _dehum_freq_arg(freq, autodetect):
+def _dehum_freq_arg(freq, autodetect, centre=0.0):
     """`dehum --freq`'s value: "0" when cathar detects the mains itself, else the family of `freq`; None skips the stage.
 
     Without autodetect a missing or non-positive `freq` skips the stage, as it always has: the
-    scanner found no hum, or a caller (auto_pure_linear's tonal cleanup) asked for none.
+    scanner found no hum, or a caller (auto_pure_linear's tonal cleanup) asked for none. A
+    measured `centre` (`_measured_dehum_centre`) replaces the family with the tape's own
+    fundamental to 0.01 Hz: the family misses speed-shifted hum (52.12 Hz cut 0 dB adaptive),
+    `--freq 52.12` cuts it 69.9 dB.
     """
     if autodetect:
         return DEHUM_AUTODETECT_FREQ
     if freq is None or freq <= 0:
         return None
-    return str(_mains_family(freq))
+    return f"{centre:.2f}" if centre > 0 else str(_mains_family(freq))
+
+
+def _centre_kwargs(centre):
+    """{"centre": f0'} with a measured centre, else {}: the nominal path's calls keep their exact arguments."""
+    return {"centre": centre} if centre > 0 else {}
+
+
+def _measured_dehum_centre(strategy):
+    """The scan's f0' (`notch_centre_hz`) for dehum with `mains_notch_center: measured` and `cathar_dehum_freq:
+    scanner`, else 0.0 (the family, as before); the family too where the on-grid line holds beside f0'
+    (`notch_keep_nominal`: dehum takes one fundamental, the ffmpeg pairs take both)."""
+    if MAINS_NOTCH_CENTER != "measured" or CATHAR_DEHUM_FREQ != "scanner":
+        return 0.0
+    from .mains_centre import dehum_centre
+
+    return dehum_centre(strategy)
 
 
 def _cathar_dehum_step(
@@ -335,8 +355,9 @@ def _cathar_dehum_step(
     harmonics=CATHAR_DEHUM_HARMONICS,
     total_duration=None,
     autodetect=False,
+    centre=0.0,
 ):
-    freq_arg = _dehum_freq_arg(freq, autodetect)
+    freq_arg = _dehum_freq_arg(freq, autodetect, centre)
     if freq_arg is None:
         return input_wav
     output_wav = stage_output(output_dir, "dehummed", input_wav)
@@ -704,26 +725,27 @@ def _dehum_autodetect():
     return CATHAR_DEHUM_FREQ == 0
 
 
-def _cathar_analog_repair_pass(current_wav, work_dir, notch_freq=60.0, total_duration=None, repair=None, declip=None):
+def _cathar_analog_repair_pass(current_wav, work_dir, notch_freq=60.0, total_duration=None, repair=None, declip=None, centre=0.0):
     """Executes analog clipping reconstruction, mains dehum, and spectral glitch repair (the material's switch).
 
-    `declip` is the chain's decision (`_declip_wanted`); None keeps the configured switch.
+    `declip` is the chain's decision (`_declip_wanted`); None keeps the configured switch. `centre` is dehum's
+    measured fundamental (`_measured_dehum_centre`, 0.0 for the family).
     """
     if CATHAR_ENABLE_DECLIP if declip is None else declip:
         current_wav = _cathar_declip_step(current_wav, work_dir, total_duration=total_duration)
     if CATHAR_ENABLE_DEHUM:
         current_wav = _cathar_dehum_step(
-            current_wav, work_dir, freq=notch_freq, total_duration=total_duration, autodetect=_dehum_autodetect()
+            current_wav, work_dir, freq=notch_freq, total_duration=total_duration, autodetect=_dehum_autodetect(), **_centre_kwargs(centre)
         )
     if _repair_wanted(repair):
         current_wav = _cathar_repair_step(current_wav, work_dir, total_duration=total_duration)
     return current_wav
 
 
-def _cathar_repair_pass(current_wav, work_dir, notch_freq=60.0, total_duration=None, repair=None, declip=None):
+def _cathar_repair_pass(current_wav, work_dir, notch_freq=60.0, total_duration=None, repair=None, declip=None, centre=0.0):
     """Executes clipping repair, mains dehum, glitch repair, dewow, and dereverb."""
     current = _cathar_analog_repair_pass(
-        current_wav, work_dir, notch_freq=notch_freq, total_duration=total_duration, repair=repair, declip=declip
+        current_wav, work_dir, notch_freq=notch_freq, total_duration=total_duration, repair=repair, declip=declip, **_centre_kwargs(centre)
     )
     if CATHAR_ENABLE_DEWOW:
         current = _cathar_dewow_step(current, work_dir, total_duration=total_duration)
@@ -963,7 +985,13 @@ def filter_cathar_vhs_pipeline(original_wav, work_dir, total_duration=None, stra
             original_wav, work_dir, total_duration=total_duration, deplosive=settings["deplosive"], dewind_cutoff=settings["dewind_cutoff"]
         )
         current = _cathar_repair_pass(
-            current, work_dir, notch_freq=notch_freq, total_duration=total_duration, repair=settings["repair"], declip=_declip_now(strategy)
+            current,
+            work_dir,
+            notch_freq=notch_freq,
+            total_duration=total_duration,
+            repair=settings["repair"],
+            declip=_declip_now(strategy),
+            **_centre_kwargs(_measured_dehum_centre(strategy)),
         )
     np_path = _learned_print(current, work_dir, total_duration) if settings["noiseprint"] else None
     if _split_band_wanted():

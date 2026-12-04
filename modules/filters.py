@@ -33,6 +33,7 @@ try:
 except ImportError:
     sf = None
 
+from . import mains_centre
 from .config import (
     AFFTDN_NF,
     AFFTDN_NR,
@@ -244,6 +245,7 @@ def _build_vhs_native_filter_string(
     balance_db=0.0,
     crt_notch=0.0,
     resonance_freq=0.0,
+    extra_notch_freq=0.0,
 ):
     """Builds composite FFmpeg audio filter string for VHS DSP restoration.
 
@@ -260,6 +262,7 @@ def _build_vhs_native_filter_string(
         balance_db (float): Left vs Right channel balance adjustment.
         crt_notch (float): CRT line whistle frequency in Hz.
         resonance_freq (float): Enclosure acoustic resonance in Hz.
+        extra_notch_freq (float): A second mains pair (the nominal family beside a measured centre), 0 for none.
 
     Returns:
         str: Comma-separated FFmpeg filter graph chain.
@@ -274,6 +277,7 @@ def _build_vhs_native_filter_string(
         balance_db,
         crt_notch,
         resonance_freq,
+        extra_notch_freq=extra_notch_freq,
     )
     afftdn_filter = f"afftdn=nr={nr}:nf={nf}:tn={1 if tn else 0}"
     return f"{pre},{afftdn_filter}" if pre != "anull" else afftdn_filter
@@ -290,6 +294,7 @@ def _build_precondition_filter_string(
     crt_notch=0.0,
     resonance_freq=0.0,
     crt_notch_q=None,
+    extra_notch_freq=0.0,
 ):
     """Builds non-destructive pre-conditioning filter string.
 
@@ -304,6 +309,7 @@ def _build_precondition_filter_string(
         crt_notch (float): CRT line whistle frequency in Hz.
         resonance_freq (float): Enclosure resonance frequency in Hz.
         crt_notch_q (float, optional): Q of the CRT notch (`crt_notch_q` in the config when None).
+        extra_notch_freq (float): A second mains pair (the nominal family beside a measured centre), 0 for none.
 
     Returns:
         str: Formatted FFmpeg filter string or 'anull'.
@@ -316,6 +322,7 @@ def _build_precondition_filter_string(
     if enable_adeclick:
         filters.append("adeclick")
     _append_notch_filters(filters, notch_freq, crt_notch, resonance_freq, crt_notch_q)
+    _append_mains_notches(filters, extra_notch_freq)
     return ",".join(filters) if filters else "anull"
 
 
@@ -990,19 +997,20 @@ def _analyze_vhs_audio_profile(wav_path):
     mono_signal = np.mean(stereo_data, axis=1) if stereo_data.ndim > 1 else stereo_data
     nf_db, nr_db = _estimate_noise_floor_and_reduction(mono_signal)
     crt = _detect_crt_flyback_notch(mono_signal, sr)
+    notch = _detect_mains_buzz_notch(mono_signal, sr, crt)
     return {
         "nr": nr_db,
         "nf": nf_db,
         "tn": True,
         "highpass": _detect_low_frequency_rumble(mono_signal, sr),
         "adeclick": _detect_click_density(mono_signal),
-        "notch": _detect_mains_buzz_notch(mono_signal, sr, crt),
         "clipping": _detect_analog_clipping(stereo_data),
         "azimuth": _detect_stereo_azimuth_skew(stereo_data, sr),
         "dc_block": _detect_dc_offset_bias(mono_signal),
         "balance": _detect_stereo_balance_imbalance(stereo_data),
         "crt_notch": crt,
         "resonance": _detect_enclosure_resonance_notch(mono_signal, sr),
+        **mains_centre.profile_notches(mono_signal, sr, notch),
     }
 
 
@@ -1034,6 +1042,7 @@ def _build_auto_vhs_native_filter_string(wav_path):
         balance_db=profile.get("balance", 0.0),
         crt_notch=profile.get("crt_notch", 0.0),
         resonance_freq=profile.get("resonance", 0.0),
+        extra_notch_freq=profile.get("notch_extra", 0.0),
     )
 
 
@@ -1262,7 +1271,7 @@ def _precondition_filter_from_config(precond_config):
     return _build_precondition_filter_string(
         highpass_freq=int(precond_config.get("highpass_hz", 80)),
         enable_adeclick=bool(precond_config.get("enable_adeclick", True)),
-        notch_freq=float(precond_config.get("notch_hz", 0.0)),
+        notch_freq=mains_centre.strategy_notches({"precondition_filters": precond_config})[0],
         enable_adeclip=bool(precond_config.get("enable_adeclip", False)),
         azimuth_delay_ms=float(precond_config.get("azimuth_delay_ms", 0.0)),
         enable_dc_block=bool(precond_config.get("enable_dc_block", False)),
@@ -1270,6 +1279,7 @@ def _precondition_filter_from_config(precond_config):
         crt_notch=float(precond_config.get("crt_notch_hz", 0.0)),
         resonance_freq=float(precond_config.get("resonance_hz", 0.0)),
         crt_notch_q=precond_config.get("crt_notch_q"),
+        extra_notch_freq=mains_centre.strategy_notches({"precondition_filters": precond_config})[1],
     )
 
 
@@ -1383,7 +1393,7 @@ def _get_strategy_freq(strategy, key):
 
 def _extract_notch_and_crt(strategy):
     """Extracts detected mains notch and CRT line whistle frequencies from strategy."""
-    notch_hz = _get_strategy_freq(strategy, "notch_hz")
+    notch_hz = mains_centre.strategy_notches(strategy)[0]
     crt_hz = _get_strategy_freq(strategy, "crt_notch_hz")
     return notch_hz, crt_hz
 
@@ -1400,6 +1410,7 @@ def build_pre_denoise_surgical_filter(strategy=None, hum_cancel=False):
     notch_hz, _ = _extract_notch_and_crt(strategy)
     if APL_SURGICAL_MAINS_NOTCH or not hum_cancel:
         _append_pre_denoise_harmonics(stages, notch_hz)
+        _append_pre_denoise_harmonics(stages, mains_centre.strategy_notches(strategy)[1])
     return ",".join(stages) if stages else None
 
 
@@ -1424,5 +1435,6 @@ def build_post_denoise_cleanup_filter(strategy=None):
     stages = []
     notch_hz, crt_hz = _extract_notch_and_crt(strategy)
     _append_post_denoise_mains(stages, notch_hz)
+    _append_post_denoise_mains(stages, mains_centre.strategy_notches(strategy)[1])
     _append_post_denoise_crt(stages, crt_hz)
     return ",".join(stages) if stages else None

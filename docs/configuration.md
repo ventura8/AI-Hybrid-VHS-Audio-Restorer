@@ -2064,6 +2064,54 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   while a held A1 bass bed is a full series at 55 Hz (realistic-v2's
   music-only fixtures, 5-6 harmonics). At 3 it keeps 3 of the 10 IA hits
   and still adds 10 hum-free music fixtures; at 1, 7 of 10 and 25. Off.
+  `mains_notch_center` (`nominal`, the default, keeps every output's bytes;
+  `measured`) centres every ffmpeg mains notch, whichever vote placed it,
+  on `k*f0'`: the strongest quiet-frame line within 5% of the notched one,
+  refitted on its harmonics, nominal where no line holds. Offline on the
+  source clips (`v151_v2_confirm/NOTCH_MEASURED.md`): of the 10 series hits
+  6 centre (48.96-60.14 Hz) and the five notches' h1-h8 cut rises from a
+  median 2.7 to 5.7 dB (IA 239 h1 2.2 to 15.5 dB, 043 3.4 to 9.3); on the
+  135 noise fires and 18 local tapes the 40-200 Hz programme removed off
+  the lines moves by under 0.1 dB. Where the on-grid line also holds (6 dB
+  over its 1-5 Hz neighbourhood in the quiet 4 s windows, more than 0.5 Hz
+  from `f0'`; `notch_keep_nominal`), the nominal notches stay beside the
+  centred ones: IA 136 (vote 100 Hz, `f0'` 52.16) carries a 50 Hz line
+  25.5 dB over its neighbourhood, which the centred pair alone cut 2.1 dB
+  instead of 24.8. So do 15 of the 18 shifted centres; both notched, the
+  on-grid line's cut is back (136: 27.2 dB) for about twice the programme
+  cost (0.16 to 0.33 dB, 40-200 Hz off the lines). Measured, cathar's dehum
+  takes `--freq f0'` (two decimals) when `cathar_dehum_freq` is `scanner`,
+  and APL's hum_cancel is seeded on `f0'` with its family check against
+  `f0'`; both keep the family where the on-grid line holds. On real tape
+  the shipped adaptive dehum leaves most hum clips untouched either way (0 dB
+  on 13 of 18 head-agree clips); the synthetic 69.9 dB at `--freq 52.12` does
+  not carry over. Fine `f0'` (2026-12-04): the scan's 2.7 Hz bins fitted
+  IA 269 at 50.21 Hz on a 50.00 line, and the pair 0.21 Hz off cut h1
+  17.7 dB (nominal 22.9). Measured mode now re-reads `f0'` on the quiet 4 s
+  windows' 0.25 Hz bins (per harmonic the strongest bin within 1.5 Hz of
+  the coarse fit, quadratic peak) and keeps the nominal centre when the
+  fine line sits within the Q 15 notch's -20 dB half-width of the family
+  (`snap_half_width_hz`: 0.167 Hz at 50, 0.201 at 60); the on-grid check
+  (`notch_keep_nominal`, `nominal_line_holds`) runs for every centre past
+  that snap, not only past 0.5 Hz (IA 207's fine 49.54 had left its 50.00
+  line, h1 25.3 to 10.8 dB). On the same 186 clips 23 centre (56 before)
+  and 33 go back to nominal; no clip loses pair h1 to nominal by more than
+  1 dB (269 22.95 = nominal, 207 32.2, 136 31.1). Review fixes
+  (2026-12-04): the quiet spectra are taken a block of frames at a time
+  and once per scan (`modules/mains_spectra.py`,
+  `mains_vote.MeasuredSpectra`; the whole-file arrays cost about 8 GB on a
+  2 h tape at 48 kHz, a 4 h one now reads in 28 s with no rise in peak
+  memory); the coarse line is read at its nearest bin; the fine reading
+  must be a local peak inside its search band at least 3 dB over its
+  1-5 Hz neighbourhood (`MEASURED_FINE_MIN_DB`) and stay within 5% of the
+  family; and cathar's dehum takes `notch_centre_hz` alone, where a
+  profile-only 100 Hz vote had once reached it as `--freq 100`. Re-read on
+  the 183 readable clips, one centre moves: IA 190 (50.43, the skirt of its
+  100 Hz line at the search's edge) returns to nominal. Nominal stays the
+  default; measured is opt-in until the ear
+  (`tests/unit/test_mains_notch_measured.py`,
+  `tests/unit/test_mains_measured_review.py`,
+  `tests/unit/test_mains_centre_dehum.py`).
 
 Measured on 2026-10-12 with `cathar` 0.8.0 on CPU (scratch evidence:
 `D:/ai_restore_work/scratch_hum`, local). Clips without hum are the IA hunt

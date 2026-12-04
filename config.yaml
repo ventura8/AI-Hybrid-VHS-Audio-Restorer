@@ -362,6 +362,25 @@ batch_jobs: auto
 #     in the right family; 42 of the 355 hum-free realistic-v2 fixtures (19 of
 #     150 music, 109 without the per-frame gate). Waits for the ear
 #     (MAINS_SERIES.md).
+# mains_notch_center (2026-12-04, opt-in): where every ffmpeg mains notch sits once a
+#   vote placed one (the pre-conditioning Q 15 pair, auto_pure_linear's Q 30 third to
+#   fifth harmonics and its post-denoise Q 40, auto_ffmpeg_native's pair).
+#   - 'nominal' (Default): k * 50 / 60 Hz, as every release has, so every output keeps
+#     its bytes.
+#   - 'measured': k * f0', f0' fitted on the whole analysed signal's quietest 30% of
+#     frames through the strongest line within 5% of the notched one; nominal where no
+#     line 6 dB over its neighbourhood holds there. Tape hum moves with playback speed
+#     (IA 52.12, 58.68, 63.39, ~98 Hz), where a nominal Q 15 notch cuts it 1.4-5.7 dB.
+#     Where the on-grid line also holds 6 dB over its neighbourhood at 0.25 Hz,
+#     more than 0.5 Hz from f0' (15 of 18 shifted centres, IA 136 among them), the
+#     nominal notches stay beside the centred ones; centred alone they cut that
+#     50 Hz line ~2-6 dB, not ~20. With cathar_dehum_freq 'scanner', cathar's
+#     dehum takes --freq f0' (two decimals) and APL's hum_cancel is seeded on f0'
+#     (family check against f0'), both on the family where the on-grid line holds.
+#     f0' is re-read on the quiet windows' 0.25 Hz bins and snaps back to nominal
+#     within the Q 15 notch's -20 dB half-width (0.167 Hz at 50, 0.201 at 60): 23
+#     clips centre, 33 return to nominal, none loses h1 to nominal by over 1 dB.
+#     Waits for the ear (v151_v2_confirm/NOTCH_MEASURED.md).
 # ------------------------------------------------------------------------------
 afftdn_nr: 10.0
 afftdn_nf: -55.0
@@ -373,6 +392,7 @@ azimuth_reject_inverted_pair: false
 azimuth_estimate_method: "head"
 crt_detect_mode: "head"
 scanner_mains_vote: "head"
+mains_notch_center: "nominal"
 
 # ------------------------------------------------------------------------------
 # ARNNDN Speech Settings (for 'arnndn_speech' mode)

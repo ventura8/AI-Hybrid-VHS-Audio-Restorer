@@ -61,7 +61,8 @@ from contextlib import contextmanager
 import numpy as np
 import scipy.signal
 
-from . import filters, spectral_denoise
+from . import filters, mains_spectra, spectral_denoise
+from .config import MAINS_NOTCH_CENTER
 from .filters import MAINS_CANDIDATES_BY_LINE_RATE, MAINS_FUNDAMENTAL_BY_HARMONIC
 from .utils import log_msg
 
@@ -109,6 +110,28 @@ SERIES_SPEED_TOLERANCE_HZ = 0.4
 SERIES_SPEED_TOLERANCE_REL = 0.003
 # A line is a peak of the quiet spectrum at least this many dB over its neighbourhood.
 SERIES_SPEED_LINE_MIN_DB = 6.0
+# `mains_notch_center: measured`: how far (relative) the tape's line may sit from the notched nominal line and still be
+# the hum the notch was placed for; past it, or with no line 6 dB over its neighbourhood, the notch stays nominal.
+MEASURED_CENTRE_MAX_REL = 0.05
+# The on-grid check behind it: the quiet frames read in 4 s windows (0.25 Hz bins, the scan's 2.7 Hz bins hold 50
+# and 52.16 in one), a line counts within 0.3 Hz, 6 dB over its 1-5 Hz neighbourhood. IA 136 (vote 100, f0' 52.16)
+# carries a 50 Hz line 25.5 dB over its neighbourhood beside its 52.16 Hz one, 126 and 207 a 50 Hz line beside their
+# 98.1 Hz one: centred alone, the pair cut 136's 50 Hz line 2.1 dB, not 24.8. Where the on-grid line holds apart from
+# f0', the nominal notches stay beside the centred ones (`notch_keep_nominal`; v151_v2_confirm/NOTCH_MEASURED.md).
+MEASURED_FINE_WINDOW_S = 4.0
+MEASURED_FINE_LINE_HZ = 0.3
+# f0' itself is read again on those 0.25 Hz bins, within this many Hz (per harmonic) of the scan's fit: IA 269's
+# 2.7 Hz bins fit 50.21 on a 50.00 line, and the Q15 pair 0.2 Hz off cut its h1 17.7 dB, not 22.9. A fine line
+# inside the pair's -20 dB notch around the nominal fundamental keeps the nominal notches (measured never does
+# worse than nominal on on-grid hum).
+MEASURED_FINE_SEARCH_HZ = 1.5
+MEASURED_SNAP_Q = 15.0
+# The fine reading's bin must be a local peak inside its search band (not a skirt rising to its edge) at least this many
+# dB over its 1-5 Hz neighbourhood. Not `SERIES_SPEED_LINE_MIN_DB` (6): on the 0.25 Hz bins that neighbourhood holds the
+# tape's other lines, and the real speed-shifted hum of IA 048, 188, 190 and 207 reads 5.0-5.9 dB there (N2_snap
+# re-check, NOTCH_MEASURED.md); white noise averaged over the quiet windows of 2 min reads under 3.
+MEASURED_FINE_MIN_DB = 3.0
+MEASURED_SNAP_DEPTH_DB = 20.0
 # The whole tape's readings while two-pass renders its groups ({} outside `tape_family`).
 _TAPE_EXCESS = {}
 
@@ -255,12 +278,50 @@ def _line_prominence_db(power, index):
     return 10.0 * np.log10(peak / floor)
 
 
+def _stft_reader(signal_data, sample_rate):
+    """(freqs, block reader, frame count) of `spectral_denoise.frame_powers`' STFT; count 0 when too short."""
+    if len(signal_data) < 2 * spectral_denoise.MAINS_DETECT_MIN_SAMPLES:
+        return None, None, 0
+    count = mains_spectra.stft_frame_count(len(signal_data))
+    return mains_spectra.stft_freqs(sample_rate), lambda a, b: mains_spectra.stft_block(signal_data, sample_rate, a, b), count
+
+
 def _quiet_frames(signal_data, sample_rate):
-    """(freqs, the quietest 30% of frames' power, bins x frames), (None, None) when too short."""
-    freqs, power, level = spectral_denoise.frame_powers(signal_data, sample_rate)
-    if power is None:
-        return None, None
-    return freqs, power[:, level <= np.quantile(level, spectral_denoise.QUIET_FRACTION)]
+    """(freqs, the quietest 30% of frames' power, bins x frames), (None, None) when too short (taken block by block)."""
+    freqs, block, count = _stft_reader(signal_data, sample_rate)
+    return (freqs, mains_spectra.quiet_frames(block, count)) if count else (None, None)
+
+
+def _quiet_mean_psd(signal_data, sample_rate):
+    """(freqs, the quietest 30% of frames' mean power), (None, None) when too short; no frame array is held."""
+    freqs, block, count = _stft_reader(signal_data, sample_rate)
+    return (freqs, mains_spectra.quiet_mean(block, count)) if count else (None, None)
+
+
+class MeasuredSpectra:
+    """One signal's measured-mode spectra (the STFT quiet mean and the 4 s windows' quiet mean), each taken once."""
+
+    def __init__(self, signal_data, sample_rate):
+        self.signal_data, self.sample_rate = signal_data, sample_rate
+        self._cache = {}
+
+    def quiet(self):
+        """`_quiet_mean_psd` of the signal."""
+        return self._get("quiet", _quiet_mean_psd)
+
+    def fine(self):
+        """`_fine_quiet_psd` of the signal."""
+        return self._get("fine", _fine_quiet_psd)
+
+    def _get(self, key, compute):
+        if key not in self._cache:
+            self._cache[key] = compute(self.signal_data, self.sample_rate)
+        return self._cache[key]
+
+
+def _spectra_for(signal_data, sample_rate, spectra):
+    """`spectra`, or a fresh `MeasuredSpectra` of the signal."""
+    return spectra if spectra is not None else MeasuredSpectra(signal_data, sample_rate)
 
 
 def quiet_frame_prominence_db(signal_data, sample_rate, line_hz):
@@ -425,3 +486,140 @@ def series_notch(signal_data, sample_rate, head_notch, line_rate_hz=0.0):
     if notch != head_notch:
         log_msg(f"    [Auto-Scan] Mains vote: series reading notches {notch:g} Hz (the head's vote {head_notch:g} Hz).")
     return notch
+
+
+def _strongest_line_near(freqs, psd, line_hz):
+    """The fitted frequency of the strongest quiet line within `MEASURED_CENTRE_MAX_REL` of `line_hz`, 0.0 for none."""
+    lines = quiet_lines_hz(freqs, psd)
+    near = lines[np.abs(lines - line_hz) <= MEASURED_CENTRE_MAX_REL * line_hz]
+    if near.size == 0:
+        return 0.0
+    indices = np.argmin(np.abs(freqs[None, :] - near[:, None]), axis=1)
+    return float(near[int(np.argmax(psd.take(indices)))])
+
+
+def measured_centre_hz(signal_data, sample_rate, notch, spectra=None):
+    """The fundamental f0' the tape's hum line sits on for `notch` (0.01 Hz), 0.0 to keep the nominal centre.
+
+    The whole file's quietest 30% of frames, averaged: the strongest line within 5% of the notched (nominal) line,
+    over its harmonic number, refined on the harmonics it carries (`speed_series`); refused when no line holds or
+    the fit leaves 5% of the family. `spectra` (a `MeasuredSpectra` of the signal) shares the spectra between calls.
+    """
+    if notch <= 0:
+        return 0.0
+    spectra = _spectra_for(signal_data, sample_rate, spectra)
+    freqs, psd = spectra.quiet()
+    if psd is None:
+        return 0.0
+    family = MAINS_FUNDAMENTAL_BY_HARMONIC.get(notch, notch)
+    line_hz = _strongest_line_near(freqs, psd, notch)
+    if line_hz <= 0:
+        return 0.0
+    harmonic = round(notch / family)
+    f0_hz, _matched = speed_series(quiet_lines_hz(freqs, psd), line_hz / harmonic)
+    return _snapped_centre(spectra, f0_hz, harmonic, family)
+
+
+def _within_family(f0_hz, family):
+    """True when `f0_hz` sits within `MEASURED_CENTRE_MAX_REL` of `family`."""
+    return abs(f0_hz - family) <= MEASURED_CENTRE_MAX_REL * family
+
+
+def _snapped_centre(spectra, f0_hz, harmonic, family):
+    """The fine f0' (0.01 Hz), or 0.0 when the scan's fit or the fine line leaves 5% of `family`, no fine line
+    stands there, or the fine line sits in the nominal notch."""
+    if not _within_family(f0_hz, family):
+        return 0.0
+    fine_hz = fine_fundamental_hz(spectra.signal_data, spectra.sample_rate, f0_hz, harmonic, spectra)
+    if not _within_family(fine_hz, family):
+        return 0.0
+    return 0.0 if abs(fine_hz - family) <= snap_half_width_hz(family) else round(fine_hz, 2)
+
+
+def snap_half_width_hz(family):
+    """Half the width (Hz) of the Q `MEASURED_SNAP_Q` notch at `family` where it cuts `MEASURED_SNAP_DEPTH_DB` or more.
+
+    An analogue notch's gain g sits where |x^2 - 1| = c * x, c = g / (Q * sqrt(1 - g^2)), x = f / family; the
+    nearer edge of the two (x = (sqrt(c^2 + 4) - c) / 2 under the centre) is the half-width (0.167 Hz at 50 Hz).
+    """
+    gain = 10.0 ** (-MEASURED_SNAP_DEPTH_DB / 20.0)
+    ratio = gain / (MEASURED_SNAP_Q * np.sqrt(1.0 - gain * gain))
+    return float(family * (1.0 - (np.sqrt(ratio * ratio + 4.0) - ratio) / 2.0))
+
+
+def fine_fundamental_hz(signal_data, sample_rate, f0_hz, harmonic, spectra=None):
+    """`f0_hz` read again on the fine quiet spectrum: the strongest bin within `MEASURED_FINE_SEARCH_HZ` per harmonic
+    of `harmonic` * f0_hz (quadratic fit), over `harmonic`; `f0_hz` itself when the signal is under two windows; 0.0
+    when that bin is not a line of its own (at the search's edge, a skirt rising out of it, or under
+    `MEASURED_FINE_MIN_DB` over its 1-5 Hz neighbourhood)."""
+    freqs, psd = _spectra_for(signal_data, sample_rate, spectra).fine()
+    if freqs is None:
+        return f0_hz
+    band = np.flatnonzero(np.abs(freqs - harmonic * f0_hz) <= MEASURED_FINE_SEARCH_HZ * harmonic)
+    peak = int(band[np.argmax(psd[band])])
+    if peak in (band[0], band[-1]) or _fine_prominence_db(freqs, psd, freqs[peak], 0.0) < MEASURED_FINE_MIN_DB:
+        return 0.0
+    return _fitted_peak_hz(freqs, psd, peak) / harmonic
+
+
+def _fine_quiet_psd(signal_data, sample_rate):
+    """(freqs, the quietest 30% of 4 s windows' mean power) at 0.25 Hz bins; (None, None) under two windows.
+
+    Taken a block of windows at a time (`mains_spectra`): the same windows and power as the whole-file array.
+    """
+    size = int(MEASURED_FINE_WINDOW_S * sample_rate)
+    count = len(signal_data) // size
+    if count < 2:
+        return None, None
+    psd = mains_spectra.quiet_mean(lambda a, b: mains_spectra.window_block(signal_data, size, a, b), count)
+    return np.fft.rfftfreq(size, 1.0 / sample_rate), psd
+
+
+def _fine_prominence_db(freqs, psd, line_hz, reach_hz=MEASURED_FINE_LINE_HZ):
+    """The local peak within `reach_hz` (0.3 Hz) of `line_hz`, in dB over the median of its 1-5 Hz neighbourhood
+    (0 dB when the strongest bin there is only the skirt of a line beside it)."""
+    offset = np.abs(freqs - line_hz)
+    near = np.flatnonzero(offset <= max(reach_hz, offset.min()))
+    index = int(near[np.argmax(psd[near])])
+    if psd[index] < max(psd[index - 1], psd[index + 1]):
+        return 0.0
+    peak = float(psd[index])
+    floor = float(np.median(psd[(offset > 1.0) & (offset <= 5.0)]))
+    return 10.0 * np.log10((peak + 1e-30) / (floor + 1e-30))
+
+
+def nominal_line_holds(signal_data, sample_rate, notch, centre, spectra=None):
+    """True when the on-grid fundamental of `notch` is a line of its own outside the centred notch's -20 dB reach.
+
+    IA 207 (f0' 49.54 on the fine bins) carries a 50.00 line the centred pair cuts 10.8 dB, nominal 25.3: any centre
+    past the snap keeps the check, the line searched no nearer f0' than halfway.
+    """
+    family = MAINS_FUNDAMENTAL_BY_HARMONIC.get(notch, notch)
+    if centre <= 0 or abs(centre - family) <= snap_half_width_hz(family):
+        return False
+    freqs, psd = _spectra_for(signal_data, sample_rate, spectra).fine()
+    reach_hz = min(MEASURED_FINE_LINE_HZ, abs(centre - family) / 2.0)
+    return freqs is not None and _fine_prominence_db(freqs, psd, family, reach_hz) >= SERIES_SPEED_LINE_MIN_DB
+
+
+def notch_centre(signal_data, sample_rate, notch, spectra=None):
+    """`mains_notch_center`: 0.0 ('nominal', or no line holds) or the fitted fundamental every mains notch centres on."""
+    if MAINS_NOTCH_CENTER != "measured" or notch <= 0:
+        return 0.0
+    centre = measured_centre_hz(signal_data, sample_rate, notch, spectra)
+    if centre > 0:
+        log_msg(f"    [Auto-Scan] Mains notch centred on the tape's line: {centre:g} Hz (the vote {notch:g} Hz).")
+    return centre
+
+
+def centre_entry(signal_data, sample_rate, notch):
+    """The profile's centre keys: {} ('nominal', or no line), {"notch_centre_hz": f0'}, plus `notch_keep_nominal`
+    when the on-grid line holds beside it (every mains notch then also stays on the nominal family)."""
+    spectra = MeasuredSpectra(signal_data, sample_rate)
+    centre = notch_centre(signal_data, sample_rate, notch, spectra)
+    if centre <= 0:
+        return {}
+    if not nominal_line_holds(signal_data, sample_rate, notch, centre, spectra):
+        return {"notch_centre_hz": centre}
+    log_msg(f"    [Auto-Scan] Mains notch: the on-grid line holds beside {centre:g} Hz; both are notched.")
+    return {"notch_centre_hz": centre, "notch_keep_nominal": True}

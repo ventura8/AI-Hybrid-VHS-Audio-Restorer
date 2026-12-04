@@ -211,7 +211,26 @@ audio alignment, or FFmpeg multiplexing.
      notches there (a nominal Q 15 notch cuts 52.12 Hz hum 2.2 dB), but a
      held A1 bass bed is a full 55 Hz series while real tape hum holds 1-4
      harmonics: at 3, 3 of 10 IA hits kept and 10 music fixtures added, so
-     it stays off. Robustness
+     it stays off. `mains_notch_center: measured` (opt-in) centres every
+     ffmpeg mains notch on the tape's fitted line `k*f0'` instead (10 series
+     hits: h1-h8 cut 2.7 -> 5.7 dB; programme off the lines under 0.1 dB;
+     `v151_v2_confirm/NOTCH_MEASURED.md`); where the on-grid line holds
+     beside `f0'` (15 of 18 shifted centres, IA 136) the nominal notches stay
+     too (`notch_keep_nominal`, `modules/mains_centre.py`), and cathar dehum
+     (`--freq f0'`) and hum_cancel (seeded on `f0'`) take the centre
+     otherwise. cathar's adaptive dehum passes most real hum clips through
+     untouched either way. Fine `f0'` (2026-12-04): `f0'` is re-read on
+     the quiet windows' 0.25 Hz bins and snaps to nominal within the Q 15
+     notch's -20 dB half-width (`snap_half_width_hz`, 0.167 Hz at 50,
+     0.201 at 60); `nominal_line_holds` runs past every snap (IA 207 had
+     left its 50.00 line, h1 25.3 -> 10.8 dB). 23 clips centre, 33 return
+     to nominal, none loses h1 to nominal by over 1 dB (207 32.2, 269
+     22.95 = nominal). Review fixes: block-wise quiet spectra taken once
+     per scan (`modules/mains_spectra.py`; a 4 h 48 kHz tape no longer
+     holds every frame), the nearest bin, a fine line 3 dB over its
+     neighbourhood and inside 5%, and dehum takes `notch_centre_hz` alone
+     (a profile-only 100 Hz vote reached it as `--freq 100`); of 183 clips
+     only IA 190 moves (back to nominal). Nominal stays the default. Robustness
      (`v151_v2_confirm/MAINS_SERIES_ROBUST.md`): delay, gain, soxr, 16-bit,
      MP3 and AAC flip no decision at 4-6 dB; every flip is a fresh noise
      draw, mostly at the averaged gates. The threshold sweep keeps 10/10 IA

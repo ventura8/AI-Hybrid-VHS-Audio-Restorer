@@ -46,6 +46,7 @@ from .config import (
     APL_HUM_SKIP_NOTCHED,
     APL_TONAL_FLATNESS_MAX,
     HUM_CANCEL_FAMILY_GUARD,
+    MAINS_NOTCH_CENTER,
 )
 from .filters import MAINS_FUNDAMENTAL_BY_HARMONIC
 from .hygiene import atomic_target
@@ -462,6 +463,22 @@ def _scanner_notch_hz(strategy):
     return float(value or 0.0)
 
 
+def _scanner_centre_hz(strategy):
+    """The scan's measured fundamental f0' (`mains_notch_center: measured`), 0.0 when nominal, not read, or when the
+    on-grid line holds beside it (`notch_keep_nominal`: the canceller then keeps the detected family)."""
+    if MAINS_NOTCH_CENTER != "measured" or not isinstance(strategy, dict):
+        return 0.0
+    filters = strategy.get("precondition_filters", {})
+    return 0.0 if filters.get("notch_keep_nominal") else float(filters.get("notch_centre_hz") or 0.0)
+
+
+def _seed_f0(source_wav, strategy):
+    """The fundamental the plan starts from: the scan's f0' when measured (detect_mains_hz reads 50 or 60 only, and
+    refine_f0 moves 0.5 Hz, so 52.12 Hz hum was cancelled on the wrong lines or refused), else the detected family."""
+    centre = _scanner_centre_hz(strategy)
+    return centre if centre > 0 else detect_mains_hz(source_wav)
+
+
 def notched_harmonics(strategy):
     """The harmonics the pre-conditioning has already notched on this recording, when they are left to it."""
     if APL_HUM_SKIP_NOTCHED and _scanner_notch_hz(strategy) > 0:
@@ -493,8 +510,9 @@ def _same_family(f0, strategy):
     fourth scene, and the waiver for the missing fundamental cancelled them.
     """
     notch = _scanner_notch_hz(strategy)
-    # The scanner's vote can land on the second harmonic; pre-conditioning notches its family.
-    notch = MAINS_FUNDAMENTAL_BY_HARMONIC.get(notch, notch)
+    # The scanner's vote can land on the second harmonic; pre-conditioning notches its family, or with a measured
+    # centre that family's f0' (the pair sits on f0' and 2f0', so the tolerance is taken against f0').
+    notch = _scanner_centre_hz(strategy) or MAINS_FUNDAMENTAL_BY_HARMONIC.get(notch, notch)
     if notch <= 0:
         return False
     return not HUM_CANCEL_FAMILY_GUARD or abs(float(f0) - notch) < FAMILY_TOLERANCE_HZ
@@ -519,7 +537,7 @@ def _plan(source_wav, skip=(), fundamental_upstream=False, strategy=_NO_REPORT):
     says with `fundamental_upstream`, or `strategy`, whose notch is checked against the
     detected family.
     """
-    f0 = detect_mains_hz(source_wav)
+    f0 = _seed_f0(source_wav, strategy)
     if not f0:
         return None, "unreadable" if f0 is None else "no mains hum"
     skip, fundamental_upstream = _upstream(f0, strategy, skip, fundamental_upstream)

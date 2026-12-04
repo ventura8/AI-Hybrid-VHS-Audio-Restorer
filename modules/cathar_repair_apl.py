@@ -148,7 +148,8 @@ def _dehum(current, work_dir, context):
     """cathar's dehum on the hum events only, at the scanner's mains family (or cathar's own with `cathar_dehum_freq` 0)."""
     from . import cathar
 
-    freq_arg = cathar._dehum_freq_arg(cathar._resolve_notch_freq(context[0]), cathar._dehum_autodetect())
+    centre = cathar._centre_kwargs(cathar._measured_dehum_centre(context[0]))
+    freq_arg = cathar._dehum_freq_arg(cathar._resolve_notch_freq(context[0]), cathar._dehum_autodetect(), **centre)
     if not config.CATHAR_ENABLE_DEHUM or freq_arg is None:
         return current
     cmd = ["dehum", "--freq", freq_arg, "--harmonics", str(config.CATHAR_DEHUM_HARMONICS)] + (
