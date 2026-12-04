@@ -1476,7 +1476,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_region_select` | PENDING |
 | `two_pass_model_switch` | PENDING |
 | `two_pass_model_candidates` | PENDING |
-| `two_pass_gate_whole_file_check` | PENDING |
+| `two_pass_gate_whole_file_check` | tripped (0 material, 2 strict): off |
 | `two_pass_cathar_repair_for_apl` | PENDING |
 | `auto_cathar_repair_for_apl` | PENDING |
 | `two_pass_control_table` | deferred: not filled yet |
@@ -1546,7 +1546,17 @@ loud highs (`dsp.hiss_prog_kept_hf_db`) 1-4 dB on 8 (003 -2.46 to -6.82,
 1 clip (004's pause tail 15.53 to 16.35) and better on 6, each of which
 also tripped; no group won beyond the baseline. The tracked print raises
 the noise estimate, takes more hiss and dulls the programme, loud and soft,
-so per the ear it stays off. The control curves are
+so per the ear it stays off.
+
+The gate's whole-file check (set 10, 2026-12-04, renders 09:59-13:43,
+candidate `a2ac1f7025d8`) tripped no material guard and 2 strict ones, both
+on clip 014 (Sabina 22.3.1997): the pump (`dsp.hiss_pump_db`) -6.7 to -0.22
+dB and the soft highs (`dsp.hiss_prog_kept_soft_db`) -6.7 to -6.91. The
+hiss read worse on no clip; the local strict scoring read 18 clips, 1
+tripped, 13 with a reading left unread, and `scripts/confirm_trips.py`
+found 0 material trips on 0 of 18. Re-reading a refused group on the whole
+tape let one group through whose pauses lose their hiss while the programme
+keeps it, so per the ear it stays off. The control curves are
 deferred: `two_pass_control_table` ships with
 every offset 0 and `scripts/tune_control_curves.py` has not filled it, so
 turning the curves on changes no sample. `two_pass_model_switch` is the

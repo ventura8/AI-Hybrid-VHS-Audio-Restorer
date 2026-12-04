@@ -174,7 +174,8 @@ alignment:
   thinned on 13 of 18 clips), OM-LSA gain tripped the same way (0
   material, 13 strict, all on that soft-programme guard), the tracked print
   tripped (6 material, 28 strict on 11 clips: more hiss taken, the highs
-  dulled loud and soft): all five stay off;
+  dulled loud and soft), the gate's whole-file check tripped (0 material,
+  2 strict, both on clip 014: the pump -6.7 to -0.22): all six stay off;
   wow correction is not screened (no Tata scene): off; the other v2 keys
   are PENDING. The
   control table ships all-zero (its tuning deferred).
