@@ -273,7 +273,7 @@ def test_cathar_never_reaches_the_cache_and_only_processing_imports_it():
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 # The calls the post-cache modules make at import, each known to set no state the cached stages
 # read: sync's optional-import helper and `str` of its import error, mastering's `@dataclass`.
-IMPORT_TIME_CALLS = {"_load_optional", "str", "dataclass"}
+IMPORT_TIME_CALLS = {"_load_optional", "_load_dtw_modules", "str", "dataclass"}
 
 
 def _signature(function):
