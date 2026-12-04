@@ -1321,7 +1321,11 @@ critical level (`modules/defect_audibility.py`). With
 event repair leaves a click whose `audible` is false as it came
 (`event_repair.skipped_inaudible`); a click without the flag, and every
 other kind, is still repaired. cathar's repair ahead of APL
-(`cathar_repair_apl.events_of`) honours the key the same way. On
+(`cathar_repair_apl.events_of`) and cathar's own event-confined declick and
+decrackle (`cathar_spans.events_for`) honour the key the same way. A map
+whose only repairable events are such clicks still confines the repair
+stages, which then repair nothing: it never widens them to the whole file.
+On
 realistic-v2 the flag drops 312 false alarms for one true click (below);
 the ear decides the key.
 

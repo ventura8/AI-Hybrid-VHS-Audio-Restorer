@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from modules import cathar_repair_apl
+from modules import cathar_repair_apl, cathar_spans
 from modules import config as cfg
 from modules import event_repair
 
@@ -66,3 +66,61 @@ def test_cathar_repair_for_apl_skips_inaudible_clicks_on(monkeypatch):
     monkeypatch.setattr(cfg, "TWO_PASS_REPAIR_AUDIBLE_ONLY", True)
     events = [_click(10, audible=False), _click(100, audible=True), _click(200)]
     assert cathar_repair_apl.events_of(_map(events), ("click",)) == events[1:]
+
+
+def _crackle(start):
+    return {"type": "crackle", "start": start, "end": start + 50, "channel": 0, "severity": 5.0, "meta": {}}
+
+
+def _strategy(events):
+    return {"defect_map": _map(events)}
+
+
+def test_events_for_drops_inaudible_clicks_on(monkeypatch):
+    """On, cathar's event-confined declick and decrackle leave an inaudible click out (bug 1)."""
+    monkeypatch.setattr(cfg, "TWO_PASS_REPAIR_AUDIBLE_ONLY", True)
+    events = [_click(1000, False), _click(2000, True), _crackle(5000)]
+    with cathar_spans.active(_map(events)):
+        assert cathar_spans.events_for("declick") == events[1:]
+        assert cathar_spans.events_for("decrackle") == events[1:]
+
+
+def test_events_for_keeps_every_click_off(monkeypatch):
+    """Off, the stages see every click as before."""
+    monkeypatch.setattr(cfg, "TWO_PASS_REPAIR_AUDIBLE_ONLY", False)
+    events = [_click(1000, False), _click(2000, True), _crackle(5000)]
+    with cathar_spans.active(_map(events)):
+        assert cathar_spans.events_for("declick") == events
+        assert cathar_spans.mode("declick") == cathar_spans.EVENTS
+
+
+def test_all_inaudible_map_skips_not_widens(monkeypatch):
+    """On, a map of inaudible clicks only stays active and the click stages skip, never run whole-file (bug 2)."""
+    monkeypatch.setattr(cfg, "TWO_PASS_REPAIR_AUDIBLE_ONLY", True)
+    strategy = _strategy([_click(1000, False), _click(2000, False)])
+    defect_map = event_repair.active_map(strategy)
+    assert defect_map is not None
+    with cathar_spans.active(defect_map):
+        assert cathar_spans.mode("declick") == cathar_spans.SKIP
+        assert cathar_spans.mode("decrackle") == cathar_spans.SKIP
+    assert not event_repair.has_spans(strategy["defect_map"])
+
+
+def test_active_map_and_has_spans_unchanged_off(monkeypatch):
+    """Off, the same map is active and counts its spans as before."""
+    monkeypatch.setattr(cfg, "TWO_PASS_REPAIR_AUDIBLE_ONLY", False)
+    strategy = _strategy([_click(1000, False)])
+    assert event_repair.active_map(strategy) is not None
+    assert event_repair.has_spans(strategy["defect_map"])
+    with cathar_spans.active(event_repair.active_map(strategy)):
+        assert cathar_spans.mode("declick") == cathar_spans.EVENTS
+
+
+def test_active_map_none_without_repair_kinds(monkeypatch):
+    """A map with no event of a repair kind (or none at all) is still no map, either way the key is set."""
+    for flag in (False, True):
+        monkeypatch.setattr(cfg, "TWO_PASS_REPAIR_AUDIBLE_ONLY", flag)
+        buzz = {"type": "buzz", "start": 0, "end": 100, "channel": 0, "severity": 1.0, "meta": {}}
+        assert event_repair.active_map(_strategy([buzz])) is None
+        assert event_repair.active_map(_strategy([])) is None
+        assert event_repair.active_map(None) is None
