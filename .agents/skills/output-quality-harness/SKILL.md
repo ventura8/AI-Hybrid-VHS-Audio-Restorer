@@ -3364,6 +3364,17 @@ another rate, and run at `ear_listener` "user" (86.8 dB SPL; at the
 unmeasured 75 dB the app's judge read most hiss inaudible and tied every
 pair).
 
+Replaying an ear pick (v1.5.1): the `[Two-pass] Ear pick:` line keeps its old
+text and ends in `replay {json}`, per engine its `music` flag, its `trips`
+(full reading names), its `distance` and the `RANKING` readings it carries.
+`gate_text.parse_ear_pick(line)` returns `(choice, default, record)` (an empty
+record on a v1.5.0 line), and `judge.prefer` on Verdicts rebuilt from the
+record returns the logged choice (`tests/unit/test_ear_pick_replay.py`). The
+34 v1.5.0 picks with rule cathar and both engines passing cannot be replayed:
+their logs lack the music flags. The record is strict JSON: a non-finite
+number is `null` (read back as unread), and a value that cannot be written
+leaves `replay {}`, so the line never fails a group.
+
 The judge's memory (2026-12-03): `judge.judge` widens each side to float64
 and drops its float32 read before the next, hands the pair to
 `audio_io.aligned_pair(..., owned=True)`, which centres and gain-matches in
