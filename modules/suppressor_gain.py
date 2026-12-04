@@ -22,6 +22,14 @@ the AI ear confirms them:
   spread, PEAQ's forward spread, Terhardt's threshold in quiet) at ear v4's critical playback level
   (`ear.hiss_floor.L_CRIT_DB` on the reference's loud frames). The hiss is cut no further than its masked threshold:
   hiss nobody can hear is never removed, so the stage cannot buy silence with dead air or dulling.
+- `reference_suppress_soft_guard` (2026-12-04, off; `SoftGuard`): under the cepstral or OM-LSA upgrade, a cell where the
+  reference and its 3 x 3 neighbourhood stand SOFT_MARGIN_DB (6 dB) or more over the whole-file print (the ear's own
+  `ear.hiss_programme.soft_cells` test, on the suppressor's grid) takes max(upgraded gain, shipped gain); elsewhere the
+  upgraded gain stays. The 0/1 mask is smoothed 3 x 3 and blends the two, so the gate does not flicker at programme
+  edges. Screens 05 and 06 tripped only the strict soft-programme move guard: their extra cut sat in the soft cells
+  (D:/ai_restore_work/v151_v2_confirm/SUPPRESSOR_DULLING.md). The upgraded estimator's own state follows the upgraded
+  gain; a shadow of the shipped decision-directed estimator runs beside it. The mask reads one block of frames at a
+  time, its edges held (`mode="nearest"`).
 
 The constants are the papers' own, confirmed by the fact-check of 2026-12-02 (`D:/ai_restore_work/v2_research/
 VERIFIED.md`, item 5 and file 03: Breithaupt 2008 Table 1, Cohen 2001 Table 1), except where marked. The fact-check
@@ -35,13 +43,14 @@ import itertools
 from dataclasses import dataclass
 
 import numpy as np
+import scipy.ndimage
 import soundfile as sf
 
 from modules.ear import auditory, hiss_floor, hiss_programme
 
 from . import spectral_suppress
 from .blend_weights import FRAME, HOP
-from .config import SUPPRESS_CEPSTRAL_SMOOTHING, SUPPRESS_MASKING_FLOOR, SUPPRESS_OMLSA_GAIN
+from .config import REFERENCE_SUPPRESS_SOFT_GUARD, SUPPRESS_CEPSTRAL_SMOOTHING, SUPPRESS_MASKING_FLOOR, SUPPRESS_OMLSA_GAIN
 
 CEPSTRAL, OMLSA, MASKING = "cepstral_smoothing", "omlsa_gain", "masking_floor"
 UPGRADES = (CEPSTRAL, OMLSA, MASKING)
@@ -87,6 +96,11 @@ SPREAD_HISTORY = 2
 # each bin against its own median) read 11.7 dB^2 with the floor alone and 11.8 with all three upgrades, against 9.8 and
 # 5.4 with the margin (the shipped estimator 11.7).
 MASKER_SIGMAS = 3.0
+# The soft guard: the upgrades it covers, its settings entry, and the ear's soft-cell test (`ear.hiss_programme`).
+SOFT_GUARDED = (CEPSTRAL, OMLSA)
+SOFT_GUARD = "soft_guard"
+SOFT_CONTEXT = hiss_programme.SOFT_CONTEXT
+SOFT_MARGIN = 10.0 ** (hiss_programme.SOFT_MARGIN_DB / 10.0)
 
 
 def upgrades():
@@ -96,18 +110,27 @@ def upgrades():
 
 
 def with_upgrades(settings):
-    """`settings` with each upgrade switched on as a 1.0 entry, so the output's name carries it; as they are with none."""
-    return {**settings, **{name: 1.0 for name in upgrades()}}
+    """`settings` with each upgrade switched on as a 1.0 entry, so the output's name carries it; as they are with none.
+    The soft guard enters only where it acts: switched on with the cepstral or the OM-LSA upgrade."""
+    chosen = upgrades()
+    guard = {SOFT_GUARD: 1.0} if REFERENCE_SUPPRESS_SOFT_GUARD and set(chosen) & set(SOFT_GUARDED) else {}
+    return {**settings, **{name: 1.0 for name in chosen}, **guard}
+
+
+def _guard_keywords(settings):
+    """The suppressor's soft-guard keyword, popped from `settings`: none when the guard is off."""
+    return {"soft_guard": True} if settings.pop(SOFT_GUARD, 0.0) else {}
 
 
 def suppress_by_reference_or_none(reference_wav, restored_wav, target_wav, **settings):
     """`spectral_suppress.suppress_by_reference_or_none`, its estimator upgraded by the entries `with_upgrades` added."""
     chosen = frozenset(name for name in UPGRADES if settings.pop(name, 0.0))
+    guard = _guard_keywords(settings)
     reference_wav = spectral_suppress.matched_reference_or_none(reference_wav, restored_wav, target_wav)
     if reference_wav is None:
         return None
     if chosen:
-        settings["suppressor_class"] = functools.partial(UpgradedSuppressor, upgrades=chosen, reference_wav=reference_wav)
+        settings["suppressor_class"] = functools.partial(UpgradedSuppressor, upgrades=chosen, reference_wav=reference_wav, **guard)
     return spectral_suppress.suppress_by_reference_or_none(reference_wav, restored_wav, target_wav, **settings)
 
 
@@ -298,10 +321,47 @@ class MaskingFloor:
         return np.minimum(out, 1.0)
 
 
+def soft_weights(power, noise):
+    """Per frame and bin of a block of reference powers `(frames, bins)`, the soft guard's weight in [0, 1]: the cells
+    standing SOFT_MARGIN over `noise` with their 3 x 3 neighbourhood mean too, the mask smoothed 3 x 3."""
+    low = noise[np.newaxis, :] * SOFT_MARGIN
+    near = scipy.ndimage.uniform_filter(power, size=SOFT_CONTEXT, mode="nearest")
+    mask = ((power >= low) & (near >= low)).astype(np.float64)
+    return np.clip(scipy.ndimage.uniform_filter(mask, size=SOFT_CONTEXT, mode="nearest"), 0.0, 1.0)
+
+
+class SoftGuard:
+    """The shipped estimator's gain kept in the soft programme's cells: a shadow of the decision-directed LSA beside the
+    upgraded estimator, and per cell max(upgraded, shipped) blended in by `soft_weights`."""
+
+    def __init__(self, noise):
+        self.noise = noise
+        self.gain = np.ones_like(noise)
+        self.gamma = np.ones_like(noise)
+        self.weights = iter(())
+
+    def read_block(self, reference):
+        """The weights of a block of reference frames `(frames, channels, bins)`."""
+        self.weights = iter(soft_weights(np.mean(np.abs(reference) ** 2, axis=1), self.noise))
+
+    def shipped(self, gamma, alpha, floor):
+        """The shipped estimator's gain for the frame, advancing its own state."""
+        estimate = alpha * self.gain**2 * self.gamma + (1.0 - alpha) * np.maximum(gamma - 1.0, 0.0)
+        xi = np.maximum(estimate, spectral_suppress.XI_MIN)
+        self.gain = np.clip(spectral_suppress.lsa_gain(gamma, xi), floor, 1.0)
+        self.gamma = gamma
+        return self.gain
+
+    def guard(self, upgraded, gamma, alpha, floor):
+        """The upgraded gain raised toward the shipped one where the frame's weight says soft programme."""
+        weight = next(self.weights)
+        return upgraded + weight * np.maximum(self.shipped(gamma, alpha, floor) - upgraded, 0.0)
+
+
 class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
     """The reference suppressor with the upgrades in `upgrades` (module docstring); the rest is the shipped estimator."""
 
-    def __init__(self, noise, noise_bias, gain_floor_db, dd_alpha, release=(0.0, None), *, upgrades, reference_wav):
+    def __init__(self, noise, noise_bias, gain_floor_db, dd_alpha, release=(0.0, None), *, upgrades, reference_wav, soft_guard=False):
         super().__init__(noise, noise_bias, gain_floor_db, dd_alpha, release)
         rate = sf.info(str(reference_wav)).samplerate
         self.cepstrum = CepstralSmoother(rate) if CEPSTRAL in upgrades else None
@@ -311,11 +371,14 @@ class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
         # a constant gain floor max(G_min, max(0, F)) is max(G_min, F), the floor as before, bit for bit.
         self.masking = MaskingFloor(noise, rate, spl_offset_db(reference_wav), 0.0) if MASKING in upgrades else None
         self.floors = itertools.repeat(0.0)
+        self.soft = SoftGuard(noise) if soft_guard else None
 
     def apply_pair(self, reference, restored):
         """The shipped pass, with the masking floor of each reference frame read for the block first."""
         if self.masking is not None:
             self.floors = iter(self.masking.rows(np.mean(np.abs(reference) ** 2, axis=1)))
+        if self.soft is not None:
+            self.soft.read_block(reference)
         return super().apply_pair(reference, restored)
 
     def _prior(self, power, noise, gamma):
@@ -342,4 +405,11 @@ class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
         xi = self._prior(power, noise, gamma)
         self.gain = np.clip(self._rule(gamma, xi), np.maximum(next(self.floors), self.floor), 1.0)
         self.gamma = gamma
-        return self.gain
+        return self._guarded(gamma)
+
+    def _guarded(self, gamma):
+        """The frame's gain as applied: the upgraded gain, raised in the soft cells by the soft guard when it is on. The
+        estimator's own state keeps the upgraded gain."""
+        if self.soft is None:
+            return self.gain
+        return self.soft.guard(self.gain, gamma, self.alpha, self.floor)

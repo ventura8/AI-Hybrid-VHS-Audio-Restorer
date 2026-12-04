@@ -889,6 +889,15 @@ audio alignment, or FFmpeg multiplexing.
   read a proxy of 6.9 where the rescaled ones read 4.6. Numbers and the
   musical-noise proxy: `docs/configuration.md`, "The suppressor's gain
   upgrades".
+- **Soft guard on the upgrades (2026-12-04)**: `reference_suppress_soft_guard`
+  (off; `suppressor_gain.SoftGuard`, `soft_weights`). Screens 05 and 06
+  tripped only `dsp.hiss_prog_kept_soft_db`'s 0.05 dB `max_move`: their
+  extra cut sat in the soft cells (05 broadband in 6-12 dB SNR cells, 06 at
+  9-14 kHz through G_min; D:/ai_restore_work/v151_v2_confirm/
+  SUPPRESSOR_DULLING.md). The guard keeps max(upgraded, shipped) gain where
+  the reference cell and its 3 x 3 mean stand 6 dB over the print, the mask
+  smoothed 3 x 3. It enters the settings (and the output's name) only with
+  the cepstral or OM-LSA key on, so every other output keeps its bytes.
 - **Reference suppressor's programme release (2026-10-20)**:
   `apl_reference_release_db` / `cathar_reference_release_db` (0, off;
   `ReferenceSuppressor._released`, `RELEASE_SPAN_DB` 6). Of the IA trips

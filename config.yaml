@@ -1029,6 +1029,14 @@ cathar_dereverb_strength: 2.0
 #     set 04): material trips on 7 of 18 Tata clips (pause hiss tail up to
 #     +4.04 dB on six, hiss under Vaccin's programme +0.97), hiss worse on 7
 #     and better on 3, 3 of 87 groups won: off.
+#   - reference_suppress_soft_guard (2026-12-04, off): under
+#     suppress_cepstral_smoothing or suppress_omlsa_gain, a cell where the
+#     reference and its 3 x 3 neighbourhood stand 6 dB or more over the print
+#     (the ear's soft_cells test on the suppressor's grid) takes
+#     max(upgraded gain, shipped gain), the mask smoothed 3 x 3; elsewhere the
+#     upgraded gain. Screens 05 and 06 tripped only the strict soft-programme
+#     move guard (0.3-2.5 dB under the incumbent in soft cells). Off, or with
+#     both upgrades off, every output keeps its bytes. Not yet screened.
 #
 # cathar_suppress_noise_bias / cathar_suppress_gain_floor_db (cathar only):
 #   - cathar's reference suppressor strength (2026-10-26): the MMSE-LSA noise
@@ -1159,6 +1167,7 @@ cathar_reference_suppress: true
 suppress_cepstral_smoothing: false
 suppress_omlsa_gain: false
 suppress_masking_floor: false
+reference_suppress_soft_guard: false
 apl_reference_release_db: 0.0
 cathar_reference_release_db: 6.0
 cathar_suppress_noise_bias: 1.5

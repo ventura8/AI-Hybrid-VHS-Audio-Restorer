@@ -1471,6 +1471,7 @@ renders"). The ear's confirmation campaign
 | `suppress_cepstral_smoothing` | tripped (0 material, 13 strict): off |
 | `suppress_omlsa_gain` | tripped (0 material, 13 strict): off |
 | `suppress_masking_floor` | tripped (7 material, 18 strict): off |
+| `reference_suppress_soft_guard` | PENDING |
 | `two_pass_tracked_print` | tripped (6 material, 28 strict): off |
 | `two_pass_control_curves` | deferred: the table is all-zero |
 | `two_pass_region_select` | PENDING |
@@ -2909,6 +2910,19 @@ output keeps its samples and its name). They reach both engines' suppressor:
   hiss's draws. The fact-check corrected the floor's attribution: Virag 1999
   adapts a subtraction factor and floor from the threshold, Tsoukalas 1997
   uses another gain; this form is closer to Gustafsson, Jax and Vary 1998.
+- `reference_suppress_soft_guard` (2026-12-04, off): the soft-aware upgrade
+  for screens 05 and 06, which tripped only the strict soft-programme move
+  guard. Under `suppress_cepstral_smoothing` or `suppress_omlsa_gain`, a
+  cell where the reference and its 3 x 3 neighbourhood mean stand 6 dB or
+  more over the whole-file print (the ear's `soft_cells` test on the
+  suppressor's grid) takes max(upgraded, shipped) gain; elsewhere the
+  upgraded gain stays. The 0/1 mask is smoothed 3 x 3 and blends the two,
+  so the gate does not flicker at programme edges (the pump risk). A shadow
+  of the shipped estimator runs beside the upgraded one, whose own state
+  keeps the upgraded gain; the mask reads one block at a time, its edges
+  held. Off, or with neither upgrade on (the masking floor alone included),
+  every output keeps its bytes and its name
+  (`tests/unit/test_suppressor_soft_guard.py`). Not screened yet.
 
 On voiced bursts in white hiss (`tests/unit/test_suppressor_gain.py`) the
 musical-noise proxy of the noise-only frames (the variance of their isolated
