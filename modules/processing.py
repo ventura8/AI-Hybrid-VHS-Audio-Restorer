@@ -349,6 +349,11 @@ def _separator_params(output_dir, normalization_threshold=_denoise_chunking.WHOL
         "vr_params": {"batch_size": GPU_BATCH_SIZE, "window_size": 320},
         "mdxc_params": {"batch_size": GPU_BATCH_SIZE},
         "mdx_params": {"batch_size": GPU_BATCH_SIZE},
+        # Pinned to audio-separator's own defaults (all off) so that an upgrade
+        # that flips one cannot silently change inference precision or output.
+        "use_autocast": False,
+        "use_native_fp16": False,
+        "use_torch_compile": False,
     }
 
 
