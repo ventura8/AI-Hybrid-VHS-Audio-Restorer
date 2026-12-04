@@ -36,6 +36,7 @@ from .cathar_pause_windows import (
     _stitch_windows,
     _window_levels,
 )
+from .cathar_wav import cathar_files
 from .config import (
     CATHAR_ALPHA,
     CATHAR_ALPHA_HIGH,
@@ -145,8 +146,9 @@ def _is_cathar_cached(cmd_args, input_wav, output_wav, cache_path):
 
 def _run_whole_file(cmd_args, input_wav, tmp_wav, task_desc, total_duration):
     """One cathar process on the whole file."""
-    cmd = [CATHAR_BIN] + list(cmd_args) + [str(input_wav), "-o", str(tmp_wav), "--no-banner"]
-    run_command_with_progress(cmd, description=task_desc, total_duration=total_duration)
+    with cathar_files(input_wav, tmp_wav) as readable:
+        cmd = [CATHAR_BIN] + list(cmd_args) + [str(readable), "-o", str(tmp_wav), "--no-banner"]
+        run_command_with_progress(cmd, description=task_desc, total_duration=total_duration)
 
 
 def _run_per_channel(cmd_args, input_wav, tmp_wav, _task_desc, total_duration, chunk_s=0.0, threshold=1.0):
@@ -535,8 +537,9 @@ def _extract_stitched_noiseprint(input_wav, slice_wav, duration_s, mute_guard=Fa
 
 
 def _execute_noiseprint(slice_wav, output_json):
-    cmd_np = [CATHAR_BIN, "noiseprint", str(slice_wav), "-o", str(output_json), "--no-banner"]
-    run_command_with_progress(cmd_np, description="Cathar Learn Noiseprint")
+    with cathar_files(slice_wav) as readable:
+        cmd_np = [CATHAR_BIN, "noiseprint", str(readable), "-o", str(output_json), "--no-banner"]
+        run_command_with_progress(cmd_np, description="Cathar Learn Noiseprint")
     return output_json if output_json.exists() else None
 
 

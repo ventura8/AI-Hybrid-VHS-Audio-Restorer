@@ -61,6 +61,7 @@ from .spectral_denoise import (
 )
 from .stage_names import stage_output
 from .utils import log_msg
+from .wav_rf64 import sf_format
 
 # Analysis grid: a 4096-sample Hann window every 1024 samples gives a 43 Hz frame rate,
 # whose baseband Nyquist of 21.5 Hz is the window's main-lobe half-width, so what folds
@@ -407,7 +408,9 @@ def subtract(source_wav, target_wav, envelope, freqs_hz, hop=ANALYSIS_HOP, windo
     with (
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(source_wav)) as handle,
-        sf.SoundFile(str(partial), "w", samplerate=handle.samplerate, channels=handle.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", handle.samplerate, handle.channels, "FLOAT", format=sf_format(handle.frames, handle.channels)
+        ) as out,
     ):
         start = 0
         for block in handle.blocks(blocksize=BLOCK_SAMPLES, dtype="float32", always_2d=True):

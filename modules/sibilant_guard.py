@@ -39,6 +39,7 @@ from .impulse_repair import _spans
 from .memory_guard import reraise_unrecoverable
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
+from .wav_rf64 import sf_format
 
 HOP = 256
 LEVEL_FLOOR = 1e-12
@@ -189,7 +190,7 @@ def guard_file(reference_wav, restored_wav, target_wav, events, mix, guard_hz):
         pad = int(PAD_S * rate)
         with (
             atomic_target(target_wav) as partial,
-            sf.SoundFile(str(partial), "w", samplerate=rate, channels=channels, subtype="FLOAT") as out,
+            sf.SoundFile(str(partial), "w", samplerate=rate, channels=channels, subtype="FLOAT", format=sf_format(length, channels)) as out,
         ):
             for start in range(0, length, BLOCK_SAMPLES):
                 stop = min(start + BLOCK_SAMPLES, length)

@@ -64,6 +64,7 @@ from .config import (
 from .filters import _read_audio_for_analysis
 from .memory_guard import reraise_unrecoverable
 from .utils import log_msg
+from .wav_rf64 import sf_format
 
 # Inter-channel skew worth correcting. Below this the correction moves the image by less
 # than the detector's own resolution.
@@ -367,7 +368,9 @@ def splice_files(base_wav, repaired_wav, ranges, target):
         if (base.samplerate, base.channels) != (repaired.samplerate, repaired.channels):
             raise ValueError(f"splice: {repaired_wav} is not at {base_wav}'s rate and channel count")
         windows = _splice_windows(ranges, base.samplerate, min(base.frames, repaired.frames))
-        with sf.SoundFile(str(target), "w", base.samplerate, base.channels, "FLOAT", format="WAV") as writer:
+        with sf.SoundFile(
+            str(target), "w", base.samplerate, base.channels, "FLOAT", format=sf_format(base.frames, base.channels)
+        ) as writer:
             for first in range(0, base.frames, wav_blocks.BLOCK):
                 block = wav_blocks.read_rows(base, first, min(base.frames, first + wav_blocks.BLOCK))
                 writer.write(_spliced_block(block, first, repaired, windows))

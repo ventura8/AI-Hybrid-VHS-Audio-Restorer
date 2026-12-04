@@ -21,6 +21,7 @@ from modules.hygiene import atomic_target
 # The router's readings, shared with the app (re-exported for the tests and the calibration).
 from modules.tonal_persistence import syllabic_modulation, tonal_persistence  # noqa: F401
 from modules.utils import FFMPEG_BIN
+from modules.wav_rf64 import RF64_AUTO_ARGS, sf_format
 
 NATIVE_RATE = 44100
 SPEECH_RATE = 16000
@@ -137,6 +138,7 @@ def extract_wav(source, cache_dir):
             *gap_fill,
             "-acodec",
             "pcm_f32le",
+            *RF64_AUTO_ARGS,
             "-ar",
             str(NATIVE_RATE),
             "-f",
@@ -186,7 +188,7 @@ def dc_free_copy(path, cache_dir):
     target = cache_dir / f"{file_key(path)}_dcfree.wav"
     if not target.exists():
         audio, rate = load_audio(path)
-        sf.write(str(target), audio, rate, subtype="FLOAT")
+        sf.write(str(target), audio, rate, subtype="FLOAT", format=sf_format(*audio.shape))
     return target
 
 

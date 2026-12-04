@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Set
 
-from modules import batch_parent, log_context, oom_report, process_owner, process_start, process_watchdog, run_status
+from modules import batch_parent, log_context, oom_report, process_owner, process_start, process_watchdog, run_status, wav_rf64
 
 try:
     import soundfile as sf
@@ -945,7 +945,9 @@ def _save_audio_atomic(file_path, data, sample_rate, subtype="FLOAT"):
         return False
 
     try:
-        sf.write(str(temp_path), data, sample_rate, subtype=subtype)
+        frames, channels = (tuple(getattr(data, "shape", (len(data),))) + (1,))[:2]
+        extra = {"format": wav_rf64.sf_format(frames, channels, subtype or "FLOAT")} if path.suffix.lower() == ".wav" else {}
+        sf.write(str(temp_path), data, sample_rate, subtype=subtype, **extra)
         return _replace_with_valid_audio(temp_path, path)
 
     except Exception as e:

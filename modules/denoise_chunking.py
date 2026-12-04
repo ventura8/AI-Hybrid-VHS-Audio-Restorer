@@ -72,6 +72,7 @@ from . import tape_context
 from .config import NEURAL_CHUNK_SECONDS
 from .hygiene import atomic_target
 from .utils import is_valid_audio, log_msg
+from .wav_rf64 import sf_format
 
 # Long enough that a chunk's edge, where the model has no context, is faded to nothing before
 # it matters; the model's own window is a few hundred milliseconds.
@@ -424,7 +425,9 @@ def _scaled_copy(source_wav, target, gain):
     with (
         sf.SoundFile(str(source_wav)) as source,
         atomic_target(target) as partial,
-        sf.SoundFile(str(partial), "w", samplerate=source.samplerate, channels=source.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", source.samplerate, source.channels, "FLOAT", format=sf_format(source.frames, source.channels)
+        ) as out,
     ):
         for block in source.blocks(blocksize=BLOCK_FRAMES, dtype="float32", always_2d=True):
             out.write(block * gain)
@@ -540,7 +543,9 @@ def _write_joined(outputs, ranges, margins, gains, partial):
     peaks, carry = [], None
     with (
         sf.SoundFile(str(outputs[0])) as first,
-        sf.SoundFile(str(partial), "w", samplerate=first.samplerate, channels=first.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", first.samplerate, first.channels, "FLOAT", format=sf_format(ranges[-1][1] - ranges[0][0], first.channels)
+        ) as out,
     ):
         for index, path in enumerate(outputs):
             with sf.SoundFile(str(path)) as handle:
@@ -559,7 +564,9 @@ def _rescale(path, factor):
     with (
         atomic_target(path) as partial,
         sf.SoundFile(str(path)) as source,
-        sf.SoundFile(str(partial), "w", samplerate=source.samplerate, channels=source.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", source.samplerate, source.channels, "FLOAT", format=sf_format(source.frames, source.channels)
+        ) as out,
     ):
         for block in source.blocks(blocksize=BLOCK_FRAMES, dtype="float32", always_2d=True):
             out.write(block * factor)

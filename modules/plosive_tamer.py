@@ -39,6 +39,7 @@ from .memory_guard import reraise_unrecoverable
 from .spectral_denoise import estimate_tonality
 from .stage_names import stage_output
 from .utils import log_msg
+from .wav_rf64 import sf_format
 
 HOP = 256
 LEVEL_FLOOR = 1e-12
@@ -215,7 +216,9 @@ def tame_file(source_wav, target_wav, events, low_db, baseline):
     with (
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(source_wav)) as source,
-        sf.SoundFile(str(partial), "w", samplerate=source.samplerate, channels=source.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", source.samplerate, source.channels, "FLOAT", format=sf_format(source.frames, source.channels)
+        ) as out,
     ):
         rate, length = source.samplerate, source.frames
         gain = gain_curve(events, low_db, baseline, length, rate)

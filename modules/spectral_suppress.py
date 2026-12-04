@@ -34,6 +34,7 @@ from .blend_weights import FRAME, HOP, _frame_count, _read_frames
 from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
 from .utils import log_msg
+from .wav_rf64 import sf_format
 
 BLOCK_FRAMES = 256
 # The a priori ratio's floor, in power. The textbook -15 dB leaves a noise-only bin at about
@@ -410,7 +411,9 @@ def suppress_file(source_wav, target_wav, noise_bias, gain_floor_db, dd_alpha, p
     with (
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(source_wav)) as source,
-        sf.SoundFile(str(partial), "w", samplerate=source.samplerate, channels=source.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", source.samplerate, source.channels, "FLOAT", format=sf_format(source.frames, source.channels)
+        ) as out,
     ):
         length, suppressor = source.frames, Suppressor(noise, noise_bias, gain_floor_db, dd_alpha)
         _stream(out, length, source.channels, lambda first, last: suppressor.apply(_spectra(_read_frames(source, first, last, length))))
@@ -470,7 +473,7 @@ def reference_at_rate(reference_wav, restored_wav, target_wav):
     target = Path(target_wav)
     resampled_wav = target.with_name(f"{target.stem}.reference_{rate}.wav")
     with atomic_target(resampled_wav) as partial:
-        sf.write(str(partial), resampled, int(rate), subtype="FLOAT", format="WAV")
+        sf.write(str(partial), resampled, int(rate), subtype="FLOAT", format=sf_format(*resampled.shape))
     return resampled_wav
 
 
@@ -503,7 +506,9 @@ def suppress_by_reference(
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(reference_wav)) as reference,
         sf.SoundFile(str(restored_wav)) as restored,
-        sf.SoundFile(str(partial), "w", samplerate=restored.samplerate, channels=restored.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", restored.samplerate, restored.channels, "FLOAT", format=sf_format(restored.frames, restored.channels)
+        ) as out,
     ):
         suppressor = build(noise, (noise_bias, gain_floor_db, dd_alpha), release, suppressor_class)
 

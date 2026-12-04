@@ -30,6 +30,7 @@ from .hygiene import atomic_target
 from .spectral_suppress import _spectra, _stream
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
+from .wav_rf64 import sf_format
 
 # The estimator's own settings (apl_suppress_* defaults; reference_suppress.CATHAR_SETTINGS).
 NOISE_BIAS = 1.0
@@ -68,7 +69,9 @@ def write_hiss_shelved(source_wav, target_wav, noise, floor):
     with (
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(source_wav)) as source,
-        sf.SoundFile(str(partial), "w", samplerate=source.samplerate, channels=source.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", source.samplerate, source.channels, "FLOAT", format=sf_format(source.frames, source.channels)
+        ) as out,
     ):
         shelf = HissShelf(noise, floor)
 

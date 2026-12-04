@@ -1873,6 +1873,15 @@ captures; the candidates enter only where the ear confirms them per region.
   138-184 GB) are linear extrapolations, not measurements. Chunked declip on
   256-aligned chunks, the cuts at which cathar 0.8.0 gives the same samples
   (`modules/cathar_spans.py`), is pending.
+- WAV intermediates past 4 GiB (3.38 h stereo float at 44.1 kHz, 3.11 h at
+  48 kHz): soundfile reads a plain WAV's wrapped or 0xFFFFFFFF sizes as
+  536,870,911 frames at most. A new ffmpeg WAV writer passes
+  `wav_rf64.RF64_AUTO_ARGS`; a new soundfile writer of a whole tape passes
+  `format=wav_rf64.sf_format(frames, channels)`; a new cathar call goes
+  through `cathar_wav.cathar_files(input, output)` (cathar refuses RF64 and
+  wraps its own sizes). `tests/unit/test_wav_rf64.py` holds the rules;
+  the 3.6 h proof is in `docs/configuration.md`, "WAV intermediates past
+  4 GiB".
 - The plosive tamer, sibilant guard and pause floor build their per-sample
   gain curves a block at a time (`modules/blocked_curve.py`,
   `BlockedCurve`, sliced like an array): bit-identical to the whole-array
