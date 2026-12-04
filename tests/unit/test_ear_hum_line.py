@@ -1,0 +1,99 @@
+"""The ear's audible-hum reading (`modules/ear/hum_line.py`): a steady mains line over ISO 226 at the critical level."""
+
+import numpy as np
+import pytest
+
+from modules.ear import hiss_floor, hum_line
+from scripts.restoration_quality import gates as g
+from scripts.restoration_quality import scorecard
+
+RATE = 8000
+
+
+def _programme(seconds, line_hz=None, line_db=-30.0, seed=0):
+    """Bursts of loud noise (the loud frames) over a quiet bed, with an optional steady line `line_db` dBFS peak."""
+    rng = np.random.default_rng(seed)
+    count = seconds * RATE
+    t = np.arange(count) / RATE
+    gate = (np.floor(t / 2.0) % 2 == 0).astype(float)
+    signal = 0.3 * rng.standard_normal(count) * gate + 1e-4 * rng.standard_normal(count)
+    if line_hz:
+        signal = signal + 10.0 ** (line_db / 20.0) * np.sin(2 * np.pi * line_hz * t)
+    return signal
+
+
+def test_iso226_reads_the_table_and_interpolates_on_log_frequency():
+    """ISO 226 at a table point, between two, and clamped above 250 Hz."""
+    assert hum_line.iso226_threshold_db(50.0) == pytest.approx(44.0)
+    assert 22.1 < hum_line.iso226_threshold_db(110.0) < 26.5
+    assert hum_line.iso226_threshold_db(1000.0) == pytest.approx(11.4)
+
+
+def test_a_loud_steady_line_is_audible_and_measured_off_grid():
+    """A steady 50.6 Hz line clears ISO 226 and is read at its measured frequency."""
+    lines = hum_line.side_lines(_programme(40, 50.6, -30.0), RATE)
+    margin, line_hz = hum_line.side_margin(lines)
+    assert margin > 5.0
+    assert line_hz == pytest.approx(50.6, abs=0.5)
+
+
+def test_a_quiet_line_or_none_reads_under_the_threshold():
+    """A line far under ISO 226, or no line at all, reads a negative margin."""
+    quiet, _ = hum_line.side_margin(hum_line.side_lines(_programme(40, 50.0, -95.0), RATE))
+    clean, _ = hum_line.side_margin(hum_line.side_lines(_programme(40), RATE))
+    assert quiet < 0.0
+    assert clean < 0.0
+
+
+def test_silent_or_short_sides_read_nothing():
+    """Digital silence and a side shorter than one stretch read no line."""
+    assert not hum_line.side_lines(np.zeros(RATE * 10), RATE)
+    assert not hum_line.side_lines(_programme(1), RATE)
+    assert hum_line.side_margin({}) == (None, None)
+
+
+def test_the_entries_pair_source_and_output_one_sided():
+    """The file entries carry both sides, the delta and the one-sided excess."""
+    entries = hum_line.hum_entries(_programme(30, 60.0, -30.0), _programme(30, seed=1), RATE)
+    margin = entries["dsp.hum_line_margin_db"]
+    assert margin["source"] > 0.0 > margin["output"]
+    assert margin["delta"] == pytest.approx(margin["output"] - margin["source"])
+    excess = entries["dsp.hum_line_excess_db"]
+    assert excess["output"] == 0.0 and excess["source"] == pytest.approx(margin["source"])
+    assert entries["meta.hum_line_hz"]["source"] == pytest.approx(60.0, abs=0.5)
+
+
+def test_a_silent_side_leaves_the_delta_empty():
+    """A side with no reading leaves its value and the delta None."""
+    entries = hum_line.hum_entries(_programme(30, 50.0, -30.0), np.zeros(RATE * 30), RATE)
+    assert entries["dsp.hum_line_margin_db"]["output"] is None
+    assert entries["dsp.hum_line_margin_db"]["delta"] is None
+
+
+def test_the_level_follows_the_critical_playback_level(monkeypatch):
+    """Raising the critical level raises every margin by as much."""
+    signal = _programme(30, 50.0, -30.0)
+    base, _ = hum_line.side_margin(hum_line.side_lines(signal, RATE))
+    monkeypatch.setattr(hiss_floor, "L_CRIT_DB", hiss_floor.L_CRIT_DB + 10.0)
+    raised, _ = hum_line.side_margin(hum_line.side_lines(signal, RATE))
+    assert raised - base == pytest.approx(10.0, abs=0.01)
+
+
+def test_the_flag_is_reported_only_and_in_no_grid():
+    """`listener.hum` is soft, the reading is registered, and no v4 grid reads it."""
+    gate = g.GATES["listener.hum"]
+    assert (gate.metric, gate.op, gate.threshold, gate.severity) == ("dsp.hum_line_margin_db", "<=", 0.0, g.SOFT)
+    assert "dsp.hum_line_excess_db" in scorecard.METRICS
+    for grid in ("tata_v4.yaml", "music_v4.yaml"):
+        text = (hum_line.__file__.rsplit("modules", 1)[0] + "scripts/tune_grids/" + grid).replace("\\", "/")
+        with open(text, encoding="utf-8") as handle:
+            assert "hum_line" not in handle.read()
+
+
+def test_harmonics_follow_the_measured_fundamental_and_skip_partials_off_it():
+    """A line only at 2 * 50.5 Hz sets f0' from h2; a steady 236 Hz partial off 4 * f0' reads no h4 line."""
+    signal = _programme(40, 101.0, -30.0) + 10.0 ** (-30.0 / 20.0) * np.sin(2 * np.pi * 236.0 * np.arange(40 * RATE) / RATE)
+    lines = hum_line.side_lines(signal, RATE)
+    assert lines[100.0][1] == pytest.approx(101.0, abs=0.5)
+    assert lines[100.0][0] > 0.0
+    assert lines[200.0][0] < 0.0 and lines[240.0][0] < 0.0

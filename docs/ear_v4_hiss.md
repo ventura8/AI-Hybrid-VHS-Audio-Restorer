@@ -29,7 +29,25 @@ whose source holds partials held across the run: a choir's soft singing.
 The dulling guard of 2026-10-21 (second section) stopped reading a coded
 source's hiss as loud programme. The critical level of a calibrated listener
 (2026-10-25, first section) reads the hiss at the volume the listener's blind
-blocks actually play at.
+blocks actually play at. The audible-hum reading of 2026-12-04 (first
+section) reads mains lines, which no hiss reading sees; it waits for the
+ear's confirmation.
+
+## Audible Mains Hum (2026-12-04, Pending)
+
+`modules/ear/hum_line.py` adds `dsp.hum_line_margin_db`, its one-sided
+`dsp.hum_line_excess_db` and the soft flag `listener.hum` (0 dB). Each side
+plays its loud frames at the critical level (`hiss_floor.L_CRIT_DB`). Per
+mains family (50 and 60 Hz) its fundamental f0' is measured within +-5 %
+of h1 (else h2), and harmonics 1-4 are read at k * f0';
+the reading is the median over the quietest 30 % of 2 s stretches of the
+line's level over ISO 226:2003 at its own frequency; a stretch whose line
+does not stand 3 dB over its ring reads the floor, so the line must be
+steady across the quiet stretches. The file keeps its most audible line.
+The hiss readings cannot see hum by design (w(f), 1 kHz summaries, tonal
+bins dropped), and the NMR's bands leave the 50 Hz bin out. No grid
+(`tata_v4.yaml`, `music_v4.yaml`), guard or loop reads it until the ear's
+confirmation places it.
 
 ## The Critical Level of a Calibrated Listener (2026-10-25)
 

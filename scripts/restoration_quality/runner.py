@@ -141,6 +141,7 @@ from modules.ear import (
     hiss_pause,
     hiss_programme,
     hiss_stationary,
+    hum_line,
     pair_alignment,
     pause_metrics,
     pause_partials,
@@ -619,6 +620,7 @@ def _dsp_family(pair, card, _registry):
     card.file.update(file_metrics.file_entries(pair.raw_source, pair.raw_output, pair.rate))
     card.file.update(dropout_entry(pair))
     card.file.update(timebase_entry(pair))
+    card.file.update(hum_line.hum_entries(pair.raw_source, pair.raw_output, pair.rate))
     card.file.update(profile_entries(profile))
     card.file.update(anchor_entries(anchor))
     card.meta.update({"source_profile": profile, "pause_vad": pause_metrics.resolved_vad_name(), "hiss_anchor": anchor_meta(anchor)})
