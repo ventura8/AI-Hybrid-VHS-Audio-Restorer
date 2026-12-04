@@ -130,4 +130,3 @@ def test_pump_events_pass_the_file_length(monkeypatch):
     monkeypatch.setattr(defect_pump, "_releases", lambda levels, hop, offset: [900])
     events = defect_pump.pump_events(np.zeros(10), RATE, 0, (0, 1000), total=950)
     assert [event["end"] for event in events] == [950]
-
