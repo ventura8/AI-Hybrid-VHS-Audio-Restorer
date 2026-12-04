@@ -564,16 +564,22 @@ incumbent alone: no single check moved `hiss_pump_db` past 0.38 dB or
 `hiss_prog_kept_soft_db` past 0.04, but the twelve kept groups together
 read the pump -6.70 to -0.22 and the soft programme -6.70 to -6.91 on the
 shipped tape. (Both read -6.70 by coincidence: -6.7015 over 9 pause frames
-and -6.6978 over 207 frames.) On, the gate keeps the incumbent for each
-provisional group for now and holds it. Once every group (the short ones
-included) is gated, the held groups are read best distance first, ties by
-group number, so the order and the output are deterministic. Each is
-stitched into the running result, the incumbent plus every group the gate
-or this pass has accepted on the tape, and read against the original whole
-incumbent. It is refused when any `MOVE_GUARDS` reading there moves worse
-than its max_move, bound or not, or is lost (the strict screen's rule). The
-cost stays one whole-file read per provisional group. Off, nothing is held
-and every output keeps its bytes.
+and -6.6978 over 207 frames.) On, the gate keeps the incumbent for now on
+every long group and holds its pick: the gate's own win, or else its
+provisional render. Holding the plain wins too bounds the whole tape's
+move, since an unexamined win could alone push a guard past max_move. Once
+every group is gated, the held picks are read best distance first, an
+unread (NaN) distance last, ties by group number, so the order and the
+output are deterministic. Each is stitched into the running result and read
+against the original whole incumbent. The running result is the incumbent,
+the cluster gate's short-group wins (kept as they are: they are judged on a
+joined cluster span, not one group's own verdict, and stay outside the
+order), and every held pick already accepted. A pick is refused when any
+`MOVE_GUARDS` reading there moves worse than its max_move, bound or not, or
+is lost (the strict screen's rule). The cost is one whole-file read per held
+pick. Each `cumulative_<name>.wav` is deleted once judged, even on an
+error: one is about 4.4 GB on a 3.5 h stereo tape. Off, nothing is held and
+every output keeps its bytes.
 
 **Stage timing and the ear's memos** (2026-12-03, logging and caching only:
 every output and every verdict keeps its bytes). Each two-pass step logs
