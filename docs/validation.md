@@ -214,7 +214,8 @@ finished hum-plus-hiss fixture the line reads within 3 dB of its drawn margin
 on the tape (`hum_lines`, each with `family`, `f0`, `margin_db`,
 `margin_h2_db`, `level`, `level_h2`, `standard`), `hum_present` (false where
 the drawn clip held no line: the class still lists "hum" in `defects` but the
-tape carries none, `hum_lines` empty) and the drawn whine (`hum_standard`).
+tape carries none, `hum_lines` empty) and the drawn whine (`hum_standard`,
+none where no whine is drawn, under either model).
 Its draws come from a stream seeded off the shared generator's state without
 advancing it, so every hum-free fixture keeps its samples and its bytes but
 for libsndfile's PEAK timestamp. `fixed`, the default, is the old hum: 0.045
