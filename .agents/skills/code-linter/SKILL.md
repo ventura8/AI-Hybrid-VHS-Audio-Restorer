@@ -86,6 +86,37 @@ sonarcloud.io (or through the SonarQube IDE binding) and fix them at the
 source; a `# NOSONAR` marker counts as a suppression and is forbidden like
 every other one. Exclusions belong in the properties file with a reason.
 
+## Tool Quirks (measured 2026-12-05)
+
+- **pylint is errors-only**: the gate (`run_pipeline_locally.ps1`, about
+  lines 232-241) runs:
+
+  ```text
+  poetry run pylint --errors-only modules tests restore_audio_hybrid.py scripts/apply_patches.py
+  ```
+
+  There is no pylintrc and no fail-under, so only E and F messages
+  fail it; the score is irrelevant. Run by hand from a worktree, pylint needs
+  `PYTHONPATH=.`, or it reports a false E0401 for `modules`.
+
+- **ruff and isort disagree on aliased imports**: a merged
+  `from modules import a, b` line beside
+  `from modules import config as cfg` has no ordering both accept (ruff
+  wants the aliased import on its own line and the rest merged;
+  isort's black profile sorts the `as` line in place). Write
+  `import modules.config as cfg` instead, as `tests/unit` already does
+  (`test_cathar_music_round_c3.py`).
+
+- **Lint beside a confirm campaign**: while one runs, no command line may
+  contain `restore_audio_hybrid`, `tune_restoration`, `validate_restoration`,
+  `validate_` or `autotune`; `scripts/confirm_presets_tally.other_jobs` sees
+  it and makes the campaign wait. Lint directories rather than naming such
+  files, select tests with `pytest -k`, and never pass
+  `--cov=restore_audio_hybrid` then.
+
+- **Radon MI under 20 on a test file**: split the file. A new test pushed
+  `test_ear_hum_line.py` to MI 19.37.
+
 ## Hard Invariants
 
 - **Line Length**: Python code max line length is 140.
