@@ -109,7 +109,7 @@ def test_the_ia_model_lands_h1_and_h2_at_their_drawn_margins():
     speech = _speech()
     hummed = hum.add_hum(speech, RATE, np.random.default_rng(_held_seed()), whine=False)
     main = hum.last_plan()[0]
-    assert main["standard"] == 0.0
+    assert main["standard"] is None
     assert _margin_read(hummed, speech, main["f0"]) == pytest.approx(main["margin_db"], abs=1.0)
     assert _margin_read(hummed, speech, 2 * main["f0"]) == pytest.approx(main["margin_h2_db"], abs=1.0)
 
@@ -212,7 +212,7 @@ def test_the_speech_led_class_records_its_hum_lines(tmp_path):
     assert len(recorded) == 3
     assert hum.last_plan()[0]["family"] in (50.0, 60.0)
     gen._record((_speech(1.0), _speech(1.0)), RATE, True, np.random.default_rng(2), whine=False)
-    assert hum.last_plan()[0]["standard"] == 0.0
+    assert hum.last_plan()[0]["standard"] is None
 
 
 def test_a_hum_fixture_record_lists_its_lines(tmp_path):
@@ -230,7 +230,7 @@ def test_a_hum_fixture_whose_clip_held_no_line_is_flagged_hum_free(tmp_path):
     hum.add_hum(speech, RATE, np.random.default_rng(seed), whine=False)
     record = gen._write_pair(tmp_path, "x_hum", (speech, speech, speech), ["tape_noise", "hum"], False, 15.0)
     assert record["hum_lines"] == [] and record["hum_present"] is False
-    assert record["hum_standard"] == 0.0
+    assert record["hum_standard"] is None
 
 
 def test_the_fixed_models_record_carries_the_ia_schema():

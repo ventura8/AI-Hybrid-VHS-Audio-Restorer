@@ -84,7 +84,7 @@ def set_model(name):
 
 def last_plan():
     """The series the last `add_hum` call drew: [{family, f0, margin_db, margin_h2_db, level,
-    level_h2, standard}] (margins and standard None under `fixed`), held or not."""
+    level_h2, standard}] (margins None under `fixed`; standard None wherever no whine is drawn), held or not."""
     return [dict(line) for line in _STATE["last_plan"]]
 
 
@@ -182,7 +182,7 @@ def _line_record(family, f0, margins, levels, standard):
         "margin_h2_db": margins[1],
         "level": float(levels[0]),
         "level_h2": float(levels[1]),
-        "standard": standard,
+        "standard": standard or None,
     }
 
 
