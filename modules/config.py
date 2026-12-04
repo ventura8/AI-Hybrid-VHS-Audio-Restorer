@@ -882,6 +882,8 @@ _BOOL_CONFIG_FIELDS = (
     # Judge a group on its own pieces with the padding trimmed; off until the ear confirms it.
     ("two_pass_judge_own_span", False),
     ("two_pass_gate_whole_file_check", False),
+    # The whole-file check read on the running result (every group accepted so far), best distance first.
+    ("two_pass_gate_whole_file_cumulative", False),
     # Render the tape's own engine on a group as a gate candidate; off lets the incumbent span stand for it.
     ("two_pass_engine_candidate", True),
     # The per-group strength search (modules/two_pass_search.py): each group's knobs of `two_pass_search_knobs`
@@ -1645,6 +1647,11 @@ TWO_PASS_JUDGE_OWN_SPAN = bool(CONFIG.get("two_pass_judge_own_span", False))
 # tripped guards are read again on the whole tape (`modules/two_pass_whole_gate.py`): v1.5.1's centred, untrimmed
 # group window tripped tempo-video G1 and genshin G4 where the whole tape read the same. Off until the ear confirms it.
 TWO_PASS_GATE_WHOLE_FILE_CHECK = bool(CONFIG.get("two_pass_gate_whole_file_check", False))
+# With the check on: each provisional group is held until every group is gated, then, best distance first, stitched
+# into the running result (the incumbent plus every group accepted on the tape) and refused when any guard there moves
+# worse than max_move against the whole incumbent, bound or not (the strict screen's rule): one check per group let
+# 12 small moves on Tata 014 add up to +6.48 dB of pump. Off until the ear confirms it.
+TWO_PASS_GATE_WHOLE_FILE_CUMULATIVE = bool(CONFIG.get("two_pass_gate_whole_file_cumulative", False))
 TWO_PASS_ENGINE_CANDIDATE = bool(CONFIG.get("two_pass_engine_candidate", True))
 TWO_PASS_CANDIDATES = list(CONFIG.get("two_pass_candidates") or [])
 NEURAL_MODEL_SWITCH = str(CONFIG.get("neural_model_switch") or "")

@@ -31,10 +31,12 @@ def _tp():
 
 @timed("cluster gates")
 def _gate_short(groups, original, incumbent, rate):
-    """The short groups left pending, judged with their cluster-mates (`two_pass_cluster`), each taking the choice."""
+    """The short groups left pending, judged with their cluster-mates (`two_pass_cluster`), each taking the choice;
+    then the provisional groups the cumulative whole-file check held (`two_pass_whole_gate.resolve`)."""
     pending = [group for group in groups if group.pending]
     for members in two_pass_cluster.clusters(pending).values():
         _gate_cluster(members, original, incumbent, rate)
+    two_pass_whole_gate.resolve(groups, incumbent, rate)
 
 
 def _gate_cluster(members, original, incumbent, rate):
@@ -61,6 +63,7 @@ class Incumbent:
     alternates: dict = field(default_factory=dict)
     contexts: dict = field(default_factory=dict)
     whole_verdict: object = None
+    deferred: list = field(default_factory=list)
 
 
 @timed("incumbent render")
