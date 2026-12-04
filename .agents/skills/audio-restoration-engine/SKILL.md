@@ -211,7 +211,13 @@ audio alignment, or FFmpeg multiplexing.
      too (`notch_keep_nominal`, `modules/mains_centre.py`), and cathar dehum
      (`--freq f0'`) and hum_cancel (seeded on `f0'`) take the centre
      otherwise. cathar's adaptive dehum passes most real hum clips through
-     untouched either way. Robustness
+     untouched either way. Fine `f0'` (2026-12-04): `f0'` is re-read on
+     the quiet windows' 0.25 Hz bins and snaps to nominal within the Q 15
+     notch's -20 dB half-width (`snap_half_width_hz`, 0.167 Hz at 50,
+     0.201 at 60); `nominal_line_holds` runs past every snap (IA 207 had
+     left its 50.00 line, h1 25.3 -> 10.8 dB). 23 clips centre, 33 return
+     to nominal, none loses h1 to nominal by over 1 dB (207 32.2, 269
+     22.95 = nominal). Nominal stays the default. Robustness
      (`v151_v2_confirm/MAINS_SERIES_ROBUST.md`): delay, gain, soxr, 16-bit,
      MP3 and AAC flip no decision at 4-6 dB; every flip is a fresh noise
      draw, mostly at the averaged gates. The threshold sweep keeps 10/10 IA

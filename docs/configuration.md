@@ -2052,7 +2052,19 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   `f0'`; both keep the family where the on-grid line holds. On real tape
   the shipped adaptive dehum leaves most hum clips untouched either way (0 dB
   on 13 of 18 head-agree clips); the synthetic 69.9 dB at `--freq 52.12` does
-  not carry over. Opt-in until the ear
+  not carry over. Fine `f0'` (2026-12-04): the scan's 2.7 Hz bins fitted
+  IA 269 at 50.21 Hz on a 50.00 line, and the pair 0.21 Hz off cut h1
+  17.7 dB (nominal 22.9). Measured mode now re-reads `f0'` on the quiet 4 s
+  windows' 0.25 Hz bins (per harmonic the strongest bin within 1.5 Hz of
+  the coarse fit, quadratic peak) and keeps the nominal centre when the
+  fine line sits within the Q 15 notch's -20 dB half-width of the family
+  (`snap_half_width_hz`: 0.167 Hz at 50, 0.201 at 60); the on-grid check
+  (`notch_keep_nominal`, `nominal_line_holds`) runs for every centre past
+  that snap, not only past 0.5 Hz (IA 207's fine 49.54 had left its 50.00
+  line, h1 25.3 to 10.8 dB). On the same 186 clips 23 centre (56 before)
+  and 33 go back to nominal; no clip loses pair h1 to nominal by more than
+  1 dB (269 22.95 = nominal, 207 32.2, 136 31.1). Nominal stays the
+  default; measured is opt-in until the ear
   (`tests/unit/test_mains_notch_measured.py`,
   `tests/unit/test_mains_centre_dehum.py`).
 
