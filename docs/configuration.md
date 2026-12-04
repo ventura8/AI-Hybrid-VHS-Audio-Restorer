@@ -571,6 +571,33 @@ group-level verdicts that make a render provisional are read on the trimmed
 span; the whole-file check reads the whole tape either way. Short groups
 judged by the cluster gate do not reach it.
 
+**The cumulative whole-file check**
+(`two_pass_gate_whole_file_cumulative`, off until the ear confirms it; it
+acts only with `two_pass_gate_whole_file_check` on). Screen 10 tripped on
+Tata 014 because each provisional group was stitched into the original
+incumbent alone: no single check moved `hiss_pump_db` past 0.38 dB or
+`hiss_prog_kept_soft_db` past 0.04, but the twelve kept groups together
+read the pump -6.70 to -0.22 and the soft programme -6.70 to -6.91 on the
+shipped tape. (Both read -6.70 by coincidence: -6.7015 over 9 pause frames
+and -6.6978 over 207 frames.) On, the gate keeps the incumbent for now on
+every long group and holds its pick: the gate's own win, or else its
+provisional render. Holding the plain wins too bounds the whole tape's
+move, since an unexamined win could alone push a guard past max_move. Once
+every group is gated, the held picks are read best distance first, an
+unread (NaN) distance last, ties by group number, so the order and the
+output are deterministic. Each is stitched into the running result and read
+against the original whole incumbent. The running result is the incumbent,
+the cluster gate's short-group wins (kept as they are: they are judged on a
+joined cluster span, not one group's own verdict, and stay outside the
+order), and every held pick already accepted. A pick is refused when any
+`MOVE_GUARDS` reading there moves worse than its max_move, bound or not, or
+is lost (the strict screen's rule). The cost is one whole-file read per held
+pick. Each `cumulative_<name>.wav` is deleted once judged, even on an
+error (retried, and only a WARNING if it stays): one is about 4.4 GB on a
+3.5 h stereo tape. The gate line of a held group reads "held for the
+cumulative check"; the cumulative line that follows names its verdict.
+Off, nothing is held and every output keeps its bytes.
+
 **Stage timing and the ear's memos** (2026-12-03, logging and caching only:
 every output and every verdict keeps its bytes). Each two-pass step logs
 `[Two-pass] Timing: <step> <s> s` (pass 1, the incumbent render and its
@@ -1530,6 +1557,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_model_switch` | PENDING |
 | `two_pass_model_candidates` | PENDING |
 | `two_pass_gate_whole_file_check` | tripped (0 material, 2 strict): off |
+| `two_pass_gate_whole_file_cumulative` | PENDING (with the check on) |
 | `two_pass_cathar_repair_for_apl` | PENDING |
 | `auto_cathar_repair_for_apl` | PENDING |
 | `two_pass_control_table` | deferred: not filled yet |

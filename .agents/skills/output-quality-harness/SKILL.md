@@ -3423,6 +3423,15 @@ tempo's pause excess read 0.37 against 1.78
 whole stitched tape against the whole incumbent. A bound trip, a lost
 reading or a veto still refuses at the group, and a move that holds on the
 whole tape still refuses, so the rule cannot creep.
+`two_pass_gate_whole_file_cumulative` (off, with the check on) reads the
+held picks of the long groups (gate wins too, else the provisional
+render) after every group is gated, best distance first (unread last, ties
+by group number), each on the running result (incumbent, short-group
+cluster wins, accepted picks), refusing any guard moved worse than
+`max_move` against the whole incumbent, bound or not. Screen 10 needed it:
+twelve per-group passes on Tata 014 added up to pump -6.70 to -0.22. That
+014's pump and soft both read -6.70 is a coincidence (-6.7015, n 9;
+-6.6978, n 207), not a shared key.
 
 A repo-wide path rewrite must skip `.claude/worktrees/`. The first run of the
 move rewrote 117 files in another session's worktree and had to be undone

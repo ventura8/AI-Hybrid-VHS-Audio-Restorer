@@ -1316,6 +1316,9 @@ two_pass_judge_own_span: false
 # read those guards the same. One whole-file read per provisional group. Off
 # until the AI ear confirms it.
 two_pass_gate_whole_file_check: false
+# With the check on, read each provisional group on the running result (every group
+# accepted so far), best distance first; off until the ear confirms it.
+two_pass_gate_whole_file_cumulative: false
 # Setting presets each group also renders, in a child process with an overlay
 # config.yaml (the active settings plus the preset's overrides), so the ear's
 # incumbent gate chooses among the single pass, the engines and the presets.

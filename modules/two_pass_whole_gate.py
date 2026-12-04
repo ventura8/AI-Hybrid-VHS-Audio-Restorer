@@ -8,8 +8,19 @@ the incumbent with the stitch's own crossfade (`two_pass.stitch_into`), the trip
 stitched tape against the whole incumbent, and the render ships only if none still moves past its max_move or its
 bound there. A real move still refuses, so a loop cannot creep through it. One whole-file read per provisional group;
 the whole incumbent's verdict is read once per tape and kept on the incumbent.
+
+With `two_pass_gate_whole_file_cumulative` a long group's pick, its gate win or else its provisional render, is held
+(the gate keeps the incumbent for now) and `resolve` reads the held picks once every group is gated: best distance
+first, an unread distance last, ties by group number (so the order and the output are deterministic). Each is
+stitched into the running result (the incumbent, the cluster gate's short-group wins, and every held pick already
+accepted) and refused when any `MOVE_GUARDS` reading there moves worse than max_move against the whole incumbent,
+bound or not. Per group the check saw at most 0.38 dB of pump on Tata 014 while twelve kept groups added up to 6.48.
+One whole-file read per held pick; each stitch is deleted once judged.
 """
 
+import gc
+import math
+import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,12 +40,38 @@ def recheck(choice, group, judged, held_span, rate):
     `judged` is `(held, verdicts)`, the group-window verdicts; `held_span` is `(span, incumbent)`."""
     held, verdicts = judged
     span, incumbent = held_span
+    if _cumulative(incumbent):
+        return _hold_pick(choice, group, judged, span, incumbent)
     provisional = _provisional(held, verdicts) if choice == INCUMBENT and _wanted(incumbent) else None
     if provisional is None:
         return choice
+    return _check(group, provisional, span, incumbent, rate)
+
+
+def _cumulative(incumbent):
+    return cfg.TWO_PASS_GATE_WHOLE_FILE_CUMULATIVE and _wanted(incumbent)
+
+
+def _hold_pick(choice, group, judged, span, incumbent):
+    """The gate's own win, else the provisional render, held for `resolve`; the incumbent when there is neither."""
+    held, verdicts = judged
+    if choice == INCUMBENT:
+        provisional = _provisional(held, verdicts)
+        choice = provisional[0] if provisional else INCUMBENT
+    return INCUMBENT if choice == INCUMBENT else _hold(group, choice, verdicts, span, incumbent)
+
+
+def _check(group, provisional, span, incumbent, rate):
+    """The provisional `(name, keys)` render stitched alone into the incumbent, kept unless a key still trips."""
     name, keys = provisional
     stitched = stitch_into(group, name, span, incumbent, rate)
     return name if _whole_passes(name, keys, incumbent, stitched) else INCUMBENT
+
+
+def _hold(group, name, verdicts, span, incumbent):
+    """The group keeps the incumbent for now; its `name` render (a gate win or a provisional one) waits for `resolve`."""
+    incumbent.deferred.append((verdicts[name].distance, group.number, group, name, span))
+    return INCUMBENT
 
 
 def _wanted(incumbent):
@@ -78,20 +115,104 @@ def whole_incumbent(incumbent):
     return incumbent.whole_verdict
 
 
-@timed("whole-file stitch")
+def resolve(groups, incumbent, rate):
+    """The held picks (the long groups' gate wins, else their provisional renders), best distance first, each kept
+    only if the running result stays within every guard's max_move of the whole incumbent; `groups` are the tape's
+    groups (their gate choices already applied). The held list is cleared even when a read fails."""
+    if incumbent is None:
+        return
+    try:
+        for _distance, _number, group, name, span in sorted(incumbent.deferred, key=_order):
+            _resolve_one(groups, group, (name, span), incumbent, rate)
+    finally:
+        incumbent.deferred.clear()
+
+
+def _resolve_one(groups, group, pick, incumbent, rate):
+    if _cumulative_passes(groups, group, pick, incumbent, rate):
+        _accept(group, *pick, incumbent)
+
+
+def is_held(group, incumbent):
+    """Whether `group`'s pick waits for the cumulative check."""
+    return incumbent is not None and any(item[2] is group for item in incumbent.deferred)
+
+
+def _order(item):
+    """Best distance first, an unread (None or NaN) distance last, ties by group number."""
+    distance, number = item[:2]
+    unread = distance is None or math.isnan(float(distance))
+    return (unread, 0.0 if unread else float(distance), number)
+
+
+def _accept(group, name, span, incumbent):
+    from . import two_pass
+
+    two_pass.apply_choice(group, name, span, incumbent)
+
+
+@timed("whole-file check")
+def _cumulative_passes(groups, group, pick, incumbent, rate):
+    """Whether the running result with `group` on `pick` (`(name, span)`) moves no guard worse than max_move."""
+    name, span = pick
+    whole_held = whole_incumbent(incumbent)
+    accepted = [other for other in groups if other is not group and other.engine != INCUMBENT]
+    out = Path(span).parent / f"cumulative_{name}.wav"
+    try:
+        stitched = stitch_groups([*accepted, _chosen(group, name, span)], incumbent, rate, out)
+        whole = judge.judge(incumbent.original, stitched)
+    finally:
+        _remove_stitch(out)
+    moved = judge.moved_worse(whole_held, whole)
+    _log_cumulative(f"G{group.number} {name}", moved, whole_held, whole)
+    return not moved
+
+
+def _remove_stitch(path, attempts=5, delay_s=0.2):
+    """Deletes a cumulative stitch, retrying briefly for the handles Windows releases late; a WARNING, never an error,
+    when it stays (it must not fail the tape or mask the judge's own exception)."""
+    gc.collect()
+    for attempt in range(attempts):
+        try:
+            Path(path).unlink(missing_ok=True)
+            return True
+        except OSError:
+            time.sleep(delay_s * (attempt + 1))
+    log_msg(f"    [Warning] Could not remove the cumulative stitch {path}; it goes with the work directory.", level="WARNING")
+    return False
+
+
+def _log_cumulative(name, moved, held, whole):
+    """The cumulative check's line: the guards that moved past max_move when refused, every guard when kept."""
+    verdict = "refused" if moved else "kept"
+    shown = moved or sorted(judge.MOVE_GUARDS)
+    log_msg(f"    [Two-pass] Cumulative whole-file check of {name}: {verdict} ({guard_values(shown, held, whole)})")
+
+
+def _chosen(group, name, span):
+    from . import two_pass
+
+    return replace(group, engine=name, gain=two_pass.level_gain(span, group.renders[name]))
+
+
 def stitch_into(group, name, span, incumbent, rate):
     """The incumbent with `group`'s scenes taken from its `name` render (level-matched to `span`), crossfaded at each
     seam as the final stitch does, in `whole_<name>.wav` beside the group's renders."""
+    return stitch_groups([_chosen(group, name, span)], incumbent, rate, Path(span).parent / f"whole_{name}.wav")
+
+
+@timed("whole-file stitch")
+def stitch_groups(chosen, incumbent, rate, out):
+    """The incumbent with each of `chosen`'s scenes taken from its group's chosen render, stitched into `out`."""
     from . import two_pass
 
     total = sf.info(str(incumbent.original)).frames
-    chosen = replace(group, engine=name, gain=two_pass.level_gain(span, group.renders[name]))
     rest = two_pass.Group(("rest",), [], engine=INCUMBENT, renders={INCUMBENT: incumbent.path})
-    for start, stop in uncovered(group.scenes, total):
+    for start, stop in uncovered([scene for group in chosen for scene in group.scenes], total):
         rest.scenes.append(SimpleNamespace(start=start, stop=stop))
         rest.pieces.append((start, stop, start))
-    groups = [chosen, rest] if rest.scenes else [chosen]
-    return two_pass.stitch(groups, rate, total, Path(span).parent / f"whole_{name}.wav", two_pass.two_pass_switch.pad_samples(rate))
+    groups = [*chosen, rest] if rest.scenes else list(chosen)
+    return two_pass.stitch(groups, rate, total, out, two_pass.two_pass_switch.pad_samples(rate))
 
 
 def uncovered(scenes, total):
