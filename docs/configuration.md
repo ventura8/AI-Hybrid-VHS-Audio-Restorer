@@ -1504,6 +1504,14 @@ without the wobble. The detector stays as it is.
 
 ### Model cache
 
+`processing._separator_params` passes audio-separator's precision switches
+explicitly at their current defaults (`use_autocast`, `use_native_fp16`,
+`use_torch_compile`, all false): a package upgrade that turned one on by
+default would otherwise change inference precision, and so the output,
+silently (`tests/unit/test_separator_pinned_defaults.py` checks the values
+against the installed signature). The values equal the defaults, so every
+output keeps its bytes.
+
 `separator_cache_enable` (on) keeps the audio-separator model
 (the Mel-RoFormer denoiser, BS-RoFormer, UVR) loaded between the renders of
 one file (`modules/separator_cache.py`): two-pass renders the same model for
