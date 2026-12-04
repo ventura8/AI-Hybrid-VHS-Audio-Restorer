@@ -101,6 +101,7 @@ import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from scripts import realistic_hum
 from scripts.realistic_defects import (
     NOISE_WOBBLE_DB,
     PUMP_LONG_WOBBLE_DB,
@@ -123,7 +124,6 @@ from scripts.realistic_defects import (
     inject_head_clog,
     inject_head_switching,
     inject_line_whistle,
-    inject_mains_hum,
     inject_modulation_noise,
     inject_plosives,
     inject_print_through,
@@ -154,8 +154,10 @@ CORPUS_FLATNESS = 0.05
 # readings at 10, 13, 15, 19 and 21 and the set's median at the corpus figure.
 MARGIN_DB = (9.0, 12.0, 15.0, 18.0, 24.0)
 # Hum level that lands the low band at the corpus figure against Piper speech. The old 0.02
-# put it at +0.15 dB; loud variants at 0.12 dominated the reference outright.
-HUM_LEVEL = 0.045
+# put it at +0.15 dB; loud variants at 0.12 dominated the reference outright. Used by the
+# `--hum-model fixed` set only: the default `ia` draws level and frequency from real IA hum
+# at the calibrated listener's level (scripts/realistic_hum.py).
+HUM_LEVEL = realistic_hum.FIXED_LEVEL
 AMBIENCE_DB = -30.0
 # Room tone and the room's tail stop where a room's do. Opened up to 6 and 9 kHz for the
 # 99% bandwidth figure, they put 3-5 dB more of 600-4800 Hz into the quiet frames, relative
@@ -580,7 +582,7 @@ def _write_pair(out_dir, name, signals, defects, music, margin):
     sf.write(str(out_dir / f"{name}_clean.wav"), clean, FIXTURE_SAMPLE_RATE, subtype="FLOAT")
     sf.write(str(out_dir / f"{name}_target.wav"), target, FIXTURE_SAMPLE_RATE, subtype="FLOAT")
     sf.write(str(out_dir / f"{name}_vhs.wav"), degraded, FIXTURE_SAMPLE_RATE, subtype="FLOAT")
-    return {
+    record = {
         "name": name,
         "defects": defects,
         "music": music,
@@ -591,6 +593,9 @@ def _write_pair(out_dir, name, signals, defects, music, margin):
         "target": f"{name}_target.wav",
         "degraded": f"{name}_vhs.wav",
     }
+    if "hum" in defects:
+        record["hum_lines"] = realistic_hum.last_plan()
+    return record
 
 
 def _discover_languages(fixtures_dir):
@@ -744,14 +749,15 @@ def _tape_faults(degraded, rate, defects, noise, rng, work_dir):
     return degraded
 
 
-def _record(programme, rate, hum, rng):
-    """The recorder: hum from its supply, and its gain control riding the level.
+def _record(programme, rate, hum, rng, whine=True):
+    """The recorder: hum from its supply (with its line whine unless the class records its own),
+    and its gain control riding the level.
 
     Levelled back to the programme's 0.7 peak afterwards, since the gain control lifted a
     dense music-led fixture past full scale and the clipping detector read it as clipped.
     """
     clean, target = programme
-    recorded = inject_mains_hum(clean, rate, level=HUM_LEVEL, rng=rng) if hum else clean
+    recorded = realistic_hum.add_hum(clean, rate, rng, whine) if hum else clean
     gain = _gain_control(recorded, rate)
     gain = gain * (0.7 / max(float(np.max(np.abs(recorded * gain))), 1e-9))
     return (clean * gain).astype(np.float32), (target * gain).astype(np.float32), (recorded * gain).astype(np.float32)
@@ -791,7 +797,7 @@ def degrade_with(programme, rate, noise, margin_db, defects, rng, other=None, wo
     if "crowd" in defects:
         programme = _with_crowd(programme, rate, rng)
     programme = _camcorder_faults(_band_limit(programme, rate, defects), rate, defects, rng, other)
-    reference, target, recorded = _record(programme, rate, "hum" in defects, rng)
+    reference, target, recorded = _record(programme, rate, "hum" in defects, rng, "recordedwhine" not in defects)
     noisy = inject_tape_noise(recorded, noise, margin_db, rng=rng, wobble_db=floor_wobble_db(defects))
     if "clip" in defects:
         reference, target, noisy = _clipped_capture(reference, target, noisy)
@@ -1029,12 +1035,19 @@ def _parse_args():
         help="DRAWS 60 s takes per voice of pump_long and its control pump_long_control; 0: none",
     )
     parser.add_argument("--only-wow-pump-classes", action="store_true", help="Write only the pump and wow classes (and --pump-long's)")
+    parser.add_argument(
+        "--hum-model",
+        choices=realistic_hum.HUM_MODELS,
+        default="ia",
+        help="ia: level and frequency drawn from real IA hum at the calibrated level; fixed: 0.045 on 50 Hz (the old set)",
+    )
     return parser.parse_args()
 
 
 def main():
     """Builds the calibrated fixture set for every language found."""
     args = _parse_args()
+    realistic_hum.set_model(args.hum_model)
     catalog = json.loads((args.catalog or args.corpus_dir / "catalog_1000.json").read_text(encoding="utf-8"))
     noise_bank = build_noise_bank(args.corpus_dir, catalog, args.output_dir / "_noise_probe", count=args.noise_windows)
     if not noise_bank:
