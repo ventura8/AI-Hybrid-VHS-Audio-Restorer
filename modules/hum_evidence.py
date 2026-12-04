@@ -34,6 +34,7 @@ Off, `hum_cancel` keeps its bytes (`tests/unit/test_hum_cancel_own_evidence.py`)
 
 import numpy as np
 
+from .mains_spectra import quiet_frame_prominence_db as _prominence_db
 from .spectral_denoise import MAINS_HARMONICS, QUIET_FRACTION, frame_powers
 
 # How many evenly spaced stretches agreement and steadiness are read over.
@@ -51,9 +52,8 @@ QUIET_LINE_MIN_DB = 4.5
 # the 26 missed-hum clips (65.3-65.6 Hz on 031, 063, 267; 50 Hz family read at 58.4 on 132).
 SPEED_TOLERANCE = 0.065
 COMB_STEP_HZ = 0.02
-# The per-frame prominence's peak and neighbourhood, in bins of the frame transform.
-_PEAK_HALF_WIDTH = 1
-_FLOOR_NEAR, _FLOOR_FAR = 3, 33
+# The per-frame prominence's neighbourhood reaches this many bins under the line (3-32 over it).
+_FLOOR_FAR = 33
 
 
 def stretch_starts(length, stretch, count=STRETCHES):
@@ -74,17 +74,8 @@ def agreeing_offset(offsets, limit):
 def quiet_frame_prominence_db(mono_signal, sample_rate, line_hz):
     """The median over the quietest 30% of frames of `line_hz`'s per-frame excess over its neighbourhood (dB)."""
     freqs, power, level = frame_powers(mono_signal, sample_rate)
-    if power is None:
-        return 0.0
-    quiet = power[:, level <= np.quantile(level, QUIET_FRACTION)]
-    index = int(np.argmin(np.abs(freqs - line_hz)))
-    peak_rows = np.arange(max(index - _PEAK_HALF_WIDTH, 0), index + _PEAK_HALF_WIDTH + 1)
-    below = np.arange(max(index - _FLOOR_FAR, 0), max(index - _FLOOR_NEAR + 1, 0))
-    floor_rows = np.r_[below, np.arange(index + _FLOOR_NEAR, index + _FLOOR_FAR)]
-    floor_rows = floor_rows[floor_rows < len(freqs)]
-    peak = quiet.take(peak_rows, axis=0).max(axis=0) + 1e-20
-    floor = np.median(quiet.take(floor_rows, axis=0), axis=0) + 1e-20
-    return float(np.median(10.0 * np.log10(peak / floor)))
+    quiet = None if power is None else power[:, level <= np.quantile(level, QUIET_FRACTION)]
+    return _prominence_db(freqs, quiet, line_hz, _FLOOR_FAR)
 
 
 def comb_f0(freqs, psd, nominal_hz, harmonics=MAINS_HARMONICS):

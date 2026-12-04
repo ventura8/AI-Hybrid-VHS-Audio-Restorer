@@ -30,9 +30,9 @@ does. A signal under one 2 s stretch (a short two-pass group) reads no line and 
 import math
 
 import numpy as np
-import scipy.signal
 
-from modules.ear import auditory, hiss_floor
+from modules.ear import iso226
+from modules.ear.iso226 import QUIET_FRACTION, READ_RATE, STRETCH, iso226_threshold_db, spl_offset_db
 
 from . import mains_vote
 from .config import MAINS_NOTCH_CENTER
@@ -41,16 +41,8 @@ from .utils import log_msg
 
 # A harmonic is notched when its quiet-stretch line clears ISO 226 by this many dB.
 AUDIBLE_MARGIN_DB = 0.0
-# ISO 226:2003 threshold in quiet (dB SPL), interpolated on log frequency.
-ISO_226_HZ = (20.0, 25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0)
-ISO_226_DB = (78.5, 68.7, 59.5, 51.1, 44.0, 37.5, 31.5, 26.5, 22.1, 17.9, 14.4, 11.4)
 FAMILIES_HZ = (50.0, 60.0)
 HARMONICS = (1, 2)
-# The reading: 2 s stretches every 1 s at 2 kHz (0.5 Hz bins).
-READ_RATE = 2000
-STRETCH = 2 * READ_RATE
-HOP = READ_RATE
-QUIET_FRACTION = 0.3
 # The line: the strongest bin within this fraction (at least 0.5 Hz) of the harmonic.
 LINE_SEARCH_REL = 0.005
 LINE_SEARCH_MIN_HZ = 0.5
@@ -63,28 +55,13 @@ MIN_LEVEL_DBFS = -90.0
 FLOOR_DB = -200.0
 
 
-def iso226_threshold_db(freq_hz):
-    """ISO 226:2003's threshold in quiet at `freq_hz` (dB SPL), log-frequency interpolation, clamped at 20-250 Hz."""
-    return float(np.interp(np.log(freq_hz), np.log(ISO_226_HZ), ISO_226_DB))
-
-
-def spl_offset_db(signal_data):
-    """dB to add to a mean-square dBFS so the file's loud frames play at ear v4's critical level."""
-    loud = auditory.loud_frame_power(np.asarray(signal_data, dtype=np.float64)[:, np.newaxis])
-    return float(hiss_floor.L_CRIT_DB - 10.0 * np.log10(loud))
-
-
 def stretch_spectra(signal_data, sample_rate):
     """(freqs, power per stretch (stretches x bins, mean-square scaled), each stretch's RMS) at `READ_RATE`."""
-    low = scipy.signal.resample_poly(np.asarray(signal_data, dtype=np.float64), READ_RATE, int(sample_rate))
-    count = (len(low) - STRETCH) // HOP + 1
-    freqs = np.fft.rfftfreq(STRETCH, 1.0 / READ_RATE)
-    if count < 1:
-        return freqs, np.zeros((0, len(freqs))), np.zeros(0)
-    window = np.hanning(STRETCH)
-    stretches = np.lib.stride_tricks.sliding_window_view(low, STRETCH)[::HOP][:count]
-    power = 2.0 / (STRETCH * np.sum(window**2)) * np.abs(np.fft.rfft(stretches * window, axis=1)) ** 2
-    return freqs, power, np.sqrt(np.mean(stretches**2, axis=1))
+    rows = iso226.stretches(signal_data, sample_rate)
+    if rows is None:
+        return iso226.stretch_freqs(), np.zeros((0, STRETCH // 2 + 1)), np.zeros(0)
+    power = iso226.stretch_power(rows, np.arange(len(rows)))
+    return iso226.stretch_freqs(), power, np.sqrt(iso226.stretch_levels(rows))
 
 
 def _is_local_peak(spectrum, peak):

@@ -42,20 +42,13 @@ Pending the ear's confirmation (AGENTS.md section 3): scored and stored on every
 from dataclasses import dataclass
 
 import numpy as np
-import scipy.signal
 
 from modules import crt_line
-from modules.ear import auditory, hiss_floor
+from modules.ear import hiss_floor, iso226
+from modules.ear.iso226 import QUIET_FRACTION, iso226_threshold_db, spl_offset_db
 
 FAMILIES_HZ = (50.0, 60.0)
 HARMONICS = (1, 2, 3, 4)
-# ISO 226:2003 threshold in quiet (dB SPL), interpolated on log frequency, clamped at 20-250 Hz.
-ISO_226_HZ = (20.0, 25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0)
-ISO_226_DB = (78.5, 68.7, 59.5, 51.1, 44.0, 37.5, 31.5, 26.5, 22.1, 17.9, 14.4, 11.4)
-READ_RATE = 2000
-STRETCH = 2 * READ_RATE
-HOP = READ_RATE
-QUIET_FRACTION = 0.3
 # Where a line's measured frequency may sit, and how closely it is then read.
 FIND_REL = 0.05
 READ_REL, READ_MIN_HZ = 0.005, 0.5
@@ -104,27 +97,14 @@ class Spectra:
     power: np.ndarray
 
 
-def iso226_threshold_db(freq_hz):
-    """ISO 226:2003's threshold in quiet at `freq_hz` (dB SPL)."""
-    return float(np.interp(np.log(freq_hz), np.log(ISO_226_HZ), ISO_226_DB))
-
-
-def spl_offset_db(mono):
-    """dB to add to a mean-square dBFS so the side's loud frames play at the critical level."""
-    return float(hiss_floor.L_CRIT_DB - 10.0 * np.log10(auditory.loud_frame_power(mono[:, np.newaxis])))
-
-
 def quiet_spectra(mono, rate):
-    """The quietest `QUIET_FRACTION` of the 2 s stretches at `READ_RATE`; None when the side is too short."""
-    low = scipy.signal.resample_poly(mono, READ_RATE, int(rate))
-    if len(low) < STRETCH:
+    """The quietest `QUIET_FRACTION` of the 2 s stretches at `iso226.READ_RATE`; None when the side is too short."""
+    rows = iso226.stretches(mono, rate)
+    if rows is None:
         return None
-    window = np.hanning(STRETCH)
-    stretches = np.lib.stride_tricks.sliding_window_view(low, STRETCH)[::HOP]
-    power = 2.0 / (STRETCH * np.sum(window**2)) * np.abs(np.fft.rfft(stretches * window, axis=1)) ** 2
-    level = np.mean(stretches**2, axis=1)
-    quiet = level <= np.quantile(level, QUIET_FRACTION)
-    return Spectra(np.fft.rfftfreq(STRETCH, 1.0 / READ_RATE), power[quiet])
+    level = iso226.stretch_levels(rows)
+    quiet = np.flatnonzero(level <= np.quantile(level, QUIET_FRACTION))
+    return Spectra(iso226.stretch_freqs(), iso226.stretch_power(rows, quiet))
 
 
 def _held_candidates(spectra, nominal_hz):
