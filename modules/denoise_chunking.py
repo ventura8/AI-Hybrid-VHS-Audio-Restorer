@@ -627,7 +627,17 @@ def discard_chunks(chunk_dir, targets, frames):
         log_msg(f"    [WARNING] Keeping {Path(chunk_dir).name}: a joined output is missing or short.")
         return False
     shutil.rmtree(chunk_dir, ignore_errors=True)
+    _log_leftover(chunk_dir)
     return True
+
+
+def _log_leftover(chunk_dir):
+    """Logs at INFO what a failed `rmtree` left behind (a Windows lock), for disk diagnosis."""
+    leftover = Path(chunk_dir)
+    if not leftover.exists():
+        return
+    remaining = sum(1 for item in leftover.rglob("*") if item.is_file())
+    log_msg(f"    [INFO] {leftover} was not fully removed: {remaining} file(s) remain.")
 
 
 def run(input_wav, output_dir, denoise_chunk, chunk_seconds=None, model_name=None, *, fetch_model=None):
