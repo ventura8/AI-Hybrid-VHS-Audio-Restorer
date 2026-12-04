@@ -29,6 +29,7 @@ fixture without hum keeps its bytes. `fixed` is the old model.
 
 import numpy as np
 
+from modules.ear import auditory
 from scripts.realistic_defects import (
     HUM_DRIFT_FRACTION,
     HUM_DRIFT_RATE_HZ,
@@ -44,8 +45,6 @@ FIXED_LEVEL = 0.045
 SALT = 0x48554D  # "HUM"
 # The ear's calibrated listener: loud frames at this level (ear.hiss_floor, listener "user").
 LISTENER_LEVEL_DB = 86.8
-LOUD_FRAME = 1024
-LOUD_PERCENTILE = 70.0
 # The video standard of the 68 IA hum clips' line whine (HUM_AUDIBLE_VOTE.csv, `crt`; 0 = none).
 STANDARD_WEIGHTS = {0.0: 34, 15625.0: 22, 15734.0: 12}
 # 50 : 60 Hz given the standard: the family of each clip's most audible held h1/h2 line, plus one.
@@ -73,7 +72,7 @@ LINE_MARGINS_DB = (
 ISO226_HZ = (20.0, 25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0)
 ISO226_DB = (78.5, 68.7, 59.5, 51.1, 44.0, 37.5, 31.5, 26.5, 22.1, 17.9)
 
-_STATE = {"model": "ia", "last_plan": []}
+_STATE = {"model": "fixed", "last_plan": []}
 
 
 def set_model(name):
@@ -84,8 +83,14 @@ def set_model(name):
 
 
 def last_plan():
-    """The lines the last `add_hum` call wrote: [{family, f0, margin_db, level}]."""
+    """The series the last `add_hum` call drew: [{family, f0, margin_db, margin_h2_db, level,
+    level_h2, standard}] (margins and standard None under `fixed`), held or not."""
     return [dict(line) for line in _STATE["last_plan"]]
+
+
+def held_lines(plan):
+    """The series of a plan that put hum on the tape: at least one harmonic held."""
+    return [line for line in plan if line["level"] or line["level_h2"]]
 
 
 def iso226_threshold_db(freq_hz):
@@ -94,10 +99,9 @@ def iso226_threshold_db(freq_hz):
 
 
 def loud_frame_power(mono):
-    """Mean-square of the loud frames, as the ear calibrates playback (p70 of 1024-sample frames)."""
-    count = max(1, len(mono) // LOUD_FRAME)
-    frames = np.asarray(mono[: count * LOUD_FRAME], dtype=np.float64).reshape(count, -1)
-    return float(np.percentile(np.mean(frames**2, axis=1), LOUD_PERCENTILE)) + 1e-20
+    """The ear's loud-frame power (`modules.ear.auditory.loud_frame_power`: the mean of the
+    1024-sample frames at or over their 70th percentile), so a drawn margin is the ear's."""
+    return auditory.loud_frame_power(np.asarray(mono, dtype=np.float64)[:, np.newaxis])
 
 
 def level_for_margin(mono, freq_hz, margin_db):
@@ -183,7 +187,8 @@ def _line_record(family, f0, margins, levels, standard):
 
 
 def _fixed(mono, rate, rng):
-    _STATE["last_plan"] = [{"family": 50.0, "f0": 50.0, "margin_db": None, "level": FIXED_LEVEL}]
+    levels = (FIXED_LEVEL, FIXED_LEVEL / 2.0**HUM_ROLLOFF)
+    _STATE["last_plan"] = [_line_record(50.0, 50.0, (None, None), levels, None)]
     return inject_mains_hum(mono, rate, level=FIXED_LEVEL, rng=rng)
 
 
