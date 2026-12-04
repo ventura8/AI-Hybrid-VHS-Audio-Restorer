@@ -11,7 +11,7 @@ class of the CSV (`cls`), how many rows `family` drops, notches right and notche
 32-bit float WAV at its own rate) goes through the scan's own reader and CRT search and
 `filters._detect_mains_buzz_notch` with the vote set to 'family', so the whole-signal readings are
 the scanner's analysis blocks (at most 240 s), not the CSV's light-copy mono mix. It runs on
-`--workers` processes (2) at below-normal priority, and skips any clip named like a holdout.
+`--workers` processes (2) at below-normal priority, and skips any clip or path named like a holdout (holdout, heldout, held_out, any case).
 Read-only: it writes only temporary WAVs. Scoring against `detect_family` is partly circular: that
 column is detect_mains_hz's family, the same harmonic excess `family` votes on, so "right" means
 "agrees with the reading", not a label from outside it.
@@ -19,6 +19,7 @@ column is detect_mains_hz's family, the same harmonic excess `family` votes on, 
 
 import argparse
 import csv
+import glob
 import shutil
 import subprocess
 import tempfile
@@ -28,7 +29,7 @@ from pathlib import Path
 
 from modules import filters, mains_vote
 
-HOLDOUT_MARKERS = ("holdout", "heldout_cand")
+HOLDOUT_MARKERS = ("holdout", "heldout", "held_out")
 
 
 def family_vote(row):
@@ -74,9 +75,15 @@ def _scan_notch(audio_path):
 
 def _audio_for(row, audio_dir):
     """The clip's file in `audio_dir`, None for a holdout name or a missing file."""
-    if any(marker in row["clip"] for marker in HOLDOUT_MARKERS):
+    if _is_holdout(row["clip"]):
         return None
-    return next(iter(sorted(Path(audio_dir).glob(row["clip"] + ".*"))), None)
+    found = sorted(Path(audio_dir).glob(glob.escape(row["clip"]) + ".*"))
+    return next((path for path in found if not _is_holdout(str(path))), None)
+
+
+def _is_holdout(name):
+    """Whether any part of `name` (a clip or a path) is named like a holdout, in any case."""
+    return any(marker in name.lower() for marker in HOLDOUT_MARKERS)
 
 
 def _scannable(rows, audio_dir):

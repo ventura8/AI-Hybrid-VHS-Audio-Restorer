@@ -45,6 +45,20 @@ def test_audio_lookup_skips_holdouts_and_missing_clips(tmp_path):
     assert replay._audio_for({"clip": "zz"}, tmp_path) is None
 
 
+def test_held_clips_are_skipped_in_any_case_and_any_path_part(tmp_path):
+    """HeldOut, held_out and a holdout folder are all skipped; a clip name with glob characters is matched literally."""
+    for name in ("HeldOut_1", "x_held_out", "V151_HOLDOUT"):
+        (tmp_path / f"{name}.mkv").write_bytes(b"")
+        assert replay._audio_for({"clip": name}, tmp_path) is None
+    hidden = tmp_path / "Holdout_set"
+    hidden.mkdir()
+    (hidden / "b.mkv").write_bytes(b"")
+    assert replay._audio_for({"clip": "b"}, hidden) is None
+    (tmp_path / "c[1].mkv").write_bytes(b"")
+    (tmp_path / "c1.mkv").write_bytes(b"")
+    assert replay._audio_for({"clip": "c[1]"}, tmp_path) == tmp_path / "c[1].mkv"
+
+
 class _Pool:
     """An in-process stand-in for ProcessPoolExecutor."""
 

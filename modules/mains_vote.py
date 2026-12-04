@@ -150,13 +150,19 @@ def _tape_readings(wav_path):
 def tape_family(wav_path):
     """Within it, 'family' takes its family and gate from `wav_path`'s readings (two-pass's whole tape).
 
-    Outside 'family' it reads nothing, so every other vote keeps its bytes and its cost.
+    Outside 'family' it reads nothing, so every other vote keeps its bytes and its cost. `two_pass.run` passes the
+    same `original_wav` (after wow correction, before any pre-conditioning) that the incumbent's scan reads
+    (`_tape_scan` in auto, `render_incumbent`'s `_scan` otherwise): the scan reads the file itself, so the
+    readings here are the incumbent's own.
     """
     if filters.SCANNER_MAINS_VOTE != "family":
         yield
         return
     _TAPE_EXCESS.update(_tape_readings(wav_path))
-    log_msg(f"    [Two-pass] Mains family from the whole tape: {_TAPE_EXCESS}")
+    if _TAPE_EXCESS:
+        log_msg(f"    [Two-pass] Mains family from the whole tape: {_TAPE_EXCESS[50.0]:.2f} / {_TAPE_EXCESS[60.0]:.2f} dB at 50 / 60 Hz.")
+    else:
+        log_msg("    [Two-pass] Mains family: the whole tape could not be read; each group reads its own signal.")
     try:
         yield
     finally:

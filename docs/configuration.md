@@ -1889,7 +1889,10 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   two-pass each group's head (on the group's own first 0.74 s) stays the
   trigger, but the family and the 6 dB gate come from the whole tape's
   analysis audio, the material the incumbent's scan reads
-  (`mains_vote.tape_family`, entered by `two_pass.run` around pass 2):
+  (`mains_vote.tape_family`, entered by `two_pass.run` around pass 2, on
+  the same `original_wav` the tape scan and the incumbent read, after wow
+  correction and before any pre-conditioning; a tape that cannot be read
+  is logged and each group then reads its own signal):
   hum belongs to the deck, so the groups agree with each other and with
   the incumbent, and a short group cannot read borderline hum one way
   while its neighbour reads it the other. `--audio DIR` makes the replay

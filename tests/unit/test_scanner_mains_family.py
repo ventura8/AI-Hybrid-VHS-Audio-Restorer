@@ -196,3 +196,53 @@ def test_the_tape_readings_come_from_the_scans_analysis_audio(tmp_path):
         assert mains_vote._tape_readings(tmp_path / "t.wav") == mains_vote.excess_by_family(signal, RATE)
     with patch.object(filters, "_read_audio_for_analysis", return_value=(None, None)):
         assert mains_vote._tape_readings(tmp_path / "t.wav") == {}
+
+
+def test_an_unreadable_tape_is_logged_as_a_fallback(tmp_path):
+    """No tape readings: the log says each group reads its own signal."""
+    with patch(VOTE_CONSTANT, FAMILY), patch.object(mains_vote, "_tape_readings", return_value={}), patch(LOG) as log:
+        with mains_vote.tape_family(tmp_path / "tape.wav"):
+            pass
+    assert "each group reads its own signal" in log.call_args.args[0]
+
+
+def test_two_pass_reads_the_file_the_incumbent_scans(tmp_path):
+    """run hands tape_family the same original_wav its tape scan and the incumbent read, not a pre-conditioned copy."""
+    from contextlib import contextmanager
+
+    from modules import two_pass
+    from modules.vhs_segments import Scene, Segmentation
+
+    seen = {}
+
+    @contextmanager
+    def _family(path):
+        seen["family"] = path
+        yield
+
+    def _tape_scan(_mode, path):
+        seen["scan"] = path
+        return "cathar", None
+
+    def _incumbent(path, *_args):
+        seen["incumbent"] = path
+        return mock_incumbent
+
+    mock_incumbent = type("Inc", (), {})()
+    damage = {"crackle": False, "clipped": False, "dropouts": 0}
+    scenes = [Scene(0, 100, "recording", 0, "speech", {}, damage), Scene(100, 200, "recording", 1, "speech", {}, damage)]
+    corrected = tmp_path / "wow.wav"
+    with (
+        patch.object(two_pass, "_segmentation", return_value=Segmentation(RATE, scenes, [])),
+        patch.object(two_pass, "_log_scenes"),
+        patch.object(two_pass.wow_correct, "apply", return_value=corrected),
+        patch.object(two_pass, "_tape_scan", side_effect=_tape_scan),
+        patch.object(two_pass, "render_incumbent", side_effect=_incumbent),
+        patch.object(two_pass.two_pass_switch, "render_alternates", return_value=[]),
+        patch.object(two_pass.mains_vote, "tape_family", _family),
+        patch.object(two_pass, "_pass_two", return_value=(corrected, "shift")),
+        patch.object(two_pass, "_mux"),
+        patch.object(two_pass, "log_msg"),
+    ):
+        assert two_pass.run("cathar", tmp_path, tmp_path / "o.wav", tmp_path / "v.mkv", tmp_path / "out.mkv", 1.0) is True
+    assert seen == {"family": corrected, "scan": corrected, "incumbent": corrected}
