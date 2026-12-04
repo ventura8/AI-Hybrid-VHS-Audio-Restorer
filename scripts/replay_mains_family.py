@@ -79,10 +79,15 @@ def _audio_for(row, audio_dir):
     return next(iter(sorted(Path(audio_dir).glob(row["clip"] + ".*"))), None)
 
 
+def _scannable(rows, audio_dir):
+    """[(row, path)] for the rows without error whose clip is in `audio_dir`."""
+    found = ((row, _audio_for(row, audio_dir)) for row in rows if not row.get("error"))
+    return [(row, path) for row, path in found if path]
+
+
 def exact_outcomes(rows, audio_dir, workers=2):
     """[(cls, outcome)] for the rows whose clip is in `audio_dir`, scanned on `workers` low-priority processes."""
-    readable = [row for row in rows if not row.get("error")]
-    pairs = [pair for pair in zip(readable, (_audio_for(row, audio_dir) for row in readable)) if pair[1]]
+    pairs = _scannable(rows, audio_dir)
     with ProcessPoolExecutor(max_workers=workers, initializer=_below_normal) as pool:
         notches = list(pool.map(_scan_notch, [path for _row, path in pairs]))
     return [(row["cls"], _graded(notch, row)) for (row, _path), notch in zip(pairs, notches)]
