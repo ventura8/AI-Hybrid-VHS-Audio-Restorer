@@ -164,6 +164,9 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         # The tracked print and the control curves move only the reference suppressor and the pause fill, after the
         # neural stage (modules/reference_suppress.py, pause_floor.py).
         "two_pass_tracked_print",
+        "tracked_print_bounded",
+        "tracked_print_max_raise_db",
+        "tracked_print_spp_max_hz",
         "two_pass_control_curves",
         # `two_pass_cathar_repair_for_apl` is deliberately not here: cathar's repair (modules/cathar_repair_apl.py)
         # runs inside the cached stages and changes the neural input, so the key stays in the config part, and its

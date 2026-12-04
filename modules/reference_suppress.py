@@ -30,6 +30,8 @@ both off, let the suppressor follow the tape over time:
   (`spp_noise_tracker`) runs on the next `SPP_READ_S` of the source from the scaled print, and its
   median after `SPP_SETTLE_S` may raise the print per bin up to `MAX_RAISE_DB`, never lower it.
   The print therefore never drops below the whole-file print.
+  `tracked_print_bounded` (off) caps both raises at `tracked_print_max_raise_db` and holds the SPP
+  raise to bins under `tracked_print_spp_max_hz` (`max_raise_db`, `spp_band`).
 - `two_pass_control_curves`: `noise_bias` and `gain_floor_db` per frame from `control_curves`
   (shipped offsets 0: the constants themselves, byte for byte).
 """
@@ -43,7 +45,13 @@ import soundfile as sf
 
 from . import analysis_timeline, control_curves, spectral_suppress, spp_noise_tracker, suppressor_gain
 from .blend_weights import FRAME, HOP, _frame_count
-from .config import TWO_PASS_CONTROL_CURVES, TWO_PASS_TRACKED_PRINT
+from .config import (
+    TRACKED_PRINT_BOUNDED,
+    TRACKED_PRINT_MAX_RAISE_DB,
+    TRACKED_PRINT_SPP_MAX_HZ,
+    TWO_PASS_CONTROL_CURVES,
+    TWO_PASS_TRACKED_PRINT,
+)
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
 
@@ -57,6 +65,19 @@ HISS_DEAD_DB = 1.0
 MAX_RAISE_DB = 12.0
 SPP_READ_S = 20.0
 SPP_SETTLE_S = 0.5
+
+
+def max_raise_db():
+    """The cap on the print's raise: `tracked_print_max_raise_db` with `tracked_print_bounded` on, else MAX_RAISE_DB."""
+    return TRACKED_PRINT_MAX_RAISE_DB if TRACKED_PRINT_BOUNDED else MAX_RAISE_DB
+
+
+def spp_band(raise_, freqs):
+    """The SPP raise per bin at `freqs`: with `tracked_print_bounded` on, one at and above `tracked_print_spp_max_hz`
+    (the level scale alone there); as it came otherwise."""
+    if not TRACKED_PRINT_BOUNDED:
+        return raise_
+    return np.where(freqs < TRACKED_PRINT_SPP_MAX_HZ, raise_, 1.0)
 
 
 def with_release(settings, release_db):
@@ -149,7 +170,7 @@ def hiss_scale(timeline, rows):
     hiss = scipy.ndimage.median_filter(timeline.hiss_db(), _rows_of(HISS_SMOOTH_S, timeline), mode="nearest")[rows]
     # Over the finite rows only; a row that reads no hiss (NaN) is not raised.
     offset = np.nan_to_num(hiss - control_curves.finite_percentile(hiss, HISS_REFERENCE_PERCENTILE) - HISS_DEAD_DB, nan=0.0)
-    return 10.0 ** (np.clip(offset, 0.0, MAX_RAISE_DB) / 10.0)
+    return 10.0 ** (np.clip(offset, 0.0, max_raise_db()) / 10.0)
 
 
 def _read_seconds(path, span):
@@ -175,7 +196,8 @@ def spp_raise(reference_wav, span, prints):
     if len(noise) <= settle:
         return np.ones_like(span_print)
     tracked = np.interp(own_freqs, tracker_freqs, np.median(noise[settle:], axis=0)) / to_tracker
-    return np.clip(tracked / np.maximum(span_print, spectral_suppress.EPS), 1.0, 10.0 ** (MAX_RAISE_DB / 10.0))
+    raised = np.clip(tracked / np.maximum(span_print, spectral_suppress.EPS), 1.0, 10.0 ** (max_raise_db() / 10.0))
+    return spp_band(raised, own_freqs)
 
 
 def scene_raises(reference_wav, timeline, noise, frames):
@@ -253,7 +275,15 @@ def _plan_tags(timeline):
     if timeline is None:
         return {}
     curves = control_curves.digest() if TWO_PASS_CONTROL_CURVES else "off"
-    return {"two_pass_tracked_print": int(TWO_PASS_TRACKED_PRINT), "two_pass_control_curves": curves}
+    tags = {"two_pass_tracked_print": int(TWO_PASS_TRACKED_PRINT), "two_pass_control_curves": curves}
+    return {**tags, **_bounded_tags()}
+
+
+def _bounded_tags():
+    """The bounded print's settings, for the name, while it moves the print; none with it off (the old name)."""
+    if not (TRACKED_PRINT_BOUNDED and TWO_PASS_TRACKED_PRINT):
+        return {}
+    return {"tracked_print_max_raise_db": TRACKED_PRINT_MAX_RAISE_DB, "tracked_print_spp_max_hz": TRACKED_PRINT_SPP_MAX_HZ}
 
 
 def _suppressed(reference_wav, restored_wav, target, settings, timeline):

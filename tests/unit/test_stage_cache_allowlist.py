@@ -143,6 +143,9 @@ READ_SITES = {
     # The tracked print and the control curves act in the reference suppressor and the pause fill, both after the
     # neural stage; two-pass only writes the timeline they read.
     "two_pass_tracked_print": ("TWO_PASS_TRACKED_PRINT", {"two_pass_maps.py:*", "reference_suppress.py:*"}),
+    "tracked_print_bounded": ("TRACKED_PRINT_BOUNDED", {"reference_suppress.py:*"}),
+    "tracked_print_max_raise_db": ("TRACKED_PRINT_MAX_RAISE_DB", {"reference_suppress.py:*"}),
+    "tracked_print_spp_max_hz": ("TRACKED_PRINT_SPP_MAX_HZ", {"reference_suppress.py:*"}),
     "two_pass_control_curves": (
         "TWO_PASS_CONTROL_CURVES",
         {"two_pass_maps.py:*", "reference_suppress.py:*", "pause_floor.py:*"},
