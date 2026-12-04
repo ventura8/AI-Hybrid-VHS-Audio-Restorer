@@ -2136,6 +2136,16 @@ Pitfalls:
   that keeps part of the old draw (a soft share everywhere correlated 0.41)
   reads smaller ties than a fresh draw would, and one that redraws a
   residual's musical-noise islands changes its texture, not its draw.
+- `fresh_floor` is not same-percept for a steady mains hum line, whatever
+  its docstring says: the 5 x 5 smoothed peak test keeps wide or loud notes
+  out but classes a 1-2 bin line noise-led (redraw share 0.96-1.0 on a
+  synthetic sine at 3-20 dB SNR), and the redraw turns it into noise of the
+  same envelope: 2-9 dB less prominence, phase continuity from 0.9-1.0 to
+  the noise value 0.5, harmonic shape rewritten. Any reading near the hum
+  bins sees hum turned to noise, so a line detector's `fresh_floor` flips
+  do not count against it; judge its robustness on the deterministic and
+  codec transforms (`MAINS_SERIES_FRESHFLOOR.md` in
+  `D:\ai_restore_work\v151_v2_confirm`).
 - The jitter report caches each near-copy as
   `<cache-dir>/noise_floor/<output key>_<transform>.wav` and reuses it on
   every later run: after changing a transform in `same_percept.py`, delete
@@ -3537,6 +3547,29 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
 
 - Never edit a `.cmd` file while `cmd.exe` runs it: cmd reads a batch file
   incrementally, so the edit lands mid-run.
+
+- Judge a screen against v1.5.1 with no switch, not v1.5.0's output: S is
+  v1.5.0, which kept 002 G3 (APL); v1.5.1's strict incumbent gate refuses
+  it, and three 24 s windows of incumbent hiss in G3 push
+  `hiss_island_kurt`'s whole-tape median (97 windows, half exact zeros)
+  from 0 to 0.42, a strict trip on every screen that keeps that incumbent.
+  Against a no-switch reference screen 01 (defect repair) reads a tie and
+  04's 002 island move goes; every other trip of 04-07 and 10 is the
+  switch's. Screen 01's renders stand in for that reference on 17 tapes
+  (screen 10's on 007; 014 stays approximate) (`BASELINE_ARTIFACT_TRIPS.md`,
+  `SCREEN01_ANALYSIS.md`). A median over a set about half zeros flips on a
+  few windows; reading it as a mean would change the ear and needs its own
+  confirmation.
+
+- Busy checks in `.cmd` runners (`for /f` over a PowerShell
+  `Get-CimInstance Win32_Process` CommandLine match): the query matches its
+  own `cmd.exe`, so exclude `*Get-CimInstance*`; a session-0 SYSTEM
+  `cmd.exe` has an unreadable command line, so exclude session 0 when
+  unreadable counts as busy; a doubled backslash in the regex arrives as
+  one inside `for /f`, the query errors and reads 0, idle.
+
+- `mon.py` always exits 0 whatever its child did: read the child's log.
+  `SET` clears `ERRORLEVEL` in a `.cmd`: save it to a variable first.
 
 - The campaign's children inherit `TEMP`, which pointed at C: (96% full;
   an earlier run died of ENOSPC). Set `TEMP` and `TMP` to

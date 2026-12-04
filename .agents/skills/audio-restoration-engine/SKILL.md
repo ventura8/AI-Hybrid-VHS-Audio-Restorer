@@ -202,6 +202,32 @@ audio alignment, or FFmpeg multiplexing.
      hits at 4-5 dB (5.25: 9, 6: 8) with the fewest flips at 4.0-4.5 and
      the same 13 music passes as 5; IA 018 reads 4.33-5.25 under the
      transforms, so 5 dB refused it under a fresh floor: the gate is 4.5.
+     Rates on those 299 (18 local tapes, 281 IA hunt excerpts): the head
+     fires on 168, 135 of them with both families under 6 dB (noise), 15
+     the wrong family, 18 right; it notches 10 of the 18 hum-free local
+     tapes (excess at most 3.7 dB). `confirmed` only drops a head notch,
+     never switches its family. The head also misses 29 IA clips at 6 dB or
+     more: 3 are digital silence (float round-off reads 33.5 dB at both
+     families), about 4 open quiet or hum-free in the first 0.74 s, 2 have
+     the right family barred by the hiss-read line rate, 10 carry the
+     excess only at h3-h8 (the head tests f and 2f; several are programme
+     partials), and 10 have an off-bin or spread line that one 0.74 s
+     rectangular FFT never lifts 1.8x over its neighbours. Only 10 keep
+     6 dB in the quietest 30% of frames (hum persists when programme
+     stops). hum_cancel's "no line at the fundamental" refusal is waived
+     only when the scanner notched upstream, so the head's silence also
+     refuses it: APL cancels on 4 of the 29 (`MISSED_HUM.md`,
+     `MAINS_VOTE_RATES.md` in `D:\ai_restore_work\v151_v2_confirm`).
+     Fixture limit: realistic-v2's music beds hold one fixed chord from
+     98 / 110 Hz roots with a 55 Hz bass, so their whole-signal family
+     excess has a median of 12.6 dB against 3.9 dB (p90 8.7) on 79 IA music
+     clips, and `quiet_frame_prominence_db`'s +-1-bin peak (2.7 Hz bins)
+     reads a steady tone up to about 10 Hz off a mains line as the line.
+     The lines are near multiples, not exact ones. A random key with chord
+     changes more than doubled the false notches (adds on hum-free music
+     went from 14 to 36) and was rejected; a real fix needs denser, less
+     line-like music and must pass `validate_fixture_realism.py`
+     (`FIXTURE_MAINS_MULTIPLES.md`).
    - `_detect_enclosure_resonance_notch`: Requires a high-contrast bump of
      moderate width in the averaged spectral envelope, so speech formants and
      harmonic spikes are rejected.
@@ -1405,7 +1431,7 @@ audio alignment, or FFmpeg multiplexing.
   30-31 s changed 10-89 samples 20-25 s away). A cut on that grid with no sample
   at or above the threshold (absolute, 0.95) within 1 s gives the whole file's
   samples back; a grid cut 0.01 s from clipping changed 12.
-  `cathar_declip_chunked` (off until the 71 min proof below) cuts each channel
+  `cathar_declip_chunked` (off until the 65 min proof below) cuts each channel
   near every `cathar_declip_chunk_minutes` (5) at such a point, or not at all
   where none lies within 60 s (`modules/cathar_declip_chunks.py`), and runs
   every (channel, chunk) part at once, one per physical core, within the free
@@ -1423,7 +1449,7 @@ audio alignment, or FFmpeg multiplexing.
   GB; Tele7abc x8: 6,231 clipped, 71.2 to 34.2 s; Vaccin x6: 17,095 clipped,
   535.7 to 58.5 s, RAM 3.8 to 6.0 GB), six clipped IA clips at 4 s chunks (1 to
   34,161 clipped samples, 1.7-7.3x). Long tape: the whole-file pass ran out of
-  memory at about 26 GB on a 71 min tape; identity proof pending; the switch
+  memory at about 26 GB on a 65 min tape; identity proof pending; the switch
   stays off until it shows no differing sample. The scan, split and merge stream
   2^20 frames at a time; mono tapes chunk too; a failed part cancels the parts
   not started and kills the running ones. Whole-file declip needs about 45 GiB
@@ -1453,7 +1479,7 @@ audio alignment, or FFmpeg multiplexing.
   7 GB + 7.2 GB per hour of tape per neural job, 3.7 GB of GPU memory) fits
   under the RAM less a tenth. cathar takes 3 GB + 45 GB per hour (its declip's
   measured slope: the summed RSS of both per-channel SPADE processes, 50.17 GB
-  on the 65.4 min declip input of the 71 min tape; SOTI 28, Gaudeamus 2x 25 were
+  on the 65.4 min declip input, the whole tape; SOTI 28, Gaudeamus 2x 25 were
   milder tapes, and "past 26 GB" only the lower bound of a run that died with
   error 1455), `auto` the larger of the neural and cathar models since it may
   route to cathar: on 2026-12-02 the shared 7.2 GB per hour let about 11 long
@@ -1791,7 +1817,7 @@ captures; the candidates enter only where the ear confirms them per region.
   12). Both stay off; the other v2 keys are PENDING, cepstral smoothing
   among them (set 05 failed on a full disk, 0 scored)
   (`docs/configuration.md`, "Two-pass v2 status").
-- On a 71 min stereo 48 kHz tape (2026-12-02/03,
+- On a 65 min stereo 48 kHz tape (2026-12-02/03,
   `D:/ai_restore_work/v151_longtape`, `mem_*.csv`) cathar peaked at 50.2 GB (the
   summed RSS of both per-channel declip processes, about 25 GB each) in its
   whole-file SPADE declip (two per-channel processes), `auto` at 17.35 GB, its

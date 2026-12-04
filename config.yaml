@@ -702,7 +702,7 @@ cathar_declip_mode: "always"
 # no sample at or above cathar_declip_threshold within 1 s; the output is the
 # whole-file declip's, sample for sample (docs/configuration.md). Off until the
 # long-tape identity proof: the whole-file pass ran out of memory at about 26 GB
-# on a 71 min tape; identity proof pending. A tape whose whole-file declip
+# on a 65 min tape; identity proof pending. A tape whose whole-file declip
 # (about 45 GiB per hour of stereo, the summed RSS of both per-channel
 # processes) exceeds the RAM available now, less the reserve and a concurrent
 # neural chunk's reservation, chunks anyway, with a WARNING.

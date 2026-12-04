@@ -1663,7 +1663,7 @@ turning the curves on changes no sample. `two_pass_model_switch` is the
 switch that selects the region switch (its renders, padding and stage-cache
 key); `two_pass_model_candidates` only lists the extra models it may offer.
 
-**Long tapes and memory** (measured 2026-12-02/03 on a 71 min, 1.18 h,
+**Long tapes and memory** (measured 2026-12-02/03 on a 65.4 min, 1.09 h,
 stereo 48 kHz tape, `D:/ai_restore_work/v151_longtape`, `mem_cathar.csv`
 and `mem_auto.csv`): cathar peaked at 50.2 GB, in its whole-file SPADE
 declip: the summed RSS of both per-channel processes, about 25.3 GB each, on
@@ -2189,7 +2189,7 @@ listening session decides otherwise:
   without being flagged; `detected` also saves the stage's runtime (5.29 s
   on an 8 s fixture). `cathar_enable_declip` false runs no declip in either
   mode.
-- `cathar_declip_chunked` (false until the 71 min proof) and
+- `cathar_declip_chunked` (false until the 65 min proof) and
   `cathar_declip_chunk_minutes` (5): cathar's SPADE declip is single-threaded
   (about 0.4x realtime on a clipped tape, 7.9 GB on a 32 min tape). It already
   ran each channel in its own process; with the switch on each channel is also
@@ -2212,12 +2212,12 @@ listening session decides otherwise:
   11.8 to 3.5 GB; Tele7abc x8: 6,231 clipped, 71.2 to 34.2 s; Vaccin x6: 17,095
   clipped, 535.7 to 58.5 s, RAM 3.8 to 6.0 GB), six clipped IA clips at 4 s
   chunks (1 to 34,161 clipped samples, 1.7-7.3x). Long tape: the whole-file pass
-  ran out of memory at about 26 GB on a 71 min tape; identity proof pending; the
+  ran out of memory at about 26 GB on a 65 min tape; identity proof pending; the
   switch stays off until it shows no differing sample. Mono tapes chunk too.
   Each part's RAM is 0.3 GB plus 14 GB per channel-hour
   (`batch_jobs.CATHAR_RAM_GB_PER_HOUR`, 45 GiB per hour of stereo tape: the
   summed RSS of both per-channel SPADE processes, 50.17 GB on the 65.4 min
-  declip input of the 71 min tape; SOTI 28 and Gaudeamus 2x 25 were milder
+  declip input of the 65 min tape; SOTI 28 and Gaudeamus 2x 25 were milder
   tapes). The scan for cuts, the split and the merge stream 2^20 frames at a
   time. When the switch is off and the whole-file declip's estimate exceeds the
   machine's RAM less its reserve (about 1.27 h of stereo tape on 64 GB; the
@@ -4250,7 +4250,7 @@ cathar is `cathar` and `cathar_vhs`; FFmpeg is `vhs_native`, `ffmpeg_native`,
 included; `auto` takes the larger of its neural need and cathar's, since it may
 route a tape to cathar. cathar's figure is its SPADE declip's steep measured
 slope: the summed RSS of both per-channel SPADE processes, 50.17 GB on the 65.4
-min declip input of the 71 min tape (42.9 GiB per hour); 3.41 GB on SOTI (7.2
+min declip input of the 65 min tape (42.9 GiB per hour); 3.41 GB on SOTI (7.2
 min, 28 GB per hour) and 11.8 GB on Gaudeamus 2x (28 min, 25) were milder tapes,
 and "past 26 GB" only the lower bound of a run that died with Windows error
 1455; 7.9 GB on a 32 min tape (2026-12-02, 14.8) was the outlier, SPADE's work
@@ -4260,14 +4260,14 @@ declick. The declip runs each channel of a stereo file in its own process at
 once and merges them, sample-identical to the whole-file declip. The GPU count
 keeps 1.5 GB for the desktop.
 
-After the declip the long-tape RAM test (`v151_longtape`, 71 min)
+After the declip the long-tape RAM test (`v151_longtape`, 65 min)
 peaked in the sync and the ear judge; three of those peaks are now smaller,
 each byte for byte the output it replaced (`tests/unit/test_stream_shift.py`,
 synthetic audio, every lag, channel count and source subtype):
 
 - The shift sync (`modules/stream_shift.py`) writes the processed track in
   blocks of 2^20 frames instead of reading it whole as float64 and rolling a
-  copy: about 5 GB per hour of stereo tape at 44.1 kHz (5.65 GB on 71 min)
+  copy: about 5 GB per hour of stereo tape at 44.1 kHz (5.65 GB on 65 min)
   becomes about 50 MB whatever the length. Each write but the last starts
   at a multiple of the block, so libsndfile's PEAK chunk is the one the
   single write produced; the only bytes two writes ever differ in are the
