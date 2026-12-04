@@ -32,6 +32,11 @@ def slug_for(name, tape_map=DEFAULT_TAPE_MAP):
     for keyword, slug in tape_map.items():
         if keyword in folded:
             return slug
+    return _first_word_slug(folded)
+
+
+def _first_word_slug(folded):
+    """The first word's letters, digits and hyphens (48 chars at most), else "tape"."""
     return "".join(ch for ch in folded.split()[0] if ch.isalnum() or ch == "-")[:48].strip("-") or "tape"
 
 

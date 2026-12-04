@@ -73,10 +73,20 @@ def _problem(name, value, spec):
     kind, low, high = spec
     if isinstance(kind, set):
         return _choice_problem(name, value, kind)
+    if kind is bool or kind is str:
+        return _typed_problem(name, value, kind)
+    return _number_problem(name, value, low, high)
+
+
+def _typed_problem(name, value, kind):
+    """A true/false setting that is not a bool, or a model name that is not a bare filename."""
     if kind is bool:
         return None if isinstance(value, bool) else f"{name}: expected true/false, got {value!r}"
-    if kind is str:
-        return None if config_mod._is_bare_filename(str(value)) else f"{name}: model names must be bare filenames"
+    return None if config_mod._is_bare_filename(str(value)) else f"{name}: model names must be bare filenames"
+
+
+def _number_problem(name, value, low, high):
+    """A numeric setting that is not a number (a bool is not one) or falls outside its range."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return f"{name}: expected a number, got {value!r}"
     return _range_problem(name, value, low, high)
