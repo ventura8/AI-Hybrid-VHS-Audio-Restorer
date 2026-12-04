@@ -127,11 +127,16 @@ def _ramp(count):
 
 
 def events_for(stage):
-    """The active map's events this stage repairs, or None with no map active."""
+    """The active map's events this stage repairs, or None with no map active; a click `two_pass_repair_audible_only`
+    leaves alone is not one of them."""
     defect_map = _ACTIVE.get()
     if defect_map is None:
         return None
-    return [event for event in defect_map.get("events") or () if event_repair.spanned_of_kind(event, STAGES[stage][0])]
+    return [event for event in defect_map.get("events") or () if _repairs(event, STAGES[stage][0])]
+
+
+def _repairs(event, kinds):
+    return event_repair.spanned_of_kind(event, kinds) and not event_repair.skipped_inaudible(event)
 
 
 def mode(stage):

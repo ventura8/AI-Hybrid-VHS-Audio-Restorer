@@ -138,9 +138,10 @@ def _positive_rate(document):
 
 
 def has_spans(defect_map):
-    """Whether `defect_map` (a dict or a path) is well formed and lists an event with a non-empty sample range."""
+    """Whether `defect_map` (a dict or a path) is well formed and lists an event with a non-empty sample range, a click
+    `two_pass_repair_audible_only` leaves alone not counted."""
     defect_map = load_map(defect_map)
-    return defect_map is not None and any(spanned(event) for event in defect_map["events"])
+    return defect_map is not None and any(spanned(event) and not skipped_inaudible(event) for event in defect_map["events"])
 
 
 def repair_events(defect_map):
@@ -150,7 +151,19 @@ def repair_events(defect_map):
 
 
 def _repairable(event):
-    return spanned_of_kind(event, REPAIR_KINDS)
+    return spanned_of_kind(event, REPAIR_KINDS) and not skipped_inaudible(event)
+
+
+def skipped_inaudible(event):
+    """Whether `two_pass_repair_audible_only` leaves `event` alone: a click whose meta reads it inaudible.
+
+    `defect_impulses` sets `meta["audible"]` from `defect_audibility.click_nmr_db`; a click without the flag (no
+    audibility read) is repaired, as is every other kind.
+    """
+    if not cfg.TWO_PASS_REPAIR_AUDIBLE_ONLY or event.get("type") != "click":
+        return False
+    meta = event.get("meta")
+    return isinstance(meta, dict) and meta.get("audible") is False
 
 
 def spanned(event):
@@ -167,13 +180,18 @@ def spanned_of_kind(event, kinds):
 
 
 def active_map(strategy):
-    """The strategy's defect map when it lists a repairable event, else None (every repair stage then runs as today).
+    """The strategy's defect map when it lists an event of a repair kind, else None (every repair stage then runs as today).
+
+    A map whose only such events are clicks `two_pass_repair_audible_only` leaves alone stays active: nothing needs a
+    repair, so the event stages repair nothing, rather than None widening them to the whole file. With the key off
+    this is exactly "lists a repairable event".
 
     Two-pass puts the map into a group's strategy only with `two_pass_defect_repair` on (`two_pass._scanned`), so the
     key reaches the cached chain through the strategy, which the stage cache keys, and is never read here.
     """
     defect_map = strategy_map(strategy)
-    return defect_map if repair_events(defect_map) else None
+    events = (defect_map or {}).get("events") or ()
+    return defect_map if any(spanned_of_kind(event, REPAIR_KINDS) for event in events) else None
 
 
 def strategy_map(strategy):

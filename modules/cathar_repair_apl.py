@@ -58,9 +58,14 @@ def repair_map(strategy):
 
 
 def events_of(defect_map, kinds):
-    """The map's spanned events whose type is one of `kinds`, in order."""
+    """The map's spanned events whose type is one of `kinds`, in order, less the clicks
+    `two_pass_repair_audible_only` leaves alone (`event_repair.skipped_inaudible`)."""
     events = defect_map.get("events") if isinstance(defect_map, dict) else None
-    return [event for event in events or () if event_repair.spanned_of_kind(event, kinds)]
+    return [event for event in events or () if _wanted(event, kinds)]
+
+
+def _wanted(event, kinds):
+    return event_repair.spanned_of_kind(event, kinds) and not event_repair.skipped_inaudible(event)
 
 
 def apply_when_needed(source_wav, audio_dir, strategy, total_duration=None):
