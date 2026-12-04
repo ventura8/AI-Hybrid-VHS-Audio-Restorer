@@ -2003,7 +2003,16 @@ holds the calibration's `fresh_realisation`, `floor_noise`, `allpass` and
 with `--transforms hiss`): `gain_up_0_1`, `gain_down_0_1` (x 10^(+-0.1/20)),
 `delay_0_37` (FFT fractional delay, pad 8192), `resample_soxr` (librosa soxr_hq
 round trip through `round_trip_rate`, never `resample_poly`), `requantise_16`
-and `fresh_floor_a/b/c` (30 s blocks, 1 s crossfade; STFT 1024 / 768). The
+and `fresh_floor_a/b/c` (30 s blocks, 1 s crossfade; STFT 1024 / 768).
+Opt-in, not in the set: `fresh_floor_tone_a/b/c` (`tone_safe=True`, branch
+`fix/fresh-floor-tones`, 2026-12-04) keep
+`same_percept.tone_cells` out of the redraw: a narrow peak on the unsmoothed
+spectrum (5-frame mean, 3-bin median over 4x the 21-bin median) or a
+phase-continuous cell (31-frame advance coherence over 0.8). The default
+redraw replaces 87-100 % of a steady mains line's bin with noise (its phase
+continuity falls from 0.9-1.0 to the noise value 0.5), because the 5 x 5
+envelope smears a 1-2 bin line under the peak test's 2x; the tie bands below
+still come from the default redraw. The
 noise-led cells have a 5 x 5 envelope within 3x the block's per-bin P20 of
 it and within 2x the median envelope of the 21 bins around it; each mixes
 one file-long seeded white noise at the envelope power-complementarily with
