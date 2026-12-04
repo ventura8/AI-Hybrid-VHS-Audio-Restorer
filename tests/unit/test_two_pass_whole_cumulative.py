@@ -74,6 +74,10 @@ def _assert_cleaned(tmp_path):
     assert not list(tmp_path.glob("g*/cumulative_*.wav"))
 
 
+def _assert_logged(out, lines):
+    assert all(line in out for line in lines)
+
+
 def _gate_all(groups, incumbent):
     for group, folder in groups:
         assert two_pass.gate(group, folder / "s.wav", folder, incumbent, RATE) == "incumbent"
@@ -166,3 +170,36 @@ def test_the_stitch_is_removed_when_the_judge_fails(tmp_path, monkeypatch):
     with pytest.raises(IndexError):
         two_pass_whole_gate.resolve([group], incumbent, RATE)
     assert not (folder / "cumulative_cathar.wav").exists()
+
+
+def test_an_accepted_plain_win_takes_its_level_gain(tmp_path, monkeypatch, capsys):
+    incumbent = _tape(tmp_path, monkeypatch)
+    won, folder = _group(tmp_path, 0, 0)
+    _judge(monkeypatch, {"g0": 0.5}, [1.1], wins={"g0"})
+    _gate_all([(won, folder)], incumbent)
+    assert won.engine == "cathar"
+    assert won.gain == pytest.approx(two_pass.level_gain(folder / "incumbent.wav", won.renders["cathar"]))
+    _assert_logged(
+        capsys.readouterr().out, ["Incumbent gate: held for the cumulative check", "Cumulative whole-file check of G0 cathar: kept"]
+    )
+
+
+def test_the_held_list_is_cleared_when_a_read_fails(tmp_path, monkeypatch):
+    incumbent = _tape(tmp_path, monkeypatch)
+    group, folder = _group(tmp_path, 0, 0)
+    _judge(monkeypatch, {"g0": 0.4}, [])
+    span = two_pass.cut_incumbent(incumbent.path, group, folder / "incumbent.wav", RATE)
+    incumbent.deferred.append((0.4, 0, group, "cathar", span))
+    with pytest.raises(IndexError):
+        two_pass_whole_gate.resolve([group], incumbent, RATE)
+    assert not incumbent.deferred
+
+
+def test_a_stitch_that_stays_warns_instead_of_failing(tmp_path, monkeypatch):
+    monkeypatch.setattr(two_pass_whole_gate.time, "sleep", lambda _s: None)
+
+    def stuck(_self, missing_ok=False):
+        raise PermissionError(missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", stuck)
+    assert not two_pass_whole_gate._remove_stitch(tmp_path / "cumulative_cathar.wav", attempts=2)

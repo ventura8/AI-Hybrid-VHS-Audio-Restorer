@@ -18,7 +18,9 @@ bound or not. Per group the check saw at most 0.38 dB of pump on Tata 014 while 
 One whole-file read per held pick; each stitch is deleted once judged.
 """
 
+import gc
 import math
+import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -114,14 +116,26 @@ def whole_incumbent(incumbent):
 
 
 def resolve(groups, incumbent, rate):
-    """The held provisional groups, best distance first, each kept only if the running result stays within every
-    guard's max_move of the whole incumbent; `groups` are the tape's groups (their gate choices already applied)."""
-    held = sorted(incumbent.deferred, key=_order) if incumbent is not None else []
-    for _distance, _number, group, name, span in held:
-        if _cumulative_passes(groups, group, (name, span), incumbent, rate):
-            _accept(group, name, span, incumbent)
-    if held:
+    """The held picks (the long groups' gate wins, else their provisional renders), best distance first, each kept
+    only if the running result stays within every guard's max_move of the whole incumbent; `groups` are the tape's
+    groups (their gate choices already applied). The held list is cleared even when a read fails."""
+    if incumbent is None:
+        return
+    try:
+        for _distance, _number, group, name, span in sorted(incumbent.deferred, key=_order):
+            _resolve_one(groups, group, (name, span), incumbent, rate)
+    finally:
         incumbent.deferred.clear()
+
+
+def _resolve_one(groups, group, pick, incumbent, rate):
+    if _cumulative_passes(groups, group, pick, incumbent, rate):
+        _accept(group, *pick, incumbent)
+
+
+def is_held(group, incumbent):
+    """Whether `group`'s pick waits for the cumulative check."""
+    return incumbent is not None and any(item[2] is group for item in incumbent.deferred)
 
 
 def _order(item):
@@ -148,10 +162,24 @@ def _cumulative_passes(groups, group, pick, incumbent, rate):
         stitched = stitch_groups([*accepted, _chosen(group, name, span)], incumbent, rate, out)
         whole = judge.judge(incumbent.original, stitched)
     finally:
-        out.unlink(missing_ok=True)
+        _remove_stitch(out)
     moved = judge.moved_worse(whole_held, whole)
     _log_cumulative(f"G{group.number} {name}", moved, whole_held, whole)
     return not moved
+
+
+def _remove_stitch(path, attempts=5, delay_s=0.2):
+    """Deletes a cumulative stitch, retrying briefly for the handles Windows releases late; a WARNING, never an error,
+    when it stays (it must not fail the tape or mask the judge's own exception)."""
+    gc.collect()
+    for attempt in range(attempts):
+        try:
+            Path(path).unlink(missing_ok=True)
+            return True
+        except OSError:
+            time.sleep(delay_s * (attempt + 1))
+    log_msg(f"    [Warning] Could not remove the cumulative stitch {path}; it goes with the work directory.", level="WARNING")
+    return False
 
 
 def _log_cumulative(name, moved, held, whole):

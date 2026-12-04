@@ -578,8 +578,10 @@ order), and every held pick already accepted. A pick is refused when any
 `MOVE_GUARDS` reading there moves worse than its max_move, bound or not, or
 is lost (the strict screen's rule). The cost is one whole-file read per held
 pick. Each `cumulative_<name>.wav` is deleted once judged, even on an
-error: one is about 4.4 GB on a 3.5 h stereo tape. Off, nothing is held and
-every output keeps its bytes.
+error (retried, and only a WARNING if it stays): one is about 4.4 GB on a
+3.5 h stereo tape. The gate line of a held group reads "held for the
+cumulative check"; the cumulative line that follows names its verdict.
+Off, nothing is held and every output keeps its bytes.
 
 **Stage timing and the ear's memos** (2026-12-03, logging and caching only:
 every output and every verdict keeps its bytes). Each two-pass step logs

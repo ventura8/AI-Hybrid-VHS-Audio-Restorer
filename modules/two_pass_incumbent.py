@@ -98,7 +98,8 @@ def gate(group, source, folder, incumbent, rate):
     verdicts = {engine: judge.judge(judged_source, judged[engine]) for engine in group.renders}
     choice = two_pass_whole_gate.recheck(judge.prefer_over(held, verdicts), group, (held, verdicts), (span, incumbent), rate)
     texts = ", ".join(gate_text(engine, verdict, held, choice) for engine, verdict in verdicts.items())
-    log_msg(f"    [Two-pass] Incumbent gate: {choice} ({verdict_text(INCUMBENT, held)}, {texts})")
+    shown = "held for the cumulative check" if two_pass_whole_gate.is_held(group, incumbent) else choice
+    log_msg(f"    [Two-pass] Incumbent gate: {shown} ({verdict_text(INCUMBENT, held)}, {texts})")
     return apply_choice(group, choice, span, incumbent)
 
 
