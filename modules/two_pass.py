@@ -44,6 +44,7 @@ import soundfile as sf
 
 from . import config as cfg
 from . import (
+    mains_vote,
     two_pass_cathar_auto,
     two_pass_cluster,
     two_pass_concurrency,
@@ -622,7 +623,8 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
         folder = Path(work_dir) / "two_pass"
         incumbent = render_incumbent(original_wav, folder, tape_engine, tape_strategy, video_dur)
         incumbent.alternates = two_pass_switch.render_alternates(original_wav, folder, incumbent, video_dur)
-        restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
+        with mains_vote.tape_family(original_wav):
+            restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
         _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))
         return True
 

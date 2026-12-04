@@ -345,10 +345,13 @@ batch_jobs: auto
 #     of 50 / 60 Hz with the larger whole-signal harmonic excess, 6 dB or more,
 #     notched at its fundamental; the line rate breaks only an exact tie; no head
 #     fire, no notch. Replayed on 299 clips (MAINS_VOTE_RATES.csv): 135 of 135
-#     noise fires dropped, 15 of 15 wrong families corrected, 18 right kept. The head fires on 51% of white-noise draws and
-#     a hiss-read line rate forbids the real family (a 49.95 Hz hum under 15734 is
-#     never named 50). In two-pass it reads each group's whole source. Changes
-#     bytes wherever the head fires; not judged by ear yet.
+#     noise fires dropped, 15 of 15 wrong families corrected, 18 right kept (the
+#     same on the clips' real audio). The head fires on 51% of white-noise draws
+#     and a hiss-read line rate forbids the real family (a 49.95 Hz hum under
+#     15734 is never named 50). "Whole signal" is the scan's analysis audio: four
+#     60 s blocks, only the first 60 s under 240 s ('confirmed' too). In
+#     two-pass each group's head triggers, the whole tape's readings decide.
+#     Changes bytes wherever the head fires; not judged by ear yet.
 # ------------------------------------------------------------------------------
 afftdn_nr: 10.0
 afftdn_nf: -55.0

@@ -19,7 +19,7 @@ RATE = 44100
 VOTE_CONSTANT = "modules.filters.SCANNER_MAINS_VOTE"
 FAMILY = "family"
 LOG = "modules.mains_vote.log_msg"
-READING = "harmonic_excess_db"
+READING = "excess_by_family"
 NTSC_LINE_HZ = 15734.0
 PAL_LINE_HZ = 15625.0
 
@@ -110,7 +110,7 @@ def test_the_head_fires_on_noise_and_the_family_vote_clears_every_fire():
 
 def test_a_head_that_did_not_fire_reads_nothing():
     """No head vote, no notch and no whole-signal reading: the vote never adds a notch."""
-    with patch.object(filters, "_head_mains_vote", return_value=0.0), patch.object(spectral_denoise, READING) as reading:
+    with patch.object(filters, "_head_mains_vote", return_value=0.0), patch.object(mains_vote, READING) as reading:
         assert _family(_series(50.0), 0.0) == 0.0
     assert reading.called is False
 
@@ -136,13 +136,13 @@ def test_the_trigger_is_the_shipped_head_vote():
 )
 def test_the_line_rate_only_breaks_a_tie(readings, line_rate_hz, expected):
     """Only an exact tie goes to the line rate's family (a-e home video's 6.55 / 6.30 under 15734 stays 50); 6 dB is inclusive."""
-    with patch.object(spectral_denoise, READING, side_effect=lambda _s, _r, hz: readings[hz]), patch(LOG):
+    with patch.object(mains_vote, READING, return_value=readings), patch(LOG):
         assert mains_vote.family_notch(np.zeros(4), RATE, 100.0, line_rate_hz) == expected
 
 
 def test_a_corrected_family_is_logged():
     """A head 120 on a 50 Hz tape names both frequencies."""
-    with patch.object(spectral_denoise, READING, side_effect=lambda _s, _r, hz: 9.0 if hz == 50.0 else 1.0), patch(LOG) as log:
+    with patch.object(mains_vote, READING, return_value={50.0: 9.0, 60.0: 1.0}), patch(LOG) as log:
         mains_vote.family_notch(np.zeros(4), RATE, 120.0)
     assert "the head's 120 Hz corrected to 50 Hz (9.00 dB" in log.call_args.args[0]
 
@@ -158,3 +158,41 @@ def test_the_family_flows_to_every_consumer():
     assert "f=50.0" in graph and "f=100.0" in graph
     assert cathar._dehum_freq_arg(notch, autodetect=False) == "50"
     assert hum_cancel._scanner_notch_hz({"profile": {"notch_hz": notch}}) == 50.0
+
+
+def test_one_spectrum_reads_what_harmonic_excess_db_reads():
+    """Both families from one Welch spectrum equal the two separate readings."""
+    signal = _series(49.95, seconds=4)
+    both = mains_vote.excess_by_family(signal, RATE)
+    assert both == pytest.approx({hz: spectral_denoise.harmonic_excess_db(signal, RATE, hz) for hz in (50.0, 60.0)})
+
+
+def test_a_signal_under_one_frame_reads_zero_at_both():
+    """Under the 16384-sample frame both readings are 0 dB."""
+    assert mains_vote.excess_by_family(np.zeros(100), RATE) == {50.0: 0.0, 60.0: 0.0}
+
+
+def test_the_tape_readings_decide_inside_tape_family(tmp_path):
+    """Inside `tape_family` a group's head fire takes the tape's family, whatever the group's own signal reads."""
+    with patch(VOTE_CONSTANT, FAMILY), patch(LOG), patch("modules.utils.log_msg"):
+        with patch.object(mains_vote, "_tape_readings", return_value={50.0: 9.0, 60.0: 1.0}):
+            with mains_vote.tape_family(tmp_path / "tape.wav"):
+                inside = mains_vote.family_notch(_series(60.0), RATE, 120.0)
+        outside = mains_vote.family_notch(_series(60.0), RATE, 120.0)
+    assert (inside, outside, mains_vote._TAPE_EXCESS) == (50.0, 60.0, {})
+
+
+def test_tape_family_reads_nothing_outside_the_family_vote(tmp_path):
+    """Under 'head' the context reads no audio."""
+    with patch.object(mains_vote, "_tape_readings") as readings, mains_vote.tape_family(tmp_path / "tape.wav"):
+        pass
+    assert readings.called is False
+
+
+def test_the_tape_readings_come_from_the_scans_analysis_audio(tmp_path):
+    """The tape is read as the scan reads it; an unreadable tape gives no readings, so each group reads its own."""
+    signal = _series(50.0, seconds=2)
+    with patch.object(filters, "_read_audio_for_analysis", return_value=(signal, RATE)):
+        assert mains_vote._tape_readings(tmp_path / "t.wav") == mains_vote.excess_by_family(signal, RATE)
+    with patch.object(filters, "_read_audio_for_analysis", return_value=(None, None)):
+        assert mains_vote._tape_readings(tmp_path / "t.wav") == {}

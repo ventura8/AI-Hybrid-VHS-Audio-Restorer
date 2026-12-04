@@ -4,7 +4,7 @@ The scan's own vote (`filters._head_mains_vote`) reads the first 32768 samples a
 per candidate to stand 1.8 times over the bins two either side. On the IA hunt (2026-10-12,
 cathar 0.8.0 on CPU) it notched 123 of the 203 clips R0 reads as hum-free, and 29 of the 200
 hum-free realistic-v2 speech and chord fixtures. Here that notch is kept only where the whole
-analysed signal's eight harmonics of its family stand `MIN_EXCESS_DB` over their own
+analysed signal's (see below) eight harmonics of its family stand `MIN_EXCESS_DB` over their own
 neighbourhood (`spectral_denoise.harmonic_excess_db`, the reading `detect_mains_hz` votes on):
 the vote never adds a notch, so the chord beds a whole-signal vote reads as hum (13.4-15.2 dB of
 excess on targets that carry none) cannot gain one.
@@ -28,9 +28,22 @@ let it pick 60 against detect_mains_hz's 50. A head that did not fire keeps no n
 chord beds nor the 29 hum clips the head misses gain one (that stays a separate question). Replayed
 on the 299 clips of `v151_v2_confirm/MAINS_VOTE_RATES.csv` (`scripts/replay_mains_family.py`): all
 135 noise fires dropped, all 15 wrong families corrected, the 18 right ones kept.
+
+"The whole signal" in both votes is what the scan analyses (`filters._read_analysis_audio`): four
+evenly spaced 60 s blocks of a file of 240 s or more, and only the first 60 s of a shorter one.
+
+In two-pass (`tape_family`, entered by `two_pass.run`) each group's head stays its trigger, but the
+family and the 6 dB gate come from the whole tape's analysis audio, the material the incumbent's
+scan reads: hum belongs to the deck, so the groups agree with each other and with the incumbent,
+and a short group no longer reads borderline hum one way and its neighbour the other.
 """
 
-from . import spectral_denoise
+from contextlib import contextmanager
+
+import numpy as np
+import scipy.signal
+
+from . import filters, spectral_denoise
 from .filters import MAINS_CANDIDATES_BY_LINE_RATE, MAINS_FUNDAMENTAL_BY_HARMONIC
 from .utils import log_msg
 
@@ -42,6 +55,8 @@ from .utils import log_msg
 MIN_EXCESS_DB = 6.0
 # The two families' fundamentals 'family' chooses between, as detect_mains_hz does.
 FAMILIES_HZ = (50.0, 60.0)
+# The whole tape's readings while two-pass renders its groups ({} outside `tape_family`).
+_TAPE_EXCESS = {}
 
 
 def confirmed_notch(signal_data, sample_rate, notch):
@@ -85,11 +100,11 @@ def family_from_excess(excess_by_family, line_rate_hz=0.0):
 def family_notch(signal_data, sample_rate, head_notch, line_rate_hz=0.0):
     """The fundamental of the family the whole signal's harmonics carry, when the head fired, else 0.0 (logged).
 
-    `head_notch` is the head's vote; it only triggers the reading.
+    `head_notch` is the head's vote; it only triggers the reading. Inside `tape_family` the readings are the tape's.
     """
     if head_notch <= 0:
         return 0.0
-    excess = {family: spectral_denoise.harmonic_excess_db(signal_data, sample_rate, family) for family in FAMILIES_HZ}
+    excess = _TAPE_EXCESS or excess_by_family(signal_data, sample_rate)
     family = family_from_excess(excess, line_rate_hz)
     if family <= 0:
         log_msg(
@@ -103,3 +118,46 @@ def family_notch(signal_data, sample_rate, head_notch, line_rate_hz=0.0):
             f"({excess[family]:.2f} dB of harmonic excess)."
         )
     return family
+
+
+def _excess_db(triples):
+    """`spectral_denoise.harmonic_excess_db` on already read harmonic triples."""
+    if not triples:
+        return 0.0
+    peaks = sum(peak for _harmonic, peak, _floor in triples)
+    floors = sum(floor for _harmonic, _peak, floor in triples)
+    return float(10.0 * np.log10(peaks / floors))
+
+
+def excess_by_family(signal_data, sample_rate):
+    """{50.0: dB, 60.0: dB}: `harmonic_excess_db` at both families from one Welch spectrum."""
+    if len(signal_data) < spectral_denoise.MAINS_DETECT_MIN_SAMPLES:
+        return dict.fromkeys(FAMILIES_HZ, 0.0)
+    freqs, psd = scipy.signal.welch(signal_data, sample_rate, nperseg=spectral_denoise.MAINS_DETECT_MIN_SAMPLES)
+    return {
+        family: _excess_db(spectral_denoise.harmonic_triples(freqs, psd, family, spectral_denoise.MAINS_HARMONICS))
+        for family in FAMILIES_HZ
+    }
+
+
+def _tape_readings(wav_path):
+    """The whole tape's two readings on the scan's analysis audio, {} when it cannot be read."""
+    mono, sample_rate = filters._read_audio_for_analysis(wav_path)
+    return {} if mono is None else excess_by_family(mono, sample_rate)
+
+
+@contextmanager
+def tape_family(wav_path):
+    """Within it, 'family' takes its family and gate from `wav_path`'s readings (two-pass's whole tape).
+
+    Outside 'family' it reads nothing, so every other vote keeps its bytes and its cost.
+    """
+    if filters.SCANNER_MAINS_VOTE != "family":
+        yield
+        return
+    _TAPE_EXCESS.update(_tape_readings(wav_path))
+    log_msg(f"    [Two-pass] Mains family from the whole tape: {_TAPE_EXCESS}")
+    try:
+        yield
+    finally:
+        _TAPE_EXCESS.clear()

@@ -1881,15 +1881,25 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   The value flows through the strategy's `notch_hz`, so the
   pre-conditioning pair, `auto_pure_linear`'s harmonic notches, `cathar`'s
   dehum family under `scanner` and hum_cancel's waiver all take the
-  corrected family (`tests/unit/test_scanner_mains_family.py`). In
-  two-pass each group's scan reads the group's own source, so `family`
-  reads the whole group (every span), not its first 0.74 s, and the
-  trigger is that group's head. It does not read the whole tape: a group's
-  notch would then depend on the other groups, and one deck on one mains
-  gives every long group the tape's family anyway; a short group under
-  6 dB keeps no notch, which hum_cancel's own estimate still covers. It
-  changes the output wherever the head fires, so it waits for the ear's
-  screen (Tata audibility and v4 guards, IA `confirm_trips`, realistic-v2).
+  corrected family (`tests/unit/test_scanner_mains_family.py`). Both
+  readings come from one Welch spectrum (`mains_vote.excess_by_family`).
+  "The whole signal", here and in `confirmed`, is what the scan analyses
+  (`filters._read_analysis_audio`): four evenly spaced 60 s blocks of a
+  file of 240 s or more, and only the first 60 s of a shorter one. In
+  two-pass each group's head (on the group's own first 0.74 s) stays the
+  trigger, but the family and the 6 dB gate come from the whole tape's
+  analysis audio, the material the incumbent's scan reads
+  (`mains_vote.tape_family`, entered by `two_pass.run` around pass 2):
+  hum belongs to the deck, so the groups agree with each other and with
+  the incumbent, and a short group cannot read borderline hum one way
+  while its neighbour reads it the other. `--audio DIR` makes the replay
+  exact (the clips' real audio through the scan's reader, CRT search and
+  `_detect_mains_buzz_notch`, 2 workers at below-normal priority): on the
+  299 clips of `v150_night/src` it printed the same table. Grading
+  against `detect_family` is partly circular, since that column is the
+  same harmonic excess `family` votes on. It changes the output wherever
+  the head fires, so it waits for the ear's screen (Tata audibility and v4
+  guards, IA `confirm_trips`, realistic-v2).
 
 Measured on 2026-10-12 with `cathar` 0.8.0 on CPU (scratch evidence:
 `D:/ai_restore_work/scratch_hum`, local). Clips without hum are the IA hunt
