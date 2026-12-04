@@ -9,10 +9,13 @@ CRT search, its mains vote, the azimuth estimate) breaks that premise: its one-s
 mode is recorded in the run folder's `inputs_mode.json` (`{"ia": "all", "rv2": "all"}`), written only when the switch
 is on, so a default run's folder keeps its bytes; the report (`scripts/report_two_pass_confirmation.py`) names it.
 
-SINGLE_PASS_KEYS lists the `--feature` keys known to change the single pass. The driver refuses one of them in an ia
-or rv2 step without `--all-inputs`. The list is explicit and not exhaustive: a stage switch that also runs on a
-one-scene tape (the hum family guard, the suppressor's variants) changes the single pass as well; the campaign of
-2026-12-04 confirms those on multi-scene inputs, as their own two-pass question, so they are not refused.
+SINGLE_PASS_KEYS lists the `--feature` keys known to change the single pass: the scanner's (CRT search, mains vote,
+azimuth estimate), APL's hum family guard and the reference suppressor's variants (masking floor, cepstral smoothing,
+OM-LSA gain, soft guard; `suppressor_gain.py`, single pass in both engines). The driver refuses one of them in an ia or
+rv2 step without `--all-inputs`: the skip proof renders one one-scene input, so a key that moves only some tapes (a hum
+family mismatch) would pass it and every other one-scene input would be counted identical. The list is explicit and
+not exhaustive: any other key that acts outside two-pass (scanner, pre-conditioning, chain, suppressor, polish, mux)
+belongs here too.
 """
 
 import json
@@ -28,6 +31,11 @@ SINGLE_PASS_KEYS = (
     "scanner_mains_vote",
     "azimuth_estimate_method",
     "azimuth_reject_inverted_pair",
+    "hum_cancel_family_guard",
+    "suppress_masking_floor",
+    "suppress_cepstral_smoothing",
+    "suppress_omlsa_gain",
+    "reference_suppress_soft_guard",
 )
 
 

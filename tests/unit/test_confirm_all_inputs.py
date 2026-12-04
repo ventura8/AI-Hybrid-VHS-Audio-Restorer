@@ -85,6 +85,24 @@ def test_check_features_allows_local_holdout_and_all_inputs():
     ]
 
 
+@pytest.mark.parametrize(
+    "key",
+    [
+        "hum_cancel_family_guard",
+        "suppress_masking_floor",
+        "suppress_cepstral_smoothing",
+        "suppress_omlsa_gain",
+        "reference_suppress_soft_guard",
+    ],
+)
+def test_stage_switches_that_run_on_one_scene_tapes_are_single_pass_keys(key):
+    assert inputs_mode.single_pass_keys([key, "two_pass_tracked_print"]) == [key]
+    inputs_mode.check_features({key: True}, "local,holdout", False)
+    inputs_mode.check_features({key: True}, "ia,rv2", True)
+    with pytest.raises(SystemExit, match=f"{key} changes the single pass too, so the ia step"):
+        inputs_mode.check_features({key: True}, "local,ia", False)
+
+
 def test_record_sets_and_clears_without_creating(tmp_path):
     inputs_mode.record(tmp_path, "ia", False)
     assert not (tmp_path / inputs_mode.MODE_FILE).exists()

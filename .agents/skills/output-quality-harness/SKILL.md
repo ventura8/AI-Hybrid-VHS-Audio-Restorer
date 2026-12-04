@@ -3212,13 +3212,18 @@ same in both modes, so `local` and `holdout` (which render every input
 anyway) and the all-inputs ia and rv2 steps share one folder and one
 verdict. A `--feature` key in `SINGLE_PASS_KEYS` (`crt_detect_mode`,
 `scanner_mains_vote`, `azimuth_estimate_method`,
-`azimuth_reject_inverted_pair`) is refused in an ia or rv2 step without
-`--all-inputs`. The list is explicit, not exhaustive: stage switches that
-also run on a one-scene tape (`hum_cancel_family_guard`, the suppressor
-variants) change the single pass too, but the campaign of 2026-12-04
-confirms them as two-pass questions on multi-scene inputs, so refusing
-them would have stopped its runners. `run_phase_crt.cmd` passes the switch
-on its ia, rv2 and rv2joined steps.
+`azimuth_reject_inverted_pair`, `hum_cancel_family_guard`,
+`suppress_masking_floor`, `suppress_cepstral_smoothing`,
+`suppress_omlsa_gain`, `reference_suppress_soft_guard`) is refused in an
+ia or rv2 step without `--all-inputs`. The skip proof renders one
+one-scene input per set, so a key that moves only some tapes (the hum
+family guard acts only where the detected f0 is off the scanner's notch)
+passes it and every other one-scene input is counted identical: an
+unsound verdict, not a loud stop. The list is explicit, not exhaustive:
+any other key that acts outside two-pass (scanner, pre-conditioning,
+chain, suppressor, polish, mux) belongs in it too. `run_phase_crt.cmd`
+and `run_phase_v2b.next5.cmd` pass the switch on their ia, rv2 and
+rv2joined steps.
 
 `python -m scripts.report_two_pass_confirmation RUN_DIR... [--out FILE]`
 turns the runs' outputs (`local_verdict.json`, the `*_confirm_trips.txt`
