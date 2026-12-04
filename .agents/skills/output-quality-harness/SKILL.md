@@ -3463,8 +3463,11 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
   the same three groups (004 G6 cathar 118 s, 007 G3 cathar 502 s, 014 G4
   `auto_pure_linear` 30 s), so the engine alternates win them, not the
   switch. With no full no-switch Tata run, `collect.py` holds those three
-  as `BASELINE_WINS`, keyed (engine, seconds) as `read_gates` reports
-  them. Rescored that way, 01 trips (1 strict) and 04 trips (7 material,
+  as `BASELINE_WINS`, first keyed (engine, seconds) as `read_gates`
+  reports them, since keyed by clip (below): the gate lines name neither
+  clip nor group, so `group_wins` reads the clip from the batch's
+  "Processing Task" line and the group from its "[Two-pass] Group N"
+  line. Rescored that way, 01 trips (1 strict) and 04 trips (7 material,
   18 strict). `collect.py` refuses to screen on a gate parser without
   `GATE_NUMBER` (before fix/gate-parser it read 14 of 87 gates).
 
