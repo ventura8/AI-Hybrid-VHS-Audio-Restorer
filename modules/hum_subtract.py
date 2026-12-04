@@ -14,7 +14,8 @@ per span:
 4. The fit. Against the tracked phase each frame's harmonics are fitted by least squares (amplitude and phase per
    harmonic), resynthesised, overlap-added with a Hann window, and subtracted.
 
-The estimate is ramped in and out at the span's edges (`defect_span_apply.edge_ramp`), and nothing outside a span moves.
+Overlapping hum spans are joined before the fit (`merged`), so every estimate reads the unpatched input. The estimate
+is ramped in and out at the span's edges (`defect_span_apply.edge_ramp`), and nothing outside a span moves.
 Key `two_pass_hum_subtract`, off until the AI ear confirms it. The speed should be corrected first, so the harmonics
 stay narrow; this tracks what drift is left.
 """
@@ -257,6 +258,35 @@ def _estimator(strategy):
     return estimate
 
 
+def merged(found):
+    """The hum spans with each overlapping run joined into one (`spans` sorts them by start).
+
+    `defect_span_apply.patch` patches the spans in turn, and a span estimated after an overlapping one read audio that
+    span had already patched: the second fit took the first's residual for hum. A joined span is fitted once, on the
+    unpatched input. Spans overlap when one starts before the other ends and they share a channel; the joined span
+    covers the channels of both and keeps the first one's meta (its fundamental).
+    """
+    joined = []
+    for span in found:
+        if joined and _overlap(joined[-1], span):
+            joined[-1] = _joined(joined[-1], span)
+        else:
+            joined.append(span)
+    return joined
+
+
+def _overlap(first, second):
+    """Whether `second` (starting no earlier) starts inside `first` and shares a channel with it."""
+    return second.start < first.end and bool(set(first.channels) & set(second.channels))
+
+
+def _joined(first, second):
+    """One span over two overlapping ones."""
+    channels = tuple(sorted(set(first.channels) | set(second.channels)))
+    severity = max(first.severity, second.severity)
+    return defect_span_apply.Span(first.start, max(first.end, second.end), channels, severity, first.meta)
+
+
 def apply_when_needed(source_wav, audio_dir, strategy=None):
     """Subtracts the mains hum in the defect map's hum spans; returns the new path, or the input untouched."""
     if not TWO_PASS_HUM_SUBTRACT:
@@ -271,7 +301,7 @@ def apply_when_needed(source_wav, audio_dir, strategy=None):
 
 def _apply(source_wav, audio_dir, strategy):
     """The subtraction on the map's hum spans; the input when there are none or none changed."""
-    found = defect_span_apply.spans_in_file(defect_span_apply.load(strategy), "hum", source_wav)
+    found = merged(defect_span_apply.spans_in_file(defect_span_apply.load(strategy), "hum", source_wav))
     if not found:
         log_msg("    [Hum Subtract] Skipped: no hum span in the defect map.")
         return source_wav
