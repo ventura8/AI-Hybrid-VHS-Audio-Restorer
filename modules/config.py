@@ -517,6 +517,9 @@ _NUMERIC_CONFIG_FIELDS = (
     ("two_pass_preset_min_s", float, 15.0, 0.0),
     # The gain-domain blend's raised-cosine ramp at each switched region's edge (modules/region_blend.py).
     ("two_pass_blend_ramp_s", float, 0.5, 0.2, 1.0),
+    # The bounded tracked print's cap and the SPP raise's top frequency (`tracked_print_bounded`).
+    ("tracked_print_max_raise_db", float, 3.0, 0.0, 12.0),
+    ("tracked_print_spp_max_hz", float, 8000.0, 0.0, 24000.0),
     # DeepFilterNet3's attenuation limit (modules/dfn_denoise.py), read only when neural_model_switch names it:
     # the noisy spectrum mixed back at 10^(-limit/20), so no frame ends more than the limit under its input and
     # the model never outputs silence. Bounded away from 0 (no limit) and 100 (libDF's "off"); 24 until the ear picks.
@@ -913,6 +916,10 @@ _BOOL_CONFIG_FIELDS = (
     # its level scaled per frame by pass 1's hiss floor, raised per bin at change points by the SPP tracker
     # (modules/spp_noise_tracker.py), never under the whole-file print. Off until the AI ear confirms it.
     ("two_pass_tracked_print", False),
+    # The tracked print bounded (variant V2 of the suppressor-dulling study): the print's raise capped at
+    # `tracked_print_max_raise_db` and the SPP raise held to bins under `tracked_print_spp_max_hz`, where the
+    # unbounded 12 dB raise overestimated SOTI's top-band noise (-6 to -9 dB at 9-12 kHz). Off: the 12 dB raise.
+    ("tracked_print_bounded", False),
     # The suppressor's noise bias and gain floor and the pause fill's depth per frame from the bounded table of
     # modules/control_curves.py (shipped offsets 0: the constants). Off until the AI ear confirms a learned table.
     ("two_pass_control_curves", False),
@@ -1676,6 +1683,9 @@ TWO_PASS_BLEND_RAMP_S = float(CONFIG.get("two_pass_blend_ramp_s", 0.5))
 TAPE_CONTEXT_DIR = str(CONFIG.get("tape_context_dir") or "")
 TWO_PASS_TRACKED_PRINT = bool(CONFIG.get("two_pass_tracked_print", False))
 TWO_PASS_CONTROL_CURVES = bool(CONFIG.get("two_pass_control_curves", False))
+TRACKED_PRINT_BOUNDED = bool(CONFIG.get("tracked_print_bounded", False))
+TRACKED_PRINT_MAX_RAISE_DB = float(CONFIG.get("tracked_print_max_raise_db", 3.0))
+TRACKED_PRINT_SPP_MAX_HZ = float(CONFIG.get("tracked_print_spp_max_hz", 8000.0))
 TWO_PASS_DEFECT_MAP = bool(CONFIG.get("two_pass_defect_map", False))
 TWO_PASS_CATHAR_REPAIR_FOR_APL = bool(CONFIG.get("two_pass_cathar_repair_for_apl", False))
 AUTO_CATHAR_REPAIR_FOR_APL = bool(CONFIG.get("auto_cathar_repair_for_apl", False))

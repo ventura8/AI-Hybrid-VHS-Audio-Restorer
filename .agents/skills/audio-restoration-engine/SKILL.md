@@ -1672,6 +1672,15 @@ Known gaps:
   public for it (`render_preset`, `judged_files`, `judged_with_cluster`,
   `children_judgeable`). `batch_jobs.presets_enabled` counts the search as
   a child per file. Tests: `tests/unit/test_two_pass_search.py`.
+- Bounded tracked print (`tracked_print_bounded`, off; variant V2 of
+  `D:/ai_restore_work/v151_v2_confirm/SUPPRESSOR_DULLING.md`): screen 07's
+  trip was the 12 dB raise overestimating top-band noise (SOTI -6 to -9 dB at
+  9-12 kHz). On, `reference_suppress.max_raise_db` caps the hiss scale and the
+  SPP raise at `tracked_print_max_raise_db` (3) and `spp_band` holds the SPP
+  raise to one at and above `tracked_print_spp_max_hz` (8000). The bounds join
+  the output name only while both it and the tracked print are on. Post-neural
+  (stage-cache list), render-moving (not in `NON_RENDER_KEYS`). Tests:
+  `tests/unit/test_tracked_print_bounded.py`.
 - Tracked print and control curves (`two_pass_tracked_print`,
   `two_pass_control_curves`, both off until the ear confirms them; plan items
   3 and 4). `two_pass.write_timeline` puts `timeline.json` (pass 1's files and

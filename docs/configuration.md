@@ -746,6 +746,19 @@ counts from `WOW_MIN_CENTS` (0.6 %, 1.5 times a deck's 0.4 % WRMS
 ceiling); the margin stands, because faint tones that track their own noise
 read 8-13 cents.
 
+**The bounded tracked print** (`tracked_print_bounded`, false; variant V2 of
+the suppressor-dulling study) caps the print's level scale and its SPP raise
+at `tracked_print_max_raise_db` (3 dB, not 12) and applies the SPP raise only
+to bins under `tracked_print_spp_max_hz` (8000 Hz; above it the level scale
+alone). Screen 07 tripped because the 12 dB raise overestimated the top-band
+noise and cut SOTI 6-9 dB at 9-12 kHz. With the switch on and the tracked
+print on, the suppressor's output name carries both bounds; off, every output
+keeps its bytes and its name. The keys move a render, so they stay out of
+`two_pass_stamps.NON_RENDER_KEYS`; they act after the neural stage, so they
+sit with `two_pass_tracked_print` on the stage cache's post-neural list. It
+is screened with `reference_suppress_soft_guard` on (branch
+`fix/bounded-print` is built on `fix/soft-guard`).
+
 **A noise print that follows the tape** (`two_pass_tracked_print`, false) and
 **the suppressor's settings over time** (`two_pass_control_curves`, false) act
 inside the reference suppressor (`modules/reference_suppress.py`) of every
@@ -1511,6 +1524,7 @@ renders"). The ear's confirmation campaign
 | `suppress_masking_floor` | tripped (7 material, 18 strict): off |
 | `reference_suppress_soft_guard` | PENDING |
 | `two_pass_tracked_print` | tripped (6 material, 28 strict): off |
+| `tracked_print_bounded` | PENDING |
 | `two_pass_control_curves` | deferred: the table is all-zero |
 | `two_pass_region_select` | PENDING |
 | `two_pass_model_switch` | PENDING |

@@ -1502,6 +1502,14 @@ two_pass_blend_ramp_s: 0.5
 # (modules/spp_noise_tracker.py, Gerkmann and Hendriks 2012) may raise it per
 # bin, never lower it. Off until the AI ear confirms it.
 two_pass_tracked_print: false
+# The tracked print bounded (variant V2, 2026-12-04, off): the raise capped at
+# tracked_print_max_raise_db (3 dB, not 12) and the SPP raise applied only to
+# bins under tracked_print_spp_max_hz (8 kHz; above it the level scale alone).
+# The 12 dB raise overestimated SOTI's top-band noise and cut it -6 to -9 dB at
+# 9-12 kHz (screen 07). Off: every output keeps its bytes and its name.
+tracked_print_bounded: false
+tracked_print_max_raise_db: 3.0
+tracked_print_spp_max_hz: 8000.0
 # The suppressor's settings over time (modules/control_curves.py): noise bias,
 # gain floor and pause-fill depth per frame from a bounded table keyed on pass
 # 1's class and hiss audibility. The shipped table holds today's constants
