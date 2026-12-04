@@ -263,6 +263,19 @@ audio alignment, or FFmpeg multiplexing.
      went from 14 to 36) and was rejected; a real fix needs denser, less
      line-like music and must pass `validate_fixture_realism.py`
      (`FIXTURE_MAINS_MULTIPLES.md`).
+     `audible` (2026-12-04, `modules/mains_audible.py`, opt-in) notches a
+     50 / 60 Hz h1 or h2 only where its line clears ISO 226 at its own
+     frequency in the quietest 30% of 2 s stretches, loud frames at ear v4's
+     critical level (86.8 dB SPL for the calibrated listener). Audibility at
+     50-120 Hz is absolute: a line 15-33 dB over its ring sits 7-15 dB under
+     the threshold on local tapes 008-016. Offline (`HUM_AUDIBLE_VOTE.md`):
+     8 of 10 local noise fires dropped, 105 of 105 hum fixtures and 14 of
+     355 hum-free fixtures notched, but 7 of 18 IA `agree` clips and 1 of 10
+     series hits. Pitfalls met building it: a lobe less 7 ring *medians*
+     reads plain noise as a line (a noise bin's mean is 1.6 dB over its
+     median; subtract the ring mean and ask 3 dB over it), and a lobe
+     around the search edge sums a partial 2 Hz off (98 Hz read as 100 Hz
+     hum on 12 music fixtures) unless the peak bin is a local maximum.
    - `_detect_enclosure_resonance_notch`: Requires a high-contrast bump of
      moderate width in the averaged spectral envelope, so speech formants and
      harmonic spikes are rejected.

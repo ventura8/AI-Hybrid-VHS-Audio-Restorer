@@ -661,7 +661,8 @@ def _detect_mains_buzz_notch(signal_data, sr, line_rate_hz=0.0):
     'confirmed' (`modules/mains_vote.py`: that vote, kept where the whole signal carries hum) or
     'family' (the head's vote only as the trigger; the family and its fundamental from the whole
     signal's harmonics, the line rate breaking an exact tie) or 'series' (may add the notch the
-    head missed where the family's harmonics carry hum in the whole signal and its quiet frames).
+    head missed where the family's harmonics carry hum in the whole signal and its quiet frames) or
+    'audible' (`modules/mains_audible.py`: only a line the listener hears in the quiet stretches).
 
     Args:
         signal_data (numpy.ndarray): Mono audio waveform samples.
@@ -681,6 +682,10 @@ def _detect_mains_buzz_notch(signal_data, sr, line_rate_hz=0.0):
         return mains_vote.family_notch(signal_data, sr, notch, line_rate_hz)
     if SCANNER_MAINS_VOTE == "series":
         return mains_vote.series_notch(signal_data, sr, notch, line_rate_hz)
+    if SCANNER_MAINS_VOTE == "audible":
+        from . import mains_audible
+
+        return mains_audible.audible_notch(signal_data, sr, notch)
     return mains_vote.confirmed_notch(signal_data, sr, notch)
 
 
