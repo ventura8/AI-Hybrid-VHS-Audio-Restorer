@@ -846,6 +846,10 @@ _BOOL_CONFIG_FIELDS = (
     ("suppress_cepstral_smoothing", False),
     ("suppress_omlsa_gain", False),
     ("suppress_masking_floor", False),
+    # The soft-aware upgrade (2026-12-04, off): under the cepstral or OM-LSA upgrade, a cell where the reference and its
+    # 3 x 3 neighbourhood stand 6 dB over the print (the ear's soft_cells test) keeps max(upgraded, shipped) gain, the
+    # mask smoothed 3 x 3, so the soft programme the strict move guard reads keeps the shipped level.
+    ("reference_suppress_soft_guard", False),
     ("cathar_enable_dereverb", False),
     ("cathar_dereverb_wpe", True),
     # Two-pass restoration (v1.5.0, the user 2026-12-01: "default ... 2 pass"): pass 1 maps the whole tape's VHS noise
@@ -1529,6 +1533,7 @@ CATHAR_REFERENCE_SUPPRESS = bool(CONFIG.get("cathar_reference_suppress", True))
 SUPPRESS_CEPSTRAL_SMOOTHING = bool(CONFIG.get("suppress_cepstral_smoothing", False))
 SUPPRESS_OMLSA_GAIN = bool(CONFIG.get("suppress_omlsa_gain", False))
 SUPPRESS_MASKING_FLOOR = bool(CONFIG.get("suppress_masking_floor", False))
+REFERENCE_SUPPRESS_SOFT_GUARD = bool(CONFIG.get("reference_suppress_soft_guard", False))
 CATHAR_REFERENCE_RELEASE_DB = float(CONFIG.get("cathar_reference_release_db", 6.0))
 CATHAR_SUPPRESS_NOISE_BIAS = float(CONFIG.get("cathar_suppress_noise_bias", 1.5))
 CATHAR_SUPPRESS_GAIN_FLOOR_DB = float(CONFIG.get("cathar_suppress_gain_floor_db", -20.0))

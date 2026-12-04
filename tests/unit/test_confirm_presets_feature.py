@@ -99,7 +99,7 @@ V151_KEYS = (
     "two_pass_region_select two_pass_region_candidates two_pass_blend_ramp_s two_pass_tracked_print "
     "two_pass_control_curves two_pass_defect_repair two_pass_repair_before_print two_pass_defect_map "
     "neural_model_switch two_pass_model_candidates dfn_atten_lim_db two_pass_buzz_repair two_pass_buzz_template "
-    "two_pass_hum_subtract"
+    "two_pass_hum_subtract reference_suppress_soft_guard"
 ).split()
 
 
