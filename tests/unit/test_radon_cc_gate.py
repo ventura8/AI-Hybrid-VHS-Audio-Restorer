@@ -40,7 +40,7 @@ def test_errors_fail(tmp_path):
 
 
 def test_an_excluded_file_is_skipped_in_either_slash_style(tmp_path):
-    payload = {"scripts\\tune_restoration.py": [_block("f", "C", 12)], "./scripts/tune_scoreboard.py": [_block("g", "B", 9)]}
+    payload = {"scripts\\tune_restoration.py": [_block("f", "C", 12)], "./scripts/validate_fixture_realism.py": [_block("g", "B", 9)]}
     assert radon_cc_gate.main([_report(tmp_path, payload)]) == 0
 
 
@@ -59,6 +59,12 @@ def test_every_exclusion_is_still_needed(relative):
 
 
 def _ranks(blocks):
-    """The grades of every block and every block's closures."""
-    nested = [closure for block in blocks for closure in getattr(block, "closures", [])]
-    return {cc_rank(block.complexity) for block in [*blocks, *nested]}
+    """The grades of every block and of its methods and closures, however deep they nest."""
+    return {cc_rank(block.complexity) for block in _walk(blocks)}
+
+
+def _walk(blocks):
+    """Every block with its methods and closures, recursively."""
+    for block in blocks:
+        yield block
+        yield from _walk([*getattr(block, "methods", []), *getattr(block, "closures", [])])
