@@ -4,6 +4,7 @@ import multiprocessing
 import sys
 import time
 from pathlib import Path
+from types import ModuleType
 from typing import Optional
 
 from . import dtw_load, stream_shift
@@ -43,17 +44,17 @@ SAVGOL_HALF = SAVGOL_WINDOW // 2
 SPLINE_REACH = 8
 SPLINE_MARGIN = 4096
 
+
 # Optional imports for DTW
-DTW_IMPORT_ERROR: Optional[str] = None
-try:
-    import fastdtw
-    import librosa
-except ImportError as e:
-    DTW_IMPORT_ERROR = str(e)
-    librosa = None  # type: ignore[assignment]
-    fastdtw = None  # type: ignore[assignment]
-else:
-    DTW_IMPORT_ERROR = None
+def _load_dtw_modules() -> tuple[Optional[ModuleType], Optional[ModuleType], Optional[str]]:
+    """fastdtw, librosa and no error, or None, None and the import error when either is missing."""
+    try:
+        return importlib.import_module("fastdtw"), importlib.import_module("librosa"), None
+    except ImportError as e:
+        return None, None, str(e)
+
+
+fastdtw, librosa, DTW_IMPORT_ERROR = _load_dtw_modules()
 
 
 def _run_fastdtw_chunk(args):

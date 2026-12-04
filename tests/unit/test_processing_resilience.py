@@ -160,7 +160,7 @@ def test_enhance_vocals_cleanup_errors(tmp_path):
     work_dir = tmp_path / "work"
     work_dir.mkdir()
 
-    # Mock rmtree to fail for line 275 coverage (though it has pragma: no cover, let's hit it)
+    # A failing rmtree must not abort the enhancement cleanup
     with patch("modules.processing.shutil.rmtree", side_effect=Exception("rm error")):
         with patch("modules.processing.shutil.copy"):
             with patch("modules.processing._run_enhance_retry"):
