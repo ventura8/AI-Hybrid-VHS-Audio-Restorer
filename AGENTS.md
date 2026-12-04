@@ -168,9 +168,12 @@ alignment:
   (`modules/region_blend.py`). All off. The ear's verdicts (2026-12-03):
   defect repair tripped the strict screen (clip 002's `hiss_island_kurt`
   0.0 to 0.42, past its `max_move` 0.3; no material trip), the masking
-  floor tripped (7 material, 18 strict, hiss worse on 12): both stay off;
+  floor tripped (7 material, 18 strict, hiss worse on 12), cepstral
+  smoothing tripped (0 material, 13 strict, all on
+  `dsp.hiss_prog_kept_soft_db`: more hiss taken, the soft programme's highs
+  thinned on 13 of 18 clips): all three stay off;
   wow correction is not screened (no Tata scene): off; the other v2 keys
-  are PENDING (cepstral smoothing's set 05 failed on a full disk). The
+  are PENDING. The
   control table ships all-zero (its tuning deferred).
   Two speed switches are on and output-neutral (the same decoded samples):
   `separator_cache_enable` keeps the separator model loaded between one

@@ -1414,7 +1414,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_buzz_template` | PENDING |
 | `two_pass_hum_subtract` | PENDING |
 | `two_pass_wow_correct` | not screened (no Tata scene): off |
-| `suppress_cepstral_smoothing` | PENDING (set 05 failed: disk full) |
+| `suppress_cepstral_smoothing` | tripped (0 material, 13 strict): off |
 | `suppress_omlsa_gain` | PENDING |
 | `suppress_masking_floor` | tripped (7 material, 18 strict): off |
 | `two_pass_tracked_print` | PENDING |
@@ -1453,7 +1453,19 @@ to 6.95). 12 clips tripped any guard (the pause modulation
 -1.70 to 4.24 dB on Sabina 19.10.1996). Under the strict rule it
 trips 18 guards on 12 clips, the hiss worse on 12 (the pause hiss up on 6,
 the pump on 4); its groups won 3 of 87 (650 s, two cathar, one APL), the rest
-kept the incumbent. Per the ear it stays off. The control curves are
+kept the incumbent. Per the ear it stays off.
+
+Cepstral smoothing (set 05, 2026-12-04) tripped no material guard and 13
+strict ones, all on the soft-programme dulling guard
+(`dsp.hiss_prog_kept_soft_db`), every one lower: 000 -12.93 to -13.82 dB,
+Tele7abc -5.94 to -6.75, 002 -7.07 to -7.55, 003 -7.64 to -7.98, 004 -10.89
+to -13.37, 005 -4.51 to -5.52, Gaudeamus -13.32 to -14.63, SOTI -13.80 to
+-15.03, 009 -7.46 to -7.79, Vaccin -11.54 to -12.71, 011 -17.56 to -18.84,
+012 -14.16 to -16.39 and gaudeamus5 -16.48 to -18.19. The hiss readings
+moved better on 16 and worse on 2; its groups won 2 beyond the baseline
+(clip 007 groups 2 and 3, APL). Smoothing the a priori SNR in the cepstrum
+takes more hiss but thins the soft programme's highs on 13 of 18 clips, so
+per the ear it stays off. The control curves are
 deferred: `two_pass_control_table` ships with
 every offset 0 and `scripts/tune_control_curves.py` has not filled it, so
 turning the curves on changes no sample. `two_pass_model_switch` is the
