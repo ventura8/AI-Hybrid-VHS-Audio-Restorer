@@ -45,6 +45,7 @@ from .config import (
     APL_TONAL_FLATNESS_MAX,
     HUM_CANCEL_FAMILY_GUARD,
 )
+from .filters import MAINS_FUNDAMENTAL_BY_HARMONIC
 from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
 from .spectral_denoise import (
@@ -438,8 +439,8 @@ def notched_harmonics(strategy):
 
 
 # How far the detected fundamental may sit from the scanner's notch and still be the
-# family the notch took. 50 and 60 Hz are 10 Hz apart; a refined fundamental drifts by
-# well under a hertz with the transport's speed.
+# family the notch took. detect_mains_hz returns the nominal 50 or 60, 10 Hz apart, so the
+# tolerance only absorbs a scanner report that is not exactly nominal.
 FAMILY_TOLERANCE_HZ = 1.0
 # A direct call that names its skip and waiver itself, rather than a scanner report.
 _NO_REPORT = object()
@@ -454,6 +455,8 @@ def _same_family(f0, strategy):
     fourth scene, and the waiver for the missing fundamental cancelled them.
     """
     notch = _scanner_notch_hz(strategy)
+    # The scanner's vote can land on the second harmonic; pre-conditioning notches its family.
+    notch = MAINS_FUNDAMENTAL_BY_HARMONIC.get(notch, notch)
     if notch <= 0:
         return False
     return not HUM_CANCEL_FAMILY_GUARD or abs(float(f0) - notch) < FAMILY_TOLERANCE_HZ

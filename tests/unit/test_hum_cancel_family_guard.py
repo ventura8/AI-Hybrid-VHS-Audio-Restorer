@@ -103,3 +103,13 @@ def test_the_skip_and_the_waiver_follow_the_match():
         assert hum_cancel._upstream(50.0, strategy, (), False) == ((1, 2), True)
         assert hum_cancel._upstream(60.0, strategy, (), False) == ((), False)
         assert hum_cancel._upstream(60.0, hum_cancel._NO_REPORT, (3,), True) == ((3,), True)
+
+
+@pytest.mark.parametrize(("notch", "f0"), [(100.0, 50.0), (120.0, 60.0)])
+def test_a_notch_voted_at_the_second_harmonic_names_its_family(notch, f0):
+    """A 100 or 120 Hz scanner vote is the 50 or 60 Hz family, as the pre-conditioning notches it."""
+    strategy = {"profile": {"notch_hz": notch}}
+    with patch.object(hum_cancel, "HUM_CANCEL_FAMILY_GUARD", True), patch.object(hum_cancel, "APL_HUM_SKIP_NOTCHED", True):
+        assert hum_cancel._same_family(f0, strategy)
+        assert not hum_cancel._same_family(110.0 - f0, strategy)
+        assert hum_cancel._upstream(f0, strategy, (), False) == ((1, 2), True)

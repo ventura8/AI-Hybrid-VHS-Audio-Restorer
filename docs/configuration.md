@@ -135,7 +135,9 @@
   neighbourhood and h2 +2.8, while h3-h6 read +6.5 to +14.2 dB but sit off the
   series and move block to block; 50 Hz reads +23.2 dB at h1, 29 of 29 8 s
   blocks over 6 dB against 2 of 29 for 60.3 Hz. On, the waiver and the skip
-  hold only when the notch sits within 1 Hz of the detected fundamental;
+  hold only when the notch (a 100 or 120 Hz scanner vote read as its 50 or
+  60 Hz family, as the pre-conditioning notches it) sits within 1 Hz of the
+  detected fundamental;
   otherwise the refusal fires. That render lost the incumbent gate, so
   v1.5.0's shipped output of the tape does not carry the cancel. -
   `apl_surgical_ring_guard`
