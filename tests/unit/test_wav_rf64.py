@@ -1,5 +1,6 @@
-"""WAV intermediates past 4 GiB: every ffmpeg WAV writer carries `-rf64 auto`, soundfile writers pick RF64 past the
-limit, and cathar is handed plain RIFF in and RF64 out (`modules/wav_rf64.py`, `modules/cathar_wav.py`)."""
+"""WAV intermediates past 4 GiB: an ffmpeg WAV writer carries `-rf64 auto` only when its output may pass 4 GiB,
+soundfile writers pick RF64 past the limit, and cathar is handed plain RIFF in and RF64 out
+(`modules/wav_rf64.py`, `modules/cathar_wav.py`)."""
 
 import struct
 import subprocess
@@ -31,21 +32,89 @@ def test_sf_format_switches_at_44_1_khz_between_3_3_and_3_4_hours():
     assert wav_rf64.sf_format(48000 * 12960, 1) == "WAV"
 
 
-def test_filter_command_carries_rf64_auto():
-    assert _has_rf64_auto(filters._build_filter_audio_cmd("in.wav", "out.wav", "anull", 2))
+LONG = (4.0 * 3600, 2)
+SHORT = (3600.0, 2)
 
 
-def test_processing_filter_render_carries_rf64_auto(tmp_path, monkeypatch):
+def _probe_as(monkeypatch, result):
+    def fake(_source, _ffprobe):
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(wav_rf64, "_probe_seconds_channels", fake)
+
+
+def test_ffmpeg_rf64_args_none_for_a_small_output(monkeypatch):
+    _probe_as(monkeypatch, SHORT)
+    assert wav_rf64.ffmpeg_rf64_args("in.mkv", 44100) == ()
+
+
+def test_ffmpeg_rf64_args_auto_for_a_long_output(monkeypatch):
+    _probe_as(monkeypatch, LONG)
+    assert wav_rf64.ffmpeg_rf64_args("in.mkv", 44100) == wav_rf64.RF64_AUTO_ARGS
+
+
+def test_ffmpeg_rf64_args_counts_mono_as_stereo_and_follows_the_rate(monkeypatch):
+    _probe_as(monkeypatch, (3.3 * 3600, 1))
+    assert wav_rf64.ffmpeg_rf64_args("in.wav", 44100) == ()
+    assert wav_rf64.ffmpeg_rf64_args("in.wav", 48000) == wav_rf64.RF64_AUTO_ARGS
+
+
+def test_ffmpeg_rf64_args_auto_when_the_probe_fails(monkeypatch):
+    _probe_as(monkeypatch, subprocess.CalledProcessError(1, "ffprobe"))
+    assert wav_rf64.ffmpeg_rf64_args("in.mkv", 44100) == wav_rf64.RF64_AUTO_ARGS
+
+
+def test_probe_reads_the_widest_and_longest_audio_stream(monkeypatch):
+    out = b'{"streams": [{"channels": 2, "duration": "10.0"}, {"channels": 6, "duration": "12.5"}], "format": {"duration": "13"}}'
+    seen = []
+    monkeypatch.setattr(wav_rf64.subprocess, "check_output", lambda cmd, **_k: seen.append(cmd) or out)
+    assert wav_rf64._probe_seconds_channels("in.mkv", "ffprobe") == (12.5, 6)
+    assert "a:0" not in seen[0]
+
+
+def test_probe_falls_back_to_the_container_duration(monkeypatch):
+    out = b'{"streams": [{"channels": 2}, {"channels": 6, "duration": "N/A"}], "format": {"duration": "13.0"}}'
+    monkeypatch.setattr(wav_rf64.subprocess, "check_output", lambda *_a, **_k: out)
+    assert wav_rf64._probe_seconds_channels("in.mkv", "ffprobe") == (13.0, 6)
+
+
+def test_filter_step_probes_once_across_retries(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(filters, "ffmpeg_rf64_args", lambda *_a: calls.append(1) or ())
+
+    def retry(build_cmd, threads, **_kw):
+        for count in (threads, 2, 1):
+            build_cmd(count)
+
+    monkeypatch.setattr(filters, "attempt_cpu_run_with_retry", retry)
+    with pytest.raises(RuntimeError):
+        filters._run_ffmpeg_filter_step(tmp_path / "in.wav", tmp_path / "out.wav", "anull", "x", "x", "bad")
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(("probe", "expected"), [(LONG, True), (SHORT, False)])
+def test_filter_command_rf64_follows_the_length(monkeypatch, probe, expected):
+    _probe_as(monkeypatch, probe)
+    assert _has_rf64_auto(filters._build_filter_audio_cmd("in.wav", "out.wav", "anull", 2)) is expected
+
+
+@pytest.mark.parametrize(("probe", "expected"), [(LONG, True), (SHORT, False)])
+def test_processing_filter_render_rf64_follows_the_length(tmp_path, monkeypatch, probe, expected):
+    _probe_as(monkeypatch, probe)
     seen = []
     monkeypatch.setattr(processing, "run_command_with_progress", lambda cmd, **_kw: seen.append(cmd))
     try:
         processing._run_dsp_filter_file(tmp_path / "in.wav", tmp_path / "out.wav", "anull", "Filter", None)
     except (RuntimeError, OSError):
         pass
-    assert seen and _has_rf64_auto(seen[0])
+    assert seen and _has_rf64_auto(seen[0]) is expected
 
 
-def test_extraction_carries_rf64_auto(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("probe", "expected"), [(LONG, True), (SHORT, False)])
+def test_extraction_rf64_follows_the_length(tmp_path, monkeypatch, probe, expected):
+    _probe_as(monkeypatch, probe)
     seen = []
 
     def fake_retry(build, threads, **_kw):
@@ -56,10 +125,12 @@ def test_extraction_carries_rf64_auto(tmp_path, monkeypatch):
     monkeypatch.setattr(processing._audio_gaps, "gap_filter_args", lambda _p: [])
     monkeypatch.setattr(processing, "_publish_extraction", lambda *_a: None)
     processing._extract_audio_step(tmp_path / "in.mkv", tmp_path / "original.wav")
-    assert seen and _has_rf64_auto(seen[0])
+    assert seen and _has_rf64_auto(seen[0]) is expected
 
 
-def test_ear_decode_carries_rf64_auto(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("probe", "expected"), [(LONG, True), (SHORT, False)])
+def test_ear_decode_rf64_follows_the_length(tmp_path, monkeypatch, probe, expected):
+    _probe_as(monkeypatch, probe)
     source = tmp_path / "clip.mkv"
     source.write_bytes(b"x")
     seen = []
@@ -71,7 +142,7 @@ def test_ear_decode_carries_rf64_auto(tmp_path, monkeypatch):
     monkeypatch.setattr(audio_io, "_cached_gap_fill", lambda *_a: [])
     monkeypatch.setattr(audio_io.subprocess, "run", fake_run)
     audio_io.extract_wav(source, tmp_path / "cache")
-    assert seen and _has_rf64_auto(seen[0])
+    assert seen and _has_rf64_auto(seen[0]) is expected
 
 
 def _write_wav(path, frames=480, channels=2, fmt="WAV"):

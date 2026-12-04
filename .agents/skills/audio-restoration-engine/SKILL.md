@@ -1898,7 +1898,10 @@ captures; the candidates enter only where the ear confirms them per region.
 - WAV intermediates past 4 GiB (3.38 h stereo float at 44.1 kHz, 3.11 h at
   48 kHz): soundfile reads a plain WAV's wrapped or 0xFFFFFFFF sizes as
   536,870,911 frames at most. A new ffmpeg WAV writer passes
-  `wav_rf64.RF64_AUTO_ARGS`; a new soundfile writer of a whole tape passes
+  `wav_rf64.ffmpeg_rf64_args(source, rate, FFPROBE_BIN)` (`-rf64 auto` only
+  past the limit: it writes a JUNK chunk into a WAV of any size, which would
+  change every small file's bytes and cathar's inputs); a new soundfile
+  writer of a whole tape passes
   `format=wav_rf64.sf_format(frames, channels)`; a new cathar call goes
   through `cathar_wav.cathar_files(input, output)` (cathar refuses RF64 and
   wraps its own sizes). `tests/unit/test_wav_rf64.py` holds the rules;

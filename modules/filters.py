@@ -64,6 +64,7 @@ from .hardware import CPU_THREADS
 from .stage_names import stage_output
 from .utils import (
     FFMPEG_BIN,
+    FFPROBE_BIN,
     MODELS_DIR,
     attempt_cpu_run_with_retry,
     ffmpeg_has_filter,
@@ -71,7 +72,7 @@ from .utils import (
     log_msg,
 )
 from .version import __version__
-from .wav_rf64 import RF64_AUTO_ARGS
+from .wav_rf64 import ffmpeg_rf64_args
 
 __all__ = [
     "build_post_denoise_cleanup_filter",
@@ -505,8 +506,10 @@ def _build_arnndn_filter_string(
     return ",".join(filters)
 
 
-def _build_filter_audio_cmd(input_wav, output_tmp_wav, filter_str, threads):
-    """Generates FFmpeg command array to apply audio filter graph to 32-bit PCM."""
+def _build_filter_audio_cmd(input_wav, output_tmp_wav, filter_str, threads, rf64_args=None):
+    """Generates FFmpeg command array to apply audio filter graph to 32-bit PCM; `rf64_args` probed when omitted."""
+    if rf64_args is None:
+        rf64_args = ffmpeg_rf64_args(input_wav, 44100, FFPROBE_BIN)
     return [
         FFMPEG_BIN,
         "-stats",
@@ -519,7 +522,7 @@ def _build_filter_audio_cmd(input_wav, output_tmp_wav, filter_str, threads):
         filter_str,
         "-acodec",
         "pcm_f32le",
-        *RF64_AUTO_ARGS,
+        *rf64_args,
         "-ar",
         "44100",
         "-y",
@@ -531,9 +534,11 @@ def _run_ffmpeg_filter_step(original_wav, output_wav, filter_str, step_label, ta
     """Executes FFmpeg filter chain with retry and atomic output promotion."""
     log_msg(f"  [Step 2/4] Applying {step_label}...")
     tmp_wav = output_wav.with_suffix(".tmp.wav")
+    # Probed once: build_cmd is rebuilt on every retry.
+    rf64_args = ffmpeg_rf64_args(original_wav, 44100, FFPROBE_BIN)
 
     def build_cmd(threads):
-        return _build_filter_audio_cmd(original_wav, tmp_wav, filter_str, threads)
+        return _build_filter_audio_cmd(original_wav, tmp_wav, filter_str, threads, rf64_args)
 
     attempt_cpu_run_with_retry(build_cmd, CPU_THREADS, description=task_desc, total_duration=total_duration)
 
