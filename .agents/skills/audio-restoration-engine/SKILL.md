@@ -186,6 +186,32 @@ audio alignment, or FFmpeg multiplexing.
      `MAINS_VOTE_RATES.csv`'s readings: 135/135 noise fires dropped, 15/15
      wrong families corrected; `--audio DIR` scans the clips' real audio
      (2 workers, below normal) and printed the same on 299 clips.
+     Rates on those 299 (18 local tapes, 281 IA hunt excerpts): the head
+     fires on 168, 135 of them with both families under 6 dB (noise), 15
+     the wrong family, 18 right; it notches 10 of the 18 hum-free local
+     tapes (excess at most 3.7 dB). `confirmed` only drops a head notch,
+     never switches its family. The head also misses 29 IA clips at 6 dB or
+     more: 3 are digital silence (float round-off reads 33.5 dB at both
+     families), about 4 open quiet or hum-free in the first 0.74 s, 2 have
+     the right family barred by the hiss-read line rate, 10 carry the
+     excess only at h3-h8 (the head tests f and 2f; several are programme
+     partials), and 10 have an off-bin or spread line that one 0.74 s
+     rectangular FFT never lifts 1.8x over its neighbours. Only 10 keep
+     6 dB in the quietest 30% of frames (hum persists when programme
+     stops). hum_cancel's "no line at the fundamental" refusal is waived
+     only when the scanner notched upstream, so the head's silence also
+     refuses it: APL cancels on 4 of the 29 (`MISSED_HUM.md`,
+     `MAINS_VOTE_RATES.md` in `D:\ai_restore_work\v151_v2_confirm`).
+     Fixture limit: realistic-v2's music beds hold one fixed chord from
+     98 / 110 Hz roots with a 55 Hz bass, so their whole-signal family
+     excess has a median of 12.6 dB against 3.9 dB (p90 8.7) on 79 IA music
+     clips, and `quiet_frame_prominence_db`'s +-1-bin peak (2.7 Hz bins)
+     reads a steady tone up to about 10 Hz off a mains line as the line.
+     The lines are near multiples, not exact ones. A random key with chord
+     changes more than doubled the false notches (adds on hum-free music
+     went from 14 to 36) and was rejected; a real fix needs denser, less
+     line-like music and must pass `validate_fixture_realism.py`
+     (`FIXTURE_MAINS_MULTIPLES.md`).
    - `_detect_enclosure_resonance_notch`: Requires a high-contrast bump of
      moderate width in the averaged spectral envelope, so speech formants and
      harmonic spikes are rejected.
