@@ -18,8 +18,8 @@ from modules.auto_scanner import _compute_chunk_spectrum, _music_ratio_from_spec
 from modules.ear import pair_alignment
 from modules.hygiene import atomic_target
 
-# The router's readings, shared with the app (re-exported for the tests and the calibration).
-from modules.tonal_persistence import syllabic_modulation, tonal_persistence  # noqa: F401
+# The router's readings, shared with the app (the tests and the calibration read them here too).
+from modules.tonal_persistence import syllabic_modulation, tonal_persistence
 from modules.utils import FFMPEG_BIN
 from modules.wav_rf64 import RF64_AUTO_ARGS, sf_format
 
