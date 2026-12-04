@@ -12,7 +12,7 @@ import soundfile as sf
 
 from . import config as cfg
 from . import two_pass_cathar_auto, two_pass_cluster, two_pass_whole_gate
-from .gate_text import deltas_text, gate_text, verdict_text
+from .gate_text import HELD_GATE, deltas_text, gate_text, verdict_text
 from .two_pass_maps import write_timeline
 from .two_pass_stamps import config_digest, fingerprint, fresh_dir
 from .two_pass_stitch import cut_incumbent
@@ -98,7 +98,7 @@ def gate(group, source, folder, incumbent, rate):
     verdicts = {engine: judge.judge(judged_source, judged[engine]) for engine in group.renders}
     choice = two_pass_whole_gate.recheck(judge.prefer_over(held, verdicts), group, (held, verdicts), (span, incumbent), rate)
     texts = ", ".join(gate_text(engine, verdict, held, choice) for engine, verdict in verdicts.items())
-    shown = "held for the cumulative check" if two_pass_whole_gate.is_held(group, incumbent) else choice
+    shown = HELD_GATE if two_pass_whole_gate.is_held(group, incumbent) else choice
     log_msg(f"    [Two-pass] Incumbent gate: {shown} ({verdict_text(INCUMBENT, held)}, {texts})")
     deltas = deltas_text(verdicts, held)
     if deltas:

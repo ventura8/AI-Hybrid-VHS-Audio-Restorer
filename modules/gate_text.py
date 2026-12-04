@@ -3,7 +3,8 @@
 A verdict reads as its name and distance; a candidate that lost the gate also names why: the bound guards it
 trips, the move guards it moves worse than the incumbent, or `tie` when it reads lower inside the tie band.
 The patterns that read those lines back (`scripts/report_two_pass_confirmation.py`) sit here beside the formatter, so
-the two cannot drift: `GATE_LINE` is one incumbent gate's log line, `GATE_ENTRY` one candidate's text in it (a v1.5.0
+the two cannot drift: `GATE_LINE` is one incumbent gate's log line (a held gate's choice reads `HELD_GATE`),
+`GATE_ENTRY` one candidate's text in it (a v1.5.0
 log's `trips <n>` count included). `EAR_PICK` is the auto engine pick's line; since v1.5.1 it ends in
 ` replay {json}` (`pick_replay_text`), each engine's music flag, trip names, distance and ranked readings, which
 `parse_ear_pick` reads back so `judge.prefer` can re-run the pick.
@@ -13,7 +14,10 @@ import json
 import math
 import re
 
-GATE_LINE = re.compile(r"\[Two-pass\] Incumbent gate: (\S+) \((.*)\)")
+# A long group the cumulative whole-file check defers logs `held for the cumulative check` in place of its choice; the
+# check's pick (`two_pass_whole_gate.resolve`) is known only from the group's later `Group n (...): <engine>` line.
+HELD_GATE = "held for the cumulative check"
+GATE_LINE = re.compile(r"\[Two-pass\] Incumbent gate: (" + HELD_GATE + r"|\S+) \((.*)\)")
 EAR_PICK = re.compile(r"\[Two-pass\] Ear pick: (\S+) \(rule (\S+); (.*?)\)(?: replay (\{.*\}))?\s*$")
 GATE_ENTRY = re.compile(r"(\S+) (unread|-?[\d.]+)(?: (trips|moved) (\S+)| (tie))?$")
 

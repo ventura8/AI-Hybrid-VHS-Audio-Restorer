@@ -199,7 +199,13 @@ def _pair(group, state, gates, deltas):
     index = int(group.group(1))
     pending = state["numbered"].pop(index, None) or (state["unnumbered"].pop(0) if state["unnumbered"] else None)
     if pending:
-        gates.append((pending[0], int(group.group(2))) + ((pending[1], pending[2]) if deltas else (pending[1],)))
+        gates.append((_choice(pending[0], group), int(group.group(2))) + ((pending[1], pending[2]) if deltas else (pending[1],)))
+
+
+def _choice(shown, group):
+    """The gate's choice; a gate held for the cumulative check takes the engine its `Group k` line names, which the
+    whole-file check (`two_pass_whole_gate.resolve`) settled after the gate line: a later "kept" pick, else the incumbent."""
+    return group.group(3) if shown == gate_text.HELD_GATE else shown
 
 
 def _entries(text):
