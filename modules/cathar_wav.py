@@ -9,6 +9,7 @@ output as RF64, sample for sample; on files under the limit it does nothing, so 
 import contextlib
 import os
 import subprocess
+import uuid
 from pathlib import Path
 
 from .utils import FFMPEG_BIN
@@ -23,11 +24,21 @@ def _copy(source, target, input_args, rf64_mode):
 
 
 def plain_copy(path):
-    """A plain RIFF copy of an RF64 file next to it, sample for sample, for a reader that refuses RF64."""
+    """A plain RIFF copy of an RF64 file next to it, sample for sample, for a reader that refuses RF64. The copy's
+    name is unique to the call, so two cathar calls on one stem never share it; a failed copy leaves no part behind."""
     path = Path(path)
-    target = path.with_name(f"{path.stem}.riff.wav")
-    _copy(path, target, (), "never")
+    target = _unique(path, "riff")
+    try:
+        _copy(path, target, (), "never")
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
     return target
+
+
+def _unique(path, kind):
+    """A sibling name for a temporary copy of `path`, unique to this process and call."""
+    return path.with_name(f"{path.stem}.{kind}.{os.getpid()}_{uuid.uuid4().hex[:8]}.wav")
 
 
 def widen(path):
@@ -37,7 +48,7 @@ def widen(path):
     if not path.is_file() or not is_oversize(path) or is_rf64(path):
         return path
     expected = frames_on_disk(path)
-    target = path.with_name(f"{path.stem}.rf64.wav")
+    target = _unique(path, "rf64")
     try:
         _copy(path, target, ("-ignore_length", "1"), "auto")
         got = frames_on_disk(target)

@@ -171,7 +171,7 @@ def test_widen_rewrites_an_oversize_wrapped_file_as_rf64(tmp_path, monkeypatch):
     monkeypatch.setattr(cathar_wav, "_copy", _fake_copy)
     assert cathar_wav.widen(path) == path
     assert wav_rf64.is_rf64(path) and sf.info(str(path)).frames == 480
-    assert not (tmp_path / "out.rf64.wav").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["out.wav"]
 
 
 def test_widen_refuses_a_rewrite_that_loses_frames(tmp_path, monkeypatch):
@@ -185,7 +185,7 @@ def test_widen_refuses_a_rewrite_that_loses_frames(tmp_path, monkeypatch):
     monkeypatch.setattr(cathar_wav, "_copy", short_copy)
     with pytest.raises(RuntimeError, match="RF64 rewrite holds 10 frames"):
         cathar_wav.widen(path)
-    assert not wav_rf64.is_rf64(path) and not (tmp_path / "out.rf64.wav").exists()
+    assert not wav_rf64.is_rf64(path) and sorted(p.name for p in tmp_path.iterdir()) == ["out.wav"]
 
 
 def test_widen_leaves_small_missing_and_rf64_files(tmp_path, monkeypatch):
@@ -203,7 +203,7 @@ def test_copy_runs_ffmpeg_stream_copy_with_the_mode(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(cathar_wav.subprocess, "run", lambda cmd, **_kw: seen.append(cmd))
     target = cathar_wav.plain_copy(tmp_path / "in.wav")
-    assert target == tmp_path / "in.riff.wav"
+    assert target.parent == tmp_path and target.name.startswith("in.riff.") and target.suffix == ".wav"
     cmd = seen[0]
     assert cmd[cmd.index("-c:a") + 1] == "copy" and cmd[cmd.index("-rf64") + 1] == "never"
     cathar_wav._copy(tmp_path / "a.wav", tmp_path / "b.wav", ("-ignore_length", "1"), "auto")
@@ -218,3 +218,53 @@ def test_real_ffmpeg_rf64_auto_keeps_samples_and_plain_wav_layout(tmp_path):
     subprocess.run(cmd, check=True)
     assert auto.read_bytes()[:4] == b"RIFF"
     np.testing.assert_array_equal(sf.read(str(auto), dtype="float32")[0], audio)
+
+
+def test_plain_copy_names_are_unique_per_call(tmp_path, monkeypatch):
+    monkeypatch.setattr(cathar_wav.subprocess, "run", lambda *_a, **_kw: None)
+    first, second = cathar_wav.plain_copy(tmp_path / "in.wav"), cathar_wav.plain_copy(tmp_path / "in.wav")
+    assert first != second
+
+
+@pytest.mark.parametrize("error", [subprocess.CalledProcessError(1, "ffmpeg"), subprocess.TimeoutExpired("ffmpeg", 1)])
+def test_plain_copy_removes_a_partial_copy_when_ffmpeg_fails(tmp_path, monkeypatch, error):
+    source = tmp_path / "in.wav"
+    _write_wav(source, fmt="RF64")
+
+    def partial_then_fail(_source, target, _args, _mode):
+        target.write_bytes(b"part of a copy")
+        raise error
+
+    monkeypatch.setattr(cathar_wav, "_copy", partial_then_fail)
+    with pytest.raises(type(error)), cathar_wav.cathar_files(source):
+        pytest.fail("no body without a copy")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["in.wav"]
+
+
+def test_blend_writer_sizes_its_container_in_samples_not_stft_frames(tmp_path, monkeypatch):
+    """`_write_blend` used to size the container on the STFT frame count (~length/1024), so it never chose RF64."""
+    from modules import blend_weights
+
+    seen = []
+
+    def spy(frames, channels, subtype="FLOAT"):
+        seen.append(wav_rf64.sf_format(frames, channels, subtype))
+        return "WAV"
+
+    length = 44100
+    monkeypatch.setattr(wav_rf64, "RIFF_SIZE_MAX", length * 2 * 4 // 2)
+    monkeypatch.setattr(wav_rf64, "HEADER_ROOM", 0)
+    monkeypatch.setattr(blend_weights, "sf_format", spy)
+    monkeypatch.setattr(blend_weights, "_recording_statistics", lambda *_a: None)
+    monkeypatch.setattr(blend_weights, "_blend_block", lambda *_a: None)
+    assert blend_weights._write_blend((None, None), 44100, length, 2, object(), tmp_path / "blend.wav") is None
+    assert seen == ["RF64"]
+
+
+@pytest.mark.parametrize(("name", "expected"), [("out.wav", "WAV"), ("out.WAV", "WAV"), ("out.flac", None)])
+def test_save_audio_atomic_names_the_container_only_for_wav(tmp_path, monkeypatch, name, expected):
+    seen = []
+    monkeypatch.setattr(utils.sf, "write", lambda *_a, **kw: seen.append(kw.get("format")))
+    monkeypatch.setattr(utils, "_replace_with_valid_audio", lambda *_a: True)
+    assert utils._save_audio_atomic(str(tmp_path / name), np.zeros((10, 2), dtype=np.float32), 44100, subtype="FLOAT")
+    assert seen == [expected]

@@ -422,9 +422,7 @@ def _write_blend(sources, rate, length, channels, model, target):
     try:
         with (
             atomic_target(target) as partial,
-            sf.SoundFile(
-                str(partial), "w", samplerate=rate, channels=channels, subtype="FLOAT", format=sf_format(_frame_count(length), channels)
-            ) as out,
+            sf.SoundFile(str(partial), "w", samplerate=rate, channels=channels, subtype="FLOAT", format=sf_format(length, channels)) as out,
         ):
             for first in range(0, _frame_count(length), BLOCK_FRAMES):
                 last = min(first + BLOCK_FRAMES, _frame_count(length))

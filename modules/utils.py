@@ -946,7 +946,8 @@ def _save_audio_atomic(file_path, data, sample_rate, subtype="FLOAT"):
 
     try:
         frames, channels = (tuple(getattr(data, "shape", (len(data),))) + (1,))[:2]
-        sf.write(str(temp_path), data, sample_rate, subtype=subtype, format=wav_rf64.sf_format(frames, channels, subtype or "FLOAT"))
+        extra = {"format": wav_rf64.sf_format(frames, channels, subtype or "FLOAT")} if path.suffix.lower() == ".wav" else {}
+        sf.write(str(temp_path), data, sample_rate, subtype=subtype, **extra)
         return _replace_with_valid_audio(temp_path, path)
 
     except Exception as e:

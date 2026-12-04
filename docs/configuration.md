@@ -1693,9 +1693,13 @@ to 44.1 kHz), `wav_blocks.copy_float` and a cathar run through
 (`D:/ai_restore_work/v151_v2_confirm/WAV_RF64.md`). The JUNK chunk changes
 the bytes, not the samples, of small ffmpeg intermediates: cathar's step
 cache hashes its input's bytes, so it misses once; the stage cache keys
-on samples and format and is unaffected. Muxed outputs are video
-containers (MKV, MOV, MP4) that carry 64-bit sizes; the WAV muxer is never
-the final container.
+on samples and format and is unaffected. In two-pass, `render_key` and
+`_memo_scan` hash the source WAV's bytes too, but neither is stored: both
+are built afresh in each run, so a resumed run loses no reuse through them;
+its cathar steps (the group's own and the presets' seeded copies) re-run
+once through the step cache above, and nothing else re-renders. Muxed
+outputs are video containers (MKV, MOV, MP4) that carry 64-bit sizes; the
+WAV muxer is never the final container.
 
 ## Listener-Round Settings
 
