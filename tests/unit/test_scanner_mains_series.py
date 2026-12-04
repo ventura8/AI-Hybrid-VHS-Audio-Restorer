@@ -131,3 +131,42 @@ def test_the_frame_gate_sits_in_the_robust_band():
     assert mains_vote.SERIES_MIN_FRAME_PROMINENCE_DB == 4.5
     with patch("modules.mains_vote.quiet_frame_prominence_db", return_value=4.6), patch(LOG):
         assert mains_vote.series_added_notch((_hum(50.0) + _noise()).astype(np.float32), RATE) == 50.0
+
+
+def _tone(freq_hz, scale=0.05):
+    """A steady sine at `freq_hz` in every frame."""
+    return scale * np.sin(2 * np.pi * freq_hz * _time())
+
+
+def test_the_line_gate_is_off_by_default():
+    """Off: a 98 Hz partial over a 50 Hz family still reads as 100 Hz hum (tape hum drifts off the grid)."""
+    assert mains_vote.SERIES_LINE_TOLERANCE_HZ == 0.0
+    assert _series(_tone(98.0) + _hum(50.0, harmonics=range(3, 9)) + _noise()) == 100.0
+
+
+@patch.object(mains_vote, "SERIES_LINE_TOLERANCE_HZ", 0.5)
+def test_steady_partials_near_a_mains_line_add_nothing():
+    """Music partials at 98, 110 and 55 Hz (a series that reads as 50 Hz family) are off the line: no notch."""
+    for partial in (98.0, 110.0, 55.0):
+        signal = _tone(partial) + _hum(50.0, harmonics=range(3, 9), scale=0.02) + _noise()
+        assert _series(signal) == 0.0, partial
+
+
+@patch.object(mains_vote, "SERIES_LINE_TOLERANCE_HZ", 0.5)
+def test_hum_on_or_near_its_line_is_kept():
+    """Hum at 50.0, 49.8 (grid drift) and 60.1 Hz keeps its notch."""
+    assert _series(_hum(50.0) + _noise()) == 50.0
+    assert _series(_hum(49.8) + _noise()) == 50.0
+    assert _series(_hum(60.1) + _noise()) == 60.0
+
+
+def test_line_frequency_is_read_to_a_fraction_of_a_bin():
+    """The quadratic fit reads a 99.3 Hz line within 0.2 Hz on a 2.69 Hz grid."""
+    freqs, psd = mains_vote.spectral_denoise.quiet_psd(_tone(99.3) + _noise(0.001), RATE)
+    assert abs(mains_vote.line_frequency_hz(freqs, psd, 100.0) - 99.3) < 0.2
+
+
+def test_a_flat_spectrum_reads_its_strongest_bin():
+    """No curvature (a flat top) keeps the bin centre."""
+    freqs = np.arange(64) * 2.0
+    assert mains_vote.line_frequency_hz(freqs, np.ones(64), 50.0) == freqs[21]

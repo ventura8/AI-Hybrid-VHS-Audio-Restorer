@@ -49,8 +49,11 @@ quiet frames (the fundamental, else the second harmonic; an h3+-only series gain
 pair and is left to hum_cancel and dehum); and that harmonic's own line, read frame by frame, stands a
 median `SERIES_MIN_FRAME_PROMINENCE_DB` over its neighbourhood across those quiet frames (a
 held chord bed's partials are present in some quiet frames and gone in others, so their average
-passes while the per-frame median does not; steady hum is in each frame). Otherwise it is 'confirmed'. It reads the group's own
-signal in two-pass. Measured offline in `v151_v2_confirm/MAINS_SERIES.md`.
+passes while the per-frame median does not; steady hum is in each frame); and, when
+`SERIES_LINE_TOLERANCE_HZ` is set (off: tape hum drifts with playback speed), that line's own frequency,
+fitted on the quiet frames' spectrum, sits within it plus `SERIES_MAINS_DRIFT` of the harmonic (a music
+partial at 98, 110 or 55 Hz leaks into the +-1 bin reading of 100 or 50 Hz). Otherwise it is 'confirmed'.
+It reads the group's own signal in two-pass. Measured offline in `v151_v2_confirm/MAINS_SERIES.md`.
 """
 
 from contextlib import contextmanager
@@ -79,6 +82,20 @@ SERIES_MIN_LEVEL_DBFS = -90.0
 # under a fresh floor; 4.0-4.5 keeps all 10 IA hits with the fewest flips and passes the same 13 music
 # fixtures as 5 (MAINS_SERIES_ROBUST.md, threshold sweep).
 SERIES_MIN_FRAME_PROMINENCE_DB = 4.5
+# 'series': the notched line's own frequency, read off the quiet frames' averaged spectrum (the
+# strongest bin within `SERIES_LINE_SEARCH_BINS` of k*f0, refined by a quadratic fit of its log power,
+# about 0.1 Hz on a 2.69 Hz bin), must sit within this many Hz plus the mains drift of k*f0. The readings
+# above take a peak over +-1 bin against a floor 3-32 bins out, so a steady music partial at 98, 110 or
+# 55 Hz read as 100 or 50 Hz hum (about 70 dB, v151_v2_confirm/FIXTURE_MAINS_MULTIPLES.md); mains hum
+# sits within a fraction of a Hz of its harmonic on a fixture, but not on tape: a VCR's playback speed moves
+# the recorded hum (IA 239's phase-coherent hum at 52.1 Hz, 043's at 58.7), and at 0.5 Hz the gate kept 1 of
+# the 10 real IA hits while cutting realistic-v2's hum-free adds 26 -> 2 (MAINS_SERIES.md, "Line frequency").
+# No tolerance separates them (98 Hz G2 is 2% off 100, 239's hum 4% off 50). 0 = off (the default).
+SERIES_LINE_TOLERANCE_HZ = 0.0
+# Grid frequency drift allowed on top of the tolerance, as a fraction of the line (0.3%: 0.15 Hz at 50 Hz).
+SERIES_MAINS_DRIFT = 0.003
+# Bins either side of k*f0 searched for the line's peak (about 10.8 Hz at 16384 samples, 44.1 kHz).
+SERIES_LINE_SEARCH_BINS = 4
 # The whole tape's readings while two-pass renders its groups ({} outside `tape_family`).
 _TAPE_EXCESS = {}
 
@@ -235,6 +252,29 @@ def _held_in_quiet_frames(signal_data, sample_rate, line_hz):
     return line_hz > 0 and quiet_frame_prominence_db(signal_data, sample_rate, line_hz) >= SERIES_MIN_FRAME_PROMINENCE_DB
 
 
+def line_frequency_hz(freqs, psd, line_hz):
+    """The frequency of the strongest line within `SERIES_LINE_SEARCH_BINS` of `line_hz` (quadratic fit on log power)."""
+    index = int(np.argmin(np.abs(freqs - line_hz)))
+    low = max(index - SERIES_LINE_SEARCH_BINS, 1)
+    high = min(index + SERIES_LINE_SEARCH_BINS + 1, len(freqs) - 1)
+    peak = low + int(np.argmax(psd[low:high]))
+    left, centre, right = np.log(psd.take([peak - 1, peak, peak + 1]) + 1e-30)
+    curvature = left - 2.0 * centre + right
+    offset = float(np.clip(0.5 * (left - right) / curvature, -0.5, 0.5)) if curvature < 0 else 0.0
+    return float(freqs[peak] + offset * (freqs[1] - freqs[0]))
+
+
+def _on_mains_line(signal_data, sample_rate, line_hz):
+    """True when the quiet frames' line near `line_hz` sits within the tolerance plus the drift of it."""
+    if SERIES_LINE_TOLERANCE_HZ <= 0:
+        return True
+    freqs, psd = spectral_denoise.quiet_psd(signal_data, sample_rate)
+    if psd is None:
+        return False
+    error_hz = abs(line_frequency_hz(freqs, psd, line_hz) - line_hz)
+    return error_hz <= SERIES_LINE_TOLERANCE_HZ + SERIES_MAINS_DRIFT * line_hz
+
+
 def _quiet_series_notch(signal_data, sample_rate, family):
     """`family`'s harmonic (1 or 2) the quiet frames' averaged spectrum carries, in Hz; 0.0 when its gates fail."""
     quiet_db, per_harmonic_db = _quiet_readings(signal_data, sample_rate, family)
@@ -243,13 +283,14 @@ def _quiet_series_notch(signal_data, sample_rate, family):
 
 def series_added_notch(signal_data, sample_rate, line_rate_hz=0.0):
     """The notch 'series' reads from the whole signal and its quiet frames, 0.0 when one of its gates fails."""
-    if len(signal_data) == 0 or _level_dbfs(signal_data) <= SERIES_MIN_LEVEL_DBFS:
+    if _level_dbfs(signal_data) <= SERIES_MIN_LEVEL_DBFS:
         return 0.0
     family = family_from_excess(excess_by_family(signal_data, sample_rate), line_rate_hz)
     if family <= 0:
         return 0.0
     notch = _quiet_series_notch(signal_data, sample_rate, family)
-    return notch if _held_in_quiet_frames(signal_data, sample_rate, notch) else 0.0
+    held = _held_in_quiet_frames(signal_data, sample_rate, notch) and _on_mains_line(signal_data, sample_rate, notch)
+    return notch if held else 0.0
 
 
 def series_notch(signal_data, sample_rate, head_notch, line_rate_hz=0.0):

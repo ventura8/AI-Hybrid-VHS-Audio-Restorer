@@ -195,7 +195,10 @@ audio alignment, or FFmpeg multiplexing.
      it hits 10 of the 26 real missed-hum IA clips (right family on all 10)
      and notches 42 of realistic-v2's 355 hum-free fixtures (19 of 150
      music, 109 before the per-frame gate; `family` 13)
-     (`v151_v2_confirm/MAINS_SERIES.md`). Robustness
+     (`v151_v2_confirm/MAINS_SERIES.md`). A line-frequency gate
+     (`SERIES_LINE_TOLERANCE_HZ`, off) refuses lines off `k*f0`: 26 -> 2
+     fixture adds, but 1 of 10 real IA hits kept (tape hum drifts with
+     playback speed, 52.1 / 58.7 Hz), so it stays off. Robustness
      (`v151_v2_confirm/MAINS_SERIES_ROBUST.md`): delay, gain, soxr, 16-bit,
      MP3 and AAC flip no decision at 4-6 dB; every flip is a fresh noise
      draw, mostly at the averaged gates. The threshold sweep keeps 10/10 IA

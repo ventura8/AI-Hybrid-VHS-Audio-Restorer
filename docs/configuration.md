@@ -2011,6 +2011,14 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   5 dB). Without the per-frame gate it notched
   109 music fixtures. It adds nothing on the 135 real IA noise fires.
   Opt-in until the ear's screen (`tests/unit/test_scanner_mains_series.py`).
+  A line-frequency gate (`SERIES_LINE_TOLERANCE_HZ`, 0 = off, the default;
+  `SERIES_MAINS_DRIFT` 0.3%) fits the notched line's frequency on the quiet
+  frames' spectrum (quadratic fit on log power, about 0.03 Hz on the
+  injected hum) and refuses a line off `k*f0`: at 0.5 Hz it cut the hum-free
+  fixtures' adds from 26 to 2, but kept 1 of the 10 real IA hits, because
+  tape hum moves with the deck's playback speed (IA 239's phase-coherent
+  hum at 52.1 Hz, 043's at 58.7 Hz) while a fixture's 98 Hz G2 sits only
+  2% off 100 Hz. No tolerance separates the two, so it stays off.
 
 Measured on 2026-10-12 with `cathar` 0.8.0 on CPU (scratch evidence:
 `D:/ai_restore_work/scratch_hum`, local). Clips without hum are the IA hunt
