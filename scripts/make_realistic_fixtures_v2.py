@@ -137,6 +137,7 @@ from scripts.realistic_defects import (
     inject_undecoded_dolby_b,
     inject_video_crosstalk,
     inject_wow_and_flutter,
+    set_tile_crossfade,
 )
 
 # The rate every fixture is written at, as scripts/audio_matrix/cli.py defines it; that module
@@ -1028,6 +1029,12 @@ def _parse_args():
         metavar="DRAWS",
         help="DRAWS 60 s takes per voice of pump_long and its control pump_long_control; 0: none",
     )
+    parser.add_argument(
+        "--tile-crossfade-ms",
+        type=float,
+        default=0.0,
+        help="Join the repeated 4 s tape-noise windows with an equal-power crossfade this long; 0 keeps the calibrated butt join",
+    )
     parser.add_argument("--only-wow-pump-classes", action="store_true", help="Write only the pump and wow classes (and --pump-long's)")
     return parser.parse_args()
 
@@ -1035,6 +1042,7 @@ def _parse_args():
 def main():
     """Builds the calibrated fixture set for every language found."""
     args = _parse_args()
+    set_tile_crossfade(args.tile_crossfade_ms / 1000.0)
     catalog = json.loads((args.catalog or args.corpus_dir / "catalog_1000.json").read_text(encoding="utf-8"))
     noise_bank = build_noise_bank(args.corpus_dir, catalog, args.output_dir / "_noise_probe", count=args.noise_windows)
     if not noise_bank:

@@ -165,6 +165,11 @@ speech-led and music-led programme at five margins with and without mains hum,
 and 32 defect classes on the speech-led base -- every fault in
 `docs/vhs_audio_defects_research.md`, the ten the preservation literature
 added to it, and a crowd under commentary.
+The tape noise is a 4 s window repeated end to end; `--tile-crossfade-ms`
+(off) joins the copies with an equal-power fade instead of the butt join
+whose step the defect map reads as a click (`docs/configuration.md`,
+"Defect map"); a set built with it is re-validated before it replaces this
+one.
 Each fixture carries three files: `_vhs` (the tape), `_clean` (everything the
 tape carried, the room and the voice across it included) and `_target` (the
 programme wanted back), and each property was set against a measurement of the

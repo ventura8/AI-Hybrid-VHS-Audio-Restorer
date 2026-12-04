@@ -1335,6 +1335,16 @@ on a 4 h tape. Measured on realistic-v2 (2026-12-02,
 | wow | 0/15 | 0/445 |
 | buzz | 9/10 | 0/450 |
 
+991 of the 1463 audible click false alarms fall on the fixtures' own seams:
+the generator repeats each 4 s window of real tape noise end to end, and the
+butt join leaves a step the map reads, rightly, as a click. The generator's
+`--tile-crossfade-ms` (`scripts/realistic_defects.py::tile_noise`, 0 by
+default, so realistic-v2 keeps its bytes) joins the copies with an
+equal-power sin/cos fade, which keeps the noise's power and spectrum across
+the seam. A set built with it is not realistic-v2 until
+`scripts/validate_fixture_realism.py` passes it and the false alarms are
+re-measured.
+
 All clicks: 1159/1200 found, 1775 false alarms (622 programme); the
 audibility flag drops 312 of them for one true click. Most audible false
 alarms (991) are the fixtures' own 4 s noise-tile seams, real
