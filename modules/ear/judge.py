@@ -335,16 +335,25 @@ def _verdict_of(aligned_source, aligned_output, rate):
     return Verdict(flat, trips(flat), total, tie, music)
 
 
-def prefer(verdicts, default):
+def prefer(verdicts, default, music_from_passing=False):
     """The engine the ear keeps among `{engine: Verdict}`: `default` unless another passes every guard and wins outside
-    the ties (or `default` itself tripped a guard and another did not)."""
+    the ties (or `default` itself tripped a guard and another did not). The route ranked on is the dict's first
+    verdict's, or with `music_from_passing` (`ear_judge_prefer_music`) the default's when it passes, else the first
+    passing one's."""
     passing = _passing(verdicts)
     if not passing:
         return default
-    scored = _common_scores(passing, passing.get(default, next(iter(passing.values()))).music)
+    scored = _common_scores(passing, _route(verdicts, passing, default, music_from_passing))
     if not scored:
         return default if default in passing else next(iter(passing))
     return _closer(scored, default)
+
+
+def _route(verdicts, passing, default, music_from_passing):
+    """The music flag `prefer` ranks on: the first verdict's (off, v1.5.0's picks) or a passing one's, the default's first."""
+    if not music_from_passing:
+        return next(iter(verdicts.values())).music
+    return passing.get(default, next(iter(passing.values()))).music
 
 
 def _closer(scored, default):

@@ -1256,6 +1256,12 @@ two_pass_seam_fade: linear
 # (modules/tape_context.py); never set it by hand.
 # tape_context_dir: ""
 two_pass_ear_pick_min_s: 45.0
+# The music flag the two-pass engine pick ranks on (modules/ear/judge.py,
+# prefer). false (v1.5.0's picks) reads the first verdict's, APL's; true reads
+# the default engine's when it passes, else the first passing one's. It can
+# change a pick only when both engines pass, the default is cathar and the two
+# renders' trims route the source differently. Off until the AI ear's screen.
+ear_judge_prefer_music: false
 # A group under the ear's 15 s window is judged together with the other short
 # groups of its noise cluster (the joined spans of every candidate against the
 # joined sources), padded with the incumbent's render of the neighbouring
