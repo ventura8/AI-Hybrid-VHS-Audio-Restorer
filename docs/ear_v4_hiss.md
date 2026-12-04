@@ -65,6 +65,15 @@ coarse h3/h4 slack (`HUM_LINE_SINGLE.md`) add 229-out (a 62.5 Hz family),
 spectrum. A +-1 % window also fired three unverified outputs (111, 136 at
 57.1-58.1 Hz, 129 at 51.75 Hz), and a slack over 2 dB fired the 196 Hz and
 245 Hz programme series, so both stop there.
+The side's video line whine names its standard where the scan's whole-file
+search (`modules/crt_line.py`) calls a line within 30 Hz of 15625 or 15734
+Hz that stands 6 dB over the other rate's strongest bin. A single-path f0
+within +-1 Hz of the other standard's mains (50 PAL, 60 NTSC) is then
+refused, and one within +-1 Hz of its own takes the 1.5 dB level slack; the
+PAL speed-ups stay unmapped (`HUM_LINE_WHINE.md`, local). This adds mtv's
+lone 50 Hz line (level sd 3.5 dB against its ring's 2.3, PAL whine) to the
+IA-1000 positives (4 of 5) and drops 253's 199 Hz programme line on an NTSC
+tape; no other count moves and no unverified output fires.
 The hiss readings cannot see hum by design (w(f), 1 kHz summaries, tonal
 bins dropped), and the NMR's bands leave the 50 Hz bin out. No grid
 (`tata_v4.yaml`, `music_v4.yaml`), guard or loop reads it until the ear's

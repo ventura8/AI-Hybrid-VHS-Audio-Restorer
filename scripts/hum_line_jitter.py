@@ -63,12 +63,13 @@ def tone_safe_module(path):
 
 
 def reading(mono):
-    """(file margin, its Hz, {nominal: margin}) of `hum_line` on one side."""
+    """(file margin, its Hz, {nominal: margin}, the whine's standard) of `hum_line` on one side."""
     from modules.ear import hum_line
 
-    lines = hum_line.side_lines(np.asarray(mono, dtype=np.float64), RATE)
+    mono = np.asarray(mono, dtype=np.float64)
+    lines = hum_line.side_lines(mono, RATE)
     margin, line_hz = hum_line.side_margin(lines)
-    return margin, line_hz, {k: v[0] for k, v in lines.items()}
+    return margin, line_hz, {k: v[0] for k, v in lines.items()}, hum_line.whine_standard(mono, RATE)
 
 
 def probe(job):
@@ -83,7 +84,7 @@ def probe(job):
     base = reading(mono)
     top = max(base[2], key=base[2].get, default=None)
     for name, function in [("identity", lambda m: m), *transforms(tone_safe_module(tone_path)).items()]:
-        margin, line_hz, lines = base if name == "identity" else reading(function(mono))
+        margin, line_hz, lines, whine = base if name == "identity" else reading(function(mono))
         rows.append(
             dict(
                 label=label,
@@ -91,6 +92,7 @@ def probe(job):
                 margin=margin,
                 line_hz=line_hz,
                 base_line_margin=lines.get(top),
+                whine=whine,
                 lines=" ".join(f"{k:g}:{v:+.2f}" for k, v in sorted(lines.items())),
             )
         )
@@ -103,7 +105,7 @@ def main():
     jobs = [(*line.strip().split("|", 1), tone_path) for line in sys.stdin if line.strip()]
     with ProcessPoolExecutor(2) as pool:
         results = list(pool.map(probe, jobs))
-    keys = ["label", "transform", "margin", "line_hz", "base_line_margin", "lines"]
+    keys = ["label", "transform", "margin", "line_hz", "base_line_margin", "whine", "lines"]
     with open(sys.argv[1], "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, keys)
         writer.writeheader()

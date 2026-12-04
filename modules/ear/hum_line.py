@@ -17,6 +17,9 @@ its cluster comes from at least a quarter of the quiet stretches and two of h1-h
 the nominal family stands on the same two-harmonic test; failing both, the voted (else nominal) f0' stands on a single
 steady line at k <= 4 held in half the quiet stretches with no level slack, when f0' sits within +-0.5 % of 50, 60 Hz
 or their 25/24 and 24/25 PAL speed-ups (62.5, 52.08, 57.6, 48 Hz); else the family reads no line (the -30 dB floor).
+The side's video line whine, where the scan's whole-file search calls one at 15625 or 15734 Hz 6 dB over the other
+rate, names its standard: a single-path f0 within +-1 Hz of the other standard's mains is refused, and one within
++-1 Hz of its own takes the 1.5 dB level slack (HUM_LINE_WHINE.md).
 A steady line is held in more than a quarter of the stretches, 80 % of its held peaks sit within 0.5 % (at least a
 bin) of their median, and its level varies no more than its ring's plus 1.5 dB (2 dB for h3/h4 on a coarse side):
 a programme partial follows the programme.
@@ -41,6 +44,7 @@ from dataclasses import dataclass
 import numpy as np
 import scipy.signal
 
+from modules import crt_line
 from modules.ear import auditory, hiss_floor
 
 FAMILIES_HZ = (50.0, 60.0)
@@ -80,6 +84,13 @@ COARSE_LEVEL_SLACK_DB, COARSE_SLACK_MIN_HZ = 2.0, 140.0
 # speed-up (60 x 25/24 = 62.5 Hz): held in SINGLE_SHARE of the quiet stretches, its level no less steady than its ring.
 SINGLE_F0_HZ = (50.0, 60.0, 62.5, 1250.0 / 24.0, 57.6, 48.0)
 SINGLE_REL, SINGLE_SHARE, SINGLE_SLACK_DB = 0.005, 0.5, 0.0
+# The video line whine names the tape's standard (HUM_SINGLE_VERIFY.md, HUM_LINE_WHINE.md). The scan's whole-file search
+# (`crt_line`, `crt_detect_mode: welch`) must call a line within +-WHINE_BIN_HZ of a rate (its own wander: mtv's PAL
+# whine sits at 15633 Hz), WHINE_OVER_DB over the other rate's strongest bin. A single-path f0 within +-STANDARD_HZ of
+# 50 is PAL, of 60 NTSC (the PAL speed-ups stay unmapped): under the other standard's whine it is refused, under its
+# own it takes LEVEL_SLACK_DB.
+LINE_RATE_STANDARDS = {15625.0: 50.0, 15734.0: 60.0}
+WHINE_OVER_DB, WHINE_BIN_HZ, STANDARD_HZ = 6.0, 30.0, 1.0
 # A side at or under this RMS (dBFS) reads no line (digital silence).
 MIN_LEVEL_DBFS = -90.0
 NAMES = ("hum_line_margin_db", "hum_line_excess_db")
@@ -153,21 +164,72 @@ def mains_ratio(f0):
     return bool(np.min(np.abs(np.asarray(SINGLE_F0_HZ) / f0 - 1.0)) <= SINGLE_REL)
 
 
-def single_line(spectra, f0):
-    """True when one of h1-h4 at k * `f0` is held in `SINGLE_SHARE` of the quiet stretches as a steady line with no
-    level slack (mtv's lone 50 Hz h1, 229-out's 125 Hz h2 of a 62.5 Hz family: HUM_GATED_LOSSES.md).
+def single_line(spectra, f0, slack_db=SINGLE_SLACK_DB):
+    """True when one of h1-h4 at k * `f0` is held in `SINGLE_SHARE` of the quiet stretches as a steady line within
+    `slack_db` of its ring's level spread (mtv's lone 50 Hz h1, 229-out's 125 Hz h2 of a 62.5 Hz family:
+    HUM_GATED_LOSSES.md).
     """
     for k in HARMONICS:
         peaks, power, held, ring = _held_peaks(spectra, k * f0, READ_REL, READ_MIN_HZ)
         on = held > 0
-        if np.mean(held) >= SINGLE_SHARE and is_steady(spectra.freqs[peaks[on]], power[on], ring[on], k * f0, SINGLE_SLACK_DB):
+        if np.mean(held) >= SINGLE_SHARE and is_steady(spectra.freqs[peaks[on]], power[on], ring[on], k * f0, slack_db):
             return True
     return False
 
 
-def _single_mains_line(spectra, f0):
-    """True when `f0` sits at a mains ratio and holds a single steady line."""
-    return mains_ratio(f0) and single_line(spectra, f0)
+def f0_standard(f0):
+    """The mains (50.0 or 60.0) `f0` sits within +-`STANDARD_HZ` of, else None (62.5, 57.6, 52.08, 48 Hz stay unmapped)."""
+    near = [mains for mains in FAMILIES_HZ if abs(f0 - mains) <= STANDARD_HZ]
+    return near[0] if near else None
+
+
+def single_slack_db(f0, standard):
+    """The single path's level slack at `f0` under the whine's `standard` (mains Hz or None); None refuses the path.
+
+    W: the whine names the other standard, refused. S: it names this one, `LEVEL_SLACK_DB` (mtv's 50 Hz sd 3.5 dB
+    against its ring's 2.3). Else `SINGLE_SLACK_DB`.
+    """
+    own = f0_standard(f0)
+    if standard is None or own is None:
+        return SINGLE_SLACK_DB
+    return LEVEL_SLACK_DB if own == standard else None
+
+
+def _single_mains_line(spectra, f0, standard=None):
+    """True when `f0` sits at a mains ratio the whine does not refuse and holds a single steady line."""
+    slack = single_slack_db(f0, standard) if mains_ratio(f0) else None
+    return slack is not None and single_line(spectra, f0, slack)
+
+
+def _rate_level_db(level, freqs, rate_hz):
+    """The strongest bin's level within +-`WHINE_BIN_HZ` of `rate_hz` (dB); -inf when no bin falls there."""
+    near = np.abs(freqs - rate_hz) <= WHINE_BIN_HZ
+    return float(np.max(level[near])) if np.any(near) else -np.inf
+
+
+def _whine_rate(mono, rate):
+    """The rate (of `LINE_RATE_STANDARDS`) the scan's whole-file search calls a line within +-`WHINE_BIN_HZ` of, else 0.0."""
+    found = crt_line.search(mono, rate)
+    nominal = crt_line.verdict(found, tuple(LINE_RATE_STANDARDS))
+    return nominal if nominal and abs(found.hz - nominal) <= WHINE_BIN_HZ else 0.0
+
+
+def whine_standard(mono, rate):
+    """The mains (50.0 PAL, 60.0 NTSC) the video line whine names, else None.
+
+    The scan's whole-file search (`crt_line.search`) must call a line within +-`WHINE_BIN_HZ` of a rate (its verdict
+    names the nearer rate of any line in 15450-15900 Hz: 284-out's 15826 Hz tone read NTSC), and that line must stand
+    `WHINE_OVER_DB` over the other rate's strongest bin on the same averaged spectrum.
+    """
+    nominal = _whine_rate(mono, rate)
+    if not nominal:
+        return None
+    power, _ = crt_line.averaged_power(mono)
+    level = 10.0 * np.log10(power + crt_line.EPS)
+    freqs = np.fft.rfftfreq(crt_line.SEGMENT, 1.0 / rate)
+    other = next(hz for hz in LINE_RATE_STANDARDS if hz != nominal)
+    over = _rate_level_db(level, freqs, nominal) - _rate_level_db(level, freqs, other)
+    return LINE_RATE_STANDARDS[nominal] if over >= WHINE_OVER_DB else None
 
 
 def _f0_candidates(spectra, family_hz):
@@ -175,22 +237,24 @@ def _f0_candidates(spectra, family_hz):
     return [f0 for f0 in (voted_f0_hz(spectra, family_hz), family_hz) if f0 is not None]
 
 
-def family_f0_hz(spectra, family_hz):
+def family_f0_hz(spectra, family_hz, standard=None):
     """The family's fundamental: the voted one when two harmonics hold at its multiples, else the nominal when two
-    hold there; failing both, the voted (else nominal) one at a mains ratio that holds a single steady line; else None
-    (the family reads no line).
+    hold there; failing both, the voted (else nominal) one at a mains ratio that holds a single steady line under the
+    whine's `standard` (`single_slack_db`); else None (the family reads no line).
     """
     candidates = _f0_candidates(spectra, family_hz)
-    for confirms in (_two_harmonics, _single_mains_line):
-        for f0 in candidates:
-            if confirms(spectra, f0):
-                return f0
+    for f0 in candidates:
+        if _two_harmonics(spectra, f0):
+            return f0
+    for f0 in candidates:
+        if _single_mains_line(spectra, f0, standard):
+            return f0
     return None
 
 
-def _fundamentals(spectra):
+def _fundamentals(spectra, standard=None):
     """(family, measured fundamental or None) for every mains family."""
-    return [(family, family_f0_hz(spectra, family)) for family in FAMILIES_HZ]
+    return [(family, family_f0_hz(spectra, family, standard)) for family in FAMILIES_HZ]
 
 
 def _line_power(row, freqs, peak):
@@ -291,7 +355,8 @@ def side_reading(mono, rate):
     if spectra is None:
         return {}, False
     offset = spl_offset_db(mono)
-    lines = {family * k: _family_line(spectra, family, f0, k, offset) for family, f0 in _fundamentals(spectra) for k in HARMONICS}
+    fundamentals = _fundamentals(spectra, whine_standard(mono, rate))
+    lines = {family * k: _family_line(spectra, family, f0, k, offset) for family, f0 in fundamentals for k in HARMONICS}
     return lines, len(spectra.power) < COARSE_STRETCHES
 
 

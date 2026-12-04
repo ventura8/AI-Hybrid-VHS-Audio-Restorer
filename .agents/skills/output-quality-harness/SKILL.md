@@ -1945,7 +1945,15 @@ plus 1.5 dB, 2 dB for h3/h4 (from 140 Hz) on a coarse side (a programme
 partial follows the programme). Measured limits (`HUM_LINE_SINGLE.md`): a
 +-1 % ratio window fires 111-, 136- and 129-out, unverified; a 2 dB slack on
 h2 fires 129-out's 51.75 Hz series; 2.5 dB fires 184-out's programme line
-and 3 dB 196's 245 Hz series. The harness reads the IA-1000 hum positives
+and 3 dB 196's 245 Hz series. The side's video line whine (the scan's
+whole-file `crt_line` search: a line within 30 Hz of 15625 / 15734 Hz, 6 dB
+over the other rate's strongest bin) names its standard: a single-path f0
+within +-1 Hz of the other standard's mains is refused (W), one within
++-1 Hz of its own takes the 1.5 dB slack (S), and 62.5 / 57.6 / 52.08 /
+48 Hz stay unmapped. W+S adds mtv (IA-1000 4 of 5) and moves no other count
+(`HUM_LINE_WHINE.md`, local); the prototype's 6 dB ring-band stand-in
+decided 50 of 169 rows, the scan's search 34, with one margin apart (032,
+-11.3 against -30, inaudible either way). The harness reads the IA-1000 hum positives
 on their labelled 60 s excerpts (`ear_hum_reading_gated.labelled`), never
 the 240/480 s ones a prefix glob picks first. The level is the median held
 level (lobe 3 dB over its +-6 Hz
