@@ -1316,8 +1316,12 @@ its type, sample span, channel and severity. Pass 1 writes it
 
 Each click also carries `nmr_db` and `audible`: its AR error against the
 programme's masked threshold, the tape's loud frames played at ear v4's
-critical level (`modules/defect_audibility.py`), so repair can skip a
-masked one.
+critical level (`modules/defect_audibility.py`). With
+`two_pass_repair_audible_only` (off, so every output keeps its bytes) the
+event repair leaves a click whose `audible` is false as it came
+(`event_repair.skipped_inaudible`); a click without the flag, and every
+other kind, is still repaired. On realistic-v2 the flag drops 312 false
+alarms for one true click (below); the ear decides the key.
 
 The tape streams in 60 s blocks with 1 s of context, so memory stays bounded
 on a 4 h tape. Measured on realistic-v2 (2026-12-02,

@@ -1240,6 +1240,10 @@ two_pass_repair_events: false
 # VHS clips in the analog domain). Every
 # sample outside the events keeps its value. Off until the AI ear confirms it.
 two_pass_defect_repair: false
+# Leave a click the defect map reads inaudible (its meta "audible" false, set
+# by modules/defect_audibility.py) unrepaired; a click without the flag is
+# still repaired. Off keeps every output's bytes until the AI ear confirms it.
+two_pass_repair_audible_only: false
 # Learn the noise prints (the reference suppressor's quantile print and the
 # hiss gate's reading; APL's subtraction probe already runs after the repair)
 # from the event-repaired audio. Off until the AI ear confirms it.

@@ -880,6 +880,10 @@ _BOOL_CONFIG_FIELDS = (
     # the defect map, each sized from its severity, and leave every other sample as it came. Off (every output keeping
     # its bytes) until the AI ear confirms it.
     ("two_pass_defect_repair", False),
+    # The event repair leaves a click alone whose meta reads it inaudible (`audible` false, ear v4's masking read of
+    # modules/defect_audibility.py): a programme's own transient can pass the AR detector. A click without the flag is
+    # repaired. Off (every click repaired, every output keeping its bytes) until the AI ear confirms it.
+    ("two_pass_repair_audible_only", False),
     # The noise prints (APL's subtraction probe, the reference suppressor's quantile print and the hiss gate's reading)
     # learned from the event-repaired audio, so clicks and crackle stay out of them. Off until the AI ear confirms it.
     ("two_pass_repair_before_print", False),
@@ -1638,6 +1642,7 @@ TWO_PASS_ENGINE_EAR_PICK = bool(CONFIG.get("two_pass_engine_ear_pick", True))
 TWO_PASS_RULE_DAMAGE_CATHAR = bool(CONFIG.get("two_pass_rule_damage_cathar", False))
 TWO_PASS_REPAIR_EVENTS = bool(CONFIG.get("two_pass_repair_events", False))
 TWO_PASS_DEFECT_REPAIR = bool(CONFIG.get("two_pass_defect_repair", False))
+TWO_PASS_REPAIR_AUDIBLE_ONLY = bool(CONFIG.get("two_pass_repair_audible_only", False))
 TWO_PASS_REPAIR_BEFORE_PRINT = bool(CONFIG.get("two_pass_repair_before_print", False))
 TWO_PASS_BUZZ_REPAIR = bool(CONFIG.get("two_pass_buzz_repair", False))
 TWO_PASS_BUZZ_TEMPLATE = bool(CONFIG.get("two_pass_buzz_template", False))

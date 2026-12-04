@@ -150,7 +150,19 @@ def repair_events(defect_map):
 
 
 def _repairable(event):
-    return spanned_of_kind(event, REPAIR_KINDS)
+    return spanned_of_kind(event, REPAIR_KINDS) and not skipped_inaudible(event)
+
+
+def skipped_inaudible(event):
+    """Whether `two_pass_repair_audible_only` leaves `event` alone: a click whose meta reads it inaudible.
+
+    `defect_impulses` sets `meta["audible"]` from `defect_audibility.click_nmr_db`; a click without the flag (no
+    audibility read) is repaired, as is every other kind.
+    """
+    if not cfg.TWO_PASS_REPAIR_AUDIBLE_ONLY or event.get("type") != "click":
+        return False
+    meta = event.get("meta")
+    return isinstance(meta, dict) and meta.get("audible") is False
 
 
 def spanned(event):
