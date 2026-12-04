@@ -169,7 +169,7 @@ def get_audio_duration_sec(wav_path):
 DURATION_PROBE_TIMEOUT_S = 60
 
 
-def get_video_duration_sec(video_path):  # pragma: no cover
+def get_video_duration_sec(video_path):
     """Probes container metadata using ffprobe to obtain video duration in seconds."""
     try:
         cmd = [
@@ -184,7 +184,7 @@ def get_video_duration_sec(video_path):  # pragma: no cover
         ]
         val = subprocess.check_output(cmd, timeout=DURATION_PROBE_TIMEOUT_S).decode("utf-8", "replace").strip()
         return float(val)
-    except Exception:  # pragma: no cover
+    except Exception:
         return None
 
 
@@ -385,9 +385,9 @@ def _separate_stems_step(original_wav, separation_out_dir, vocals_model=None):
 
         return _resolve_separation_result(separation_out_dir, original_wav, output_files)
 
-    except Exception as e:  # pragma: no cover
+    except Exception as e:
         log_msg(f"    [Error] AI Separation failed: {e}", is_error=True)
-        raise e
+        raise
 
 
 def _clear_cuda_retry_state():

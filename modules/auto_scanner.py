@@ -143,10 +143,8 @@ def _estimate_tonality(mono_signal, sr):
     The same measure the restoration chain gates its subtraction factor on, so the scanner
     reports the number the engines will act on rather than a second opinion of it.
     """
-    try:
-        from .spectral_denoise import TONALITY_FRAME, tonality_of_signal
-    except ImportError:  # pragma: no cover - scipy is a hard dependency of the chain
-        return None
+    from .spectral_denoise import TONALITY_FRAME, tonality_of_signal
+
     if len(mono_signal) < TONALITY_FRAME * 2:
         return None
     return round(tonality_of_signal(mono_signal, sr), 4)

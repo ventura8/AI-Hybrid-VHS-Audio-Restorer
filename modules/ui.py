@@ -88,8 +88,8 @@ def _get_active_models_label():
 def _print_banner(cpu_name, gpu_name, torch_backend):
     print("=" * 60)
     print(f"   AI HYBRID VHS AUDIO RESTORER - v{__version__}")
-    print(f"   Running on: {platform.system()} {platform.release()}")  # pragma: no cover
-    print("=" * 60 + "\n")  # pragma: no cover
+    print(f"   Running on: {platform.system()} {platform.release()}")
+    print("=" * 60 + "\n")
 
     print("[HARDWARE DETECTED]")
     print(f"   CPU : {os.cpu_count()} Logical Cores ({cpu_name})")
