@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from modules import cathar_repair_apl
 from modules import config as cfg
 from modules import event_repair
 
@@ -53,3 +54,15 @@ def test_on_leaves_inaudible_click_samples_unchanged(monkeypatch):
     repaired, count = event_repair.repair_array(audio, 48000, _map([_click(20000, False)]))
     assert count == 1
     assert np.abs(repaired[20000:20003, 0]).max() < 0.9
+
+
+def test_cathar_repair_for_apl_keeps_inaudible_clicks_off(monkeypatch):
+    monkeypatch.setattr(cfg, "TWO_PASS_REPAIR_AUDIBLE_ONLY", False)
+    events = [_click(10, audible=False), _click(100, audible=True), _click(200)]
+    assert cathar_repair_apl.events_of(_map(events), ("click",)) == events
+
+
+def test_cathar_repair_for_apl_skips_inaudible_clicks_on(monkeypatch):
+    monkeypatch.setattr(cfg, "TWO_PASS_REPAIR_AUDIBLE_ONLY", True)
+    events = [_click(10, audible=False), _click(100, audible=True), _click(200)]
+    assert cathar_repair_apl.events_of(_map(events), ("click",)) == events[1:]

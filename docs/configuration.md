@@ -1320,8 +1320,10 @@ critical level (`modules/defect_audibility.py`). With
 `two_pass_repair_audible_only` (off, so every output keeps its bytes) the
 event repair leaves a click whose `audible` is false as it came
 (`event_repair.skipped_inaudible`); a click without the flag, and every
-other kind, is still repaired. On realistic-v2 the flag drops 312 false
-alarms for one true click (below); the ear decides the key.
+other kind, is still repaired. cathar's repair ahead of APL
+(`cathar_repair_apl.events_of`) honours the key the same way. On
+realistic-v2 the flag drops 312 false alarms for one true click (below);
+the ear decides the key.
 
 The tape streams in 60 s blocks with 1 s of context, so memory stays bounded
 on a 4 h tape. Measured on realistic-v2 (2026-12-02,
