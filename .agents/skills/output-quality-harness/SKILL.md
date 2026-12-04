@@ -1998,6 +1998,10 @@ redraw ties at 6.0 dB (continuous p95 5.9) only with the tone-safe
 `fresh_floor` of `fix/fresh-floor-tones` (e83036e2; plain redraws p95 16,
 113.6 with cliffs). Coarse sides (`meta.hum_line_coarse`) are left out of
 ranking; `listener.hum` stays soft and the v4 grids do not read it.
+Memory (2026-12-05): sorted vote, blockwise quiet spectra and level, one
+whine spectrum, float32 kept, all bit-identical; digitally silent stretches
+(-90 dBFS) leave the quiet quantile, which may move a file with mutes
+(report-only, no verdict moves).
 
 The v4 grids (`scripts/tune_grids/tata_v4.yaml`, `music_v4.yaml`) are the
 default `--grid` of `autotune_restoration.py` and `tune_restoration.py`;

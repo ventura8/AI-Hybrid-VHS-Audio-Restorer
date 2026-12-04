@@ -36,6 +36,9 @@ HUM_LINE_GATED.md's. The single-line path and the coarse h3/h4 slack (HUM_LINE_S
 229-out's 62.5 Hz family and yt's 61.5 Hz h4, which the two-harmonic gate missed; a +-1 % ratio window also admitted
 three unverified outputs, and a 2 dB slack on h2 a 51.75 Hz series.
 
+Memory (2026-12-05): a 3-4 h side holds no n x n vote matrix and no spectra of its loud stretches; a stretch at or
+under `MIN_LEVEL_DBFS` (a mute) leaves the quiet quantile.
+
 Pending the ear's confirmation (AGENTS.md section 3): scored and stored on every card, read by no grid, guard or loop.
 """
 
@@ -91,8 +94,11 @@ SINGLE_REL, SINGLE_SHARE, SINGLE_SLACK_DB = 0.005, 0.5, 0.0
 # own it takes LEVEL_SLACK_DB.
 LINE_RATE_STANDARDS = {15625.0: 50.0, 15734.0: 60.0}
 WHINE_OVER_DB, WHINE_BIN_HZ, STANDARD_HZ = 6.0, 30.0, 1.0
-# A side at or under this RMS (dBFS) reads no line (digital silence).
+# A side at or under this RMS (dBFS) reads no line (digital silence); a stretch at or under it (a mute, the leader)
+# is left out before the quiet quantile, so it never dilutes the held shares.
 MIN_LEVEL_DBFS = -90.0
+# Stretches (and samples, x STRETCH) per block: a 4 h side's spectra are read without materialising them all.
+BLOCK_STRETCHES = 512
 NAMES = ("hum_line_margin_db", "hum_line_excess_db")
 
 
@@ -114,17 +120,47 @@ def spl_offset_db(mono):
     return float(hiss_floor.L_CRIT_DB - 10.0 * np.log10(auditory.loud_frame_power(mono[:, np.newaxis])))
 
 
+def _blocks(count):
+    """Slices of `BLOCK_STRETCHES` over `count` rows."""
+    return [slice(start, start + BLOCK_STRETCHES) for start in range(0, count, BLOCK_STRETCHES)]
+
+
+def stretch_levels(stretches):
+    """Each stretch's mean square, block by block (row by row the same sums as over the whole array)."""
+    return np.concatenate([np.mean(stretches[rows] ** 2, axis=1) for rows in _blocks(len(stretches))])
+
+
+def quiet_rows(level):
+    """Indices of the quietest `QUIET_FRACTION` of the stretches over `MIN_LEVEL_DBFS`; empty when none is.
+
+    A digitally silent stretch (a mute, the leader) would otherwise take a quiet slot and dilute every held share.
+    """
+    live = level > 10.0 ** (MIN_LEVEL_DBFS / 10.0)
+    if not np.any(live):
+        return np.flatnonzero(live)
+    return np.flatnonzero(live & (level <= np.quantile(level[live], QUIET_FRACTION)))
+
+
+def _stretch_power(stretches, rows):
+    """The mean-square scaled power spectra of the stretches `rows`, computed a block at a time."""
+    window = np.hanning(STRETCH)
+    scale = 2.0 / (STRETCH * np.sum(window**2))
+    return np.concatenate([scale * np.abs(np.fft.rfft(stretches[rows[block]] * window, axis=1)) ** 2 for block in _blocks(len(rows))])
+
+
 def quiet_spectra(mono, rate):
-    """The quietest `QUIET_FRACTION` of the 2 s stretches at `READ_RATE`; None when the side is too short."""
-    low = scipy.signal.resample_poly(mono, READ_RATE, int(rate))
+    """The quietest `QUIET_FRACTION` of the 2 s stretches at `READ_RATE` that are not digitally silent; None when the
+    side is too short or every stretch is silent. Only the quiet stretches' spectra are ever computed.
+    """
+    # The float64 copy lives only while it is resampled (to READ_RATE, 1/22 of it): a float32 side reads as before.
+    low = scipy.signal.resample_poly(np.asarray(mono, dtype=np.float64), READ_RATE, int(rate))
     if len(low) < STRETCH:
         return None
-    window = np.hanning(STRETCH)
     stretches = np.lib.stride_tricks.sliding_window_view(low, STRETCH)[::HOP]
-    power = 2.0 / (STRETCH * np.sum(window**2)) * np.abs(np.fft.rfft(stretches * window, axis=1)) ** 2
-    level = np.mean(stretches**2, axis=1)
-    quiet = level <= np.quantile(level, QUIET_FRACTION)
-    return Spectra(np.fft.rfftfreq(STRETCH, 1.0 / READ_RATE), power[quiet])
+    rows = quiet_rows(stretch_levels(stretches))
+    if not rows.size:
+        return None
+    return Spectra(np.fft.rfftfreq(STRETCH, 1.0 / READ_RATE), _stretch_power(stretches, rows))
 
 
 def _held_candidates(spectra, nominal_hz):
@@ -146,12 +182,38 @@ def voted_f0_hz(spectra, family_hz):
     if not candidates.size:
         return None
     tolerance = np.maximum(READ_REL * candidates, F0_VOTE_HZ)
-    votes = np.sum(np.abs(candidates[:, np.newaxis] - candidates[np.newaxis, :]) <= tolerance[:, np.newaxis], axis=1)
+    votes = vote_counts(candidates, tolerance)
     best = candidates[np.lexsort((np.abs(candidates - family_hz), -votes))[0]]
     cluster = np.abs(candidates - best) <= max(READ_REL * best, F0_VOTE_HZ)
     if np.unique(where[cluster]).size < ONSET_SHARE * len(spectra.power):
         return None
     return float(np.median(candidates[cluster]))
+
+
+def _first_true(size, predicate, count):
+    """Per query (`count` of them), the first index in 0..`size` where the monotone `predicate(indices)` holds (`size`
+    when it never does): a vectorised bisection, log2(`size`) passes."""
+    low, high = np.zeros(count, dtype=np.int64), np.full(count, size, dtype=np.int64)
+    while np.any(low < high):
+        active = low < high
+        middle = (low + high) // 2
+        holds = predicate(np.minimum(middle, size - 1))
+        low = np.where(active & ~holds, middle + 1, low)
+        high = np.where(active & holds, middle, high)
+    return low
+
+
+def vote_counts(candidates, tolerance):
+    """For each candidate i, how many candidates j have |c_i - c_j| <= tolerance_i, in O(n log n).
+
+    The same floating-point test as the n x n difference matrix it replaces (1.2 GB on a 4 h side): fl(c_i - s_j) and
+    fl(s_j - c_i) are each monotone over the sorted candidates s, so the agreeing j form one window found by bisection.
+    """
+    ordered = np.sort(candidates)
+    size, count = len(ordered), len(candidates)
+    first = _first_true(size, lambda j: candidates - ordered[j] <= tolerance, count)
+    after = _first_true(size, lambda j: ordered[j] - candidates > tolerance, count)
+    return np.maximum(after - first, 0)
 
 
 def _two_harmonics(spectra, f0):
@@ -207,11 +269,19 @@ def _rate_level_db(level, freqs, rate_hz):
     return float(np.max(level[near])) if np.any(near) else -np.inf
 
 
-def _whine_rate(mono, rate):
-    """The rate (of `LINE_RATE_STANDARDS`) the scan's whole-file search calls a line within +-`WHINE_BIN_HZ` of, else 0.0."""
-    found = crt_line.search(mono, rate)
+def _whine_rate(found):
+    """The rate (of `LINE_RATE_STANDARDS`) the scan's whole-file search `found` calls a line within +-`WHINE_BIN_HZ` of,
+    else 0.0."""
     nominal = crt_line.verdict(found, tuple(LINE_RATE_STANDARDS))
     return nominal if nominal and abs(found.hz - nominal) <= WHINE_BIN_HZ else 0.0
+
+
+def _whine_search(mono, rate):
+    """(the averaged spectrum, computed once, or None; the rate `_whine_rate` calls on it, else 0.0)."""
+    if len(mono) < crt_line.SEGMENT:
+        return None, 0.0
+    power, segments = crt_line.averaged_power(mono)
+    return power, _whine_rate(crt_line.search_power(power, segments, rate))
 
 
 def whine_standard(mono, rate):
@@ -221,10 +291,9 @@ def whine_standard(mono, rate):
     names the nearer rate of any line in 15450-15900 Hz: 284-out's 15826 Hz tone read NTSC), and that line must stand
     `WHINE_OVER_DB` over the other rate's strongest bin on the same averaged spectrum.
     """
-    nominal = _whine_rate(mono, rate)
+    power, nominal = _whine_search(mono, rate)
     if not nominal:
         return None
-    power, _ = crt_line.averaged_power(mono)
     level = 10.0 * np.log10(power + crt_line.EPS)
     freqs = np.fft.rfftfreq(crt_line.SEGMENT, 1.0 / rate)
     other = next(hz for hz in LINE_RATE_STANDARDS if hz != nominal)
@@ -342,7 +411,11 @@ def line_margin_db(spectra, line_hz, offset_db):
 
 def _audible_level(mono):
     """True when the side is louder than `MIN_LEVEL_DBFS` (digital silence reads no line)."""
-    rms = float(np.sqrt(np.mean(np.square(mono)))) if mono.size else 0.0
+    if not mono.size:
+        return False
+    step = BLOCK_STRETCHES * STRETCH
+    total = sum(float(np.sum(np.square(block, dtype=np.float64))) for block in (mono[start:][:step] for start in range(0, mono.size, step)))
+    rms = float(np.sqrt(total / mono.size))
     return 20.0 * np.log10(rms + 1e-20) > MIN_LEVEL_DBFS
 
 
@@ -350,7 +423,7 @@ def side_reading(mono, rate):
     """({nominal Hz: (margin dB, measured Hz)} for every family harmonic, coarse flag); ({}, False) for a silent or
     too short side. Coarse: fewer than `COARSE_STRETCHES` quiet stretches, so the held shares move in steps of 1/n.
     """
-    mono = np.asarray(mono, dtype=np.float64)
+    mono = np.asarray(mono)
     spectra = quiet_spectra(mono, rate) if _audible_level(mono) else None
     if spectra is None:
         return {}, False

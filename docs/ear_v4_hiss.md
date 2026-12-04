@@ -95,6 +95,17 @@ whine rule changes no whine decision under any redraw. `listener.hum`
 stays soft, and no grid, scorecard ranking or runner verdict reads the
 reading (`tests/unit/test_ear_hum_line.py`).
 
+Memory (2026-12-05): a 4 h side reads within its own block of stretches.
+The f0 vote counts agreeing candidates by bisection over the sorted votes,
+not an n x n matrix (1.2 GB on 8,600 candidates); only the quiet stretches'
+spectra are computed, 512 at a time; the side stays float32 apart from its
+resampling; the averaged whine spectrum is computed once. All of it reads
+bit for bit what it read before. One change moves values: stretches at or
+under -90 dBFS (mutes, the leader) are left out before the quietest 30 %
+are taken, so a file with mutes may read another margin. The reading is
+report-only (soft, in no grid), so no verdict moves
+(`tests/unit/test_ear_hum_line_memory.py`).
+
 ## The Critical Level of a Calibrated Listener (2026-10-25)
 
 Session 2's listener preferred cathar's v9 final over the lighter candidate
