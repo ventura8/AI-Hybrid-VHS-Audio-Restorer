@@ -189,10 +189,12 @@ audio alignment, or FFmpeg multiplexing.
      `series` (2026-12-04, `mains_vote.series_notch`, opt-in) may add the
      notch the head missed: level over -90 dBFS, family excess 6 dB in the
      whole signal and over the quietest 30% of frames, and the notched
-     harmonic (h1, else h2) 6 dB in those frames; else `confirmed`. Offline
-     it hit 10 of the 26 real missed-hum IA clips (right family on all 10)
-     but notched 132 of realistic-v2's 355 hum-free fixtures (109 of 150
-     music: chord beds never pause), so it is not a candidate as built
+     harmonic (h1, else h2) 6 dB in those frames, and that line's
+     per-frame median over the quiet frames 5 dB (chord-bed partials come
+     and go with notes; averaged, they passed); else `confirmed`. Offline
+     it hits 10 of the 26 real missed-hum IA clips (right family on all 10)
+     and notches 41 of realistic-v2's 355 hum-free fixtures (18 of 150
+     music, 109 before the per-frame gate; `family` 13)
      (`v151_v2_confirm/MAINS_SERIES.md`).
    - `_detect_enclosure_resonance_notch`: Requires a high-contrast bump of
      moderate width in the averaged spectral envelope, so speech formants and

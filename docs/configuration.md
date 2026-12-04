@@ -1991,15 +1991,19 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   tie) stands 6 dB over its neighbourhood in the whole signal and again
   over the quietest 30% of frames (`spectral_denoise.quiet_psd`), and the
   harmonic notched (the fundamental, else the second) stands 6 dB on its
-  own in those quiet frames; otherwise it is `confirmed`. It reads the
-  group's own signal in two-pass. Measured offline
+  own in those quiet frames, and that line, read frame by frame, stands a
+  median 5 dB over its neighbourhood across the quiet frames
+  (`SERIES_MIN_FRAME_PROMINENCE_DB`; a chord bed's partials come and go
+  with its notes, hum is in every frame); otherwise it is `confirmed`. It
+  reads the group's own signal in two-pass. Measured offline
   (`D:/ai_restore_work/v151_v2_confirm/MAINS_SERIES.md`, local): it
   notches 10 of the 26 real IA hum clips the head misses, each in the
-  right family (`head` and `family` 0), and 99 of realistic-v2's 105 hum
-  fixtures (`family` 72), but it also notches 132 of the 355 hum-free
-  fixtures (`head` 79, `family` 37), 109 of the 150 music ones: the chord
-  beds never pause, so their partials stand in the quiet frames too. Not
-  a candidate default as built (`tests/unit/test_scanner_mains_series.py`).
+  right family (`head` and `family` 0), 99 of realistic-v2's 105 hum
+  fixtures (`family` 72), and 41 of the 355 hum-free fixtures (`head` 79,
+  `family` 37): 23 of 205 speech, 18 of 150 music (13 added, 5 the head's
+  own vote kept by `confirmed`). Without the per-frame gate it notched
+  109 music fixtures. It adds nothing on the 135 real IA noise fires.
+  Opt-in until the ear's screen (`tests/unit/test_scanner_mains_series.py`).
 
 Measured on 2026-10-12 with `cathar` 0.8.0 on CPU (scratch evidence:
 `D:/ai_restore_work/scratch_hum`, local). Clips without hum are the IA hunt

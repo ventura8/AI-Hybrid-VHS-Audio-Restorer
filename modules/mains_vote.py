@@ -46,7 +46,10 @@ excess at both families); the family (from the excess, the line rate breaking an
 quietest 30% of frames (`spectral_denoise.quiet_psd`: a chord's partials sit in the loud frames,
 hum stays in the quiet ones); and the harmonic notched stands `MIN_EXCESS_DB` on its own in those
 quiet frames (the fundamental, else the second harmonic; an h3+-only series gains nothing from the
-pair and is left to hum_cancel and dehum). Otherwise it is 'confirmed'. It reads the group's own
+pair and is left to hum_cancel and dehum); and that harmonic's own line, read frame by frame, stands a
+median `SERIES_MIN_FRAME_PROMINENCE_DB` over its neighbourhood across those quiet frames (a
+held chord bed's partials are present in some quiet frames and gone in others, so their average
+passes while the per-frame median does not; steady hum is in each frame). Otherwise it is 'confirmed'. It reads the group's own
 signal in two-pass. Measured offline in `v151_v2_confirm/MAINS_SERIES.md`.
 """
 
@@ -69,6 +72,11 @@ MIN_EXCESS_DB = 6.0
 FAMILIES_HZ = (50.0, 60.0)
 # 'series': a file at or under this RMS (dBFS) adds no notch.
 SERIES_MIN_LEVEL_DBFS = -90.0
+# 'series': the notched line's median per-frame prominence (dB) over the quietest 30% of frames. The
+# 10 real IA hits read 5.05-25.07 (018 the lowest), realistic-v2's hum-free music the series used to
+# notch a median 0.87 (13 of 105 at 5 or more, family's own count), its hum fixtures all over it
+# (v151_v2_confirm/MAINS_SERIES.md, "Per-frame gate").
+SERIES_MIN_FRAME_PROMINENCE_DB = 5.0
 # The whole tape's readings while two-pass renders its groups ({} outside `tape_family`).
 _TAPE_EXCESS = {}
 
@@ -206,6 +214,31 @@ def _series_harmonic(per_harmonic_db):
     return 0
 
 
+def quiet_frame_prominence_db(signal_data, sample_rate, line_hz):
+    """The median over the quietest 30% of frames of `line_hz`'s per-frame excess over its neighbourhood (dB)."""
+    freqs, power, level = spectral_denoise.frame_powers(signal_data, sample_rate)
+    if power is None:
+        return 0.0
+    quiet = power[:, level <= np.quantile(level, spectral_denoise.QUIET_FRACTION)]
+    index = int(np.argmin(np.abs(freqs - line_hz)))
+    peak_rows = np.arange(max(index - 1, 0), index + 2)
+    floor_rows = np.r_[np.arange(max(index - 30, 0), max(index - 2, 0)), np.arange(index + 3, index + 33)]
+    peak = quiet.take(peak_rows, axis=0).max(axis=0) + 1e-20
+    floor = np.median(quiet.take(floor_rows, axis=0), axis=0) + 1e-20
+    return float(np.median(10.0 * np.log10(peak / floor)))
+
+
+def _held_in_quiet_frames(signal_data, sample_rate, line_hz):
+    """True when `line_hz` stands `SERIES_MIN_FRAME_PROMINENCE_DB` frame by frame in the quiet frames (0 Hz: False)."""
+    return line_hz > 0 and quiet_frame_prominence_db(signal_data, sample_rate, line_hz) >= SERIES_MIN_FRAME_PROMINENCE_DB
+
+
+def _quiet_series_notch(signal_data, sample_rate, family):
+    """`family`'s harmonic (1 or 2) the quiet frames' averaged spectrum carries, in Hz; 0.0 when its gates fail."""
+    quiet_db, per_harmonic_db = _quiet_readings(signal_data, sample_rate, family)
+    return family * _series_harmonic(per_harmonic_db) if quiet_db >= MIN_EXCESS_DB else 0.0
+
+
 def series_added_notch(signal_data, sample_rate, line_rate_hz=0.0):
     """The notch 'series' reads from the whole signal and its quiet frames, 0.0 when one of its gates fails."""
     if len(signal_data) == 0 or _level_dbfs(signal_data) <= SERIES_MIN_LEVEL_DBFS:
@@ -213,9 +246,8 @@ def series_added_notch(signal_data, sample_rate, line_rate_hz=0.0):
     family = family_from_excess(excess_by_family(signal_data, sample_rate), line_rate_hz)
     if family <= 0:
         return 0.0
-    quiet_db, per_harmonic_db = _quiet_readings(signal_data, sample_rate, family)
-    harmonic = _series_harmonic(per_harmonic_db) if quiet_db >= MIN_EXCESS_DB else 0
-    return family * harmonic
+    notch = _quiet_series_notch(signal_data, sample_rate, family)
+    return notch if _held_in_quiet_frames(signal_data, sample_rate, notch) else 0.0
 
 
 def series_notch(signal_data, sample_rate, head_notch, line_rate_hz=0.0):

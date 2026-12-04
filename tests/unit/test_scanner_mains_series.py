@@ -101,3 +101,26 @@ def test_default_stays_head_and_series_is_accepted():
     """The default keeps every output's bytes; 'series' normalises to itself."""
     assert (config.CONFIG["scanner_mains_vote"], filters.SCANNER_MAINS_VOTE) == ("head", "head")
     assert config._normalize_scanner_mains_vote("series") == "series"
+
+
+def _intermittent(signal, on_share=0.25, chunk_s=0.75):
+    """`signal` in the first `on_share` of every `chunk_s` chunk: a bed's notes starting and stopping."""
+    return signal * ((_time() % chunk_s) < on_share * chunk_s)
+
+
+def test_quiet_frame_prominence_reads_steady_hum_high_and_a_stopping_bed_low():
+    """Steady hum stands in every quiet frame; a series present in a quarter of them reads a low median."""
+    steady = mains_vote.quiet_frame_prominence_db(_hum(50.0) + _noise(), RATE, 50.0)
+    stopping = mains_vote.quiet_frame_prominence_db(_intermittent(_hum(50.0, scale=0.2)) + _noise(), RATE, 50.0)
+    assert steady >= mains_vote.SERIES_MIN_FRAME_PROMINENCE_DB > stopping
+
+
+def test_quiet_frame_prominence_of_a_short_signal_is_zero():
+    """Too short for two frames: 0 dB, so the gate refuses."""
+    assert mains_vote.quiet_frame_prominence_db(_noise()[:1000], RATE, 50.0) == 0.0
+
+
+def test_a_series_under_the_frame_prominence_adds_nothing():
+    """Every averaged gate passes, the per-frame median does not: no notch is added."""
+    with patch("modules.mains_vote.quiet_frame_prominence_db", return_value=1.0), patch(LOG):
+        assert mains_vote.series_added_notch((_hum(50.0) + _noise()).astype(np.float32), RATE) == 0.0
