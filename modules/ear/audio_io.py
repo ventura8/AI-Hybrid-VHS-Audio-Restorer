@@ -20,8 +20,8 @@ from modules.hygiene import atomic_target
 
 # The router's readings, shared with the app (re-exported for the tests and the calibration).
 from modules.tonal_persistence import syllabic_modulation, tonal_persistence  # noqa: F401
-from modules.utils import FFMPEG_BIN
-from modules.wav_rf64 import RF64_AUTO_ARGS, sf_format
+from modules.utils import FFMPEG_BIN, FFPROBE_BIN
+from modules.wav_rf64 import ffmpeg_rf64_args, sf_format
 
 NATIVE_RATE = 44100
 SPEECH_RATE = 16000
@@ -138,7 +138,7 @@ def extract_wav(source, cache_dir):
             *gap_fill,
             "-acodec",
             "pcm_f32le",
-            *RF64_AUTO_ARGS,
+            *ffmpeg_rf64_args(source, NATIVE_RATE, FFPROBE_BIN),
             "-ar",
             str(NATIVE_RATE),
             "-f",

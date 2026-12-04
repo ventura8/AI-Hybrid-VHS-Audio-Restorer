@@ -62,6 +62,7 @@ from .hardware import CPU_THREADS
 from .stage_names import stage_output
 from .utils import (
     FFMPEG_BIN,
+    FFPROBE_BIN,
     MODELS_DIR,
     attempt_cpu_run_with_retry,
     ffmpeg_has_filter,
@@ -69,7 +70,7 @@ from .utils import (
     log_msg,
 )
 from .version import __version__
-from .wav_rf64 import RF64_AUTO_ARGS
+from .wav_rf64 import ffmpeg_rf64_args
 
 __all__ = [
     "build_post_denoise_cleanup_filter",
@@ -511,7 +512,7 @@ def _build_filter_audio_cmd(input_wav, output_tmp_wav, filter_str, threads):
         filter_str,
         "-acodec",
         "pcm_f32le",
-        *RF64_AUTO_ARGS,
+        *ffmpeg_rf64_args(input_wav, 44100, FFPROBE_BIN),
         "-ar",
         "44100",
         "-y",

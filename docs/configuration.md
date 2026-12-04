@@ -1678,9 +1678,14 @@ holds its sizes in 32 bits, and 4 GiB of stereo float is 3.38 h at 44.1 kHz
 libsndfile's WAV writer write 0xFFFFFFFF, and soundfile then reads
 536,870,911 frames and stops: on a synthetic 3.6 h 48 kHz stereo file,
 622,080,000 frames written, 536,870,911 read, the tail silently gone at
-every soundfile stage. Every ffmpeg WAV writer in `modules/` now passes
-`-rf64 auto` (`wav_rf64.RF64_AUTO_ARGS`; under 4 GiB the file stays RIFF with
-a 28-byte JUNK chunk, samples unchanged) and every soundfile writer of a
+every soundfile stage. Every ffmpeg WAV writer in `modules/` (the
+extraction, the filter renders, the ear's decode) passes `-rf64 auto` only
+when its output may pass the limit (`wav_rf64.ffmpeg_rf64_args`: the source's
+ffprobe duration and channels, at least two, at the output rate, by the same
+rule and 2% slack as `sf_format`, or when the probe fails), since
+`-rf64 auto` writes a 28-byte JUNK chunk into a WAV of any size; under it
+the command and the bytes are today's, and cathar's inputs stay as they
+were. Every soundfile writer of a
 whole tape picks `RF64` past the limit (`wav_rf64.sf_format`; under it the
 bytes are today's). cathar 0.8.0 refuses RF64 input and wraps its own
 output's sizes past 4 GiB (a 3.6 h output read as 29.6 min by soundfile and
@@ -1690,14 +1695,10 @@ frames checked against the file); under 4 GiB it does nothing. Measured on
 the 3.6 h file: the extraction-form writer, the filter render (resampled
 to 44.1 kHz), `wav_blocks.copy_float` and a cathar run through
 `cathar_files` all read back every frame, the last two sample-identical
-(`D:/ai_restore_work/v151_v2_confirm/WAV_RF64.md`). The JUNK chunk changes
-the bytes, not the samples, of small ffmpeg intermediates: cathar's step
-cache hashes its input's bytes, so it misses once; the stage cache keys
-on samples and format and is unaffected. In two-pass, `render_key` and
-`_memo_scan` hash the source WAV's bytes too, but neither is stored: both
-are built afresh in each run, so a resumed run loses no reuse through them;
-its cathar steps (the group's own and the presets' seeded copies) re-run
-once through the step cache above, and nothing else re-renders. Muxed
+(`D:/ai_restore_work/v151_v2_confirm/WAV_RF64.md`). Past the limit the JUNK
+chunk is moot (the header is RF64), so no file under 4 GiB changes a byte: cathar's
+step cache, the stage cache and two-pass's `render_key` and `_memo_scan`
+see today's files. Muxed
 outputs are video containers (MKV, MOV, MP4) that carry 64-bit sizes; the
 WAV muxer is never the final container.
 

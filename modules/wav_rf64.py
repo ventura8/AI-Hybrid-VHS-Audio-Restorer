@@ -6,13 +6,15 @@ reads such a file to its end, but soundfile reads 536,870,911 frames and stops, 
 soundfile silently drops the tape's tail. Measured on a 3.6 h 48 kHz stereo float file (2026-12-04,
 D:/ai_restore_work/v151_v2_confirm/WAV_RF64.md): 622,080,000 frames written, 536,870,911 read.
 
-- ffmpeg writers take `RF64_AUTO_ARGS`: under 4 GiB the file stays a RIFF WAV (with a 28-byte JUNK chunk that
-  every reader skips, the samples unchanged), past it the header becomes RF64.
+- ffmpeg writers take `ffmpeg_rf64_args(source, rate)`: nothing (today's bytes) when the output fits a RIFF WAV,
+  `RF64_AUTO_ARGS` when it may not. `-rf64 auto` alone writes a 28-byte JUNK chunk into every WAV at any size,
+  which would change the bytes of every small intermediate and of every cathar input.
 - soundfile writers take `sf_format(frames, channels)`: "WAV" (today's bytes) under the limit, "RF64" past it.
 - cathar cannot read RF64 and wraps its own sizes past 4 GiB: `modules/cathar_wav.py` routes around it.
 """
 
 import struct
+import subprocess
 from pathlib import Path
 
 RF64_AUTO_ARGS = ("-rf64", "auto")
@@ -30,6 +32,32 @@ def sf_format(frames, channels, subtype="FLOAT"):
     writes by default) while the sizes fit 32 bits, else "RF64"."""
     data_bytes = int(frames) * int(channels) * SAMPLE_BYTES.get(subtype, 4) * ESTIMATE_SLACK
     return "RF64" if data_bytes > RIFF_SIZE_MAX - HEADER_ROOM else "WAV"
+
+
+# ffmpeg may widen a mono source (a pan to dual mono): never count fewer channels than this.
+MIN_CHANNELS = 2
+PROBE_TIMEOUT_S = 60
+
+
+def _probe_seconds_channels(source, ffprobe):
+    """`(seconds, channels)` of the first audio stream of `source`, by ffprobe."""
+    cmd = [ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels:format=duration"]
+    cmd += ["-of", "default=noprint_wrappers=1", str(source)]
+    text = subprocess.check_output(cmd, timeout=PROBE_TIMEOUT_S).decode("utf-8", "replace")
+    fields = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+    return float(fields["duration"]), int(fields["channels"])
+
+
+def ffmpeg_rf64_args(source, rate, ffprobe="ffprobe"):
+    """The ffmpeg wav muxer arguments for a float WAV at `rate` rendered from all of `source`: `()` (no JUNK chunk,
+    today's bytes) while its sizes fit 32 bits by `sf_format`'s rule, `RF64_AUTO_ARGS` past it or when the source
+    cannot be probed (a truncated tail costs more than a JUNK chunk)."""
+    try:
+        seconds, channels = _probe_seconds_channels(source, ffprobe)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return RF64_AUTO_ARGS
+    frames = seconds * float(rate)
+    return RF64_AUTO_ARGS if sf_format(frames, max(channels, MIN_CHANNELS)) == "RF64" else ()
 
 
 def is_rf64(path):

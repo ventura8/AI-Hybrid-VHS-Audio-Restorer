@@ -202,6 +202,7 @@ def _extract_audio_step(video_path, original_wav, total_duration=None):
 
     # A gapped stream's packets would be joined end to end; the gaps become silence (modules/audio_gaps.py).
     gap_fill = _audio_gaps.gap_filter_args(video_path)
+    rf64_args = _wav_rf64.ffmpeg_rf64_args(video_path, PIPELINE_SAMPLE_RATE, _utils.FFPROBE_BIN)
 
     def build_extract_cmd(threads):
         return [
@@ -215,7 +216,7 @@ def _extract_audio_step(video_path, original_wav, total_duration=None):
             *gap_fill,
             "-acodec",
             "pcm_f32le",
-            *_wav_rf64.RF64_AUTO_ARGS,
+            *rf64_args,
             "-ar",
             str(PIPELINE_SAMPLE_RATE),
             "-y",
@@ -1197,7 +1198,7 @@ def _run_dsp_filter_file(input_wav, output_wav, filter_expr, desc, total_duratio
         filter_expr,
         "-acodec",
         "pcm_f32le",
-        *_wav_rf64.RF64_AUTO_ARGS,
+        *_wav_rf64.ffmpeg_rf64_args(input_wav, PIPELINE_SAMPLE_RATE, _utils.FFPROBE_BIN),
         "-ar",
         str(PIPELINE_SAMPLE_RATE),
         "-y",

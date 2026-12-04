@@ -243,6 +243,7 @@ def test_a_cache_hit_runs_no_probe(tmp_path):
     cache = tmp_path / "cache"
     with (
         patch.object(audio_gaps, "probe_gaps", return_value=True) as probe,
+        patch.object(audio_io, "ffmpeg_rf64_args", return_value=()),
         patch.object(audio_io.subprocess, "run", side_effect=lambda cmd, **_kw: Path(cmd[-1]).write_bytes(b"RIFF")),
     ):
         first = audio_io.extract_wav(source, cache)
