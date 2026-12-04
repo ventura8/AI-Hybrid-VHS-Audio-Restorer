@@ -867,7 +867,15 @@ each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
   2026-12-03; they used to model the other runs' flat tops as programme).
   Runs closer than the AR order to each other are solved together, and a
   repaired run is no longer damage for the next one's fit (2026-12-03: one
-  level for both sides missed the lower side's runs). SPADE and the declipping
+  level for both sides missed the lower side's runs). A joint solve's later
+  Janssen passes refit on the window with its runs filled, as a lone run's
+  do, and another cluster's samples still at a ceiling inside the solve band
+  are solved as unknowns (left as they are), never read as known data; a
+  lone run with such damage within the order takes the joint solve
+  (2026-12-03: the repeat passes had refitted on the same samples and
+  changed nothing; on 40 synthetic four-partial clips cut at 70 % of their
+  peak the clipped samples' SNR rose a median 0.3-0.8 dB, 35.0 to 35.4-35.8,
+  better on 34-39 of 40 by severity, worse on 1). SPADE and the declipping
   survey (Zaviska) cover digital clipping only; VHS AGC and tape saturation
   clip in the analog domain, low-passed before the A/D, which the survey says
   needs other methods. So declip stays confined to the detected runs, cathar's
@@ -1271,7 +1279,9 @@ dB per dB (a dip, an AGC's fixed pull, 0.05-0.6 the other way): a 2:1
 compander follows at 0.2-0.4 once the frames are smoothed, programme
 content at about 1, and a floor that wanders on its own (realistic-v2's
 3 dB tape-noise wobble) at about 0. A pumping window maps one event per
-loud passage, from its release to 300 ms after it; the severity is the
+loud passage, from its release to 300 ms after it or the file's end; a
+release found at the buffer's last frame, with no frame after it to show a
+recovery, maps none (2026-12-03). The severity is the
 lift in dB, and `meta` holds the direction (`swell` or `dip`), the free
 band, its spread and its slope. No repair reads the event yet (the event
 repair and the span repair read only their own types), so the change moves

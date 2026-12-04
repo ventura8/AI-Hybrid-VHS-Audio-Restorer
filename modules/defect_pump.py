@@ -129,8 +129,8 @@ def _inner_gap(lo, hi, length, bridge):
     return hi - lo < bridge and 0 < lo and hi < length
 
 
-def _event(release, found, sign, rate):
-    """The pump event from the sample `release` to `RECOVERY_S` after it."""
+def _event(release, found, sign, rate, total=None):
+    """The pump event from the sample `release` to `RECOVERY_S` after it, its end clamped to `total` (the file length)."""
     edges = _edges(rate)
     meta = {
         "direction": "swell" if sign > 0 else "dip",
@@ -139,11 +139,13 @@ def _event(release, found, sign, rate):
         "spread_db": round(found["spread"], 2),
         "slope": round(found["slope"], 3),
     }
-    return make_event("pump", release, release + int(RECOVERY_S * rate), None, abs(found["lift"]), meta)
+    stop = release + int(RECOVERY_S * rate)
+    return make_event("pump", release, stop if total is None else min(stop, total), None, abs(found["lift"]), meta)
 
 
-def pump_events(mono, rate, offset, core):
-    """The pump events of a mono buffer (absolute sample `offset`) whose loud passage ends inside `core`.
+def pump_events(mono, rate, offset, core, total=None):
+    """The pump events of a mono buffer (absolute sample `offset`) whose loud passage ends inside `core`, each event's
+    end clamped to `total` (the file length) when given.
 
     The reading is taken over this buffer, the window's core and context, not over the whole file: the same samples
     can read differently in another window.
@@ -154,7 +156,7 @@ def pump_events(mono, rate, offset, core):
     found = reading(levels)
     sign = pumps(found)
     releases = _releases(levels, hop, offset) if sign else []
-    return [_event(release, found, sign, rate) for release in releases if core[0] <= release < core[1]]
+    return [_event(release, found, sign, rate, total) for release in releases if core[0] <= release < core[1]]
 
 
 def _readable(mono, rate):
@@ -163,5 +165,7 @@ def _readable(mono, rate):
 
 
 def _releases(levels, hop, offset):
-    """The absolute sample at which each loud passage ends (the centre of its first quiet frame)."""
-    return [offset + hi * hop + FFT_SIZE // 2 for _lo, hi in loud_runs(frame_classes(programme_db(levels))[1])]
+    """The absolute sample at which each loud passage ends (the centre of its first quiet frame). A passage whose
+    first quiet frame is the buffer's last has no frame after it to show a recovery, and yields none."""
+    loud = frame_classes(programme_db(levels))[1]
+    return [offset + hi * hop + FFT_SIZE // 2 for _lo, hi in loud_runs(loud) if hi < len(loud) - 1]

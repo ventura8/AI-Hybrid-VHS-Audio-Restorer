@@ -91,7 +91,7 @@ def file_levels(wav_path, block):
     return peaks, defect_audibility.spl_offset_db(defect_audibility.loud_power(np.concatenate(powers)))
 
 
-def _window_events(window, rate, levels, clicks):
+def _window_events(window, rate, levels, clicks, total=None):
     """The clip, dropout and pump events of one window; its clicks go to `clicks[channel]`."""
     peaks, offset_db = levels
     events = []
@@ -101,7 +101,7 @@ def _window_events(window, rate, levels, clicks):
         events += defect_levels.clip_events(samples, peaks[channel], window.offset, window.core, channel)
     mono = window.audio.mean(axis=1)
     events += defect_levels.dropout_events(mono, rate, window.offset, window.core)
-    events += defect_pump.pump_events(mono, rate, window.offset, window.core)
+    events += defect_pump.pump_events(mono, rate, window.offset, window.core, total)
     return events
 
 
@@ -143,7 +143,7 @@ def _events(wav_path, info, analysis):
     clicks = {channel: [] for channel in range(int(info.channels))}
     events, readings = [], []
     for window in windows(wav_path, block, int(CONTEXT_S * rate)):
-        events += _window_events(window, rate, levels, clicks)
+        events += _window_events(window, rate, levels, clicks, int(info.frames))
         readings += _window_spans(window, rate, analysis)
     events += _assemble(clicks, readings, rate, int(info.frames))
     events.sort(key=lambda event: (event["start"], EVENT_TYPES.index(event["type"]), -1 if event["channel"] is None else event["channel"]))

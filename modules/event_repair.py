@@ -459,52 +459,66 @@ def at_ceiling(samples, levels):
     return mask
 
 
-def masked_lsar(window, missing, coefficients):
+def masked_lsar(window, missing, coefficients, damaged=None):
     """Refills the samples of `window` at the sorted indices `missing` jointly by least-squares AR interpolation, in
     place; False without room. The unknowns need not be contiguous: the known samples between two runs stay as they
-    are and both runs are solved together, so neither is modelled from the other's flat top."""
+    are and both runs are solved together, so neither is modelled from the other's flat top. `damaged`, a boolean mask
+    over the window, marks other samples (another cluster's, still at a ceiling) that are solved as unknowns too, so
+    they never act as known data, but are left as they are."""
     order = len(coefficients) - 1
     low, high = int(missing[0]) - order, int(missing[-1]) + 1 + order
     if low < 0 or high > len(window):
         return False
-    lags = _lags(coefficients)
     band = np.zeros(high - low)
-    band[: order + 1] = lags
+    band[: order + 1] = _lags(coefficients)
     toeplitz = scipy.linalg.toeplitz(band)
-    unknown = np.asarray(missing) - low
+    unknown = _unknowns(np.asarray(missing) - low, damaged, (low, high))
     known = np.setdiff1d(np.arange(high - low), unknown)
     rhs = -toeplitz[np.ix_(unknown, known)] @ window[low:high][known]
     try:
-        window[missing] = scipy.linalg.solve(toeplitz[np.ix_(unknown, unknown)], rhs, assume_a="pos")
+        solved = scipy.linalg.solve(toeplitz[np.ix_(unknown, unknown)], rhs, assume_a="pos")
     except (np.linalg.LinAlgError, ValueError):
         return False
+    window[missing] = solved[np.isin(unknown, np.asarray(missing) - low)]
     return True
 
 
+def _unknowns(missing, damaged, band):
+    """The sorted band-relative unknowns: `missing` and, when given, the band's `damaged` samples."""
+    if damaged is None:
+        return missing
+    low, high = band
+    return np.union1d(missing, np.flatnonzero(np.asarray(damaged, dtype=bool)[low:high]))
+
+
 def interpolate_runs(window, missing, order, exclude):
-    """`interpolate` for the clipped samples `missing` of several runs at once (Janssen's passes on `masked_lsar`)."""
+    """`interpolate` for the clipped samples `missing` of several runs at once (Janssen's passes on `masked_lsar`).
+
+    The first model is fitted with `missing` and `exclude` left out; each further pass refits it on the window with the
+    runs filled (only `exclude` left out) and solves again. `exclude` (other damage) is solved as unknown in the band,
+    never read as known data."""
     keep = ~np.asarray(exclude, dtype=bool)
     gap = keep.copy()
     gap[missing] = False
     coefficients = _coefficients(window[gap], order)
-    if coefficients is None or not masked_lsar(window, missing, coefficients):
+    if coefficients is None or not masked_lsar(window, missing, coefficients, exclude):
         return False
     for _ in range(JANSSEN_ITERATIONS - 1):
-        masked_lsar(window, missing, impulse_repair._ar_coefficients(window[keep], order))
+        masked_lsar(window, missing, impulse_repair._ar_coefficients(window[keep], order), exclude)
     return True
 
 
 def _declip_cluster(window, cluster, damaged, order):
-    """Interpolates one cluster of clipped runs (`(lo, hi)` in the window): a lone run as before, runs closer than the
-    order to each other jointly. `damaged` marks the window's samples still at a ceiling; the cluster's own are left
-    out of the fit as unknowns, the others as damage."""
+    """Interpolates one cluster of clipped runs (`(lo, hi)` in the window): a lone run with no other damage within the
+    order of it as before, otherwise jointly (`interpolate_runs`). `damaged` marks the window's samples still at a
+    ceiling; the cluster's own are its unknowns, the others are left out of the fit and never read as known."""
     lo, hi = cluster[0][0], cluster[-1][1]
     others = damaged.copy()
     others[lo:hi] = False
-    if len(cluster) == 1:
+    if len(cluster) == 1 and not others[slice(max(0, lo - order), hi + order)].any():
         return interpolate(window, lo, hi, order, others)
     missing = np.concatenate([np.arange(a, b) for a, b in cluster])
-    return interpolate_runs(window, missing, order, others | np.isin(np.arange(len(window)), missing))
+    return interpolate_runs(window, missing, order, others)
 
 
 def _clusters(runs, order):
