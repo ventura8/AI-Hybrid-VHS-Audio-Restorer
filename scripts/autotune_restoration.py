@@ -219,7 +219,7 @@ SHARED_KNOBS = {
     # The scan's searches every mode reads (2026-10-12): the CRT line on the whole file, the mains notch
     # confirmed on the whole file, the azimuth skew from the loudest spans with the sign the graph corrects.
     "crt_detect_mode": ["head", "welch"],
-    "scanner_mains_vote": ["head", "confirmed"],
+    "scanner_mains_vote": ["head", "confirmed", "family"],
     "azimuth_estimate_method": ["head", "spans"],
     # Drift clips to shift sync instead of DTW, whose 40 ms holds the ear's time base reads.
     "sync_dtw_enable": [True, False],

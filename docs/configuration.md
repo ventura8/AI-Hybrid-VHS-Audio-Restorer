@@ -1544,6 +1544,7 @@ renders"). The ear's confirmation campaign
 | `cathar_declip_chunked` | PENDING: proof past 28 min (65 min queued) |
 | `audio_gap_fill_hard_only` | PENDING |
 | `hum_cancel_family_guard` | PENDING |
+| `scanner_mains_vote` | PENDING: `family` |
 
 Defect repair (set 01, 2026-12-03) trips under the strict screen rule (any
 guard worse than its `max_move`, group wins counted beyond the no-switch
@@ -1908,6 +1909,54 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   60). It never adds a notch, and a dropped one is logged with the excess
   it read. The two families share 300 and 600 Hz, so a wrong-family notch
   over strong hum can still be confirmed.
+- `family` (2026-12-04, `mains_vote.family_notch`): the head's vote, as
+  shipped, only triggers it; the family is the one of 50 and
+  60 Hz whose `harmonic_excess_db` over the whole analysed signal is the
+  larger, at 6 dB or more, and its fundamental is notched (the pair covers
+  the second harmonic). The line rate only breaks an exact tie: it is read
+  off hiss, and a 1 dB band would have handed the one close pair measured
+  (a-e home video, 6.55 / 6.30 dB, read 15734) to 60 against
+  `detect_mains_hz`'s 50. A head that did not fire keeps no notch, so
+  neither the chord beds a whole-signal vote reads as hum nor the 29 IA hum
+  clips the head misses gain one (a separate question). Replayed on the 299
+  non-holdout clips of `v151_v2_confirm/MAINS_VOTE_RATES.csv`
+  (`python -m scripts.replay_mains_family CSV`, no audio, the CSV's
+  readings): all 135 noise fires dropped, all 15 wrong families corrected
+  (the four with both families at 6 dB or more go to the larger: kiseki 60,
+  yorkshire 60, a-e 50, trieu 50, as `detect_mains_hz` names them), the 18
+  right ones kept. Why: the head fires on noise (a notch on
+  51% of 500 white-noise draws, its family the largest chance ratio of four
+  bins), and its candidates follow a CRT line rate the head search reads
+  off hiss, so a PAL tape read at 15734 Hz can never name its 50 Hz hum
+  (60 or 120 notched on 93 of 300 draws of 49.95 Hz hum, never 50).
+  `detect_mains_hz` named the right family on every mismatch of the
+  v1.5.1 v2 confirmation, and hum_cancel locked onto those lines
+  (`D:/ai_restore_work/v151_v2_confirm/MAINS_VOTE_MISMATCH.md`, local).
+  The value flows through the strategy's `notch_hz`, so the
+  pre-conditioning pair, `auto_pure_linear`'s harmonic notches, `cathar`'s
+  dehum family under `scanner` and hum_cancel's waiver all take the
+  corrected family (`tests/unit/test_scanner_mains_family.py`). Both
+  readings come from one Welch spectrum (`mains_vote.excess_by_family`).
+  "The whole signal", here and in `confirmed`, is what the scan analyses
+  (`filters._read_analysis_audio`): four evenly spaced 60 s blocks of a
+  file of 240 s or more, and only the first 60 s of a shorter one. In
+  two-pass each group's head (on the group's own first 0.74 s) stays the
+  trigger, but the family and the 6 dB gate come from the whole tape's
+  analysis audio, the material the incumbent's scan reads
+  (`mains_vote.tape_family`, entered by `two_pass.run` around pass 2, on
+  the same `original_wav` the tape scan and the incumbent read, after wow
+  correction and before any pre-conditioning; a tape that cannot be read
+  is logged and each group then reads its own signal):
+  hum belongs to the deck, so the groups agree with each other and with
+  the incumbent, and a short group cannot read borderline hum one way
+  while its neighbour reads it the other. `--audio DIR` makes the replay
+  exact (the clips' real audio through the scan's reader, CRT search and
+  `_detect_mains_buzz_notch`, 2 workers at below-normal priority): on the
+  299 clips of `v150_night/src` it printed the same table. Grading
+  against `detect_family` is partly circular, since that column is the
+  same harmonic excess `family` votes on. It changes the output wherever
+  the head fires, so it waits for the ear's screen (Tata audibility and v4
+  guards, IA `confirm_trips`, realistic-v2).
 
 Measured on 2026-10-12 with `cathar` 0.8.0 on CPU (scratch evidence:
 `D:/ai_restore_work/scratch_hum`, local). Clips without hum are the IA hunt

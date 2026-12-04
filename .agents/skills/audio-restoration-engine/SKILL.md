@@ -169,6 +169,23 @@ audio alignment, or FFmpeg multiplexing.
      with no hum), so it notched 112 of the 200; hum_cancel's quiet-frame
      reading fires on 99 because the beds never pause. R0's frame-median
      evidence separates the fixtures (hum p10 53.7, hum-free p90 34.4).
+     `family` (2026-12-04, `mains_vote.family_notch`, off) corrects the
+     family too: the head's vote only triggers, the larger of the whole
+     signal's excess at 50 / 60 Hz (6 dB or more) names the family, notched
+     at its fundamental, the line rate breaking only an exact tie (a 1 dB
+     band handed a-e home video's 6.55 / 6.30 to the hiss-read 60). The head
+     fires on 51% of white-noise draws and a hiss-read 15734 Hz line rate
+     never lets it name a PAL tape's 50 Hz hum; `detect_mains_hz` named the
+     right family on every v1.5.1 mismatch. "Whole signal" means the scan's
+     analysis audio (four 60 s blocks; the first 60 s under 240 s), for
+     `confirmed` too. In two-pass the group's head triggers but the whole
+     tape's readings decide (`mains_vote.tape_family`), so groups agree with
+     the incumbent and short groups do not flip on borderline hum. Every
+     notch consumer reads the strategy's `notch_hz`, so the value reaches
+     them all. `scripts/replay_mains_family.py CSV` replays it on
+     `MAINS_VOTE_RATES.csv`'s readings: 135/135 noise fires dropped, 15/15
+     wrong families corrected; `--audio DIR` scans the clips' real audio
+     (2 workers, below normal) and printed the same on 299 clips.
    - `_detect_enclosure_resonance_notch`: Requires a high-contrast bump of
      moderate width in the averaged spectral envelope, so speech formants and
      harmonic spikes are rejected.

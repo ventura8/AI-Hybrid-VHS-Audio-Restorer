@@ -1051,7 +1051,7 @@ VALID_CRT_DETECT_MODES = {"head", "welch"}
 # computation at the same 6 dB, so on the IA sets it agrees with R0 by construction (122 of those 123 dropped, every
 # right-family notch kept) and that does not test it; against realistic-v2's labels it clears 17 of the 29 false
 # fires and drops 5 of the 71 right-family hum notches. Not judged by ear yet.
-VALID_SCANNER_MAINS_VOTES = {"head", "confirmed"}
+VALID_SCANNER_MAINS_VOTES = {"head", "confirmed", "family"}
 
 
 def _reject_config_value(param_name, raw_value, default):
@@ -1350,7 +1350,7 @@ def load_config():
         "crt_detect_mode": "head",
         # The scan's mains vote: the first 32768 samples' single-bin vote ('head', every release's, so every
         # output keeps its bytes) or that vote confirmed by the whole analysed signal's harmonic excess
-        # ('confirmed', VALID_SCANNER_MAINS_VOTES); not yet judged by ear.
+        # ('confirmed' or 'family', VALID_SCANNER_MAINS_VOTES); not yet judged by ear.
         "scanner_mains_vote": "head",
         # Two-pass setting presets (modules/two_pass_presets.py): the table, and the names each group also
         # renders in a child process. [] runs none, so every output keeps its bytes; off until the AI ear confirms.
