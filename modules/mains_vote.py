@@ -549,12 +549,12 @@ def snap_half_width_hz(family):
 
 def fine_fundamental_hz(signal_data, sample_rate, f0_hz, harmonic, spectra=None):
     """`f0_hz` read again on the fine quiet spectrum: the strongest bin within `MEASURED_FINE_SEARCH_HZ` per harmonic
-    of `harmonic` * f0_hz (quadratic fit), over `harmonic`; `f0_hz` itself when the signal is under two windows; 0.0
-    when that bin is not a line of its own (at the search's edge, a skirt rising out of it, or under
-    `MEASURED_FINE_MIN_DB` over its 1-5 Hz neighbourhood)."""
+    of `harmonic` * f0_hz (quadratic fit), over `harmonic`; 0.0 (keep the nominal notch) when the signal is under two
+    windows, whose coarse 2.7 Hz-bin f0 would centre the notch off the grid (IA 269: 50.21 beside 50.00), or that bin
+    is not a line of its own (at the search's edge, a skirt rising out of it, or under `MEASURED_FINE_MIN_DB` over its 1-5 Hz neighbourhood)."""
     freqs, psd = _spectra_for(signal_data, sample_rate, spectra).fine()
     if freqs is None:
-        return f0_hz
+        return 0.0
     band = np.flatnonzero(np.abs(freqs - harmonic * f0_hz) <= MEASURED_FINE_SEARCH_HZ * harmonic)
     peak = int(band[np.argmax(psd[band])])
     if peak in (band[0], band[-1]) or _fine_prominence_db(freqs, psd, freqs[peak], 0.0) < MEASURED_FINE_MIN_DB:
