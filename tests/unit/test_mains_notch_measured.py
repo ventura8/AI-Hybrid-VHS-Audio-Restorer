@@ -183,3 +183,32 @@ def test_auto_ffmpeg_native_keeps_the_nominal_pair_beside_the_centre():
     assert profile["notch"] == 52.12 and profile["notch_extra"] == 50.0
     graph = filters._build_vhs_native_filter_string(notch_freq=52.12, extra_notch_freq=50.0)
     assert "bandreject=f=52.12:width_type=q:w=15" in graph and "bandreject=f=50.0:width_type=q:w=15" in graph
+
+
+def _on_grid_with_neighbours():
+    """A 50.00 Hz series with partials 1.4-1.9 Hz beside h1 and h2 that pull the scan's 2.7 Hz fit off the grid."""
+    t = np.arange(SECONDS * RATE) / RATE
+    neighbours = 0.008 * (np.sin(2 * np.pi * 51.4 * t) + np.sin(2 * np.pi * 101.9 * t))
+    return (_hum(50.0) + neighbours).astype(np.float32)
+
+
+def test_snap_half_width_is_the_q15_notch_at_minus_20_db():
+    """Q15's -20 dB notch reaches 0.167 Hz either side of 50 Hz and 0.201 of 60."""
+    assert abs(mains_vote.snap_half_width_hz(50.0) - 0.167) <= 0.002
+    assert abs(mains_vote.snap_half_width_hz(60.0) - 0.201) <= 0.002
+
+
+def test_on_grid_line_with_neighbour_partials_keeps_nominal():
+    """The fine reading finds 50.00 under the coarse fit: the nominal notch stays (no centre)."""
+    assert _centre(_on_grid_with_neighbours(), 50.0) == 0.0
+    assert _centre(_hum(50.0), 100.0) == 0.0
+
+
+def test_shifted_line_reads_fine_centre():
+    """52.12 Hz hum still centres, read on the fine bins."""
+    assert abs(_centre(_hum(52.12), 50.0) - 52.12) <= 0.03
+
+
+def test_fine_reading_falls_back_on_short_signals():
+    """Under two 4 s windows the scan's own fit stands."""
+    assert mains_vote.fine_fundamental_hz(np.zeros(RATE, dtype=np.float32), RATE, 50.21, 1) == 50.21

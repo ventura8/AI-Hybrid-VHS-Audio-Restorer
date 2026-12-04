@@ -121,6 +121,13 @@ MEASURED_CENTRE_MAX_REL = 0.05
 MEASURED_FINE_WINDOW_S = 4.0
 MEASURED_FINE_LINE_HZ = 0.3
 MEASURED_FINE_SEPARATION_HZ = 0.5
+# f0' itself is read again on those 0.25 Hz bins, within this many Hz (per harmonic) of the scan's fit: IA 269's
+# 2.7 Hz bins fit 50.21 on a 50.00 line, and the Q15 pair 0.2 Hz off cut its h1 17.7 dB, not 22.9. A fine line
+# inside the pair's -20 dB notch around the nominal fundamental keeps the nominal notches (measured never does
+# worse than nominal on on-grid hum).
+MEASURED_FINE_SEARCH_HZ = 1.5
+MEASURED_SNAP_Q = 15.0
+MEASURED_SNAP_DEPTH_DB = 20.0
 # The whole tape's readings while two-pass renders its groups ({} outside `tape_family`).
 _TAPE_EXCESS = {}
 
@@ -466,8 +473,39 @@ def measured_centre_hz(signal_data, sample_rate, notch):
     line_hz = _strongest_line_near(freqs, psd, notch)
     if line_hz <= 0:
         return 0.0
-    f0_hz, _matched = speed_series(quiet_lines_hz(freqs, psd), line_hz / round(notch / family))
-    return round(f0_hz, 2) if abs(f0_hz - family) <= MEASURED_CENTRE_MAX_REL * family else 0.0
+    harmonic = round(notch / family)
+    f0_hz, _matched = speed_series(quiet_lines_hz(freqs, psd), line_hz / harmonic)
+    return _snapped_centre(signal_data, sample_rate, f0_hz, harmonic, family)
+
+
+def _snapped_centre(signal_data, sample_rate, f0_hz, harmonic, family):
+    """The fine f0' (0.01 Hz), or 0.0 when the scan's fit leaves 5% of `family` or the fine line sits in the notch."""
+    if abs(f0_hz - family) > MEASURED_CENTRE_MAX_REL * family:
+        return 0.0
+    fine_hz = fine_fundamental_hz(signal_data, sample_rate, f0_hz, harmonic)
+    return 0.0 if abs(fine_hz - family) <= snap_half_width_hz(family) else round(fine_hz, 2)
+
+
+def snap_half_width_hz(family):
+    """Half the width (Hz) of the Q `MEASURED_SNAP_Q` notch at `family` where it cuts `MEASURED_SNAP_DEPTH_DB` or more.
+
+    An analogue notch's gain g sits where |x^2 - 1| = c * x, c = g / (Q * sqrt(1 - g^2)), x = f / family; the
+    nearer edge of the two (x = (sqrt(c^2 + 4) - c) / 2 under the centre) is the half-width (0.167 Hz at 50 Hz).
+    """
+    gain = 10.0 ** (-MEASURED_SNAP_DEPTH_DB / 20.0)
+    ratio = gain / (MEASURED_SNAP_Q * np.sqrt(1.0 - gain * gain))
+    return float(family * (1.0 - (np.sqrt(ratio * ratio + 4.0) - ratio) / 2.0))
+
+
+def fine_fundamental_hz(signal_data, sample_rate, f0_hz, harmonic):
+    """`f0_hz` read again on the fine quiet spectrum: the strongest bin within `MEASURED_FINE_SEARCH_HZ` per harmonic
+    of `harmonic` * f0_hz (quadratic fit), over `harmonic`; `f0_hz` itself when the signal is under two windows."""
+    freqs, psd = _fine_quiet_psd(signal_data, sample_rate)
+    if freqs is None:
+        return f0_hz
+    band = np.flatnonzero(np.abs(freqs - harmonic * f0_hz) <= MEASURED_FINE_SEARCH_HZ * harmonic)
+    peak = int(band[np.argmax(psd[band])])
+    return _fitted_peak_hz(freqs, psd, peak) / harmonic
 
 
 def _fine_quiet_psd(signal_data, sample_rate):
