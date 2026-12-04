@@ -69,7 +69,7 @@ def test_a_line_only_in_the_loud_stretches_is_not_notched():
 
 
 def test_digital_silence_and_a_short_signal_never_vote():
-    """At or under -90 dBFS, or shorter than one 2 s stretch: no reading, no notch."""
+    """At or under -90 dBFS: no notch; shorter than one 2 s stretch: the head's vote (none here)."""
     assert _vote(np.zeros(SECONDS * RATE), head_notch=50.0) == 0.0
     assert _vote(_hum(50.0, 0.1)[:RATE]) == 0.0
     assert not mains_audible.family_margins(np.zeros(0), RATE)
@@ -143,3 +143,35 @@ def test_default_stays_head_and_audible_is_accepted():
     """The default keeps every output's bytes; 'audible' normalises to itself."""
     assert (config.CONFIG["scanner_mains_vote"], filters.SCANNER_MAINS_VOTE) == ("head", "head")
     assert config._normalize_scanner_mains_vote("audible") == "audible"
+
+
+@pytest.mark.parametrize("rate", [44100, 48000])
+@pytest.mark.parametrize("head", [0.0, 50.0, 120.0])
+def test_a_group_under_one_stretch_keeps_the_heads_vote(rate, head):
+    """Under 2 s no line is read: the head's vote stands (silent or not); from 2 s the reading decides."""
+    t = np.arange(int(1.9 * rate)) / rate
+    short = (0.05 * np.sin(2 * np.pi * 50.0 * t)).astype(np.float32)
+    with patch(LOG), patch(LEVEL, 86.8):
+        assert mains_audible.audible_notch(short, rate, head) == head
+        assert mains_audible.audible_notch(np.zeros(rate, dtype=np.float32), rate, head) == head
+    assert mains_audible.too_short(short, rate)
+    assert not mains_audible.too_short(np.zeros(2 * rate), rate)
+
+
+@pytest.mark.parametrize("rate", [44100, 48000])
+def test_60_hz_hum_on_its_second_harmonic_alone_is_notched_at_120(rate):
+    """60 Hz hum carried only by its 120 Hz line votes 120, at either rate."""
+    t = np.arange(SECONDS * rate) / rate
+    programme = 0.3 * np.sin(2 * np.pi * 440.0 * t) * ((t % 4.0) < 2.0) + 0.003 * np.random.default_rng(5).standard_normal(t.size)
+    hum = 0.01 * np.sin(2 * np.pi * 120.0 * t)
+    with patch(LOG), patch(LEVEL, 86.8):
+        assert mains_audible.audible_notch((programme + hum).astype(np.float32), rate, 0.0) == 120.0
+
+
+def test_48_khz_reads_like_44_1():
+    """50 Hz hum at 48 kHz is notched at its fundamental, as at 44.1."""
+    t = np.arange(SECONDS * 48000) / 48000
+    programme = 0.3 * np.sin(2 * np.pi * 440.0 * t) * ((t % 4.0) < 2.0) + 0.003 * np.random.default_rng(5).standard_normal(t.size)
+    hum = sum((0.01 / k) * np.sin(2 * np.pi * 50.0 * k * t + k) for k in (1, 2))
+    with patch(LOG), patch(LEVEL, 86.8):
+        assert mains_audible.audible_notch((programme + hum).astype(np.float32), 48000, 0.0) == 50.0

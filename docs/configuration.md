@@ -2055,7 +2055,9 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   head/family `agree` clips and 1 of the 10 `series` hits (5 with
   `measured`): most labelled hum carries no audible h1 / h2 line in its
   quiet stretches. With `measured` the 5% centre search finds the music
-  beds' 98 Hz partial again (15 of 150 music fixtures). Opt-in until the
+  beds' 98 Hz partial again (15 of 150 music fixtures). A signal under one
+  2 s stretch (a short two-pass group) reads no line and keeps the head's
+  vote rather than dropping it. Opt-in until the
   ear (`tests/unit/test_scanner_mains_audible.py`).
   `mains_notch_center` (`nominal`, the default, keeps every output's bytes;
   `measured`) centres every ffmpeg mains notch, whichever vote placed it,

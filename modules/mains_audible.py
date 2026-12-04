@@ -24,8 +24,10 @@ The families are 50 and 60 Hz, fundamental (h1) and second harmonic (h2); the be
 its fundamental when h1 clears (the pre-conditioning pair covers h2), else at its second harmonic. The head's vote
 is ignored. With `mains_notch_center: measured` each line is read at k * f0' (`mains_vote.measured_centre_hz`), the
 frequency a notch voted on that harmonic will sit on; the vote still returns the nominal line, as every other vote
-does.
+does. A signal under one 2 s stretch (a short two-pass group) reads no line and keeps the head's vote.
 """
+
+import math
 
 import numpy as np
 import scipy.signal
@@ -110,7 +112,7 @@ def quiet_margin_db(freqs, power, quiet, line_hz, offset_db):
     return float(np.median(levels + offset_db - thresholds))
 
 
-def _line_hz(signal_data, sample_rate, family, harmonic):
+def _line_hz(signal_data, sample_rate, family, harmonic, spectra=None):
     """Where harmonic `harmonic` of `family` is read: k * f0' with `mains_notch_center: measured`, else nominal.
 
     f0' is the centre a notch voted on that harmonic would get (`mains_vote.measured_centre_hz` of k * family), so a
@@ -119,7 +121,7 @@ def _line_hz(signal_data, sample_rate, family, harmonic):
     nominal = harmonic * family
     if MAINS_NOTCH_CENTER != "measured":
         return nominal
-    centre = mains_vote.measured_centre_hz(signal_data, sample_rate, nominal)
+    centre = mains_vote.measured_centre_hz(signal_data, sample_rate, nominal, spectra)
     return harmonic * centre if centre > 0 else nominal
 
 
@@ -138,8 +140,9 @@ def family_margins(signal_data, sample_rate):
         return {}
     quiet = level <= np.quantile(level, QUIET_FRACTION)
     offset = spl_offset_db(signal_data)
+    spectra = mains_vote.MeasuredSpectra(signal_data, sample_rate)
     return {
-        (family, harmonic): quiet_margin_db(freqs, power, quiet, _line_hz(signal_data, sample_rate, family, harmonic), offset)
+        (family, harmonic): quiet_margin_db(freqs, power, quiet, _line_hz(signal_data, sample_rate, family, harmonic, spectra), offset)
         for family in FAMILIES_HZ
         for harmonic in HARMONICS
     }
@@ -154,8 +157,19 @@ def notch_from_margins(margins, margin_db=AUDIBLE_MARGIN_DB):
     return family if (family, 1) in audible else 2.0 * family
 
 
+def too_short(signal_data, sample_rate):
+    """True when the signal holds no whole `STRETCH` (2 s) at `READ_RATE`: no line can be read."""
+    return math.ceil(len(signal_data) * READ_RATE / sample_rate) < STRETCH
+
+
 def audible_notch(signal_data, sample_rate, head_notch):
-    """'audible': the notch `notch_from_margins` reads from the whole analysed signal (logged), the head ignored."""
+    """'audible': the notch `notch_from_margins` reads from the whole analysed signal (logged), the head ignored.
+
+    A signal under one 2 s stretch (a two-pass group that short) reads no line at all, so it keeps the head's vote
+    rather than losing a notch nobody measured.
+    """
+    if too_short(signal_data, sample_rate):
+        return head_notch
     margins = family_margins(signal_data, sample_rate)
     notch = notch_from_margins(margins)
     if margins and notch != head_notch:
