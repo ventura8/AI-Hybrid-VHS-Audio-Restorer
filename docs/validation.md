@@ -1941,7 +1941,7 @@ behind it is `D:\ai_restore_work\long_tape_memory_audit.md`.
   first use it creates `wt\`, a detached worktree at feature/v1.5.1's tip
   with a `models` junction to the main checkout.
 - `run_declip_proof.cmd` (about 1-2 h) compares whole-file and chunked
-  per-channel SPADE declip (chunk 300 s) on the 71 min tape and on Vaccin
+  per-channel SPADE declip (chunk 300 s) on the 65 min tape and on Vaccin
   gained x6, and exits 1 unless both rows are sample-identical.
 
 ### Rules for a run
@@ -1966,7 +1966,7 @@ behind it is `D:\ai_restore_work\long_tape_memory_audit.md`.
 
 - Whole-file cathar SPADE declip needs about 45 GiB per hour of stereo (the
   summed RSS of both per-channel processes, 50.17 GB on a 65.4 min input; 25-28
-  was a milder tape) and ran out of memory at 26 GB on the 71 min tape (Windows
+  was a milder tape) and ran out of memory at 26 GB on the 65 min tape (Windows
   error 1455).
 - The audit's projected peaks at 4 h: the concurrent cathar render about
   65 GB, the ear judge 30-35 GB, the neural chunk 32 GB, the per-sample gain

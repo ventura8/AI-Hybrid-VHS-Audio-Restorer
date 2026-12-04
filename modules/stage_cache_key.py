@@ -144,6 +144,7 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "two_pass_crossfade_s",
         "two_pass_seam_fade",
         "two_pass_ear_pick_min_s",
+        "ear_judge_prefer_music",
         "two_pass_preset_min_s",
         "two_pass_presets",
         "two_pass_cluster_gate",

@@ -106,6 +106,7 @@ READ_SITES = {
     "two_pass_crossfade_s": ("TWO_PASS_CROSSFADE_S", {"two_pass_stitch.py:*"}),
     "two_pass_seam_fade": ("TWO_PASS_SEAM_FADE", {"two_pass_stitch.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_ear_pick_min_s": ("TWO_PASS_EAR_PICK_MIN_S", {"two_pass.py:*"}),
+    "ear_judge_prefer_music": ("EAR_JUDGE_PREFER_MUSIC", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_preset_min_s": ("TWO_PASS_PRESET_MIN_S", {"two_pass_group_presets.py:*", "two_pass_stamps.py:<module>"}),
     # preset_render.py names the module two_pass_presets, the same token as the key; it reads no setting.
     "two_pass_presets": (

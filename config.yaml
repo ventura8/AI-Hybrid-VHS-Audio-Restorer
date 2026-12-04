@@ -702,7 +702,7 @@ cathar_declip_mode: "always"
 # no sample at or above cathar_declip_threshold within 1 s; the output is the
 # whole-file declip's, sample for sample (docs/configuration.md). Off until the
 # long-tape identity proof: the whole-file pass ran out of memory at about 26 GB
-# on a 71 min tape; identity proof pending. A tape whose whole-file declip
+# on a 65 min tape; identity proof pending. A tape whose whole-file declip
 # (about 45 GiB per hour of stereo, the summed RSS of both per-channel
 # processes) exceeds the RAM available now, less the reserve and a concurrent
 # neural chunk's reservation, chunks anyway, with a WARNING.
@@ -1291,6 +1291,12 @@ two_pass_seam_fade: linear
 # (modules/tape_context.py); never set it by hand.
 # tape_context_dir: ""
 two_pass_ear_pick_min_s: 45.0
+# The music flag the two-pass engine pick ranks on (modules/ear/judge.py,
+# prefer). false (v1.5.0's picks) reads the first verdict's, APL's; true reads
+# the default engine's when it passes, else the first passing one's. It can
+# change a pick only when both engines pass, the default is cathar and the two
+# renders' trims route the source differently. Off until the AI ear's screen.
+ear_judge_prefer_music: false
 # A group under the ear's 15 s window is judged together with the other short
 # groups of its noise cluster (the joined spans of every candidate against the
 # joined sources), padded with the incumbent's render of the neighbouring
