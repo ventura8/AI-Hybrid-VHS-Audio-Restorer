@@ -72,8 +72,14 @@ def _quiet_blocks(block, count):
 
 
 def quiet_frames(block, count):
-    """The quietest 30% of `count` frames' power, bins x frames."""
-    return np.concatenate(list(_quiet_blocks(block, count)), axis=0).T
+    """The quietest 30% of `count` frames' power, bins x frames (bins x 0 when NaN levels leave no frame quiet)."""
+    rows = list(_quiet_blocks(block, count))
+    return np.concatenate(rows, axis=0).T if rows else np.empty((_bins(block, count), 0))
+
+
+def _bins(block, count):
+    """The number of bins in one of `block`'s frames."""
+    return block(0, min(1, count)).shape[1]
 
 
 def quiet_mean(block, count):
@@ -82,4 +88,4 @@ def quiet_mean(block, count):
     for rows in _quiet_blocks(block, count):
         total = total + rows.sum(axis=0)
         frames += len(rows)
-    return total / frames
+    return total / frames if frames else np.full(_bins(block, count), np.nan)

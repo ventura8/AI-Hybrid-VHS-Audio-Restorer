@@ -210,8 +210,8 @@ def test_shifted_line_reads_fine_centre():
 
 
 def test_fine_reading_falls_back_on_short_signals():
-    """Under two 4 s windows the scan's own fit stands."""
-    assert mains_vote.fine_fundamental_hz(np.zeros(RATE, dtype=np.float32), RATE, 50.21, 1) == 50.21
+    """Under two 4 s windows the nominal notch stands (the scan's 2.7 Hz-bin fit is off the grid)."""
+    assert mains_vote.fine_fundamental_hz(np.zeros(RATE, dtype=np.float32), RATE, 50.21, 1) == 0.0
 
 
 def test_on_grid_line_half_a_hertz_from_the_centre_is_kept():

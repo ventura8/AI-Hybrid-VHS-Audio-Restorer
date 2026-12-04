@@ -2164,11 +2164,16 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   family; and cathar's dehum takes `notch_centre_hz` alone, where a
   profile-only 100 Hz vote had once reached it as `--freq 100`. Re-read on
   the 183 readable clips, one centre moves: IA 190 (50.43, the skirt of its
-  100 Hz line at the search's edge) returns to nominal. Nominal stays the
-  default; measured is opt-in until the ear
+  100 Hz line at the search's edge) returns to nominal. A signal under two
+  4 s windows (about 0.74-8 s) has no fine reading and keeps the nominal
+  centre, where the coarse fit had centred IA 269 at 50.21 Hz with no
+  nominal notch beside it; NaN frame levels give the empty quiet reading
+  (no vote) instead of an error. Nominal stays the default; measured is
+  opt-in until the ear
   (`tests/unit/test_mains_notch_measured.py`,
   `tests/unit/test_mains_measured_review.py`,
-  `tests/unit/test_mains_centre_dehum.py`).
+  `tests/unit/test_mains_centre_dehum.py`,
+  `tests/unit/test_mains_short_and_nan.py`).
 
 Measured on 2026-10-12 with `cathar` 0.8.0 on CPU (scratch evidence:
 `D:/ai_restore_work/scratch_hum`, local). Clips without hum are the IA hunt
