@@ -15,9 +15,9 @@ none). It notches a harmonic only where that
 line, as a median over the quietest `QUIET_FRACTION` of stretches, clears the ISO 226:2003 threshold in quiet at
 the line's own frequency by `AUDIBLE_MARGIN_DB`.
 
-It reads ISO 226, not the ear's masked threshold: `auditory.masked_threshold` floors each 1-ERB band at the quiet
-threshold of the band's centre, and the band holding 50 Hz is centred near 30 Hz, so it reads about 53.7 dB SPL
-there and hides every line under it. Masking by the programme rarely decides at these frequencies (the spread
+It reads ISO 226, not the ear's masked threshold: the ear's NMR bands (`auditory.nmr_bands`) start at 50 Hz with
+their first bin at 64.6 Hz (44.1 kHz) or 70.3 Hz (48 kHz), so the bin holding a 50 Hz line belongs to no band and
+the line reaches `band_nmr` only by leakage. Masking by the programme rarely decides at these frequencies (the spread
 excitation sits 10-40 dB under ISO 226 at 50 Hz in every measured set's quiet stretches), so it is left out.
 
 The families are 50 and 60 Hz, fundamental (h1) and second harmonic (h2); the best margin's family wins, notched at

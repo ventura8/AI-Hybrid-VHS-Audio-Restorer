@@ -802,13 +802,20 @@ something even when nothing is heard:
   -96 dBFS meet a 16-bit output's floor: record the format in
   `--connection`.
 
-Known limitation (2026-12-04, no ear code changed): `auditory.masked_threshold`
-is blind at mains frequencies. It floors each 1-ERB band at the threshold in
-quiet of the band's centre, and the band holding 50 Hz is centred near 30 Hz,
-so its floor reads about 53.7 dB SPL there, 10 dB over ISO 226 at 50 Hz (44.0)
-and 27 over it at 100 Hz (26.5): every hum line under that floor reads masked.
-The listener's measured threshold covers only 1-12.5 kHz, so nothing corrects
-it below. Never judge hum audibility with `masked_threshold` or `band_nmr`.
+Known limitation (2026-12-04, corrected the same day; no ear code changed):
+the ear's NMR does not cover a 50 Hz line. `auditory.nmr_bands` starts at
+`NMR_BAND_HZ[0]` = 50 Hz on a 2048-point frame, so its first bin is 64.6 Hz
+(44.1 kHz) or 70.3 Hz (48 kHz), and the bin holding 50 Hz (43.1 / 46.9 Hz)
+belongs to no band: a 50 Hz line reaches `band_nmr` only by Hann leakage,
+60 Hz partly; 100 Hz is covered. Inside the covered bands the centre's quiet
+floor differs from the per-bin floor by at most 2.9 dB. (A first note here
+said `masked_threshold` floors the 50 Hz band at about 53.7 dB SPL: that
+floor came from `hum_audibility.py`'s own 1-ERB bands from 20 Hz, not from
+the ear's bands; `v151_v2_confirm/EAR_LOWFREQ_BLINDSPOT.md`.) No ear reading
+judges hum present in an output (the hiss family is w(f)-weighted and reads
+from 1 kHz, tonal bins are dropped from the gap readings), and the
+listener's measured threshold covers only 1-12.5 kHz. Never judge hum
+audibility with `masked_threshold` or `band_nmr`.
 Read the line's own level against ISO 226 at its own frequency (the spreading
 term alone, without the floor, where masking matters), as
 `modules/mains_audible.py` and `v151_v2_confirm/HUM_AUDIBILITY.md` do; at

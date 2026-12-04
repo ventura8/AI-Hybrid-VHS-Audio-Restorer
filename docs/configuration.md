@@ -2042,9 +2042,9 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   stretches, clears ISO 226 at its own frequency by `AUDIBLE_MARGIN_DB`
   (0); the best margin's family wins, at h1 when h1 clears, else at h2.
   With `mains_notch_center: measured` each harmonic is read at `k*f0'`,
-  where its notch would sit. ISO 226, not the ear's masked threshold, which
-  floors the band holding 50 Hz at about 53.7 dB SPL (its centre's
-  threshold). Offline on the scan's analysis audio
+  where its notch would sit. ISO 226, not the ear's masked threshold, whose
+  1-ERB bands start at 50 Hz with their first bin at 64.6 / 70.3 Hz, so a
+  50 Hz line falls in no band. Offline on the scan's analysis audio
   (`D:/ai_restore_work/v151_v2_confirm/HUM_AUDIBLE_VOTE.md`, local): 8 of
   the 10 local noise fires drop their notch (008, 009, 011-016, lines 7-15
   dB under the threshold), 007 moves to 50 Hz (+2.5) and Vaccin keeps
