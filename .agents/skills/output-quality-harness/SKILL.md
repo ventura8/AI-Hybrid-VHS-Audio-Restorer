@@ -1898,7 +1898,7 @@ Card fields (all `dsp.*`, programme routes; `meta.*` source side):
 | `meta.hiss_anchor_pause_s` | source | none | display |
 | `meta.hiss_anchor_validated` | source | none | display |
 | `meta.hiss_anchor_how` | source | none | display (anchor path) |
-| `dsp.hum_line_margin_db` | src, out (file) | lower | `listener.hum` (soft); pending |
+| `dsp.hum_line_margin_db` | src, out | lower | `listener.hum` (soft); pending |
 | `dsp.hum_line_excess_db` | max(0, .) (file) | lower | display; pending |
 | `meta.hum_line_hz` | src, out | none | display (the line read) |
 
