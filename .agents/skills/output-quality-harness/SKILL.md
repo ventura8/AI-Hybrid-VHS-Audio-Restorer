@@ -3428,6 +3428,7 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
 - A screen that scored 0 of N clips was once read as a tie, and its key
   kept off on no evidence. `collect.py` now gives a verdict only when
   `scored == of`; anything less is PENDING.
+
 - The screen rule is strict (the user, 2026-12-03). A screen trips on any
   guard that moves worse than its `max_move`, bound or not
   (`local_verdict.json`'s `rows[*].trips`), as v1.5.0's incumbent gate does
@@ -3441,9 +3442,11 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
   them. Rescored that way, 01 trips (1 strict) and 04 trips (7 material,
   18 strict). `collect.py` refuses to screen on a gate parser without
   `GATE_NUMBER` (before fix/gate-parser it read 14 of 87 gates).
+
 - Each Tata screen writes 7-20 GB. Keep more than 20 GB free on the work
   drive: below that the stage cache stops storing and renders fail with
   `WinError 112` (set 05 lost 16 of 18 renders that way).
+
 - The defect map's pump detector cannot be judged on today's fixtures
   (2026-12-03, 755 files): its best cue, a compander-law matched filter,
   found 35% of `breathing_hiss` and 60% of `pump_strong` at 4.7% false
@@ -3451,12 +3454,14 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
   larger than the tape noise's 3 dB wobble and 15 s clips hold too few loud
   passages. A pump fixture needs a lift well over the wobble on a longer
   clip, or tape noise without it (`docs/configuration.md`, "Defect map").
+
 - Held fixes. A fix that changes a switch's output while that switch is
   being screened is held until the verdict. If the switch fails, merge the
   fix freely; if it passes, re-screen with the fix staged or ship without
   it. A re-screen costs about 4.8 render-hours (18 renders of 16 min);
   staging before the bundle avoids the bundle's 10-11 h. The plan template
   is `HELD_FIXES_PLAN.md` in the campaign folder (`v151_v2_confirm`).
+
 - `stage_held_fixes.ps1` (campaign folder) stages them. It refuses while
   `cathar.exe`, `restore_audio_hybrid` or `confirm_two_pass_presets` runs.
   It builds `campaign-base-fixes` from `campaign-base`: a whole-file
@@ -3467,14 +3472,47 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
   `diff campaign-base` is empty. Old screen and `cand_*` folders are moved
   aside, never deleted. `-DryRun` proves the patches apply on a temporary
   index.
+
 - Swap the campaign code only between phases: every driver and render
   process imports its modules at start.
+
 - The stage cache's key (`modules/stage_cache_key.py`) hashes the input
   WAV's decoded samples and the source of every pre-cache module
   (`event_repair`, `hum_subtract`, `physical_repair`, `apl_chain`
   included), so a staged repair fix misses the cache and never replays
   stale neural output; a fresh cache folder is optional. `drift` refuses
   to store when code changes mid-process.
+
 - The gap probe's default decision was audited on all 2,123 confirmation
   sources (299 night-run, 52 held-out, 1,395 realistic-v2, 376 joined,
   1 IA): unchanged, and only `gutsy-subs` (held-out) has gaps.
+
+- A Claude desktop app restart killed the detached campaign mid-screen
+  (2026-12-03, about 20:05) with no error in any log. A watcher must check
+  that `confirm_two_pass_presets` is alive, not only that the log grows.
+  This relaunch worked and resumes (screened screens skip, rendered clips
+  are reused):
+
+  ```powershell
+  Start-Process cmd.exe -ArgumentList '/c',
+    ('set "TEMP=D:\ai_restore_work\_tmp"&& set "TMP=D:\ai_restore_work\_tmp"&& ' +
+     'call D:\ai_restore_work\v151_v2_confirm\run_desktop.cmd screen') `
+    -WorkingDirectory D:\ai_restore_work\v151_v2_confirm -WindowStyle Hidden
+  ```
+
+  Do not redirect its output to `campaign_desktop.log`: `_campaign.cmd`
+  appends to that file itself, and a second writer makes every `echo` fail
+  with "file in use".
+
+- Never edit a `.cmd` file while `cmd.exe` runs it: cmd reads a batch file
+  incrementally, so the edit lands mid-run.
+
+- The campaign's children inherit `TEMP`, which pointed at C: (96% full;
+  an earlier run died of ENOSPC). Set `TEMP` and `TMP` to
+  `D:\ai_restore_work\_tmp` before starting any phase. The scripts' own
+  scratch folders are fixed on `fix/script-temp`.
+
+- Writing Windows paths through a bash heredoc or `sed` turns `\a` into a
+  BEL character (`D:\ai_restore_work` became `D:<BEL>i_restore_work`).
+  Edit `.cmd` and `.md` files that hold backslash paths with the Edit tool,
+  then verify the bytes.

@@ -166,10 +166,24 @@ alignment:
   and `two_pass_model_candidates` render alternates with the whole tape's
   prints (`modules/tape_context.py`), blended per group in the gain domain
   (`modules/region_blend.py`). All off. The ear's verdicts (2026-12-03):
-  defect repair a tie, the masking floor refused (7 material trips, hiss
-  worse on 12): both stay off; the other v2 keys are PENDING (cepstral
-  smoothing's set 05 failed on a full disk). The control table ships
-  all-zero (its tuning deferred).
+  defect repair tripped the strict screen (clip 002's `hiss_island_kurt`
+  0.0 to 0.42, past its `max_move` 0.3; no material trip), the masking
+  floor tripped (7 material, 18 strict, hiss worse on 12), cepstral
+  smoothing tripped (0 material, 13 strict, all on
+  `dsp.hiss_prog_kept_soft_db`: more hiss taken, the soft programme's highs
+  thinned on 13 of 18 clips), OM-LSA gain tripped the same way (0
+  material, 13 strict, all on that soft-programme guard), the tracked print
+  tripped (6 material, 28 strict on 11 clips: more hiss taken, the highs
+  dulled loud and soft): all five stay off;
+  wow correction is not screened (no Tata scene): off; the other v2 keys
+  are PENDING. The
+  control table ships all-zero (its tuning deferred).
+  Two speed switches are on and output-neutral (the same decoded samples):
+  `separator_cache_enable` keeps the separator model loaded between one
+  file's renders (`docs/configuration.md`, "Model cache"), and
+  `two_pass_concurrent_cathar` renders the cathar groups on a worker beside
+  the APL renders, the gate still deciding in group order
+  (`docs/configuration.md`, "Concurrent cathar renders").
   Long tapes (a 71 min stereo 48 kHz tape, 2026-12-02/03): cathar peaked
   at 50.2 GB in its whole-file SPADE declip (the summed RSS of both
   per-channel processes), `auto` at 17.35 GB (APL stages

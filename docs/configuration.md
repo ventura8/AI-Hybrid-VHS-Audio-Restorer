@@ -442,6 +442,7 @@ to their scenes and joined with a raised-cosine
 crossfade (`two_pass_crossfade_s`, 1 s) inside the padding. The joined track
 is then synced and muxed once.
 
+`two_pass_seam_fade` (`linear`; `adaptive` off until the ear confirms it).
 The crossfade's weights sum to one (`two_pass_seam_fade: linear`, the
 default): right for correlated renders, but two renders whose residual hiss is
 uncorrelated (another engine, another preset) dip that hiss up to 3 dB in the
@@ -1161,7 +1162,8 @@ on a bare section, with the whole tape's prints: the reference suppressor's
 quantile and pause prints, cathar's noise print (the incumbent's own when it
 ran cathar) and the separator's input gain, learned once on the incumbent's
 pre-conditioned tape (`modules/tape_context.py`). The child reads them through
-`tape_context_dir` in its overlay, a folder named by its content, so the stage
+`tape_context_dir` (internal: set per preset child, never by the user) in
+its overlay, a folder named by its content, so the stage
 cache never replays a neural output made under another gain. Each build
 learns into a staging folder of its own and renames it to that name in one
 step. Should learning the prints fail, the choice is left out with a WARNING,
@@ -1450,8 +1452,11 @@ longer does not.
 
 ### Two-pass v2 status
 
-Every two-pass v2 key is off by default, so every output keeps v1.5.0's
-bytes. The ear's confirmation campaign
+Every v1.5.1 key that can change the output is off by default (or, for
+`two_pass_engine_candidate`, at v1.5.0's `true`), so every output keeps
+v1.5.0's bytes; `separator_cache_enable` and `two_pass_concurrent_cathar` are
+on and speed-only (the same samples, see "Model cache" and "Concurrent cathar
+renders"). The ear's confirmation campaign
 (`scripts/confirm_two_pass_presets.py --feature KEY[=VALUE]`) stands at:
 
 | Key | Ear verdict |
@@ -1463,10 +1468,10 @@ bytes. The ear's confirmation campaign
 | `two_pass_buzz_template` | PENDING |
 | `two_pass_hum_subtract` | PENDING |
 | `two_pass_wow_correct` | not screened (no Tata scene): off |
-| `suppress_cepstral_smoothing` | PENDING (set 05 failed: disk full) |
-| `suppress_omlsa_gain` | PENDING |
+| `suppress_cepstral_smoothing` | tripped (0 material, 13 strict): off |
+| `suppress_omlsa_gain` | tripped (0 material, 13 strict): off |
 | `suppress_masking_floor` | tripped (7 material, 18 strict): off |
-| `two_pass_tracked_print` | PENDING |
+| `two_pass_tracked_print` | tripped (6 material, 28 strict): off |
 | `two_pass_control_curves` | deferred: the table is all-zero |
 | `two_pass_region_select` | PENDING |
 | `two_pass_model_switch` | PENDING |
@@ -1474,6 +1479,17 @@ bytes. The ear's confirmation campaign
 | `two_pass_gate_whole_file_check` | PENDING |
 | `two_pass_cathar_repair_for_apl` | PENDING |
 | `auto_cathar_repair_for_apl` | PENDING |
+| `two_pass_control_table` | deferred: not filled yet |
+| `neural_model_switch` | PENDING |
+| `dfn_atten_lim_db` | PENDING (24) |
+| `two_pass_search` | PENDING |
+| `two_pass_candidates`, `_presets` | PENDING: none renders |
+| `two_pass_cluster_gate` | PENDING |
+| `two_pass_judge_own_span` | PENDING |
+| `two_pass_engine_candidate` | PENDING: false is the off experiment |
+| `two_pass_seam_fade` | PENDING: `adaptive` |
+| `cathar_declip_chunked` | PENDING: proof past 28 min (65 min queued) |
+| `audio_gap_fill_hard_only` | PENDING |
 
 Defect repair (set 01, 2026-12-03) trips under the strict screen rule (any
 guard worse than its `max_move`, group wins counted beyond the no-switch
@@ -1493,7 +1509,44 @@ to 6.95). 12 clips tripped any guard (the pause modulation
 -1.70 to 4.24 dB on Sabina 19.10.1996). Under the strict rule it
 trips 18 guards on 12 clips, the hiss worse on 12 (the pause hiss up on 6,
 the pump on 4); its groups won 3 of 87 (650 s, two cathar, one APL), the rest
-kept the incumbent. Per the ear it stays off. The control curves are
+kept the incumbent. Per the ear it stays off.
+
+Cepstral smoothing (set 05, 2026-12-04) tripped no material guard and 13
+strict ones, all on the soft-programme dulling guard
+(`dsp.hiss_prog_kept_soft_db`), every one lower: 000 -12.93 to -13.82 dB,
+Tele7abc -5.94 to -6.75, 002 -7.07 to -7.55, 003 -7.64 to -7.98, 004 -10.89
+to -13.37, 005 -4.51 to -5.52, Gaudeamus -13.32 to -14.63, SOTI -13.80 to
+-15.03, 009 -7.46 to -7.79, Vaccin -11.54 to -12.71, 011 -17.56 to -18.84,
+012 -14.16 to -16.39 and gaudeamus5 -16.48 to -18.19. The hiss readings
+moved better on 16 and worse on 2; its groups won 2 beyond the baseline
+(clip 007 groups 2 and 3, APL). Smoothing the a priori SNR in the cepstrum
+takes more hiss but thins the soft programme's highs on 13 of 18 clips, so
+per the ear it stays off.
+
+OM-LSA gain (set 06, 2026-12-04) tripped no material guard and 13 strict
+ones, all on the same soft-programme dulling guard, every one lower: 000
+-12.93 to -13.88 dB, Tele7abc -5.94 to -6.63, 002 -7.07 to -7.66, 003 -7.64
+to -8.12, 004 -10.89 to -11.45, 005 -4.51 to -4.93, Gaudeamus -13.32 to
+-14.40, SOTI -13.80 to -14.45, 009 -7.46 to -7.85, Vaccin -11.54 to -11.91,
+011 -17.56 to -19.62, 012 -14.16 to -15.98 and gaudeamus5 -16.48 to -18.21.
+The hiss readings moved better on 14 and worse on 2; its groups won 2
+beyond the baseline (clip 004 group 6 and clip 007 group 2, APL). Like
+cepstral smoothing it takes more hiss but thins the soft programme's highs
+on 13 of 18 clips: both suppressor upgrades trip the same dulling guard, so
+per the ear it stays off.
+
+The tracked print (set 07, 2026-12-04) tripped 6 material guards on 18
+clips (`dsp.hiss_prog_kept_hf_db` 4, `balance_top_db` 3,
+`dsp.hiss_pause_excess_db` 1, `balance_tilt_db_oct` 1, `balance_presence_db`
+1; clips 000, 003, 004, 007, 009 and 012) and 28 strict ones on 11 clips.
+The soft highs (`dsp.hiss_prog_kept_soft_db`) fell 3-6 dB on 10 clips (003
+-7.64 to -13.41 dB, Gaudeamus -13.32 to -19.50, 002 -7.07 to -11.99), the
+loud highs (`dsp.hiss_prog_kept_hf_db`) 1-4 dB on 8 (003 -2.46 to -6.82,
+004 -2.61 to -6.73), and `balance_top_db` fell on 9. The hiss read worse on
+1 clip (004's pause tail 15.53 to 16.35) and better on 6, each of which
+also tripped; no group won beyond the baseline. The tracked print raises
+the noise estimate, takes more hiss and dulls the programme, loud and soft,
+so per the ear it stays off. The control curves are
 deferred: `two_pass_control_table` ships with
 every offset 0 and `scripts/tune_control_curves.py` has not filled it, so
 turning the curves on changes no sample. `two_pass_model_switch` is the
