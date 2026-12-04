@@ -75,12 +75,18 @@ validation on physical hardware are intended.
 
 `scripts/validate_fixture_realism.py` patches `modules/config.py` per
 comparison. A patch that lands is not enough: a setting whose stage ships off
-reaches nothing, and on 2026-12-04 the factor, probe and tonal-gate rows read
-identical numbers on both sides because `apl_enable_spectral_denoise` is off.
-Those rows now use the `subtraction_on_*` variants, and the script refuses to
-start when a comparison's `EFFECTIVE` switch is off or its settings resolve
-the same (`docs/validation.md`, "Does it predict real tape"). When a stage is
-switched off by default, re-check the comparisons that read it.
+never reaches that stage, and on 2026-12-04 the factor, probe and tonal-gate
+rows read identical numbers on both sides because `apl_enable_spectral_denoise`
+is off (the tonal gate and the probe are still read by other stages: hum
+canceller, plosive tamer, post-neural suppressor, scanner). Those rows now use
+the `subtraction_on_*` variants, the probe row is judged on speech-led classes
+only, and the script refuses to start when a setting a comparison needs
+(`EFFECTIVE`) is off or its settings resolve the same; the DeepFilterNet row
+needs `neural_model_switch` empty. After rendering it warns of byte-identical
+sides per class (`dead_comparisons` in the summary), since the subtraction's
+SNR gate can still leave both sides one chain (`docs/validation.md`, "Does it
+predict real tape"). When a stage is switched off by default, re-check the
+comparisons that read it.
 
 ## Long-tape memory test
 
