@@ -341,7 +341,7 @@ def prefer(verdicts, default):
     passing = _passing(verdicts)
     if not passing:
         return default
-    scored = _common_scores(passing, next(iter(verdicts.values())).music)
+    scored = _common_scores(passing, passing.get(default, next(iter(passing.values()))).music)
     if not scored:
         return default if default in passing else next(iter(passing))
     return _closer(scored, default)
