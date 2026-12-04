@@ -191,6 +191,25 @@ frames hold 600-1200 Hz at -1.5 dB and 2400-4800 at -11, where Piper's hold
 broadcast chain put on -- and it breathes before its phrases, since real quiet
 frames vary 11-14 dB per band frame to frame and a synthesiser's varied 5.
 
+Mains hum (`--hum-model`, `scripts/realistic_hum.py`, 2026-12-04). The
+set's hum was 0.045 linear on exactly 50 Hz, set so the low band lands at the
+corpus figure against Piper speech. At the calibrated listener's level (loud
+frames at 86.8 dB SPL) that put every line +24 to +49 dB over ISO 226, where
+the IA clips read -15 to +37 dB, many under the threshold, and real tape hum
+is often 1-5 % off the grid. The default `ia` model draws each hum fixture's
+family (50 or 60 Hz, 27 : 16 as on the IA hum clips), a speed-shifted series
+on 8 in 43 (offsets from the 18 shifted IA centres, with an on-grid companion
+line on 15 in 18 of them) and each line's quiet-stretch margin over ISO 226
+from the IA clips' readings; the manifest lists them (`hum_lines`). Its draws
+come from a stream seeded off the shared generator's state without advancing
+it, so every hum-free fixture keeps its samples (1,065 of 1,065 files against
+`fixed`, byte for byte but for libsndfile's PEAK timestamp). `fixed` is the
+old hum. On the trial set the head, family, series and `audible` mains votes
+do not yet rank as on real IA hum: the margins were read at each clip's
+strongest 40-130 Hz line rather than at h1 / h2, and a PAL whine can sit
+beside 60 Hz hum (`FIXTURE_HUM_REALISM.md`, v1.5.1 confirmation folder). Do
+not regenerate `artifacts/realistic-v2` with it until that is settled.
+
 `--digital-mute` adds one opt-in class, `digitalmute_m15`: the speech-led
 base with tape noise only, and one or two gaps of 0.75-3 s cut hard into the
 upload, the first at the head (a blank lead-in) on half the fixtures. Each
