@@ -110,6 +110,6 @@ def test_a_numpy_reading_is_written_as_a_float():
 def test_an_unwritable_value_gives_an_empty_record_and_the_pick_stands(tmp_path, monkeypatch):
     bad = {"auto_pure_linear": judge.Verdict({_HISS: object()}, [], 1.0), "cathar": _verdict({_HISS: 3.0})}
     assert gate_text.pick_replay_text(bad, judge.RANKING) == " replay {}"
-    monkeypatch.setattr(judge, "prefer", lambda _v, _d: "cathar")
+    monkeypatch.setattr(judge, "prefer", lambda _v, _d, *_a: "cathar")
     choice, line = _picked(bad, "cathar", tmp_path, monkeypatch)
     assert choice == "cathar" and gate_text.parse_ear_pick(line)[2] == {}
