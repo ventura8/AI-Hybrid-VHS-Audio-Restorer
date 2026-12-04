@@ -103,9 +103,12 @@ VARIANTS = {
     ],
     "no_tonal_gate": [(CONFIG_PY, TONAL_GATE_RE, TONAL_GATE_OFF)],
     # The subtraction stage has shipped off since the listener round of 2026-09-25, so its
-    # factor, probe and tonal gate reach nothing in the shipped chain: the fixture-realism
-    # comparisons of those three ran identical outputs on both sides (2026-12-04). They are
-    # measured with the stage on, the chain the real-tape verdicts were reached on.
+    # factor, probe and tonal gate never reach the subtraction in the shipped chain: the
+    # fixture-realism comparisons of those three ran identical outputs on both sides
+    # (2026-12-04). They are measured with the stage on, the chain the real-tape verdicts
+    # were reached on. The tonal gate and the probe are not inert with the stage off:
+    # apl_tonal_flatness_max is read by hum_cancel, plosive_tamer and auto_scanner, and
+    # apl_noiseprint_duration_s by post_neural_suppress and auto_scanner.
     "subtraction_on": [SUBTRACTION_ON],
     "subtraction_on_alpha_1_8": [
         SUBTRACTION_ON,

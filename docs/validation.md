@@ -389,20 +389,34 @@ last two read programme deviation in dB, the winner first.
 
 The factor, the probe and the tonal gate are settings of the subtraction
 stage, which has shipped off since the listener round of 2026-09-25
-(`apl_enable_spectral_denoise`). Patched alone they reach nothing: on
-2026-12-04 a trial set read those three rows identically on both sides
-(0.22 / 0.22, 0.00 / 0.00, -0.02 / -0.04) and the run failed 1/4 for a reason
-that had nothing to do with the fixtures. Those rows now compare the
-`subtraction_on_*` variants of `scripts/sweep_denoise_settings.py`, which
-switch the stage on in both sides (the probe row at 2.5 s against 0.75 s, the
-lengths the real-tape verdict compared). Before any fixture is scored the
-check resolves every side's configuration and refuses to start when a
-comparison's stage switch (`EFFECTIVE` in the script) is off on either side or
-the two sides resolve its settings the same; a stage that later ships off
-fails the run at once instead of reporting a tie hours later
-(`tests/unit/test_fixture_realism_patches.py`). The table above predates the
-stage going off; agreement on a fixture set built since is re-read with the
-stage on.
+(`apl_enable_spectral_denoise`). Patched alone they never reach the
+subtraction: on 2026-12-04 a trial set read those three rows identically on
+both sides (0.22 / 0.22, 0.00 / 0.00, -0.02 / -0.04) and the run failed 1/4
+for a reason that had nothing to do with the fixtures. They are not inert
+elsewhere: `apl_tonal_flatness_max` is also read by the hum canceller, the
+plosive tamer and the scanner, and `apl_noiseprint_duration_s` by the
+post-neural suppressor and the scanner, so the tonal-gate row also moves the
+hum canceller and the plosive tamer on its music fixtures. Those rows now
+compare the `subtraction_on_*` variants of `scripts/sweep_denoise_settings.py`,
+which switch the stage on in both sides (the probe row at 2.5 s against
+0.75 s, the lengths the real-tape verdict compared). The probe row is judged
+on the speech-led classes only: on tonal material the subtraction reads its
+own tonal probe (`apl_noiseprint_tonal_s`), so the probe key never reaches a
+tonal fixture. Before any fixture is scored the check resolves every side's
+configuration and refuses to start when a setting a comparison needs
+(`EFFECTIVE` in the script) is off on either side or the two sides resolve
+its settings the same; a stage that later ships off fails the run at once
+instead of reporting a tie hours later
+(`tests/unit/test_fixture_realism_patches.py`). The DeepFilterNet row needs
+`neural_model_switch` empty and `apl_tonal_skip_neural` off: a named switch
+model runs in place of DeepFilterNet (`apl_neural_model` does not, since
+DeepFilterNet is chosen before the separator). The subtraction's own SNR gate
+(`spectral_denoise.should_apply`) can still leave both sides the same chain
+on a file, so after rendering the check compares the outputs' bytes and warns
+of every comparison and class where both sides are identical; the summary
+lists them as `dead_comparisons`, so a dead comparison reads as such and not
+as a tie. The table above predates the stage going off; agreement on a
+fixture set built since is re-read with the stage on.
 
 The factor row is judged on the speech-led classes -- speech, and speech over
 a music bed, thirty of the forty fixtures and what the corpus is made of --
