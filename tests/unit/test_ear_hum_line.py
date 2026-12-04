@@ -11,15 +11,21 @@ RATE = 8000
 
 
 def _programme(seconds, line_hz=None, line_db=-30.0, seed=0):
-    """Bursts of loud noise (the loud frames) over a quiet bed, with an optional steady line `line_db` dBFS peak."""
+    """Bursts of loud noise (the loud frames) over a quiet bed, with an optional steady hum `line_db` dBFS peak at
+    `line_hz` and its second harmonic 20 dB under it (a family needs two held harmonics)."""
     rng = np.random.default_rng(seed)
     count = seconds * RATE
     t = np.arange(count) / RATE
     gate = (np.floor(t / 2.0) % 2 == 0).astype(float)
     signal = 0.3 * rng.standard_normal(count) * gate + 1e-4 * rng.standard_normal(count)
     if line_hz:
-        signal = signal + 10.0 ** (line_db / 20.0) * np.sin(2 * np.pi * line_hz * t)
+        signal = signal + 10.0 ** (line_db / 20.0) * (np.sin(2 * np.pi * line_hz * t) + 0.1 * np.sin(4 * np.pi * line_hz * t))
     return signal
+
+
+def _tone(seconds, freq, level_db):
+    """A steady sine `level_db` dBFS peak."""
+    return 10.0 ** (level_db / 20.0) * np.sin(2 * np.pi * freq * np.arange(seconds * RATE) / RATE)
 
 
 def test_iso226_reads_the_table_and_interpolates_on_log_frequency():
@@ -91,12 +97,12 @@ def test_the_flag_is_reported_only_and_in_no_grid():
 
 
 def test_harmonics_follow_the_measured_fundamental_and_skip_partials_off_it():
-    """A line only at 2 * 50.5 Hz sets f0' from h2; a steady 236 Hz partial off 4 * f0' reads no h4 line."""
-    signal = _programme(40, 101.0, -30.0) + 10.0 ** (-30.0 / 20.0) * np.sin(2 * np.pi * 236.0 * np.arange(40 * RATE) / RATE)
+    """Lines at 2 and 4 * 50.5 Hz set f0' from h2; a steady 236 Hz partial off 4 * f0' reads no h4 line."""
+    signal = _programme(40) + _tone(40, 101.0, -30.0) + _tone(40, 202.0, -36.0) + _tone(40, 236.0, -30.0)
     lines = hum_line.side_lines(signal, RATE)
     assert lines[100.0][1] == pytest.approx(101.0, abs=0.5)
     assert lines[100.0][0] > 0.0
-    assert lines[200.0][0] < 0.0 and lines[240.0][0] < 0.0
+    assert lines[240.0][0] < 0.0 < lines[200.0][0]
 
 
 def test_a_line_held_in_fewer_stretches_ramps_down_instead_of_dropping():
@@ -126,4 +132,49 @@ def test_f0_follows_the_most_voted_peak_and_falls_back_to_the_nominal():
     spectra = hum_line.quiet_spectra(_programme(40, 49.0, -30.0), RATE)
     assert hum_line.family_f0_hz(spectra, 50.0) == pytest.approx(49.0, abs=0.3)
     flat = hum_line.Spectra(spectra.freqs, np.ones_like(spectra.power))
-    assert hum_line.family_f0_hz(flat, 50.0) == 50.0
+    assert hum_line.family_f0_hz(flat, 50.0) is None
+
+
+def test_a_voted_f0_without_two_harmonics_falls_back_to_the_nominal_family():
+    """A lone held 49 Hz peak wins the vote but holds no second harmonic; nominal 150 and 200 Hz lines confirm 50 Hz."""
+    signal = _programme(40) + _tone(40, 49.0, -30.0) + _tone(40, 150.0, -40.0) + _tone(40, 200.0, -40.0)
+    spectra = hum_line.quiet_spectra(signal, RATE)
+    assert hum_line.voted_f0_hz(spectra, 50.0) == pytest.approx(49.0, abs=0.3)
+    assert hum_line.family_f0_hz(spectra, 50.0) == 50.0
+
+
+def test_a_lone_line_without_a_second_harmonic_reads_no_hum():
+    """One steady line with no harmonic beside it (a programme partial near 50 Hz) confirms no family."""
+    lines = hum_line.side_lines(_programme(40) + _tone(40, 50.0, -30.0), RATE)
+    assert max(margin for margin, _ in lines.values()) == hum_line.MARGIN_FLOOR_DB
+
+
+def test_a_vote_from_a_few_stretches_falls_back_to_the_nominal():
+    """A voted f0' held in under a quarter of the stretches is refused; the nominal family is checked instead."""
+    spectra = hum_line.quiet_spectra(_programme(40, 50.0, -30.0), RATE)
+    power = spectra.power.copy()
+    rows = len(power)
+    near = np.flatnonzero(np.abs(spectra.freqs - 49.0) < 0.1)
+    power[: max(1, rows // 5), near] *= 1e6
+    biased = hum_line.Spectra(spectra.freqs, power)
+    assert hum_line.voted_f0_hz(biased, 50.0) == pytest.approx(50.0, abs=0.3)
+    sparse = hum_line.Spectra(spectra.freqs, np.ones_like(power))
+    sparse.power[: max(1, rows // 5), near] = 1e6
+    assert hum_line.voted_f0_hz(sparse, 50.0) is None
+
+
+def test_a_wandering_or_level_following_partial_is_not_steady():
+    """Peaks that move more than a bin, or a level that varies far more than its ring, read as programme."""
+    freqs = np.array([100.0, 100.0, 100.0])
+    ring = np.ones(3)
+    assert hum_line.is_steady(freqs, np.full(3, 10.0), ring, 100.0)
+    assert not hum_line.is_steady(np.array([99.0, 100.0, 101.0]), np.full(3, 10.0), ring, 100.0)
+    assert not hum_line.is_steady(freqs, np.array([1.0, 100.0, 10000.0]), ring, 100.0)
+    assert not hum_line.is_steady(freqs[:1], np.full(1, 10.0), ring[:1], 100.0)
+
+
+def test_short_sides_are_flagged_coarse():
+    """Under ten quiet stretches the entries flag the side coarse; a longer side is not."""
+    entries = hum_line.hum_entries(_programme(20, 50.0, -30.0), _programme(60, 50.0, -30.0), RATE)
+    assert entries["meta.hum_line_coarse"] == {"source": 1.0, "output": 0.0}
+    assert hum_line.side_reading(np.zeros(RATE * 10), RATE) == ({}, False)

@@ -12,13 +12,21 @@ calibrated listener's 86.8). The file is read in 2 s Hann stretches every 1 s at
 a line at a bin that is a local peak whose +-3-bin lobe stands 3 dB over 7 times the mean of its +-6 Hz ring (1.5 Hz
 left out); the line's power there is the lobe less that ring. For each mains family (50 and 60 Hz) the measured
 fundamental f0' is voted: every quiet stretch's held peak within +-5 % of h1, and of h2 halved, is a vote, and f0' is
-the median of the votes agreeing (+-0.5 %, at least 0.25 Hz) with the most-voted one (the nominal without a vote).
-Harmonics 1-4 are then read at k * f0' (+-0.5 %, at least 0.5 Hz) over the quietest 30 % of stretches: the median
-power of the stretches holding the line, weighted by their share s, in full from s = 0.5 and ramped linearly to none
-at s = 0.25. The margin is that level in dB SPL less ISO 226 at the line's frequency, never under -30 dB; the file's
-margin is the most audible line's. Until 2026-12-04 the median ran over every stretch with the unheld ones at -200 dB
-and f0' needed h1 or h2 held in half the stretches: a noise redraw that moved one stretch across that switch moved the
-margin 100 dB or more (v151_v2_confirm/HUM_LINE_JITTER.md, HUM_LINE_CONTINUOUS.md).
+the median of the votes agreeing (+-0.5 %, at least 0.25 Hz) with the most-voted one. The voted f0' stands only when
+its cluster comes from at least a quarter of the quiet stretches and two of h1-h4 at k * f0' are steady lines; else
+the nominal family stands on the same two-harmonic test; else the family reads no line (the -30 dB floor). A steady
+line is held in more than a quarter of the stretches, 80 % of its held peaks sit within 0.5 % (at least a bin) of
+their median, and its level varies no more than its ring's plus 1.5 dB: a programme partial follows the programme.
+Each steady harmonic reads the median power of the stretches holding it, weighted by their share s, in full from
+s = 0.5 and ramped linearly to none at s = 0.25. The margin is that level in dB SPL less ISO 226 at the line's
+frequency, never under -30 dB; the file's margin is the most audible line's. A side with fewer than 10 quiet
+stretches (about 35 s) is flagged `meta.hum_line_coarse`: its shares move in steps of 1/n.
+
+Until 2026-12-04 the median ran over every stretch with the unheld ones at -200 dB and f0' needed h1 or h2 held in
+half the stretches: a noise redraw that moved one stretch across that switch moved the margin 100 dB or more
+(v151_v2_confirm/HUM_LINE_JITTER.md). The ungated vote that replaced it let a few programme peaks set f0' and h3/h4
+lock onto partials at 195-250 Hz (IA outputs audible 9 -> 22, HUM_LINE_CONTINUOUS.md); the gates are
+HUM_LINE_GATED.md's.
 
 Pending the ear's confirmation (AGENTS.md section 3): scored and stored on every card, read by no grid, guard or loop.
 """
@@ -52,6 +60,14 @@ MARGIN_FLOOR_DB = -30.0
 # f0' is voted from these harmonics; votes within +-READ_REL (at least F0_VOTE_HZ) of each other agree.
 F0_HARMONICS = (1, 2)
 F0_VOTE_HZ = 0.25
+# A family needs this many harmonics held as steady lines at the voted (else nominal) f0.
+MIN_HARMONICS = 2
+# A steady line holds this share of its peaks within STEADY_REL of its frequency (at least a bin) of their median,
+# and its level varies no more than its ring's
+# plus this slack (dB std over the held stretches).
+STEADY_REL, STEADY_FREQ_SHARE, LEVEL_SLACK_DB = 0.005, 0.8, 1.5
+# Under this many quiet stretches the held share moves in steps of 1/n or more: the reading is flagged coarse.
+COARSE_STRETCHES = 10
 # A side at or under this RMS (dBFS) reads no line (digital silence).
 MIN_LEVEL_DBFS = -90.0
 NAMES = ("hum_line_margin_db", "hum_line_excess_db")
@@ -89,36 +105,49 @@ def quiet_spectra(mono, rate):
 
 
 def _held_candidates(spectra, nominal_hz):
-    """The fundamental each quiet stretch holds, from h1 and from h2 halved, within +-`FIND_REL` of `nominal_hz`."""
-    found = []
+    """(fundamentals, stretch indices): each quiet stretch's held h1, and h2 halved, within +-`FIND_REL` of `nominal_hz`."""
+    found, where = [], []
     for k in F0_HARMONICS:
-        peaks, _, held = _held_peaks(spectra, k * nominal_hz, FIND_REL)
+        peaks, _, held, _ = _held_peaks(spectra, k * nominal_hz, FIND_REL)
         found.append(spectra.freqs[peaks[held > 0]] / k)
-    return np.concatenate(found)
+        where.append(np.flatnonzero(held > 0))
+    return np.concatenate(found), np.concatenate(where)
 
 
-def family_f0_hz(spectra, family_hz):
-    """The family's measured fundamental: where h1 and h2 halved hold most often over the quiet stretches; else the nominal.
+def voted_f0_hz(spectra, family_hz):
+    """The most-voted held fundamental near `family_hz`, or None when its cluster holds under `ONSET_SHARE` of the stretches.
 
-    Every stretch's held peak is a vote, so a redraw that drops a few votes moves no choice that a clear majority made.
-    Every harmonic is read at k times it, so a programme partial within 5 % of h3 or h4 cannot pass for hum.
+    A cluster set by a few programme peaks would otherwise carry h3 and h4 onto partials (HUM_LINE_CONTINUOUS.md).
     """
-    candidates = _held_candidates(spectra, family_hz)
+    candidates, where = _held_candidates(spectra, family_hz)
     if not candidates.size:
-        return family_hz
+        return None
     tolerance = np.maximum(READ_REL * candidates, F0_VOTE_HZ)
     votes = np.sum(np.abs(candidates[:, np.newaxis] - candidates[np.newaxis, :]) <= tolerance[:, np.newaxis], axis=1)
     best = candidates[np.lexsort((np.abs(candidates - family_hz), -votes))[0]]
-    return float(np.median(candidates[np.abs(candidates - best) <= max(READ_REL * best, F0_VOTE_HZ)]))
+    cluster = np.abs(candidates - best) <= max(READ_REL * best, F0_VOTE_HZ)
+    if np.unique(where[cluster]).size < ONSET_SHARE * len(spectra.power):
+        return None
+    return float(np.median(candidates[cluster]))
+
+
+def family_f0_hz(spectra, family_hz):
+    """The family's fundamental: the voted one when two harmonics hold at its multiples, else the nominal when two
+    hold there, else None (the family reads no line).
+    """
+    for f0 in (voted_f0_hz(spectra, family_hz), family_hz):
+        if f0 is not None and sum(steady_line(spectra, k * f0)[0] > 0 for k in HARMONICS) >= MIN_HARMONICS:
+            return f0
+    return None
 
 
 def _fundamentals(spectra):
-    """(family, measured fundamental) for every mains family."""
+    """(family, measured fundamental or None) for every mains family."""
     return [(family, family_f0_hz(spectra, family)) for family in FAMILIES_HZ]
 
 
 def _line_power(row, freqs, peak):
-    """(the line's power at bin `peak` of one stretch: its lobe less the ring's noise in as many bins; how fully it is held).
+    """(the line's power at bin `peak` of one stretch: its lobe less the ring's noise in as many bins; held; the ring).
 
     Held (1) where the bin is a local peak whose lobe clears its ring by 3 dB, else 0. A soft hold (linear in dB from
     0 to 3 dB) was tried: noise peaks then hold a third of the stretches and a line-free bed read +7 dB.
@@ -128,15 +157,15 @@ def _line_power(row, freqs, peak):
     lobe = float(np.sum(row.take(np.arange(peak - LOBE_BINS, peak + LOBE_BINS + 1))))
     local_peak = row[peak] > 0 and row[peak] >= max(row[peak - 1], row[peak + 1])
     held = local_peak and lobe >= ring * 10.0 ** (LINE_MIN_OVER_RING_DB / 10.0)
-    return lobe - ring, float(held)
+    return lobe - ring, float(held), float(ring)
 
 
 def _held_peaks(spectra, line_hz, rel, min_hz=0.0):
-    """Per quiet stretch: the strongest bin within +-max(`rel` * `line_hz`, `min_hz`), its line power and held flag."""
+    """Per quiet stretch: the strongest bin within +-max(`rel` * `line_hz`, `min_hz`), its line power, held flag, ring."""
     near = np.flatnonzero(np.abs(spectra.freqs - line_hz) <= max(rel * line_hz, min_hz))
     peaks = near[np.argmax(spectra.power[:, near], axis=1)]
-    read = np.array([_line_power(row, spectra.freqs, peak) for row, peak in zip(spectra.power, peaks)]).reshape(-1, 2)
-    return peaks, read[:, 0], read[:, 1]
+    read = np.array([_line_power(row, spectra.freqs, peak) for row, peak in zip(spectra.power, peaks)]).reshape(-1, 3)
+    return peaks, read[:, 0], read[:, 1], read[:, 2]
 
 
 def weighted_median(values, weights):
@@ -159,10 +188,36 @@ def steady_power(power, held):
     return weighted_median(power, held) * weight if weight > 0 else 0.0
 
 
+def _db(values):
+    """10 log10 of `values`, floored at -300 dB."""
+    return 10.0 * np.log10(np.maximum(values, 1e-30))
+
+
+def is_steady(freqs, power, ring, line_hz):
+    """True when `STEADY_FREQ_SHARE` of the held stretches' peaks sit within `STEADY_REL` of `line_hz` (at least a bin)
+    of their median, and the line's level
+    varies no more than its ring's (plus `LEVEL_SLACK_DB`): a mains line is steady, a programme partial follows the
+    programme. Needs two held stretches.
+    """
+    if len(freqs) < 2:
+        return False
+    narrow = np.mean(np.abs(freqs - np.median(freqs)) <= max(STEADY_REL * line_hz, READ_MIN_HZ)) >= STEADY_FREQ_SHARE
+    return bool(narrow and np.std(_db(power)) <= np.std(_db(ring)) + LEVEL_SLACK_DB)
+
+
+def steady_line(spectra, line_hz):
+    """(the line's share-weighted steady power at `line_hz`, 0 when it is not a steady line; the frequency read)."""
+    peaks, power, held, ring = _held_peaks(spectra, line_hz, READ_REL, READ_MIN_HZ)
+    on = held > 0
+    if not is_steady(spectra.freqs[peaks[on]], power[on], ring[on], line_hz):
+        return 0.0, line_hz
+    return max(steady_power(power, held), 0.0), line_hz
+
+
 def line_margin_db(spectra, line_hz, offset_db):
     """(the line's steady level in dB SPL over ISO 226 at its frequency, at least `MARGIN_FLOOR_DB`; the frequency read)."""
-    _, power, held = _held_peaks(spectra, line_hz, READ_REL, READ_MIN_HZ)
-    margin = 10.0 * np.log10(max(steady_power(power, held), 0.0) + 1e-30) + offset_db - iso226_threshold_db(line_hz)
+    power, _ = steady_line(spectra, line_hz)
+    margin = 10.0 * np.log10(power + 1e-30) + offset_db - iso226_threshold_db(line_hz)
     return max(MARGIN_FLOOR_DB, float(margin)), line_hz
 
 
@@ -172,14 +227,27 @@ def _audible_level(mono):
     return 20.0 * np.log10(rms + 1e-20) > MIN_LEVEL_DBFS
 
 
-def side_lines(mono, rate):
-    """{nominal Hz: (margin dB, measured Hz)} for every family harmonic; {} for a silent or too short side."""
+def side_reading(mono, rate):
+    """({nominal Hz: (margin dB, measured Hz)} for every family harmonic, coarse flag); ({}, False) for a silent or
+    too short side. Coarse: fewer than `COARSE_STRETCHES` quiet stretches, so the held shares move in steps of 1/n.
+    """
     mono = np.asarray(mono, dtype=np.float64)
     spectra = quiet_spectra(mono, rate) if _audible_level(mono) else None
     if spectra is None:
-        return {}
+        return {}, False
     offset = spl_offset_db(mono)
-    return {family * k: line_margin_db(spectra, k * f0, offset) for family, f0 in _fundamentals(spectra) for k in HARMONICS}
+    lines = {family * k: _family_line(spectra, family, f0, k, offset) for family, f0 in _fundamentals(spectra) for k in HARMONICS}
+    return lines, len(spectra.power) < COARSE_STRETCHES
+
+
+def side_lines(mono, rate):
+    """{nominal Hz: (margin dB, measured Hz)} for every family harmonic; {} for a silent or too short side."""
+    return side_reading(mono, rate)[0]
+
+
+def _family_line(spectra, family, f0, k, offset):
+    """Harmonic `k`'s (margin, Hz); the floor at the nominal multiple for a family that holds no confirmed line."""
+    return (MARGIN_FLOOR_DB, family * k) if f0 is None else line_margin_db(spectra, k * f0, offset)
 
 
 def side_margin(lines):
@@ -190,10 +258,16 @@ def side_margin(lines):
     return margin, line_hz
 
 
+def _side_summary(mono, rate):
+    """(margin, measured Hz, coarse 1.0 or 0.0) of one side."""
+    lines, is_coarse = side_reading(mono, rate)
+    return (*side_margin(lines), float(is_coarse))
+
+
 def hum_entries(source, output, rate):
-    """`card.file` entries `dsp.hum_line_margin_db` / `dsp.hum_line_excess_db` and the lines read, for one pair."""
-    src_margin, src_hz = side_margin(side_lines(source, rate))
-    out_margin, out_hz = side_margin(side_lines(output, rate))
+    """`card.file` entries `dsp.hum_line_margin_db` / `dsp.hum_line_excess_db`, the lines read and the coarse flags."""
+    src_margin, src_hz, src_coarse = _side_summary(source, rate)
+    out_margin, out_hz, out_coarse = _side_summary(output, rate)
     entries = {}
     for name, (src_value, out_value) in {
         "dsp.hum_line_margin_db": (src_margin, out_margin),
@@ -202,4 +276,5 @@ def hum_entries(source, output, rate):
         delta = None if src_value is None or out_value is None else out_value - src_value
         entries[name] = {"source": src_value, "output": out_value, "delta": delta}
     entries["meta.hum_line_hz"] = {"source": src_hz, "output": out_hz}
+    entries["meta.hum_line_coarse"] = {"source": src_coarse, "output": out_coarse}
     return entries

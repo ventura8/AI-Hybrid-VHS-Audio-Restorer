@@ -40,17 +40,22 @@ ear's confirmation.
 plays its loud frames at the critical level (`hiss_floor.L_CRIT_DB`). Per
 mains family (50 and 60 Hz) its fundamental f0' is voted: each quiet
 stretch's held peak within +-5 % of h1, and of h2 halved, is a vote, and f0'
-is the median of the votes that agree with the most-voted one. Harmonics
-1-4 are read at k * f0'. A stretch holds a line where its lobe stands 3 dB
-over its ring. The reading is the median held level over the quietest 30 %
-of 2 s stretches, weighted by the held share: in full from half the
-stretches, ramped linearly to none at a quarter. It is read over ISO
-226:2003 at the line's own frequency and never under -30 dB. The file keeps
-its most audible line. Until 2026-12-04 a line held in under half the
-stretches read -110 and f0' needed that half: one stretch's noise redraw
-moved the margin 100 dB or more. The ramp cut the redraw's p95 from 114 to
-33 dB, but f0' votes still swing on short clips
-(`v151_v2_confirm/HUM_LINE_CONTINUOUS.md`, local).
+is the median of the votes that agree with the most-voted one. It stands
+only when its votes come from a quarter of the quiet stretches and two of
+h1-h4 at k times f0' are steady lines; else the nominal family must pass the
+same test; else the family reads no line (-30 dB). A steady line is held in
+more than a quarter of the stretches, 80 % of its peaks sit within 0.5 % of
+their median, and its level varies no more than its ring's plus 1.5 dB (a
+programme partial follows the programme). A stretch holds a line where its
+lobe stands 3 dB over its ring. The reading is the median held level over
+the quietest 30 % of 2 s stretches, weighted by the held share: in full
+from half the stretches, ramped linearly to none at a quarter. It is read
+over ISO 226:2003 at the line's own frequency and never under -30 dB. The
+file keeps its most audible line. A side with under 10 quiet stretches is
+flagged `meta.hum_line_coarse`. With the gates (2026-12-04) tone-safe
+redraws move 13 of 87 draws 20 dB or more, all on coarse clips, and the IA
+outputs read audible 7 of 36 (9 before the vote, 22 with it ungated)
+(`v151_v2_confirm/HUM_LINE_GATED.md`, local).
 The hiss readings cannot see hum by design (w(f), 1 kHz summaries, tonal
 bins dropped), and the NMR's bands leave the 50 Hz bin out. No grid
 (`tata_v4.yaml`, `music_v4.yaml`), guard or loop reads it until the ear's

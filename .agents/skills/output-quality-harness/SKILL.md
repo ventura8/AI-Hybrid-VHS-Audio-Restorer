@@ -1934,14 +1934,19 @@ their first bin at 64.6 / 70.3 Hz, so a 50 Hz line falls in no band.
 at `hiss_floor.L_CRIT_DB`, 2 s Hann stretches every 1 s at 2 kHz, and per
 mains family (50 and 60 Hz) a fundamental f0' voted from every quiet
 stretch's held peak within +-5 % of h1 and of h2 halved (the most-voted
-cluster), and h1-h4 read at k * f0' (so a partial near h3 or h4 is not
-hum). The level is the median held level (lobe 3 dB over its +-6 Hz ring)
-over the quietest 30 % of stretches, weighted by the held share (full from
-0.5, ramped to none at 0.25), over ISO 226:2003 at its own frequency, floored
-at -30 dB. It is continuous since 2026-12-04: the old switch (held in half
-the stretches, else -110) moved a noise redraw 100+ dB. Tone-safe redraws
-still move 14 of 87 draws 20 dB or more, through the f0' vote on clips with
-five quiet stretches (`v151_v2_confirm/HUM_LINE_CONTINUOUS.md`, local).
+cluster, kept only when it comes from a quarter of the stretches and two of
+h1-h4 at k times f0' are steady lines; else the nominal family on the same
+test; else no line). A steady line is held in over a quarter of the
+stretches, 80 % of its peaks within 0.5 % of their median, its level no more
+variable than its ring's plus 1.5 dB (a programme partial follows the
+programme). The level is the median held level (lobe 3 dB over its +-6 Hz
+ring) over the quietest 30 % of stretches, weighted by the held share (full
+from 0.5, ramped to none at 0.25), over ISO 226:2003 at its own frequency,
+floored at -30 dB. Under 10 quiet stretches a side is flagged
+`meta.hum_line_coarse`. Since the gates (2026-12-04) tone-safe redraws move
+20 dB or more only on coarse clips (13 of 87), and the IA outputs read
+audible 7 of 36; ungated, the vote read 22 as programme partials at
+195-250 Hz set f0' (`v151_v2_confirm/HUM_LINE_GATED.md`, local).
 The file reads its most audible line; `dsp.hum_line_excess_db` is the
 one-sided max(0, .), and `listener.hum` (0 dB on the margin's output) is a
 soft gate, reported only. Masking is left out: at 50-240 Hz the spread
