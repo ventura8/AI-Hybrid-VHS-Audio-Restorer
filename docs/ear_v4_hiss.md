@@ -79,6 +79,22 @@ bins dropped), and the NMR's bands leave the 50 Hz bin out. No grid
 (`tata_v4.yaml`, `music_v4.yaml`), guard or loop reads it until the ear's
 confirmation places it.
 
+Its jitter floor (2026-12-04, `scripts/hum_line_jitter.py`, 26 files that
+hold a line; `HUM_LINE_JITTER.md` and `HUM_LINE_WHINE.md`, local): the
+deterministic transforms (scorer repeat, +-0.1 dB, a 0.37-sample delay, a
+soxr round trip, 16-bit requantisation) move the margin 0.01 dB at p95 and
+0.05 dB at most, so their tie is 0.05 dB. A fresh noise redraw ties only
+through the tone-safe `fresh_floor(..., tone_safe=True)` of branch
+`fix/fresh-floor-tones` (e83036e2), not merged here: its continuous draws
+read p95 5.9 dB (tie 6.0 dB), while plain `fresh_floor` scrambles the
+line's phase (p95 16.0 dB, 113.6 with the line found or lost). The cliffs
+that remain (20 dB or more) fall on coarse sides, so a side flagged
+`meta.hum_line_coarse` is left out of any ranking, and a file within the
+6 dB tie of 0 dB is near threshold, neither audible nor inaudible. The
+whine rule changes no whine decision under any redraw. `listener.hum`
+stays soft, and no grid, scorecard ranking or runner verdict reads the
+reading (`tests/unit/test_ear_hum_line.py`).
+
 ## The Critical Level of a Calibrated Listener (2026-10-25)
 
 Session 2's listener preferred cathar's v9 final over the lighter candidate

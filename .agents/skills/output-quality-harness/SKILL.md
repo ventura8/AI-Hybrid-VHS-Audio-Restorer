@@ -1972,6 +1972,12 @@ scores of the local tapes, their v1.5.0 renders and the IA hum sets are in
 `D:/ai_restore_work/v151_v2_confirm/EAR_HUM_READING.md` (local). Before a
 grid ranks it, the ear's confirmation must place it: its jitter floor
 (`--jitter-floors`), the realistic-v2 hum fixtures and the IA confirmation.
+Jitter floor (`scripts/hum_line_jitter.py`, `HUM_LINE_JITTER.md`, local):
+tie 0.05 dB for the deterministic transforms (p95 0.01, max 0.05); a fresh
+redraw ties at 6.0 dB (continuous p95 5.9) only with the tone-safe
+`fresh_floor` of `fix/fresh-floor-tones` (e83036e2; plain redraws p95 16,
+113.6 with cliffs). Coarse sides (`meta.hum_line_coarse`) are left out of
+ranking; `listener.hum` stays soft and the v4 grids do not read it.
 
 The v4 grids (`scripts/tune_grids/tata_v4.yaml`, `music_v4.yaml`) are the
 default `--grid` of `autotune_restoration.py` and `tune_restoration.py`;
