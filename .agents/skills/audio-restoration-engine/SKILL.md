@@ -217,7 +217,12 @@ audio alignment, or FFmpeg multiplexing.
      0.201 at 60); `nominal_line_holds` runs past every snap (IA 207 had
      left its 50.00 line, h1 25.3 -> 10.8 dB). 23 clips centre, 33 return
      to nominal, none loses h1 to nominal by over 1 dB (207 32.2, 269
-     22.95 = nominal). Nominal stays the default. Robustness
+     22.95 = nominal). Review fixes: block-wise quiet spectra taken once
+     per scan (`modules/mains_spectra.py`; a 4 h 48 kHz tape no longer
+     holds every frame), the nearest bin, a fine line 3 dB over its
+     neighbourhood and inside 5%, and dehum takes `notch_centre_hz` alone
+     (a profile-only 100 Hz vote reached it as `--freq 100`); of 183 clips
+     only IA 190 moves (back to nominal). Nominal stays the default. Robustness
      (`v151_v2_confirm/MAINS_SERIES_ROBUST.md`): delay, gain, soxr, 16-bit,
      MP3 and AAC flip no decision at 4-6 dB; every flip is a fresh noise
      draw, mostly at the averaged gates. The threshold sweep keeps 10/10 IA

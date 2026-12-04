@@ -2063,9 +2063,21 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   that snap, not only past 0.5 Hz (IA 207's fine 49.54 had left its 50.00
   line, h1 25.3 to 10.8 dB). On the same 186 clips 23 centre (56 before)
   and 33 go back to nominal; no clip loses pair h1 to nominal by more than
-  1 dB (269 22.95 = nominal, 207 32.2, 136 31.1). Nominal stays the
+  1 dB (269 22.95 = nominal, 207 32.2, 136 31.1). Review fixes
+  (2026-12-04): the quiet spectra are taken a block of frames at a time
+  and once per scan (`modules/mains_spectra.py`,
+  `mains_vote.MeasuredSpectra`; the whole-file arrays cost about 8 GB on a
+  2 h tape at 48 kHz, a 4 h one now reads in 28 s with no rise in peak
+  memory); the coarse line is read at its nearest bin; the fine reading
+  must be a local peak inside its search band at least 3 dB over its
+  1-5 Hz neighbourhood (`MEASURED_FINE_MIN_DB`) and stay within 5% of the
+  family; and cathar's dehum takes `notch_centre_hz` alone, where a
+  profile-only 100 Hz vote had once reached it as `--freq 100`. Re-read on
+  the 183 readable clips, one centre moves: IA 190 (50.43, the skirt of its
+  100 Hz line at the search's edge) returns to nominal. Nominal stays the
   default; measured is opt-in until the ear
   (`tests/unit/test_mains_notch_measured.py`,
+  `tests/unit/test_mains_measured_review.py`,
   `tests/unit/test_mains_centre_dehum.py`).
 
 Measured on 2026-10-12 with `cathar` 0.8.0 on CPU (scratch evidence:

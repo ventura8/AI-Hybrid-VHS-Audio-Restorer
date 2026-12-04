@@ -33,6 +33,16 @@ def strategy_notches(strategy):
     return centred_notch(notch, centre), kept_nominal(notch, centre, bool(_strategy_value(strategy, "notch_keep_nominal")))
 
 
+def dehum_centre(strategy):
+    """The measured f0' (`notch_centre_hz`) cathar dehum takes, else 0.0 (the family): none read, no notch voted, or
+    the on-grid line holds beside it (`notch_keep_nominal`). Read from the scan's keys alone: comparing the centred
+    notch with the pre-conditioning notch (or its `NOTCH_FREQ` fallback) returned the vote itself, 100 Hz say, as
+    `--freq` when only the profile carried it."""
+    centred, kept = strategy_notches(strategy)
+    centre = float(_strategy_value(strategy, "notch_centre_hz") or 0.0)
+    return centre if centre > 0 and centred == centre and not kept else 0.0
+
+
 def profile_notches(mono_signal, sample_rate, notch):
     """auto_ffmpeg_native's profile keys: {"notch": centred} plus {"notch_extra": nominal} when both are notched."""
     from .mains_vote import centre_entry

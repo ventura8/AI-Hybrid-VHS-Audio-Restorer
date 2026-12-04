@@ -141,3 +141,31 @@ def test_an_on_grid_line_beside_the_centre_keeps_dehum_and_hum_cancel_on_the_fam
     assert _dehum_lines(tmp_path, strategy) == [["dehum", "--freq", "50"]]
     with patch.object(hum_cancel, "MAINS_NOTCH_CENTER", "measured"):
         assert hum_cancel._scanner_centre_hz(strategy) == 0.0
+
+
+def _profile_only(notch=100.0, centre=0.0, keep=False):
+    """A scan whose notch keys sit in the profile alone (the pre-conditioning settings carry none)."""
+    profile = {"notch_hz": notch, **({"notch_centre_hz": centre} if centre else {}), **({"notch_keep_nominal": True} if keep else {})}
+    return {"precondition_filters": {}, "profile": profile}
+
+
+@pytest.mark.parametrize(
+    ("strategy", "expected"),
+    [
+        (_profile_only(), 0.0),
+        (_profile_only(notch=120.0), 0.0),
+        (_profile_only(centre=49.08), 49.08),
+        (_profile_only(centre=49.08, keep=True), 0.0),
+        (_profile_only(notch=0.0, centre=49.08), 0.0),
+    ],
+)
+def test_dehum_takes_the_scan_centre_never_the_vote(strategy, expected):
+    """A vote of 100 Hz with no centre once came back as `--freq 100`: the centred notch (the vote) was compared with
+    the pre-conditioning notch's NOTCH_FREQ fallback (60). Only `notch_centre_hz` reaches dehum now."""
+    with patch.object(cathar, "MAINS_NOTCH_CENTER", "measured"), patch.object(cathar, "CATHAR_DEHUM_FREQ", "scanner"):
+        assert cathar._measured_dehum_centre(strategy) == expected
+
+
+def test_profile_vote_without_a_centre_keeps_the_family_line(tmp_path):
+    """A profile-only 100 Hz vote with no centre: dehum keeps `--freq 50`."""
+    assert _dehum_lines(tmp_path, _profile_only()) == [["dehum", "--freq", "50"]]

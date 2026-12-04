@@ -342,11 +342,9 @@ def _measured_dehum_centre(strategy):
     (`notch_keep_nominal`: dehum takes one fundamental, the ffmpeg pairs take both)."""
     if MAINS_NOTCH_CENTER != "measured" or CATHAR_DEHUM_FREQ != "scanner":
         return 0.0
-    from .mains_centre import strategy_notches
+    from .mains_centre import dehum_centre
 
-    centred, kept = strategy_notches(strategy)
-    notch = _resolve_notch_freq(strategy)
-    return centred if centred != notch and not kept else 0.0
+    return dehum_centre(strategy)
 
 
 def _cathar_dehum_step(
