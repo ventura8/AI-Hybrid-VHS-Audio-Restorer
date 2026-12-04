@@ -120,7 +120,6 @@ MEASURED_CENTRE_MAX_REL = 0.05
 # f0', the nominal notches stay beside the centred ones (`notch_keep_nominal`; v151_v2_confirm/NOTCH_MEASURED.md).
 MEASURED_FINE_WINDOW_S = 4.0
 MEASURED_FINE_LINE_HZ = 0.3
-MEASURED_FINE_SEPARATION_HZ = 0.5
 # f0' itself is read again on those 0.25 Hz bins, within this many Hz (per harmonic) of the scan's fit: IA 269's
 # 2.7 Hz bins fit 50.21 on a 50.00 line, and the Q15 pair 0.2 Hz off cut its h1 17.7 dB, not 22.9. A fine line
 # inside the pair's -20 dB notch around the nominal fundamental keeps the nominal notches (measured never does
@@ -519,21 +518,31 @@ def _fine_quiet_psd(signal_data, sample_rate):
     return np.fft.rfftfreq(size, 1.0 / sample_rate), power[level <= np.quantile(level, spectral_denoise.QUIET_FRACTION)].mean(axis=0)
 
 
-def _fine_prominence_db(freqs, psd, line_hz):
-    """The peak within 0.3 Hz of `line_hz`, in dB over the median of its 1-5 Hz neighbourhood."""
+def _fine_prominence_db(freqs, psd, line_hz, reach_hz=MEASURED_FINE_LINE_HZ):
+    """The local peak within `reach_hz` (0.3 Hz) of `line_hz`, in dB over the median of its 1-5 Hz neighbourhood
+    (0 dB when the strongest bin there is only the skirt of a line beside it)."""
     offset = np.abs(freqs - line_hz)
-    peak = float(psd[offset <= MEASURED_FINE_LINE_HZ].max())
+    near = np.flatnonzero(offset <= max(reach_hz, offset.min()))
+    index = int(near[np.argmax(psd[near])])
+    if psd[index] < max(psd[index - 1], psd[index + 1]):
+        return 0.0
+    peak = float(psd[index])
     floor = float(np.median(psd[(offset > 1.0) & (offset <= 5.0)]))
     return 10.0 * np.log10((peak + 1e-30) / (floor + 1e-30))
 
 
 def nominal_line_holds(signal_data, sample_rate, notch, centre):
-    """True when the on-grid fundamental of `notch` is a line of its own, more than 0.5 Hz from f0' `centre`."""
+    """True when the on-grid fundamental of `notch` is a line of its own outside the centred notch's -20 dB reach.
+
+    IA 207 (f0' 49.54 on the fine bins) carries a 50.00 line the centred pair cuts 10.8 dB, nominal 25.3: any centre
+    past the snap keeps the check, the line searched no nearer f0' than halfway.
+    """
     family = MAINS_FUNDAMENTAL_BY_HARMONIC.get(notch, notch)
-    if centre <= 0 or abs(centre - family) <= MEASURED_FINE_SEPARATION_HZ:
+    if centre <= 0 or abs(centre - family) <= snap_half_width_hz(family):
         return False
     freqs, psd = _fine_quiet_psd(signal_data, sample_rate)
-    return freqs is not None and _fine_prominence_db(freqs, psd, family) >= SERIES_SPEED_LINE_MIN_DB
+    reach_hz = min(MEASURED_FINE_LINE_HZ, abs(centre - family) / 2.0)
+    return freqs is not None and _fine_prominence_db(freqs, psd, family, reach_hz) >= SERIES_SPEED_LINE_MIN_DB
 
 
 def notch_centre(signal_data, sample_rate, notch):

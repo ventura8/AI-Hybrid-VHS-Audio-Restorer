@@ -212,3 +212,12 @@ def test_shifted_line_reads_fine_centre():
 def test_fine_reading_falls_back_on_short_signals():
     """Under two 4 s windows the scan's own fit stands."""
     assert mains_vote.fine_fundamental_hz(np.zeros(RATE, dtype=np.float32), RATE, 50.21, 1) == 50.21
+
+
+def test_on_grid_line_half_a_hertz_from_the_centre_is_kept():
+    """IA 207: f0' 49.54 beside a 50.00 line, inside the old 0.5 Hz separation, keeps the nominal notches."""
+    t = np.arange(SECONDS * RATE) / RATE
+    signal = (_hum(49.54) + 0.02 * np.sin(2 * np.pi * 50.0 * t)).astype(np.float32)
+    assert mains_vote.nominal_line_holds(signal, RATE, 50.0, 49.54)
+    assert not mains_vote.nominal_line_holds(_hum(49.54), RATE, 50.0, 49.54)
+    assert not mains_vote.nominal_line_holds(signal, RATE, 50.0, 49.9)
