@@ -364,6 +364,23 @@ whether each ranks the same way. On this release's build every one does:
 The first two rows read noise removed for programme deviation, both in dB; the
 last two read programme deviation in dB, the winner first.
 
+The factor, the probe and the tonal gate are settings of the subtraction
+stage, which has shipped off since the listener round of 2026-09-25
+(`apl_enable_spectral_denoise`). Patched alone they reach nothing: on
+2026-12-04 a trial set read those three rows identically on both sides
+(0.22 / 0.22, 0.00 / 0.00, -0.02 / -0.04) and the run failed 1/4 for a reason
+that had nothing to do with the fixtures. Those rows now compare the
+`subtraction_on_*` variants of `scripts/sweep_denoise_settings.py`, which
+switch the stage on in both sides (the probe row at 2.5 s against 0.75 s, the
+lengths the real-tape verdict compared). Before any fixture is scored the
+check resolves every side's configuration and refuses to start when a
+comparison's stage switch (`EFFECTIVE` in the script) is off on either side or
+the two sides resolve its settings the same; a stage that later ships off
+fails the run at once instead of reporting a tie hours later
+(`tests/unit/test_fixture_realism_patches.py`). The table above predates the
+stage going off; agreement on a fixture set built since is re-read with the
+stage on.
+
 The factor row is judged on the speech-led classes -- speech, and speech over
 a music bed, thirty of the forty fixtures and what the corpus is made of --
 and its real-tape verdict was re-measured with this release's chain: +3.35 dB

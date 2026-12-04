@@ -73,6 +73,15 @@ the operator explicitly sets `AI_RESTORE_HARDWARE_TESTS=1`. Add `--execute` to
 `run_hardware_validation.py` only when actual inference and runner report
 validation on physical hardware are intended.
 
+`scripts/validate_fixture_realism.py` patches `modules/config.py` per
+comparison. A patch that lands is not enough: a setting whose stage ships off
+reaches nothing, and on 2026-12-04 the factor, probe and tonal-gate rows read
+identical numbers on both sides because `apl_enable_spectral_denoise` is off.
+Those rows now use the `subtraction_on_*` variants, and the script refuses to
+start when a comparison's `EFFECTIVE` switch is off or its settings resolve
+the same (`docs/validation.md`, "Does it predict real tape"). When a stage is
+switched off by default, re-check the comparisons that read it.
+
 ## Long-tape memory test
 
 A 3-4 h tape must restore inside 64 GB (the user, 2026-12-03). The kit in

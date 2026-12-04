@@ -273,10 +273,12 @@ def _trade_rows(removed, deviation, classes=("speech", "music", "musicled", "mus
 def test_a_blind_spot_is_printed_as_known_and_does_not_count_against_agreement(capsys):
     """A reading the fixtures are known to miss appears under the table marked known, and the agreement count ignores it."""
     results = {
-        "no_tonal_gate": {"trade": _trade_rows(12.0, 0.8)},
-        "alpha_1_8": {"trade": _trade_rows(10.0, 0.5)},
+        "subtraction_on_no_tonal_gate": {"trade": _trade_rows(12.0, 0.8)},
+        "subtraction_on_alpha_1_8": {"trade": _trade_rows(10.0, 0.5)},
+        "subtraction_on": {"trade": _trade_rows(12.0, 0.7)},
+        "subtraction_on_probe_2s5": {"trade": _trade_rows(12.0, 0.7)},
+        "subtraction_on_probe_0s75": {"trade": _trade_rows(9.0, 0.6)},
         "current": {"trade": _trade_rows(12.0, 0.7)},
-        "apl_probe_0s75": {"trade": _trade_rows(9.0, 0.6)},
         "deepfilternet": {"trade": _trade_rows(10.0, 1.0)},
     }
     agree = check._report_trade(results)
@@ -284,7 +286,7 @@ def test_a_blind_spot_is_printed_as_known_and_does_not_count_against_agreement(c
     assert agree == len(check.COMPARISONS)
     assert "alpha 3.0 vs 1.8 (music-only)" in out
     assert "known (" in out
-    results["no_tonal_gate"]["trade"] = _trade_rows(12.0, 0.8, classes=("speech",))
+    results["subtraction_on_no_tonal_gate"]["trade"] = _trade_rows(12.0, 0.8, classes=("speech",))
     check._report_blind_spots(results)
     assert "unmeasured" in capsys.readouterr().out
 

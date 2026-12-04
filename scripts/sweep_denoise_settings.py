@@ -49,6 +49,9 @@ APL_PROBE_RE = r'\("apl_noiseprint_duration_s", float, [0-9.]+, 0\.0\)'
 APL_TONAL_PROBE_RE = r'\("apl_noiseprint_tonal_s", float, [0-9.]+, 0\.0\)'
 NATIVE_SUPPRESS_OFF_RE = r'^(\s*)\("apl_use_native_suppress", False\),$'
 NATIVE_SUPPRESS_ON = r'\1("apl_use_native_suppress", True),'
+TONAL_GATE_RE = r'\("apl_tonal_flatness_max", float, [0-9.]+, 0\.0\)'
+TONAL_GATE_OFF = '("apl_tonal_flatness_max", float, 0.0, 0.0)'
+SUBTRACTION_ON = (CONFIG_PY, r'^(\s*)\("apl_enable_spectral_denoise", False\),$', r'\1("apl_enable_spectral_denoise", True),')
 
 # name -> [(file, pattern, replacement), ...]. YAML patterns are multiline-anchored so a
 # commented-out example of the same key cannot absorb the substitution.
@@ -98,7 +101,20 @@ VARIANTS = {
         (CONFIG_PY, APL_ALPHA_RE, '("apl_spectral_alpha", float, 1.8, 0.0)'),
         (CONFIG_PY, r'\("apl_tonal_flatness_max", float, [0-9.]+, 0\.0\)', '("apl_tonal_flatness_max", float, 0.0, 0.0)'),
     ],
-    "no_tonal_gate": [(CONFIG_PY, r'\("apl_tonal_flatness_max", float, [0-9.]+, 0\.0\)', '("apl_tonal_flatness_max", float, 0.0, 0.0)')],
+    "no_tonal_gate": [(CONFIG_PY, TONAL_GATE_RE, TONAL_GATE_OFF)],
+    # The subtraction stage has shipped off since the listener round of 2026-09-25, so its
+    # factor, probe and tonal gate reach nothing in the shipped chain: the fixture-realism
+    # comparisons of those three ran identical outputs on both sides (2026-12-04). They are
+    # measured with the stage on, the chain the real-tape verdicts were reached on.
+    "subtraction_on": [SUBTRACTION_ON],
+    "subtraction_on_alpha_1_8": [
+        SUBTRACTION_ON,
+        (CONFIG_PY, APL_ALPHA_RE, '("apl_spectral_alpha", float, 1.8, 0.0)'),
+        (CONFIG_PY, TONAL_GATE_RE, TONAL_GATE_OFF),
+    ],
+    "subtraction_on_no_tonal_gate": [SUBTRACTION_ON, (CONFIG_PY, TONAL_GATE_RE, TONAL_GATE_OFF)],
+    "subtraction_on_probe_2s5": [SUBTRACTION_ON, (CONFIG_PY, APL_PROBE_RE, '("apl_noiseprint_duration_s", float, 2.5, 0.0)')],
+    "subtraction_on_probe_0s75": [SUBTRACTION_ON, (CONFIG_PY, APL_PROBE_RE, '("apl_noiseprint_duration_s", float, 0.75, 0.0)')],
     "np_2s5_alpha4": [
         (CONFIG_YAML, CATHAR_PROBE_RE, CATHAR_PROBE_2S5),
         (CONFIG_PY, APL_ALPHA_RE, '("apl_spectral_alpha", float, 4.0, 0.0)'),
