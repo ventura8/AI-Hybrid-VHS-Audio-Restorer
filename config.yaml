@@ -1166,6 +1166,11 @@ cathar_suppress_gain_floor_db: -20.0
 apl_neural_level_restore: false
 apl_burst_ceiling: "none"
 apl_burst_ceiling_depth_db: 30.0
+# hum_cancel_family_guard: the hum canceller waives its missing-fundamental refusal only
+# when the scanner's mains notch sits within 1 Hz of the detected fundamental (off: any
+# notch waives it). Clip 012 G4: a 50 Hz notch let a 60.30 Hz programme series be
+# cancelled. Off until the AI ear confirms it.
+hum_cancel_family_guard: false
 # The ceiling in the gaps is held no deeper than the hiss the neural stage keeps
 # under the programme, so the hiss cannot pump with the words. Inert while
 # apl_burst_ceiling is none.
