@@ -143,7 +143,7 @@ def test_the_repository_config_ships_head():
 
 def test_the_tuning_driver_knows_the_key():
     """A tuning grid may set the key to any of its values."""
-    assert tune.known_config_fields()[KEY][0] == {HEAD, CONFIRMED, "family"}
+    assert tune.known_config_fields()[KEY][0] == {HEAD, CONFIRMED, "family", "series"}
 
 
 def test_the_tuning_driver_refuses_an_unknown_value():

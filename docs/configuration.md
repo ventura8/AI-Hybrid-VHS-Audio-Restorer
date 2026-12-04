@@ -1985,6 +1985,21 @@ five `cathar_ab_head.json` clips render 5/5 identical.
   same harmonic excess `family` votes on. It changes the output wherever
   the head fires, so it waits for the ear's screen (Tata audibility and v4
   guards, IA `confirm_trips`, realistic-v2).
+- `series` (2026-12-04, `mains_vote.series_notch`, opt-in): may add the
+  notch the head missed. It adds one only when the file is louder than
+  -90 dBFS, the family (from the excess, the line rate breaking an exact
+  tie) stands 6 dB over its neighbourhood in the whole signal and again
+  over the quietest 30% of frames (`spectral_denoise.quiet_psd`), and the
+  harmonic notched (the fundamental, else the second) stands 6 dB on its
+  own in those quiet frames; otherwise it is `confirmed`. It reads the
+  group's own signal in two-pass. Measured offline
+  (`D:/ai_restore_work/v151_v2_confirm/MAINS_SERIES.md`, local): it
+  notches 10 of the 26 real IA hum clips the head misses, each in the
+  right family (`head` and `family` 0), and 99 of realistic-v2's 105 hum
+  fixtures (`family` 72), but it also notches 132 of the 355 hum-free
+  fixtures (`head` 79, `family` 37), 109 of the 150 music ones: the chord
+  beds never pause, so their partials stand in the quiet frames too. Not
+  a candidate default as built (`tests/unit/test_scanner_mains_series.py`).
 
 Measured on 2026-10-12 with `cathar` 0.8.0 on CPU (scratch evidence:
 `D:/ai_restore_work/scratch_hum`, local). Clips without hum are the IA hunt

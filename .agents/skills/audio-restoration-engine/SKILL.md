@@ -186,6 +186,14 @@ audio alignment, or FFmpeg multiplexing.
      `MAINS_VOTE_RATES.csv`'s readings: 135/135 noise fires dropped, 15/15
      wrong families corrected; `--audio DIR` scans the clips' real audio
      (2 workers, below normal) and printed the same on 299 clips.
+     `series` (2026-12-04, `mains_vote.series_notch`, opt-in) may add the
+     notch the head missed: level over -90 dBFS, family excess 6 dB in the
+     whole signal and over the quietest 30% of frames, and the notched
+     harmonic (h1, else h2) 6 dB in those frames; else `confirmed`. Offline
+     it hit 10 of the 26 real missed-hum IA clips (right family on all 10)
+     but notched 132 of realistic-v2's 355 hum-free fixtures (109 of 150
+     music: chord beds never pause), so it is not a candidate as built
+     (`v151_v2_confirm/MAINS_SERIES.md`).
    - `_detect_enclosure_resonance_notch`: Requires a high-contrast bump of
      moderate width in the averaged spectral envelope, so speech formants and
      harmonic spikes are rejected.
