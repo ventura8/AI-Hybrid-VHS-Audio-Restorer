@@ -87,3 +87,29 @@ def test_a_removed_partial_does_not_fail_the_file(tmp_path):
     assert not memory_guard.is_vanished_work_file(exc)
     shutil.rmtree(folder)
     assert memory_guard.is_vanished_work_file(exc)
+
+
+def test_a_tmpl_stem_is_no_partial(tmp_path):
+    """A tape stem holding '.tmp' (show.tmpl) is a work file: its deletion still fails the file."""
+    folder = tmp_path / ".temp_work_show.tmpl"
+    folder.mkdir()
+    gone = folder / "show.tmpl_preconditioned.wav"
+    exc = RuntimeError(f"Error opening {str(gone)!r}: System error.")
+    assert memory_guard.is_vanished_work_file(exc)
+    with pytest.raises(RuntimeError):
+        memory_guard.reraise_unrecoverable(exc)
+    bare = folder / f"debuzzed{PARTIAL_MARKER}"
+    assert not memory_guard.is_vanished_work_file(RuntimeError(f"Error opening {str(bare)!r}: System error."))
+
+
+def test_a_truncated_working_copy_is_a_stage_failure(tmp_path, monkeypatch):
+    """A copy whose header reports another frame count raises a ValueError the stage skips on, not a vanished file."""
+    source = tmp_path / ".temp_work_x" / "in.wav"
+    source.parent.mkdir()
+    sf.write(source, np.zeros((50, 2), np.float32), RATE, subtype="FLOAT")
+    monkeypatch.setattr(defect_span_apply.sf, "info", lambda _path: type("Info", (), {"frames": 49})())
+    with pytest.raises(defect_span_apply.TruncatedCopyError) as raised:
+        defect_span_apply.patch(source, source.parent / "out.wav", [], _half, 0)
+    assert isinstance(raised.value, ValueError)
+    assert memory_guard.reraise_unrecoverable(raised.value) is None
+    assert not (source.parent / "out.wav").exists()

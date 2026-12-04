@@ -145,7 +145,7 @@ def _vanished(name):
     path = Path(name)
     if WORK_DIR_MARKER not in str(path):
         return False
-    if PARTIAL_MARKER in path.name:
+    if f"{PARTIAL_MARKER}." in path.name or path.name.endswith(PARTIAL_MARKER):
         return not path.parent.exists()
     return not path.exists()
 

@@ -297,6 +297,19 @@ def _working_copy(source, partial):
         for block in source.blocks(blocksize=COPY_BLOCK_FRAMES, dtype="float64", always_2d=True):
             copy.write(block)
     source.seek(0)
+    _check_frames(partial, source.frames)
+
+
+class TruncatedCopyError(ValueError):
+    """The working copy reads back fewer or more frames than its source: a stage failure, never an unrecoverable one."""
+
+
+def _check_frames(partial, expected):
+    """Raises `TruncatedCopyError` unless the copy's header reports `expected` frames (a plain WAV's 32-bit sizes
+    overflow past 4 GB, which would silently truncate the repair's output)."""
+    found = sf.info(str(partial)).frames
+    if found != expected:
+        raise TruncatedCopyError(f"working copy holds {found} frames, its source {expected}")
 
 
 def patch(source_wav, target_wav, found_spans, estimate, context, mapper=map, width=1):
