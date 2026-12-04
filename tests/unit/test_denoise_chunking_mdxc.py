@@ -174,7 +174,7 @@ def test_a_checkpoint_the_fetch_left_without_a_config_takes_the_vr_grid_and_says
     (_small_store / f"{Path(MODEL).stem}_config.yaml").unlink()
     fetched = []
     with patch("modules.denoise_chunking.log_msg") as log:
-        assert chunking._grid_after_fetch(MODEL, lambda: fetched.append(MODEL)) == chunking.vr_grid()
+        assert chunking.grid_after_fetch(MODEL, lambda: fetched.append(MODEL)) == chunking.vr_grid()
     assert fetched == [MODEL]
     assert "No usable config" in log.call_args.args[0]
     assert log.call_args.kwargs == {"level": "WARNING"}
@@ -183,7 +183,7 @@ def test_a_checkpoint_the_fetch_left_without_a_config_takes_the_vr_grid_and_says
 @pytest.mark.parametrize("model", [MODEL, UVR_LITE, None])
 def test_nothing_is_fetched_or_warned_when_the_config_is_there_or_none_is_due(model):
     with patch("modules.denoise_chunking.log_msg") as log:
-        chunking._grid_after_fetch(model, lambda: pytest.fail("fetched"))
+        chunking.grid_after_fetch(model, lambda: pytest.fail("fetched"))
     assert log.call_count == 0
 
 

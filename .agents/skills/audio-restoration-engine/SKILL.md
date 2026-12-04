@@ -305,11 +305,33 @@ audio alignment, or FFmpeg multiplexing.
      either side, take no anchor, and are written at the whole file's input
      gain (`whole_file_input_gain`). The VR models keep `PATCH_FRAMES`, the
      anchor and the one-stride context.
-   - `_grid_after_fetch` / `processing._model_fetcher`: the yaml reaches the
+   - `grid_after_fetch` / `processing._model_fetcher`: the yaml reaches the
      store only with the model's first load (the installers do not provision
      the RoFormer), so a `.ckpt` model without one is fetched
      (`download_model_files`, no load) before its chunks are cut; still
      without a usable yaml it runs on the VR grid with a WARNING.
+   - `riff_chunk_seconds` / `plan(..., channels=)`: a chunk is also kept
+     under the RIFF size limit at the file's rate and channels, and a
+     configured `neural_chunk_seconds` is clamped to `MAX_CHUNK_SECONDS`
+     (2 h). Every join, rescale and retry copy writes through
+     `_float_writer`, RF64 past 4 GiB (`modules/wav_rf64.py`, taken from
+     fix/wav-rf64 unchanged), the bytes of today below it.
+1. **`modules/stem_chunking.py`** (`processing._separate_stems`): the
+   BS-RoFormer stem split (`hybrid`, `auto_pure`, `multipass_auto`, the APL
+   music stem path, their two-pass group renders) is chunked on the same
+   rule as the denoiser (`duration_needs_chunking`): the denoiser's grid,
+   context, anchor and split, the file's own input gain (never the tape's of
+   a two-pass render, which the one-pass split does not take), the output
+   limit at full scale with the half-scale retry, and one `join` per stem
+   named as the separator names the whole file's. A file within one chunk
+   takes the old one-pass call: on `mid00_azimuth_m15_vhs` (realistic-v2,
+   15 s, real model) base and branch stems are sample-identical (the files
+   differ only at byte 61, the PEAK timestamp); forced into four 6 s chunks
+   the join matched the whole file to 6e-8 (95% of vocal samples equal).
+   Before it a 3-4 h tape held the whole file in the separator and wrote
+   stems past 4 GiB with wrapped RIFF sizes, read back cut at 3.11 h
+   (48 kHz) / 3.38 h (44.1 kHz). Reserved like the denoiser
+   (`ram_reservations`, "the stem separator").
 1. **`modules/mastering.py`**:
    - `_resolve_loudnorm_args` / `_resolve_single_track_loudnorm_args`:
      two-pass loudnorm to -16 LUFS, -1 dBTP and `loudnorm_target_lra`,

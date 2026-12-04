@@ -4515,10 +4515,30 @@ memory at that rate, between five minutes and two hours: 57 minutes on a
 62 GB desktop, 28 on a 30 GB laptop, 11 on a 12 GB machine. A track longer than
 that is cut into equal chunks no longer than it, each denoised on its own and
 rejoined; tracks up to it are processed whole, exactly as before. A positive
-value fixes the length, and one longer than any capture keeps every track
-whole at the cost of memory. Inside a container the sizing reads the cgroup
+value fixes the length, up to the two-hour clamp below. Inside a container
+the sizing reads the cgroup
 memory limit rather than the host's total, so a `--memory 8g` container gets
 seven-minute chunks and not a chunk sized to the machine it runs on.
+
+A configured length is clamped to two hours, and every chunk is kept under
+the 4 GiB a RIFF WAV's sizes hold at the file's own rate and channels (3.26 h
+of 44.1 kHz stereo float less the context): the separator writes its outputs
+as plain WAV, and past 4 GiB their sizes wrap, so every reader after it stops
+at 3.11 h (48 kHz) or 3.38 h (44.1 kHz). The joined track is written RF64
+when it is larger than that (`modules/wav_rf64.py`), plain WAV otherwise.
+
+The stem split (BS-RoFormer, in `hybrid`, `auto_pure`, `multipass_auto` and
+the APL music stem path) follows the same rule
+(`modules/stem_chunking.py`): a track longer than one chunk is cut on the
+model's grid with the denoiser's context and input gain, separated one chunk
+at a time, and each stem is rejoined on its own with the same crossfade and
+peak rule. A track within one chunk is separated whole by the same call as
+before, sample for sample (a 15 s realistic-v2 fixture, 2026-12-04). Before
+it the split always ran on the whole file: a 4 h tape could not fit 64 GB.
+With 57-minute chunks on a 62 GB machine a 4 h tape now holds one chunk at a
+time, reserved at the UVR rate (30 GB) and estimated at about 5 GB of
+RoFormer overlap-add buffers plus the chunk's audio (1-2 GB), the join
+streaming in blocks.
 
 The floor is a real one. Measured on an 88-minute capture in memory-limited
 containers on the same GPU: a 16 GB container restored it in six

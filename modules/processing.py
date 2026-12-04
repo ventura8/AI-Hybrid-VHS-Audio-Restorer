@@ -54,6 +54,7 @@ from . import source_checks as _source_checks
 from . import spectral_denoise as _spectral_denoise
 from . import stage_cache as _stage_cache
 from . import stage_cache_key as _stage_cache_key
+from . import stem_chunking as _stem_chunking
 from . import tape_context as _tape_context
 from . import utils as _utils
 from .config import (
@@ -425,10 +426,9 @@ def _separate_stems_step(original_wav, separation_out_dir, vocals_model=None):
 
     try:
         model_name = _resolve_override(vocals_model, VOCALS_MODEL)
-        separator = _loaded_separator(separation_out_dir, model_name)
-
-        log_msg("    [AI] Starting Inference (GPU Accelerated)...")
-        output_files = _separator_cache.separate(separator, str(original_wav))
+        with _ram_reservations.reserved("the stem separator", _denoise_chunking.reservation_gb(original_wav)):
+            fetch = _model_fetcher(model_name, separation_out_dir)
+            output_files = _stem_chunking.separate(original_wav, separation_out_dir, model_name, _loaded_separator, fetch)
 
         if output_files is None:
             raise RuntimeError("Separation completed but output stems were not identified.")

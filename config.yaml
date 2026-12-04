@@ -93,7 +93,11 @@ adaptive_denoise_threshold_db: -50.0
 #     rate, between five minutes and two hours (57 minutes on a 62 GB desktop,
 #     28 on a 30 GB laptop). Tracks up to the chunk length are processed whole. Set
 #     a value to fix the length, for example 3600; a value longer than any capture
-#     you have, such as 86400, keeps every track whole at the cost of memory.
+#     you have, such as 86400, keeps every track whole at the cost of memory,
+#     up to the clamp: at most two hours (7200), and never past the 4 GiB a WAV
+#     chunk can hold at the file's rate and channels. The stem split (hybrid,
+#     auto_pure, multipass_auto, the APL music stem path) is chunked by the same
+#     length (modules/stem_chunking.py).
 neural_chunk_seconds: 0
 
 # ------------------------------------------------------------------------------
