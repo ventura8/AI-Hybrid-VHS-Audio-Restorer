@@ -1417,7 +1417,7 @@ renders"). The ear's confirmation campaign
 | `suppress_cepstral_smoothing` | tripped (0 material, 13 strict): off |
 | `suppress_omlsa_gain` | tripped (0 material, 13 strict): off |
 | `suppress_masking_floor` | tripped (7 material, 18 strict): off |
-| `two_pass_tracked_print` | PENDING |
+| `two_pass_tracked_print` | tripped (6 material, 28 strict): off |
 | `two_pass_control_curves` | deferred: the table is all-zero |
 | `two_pass_region_select` | PENDING |
 | `two_pass_model_switch` | PENDING |
@@ -1477,7 +1477,20 @@ The hiss readings moved better on 14 and worse on 2; its groups won 2
 beyond the baseline (clip 004 group 6 and clip 007 group 2, APL). Like
 cepstral smoothing it takes more hiss but thins the soft programme's highs
 on 13 of 18 clips: both suppressor upgrades trip the same dulling guard, so
-per the ear it stays off. The control curves are
+per the ear it stays off.
+
+The tracked print (set 07, 2026-12-04) tripped 6 material guards on 18
+clips (`dsp.hiss_prog_kept_hf_db` 4, `balance_top_db` 3,
+`dsp.hiss_pause_excess_db` 1, `balance_tilt_db_oct` 1, `balance_presence_db`
+1; clips 000, 003, 004, 007, 009 and 012) and 28 strict ones on 11 clips.
+The soft highs (`dsp.hiss_prog_kept_soft_db`) fell 3-6 dB on 10 clips (003
+-7.64 to -13.41 dB, Gaudeamus -13.32 to -19.50, 002 -7.07 to -11.99), the
+loud highs (`dsp.hiss_prog_kept_hf_db`) 1-4 dB on 8 (003 -2.46 to -6.82,
+004 -2.61 to -6.73), and `balance_top_db` fell on 9. The hiss read worse on
+1 clip (004's pause tail 15.53 to 16.35) and better on 6, each of which
+also tripped; no group won beyond the baseline. The tracked print raises
+the noise estimate, takes more hiss and dulls the programme, loud and soft,
+so per the ear it stays off. The control curves are
 deferred: `two_pass_control_table` ships with
 every offset 0 and `scripts/tune_control_curves.py` has not filled it, so
 turning the curves on changes no sample. `two_pass_model_switch` is the
