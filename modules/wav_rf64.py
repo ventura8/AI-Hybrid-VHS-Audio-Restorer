@@ -13,6 +13,7 @@ D:/ai_restore_work/v151_v2_confirm/WAV_RF64.md): 622,080,000 frames written, 536
 - cathar cannot read RF64 and wraps its own sizes past 4 GiB: `modules/cathar_wav.py` routes around it.
 """
 
+import json
 import struct
 import subprocess
 from pathlib import Path
@@ -39,13 +40,21 @@ MIN_CHANNELS = 2
 PROBE_TIMEOUT_S = 60
 
 
+def _stream_seconds(streams, fmt):
+    """The longest audio stream's duration, or the container's when no stream carries one."""
+    durations = [float(stream["duration"]) for stream in streams if stream.get("duration") not in (None, "N/A")]
+    return max(durations) if durations else float(fmt["duration"])
+
+
 def _probe_seconds_channels(source, ffprobe):
-    """`(seconds, channels)` of the first audio stream of `source`, by ffprobe."""
-    cmd = [ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels:format=duration"]
-    cmd += ["-of", "default=noprint_wrappers=1", str(source)]
-    text = subprocess.check_output(cmd, timeout=PROBE_TIMEOUT_S).decode("utf-8", "replace")
-    fields = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
-    return float(fields["duration"]), int(fields["channels"])
+    """`(seconds, channels)` of the widest audio stream of `source`, by ffprobe: the extraction maps no stream, so
+    ffmpeg may pick any audio stream (often the most-channelled); the sizing takes the widest and the longest."""
+    cmd = [ffprobe, "-v", "error", "-select_streams", "a", "-show_entries", "stream=channels,duration:format=duration"]
+    cmd += ["-of", "json", str(source)]
+    data = json.loads(subprocess.check_output(cmd, timeout=PROBE_TIMEOUT_S).decode("utf-8", "replace"))
+    streams = data.get("streams") or []
+    channels = max(int(stream["channels"]) for stream in streams)
+    return _stream_seconds(streams, data.get("format", {})), channels
 
 
 def ffmpeg_rf64_args(source, rate, ffprobe="ffprobe"):

@@ -66,9 +66,32 @@ def test_ffmpeg_rf64_args_auto_when_the_probe_fails(monkeypatch):
     assert wav_rf64.ffmpeg_rf64_args("in.mkv", 44100) == wav_rf64.RF64_AUTO_ARGS
 
 
-def test_probe_reads_duration_and_channels(monkeypatch):
-    monkeypatch.setattr(wav_rf64.subprocess, "check_output", lambda *_a, **_k: b"channels=6\nduration=12.5\n")
+def test_probe_reads_the_widest_and_longest_audio_stream(monkeypatch):
+    out = b'{"streams": [{"channels": 2, "duration": "10.0"}, {"channels": 6, "duration": "12.5"}], "format": {"duration": "13"}}'
+    seen = []
+    monkeypatch.setattr(wav_rf64.subprocess, "check_output", lambda cmd, **_k: seen.append(cmd) or out)
     assert wav_rf64._probe_seconds_channels("in.mkv", "ffprobe") == (12.5, 6)
+    assert "a:0" not in seen[0]
+
+
+def test_probe_falls_back_to_the_container_duration(monkeypatch):
+    out = b'{"streams": [{"channels": 2}, {"channels": 6, "duration": "N/A"}], "format": {"duration": "13.0"}}'
+    monkeypatch.setattr(wav_rf64.subprocess, "check_output", lambda *_a, **_k: out)
+    assert wav_rf64._probe_seconds_channels("in.mkv", "ffprobe") == (13.0, 6)
+
+
+def test_filter_step_probes_once_across_retries(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(filters, "ffmpeg_rf64_args", lambda *_a: calls.append(1) or ())
+
+    def retry(build_cmd, threads, **_kw):
+        for count in (threads, 2, 1):
+            build_cmd(count)
+
+    monkeypatch.setattr(filters, "attempt_cpu_run_with_retry", retry)
+    with pytest.raises(RuntimeError):
+        filters._run_ffmpeg_filter_step(tmp_path / "in.wav", tmp_path / "out.wav", "anull", "x", "x", "bad")
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize(("probe", "expected"), [(LONG, True), (SHORT, False)])

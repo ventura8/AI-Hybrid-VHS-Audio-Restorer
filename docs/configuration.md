@@ -1685,7 +1685,9 @@ ffprobe duration and channels, at least two, at the output rate, by the same
 rule and 2% slack as `sf_format`, or when the probe fails), since
 `-rf64 auto` writes a 28-byte JUNK chunk into a WAV of any size; under it
 the command and the bytes are today's, and cathar's inputs stay as they
-were. Every soundfile writer of a
+were. The sizing reads the widest audio stream (its channels, and the
+longest stream's duration, else the container's): the extraction maps no
+stream, so ffmpeg may pick any audio track. Every soundfile writer of a
 whole tape picks `RF64` past the limit (`wav_rf64.sf_format`; under it the
 bytes are today's). cathar 0.8.0 refuses RF64 input and wraps its own
 output's sizes past 4 GiB (a 3.6 h output read as 29.6 min by soundfile and
