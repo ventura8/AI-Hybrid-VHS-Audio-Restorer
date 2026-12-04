@@ -268,7 +268,8 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
-            "scripts/apply_patches.py",
+            "scripts",
+            "tests/tooling",
             "-s"
         )
     }
@@ -283,7 +284,8 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
-            "scripts/apply_patches.py",
+            "scripts",
+            "tests/tooling",
             "-s"
         )
     }
@@ -298,7 +300,8 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
-            "scripts/apply_patches.py"
+            "scripts",
+            "tests/tooling"
         )
     }
 
@@ -312,7 +315,8 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
-            "scripts/apply_patches.py"
+            "scripts",
+            "tests/tooling"
         )
     }
 
@@ -326,7 +330,8 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
-            "scripts/apply_patches.py",
+            "scripts",
+            "tests/tooling",
             "-j",
             "-O",
             "radon-cc-report.json"
@@ -344,7 +349,8 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
-            "scripts/apply_patches.py",
+            "scripts",
+            "tests/tooling",
             "-j",
             "-O",
             "radon-mi-report.json"
