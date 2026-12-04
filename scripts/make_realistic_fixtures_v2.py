@@ -749,14 +749,15 @@ def _tape_faults(degraded, rate, defects, noise, rng, work_dir):
     return degraded
 
 
-def _record(programme, rate, hum, rng):
-    """The recorder: hum from its supply, and its gain control riding the level.
+def _record(programme, rate, hum, rng, whine=True):
+    """The recorder: hum from its supply (with its line whine unless the class records its own),
+    and its gain control riding the level.
 
     Levelled back to the programme's 0.7 peak afterwards, since the gain control lifted a
     dense music-led fixture past full scale and the clipping detector read it as clipped.
     """
     clean, target = programme
-    recorded = realistic_hum.add_hum(clean, rate, rng) if hum else clean
+    recorded = realistic_hum.add_hum(clean, rate, rng, whine) if hum else clean
     gain = _gain_control(recorded, rate)
     gain = gain * (0.7 / max(float(np.max(np.abs(recorded * gain))), 1e-9))
     return (clean * gain).astype(np.float32), (target * gain).astype(np.float32), (recorded * gain).astype(np.float32)
@@ -796,7 +797,7 @@ def degrade_with(programme, rate, noise, margin_db, defects, rng, other=None, wo
     if "crowd" in defects:
         programme = _with_crowd(programme, rate, rng)
     programme = _camcorder_faults(_band_limit(programme, rate, defects), rate, defects, rng, other)
-    reference, target, recorded = _record(programme, rate, "hum" in defects, rng)
+    reference, target, recorded = _record(programme, rate, "hum" in defects, rng, "recordedwhine" not in defects)
     noisy = inject_tape_noise(recorded, noise, margin_db, rng=rng, wobble_db=floor_wobble_db(defects))
     if "clip" in defects:
         reference, target, noisy = _clipped_capture(reference, target, noisy)

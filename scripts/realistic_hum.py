@@ -2,17 +2,24 @@
 
 realistic-v2's hum was one level, 0.045 linear against Piper speech, exactly on 50 Hz. At
 the calibrated listener's level (each file's loud frames at 86.8 dB SPL) that put every
-fixture's line +24 to +49 dB over ISO 226, while the IA clips whose hum was read sit at
--15 to +37 dB with many lines under the threshold, and real tape hum is often 1-5% off the
-grid, mostly beside an on-grid line (HUM_AUDIBILITY.md, NOTCH_MEASURED.md, 2026-12-04).
+fixture's line +24 to +49 dB over ISO 226, while real tape hum is often 1-5% off the grid,
+mostly beside an on-grid line, and most IA hum clips hold no steady h1 or h2 line in their
+quiet stretches at all (HUM_AUDIBLE_VOTE.md, NOTCH_MEASURED.md, 2026-12-04).
 
 The `ia` model draws, per hum fixture:
 
-- the family, 50 or 60 Hz, at the IA hum clips' 27 : 16;
+- the video standard the tape's line whine carries, as the 68 IA hum clips read it (no
+  whine 34, PAL 15.625 kHz 22, NTSC 15.734 kHz 12), and records that whine on the tape
+  unless the fixture's class records one of its own;
+- the family given that standard, from the same clips' most audible h1/h2 line: PAL 9 : 0
+  for 50 Hz, NTSC 1 : 3, no whine 16 : 4 (each count plus one);
 - a speed-shifted series on 8 of 43 fixtures, its offset from the 18 shifted IA centres;
   15 of those 18 carried an on-grid line too, so a shifted fixture keeps one at that rate;
-- each line's margin over ISO 226 in the quiet stretches, from the 69 IA clips' readings
-  (one outlier at -232 dB left out), below-threshold lines included.
+- the h1 and h2 margins over ISO 226 in the quiet stretches as one IA clip read them
+  together, "no held line" (35 of the 68 for both) a real outcome: that harmonic is left out.
+
+Trial 1 (2026-12-04) put one margin, read at each clip's strongest 40-130 Hz line, on h1,
+and drew 60 Hz beside PAL whine; the mains votes ranked unlike IA's (FIXTURE_HUM_REALISM.md).
 
 Every one of those draws comes from a stream seeded off the shared generator's state
 without advancing it, and the shared generator gives the eight harmonic phases exactly as
@@ -22,7 +29,14 @@ fixture without hum keeps its bytes. `fixed` is the old model.
 
 import numpy as np
 
-from scripts.realistic_defects import HUM_DRIFT_FRACTION, HUM_DRIFT_RATE_HZ, HUM_HARMONICS, HUM_ROLLOFF, inject_mains_hum
+from scripts.realistic_defects import (
+    HUM_DRIFT_FRACTION,
+    HUM_DRIFT_RATE_HZ,
+    HUM_HARMONICS,
+    HUM_ROLLOFF,
+    inject_line_whistle,
+    inject_mains_hum,
+)
 
 HUM_MODELS = ("ia", "fixed")
 # The old model's level (make_realistic_fixtures_v2.HUM_LEVEL).
@@ -32,7 +46,10 @@ SALT = 0x48554D  # "HUM"
 LISTENER_LEVEL_DB = 86.8
 LOUD_FRAME = 1024
 LOUD_PERCENTILE = 70.0
-FAMILY_WEIGHTS = {50.0: 27, 60.0: 16}
+# The video standard of the 68 IA hum clips' line whine (HUM_AUDIBLE_VOTE.csv, `crt`; 0 = none).
+STANDARD_WEIGHTS = {0.0: 34, 15625.0: 22, 15734.0: 12}
+# 50 : 60 Hz given the standard: the family of each clip's most audible held h1/h2 line, plus one.
+FAMILY_GIVEN_STANDARD = {0.0: (17, 5), 15625.0: (10, 1), 15734.0: (2, 4)}
 SHIFTED_SHARE = 8 / 43
 ON_GRID_COMPANION_SHARE = 15 / 18
 # Signed offsets of the 18 shifted IA centres from their family, in percent (NOTCH_MEASURED.csv).
@@ -40,14 +57,18 @@ SHIFT_PERCENT = (
     -3.48, -3.02, -2.78, -2.10, -2.08, -1.88, -1.88, -1.80, -1.46,
     2.62, 3.22, 3.58, 3.70, 3.76, 3.82, 4.08, 4.28, 4.32,
 )  # fmt: skip
-# Quiet-stretch margins over ISO 226 at 86.8 dB SPL of the IA clips (HUM_AUDIBILITY.csv, marg_q).
-MARGIN_DB = (
-    -14.5, -14.5, -9.8, -8.3, -6.6, -6.3, -6.1, -5.7, -5.6, -3.8, -3.1, -2.9, -1.7, -1.4,
-    -1.1, -0.8, 0.9, 1.0, 1.7, 3.3, 4.7, 5.4, 6.0, 6.2, 6.5, 7.2, 7.6, 7.8, 8.0, 8.2, 8.2,
-    8.4, 8.5, 8.7, 9.0, 9.2, 9.6, 9.7, 11.1, 11.8, 12.3, 12.6, 14.4, 14.4, 14.6, 16.0, 16.0,
-    16.0, 17.1, 17.2, 17.8, 18.1, 18.5, 18.7, 18.9, 19.1, 19.9, 20.1, 21.0, 23.2, 23.3, 24.4,
-    25.2, 26.4, 29.7, 31.0, 32.2, 33.2, 36.8,
-)  # fmt: skip
+# (h1, h2) quiet-stretch margins over ISO 226 at 86.8 dB SPL, one pair per IA hum clip (agree,
+# wrong family, series hits, missed, IA-1000 hum: HUM_AUDIBLE_VOTE.csv, nominal, in the family
+# of its most audible line). None: no held line (a reading at or under -40 dB, where the
+# readings fall to the -150..-70 of a bin with no steady line).
+LINE_MARGINS_DB = (
+    (-28.4, 31.6), (-25.9, 3.2), (-25.4, None), (-14.9, None), (-14.9, None), (-10.0, None),
+    (-6.5, None), (-5.0, None), (-4.2, None), (-4.0, None), (-4.0, None), (-3.2, 11.6),
+    (-2.9, 19.4), (-2.6, None), (-2.3, 18.0), (-1.8, 9.3), (-1.2, None), (-1.0, None),
+    (0.8, None), (1.1, None), (2.9, None), (4.1, 18.5), (5.1, None), (6.8, None), (12.6, 11.4),
+    (13.5, None), (18.6, -27.0), (25.5, 42.2), (27.7, 38.3), (30.0, 43.2), (None, -4.0),
+    (None, 26.4), (None, 29.3),
+) + ((None, None),) * 35  # fmt: skip
 # ISO 226:2003 threshold in quiet, dB SPL.
 ISO226_HZ = (20.0, 25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0)
 ISO226_DB = (78.5, 68.7, 59.5, 51.1, 44.0, 37.5, 31.5, 26.5, 22.1, 17.9)
@@ -91,44 +112,105 @@ def hum_stream(rng):
     return np.random.default_rng([state & 0xFFFFFFFFFFFFFFFF, state >> 64, SALT])
 
 
-def draw_plan(stream):
-    """The lines one hum fixture carries: (family, f0, margin_db), the first the main series."""
-    families = list(FAMILY_WEIGHTS)
-    weights = np.array([FAMILY_WEIGHTS[f] for f in families], dtype=np.float64)
-    family = float(families[int(stream.choice(len(families), p=weights / weights.sum()))])
+def _weighted(stream, weights):
+    """One key of a {key: weight} table, drawn from the stream."""
+    keys = list(weights)
+    p = np.array([weights[key] for key in keys], dtype=np.float64)
+    return keys[int(stream.choice(len(keys), p=p / p.sum()))]
+
+
+def draw_standard(stream):
+    """The line whine's video standard: 0 (none), 15625 or 15734 Hz."""
+    return float(_weighted(stream, STANDARD_WEIGHTS))
+
+
+def draw_family(stream, standard):
+    """50 or 60 Hz, as the IA hum clips pair the family with the whine's standard."""
+    fifty, sixty = FAMILY_GIVEN_STANDARD[standard]
+    return float(_weighted(stream, {50.0: fifty, 60.0: sixty}))
+
+
+def _margins(stream):
+    return LINE_MARGINS_DB[int(stream.integers(len(LINE_MARGINS_DB)))]
+
+
+def draw_plan(stream, standard=0.0):
+    """The series one hum fixture carries: (family, f0, (h1, h2) margins), the first the main one."""
+    family = draw_family(stream, standard)
     if stream.random() >= SHIFTED_SHARE:
-        return [(family, family, float(stream.choice(MARGIN_DB)))]
+        return [(family, family, _margins(stream))]
     shifted = family * (1.0 + float(stream.choice(SHIFT_PERCENT)) / 100.0)
-    lines = [(family, shifted, float(stream.choice(MARGIN_DB)))]
+    lines = [(family, shifted, _margins(stream))]
     if stream.random() < ON_GRID_COMPANION_SHARE:
-        lines.append((family, family, float(stream.choice(MARGIN_DB))))
+        lines.append((family, family, _margins(stream)))
     return lines
 
 
-def _series(length, rate, base_hz, level, phases):
-    """inject_mains_hum's drifting harmonic series with given phases."""
+def harmonic_levels(mono, f0, margins):
+    """Peak amplitude of each of the eight harmonics: h1, h2 at their margins (0 where not held),
+    h3 up rolled off from the stronger of the two as the old series rolled off from h1."""
+    levels = np.zeros(HUM_HARMONICS, dtype=np.float64)
+    for index, margin in enumerate(margins):
+        if margin is not None:
+            levels[index] = level_for_margin(mono, f0 * (index + 1), margin)
+    anchor = max(levels[0], levels[1] * 2.0**HUM_ROLLOFF)
+    for harmonic in range(3, HUM_HARMONICS + 1):
+        levels[harmonic - 1] = anchor / harmonic**HUM_ROLLOFF
+    return levels
+
+
+def _series(length, rate, base_hz, levels, phases):
+    """inject_mains_hum's drifting harmonic series with given per-harmonic levels and phases."""
     time = np.arange(length, dtype=np.float64) / rate
     drift = 1.0 + HUM_DRIFT_FRACTION * np.sin(2.0 * np.pi * HUM_DRIFT_RATE_HZ * time)
     phase = 2.0 * np.pi * np.cumsum(base_hz * drift) / rate
     hum = np.zeros(length, dtype=np.float64)
     for harmonic in range(1, HUM_HARMONICS + 1):
-        hum += level / (harmonic**HUM_ROLLOFF) * np.sin(harmonic * phase + phases[harmonic - 1])
+        hum += levels[harmonic - 1] * np.sin(harmonic * phase + phases[harmonic - 1])
     return hum
 
 
-def add_hum(mono, rate, rng):
-    """The recorder's hum on a programme, by the chosen model; consumes eight phases from rng."""
+def _line_record(family, f0, margins, levels, standard):
+    return {
+        "family": family,
+        "f0": round(f0, 3),
+        "margin_db": margins[0],
+        "margin_h2_db": margins[1],
+        "level": float(levels[0]),
+        "level_h2": float(levels[1]),
+        "standard": standard,
+    }
+
+
+def _fixed(mono, rate, rng):
+    _STATE["last_plan"] = [{"family": 50.0, "f0": 50.0, "margin_db": None, "level": FIXED_LEVEL}]
+    return inject_mains_hum(mono, rate, level=FIXED_LEVEL, rng=rng)
+
+
+def add_hum(mono, rate, rng, whine=True):
+    """The recorder's hum on a programme, by the chosen model; consumes eight phases from rng.
+
+    whine: record the line whine of the drawn standard (False where the fixture's class
+    records its own; the family is then drawn as on a tape with none)."""
     if _STATE["model"] == "fixed":
-        _STATE["last_plan"] = [{"family": 50.0, "f0": 50.0, "margin_db": None, "level": FIXED_LEVEL}]
-        return inject_mains_hum(mono, rate, level=FIXED_LEVEL, rng=rng)
+        return _fixed(mono, rate, rng)
     stream = hum_stream(rng)
     phases = [rng.uniform(0.0, 2.0 * np.pi) for _ in range(HUM_HARMONICS)]
+    standard = draw_standard(stream) if whine else 0.0
+    hum, _STATE["last_plan"] = _hum(mono, rate, stream, phases, standard)
+    out = (mono + hum).astype(np.float32)
+    if standard:
+        out = inject_line_whistle(out, rate, stream, line_rate_hz=standard)
+    return out
+
+
+def _hum(mono, rate, stream, phases, standard):
+    """Every series of the drawn plan, summed, and the plan's records; the main series takes `phases`."""
     hum = np.zeros(len(mono), dtype=np.float64)
     plan = []
-    for index, (family, f0, margin) in enumerate(draw_plan(stream)):
-        level = level_for_margin(mono, f0, margin)
+    for index, (family, f0, margins) in enumerate(draw_plan(stream, standard)):
+        levels = harmonic_levels(mono, f0, margins)
         own = phases if index == 0 else list(stream.uniform(0.0, 2.0 * np.pi, HUM_HARMONICS))
-        hum += _series(len(mono), rate, f0, level, own)
-        plan.append({"family": family, "f0": round(f0, 3), "margin_db": margin, "level": level})
-    _STATE["last_plan"] = plan
-    return (mono + hum).astype(np.float32)
+        hum += _series(len(mono), rate, f0, levels, own)
+        plan.append(_line_record(family, f0, margins, levels, standard))
+    return hum, plan

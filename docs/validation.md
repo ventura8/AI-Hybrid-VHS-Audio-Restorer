@@ -196,19 +196,23 @@ set's hum was 0.045 linear on exactly 50 Hz, set so the low band lands at the
 corpus figure against Piper speech. At the calibrated listener's level (loud
 frames at 86.8 dB SPL) that put every line +24 to +49 dB over ISO 226, where
 the IA clips read -15 to +37 dB, many under the threshold, and real tape hum
-is often 1-5 % off the grid. The default `ia` model draws each hum fixture's
-family (50 or 60 Hz, 27 : 16 as on the IA hum clips), a speed-shifted series
-on 8 in 43 (offsets from the 18 shifted IA centres, with an on-grid companion
-line on 15 in 18 of them) and each line's quiet-stretch margin over ISO 226
-from the IA clips' readings; the manifest lists them (`hum_lines`). Its draws
-come from a stream seeded off the shared generator's state without advancing
-it, so every hum-free fixture keeps its samples (1,065 of 1,065 files against
-`fixed`, byte for byte but for libsndfile's PEAK timestamp). `fixed` is the
-old hum. On the trial set the head, family, series and `audible` mains votes
-do not yet rank as on real IA hum: the margins were read at each clip's
-strongest 40-130 Hz line rather than at h1 / h2, and a PAL whine can sit
-beside 60 Hz hum (`FIXTURE_HUM_REALISM.md`, v1.5.1 confirmation folder). Do
-not regenerate `artifacts/realistic-v2` with it until that is settled.
+is often 1-5 % off the grid. The default `ia` model draws, per hum fixture,
+the video standard of the tape's line whine as the 68 IA hum clips read it
+(none 34, PAL 22, NTSC 12) and records that whine unless the class records
+its own; the family given that standard, from the same clips' most audible
+h1 / h2 line (PAL 9 : 0 for 50 Hz, NTSC 1 : 3, none 16 : 4, each plus one); a
+speed-shifted series on 8 in 43 (offsets from the 18 shifted IA centres, with
+an on-grid companion on 15 in 18 of them); and the h1 and h2 quiet-stretch
+margins over ISO 226 as one IA clip read them together
+(`HUM_AUDIBLE_VOTE.csv`), "no held line" left out of the series (35 of 68
+clips hold neither). The manifest lists them (`hum_lines`). Its draws come
+from a stream seeded off the shared generator's state without advancing it,
+so every hum-free fixture keeps its samples and its bytes but for
+libsndfile's PEAK timestamp. `fixed` is the old hum. Trial 1 drew one margin
+read at each clip's strongest 40-130 Hz line and put 60 Hz beside PAL whine
+(`FIXTURE_HUM_REALISM.md`); trial 2 and the IA reference's selection bias
+are in `FIXTURE_HUM_REALISM_2.md` (v1.5.1 confirmation folder). Do not
+regenerate `artifacts/realistic-v2` with it until the ear's screen says so.
 
 `--digital-mute` adds one opt-in class, `digitalmute_m15`: the speech-led
 base with tape noise only, and one or two gaps of 0.75-3 s cut hard into the
