@@ -124,3 +124,10 @@ def test_a_series_under_the_frame_prominence_adds_nothing():
     """Every averaged gate passes, the per-frame median does not: no notch is added."""
     with patch("modules.mains_vote.quiet_frame_prominence_db", return_value=1.0), patch(LOG):
         assert mains_vote.series_added_notch((_hum(50.0) + _noise()).astype(np.float32), RATE) == 0.0
+
+
+def test_the_frame_gate_sits_in_the_robust_band():
+    """4.5 dB: a line at 4.6 (IA 018 reads 4.33-5.25 under same-percept transforms) is notched, not refused."""
+    assert mains_vote.SERIES_MIN_FRAME_PROMINENCE_DB == 4.5
+    with patch("modules.mains_vote.quiet_frame_prominence_db", return_value=4.6), patch(LOG):
+        assert mains_vote.series_added_notch((_hum(50.0) + _noise()).astype(np.float32), RATE) == 50.0

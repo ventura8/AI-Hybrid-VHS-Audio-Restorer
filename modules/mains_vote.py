@@ -74,9 +74,11 @@ FAMILIES_HZ = (50.0, 60.0)
 SERIES_MIN_LEVEL_DBFS = -90.0
 # 'series': the notched line's median per-frame prominence (dB) over the quietest 30% of frames. The
 # 10 real IA hits read 5.05-25.07 (018 the lowest), realistic-v2's hum-free music the series used to
-# notch a median 0.87 (13 of 105 at 5 or more, family's own count), its hum fixtures all over it
-# (v151_v2_confirm/MAINS_SERIES.md, "Per-frame gate").
-SERIES_MIN_FRAME_PROMINENCE_DB = 5.0
+# notch a median 0.87, its hum fixtures all over it (v151_v2_confirm/MAINS_SERIES.md, "Per-frame
+# gate"). 4.5, not 5: under nine same-percept transforms and MP3/AAC 018 reads 4.33-5.25 and fails 5
+# under a fresh floor; 4.0-4.5 keeps all 10 IA hits with the fewest flips and passes the same 13 music
+# fixtures as 5 (MAINS_SERIES_ROBUST.md, threshold sweep).
+SERIES_MIN_FRAME_PROMINENCE_DB = 4.5
 # The whole tape's readings while two-pass renders its groups ({} outside `tape_family`).
 _TAPE_EXCESS = {}
 
