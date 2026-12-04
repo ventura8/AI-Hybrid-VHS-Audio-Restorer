@@ -1593,7 +1593,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_defect_map` | PENDING |
 | `two_pass_defect_repair` | tripped (1 strict, 0 material): off |
 | `two_pass_repair_before_print` | PENDING |
-| `two_pass_buzz_repair` | PENDING |
+| `two_pass_buzz_repair` | incomplete (009's render failed): off |
 | `two_pass_buzz_template` | PENDING |
 | `two_pass_hum_subtract` | PENDING |
 | `two_pass_wow_correct` | not screened (no Tata scene): off |
@@ -1692,7 +1692,20 @@ hiss read worse on no clip; the local strict scoring read 18 clips, 1
 tripped, 13 with a reading left unread, and `scripts/confirm_trips.py`
 found 0 material trips on 0 of 18. Re-reading a refused group on the whole
 tape let one group through whose pauses lose their hiss while the programme
-keeps it, so per the ear it stays off. The control curves are
+keeps it, so per the ear it stays off.
+
+The buzz repair (set 02, 2026-12-04, renders 13:50-17:19, candidate
+`e043dfc9bc44`) has no verdict: 17 of 18 clips scored, and the one tape
+whose defect map holds buzz spans, 009 (vhs_bingo), failed. On the other
+17 the repair found no buzz span and changed nothing; their one strict trip
+is the 002 G3 baseline artifact (`dsp.hiss_island_kurt` 0 to 0.42, as in
+set 01), the hiss read worse on none and `scripts/confirm_trips.py` found 0
+material trips. 009 failed because `defect_span_apply.patch` opens a copy
+of the ffmpeg-written WAV in libsndfile's read/write mode, which refuses a
+header holding string data; the error is not a stage failure, so the file
+failed instead of skipping the stage. The hum subtraction goes through the
+same writer. Until the writer is fixed and 009 is rerun, the buzz repair
+stays off. The control curves are
 deferred: `two_pass_control_table` ships with
 every offset 0 and `scripts/tune_control_curves.py` has not filled it, so
 turning the curves on changes no sample. `two_pass_model_switch` is the
