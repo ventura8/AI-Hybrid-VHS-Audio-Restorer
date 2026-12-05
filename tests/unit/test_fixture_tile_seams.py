@@ -40,7 +40,8 @@ def test_crossfade_covers_the_length_and_keeps_the_body(window):
     assert tiled.dtype == window.dtype
     np.testing.assert_array_equal(tiled[: TARGET_RATE - overlap], window[:-overlap])
     step = TARGET_RATE - overlap
-    np.testing.assert_array_equal(tiled[step + overlap : 2 * step], window[overlap:-overlap])
+    middle = slice(step + overlap, 2 * step)
+    np.testing.assert_array_equal(tiled[middle], window[overlap:-overlap])
 
 
 def test_crossfade_keeps_the_level(window):
@@ -49,7 +50,7 @@ def test_crossfade_keeps_the_level(window):
     tiled = tile_noise(window, 6 * TARGET_RATE)
     overlap = int(0.05 * TARGET_RATE)
     step = TARGET_RATE - overlap
-    seams = np.concatenate([tiled[k * step : k * step + overlap] for k in range(1, 5)])
+    seams = np.concatenate([tiled[slice(k * step, k * step + overlap)] for k in range(1, 5)])
     assert abs(10 * np.log10(np.mean(seams**2) / np.mean(window**2))) < 0.5
 
 
