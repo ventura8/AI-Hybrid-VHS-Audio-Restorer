@@ -54,6 +54,20 @@ def _programme(seconds, seed):
     return clean
 
 
+def _dot_ignores_alignment():
+    """Whether NumPy's dot gives the same bits on a view at any offset as on a fresh copy; Accelerate (macOS arm64)
+    does not, so the in-place Burg, whose errors are views into one buffer, can differ from the allocating form."""
+    rng = np.random.default_rng(5)
+    buffer = rng.standard_normal(4100)
+    for offset in range(1, 8):
+        view = buffer[slice(offset, offset + 4000)]
+        fresh = view.copy()
+        if float(view @ view) != float(fresh @ fresh):
+            return False
+    return True
+
+
+@pytest.mark.skipif(not _dot_ignores_alignment(), reason="this BLAS's dot depends on the operands' memory alignment")
 @pytest.mark.parametrize("seed", [0, 1, 2])
 def test_burg_in_place_is_bit_identical(seed):
     """Every coefficient of the in-place Burg is the allocating form's, to the bit, at the repair's order and context."""
