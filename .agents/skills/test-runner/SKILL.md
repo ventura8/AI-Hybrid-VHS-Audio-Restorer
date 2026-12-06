@@ -127,6 +127,11 @@ poetry run python tests/tooling/quality_gate.py
   media-drive check (a Windows path on Linux has none, and `Path("")`
   exists), and use `pytest.importorskip` for `ml` packages such as
   librosa.
+- **`pytest ... | tail` hides a failure**: the pipeline's exit code is
+  `tail`'s, so a red run reads 0, and the summary line can be cut off.
+  Write the output to a file, keep `$?` right after pytest, and read the
+  `passed`/`failed` line before calling a run green (two such runs passed a
+  test that CI failed, PR #28, 2026-12-06).
 
 ## Mocking Conventions and Invariants
 
