@@ -1,0 +1,110 @@
+"""The audio-separator model kept loaded between renders of one file (`separator_cache_enable`).
+
+Two-pass renders the same neural model for each group, the other engine's render and the incumbent; building the
+separator and loading its weights cost a few seconds each time. With the switch on, a loaded separator is kept in this
+process, keyed by its model file and every constructor and batch parameter fixed at load
+(`processing._separator_params`), and pointed at each call's output folder and normalization threshold (both read at
+separation time, so a whole-file and a chunked call share one loaded model). The cache holds at most `MAX_ENTRIES`
+separators and is emptied at the end of every file (`release`), in a batch child too, since each child restores one.
+A separator whose separation raised is dropped (`separate`), so a retry loads afresh rather than beside a broken one.
+
+A warm model renders sample for sample what a cold one does (2026-12-02, docs/configuration.md, "Model cache").
+"""
+
+import os
+import threading
+
+from . import config as cfg
+from .utils import log_msg
+
+MAX_ENTRIES = 2
+# Read at separation time, so set per call rather than keyed.
+PER_CALL_PARAMS = ("output_dir", "normalization_threshold")
+
+_LOCK = threading.Lock()
+_ENTRIES = {}
+
+
+def enabled():
+    """Whether loaded separators are kept between renders."""
+    return bool(getattr(cfg, "SEPARATOR_CACHE_ENABLE", False))
+
+
+def cache_key(model_name, params):
+    """The key of a separator loaded with `model_name` from `params` (its constructor arguments, the per-call ones
+    left out)."""
+    return (str(model_name),) + tuple(sorted((name, repr(value)) for name, value in params.items() if name not in PER_CALL_PARAMS))
+
+
+def retarget(separator, output_dir, threshold=None):
+    """Points a loaded separator, and the model instance it built at load time, at `output_dir` and `threshold`."""
+    folder = str(output_dir)
+    os.makedirs(folder, exist_ok=True)
+    targets = [separator, getattr(separator, "model_instance", None)]
+    for target in filter(None, targets):
+        target.output_dir = folder
+        if threshold is not None:
+            target.normalization_threshold = threshold
+    return separator
+
+
+def get(key, call, build_and_load):
+    """The separator for `key` aimed at `call` (`(output_dir, threshold)`): the cached one, or `build_and_load()`'s,
+    cached when enabled."""
+    if not enabled():
+        return build_and_load()
+    with _LOCK:
+        separator = _ENTRIES.pop(key, None)
+        if separator is not None:
+            _ENTRIES[key] = separator
+            log_msg(f"    [AI] Reusing the loaded model: {key[0]}")
+            return retarget(separator, *call)
+    separator = build_and_load()
+    with _LOCK:
+        _ENTRIES[key] = separator
+        while len(_ENTRIES) > MAX_ENTRIES:
+            _ENTRIES.pop(next(iter(_ENTRIES)))
+    return separator
+
+
+def separate(separator, path):
+    """`separator.separate(path)`; when it raises, the separator leaves the cache and the GPU's cache is emptied."""
+    try:
+        return separator.separate(path)
+    except BaseException:
+        discard(separator)
+        raise
+
+
+def discard(separator):
+    """Drops `separator` from the cache (if held) and returns the GPU memory it may hold."""
+    with _LOCK:
+        for key in [key for key, held in _ENTRIES.items() if held is separator]:
+            del _ENTRIES[key]
+    _free_device_memory()
+
+
+def size():
+    """The number of separators held."""
+    return len(_ENTRIES)
+
+
+def release():
+    """Drops every held separator and returns the GPU memory they held; a no-op when nothing is held."""
+    with _LOCK:
+        if not _ENTRIES:
+            return
+        _ENTRIES.clear()
+    _free_device_memory()
+
+
+def _free_device_memory():
+    import gc
+
+    gc.collect()
+    try:
+        import torch
+    except ImportError:
+        return
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()

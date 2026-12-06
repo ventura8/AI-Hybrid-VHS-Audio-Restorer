@@ -16,7 +16,7 @@ def test_an_option_shaped_or_missing_path_is_refused():
         cli_paths.confined_path("no_such_dir_here", "--x", must_exist=True)
 
 
-def test_a_path_outside_every_root_is_refused_until_its_root_is_listed(tmp_path, monkeypatch):
+def test_a_path_outside_every_root_is_refused_until_its_root_is_listed(monkeypatch):
     outside = cli_paths.REPO_ROOT.anchor + "definitely_not_allowed_root_xyz"
     monkeypatch.delenv(cli_paths.DATA_ROOTS_ENV, raising=False)
     with pytest.raises(SystemExit, match="must lie inside"):

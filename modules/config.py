@@ -5,6 +5,9 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from . import batch_jobs as _batch_jobs
+from . import model_switch as _model_switch
+from . import two_pass_presets as _two_pass_presets
+from . import two_pass_search as _two_pass_search
 
 try:
     import yaml
@@ -30,6 +33,7 @@ VALID_PROCESS_MODES = {
 }
 DEFAULT_PROCESS_MODE = "auto"
 CONFIG_FILE_NAME = "config.yaml"
+CONFIG_ENV = "AI_RESTORE_CONFIG"
 DEFAULT_EXTENSIONS = [".mp4", ".mkv", ".avi", ".mov", ".mpg", ".mpeg", ".ts", ".m2ts"]
 
 # Single source of truth for mode-specific output naming. Both the processing
@@ -60,11 +64,16 @@ CLEANED_OUTPUT_SUFFIXES = tuple(dict.fromkeys(OUTPUT_SUFFIX_BY_MODE.values())) +
 
 
 def _config_paths():
-    """Returns launch-directory and bundled configuration paths in priority order."""
+    """Returns the named, launch-directory and bundled configuration paths in priority order.
+
+    `CONFIG_ENV` names a file read before the launch directory's: a two-pass preset child reads its overlay so,
+    with the parent's working directory, so relative paths in the settings resolve as the parent's do.
+    """
     launch_config = Path.cwd() / CONFIG_FILE_NAME
     bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
     bundled_config = bundle_root / CONFIG_FILE_NAME
-    return (launch_config, bundled_config)
+    named = os.environ.get(CONFIG_ENV, "").strip()
+    return ((Path(named),) if named else ()) + (launch_config, bundled_config)
 
 
 def _normalize_process_mode(raw_value):
@@ -237,6 +246,8 @@ _NUMERIC_CONFIG_FIELDS = (
     ("cathar_declick_threshold", float, 8.0, 0.0),
     ("cathar_decrackle_sensitivity", int, 6, 0),
     ("cathar_declip_threshold", float, 0.95, 0.0, 1.0),
+    # The target length of a declip chunk (cathar_declip_chunked); each cut moves to the nearest safe one.
+    ("cathar_declip_chunk_minutes", float, 5.0, 0.1),
     ("cathar_azimuth_max_ms", float, 5.0, 0.0),
     ("cathar_repair_strength", int, 2, 0),
     ("cathar_inpaint_max_gap_ms", int, 50, 0),
@@ -502,6 +513,17 @@ _NUMERIC_CONFIG_FIELDS = (
     ("two_pass_pad_s", float, 10.0, 1.0, 60.0),
     ("two_pass_crossfade_s", float, 1.0, 0.02, 10.0),
     ("two_pass_ear_pick_min_s", float, 45.0, 15.0),
+    # The shortest judged span a group renders its presets for: the ear reads nothing under its 15 s window.
+    ("two_pass_preset_min_s", float, 15.0, 0.0),
+    # The gain-domain blend's raised-cosine ramp at each switched region's edge (modules/region_blend.py).
+    ("two_pass_blend_ramp_s", float, 0.5, 0.2, 1.0),
+    # The bounded tracked print's cap and the SPP raise's top frequency (`tracked_print_bounded`).
+    ("tracked_print_max_raise_db", float, 3.0, 0.0, 12.0),
+    ("tracked_print_spp_max_hz", float, 8000.0, 0.0, 24000.0),
+    # DeepFilterNet3's attenuation limit (modules/dfn_denoise.py), read only when neural_model_switch names it:
+    # the noisy spectrum mixed back at 10^(-limit/20), so no frame ends more than the limit under its input and
+    # the model never outputs silence. Bounded away from 0 (no limit) and 100 (libDF's "off"); 24 until the ear picks.
+    ("dfn_atten_lim_db", float, 24.0, 1.0, 60.0),
 )
 _BOOL_CONFIG_FIELDS = (
     ("afftdn_tn", True),
@@ -613,6 +635,19 @@ _BOOL_CONFIG_FIELDS = (
     # tape moved by a decibel, the broadband trade to the hundredth. The notch has already
     # taken those two lines, and cancelling what it leaves neither helps nor harms.
     ("apl_hum_skip_notched", False),
+    # The canceller waives its "no line at the fundamental" refusal (and, with the key
+    # above, skips h1-h2) when the scanner notched mains upstream. Off, any notch waives
+    # it; on, only a notch within 1 Hz of the detected fundamental. On clip 012 G4 a
+    # 50 Hz notch let programme partials on a 60.30 Hz series (h3 +14.2 dB, h1 +1.1)
+    # be cancelled on a tape with real 50 Hz hum. Off until the AI ear confirms it.
+    ("hum_cancel_family_guard", False),
+    # The canceller decides on the recording's own evidence (modules/hum_evidence.py) where
+    # it would refuse "no line at the fundamental", "the lines do not agree" or "no harmonic
+    # stands out": the fundamental searched within 6.5% of the family (the deck's speed) and
+    # agreed over four stretches, kept when two or more of h1-h8 sit on it and its lowest
+    # line holds (4.5 dB frame by frame in the quiet frames, on the series in most stretches). Off keeps the bytes; measured
+    # offline in v151_v2_confirm/HUM_CANCEL_OWN_EVIDENCE.md. Off until the AI ear confirms it.
+    ("apl_hum_own_evidence", False),
     # The mode's own noise suppressor in the subtraction slot: per-bin MMSE log-spectral
     # gain with a tracked noise level, in place of cathar's global factor. Off, on real-tape
     # evidence, the same way DeepFilterNet is: on the calibrated fixtures it lands at 5.9-6.2
@@ -703,6 +738,9 @@ _BOOL_CONFIG_FIELDS = (
     ("cathar_enable_decrackle", True),
     ("cathar_enable_inpaint", True),
     ("cathar_enable_declip", True),
+    # cathar's declip cut in time chunks run in parallel (modules/cathar_declip_split.py): cuts on SPADE's
+    # 256-sample grid, 1 s clear of clipping, give the whole-file declip's samples back (docs/configuration.md).
+    ("cathar_declip_chunked", False),
     ("cathar_enable_dehum", True),
     ("cathar_dehum_adaptive", True),
     ("cathar_enable_repair", True),
@@ -810,6 +848,18 @@ _BOOL_CONFIG_FIELDS = (
     # tapes (session2_lite_vs_shipped), IA 6 of 235 clips past a v4 guard, realistic-v2 LSD -0.01 dB. A file whose
     # print the suppressor refuses keeps cathar's output and the release fill; its expander still moves.
     ("cathar_reference_suppress", True),
+    # The reference suppressor's gain upgrades (modules/suppressor_gain.py), each off so every output keeps its bytes
+    # until the AI ear confirms it: the a priori SNR smoothed over time in the cepstrum (Breithaupt 2008, against
+    # musical noise), the OM-LSA gain weighted by the speech-presence probability (Cohen 2001), and a gain floor per
+    # band at the hiss's masked threshold under the programme (ear v4's masking model), so no hiss is cut that could
+    # not be heard. They reach both engines' reference suppressor (apl_reference_suppress, cathar_reference_suppress).
+    ("suppress_cepstral_smoothing", False),
+    ("suppress_omlsa_gain", False),
+    ("suppress_masking_floor", False),
+    # The soft-aware upgrade (2026-12-04, off): under the cepstral or OM-LSA upgrade, a cell where the reference and its
+    # 3 x 3 neighbourhood stand 6 dB over the print (the ear's soft_cells test) keeps max(upgraded, shipped) gain, the
+    # mask smoothed 3 x 3, so the soft programme the strict move guard reads keeps the shipped level.
+    ("reference_suppress_soft_guard", False),
     ("cathar_enable_dereverb", False),
     ("cathar_dereverb_wpe", True),
     # Two-pass restoration (v1.5.0, the user 2026-12-01: "default ... 2 pass"): pass 1 maps the whole tape's VHS noise
@@ -833,6 +883,70 @@ _BOOL_CONFIG_FIELDS = (
     # burst runs decrackle inside its range, a dropout inpaints inside its range. Off until the AI ear confirms it, so
     # every output keeps its bytes.
     ("two_pass_repair_events", False),
+    # Repair at each defect-map event (modules/event_repair.py): APL's gated repair stages run only on the events of
+    # the defect map, each sized from its severity, and leave every other sample as it came. Off (every output keeping
+    # its bytes) until the AI ear confirms it.
+    ("two_pass_defect_repair", False),
+    # The event repair leaves a click alone whose meta reads it inaudible (`audible` false, ear v4's masking read of
+    # modules/defect_audibility.py): a programme's own transient can pass the AR detector. A click without the flag is
+    # repaired. Off (every click repaired, every output keeping its bytes) until the AI ear confirms it.
+    ("two_pass_repair_audible_only", False),
+    # The noise prints (APL's subtraction probe, the reference suppressor's quantile print and the hiss gate's reading)
+    # learned from the event-repaired audio, so clicks and crackle stay out of them. Off until the AI ear confirms it.
+    ("two_pass_repair_before_print", False),
+    # Pass 1's defect map (strategy["defect_map"]) handed to APL ahead of the surgical notch: the head-switch buzz's
+    # field-locked glitches interpolated (modules/headswitch_buzz.py), optionally after a quiet-field template is
+    # subtracted, and the tracked mains harmonics fitted and subtracted (modules/hum_subtract.py), each only inside its
+    # events' spans. Off until the AI ear confirms them, so every output keeps its bytes.
+    ("two_pass_buzz_repair", False),
+    ("two_pass_buzz_template", False),
+    ("two_pass_hum_subtract", False),
+    # The incumbent gate on a cluster's groups together (modules/two_pass_cluster.py); off until the ear confirms it.
+    ("two_pass_cluster_gate", False),
+    # Judge a group on its own pieces with the padding trimmed; off until the ear confirms it.
+    ("two_pass_judge_own_span", False),
+    ("two_pass_gate_whole_file_check", False),
+    # The whole-file check read on the running result (every group accepted so far), best distance first.
+    ("two_pass_gate_whole_file_cumulative", False),
+    # Render the tape's own engine on a group as a gate candidate; off lets the incumbent span stand for it.
+    ("two_pass_engine_candidate", True),
+    # The per-group strength search (modules/two_pass_search.py): each group's knobs of `two_pass_search_knobs`
+    # stepped from the shipped values while the ear's gate prefers the step. Off (every output keeps its bytes)
+    # until the AI ear confirms it.
+    ("two_pass_search", False),
+    # Wow and flutter corrected per scene against the tape's recorded line whine (modules/wow_correct.py), only where
+    # the whine moves with the programme; a steady whine is the capture chain's and is refused. Off (every output keeps
+    # its bytes) until the AI ear confirms it.
+    ("two_pass_wow_correct", False),
+    # Switch a group's engine or model in pass 2 (modules/two_pass_switch.py): each other choice (the engine, APL's
+    # neural model, cathar's music profile) rendered on the group plus at least 8 s either side with the whole tape's
+    # prints and input gain, gated against the incumbent and blended in the gain domain. Off until the ear confirms it.
+    ("two_pass_model_switch", False),
+    # Per-region choice between whole-tape renders (`two_pass_region_candidates`), through the same gate and blend.
+    # Off until the ear confirms it.
+    ("two_pass_region_select", False),
+    # The reference suppressor's print follows the tape inside a two-pass render (modules/reference_suppress.py):
+    # its level scaled per frame by pass 1's hiss floor, raised per bin at change points by the SPP tracker
+    # (modules/spp_noise_tracker.py), never under the whole-file print. Off until the AI ear confirms it.
+    ("two_pass_tracked_print", False),
+    # The tracked print bounded (variant V2 of the suppressor-dulling study): the print's raise capped at
+    # `tracked_print_max_raise_db` and the SPP raise held to bins under `tracked_print_spp_max_hz`, where the
+    # unbounded 12 dB raise overestimated SOTI's top-band noise (-6 to -9 dB at 9-12 kHz). Off: the 12 dB raise.
+    ("tracked_print_bounded", False),
+    # The suppressor's noise bias and gain floor and the pause fill's depth per frame from the bounded table of
+    # modules/control_curves.py (shipped offsets 0: the constants). Off until the AI ear confirms a learned table.
+    ("two_pass_control_curves", False),
+    # Two-pass v2's defect map (modules/defect_map.py): pass 1 lists every click, crackle, clipped run, dropout, buzz,
+    # hum, whistle and wow span with its severity into the work folder's defect_map.json. Nothing reads it yet, so it
+    # stays off and every output keeps its bytes.
+    ("two_pass_defect_map", False),
+    # cathar's declick, decrackle, inpaint, declip and dehum on the defect map's click, crackle, dropout, clip and hum
+    # events ahead of APL's chain (modules/cathar_repair_apl.py), APL's own repair skipped there. Off (every output
+    # keeping its bytes) until the AI ear confirms it.
+    ("two_pass_cathar_repair_for_apl", False),
+    # The same repair in `auto` alone, on a group whose engine is APL (modules/two_pass_cathar_auto.py); explicit
+    # auto_pure_linear keeps its bytes. Off until the AI ear confirms it.
+    ("auto_cathar_repair_for_apl", False),
 )
 
 
@@ -950,7 +1064,11 @@ VALID_CRT_DETECT_MODES = {"head", "welch"}
 # computation at the same 6 dB, so on the IA sets it agrees with R0 by construction (122 of those 123 dropped, every
 # right-family notch kept) and that does not test it; against realistic-v2's labels it clears 17 of the 29 false
 # fires and drops 5 of the 71 right-family hum notches. Not judged by ear yet.
-VALID_SCANNER_MAINS_VOTES = {"head", "confirmed"}
+# 'series' (opt-in) may add a notch the head missed (mains_vote.series_notch; MAINS_SERIES.md).
+# 'audible' (opt-in) notches a 50 / 60 Hz family's h1 or h2 only where its line, in the quietest 30% of 2 s stretches
+# at ear v4's critical level, clears ISO 226 at its own frequency (mains_audible.audible_notch; HUM_AUDIBLE_VOTE.md).
+VALID_SCANNER_MAINS_VOTES = {"head", "confirmed", "family", "series", "audible"}
+VALID_MAINS_NOTCH_CENTERS = {"nominal", "measured"}
 
 
 def _reject_config_value(param_name, raw_value, default):
@@ -996,6 +1114,10 @@ def _normalize_crt_detect_mode(raw_value):
 
 def _normalize_scanner_mains_vote(raw_value):
     return _normalize_choice(raw_value, VALID_SCANNER_MAINS_VOTES, "scanner_mains_vote", "head")
+
+
+def _normalize_mains_notch_center(raw_value):
+    return _normalize_choice(raw_value, VALID_MAINS_NOTCH_CENTERS, "mains_notch_center", "nominal")
 
 
 def _normalize_cathar_declip_mode(raw_value):
@@ -1139,7 +1261,14 @@ def _apply_user_config(defaults, user_config):
     """Merges parsed configuration over the defaults, sanitising every value."""
     if not isinstance(user_config, Mapping):
         return False
+    known = set(defaults)
     defaults.update(user_config)
+    _two_pass_presets.normalize(defaults, known)
+    _two_pass_search.normalize(defaults, known)
+    defaults["two_pass_region_candidates"] = _two_pass_presets.normalize_region_candidates(
+        defaults.get("two_pass_region_candidates"), defaults["two_pass_presets"]
+    )
+    _model_switch.normalize(defaults)
     extensions = defaults.get("extensions")
     if isinstance(extensions, (str, bytes)) or not isinstance(extensions, (list, tuple, set)):
         print(f"[Warning] Invalid extensions={extensions!r}; falling back to default extensions.")
@@ -1166,6 +1295,7 @@ def _apply_user_config(defaults, user_config):
     defaults["azimuth_estimate_method"] = _normalize_azimuth_estimate_method(defaults.get("azimuth_estimate_method"))
     defaults["crt_detect_mode"] = _normalize_crt_detect_mode(defaults.get("crt_detect_mode"))
     defaults["scanner_mains_vote"] = _normalize_scanner_mains_vote(defaults.get("scanner_mains_vote"))
+    defaults["mains_notch_center"] = _normalize_mains_notch_center(defaults.get("mains_notch_center"))
     defaults["vocal_mix_volume"] = _normalize_mix_volume(defaults.get("vocal_mix_volume"), "vocal_mix_volume")
     defaults["background_mix_volume"] = _normalize_mix_volume(defaults.get("background_mix_volume"), "background_mix_volume")
     _normalize_typed_config_fields(defaults)
@@ -1242,8 +1372,37 @@ def load_config():
         "crt_detect_mode": "head",
         # The scan's mains vote: the first 32768 samples' single-bin vote ('head', every release's, so every
         # output keeps its bytes) or that vote confirmed by the whole analysed signal's harmonic excess
-        # ('confirmed', VALID_SCANNER_MAINS_VOTES); not yet judged by ear.
+        # ('confirmed', 'family' or 'series', VALID_SCANNER_MAINS_VOTES), or replaced by the line's audibility at the
+        # listener's level ('audible'); not yet judged by ear.
         "scanner_mains_vote": "head",
+        # Where every ffmpeg mains notch sits once a vote placed one: the nominal family k * 50 / 60 Hz ('nominal',
+        # every release's, so every output keeps its bytes) or the line the tape carries, k * f0' fitted on the whole
+        # file's quiet frames ('measured', nominal where no line holds within 5%; VALID_MAINS_NOTCH_CENTERS). Tape hum
+        # moves with playback speed (52.12, 58.68, 63.39 Hz on IA clips), where a nominal Q 15 notch cuts it 1.4-5.7 dB.
+        # Measured, the nominal notches stay beside f0' where the on-grid line holds too (`notch_keep_nominal`), and
+        # cathar dehum (`cathar_dehum_freq` 'scanner') and hum_cancel take f0' where it does not.
+        "mains_notch_center": "nominal",
+        # Two-pass setting presets (modules/two_pass_presets.py): the table, and the names each group also
+        # renders in a child process. [] runs none, so every output keeps its bytes; off until the AI ear confirms.
+        "two_pass_presets": _two_pass_presets.default_presets(),
+        "two_pass_candidates": [],
+        # The strength search's knobs and grids per engine (modules/two_pass_search.py), cheap knobs first.
+        "two_pass_search_knobs": _two_pass_search.default_knobs(),
+        # The whole-tape renders `two_pass_region_select` chooses between per region: engines or preset names; the
+        # incumbent's own plain engine is skipped.
+        "two_pass_region_candidates": [_two_pass_presets.APL, _two_pass_presets.CATHAR],
+        # Set only in a switched child's overlay (modules/tape_context.py): the folder of the whole tape's prints.
+        "tape_context_dir": "",
+        # The neural model switch (modules/model_switch.py): "" runs the chain's own model; "deepfilternet3" or
+        # "historical_music" runs that model in its place. two_pass_model_candidates lists the models two-pass also
+        # renders per group as `model_<name>` presets. Both off, so every output keeps its bytes until the ear
+        # confirms one.
+        "neural_model_switch": "",
+        "two_pass_model_candidates": [],
+        # The control-curve table's learned offsets (modules/control_curves.py, `parse_table`): cells as
+        # `route.audibility knob=offset ...` joined by `;`, written by scripts/tune_control_curves.py. Empty: every
+        # offset 0, the shipped constants.
+        "two_pass_control_table": "",
     }
     defaults.update(_typed_config_defaults())
     config_path = _find_config_path()
@@ -1385,6 +1544,8 @@ CATHAR_INPAINT_ITERATIONS = int(CONFIG.get("cathar_inpaint_iterations", 3))
 CATHAR_ENABLE_DECLIP = bool(CONFIG.get("cathar_enable_declip", True))
 CATHAR_DECLIP_THRESHOLD = float(CONFIG.get("cathar_declip_threshold", 0.95))
 CATHAR_DECLIP_MODE = str(CONFIG.get("cathar_declip_mode", "always"))
+CATHAR_DECLIP_CHUNKED = bool(CONFIG.get("cathar_declip_chunked", False))
+CATHAR_DECLIP_CHUNK_MINUTES = float(CONFIG.get("cathar_declip_chunk_minutes", 5.0))
 CATHAR_ENABLE_DEHUM = bool(CONFIG.get("cathar_enable_dehum", True))
 CATHAR_DEHUM_ADAPTIVE = bool(CONFIG.get("cathar_dehum_adaptive", True))
 CATHAR_DEHUM_HARMONICS = int(CONFIG.get("cathar_dehum_harmonics", 8))
@@ -1406,6 +1567,10 @@ CATHAR_ENABLE_DEPLOSIVE = bool(CONFIG.get("cathar_enable_deplosive", True))
 CATHAR_DEPLOSIVE_STRENGTH = int(CONFIG.get("cathar_deplosive_strength", 4))
 CATHAR_ENABLE_DEESSER = bool(CONFIG.get("cathar_enable_deesser", True))
 CATHAR_REFERENCE_SUPPRESS = bool(CONFIG.get("cathar_reference_suppress", True))
+SUPPRESS_CEPSTRAL_SMOOTHING = bool(CONFIG.get("suppress_cepstral_smoothing", False))
+SUPPRESS_OMLSA_GAIN = bool(CONFIG.get("suppress_omlsa_gain", False))
+SUPPRESS_MASKING_FLOOR = bool(CONFIG.get("suppress_masking_floor", False))
+REFERENCE_SUPPRESS_SOFT_GUARD = bool(CONFIG.get("reference_suppress_soft_guard", False))
 CATHAR_REFERENCE_RELEASE_DB = float(CONFIG.get("cathar_reference_release_db", 6.0))
 CATHAR_SUPPRESS_NOISE_BIAS = float(CONFIG.get("cathar_suppress_noise_bias", 1.5))
 CATHAR_SUPPRESS_GAIN_FLOOR_DB = float(CONFIG.get("cathar_suppress_gain_floor_db", -20.0))
@@ -1438,6 +1603,7 @@ AZIMUTH_REJECT_INVERTED_PAIR = bool(CONFIG.get("azimuth_reject_inverted_pair", F
 AZIMUTH_ESTIMATE_METHOD = str(CONFIG.get("azimuth_estimate_method", "head"))
 CRT_DETECT_MODE = str(CONFIG.get("crt_detect_mode", "head"))
 SCANNER_MAINS_VOTE = str(CONFIG.get("scanner_mains_vote", "head"))
+MAINS_NOTCH_CENTER = str(CONFIG.get("mains_notch_center", "nominal"))
 EXPANDER_DEPTH_DB = float(CONFIG.get("expander_depth_db", 7.0))
 EXPANDER_KNEE_OFFSET_DB = float(CONFIG.get("expander_knee_offset_db", 8.0))
 EXPANDER_ATTACK_S = float(CONFIG.get("expander_attack_s", 0.04))
@@ -1493,17 +1659,77 @@ TWO_PASS_ENABLE = bool(CONFIG.get("two_pass_enable", True))
 # The calibrated listener the app's own ear judges for (two-pass engine pick): their measured playback level plus
 # 4 dB, 86.8 dB SPL for "user" (AGENTS.md section 3). Empty: the unmeasured 75 dB SPL.
 EAR_LISTENER = str(CONFIG.get("ear_listener", "user") or "").strip()
+# The route the two-pass engine pick ranks on (judge.prefer): off reads the first verdict's music flag (v1.5.0's
+# picks); on reads the default's when it passes, else the first passing one's. Off until the ear's screen confirms it.
+EAR_JUDGE_PREFER_MUSIC = bool(CONFIG.get("ear_judge_prefer_music", False))
 APL_BURST_CEILING_PUMP_GUARD = bool(CONFIG.get("apl_burst_ceiling_pump_guard", True))
 MONO_TO_STEREO = bool(CONFIG.get("mono_to_stereo", True))
 TWO_PASS_ENGINE_PER_SCENE = bool(CONFIG.get("two_pass_engine_per_scene", True))
 TWO_PASS_ENGINE_EAR_PICK = bool(CONFIG.get("two_pass_engine_ear_pick", True))
 TWO_PASS_RULE_DAMAGE_CATHAR = bool(CONFIG.get("two_pass_rule_damage_cathar", False))
 TWO_PASS_REPAIR_EVENTS = bool(CONFIG.get("two_pass_repair_events", False))
+TWO_PASS_DEFECT_REPAIR = bool(CONFIG.get("two_pass_defect_repair", False))
+TWO_PASS_REPAIR_AUDIBLE_ONLY = bool(CONFIG.get("two_pass_repair_audible_only", False))
+TWO_PASS_REPAIR_BEFORE_PRINT = bool(CONFIG.get("two_pass_repair_before_print", False))
+TWO_PASS_BUZZ_REPAIR = bool(CONFIG.get("two_pass_buzz_repair", False))
+TWO_PASS_BUZZ_TEMPLATE = bool(CONFIG.get("two_pass_buzz_template", False))
+TWO_PASS_HUM_SUBTRACT = bool(CONFIG.get("two_pass_hum_subtract", False))
 TWO_PASS_HOP_MS = float(CONFIG.get("two_pass_hop_ms", 100.0))
 TWO_PASS_EVENT_MAX_S = float(CONFIG.get("two_pass_event_max_s", 2.0))
 TWO_PASS_PAD_S = float(CONFIG.get("two_pass_pad_s", 10.0))
 TWO_PASS_CROSSFADE_S = float(CONFIG.get("two_pass_crossfade_s", 1.0))
+# The seam crossfade's weights (modules/two_pass.py, `_blend`): `linear` sums them to one (today's, byte for byte);
+# `adaptive` scales them by the two renders' correlation so uncorrelated hiss does not dip 3 dB mid-fade.
+TWO_PASS_SEAM_FADE = "adaptive" if str(CONFIG.get("two_pass_seam_fade", "linear")).strip().lower() == "adaptive" else "linear"
 TWO_PASS_EAR_PICK_MIN_S = float(CONFIG.get("two_pass_ear_pick_min_s", 45.0))
+TWO_PASS_PRESET_MIN_S = float(CONFIG.get("two_pass_preset_min_s", 15.0))
+TWO_PASS_PRESETS = dict(CONFIG.get("two_pass_presets") or {})
+# A group under the ear's 15 s window is judged with its noise cluster's other short groups, padded with incumbent
+# context to 15 s when still shorter (`modules/two_pass_cluster.py`). Off (v1.5.0's bytes) until the ear confirms it.
+TWO_PASS_CLUSTER_GATE = bool(CONFIG.get("two_pass_cluster_gate", False))
+# The group render with the tape's own engine at the shipped settings: true (v1.5.0's bytes) renders it; false lets
+# the incumbent span stand for it (it won 9 of 178 logged groups and equals the incumbent on short clips), keeping
+# the other engine where the ear pick asks and the presets. Off waits for the experiment's data and the ear.
+# Judge each group on its own pieces, the padding trimmed (a group under 15 s falls back to its cluster, then to
+# incumbent context): the padded file lets up to 20 s of neighbouring audio dilute the verdict. Off keeps v1.5.0's
+# decisions until the ear confirms it; the level gain and the stitch read the untrimmed files either way.
+TWO_PASS_JUDGE_OWN_SPAN = bool(CONFIG.get("two_pass_judge_own_span", False))
+# A group render refused only by a max_move trip (no bound trip, no veto) is stitched into the incumbent and the
+# tripped guards are read again on the whole tape (`modules/two_pass_whole_gate.py`): v1.5.1's centred, untrimmed
+# group window tripped tempo-video G1 and genshin G4 where the whole tape read the same. Off until the ear confirms it.
+TWO_PASS_GATE_WHOLE_FILE_CHECK = bool(CONFIG.get("two_pass_gate_whole_file_check", False))
+# With the check on: each provisional group is held until every group is gated, then, best distance first, stitched
+# into the running result (the incumbent plus every group accepted on the tape) and refused when any guard there moves
+# worse than max_move against the whole incumbent, bound or not (the strict screen's rule): one check per group let
+# 12 small moves on Tata 014 add up to +6.48 dB of pump. Off until the ear confirms it.
+TWO_PASS_GATE_WHOLE_FILE_CUMULATIVE = bool(CONFIG.get("two_pass_gate_whole_file_cumulative", False))
+TWO_PASS_ENGINE_CANDIDATE = bool(CONFIG.get("two_pass_engine_candidate", True))
+TWO_PASS_CANDIDATES = list(CONFIG.get("two_pass_candidates") or [])
+NEURAL_MODEL_SWITCH = str(CONFIG.get("neural_model_switch") or "")
+TWO_PASS_MODEL_CANDIDATES = list(CONFIG.get("two_pass_model_candidates") or [])
+DFN_ATTEN_LIM_DB = float(CONFIG.get("dfn_atten_lim_db", 24.0))
+# Speed only, the output byte for byte (docs/configuration.md, "Model cache" and "Concurrent cathar renders"):
+# keep the audio-separator model loaded between the renders of one file (modules/separator_cache.py), and render
+# two-pass's cathar renders on a worker beside the APL ones (modules/two_pass_concurrency.py).
+SEPARATOR_CACHE_ENABLE = bool(CONFIG.get("separator_cache_enable", True))
+TWO_PASS_CONCURRENT_CATHAR = bool(CONFIG.get("two_pass_concurrent_cathar", True))
+TWO_PASS_SEARCH = bool(CONFIG.get("two_pass_search", False))
+TWO_PASS_SEARCH_KNOBS = dict(CONFIG.get("two_pass_search_knobs") or {})
+TWO_PASS_WOW_CORRECT = bool(CONFIG.get("two_pass_wow_correct", False))
+TWO_PASS_MODEL_SWITCH = bool(CONFIG.get("two_pass_model_switch", False))
+TWO_PASS_REGION_SELECT = bool(CONFIG.get("two_pass_region_select", False))
+TWO_PASS_REGION_CANDIDATES = list(CONFIG.get("two_pass_region_candidates") or [])
+TWO_PASS_BLEND_RAMP_S = float(CONFIG.get("two_pass_blend_ramp_s", 0.5))
+TAPE_CONTEXT_DIR = str(CONFIG.get("tape_context_dir") or "")
+TWO_PASS_TRACKED_PRINT = bool(CONFIG.get("two_pass_tracked_print", False))
+TWO_PASS_CONTROL_CURVES = bool(CONFIG.get("two_pass_control_curves", False))
+TRACKED_PRINT_BOUNDED = bool(CONFIG.get("tracked_print_bounded", False))
+TRACKED_PRINT_MAX_RAISE_DB = float(CONFIG.get("tracked_print_max_raise_db", 3.0))
+TRACKED_PRINT_SPP_MAX_HZ = float(CONFIG.get("tracked_print_spp_max_hz", 8000.0))
+TWO_PASS_DEFECT_MAP = bool(CONFIG.get("two_pass_defect_map", False))
+TWO_PASS_CATHAR_REPAIR_FOR_APL = bool(CONFIG.get("two_pass_cathar_repair_for_apl", False))
+AUTO_CATHAR_REPAIR_FOR_APL = bool(CONFIG.get("auto_cathar_repair_for_apl", False))
+TWO_PASS_CONTROL_TABLE = str(CONFIG.get("two_pass_control_table") or "")
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
 APL_SPECTRAL_MARGIN_DB = float(CONFIG["apl_spectral_margin_db"])
@@ -1523,6 +1749,8 @@ APL_SURGICAL_MAINS_NOTCH = bool(CONFIG.get("apl_surgical_mains_notch", True))
 APL_SURGICAL_RING_GUARD = bool(CONFIG.get("apl_surgical_ring_guard", False))
 APL_DEPOP_MIN_PROMINENCE_DB = float(CONFIG.get("apl_depop_min_prominence_db", 0.0))
 APL_HUM_SKIP_NOTCHED = bool(CONFIG.get("apl_hum_skip_notched", False))
+HUM_CANCEL_FAMILY_GUARD = bool(CONFIG.get("hum_cancel_family_guard", False))
+APL_HUM_OWN_EVIDENCE = bool(CONFIG.get("apl_hum_own_evidence", False))
 APL_HUM_MAX_HARMONICS = int(CONFIG.get("apl_hum_max_harmonics", 40))
 APL_HUM_BANDWIDTH_HZ = float(CONFIG.get("apl_hum_bandwidth_hz", 1.5))
 APL_USE_NATIVE_SUPPRESS = bool(CONFIG.get("apl_use_native_suppress", False))

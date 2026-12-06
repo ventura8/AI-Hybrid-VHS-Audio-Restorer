@@ -192,8 +192,11 @@ mains family the hum notch may take: the first 0.74 s (`head`, the default)
 or the whole file's averaged spectrum (`welch`); see "CRT Line Search". The
 mains notches follow the scan's vote on the same first 0.74 s; with
 `scanner_mains_vote: confirmed` (`modules/mains_vote.py`) that notch is kept
-only where the whole scanned signal carries the hum; see "Pre-Conditioning
-Mains Vote" in `docs/configuration.md`.
+only where the whole scanned signal carries the hum, and with `family` the
+head only triggers while the whole signal's harmonics name the family, and
+with `audible` (`modules/mains_audible.py`) only a line the listener hears in
+the quiet stretches is notched; see
+"Pre-Conditioning Mains Vote" in `docs/configuration.md`.
 
 ## Shared Stage: Mastering and Mux
 

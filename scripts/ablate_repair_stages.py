@@ -18,7 +18,6 @@ import argparse
 import json
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -31,7 +30,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from modules import cathar
-from scripts.cli_paths import confined_path, existing_path_arg, path_arg
+from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
 from scripts.score_defect_repair import score_repair
 from scripts.score_reference import _fixture_variant
 
@@ -121,7 +120,7 @@ def main():
     print(f"{len(records)} fixtures, {len(args.stages)} stages\n")
 
     rows = []
-    with tempfile.TemporaryDirectory(prefix="repair_") as temp:
+    with scratch_dir("repair_") as temp:
         temp_dir = Path(temp)
         # The untreated baseline: whatever a stage scores has to beat leaving it alone.
         for language, record in records:

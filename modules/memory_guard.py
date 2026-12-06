@@ -13,27 +13,72 @@ not the tape's own and must not ship an output that differs from its solo run:
   cleaned while two orphaned jobs ran on: both skipped the hiss gate, the reference suppressor and
   the pause floor, synced nothing ("Using unaligned"), and reported "Task Completed".
 
+- a stage that must never be skipped ran out of memory (`UnrecoverableOutOfMemory`), in every run:
+  cathar's SPADE declip on a long tape (about 28 GB per hour) skipped on a solo run would ship the
+  tape without its declip and say nothing.
+
+- a command Windows could not start for want of commit (0xC0000142, `process_start`), in every
+  run: the condition is transient, and a stage skipped for it would ship a tape that a rerun a
+  minute later restores whole. `process_start.retrying` waits and retries first; one that outlasts
+  that fails the file, and the app exits `process_start.EXIT_RESOURCE`.
+
 Every stage that skips on failure calls `reraise_unrecoverable(exc)` first.
 """
 
 import ast
 import os
 import re
+from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import process_start
+
 BATCH_CHILD_ENV = "AI_RESTORE_BATCH_CHILD"
 WORK_DIR_MARKER = ".temp_work_"
+# `hygiene.PARTIAL_MARKER`, the mark of a stage's partial (hygiene imports utils, which imports this module).
+PARTIAL_MARKER = ".tmp"
 
 # How the allocators say it: numpy ("Unable to allocate"), torch on the CPU ("DefaultCPUAllocator:
 # not enough memory") and on CUDA ("CUDA out of memory"), Rust's cathar ("memory allocation of N
-# bytes failed"), and the CUDA runtime's error name.
-_MARKERS = ("out of memory", "not enough memory", "unable to allocate", "memory allocation of", "cudaerrormemoryallocation")
+# bytes failed"), the CUDA runtime's error name, and Windows' error 1455 ("The paging file is too small",
+# the whole-file declip of a 71 min tape past 26 GB).
+_MARKERS = (
+    "paging file is too small",
+    "out of memory",
+    "not enough memory",
+    "unable to allocate",
+    "memory allocation of",
+    "cudaerrormemoryallocation",
+)
 # libsndfile names the file it could not open as a Python repr, in either quote style:
 # "Error opening 'D:\\...\\x.wav': System error." (double quotes when the path holds an apostrophe).
 _OPEN_FAILURE = re.compile(r"""Error opening (?P<lit>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""")
 # The work directory of the file this interpreter is restoring (`guarding`), or None between files.
 _work_dir = None
+
+
+class UnrecoverableOutOfMemory(MemoryError):
+    """An out-of-memory failure of a stage that must fail the file on every run, never be skipped. Its message starts
+    with `UNRECOVERABLE_MARKER`, so a parent that only sees a child's output (a two-pass preset render) passes it on."""
+
+
+UNRECOVERABLE_MARKER = "Unrecoverable out of memory:"
+
+
+def _chain(exc):
+    """The exception and its causes, four deep."""
+    seen = 0
+    while exc is not None and seen < 4:
+        yield exc
+        exc, seen = exc.__cause__ or exc.__context__, seen + 1
+
+
+def is_unrecoverable_out_of_memory(exc):
+    """Whether the failure, or one it was raised from or whose output it carries, is an `UnrecoverableOutOfMemory`."""
+    if any(isinstance(link, UnrecoverableOutOfMemory) for link in _chain(exc)):
+        return True
+    return any(UNRECOVERABLE_MARKER in text for text in _texts(exc))
 
 
 def in_batch_child():
@@ -51,8 +96,9 @@ def _texts(exc):
 
 
 def is_out_of_memory(exc):
-    """Whether the failure is an allocation the host or the GPU refused."""
-    if isinstance(exc, MemoryError) or type(exc).__name__ == "OutOfMemoryError":
+    """Whether the failure is an allocation the host or the GPU refused. A broken process pool counts: its worker
+    was killed, on a batch machine by the memory it ran out of, and the pool names no cause."""
+    if isinstance(exc, (MemoryError, BrokenProcessPool)) or type(exc).__name__ == "OutOfMemoryError":
         return True
     return any(marker in text.lower() for text in _texts(exc) for marker in _MARKERS)
 
@@ -90,7 +136,18 @@ def is_vanished_work_file(exc, inputs=()):
     """
     if _work_dir is not None and not _work_dir.exists():
         return True
-    return any(WORK_DIR_MARKER in str(name) and not Path(name).exists() for name in [*_named_paths(exc), *inputs])
+    return any(_vanished(name) for name in [*_named_paths(exc), *inputs])
+
+
+def _vanished(name):
+    """Whether a named work file is gone. A stage's partial (`hygiene.PARTIAL_MARKER`) is removed by its own
+    `atomic_target` when the stage fails, so its absence says the work directory is gone only with its folder."""
+    path = Path(name)
+    if WORK_DIR_MARKER not in str(path):
+        return False
+    if f"{PARTIAL_MARKER}." in path.name or path.name.endswith(PARTIAL_MARKER):
+        return not path.parent.exists()
+    return not path.exists()
 
 
 def reraise_unrecoverable(exc, inputs=()):
@@ -99,5 +156,16 @@ def reraise_unrecoverable(exc, inputs=()):
     `inputs` names the files the failed step read: one of the job's own work files gone among them ends
     the file even when the failure (a subprocess's exit status) names none.
     """
-    if is_vanished_work_file(exc, inputs) or (in_batch_child() and is_out_of_memory(exc)):
+    if _must_fail(exc, inputs):
         raise exc
+
+
+def _must_fail(exc, inputs):
+    """Whether `exc` fails the file: see `reraise_unrecoverable`. A start failure is noted for the current file
+    (`process_start.note`), which the exit status counts once the file has failed."""
+    if process_start.is_start_failure(exc):
+        process_start.note()
+        return True
+    if is_unrecoverable_out_of_memory(exc) or is_vanished_work_file(exc, inputs):
+        return True
+    return in_batch_child() and is_out_of_memory(exc)

@@ -21,9 +21,18 @@ more than the machine holds: six of eighteen tapes failed and one lost a stage. 
   and three short ones may share a machine that could not hold four long ones.
 
 An integer `batch_jobs` caps the count instead of the cores or the GPU; the RAM admission
-still applies, since a count alone cannot know a folder's tape lengths.
+still applies, since a count alone cannot know a folder's tape lengths. Past this budget each file
+also waits for the system's free memory just before its child starts (`batch_free_memory`); that wait never changes
+the count.
+
+Two-pass restoration (`two_pass_enable`, on by default) restores a batch one file at a time
+(`two_pass_job_count`): the user, 2026-12-02, "lets hold off Batch parallelism for a future
+release. have it disabled for two pass for now." Parallel batches return for two-pass in a
+future release, after measurement; with two-pass off the sizing above is unchanged.
 """
 
+import contextlib
+import logging
 import os
 
 AUTO = "auto"
@@ -40,7 +49,27 @@ FFMPEG_CORES_PER_JOB = 2
 NEURAL_BASE_RAM_GB = 7.0
 OTHER_BASE_RAM_GB = 3.0
 RAM_GB_PER_HOUR = 7.2
+# cathar's own peak, `declip --method spade` on a stereo tape, in GiB (2**30 bytes, as `total_ram_gb`): the two
+# per-channel SPADE processes summed 50.17 GB (46.7 GiB) of RSS, about 25.3 GB each, on a 65.4 min stereo 48 kHz
+# tape, every third segment gained x4 into clipping (`D:/ai_restore_work/v151_longtape/mem_cathar.csv`, t=7228 s,
+# the summed RSS of the process tree; the declip input `longtape1h.in.wav`): 42.9 GiB per hour. Earlier readings
+# were lower bounds or milder tapes: SOTI 3.41 GB (7.2 min, 44.1 kHz, mildly clipped, 28 GB per hour), Gaudeamus 2x
+# 11.8 GB (28 min, 25), a 32 min tape 7.9 GB (14.8), and "past 26 GB" only where a run died with Windows error 1455.
+# SPADE's work follows the clipped samples, so the steep, measured slope is the model, with a 5 % margin. `auto` may
+# route to cathar, so it takes the larger model.
+CATHAR_RAM_GB_PER_HOUR = 45.0
+AUTO_MODES = frozenset({"auto"})
 RAM_MARGIN = 1.15
+# A two-pass cathar render on the worker beside the file's own chain (`two_pass_concurrent_cathar`) holds its own
+# float copies of the group at cathar's declip slope (`CATHAR_RAM_GB_PER_HOUR`) over its own 1 GB base.
+CATHAR_RENDER_BASE_GB = 1.0
+CONCURRENT_CATHAR_MODES = frozenset({AUTO, "cathar", "cathar_vhs"})
+# cathar's whole-file dehum ahead of APL (`two_pass_cathar_repair_for_apl`, `auto_cathar_repair_for_apl`,
+# `modules/cathar_repair_apl.py`): the CLI's peak working set was 83.7 MB on a 60 s stereo 48 kHz float file
+# (cathar 0.8.0, `dehum --freq 50 --harmonics 8 --adaptive`, sampled every 20 ms, 2026-12-03), 4.9 GB per hour; 5 GB per
+# hour of the group, beside the parent's own copies, only with a key on in the modes whose groups render APL.
+DEHUM_RAM_GB_PER_HOUR = 5.0
+APL_GROUP_MODES = frozenset({AUTO, "auto_pure_linear"})
 # What the batch leaves to the system and other programs: a tenth of the RAM, at least 4 GB,
 # and 1.5 GB of the GPU for the desktop.
 RAM_RESERVE_SHARE, RAM_RESERVE_MIN_GB = 0.10, 4.0
@@ -137,10 +166,163 @@ def ram_budget_gb(host):
     return max(total - max(RAM_RESERVE_MIN_GB, total * RAM_RESERVE_SHARE), 1.0)
 
 
-def file_ram_gb(mode, seconds):
-    """The host memory one file of `seconds` needs in `mode`, with the margin."""
-    base = NEURAL_BASE_RAM_GB if mode_class(mode) == "neural" else OTHER_BASE_RAM_GB
-    return (base + RAM_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600) * RAM_MARGIN
+def presets_enabled():
+    """Whether two-pass runs setting presets, the strength search, the model switch or the region choice, each render
+    in a child process beside the file's own (`two_pass_presets.run_child`)."""
+    from . import config as cfg
+
+    children = cfg.TWO_PASS_CANDIDATES or cfg.TWO_PASS_SEARCH or cfg.TWO_PASS_MODEL_SWITCH or cfg.TWO_PASS_REGION_SELECT
+    return bool(cfg.TWO_PASS_ENABLE and children)
+
+
+def processes_per_file():
+    """The restoring processes one file holds at its peak: 2 while a preset child renders beside the parent, else 1."""
+    return 2 if presets_enabled() else 1
+
+
+def file_ram_gb(mode, seconds, longest_s=None):
+    """The host memory one file of `seconds` needs in `mode`, with the margin; a preset child's need again when presets
+    run (a neural child takes about 7 GB plus 7.2 GB per hour, as the parent does). cathar takes 3 GB plus 45 GB per
+    hour (its declip), and `auto`, which may route there, the larger of its two models; two-pass's concurrent cathar
+    render adds its own need (`concurrent_render_ram_gb`), and cathar's dehum ahead of APL its own
+    (`cathar_repair_ram_gb`). `longest_s` is the chunked declip's longest planned span when known
+    (`declip_chunked_need_gb`)."""
+    hours = max(seconds or 0.0, 0.0) / 3600
+    one = _own_ram_gb(mode, hours, longest_s)
+    if mode in AUTO_MODES:
+        one = max(one, OTHER_BASE_RAM_GB + cathar_declip_ram_gb(seconds, longest_s))
+    child = NEURAL_BASE_RAM_GB + RAM_GB_PER_HOUR * hours if presets_enabled() else 0.0
+    need = one + child + concurrent_render_ram_gb(mode, seconds, longest_s) + cathar_repair_ram_gb(mode, seconds)
+    return need * RAM_MARGIN
+
+
+def cathar_repair_ram_gb(mode, seconds):
+    """cathar dehum's peak beside an APL group render with cathar's repair ahead of APL on (`DEHUM_RAM_GB_PER_HOUR`
+    over the tape's length, a group's upper bound); none with both keys off, two-pass off or a mode without APL groups."""
+    if not _cathar_repair_keyed(mode):
+        return 0.0
+    return DEHUM_RAM_GB_PER_HOUR * max(seconds or 0.0, 0.0) / 3600
+
+
+def _cathar_repair_keyed(mode):
+    """Whether two-pass may run cathar's dehum ahead of APL in `mode`."""
+    from . import config as cfg
+
+    keyed = cfg.TWO_PASS_CATHAR_REPAIR_FOR_APL or (mode == AUTO and cfg.AUTO_CATHAR_REPAIR_FOR_APL)
+    return bool(mode in APL_GROUP_MODES and cfg.TWO_PASS_ENABLE and keyed)
+
+
+def concurrent_render_ram_gb(mode, seconds, longest_s=None):
+    """The RAM two-pass's concurrent cathar render (`modules/two_pass_concurrency.py`) holds beside the file's own
+    chain: a group at most the tape's length at cathar's declip slope, in the modes whose groups render cathar; none
+    with the switch off."""
+    from . import config as cfg
+
+    if mode not in CONCURRENT_CATHAR_MODES or not (cfg.TWO_PASS_ENABLE and cfg.TWO_PASS_CONCURRENT_CATHAR):
+        return 0.0
+    return CATHAR_RENDER_BASE_GB + cathar_declip_ram_gb(seconds, longest_s)
+
+
+def cathar_declip_ram_gb(seconds, longest_s=None):
+    """cathar's declip peak on a stereo tape of `seconds` on this machine: 45 GB per hour whole, or the chunked need
+    when the render's own rule chunks it (`cathar_declip_split.declip_need_gb`)."""
+    seconds = max(seconds or 0.0, 0.0)
+    if declips_in_chunks(seconds, 2, total_ram_gb()):
+        return declip_chunked_need_gb(seconds, 2, longest_s)
+    return CATHAR_RAM_GB_PER_HOUR * seconds / 3600
+
+
+# A cathar declip process's RAM (`cathar_declip_split`): the cathar slope (`CATHAR_RAM_GB_PER_HOUR`, per hour of
+# stereo tape) split over the two channels, plus a small base.
+DECLIP_PART_BASE_GB = 0.3
+DECLIP_PART_GB_PER_CHANNEL_HOUR = CATHAR_RAM_GB_PER_HOUR / 2.0
+
+
+def declip_part_need_gb(frames, rate):
+    """The RAM one mono declip process of `frames` samples holds, in GB."""
+    return DECLIP_PART_BASE_GB + DECLIP_PART_GB_PER_CHANNEL_HOUR * frames / rate / 3600.0
+
+
+def declip_whole_need_gb(frames, rate, channels):
+    """The RAM the whole-file declip (one process, or every channel's at once) of `channels` channels holds, in GB."""
+    return DECLIP_PART_BASE_GB + DECLIP_PART_GB_PER_CHANNEL_HOUR * channels * frames / rate / 3600.0
+
+
+def declip_whole_fits(seconds, channels, total_gb):
+    """Whether the whole-file declip of `seconds` of `channels` channels ever fits the machine: its need within
+    `total_gb` less the system's reserve (`RAM_RESERVE_*`). A function of the tape and the machine's total RAM only,
+    never of the RAM free now, so the path, and with it every sample, is the same on every run; True when the RAM is
+    unknown."""
+    if total_gb is None:
+        return True
+    budget = total_gb - max(RAM_RESERVE_MIN_GB, total_gb * RAM_RESERVE_SHARE)
+    return declip_whole_need_gb(max(seconds or 0.0, 0.0), 1.0, channels) <= budget
+
+
+def declips_in_chunks(seconds, channels, total_gb):
+    """Whether cathar's declip runs in time chunks: `cathar_declip_chunked` on, or the whole file never fits
+    (`declip_whole_fits`). The one decision the render (`cathar_declip_split.needs_chunks`) and the RAM models share."""
+    from . import config as cfg
+
+    return bool(getattr(cfg, "CATHAR_DECLIP_CHUNKED", False)) or not declip_whole_fits(seconds, channels, total_gb)
+
+
+def declip_chunked_need_gb(seconds, channels, longest_s=None):
+    """The chunked declip's RAM: one mono part per physical core at once (`cathar_declip_split.worker_count`), each of
+    the longest planned span, `longest_s` (`cathar_declip_split.longest_span_s`), or, before the cuts are planned, one
+    chunk's length (`cathar_declip_chunk_minutes`); `channels` channels' parts in all; never over the whole need. A tape
+    clipped throughout has few or no safe cuts, so its longest span, and the stage's reservation, may be a whole
+    channel: the stage reserves that once planned (`cathar_declip_split.declip_channels`)."""
+    seconds = max(seconds or 0.0, 0.0)
+    chunk = min(seconds, _span_s(longest_s))
+    if chunk <= 0:
+        return 0.0
+    parts = channels * int(-(-seconds // chunk))
+    return min(min(parts, physical_cores()) * declip_part_need_gb(chunk, 1.0), declip_whole_need_gb(seconds, 1.0, channels))
+
+
+def _span_s(longest_s):
+    """The planned longest span, or the configured chunk length when the cuts are not planned yet."""
+    from . import config as cfg
+
+    if longest_s is not None:
+        return max(float(longest_s), 0.0)
+    return float(getattr(cfg, "CATHAR_DECLIP_CHUNK_MINUTES", 5.0)) * 60.0
+
+
+def declip_need_gb(seconds, channels, total_gb, longest_s=None):
+    """The declip's peak on this machine: the chunked need when it chunks (`declips_in_chunks`), else the whole file's."""
+    if declips_in_chunks(seconds, channels, total_gb):
+        return declip_chunked_need_gb(seconds, channels, longest_s)
+    return declip_whole_need_gb(max(seconds or 0.0, 0.0), 1.0, channels)
+
+
+def apl_render_peak_gb(seconds, total_gb):
+    """The APL chain's own peak on a group of `seconds`: the neural base and its float copies (7.2 GB/h), plus the
+    separator on one chunk, sized to half of `total_gb` (`denoise_chunking`), or the whole group when shorter."""
+    from . import denoise_chunking
+
+    chunk = denoise_chunking.resolved_chunk_seconds(total_gb)
+    seconds = max(seconds or 0.0, 0.0)
+    neural = denoise_chunking.HOST_GB_PER_HOUR * min(seconds, chunk) / 3600
+    return NEURAL_BASE_RAM_GB + RAM_GB_PER_HOUR * seconds / 3600 + neural
+
+
+def concurrent_render_fits(cathar_need_gb, apl_seconds, total_gb):
+    """Whether a cathar render holding `cathar_need_gb` may run beside the APL chain on groups up to `apl_seconds`:
+    both peaks together within the RAM the machine leaves to jobs (`ram_budget_gb`); never when the RAM is unknown."""
+    budget = ram_budget_gb({"ram_gb": total_gb})
+    if budget is None:
+        return False
+    return cathar_need_gb + apl_render_peak_gb(apl_seconds, total_gb) <= budget
+
+
+def _own_ram_gb(mode, hours, longest_s=None):
+    """One process's need without the margin: cathar's declip slope for cathar, the shared slope otherwise."""
+    kind = mode_class(mode)
+    if kind == "cpu":
+        return OTHER_BASE_RAM_GB + cathar_declip_ram_gb(hours * 3600, longest_s)
+    return (NEURAL_BASE_RAM_GB if kind == "neural" else OTHER_BASE_RAM_GB) + RAM_GB_PER_HOUR * hours
 
 
 def slots(mode, host):
@@ -151,7 +333,7 @@ def slots(mode, host):
         return host["cores"]
     if kind == "ffmpeg":
         return host["cores"] // FFMPEG_CORES_PER_JOB
-    return int(max(host["vram_gb"] - VRAM_RESERVE_GB, 0.0) // NEURAL_VRAM_GB)
+    return int(max(host["vram_gb"] - VRAM_RESERVE_GB, 0.0) // (NEURAL_VRAM_GB * processes_per_file()))
 
 
 def job_count(setting, mode, file_count, host):
@@ -159,6 +341,20 @@ def job_count(setting, mode, file_count, host):
     least 1, at most the files and MAX_JOBS."""
     count = slots(mode, host) if setting == AUTO else setting
     return max(1, min(count, file_count, MAX_JOBS))
+
+
+def two_pass_job_count(count, setting, two_pass):
+    """`count` capped at 1 while two-pass is on (the user, 2026-12-02); an explicit setting above 1
+    is said once at INFO. With two-pass off, `count` as given."""
+    if not two_pass:
+        return count
+    if setting != AUTO and setting > 1:
+        logging.getLogger(__name__).info(
+            "batch_jobs %s capped at 1: two-pass restoration restores a batch one file at a time until parallel "
+            "batches are measured for it (two_pass_enable)",
+            setting,
+        )
+    return 1
 
 
 def describe(host):
@@ -180,8 +376,19 @@ class MemoryGate:
     def __init__(self, budget_gb):
         import threading
 
-        self.budget_gb, self.used_gb, self.holders = budget_gb, 0.0, 0
+        self.budget_gb, self.used_gb, self.holders, self.running = budget_gb, 0.0, 0, 0
         self._cond = threading.Condition()
+
+    @contextlib.contextmanager
+    def started(self):
+        """Counts a holder whose child runs (past the free-memory wait) while the block lasts."""
+        with self._cond:
+            self.running += 1
+        try:
+            yield
+        finally:
+            with self._cond:
+                self.running -= 1
 
     def fits(self, need_gb):
         """Whether a file needing `need_gb` may start now."""

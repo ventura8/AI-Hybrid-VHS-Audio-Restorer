@@ -25,7 +25,8 @@ def _tty_stdout(monkeypatch):
     run_status._RUN = None
 
 
-def test_a_file_moves_by_its_steps_and_its_stage_bar(tty):
+@pytest.mark.usefixtures("tty")
+def test_a_file_moves_by_its_steps_and_its_stage_bar():
     run_status.begin([100.0, 300.0])
     run_status.begin_file(0)
     assert run_status._RUN.fraction() == 0.0
@@ -35,7 +36,8 @@ def test_a_file_moves_by_its_steps_and_its_stage_bar(tty):
     assert run_status._RUN.fraction() == pytest.approx(100 * 0.375 / 400)
 
 
-def test_a_finished_file_counts_whole(tty):
+@pytest.mark.usefixtures("tty")
+def test_a_finished_file_counts_whole():
     run_status.begin([100.0, 300.0])
     run_status.begin_file(0)
     run_status.note_log("[Step 2/4]")
@@ -45,7 +47,8 @@ def test_a_finished_file_counts_whole(tty):
     assert "files 1/2" in run_status.line()
 
 
-def test_the_line_shows_an_eta_once_one_percent_is_done(tty, monkeypatch):
+@pytest.mark.usefixtures("tty")
+def test_the_line_shows_an_eta_once_one_percent_is_done(monkeypatch):
     run_status.begin([100.0])
     run_status._RUN.started = 1000.0
     monkeypatch.setattr(run_status.time, "time", lambda: 1100.0)
@@ -107,7 +110,8 @@ def test_the_batch_status_draws_from_its_thread(tty, monkeypatch):
     assert "files 0/1" in out.getvalue()
 
 
-def test_an_unknown_length_counts_as_one_second(tty):
+@pytest.mark.usefixtures("tty")
+def test_an_unknown_length_counts_as_one_second():
     run_status.begin([None, 0, 5.0])
     assert run_status._RUN.durations == [1.0, 1.0, 5.0]
     run_status.begin_file(7)

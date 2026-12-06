@@ -60,6 +60,11 @@ Preview the selected fixtures and all ten canonical modes without inference:
 poetry run python scripts/run_hardware_validation.py core
 ```
 
+In a git worktree this fails with "Generate fixtures first": `artifacts/` is
+per checkout, so the worktree has no fixtures. Point it at the main
+checkout's set with
+`--fixtures-dir <main checkout>\artifacts\audio-matrix`.
+
 Pytest checks under `tests/hardware/` serve as metadata, planning, and dry-run
 verification checks rather than physical GPU validation; they inspect catalog
 integrity, monkeypatch device settings, and build dry-run reports without model
@@ -67,3 +72,28 @@ inference. Physical execution tests are strictly opt-in and skipped unless
 the operator explicitly sets `AI_RESTORE_HARDWARE_TESTS=1`. Add `--execute` to
 `run_hardware_validation.py` only when actual inference and runner report
 validation on physical hardware are intended.
+
+`scripts/validate_fixture_realism.py` patches `modules/config.py` per
+comparison. A patch that lands is not enough: a setting whose stage ships off
+never reaches that stage, and on 2026-12-04 the factor, probe and tonal-gate
+rows read identical numbers on both sides because `apl_enable_spectral_denoise`
+is off (the tonal gate and the probe are still read by other stages: hum
+canceller, plosive tamer, post-neural suppressor, scanner). Those rows now use
+the `subtraction_on_*` variants, the probe row is judged on speech-led classes
+only, and the script refuses to start when a setting a comparison needs
+(`EFFECTIVE`) is off or its settings resolve the same; the DeepFilterNet row
+needs `neural_model_switch` empty. After rendering it warns of byte-identical
+sides per class (`dead_comparisons` in the summary), since the subtraction's
+SNR gate can still leave both sides one chain (`docs/validation.md`, "Does it
+predict real tape"). When a stage is switched off by default, re-check the
+comparisons that read it.
+
+## Long-tape memory test
+
+A 3-4 h tape must restore inside 64 GB (the user, 2026-12-03). The kit in
+`D:\ai_restore_work\long_tape_test` (`build_tapes.py`, `run_long_tape.py`
+and `.cmd`, `run_declip_proof.cmd`) builds 3 h and 4 h tapes and records the
+whole process tree's RAM per stage. It needs an idle machine, fails a run
+over 60 GB and kills the tree over 62 GB. Run `rmdir wt\models` before
+`git worktree remove`, and never robocopy through that junction. Usage and
+the measured peaks: `docs/validation.md`, "Long-tape memory test".

@@ -12,7 +12,6 @@ Orchestrates multi-stage audio restoration pipelines across four modes:
 import errno
 import hashlib
 import json
-import re
 import shutil
 import subprocess
 import time
@@ -30,6 +29,9 @@ except ImportError:
 
 from . import apl_chain as _apl_chain
 from . import apl_stems as _apl_stems
+from . import audio_gaps as _audio_gaps
+from . import cathar_repair_apl as _cathar_repair_apl
+from . import config as _config
 from . import deepfilter_denoise as _deepfilter
 from . import denoise_cache as _denoise_cache
 from . import denoise_chunking as _denoise_chunking
@@ -37,17 +39,24 @@ from . import denoise_model as _denoise_model
 from . import enhance_chunking as _chunking
 from . import mastering as _mastering
 from . import memory_guard as _memory_guard
+from . import model_switch as _model_switch
 from . import mux_format as _mux_format
 from . import neural_level as _neural_level
 from . import notch_ring_guard as _notch_ring_guard
+from . import oom_report as _oom_report
 from . import post_neural_suppress as _post_neural_suppress
+from . import ram_reservations as _ram_reservations
 from . import reference_suppress as _reference_suppress
 from . import resemble_denoise as _resemble
+from . import separator_cache as _separator_cache
 from . import source_checks as _source_checks
 from . import spectral_denoise as _spectral_denoise
 from . import stage_cache as _stage_cache
 from . import stage_cache_key as _stage_cache_key
+from . import stem_chunking as _stem_chunking
+from . import tape_context as _tape_context
 from . import utils as _utils
+from . import wav_rf64 as _wav_rf64
 from .config import (
     APL_MUSIC_NEURAL_MODEL,
     APL_NEURAL_MODEL,
@@ -86,6 +95,12 @@ from .hygiene import (
     sweep_partials,
 )
 from .stage_names import stage_output
+from .stem_naming import (
+    WAV_GLOB,
+    _collect_stem_candidates,
+    _fallback_background_candidates,
+    _normalize_background_name,
+)
 from .sync import _align_stems
 from .utils import (
     FFMPEG_BIN,
@@ -110,7 +125,6 @@ attempt_run_with_retry = _utils.attempt_run_with_retry
 # back down, so without an explicit resample the encoder inherits 96 kHz and the
 # output file roughly doubles in size for no quality gain.
 PIPELINE_SAMPLE_RATE = 44100
-WAV_GLOB = "*.wav"
 
 
 def _resolve_override(override, fallback):
@@ -155,7 +169,7 @@ def get_audio_duration_sec(wav_path):
 DURATION_PROBE_TIMEOUT_S = 60
 
 
-def get_video_duration_sec(video_path):  # pragma: no cover
+def get_video_duration_sec(video_path):
     """Probes container metadata using ffprobe to obtain video duration in seconds."""
     try:
         cmd = [
@@ -170,7 +184,7 @@ def get_video_duration_sec(video_path):  # pragma: no cover
         ]
         val = subprocess.check_output(cmd, timeout=DURATION_PROBE_TIMEOUT_S).decode("utf-8", "replace").strip()
         return float(val)
-    except Exception:  # pragma: no cover
+    except Exception:
         return None
 
 
@@ -191,6 +205,10 @@ def _extract_audio_step(video_path, original_wav, total_duration=None):
     tmp_wav = original_wav.with_suffix(".tmp.wav")
     remove_stale(tmp_wav)
 
+    # A gapped stream's packets would be joined end to end; the gaps become silence (modules/audio_gaps.py).
+    gap_fill = _audio_gaps.gap_filter_args(video_path)
+    rf64_args = _wav_rf64.ffmpeg_rf64_args(video_path, PIPELINE_SAMPLE_RATE, _utils.FFPROBE_BIN)
+
     def build_extract_cmd(threads):
         return [
             FFMPEG_BIN,
@@ -200,8 +218,10 @@ def _extract_audio_step(video_path, original_wav, total_duration=None):
             str(threads),
             "-i",
             str(video_path),
+            *gap_fill,
             "-acodec",
             "pcm_f32le",
+            *rf64_args,
             "-ar",
             str(PIPELINE_SAMPLE_RATE),
             "-y",
@@ -226,40 +246,6 @@ def _publish_extraction(tmp_wav, original_wav):
     raise RuntimeError("Extraction failed: Output audio is invalid, empty, or too small.")
 
 
-# audio-separator labels stems per model, not to one convention: BS-Roformer emits
-# "(Vocals)"/"(Instrumental)", modern MelBand Roformers "(vocals)"/"(other)", and
-# the crowd model - which the auto-scanner can select - "(crowd)"/"(other)". Matching
-# only the first spelling made every other model fail stem detection outright.
-FOREGROUND_STEM_TOKENS = ("vocals", "crowd", "speech", "dry")
-BACKGROUND_STEM_TOKENS = ("instrumental", "background", "no vocals", "other")
-
-
-def _matches_stem_token(path, tokens):
-    """Checks a stem filename for any of the parenthesised labels a model may use."""
-    name = path.name.lower()
-    return any(f"({token})" in name for token in tokens)
-
-
-def _collect_stem_candidates(separation_out_dir):
-    """Scans directory for potential vocal and background stem outputs."""
-    all_wavs = list(separation_out_dir.glob(WAV_GLOB))
-    vocals = [path for path in all_wavs if _matches_stem_token(path, FOREGROUND_STEM_TOKENS)]
-    background = [path for path in all_wavs if _matches_stem_token(path, BACKGROUND_STEM_TOKENS)]
-    return vocals, background, all_wavs
-
-
-def _is_missing_background_pair(v_files, b_files, all_wavs):
-    """Determines whether background stem fallback should be invoked."""
-    return not b_files and len(all_wavs) == 2 and bool(v_files)
-
-
-def _fallback_background_candidates(v_files, b_files, all_wavs):
-    """Provides fallback stem list when background filename naming diverges."""
-    if _is_missing_background_pair(v_files, b_files, all_wavs):
-        return [f for f in all_wavs if f != v_files[0]]
-    return b_files
-
-
 def _sorted_valid_audio(paths):
     """Sorts audio paths by filesize descending and filters to valid files."""
     sorted_paths = sorted(paths, key=lambda path: path.stat().st_size, reverse=True)
@@ -273,34 +259,6 @@ def _select_valid_stem(v_files, b_files):
     if v_valid and b_valid:
         return v_valid[0], b_valid[0], v_valid, b_valid
     return None, None, v_valid, b_valid
-
-
-def _normalized_background_name(vocals):
-    """Replaces a supported foreground label in a stem filename."""
-    token_pattern = "|".join(re.escape(token) for token in FOREGROUND_STEM_TOKENS)
-    new_name = re.sub(rf"\(({token_pattern})\)", "(Background)", vocals.name, count=1, flags=re.IGNORECASE)
-    return None if new_name == vocals.name else new_name
-
-
-def _rename_background_stem(background, new_path):
-    """Renames a background stem while retaining the original on filesystem failure."""
-    try:
-        background.rename(new_path)
-        return new_path
-    except OSError:  # pragma: no cover
-        return background
-
-
-def _normalize_background_name(separation_out_dir, vocals, background):
-    """Standardizes background stem filename to match vocal pairing."""
-    if "(background)" in background.name.lower():
-        return background
-
-    new_name = _normalized_background_name(vocals)
-    if new_name is None:
-        return background
-    new_path = separation_out_dir / new_name
-    return background if new_path.exists() else _rename_background_stem(background, new_path)
 
 
 def _log_separation_failure(separation_out_dir, v_valid, b_valid):
@@ -326,21 +284,43 @@ def _verify_separation_output(separation_out_dir, original_wav):
     return None, None
 
 
+def _separator_params(output_dir, normalization_threshold=_denoise_chunking.WHOLE_FILE_PEAK):
+    """The audio-separator constructor's arguments: the output folder, the threshold and the batching parameters."""
+    return {
+        "output_dir": str(output_dir),
+        "model_file_dir": str(MODELS_DIR),
+        "output_format": "wav",
+        "use_soundfile": True,
+        "normalization_threshold": normalization_threshold,
+        "vr_params": {"batch_size": GPU_BATCH_SIZE, "window_size": 320},
+        "mdxc_params": {"batch_size": GPU_BATCH_SIZE},
+        "mdx_params": {"batch_size": GPU_BATCH_SIZE},
+        # Pinned to audio-separator's own defaults (all off) so that an upgrade
+        # that flips one cannot silently change inference precision or output.
+        "use_autocast": False,
+        "use_native_fp16": False,
+        "use_torch_compile": False,
+    }
+
+
 def _build_separator(output_dir, normalization_threshold=_denoise_chunking.WHOLE_FILE_PEAK):
     """Configures audio-separator instance with dynamic batching parameters."""
     separator_class = _get_audio_separator_class()
-    model_dir = MODELS_DIR
-    model_dir.mkdir(parents=True, exist_ok=True)
-    return separator_class(
-        output_dir=str(output_dir),
-        model_file_dir=str(model_dir),
-        output_format="wav",
-        use_soundfile=True,
-        normalization_threshold=normalization_threshold,
-        vr_params={"batch_size": GPU_BATCH_SIZE, "window_size": 320},
-        mdxc_params={"batch_size": GPU_BATCH_SIZE},
-        mdx_params={"batch_size": GPU_BATCH_SIZE},
-    )
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    return separator_class(**_separator_params(output_dir, normalization_threshold))
+
+
+def _loaded_separator(output_dir, model_name, normalization_threshold=_denoise_chunking.WHOLE_FILE_PEAK):
+    """A separator with `model_name` loaded, writing into `output_dir`: kept loaded between renders of the file when
+    `separator_cache_enable` is on (`modules/separator_cache.py`), else built and loaded for this call."""
+
+    def build_and_load():
+        separator = _build_separator(output_dir, normalization_threshold=normalization_threshold)
+        _load_separator_model(separator, model_name)
+        return separator
+
+    key = _separator_cache.cache_key(model_name, _separator_params(output_dir, normalization_threshold))
+    return _separator_cache.get(key, (output_dir, normalization_threshold), build_and_load)
 
 
 def _resolve_separation_result(separation_out_dir, original_wav, output_files):
@@ -374,14 +354,11 @@ def _purge_corrupted_model_file(model_name):
 
 
 def _load_separator_model(separator, model_name):
-    """Loads model into separator, automatically purging and re-downloading if corrupt."""
+    """Loads model into separator, purging and re-downloading it if corrupt; out of memory raises and keeps the file."""
     log_msg(f"    [AI] Loading Model: {model_name}")
-    try:
-        separator.load_model(model_filename=model_name)
-    except Exception as exc:
-        log_msg(f"    [Warning] Initial model load failed ({exc}). Purging local file and retrying...", is_error=True)
-        _purge_corrupted_model_file(model_name)
-        separator.load_model(model_filename=model_name)
+    _oom_report.load_model_or_purge(
+        lambda: separator.load_model(model_filename=model_name), model_name, _purge_corrupted_model_file, log_msg
+    )
 
 
 def _separate_stems_step(original_wav, separation_out_dir, vocals_model=None):
@@ -398,22 +375,19 @@ def _separate_stems_step(original_wav, separation_out_dir, vocals_model=None):
     log_msg("  [Step 1/5] Separating Stems (BS-Roformer - AI Engine)...")
 
     try:
-        separator = _build_separator(separation_out_dir)
-
         model_name = _resolve_override(vocals_model, VOCALS_MODEL)
-        _load_separator_model(separator, model_name)
-
-        log_msg("    [AI] Starting Inference (GPU Accelerated)...")
-        output_files = separator.separate(str(original_wav))
+        with _ram_reservations.reserved("the stem separator", _denoise_chunking.reservation_gb(original_wav)):
+            fetch = _model_fetcher(model_name, separation_out_dir)
+            output_files = _stem_chunking.separate(original_wav, separation_out_dir, model_name, _loaded_separator, fetch)
 
         if output_files is None:
             raise RuntimeError("Separation completed but output stems were not identified.")
 
         return _resolve_separation_result(separation_out_dir, original_wav, output_files)
 
-    except Exception as e:  # pragma: no cover
+    except Exception as e:
         log_msg(f"    [Error] AI Separation failed: {e}", is_error=True)
-        raise e
+        raise
 
 
 def _clear_cuda_retry_state():
@@ -552,10 +526,9 @@ def _select_denoised_candidate(candidates_denoised, warning_message, input_wav, 
 
 def _denoise_whole(input_wav, denoised_output_dir, model_name, warning_message, fallback_on_failure):
     """Denoises the track in one pass and selects the clean stem from what the separator wrote."""
-    separator = _build_separator(denoised_output_dir)
-    _load_separator_model(separator, model_name)
+    separator = _loaded_separator(denoised_output_dir, model_name)
     log_msg("    [AI] Starting Inference (GPU Accelerated)...")
-    separator.separate(str(input_wav))
+    _separator_cache.separate(separator, str(_tape_context.scaled_input(input_wav, denoised_output_dir)))
     candidates_denoised = sorted(denoised_output_dir.glob(WAV_GLOB), key=lambda path: path.name.lower())
     return _select_denoised_candidate(candidates_denoised, warning_message, input_wav, fallback_on_failure, model_name)
 
@@ -569,9 +542,8 @@ def _denoise_one_chunk(model_name):
 
     def denoise_chunk(chunk_wav, out_dir):
         out_dir.mkdir(parents=True, exist_ok=True)
-        separator = _build_separator(out_dir, normalization_threshold=_denoise_chunking.CHUNK_PEAK)
-        _load_separator_model(separator, model_name)
-        separator.separate(str(chunk_wav))
+        separator = _loaded_separator(out_dir, model_name, normalization_threshold=_denoise_chunking.CHUNK_PEAK)
+        _separator_cache.separate(separator, str(chunk_wav))
         produced = _denoise_chunking.clean_output_in(out_dir, model_name)
         if produced is None:
             raise RuntimeError(f"The denoiser ({model_name}) produced no clean stem for {chunk_wav.name}")
@@ -596,13 +568,14 @@ def _run_denoise_separator(
     """
     try:
         model_name = _resolve_override(denoise_model, DENOISE_MODEL)
-        if _denoise_chunking.duration_needs_chunking(input_wav):
-            fetch = _model_fetcher(model_name, denoised_output_dir)
-            result = _denoise_chunking.run(
-                input_wav, denoised_output_dir, _denoise_one_chunk(model_name), model_name=model_name, fetch_model=fetch
-            )
-        else:
-            result = _denoise_whole(input_wav, denoised_output_dir, model_name, warning_message, fallback_on_failure)
+        with _ram_reservations.reserved("the neural denoiser", _denoise_chunking.reservation_gb(input_wav)):
+            if _denoise_chunking.duration_needs_chunking(input_wav):
+                fetch = _model_fetcher(model_name, denoised_output_dir)
+                result = _denoise_chunking.run(
+                    input_wav, denoised_output_dir, _denoise_one_chunk(model_name), model_name=model_name, fetch_model=fetch
+                )
+            else:
+                result = _denoise_whole(input_wav, denoised_output_dir, model_name, warning_message, fallback_on_failure)
         log_msg(f"    {selected_label}: {result.name}")
         return _ensure_float_pcm(result)
 
@@ -616,7 +589,8 @@ def _run_denoise_separator(
 def _write_float_blocks_atomic(wav_path, info, temp_path):
     """Streams audio blocks to a temporary float32 WAV and replaces target."""
     try:
-        with sf.SoundFile(str(temp_path), mode="w", samplerate=info.samplerate, channels=info.channels, subtype="FLOAT") as out_f:
+        fmt = _wav_rf64.sf_format(info.frames, info.channels)
+        with sf.SoundFile(str(temp_path), "w", info.samplerate, info.channels, "FLOAT", format=fmt) as out_f:
             for block in sf.blocks(str(wav_path), blocksize=65536, dtype="float32", always_2d=True):
                 out_f.write(block)
         temp_path.replace(wav_path)
@@ -1171,6 +1145,7 @@ def _run_dsp_filter_file(input_wav, output_wav, filter_expr, desc, total_duratio
         filter_expr,
         "-acodec",
         "pcm_f32le",
+        *_wav_rf64.ffmpeg_rf64_args(input_wav, PIPELINE_SAMPLE_RATE, _utils.FFPROBE_BIN),
         "-ar",
         str(PIPELINE_SAMPLE_RATE),
         "-y",
@@ -1336,7 +1311,19 @@ NEURAL_FLAGS = ("spectral_denoise", "physical_repair", "deepfilternet", "hum_can
 
 
 def _run_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration):
-    """The neural model: DeepFilterNet when asked for, else Resemble when asked for, else the UVR / RoFormer separator."""
+    """The neural model: the switched model when `neural_model_switch` names one (modules/model_switch.py), else
+    DeepFilterNet when asked for, else Resemble when asked for, else the UVR / RoFormer separator."""
+    return _model_switch.run_or(
+        _config.NEURAL_MODEL_SWITCH,
+        surgical_wav,
+        audio_dir,
+        lambda: _chain_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration),
+        _config.DFN_ATTEN_LIM_DB,
+    )
+
+
+def _chain_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration):
+    """The chain's own neural model: DeepFilterNet when asked for, else Resemble when asked for, else the separator."""
     return _deepfilter.denoise_or(
         surgical_wav,
         audio_dir / "deepfilter_denoised",
@@ -1354,12 +1341,17 @@ def _run_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, fl
 def _neural_output(original_wav, audio_dir, total_duration, denoise_model, strategy, flags):
     """Everything up to and including the neural model: (surgical_wav, denoised_wav).
 
-    The surgical notch (with its ring guard, `apl_surgical_ring_guard`, off by default), the
-    deterministic chain, the model choice and the model, in that order. The stage cache
-    (`modules/stage_cache.py`) replays exactly this pair; nothing here reads a post-neural
+    cathar's repair on pass 1's click, crackle, clip, dropout and hum events (`two_pass_cathar_repair_for_apl`, off;
+    `modules/cathar_repair_apl.py`, which hands on the strategy APL's repairs read), the defect-map repairs
+    (`apl_chain.defect_repairs`: head-switch buzz and mains hum inside pass 1's
+    event spans, both off by default), the surgical notch (with its ring guard,
+    `apl_surgical_ring_guard`, off by default), the deterministic chain, the model choice and
+    the model, in that order. The stage cache (`modules/stage_cache.py`) replays exactly this pair; nothing here reads a post-neural
     setting.
     """
     model_to_use = _resolve_adaptive_denoise_model(strategy, denoise_model)
+    original_wav, strategy = _cathar_repair_apl.apply_when_needed(original_wav, audio_dir, strategy, total_duration)
+    original_wav = _apl_chain.defect_repairs(original_wav, audio_dir, strategy)
     surgical_wav = _pre_denoise_surgical_step(
         original_wav, audio_dir, total_duration=total_duration, strategy=strategy, hum_cancel=flags["hum_cancel"]
     )
@@ -1444,7 +1436,7 @@ def _post_neural_stages(original_wav, surgical_wav, cleaned_wav, audio_dir, tota
 
         cleaned_wav = _sibilant_guard.apply_when_needed(surgical_wav, cleaned_wav, audio_dir, strategy=strategy)
     # The post-neural suppressor and the air gate, each read only when opted in and its key is on.
-    cleaned_wav, apply_air = _post_neural_suppress.apply_when_needed(original_wav, cleaned_wav, audio_dir, stages)
+    cleaned_wav, apply_air = _post_neural_suppress.apply_when_needed(original_wav, cleaned_wav, audio_dir, stages, strategy)
     polished = _polish_full_audio_step(
         cleaned_wav,
         audio_dir,

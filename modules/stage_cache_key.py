@@ -104,6 +104,11 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "apl_post_neural_suppress_min_residual_db",
         "apl_reference_suppress",
         "apl_reference_release_db",
+        # The reference suppressor's gain upgrades (modules/suppressor_gain.py).
+        "suppress_cepstral_smoothing",
+        "suppress_omlsa_gain",
+        "suppress_masking_floor",
+        "reference_suppress_soft_guard",
         "linear_air_gate",
         "apl_neural_level_restore",
         # The burst ceiling after the polish (modules/burst_ceiling.py).
@@ -121,6 +126,58 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "sync_dtw_enable",
         # The stem path's background pass, which never enters the cached stages.
         "apl_music_bg_floor_db",
+        # Two-pass (modules/two_pass.py, two_pass_cluster.py) decides which renders exist, from which input, and how
+        # they are judged and stitched; what reaches a render is its input WAV and strategy, both in the key, so
+        # the preset children of one group share neural outputs whatever these settings are.
+        "two_pass_enable",
+        "two_pass_engine_per_scene",
+        "two_pass_engine_ear_pick",
+        "two_pass_rule_damage_cathar",
+        "two_pass_repair_events",
+        # The defect repair reaches the cached chain only through the group strategy's `defect_map`, which two-pass
+        # attaches with the key on (the strategy is in the key); the print source is read after the cached point.
+        "two_pass_defect_repair",
+        "two_pass_repair_before_print",
+        "two_pass_hop_ms",
+        "two_pass_event_max_s",
+        "two_pass_pad_s",
+        "two_pass_crossfade_s",
+        "two_pass_seam_fade",
+        "two_pass_ear_pick_min_s",
+        "ear_judge_prefer_music",
+        "two_pass_preset_min_s",
+        "two_pass_presets",
+        "two_pass_cluster_gate",
+        "two_pass_judge_own_span",
+        "two_pass_gate_whole_file_check",
+        "two_pass_gate_whole_file_cumulative",
+        "two_pass_engine_candidate",
+        "two_pass_concurrent_cathar",
+        "two_pass_candidates",
+        "two_pass_search",
+        "two_pass_search_knobs",
+        "two_pass_wow_correct",
+        # The model switch and the region choice (modules/two_pass_switch.py) pick and blend in the parent; the
+        # switched child's whole-tape prints reach the cached stages through `tape_context_dir`, which stays in.
+        "two_pass_model_switch",
+        "two_pass_region_select",
+        "two_pass_region_candidates",
+        "two_pass_blend_ramp_s",
+        # The tracked print and the control curves move only the reference suppressor and the pause fill, after the
+        # neural stage (modules/reference_suppress.py, pause_floor.py).
+        "two_pass_tracked_print",
+        "tracked_print_bounded",
+        "tracked_print_max_raise_db",
+        "tracked_print_spp_max_hz",
+        "two_pass_control_curves",
+        # `two_pass_cathar_repair_for_apl` is deliberately not here: cathar's repair (modules/cathar_repair_apl.py)
+        # runs inside the cached stages and changes the neural input, so the key stays in the config part, and its
+        # map reaches the key through the strategy's `cathar_repair_map`.
+        # Pass 1's defect map (modules/defect_map.py) reads the source, never a render's input.
+        "two_pass_defect_map",
+        # The model-switch presets two-pass adds (modules/model_switch.py); a preset child's own switch is in its key.
+        "two_pass_model_candidates",
+        "two_pass_control_table",
     }
 )
 
@@ -173,8 +230,12 @@ ENV_PREFIXES = (
 )
 ENV_NAMES = frozenset({"PYTHONHASHSEED"})
 # Matched by a prefix, but naming only where this run keeps its cache and its event records
-# (the event log bypasses the cache).
-ENV_UNKEYED = frozenset({CACHE_ENV_VAR, "AI_RESTORE_STAGE_CACHE_MAX_GB", "AI_RESTORE_EVENT_LOG"})
+# (the event log bypasses the cache), where this run reads its configuration (the values it reads are keyed
+# in `config`; a two-pass preset child names its overlay's path, which differs per preset) and which process
+# started it (a batch or preset child's parent): keyed, no two preset children could share a neural output.
+ENV_UNKEYED = frozenset(
+    {CACHE_ENV_VAR, "AI_RESTORE_STAGE_CACHE_MAX_GB", "AI_RESTORE_EVENT_LOG", "AI_RESTORE_CONFIG", "AI_RESTORE_BATCH_PARENT"}
+)
 
 # audio-separator's model parameter tables, read beside every model file.
 MODEL_DATA_FILES = frozenset({"vr_model_data.json", "mdx_model_data.json", "download_checks.json"})

@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import psutil
 
-from modules import batch_parent
+from modules import batch_parent, utils
 
 
 def test_token_names_this_process_and_reads_alive():
@@ -35,7 +35,7 @@ def test_an_unreadable_token_reads_alive():
 
 
 def test_no_watchdog_outside_a_batch():
-    assert batch_parent.start_watchdog(env={}) is None
+    assert batch_parent.start_watchdog(None, env={}) is None
 
 
 def test_the_watchdog_stops_the_child_once_the_parent_is_gone():
@@ -58,9 +58,9 @@ def test_stop_cleans_up_and_exits_with_the_parent_gone_code():
     with (
         patch("modules.utils.cleanup_subprocesses") as cleanup,
         patch("modules.utils.refuse_new_processes"),
-        patch.object(batch_parent.os, "_exit") as exit_,
+        patch.object(utils.os, "_exit") as exit_,
     ):
-        batch_parent._stop()
+        utils.stop_for_lost_parent()
     cleanup.assert_called_once()
     exit_.assert_called_once_with(batch_parent.EXIT_PARENT_GONE)
 
@@ -127,8 +127,8 @@ def test_stop_exits_even_when_logging_and_cleanup_fail():
         patch("modules.utils.log_msg", side_effect=OSError("disk full")),
         patch("modules.utils.cleanup_subprocesses", side_effect=RuntimeError("stuck")),
         patch("modules.utils.refuse_new_processes") as refuse,
-        patch.object(batch_parent.os, "_exit") as exit_,
+        patch.object(utils.os, "_exit") as exit_,
     ):
-        batch_parent._stop()
+        utils.stop_for_lost_parent()
     refuse.assert_called_once()
     exit_.assert_called_once_with(batch_parent.EXIT_PARENT_GONE)

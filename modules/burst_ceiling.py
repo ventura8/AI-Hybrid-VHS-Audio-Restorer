@@ -62,6 +62,7 @@ from .impulse_repair import _spans
 from .memory_guard import reraise_unrecoverable
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
+from .wav_rf64 import sf_format
 
 STAGE = "burst_ceiling"
 SCOPES = ("gaps", "edges")
@@ -466,7 +467,9 @@ def write_capped(restored_wav, target_wav, the_plan):
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(restored_wav)) as restored,
         sf.SoundFile(str(restored_wav)) as context,
-        sf.SoundFile(str(partial), "w", samplerate=restored.samplerate, channels=restored.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", restored.samplerate, restored.channels, "FLOAT", format=sf_format(restored.frames, restored.channels)
+        ) as out,
     ):
         for start in range(0, restored.frames, BLOCK_SAMPLES):
             block = restored.read(BLOCK_SAMPLES, dtype="float32", always_2d=True)

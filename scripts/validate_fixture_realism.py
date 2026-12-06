@@ -55,6 +55,7 @@ the setting that actually resolves, and restores the tree afterwards.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import statistics
@@ -84,27 +85,71 @@ SPEECH_LED_CLASSES = ("speech", "music")
 MUSIC_ONLY_CLASSES = ("musicled", "musiconly")
 
 # (label, better variant, worse variant, classes to judge on, rule, what real tape found)
+# The factor, the probe and the tonal gate are the subtraction stage's settings, and it ships
+# off (`apl_enable_spectral_denoise`, the listener round of 2026-09-25): patched alone they
+# never reach the subtraction, and both sides of three comparisons rendered identical
+# outputs (2026-12-04). Those three are measured with the stage switched on in both
+# variants. Two of the keys are read elsewhere too, so a patch is not inert with the stage
+# off: `apl_tonal_flatness_max` by the hum canceller (modules/hum_cancel.py), the plosive
+# tamer (modules/plosive_tamer.py) and the scanner (modules/auto_scanner.py), and
+# `apl_noiseprint_duration_s` by the post-neural suppressor (modules/post_neural_suppress.py)
+# and the scanner. "tonal gate on vs off (music)" therefore also moves the hum canceller
+# and the plosive tamer on its music fixtures.
+# The probe is judged on the speech-led classes only: on tonal material the subtraction
+# reads APL_NOISEPRINT_TONAL_S, not apl_noiseprint_duration_s (spectral_denoise._material),
+# so the probe key never reaches a tonal fixture.
 COMPARISONS = (
     (
         "alpha 3.0 vs 1.8 (speech-led)",
-        "no_tonal_gate",
-        "alpha_1_8",
+        "subtraction_on_no_tonal_gate",
+        "subtraction_on_alpha_1_8",
         SPEECH_LED_CLASSES,
         REMOVAL_DOMINATES,
         "+3.35 dB removal for +0.07 deviation",
     ),
-    ("probe 2.5 s vs 0.75 s", "current", "apl_probe_0s75", None, REMOVAL_DOMINATES, "+3.39 dB removal for +0.12 deviation"),
+    (
+        "probe 2.5 s vs 0.75 s",
+        "subtraction_on_probe_2s5",
+        "subtraction_on_probe_0s75",
+        SPEECH_LED_CLASSES,
+        REMOVAL_DOMINATES,
+        "+3.39 dB removal for +0.12 deviation",
+    ),
     ("UVR-DeNoise vs DeepFilterNet", "current", "deepfilternet", None, DEVIATION_DECIDES, "deviation 0.22 against 0.66"),
-    ("tonal gate on vs off (music)", "current", "no_tonal_gate", MUSIC_CLASSES, DEVIATION_DECIDES, "deviation 0.49 to 0.33"),
+    (
+        "tonal gate on vs off (music)",
+        "subtraction_on",
+        "subtraction_on_no_tonal_gate",
+        MUSIC_CLASSES,
+        DEVIATION_DECIDES,
+        "deviation 0.49 to 0.33",
+    ),
 )
+# What each comparison must change in the resolved configuration for its two sides to be
+# different chains: (settings both sides must resolve to the given value; settings the sides
+# must differ on). Checked before any fixture is scored, so a comparison of a stage the chain
+# no longer runs fails at once instead of reporting a tie after hours of rendering.
+SUBTRACTION_RUNS = (("apl_enable_spectral_denoise", "True"),)
+# apl_use_deepfilternet is read in processing._chain_neural_model, which runs only when
+# `neural_model_switch` names no model (modules/model_switch.run_or) and the neural stage is
+# not skipped on tonal material (`apl_tonal_skip_neural`). `apl_neural_model` does not
+# override it: DeepFilterNet is chosen before the separator the model names.
+DFN_RUNS = (("neural_model_switch", ""), ("apl_tonal_skip_neural", "False"))
+EFFECTIVE = {
+    "alpha 3.0 vs 1.8 (speech-led)": (SUBTRACTION_RUNS, ("apl_spectral_alpha",)),
+    "probe 2.5 s vs 0.75 s": (SUBTRACTION_RUNS, ("apl_noiseprint_duration_s",)),
+    "UVR-DeNoise vs DeepFilterNet": (DFN_RUNS, ("apl_use_deepfilternet",)),
+    "tonal gate on vs off (music)": (SUBTRACTION_RUNS, ("apl_tonal_flatness_max",)),
+    "alpha 3.0 vs 1.8 (music-only)": (SUBTRACTION_RUNS, ("apl_spectral_alpha",)),
+}
 # Comparisons a fixture class is known not to reproduce: reported under the table with the
 # real-tape reading they miss, and excused from the exit status.
 # (label, better variant, worse variant, classes, why)
 BLIND_SPOTS = (
     (
         "alpha 3.0 vs 1.8 (music-only)",
-        "no_tonal_gate",
-        "alpha_1_8",
+        "subtraction_on_no_tonal_gate",
+        "subtraction_on_alpha_1_8",
         MUSIC_ONLY_CLASSES,
         "no quiet frames that are noise, so the factor's cost reads as programme lost; real tape's most tonal tenth: +2.77 dB for +0.00",
     ),
@@ -239,9 +284,56 @@ def _trade_rows(config_name, fixtures_dir, work_root):
             scored = measure(degraded, restored)
             if scored:
                 rows.append(
-                    {"fixture": fixture_dir.name, "class": _class_of(fixture_dir.name), "family": _family_of(fixture_dir.name), **scored}
+                    {
+                        "fixture": fixture_dir.name,
+                        "class": _class_of(fixture_dir.name),
+                        "family": _family_of(fixture_dir.name),
+                        "digest": _digest(restored),
+                        **scored,
+                    }
                 )
     return rows
+
+
+def _digest(path):
+    """The SHA-256 of a restored output, so two sides that rendered the same bytes can be told apart from a tie."""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _digests_by_class(rows, classes):
+    """{class: {fixture: digest}} over the rows of the given classes (every class when None)."""
+    grouped = {}
+    for row in rows:
+        if row.get("digest") and (classes is None or row["class"] in classes):
+            grouped.setdefault(row["class"], {})[row["fixture"]] = row["digest"]
+    return grouped
+
+
+def _identical_classes(results, better, worse, classes):
+    """The classes on which both sides rendered byte-identical outputs on every fixture they share."""
+    a = _digests_by_class(results[better]["trade"], classes)
+    b = _digests_by_class(results[worse]["trade"], classes)
+    dead = []
+    for name in sorted(set(a) & set(b)):
+        shared = set(a[name]) & set(b[name])
+        if shared and all(a[name][f] == b[name][f] for f in shared):
+            dead.append(name)
+    return dead
+
+
+def _report_dead(results):
+    """Warns of every comparison whose two sides rendered identical bytes on a class; returns ["label: class"].
+
+    A stage gate inside the chain (the subtraction's SNR margin, spectral_denoise.should_apply)
+    can leave both sides the same chain on a file even when the preflight passed, and a dead
+    comparison must read as such, not as a tie.
+    """
+    dead = []
+    for label, better, worse, classes in [c[:4] for c in COMPARISONS + BLIND_SPOTS]:
+        dead.extend(f"{label}: {name}" for name in _identical_classes(results, better, worse, classes))
+    for entry in dead:
+        print(f"WARNING: both sides rendered byte-identical outputs ({entry}); the comparison measured nothing there")
+    return dead
 
 
 def _class_of(fixture_name):
@@ -295,6 +387,43 @@ def _measure_all(configs, fixtures_dir, variants, limit, work_root):
     finally:
         sweep._git_restore(targets)
     return results
+
+
+def _ineffective(label, resolved_better, resolved_worse):
+    """Why a comparison's two resolved configurations are not two different chains, or None."""
+    requires, keys = EFFECTIVE[label]
+    for name, resolved in (("better", resolved_better), ("worse", resolved_worse)):
+        unmet = _unmet(requires, resolved)
+        if unmet:
+            return f"{label}: {', '.join(unmet)} is off on the {name} side, so the setting reaches no stage"
+    if all(resolved_better.get(key) == resolved_worse.get(key) for key in keys):
+        return f"{label}: both sides resolve {', '.join(keys)} the same"
+    return None
+
+
+def _unmet(requires, resolved):
+    """The required settings a resolved configuration does not hold at their required value."""
+    return [key for key, value in requires if resolved.get(key) != value]
+
+
+def _resolve(name):
+    """The configuration one variant resolves to, the tree patched and restored around the read."""
+    targets = sweep._files_touched([name]) if name != "current" else []
+    try:
+        if name != "current":
+            sweep._apply(name)
+        return sweep._resolved_config(name)
+    finally:
+        sweep._git_restore(targets)
+
+
+def _check_effective():
+    """Refuses to run when any comparison's patch does not change a setting a running stage reads."""
+    pairs = [(c[0], c[1], c[2]) for c in COMPARISONS] + [(b[0], b[1], b[2]) for b in BLIND_SPOTS]
+    resolved = {name: _resolve(name) for name in sorted({n for _, a, b in pairs for n in (a, b)})}
+    problems = [p for p in (_ineffective(label, resolved[a], resolved[b]) for label, a, b in pairs) if p]
+    if problems:
+        raise SystemExit("comparisons that would measure nothing: " + "; ".join(problems))
 
 
 def _trade_medians(results, better, worse, classes):
@@ -555,11 +684,13 @@ def main():
     checks = [name for on_name, off_name, _damaged in STAGE_CHECKS for name in (on_name, off_name) if name != "current"]
     patched = [c for c in configs if c != "current"] + ([] if args.skip_defects else ["no_repair", *checks])
     sweep._require_clean(sweep._files_touched(patched))
+    _check_effective()
     results = _measure_all(configs, args.fixtures_dir, args.variants, args.limit, args.work_dir)
     agree = _report_trade(results)
     _report_reference(results)
     _report_classes(results)
     summary = {"agreement": agree, "comparisons": len(COMPARISONS), "scored": {k: len(v["trade"]) for k, v in results.items()}}
+    summary["dead_comparisons"] = _report_dead(results)
     if not args.skip_defects:
         summary["detector_misses"], summary["blind_classes"], summary["repair_not_free"] = _defect_checks(args, results)
     (args.work_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")

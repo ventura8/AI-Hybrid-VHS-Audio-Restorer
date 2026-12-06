@@ -117,6 +117,16 @@ poetry run python tests/tooling/quality_gate.py
     pytest with `PYTHONPATH=.` from the worktree's `/mnt/...` path. Keep the
     venv in the home directory: WSL wipes `/tmp` when the distribution
     stops.
+- **Tests that pass here and fail on CI (PR #28, 2026-12-06)**: the
+  CI runner has no `ml` group, no ffmpeg binary, no E: drive and about
+  16 GB of RAM. A test must not read the host: pin `batch_jobs.total_ram_gb`
+  and `batch_free_memory.free_gb` (a live `free_gb` made an admission test
+  wait forever, hitting the 1 h job limit), skip on
+  `shutil.which(utils.FFMPEG_BIN)` (the setting falls back to the string
+  `ffmpeg`, always truthy), require a non-empty `Path.anchor` before a
+  media-drive check (a Windows path on Linux has none, and `Path("")`
+  exists), and use `pytest.importorskip` for `ml` packages such as
+  librosa.
 
 ## Mocking Conventions and Invariants
 
@@ -131,3 +141,6 @@ poetry run python tests/tooling/quality_gate.py
    (Grade A). Use `@pytest.mark.parametrize` instead of consecutive assertions.
 1. **Coverage Floor**: Strict $\\ge 90.00%$ coverage required on every single
    source module.
+1. **Byte-Identity on Float WAVs**: libsndfile writes the write time into 4
+   bytes of a float WAV's PEAK chunk, so two identical renders differ there.
+   Compare through `tests/unit/wav_bytes.py`, which zeroes those bytes.

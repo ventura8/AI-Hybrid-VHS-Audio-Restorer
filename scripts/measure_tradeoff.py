@@ -36,7 +36,6 @@ import argparse
 import json
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -52,7 +51,7 @@ from modules.ear import pair_alignment
 from modules.ear.levels import measure
 from modules.hardware import get_gpu_name
 from modules.utils import FFMPEG_BIN
-from scripts.cli_paths import confined_path, existing_path_arg, path_arg
+from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
 from scripts.ia_benchmark_common import _run_mode_restoration
 
 
@@ -175,7 +174,7 @@ def main():
         raise SystemExit(f"--label {args.label!r} collides with a requested mode; the rows would be merged into one")
     results = {labels[mode]: [] for mode in args.modes}
 
-    with tempfile.TemporaryDirectory(prefix="tradeoff_") as temp:
+    with scratch_dir("tradeoff_") as temp:
         temp_dir = Path(temp)
         for seen, (record, clip) in enumerate(_present_clips(catalog, args.corpus_dir, args.limit), start=1):
             _measure_clip_modes(clip, record, args, labels, results, (gpu_name, temp_dir))

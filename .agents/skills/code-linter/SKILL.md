@@ -71,8 +71,8 @@ poetry run pip-audit
 ### 6. Radon Maintainability and Cyclomatic Complexity Gates
 
 ```powershell
-poetry run python tests/tooling/radon_cc_gate.py
-poetry run python tests/tooling/radon_mi_gate.py
+poetry run python tests/tooling/radon_cc_gate.py radon-cc-report.json
+poetry run python tests/tooling/radon_mi_gate.py radon-mi-report.json
 ```
 
 ### 7. SonarQube Cloud (CI only)
@@ -85,6 +85,44 @@ quality gate block the check. There is no local scanner: read the findings on
 sonarcloud.io (or through the SonarQube IDE binding) and fix them at the
 source; a `# NOSONAR` marker counts as a suppression and is forbidden like
 every other one. Exclusions belong in the properties file with a reason.
+
+## Tool Quirks (measured 2026-12-05)
+
+- **pylint is errors-only**: the gate (`run_pipeline_locally.ps1`, about
+  lines 232-241) runs:
+
+  ```text
+  poetry run pylint --errors-only modules tests restore_audio_hybrid.py scripts/apply_patches.py
+  ```
+
+  There is no pylintrc and no fail-under, so only E and F messages
+  fail it; the score is irrelevant. Run by hand from a worktree, pylint needs
+  `PYTHONPATH=.`, or it reports a false E0401 for `modules`.
+
+- **ruff and isort disagree on aliased imports**: a merged
+  `from modules import a, b` line beside
+  `from modules import config as cfg` has no ordering both accept (ruff
+  wants the aliased import on its own line and the rest merged;
+  isort's black profile sorts the `as` line in place). Write
+  `import modules.config as cfg` instead, as `tests/unit` already does
+  (`test_cathar_music_round_c3.py`).
+
+- **Lint beside a confirm campaign**: while one runs, no command line may
+  contain `restore_audio_hybrid`, `tune_restoration`, `validate_restoration`,
+  `validate_` or `autotune`; `scripts/confirm_presets_tally.other_jobs` sees
+  it and makes the campaign wait. Lint directories rather than naming such
+  files, select tests with `pytest -k`, and never pass
+  `--cov=restore_audio_hybrid` then.
+
+- **Radon MI under 20 on a test file**: split the file. A new test pushed
+  `test_ear_hum_line.py` to MI 19.37.
+
+- **ML-group imports and CI pylint**: CI installs no `ml` group, so
+  `pylint --errors-only` fails E0401 on a plain `import soxr` or
+  `import onnxruntime`, even inside a function, while the local venv
+  passes. Load such a package with `importlib.import_module("name")` at
+  the point of use; `patch.dict("sys.modules", ...)` in tests still works
+  (PR #28, `modules/dtw_load.py`, `modules/dfn_denoise.py`).
 
 ## Hard Invariants
 
@@ -127,3 +165,36 @@ every other one. Exclusions belong in the properties file with a reason.
   (the 2026-09-21 gate
   forced `test_cathar_noiseprint.py`, `test_tune_restoration_scoreboard.py`
   and `test_utils_binaries.py` out of files that had grown past that).
+- **MI Is Numeric**: radon's letter A starts above 19, not at 20, so a
+  grade-only check let 19.0-19.99 through: until 2026-12-04
+  `radon_mi_gate.py` checked the letter alone and passed `modules/filters.py`
+  at 19.36, `modules/processing.py` at 19.22 and nine unit test files. The
+  gate now also requires `MI_MIN_SCORE` (20.0) on every reported file. List
+  the near misses with
+  `radon mi -s modules tests/unit tests/integration | awk -F'[()]' '$2+0<20'`.
+  To raise a module, move a self-contained helper group into its own module
+  and import it back, leaving the names tests patch (`modules.filters.X`)
+  where they are looked up (`modules/enclosure_resonance.py`,
+  `modules/stem_naming.py`); a test file splits into `<name>_part2.py`,
+  importing its helpers from the first half and copying its fixtures.
+- **Radon Scope**: since 2026-12-04 both Radon gates read `modules`,
+  `tests/conftest.py`, `tests/unit`, `tests/integration`,
+  `restore_audio_hybrid.py`, `scripts` and `tests/tooling` (the scope
+  SonarQube scans). Every file there holds MI >= 20 with no exception. To
+  get there `scripts/tune_restoration.py` (0.00) moved its settings checks,
+  scoreboard and excerpt helpers into `scripts/tune_config_checks.py`,
+  `scripts/tune_scoreboard.py` and `scripts/tune_excerpts.py`, and
+  `scripts/autotune_restoration.py` (18.33) its knob tables into
+  `scripts/autotune_knob_tables.py`; both re-export every moved name, and
+  keep in themselves every function that calls a name tests patch on them
+  (`tr.is_valid_video`, `tr.resolved_config`, `tr.merge_families`,
+  `at.tune.probe_duration`, ...). Their `--help` output and a probe of
+  their tables, rankings and batches matched HEAD byte for byte. The unused
+  `tests/tooling/mock_numpy.py` (7.53) was deleted.
+- **CC Legacy List**: the CC gate holds every block in that scope to A except
+  the files in `CC_LEGACY_EXCLUDED_FILES` (`tests/tooling/radon_cc_gate.py`):
+  33 research and corpus scripts under `scripts/` that held B-F blocks when
+  the scope widened (the `tune_*` split files among them). It is a named
+  list, not a pragma; `tests/unit/test_radon_cc_gate.py` fails when a listed
+  file is gone or has reached A, so the list only shrinks. Bring a file to A
+  and drop its entry; never add one.

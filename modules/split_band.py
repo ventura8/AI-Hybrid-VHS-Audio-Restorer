@@ -18,6 +18,7 @@ import soundfile as sf
 
 from .hygiene import atomic_target
 from .utils import is_valid_audio
+from .wav_rf64 import sf_format
 
 # Odd, so the centre tap is a sample and the sum of the bands is a whole-sample delay.
 TAPS = 511
@@ -95,7 +96,7 @@ def recombine(low_wav, high_wav, target_wav, hz, taps=TAPS):
         h_lo, h_hi = crossover(low.samplerate, hz, taps)
         with (
             atomic_target(target) as partial,
-            sf.SoundFile(str(partial), "w", samplerate=low.samplerate, channels=low.channels, subtype="FLOAT") as out,
+            sf.SoundFile(str(partial), "w", low.samplerate, low.channels, "FLOAT", format=sf_format(low.frames, low.channels)) as out,
         ):
             _write_advanced(out, _band_sum(low, high, h_lo, h_hi), (taps - 1) // 2)
     return target

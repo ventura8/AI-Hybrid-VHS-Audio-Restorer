@@ -103,7 +103,7 @@ def test_feature_stack_tolerates_digital_silence():
     assert np.isfinite(stack).all()
 
 
-def test_weights_from_a_different_feature_set_are_refused(tmp_path):
+def test_weights_from_a_different_feature_set_are_refused():
     """A stale weights file skips the blend instead of taking the restoration down.
 
     The feature definition and the fitted weights have to move together. A mismatch used to

@@ -21,14 +21,28 @@ that decide it, so a tie keeps the rule's pick. The sibilance and learned (MOS, 
 of the harness are not here: they need models the app does not load for this.
 """
 
+import tempfile
+import traceback
 from dataclasses import dataclass, field
 from math import gcd
+from pathlib import Path
 
 import numpy as np
 import soundfile as sf
 from scipy.signal import resample_poly
 
-from modules.ear import audio_io, balance_metrics, hiss_floor, hiss_pause, hiss_programme, hiss_stationary, pause_metrics, source_profile
+from modules import hygiene
+from modules.ear import (
+    audio_io,
+    balance_metrics,
+    hiss_floor,
+    hiss_pause,
+    hiss_programme,
+    hiss_stationary,
+    judge_memo,
+    pause_metrics,
+    source_profile,
+)
 
 WINDOW_S, HOP_S = 15.0, 7.5
 TAIL_PERCENTILE = 10.0
@@ -100,18 +114,55 @@ class Verdict:
         return self.distance is not None and not self.trips
 
 
-def _mono(path):
-    audio, rate = sf.read(str(path), dtype="float32", always_2d=True)
-    return audio.mean(axis=1), int(rate)
+MONO_BLOCK_FRAMES = 1 << 20
+
+
+SCRATCH_PREFIX = hygiene.JUDGE_SCRATCH_PREFIX
+
+
+class Scratch:
+    """Disk-backed arrays for one `judge` call: `allocate(length, dtype)` gives a writable `np.memmap` in `folder`
+    (an empty array for no samples). The judge's whole-file signals live there instead of in RAM, and every window
+    is read back from them; the arithmetic on them is the RAM arrays' (same dtype, layout and operations), so every
+    reading is the same float (`tests/unit/test_ear_judge_scratch.py`)."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.count = 0
+
+    def allocate(self, length, dtype):
+        if length == 0:
+            return np.empty(0, dtype=dtype)
+        self.count += 1
+        return np.memmap(self.folder / f"{self.count}.f{np.dtype(dtype).itemsize * 8}", dtype=dtype, mode="w+", shape=(length,))
+
+
+def _mono(path, allocate=np.empty):
+    """The file as float32 mono, its channels averaged block by block into one `allocate`d array: each frame's mean is
+    the one the whole-file read gave, without the whole multichannel copy beside it."""
+    with sf.SoundFile(str(path)) as handle:
+        mono = allocate(handle.frames, np.float32)
+        start = 0
+        for block in handle.blocks(blocksize=MONO_BLOCK_FRAMES, dtype="float32", always_2d=True):
+            stop = start + len(block)
+            mono[start:stop] = block.mean(axis=1)
+            start = stop
+        return mono[:start], int(handle.samplerate)
 
 
 def _context(source, output, rate):
     """The hiss context the runner builds (`runner.hiss_context`): R0's programme band and brickwall, the anchor, the
     loud-frame levels. Without R0's band the anchor never validates and the hiss readings abstain."""
+    key = (judge_memo.digest(source), rate, hiss_floor.L_CRIT_DB)
+    profile, anchor, loud = judge_memo.source_side(key, lambda: _source_side(source, rate))
+    return hiss_floor.HissContext(anchor, profile.get("brickwall_hz"), hiss_floor.L_CRIT_DB - loud, loud, hiss_floor.loud_db(output))
+
+
+def _source_side(source, rate):
+    """`(profile, anchor, loud)`: the source's half of the hiss context."""
     profile = source_profile.capture_profile(source, rate)
     anchor = hiss_stationary.source_anchor(source, rate, profile.get("prog_bandwidth_hz"), profile.get("brickwall_hz"))
-    loud = hiss_floor.loud_db(source)
-    return hiss_floor.HissContext(anchor, profile.get("brickwall_hz"), hiss_floor.L_CRIT_DB - loud, loud, hiss_floor.loud_db(output))
+    return profile, anchor, hiss_floor.loud_db(source)
 
 
 def _window_readings(src, out, rate, context):
@@ -203,23 +254,80 @@ def _unranked(key, value, music):
     return value is None or (music and key.split(".", 1)[0] in SPEECH_ONLY)
 
 
-def _to_rate(audio, rate_in, rate_out):
-    """`audio` resampled from `rate_in` to `rate_out` (unchanged when they match)."""
+def _to_rate(audio, rate_in, rate_out, allocate=np.empty):
+    """`audio` resampled from `rate_in` to `rate_out` (unchanged when they match), cast to float32 into an `allocate`d
+    array. resample_poly runs on the whole signal as before (its FIR phases are not split)."""
     if rate_in == rate_out:
         return audio
     common = gcd(rate_in, rate_out)
-    return resample_poly(audio, rate_out // common, rate_in // common).astype(np.float32)
+    resampled = resample_poly(audio, rate_out // common, rate_in // common)
+    cast = allocate(len(resampled), np.float32)
+    cast[...] = resampled
+    return cast
 
 
 def judge(source_wav, output_wav):
     """The `Verdict` of one render against its source (both read as mono, the render at the source's rate, aligned and
-    gain-matched). `music` is the source's route majority, so two renders of one source are ranked the same way."""
-    source, rate = _mono(source_wav)
-    output, out_rate = _mono(output_wav)
-    if len(source) < int(WINDOW_S * rate):
+    gain-matched). `music` is the source's route majority, so two renders of one source are ranked the same way.
+
+    The whole-file signals live in a scratch folder beside the render (`Scratch`), removed on return; on a failure
+    the traceback's frames are cleared first, so no mapped file stays open."""
+    folder = Path(tempfile.mkdtemp(prefix=SCRATCH_PREFIX, dir=Path(output_wav).parent))
+    try:
+        return _judge_on(source_wav, output_wav, Scratch(folder).allocate)
+    except BaseException as exc:
+        traceback.clear_frames(exc.__traceback__)
+        raise
+    finally:
+        # Every memmap is a local of `_judge_on`, gone on return; `remove_scratch` collects any cycle still holding
+        # one, retries the delete Windows refuses while a view is mapped, and logs a WARNING if the folder stays (the
+        # work directory's sweep removes it later, `hygiene.sweep_judge_scratch`).
+        hygiene.remove_scratch(folder)
+
+
+def _judge_on(source_wav, output_wav, allocate):
+    """`judge` with its whole-file arrays made by `allocate`."""
+    source, rate = _mono(source_wav, allocate)
+    output, out_rate = _mono(output_wav, allocate)
+    output = _to_rate(output, out_rate, rate, allocate)
+    key = (judge_memo.digest(source, output), rate, hiss_floor.L_CRIT_DB)
+    pair = [source, output]
+    del source, output
+    return judge_memo.verdict(key, lambda: _judged_handed(pair, rate, allocate))
+
+
+def _judged_handed(pair, rate, allocate=np.empty):
+    """`_judged` on `[source, output]` handed over (the list is emptied): each side is widened to float64 and its
+    float32 read dropped before the next, and the float64 pair goes to `aligned_pair` without a further copy. The same
+    samples and readings as `_judged`; on a 4 h group about a third of its peak."""
+    if min(len(side) for side in pair) < int(WINDOW_S * rate):
+        pair.clear()
         return Verdict()
-    output = _to_rate(output, out_rate, rate)
+    for index, side in enumerate(pair):
+        pair[index] = _widened(side, allocate)
+        del side
+    return _verdict_of(*audio_io.aligned_pair(pair.pop(0), pair.pop(0), rate, owned=True, allocate=allocate)[:2], rate)
+
+
+def _widened(side, allocate):
+    """`side.astype(np.float64)` in an `allocate`d array (the exact widening, sample for sample)."""
+    wide = allocate(len(side), np.float64)
+    wide[...] = side
+    return wide
+
+
+def _judged(source, output, rate):
+    """`judge` on the read signals (the source at `rate`, the output resampled to it)."""
+    # The 15 s is read on the untrimmed pair, as v1.5.0 read it: `pair_alignment.guarded` trims MAX_LAG samples off
+    # the aligned pair, and a group just over 15 s must stay judged.
+    if min(len(source), len(output)) < int(WINDOW_S * rate):
+        return Verdict()
     aligned_source, aligned_output, _alignment = audio_io.aligned_pair(source, output, rate)
+    return _verdict_of(aligned_source, aligned_output, rate)
+
+
+def _verdict_of(aligned_source, aligned_output, rate):
+    """The `Verdict` of an aligned, gain-matched pair."""
     collected, routes = _collect(aligned_source, aligned_output, rate)
     flat = summarise(collected)
     music = routes.count("music") > len(routes) / 2
@@ -227,16 +335,25 @@ def judge(source_wav, output_wav):
     return Verdict(flat, trips(flat), total, tie, music)
 
 
-def prefer(verdicts, default):
+def prefer(verdicts, default, music_from_passing=False):
     """The engine the ear keeps among `{engine: Verdict}`: `default` unless another passes every guard and wins outside
-    the ties (or `default` itself tripped a guard and another did not)."""
+    the ties (or `default` itself tripped a guard and another did not). The route ranked on is the dict's first
+    verdict's, or with `music_from_passing` (`ear_judge_prefer_music`) the default's when it passes, else the first
+    passing one's."""
     passing = _passing(verdicts)
     if not passing:
         return default
-    scored = _common_scores(passing, next(iter(verdicts.values())).music)
+    scored = _common_scores(passing, _route(verdicts, passing, default, music_from_passing))
     if not scored:
         return default if default in passing else next(iter(passing))
     return _closer(scored, default)
+
+
+def _route(verdicts, passing, default, music_from_passing):
+    """The music flag `prefer` ranks on: the first verdict's (off, v1.5.0's picks) or a passing one's, the default's first."""
+    if not music_from_passing:
+        return next(iter(verdicts.values())).music
+    return passing.get(default, next(iter(passing.values()))).music
 
 
 def _closer(scored, default):
@@ -327,3 +444,41 @@ def _margin(incumbent, candidate):
     if held is None:
         return None
     return held - moved - max(held_tie, moved_tie)
+
+
+def provisional_trips(incumbent, candidate):
+    """The `MOVE_GUARDS` keys `candidate` trips on its move alone, when that is its only failure: it passes every
+    bound guard and learned veto, no tripped reading is lost or past its bound, and it wins outside the ties. Empty
+    otherwise (the gate's refusal stands)."""
+    keys = moved_worse(incumbent, candidate) if _readable(incumbent, candidate) else []
+    return keys if _move_only(incumbent, candidate, keys) and _wins(incumbent, candidate) else []
+
+
+def _move_only(incumbent, candidate, keys):
+    """Some `keys` tripped, and none by a lost reading or past its bound."""
+    return bool(keys) and not any(_bound_trip(incumbent, candidate, key) for key in keys)
+
+
+def _wins(incumbent, candidate):
+    """Whether `candidate` beats `incumbent` outside the ties on their common ranked readings."""
+    return (_margin(incumbent, candidate) or 0.0) > 0.0
+
+
+def _readable(incumbent, candidate):
+    """The incumbent was read and the candidate passes every bound guard and veto."""
+    return incumbent.distance is not None and candidate.passes
+
+
+def _bound_trip(incumbent, candidate, key):
+    """Whether `key` trips by a lost reading or by moving worse and more than max_move past its bound."""
+    moved = candidate.readings.get(key)
+    if not _finite(moved):
+        return True
+    worse, max_move, bound = MOVE_GUARDS[key]
+    sign = 1.0 if worse == "up" else -1.0
+    return bound is not None and sign * (float(moved) - float(incumbent.readings[key])) > 0.0 and sign * (float(moved) - bound) > max_move
+
+
+def still_trips(incumbent, candidate, keys):
+    """The `keys` `candidate` still trips against `incumbent` (by move or bound), read on other files."""
+    return [key for key in keys if _move_trips(incumbent.readings.get(key), candidate.readings.get(key), MOVE_GUARDS[key])]

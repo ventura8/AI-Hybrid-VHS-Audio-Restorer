@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+import soundfile as sf
 
 import modules.sync
 
@@ -12,119 +13,77 @@ import modules.sync
 # ---------------------------------------------------------
 
 
-@patch("modules.sync.sf.read")
-@patch("modules.sync._save_audio_atomic", return_value=True)
-def test_align_stems_shift_branch_no_lag(mock_save, mr):
+def _wav(path, data, rate=44100):
+    """A real FLOAT file: the shift sync streams the processed track from disk."""
+    sf.write(str(path), np.asarray(data, dtype=np.float32), rate, subtype="FLOAT")
+    return path
+
+
+def _read(path):
+    return sf.read(str(path), dtype="float32", always_2d=True)[0]
+
+
+def _shift_with_lag(tmp_path, lag, processed):
+    proc = _wav(tmp_path / "p.wav", processed)
+    out = tmp_path / "out.wav"
+    with patch("modules.sync._calculate_cross_correlation_lag", return_value=lag):
+        with patch("modules.sync.SYNC_METHOD", "shift"):
+            modules.sync._align_stems(_wav(tmp_path / "o.wav", processed), proc, out)
+    return _read(out)
+
+
+PROCESSED = np.arange(20000, dtype=np.float32).reshape(10000, 2) / 20000.0
+
+
+def test_align_stems_shift_branch_no_lag(tmp_path):
     """Shift sync should preserve audio when no lag is detected."""
-    sr = 44100
-    base_audio = np.arange(200, dtype=np.float32).reshape(100, 2)
-    shifted_audio = np.arange(200, dtype=np.float32).reshape(100, 2) + 1000
-    mr.side_effect = [(base_audio, sr), (shifted_audio, sr), (shifted_audio, sr)] * 3
+    assert np.array_equal(_shift_with_lag(tmp_path, 0, PROCESSED), PROCESSED)
 
-    with patch("modules.sync._calculate_cross_correlation_lag", return_value=0):
+
+def test_align_stems_shift_branch_positive_lag(tmp_path):
+    """A positive lag moves the audio earlier and zeroes the end."""
+    written = _shift_with_lag(tmp_path, 50, PROCESSED)
+    assert np.array_equal(written[:-50], PROCESSED[50:])
+    assert np.all(written[-50:] == 0)
+
+
+def test_align_stems_shift_branch_negative_lag(tmp_path):
+    """A negative lag delays the audio and zeroes the start."""
+    written = _shift_with_lag(tmp_path, -50, PROCESSED)
+    assert np.all(written[:50] == 0)
+    assert np.array_equal(written[50:], PROCESSED[:-50])
+
+
+def test_align_stems_mono_to_stereo(tmp_path):
+    """A mono processed track is written as stereo."""
+    written = _shift_with_lag(tmp_path, 0, PROCESSED[:, :1])
+    assert written.shape == (10000, 2)
+    assert np.array_equal(written[:, 0], written[:, 1])
+
+
+@patch("modules.sync.sf.read")
+def test_align_stems_empty_audio(mock_read):
+    """Empty audio skips the sync and copies the track unaligned."""
+    mock_read.return_value = (np.zeros((0, 2)), 44100)
+    with patch("modules.sync.stream_shift.shift_file", return_value=True) as mock_copy:
         with patch("modules.sync.SYNC_METHOD", "shift"):
             modules.sync._align_stems(Path("o.wav"), Path("p.wav"), Path("out.wav"))
-            assert mock_save.called
-            no_lag_written = mock_save.call_args_list[-1][0][1]
-            assert no_lag_written.shape == shifted_audio.shape
-            assert no_lag_written[0, 0] == shifted_audio[0, 0]
-            assert no_lag_written[-1, -1] == shifted_audio[-1, -1]
+    mock_copy.assert_called_once_with(Path("p.wav"), Path("out.wav"), 0)
 
 
-@patch("modules.sync.sf.read")
-@patch("modules.sync._save_audio_atomic", return_value=True)
-def test_align_stems_shift_branch_positive_lag(mock_save, mr):
-    """Shift sync should roll audio forward when a positive lag is detected."""
-    sr = 44100
-    base_audio = np.arange(200, dtype=np.float32).reshape(100, 2)
-    shifted_audio = np.arange(200, dtype=np.float32).reshape(100, 2) + 1000
-    mr.side_effect = [(base_audio, sr), (shifted_audio, sr), (shifted_audio, sr)] * 3
-
-    with patch("modules.sync._calculate_cross_correlation_lag", return_value=50):
-        with patch("modules.sync.SYNC_METHOD", "shift"):
-            modules.sync._align_stems(Path("o.wav"), Path("p.wav"), Path("out.wav"))
-            positive_written = mock_save.call_args_list[-1][0][1]
-            assert np.array_equal(positive_written[:-50], shifted_audio[50:])
-            assert np.all(positive_written[-50:] == 0)
-
-
-@patch("modules.sync.sf.read")
-@patch("modules.sync._save_audio_atomic", return_value=True)
-def test_align_stems_shift_branch_negative_lag(mock_save, mr):
-    """Shift sync should roll audio backward when a negative lag is detected."""
-    sr = 44100
-    base_audio = np.arange(200, dtype=np.float32).reshape(100, 2)
-    shifted_audio = np.arange(200, dtype=np.float32).reshape(100, 2) + 1000
-    mr.side_effect = [(base_audio, sr), (shifted_audio, sr), (shifted_audio, sr)] * 3
-
-    with patch("modules.sync._calculate_cross_correlation_lag", return_value=-50):
-        with patch("modules.sync.SYNC_METHOD", "shift"):
-            modules.sync._align_stems(Path("o.wav"), Path("p.wav"), Path("out.wav"))
-            negative_written = mock_save.call_args_list[-1][0][1]
-            assert np.all(negative_written[:50] == 0)
-            assert np.array_equal(negative_written[50:], shifted_audio[:-50])
-
-
-@patch("modules.sync.sf.read")
-@patch("modules.sync.sf.write")
-def test_align_stems_mono_to_stereo(mock_write, mock_read):
-    """Test align_stems converts mono to stereo."""
-    sr = 44100
-    # Return mono audio
-    mock_read.return_value = (np.zeros((100, 1)), sr)
-
-    with patch("modules.sync.SYNC_METHOD", "shift"):
-        modules.sync._align_stems(Path("o.wav"), Path("p.wav"), Path("out.wav"))
-
-    # Verify stereo output was written
-    call_args = mock_write.call_args
-    written_data = call_args[0][1]  # Second positional arg is the data
-    assert written_data.shape[1] == 2  # Should be stereo
-
-
-@patch("modules.sync.sf.read")
-@patch("modules.sync.sf.write")
-def test_align_stems_empty_audio(mock_write, mock_read):
-    """Test align_stems handles empty audio."""
-    sr = 44100
-    # Return empty audio
-    mock_read.return_value = (np.zeros((0, 2)), sr)
-
-    with patch("modules.sync.SYNC_METHOD", "shift"):
-        modules.sync._align_stems(Path("o.wav"), Path("p.wav"), Path("out.wav"))
-    mock_write.assert_called()
-
-
-@patch("modules.sync.sf.read")
-@patch("modules.sync.sf.write")
 @patch("modules.sync.log_msg")
-def test_align_stems_exception_fallback(mock_log, mock_write, mock_read):
-    """Test align_stems fallback on exception."""
-    mock_read.side_effect = [Exception("Read error"), (np.zeros((10, 2)), 44100)]
-
-    with patch("modules.sync.SYNC_METHOD", "shift"):
-        modules.sync._align_stems(Path("o.wav"), Path("p.wav"), Path("out.wav"))
-    assert mock_read.call_count == 2
-    mock_write.assert_called_once()
+def test_align_stems_exception_fallback(mock_log, tmp_path):
+    """A failed read falls back to the unaligned copy."""
+    proc = _wav(tmp_path / "p.wav", PROCESSED)
+    with patch("modules.sync.sf.read", side_effect=Exception("Read error")), patch("modules.sync.SYNC_METHOD", "shift"):
+        modules.sync._align_stems(proc, proc, tmp_path / "out.wav")
+    assert np.array_equal(_read(tmp_path / "out.wav"), PROCESSED)
     mock_log.assert_any_call("    [Warning] Sync failed (Read error). Using unaligned.", is_error=True)
 
 
-@patch("modules.sync.sf.read")
-@patch("modules.sync._save_audio_atomic", return_value=True)
-def test_align_stems_large_negative_lag(mock_save, mock_read):
-    """Test align_stems with very large negative lag."""
-    sr = 44100
-    # Return small audio
-    input_audio = np.ones((50, 2), dtype=np.float32)
-    mock_read.return_value = (input_audio, sr)
-
-    # Simulate very large negative lag (cut more than available)
-    with patch("modules.sync._calculate_cross_correlation_lag", return_value=-1000):
-        with patch("modules.sync.SYNC_METHOD", "shift"):
-            modules.sync._align_stems(Path("o.wav"), Path("p.wav"), Path("out.wav"))
-            mock_save.assert_called_once()
-            saved_audio = mock_save.call_args[0][1]
-            assert np.all(saved_audio == 0)
+def test_align_stems_large_negative_lag(tmp_path):
+    """A lag past the whole track leaves only zeros."""
+    assert np.all(_shift_with_lag(tmp_path, -100000, PROCESSED) == 0)
 
 
 def test_apply_warp_gpu_mocked():
@@ -157,71 +116,47 @@ def test_apply_warp_gpu_mocked():
     indices_np = np.zeros(10)
 
     with patch.dict(sys.modules, {"torch": mock_torch}):
-        result = modules.sync._apply_warp_gpu(audio_np, indices_np)
+        result = modules.sync._apply_warp_gpu(audio_np, lambda: iter([(0, 1, indices_np[:1])]))
 
-        assert result is expected_output
+        assert result[0].tolist() == pytest.approx([0.1, 0.2])
         mock_torch.nn.functional.grid_sample.assert_called_once()
 
 
-@patch("modules.sync.sf.read")
-@patch("modules.sync.sf.write")
-def test_align_stems_shift_empty_mono(mock_write, mock_read, tmp_path):
-    """Test clean fallback for empty audio in align steps."""
-    # First read (ref/proc check) -> returns empty arrays
-    # Second read (fallback write) -> returns mono array
-
-    mock_read.side_effect = [
-        (np.array([]), 44100),  # ref
-        (np.array([]), 44100),  # proc
-        (np.zeros((100, 1)), 44100),  # fallback read, mono
-    ]
-
-    wav = tmp_path / "test.wav"
-    out = tmp_path / "out.wav"
-
-    modules.sync._align_stems_shift(wav, wav, out)
-
-    # Verify write was called with stereo data (tiled)
-    args = mock_write.call_args
-    data = args[0][1]
-    assert data.shape[1] == 2  # Should be tiled to stereo
+def test_align_stems_shift_empty_mono(tmp_path):
+    """Empty audio in the sync window: the mono track is copied as stereo."""
+    proc = _wav(tmp_path / "p.wav", PROCESSED[:, :1])
+    with patch("modules.sync.sf.read", side_effect=[(np.array([]), 44100), (np.array([]), 44100)]):
+        modules.sync._align_stems_shift(proc, proc, tmp_path / "out.wav")
+    assert _read(tmp_path / "out.wav").shape == (10000, 2)
 
 
 @patch("modules.sync.sf.read")
-@patch("modules.sync.sf.write")
-def test_align_shift_failure_fallback(mock_write, mock_read, tmp_path, capsys):
+def test_align_shift_failure_fallback(mock_read, tmp_path, capsys):
     """Test fallback when shift sync fails."""
-    wav = tmp_path / "in.wav"
-    out = tmp_path / "out.wav"
-
-    # Mock read failure
-    # 1. read ref (fail) -> Exception
-    # 2. Catch -> read raw (succeed) -> write
-    mock_read.side_effect = [Exception("Corrupt Ref"), (np.zeros((10, 2)), 44100)]
-
-    modules.sync._align_stems_shift(wav, wav, out)
-
-    assert mock_write.called
+    mock_read.side_effect = Exception("Corrupt Ref")
+    proc = _wav(tmp_path / "in.wav", PROCESSED)
+    modules.sync._align_stems_shift(proc, proc, tmp_path / "out.wav")
+    assert (tmp_path / "out.wav").exists()
     captured = capsys.readouterr()
     assert "Sync failed" in captured.err or "Sync failed" in captured.out
 
 
+@patch("modules.sync.spline_filter", lambda data, *_args, **_kwargs: data)
 @patch("modules.sync.map_coordinates")
-@patch("modules.sync._save_audio_atomic")
-def test_warp_aligned_audio_cpu(mock_save, mock_map, tmp_path):
+def test_warp_aligned_audio_cpu(mock_map, tmp_path):
     """Test CPU warping fallback."""
-    # Setup inputs
-    proc = np.zeros((100, 2))
+    proc = tmp_path / "proc.wav"
+    sf.write(str(proc), np.zeros((100, 2), dtype=np.float32), 44100, subtype="FLOAT")
     indices = np.zeros(100)
     out = tmp_path / "out.wav"
 
     mock_map.return_value = np.zeros(100)
-    mock_save.return_value = True
 
-    modules.sync._warp_aligned_audio_cpu(proc, indices, 2, out, 44100)
+    with patch("modules.sync._replace_with_valid_audio", side_effect=lambda temp, final: temp.replace(final)):
+        modules.sync._warp_aligned_audio_cpu(proc, lambda: iter([(0, 100, indices)]), out)
 
     assert mock_map.call_count == 2  # Once per channel
-    assert mock_save.called
+    assert sf.info(str(out)).frames == 100
 
 
 def test_run_fastdtw_chunk():
@@ -270,7 +205,7 @@ def test_apply_warp_gpu_exception(capsys):
     mock_torch.from_numpy.side_effect = Exception("GPU Boom")
 
     with patch.dict(sys.modules, {"torch": mock_torch}):
-        res = modules.sync._apply_warp_gpu(np.zeros((10, 2)), np.zeros(10))
+        res = modules.sync._apply_warp_gpu(np.zeros((10, 2)), lambda: iter([(0, 10, np.zeros(10))]))
         assert res is None
         captured = capsys.readouterr()
         assert "GPU Warp failed" in captured.out
@@ -341,7 +276,7 @@ def test_apply_warp_gpu_returns_none_when_cuda_unavailable():
     mock_torch.cuda.is_available.return_value = False
 
     with patch.dict(sys.modules, {"torch": mock_torch}):
-        result = modules.sync._apply_warp_gpu(np.zeros((10, 2)), np.zeros(10))
+        result = modules.sync._apply_warp_gpu(np.zeros((10, 2)), lambda: iter([(0, 10, np.zeros(10))]))
 
     assert result is None
 
@@ -353,7 +288,7 @@ def test_apply_warp_gpu_returns_none_for_tiny_input():
     mock_torch.from_numpy.return_value.float.return_value.unsqueeze.return_value.unsqueeze.return_value.to.return_value = MagicMock()
 
     with patch.dict(sys.modules, {"torch": mock_torch}):
-        result = modules.sync._apply_warp_gpu(np.zeros((1, 2)), np.zeros(1))
+        result = modules.sync._apply_warp_gpu(np.zeros((1, 2)), lambda: iter([(0, 1, np.zeros(1))]))
 
     assert result is None
 
@@ -451,11 +386,13 @@ def test_warp_aligned_audio_handles_savgol_error_and_gpu_success(tmp_path):
     mock_signal = MagicMock()
     mock_signal.savgol_filter.side_effect = ValueError("savgol fail")
     gpu_audio = np.zeros((60, 2))
+    sf.write(str(processed), gpu_audio, 44100, subtype="FLOAT")
 
     with (
+        patch("modules.sync._cuda_ready", return_value=True),
         patch.object(modules.sync, "interp1d", mock_interp),
         patch.object(modules.sync, "scipy_signal", mock_signal),
-        patch("modules.sync.sf.read", return_value=(np.zeros((60, 2)), 44100)),
+        patch("modules.sync._read_for_warp", return_value=(np.zeros((60, 2)), 44100)),
         patch("modules.sync._apply_warp_gpu", return_value=gpu_audio),
         patch("modules.sync._save_audio_atomic", return_value=True) as mock_save,
     ):
@@ -470,8 +407,8 @@ def test_align_stems_shift_propagates_fallback_write_error(tmp_path):
     out = tmp_path / "out.wav"
 
     with (
-        patch("modules.sync.sf.read", side_effect=[Exception("x"), (np.zeros((2, 1)), 44100)]),
-        patch("modules.sync._save_audio_atomic", side_effect=Exception("write failed")),
+        patch("modules.sync.sf.read", side_effect=Exception("x")),
+        patch("modules.sync.stream_shift.shift_file", side_effect=Exception("write failed")),
     ):
         with pytest.raises(Exception, match="write failed"):
             modules.sync._align_stems_shift(wav, wav, out)

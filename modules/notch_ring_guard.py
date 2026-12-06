@@ -54,6 +54,7 @@ from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
+from .wav_rf64 import sf_format
 
 # Energy is read on 256-sample sub-frames; a frame is two of them (512 samples, 11.6 ms at
 # 44.1 kHz) on a one-sub-frame hop, short enough to see a 46 ms gap whole.
@@ -103,7 +104,9 @@ def write_guarded(filtered_wav, target_wav, gains):
     with (
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(filtered_wav)) as filtered,
-        sf.SoundFile(str(partial), "w", samplerate=filtered.samplerate, channels=filtered.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", filtered.samplerate, filtered.channels, "FLOAT", format=sf_format(filtered.frames, filtered.channels)
+        ) as out,
     ):
         for start in range(0, filtered.frames, BLOCK_SAMPLES):
             block = filtered.read(BLOCK_SAMPLES, dtype="float32", always_2d=True)

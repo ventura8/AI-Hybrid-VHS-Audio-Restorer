@@ -1,6 +1,6 @@
 """Unit tests for multi-folder batch restoration runner."""
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import scripts.batch_restore as br
 
@@ -57,15 +57,15 @@ def test_collect_video_queue(tmp_path):
     assert len(queue) == 2
 
 
-@patch("scripts.batch_restore.is_verified_video", return_value=True)
-def test_is_already_restored_true(mock_valid, tmp_path):
+@patch("scripts.batch_restore.is_verified_video", MagicMock(return_value=True))
+def test_is_already_restored_true(tmp_path):
     """Test detection of already processed video."""
     video = tmp_path / "clip.mp4"
     assert br._is_already_restored(video) is True
 
 
-@patch("scripts.batch_restore._is_already_restored", return_value=True)
-def test_process_video_item_skip(mock_restored, tmp_path):
+@patch("scripts.batch_restore._is_already_restored", MagicMock(return_value=True))
+def test_process_video_item_skip(tmp_path):
     """Test skipping already restored video."""
     video = tmp_path / "clip.mp4"
     status = br._process_video_item(video, "NVIDIA", 1, 1)
@@ -73,8 +73,8 @@ def test_process_video_item_skip(mock_restored, tmp_path):
 
 
 @patch("scripts.batch_restore.process_hybrid_audio", return_value=True)
-@patch("scripts.batch_restore._is_already_restored", return_value=False)
-def test_process_video_item_success(mock_restored, mock_process, tmp_path):
+@patch("scripts.batch_restore._is_already_restored", MagicMock(return_value=False))
+def test_process_video_item_success(mock_process, tmp_path):
     """Test successful restoration of a single video."""
     video = tmp_path / "clip.mp4"
     status = br._process_video_item(video, "NVIDIA", 1, 1)
@@ -82,18 +82,18 @@ def test_process_video_item_success(mock_restored, mock_process, tmp_path):
     mock_process.assert_called_once()
 
 
-@patch("scripts.batch_restore.process_hybrid_audio", return_value=False)
-@patch("scripts.batch_restore._is_already_restored", return_value=False)
-def test_process_video_item_failure(mock_restored, mock_process, tmp_path):
+@patch("scripts.batch_restore.process_hybrid_audio", MagicMock(return_value=False))
+@patch("scripts.batch_restore._is_already_restored", MagicMock(return_value=False))
+def test_process_video_item_failure(tmp_path):
     """Test failed restoration of a single video."""
     video = tmp_path / "clip.mp4"
     status = br._process_video_item(video, "NVIDIA", 1, 1)
     assert status == "FAILED"
 
 
-@patch("scripts.batch_restore.process_hybrid_audio", side_effect=RuntimeError("Process crash"))
-@patch("scripts.batch_restore._is_already_restored", return_value=False)
-def test_process_video_item_exception(mock_restored, mock_process, tmp_path):
+@patch("scripts.batch_restore.process_hybrid_audio", MagicMock(side_effect=RuntimeError("Process crash")))
+@patch("scripts.batch_restore._is_already_restored", MagicMock(return_value=False))
+def test_process_video_item_exception(tmp_path):
     """Test exception handling during restoration of a single video."""
     video = tmp_path / "clip.mp4"
     status = br._process_video_item(video, "NVIDIA", 1, 1)
@@ -112,36 +112,36 @@ def test_print_batch_summary(capsys, tmp_path):
     assert "Skipped Videos        : 1" in captured.out
 
 
-@patch("scripts.batch_restore.check_dependencies", return_value=False)
-def test_run_batch_restoration_missing_deps(mock_check):
+@patch("scripts.batch_restore.check_dependencies", MagicMock(return_value=False))
+def test_run_batch_restoration_missing_deps():
     """Test early return on missing dependencies."""
     assert br.run_batch_restoration() is False
 
 
-@patch("scripts.batch_restore._collect_video_queue", return_value=[])
-@patch("scripts.batch_restore._show_banner")
-@patch("scripts.batch_restore.get_gpu_name", return_value="GPU")
-@patch("scripts.batch_restore.check_dependencies", return_value=True)
-def test_run_batch_restoration_empty_queue(mock_check, mock_gpu, mock_banner, mock_queue):
+@patch("scripts.batch_restore._collect_video_queue", MagicMock(return_value=[]))
+@patch("scripts.batch_restore._show_banner", MagicMock())
+@patch("scripts.batch_restore.get_gpu_name", MagicMock(return_value="GPU"))
+@patch("scripts.batch_restore.check_dependencies", MagicMock(return_value=True))
+def test_run_batch_restoration_empty_queue():
     """Test running batch with empty video queue."""
     assert br.run_batch_restoration() is True
 
 
-@patch("scripts.batch_restore._process_video_item", return_value="SUCCESS")
+@patch("scripts.batch_restore._process_video_item", MagicMock(return_value="SUCCESS"))
 @patch("scripts.batch_restore._collect_video_queue")
-@patch("scripts.batch_restore._show_banner")
-@patch("scripts.batch_restore.get_gpu_name", return_value="GPU")
-@patch("scripts.batch_restore.check_dependencies", return_value=True)
-def test_run_batch_restoration_full_flow(mock_check, mock_gpu, mock_banner, mock_queue, mock_proc, tmp_path):
+@patch("scripts.batch_restore._show_banner", MagicMock())
+@patch("scripts.batch_restore.get_gpu_name", MagicMock(return_value="GPU"))
+@patch("scripts.batch_restore.check_dependencies", MagicMock(return_value=True))
+def test_run_batch_restoration_full_flow(mock_queue, tmp_path):
     """Test full batch restoration execution flow."""
     v = tmp_path / "movie.mp4"
     mock_queue.return_value = [v]
     assert br.run_batch_restoration([tmp_path]) is True
 
 
-@patch("scripts.batch_restore.run_batch_restoration", return_value=True)
+@patch("scripts.batch_restore.run_batch_restoration", MagicMock(return_value=True))
 @patch("sys.exit")
-def test_main_success(mock_exit, mock_run):
+def test_main_success(mock_exit):
     """Test main entry point success exit."""
     br.main()
     mock_exit.assert_called_once_with(0)

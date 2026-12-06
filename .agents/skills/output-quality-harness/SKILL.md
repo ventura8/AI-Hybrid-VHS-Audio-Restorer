@@ -444,6 +444,59 @@ their module docstrings hold the full measurements.
   search read it within 8 samples on 137 cathar / 199 APL outputs, the vote
   on 203 / 202; the Tata shipped outputs read exactly (head search: 5 of 8
   off by 6-181).
+- **Lag-invariant pair** (2026-12-02, `audio_io.span_centred`). The same
+  audio 219 samples late (the mux limiter, uncompensated) read differently
+  from it on time: on 081 (16 s) `dsp.hiss_pump_db` 7.50 against 13.52, on
+  SOTI the pause tail +0.37. The aligner read both lags right; the late
+  file, cut at the source's length, lacks its last 219 samples, so the
+  aligned pair ended 5 ms earlier, one band of the tail window fell under
+  its readable-cell count, the window read None and the median of two
+  windows became one. An early output (SOTI's compensated render, lag
+  -21) dropped the source's head instead, moving every frame 21 samples.
+  The whole-file DC removal (`load_audio`) also left the late copy a
+  1.7e-6 offset (residual noise and pause depth 0.1 dB). `gcc_phat_spans`
+  pairs are now read on the source's samples 0 to `MAX_LAG` (4096, 93 ms)
+  before the shorter file's end, an early output's lost head held as
+  silence (`pair_alignment.guarded`; a lag past +-4096 or a file under 8192
+  samples keeps `trim`'s pair), each side less its mean over that span:
+  any lag within +-4096 reads on the same frames, a late output on the
+  same samples (`test_the_dsp_readings_of_one_output_agree_at_any_lag`).
+  081 late / on time: pump 13.52 / 13.52 (was 7.50 / 13.52); SOTI late /
+  early: pump median 4.43 / 4.43 (was 4.43 / 4.87), pause excess tail 5.83
+  / 5.83 (was 5.83 / 6.20). Only file-level readings of the raw files
+  still differ (`file.lra` 0.24-0.29, `file.sync_*` the lag itself).
+  Trimming the head as well (the source from sample 4096) moved the
+  aligned readings themselves (081's pump 13.52 to 8.91, SOTI's tail 7.35
+  to 16.59): the window grid stays on the source's first sample. The
+  cost: an aligned pair loses its last 93 ms and re-centres, which moves
+  readings the tail decides (081 on time: `dsp.attack_db` tail 3.1 dB,
+  residual noise -21.92 to -21.86; SOTI on time, lag -21, now on the
+  source grid: `dsp.sib_centroid_hz` tail 57 Hz). Scores stored before
+  this compare like with like only after a re-score; `xcorr_head` pairs
+  keep the stored scores' samples. `pair_alignment.align` itself is
+  unchanged for its other callers (reference, defect, hum, levels).
+  The fixed cut is chosen (review, 2026-12-02): trimming only what each
+  lag needs keeps a lag-0 pair's last 93 ms but gives the late pair 219
+  samples less than the on-time one, the exact 081 flip (pump 7.50 against
+  13.52). Identical audio reading the same at any lag outranks those
+  93 ms, and the floors did not move. What it invalidates: every stored
+  scored JSON (tune, sweep, loop,
+  `confirm_trips`, IA and realistic-v2 confirmations, two-pass confirm
+  runs): re-score before it decides anything. Still valid: the verdict
+  ledger and `known_ordering*.json` (verdicts and file hashes, no
+  readings), `playback_calibration.jsonl`, and the jitter and tie floors:
+  `reward_noise_floor --transforms hiss --repeats 1 --max-seconds 125` on
+  SOTI and Vaccin (two-pass `off` renders), old code against new, read
+  every ranked hiss `tie_floor` the same (pause tail 0.475, median 0.296,
+  pump median 0.391, soft kept 0.005); the largest move, the pump tail
+  0.292 to 0.257, sits under the 0.05 rounding of the grids' ties, so
+  `tata_v4.yaml` and `music_v4.yaml` keep theirs. The app's own judge
+  (`modules/ear/judge.py`, the two-pass gate) reads this pair, so a
+  multi-scene tape's group choices can change; a one-scene tape never
+  reaches it and keeps its bytes (`test_a_one_scene_tape_never_reaches_the_ear`).
+  The v1.5.0 Tata gate logs kept the incumbent on every group; the only
+  near-tie, SOTI group 5 (incumbent 23.89, cathar 23.88), could flip. The
+  group renders were not kept, so a re-run decides it.
 - **Noise removed, per frame** (`file.noise_removed_median_db`, beside the
   pooled `file.noise_removed_db`). SOTI, shipped APL: the hottest 1 % of the
   quiet frames hold 34 % of their energy, pooled -5.17 dB, median +3.00;
@@ -748,6 +801,26 @@ something even when nothing is heard:
   assumption); the map itself repeats within about 4-5 dB. Thresholds near
   -96 dBFS meet a 16-bit output's floor: record the format in
   `--connection`.
+
+Known limitation (2026-12-04, corrected the same day; no ear code changed):
+the ear's NMR does not cover a 50 Hz line. `auditory.nmr_bands` starts at
+`NMR_BAND_HZ[0]` = 50 Hz on a 2048-point frame, so its first bin is 64.6 Hz
+(44.1 kHz) or 70.3 Hz (48 kHz), and the bin holding 50 Hz (43.1 / 46.9 Hz)
+belongs to no band: a 50 Hz line reaches `band_nmr` only by Hann leakage,
+60 Hz partly; 100 Hz is covered. Inside the covered bands the centre's quiet
+floor differs from the per-bin floor by at most 2.9 dB. (A first note here
+said `masked_threshold` floors the 50 Hz band at about 53.7 dB SPL: that
+floor came from `hum_audibility.py`'s own 1-ERB bands from 20 Hz, not from
+the ear's bands; `v151_v2_confirm/EAR_LOWFREQ_BLINDSPOT.md`.) No ear reading
+judges hum present in an output (the hiss family is w(f)-weighted and reads
+from 1 kHz, tonal bins are dropped from the gap readings), and the
+listener's measured threshold covers only 1-12.5 kHz. Never judge hum
+audibility with `masked_threshold` or `band_nmr`.
+Read the line's own level against ISO 226 at its own frequency (the spreading
+term alone, without the floor, where masking matters), as
+`modules/mains_audible.py` and `v151_v2_confirm/HUM_AUDIBILITY.md` do; at
+50-120 Hz the programme's spread sits 10-40 dB under ISO 226 in the quiet
+frames, so the absolute threshold decides.
 
 Session 1 commands written before 2026-10-12 need `--device` and
 `--volume` (they pass both), and Block 1 now plays at -23 dBFS instead of
@@ -1845,6 +1918,9 @@ Card fields (all `dsp.*`, programme routes; `meta.*` source side):
 | `meta.hiss_anchor_pause_s` | source | none | display |
 | `meta.hiss_anchor_validated` | source | none | display |
 | `meta.hiss_anchor_how` | source | none | display (anchor path) |
+| `dsp.hum_line_margin_db` | src, out | lower | `listener.hum` (soft); pending |
+| `dsp.hum_line_excess_db` | max(0, .) (file) | lower | display; pending |
+| `meta.hum_line_hz` | src, out | none | display (the line read) |
 
 Decisions that reconciled the two designs: one level (75) for both places;
 the margin in dB over the threshold in both, ranked as the one-sided
@@ -1868,6 +1944,64 @@ and a room-tone-only pause is charged; a shaped fill reads slope
 (`gates.USER_RULE_FIXED`): a gates file entry for them is ignored, and
 `calibration_gates` derives none, because 13 pre-rule `clean["*"]` records
 count as clean on every listener flag and would relax them.
+
+Audible mains hum (2026-12-04, `modules/ear/hum_line.py`; pending the ear's
+confirmation, read by no grid, guard or loop): no other reading judges hum
+present in a file. The hiss family is w(f)-weighted and reads from 1 kHz,
+the gap readings drop tonal bins, and the NMR's bands start at 50 Hz with
+their first bin at 64.6 / 70.3 Hz, so a 50 Hz line falls in no band.
+`dsp.hum_line_margin_db` is a file entry per side: each side's loud frames
+at `hiss_floor.L_CRIT_DB`, 2 s Hann stretches every 1 s at 2 kHz, and per
+mains family (50 and 60 Hz) a fundamental f0' voted from every quiet
+stretch's held peak within +-5 % of h1 and of h2 halved (the most-voted
+cluster, kept only when it comes from a quarter of the stretches and two of
+h1-h4 at k times f0' are steady lines; else the nominal family on the same
+test; failing both, a single steady h1-h4 line held in half the quiet
+stretches with no level slack, when f0' sits within +-0.5 % of 50, 60 Hz or
+their 25/24 and 24/25 speed-ups 62.5, 52.08, 57.6, 48 Hz; else no line). A
+steady line is held in over a quarter of the stretches, 80 % of its peaks
+within 0.5 % of their median, its level no more variable than its ring's
+plus 1.5 dB, 2 dB for h3/h4 (from 140 Hz) on a coarse side (a programme
+partial follows the programme). Measured limits (`HUM_LINE_SINGLE.md`): a
++-1 % ratio window fires 111-, 136- and 129-out, unverified; a 2 dB slack on
+h2 fires 129-out's 51.75 Hz series; 2.5 dB fires 184-out's programme line
+and 3 dB 196's 245 Hz series. The side's video line whine (the scan's
+whole-file `crt_line` search: a line within 30 Hz of 15625 / 15734 Hz, 6 dB
+over the other rate's strongest bin) names its standard: a single-path f0
+within +-1 Hz of the other standard's mains is refused (W), one within
++-1 Hz of its own takes the 1.5 dB slack (S), and 62.5 / 57.6 / 52.08 /
+48 Hz stay unmapped. W+S adds mtv (IA-1000 4 of 5) and moves no other count
+(`HUM_LINE_WHINE.md`, local); the prototype's 6 dB ring-band stand-in
+decided 50 of 169 rows, the scan's search 34, with one margin apart (032,
+-11.3 against -30, inaudible either way). The harness reads the IA-1000 hum positives
+on their labelled 60 s excerpts (`ear_hum_reading_gated.labelled`), never
+the 240/480 s ones a prefix glob picks first. The level is the median held
+level (lobe 3 dB over its +-6 Hz
+ring) over the quietest 30 % of stretches, weighted by the held share (full
+from 0.5, ramped to none at 0.25), over ISO 226:2003 at its own frequency,
+floored at -30 dB. Under 10 quiet stretches a side is flagged
+`meta.hum_line_coarse`. Since the gates (2026-12-04) tone-safe redraws move
+20 dB or more only on coarse clips (13 of 87), and the IA outputs read
+audible 7 of 36; ungated, the vote read 22 as programme partials at
+195-250 Hz set f0' (`v151_v2_confirm/HUM_LINE_GATED.md`, local).
+The file reads its most audible line; `dsp.hum_line_excess_db` is the
+one-sided max(0, .), and `listener.hum` (0 dB on the margin's output) is a
+soft gate, reported only. Masking is left out: at 50-240 Hz the spread
+excitation sits 10-40 dB under ISO 226 in the quiet stretches. Offline
+scores of the local tapes, their v1.5.0 renders and the IA hum sets are in
+`D:/ai_restore_work/v151_v2_confirm/EAR_HUM_READING.md` (local). Before a
+grid ranks it, the ear's confirmation must place it: its jitter floor
+(`--jitter-floors`), the realistic-v2 hum fixtures and the IA confirmation.
+Jitter floor (`scripts/hum_line_jitter.py`, `HUM_LINE_JITTER.md`, local):
+tie 0.05 dB for the deterministic transforms (p95 0.01, max 0.05); a fresh
+redraw ties at 6.0 dB (continuous p95 5.9) only with the tone-safe
+`fresh_floor` of `fix/fresh-floor-tones` (e83036e2; plain redraws p95 16,
+113.6 with cliffs). Coarse sides (`meta.hum_line_coarse`) are left out of
+ranking; `listener.hum` stays soft and the v4 grids do not read it.
+Memory (2026-12-05): sorted vote, blockwise quiet spectra and level, one
+whine spectrum, float32 kept, all bit-identical; digitally silent stretches
+(-90 dBFS) leave the quiet quantile, which may move a file with mutes
+(report-only, no verdict moves).
 
 The v4 grids (`scripts/tune_grids/tata_v4.yaml`, `music_v4.yaml`) are the
 default `--grid` of `autotune_restoration.py` and `tune_restoration.py`;
@@ -1950,7 +2084,16 @@ holds the calibration's `fresh_realisation`, `floor_noise`, `allpass` and
 with `--transforms hiss`): `gain_up_0_1`, `gain_down_0_1` (x 10^(+-0.1/20)),
 `delay_0_37` (FFT fractional delay, pad 8192), `resample_soxr` (librosa soxr_hq
 round trip through `round_trip_rate`, never `resample_poly`), `requantise_16`
-and `fresh_floor_a/b/c` (30 s blocks, 1 s crossfade; STFT 1024 / 768). The
+and `fresh_floor_a/b/c` (30 s blocks, 1 s crossfade; STFT 1024 / 768).
+Opt-in, not in the set: `fresh_floor_tone_a/b/c` (`tone_safe=True`, branch
+`fix/fresh-floor-tones`, 2026-12-04) keep
+`same_percept.tone_cells` out of the redraw: a narrow peak on the unsmoothed
+spectrum (5-frame mean, 3-bin median over 4x the 21-bin median) or a
+phase-continuous cell (31-frame advance coherence over 0.8). The default
+redraw replaces 87-100 % of a steady mains line's bin with noise (its phase
+continuity falls from 0.9-1.0 to the noise value 0.5), because the 5 x 5
+envelope smears a 1-2 bin line under the peak test's 2x; the tie bands below
+still come from the default redraw. The
 noise-led cells have a 5 x 5 envelope within 3x the block's per-bin P20 of
 it and within 2x the median envelope of the 21 bins around it; each mixes
 one file-long seeded white noise at the envelope power-complementarily with
@@ -2083,6 +2226,16 @@ Pitfalls:
   that keeps part of the old draw (a soft share everywhere correlated 0.41)
   reads smaller ties than a fresh draw would, and one that redraws a
   residual's musical-noise islands changes its texture, not its draw.
+- `fresh_floor` is not same-percept for a steady mains hum line, whatever
+  its docstring says: the 5 x 5 smoothed peak test keeps wide or loud notes
+  out but classes a 1-2 bin line noise-led (redraw share 0.96-1.0 on a
+  synthetic sine at 3-20 dB SNR), and the redraw turns it into noise of the
+  same envelope: 2-9 dB less prominence, phase continuity from 0.9-1.0 to
+  the noise value 0.5, harmonic shape rewritten. Any reading near the hum
+  bins sees hum turned to noise, so a line detector's `fresh_floor` flips
+  do not count against it; judge its robustness on the deterministic and
+  codec transforms (`MAINS_SERIES_FRESHFLOOR.md` in
+  `D:\ai_restore_work\v151_v2_confirm`).
 - The jitter report caches each near-copy as
   `<cache-dir>/noise_floor/<output key>_<transform>.wav` and reuses it on
   every later run: after changing a transform in `same_percept.py`, delete
@@ -3017,6 +3170,267 @@ confirmation taught:
   pump built on it did not track `hiss_pump_db` at all (0.0). Calibrate an
   engine copy of a reading against the reading before steering with it.
 
+## Confirming two-pass presets (2026-12-02)
+
+On the user's machine the work lives on the data drive: set
+`AI_RESTORE_WORK_ROOT=D:\ai_restore_work` before a run, so the roots resolve
+to `D:\ai_restore_work\v151_confirm` and `D:\ai_restore_work\v150_night`
+(v1.5.0's overnight test: `inputs.json`, the light copies in `src/`, the
+stored v1.5.0 renders in `fix/` and `new/`).
+
+`python -m scripts.confirm_two_pass_presets PRESET...` (roots
+`--work-root`, default `<root>/v151_confirm`, and `--night-root`, default
+`<root>/v150_night`, where `<root>` is `AI_RESTORE_WORK_ROOT` or else the
+repository's `artifacts/two_pass_confirm`; the code names no drive) runs the
+three
+sets of the ear-only confirmation for `two_pass_candidates`: the 18 local
+tapes (strict tata_v4 trips and `confirm_trips`), the IA hunt set
+(`confirm_trips`) and realistic-v2 (distance to each fixture's target). The
+incumbent is the main worktree, checked blob for blob against
+`--incumbent-rev` (04cef16, v1.5.0) before it renders. What keeps it short:
+
+- A one-scene input returns to the single pass byte for byte, so only
+  inputs pass 1 reads as 2+ scenes get a candidate render (41 of 240 IA
+  clips; all 92 realistic-v2 fixtures read one scene, and the earlier
+  "87 of 92" multi-scene figure was 87 ffmpeg errors from a CRLF listing,
+  each path ending in a stray `\r`). Listing lines are stripped and a
+  stored error entry is counted again, so a re-run re-reads it. Each set
+  proves the skip once on one one-scene input (identical decoded audio).
+- Because every realistic-v2 fixture is one scene, the rv2 step on it
+  cannot tell a preset or the search from the single pass. `--rv2-root`
+  with `artifacts\realistic-v2-joined` runs it on the joined set instead
+  (`scripts/make_realistic_joined_v2.py`, seed 151): two or three fixtures
+  end to end, chosen so the sections differ where the segmenter looks (hiss
+  margin m09 against m24 or m12 against m18, hum off then on, speech next
+  to music alone, a defect fixture after plain speech, four triples), each
+  with its joined `_target`, `_clean`, a tape under `tapes/` and the
+  tune_restoration set under `tune/`. Of the 58 joins planned, 53 read 2+
+  scenes (50 two, 3 three); `--drop-one-scene` removed the 5 that read one
+  (`mid01` speech next to music alone at m09 and m15, and the plosive,
+  trackswitch and ghost defects after plain speech). Its records are named
+  `rv2joined_*` (`scenes_rv2joined.json`, `rv2joined_reference.json`,
+  `rv2joined_summary.json`), its fixtures tally as the class `joined`.
+  `scripts/report_two_pass_confirmation.py` reads them when present: a
+  "Realistic-v2 joined" line, and its drift past `RV2_TIE_DB` or a short
+  or missing count blocks the verdict like realistic-v2's.
+- Stored v1.5.0 renders stand in for the incumbent: the overnight test's
+  `fix/`, then `new/` once a fresh render matches it. The IA clips render
+  from the overnight light copies, because a render of the tune set's .mp4
+  is muxed differently from one of the light .mkv (the first skip proof
+  failed on exactly that).
+- One restore batch at a time, with a measured ETA once 3 outputs exist.
+
+What keeps its verdict honest (the review of 2026-12-02 found it could
+ship on partial or stale data):
+
+- Each step writes its file fresh and ends it with `# step complete`; a file
+  without the marker, or a non-zero exit, reads as a missing step, and a
+  missing step never ships.
+- Every set records how many inputs it expected and scored
+  (`local_verdict.json`, `ia_summary.json`, `rv2_summary.json`); any
+  shortfall, or a Tata tape not scored, blocks the verdict by name.
+- A step that scored 0 of its inputs writes no verdict or summary (and
+  removes a stale one) and runs no `confirm_trips`, so it stays incomplete
+  and the resume redoes it: on 2026-12-02 the commit limit made every new
+  process exit 0xC0000142 and the run recorded an empty verdict. A command
+  that exits so (`confirm_trips`, a scorer, a render) is started again 3
+  times 60 s apart after waiting for free commit (`run` in
+  `scripts/confirm_presets_plumbing.py`, `modules/process_start.py`), and a
+  render that exits 75 (`EXIT_RESOURCE`, a file lost to the commit limit) is
+  resumed on the files without an output (`scripts/confirm_presets_resume.py`).
+- Material trips on any local tape and local hiss moved worse block it; a
+  reading the candidate lost (missing or NaN) is a trip, and one neither side
+  reads is listed, not passed.
+- Candidate renders and scores live in folders keyed by the candidate's
+  commit, its config and the preset list, so a resume after any of them
+  changes renders again.
+- The incumbent check also refuses untracked code under `modules/` and
+  `scripts/`; night/fix and night/new are proved on 3 clips with a
+  multi-scene one; realistic-v2 fixtures match their targets exactly; the
+  candidate's tune run imports the candidate's modules.
+
+The dry run on one tape, 6 IA clips and 6 fixtures (`--only`,
+`--max-clips 6`) proves the plumbing in a few minutes. A full run's length
+is not measured: at 4.5x realtime per candidate render the local tapes
+alone (20,159 s of audio) take about 25 h, and a search run costs more.
+`--only NAME[,NAME...]` restricts every set (local and held-out tapes by
+their inputs.json names, IA clips by excerpt stem, realistic-v2 fixtures by
+name) and, without `--max-clips`, writes into the full run's own folders, so
+a rerun of a few failed inputs resumes where the run left them.
+
+`--search` sets `two_pass_search: true` in the candidate's config, and
+`--search-knobs FILE` (a mapping engine to a list of `{key, grid}`) also
+replaces its `two_pass_search_knobs` block and implies `--search`; the
+config is edited at the YAML level and read back, and realistic-v2's grid
+variant takes the same keys (`scripts/confirm_presets_search.py`). The
+run folder is tagged `<presets or none>_search` (`_search-<sha8>` with
+knobs), so a search run never shares the baseline's `none` folder.
+`--steps holdout` (opt-in, `--holdout-root`, default
+`<root>/v151_holdout`) runs the held-out IA set: the candidate rendered
+from its `src/`, the stored `incumbent/` only read (a missing render is
+logged and counted short), tallied like `local` into
+`heldout_verdict.json`, `heldout_summary.json` and
+`heldout_confirm_trips.txt` (`scripts/confirm_presets_holdout.py`).
+
+`--feature KEY[=VALUE]` (repeatable) confirms one two-pass v2 switch
+(`two_pass_defect_map`, `two_pass_tracked_print`, `suppress_omlsa_gain`
+and the rest): the candidate is the incumbent's config with KEY set, a
+bare KEY true and VALUE read as YAML
+(`--feature two_pass_model_candidates=[a, b]`). A key `modules/config.py`
+does not know stops the run before anything renders; the known keys are
+read at run time from the candidate's own defaults, loaded through an
+empty named config, never from a list. The config is edited at the YAML
+level (an existing entry removed, one block appended, read back), and
+realistic-v2's grid variant takes the same keys. The run folder is tagged
+`<presets or none>_feat-<first key>[+N]-<sha8>`, and the candidate's render
+folders and skip proofs are keyed by its config's digest, so two features
+never share a render; the incumbent's renders are keyed by the incumbent
+alone and are rendered once for every feature
+(`scripts/confirm_presets_feature.py`). `--split laptop|desktop` keeps one
+half of every set's inputs (local, the multi-scene IA and realistic-v2
+inputs, held-out), chosen by a digest of each input's name, so the two
+machines render disjoint halves; each half logs the same summary lines.
+Copy one machine's run folder over the other's and run once more without
+`--split`: every render and score resumes and the summaries read the whole
+set. Example:
+
+```powershell
+.venv\Scripts\python.exe -m scripts.confirm_two_pass_presets --feature two_pass_defect_map --split laptop
+```
+
+`--all-inputs` renders every ia and rv2 (and rv2joined) input on both
+sides: no scene count, no one-scene skip and no skip proof
+(`scripts/confirm_presets_inputs.py`). The skip rests on a one-scene input
+returning to the single pass byte for byte, which a key that also changes
+the single pass breaks (every realistic-v2 fixture reads one scene). The
+steps run so are written to the run folder's `inputs_mode.json`
+(`{"ia": "all", "rv2": "all"}`), only when the switch is on, so a default
+run keeps its files byte for byte; the report then prints an `Inputs:` line
+and drops "multi-scene" from those realistic-v2 lines. The run folder's
+name does not change: the candidate's config, and so its renders, are the
+same in both modes, so `local` and `holdout` (which render every input
+anyway) and the all-inputs ia and rv2 steps share one folder and one
+verdict. A `--feature` key in `SINGLE_PASS_KEYS` (`crt_detect_mode`,
+`scanner_mains_vote`, `azimuth_estimate_method`,
+`azimuth_reject_inverted_pair`, `hum_cancel_family_guard`,
+`suppress_masking_floor`, `suppress_cepstral_smoothing`,
+`suppress_omlsa_gain`, `reference_suppress_soft_guard`) is refused in an
+ia or rv2 step without `--all-inputs`. The skip proof renders one
+one-scene input per set, so a key that moves only some tapes (the hum
+family guard acts only where the detected f0 is off the scanner's notch)
+passes it and every other one-scene input is counted identical: an
+unsound verdict, not a loud stop. The list is explicit, not exhaustive:
+any other key that acts outside two-pass (scanner, pre-conditioning,
+chain, suppressor, polish, mux) belongs in it too. `run_phase_crt.cmd`
+and `run_phase_v2b.next5.cmd` pass the switch on their ia, rv2 and
+rv2joined steps.
+
+`python -m scripts.report_two_pass_confirmation RUN_DIR... [--out FILE]`
+turns the runs' outputs (`local_verdict.json`, the `*_confirm_trips.txt`
+files, a held-out set's when present, `rv2_reference.json`, the candidate
+logs' incumbent-gate lines) into Markdown for the release notes. It gives,
+per set, the clips, the strict and material trips and the local hiss
+readings better and worse. Per render it gives the groups and seconds won
+and the losses with the guards that blocked them (named from v1.5.1's gate
+reasons, `trips`, `moved` or `tie`; a count from v1.5.0's logs), then the
+realistic-v2 median LSD and noise moves. Each run gets a verdict by section
+3: no material trip on a Tata tape (001, 008, 010, 017), no material IA or
+held-out trip, and realistic-v2 within 0.01 dB. A missing step never ships.
+`read_gates(run_dir, deltas=True)` adds a fourth item per gate:
+`{render: {reading: (incumbent, candidate, max_move, bound)}}` from the
+`Gate deltas:` line logged after each incumbent gate (`modules/gate_text.py`,
+`deltas_text` and `read_deltas`), so a loss shows how far past `max_move` it
+went. Logs without that line read the same, with empty deltas.
+
+What the ear showed about two-pass on 2026-12-02:
+
+- A tie is not an unread group. On a 15 s two-scene clip each group's padded
+  render is the whole clip, so it reads the same as the incumbent and the
+  gate ties; 21% of the logged two-pass tape time sat in such groups.
+  Judging a group needs audio that differs from the incumbent's, which is
+  why the cluster gate joins short groups and own-span judging trims the
+  padding.
+- The ear is the only filter for presets. No pass-1 source reading predicts
+  which IA clips the APL v10 settings trip a guard on (best AUC 0.74, the
+  source's pause depth), so a per-tape rule cannot replace rendering each
+  enabled preset and letting the incumbent gate judge it.
+
+Each distinct output is scored once (2026-12-03,
+`scripts/restoration_quality/variant_memo.py`): `validate_restoration.py`
+without `--listen-dir` stores each dsp-only card under
+`<cache-dir>/variant_memo/`, keyed on the source's and the output's WAV
+bytes, the options, the gates and every Python file under `modules/` and
+`scripts/restoration_quality/`. A screen's incumbent (S) is then read once
+per campaign, and a candidate equal to it sample for sample (15 of 18 tapes
+on the defect-repair screen) costs no scoring; the screen spent 46 minutes
+scoring. A report built from the memo is the fresh report byte for byte
+(`tests/unit/test_variant_memo.py`). The model families are never memoised.
+
+## Tuning the control-curve table (2026-12-02)
+
+`scripts/learn_control_table.py` found 2 usable preset wins in the stored
+renders: too few to learn `modules/control_curves.py`'s table from. The
+table is searched instead by `scripts/tune_control_curves.py`, a driver
+on the self-driving loop's own round (`autotune_restoration.run_and_judge`,
+`settle`, `report_round`, `corpus_check`: render, inert hash, audibility
+tie, two-stage scoring, the v4 constraints and vetoes, the corpus guard):
+
+```text
+python -m scripts.tune_control_curves [--engine apl|cathar]
+    [--tapes experiments/control_curves/tata_tapes.json]
+    [--corpus experiments/control_curves/ia_heldout.json]
+    [--out experiments/control_curves] [--grid scripts/tune_grids/tata_v4.yaml]
+    [--stage-cache experiments/control_curves/stage_cache] [--rounds 200]
+    [--apply-to config.yaml]
+```
+
+- One round is one cell (route x hiss audibility, 16 cells) and its six
+  one-step moves: `noise_bias` +-0.5, `gain_floor_db` +-2 dB, `fill_db`
+  +-3 dB, inside `control_curves.BOUNDS`. A candidate is the incumbent with
+  `two_pass_control_curves` on and the moved table as
+  `two_pass_control_table`, the one-line form `control_curves.encode_table`
+  writes and `parse_table` reads, for example
+  `speech.faint noise_bias=0.5; music.loud fill_db=-3`.
+- A move is accepted as the loop accepts one (better mean rank, ahead past
+  the tie on half the tapes, no gate or flag more, no constraint worse past
+  `max_move` or its bound, no veto) and then only if the held-out IA slice
+  holds it (`--corpus`, at most `--corpus-max-trips` material trips). The
+  tapes and the slice may share no slug and no file: a cell is never tuned
+  and judged on one set. The incumbent stands otherwise.
+- The default inputs are committed despite `experiments/` being ignored
+  (`git add -f`, like the loop `.cmd` files); they hold paths, never media.
+  `tata_tapes.json` names the four v10 tapes as hard links in
+  `E:\ai_restore_work\control_curves\tapes` (from `tata_cathar`), so the app's
+  outputs land beside a copy no other loop reads. `ia_heldout.json` names 30
+  `experiments/ia_corpus_1000` clips that pass 1 reads as 2+ scenes
+  (`v151_confirm/scenes.py`), hard linked (same volume) into the main
+  checkout's `experiments\control_curves_heldout`. They are in none of
+  `v151_holdout`, the v10 corpus guards (`E:\ai_restore_work\corpus_*.json`)
+  or the IA hunt (`experiments/ia_hunt`, `v151_confirm/scenes_ia.json`); a test
+  checks all three. `v151_holdout` stays untouched: its rule is never tune on
+  it, and a guard that only refuses moves still steers the search.
+- `--max-hours H` starts no round after H hours (a round under way
+  finishes); the same command resumes from `state.json`.
+- A cell that accepted a move is searched again; one that did not hands
+  over to the next. A full pass of 16 quiet rounds is the plateau.
+  `state.json` keeps the cursor, so a stopped run resumes.
+- The table's keys are post-neural (`stage_cache_key`), so an APL move
+  replays the incumbent's neural output from the stage cache (on by
+  default); cathar never uses the cache and renders whole.
+- At the end `control_table.json` holds the line, its digest and the moved
+  cells; `--apply-to` sets that line in a config file. It ships only on the
+  ear's confirmation (IA corpus, realistic-v2) like any default.
+- A one-scene tape, or a cell no row of the tapes reaches, renders the
+  incumbent's samples: the inert hash sets the move aside unscored, so such
+  a round costs a replay, not a score.
+- Cost, estimated (not measured; the machine was busy): a scored APL move on
+  the four Tata tapes about 9 min with the cache (the uncached ~205 s
+  render less the neural stage, plus ~8 min of scoring), an inert one about
+  2 min. With about half the cells reached by the tapes, one pass of 16
+  rounds is about 48 scored and 48 inert moves, ~9 h; a run of 3-4 passes
+  to the plateau, plus the held-out renders of accepted moves, about 1.5
+  days. Record the measured figures here after the first run.
+
 ## Working on the harness code
 
 - `tests/conftest.py`'s session hook rebuilds `assets/coverage.svg` and runs the
@@ -3077,6 +3491,50 @@ another rate, and run at `ear_listener` "user" (86.8 dB SPL; at the
 unmeasured 75 dB the app's judge read most hiss inaudible and tied every
 pair).
 
+Replaying an ear pick (v1.5.1): the `[Two-pass] Ear pick:` line keeps its old
+text and ends in `replay {json}`, per engine its `music` flag, its `trips`
+(full reading names), its `distance` and the `RANKING` readings it carries.
+`gate_text.parse_ear_pick(line)` returns `(choice, default, record)` (an empty
+record on a v1.5.0 line), and `judge.prefer` on Verdicts rebuilt from the
+record returns the logged choice (`tests/unit/test_ear_pick_replay.py`). The
+34 v1.5.0 picks with rule cathar and both engines passing cannot be replayed:
+their logs lack the music flags. The record is strict JSON: a non-finite
+number is `null` (read back as unread), and a value that cannot be written
+leaves `replay {}`, so the line never fails a group.
+
+`ear_judge_prefer_music` (default false, v1.5.0's picks) routes the pick's
+music call through the passing renders instead of the first verdict; off until
+screen 18 confirms it, because the replay left 34 cathar-default picks
+unsettled. The ear pick's replay record carries each engine's `music` flag,
+so a pick replays.
+
+The judge's memory (2026-12-03): `judge.judge` widens each side to float64
+and drops its float32 read before the next, hands the pair to
+`audio_io.aligned_pair(..., owned=True)`, which centres and gain-matches in
+place and casts each side back to float32 as soon as it is done, and
+`judge_memo.digest` hashes the array's buffer instead of a `tobytes()` copy.
+The arithmetic stays float64, so every reading and verdict is bit for bit
+the copying code's (`tests/unit/test_ear_judge_memory.py`, synthetic pairs
+at lags 0, 219, -150, the legacy aligner, a 48 kHz render, and
+realistic-v2 fixtures). tracemalloc on a 20 min stereo pair: 2.76 GiB
+before, 0.99 after (about 35 GB to 13 GB on a 4 h group). What remains is
+the float32 pair and `hiss_floor.loud_db`'s float64 frame power; the window
+readings already read views of the pair, so there is nothing left to stream.
+Since perf/judge-dtw-memory (2026-12-03) the whole-file arrays (the two mono
+reads, the float64 pair, the aligned float32 pair) are `np.memmap` files in a
+`.judge_scratch_*` folder beside the render (`judge.Scratch`), removed on
+return or failure, and `loud_db` reads its frame powers 2^20 samples at a
+time. Same dtype, layout and operations, so every verdict's JSON is identical
+(`tests/unit/test_ear_judge_scratch.py`; synthetic pairs at 10, 30 and 60
+min). tracemalloc: 549 / 1,648 / 3,296 MiB before, 268 / 277 / 290 after
+(about 13 GB to 0.4 GB at 4 h, 48 kHz). The memmap pages are file-backed and
+not in that count; the scratch takes about 22 GB of disk at 4 h. Still whole
+in RAM: `resample_poly` when the render's rate differs, and the
+concatenated output of an early (negative-lag) render in
+`pair_alignment.guarded`. The mean, the gain match's BLAS dot and the
+alignment stay whole-file computations (over the memmaps): a blocked dot
+cannot reproduce BLAS's summation order.
+
 The incumbent gate's move guards trip on any move past `max_move`, bound or
 not (stricter than `reward.Constraint`): under the bounded rule the overnight
 v1.5.0 test (2026-12-02) let cathar groups in on four long local tapes,
@@ -3086,6 +3544,181 @@ shifted 219 samples (the limiter compensation) moved 081's pump 7.44 to
 13.52 and SOTI's pause tail +0.37. Before calling such a move a regression,
 check the outputs for identity at the lag.
 
+A group-window move trip can be an artefact of the window. v1.5.1 centres
+the aligned pair on its span and reads the 15 s window untrimmed, and the
+gate then refused tempo-video G1 (`hiss_prog_excess_db` past 0.4) and
+genshin G4 (`balance_top_db` past 0.25), renders v1.5.0 shipped; on the
+whole tape those readings were identical with and without the pick, and
+tempo's pause excess read 0.37 against 1.78
+(`D:\ai_restore_work\v151_confirm\none\trip_probe`).
+`two_pass_gate_whole_file_check` (off until the ear confirms it,
+`modules/two_pass_whole_gate.py`) re-reads only such move-only trips on the
+whole stitched tape against the whole incumbent. A bound trip, a lost
+reading or a veto still refuses at the group, and a move that holds on the
+whole tape still refuses, so the rule cannot creep.
+`two_pass_gate_whole_file_cumulative` (off, with the check on) reads the
+held picks of the long groups (gate wins too, else the provisional
+render) after every group is gated, best distance first (unread last, ties
+by group number), each on the running result (incumbent, short-group
+cluster wins, accepted picks), refusing any guard moved worse than
+`max_move` against the whole incumbent, bound or not. Screen 10 needed it:
+twelve per-group passes on Tata 014 added up to pump -6.70 to -0.22. That
+014's pump and soft both read -6.70 is a coincidence (-6.7015, n 9;
+-6.6978, n 207), not a shared key.
+
 A repo-wide path rewrite must skip `.claude/worktrees/`. The first run of the
 move rewrote 117 files in another session's worktree and had to be undone
 with a 3-way merge.
+
+## Two-pass v2 confirmation verdicts (2026-12-03)
+
+`scripts/confirm_two_pass_presets.py --feature KEY` sets so far: 01
+`two_pass_defect_repair` a tie (off); 04 `suppress_masking_floor` refused,
+7 material IA trips and the hiss reading worse on 12 (off); 05
+`suppress_cepstral_smoothing` failed on a full disk (16 of 18 renders
+missing, 0 scored) and is PENDING. A tie keeps a key off: it moves
+bytes for no audible gain. The remaining sets are PENDING; record each
+verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
+`docs/releases/v1.5.1.md`.
+
+### Campaign pitfalls (2026-12-03)
+
+- A screen that scored 0 of N clips was once read as a tie, and its key
+  kept off on no evidence. `collect.py` now gives a verdict only when
+  `scored == of`; anything less is PENDING.
+
+- The screen rule is strict (the user, 2026-12-03). A screen trips on any
+  guard that moves worse than its `max_move`, bound or not
+  (`local_verdict.json`'s `rows[*].trips`), as v1.5.0's incumbent gate does
+  since 03a8ff38: `confirm_trips`' material count trips a bounded guard
+  only past its bound and let screen 01 through on 0 material trips. Group
+  wins count only beyond the no-switch baseline's: screens 01 and 04 won
+  the same three groups (004 G6 cathar 118 s, 007 G3 cathar 502 s, 014 G4
+  `auto_pure_linear` 30 s), so the engine alternates win them, not the
+  switch. With no full no-switch Tata run, `collect.py` holds those three
+  as `BASELINE_WINS`, first keyed (engine, seconds) as `read_gates`
+  reports them, since keyed by clip (below): the gate lines name neither
+  clip nor group, so `group_wins` reads the clip from the batch's
+  "Processing Task" line and the group from its "[Two-pass] Group N"
+  line. Rescored that way, 01 trips (1 strict) and 04 trips (7 material,
+  18 strict). `collect.py` refuses to screen on a gate parser without
+  `GATE_NUMBER` (before fix/gate-parser it read 14 of 87 gates).
+
+- Facts from the campaign (2026-12-05):
+
+  - In `scripts/confirm_presets_tally.py` a row's `unread` lists only the
+    constraints neither side reads (`unread_both`). A reading the incumbent
+    has and the candidate loses is a trip (`new is None`), not unread. On
+    the v1.5.1 Tata local set every complete 18-clip screen reads unread 13
+    (mostly `sib_abs_level_db`, `sib_texture_db`): normal.
+  - `BASELINE_WINS` in `D:\ai_restore_work\v151_v2_confirm\collect.py` is
+    now keyed by clip (004 G6 cathar, 007 G3 cathar, 014 G4 APL). It only
+    discounts group wins; it never excludes a trip.
+  - Screens 01 (`two_pass_defect_repair`) and 08
+    (`two_pass_repair_before_print` with the defect repair and the defect
+    map) tripped on the same single strict move: clip
+    002_2015_12_16_12_6_15, `dsp.hiss_island_kurt.output.median` 0.00 to
+    0.42 (tata_v4: worse up, `max_move` 0.3, bound 2.0; 0 material trips).
+    The defect repair carries it; both switches stay off under the strict
+    rule.
+  - The driver's `busy()` waits while any python command line contains
+    `restore_audio_hybrid`, `tune_restoration`, `validate_restoration` or
+    `autotune` (`JOB_KEYS`), so a gate pytest with
+    `--cov=restore_audio_hybrid` stalls a running campaign.
+
+- Each Tata screen writes 7-20 GB. Keep more than 20 GB free on the work
+  drive: below that the stage cache stops storing and renders fail with
+  `WinError 112` (set 05 lost 16 of 18 renders that way).
+
+- The defect map's pump detector cannot be judged on today's fixtures
+  (2026-12-03, 755 files): its best cue, a compander-law matched filter,
+  found 35% of `breathing_hiss` and 60% of `pump_strong` at 4.7% false
+  alarms against a 70% target, because `breathing_hiss`'s 3-6 dB lift is no
+  larger than the tape noise's 3 dB wobble and 15 s clips hold too few loud
+  passages. A pump fixture needs a lift well over the wobble on a longer
+  clip, or tape noise without it (`docs/configuration.md`, "Defect map").
+
+- Held fixes. A fix that changes a switch's output while that switch is
+  being screened is held until the verdict. If the switch fails, merge the
+  fix freely; if it passes, re-screen with the fix staged or ship without
+  it. A re-screen costs about 4.8 render-hours (18 renders of 16 min);
+  staging before the bundle avoids the bundle's 10-11 h. The plan template
+  is `HELD_FIXES_PLAN.md` in the campaign folder (`v151_v2_confirm`).
+
+- `stage_held_fixes.ps1` (campaign folder) stages them. It refuses while
+  `cathar.exe`, `restore_audio_hybrid` or `confirm_two_pass_presets` runs.
+  It builds `campaign-base-fixes` from `campaign-base`: a whole-file
+  checkout only where the fix's parent equals the base, otherwise a
+  per-file `git apply -3 --ignore-whitespace` (the base is CRLF, the
+  branches LF). It then moves `campaign-base`, runs
+  `checkout -f --detach` in the campaign worktree and checks that
+  `diff campaign-base` is empty. Old screen and `cand_*` folders are moved
+  aside, never deleted. `-DryRun` proves the patches apply on a temporary
+  index.
+
+- Swap the campaign code only between phases: every driver and render
+  process imports its modules at start.
+
+- The stage cache's key (`modules/stage_cache_key.py`) hashes the input
+  WAV's decoded samples and the source of every pre-cache module
+  (`event_repair`, `hum_subtract`, `physical_repair`, `apl_chain`
+  included), so a staged repair fix misses the cache and never replays
+  stale neural output; a fresh cache folder is optional. `drift` refuses
+  to store when code changes mid-process.
+
+- The gap probe's default decision was audited on all 2,123 confirmation
+  sources (299 night-run, 52 held-out, 1,395 realistic-v2, 376 joined,
+  1 IA): unchanged, and only `gutsy-subs` (held-out) has gaps.
+
+- A Claude desktop app restart killed the detached campaign mid-screen
+  (2026-12-03, about 20:05) with no error in any log. A watcher must check
+  that `confirm_two_pass_presets` is alive, not only that the log grows.
+  This relaunch worked and resumes (screened screens skip, rendered clips
+  are reused):
+
+  ```powershell
+  Start-Process cmd.exe -ArgumentList '/c',
+    ('set "TEMP=D:\ai_restore_work\_tmp"&& set "TMP=D:\ai_restore_work\_tmp"&& ' +
+     'call D:\ai_restore_work\v151_v2_confirm\run_desktop.cmd screen') `
+    -WorkingDirectory D:\ai_restore_work\v151_v2_confirm -WindowStyle Hidden
+  ```
+
+  Do not redirect its output to `campaign_desktop.log`: `_campaign.cmd`
+  appends to that file itself, and a second writer makes every `echo` fail
+  with "file in use".
+
+- Never edit a `.cmd` file while `cmd.exe` runs it: cmd reads a batch file
+  incrementally, so the edit lands mid-run.
+
+- Judge a screen against v1.5.1 with no switch, not v1.5.0's output: S is
+  v1.5.0, which kept 002 G3 (APL); v1.5.1's strict incumbent gate refuses
+  it, and three 24 s windows of incumbent hiss in G3 push
+  `hiss_island_kurt`'s whole-tape median (97 windows, half exact zeros)
+  from 0 to 0.42, a strict trip on every screen that keeps that incumbent.
+  Against a no-switch reference screen 01 (defect repair) reads a tie and
+  04's 002 island move goes; every other trip of 04-07 and 10 is the
+  switch's. Screen 01's renders stand in for that reference on 17 tapes
+  (screen 10's on 007; 014 stays approximate) (`BASELINE_ARTIFACT_TRIPS.md`,
+  `SCREEN01_ANALYSIS.md`). A median over a set about half zeros flips on a
+  few windows; reading it as a mean would change the ear and needs its own
+  confirmation.
+
+- Busy checks in `.cmd` runners (`for /f` over a PowerShell
+  `Get-CimInstance Win32_Process` CommandLine match): the query matches its
+  own `cmd.exe`, so exclude `*Get-CimInstance*`; a session-0 SYSTEM
+  `cmd.exe` has an unreadable command line, so exclude session 0 when
+  unreadable counts as busy; a doubled backslash in the regex arrives as
+  one inside `for /f`, the query errors and reads 0, idle.
+
+- `mon.py` always exits 0 whatever its child did: read the child's log.
+  `SET` clears `ERRORLEVEL` in a `.cmd`: save it to a variable first.
+
+- The campaign's children inherit `TEMP`, which pointed at C: (96% full;
+  an earlier run died of ENOSPC). Set `TEMP` and `TMP` to
+  `D:\ai_restore_work\_tmp` before starting any phase. The scripts' own
+  scratch folders are fixed on `fix/script-temp`.
+
+- Writing Windows paths through a bash heredoc or `sed` turns `\a` into a
+  BEL character (`D:\ai_restore_work` became `D:<BEL>i_restore_work`).
+  Edit `.cmd` and `.md` files that hold backslash paths with the Edit tool,
+  then verify the bytes.

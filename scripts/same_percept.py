@@ -52,7 +52,14 @@ listener hears, never from Session 0's benign pairs, which differed grossly (res
   reading read low), and each block drew its own noise (up to 3 dB lost in the crossfades).
   This one keeps a white noise within 0.04 dB at correlation 0.07, and each level of a 20 dB
   gated noise within 0.05 dB. Deciding on 9 x 9 means instead redrew the islands too and
-  moved cathar renders' programme reading -0.3..-0.8 dB, a change of texture, not of draw;
+  moved cathar renders' programme reading -0.3..-0.8 dB, a change of texture, not of draw.
+  The spectral-peak test keeps wide or loud notes out but not a steady mains line: the 5 x 5
+  envelope smears a 1-2 bin line under 2x its 21-bin median, so 87-100 % of the hum bin is
+  redrawn and its phase continuity falls to the noise value (2026-12-04, IA hits 043, 184,
+  239 and 261). `tone_safe=True` (opt-in; `reward_noise_floor`'s `fresh_floor_tone_*`) takes
+  `tone_cells` out of the noise-led set first: a narrow peak on the unsmoothed spectrum (a
+  5-frame mean, 3-bin median, 4x the 21-bin median) or a phase-continuous cell (31-frame
+  advance coherence over 0.8). Off stays the default, every tie band unchanged;
 - `fresh_like`: the same realisation over every cell, for a noise track on its own;
 - `fresh_realisation` (the calibration's, backlog E2 part c): a recorded noise track's
   whole-signal magnitude spectrum with new phases (`resynthesised_noise`), under the track's own
@@ -82,6 +89,14 @@ SHARE_FROM = 0.5
 SHARE_FULL = 0.9
 PEAK_CONTEXT_BINS = 21
 PEAK_FACTOR = 2.0
+# The tone-safe redraw (`fresh_floor(..., tone_safe=True)`, opt-in): a cell is a tone when its 5-frame mean |Z|^2,
+# 3-bin median, stands TONE_PEAK_FACTOR over the 21-bin median, or its phase advance holds over TONE_COHERENCE_FRAMES
+# frames (|mean exp(i dphi)| over TONE_COHERENCE); the STFT's own noise reads about 0.5 at this overlap.
+TONE_PEAK_BINS = 3
+TONE_PEAK_FRAMES = 5
+TONE_PEAK_FACTOR = 4.0
+TONE_COHERENCE = 0.8
+TONE_COHERENCE_FRAMES = 31
 BLOCK_S = 30.0
 OVERLAP_S = 1.0
 DELAY_PAD = 8192
@@ -169,21 +184,54 @@ def noise_led(power):
     return steady & (power <= PEAK_FACTOR * local)
 
 
+def narrow_peaks(spectrum):
+    """Cells whose unsmoothed power (a 5-frame mean, 3-bin median) stands `TONE_PEAK_FACTOR` over the 21-bin median.
+
+    The 5 x 5 envelope smears a 1-2 bin mains line under 2x its 21-bin median, so `noise_led` admits it; this test reads
+    the line on the raw |Z|^2 instead.
+    """
+    power = scipy.ndimage.uniform_filter1d(np.abs(spectrum) ** 2, TONE_PEAK_FRAMES, axis=1, mode="nearest")
+    narrow = scipy.ndimage.median_filter(power, size=(TONE_PEAK_BINS, 1), mode="nearest")
+    wide = scipy.ndimage.median_filter(power, size=(PEAK_CONTEXT_BINS, 1), mode="nearest")
+    return narrow > TONE_PEAK_FACTOR * np.maximum(wide, EPS)
+
+
+def phase_coherent(spectrum):
+    """Cells whose frame-to-frame phase advance holds: |mean exp(i dphi)| over `TONE_COHERENCE_FRAMES` frames above
+    `TONE_COHERENCE`. A steady sine reads about 1 whatever its offset from the bin centre, the STFT's noise about 0.5."""
+    phase = np.exp(1j * np.angle(spectrum))
+    advance = phase[:, 1:] * np.conj(phase[:, :-1])
+    advance = np.concatenate([advance[:, :1], advance], axis=1)
+    mean = scipy.ndimage.uniform_filter1d(advance.real, TONE_COHERENCE_FRAMES, axis=1, mode="nearest") + 1j * (
+        scipy.ndimage.uniform_filter1d(advance.imag, TONE_COHERENCE_FRAMES, axis=1, mode="nearest")
+    )
+    return np.abs(mean) > TONE_COHERENCE
+
+
+def tone_cells(spectrum):
+    """The cells a tone-safe redraw keeps: narrow peaks on the unsmoothed spectrum or phase-continuous cells."""
+    return narrow_peaks(spectrum) | phase_coherent(spectrum)
+
+
 def redraw_share(led):
     """Each noise-led cell's share of fresh noise: 0 to 1 as its 5 x 5 neighbourhood goes 50 to 90 % noise-led; 0 kept."""
     near = scipy.ndimage.uniform_filter(led.astype(np.float64), size=ENVELOPE_CELLS, mode="nearest")
     return np.where(led, np.clip((near - SHARE_FROM) / (SHARE_FULL - SHARE_FROM), 0.0, 1.0), 0.0)
 
 
-def fresh_block(mono, rate, noise):
+def fresh_block(mono, rate, noise, tone_safe=False):
     """One block with its noise-led cells redrawn from `noise` (as long as the block) around the envelope; the rest kept.
 
     The share mixes power-complementarily, sqrt(1 - s) Z + sqrt(s E) W, so a noise-led cell beside a kept one keeps its
-    power through the inverse STFT instead of losing the old draw's coherence with its neighbours.
+    power through the inverse STFT instead of losing the old draw's coherence with its neighbours. With `tone_safe` the
+    `tone_cells` are taken out of the noise-led set first.
     """
     spectrum = _stft(np.asarray(mono, dtype=np.float64), rate)
     power = envelope(spectrum)
-    share = redraw_share(noise_led(power))
+    led = noise_led(power)
+    if tone_safe:
+        led &= ~tone_cells(spectrum)
+    share = redraw_share(led)
     fresh = np.sqrt(1.0 - share) * spectrum + np.sqrt(share * power) * unit_spectrum(noise, rate)
     return _istft(fresh, rate, len(mono))
 
@@ -205,23 +253,24 @@ def crossfade_weight(length, overlap, first, last):
     return weight
 
 
-def fresh_floor(mono, rate, seed):
+def fresh_floor(mono, rate, seed, tone_safe=False):
     """A fresh realisation of `mono`'s stationary floor, per 30 s block with 1 s linear crossfades (module docstring).
 
     One white noise is drawn over the whole file and each block takes its own stretch of it, so two blocks' redraws are
     the same noise in their overlap: independent draws per block lost up to 3 dB of floor at the crossfade's middle.
+    `tone_safe` keeps narrow or phase-continuous lines (`tone_cells`); off, the default, keeps every reading's bytes.
     """
     mono = np.asarray(mono, dtype=np.float64)
     noise = np.random.default_rng(seed).standard_normal(len(mono))
     size, overlap = int(BLOCK_S * rate), int(OVERLAP_S * rate)
     if len(mono) <= size:
-        return fresh_block(mono, rate, noise)
+        return fresh_block(mono, rate, noise, tone_safe)
     out, total = np.zeros(len(mono)), np.zeros(len(mono))
     starts = block_starts(len(mono), size, overlap)
     for index, start in enumerate(starts):
         stop = start + len(mono[start:][:size])
         weight = crossfade_weight(stop - start, overlap, index == 0, index == len(starts) - 1)
-        out[start:stop] += fresh_block(mono[start:stop], rate, noise[start:stop]) * weight
+        out[start:stop] += fresh_block(mono[start:stop], rate, noise[start:stop], tone_safe) * weight
         total[start:stop] += weight
     return out / np.maximum(total, EPS)
 

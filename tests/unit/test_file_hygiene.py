@@ -315,11 +315,46 @@ def test_depop_interrupted_mid_write_leaves_nothing(tmp_path, monkeypatch):
     source = _wav(tmp_path / "in.wav", channels=1)
     out_dir = tmp_path / "repair"
 
-    def cut(path, *args, **kwargs):
-        Path(path).write_bytes(b"RIFF" + b"\0" * 2000)
+    def cut(_reader, writer, _attempts):
+        writer.write(np.zeros((2000, 1), dtype=np.float32))
         raise RuntimeError("cut")
 
-    monkeypatch.setattr(impulse_repair.sf, "write", cut)
-    with pytest.raises(RuntimeError):
-        impulse_repair.depop(source, out_dir, threshold=0.5)
+    # The stage streams into its partial: a write cut short skips the stage and publishes nothing.
+    monkeypatch.setattr(impulse_repair, "_repair_stream", cut)
+    assert impulse_repair.depop(source, out_dir, threshold=0.5) is None
     assert _only_files(out_dir) == []
+
+
+def test_unique_partials_differ_and_are_swept():
+    """Two unique partials of one target never share a name, and the sweep still reads them as partials."""
+    first = hygiene.partial_path("c/k.json", unique=True)
+    second = hygiene.partial_path("c/k.json", unique=True)
+    assert first != second and first.suffix == ".json"
+    assert f".tmp.{os.getpid()}-" in first.name and hygiene.is_partial(first)
+    assert hygiene.partial_path("c/k.json") == Path("c/k.tmp.json")
+
+
+def test_concurrent_writers_of_one_target_both_succeed(tmp_path):
+    """The second writer's replace losing (another process holds the target) is harmless when the content matches."""
+    target = tmp_path / "memo.json"
+    with hygiene.atomic_target(target, unique=True) as outer:
+        outer.write_text("same", encoding="utf-8")
+        with hygiene.atomic_target(target, unique=True) as inner:
+            assert inner != outer
+            inner.write_text("same", encoding="utf-8")
+        with patch.object(hygiene.os, "replace", side_effect=PermissionError("held")):
+            hygiene.publish_shared(outer, target)
+        outer.write_text("same", encoding="utf-8")
+    assert target.read_text(encoding="utf-8") == "same"
+    assert not list(tmp_path.glob("*.tmp*"))
+
+
+def test_a_losing_replace_with_other_content_raises(tmp_path):
+    """A failed replace over a different target is a real failure, not a harmless race."""
+    target = tmp_path / "memo.json"
+    target.write_text("old", encoding="utf-8")
+    partial = hygiene.partial_path(target, unique=True)
+    partial.write_text("new", encoding="utf-8")
+    with patch.object(hygiene.os, "replace", side_effect=PermissionError("held")), pytest.raises(PermissionError):
+        hygiene.publish_shared(partial, target)
+    assert hygiene._same_content(partial, tmp_path / "missing") is False

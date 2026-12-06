@@ -84,6 +84,18 @@ def test_a_one_scene_tape_runs_the_single_pass(tmp_path):
     assert "one scene" in logged.call_args.args[0]
 
 
+def test_a_one_scene_tape_never_reaches_the_ear(tmp_path):
+    """The single pass keeps its bytes whatever the ear's pair does: neither the judge nor the aligner is called."""
+    from modules.ear import audio_io, judge
+
+    single = Segmentation(RATE, [_scene(0, 100)], [])
+    refused = mock.Mock(side_effect=AssertionError("the ear was asked"))
+    with mock.patch.object(two_pass, "_segmentation", return_value=single), mock.patch.object(two_pass, "log_msg"):
+        with mock.patch.object(judge, "judge", refused), mock.patch.object(audio_io, "aligned_pair", refused):
+            assert two_pass.run("auto", tmp_path, tmp_path / "o.wav", tmp_path / "v.mkv", tmp_path / "out.mkv", 1.0) is False
+    refused.assert_not_called()
+
+
 def _fake_render(source, folder, engine, strategy, duration=None):
     del strategy, duration
     Path(folder).mkdir(parents=True, exist_ok=True)
@@ -109,15 +121,11 @@ def test_ear_pick_renders_both_engines_and_asks_the_judge(tmp_path, monkeypatch)
     key = "hiss_prog_excess_db.output.median"
     good, bad = judge.Verdict({key: 0.3}, [], 0.9, 1.2), judge.Verdict({key: 1.7}, [], 5.1, 1.2)
     monkeypatch.setattr(judge, "judge", lambda _s, render: good if "cathar" in str(render) else bad)
+    logged = []
+    monkeypatch.setattr(two_pass, "log_msg", lambda message, **_kw: logged.append(message))
     assert two_pass._ear_pick(group, tmp_path / "s.wav", tmp_path, "auto_pure_linear") == "cathar"
     assert set(group.renders) == {"auto_pure_linear", "cathar"}
-
-
-def test_verdict_text_names_an_unread_verdict_and_its_trips():
-    from modules.ear import judge
-
-    assert "unread" in two_pass._verdict_text("x", judge.Verdict())
-    assert "trips 1" in two_pass._verdict_text("x", judge.Verdict({}, ["g"], 1.0))
+    assert "auto_pure_linear 5.10, cathar 0.90) replay {" in logged[-1]
 
 
 def test_decide_takes_the_ear_pick_on_a_long_enough_group(tmp_path, monkeypatch):

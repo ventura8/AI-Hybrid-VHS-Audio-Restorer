@@ -31,7 +31,7 @@ def test_the_switch_and_a_stereo_track_keep_the_graph(tmp_path, monkeypatch):
     assert not processing._upmix_wanted(_wav(tmp_path / "m2.wav", 1))
 
 
-def test_loudnorm_measures_the_panned_track_and_stereo_keeps_its_call(tmp_path, monkeypatch):
+def test_loudnorm_measures_the_panned_track_and_stereo_keeps_its_call(monkeypatch):
     calls = []
     monkeypatch.setattr(processing, "_resolve_single_track_loudnorm_args", lambda *a, **k: calls.append(k) or None)
     processing._single_track_loudnorm("v.mp4", "m.wav", 3.0, 48000, True)

@@ -479,13 +479,19 @@ def programme_tonality(src_power, layout, floor):
     return alpha
 
 
-def nmr(masker, hiss, alpha, layout, spl_db):
-    """Per frame and band, the hiss's power over the masked threshold of `masker`, both at `spl_db` (module docstring, step 6)."""
+def masked_threshold_spl(masker, alpha, layout, spl_db):
+    """Per frame and band, the masked threshold of `masker` played at `spl_db`, in power (1 = 0 dB SPL; module docstring,
+    step 6). `layout` needs `nb`, `centres` and `rate`; the suppressor's masking floor reads it too (`suppressor_gain`)."""
     gain = 10.0 ** (spl_db / 10.0)
     offset = alpha * (TONE_MASKING_DB + zbark(layout.centres)[np.newaxis, :]) + (1.0 - alpha) * NOISE_MASKING_DB
     spread = forward_spread((masker * gain) @ auditory.spreading_matrix(layout.nb).T, layout.centres, layout.rate)
     quiet = 10.0 ** (auditory.threshold_in_quiet_db(layout.centres) / 10.0)
-    return (hiss * gain + EPS) / np.maximum(spread * 10.0 ** (-offset / 10.0), quiet[np.newaxis, :])
+    return np.maximum(spread * 10.0 ** (-offset / 10.0), quiet[np.newaxis, :])
+
+
+def nmr(masker, hiss, alpha, layout, spl_db):
+    """Per frame and band, the hiss's power over the masked threshold of `masker`, both at `spl_db` (module docstring, step 6)."""
+    return (hiss * 10.0 ** (spl_db / 10.0) + EPS) / masked_threshold_spl(masker, alpha, layout, spl_db)
 
 
 def integrated_db(ratio, bands):

@@ -150,6 +150,18 @@ here and in `docs/validation.md` ("CI Parity") in the same change.
   type does not count, the conversion has to happen where the command is built.
   Use the script's own type (`kind=int` for integer seconds), or the command
   line changes (`30` becomes `30.0`).
+- The v1.5.1 scripts (2026-12-03): the two-pass confirmation's `--python`
+  goes through `checked_python()` (the running interpreter, or an existing
+  `python[.exe]` inside an allowed root), `--only` through `checked_name()`,
+  and `$AI_RESTORE_WORK_ROOT` counts as an allowed root like the data roots.
+  A download goes to `urlopen` only when its URL is one of the pinned set
+  (`download_extra_denoisers.PINNED_URLS`). Tests in
+  `tests/unit/test_cli_paths_v151_scripts.py`.
+- `random.Random(seed)` in `scripts/make_realistic_joined_v2.py`
+  (`python:S2245`, weak PRNG hotspot) seeds a reproducible fixture layout,
+  not security; a different generator would change the joined fixtures the
+  confirmation campaign uses. Leave the code; the user marks the hotspot
+  Safe on sonarcloud.io.
 - Shell scripts with a bash shebang use `[[ ... ]]` (`shelldre:S7688`) and a
   `*)` branch in every `case` (`S131`).
 - Parallel fix agents share one checkout: an agent that runs `git stash` (or
@@ -160,3 +172,11 @@ here and in `docs/validation.md` ("CI Parity") in the same change.
   post-neural switches arrive as `**stages`, validated against
   `POST_NEURAL_STAGES` and normalised to booleans, so a misspelt switch is
   still a `TypeError` and every caller keeps its keywords.
+- Taint findings in `modules/` (S2083, S6549 "via file content", S8705/S8707
+  on a child's argv; v1.5.1 third pass, 2026-12-06): the user's tapes sit on
+  any drive, so a fixed root would refuse real runs. `modules/work_paths.py`
+  checks at the use site against the job's own folder: `absolute()` for the
+  ffprobe source, `inside(value, base)` for a path our JSON or a child names
+  (the timeline's files inside its work folder, a preset's render inside its
+  folder, the child's folders inside the overlay's from `AI_RESTORE_CONFIG`).
+  A strategy never names a file to open: `event_repair.read_map(folder)`.

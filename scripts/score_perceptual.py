@@ -20,7 +20,6 @@ import json
 import statistics
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -30,7 +29,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.cli_paths import confined_path, existing_path_arg, path_arg
+from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
 from scripts.download_dnsmos import MODELS, TARGET_DIR
 from scripts.measure_hum import _restored_path
 from scripts.measure_tradeoff import _extract
@@ -178,7 +177,7 @@ def main():
         catalog = catalog[: args.limit]
     sessions = _sessions()
     results = {"source": [], **{mode: [] for mode in args.modes}}
-    with tempfile.TemporaryDirectory(prefix="dnsmos_") as temp:
+    with scratch_dir("dnsmos_") as temp:
         for record in catalog:
             clip = args.corpus_dir / record["file"]
             if clip.exists():

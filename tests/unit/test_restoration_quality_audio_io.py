@@ -1,5 +1,6 @@
 """Keys, windows, routing, alignment and the resample cache."""
 
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
@@ -29,11 +30,13 @@ def test_extract_wav_returns_a_wav_untouched(tmp_path):
 def test_extract_wav_calls_ffmpeg_for_a_container(tmp_path):
     video = tmp_path / "clip.mov"
     video.write_bytes(b"not really a video")
-    with patch("modules.ear.audio_io.subprocess.run") as run:
+    with patch("modules.ear.audio_io.subprocess.run") as run, patch("modules.ear.audio_io.ffmpeg_rf64_args", return_value=()):
         target = audio_io.extract_wav(video, tmp_path / "cache")
     assert target.parent == tmp_path / "cache"
     assert target.suffix == ".wav"
-    assert run.call_args[0][0][-1] == str(target)
+    # ffmpeg writes the partial beside the target, published only on success (hygiene.atomic_target).
+    written = Path(run.call_args[0][0][-1])
+    assert written.parent == target.parent and written.name.startswith(f"{target.stem}.tmp.") and written.suffix == ".wav"
 
 
 def test_windows_keep_a_tail_of_at_least_five_seconds():

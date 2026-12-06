@@ -29,7 +29,82 @@ whose source holds partials held across the run: a choir's soft singing.
 The dulling guard of 2026-10-21 (second section) stopped reading a coded
 source's hiss as loud programme. The critical level of a calibrated listener
 (2026-10-25, first section) reads the hiss at the volume the listener's blind
-blocks actually play at.
+blocks actually play at. The audible-hum reading of 2026-12-04 (first
+section) reads mains lines, which no hiss reading sees; it waits for the
+ear's confirmation.
+
+## Audible Mains Hum (2026-12-04, Pending)
+
+`modules/ear/hum_line.py` adds `dsp.hum_line_margin_db`, its one-sided
+`dsp.hum_line_excess_db` and the soft flag `listener.hum` (0 dB). Each side
+plays its loud frames at the critical level (`hiss_floor.L_CRIT_DB`). Per
+mains family (50 and 60 Hz) its fundamental f0' is voted: each quiet
+stretch's held peak within +-5 % of h1, and of h2 halved, is a vote, and f0'
+is the median of the votes that agree with the most-voted one. It stands
+only when its votes come from a quarter of the quiet stretches and two of
+h1-h4 at k times f0' are steady lines; else the nominal family must pass the
+same test. Failing both, one steady line at h1-h4 confirms f0' when it is
+held in half the quiet stretches with no level slack and f0' sits within
++-0.5 % of 50 or 60 Hz or their 25/24 and 24/25 PAL speed-ups (62.5,
+52.08, 57.6, 48 Hz). Else the family reads no line (-30 dB). A steady line
+is held in more than a quarter of the stretches, 80 % of its peaks sit
+within 0.5 % of their median, and its level varies no more than its ring's
+plus 1.5 dB, 2 dB for h3/h4 on a coarse side (a programme partial follows
+the programme). A stretch holds a line where its
+lobe stands 3 dB over its ring. The reading is the median held level over
+the quietest 30 % of 2 s stretches, weighted by the held share: in full
+from half the stretches, ramped linearly to none at a quarter. It is read
+over ISO 226:2003 at the line's own frequency and never under -30 dB. The
+file keeps its most audible line. A side with under 10 quiet stretches is
+flagged `meta.hum_line_coarse`. With the gates (2026-12-04) tone-safe
+redraws move 13 of 87 draws 20 dB or more, all on coarse clips, and the IA
+outputs read audible 7 of 36 (9 before the vote, 22 with it ungated)
+(`v151_v2_confirm/HUM_LINE_GATED.md`, local). The single-line path and the
+coarse h3/h4 slack (`HUM_LINE_SINGLE.md`) add 229-out (a 62.5 Hz family),
+254-out and the IA-1000 positive yt (61.5 Hz), each verified by
+spectrum. A +-1 % window also fired three unverified outputs (111, 136 at
+57.1-58.1 Hz, 129 at 51.75 Hz), and a slack over 2 dB fired the 196 Hz and
+245 Hz programme series, so both stop there.
+The side's video line whine names its standard where the scan's whole-file
+search (`modules/crt_line.py`) calls a line within 30 Hz of 15625 or 15734
+Hz that stands 6 dB over the other rate's strongest bin. A single-path f0
+within +-1 Hz of the other standard's mains (50 PAL, 60 NTSC) is then
+refused, and one within +-1 Hz of its own takes the 1.5 dB level slack; the
+PAL speed-ups stay unmapped (`HUM_LINE_WHINE.md`, local). This adds mtv's
+lone 50 Hz line (level sd 3.5 dB against its ring's 2.3, PAL whine) to the
+IA-1000 positives (4 of 5) and drops 253's 199 Hz programme line on an NTSC
+tape; no other count moves and no unverified output fires.
+The hiss readings cannot see hum by design (w(f), 1 kHz summaries, tonal
+bins dropped), and the NMR's bands leave the 50 Hz bin out. No grid
+(`tata_v4.yaml`, `music_v4.yaml`), guard or loop reads it until the ear's
+confirmation places it.
+
+Its jitter floor (2026-12-04, `scripts/hum_line_jitter.py`, 26 files that
+hold a line; `HUM_LINE_JITTER.md` and `HUM_LINE_WHINE.md`, local): the
+deterministic transforms (scorer repeat, +-0.1 dB, a 0.37-sample delay, a
+soxr round trip, 16-bit requantisation) move the margin 0.01 dB at p95 and
+0.05 dB at most, so their tie is 0.05 dB. A fresh noise redraw ties only
+through the tone-safe `fresh_floor(..., tone_safe=True)` of branch
+`fix/fresh-floor-tones` (e83036e2), not merged here: its continuous draws
+read p95 5.9 dB (tie 6.0 dB), while plain `fresh_floor` scrambles the
+line's phase (p95 16.0 dB, 113.6 with the line found or lost). The cliffs
+that remain (20 dB or more) fall on coarse sides, so a side flagged
+`meta.hum_line_coarse` is left out of any ranking, and a file within the
+6 dB tie of 0 dB is near threshold, neither audible nor inaudible. The
+whine rule changes no whine decision under any redraw. `listener.hum`
+stays soft, and no grid, scorecard ranking or runner verdict reads the
+reading (`tests/unit/test_ear_hum_line.py`).
+
+Memory (2026-12-05): a 4 h side reads within its own block of stretches.
+The f0 vote counts agreeing candidates by bisection over the sorted votes,
+not an n x n matrix (1.2 GB on 8,600 candidates); only the quiet stretches'
+spectra are computed, 512 at a time; the side stays float32 apart from its
+resampling; the averaged whine spectrum is computed once. All of it reads
+bit for bit what it read before. One change moves values: stretches at or
+under -90 dBFS (mutes, the leader) are left out before the quietest 30 %
+are taken, so a file with mutes may read another margin. The reading is
+report-only (soft, in no grid), so no verdict moves
+(`tests/unit/test_ear_hum_line_memory.py`).
 
 ## The Critical Level of a Calibrated Listener (2026-10-25)
 

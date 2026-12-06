@@ -96,6 +96,8 @@ WHITE_LEVEL = 1e-3
 MIN_TONAL_FRAMES = 12
 QUIET_PCT = 20.0
 EPS = 1e-20
+# `loud_db` reads its frame powers this many samples (whole `auditory.LEVEL_FRAME` frames) at a time.
+LOUD_BLOCK = 1 << 20
 PAUSES, ALL_FRAMES, NO_FLOOR = "pauses", "all_frames", "no_floor"
 # The second, continuous-programme path (`hiss_stationary`), and a programme reading with no validated anchor at all.
 STATIONARY, NO_ANCHOR = "stationary", "none"
@@ -454,7 +456,25 @@ def source_anchor(mono, rate, prog_bandwidth_hz=None, brickwall_hz=None):
 
 def loud_db(mono):
     """The mean-square level of `mono`'s loud frames (>= p70 of 1024-sample frame power), dBFS; a non-finite sample reads 0."""
-    return float(10.0 * np.log10(auditory.loud_frame_power(np.nan_to_num(np.asarray(mono, dtype=np.float32))[:, np.newaxis])))
+    mono = np.asarray(mono)
+    if len(mono) < LOUD_BLOCK:
+        return float(10.0 * np.log10(auditory.loud_frame_power(_finite32(mono)[:, np.newaxis])))
+    # Whole frames a block at a time (each frame's power is its own), so no whole-file float32 copy is made.
+    end = (len(mono) // auditory.LEVEL_FRAME) * auditory.LEVEL_FRAME
+    power = [auditory.level_frame_powers(_finite32(block)[:, np.newaxis]) for block in _whole_frame_blocks(mono, end)]
+    return float(10.0 * np.log10(auditory.loud_mean(np.concatenate(power))))
+
+
+def _whole_frame_blocks(mono, end):
+    """`mono[:end]` in consecutive `LOUD_BLOCK`-sample slices."""
+    for start in range(0, end, LOUD_BLOCK):
+        stop = min(end, start + LOUD_BLOCK)
+        yield mono[start:stop]
+
+
+def _finite32(mono):
+    """`mono` as float32 with a non-finite sample read as 0 (`np.nan_to_num`)."""
+    return np.nan_to_num(np.asarray(mono, dtype=np.float32))
 
 
 def spl_offset_db(mono):

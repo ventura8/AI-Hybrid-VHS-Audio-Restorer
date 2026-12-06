@@ -1,0 +1,155 @@
+"""Two-pass setting presets (`modules/two_pass.py`): each enabled preset's render of a group, made in a child
+process (`modules/two_pass_presets.py`) or reused from an earlier render with the same inputs.
+
+`modules.two_pass` re-exports every name here and keeps the scan, the render and the engine check this module calls
+through it.
+"""
+
+import shutil
+import sys
+
+from . import config as cfg
+from . import two_pass_cathar_auto
+from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
+from .two_pass_timing import timed
+from .utils import log_msg
+
+
+def _tp():
+    """`modules.two_pass`, imported late: it imports this module (and its names stay the ones tests patch)."""
+    from . import two_pass
+
+    return two_pass
+
+
+def _engine_available(engine):
+    """Whether `engine` can run here: the neural denoiser for APL, the binary for cathar."""
+    from . import auto_scanner
+
+    if engine == _tp().CATHAR:
+        return auto_scanner._cathar_available()
+    return auto_scanner._neural_denoiser_available()
+
+
+def _preset_stamp(name, preset, strategy):
+    """The fingerprint of a preset's render inputs: its name, engine and overrides, the strategy and the configuration."""
+    return fingerprint(name, preset, strategy, config_digest())
+
+
+def preset_judged_seconds(group, rate):
+    """The length of the group file, its padded pieces, in seconds at `rate`: what the preset length check counts.
+
+    The per-group gate judges this padded file. The cluster gate (`two_pass_cluster_gate`) and the own-span judge
+    (`two_pass_judge_own_span`) judge other spans and do not use this count yet.
+    """
+    return sum(hi - lo for lo, hi, _offset in group.pieces) / float(rate)
+
+
+def _presets_wanted(group, rate):
+    """Whether the group's presets can be rendered and judged: some enabled, an interpreter, a span the ear reads."""
+    return bool(cfg.TWO_PASS_CANDIDATES) and children_judgeable(group, rate, ("Setting presets", "Presets"))
+
+
+def children_judgeable(group, rate, labels):
+    """Whether child renders of the group can run and be judged: an interpreter, a span the ear reads; `labels` name
+    them in the two skip messages."""
+    if getattr(sys, "frozen", False):
+        log_msg(f"    [Two-pass] {labels[0]} need a Python interpreter; skipped in this build.")
+        return False
+    seconds = preset_judged_seconds(group, rate)
+    if seconds < cfg.TWO_PASS_PRESET_MIN_S:
+        log_msg(f"    [Two-pass] {labels[1]} skipped: the group's judged span ({seconds:.1f} s) is under {cfg.TWO_PASS_PRESET_MIN_S:g} s.")
+        return False
+    return True
+
+
+@timed("group presets")
+def add_presets(group, source, folder, rate):
+    """Each enabled preset's render of the group, one child at a time, under the preset's name in `group.renders`.
+
+    A preset whose engine cannot run here is skipped; one whose child fails is left out with a WARNING, so the gate
+    chooses among what rendered. `two_pass_candidates: []` runs nothing, and neither does a group the ear cannot
+    judge (`preset_judged_seconds` under `two_pass_preset_min_s`, the judge's 15 s window).
+    """
+    if not _presets_wanted(group, rate):
+        return
+    seen = _engine_render_keys(group, source)
+    for name in cfg.TWO_PASS_CANDIDATES:
+        preset = cfg.TWO_PASS_PRESETS[name]
+        if not _tp()._engine_available(preset["engine"]):
+            log_msg(f"    [Two-pass] Preset {name}: {preset['engine']} is not installed; skipped.")
+            continue
+        _preset_or_reuse(group, (source, folder), name, preset, seen)
+
+
+def render_key(engine, overrides, strategy, source):
+    """The full inputs of a render: the engine, the overlay applied to the complete resolved configuration (not
+    `config_digest`, which leaves keys out), the strategy and the source's bytes. Equal keys render equal bytes."""
+    from . import two_pass_presets as presets
+
+    return fingerprint(engine, presets.overlay(cfg.CONFIG, overrides), _plain(strategy), _tp().file_sha256(source))
+
+
+def _engine_render_keys(group, source):
+    """`{render_key: name}` of the group's engine renders made with the configuration as it is (the incumbent span
+    is not one: it is cut from another file)."""
+    return {
+        _tp().render_key(engine, {}, group.strategies[engine], source): engine
+        for engine in (_tp().APL, _tp().CATHAR)
+        if engine in group.renders and engine in group.strategies
+    }
+
+
+def _preset_or_reuse(group, where, name, preset, seen):
+    """The preset's render, or the earlier render whose key it shares (the same inputs, so the same bytes);
+    `where` is `(source, folder)`."""
+    source, folder = where
+    engine = preset["engine"]
+    group.strategies[engine] = group.strategies.get(engine) or _tp()._scanned(group, source, engine)
+    key = _tp().render_key(engine, preset["overrides"], group.strategies[engine], source)
+    if key in seen:
+        group.renders[name], group.strategies[name] = group.renders[seen[key]], group.strategies[engine]
+        log_msg(f"    [Two-pass] Preset {name}: the same render inputs as {seen[key]}; its render is reused.")
+        return
+    render_preset(group, source, folder, name, preset)
+    if name in group.renders:
+        seen[key] = name
+
+
+def render_preset(group, source, folder, name, preset):
+    """One preset's render into `group.renders[name]`; any failure, preparation included, logs a WARNING and adds
+    nothing."""
+    from . import memory_guard
+
+    try:
+        group.renders[name] = _preset_render(group, source, folder, name, preset)
+    except Exception as exc:
+        memory_guard.reraise_unrecoverable(exc)
+        log_msg(f"    [Two-pass] WARNING: preset {name} failed ({exc}); left out of the gate.", level="WARNING")
+        return
+    group.strategies[name] = group.strategies[preset["engine"]]
+
+
+def _unfinished_cleared(preset_dir, read_result):
+    """`preset_dir`, emptied unless its child recorded a finished render (`rendered.txt`).
+
+    A child killed mid-render leaves half-written files, and every stage skips on an existing file name, so a resume
+    would otherwise reuse them.
+    """
+    if preset_dir.exists() and read_result(preset_dir) is None:
+        shutil.rmtree(preset_dir)
+    return preset_dir
+
+
+def _preset_render(group, source, folder, name, preset):
+    """Scans (once per engine), prepares the preset's folder and renders it in a child; returns the restored WAV."""
+    from . import two_pass_presets as presets
+
+    engine = preset["engine"]
+    strategy = group.strategies.get(engine) or _tp()._scanned(group, source, engine)
+    group.strategies[engine] = strategy
+    preset_dir = _unfinished_cleared(folder / f"preset_{name}", presets.read_result)
+    preset_dir = fresh_dir(preset_dir, _preset_stamp(name, preset, _plain(strategy)))
+    presets.seed_from(folder, preset_dir, engine)
+    overlay = presets.write_overlay(preset_dir, cfg.CONFIG, two_pass_cathar_auto.carried(preset["overrides"]))
+    return presets.run_child(source, preset_dir, engine, strategy, overlay, folder.parent / "stage_cache")

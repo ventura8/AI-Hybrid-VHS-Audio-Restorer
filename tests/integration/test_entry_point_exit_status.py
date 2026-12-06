@@ -41,7 +41,7 @@ class _Stdin:
 )
 def test_only_an_open_terminal_is_a_console(monkeypatch, stdin, expected):
     monkeypatch.setattr(ui.sys, "stdin", stdin)
-    monkeypatch.setattr(ui, "_windows_console", lambda fd: True)
+    monkeypatch.setattr(ui, "_windows_console", lambda _fd: True)
     assert ui.stdin_is_console() is expected
 
 
@@ -49,7 +49,7 @@ def test_only_an_open_terminal_is_a_console(monkeypatch, stdin, expected):
 def test_windows_asks_the_console_itself(monkeypatch, platform, console, expected):
     """On Windows the NUL device of a detached stdin reports a tty; only a handle GetConsoleMode accepts is a console."""
     monkeypatch.setattr(ui.sys, "platform", platform)
-    monkeypatch.setattr(ui, "_windows_console", lambda fd: console)
+    monkeypatch.setattr(ui, "_windows_console", lambda _fd: console)
     assert ui._is_terminal(_Stdin(tty=True)) is expected
 
 
@@ -60,7 +60,7 @@ def test_the_console_check_reads_getconsolemode(monkeypatch, mode_ok, expected):
 
     handles = []
     monkeypatch.setitem(sys.modules, "msvcrt", types.SimpleNamespace(get_osfhandle=lambda fd: handles.append(fd) or 77))
-    kernel32 = types.SimpleNamespace(GetConsoleMode=lambda handle, mode: mode_ok if handle == 77 else 1)
+    kernel32 = types.SimpleNamespace(GetConsoleMode=lambda handle, _mode: mode_ok if handle == 77 else 1)
     monkeypatch.setattr(ctypes, "windll", types.SimpleNamespace(kernel32=kernel32), raising=False)
     assert ui._windows_console(5) is expected
     assert handles == [5]
@@ -133,9 +133,12 @@ def test_a_clean_batch_exits_zero():
 
 
 def test_the_parallel_batch_returns_its_failures(tmp_path, monkeypatch, capsys):
+    # Two-pass (on by default) restores a batch one file at a time (batch_jobs.two_pass_job_count, the user's rule of
+    # 2026-12-02), which would send both files down the serial path; the parallel batch is what this test exercises.
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(entry, "TWO_PASS_ENABLE", False)
     with (
-        patch.object(entry, "_restore_in_child", side_effect=lambda path, log_dir, alone=False: 0 if path.name == "a.mp4" else 1),
+        patch.object(entry, "_restore_in_child", side_effect=lambda path, *_args, **_kwargs: 0 if path.name == "a.mp4" else 1),
         patch.object(entry, "get_video_duration_sec", return_value=600.0),
     ):
         assert entry._process_files([Path("a.mp4"), Path("b.mp4")], "GPU", jobs=2) == ["b.mp4"]

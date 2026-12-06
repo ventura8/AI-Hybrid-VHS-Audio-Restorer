@@ -100,7 +100,8 @@ def test_main_keyboard_interrupt():
         assert any("Exiting gracefully" in str(call) for call in mock_print.call_args_list)
 
 
-def test_windows_reconfigure_stdout_success(restored_entry_module):
+@pytest.mark.usefixtures("restored_entry_module")
+def test_windows_reconfigure_stdout_success():
     """Test Windows stdout/stderr reconfiguration."""
     with (
         patch("sys.platform", "win32"),
@@ -112,7 +113,8 @@ def test_windows_reconfigure_stdout_success(restored_entry_module):
         mock_err_rec.assert_called_with(encoding="utf-8", errors="replace")
 
 
-def test_windows_reconfigure_stdout_exception(restored_entry_module):
+@pytest.mark.usefixtures("restored_entry_module")
+def test_windows_reconfigure_stdout_exception():
     """Test Windows stdout/stderr reconfiguration handles exceptions."""
     with (
         patch("sys.platform", "win32"),

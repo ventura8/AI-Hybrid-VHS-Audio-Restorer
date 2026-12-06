@@ -101,11 +101,16 @@ import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from scripts import realistic_hum
 from scripts.realistic_defects import (
     NOISE_WOBBLE_DB,
+    PUMP_LONG_WOBBLE_DB,
+    WOW_DEFECT_RMS,
+    WOW_HEALTHY_RMS,
     assemble_stereo,
     build_noise_bank,
     inject_breathing,
+    inject_breathing_hiss,
     inject_clipping,
     inject_codec,
     inject_crackle,
@@ -119,10 +124,11 @@ from scripts.realistic_defects import (
     inject_head_clog,
     inject_head_switching,
     inject_line_whistle,
-    inject_mains_hum,
     inject_modulation_noise,
     inject_plosives,
     inject_print_through,
+    inject_pump_long,
+    inject_pump_strong,
     inject_rumble,
     inject_scrape_flutter,
     inject_squeal,
@@ -131,6 +137,7 @@ from scripts.realistic_defects import (
     inject_undecoded_dolby_b,
     inject_video_crosstalk,
     inject_wow_and_flutter,
+    set_tile_crossfade,
 )
 
 # The rate every fixture is written at, as scripts/audio_matrix/cli.py defines it; that module
@@ -148,8 +155,10 @@ CORPUS_FLATNESS = 0.05
 # readings at 10, 13, 15, 19 and 21 and the set's median at the corpus figure.
 MARGIN_DB = (9.0, 12.0, 15.0, 18.0, 24.0)
 # Hum level that lands the low band at the corpus figure against Piper speech. The old 0.02
-# put it at +0.15 dB; loud variants at 0.12 dominated the reference outright.
-HUM_LEVEL = 0.045
+# put it at +0.15 dB; loud variants at 0.12 dominated the reference outright. Used by the
+# `--hum-model fixed` set only: the default `ia` draws level and frequency from real IA hum
+# at the calibrated listener's level (scripts/realistic_hum.py).
+HUM_LEVEL = realistic_hum.FIXED_LEVEL
 AMBIENCE_DB = -30.0
 # Room tone and the room's tail stop where a room's do. Opened up to 6 and 9 kHz for the
 # 99% bandwidth figure, they put 3-5 dB more of 600-4800 Hz into the quiet frames, relative
@@ -274,7 +283,7 @@ CLIP_SCALE = 1.97
 BAND_LIMITS = {"bandlimited": (3000.0, 4), "sprolloff": (8000.0, 2), "eprolloff": (4500.0, 4)}
 # Faults that move audio in time. The blend is fitted bin against bin, so these are left
 # out of its dataset; the realism check reads them through the reference-free metric.
-TIMING_DEFECTS = ("flutter", "scrapeflutter")
+TIMING_DEFECTS = ("flutter", "scrapeflutter", "wowdefect", "wowhealthy")
 # Music-led classes: music at full level with speech 12 dB under it, and music alone.
 MUSIC_LED_SPEECH_DB = -12.0
 MUSIC_NOTE_SECONDS = 1.2
@@ -286,6 +295,29 @@ MUSIC_ROOTS_HZ = (110.0, 130.8, 146.8, 164.8, 196.0, 220.0)
 # -100 dBFS, under the -90 dBFS level cathar's mute guard reads as no tape at all
 # (modules/noiseprint_guard.py). 0.75 s is the single-window print's length, so the shortest
 # gap still holds a whole candidate window.
+# The pump and wow classes (opt-in, `--wow-pump-classes`), on a stream of their own so the
+# default set keeps its bytes. The defaults cannot test two detectors: `breathing` swells 30
+# dB under the programme, 13-17 dB under the hiss, and the transport classes' wow is a
+# healthy deck's 0.35 % RMS, under the defect map's 0.6 %. Each wow class carries a recorded
+# whine, put on before the warp (`TAPE_FAULTS`'s order), so the whine carries the wow.
+PUMP_WOW_CLASSES = {
+    "breathing_hiss": ("breathinghiss",),
+    "wow_defect": ("recordedwhine", "wowdefect"),
+    "wow_healthy": ("recordedwhine", "wowhealthy"),
+}
+# `pump_strong` (opt-in with the classes above) lifts the hiss 6-10 dB, past the tape noise's
+# own 3 dB wobble that hides `breathing_hiss`; on a stream of its own (seed + 5), so asking for
+# it leaves the classes above sample-identical as well.
+PUMP_STRONG_CLASSES = {"pump_strong": ("pumpstrong",)}
+# `pump_long` (opt-in, `--pump-long DRAWS`): a Hi-Fi compander's pump on a 60 s take, the hiss
+# lifted 8-12 dB at 0.5 dB per dB of programme and recovering in 50-150 ms, over a floor that
+# wanders `PUMP_LONG_WOBBLE_DB` (1 dB), not 3 (`scripts/realistic_defects.py` holds the
+# compander's case). `pump_long_control` is the same take and the same steady floor with no
+# pump: the negative a detector's false alarms are read on at that length. Both draw on a
+# stream of their own (seed + 6), so every other class keeps its bytes.
+PUMP_LONG_CLASSES = {"pump_long": ("pumplong",), "pump_long_control": ("steadyfloor",)}
+PUMP_LONG_SECONDS = 60.0
+STEADY_FLOOR_DEFECTS = frozenset({"pumplong", "steadyfloor"})
 DIGITAL_MUTE_CLASS = "digitalmute"
 DIGITAL_MUTE_GAPS = (1, 3)
 DIGITAL_MUTE_GAP_S = (0.75, 3.0)
@@ -551,7 +583,7 @@ def _write_pair(out_dir, name, signals, defects, music, margin):
     sf.write(str(out_dir / f"{name}_clean.wav"), clean, FIXTURE_SAMPLE_RATE, subtype="FLOAT")
     sf.write(str(out_dir / f"{name}_target.wav"), target, FIXTURE_SAMPLE_RATE, subtype="FLOAT")
     sf.write(str(out_dir / f"{name}_vhs.wav"), degraded, FIXTURE_SAMPLE_RATE, subtype="FLOAT")
-    return {
+    record = {
         "name": name,
         "defects": defects,
         "music": music,
@@ -562,6 +594,17 @@ def _write_pair(out_dir, name, signals, defects, music, margin):
         "target": f"{name}_target.wav",
         "degraded": f"{name}_vhs.wav",
     }
+    if "hum" in defects:
+        record.update(_hum_record(realistic_hum.last_plan()))
+    return record
+
+
+def _hum_record(plan):
+    """A hum fixture's manifest fields: the series that put hum on the tape (`hum_lines`),
+    whether any did (`hum_present`: False where the drawn IA clip held no line, so the class
+    lists "hum" but the tape carries none), and the drawn whine standard (`hum_standard`)."""
+    lines = realistic_hum.held_lines(plan)
+    return {"hum_lines": lines, "hum_present": bool(lines), "hum_standard": plan[0]["standard"] if plan else None}
 
 
 def _discover_languages(fixtures_dir):
@@ -678,6 +721,8 @@ TAPE_FAULTS = (
     ("crackle", lambda x, rate, _n, rng, _w: inject_crackle(x, rate, rng)),
     ("dropout", lambda x, rate, _n, rng, _w: inject_dropouts(x, rate, rng)),
     ("flutter", lambda x, rate, _n, _r, _w: inject_wow_and_flutter(x, rate)),
+    ("wowdefect", lambda x, rate, _n, rng, _w: inject_wow_and_flutter(x, rate, _wow_peak(rng, WOW_DEFECT_RMS), 0.0)),
+    ("wowhealthy", lambda x, rate, _n, rng, _w: inject_wow_and_flutter(x, rate, _wow_peak(rng, WOW_HEALTHY_RMS), 0.0)),
     ("scrapeflutter", lambda x, rate, _n, rng, _w: inject_scrape_flutter(x, rate, rng)),
     ("whistle", lambda x, rate, _n, rng, _w: inject_line_whistle(x, rate, rng)),
     ("rumble", lambda x, rate, _n, rng, _w: inject_rumble(x, rate, rng)),
@@ -689,12 +734,20 @@ TAPE_FAULTS = (
     ("squeal", lambda x, rate, _n, rng, _w: inject_squeal(x, rate, rng)),
     ("modnoise", lambda x, rate, _n, rng, _w: inject_modulation_noise(x, rate, rng)),
     ("breathing", lambda x, rate, noise, rng, _w: inject_breathing(x, rate, noise, rng)),
+    ("breathinghiss", lambda x, rate, noise, rng, _w: inject_breathing_hiss(x, rate, noise, rng, DEFECT_MARGIN_DB)),
+    ("pumpstrong", lambda x, rate, noise, rng, _w: inject_pump_strong(x, rate, noise, rng, DEFECT_MARGIN_DB)),
+    ("pumplong", lambda x, rate, noise, rng, _w: inject_pump_long(x, rate, noise, rng, DEFECT_MARGIN_DB)),
     ("trackswitch", lambda x, rate, noise, rng, _w: inject_track_switch(x, rate, noise, rng)),
     ("dolbyb", lambda x, rate, _n, _r, _w: inject_undecoded_dolby_b(x, rate)),
     ("edgedamage", lambda x, rate, _n, rng, _w: inject_edge_damage(x, rate, rng)),
     ("headclog", lambda x, rate, _n, rng, _w: inject_head_clog(x, rate, rng)),
     ("codec", lambda x, rate, _n, _r, work: inject_codec(x, rate, work)),
 )
+
+
+def _wow_peak(rng, rms_range):
+    """A sine wow's peak depth for an RMS speed deviation drawn from `rms_range`."""
+    return float(rng.uniform(*rms_range)) * np.sqrt(2.0)
 
 
 def _tape_faults(degraded, rate, defects, noise, rng, work_dir):
@@ -705,14 +758,22 @@ def _tape_faults(degraded, rate, defects, noise, rng, work_dir):
     return degraded
 
 
-def _record(programme, rate, hum, rng):
-    """The recorder: hum from its supply, and its gain control riding the level.
+def _record(programme, rate, hum, rng, whine=True):
+    """The recorder: hum from its supply (with its line whine unless the class records its own),
+    and its gain control riding the level.
+
+    The `ia` hum's margins are set here, against the clean programme's loud frames, before the
+    gain control, the 0.7-peak rescale and the tape's faults. The rescale and a uniform gain
+    move programme and hum alike; the slow gain control lifts the quiet frames, the hum with
+    them, and the hiss adds to the loud frames, so on the finished output of a hum-plus-hiss
+    fixture the line reads within 3 dB of its drawn margin
+    (`test_realistic_hum.test_the_margin_holds_on_a_finished_degraded_fixture`).
 
     Levelled back to the programme's 0.7 peak afterwards, since the gain control lifted a
     dense music-led fixture past full scale and the clipping detector read it as clipped.
     """
     clean, target = programme
-    recorded = inject_mains_hum(clean, rate, level=HUM_LEVEL, rng=rng) if hum else clean
+    recorded = realistic_hum.add_hum(clean, rate, rng, whine) if hum else clean
     gain = _gain_control(recorded, rate)
     gain = gain * (0.7 / max(float(np.max(np.abs(recorded * gain))), 1e-9))
     return (clean * gain).astype(np.float32), (target * gain).astype(np.float32), (recorded * gain).astype(np.float32)
@@ -752,8 +813,8 @@ def degrade_with(programme, rate, noise, margin_db, defects, rng, other=None, wo
     if "crowd" in defects:
         programme = _with_crowd(programme, rate, rng)
     programme = _camcorder_faults(_band_limit(programme, rate, defects), rate, defects, rng, other)
-    reference, target, recorded = _record(programme, rate, "hum" in defects, rng)
-    noisy = inject_tape_noise(recorded, noise, margin_db, rng=rng, wobble_db=NOISE_WOBBLE_DB)
+    reference, target, recorded = _record(programme, rate, "hum" in defects, rng, "recordedwhine" not in defects)
+    noisy = inject_tape_noise(recorded, noise, margin_db, rng=rng, wobble_db=floor_wobble_db(defects))
     if "clip" in defects:
         reference, target, noisy = _clipped_capture(reference, target, noisy)
     degraded = _tape_faults(noisy, rate, defects, noise, rng, work_dir)
@@ -766,23 +827,61 @@ def degrade_with(programme, rate, noise, margin_db, defects, rng, other=None, wo
     return reference.astype(np.float32), target.astype(np.float32), degraded.astype(np.float32)
 
 
-def _build_defect_classes(clean_paths, out_dir, segment_frames, noise_bank, others, rng):
-    """One fixture per voice and defect class, on the speech-led base."""
+def floor_wobble_db(defects):
+    """The tape noise's slow wobble: the Hi-Fi floor's `PUMP_LONG_WOBBLE_DB` on the long pump classes, else 3 dB."""
+    return PUMP_LONG_WOBBLE_DB if STEADY_FLOOR_DEFECTS & set(defects) else NOISE_WOBBLE_DB
+
+
+def _build_defect_classes(clean_paths, out_dir, segment_frames, noise_bank, others, rng, classes=None):
+    """One fixture per voice and defect class (`DEFECT_CLASSES` unless `classes` names others), on the speech-led base."""
     records = []
     for stem, index, segment in _clean_segments(clean_paths, segment_frames, 1):
-        for name, defects in DEFECT_CLASSES.items():
-            other = others[int(rng.integers(len(others)))] if others else None
-            programme = condition_programme(segment, FIXTURE_SAMPLE_RATE, rng, False, other)
-            noise = noise_bank[int(rng.integers(len(noise_bank)))]
-            margin = CLASS_MARGIN_DB.get(name, DEFECT_MARGIN_DB)
-            # The ghost is another voice under this one; with a single language there is no
-            # other voice, so the same segment, rolled by a third, stands in.
-            ghost = None
-            if "ghost" in defects:
-                ghost = others[int(rng.integers(len(others)))] if others else np.roll(segment, len(segment) // 3)
-            signals = degrade_with(programme, FIXTURE_SAMPLE_RATE, noise, margin, defects, rng, ghost, out_dir / "_codec")
-            fixture = f"{stem}{index:02d}_{name}_m{int(margin):02d}"
-            records.append(_write_pair(out_dir, fixture, signals, ["tape_noise", *defects], False, margin))
+        for name, defects in (classes or DEFECT_CLASSES).items():
+            records.append(_class_fixture(out_dir, (stem, index, segment), (name, defects), noise_bank, others, rng))
+    return records
+
+
+def _class_fixture(out_dir, source, kind, noise_bank, others, rng):
+    """One fixture of the class `kind` = (name, defects) on `source` = (stem, index, mono segment)."""
+    stem, index, segment = source
+    name, defects = kind
+    other = others[int(rng.integers(len(others)))] if others else None
+    programme = condition_programme(segment, FIXTURE_SAMPLE_RATE, rng, False, other)
+    noise = noise_bank[int(rng.integers(len(noise_bank)))]
+    margin = CLASS_MARGIN_DB.get(name, DEFECT_MARGIN_DB)
+    # The ghost is another voice under this one; with a single language there is no
+    # other voice, so the same segment, rolled by a third, stands in.
+    ghost = None
+    if "ghost" in defects:
+        ghost = others[int(rng.integers(len(others)))] if others else np.roll(segment, len(segment) // 3)
+    signals = degrade_with(programme, FIXTURE_SAMPLE_RATE, noise, margin, defects, rng, ghost, out_dir / "_codec")
+    fixture = f"{stem}{index:02d}_{name}_m{int(margin):02d}"
+    return _write_pair(out_dir, fixture, signals, ["tape_noise", *defects], False, margin)
+
+
+def long_programme(clean_paths, frames, rng):
+    """A `frames`-long take of one voice: its sources, pauses trimmed, joined, started at a drawn point, repeated to length.
+
+    The clean sources run 5-45 s, under the 60 s a long pump fixture needs; the voice's own
+    material, joined, stands in for a longer take rather than padding it with silence.
+    """
+    joined = np.concatenate([_trim_pauses(_mono(_load_clean(path)), FIXTURE_SAMPLE_RATE) for path in clean_paths])
+    start = int(rng.integers(len(joined)))
+    return np.resize(np.roll(joined, -start), frames)
+
+
+def _mono(samples):
+    return samples.mean(axis=1) if samples.ndim > 1 else samples
+
+
+def _pump_long_records(clean_paths, out_dir, noise_bank, others, seed, voice, draws):
+    """`draws` takes per voice of each `PUMP_LONG_CLASSES` class, `PUMP_LONG_SECONDS` long, on the stream seed + 6."""
+    rng = np.random.default_rng([seed + 6, voice])
+    frames = int(PUMP_LONG_SECONDS * FIXTURE_SAMPLE_RATE)
+    records = []
+    for draw in range(draws):
+        source = ("long", draw, long_programme(clean_paths, frames, rng))
+        records += [_class_fixture(out_dir, source, kind, noise_bank, others, rng) for kind in PUMP_LONG_CLASSES.items()]
     return records
 
 
@@ -847,15 +946,43 @@ def _build_digital_mute(clean_paths, out_dir, segment_frames, noise_bank, others
     return records
 
 
-def _build(clean_paths, out_dir, segment_frames, max_segments, noise_bank, others, seed, voice=0, digital_mute=False):
+def _build_pump_wow(clean_paths, out_dir, segment_frames, noise_bank, others, rng, segments=1, classes=None):
+    """The pump and wow classes (or `classes`): `segments` fixtures per voice and class, on the speech-led base."""
+    records = []
+    for draw in range(segments):
+        for record in _build_defect_classes(clean_paths, out_dir, segment_frames, noise_bank, others, rng, classes or PUMP_WOW_CLASSES):
+            if segments > 1:
+                record = _renamed(out_dir, record, f"_d{draw:02d}")
+            records.append(record)
+    return records
+
+
+def _renamed(out_dir, record, suffix):
+    """Moves a written fixture's files to names carrying `suffix`, so a later draw does not overwrite them."""
+    name = record["name"] + suffix
+    renamed = dict(record, name=name)
+    for key in ("clean", "target", "degraded"):
+        new = name + record[key][len(record["name"]) :]
+        (out_dir / record[key]).replace(out_dir / new)
+        renamed[key] = new
+    return renamed
+
+
+def _build(clean_paths, out_dir, segment_frames, max_segments, noise_bank, others, seed, voice=0, digital_mute=False, options=None):
     """Writes every variant for one language and returns the manifest records.
 
     Every class draws on a stream seeded by the voice as well as the run, so five voices do
     not share one noise window, one room, one chord sequence, one resonance centre, one
     dropout pattern, one field rate: a median over five voices is then a median over five
     draws of everything, not five voices under one draw. The opt-in digital-mute class has a
-    stream of its own, so asking for it leaves every other fixture bit-identical.
+    stream of its own, so asking for it leaves every other fixture bit-identical, and so do the
+    opt-in pump and wow classes (`options`: `pump_wow` draws per voice, `only` for those alone).
     """
+    options = options or {}
+    if options.get("only"):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        records = _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options)
+        return records + _pump_long_of(clean_paths, out_dir, noise_bank, others, (seed, voice, options))
     out_dir.mkdir(parents=True, exist_ok=True)
     records = _build_speech_led(
         clean_paths, out_dir, segment_frames, max_segments, noise_bank, others, np.random.default_rng([seed, voice])
@@ -864,7 +991,24 @@ def _build(clean_paths, out_dir, segment_frames, max_segments, noise_bank, other
     records += _build_defect_classes(clean_paths, out_dir, segment_frames, noise_bank, others, np.random.default_rng([seed + 2, voice]))
     if digital_mute:
         records += _build_digital_mute(clean_paths, out_dir, segment_frames, noise_bank, others, np.random.default_rng([seed + 3, voice]))
-    return records
+    records += _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options)
+    return records + _pump_long_of(clean_paths, out_dir, noise_bank, others, (seed, voice, options))
+
+
+def _pump_long_of(clean_paths, out_dir, noise_bank, others, run):
+    """The opt-in long pump classes, `options["pump_long"]` draws per voice; none by default."""
+    seed, voice, options = run
+    return _pump_long_records(clean_paths, out_dir, noise_bank, others, seed, voice, int(options.get("pump_long", 0)))
+
+
+def _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options):
+    """The opt-in pump and wow classes on their own stream (seed + 4), or none when `options` asks for none."""
+    draws = int(options.get("pump_wow", 0))
+    if draws <= 0:
+        return []
+    records = _build_pump_wow(clean_paths, out_dir, segment_frames, noise_bank, others, np.random.default_rng([seed + 4, voice]), draws)
+    strong = np.random.default_rng([seed + 5, voice])
+    return records + _build_pump_wow(clean_paths, out_dir, segment_frames, noise_bank, others, strong, draws, PUMP_STRONG_CLASSES)
 
 
 def _first_segment(path, segment_frames):
@@ -892,12 +1036,44 @@ def _parse_args():
         action="store_true",
         help="Also write the digital-mute class (exact-zero or <= -100 dBFS gaps cut into the upload); off keeps the default set",
     )
+    parser.add_argument(
+        "--wow-pump-classes",
+        type=int,
+        default=0,
+        metavar="DRAWS",
+        help="DRAWS fixtures per voice of each pump and wow class (breathing_hiss, wow_defect, wow_healthy, pump_strong); 0: none",
+    )
+    parser.add_argument(
+        "--pump-long",
+        type=int,
+        default=0,
+        metavar="DRAWS",
+        help="DRAWS 60 s takes per voice of pump_long and its control pump_long_control; 0: none",
+    )
+    parser.add_argument(
+        "--tile-crossfade-ms",
+        type=float,
+        default=0.0,
+        help="Join the repeated 4 s tape-noise windows with an equal-power crossfade this long; 0 keeps the calibrated butt join",
+    )
+    parser.add_argument("--only-wow-pump-classes", action="store_true", help="Write only the pump and wow classes (and --pump-long's)")
+    parser.add_argument(
+        "--hum-model",
+        choices=realistic_hum.HUM_MODELS,
+        default="fixed",
+        help=(
+            "fixed (default until the ear's screen passes): 0.045 on 50 Hz, the set as validated; "
+            "ia: level and frequency drawn from real IA hum at the calibrated level, which changes every hum fixture"
+        ),
+    )
     return parser.parse_args()
 
 
 def main():
     """Builds the calibrated fixture set for every language found."""
     args = _parse_args()
+    realistic_hum.set_model(args.hum_model)
+    set_tile_crossfade(args.tile_crossfade_ms / 1000.0)
     catalog = json.loads((args.catalog or args.corpus_dir / "catalog_1000.json").read_text(encoding="utf-8"))
     noise_bank = build_noise_bank(args.corpus_dir, catalog, args.output_dir / "_noise_probe", count=args.noise_windows)
     if not noise_bank:
@@ -919,6 +1095,7 @@ def main():
             args.seed,
             index,
             args.digital_mute,
+            {"pump_wow": args.wow_pump_classes, "pump_long": args.pump_long, "only": args.only_wow_pump_classes},
         )
         manifest["languages"][language] = records
         print(f"  {language}: {len(records)} paired fixtures")

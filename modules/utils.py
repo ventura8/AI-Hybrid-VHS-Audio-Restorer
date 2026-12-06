@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Set
 
-from modules import run_status
+from modules import batch_parent, log_context, oom_report, process_owner, process_start, process_watchdog, run_status, wav_rf64
 
 try:
     import soundfile as sf
@@ -26,12 +26,15 @@ try:
 except ImportError:
     torch = None
 
+from .binary_lookup import VENV_DIR_NAME, _cargo_bin_dirs, _get_scripts_dirs, _resolve_binary
+
 # Import config constants
 from .config import DEBUG_LOGGING, LOG_FILE, PROCESS_MODE
 from .ffmpeg_failures import is_deterministic_failure
 from .hardware import get_nvidia_paths, prepare_runtime_library_paths
+from .memory_guard import UNRECOVERABLE_MARKER
+from .progress_layout import _adjust_bar_layout
 
-VENV_DIR_NAME = ".venv"
 DEFAULT_PROGRESS_DESCRIPTION = "Running..."
 
 # === AUTO-CONFIGURE PATH ===
@@ -41,52 +44,6 @@ project_dir = Path(__file__).parent.parent.resolve()  # modules/..
 # hundreds of MB, and a cwd-relative path silently re-downloads all of it
 # whenever the CLI or start.sh is launched from outside the repository root.
 MODELS_DIR = project_dir / "models"
-
-
-def _get_scripts_dirs(base_dir):
-    """The directories a project binary may live in: the running interpreter's own first.
-
-    A checkout without a venv beside it (a git worktree) still runs under the project's
-    interpreter, and a binary installed next to that interpreter -- ffmpeg, cathar,
-    resemble-enhance -- is the one the project was validated with. Looking there first
-    keeps such a checkout from falling through to whatever the system path offers.
-    """
-    candidates = [
-        Path(sys.executable).resolve().parent,
-        base_dir / VENV_DIR_NAME / "bin",
-        base_dir / "venv" / "bin",
-        base_dir / VENV_DIR_NAME / "Scripts",
-        base_dir / "venv" / "Scripts",
-    ]
-    found = []
-    for candidate in candidates:
-        if candidate.exists() and candidate not in found:
-            found.append(candidate)
-    return found
-
-
-def _binary_extensions():
-    return [".exe", ""] if sys.platform == "win32" else ["", ".exe"]
-
-
-def _cargo_bin_dirs():
-    """Returns the Cargo binary directory when it exists."""
-    cargo_bin = Path.home() / ".cargo" / "bin"
-    return [cargo_bin] if cargo_bin.exists() else []
-
-
-def _candidate_binary_dirs(candidate_dirs, extra_dirs=None):
-    """Combines standard candidates with explicitly requested extra directories."""
-    return list(candidate_dirs) + list(extra_dirs or [])
-
-
-def _resolve_binary(binary_name, candidate_dirs, extra_dirs=None):
-    for scripts_dir in _candidate_binary_dirs(candidate_dirs, extra_dirs):
-        for ext in _binary_extensions():
-            candidate = scripts_dir / f"{binary_name}{ext}"
-            if candidate.exists():
-                return str(candidate)
-    return shutil.which(binary_name) or binary_name
 
 
 scripts_dirs = _get_scripts_dirs(project_dir)
@@ -229,6 +186,10 @@ def _append_log_file(effective_level, clean_msg):
         f.write(f"[{timestamp}] [{effective_level:5}] {one_line(clean_msg)}\n")
 
 
+# The level counts and the log file are shared by two-pass's worker thread and the main thread.
+_LOG_LOCK = threading.Lock()
+
+
 def log_msg(message, is_error=False, console=True, level="INFO"):
     """
     Logs messages to console and log file.
@@ -239,8 +200,10 @@ def log_msg(message, is_error=False, console=True, level="INFO"):
         console: If True, prints to console (unless level is DEBUG).
         level: Log level - 'INFO', 'DEBUG', or 'ERROR'. DEBUG never prints to console.
     """
+    message = log_context.prefixed(message)
     effective_level = _resolve_log_level(is_error, level)
-    _LEVEL_COUNTS[effective_level] += 1
+    with _LOG_LOCK:
+        _LEVEL_COUNTS[effective_level] += 1
     should_print = _should_print_log(console, effective_level)
 
     if should_print:
@@ -250,7 +213,8 @@ def log_msg(message, is_error=False, console=True, level="INFO"):
     clean_msg = message.strip()
 
     try:
-        _append_log_file(effective_level, clean_msg)
+        with _LOG_LOCK:
+            _append_log_file(effective_level, clean_msg)
     except Exception:
         pass
 
@@ -261,11 +225,10 @@ if _venv_scripts_missing:
 
 # === SUBPROCESS MANAGEMENT ===
 _active_processes: Set[subprocess.Popen] = set()
-# Set once the run is stopping (`refuse_new_processes`): no command starts from then on. The flag is set,
-# and every command started and registered, under `_launch_lock`, so once `refuse_new_processes` returns
+# Once the run is stopping (`refuse_new_processes`, `process_owner.REFUSING`) no command starts. The flag is set,
+# and every command started and registered, under the launch lock, so once `refuse_new_processes` returns
 # each running command is in `_active_processes`, where the cleanup's snapshot finds it.
-_refusing_processes = False
-_launch_lock = threading.Lock()
+_launch_lock = process_owner.LAUNCH_LOCK
 
 
 class RunStoppingError(RuntimeError):
@@ -274,19 +237,38 @@ class RunStoppingError(RuntimeError):
 
 def refuse_new_processes():
     """From now on this run starts no command; a launch under way finishes registering first."""
-    global _refusing_processes
     with _launch_lock:
-        _refusing_processes = True
+        process_owner.REFUSING = True
+
+
+def stop_for_lost_parent():
+    """A batch child whose parent is gone (`batch_parent.start_watchdog`): refuses new subprocesses, stops the running
+    ones and exits; neither the log nor the cleanup can keep it alive."""
+    with contextlib.suppress(Exception):
+        log_msg("[System] The batch that started this file has stopped; stopping too.", is_error=True)
+    with contextlib.suppress(Exception):
+        refuse_new_processes()
+        cleanup_subprocesses()
+    os._exit(batch_parent.EXIT_PARENT_GONE)
 
 
 def _start_process(cmd, **kwargs):
-    """Starts and registers a command as one step against `refuse_new_processes`."""
+    """Starts and registers a command as one step against `refuse_new_processes` and `process_owner.stop`."""
+    # The owner, not always this thread: a two-pass worker's render and the pools it starts share the worker's,
+    # so its abort refuses and kills every command of the render (`two_pass_concurrency.Worker.abort`).
+    owner = process_owner.current()
     with _launch_lock:
-        if _refusing_processes:
+        if process_owner.REFUSING or owner in process_owner.STOPPED:
             raise RunStoppingError(f"The run is stopping; {cmd[0]} was not started.")
         process = subprocess.Popen(cmd, **kwargs)
+        process.started_by = owner
         _active_processes.add(process)
     return process
+
+
+def running_processes():
+    """The running commands (each tagged `started_by`, its owner: `process_owner.current`)."""
+    return list(_active_processes)
 
 
 def _terminate_processes(processes, terminate_fn):
@@ -542,66 +524,6 @@ def _get_terminal_columns(default=79):
         return default
 
 
-def _truncate_label(clean_label, label_len, excess):
-    if label_len <= 20:
-        return clean_label, label_len, 0
-    label_can_give = max(0, label_len - 15)
-    shrink_label = min(excess, label_can_give)
-    label_len -= shrink_label
-    clean_label = clean_label[:label_len] + "..."
-    return clean_label, label_len, shrink_label
-
-
-def _shrink_bar(width, excess):
-    can_shrink = max(0, width - 5)
-    return min(excess, can_shrink)
-
-
-def _hard_truncate_label(clean_label, excess):
-    label_available = max(0, len(clean_label) - excess - 3)
-    if label_available < 5:
-        return ""
-    return clean_label[:label_available] + "..."
-
-
-def _truncate_bar_label(clean_label, label_len, total_len, columns):
-    if total_len <= columns:
-        return clean_label, label_len, total_len
-    excess = total_len - columns
-    clean_label, label_len, shrink_label = _truncate_label(clean_label, label_len, excess)
-    if shrink_label:
-        total_len -= shrink_label - 3
-    return clean_label, label_len, total_len
-
-
-def _shrink_bar_width(width, total_len, columns):
-    if total_len <= columns:
-        return width, total_len
-    shrink_amt = _shrink_bar(width, total_len - columns)
-    return width - shrink_amt, total_len - shrink_amt
-
-
-def _apply_hard_label_truncation(clean_label, total_len, columns):
-    if total_len <= columns:
-        return clean_label
-    return _hard_truncate_label(clean_label, total_len - columns)
-
-
-def _adjust_bar_layout(width, info_str, label, columns):
-    """Adjusts bar width and truncates label to fit terminal."""
-    overhead = 8  # Indent(4) + [] + Space + Safety(1)
-    clean_label = re.sub(r"[\r\n]", "", label).strip()
-
-    label_len = len(clean_label) if clean_label else 0
-    total_len = overhead + width + len(info_str) + label_len + 3  # +3 for '   ' padding
-
-    clean_label, label_len, total_len = _truncate_bar_label(clean_label, label_len, total_len, columns)
-    width, total_len = _shrink_bar_width(width, total_len, columns)
-    clean_label = _apply_hard_label_truncation(clean_label, total_len, columns)
-
-    return width, info_str, clean_label
-
-
 def _format_bar_characters(filled_length, empty_length):
     """Generates bar string with unicode blocks or ASCII fallback if encoding fails."""
     encoding = getattr(sys.stdout, "encoding", None)
@@ -732,18 +654,39 @@ def _handle_progress_output_line(process, line, start_time, duration, descriptio
 
 
 def _monitor_process_output(process, start_time, duration, description, tqdm_re):
-    """Monitors process stdout for progress updates."""
+    """Monitors process stdout for progress updates; returns the last 20 lines, led by an unrecoverable
+    out-of-memory line printed earlier (`_with_marker`)."""
     output_buffer = collections.deque(maxlen=20)
+    marker = None
 
+    for line in _output_lines(process):
+        output_buffer.append(line)
+        marker = marker or _unrecoverable_line(line)
+        _handle_progress_output_line(process, line, start_time, duration, description, tqdm_re)
+    return _with_marker(output_buffer, marker)
+
+
+def _output_lines(process):
+    """The child's non-empty output lines until it has exited and its pipe is drained."""
     while True:
         line = process.stdout.readline()
         if not line and process.poll() is not None:
-            break
-
+            return
         if line:
-            output_buffer.append(line)
-            _handle_progress_output_line(process, line, start_time, duration, description, tqdm_re)
-    return output_buffer
+            yield line
+
+
+def _unrecoverable_line(line):
+    """`line` when it carries `memory_guard.UNRECOVERABLE_MARKER`, else None."""
+    return line if UNRECOVERABLE_MARKER in line else None
+
+
+def _with_marker(output_buffer, marker):
+    """The output tail, led by the child's unrecoverable out-of-memory line when it scrolled out of the tail, so a
+    parent reading the error's output still finds the marker however many lines followed it."""
+    if marker is None or marker in output_buffer:
+        return output_buffer
+    return [marker, *output_buffer]
 
 
 def _cleanup_after_monitor_error(process):
@@ -808,11 +751,22 @@ def _finish_command(process, cmd, description, start_time, duration, output_buff
     raise subprocess.CalledProcessError(process.returncode, cmd, output="".join(output_buffer))
 
 
-def run_command_with_progress(cmd, env=None, description=DEFAULT_PROGRESS_DESCRIPTION, total_duration=None):
+def run_command_with_progress(cmd, env=None, description=DEFAULT_PROGRESS_DESCRIPTION, total_duration=None, timeout=None):
     """
     Runs a subprocess and parses progress from its output.
     Supports FFmpeg and TQDM-style output.
+
+    With `timeout` (seconds) a hung command's whole process tree is killed and `subprocess.TimeoutExpired` raised.
+    A command Windows could not start for want of commit (0xC0000142) is waited for and started again
+    (`modules/process_start.py`).
     """
+    label = Path(str(cmd[0])).name
+    once = functools.partial(_run_command_once, cmd, env, description, total_duration, timeout)
+    process_start.retrying(once, label, log=lambda text: log_msg(text, is_error=True))
+
+
+def _run_command_once(cmd, env, description, total_duration, timeout):
+    """One run of `run_command_with_progress`'s command."""
     start_time = time.time()
     sys.stdout.write("\n")  # Ensure we start on a new line
     sys.stdout.flush()
@@ -824,7 +778,8 @@ def run_command_with_progress(cmd, env=None, description=DEFAULT_PROGRESS_DESCRI
 
     duration = max(0.1, total_duration) if total_duration else None
     tqdm_re = re.compile(r"(\d+)%\s*[|:]")
-    output_buffer = _drain_process_output(process, start_time, duration, description, tqdm_re)
+    drain = functools.partial(_drain_process_output, process, start_time, duration, description, tqdm_re)
+    output_buffer = process_watchdog.watched(process, cmd, timeout, drain, _active_processes.discard)
     _finish_command(process, cmd, description, start_time, duration, output_buffer)
 
 
@@ -838,7 +793,8 @@ def _clear_cuda_retry_state():
 
 def attempt_run_with_retry(command_builder_func, initial_batch_size, description=DEFAULT_PROGRESS_DESCRIPTION, total_duration=None):
     """
-    Retries a command with reduced GPU batch sizes on OOM.
+    Retries a command with reduced GPU batch sizes on OOM; a start failure that outlasted
+    `process_start.retrying` is raised at once.
     command_builder_func: Accepts 'batch_size' (int), returns [cmd, args...].
     """
     current_batch_size = initial_batch_size
@@ -851,7 +807,7 @@ def attempt_run_with_retry(command_builder_func, initial_batch_size, description
             return True  # Success
 
         except subprocess.CalledProcessError as e:
-            if current_batch_size > 1:
+            if current_batch_size > 1 and not process_start.is_start_failure(e):
                 log_msg("    [Warning] GPU failed. Retrying with reduced batch...", is_error=True)
                 _clear_cuda_retry_state()
                 current_batch_size = max(1, current_batch_size // 2)
@@ -874,8 +830,9 @@ def _replace_with_valid_audio(temp_path, final_path):
 
 
 def _retry_with_fewer_threads(error, threads):
-    """Whether a failed CPU run is worth another try on fewer threads; a deterministic failure (ffmpeg_failures) is not."""
-    if threads <= 1:
+    """Whether a failed CPU run is worth another try on fewer threads; a deterministic failure (ffmpeg_failures) is not,
+    nor a start failure that already outlasted `process_start.retrying` (fewer threads would only wait it out again)."""
+    if threads <= 1 or process_start.is_start_failure(error):
         return False
     if is_deterministic_failure(error):
         log_msg("    [Error] The command failed for a reason fewer threads cannot change; not retrying.", is_error=True)
@@ -929,7 +886,9 @@ def _save_audio_atomic(file_path, data, sample_rate, subtype="FLOAT"):
         return False
 
     try:
-        sf.write(str(temp_path), data, sample_rate, subtype=subtype)
+        frames, channels = (tuple(getattr(data, "shape", (len(data),))) + (1,))[:2]
+        extra = {"format": wav_rf64.sf_format(frames, channels, subtype or "FLOAT")} if path.suffix.lower() == ".wav" else {}
+        sf.write(str(temp_path), data, sample_rate, subtype=subtype, **extra)
         return _replace_with_valid_audio(temp_path, path)
 
     except Exception as e:
@@ -967,11 +926,7 @@ def check_dependencies(process_mode=None):
         if command is None:
             missing.append(name)
             return
-        try:
-            result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=10)
-            if result.returncode != 0:
-                missing.append(name)
-        except (OSError, subprocess.SubprocessError):
+        if not oom_report.probe_succeeds(name, command, log_msg):
             missing.append(name)
 
     # FFmpeg and FFprobe are universally required across all modes

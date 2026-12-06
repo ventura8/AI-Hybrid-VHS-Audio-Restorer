@@ -5,6 +5,7 @@ inside the resampler so the pure-DSP path (and the unit tests) never need it.
 """
 
 import hashlib
+import json
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,13 +13,15 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from modules import audio_gaps
 from modules.auto_scanner import _compute_chunk_spectrum, _music_ratio_from_spectrum, _speech_ratio_from_spectrum
 from modules.ear import pair_alignment
-from modules.ear.align import _match_gain
+from modules.hygiene import atomic_target
 
-# The router's readings, shared with the app (re-exported for the tests and the calibration).
-from modules.tonal_persistence import syllabic_modulation, tonal_persistence  # noqa: F401
-from modules.utils import FFMPEG_BIN
+# The router's readings, shared with the app (the tests and the calibration read them here too).
+from modules.tonal_persistence import syllabic_modulation, tonal_persistence
+from modules.utils import FFMPEG_BIN, FFPROBE_BIN
+from modules.wav_rf64 import ffmpeg_rf64_args, sf_format
 
 NATIVE_RATE = 44100
 SPEECH_RATE = 16000
@@ -71,6 +74,43 @@ def file_key(path):
     return digest[:16]
 
 
+# Bumped when the cached extraction's command changes, so an older WAV is never reused.
+EXTRACT_CACHE_VERSION = 2
+
+
+def _fill_tag(gap_fill):
+    """The cache name's tag: the version, which gap fill (if any) the extraction ran, and the fill parameters' hash."""
+    filter_tag = "nofill" if not gap_fill else ("hardfill" if gap_fill[-1] == audio_gaps.HARD_ONLY_FILTER else "fill")
+    return f"v{EXTRACT_CACHE_VERSION}{filter_tag}{audio_gaps.params_tag()}"
+
+
+def _read_memo(memo):
+    """The stored probe verdict (True / False), or None when the memo is missing or unreadable."""
+    try:
+        value = json.loads(memo.read_text(encoding="utf-8")).get("gapped")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return value if isinstance(value, bool) else None
+
+
+def _cached_gap_fill(source, key, cache_dir):
+    """The extraction's gap-fill args, the probe's verdict read from a memo keyed on the source's path, size and mtime.
+
+    `key` is `file_key(source)`; the memo name also carries the fill parameters' hash, so a cache hit
+    costs no ffprobe and a parameter change probes again.
+    """
+    memo = cache_dir / f"{key}_{audio_gaps.params_tag()}.gapprobe.json"
+    gapped = _read_memo(memo)
+    if gapped is None:
+        # The ear decodes the first audio stream; the probe reads that one too (modules/audio_gaps.py).
+        gapped = audio_gaps.probe_gaps(source, stream="a:0")
+        if gapped is not None:
+            # Only a probe that read the stream is memoised; a failed one (None) is extracted unfilled and probed again.
+            with atomic_target(memo, unique=True) as partial:
+                Path(partial).write_text(json.dumps({"gapped": gapped}), encoding="utf-8")
+    return audio_gaps.filter_args_for(gapped)
+
+
 def extract_wav(source, cache_dir):
     """The source as a 44.1 kHz float WAV: itself when it already is one, else ffmpeg into the cache."""
     source = Path(source)
@@ -78,26 +118,34 @@ def extract_wav(source, cache_dir):
         return source
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    target = cache_dir / f"{file_key(source)}_{source.stem[:40]}.wav"
+    key = file_key(source)
+    gap_fill = _cached_gap_fill(source, key, cache_dir)
+    target = cache_dir / f"{key}_{source.stem[:40]}_{_fill_tag(gap_fill)}.wav"
     if target.exists():
         return target
-    cmd = [
-        FFMPEG_BIN,
-        "-y",
-        "-v",
-        "error",
-        "-i",
-        str(source),
-        "-map",
-        "0:a:0",
-        "-vn",
-        "-acodec",
-        "pcm_f32le",
-        "-ar",
-        str(NATIVE_RATE),
-        str(target),
-    ]
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800)
+    with atomic_target(target, unique=True) as partial:
+        cmd = [
+            FFMPEG_BIN,
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            str(source),
+            "-map",
+            "0:a:0",
+            "-vn",
+            # A gapped stream on its own timeline, as the restoration extracts it.
+            *gap_fill,
+            "-acodec",
+            "pcm_f32le",
+            *ffmpeg_rf64_args(source, NATIVE_RATE, FFPROBE_BIN),
+            "-ar",
+            str(NATIVE_RATE),
+            "-f",
+            "wav",
+            str(partial),
+        ]
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800)
     return target
 
 
@@ -140,7 +188,7 @@ def dc_free_copy(path, cache_dir):
     target = cache_dir / f"{file_key(path)}_dcfree.wav"
     if not target.exists():
         audio, rate = load_audio(path)
-        sf.write(str(target), audio, rate, subtype="FLOAT")
+        sf.write(str(target), audio, rate, subtype="FLOAT", format=sf_format(*audio.shape))
     return target
 
 
@@ -161,19 +209,87 @@ def align_pair(source, output, rate=NATIVE_RATE, method=None, prior_s=None):
     return aligned_source, aligned_output, alignment.applied_lag
 
 
-def aligned_pair(source, output, rate=NATIVE_RATE, method=None, prior_s=None):
+def aligned_pair(source, output, rate=NATIVE_RATE, method=None, prior_s=None, owned=False, allocate=np.empty):
     """`(source, output, Alignment)` on one timeline, the output gain-matched to the source.
 
     `method` names the aligner (None: `AI_RESTORE_ALIGN_METHOD` or the default,
     `gcc_phat_spans`); `prior_s` is an expected lag in seconds (the mux's is
     `pair_alignment.MUX_DELAY_S`), which breaks ties and is where an abstaining aligner
     trims the pair (0 without one).
+
+    The arithmetic is float64 as it always was, but on one private float64 copy of each side:
+    the mean removal and the gain match run in place on it, and each side is dropped as soon as
+    its float32 result is cast. `owned=True` says the caller hands over float64 arrays it no
+    longer holds, which are then used (and changed) without a copy; every sample is the one the
+    copying arithmetic gave (`tests/unit/test_ear_judge_memory.py`). `allocate(length, dtype)` makes the two
+    float32 results (the judge passes disk-backed arrays); each is filled by the same cast `astype` makes.
     """
     prior = None if prior_s is None else int(round(prior_s * rate))
-    source, output = np.asarray(source, dtype=np.float64), np.asarray(output, dtype=np.float64)
+    source, output = _float64(source, owned), _float64(output, owned)
     aligned_source, aligned_output, alignment = pair_alignment.align(source, output, rate, method, prior)
-    matched = _match_gain(aligned_source, aligned_output)
-    return aligned_source.astype(np.float32), matched.astype(np.float32), alignment
+    pair = _span_centred_in_place(source, output, [aligned_source, aligned_output], alignment)
+    del source, output, aligned_source, aligned_output
+    _match_gain_in_place(pair[0], pair[1])
+    return (*_float32_of(pair, allocate), alignment)
+
+
+def _float64(audio, owned):
+    """`audio` as float64: itself when `owned` (already a private float64 array), else a fresh copy."""
+    return np.asarray(audio, dtype=np.float64) if owned else np.array(audio, dtype=np.float64, copy=True)
+
+
+def _span_centred_in_place(source, output, pair, alignment):
+    """`span_centred` on private arrays: `pair` (the trimmed views) becomes the guarded span, each side less its mean
+    over it, subtracted in place. The same samples as `span_centred`'s new arrays."""
+    if alignment.method == pair_alignment.ALIGN_LEGACY:
+        return pair
+    span = pair_alignment.guarded(source, output, alignment.applied_lag)
+    if span is None:
+        return pair
+    pair[:] = span
+    for side in pair:
+        side -= np.mean(side)
+    return pair
+
+
+def _match_gain_in_place(reference, estimate):
+    """`modules.ear.align._match_gain` in place: `estimate` rescaled onto `reference` with the same scale and product."""
+    scale = float(np.dot(estimate, reference)) / (float(np.dot(estimate, estimate)) + 1e-12)
+    estimate *= scale
+
+
+def _float32_of(pair, allocate=np.empty):
+    """`(source, output)` cast to float32 one side at a time into `allocate`d arrays, each float64 side released once
+    cast (`pair` emptied)."""
+    source = _cast_into(pair.pop(0), allocate)
+    return source, _cast_into(pair.pop(0), allocate)
+
+
+def _cast_into(side, allocate):
+    """`side.astype(np.float32)`, written into `allocate(len(side), np.float32)`: the same rounding of every sample."""
+    cast = allocate(len(side), np.float32)
+    cast[...] = side
+    return cast
+
+
+def span_centred(source, output, aligned_source, aligned_output, alignment):
+    """The aligned pair, lag-invariant: the span `pair_alignment.guarded` keeps, each side less its mean over it.
+
+    `gcc_phat_spans` pairs only; `xcorr_head` pairs, and a pair `guarded` refuses (a lag past
+    +-`MAX_LAG`, a file under twice it), stay exactly as `trim` left them.
+    A late output in a container cut at the source's length loses its last `lag`
+    samples, an early one its head (`pair_alignment`), and `load_audio` removes each file's mean
+    over the whole file, which the late output's zero head and cut tail move: on 081 the
+    same audio 219 samples late kept a 1.7e-6 offset that read 0.1 dB of residual noise
+    and pause depth (2026-12-02).
+    """
+    if alignment.method == pair_alignment.ALIGN_LEGACY:
+        return aligned_source, aligned_output
+    span = pair_alignment.guarded(source, output, alignment.applied_lag)
+    if span is None:
+        return aligned_source, aligned_output
+    aligned_source, aligned_output = span
+    return aligned_source - np.mean(aligned_source), aligned_output - np.mean(aligned_output)
 
 
 def resample_cached(mono, rate, target_rate, cache_dir, key):
