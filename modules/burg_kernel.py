@@ -62,7 +62,28 @@ def _identity(function):
 
 _NUMBA = _load_numba()
 _JIT = _identity if _NUMBA is None else _NUMBA.njit(fastmath=False, error_model="numpy", cache=True)
-_DDOT = find_ddot()
+PROBE_LENGTHS = (1, 7, 64, 1281, 4096)
+
+
+def agrees_with_numpy(function):
+    """Whether `function` gives `np.dot`'s exact bits on probe vectors. The library found need not be the one NumPy
+    calls: NumPy on macOS arm64 dots through Accelerate beside a bundled OpenBLAS whose sums round differently (CI,
+    PR #28, 2026-12-06), so a mismatch leaves the NumPy form in charge."""
+    rng = np.random.default_rng(0)
+    for size in PROBE_LENGTHS:
+        x, y = rng.standard_normal(size), rng.standard_normal(size)
+        if function(size, x.ctypes.data, 1, y.ctypes.data, 1) != float(x @ y):
+            return False
+    return True
+
+
+def _checked_ddot():
+    """`find_ddot`'s function when it agrees with NumPy bit for bit, else None."""
+    function = find_ddot()
+    return function if function is not None and agrees_with_numpy(function) else None
+
+
+_DDOT = _checked_ddot()
 
 
 @_JIT

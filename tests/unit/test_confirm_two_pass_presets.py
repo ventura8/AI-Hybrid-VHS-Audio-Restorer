@@ -118,6 +118,10 @@ def test_defaults_and_folders(tmp_path, monkeypatch):
     assert args.work_root == str(driver.WORK_FALLBACK / "v151_confirm") and args.incumbent_rev == "04cef16"
     assert driver.out_folder(tmp_path, [], False) == ("none", tmp_path / "none")
     assert driver.out_folder(tmp_path, ["a", "b"], True) == ("a_b", tmp_path / "a_b_dry")
+
+
+@pytest.mark.skipif(not (driver.REPO / ".git").exists(), reason="not a git checkout (the Docker image copies the files only)")
+def test_the_main_worktree_is_found():
     assert driver.main_worktree(driver.REPO).is_dir()
 
 
