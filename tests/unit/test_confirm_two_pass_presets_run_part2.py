@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts import confirm_presets_plumbing as plumbing
+from scripts import confirm_presets_scenes as scenes
 from scripts import confirm_two_pass_presets as driver
 from tests.unit.confirm_presets_fakes import build_world, fake_run
 from tests.unit.test_confirm_two_pass_presets_run import _ctx, _joined_root, _machine
@@ -80,8 +81,8 @@ def test_count_scenes_extracts_once_and_segments(tmp_path, monkeypatch):
     calls = []
     fake_run(monkeypatch, lambda cmd, **kw: calls.append(cmd) or Path(cmd[-1]).write_bytes(b"w"))
     monkeypatch.setattr(two_pass, "_segmentation", lambda wav, folder: SimpleNamespace(scenes=[1, 2, 3]))
-    assert driver.count_scenes(tmp_path / "clip.mp4", tmp_path / "cache") == 3
-    assert driver.count_scenes(tmp_path / "clip.mp4", tmp_path / "cache") == 3
+    assert scenes.count_scenes(tmp_path / "clip.mp4", tmp_path / "cache") == 3
+    assert scenes.count_scenes(tmp_path / "clip.mp4", tmp_path / "cache") == 3
     assert len(calls) == 1
 
 

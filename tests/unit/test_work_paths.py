@@ -153,7 +153,7 @@ def test_the_line_jitter_probe_refuses_an_option_shaped_output(monkeypatch):
 
 
 def test_the_scene_count_refuses_an_option_shaped_listing(tmp_path):
-    from scripts import confirm_two_pass_presets as driver
+    from scripts import confirm_presets_scenes as driver
 
     with pytest.raises(SystemExit):
         driver.listed("-listing.txt")
