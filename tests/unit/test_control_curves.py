@@ -74,7 +74,7 @@ def test_the_reference_suppressor_reads_a_learned_bias_per_frame(tmp_path, monke
 
 
 def test_the_pause_fill_reads_its_depth_per_frame_only_with_the_key_and_a_moved_table(tmp_path, monkeypatch):
-    analysis_dir = tmp_path / "render"
+    analysis_dir = tmp_path / "two_pass" / "render"
     _tape(tmp_path, gains=(1.0, 1.0))
     analysis_timeline.write(analysis_dir, tmp_path, [(0, 30 * 44100, 0)])
     profile = pause_floor.configured()
@@ -85,7 +85,7 @@ def test_the_pause_fill_reads_its_depth_per_frame_only_with_the_key_and_a_moved_
 
 
 def test_a_moved_table_gives_the_pause_fill_a_depth_per_frame(tmp_path, monkeypatch):
-    analysis_dir = tmp_path / "render"
+    analysis_dir = tmp_path / "two_pass" / "render"
     _tape(tmp_path, gains=(1.0, 1.0))
     analysis_timeline.write(analysis_dir, tmp_path, [(0, 30 * 44100, 0)])
     profile = pause_floor.configured()
