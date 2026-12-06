@@ -170,10 +170,11 @@ def test_run_forgets_the_mode_when_it_fails(monkeypatch, tmp_path):
     assert two_pass_cathar_auto.current_mode() is None
 
 
-def test_has_spans_reads_a_path_too(tmp_path):
-    path = tmp_path / "m.json"
+def test_has_spans_reads_the_map_a_folder_keeps(tmp_path):
+    path = tmp_path / event_repair.DEFECT_MAP_NAME
     path.write_text(json.dumps(MAP), encoding="utf-8")
-    assert event_repair.has_spans(path) and not event_repair.has_spans(EMPTY)
+    assert event_repair.has_spans(event_repair.read_map(tmp_path)) and not event_repair.has_spans(EMPTY)
+    assert not event_repair.has_spans(path)
 
 
 def _child_render(tmp_path, monkeypatch, mode, overrides):

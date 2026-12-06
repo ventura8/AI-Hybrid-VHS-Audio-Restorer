@@ -19,6 +19,7 @@ import numpy as np
 
 from . import wow_warp
 from .vhs_analysis import ROUTES
+from .work_paths import inside
 
 FILE_NAME = "timeline.json"
 # How far up from a stage's output folder the file is looked for: the incumbent's restore folder
@@ -119,26 +120,33 @@ def _scene_starts(segments_path, rate):
     return np.asarray([scene["start"] * scale for scene in document["scenes"][1:]], dtype=np.float64)
 
 
-def _read(document):
-    """The `Timeline` a parsed `timeline.json` names (raises when its files cannot be read)."""
-    with np.load(document["analysis"], allow_pickle=False) as data:
+def _named(document, key, base):
+    """The file `document[key]` names, required inside `base` (the job's work folder; ValueError otherwise)."""
+    return inside(document[key], base)
+
+
+def _read(document, base):
+    """The `Timeline` a parsed `timeline.json` names, its files inside `base` (raises when they cannot be read)."""
+    with np.load(str(_named(document, "analysis", base)), allow_pickle=False) as data:
         rows = {name[4:]: np.asarray(data[name]) for name in data.files if name.startswith("row_")}
         rate, hop, _channels = (int(value) for value in np.asarray(data["meta"]).tolist())
         centres = np.asarray(data["centres"])
     pieces = [tuple(piece) for piece in document["pieces"]]
-    return Timeline(rate, hop, rows, centres, _scene_starts(document["segments"], rate), pieces, _warp(document))
+    return Timeline(rate, hop, rows, centres, _scene_starts(_named(document, "segments", base), rate), pieces, _warp(document, base))
 
 
-def _warp(document):
+def _warp(document, base):
     """The wow correction's time maps the document names (`write`'s `warp`), or None."""
-    return wow_warp.load_warp(Path(document["warp"]).parent) if document.get("warp") else None
+    return wow_warp.load_warp(_named(document, "warp", base).parent) if document.get("warp") else None
 
 
 def load(path):
-    """The `Timeline` a `timeline.json` names; None when it or its analysis cannot be read."""
+    """The `Timeline` a `timeline.json` names; None when it or its analysis cannot be read. Its files sit in the job's
+    work folder, two levels over the render folder holding it (`write`'s `work_dir`, `<work>/two_pass/<render>`)."""
+    path = Path(path)
     try:
-        timeline = _read(json.loads(Path(path).read_text(encoding="utf-8")))
-    except (OSError, ValueError, KeyError, TypeError):
+        timeline = _read(json.loads(path.read_text(encoding="utf-8")), path.resolve().parents[2])
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
         return None
     return timeline if {"floor_db", "level_db"} <= set(timeline.rows) and timeline.pieces else None
 

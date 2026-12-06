@@ -76,13 +76,20 @@ def test_both_keys_default_to_off():
     assert cfg.CONFIG["two_pass_repair_before_print"] is False
 
 
-def test_load_map_reads_a_dict_and_a_path(tmp_path):
+def test_load_map_reads_a_dict_and_read_map_its_folder_s_file(tmp_path):
     document = _map(_event("click", CLICK))
     path = tmp_path / "defect_map.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     assert event_repair.load_map(document) is document
-    assert event_repair.load_map(path) == document
-    assert event_repair.load_map(str(path)) == document
+    assert event_repair.read_map(tmp_path) == document
+    assert event_repair.read_map(str(tmp_path)) == document
+
+
+def test_load_map_never_opens_a_path_a_strategy_names(tmp_path):
+    path = tmp_path / "defect_map.json"
+    path.write_text(json.dumps(_map(_event("click", CLICK))), encoding="utf-8")
+    assert event_repair.load_map(path) is None
+    assert event_repair.load_map(str(path)) is None
 
 
 @pytest.mark.parametrize(
@@ -102,10 +109,10 @@ def test_load_map_refuses_a_malformed_map(document):
 
 
 def test_load_map_refuses_a_missing_or_broken_file(tmp_path):
-    broken = tmp_path / "broken.json"
+    broken = tmp_path / "defect_map.json"
     broken.write_text("{", encoding="utf-8")
-    assert event_repair.load_map(tmp_path / "absent.json") is None
-    assert event_repair.load_map(broken) is None
+    assert event_repair.read_map(tmp_path / "absent") is None
+    assert event_repair.read_map(broken.parent) is None
 
 
 def test_repair_events_keeps_the_repairable_kinds_with_a_range():

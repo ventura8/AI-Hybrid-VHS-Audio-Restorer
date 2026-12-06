@@ -17,6 +17,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 
 from modules.utils import FFMPEG_BIN
+from scripts.cli_paths import confined_path
 
 RATE = 44100
 LOAD_TIMEOUT_S = 600
@@ -111,7 +112,7 @@ def main():
     with ProcessPoolExecutor(2) as pool:
         results = list(pool.map(probe, jobs))
     keys = ["label", "transform", "margin", "line_hz", "base_line_margin", "whine", "lines"]
-    with open(sys.argv[1], "w", newline="", encoding="utf-8") as handle:
+    with open(confined_path(sys.argv[1], "output CSV"), "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, keys)
         writer.writeheader()
         for rows in results:

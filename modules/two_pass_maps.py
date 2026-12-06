@@ -83,7 +83,7 @@ def _group_map(folder, original, group, timing, kinds):
         lo, hi = pad_bounds(scene, pad, frames)
         pieces.append((lo, hi, offset))
         offset += hi - lo
-    tape_map = event_repair.load_map(Path(folder).parent / event_repair.DEFECT_MAP_NAME)
+    tape_map = event_repair.read_map(Path(folder).parent)
     return event_repair.group_map(wow_warp.warp_map(tape_map, tape_warp(folder)), pieces, rate, kinds)
 
 

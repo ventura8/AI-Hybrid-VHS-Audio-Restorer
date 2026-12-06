@@ -24,6 +24,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .work_paths import inside
+
 APL, CATHAR = "auto_pure_linear", "cathar"
 ENGINES = (APL, CATHAR)
 # Keys an overlay may not set: the overlay turns two-pass off itself and runs no presets of its own.
@@ -341,11 +343,15 @@ def load_strategy(path):
 
 
 def read_result(preset_dir):
-    """The restored WAV the child recorded, or None when there is none."""
+    """The restored WAV the child recorded, or None when there is none or it lies outside `preset_dir` (the child
+    renders into its own folder, so a path elsewhere is not its render)."""
     path = Path(preset_dir) / RESULT_NAME
     if not path.is_file():
         return None
-    wav = Path(path.read_text(encoding="utf-8").strip())
+    try:
+        wav = inside(path.read_text(encoding="utf-8").strip(), preset_dir)
+    except ValueError:
+        return None
     return wav if wav.is_file() else None
 
 

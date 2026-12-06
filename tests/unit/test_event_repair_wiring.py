@@ -110,7 +110,7 @@ def test_pass_one_writes_the_defect_map_event_repair_reads(tmp_path, keys):
     with patch.object(two_pass.cfg, "TWO_PASS_DEFECT_MAP", keys[0]), patch.object(two_pass.cfg, "TWO_PASS_DEFECT_REPAIR", keys[1]):
         written = two_pass.write_defect_map(_original(tmp_path), tmp_path, None)
     assert written["version"] == event_repair.MAP_VERSION
-    assert event_repair.load_map(tmp_path / event_repair.DEFECT_MAP_NAME) is not None
+    assert event_repair.read_map(tmp_path) is not None
 
 
 def test_with_both_keys_off_pass_one_writes_no_defect_map(tmp_path):

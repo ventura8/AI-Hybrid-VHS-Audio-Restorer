@@ -18,6 +18,17 @@ def _duration(text):
     return float(text) if text.strip() else None
 
 
+def _confined(out_dir, strategy_path):
+    """`(out_dir, strategy_path)` resolved, both inside the preset's folder, which holds the overlay `config.yaml` the
+    parent named in `AI_RESTORE_CONFIG`; ValueError otherwise (the child only ever writes into its own folder)."""
+    from .config import CONFIG_ENV
+    from .work_paths import inside, not_option
+
+    base = Path(not_option(os.environ.get(CONFIG_ENV, ""))).parent
+    folder = inside(out_dir, base)
+    return folder, inside(strategy_path, folder)
+
+
 def main(argv):
     """Renders the group; returns the exit status."""
     if len(argv) != 5:
@@ -28,9 +39,14 @@ def main(argv):
 
     batch_parent.start_watchdog(utils.stop_for_lost_parent)
     source, out_dir, engine, strategy_path, duration = argv
+    try:
+        out_dir, strategy_path = _confined(out_dir, strategy_path)
+    except ValueError as exc:
+        print(f"preset_render: {exc}", file=sys.stderr)
+        return 2
     strategy = two_pass_presets.load_strategy(strategy_path)
-    wav = two_pass.render(Path(source), Path(out_dir), engine, strategy, _duration(duration))
-    (Path(out_dir) / two_pass_presets.RESULT_NAME).write_text(str(Path(wav).resolve()), encoding="utf-8")
+    wav = two_pass.render(Path(source), out_dir, engine, strategy, _duration(duration))
+    (out_dir / two_pass_presets.RESULT_NAME).write_text(str(Path(wav).resolve()), encoding="utf-8")
     return 0
 
 

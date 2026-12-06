@@ -28,6 +28,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from modules import filters, mains_vote
+from scripts.cli_paths import confined_path
 
 HOLDOUT_MARKERS = ("holdout", "heldout", "held_out")
 
@@ -121,7 +122,7 @@ def main(argv=None):
     parser.add_argument("--audio", help="clip folder: scan the real audio instead of replaying the CSV's readings")
     parser.add_argument("--workers", type=int, default=2)
     args = parser.parse_args(argv)
-    with open(args.csv_path, encoding="utf-8", newline="") as handle:
+    with open(confined_path(args.csv_path, "CSV", must_exist=True), encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle))
     counts = Counter(exact_outcomes(rows, args.audio, args.workers)) if args.audio else tally(rows)
     print(table(counts))

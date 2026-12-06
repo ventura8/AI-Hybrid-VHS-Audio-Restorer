@@ -690,7 +690,7 @@ def count_scenes(video, cache):
 def scenes_main(out_json, cache, listing, counter=count_scenes):
     """Counts the scenes of every video `listing` names that `out_json` holds no count for (an error entry is counted
     again); lines are stripped, so a CRLF listing reads the same. Returns the counts."""
-    out_json = Path(out_json)
+    out_json = confined_path(out_json, "scene count file")
     counts = json.loads(out_json.read_text(encoding="utf-8")) if out_json.exists() else {}
     for video in listed(listing):
         if not isinstance(counts.get(Path(video).stem), int):
@@ -703,7 +703,11 @@ def scenes_main(out_json, cache, listing, counter=count_scenes):
 
 def listed(listing):
     """The paths `listing` names, one a line, stripped (a CRLF file once left a stray \r on each), blanks skipped."""
-    return [line.strip() for line in Path(listing).read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        line.strip()
+        for line in confined_path(listing, "input listing", must_exist=True).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
 
 
 def _count_or_error(counter, video, cache):

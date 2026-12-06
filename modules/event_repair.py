@@ -114,9 +114,14 @@ CLIP_MIN_LEVEL = 1e-4
 
 
 def load_map(source):
-    """The defect map in `source` (a dict, or a path to its JSON), or None when there is none or it is malformed."""
-    document = _read(source) if isinstance(source, (str, Path)) else source
-    return document if _well_formed(document) else None
+    """The defect map `source` holds (a dict), or None when there is none or it is malformed. A strategy is data
+    read from a file, so a path in it is never opened here: `read_map` reads the map its folder keeps."""
+    return source if _well_formed(source) else None
+
+
+def read_map(folder):
+    """The defect map `folder` keeps in `defect_map.json`, or None when there is none or it is malformed."""
+    return load_map(_read(Path(folder) / DEFECT_MAP_NAME))
 
 
 def _well_formed(document):

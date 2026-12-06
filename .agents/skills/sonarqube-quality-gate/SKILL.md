@@ -172,3 +172,11 @@ here and in `docs/validation.md` ("CI Parity") in the same change.
   post-neural switches arrive as `**stages`, validated against
   `POST_NEURAL_STAGES` and normalised to booleans, so a misspelt switch is
   still a `TypeError` and every caller keeps its keywords.
+- Taint findings in `modules/` (S2083, S6549 "via file content", S8705/S8707
+  on a child's argv; v1.5.1 third pass, 2026-12-06): the user's tapes sit on
+  any drive, so a fixed root would refuse real runs. `modules/work_paths.py`
+  checks at the use site against the job's own folder: `absolute()` for the
+  ffprobe source, `inside(value, base)` for a path our JSON or a child names
+  (the timeline's files inside its work folder, a preset's render inside its
+  folder, the child's folders inside the overlay's from `AI_RESTORE_CONFIG`).
+  A strategy never names a file to open: `event_repair.read_map(folder)`.
