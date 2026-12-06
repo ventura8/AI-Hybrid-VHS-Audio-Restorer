@@ -1,8 +1,8 @@
 """The blocked reads give the whole-read samples: the two-pass piece copies and the DTW feature load."""
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
-import librosa
 import numpy as np
 import pytest
 import soundfile as sf
@@ -54,6 +54,7 @@ def test_cut_incumbent_matches_the_whole_read_across_block_edges(tmp_path, monke
 def test_load_mono_matches_librosa_load(tmp_path, rate, channels, frames):
     """The blocked load equals librosa's whole load bit for bit, resampled or not, any channel count."""
     _write(tmp_path / "a.wav", frames, rate, channels, seed=rate)
+    librosa = pytest.importorskip("librosa")
     want = librosa.load(str(tmp_path / "a.wav"), sr=8192, mono=True)[0]
     got = dtw_load.load_mono(tmp_path / "a.wav", 8192)
     assert got.dtype == want.dtype and got.shape == want.shape and np.array_equal(got, want)
@@ -62,3 +63,22 @@ def test_load_mono_matches_librosa_load(tmp_path, rate, channels, frames):
 def test_fix_length_pads_a_short_stream():
     """A stream shorter than librosa's length is zero-padded."""
     assert np.array_equal(dtw_load.fix_length(np.ones(2, np.float32), 4), [1, 1, 0, 0])
+
+
+class _FakeStream:
+    """soxr.ResampleStream stand-in: keeps every 4th sample, flushes nothing."""
+
+    def __init__(self, native, rate, channels, dtype, quality):
+        self.args = (native, rate, channels, dtype, quality)
+
+    def resample_chunk(self, chunk, last=False):
+        return np.asarray(chunk, np.float32)[::4] if not last else np.zeros(0, np.float32)
+
+
+def test_load_mono_resamples_through_a_soxr_stream_and_fixes_the_length(tmp_path):
+    """Without soxr installed (CI has no ml group) the resampling path still runs and lands on librosa's length."""
+    _write(tmp_path / "a.wav", 4001, 32768, 2, seed=3)
+    fake = SimpleNamespace(ResampleStream=_FakeStream)
+    with patch.dict("sys.modules", {"soxr": fake}):
+        got = dtw_load.load_mono(tmp_path / "a.wav", 8192)
+    assert got.dtype == np.float32 and len(got) == 1001
