@@ -18,15 +18,19 @@ def _duration(text):
     return float(text) if text.strip() else None
 
 
-def _confined(out_dir, strategy_path):
-    """`(out_dir, strategy_path)` resolved, both inside the preset's folder, which holds the overlay `config.yaml` the
-    parent named in `AI_RESTORE_CONFIG`; ValueError otherwise (the child only ever writes into its own folder)."""
+def _confined(source, out_dir, strategy_path):
+    """`(source, out_dir, strategy_path)` for the preset's folder, the one holding the overlay `config.yaml` the parent
+    named in `AI_RESTORE_CONFIG`: the folder and its `strategy.json` are taken from there (the arguments must name the
+    same files), and the source must lie in the job's folders two levels over it; ValueError otherwise."""
     from .config import CONFIG_ENV
+    from .two_pass_presets import STRATEGY_NAME
     from .work_paths import inside, not_option
 
-    base = Path(not_option(os.environ.get(CONFIG_ENV, ""))).parent
-    folder = inside(out_dir, base)
-    return folder, inside(strategy_path, folder)
+    folder = Path(not_option(os.environ.get(CONFIG_ENV, ""))).resolve().parent
+    strategy = folder / STRATEGY_NAME
+    if os.path.realpath(not_option(out_dir)) != str(folder) or os.path.realpath(not_option(strategy_path)) != str(strategy):
+        raise ValueError(f"the arguments do not name the preset folder {folder}")
+    return inside(source, folder.parent.parent), folder, strategy
 
 
 def main(argv):
@@ -40,7 +44,7 @@ def main(argv):
     batch_parent.start_watchdog(utils.stop_for_lost_parent)
     source, out_dir, engine, strategy_path, duration = argv
     try:
-        out_dir, strategy_path = _confined(out_dir, strategy_path)
+        source, out_dir, strategy_path = _confined(source, out_dir, strategy_path)
     except ValueError as exc:
         print(f"preset_render: {exc}", file=sys.stderr)
         return 2

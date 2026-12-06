@@ -24,8 +24,6 @@ from pathlib import Path
 
 import numpy as np
 
-from .work_paths import inside
-
 APL, CATHAR = "auto_pure_linear", "cathar"
 ENGINES = (APL, CATHAR)
 # Keys an overlay may not set: the overlay turns two-pass off itself and runs no presets of its own.
@@ -348,11 +346,10 @@ def read_result(preset_dir):
     path = Path(preset_dir) / RESULT_NAME
     if not path.is_file():
         return None
-    try:
-        wav = inside(path.read_text(encoding="utf-8").strip(), Path(preset_dir).resolve())
-    except ValueError:
-        return None
-    return wav if wav.is_file() else None
+    recorded = path.read_text(encoding="utf-8").strip()
+    # The recorded path is only compared, never opened: the WAV returned is one found in `preset_dir` itself.
+    found = [wav.resolve() for wav in Path(preset_dir).resolve().rglob("*.wav") if str(wav.resolve()) == recorded]
+    return found[0] if found else None
 
 
 CHILD_TIMEOUT_PER_SECOND = 20.0

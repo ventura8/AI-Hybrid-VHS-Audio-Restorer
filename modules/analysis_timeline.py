@@ -20,7 +20,6 @@ import numpy as np
 
 from . import wow_warp
 from .vhs_analysis import ROUTES
-from .work_paths import inside
 
 FILE_NAME = "timeline.json"
 # How far up from a stage's output folder the file is looked for: the incumbent's restore folder
@@ -92,8 +91,8 @@ def write(folder, work_dir, pieces, warp=None):
     corrected tape, carries its samples back to the raw tape pass 1 read."""
     work_dir = Path(work_dir)
     document = {
-        "analysis": str(work_dir / "vhs_analysis.npz"),
-        "segments": str(work_dir / "vhs_segments.json"),
+        "analysis": str(work_dir / ANALYSIS_NAME),
+        "segments": str(work_dir / SEGMENTS_NAME),
         "pieces": [[int(value) for value in piece] for piece in pieces],
     }
     if warp is not None:
@@ -121,24 +120,24 @@ def _scene_starts(segments_path, rate):
     return np.asarray([scene["start"] * scale for scene in document["scenes"][1:]], dtype=np.float64)
 
 
-def _named(document, key, base):
-    """The file `document[key]` names, required inside `base` (the job's work folder; ValueError otherwise)."""
-    return inside(document[key], base)
+# Pass 1's files in the job's work folder, as `write` names them; a stored path is never opened.
+ANALYSIS_NAME, SEGMENTS_NAME = "vhs_analysis.npz", "vhs_segments.json"
 
 
-def _read(document, base):
-    """The `Timeline` a parsed `timeline.json` names, its files inside `base` (raises when they cannot be read)."""
-    with np.load(str(_named(document, "analysis", base)), allow_pickle=False) as data:
+def _read(document, base, two_pass_dir):
+    """The `Timeline` a parsed `timeline.json` describes, pass 1's files read from the work folder `base` and the warp
+    from the two-pass folder under it (raises when they cannot be read)."""
+    with np.load(str(base / ANALYSIS_NAME), allow_pickle=False) as data:
         rows = {name[4:]: np.asarray(data[name]) for name in data.files if name.startswith("row_")}
         rate, hop, _channels = (int(value) for value in np.asarray(data["meta"]).tolist())
         centres = np.asarray(data["centres"])
     pieces = [tuple(piece) for piece in document["pieces"]]
-    return Timeline(rate, hop, rows, centres, _scene_starts(_named(document, "segments", base), rate), pieces, _warp(document, base))
+    return Timeline(rate, hop, rows, centres, _scene_starts(base / SEGMENTS_NAME, rate), pieces, _warp(document, two_pass_dir))
 
 
-def _warp(document, base):
+def _warp(document, two_pass_dir):
     """The wow correction's time maps the document names (`write`'s `warp`), or None."""
-    return wow_warp.load_warp(_named(document, "warp", base).parent) if document.get("warp") else None
+    return wow_warp.load_warp(two_pass_dir) if document.get("warp") else None
 
 
 def load(path):
@@ -146,7 +145,8 @@ def load(path):
     work folder, two levels over the render folder holding it (`write`'s `work_dir`, `<work>/two_pass/<render>`)."""
     path = Path(path)
     try:
-        timeline = _read(json.loads(path.read_text(encoding="utf-8")), Path(os.path.abspath(path)).parents[2])
+        where = Path(os.path.abspath(path))
+        timeline = _read(json.loads(path.read_text(encoding="utf-8")), where.parents[2], where.parents[1])
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return None
     return timeline if {"floor_db", "level_db"} <= set(timeline.rows) and timeline.pieces else None

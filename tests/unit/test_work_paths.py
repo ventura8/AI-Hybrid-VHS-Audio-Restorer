@@ -69,10 +69,11 @@ def test_a_timeline_too_near_the_root_is_not_read(tmp_path, monkeypatch):
 
 
 def test_a_timeline_reads_its_files_inside_the_work_folder(tmp_path):
-    np.savez(tmp_path / "a.npz", meta=np.asarray([44100, 4410, 2]), centres=np.asarray([1.0]))
-    (tmp_path / "vhs_segments.json").write_text(json.dumps({"rate": 44100, "scenes": [{"start": 0}]}), encoding="utf-8")
-    document = json.loads(_timeline(tmp_path, tmp_path / "a.npz").read_text(encoding="utf-8"))
-    timeline = analysis_timeline._read(document, tmp_path)
+    np.savez(tmp_path / analysis_timeline.ANALYSIS_NAME, meta=np.asarray([44100, 4410, 2]), centres=np.asarray([1.0]))
+    segments = json.dumps({"rate": 44100, "scenes": [{"start": 0}]})
+    (tmp_path / analysis_timeline.SEGMENTS_NAME).write_text(segments, encoding="utf-8")
+    document = json.loads(_timeline(tmp_path, tmp_path / "elsewhere.npz").read_text(encoding="utf-8"))
+    timeline = analysis_timeline._read(document, tmp_path, tmp_path)
     assert timeline.rate == 44100 and timeline.pieces == [(0, 10, 0)]
 
 
@@ -104,12 +105,13 @@ def _child(monkeypatch, tmp_path, rendered):
 
 
 def test_the_preset_child_renders_into_the_folder_its_overlay_names(monkeypatch, tmp_path):
-    rendered = []
-    _child(monkeypatch, tmp_path, rendered)
-    argv = ["s.wav", str(tmp_path), "cathar", str(tmp_path / two_pass_presets.STRATEGY_NAME), ""]
+    rendered, folder = [], tmp_path / "two_pass" / "preset"
+    folder.mkdir(parents=True)
+    _child(monkeypatch, folder, rendered)
+    argv = [str(tmp_path / "s.wav"), str(folder), "cathar", str(folder / two_pass_presets.STRATEGY_NAME), ""]
     assert preset_render.main(argv) == 0
-    assert rendered == [tmp_path.resolve()]
-    assert (tmp_path / two_pass_presets.RESULT_NAME).read_text(encoding="utf-8") == str((tmp_path / "r.wav").resolve())
+    assert rendered == [folder.resolve()]
+    assert (folder / two_pass_presets.RESULT_NAME).read_text(encoding="utf-8") == str((folder / "r.wav").resolve())
 
 
 def test_the_preset_child_refuses_a_folder_outside_its_overlay_s(monkeypatch, tmp_path, capsys):
@@ -117,6 +119,15 @@ def test_the_preset_child_refuses_a_folder_outside_its_overlay_s(monkeypatch, tm
     (tmp_path / "preset").mkdir()
     _child(monkeypatch, tmp_path / "preset", rendered)
     argv = ["s.wav", str(tmp_path), "cathar", str(tmp_path / "preset" / two_pass_presets.STRATEGY_NAME), ""]
+    assert preset_render.main(argv) == 2
+    assert rendered == [] and "preset folder" in capsys.readouterr().err
+
+
+def test_the_preset_child_refuses_a_source_outside_the_job(monkeypatch, tmp_path, capsys):
+    rendered, folder = [], tmp_path / "job" / "two_pass" / "preset"
+    folder.mkdir(parents=True)
+    _child(monkeypatch, folder, rendered)
+    argv = [str(tmp_path / "s.wav"), str(folder), "cathar", str(folder / two_pass_presets.STRATEGY_NAME), ""]
     assert preset_render.main(argv) == 2
     assert rendered == [] and "outside" in capsys.readouterr().err
 
