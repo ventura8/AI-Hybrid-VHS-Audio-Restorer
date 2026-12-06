@@ -23,10 +23,10 @@ def absolute(value):
 
 
 def inside(value, base):
-    """`value` made absolute and normalised, required to lie inside `base` (the same); ValueError otherwise. Textual
-    (`os.path.abspath`), so the check itself never touches the filesystem."""
-    root = Path(os.path.abspath(not_option(base)))
-    resolved = Path(os.path.abspath(not_option(value)))
-    if not resolved.is_relative_to(root):
+    """`value` resolved (`os.path.realpath`), required to lie inside `base` (resolved the same way) by
+    `os.path.commonpath`; ValueError otherwise."""
+    root = os.path.realpath(not_option(base))
+    resolved = os.path.realpath(not_option(value))
+    if os.path.commonpath((root, resolved)) != root:
         raise ValueError(f"{resolved} lies outside {root}")
-    return resolved
+    return Path(resolved)

@@ -40,7 +40,7 @@ def test_ffprobe_reads_the_source_as_an_absolute_path(monkeypatch):
 
     monkeypatch.setattr(subprocess, "check_output", fake)
     assert wav_rf64._probe_seconds_channels("tape.wav", "ffprobe") == (1.0, 2)
-    assert seen == [os.path.abspath("tape.wav")]
+    assert seen == ["file:" + os.path.abspath("tape.wav")]
 
 
 def test_an_option_shaped_source_is_never_probed_and_takes_rf64(monkeypatch):

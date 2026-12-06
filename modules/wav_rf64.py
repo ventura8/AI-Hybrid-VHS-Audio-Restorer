@@ -55,7 +55,8 @@ def _probe_seconds_channels(source, ffprobe):
     path = absolute(source)
     if path.startswith("-"):
         raise ValueError(f"not a path: {path!r}")
-    cmd += ["-of", "json", "-i", path]
+    # The "file:" protocol prefix reads the same file and keeps the value from ever reading as an option.
+    cmd += ["-of", "json", "-i", "file:" + path]
     data = json.loads(subprocess.check_output(cmd, timeout=PROBE_TIMEOUT_S).decode("utf-8", "replace"))
     streams = data.get("streams") or []
     channels = max(int(stream["channels"]) for stream in streams)
