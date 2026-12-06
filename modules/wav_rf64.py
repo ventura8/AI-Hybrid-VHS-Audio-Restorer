@@ -52,7 +52,10 @@ def _probe_seconds_channels(source, ffprobe):
     """`(seconds, channels)` of the widest audio stream of `source`, by ffprobe: the extraction maps no stream, so
     ffmpeg may pick any audio stream (often the most-channelled); the sizing takes the widest and the longest."""
     cmd = [ffprobe, "-v", "error", "-select_streams", "a", "-show_entries", "stream=channels,duration:format=duration"]
-    cmd += ["-of", "json", absolute(source)]
+    path = absolute(source)
+    if path.startswith("-"):
+        raise ValueError(f"not a path: {path!r}")
+    cmd += ["-of", "json", "-i", path]
     data = json.loads(subprocess.check_output(cmd, timeout=PROBE_TIMEOUT_S).decode("utf-8", "replace"))
     streams = data.get("streams") or []
     channels = max(int(stream["channels"]) for stream in streams)

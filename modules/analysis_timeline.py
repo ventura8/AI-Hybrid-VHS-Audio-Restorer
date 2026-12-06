@@ -12,6 +12,7 @@ Times are mapped in seconds, so a pre-conditioned file at another rate reads the
 """
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -145,7 +146,7 @@ def load(path):
     work folder, two levels over the render folder holding it (`write`'s `work_dir`, `<work>/two_pass/<render>`)."""
     path = Path(path)
     try:
-        timeline = _read(json.loads(path.read_text(encoding="utf-8")), path.resolve().parents[2])
+        timeline = _read(json.loads(path.read_text(encoding="utf-8")), Path(os.path.abspath(path)).parents[2])
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return None
     return timeline if {"floor_db", "level_db"} <= set(timeline.rows) and timeline.pieces else None

@@ -340,3 +340,10 @@ def test_save_audio_atomic_names_the_container_only_for_wav(tmp_path, monkeypatc
     monkeypatch.setattr(utils, "_replace_with_valid_audio", lambda *_a: True)
     assert utils._save_audio_atomic(str(tmp_path / name), np.zeros((10, 2), dtype=np.float32), 44100, subtype="FLOAT")
     assert seen == [expected]
+
+
+def test_probe_refuses_an_option_shaped_path(monkeypatch):
+    """The ffprobe argument is checked inline: a value that would read as an option never reaches the command."""
+    monkeypatch.setattr(wav_rf64, "absolute", lambda _value: "-f")
+    with pytest.raises(ValueError):
+        wav_rf64._probe_seconds_channels("x.wav", "ffprobe")

@@ -349,7 +349,7 @@ def read_result(preset_dir):
     if not path.is_file():
         return None
     try:
-        wav = inside(path.read_text(encoding="utf-8").strip(), preset_dir)
+        wav = inside(path.read_text(encoding="utf-8").strip(), Path(preset_dir).resolve())
     except ValueError:
         return None
     return wav if wav.is_file() else None
