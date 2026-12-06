@@ -14,7 +14,7 @@ the same way, so each joined fixture keeps a target and the per-fixture target c
 Writes <out>/<language>/<name>_{vhs,target,clean}.wav and <out>/manifest.json (realistic-v2's schema, each row with
 its `parts`), one video per fixture under <out>/tapes/ and the tune_restoration set the confirmation renders,
 <out>/tune/ (manifest.json and excerpts/, rows as `tune_restoration prepare --whole` writes them). With
---drop-one-scene the scene counter (`confirm_two_pass_presets.count_scenes`) reads every joined fixture and a join
+--drop-one-scene the scene counter (`confirm_presets_scenes.count_scenes`) reads every joined fixture and a join
 that reads one scene is removed from all three places; the counts go to <out>/scenes.json.
 """
 
@@ -236,7 +236,7 @@ def main(argv=None, counter=None):
     manifest = build(source, out, checked_number(args.seed, "--seed", kind=int), language)
     print(f"{len(manifest['languages'][language])} joined fixtures under {out}")
     if args.drop_one_scene:
-        from scripts.confirm_two_pass_presets import count_scenes
+        from scripts.confirm_presets_scenes import count_scenes
 
         counts = count_all(out, counter or count_scenes)
         (out / "scenes.json").write_text(json.dumps(counts, indent=1), encoding="utf-8")
