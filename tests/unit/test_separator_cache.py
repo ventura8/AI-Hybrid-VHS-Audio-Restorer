@@ -117,6 +117,7 @@ def test_release_without_torch(monkeypatch):
 
 def test_a_concurrent_cathar_render_is_counted_in_the_files_ram(monkeypatch):
     monkeypatch.setattr(batch_jobs, "presets_enabled", lambda: False)
+    monkeypatch.setattr(batch_jobs, "total_ram_gb", lambda: 61.6)
     monkeypatch.setattr(separator_cache.cfg, "TWO_PASS_ENABLE", True)
     monkeypatch.setattr(separator_cache.cfg, "TWO_PASS_CONCURRENT_CATHAR", False)
     base = batch_jobs.file_ram_gb("auto", 1920)

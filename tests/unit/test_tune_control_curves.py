@@ -231,7 +231,8 @@ def test_the_held_out_slice_stays_out_of_the_holdout_the_guards_and_the_hunt():
 def _media_paths():
     rows = {**_default_input(tcc.DEFAULT_TAPES), **_default_input(tcc.DEFAULT_CORPUS)}
     paths = [Path(path) for path in rows.values()]
-    if not all(Path(path.anchor).exists() for path in paths):
+    # A Windows path read on Linux has an empty anchor, and Path("") exists: require a real drive.
+    if not all(path.anchor and Path(path.anchor).exists() for path in paths):
         pytest.skip("the media drives are not mounted here")
     return paths
 

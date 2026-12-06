@@ -2,6 +2,7 @@
 soundfile writers pick RF64 past the limit, and cathar is handed plain RIFF in and RF64 out
 (`modules/wav_rf64.py`, `modules/cathar_wav.py`)."""
 
+import shutil
 import struct
 import subprocess
 from pathlib import Path
@@ -281,7 +282,7 @@ def test_copy_runs_ffmpeg_stream_copy_with_the_mode(tmp_path, monkeypatch):
     assert seen[1][seen[1].index("-rf64") + 1] == "auto" and "-ignore_length" in seen[1]
 
 
-@pytest.mark.skipif(not utils.FFMPEG_BIN, reason="ffmpeg is not installed")
+@pytest.mark.skipif(not shutil.which(utils.FFMPEG_BIN or ""), reason="ffmpeg is not installed")
 def test_real_ffmpeg_rf64_auto_keeps_samples_and_plain_wav_layout(tmp_path):
     source, auto = tmp_path / "src.wav", tmp_path / "auto.wav"
     audio = _write_wav(source)
