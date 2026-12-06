@@ -50,7 +50,6 @@ def _two_pass_run(tmp_path, monkeypatch, concurrent):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_CONCURRENT_CATHAR", concurrent)
     # The host's free RAM never decides: a small runner (macOS CI, 7 GB) kept every cathar render on the main thread.
     monkeypatch.setattr(two_pass_concurrency, "ram_fits", lambda _need_gb: True)
-    monkeypatch.setattr(two_pass_concurrency, "runs_beside", lambda _seconds, _longest: True)
     _judge_by_name(monkeypatch, {"incumbent": 2.0, "cathar": 0.2, "auto_pure_linear": 1.0})
     calls = {}
     monkeypatch.setattr(processing, "_align_stems", lambda ref, src, dst, **kw: calls.update(align=src) or Path(dst).write_bytes(b"x"))
@@ -62,6 +61,8 @@ def _two_pass_run(tmp_path, monkeypatch, concurrent):
 
 
 def test_concurrent_cathar_renders_give_the_serial_renders_gate_and_stitch(tmp_path, monkeypatch):
+    # The machine's total RAM never decides either (macOS CI): every cathar render fits beside APL here.
+    monkeypatch.setattr(two_pass_concurrency, "runs_beside", lambda _seconds, _longest: True)
     serial = _two_pass_run(tmp_path / "serial", monkeypatch, False)
     concurrent = _two_pass_run(tmp_path / "concurrent", monkeypatch, True)
     assert np.array_equal(serial[0], concurrent[0])
