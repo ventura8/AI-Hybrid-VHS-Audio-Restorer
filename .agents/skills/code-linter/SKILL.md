@@ -117,6 +117,13 @@ every other one. Exclusions belong in the properties file with a reason.
 - **Radon MI under 20 on a test file**: split the file. A new test pushed
   `test_ear_hum_line.py` to MI 19.37.
 
+- **ML-group imports and CI pylint**: CI installs no `ml` group, so
+  `pylint --errors-only` fails E0401 on a plain `import soxr` or
+  `import onnxruntime`, even inside a function, while the local venv
+  passes. Load such a package with `importlib.import_module("name")` at
+  the point of use; `patch.dict("sys.modules", ...)` in tests still works
+  (PR #28, `modules/dtw_load.py`, `modules/dfn_denoise.py`).
+
 ## Hard Invariants
 
 - **Line Length**: Python code max line length is 140.

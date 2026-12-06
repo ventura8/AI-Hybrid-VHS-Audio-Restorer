@@ -28,6 +28,7 @@ Long files are rendered in 60 s pieces with 8 s of real audio either side as con
 
 import configparser
 import dataclasses
+import importlib
 import math
 from pathlib import Path
 
@@ -290,8 +291,7 @@ def _check_length(written, expected):
 
 def providers():
     """CUDA when onnxruntime has it, else the CPU."""
-    import onnxruntime
-
+    onnxruntime = importlib.import_module("onnxruntime")
     wanted = [name for name in ("CUDAExecutionProvider",) if name in onnxruntime.get_available_providers()]
     return wanted + ["CPUExecutionProvider"]
 
@@ -315,8 +315,7 @@ def provisioned(model_dir=MODEL_DIR):
 
 
 def _new_sessions(model_dir, chosen):
-    import onnxruntime
-
+    onnxruntime = importlib.import_module("onnxruntime")
     return {name: onnxruntime.InferenceSession(str(model_dir / f"{name}.onnx"), providers=list(chosen)) for name in NETWORKS}
 
 

@@ -6,11 +6,11 @@ same `soxr_hq` quality; soxr's stream gives the one-shot `soxr.resample` output 
 zero-padded to librosa's `ceil(frames * rate / native)` samples. Peak memory is the 8192 Hz mono result plus one block.
 """
 
+import importlib
 import math
 
 import numpy as np
 import soundfile as sf
-import soxr
 
 BLOCK = 1 << 18
 QUALITY = "soxr_hq"
@@ -35,7 +35,7 @@ def load_mono(path, rate):
         native, frames = handle.samplerate, handle.frames
         if native == rate:
             return np.concatenate(list(_mono_blocks(handle)) or [np.zeros(0, np.float32)])
-        stream = soxr.ResampleStream(native, rate, 1, dtype="float32", quality=QUALITY)
+        stream = importlib.import_module("soxr").ResampleStream(native, rate, 1, dtype="float32", quality=QUALITY)
         parts = [stream.resample_chunk(mono) for mono in _mono_blocks(handle)]
     parts.append(stream.resample_chunk(np.zeros(0, np.float32), last=True))
     return fix_length(np.concatenate(parts), int(math.ceil(frames * float(rate) / native))).astype(np.float32)
