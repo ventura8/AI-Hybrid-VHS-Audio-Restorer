@@ -138,8 +138,10 @@ class FakeRss:
 
 def _two_admitted(rss):
     admission = bfm.Admission(Clock(), Clock().sleep, lambda _m: None, rss_gb=rss)
-    admission.admit("a", "a", 12.0, lambda: True)
-    admission.admit("b", "b", 8.0, lambda: True)
+    # The machine's real free memory never decides: a runner with under 21 GB free waited forever here (CI, PR #28).
+    with patch.object(bfm, "free_gb", return_value=(64.0, 64.0)):
+        admission.admit("a", "a", 12.0, lambda: True)
+        admission.admit("b", "b", 8.0, lambda: True)
     return admission
 
 
