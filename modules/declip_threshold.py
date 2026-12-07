@@ -7,7 +7,7 @@ under it is kept (a tone clipped at +0.3 only, its bottom clean to -0.6, declipp
 clean bottom samples rewritten, by up to 0.30). A probe on synthetic tones clipped at 0.3, 0.5, 0.7 and 0.95
 (docs/configuration.md, "Declip Threshold") read:
 
-- `-t` at the plateau's own level: +23.1 to +23.7 dB SDR, no sample under it changed, every clipped sample kept at or
+- `-t` at the plateau's own level: +23.3 to +23.7 dB SDR, no sample under it changed, every clipped sample kept at or
   over it;
 - `-t` 0.05 % to 1 % under it: the same gain, but the reliable samples between `-t` and the plateau are rewritten too
   (up to 0.008-0.044 of full scale);

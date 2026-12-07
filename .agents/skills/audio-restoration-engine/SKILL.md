@@ -847,7 +847,7 @@ audio alignment, or FFmpeg multiplexing.
   input
   (`modules/declip_threshold.py`: flat runs, neighbours within 1e-6 of the
   peak, stepping down on both sides, a level 3 runs share), per channel,
-  1e-6 under it, else 0.95; it gained 23.1-24.2 dB at 0.3-0.95 with no
+  1e-6 under it, else 0.95; it gained 23.3-23.7 dB at 0.3-0.95 with no
   reliable sample moved. cathar applies `-t` to |x| (a clean bottom under a
   top clipped at 0.3 lost 16,040 samples), so a channel whose unclipped
   polarity peaks over the plateau keeps 0.95 or a `-t` over its peak. The
