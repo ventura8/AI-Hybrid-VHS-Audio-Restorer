@@ -836,6 +836,14 @@ sit with `two_pass_tracked_print` on the stage cache's post-neural list. It
 is screened with `reference_suppress_soft_guard` on (branch
 `fix/bounded-print` is built on `fix/soft-guard`).
 
+The cap holds the combined factor, the level scale times the SPP raise: at
+`tracked_print_max_raise_db` when bounded, at 12 dB otherwise, and never
+under one. Capped separately, a 10 dB hiss step and a 3 dB SPP raise had
+given 6 dB under a 3 dB bound, and 24 dB unbounded. Both also ramp across
+each step, with one raised-cosine 0.4 s long centred on it (`RAMP_S`), so
+the print no longer jumps up to 24 dB within one 21 ms hop. The log line
+reports the capped peak. With the tracked print off nothing changes.
+
 **Hi-Fi and linear track flips** (`two_pass_linear_hiss_cap`, false;
 `two_pass_linear_hiss_cap_hz`, 12000). A deck falls back from the Hi-Fi track
 to the linear track when it loses tracking, and a tape may hold a stretch

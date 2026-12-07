@@ -914,8 +914,9 @@ _BOOL_CONFIG_FIELDS = (
     # best matches the gap's (normalised correlation 0.6 or more, modules/gap_similarity.py; Perraudin 2018's idea in
     # its one-best form), crossfaded over 5 ms. Off (every output keeping its bytes) until the AI ear confirms it.
     ("two_pass_gap_similarity", False),
-    # The noise prints (APL's subtraction probe, the reference suppressor's quantile print and the hiss gate's reading)
-    # learned from the event-repaired audio, so clicks and crackle stay out of them. Off until the AI ear confirms it.
+    # The reference suppressor's prints (cathar's, and APL's post-neural suppressor's) learned from the event-repaired
+    # audio (`event_repair.print_source`), so clicks and crackle stay out of them; APL's subtraction probe keeps the
+    # unrepaired audio. Off until the AI ear confirms it.
     ("two_pass_repair_before_print", False),
     # The defect map's click, crackle, clip and dropout events repaired in pass 2's whole-tape render (the incumbent
     # single pass), each at its own span and sized by severity, before its noise prints are learned. A tape with no
