@@ -939,7 +939,15 @@ pass and is not comparable with a later one.
 - The control curves read `noise_bias`, `gain_floor_db` and the pause fill's
   depth per frame from the bounded table of `modules/control_curves.py`,
   keyed on pass 1's route and hiss audibility (the hiss floor over the tape's
-  loud rows, in four classes) and smoothed over 0.5 s. Its cells hold offsets
+  loud rows, in four classes) and smoothed over 0.5 s. The hiss floor is
+  median-smoothed over an odd 11-row window (10 before 2026-12-07, an even
+  width that did not centre), its NaN rows left out rather than sorted to one
+  end. A render that joins tape pieces which are not next to each other jumps
+  rows at each join, and the curve stepped there (`noise_bias` 3 to 1 within
+  one 1024-sample hop); there the per-frame curve is now ramped over 0.4 s on
+  the render's frames, like the tracked print's scale, for the suppressor and
+  the pause fill alike. A contiguous render keeps its row-grid curve byte for
+  byte (`tests/unit/test_control_curves_glide.py`). Its cells hold offsets
   from the engine's shipped values; the shipped table holds 0 everywhere, so
   the output keeps its samples until a learned table lands.
   `scripts/learn_control_table.py` proposes one from the stored two-pass

@@ -359,7 +359,7 @@ def frame_plan(reference_wav, noise, settings, timeline):
     times = np.arange(_frame_count(info.frames)) * HOP / float(info.samplerate)
     rows = timeline.rows_at(times)
     scale, scenes, raises = _tracked(reference_wav, timeline, noise, (times, rows))
-    curves = control_curves.suppressor_curves(timeline, rows, settings) if TWO_PASS_CONTROL_CURVES and timeline.count else {}
+    curves = control_curves.suppressor_curves(timeline, rows, settings, times=times) if TWO_PASS_CONTROL_CURVES and timeline.count else {}
     return FramePlan(scale, scenes, raises, curves, linear_cap(timeline, rows, (info.samplerate, len(noise))))
 
 

@@ -19,7 +19,10 @@ key on, the reference suppressor's `noise_bias` and `gain_floor_db` and the paus
 
 Each cell holds offsets from the engine's shipped values, bounded by `BOUNDS` and the result by
 `LIMITS`. The offsets are smoothed over `SMOOTH_S` on the row grid, so a setting glides between
-sections rather than steps.
+sections rather than steps. A render that joins tape pieces which are not next to each other jumps
+rows at each join, so there the per-frame offsets are ramped again on the render's own frames
+(`RAMP_S`, a raised-cosine ramp like the tracked print's): no frame steps further than the ramp
+allows. A render of one contiguous piece keeps the row-grid curve byte for byte.
 
 The table's initial values are today's shipped constants (every offset 0): a curve that is zero
 over the whole file is no curve, so the output keeps its bytes until a learned table lands
@@ -54,6 +57,8 @@ BINNINGS = ("relative", "ear")
 LOUD_PERCENTILE = 90.0
 HISS_SMOOTH_S = 1.0
 SMOOTH_S = 0.5
+# The ramp over a join between two tape pieces, on the render's frames (`reference_suppress.RAMP_S`).
+RAMP_S = 0.4
 # The values a curve may reach (the offsets a cell may hold are `control_table.BOUNDS`).
 LIMITS = {"noise_bias": (0.25, 8.0), "gain_floor_db": (-40.0, -3.0), "fill_db": (0.0, 48.0)}
 
@@ -86,7 +91,7 @@ def finite_percentile(values, percentile):
 
 def audibility(timeline):
     """Per row, the hiss floor over the tape's loud rows in dB (smoothed over HISS_SMOOTH_S)."""
-    hiss = scipy.ndimage.median_filter(timeline.hiss_db(), _rows_of(HISS_SMOOTH_S, timeline), mode="nearest")
+    hiss = nan_median(timeline.hiss_db(), _rows_of(HISS_SMOOTH_S, timeline))
     return hiss - finite_percentile(timeline.rows["level_db"], LOUD_PERCENTILE)
 
 
@@ -102,7 +107,28 @@ def ear_margin(timeline):
     above = hiss_floor.L_CRIT_DB + level[:, bands] - hiss_pause.quiet_threshold(centres[bands])
     lowest = hiss_floor.L_CRIT_DB - hiss_pause.ONSET_CAP
     margin = np.max(np.where(np.isfinite(above), above, lowest), axis=1, initial=lowest)
-    return scipy.ndimage.median_filter(margin, _rows_of(HISS_SMOOTH_S, timeline), mode="nearest")
+    return nan_median(margin, _rows_of(HISS_SMOOTH_S, timeline))
+
+
+def _odd(width):
+    """`width` made odd (one more when even), so a median window centres on its row."""
+    return width + 1 - width % 2
+
+
+def nan_median(values, width):
+    """The running median over an odd window of `width` rows or one more, the ends held, its NaN rows left out (NaN
+    where the whole window is NaN): `median_filter` would sort a NaN to one end of the window."""
+    values = np.asarray(values, dtype=np.float64)
+    width = _odd(width)
+    if not np.isnan(values).any():
+        return scipy.ndimage.median_filter(values, width, mode="nearest")
+    half = width // 2
+    padded = np.pad(values, half, mode="edge")
+    windows = np.lib.stride_tricks.sliding_window_view(padded, width)
+    out = np.full(len(values), np.nan)
+    finite = ~np.all(np.isnan(windows), axis=1)
+    out[finite] = np.nanmedian(windows[finite], axis=1)
+    return out
 
 
 def audibility_classes(timeline, binning=None):
@@ -136,21 +162,44 @@ def _raw_offsets(timeline, knob, cells):
     return np.asarray([cells.get((route, level), {}).get(knob, 0.0) for route, level in keys], dtype=np.float64)
 
 
-def curve(timeline, rows, knob, base, table=None):
-    """`knob` per frame at `rows` (pass 1 rows): `base` plus the table's offset, within LIMITS; None when the table
+def ramp(values, times):
+    """`values` per frame (at `times`, seconds) with each step turned into a raised-cosine ramp RAMP_S long centred on
+    it: a normalised Hann kernel, the ends held."""
+    step = float(times[1] - times[0]) if len(times) > 1 else RAMP_S
+    width = max(1, int(round(RAMP_S / step)))
+    kernel = np.hanning(width + 2)[1:-1]
+    return scipy.ndimage.convolve1d(np.asarray(values, dtype=np.float64), kernel / kernel.sum(), mode="nearest")
+
+
+def _joined(timeline, times):
+    """Whether the render at `times` crosses a join between two tape pieces not next to each other (the rows jump)."""
+    if times is None or len(times) < 2:
+        return False
+    pairs = zip(timeline.pieces, timeline.pieces[1:])
+    joins = np.asarray([offset for (_lo, hi, _at), (lo, _hi, offset) in pairs if lo != hi], dtype=np.float64) / float(timeline.rate)
+    return bool(np.any((joins > times[0]) & (joins <= times[-1])))
+
+
+def curve(timeline, rows, knob, base, table=None, times=None):
+    """`knob` per frame at `rows` (pass 1 rows; the frames at `times`, seconds, when given): `base` plus the table's
+    offset, within LIMITS, ramped over RAMP_S on the frames when the render joins tape pieces; None when the table
     holds no offset for it on this tape (the shipped constant, byte for byte)."""
     offsets = offset_rows(timeline, knob, table)
     if offsets is None:
         return None
-    return np.clip(base + offsets[np.asarray(rows)], *LIMITS[knob])
+    framed = offsets[np.asarray(rows)]
+    if _joined(timeline, times):
+        framed = ramp(framed, np.asarray(times, dtype=np.float64))
+    return np.clip(base + framed, *LIMITS[knob])
 
 
-def suppressor_curves(timeline, rows, settings, table=None):
-    """`{"noise_bias": per frame or None, "gain_floor_db": per frame or None}` for the reference suppressor."""
-    return {knob: curve(timeline, rows, knob, float(settings[knob]), table) for knob in ("noise_bias", "gain_floor_db")}
+def suppressor_curves(timeline, rows, settings, table=None, times=None):
+    """`{"noise_bias": per frame or None, "gain_floor_db": per frame or None}` for the reference suppressor; `times`
+    (the frames' seconds) lets a joined render's curve ramp over its joins."""
+    return {knob: curve(timeline, rows, knob, float(settings[knob]), table, times) for knob in ("noise_bias", "gain_floor_db")}
 
 
 def fill_curve(timeline, seconds, fill_db, table=None):
     """The pause fill's depth per pause-floor frame (their times in seconds); None when the table leaves it at
     `fill_db` everywhere."""
-    return curve(timeline, timeline.rows_at(seconds), "fill_db", float(fill_db), table)
+    return curve(timeline, timeline.rows_at(seconds), "fill_db", float(fill_db), table, np.asarray(seconds, dtype=np.float64))
