@@ -3405,6 +3405,30 @@ output keeps its samples and its name). They reach both engines' suppressor:
   output keeps its bytes and its name
   (`tests/unit/test_suppressor_soft_guard.py`). Not screened yet.
 
+`suppress_cepstral_soft_prior` (2026-12-07, off; `SoftPrior` in
+`modules/suppressor_gain.py`) answers why cepstral smoothing thinned the soft
+programme (set 05: 0 material, 13 strict trips, all on
+`dsp.hiss_prog_kept_soft_db`). The smoothing averages the log of the ML
+speech power, held at -27 dB of the noise. A soft bin 6-18 dB over the hiss
+dips to that hold in its hiss-led frames, and the high quefrencies (0.97 a
+16 ms frame) carry the dips forward: the log-domain mean sits under the
+arithmetic one, so the a priori SNR, and the gain, of soft cells fall.
+The pitch protection is not the cause: with it off the soft reading moved
+only 0.02 dB. Raising the hold to -10 dB brought the reading to -0.47, and a
+fine-quefrency beta of 0.5 to -0.41, but both weaken the smoothing on hiss
+too. The prior keeps the smoothing where the source holds only hiss and, in
+the soft cells (the reference and its 3 x 3 mean 6 dB over the print, 1 kHz
+and up, the mask feathered 3 x 3 like the soft guard's), takes
+max(cepstral, decision-directed) a priori SNR; the estimator's state follows
+the gain it applies. On the synthetic voice in tape hiss
+(`tests/unit/test_restoration_quality_hiss_floor.py`) ear v4's soft reading
+went -0.79 dB shipped, -0.86 cepstral, -0.64 with the prior (loud highs
+-0.13, -0.10, -0.07); the musical-noise proxy on voiced bursts in white hiss
+read 11.7 dB^2 shipped, 4.6 cepstral and 4.6 with the prior
+(`tests/unit/test_suppressor_cepstral_soft_prior.py`). It enters the settings
+and the output's name only with cepstral smoothing on, so every other output
+keeps its bytes. Not screened yet.
+
 On voiced bursts in white hiss (`tests/unit/test_suppressor_gain.py`) the
 musical-noise proxy of the noise-only frames (the variance of their isolated
 peaks, each bin against its own median) read 11.7 dB^2 with the shipped

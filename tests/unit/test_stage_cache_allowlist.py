@@ -69,6 +69,7 @@ READ_SITES = {
     "suppress_omlsa_gain": ("SUPPRESS_OMLSA_GAIN", {"suppressor_gain.py:*"}),
     "suppress_masking_floor": ("SUPPRESS_MASKING_FLOOR", {"suppressor_gain.py:*"}),
     "reference_suppress_soft_guard": ("REFERENCE_SUPPRESS_SOFT_GUARD", {"suppressor_gain.py:*"}),
+    "suppress_cepstral_soft_prior": ("SUPPRESS_CEPSTRAL_SOFT_PRIOR", {"suppressor_gain.py:*"}),
     "linear_air_gate": ("LINEAR_AIR_GATE", {"post_neural_suppress.py:*"}),
     "apl_neural_level_restore": ("APL_NEURAL_LEVEL_RESTORE", {"neural_level.py:*"}),
     # The burst ceiling after the polish.
