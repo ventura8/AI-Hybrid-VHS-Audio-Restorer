@@ -1740,7 +1740,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_gap_similarity` | PENDING (v1.5.2) |
 | `two_pass_repair_before_print` | PENDING |
 | `two_pass_whole_repair` | PENDING (v1.5.2) |
-| `two_pass_buzz_repair` | incomplete (009's render failed): off |
+| `two_pass_buzz_repair` | local 0 material (009 rerun): off, rescreen |
 | `two_pass_buzz_template` | PENDING |
 | `two_pass_hum_subtract` | PENDING |
 | `two_pass_wow_correct` | not screened (no Tata scene): off |
@@ -1852,8 +1852,16 @@ material trips. 009 failed because `defect_span_apply.patch` opens a copy
 of the ffmpeg-written WAV in libsndfile's read/write mode, which refuses a
 header holding string data; the error is not a stage failure, so the file
 failed instead of skipping the stage. The hum subtraction goes through the
-same writer. Until the writer is fixed and 009 is rerun, the buzz repair
-stays off. The control curves are
+same writer. Both causes were fixed on 2026-12-04 (3378aed4, ab48b3de):
+the working copy is written block by block with soundfile in the source's
+subtype (sample-identical, no string chunk), and a `.tmp` partial counts
+as a vanished work file only when its folder is gone, so a writer failure
+now skips the stage. `tests/unit/test_defect_span_rw.py` reproduces both on
+an ffmpeg-written WAV. 009 was rerun on the fixed code (2026-12-05, its
+G1 repaired 1 of 2 buzz spans) and scored: 18 of 18, no trip on 009, 0
+material trips. That verdict is local only and judged against v1.5.0, so
+the buzz repair stays off until the v1.5.2 campaign screens it on every
+set against v1.5.1. The control curves are
 deferred: `two_pass_control_table` ships with
 every offset 0 and `scripts/tune_control_curves.py` has not filled it, so
 turning the curves on changes no sample. `two_pass_model_switch` is the
