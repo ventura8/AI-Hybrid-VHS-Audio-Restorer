@@ -30,7 +30,6 @@ from dataclasses import asdict, dataclass, field
 
 import numpy as np
 import scipy.ndimage
-import scipy.special
 
 from modules.ear.hum import HUM_PRESENT_DB
 from modules.vhs_analysis import ROUTES
@@ -297,37 +296,56 @@ def _noise_var(x):
     return np.maximum(mad**2 / 2.0, BOCPD_MIN_VAR)
 
 
-def _log_predictive(row, state, prior):
-    """Log predictive density of `row` under each kept run length's posterior mean."""
-    _log_p, counts, sums = state
-    mu0, noise = prior
-    post_var = 1.0 / (1.0 / BOCPD_PRIOR_VAR + counts[:, None] / noise)
-    post_mean = post_var * (mu0 / BOCPD_PRIOR_VAR + sums / noise)
+def _predictive_tables(x):
+    """Per run length 0..len(x): the posterior variance, the inverse predictive variance and its log-normaliser.
+
+    A run's posterior variance depends on its length alone, so it is read from a table, never recomputed per row.
+    """
+    noise = _noise_var(x)
+    post_var = 1.0 / (1.0 / BOCPD_PRIOR_VAR + np.arange(len(x) + 1.0)[:, None] / noise)
     var = post_var + noise
-    return -0.5 * (np.log(2 * np.pi * var) + (row - post_mean) ** 2 / var).sum(axis=1)
+    return x.mean(axis=0) / BOCPD_PRIOR_VAR, 1.0 / noise, post_var, 1.0 / var, np.log(2 * np.pi * var).sum(axis=1)
 
 
-def _bocpd_step(state, row, prior, log_hazard):
-    """The run-length posterior after `row`: every run grows, or a new one starts; the likeliest `BOCPD_KEEP` stay."""
+def _log_predictive(row, counts, sums, tables):
+    """Log predictive density of `row` under each kept run length's posterior mean."""
+    prior_term, inv_noise, post_var, inv_var, log_norm = tables
+    post_mean = post_var[counts] * (prior_term + sums * inv_noise)
+    return -0.5 * (log_norm[counts] + ((row - post_mean) ** 2 * inv_var[counts]).sum(axis=1))
+
+
+def _log_sum_exp(values):
+    top = values.max()
+    return top + np.log(np.exp(values - top).sum())
+
+
+def _bocpd_step(state, row, tables, log_hazard):
+    """The run-length posterior after `row`: every run grows, or a new one starts; the likeliest `BOCPD_KEEP` stay.
+
+    The posterior is normalised before the pruning, so the kept runs' mass sums to just under one.
+    """
     log_p, counts, sums = state
-    joint = log_p + _log_predictive(row, state, prior)
-    log_p = np.concatenate([[scipy.special.logsumexp(joint) + log_hazard[0]], joint + log_hazard[1]])
-    counts = np.concatenate([[0.0], counts + 1.0])
-    sums = np.concatenate([np.zeros((1, len(row))), sums + row])
-    keep = np.argsort(log_p)[::-1][:BOCPD_KEEP]
-    log_p = log_p[keep]
-    return log_p - scipy.special.logsumexp(log_p), counts[keep], sums[keep]
+    joint = log_p + _log_predictive(row, counts, sums, tables)
+    size = len(joint) + 1
+    log_p, grown, summed = np.empty(size), np.zeros(size, dtype=np.intp), np.zeros((size, len(row)))
+    log_p[0], log_p[1:] = log_hazard[0], joint - (_log_sum_exp(joint) - log_hazard[1])
+    grown[1:], summed[1:] = counts + 1, sums + row
+    if size > BOCPD_KEEP:
+        cut = size - BOCPD_KEEP
+        keep = np.argpartition(log_p, cut)[cut:]
+        return log_p[keep], grown[keep], summed[keep]
+    return log_p, grown, summed
 
 
 def map_run_starts(x, hazard_rows=BOCPD_LAMBDA_ROWS):
     """Per row, the first row of the run the posterior holds likeliest after it (Adams & MacKay 2007)."""
     hazard = 1.0 / max(float(hazard_rows), 1.0)
     log_hazard = (np.log(hazard), np.log1p(-hazard))
-    prior = (x.mean(axis=0), _noise_var(x))
-    state = (np.zeros(1), np.zeros(1), np.zeros((1, x.shape[1])))
+    tables = _predictive_tables(x)
+    state = (np.zeros(1), np.zeros(1, dtype=np.intp), np.zeros((1, x.shape[1])))
     starts = np.zeros(len(x), dtype=int)
     for t, row in enumerate(x):
-        state = _bocpd_step(state, row, prior, log_hazard)
+        state = _bocpd_step(state, row, tables, log_hazard)
         starts[t] = t + 1 - int(state[1][int(np.argmax(state[0]))])
     return starts
 
