@@ -37,63 +37,99 @@ def channel_key(event):
     return repr(event.get("channel"))
 
 
-def merged_gaps(gaps, rate, severity):
-    """`gaps` (`(event, start, stop)`) in time order, those on one channel that overlap or touch joined, and a dropout
-    with a gap within `MERGE_S`: the joined gap keeps the event `severity` reads higher, over the union of the spans.
-    A gap on every channel (channel None) joins the gaps of any channel it reaches, and the joined gap then covers
-    every channel, so no channel's hole is repaired reading the other's as context."""
-    reach = int(round(MERGE_S * rate))
-    merged, last = [], {}
-    for item in sorted(gaps, key=lambda entry: entry[1]):
-        item = _absorbed(merged, last, item, (reach, severity))
-        last = _live(last, merged)
-        last[channel_key(item[0])] = len(merged)
-        merged.append(item)
-    return [item for item in merged if item is not None]
+def merged_gaps(gaps, rate, severity, channels=None):
+    """`gaps` (`(event, start, stop)`) joined channel by channel, in time order: on each channel the gaps that overlap
+    or touch are one, and so are a dropout and a gap within `MERGE_S` of it. A gap on every channel (channel None)
+    takes part on each channel: where it joins a channel's gap, the joined gap covers that channel only, and the other
+    channels keep its own span, so a clean channel is never refilled over another channel's hole. A joined gap keeps
+    the event `severity` reads higher, over the union of the spans, and the joining is a fixpoint (any order of the
+    input gives the same gaps). `channels` is the audio's channel count; without it the channels the gaps name."""
+    ordered = sorted(gaps, key=lambda entry: entry[1])
+    lanes = _lanes(ordered, channels)
+    seen = {}
+    for lane in lanes:
+        for members in _lane_groups(ordered, lane, int(round(MERGE_S * rate))):
+            seen.setdefault(tuple(members), []).append(lane)
+    merged = [_emitted(ordered, members, on, (len(on) == len(lanes), severity)) for members, on in seen.items()]
+    return [item for _, item in sorted(_flat(merged), key=lambda entry: entry[0])]
 
 
-def _absorbed(merged, last, item, rule):
-    """`item` joined with each latest merged gap it reaches (those left None in `merged`); `rule` is
-    `(reach, severity)`."""
-    reach, severity = rule
-    for index in sorted({index for index in _candidates(last, item[0]) if _reaches(merged[index], item, reach)}):
-        item = _joined(merged[index], item, severity)
-        merged[index] = None
-    return item
+def _lanes(ordered, channels):
+    """The channels the gaps are joined on: every channel of the audio, or those the gaps name (None alone without)."""
+    if channels:
+        return list(range(channels))
+    named = sorted({item[0]["channel"] for item in ordered if isinstance(item[0].get("channel"), int)})
+    return named or [None]
 
 
-def _live(last, merged):
-    return {key: index for key, index in last.items() if merged[index] is not None}
+def _lane_groups(ordered, lane, reach):
+    """The index lists of the joined gaps on `lane` (its own gaps and the all-channel ones), by a sweep over the
+    starts: each gap joins every open group it reaches, and a group past every later gap's reach closes."""
+    done, active = [], []
+    for index, item in enumerate(ordered):
+        if item[0].get("channel") in (lane, None):
+            done, active = _swept((done, active), index, item, reach)
+    return [sorted(group[2]) for group in done + active]
 
 
-def _candidates(last, event):
-    """The indices of the latest merged gaps `event` could join: its own channel's and the all-channel one, or every
-    channel's for an all-channel event."""
-    if event.get("channel") is None:
-        return list(last.values())
-    return [last[key] for key in (channel_key(event), repr(None)) if key in last]
+def _swept(state, index, item, reach):
+    """`state` (`(closed groups, open groups)`) after the gap `item` (at `index`) joined the open groups it reaches."""
+    done, active = state
+    event, start, stop = item
+    done = done + [group for group in active if start - group[0] > reach]
+    active = [group for group in active if start - group[0] <= reach]
+    dropout = event.get("type") == "dropout"
+    hits = [group for group in active if _reaches(group, start, (dropout, reach))]
+    return done, [group for group in active if group not in hits] + [_combined(hits, (index, stop, dropout))]
 
 
-def _reaches(first, second, reach):
-    return second[1] - first[2] <= _reach(first[0], second[0], reach)
+def _reaches(group, start, rule):
+    """Whether a gap starting at `start` joins `group` (`[stop, the latest dropout's stop, indices]` with the stop
+    first): it overlaps or touches it, or it or a member is a dropout within `reach`. `rule` is `(dropout, reach)`."""
+    dropout, reach = rule
+    return start - group[0] <= (reach if dropout else 0) or start - group[1] <= reach
 
 
-def _reach(first, second, reach):
-    """`reach` when either event is a dropout, else 0 (two clicks join only when they overlap or touch)."""
-    return reach if "dropout" in (first.get("type"), second.get("type")) else 0
+def _combined(hits, member):
+    """One group from the groups `hits` and the gap `member` (`(index, stop, dropout)`)."""
+    index, stop, dropout = member
+    group = [stop, stop if dropout else -np.inf, [index]]
+    for hit in hits:
+        group = [max(group[0], hit[0]), max(group[1], hit[1]), group[2] + hit[2]]
+    return group
 
 
-def _joined(first, second, severity):
-    event = first[0] if severity(first[0]) >= severity(second[0]) else second[0]
-    if first[0].get("channel") != second[0].get("channel"):
-        event = {**event, "channel": None}
-    return event, min(first[1], second[1]), max(first[2], second[2])
+def _emitted(ordered, members, lanes, rule):
+    """The joined gap of `members` (indices into `ordered`) on `lanes`, as `(sort key, item)` pairs: one all-channel
+    gap when only all-channel gaps joined and they did on every channel (`rule` is `(every lane, severity)`), else
+    one gap per lane."""
+    whole, severity = rule
+    items = [ordered[index] for index in members]
+    event, span = _union(items, severity)
+    if whole and all(item[0].get("channel") is None for item in items):
+        lanes = [None]
+    return [((span[0], members[0], position), (_on(event, lane), *span)) for position, lane in enumerate(lanes)]
 
 
-def plan(scaled, rate, severity):
+def _union(items, severity):
+    """The event `severity` reads highest among `items` (the first on a tie) and the union of their spans."""
+    event = max((item[0] for item in items), key=severity)
+    return event, (min(item[1] for item in items), max(item[2] for item in items))
+
+
+def _on(event, lane):
+    return event if event.get("channel") == lane else {**event, "channel": lane}
+
+
+def _flat(nested):
+    return [entry for entries in nested for entry in entries]
+
+
+def plan(scaled, rate, severity, channels=None):
     """`(items, damage)`: `scaled` (`(event, start, stop)`, non-empty spans) as `(event, start, stop, rank)`, the merged
-    gaps first in time order, then the other kinds in their order; `damage` the point damage ranked the same way."""
-    gaps = merged_gaps(_of_kinds(scaled, GAP_KINDS, True), rate, severity)
+    gaps first in time order, then the other kinds in their order; `damage` the point damage ranked the same way.
+    `channels` is the audio's channel count (`merged_gaps`)."""
+    gaps = merged_gaps(_of_kinds(scaled, GAP_KINDS, True), rate, severity, channels)
     items = [(event, start, stop, rank) for rank, (event, start, stop) in enumerate(gaps + _of_kinds(scaled, GAP_KINDS, False))]
     return items, Damage(_of_kinds(items, POINT_KINDS, True))
 

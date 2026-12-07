@@ -124,8 +124,8 @@ def in_band(exclude, span, order):
 
 
 def band_count(exclude, span, order):
-    """The unknowns `band_solve` would take: the gap's samples and the `exclude` samples within `order` of it."""
-    return span[1] - span[0] + int(np.count_nonzero(exclude[slice(max(0, span[0] - order), span[1] + order)]))
+    """The unknowns `band_solve` would take (`band_unknowns`), counted up to just past `BAND_SOLVE_MAX`."""
+    return len(band_unknowns(exclude, span, order))
 
 
 def solve(window, span, coefficients, exclude, plain):
@@ -143,30 +143,56 @@ def solve(window, span, coefficients, exclude, plain):
 
 
 def band_unknowns(exclude, span, order):
-    """The gap's samples and the `exclude` samples within `order` of it, sorted."""
-    (start, stop), low = span, max(0, span[0] - order)
-    return np.union1d(np.arange(start, stop), low + np.flatnonzero(exclude[slice(low, stop + order)]))
+    """The gap's samples and every `exclude` sample within `order` of an unknown, grown until no more join (damage
+    just past the band reads as unknown, not as programme), sorted; the growth stops past `BAND_SOLVE_MAX`."""
+    unknown = np.arange(*span)
+    while len(unknown) <= BAND_SOLVE_MAX:
+        low = max(0, int(unknown[0]) - order)
+        grown = np.union1d(unknown, low + np.flatnonzero(exclude[slice(low, int(unknown[-1]) + order + 1)]))
+        if len(grown) == len(unknown):
+            break
+        unknown = grown
+    return unknown
 
 
 def band_solve(window, span, coefficients, exclude):
-    """LSAR over `window[start:stop]` with the `exclude` samples within the order of it solved as unknowns too (and
-    left as they are), in place; False without room. Every equation touching an unknown is kept: the system reads
-    `order` samples either side of the first and last unknown, not of the gap. The normal matrix is the coefficients'
-    autocorrelation at the unknowns' distances; the known samples enter through one convolution."""
-    (start, stop), order = span, len(coefficients) - 1
+    """LSAR over `window[start:stop]` with the `exclude` samples near it solved as unknowns too (and left as they
+    are), in place; False when the system cannot be solved. Every equation touching an unknown is kept, so the system
+    reads `order` samples either side of the first and last unknown, not of the gap; near the file's edges the
+    equations that would read past them are dropped. The normal matrix is the coefficients' autocorrelation at the
+    unknowns' distances, less the dropped equations; the known samples enter through one convolution."""
+    order = len(coefficients) - 1
     unknown = band_unknowns(exclude, span, order)
-    low, high = int(unknown[0]) - order, int(unknown[-1]) + order + 1
-    if start - order < 0 or low < 0 or high > len(window):
-        return False
+    padded = np.concatenate((np.zeros(order), window, np.zeros(order)))
+    shifted = unknown + order
+    low, high = int(shifted[0]) - order, int(shifted[-1]) + order + 1
     lags = lags_of(coefficients)
-    known = window[low:high].copy()
-    known[unknown - low] = 0.0
-    rhs = -np.convolve(known, np.concatenate([lags[:0:-1], lags]), "same")[unknown - low]
-    distance = np.abs(unknown[:, None] - unknown[None, :])
+    known = padded[low:high].copy()
+    known[shifted - low] = 0.0
+    rhs = -np.convolve(known, np.concatenate([lags[:0:-1], lags]), "same")[shifted - low]
+    distance = np.abs(shifted[:, None] - shifted[None, :])
     matrix = np.where(distance <= order, lags[np.minimum(distance, order)], 0.0)
+    _drop_edge_rows((matrix, rhs), (known, low), shifted, (coefficients, len(window)))
     try:
         solved = scipy.linalg.solve(matrix, rhs, assume_a="pos")
     except (np.linalg.LinAlgError, ValueError):
         return False
-    window[start:stop] = solved[(unknown >= start) & (unknown < stop)]
+    window[slice(*span)] = solved[(unknown >= span[0]) & (unknown < span[1])]
     return True
+
+
+def _drop_edge_rows(system, padded, shifted, model):
+    """Takes out of `system` (`(matrix, rhs)`, in place) the prediction equations touching an unknown that read the
+    zero padding past the file's edges (`padded` is `(the known samples, padded, their first index)`; `model` is
+    `(coefficients, file length)`)."""
+    matrix, rhs = system
+    known, low = padded
+    coefficients, length = model
+    order = len(coefficients) - 1
+    rows = np.arange(int(shifted[0]), int(shifted[-1]) + order + 1)
+    for row in rows[(rows < 2 * order) | (rows >= length + order)]:
+        taps = row - shifted
+        vector = np.where((taps >= 0) & (taps <= order), coefficients[np.clip(taps, 0, order)], 0.0)
+        reading = known[slice(row - order - low, row + 1 - low)]
+        matrix -= np.outer(vector, vector)
+        rhs += vector * float(np.dot(coefficients[::-1], reading))
