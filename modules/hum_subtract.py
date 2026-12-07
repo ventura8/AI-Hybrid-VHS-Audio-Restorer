@@ -68,6 +68,8 @@ QUIET_SPREAD_DB = 3.0
 QUIET_MAX_FRAMES = 400
 QUIET_LINE_DB = 6.0
 QUIET_MARGIN_DB = 3.0
+QUIET_WINDOW_S = 10.0
+QUIET_WINDOW_HOP_S = 1.0
 STAGE_FAILURES = (OSError, RuntimeError, ValueError, MemoryError, np.linalg.LinAlgError)
 
 
@@ -260,7 +262,7 @@ def fit_hum(signal, sample_rate, f0, harmonics):
 
 
 def quiet_frames(signal, starts, frame):
-    """Starts of the fit frames whose level lies within `QUIET_SPREAD_DB` of the span's quiet floor (digital zeros
+    """Starts of the fit frames whose level lies within `QUIET_SPREAD_DB` of these frames' quiet floor (digital zeros
     left out, a mute carries no hum to read), the quietest `QUIET_MAX_FRAMES` of them."""
     levels = np.array([np.sqrt(np.mean(signal[slice(start, start + frame)] ** 2)) for start in starts])
     live = levels > 0
@@ -282,12 +284,35 @@ def line_levels(signal, sample_rate, hz, starts, frame):
 
 
 def quiet_caps(signal, sample_rate, f0, harmonics, starts, frame):
-    """Each harmonic's largest amplitude to subtract: its level in the quiet frames plus `QUIET_MARGIN_DB`, or 0 where
-    those frames show no line (`QUIET_LINE_DB` over the quietest of the levels a quarter and half a fundamental either
-    side: the least a programme partial beside the line can lift)."""
+    """Each frame's largest amplitude to subtract per harmonic ([frames, harmonics]), read in time: every
+    `QUIET_WINDOW_S` window (hop `QUIET_WINDOW_HOP_S`) reads its own quiet frames against its own floor
+    (`window_caps`), the windows' caps are interpolated to the frames, and a frame takes the largest of them within
+    half a window, so hum that steps or rises is held to its loud level where it is loud. A window with no live
+    frame borrows its neighbours' caps; a span with none reads no hum (zeros)."""
+    span = frame_window(sample_rate, frame, QUIET_WINDOW_S, len(starts))
+    centres = np.arange(0, max(1, len(starts) - span + 1), frame_window(sample_rate, frame, QUIET_WINDOW_HOP_S, span))
+    caps = np.array([window_caps(signal, sample_rate, f0, harmonics, starts[slice(c, c + span)], frame) for c in centres])
+    read = ~np.isnan(caps[:, 0])
+    if not read.any():
+        return np.zeros((len(starts), len(harmonics)))
+    middle = centres[read] + (span - 1) / 2.0
+    frames = np.arange(len(starts))
+    smooth = np.stack([np.interp(frames, middle, caps[read, k]) for k in range(len(harmonics))], axis=1)
+    return scipy.ndimage.maximum_filter1d(smooth, size=span // 2 * 2 + 1, axis=0, mode="nearest")
+
+
+def frame_window(sample_rate, frame, seconds, most):
+    """`seconds` in fit frames (hop half a frame), at least 1 and at most `most`."""
+    return int(min(most, max(1, round(seconds * sample_rate / max(1, frame // 2)))))
+
+
+def window_caps(signal, sample_rate, f0, harmonics, starts, frame):
+    """One window's cap per harmonic: its level in the window's quiet frames plus `QUIET_MARGIN_DB`, or 0 where those
+    frames show no line (`QUIET_LINE_DB` over the quietest of the levels a quarter and half a fundamental either
+    side: the least a programme partial beside the line can lift); NaN when the window has no live frame."""
     quiet = quiet_frames(signal, starts, frame)
     if not len(quiet):
-        return np.zeros(len(harmonics))
+        return np.full(len(harmonics), np.nan)
     offsets = np.array([0.0, -0.5, -0.25, 0.25, 0.5]) * f0
     levels = line_levels(signal, sample_rate, (harmonics[None, :] * f0 + offsets[:, None]).ravel(), quiet, frame)
     levels = levels.reshape(len(offsets), len(harmonics))
@@ -297,9 +322,10 @@ def quiet_caps(signal, sample_rate, f0, harmonics, starts, frame):
 
 
 def capped(coefficients, caps):
-    """The coefficients with each harmonic's magnitude held to its cap, the phase kept."""
+    """The coefficients with each harmonic's magnitude held to its cap (one per harmonic, or one per frame and
+    harmonic), the phase kept."""
     magnitude = np.abs(coefficients)
-    return coefficients * np.minimum(1.0, caps[None, :] / np.maximum(magnitude, 1e-30))
+    return coefficients * np.minimum(1.0, np.atleast_2d(caps) / np.maximum(magnitude, 1e-30))
 
 
 def _nominal(span, strategy):
