@@ -3675,6 +3675,10 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
     `restore_audio_hybrid`, `tune_restoration`, `validate_restoration` or
     `autotune` (`JOB_KEYS`), so a gate pytest with
     `--cov=restore_audio_hybrid` stalls a running campaign.
+  - The v1.5.2 campaign launchers take each screen's flags from the
+    `switches()` table in `D:i_restore_work152\collect.py`, not from
+    `flags_*.txt`; a screen missing from that table raises a KeyError at
+    launch. Add the screen there first.
 
 - Each Tata screen writes 7-20 GB. Keep more than 20 GB free on the work
   drive: below that the stage cache stops storing and renders fail with
