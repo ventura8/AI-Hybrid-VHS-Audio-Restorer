@@ -807,6 +807,42 @@ sit with `two_pass_tracked_print` on the stage cache's post-neural list. It
 is screened with `reference_suppress_soft_guard` on (branch
 `fix/bounded-print` is built on `fix/soft-guard`).
 
+**Hi-Fi and linear track flips** (`two_pass_linear_hiss_cap`, false;
+`two_pass_linear_hiss_cap_hz`, 12000). A deck falls back from the Hi-Fi track
+to the linear track when it loses tracking, and a tape may hold a stretch
+recorded on a mono deck. The linear track stops near 10 kHz and its hiss
+stands 20-40 dB over the Hi-Fi track's. Pass 1 reads a flip from its hiss
+floor rows (`modules/track_flip.py`, `vhs_analysis.linear_rows`): the 2 s
+medians either side of a row show the 12-16 kHz floor falling at least 12 dB
+against the 3-8 kHz floor while that floor rises at least 8 dB, or the
+reverse for a flip back. A programme change moves both bands together and a
+dropout lowers both, so neither reads as a flip. The span between a flip to
+the linear track and the flip back (or the tape's end) is linear-only when
+its own 12-16 kHz floor sits 12 dB or more under its 3-8 kHz floor. A tape
+with no flip is never marked: a band-limited Hi-Fi master and a whole
+linear-track capture read alike.
+
+With the key on, the reference suppressor's tracked print holds its factor
+at or under one at and above `two_pass_linear_hiss_cap_hz` on linear-only
+frames. Nothing of the tape reaches there, so the linear track's louder hiss
+must not raise the print over the capture's own floor and dull it. The cap
+acts where the suppressor has a timeline (`two_pass_tracked_print` or
+`two_pass_control_curves` on); the output's name carries the cap's
+frequency. The defect map also lists each span as a `linear` event (severity
+the bandwidth loss in dB), which event repair does not repair. Off, every
+output, its name, the defect map and its digest keep their bytes
+(`tests/unit/test_track_flip.py`). On 400 synthetic floor-row tapes with
+programme steps, tilts and dropouts, 384 of 400 flips were found within 1 s
+(the misses: flips onto a Hi-Fi scene whose floor already stood near the
+linear hiss) and none on 200 tapes without a flip. Not screened yet.
+
+A Dolby B flag (a linear track recorded with Dolby B and played without it)
+was considered and left out. An undecoded track lifts the highs of quiet
+passages, so its high-band share rises as the level falls. But speech does
+the same (its fricatives are soft and bright), and no tape the project holds
+is known to carry Dolby B. No signature separates the two without a decoded
+reference, so a warning would fire on clean speech.
+
 **A noise print that follows the tape** (`two_pass_tracked_print`, false) and
 **the suppressor's settings over time** (`two_pass_control_curves`, false) act
 inside the reference suppressor (`modules/reference_suppress.py`) of every

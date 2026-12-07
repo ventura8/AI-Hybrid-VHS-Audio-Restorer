@@ -520,6 +520,8 @@ _NUMERIC_CONFIG_FIELDS = (
     # The bounded tracked print's cap and the SPP raise's top frequency (`tracked_print_bounded`).
     ("tracked_print_max_raise_db", float, 3.0, 0.0, 12.0),
     ("tracked_print_spp_max_hz", float, 8000.0, 0.0, 24000.0),
+    # The lowest frequency `two_pass_linear_hiss_cap` holds the tracked print's raise at on linear-only spans.
+    ("two_pass_linear_hiss_cap_hz", float, 12000.0, 4000.0, 24000.0),
     # DeepFilterNet3's attenuation limit (modules/dfn_denoise.py), read only when neural_model_switch names it:
     # the noisy spectrum mixed back at 10^(-limit/20), so no frame ends more than the limit under its input and
     # the model never outputs silence. Bounded away from 0 (no limit) and 100 (libDF's "off"); 24 until the ear picks.
@@ -962,6 +964,11 @@ _BOOL_CONFIG_FIELDS = (
     # `tracked_print_max_raise_db` and the SPP raise held to bins under `tracked_print_spp_max_hz`, where the
     # unbounded 12 dB raise overestimated SOTI's top-band noise (-6 to -9 dB at 9-12 kHz). Off: the 12 dB raise.
     ("tracked_print_bounded", False),
+    # Hi-Fi to linear track flips (modules/track_flip.py): on the spans pass 1 reads as the linear track alone, the
+    # tracked print's factor at and above `two_pass_linear_hiss_cap_hz` is held at or under one (nothing of the tape
+    # reaches there, so the linear track's louder hiss must not raise the print there), and the defect map lists the
+    # spans as `linear` events. Off: every output, its name and the map keep their bytes.
+    ("two_pass_linear_hiss_cap", False),
     # The suppressor's noise bias and gain floor and the pause fill's depth per frame from the bounded table of
     # modules/control_curves.py (shipped offsets 0: the constants). Off until the AI ear confirms a learned table.
     ("two_pass_control_curves", False),
@@ -1776,6 +1783,8 @@ TWO_PASS_CONTROL_CURVES = bool(CONFIG.get("two_pass_control_curves", False))
 TRACKED_PRINT_BOUNDED = bool(CONFIG.get("tracked_print_bounded", False))
 TRACKED_PRINT_MAX_RAISE_DB = float(CONFIG.get("tracked_print_max_raise_db", 3.0))
 TRACKED_PRINT_SPP_MAX_HZ = float(CONFIG.get("tracked_print_spp_max_hz", 8000.0))
+TWO_PASS_LINEAR_HISS_CAP = bool(CONFIG.get("two_pass_linear_hiss_cap", False))
+TWO_PASS_LINEAR_HISS_CAP_HZ = float(CONFIG.get("two_pass_linear_hiss_cap_hz", 12000.0))
 TWO_PASS_DEFECT_MAP = bool(CONFIG.get("two_pass_defect_map", False))
 DEFECT_PUMP_FULLBAND = bool(CONFIG.get("defect_pump_fullband", False))
 TWO_PASS_CATHAR_REPAIR_FOR_APL = bool(CONFIG.get("two_pass_cathar_repair_for_apl", False))

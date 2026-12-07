@@ -44,7 +44,7 @@ import scipy.signal
 import soundfile as sf
 
 from . import config as cfg
-from . import defect_impulses, defect_levels, gap_similarity, impulse_repair, wav_blocks
+from . import defect_impulses, defect_levels, gap_similarity, impulse_repair, track_flip, wav_blocks
 from .azimuth_shift import shift_map
 from .hygiene import atomic_target
 from .utils import log_msg
@@ -146,7 +146,12 @@ def has_spans(defect_map):
     """Whether `defect_map` (a dict or a path) is well formed and lists an event with a non-empty sample range, a click
     `two_pass_repair_audible_only` leaves alone not counted."""
     defect_map = load_map(defect_map)
-    return defect_map is not None and any(spanned(event) and not skipped_inaudible(event) for event in defect_map["events"])
+    return defect_map is not None and any(_listed_defect(event) for event in defect_map["events"])
+
+
+def _listed_defect(event):
+    """Whether `event` has a span, is not a click left alone, and is a defect (a `linear` track span is not)."""
+    return spanned(event) and not skipped_inaudible(event) and event.get("type") not in track_flip.EVENT_TYPES
 
 
 def repair_events(defect_map):

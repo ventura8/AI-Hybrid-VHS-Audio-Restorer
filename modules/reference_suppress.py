@@ -43,13 +43,15 @@ import numpy as np
 import scipy.ndimage
 import soundfile as sf
 
-from . import analysis_timeline, control_curves, spectral_suppress, spp_noise_tracker, suppressor_gain
+from . import analysis_timeline, control_curves, spectral_suppress, spp_noise_tracker, suppressor_gain, track_flip
 from .blend_weights import FRAME, HOP, _frame_count
 from .config import (
     TRACKED_PRINT_BOUNDED,
     TRACKED_PRINT_MAX_RAISE_DB,
     TRACKED_PRINT_SPP_MAX_HZ,
     TWO_PASS_CONTROL_CURVES,
+    TWO_PASS_LINEAR_HISS_CAP,
+    TWO_PASS_LINEAR_HISS_CAP_HZ,
     TWO_PASS_TRACKED_PRINT,
 )
 from .stage_names import stage_output
@@ -106,14 +108,18 @@ def target_for(restored_wav, audio_dir, settings):
 
 class FramePlan:
     """Per suppressor frame: the print's level `scale`, the scene whose per-bin raise (`raises`) applies, and the
-    settings' curves (`{knob: per frame or None}`)."""
+    settings' curves (`{knob: per frame or None}`). `cap` (`two_pass_linear_hiss_cap`), when given, is `(frames,
+    bins)`: on the linear-only frames the factor of the bins marked is held at or under one."""
 
-    def __init__(self, scale, scenes, raises, curves):
-        self.scale, self.scenes, self.raises, self.curves = scale, scenes, raises, curves
+    def __init__(self, scale, scenes, raises, curves, cap=None):
+        self.scale, self.scenes, self.raises, self.curves, self.cap = scale, scenes, raises, curves, cap
 
     def noise_factor(self, frame):
-        """The print's factor per bin at `frame`: never under one."""
-        return self.scale[frame] * self.raises[self.scenes[frame]]
+        """The print's factor per bin at `frame`: never under one, except where the linear cap holds it to one."""
+        factor = self.scale[frame] * self.raises[self.scenes[frame]]
+        if self.cap is None or not self.cap[0][frame]:
+            return factor
+        return np.where(self.cap[1], np.minimum(factor, 1.0), factor)
 
     def setting(self, knob, frame, default):
         """`knob` at `frame`: its curve's value, or `default` without one."""
@@ -245,7 +251,20 @@ def frame_plan(reference_wav, noise, settings, timeline):
     rows = timeline.rows_at(times)
     scale, scenes, raises = _tracked(reference_wav, timeline, noise, (times, rows))
     curves = control_curves.suppressor_curves(timeline, rows, settings) if TWO_PASS_CONTROL_CURVES and timeline.count else {}
-    return FramePlan(scale, scenes, raises, curves)
+    return FramePlan(scale, scenes, raises, curves, linear_cap(timeline, rows, (info.samplerate, len(noise))))
+
+
+def linear_cap(timeline, rows, bins):
+    """`(frames, bins)` of `two_pass_linear_hiss_cap`: per frame whether its pass 1 row lies in a linear-only span
+    (`track_flip`), and per bin of the print (`bins` is `(rate, count)`) whether it lies at or above
+    `two_pass_linear_hiss_cap_hz`; None with the key off or no linear row under the render."""
+    if not TWO_PASS_LINEAR_HISS_CAP or not timeline.count:
+        return None
+    linear = track_flip.linear_rows(timeline.rows["floor_db"], timeline.centres, timeline.rate / float(timeline.hop))[rows]
+    if not linear.any():
+        return None
+    rate, count = bins
+    return linear, np.fft.rfftfreq(2 * (count - 1), 1.0 / rate) >= TWO_PASS_LINEAR_HISS_CAP_HZ
 
 
 def _builder(reference_wav, timeline):
@@ -276,7 +295,14 @@ def _plan_tags(timeline):
         return {}
     curves = control_curves.digest() if TWO_PASS_CONTROL_CURVES else "off"
     tags = {"two_pass_tracked_print": int(TWO_PASS_TRACKED_PRINT), "two_pass_control_curves": curves}
-    return {**tags, **_bounded_tags()}
+    return {**tags, **_bounded_tags(), **_linear_tags()}
+
+
+def _linear_tags():
+    """The linear cap's settings, for the name, while it is on; none with it off (the old name)."""
+    if not TWO_PASS_LINEAR_HISS_CAP:
+        return {}
+    return {"two_pass_linear_hiss_cap_hz": TWO_PASS_LINEAR_HISS_CAP_HZ}
 
 
 def _bounded_tags():

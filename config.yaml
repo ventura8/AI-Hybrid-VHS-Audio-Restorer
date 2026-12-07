@@ -1633,6 +1633,21 @@ two_pass_tracked_print: false
 tracked_print_bounded: false
 tracked_print_max_raise_db: 3.0
 tracked_print_spp_max_hz: 8000.0
+# Hi-Fi to linear track flips (modules/track_flip.py, off): pass 1 reads a
+# flip as a sudden joint step of its hiss floor rows, the 12-16 kHz floor
+# falling 12 dB or more against the 3-8 kHz floor while that floor rises
+# 8 dB or more, and marks the span between a flip to the linear track and the
+# flip back as linear-only (its own 12-16 kHz floor 12 dB or more under its
+# 3-8 kHz floor). On those spans the tracked print's factor at and above
+# two_pass_linear_hiss_cap_hz is held at or under one: nothing of the tape
+# reaches there, so the linear track's louder hiss must not raise the print
+# there. It acts where the tracked print or the control curves give the
+# suppressor a timeline, and the defect map then lists the spans as "linear"
+# events. Off: every output, its name and the map keep their bytes. On 400
+# synthetic tapes: 384 of 400 flips found within 1 s, none on 200 tapes
+# without one. A tape with no flip is never marked.
+two_pass_linear_hiss_cap: false
+two_pass_linear_hiss_cap_hz: 12000.0
 # The suppressor's settings over time (modules/control_curves.py): noise bias,
 # gain floor and pause-fill depth per frame from a bounded table keyed on pass
 # 1's class and hiss audibility. The shipped table holds today's constants
