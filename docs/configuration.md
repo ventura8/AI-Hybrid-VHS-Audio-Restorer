@@ -1537,6 +1537,26 @@ Each block fits its own hum series and finds its own glitch train.
   A note that fills a whole span with no pause in it still reads as hum, and
   so does a note held through the pauses themselves: the quiet frames then
   carry the note, and the cap lets it be subtracted.
+  Hum on part of a span only (2026-12-07): the 10th-percentile floor sat in
+  the hum-free part once 10% or more of the span carried no hum, every cap
+  read zero and the hum was left in whole. On 30 s at 44.1 kHz (hum at 50,
+  100 and 150 Hz under noise) hum starting at 15 s, stopping at 15 s or
+  present from 9 s on came down 0.0 dB. The plan now reads the spectrum
+  again at the 75th percentile when the 20th shows no series
+  (`PARTIAL_PERCENTILE`), and when the span's quiet frames show no line the
+  caps are read block by block (`local_caps`): each 3 s block's 3 quietest
+  frames, in one transform for every block, kept where the fundamental and
+  a second harmonic stand, and each frame takes the larger of its block's
+  and its neighbours' caps, so the block the hum starts or stops in is
+  subtracted too. Only the run of such blocks reaching the span's start or
+  end keeps its caps (`edge_runs`): a phrase or a note on the mains lines
+  between pauses stands in the middle and is left alone, and a block more
+  than 30 dB under the loudest (the noise lining up by chance) stands in no
+  run. The three cases now come down 54-56 dB, the part 3 s or more from
+  the hum's edge moving under -40 dB of the noise; the caps cost 0.09 of
+  one fit pass. Spans whose quiet frames carry the hum take the path above,
+  unchanged. A held series on the mains lines (a bass note with its
+  partials) that reaches an end of a span with no hum still reads as hum.
   Overlapping hum spans that share a channel are joined before the fit
   (`hum_subtract.merged`, 2026-12-03): spans are patched in turn, and a span
   fitted after an overlapping one used to read audio that span had already
