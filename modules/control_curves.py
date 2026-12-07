@@ -13,7 +13,8 @@ key on, the reference suppressor's `noise_bias` and `gain_floor_db` and the paus
   "relative", the default). With "ear" the row is classed by its hiss floor's excess over the
   threshold in quiet with the loud rows at the ear's critical level (`hiss_floor.L_CRIT_DB`,
   86.8 dB SPL for the calibrated listener), each band weighted by w(f) and smoothed like the
-  pause reading (`hiss_pause.hiss_margin`), at `EAR_EDGES_DB`: at -60 relative a floor still plays
+  pause reading (`hiss_pause.hiss_margin`), at `EAR_EDGES_DB` (0, then the Tata speech rows' tertiles):
+  at -60 relative a floor still plays
   20-30 dB over the threshold at 3-8 kHz, which the ear's pause reading calls clearly audible.
 
 Each cell holds offsets from the engine's shipped values, bounded by `BOUNDS` and the result by
@@ -41,9 +42,12 @@ from .vhs_analysis import ROUTES
 
 KNOBS = ("noise_bias", "gain_floor_db", "fill_db")
 AUDIBILITY_EDGES_DB = (-60.0, -45.0, -30.0)
-# The ear binning's edges on the excess over the threshold in quiet (dB): inaudible under 0, faint 0-6, audible
-# 6-15, loud over 15 (the edges the table learner used).
-EAR_EDGES_DB = (0.0, 6.0, 15.0)
+# The ear binning's edges on the excess over the threshold in quiet (dB): inaudible under 0 (under the threshold at
+# the listener's level), faint 0-35, audible 35-42, loud over 42. On Tata 000-017 at 86.8 dB SPL (201,583 rows,
+# 2026-12-07) the speech rows' excess reads 24.6 / 34.8 / 41.3 / 49.8 dB at its 5th / 33rd / 67th / 95th
+# percentiles, so 35 and 42 are its tertiles: speech 34 / 36 / 30 % faint / audible / loud, mixed 33 / 35 / 32 %,
+# music 45 / 23 / 32 %, silence 27 % inaudible and 73 % faint. The learner's 0/6/15 put 99.5 % of the rows in loud.
+EAR_EDGES_DB = (0.0, 35.0, 42.0)
 BINNINGS = ("relative", "ear")
 AUDIBILITY_CLASSES = ("inaudible", "faint", "audible", "loud")
 LOUD_PERCENTILE = 90.0

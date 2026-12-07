@@ -871,8 +871,13 @@ both keys off, or the all-zero table, a one-scene tape keeps its bytes.
   `ear` classes each row by its hiss floor's excess over Terhardt's threshold
   less 3 dB with the loud rows at the ear's critical level
   (`hiss_floor.L_CRIT_DB`), each band weighted by w(f) and smoothed as the
-  pause reading does (`hiss_pause.hiss_margin`), at 0, 6 and 15 dB
-  (inaudible, faint, audible, loud). The `ear` binning enters the
+  pause reading does (`hiss_pause.hiss_margin`), at 0, 35 and 42 dB
+  (inaudible, faint, audible, loud). 0 is the threshold at the listener's
+  level; 35 and 42 are the tertiles of the speech rows' excess on Tata
+  000-017 (34.8 and 41.3 dB, 201,583 rows, 2026-12-07), where the earlier
+  0/6/15 put 99.5% of the rows in `loud`. They split speech 34/36/30%
+  (faint, audible, loud), mixed 33/35/32%, music 45/23/32%, and the silence
+  rows 27% inaudible and 73% faint. The `ear` binning enters the
   suppressor's output name; at the all-zero table either binning is a no-op.
   `scripts/control_cell_census.py` runs pass 1 alone (CPU, low priority) on
   a tape list and counts the frames of each route and audibility cell under

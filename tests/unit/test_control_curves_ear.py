@@ -33,16 +33,16 @@ def test_the_ear_classes_rise_with_the_floor(monkeypatch):
 
 
 def test_the_ear_calls_audible_what_the_relative_binning_calls_inaudible(monkeypatch):
-    """A floor 61 dB under the loud rows is "inaudible" relative, yet plays well over the threshold at 86.8 dB SPL."""
+    """A floor 61 dB under the loud rows is "inaudible" relative, yet plays over the threshold at 86.8 dB SPL."""
     monkeypatch.setattr(hiss_floor, "L_CRIT_DB", 86.8)
     timeline = _floors([-81.0])
     assert control_curves.audibility_classes(timeline, "relative")[0] == "inaudible"
-    assert control_curves.audibility_classes(timeline, "ear")[0] in ("audible", "loud")
+    assert control_curves.audibility_classes(timeline, "ear")[0] != "inaudible"
 
 
 def test_edges_follow_the_margin(monkeypatch):
     timeline = _floors([-60.0] * 4)
-    monkeypatch.setattr(control_curves, "ear_margin", lambda _t: np.repeat([-1.0, 3.0, 10.0, 20.0], 100))
+    monkeypatch.setattr(control_curves, "ear_margin", lambda _t: np.repeat([-1.0, 20.0, 38.0, 45.0], 100))
     assert list(control_curves.audibility_classes(timeline, "ear")[::100]) == list(control_curves.AUDIBILITY_CLASSES)
 
 
@@ -69,3 +69,8 @@ def test_the_ear_binning_enters_the_digest_and_the_relative_one_keeps_it(monkeyp
     monkeypatch.setattr(control_curves, "BINNING", "relative")
     assert control_curves.digest(table) == relative
     assert control_curves.digest(table, "ear") != relative
+
+
+def test_the_ear_edges_hold_the_threshold_and_the_measured_speech_tertiles():
+    """0 dB is the threshold at the listener's level; 35 and 42 dB the Tata speech rows' tertiles (34.8, 41.3)."""
+    assert control_curves.EAR_EDGES_DB == (0.0, 35.0, 42.0)
