@@ -1383,6 +1383,21 @@ Each block fits its own hum series and finds its own glitch train.
   (2 samples at 48 kHz) of it. That case now reads recall 1.00 and 0 false
   repairs; every other probe, round 2's recall and the false-train cases
   read as in round 3.
+  Round 5 (2026-12-07, `tests/unit/test_headswitch_buzz_round5.py`): the
+  median cancelled linear drift only, so 0.3 % flutter at 4 Hz moved 1,739
+  of 3,000 exact glitches off, and an edge or a gap's field, its neighbours
+  on one side, was biased (7 of 3,000 off at 0.3 % wow). The phase is now a
+  quadratic in the field index through the three neighbours most others
+  lie within 2 samples of, refitted on those: over 3 fields either side
+  where it holds the field, its two neighbours and 80 % of the window,
+  else over 6. Exact glitches under 0.1-0.3 % flutter at 1-8 Hz (44.1 and
+  48 kHz, PAL and NTSC), at the edges and after a gap all stay. Through
+  detection on 144 flutter cases it is never worse than no tracking (round
+  4: worse on 16; glitch 0.15 at 0.3 % and 2 Hz: 506 found with it, 670
+  without, now 930). Round 4's case still reads recall 1.00 and 0 false
+  repairs, and every round 3 probe is unchanged. `WOW_TRACK_RADIUS_S = 0`
+  now turns it off (a floor of 1 sample had kept it on). It costs about
+  0.5 s per 3,000 fields, on the wow fallback only.
   Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.
