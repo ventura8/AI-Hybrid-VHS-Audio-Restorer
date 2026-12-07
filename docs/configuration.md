@@ -1107,6 +1107,31 @@ each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
   needs other methods. So declip stays confined to the detected runs, cathar's
   SPADE included.
 
+The event repair reads its neighbours' damage (`modules/event_plan.py`,
+`modules/gap_solve.py`, 2026-12-07):
+
+- a dropout's span is refined to the sample: each end of its run of 1 ms
+  frames is extended outward, at most a frame, through the samples still
+  under the hole's level or held at its edge value. The frame grid had left
+  up to a frame of near-zero samples at either end, read as context (on music
+  a 20 ms hole repaired to 9.7 dB SNR with the detected span, 32.9 dB with
+  the exact one; now both read 32.9). The wider span also reaches cathar's
+  inpaint spans and the print source; the buzz, hum and notch maps read no
+  dropout;
+- gap events on one channel that overlap or touch are one gap, and so is a
+  dropout with a gap within 2 ms of it (two 400-sample holes side by side
+  read 1.0 dB against 5.0 as one event). Two clicks with programme between
+  them stay apart;
+- the gaps are repaired first, in time order, then clip and crackle events,
+  so a crackle span's declick fits on repaired dropouts (a dropout inside a
+  crackle span read 2.6 dB, alone 5.8; now 34.0, with the exact edges);
+- a gap's fits leave out every gap and clip run not yet repaired on its
+  channel, and its solve takes them as unknowns, never as known samples (up
+  to 4096 unknowns; past that they are read as before);
+- the point damage is indexed once per map and searched by bisection: 8,000
+  random 3-sample clicks in a minute of stereo took 24.5 s and 16,000 took
+  65.4 s, now 7.8 and 15.2 s.
+
 **Similarity copy over long gaps** (`two_pass_gap_similarity`, off until the
 ear confirms it; read only with `two_pass_defect_repair` on). Past 80 ms an
 AR model fades toward its own decaying response, so a click or dropout that
@@ -1120,7 +1145,19 @@ energy (at most 4x) and crossfaded with the AR fill over 5 ms at either end;
 only the gap's samples change. On a synthetic melody (four 125 ms notes
 repeating every 0.5 s, a floor 40 dB down) a 150 ms dropout across a note
 change read -0.02 dB against the gap's own energy with the AR fill and
--19.8 dB with the copy (`tests/unit/test_gap_similarity.py`). Not yet heard
+-19.8 dB with the copy (`tests/unit/test_gap_similarity.py`). The copy
+never takes a stretch holding another event's click, dropout or clip run on
+the channels it reads; a crackle span no longer bars it (a 150 ms gap inside
+a 40 s crackle span on the other channel read -0.1 dB SNR, now 22.5 as
+without the span).
+
+On speech the copy fits poorly: on a synthetic voice (gliding pitch, three
+formants) 144 gaps of 100-300 ms took best scores of 0.67-0.85 (p5-p95) and
+copies of -3.7 to 0 dB SNR, all over 0.6, while a synthetic four-note melody
+scored 1.0 and copied at 32 dB (median). A threshold of 0.9 parts the two
+there, but the melody repeats exactly and real music does not, so the
+threshold stays at 0.6 until a corpus of real music and speech gaps (or a
+material gate copying on music only) settles it. Not yet heard
 on tape: the ear's screen (`--feature two_pass_gap_similarity`, with
 `two_pass_defect_repair` on) decides it.
 

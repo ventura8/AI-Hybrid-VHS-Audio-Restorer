@@ -44,7 +44,7 @@ import scipy.signal
 import soundfile as sf
 
 from . import config as cfg
-from . import defect_impulses, defect_levels, gap_similarity, impulse_repair, track_flip, wav_blocks
+from . import defect_impulses, defect_levels, event_plan, gap_similarity, gap_solve, impulse_repair, track_flip, wav_blocks
 from .azimuth_shift import shift_map
 from .hygiene import atomic_target
 from .utils import log_msg
@@ -105,6 +105,9 @@ SEVERITY_SCALES = {
     "dropout": (defect_levels.DROPOUT_DEPTH_DB, 60.0, False),
 }
 JANSSEN_ITERATIONS = 3
+# The kernels live in `gap_solve`; their names stay here for the callers that read them from this module.
+burg, burg_segments, burg_masked = gap_solve.burg, gap_solve.burg_segments, gap_solve.burg_masked
+toeplitz_lsar, band_solve = gap_solve.toeplitz_lsar, gap_solve.band_solve
 # The declick threshold inside a crackle span, in robust residual scales: the global stage's at
 # severity 0, this at severity 1.
 CRACKLE_THRESHOLD_MIN = 4.0
@@ -301,7 +304,7 @@ def lsar(window, start, stop, coefficients):
     order = len(coefficients) - 1
     if start < order or stop + order > len(window):
         return False
-    lags = _lags(coefficients)
+    lags = gap_solve.lags_of(coefficients)
     known = window[slice(start - order, stop + order)].copy()
     known[slice(order, order + stop - start)] = 0.0
     rhs = -np.convolve(known, np.concatenate([lags[:0:-1], lags]), "valid")
@@ -310,14 +313,6 @@ def lsar(window, start, stop, coefficients):
     except (np.linalg.LinAlgError, ValueError):
         return False
     return True
-
-
-def _lags(coefficients):
-    """The autocorrelation of the coefficient vector, lag 0 to the order, lag 0 nudged up so the solve stays definite."""
-    order = len(coefficients) - 1
-    lags = np.array([np.dot(coefficients[slice(0, order + 1 - lag)], coefficients[lag:]) for lag in range(order + 1)])
-    lags[0] *= 1.0 + 1e-9
-    return lags
 
 
 def _banded(lags, count):
@@ -340,59 +335,16 @@ def interpolate(window, start, stop, order, exclude=None):
     gap = keep.copy()
     gap[start:stop] = False
     coefficients = _coefficients(window[gap], order)
-    if coefficients is None or not lsar(window, start, stop, coefficients):
+    if coefficients is None or not gap_solve.solve(window, (start, stop), coefficients, exclude, lsar):
         return False
     for _ in range(JANSSEN_ITERATIONS - 1):
-        lsar(window, start, stop, impulse_repair._ar_coefficients(window[keep], order))
+        gap_solve.solve(window, (start, stop), impulse_repair._ar_coefficients(window[keep], order), exclude, lsar)
     return True
 
 
-def burg(samples, order):
-    """Prediction coefficients [1, a1..ap] by Burg's method (the forward and backward errors' harmonic mean)."""
-    forward, backward = samples[1:].astype(np.float64), samples[:-1].astype(np.float64)
-    coefficients = np.ones(1)
-    for _ in range(order):
-        energy = float(forward @ forward + backward @ backward)
-        reflection = -2.0 * float(forward @ backward) / energy if energy > 0.0 else 0.0
-        extended = np.concatenate([coefficients, [0.0]])
-        coefficients = extended + reflection * extended[::-1]
-        forward, backward = (forward + reflection * backward)[1:], (backward + reflection * forward)[:-1]
-    return coefficients
-
-
-def burg_segments(segments, order):
-    """`burg` over several separate runs of reliable samples (the context either side of a gap): each run's forward
-    and backward errors stay inside it and the reflection reads their energies summed, so no fit crosses the gap
-    and the gap's samples (zeroed or not) never enter it. A run too short for a step adds nothing to it."""
-    errors = [(run[1:].astype(np.float64), run[:-1].astype(np.float64)) for run in segments]
-    coefficients = np.ones(1)
-    for _ in range(order):
-        reflection = _reflection(errors)
-        extended = np.concatenate([coefficients, [0.0]])
-        coefficients = extended + reflection * extended[::-1]
-        errors = [((f + reflection * b)[1:], (b + reflection * f)[:-1]) for f, b in errors]
-    return coefficients
-
-
-def _reflection(errors):
-    """Burg's reflection coefficient over the runs' `(forward, backward)` errors, their energies summed."""
-    energy = sum(float(forward @ forward + backward @ backward) for forward, backward in errors)
-    cross = sum(float(forward @ backward) for forward, backward in errors)
-    return -2.0 * cross / energy if energy > 0.0 else 0.0
-
-
-def toeplitz_lsar(window, start, stop, coefficients):
-    """`lsar` solved as the dense symmetric Toeplitz system it is, by Levinson: for an order near or past the gap's
-    length, where the band is the whole matrix. Needs `order` known samples either side."""
-    order = len(coefficients) - 1
-    lags = np.correlate(coefficients, coefficients, "full")[order:]
-    lags[0] *= 1.0 + 1e-9
-    known = window[slice(start - order, stop + order)].copy()
-    known[slice(order, order + stop - start)] = 0.0
-    rhs = -np.convolve(known, np.concatenate([lags[:0:-1], lags]), "valid")
-    column = np.zeros(stop - start)
-    column[: min(stop - start, order + 1)] = lags[: min(stop - start, order + 1)]
-    window[start:stop] = scipy.linalg.solve_toeplitz(column, rhs)
+def _within(exclude, low, high):
+    """`exclude[low:high]` as a boolean mask, or None without one."""
+    return None if exclude is None else np.asarray(exclude, dtype=bool)[low:high]
 
 
 def burg_order(severity):
@@ -400,23 +352,25 @@ def burg_order(severity):
     return int(round(BURG_ORDER_MIN + severity * (BURG_ORDER_MAX - BURG_ORDER_MIN)))
 
 
-def burg_janssen(window, start, stop, severity):
+def burg_janssen(window, start, stop, severity, exclude=None):
     """Refills `window[start:stop]` by gap-wise Janssen on a Burg model over `BURG_CONTEXT` either side; False when the
     context cannot hold the lowest order. The order is capped by the context the window has on each side. The first
     model is fitted on the two reliable runs either side (`burg_segments`), never on the gap zeroed; each later pass
-    refits it on the segment with the gap filled."""
+    refits it on the segment with the gap filled. `exclude`, a boolean mask over the window, marks other damage not
+    yet repaired: it is left out of every fit and solved as unknown (`_solve`), never read as known."""
     low, high = max(0, start - BURG_CONTEXT), min(len(window), stop + BURG_CONTEXT)
     order = min(burg_order(severity), start - low, high - stop)
     segment = window[low:high].copy()
     if order < AR_ORDER_MIN or float(np.max(np.abs(segment))) < 1e-9:
         return False
     gap = slice(start - low, stop - low)
-    first = burg_segments((segment[slice(0, start - low)], segment[slice(stop - low, None)]), order)
+    damaged = _within(exclude, low, high)
+    first = gap_solve.first_fit(segment, gap, damaged, order)
     segment[gap] = 0.0
     try:
-        toeplitz_lsar(segment, gap.start, gap.stop, first)
+        gap_solve.solve(segment, (gap.start, gap.stop), first, damaged, gap_solve.toeplitz)
         for _ in range(JANSSEN_ITERATIONS - 1):
-            toeplitz_lsar(segment, gap.start, gap.stop, burg(segment, order))
+            gap_solve.solve(segment, (gap.start, gap.stop), gap_solve.refit(segment, order, damaged), damaged, gap_solve.toeplitz)
     except (np.linalg.LinAlgError, ValueError):
         return False
     window[start:stop] = segment[gap]
@@ -472,19 +426,20 @@ def gap_order(severity, count, rate):
     return order * LONG_ORDER_SCALE if count > BURG_GAP_MAX_S * rate else order
 
 
-def _refilled(window, start, stop, severity, rate):
+def _refilled(window, start, stop, severity, rate, exclude=None):
     """Burg Janssen for a gap over `LSAR_MAX_SAMPLES` up to `BURG_GAP_MAX_S`, LSAR otherwise; False when neither has
-    room."""
+    room. `exclude` marks other damage not yet repaired, kept out of the fits and never read as known."""
     count = stop - start
-    if LSAR_MAX_SAMPLES < count <= BURG_GAP_MAX_S * rate and burg_janssen(window, start, stop, severity):
+    if LSAR_MAX_SAMPLES < count <= BURG_GAP_MAX_S * rate and burg_janssen(window, start, stop, severity, exclude):
         return True
-    return interpolate(window, start, stop, gap_order(severity, count, rate))
+    return interpolate(window, start, stop, gap_order(severity, count, rate), exclude)
 
 
-def fill_gap(window, start, stop, severity, rate, pick=None):
-    """A click or dropout refilled (`_refilled`); AR synthesis from the side that has audio where neither has room; a gap
-    past `BURG_GAP_MAX_S` then takes the best-matching stretch of the recording with `two_pass_gap_similarity` on."""
-    filled = _refilled(window, start, stop, severity, rate) or synthesise(
+def fill_gap(window, start, stop, severity, rate, pick=None, exclude=None):
+    """A click or dropout refilled (`_refilled`, `exclude` the other damage not yet repaired); AR synthesis from the
+    side that has audio where neither has room; a gap past `BURG_GAP_MAX_S` then takes the best-matching stretch of the
+    recording with `two_pass_gap_similarity` on."""
+    filled = _refilled(window, start, stop, severity, rate, exclude) or synthesise(
         window, start, stop, gap_order(severity, stop - start, rate), seed=start + stop
     )
     return _copied(window, start, stop, rate, pick) or filled
@@ -551,7 +506,7 @@ def masked_lsar(window, missing, coefficients, damaged=None):
     if low < 0 or high > len(window):
         return False
     band = np.zeros(high - low)
-    band[: order + 1] = _lags(coefficients)
+    band[: order + 1] = gap_solve.lags_of(coefficients)
     toeplitz = scipy.linalg.toeplitz(band)
     unknown = _unknowns(np.asarray(missing) - low, damaged, (low, high))
     known = np.setdiff1d(np.arange(high - low), unknown)
@@ -697,18 +652,27 @@ def pieces(event, start, stop, rate):
     return [(first, min(first + block, stop)) for first in range(start, stop, block)]
 
 
-def _gap_pick(out, event, bounds, others):
+def _gap_pick(out, event, bounds, near):
     """The similarity copy's chooser for `event`, or None when it takes none: candidates clear of every other event's
-    span (`others`), and one choice for every channel, read on their mean, when the event spans them all."""
+    point damage on the channels it reads (`near`, `event_plan.Near.copy_spans`), and one choice for every channel,
+    read on their mean, when the event spans them all."""
     (start, stop), (low, high), rate = bounds
-    if event.get("type") not in ("click", "dropout") or not long_gap(stop - start, rate):
+    if event.get("type") not in event_plan.GAP_KINDS or not long_gap(stop - start, rate):
         return None
-    exclude = _other_spans(others, (start, stop), (low, high))
+    exclude = _copy_exclusions(near, event, (low, high))
     gap = (start - low, stop - low)
     if event.get("channel") is None and out.shape[1] > 1:
         shared = gap_similarity.best_start(_aligned_mean(out[low:high]), *gap, rate, exclude)
         return lambda window: shared
     return lambda window: gap_similarity.best_start(window, *gap, rate, exclude)
+
+
+def _copy_exclusions(near, event, bounds):
+    """`near`'s point damage on the channels `event` reads (all for a shared event), in `bounds`' samples."""
+    if near is None:
+        return []
+    channel = event.get("channel")
+    return near.copy_spans(bounds, None if channel is None else {channel})
 
 
 def _aligned_mean(context):
@@ -719,30 +683,29 @@ def _aligned_mean(context):
     return (block * signs).mean(axis=1)
 
 
-def _other_spans(others, span, bounds):
-    """`others` less the event's own span, those reaching into `bounds`, in the window's samples."""
-    low, high = bounds
-    kept = [other for other in others if tuple(other) != tuple(span)]
-    return [(lo - low, hi - low) for lo, hi in kept if _overlaps((lo, hi), bounds)]
+def _repair_args(pick, exclude):
+    args = {"pick": pick} if pick is not None else {}
+    return {**args, "exclude": exclude} if exclude is not None else args
 
 
-def _overlaps(span, bounds):
-    return span[1] > bounds[0] and span[0] < bounds[1]
+def _pending(near, event, bounds, channel):
+    """The mask of `near`'s damage not yet repaired on `channel` over `bounds`, for a gap event; None otherwise."""
+    if near is None or event.get("type") not in event_plan.GAP_KINDS:
+        return None
+    return near.pending(bounds, channel)
 
 
-def _repair_args(event, pick):
-    return {"pick": pick} if pick is not None else {}
-
-
-def repair_one(out, event, span, rate, others=()):
-    """Repairs one event on each of its channels of `out` (in place); returns how many channels changed. `others` are
-    the defect map's event spans in `out`'s samples, which a similarity copy never takes from."""
+def repair_one(out, event, span, rate, near=None):
+    """Repairs one event on each of its channels of `out` (in place); returns how many channels changed. `near`
+    (`event_plan.Near`) is the map's point damage seen from this event: a gap's fits leave out the damage not yet
+    repaired, and a similarity copy never takes a stretch holding any."""
     start, stop = span
     margin = context_margin(event, start, stop, rate)
     low, high = max(0, start - margin), min(len(out), stop + margin)
-    kwargs, changed = _repair_args(event, _gap_pick(out, event, ((start, stop), (low, high), rate), others)), 0
+    pick, changed = _gap_pick(out, event, ((start, stop), (low, high), rate), near), 0
     for channel in _channels(event, out.shape[1]):
         window = out[low:high, channel].astype(np.float64)
+        kwargs = _repair_args(pick, _pending(near, event, (low, high), channel))
         if REPAIRS[event["type"]](window, start - low, stop - low, severity_of(event), rate, **kwargs):
             out[start:stop, channel] = window[slice(start - low, stop - low)].astype(out.dtype)
             changed += 1
@@ -772,37 +735,31 @@ def _repair_spans(frames, rate, defect_map, access):
     defect_map = load_map(defect_map)
     if defect_map is None:
         return 0
-    fetch, store = access
-    ratio, repaired = rate / float(defect_map["sample_rate"]), 0
-    others = event_spans(defect_map, ratio, frames)
-    for event in repair_events(defect_map):
-        start, stop = _scaled(event, ratio, frames)
-        if stop > start:
-            repaired += max(
-                _repair_window(event, piece, (frames, rate, others), access=(fetch, store)) for piece in pieces(event, start, stop, rate)
-            )
-    return repaired
+    items, damage = event_plan.plan(_scaled_events(defect_map, frames, rate), rate, severity_of)
+    return sum(_repaired_item(item, (frames, rate, damage), access) for item in items)
 
 
-def _damage(event):
-    return spanned_of_kind(event, REPAIR_KINDS)
+def _scaled_events(defect_map, frames, rate):
+    """The map's repairable events as `(event, start, stop)` in the audio's samples, those left empty dropped."""
+    ratio = rate / float(defect_map["sample_rate"])
+    scaled = [(event, *_scaled(event, ratio, frames)) for event in repair_events(defect_map)]
+    return [item for item in scaled if item[2] > item[1]]
 
 
-def event_spans(defect_map, ratio, frames):
-    """Every spanned event of a repair kind (`REPAIR_KINDS`) as `(start, stop)` in the audio's samples: what a similarity
-    copy never takes. Hum, buzz, whistle, wow and linear spans are no damage to the waveform's shape and stay eligible."""
-    events = filter(_damage, defect_map.get("events") or ())
-    return [span for span in (_scaled(event, ratio, frames) for event in events) if span[1] > span[0]]
+def _repaired_item(item, shape, access):
+    """1 when any piece of the planned `(event, start, stop, rank)` changed, else 0."""
+    event, start, stop, rank = item
+    frames, rate, damage = shape
+    return max(_repair_window(event, piece, (frames, rate, (damage, rank)), access) for piece in pieces(event, start, stop, rate))
 
 
 def _repair_window(event, span, shape, access):
     """One event repaired in its context window; 1 when a channel changed (its event samples stored back), else 0."""
-    (start, stop), (frames, rate, others), (fetch, store) = span, shape, access
+    (start, stop), (frames, rate, (damage, rank)), (fetch, store) = span, shape, access
     margin = context_margin(event, start, stop, rate)
     low, high = max(0, start - margin), min(frames, stop + margin)
     window = np.array(fetch(low, high), dtype=np.float32, copy=True)
-    shifted = [(lo - low, hi - low) for lo, hi in others]
-    if not repair_one(window, event, (start - low, stop - low), rate, shifted):
+    if not repair_one(window, event, (start - low, stop - low), rate, event_plan.Near(damage, rank, low)):
         return 0
     store(start, window[slice(start - low, stop - low)])
     return 1
