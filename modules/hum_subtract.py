@@ -13,6 +13,11 @@ per span:
    the drift (mains wanders, and the transport's wow moves it further).
 4. The fit. Against the tracked phase each frame's harmonics are fitted by least squares (amplitude and phase per
    harmonic), resynthesised, overlap-added with a Hann window, and subtracted.
+5. The note guard (`quiet_caps`). Each harmonic's amplitude is held to the hum the span carries where programme is
+   absent: its level in the frames within `QUIET_SPREAD_DB` of the span's quiet floor, plus `QUIET_MARGIN_DB`. A
+   harmonic that stands no line in those frames is not subtracted. Without it a note held 1 s or longer on a line
+   (150 Hz is 3 x 50) passed the gate and the running median, and lost about 90% of itself; a hum-free programme
+   with a 50 Hz and a 150 Hz part was subtracted whole.
 
 Overlapping hum spans are joined before the fit (`merged`), so every estimate reads the unpatched input. The estimate
 is ramped in and out at the span's edges (`defect_span_apply.edge_ramp`), and nothing outside a span moves.
@@ -55,6 +60,14 @@ TRACK_PASSES = 3
 # amplitude is the running median over this many frames (1.2 s at 150 ms frames overlapping by half), so a voice or a
 # note gliding through a line is not taken with it.
 STEADY_FRAMES = 15
+# The note guard: the quiet frames are those within this of the span's floor (the `QUIET_FLOOR_PERCENTILE` of the fit
+# frames' levels), at most `QUIET_MAX_FRAMES` of them; a harmonic's level there must stand `QUIET_LINE_DB` over the
+# quietest level a quarter or half a fundamental either side, and the subtracted amplitude is held to it plus `QUIET_MARGIN_DB`.
+QUIET_FLOOR_PERCENTILE = 10
+QUIET_SPREAD_DB = 3.0
+QUIET_MAX_FRAMES = 400
+QUIET_LINE_DB = 6.0
+QUIET_MARGIN_DB = 3.0
 STAGE_FAILURES = (OSError, RuntimeError, ValueError, MemoryError, np.linalg.LinAlgError)
 
 
@@ -200,9 +213,9 @@ def tracked_phase(f0, offsets, starts, frame, length, sample_rate):
 
 
 def estimate_hum(signal, sample_rate, nominal=None):
-    """The hum in a mono signal, tracked and fitted; None when no mains family stands out, or when the signal is
-    shorter than one fit frame (`FRAME_S`): a span that short holds too few mains periods to fit, and one sample made
-    the spectrum's peak search index past its single bin."""
+    """The hum in a mono signal, tracked and fitted; None when no mains family stands out, when no harmonic shows in
+    the quiet frames (`quiet_caps`), or when the signal is shorter than one fit frame (`FRAME_S`): a span that short
+    holds too few mains periods to fit, and one sample made the spectrum's peak search index past its single bin."""
     signal = np.asarray(signal, dtype=np.float64)
     if len(signal) < round(FRAME_S * sample_rate):
         return None
@@ -229,7 +242,8 @@ def plan(signal, sample_rate, nominal=None):
 
 
 def fit_hum(signal, sample_rate, f0, harmonics):
-    """The series tracked from `f0` and fitted harmonic by harmonic, frame by frame, resynthesised over the signal."""
+    """The series tracked from `f0` and fitted harmonic by harmonic, frame by frame, each harmonic held to its quiet
+    level (`quiet_caps`), resynthesised over the signal; None when no harmonic shows in the quiet frames."""
     frame = int(min(len(signal), round(FRAME_S * sample_rate)))
     hop = max(1, frame // 2)
     starts = frame_starts(len(signal), frame, hop)
@@ -238,7 +252,54 @@ def fit_hum(signal, sample_rate, f0, harmonics):
     for _ in range(TRACK_PASSES):
         offsets = offsets + drift_hz(steady(fit_frames(signal, phase, harmonics, starts, frame)), harmonics, hop, sample_rate)
         phase = tracked_phase(f0, offsets, starts, frame, len(signal), sample_rate)
-    return resynthesise(steady(fit_frames(signal, phase, harmonics, starts, frame)), phase, harmonics, starts, frame)
+    caps = quiet_caps(signal, sample_rate, f0, harmonics, starts, frame)
+    if not caps.any():
+        return None
+    coefficients = capped(steady(fit_frames(signal, phase, harmonics, starts, frame)), caps)
+    return resynthesise(coefficients, phase, harmonics, starts, frame)
+
+
+def quiet_frames(signal, starts, frame):
+    """Starts of the fit frames whose level lies within `QUIET_SPREAD_DB` of the span's quiet floor (digital zeros
+    left out, a mute carries no hum to read), the quietest `QUIET_MAX_FRAMES` of them."""
+    levels = np.array([np.sqrt(np.mean(signal[slice(start, start + frame)] ** 2)) for start in starts])
+    live = levels > 0
+    if not live.any():
+        return starts[:0]
+    decibels = 20.0 * np.log10(levels[live])
+    floor = np.percentile(decibels, QUIET_FLOOR_PERCENTILE)
+    chosen = starts[live][decibels <= floor + QUIET_SPREAD_DB]
+    order = np.argsort(decibels[decibels <= floor + QUIET_SPREAD_DB])
+    return chosen[order[:QUIET_MAX_FRAMES]]
+
+
+def line_levels(signal, sample_rate, hz, starts, frame):
+    """The median over the frames of the Hann-windowed amplitude at each frequency in `hz` ([len(hz)])."""
+    window = scipy.signal.get_window("hann", frame, fftbins=False)
+    carrier = np.exp(-2j * np.pi * np.outer(np.arange(frame) / sample_rate, hz)) * window[:, None]
+    pieces = np.stack([signal[slice(start, start + frame)] for start in starts])
+    return np.median(2.0 * np.abs(pieces @ carrier) / np.sum(window), axis=0)
+
+
+def quiet_caps(signal, sample_rate, f0, harmonics, starts, frame):
+    """Each harmonic's largest amplitude to subtract: its level in the quiet frames plus `QUIET_MARGIN_DB`, or 0 where
+    those frames show no line (`QUIET_LINE_DB` over the quietest of the levels a quarter and half a fundamental either
+    side: the least a programme partial beside the line can lift)."""
+    quiet = quiet_frames(signal, starts, frame)
+    if not len(quiet):
+        return np.zeros(len(harmonics))
+    offsets = np.array([0.0, -0.5, -0.25, 0.25, 0.5]) * f0
+    levels = line_levels(signal, sample_rate, (harmonics[None, :] * f0 + offsets[:, None]).ravel(), quiet, frame)
+    levels = levels.reshape(len(offsets), len(harmonics))
+    line = levels[0]
+    standing = line >= 10.0 ** (QUIET_LINE_DB / 20.0) * levels[1:].min(axis=0)
+    return np.where(standing, line * 10.0 ** (QUIET_MARGIN_DB / 20.0), 0.0)
+
+
+def capped(coefficients, caps):
+    """The coefficients with each harmonic's magnitude held to its cap, the phase kept."""
+    magnitude = np.abs(coefficients)
+    return coefficients * np.minimum(1.0, caps[None, :] / np.maximum(magnitude, 1e-30))
 
 
 def _nominal(span, strategy):

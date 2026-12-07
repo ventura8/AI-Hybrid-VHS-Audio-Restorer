@@ -187,3 +187,62 @@ def test_a_failing_stage_keeps_the_input(tmp_path, stage_on):
     stage_on.setattr(defect_span_apply, "load", broken)
     source = tmp_path / "in.wav"
     assert hum_subtract.apply_when_needed(source, tmp_path / "work", {}) == source
+
+
+def _hum_series(seconds, mains=50.0, harmonics=(1, 2, 3, 4, 5)):
+    """A steady hum, each harmonic k at 0.02 / k."""
+    time = _time(seconds)
+    return sum(0.02 / k * np.cos(2 * np.pi * mains * k * time + k) for k in harmonics)
+
+
+def _phrase(seconds, parts, start=1.0, end=7.0):
+    """Held partials ((hz, amplitude), ...) sounding from `start` to `end` s, silence around them."""
+    time = _time(seconds)
+    gate = ((time >= start) & (time < end)).astype(float)
+    return gate * sum(amplitude * np.cos(2 * np.pi * hz * time) for hz, amplitude in parts)
+
+
+def _floor(seconds, seed=0):
+    return 0.001 * np.random.default_rng(seed).standard_normal(int(seconds * RATE))
+
+
+def _rms(signal):
+    return float(np.sqrt(np.mean(signal**2)))
+
+
+def test_a_note_held_on_a_harmonic_keeps_itself_and_the_hum_still_comes_down():
+    """A 150 Hz note (3 x 50) held 6 s between pauses: the note keeps 90% of itself, the other lines come down."""
+    hum, note = _hum_series(8.0), _phrase(8.0, ((150.0, 0.1),))
+    mixed = hum + note + _floor(8.0)
+    cleaned = mixed - hum_subtract.estimate_hum(mixed, RATE, nominal=50.0)
+    sounding = slice(int(1.5 * RATE), int(6.5 * RATE))
+    kept = _line_db((cleaned - hum)[sounding], 150.0) - _line_db(note[sounding], 150.0)
+    assert kept > 20 * np.log10(0.9), kept
+    for harmonic in (1, 2, 4, 5):
+        drop = _line_db(hum, harmonic * 50.0) - _line_db(cleaned - note, harmonic * 50.0)
+        assert drop > 20.0, (harmonic, drop)
+
+
+def test_a_hum_free_programme_on_the_mains_lines_is_left_alone():
+    """A 50 Hz and a 150 Hz part between pauses, with no hum: nothing in the pauses to cap by, nothing subtracted."""
+    programme = _phrase(8.0, ((50.0, 0.05), (150.0, 0.1))) + _floor(8.0)
+    estimate = hum_subtract.estimate_hum(programme, RATE, nominal=50.0)
+    change = 0.0 if estimate is None else _rms(estimate)
+    assert change < 0.01 * _rms(programme)
+
+
+def test_plain_hum_with_pauses_comes_down_as_before():
+    """Hum under a phrase with pauses: the cap sits over the hum's own level, so the fit is not held back."""
+    hum, speech = _hum_series(8.0), np.concatenate([np.zeros(RATE), _speech_like(seconds=6.0), np.zeros(RATE)])
+    mixed = hum + speech + _floor(8.0)
+    estimate = hum_subtract.estimate_hum(mixed, RATE, nominal=50.0)
+    residual_db = _rms_db(mixed - estimate - speech - _floor(8.0), hum)
+    # v1.5.1 left -24.3 dB; the guard may cost at most 1 dB of it (it reads -26.2: the cap also holds the leakage back).
+    assert residual_db < -23.3, residual_db
+
+
+def test_the_caps_hold_each_harmonic_and_keep_its_phase():
+    coefficients = np.array([[3.0 + 4.0j, 0.1 + 0.0j]])
+    held = hum_subtract.capped(coefficients, np.array([1.0, 0.0]))
+    assert np.allclose(held, [[0.6 + 0.8j, 0.0]])
+    assert len(hum_subtract.quiet_frames(np.zeros(1000), np.array([0, 500]), 500)) == 0
