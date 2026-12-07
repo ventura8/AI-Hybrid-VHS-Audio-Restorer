@@ -206,3 +206,11 @@ numba 0.68 caps NumPy below 2.6: a NumPy bump past that waits for a numba
 release that allows it. The bit-identical kernels call NumPy's bundled
 OpenBLAS `ddot` by address (audio-restoration-engine skill), so a NumPy
 upgrade that changes its OpenBLAS build is checked for byte identity.
+
+## Wheels Missing on One Platform
+
+llvmlite 0.50 ships no macOS x86_64 wheel. With numba in the main group the
+v1.5.1 macos-intel package job built llvmlite from source, CMake failed, and
+the release was not published. numba carries a marker keeping it off macOS
+Intel (`burg_kernel` falls back to its NumPy form). Before moving a compiled
+dependency into the main group, check its wheels for every packaged platform.
