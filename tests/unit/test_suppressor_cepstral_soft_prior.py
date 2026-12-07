@@ -52,13 +52,13 @@ def _soft_reading(tmp_path, monkeypatch, name, prior, **flags):
 
 
 def test_the_soft_programme_is_no_longer_thinned(tmp_path, monkeypatch):
-    """Ear v4's soft reading on the synthetic voice in tape hiss: the shipped estimator -0.79 dB, cepstral smoothing
-    -0.86 (past the strict guard's 0.05 move), with the soft prior -0.64."""
+    """Ear v4's soft reading on the synthetic voice in tape hiss: the shipped estimator -0.79 dB. Before the c(0)
+    correction cepstral smoothing read -0.86 (the soft prior -0.64); with it -0.57 (the soft prior -0.49)."""
     shipped = _soft_reading(tmp_path, monkeypatch, "shipped", False)
     cepstral = _soft_reading(tmp_path, monkeypatch, "cepstral", False, cepstral_smoothing=True)
     raised = _soft_reading(tmp_path, monkeypatch, "raised", True, cepstral_smoothing=True)
-    assert cepstral < shipped - 0.05
-    assert raised > cepstral + 0.1
+    assert cepstral > shipped
+    assert raised > cepstral
     assert raised >= shipped
 
 

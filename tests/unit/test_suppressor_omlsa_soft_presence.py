@@ -80,14 +80,15 @@ def _soft_reading(tmp_path, monkeypatch, name, presence, **flags):
 
 
 def test_the_soft_programme_is_no_longer_thinned(tmp_path, monkeypatch):
-    """Ear v4's soft reading on the synthetic voice in tape hiss (values in docs/configuration.md)."""
+    """Ear v4's soft reading on the synthetic voice in tape hiss (values in docs/configuration.md). With the prior read
+    on G_H1 (Cohen 2001) OM-LSA thins the soft programme 0.03 dB past the shipped estimator (-0.82 against -0.79; it was
+    -1.00 on the final gain), and the presence raises it 0.03 dB."""
     shipped = _soft_reading(tmp_path, monkeypatch, "shipped", False)
     omlsa = _soft_reading(tmp_path, monkeypatch, "omlsa", False, omlsa_gain=True)
     raised = _soft_reading(tmp_path, monkeypatch, "raised", True, omlsa_gain=True)
-    assert omlsa < shipped - 0.05
-    assert raised > omlsa + 0.1
+    assert omlsa > shipped - 0.05
+    assert raised > omlsa
     assert raised >= shipped - 0.05
-    assert raised >= omlsa + 0.15
 
 
 def _hiss_left_db(samples, quiet):
