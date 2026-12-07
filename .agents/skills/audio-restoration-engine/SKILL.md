@@ -1039,6 +1039,16 @@ audio alignment, or FFmpeg multiplexing.
   Synthetic voice in tape hiss, ear v4 soft reading: shipped -0.79,
   cepstral -0.86, prior -0.64; musical noise on hiss alone 11.7 / 4.6 /
   4.6 dB^2. Enters the settings only with cepstral smoothing on.
+- **OM-LSA soft presence (2026-12-07)**: `suppress_omlsa_soft_presence`
+  (off; `SoftPresence`). Why OM-LSA thinned the soft highs: at a soft
+  partial's onsets and hiss-led frames the decision-directed prior, read on
+  the gain OM-LSA already lowered, lags near its floor, the absence
+  probability hits its 0.95 cap and the presence falls under 0.5 (the
+  15-bin global span is not the cause). In the soft cells, held 4 frames
+  either side, presence becomes p + w * (1 - p): the LSA gain. Synthetic
+  soft reading shipped -0.79, OM-LSA -1.00, with it -0.81 (mask alone
+  -0.88); pause hiss -65.2 / -67.3 / -67.3 dB. Enters the settings only
+  with OM-LSA on. Not screened.
 - **Reference suppressor's programme release (2026-10-20)**:
   `apl_reference_release_db` / `cathar_reference_release_db` (0, off;
   `ReferenceSuppressor._released`, `RELEASE_SPAN_DB` 6). Of the IA trips
