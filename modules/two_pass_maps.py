@@ -7,6 +7,8 @@
 - `set_group_maps`, `with_maps`, `stamp_maps`: a group's maps set, handed to its strategy and fingerprinted; the cathar
   repair map (`two_pass_cathar_repair_for_apl`, `modules/cathar_repair_apl.py`) rides beside the defect map under its
   own strategy key, so no other repair sees its events.
+- `notch_span_map`, `with_whole_notch_map`: the tape's hum and whistle events, on a group's timeline or the whole
+  tape's, under the strategy's own `notch_span_map` key (`two_pass_notch_spans`, `modules/notch_spans.py`).
 - `write_timeline`: pass 1's analysis rows under a render (`two_pass_tracked_print`, `two_pass_control_curves`).
 - `write_single_pass_timeline`: the same for a one-scene tape's single pass, in the work folder itself, so its
   stages read the curves too.
@@ -19,7 +21,7 @@ from pathlib import Path
 import soundfile as sf
 
 from . import config as cfg
-from . import defect_map, event_repair, two_pass_cathar_auto, wow_warp
+from . import defect_map, event_repair, notch_spans, two_pass_cathar_auto, wow_warp
 from .analysis_timeline import write as write_analysis_timeline
 from .cathar_repair_apl import KINDS as CATHAR_REPAIR_KINDS
 from .cathar_repair_apl import MAP_KEY as CATHAR_REPAIR_KEY
@@ -33,14 +35,15 @@ def pad_bounds(scene, pad, total):
 def write_defect_map(original, work_dir, analysis):
     """With `two_pass_defect_map` or any key `map_kinds` reads on, pass 1's defect map of `original` cached in
     `work_dir` (`defect_map.defect_map_for`, the file event repair reads); None, and nothing read, with both off."""
-    if not (
-        cfg.TWO_PASS_DEFECT_MAP
-        or cfg.TWO_PASS_WHOLE_REPAIR
-        or map_kinds()
-        or two_pass_cathar_auto.wanted(two_pass_cathar_auto.current_mode())
-    ):
+    if not _map_wanted():
         return None
     return defect_map.defect_map_for(original, work_dir, analysis)
+
+
+def _map_wanted():
+    """Whether any key reads pass 1's defect map (`two_pass_notch_spans` among them)."""
+    keys = (cfg.TWO_PASS_DEFECT_MAP, cfg.TWO_PASS_WHOLE_REPAIR, cfg.TWO_PASS_NOTCH_SPANS, map_kinds())
+    return any(keys) or two_pass_cathar_auto.wanted(two_pass_cathar_auto.current_mode())
 
 
 def group_defect_map(folder, original, group, timing):
@@ -58,18 +61,23 @@ def cathar_repair_map(folder, original, group, timing):
     )
 
 
+def notch_span_map(folder, original, group, timing):
+    """The tape's hum and whistle events in the group file's timeline with `two_pass_notch_spans` on (an empty event
+    list when pass 1 found neither, so the notches stay out); None with the key off or without a map."""
+    return _group_map(folder, original, group, timing, notch_spans.KINDS if cfg.TWO_PASS_NOTCH_SPANS else ())
+
+
 def set_group_maps(folder, original, group, timing):
-    """Sets the group's defect map and cathar repair map (each None with its keys off)."""
+    """Sets the group's defect map, cathar repair map and notch span map (each None with its keys off)."""
     group.defect_map = group_defect_map(folder, original, group, timing)
     group.cathar_repair_map = cathar_repair_map(folder, original, group, timing)
+    group.notch_span_map = notch_span_map(folder, original, group, timing)
 
 
 def with_maps(group, strategy):
     """Puts the group's maps into its strategy, each under its own key, when it has them."""
-    if group.defect_map and isinstance(strategy, dict):
-        strategy["defect_map"] = group.defect_map
-    if group.cathar_repair_map and isinstance(strategy, dict):
-        strategy[CATHAR_REPAIR_KEY] = group.cathar_repair_map
+    if isinstance(strategy, dict):
+        strategy.update(stamp_maps(group))
     return strategy
 
 
@@ -77,7 +85,11 @@ def stamp_maps(group):
     """The group's maps that enter its fingerprint, each tagged with its key and in a fixed order (empty with every key
     off), so one map can never be read as the other: the same events as a defect map or as a cathar repair map stamp
     differently."""
-    tagged = (("defect_map", group.defect_map), (CATHAR_REPAIR_KEY, group.cathar_repair_map))
+    tagged = (
+        ("defect_map", group.defect_map),
+        (CATHAR_REPAIR_KEY, group.cathar_repair_map),
+        (notch_spans.MAP_KEY, getattr(group, "notch_span_map", None)),
+    )
     return [[name, found] for name, found in tagged if found]
 
 
@@ -117,6 +129,16 @@ def with_whole_map(folder, original, strategy):
     (`event_repair.print_source`); `strategy` itself with the key off or nothing to repair."""
     found = whole_defect_map(folder, original) if isinstance(strategy, dict) else None
     return strategy if found is None else {**strategy, "defect_map": found}
+
+
+def with_whole_notch_map(folder, original, strategy):
+    """`strategy` (a copy) carrying the tape's hum and whistle events on the whole of `original` under
+    `notch_span_map` with `two_pass_notch_spans` on; `strategy` itself with the key off or without a map."""
+    if not (cfg.TWO_PASS_NOTCH_SPANS and isinstance(strategy, dict)):
+        return strategy
+    info = sf.info(str(original))
+    found = _pieces_map(folder, [(0, info.frames, 0)], int(info.samplerate), notch_spans.KINDS)
+    return strategy if found is None else {**strategy, notch_spans.MAP_KEY: found}
 
 
 def tape_warp(folder):

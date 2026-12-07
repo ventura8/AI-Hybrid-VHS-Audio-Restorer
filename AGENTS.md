@@ -159,6 +159,9 @@ alignment:
   subtraction (`two_pass_hum_subtract`) ahead of the surgical notch, only
   inside the events' spans (`modules/defect_span_apply.py`); all off until the ear
   confirms them, and those keys stay in the stage-cache key.
+  `two_pass_notch_spans` (off) keeps APL's surgical mains and CRT notches
+  only inside pass 1's hum and whistle spans, gain-ramped
+  (`modules/notch_spans.py`).
   `two_pass_defect_repair` repairs each click, dropout, crackle span and
   clip alone (`modules/event_repair.py`, gap-wise Burg Janssen to 80 ms) and
   cathar's repair stages run on chunks around the events, spliced back

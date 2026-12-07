@@ -1337,6 +1337,11 @@ two_pass_buzz_template: false
 # phase fitted by least squares over 150 ms frames and subtracted
 # (modules/hum_subtract.py).
 two_pass_hum_subtract: false
+# The surgical notches (mains harmonics before the neural stage, the mains
+# fundamental and the CRT whistle after it) kept only inside pass 1's hum and
+# whistle spans, widened 0.5 s, joined by 100 ms gain ramps
+# (modules/notch_spans.py). Off until the AI ear confirms it.
+two_pass_notch_spans: false
 two_pass_hop_ms: 100.0
 two_pass_event_max_s: 2.0
 two_pass_pad_s: 10.0

@@ -912,6 +912,10 @@ _BOOL_CONFIG_FIELDS = (
     ("two_pass_buzz_repair", False),
     ("two_pass_buzz_template", False),
     ("two_pass_hum_subtract", False),
+    # The surgical notches kept only where pass 1 reads their tone (modules/notch_spans.py): the mains notches inside
+    # the defect map's hum spans, the CRT notch inside its whistle spans, each widened 0.5 s and joined to the source
+    # by 100 ms gain-domain ramps; the source elsewhere. Off (every output keeping its bytes) until the AI ear confirms it.
+    ("two_pass_notch_spans", False),
     # The incumbent gate on a cluster's groups together (modules/two_pass_cluster.py); off until the ear confirms it.
     ("two_pass_cluster_gate", False),
     # Judge a group on its own pieces with the padding trimmed; off until the ear confirms it.
@@ -1699,6 +1703,7 @@ TWO_PASS_WHOLE_REPAIR = bool(CONFIG.get("two_pass_whole_repair", False))
 TWO_PASS_BUZZ_REPAIR = bool(CONFIG.get("two_pass_buzz_repair", False))
 TWO_PASS_BUZZ_TEMPLATE = bool(CONFIG.get("two_pass_buzz_template", False))
 TWO_PASS_HUM_SUBTRACT = bool(CONFIG.get("two_pass_hum_subtract", False))
+TWO_PASS_NOTCH_SPANS = bool(CONFIG.get("two_pass_notch_spans", False))
 TWO_PASS_HOP_MS = float(CONFIG.get("two_pass_hop_ms", 100.0))
 TWO_PASS_EVENT_MAX_S = float(CONFIG.get("two_pass_event_max_s", 2.0))
 TWO_PASS_PAD_S = float(CONFIG.get("two_pass_pad_s", 10.0))

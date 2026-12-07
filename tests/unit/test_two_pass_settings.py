@@ -67,6 +67,7 @@ CACHED_STAGE_KEYS = {
     "two_pass_buzz_repair",
     "two_pass_buzz_template",
     "two_pass_hum_subtract",
+    "two_pass_notch_spans",
     "two_pass_cathar_repair_for_apl",
     "two_pass_repair_audible_only",
 }

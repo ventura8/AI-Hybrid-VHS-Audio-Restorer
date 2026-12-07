@@ -1766,6 +1766,14 @@ Known gaps:
   Pass 1 writes the map (`two_pass_maps.write_defect_map`) with
   `two_pass_defect_map` or `two_pass_defect_repair` on
   (`docs/configuration.md`, "Two-Pass Restoration").
+- Notches per span (`two_pass_notch_spans`, off, PENDING;
+  `modules/notch_spans.py`): the surgical mains notches (pre-denoise) and the
+  cleanup's mains and CRT parts (post-denoise, rendered apart) kept only
+  inside the strategy's `notch_span_map` hum or whistle spans, widened 0.5 s,
+  joined by 100 ms gain ramps; the source elsewhere, to the bit. Its own map
+  key, so `two_pass_hum_subtract` never sees these events; the incumbent
+  gets the whole tape's (`two_pass_maps.with_whole_notch_map`). The
+  pre-conditioning notches (CRT, resonance, fundamental) still run whole.
 - cathar's repair ahead of APL (`two_pass_cathar_repair_for_apl`, off;
   `modules/cathar_repair_apl.py`): the group's click, crackle, clip, dropout
   and hum events (`strategy["cathar_repair_map"]`, its own key so no other

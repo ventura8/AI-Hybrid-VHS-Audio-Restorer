@@ -206,6 +206,7 @@ class Group:
     events: list = field(default_factory=list)
     defect_map: dict = None
     cathar_repair_map: dict = None
+    notch_span_map: dict = None
     source: Path = None
     pending: bool = False
     number: int = 0
