@@ -1982,6 +1982,15 @@ captures; the candidates enter only where the ear confirms them per region.
   larger than the tape noise's 3 dB wobble, and 15 s clips hold too few loud
   passages. Next: a lift well over the wobble on longer clips, or tape noise
   without it. The detector is unchanged (`docs/configuration.md`).
+- `breathing_v2` (2026-12-07, `--breathing-v2 N`, seed + 7, opt-in; the
+  default set keeps its bytes): the hiss lifted 6-12 dB at the peaks, 0.5
+  dB per dB, 0.2-0.5 s release, 15 s clips. `breathing`'s 0.17-0.39 dB lift
+  sits under a clean file's wobble (median 0.35, p90 1.86 dB); this one is
+  audible. On 30 fixtures the residual over 4 kHz reads 3.1 dB (-1.9 to
+  5.9) loud over pause; `defect_pump` per file found 3/30 (17 misses under
+  the 2 dB lift, 10 over the 2.5 dB spread), false alarms realistic-v2
+  0/455, IA 3/238. The slow release lifts the pause median the lift is read
+  against (`docs/configuration.md`). Detector unchanged.
 - cathar `dehum` is not local: its adaptive tracker reads the whole file,
   so dehum run on chunks differs from the whole-file run by -45 to -55
   dBFS. The hybrid therefore runs dehum on the whole file and splices only
