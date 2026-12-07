@@ -706,9 +706,17 @@ def _gap_pick(out, event, bounds, others):
     exclude = _other_spans(others, (start, stop), (low, high))
     gap = (start - low, stop - low)
     if event.get("channel") is None and out.shape[1] > 1:
-        shared = gap_similarity.best_start(out[low:high].astype(np.float64).mean(axis=1), *gap, rate, exclude)
+        shared = gap_similarity.best_start(_aligned_mean(out[low:high]), *gap, rate, exclude)
         return lambda window: shared
     return lambda window: gap_similarity.best_start(window, *gap, rate, exclude)
+
+
+def _aligned_mean(context):
+    """The channels' mean over the context window, each channel negatively correlated with the first flipped first, so
+    an anti-phase pair adds up instead of cancelling."""
+    block = context.astype(np.float64)
+    signs = np.where(block.T @ block[:, 0] < 0.0, -1.0, 1.0)
+    return (block * signs).mean(axis=1)
 
 
 def _other_spans(others, span, bounds):
@@ -776,9 +784,14 @@ def _repair_spans(frames, rate, defect_map, access):
     return repaired
 
 
+def _damage(event):
+    return spanned_of_kind(event, REPAIR_KINDS)
+
+
 def event_spans(defect_map, ratio, frames):
-    """Every spanned event of the map as `(start, stop)` in the audio's samples: what a similarity copy never takes."""
-    events = filter(spanned, defect_map.get("events") or ())
+    """Every spanned event of a repair kind (`REPAIR_KINDS`) as `(start, stop)` in the audio's samples: what a similarity
+    copy never takes. Hum, buzz, whistle, wow and linear spans are no damage to the waveform's shape and stay eligible."""
+    events = filter(_damage, defect_map.get("events") or ())
     return [span for span in (_scaled(event, ratio, frames) for event in events) if span[1] > span[0]]
 
 
