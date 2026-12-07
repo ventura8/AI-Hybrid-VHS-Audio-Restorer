@@ -38,9 +38,11 @@ import scipy.ndimage
 from modules.ear import hiss_floor, hiss_pause
 
 from .config import TWO_PASS_CONTROL_AUDIBILITY, TWO_PASS_CONTROL_TABLE
-from .vhs_analysis import ROUTES
+from .control_table import AUDIBILITY_CLASSES, BOUNDS, CELLS, KNOBS, ROUTES, bounded, default_table, encode_table, parse_table
 
-KNOBS = ("noise_bias", "gain_floor_db", "fill_db")
+# The table's grammar lives in `control_table` (config.py validates the key with it); its names stay importable here.
+__all__ = ["AUDIBILITY_CLASSES", "BOUNDS", "CELLS", "KNOBS", "ROUTES", "bounded", "default_table", "encode_table", "parse_table"]
+
 AUDIBILITY_EDGES_DB = (-60.0, -45.0, -30.0)
 # The ear binning's edges on the excess over the threshold in quiet (dB): inaudible under 0 (under the threshold at
 # the listener's level), faint 0-35, audible 35-42, loud over 42. On Tata 000-017 at 86.8 dB SPL (201,583 rows,
@@ -49,59 +51,11 @@ AUDIBILITY_EDGES_DB = (-60.0, -45.0, -30.0)
 # music 45 / 23 / 32 %, silence 27 % inaudible and 73 % faint. The learner's 0/6/15 put 99.5 % of the rows in loud.
 EAR_EDGES_DB = (0.0, 35.0, 42.0)
 BINNINGS = ("relative", "ear")
-AUDIBILITY_CLASSES = ("inaudible", "faint", "audible", "loud")
 LOUD_PERCENTILE = 90.0
 HISS_SMOOTH_S = 1.0
 SMOOTH_S = 0.5
-# The offsets a cell may hold, and the values a curve may reach.
-BOUNDS = {"noise_bias": (-1.0, 3.0), "gain_floor_db": (-10.0, 6.0), "fill_db": (-12.0, 12.0)}
+# The values a curve may reach (the offsets a cell may hold are `control_table.BOUNDS`).
 LIMITS = {"noise_bias": (0.25, 8.0), "gain_floor_db": (-40.0, -3.0), "fill_db": (0.0, 48.0)}
-CELLS = tuple((route, level) for route in ROUTES for level in AUDIBILITY_CLASSES)
-
-
-def default_table():
-    """The shipped table: every (route, audibility) cell at offset 0 on every knob."""
-    return {cell: {knob: 0.0 for knob in KNOBS} for cell in CELLS}
-
-
-def bounded(table):
-    """`table` with every offset clipped to `BOUNDS` and missing knobs at 0."""
-    return {cell: {knob: float(np.clip(entry.get(knob, 0.0), *BOUNDS[knob])) for knob in KNOBS} for cell, entry in table.items()}
-
-
-def _parse_cell(text):
-    """`((route, level), {knob: offset})` from `route.level knob=offset ...`; ValueError on anything else."""
-    name, *pairs = text.split()
-    cell = tuple(name.split("."))
-    entry = dict(pair.split("=") for pair in pairs)
-    unknown = sorted(set(entry) - set(KNOBS))
-    if cell not in CELLS or unknown:
-        raise ValueError(f"unknown cell or knob in {text!r}")
-    return cell, {knob: float(value) for knob, value in entry.items()}
-
-
-def parse_table(text):
-    """The table `two_pass_control_table` names, bounded: the cells it lists over the shipped table; empty is the
-    shipped table. ValueError on a cell, knob or number it cannot read."""
-    table = default_table()
-    for part in filter(None, (piece.strip() for piece in str(text or "").split(";"))):
-        cell, entry = _parse_cell(part)
-        table[cell].update(entry)
-    return bounded(table)
-
-
-def _cell_text(cell, entry):
-    """`route.level knob=offset ...` for a cell's non-zero offsets, '' when it has none."""
-    moved = " ".join(f"{knob}={entry[knob]:g}" for knob in KNOBS if entry[knob])
-    return f"{cell[0]}.{cell[1]} {moved}" if moved else ""
-
-
-def encode_table(table):
-    """The table as `two_pass_control_table`'s one line, cells in table order; '' when every offset is 0.
-    `parse_table(encode_table(t))` gives back `bounded(t)` for a full table."""
-    cells = bounded(table)
-    texts = (_cell_text(cell, cells[cell]) for cell in CELLS if cell in cells)
-    return "; ".join(text for text in texts if text)
 
 
 TABLE = parse_table(TWO_PASS_CONTROL_TABLE)

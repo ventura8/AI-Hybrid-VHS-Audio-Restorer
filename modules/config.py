@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from . import batch_jobs as _batch_jobs
+from . import control_table as _control_table
 from . import model_switch as _model_switch
 from . import two_pass_presets as _two_pass_presets
 from . import two_pass_search as _two_pass_search
@@ -1853,7 +1854,7 @@ TWO_PASS_DEFECT_MAP = bool(CONFIG.get("two_pass_defect_map", False))
 DEFECT_PUMP_FULLBAND = bool(CONFIG.get("defect_pump_fullband", False))
 TWO_PASS_CATHAR_REPAIR_FOR_APL = bool(CONFIG.get("two_pass_cathar_repair_for_apl", False))
 AUTO_CATHAR_REPAIR_FOR_APL = bool(CONFIG.get("auto_cathar_repair_for_apl", False))
-TWO_PASS_CONTROL_TABLE = str(CONFIG.get("two_pass_control_table") or "")
+TWO_PASS_CONTROL_TABLE = _control_table.validated(CONFIG.get("two_pass_control_table"))
 TWO_PASS_CONTROL_AUDIBILITY = str(CONFIG.get("two_pass_control_audibility", "relative"))
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
