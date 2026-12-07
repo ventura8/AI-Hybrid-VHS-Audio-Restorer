@@ -132,6 +132,15 @@ every other one. Exclusions belong in the properties file with a reason.
   the point of use; `patch.dict("sys.modules", ...)` in tests still works
   (PR #28, `modules/dtw_load.py`, `modules/dfn_denoise.py`).
 
+- **pylint on test files by path**: `tests/unit` has no `__init__.py`, so
+  pylint given a test file's path reports false E0401 import errors. Lint
+  with the gate's directory targets instead:
+  `pylint --errors-only modules tests restore_audio_hybrid.py scripts/apply_patches.py`.
+
+- **CRLF from Python text writes**: on Windows a text-mode write turns an
+  LF file into CRLF, and mdformat then fails. Write with `newline=""` or
+  in binary mode.
+
 ## Hard Invariants
 
 - **Line Length**: Python code max line length is 140.
