@@ -1,4 +1,4 @@
-"""`declip_verdict: plateau`: a held clip plateau after a DC blocker, adeclip ahead of the blocker."""
+"""`declip_verdict: plateau`: a held clip plateau on the raw scan array, adeclip ahead of the blocker."""
 
 import numpy as np
 import pytest
@@ -46,10 +46,53 @@ def test_count_verdict_reads_overshoot_and_misses_a_low_clip():
     assert not filters._detect_analog_clipping(np.clip(_tone(0.9), -0.7, 0.7))
 
 
-def test_dc_blocked_removes_each_block_mean():
-    blocked = declip_threshold.dc_blocked(np.full(RATE, 0.3, dtype=np.float32), RATE)
-    assert blocked.shape == (RATE, 1)
-    assert np.max(np.abs(blocked)) < 1e-12
+def _sparse_clips(rumble):
+    t = np.arange(RATE * 10) / RATE
+    envelope = np.ones_like(t)
+    for second in range(10):
+        start = int((second + 0.2) * RATE)
+        envelope[np.arange(start, start + 200)] = 3.0
+    programme = 0.3 * np.sin(2 * np.pi * 220.0 * t) + rumble * np.sin(2 * np.pi * 1.3 * t)
+    return np.clip(programme * envelope, -0.7, 0.7).astype(np.float32)
+
+
+def _slow_clip():
+    t = np.arange(RATE * 10) / RATE
+    return np.clip(3.0 * np.sin(2 * np.pi * 1.0 * t), -0.7, 0.7).astype(np.float32)
+
+
+def _clip_with_clicks():
+    signal = np.clip(_tone(0.9), -0.7, 0.7)
+    signal[1000], signal[2000] = 0.95, -0.95
+    return signal
+
+
+RAW_CASES = {
+    "sparse_rumble_0.003": lambda: _sparse_clips(0.003),
+    "sparse_rumble_0.03": lambda: _sparse_clips(0.03),
+    "slow_clip_1hz": _slow_clip,
+    "clicks_over_the_rail": _clip_with_clicks,
+}
+
+
+@pytest.mark.parametrize("name", sorted(RAW_CASES))
+def test_rail_read_on_the_raw_signal(name):
+    signal = RAW_CASES[name]()
+    assert declip_threshold.plateau_clipped(signal, RATE)
+    assert declip_threshold.plateau_clipped(_stereo(signal), RATE)
+
+
+def test_lone_flat_run_over_the_rail_vetoes_it():
+    signal = np.clip(_tone(0.9), -0.7, 0.7)
+    signal[500:505] = 0.8
+    signal[2000:2005] = -0.8
+    assert not declip_threshold.plateau_clipped(signal, RATE)
+
+
+def test_top_cluster_needs_min_runs():
+    assert not declip_threshold.top_cluster_held([])
+    assert declip_threshold.top_cluster_held([0.7, 0.7001, 0.6995])
+    assert not declip_threshold.top_cluster_held([0.7, 0.7, 0.8])
 
 
 def test_empty_signal_has_no_plateau():
