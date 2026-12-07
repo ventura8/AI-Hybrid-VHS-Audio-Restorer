@@ -1054,7 +1054,8 @@ def _resolve_preconditioned_audio(work_dir, original_wav, video_dur, mode, strat
 
         strategy = scan_and_decide_restoration_strategy(original_wav, executed_mode=mode)
     precond_cfg = _precondition_config_for(mode, strategy)
-    # `cathar_declip_first` (off): cathar's declip before the graph's high-passes; unchanged otherwise.
+    # `cathar_declip_first` (off): cathar's declip before the graph's high-passes, its own inputs in the fingerprint
+    # (`declip_first.fingerprint`); unchanged otherwise.
     original_wav, precond_cfg, strategy = _declip_first.apply(original_wav, work_dir, mode, strategy, precond_cfg, video_dur)
     fingerprint = hashlib.sha256(json.dumps(precond_cfg, sort_keys=True).encode("utf-8")).hexdigest()[:12]
     precond_wav = work_dir / f"preconditioned_{fingerprint}_audio.wav"

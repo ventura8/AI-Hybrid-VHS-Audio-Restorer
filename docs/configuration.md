@@ -3108,6 +3108,21 @@ file is never reused across the switch), and the chain's own declip does
 not run again (`modules/declip_first.py`). Off, every output keeps its
 bytes (`tests/unit/test_v152_declip_first.py`).
 
+`-t` is an absolute level, so the declip reads each channel with its DC
+taken out: a zero-phase 2 Hz low-pass (the graph's DC blocker's corner)
+splits off the slow part, the declip runs on the rest and the slow part is
+added back, so the graph's DC blocker removes it as before. Without it a
++0.1 offset lifts 0.88 programme peaks to 0.98, over the fixed 0.95. Where
+the declip changes nothing the sum is the source to float32 rounding. The
+cathar path reads the defect map in the source's own timeline
+(`event_repair.load_map`), never the one shifted by the azimuth delay. When
+APL's cathar repair fails as a whole, the physical repair it falls back to
+does not declip again. The graph's config names the declip's own inputs
+(`cathar_declip_threshold`, `cathar_declip_threshold_mode`,
+`cathar_declip_method`, `cathar_declip_mode` and a digest of the map), so a
+cached pre-conditioned file is reused only when the declip would read the
+same (`tests/unit/test_v152_declip_first_fix.py`).
+
 The probe (cathar 0.8.0, 2026-12-07, stage commands on 3 s float tones
 clipped at 0.98, SDR against the clean tone through the same dewind):
 

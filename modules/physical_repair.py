@@ -52,7 +52,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import cathar_repair_apl, event_repair, wav_blocks
+from . import cathar_repair_apl, declip_first, event_repair, wav_blocks
 from .config import (
     APL_DEPOP_MIN_PROMINENCE_DB,
     APL_DEPOP_THRESHOLD,
@@ -180,7 +180,8 @@ def _stage_plan(source_wav, strategy):
     return {
         "depop": clicks and APL_DEPOP_THRESHOLD > 0.0,
         "decrackle": clicks,
-        "declip": bool(_profile_value(strategy, "has_clipping", False)),
+        # Not again when cathar's declip already ran ahead of the high-passes (`cathar_declip_first`).
+        "declip": bool(_profile_value(strategy, "has_clipping", False)) and not declip_first.done(strategy),
         "azimuth": abs(float(_profile_value(strategy, "azimuth_delay_ms", 0.0))) >= AZIMUTH_MIN_MS,
         "inpaint": detect_mute_spans(source_wav) > 0,
     }
