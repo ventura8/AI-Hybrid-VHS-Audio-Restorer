@@ -316,10 +316,12 @@ def continuous_runs(levels, raised):
     """The raised frames whose run keeps its phase across both of its edges ([frames]): hum that steps or rises
     carries its phase on, frame to frame, on every harmonic, while a note or chord entering on the hum's lines puts
     its own phase there (within `RISE_PHASE_DEG` on each standing harmonic of `levels`, [frames, harmonics];
-    real levels carry no phase and keep every run)."""
+    real levels carry no phase and keep every run; a non-finite level at an edge breaks
+    its run, as a zero one does)."""
     labels, _count = scipy.ndimage.label(raised)
     edges = np.flatnonzero(np.diff(raised.astype(np.int8)))
     turn = np.real(levels[edges + 1] * np.conj(levels[edges])) / np.maximum(np.abs(levels[edges + 1] * levels[edges]), 1e-30)
+    turn = np.where(np.isfinite(turn), turn, -1.0)
     broken = np.min(turn, axis=1, initial=1.0) < np.cos(np.radians(RISE_PHASE_DEG))
     rejected = labels[edges[broken]] + labels[edges[broken] + 1]
     return raised & ~np.isin(labels, rejected)

@@ -1484,6 +1484,16 @@ Each block fits its own hum series and finds its own glitch train.
   gate (three standing harmonics, ratios within 6 dB) failed too: hum on
   two lines lost its rise (1.7 dB, 25% left). A note whose phase happens to
   continue the hum's at both edges still reads as hum.
+  Measured limits: a real hum step whose phase jumps about 90 degrees or
+  more at its edges (a mains phase jump, a tape edit, a capture switch)
+  loses the rise and is held at the quiet cap, hum removed -1.3 dB against
+  -56 dB. That is the conservative direction: the hum is under-subtracted
+  and the programme is never eaten. Jumps up to about 45 degrees pass, as
+  the 15-frame steady median smooths them. About 7.5% of random bass notes
+  (6 of 80 in a Monte Carlo of a 50 Hz +-1 Hz note with random partial
+  phases) still keep the rise and are subtracted as hum. A run covering the
+  whole span has no edges and is always kept. A non-finite level at an edge
+  breaks its run, as a zero one does.
   A note that fills a whole span with no pause in it still reads as hum, and
   so does a note held through the pauses themselves: the quiet frames then
   carry the note, and the cap lets it be subtracted.
