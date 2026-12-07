@@ -50,12 +50,12 @@ def test_every_segment_sample_sees_eight_seconds_of_real_signal_either_side():
 def test_the_window_is_the_real_span_in_whole_hops_and_never_over_21_s():
     module = _runner()
     hop = module.HOP_SIZE
-    spans = [1, hop, hop + 1, module.WINDOW - 1, module.WINDOW]
-    expected = [hop, hop, 2 * hop, module.WINDOW, module.WINDOW]
+    spans = [40 * hop - 1, 40 * hop, 40 * hop + 1, module.WINDOW - 1, module.WINDOW]
+    expected = [40 * hop, 40 * hop, 41 * hop, module.WINDOW, module.WINDOW]
     assert [module.window_length(span) for span in spans] == expected
 
 
-def test_a_short_piece_is_predicted_in_its_own_hops_not_21_s():
+def test_a_short_piece_is_predicted_in_the_shortest_window_not_21_s():
     module = _runner()
     hop = module.HOP_SIZE
     seen = []
@@ -66,8 +66,17 @@ def test_a_short_piece_is_predicted_in_its_own_hops_not_21_s():
 
     piece = np.arange(1, 1001, dtype=np.float32)
     pred = module._segment_prediction(denoise, piece, (0, 1000), 0, 1)
-    assert seen == [2 * hop]
+    assert seen == [33 * hop]
     np.testing.assert_array_equal(pred, piece)
+
+
+def test_a_piece_under_33_hops_is_padded_to_the_shortest_window_the_model_takes():
+    # The U-Net's six stride-2 levels mirror-pad the frames: 1-32 hops failed in the tool's venv, 33 ran.
+    module = _runner()
+    hop = module.HOP_SIZE
+    assert module.MIN_WINDOW == 33 * hop
+    spans = [1, hop, hop + 1, 32 * hop, 32 * hop + 1, 33 * hop, 33 * hop + 1]
+    assert [module.window_length(span) for span in spans] == [33 * hop] * 6 + [34 * hop]
 
 
 def test_a_full_window_keeps_its_length_and_the_segment_sits_at_its_offset():

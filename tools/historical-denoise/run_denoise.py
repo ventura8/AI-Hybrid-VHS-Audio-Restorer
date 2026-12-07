@@ -33,6 +33,9 @@ OVERLAP = 2048
 # Real context either side of each segment, and the longest window it is predicted in (zero-padded only past the file).
 CONTEXT = MODEL_RATE * 8
 WINDOW = SEGMENT + 2 * CONTEXT
+# The shortest window the U-Net takes: its six stride-2 encoder levels mirror-pad the frame axis, which fails on 32 hops
+# or fewer (every length of 1-32 hops raised InvalidArgumentError in the tool's venv; 33 to 200 hops ran).
+MIN_WINDOW = 33 * HOP_SIZE
 UNET_ARGS = types.SimpleNamespace(
     activation="elu",
     use_SAM=True,
@@ -206,8 +209,9 @@ class _Tail:
 
 def window_length(span):
     """The window a `span`-sample piece is predicted in: the piece rounded up to whole STFT hops, never over `WINDOW`,
-    so a short file or an edge segment is not padded out to 21 s of zeros."""
-    return min(WINDOW, -(-int(span) // HOP_SIZE) * HOP_SIZE)
+    so a short file or an edge segment is not padded out to 21 s of zeros, and never under `MIN_WINDOW`, the shortest
+    window the model takes."""
+    return min(WINDOW, max(MIN_WINDOW, -(-int(span) // HOP_SIZE) * HOP_SIZE))
 
 
 def _segment_prediction(denoise, piece, core, index, count):

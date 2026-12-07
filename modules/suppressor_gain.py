@@ -468,14 +468,20 @@ class SoftPresence(SoftCells):
         if self.reference_wav is None:
             return np.mean(np.abs(reference) ** 2, axis=1), first
         with sf.SoundFile(str(self.reference_wav)) as handle:
-            low = max(0, first - SOFT_PRESENCE_CONTEXT)
             high = min(_frame_count(handle.frames), first + len(reference) + SOFT_PRESENCE_CONTEXT)
-            spectra = spectral_suppress._spectra(_read_frames(handle, low, high, handle.frames))
-        power = np.mean(np.abs(spectra) ** 2, axis=1)
+            # A block that starts past the reference's last frame and its context reads no frame of it: all silence.
+            low = min(max(0, first - SOFT_PRESENCE_CONTEXT), high)
+            power = self._read_power(handle, low, high)
         # The restored file can run a hop or more past the reference: its frames read as silence, so `held` always
         # covers the block and its context.
         short = max(0, first + len(reference) + SOFT_PRESENCE_CONTEXT - low - len(power))
         return np.pad(power, ((0, short), (0, 0))), low
+
+    def _read_power(self, handle, low, high):
+        """The channel-mean power of the reference's frames [low, high); none when the span is empty."""
+        if low >= high:
+            return np.zeros((0, len(self.noise)))
+        return np.mean(np.abs(spectral_suppress._spectra(_read_frames(handle, low, high, handle.frames))) ** 2, axis=1)
 
     def raise_presence(self, presence):
         """The presence raised toward 1 where the frame's weight says soft programme."""
