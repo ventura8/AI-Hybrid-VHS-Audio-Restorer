@@ -12,8 +12,11 @@ A step counts only when both move the opposite ways a flip moves them, by at lea
 `FLOOR_STEP_DB` between the `STEP_S` medians either side of a row: a change of programme lifts or lowers both bands
 together, a dropout lowers both. A span between a flip to the linear track and the next flip back (or the tape's end;
 a tape whose first flip goes to Hi-Fi starts on the linear track) is linear-only when its own median bandwidth reads
-under `LINEAR_HF_REL_DB`. A tape with no flip is never marked: a band-limited Hi-Fi master and a whole linear-track
-capture read alike without a step between them.
+under `LINEAR_HF_REL_DB`; the head span before a first flip to Hi-Fi must also read the linear track's floor, its median
+`mid_db` at least `FLOOR_STEP_DB` over the next span's, whose bandwidth reads wide. Within `STEP_S` of either end the
+medians read only the tape's own rows, at least `MIN_SIDE_S` of them. Of two flips the same way in a row the stronger
+step stands. A row's events start at `row * hop`, where `vhs_analysis` starts the row. A tape with no flip is never
+marked: a band-limited Hi-Fi master and a whole linear-track capture read alike without a step between them.
 """
 
 from dataclasses import dataclass
@@ -26,6 +29,7 @@ MID_BAND_HZ = (3000.0, 8000.0)
 HIGH_BAND_HZ = (12000.0, 16000.0)
 SMOOTH_S = 1.0
 STEP_S = 2.0
+MIN_SIDE_S = 0.5
 BANDWIDTH_STEP_DB = 12.0
 FLOOR_STEP_DB = 8.0
 LINEAR_HF_REL_DB = -12.0
@@ -63,12 +67,23 @@ def _smooth(values, size):
     return scipy.ndimage.median_filter(values, size, mode="nearest")
 
 
-def steps(series, width):
-    """Per row, the median of the `width` rows from it on less the median of the `width` rows before it."""
-    padded = np.pad(np.asarray(series, dtype=np.float64), width, mode="edge")
-    medians = np.median(np.lib.stride_tricks.sliding_window_view(padded, width), axis=1)
+def steps(series, width, min_rows=None):
+    """Per row, the median of the `width` rows from it on less the median of the `width` rows before it; near an end
+    each side reads only the rows the series holds, and a side with fewer than `min_rows` of them reads no step."""
+    min_rows = max(1, width // 4) if min_rows is None else max(1, int(min_rows))
+    padded = np.pad(np.asarray(series, dtype=np.float64), width, mode="constant", constant_values=np.nan)
+    medians = _side_medians(np.lib.stride_tricks.sliding_window_view(padded, width), min_rows)
     count = len(series)
-    return medians[slice(width, width + count)] - medians[:count]
+    return np.nan_to_num(medians[slice(width, width + count)] - medians[:count], nan=0.0)
+
+
+def _side_medians(windows, min_rows):
+    """Each window's median over its real rows, NaN where fewer than `min_rows` are real."""
+    out = np.full(len(windows), np.nan)
+    usable = np.sum(np.isfinite(windows), axis=1) >= min_rows
+    if usable.any():
+        out[usable] = np.nanmedian(windows[usable], axis=1)
+    return out
 
 
 def _peaks(score):
@@ -80,29 +95,57 @@ def _peaks(score):
 
 def flips(found, rows_per_s):
     """`[(row, to_linear)]`: each joint bandwidth and floor step of `found` (`Readings`), in order."""
+    return [(row, to_linear) for row, to_linear, _score in scored_flips(found, rows_per_s)]
+
+
+def scored_flips(found, rows_per_s):
+    """`[(row, to_linear, score)]`: `flips` with each step's strength (its peak margin over the thresholds)."""
     width = max(1, int(round(STEP_S * rows_per_s)))
-    band, floor = steps(found.hf_rel_db, width), steps(found.mid_db, width)
+    min_rows = max(1, int(round(MIN_SIDE_S * rows_per_s)))
+    band, floor = steps(found.hf_rel_db, width, min_rows), steps(found.mid_db, width, min_rows)
     down = np.minimum(-band / BANDWIDTH_STEP_DB, floor / FLOOR_STEP_DB) - 1.0
     up = np.minimum(band / BANDWIDTH_STEP_DB, -floor / FLOOR_STEP_DB) - 1.0
-    marked = [(row, True) for row in _peaks(down)] + [(row, False) for row in _peaks(up)]
+    marked = [(row, True, float(down[row])) for row in _peaks(down)] + [(row, False, float(up[row])) for row in _peaks(up)]
     return sorted(marked)
 
 
 def _state_changes(marked):
-    """The flips that change the track, the first one setting the state the tape starts in."""
-    kept, state = [], None if not marked else not marked[0][1]
-    for row, to_linear in marked:
-        if to_linear != state:
-            kept.append((row, to_linear))
-            state = to_linear
-    return kept
+    """The flips (`(row, to_linear, score)`) that change the track as `(row, to_linear)`, the first one setting the
+    state the tape starts in; of two flips the same way in a row the stronger one stands."""
+    kept = []
+    for flip in marked:
+        _keep_stronger(kept, flip)
+    return [(row, to_linear) for row, to_linear, _score in kept]
+
+
+def _keep_stronger(kept, flip):
+    """Append `flip` to `kept`, or let it replace the last flip when both go the same way and it is stronger."""
+    if not kept or kept[-1][1] != flip[1]:
+        kept.append(flip)
+    elif flip[2] > kept[-1][2]:
+        kept[-1] = flip
 
 
 def spans(found, rows_per_s):
     """`[(lo, hi)]` rows (hi exclusive) of each linear-only span of `found`, none on a tape without a flip."""
-    bounds, states = _pieces(_state_changes(flips(found, rows_per_s)), len(found.hf_rel_db))
-    pieces = zip(bounds[:-1], bounds[1:], states)
-    return [(lo, hi) for lo, hi, linear in pieces if linear and _narrow(found, lo, hi)]
+    bounds, states = _pieces(_state_changes(scored_flips(found, rows_per_s)), len(found.hf_rel_db))
+    pieces = list(zip(bounds[:-1], bounds[1:], states))
+    return [(lo, hi) for index, (lo, hi, linear) in enumerate(pieces) if linear and _linear_piece(found, pieces, index)]
+
+
+def _linear_piece(found, pieces, index):
+    """Whether piece `index`, marked linear, reads the linear track: narrow, and for the head span also the linear
+    track's floor over the wide span after it."""
+    lo, hi, _linear = pieces[index]
+    return _narrow(found, lo, hi) and (index > 0 or _head_floor(found, pieces))
+
+
+def _head_floor(found, pieces):
+    """Whether the head span's median floor stands `FLOOR_STEP_DB` over the next span's, which reads wide."""
+    lo, hi = pieces[0][:2]
+    after_lo, after_hi = pieces[1][:2]
+    rise = np.median(found.mid_db[lo:hi]) - np.median(found.mid_db[after_lo:after_hi])
+    return rise >= FLOOR_STEP_DB and not _narrow(found, after_lo, after_hi)
 
 
 def _pieces(kept, count):

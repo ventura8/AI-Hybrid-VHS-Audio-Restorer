@@ -2117,9 +2117,13 @@ Read it before measuring hum again. No holdout clip was used.
   reverse). A span is linear-only when its 12-16 kHz floor sits 12 dB or
   more under its 3-8 kHz floor; a tape with no flip is never marked.
 - Measured on 400 synthetic floor-row tapes with programme steps, tilts and
-  dropouts: 384 of 400 flips found within 1 s (the misses: flips onto a
+  dropouts: 389 of 400 flips found within 1 s (the misses: flips onto a
   Hi-Fi scene whose floor already stood near the linear hiss), and 0 false
   alarms on 200 tapes without a flip (`tests/unit/test_track_flip.py`).
+  384 before the end fix: near either end the medians read only real rows
+  (at least 0.5 s). A head span before a first flip to Hi-Fi also needs
+  its floor 8 dB over the wide span after it; of two same-way flips in a
+  row the stronger stands; events start at `row * hop`, pass 1's row start.
 - `two_pass_linear_hiss_cap` (off; `two_pass_linear_hiss_cap_hz` 12000)
   holds the tracked print's factor at or under one there on linear-only
   frames; it acts only with `two_pass_tracked_print` or

@@ -113,8 +113,54 @@ def test_a_tape_without_a_flip_is_never_marked_even_on_the_linear_track():
 
 
 def test_a_repeated_flip_the_same_way_keeps_the_state():
-    assert track_flip._state_changes([(10, True), (20, True), (30, False)]) == [(10, True), (30, False)]
+    assert track_flip._state_changes([(10, True, 1.0), (20, True, 0.5), (30, False, 1.0)]) == [(10, True), (30, False)]
     assert track_flip._state_changes([]) == []
+
+
+def test_of_two_flips_the_same_way_the_stronger_stands():
+    marked = [(10, True, 0.2), (20, True, 1.5), (30, False, 1.0), (40, False, 0.4)]
+    assert track_flip._state_changes(marked) == [(20, True), (30, False)]
+
+
+def test_near_an_end_the_step_reads_only_real_rows():
+    series = np.concatenate([np.zeros(3), np.full(30, 10.0)])
+    assert track_flip.steps(series, 20, 2)[3] == pytest.approx(10.0)
+    assert track_flip.steps(series, 20, 4)[3] == 0.0
+    assert track_flip.steps(series, 20, 2)[0] == 0.0
+    tail = np.concatenate([np.full(30, 10.0), np.zeros(3)])
+    assert track_flip.steps(tail, 20, 2)[30] == pytest.approx(-10.0)
+
+
+def test_a_flip_in_the_first_seconds_reads_its_full_step():
+    rng = np.random.default_rng(6)
+    floor = np.tile(_hifi_row(), (400, 1))
+    floor[:12] = _linear_row(rng)
+    floor += rng.normal(0.0, 1.5, floor.shape)
+    found = track_flip.readings(floor, CENTRES, ROWS_PER_S)
+    ((row, to_linear, score),) = track_flip.scored_flips(found, ROWS_PER_S)
+    assert abs(row - 12) <= 10 and not to_linear and score > 1.0
+
+
+def test_a_band_limited_hifi_head_without_the_linear_floor_is_not_marked():
+    found = track_flip.Readings(np.full(400, 5.0), np.full(400, -60.0))
+    found.hf_rel_db[:200] = -20.0
+    found.mid_db[180:200] = -48.0
+    assert [to_linear for _row, to_linear in track_flip.flips(found, ROWS_PER_S)] == [False]
+    assert track_flip.spans(found, ROWS_PER_S) == []
+    found.mid_db[:200] = -48.0
+    ((lo, hi),) = track_flip.spans(found, ROWS_PER_S)
+    assert lo == 0 and abs(hi - 200) <= 10
+
+
+def test_the_head_floor_needs_a_wide_span_after_it():
+    found = track_flip.Readings(np.full(40, -20.0), np.zeros(40))
+    found.mid_db[:20] = 20.0
+    assert not track_flip._head_floor(found, [(0, 20, True), (20, 40, False)])
+
+
+def test_rows_start_where_vhs_analysis_starts_them():
+    analysis = vhs_analysis.Analysis(RATE, HOP, 2, np.zeros(0))
+    assert analysis.sample(3) == 3 * HOP
 
 
 def test_a_span_whose_bandwidth_stays_wide_is_not_marked():
