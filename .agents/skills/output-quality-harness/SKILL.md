@@ -3772,3 +3772,26 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
   BEL character (`D:\ai_restore_work` became `D:<BEL>i_restore_work`).
   Edit `.cmd` and `.md` files that hold backslash paths with the Edit tool,
   then verify the bytes.
+
+- Facts from the v1.5.2 baseline (2026-12-07):
+
+  - cmd.exe splits batch arguments on commas: an unquoted
+    `run_x.cmd a,b` gives `%1` = `a`. Quote the list and read it with
+    `set "STEPS=%~1"`.
+  - `Win32_OperatingSystem.FreePhysicalMemory` leaves out the standby
+    cache. Gate on available memory
+    (`Win32_PerfFormattedData_PerfOS_Memory` `AvailableBytes`): a 24 GB
+    free-only gate stalled the baseline for hours with 27 GB usable.
+  - A busy check that matches command lines also matches a monitor shell
+    whose own command line names the pattern (a bash loop polling
+    `baseline_prerender|...`). Filter by process `Name` too (`cmd.exe`,
+    `python.exe`, `powershell.exe`).
+  - Rewriting a `.cmd` while cmd runs it corrupts the run (cmd re-reads by
+    byte offset): regenerate only named files that are not running.
+  - `timeout` does not wait in a background cmd; sleep with PowerShell
+    `Start-Sleep`.
+  - The app exits 1 with "[Skip] ... nothing to restore" on an input with
+    no audio (a 0.023 s IA clip); `scripts/confirm_presets_skips.py` counts
+    that as a skip.
+  - `release.yml` has a `dry_run` input. Run 47880502146 failed on an
+    MD013 line in this skill: run the Markdown gates before dispatching.
