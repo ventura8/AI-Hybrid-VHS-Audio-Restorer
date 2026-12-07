@@ -1587,6 +1587,20 @@ Each block fits its own hum series and finds its own glitch train.
   field off that shape, or is over 3 times its size: 20.21 dB now, the whole
   file 22.84 to 23.10. Detection is untouched (344 wow cases and flutter grid
   as round 7).
+  Round 9 (`tests/unit/test_headswitch_buzz_round9.py`): a field's head is
+  its parity on the dense detected train, so a period 0.1% off no longer
+  flips the heads past a 600-field gap; in template mode each head's median
+  change is read over all its fields (the template's change where it was
+  enough) and only the filled ones are judged; a head with fewer than 8
+  fields refuses nothing. Each test is widened by half the programme level
+  around the gap over its head's median (the quieter of two 12-gap flanks)
+  times the root of the gap's length, the fill's own error: under loud
+  voiced speech the error went from 5.9 dB under the buzz alone to 12.0 dB
+  under it, the round 8 hit spans holding 20.21 dB (whole file 23.10 to
+  23.36). A change is read against its head's median moved up to a sample
+  either way: a ringing glitch located a sample off reads as opposed, and
+  refusing those left-over fields failed the template test (-16.6 dB; it
+  stays -24.4).
   Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.

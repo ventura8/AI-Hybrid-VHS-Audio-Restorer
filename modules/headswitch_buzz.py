@@ -125,6 +125,15 @@ LOCATE_MIN = 4.0
 PROGRAMME_SHAPE_RATIO = 2.0
 PROGRAMME_SHAPE_SHARE = 0.5
 PROGRAMME_SIZE_RATIO = 3.0
+# Round 9: under loud programme the fill's own prediction error dominates a field's change, so each test above is
+# widened by this share of the programme's level around the gap over its head's median level (the quieter of the two
+# flanks, `PROGRAMME_FLANK_GAPS` gaps wide each, so a transient's onset, quiet before the gap, earns none), times
+# the root of the gap's length: the error of a fill as loud as the programme around it.
+PROGRAMME_INTERP_SHARE = 0.5
+PROGRAMME_FLANK_GAPS = 12
+# ... and a change is read against its head's median moved by up to this many samples, the closest (a located
+# instant a sample off its glitch).
+PROGRAMME_SHIFT = 1
 # Presence is judged over this many fields either side: the train is there when their glitches' median envelope
 # stands this far over the median half a field away, and a field there keeps its glitch at `LOCATE_MIN` or at this
 # share of its neighbours' level, whichever is lower.
@@ -832,22 +841,53 @@ def repair(signal, start, end, sample_rate, template=False, rates=FIELD_RATES_HZ
     if found is None:
         return None
     instants, before, after, period = found
-    repaired = np.asarray(signal, dtype=np.float64).copy()
+    original = np.asarray(signal, dtype=np.float64)
+    repaired = original.copy()
     instants = instants + start
+    judged = np.ones(len(instants), dtype=bool)
     if template and subtract_template(repaired, instants, sample_rate, period):
-        instants = _left_by_template(repaired, start, end, instants, before, after)
+        judged = _left_by_template(repaired, start, end, instants, before, after)
     unfilled = repaired.copy()
-    fill_gaps(repaired, instants, before, after)
-    keep_programme(repaired, unfilled, instants, before, after, period)
+    fill_gaps(repaired, instants[judged], before, after)
+    keep_programme(repaired, unfilled, instants, before, after, period, train=(original, judged))
     return signal[start:end] - repaired[start:end]
 
 
-def keep_programme(repaired, unfilled, instants, before, after, period):
-    """Puts back, in place, the audio under each glitch whose fill reads as programme (`programme_fields`)."""
-    refused = programme_fields(_changes(unfilled - repaired, instants, before, after), field_indices(instants, period) % 2)
+def keep_programme(repaired, unfilled, instants, before, after, period, train=None):
+    """Puts back, in place, the audio under each judged glitch whose fill reads as programme (`programme_fields`).
+
+    `instants` is the whole detected train, so each field's head comes from the dense train (round 9: counted over
+    a sparse one, a long gap's rint(gap / period) slips a field once the period is off by over half a field across
+    it, and every later head flips). `train` is (the audio before any repair, which glitches were filled): every
+    field's whole change against that audio (the template's, or the template's and the fill's) builds its head's
+    median, and only the filled ones are judged; without it every glitch was filled from `unfilled`. A head with
+    fewer than `MIN_FIELDS` fields is never refused.
+    """
+    reference, judged = train if train is not None else (unfilled, np.ones(len(instants), dtype=bool))
+    changes = _changes(reference - repaired, instants, before, after)
+    levels = flank_levels(unfilled, instants, before, after)
+    refused = programme_fields(changes, field_heads(instants, period), levels) & judged
     for instant in instants[refused]:
         gap = slice(max(0, instant - before), instant + after)
         repaired[gap] = unfilled[gap]
+
+
+def field_heads(instants, period):
+    """Each glitch's head, the parity of its field counted over the dense train it was detected in."""
+    return field_indices(instants, period) % 2
+
+
+def flank_levels(samples, instants, before, after):
+    """Each glitch's programme level: the RMS of the quieter of its two flanks, `PROGRAMME_FLANK_GAPS` gaps wide."""
+    width = PROGRAMME_FLANK_GAPS * (before + after)
+    padded = np.pad(np.asarray(samples, dtype=np.float64), (width + before, width + after))
+    levels = np.zeros(len(instants))
+    for row, instant in enumerate(instants):
+        centre = instant + width + before
+        ahead = padded[slice(centre - before - width, centre - before)]
+        behind = padded[slice(centre + after, centre + after + width)]
+        levels[row] = min(np.sqrt(np.mean(ahead**2)), np.sqrt(np.mean(behind**2)))
+    return levels
 
 
 def _changes(change, instants, before, after):
@@ -856,42 +896,71 @@ def _changes(change, instants, before, after):
     return np.stack([padded[slice(i, i + before + after)] for i in instants]) if len(instants) else np.zeros((0, before + after))
 
 
-def programme_fields(changes, heads):
-    """Whether each field's change reads as programme rather than its head's glitch, by head (`PROGRAMME_*`)."""
+def programme_fields(changes, heads, levels=None):
+    """Whether each field's change reads as programme rather than its head's glitch, by head (`PROGRAMME_*`).
+
+    `levels` (`flank_levels`) widens each test by the fill error the programme around the gap allows; a head with
+    fewer than `MIN_FIELDS` fields refuses nothing.
+    """
+    levels = np.zeros(len(changes)) if levels is None else np.asarray(levels, dtype=np.float64)
     refused = np.zeros(len(changes), dtype=bool)
     for head in (0, 1):
         members = np.flatnonzero(heads == head)
         if len(members) >= MIN_FIELDS:
-            refused[members] = _off_template(changes[members])
+            refused[members] = _off_template(changes[members], _allowance(levels[members], changes.shape[1]))
     return refused
 
 
-def _off_template(changes):
+def _allowance(levels, length):
+    """The fill error each field's programme allows, over its head's median level (`PROGRAMME_INTERP_SHARE`)."""
+    return PROGRAMME_INTERP_SHARE * np.sqrt(length) * np.maximum(levels - np.median(levels), 0.0)
+
+
+def _off_template(changes, allowance):
     """`programme_fields` for one head's changes against their median, the template."""
     template = np.median(changes, axis=0)
     energy = float(template @ template)
     if energy <= 0.0:
         return np.zeros(len(changes), dtype=bool)
-    scale = changes @ template / energy
-    shape = np.linalg.norm(changes - np.outer(scale, template), axis=1)
-    size = np.linalg.norm(changes, axis=1) / np.sqrt(energy)
-    off_shape = shape > np.maximum(PROGRAMME_SHAPE_RATIO * np.median(shape), PROGRAMME_SHAPE_SHARE * np.sqrt(energy))
-    return (scale < 0) | off_shape | (size > PROGRAMME_SIZE_RATIO)
+    norm = np.sqrt(energy)
+    scale, shape = _best_fit(changes, template, energy)
+    size = np.linalg.norm(changes, axis=1)
+    off_shape = shape > np.maximum(PROGRAMME_SHAPE_RATIO * np.median(shape), PROGRAMME_SHAPE_SHARE * norm) + allowance
+    return (scale * norm < -allowance) | off_shape | (size > PROGRAMME_SIZE_RATIO * norm + allowance)
+
+
+def _best_fit(changes, template, energy):
+    """Each change's (scale, distance) against the template moved by up to `PROGRAMME_SHIFT` samples, the closest.
+
+    A glitch located a sample off its head's median reads, on a ringing glitch, as pointing against it; in template
+    mode those are exactly the fields the template leaves to interpolation (round 9).
+    """
+    shifted = np.stack([_shift(template, step) for step in range(-PROGRAMME_SHIFT, PROGRAMME_SHIFT + 1)])
+    scales = changes @ shifted.T / energy
+    shapes = np.linalg.norm(changes[:, None, :] - scales[:, :, None] * shifted[None, :, :], axis=2)
+    best = np.argmin(shapes, axis=1)
+    rows = np.arange(len(changes))
+    return scales[rows, best], shapes[rows, best]
+
+
+def _shift(template, step):
+    """The template moved `step` samples later, zero-filled."""
+    moved = np.roll(template, step)
+    moved[slice(None, step) if step > 0 else slice(len(moved) + step, None)] = 0.0
+    return moved
 
 
 def _left_by_template(repaired, start, end, instants, before, after):
-    """The glitches whose core still stands out once the template is subtracted; only those are interpolated.
+    """Which glitches whose core still stands out once the template is subtracted; only those are interpolated.
 
     Interpolation replaces the programme under a glitch with a prediction of it, which costs programme where the
     programme is loud; where the template took the glitch, the programme under it stays as it was.
     """
     envelope = outlier_envelope(repaired[start:end])
     left = [
-        i
-        for i in instants
-        if float(np.max(envelope[slice(max(0, i - start - before), max(1, i - start + after))], initial=0.0)) >= LOCATE_MIN
+        float(np.max(envelope[slice(max(0, i - start - before), max(1, i - start + after))], initial=0.0)) >= LOCATE_MIN for i in instants
     ]
-    return np.asarray(left, dtype=np.int64)
+    return np.asarray(left, dtype=bool)
 
 
 def _rates(span):
