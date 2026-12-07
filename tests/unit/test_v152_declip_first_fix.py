@@ -1,6 +1,5 @@
-"""v1.5.2 review of `cathar_declip_first`: DC, a twice-run declip, the map's timeline and the cache's fingerprint."""
+"""v1.5.2 review of `cathar_declip_first`: a rail clip under DC, memory, no second declip, the map's timeline, the fingerprint."""
 
-import shutil
 from pathlib import Path
 
 import numpy as np
@@ -9,7 +8,7 @@ import soundfile as sf
 
 import modules.config as cfg
 import modules.processing as processing
-from modules import cathar, cathar_spans, declip_first, physical_repair
+from modules import cathar, cathar_declip_split, cathar_spans, declip_first, declip_threshold, physical_repair
 from tests.unit import cathar_repair_apl_audio as shared
 
 RATE = 8000
@@ -24,27 +23,79 @@ def _on(monkeypatch):
     return monkeypatch
 
 
-def _tone(dc):
+def _tone(dc, amplitude=0.88, rail=None):
     t = np.arange(4 * RATE) / RATE
-    wave = 0.88 * np.sin(2 * np.pi * 50.0 * t) + dc
-    return np.stack([wave, wave], axis=1)
+    wave = amplitude * np.sin(2 * np.pi * 50.0 * t) + dc
+    wave = wave if rail is None else np.clip(wave, -1.0, rail)
+    return np.stack([wave, wave], axis=1).astype(np.float32)
 
 
-def test_the_declip_reads_the_source_without_its_dc_and_gives_it_back(tmp_path, on):
+REPAIRED = 0.5
+
+
+def _fake_parts(cmd_args, pairs, _workers, _total_duration, per_channel):
+    """cathar's declip on each part at its own `-t`: every sample at or over it rewritten, every one under it kept."""
+    for command, (part_in, part_out) in zip(cathar_declip_split._part_commands(cmd_args, len(pairs), per_channel), pairs):
+        with sf.SoundFile(str(part_in)) as handle:
+            rate, samples = handle.samplerate, handle.read(dtype="float32", always_2d=True)
+        threshold = float(command[command.index("--threshold") + 1])
+        samples[np.abs(samples) >= threshold] = REPAIRED
+        sf.write(str(part_out), samples, rate, subtype="FLOAT")
+
+
+@pytest.fixture(name="declip")
+def _declip(on):
+    on.setattr(cathar_declip_split, "_run_parts", _fake_parts)
+    return on
+
+
+def _declipped(tmp_path, samples):
     source = tmp_path / "in.wav"
-    sf.write(str(source), _tone(0.1), RATE, subtype="FLOAT")
-    peaks = []
-
-    def step(wav, work_dir, total_duration=None):
-        samples, _rate = sf.read(str(wav), always_2d=True)
-        peaks.append(float(np.max(samples[RATE:-RATE])))
-        return Path(shutil.copy(wav, Path(work_dir) / "declipped.wav"))
-
-    on.setattr(cathar, "_cathar_declip_step", step)
+    sf.write(str(source), samples, RATE, subtype="FLOAT")
     wav = declip_first.apply(source, tmp_path, "cathar", {}, CFG)[0]
-    assert peaks[0] < 0.95
-    restored, _rate = sf.read(str(wav), always_2d=True)
-    assert np.max(np.abs(restored - _tone(0.1))) < 1e-5
+    return sf.read(str(wav), dtype="float32", always_2d=True)[0]
+
+
+def test_a_rail_clip_under_a_dc_offset_is_repaired(tmp_path, declip):
+    """`clip(0.9 sin + 0.1, -1, 0.99)`: its plateau is flat at 0.99 in the raw source, so the measured `-t` finds it."""
+    restored = _declipped(tmp_path, _tone(0.1, 0.9, 0.99))
+    assert np.count_nonzero(restored == REPAIRED) > 100
+    assert np.max(restored) < 0.99
+
+
+def test_a_dc_lifted_peak_with_no_plateau_keeps_its_bytes(tmp_path, declip):
+    source = _tone(0.1)
+    assert np.max(source) > 0.97
+    np.testing.assert_array_equal(_declipped(tmp_path, source), source)
+
+
+def test_the_threshold_is_measured_whatever_the_threshold_mode(tmp_path, declip):
+    declip.setattr(cfg, "CATHAR_DECLIP_THRESHOLD_MODE", "fixed")
+    assert declip_first.fingerprint({})["threshold_mode"] == declip_threshold.DETECTED
+    assert np.count_nonzero(_declipped(tmp_path, np.clip(_tone(0.0, 0.9), -0.7, 0.7)) == REPAIRED) > 100
+
+
+def test_no_step_reads_the_whole_file(tmp_path, declip):
+    """60 s of stereo at 48 kHz, read only in blocks of at most `declip_threshold.BLOCK` frames."""
+    rate = 48000
+    t = np.arange(60 * rate) / rate
+    wave = np.clip(0.9 * np.sin(2 * np.pi * 50.0 * t) + 0.1, -1.0, 0.99).astype(np.float32)
+    source = tmp_path / "long.wav"
+    sf.write(str(source), np.stack([wave, wave], axis=1), rate, subtype="FLOAT")
+    real_blocks, sizes = sf.blocks, []
+
+    def blocks(path, blocksize=None, **kwargs):
+        sizes.append(blocksize)
+        return real_blocks(path, blocksize=blocksize, **kwargs)
+
+    declip.setattr(sf, "read", _refuse)
+    declip.setattr(sf, "blocks", blocks)
+    declip_first.apply(source, tmp_path, "cathar", {}, CFG)
+    assert sizes and all(size is not None and size <= declip_threshold.BLOCK for size in sizes)
+
+
+def _refuse(*_args, **_kwargs):
+    raise AssertionError("a whole-file read")
 
 
 def test_physical_repair_does_not_declip_again_once_done(monkeypatch):
@@ -62,7 +113,7 @@ def _shifted_strategy():
 def test_the_cathar_path_reads_the_map_in_the_source_timeline(tmp_path, on):
     held = []
     on.setattr(cathar_spans, "active", _recording(cathar_spans.active, held))
-    on.setattr(cathar, "_cathar_declip_step", lambda wav, work_dir, total_duration=None: Path(wav))
+    on.setattr(cathar, "_cathar_declip_step", lambda wav, work_dir, threshold=None, total_duration=None: Path(wav))
     strategy = _shifted_strategy()
     sf.write(str(tmp_path / "in.wav"), np.zeros((800, 2)), RATE, subtype="FLOAT")
     declip_first.apply(tmp_path / "in.wav", tmp_path, "cathar", strategy, CFG)
@@ -81,7 +132,6 @@ def _recording(real, held):
     "name, value",
     [
         ("CATHAR_DECLIP_THRESHOLD", 0.9),
-        ("CATHAR_DECLIP_THRESHOLD_MODE", "detected"),
         ("CATHAR_DECLIP_METHOD", "social"),
         ("CATHAR_DECLIP_MODE", "detected"),
     ],
@@ -101,7 +151,7 @@ def test_the_fingerprint_follows_the_clip_spans():
 def test_a_changed_threshold_names_another_preconditioned_file(tmp_path, on):
     names = []
     on.setattr(processing, "_filter_precondition_step", lambda wav, out, precond, total_duration=None: names.append(out.name) or out)
-    on.setattr(cathar, "_cathar_declip_step", lambda wav, work_dir, total_duration=None: Path(wav))
+    on.setattr(cathar, "_cathar_declip_step", lambda wav, work_dir, threshold=None, total_duration=None: Path(wav))
     sf.write(str(tmp_path / "in.wav"), np.zeros((800, 2)), RATE, subtype="FLOAT")
     for threshold in (0.95, 0.9):
         on.setattr(cfg, "CATHAR_DECLIP_THRESHOLD", threshold)

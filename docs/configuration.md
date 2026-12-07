@@ -3108,20 +3108,28 @@ file is never reused across the switch), and the chain's own declip does
 not run again (`modules/declip_first.py`). Off, every output keeps its
 bytes (`tests/unit/test_v152_declip_first.py`).
 
-`-t` is an absolute level, so the declip reads each channel with its DC
-taken out: a zero-phase 2 Hz low-pass (the graph's DC blocker's corner)
-splits off the slow part, the declip runs on the rest and the slow part is
-added back, so the graph's DC blocker removes it as before. Without it a
-+0.1 offset lifts 0.88 programme peaks to 0.98, over the fixed 0.95. Where
-the declip changes nothing the sum is the source to float32 rounding. The
-cathar path reads the defect map in the source's own timeline
-(`event_repair.load_map`), never the one shifted by the azimuth delay. When
-APL's cathar repair fails as a whole, the physical repair it falls back to
-does not declip again. The graph's config names the declip's own inputs
-(`cathar_declip_threshold`, `cathar_declip_threshold_mode`,
-`cathar_declip_method`, `cathar_declip_mode` and a digest of the map), so a
-cached pre-conditioned file is reused only when the declip would read the
-same (`tests/unit/test_v152_declip_first_fix.py`).
+A converter clips at its absolute rail, and that plateau is flat only in
+the raw signal, so the declip reads the raw source and always takes the
+`-t` measured per channel on it (`modules/declip_threshold.py`, the
+`detected` logic, whatever `cathar_declip_threshold_mode` says). The first
+fix took the DC out with a zero-phase 2 Hz low-pass:
+`clip(0.9 sin + 0.1, -1, 0.99)` then had its plateau near 0.89, under the
+fixed 0.95, and was never repaired, a slow offset tilted the plateau, and
+the float64 split peaked at about 4.3 times the input (about 44 GB on 3 h of stereo at
+48 kHz). Measured on the raw source, the rail clip is repaired at 0.99,
+and a +0.1 DC tone peaking at 0.98 with no plateau gets a `-t` over its
+peak, where the declip changes nothing and the source keeps its bytes.
+The measurement and the chunked declip runner stream float32 blocks of at
+most `declip_threshold.BLOCK` frames; on 60 s of stereo at 48 kHz the
+traced peak fell from 258 MB to 78 MB. The cathar path reads the defect
+map in the source's own timeline (`event_repair.load_map`), never the one
+shifted by the azimuth delay. When APL's cathar repair fails as a whole,
+the physical repair it falls back to does not declip again. The graph's
+config names the declip's own inputs (the measured threshold mode,
+`cathar_declip_threshold` as its fallback, `cathar_declip_method`,
+`cathar_declip_mode` and a digest of the map), so a cached
+pre-conditioned file is reused only when the declip would read the same
+(`tests/unit/test_v152_declip_first_fix.py`).
 
 The probe (cathar 0.8.0, 2026-12-07, stage commands on 3 s float tones
 clipped at 0.98, SDR against the clean tone through the same dewind):
