@@ -61,7 +61,7 @@ def test_gaps_within_the_merge_reach_on_one_channel_are_one():
     gaps += [(_event(6000, 6003, "click", 0), 6000, 6003), (_event(6020, 6023, "click", 0), 6020, 6023)]
     gaps += [(_event(7000, 7003, "click", 0), 7000, 7003), (_event(7003, 7006, "click", 0), 7003, 7006)]
     gaps.append((_event(7050, 7090, "dropout", 0), 7050, 7090))
-    merged = event_plan.merged_gaps(gaps, RATE, event_repair.severity_of)
+    merged = event_plan.merged_gaps(gaps, RATE, event_repair.severity_of, 2)
     spans = [(start, stop) for _, start, stop in merged]
     assert spans == [(0, 800), (5000, 5010), (5050, 5060), (6000, 6003), (6020, 6023), (7000, 7090)]
 
@@ -78,7 +78,7 @@ def test_adjacent_dropouts_repair_as_one():
 
 def test_gaps_are_planned_before_crackle_and_ranked():
     events = [(_event(0, 9000, "crackle", 0, 4.0), 0, 9000), (_event(500, 510, "click", 0), 500, 510), (_event(10, 20), 10, 20)]
-    items, damage = event_plan.plan(events, RATE, event_repair.severity_of)
+    items, damage = event_plan.plan(events, RATE, event_repair.severity_of, 1)
     assert [item[0]["type"] for item in items] == ["dropout", "click", "crackle"]
     assert [span[:2] for span in damage.spans] == [(10, 20), (500, 510)]
 
@@ -88,6 +88,7 @@ def test_pending_marks_only_later_damage_on_the_channel():
         [(_event(100, 110), 100, 110), (_event(200, 210, "click", 0), 200, 210), (_event(300, 310, "click", 1), 300, 310)],
         RATE,
         event_repair.severity_of,
+        2,
     )
     near = event_plan.Near(damage, items[0][3], 50)
     mask = near.pending((0, 400), 0)
@@ -108,7 +109,7 @@ def test_band_solve_never_reads_the_excluded_samples():
         assert event_repair.band_solve(trial, (20000, 20020), coefficients, exclude)
         results.append(trial[20000:20020])
     np.testing.assert_allclose(results[0], results[1], atol=1e-9)
-    assert event_repair.band_solve(window.copy(), (10, 20), coefficients, exclude)
+    assert not event_repair.band_solve(window.copy(), (10, 20), coefficients, exclude)
 
 
 def test_a_gap_fit_skips_a_pending_neighbour():
@@ -152,6 +153,7 @@ def test_copy_spans_follow_the_channels_read():
         [(_event(1000, 1100), 1000, 1100), (_event(200, 210, "click", 1), 200, 210), (_event(300, 310, "clip", 0), 300, 310)],
         RATE,
         event_repair.severity_of,
+        2,
     )
     own = [item for item in items if item[1] == 1000][0][3]
     near = event_plan.Near(damage, own, 100)
@@ -169,7 +171,7 @@ def _query_seconds(count):
     starts = np.sort(np.random.default_rng(0).choice(60 * RATE, count, replace=False))
     events = [(_event(start, start + 3, "click", 0), int(start), int(start) + 3) for start in starts]
     began = time.perf_counter()
-    items, damage = event_plan.plan(events, RATE, event_repair.severity_of)
+    items, damage = event_plan.plan(events, RATE, event_repair.severity_of, 1)
     for _, start, stop, rank in items:
         event_plan.Near(damage, rank).pending((max(0, start - 4096), stop + 4096), 0)
     return time.perf_counter() - began
@@ -177,7 +179,7 @@ def _query_seconds(count):
 
 def test_the_damage_index_scales_near_linearly():
     with patch.object(event_plan, "Damage", wraps=event_plan.Damage) as built:
-        event_plan.plan([(_event(0, 3, "click", 0), 0, 3)], RATE, event_repair.severity_of)
+        event_plan.plan([(_event(0, 3, "click", 0), 0, 3)], RATE, event_repair.severity_of, 1)
     assert built.call_count == 1
     small, large = _query_seconds(8000), _query_seconds(16000)
     assert large < 4.0 * small + 0.5
