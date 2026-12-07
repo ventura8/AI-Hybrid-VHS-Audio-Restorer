@@ -41,7 +41,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import cathar_wav, config, event_repair, wav_blocks
+from . import cathar_wav, config, declip_threshold, event_repair, wav_blocks
 from .utils import CATHAR_BIN, log_msg, run_command_with_progress
 
 # stage -> (event kinds it repairs, margin in seconds, cut alignment in samples)
@@ -245,7 +245,8 @@ def run_on_events(stage, cmd_args, input_wav, tmp_wav, task_desc, _total_duratio
     keeps an earlier chunk's repair where inpaint's chunks (one per dropout) overlap; merged chunks never overlap, so
     for the other stages it reads the input's own samples."""
     rate = wav_blocks.copy_float(input_wav, tmp_wav)
-    args = [arg for arg in cmd_args if not str(arg).startswith(EVENTS_TAG)]
+    # `cathar_declip_threshold_mode: detected` resolves its placeholder on the whole input, the highest channel `-t`.
+    args = declip_threshold.resolve_args([arg for arg in cmd_args if not str(arg).startswith(EVENTS_TAG)], input_wav)
     if STAGES[stage][1] is None:
         _run_whole(stage, args, (input_wav, tmp_wav), task_desc)
         return

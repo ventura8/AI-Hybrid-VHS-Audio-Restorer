@@ -144,9 +144,10 @@ def _declip(current, work_dir, context):
 
     if not config.CATHAR_ENABLE_DECLIP:
         return current
-    cmd = declip_threshold.declip_command(declip_threshold.declip_threshold(current))
+    cmd = declip_threshold.declip_command(declip_threshold.declip_threshold())
     labels = ("Peak Saturation Declip", "Cathar Declip", context[1])
-    return cathar._run_confinable("declip", cmd, current, stage_output(work_dir, "declipped", current), labels)
+    runner = declip_threshold.resolving(cathar._run_whole_file)
+    return cathar._run_confinable("declip", cmd, current, stage_output(work_dir, "declipped", current), labels, runner)
 
 
 def _dehum(current, work_dir, context):

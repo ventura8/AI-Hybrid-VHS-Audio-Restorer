@@ -3016,30 +3016,57 @@ A probe on a 3 s tone mix clipped at 0.3, 0.5, 0.7 and 0.95 (float32,
 | 0.05 % over | +0.0 dB | none (nothing repaired) |
 
 So `-t` must sit on the plateau itself, and a margin over it repairs
-nothing. `detected` (`modules/declip_threshold.py`) measures the plateau on
-the declip's own input with the defect map's rule
-(`defect_levels.clip_events`: runs of 3 or more samples within 0.2 % of a
-polarity's peak, with a clip depth), each channel read scaled to full scale
-so a plateau under the map's 0.5 is found too; a channel peaking under
-0.05 is not searched. The threshold is the lowest sample of the runs,
-1e-6 under it (float32 and the decimal form), rounded down to 7 decimals;
-of every clipped channel and polarity the highest, so a side that clips
-lower stays unrepaired rather than a reliable sample of the higher side
-being rewritten. With no clipped run, or an unreadable input (a WARNING),
-it keeps `cathar_declip_threshold`. At 0.3, 0.4, ... 0.95 the measured
-threshold gained +23.1 to +24.2 dB with no reliable sample changed and
-every clipped sample kept at or over the plateau; a stereo file clipped at
-0.5 and 0.7 got 0.7, its 0.5 channel unchanged. The chunked declip
-(`cathar_declip_chunked`, whose cuts keep clear of samples over the
-threshold) and APL's cathar repair (`cathar_repair_apl._declip`, on the
-defect map's clip events) take the same threshold and method.
+nothing. cathar applies `-t` to |x|: a tone clipped at +0.3 only, its
+bottom clean to -0.6, declipped at 0.2999997 had 16,040 clean bottom
+samples rewritten, so `-t` must also never sit under any unclipped sample
+of the channel. `detected` (`modules/declip_threshold.py`) measures each
+channel and polarity of the declip's own input, and only when the declip
+runs: the command carries the placeholder `detected`, so the stage cache
+keys on the mode and a cache hit or a confined SKIP reads nothing. A
+plateau is a run of 3 or more samples within 0.2 % of the polarity's
+peak whose neighbours differ by at most 1e-6 of it (a clip writes one
+value), that steps down on both sides by 5e-4 of the peak or 2e-4,
+whichever is larger (a 16-bit crest steps one LSB), at a level at least 3
+such runs share. Runs are carried across the 1M-frame read blocks. A
+channel peaking under 0.05 is not searched. Each channel's threshold is
+its highest plateau, 1e-6 under it, rounded down to 7 decimals; when a
+polarity of that channel with no plateau peaks at or over it, the channel
+keeps `cathar_declip_threshold` if that clears the peak, or else a `-t`
+just over the channel's peak, where the declip changes nothing (cathar
+accepts one over 1). A channel with no plateau keeps
+`cathar_declip_threshold` under the same rule. The per-channel declip
+(stereo, and `cathar_declip_chunked`, whose cuts keep clear of the lowest
+channel threshold) gives each channel its own `-t`; the mono whole-file
+run, the defect map's event runs and APL's cathar repair
+(`cathar_repair_apl._declip`) take the highest channel threshold, which no
+channel's unclipped audio reaches. An unreadable input keeps
+`cathar_declip_threshold` with a WARNING.
 
-Caveat: the plateau must survive the stages before the declip. A 2 Hz
-high-pass (the DC blocker) leaves one the rule still finds (0.511 for a
-clip at 0.5); cathar's 80 Hz dewind, which runs before its declip, and a
-20 Hz high-pass leave none, so in the cathar chain `detected` falls back
-to 0.95 unless `cathar_enable_dewind` is off. The fixed 0.95 meets the
-same smeared plateau.
+Probes (`tests/unit/test_v152_declip_threshold.py`), the previous rule
+against this one:
+
+| Input | before `-t` | after `-t` | clean samples at or over `-t` |
+| ----- | ----------- | ---------- | ----------------------------- |
+| tone clipped at 0.3, 0.5, 0.7, 0.95 (float, 16-bit) | at the plateau | at the plateau | 0 before, 0 after |
+| L clipped at 0.3, R clean 0.9 | 0.2999997 both | 0.2999997 / 0.95 | 112,860 before, 0 after |
+| L clean 0.9, R clipped then turned down to 0.2 | 0.2 both | 0.95 / 0.2 | L rewritten before, 0 after |
+| top clipped at 0.3, bottom clean -0.6 | 0.2999997 | 0.95 | 48,120 before, 0 after |
+| top clipped at 0.48, bottom clean -0.96 | 0.4799995 | 0.960001 | 48,120 before, 0 after |
+| clean 10/40/60 Hz sine at 0.3 or 0.9, 1e-4 noise | 0.2997-0.8987 | 0.95 | 3,156-5,045 before, 0 after |
+| clean 10 Hz sine at 0.1, 16-bit, no noise | 0.0998228 | 0.95 | 5,700 before, 0 after |
+
+Rendered through cathar 0.8.0 at `detected`, the stereo case changed no
+sample of R (37,620 before) and repaired every clipped sample of L; the
+top-clipped tone changed nothing (16,040 clean samples before); a tone
+clipped at 0.5 on both sides repaired its 27,440 clipped samples, no clean
+one moved. Clipped runs straddling a block edge count the same at 1,000,
+4,096 and 1M-frame blocks (1,605 runs).
+
+Caveat: the plateau must survive the stages before the declip. cathar's
+80 Hz dewind, which runs before its declip, and any high-pass leave no
+flat plateau under this rule, so in the cathar chain `detected` falls back
+to 0.95 (or over the peak) unless `cathar_enable_dewind` is off. The fixed
+0.95 meets the same smeared plateau.
 
 `social` (social sparsity) at the measured threshold gained 0.02 dB on the
 same files, changing no reliable sample; at 0.999 of the plateau it left

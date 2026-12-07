@@ -845,13 +845,18 @@ audio alignment, or FFmpeg multiplexing.
   repairs a capture that clips lower. `detected`
   (`cathar_declip_threshold_mode`, off) measures the plateau on the declip's
   input
-  (`modules/declip_threshold.py`, the defect map's run rule on each channel
-  scaled to full scale), 1e-6 under it, the highest over channels and
-  polarities, else 0.95; it gained 23.1-24.2 dB at 0.3-0.95 with no
-  reliable sample moved. `_cathar_declip_step`, the chunked runner and
-  `cathar_repair_apl._declip` all take it from `declip_threshold`. cathar's
-  80 Hz dewind runs before its declip and leaves no flat plateau (a 20 Hz
-  high-pass neither; the 2 Hz DC blocker does), so in the cathar chain it
+  (`modules/declip_threshold.py`: flat runs, neighbours within 1e-6 of the
+  peak, stepping down on both sides, a level 3 runs share), per channel,
+  1e-6 under it, else 0.95; it gained 23.1-24.2 dB at 0.3-0.95 with no
+  reliable sample moved. cathar applies `-t` to |x| (a clean bottom under a
+  top clipped at 0.3 lost 16,040 samples), so a channel whose unclipped
+  polarity peaks over the plateau keeps 0.95 or a `-t` over its peak. The
+  command carries the placeholder `detected` (cache key; nothing measured
+  before a cache hit or SKIP); `declip_channels` gives each channel its
+  own `-t`, the mono, event and `cathar_repair_apl._declip` runs resolve
+  the highest (`resolve_args`). Smooth 10-60 Hz crests with 1e-4 noise
+  read false plateaus under the old scaled rule. cathar's 80 Hz dewind
+  runs before its declip and leaves no flat plateau, so in the cathar chain it
   finds a level only with the dewind off. `cathar_declip_method: social`
   (default `spade`) gained 0.02 dB on the same files. Both keys stay in the
   stage-cache key.

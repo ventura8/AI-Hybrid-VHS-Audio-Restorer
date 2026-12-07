@@ -105,7 +105,7 @@ from .config import (
     MAINS_NOTCH_CENTER,
     NOTCH_FREQ,
 )
-from .declip_threshold import declip_command, declip_threshold
+from .declip_threshold import DETECTED, declip_command, declip_threshold, resolving
 from .memory_guard import UNRECOVERABLE_MARKER, UnrecoverableOutOfMemory, is_out_of_memory, is_vanished_work_file, reraise_unrecoverable
 from .stage_names import stage_output
 from .tonal_persistence import material_is_music
@@ -162,10 +162,17 @@ def _declip_runner(input_wav, threshold):
     when the whole-file declip would never fit the machine's RAM), or one whole-file process for a mono file
     that is not chunked; a whole-file declip waits for its RAM beside the other stages (`whole_file_reserved`)."""
     if CATHAR_DECLIP_CHUNKED or cathar_declip_split.needs_chunks(input_wav):
-        return functools.partial(_run_per_channel, chunk_s=CATHAR_DECLIP_CHUNK_MINUTES * 60.0, threshold=float(threshold))
+        return functools.partial(_run_per_channel, chunk_s=CATHAR_DECLIP_CHUNK_MINUTES * 60.0, threshold=_threshold_arg(threshold))
     if cathar_declip_split.channel_count(input_wav) > 1:
         return cathar_declip_split.whole_file_reserved(_run_per_channel, input_wav)
-    return cathar_declip_split.whole_file_reserved(_run_whole_file, input_wav, refuse=True)
+    # `detected` resolves its placeholder on the input only when this mono declip runs.
+    whole = resolving(_run_whole_file) if threshold == DETECTED else _run_whole_file
+    return cathar_declip_split.whole_file_reserved(whole, input_wav, refuse=True)
+
+
+def _threshold_arg(threshold):
+    """The per-channel runner's threshold: a float, or `detected`'s placeholder, which it resolves per channel."""
+    return DETECTED if threshold == DETECTED else float(threshold)
 
 
 def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration=None, runner=_run_whole_file):
@@ -288,8 +295,9 @@ def _cathar_enhance_step(
 
 def _cathar_declip_step(input_wav, output_dir, threshold=None, total_duration=None):
     output_wav = stage_output(output_dir, "declipped", input_wav)
-    # `cathar_declip_threshold`, or the clip plateau measured on this input (`cathar_declip_threshold_mode: detected`).
-    threshold = declip_threshold(input_wav) if threshold is None else threshold
+    # `cathar_declip_threshold`, or `detected`'s placeholder: the runner measures each channel's plateau on this input
+    # only when the declip runs (never before the stage cache or the confined SKIP).
+    threshold = declip_threshold() if threshold is None else threshold
     cmd = declip_command(threshold)
     runner = _declip_runner(input_wav, threshold)
     # `always` declips the whole file even with a defect map active; only `detected` defers to the map's clip events.

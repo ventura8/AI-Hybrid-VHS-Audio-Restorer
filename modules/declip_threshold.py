@@ -2,37 +2,52 @@
 
 cathar 0.8.0's `declip --method spade` is A-SPADE (its `--help`: "A-SPADE sparse Gabor reconstruction"); only `-t`
 and `--method` are settable, not its sparsity step s, its relaxation r or its stopping epsilon. `-t` is an absolute
-level: every sample at or over it is treated as clipped and reconstructed, every one under it is kept. A probe on
-synthetic tones clipped at 0.3, 0.5, 0.7 and 0.95 (docs/configuration.md, "Declip Threshold") read:
+level applied to |x|: every sample of either polarity at or over it is treated as clipped and reconstructed, every one
+under it is kept (a tone clipped at +0.3 only, its bottom clean to -0.6, declipped at `-t` 0.2999997 had 16,040 of its
+clean bottom samples rewritten, by up to 0.30). A probe on synthetic tones clipped at 0.3, 0.5, 0.7 and 0.95
+(docs/configuration.md, "Declip Threshold") read:
 
 - `-t` at the plateau's own level: +23.1 to +23.7 dB SDR, no sample under it changed, every clipped sample kept at or
   over it;
 - `-t` 0.05 % to 1 % under it: the same gain, but the reliable samples between `-t` and the plateau are rewritten too
   (up to 0.008-0.044 of full scale);
-- `-t` 0.05 % over it: nothing changed at all (+0.0 dB).
+- `-t` over every sample (1.5 included): nothing changed at all.
 
-So `-t` must sit on the plateau: `detected` measures it on the declip's own input (the file the earlier cathar stages
-left, whose plateau is the one A-SPADE sees), with the defect map's plateau rule (`defect_levels.clip_events`: runs of
-3 or more samples within 0.2 % of the channel's peak, per polarity, with a clip depth), read on each channel scaled
-to full scale so that a plateau under the map's 0.5 is found too. The level is the lowest
-sample of those runs, `MARGIN` under it (float32 rounding of the written threshold), and of every clipped channel and
-polarity the highest, so a side that clips lower is left unrepaired rather than a reliable sample of the higher one
-rewritten. A file with no clipped run keeps `cathar_declip_threshold`. `fixed` passes `cathar_declip_threshold`, as
-every release has.
+So `-t` must sit on the plateau and never under any unclipped sample. `detected` measures, on the declip's own input
+and only when the declip runs (the command carries `DETECTED`, so the stage cache keys on the mode, and the runner
+resolves it), each channel's plateaus per polarity: runs of `CLIP_MIN_RUN` or more samples within `CLIP_FLAT` of the
+polarity's peak whose neighbours differ by at most `FLAT_TOL` of it (a clip writes one value; a smooth crest moves
+every sample) and that end in a step of `EDGE_REL` of the peak or `EDGE_ABS`, whichever is larger (a quantised crest
+steps one LSB). A channel's `-t` is `MARGIN` under its highest plateau; a polarity with no plateau whose peak reaches
+it moves `-t` to `cathar_declip_threshold` when that clears the peak, or else just over the channel's peak, where
+the declip changes nothing. A channel with no plateau keeps `cathar_declip_threshold` under the same rule. The
+per-channel runner (`cathar_declip_split.declip_channels`) gives each channel its own `-t`; a whole-file or event run
+takes the highest, which no channel's unclipped audio reaches. `fixed` passes `cathar_declip_threshold`, as every
+release has.
 """
 
 import math
 
 import numpy as np
 
-from modules import config, defect_levels
+from modules import config
 
-# Relative step under the measured plateau: float32 and the threshold's decimal form round by up to 6e-8; a reliable
-# sample within 1e-6 of a plateau is rarer than the clipped ones it would join.
+# The command's placeholder in `detected` mode, resolved on the declip's input when the declip runs.
+DETECTED = "detected"
+# Relative step under the measured plateau: float32 and the threshold's decimal form round by up to 6e-8.
 MARGIN = 1e-6
 BLOCK = 1 << 20
-# A channel peaking under -26 dBFS is not searched: a capture that quiet holds no converter or amplifier clip.
+# A channel polarity peaking under -26 dBFS is not searched: a capture that quiet holds no converter or amplifier clip.
 MIN_PEAK = 0.05
+CLIP_MIN_RUN = 3
+CLIP_FLAT = 0.002
+# A clipped run's neighbours are equal to float32 rounding; a 10 Hz crest's move 1.7e-6 of its peak per sample.
+FLAT_TOL = 1e-6
+# The step out of a plateau: a 16-bit crest steps one LSB (3.1e-5); a clip leaves at the waveform's slope.
+EDGE_REL = 5e-4
+EDGE_ABS = 2e-4
+# A clip writes its plateau again and again: a level held by fewer runs is read as noise on a crest.
+MIN_RUNS = 3
 
 
 def _channel_peaks(path, sf):
@@ -44,35 +59,72 @@ def _channel_peaks(path, sf):
     return [] if top is None else list(zip(top.tolist(), bottom.tolist()))
 
 
-def _channel_levels(data, peaks, offset, channel):
-    """The lowest |x| of each clipped run of one channel's block. The channel is read scaled to full scale, so the map's
-    rule, which looks only at a channel peaking at `CLIP_MIN_PEAK` (0.5) or more, also finds a plateau at 0.3."""
-    gain = 1.0 / max(peaks)
-    scaled = np.asarray(data, dtype=np.float64) * gain
-    events = defect_levels.clip_events(scaled, (peaks[0] * gain, peaks[1] * gain), offset, (offset, offset + len(data)), channel)
-    runs = [np.abs(data[np.arange(event["start"], event["end"]) - offset]) for event in events]
-    return [float(np.min(run)) for run in runs]
+def _flat_runs(values, peak):
+    """`(start, end)` sample runs of `values` (one polarity, sign-folded) of `CLIP_MIN_RUN` or more samples within
+    `CLIP_FLAT` of `peak` whose neighbours differ by at most `FLAT_TOL` of it."""
+    near = values >= (1.0 - CLIP_FLAT) * peak
+    flat = (np.abs(np.diff(values)) <= FLAT_TOL * peak) & near[:-1] & near[1:]
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], flat.astype(np.int8), [0]))))
+    return [(int(lo), int(hi) + 1) for lo, hi in zip(edges[::2], edges[1::2]) if hi + 1 - lo >= CLIP_MIN_RUN]
 
 
-def _block_levels(block, peaks, offset):
-    """The lowest |x| of each clipped run in a block, over the channels peaking at `MIN_PEAK` or more."""
-    levels = []
-    for channel, channel_peaks in enumerate(peaks):
-        if max(channel_peaks) >= MIN_PEAK:
-            levels += _channel_levels(block[:, channel], channel_peaks, offset, channel)
-    return levels
+def _edge_step(values, lo, hi, level):
+    """The smaller step from `level` to the samples just outside `[lo, hi)` (a clip leaves on both sides)."""
+    outside = [values[index] for index in (lo - 1, hi) if 0 <= index < len(values)]
+    return min((level - value for value in outside), default=0.0)
 
 
-def measured_level(path):
-    """The highest clip plateau of the file at `path` over its channels and polarities, or None without a clipped run."""
+def _plateau_levels(values, peak, final):
+    """`(levels, carry_from)`: the levels of the plateaus of `values` that end before its last sample (or all of them
+    on the `final` block), and the index from which an open run must be carried into the next block."""
+    levels, carry_from = [], max(len(values) - 1, 0)
+    for lo, hi in _flat_runs(values, peak):
+        if hi == len(values) and not final:
+            carry_from = max(lo - 1, 0)
+            continue
+        level = float(np.min(values[lo:hi]))
+        if _edge_step(values, lo, hi, level) >= max(EDGE_REL * peak, EDGE_ABS):
+            levels.append(level)
+    return levels, carry_from
+
+
+class _Polarity:
+    """One channel polarity's plateau search, streamed block by block with the open run carried across blocks."""
+
+    def __init__(self, sign, peak):
+        self.sign, self.peak = sign, peak
+        self.carry = np.zeros(0)
+        self.levels = []
+
+    def feed(self, samples, final=False):
+        """Searches `samples` after the carried open run; `final` closes a run still open at the end."""
+        if self.peak < MIN_PEAK:
+            return
+        values = np.concatenate((self.carry, self.sign * np.asarray(samples, dtype=np.float64)))
+        levels, carry_from = _plateau_levels(values, self.peak, final)
+        self.levels += levels
+        self.carry = values[carry_from:]
+
+
+def _searchers(peaks):
+    return [(_Polarity(1.0, top), _Polarity(-1.0, bottom)) for top, bottom in peaks]
+
+
+def _feed(searchers, block, final):
+    for channel, pair in enumerate(searchers):
+        for polarity in pair:
+            polarity.feed(block[:, channel], final)
+
+
+def measured_plateaus(path, block=BLOCK):
+    """Per channel, `((top_peak, top_levels), (bottom_peak, bottom_levels))` of the file at `path`."""
     import soundfile as sf
 
-    peaks = _channel_peaks(path, sf)
-    levels, offset = [], 0
-    for block in sf.blocks(str(path), blocksize=BLOCK, dtype="float32", always_2d=True):
-        levels += _block_levels(block, peaks, offset)
-        offset += len(block)
-    return max(levels) if levels else None
+    searchers = _searchers(_channel_peaks(path, sf))
+    for chunk in sf.blocks(str(path), blocksize=block, dtype="float32", always_2d=True):
+        _feed(searchers, chunk, False)
+    _feed(searchers, np.zeros((0, len(searchers))), True)
+    return [tuple((polarity.peak, polarity.levels) for polarity in pair) for pair in searchers]
 
 
 def threshold_for(level):
@@ -80,20 +132,79 @@ def threshold_for(level):
     return min(1.0, math.floor(level * (1.0 - MARGIN) * 1e7) / 1e7)
 
 
-def declip_threshold(input_wav):
-    """`cathar_declip_threshold`, or with `cathar_declip_threshold_mode: detected` the measured plateau's threshold
-    (`cathar_declip_threshold` when the file holds no clipped run or cannot be read)."""
-    fixed = config.CATHAR_DECLIP_THRESHOLD
-    if config.CATHAR_DECLIP_THRESHOLD_MODE != "detected":
-        return fixed
-    try:
-        level = measured_level(input_wav)
-    except (OSError, RuntimeError, ValueError) as exc:
-        from modules.utils import log_msg
+def threshold_over(peak):
+    """A `-t` over every sample peaking at `peak`, where the declip changes nothing (cathar accepts one over 1)."""
+    return round(math.floor(peak * (1.0 + MARGIN) * 1e7) / 1e7 + 1e-7, 7)
 
+
+def plateau_level(levels):
+    """The highest level that `MIN_RUNS` or more plateaus share, or None."""
+    values, counts = np.unique(np.asarray(levels, dtype=np.float64), return_counts=True)
+    held = values[counts >= MIN_RUNS]
+    return float(held[-1]) if len(held) else None
+
+
+def _safe(wanted, unclipped, fixed, peak):
+    """`wanted` when no unclipped sample reaches it, else `fixed` when that clears them, else `threshold_over(peak)`."""
+    if wanted > unclipped:
+        return wanted
+    return fixed if fixed > unclipped else threshold_over(peak)
+
+
+def channel_threshold(polarities, fixed):
+    """One channel's `-t`: just under its highest plateau, never under an unclipped polarity's peak (then `fixed`
+    when that clears it, or else `threshold_over` the channel's peak)."""
+    held = [(peak, plateau_level(levels)) for peak, levels in polarities]
+    clipped, unclipped = _split_held(held)
+    wanted = threshold_for(max(clipped)) if clipped else fixed
+    return _safe(wanted, unclipped, fixed, max(peak for peak, _level in held))
+
+
+def _split_held(held):
+    """The plateau levels of the clipped polarities and the highest peak of the unclipped ones (0 without one)."""
+    clipped = [level for _peak, level in held if level is not None]
+    return clipped, max((peak for peak, level in held if level is None), default=0.0)
+
+
+def channel_thresholds(path):
+    """Each channel's `-t` for the file at `path` (`cathar_declip_threshold` when it cannot be read)."""
+    from modules.utils import log_msg
+
+    fixed = config.CATHAR_DECLIP_THRESHOLD
+    try:
+        thresholds = [channel_threshold(polarities, fixed) for polarities in measured_plateaus(path)]
+    except (OSError, RuntimeError, ValueError) as exc:
         log_msg(f"    [Cathar] Declip threshold not measured ({exc}); keeping {fixed}", level="WARNING")
-        return fixed
-    return fixed if level is None else threshold_for(level)
+        return [fixed]
+    log_msg(f"    [Cathar] Declip threshold per channel (detected): {thresholds}")
+    return thresholds or [fixed]
+
+
+def declip_threshold(_input_wav=None):
+    """`cathar_declip_threshold`, or with `cathar_declip_threshold_mode: detected` the `DETECTED` placeholder, which
+    `resolve_args` and the per-channel runner replace when the declip runs."""
+    return DETECTED if config.CATHAR_DECLIP_THRESHOLD_MODE == "detected" else config.CATHAR_DECLIP_THRESHOLD
+
+
+def with_threshold(cmd_args, threshold):
+    """`cmd_args` with its `DETECTED` placeholder replaced by `threshold`."""
+    return [str(threshold) if arg == DETECTED else arg for arg in cmd_args]
+
+
+def resolve_args(cmd_args, input_wav):
+    """`cmd_args` with `DETECTED` replaced by the highest channel `-t` of `input_wav` (unchanged without it)."""
+    if DETECTED not in cmd_args:
+        return list(cmd_args)
+    return with_threshold(cmd_args, max(channel_thresholds(input_wav)))
+
+
+def resolving(runner):
+    """A `_run_cathar_step` runner that resolves `DETECTED` on its input before running `runner`."""
+
+    def run(cmd_args, input_wav, *args, **kwargs):
+        return runner(resolve_args(cmd_args, input_wav), input_wav, *args, **kwargs)
+
+    return run
 
 
 def declip_command(threshold):
