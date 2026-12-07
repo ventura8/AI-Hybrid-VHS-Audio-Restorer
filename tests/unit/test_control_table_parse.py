@@ -1,6 +1,7 @@
 """The control table's parser (`modules/control_table.py`): strict on the line it reads, unchanged on valid tables."""
 
 import importlib
+import logging
 
 import numpy as np
 import pytest
@@ -61,7 +62,7 @@ def test_a_cell_given_twice_is_refused():
         control_curves.parse_table("speech.loud noise_bias=1; speech.loud fill_db=2")
 
 
-@pytest.mark.parametrize("value", ["1_0", " 1", "0x10", ".5", "1.", "+", "1e", "1,"])
+@pytest.mark.parametrize("value", ["1_0", " 1", "0x10", "nan", "inf", ".", "1.", "+", "1e", "1,"])
 def test_only_a_plain_decimal_number_is_read(value):
     if value == "1.":
         assert control_curves.parse_table("speech.loud noise_bias=1.")[("speech", "loud")]["noise_bias"] == 1.0
@@ -89,6 +90,20 @@ def test_importing_with_a_malformed_config_table_never_raises(tmp_path, monkeypa
         importlib.reload(config)
         importlib.reload(control_curves)
     assert "two_pass_control_table" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("value, expected", [(".5", 0.5), ("-.5", -0.5), ("+.25e1", 2.5)])
+def test_a_leading_dot_number_is_read(value, expected):
+    assert control_table.parse_table(f"speech.faint noise_bias={value}")[("speech", "faint")]["noise_bias"] == expected
+
+
+def test_the_fallback_is_logged_as_a_warning(caplog):
+    with caplog.at_level("WARNING", logger="modules.control_table"):
+        assert control_table.validated("speech.faint noise_bias=nan") == ""
+    [(name, level, message)] = caplog.record_tuples
+    assert (name, level) == ("modules.control_table", logging.WARNING)
+    assert "two_pass_control_table" in message
+    assert "not a finite decimal" in message
 
 
 if __name__ == "__main__":

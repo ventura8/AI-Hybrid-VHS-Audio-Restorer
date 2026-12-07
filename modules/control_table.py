@@ -2,10 +2,11 @@
 
 `modules/config.py` validates the key with `parse_table` at import, so this module imports nothing of the app:
 one line, cells `route.audibility knob=offset ...` joined by `;`. A cell or knob given twice, an unknown cell or
-knob, or an offset that is not a plain finite decimal number (an optional sign, digits, an optional fraction and
-an optional exponent; no `nan`, `inf` or `1_0`) is a ValueError.
+knob, or an offset that is not a plain finite decimal number (an optional sign, digits with an optional fraction
+or a bare fraction such as `.5`, and an optional exponent; no `nan`, `inf`, `0x` or `1_0`) is a ValueError.
 """
 
+import logging
 import math
 import re
 
@@ -18,7 +19,8 @@ AUDIBILITY_CLASSES = ("inaudible", "faint", "audible", "loud")
 # The offsets a cell may hold.
 BOUNDS = {"noise_bias": (-1.0, 3.0), "gain_floor_db": (-10.0, 6.0), "fill_db": (-12.0, 12.0)}
 CELLS = tuple((route, level) for route in ROUTES for level in AUDIBILITY_CLASSES)
-_NUMBER = re.compile(r"[+-]?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?")
+_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+_LOG = logging.getLogger(__name__)
 
 
 def default_table():
@@ -81,7 +83,8 @@ def _cell_text(cell, entry):
 
 def encode_table(table):
     """The table as `two_pass_control_table`'s one line, cells in table order; '' when every offset is 0.
-    `parse_table(encode_table(t))` gives back `bounded(t)` for a full table."""
+    Offsets are written with `:g` (6 significant digits), so `parse_table(encode_table(t))` gives back `bounded(t)`
+    for a full table only when every offset has 6 or fewer significant digits; others come back rounded."""
     cells = bounded(table)
     texts = (_cell_text(cell, cells[cell]) for cell in CELLS if cell in cells)
     return "; ".join(text for text in texts if text)
@@ -94,6 +97,7 @@ def validated(raw_value):
     try:
         parse_table(text)
     except ValueError as exc:
+        _LOG.warning("Invalid two_pass_control_table=%r (%s); falling back to the shipped table.", text, exc)
         print(f"[Warning] Invalid two_pass_control_table={text!r} ({exc}); falling back to the shipped table.")
         return ""
     return text
