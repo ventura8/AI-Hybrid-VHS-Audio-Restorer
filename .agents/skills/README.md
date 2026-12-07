@@ -135,6 +135,14 @@ the Antigravity agent system.
     is retried) and its resume of a render short of commit in
     `scripts/confirm_presets_resume.py`; `--rv2-root` runs its rv2 step
     on a joined set;
+  - `scripts/region_select_study.py`
+    (`python -m scripts.region_select_study`): `two_pass_region_select`
+    studied offline on stored whole-tape renders: per group the ear's pick
+    (`judge.prefer_over`, incumbent fallback), the winners blended by
+    `modules/region_blend.py`, the blend judged against the incumbent; run
+    with `AI_RESTORE_LISTENER=user`. On 2026-12-07 it kept the incumbent in
+    all 16 Tata groups (every closer candidate took soft programme,
+    `hiss_prog_kept_soft_db`);
   - `scripts/make_realistic_joined_v2.py`
     (`python -m scripts.make_realistic_joined_v2 --drop-one-scene`):
     `artifacts/realistic-v2-joined`, two or three realistic-v2 fixtures end
