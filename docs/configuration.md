@@ -1428,11 +1428,22 @@ injected start, median and 95th percentile of its size:
 | whistle | 20/20 | 0/440 files | per file |
 | wow | 0/15 | 0/445 files | per file |
 | buzz | 9/10 | 0/450 files | per file |
-| pump | 1/5 files | 13/455 files | per file |
+| pump | 0/5 files | 0/455 files | per file |
 
 The click, crackle, dropout, clip, hum, whistle, wow and buzz counts are the
 same as on 2026-12-02: today's detector changes moved none of them. The
-pump (map version 2) is new here and misses 4 of the 5 breathing fixtures.
+pump row is the per-window detector below (1/5 and 13/455 before it).
+
+No pump reader can find the five `breathing` fixtures (re-checked
+2026-12-07, `v152/pump-detect`). Their swell rides 30 dB under the
+programme, 15 dB under the hiss at `m15`: the injected floor stands
+0.17-0.39 dB higher under the loud frames than in the pauses (1.19 dB at
+its peak; its 0.4 s release lifts the pauses too). The free band reads
+0.01-0.39 dB of lift at a slope of -0.11 to 0.05 there, while the 451
+fixtures without a pump read a median 0.35 dB (p90 1.86) from the tape
+noise's own wobble. A threshold low enough to take them would flag most of
+the set, so the detector is unchanged; its recall is read on the opt-in
+`pump_strong` and `pump_long` classes.
 
 991 of the 1463 audible click false alarms fall on the fixtures' own seams:
 the generator repeats each 4 s window of real tape noise end to end, and the
