@@ -831,11 +831,12 @@ def repair_file(source_wav, output_dir, defect_map, label="Event Repair"):
 
 
 def print_source(source_wav, audio_dir, strategy):
-    """The audio the noise prints learn from: the event-repaired source with `two_pass_repair_before_print` or
-    `two_pass_whole_repair` on and a repairable event in the strategy's defect map, else `source_wav` itself."""
-    if not (cfg.TWO_PASS_REPAIR_BEFORE_PRINT or cfg.TWO_PASS_WHOLE_REPAIR) or not isinstance(strategy, dict):
+    """The audio the noise prints learn from: the event-repaired source with `two_pass_repair_before_print` on and a
+    repairable event in the strategy's print map (`print_map`, the incumbent's, read by no render repair) or its defect
+    map, else `source_wav` itself. `two_pass_whole_repair` alone repairs the render, never the print source."""
+    if not cfg.TWO_PASS_REPAIR_BEFORE_PRINT or not isinstance(strategy, dict):
         return source_wav
-    defect_map = strategy_map(strategy)
+    defect_map = strategy_map({**strategy, "defect_map": strategy.get("print_map", strategy.get("defect_map"))})
     if not repair_events(defect_map):
         return source_wav
     return repair_file(source_wav, Path(audio_dir) / "print_source", defect_map, label="Print Source")

@@ -177,11 +177,13 @@ def _guarded_context(incumbent, root, choice):
 
 def context_folder(incumbent, root, with_cathar):
     """The whole tape's prints and gain (`tape_context.build`), learned once per run on the incumbent's pre-conditioned
-    tape; with `with_cathar` cathar's print too (the incumbent's own when it ran cathar)."""
+    tape; with `with_cathar` cathar's print too (the incumbent's own when it ran cathar). With
+    `two_pass_repair_before_print` the tape is the event-repaired one the incumbent's prints read
+    (`event_repair.print_source` on its whole-tape map); off, the tape itself."""
     if with_cathar not in incumbent.contexts:
-        from . import tape_context
+        from . import event_repair, tape_context
 
-        reference = incumbent.reference or incumbent.original
+        reference = event_repair.print_source(incumbent.reference or incumbent.original, Path(root) / "tape_context", incumbent.strategy)
         cathar_json = _cathar_print(incumbent, reference, root) if with_cathar else None
         incumbent.contexts[with_cathar] = tape_context.build(reference, Path(root) / "tape_context", cathar_json)
     return incumbent.contexts[with_cathar]
