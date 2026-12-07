@@ -1656,11 +1656,21 @@ Each block fits its own hum series and finds its own glitch train.
   end keeps its caps (`edge_runs`): a phrase or a note on the mains lines
   between pauses stands in the middle and is left alone, and a block more
   than 30 dB under the loudest (the noise lining up by chance) stands in no
-  run. The three cases now come down 54-56 dB, the part 3 s or more from
-  the hum's edge moving under -40 dB of the noise; the caps cost 0.09 of
-  one fit pass. Spans whose quiet frames carry the hum take the path above,
-  unchanged. A held series on the mains lines (a bass note with its
-  partials) that reaches an end of a span with no hum still reads as hum.
+  run. On 44.1 kHz hum 0.01/0.006/0.004 under noise 0.001 the three cases
+  come down 33-34 dB over the hum's whole run and 54-56 dB on its part 3 s
+  or more from the hum's edge; at 16 kHz, hum 0.002 per harmonic under
+  noise 0.003 (review round 5), 27-31 dB over the run (the fit's noise
+  leakage sets the depth). The hum-free part moves under -37 dB of the
+  noise; the caps cost 0.09 of one fit pass. Spans whose quiet frames carry
+  the hum take the path above, unchanged. A held bass note with its
+  partials at an end of a hum-free span read as hum and was deleted whole
+  (at 50.3 Hz too): an edge run now stands only when its fundamental lies
+  within 0.2 Hz of 50 or 60 Hz and its line no louder than -34 dBFS
+  (`plausible_edge`), so a loud or detuned note is kept; a quiet note
+  exactly on the mains is still read as hum. Hum on under a quarter of the
+  span showed no line at the 75th percentile: the plan then reads the
+  largest 3 s median of the spectrum (`block_spectrum`), and end runs of
+  3.5-6 s come down 24-28 dB at 16 kHz.
   Overlapping hum spans that share a channel are joined before the fit
   (`hum_subtract.merged`, 2026-12-03): spans are patched in turn, and a span
   fitted after an overlapping one used to read audio that span had already
