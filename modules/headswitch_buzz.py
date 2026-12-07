@@ -117,6 +117,14 @@ GLITCH_MAX_S = 0.002
 # envelope (in block deviations) it must reach there.
 LOCATE_RADIUS_S = 200e-6
 LOCATE_MIN = 4.0
+# A field whose fill does not look like its head's glitch keeps the audio it had (round 8): its change taken away
+# against its head's median change stands this many times the median field's off that shape (and over this share of
+# the median change's size: a clean train's exact fills leave the median tiny), its size this many times the median
+# change's, or it points against the median change. A programme transient the located instant sat
+# on was interpolated away: over the review's hit spans every variant read 2.2 dB under the unrepaired audio.
+PROGRAMME_SHAPE_RATIO = 2.0
+PROGRAMME_SHAPE_SHARE = 0.5
+PROGRAMME_SIZE_RATIO = 3.0
 # Presence is judged over this many fields either side: the train is there when their glitches' median envelope
 # stands this far over the median half a field away, and a field there keeps its glitch at `LOCATE_MIN` or at this
 # share of its neighbours' level, whichever is lower.
@@ -528,9 +536,10 @@ def _window_sum(values, half):
 
 
 def field_polarity(signed, instants, period):
-    """Each field's polarity: the majority sign of the fields of its own parity within `POLARITY_FIELDS` of it, itself
-    left out (0 without a two-to-one majority). A head-switching train may alternate polarity field to field, or
-    change it along the tape; one train-wide sign reads 0 on the first and moved nothing (round 6)."""
+    """Each field's polarity: the majority sign of the `POLARITY_FIELDS` fields of its own parity either side of it
+    (about twice as many fields), itself left out (0 without a two-to-one majority). A head-switching train may
+    alternate polarity field to field, or change it along the tape; one train-wide sign reads 0 on the first and
+    moved nothing (round 6)."""
     field = np.concatenate(([0], np.cumsum(np.round(np.diff(instants) / period)))).astype(np.int64)
     signs = np.sign(signed[instants])
     polarity = np.zeros(len(instants))
@@ -827,8 +836,47 @@ def repair(signal, start, end, sample_rate, template=False, rates=FIELD_RATES_HZ
     instants = instants + start
     if template and subtract_template(repaired, instants, sample_rate, period):
         instants = _left_by_template(repaired, start, end, instants, before, after)
+    unfilled = repaired.copy()
     fill_gaps(repaired, instants, before, after)
+    keep_programme(repaired, unfilled, instants, before, after, period)
     return signal[start:end] - repaired[start:end]
+
+
+def keep_programme(repaired, unfilled, instants, before, after, period):
+    """Puts back, in place, the audio under each glitch whose fill reads as programme (`programme_fields`)."""
+    refused = programme_fields(_changes(unfilled - repaired, instants, before, after), field_indices(instants, period) % 2)
+    for instant in instants[refused]:
+        gap = slice(max(0, instant - before), instant + after)
+        repaired[gap] = unfilled[gap]
+
+
+def _changes(change, instants, before, after):
+    """Each glitch's change over its gap, one row per glitch (zero past the signal's ends)."""
+    padded = np.pad(change, (before, after))
+    return np.stack([padded[slice(i, i + before + after)] for i in instants]) if len(instants) else np.zeros((0, before + after))
+
+
+def programme_fields(changes, heads):
+    """Whether each field's change reads as programme rather than its head's glitch, by head (`PROGRAMME_*`)."""
+    refused = np.zeros(len(changes), dtype=bool)
+    for head in (0, 1):
+        members = np.flatnonzero(heads == head)
+        if len(members) >= MIN_FIELDS:
+            refused[members] = _off_template(changes[members])
+    return refused
+
+
+def _off_template(changes):
+    """`programme_fields` for one head's changes against their median, the template."""
+    template = np.median(changes, axis=0)
+    energy = float(template @ template)
+    if energy <= 0.0:
+        return np.zeros(len(changes), dtype=bool)
+    scale = changes @ template / energy
+    shape = np.linalg.norm(changes - np.outer(scale, template), axis=1)
+    size = np.linalg.norm(changes, axis=1) / np.sqrt(energy)
+    off_shape = shape > np.maximum(PROGRAMME_SHAPE_RATIO * np.median(shape), PROGRAMME_SHAPE_SHARE * np.sqrt(energy))
+    return (scale < 0) | off_shape | (size > PROGRAMME_SIZE_RATIO)
 
 
 def _left_by_template(repaired, start, end, instants, before, after):
