@@ -3192,9 +3192,12 @@ shifted by the azimuth delay. When APL's cathar repair fails as a whole,
 the physical repair it falls back to does not declip again. The graph's
 config names the declip's own inputs (the measured threshold mode,
 `cathar_declip_threshold` as its fallback, `cathar_declip_method`,
-`cathar_declip_mode` and a digest of the map), so a cached
-pre-conditioned file is reused only when the declip would read the same
-(`tests/unit/test_v152_declip_first_fix.py`).
+`cathar_declip_mode` and a digest of the map the mode's runner declips
+on: in `auto_pure_linear` the cathar repair map's clip events
+(`cathar_repair_map`), in cathar the defect map. Until 2026-12-07 the APL
+fingerprint hashed `defect_map`, so two different clip maps named the same
+cached file. A cached pre-conditioned file is reused only when the declip
+would read the same (`tests/unit/test_v152_declip_first_fix.py`).
 
 The probe (cathar 0.8.0, 2026-12-07, stage commands on 3 s float tones
 clipped at 0.98, SDR against the clean tone through the same dewind):
@@ -3253,6 +3256,30 @@ no longer fire, clips at 0.7 and 1.0 do; `adeclip` first took their peaks to
 0.870 and 1.328, after the blocker to 0.706 and 1.013
 (`tests/unit/test_v152_clip_verdict.py`). It waits for the ear's screen
 (`flags_CLIPV.txt`).
+
+A plateau counts only where the waveform leaves it on its own slope: both
+neighbours stay on the rail's polarity (a 0.3 square tone jumps to the
+other rail), one of them is not held in turn (a 12-bit 40 Hz sine at 0.9
+steps onto the next flat level on both sides of its crest), and the run
+sits at half its polarity's peak or more. Both of those fired before
+2026-12-07; neither does now, and the clips one channel only, under a DC
+offset, at 16 bits, in float and at 0.7 still fire
+(`tests/unit/test_v152_clip_verdict_native.py`). A flat run that fails
+these still vetoes a cluster under it.
+
+The verdict is read at the source's own rate (`modules/clip_native.py`).
+The extraction resamples to 44.1 kHz, and the resampler turns a plateau
+into ripple that overshoots it (about 1.06 on a full-scale clip): on the
+extracted WAV the search missed full-scale clips at 48 and 32 kHz and a
+48 kHz clip at 0.7. The scan now decodes the extraction's source with
+ffmpeg at its own rate, over the blocks it reads of the WAV (one up to
+60 s, or four evenly spaced 60 s blocks), and searches that. Where that
+read is impossible it falls back to the `count` reading, recorded as
+`clipping_verdict: count` (no `adeclip` first), never to "no clip": a WAV
+this run did not extract, a source ffprobe or ffmpeg cannot read, and a
+lossy coded source (AAC, MP3, AC-3), whose decoder rings like a
+resampler. So a 44.1 kHz clip at 0.7 coded to AAC 192k is still missed
+(the count needs 0.985); one at full scale fires.
 
 ## auto_pure_linear Hiss After the Neural Stage
 
