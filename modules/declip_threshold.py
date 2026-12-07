@@ -213,29 +213,63 @@ def declip_command(threshold):
 
 
 # --- The scan's clipping verdict (`declip_verdict: plateau`) ---
-# The DC blocker before the verdict: each 0.5 s block (one period at 2 Hz) loses its own mean. A 2 Hz IIR highpass
-# tilts a held plateau by about 2.8e-4 of its level per sample, 280 times `FLAT_TOL`, so it would hide every clip.
-DC_BLOCK_HZ = 2.0
+# A rail is absolute, so the search reads the raw scan array: a DC offset holds no flat run of its own, while any DC
+# blocker moves the rail (a 2 Hz IIR tilts a plateau 2.8e-4 of its level per sample; per-block means put one rail at a
+# different level in every block). Levels are clustered within `CLIP_FLAT` of the highest flat run, never of the peak,
+# so an impulse over the rail does not hide it.
 
 
-def dc_blocked(signal, rate):
-    """`signal` (samples x channels) with each `1 / DC_BLOCK_HZ` s block's mean removed per channel, in float64."""
-    values = np.array(signal, dtype=np.float64, ndmin=2)
-    values = values.T if values.shape[0] == 1 else values
-    step = max(int(rate / DC_BLOCK_HZ), 1)
-    for block in np.array_split(values, range(step, len(values), step)):
-        block -= block.mean(axis=0)
-    return values
+def _raw_flat_runs(values):
+    """`(start, end)` runs of `CLIP_MIN_RUN` or more samples of `values` (one polarity, sign-folded) at or over
+    `MIN_PEAK` whose neighbours differ by at most `FLAT_TOL` of their own level."""
+    near = values >= MIN_PEAK
+    flat = (np.abs(np.diff(values)) <= FLAT_TOL * values[1:]) & near[:-1] & near[1:]
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], flat.astype(np.int8), [0]))))
+    return [(int(lo), int(hi) + 1) for lo, hi in zip(edges[::2], edges[1::2]) if hi + 1 - lo >= CLIP_MIN_RUN]
+
+
+# A slow clip can leave its rail by less than `EDGE_REL` in the first sample; one run length further out it has fallen
+# by its slope times that length, while a 16-bit crest flat for L samples has fallen about 8 LSB (2.4e-4).
+EDGE_FAR = 1e-3
+
+
+def _far_step(values, lo, hi, level):
+    """The smaller drop from `level` one run length outside `[lo, hi)` on each side (clamped to the file)."""
+    span = hi - lo
+    outside = [index for index in (lo - span, hi - 1 + span) if 0 <= index < len(values)]
+    return min((level - values[index] for index in outside), default=0.0)
+
+
+def _steps_down(values, lo, hi, level):
+    """True when `values` leaves the run `[lo, hi)` at `level` downwards on both sides, by `EDGE_REL` of it next to
+    the run or by `EDGE_FAR` one run length out."""
+    near = _edge_step(values, lo, hi, level) >= max(EDGE_REL * level, EDGE_ABS)
+    return near or _far_step(values, lo, hi, level) >= EDGE_FAR
+
+
+def polarity_levels(values):
+    """The levels of the plateaus of one sign-folded polarity `values`."""
+    runs = ((lo, hi, float(np.min(values[lo:hi]))) for lo, hi in _raw_flat_runs(values))
+    return [level for lo, hi, level in runs if _steps_down(values, lo, hi, level)]
+
+
+def top_cluster_held(levels):
+    """True when `MIN_RUNS` or more plateaus sit within `CLIP_FLAT` of the highest one (no flat run above them)."""
+    if not levels:
+        return False
+    top = max(levels)
+    return sum(level >= (1.0 - CLIP_FLAT) * top for level in levels) >= MIN_RUNS
 
 
 def array_plateaus(values):
-    """Per channel, `((top_peak, top_levels), (bottom_peak, bottom_levels))` of an in-memory `values` array."""
-    peaks = list(zip(values.max(axis=0).tolist(), (-values.min(axis=0)).tolist())) if len(values) else []
-    searchers = _searchers(peaks)
-    _feed(searchers, values, True)
-    return [tuple((polarity.peak, polarity.levels) for polarity in pair) for pair in searchers]
+    """Per channel, `(top_levels, bottom_levels)`: the plateau levels of the raw in-memory `values`."""
+    values = np.array(values, dtype=np.float64, ndmin=2)
+    values = values.T if values.shape[0] == 1 and values.shape[1] > 1 else values
+    if not len(values):
+        return []
+    return [(polarity_levels(column), polarity_levels(-column)) for column in values.T]
 
 
-def plateau_clipped(signal, rate):
-    """True when any channel polarity of the DC-blocked `signal` holds a clip plateau at its own peak level."""
-    return any(plateau_level(levels) is not None for pair in array_plateaus(dc_blocked(signal, rate)) for _peak, levels in pair)
+def plateau_clipped(signal, _rate=None):
+    """True when any channel polarity of the raw `signal` holds `MIN_RUNS` plateaus at its highest flat level."""
+    return any(top_cluster_held(levels) for pair in array_plateaus(signal) for levels in pair)

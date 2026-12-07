@@ -3193,18 +3193,23 @@ tilts the plateau; placed first it repaired them (to 1.566 and 0.994). On
 overshoot it changes nothing, and it rewrites about 1,800 samples at each
 file edge even on clean input.
 
-`plateau` reads the verdict on the scan array after a DC blocker (each
-0.5 s block loses its mean; a 2 Hz IIR tilts a plateau 2.8e-4 of its level
-per sample, past the flat test) with the plateau search of
-`modules/declip_threshold.py`: runs of 3 or more samples within 0.2 % of
-each channel polarity's own peak, neighbours within 1e-6 of it, stepping
-down on both sides, at a level 3 runs share. There is no fixed 0.985
-limit. When it fires, `adeclip` goes before `highpass=f=2`; when it does
-not, there is no `adeclip`. `has_clipping_any_channel` (cathar's
-`detected` declip gate) takes the same reading. Re-probed 2026-12-07
-(stereo 440 Hz tones): overshoot and the DC offset no longer fire, clips
-at 0.7 and 1.0 do; `adeclip` first took their peaks to 0.870 and 1.328,
-after the blocker to 0.706 and 1.013
+`plateau` reads the verdict on the raw scan array, since a rail is absolute: a
+DC offset holds no flat run of its own, a 2 Hz IIR tilts a plateau 2.8e-4 of its
+level per sample, and removing each 0.5 s block's mean (the first design) put
+one rail at a different level in every block, so sparse clips at 0.7 under 1.3
+Hz rumble and a 1 Hz clip whose plateaus cross blocks read clean.
+`modules/declip_threshold.py` finds runs of 3 or more samples at 0.05 or over
+whose neighbours differ by at most 1e-6 of their level and that step down on
+both sides (by 5e-4 of the level next to the run, or 1e-3 one run length out,
+which a slow clip clears and a 16-bit crest does not). Per channel polarity it
+fires when 3 runs sit within 0.2 % of the highest flat run: there is no global
+peak, so a click at 0.95 over a 0.7 rail does not hide it, while a flat run
+above the rail does. There is no fixed 0.985 limit. When it fires, `adeclip`
+goes before `highpass=f=2`; when it does not, there is no `adeclip`.
+`has_clipping_any_channel` (cathar's `detected` declip gate) takes the same
+reading. Re-probed 2026-12-07 (stereo 440 Hz tones): overshoot and the DC offset
+no longer fire, clips at 0.7 and 1.0 do; `adeclip` first took their peaks to
+0.870 and 1.328, after the blocker to 0.706 and 1.013
 (`tests/unit/test_v152_clip_verdict.py`). It waits for the ear's screen
 (`flags_CLIPV.txt`).
 
