@@ -18,7 +18,9 @@ form a group. Pass 2 renders each group as one file:
 The renders are cut back to their scenes and joined with a raised-cosine crossfade of
 `two_pass_crossfade_s` at each seam (inside the padding, so both sides are real renders of the
 same audio), then synchronised and muxed once, as the single pass does. A tape that reads as
-one scene returns False here and runs the single pass unchanged, byte for byte.
+one scene returns False here and runs the single pass unchanged, byte for byte; with `two_pass_control_curves` or
+`two_pass_tracked_print` on it first writes the whole-tape timeline into the work folder, so the single pass's stages
+follow pass 1's rows (a zero table still keeps the bytes).
 
 The single pass is the incumbent (2026-12-01: the ear read v1.5.0's two-pass worse than it on
 three Tata tapes, SOTI's pause hiss tail +3.9 dB, Gaudeamus5's pump +13.3, Vaccin's hiss under
@@ -84,7 +86,7 @@ from .two_pass_incumbent import (
     judged_files,
     render_incumbent,
 )
-from .two_pass_maps import set_group_maps, stamp_maps, with_maps, write_defect_map, write_timeline
+from .two_pass_maps import set_group_maps, stamp_maps, with_maps, write_defect_map, write_single_pass_timeline, write_timeline
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_stitch import (
     BLOCK,
@@ -613,7 +615,8 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     with two_pass_cathar_auto.running(mode):
         segmentation = _segmentation(original_wav, work_dir)
         if len(segmentation.scenes) < 2:
-            log_msg("  [Two-pass] Pass 1: one scene: the single pass runs unchanged.")
+            log_msg("  [Two-pass] Pass 1: one scene: the single pass runs on the whole tape.")
+            write_single_pass_timeline(work_dir, original_wav)
             return False
         log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
         _log_scenes(segmentation, segmentation.rate)

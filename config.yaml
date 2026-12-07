@@ -1596,6 +1596,16 @@ two_pass_control_curves: false
 # joined by `;` (scripts/tune_control_curves.py writes it). Empty: every offset
 # 0, the shipped constants.
 two_pass_control_table: ""
+# How a row's hiss audibility is classed for the table: "relative" (the hiss
+# floor against the loud rows' 90th percentile, edges -60/-45/-30 dB) or "ear"
+# (its w(f)-weighted excess over the threshold in quiet with the loud rows at
+# the ear's critical level, 86.8 dB SPL for the calibrated listener; edges
+# 0/6/15 dB). At -60 relative the floor still plays 20-30 dB over the
+# threshold at 3-8 kHz, so "relative" calls audible pause hiss inaudible. A
+# no-op at the all-zero table. On Tata 000-017 (scripts/control_cell_census.py,
+# 2026-12-07) "ear" put 99.5% of the rows in "loud": its edges want spreading
+# before the tuner searches them.
+two_pass_control_audibility: relative
 # Gap fill on a source whose audio timestamps jump (modules/audio_gaps.py). The
 # default filter, aresample=async=1:min_hard_comp=0.1, fills jumps over 0.1 s
 # with silence and also soft-stretches every smaller deviation over 1 ms

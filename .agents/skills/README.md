@@ -150,8 +150,13 @@ the Antigravity agent system.
     `D:/ai_restore_work`): a dry run proposing
     `modules/control_curves.py` table offsets from stored two-pass
     `result.json` verdicts per route and source hiss class; writes nothing;
+  - `scripts/control_cell_census.py` (`--tapes`, `--work`, `--md`,
+    `--json`): pass 1 alone (CPU, low priority, one tape at a time) on a
+    tape list, counting the rows of each route x audibility cell under the
+    relative and the ear binning, and the scenes pass 1 finds;
   - `scripts/tune_control_curves.py` (`--engine`, `--tapes`, `--corpus`,
-    `--out`, `--table`, `--cells`, `--knobs`, `--directions`,
+    `--out`, `--table`, `--cells` (`auto`: the census's order), `--census`,
+    `--audibility ear|relative`, `--knobs`, `--directions`,
     `--apply-to FILE`): judges the proposed table against v1.5.1, then
     searches that table cell by cell with the
     loop's round and the ear, each step held on a disjoint IA slice, until a

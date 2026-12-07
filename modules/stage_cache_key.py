@@ -178,6 +178,7 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         # The model-switch presets two-pass adds (modules/model_switch.py); a preset child's own switch is in its key.
         "two_pass_model_candidates",
         "two_pass_control_table",
+        "two_pass_control_audibility",
     }
 )
 

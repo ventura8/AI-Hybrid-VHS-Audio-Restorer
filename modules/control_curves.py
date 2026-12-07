@@ -9,7 +9,12 @@ key on, the reference suppressor's `noise_bias` and `gain_floor_db` and the paus
 - the hiss audibility is the row's hiss floor (`analysis_timeline.Timeline.hiss_db`, 3 kHz up,
   smoothed over 1 s) over the tape's loud rows (the 90th percentile of `level_db`): the loud rows
   play at the ear's critical level, so this is how loud the hiss plays beside them. It is binned
-  at `AUDIBILITY_EDGES_DB` into four classes, quietest first.
+  at `AUDIBILITY_EDGES_DB` into four classes, quietest first (`two_pass_control_audibility`
+  "relative", the default). With "ear" the row is classed by its hiss floor's excess over the
+  threshold in quiet with the loud rows at the ear's critical level (`hiss_floor.L_CRIT_DB`,
+  86.8 dB SPL for the calibrated listener), each band weighted by w(f) and smoothed like the
+  pause reading (`hiss_pause.hiss_margin`), at `EAR_EDGES_DB`: at -60 relative a floor still plays
+  20-30 dB over the threshold at 3-8 kHz, which the ear's pause reading calls clearly audible.
 
 Each cell holds offsets from the engine's shipped values, bounded by `BOUNDS` and the result by
 `LIMITS`. The offsets are smoothed over `SMOOTH_S` on the row grid, so a setting glides between
@@ -29,11 +34,17 @@ import json
 import numpy as np
 import scipy.ndimage
 
-from .config import TWO_PASS_CONTROL_TABLE
+from modules.ear import hiss_floor, hiss_pause
+
+from .config import TWO_PASS_CONTROL_AUDIBILITY, TWO_PASS_CONTROL_TABLE
 from .vhs_analysis import ROUTES
 
 KNOBS = ("noise_bias", "gain_floor_db", "fill_db")
 AUDIBILITY_EDGES_DB = (-60.0, -45.0, -30.0)
+# The ear binning's edges on the excess over the threshold in quiet (dB): inaudible under 0, faint 0-6, audible
+# 6-15, loud over 15 (the edges the table learner used).
+EAR_EDGES_DB = (0.0, 6.0, 15.0)
+BINNINGS = ("relative", "ear")
 AUDIBILITY_CLASSES = ("inaudible", "faint", "audible", "loud")
 LOUD_PERCENTILE = 90.0
 HISS_SMOOTH_S = 1.0
@@ -92,9 +103,14 @@ def encode_table(table):
 TABLE = parse_table(TWO_PASS_CONTROL_TABLE)
 
 
-def digest(table=None):
-    """A short hash of the table, for an output's name."""
+BINNING = TWO_PASS_CONTROL_AUDIBILITY
+
+
+def digest(table=None, binning=None):
+    """A short hash of the table, for an output's name; the "ear" binning enters it (the relative one keeps its name)."""
     rows = sorted((list(cell), entry) for cell, entry in bounded(TABLE if table is None else table).items())
+    if (BINNING if binning is None else binning) == "ear":
+        rows.append(["binning", "ear"])
     return hashlib.sha256(json.dumps(rows).encode("utf-8")).hexdigest()[:10]
 
 
@@ -116,20 +132,50 @@ def audibility(timeline):
     return hiss - finite_percentile(timeline.rows["level_db"], LOUD_PERCENTILE)
 
 
-def audibility_classes(timeline):
-    """Per row, the audibility class's name."""
+def ear_margin(timeline):
+    """Per row, the hiss floor's excess over the threshold in quiet in dB, the loud rows (the 90th percentile of
+    `level_db`) at `hiss_floor.L_CRIT_DB`: the max over bands of 2 kHz and up of the w(f)-weighted, band-smoothed
+    level less Terhardt's threshold less 3 dB (`hiss_pause.hiss_margin`, row by row), smoothed over HISS_SMOOTH_S."""
+    centres = np.asarray(timeline.centres, dtype=np.float64)
+    rel = np.asarray(timeline.rows["floor_db"], dtype=np.float64) - finite_percentile(timeline.rows["level_db"], LOUD_PERCENTILE)
+    rel = np.where(np.isfinite(rel), rel, np.nan)
+    level = hiss_pause.smoothed(hiss_pause.weighted(rel, centres))
+    bands = centres >= hiss_pause.HISS_FROM_HZ
+    above = hiss_floor.L_CRIT_DB + level[:, bands] - hiss_pause.quiet_threshold(centres[bands])
+    lowest = hiss_floor.L_CRIT_DB - hiss_pause.ONSET_CAP
+    margin = np.max(np.where(np.isfinite(above), above, lowest), axis=1, initial=lowest)
+    return scipy.ndimage.median_filter(margin, _rows_of(HISS_SMOOTH_S, timeline), mode="nearest")
+
+
+def audibility_classes(timeline, binning=None):
+    """Per row, the audibility class's name under `binning` ("relative" or "ear"; the configured one by default)."""
+    if (BINNING if binning is None else binning) == "ear":
+        values, edges = ear_margin(timeline), EAR_EDGES_DB
+    else:
+        values, edges = audibility(timeline), AUDIBILITY_EDGES_DB
     # A NaN row (no hiss reading) is inaudible, not loud: digitize puts NaN past every edge.
-    return np.asarray(AUDIBILITY_CLASSES)[np.digitize(np.nan_to_num(audibility(timeline), nan=-np.inf), AUDIBILITY_EDGES_DB)]
+    return np.asarray(AUDIBILITY_CLASSES)[np.digitize(np.nan_to_num(values, nan=-np.inf), edges)]
 
 
 def offset_rows(timeline, knob, table=None):
     """Per row, `knob`'s bounded offset from the table, smoothed over SMOOTH_S; None when it is zero everywhere."""
     cells = bounded(TABLE if table is None else table)
-    keys = zip(timeline.routes(), audibility_classes(timeline))
-    raw = np.asarray([cells.get((route, level), {}).get(knob, 0.0) for route, level in keys], dtype=np.float64)
+    # A table with no offset on `knob` reads no row: the binning (the ear's included) costs nothing at the zero table.
+    raw = _raw_offsets(timeline, knob, cells) if _moves(cells, knob) else np.zeros(0)
     if not np.any(raw):
         return None
     return scipy.ndimage.uniform_filter1d(raw, _rows_of(SMOOTH_S, timeline), mode="nearest")
+
+
+def _moves(cells, knob):
+    """Whether any cell holds an offset on `knob`."""
+    return any(entry[knob] for entry in cells.values())
+
+
+def _raw_offsets(timeline, knob, cells):
+    """Per row, the offset `cells` holds for `knob` at the row's route and audibility class (0 off the table)."""
+    keys = zip(timeline.routes(), audibility_classes(timeline))
+    return np.asarray([cells.get((route, level), {}).get(knob, 0.0) for route, level in keys], dtype=np.float64)
 
 
 def curve(timeline, rows, knob, base, table=None):
