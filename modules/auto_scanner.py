@@ -20,7 +20,7 @@ try:
 except ImportError:
     sf = None
 
-from . import config, declip_threshold
+from . import clip_native, config, declip_threshold
 from .config import (
     APL_NOISEPRINT_DURATION_S,
     APL_TONAL_FLATNESS_MAX,
@@ -656,18 +656,34 @@ def _adeclip_first_entry(profile):
     return {"adeclip_first": True} if profile.get("clipping_verdict") == "plateau" and profile.get("has_clipping") else {}
 
 
-def _clipping_verdicts(mono_signal, sr, stereo_signal):
+def _clipping_verdicts(mono_signal, sr, stereo_signal, wav_path=None):
     """(has_clipping, has_clipping_any_channel, extra profile keys) under declip_verdict.
 
     'count' is v1.5.1's reading. 'plateau' reads both from one search for held clip plateaus on the DC-blocked
     channels (modules/declip_threshold.py), so codec overshoot and a DC offset no longer fire it and a clip under
-    0.985 does.
+    0.985 does. With `wav_path` it reads the extraction's source at its own rate (a resampler ripples a plateau) and
+    falls back to the count, recorded as `clipping_verdict: count`, where that cannot be read.
     """
     if config.DECLIP_VERDICT != "plateau":
-        has_clip = _detect_analog_clipping(mono_signal)
-        return has_clip, _detect_clipping_any_channel(stereo_signal, has_clip), {}
-    clipped = declip_threshold.plateau_clipped(mono_signal if stereo_signal is None else stereo_signal, sr)
+        return (*_count_verdicts(mono_signal, stereo_signal), {})
+    clipped = _plateau_verdict(mono_signal, sr, stereo_signal, wav_path)
+    if clipped is None:
+        return (*_count_verdicts(mono_signal, stereo_signal), {"clipping_verdict": "count"})
     return clipped, clipped, {"clipping_verdict": "plateau"}
+
+
+def _count_verdicts(mono_signal, stereo_signal):
+    """v1.5.1's `(has_clipping, has_clipping_any_channel)`: samples counted at the rail."""
+    has_clip = _detect_analog_clipping(mono_signal)
+    return has_clip, _detect_clipping_any_channel(stereo_signal, has_clip)
+
+
+def _plateau_verdict(mono_signal, sr, stereo_signal, wav_path):
+    """The plateau verdict: on the source of `wav_path` at its own rate (`modules/clip_native.py`; None where that
+    cannot be read), or on the in-memory signal when no file is named."""
+    if wav_path is not None:
+        return clip_native.native_clipped(wav_path)
+    return declip_threshold.plateau_clipped(mono_signal if stereo_signal is None else stereo_signal, sr)
 
 
 def _notch_centre_entry(profile):
@@ -679,7 +695,7 @@ def _notch_centre_entry(profile):
     return {"notch_centre_hz": centre, **({"notch_keep_nominal": True} if profile.get("notch_keep_nominal") else {})}
 
 
-def _extract_profile_from_signal(mono_signal, sr, stereo_signal=None):
+def _extract_profile_from_signal(mono_signal, sr, stereo_signal=None, wav_path=None):
     """Extracts all acoustic metrics from audio signal."""
     speech_ratio = _estimate_speech_presence_ratio(mono_signal, sr)
     music_ratio = _estimate_music_harmonic_ratio(mono_signal, sr)
@@ -694,7 +710,7 @@ def _extract_profile_from_signal(mono_signal, sr, stereo_signal=None):
     hp_freq = _detect_low_frequency_rumble(mono_signal, sr)
     clicks = _detect_click_density(mono_signal)
     has_drift = _detect_flutter_or_pitch_drift(mono_signal, sr)
-    has_clip, has_clip_any, verdict_entry = _clipping_verdicts(mono_signal, sr, stereo_signal)
+    has_clip, has_clip_any, verdict_entry = _clipping_verdicts(mono_signal, sr, stereo_signal, wav_path)
     azimuth_ms = _detect_stereo_azimuth_skew(stereo_signal, sr) if stereo_signal is not None else 0.0
     has_dc = _detect_dc_offset_bias(mono_signal)
     bal_db = _detect_stereo_balance_imbalance(stereo_signal) if stereo_signal is not None else 0.0
@@ -823,7 +839,7 @@ def scan_and_decide_restoration_strategy(wav_path, executed_mode=None):
         return strategy
 
     mono_signal = np.mean(raw_audio, axis=1) if raw_audio.ndim > 1 else raw_audio
-    profile = _extract_profile_from_signal(mono_signal, sr, stereo_signal=raw_audio)
+    profile = _extract_profile_from_signal(mono_signal, sr, stereo_signal=raw_audio, wav_path=wav_path)
     strategy = evaluate_restoration_strategy(profile)
     _log_strategy_decision(strategy, executed_mode)
     return strategy

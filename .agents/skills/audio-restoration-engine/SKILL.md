@@ -889,9 +889,14 @@ audio alignment, or FFmpeg multiplexing.
   `count` also misses flat clipping under 0.985.
   Limits of `plateau` (review 2026-12-07): it sees only digitally exact
   plateaus (`FLAT_TOL` 1e-6, as v1.5.1), so clipping in the VCR before an
-  analog capture, or a clip resampled or noised afterwards, reads clean; a
-  digital square wave and mutes held at one value of 0.05 or more read as
-  clipping. On analog tape captures neither false case occurs.
+  analog capture, or a clip noised afterwards, reads clean. Fixed the same
+  day (`v152/clip-verdict-fix-2`): the scan reads the extraction's source at
+  its own rate (`modules/clip_native.py`; the 44.1 kHz resample rippled 48
+  and 32 kHz clips to about 1.06), falling back to `count` on a lossy or
+  unreadable source or an unregistered WAV, never to "no clip"; and a run
+  counts only where the waveform leaves it on its slope (both neighbours on
+  the rail's polarity, one not held) at half its polarity's peak or more, so
+  a 0.3 square tone and a 12-bit 40 Hz crest no longer fire.
 - **Declip reads the raw source (2026-12-07)**: cathar's A-SPADE `-t` is
   absolute and applies to |x|, so both polarities count; a `-t` above 1
   changes nothing. Any high-pass (the 80 Hz dewind, the 2 Hz DC blocker)

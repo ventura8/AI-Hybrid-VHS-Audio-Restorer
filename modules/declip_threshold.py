@@ -247,10 +247,62 @@ def _steps_down(values, lo, hi, level):
     return near or _far_step(values, lo, hi, level) >= EDGE_FAR
 
 
+# A rail is the extreme a clip reached: a flat run under this share of its polarity's peak is held programme, not a
+# clip (an impulse over the rail still leaves the rail well over it).
+PEAK_SHARE = 0.5
+
+
+def _outside(values, lo, hi):
+    """The indices next to `[lo, hi)` on each side that lie in `values`, each with the index one further out."""
+    return [(index, index + step) for index, step in ((lo - 1, -1), (hi, 1)) if 0 <= index < len(values)]
+
+
+def _leaves_on_slope(values, lo, hi, level):
+    """True when the waveform leaves the run on its own slope: every neighbour stays on the rail's polarity (a square
+    wave jumps to the other rail) and one of them is not held in turn (a quantised crest steps onto another flat
+    level on both sides)."""
+    outside = _outside(values, lo, hi)
+    if any(values[index] <= 0.0 for index, _further in outside):
+        return False
+    return not outside or any(not _held(values, index, further, level) for index, further in outside)
+
+
+def _held(values, index, further, level):
+    """True when the sample at `index` repeats at `further` within `FLAT_TOL` of `level` (a step onto a flat level)."""
+    return 0 <= further < len(values) and abs(values[index] - values[further]) <= FLAT_TOL * level
+
+
+def _is_plateau(values, run, peak):
+    """True for a run `(lo, hi, level)` at or near its polarity's extreme that leaves downwards on its own slope."""
+    lo, hi, level = run
+    return level >= PEAK_SHARE * peak and _steps_down(values, lo, hi, level) and _leaves_on_slope(values, lo, hi, level)
+
+
+def _down_runs(values):
+    """`(lo, hi, level)` of every flat run of one sign-folded polarity `values` that steps down on both sides."""
+    runs = ((lo, hi, float(np.min(values[lo:hi]))) for lo, hi in _raw_flat_runs(values))
+    return [run for run in runs if _steps_down(values, *run)]
+
+
+def _plateaus(values, runs):
+    """The levels of the `runs` that are clip plateaus: near the polarity's peak, left on the waveform's slope."""
+    peak = float(np.max(values)) if len(values) else 0.0
+    return [run[2] for run in runs if _is_plateau(values, run, peak)]
+
+
 def polarity_levels(values):
     """The levels of the plateaus of one sign-folded polarity `values`."""
-    runs = ((lo, hi, float(np.min(values[lo:hi]))) for lo, hi in _raw_flat_runs(values))
-    return [level for lo, hi, level in runs if _steps_down(values, lo, hi, level)]
+    return _plateaus(values, _down_runs(values))
+
+
+def polarity_clipped(values):
+    """True when `MIN_RUNS` or more plateaus of one sign-folded polarity sit within `CLIP_FLAT` of its highest flat
+    run (any flat run stepping down on both sides, plateau or not, so a lone run over the rail still vetoes it)."""
+    runs = _down_runs(values)
+    if not runs:
+        return False
+    top = max(level for _lo, _hi, level in runs)
+    return sum(level >= (1.0 - CLIP_FLAT) * top for level in _plateaus(values, runs)) >= MIN_RUNS
 
 
 def top_cluster_held(levels):
@@ -261,15 +313,18 @@ def top_cluster_held(levels):
     return sum(level >= (1.0 - CLIP_FLAT) * top for level in levels) >= MIN_RUNS
 
 
-def array_plateaus(values):
-    """Per channel, `(top_levels, bottom_levels)`: the plateau levels of the raw in-memory `values`."""
+def _columns(values):
+    """The channels of the raw in-memory `values` (a 1-D signal is one channel; empty holds none)."""
     values = np.array(values, dtype=np.float64, ndmin=2)
     values = values.T if values.shape[0] == 1 and values.shape[1] > 1 else values
-    if not len(values):
-        return []
-    return [(polarity_levels(column), polarity_levels(-column)) for column in values.T]
+    return list(values.T) if len(values) else []
+
+
+def array_plateaus(values):
+    """Per channel, `(top_levels, bottom_levels)`: the plateau levels of the raw in-memory `values`."""
+    return [(polarity_levels(column), polarity_levels(-column)) for column in _columns(values)]
 
 
 def plateau_clipped(signal, _rate=None):
     """True when any channel polarity of the raw `signal` holds `MIN_RUNS` plateaus at its highest flat level."""
-    return any(top_cluster_held(levels) for pair in array_plateaus(signal) for levels in pair)
+    return any(polarity_clipped(sign * column) for column in _columns(signal) for sign in (1.0, -1.0))
