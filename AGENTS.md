@@ -242,8 +242,19 @@ alignment:
   change-point cut search (`modules/vhs_segments.py`; 1.4 s on 1 h, 4.6 s
   on 3 h, `pelt` 0.03 / 0.10 s); `two_pass_linear_hiss_cap`, which caps
   the tracked print over 12 kHz on the Hi-Fi-to-linear track flips pass 1
-  finds (`modules/track_flip.py`); and `defect_pump_fullband`, a 14-20 kHz
-  breathing reader (`modules/defect_pump_fullband.py`). A mono source is
+  finds (`modules/track_flip.py`); `defect_pump_fullband`, a 14-20 kHz
+  breathing reader (`modules/defect_pump_fullband.py`);
+  `cathar_declip_threshold_mode` `detected` (default `fixed`), cathar's
+  declip `-t` on each channel's measured clip plateau
+  (`modules/declip_threshold.py`); `cathar_declip_method` `social`
+  (default `spade`); `two_pass_notch_spans`, the notches gated per span
+  (`modules/notch_spans.py`); `two_pass_gap_similarity`, a similarity
+  copy over long gaps (`modules/gap_similarity.py`);
+  `suppress_cepstral_soft_prior`, a soft cepstral prior in the suppressor;
+  `suppress_omlsa_soft_presence`, OM-LSA soft speech presence;
+  `two_pass_control_audibility` (`relative`, a no-op until the table
+  moves), how a row's hiss is classed; and `two_pass_whole_repair`, defect
+  repair on the whole tape. A mono source is
   written as dual-mono stereo, panned before
   loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
   Restoration". Two-pass never caps or skips candidates to save time: no time
