@@ -1501,6 +1501,9 @@ def load_config():
         "two_pass_region_candidates": [_two_pass_presets.APL, _two_pass_presets.CATHAR],
         # Set only in a switched child's overlay (modules/tape_context.py): the folder of the whole tape's prints.
         "tape_context_dir": "",
+        # Set only in the overlay of a two-pass render judging a named model (model_switch.marked): a missing or
+        # failed model then fails the render instead of rendering the chain's own model under its name.
+        "model_candidate": False,
         # The neural model switch (modules/model_switch.py): "" runs the chain's own model; "deepfilternet3" or
         # "historical_music" runs that model in its place. two_pass_model_candidates lists the models two-pass also
         # renders per group as `model_<name>` presets. Both off, so every output keeps its bytes until the ear

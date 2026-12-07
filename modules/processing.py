@@ -31,6 +31,7 @@ from . import apl_chain as _apl_chain
 from . import apl_stems as _apl_stems
 from . import audio_gaps as _audio_gaps
 from . import cathar_repair_apl as _cathar_repair_apl
+from . import clip_native as _clip_native
 from . import config as _config
 from . import declip_first as _declip_first
 from . import deepfilter_denoise as _deepfilter
@@ -235,6 +236,8 @@ def _extract_audio_step(video_path, original_wav, total_duration=None):
 
     attempt_cpu_run_with_retry(build_extract_cmd, CPU_THREADS, description="Extracting Audio", total_duration=total_duration)
     _publish_extraction(tmp_wav, original_wav)
+    # `declip_verdict: plateau` reads the source at its own rate: the `-ar` above ripples a clip's plateau.
+    _clip_native.register(original_wav, video_path)
 
 
 def _publish_extraction(tmp_wav, original_wav):

@@ -21,7 +21,8 @@ tilted it). Its `-t` is always the plateau measured per channel on that source (
 channel's peak, where the declip changes nothing. The measurement and the declip runners stream the file in float32
 blocks; nothing here loads it whole. The defect map is read in the source's own timeline (`event_repair.load_map`, no
 azimuth delay applied yet), and the declip's own inputs (the measured threshold, its fallback, the method,
-`cathar_declip_mode` and a digest of the map) go into the graph's config, so a cached pre-conditioned file is reused
+`cathar_declip_mode` and a digest of the map the mode's runner declips on: the cathar repair map's clip events in
+`auto_pure_linear`, the defect map in cathar) go into the graph's config, so a cached pre-conditioned file is reused
 only when the declip would read the same.
 """
 
@@ -57,12 +58,13 @@ def apply(source_wav, work_dir, mode, strategy, precond_cfg, total_duration=None
         log_msg(f"    [Declip First] Skipped after failure: {exc}", level="WARNING")
         return source_wav, precond_cfg, strategy
     log_msg("    [Declip First] cathar's declip ran ahead of the high-passes.")
-    return produced, {**precond_cfg, "enable_adeclip": False, "declip_first": fingerprint(strategy)}, {**strategy, DONE_KEY: True}
+    return produced, {**precond_cfg, "enable_adeclip": False, "declip_first": fingerprint(strategy, mode)}, {**strategy, DONE_KEY: True}
 
 
-def fingerprint(strategy):
-    """The declip's own inputs: a change to any of them changes the cached pre-conditioned file's name."""
-    defect_map = source_map(strategy)
+def fingerprint(strategy, mode=None):
+    """The declip's own inputs: a change to any of them changes the cached pre-conditioned file's name. The map is the
+    one `mode`'s runner declips on: `auto_pure_linear` the cathar repair map's clip events, cathar the defect map."""
+    defect_map = _clip_map(strategy) if mode == APL_MODE else source_map(strategy)
     digest = hashlib.sha256(json.dumps(defect_map, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:12]
     return {
         "threshold": config.CATHAR_DECLIP_THRESHOLD,

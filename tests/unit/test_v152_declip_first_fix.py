@@ -148,6 +148,16 @@ def test_the_fingerprint_follows_the_clip_spans():
     assert declip_first.fingerprint(one) != declip_first.fingerprint(two)
 
 
+def test_the_apl_fingerprint_follows_the_map_its_runner_declips_on(monkeypatch):
+    monkeypatch.setattr(cfg, "TWO_PASS_CATHAR_REPAIR_FOR_APL", True)
+    monkeypatch.setattr(cfg, "CATHAR_ENABLE_DECLIP", True)
+    same = shared.defect_map(shared.event("clip", 10, 20))
+    one = {"defect_map": same, "cathar_repair_map": shared.defect_map(shared.event("clip", 100, 120))}
+    two = {"defect_map": same, "cathar_repair_map": shared.defect_map(shared.event("clip", 300, 340))}
+    assert declip_first.fingerprint(one, "auto_pure_linear") != declip_first.fingerprint(two, "auto_pure_linear")
+    assert declip_first.fingerprint(one, "cathar") == declip_first.fingerprint(two, "cathar")
+
+
 def test_a_changed_threshold_names_another_preconditioned_file(tmp_path, on):
     names = []
     on.setattr(processing, "_filter_precondition_step", lambda wav, out, precond, total_duration=None: names.append(out.name) or out)

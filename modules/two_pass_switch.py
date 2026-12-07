@@ -262,7 +262,7 @@ def _render_alternate(original, where, incumbent, spec):
         fresh_dir(where, stamp)
         return tp.render(original, where, engine, strategy, duration)
     fresh_dir(tp._unfinished_cleared(where, presets.read_result), stamp)
-    overlay = presets.write_overlay(where, cfg.CONFIG, two_pass_cathar_auto.carried(overrides))
+    overlay = presets.write_overlay(where, cfg.CONFIG, two_pass_cathar_auto.carried(model_switch.marked(overrides)))
     return presets.run_child(original, where, engine, strategy, overlay, where.parent / "stage_cache")
 
 

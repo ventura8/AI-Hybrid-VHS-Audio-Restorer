@@ -75,17 +75,48 @@ def _edge_step(values, lo, hi, level):
 
 
 def _plateau_levels(values, peak, final):
-    """`(levels, carry_from)`: the levels of the plateaus of `values` that end before its last sample (or all of them
-    on the `final` block), and the index from which an open run must be carried into the next block."""
-    levels, carry_from = [], max(len(values) - 1, 0)
+    """`(levels, open_lo)`: the levels of the plateaus of `values` that end before its last sample (or all of them on
+    the `final` block), and the start of a run still open at its end (None without one)."""
+    levels, open_lo = [], None
     for lo, hi in _flat_runs(values, peak):
         if hi == len(values) and not final:
-            carry_from = max(lo - 1, 0)
+            open_lo = lo
             continue
         level = float(np.min(values[lo:hi]))
         if _edge_step(values, lo, hi, level) >= max(EDGE_REL * peak, EDGE_ABS):
             levels.append(level)
-    return levels, carry_from
+    return levels, open_lo
+
+
+class _OpenRun:
+    """A plateau still open at a block's end, held as what closing it needs instead of its samples: the step into it
+    (`prev`, None at the file's start), its level (its minimum), its length and its last sample."""
+
+    def __init__(self, values, lo):
+        self.prev = float(values[lo - 1]) if lo > 0 else None
+        self.level = float(np.min(values[lo:]))
+        self.length = len(values) - lo
+        self.last = float(values[-1])
+
+    def extent(self, values, peak):
+        """How many leading `values` continue the run: within `CLIP_FLAT` of `peak`, each within `FLAT_TOL` of the last."""
+        near = values >= (1.0 - CLIP_FLAT) * peak
+        flat = np.abs(np.diff(np.concatenate(([self.last], values)))) <= FLAT_TOL * peak
+        broken = np.flatnonzero(~(near & flat))
+        return int(broken[0]) if len(broken) else len(values)
+
+    def grow(self, values):
+        """Adds `values`, all of which continue the run."""
+        if len(values):
+            self.level = min(self.level, float(np.min(values)))
+            self.length += len(values)
+            self.last = float(values[-1])
+
+    def closed_level(self, after, peak):
+        """The run's level when it is a plateau (closed by the sample `after`, None at the file's end), else None."""
+        outside = [value for value in (self.prev, after) if value is not None]
+        step = min((self.level - value for value in outside), default=0.0)
+        return self.level if step >= max(EDGE_REL * peak, EDGE_ABS) else None
 
 
 class _Polarity:
@@ -94,16 +125,43 @@ class _Polarity:
     def __init__(self, sign, peak):
         self.sign, self.peak = sign, peak
         self.carry = np.zeros(0)
+        self.run = None
         self.levels = []
 
     def feed(self, samples, final=False):
         """Searches `samples` after the carried open run; `final` closes a run still open at the end."""
         if self.peak < MIN_PEAK:
             return
-        values = np.concatenate((self.carry, self.sign * np.asarray(samples, dtype=np.float64)))
-        levels, carry_from = _plateau_levels(values, self.peak, final)
+        values = self.sign * np.asarray(samples, dtype=np.float64)
+        if self.run is not None:
+            values = self._extend(values, final)
+            if values is None:
+                return
+        values = np.concatenate((self.carry, values))
+        levels, open_lo = _plateau_levels(values, self.peak, final)
         self.levels += levels
-        self.carry = values[carry_from:]
+        self._carry(values, open_lo)
+
+    def _carry(self, values, open_lo):
+        """Keeps the last sample, or the open run's state from `open_lo`, for the next block."""
+        if open_lo is None:
+            self.carry = values[-1:]
+            return
+        self.run, self.carry = _OpenRun(values, open_lo), np.zeros(0)
+
+    def _extend(self, values, final):
+        """Grows the open run over `values`; returns None while it stays open, else the rest of `values` after the
+        run, led by the run's last sample (which no run of the rest can start from)."""
+        run = self.run
+        count = run.extent(values, self.peak)
+        run.grow(values[:count])
+        if count == len(values) and not final:
+            return None
+        level = run.closed_level(float(values[count]) if count < len(values) else None, self.peak)
+        if level is not None:
+            self.levels.append(level)
+        self.run = None
+        return np.concatenate(([run.last], values[count:]))
 
 
 def _searchers(peaks):
@@ -247,10 +305,62 @@ def _steps_down(values, lo, hi, level):
     return near or _far_step(values, lo, hi, level) >= EDGE_FAR
 
 
+# A rail is the extreme a clip reached: a flat run under this share of its polarity's peak is held programme, not a
+# clip (an impulse over the rail still leaves the rail well over it).
+PEAK_SHARE = 0.5
+
+
+def _outside(values, lo, hi):
+    """The indices next to `[lo, hi)` on each side that lie in `values`, each with the index one further out."""
+    return [(index, index + step) for index, step in ((lo - 1, -1), (hi, 1)) if 0 <= index < len(values)]
+
+
+def _leaves_on_slope(values, lo, hi, level):
+    """True when the waveform leaves the run on its own slope: every neighbour stays on the rail's polarity (a square
+    wave jumps to the other rail) and one of them is not held in turn (a quantised crest steps onto another flat
+    level on both sides)."""
+    outside = _outside(values, lo, hi)
+    if any(values[index] <= 0.0 for index, _further in outside):
+        return False
+    return not outside or any(not _held(values, index, further, level) for index, further in outside)
+
+
+def _held(values, index, further, level):
+    """True when the sample at `index` repeats at `further` within `FLAT_TOL` of `level` (a step onto a flat level)."""
+    return 0 <= further < len(values) and abs(values[index] - values[further]) <= FLAT_TOL * level
+
+
+def _is_plateau(values, run, peak):
+    """True for a run `(lo, hi, level)` at or near its polarity's extreme that leaves downwards on its own slope."""
+    lo, hi, level = run
+    return level >= PEAK_SHARE * peak and _steps_down(values, lo, hi, level) and _leaves_on_slope(values, lo, hi, level)
+
+
+def _down_runs(values):
+    """`(lo, hi, level)` of every flat run of one sign-folded polarity `values` that steps down on both sides."""
+    runs = ((lo, hi, float(np.min(values[lo:hi]))) for lo, hi in _raw_flat_runs(values))
+    return [run for run in runs if _steps_down(values, *run)]
+
+
+def _plateaus(values, runs):
+    """The levels of the `runs` that are clip plateaus: near the polarity's peak, left on the waveform's slope."""
+    peak = float(np.max(values)) if len(values) else 0.0
+    return [run[2] for run in runs if _is_plateau(values, run, peak)]
+
+
 def polarity_levels(values):
     """The levels of the plateaus of one sign-folded polarity `values`."""
-    runs = ((lo, hi, float(np.min(values[lo:hi]))) for lo, hi in _raw_flat_runs(values))
-    return [level for lo, hi, level in runs if _steps_down(values, lo, hi, level)]
+    return _plateaus(values, _down_runs(values))
+
+
+def polarity_clipped(values):
+    """True when `MIN_RUNS` or more plateaus of one sign-folded polarity sit within `CLIP_FLAT` of its highest flat
+    run (any flat run stepping down on both sides, plateau or not, so a lone run over the rail still vetoes it)."""
+    runs = _down_runs(values)
+    if not runs:
+        return False
+    top = max(level for _lo, _hi, level in runs)
+    return sum(level >= (1.0 - CLIP_FLAT) * top for level in _plateaus(values, runs)) >= MIN_RUNS
 
 
 def top_cluster_held(levels):
@@ -261,15 +371,18 @@ def top_cluster_held(levels):
     return sum(level >= (1.0 - CLIP_FLAT) * top for level in levels) >= MIN_RUNS
 
 
-def array_plateaus(values):
-    """Per channel, `(top_levels, bottom_levels)`: the plateau levels of the raw in-memory `values`."""
+def _columns(values):
+    """The channels of the raw in-memory `values` (a 1-D signal is one channel; empty holds none)."""
     values = np.array(values, dtype=np.float64, ndmin=2)
     values = values.T if values.shape[0] == 1 and values.shape[1] > 1 else values
-    if not len(values):
-        return []
-    return [(polarity_levels(column), polarity_levels(-column)) for column in values.T]
+    return list(values.T) if len(values) else []
+
+
+def array_plateaus(values):
+    """Per channel, `(top_levels, bottom_levels)`: the plateau levels of the raw in-memory `values`."""
+    return [(polarity_levels(column), polarity_levels(-column)) for column in _columns(values)]
 
 
 def plateau_clipped(signal, _rate=None):
     """True when any channel polarity of the raw `signal` holds `MIN_RUNS` plateaus at its highest flat level."""
-    return any(top_cluster_held(levels) for pair in array_plateaus(signal) for levels in pair)
+    return any(polarity_clipped(sign * column) for column in _columns(signal) for sign in (1.0, -1.0))

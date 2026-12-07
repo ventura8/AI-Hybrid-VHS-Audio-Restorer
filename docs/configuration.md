@@ -1383,6 +1383,21 @@ Each block fits its own hum series and finds its own glitch train.
   (2 samples at 48 kHz) of it. That case now reads recall 1.00 and 0 false
   repairs; every other probe, round 2's recall and the false-train cases
   read as in round 3.
+  Round 5 (2026-12-07, `tests/unit/test_headswitch_buzz_round5.py`): the
+  median cancelled linear drift only, so 0.3 % flutter at 4 Hz moved 1,739
+  of 3,000 exact glitches off, and an edge or a gap's field, its neighbours
+  on one side, was biased (7 of 3,000 off at 0.3 % wow). The phase is now a
+  quadratic in the field index through the three neighbours most others
+  lie within 2 samples of, refitted on those: over 3 fields either side
+  where it holds the field, its two neighbours and 80 % of the window,
+  else over 6. Exact glitches under 0.1-0.3 % flutter at 1-8 Hz (44.1 and
+  48 kHz, PAL and NTSC), at the edges and after a gap all stay. Through
+  detection on 144 flutter cases it is never worse than no tracking (round
+  4: worse on 16; glitch 0.15 at 0.3 % and 2 Hz: 506 found with it, 670
+  without, now 930). Round 4's case still reads recall 1.00 and 0 false
+  repairs, and every round 3 probe is unchanged. `WOW_TRACK_RADIUS_S = 0`
+  now turns it off (a floor of 1 sample had kept it on). It costs about
+  0.5 s per 3,000 fields, on the wow fallback only.
   Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.
@@ -1435,15 +1450,40 @@ Each block fits its own hum series and finds its own glitch train.
   with the guard each keeps 91%, the hum at 50/100/200/250 Hz coming down as
   before (within 1 dB), and a hum-free 50 and 150 Hz programme lost 99.6% of
   its RMS, now none. Plain hum with pauses is removed as before (-58.9 dB).
-  The cap follows time (2026-12-07): each 10 s window, every 1 s, reads its
-  own quiet frames against its own floor, the windows' caps are interpolated
-  to the frames, each frame takes the largest within 5 s, and a window with
-  no live frame borrows its neighbours' caps. With one cap per span, from
-  its quietest frames, hum that changed level was held to its quiet level:
-  on 60 s of hum under 3 s bursts and 2 s pauses, hum toggling every 15 s
-  between 0.005 and 0.04 came down 1.7 dB in its loud quarters, now 25.6 dB,
-  and hum rising from 0.01 to 0.04 kept 25% in the last quarter, now 4%.
-  The held note keeps 91% and the hum-free programme stays untouched.
+  The cap follows the hum's level (2026-12-07, revised the same day): the
+  span's quiet cap is raised frame by frame by the hum's common rise, the
+  least ratio, over the harmonics standing in the quiet frames, of the
+  frame's fitted amplitude to its cap (plus the 3 dB margin), held to 1-30
+  dB (`common_rise`; with fewer than two standing harmonics no rise). Hum
+  rises on every harmonic at once; a note lifts one and leaves the others at
+  the quiet level. With one cap per span hum that changed level was held to
+  its quiet level: on 60 s of hum under 3 s bursts and 2 s pauses, hum
+  toggling every 15 s between 0.005 and 0.04 came down 1.7 dB in its loud
+  quarters, now 25.5-25.8 dB, and hum rising from 0.01 to 0.04 kept 25% in
+  the last quarter, now 4%. The first version read each 10 s window's quiet
+  frames and spread the largest cap over 5 s either side: a note held 9 s or
+  more became its windows' quiet level and kept 0.1% of itself, a crescendo
+  0.0%, a note 0.5 s after a hum step-down 6.5%, and the caps cost about
+  150 times the single read (7.5 min for 3 h of stereo). Now, at 16 kHz with
+  hum 0.002 at 50/100/150 Hz under noise 0.01 and a 150 Hz note, a held note
+  of 9-38 s keeps 98.4%, a crescendo 98.0%, a note 0.5 s after a step-down
+  90.2%, as with one cap, and the caps cost the single read: the rise reads
+  the fit's own amplitudes. A bass note or chord whose partials lift every
+  standing line lifts the least ratio too, so a rise stands only where its
+  run of raised frames keeps the hum's phase across both of its edges,
+  within 30 degrees on every standing harmonic (`continuous_runs`,
+  `RISE_PHASE_DEG`): hum that steps or rises carries its phase on, while a
+  note entering on the lines puts its own phase there. A bass note at 50 or
+  60 Hz with partials 0.03/0.015/0.01 kept 0.62/0.27/0.20 per harmonic
+  (detuned 1 Hz, as little as 0.52/0.06/0.01), now 0.90/0.81/0.70-0.73, as
+  with the rise off; a 49.5 and 147.5 Hz chord over hum on 50 and 150 Hz
+  kept 0.685 at 49.5 Hz, now 0.899. The toggling, rising, held, crescendo
+  and step-down readings are unchanged. A phase gate against the quiet
+  frames' own phase failed: the tracker wanders 15-45 degrees over 15 s
+  between pauses, and the toggling hum came down 1.7 dB. A harmonic-shape
+  gate (three standing harmonics, ratios within 6 dB) failed too: hum on
+  two lines lost its rise (1.7 dB, 25% left). A note whose phase happens to
+  continue the hum's at both edges still reads as hum.
   A note that fills a whole span with no pause in it still reads as hum, and
   so does a note held through the pauses themselves: the quiet frames then
   carry the note, and the cap lets it be subtracted.
@@ -3192,9 +3232,12 @@ shifted by the azimuth delay. When APL's cathar repair fails as a whole,
 the physical repair it falls back to does not declip again. The graph's
 config names the declip's own inputs (the measured threshold mode,
 `cathar_declip_threshold` as its fallback, `cathar_declip_method`,
-`cathar_declip_mode` and a digest of the map), so a cached
-pre-conditioned file is reused only when the declip would read the same
-(`tests/unit/test_v152_declip_first_fix.py`).
+`cathar_declip_mode` and a digest of the map the mode's runner declips
+on: in `auto_pure_linear` the cathar repair map's clip events
+(`cathar_repair_map`), in cathar the defect map. Until 2026-12-07 the APL
+fingerprint hashed `defect_map`, so two different clip maps named the same
+cached file. A cached pre-conditioned file is reused only when the declip
+would read the same (`tests/unit/test_v152_declip_first_fix.py`).
 
 The probe (cathar 0.8.0, 2026-12-07, stage commands on 3 s float tones
 clipped at 0.98, SDR against the clean tone through the same dewind):
@@ -3253,6 +3296,30 @@ no longer fire, clips at 0.7 and 1.0 do; `adeclip` first took their peaks to
 0.870 and 1.328, after the blocker to 0.706 and 1.013
 (`tests/unit/test_v152_clip_verdict.py`). It waits for the ear's screen
 (`flags_CLIPV.txt`).
+
+A plateau counts only where the waveform leaves it on its own slope: both
+neighbours stay on the rail's polarity (a 0.3 square tone jumps to the
+other rail), one of them is not held in turn (a 12-bit 40 Hz sine at 0.9
+steps onto the next flat level on both sides of its crest), and the run
+sits at half its polarity's peak or more. Both of those fired before
+2026-12-07; neither does now, and the clips one channel only, under a DC
+offset, at 16 bits, in float and at 0.7 still fire
+(`tests/unit/test_v152_clip_verdict_native.py`). A flat run that fails
+these still vetoes a cluster under it.
+
+The verdict is read at the source's own rate (`modules/clip_native.py`).
+The extraction resamples to 44.1 kHz, and the resampler turns a plateau
+into ripple that overshoots it (about 1.06 on a full-scale clip): on the
+extracted WAV the search missed full-scale clips at 48 and 32 kHz and a
+48 kHz clip at 0.7. The scan now decodes the extraction's source with
+ffmpeg at its own rate, over the blocks it reads of the WAV (one up to
+60 s, or four evenly spaced 60 s blocks), and searches that. Where that
+read is impossible it falls back to the `count` reading, recorded as
+`clipping_verdict: count` (no `adeclip` first), never to "no clip": a WAV
+this run did not extract, a source ffprobe or ffmpeg cannot read, and a
+lossy coded source (AAC, MP3, AC-3), whose decoder rings like a
+resampler. So a 44.1 kHz clip at 0.7 coded to AAC 192k is still missed
+(the count needs 0.985); one at full scale fires.
 
 `analog` reads a clip made before an analog capture, the common case on VHS:
 the VCR or the camcorder clipped, then analog stages and a converter bent the

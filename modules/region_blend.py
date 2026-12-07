@@ -5,8 +5,10 @@ A waveform crossfade between two renders of the same audio is right only for one
 (weights summing to one) dips uncorrelated hiss 3 dB mid-fade, an equal-power fade lifts correlated programme 3 dB.
 Here both renders are read on one STFT (2048-sample periodic Hann, hop 512) and blended per bin:
 
-- the magnitude is the weighted mean of the renders' magnitudes, so the level moves monotonically from one render's
-  to the other's whatever their correlation (equal gain: the weights sum to one);
+- the magnitude is the weighted mean of the renders' magnitudes (equal gain: the weights sum to one). The phase taken
+  below is that of the weighted complex mean, and overlap-add of frames whose phases disagree loses some of that
+  magnitude, so the level is monotonic only for correlated renders: with uncorrelated renders of equal level it dips
+  mid-ramp, by up to 0.84 dB measured (an amplitude fade dips 3 dB there);
 - the phase is the phase of the same weighted mean of the complex spectra. At weight 0 it is the incumbent's, at 1 the
   candidate's, and in between it turns continuously; taking one render's phase below 0.5 and the other's above would
   jump every bin's phase at the ramp's middle, where both renders weigh half, and a correlated pair would lose its

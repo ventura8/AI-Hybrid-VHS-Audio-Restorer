@@ -68,8 +68,9 @@ QUIET_SPREAD_DB = 3.0
 QUIET_MAX_FRAMES = 400
 QUIET_LINE_DB = 6.0
 QUIET_MARGIN_DB = 3.0
-QUIET_WINDOW_S = 10.0
-QUIET_WINDOW_HOP_S = 1.0
+RISE_MIN_HARMONICS = 2
+RISE_MAX_DB = 30.0
+RISE_PHASE_DEG = 30.0
 STAGE_FAILURES = (OSError, RuntimeError, ValueError, MemoryError, np.linalg.LinAlgError)
 
 
@@ -254,10 +255,11 @@ def fit_hum(signal, sample_rate, f0, harmonics):
     for _ in range(TRACK_PASSES):
         offsets = offsets + drift_hz(steady(fit_frames(signal, phase, harmonics, starts, frame)), harmonics, hop, sample_rate)
         phase = tracked_phase(f0, offsets, starts, frame, len(signal), sample_rate)
-    caps = quiet_caps(signal, sample_rate, f0, harmonics, starts, frame)
+    coefficients = steady(fit_frames(signal, phase, harmonics, starts, frame))
+    caps = quiet_caps(signal, sample_rate, f0, harmonics, starts, frame, coefficients)
     if not caps.any():
         return None
-    coefficients = capped(steady(fit_frames(signal, phase, harmonics, starts, frame)), caps)
+    coefficients = capped(coefficients, caps)
     return resynthesise(coefficients, phase, harmonics, starts, frame)
 
 
@@ -283,33 +285,50 @@ def line_levels(signal, sample_rate, hz, starts, frame):
     return np.median(2.0 * np.abs(pieces @ carrier) / np.sum(window), axis=0)
 
 
-def quiet_caps(signal, sample_rate, f0, harmonics, starts, frame):
-    """Each frame's largest amplitude to subtract per harmonic ([frames, harmonics]), read in time: every
-    `QUIET_WINDOW_S` window (hop `QUIET_WINDOW_HOP_S`) reads its own quiet frames against its own floor
-    (`window_caps`), the windows' caps are interpolated to the frames, and a frame takes the largest of them within
-    half a window, so hum that steps or rises is held to its loud level where it is loud. A window with no live
-    frame borrows its neighbours' caps; a span with none reads no hum (zeros)."""
-    span = frame_window(sample_rate, frame, QUIET_WINDOW_S, len(starts))
-    centres = np.arange(0, max(1, len(starts) - span + 1), frame_window(sample_rate, frame, QUIET_WINDOW_HOP_S, span))
-    caps = np.array([window_caps(signal, sample_rate, f0, harmonics, starts[slice(c, c + span)], frame) for c in centres])
-    read = ~np.isnan(caps[:, 0])
-    if not read.any():
+def quiet_caps(signal, sample_rate, f0, harmonics, starts, frame, levels=None):
+    """Each frame's largest amplitude to subtract per harmonic ([frames, harmonics]): the span's quiet cap
+    (`window_caps` over every frame) times the frame's common rise (`common_rise`), so hum that steps or rises is
+    held to its loud level where it is loud while a note on one harmonic is held to the quiet level. A span with no
+    live frame reads no hum (zeros)."""
+    caps = window_caps(signal, sample_rate, f0, harmonics, starts, frame)
+    if np.isnan(caps).any():
         return np.zeros((len(starts), len(harmonics)))
-    middle = centres[read] + (span - 1) / 2.0
-    frames = np.arange(len(starts))
-    smooth = np.stack([np.interp(frames, middle, caps[read, k]) for k in range(len(harmonics))], axis=1)
-    return scipy.ndimage.maximum_filter1d(smooth, size=span // 2 * 2 + 1, axis=0, mode="nearest")
+    return caps[None, :] * common_rise(levels, caps, len(starts))[:, None]
 
 
-def frame_window(sample_rate, frame, seconds, most):
-    """`seconds` in fit frames (hop half a frame), at least 1 and at most `most`."""
-    return int(min(most, max(1, round(seconds * sample_rate / max(1, frame // 2)))))
+def common_rise(levels, caps, count):
+    """Each frame's rise of the hum over its quiet level: the least ratio, over the harmonics standing in the quiet
+    frames, of the frame's fitted amplitude (`levels`, [frames, harmonics]) to its cap, times the cap's margin, held to
+    1-`RISE_MAX_DB`. Hum rises on every harmonic at once; a note, a crescendo or programme after a step-down lifts one
+    harmonic, or a few, and leaves the least of them at the quiet level. A bass note or chord whose partials lift every
+    standing line also lifts the least ratio, so a rise stands only where its run keeps the hum's phase
+    (`continuous_runs`, on complex `levels`). 1 throughout with no levels or fewer than `RISE_MIN_HARMONICS` standing
+    harmonics."""
+    standing = caps > 0
+    if levels is None or np.count_nonzero(standing) < RISE_MIN_HARMONICS:
+        return np.ones(count)
+    ratio = np.min(np.abs(levels[:, standing]) / caps[standing], axis=1) * 10.0 ** (QUIET_MARGIN_DB / 20.0)
+    rise = np.clip(ratio, 1.0, 10.0 ** (RISE_MAX_DB / 20.0))
+    return np.where(continuous_runs(levels[:, standing], rise > 1.0), rise, 1.0)
+
+
+def continuous_runs(levels, raised):
+    """The raised frames whose run keeps its phase across both of its edges ([frames]): hum that steps or rises
+    carries its phase on, frame to frame, on every harmonic, while a note or chord entering on the hum's lines puts
+    its own phase there (within `RISE_PHASE_DEG` on each standing harmonic of `levels`, [frames, harmonics];
+    real levels carry no phase and keep every run)."""
+    labels, _count = scipy.ndimage.label(raised)
+    edges = np.flatnonzero(np.diff(raised.astype(np.int8)))
+    turn = np.real(levels[edges + 1] * np.conj(levels[edges])) / np.maximum(np.abs(levels[edges + 1] * levels[edges]), 1e-30)
+    broken = np.min(turn, axis=1, initial=1.0) < np.cos(np.radians(RISE_PHASE_DEG))
+    rejected = labels[edges[broken]] + labels[edges[broken] + 1]
+    return raised & ~np.isin(labels, rejected)
 
 
 def window_caps(signal, sample_rate, f0, harmonics, starts, frame):
-    """One window's cap per harmonic: its level in the window's quiet frames plus `QUIET_MARGIN_DB`, or 0 where those
+    """The quiet cap per harmonic: its level in the quiet frames of `starts` plus `QUIET_MARGIN_DB`, or 0 where those
     frames show no line (`QUIET_LINE_DB` over the quietest of the levels a quarter and half a fundamental either
-    side: the least a programme partial beside the line can lift); NaN when the window has no live frame."""
+    side: the least a programme partial beside the line can lift); NaN when they hold no live frame."""
     quiet = quiet_frames(signal, starts, frame)
     if not len(quiet):
         return np.full(len(harmonics), np.nan)
