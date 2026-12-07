@@ -4583,8 +4583,16 @@ s, 1.75 GB on disk), started by
 The runner is upstream's inference (2048/512 Hamming STFT, 5 s segments
 overlapped by 2048 samples) with every channel denoised on its own,
 streamed segment by segment (`write_streamed`: each segment resampled from
-whole periods around it, the overlap-add held about a segment long; samples
-equal to the whole-file run at 44.1 and 48 kHz). Native
+whole periods around it, the overlap-add held about a window long; samples
+equal to the whole-file run at 44.1 and 48 kHz). Each segment is predicted
+inside a 21 s window holding 8 s of the real signal either side where the
+file has it (`CONTEXT`; zeros only past the file), and only its own samples
+are kept: the plan's rule that a neural model sees at least 8 s of real
+context. The U-Net is fully convolutional in time, so the longer window is a
+valid input; upstream's bare 5 s segments left a sample by a segment's edge
+23 ms of context on that side. The window costs about 4x the model time (a
+5 s stereo test file: 19 s before, 35 s after, TensorFlow's load included).
+Native
 Windows TensorFlow has no GPU, so it runs on the CPU; its oneDNN kernels are
 off (`TF_ENABLE_ONEDNN_OPTS=0`) after they failed one stereo render of two.
 No package in the tool venv pulls plain `onnxruntime`.
