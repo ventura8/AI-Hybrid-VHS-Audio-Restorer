@@ -45,6 +45,9 @@ LINE_MIN_EXCESS_DB = 6.0
 # The span's spectrum: transforms up to this long (1.35 Hz bins at 44.1 kHz), and the percentile over them.
 SPECTRUM_SAMPLES = 1 << 15
 QUIET_PERCENTILE = 20
+# A span the hum stands in for part of its length only shows no line at `QUIET_PERCENTILE`: the plan reads it again at
+# this percentile, and `local_caps` then subtracts it only in the blocks it stands in.
+PARTIAL_PERCENTILE = 75
 # The refined fundamental stays this close to the family's nominal value.
 REFINE_HZ = 0.5
 # Fit frames (the plan's 100-200 ms), overlapping by half.
@@ -69,20 +72,26 @@ QUIET_MAX_FRAMES = 400
 QUIET_LINE_DB = 6.0
 QUIET_MARGIN_DB = 3.0
 RISE_MIN_HARMONICS = 2
+# Hum that stands on part of the span only: when the span's quiet frames show no line (10% or more of it hum-free),
+# the caps are read block by block, the quietest `LOCAL_QUIET_FRAMES` frames of each `LOCAL_BLOCK_S` block, and a
+# block keeps them only where its fundamental and, with two or more harmonics fitted, a second harmonic stand (a held
+# note on one line is not a series).
+LOCAL_BLOCK_S = 3.0
+LOCAL_QUIET_FRAMES = 3
 RISE_MAX_DB = 30.0
 RISE_PHASE_DEG = 30.0
 STAGE_FAILURES = (OSError, RuntimeError, ValueError, MemoryError, np.linalg.LinAlgError)
 
 
-def spectrum(signal, sample_rate):
-    """(freqs, quiet psd) of a mono signal: per bin the `QUIET_PERCENTILE` over frames up to `SPECTRUM_SAMPLES` long.
+def spectrum(signal, sample_rate, percentile=QUIET_PERCENTILE):
+    """(freqs, quiet psd) of a mono signal: per bin the `percentile` over frames up to `SPECTRUM_SAMPLES` long.
 
     Hum is there in every frame and programme is not, so the quiet frames show the lines that a mean over the speech
     would bury.
     """
     length = int(min(len(signal), SPECTRUM_SAMPLES))
     freqs, _times, frames = scipy.signal.spectrogram(signal, sample_rate, nperseg=length, noverlap=length // 2)
-    return freqs, np.percentile(frames, QUIET_PERCENTILE, axis=1)
+    return freqs, np.percentile(frames, percentile, axis=1)
 
 
 def line_excess_db(freqs, psd, hz, f0):
@@ -232,11 +241,18 @@ def _series(freqs, psd, f0, sample_rate):
     return lines if lines and lines[0][0] == 1 else []
 
 
+def _read(signal, sample_rate, nominal, percentile):
+    """(freqs, psd, fundamental, gated lines) of the span's spectrum at `percentile`."""
+    freqs, psd = spectrum(signal, sample_rate, percentile)
+    f0 = family(freqs, psd, sample_rate, nominal)
+    return freqs, psd, f0, _series(freqs, psd, f0, sample_rate)
+
+
 def plan(signal, sample_rate, nominal=None):
     """(refined fundamental, harmonics to fit) of the span's mains series, or None when it carries none."""
-    freqs, psd = spectrum(signal, sample_rate)
-    f0 = family(freqs, psd, sample_rate, nominal)
-    lines = _series(freqs, psd, f0, sample_rate)
+    freqs, psd, f0, lines = _read(signal, sample_rate, nominal, QUIET_PERCENTILE)
+    if not lines:
+        freqs, psd, f0, lines = _read(signal, sample_rate, nominal, PARTIAL_PERCENTILE)
     if not lines:
         return None
     f0 = refine(lines, f0)
@@ -293,7 +309,54 @@ def quiet_caps(signal, sample_rate, f0, harmonics, starts, frame, levels=None):
     caps = window_caps(signal, sample_rate, f0, harmonics, starts, frame)
     if np.isnan(caps).any():
         return np.zeros((len(starts), len(harmonics)))
+    if not caps.any():
+        return local_caps(signal, sample_rate, f0, harmonics, starts, frame)
     return caps[None, :] * common_rise(levels, caps, len(starts))[:, None]
+
+
+def local_caps(signal, sample_rate, f0, harmonics, starts, frame):
+    """Each frame's caps from its `LOCAL_BLOCK_S` block ([frames, harmonics]): the block's quietest
+    `LOCAL_QUIET_FRAMES` frames read as `window_caps` reads the span's (`series_caps`), so the blocks the hum stands
+    in (`edge_runs`) are subtracted and the hum-free ones left alone; the larger of the block's and its neighbours' caps, so the
+    block the hum starts or stops in (its quietest frames hum-free) is subtracted too."""
+    block = np.asarray(starts) // max(1, int(round(LOCAL_BLOCK_S * sample_rate)))
+    energy = np.concatenate(([0.0], np.cumsum(np.square(signal))))
+    order = np.lexsort((energy[starts + frame] - energy[starts], block))
+    first = np.searchsorted(block[order], np.arange(block[-1] + 1))
+    rank = np.arange(len(order)) - np.repeat(first, np.diff(np.append(first, len(order))))
+    quiet = order[rank < LOCAL_QUIET_FRAMES]
+    blocks = edge_runs(series_caps(signal, sample_rate, f0, harmonics, starts[quiet], block[quiet], frame))
+    padded = np.pad(blocks, ((1, 1), (0, 0)))
+    return np.maximum(np.maximum(padded[:-2], padded[2:]), blocks)[block]
+
+
+def edge_runs(blocks):
+    """The block caps ([blocks, harmonics]) kept only on the run of standing blocks that reaches the span's start or
+    end: hum that starts or stops inside a span stands on to one of its ends, while a note or a phrase on the mains
+    lines between pauses stands in the middle and is left alone. A block whose fundamental stands more than
+    `RISE_MAX_DB` under the loudest block's is the noise's chance alignment, not hum, and stands in no run."""
+    loud = blocks[:, 0] >= 10.0 ** (-RISE_MAX_DB / 20.0) * blocks[:, 0].max(initial=0.0)
+    labels, _count = scipy.ndimage.label(loud & (blocks[:, 0] > 0))
+    edge = np.setdiff1d(labels[[0, -1]], [0])
+    return np.where(np.isin(labels, edge)[:, None], blocks, 0.0)
+
+
+def series_caps(signal, sample_rate, f0, harmonics, chosen, owner, frame):
+    """Per block (`owner` of each `chosen` start, sorted, every block present) the cap per harmonic: as `window_caps`,
+    the median line level over its frames plus `QUIET_MARGIN_DB` where it stands, zeros unless the fundamental and,
+    with two or more harmonics, a second one stand ([blocks, harmonics]). One transform for every block."""
+    offsets = np.array([0.0, -0.5, -0.25, 0.25, 0.5]) * f0
+    window = scipy.signal.get_window("hann", frame, fftbins=False)
+    hz = (harmonics[None, :] * f0 + offsets[:, None]).ravel()
+    carrier = np.exp(-2j * np.pi * np.outer(np.arange(frame) / sample_rate, hz)) * window[:, None]
+    pieces = np.stack([signal[slice(start, start + frame)] for start in chosen])
+    amplitudes = 2.0 * np.abs(pieces @ carrier) / np.sum(window)
+    bounds = np.flatnonzero(np.diff(owner)) + 1
+    levels = np.stack([np.median(part, axis=0) for part in np.split(amplitudes, bounds)]).reshape(-1, len(offsets), len(harmonics))
+    line = levels[:, 0]
+    standing = (line > 0) & (line >= 10.0 ** (QUIET_LINE_DB / 20.0) * levels[:, 1:].min(axis=1))
+    series = standing[:, 0] & (np.count_nonzero(standing, axis=1) >= min(RISE_MIN_HARMONICS, len(harmonics)))
+    return np.where(standing & series[:, None], line * 10.0 ** (QUIET_MARGIN_DB / 20.0), 0.0)
 
 
 def common_rise(levels, caps, count):
