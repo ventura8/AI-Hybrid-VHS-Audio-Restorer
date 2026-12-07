@@ -133,7 +133,29 @@ def dropout_events(mono, rate, offset, core):
     if not len(levels):
         return []
     reference, holes = _reference(data, rate, frame, levels)
-    return [_dropout(reference, levels, lo, hi, offset + lo * frame, offset + hi * frame) for lo, hi in _holes(holes, offset, frame, core)]
+    found = _holes(holes, offset, frame, core)
+    return [_dropout(reference, levels, lo, hi, *_sample_edges(data, (lo, hi), frame, reference, offset)) for lo, hi in found]
+
+
+def _sample_edges(data, frames, frame, reference, offset):
+    """The hole's absolute `[start, stop)` refined to the sample: each end of the frame run `[lo, hi)` extended outward,
+    at most `frame` samples, through the samples still in the hole (`_run_in_hole`). A run of whole frames leaves up to a
+    frame of the hole at either end in a frame that also holds programme, and the repair then read those near-zero
+    stubs as reliable context (on music a 20 ms hole repaired to 9.7 dB against 32.9 with its exact span)."""
+    lo, hi = frames
+    limit = 10.0 ** ((float(np.min(reference[lo:hi])) - DROPOUT_DEPTH_DB) / 20.0)
+    start, stop = lo * frame, hi * frame
+    start -= _run_in_hole(data[slice(max(0, start - frame), start)][::-1], data[start], limit)
+    stop += _run_in_hole(data[slice(stop, stop + frame)], data[stop - 1], limit)
+    return offset + start, offset + stop
+
+
+def _run_in_hole(samples, edge, limit):
+    """How many of `samples` (read outward from the hole's edge sample `edge`) stay in the hole: under `limit` about
+    the median (empty) or within `limit` of `edge` (a held value)."""
+    inside = (np.abs(samples) < limit) | (np.abs(samples - edge) < limit)
+    outside = np.flatnonzero(~inside)
+    return int(outside[0]) if outside.size else len(samples)
 
 
 def _holes(mask, offset, frame, core):
