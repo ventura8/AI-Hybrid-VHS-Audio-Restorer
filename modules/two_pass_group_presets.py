@@ -38,12 +38,40 @@ def _engine_available(engine):
 
 def _preset_stamp(name, preset, strategy):
     """The fingerprint of a preset's render inputs: its name, engine and overrides, the strategy and the configuration;
-    for a switched model (`neural_model_switch`) also its wrapper code and weights (`model_code_stamp`), so a render
-    made by older code or weights is not reused. Any other preset's stamp is unchanged."""
-    model = str((preset.get("overrides") or {}).get("neural_model_switch") or "")
-    if not model:
-        return fingerprint(name, preset, strategy, config_digest())
-    return fingerprint(name, preset, strategy, config_digest(), model_code_stamp(model))
+    for each model an override names (`override_model_stamps`) also that model's code or weights, so a render made by
+    older code or weights is not reused. A preset naming no model keeps its stamp."""
+    return fingerprint(name, preset, strategy, config_digest(), *override_model_stamps(preset.get("overrides")))
+
+
+# The override keys that name APL's neural model by file name, after the switch's own key.
+NAMED_MODEL_KEYS = ("apl_neural_model", "apl_music_neural_model")
+
+
+def override_model_stamps(overrides):
+    """One fingerprint part per model `overrides` names: the switched model's (`model_code_stamp`) first, then each
+    APL model's weights file (`named_model_stamp`); none without a model, so such a stamp is unchanged."""
+    overrides = overrides or {}
+    return _switched_stamp(overrides) + [named_model_stamp(overrides[key]) for key in NAMED_MODEL_KEYS if overrides.get(key)]
+
+
+def _switched_stamp(overrides):
+    switched = str(overrides.get("neural_model_switch") or "")
+    return [model_code_stamp(switched)] if switched else []
+
+
+def named_model_stamp(model):
+    """The marks of an APL neural model's weights under `MODELS_DIR`, by its file name."""
+    from .utils import MODELS_DIR
+
+    return _file_marks(Path(MODELS_DIR) / Path(str(model)).name)
+
+
+def configured_model_stamps(engine):
+    """The configured APL models' weights (`apl_neural_model`, `apl_music_neural_model`) for an APL render, as one
+    fingerprint part; none for cathar. It moves only a resume key: the render's bytes do not depend on it."""
+    if engine == _tp().CATHAR:
+        return []
+    return [override_model_stamps({key: cfg.CONFIG.get(key) for key in NAMED_MODEL_KEYS})]
 
 
 def _file_marks(path):

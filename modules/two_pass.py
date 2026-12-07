@@ -73,6 +73,7 @@ from .two_pass_group_presets import (
     _unfinished_cleared,
     add_presets,
     children_judgeable,
+    configured_model_stamps,
     preset_judged_seconds,
     render_key,
     render_preset,
@@ -443,10 +444,12 @@ def _segmentation(original, work_dir):
 
 def _group_stamp(group, pad, tape, events):
     """The fingerprint of a group's render inputs: its scenes, the padding, its key, `tape`, the events it repairs and
-    the configuration."""
+    the configuration; an APL group also its models' weights (`configured_model_stamps`)."""
     bounds = [(scene.start, scene.stop) for scene in group.scenes]
     repaired = list(events) if cfg.TWO_PASS_REPAIR_EVENTS else []
-    return fingerprint(bounds, pad, list(group.key), list(tape), repaired, config_digest(), *stamp_maps(group))
+    return fingerprint(
+        bounds, pad, list(group.key), list(tape), repaired, config_digest(), *stamp_maps(group), *configured_model_stamps(group.engine)
+    )
 
 
 def _strategy_of(incumbent):

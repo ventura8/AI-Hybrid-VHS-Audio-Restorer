@@ -271,14 +271,11 @@ def _render_alternate(original, where, incumbent, spec):
 
 
 def _model_stamp(overrides):
-    """A switched model's code and weights stamp (`model_code_stamp`) as one extra fingerprint part; none without a
-    model, so every other alternate keeps its stamp."""
-    model = str((overrides or {}).get(SWITCH_MODEL_KEY) or "")
-    if not model:
-        return []
-    from .two_pass_group_presets import model_code_stamp
+    """The stamps of the models `overrides` names (`override_model_stamps`): the switched model's code and weights, an
+    APL model's weights; none without a model, so every other alternate keeps its stamp."""
+    from .two_pass_group_presets import override_model_stamps
 
-    return [model_code_stamp(model)]
+    return override_model_stamps(overrides)
 
 
 @timed("group regions")
