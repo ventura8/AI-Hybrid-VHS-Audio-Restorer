@@ -5,10 +5,12 @@ process (`modules/two_pass_presets.py`) or reused from an earlier render with th
 through it.
 """
 
+import functools
 import hashlib
 import json
 import shutil
 import sys
+from importlib import metadata
 from pathlib import Path
 
 from . import config as cfg
@@ -72,10 +74,21 @@ def named_model_stamp(model):
     store = model_store()
     marks = _file_marks(store / name, name.as_posix())
     data_file = UVR_MODEL_DATA.get(name.suffix.lower())
-    if data_file:
-        return marks + _file_marks(store / data_file)
-    config = _mdxc_config(store, name)
-    return marks + _file_marks(config, config.name)
+    config = store / data_file if data_file else _mdxc_config(store, name)
+    return marks + _file_marks(config, config.name) + [SEPARATOR_PACKAGE, separator_version()]
+
+
+SEPARATOR_PACKAGE = "audio-separator"
+
+
+@functools.lru_cache(maxsize=None)
+def separator_version():
+    """The installed audio-separator's version, read from its metadata without importing it; "missing" when absent.
+    Its bundled models.json and loaders move with it, so a model's stamp carries it."""
+    try:
+        return metadata.version(SEPARATOR_PACKAGE)
+    except metadata.PackageNotFoundError:
+        return "missing"
 
 
 # The UVR data file the separator reads an MDX ('.onnx') or VR ('.pth') model's settings from, by its hash.
@@ -83,6 +96,15 @@ UVR_MODEL_DATA = {".onnx": "mdx_model_data.json", ".pth": "vr_model_data.json"}
 # The model lists the separator reads yaml names from: UVR's, cached in the store, and its own (separator.py).
 MDXC_LISTS = ("mdx23c_download_list", "mdx23c_download_vip_list", "roformer_download_list")
 UVR_LISTS_FILE = "download_checks.json"
+# The order separator.py (audio-separator 0.44.5, lines 805-811) merges the lists in, by friendly name: UVR's three,
+# then the package's mdx23c and roformer lists. The first friendly name holding a checkpoint names its yaml.
+SEPARATOR_LIST_ORDER = (
+    ("uvr", "mdx23c_download_list"),
+    ("uvr", "mdx23c_download_vip_list"),
+    ("uvr", "roformer_download_list"),
+    ("package", "mdx23c_download_list"),
+    ("package", "roformer_download_list"),
+)
 
 
 def _mdxc_config(store, name):
@@ -101,22 +123,32 @@ def _mdxc_config(store, name):
 
 def _listed_yaml(store, filename):
     """The yaml name the separator's model lists give checkpoint `filename`, or None when it is not listed."""
-    names = [files[filename] for table in _model_lists(store) for files in _mdxc_entries(table) if filename in files]
+    names = [files[filename] for files in _mdxc_entries(store) if filename in files]
     return str(names[0]).rsplit("/", 1)[-1] if names else None
 
 
-def _mdxc_entries(table):
-    """Every MDXC entry ({checkpoint: yaml}) of one model list."""
-    return [files for key in MDXC_LISTS for files in (table.get(key) or {}).values() if isinstance(files, dict)]
+def _mdxc_entries(store):
+    """Every MDXC entry ({checkpoint: yaml}) in the separator's merged order (`SEPARATOR_LIST_ORDER`): a friendly name
+    listed twice keeps its first place and its last entry, as a dict update does."""
+    tables = {"uvr": _read_json(Path(store) / UVR_LISTS_FILE), "package": _read_json(_package_models())}
+    merged = {}
+    for source, key in SEPARATOR_LIST_ORDER:
+        merged.update(_dict(tables[source].get(key)))
+    return [files for files in merged.values() if isinstance(files, dict)]
+
+
+def _dict(value):
+    return value if isinstance(value, dict) else {}
 
 
 def _model_lists(store):
-    """audio-separator's own model list, then UVR's cached in the store, each when readable."""
-    return [table for table in (_read_json(_package_models()), _read_json(Path(store) / UVR_LISTS_FILE)) if table]
+    """UVR's model list cached in the store, then audio-separator's own, each when readable."""
+    return [table for table in (_read_json(Path(store) / UVR_LISTS_FILE), _read_json(_package_models())) if table]
 
 
+@functools.lru_cache(maxsize=None)
 def _package_models():
-    """audio-separator's installed models.json, or None when the package is not installed."""
+    """audio-separator's installed models.json, or None when the package is not installed; looked up once a run."""
     from importlib import util
 
     spec = util.find_spec("audio_separator")
@@ -124,12 +156,29 @@ def _package_models():
 
 
 def _read_json(path):
-    """A JSON object read from `path`, empty when absent, unreadable or not an object."""
+    """A JSON object read from `path`, empty when absent, unreadable or not an object; parsed once a run per
+    (path, size, mtime_ns), like `_HASH_CACHE`."""
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (TypeError, OSError, ValueError):
+        path = Path(path)
+        stat = path.stat()
+    except (TypeError, OSError):
+        return {}
+    key = (str(path.resolve()), stat.st_size, stat.st_mtime_ns)
+    if key not in _JSON_CACHE:
+        _JSON_CACHE[key] = _parse_json(path)
+    return _JSON_CACHE[key]
+
+
+def _parse_json(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+# The model lists of this run, parsed, by (path, size, mtime_ns).
+_JSON_CACHE = {}
 
 
 def configured_model_stamps(engine):
@@ -149,7 +198,7 @@ def _file_marks(path, label=None):
         return [label, "missing"]
     stat = path.stat()
     if stat.st_size <= CODE_HASH_MAX_BYTES:
-        return [label, hashlib.sha256(path.read_bytes()).hexdigest()]
+        return [label, _content_hash(path, stat)]
     return [label, stat.st_size, _content_hash(path, stat)]
 
 

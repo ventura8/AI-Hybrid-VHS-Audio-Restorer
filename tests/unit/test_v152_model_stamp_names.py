@@ -49,7 +49,7 @@ def test_large_weights_stamp_content_not_mtime(tmp_path, monkeypatch):
 def test_yaml_beside_the_weights_is_stamped(tmp_path, monkeypatch):
     _weights(tmp_path, monkeypatch, b"a")
     first = gp.named_model_stamp(MODEL)
-    assert first[2:] == ["denoise_test_model_config.yaml", "missing"]
+    assert first[2:4] == ["denoise_test_model_config.yaml", "missing"]
     (tmp_path / "denoise_test_model.yaml").write_bytes(b"x: 1")
     second = gp.named_model_stamp(MODEL)
     assert second[2] == "denoise_test_model.yaml" and second != first
@@ -103,7 +103,8 @@ def test_configured_models_stamp_apl_not_cathar(tmp_path, monkeypatch):
     monkeypatch.setitem(gp.cfg.CONFIG, "apl_music_neural_model", "")
     assert gp.configured_model_stamps(gp._tp().CATHAR) == []
     first = gp.configured_model_stamps("auto_pure_linear")
-    assert first == [[[MODEL, gp.hashlib.sha256(b"a").hexdigest(), "denoise_test_model_config.yaml", "missing"]]]
+    version = [gp.SEPARATOR_PACKAGE, gp.separator_version()]
+    assert first == [[[MODEL, gp.hashlib.sha256(b"a").hexdigest(), "denoise_test_model_config.yaml", "missing", *version]]]
     (tmp_path / MODEL).write_bytes(b"b")
     assert gp.configured_model_stamps("auto_pure_linear") != first
 
@@ -113,13 +114,13 @@ def test_listed_model_stamps_its_listed_yaml(tmp_path, monkeypatch):
     lists = {"roformer_download_list": {"Roformer: test": {MODEL: "config_listed_test.yaml"}}}
     (tmp_path / "download_checks.json").write_text(gp.json.dumps(lists), encoding="utf-8")
     (tmp_path / "config_listed_test.yaml").write_bytes(b"dim: 1")
-    assert gp.named_model_stamp(MODEL)[2:] == ["config_listed_test.yaml", gp.hashlib.sha256(b"dim: 1").hexdigest()]
+    assert gp.named_model_stamp(MODEL)[2:4] == ["config_listed_test.yaml", gp.hashlib.sha256(b"dim: 1").hexdigest()]
 
 
 def test_installed_list_names_the_real_yaml(tmp_path, monkeypatch):
     _weights(tmp_path, monkeypatch, b"a")
     listed = "mel_band_roformer_karaoke_gabox.ckpt"
-    assert gp.named_model_stamp(listed)[2:] == ["config_mel_band_roformer_karaoke_gabox.yaml", "missing"]
+    assert gp.named_model_stamp(listed)[2:4] == ["config_mel_band_roformer_karaoke_gabox.yaml", "missing"]
 
 
 def test_subfolder_model_reads_the_root_yaml(tmp_path, monkeypatch):
@@ -129,7 +130,7 @@ def test_subfolder_model_reads_the_root_yaml(tmp_path, monkeypatch):
     (tmp_path / "denoise_test_model.yaml").write_bytes(b"root")
     (tmp_path / "sub" / "denoise_test_model_config.yaml").write_bytes(b"sub")
     marks = gp.named_model_stamp(f"sub/{MODEL}")
-    assert marks[2:] == ["denoise_test_model.yaml", gp.hashlib.sha256(b"root").hexdigest()]
+    assert marks[2:4] == ["denoise_test_model.yaml", gp.hashlib.sha256(b"root").hexdigest()]
 
 
 def test_uvr_model_stamps_its_model_data(tmp_path, monkeypatch):
@@ -150,6 +151,66 @@ def test_unreadable_lists_fall_back_to_stem_rules(tmp_path, monkeypatch):
     monkeypatch.setattr(gp, "_package_models", lambda: None)
     assert gp._model_lists(tmp_path) == []
     assert gp.named_model_stamp(MODEL)[2] == "denoise_test_model_config.yaml"
+
+
+def test_double_listing_follows_the_separator_order(tmp_path, monkeypatch):
+    _weights(tmp_path, monkeypatch, b"a")
+    package = {
+        "mdx23c_download_list": {"P mdx": {MODEL: "pkg_mdx.yaml"}},
+        "roformer_download_list": {"P rof": {MODEL: "pkg_rof.yaml"}},
+    }
+    uvr = {"roformer_download_list": {"U rof": {MODEL: "uvr_rof.yaml"}}, "mdx23c_download_vip_list": {"U vip": {MODEL: "uvr_vip.yaml"}}}
+    (tmp_path / "models.json").write_text(gp.json.dumps(package), encoding="utf-8")
+    monkeypatch.setattr(gp, "_package_models", lambda: tmp_path / "models.json")
+    assert gp._listed_yaml(tmp_path, MODEL) == "pkg_mdx.yaml"
+    (tmp_path / "download_checks.json").write_text(gp.json.dumps(uvr), encoding="utf-8")
+    assert gp._listed_yaml(tmp_path, MODEL) == "uvr_vip.yaml"
+
+
+def test_each_list_is_read_once(tmp_path, monkeypatch):
+    _weights(tmp_path, monkeypatch, b"a")
+    monkeypatch.setattr(gp, "_JSON_CACHE", {})
+    (tmp_path / "download_checks.json").write_text("{}", encoding="utf-8")
+    parsed = []
+    real_parse = gp._parse_json
+    monkeypatch.setattr(gp, "_parse_json", lambda path: parsed.append(path) or real_parse(path))
+    first = gp.named_model_stamp(MODEL)
+    assert all(gp.named_model_stamp(MODEL) == first for _ in range(3))
+    assert len(parsed) == len(set(parsed)) == 1 + (gp._package_models() is not None)
+
+
+def test_package_lookup_runs_once(monkeypatch):
+    from importlib import util
+
+    calls = []
+    real_find = util.find_spec
+    monkeypatch.setattr(util, "find_spec", lambda name: calls.append(name) or real_find(name))
+    gp._package_models.cache_clear()
+    try:
+        assert gp._package_models() == gp._package_models()
+    finally:
+        gp._package_models.cache_clear()
+    assert calls == ["audio_separator"]
+
+
+def test_stamp_moves_with_the_separator_version(tmp_path, monkeypatch):
+    _weights(tmp_path, monkeypatch, b"a")
+    first = gp.named_model_stamp(MODEL)
+    assert first[-2:] == ["audio-separator", gp.separator_version()]
+    monkeypatch.setattr(gp, "separator_version", lambda: "0.0.1-test")
+    assert gp.named_model_stamp(MODEL) != first
+
+
+def test_version_missing_without_the_package(monkeypatch):
+    def absent(_name):
+        raise gp.metadata.PackageNotFoundError
+
+    gp.separator_version.cache_clear()
+    monkeypatch.setattr(gp.metadata, "version", absent)
+    try:
+        assert gp.separator_version() == "missing"
+    finally:
+        gp.separator_version.cache_clear()
 
 
 if __name__ == "__main__":
