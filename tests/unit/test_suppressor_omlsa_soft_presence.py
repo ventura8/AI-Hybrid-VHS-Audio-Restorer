@@ -160,3 +160,21 @@ def test_a_restored_file_longer_than_its_reference_reads_every_weight(tmp_path):
     reader.seek(count + 3)
     reader.read_block(block[:2])
     assert len(list(reader.weights)) == 2
+
+
+def test_a_block_past_the_reference_and_its_context_reads_silence(tmp_path):
+    # A reference 250 frames long and a restored file 260 frames long: the last block starts past the context.
+    path = tmp_path / "reference.wav"
+    samples = np.random.default_rng(11).normal(0.0, 1e-3, 249 * spectral_suppress.HOP).astype(np.float32)
+    sf.write(str(path), samples, RATE, subtype="FLOAT")
+    with sf.SoundFile(str(path)) as handle:
+        assert spectral_suppress._frame_count(handle.frames) == 250
+    bins = spectral_suppress.FRAME // 2 + 1
+    reader = suppressor_gain.SoftPresence(np.ones(bins), RATE, path)
+    first = 250 + suppressor_gain.SOFT_PRESENCE_CONTEXT + 1
+    assert first < 260
+    reader.seek(first)
+    reader.read_block(np.zeros((260 - first, 1, bins), dtype=complex))
+    weights = list(reader.weights)
+    assert len(weights) == 260 - first
+    assert all(not np.any(row) for row in weights)
