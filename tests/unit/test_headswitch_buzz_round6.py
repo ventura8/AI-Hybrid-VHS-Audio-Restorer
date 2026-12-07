@@ -57,11 +57,12 @@ def test_distinct_fields_sends_the_farther_field_back():
     assert headswitch_buzz.distinct_fields(chosen, instants, centres).tolist() == [100, 500, 520, 900]
 
 
-def test_distinct_fields_keeps_every_instant_when_still_colliding():
+def test_distinct_fields_sends_back_only_the_fields_still_colliding():
+    """Round 7: field 1 returns to 520, so field 2 returns too; field 0 keeps its move (round 6 reverted all)."""
     chosen = np.asarray([500, 500, 520])
     instants = np.asarray([490, 520, 530])
     centres = np.asarray([500.0, 500.0, 520.0])
-    assert headswitch_buzz.distinct_fields(chosen, instants, centres).tolist() == [490, 520, 530]
+    assert headswitch_buzz.distinct_fields(chosen, instants, centres).tolist() == [500, 520, 530]
 
 
 def test_signed_score_keeps_a_glitch_the_fit_misses():

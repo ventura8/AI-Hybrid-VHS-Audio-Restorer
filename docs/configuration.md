@@ -1460,6 +1460,17 @@ Each block fits its own hum series and finds its own glitch train.
   its fit takes the peak, the other keeps its own instant. It costs 1.4 s
   per 3,000 jittered fields (0.5 s on exact ones), on the wow fallback
   only; quality first, so it is not sped up.
+  Round 7 (2026-12-07, `tests/unit/test_headswitch_buzz_round7.py`): one
+  train-wide sign read 0 on alternating polarity and moved nothing, and
+  one sum let a bad move veto the good ones or carry them through. Each
+  field now takes the majority polarity of its own parity's fields
+  within 8, and moves alone: when its peak gains, or when the gains
+  within 150 fields, clipped to 4 times the median, sum over 0 and its
+  own loss is within that clip. A peak two fields reach counts once,
+  and a collision sends back only the fields in it. Worse than no
+  tracking on 0 of the 344 wow cases; on the flutter grid 66,507 found
+  and 12,213 off (round 6: 66,511 and 12,209). The windows are found by
+  bisection, so the cost is linear: 200k fields (an hour) in 22-47 s.
   Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.
