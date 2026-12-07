@@ -157,6 +157,8 @@ READ_SITES = {
     "tracked_print_bounded": ("TRACKED_PRINT_BOUNDED", {"reference_suppress.py:*"}),
     "tracked_print_max_raise_db": ("TRACKED_PRINT_MAX_RAISE_DB", {"reference_suppress.py:*"}),
     "tracked_print_spp_max_hz": ("TRACKED_PRINT_SPP_MAX_HZ", {"reference_suppress.py:*"}),
+    "two_pass_linear_hiss_cap": ("TWO_PASS_LINEAR_HISS_CAP", {"reference_suppress.py:*", "defect_map.py:*"}),
+    "two_pass_linear_hiss_cap_hz": ("TWO_PASS_LINEAR_HISS_CAP_HZ", {"reference_suppress.py:*"}),
     "two_pass_control_curves": (
         "TWO_PASS_CONTROL_CURVES",
         {"two_pass_maps.py:*", "reference_suppress.py:*", "pause_floor.py:*"},

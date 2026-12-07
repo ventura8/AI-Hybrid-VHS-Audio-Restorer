@@ -17,6 +17,9 @@ source readings (`modules/ear/`):
 - `balance_db`, `corr`: the left-right level step and correlation (0 and 1 on mono);
 - `route`: speech, music, mixed or silence (`audio_io.route_window`), over 5 s spans.
 
+`linear_rows` reads from `floor_db` the rows a Hi-Fi to linear track flip left on the linear track alone
+(`modules/track_flip.py`); it is derived, not stored, so the cache and `ANALYSIS_VERSION` are unchanged.
+
 The result is cached in the work folder (`vhs_analysis.npz`), keyed on the source's size,
 modification time and `ANALYSIS_VERSION`, so a resumed job does not read the tape twice.
 """
@@ -29,6 +32,7 @@ import numpy as np
 import scipy.signal
 import soundfile as sf
 
+from modules import track_flip
 from modules.ear import audio_io, dsp_metrics, hiss_floor
 from modules.ear.hum import MAINS_CANDIDATES_HZ, hum_excess_db
 
@@ -273,3 +277,11 @@ def analyse(source, work_dir, hop_s=0.1):
     if analysis.count:
         _save(path, analysis, key)
     return analysis
+
+
+def linear_rows(analysis):
+    """Per row of `analysis`, whether it lies in a linear-only span (`track_flip.linear_rows`)."""
+    floor = analysis.rows.get("floor_db")
+    if floor is None or not analysis.count:
+        return np.zeros(analysis.count, dtype=bool)
+    return track_flip.linear_rows(floor, analysis.centres, analysis.rate / float(analysis.hop))

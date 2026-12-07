@@ -23,6 +23,10 @@ The map is cached in the work folder, keyed on the source's SHA-256, `VERSION` a
 constants, the critical level and `two_pass_hop_ms`). Version 2 adds the pump type; the
 contract's shape is unchanged, but a version 1 map cached before it holds no pump events, so the version moved to rebuild
 it rather than read it as pump-free.
+
+With `two_pass_linear_hiss_cap` on, pass 1's rows also add a `linear` event per linear-only span (a Hi-Fi to linear
+track flip, `modules/track_flip.py`; severity the bandwidth loss in dB, `channel` None); off, the map, its digest and
+its cache are as they were.
 """
 
 import hashlib
@@ -35,7 +39,7 @@ import numpy as np
 import soundfile as sf
 
 from modules import config as cfg
-from modules import defect_audibility, defect_impulses, defect_levels, defect_pump, defect_pump_fullband, defect_spans
+from modules import defect_audibility, defect_impulses, defect_levels, defect_pump, defect_pump_fullband, defect_spans, track_flip
 
 VERSION = 2
 CACHE_NAME = "defect_map.json"
@@ -152,9 +156,22 @@ def _events(wav_path, info, analysis):
     for window in windows(wav_path, block, int(CONTEXT_S * rate)):
         events += _window_events(window, rate, levels, clicks, int(info.frames))
         readings += _window_spans(window, rate, analysis)
-    events += _assemble(clicks, readings, rate, int(info.frames))
-    events.sort(key=lambda event: (event["start"], EVENT_TYPES.index(event["type"]), -1 if event["channel"] is None else event["channel"]))
+    events += _assemble(clicks, readings, rate, int(info.frames)) + _linear_events(analysis)
+    events.sort(key=lambda event: (event["start"], _all_types().index(event["type"]), -1 if event["channel"] is None else event["channel"]))
     return events
+
+
+def _all_types():
+    """The defect kinds and the track kinds (`track_flip.EVENT_TYPES`): a function, so the map's digest of this
+    module's constants stays as it was."""
+    return EVENT_TYPES + track_flip.EVENT_TYPES
+
+
+def _linear_events(analysis):
+    """With `two_pass_linear_hiss_cap` on and pass 1's rows, the linear-only spans (`track_flip.events`); else none."""
+    if not cfg.TWO_PASS_LINEAR_HISS_CAP or analysis is None or "floor_db" not in analysis.rows:
+        return []
+    return track_flip.events(analysis.rows["floor_db"], analysis.centres, analysis.rate, analysis.hop)
 
 
 def _map(rate, sha, events):
@@ -204,6 +221,8 @@ def settings_digest():
     document["two_pass_hop_ms"] = repr(cfg.TWO_PASS_HOP_MS)
     if cfg.DEFECT_PUMP_FULLBAND:
         document[defect_pump_fullband.__name__] = _constants(defect_pump_fullband)
+    if cfg.TWO_PASS_LINEAR_HISS_CAP:
+        document[track_flip.__name__] = _constants(track_flip)
     return hashlib.sha256(json.dumps(document, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 
@@ -227,6 +246,6 @@ def defect_map_for(wav_path, work_dir, analysis=None):
 
 def events_of(defect_map, kind):
     """The map's events of one type, in order."""
-    if kind not in EVENT_TYPES:
-        raise ValueError(f"unknown defect type {kind!r}; expected one of {EVENT_TYPES}")
+    if kind not in _all_types():
+        raise ValueError(f"unknown defect type {kind!r}; expected one of {_all_types()}")
     return [event for event in defect_map["events"] if event["type"] == kind]
