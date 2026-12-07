@@ -246,3 +246,49 @@ def test_the_caps_hold_each_harmonic_and_keep_its_phase():
     held = hum_subtract.capped(coefficients, np.array([1.0, 0.0]))
     assert np.allclose(held, [[0.6 + 0.8j, 0.0]])
     assert len(hum_subtract.quiet_frames(np.zeros(1000), np.array([0, 500]), 500)) == 0
+
+
+def _level_case(seconds, amplitude):
+    """Hum (50 + 150 Hz) at `amplitude(time)` under 3 s noise bursts with 2 s pauses: (mixed, hum)."""
+    time = _time(seconds)
+    rng = np.random.default_rng(1)
+    hum = amplitude(time) * (np.sin(2 * np.pi * 50.0 * time) + 0.5 * np.sin(2 * np.pi * 150.0 * time + 1.0))
+    speaking = (time % 5.0) < 3.0
+    programme = speaking * 0.1 * rng.standard_normal(len(time))
+    return hum + programme + 0.002 * rng.standard_normal(len(time)), hum
+
+
+def _quarter_rms(signal, quarter):
+    return _rms(signal[slice(quarter * len(signal) // 4, (quarter + 1) * len(signal) // 4)])
+
+
+def test_hum_that_steps_in_level_is_removed_where_it_is_loud():
+    """Hum toggling every 15 s between 0.005 and 0.04: one cap from the span's quietest frames removed 1.6 dB."""
+    mixed, hum = _level_case(60.0, lambda time: np.where((time // 15) % 2 == 0, 0.005, 0.04))
+    residual = hum - hum_subtract.estimate_hum(mixed, RATE, nominal=50.0)
+    for quarter in (1, 3):
+        drop = 20 * np.log10(_quarter_rms(hum, quarter) / _quarter_rms(residual, quarter))
+        assert drop >= 12.0, (quarter, drop)
+
+
+def test_hum_that_rises_keeps_little_of_itself_at_the_end():
+    """Hum rising 0.01 to 0.04 over 60 s: one cap from the span's quietest frames left the last quarter 25%."""
+    mixed, hum = _level_case(60.0, lambda time: 0.01 + 0.03 * time / 60.0)
+    residual = hum - hum_subtract.estimate_hum(mixed, RATE, nominal=50.0)
+    assert _quarter_rms(residual, 3) <= 0.10 * _quarter_rms(hum, 3)
+
+
+def test_a_window_with_no_live_frame_borrows_its_neighbours_caps():
+    """A 20 s digital mute inside 40 s of hum: its frames take the caps around it, never zero."""
+    hum = _hum_series(40.0)
+    signal = hum + _floor(40.0)
+    signal[slice(10 * RATE, 30 * RATE)] = 0.0
+    frame = int(round(hum_subtract.FRAME_S * RATE))
+    starts = hum_subtract.frame_starts(len(signal), frame, frame // 2)
+    caps = hum_subtract.quiet_caps(signal, RATE, 50.0, np.arange(1.0, 6.0), starts, frame)
+    assert caps.shape == (len(starts), 5)
+    assert (caps[:, 0] > 0.015).all()
+
+
+def test_a_silent_span_reads_no_hum():
+    assert hum_subtract.estimate_hum(np.zeros(20 * RATE), RATE, nominal=50.0) is None

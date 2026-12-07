@@ -1435,7 +1435,18 @@ Each block fits its own hum series and finds its own glitch train.
   with the guard each keeps 91%, the hum at 50/100/200/250 Hz coming down as
   before (within 1 dB), and a hum-free 50 and 150 Hz programme lost 99.6% of
   its RMS, now none. Plain hum with pauses is removed as before (-58.9 dB).
-  A note that fills a whole span with no pause in it still reads as hum.
+  The cap follows time (2026-12-07): each 10 s window, every 1 s, reads its
+  own quiet frames against its own floor, the windows' caps are interpolated
+  to the frames, each frame takes the largest within 5 s, and a window with
+  no live frame borrows its neighbours' caps. With one cap per span, from
+  its quietest frames, hum that changed level was held to its quiet level:
+  on 60 s of hum under 3 s bursts and 2 s pauses, hum toggling every 15 s
+  between 0.005 and 0.04 came down 1.7 dB in its loud quarters, now 25.6 dB,
+  and hum rising from 0.01 to 0.04 kept 25% in the last quarter, now 4%.
+  The held note keeps 91% and the hum-free programme stays untouched.
+  A note that fills a whole span with no pause in it still reads as hum, and
+  so does a note held through the pauses themselves: the quiet frames then
+  carry the note, and the cap lets it be subtracted.
   Overlapping hum spans that share a channel are joined before the fit
   (`hum_subtract.merged`, 2026-12-03): spans are patched in turn, and a span
   fitted after an overlapping one used to read audio that span had already
