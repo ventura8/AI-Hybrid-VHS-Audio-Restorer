@@ -78,6 +78,13 @@ RISE_MIN_HARMONICS = 2
 # note on one line is not a series).
 LOCAL_BLOCK_S = 3.0
 LOCAL_QUIET_FRAMES = 3
+# The edge-run read refuses what a held note on the mains lines looks like (review round 6: a bass note at 50/100/150
+# Hz on the last 9-20 s of a span was deleted whole, at 50.3 Hz too): a run whose fundamental lies more than
+# `EDGE_F0_TOLERANCE_HZ` from 50 or 60 Hz (mains holds within 0.2 Hz; a detuned note does not), or whose
+# fundamental's line stands over `EDGE_MAX_LINE_DBFS` (tape hum sits near -40 dBFS; a bass note at -30), is left
+# alone. Removing a note is worse than leaving hum.
+EDGE_F0_TOLERANCE_HZ = 0.2
+EDGE_MAX_LINE_DBFS = -34.0
 RISE_MAX_DB = 30.0
 RISE_PHASE_DEG = 30.0
 STAGE_FAILURES = (OSError, RuntimeError, ValueError, MemoryError, np.linalg.LinAlgError)
@@ -248,11 +255,35 @@ def _read(signal, sample_rate, nominal, percentile):
     return freqs, psd, f0, _series(freqs, psd, f0, sample_rate)
 
 
+def block_spectrum(signal, sample_rate):
+    """(freqs, psd) of a mono signal: per bin the largest, over time, of the median over `LOCAL_BLOCK_S` of frames,
+    so hum standing on a few seconds at one end of a long span (under a quarter of it, which the
+    `PARTIAL_PERCENTILE` misses) shows its lines while a partial that crosses a line for one frame does not."""
+    length = int(min(len(signal), SPECTRUM_SAMPLES))
+    freqs, _times, frames = scipy.signal.spectrogram(signal, sample_rate, nperseg=length, noverlap=length // 2)
+    size = max(1, min(frames.shape[1], int(round(LOCAL_BLOCK_S * sample_rate / max(1, length - length // 2)))))
+    return freqs, np.max(scipy.ndimage.median_filter(frames, size=(1, size), mode="nearest"), axis=1)
+
+
+def _read_blocks(signal, sample_rate, nominal):
+    """As `_read`, on `block_spectrum`."""
+    freqs, psd = block_spectrum(signal, sample_rate)
+    f0 = family(freqs, psd, sample_rate, nominal)
+    return freqs, psd, f0, _series(freqs, psd, f0, sample_rate)
+
+
+def _first_series(signal, sample_rate, nominal):
+    """`_read` at `QUIET_PERCENTILE`, else at `PARTIAL_PERCENTILE`, else on `block_spectrum`: the first that shows a
+    series (the last one read when none does)."""
+    read = _read(signal, sample_rate, nominal, QUIET_PERCENTILE)
+    for reader in (lambda: _read(signal, sample_rate, nominal, PARTIAL_PERCENTILE), lambda: _read_blocks(signal, sample_rate, nominal)):
+        read = read if read[3] else reader()
+    return read
+
+
 def plan(signal, sample_rate, nominal=None):
     """(refined fundamental, harmonics to fit) of the span's mains series, or None when it carries none."""
-    freqs, psd, f0, lines = _read(signal, sample_rate, nominal, QUIET_PERCENTILE)
-    if not lines:
-        freqs, psd, f0, lines = _read(signal, sample_rate, nominal, PARTIAL_PERCENTILE)
+    freqs, psd, f0, lines = _first_series(signal, sample_rate, nominal)
     if not lines:
         return None
     f0 = refine(lines, f0)
@@ -326,6 +357,7 @@ def local_caps(signal, sample_rate, f0, harmonics, starts, frame):
     rank = np.arange(len(order)) - np.repeat(first, np.diff(np.append(first, len(order))))
     quiet = order[rank < LOCAL_QUIET_FRAMES]
     blocks = edge_runs(series_caps(signal, sample_rate, f0, harmonics, starts[quiet], block[quiet], frame))
+    blocks = blocks if plausible_edge(blocks, f0) else np.zeros_like(blocks)
     padded = np.pad(blocks, ((1, 1), (0, 0)))
     return np.maximum(np.maximum(padded[:-2], padded[2:]), blocks)[block]
 
@@ -339,6 +371,15 @@ def edge_runs(blocks):
     labels, _count = scipy.ndimage.label(loud & (blocks[:, 0] > 0))
     edge = np.setdiff1d(labels[[0, -1]], [0])
     return np.where(np.isin(labels, edge)[:, None], blocks, 0.0)
+
+
+def plausible_edge(blocks, f0):
+    """Whether an edge run's caps ([blocks, harmonics]) can be tape hum: its fundamental within
+    `EDGE_F0_TOLERANCE_HZ` of 50 or 60 Hz and its line no louder than `EDGE_MAX_LINE_DBFS`. Hum and a held note on
+    the mains lines are both a steady series that reaches an end of the span; these two are what tells them apart."""
+    mains = min(abs(f0 - hz) for hz in MAINS_HZ) <= EDGE_F0_TOLERANCE_HZ
+    line = blocks[:, 0].max(initial=0.0) * 10.0 ** (-QUIET_MARGIN_DB / 20.0)
+    return bool(mains and line <= 10.0 ** (EDGE_MAX_LINE_DBFS / 20.0))
 
 
 def series_caps(signal, sample_rate, f0, harmonics, chosen, owner, frame):
