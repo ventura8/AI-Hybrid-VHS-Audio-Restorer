@@ -4,6 +4,7 @@ same stretch into every channel, and a copy never takes another event's unrepair
 from unittest.mock import patch
 
 import numpy as np
+import scipy.signal
 
 from modules import config as cfg
 from modules import event_repair, gap_similarity
@@ -47,35 +48,86 @@ def test_non_finite_scores_are_dropped():
     assert np.all(np.isfinite(score))
 
 
+def _source_of(repaired, original, gap):
+    """Where the copy in `repaired[gap]` came from: the start in `original` whose stretch best matches the gap's interior
+    (the crossfades left out), read by normalised correlation; the noise makes the match unique."""
+    pad = int(0.01 * RATE)
+    interior = repaired[slice(gap[0] + pad, gap[1] - pad)].astype(np.float64)
+    source = np.asarray(original, dtype=np.float64)
+    corr = scipy.signal.correlate(source, interior, mode="valid", method="fft")
+    energy = np.concatenate(([0.0], np.cumsum(source * source)))
+    norm = np.sqrt(np.maximum(energy[slice(len(interior), None)] - energy[slice(None, -len(interior))], 1e-12))
+    return int(np.argmax(corr / norm)) - pad
+
+
 def test_a_stereo_dropout_copies_one_stretch_into_both_channels():
-    """An event over every channel copies the same offset into each, keeping the stereo image."""
+    """A 200 ms dropout over both channels of a 220 Hz programme with independent noise copies the same source offset
+    into each channel, keeping the stereo image."""
     rng = np.random.default_rng(0)
-    base = _melody()
-    stereo = np.stack([base + 0.05 * rng.standard_normal(len(base)) for _ in range(2)], axis=1).astype(np.float32)
-    stereo[slice(GAP[0], GAP[1])] = 0.0
-    picks = []
-    real = gap_similarity.copy_from
-
-    def spy(window, start, stop, rate, best):
-        picks.append(best)
-        return real(window, start, stop, rate, best)
-
-    with patch.object(cfg, "TWO_PASS_GAP_SIMILARITY", True), patch.object(gap_similarity, "copy_from", spy):
-        event_repair.repair_array(stereo, RATE, _map(_event(GAP)))
-    assert len(picks) == 2 and picks[0] is not None and picks[0] == picks[1]
+    t = np.arange(int(RATE * 3.0)) / RATE
+    tone = 0.8 * np.sin(2.0 * np.pi * 220.0 * t)
+    stereo = np.stack([tone + 0.3 * rng.standard_normal(len(t)) for _ in range(2)], axis=1).astype(np.float32)
+    gap = (int(1.5 * RATE) - int(0.1 * RATE), int(1.5 * RATE) + int(0.1 * RATE))
+    original = stereo.copy()
+    stereo[slice(*gap)] = 0.0
+    with patch.object(cfg, "TWO_PASS_GAP_SIMILARITY", True):
+        out = event_repair.repair_array(stereo, RATE, _map(_event(gap)))[0]
+    left, right = (_source_of(out[:, channel], original[:, channel], gap) for channel in range(2))
+    assert abs(left - gap[0]) >= gap[1] - gap[0]
+    assert left == right
 
 
 def test_a_copy_never_takes_another_event_s_span():
-    """A burst the map marks as an event, sitting on the best match, is never copied into the gap."""
+    """A click the map marks as another event, inside the stretch that would otherwise be copied, never reaches the gap."""
     clean = _melody()
-    best = gap_similarity.best_start(clean.copy(), *GAP, RATE)
+    probe = clean.copy()
+    probe[slice(*GAP)] = 0.0
+    assert gap_similarity.fill(probe, *GAP, RATE)
+    best = _source_of(probe, clean, GAP)
+    middle = best + (GAP[1] - GAP[0]) // 2
+    click = (middle - 24, middle + 24)
     damaged = clean.copy()
-    damaged[slice(GAP[0], GAP[1])] = 0.0
-    burst = (best, best + GAP[1] - GAP[0])
-    damaged[slice(burst[0], burst[1])] = 5.0
+    damaged[slice(*GAP)] = 0.0
+    damaged[slice(*click)] = 5.0
     with (
         patch.object(cfg, "TWO_PASS_GAP_SIMILARITY", True),
         patch.object(event_repair, "REPAIRS", dict(event_repair.REPAIRS, clip=lambda *a, **k: False)),
     ):
-        out = event_repair.repair_array(damaged[:, None].astype(np.float32), RATE, _map(_event(GAP), _event(burst, "clip")))[0][:, 0]
-    assert float(np.max(np.abs(out[slice(GAP[0], GAP[1])]))) < 1.0
+        out = event_repair.repair_array(damaged[:, None].astype(np.float32), RATE, _map(_event(GAP), _event(click, "clip")))[0][:, 0]
+    assert float(np.max(np.abs(out[slice(*GAP)]))) < 1.0
+
+
+def _mono_repair(damaged, key=True):
+    """The mono repair of a lone dropout at `GAP` with the similarity copy on (or off: the AR fill alone)."""
+    with patch.object(cfg, "TWO_PASS_GAP_SIMILARITY", key):
+        return event_repair.repair_array(np.asarray(damaged)[:, None].astype(np.float32), RATE, _map(_event(GAP)))[0][:, 0]
+
+
+def _mono_ar(damaged):
+    return _mono_repair(damaged, key=False)
+
+
+def test_a_dropout_inside_a_hum_span_still_takes_a_copy():
+    """A hum span is no damage to copy from: a long dropout inside one still takes the best-matching stretch."""
+    clean = _melody()
+    damaged = clean.copy()
+    damaged[slice(*GAP)] = 0.0
+    hum = _event((0, len(clean)), "hum")
+    with patch.object(cfg, "TWO_PASS_GAP_SIMILARITY", True):
+        out = event_repair.repair_array(damaged[:, None].astype(np.float32), RATE, _map(hum, _event(GAP)))[0][:, 0]
+    alone = _mono_repair(damaged)
+    assert not np.array_equal(alone, _mono_ar(damaged))
+    assert np.array_equal(out, alone)
+
+
+def test_an_anti_phase_stereo_dropout_still_takes_a_copy():
+    """Channels in anti-phase do not cancel the shared choice: both take the same stretch, keeping their polarity."""
+    clean = _melody()
+    stereo = np.stack([clean, -clean], axis=1).astype(np.float32)
+    stereo[slice(*GAP)] = 0.0
+    with patch.object(cfg, "TWO_PASS_GAP_SIMILARITY", True):
+        out = event_repair.repair_array(stereo, RATE, _map(_event(GAP)))[0]
+    alone = _mono_repair(stereo[:, 0])
+    assert not np.array_equal(alone, _mono_ar(stereo[:, 0]))
+    assert np.array_equal(out[:, 0], alone)
+    assert np.array_equal(out[:, 1], -alone)
