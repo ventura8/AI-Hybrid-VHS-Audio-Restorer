@@ -79,7 +79,24 @@ def add_presets(group, source, folder, rate):
         if not _tp()._engine_available(preset["engine"]):
             log_msg(f"    [Two-pass] Preset {name}: {preset['engine']} is not installed; skipped.")
             continue
-        _preset_or_reuse(group, (source, folder), name, preset, seen)
+        if _serves_group(group, source, name, preset):
+            _preset_or_reuse(group, (source, folder), name, preset, seen)
+
+
+def _serves_group(group, source, name, preset):
+    """Whether a model preset's switched model (`model_<name>`, modules/model_switch.py) serves the group's material;
+    any other preset does. One that does not is skipped and logged."""
+    from . import model_switch
+
+    model = str(preset["overrides"].get(model_switch.SWITCH_KEY) or "")
+    if not model:
+        return True
+    engine = preset["engine"]
+    group.strategies[engine] = group.strategies.get(engine) or _tp()._scanned(group, source, engine)
+    if model_switch.serves(model, group.strategies[engine], cfg.CONFIG.get("apl_music_persistence_min", 0.05)):
+        return True
+    log_msg(f"    [Two-pass] Preset {name}: {model} does not serve this group's material; skipped.")
+    return False
 
 
 def render_key(engine, overrides, strategy, source):

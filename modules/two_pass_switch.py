@@ -29,7 +29,7 @@ import numpy as np
 import soundfile as sf
 
 from . import config as cfg
-from . import region_blend, two_pass_cathar_auto
+from . import model_switch, region_blend, two_pass_cathar_auto
 from . import two_pass_presets as presets
 from .tonal_persistence import material_is_music
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
@@ -84,6 +84,12 @@ def _candidate_models():
     """`two_pass_model_candidates` (modules/model_switch.py): each model APL's neural stage can switch to, as a choice
     `switch_apl_<model>`; none with the list empty, the default."""
     return {f"switch_apl_{model}": (APL, {SWITCH_MODEL_KEY: model}) for model in cfg.TWO_PASS_MODEL_CANDIDATES}
+
+
+def _serves(overrides, strategy):
+    """Whether a choice's switched model (none: any choice) serves the group's material (`model_switch.serves`)."""
+    floor = cfg.CONFIG.get("apl_music_persistence_min", 0.05)
+    return model_switch.serves(str(overrides.get(SWITCH_MODEL_KEY) or ""), strategy, floor)
 
 
 def _setting(overrides, key):
@@ -144,7 +150,7 @@ def _switch_one(group, where, choice, state):
     (source, folder), (name, (engine, overrides)), (seen, held, incumbent) = where, choice, state
     group.strategies[engine] = group.strategies.get(engine) or tp._scanned(group, source, engine)
     model = signature(engine, overrides, group.strategies[engine])
-    if model in held:
+    if model in held or not _serves(overrides, group.strategies[engine]):
         return
     held.add(model)
     context = _guarded_context(incumbent, folder.parent, (name, engine == CATHAR))
