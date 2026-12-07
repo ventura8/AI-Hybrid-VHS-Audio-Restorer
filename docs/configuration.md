@@ -441,6 +441,17 @@ A ramp shorter than 6 s joins its closer neighbour. A burst under
 cluster by noise signature, so a recording that returns later rejoins its
 earlier scenes.
 
+`two_pass_segmenter` picks the cut search. `pelt` (the default, every output
+keeping its bytes) is the penalised binary segmentation above. `bocpd` runs
+Adams & MacKay's Bayesian online change-point detector on the same feature
+track: each column a Gaussian of unknown mean, its noise variance read from
+the row-to-row steps (never under 0.25 units squared), the hazard
+1/`two_pass_bocpd_lambda` rows (6000, about 10 min at 100 ms). A run start
+cuts when the posterior's likeliest run holds it for the 2 s minimum scene
+and some column steps a unit across it. The refinement, the snap, the
+local-step rule at the final row, the programme minimum and the ramp merge
+then apply unchanged. It is not judged by the AI ear yet.
+
 **Pass 2** renders each group of scenes as one file. A group shares a noise
 cluster, a route and a damage profile. The file is the group's scenes, each
 padded with `two_pass_pad_s` (10 s) of real audio on either side, so the

@@ -106,6 +106,8 @@ READ_SITES = {
     "two_pass_whole_repair": ("TWO_PASS_WHOLE_REPAIR", {"two_pass_maps.py:*", "event_repair.py:print_source"}),
     "two_pass_hop_ms": ("TWO_PASS_HOP_MS", {"two_pass.py:*", "defect_map.py:settings_digest"}),
     "two_pass_event_max_s": ("TWO_PASS_EVENT_MAX_S", {"two_pass.py:*"}),
+    "two_pass_segmenter": ("TWO_PASS_SEGMENTER", {"two_pass.py:*"}),
+    "two_pass_bocpd_lambda": ("TWO_PASS_BOCPD_LAMBDA", {"two_pass.py:*"}),
     "two_pass_pad_s": ("TWO_PASS_PAD_S", {"two_pass_switch.py:pad_samples"}),
     "two_pass_crossfade_s": ("TWO_PASS_CROSSFADE_S", {"two_pass_stitch.py:*"}),
     "two_pass_seam_fade": ("TWO_PASS_SEAM_FADE", {"two_pass_stitch.py:*", "two_pass_stamps.py:<module>"}),

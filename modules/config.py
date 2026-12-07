@@ -510,6 +510,8 @@ _NUMERIC_CONFIG_FIELDS = (
     # crossfade at a seam, and the least material a group needs for the ear to pick its engine (3 of its windows).
     ("two_pass_hop_ms", float, 100.0, 20.0, 1000.0),
     ("two_pass_event_max_s", float, 2.0, 0.5, 30.0),
+    # The BOCPD segmenter's expected run between changes, in pass 1 rows (hazard 1/lambda; 6000 rows = 10 min at 100 ms).
+    ("two_pass_bocpd_lambda", float, 6000.0, 10.0, 1000000.0),
     ("two_pass_pad_s", float, 10.0, 1.0, 60.0),
     ("two_pass_crossfade_s", float, 1.0, 0.02, 10.0),
     ("two_pass_ear_pick_min_s", float, 45.0, 15.0),
@@ -1087,6 +1089,11 @@ VALID_AZIMUTH_ESTIMATE_METHODS = {"head", "spans"}
 # tones R0 does not track notched, noise never.
 VALID_CRT_DETECT_MODES = {"head", "welch"}
 
+# Pass 1's cut search (modules/vhs_segments.py): 'pelt', the penalised binary segmentation every v1.5 release ran (so
+# every output keeps its bytes), or 'bocpd', Adams & MacKay's Bayesian online change-point detector (hazard
+# 1/two_pass_bocpd_lambda); both keep the rule that a cut stands only on a local step at its final row. Not yet judged.
+VALID_TWO_PASS_SEGMENTERS = {"pelt", "bocpd"}
+
 # The scan's mains vote (modules/filters.py, every mode's scan; it sets the pre-conditioning's Q 15 notches at the
 # fundamental and its second harmonic, cathar's dehum family and auto_pure_linear's mains notches). 'head' reads the
 # first 32768 samples, one bin per candidate against the bins two either side, as every release has: on the IA hunt
@@ -1142,6 +1149,10 @@ def _normalize_mux_sample_rate(raw_value):
 
 def _normalize_azimuth_estimate_method(raw_value):
     return _normalize_choice(raw_value, VALID_AZIMUTH_ESTIMATE_METHODS, "azimuth_estimate_method", "head")
+
+
+def _normalize_two_pass_segmenter(raw_value):
+    return _normalize_choice(raw_value, VALID_TWO_PASS_SEGMENTERS, "two_pass_segmenter", "pelt")
 
 
 def _normalize_crt_detect_mode(raw_value):
@@ -1334,6 +1345,7 @@ def _apply_user_config(defaults, user_config):
     defaults["mux_sample_rate"] = _normalize_mux_sample_rate(defaults.get("mux_sample_rate"))
     defaults["azimuth_estimate_method"] = _normalize_azimuth_estimate_method(defaults.get("azimuth_estimate_method"))
     defaults["crt_detect_mode"] = _normalize_crt_detect_mode(defaults.get("crt_detect_mode"))
+    defaults["two_pass_segmenter"] = _normalize_two_pass_segmenter(defaults.get("two_pass_segmenter"))
     defaults["scanner_mains_vote"] = _normalize_scanner_mains_vote(defaults.get("scanner_mains_vote"))
     defaults["two_pass_control_audibility"] = _normalize_two_pass_control_audibility(defaults.get("two_pass_control_audibility"))
     defaults["mains_notch_center"] = _normalize_mains_notch_center(defaults.get("mains_notch_center"))
@@ -1411,6 +1423,8 @@ def load_config():
         # output keeps its bytes) or the whole file's averaged spectrum ('welch',
         # VALID_CRT_DETECT_MODES); not yet judged by ear.
         "crt_detect_mode": "head",
+        # Pass 1's cut search ('pelt', every release's, or 'bocpd'; VALID_TWO_PASS_SEGMENTERS); not yet judged by ear.
+        "two_pass_segmenter": "pelt",
         # The scan's mains vote: the first 32768 samples' single-bin vote ('head', every release's, so every
         # output keeps its bytes) or that vote confirmed by the whole analysed signal's harmonic excess
         # ('confirmed', 'family' or 'series', VALID_SCANNER_MAINS_VOTES), or replaced by the line's audibility at the
@@ -1726,6 +1740,8 @@ TWO_PASS_HUM_SUBTRACT = bool(CONFIG.get("two_pass_hum_subtract", False))
 TWO_PASS_NOTCH_SPANS = bool(CONFIG.get("two_pass_notch_spans", False))
 TWO_PASS_HOP_MS = float(CONFIG.get("two_pass_hop_ms", 100.0))
 TWO_PASS_EVENT_MAX_S = float(CONFIG.get("two_pass_event_max_s", 2.0))
+TWO_PASS_BOCPD_LAMBDA = float(CONFIG.get("two_pass_bocpd_lambda", 6000.0))
+TWO_PASS_SEGMENTER = str(CONFIG.get("two_pass_segmenter", "pelt"))
 TWO_PASS_PAD_S = float(CONFIG.get("two_pass_pad_s", 10.0))
 TWO_PASS_CROSSFADE_S = float(CONFIG.get("two_pass_crossfade_s", 1.0))
 # The seam crossfade's weights (modules/two_pass.py, `_blend`): `linear` sums them to one (today's, byte for byte);

@@ -433,7 +433,8 @@ def _log_scenes(segmentation, rate):
 @timed("pass 1")
 def _segmentation(original, work_dir):
     analysis = vhs_analysis.analyse(original, work_dir, cfg.TWO_PASS_HOP_MS / 1000.0)
-    segmentation = vhs_segments.segment(analysis, vhs_segments.MIN_SCENE_S, cfg.TWO_PASS_EVENT_MAX_S)
+    searcher = (cfg.TWO_PASS_SEGMENTER, cfg.TWO_PASS_BOCPD_LAMBDA)
+    segmentation = vhs_segments.segment(analysis, vhs_segments.MIN_SCENE_S, cfg.TWO_PASS_EVENT_MAX_S, searcher)
     (Path(work_dir) / "vhs_segments.json").write_text(segmentation.to_json(), encoding="utf-8")
     write_defect_map(original, work_dir, analysis)
     return segmentation

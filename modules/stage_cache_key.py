@@ -144,6 +144,8 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "two_pass_whole_repair",
         "two_pass_hop_ms",
         "two_pass_event_max_s",
+        "two_pass_segmenter",
+        "two_pass_bocpd_lambda",
         "two_pass_pad_s",
         "two_pass_crossfade_s",
         "two_pass_seam_fade",

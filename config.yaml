@@ -1370,6 +1370,14 @@ two_pass_hum_subtract: false
 two_pass_notch_spans: false
 two_pass_hop_ms: 100.0
 two_pass_event_max_s: 2.0
+# Pass 1's cut search (modules/vhs_segments.py). pelt (the default, every
+# output keeping its bytes) is the penalised binary segmentation every v1.5
+# release ran; bocpd is Adams & MacKay's Bayesian online change-point
+# detector, hazard 1/two_pass_bocpd_lambda rows (6000 rows, 10 min at the
+# 100 ms hop). Both keep the rule that a cut stands only on a local step at
+# its final row. Not judged by the AI ear yet.
+two_pass_segmenter: pelt
+two_pass_bocpd_lambda: 6000.0
 two_pass_pad_s: 10.0
 two_pass_crossfade_s: 1.0
 # The crossfade's weights at a seam. linear (the default, every output keeping
