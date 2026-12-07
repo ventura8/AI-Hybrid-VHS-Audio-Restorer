@@ -1453,8 +1453,22 @@ Each block fits its own hum series and finds its own glitch train.
   hum 0.002 at 50/100/150 Hz under noise 0.01 and a 150 Hz note, a held note
   of 9-38 s keeps 98.4%, a crescendo 98.0%, a note 0.5 s after a step-down
   90.2%, as with one cap, and the caps cost the single read: the rise reads
-  the fit's own amplitudes. A rise on every harmonic at once, as from a bass
-  note whose partials sit on the mains series, still reads as hum.
+  the fit's own amplitudes. A bass note or chord whose partials lift every
+  standing line lifts the least ratio too, so a rise stands only where its
+  run of raised frames keeps the hum's phase across both of its edges,
+  within 30 degrees on every standing harmonic (`continuous_runs`,
+  `RISE_PHASE_DEG`): hum that steps or rises carries its phase on, while a
+  note entering on the lines puts its own phase there. A bass note at 50 or
+  60 Hz with partials 0.03/0.015/0.01 kept 0.62/0.27/0.20 per harmonic
+  (detuned 1 Hz, as little as 0.52/0.06/0.01), now 0.90/0.81/0.70-0.73, as
+  with the rise off; a 49.5 and 147.5 Hz chord over hum on 50 and 150 Hz
+  kept 0.685 at 49.5 Hz, now 0.899. The toggling, rising, held, crescendo
+  and step-down readings are unchanged. A phase gate against the quiet
+  frames' own phase failed: the tracker wanders 15-45 degrees over 15 s
+  between pauses, and the toggling hum came down 1.7 dB. A harmonic-shape
+  gate (three standing harmonics, ratios within 6 dB) failed too: hum on
+  two lines lost its rise (1.7 dB, 25% left). A note whose phase happens to
+  continue the hum's at both edges still reads as hum.
   A note that fills a whole span with no pause in it still reads as hum, and
   so does a note held through the pauses themselves: the quiet frames then
   carry the note, and the cap lets it be subtracted.

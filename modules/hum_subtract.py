@@ -70,6 +70,7 @@ QUIET_LINE_DB = 6.0
 QUIET_MARGIN_DB = 3.0
 RISE_MIN_HARMONICS = 2
 RISE_MAX_DB = 30.0
+RISE_PHASE_DEG = 30.0
 STAGE_FAILURES = (OSError, RuntimeError, ValueError, MemoryError, np.linalg.LinAlgError)
 
 
@@ -255,7 +256,7 @@ def fit_hum(signal, sample_rate, f0, harmonics):
         offsets = offsets + drift_hz(steady(fit_frames(signal, phase, harmonics, starts, frame)), harmonics, hop, sample_rate)
         phase = tracked_phase(f0, offsets, starts, frame, len(signal), sample_rate)
     coefficients = steady(fit_frames(signal, phase, harmonics, starts, frame))
-    caps = quiet_caps(signal, sample_rate, f0, harmonics, starts, frame, np.abs(coefficients))
+    caps = quiet_caps(signal, sample_rate, f0, harmonics, starts, frame, coefficients)
     if not caps.any():
         return None
     coefficients = capped(coefficients, caps)
@@ -299,13 +300,29 @@ def common_rise(levels, caps, count):
     """Each frame's rise of the hum over its quiet level: the least ratio, over the harmonics standing in the quiet
     frames, of the frame's fitted amplitude (`levels`, [frames, harmonics]) to its cap, times the cap's margin, held to
     1-`RISE_MAX_DB`. Hum rises on every harmonic at once; a note, a crescendo or programme after a step-down lifts one
-    harmonic, or a few, and leaves the least of them at the quiet level. 1 throughout with no levels or fewer than
-    `RISE_MIN_HARMONICS` standing harmonics."""
+    harmonic, or a few, and leaves the least of them at the quiet level. A bass note or chord whose partials lift every
+    standing line also lifts the least ratio, so a rise stands only where its run keeps the hum's phase
+    (`continuous_runs`, on complex `levels`). 1 throughout with no levels or fewer than `RISE_MIN_HARMONICS` standing
+    harmonics."""
     standing = caps > 0
     if levels is None or np.count_nonzero(standing) < RISE_MIN_HARMONICS:
         return np.ones(count)
-    ratio = np.min(levels[:, standing] / caps[standing], axis=1) * 10.0 ** (QUIET_MARGIN_DB / 20.0)
-    return np.clip(ratio, 1.0, 10.0 ** (RISE_MAX_DB / 20.0))
+    ratio = np.min(np.abs(levels[:, standing]) / caps[standing], axis=1) * 10.0 ** (QUIET_MARGIN_DB / 20.0)
+    rise = np.clip(ratio, 1.0, 10.0 ** (RISE_MAX_DB / 20.0))
+    return np.where(continuous_runs(levels[:, standing], rise > 1.0), rise, 1.0)
+
+
+def continuous_runs(levels, raised):
+    """The raised frames whose run keeps its phase across both of its edges ([frames]): hum that steps or rises
+    carries its phase on, frame to frame, on every harmonic, while a note or chord entering on the hum's lines puts
+    its own phase there (within `RISE_PHASE_DEG` on each standing harmonic of `levels`, [frames, harmonics];
+    real levels carry no phase and keep every run)."""
+    labels, _count = scipy.ndimage.label(raised)
+    edges = np.flatnonzero(np.diff(raised.astype(np.int8)))
+    turn = np.real(levels[edges + 1] * np.conj(levels[edges])) / np.maximum(np.abs(levels[edges + 1] * levels[edges]), 1e-30)
+    broken = np.min(turn, axis=1, initial=1.0) < np.cos(np.radians(RISE_PHASE_DEG))
+    rejected = labels[edges[broken]] + labels[edges[broken] + 1]
+    return raised & ~np.isin(labels, rejected)
 
 
 def window_caps(signal, sample_rate, f0, harmonics, starts, frame):
