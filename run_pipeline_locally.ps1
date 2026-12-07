@@ -199,7 +199,13 @@ try {
     }
 
     Invoke-Step "Run isort" {
-        Invoke-PoetryCommand @(
+        # isort writes its check output in the locale codec (cp1252 on
+        # Windows) and skips any file holding a character it cannot encode;
+        # UTF-8 mode lets it check every file.
+        $previousUtf8 = $env:PYTHONUTF8
+        $env:PYTHONUTF8 = "1"
+        try {
+            Invoke-PoetryCommand @(
             "run",
             "isort",
             "--check-only",
@@ -208,7 +214,10 @@ try {
             "tests",
             "restore_audio_hybrid.py",
             "scripts/apply_patches.py"
-        )
+            )
+        } finally {
+            $env:PYTHONUTF8 = $previousUtf8
+        }
     }
 
     Invoke-Step "Run Taplo (TOML format check)" {

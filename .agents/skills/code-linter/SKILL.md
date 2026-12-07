@@ -107,6 +107,14 @@ every other one. Exclusions belong in the properties file with a reason.
   `import modules.config as cfg` instead, as `tests/unit` already does
   (`test_cathar_music_round_c3.py`).
 
+- **isort skips non-ASCII files on Windows**: without UTF-8 mode isort
+  writes its check output in the locale codec (cp1252), warns
+  `Unable to parse file ... 'charmap' codec can't encode` and leaves the
+  file unchecked while the step still passes (`modules/utils.py`,
+  `tests/tooling/badge_report.py`,
+  `tests/unit/test_subprocess_text_decoding.py`). Both runners set
+  `PYTHONUTF8=1` for the isort step; set it too when running isort by hand.
+
 - **Lint beside a confirm campaign**: while one runs, no command line may
   contain `restore_audio_hybrid`, `tune_restoration`, `validate_restoration`,
   `validate_` or `autotune`; `scripts/confirm_presets_tally.other_jobs` sees
