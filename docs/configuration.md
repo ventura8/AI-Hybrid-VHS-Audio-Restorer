@@ -3058,7 +3058,7 @@ accepts one over 1). A channel with no plateau keeps
 (stereo, and `cathar_declip_chunked`, whose cuts keep clear of the lowest
 channel threshold) gives each channel its own `-t`; the mono whole-file
 run, the defect map's event runs and APL's cathar repair
-(`cathar_repair_apl._declip`) take the highest channel threshold, which no
+(`cathar_repair_apl.run_declip`) take the highest channel threshold, which no
 channel's unclipped audio reaches. An unreadable input keeps
 `cathar_declip_threshold` with a WARNING.
 
@@ -3086,13 +3086,50 @@ Caveat: the plateau must survive the stages before the declip. cathar's
 80 Hz dewind, which runs before its declip, and any high-pass leave no
 flat plateau under this rule, so in the cathar chain `detected` falls back
 to 0.95 (or over the peak) unless `cathar_enable_dewind` is off. The fixed
-0.95 meets the same smeared plateau.
+0.95 meets the same smeared plateau. `cathar_declip_first` (below) moves
+the declip ahead of both.
 
 `social` (social sparsity) at the measured threshold gained 0.02 dB on the
 same files, changing no reliable sample; at 0.999 of the plateau it left
 2,834 clipped samples under it. It is there for the ear to compare on mild
 clipping. Both keys reach the stage-cache key (deny by default: cathar's
 repair runs before APL's neural stage).
+
+### Declip Before the High-Passes
+
+`cathar_declip_first` (off, new in v1.5.2) runs cathar's declip on the
+source before the pre-conditioning graph (the 2 Hz DC blocker and the
+scanner's 45-75 Hz rumble high-pass) and before cathar's 80 Hz dewind:
+in `cathar` where its chain would declip (`cathar_declip_mode` and a defect
+map still decide), and in `auto_pure_linear` on the cathar repair map's
+clip events (`two_pass_cathar_repair_for_apl`). It drops the graph's own
+`adeclip`, names itself in the graph's config (so a cached pre-conditioned
+file is never reused across the switch), and the chain's own declip does
+not run again (`modules/declip_first.py`). Off, every output keeps its
+bytes (`tests/unit/test_v152_declip_first.py`).
+
+The probe (cathar 0.8.0, 2026-12-07, stage commands on 3 s float tones
+clipped at 0.98, SDR against the clean tone through the same dewind):
+
+| signal | no declip | dewind, then declip | declip, then dewind |
+| ------ | --------- | ------------------- | ------------------- |
+| 440 Hz at 1.3 | 15.36 dB | 14.02 dB | 27.71 dB |
+| 220 + 660 + 1500 Hz | 19.56 dB | 18.49 dB | 71.22 dB |
+
+After the dewind 40,130 of the single tone's samples still sat at or over
+0.95 (60,360 clipped at the source), but on a smeared, sloping top:
+`declip -t 0.95` rewrote every one and came out under no declip at all.
+
+On real material the order made no difference to find: on eight IA corpus
+clips the scanner reads as clipping (20 or more samples at 0.985), up to
+30 s each, the AAC decode had already left no flat plateau (no run of 3
+samples within 0.2 % of the peak, 1-19 near-flat pairs over 0.8; peaks
+1.03-1.61 FS from codec overshoot), so `detected` found no level at any
+point of the chain and the fixed 0.95 rewrote 24,801-232,517 samples at
+the input and 4-174,225 before the chain's declip. On one clip the 2 Hz
+DC blocker alone took 47,794 samples over 0.95 to 60. The key is for
+lossless captures whose plateau survives to the declip; pair it with
+`cathar_declip_threshold_mode: detected`. It waits for the ear.
 
 ## auto_pure_linear Hiss After the Neural Stage
 

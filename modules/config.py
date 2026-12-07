@@ -745,6 +745,8 @@ _BOOL_CONFIG_FIELDS = (
     # cathar's declip cut in time chunks run in parallel (modules/cathar_declip_split.py): cuts on SPADE's
     # 256-sample grid, 1 s clear of clipping, give the whole-file declip's samples back (docs/configuration.md).
     ("cathar_declip_chunked", False),
+    # cathar's declip ahead of the pre-conditioning high-passes and the dewind (modules/declip_first.py, v1.5.2).
+    ("cathar_declip_first", False),
     ("cathar_enable_dehum", True),
     ("cathar_dehum_adaptive", True),
     ("cathar_enable_repair", True),
@@ -1644,6 +1646,7 @@ CATHAR_DECLIP_MODE = str(CONFIG.get("cathar_declip_mode", "always"))
 CATHAR_DECLIP_THRESHOLD_MODE = str(CONFIG.get("cathar_declip_threshold_mode", "fixed"))
 CATHAR_DECLIP_METHOD = str(CONFIG.get("cathar_declip_method", "spade"))
 CATHAR_DECLIP_CHUNKED = bool(CONFIG.get("cathar_declip_chunked", False))
+CATHAR_DECLIP_FIRST = bool(CONFIG.get("cathar_declip_first", False))
 CATHAR_DECLIP_CHUNK_MINUTES = float(CONFIG.get("cathar_declip_chunk_minutes", 5.0))
 CATHAR_ENABLE_DEHUM = bool(CONFIG.get("cathar_enable_dehum", True))
 CATHAR_DEHUM_ADAPTIVE = bool(CONFIG.get("cathar_dehum_adaptive", True))

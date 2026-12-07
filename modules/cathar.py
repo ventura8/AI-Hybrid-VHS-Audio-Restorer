@@ -27,7 +27,16 @@ try:
 except ImportError:
     sf = None
 
-from . import cathar_declip_split, cathar_spans, event_repair, noiseprint_depth, noiseprint_guard, noiseprint_quantile, tape_context
+from . import (
+    cathar_declip_split,
+    cathar_spans,
+    declip_first,
+    event_repair,
+    noiseprint_depth,
+    noiseprint_guard,
+    noiseprint_quantile,
+    tape_context,
+)
 from .cathar_pause_windows import (
     NOISEPRINT_CROSSFADE_S,
     NOISEPRINT_HOP_S,
@@ -1003,7 +1012,7 @@ def filter_cathar_vhs_pipeline(original_wav, work_dir, total_duration=None, stra
             notch_freq=notch_freq,
             total_duration=total_duration,
             repair=settings["repair"],
-            declip=_declip_now(strategy),
+            declip=_declip_now(strategy) and not declip_first.done(strategy),
             **_centre_kwargs(_measured_dehum_centre(strategy)),
         )
     np_path = _learned_print(current, work_dir, total_duration) if settings["noiseprint"] else None
