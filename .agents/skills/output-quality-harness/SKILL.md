@@ -3238,6 +3238,16 @@ ship on partial or stale data):
   `scripts/confirm_presets_plumbing.py`, `modules/process_start.py`), and a
   render that exits 75 (`EXIT_RESOURCE`, a file lost to the commit limit) is
   resumed on the files without an output (`scripts/confirm_presets_resume.py`).
+- A render batch that exits 1 because the app skipped an input it cannot
+  restore (`modules/source_checks.py`: no audio stream, an empty decode, or
+  0.1 s or less, such as the 0.023 s IA clips) is not a render failure: when
+  every input still without an output has a `[Skip]` line ending "nothing
+  to restore" in the folder's `run.log`, the inputs are counted in
+  `ctx.render_skips`, logged, written to `render_skips.json` under the work
+  root and left unjudged (no output, no score). Any other missing output, or
+  a non-zero exit with every output present, stays a failure and exits 1
+  (`scripts/confirm_presets_skips.py`). The skipped inputs still count in a
+  step's expected total, so the summary names them as unscored.
 - Material trips on any local tape and local hiss moved worse block it; a
   reading the candidate lost (missing or NaN) is a trip, and one neither side
   reads is listed, not passed.
