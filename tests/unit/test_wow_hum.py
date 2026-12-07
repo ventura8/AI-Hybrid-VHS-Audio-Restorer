@@ -3,6 +3,8 @@
 The design study's null classes at reduced size (12 s scenes, a few seeds each), every one refused through
 `wow_correct.refusal` with the key on, and a recall check with the hum recorded on the tape."""
 
+import types
+
 import numpy as np
 import pytest
 from scipy.signal import butter, sosfiltfilt
@@ -142,7 +144,49 @@ def test_short_scene_has_no_hum_reading():
 
 
 def test_flat_signals_read_no_correlation():
-    assert wow_hum._z_and_slope(np.zeros(10), np.ones(10), 5.0) == (0.0, 0.0)
+    assert wow_hum._statistics(np.zeros(10), np.ones(10), 100.0) == (0.0, 0.0, 0.0)
+
+
+def _drift(rate_hz, phase, count, rate):
+    """A relative speed drifting at `rate_hz` (0.3 % peak) over `count` samples at `rate`."""
+    return 0.003 * np.sin(2 * np.pi * rate_hz * np.arange(count) / rate + phase)
+
+
+def _narrowband_pair(rng, lag_s=None):
+    """A 100 Hz hum and a whine track: independent drifts at nearby rates, or the same drift `lag_s` apart."""
+    count, decimation = int(SECONDS * RATE), 32
+    whine_hz = rng.uniform(0.5, 3.0)
+    hum_hz, phase = (whine_hz * rng.uniform(0.9, 1.1), rng.uniform(0, 6.28)) if lag_s is None else (whine_hz, -2 * np.pi * whine_hz * lag_s)
+    hum = 0.01 * np.sin(2 * np.pi * 100.0 * np.cumsum(1.0 + _drift(hum_hz, phase, count, RATE)) / RATE)
+    mono = hum + HISS * rng.standard_normal(count)
+    track = types.SimpleNamespace(decimation=decimation, speed=1.0 + _drift(whine_hz, 0.0, -(-count // decimation), RATE / decimation))
+    track.centre_hz = LINE
+    return track, mono
+
+
+def test_independent_narrowband_drifts_are_refused():
+    """The review's null at reduced size: a hum and a whine drifting on their own at a shared rate never confirm."""
+    rng = np.random.default_rng(3)
+    assert not any(wow_hum.hum_refusal(*_narrowband_pair(rng), RATE) == "" for _ in range(30))
+
+
+def test_a_lagging_hum_is_refused():
+    track, mono = _narrowband_pair(np.random.default_rng(4), lag_s=0.05)
+    assert "lag" in wow_hum.hum_refusal(track, mono, RATE)
+    hum = wow_hum.strongest_hum(mono, RATE, LINE)
+    assert abs(wow_hum.compare(track, hum, RATE)[2] - 0.05) < 0.01
+
+
+@pytest.mark.parametrize("line, family", [(15625.0, (50.0,)), (15734.26, (60.0,)), (0.0, (50.0, 60.0))])
+def test_the_line_rate_picks_the_mains_family(line, family):
+    assert wow_hum.mains_family(line) == family
+
+
+def test_the_other_family_is_read_where_the_line_rate_has_no_hum():
+    """A 60 Hz hum on a PAL-rate whine is still found: the other family is a fallback, not refused."""
+    mono = 0.01 * np.sin(2 * np.pi * 180.0 * np.arange(int(4 * RATE)) / RATE)
+    assert wow_hum.strongest_hum(mono, RATE, LINE)["hz"] == 180.0
+    assert wow_hum.strongest_hum(mono, RATE, 15734.0)["hz"] == 180.0
 
 
 if __name__ == "__main__":
