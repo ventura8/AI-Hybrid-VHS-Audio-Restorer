@@ -1925,8 +1925,9 @@ picked cathar for the speech group and APL for the choir.
 - `historical_music`: the two-stage U-Net in `tools/historical-denoise`,
   started as a subprocess; a regression model (not a mask), CPU only on
   Windows, RTF about 1.2-1.5 before 2026-12-07, when each 5 s segment got a
-  21 s window with 8 s of real context either side (about 4x the model
-  time; `tests/unit/test_historical_context.py`).
+  window with 8 s of real context either side (21 s at most, sized to the
+  real span in whole hops; about 4x the model time on long files;
+  `tests/unit/test_historical_context.py`).
 
 Both fall back to the chain's model when absent and keep the stage cache out.
 The older `apl_use_deepfilternet` path tripled programme deviation on 50 real

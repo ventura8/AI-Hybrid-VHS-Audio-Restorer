@@ -142,6 +142,6 @@ def pump_events(mono, rate, offset, core, total=None):
 
 
 def _releases(programme, hop, offset):
-    """The absolute sample at which each loud passage ends; a passage ending on the buffer's last frame yields none."""
+    """The absolute sample at which each loud passage ends; a passage still loud on the buffer's last frame yields none."""
     loud = frame_classes(envelope_db(programme))[1]
-    return [offset + hi * hop + FFT_SIZE // 2 for _lo, hi in loud_runs(loud) if hi < len(loud) - 1]
+    return [offset + hi * hop + FFT_SIZE // 2 for _lo, hi in loud_runs(loud) if hi < len(loud)]
