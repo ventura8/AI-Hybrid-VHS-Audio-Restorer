@@ -35,6 +35,7 @@ event-repaired source, so clicks and crackle stay out of the quantile print and 
 readings (`print_source`).
 """
 
+import functools
 import json
 from pathlib import Path
 
@@ -357,7 +358,8 @@ def burg_janssen(window, start, stop, severity, exclude=None):
     context cannot hold the lowest order. The order is capped by the context the window has on each side. The first
     model is fitted on the two reliable runs either side (`burg_segments`), never on the gap zeroed; each later pass
     refits it on the segment with the gap filled. `exclude`, a boolean mask over the window, marks other damage not
-    yet repaired: it is left out of every fit and solved as unknown (`_solve`), never read as known."""
+    yet repaired: it is left out of every fit and solved as unknown (`_solve`), never read as known. A first solve
+    `gap_solve.solve` rejects (a blown-up fill) returns False, so the next fill is tried."""
     low, high = max(0, start - BURG_CONTEXT), min(len(window), stop + BURG_CONTEXT)
     order = min(burg_order(severity), start - low, high - stop)
     segment = window[low:high].copy()
@@ -367,13 +369,22 @@ def burg_janssen(window, start, stop, severity, exclude=None):
     damaged = _within(exclude, low, high)
     first = gap_solve.first_fit(segment, gap, damaged, order)
     segment[gap] = 0.0
-    try:
-        gap_solve.solve(segment, (gap.start, gap.stop), first, damaged, gap_solve.toeplitz)
-        for _ in range(JANSSEN_ITERATIONS - 1):
-            gap_solve.solve(segment, (gap.start, gap.stop), gap_solve.refit(segment, order, damaged), damaged, gap_solve.toeplitz)
-    except (np.linalg.LinAlgError, ValueError):
+    if not _janssen_passes(segment, (gap.start, gap.stop), first, damaged):
         return False
     window[start:stop] = segment[gap]
+    return True
+
+
+def _janssen_passes(segment, span, first, damaged):
+    """Janssen's passes on `segment` from the model `first`; False when the first solve fails or is rejected."""
+    order = len(first) - 1
+    try:
+        if not gap_solve.solve(segment, span, first, damaged, gap_solve.toeplitz):
+            return False
+        for _ in range(JANSSEN_ITERATIONS - 1):
+            gap_solve.solve(segment, span, gap_solve.refit(segment, order, damaged), damaged, gap_solve.toeplitz)
+    except (np.linalg.LinAlgError, ValueError):
+        return False
     return True
 
 
@@ -655,13 +666,14 @@ def pieces(event, start, stop, rate):
 def _gap_pick(out, event, bounds, near):
     """The similarity copy's chooser for `event`, or None when it takes none: candidates clear of every other event's
     point damage on the channels it reads (`near`, `event_plan.Near.copy_spans`), and one choice for every channel,
-    read on their mean, when the event spans them all."""
+    read on their mean, when the event spans them all or is the common span of an all-channel gap split by a
+    channel's own gap (`shared`), so every channel copies the same stretch or every channel keeps its AR fill."""
     (start, stop), (low, high), rate = bounds
     if event.get("type") not in event_plan.GAP_KINDS or not long_gap(stop - start, rate):
         return None
     exclude = _copy_exclusions(near, event, (low, high))
     gap = (start - low, stop - low)
-    if event.get("channel") is None and out.shape[1] > 1:
+    if _shared(event) and out.shape[1] > 1:
         shared = gap_similarity.best_start(_aligned_mean(out[low:high]), *gap, rate, exclude)
         return lambda window: shared
     return lambda window: gap_similarity.best_start(window, *gap, rate, exclude)
@@ -672,7 +684,12 @@ def _copy_exclusions(near, event, bounds):
     if near is None:
         return []
     channel = event.get("channel")
-    return near.copy_spans(bounds, None if channel is None else {channel})
+    return near.copy_spans(bounds, None if _shared(event) else {channel})
+
+
+def _shared(event):
+    """Whether `event` is read on every channel: an all-channel gap or the common span of a split one."""
+    return event.get("channel") is None or bool(event.get("shared"))
 
 
 def _aligned_mean(context):
@@ -752,16 +769,40 @@ def _repaired_item(item, shape, access):
     """1 when any piece of the planned `(event, start, stop, rank)` changed, else 0."""
     event, start, stop, rank = item
     frames, rate, damage = shape
-    return max(_repair_window(event, piece, (frames, rate, (damage, rank)), access) for piece in pieces(event, start, stop, rate))
+    if "common" in event:
+        return _repaired_split(item, shape, access)
+    near = functools.partial(event_plan.Near, damage, rank)
+    return max(_repair_window(event, piece, (frames, rate, near), access) for piece in pieces(event, start, stop, rate))
+
+
+def _repaired_split(item, shape, access):
+    """One channel's part of an all-channel gap split by that channel's own gap (`event_plan.merged_gaps`): the common
+    span first, exactly as every channel fills it (its AR seed, its similarity pick read on the channels' mean, the
+    channel's extension solved as unknown), then each extension past it with its own fill. 1 when any part changed."""
+    event, start, stop, rank = item
+    frames, rate, damage = shape
+    common, outer = tuple(event["common"]), tuple(event["outer"])
+    extensions = _extensions((start, stop), common)
+    plain = {key: value for key, value in event.items() if key not in ("common", "outer")}
+    shared = functools.partial(event_plan.Near, damage, rank, part=(extensions, outer))
+    near = functools.partial(event_plan.Near, damage, rank)
+    done = [_repair_window({**plain, "shared": True}, common, (frames, rate, shared), access)]
+    return max(done + [_repair_window(plain, part, (frames, rate, near), access) for part in extensions])
+
+
+def _extensions(span, common):
+    """The non-empty stretches of `span` before and after `common`."""
+    return [part for part in ((span[0], common[0]), (common[1], span[1])) if part[1] > part[0]]
 
 
 def _repair_window(event, span, shape, access):
-    """One event repaired in its context window; 1 when a channel changed (its event samples stored back), else 0."""
-    (start, stop), (frames, rate, (damage, rank)), (fetch, store) = span, shape, access
+    """One event repaired in its context window; 1 when a channel changed (its event samples stored back), else 0.
+    `shape` is `(frames, rate, near)`, `near(low)` the event's `event_plan.Near` for a window starting at `low`."""
+    (start, stop), (frames, rate, near), (fetch, store) = span, shape, access
     margin = context_margin(event, start, stop, rate)
     low, high = max(0, start - margin), min(frames, stop + margin)
     window = np.array(fetch(low, high), dtype=np.float32, copy=True)
-    if not repair_one(window, event, (start - low, stop - low), rate, event_plan.Near(damage, rank, low)):
+    if not repair_one(window, event, (start - low, stop - low), rate, near(low)):
         return 0
     store(start, window[slice(start - low, stop - low)])
     return 1

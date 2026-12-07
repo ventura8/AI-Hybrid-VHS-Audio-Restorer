@@ -16,6 +16,11 @@ LOGGER = logging.getLogger(__name__)
 # A gap with other damage within its model's order is solved with that damage as unknowns too (`band_solve`), a dense
 # system: past this many unknowns (an 80 ms gap at 48 kHz holds 3,840) it reads the damage as known, as before.
 BAND_SOLVE_MAX = 4096
+# A fill whose RMS passes this many times its context's is a blown-up solve (a head-of-file band solve read peaks of
+# +38 dBFS into a file whose programme peaked at 0.46): it is undone and the next fill tried. The context is the gap's
+# length either side, at least `FILL_CONTEXT_MIN` samples.
+FILL_RMS_RATIO = 4.0
+FILL_CONTEXT_MIN = 64
 
 
 def lags_of(coefficients):
@@ -131,38 +136,76 @@ def band_count(exclude, span, order):
 def solve(window, span, coefficients, exclude, plain):
     """`plain(window, start, stop, coefficients)`, or with `exclude` marking a sample within the order of the gap,
     `band_solve`, which never reads those samples as known (up to `BAND_SOLVE_MAX` unknowns within the order of the
-    gap; damage farther away never counts). A fall back to `plain` is logged at DEBUG."""
+    gap; damage farther away never counts). A fall back to `plain` is logged at DEBUG. Every fill is held to
+    `FILL_RMS_RATIO` times the RMS of the reliable context around it (`_kept`): a fill past it is undone, the band
+    solve's falling back to `plain`, `plain`'s returning False."""
     order = len(coefficients) - 1
-    if not in_band(exclude, span, order):
-        return plain(window, *span, coefficients)
-    count = band_count(exclude, span, order)
-    if count <= BAND_SOLVE_MAX and band_solve(window, span, coefficients, exclude):
+    saved = window[slice(*span)].copy()
+    if in_band(exclude, span, order):
+        count = band_count(exclude, span, order)
+        if count <= BAND_SOLVE_MAX and _kept((window, saved), span, exclude, band_solve(window, span, coefficients, exclude)):
+            return True
+        LOGGER.debug("gap %s: band solve over %d unknowns fell back to the plain solve", span, count)
+    return _kept((window, saved), span, exclude, plain(window, *span, coefficients))
+
+
+def _kept(state, span, exclude, solved):
+    """True when the solve succeeded and its fill stays within `FILL_RMS_RATIO` of the context's RMS; otherwise the
+    gap's samples are put back (`state` is `(window, the gap's samples before the solve)`) and False returned."""
+    window, saved = state
+    if solved and fill_bounded(window, span, exclude):
         return True
-    LOGGER.debug("gap %s: band solve over %d unknowns fell back to the plain solve", span, count)
-    return plain(window, *span, coefficients)
+    if solved:
+        LOGGER.debug("gap %s: fill RMS past %.0fx the context's, rejected", span, FILL_RMS_RATIO)
+    window[slice(*span)] = saved
+    return False
+
+
+def fill_bounded(window, span, exclude):
+    """Whether the RMS of `window[start:stop]` is within `FILL_RMS_RATIO` of the RMS of the samples up to the gap's
+    length (at least `CONTEXT_MIN`) either side of it, the gap and the `exclude` samples left out."""
+    start, stop = span
+    reach = max(stop - start, FILL_CONTEXT_MIN)
+    low, high = max(0, start - reach), min(len(window), stop + reach)
+    reliable = np.ones(high - low, dtype=bool)
+    reliable[slice(start - low, stop - low)] = False
+    if exclude is not None:
+        reliable &= ~np.asarray(exclude[low:high], dtype=bool)
+    context = window[low:high][reliable]
+    level = float(np.sqrt(np.mean(np.square(context)))) if len(context) else 0.0
+    fill = float(np.sqrt(np.mean(np.square(window[start:stop]))))
+    return fill <= FILL_RMS_RATIO * level + 1e-12
 
 
 def band_unknowns(exclude, span, order):
     """The gap's samples and every `exclude` sample within `order` of an unknown, grown until no more join (damage
-    just past the band reads as unknown, not as programme), sorted; the growth stops past `BAND_SOLVE_MAX`."""
-    unknown = np.arange(*span)
-    while len(unknown) <= BAND_SOLVE_MAX:
-        low = max(0, int(unknown[0]) - order)
-        grown = np.union1d(unknown, low + np.flatnonzero(exclude[slice(low, int(unknown[-1]) + order + 1)]))
-        if len(grown) == len(unknown):
+    just past the band reads as unknown, not as programme), sorted; the growth stops past `BAND_SOLVE_MAX`. Each round
+    scans only the samples the last one did not (every unknown lies inside the scanned stretch), so it is linear."""
+    chunks, ends, scanned = [np.arange(*span)], (span[0], span[1] - 1), span
+    while sum(len(chunk) for chunk in chunks) <= BAND_SOLVE_MAX:
+        low, high = max(0, ends[0] - order), ends[1] + order + 1
+        before, after = slice(low, scanned[0]), slice(scanned[1], max(high, scanned[1]))
+        left, right = low + np.flatnonzero(exclude[before]), scanned[1] + np.flatnonzero(exclude[after])
+        scanned = (min(low, scanned[0]), max(high, scanned[1]))
+        if not len(left) + len(right):
             break
-        unknown = grown
-    return unknown
+        chunks = [left, *chunks, right]
+        ends = (int(np.concatenate((left, [ends[0]]))[0]), int(np.concatenate(([ends[1]], right))[-1]))
+    return np.concatenate(chunks)
 
 
 def band_solve(window, span, coefficients, exclude):
     """LSAR over `window[start:stop]` with the `exclude` samples near it solved as unknowns too (and left as they
     are), in place; False when the system cannot be solved. Every equation touching an unknown is kept, so the system
-    reads `order` samples either side of the first and last unknown, not of the gap; near the file's edges the
-    equations that would read past them are dropped. The normal matrix is the coefficients' autocorrelation at the
-    unknowns' distances, less the dropped equations; the known samples enter through one convolution."""
+    reads `order` samples either side of the first and last unknown, not of the gap. An unknown in the first
+    `order` samples is refused (False): with its backward equations gone the system is near-singular (cond 4.8e13)
+    and wrote peaks of +38 dBFS. Near the file's end the equations that would read past it are dropped. The normal
+    matrix is the coefficients' autocorrelation at the unknowns' distances, less the dropped equations; the known
+    samples enter through one convolution."""
     order = len(coefficients) - 1
     unknown = band_unknowns(exclude, span, order)
+    if unknown[0] < order:
+        return False
     padded = np.concatenate((np.zeros(order), window, np.zeros(order)))
     shifted = unknown + order
     low, high = int(shifted[0]) - order, int(shifted[-1]) + order + 1
@@ -183,14 +226,14 @@ def band_solve(window, span, coefficients, exclude):
 
 def _drop_edge_rows(system, padded, shifted, model):
     """Takes out of `system` (`(matrix, rhs)`, in place) the prediction equations touching an unknown that read the
-    zero padding past the file's edges (`padded` is `(the known samples, padded, their first index)`; `model` is
+    zero padding past the file's end (`padded` is `(the known samples, padded, their first index)`; `model` is
     `(coefficients, file length)`)."""
     matrix, rhs = system
     known, low = padded
     coefficients, length = model
     order = len(coefficients) - 1
     rows = np.arange(int(shifted[0]), int(shifted[-1]) + order + 1)
-    for row in rows[(rows < 2 * order) | (rows >= length + order)]:
+    for row in rows[rows >= length + order]:
         taps = row - shifted
         vector = np.where((taps >= 0) & (taps <= order), coefficients[np.clip(taps, 0, order)], 0.0)
         reading = known[slice(row - order - low, row + 1 - low)]

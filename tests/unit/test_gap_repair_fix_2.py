@@ -43,12 +43,12 @@ def test_band_solve_matches_the_full_least_squares_solve_wherever_the_damage_sit
     assert np.max(np.abs(window[start:stop] - expected)) < 1e-5
 
 
-@pytest.mark.parametrize("span", [(ORDER + 2, ORDER + 6), (3950, 3960)])
-def test_band_solve_near_the_file_edge_drops_only_the_equations_it_cannot_form(span):
+def test_band_solve_near_the_file_end_drops_only_the_equations_it_cannot_form():
     samples = _signal()
     coefficients = gap_solve.burg(samples, ORDER)
     exclude = np.zeros(len(samples), dtype=bool)
-    exclude[[2, 3990]] = True
+    exclude[3990] = True
+    span = (3950, 3960)
     unknown = gap_solve.band_unknowns(exclude, span, ORDER)
     expected = _full_least_squares(samples, coefficients, unknown, ORDER)[np.isin(unknown, np.arange(*span))]
     window = samples.copy()
@@ -123,7 +123,7 @@ def test_an_all_channel_gap_joins_each_channel_on_its_own():
 def test_all_channel_gaps_joined_only_with_each_other_stay_one_gap():
     gaps = [(_dropout(None), 100, 200), (_dropout(None), 200, 300), (_dropout(0), 5000, 5100)]
     assert _spans(event_plan.merged_gaps(gaps, 48000, lambda event: 0, 2)) == [(None, 100, 300), (0, 5000, 5100)]
-    assert _spans(event_plan.merged_gaps(gaps[:2], 48000, lambda event: 0)) == [(None, 100, 300)]
+    assert _spans(event_plan.merged_gaps(gaps[:2], 48000, lambda event: 0, 1)) == [(None, 100, 300)]
 
 
 def _click(channel, start, stop):
@@ -153,7 +153,7 @@ def test_a_click_between_two_dropouts_joins_both():
 
 def test_ties_keep_their_input_order():
     gaps = [(_dropout(0), 100, 110), (_dropout(1), 100, 120)]
-    merged = event_plan.merged_gaps(gaps, 48000, lambda event: 0)
+    merged = event_plan.merged_gaps(gaps, 48000, lambda event: 0, 2)
     assert [item[0]["channel"] for item in merged] == [0, 1]
 
 

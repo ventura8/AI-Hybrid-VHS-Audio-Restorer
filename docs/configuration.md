@@ -1189,9 +1189,17 @@ The event repair reads its neighbours' damage (`modules/event_plan.py`,
   reads an unknown, so it matches the full least-squares solve (was 0.0229
   off with damage 3 samples inside its window). Damage within the order of
   any unknown joins the unknowns until none is left (at order 2 a click just
-  past the band had raised the error 0.55 to 11.5), and by the file's edges
-  only the equations that would read past them drop out (it had fallen back
-  to the plain solve: 0.787 against 0.698 at order 48);
+  past the band had raised the error 0.55 to 11.5), and by the file's end
+  only the equations that would read past it drop out (it had fallen back
+  to the plain solve: 0.787 against 0.698 at order 48). An unknown in the
+  file's first `order` samples refuses the band solve (near-singular, it
+  wrote peaks of +38 dBFS), and any fill over 4x its context's RMS is
+  undone for the next fill;
+- an all-channel gap split by one channel's own gap fills its common span
+  alike on every channel (one AR seed, one similarity pick on the channels'
+  mean, AR on all when none); only the channel's extension gets its own
+  fill (the split had dropped the gap's inter-channel correlation from 0.9
+  to 0.3-0.6);
 - the point damage is indexed once per map and searched by bisection: 8,000
   random 3-sample clicks in a minute of stereo took 24.5 s and 16,000 took
   65.4 s, now 7.8 and 15.2 s.
@@ -1456,9 +1464,9 @@ Each block fits its own hum series and finds its own glitch train.
   video field rate, 50 Hz or 59.94 Hz, one switch per field (IEC 60774-1;
   hifi-decode's `headswitch_hz = field_rate`, VERIFIED.md 8). The outlier
   envelope (the prediction residual read both ways, the smaller kept) is
-  searched for the strongest comb within hifi-decode's ±10 % of either rate,
-  folded on its period, and each glitch is found to the sample within 200 µs
-  of one field after the last. Its core, padded 35 µs, is refilled by Janssen
+  searched for the strongest comb within hifi-decode's Â±10 % of either rate,
+  folded on its period, and each glitch is found to the sample within 200 Âµs
+  of one field after the last. Its core, padded 35 Âµs, is refilled by Janssen
   LSAR (p = min(3H + 2, w / 3), 50 iterations), then, for a core over 8
   samples, by gap-wise Burg Janssen (order 1280, 4096 samples of context, 3
   passes, as `modules/event_repair.py`) on the LSAR-cleaned context. Measured
