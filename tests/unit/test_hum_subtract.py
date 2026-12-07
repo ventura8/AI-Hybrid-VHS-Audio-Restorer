@@ -292,3 +292,14 @@ def test_a_window_with_no_live_frame_borrows_its_neighbours_caps():
 
 def test_a_silent_span_reads_no_hum():
     assert hum_subtract.estimate_hum(np.zeros(20 * RATE), RATE, nominal=50.0) is None
+
+
+def test_a_non_finite_level_at_an_edge_breaks_its_run():
+    raised = np.array([False, True, True, True, False])
+    levels = np.ones((5, 2), dtype=complex)
+    assert hum_subtract.continuous_runs(levels, raised).tolist() == raised.tolist()
+    levels[1, 0] = np.nan
+    assert not hum_subtract.continuous_runs(levels, raised).any()
+    levels[1, 0] = 1.0
+    levels[4, 1] = np.inf
+    assert not hum_subtract.continuous_runs(levels, raised).any()
