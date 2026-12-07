@@ -32,7 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import declip_threshold
+from . import config, declip_threshold
 from .audio_gaps import default_audio_stream
 from .utils import FFMPEG_BIN, FFPROBE_BIN, log_msg
 
@@ -65,6 +65,36 @@ def register(wav_path, source_path):
         sidecar(wav_path).write_text(json.dumps(entry), encoding="utf-8")
     except OSError as exc:
         log_msg(f"    [Clip Verdict] Source mapping not written ({exc}).", level="WARNING")
+
+
+def _plateau_on():
+    return config.DECLIP_VERDICT == "plateau"
+
+
+def on_extraction(wav_path, source_path):
+    """After an extraction, `register` under `declip_verdict: plateau`; with any other verdict no ffprobe runs and no
+    sidecar is written."""
+    if _plateau_on():
+        register(wav_path, source_path)
+
+
+def _extracted_after(wav_path, source_path):
+    """True when `wav_path` was written no earlier than `source_path` last changed (still its extraction)."""
+    try:
+        return Path(wav_path).stat().st_mtime_ns >= Path(source_path).stat().st_mtime_ns
+    except OSError:
+        return False
+
+
+def on_resume(wav_path, source_path):
+    """On a resumed extraction under `declip_verdict: plateau`, registers a WAV that has no sidecar (a work dir from
+    before the sidecar existed) while it is still the extraction of `source_path`: written after the source last
+    changed. Otherwise nothing runs and the verdict falls back to the count as before."""
+    if not _plateau_on() or sidecar(wav_path).exists():
+        return
+    if _extracted_after(wav_path, source_path):
+        log_msg("    [Clip Verdict] Resumed extraction has no source mapping; registering it.")
+        register(wav_path, source_path)
 
 
 def _mapping(wav_path):

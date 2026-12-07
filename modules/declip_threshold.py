@@ -359,10 +359,39 @@ def _held(values, index, further, level):
     return 0 <= further < len(values) and abs(values[index] - values[further]) <= FLAT_TOL * level
 
 
+# A filtered square wave rings over its own flat top (Gibbs overshoot at each edge), while a clip holds nothing above
+# its rail: a crest (the samples around a run down to `CREST_SHARE` of its level, at most `CREST_SPAN` on each side)
+# that reaches `EDGE_REL` of the level over it is filtering, not a clip.
+CREST_SHARE = 0.5
+CREST_SPAN = 4096
+
+
+def _crest_edge(values, index, level, step):
+    """The first index past the crest from `index` in direction `step` (bounded by `CREST_SPAN` and the file)."""
+    if step < 0:
+        start = max(0, index - CREST_SPAN)
+        below = np.flatnonzero(values[start:index] < CREST_SHARE * level)
+        return start + int(below[-1]) + 1 if len(below) else start
+    stop = min(len(values), index + CREST_SPAN)
+    below = np.flatnonzero(values[index:stop] < CREST_SHARE * level)
+    return index + int(below[0]) if len(below) else stop
+
+
+def _no_overshoot(values, lo, hi, level):
+    """True when no sample of the run's crest stands over its level by `EDGE_REL` of it (or `EDGE_ABS`)."""
+    start, stop = _crest_edge(values, lo, level, -1), _crest_edge(values, hi, level, 1)
+    return float(np.max(values[start:stop])) <= level + max(EDGE_REL * level, EDGE_ABS)
+
+
+def _clip_shaped(values, lo, hi, level):
+    """The verdict's rule for a run: left on its own slope (or a rail jump that ends on one) with no overshoot."""
+    return _leaves_on_slope(values, lo, hi, level) and _no_overshoot(values, lo, hi, level)
+
+
 def _is_plateau(values, run, peak):
     """True for a run `(lo, hi, level)` at or near its polarity's extreme that leaves downwards on its own slope."""
     lo, hi, level = run
-    return level >= PEAK_SHARE * peak and _steps_down(values, lo, hi, level) and _leaves_on_slope(values, lo, hi, level)
+    return level >= PEAK_SHARE * peak and _steps_down(values, lo, hi, level) and _clip_shaped(values, lo, hi, level)
 
 
 def _down_runs(values):
@@ -388,7 +417,7 @@ def polarity_summary(values):
     summaries are combined, `summaries_clipped`)."""
     runs = _down_runs(values)
     peak = float(np.max(values)) if len(values) else 0.0
-    candidates = [level for lo, hi, level in runs if _leaves_on_slope(values, lo, hi, level)]
+    candidates = [level for lo, hi, level in runs if _clip_shaped(values, lo, hi, level)]
     return peak, [level for _lo, _hi, level in runs], candidates
 
 
