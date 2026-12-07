@@ -909,6 +909,13 @@ audio alignment, or FFmpeg multiplexing.
   threshold search (`_Polarity`) keeps its older rules on purpose: it
   still finds plateaus on square tones and drops a sub-3-sample run split
   by a block end; changing it would move `-t`.
+  Fix 4 (`v152/clip-verdict-fix-4`): `clip_native.on_extraction` and
+  `on_resume` register only under `plateau` (keys off: no ffprobe, no
+  sidecar); a resume registers a sidecar-less WAV newer than its source.
+  A run whose crest overshoots its level (Gibbs ringing of a low-passed
+  square) is not a plateau (`_no_overshoot`, verdict path only). The
+  slope and rail-jump rules never feed the `detected` `-t`; measured
+  identical on 81 signals.
 - **Declip reads the raw source (2026-12-07)**: cathar's A-SPADE `-t` is
   absolute and applies to |x|, so both polarities count; a `-t` above 1
   changes nothing. Any high-pass (the 80 Hz dewind, the 2 Hz DC blocker)

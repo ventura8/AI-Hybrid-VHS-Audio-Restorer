@@ -3382,6 +3382,30 @@ square and the 12-bit crest, and a run under 3 samples split by a block
 end is not carried. Changing it would move the detected `-t`, so it stays
 as it is until its own confirmation.
 
+Fixed on 2026-12-07 (`v152/clip-verdict-fix-4`):
+
+- The sidecar is written only under `declip_verdict: plateau`; with the
+  key at `count` or `analog` the extraction runs no ffprobe and writes no
+  file beyond the WAV, as in v1.5.1.
+- A resumed work dir from before the sidecar (the WAV exists, so the
+  extraction is skipped) is registered under `plateau` when the WAV was
+  written no earlier than the source's mtime; otherwise it keeps the
+  `count` fallback.
+- A low-passed square rings over its own flat top (Gibbs overshoot at
+  each edge), while a clip holds nothing above its rail. A run whose crest
+  (the samples around it down to half its level, at most 4096 on each
+  side) rises over the run's level by `EDGE_REL` of it, or `EDGE_ABS`, is
+  not a plateau. On the review's grid (a 0.3 square at 60-3000 Hz, raw,
+  low-passed at 4-20 kHz, twice at 15 kHz or through soxr, at 44.1, 48
+  and 96 kHz) the verdict fired on 43 low-passed squares before and on
+  none after; the overdriven sines (1 kHz at every rate, 9 kHz at 48 and
+  96 kHz) still fire.
+- The rail-jump rule never reached the detected `-t`: the threshold search
+  (`channel_thresholds`, `_Polarity`) does not call the slope rule, and
+  `polarity_levels` and `array_plateaus` have no caller outside the
+  verdict and its tests. On the same 81 signals the detected `-t` of
+  1b6a2cf2, 369122c4 and this fix are identical.
+
 `analog` reads a clip made before an analog capture, the common case on VHS:
 the VCR or the camcorder clipped, then analog stages and a converter bent the
 plateau, so `plateau` (flat within 1e-6) and `count` (0.985) both miss it.

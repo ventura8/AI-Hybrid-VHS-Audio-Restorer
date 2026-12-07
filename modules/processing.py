@@ -198,6 +198,7 @@ def _extract_audio_step(video_path, original_wav, total_duration=None):
     """Extracts raw input audio stream as 32-bit float stereo PCM (44.1 kHz)."""
     if is_valid_audio(original_wav):
         log_msg("  [System] Skipping Extraction (valid exists)")
+        _clip_native.on_resume(original_wav, video_path)
         return
 
     remove_stale(original_wav)
@@ -237,7 +238,7 @@ def _extract_audio_step(video_path, original_wav, total_duration=None):
     attempt_cpu_run_with_retry(build_extract_cmd, CPU_THREADS, description="Extracting Audio", total_duration=total_duration)
     _publish_extraction(tmp_wav, original_wav)
     # `declip_verdict: plateau` reads the source at its own rate: the `-ar` above ripples a clip's plateau.
-    _clip_native.register(original_wav, video_path)
+    _clip_native.on_extraction(original_wav, video_path)
 
 
 def _publish_extraction(tmp_wav, original_wav):
