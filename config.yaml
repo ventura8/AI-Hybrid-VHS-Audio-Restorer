@@ -1295,6 +1295,12 @@ two_pass_defect_repair: false
 # by modules/defect_audibility.py) unrepaired; a click without the flag is
 # still repaired. Off keeps every output's bytes until the AI ear confirms it.
 two_pass_repair_audible_only: false
+# With two_pass_defect_repair on, a click or dropout past 80 ms is filled by
+# the stretch of the same recording whose 30 ms either side best matches the
+# gap's (modules/gap_similarity.py), crossfaded with the AR fill over 5 ms;
+# no match at 0.6 correlation keeps the AR fill. Off keeps every output's
+# bytes until the AI ear confirms it.
+two_pass_gap_similarity: false
 # Learn the noise prints (the reference suppressor's quantile print and the
 # hiss gate's reading; APL's subtraction probe already runs after the repair)
 # from the event-repaired audio. Off until the AI ear confirms it.

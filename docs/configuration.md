@@ -992,6 +992,23 @@ each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
   needs other methods. So declip stays confined to the detected runs, cathar's
   SPADE included.
 
+**Similarity copy over long gaps** (`two_pass_gap_similarity`, off until the
+ear confirms it; read only with `two_pass_defect_repair` on). Past 80 ms an
+AR model fades toward its own decaying response, so a click or dropout that
+long, once AR-filled as above, takes the stretch of the same recording whose
+30 ms either side best matches the gap's 30 ms either side, searched over
+4 s of context each way (`modules/gap_similarity.py`; Perraudin et al. 2018's
+similarity-graph inpainting in its one-best waveform form). The score is the
+normalised cross-correlation of both neighbourhoods; under 0.6 nothing is
+copied and the AR fill stays. The copy is scaled to the neighbourhoods'
+energy (at most 4x) and crossfaded with the AR fill over 5 ms at either end;
+only the gap's samples change. On a synthetic melody (four 125 ms notes
+repeating every 0.5 s, a floor 40 dB down) a 150 ms dropout across a note
+change read -0.02 dB against the gap's own energy with the AR fill and
+-19.8 dB with the copy (`tests/unit/test_gap_similarity.py`). Not yet heard
+on tape: the ear's screen (`--feature two_pass_gap_similarity`, with
+`two_pass_defect_repair` on) decides it.
+
 The map writes each severity in its detector's unit; the repair reads it on
 0-1 (`event_repair.SEVERITY_SCALES`, since 2026-12-03; every event used to
 clamp to 1): a click from 10 local sigmas (the detector's threshold) to 30,
@@ -1682,6 +1699,7 @@ renders"). The ear's confirmation campaign
 | -------------------------------- | ----------------------------------- |
 | `two_pass_defect_map` | PENDING |
 | `two_pass_defect_repair` | tripped (1 strict, 0 material): off |
+| `two_pass_gap_similarity` | PENDING (v1.5.2) |
 | `two_pass_repair_before_print` | PENDING |
 | `two_pass_whole_repair` | PENDING (v1.5.2) |
 | `two_pass_buzz_repair` | incomplete (009's render failed): off |
