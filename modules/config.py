@@ -894,6 +894,10 @@ _BOOL_CONFIG_FIELDS = (
     # The noise prints (APL's subtraction probe, the reference suppressor's quantile print and the hiss gate's reading)
     # learned from the event-repaired audio, so clicks and crackle stay out of them. Off until the AI ear confirms it.
     ("two_pass_repair_before_print", False),
+    # The defect map's click, crackle, clip and dropout events repaired in pass 2's whole-tape render (the incumbent
+    # single pass), each at its own span and sized by severity, before its noise prints are learned. A tape with no
+    # such event keeps its bytes. Off (every output keeping its bytes) until the AI ear confirms it.
+    ("two_pass_whole_repair", False),
     # Pass 1's defect map (strategy["defect_map"]) handed to APL ahead of the surgical notch: the head-switch buzz's
     # field-locked glitches interpolated (modules/headswitch_buzz.py), optionally after a quiet-field template is
     # subtracted, and the tracked mains harmonics fitted and subtracted (modules/hum_subtract.py), each only inside its
@@ -1671,6 +1675,7 @@ TWO_PASS_REPAIR_EVENTS = bool(CONFIG.get("two_pass_repair_events", False))
 TWO_PASS_DEFECT_REPAIR = bool(CONFIG.get("two_pass_defect_repair", False))
 TWO_PASS_REPAIR_AUDIBLE_ONLY = bool(CONFIG.get("two_pass_repair_audible_only", False))
 TWO_PASS_REPAIR_BEFORE_PRINT = bool(CONFIG.get("two_pass_repair_before_print", False))
+TWO_PASS_WHOLE_REPAIR = bool(CONFIG.get("two_pass_whole_repair", False))
 TWO_PASS_BUZZ_REPAIR = bool(CONFIG.get("two_pass_buzz_repair", False))
 TWO_PASS_BUZZ_TEMPLATE = bool(CONFIG.get("two_pass_buzz_template", False))
 TWO_PASS_HUM_SUBTRACT = bool(CONFIG.get("two_pass_hum_subtract", False))

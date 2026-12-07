@@ -3,6 +3,7 @@
 - `write_defect_map`: pass 1's defect map in `<work_dir>/defect_map.json` (`two_pass_defect_map`, or
   `two_pass_defect_repair`, whose repair reads it).
 - `group_defect_map`: the tape's defect map in a group file's timeline (`two_pass_defect_repair`).
+- `with_whole_map`: the incumbent's strategy carrying the tape's repairable events (`two_pass_whole_repair`).
 - `set_group_maps`, `with_maps`, `stamp_maps`: a group's maps set, handed to its strategy and fingerprinted; the cathar
   repair map (`two_pass_cathar_repair_for_apl`, `modules/cathar_repair_apl.py`) rides beside the defect map under its
   own strategy key, so no other repair sees its events.
@@ -30,7 +31,12 @@ def pad_bounds(scene, pad, total):
 def write_defect_map(original, work_dir, analysis):
     """With `two_pass_defect_map` or any key `map_kinds` reads on, pass 1's defect map of `original` cached in
     `work_dir` (`defect_map.defect_map_for`, the file event repair reads); None, and nothing read, with both off."""
-    if not (cfg.TWO_PASS_DEFECT_MAP or map_kinds() or two_pass_cathar_auto.wanted(two_pass_cathar_auto.current_mode())):
+    if not (
+        cfg.TWO_PASS_DEFECT_MAP
+        or cfg.TWO_PASS_WHOLE_REPAIR
+        or map_kinds()
+        or two_pass_cathar_auto.wanted(two_pass_cathar_auto.current_mode())
+    ):
         return None
     return defect_map.defect_map_for(original, work_dir, analysis)
 
@@ -83,8 +89,32 @@ def _group_map(folder, original, group, timing, kinds):
         lo, hi = pad_bounds(scene, pad, frames)
         pieces.append((lo, hi, offset))
         offset += hi - lo
+    return _pieces_map(folder, pieces, rate, kinds)
+
+
+def _pieces_map(folder, pieces, rate, kinds):
+    """The tape's defect map (`<folder>/../defect_map.json`, warped like the renders' source) on `pieces` at `rate`."""
     tape_map = event_repair.read_map(Path(folder).parent)
     return event_repair.group_map(wow_warp.warp_map(tape_map, tape_warp(folder)), pieces, rate, kinds)
+
+
+def whole_defect_map(folder, original):
+    """The tape's click, crackle, clip and dropout events on the whole of `original` (the incumbent's timeline) with
+    `two_pass_whole_repair` on and an event left to repair (`event_repair.repair_events`, which honours
+    `two_pass_repair_audible_only`); None otherwise, so a tape with no such event renders as before."""
+    if not cfg.TWO_PASS_WHOLE_REPAIR:
+        return None
+    info = sf.info(str(original))
+    found = _pieces_map(folder, [(0, info.frames, 0)], int(info.samplerate), event_repair.REPAIR_KINDS)
+    return found if event_repair.repair_events(found) else None
+
+
+def with_whole_map(folder, original, strategy):
+    """`strategy` (a copy) carrying the whole-tape defect map under `defect_map` (`whole_defect_map`), so the single
+    pass's own repair stages run only on those events and its noise prints learn from the repaired audio
+    (`event_repair.print_source`); `strategy` itself with the key off or nothing to repair."""
+    found = whole_defect_map(folder, original) if isinstance(strategy, dict) else None
+    return strategy if found is None else {**strategy, "defect_map": found}
 
 
 def tape_warp(folder):

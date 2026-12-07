@@ -1710,6 +1710,13 @@ Known gaps:
 - Short events (dropouts, click bursts under 2 s) reach APL's physical
   repair as time ranges only with `two_pass_repair_events` (off until the
   ear confirms it); cathar runs its stages on the whole file.
+- The same event repair on pass 2's whole-tape incumbent render
+  (`two_pass_whole_repair`, v1.5.2, off): `two_pass_maps.with_whole_map`
+  puts the tape's repairable events into the incumbent's strategy, and its
+  prints learn from the repaired audio; no event keeps the bytes. The
+  v1.5.1 clip 002 scene-3 change blamed on `two_pass_defect_map` was the
+  strict incumbent gate refusing G3's APL render with
+  `two_pass_gate_whole_file_check` off, not the map.
 - Repair at each defect-map event (`two_pass_defect_repair`, off) and the
   print learned from the repaired source (`two_pass_repair_before_print`,
   off): `modules/event_repair.py` replaces APL's whole-file depop,

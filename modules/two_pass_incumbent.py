@@ -13,7 +13,7 @@ import soundfile as sf
 from . import config as cfg
 from . import two_pass_cathar_auto, two_pass_cluster, two_pass_whole_gate
 from .gate_text import HELD_GATE, deltas_text, gate_text, verdict_text
-from .two_pass_maps import write_timeline
+from .two_pass_maps import with_whole_map, write_timeline
 from .two_pass_stamps import config_digest, fingerprint, fresh_dir
 from .two_pass_stitch import cut_incumbent
 from .two_pass_timing import timed
@@ -72,9 +72,12 @@ def render_incumbent(original, folder, engine, strategy=None, duration=None):
 
     In auto `strategy` is the AUTO scan's (`_tape_scan`), the one the single pass runs its engine with, so the incumbent
     is that pass exactly; without one the engine's own scan is taken, as a fixed mode's single pass does. `duration` is
-    the single pass's `total_duration` (the video's, from `run`).
+    the single pass's `total_duration` (the video's, from `run`). With `two_pass_whole_repair` the strategy carries
+    the tape's defect map (`two_pass_maps.with_whole_map`), so this render repairs each event at its own span before
+    its noise prints are learned.
     """
     strategy = two_pass_cathar_auto.for_render(engine, _tp()._scan(original, engine) if strategy is None else strategy)
+    strategy = with_whole_map(folder, original, strategy)
     frames = sf.info(str(original)).frames
     fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, frames, duration, config_digest()))
     write_timeline(folder, folder / INCUMBENT, [(0, frames, 0)])

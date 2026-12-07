@@ -1005,6 +1005,31 @@ gate's reading (`post_neural_suppress`, cathar's `reference_suppressed`) are
 learned from the event-repaired source, so clicks and crackle stay out of
 them. APL's subtraction probe already learns after the physical repair.
 
+**Repair on the whole tape** (`two_pass_whole_repair`, v1.5.2, off until
+the ear confirms it). In v1.5.1 the event repair reached only the group
+renders, so a group that kept the incumbent kept the unrepaired single pass.
+With this key on, pass 1 writes the defect map, and the incumbent's strategy
+carries the tape's click, crackle, clip and dropout events in its own
+timeline (`two_pass_maps.with_whole_map`, warped like the source under
+`two_pass_wow_correct`). The single pass then repairs each event at its own
+span, sized by its severity, through the same stages the groups use
+(`physical_repair.repair_at_events`, `cathar_spans`). Its noise prints, the
+reference suppressor's quantile print and the hiss gate's reading, learn
+from the repaired audio (`event_repair.print_source`), so they read only
+hiss. The repair leaves every sample outside an event as it came.
+`two_pass_repair_audible_only` still skips the inaudible clicks. A tape with
+no event left to repair renders with the strategy, the stamp and the bytes
+it had (`tests/unit/test_two_pass_whole_repair.py`).
+
+On clip 002 the v1.5.1 screens with `two_pass_defect_map` on removed
+1.6-3.8 dB less hiss in scene 3 (610-634 s). The map did not cause this:
+those screens' renders are bit-identical to each other, and the map
+reaches no render. The cause was a gate decision. Those screens ran with
+`two_pass_gate_whole_file_check` off, so the strict incumbent gate refused
+G3's APL render (`hiss_prog_kept_soft_db` moved) and kept the incumbent
+there. Screen 10 and the v1.5.0 baseline muxed that APL render. The outputs
+differ by -58.8 dB outside the scene, the whole-file loudnorm level.
+
 **cathar on event spans.** Only `inpaint` takes a range (`--start-ms`,
 `--len-ms`, one span per call); `declick`, `decrackle` and `declip` run on
 the whole input. Measured on a 12 s stereo excerpt with a click, a 20 ms mute
@@ -1619,6 +1644,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_defect_map` | PENDING |
 | `two_pass_defect_repair` | tripped (1 strict, 0 material): off |
 | `two_pass_repair_before_print` | PENDING |
+| `two_pass_whole_repair` | PENDING (v1.5.2) |
 | `two_pass_buzz_repair` | incomplete (009's render failed): off |
 | `two_pass_buzz_template` | PENDING |
 | `two_pass_hum_subtract` | PENDING |
