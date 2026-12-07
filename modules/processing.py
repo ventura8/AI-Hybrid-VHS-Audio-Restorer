@@ -1259,6 +1259,18 @@ def _pre_denoise_surgical_step(precond_wav, audio_dir, total_duration=None, stra
     return _run_dsp_filter_file(precond_wav, output_wav, surgical_filter, "Pre-Denoise Surgical DSP", total_duration)
 
 
+def _gated_surgical(original_wav, audio_dir, total_duration, strategy, hum_cancel):
+    """The pre-denoise surgical notch, ring-guarded and kept inside pass 1's hum spans; not rendered where the notch span
+    map holds no hum span, since the gated output would be `original_wav` to the bit."""
+    if _notch_spans.skips(original_wav, strategy, "hum"):
+        return original_wav
+    surgical_wav = _pre_denoise_surgical_step(
+        original_wav, audio_dir, total_duration=total_duration, strategy=strategy, hum_cancel=hum_cancel
+    )
+    surgical_wav = _notch_ring_guard.apply_when_enabled(original_wav, surgical_wav)
+    return _notch_spans.apply_when_enabled(original_wav, surgical_wav, strategy, "hum")
+
+
 def _post_denoise_cleanup_step(denoised_wav, audio_dir, total_duration=None, strategy=None):
     """Pass 3.5: Post-denoise high-Q surgical cleanup for lingering tonal residuals.
 
@@ -1274,6 +1286,8 @@ def _post_denoise_cleanup_step(denoised_wav, audio_dir, total_duration=None, str
 def _gated_cleanup(wav, audio_dir, total_duration, strategy):
     """The cleanup's mains part gated by pass 1's hum spans, then its CRT part by the whistle spans."""
     for kind, builder in (("hum", build_post_denoise_mains_filter), ("whistle", build_post_denoise_crt_filter)):
+        if _notch_spans.skips(wav, strategy, kind):
+            continue
         notched = _render_cleanup(wav, audio_dir, builder(strategy=strategy), total_duration)
         wav = _notch_spans.apply_when_enabled(wav, notched, strategy, kind)
     return wav
@@ -1383,11 +1397,7 @@ def _neural_output(original_wav, audio_dir, total_duration, denoise_model, strat
     model_to_use = _resolve_adaptive_denoise_model(strategy, denoise_model)
     original_wav, strategy = _cathar_repair_apl.apply_when_needed(original_wav, audio_dir, strategy, total_duration)
     original_wav = _apl_chain.defect_repairs(original_wav, audio_dir, strategy)
-    surgical_wav = _pre_denoise_surgical_step(
-        original_wav, audio_dir, total_duration=total_duration, strategy=strategy, hum_cancel=flags["hum_cancel"]
-    )
-    surgical_wav = _notch_ring_guard.apply_when_enabled(original_wav, surgical_wav)
-    surgical_wav = _notch_spans.apply_when_enabled(original_wav, surgical_wav, strategy, "hum")
+    surgical_wav = _gated_surgical(original_wav, audio_dir, total_duration, strategy, flags["hum_cancel"])
     plan = _apl_chain.stage_plan(
         audio_dir,
         total_duration,

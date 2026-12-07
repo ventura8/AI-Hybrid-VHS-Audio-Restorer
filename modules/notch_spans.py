@@ -12,7 +12,8 @@ own timeline. Each notch's output is then kept only inside its tone's spans wide
 elsewhere, joined in the gain domain: out = source + w * (notched - source), w rising and falling over RAMP_S on a raised
 cosine, so no seam is cut into the waveform. The mains notches follow the `hum` spans, the CRT notch the `whistle`
 spans; the post-denoise cleanup runs its two parts one after the other so each is gated by its own tone. Where w is 0
-the source passes to the bit, where it is 1 the notch's output does.
+the source passes to the bit, where it is 1 the notch's output does. A kind with no span is not rendered at all
+(`skips`): its gated output would be the source, so the source itself is handed on.
 
 A render without the map (the key off, or a one-scene tape's single pass, which two-pass does not plan) keeps the whole
 notch, byte for byte. A map with no event of a kind leaves that notch out of the render. The pre-conditioning graph's
@@ -152,8 +153,23 @@ def apply_when_enabled(source_wav, notched_wav, strategy, kind):
         return notched_wav
 
 
+def skips(source_wav, strategy, kind):
+    """Whether the render's `kind` notch would be kept nowhere: the map is on and holds no span of the kind, so the
+    gated output is the source to the bit and the notch need not be rendered. False when unsure."""
+    defect_map = span_map(strategy)
+    if defect_map is None or sf is None:
+        return False
+    try:
+        return not _spans_for(defect_map, kind, source_wav)[0]
+    except STAGE_FAILURES as exc:
+        reraise_unrecoverable(exc)
+        return False
+
+
 def _gated(source_wav, notched_wav, defect_map, kind):
     spans, ramp = _spans_for(defect_map, kind, source_wav)
+    if not spans:
+        return source_wav
     target = _target_for(notched_wav, kind, spans)
     if not is_valid_audio(target):
         gate(source_wav, notched_wav, target, spans, ramp)

@@ -72,12 +72,12 @@ def test_the_join_is_a_ramp_without_a_step(monkeypatch, pair):
 
 
 def test_a_map_without_the_tone_keeps_the_source(monkeypatch, pair):
-    """A kind with no span leaves the source untouched, and a second call reuses the gated file."""
+    """A kind with no span hands on the source itself, writing no copy."""
     monkeypatch.setattr(cfg, "TWO_PASS_NOTCH_SPANS", True)
     source_wav, notched_wav = pair
-    gated = notch_spans.apply_when_enabled(source_wav, notched_wav, _strategy([_hum(0, HALF)]), "whistle")
-    assert np.array_equal(sf.read(str(gated))[0], sf.read(str(source_wav))[0])
-    assert notch_spans.apply_when_enabled(source_wav, notched_wav, _strategy([_hum(0, HALF)]), "whistle") == gated
+    before = sorted(source_wav.parent.iterdir())
+    assert notch_spans.apply_when_enabled(source_wav, notched_wav, _strategy([_hum(0, HALF)]), "whistle") == source_wav
+    assert sorted(source_wav.parent.iterdir()) == before
 
 
 def test_off_or_without_a_map_the_notch_stays_whole(monkeypatch, pair):
