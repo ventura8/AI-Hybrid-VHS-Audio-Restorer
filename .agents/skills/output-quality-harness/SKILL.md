@@ -3687,6 +3687,9 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
   larger than the tape noise's 3 dB wobble and 15 s clips hold too few loud
   passages. A pump fixture needs a lift well over the wobble on a longer
   clip, or tape noise without it (`docs/configuration.md`, "Defect map").
+  v1.5.2's `breathing_v2_fullband` fixtures and the 14-20 kHz reader
+  `defect_pump_fullband` (off until the ear's screen passes it) find 26 of
+  30 (seed 4242) and 28 of 30 (held-out 5151), 0 of 455 on realistic-v2.
 
 - Held fixes. A fix that changes a switch's output while that switch is
   being screened is held until the verdict. If the switch fails, merge the

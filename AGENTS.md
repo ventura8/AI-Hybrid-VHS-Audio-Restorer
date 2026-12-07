@@ -59,7 +59,8 @@ alignment:
   `modules/dfn_denoise.py`, a NumPy port of libDF matching `df.enhance` to
   77 dB, `dfn_atten_lim_db` 24 so it never outputs silence) or the Moliner &
   Valimaki historical-music U-Net (`tools/historical-denoise/` TensorFlow
-  venv, CPU, `modules/historical_music_denoise.py`) in place of the neural
+  venv, CPU, `modules/historical_music_denoise.py`; since v1.5.2 each 5 s
+  segment sees 8 s of real context either side) in place of the neural
   stage; `two_pass_model_candidates` adds each as a `model_<name>` preset. Both
   wait for the ear (`docs/configuration.md`, "Model Switch Candidates").
 - **Lossless Mastering & Container Remux**: 32-bit float PCM (`pcm_f32le`)
@@ -234,7 +235,15 @@ alignment:
   each seam. `two_pass_wow_correct` (false, off until the ear confirms it)
   undoes each scene's wow against the line whine recorded on the tape, keeping
   the scene's length; a steady whine, or one the programme does not follow,
-  is not used as a time base (`modules/wow_correct.py`). A mono source is
+  is not used as a time base (`modules/wow_correct.py`); since v1.5.2 it
+  also reaches a tape pass 1 reads as one scene. v1.5.2 adds, each off
+  until the ear's screen passes it (`docs/configuration.md`):
+  `two_pass_segmenter` `bocpd` (default `pelt`), a Bayesian online
+  change-point cut search (`modules/vhs_segments.py`; 1.4 s on 1 h, 4.6 s
+  on 3 h, `pelt` 0.03 / 0.10 s); `two_pass_linear_hiss_cap`, which caps
+  the tracked print over 12 kHz on the Hi-Fi-to-linear track flips pass 1
+  finds (`modules/track_flip.py`); and `defect_pump_fullband`, a 14-20 kHz
+  breathing reader (`modules/defect_pump_fullband.py`). A mono source is
   written as dual-mono stereo, panned before
   loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
   Restoration". Two-pass never caps or skips candidates to save time: no time

@@ -50,7 +50,8 @@ The local pipeline executes the following stages sequentially:
    - `PSScriptAnalyzer`: PowerShell script linting.
    - `Ruff`: Fast Python linting.
    - `Black`: Python formatting check.
-   - `isort`: Python import sorting check.
+   - `isort`: Python import sorting check (run with `PYTHONUTF8=1`, or it
+     skips non-ASCII files on Windows and still passes; code-linter skill).
    - `Taplo`: TOML format checking.
    - `Flake8`: PEP 8 compliance.
    - `Pylint`: In-depth static analysis and code smell detection.

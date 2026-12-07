@@ -1700,6 +1700,14 @@ keeps the incumbent there, at the cost of extra renders. A pause-only floor
 (branch `worktree-agent-a419e96b6e43fe08f`, 09878d4) cut the false cuts from
 67 to 32 but lost Gaudeamus5's real cuts at 26 s and 291 s: not taken.
 
+`two_pass_segmenter` (v1.5.2, `pelt` by default, every output keeping its
+bytes): `bocpd` runs a Bayesian online change-point search on the same
+feature track (hazard 1/`two_pass_bocpd_lambda`, 6000 rows). A run-length
+variance table made it 4.8x faster with the same cuts: 1.4 s on 1 h and
+4.6 s on 3 h of 100 ms rows, `pelt` 0.03 / 0.10 s
+(`tests/unit/test_v152_bocpd_speed.py`). Off until the ear's screen passes
+it (`docs/configuration.md`).
+
 Measured on 2026-12-02 (v1.5.0 and the v1.5.1 branches):
 
 - Cost: two-pass takes a median 4.5x the single pass on real tapes
