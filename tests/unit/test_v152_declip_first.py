@@ -9,7 +9,7 @@ import soundfile as sf
 
 import modules.config as cfg
 import modules.processing as processing
-from modules import cathar, cathar_repair_apl, cathar_spans, declip_first
+from modules import cathar, cathar_repair_apl, cathar_spans, declip_first, declip_threshold
 from tests.unit import cathar_repair_apl_audio as shared
 
 CFG = {"highpass_hz": 45, "enable_adeclip": True, "enable_dc_block": True}
@@ -23,8 +23,8 @@ def _on(monkeypatch):
 
 
 def _declip_into(seen):
-    def step(source, work_dir, total_duration=None):
-        seen.append((Path(source), Path(work_dir), total_duration))
+    def step(source, work_dir, threshold=None, total_duration=None):
+        seen.append((Path(source), Path(work_dir), total_duration, threshold))
         return Path(shutil.copy(source, Path(work_dir) / "declipped.wav"))
 
     return step
@@ -47,8 +47,8 @@ def test_cathar_declips_first_and_drops_the_graph_adeclip(tmp_path, on):
     on.setattr(cathar, "_declip_now", lambda strategy: True)
     on.setattr(cathar, "_cathar_declip_step", _declip_into(seen))
     wav, precond, strategy = declip_first.apply(_source(tmp_path / "in.wav"), tmp_path, "cathar", {"a": 1}, CFG, 9.0)
-    assert wav == tmp_path / "declip_first" / "declipped_dc.wav"
-    assert seen == [(tmp_path / "declip_first" / "dc_removed.wav", tmp_path / "declip_first", 9.0)]
+    assert wav == tmp_path / "declip_first" / "declipped.wav"
+    assert seen == [(tmp_path / "in.wav", tmp_path / "declip_first", 9.0, declip_threshold.DETECTED)]
     expected = {**CFG, "enable_adeclip": False, "declip_first": declip_first.fingerprint({"a": 1})}
     assert precond == expected and CFG["enable_adeclip"]
     assert declip_first.done(strategy) and strategy["a"] == 1
@@ -81,14 +81,14 @@ def test_apl_declips_the_clip_events_first(tmp_path, on):
     on.setattr(cfg, "TWO_PASS_CATHAR_REPAIR_FOR_APL", True)
     seen = []
 
-    def run(current, work_dir, context):
-        seen.append((cathar_spans.mode("declip"), context))
+    def run(current, work_dir, context, threshold=None):
+        seen.append((cathar_spans.mode("declip"), context, threshold))
         return current
 
     on.setattr(cathar_repair_apl, "run_declip", run)
     source = _source(tmp_path / "in.wav")
     wav, precond, strategy = declip_first.apply(source, tmp_path, "auto_pure_linear", _clip_strategy(), CFG, 4.0)
-    assert wav == tmp_path / "declip_first" / "declipped_dc.wav" and not precond["enable_adeclip"]
+    assert wav == source and not precond["enable_adeclip"] and seen[0][2] == declip_threshold.DETECTED
     assert seen[0][0] == cathar_spans.EVENTS and seen[0][1][1] == 4.0 and declip_first.done(strategy)
 
 
@@ -144,7 +144,7 @@ def test_preconditioning_reads_the_declipped_source_and_config(tmp_path, monkeyp
     monkeypatch.setattr(cathar, "_require_cathar_binary", lambda: None)
     monkeypatch.setattr(cathar, "_cathar_declip_step", _declip_into([]))
     out, marked = processing._resolve_preconditioned_audio(tmp_path, _source(tmp_path / "in.wav"), 3.0, "cathar", strategy)
-    assert seen[0] == (tmp_path / "in.wav", CFG) and seen[1][0] == tmp_path / "declip_first" / "declipped_dc.wav"
+    assert seen[0] == (tmp_path / "in.wav", CFG) and seen[1][0] == tmp_path / "declip_first" / "declipped.wav"
     assert out != seen[0][0] and declip_first.done(marked) and not seen[1][1]["enable_adeclip"]
 
 

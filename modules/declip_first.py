@@ -14,32 +14,29 @@ never reused across the switch), and marks the strategy (`DONE_KEY`) so the chai
 Off, in any other mode, or with nothing to declip, input, config and strategy come back unchanged, so every output
 keeps its bytes. A failed declip is skipped alone and the chain declips where it always did.
 
-The declip reads each channel with its DC taken out (a zero-phase 2 Hz low-pass, the graph's DC blocker's corner),
-since `-t` is an absolute level: a +0.1 offset would lift 0.88 programme peaks over the fixed 0.95. The DC is added
-back afterwards, so the graph's DC blocker removes it as it always did. The defect map is read in the source's own
-timeline (`event_repair.load_map`, no azimuth delay applied yet), and the declip's own inputs (threshold, its mode,
-the method, `cathar_declip_mode` and a digest of the map) go into the graph's config, so a cached pre-conditioned
-file is reused only when the declip would read the same.
+The declip reads the raw source: a converter clips at its absolute rail, and that plateau is flat only there (a DC
+taken out first moved `clip(0.9 sin + 0.1, -1, 0.99)`'s plateau to about 0.89, under a fixed 0.95, and a slow offset
+tilted it). Its `-t` is always the plateau measured per channel on that source (`modules/declip_threshold.py`,
+`detected`), whatever `cathar_declip_threshold_mode` says: a DC-lifted peak with no plateau gets a `-t` over the
+channel's peak, where the declip changes nothing. The measurement and the declip runners stream the file in float32
+blocks; nothing here loads it whole. The defect map is read in the source's own timeline (`event_repair.load_map`, no
+azimuth delay applied yet), and the declip's own inputs (the measured threshold, its fallback, the method,
+`cathar_declip_mode` and a digest of the map) go into the graph's config, so a cached pre-conditioned file is reused
+only when the declip would read the same.
 """
 
 import hashlib
 import json
 from pathlib import Path
 
-import numpy as np
-import scipy.signal
-import soundfile as sf
-
-from . import config, event_repair
+from . import config, declip_threshold, event_repair
 from .memory_guard import reraise_unrecoverable
 from .utils import log_msg
-from .wav_rf64 import sf_format
 
 DONE_KEY = "cathar_declip_first_done"
 CATHAR_MODES = frozenset({"cathar", "cathar_vhs"})
 APL_MODE = "auto_pure_linear"
 STAGE_FAILURES = (OSError, RuntimeError, ValueError, MemoryError)
-DC_CORNER_HZ = 2.0
 
 
 def done(strategy):
@@ -54,7 +51,7 @@ def apply(source_wav, work_dir, mode, strategy, precond_cfg, total_duration=None
     if runner is None:
         return source_wav, precond_cfg, strategy
     try:
-        produced = _without_dc(runner, Path(source_wav), Path(work_dir) / "declip_first", (strategy, total_duration))
+        produced = runner(Path(source_wav), Path(work_dir) / "declip_first", strategy, total_duration)
     except STAGE_FAILURES as exc:
         reraise_unrecoverable(exc)
         log_msg(f"    [Declip First] Skipped after failure: {exc}", level="WARNING")
@@ -69,7 +66,7 @@ def fingerprint(strategy):
     digest = hashlib.sha256(json.dumps(defect_map, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:12]
     return {
         "threshold": config.CATHAR_DECLIP_THRESHOLD,
-        "threshold_mode": config.CATHAR_DECLIP_THRESHOLD_MODE,
+        "threshold_mode": declip_threshold.DETECTED,
         "method": config.CATHAR_DECLIP_METHOD,
         "mode": config.CATHAR_DECLIP_MODE,
         "spans": digest,
@@ -85,32 +82,6 @@ def source_map(strategy):
 def _repairable(defect_map):
     events = (defect_map or {}).get("events") or ()
     return any(event_repair.spanned_of_kind(event, event_repair.REPAIR_KINDS) for event in events)
-
-
-def split_dc(samples, rate):
-    """`(ac, dc)`: each channel's slow part (zero-phase 2 Hz low-pass) and the rest; `ac + dc` is the input."""
-    sos = scipy.signal.butter(2, DC_CORNER_HZ, btype="lowpass", fs=rate, output="sos")
-    pad = min(samples.shape[0] - 1, 3 * rate)
-    dc = scipy.signal.sosfiltfilt(sos, samples, axis=0, padlen=pad) if pad > 0 else np.zeros_like(samples)
-    return samples - dc, dc
-
-
-def _without_dc(runner, source_wav, work_dir, context):
-    """`runner` on the source less its DC, the DC added back to the declipped result."""
-    samples, rate = sf.read(str(source_wav), dtype="float64", always_2d=True)
-    ac, dc = split_dc(samples, rate)
-    work_dir.mkdir(parents=True, exist_ok=True)
-    centred = work_dir / "dc_removed.wav"
-    _write(centred, ac, rate)
-    declipped = runner(centred, work_dir, *context)
-    restored, _rate = sf.read(str(declipped), dtype="float64", always_2d=True)
-    output = work_dir / "declipped_dc.wav"
-    _write(output, restored + dc[: restored.shape[0]], rate)
-    return output
-
-
-def _write(path, samples, rate):
-    sf.write(str(path), samples.astype(np.float32), rate, subtype="FLOAT", format=sf_format(*samples.shape))
 
 
 def _runner(mode, strategy):
@@ -136,7 +107,7 @@ def _cathar_declip(source_wav, work_dir, strategy, total_duration):
     cathar._require_cathar_binary()
     work_dir.mkdir(parents=True, exist_ok=True)
     with cathar_spans.active(source_map(strategy)):
-        return Path(cathar._cathar_declip_step(source_wav, work_dir, total_duration=total_duration))
+        return Path(cathar._cathar_declip_step(source_wav, work_dir, threshold=declip_threshold.DETECTED, total_duration=total_duration))
 
 
 def _clip_map(strategy):
@@ -157,4 +128,4 @@ def _apl_declip(source_wav, work_dir, strategy, total_duration):
     cathar._require_cathar_binary()
     work_dir.mkdir(parents=True, exist_ok=True)
     with cathar_spans.active(_clip_map(strategy), hybrid={"cache_dir": cathar_repair_apl.cache_dir(work_dir)}):
-        return Path(cathar_repair_apl.run_declip(source_wav, work_dir, (strategy, total_duration)))
+        return Path(cathar_repair_apl.run_declip(source_wav, work_dir, (strategy, total_duration), declip_threshold.DETECTED))

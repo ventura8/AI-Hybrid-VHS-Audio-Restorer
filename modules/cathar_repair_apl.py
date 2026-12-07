@@ -143,14 +143,15 @@ def _transient(name):
     return step
 
 
-def run_declip(current, work_dir, context):
+def run_declip(current, work_dir, context, threshold=None):
     """cathar's declip on the clip events only, whatever `cathar_declip_mode` says (never on the whole file); not again
-    when it already ran ahead of the high-passes (`cathar_declip_first`, `modules/declip_first.py`)."""
+    when it already ran ahead of the high-passes (`cathar_declip_first`, `modules/declip_first.py`, which passes the
+    measured `threshold`; None reads `cathar_declip_threshold_mode`)."""
     from . import cathar
 
     if not config.CATHAR_ENABLE_DECLIP or declip_first.done(context[0]):
         return current
-    cmd = declip_threshold.declip_command(declip_threshold.declip_threshold())
+    cmd = declip_threshold.declip_command(declip_threshold.declip_threshold() if threshold is None else threshold)
     labels = ("Peak Saturation Declip", "Cathar Declip", context[1])
     runner = declip_threshold.resolving(cathar._run_whole_file)
     return cathar._run_confinable("declip", cmd, current, stage_output(work_dir, "declipped", current), labels, runner)
