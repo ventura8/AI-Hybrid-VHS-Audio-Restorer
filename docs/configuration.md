@@ -855,9 +855,13 @@ With the key on, the reference suppressor's tracked print holds its factor
 at or under one at and above `two_pass_linear_hiss_cap_hz` on linear-only
 frames. Nothing of the tape reaches there, so the linear track's louder hiss
 must not raise the print over the capture's own floor and dull it. The cap
-acts where the suppressor has a timeline (`two_pass_tracked_print` or
-`two_pass_control_curves` on); the output's name carries the cap's
-frequency. The defect map also lists each span as a `linear` event (severity
+needs `two_pass_tracked_print`: with control curves alone the print's factor
+is all ones and the cap would change nothing, so the config logs a WARNING
+and treats the cap as off. The output's name carries the cap's frequency, and
+a repair group map keeps the defect map's digest without the linear
+detector's constants, so the cap's toggle leaves the neural cache's key as it
+was. A one-scene tape whose wow correction found no scene to correct
+(`two_pass_wow_correct`) goes on as the plain single pass. The defect map also lists each span as a `linear` event (severity
 the bandwidth loss in dB), which event repair does not repair. Off, every
 output, its name, the defect map and its digest keep their bytes
 (`tests/unit/test_track_flip.py`). On 400 synthetic floor-row tapes with

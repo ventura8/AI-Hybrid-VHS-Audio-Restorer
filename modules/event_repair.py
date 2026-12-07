@@ -53,6 +53,8 @@ DEFECT_MAP_NAME = "defect_map.json"
 # Version 2 added the "pump" event; the fields every reader uses are unchanged, so both are read.
 MAP_VERSION = 2
 MAP_VERSIONS = (1, 2)
+# The defect map's digest without the linear detector's constants (`defect_map._map`), with the linear cap on.
+REPAIR_SETTINGS = "repair_settings"
 REPAIR_KINDS = frozenset({"click", "crackle", "clip", "dropout"})
 # A clip run this long or shorter is interpolated.
 AR_GAP_MAX_S = 0.020
@@ -226,7 +228,17 @@ def group_map(defect_map, pieces, rate, kinds=REPAIR_KINDS):
     events = _of_kinds(defect_map, kinds)
     mapped = [_in_piece(event, ratio, piece) for piece in pieces for event in events]
     events = sorted(filter(None, mapped), key=lambda event: event["start"])
-    return {**defect_map, "sample_rate": int(rate), "events": events}
+    return {**_repair_settings(defect_map, kinds), "sample_rate": int(rate), "events": events}
+
+
+def _repair_settings(defect_map, kinds):
+    """`defect_map` without its `repair_settings`; with no `linear` kind among `kinds`, its `settings` replaced by them
+    (the digest without the linear detector's constants), so the cap's toggle leaves the group map as it was."""
+    document = dict(defect_map)
+    repair = document.pop(REPAIR_SETTINGS, None)
+    if repair is not None and not set(kinds) & set(track_flip.EVENT_TYPES):
+        document["settings"] = repair
+    return document
 
 
 def _of_kinds(defect_map, kinds):

@@ -43,7 +43,7 @@ import numpy as np
 import scipy.ndimage
 import soundfile as sf
 
-from . import analysis_timeline, control_curves, spectral_suppress, spp_noise_tracker, suppressor_gain, track_flip
+from . import analysis_timeline, control_curves, spectral_suppress, spp_noise_tracker, suppressor_gain
 from .blend_weights import FRAME, HOP, _frame_count
 from .config import (
     TRACKED_PRINT_BOUNDED,
@@ -261,7 +261,7 @@ def linear_cap(timeline, rows, bins):
     `two_pass_linear_hiss_cap_hz`; None with the key off or no linear row under the render."""
     if not TWO_PASS_LINEAR_HISS_CAP or not timeline.count:
         return None
-    linear = track_flip.linear_rows(timeline.rows["floor_db"], timeline.centres, timeline.rate / float(timeline.hop))[rows]
+    linear = timeline.linear_mask[rows]
     if not linear.any():
         return None
     rate, count = bins

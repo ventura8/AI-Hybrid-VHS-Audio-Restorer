@@ -15,12 +15,13 @@ Times are mapped in seconds, so a pre-conditioned file at another rate reads the
 import json
 import os
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
 
 from . import wow_warp
-from .vhs_analysis import ROUTES
+from .vhs_analysis import ROUTES, linear_rows
 
 FILE_NAME = "timeline.json"
 # How far up from a stage's output folder the file is looked for: the incumbent's restore folder
@@ -48,6 +49,12 @@ class Timeline:
     def count(self):
         """How many rows the tape has."""
         return len(self.rows["level_db"])
+
+    @cached_property
+    def linear_mask(self):
+        """Per row, whether it lies in a linear-only span (`vhs_analysis.linear_rows`: none without `floor_db`); read
+        once per timeline."""
+        return linear_rows(self)
 
     def tape_samples(self, seconds):
         """The tape sample each render time (seconds, an array) falls on, through the pieces."""
