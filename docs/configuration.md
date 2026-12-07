@@ -1151,6 +1151,20 @@ ear confirms it): the reference suppressor's quantile print and the hiss
 gate's reading (`post_neural_suppress`, cathar's `reference_suppressed`) are
 learned from the event-repaired source, so clicks and crackle stay out of
 them. APL's subtraction probe already learns after the physical repair.
+It needs `two_pass_defect_repair` (its screen's flags carry both): without
+that key no strategy carries a map, and it changes nothing. Since v1.5.2 it
+reaches the incumbent too: with both keys on and `two_pass_whole_repair`
+off, the incumbent's strategy carries the tape's repairable events under
+`print_map` (`two_pass_maps.with_print_map`), which only
+`event_repair.print_source` reads, so its prints learn from the repaired
+tape while its render repairs nothing. A model-switch child's whole-tape
+prints (`two_pass_switch.context_folder`, `modules/tape_context.py`) are
+learned on that same repaired audio. A plain one-scene tape runs the single
+pass, which carries no map, so it keeps its bytes; a one-scene tape under
+`two_pass_wow_correct` renders as the incumbent and takes the repaired
+print. Outside its scope, still read on the unrepaired source: the pause
+floor's `hiss_shelf` print, the burst ceiling and the sibilant guard
+(`tests/unit/test_v152_rbp_scope.py`).
 
 **Repair on the whole tape** (`two_pass_whole_repair`, v1.5.2, off until
 the ear confirms it). In v1.5.1 the event repair reached only the group
@@ -1162,8 +1176,10 @@ timeline (`two_pass_maps.with_whole_map`, warped like the source under
 span, sized by its severity, through the same stages the groups use
 (`physical_repair.repair_at_events`, `cathar_spans`). Its noise prints, the
 reference suppressor's quantile print and the hiss gate's reading, learn
-from the repaired audio (`event_repair.print_source`), so they read only
-hiss. The repair leaves every sample outside an event as it came.
+from the repaired audio (`event_repair.print_source`) only with
+`two_pass_repair_before_print` on as well: since v1.5.2 each key is
+screened on its own, this one repairing the render and that one the print.
+The repair leaves every sample outside an event as it came.
 `two_pass_repair_audible_only` still skips the inaudible clicks. A tape with
 no event left to repair renders with the strategy, the stamp and the bytes
 it had (`tests/unit/test_two_pass_whole_repair.py`).

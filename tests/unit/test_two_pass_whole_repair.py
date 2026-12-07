@@ -68,7 +68,7 @@ def test_on_the_incumbent_carries_the_tape_s_events_in_its_own_timeline(tmp_path
     assert two_pass_maps.with_whole_map(folder, source, None) is None
 
 
-def test_on_the_repair_changes_only_the_event_spans_and_the_print_reads_it(tmp_path, monkeypatch):
+def test_on_the_repair_changes_only_the_event_spans_and_the_print_reads_it_with_rbp(tmp_path, monkeypatch):
     source, folder = _tape(tmp_path)
     monkeypatch.setattr(cfg, "TWO_PASS_WHOLE_REPAIR", True)
     monkeypatch.setattr(physical_repair, "APL_ENABLE_PHYSICAL_REPAIR", True)
@@ -80,6 +80,8 @@ def test_on_the_repair_changes_only_the_event_spans_and_the_print_reads_it(tmp_p
         inside[lo:hi] = True
     assert np.array_equal(before[~inside], repaired[~inside])
     assert all(np.max(np.abs(repaired[lo:hi])) < np.max(np.abs(before[lo:hi])) for lo, hi in CLICKS)
+    assert event_repair.print_source(source, tmp_path / "print", strategy) == source
+    monkeypatch.setattr(cfg, "TWO_PASS_REPAIR_BEFORE_PRINT", True)
     printed = event_repair.print_source(source, tmp_path / "print", strategy)
     assert np.array_equal(sf.read(str(printed), dtype="float32")[0], repaired)
 

@@ -5,6 +5,8 @@
 - `group_defect_map`: the tape's defect map in a group file's timeline (`two_pass_defect_repair`).
 - `with_whole_map`: the incumbent's strategy carrying the tape's repairable events (`two_pass_whole_repair`) and its
   hum spans (`two_pass_hum_subtract`).
+- `with_print_map`: the incumbent's strategy carrying the tape's repairable events for its print source alone
+  (`two_pass_repair_before_print`, `event_repair.print_source`), never for its render.
 - `set_group_maps`, `with_maps`, `stamp_maps`: a group's maps set, handed to its strategy and fingerprinted; the cathar
   repair map (`two_pass_cathar_repair_for_apl`, `modules/cathar_repair_apl.py`) rides beside the defect map under its
   own strategy key, so no other repair sees its events.
@@ -26,6 +28,8 @@ from . import defect_map, event_repair, notch_spans, two_pass_cathar_auto, wow_w
 from .analysis_timeline import write as write_analysis_timeline
 from .cathar_repair_apl import KINDS as CATHAR_REPAIR_KINDS
 from .cathar_repair_apl import MAP_KEY as CATHAR_REPAIR_KEY
+
+PRINT_MAP_KEY = "print_map"
 
 
 def pad_bounds(scene, pad, total):
@@ -154,6 +158,24 @@ def with_whole_map(folder, original, strategy):
     (`event_repair.print_source`); `strategy` itself with the key off or nothing to repair."""
     found = whole_defect_map(folder, original) if isinstance(strategy, dict) else None
     return strategy if found is None else {**strategy, "defect_map": found}
+
+
+def with_print_map(folder, original, strategy):
+    """`strategy` (a copy) carrying the tape's repairable events on the whole of `original` under `print_map` with
+    `two_pass_repair_before_print` and `two_pass_defect_repair` on and no repairable event in its own `defect_map`
+    (`two_pass_whole_repair` off): read only by `event_repair.print_source`, so the incumbent's prints learn from the
+    repaired tape while its render repairs nothing. `strategy` itself otherwise, so its bytes stay."""
+    if not _print_map_wanted(strategy):
+        return strategy
+    info = sf.info(str(original))
+    found = _pieces_map(folder, [(0, info.frames, 0)], int(info.samplerate), tuple(event_repair.REPAIR_KINDS))
+    return {**strategy, PRINT_MAP_KEY: found} if event_repair.repair_events(found) else strategy
+
+
+def _print_map_wanted(strategy):
+    if not (cfg.TWO_PASS_REPAIR_BEFORE_PRINT and cfg.TWO_PASS_DEFECT_REPAIR and isinstance(strategy, dict)):
+        return False
+    return not event_repair.repair_events(event_repair.load_map(strategy.get("defect_map")))
 
 
 def with_whole_notch_map(folder, original, strategy):
