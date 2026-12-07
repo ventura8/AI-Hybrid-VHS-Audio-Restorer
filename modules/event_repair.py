@@ -481,13 +481,13 @@ def _refilled(window, start, stop, severity, rate):
     return interpolate(window, start, stop, gap_order(severity, count, rate))
 
 
-def fill_gap(window, start, stop, severity, rate):
+def fill_gap(window, start, stop, severity, rate, pick=None):
     """A click or dropout refilled (`_refilled`); AR synthesis from the side that has audio where neither has room; a gap
     past `BURG_GAP_MAX_S` then takes the best-matching stretch of the recording with `two_pass_gap_similarity` on."""
     filled = _refilled(window, start, stop, severity, rate) or synthesise(
         window, start, stop, gap_order(severity, stop - start, rate), seed=start + stop
     )
-    return _copied(window, start, stop, rate) or filled
+    return _copied(window, start, stop, rate, pick) or filled
 
 
 def long_gap(count, rate):
@@ -495,9 +495,13 @@ def long_gap(count, rate):
     return cfg.TWO_PASS_GAP_SIMILARITY and count > BURG_GAP_MAX_S * rate
 
 
-def _copied(window, start, stop, rate):
-    """`gap_similarity.fill` over a long gap (`long_gap`); False otherwise, leaving the AR fill as it is."""
-    return long_gap(stop - start, rate) and gap_similarity.fill(window, start, stop, rate)
+def _copied(window, start, stop, rate, pick=None):
+    """The similarity copy over a long gap (`long_gap`) from the candidate `pick(window)` names (the window's own best
+    when `pick` is None); False otherwise, leaving the AR fill as it is."""
+    if not long_gap(stop - start, rate):
+        return False
+    best = pick(window) if pick is not None else gap_similarity.best_start(window, start, stop, rate)
+    return gap_similarity.copy_from(window, start, stop, rate, best)
 
 
 def declick(window, start, stop, severity, rate):
@@ -693,15 +697,45 @@ def pieces(event, start, stop, rate):
     return [(first, min(first + block, stop)) for first in range(start, stop, block)]
 
 
-def repair_one(out, event, span, rate):
-    """Repairs one event on each of its channels of `out` (in place); returns how many channels changed."""
+def _gap_pick(out, event, bounds, others):
+    """The similarity copy's chooser for `event`, or None when it takes none: candidates clear of every other event's
+    span (`others`), and one choice for every channel, read on their mean, when the event spans them all."""
+    (start, stop), (low, high), rate = bounds
+    if event.get("type") not in ("click", "dropout") or not long_gap(stop - start, rate):
+        return None
+    exclude = _other_spans(others, (start, stop), (low, high))
+    gap = (start - low, stop - low)
+    if event.get("channel") is None and out.shape[1] > 1:
+        shared = gap_similarity.best_start(out[low:high].astype(np.float64).mean(axis=1), *gap, rate, exclude)
+        return lambda window: shared
+    return lambda window: gap_similarity.best_start(window, *gap, rate, exclude)
+
+
+def _other_spans(others, span, bounds):
+    """`others` less the event's own span, those reaching into `bounds`, in the window's samples."""
+    low, high = bounds
+    kept = [other for other in others if tuple(other) != tuple(span)]
+    return [(lo - low, hi - low) for lo, hi in kept if _overlaps((lo, hi), bounds)]
+
+
+def _overlaps(span, bounds):
+    return span[1] > bounds[0] and span[0] < bounds[1]
+
+
+def _repair_args(event, pick):
+    return {"pick": pick} if pick is not None else {}
+
+
+def repair_one(out, event, span, rate, others=()):
+    """Repairs one event on each of its channels of `out` (in place); returns how many channels changed. `others` are
+    the defect map's event spans in `out`'s samples, which a similarity copy never takes from."""
     start, stop = span
     margin = context_margin(event, start, stop, rate)
     low, high = max(0, start - margin), min(len(out), stop + margin)
-    changed = 0
+    kwargs, changed = _repair_args(event, _gap_pick(out, event, ((start, stop), (low, high), rate), others)), 0
     for channel in _channels(event, out.shape[1]):
         window = out[low:high, channel].astype(np.float64)
-        if REPAIRS[event["type"]](window, start - low, stop - low, severity_of(event), rate):
+        if REPAIRS[event["type"]](window, start - low, stop - low, severity_of(event), rate, **kwargs):
             out[start:stop, channel] = window[slice(start - low, stop - low)].astype(out.dtype)
             changed += 1
     return changed
@@ -732,22 +766,30 @@ def _repair_spans(frames, rate, defect_map, access):
         return 0
     fetch, store = access
     ratio, repaired = rate / float(defect_map["sample_rate"]), 0
+    others = event_spans(defect_map, ratio, frames)
     for event in repair_events(defect_map):
         start, stop = _scaled(event, ratio, frames)
         if stop > start:
             repaired += max(
-                _repair_window(event, piece, (frames, rate), access=(fetch, store)) for piece in pieces(event, start, stop, rate)
+                _repair_window(event, piece, (frames, rate, others), access=(fetch, store)) for piece in pieces(event, start, stop, rate)
             )
     return repaired
 
 
+def event_spans(defect_map, ratio, frames):
+    """Every spanned event of the map as `(start, stop)` in the audio's samples: what a similarity copy never takes."""
+    events = filter(spanned, defect_map.get("events") or ())
+    return [span for span in (_scaled(event, ratio, frames) for event in events) if span[1] > span[0]]
+
+
 def _repair_window(event, span, shape, access):
     """One event repaired in its context window; 1 when a channel changed (its event samples stored back), else 0."""
-    (start, stop), (frames, rate), (fetch, store) = span, shape, access
+    (start, stop), (frames, rate, others), (fetch, store) = span, shape, access
     margin = context_margin(event, start, stop, rate)
     low, high = max(0, start - margin), min(frames, stop + margin)
     window = np.array(fetch(low, high), dtype=np.float32, copy=True)
-    if not repair_one(window, event, (start - low, stop - low), rate):
+    shifted = [(lo - low, hi - low) for lo, hi in others]
+    if not repair_one(window, event, (start - low, stop - low), rate, shifted):
         return 0
     store(start, window[slice(start - low, stop - low)])
     return 1
