@@ -976,6 +976,8 @@ The agent files are the project's memory across sessions and agents. Every
 change that teaches something the code does not say is written into them in
 the same change, never left in a chat, a scratchpad or a personal memory:
 
+- Agents in parallel worktrees never use `git stash`: the stash list is
+  shared by every worktree (test-runner skill, "Tool Quirks That Cost Time").
 - A rule the user states ("never two restorations on one source path",
   "we rely only on ai human ear") goes into `AGENTS.md` or the skill
   that owns the topic, with the reason.

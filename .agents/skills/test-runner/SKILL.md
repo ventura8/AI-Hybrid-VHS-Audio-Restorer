@@ -76,6 +76,14 @@ poetry run python tests/tooling/quality_gate.py
   and its shutdown waits for ever. On 2026-12-07 this read as a hang in
   `test_buzz_repair_speed.py::test_the_pool_writes_the_serial_bytes_whole_and_blocked`
   for over 30 minutes; with the guard the file passes in 41 s.
+- **Agents in parallel worktrees never use `git stash`.** The stash list is
+  shared by every worktree of a repository. On 2026-12-07 two agents in
+  different worktrees ran `git stash push` and `git stash pop` at the same
+  moment, and each popped the other's changes: `modules/hum_subtract.py`
+  moved into one tree, `config.py` and `control_curves.py` into the other;
+  they were restored by hand. To measure the old behaviour, save
+  `git diff > file`, run `git checkout -- <files>`, then `git apply file`;
+  or read the old code with `git show HEAD:path` into a scratch file.
 - **The conftest updates the badge only from this session's reports.**
   `tests/conftest.py`'s `pytest_sessionfinish` returns early under `--no-cov` or
   without `--cov` (pytest-cov's `_cov` plugin not registered). With `--cov` it
