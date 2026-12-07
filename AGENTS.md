@@ -160,7 +160,9 @@ alignment:
   inside the events' spans (`modules/defect_span_apply.py`); all off until the ear
   confirms them, and those keys stay in the stage-cache key.
   `two_pass_defect_repair` repairs each click, dropout, crackle span and
-  clip alone (`modules/event_repair.py`, gap-wise Burg Janssen to 80 ms) and
+  clip alone (`modules/event_repair.py`, gap-wise Burg Janssen to 80 ms;
+  past 80 ms `two_pass_gap_similarity`, off, copies the best-matching
+  stretch, `modules/gap_similarity.py`) and
   cathar's repair stages run on chunks around the events, spliced back
   (`modules/cathar_spans.py`); `two_pass_repair_before_print` learns the
   print from the repaired source; `suppress_cepstral_smoothing`,

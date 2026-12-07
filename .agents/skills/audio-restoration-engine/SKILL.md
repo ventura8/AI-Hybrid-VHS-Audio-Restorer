@@ -1727,6 +1727,11 @@ Known gaps:
   v1.5.1 clip 002 scene-3 change blamed on `two_pass_defect_map` was the
   strict incumbent gate refusing G3's APL render with
   `two_pass_gate_whole_file_check` off, not the map.
+- Similarity copy over gaps past 80 ms (`two_pass_gap_similarity`, off,
+  `modules/gap_similarity.py`): the AR fill is replaced by the stretch of
+  the same recording (4 s each way) whose 30 ms neighbourhoods match best
+  (correlation >= 0.6), energy-matched, crossfaded 5 ms; synthetic 150 ms
+  dropout across a note change: AR -0.02 dB, copy -19.8 dB. Not screened.
 - Repair at each defect-map event (`two_pass_defect_repair`, off) and the
   print learned from the repaired source (`two_pass_repair_before_print`,
   off): `modules/event_repair.py` replaces APL's whole-file depop,

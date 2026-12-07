@@ -137,6 +137,10 @@ the Antigravity agent system.
     to restore") is counted in `render_skips.json`, not failed
     (`scripts/confirm_presets_skips.py`); `--rv2-root` runs its rv2 step
     on a joined set;
+  - `scripts/make_realistic_fixtures_v2.py --breathing-v2 N`: the opt-in
+    `breathing_v2` class (audible compander breathing, 6-12 dB) that
+    realistic-v2's `breathing` cannot show; every other fixture keeps its
+    bytes;
   - `scripts/make_realistic_joined_v2.py`
     (`python -m scripts.make_realistic_joined_v2 --drop-one-scene`):
     `artifacts/realistic-v2-joined`, two or three realistic-v2 fixtures end
