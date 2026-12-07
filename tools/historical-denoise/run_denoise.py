@@ -143,7 +143,17 @@ def write_denoised(input_wav, output_wav, denoise):
         restored = _resample(denoise(at_model), MODEL_RATE, rate)[:frames]
         del at_model
         out[: len(restored), channel] = restored
-    sf.write(str(output_wav), out, rate, subtype="FLOAT")
+    sf.write(str(output_wav), out, rate, subtype="FLOAT", format=_sf_format(frames, info.channels))
+
+
+# A RIFF WAV's sizes are 32-bit: past them the output is written as RF64 (as modules/wav_rf64.py chooses).
+RIFF_SIZE_MAX = 0xFFFFFFFF
+HEADER_ROOM = 1 << 20
+
+
+def _sf_format(frames, channels):
+    """ "WAV" while `frames` x `channels` float32 samples fit a RIFF header, else "RF64"."""
+    return "RF64" if int(frames) * int(channels) * 4 > RIFF_SIZE_MAX - HEADER_ROOM else "WAV"
 
 
 # resample_poly's filter reaches `RESAMPLE_HALF_TAPS * max(up, down)` upsampled samples either side of each output.

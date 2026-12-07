@@ -5,7 +5,7 @@ chain's own (DeepFilterNet3 or the separator): `deepfilternet3` (`modules/dfn_de
 `dfn_atten_lim_db`) or `historical_music` (`modules/historical_music_denoise.py`). Empty, the
 default, changes nothing. The switch reaches the modes whose neural stage that is
 (`auto_pure_linear`, `denoise_only`); a model that is not provisioned or fails falls back to
-the chain's own.
+the chain's own, except in a two-pass switch candidate, which then fails and is left out.
 
 `two_pass_model_candidates` lists the switch's models two-pass also renders for each group: each
 becomes an `auto_pure_linear` preset named `model_<name>` (`neural_model_switch` set in its
@@ -100,8 +100,33 @@ def for_material(model, strategy, floor):
     return model if serves(model, strategy, floor) else ""
 
 
+class CandidateUnavailable(RuntimeError):
+    """A two-pass switch candidate's model is missing or failed: the candidate is left out, never the chain's model."""
+
+
+def in_switch_candidate():
+    """Whether this render is a two-pass switch candidate (`modules/two_pass_switch.py` sets `tape_context_dir`)."""
+    from . import config
+
+    return bool(str(config.CONFIG.get("tape_context_dir") or "").strip())
+
+
+def _no_fallback(model):
+    """A fallback that fails the candidate render, so the gate keeps the incumbent instead of a mislabelled render."""
+
+    def fail():
+        raise CandidateUnavailable(f"{model} is not provisioned or failed; the switch candidate is left out.")
+
+    return fail
+
+
 def run_or(model, input_wav, audio_dir, fallback, atten_lim_db):
-    """The switched model's output for `input_wav`, or `fallback()` when the switch is off or the model unavailable."""
+    """The switched model's output for `input_wav`, or `fallback()` when the switch is off or the model unavailable.
+
+    In a two-pass switch candidate (`in_switch_candidate`) a missing or failed model raises `CandidateUnavailable`
+    instead: the render fails and the candidate is absent, so its name never labels the chain's own model."""
+    if model and in_switch_candidate():
+        fallback = _no_fallback(model)
     if model == DFN3:
         from . import dfn_denoise
 

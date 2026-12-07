@@ -5,14 +5,19 @@ process (`modules/two_pass_presets.py`) or reused from an earlier render with th
 through it.
 """
 
+import hashlib
 import shutil
 import sys
+from pathlib import Path
 
 from . import config as cfg
 from . import two_pass_cathar_auto
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
 from .utils import log_msg
+
+# Files up to this size are hashed (the wrappers, configs); larger ones (weights) are marked by size and mtime.
+CODE_HASH_MAX_BYTES = 1 << 20
 
 
 def _tp():
@@ -32,8 +37,41 @@ def _engine_available(engine):
 
 
 def _preset_stamp(name, preset, strategy):
-    """The fingerprint of a preset's render inputs: its name, engine and overrides, the strategy and the configuration."""
-    return fingerprint(name, preset, strategy, config_digest())
+    """The fingerprint of a preset's render inputs: its name, engine and overrides, the strategy and the configuration;
+    for a switched model (`neural_model_switch`) also its wrapper code and weights (`model_code_stamp`), so a render
+    made by older code or weights is not reused. Any other preset's stamp is unchanged."""
+    model = str((preset.get("overrides") or {}).get("neural_model_switch") or "")
+    if not model:
+        return fingerprint(name, preset, strategy, config_digest())
+    return fingerprint(name, preset, strategy, config_digest(), model_code_stamp(model))
+
+
+def _file_marks(path):
+    """A file's sha256 when small (code), else its size and mtime (weights); "missing" when absent."""
+    path = Path(path)
+    if not path.is_file():
+        return [str(path.name), "missing"]
+    stat = path.stat()
+    if stat.st_size <= CODE_HASH_MAX_BYTES:
+        return [str(path.name), hashlib.sha256(path.read_bytes()).hexdigest()]
+    return [str(path.name), stat.st_size, stat.st_mtime_ns]
+
+
+def _model_files(model):
+    """The code and weight files `model`'s render depends on."""
+    from . import dfn_denoise, historical_music_denoise, model_switch
+
+    wrappers = [Path(dfn_denoise.__file__), Path(historical_music_denoise.__file__), historical_music_denoise.RUNNER]
+    if model == model_switch.DFN3:
+        weights = sorted(path for path in Path(dfn_denoise.MODEL_DIR).glob("*") if path.is_file())
+    else:
+        weights = [Path(historical_music_denoise.MODEL_DIR) / name for name in historical_music_denoise.MODEL_FILES]
+    return wrappers + weights
+
+
+def model_code_stamp(model):
+    """The stamp of a switched model's wrapper code and weights: the code hashed, large weights by size and mtime."""
+    return [_file_marks(path) for path in _model_files(model)]
 
 
 def preset_judged_seconds(group, rate):
