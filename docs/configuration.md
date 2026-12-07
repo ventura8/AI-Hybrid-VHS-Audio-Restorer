@@ -1694,10 +1694,19 @@ Each block fits its own hum series and finds its own glitch train.
   noise; the caps cost 0.09 of one fit pass. Spans whose quiet frames carry
   the hum take the path above, unchanged. A held bass note with its
   partials at an end of a hum-free span read as hum and was deleted whole
-  (at 50.3 Hz too): an edge run now stands only when its fundamental lies
-  within 0.2 Hz of 50 or 60 Hz and its line no louder than -34 dBFS
-  (`plausible_edge`), so a loud or detuned note is kept; a quiet note
-  exactly on the mains is still read as hum. Hum on under a quarter of the
+  (at 50.3 Hz too). Round 6's fixed bars (0.2 Hz from the mains, -34
+  dBFS) left loud hum and hum at 50.25 Hz whole and still took a quiet
+  note on 50 Hz, and a note at one end cancelled hum at the other. Each
+  edge run is now judged alone against the tape's hum elsewhere
+  (`tape_evidence`, read on the other hum spans of the defect map where
+  their quiet frames show the series): it stands only within 0.12 Hz of a
+  hum fundamental measured there and within 6 dB of its level
+  (`judged_runs`). With no hum elsewhere no edge run is subtracted. On
+  16 kHz fixtures hum at -40 to -26 dBFS and at 50.25 Hz comes down 26-29
+  dB, and a quiet note on 50 Hz is kept when the tape's hum is at 50.25
+  or 60 Hz or absent. `block_spectrum` reads 32 transforms at a time in
+  float32 (within 1e-6 dB of the whole read), so its memory no longer
+  grows with the span (8.3 GB an hour before). Hum on under a quarter of the
   span showed no line at the 75th percentile: the plan then reads the
   largest 3 s median of the spectrum (`block_spectrum`), and end runs of
   3.5-6 s come down 24-28 dB at 16 kHz.

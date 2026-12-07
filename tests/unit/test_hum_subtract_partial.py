@@ -31,6 +31,12 @@ def _noise():
     return 0.001 * np.random.default_rng(1).standard_normal(int(SECONDS * RATE))
 
 
+def _evidence():
+    """The tape's hum where it is unambiguous: the same series over a whole other span (review round 7)."""
+    other = _hum() + 0.001 * np.random.default_rng(7).standard_normal(int(SECONDS * RATE))
+    return [hum_subtract.tape_evidence(other, RATE, 50.0)]
+
+
 def _rms(signal):
     return float(np.sqrt(np.mean(signal**2)))
 
@@ -40,7 +46,7 @@ def test_hum_on_part_of_the_span_comes_down_and_the_rest_is_left_alone(onset, of
     clock = _time()
     present = (clock >= onset) & (clock < offset)
     hum = _hum() * present
-    estimate = hum_subtract.estimate_hum(hum + _noise(), RATE, nominal=50.0)
+    estimate = hum_subtract.estimate_hum(hum + _noise(), RATE, nominal=50.0, evidence=_evidence())
     assert estimate is not None
     away = np.minimum(np.abs(clock - onset), np.abs(clock - offset)) > EDGE_S
     drop = 20 * np.log10(_rms(hum[present & away]) / _rms((hum - estimate)[present & away]))
@@ -98,7 +104,7 @@ def _note(clock, hz, gate, levels=(0.03, 0.015, 0.01)):
 def test_a_held_bass_note_at_an_end_of_a_hum_free_span_is_kept(hz, seconds):
     clock = _time()
     note = _note(clock, hz, clock >= SECONDS - seconds)
-    estimate = hum_subtract.estimate_hum(note + _noise(), RATE, nominal=50.0)
+    estimate = hum_subtract.estimate_hum(note + _noise(), RATE, nominal=50.0, evidence=_evidence())
     kept = 1.0 if estimate is None else 1.0 - _rms(estimate) / _rms(note)
     assert kept >= 0.9, kept
 
@@ -106,8 +112,7 @@ def test_a_held_bass_note_at_an_end_of_a_hum_free_span_is_kept(hz, seconds):
 def test_a_quiet_detuned_note_at_an_end_is_kept_on_its_frequency_alone():
     clock = _time()
     note = _note(clock, 50.3, clock < 12.0, (0.008, 0.005, 0.004))
-    assert not hum_subtract.plausible_edge(np.array([[0.008, 0.005]]), 50.3)
-    assert hum_subtract.estimate_hum(note + _noise(), RATE, nominal=50.0) is None
+    assert hum_subtract.estimate_hum(note + _noise(), RATE, nominal=50.0, evidence=_evidence()) is None
 
 
 @pytest.mark.parametrize("seconds, at_end", [(3.5, True), (4.5, False), (6.0, True)])
@@ -115,7 +120,8 @@ def test_hum_on_a_short_run_at_an_end_of_the_span_is_found(seconds, at_end):
     clock = _time()
     present = clock >= SECONDS - seconds if at_end else clock < seconds
     hum = _hum() * 0.3 * present
-    estimate = hum_subtract.estimate_hum(hum + _noise(), RATE, nominal=50.0)
+    reference = [(hz, 0.3 * level) for hz, level in _evidence()]
+    estimate = hum_subtract.estimate_hum(hum + _noise(), RATE, nominal=50.0, evidence=reference)
     assert estimate is not None
     drop = 20 * np.log10(_rms(hum[present]) / _rms((hum - estimate)[present]))
     assert drop >= 20.0, drop
