@@ -838,8 +838,15 @@ up from its own folder, a preset child's too.
   `scripts/learn_control_table.py` proposes one from the stored two-pass
   verdicts (`result.json` under `--work-root`, else the environment variable
   `AI_RESTORE_WORK_ROOT`, else `D:/ai_restore_work`), a dry run that writes
-  nothing; on the v1.5.1 preset runs it read 219 groups and 2 preset wins, too
-  few to move a cell. `scripts/tune_control_curves.py` searches the table
+  nothing. Per knob it takes the strongest offset that a table-only preset
+  scored better with on at least `--min-wins` of the cell's groups while no
+  candidate reaching that offset moved `hiss_prog_kept_soft_db`,
+  `hiss_pump_db`, `balance_top_db` or `hiss_pause_excess_db` past its
+  `max_move` (or tripped one the incumbent did not). On the 96 stored results
+  (242 groups, 2026-12-07) every cell was refused, mostly by the soft
+  programme guard, and no pure level had more than one clean better group:
+  the proposal is the all-zero table. `scripts/tune_control_curves.py`
+  searches the table
   instead, one cell and one bounded step at a time with the ear on the Tata
   tapes, each accepted step held on a disjoint IA slice, until a full pass
   over the cells accepts nothing (the output-quality-harness skill, "Tuning
