@@ -452,6 +452,14 @@ and some column steps a unit across it. The refinement, the snap, the
 local-step rule at the final row, the programme minimum and the ramp merge
 then apply unchanged. It is not judged by the AI ear yet.
 
+The detector keeps the posterior's 128 likeliest runs and reads each run's
+posterior variance from a table by run length, so a row costs a few numpy
+calls. On synthetic 12-column tracks at 100 ms rows (2026-12-07) it took
+6.4 s on 1 h (36k rows) and 21.7 s on 3 h (108k rows) as first written, and
+takes 1.4 s and 4.6 s since; `pelt` takes 0.03 s and 0.10 s. The run starts
+and cuts match the first version's on seeded tapes
+(`tests/unit/test_v152_bocpd_speed.py`).
+
 **Pass 2** renders each group of scenes as one file. A group shares a noise
 cluster, a route and a damage profile. The file is the group's scenes, each
 padded with `two_pass_pad_s` (10 s) of real audio on either side, so the
