@@ -765,12 +765,11 @@ whine the deck recorded onto the tape, before any scan or render reads it:
   behind is kept. Lock is lost where the tone stands under 6 dB over the
   band's noise in 50 ms blocks.
 - **Warp.** Where lock is lost the speed ramps over 1 s each side
-  (`HOLD_RAMP_S`) to the local 1 s median; the
-  speed is smoothed at 40 Hz, normalised to the scene's mean and integrated
-  into a time map, applied with a 64-tap Kaiser-windowed sinc (512 phases,
-  coefficients interpolated). Each scene keeps its sample count, so the A/V
-  sync holds; the scans, the renders and the sync reference all read the
-  corrected source.
+  (`HOLD_RAMP_S`) to the local 1 s median; the speed is smoothed at 40 Hz,
+  normalised to the scene's mean and integrated into a time map, applied with a
+  64-tap Kaiser-windowed sinc (512 phases, coefficients interpolated). Each
+  scene keeps its sample count, so the A/V sync holds; the scans, the renders
+  and the sync reference all read the corrected source.
 - **Pass 1's positions.** The defect map and the analysis rows count the raw
   tape's samples, and the warp moves a scene's samples by up to tens of ms.
   Each corrected scene's time map is saved as its knots in
@@ -950,11 +949,11 @@ pass and is not comparable with a later one.
   centred on the step (an even one landed it half a frame early), and the
   ramped values hold only within 0.4 s of a join, handed back to the unramped
   curve on a raised cosine: steps inside one piece are not smoothed twice, and
-  a plateau shorter than 0.4 s still reaches its value. A contiguous
-  render keeps its row-grid curve byte for
-  byte (`tests/unit/test_control_curves_glide.py`). Its cells hold offsets
-  from the engine's shipped values; the shipped table holds 0 everywhere, so
-  the output keeps its samples until a learned table lands.
+  a plateau shorter than 0.4 s still reaches its value. A contiguous render
+  keeps its row-grid curve byte for byte
+  (`tests/unit/test_control_curves_glide.py`). Its cells hold offsets from the
+  engine's shipped values; the shipped table holds 0 everywhere, so the output
+  keeps its samples until a learned table lands.
   `scripts/learn_control_table.py` proposes one from the stored two-pass
   verdicts (`result.json` under `--work-root`, else the environment variable
   `AI_RESTORE_WORK_ROOT`, else `D:/ai_restore_work`), a dry run that writes
@@ -1370,26 +1369,24 @@ Each block fits its own hum series and finds its own glitch train.
   interpolation takes the glitches 20 dB down under music and under a voice
   at a 0.2 glitch level, but costs programme under loud speech: a glitch
   21 dB under the voice came down 16 dB by interpolation alone, 26 dB with
-  the template.
-  Two guards (2026-12-07, `tests/unit/test_headswitch_buzz.py`): one 0.3
-  click on clean tones had read as 189 glitches; 200 random clicks as a
-  49.9 Hz train, 995 samples changed. The first guard, a located glitch in
-  60 % of the fields, also refused real buzz: at 48 kHz under speech-like
-  programme at -20 dBFS RMS, a glitch peaking at -25 or -30 dBFS (fold
-  score 11-34) read no train on PAL and NTSC, because no single field of
-  it stands out of the programme. Since the second fix (same day) a train
-  is decided by the comb and the fold alone. The fold must peak 6 robust
-  deviations over its median, and the full fold's peak 2.5 over the median
-  of each third of the 2 s window: a click or a scatter of them peaks one
-  third, not all. The fold's deviation is floored at 0.5 envelope units
-  over the root of the fields a bin averages, no longer at a fixed 0.05,
-  which bound real buzz and more so on NTSC and long folds. Each field is
-  predicted one period on and pulled onto its peak (all the way at 8
-  envelope units, a tenth of the way otherwise), so a miss does not
-  cascade under wow. A field is interpolated where the train is present
-  (its 50 neighbours' peaks a median 1.08 times the envelope half a field
-  away) and its own peak reaches 4, or half its neighbours' level when
-  that is lower; a strong train's missing glitch keeps none.
+  the template. Two guards (2026-12-07, `tests/unit/test_headswitch_buzz.py`):
+  one 0.3 click on clean tones had read as 189 glitches; 200 random clicks as a
+  49.9 Hz train, 995 samples changed. The first guard, a located glitch in 60 %
+  of the fields, also refused real buzz: at 48 kHz under speech-like programme
+  at -20 dBFS RMS, a glitch peaking at -25 or -30 dBFS (fold score 11-34) read
+  no train on PAL and NTSC, because no single field of it stands out of the
+  programme. Since the second fix (same day) a train is decided by the comb and
+  the fold alone. The fold must peak 6 robust deviations over its median, and
+  the full fold's peak 2.5 over the median of each third of the 2 s window: a
+  click or a scatter of them peaks one third, not all. The fold's deviation is
+  floored at 0.5 envelope units over the root of the fields a bin averages, no
+  longer at a fixed 0.05, which bound real buzz and more so on NTSC and long
+  folds. Each field is predicted one period on and pulled onto its peak (all the
+  way at 8 envelope units, a tenth of the way otherwise), so a miss does not
+  cascade under wow. A field is interpolated where the train is present (its 50
+  neighbours' peaks a median 1.08 times the envelope half a field away) and its
+  own peak reaches 4, or half its neighbours' level when that is lower; a strong
+  train's missing glitch keeps none.
   Recall on the reviewer's probe (3 seeds; 20 s and 4 s spans, with and
   without pauses): 0.94-1.00 at -20 and -25 dBFS, 0.90-0.97 at -30, where
   the first fix read 0.00 at -25 and -30 and the code before it 0.83-1.00
@@ -1427,22 +1424,21 @@ Each block fits its own hum series and finds its own glitch train.
   carried on by whole periods, and the glitch is found again within 42 us
   (2 samples at 48 kHz) of it. That case now reads recall 1.00 and 0 false
   repairs; every other probe, round 2's recall and the false-train cases
-  read as in round 3.
-  Round 5 (2026-12-07, `tests/unit/test_headswitch_buzz_round5.py`): the
-  median cancelled linear drift only, so 0.3 % flutter at 4 Hz moved 1,739
-  of 3,000 exact glitches off, and an edge or a gap's field, its neighbours
-  on one side, was biased (7 of 3,000 off at 0.3 % wow). The phase is now a
-  quadratic in the field index through the three neighbours most others
-  lie within 2 samples of, refitted on those: over 3 fields either side
-  where it holds the field, its two neighbours and 80 % of the window,
-  else over 6. Exact glitches under 0.1-0.3 % flutter at 1-8 Hz (44.1 and
-  48 kHz, PAL and NTSC), at the edges and after a gap all stay. Through
-  detection on 144 flutter cases it is never worse than no tracking (round
-  4: worse on 16; glitch 0.15 at 0.3 % and 2 Hz: 506 found with it, 670
-  without, now 930). Round 4's case still reads recall 1.00 and 0 false
-  repairs, and every round 3 probe is unchanged. `WOW_TRACK_RADIUS_S = 0`
-  now turns it off (a floor of 1 sample had kept it on). It costs about
-  0.5 s per 3,000 fields, on the wow fallback only.
+  read as in round 3. Round 5 (2026-12-07,
+  `tests/unit/test_headswitch_buzz_round5.py`): the median cancelled linear
+  drift only, so 0.3 % flutter at 4 Hz moved 1,739 of 3,000 exact glitches off,
+  and an edge or a gap's field, its neighbours on one side, was biased (7 of
+  3,000 off at 0.3 % wow). The phase is now a quadratic in the field index
+  through the three neighbours most others lie within 2 samples of, refitted on
+  those: over 3 fields either side where it holds the field, its two neighbours
+  and 80 % of the window, else over 6. Exact glitches under 0.1-0.3 % flutter at
+  1-8 Hz (44.1 and 48 kHz, PAL and NTSC), at the edges and after a gap all stay.
+  Through detection on 144 flutter cases it is never worse than no tracking
+  (round 4: worse on 16; glitch 0.15 at 0.3 % and 2 Hz: 506 found with it, 670
+  without, now 930). Round 4's case still reads recall 1.00 and 0 false repairs,
+  and every round 3 probe is unchanged. `WOW_TRACK_RADIUS_S = 0` now turns it
+  off (a floor of 1 sample had kept it on). It costs about 0.5 s per 3,000
+  fields, on the wow fallback only.
   Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.
@@ -1563,11 +1559,10 @@ Each block fits its own hum series and finds its own glitch train.
   plain single pass carries no defect map, so it subtracts no hum. A tape
   whose repair events are all skipped (inaudible clicks) keeps only the
   hum in that map, so the hum key never switches the whole-file repair
-  off. With the key off the
-  incumbent's map, strategy and cache key keep their bytes
-  (`tests/unit/test_v152_hum_whole.py`). A one-scene tape without wow
-  correction still runs the plain single pass, which carries no map, so
-  the key is not one of the confirm driver's `SINGLE_PASS_KEYS`.
+  off. With the key off the incumbent's map, strategy and cache key keep their
+  bytes (`tests/unit/test_v152_hum_whole.py`). A one-scene tape without wow
+  correction still runs the plain single pass, which carries no map, so the key
+  is not one of the confirm driver's `SINGLE_PASS_KEYS`.
 
 Not done yet:
 
@@ -4209,9 +4204,8 @@ correction (2026-12-07) cepstral smoothing no longer thins the soft
 programme: the soft reading went -0.79 shipped, -0.57 cepstral and -0.49
 with the prior; on the hiss tone bursts of the review's probe the prior moved
 the programme frames from 1 kHz up by 0.04 dB (0.45 before), the pauses by
-0.00. The key stays, off. It enters the settings
-and the output's name only with cepstral smoothing on, so every other output
-keeps its bytes. Not screened yet.
+0.00. The key stays, off. It enters the settings and the output's name only with
+cepstral smoothing on, so every other output keeps its bytes. Not screened yet.
 
 `suppress_omlsa_soft_presence` (2026-12-07, off; `SoftPresence` in
 `modules/suppressor_gain.py`) answers why OM-LSA thinned the soft programme
@@ -4231,8 +4225,8 @@ raised to p + w * (1 - p), so they take the LSA gain. Each block of the
 suppressor reads its weights with 6 frames of the reference either side
 (the hold's half and the mask's two 3-frame filters), so they are the
 whole file's however the blocks are cut; before, the hold reset at each
-256-frame block edge. On the synthetic voice
-in tape hiss ear v4's soft reading went -0.79 dB shipped, -1.00 OM-LSA and
+256-frame block edge. On the synthetic voice in tape hiss ear v4's soft reading
+went -0.79 dB shipped, -1.00 OM-LSA and
 -0.81 with the presence (-0.88 with the 3 x 3 mask alone, -0.84 held 3
 frames, -0.82 held 5; raised on every bin from 1 kHz it is -0.79, but
 OM-LSA's gain is then gone). The hiss left in the pauses of voiced bursts in
@@ -4253,13 +4247,12 @@ peaks, each bin against its own median) read 11.7 dB^2 with the shipped
 estimator, 4.6 with cepstral smoothing, 6.0 with OM-LSA, 9.8 with the masking
 floor and 5.4 with all three (after the fixes of 2026-12-07: 5.3, 6.1 and
 5.6, the pauses -66.1, -67.3 and -58.2 dB); the speech level held within
-0.01 dB. The
-masking floor left the pauses 7.4 dB down where the shipped estimator took
-14.7: on that fixture the rest of the hiss sat under the threshold in quiet
-at the critical level. The papers' constants are confirmed by the fact-check
-of 2026-12-02; no key is on until the AI ear confirms it on the Tata tapes,
-the IA corpus and realistic-v2, and no MOS predictor both tunes and judges
-them (Ochiai et al. 2026, confirmed: optimising against MOS predictors
+0.01 dB. The masking floor left the pauses 7.4 dB down where the shipped
+estimator took 14.7: on that fixture the rest of the hiss sat under the
+threshold in quiet at the critical level. The papers' constants are confirmed by
+the fact-check of 2026-12-02; no key is on until the AI ear confirms it on the
+Tata tapes, the IA corpus and realistic-v2, and no MOS predictor both tunes and
+judges them (Ochiai et al. 2026, confirmed: optimising against MOS predictors
 raised those predictors, not a held-out one).
 
 ## auto_pure_linear Burst Ceiling
@@ -5318,9 +5311,8 @@ window is a valid input; upstream's bare 5 s segments left a sample by a
 segment's edge 23 ms of context on that side. A full window costs about 4x
 the model time (a 5 s stereo test file: 19 s before, 35 s after with the
 fixed 21 s window, TensorFlow's load included; not re-timed since).
-Native
-Windows TensorFlow has no GPU, so it runs on the CPU; its oneDNN kernels are
-off (`TF_ENABLE_ONEDNN_OPTS=0`) after they failed one stereo render of two.
+Native Windows TensorFlow has no GPU, so it runs on the CPU; its oneDNN kernels
+are off (`TF_ENABLE_ONEDNN_OPTS=0`) after they failed one stereo render of two.
 No package in the tool venv pulls plain `onnxruntime`.
 The runner reads one channel at a time from the file (the samples match the
 whole-file read; the overlap-add sum stays float64, which float32 would
