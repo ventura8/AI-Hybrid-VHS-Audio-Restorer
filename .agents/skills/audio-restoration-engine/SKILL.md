@@ -883,6 +883,17 @@ audio alignment, or FFmpeg multiplexing.
   `highpass=f=2` (`adeclip_first` in the precondition config), where it
   repairs: probe peaks 0.870 / 1.328 first, 0.706 / 1.013 after the
   blocker, for clips at 0.7 / 1.0 (`flags_CLIPV.txt`).
+  ffmpeg `adeclip` repairs flat plateaus only, never overshoot above 1.0,
+  and rewrites about 1,800 samples at each file edge even on clean input.
+  `count` also misses flat clipping under 0.985.
+- **Declip reads the raw source (2026-12-07)**: cathar's A-SPADE `-t` is
+  absolute and applies to |x|, so both polarities count; a `-t` above 1
+  changes nothing. Any high-pass (the 80 Hz dewind, the 2 Hz DC blocker)
+  tilts a plateau past the 1e-6 flatness tolerance, so the detected
+  threshold falls back. Removing DC first loses clipping at the converter's
+  rail, which is absolute. A whole file as float64 for `sosfiltfilt` needs
+  about 4.3x the input (3 h stereo at 48 kHz: about 44 GB): stream it in
+  blocks.
 - **Hum vote and dehum skip (backlog B2, 2026-10-12)**: measured with
   cathar 0.8.0 on CPU from a worktree (`D:/ai_restore_work/scratch_hum`,
   local: `tools/render_cathar.py`, `render_fixtures.py` with the vote

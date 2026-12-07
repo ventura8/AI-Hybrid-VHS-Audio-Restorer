@@ -123,6 +123,10 @@ poetry run python tests/tooling/quality_gate.py
     pytest with `PYTHONPATH=.` from the worktree's `/mnt/...` path. Keep the
     venv in the home directory: WSL wipes `/tmp` when the distribution
     stops.
+- **Agents' worktrees have no `.venv` (2026-12-07)**: run the main
+  checkout's interpreter with `PYTHONPATH` set to the worktree. PowerShell
+  once resolved relative paths against the main checkout and left stray
+  files there: always pass absolute paths.
 - **Tests that pass here and fail on CI (PR #28, 2026-12-06)**: the
   CI runner has no `ml` group, no ffmpeg binary, no E: drive and about
   16 GB of RAM. A test must not read the host: pin `batch_jobs.total_ram_gb`
