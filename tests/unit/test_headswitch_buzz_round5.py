@@ -75,7 +75,9 @@ def test_wow_track_radius_zero_reaches_retrack(monkeypatch):
     """`WOW_TRACK_RADIUS_S = 0` reaches `retrack` as a zero radius."""
     radii = []
     monkeypatch.setattr(headswitch_buzz, "WOW_TRACK_RADIUS_S", 0.0)
-    monkeypatch.setattr(headswitch_buzz, "retrack", lambda envelope, instants, period, radius: radii.append(radius) or instants)
+    monkeypatch.setattr(
+        headswitch_buzz, "retrack", lambda envelope, instants, period, radius, signed=None: radii.append(radius) or instants
+    )
     signal = 0.05 * np.random.default_rng(1).standard_normal(20 * 48000)
     time = 0.0
     while time < 20.0:
