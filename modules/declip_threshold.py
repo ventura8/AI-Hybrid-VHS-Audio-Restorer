@@ -281,8 +281,14 @@ def _raw_flat_runs(values):
     """`(start, end)` runs of `CLIP_MIN_RUN` or more samples of `values` (one polarity, sign-folded) at or over
     `MIN_PEAK` whose neighbours differ by at most `FLAT_TOL` of their own level."""
     near = values >= MIN_PEAK
-    flat = (np.abs(np.diff(values)) <= FLAT_TOL * values[1:]) & near[:-1] & near[1:]
-    edges = np.flatnonzero(np.diff(np.concatenate(([0], flat.astype(np.int8), [0]))))
+    step = np.diff(values)
+    np.abs(step, out=step)
+    flat = step <= FLAT_TOL * values[1:]
+    del step
+    flat &= near[:-1]
+    flat &= near[1:]
+    edge = np.zeros(1, dtype=np.int8)
+    edges = np.flatnonzero(np.diff(np.concatenate((edge, flat.view(np.int8), edge))))
     return [(int(lo), int(hi) + 1) for lo, hi in zip(edges[::2], edges[1::2]) if hi + 1 - lo >= CLIP_MIN_RUN]
 
 
@@ -316,13 +322,36 @@ def _outside(values, lo, hi):
 
 
 def _leaves_on_slope(values, lo, hi, level):
-    """True when the waveform leaves the run on its own slope: every neighbour stays on the rail's polarity (a square
-    wave jumps to the other rail) and one of them is not held in turn (a quantised crest steps onto another flat
-    level on both sides)."""
+    """True when the waveform leaves the run on its own slope on one side at least: the neighbour is not held in turn,
+    or it is the other rail's run and that run is left on a slope at its far end. A quantised crest steps onto another
+    flat level of its own polarity on both sides, and a square wave jumps from rail to rail; a heavily overdriven sine
+    may jump rail to rail in one sample too (9 kHz overdriven 4x at 48 kHz holds runs of 2-3 samples), but its runs
+    on one rail or the other meet a sample between the rails."""
     outside = _outside(values, lo, hi)
-    if any(values[index] <= 0.0 for index, _further in outside):
-        return False
-    return not outside or any(not _held(values, index, further, level) for index, further in outside)
+    return not outside or any(_sloped(values, index, further, level) for index, further in outside)
+
+
+# How far a rail jump is followed across the other rail's run before it is read as a square wave's.
+JUMP_SPAN = 64
+
+
+def _sloped(values, index, further, level):
+    """True when the neighbour at `index` is on the slope, or is the other rail's run left on a slope beyond it."""
+    if not _held(values, index, further, level):
+        return True
+    return values[index] <= 0.0 and _jump_sloped(values, index, further - index, level)
+
+
+def _jump_sloped(values, index, step, level):
+    """True when the held run of the other rail from `index` (direction `step`) ends within `JUMP_SPAN` samples in a
+    sample on the slope."""
+    for _ in range(JUMP_SPAN):
+        index += step
+        if not 0 <= index < len(values):
+            return False
+        if abs(values[index] - values[index - step]) > FLAT_TOL * level:
+            return not _held(values, index, index + step, level)
+    return False
 
 
 def _held(values, index, further, level):
@@ -353,14 +382,38 @@ def polarity_levels(values):
     return _plateaus(values, _down_runs(values))
 
 
+def polarity_summary(values):
+    """`(peak, run_levels, candidate_levels)` of one sign-folded polarity `values`: its peak, the levels of its flat
+    runs stepping down on both sides, and of those that leave on the waveform's slope (the peak share is applied when
+    summaries are combined, `summaries_clipped`)."""
+    runs = _down_runs(values)
+    peak = float(np.max(values)) if len(values) else 0.0
+    candidates = [level for lo, hi, level in runs if _leaves_on_slope(values, lo, hi, level)]
+    return peak, [level for _lo, _hi, level in runs], candidates
+
+
+def summaries_clipped(summaries):
+    """`polarity_clipped` over the blocks whose `polarity_summary` are `summaries`."""
+    summaries = list(summaries)
+    levels = [level for _peak, runs, _cands in summaries for level in runs]
+    return bool(levels) and _top_held(summaries, max(levels))
+
+
+def _candidates(summaries):
+    return [level for _peak, _runs, cands in summaries for level in cands]
+
+
+def _top_held(summaries, top):
+    """True when `MIN_RUNS` candidates near the summaries' peak sit within `CLIP_FLAT` of the top flat run `top`."""
+    floor = PEAK_SHARE * max(summary[0] for summary in summaries)
+    plateaus = [level for level in _candidates(summaries) if level >= floor]
+    return sum(level >= (1.0 - CLIP_FLAT) * top for level in plateaus) >= MIN_RUNS
+
+
 def polarity_clipped(values):
     """True when `MIN_RUNS` or more plateaus of one sign-folded polarity sit within `CLIP_FLAT` of its highest flat
     run (any flat run stepping down on both sides, plateau or not, so a lone run over the rail still vetoes it)."""
-    runs = _down_runs(values)
-    if not runs:
-        return False
-    top = max(level for _lo, _hi, level in runs)
-    return sum(level >= (1.0 - CLIP_FLAT) * top for level in _plateaus(values, runs)) >= MIN_RUNS
+    return summaries_clipped([polarity_summary(values)])
 
 
 def top_cluster_held(levels):

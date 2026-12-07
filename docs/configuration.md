@@ -3292,6 +3292,41 @@ lossy coded source (AAC, MP3, AC-3), whose decoder rings like a
 resampler. So a 44.1 kHz clip at 0.7 coded to AAC 192k is still missed
 (the count needs 0.985); one at full scale fires.
 
+Fixed on 2026-12-07 (`v152/clip-verdict-fix-3`):
+
+- The stream: the extraction passes no `-map`, so ffmpeg decodes its own
+  pick (the default disposition, then the most channels, then the first).
+  The verdict used to read `a:0`, so an AVI or an MKV whose default was
+  `a:1` was judged on another stream. It now resolves ffmpeg's pick at
+  extraction (`audio_gaps.default_audio_stream`) and maps it explicitly.
+  The extraction keeps its command; adding `-map` there would not change
+  its samples (checked on AVI and MKV), but it stays as v1.5.1 ran it.
+- The mapping is a sidecar beside the extracted WAV
+  (`<wav>.clip_source.json`: the source's path, the stream's index, its
+  size and mtime), so a resumed work dir and a batch child read the source
+  as the fresh run did; a changed source drops it (`count`). Inside
+  two-pass, the wow-corrected tape and the group and segment WAVs take the
+  tape's verdict (`clip_native.tape`), read once per source.
+- A heavily overdriven sine can jump rail to rail in one sample (9 kHz
+  driven 4x at 48 kHz holds 2-3 sample runs), which the slope rule read as
+  a square wave. A rail jump now counts as a slope when the other rail's
+  run ends in a sample between the rails within 64 samples. Overdrives of
+  4x at 3-9 kHz, 8x at 2 kHz, 16x at 1 kHz and 30x at 500 Hz fire; a 0.3
+  square tone and a 12-bit 40 Hz crest still do not. Still missed: runs
+  under 3 samples (1.2x at 5-9 kHz, 2x at 9 kHz) and drives at which no
+  sample lies off the rails (16x and 30x at 2, 3 and 9 kHz), which are
+  sampled square waves.
+- Memory: each block is decoded one channel at a time (a pure `pan`
+  copy) as float32 and summarised per polarity; the summaries combine
+  across blocks and channels, so 8 channels at 96 kHz peak at about
+  85 MB, one channel of one block, whatever the channel count.
+
+The threshold search of `cathar_declip_threshold_mode: detected`
+(`_Polarity`) keeps its own rules: it still finds plateaus on the 0.3
+square and the 12-bit crest, and a run under 3 samples split by a block
+end is not carried. Changing it would move the detected `-t`, so it stays
+as it is until its own confirmation.
+
 ## auto_pure_linear Hiss After the Neural Stage
 
 Three `auto_pure_linear` settings added on 2026-10-12 for the hiss the

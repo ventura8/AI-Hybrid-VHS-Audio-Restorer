@@ -56,6 +56,7 @@ from . import (
     vhs_segments,
     wow_correct,
 )
+from .clip_native import tape as clip_tape
 from .gate_text import pick_replay_text, verdict_text
 from .log_context import log_prefix
 
@@ -616,7 +617,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     False before anything is read or written, so its output keeps its bytes.
     """
     _SCAN_MEMO.clear()
-    with two_pass_cathar_auto.running(mode):
+    with two_pass_cathar_auto.running(mode), clip_tape(original_wav):
         segmentation = _segmentation(original_wav, work_dir)
         if len(segmentation.scenes) < 2:
             log_msg("  [Two-pass] Pass 1: one scene: the single pass runs on the whole tape.")

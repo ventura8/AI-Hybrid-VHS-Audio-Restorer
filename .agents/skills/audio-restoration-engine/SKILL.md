@@ -897,6 +897,18 @@ audio alignment, or FFmpeg multiplexing.
   counts only where the waveform leaves it on its slope (both neighbours on
   the rail's polarity, one not held) at half its polarity's peak or more, so
   a 0.3 square tone and a 12-bit 40 Hz crest no longer fire.
+  Fix 3 (`v152/clip-verdict-fix-3`): the verdict maps ffmpeg's own
+  stream pick (an AVI or an MKV defaulting to `a:1` was read on `a:0`);
+  the mapping lives in `<wav>.clip_source.json` (path, stream, size,
+  mtime), so resumed runs and batch children agree, and two-pass's derived
+  WAVs take the tape's verdict (`clip_native.tape`); a rail jump counts as
+  a slope when the other rail's run ends between the rails, so overdriven
+  sines fire again. Limits: runs under 3 samples, and drives with no
+  sample off the rails (sampled squares), read clean. The decode is one
+  channel at a time in float32 (about 85 MB at 96 kHz). The `detected`
+  threshold search (`_Polarity`) keeps its older rules on purpose: it
+  still finds plateaus on square tones and drops a sub-3-sample run split
+  by a block end; changing it would move `-t`.
 - **Declip reads the raw source (2026-12-07)**: cathar's A-SPADE `-t` is
   absolute and applies to |x|, so both polarities count; a `-t` above 1
   changes nothing. Any high-pass (the 80 Hz dewind, the 2 Hz DC blocker)
