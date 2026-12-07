@@ -67,6 +67,8 @@ HISS_DEAD_DB = 1.0
 MAX_RAISE_DB = 12.0
 SPP_READ_S = 20.0
 SPP_SETTLE_S = 0.5
+# The raised-cosine ramp the scale and the per-bin raise take across each step, centred on it.
+RAMP_S = 0.4
 
 
 def max_raise_db():
@@ -106,17 +108,38 @@ def target_for(restored_wav, audio_dir, settings):
     return stage_output(Path(audio_dir) / STAGE, f"referenced_{fingerprint}", restored_wav)
 
 
+def scene_weights(scenes, count):
+    """`scenes` as per-frame weights over the `count` scenes: one-hot from a scene index per frame, as given when
+    already weights (frames, scenes)."""
+    scenes = np.asarray(scenes)
+    if scenes.ndim == 2:
+        return scenes.astype(np.float64)
+    return np.eye(count)[scenes]
+
+
 class FramePlan:
-    """Per suppressor frame: the print's level `scale`, the scene whose per-bin raise (`raises`) applies, and the
-    settings' curves (`{knob: per frame or None}`). `cap` (`two_pass_linear_hiss_cap`), when given, is `(frames,
-    bins)`: on the linear-only frames the factor of the bins marked is held at or under one."""
+    """Per suppressor frame: the print's level `scale`, the scenes' weights over their per-bin raises (`raises`; a
+    scene index per frame, or weights ramped across each change point), and the settings' curves (`{knob: per frame
+    or None}`). `cap` (`two_pass_linear_hiss_cap`), when given, is `(frames, bins)`: on the linear-only frames the
+    factor of the bins marked is held at or under one."""
 
     def __init__(self, scale, scenes, raises, curves, cap=None):
-        self.scale, self.scenes, self.raises, self.curves, self.cap = scale, scenes, raises, curves, cap
+        self.raises = np.asarray(raises, dtype=np.float64)
+        self.scale, self.scenes, self.curves, self.cap = scale, scene_weights(scenes, len(self.raises)), curves, cap
+
+    def ceiling(self):
+        """The most the combined factor may raise the print: `max_raise_db()` as a power ratio."""
+        return 10.0 ** (max_raise_db() / 10.0)
+
+    def peak_db(self):
+        """The highest combined raise over the frames, in dB, as capped (bounded above by the scenes' highest bin)."""
+        peak = np.max(self.scale * (self.scenes @ np.max(self.raises, axis=1)))
+        return float(10.0 * np.log10(np.clip(peak, 1.0, self.ceiling())))
 
     def noise_factor(self, frame):
-        """The print's factor per bin at `frame`: never under one, except where the linear cap holds it to one."""
-        factor = self.scale[frame] * self.raises[self.scenes[frame]]
+        """The print's factor per bin at `frame`: the level scale times the per-bin raise, within 1 and the ceiling
+        together, except where the linear cap holds it to one."""
+        factor = np.clip(self.scale[frame] * (self.scenes[frame] @ self.raises), 1.0, self.ceiling())
         if self.cap is None or not self.cap[0][frame]:
             return factor
         return np.where(self.cap[1], np.minimum(factor, 1.0), factor)
@@ -224,6 +247,15 @@ def scene_raises(reference_wav, timeline, noise, frames):
     return np.searchsorted(cuts, times, side="right"), np.asarray(raises)
 
 
+def ramp(values, times):
+    """`values` (per frame, along the first axis) with each step turned into a raised-cosine ramp RAMP_S long centred
+    on it: a normalised Hann kernel, the ends held."""
+    step = float(times[1] - times[0]) if len(times) > 1 else RAMP_S
+    width = max(1, int(round(RAMP_S / step)))
+    kernel = np.hanning(width + 2)[1:-1]
+    return scipy.ndimage.convolve1d(np.asarray(values, dtype=np.float64), kernel / kernel.sum(), axis=0, mode="nearest")
+
+
 def _tracked(reference_wav, timeline, noise, frames):
     """`(scale, scenes, raises)` of the tracked print, or the plain print's (ones) with `two_pass_tracked_print` off.
     `frames` is `(times, rows)`."""
@@ -232,7 +264,8 @@ def _tracked(reference_wav, timeline, noise, frames):
         return np.ones(len(times)), np.zeros(len(times), dtype=np.int64), np.ones((1, len(noise)))
     scale = hiss_scale(timeline, rows)
     scenes, raises = scene_raises(reference_wav, timeline, noise, (times, scale))
-    return scale, scenes, raises
+    # The same ramp on both, so the level and the per-bin raise change together across each step.
+    return ramp(scale, times), ramp(scene_weights(scenes, len(raises)), times), raises
 
 
 def _trackable(timeline, times):
@@ -274,7 +307,7 @@ def _builder(reference_wav, timeline):
 
     def build(noise, estimator, release, suppressor_class=spectral_suppress.ReferenceSuppressor):
         plan = frame_plan(reference_wav, noise, {"noise_bias": estimator[0], "gain_floor_db": estimator[1]}, timeline)
-        raised = float(10.0 * np.log10(np.max(plan.scale) * np.max(plan.raises)))
+        raised = plan.peak_db()
         log_msg(
             f"    [Reference Suppress] The print follows the tape: {len(plan.raises) - 1} change point(s), raised up to {raised:.1f} dB."
         )
