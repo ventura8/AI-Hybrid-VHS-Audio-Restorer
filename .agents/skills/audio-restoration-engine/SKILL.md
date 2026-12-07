@@ -1763,6 +1763,11 @@ Known gaps:
   address, fastmath off, no FMA; 3.6x per Burg, serial stereo 2.2x;
   `AI_RESTORE_BURG_NUMPY` or no numba keeps NumPy). A WAV's bytes differ
   run to run only in libsndfile's PEAK timestamp, so compare samples.
+  The patch never byte-copies an ffmpeg WAV: libsndfile refuses read/write
+  mode on a header holding string data (ffmpeg's LIST/INFO), which failed
+  009_vhs_bingo's buzz screen on 2026-12-04 (fixed in 3378aed4 and
+  ab48b3de: a soundfile-written copy, and a removed `.tmp` partial is no
+  vanished work file; `tests/unit/test_defect_span_rw.py`).
   Pass 1 writes the map (`two_pass_maps.write_defect_map`) with
   `two_pass_defect_map` or `two_pass_defect_repair` on
   (`docs/configuration.md`, "Two-Pass Restoration").
