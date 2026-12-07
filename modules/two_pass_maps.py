@@ -3,7 +3,8 @@
 - `write_defect_map`: pass 1's defect map in `<work_dir>/defect_map.json` (`two_pass_defect_map`, or
   `two_pass_defect_repair`, whose repair reads it).
 - `group_defect_map`: the tape's defect map in a group file's timeline (`two_pass_defect_repair`).
-- `with_whole_map`: the incumbent's strategy carrying the tape's repairable events (`two_pass_whole_repair`).
+- `with_whole_map`: the incumbent's strategy carrying the tape's repairable events (`two_pass_whole_repair`) and its
+  hum spans (`two_pass_hum_subtract`).
 - `set_group_maps`, `with_maps`, `stamp_maps`: a group's maps set, handed to its strategy and fingerprinted; the cathar
   repair map (`two_pass_cathar_repair_for_apl`, `modules/cathar_repair_apl.py`) rides beside the defect map under its
   own strategy key, so no other repair sees its events.
@@ -113,14 +114,33 @@ def _pieces_map(folder, pieces, rate, kinds):
 
 
 def whole_defect_map(folder, original):
-    """The tape's click, crackle, clip and dropout events on the whole of `original` (the incumbent's timeline) with
-    `two_pass_whole_repair` on and an event left to repair (`event_repair.repair_events`, which honours
-    `two_pass_repair_audible_only`); None otherwise, so a tape with no such event renders as before."""
-    if not cfg.TWO_PASS_WHOLE_REPAIR:
+    """The tape's events on the whole of `original` (the incumbent's timeline, warped like the renders' source) that
+    `whole_kinds` names, with an event left to act on (`event_repair.repair_events`, which honours
+    `two_pass_repair_audible_only`, or a hum span for `two_pass_hum_subtract`); None otherwise, so a tape with no such
+    event renders as before."""
+    kinds = whole_kinds()
+    if not kinds:
         return None
     info = sf.info(str(original))
-    found = _pieces_map(folder, [(0, info.frames, 0)], int(info.samplerate), event_repair.REPAIR_KINDS)
-    return found if event_repair.repair_events(found) else None
+    found = _pieces_map(folder, [(0, info.frames, 0)], int(info.samplerate), kinds)
+    return found if _left_to_act(found) else None
+
+
+def whole_kinds():
+    """The kinds the incumbent's map carries: event repair's with `two_pass_whole_repair`, the hum with
+    `two_pass_hum_subtract` (`hum_subtract.apply_when_needed` then acts on the single pass too); empty with both off.
+    With the hum key off the tuple is event repair's own, so the map keeps its bytes."""
+    kinds = tuple(event_repair.REPAIR_KINDS) if cfg.TWO_PASS_WHOLE_REPAIR else ()
+    return kinds + ("hum",) if cfg.TWO_PASS_HUM_SUBTRACT else kinds
+
+
+def _left_to_act(found):
+    """Whether `found` holds an event to repair or, with `two_pass_hum_subtract`, a hum span to subtract."""
+    return bool(event_repair.repair_events(found)) or (cfg.TWO_PASS_HUM_SUBTRACT and _has_hum(found))
+
+
+def _has_hum(found):
+    return any(event_repair.spanned_of_kind(event, ("hum",)) for event in (found or {}).get("events") or ())
 
 
 def with_whole_map(folder, original, strategy):
@@ -171,6 +191,8 @@ def write_timeline(folder, render_dir, pieces):
 def write_single_pass_timeline(work_dir, original):
     """With `two_pass_tracked_print` or `two_pass_control_curves` on, the whole-tape timeline of `original` in
     `work_dir` itself, where a one-scene tape's single pass finds it (`analysis_timeline.for_folder` walks up from
-    each stage's folder). The single pass reads the raw tape pass 1 read, so no warp. Off, nothing is written."""
+    each stage's folder). Only a single pass on the raw tape pass 1 read takes it (`two_pass.one_scene`), so no warp: a
+    wow-corrected one is the incumbent render, whose folder holds the warped timeline (`write_timeline`). Off, nothing
+    is written."""
     if cfg.TWO_PASS_TRACKED_PRINT or cfg.TWO_PASS_CONTROL_CURVES:
         write_analysis_timeline(work_dir, work_dir, [(0, sf.info(str(original)).frames, 0)])

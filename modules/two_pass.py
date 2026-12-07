@@ -620,8 +620,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
         segmentation = _segmentation(original_wav, work_dir)
         if len(segmentation.scenes) < 2:
             log_msg("  [Two-pass] Pass 1: one scene: the single pass runs on the whole tape.")
-            write_single_pass_timeline(work_dir, original_wav)
-            return _one_scene_wow(mode, work_dir, original_wav, segmentation, (video_path, final_output_video, video_dur))
+            return one_scene(mode, work_dir, original_wav, segmentation, (video_path, final_output_video, video_dur))
         log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
         _log_scenes(segmentation, segmentation.rate)
         original_wav = wow_correct.apply(original_wav, work_dir, segmentation)
@@ -635,6 +634,16 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
             restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
         _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))
         return True
+
+
+def one_scene(mode, work_dir, original_wav, segmentation, outputs):
+    """A one-scene tape: True when `_one_scene_wow` rendered it on the corrected tape (its incumbent folder holds the
+    warped timeline, `two_pass_maps.write_timeline`); else the raw tape's timeline for the single pass, which reads the
+    raw tape (`write_single_pass_timeline`), and False. With the wow key off nothing is read first, so the bytes stay."""
+    if _one_scene_wow(mode, work_dir, original_wav, segmentation, outputs):
+        return True
+    write_single_pass_timeline(work_dir, original_wav)
+    return False
 
 
 def _one_scene_wow(mode, work_dir, original_wav, segmentation, outputs):
