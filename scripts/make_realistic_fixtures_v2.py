@@ -111,6 +111,7 @@ from scripts.realistic_defects import (
     build_noise_bank,
     inject_breathing,
     inject_breathing_hiss,
+    inject_breathing_v2,
     inject_clipping,
     inject_codec,
     inject_crackle,
@@ -317,6 +318,10 @@ PUMP_STRONG_CLASSES = {"pump_strong": ("pumpstrong",)}
 # stream of their own (seed + 6), so every other class keeps its bytes.
 PUMP_LONG_CLASSES = {"pump_long": ("pumplong",), "pump_long_control": ("steadyfloor",)}
 PUMP_LONG_SECONDS = 60.0
+# `breathing_v2` (opt-in, `--breathing-v2 DRAWS`): breathing a listener hears, the hiss lifted
+# 6-12 dB at the peaks and released in 0.2-0.5 s (`scripts/realistic_defects.py`), on 15 s
+# clips; `breathing` stays as realistic-v2 holds it. A stream of its own (seed + 7).
+BREATHING_V2_CLASSES = {"breathing_v2": ("breathingv2",)}
 STEADY_FLOOR_DEFECTS = frozenset({"pumplong", "steadyfloor"})
 DIGITAL_MUTE_CLASS = "digitalmute"
 DIGITAL_MUTE_GAPS = (1, 3)
@@ -736,6 +741,7 @@ TAPE_FAULTS = (
     ("breathing", lambda x, rate, noise, rng, _w: inject_breathing(x, rate, noise, rng)),
     ("breathinghiss", lambda x, rate, noise, rng, _w: inject_breathing_hiss(x, rate, noise, rng, DEFECT_MARGIN_DB)),
     ("pumpstrong", lambda x, rate, noise, rng, _w: inject_pump_strong(x, rate, noise, rng, DEFECT_MARGIN_DB)),
+    ("breathingv2", lambda x, rate, noise, rng, _w: inject_breathing_v2(x, rate, noise, rng, DEFECT_MARGIN_DB)),
     ("pumplong", lambda x, rate, noise, rng, _w: inject_pump_long(x, rate, noise, rng, DEFECT_MARGIN_DB)),
     ("trackswitch", lambda x, rate, noise, rng, _w: inject_track_switch(x, rate, noise, rng)),
     ("dolbyb", lambda x, rate, _n, _r, _w: inject_undecoded_dolby_b(x, rate)),
@@ -885,6 +891,16 @@ def _pump_long_records(clean_paths, out_dir, noise_bank, others, seed, voice, dr
     return records
 
 
+def _breathing_v2_of(clean_paths, out_dir, segment_frames, noise_bank, others, run):
+    """The opt-in `breathing_v2` class, `options["breathing_v2"]` draws per voice on the stream seed + 7; none by default."""
+    seed, voice, options = run
+    draws = int(options.get("breathing_v2", 0))
+    if draws <= 0:
+        return []
+    rng = np.random.default_rng([seed + 7, voice])
+    return _build_pump_wow(clean_paths, out_dir, segment_frames, noise_bank, others, rng, draws, BREATHING_V2_CLASSES)
+
+
 def _overlaps(span, other):
     return span[0] < other[1] and other[0] < span[1]
 
@@ -982,6 +998,7 @@ def _build(clean_paths, out_dir, segment_frames, max_segments, noise_bank, other
     if options.get("only"):
         out_dir.mkdir(parents=True, exist_ok=True)
         records = _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options)
+        records += _breathing_v2_of(clean_paths, out_dir, segment_frames, noise_bank, others, (seed, voice, options))
         return records + _pump_long_of(clean_paths, out_dir, noise_bank, others, (seed, voice, options))
     out_dir.mkdir(parents=True, exist_ok=True)
     records = _build_speech_led(
@@ -992,6 +1009,7 @@ def _build(clean_paths, out_dir, segment_frames, max_segments, noise_bank, other
     if digital_mute:
         records += _build_digital_mute(clean_paths, out_dir, segment_frames, noise_bank, others, np.random.default_rng([seed + 3, voice]))
     records += _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options)
+    records += _breathing_v2_of(clean_paths, out_dir, segment_frames, noise_bank, others, (seed, voice, options))
     return records + _pump_long_of(clean_paths, out_dir, noise_bank, others, (seed, voice, options))
 
 
@@ -1051,12 +1069,21 @@ def _parse_args():
         help="DRAWS 60 s takes per voice of pump_long and its control pump_long_control; 0: none",
     )
     parser.add_argument(
+        "--breathing-v2",
+        type=int,
+        default=0,
+        metavar="DRAWS",
+        help="DRAWS fixtures per voice of breathing_v2 (the hiss lifted 6-12 dB, 0.2-0.5 s release); 0: none",
+    )
+    parser.add_argument(
         "--tile-crossfade-ms",
         type=float,
         default=0.0,
         help="Join the repeated 4 s tape-noise windows with an equal-power crossfade this long; 0 keeps the calibrated butt join",
     )
-    parser.add_argument("--only-wow-pump-classes", action="store_true", help="Write only the pump and wow classes (and --pump-long's)")
+    parser.add_argument(
+        "--only-wow-pump-classes", action="store_true", help="Write only the pump and wow classes (and --pump-long's, --breathing-v2's)"
+    )
     parser.add_argument(
         "--hum-model",
         choices=realistic_hum.HUM_MODELS,
@@ -1095,7 +1122,12 @@ def main():
             args.seed,
             index,
             args.digital_mute,
-            {"pump_wow": args.wow_pump_classes, "pump_long": args.pump_long, "only": args.only_wow_pump_classes},
+            {
+                "pump_wow": args.wow_pump_classes,
+                "pump_long": args.pump_long,
+                "breathing_v2": args.breathing_v2,
+                "only": args.only_wow_pump_classes,
+            },
         )
         manifest["languages"][language] = records
         print(f"  {language}: {len(records)} paired fixtures")

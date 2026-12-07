@@ -1590,6 +1590,41 @@ wobble, and 15 s clips hold too few loud passages to judge the timing. Next:
 fixtures with a lift well over the wobble on longer clips, or tape noise
 without the wobble. The detector stays as it is.
 
+The opt-in `breathing_v2` class (2026-12-07,
+`make_realistic_fixtures_v2.py --breathing-v2 DRAWS`, stream seed + 7;
+`breathing` and every realistic-v2 fixture keep their bytes) is breathing a
+listener hears. `breathing` lifts the floor under the loud frames only
+0.17-0.39 dB, under the tape noise's own wobble on clean files (median
+0.35, p90 1.86 dB). A mistracking compander moves the hiss itself: a 2:1
+dbx-style expander (VHS Hi-Fi, IEC 60774-2) doubles a level error, Dolby
+B/C (10 and 20 dB of noise reduction) breathe by several dB when the
+decoder mistracks, and a broadband hiss's modulation is heard from about
+1 dB (the intensity JND), plainly at 3. The class lifts the hiss 6-12 dB
+at the programme's peaks, 0.5 dB per dB, and lets it fall back in
+0.2-0.5 s, the swell after each word, on 15 s clips with the 3 dB wobble.
+The IA hunt excerpts cannot set the range: their free band's loud-frame
+lift reads 0.31 dB at the median but 11.6 at p90, programme in the band,
+not a floor.
+
+On 30 fixtures (five voices, six draws, seed 4242) the residual (capture
+minus target) over 4.07 kHz stands 3.1 dB (-1.9 to 5.9) over its pause
+median under the loud frames: the slow release keeps the pauses between
+words lifted too, and the wobble adds its own. `defect_pump`'s per-file
+reading (`band_levels_db`, `reading`, `pumps` on the mono mix):
+
+| Set | Flagged | Free-band lift p50 (p10-p90) |
+| --- | --- | --- |
+| `breathing_v2` | 3/30 (10%) | 1.42 dB (-0.42 to 3.44) |
+| realistic-v2, no pump class | 0/455 | 0.02 dB (p90 1.36, p99 4.39) |
+| IA hunt excerpts | 3/238 | 0.31 dB (p90 11.6) |
+
+Of the 27 misses 17 read a lift under `LIFT_DB` (2 dB) and 10 a loud-frame
+spread over `SPREAD_DB` (2.5 dB, speech reaching the free band); none
+failed the slope. The IA flags are the same three excerpts as before. The
+reader finds audible breathing no better than `breathing_hiss`: its pause
+median absorbs a slow release, so a breathing floor reads half its lift.
+The detector is unchanged.
+
 ### Model cache
 
 `processing._separator_params` passes audio-separator's precision switches

@@ -37,7 +37,7 @@ LABELS = {
     "crackle": {"crackle"},
     "dropout": {"dropout"},
     "clip": {"clip"},
-    "pump": {"breathing", "breathinghiss", "pumpstrong", "pumplong"},
+    "pump": {"breathing", "breathinghiss", "pumpstrong", "pumplong", "breathingv2"},
 }
 SPAN_KINDS = ("hum", "whistle", "wow", "buzz", "pump")
 # Dropouts and crackle that a later time warp (the transport classes' flutter) moved by up to ~60 samples.

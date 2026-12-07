@@ -657,6 +657,30 @@ def inject_pump_long(mono, rate, noise, rng, margin_db):
     return _compander_floor(mono, rate, noise, rng, margin_db, (peak_db, peak_db / PUMP_LONG_SLOPE, release_s))
 
 
+# Breathing as a listener hears it (opt-in class `breathing_v2`; `breathing` keeps its bytes,
+# so realistic-v2's targets stand). `breathing` swells a noise 30 dB under the programme, 15
+# dB under the hiss at margin 15: it lifts the floor 0.17-0.39 dB under the loud frames, under
+# a clean file's own wobble (median 0.35, p90 1.86 dB), so no reader can find it. A
+# mistracking compander moves the hiss itself: a 2:1 dbx-style expander (VHS Hi-Fi, IEC
+# 60774-2) doubles a level error, and Dolby B/C (10 and 20 dB of noise reduction) leave the
+# hiss breathing by several dB when their decoder mistracks; noise modulation of a broadband
+# hiss is heard from about 1 dB (the intensity JND) and plainly at 3 or more. The floor here
+# rises 6-12 dB at the programme's peaks, 0.5 dB per dB of programme, and falls back with the
+# slow release that gives breathing its name (0.2-0.5 s, the swell after each word), not the
+# 70 ms of a tracking expander (`pump_long`, `pump_strong`), so the pauses between words stay
+# partly lifted. The 15 s clip keeps the 3 dB tape-noise wobble.
+BREATHING_V2_LIFT_DB = (6.0, 12.0)
+BREATHING_V2_SLOPE = 0.5
+BREATHING_V2_RELEASE_S = (0.2, 0.5)
+
+
+def inject_breathing_v2(mono, rate, noise, rng, margin_db):
+    """An audibly breathing compander: the hiss lifted 6-12 dB at the peaks, 0.5 dB per dB, falling back in 0.2-0.5 s."""
+    release_s = float(rng.uniform(*BREATHING_V2_RELEASE_S))
+    peak_db = float(rng.uniform(*BREATHING_V2_LIFT_DB))
+    return _compander_floor(mono, rate, noise, rng, margin_db, (peak_db, peak_db / BREATHING_V2_SLOPE, release_s))
+
+
 def _compander_floor(mono, rate, noise, rng, margin_db, law):
     """The hiss (`margin_db` under the programme) lifted by `law` = (peak lift dB, range dB, release s) on the envelope."""
     peak_db, range_db, release_s = law
