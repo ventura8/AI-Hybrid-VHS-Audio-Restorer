@@ -71,3 +71,22 @@ def test_a_non_finite_sample_refuses_the_span_alone():
     signal[1000] = np.nan
     assert headswitch_buzz.detect(signal, REVIEW_RATE) is None
     assert headswitch_buzz.repair(signal, 0, len(signal), REVIEW_RATE) is None
+
+
+def test_a_weak_train_under_wow_interpolates_no_programme():
+    """Glitch 0.15 under 0.1 % wow: round 3's wide search put 215 of 1,000 fields on noise; the tracked phase none."""
+    signal, instants = _clicks(20.0, PAL_FIELD, wow=0.001, amplitude=0.15)
+    found = headswitch_buzz.detect(signal, REVIEW_RATE)
+    false_repairs = 0 if found is None else _off_clicks(found[0], instants)
+    assert false_repairs <= 0.05 * len(instants)
+
+
+def test_retrack_finds_each_glitch_once_on_its_neighbours_phase():
+    """A field found off its train is moved back onto the phase its neighbours carry."""
+    envelope = np.zeros(10_000)
+    truth = np.arange(100, 9_900, 960)
+    envelope[truth] = 5.0
+    envelope[truth[4] + 20] = 9.0
+    found = truth.copy()
+    found[4] += 20
+    assert np.array_equal(headswitch_buzz.retrack(envelope, found, 960.0, 2), truth)
