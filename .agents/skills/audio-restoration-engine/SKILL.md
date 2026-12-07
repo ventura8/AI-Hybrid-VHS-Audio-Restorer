@@ -1956,7 +1956,12 @@ captures; the candidates enter only where the ear confirms them per region.
   e0d60e31): false alarms 13 to 0 of 455 realistic-v2 files and 30 to 3 of
   238 IA excerpts; 69 of 100 found under a laid-on 2:1 compander. The
   `breathing` fixtures are undetectable by construction (breath 13-17 dB
-  under the hiss). See `docs/configuration.md`, "Defect map".
+  under the hiss): re-checked 2026-12-07, their floor stands 0.17-0.39 dB
+  higher under the loud frames (the injection, recomputed), the free band
+  reads 0.01-0.39 dB, and the 451 negatives' own wobble reads a median
+  0.35 dB (p90 1.86), so no threshold separates them; the realistic-v2
+  pump row is 0/5 found, 0/455 flagged. See `docs/configuration.md`,
+  "Defect map".
 - realistic-v2's default classes cannot test the pump or the wow detector:
   `breathing` sits 13-17 dB under the hiss and the transport classes' wow is
   0.35 % RMS, under the map's 0.6 %. Measure them on the opt-in classes
