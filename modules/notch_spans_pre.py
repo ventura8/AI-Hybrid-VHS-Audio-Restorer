@@ -73,5 +73,7 @@ def precondition(original_wav, precond_wav, precond_cfg, strategy, total_duratio
     clean = clean.with_name(f"{clean.stem}_clean{clean.suffix}")
     wav = _filter_precondition_step(original_wav, clean, clean_config(precond_cfg), total_duration=total_duration)
     for kind, graph in gated_filters(precond_cfg):
+        if notch_spans.skips(wav, strategy, kind):
+            continue
         wav = notch_spans.apply_when_enabled(wav, _notched(wav, kind, graph, total_duration), strategy, kind)
     return wav

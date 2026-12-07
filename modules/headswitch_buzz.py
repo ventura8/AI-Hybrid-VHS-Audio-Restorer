@@ -36,6 +36,7 @@ import contextlib
 import functools
 import os
 from concurrent.futures import ProcessPoolExecutor
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -87,10 +88,17 @@ MAX_ALIAS_RATIO = 1.0
 # the envelope's running maximum over this half-width, and is then located this much farther from its prediction.
 WOW_HALF_S = 340e-6
 # The wow fallback's wide search lands a weak train's field on a programme peak (glitch 0.15 in noise of 0.05 RMS
-# under 0.1 % wow: 215 of 1,000 fields off their glitch). Its located glitches are so read as a tracked phase: each
-# field's position is the median of its neighbours' within this many fields either side, carried on by whole periods
-# (wow moves a glitch about a sample a field), and the glitch is found again within this radius of it (0 off).
-WOW_TRACK_FIELDS = 5
+# under 0.1 % wow: 215 of 1,000 fields off their glitch). Its located glitches are so read as a tracked phase: a
+# quadratic in the field index through the neighbours' positions, the one through three of them that the most
+# others lie within the radius of, refitted on those. The fit over `WOW_TRACK_NEAR_FIELDS` either side follows
+# 0.3 % flutter at 8 Hz; it is kept where it holds the field and its two neighbours and `WOW_TRACK_SHARE` of the
+# window, else the fit over `WOW_TRACK_FIELDS` either side rides out the programme peaks. The glitch is found
+# again within the radius of it (0 off). Round 4's median of the neighbours carried by whole periods cancelled
+# linear drift only (0.3 % at 4 Hz moved 1,739 of 3,000 exact glitches off) and biased an edge or a gap's field,
+# whose neighbours lie on one side; a fit in the field index reads them without bias (round 5).
+WOW_TRACK_FIELDS = 6
+WOW_TRACK_NEAR_FIELDS = 3
+WOW_TRACK_SHARE = 0.8
 WOW_TRACK_RADIUS_S = 42e-6
 # The glitch's core: the fold's bins this many robust deviations over its median and at least this share of the
 # peak's height, padded by hifi-decode's 35 us either side, no longer than the maximum.
@@ -427,20 +435,59 @@ def _wow_train(envelope, head, sample_rate, rates, radius):
     instants = locate(envelope, np.argmax(profile) * period / len(profile), period, radius + half)
     if not len(instants):
         return None
-    instants = retrack(envelope, instants, period, max(1, int(round(WOW_TRACK_RADIUS_S * sample_rate))))
+    instants = retrack(envelope, instants, period, int(round(WOW_TRACK_RADIUS_S * sample_rate)))
     aligned = aligned_profile(envelope, instants, int(GLITCH_MAX_S * sample_rate))
     _phase, before, after = glitch_shape(aligned, len(aligned), sample_rate, len(instants))
     return instants, before, after, period
 
 
 def retrack(envelope, instants, period, radius):
-    """The glitches found again within `radius` of their tracked phase (`WOW_TRACK_FIELDS`), each once."""
-    reach = WOW_TRACK_FIELDS * period + period / 2
-    tracked = []
-    for instant in instants:
-        near = instants[np.abs(instants - instant) <= reach]
-        tracked.append(float(np.median(near + np.round((instant - near) / period) * period)))
+    """The glitches found again within `radius` of their tracked phase (`WOW_TRACK_FIELDS`), each once; 0 keeps them."""
+    if radius < 1 or not len(instants):
+        return instants
+    tracked = [tracked_position(instants, instant, period, radius) for instant in instants]
     return np.unique([_peak_near(envelope, centre, radius) for centre in tracked]).astype(np.int64)
+
+
+def tracked_position(instants, instant, period, radius):
+    """`instant`'s tracked position: the near fit where it holds the field's neighbourhood, else the wide one."""
+    centre, coherent = _robust_fit(instants, instant, period, radius, WOW_TRACK_NEAR_FIELDS)
+    if coherent:
+        return centre
+    return _robust_fit(instants, instant, period, radius, WOW_TRACK_FIELDS)[0]
+
+
+def _robust_fit(instants, instant, period, radius, fields):
+    """(the fit's position at `instant`, whether it holds the field, its two neighbours and `WOW_TRACK_SHARE`)."""
+    near = instants[np.abs(instants - instant) <= fields * period + period / 2].astype(np.float64)
+    index = np.round((near - instant) / period)
+    if len(np.unique(index)) < 3:
+        return float(np.median(near - index * period)), False
+    keep = _consensus(index, near, radius)
+    fitted = np.polyval(np.polyfit(index[keep], near[keep], min(2, len(np.unique(index[keep])) - 1)), index)
+    held = np.abs(fitted - near) <= radius
+    coherent = bool(np.all(held[np.abs(index) <= 1])) and held.sum() >= WOW_TRACK_SHARE * len(near)
+    return float(fitted[index == 0][0]), coherent
+
+
+def _consensus(index, positions, radius):
+    """The positions within `radius` of the quadratic through three of them that the most lie within it of."""
+    triples = np.asarray(list(combinations(range(len(index)), 3)))
+    x, y = index[triples], positions[triples]
+    distinct = (x[:, 0] != x[:, 1]) & (x[:, 1] != x[:, 2]) & (x[:, 0] != x[:, 2])
+    x, y = x[distinct], y[distinct]
+    predicted = sum(y[:, [k]] * _lagrange(x, k, index) for k in range(3))
+    held = np.abs(predicted - positions) <= radius
+    counts = held.sum(axis=1)
+    misses = np.where(held, np.abs(predicted - positions), 0.0).sum(axis=1)
+    best = np.lexsort((misses, -counts))[0]
+    return held[best]
+
+
+def _lagrange(x, k, at):
+    """The `k`-th Lagrange basis of each row's three nodes `x`, read at `at`."""
+    i, j = [m for m in range(3) if m != k]
+    return (at - x[:, [i]]) * (at - x[:, [j]]) / ((x[:, [k]] - x[:, [i]]) * (x[:, [k]] - x[:, [j]]))
 
 
 def aligned_profile(envelope, instants, half):

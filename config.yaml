@@ -749,7 +749,16 @@ cathar_declip_method: "spade"
 # after a DC blocker (modules/declip_threshold.py), and puts adeclip before
 # highpass=f=2: after it adeclip barely acts (clips at 1.0 and 0.7 to 1.012
 # and 0.707), first it repairs (1.566, 0.994). adeclip also rewrites about
-# 1,800 samples at each file edge. Waits for the ear's screen.
+# 1,800 samples at each file edge. 'analog' reads a clip made before an analog
+# capture (VCR or camcorder), whose plateau a low-pass, the DC blocker, noise
+# or a resample has bent: a pile-up of the amplitude histogram at a rail, 2x
+# the bins 6-15 % under it, steady-tone frames left out (modules/analog_clip.py;
+# synthetic probe: 398 of 400 such clips, 0 of 960 controls; 'plateau' read 80,
+# 'count' 23). Frames of 21.3 ms (1024 samples at 48 kHz). A coarse quantiser
+# (8-bit, mu-law, a 16-bit capture under about -24 dBFS) reads no clip: bins
+# finer than 3 quantiser steps are dropped. Soft saturation (tanh-like) mostly
+# does not fire, and adeclip, which repairs flat tops, would not repair it.
+# adeclip stays after the blocker. Waits for the ear's screen.
 declip_verdict: "count"
 # cathar_declip_chunked: declip each channel in time chunks of about
 # cathar_declip_chunk_minutes, all at once (bounded by the physical cores and

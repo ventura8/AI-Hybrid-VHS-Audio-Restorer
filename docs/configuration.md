@@ -1383,6 +1383,21 @@ Each block fits its own hum series and finds its own glitch train.
   (2 samples at 48 kHz) of it. That case now reads recall 1.00 and 0 false
   repairs; every other probe, round 2's recall and the false-train cases
   read as in round 3.
+  Round 5 (2026-12-07, `tests/unit/test_headswitch_buzz_round5.py`): the
+  median cancelled linear drift only, so 0.3 % flutter at 4 Hz moved 1,739
+  of 3,000 exact glitches off, and an edge or a gap's field, its neighbours
+  on one side, was biased (7 of 3,000 off at 0.3 % wow). The phase is now a
+  quadratic in the field index through the three neighbours most others
+  lie within 2 samples of, refitted on those: over 3 fields either side
+  where it holds the field, its two neighbours and 80 % of the window,
+  else over 6. Exact glitches under 0.1-0.3 % flutter at 1-8 Hz (44.1 and
+  48 kHz, PAL and NTSC), at the edges and after a gap all stay. Through
+  detection on 144 flutter cases it is never worse than no tracking (round
+  4: worse on 16; glitch 0.15 at 0.3 % and 2 Hz: 506 found with it, 670
+  without, now 930). Round 4's case still reads recall 1.00 and 0 false
+  repairs, and every round 3 probe is unchanged. `WOW_TRACK_RADIUS_S = 0`
+  now turns it off (a floor of 1 sample had kept it on). It costs about
+  0.5 s per 3,000 fields, on the wow fallback only.
   Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.
@@ -1453,8 +1468,22 @@ Each block fits its own hum series and finds its own glitch train.
   hum 0.002 at 50/100/150 Hz under noise 0.01 and a 150 Hz note, a held note
   of 9-38 s keeps 98.4%, a crescendo 98.0%, a note 0.5 s after a step-down
   90.2%, as with one cap, and the caps cost the single read: the rise reads
-  the fit's own amplitudes. A rise on every harmonic at once, as from a bass
-  note whose partials sit on the mains series, still reads as hum.
+  the fit's own amplitudes. A bass note or chord whose partials lift every
+  standing line lifts the least ratio too, so a rise stands only where its
+  run of raised frames keeps the hum's phase across both of its edges,
+  within 30 degrees on every standing harmonic (`continuous_runs`,
+  `RISE_PHASE_DEG`): hum that steps or rises carries its phase on, while a
+  note entering on the lines puts its own phase there. A bass note at 50 or
+  60 Hz with partials 0.03/0.015/0.01 kept 0.62/0.27/0.20 per harmonic
+  (detuned 1 Hz, as little as 0.52/0.06/0.01), now 0.90/0.81/0.70-0.73, as
+  with the rise off; a 49.5 and 147.5 Hz chord over hum on 50 and 150 Hz
+  kept 0.685 at 49.5 Hz, now 0.899. The toggling, rising, held, crescendo
+  and step-down readings are unchanged. A phase gate against the quiet
+  frames' own phase failed: the tracker wanders 15-45 degrees over 15 s
+  between pauses, and the toggling hum came down 1.7 dB. A harmonic-shape
+  gate (three standing harmonics, ratios within 6 dB) failed too: hum on
+  two lines lost its rise (1.7 dB, 25% left). A note whose phase happens to
+  continue the hum's at both edges still reads as hum.
   A note that fills a whole span with no pause in it still reads as hum, and
   so does a note held through the pauses themselves: the quiet frames then
   carry the note, and the cap lets it be subtracted.
@@ -3326,6 +3355,57 @@ The threshold search of `cathar_declip_threshold_mode: detected`
 square and the 12-bit crest, and a run under 3 samples split by a block
 end is not carried. Changing it would move the detected `-t`, so it stays
 as it is until its own confirmation.
+
+`analog` reads a clip made before an analog capture, the common case on VHS:
+the VCR or the camcorder clipped, then analog stages and a converter bent the
+plateau, so `plateau` (flat within 1e-6) and `count` (0.985) both miss it.
+`modules/analog_clip.py` bins the log-amplitude of each channel polarity's
+samples over 0.3 of its peak in 0.5 % steps and fires when 3 adjacent bins
+hold, on average, 2 times the mean of the bins 6-15 % under them (30 samples
+or more in the pile): a rail piles samples up, unclipped programme thins out
+towards its peak. Frames whose RMS moves by under 2 % from a neighbour are
+left out first, with one frame each side, since a steady lineup tone piles at
+its crest the same way (it read 4-5 before, under 1.6 after). A frame is 21.3
+ms (1024 samples at 48 kHz, scaled with the rate). Probe of
+2026-12-07: 12 s speech- and music-like programme, 5 seeds, rails at 0.6 and
+0.9 with 0.05 % or 0.5 % of the samples over them, through 10 chains of a 20
+kHz low-pass, a 2 Hz high-pass, noise at -70 or -50 dBFS, a 44.1 to 48 kHz
+resample and a 16-bit quantiser:
+
+| Cases (per level 0.6 and 0.9) | `analog` | `plateau` | `count` | ratio range |
+| --- | --- | --- | --- | --- |
+| speech, clipped (mild and heavy) | 100 % | 20 % | 0 % | 3.39-33.1 |
+| music, clipped heavy | 100 % | 20 % | 0-50 % | 4.38-11.0 |
+| music, clipped mild | 98 % | 20 % | 0-4 % | 1.84-5.65 |
+| controls: peak, compressed, AAC-like | 0 % | 0 % | 0 % | 0.74-1.74 |
+| controls: DC offset, limiter, tone | 0 % | 0 % | 0 % | 0-1.74 |
+
+`plateau` fired only on the raw and 16-bit chains. The two misses are mild
+music clips through a resample and -70 dBFS noise (1.84, 1.85). A clipped
+steady tone is not read (its frames are left out), and a brickwall limiter
+with an instant attack is a clip to this reading. When it fires, `adeclip`
+stays after the DC blocker, as with `count`. With the frame scaled to the
+rate, the study's rows (each read at its own rate, the resampled chains at 48
+kHz) give the same 398 of 400 and 0 of 1,200 control reads; at 48 kHz every
+ratio is unchanged.
+
+A coarse quantiser puts single levels in the 0.5 % bins with empty bins
+between them, which read as a pile (8-bit at peak 0.7 read 2.27-2.57, at 0.1
+up to 783, mu-law 2.26-2.77, a 16-bit channel at peak 0.002 fired). The
+quantiser step, the median gap between the distinct levels over the floor,
+sets a second floor where a bin spans 3 steps; the bins under it are dropped,
+and a polarity left with too few bins reads 0, so such a source keeps no
+`analog` verdict instead of a false clip. All of those now read 0; a 16-bit
+source is read in full down to a peak of about 0.06 (-24 dBFS). Gaudeamus'
+right channel (peak 0.002, 16-bit) read 1.71 and now reads 0; the four Tata
+sources read 0.80-0.94.
+
+Soft saturation is not a rail: a tanh curve fires on no seed at k = 1.5 or 3
+and on 1 of 5 at k = 8, and `adeclip`, which repairs flat tops, would have
+nothing to repair. The channel is read in blocks (four passes), so the extra
+memory stays a few MB on a tape of any length.
+
+It waits for the ear's screen.
 
 ## auto_pure_linear Hiss After the Neural Stage
 

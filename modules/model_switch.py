@@ -104,11 +104,21 @@ class CandidateUnavailable(RuntimeError):
     """A two-pass switch candidate's model is missing or failed: the candidate is left out, never the chain's model."""
 
 
+CANDIDATE_KEY = "model_candidate"
+
+
+def marked(overrides):
+    """A two-pass child's overrides, marked `model_candidate: true` when they name a model: the render exists to
+    judge that model, so a missing or failed one fails it. Overrides naming none are returned as they were."""
+    return {**overrides, CANDIDATE_KEY: True} if overrides.get(SWITCH_KEY) else overrides
+
+
 def in_switch_candidate():
-    """Whether this render is a two-pass switch candidate (`modules/two_pass_switch.py` sets `tape_context_dir`)."""
+    """Whether this render is a two-pass candidate for a named model: a `model_<name>` preset or alternate
+    (`model_candidate`, set by `marked`) or a switch candidate (`modules/two_pass_switch.py` sets `tape_context_dir`)."""
     from . import config
 
-    return bool(str(config.CONFIG.get("tape_context_dir") or "").strip())
+    return bool(config.CONFIG.get(CANDIDATE_KEY)) or bool(str(config.CONFIG.get("tape_context_dir") or "").strip())
 
 
 def _no_fallback(model):

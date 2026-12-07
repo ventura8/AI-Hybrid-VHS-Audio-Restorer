@@ -37,8 +37,8 @@ def _line(signal, start, end):
     return 2 * abs(np.mean(piece * np.exp(-2j * np.pi * 150.0 * clock)))
 
 
-def _subtracted(signal):
-    estimate = hum_subtract.fit_hum(signal, RATE, 50.0, HARMONICS)
+def _subtracted(signal, mains=50.0):
+    estimate = hum_subtract.fit_hum(signal, RATE, mains, HARMONICS)
     return signal - (0.0 if estimate is None else estimate)
 
 
@@ -106,3 +106,39 @@ def test_the_caps_cost_at_most_three_times_the_single_read():
     before = _best_of_three(lambda: _pre_ee13c2c7_caps(signal, rate, harmonics, starts, frame))
     now = _best_of_three(lambda: hum_subtract.quiet_caps(signal, rate, 50.0, harmonics, starts, frame, levels))
     assert now <= 3.0 * before, (now, before)
+
+
+def _harmonic(hz, partials, start=20.0, end=35.0):
+    """Partials ((multiple, amplitude, phase), ...) of `hz` sounding from `start` to `end` s."""
+    clock = _time()
+    gate = (clock >= start) & (clock < end)
+    return gate * sum(amplitude * np.sin(2 * np.pi * hz * k * clock + phase) for k, amplitude, phase in partials)
+
+
+def _kept(out, hum, note, hz):
+    piece = slice(int(22.0 * RATE), int(33.0 * RATE))
+    clock = np.arange(piece.stop - piece.start) / RATE
+    probe = np.exp(-2j * np.pi * hz * clock)
+    return abs(np.mean((out - hum)[piece] * probe)) / abs(np.mean(note[piece] * probe))
+
+
+@pytest.mark.parametrize("mains, detune", [(50.0, 0.0), (50.0, 1.0), (60.0, 0.0), (60.0, 1.0)])
+def test_a_bass_note_on_every_hum_line_keeps_itself(mains, detune):
+    """A bass note whose partials lift every standing line: c08a573f read its rise as hum and kept 0.62/0.27/0.20
+    (in tune) down to 0.52/0.06/0.01 (detuned); with the rise off, 0.905/0.815/0.719."""
+    clock = _time()
+    hum = 0.002 * sum(np.sin(2 * np.pi * mains * k * clock) for k in (1, 2, 3))
+    note = _harmonic(mains + detune, ((1, 0.03, 1.0), (2, 0.015, 2.0), (3, 0.01, 3.0)))
+    out = _subtracted(hum + _noise() + note, mains)
+    kept = [_kept(out, hum, note, (mains + detune) * k) for k in (1, 2, 3)]
+    assert all(value >= floor for value, floor in zip(kept, (0.89, 0.8, 0.69))), kept
+
+
+def test_a_chord_over_hum_on_two_lines_keeps_itself():
+    """49.5 and 147.5 Hz over hum on 50 and 150 Hz: c08a573f kept 0.685 of the 49.5 Hz part; with the rise off,
+    0.905."""
+    clock = _time()
+    hum = 0.002 * (np.sin(2 * np.pi * 50.0 * clock) + np.sin(2 * np.pi * 150.0 * clock))
+    note = _harmonic(49.5, ((1, 0.03, 0.0),)) + _harmonic(147.5, ((1, 0.03, 0.0),))
+    out = _subtracted(hum + _noise() + note)
+    assert _kept(out, hum, note, 49.5) >= 0.85

@@ -20,7 +20,7 @@ try:
 except ImportError:
     sf = None
 
-from . import clip_native, config, declip_threshold
+from . import analog_clip, clip_native, config, declip_threshold
 from .config import (
     APL_NOISEPRINT_DURATION_S,
     APL_TONAL_FLATNESS_MAX,
@@ -662,14 +662,17 @@ def _clipping_verdicts(mono_signal, sr, stereo_signal, wav_path=None):
     'count' is v1.5.1's reading. 'plateau' reads both from one search for held clip plateaus on the DC-blocked
     channels (modules/declip_threshold.py), so codec overshoot and a DC offset no longer fire it and a clip under
     0.985 does. With `wav_path` it reads the extraction's source at its own rate (a resampler ripples a plateau) and
-    falls back to the count, recorded as `clipping_verdict: count`, where that cannot be read.
+    falls back to the count, recorded as `clipping_verdict: count`, where that cannot be read. 'analog' reads both
+    from the amplitude histogram's pile-up at a rail (modules/analog_clip.py), which survives the low-pass,
+    high-pass, noise and resample a clip before an analog capture went through.
     """
-    if config.DECLIP_VERDICT != "plateau":
+    reader = _VERDICT_READERS.get(config.DECLIP_VERDICT)
+    if reader is None:
         return (*_count_verdicts(mono_signal, stereo_signal), {})
-    clipped = _plateau_verdict(mono_signal, sr, stereo_signal, wav_path)
+    clipped = reader(mono_signal, sr, stereo_signal, wav_path)
     if clipped is None:
         return (*_count_verdicts(mono_signal, stereo_signal), {"clipping_verdict": "count"})
-    return clipped, clipped, {"clipping_verdict": "plateau"}
+    return clipped, clipped, {"clipping_verdict": config.DECLIP_VERDICT}
 
 
 def _count_verdicts(mono_signal, stereo_signal):
@@ -684,6 +687,15 @@ def _plateau_verdict(mono_signal, sr, stereo_signal, wav_path):
     if wav_path is not None:
         return clip_native.native_clipped(wav_path)
     return declip_threshold.plateau_clipped(mono_signal if stereo_signal is None else stereo_signal, sr)
+
+
+def _analog_verdict(mono_signal, sr, stereo_signal, _wav_path):
+    """The analog verdict on the in-memory scan signal (the pile-up survives the extraction's resample)."""
+    return analog_clip.analog_clipped(mono_signal if stereo_signal is None else stereo_signal, sr)
+
+
+# The verdicts beside v1.5.1's 'count' (any other value); a reader returning None falls back to the count.
+_VERDICT_READERS = {"plateau": _plateau_verdict, "analog": _analog_verdict}
 
 
 def _notch_centre_entry(profile):
