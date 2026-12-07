@@ -1193,8 +1193,18 @@ widened 0.5 s and joined to the source in the gain domain (source + w \*
 (notched - source), w on 100 ms raised-cosine ramps): the source to the bit
 where w is 0, the notch's output where it is 1. A kind with no event leaves
 its notch out; a render without the map (key off, a one-scene tape) keeps the
-whole notch. The pre-conditioning graph's own notches (fundamental, CRT,
-enclosure resonance, which pass 1 does not read) still run on the whole file.
+whole notch. The pre-conditioning graph's mains notches (fundamental and
+second harmonic, both pairs with a measured centre) and its CRT notch are
+gated too (`modules/notch_spans_pre.py`): the graph is rendered once without
+them (the clean graph), each tone's notch then runs alone over that output in
+its own FFmpeg pass and is kept inside its tone's spans the same way. Between
+the spans the output is the clean graph's to the bit; inside a span the notch
+runs after the resonance notch rather than before it (linear filters commute,
+only rounding moves). The notches are biquads at the graph's tail, so this
+costs one biquad pass per tone, not a second render of the graph: on 5 min of
+synthetic stereo 44.1 kHz the graph took 2.0 s per minute of tape and the
+gated form 0.27 s per minute more (+13 %). Pass 1 has no resonance reading,
+so the enclosure resonance notch stays in the clean graph, on the whole file.
 The key stays in the stage-cache key: it moves the neural input.
 
 **Defect-map repairs** (`two_pass_buzz_repair`, `two_pass_buzz_template`,

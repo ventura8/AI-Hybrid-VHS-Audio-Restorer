@@ -15,8 +15,9 @@ spans; the post-denoise cleanup runs its two parts one after the other so each i
 the source passes to the bit, where it is 1 the notch's output does.
 
 A render without the map (the key off, or a one-scene tape's single pass, which two-pass does not plan) keeps the whole
-notch, byte for byte. A map with no event of a kind leaves that notch out of the render. The pre-conditioning graph's own
-notches (the fundamental, the CRT notch and the enclosure resonance, which pass 1 does not read) still run whole.
+notch, byte for byte. A map with no event of a kind leaves that notch out of the render. The pre-conditioning graph's
+mains and CRT notches are gated the same way (`modules/notch_spans_pre.py`); its enclosure resonance notch, which pass 1
+does not read, still runs whole.
 """
 
 import hashlib

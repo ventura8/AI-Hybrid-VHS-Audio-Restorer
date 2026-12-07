@@ -918,7 +918,9 @@ _BOOL_CONFIG_FIELDS = (
     ("two_pass_hum_subtract", False),
     # The surgical notches kept only where pass 1 reads their tone (modules/notch_spans.py): the mains notches inside
     # the defect map's hum spans, the CRT notch inside its whistle spans, each widened 0.5 s and joined to the source
-    # by 100 ms gain-domain ramps; the source elsewhere. Off (every output keeping its bytes) until the AI ear confirms it.
+    # by 100 ms gain-domain ramps; the source elsewhere. The pre-conditioning graph's mains and CRT notches likewise
+    # (modules/notch_spans_pre.py); its resonance notch, which pass 1 does not read, stays whole. Off (every output
+    # keeping its bytes) until the AI ear confirms it.
     ("two_pass_notch_spans", False),
     # The incumbent gate on a cluster's groups together (modules/two_pass_cluster.py); off until the ear confirms it.
     ("two_pass_cluster_gate", False),
