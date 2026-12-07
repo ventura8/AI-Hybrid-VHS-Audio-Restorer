@@ -1336,11 +1336,12 @@ POST_NEURAL_SWITCHES = (
 NEURAL_FLAGS = ("spectral_denoise", "physical_repair", "deepfilternet", "hum_cancel", "plosive_tamer", "tone_cancel", "resemble_denoise")
 
 
-def _run_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration):
-    """The neural model: the switched model when `neural_model_switch` names one (modules/model_switch.py), else
-    DeepFilterNet when asked for, else Resemble when asked for, else the UVR / RoFormer separator."""
+def _run_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration, strategy=None):
+    """The neural model: the switched model when `neural_model_switch` names one that serves the strategy's material
+    (modules/model_switch.py), else DeepFilterNet when asked for, else Resemble when asked for, else the UVR /
+    RoFormer separator."""
     return _model_switch.run_or(
-        _config.NEURAL_MODEL_SWITCH,
+        _model_switch.for_material(_config.NEURAL_MODEL_SWITCH, strategy, _config.APL_MUSIC_PERSISTENCE_MIN),
         surgical_wav,
         audio_dir,
         lambda: _chain_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration),
@@ -1400,7 +1401,7 @@ def _neural_output(original_wav, audio_dir, total_duration, denoise_model, strat
     denoise_sub_dir = _without_stale_neural_output(_neural_denoise_dir(audio_dir, Path(surgical_wav), model_to_use))
     if not neural_wanted:
         return surgical_wav, surgical_wav
-    return surgical_wav, _run_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration)
+    return surgical_wav, _run_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration, strategy)
 
 
 def _denoise_and_polish_full_audio_step(

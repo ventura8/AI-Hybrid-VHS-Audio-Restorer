@@ -15,8 +15,13 @@ overlay) and joins `two_pass_candidates`, where the incumbent gate weighs it lik
 
 from collections.abc import Mapping
 
+from .tonal_persistence import material_is_music
+
 DFN3, HISTORICAL = "deepfilternet3", "historical_music"
 CHOICES = (DFN3, HISTORICAL)
+# The material each model serves: DeepFilterNet3 is a speech model, the historical denoiser a music one. A group or
+# tape whose tonal persistence reads the other material never renders or runs it.
+SERVES_MUSIC = {DFN3: False, HISTORICAL: True}
 SWITCH_KEY, PRESETS_KEY, LIST_KEY = "neural_model_switch", "two_pass_model_candidates", "two_pass_candidates"
 PRESET_PREFIX = "model_"
 
@@ -83,6 +88,16 @@ def _add_presets(defaults, presets):
         if preset_name(model) not in candidates:
             candidates.append(preset_name(model))
     defaults[LIST_KEY] = candidates
+
+
+def serves(model, strategy, floor):
+    """Whether `model` serves the strategy's material (`material_is_music` at `floor`); "" (off) serves any."""
+    return not model or SERVES_MUSIC.get(model) == material_is_music(strategy, floor)
+
+
+def for_material(model, strategy, floor):
+    """`model` where it serves the strategy's material, else "" (the chain's own model runs)."""
+    return model if serves(model, strategy, floor) else ""
 
 
 def run_or(model, input_wav, audio_dir, fallback, atten_lim_db):
