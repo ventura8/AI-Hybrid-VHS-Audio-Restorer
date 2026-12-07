@@ -3628,8 +3628,8 @@ are the two clips that read under it. Fixed on 2026-12-07
   notes 0.007). Organ notes read 20.0 and now 1.54, organ with vibrato
   20.1 and now 1.55, a low-passed square under a two-level envelope 27.1
   and now 1.76, held sine notes 5.5 and now 0.
-- DC offset: each channel's mean is taken off before the frames, peaks and
-  histogram are read (blockwise). The review's programme with +0.2 DC
+- DC offset: each channel's DC is taken off before the frames, peaks and
+  histogram are read. The review's programme with +0.2 DC
   clipped at 0.6 read 1.34, 1.15 and 2.40 on three seeds (one unreadable)
   and now 0.80, 3.31 and 4.09, as the same clip without DC; the clean
   programme with +0.2 DC reads clean on all three (one was unreadable).
@@ -3643,6 +3643,22 @@ are the two clips that read under it. Fixed on 2026-12-07
   128 kbit/s fell only 16-22 dB and is not caught: a clip coded to AAC
   can still read False (known recall loss), as can a coded programme with
   nothing near the coder's cut-off.
+
+Fixed on 2026-12-07 (`v152/analog-clip-fix-3`):
+
+- Slow DC: the DC taken off is the mean of the frame means over 0.5 s,
+  linear between frames, where it moves by 1 % of the peak or more (one
+  mean otherwise, so a quantiser keeps its grid). A clip under a 0.2 Hz
+  drift at 8 % of the rail read 1.51 / 1.35 and now 5.57 / 4.91; the same
+  programme unclipped reads 0.97 / 0.78.
+- Brickwall: a cliff read at 19 kHz or over is a coder's only where it
+  falls 71 dB or more (the coder empties the band). A 48 kHz capture
+  behind a 20 kHz brickwall (49.3 dB at 19.5 kHz) read None and now
+  False; upsamples to 96 kHz read 28-29 dB. The search now runs to 1.3
+  kHz under Nyquist. LAME read its cut at 20.3-20.9 kHz from 96 kbit/s up
+  (73.9-80.2 dB) and at 17 kHz at 64, so MP3 at 64-320 kbit/s still falls
+  back. The synthetic set still reads 324 of 400 clips and 0 of 500
+  controls.
 
 Measured after the fix on a synthetic set (`declip_verdict` review, 12 s
 speech- and music-like programme, 5 seeds, rails 0.6 and 0.9 with 0.5 %

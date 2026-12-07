@@ -24,7 +24,7 @@ hard-clipped at full scale is then found by `count`, and unclipped 8-bit, mu-law
 Soft saturation (a tanh-like tape or preamp curve) is not a rail and mostly does not fire (tanh k=1.5 and k=3 never,
 k=8 on 1 of 5 seeds); adeclip, which repairs flat tops, has nothing to repair there either.
 
-Review fix 2 (2026-12-07): each channel's mean is taken off first (a DC offset moved one polarity's rail away from the
+Review fix 2 (2026-12-07): each channel's DC is taken off first (a DC offset moved one polarity's rail away from the
 other's), a pile counts only where two or more kept frames peak in it (or up to `OVERSHOOT_BINS` over it) with a
 log-RMS spread of `HELD_SPREAD` or more (a held tone's crest, or the inner crest of a rich held waveform, is not a
 rail: organ notes read 20.0 and now 1.54, a low-passed square 27.1 and now 1.76, held sine notes 5.5 and now 0), a
@@ -32,7 +32,13 @@ polarity with fewer than `MIN_SAMPLES` samples or a channel with too few kept fr
 read 0, and a spectrum with a lossy coder's low-pass (`coded_cliff_db`) gives None unless a polarity fires, since a
 coder smears the pile into the programme's own shape (an MP3 of a clip read 0.82). A constant channel reads 0.
 
-The channel is read in blocks of `BLOCK_FRAMES` frames, five passes (DC, frame RMS, peaks with the frames' own peaks,
+Review fix 3 (2026-12-07): the DC taken off is the slow DC (`slow_dc`, the frame means over `DC_WINDOW_S`), not one
+mean per channel: a 0.2 Hz drift at 8 % of the rail read 1.51 / 1.35 and now 5.57 / 4.91. A still DC stays one mean,
+so a quantiser's grid holds. A cliff at `CODER_TOP_HZ` or over counts as a coder's only where the band over it is
+emptied (`CODED_SILENCE_DB`): a 20 kHz brickwall on a 48 kHz capture read None and now False, while MP3 at 64-320
+kbit/s (LAME's cut read at 20.3-20.9 kHz at 44.1 and 48 kHz from 96 kbit/s up, 17 kHz at 64) still falls back.
+
+The channel is read in blocks of `BLOCK_FRAMES` frames, six passes (frame means, frame RMS, peaks with the frames' own peaks,
 the floor's lowest sample, histogram) and up to `CLIFF_SEGMENTS` short segments for the spectrum, so the extra memory
 stays a few MB whatever the tape's length.
 
@@ -62,6 +68,13 @@ STEP_SAMPLES = 1 << 18
 BLOCK_FRAMES = 256
 # Samples per block of the DC pass.
 DC_BLOCK = 1 << 20
+# The slow DC is the mean of the frame means over about `DC_WINDOW_S`, linear between frame centres: a drift (a
+# capture's coupling settling, a 0.2 Hz wander) moves the rail with it, which one mean per channel cannot follow.
+DC_WINDOW_S = 0.5
+DC_FRAMES = int(round(DC_WINDOW_S / FRAME_S)) | 1
+# A slow DC that moves by under `DC_MOVE` of the channel's peak is one mean: a quantiser's levels then stay on its
+# grid, which a sample-by-sample offset would scatter into a step too fine to read.
+DC_MOVE = 0.01
 # A rail is the peak of the frames that reach it: a pile counts only where `MIN_PILE_FRAMES` or more kept frames peak
 # from one bin under it to `OVERSHOOT_BINS` over it (a low-passed rail rings over its level) and their log-RMS spreads
 # by `HELD_SPREAD` or more. A held tone piles at its crest with every frame of the note at one RMS, and the crest of a
@@ -70,10 +83,16 @@ MIN_PILE_FRAMES = 2
 OVERSHOOT_BINS = 10
 HELD_SPREAD = 0.02
 # A lossy coder's low-pass: the long-term spectrum falls by `CODED_CLIFF_DB` or more from the band 0.5-1.5 kHz under a
-# frequency to the band 0.2-1.2 kHz over it, somewhere from `CLIFF_LOW_HZ` to `CLIFF_TOP` of the rate.
+# frequency to the band 0.2-1.2 kHz over it, somewhere from `CLIFF_LOW_HZ` to `CLIFF_EDGE_HZ` under Nyquist. A cliff
+# read at `CODER_TOP_HZ` or over is a coder's only where it falls `CODED_SILENCE_DB` or more: a coder empties the band
+# over its cut, while a converter's or a resampler's brickwall (at 20 kHz on 48 kHz, 22 kHz after an upsample) keeps
+# the capture's own noise over it (a 20 kHz brickwall under -90 dBFS of noise read 48.7 dB at 19.5 kHz, MP3 at 48 kHz
+# 74-78 dB at 20.5-20.9 kHz).
 CODED_CLIFF_DB = 40.0
+CODER_TOP_HZ = 19000.0
+CODED_SILENCE_DB = 71.0
 CLIFF_LOW_HZ = 8000.0
-CLIFF_TOP = 0.445
+CLIFF_EDGE_HZ = 1300.0
 CLIFF_STEP_HZ = 100.0
 CLIFF_SEGMENT = 2048
 CLIFF_SEGMENTS = 128
@@ -100,45 +119,83 @@ def constant(values):
     return True
 
 
-def _frame_rms(values, frame, frames, offset=0.0):
-    rms = np.empty(frames)
+def _frame_rows(values, frame, first, last):
+    return np.asarray(values[slice(first * frame, last * frame)], dtype=np.float64).reshape(-1, frame)
+
+
+def _frame_means(values, frame, frames):
+    """Per frame, the mean of `values`, and the channel's peak (non-finite samples left out)."""
+    means, peak = np.empty(frames), 0.0
     for first in range(0, frames, BLOCK_FRAMES):
         last = min(first + BLOCK_FRAMES, frames)
-        span = slice(first * frame, last * frame)
-        block = np.asarray(values[span], dtype=np.float64).reshape(-1, frame) - offset
+        rows = _frame_rows(values, frame, first, last)
+        means[first:last] = np.nansum(rows, axis=1) / frame
+        peak = max(peak, float(np.nanmax(np.abs(rows), initial=0.0)))
+    return means, peak
+
+
+def _moving_sum(values):
+    """The sum of `values` over the `DC_FRAMES` centred on each (fewer at the ends), as long as `values`."""
+    first = DC_FRAMES // 2
+    return np.convolve(values, np.ones(DC_FRAMES), "full")[first:][: len(values)]
+
+
+def slow_dc(values, frame):
+    """Per frame of `values`, the slow DC: the mean of the frame means over `DC_FRAMES` frames, or the channel's mean
+    where that moves by under `DC_MOVE` of its peak (None under 3 frames)."""
+    frames = len(values) // frame
+    if frames < 3:
+        return None
+    means, peak = _frame_means(values, frame, frames)
+    dc = _moving_sum(means) / _moving_sum(np.ones(frames))
+    return dc if np.ptp(dc) >= DC_MOVE * peak else np.full(frames, dc_offset(values))
+
+
+def dc_rows(dc, frame, first, last):
+    """The slow DC of frames `first` to `last` per sample, `(frames, frame)`, linear between the frame centres."""
+    lo, hi = max(first - 1, 0), min(last + 1, len(dc))
+    centres = (np.arange(lo, hi) + 0.5) * frame - 0.5
+    return np.interp(np.arange(first * frame, last * frame), centres, dc[lo:hi]).reshape(-1, frame)
+
+
+def _frame_rms(values, frame, dc):
+    rms = np.empty(len(dc))
+    for first in range(0, len(dc), BLOCK_FRAMES):
+        last = min(first + BLOCK_FRAMES, len(dc))
+        block = _frame_rows(values, frame, first, last) - dc_rows(dc, frame, first, last)
         rms[first:last] = np.sqrt(np.mean(block**2, axis=1))
     return rms + 1e-12
 
 
-def kept_frames(values, frame, offset=0.0):
-    """The frames whose RMS moves by over `STEADY` (log) from both neighbours, as do their neighbours' (None: under 3)."""
-    frames = len(values) // frame
-    if frames < 3:
+def kept_frames(values, frame, dc):
+    """The frames whose RMS (less the slow DC `dc`) moves by over `STEADY` (log) from both neighbours, as do their
+    neighbours' (None when `dc` is None: under 3 frames)."""
+    if dc is None:
         return None
-    moves = np.abs(np.diff(np.log(_frame_rms(values, frame, frames, offset)))) > STEADY
+    moves = np.abs(np.diff(np.log(_frame_rms(values, frame, dc)))) > STEADY
     keep = np.concatenate(([False], moves[1:] & moves[:-1], [False]))
     return keep & np.concatenate(([False], keep[:-1])) & np.concatenate((keep[1:], [False]))
 
 
-def _kept_blocks(values, frame, keep, offset=0.0):
-    """The kept frames of `values` less `offset` as float64 `(frames, frame)` blocks of at most `BLOCK_FRAMES` frames,
-    or all of `values` as one 1-D block when `keep` is None."""
+def _kept_blocks(values, frame, keep, dc):
+    """The kept frames of `values` less the slow DC `dc` as float64 `(frames, frame)` blocks of at most `BLOCK_FRAMES`
+    frames, or all of `values` less their mean as one 1-D block when `keep` is None."""
     if keep is None:
-        yield np.asarray(values, dtype=np.float64) - offset
+        yield np.asarray(values, dtype=np.float64) - dc_offset(values)
         return
     for first in range(0, len(keep), BLOCK_FRAMES):
-        chosen = keep[slice(first, first + BLOCK_FRAMES)]
+        last = min(first + BLOCK_FRAMES, len(keep))
+        chosen = keep[first:last]
         if chosen.any():
-            span = slice(first * frame, (first + len(chosen)) * frame)
-            block = np.asarray(values[span], dtype=np.float64)
-            yield block.reshape(-1, frame)[chosen] - offset
+            yield (_frame_rows(values, frame, first, last) - dc_rows(dc, frame, first, last))[chosen]
 
 
 def unsteady(values, rate=None):
-    """The samples of the kept frames of `values`, DC removed (all of them under 3 frames)."""
+    """The samples of the kept frames of `values`, the slow DC removed (all of them, less their mean, under 3 frames)."""
     values = np.asarray(values)
-    frame, offset = frame_length(rate), dc_offset(values)
-    blocks = [block.ravel() for block in _kept_blocks(values, frame, kept_frames(values, frame, offset), offset)]
+    frame = frame_length(rate)
+    dc = slow_dc(values, frame)
+    blocks = [block.ravel() for block in _kept_blocks(values, frame, kept_frames(values, frame, dc), dc)]
     return np.concatenate(blocks) if blocks else np.zeros(0)
 
 
@@ -287,9 +344,10 @@ def polarity_ratio(folded):
 
 
 def _channel_blocks(values, rate):
-    frame, offset = frame_length(rate), dc_offset(values)
-    keep = kept_frames(values, frame, offset)
-    return lambda: _kept_blocks(values, frame, keep, offset)
+    frame = frame_length(rate)
+    dc = slow_dc(values, frame)
+    keep = kept_frames(values, frame, dc)
+    return lambda: _kept_blocks(values, frame, keep, dc)
 
 
 def channel_ratio(values, rate=None):
@@ -326,17 +384,32 @@ def _drop_at(spectrum, freqs, centre):
     return float(np.median(under) - np.median(over))
 
 
-def coded_cliff_db(values, rate=None):
-    """The steepest fall of the long-term spectrum of `values` (at `rate`) between `CLIFF_LOW_HZ` and `CLIFF_TOP` of the
-    rate, in dB from the band 0.5-1.5 kHz under a frequency to 0.2-1.2 kHz over it (0 when too short or too slow)."""
+def cliff(values, rate=None):
+    """The steepest fall of the long-term spectrum of `values` (at `rate`) from `CLIFF_LOW_HZ` to `CLIFF_EDGE_HZ` under
+    Nyquist, in dB from the band 0.5-1.5 kHz under a frequency to 0.2-1.2 kHz over it, and that frequency ((0, 0) when
+    too short or too slow)."""
     rate = rate or DEFAULT_RATE
     starts = _segment_starts(len(values))
-    centres = np.arange(CLIFF_LOW_HZ, CLIFF_TOP * rate, CLIFF_STEP_HZ)
+    centres = np.arange(CLIFF_LOW_HZ, rate / 2 - CLIFF_EDGE_HZ, CLIFF_STEP_HZ)
     if not len(starts) or not len(centres):
-        return 0.0
+        return 0.0, 0.0
     spectrum = _spectrum_db(values, starts)
     freqs = np.fft.rfftfreq(CLIFF_SEGMENT, 1.0 / rate)
-    return max(_drop_at(spectrum, freqs, centre) for centre in centres)
+    drops = [_drop_at(spectrum, freqs, centre) for centre in centres]
+    steepest = int(np.argmax(drops))
+    return drops[steepest], float(centres[steepest])
+
+
+def coded_cliff_db(values, rate=None):
+    """The fall of `cliff` in dB."""
+    return cliff(values, rate)[0]
+
+
+def coder_lowpass(values, rate=None):
+    """True when the spectrum of `values` shows a lossy coder's low-pass: a cliff of `CODED_CLIFF_DB` under
+    `CODER_TOP_HZ`, or of `CODED_SILENCE_DB` (an emptied band) at any frequency."""
+    drop, centre = cliff(values, rate)
+    return drop >= CODED_SILENCE_DB or (drop >= CODED_CLIFF_DB and centre < CODER_TOP_HZ)
 
 
 def _channels(signal):
@@ -365,4 +438,4 @@ def analog_clipped(signal, rate=None):
     scanner then falls back to `count`), else False."""
     columns = _channels(signal).T
     reads = [read for column in columns for read in channel_reads(column, rate)]
-    return _verdict(reads, any(coded_cliff_db(column, rate) >= CODED_CLIFF_DB for column in columns))
+    return _verdict(reads, any(coder_lowpass(column, rate) for column in columns))
