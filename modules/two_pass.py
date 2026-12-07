@@ -640,12 +640,13 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
 def _one_scene_wow(mode, work_dir, original_wav, segmentation, outputs):
     """A one-scene tape with `two_pass_wow_correct`: the single pass (the incumbent render) on the wow-corrected source,
     synced and muxed as two-pass does; False (the single pass on `original_wav`) with the key off, when the correction
-    left the tape as it was, or when no engine of two-pass applies. The correction keeps the scene's length, so the
+    left the tape as it was (no scene held wow, or it failed), or when no engine of two-pass applies (a mode other than
+    APL, cathar or auto is refused before anything is read). The correction keeps the scene's length, so the
     A/V length the mux corrects to is the video's as before."""
-    if not cfg.TWO_PASS_WOW_CORRECT:
+    if not cfg.TWO_PASS_WOW_CORRECT or mode not in (APL, CATHAR, AUTO):
         return False
-    corrected = wow_correct.apply(original_wav, work_dir, segmentation)
-    if corrected == original_wav:
+    corrected = wow_correct.corrected_or_none(original_wav, work_dir, segmentation)
+    if corrected is None:
         return False
     tape_engine, tape_strategy = _tape_scan(mode, corrected)
     if tape_engine not in (APL, CATHAR):

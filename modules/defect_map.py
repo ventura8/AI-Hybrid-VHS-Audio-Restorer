@@ -39,7 +39,16 @@ import numpy as np
 import soundfile as sf
 
 from modules import config as cfg
-from modules import defect_audibility, defect_impulses, defect_levels, defect_pump, defect_pump_fullband, defect_spans, track_flip
+from modules import (
+    defect_audibility,
+    defect_impulses,
+    defect_levels,
+    defect_pump,
+    defect_pump_fullband,
+    defect_spans,
+    event_repair,
+    track_flip,
+)
 
 VERSION = 2
 CACHE_NAME = "defect_map.json"
@@ -175,8 +184,13 @@ def _linear_events(analysis):
 
 
 def _map(rate, sha, events):
-    """The map's JSON object."""
-    return {"version": VERSION, "settings": settings_digest(), "sample_rate": rate, "source_sha": sha, "events": events}
+    """The map's JSON object. With `two_pass_linear_hiss_cap` on it also carries `repair_settings`, the digest without
+    the linear detector's constants, which a repair group map (no `linear` events) keeps in its place
+    (`event_repair.group_map`), so toggling the cap leaves a repair render's cache key as it was."""
+    document = {"version": VERSION, "settings": settings_digest(), "sample_rate": rate, "source_sha": sha, "events": events}
+    if cfg.TWO_PASS_LINEAR_HISS_CAP:
+        document[event_repair.REPAIR_SETTINGS] = settings_digest(linear=False)
+    return document
 
 
 def write(defect_map, work_dir):
@@ -211,17 +225,18 @@ def _constants(module):
     return {name: repr(value) for name, value in sorted(vars(module).items()) if name.isupper() and isinstance(value, plain)}
 
 
-def settings_digest():
+def settings_digest(linear=None):
     """A digest of everything the map depends on besides the source: this module's and the detectors' constants (the
     map's own `VERSION` included), the critical level the clicks' audibility is read at, and `two_pass_hop_ms`, the
-    row the pass 1 readings the span kinds take are cut at. A change to any of them rebuilds a cached map."""
+    row the pass 1 readings the span kinds take are cut at. A change to any of them rebuilds a cached map. `linear`
+    (default: `two_pass_linear_hiss_cap`) folds in the linear detector's (`track_flip`) constants."""
     detectors = (sys.modules[__name__], defect_audibility, defect_impulses, defect_levels, defect_pump, defect_spans)
     document = {module.__name__: _constants(module) for module in detectors}
     document["critical_level_db"] = repr(defect_audibility.hiss_floor.L_CRIT_DB)
     document["two_pass_hop_ms"] = repr(cfg.TWO_PASS_HOP_MS)
     if cfg.DEFECT_PUMP_FULLBAND:
         document[defect_pump_fullband.__name__] = _constants(defect_pump_fullband)
-    if cfg.TWO_PASS_LINEAR_HISS_CAP:
+    if cfg.TWO_PASS_LINEAR_HISS_CAP if linear is None else linear:
         document[track_flip.__name__] = _constants(track_flip)
     return hashlib.sha256(json.dumps(document, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 

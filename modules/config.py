@@ -1127,6 +1127,17 @@ def _reject_config_value(param_name, raw_value, default):
     return default
 
 
+def _linear_hiss_cap(raw_value, tracked_print):
+    """`two_pass_linear_hiss_cap`, which caps the tracked print: on only with `two_pass_tracked_print` on. Without the
+    tracked print the cap would multiply a factor of ones and change nothing, so it is treated as off with a WARNING."""
+    if not bool(raw_value):
+        return False
+    if not tracked_print:
+        print("[Warning] two_pass_linear_hiss_cap needs two_pass_tracked_print; the cap is treated as off.")
+        return False
+    return True
+
+
 def _normalize_choice(raw_value, allowlist, field_name, fallback):
     """Validates string choice against an allowlist, warning and returning fallback on mismatch."""
     if isinstance(raw_value, str) and raw_value.strip().lower() in allowlist:
@@ -1799,7 +1810,7 @@ TWO_PASS_CONTROL_CURVES = bool(CONFIG.get("two_pass_control_curves", False))
 TRACKED_PRINT_BOUNDED = bool(CONFIG.get("tracked_print_bounded", False))
 TRACKED_PRINT_MAX_RAISE_DB = float(CONFIG.get("tracked_print_max_raise_db", 3.0))
 TRACKED_PRINT_SPP_MAX_HZ = float(CONFIG.get("tracked_print_spp_max_hz", 8000.0))
-TWO_PASS_LINEAR_HISS_CAP = bool(CONFIG.get("two_pass_linear_hiss_cap", False))
+TWO_PASS_LINEAR_HISS_CAP = _linear_hiss_cap(CONFIG.get("two_pass_linear_hiss_cap", False), TWO_PASS_TRACKED_PRINT)
 TWO_PASS_LINEAR_HISS_CAP_HZ = float(CONFIG.get("two_pass_linear_hiss_cap_hz", 12000.0))
 TWO_PASS_DEFECT_MAP = bool(CONFIG.get("two_pass_defect_map", False))
 DEFECT_PUMP_FULLBAND = bool(CONFIG.get("defect_pump_fullband", False))

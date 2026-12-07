@@ -2126,8 +2126,11 @@ Read it before measuring hum again. No holdout clip was used.
   row the stronger stands; events start at `row * hop`, pass 1's row start.
 - `two_pass_linear_hiss_cap` (off; `two_pass_linear_hiss_cap_hz` 12000)
   holds the tracked print's factor at or under one there on linear-only
-  frames; it acts only with `two_pass_tracked_print` or
-  `two_pass_control_curves` on. Screen flags:
+  frames; it needs `two_pass_tracked_print` (alone, or with control
+  curves only, the factor is all ones: the config warns and turns the cap
+  off; review fixes 4). Repair group maps carry the map's `repair_settings`
+  digest, without `track_flip`'s constants, so the cap misses no neural
+  cache. Screen flags (cap plus tracked print):
   `D:/ai_restore_work/v152/flags_LINCAP.txt` (prepared, not queued).
 - No Dolby B flag: speech's soft, bright fricatives raise the high-band
   share as the level falls, like an undecoded track, so it would fire on

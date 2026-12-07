@@ -111,6 +111,19 @@ def apply(original_wav, work_dir, segmentation):
         return original_wav
 
 
+def corrected_or_none(original_wav, work_dir, segmentation):
+    """`apply`'s corrected file, or None when it left the tape as it was: the key off, the correction failed, or no
+    scene held wow to correct (no time map saved beside it, so the file is a plain copy, which is removed)."""
+    result = apply(original_wav, work_dir, segmentation)
+    if result == original_wav:
+        return None
+    if (Path(result).parent / WARP_NAME).exists():
+        return result
+    Path(result).unlink(missing_ok=True)
+    log_msg("    [Wow] No scene held wow to correct: the tape goes on as it is.")
+    return None
+
+
 def correct_file(source, target, bounds):
     """`source` written to `target` with each `(start, stop)` span (samples) corrected on its own; the rest copied
     blockwise. The file is written to a partial and published with `os.replace` (`hygiene.atomic_target`); the
