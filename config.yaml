@@ -1330,6 +1330,12 @@ two_pass_whole_repair: false
 # work folder as defect_map.json; pass 1 writes it with this key or
 # two_pass_defect_repair on, whose repair reads it. Off keeps every output's bytes. See docs/configuration.md, "Two-Pass Restoration".
 two_pass_defect_map: false
+# The defect map's second pump reader (modules/defect_pump_fullband.py):
+# breathing read at 14-20 kHz, over the programme's band, against the band's
+# minimum-statistics floor and the lagged programme; asked only where the
+# first reader finds no pump. Off keeps every map's and output's bytes. See
+# docs/configuration.md, "The Defect Map".
+defect_pump_fullband: false
 # cathar's declick, decrackle, inpaint, declip and dehum on the defect map's
 # click, crackle, dropout, clip and hum events, ahead of auto_pure_linear's
 # chain (modules/cathar_repair_apl.py); APL's own repair of those events and

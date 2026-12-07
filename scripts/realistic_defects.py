@@ -38,6 +38,7 @@ from pathlib import Path
 import numpy as np
 import scipy.signal
 import soundfile as sf
+from scipy.ndimage import uniform_filter1d
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -679,6 +680,34 @@ def inject_breathing_v2(mono, rate, noise, rng, margin_db):
     release_s = float(rng.uniform(*BREATHING_V2_RELEASE_S))
     peak_db = float(rng.uniform(*BREATHING_V2_LIFT_DB))
     return _compander_floor(mono, rate, noise, rng, margin_db, (peak_db, peak_db / BREATHING_V2_SLOPE, release_s))
+
+
+# A full-band hiss for `breathing_v2_fullband` (opt-in). The bank's tape-noise windows are
+# band-limited: 30-50 dB down above 13-15 kHz (the captures' own codecs and the linear
+# track's ~10 kHz head-gap loss), while the Piper speech reaches 11 kHz, so a breathing hiss
+# in `breathing_v2` sits wholly under the programme's band and no reader found it (best 9 of
+# 30 at the false-alarm targets). A Hi-Fi track's FM carrier noise reaches 20 kHz; its
+# 50 us de-emphasis tilts it down, about 3 dB per octave over the reference band. The window
+# keeps every bin it holds where it is above the target; where it falls under, an
+# independent Gaussian fill (on the class's own stream) brings it up to the target level.
+FULL_BAND_REFERENCE_HZ = (6000.0, 10000.0)
+FULL_BAND_FROM_HZ = 10000.0
+FULL_BAND_TILT_DB_PER_OCTAVE = 3.0
+FULL_BAND_SMOOTH_HZ = 500.0
+
+
+def full_band_noise(noise, rate, rng):
+    """`noise` with its band above `FULL_BAND_FROM_HZ` filled to its 6-10 kHz level, tilted 3 dB per octave."""
+    noise = np.asarray(noise, dtype=np.float64)
+    spectrum = np.fft.rfft(noise)
+    freqs = np.fft.rfftfreq(len(noise), 1.0 / rate)
+    power = uniform_filter1d(np.abs(spectrum) ** 2, max(1, int(FULL_BAND_SMOOTH_HZ * len(noise) / rate)))
+    reference = (freqs >= FULL_BAND_REFERENCE_HZ[0]) & (freqs < FULL_BAND_REFERENCE_HZ[1])
+    octaves = np.log2(np.maximum(freqs, FULL_BAND_REFERENCE_HZ[1]) / FULL_BAND_REFERENCE_HZ[1])
+    target = np.mean(power[reference]) * 10.0 ** (-FULL_BAND_TILT_DB_PER_OCTAVE * octaves / 10.0)
+    missing = np.where(freqs >= FULL_BAND_FROM_HZ, np.maximum(target - power, 0.0), 0.0)
+    fill = np.fft.rfft(rng.normal(0.0, 1.0, len(noise))) * np.sqrt(missing / len(noise))
+    return np.fft.irfft(spectrum + fill, len(noise)).astype(np.float32)
 
 
 def _compander_floor(mono, rate, noise, rng, margin_db, law):

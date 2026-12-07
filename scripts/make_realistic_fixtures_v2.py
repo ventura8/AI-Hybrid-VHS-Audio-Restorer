@@ -109,6 +109,7 @@ from scripts.realistic_defects import (
     WOW_HEALTHY_RMS,
     assemble_stereo,
     build_noise_bank,
+    full_band_noise,
     inject_breathing,
     inject_breathing_hiss,
     inject_breathing_v2,
@@ -322,6 +323,11 @@ PUMP_LONG_SECONDS = 60.0
 # 6-12 dB at the peaks and released in 0.2-0.5 s (`scripts/realistic_defects.py`), on 15 s
 # clips; `breathing` stays as realistic-v2 holds it. A stream of its own (seed + 7).
 BREATHING_V2_CLASSES = {"breathing_v2": ("breathingv2",)}
+# `breathing_v2_fullband` (opt-in, `--breathing-v2-fullband DRAWS`): the same breathing over a
+# tape noise filled to 20 kHz (`full_band_noise`), so the breath reaches past the speech's
+# 11 kHz; the floor is full-band too, so the band over 11 kHz never holds the breath alone.
+# A stream of its own (seed + 8).
+BREATHING_V2_FULLBAND_CLASSES = {"breathing_v2_fullband": ("breathingv2",)}
 STEADY_FLOOR_DEFECTS = frozenset({"pumplong", "steadyfloor"})
 DIGITAL_MUTE_CLASS = "digitalmute"
 DIGITAL_MUTE_GAPS = (1, 3)
@@ -901,6 +907,17 @@ def _breathing_v2_of(clean_paths, out_dir, segment_frames, noise_bank, others, r
     return _build_pump_wow(clean_paths, out_dir, segment_frames, noise_bank, others, rng, draws, BREATHING_V2_CLASSES)
 
 
+def _breathing_v2_fullband_of(clean_paths, out_dir, segment_frames, noise_bank, others, run):
+    """The opt-in `breathing_v2_fullband` class, `options["breathing_v2_fullband"]` draws per voice on seed + 8."""
+    seed, voice, options = run
+    draws = int(options.get("breathing_v2_fullband", 0))
+    if draws <= 0:
+        return []
+    rng = np.random.default_rng([seed + 8, voice])
+    bank = [full_band_noise(noise, FIXTURE_SAMPLE_RATE, rng) for noise in noise_bank]
+    return _build_pump_wow(clean_paths, out_dir, segment_frames, bank, others, rng, draws, BREATHING_V2_FULLBAND_CLASSES)
+
+
 def _overlaps(span, other):
     return span[0] < other[1] and other[0] < span[1]
 
@@ -999,6 +1016,7 @@ def _build(clean_paths, out_dir, segment_frames, max_segments, noise_bank, other
         out_dir.mkdir(parents=True, exist_ok=True)
         records = _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options)
         records += _breathing_v2_of(clean_paths, out_dir, segment_frames, noise_bank, others, (seed, voice, options))
+        records += _breathing_v2_fullband_of(clean_paths, out_dir, segment_frames, noise_bank, others, (seed, voice, options))
         return records + _pump_long_of(clean_paths, out_dir, noise_bank, others, (seed, voice, options))
     out_dir.mkdir(parents=True, exist_ok=True)
     records = _build_speech_led(
@@ -1010,6 +1028,7 @@ def _build(clean_paths, out_dir, segment_frames, max_segments, noise_bank, other
         records += _build_digital_mute(clean_paths, out_dir, segment_frames, noise_bank, others, np.random.default_rng([seed + 3, voice]))
     records += _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options)
     records += _breathing_v2_of(clean_paths, out_dir, segment_frames, noise_bank, others, (seed, voice, options))
+    records += _breathing_v2_fullband_of(clean_paths, out_dir, segment_frames, noise_bank, others, (seed, voice, options))
     return records + _pump_long_of(clean_paths, out_dir, noise_bank, others, (seed, voice, options))
 
 
@@ -1076,13 +1095,22 @@ def _parse_args():
         help="DRAWS fixtures per voice of breathing_v2 (the hiss lifted 6-12 dB, 0.2-0.5 s release); 0: none",
     )
     parser.add_argument(
+        "--breathing-v2-fullband",
+        type=int,
+        default=0,
+        metavar="DRAWS",
+        help="DRAWS fixtures per voice of breathing_v2_fullband (breathing_v2 over tape noise filled to 20 kHz); 0: none",
+    )
+    parser.add_argument(
         "--tile-crossfade-ms",
         type=float,
         default=0.0,
         help="Join the repeated 4 s tape-noise windows with an equal-power crossfade this long; 0 keeps the calibrated butt join",
     )
     parser.add_argument(
-        "--only-wow-pump-classes", action="store_true", help="Write only the pump and wow classes (and --pump-long's, --breathing-v2's)"
+        "--only-wow-pump-classes",
+        action="store_true",
+        help="Write only the pump and wow classes (and --pump-long's, --breathing-v2's, --breathing-v2-fullband's)",
     )
     parser.add_argument(
         "--hum-model",
@@ -1126,6 +1154,7 @@ def main():
                 "pump_wow": args.wow_pump_classes,
                 "pump_long": args.pump_long,
                 "breathing_v2": args.breathing_v2,
+                "breathing_v2_fullband": args.breathing_v2_fullband,
                 "only": args.only_wow_pump_classes,
             },
         )

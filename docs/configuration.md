@@ -1654,6 +1654,56 @@ reader finds audible breathing no better than `breathing_hiss`: its pause
 median absorbs a slow release, so a breathing floor reads half its lift.
 The detector is unchanged.
 
+A pump-reader study on `breathing_v2` (2026-12-07) found no reader that
+reaches 70% recall at 1 of realistic-v2's 455 and 3 of the 235 IA hunt
+excerpts: the best of every cue tried (the loud-over-quiet lift per band
+and percentile, 200 Hz to 14 kHz, the floor's minimum, median and maximum
+lift, the gap and decay after a word, three cues at a time on a threshold
+grid) found 9 of 30. Three things make it unanswerable on that set:
+
+- the bank's tape-noise windows are band-limited, 30-50 dB down above
+  13-15 kHz, so the breathing hiss holds no band of its own;
+- the Piper speech reaches 11 kHz and carries its own broadband noise,
+  which rises with each word, the very law a breathing floor follows;
+- realistic-v2's `modnoise` class correlates 0.76-0.93 with the programme
+  over 11.5 kHz, so a band-level law cannot tell it from breathing.
+
+Do not repeat the search on `breathing_v2`: no band under 11 kHz is free.
+
+The opt-in `breathing_v2_fullband` class
+(`make_realistic_fixtures_v2.py --breathing-v2-fullband DRAWS`, stream
+seed + 8; every other fixture keeps its bytes) is the same breathing over a
+tape noise filled to 20 kHz (`realistic_defects.full_band_noise`): each
+window keeps its own spectrum, and where it falls under its 6-10 kHz level
+tilted 3 dB per octave (a Hi-Fi track's FM noise after its 50 us
+de-emphasis) a Gaussian fill on the class's stream brings it up, from
+10 kHz. The floor and the breath are both full-band, so the band over the
+speech never holds the breath alone.
+
+On it the "floor where the programme cannot reach" reader
+(`modules/defect_pump_fullband.py`, `defect_pump_fullband`, off) takes the
+14-20 kHz band over its minimum statistics (the least 0.5 s mean over 3 s)
+and the 200 Hz-10 kHz programme through a peak follower falling 29 dB/s,
+and flags a window whose band lifts 2-8 dB loud over quiet, correlates
+with the follower at 0.35 or more, follows it at 0.15-0.6 dB per dB and
+spreads under 10 dB over the loud frames:
+
+| Set | `defect_pump_fullband` | `defect_pump` | Either |
+| --- | --- | --- | --- |
+| `breathing_v2_fullband`, seed 4242 | 26/30 | 13/30 | 26/30 |
+| `breathing_v2_fullband`, seed 5151 (held out) | 28/30 | 14/30 | 30/30 |
+| `breathing_v2` (band-limited) | 9/30 | 3/30 | 11/30 |
+| realistic-v2, no pump class (`modnoise` 0/5) | 0/455 | 0/455 | 0/455 |
+| IA hunt excerpts | 1/238 | 3/238 | 3/238 |
+
+`modnoise` is counted as a negative: it is noise modulated by the
+programme, a fault of its own, and none of its 5 fixtures reads as
+breathing (its slope 0.75-1.05 and lift 9-11 dB stand outside the law).
+The one IA flag is pingu-a-very-special-wedding (lift 2.6 dB, r 0.56,
+slope 0.31). The thresholds were set on seed 4242 and held on seed 5151.
+The map asks the reader only where `defect_pump` finds no pump, and only
+with the key on; off, the map and its settings digest keep their bytes.
+
 ### Model cache
 
 `processing._separator_params` passes audio-separator's precision switches
@@ -1762,6 +1812,7 @@ renders"). The ear's confirmation campaign
 | Key | Ear verdict |
 | -------------------------------- | ----------------------------------- |
 | `two_pass_defect_map` | PENDING |
+| `defect_pump_fullband` | PENDING (v1.5.2) |
 | `two_pass_defect_repair` | tripped (1 strict, 0 material): off |
 | `two_pass_gap_similarity` | PENDING (v1.5.2) |
 | `two_pass_repair_before_print` | PENDING |
