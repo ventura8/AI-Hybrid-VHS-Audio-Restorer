@@ -142,8 +142,15 @@ def test_the_joining_is_a_fixpoint_whatever_the_order(gaps):
     merged = event_plan.merged_gaps(gaps, 48000, lambda event: 0, 2)
     assert _spans(merged) == _spans(event_plan.merged_gaps(gaps[::-1], 48000, lambda event: 0, 2))
     for channel in (0, 1):
-        spans = sorted((start, stop) for event, start, stop in merged if event["channel"] == channel)
-        assert all(earlier[1] < later[0] for earlier, later in zip(spans, spans[1:]))
+        assert _disjoint(_channel_spans(merged, channel))
+
+
+def _channel_spans(merged, channel):
+    return sorted((start, stop) for event, start, stop in merged if event["channel"] == channel)
+
+
+def _disjoint(spans):
+    return all(earlier[1] < later[0] for earlier, later in zip(spans, spans[1:]))
 
 
 def test_a_click_between_two_dropouts_joins_both():

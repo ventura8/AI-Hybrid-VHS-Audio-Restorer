@@ -151,7 +151,20 @@ def test_restore_blended_without_a_blended_group():
 def test_base_stitches_when_a_group_moved(monkeypatch, tmp_path):
     monkeypatch.setattr(two_pass, "stitch", lambda groups, rate, total, path, pad: path)
     groups = [SimpleNamespace(engine="cathar")]
-    assert switch._base(groups, SimpleNamespace(path="inc.wav"), tmp_path, (1000, 10)) == tmp_path / "stitched.wav"
+    out = tmp_path / "stitched.wav"
+    assert switch._base(groups, SimpleNamespace(path="inc.wav"), out, (1000, 10)) == out
+
+
+def test_restore_blended_writes_the_stitch_and_the_blend_by_their_shipping_names(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(switch, "_base_without", lambda groups, chosen, incumbent, where: seen.setdefault("base", where[0]))
+    monkeypatch.setattr(switch, "_layers", lambda groups, chosen, where: [])
+    monkeypatch.setattr(switch.sf, "info", lambda path: SimpleNamespace(samplerate=1000))
+    monkeypatch.setattr(switch.region_blend, "blend", lambda base, layers, path, ramp: path)
+    groups = [SimpleNamespace(engine="switch_x")]
+    monkeypatch.setattr(switch, "is_blended", lambda name: True)
+    assert switch.restore_blended(groups, SimpleNamespace(path="inc.wav"), tmp_path, 1000, 10) == tmp_path / "blended.wav"
+    assert seen["base"] == tmp_path / "stitched.wav"
 
 
 class _AsciiOut(io.StringIO):
