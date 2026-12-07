@@ -259,13 +259,26 @@ def _render_alternate(original, where, incumbent, spec):
     tp = _tp()
     engine, overrides, duration = spec
     strategy = incumbent.strategy if engine == incumbent.engine else tp._scan(original, engine)
-    stamp = fingerprint(engine, overrides, _plain(strategy), sf.info(str(original)).frames, duration, config_digest())
+    stamp = fingerprint(
+        engine, overrides, _plain(strategy), sf.info(str(original)).frames, duration, config_digest(), *_model_stamp(overrides)
+    )
     if not overrides:
         fresh_dir(where, stamp)
         return tp.render(original, where, engine, strategy, duration)
     fresh_dir(tp._unfinished_cleared(where, presets.read_result), stamp)
     overlay = presets.write_overlay(where, cfg.CONFIG, two_pass_cathar_auto.carried(model_switch.marked(overrides)))
     return presets.run_child(original, where, engine, strategy, overlay, where.parent / "stage_cache")
+
+
+def _model_stamp(overrides):
+    """A switched model's code and weights stamp (`model_code_stamp`) as one extra fingerprint part; none without a
+    model, so every other alternate keeps its stamp."""
+    model = str((overrides or {}).get(SWITCH_MODEL_KEY) or "")
+    if not model:
+        return []
+    from .two_pass_group_presets import model_code_stamp
+
+    return [model_code_stamp(model)]
 
 
 @timed("group regions")
@@ -316,31 +329,32 @@ class GroupSource:
         out[slice(start - first, stop - first)] = tp._as_channels(read, len(out[0]))
 
 
-def restore_blended(groups, incumbent, folder, rate, total):
+def restore_blended(groups, incumbent, folder, rate, total, names=("stitched.wav", "blended.wav")):
     """The tape with each group whose choice is blended (`is_blended`) laid over the rest in the gain domain; None when
     no group chose one (the stitch then runs as before).
 
     The rest is the incumbent when every other group kept it, else the stitch with the blended groups' incumbent spans
-    in their place; each blended group's render then takes its scenes through `region_blend.blend`.
+    in their place; each blended group's render then takes its scenes through `region_blend.blend`. `names` are the
+    base stitch's and the blend's file names in `folder` (the whole-file check writes its own).
     """
     chosen = [group for group in groups if is_blended(group.engine)]
     if not chosen:
         return None
-    base = _base_without(groups, chosen, incumbent, (folder, rate, total))
+    base = _base_without(groups, chosen, incumbent, (Path(folder) / names[0], rate, total))
     layers = _layers(groups, chosen, (rate, total, sf.info(str(base)).samplerate))
     log_msg(f"  [Two-pass] Blending {len(chosen)} group(s) in the gain domain ({cfg.TWO_PASS_BLEND_RAMP_S:g} s ramps).")
-    return region_blend.blend(base, layers, Path(folder) / "blended.wav", cfg.TWO_PASS_BLEND_RAMP_S)
+    return region_blend.blend(base, layers, Path(folder) / names[1], cfg.TWO_PASS_BLEND_RAMP_S)
 
 
 def _base_without(groups, chosen, incumbent, where):
     """The base the chosen groups are blended over: each set to its incumbent span for the stitch, then back to its
-    choice; `where` is `(folder, rate, total)`."""
-    folder, rate, total = where
+    choice; `where` is `(stitch path, rate, total)`."""
+    out, rate, total = where
     picks = [(group.engine, group.gain) for group in chosen]
     try:
         for group in chosen:
             _as_incumbent(group, incumbent, rate)
-        return _base(groups, incumbent, folder, (rate, total))
+        return _base(groups, incumbent, out, (rate, total))
     finally:
         for group, (engine, gain) in zip(chosen, picks):
             group.engine, group.gain = engine, gain
@@ -355,13 +369,13 @@ def _as_incumbent(group, incumbent, rate):
     group.engine, group.gain = tp.INCUMBENT, 1.0
 
 
-def _base(groups, incumbent, folder, where):
+def _base(groups, incumbent, out, where):
     """The incumbent render when every group holds it now, else the stitch; `where` is `(rate, total)`."""
     tp = _tp()
     rate, total = where
     if all(group.engine == tp.INCUMBENT for group in groups):
         return incumbent.path
-    return tp.stitch(groups, rate, total, Path(folder) / "stitched.wav", pad_samples(rate))
+    return tp.stitch(groups, rate, total, Path(out), pad_samples(rate))
 
 
 def _layers(groups, chosen, where):

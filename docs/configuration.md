@@ -606,7 +606,9 @@ the whole incumbent is read once per tape. Each decision is logged with
 the guard values before and after. With `two_pass_judge_own_span` on, the
 group-level verdicts that make a render provisional are read on the trimmed
 span; the whole-file check reads the whole tape either way. Short groups
-judged by the cluster gate do not reach it.
+judged by the cluster gate do not reach it. A `switch_` or `region_` pick
+is read blended in the gain domain, as it ships (`restore_blended`); the
+cumulative check reads the same way.
 
 **The cumulative whole-file check**
 (`two_pass_gate_whole_file_cumulative`, off until the ear confirms it; it
