@@ -100,6 +100,13 @@ WOW_TRACK_FIELDS = 6
 WOW_TRACK_NEAR_FIELDS = 3
 WOW_TRACK_SHARE = 0.8
 WOW_TRACK_RADIUS_S = 42e-6
+# A field off its fit is moved, or kept, field by field (round 7): a loss is carried where the gains within this
+# many fields, each clipped to this many times the median candidate's, sum over 0 (round 5's flutter grid: 66,507
+# found, round 6's train-wide sum 66,511; worse than `retrack` off on 0 of the review's 344 wow cases). Its
+# polarity is the majority of its own parity's fields within this many either side.
+MOVE_NEIGHBOURS = 150
+MOVE_CLIP = 4.0
+POLARITY_FIELDS = 8
 # The glitch's core: the fold's bins this many robust deviations over its median and at least this share of the
 # peak's height, padded by hifi-decode's 35 us either side, no longer than the maximum.
 GLITCH_EDGE_DEVIATIONS = 4.0
@@ -378,7 +385,11 @@ def locate(envelope, phase, period, radius):
 
 def _one_way(signal):
     """The magnitude of a signal's prediction residual in its blocks' robust deviations (0 where a block is unread)."""
-    residual, scale = _residual(signal)
+    return _scaled(*_residual(signal))
+
+
+def _scaled(residual, scale):
+    """`residual`'s magnitude in its blocks' robust deviations `scale` (0 where a block is unread)."""
     return np.where(np.isfinite(scale), np.abs(residual) / scale, 0.0)
 
 
@@ -388,8 +399,13 @@ def outlier_envelope(signal):
     A forward prediction filter smears an impulse over the order's samples after it, a backward one over those before
     it; only the impulse itself stands out both ways, so the glitch is located, and sized, without the smear.
     """
-    signal = np.asarray(signal, dtype=np.float64)
-    return np.minimum(_one_way(signal), _one_way(signal[::-1])[::-1])
+    return envelope_and_polarity(np.asarray(signal, dtype=np.float64))[0]
+
+
+def envelope_and_polarity(signal):
+    """(`outlier_envelope`, the sign of the forward prediction residual): one forward residual read for both."""
+    residual, scale = _residual(signal)
+    return np.minimum(_scaled(residual, scale), _one_way(signal[::-1])[::-1]), np.sign(residual)
 
 
 def detect(signal, sample_rate, rates=FIELD_RATES_HZ):
@@ -401,7 +417,7 @@ def detect(signal, sample_rate, rates=FIELD_RATES_HZ):
     signal = np.asarray(signal, dtype=np.float64)
     if not np.all(np.isfinite(signal)):
         return None
-    envelope = outlier_envelope(signal)
+    envelope, polarity = envelope_and_polarity(signal)
     head = envelope[: int(SEARCH_S * sample_rate)]
     if len(head) < MIN_FIELDS * sample_rate / min(rates):
         return None
@@ -411,7 +427,7 @@ def detect(signal, sample_rate, rates=FIELD_RATES_HZ):
         period, profile, fields = plain
         phase, before, after = glitch_shape(profile, period, sample_rate, fields)
         return _located(locate(envelope, phase, period, radius), before, after, period)
-    return _wow_train(envelope, head, sample_rate, rates, radius, signed_envelope(signal, envelope))
+    return _wow_train(envelope, head, sample_rate, rates, radius, polarity * envelope)
 
 
 def _folded_train(head, sample_rate, rates, half):
@@ -423,11 +439,6 @@ def _folded_train(head, sample_rate, rates, half):
     if not is_train(window, period, score):
         return None
     return period, fold(window, period, int(round(period))), len(window) / period
-
-
-def signed_envelope(signal, envelope):
-    """The outlier envelope signed by the forward prediction residual: a field-locked glitch keeps one polarity."""
-    return np.sign(_residual(signal)[0]) * envelope
 
 
 def _wow_train(envelope, head, sample_rate, rates, radius, signed):
@@ -449,41 +460,125 @@ def _wow_train(envelope, head, sample_rate, rates, radius, signed):
 def retrack(envelope, instants, period, radius, signed=None):
     """The glitches found again within `radius` of their tracked phase (`WOW_TRACK_FIELDS`); 0 keeps them.
 
-    The fields standing off the fit by more than `radius` move to the peaks near it only when those peaks, together,
-    read more glitch score than the fields' own: the outlier level signed by the train's polarity (`signed`; without it they
-    always move), so a programme peak of either polarity scores near nothing. Under 0.3 % wow at 8 Hz with 0.1 % flutter
-    at 20 Hz, under 3 fields a cycle, the quadratic cannot follow and its peaks are the noise beside glitches already
-    found: the train then stays as located. Every field is kept (`distinct_fields`).
+    A field standing off the fit by more than `radius` moves to the peak near it where the peak reads more glitch
+    score than the field's own (`_moves_gain`, field by field), a peak two fields reach counted for the one nearer
+    its fit only. Under 0.3 % wow at 8 Hz with 0.1 % flutter at 20 Hz, under 3 fields a cycle, the quadratic cannot
+    follow and its peaks are the noise beside glitches already found: those fields then stay as located. Every field
+    is kept (`distinct_fields`). `instants` are sorted.
     """
     if radius < 1 or not len(instants):
         return instants
-    centres = np.asarray([tracked_position(instants, instant, period, radius) for instant in instants])
+    centres = tracked_positions(instants, period, radius)
     found = np.asarray([_peak_near(envelope, centre, radius) for centre in centres], dtype=np.int64)
-    outlier = np.abs(instants - centres) > radius
-    moved = outlier & _moves_gain(signed, instants, found, outlier)
+    found = _shared_peaks_back(np.where(np.abs(instants - centres) > radius, found, instants), instants, centres)
+    moved = (found != instants) & _moves_gain(signed, instants, found, period)
     return distinct_fields(np.where(moved, found, instants), instants, centres)
 
 
-def _moves_gain(signed, instants, found, outlier):
-    """Whether the outliers' peaks near the fit read more signed glitch score, in the train's polarity, than their own.
+def _shared_peaks_back(found, instants, centres):
+    """`found` with a peak that another field already holds, or that two fields reach, left to the field nearest its
+    fit; the others keep their own instants, so no peak is scored twice."""
+    held = np.isin(found, instants[found == instants]) & (found != instants)
+    found = np.where(held, instants, found)
+    return np.where(_repeats(found, instants, centres), instants, found)
 
-    Without a signed envelope they always move (round 5)."""
+
+def _repeats(chosen, instants, centres):
+    """Whether each field's choice repeats one a field nearer its fit (in `chosen`'s order of ties) already made."""
+    order = np.lexsort((np.abs(instants - centres), chosen))
+    repeat = np.zeros(len(chosen), dtype=bool)
+    repeat[order[1:]] = chosen[order[1:]] == chosen[order[:-1]]
+    return repeat
+
+
+def _moves_gain(signed, instants, found, period):
+    """Whether each candidate field's move gains: its peak near the fit reads more signed glitch score than its own,
+    or its neighbours carry it.
+
+    The score is the outlier level signed by the field's local polarity (`field_polarity`), so a programme peak of
+    the other polarity scores near nothing; where the neighbours hold no polarity it is the level itself. Wow's
+    real glitches often read under the noise peak a field sits on, so a field that loses still moves where the
+    gains within `MOVE_NEIGHBOURS` fields, each clipped to `MOVE_CLIP` times the median candidate's, sum over 0
+    and its own loss stays within that clip: one large loss vetoes no other field, one large gain carries no other,
+    and a loss past the clip is never carried. Without a signed envelope every candidate moves (round 5)."""
     if signed is None:
-        return True
-    polarity = np.sign(np.median(signed[instants]))
-    return polarity * np.sum(signed[found[outlier]]) > polarity * np.sum(signed[instants[outlier]])
+        return np.ones(len(instants), dtype=bool)
+    polarity = field_polarity(signed, instants, period)
+    own, near = signed[instants], signed[found]
+    candidate = found != instants
+    gain = np.where(polarity == 0, np.abs(near) - np.abs(own), polarity * (near - own))
+    gain = np.where(candidate, gain, 0.0)
+    return (gain > 0) | _carried(gain, candidate)
+
+
+def _carried(gain, candidate):
+    """Whether each candidate's loss is carried: its neighbours' clipped gains sum over 0 and the loss is in the clip."""
+    if not candidate.any():
+        return candidate
+    bound = MOVE_CLIP * np.median(np.abs(gain[candidate]))
+    local = _window_sum(np.clip(gain, -bound, bound), MOVE_NEIGHBOURS)
+    return candidate & (local > 0) & (gain >= -bound)
+
+
+def _window_sum(values, half):
+    """Each entry's sum over the entries within `half` positions of it, through one cumulative sum."""
+    cumulative = np.concatenate(([0.0], np.cumsum(values)))
+    index = np.arange(len(values))
+    return cumulative[np.minimum(index + half + 1, len(values))] - cumulative[np.maximum(index - half, 0)]
+
+
+def field_polarity(signed, instants, period):
+    """Each field's polarity: the majority sign of the fields of its own parity within `POLARITY_FIELDS` of it, itself
+    left out (0 without a two-to-one majority). A head-switching train may alternate polarity field to field, or
+    change it along the tape; one train-wide sign reads 0 on the first and moved nothing (round 6)."""
+    field = np.concatenate(([0], np.cumsum(np.round(np.diff(instants) / period)))).astype(np.int64)
+    signs = np.sign(signed[instants])
+    polarity = np.zeros(len(instants))
+    for parity in (0, 1):
+        members = np.flatnonzero(field % 2 == parity)
+        votes = _window_sum(signs[members], POLARITY_FIELDS) - signs[members]
+        count = _window_sum(np.ones(len(members)), POLARITY_FIELDS) - 1.0
+        polarity[members] = np.where(np.abs(votes) >= count / 3.0, np.sign(votes), 0.0)
+    return polarity
 
 
 def distinct_fields(chosen, instants, centres):
     """`chosen` with each field that lands on a peak another field took sent back to its own instant, the one nearest
-    its fit keeping the peak; still colliding, every field keeps its own instant. Sorted, one per field."""
-    order = np.lexsort((np.abs(instants - centres), chosen))
-    repeat = np.zeros(len(chosen), dtype=bool)
-    repeat[order[1:]] = chosen[order[1:]] == chosen[order[:-1]]
-    kept = np.where(repeat, instants, chosen)
-    if len(np.unique(kept)) < len(kept):
-        kept = np.asarray(instants)
+    its fit keeping the peak; a field sent back onto another's choice sends that one back in turn, so only the
+    colliding fields return. Sorted, one per field."""
+    kept = np.where(_repeats(chosen, instants, centres), instants, chosen)
+    clash = _clashing(kept, instants)
+    while clash.any():
+        kept = np.where(clash, instants, kept)
+        clash = _clashing(kept, instants)
     return np.sort(kept).astype(np.int64)
+
+
+def _clashing(kept, instants):
+    """The moved fields whose choice another field also holds."""
+    values, counts = np.unique(kept, return_counts=True)
+    return np.isin(kept, values[counts > 1]) & (kept != instants)
+
+
+def tracked_positions(instants, period, radius):
+    """Each sorted instant's tracked position (`tracked_position`), its windows found by bisection: O(n log n)."""
+    windows = [_window_bounds(instants, period, fields) for fields in (WOW_TRACK_NEAR_FIELDS, WOW_TRACK_FIELDS)]
+    return np.asarray([_tracked_at(instants, k, period, radius, windows) for k in range(len(instants))])
+
+
+def _window_bounds(instants, period, fields):
+    """(first, stop) of the instants within `fields` periods and a half of each instant."""
+    reach = fields * period + period / 2
+    return np.searchsorted(instants, instants - reach, "left"), np.searchsorted(instants, instants + reach, "right")
+
+
+def _tracked_at(instants, k, period, radius, windows):
+    """The k-th instant's tracked position: the near fit where it holds the neighbourhood, else the wide one."""
+    near, wide = (slice(low[k], high[k]) for low, high in windows)
+    centre, coherent = _fit_window(instants[near], instants[k], period, radius)
+    if coherent:
+        return centre
+    return _fit_window(instants[wide], instants[k], period, radius)[0]
 
 
 def tracked_position(instants, instant, period, radius):
@@ -496,7 +591,12 @@ def tracked_position(instants, instant, period, radius):
 
 def _robust_fit(instants, instant, period, radius, fields):
     """(the fit's position at `instant`, whether it holds the field, its two neighbours and `WOW_TRACK_SHARE`)."""
-    near = instants[np.abs(instants - instant) <= fields * period + period / 2].astype(np.float64)
+    return _fit_window(instants[np.abs(instants - instant) <= fields * period + period / 2], instant, period, radius)
+
+
+def _fit_window(window, instant, period, radius):
+    """`_robust_fit` on the instants of its window."""
+    near = window.astype(np.float64)
     index = np.round((near - instant) / period)
     if len(np.unique(index)) < 3:
         return float(np.median(near - index * period)), False
@@ -509,16 +609,26 @@ def _robust_fit(instants, instant, period, radius, fields):
 
 def _consensus(index, positions, radius):
     """The positions within `radius` of the quadratic through three of them that the most lie within it of."""
-    triples = np.asarray(list(combinations(range(len(index)), 3)))
-    x, y = index[triples], positions[triples]
-    distinct = (x[:, 0] != x[:, 1]) & (x[:, 1] != x[:, 2]) & (x[:, 0] != x[:, 2])
-    x, y = x[distinct], y[distinct]
-    predicted = sum(y[:, [k]] * _lagrange(x, k, index) for k in range(3))
+    triples, bases = _triple_bases(tuple(index))
+    y = positions[triples]
+    predicted = sum(y[:, [k]] * bases[k] for k in range(3))
     held = np.abs(predicted - positions) <= radius
     counts = held.sum(axis=1)
     misses = np.where(held, np.abs(predicted - positions), 0.0).sum(axis=1)
     best = np.lexsort((misses, -counts))[0]
     return held[best]
+
+
+@functools.lru_cache(maxsize=256)
+def _triple_bases(index):
+    """(the triples of distinct field indices, each one's three Lagrange bases at `index`), kept per index pattern: a
+    steady train's windows share one pattern, so a field's fit reads them without rebuilding them."""
+    index = np.asarray(index)
+    triples = np.asarray(list(combinations(range(len(index)), 3)))
+    x = index[triples]
+    distinct = (x[:, 0] != x[:, 1]) & (x[:, 1] != x[:, 2]) & (x[:, 0] != x[:, 2])
+    triples, x = triples[distinct], x[distinct]
+    return triples, tuple(_lagrange(x, k, index) for k in range(3))
 
 
 def _lagrange(x, k, at):
