@@ -1776,6 +1776,38 @@ see today's files. Muxed
 outputs are video containers (MKV, MOV, MP4) that carry 64-bit sizes; the
 WAV muxer is never the final container.
 
+### v1.5.2 plan: pass 1 drives the whole-tape render
+
+v1.5.2 (in progress) moves two-pass v2's gains from the group renders into
+the whole-tape render, where the noise print and the level are learned on
+the whole tape. Both switches ship off unless the AI ear's screen passes
+them:
+
+- **A. Control curves.** `two_pass_control_curves` sets the suppressor's
+  knobs per frame from pass 1's route and hiss audibility, through a
+  bounded table (`two_pass_control_table`, learned on the Tata tapes and
+  the IA corpus, never on the holdout). v1.5.1 deferred it because the
+  shipped table is all zero.
+- **B. Whole-tape defect repair.** `two_pass_whole_repair` (planned name)
+  repairs each defect pass 1 mapped at its own span inside the whole-tape
+  render, before the noise prints are learned, so a repair no longer needs
+  a group render to reach the output.
+
+Why: in v1.5.1's campaign the incumbent gate let 3 of 87 groups win
+(`D:/ai_restore_work/v151_v2_confirm/TWO_PASS_WINS.md`). Of the
+better-scoring group renders, 87 were blocked by `hiss_prog_kept_soft_db`
+alone, 37 by `balance_top_db` and 30 by `hiss_pump_db`, the same groups on
+every screen: a scene rendered alone loses the whole-tape print and level,
+and takes soft programme with the hiss.
+
+Screen against the current release. The v1.5.1 screens were compared with
+v1.5.0's baselines; read again against a v1.5.1 no-switch reference,
+defect repair (screen 01) turns from a trip into a tie, while the other
+screens' trips stay the switches' own
+(`D:/ai_restore_work/v151_v2_confirm/BASELINE_ARTIFACT_TRIPS.md`). A
+campaign screen renders the current release with no switch first and
+judges every switch against those renders.
+
 ## Listener-Round Settings
 
 Keys both engines share, set by the self-driving loops of the listener round

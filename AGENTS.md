@@ -235,6 +235,19 @@ alignment:
   one joins through the gain-domain blend (`modules/region_blend.py`,
   `two_pass_blend_ramp_s`), never a waveform crossfade
   (`modules/two_pass_switch.py`); both wait for the ear's confirmation.
+  v1.5.2 (in progress) lets pass 1's analysis drive the whole-tape render
+  instead of rendering scenes alone: the suppressor's settings follow pass
+  1's route and hiss audibility frame by frame (`two_pass_control_curves`,
+  a learned `two_pass_control_table`), and each defect pass 1 found is
+  repaired at its span in the whole-tape render before the noise prints are
+  learned (`two_pass_whole_repair`, planned). Both ship off until the ear's
+  screen passes them. The lesson of v1.5.1's campaign: group renders won 3
+  of 87 groups, because a scene rendered alone loses the whole-tape print
+  and level (87 better-scoring renders were blocked by
+  `hiss_prog_kept_soft_db` alone); and a campaign screen is compared
+  against the current release's no-switch renders, never an older
+  release's (against v1.5.0 defect repair read as a trip, against v1.5.1 a
+  tie; `docs/releases/v1.5.2.md`).
 
 ______________________________________________________________________
 
