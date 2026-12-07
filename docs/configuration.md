@@ -1406,6 +1406,19 @@ Each block fits its own hum series and finds its own glitch train.
   least squares on the tracked phase, steadied by a 15-frame running median
   and overlap-added. On synthetic tests the hum (drifting 0.3 Hz) came down
   33-35 dB under a voice and a chord, the programme moved under -30 dB.
+  The note guard (`hum_subtract.quiet_caps`, v1.5.2) holds each harmonic's
+  amplitude to the hum the span carries where programme is absent: its level
+  in the fit frames within 3 dB of the span's quiet floor (the 10th
+  percentile of the frames' levels, digital zeros left out), plus 3 dB. A
+  harmonic that stands no line 6 dB over the quietest of the levels a quarter
+  and half a fundamental either side in those frames is not subtracted. Before
+  it, a note held 1 s or longer on a line passed the line gate and the
+  running median: on 8 s at 44.1 kHz (50 Hz hum, harmonics 1-5 at 0.02 / k,
+  a 0.1 note at 150 Hz between pauses) a 0.6 s note kept 28%, 1 s 9%, 6 s 7%;
+  with the guard each keeps 91%, the hum at 50/100/200/250 Hz coming down as
+  before (within 1 dB), and a hum-free 50 and 150 Hz programme lost 99.6% of
+  its RMS, now none. Plain hum with pauses is removed as before (-58.9 dB).
+  A note that fills a whole span with no pause in it still reads as hum.
   Overlapping hum spans that share a channel are joined before the fit
   (`hum_subtract.merged`, 2026-12-03): spans are patched in turn, and a span
   fitted after an overlapping one used to read audio that span had already
