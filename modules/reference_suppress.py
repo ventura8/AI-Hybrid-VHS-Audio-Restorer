@@ -117,6 +117,81 @@ def scene_weights(scenes, count):
     return np.eye(count)[scenes]
 
 
+class SceneWeights:
+    """Per-frame scene weights held sparse: `index` and `weight` are `(frames, k)`, a frame's weight over its scenes in
+    `index` (k is the most scenes one frame blends, two unless change points sit closer than the ramp; padding weighs
+    nothing). Holds what the dense `(frames, scenes)` matrix holds in O(frames) memory."""
+
+    def __init__(self, index, weight):
+        self.index, self.weight = np.asarray(index, dtype=np.int64), np.asarray(weight, dtype=np.float64)
+
+    @classmethod
+    def of(cls, scenes):
+        """`scenes` as sparse weights: as given when already, a scene index per frame as one-hot, dense weights
+        (frames, scenes) by their non-zero entries."""
+        if isinstance(scenes, cls):
+            return scenes
+        scenes = np.asarray(scenes)
+        if scenes.ndim == 1:
+            return cls(scenes[:, None], np.ones((len(scenes), 1)))
+        return cls(*_nonzero_columns(scenes.astype(np.float64)))
+
+    def dot(self, values):
+        """Per frame, the weighted sum of `values` (one per scene)."""
+        return np.sum(self.weight * np.asarray(values)[self.index], axis=1)
+
+    def row(self, frame, raises):
+        """Frame `frame`'s weighted sum of the scenes' rows of `raises`."""
+        return self.weight[frame] @ raises[self.index[frame]]
+
+
+def _nonzero_columns(dense):
+    """`(index, weight)` of the non-zero entries of each row of `dense`, padded with scene 0 at weight 0."""
+    order = np.argsort(dense == 0.0, axis=1, kind="stable")[:, : max(1, int(np.max(np.count_nonzero(dense, axis=1), initial=1)))]
+    return order, np.take_along_axis(dense, order, axis=1)
+
+
+def _kernel_window(times):
+    """`(kernel, offsets)` of `ramp`: the normalised Hann kernel and, per tap, the frame offset `convolve1d` reads."""
+    step = float(times[1] - times[0]) if len(times) > 1 else RAMP_S
+    width = max(1, int(round(RAMP_S / step)))
+    kernel = np.hanning(width + 2)[1:-1]
+    # convolve1d flips the kernel and, for an even length, reads one tap further on.
+    return kernel[::-1] / kernel.sum(), np.arange(width) - width // 2 + (1 - width % 2)
+
+
+def ramped_scenes(scenes, times):
+    """`ramp(scene_weights(scenes, count), times)` held sparse (`SceneWeights`): a frame whose window holds one scene
+    weighs it 1, the frames within the ramp of a change point blend the scenes in their window by the kernel."""
+    scenes = np.asarray(scenes, dtype=np.int64)
+    kernel, offsets = _kernel_window(times)
+    last = len(scenes) - 1
+    changes = np.concatenate(([0], np.cumsum(scenes[1:] != scenes[:-1])))
+    frames = np.arange(len(scenes))
+    mixed = np.flatnonzero(changes[np.clip(frames + offsets.min(), 0, last)] != changes[np.clip(frames + offsets.max(), 0, last)])
+    window = scenes[np.clip(mixed[:, None] + offsets[None, :], 0, last)]
+    index, weight = _grouped(window, kernel)
+    full_index = np.zeros((len(scenes), index.shape[1]), dtype=np.int64)
+    full_weight = np.zeros((len(scenes), index.shape[1]))
+    full_index[:, 0], full_weight[:, 0] = scenes, 1.0
+    full_index[mixed], full_weight[mixed] = index, weight
+    return SceneWeights(full_index, full_weight)
+
+
+def _grouped(window, kernel):
+    """Per row of `window` (scene per tap), `(index, weight)`: each distinct scene and the kernel taps it holds,
+    summed; at least one column."""
+    order = np.argsort(window, axis=1, kind="stable")
+    values, taps = np.take_along_axis(window, order, axis=1), kernel[order]
+    group = np.concatenate((np.zeros((len(window), 1), dtype=np.int64), np.cumsum(values[:, 1:] != values[:, :-1], axis=1)), axis=1)
+    columns = int(np.max(group, initial=0)) + 1
+    rows = np.repeat(np.arange(len(window)), window.shape[1])
+    index, weight = np.zeros((len(window), columns), dtype=np.int64), np.zeros((len(window), columns))
+    index[rows, group.ravel()] = values.ravel()
+    np.add.at(weight, (rows, group.ravel()), taps.ravel())
+    return index, weight
+
+
 class FramePlan:
     """Per suppressor frame: the print's level `scale`, the scenes' weights over their per-bin raises (`raises`; a
     scene index per frame, or weights ramped across each change point), and the settings' curves (`{knob: per frame
@@ -125,7 +200,7 @@ class FramePlan:
 
     def __init__(self, scale, scenes, raises, curves, cap=None):
         self.raises = np.asarray(raises, dtype=np.float64)
-        self.scale, self.scenes, self.curves, self.cap = scale, scene_weights(scenes, len(self.raises)), curves, cap
+        self.scale, self.scenes, self.curves, self.cap = scale, SceneWeights.of(scenes), curves, cap
 
     def ceiling(self):
         """The most the combined factor may raise the print: `max_raise_db()` as a power ratio."""
@@ -133,13 +208,13 @@ class FramePlan:
 
     def peak_db(self):
         """The highest combined raise over the frames, in dB, as capped (bounded above by the scenes' highest bin)."""
-        peak = np.max(self.scale * (self.scenes @ np.max(self.raises, axis=1)))
+        peak = np.max(self.scale * self.scenes.dot(np.max(self.raises, axis=1)))
         return float(10.0 * np.log10(np.clip(peak, 1.0, self.ceiling())))
 
     def noise_factor(self, frame):
         """The print's factor per bin at `frame`: the level scale times the per-bin raise, within 1 and the ceiling
         together, except where the linear cap holds it to one."""
-        factor = np.clip(self.scale[frame] * (self.scenes[frame] @ self.raises), 1.0, self.ceiling())
+        factor = np.clip(self.scale[frame] * self.scenes.row(frame, self.raises), 1.0, self.ceiling())
         if self.cap is None or not self.cap[0][frame]:
             return factor
         return np.where(self.cap[1], np.minimum(factor, 1.0), factor)
@@ -265,7 +340,7 @@ def _tracked(reference_wav, timeline, noise, frames):
     scale = hiss_scale(timeline, rows)
     scenes, raises = scene_raises(reference_wav, timeline, noise, (times, scale))
     # The same ramp on both, so the level and the per-bin raise change together across each step.
-    return ramp(scale, times), ramp(scene_weights(scenes, len(raises)), times), raises
+    return ramp(scale, times), ramped_scenes(scenes, times), raises
 
 
 def _trackable(timeline, times):
