@@ -99,7 +99,8 @@ import numpy as np
 import scipy.signal
 import soundfile as sf
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if str(Path(__file__).resolve().parent.parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts import realistic_hum
 from scripts.realistic_defects import (
@@ -381,7 +382,7 @@ def _trim_pauses(mono, rate):
     for start, stop in pauses:
         allowed = PAUSE_LONGEST_S if (start, stop) == longest else PAUSE_MAX_S
         half = int(allowed * rate / 2)
-        keep[start + half : stop - half] = False
+        keep[slice(start + half, stop - half)] = False
     return mono[keep]
 
 
@@ -395,7 +396,7 @@ def _with_breaths(mono, rate, rng):
         breath = scipy.signal.lfilter(b, a, rng.normal(0.0, 1.0, length))
         envelope = np.sin(np.pi * np.arange(length) / length) ** 0.7
         breath *= envelope * level / (float(np.sqrt(np.mean(breath**2))) + 1e-12)
-        out[stop - length : stop] += breath.astype(np.float32)
+        out[slice(stop - length, stop)] += breath.astype(np.float32)
     return out
 
 
@@ -413,7 +414,7 @@ def _with_gaps(mono, rate):
     phrase = int(gap * (1.0 - GAP_SHARE) / GAP_SHARE)
     pieces, start = [], 0
     while start < len(mono):
-        pieces.append(mono[start : start + phrase])
+        pieces.append(mono[slice(start, start + phrase)])
         pieces.append(np.zeros(gap, dtype=np.float32))
         start += phrase
     out = np.concatenate(pieces)
@@ -995,7 +996,7 @@ def _renamed(out_dir, record, suffix):
     name = record["name"] + suffix
     renamed = dict(record, name=name)
     for key in ("clean", "target", "degraded"):
-        new = name + record[key][len(record["name"]) :]
+        new = name + record[key][slice(len(record["name"]), None)]
         (out_dir / record[key]).replace(out_dir / new)
         renamed[key] = new
     return renamed

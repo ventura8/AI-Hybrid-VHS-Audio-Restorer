@@ -40,7 +40,8 @@ import scipy.signal
 import soundfile as sf
 from scipy.ndimage import uniform_filter1d
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if str(Path(__file__).resolve().parent.parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from modules.utils import FFMPEG_BIN
 
@@ -385,7 +386,7 @@ def inject_crackle(mono, rate, rng):
     for position in rng.integers(0, max(1, len(mono) - CRACKLE_TAIL), count):
         amplitude = float(rng.uniform(*CRACKLE_LEVEL)) * peak * float(rng.choice([-1.0, 1.0]))
         tail = np.exp(-np.arange(CRACKLE_TAIL) / float(rng.uniform(4.0, 12.0))) * rng.normal(1.0, 0.3, CRACKLE_TAIL)
-        out[position : position + CRACKLE_TAIL] += (amplitude * tail).astype(np.float32)
+        out[slice(position, position + CRACKLE_TAIL)] += (amplitude * tail).astype(np.float32)
     return out
 
 
@@ -400,9 +401,9 @@ def inject_dropouts(mono, rate, rng):
         if len(mono) <= 2 * margin + length:
             break
         start = int(rng.integers(margin, len(mono) - margin - length))
-        out[start : start + edge] *= ramp
-        out[start + edge : start + length - edge] = 0.0
-        out[start + length - edge : start + length] *= ramp[::-1]
+        out[slice(start, start + edge)] *= ramp
+        out[slice(start + edge, start + length - edge)] = 0.0
+        out[slice(start + length - edge, start + length)] *= ramp[::-1]
     return out
 
 
@@ -483,7 +484,7 @@ def inject_head_switching(mono, rate, rng, field_hz=None):
     modulation = 1.0 + 0.4 * np.sin(2.0 * np.pi * 0.3 * time + rng.uniform(0, 6.28))
     for start in np.arange(0.0, len(mono) - burst, period):
         position = min(max(int(start + rng.uniform(-2, 2)), 0), len(mono) - burst)
-        out[position : position + burst] += (level * modulation[position] * rng.normal(0.0, 1.0, burst)).astype(np.float32)
+        out[slice(position, position + burst)] += (level * modulation[position] * rng.normal(0.0, 1.0, burst)).astype(np.float32)
     return out
 
 
@@ -526,7 +527,7 @@ def _bursts(mono, rate, rng, count, length_ms, band_hz, level_db):
         start = int(rng.integers(rate // 8, len(mono) - length - rate // 8))
         burst = scipy.signal.lfilter(b, a, rng.normal(0.0, 1.0, length))
         burst *= np.exp(-np.arange(length) / (0.3 * length)) * level / (_level_of(burst) + 1e-12)
-        out[start : start + length] += burst.astype(np.float32)
+        out[slice(start, start + length)] += burst.astype(np.float32)
     return out
 
 
@@ -591,7 +592,7 @@ def inject_breathing(mono, rate, noise, rng):
     envelope = envelope / (np.max(envelope) + 1e-12)
     noise = tile_noise(noise, len(mono))
     offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
-    breath = noise[offset : offset + len(mono)] / (_level_of(noise) + 1e-12)
+    breath = noise[slice(offset, offset + len(mono))] / (_level_of(noise) + 1e-12)
     gain = _level_of(mono) * (10.0 ** ((BREATHING_DB - 40.0) / 20.0))
     return (mono + breath * gain * (1.0 + (10.0 ** (BREATHING_DB / 20.0) - 1.0) * envelope)).astype(np.float32)
 
@@ -615,7 +616,7 @@ def inject_breathing_hiss(mono, rate, noise, rng, margin_db):
     noise = tile_noise(noise, len(mono))
     offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
     hiss_rms = _level_of(mono) / (10.0 ** (margin_db / 20.0))
-    extra = noise[offset : offset + len(mono)] / _level_of(noise) * hiss_rms * np.sqrt(10.0 ** (lift_db / 10.0) - 1.0)
+    extra = noise[slice(offset, offset + len(mono))] / _level_of(noise) * hiss_rms * np.sqrt(10.0 ** (lift_db / 10.0) - 1.0)
     return (mono + extra).astype(np.float32)
 
 
@@ -719,7 +720,7 @@ def _compander_floor(mono, rate, noise, rng, margin_db, law):
     noise = tile_noise(noise, len(mono))
     offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
     hiss_rms = _level_of(mono) / (10.0 ** (margin_db / 20.0))
-    extra = noise[offset : offset + len(mono)] / _level_of(noise) * hiss_rms * np.sqrt(10.0 ** (lift_db / 10.0) - 1.0)
+    extra = noise[slice(offset, offset + len(mono))] / _level_of(noise) * hiss_rms * np.sqrt(10.0 ** (lift_db / 10.0) - 1.0)
     return (mono + extra).astype(np.float32)
 
 
@@ -730,11 +731,11 @@ def inject_track_switch(mono, rate, noise, rng):
         return mono.astype(np.float32)
     start = int(rng.integers(rate // 2, len(mono) - length - rate // 2))
     b, a = scipy.signal.butter(4, TRACK_SWITCH_LOWPASS_HZ / (rate / 2), "low")
-    linear = scipy.signal.lfilter(b, a, mono[start : start + length])
+    linear = scipy.signal.lfilter(b, a, mono[slice(start, start + length)])
     noise = tile_noise(noise, length)
     hiss = noise[:length] / (_level_of(noise) + 1e-12) * _level_of(mono) * (10.0 ** ((TRACK_SWITCH_NOISE_DB - 30.0) / 20.0))
     out = mono.astype(np.float32).copy()
-    out[start : start + length] = (linear + hiss).astype(np.float32)
+    out[slice(start, start + length)] = (linear + hiss).astype(np.float32)
     return out
 
 
