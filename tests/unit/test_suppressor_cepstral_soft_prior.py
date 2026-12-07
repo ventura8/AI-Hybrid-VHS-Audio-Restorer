@@ -5,7 +5,7 @@ hiss alone stays; off, or without the cepstral upgrade, every output keeps its b
 import numpy as np
 import soundfile as sf
 
-from modules import reference_suppress, suppressor_gain
+from modules import reference_suppress, spectral_suppress, suppressor_gain
 from tests.unit.test_restoration_quality_hiss_floor import RATE, capture
 from tests.unit.test_restoration_quality_hiss_kept_soft import read
 from tests.unit.test_suppressor_gain import SETTINGS, _musical_noise, _noise_frames, _patch, _run, _speech_in_hiss
@@ -72,3 +72,23 @@ def test_the_musical_noise_cut_on_hiss_alone_stays(tmp_path, monkeypatch):
     raised, _path = _run(tmp_path, monkeypatch, "raised", cepstral_smoothing=True)
     assert _musical_noise(raised, frames) < 0.8 * _musical_noise(plain, frames)
     assert _musical_noise(raised, frames) <= 1.05 * _musical_noise(cepstral, frames)
+
+
+def _blocked(tmp_path, monkeypatch, size, prior):
+    """The suppressor's output on the voice in hiss under cepstral smoothing, its frames streamed `size` a block."""
+    monkeypatch.setattr(spectral_suppress, "BLOCK_FRAMES", size)
+    out, _path = _run(tmp_path, monkeypatch, f"blocks_{size}_{prior}", cepstral_smoothing=True)
+    return out
+
+
+def test_the_prior_does_not_depend_on_the_block_size(tmp_path, monkeypatch):
+    _prior(monkeypatch, True)
+    whole = _blocked(tmp_path, monkeypatch, 1000, True)
+    for size in (64, 256):
+        np.testing.assert_array_equal(_blocked(tmp_path, monkeypatch, size, True), whole)
+
+
+def test_the_prior_off_does_not_depend_on_the_block_size(tmp_path, monkeypatch):
+    _prior(monkeypatch, False)
+    whole = _blocked(tmp_path, monkeypatch, 1000, False)
+    np.testing.assert_array_equal(_blocked(tmp_path, monkeypatch, 64, False), whole)

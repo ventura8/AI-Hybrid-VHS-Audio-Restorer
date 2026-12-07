@@ -125,8 +125,9 @@ SOFT_PRESENCE = "omlsa_soft_presence"
 # the synthetic voice in tape hiss the soft reading went -0.88 dB with the mask alone, -0.84 held 3, -0.82 held 5 and
 # -0.81 held 9 (shipped -0.79, OM-LSA -1.00); the hiss left in the pauses stayed -67.3 dB on every hold.
 SOFT_PRESENCE_HOLD = 9
-# The reference frames read either side of a block for its held weights: the hold's half and the two 3-frame filters of
-# `soft_weights`, so every weight is the one the whole file reads, however the blocks are cut.
+# The reference frames read either side of a block for its soft weights (the prior's, the held presence's): the hold's
+# half and the two 3-frame filters of `soft_weights`, so every weight is the one the whole file reads, however the blocks
+# are cut.
 SOFT_PRESENCE_CONTEXT = SOFT_PRESENCE_HOLD // 2 + 2 * (SOFT_CONTEXT[0] // 2)
 
 
@@ -413,16 +414,52 @@ class SoftGuard:
 
 
 class SoftCells:
-    """The soft guard's cell weights (`soft_weights`, 1 kHz up), read one block of reference frames at a time."""
+    """The soft guard's cell weights (`soft_weights`, 1 kHz up), read one block of reference frames at a time. With the
+    reference file, each block is read with SOFT_PRESENCE_CONTEXT frames of it either side, so the weights do not reset
+    at a block edge: the same audio gives the same weights however its blocks are cut."""
 
-    def __init__(self, noise, rate):
+    def __init__(self, noise, rate, reference_wav=None):
         self.noise = noise
         self.band = soft_bins(rate, len(noise))
         self.weights = iter(())
+        self.reference_wav = reference_wav
+        self.first = 0
+
+    def seek(self, frame):
+        """Where the next block starts (frames)."""
+        self.first = frame
 
     def read_block(self, reference):
-        """The weights of a block of reference frames `(frames, channels, bins)`."""
-        self.weights = iter(soft_weights(np.mean(np.abs(reference) ** 2, axis=1), self.noise, self.band))
+        """The weights of a block of reference frames `(frames, channels, bins)`, read with their context."""
+        first = self.first
+        self.first += len(reference)
+        power, low = self._context_power(reference, first)
+        weights = self._held(soft_weights(power, self.noise, self.band))
+        self.weights = iter(weights[slice(first - low, first - low + len(reference))])
+
+    def _held(self, weights):
+        """The weights as the reader uses them: as read."""
+        return weights
+
+    def _context_power(self, reference, first):
+        """The channel-mean power of the block's frames and their context, and the frame it starts at."""
+        if self.reference_wav is None:
+            return np.mean(np.abs(reference) ** 2, axis=1), first
+        with sf.SoundFile(str(self.reference_wav)) as handle:
+            high = min(_frame_count(handle.frames), first + len(reference) + SOFT_PRESENCE_CONTEXT)
+            # A block that starts past the reference's last frame and its context reads no frame of it: all silence.
+            low = min(max(0, first - SOFT_PRESENCE_CONTEXT), high)
+            power = self._read_power(handle, low, high)
+        # The restored file can run a hop or more past the reference: its frames read as silence, so the weights always
+        # cover the block and its context.
+        short = max(0, first + len(reference) + SOFT_PRESENCE_CONTEXT - low - len(power))
+        return np.pad(power, ((0, short), (0, 0))), low
+
+    def _read_power(self, handle, low, high):
+        """The channel-mean power of the reference's frames [low, high); none when the span is empty."""
+        if low >= high:
+            return np.zeros((0, len(self.noise)))
+        return np.mean(np.abs(spectral_suppress._spectra(_read_frames(handle, low, high, handle.frames))) ** 2, axis=1)
 
 
 class SoftPrior(SoftCells):
@@ -445,52 +482,18 @@ class SoftPresence(SoftCells):
     absence at Q_MAX 0.95 and the presence under 0.5: the cell takes most of G_min. Inside the steady soft programme
     the presence is 1 and OM-LSA's gain equals the LSA one; the cut sits at the soft partials' edges in time."""
 
-    def __init__(self, noise, rate, reference_wav=None):
-        super().__init__(noise, rate)
-        self.reference_wav = reference_wav
-        self.first = 0
-
-    def seek(self, frame):
-        """Where the next block starts (frames)."""
-        self.first = frame
-
-    def read_block(self, reference):
-        """The weights of a block of reference frames, held SOFT_PRESENCE_HOLD frames in time. With the reference file,
-        the weights are read with SOFT_PRESENCE_CONTEXT frames of it either side, so they do not reset at a block edge."""
-        first = self.first
-        self.first += len(reference)
-        power, low = self._context_power(reference, first)
-        held = scipy.ndimage.maximum_filter(soft_weights(power, self.noise, self.band), size=(SOFT_PRESENCE_HOLD, 1), mode="nearest")
-        self.weights = iter(held[slice(first - low, first - low + len(reference))])
-
-    def _context_power(self, reference, first):
-        """The channel-mean power of the block's frames and their context, and the frame it starts at."""
-        if self.reference_wav is None:
-            return np.mean(np.abs(reference) ** 2, axis=1), first
-        with sf.SoundFile(str(self.reference_wav)) as handle:
-            high = min(_frame_count(handle.frames), first + len(reference) + SOFT_PRESENCE_CONTEXT)
-            # A block that starts past the reference's last frame and its context reads no frame of it: all silence.
-            low = min(max(0, first - SOFT_PRESENCE_CONTEXT), high)
-            power = self._read_power(handle, low, high)
-        # The restored file can run a hop or more past the reference: its frames read as silence, so `held` always
-        # covers the block and its context.
-        short = max(0, first + len(reference) + SOFT_PRESENCE_CONTEXT - low - len(power))
-        return np.pad(power, ((0, short), (0, 0))), low
-
-    def _read_power(self, handle, low, high):
-        """The channel-mean power of the reference's frames [low, high); none when the span is empty."""
-        if low >= high:
-            return np.zeros((0, len(self.noise)))
-        return np.mean(np.abs(spectral_suppress._spectra(_read_frames(handle, low, high, handle.frames))) ** 2, axis=1)
+    def _held(self, weights):
+        """The weights held SOFT_PRESENCE_HOLD frames in time."""
+        return scipy.ndimage.maximum_filter(weights, size=(SOFT_PRESENCE_HOLD, 1), mode="nearest")
 
     def raise_presence(self, presence):
         """The presence raised toward 1 where the frame's weight says soft programme."""
         return presence + next(self.weights) * (1.0 - presence)
 
 
-def _soft_readers(noise, rate, guard, prior):
+def _soft_readers(noise, rate, guard, prior, reference_wav):
     """The soft guard and the cepstral soft prior, each None when off."""
-    return (SoftGuard(noise, rate) if guard else None), (SoftPrior(noise, rate) if prior else None)
+    return (SoftGuard(noise, rate) if guard else None), (SoftPrior(noise, rate, reference_wav) if prior else None)
 
 
 def _presence_reader(noise, rate, on, absence, reference_wav):
@@ -524,14 +527,15 @@ class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
         # a constant gain floor max(G_min, max(0, F)) is max(G_min, F), the floor as before, bit for bit.
         self.masking = MaskingFloor(noise, rate, spl_offset_db(reference_wav), 0.0) if MASKING in upgrades else None
         self.floors = itertools.repeat(0.0)
-        self.soft, self.soft_prior = _soft_readers(noise, rate, soft_guard, soft_prior and self.cepstrum is not None)
+        self.soft, self.soft_prior = _soft_readers(noise, rate, soft_guard, soft_prior and self.cepstrum is not None, reference_wav)
         self.soft_presence = _presence_reader(noise, rate, soft_presence, self.absence, reference_wav)
 
     def seek(self, frame):
-        """Where the next block starts (frames), told to the soft presence, which reads the reference around it."""
+        """Where the next block starts (frames), told to the soft prior and presence, which read the reference around it."""
         super().seek(frame)
-        if self.soft_presence is not None:
-            self.soft_presence.seek(frame)
+        for reader in (self.soft_prior, self.soft_presence):
+            if reader is not None:
+                reader.seek(frame)
 
     def apply_pair(self, reference, restored):
         """The shipped pass, with the masking floor of each reference frame read for the block first."""
