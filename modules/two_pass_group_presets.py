@@ -6,6 +6,7 @@ through it.
 """
 
 import hashlib
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -60,15 +61,75 @@ def _switched_stamp(overrides):
 
 
 def named_model_stamp(model):
-    """The marks of an APL neural model's weights and its yaml in the folder the separator loads from
-    (`denoise_model.model_store`), by the name as given, subfolders kept; "missing" for an absent file."""
-    from .denoise_model import CONFIG_SUFFIXES, model_store
+    """The marks of an APL neural model's weights and of the settings the separator loads with them, from the folder it
+    loads from (`denoise_model.model_store`), by the name as given, subfolders kept; "missing" for an absent file.
+
+    An MDXC checkpoint's settings are its yaml (`_mdxc_config`); a UVR MDX '.onnx' or VR '.pth' model's are its entry in
+    the store's UVR model data, keyed by the file's hash, stamped as that whole file (`UVR_MODEL_DATA`)."""
+    from .denoise_model import model_store
 
     name = Path(str(model))
-    weights = model_store() / name
-    configs = [weights.with_name(f"{name.stem}{suffix}") for suffix in CONFIG_SUFFIXES]
-    config = next(filter(Path.is_file, configs), configs[0])
-    return _file_marks(weights, name.as_posix()) + _file_marks(config, config.name)
+    store = model_store()
+    marks = _file_marks(store / name, name.as_posix())
+    data_file = UVR_MODEL_DATA.get(name.suffix.lower())
+    if data_file:
+        return marks + _file_marks(store / data_file)
+    config = _mdxc_config(store, name)
+    return marks + _file_marks(config, config.name)
+
+
+# The UVR data file the separator reads an MDX ('.onnx') or VR ('.pth') model's settings from, by its hash.
+UVR_MODEL_DATA = {".onnx": "mdx_model_data.json", ".pth": "vr_model_data.json"}
+# The model lists the separator reads yaml names from: UVR's, cached in the store, and its own (separator.py).
+MDXC_LISTS = ("mdx23c_download_list", "mdx23c_download_vip_list", "roformer_download_list")
+UVR_LISTS_FILE = "download_checks.json"
+
+
+def _mdxc_config(store, name):
+    """The yaml the separator loads for checkpoint `name`: the name its model lists give, read from the store root
+    (separator.py loads it there); for an unlisted model `<stem>_config.yaml` or `<stem>.yaml`, in the store root or
+    beside the weights. The first candidate when none exists."""
+    from .denoise_model import CONFIG_SUFFIXES
+
+    listed = _listed_yaml(store, name.name)
+    if listed:
+        return store / listed
+    folders = list(dict.fromkeys([store, (store / name).parent]))
+    configs = [folder / f"{name.stem}{suffix}" for folder in folders for suffix in CONFIG_SUFFIXES]
+    return next(filter(Path.is_file, configs), configs[0])
+
+
+def _listed_yaml(store, filename):
+    """The yaml name the separator's model lists give checkpoint `filename`, or None when it is not listed."""
+    names = [files[filename] for table in _model_lists(store) for files in _mdxc_entries(table) if filename in files]
+    return str(names[0]).rsplit("/", 1)[-1] if names else None
+
+
+def _mdxc_entries(table):
+    """Every MDXC entry ({checkpoint: yaml}) of one model list."""
+    return [files for key in MDXC_LISTS for files in (table.get(key) or {}).values() if isinstance(files, dict)]
+
+
+def _model_lists(store):
+    """audio-separator's own model list, then UVR's cached in the store, each when readable."""
+    return [table for table in (_read_json(_package_models()), _read_json(Path(store) / UVR_LISTS_FILE)) if table]
+
+
+def _package_models():
+    """audio-separator's installed models.json, or None when the package is not installed."""
+    from importlib import util
+
+    spec = util.find_spec("audio_separator")
+    return Path(spec.origin).parent / "models.json" if spec and spec.origin else None
+
+
+def _read_json(path):
+    """A JSON object read from `path`, empty when absent, unreadable or not an object."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (TypeError, OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def configured_model_stamps(engine):
