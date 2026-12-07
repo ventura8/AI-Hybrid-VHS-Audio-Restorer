@@ -237,3 +237,58 @@ def test_without_quiet_frames_the_template_is_skipped():
     assert np.array_equal(signal, before)
     with_template = headswitch_buzz.repair(clean + buzz, 0, len(clean), RATE, template=True)
     assert _db(clean + buzz - with_template - clean, buzz) < -20.0
+
+
+def _speech_like(seconds, seed):
+    """A formant-shaped noise in syllables at -20 dBFS RMS, with pauses, and a hiss floor at -70 dBFS."""
+    rng = np.random.default_rng(seed)
+    count = int(seconds * RATE)
+    voice = np.zeros(count)
+    pole = np.exp(-2 * np.pi * 300.0 / RATE)
+    excitation = rng.standard_normal(count)
+    for index in range(2, count):
+        voice[index] = excitation[index] + 2 * pole * np.cos(2 * np.pi * 700.0 / RATE) * voice[index - 1] - pole**2 * voice[index - 2]
+    time = np.arange(count) / RATE
+    voice *= (0.5 + 0.5 * np.abs(np.sin(2 * np.pi * 3.5 * time))) * (np.sin(2 * np.pi * 0.25 * time) > -0.3)
+    voice *= 0.1 / np.sqrt(np.mean(voice**2))
+    return voice + 10 ** (-70 / 20) * rng.standard_normal(count)
+
+
+@pytest.mark.parametrize("field_rate", [PAL_FIELD, NTSC_FIELD])
+def test_a_weak_train_under_speech_is_still_found(field_rate):
+    """A glitch train 10 dB under the programme's RMS once read no train: no single field stands out, the fold does."""
+    clean = _speech_like(SECONDS, 3)
+    buzz = _train(len(clean), field_rate, heads=((0.0, 0.0316, -0.022), (0.0, 0.028, -0.025)))
+    found = headswitch_buzz.detect(clean + buzz, RATE)
+    assert found is not None
+    truth = _truth(len(clean), field_rate) + 1
+    recall = np.mean(np.min(np.abs(truth[:, None] - found[0][None, :]), axis=1) <= 6)
+    assert recall >= 0.9
+
+
+def test_a_missed_field_does_not_move_the_next_prediction():
+    """Each field is predicted from the train, not from a missed field's own prediction."""
+    envelope = np.zeros(20 * 640)
+    truth = np.arange(100, len(envelope), 640)
+    envelope[truth] = 20.0
+    envelope[truth[5]] = 0.0
+    rows = headswitch_buzz.track(envelope, 100.0, 640.0, 5)
+    assert np.array_equal(np.delete(rows[:, 0], 5), np.delete(truth, 5).astype(float))
+    instants = headswitch_buzz.locate(envelope, 100.0, 640.0, 5)
+    assert np.array_equal(instants, np.delete(truth, 5))
+    assert len(headswitch_buzz.locate(envelope[:50], 100.0, 640.0, 5)) == 0
+
+
+def test_the_template_head_follows_the_field_after_a_skipped_one():
+    """A skipped field once swapped the two heads' templates for every glitch after it."""
+    clean = _phrased()
+    buzz = _train(len(clean))
+    truth = _truth(len(clean))
+    signal = clean + buzz
+    instants = np.delete(truth, 37)
+    assert np.array_equal(headswitch_buzz.field_indices(instants, RATE / PAL_FIELD), np.delete(np.arange(len(truth)), 37))
+    assert len(headswitch_buzz.field_indices(instants[:0], RATE / PAL_FIELD)) == 0
+    assert headswitch_buzz.subtract_template(signal, instants, RATE, RATE / PAL_FIELD)
+    kept = np.ones(len(clean), dtype=bool)
+    kept[slice(truth[37] - 64, truth[37] + 64)] = False
+    assert _db((signal - clean)[kept], buzz[kept]) < -40.0
