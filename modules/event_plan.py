@@ -22,6 +22,7 @@ With `two_pass_defect_repair` off nothing here runs.
 """
 
 import bisect
+from itertools import compress
 
 import numpy as np
 
@@ -92,11 +93,16 @@ def _swept(state, index, item, reach):
     """`state` (`(closed groups, open groups)`) after the gap `item` (at `index`) joined the open groups it reaches."""
     done, active = state
     event, start, stop = item
-    done = done + [group for group in active if start - group[0] > reach]
-    active = [group for group in active if start - group[0] <= reach]
+    closed, active = _split(active, lambda group: start - group[0] > reach)
     dropout = event.get("type") == "dropout"
-    hits = [group for group in active if _reaches(group, start, (dropout, reach))]
-    return done, [group for group in active if group not in hits] + [_combined(hits, (index, stop, dropout))]
+    hits, rest = _split(active, lambda group: _reaches(group, start, (dropout, reach)))
+    return done + closed, rest + [_combined(hits, (index, stop, dropout))]
+
+
+def _split(groups, test):
+    """`(the groups that pass test, the others)`, each in input order."""
+    flags = [bool(test(group)) for group in groups]
+    return list(compress(groups, flags)), list(compress(groups, [not flag for flag in flags]))
 
 
 def _reaches(group, start, rule):
