@@ -123,7 +123,7 @@ def test_a_round_judges_the_cell_and_moves_the_cursor(monkeypatch, tmp_path):
 
 def test_a_round_on_a_cell_at_its_bounds_judges_nothing(monkeypatch, tmp_path):
     calls = _fake_loop(monkeypatch, "x")
-    monkeypatch.setattr(tcc, "cell_moves", lambda incumbent, cell: {})
+    monkeypatch.setattr(tcc, "cell_moves", lambda *a: {})
     state = tcc.fresh_state({})
     assert tcc.run_cell_round(SimpleNamespace(), {}, tmp_path, state, 4) is False
     assert "settle" not in calls and state["quiet"] == 1
@@ -162,6 +162,8 @@ def test_main_resumes_runs_to_the_plateau_and_writes_the_table(monkeypatch, tmp_
     monkeypatch.setattr(tcc.loop.scoring, "resolve_families", lambda families, grid, gates: families)
     monkeypatch.setattr(tcc.loop, "enable_stage_cache", lambda *a: None)
     monkeypatch.setattr(tcc.loop.corpus, "guard_from_args", lambda *a: None)
+    monkeypatch.setattr(tcc, "check_listener", lambda: None)
+    monkeypatch.setattr(tcc, "run_seed_round", lambda args, t, o, state: state.update(seeded=True))
     rounds = []
     monkeypatch.setattr(tcc, "run_cell_round", lambda args, t, o, state, number: rounds.append(number) or tcc.advance(state, False))
     argv = ["--tapes", str(tapes), "--corpus", str(corpus), "--out", str(out), "--stage-cache", str(tmp_path / "cache")]

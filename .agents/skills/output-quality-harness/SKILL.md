@@ -3409,6 +3409,20 @@ python -m scripts.tune_control_curves [--engine apl|cathar]
   or the IA hunt (`experiments/ia_hunt`, `v151_confirm/scenes_ia.json`); a test
   checks all three. `v151_holdout` stays untouched: its rule is never tune on
   it, and a guard that only refuses moves still steers the search.
+- Every candidate is one whole-tape render with the curves on: the driver
+  sets `two_pass_engine_candidate` false, so each group keeps the
+  whole-tape incumbent's span and no scene is rendered alone (2026-12-07).
+- `--table` (a line or a `control_table.json`) is the proposed table.
+  Round 0 judges it against the v1.5.1 incumbent, the all-zero table, and
+  keeps it only when it passes as a move would; else the cells start from
+  v1.5.1. The corpus guard also reads against v1.5.1. The run stops unless
+  `AI_RESTORE_LISTENER` is set (`user`, 86.8 dB SPL): the scorer reads the
+  level at import. `--cells`, `--knobs` and `--directions` narrow a smoke
+  to one cell and one step and are kept in `state.json`.
+- In a worktree pass `--noise-floors`, `--jitter-floors` and `--gates`
+  from the main checkout's `experiments/` (untracked there, so missing in
+  a worktree) and add that folder to `AI_RESTORE_DATA_ROOTS`. The full
+  run's runner is `D:\ai_restore_work\v152\run_tune_control.cmd`.
 - `--max-hours H` starts no round after H hours (a round under way
   finishes); the same command resumes from `state.json`.
 - A cell that accepted a move is searched again; one that did not hands
