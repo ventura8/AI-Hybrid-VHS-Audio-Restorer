@@ -1376,6 +1376,17 @@ Each block fits its own hum series and finds its own glitch train.
   spans 0-8 s and 4-12 s -25.7 / -38.1 dB (whole file -11.4 / -22.1), 0-7 s
   and 5-12 s -26.5 / -38.6, a 3-9 s span inside 0-12 s -39.6 / -39.6; spans
   that only touch or do not overlap are patched as before, byte for byte.
+  The subtraction is APL-only: cathar removes hum with its own `dehum`,
+  so a cathar render never reads the hum spans. Since v1.5.2 (2026-12-07)
+  the incumbent (the single pass inside two-pass, and a one-scene tape's
+  wow-corrected pass) also carries the hum spans in its whole-tape map
+  (`two_pass_maps.whole_kinds`), warped like the group maps; before, its
+  map held only event repair's kinds, so the subtraction logged "no hum
+  span" there and acted on group renders alone. With the key off the
+  incumbent's map, strategy and cache key keep their bytes
+  (`tests/unit/test_v152_hum_whole.py`). A one-scene tape without wow
+  correction still runs the plain single pass, which carries no map, so
+  the key is not one of the confirm driver's `SINGLE_PASS_KEYS`.
 
 Not done yet:
 
