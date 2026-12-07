@@ -3709,6 +3709,24 @@ Fixed on 2026-12-07 (`v152/analog-clip-fix-3`):
   back. The synthetic set still reads 324 of 400 clips and 0 of 500
   controls.
 
+Fixed on 2026-12-07 (`v152/analog-clip-fix-4`):
+
+- Doubt band: a best polarity from `DOUBT` 1.65 up to `RATIO` 2.0 gives
+  None, so `count` decides. The controls top out at 1.57 (0 of 500 in the
+  band); 21 of the 76 clips the set misses (1.0-1.81) now fall back. A
+  clip behind a 20 kHz brickwall (1.74 / 1.85) read False and now None; a
+  low-passed square (1.76) reads None, and `count` finds no sample at
+  0.985.
+- Under 19 kHz the coder search runs to 0.9 kHz under Nyquist. LAME at 32
+  kHz cuts at 15.3 kHz and read 25-30 dB at 96-320 kbit/s (not coded); it
+  now reads 61-66 dB. Downsamples to 22.05 and 32 kHz (polyphase, swr,
+  soxr) read 3-27.5 dB. Over 19 kHz the edge stays 1.3 kHz: a noiseless
+  20 kHz Butterworth at 48 kHz falls 83 dB at 23 kHz. LAME at 22.05 kHz
+  read 83-91 dB before and after.
+- The 1 % slow-DC switch has no cliff: drifts from 0.9 % to 1.1 % of the
+  peak move no read by over 0.04, and the frame means of the programme
+  alone already move 1.2-2.5 % on two of three seeds.
+
 Measured after the fix on a synthetic set (`declip_verdict` review, 12 s
 speech- and music-like programme, 5 seeds, rails 0.6 and 0.9 with 0.5 %
 or 0.05 % of the samples over them, each through 10 chains: raw, a 20 kHz
