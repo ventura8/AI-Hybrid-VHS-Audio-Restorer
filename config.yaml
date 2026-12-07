@@ -1663,7 +1663,7 @@ tracked_print_spp_max_hz: 8000.0
 # there. It acts where the tracked print or the control curves give the
 # suppressor a timeline, and the defect map then lists the spans as "linear"
 # events. Off: every output, its name and the map keep their bytes. On 400
-# synthetic tapes: 384 of 400 flips found within 1 s, none on 200 tapes
+# synthetic tapes: 389 of 400 flips found within 1 s, none on 200 tapes
 # without one. A tape with no flip is never marked.
 two_pass_linear_hiss_cap: false
 two_pass_linear_hiss_cap_hz: 12000.0
