@@ -108,6 +108,50 @@ def test_configured_models_stamp_apl_not_cathar(tmp_path, monkeypatch):
     assert gp.configured_model_stamps("auto_pure_linear") != first
 
 
+def test_listed_model_stamps_its_listed_yaml(tmp_path, monkeypatch):
+    _weights(tmp_path, monkeypatch, b"a")
+    lists = {"roformer_download_list": {"Roformer: test": {MODEL: "config_listed_test.yaml"}}}
+    (tmp_path / "download_checks.json").write_text(gp.json.dumps(lists), encoding="utf-8")
+    (tmp_path / "config_listed_test.yaml").write_bytes(b"dim: 1")
+    assert gp.named_model_stamp(MODEL)[2:] == ["config_listed_test.yaml", gp.hashlib.sha256(b"dim: 1").hexdigest()]
+
+
+def test_installed_list_names_the_real_yaml(tmp_path, monkeypatch):
+    _weights(tmp_path, monkeypatch, b"a")
+    listed = "mel_band_roformer_karaoke_gabox.ckpt"
+    assert gp.named_model_stamp(listed)[2:] == ["config_mel_band_roformer_karaoke_gabox.yaml", "missing"]
+
+
+def test_subfolder_model_reads_the_root_yaml(tmp_path, monkeypatch):
+    _weights(tmp_path, monkeypatch, b"a")
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / MODEL).write_bytes(b"z")
+    (tmp_path / "denoise_test_model.yaml").write_bytes(b"root")
+    (tmp_path / "sub" / "denoise_test_model_config.yaml").write_bytes(b"sub")
+    marks = gp.named_model_stamp(f"sub/{MODEL}")
+    assert marks[2:] == ["denoise_test_model.yaml", gp.hashlib.sha256(b"root").hexdigest()]
+
+
+def test_uvr_model_stamps_its_model_data(tmp_path, monkeypatch):
+    _weights(tmp_path, monkeypatch, b"a")
+    for name, data in (("UVR-DeNoise.pth", "vr_model_data.json"), ("UVR-MDX-NET.onnx", "mdx_model_data.json")):
+        (tmp_path / name).write_bytes(b"w")
+        first = gp.named_model_stamp(name)
+        assert first[2] == data and "UVR-DeNoise_config.yaml" not in first
+        (tmp_path / data).write_text('{"abc": {"n_fft": 1}}', encoding="utf-8")
+        second = gp.named_model_stamp(name)
+        (tmp_path / data).write_text('{"abc": {"n_fft": 2}}', encoding="utf-8")
+        assert len({str(first), str(second), str(gp.named_model_stamp(name))}) == 3
+
+
+def test_unreadable_lists_fall_back_to_stem_rules(tmp_path, monkeypatch):
+    _weights(tmp_path, monkeypatch, b"a")
+    (tmp_path / "download_checks.json").write_text("[1]", encoding="utf-8")
+    monkeypatch.setattr(gp, "_package_models", lambda: None)
+    assert gp._model_lists(tmp_path) == []
+    assert gp.named_model_stamp(MODEL)[2] == "denoise_test_model_config.yaml"
+
+
 if __name__ == "__main__":
     import pytest
 
