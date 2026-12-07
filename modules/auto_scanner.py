@@ -690,8 +690,9 @@ def _plateau_verdict(mono_signal, sr, stereo_signal, wav_path):
 
 
 def _analog_verdict(mono_signal, sr, stereo_signal, _wav_path):
-    """The analog verdict on the in-memory scan signal (the pile-up survives the extraction's resample); None, so the
-    count decides, where a coarse quantiser left a polarity unreadable."""
+    """The analog verdict on the in-memory scan signal, each channel's DC offset removed (the pile-up survives the
+    extraction's resample); None, so the count decides, where a polarity is unreadable (too short, too few unsteady
+    frames, a coarse quantiser) or a lossy coder's low-pass shows in the spectrum."""
     return analog_clip.analog_clipped(mono_signal if stereo_signal is None else stereo_signal, sr)
 
 

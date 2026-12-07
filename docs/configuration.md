@@ -3484,6 +3484,56 @@ and on 1 of 5 at k = 8, and `adeclip`, which repairs flat tops, would have
 nothing to repair. The channel is read in blocks (four passes), so the extra
 memory stays a few MB on a tape of any length.
 
+The threshold is `RATIO` 2.0 in the code; 1.84 and 1.85 in the table above
+are the two clips that read under it. Fixed on 2026-12-07
+(`v152/analog-clip-fix-2`, the review's probes):
+
+- Short or sparse files: a polarity with under 1,000 samples over its floor,
+  or a channel with under 3 frames or no kept frame, read 0 and so False.
+  It is now unreadable (None) on both polarities and the verdict falls back
+  to `count`: white noise hard-clipped at full scale in 1,500, 3,000 and
+  8,000 samples read False and now counts as clipped. A constant channel
+  (silence, a held DC level) still reads 0.
+- Held tones: a pile counts only where 2 or more kept frames peak from one
+  bin under it to 10 bins (5 %) over it, a low-passed rail's overshoot,
+  and their log-RMS spreads by 0.02 or more. Every frame of a held note
+  has one RMS, and a rich waveform's inner crest is no frame's peak, while
+  louder and softer frames alike reach a rail (every clip of the set below
+  that fires had 2 or more such frames, spread 0.047 or more; held sine
+  notes 0.007). Organ notes read 20.0 and now 1.54, organ with vibrato
+  20.1 and now 1.55, a low-passed square under a two-level envelope 27.1
+  and now 1.76, held sine notes 5.5 and now 0.
+- DC offset: each channel's mean is taken off before the frames, peaks and
+  histogram are read (blockwise). The review's programme with +0.2 DC
+  clipped at 0.6 read 1.34, 1.15 and 2.40 on three seeds (one unreadable)
+  and now 0.80, 3.31 and 4.09, as the same clip without DC; the clean
+  programme with +0.2 DC reads clean on all three (one was unreadable).
+- Lossy-coded clips: a coder smears the pile into the programme's own
+  shape (an MP3 of a clip read 0.82, as did the unclipped MP3). Where the
+  long-term spectrum falls 40 dB or more within about 1 kHz between 8 kHz
+  and 0.445 of the rate (a coder's low-pass) and no polarity fires, the
+  verdict is None and `count` decides. MP3 at 64, 128, 192 and 320 kbit/s
+  fell 48-78 dB; the analog chains 0-8 dB, a bare 20 kHz 6th-order
+  low-pass with no noise after it 31-33, a 9 kHz 4th-order one 22. AAC at
+  128 kbit/s fell only 16-22 dB and is not caught: a clip coded to AAC
+  can still read False (known recall loss), as can a coded programme with
+  nothing near the coder's cut-off.
+
+Measured after the fix on a synthetic set (`declip_verdict` review, 12 s
+speech- and music-like programme, 5 seeds, rails 0.6 and 0.9 with 0.5 %
+or 0.05 % of the samples over them, each through 10 chains: raw, a 20 kHz
+low-pass, a 2 Hz high-pass, both, noise at -70 or -50 dBFS, a 48 to 44.1
+kHz resample, a 16-bit quantiser, and two combined chains): 324 of 400
+clips fire before and after (the misses are the 0.05 % clips, ratios 1.0-
+1.81), 0 of 500 controls (peak at 0.6 and 0.9, compressed, +0.1 DC,
+limiter, each through the same chains) before and after, none unreadable.
+The controls' highest ratio fell from 1.75 to 1.57 and the lowest clip that
+fires reads 2.27, so the margin under `RATIO` 2.0 is 0.43 and over it
+0.27; the held tones' highest ratio is 1.76 (margin 0.24). Clips with a DC
+offset of +-0.05 or 0.1: 60 of 60 fire, 0 of 30 such controls. The rate
+check of the review (8 to 96 kHz) is unchanged: clips fire from 16 kHz
+up, the 8 kHz one does not.
+
 It waits for the ear's screen.
 
 ## auto_pure_linear Hiss After the Neural Stage

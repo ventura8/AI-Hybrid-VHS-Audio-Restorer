@@ -24,8 +24,17 @@ hard-clipped at full scale is then found by `count`, and unclipped 8-bit, mu-law
 Soft saturation (a tanh-like tape or preamp curve) is not a rail and mostly does not fire (tanh k=1.5 and k=3 never,
 k=8 on 1 of 5 seeds); adeclip, which repairs flat tops, has nothing to repair there either.
 
-The channel is read in blocks of `BLOCK_FRAMES` frames, four passes (frame RMS, peaks, the floor's lowest sample, histogram), so the extra
-memory stays a few MB whatever the tape's length.
+Review fix 2 (2026-12-07): each channel's mean is taken off first (a DC offset moved one polarity's rail away from the
+other's), a pile counts only where two or more kept frames peak in it (or up to `OVERSHOOT_BINS` over it) with a
+log-RMS spread of `HELD_SPREAD` or more (a held tone's crest, or the inner crest of a rich held waveform, is not a
+rail: organ notes read 20.0 and now 1.54, a low-passed square 27.1 and now 1.76, held sine notes 5.5 and now 0), a
+polarity with fewer than `MIN_SAMPLES` samples or a channel with too few kept frames is unreadable (None) where it
+read 0, and a spectrum with a lossy coder's low-pass (`coded_cliff_db`) gives None unless a polarity fires, since a
+coder smears the pile into the programme's own shape (an MP3 of a clip read 0.82). A constant channel reads 0.
+
+The channel is read in blocks of `BLOCK_FRAMES` frames, five passes (DC, frame RMS, peaks with the frames' own peaks,
+the floor's lowest sample, histogram) and up to `CLIFF_SEGMENTS` short segments for the spectrum, so the extra memory
+stays a few MB whatever the tape's length.
 
 Probe (2026-12-07, 12 s synthetic speech- and music-like programme, 5 seeds, rails at 0.6 and 0.9 with 0.05 % or
 0.5 % of the samples over them, each through 10 chains of a 20 kHz low-pass, a 2 Hz high-pass, noise at -70 or -50
@@ -44,13 +53,30 @@ RATIO = 2.0
 FRAME_S = 1024 / 48000
 DEFAULT_RATE = 48000
 STEADY = 0.02
-# Fewer samples than this over a polarity's floor hold no histogram worth reading.
+# Fewer samples than this over a polarity's floor hold no histogram worth reading: the polarity is unreadable.
 MIN_SAMPLES = 1000
 # A log bin at the floor spans at least this many quantiser steps.
 STEP_BINS = 3
 # Distinct levels read for the quantiser step: the first samples over the floor.
 STEP_SAMPLES = 1 << 18
 BLOCK_FRAMES = 256
+# Samples per block of the DC pass.
+DC_BLOCK = 1 << 20
+# A rail is the peak of the frames that reach it: a pile counts only where `MIN_PILE_FRAMES` or more kept frames peak
+# from one bin under it to `OVERSHOOT_BINS` over it (a low-passed rail rings over its level) and their log-RMS spreads
+# by `HELD_SPREAD` or more. A held tone piles at its crest with every frame of the note at one RMS, and the crest of a
+# rich held waveform (an organ) is not the frames' peak at all; louder and softer frames alike reach a rail.
+MIN_PILE_FRAMES = 2
+OVERSHOOT_BINS = 10
+HELD_SPREAD = 0.02
+# A lossy coder's low-pass: the long-term spectrum falls by `CODED_CLIFF_DB` or more from the band 0.5-1.5 kHz under a
+# frequency to the band 0.2-1.2 kHz over it, somewhere from `CLIFF_LOW_HZ` to `CLIFF_TOP` of the rate.
+CODED_CLIFF_DB = 40.0
+CLIFF_LOW_HZ = 8000.0
+CLIFF_TOP = 0.445
+CLIFF_STEP_HZ = 100.0
+CLIFF_SEGMENT = 2048
+CLIFF_SEGMENTS = 128
 
 
 def frame_length(rate=None):
@@ -58,44 +84,61 @@ def frame_length(rate=None):
     return max(1, int(round(FRAME_S * (rate or DEFAULT_RATE))))
 
 
-def _frame_rms(values, frame, frames):
+def dc_offset(values):
+    """The mean of `values` (non-finite samples left out), read in blocks (0 when empty)."""
+    total = 0.0
+    for first in range(0, len(values), DC_BLOCK):
+        total += float(np.nansum(np.asarray(values[slice(first, first + DC_BLOCK)], dtype=np.float64)))
+    return total / len(values) if len(values) else 0.0
+
+
+def constant(values):
+    """True when every sample of `values` equals the first (digital silence or a held DC level), read in blocks."""
+    for first in range(0, len(values), DC_BLOCK):
+        if np.any(np.asarray(values[slice(first, first + DC_BLOCK)]) != values[0]):
+            return False
+    return True
+
+
+def _frame_rms(values, frame, frames, offset=0.0):
     rms = np.empty(frames)
     for first in range(0, frames, BLOCK_FRAMES):
         last = min(first + BLOCK_FRAMES, frames)
         span = slice(first * frame, last * frame)
-        block = np.asarray(values[span], dtype=np.float64).reshape(-1, frame)
+        block = np.asarray(values[span], dtype=np.float64).reshape(-1, frame) - offset
         rms[first:last] = np.sqrt(np.mean(block**2, axis=1))
     return rms + 1e-12
 
 
-def kept_frames(values, frame):
+def kept_frames(values, frame, offset=0.0):
     """The frames whose RMS moves by over `STEADY` (log) from both neighbours, as do their neighbours' (None: under 3)."""
     frames = len(values) // frame
     if frames < 3:
         return None
-    moves = np.abs(np.diff(np.log(_frame_rms(values, frame, frames)))) > STEADY
+    moves = np.abs(np.diff(np.log(_frame_rms(values, frame, frames, offset)))) > STEADY
     keep = np.concatenate(([False], moves[1:] & moves[:-1], [False]))
     return keep & np.concatenate(([False], keep[:-1])) & np.concatenate((keep[1:], [False]))
 
 
-def _kept_blocks(values, frame, keep):
-    """The kept samples of `values` as float64 blocks of at most `BLOCK_FRAMES` frames."""
+def _kept_blocks(values, frame, keep, offset=0.0):
+    """The kept frames of `values` less `offset` as float64 `(frames, frame)` blocks of at most `BLOCK_FRAMES` frames,
+    or all of `values` as one 1-D block when `keep` is None."""
     if keep is None:
-        yield np.asarray(values, dtype=np.float64)
+        yield np.asarray(values, dtype=np.float64) - offset
         return
     for first in range(0, len(keep), BLOCK_FRAMES):
         chosen = keep[slice(first, first + BLOCK_FRAMES)]
         if chosen.any():
             span = slice(first * frame, (first + len(chosen)) * frame)
             block = np.asarray(values[span], dtype=np.float64)
-            yield block.reshape(-1, frame)[chosen].ravel()
+            yield block.reshape(-1, frame)[chosen] - offset
 
 
 def unsteady(values, rate=None):
-    """The samples of the kept frames of `values` (all of them under 3 frames)."""
+    """The samples of the kept frames of `values`, DC removed (all of them under 3 frames)."""
     values = np.asarray(values)
-    frame = frame_length(rate)
-    blocks = list(_kept_blocks(values, frame, kept_frames(values, frame)))
+    frame, offset = frame_length(rate), dc_offset(values)
+    blocks = [block.ravel() for block in _kept_blocks(values, frame, kept_frames(values, frame, offset), offset)]
     return np.concatenate(blocks) if blocks else np.zeros(0)
 
 
@@ -108,6 +151,16 @@ def _peaks(blocks):
             counts[side] += len(positive)
             peaks[side] = max(peaks[side], positive.max(initial=0.0))
     return peaks, counts
+
+
+def _block_stats(block):
+    return block.max(axis=1), -block.min(axis=1), np.log(np.sqrt(np.mean(block**2, axis=1)) + 1e-12)
+
+
+def _frame_stats(blocks):
+    """Per kept frame: its positive peak, its sign-folded negative peak and its log-RMS (None without frames)."""
+    stats = [_block_stats(block) for block in blocks() if block.ndim == 2]
+    return tuple(np.concatenate(column) for column in zip(*stats)) if stats else None
 
 
 def quantiser_step(levels):
@@ -142,75 +195,148 @@ def _log_histogram(blocks, sign, peak):
     return counts, np.concatenate(sample), lowest
 
 
+def _dropped_bins(sample, lowest):
+    """The bins under the level where a bin spans `STEP_BINS` quantiser steps (0 where the floor sits over it)."""
+    level = STEP_BINS * quantiser_step(sample) / BIN
+    return int(np.ceil(np.log(level / lowest) / BIN)) if level > lowest else 0
+
+
 def _resolved(counts, sample, lowest):
     """`counts` (binned from `lowest` up) without the bins under the level where a bin spans `STEP_BINS` steps."""
-    level = STEP_BINS * quantiser_step(sample) / BIN
-    if level <= lowest:
-        return counts
-    dropped = int(np.ceil(np.log(level / lowest) / BIN))
+    dropped = _dropped_bins(sample, lowest)
     return counts[dropped:]
 
 
-def _pile_ratio(counts):
-    """The highest ratio of a `PILE_BINS` pile of `MIN_PILE` or more samples to the bins 6-15 % under it."""
-    if len(counts) <= REF_FAR:
-        return 0.0
+def _pile_ratios(counts):
+    """Per bin, the ratio of the `PILE_BINS` pile centred there to the mean of the bins 6-15 % under it (0 where the
+    pile holds under `MIN_PILE` samples or sits within `REF_FAR` bins of the floor)."""
     pile = np.convolve(counts, np.ones(PILE_BINS), "same")
     width = REF_FAR - REF_NEAR
     below = np.convolve(counts, np.ones(width) / width, "full")[: len(counts)]
     below = np.concatenate((np.zeros(REF_NEAR), below))[: len(counts)]
     usable = (pile >= MIN_PILE) & (np.arange(len(counts)) >= REF_FAR)
-    if not usable.any():
-        return 0.0
-    return float(np.max(pile[usable] / PILE_BINS / (below[usable] + 1.0)))
+    return np.where(usable, pile / PILE_BINS / (below + 1.0), 0.0)
 
 
-def _side_read(blocks, sign, peak, count):
-    """The polarity's pile ratio, or None when the quantiser's floor left it too few bins to read."""
-    if count < MIN_SAMPLES:
+def _pile_ratio(counts, rails=None):
+    """The highest ratio of a `PILE_BINS` pile of `MIN_PILE` or more samples to the bins 6-15 % under it, over the
+    positions `rails` allows (all of them when None)."""
+    if len(counts) <= REF_FAR:
         return 0.0
-    counts, sample, lowest = _log_histogram(blocks, sign, peak)
-    resolved = _resolved(counts, sample, lowest)
-    if len(resolved) <= REF_FAR < len(counts):
+    ratios = _pile_ratios(counts)
+    return float(np.max(ratios if rails is None else ratios * rails))
+
+
+def rail_positions(frame_peaks, log_rms, low, positions):
+    """Per pile position (a log bin counted from `low`): True where `MIN_PILE_FRAMES` or more frames peak from one bin
+    under it to `OVERSHOOT_BINS` over it and their log-RMS spreads by `HELD_SPREAD` or more (a rail, not a crest)."""
+    reached = frame_peaks > 0
+    bins = np.floor((np.log(frame_peaks[reached]) - low) / BIN)
+    order = np.argsort(bins)
+    bins, values = bins[order], log_rms[reached][order]
+    first = np.concatenate(([0.0], np.cumsum(values)))
+    second = np.concatenate(([0.0], np.cumsum(values**2)))
+    lo = np.searchsorted(bins, positions - 1, "left")
+    hi = np.searchsorted(bins, positions + 1 + OVERSHOOT_BINS, "right")
+    held = np.maximum(hi - lo, 1)
+    mean = (first[hi] - first[lo]) / held
+    spread = (second[hi] - second[lo]) / held - mean**2
+    return (hi - lo >= MIN_PILE_FRAMES) & (spread >= HELD_SPREAD**2)
+
+
+def _unreadable(count, frames):
+    """True when a polarity with `count` samples over 0 holds too few to read, or its channel too few frames."""
+    return count < MIN_SAMPLES or frames is None
+
+
+def _too_coarse(counts, resolved):
+    """True when the quantiser's floor left too few bins, or too few samples over the floor remain."""
+    return len(resolved) <= REF_FAR < len(counts) or resolved.sum() < MIN_SAMPLES
+
+
+def _side_read(blocks, sign, peak, count, frames):
+    """The polarity's pile ratio over the positions where a rail can sit, or None (unreadable) with too few samples or
+    frames, or where the quantiser's floor left too few bins."""
+    if _unreadable(count, frames):
         return None
-    return _pile_ratio(resolved)
-
-
-def _side_ratio(blocks, sign, peak, count):
-    read = _side_read(blocks, sign, peak, count)
-    return 0.0 if read is None else read
+    counts, sample, lowest = _log_histogram(blocks, sign, peak)
+    dropped = _dropped_bins(sample, lowest)
+    resolved = counts[dropped:]
+    if _too_coarse(counts, resolved):
+        return None
+    peaks = frames[0] if sign > 0 else frames[1]
+    rails = rail_positions(peaks, frames[2], np.log(lowest), np.arange(len(resolved)) + dropped)
+    return _pile_ratio(resolved, rails)
 
 
 def _blocks_reads(blocks):
     peaks, counts = _peaks(blocks)
-    return [_side_read(blocks, sign, peak, count) for sign, peak, count in zip((1.0, -1.0), peaks, counts)]
-
-
-def _blocks_ratio(blocks):
-    return max(0.0 if read is None else read for read in _blocks_reads(blocks))
+    frames = _frame_stats(blocks)
+    return [_side_read(blocks, sign, peak, count, frames) for sign, peak, count in zip((1.0, -1.0), peaks, counts)]
 
 
 def polarity_ratio(folded):
-    """The pile ratio of one sign-folded polarity (0 with fewer than `MIN_SAMPLES` positive samples)."""
+    """The pile ratio of one sign-folded polarity, with no frame guard (0 with fewer than `MIN_SAMPLES` positive
+    samples)."""
     folded = np.asarray(folded, dtype=np.float64)
     peaks, counts = _peaks(lambda: [folded])
-    return _side_ratio(lambda: [folded], 1.0, peaks[0], counts[0])
+    if counts[0] < MIN_SAMPLES:
+        return 0.0
+    counts, sample, lowest = _log_histogram(lambda: [folded], 1.0, peaks[0])
+    return _pile_ratio(_resolved(counts, sample, lowest))
 
 
 def _channel_blocks(values, rate):
-    frame = frame_length(rate)
-    keep = kept_frames(values, frame)
-    return lambda: _kept_blocks(values, frame, keep)
+    frame, offset = frame_length(rate), dc_offset(values)
+    keep = kept_frames(values, frame, offset)
+    return lambda: _kept_blocks(values, frame, keep, offset)
 
 
 def channel_ratio(values, rate=None):
     """The higher pile ratio of the two polarities of one channel, read on its unsteady frames (0 where unreadable)."""
-    return _blocks_ratio(_channel_blocks(values, rate))
+    return max(0.0 if read is None else read for read in channel_reads(values, rate))
 
 
 def channel_reads(values, rate=None):
-    """Both polarities' pile ratios of one channel, None for a polarity the quantiser left unreadable."""
+    """Both polarities' pile ratios of one channel, None for a polarity that cannot be read (0 on a constant channel)."""
+    if constant(values):
+        return [0.0, 0.0]
     return _blocks_reads(_channel_blocks(values, rate))
+
+
+def _segment_starts(length):
+    """Up to `CLIFF_SEGMENTS` evenly spaced starts of `CLIFF_SEGMENT`-sample segments in `length` samples."""
+    if length < CLIFF_SEGMENT:
+        return np.zeros(0, dtype=np.int64)
+    return np.unique(np.linspace(0, length - CLIFF_SEGMENT, CLIFF_SEGMENTS).astype(np.int64))
+
+
+def _spectrum_db(values, starts):
+    window = np.hanning(CLIFF_SEGMENT)
+    power = np.zeros(CLIFF_SEGMENT // 2 + 1)
+    for start in starts:
+        segment = np.asarray(values[slice(start, start + CLIFF_SEGMENT)], dtype=np.float64)
+        power += np.abs(np.fft.rfft((segment - segment.mean()) * window)) ** 2
+    return 10 * np.log10(power / len(starts) + 1e-30)
+
+
+def _drop_at(spectrum, freqs, centre):
+    under = spectrum[(freqs >= centre - 1500) & (freqs < centre - 500)]
+    over = spectrum[(freqs > centre + 200) & (freqs <= centre + 1200)]
+    return float(np.median(under) - np.median(over))
+
+
+def coded_cliff_db(values, rate=None):
+    """The steepest fall of the long-term spectrum of `values` (at `rate`) between `CLIFF_LOW_HZ` and `CLIFF_TOP` of the
+    rate, in dB from the band 0.5-1.5 kHz under a frequency to 0.2-1.2 kHz over it (0 when too short or too slow)."""
+    rate = rate or DEFAULT_RATE
+    starts = _segment_starts(len(values))
+    centres = np.arange(CLIFF_LOW_HZ, CLIFF_TOP * rate, CLIFF_STEP_HZ)
+    if not len(starts) or not len(centres):
+        return 0.0
+    spectrum = _spectrum_db(values, starts)
+    freqs = np.fft.rfftfreq(CLIFF_SEGMENT, 1.0 / rate)
+    return max(_drop_at(spectrum, freqs, centre) for centre in centres)
 
 
 def _channels(signal):
@@ -220,15 +346,23 @@ def _channels(signal):
     return values.T if values.shape[0] == 1 and values.shape[1] > 1 else values
 
 
-def _verdict(reads):
-    """True when a read polarity reaches `RATIO`, else None when one could not be read, else False."""
-    if max((read for read in reads if read is not None), default=0.0) >= RATIO:
+def _fires(reads):
+    """True when a read polarity (None: unreadable) reaches `RATIO`."""
+    return max((read for read in reads if read is not None), default=0.0) >= RATIO
+
+
+def _verdict(reads, coded=False):
+    """True when a read polarity reaches `RATIO`, else None when one could not be read or the source was lossy coded,
+    else False."""
+    if _fires(reads):
         return True
-    return None if None in reads else False
+    return None if coded or None in reads else False
 
 
 def analog_clipped(signal, rate=None):
     """True when any channel polarity of `signal` (at `rate`, 48 kHz if None) piles up at a rail by `RATIO` or more;
-    otherwise None when a polarity was too coarsely quantised to read (the scanner then falls back to `count`), else
-    False."""
-    return _verdict([read for column in _channels(signal).T for read in channel_reads(column, rate)])
+    otherwise None when a polarity could not be read or a channel's spectrum shows a lossy coder's low-pass (the
+    scanner then falls back to `count`), else False."""
+    columns = _channels(signal).T
+    reads = [read for column in columns for read in channel_reads(column, rate)]
+    return _verdict(reads, any(coded_cliff_db(column, rate) >= CODED_CLIFF_DB for column in columns))
