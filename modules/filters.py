@@ -1364,9 +1364,21 @@ def build_post_denoise_cleanup_filter(strategy=None):
 
     Uses high-Q surgical notches to catch any lingering mains fundamental or CRT whistle.
     """
+    stages = [part for part in (build_post_denoise_mains_filter(strategy), build_post_denoise_crt_filter(strategy)) if part]
+    return ",".join(stages) if stages else None
+
+
+def build_post_denoise_mains_filter(strategy=None):
+    """The cleanup's mains fundamental notches alone (`build_post_denoise_cleanup_filter`'s first part), or None."""
     stages = []
-    notch_hz, crt_hz = _extract_notch_and_crt(strategy)
+    notch_hz, _ = _extract_notch_and_crt(strategy)
     _append_post_denoise_mains(stages, notch_hz)
     _append_post_denoise_mains(stages, mains_centre.strategy_notches(strategy)[1])
-    _append_post_denoise_crt(stages, crt_hz)
+    return ",".join(stages) if stages else None
+
+
+def build_post_denoise_crt_filter(strategy=None):
+    """The cleanup's CRT whistle notch alone (`build_post_denoise_cleanup_filter`'s last part), or None."""
+    stages = []
+    _append_post_denoise_crt(stages, _extract_notch_and_crt(strategy)[1])
     return ",".join(stages) if stages else None

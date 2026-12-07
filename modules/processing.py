@@ -43,6 +43,7 @@ from . import model_switch as _model_switch
 from . import mux_format as _mux_format
 from . import neural_level as _neural_level
 from . import notch_ring_guard as _notch_ring_guard
+from . import notch_spans as _notch_spans
 from . import oom_report as _oom_report
 from . import post_neural_suppress as _post_neural_suppress
 from . import ram_reservations as _ram_reservations
@@ -79,6 +80,8 @@ from .filters import (
     _filter_vhs_native_step,
     build_full_audio_polish_filter,
     build_post_denoise_cleanup_filter,
+    build_post_denoise_crt_filter,
+    build_post_denoise_mains_filter,
     build_pre_denoise_surgical_filter,
 )
 from .hardware import CPU_THREADS, CUDA_ENV, CUDA_VISIBLE_DEVICE, GPU_BATCH_SIZE
@@ -1247,10 +1250,27 @@ def _pre_denoise_surgical_step(precond_wav, audio_dir, total_duration=None, stra
 
 
 def _post_denoise_cleanup_step(denoised_wav, audio_dir, total_duration=None, strategy=None):
-    """Pass 3.5: Post-denoise high-Q surgical cleanup for lingering tonal residuals."""
+    """Pass 3.5: Post-denoise high-Q surgical cleanup for lingering tonal residuals.
+
+    With a notch span map (`two_pass_notch_spans`, modules/notch_spans.py) the mains and the CRT parts run one after
+    the other, each kept only inside its own tone's spans."""
     if not is_valid_audio(denoised_wav):
         return denoised_wav
-    cleanup_filter = build_post_denoise_cleanup_filter(strategy=strategy)
+    if _notch_spans.active(strategy):
+        return _gated_cleanup(denoised_wav, audio_dir, total_duration, strategy)
+    return _render_cleanup(denoised_wav, audio_dir, build_post_denoise_cleanup_filter(strategy=strategy), total_duration)
+
+
+def _gated_cleanup(wav, audio_dir, total_duration, strategy):
+    """The cleanup's mains part gated by pass 1's hum spans, then its CRT part by the whistle spans."""
+    for kind, builder in (("hum", build_post_denoise_mains_filter), ("whistle", build_post_denoise_crt_filter)):
+        notched = _render_cleanup(wav, audio_dir, builder(strategy=strategy), total_duration)
+        wav = _notch_spans.apply_when_enabled(wav, notched, strategy, kind)
+    return wav
+
+
+def _render_cleanup(denoised_wav, audio_dir, cleanup_filter, total_duration):
+    """`cleanup_filter` rendered on `denoised_wav` (cached by its fingerprint); the input itself without a filter."""
     if not cleanup_filter:
         return denoised_wav
     fingerprint = hashlib.sha256(cleanup_filter.encode("utf-8")).hexdigest()[:12]
@@ -1356,6 +1376,7 @@ def _neural_output(original_wav, audio_dir, total_duration, denoise_model, strat
         original_wav, audio_dir, total_duration=total_duration, strategy=strategy, hum_cancel=flags["hum_cancel"]
     )
     surgical_wav = _notch_ring_guard.apply_when_enabled(original_wav, surgical_wav)
+    surgical_wav = _notch_spans.apply_when_enabled(original_wav, surgical_wav, strategy, "hum")
     plan = _apl_chain.stage_plan(
         audio_dir,
         total_duration,

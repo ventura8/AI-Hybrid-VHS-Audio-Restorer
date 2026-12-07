@@ -1181,6 +1181,22 @@ Not done yet:
   `two_pass_defect_repair` and `two_pass_repair_before_print` on the Tata
   tapes, the IA corpus and realistic-v2 has not run.
 
+**Notches per span** (`two_pass_notch_spans`, off until the ear confirms
+it, so every output keeps its bytes; `modules/notch_spans.py`): two-pass
+hands each render the tape's `hum` and `whistle` events (pass 1's 4 s span
+readings) under the strategy's own `notch_span_map` key, on the group's
+timeline or the whole tape's for the incumbent. APL's surgical mains notches
+(the Q-30 harmonics before the neural stage) are then kept only inside the
+hum spans, and the post-denoise cleanup runs its mains part and its CRT part
+one after the other, each kept only inside its own tone's spans. Each span is
+widened 0.5 s and joined to the source in the gain domain (source + w \*
+(notched - source), w on 100 ms raised-cosine ramps): the source to the bit
+where w is 0, the notch's output where it is 1. A kind with no event leaves
+its notch out; a render without the map (key off, a one-scene tape) keeps the
+whole notch. The pre-conditioning graph's own notches (fundamental, CRT,
+enclosure resonance, which pass 1 does not read) still run on the whole file.
+The key stays in the stage-cache key: it moves the neural input.
+
 **Defect-map repairs** (`two_pass_buzz_repair`, `two_pass_buzz_template`,
 `two_pass_hum_subtract`, all off until the ear confirms them, so every output
 keeps its bytes) read pass 1's defect map, version 1, from the strategy's
@@ -1743,6 +1759,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_buzz_repair` | local 0 material (009 rerun): off, rescreen |
 | `two_pass_buzz_template` | PENDING |
 | `two_pass_hum_subtract` | PENDING |
+| `two_pass_notch_spans` | PENDING (v1.5.2) |
 | `two_pass_wow_correct` | not screened (no Tata scene): off |
 | `suppress_cepstral_smoothing` | tripped (0 material, 13 strict): off |
 | `suppress_omlsa_gain` | tripped (0 material, 13 strict): off |
