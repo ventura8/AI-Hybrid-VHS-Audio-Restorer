@@ -730,6 +730,17 @@ cathar_inpaint_iterations: 3
 cathar_enable_declip: true
 cathar_declip_threshold: 0.95
 cathar_declip_mode: "always"
+# cathar_declip_threshold_mode (v1.5.2): 'fixed' (Default) passes
+# cathar_declip_threshold to A-SPADE, whose -t is an absolute level; 'detected'
+# passes the clip plateau measured on the declip's own input, 1e-6 under it
+# (0.05 % under rewrote reliable samples, 0.05 % over repaired nothing; at the
+# plateau +23.1 to +24.2 dB SDR on tones clipped at 0.3-0.95), and
+# cathar_declip_threshold when none is found. cathar's 80 Hz dewind leaves no
+# plateau to find (docs/configuration.md, "Declip Threshold").
+cathar_declip_threshold_mode: "fixed"
+# cathar_declip_method (v1.5.2): 'spade' (Default, A-SPADE) or 'social' (social
+# sparsity; +0.02 dB on the same probe), for the ear to compare on mild clipping.
+cathar_declip_method: "spade"
 # cathar_declip_chunked: declip each channel in time chunks of about
 # cathar_declip_chunk_minutes, all at once (bounded by the physical cores and
 # the free RAM), cut only at multiples of 256 samples from the file start with

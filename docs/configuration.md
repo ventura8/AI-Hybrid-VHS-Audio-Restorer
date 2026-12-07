@@ -2995,6 +2995,58 @@ Spearman 0.82 but read the Tata tapes at 16-26 and the pump clips at 12-28.
 A per-file pause depth needs the ear's own reading, its anchor and true
 pauses included, moved into `modules/` and shared by the two.
 
+### Declip Threshold
+
+`cathar_declip_threshold_mode` (`fixed`, the default, or `detected`) and
+`cathar_declip_method` (`spade`, the default, or `social`), new in v1.5.2,
+both opt-in: the defaults rebuild `declip --method spade --threshold 0.95`
+byte for byte (`tests/unit/test_v152_declip_threshold.py`).
+
+cathar 0.8.0's `declip --help` names `spade` "A-SPADE sparse Gabor
+reconstruction"; only `-t` and `--method` are settable, not A-SPADE's
+sparsity step s, relaxation r or stopping epsilon. `-t` is an absolute
+level: every sample at or over it is reconstructed, every one under it kept.
+A probe on a 3 s tone mix clipped at 0.3, 0.5, 0.7 and 0.95 (float32,
+5.4 % of the samples clipped) read:
+
+| `-t` against the plateau | SDR gain | reliable samples changed |
+| ------------------------ | -------- | ------------------------ |
+| 1 % to 0.05 % under | +23.0 to +23.7 dB | up to 0.008-0.044 FS |
+| at the plateau | +23.3 to +23.7 dB | none |
+| 0.05 % over | +0.0 dB | none (nothing repaired) |
+
+So `-t` must sit on the plateau itself, and a margin over it repairs
+nothing. `detected` (`modules/declip_threshold.py`) measures the plateau on
+the declip's own input with the defect map's rule
+(`defect_levels.clip_events`: runs of 3 or more samples within 0.2 % of a
+polarity's peak, with a clip depth), each channel read scaled to full scale
+so a plateau under the map's 0.5 is found too; a channel peaking under
+0.05 is not searched. The threshold is the lowest sample of the runs,
+1e-6 under it (float32 and the decimal form), rounded down to 7 decimals;
+of every clipped channel and polarity the highest, so a side that clips
+lower stays unrepaired rather than a reliable sample of the higher side
+being rewritten. With no clipped run, or an unreadable input (a WARNING),
+it keeps `cathar_declip_threshold`. At 0.3, 0.4, ... 0.95 the measured
+threshold gained +23.1 to +24.2 dB with no reliable sample changed and
+every clipped sample kept at or over the plateau; a stereo file clipped at
+0.5 and 0.7 got 0.7, its 0.5 channel unchanged. The chunked declip
+(`cathar_declip_chunked`, whose cuts keep clear of samples over the
+threshold) and APL's cathar repair (`cathar_repair_apl._declip`, on the
+defect map's clip events) take the same threshold and method.
+
+Caveat: the plateau must survive the stages before the declip. A 2 Hz
+high-pass (the DC blocker) leaves one the rule still finds (0.511 for a
+clip at 0.5); cathar's 80 Hz dewind, which runs before its declip, and a
+20 Hz high-pass leave none, so in the cathar chain `detected` falls back
+to 0.95 unless `cathar_enable_dewind` is off. The fixed 0.95 meets the
+same smeared plateau.
+
+`social` (social sparsity) at the measured threshold gained 0.02 dB on the
+same files, changing no reliable sample; at 0.999 of the plateau it left
+2,834 clipped samples under it. It is there for the ear to compare on mild
+clipping. Both keys reach the stage-cache key (deny by default: cathar's
+repair runs before APL's neural stage).
+
 ## auto_pure_linear Hiss After the Neural Stage
 
 Three `auto_pure_linear` settings added on 2026-10-12 for the hiss the
