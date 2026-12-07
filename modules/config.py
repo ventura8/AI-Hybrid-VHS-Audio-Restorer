@@ -1035,8 +1035,9 @@ VALID_CATHAR_DECLIP_MODES = {"always", "detected"}
 # above it (A-SPADE repairs nothing past the plateau and treats every sample over -t as clipped).
 VALID_CATHAR_DECLIP_THRESHOLD_MODES = {"fixed", "detected"}
 # The scan's clipping verdict (declip_verdict): 'count' 20+ samples at |x| >= 0.985 of the mono mix, 'plateau' a
-# held clip plateau after a DC blocker, adeclip then first in the pre-conditioning (modules/declip_threshold.py).
-VALID_DECLIP_VERDICTS = {"count", "plateau"}
+# held clip plateau after a DC blocker, adeclip then first in the pre-conditioning (modules/declip_threshold.py),
+# 'analog' an amplitude pile-up at a rail that a clip before an analog capture keeps (modules/analog_clip.py).
+VALID_DECLIP_VERDICTS = {"count", "plateau", "analog"}
 # cathar 0.8.0's declip reconstruction: 'spade' (A-SPADE, the default) or 'social' (social sparsity).
 VALID_CATHAR_DECLIP_METHODS = {"spade", "social"}
 # What the noise-print depth guard does with a print shallower than cathar_noiseprint_min_depth_db:

@@ -3254,6 +3254,35 @@ no longer fire, clips at 0.7 and 1.0 do; `adeclip` first took their peaks to
 (`tests/unit/test_v152_clip_verdict.py`). It waits for the ear's screen
 (`flags_CLIPV.txt`).
 
+`analog` reads a clip made before an analog capture, the common case on VHS:
+the VCR or the camcorder clipped, then analog stages and a converter bent the
+plateau, so `plateau` (flat within 1e-6) and `count` (0.985) both miss it.
+`modules/analog_clip.py` bins the log-amplitude of each channel polarity's
+samples over 0.3 of its peak in 0.5 % steps and fires when 3 adjacent bins
+hold, on average, 2 times the mean of the bins 6-15 % under them (30 samples
+or more in the pile): a rail piles samples up, unclipped programme thins out
+towards its peak. Frames whose RMS moves by under 2 % from a neighbour are
+left out first, with one frame each side, since a steady lineup tone piles at
+its crest the same way (it read 4-5 before, under 1.6 after). Probe of
+2026-12-07: 12 s speech- and music-like programme, 5 seeds, rails at 0.6 and
+0.9 with 0.05 % or 0.5 % of the samples over them, through 10 chains of a 20
+kHz low-pass, a 2 Hz high-pass, noise at -70 or -50 dBFS, a 44.1 to 48 kHz
+resample and a 16-bit quantiser:
+
+| Cases (per level 0.6 and 0.9) | `analog` | `plateau` | `count` | ratio range |
+| --- | --- | --- | --- | --- |
+| speech, clipped (mild and heavy) | 100 % | 20 % | 0 % | 3.39-33.1 |
+| music, clipped heavy | 100 % | 20 % | 0-50 % | 4.38-11.0 |
+| music, clipped mild | 98 % | 20 % | 0-4 % | 1.84-5.65 |
+| controls: peak, compressed, AAC-like | 0 % | 0 % | 0 % | 0.74-1.74 |
+| controls: DC offset, limiter, tone | 0 % | 0 % | 0 % | 0-1.74 |
+
+`plateau` fired only on the raw and 16-bit chains. The two misses are mild
+music clips through a resample and -70 dBFS noise (1.84, 1.85). A clipped
+steady tone is not read (its frames are left out), and a brickwall limiter
+with an instant attack is a clip to this reading. When it fires, `adeclip`
+stays after the DC blocker, as with `count`. It waits for the ear's screen.
+
 ## auto_pure_linear Hiss After the Neural Stage
 
 Three `auto_pure_linear` settings added on 2026-10-12 for the hiss the

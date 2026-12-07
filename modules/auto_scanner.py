@@ -20,7 +20,7 @@ try:
 except ImportError:
     sf = None
 
-from . import config, declip_threshold
+from . import analog_clip, config, declip_threshold
 from .config import (
     APL_NOISEPRINT_DURATION_S,
     APL_TONAL_FLATNESS_MAX,
@@ -656,18 +656,24 @@ def _adeclip_first_entry(profile):
     return {"adeclip_first": True} if profile.get("clipping_verdict") == "plateau" and profile.get("has_clipping") else {}
 
 
+# The verdicts read on the raw multichannel scan array; 'count' (any other value) keeps v1.5.1's reading.
+_VERDICT_READERS = {"plateau": declip_threshold.plateau_clipped, "analog": analog_clip.analog_clipped}
+
+
 def _clipping_verdicts(mono_signal, sr, stereo_signal):
     """(has_clipping, has_clipping_any_channel, extra profile keys) under declip_verdict.
 
     'count' is v1.5.1's reading. 'plateau' reads both from one search for held clip plateaus on the DC-blocked
     channels (modules/declip_threshold.py), so codec overshoot and a DC offset no longer fire it and a clip under
-    0.985 does.
+    0.985 does. 'analog' reads both from the amplitude histogram's pile-up at a rail (modules/analog_clip.py), which
+    survives the low-pass, high-pass, noise and resample a clip before an analog capture went through.
     """
-    if config.DECLIP_VERDICT != "plateau":
+    reader = _VERDICT_READERS.get(config.DECLIP_VERDICT)
+    if reader is None:
         has_clip = _detect_analog_clipping(mono_signal)
         return has_clip, _detect_clipping_any_channel(stereo_signal, has_clip), {}
-    clipped = declip_threshold.plateau_clipped(mono_signal if stereo_signal is None else stereo_signal, sr)
-    return clipped, clipped, {"clipping_verdict": "plateau"}
+    clipped = reader(mono_signal if stereo_signal is None else stereo_signal, sr)
+    return clipped, clipped, {"clipping_verdict": config.DECLIP_VERDICT}
 
 
 def _notch_centre_entry(profile):
