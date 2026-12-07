@@ -953,6 +953,10 @@ _BOOL_CONFIG_FIELDS = (
     # the whine moves with the programme; a steady whine is the capture chain's and is refused. Off (every output keeps
     # its bytes) until the AI ear confirms it.
     ("two_pass_wow_correct", False),
+    # A second confirmation of a scene's wow (modules/wow_hum.py): the strongest 50/60 Hz mains harmonic recorded on
+    # the tape tracked as a speed reference, accepted at z >= 6 and slope 0.5-2 against the whine. Synthetic speech:
+    # 30 of 52 wowed scenes with hum on the tape, 0 of 1,000 nulls. Off (every output keeps its bytes).
+    ("two_pass_wow_hum_confirm", False),
     # Switch a group's engine or model in pass 2 (modules/two_pass_switch.py): each other choice (the engine, APL's
     # neural model, cathar's music profile) rendered on the group plus at least 8 s either side with the whole tape's
     # prints and input gain, gated against the incumbent and blended in the gain domain. Off until the ear confirms it.
@@ -1842,6 +1846,7 @@ TWO_PASS_CONCURRENT_CATHAR = bool(CONFIG.get("two_pass_concurrent_cathar", True)
 TWO_PASS_SEARCH = bool(CONFIG.get("two_pass_search", False))
 TWO_PASS_SEARCH_KNOBS = dict(CONFIG.get("two_pass_search_knobs") or {})
 TWO_PASS_WOW_CORRECT = bool(CONFIG.get("two_pass_wow_correct", False))
+TWO_PASS_WOW_HUM_CONFIRM = bool(CONFIG.get("two_pass_wow_hum_confirm", False))
 TWO_PASS_MODEL_SWITCH = bool(CONFIG.get("two_pass_model_switch", False))
 TWO_PASS_REGION_SELECT = bool(CONFIG.get("two_pass_region_select", False))
 TWO_PASS_REGION_CANDIDATES = list(CONFIG.get("two_pass_region_candidates") or [])

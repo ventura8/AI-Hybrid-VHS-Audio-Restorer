@@ -43,7 +43,7 @@ import soundfile as sf
 from scipy.signal import butter, oaconvolve, resample_poly, sosfiltfilt, sosfreqz
 
 from . import config as cfg
-from . import memory_guard
+from . import memory_guard, wow_hum
 from .hygiene import atomic_target
 from .utils import log_msg
 from .wav_rf64 import sf_format
@@ -467,7 +467,7 @@ def refusal(track, mono, rate):
         return f"locked on {track.locked_share * 100:.0f} % of the scene"
     if track.wow < max(MIN_WOW, STEADY_MARGIN * track.noise):
         return f"steady, {track.wow * 100:.4f} % RMS against {track.noise * 100:.4f} % of tracker noise: the capture chain's"
-    return follows_programme(track, mono, rate)
+    return wow_hum.second_opinion(track, mono, rate, follows_programme(track, mono, rate))
 
 
 def follows_programme(track, mono, rate):
