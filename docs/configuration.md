@@ -1435,15 +1435,26 @@ Each block fits its own hum series and finds its own glitch train.
   with the guard each keeps 91%, the hum at 50/100/200/250 Hz coming down as
   before (within 1 dB), and a hum-free 50 and 150 Hz programme lost 99.6% of
   its RMS, now none. Plain hum with pauses is removed as before (-58.9 dB).
-  The cap follows time (2026-12-07): each 10 s window, every 1 s, reads its
-  own quiet frames against its own floor, the windows' caps are interpolated
-  to the frames, each frame takes the largest within 5 s, and a window with
-  no live frame borrows its neighbours' caps. With one cap per span, from
-  its quietest frames, hum that changed level was held to its quiet level:
-  on 60 s of hum under 3 s bursts and 2 s pauses, hum toggling every 15 s
-  between 0.005 and 0.04 came down 1.7 dB in its loud quarters, now 25.6 dB,
-  and hum rising from 0.01 to 0.04 kept 25% in the last quarter, now 4%.
-  The held note keeps 91% and the hum-free programme stays untouched.
+  The cap follows the hum's level (2026-12-07, revised the same day): the
+  span's quiet cap is raised frame by frame by the hum's common rise, the
+  least ratio, over the harmonics standing in the quiet frames, of the
+  frame's fitted amplitude to its cap (plus the 3 dB margin), held to 1-30
+  dB (`common_rise`; with fewer than two standing harmonics no rise). Hum
+  rises on every harmonic at once; a note lifts one and leaves the others at
+  the quiet level. With one cap per span hum that changed level was held to
+  its quiet level: on 60 s of hum under 3 s bursts and 2 s pauses, hum
+  toggling every 15 s between 0.005 and 0.04 came down 1.7 dB in its loud
+  quarters, now 25.5-25.8 dB, and hum rising from 0.01 to 0.04 kept 25% in
+  the last quarter, now 4%. The first version read each 10 s window's quiet
+  frames and spread the largest cap over 5 s either side: a note held 9 s or
+  more became its windows' quiet level and kept 0.1% of itself, a crescendo
+  0.0%, a note 0.5 s after a hum step-down 6.5%, and the caps cost about
+  150 times the single read (7.5 min for 3 h of stereo). Now, at 16 kHz with
+  hum 0.002 at 50/100/150 Hz under noise 0.01 and a 150 Hz note, a held note
+  of 9-38 s keeps 98.4%, a crescendo 98.0%, a note 0.5 s after a step-down
+  90.2%, as with one cap, and the caps cost the single read: the rise reads
+  the fit's own amplitudes. A rise on every harmonic at once, as from a bass
+  note whose partials sit on the mains series, still reads as hum.
   A note that fills a whole span with no pause in it still reads as hum, and
   so does a note held through the pauses themselves: the quiet frames then
   carry the note, and the cap lets it be subtracted.
