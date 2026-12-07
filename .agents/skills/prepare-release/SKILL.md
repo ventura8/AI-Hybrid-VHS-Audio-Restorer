@@ -388,6 +388,17 @@ Then watch it until it is green and the review wave is answered:
   push. Handle them with the `coderabbit-review-wave` and
   `resolve-pr-comments` skills: verify every finding, fix or refute, reply
   on the thread, resolve it. Re-run the gate after fixes.
+- Packaging: before tagging, a release dry run builds and smoke-tests every
+  installer of the package matrix on the branch without publishing (the
+  command below). It packages the dispatched commit (`github.sha`) under
+  `v` plus pyproject.toml's version, skips the tag format and tag existence
+  checks, and skips the publish job. A tag push and a dispatch without
+  `dry_run` behave as before. Use it whenever a package job failed (the
+  v1.5.1 macos-intel llvmlite build, run 47800597749).
+
+```bash
+gh workflow run release.yml --ref "$(git branch --show-current)" -f dry_run=true
+```
 
 ## 10. Hand-off
 
