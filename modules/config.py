@@ -969,6 +969,10 @@ _BOOL_CONFIG_FIELDS = (
     # hum, whistle and wow span with its severity into the work folder's defect_map.json. Nothing reads it yet, so it
     # stays off and every output keeps its bytes.
     ("two_pass_defect_map", False),
+    # The defect map's second pump reader (modules/defect_pump_fullband.py): breathing read at 14-20 kHz, where the
+    # programme cannot reach, against the free band's minimum-statistics floor and the lagged programme. Asked only
+    # where defect_pump finds nothing; off keeps every map and every output's bytes.
+    ("defect_pump_fullband", False),
     # cathar's declick, decrackle, inpaint, declip and dehum on the defect map's click, crackle, dropout, clip and hum
     # events ahead of APL's chain (modules/cathar_repair_apl.py), APL's own repair skipped there. Off (every output
     # keeping its bytes) until the AI ear confirms it.
@@ -1773,6 +1777,7 @@ TRACKED_PRINT_BOUNDED = bool(CONFIG.get("tracked_print_bounded", False))
 TRACKED_PRINT_MAX_RAISE_DB = float(CONFIG.get("tracked_print_max_raise_db", 3.0))
 TRACKED_PRINT_SPP_MAX_HZ = float(CONFIG.get("tracked_print_spp_max_hz", 8000.0))
 TWO_PASS_DEFECT_MAP = bool(CONFIG.get("two_pass_defect_map", False))
+DEFECT_PUMP_FULLBAND = bool(CONFIG.get("defect_pump_fullband", False))
 TWO_PASS_CATHAR_REPAIR_FOR_APL = bool(CONFIG.get("two_pass_cathar_repair_for_apl", False))
 AUTO_CATHAR_REPAIR_FOR_APL = bool(CONFIG.get("auto_cathar_repair_for_apl", False))
 TWO_PASS_CONTROL_TABLE = str(CONFIG.get("two_pass_control_table") or "")

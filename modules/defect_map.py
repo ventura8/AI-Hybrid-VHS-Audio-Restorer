@@ -35,7 +35,7 @@ import numpy as np
 import soundfile as sf
 
 from modules import config as cfg
-from modules import defect_audibility, defect_impulses, defect_levels, defect_pump, defect_spans
+from modules import defect_audibility, defect_impulses, defect_levels, defect_pump, defect_pump_fullband, defect_spans
 
 VERSION = 2
 CACHE_NAME = "defect_map.json"
@@ -101,8 +101,15 @@ def _window_events(window, rate, levels, clicks, total=None):
         events += defect_levels.clip_events(samples, peaks[channel], window.offset, window.core, channel)
     mono = window.audio.mean(axis=1)
     events += defect_levels.dropout_events(mono, rate, window.offset, window.core)
-    events += defect_pump.pump_events(mono, rate, window.offset, window.core, total)
-    return events
+    return events + _pump_events(mono, rate, window, total)
+
+
+def _pump_events(mono, rate, window, total):
+    """The window's pump events: `defect_pump`'s, or with `defect_pump_fullband` on and none found, the 14-20 kHz reader's."""
+    found = defect_pump.pump_events(mono, rate, window.offset, window.core, total)
+    if found or not cfg.DEFECT_PUMP_FULLBAND:
+        return found
+    return defect_pump_fullband.pump_events(mono, rate, window.offset, window.core, total)
 
 
 def _window_spans(window, rate, analysis):
@@ -195,6 +202,8 @@ def settings_digest():
     document = {module.__name__: _constants(module) for module in detectors}
     document["critical_level_db"] = repr(defect_audibility.hiss_floor.L_CRIT_DB)
     document["two_pass_hop_ms"] = repr(cfg.TWO_PASS_HOP_MS)
+    if cfg.DEFECT_PUMP_FULLBAND:
+        document[defect_pump_fullband.__name__] = _constants(defect_pump_fullband)
     return hashlib.sha256(json.dumps(document, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 

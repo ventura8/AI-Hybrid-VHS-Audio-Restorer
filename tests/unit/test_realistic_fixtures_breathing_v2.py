@@ -93,3 +93,43 @@ def test_asking_for_it_draws_on_its_own_stream():
         records = gen._breathing_v2_of([], None, 0, [], [], (4242, 3, {"breathing_v2": 2}))
     assert records == ["record"]
     assert seen == [(np.random.default_rng([4249, 3]).integers(1 << 30), 2, gen.BREATHING_V2_CLASSES)]
+
+
+def _band_db(signal, low, high):
+    spectrum = np.abs(np.fft.rfft(signal.astype(np.float64))) ** 2
+    freqs = np.fft.rfftfreq(len(signal), 1.0 / RATE)
+    return 10.0 * np.log10(np.mean(spectrum[(freqs >= low) & (freqs < high)]))
+
+
+def _band_limited(seconds=4, top_hz=12000.0):
+    white = np.random.default_rng(3).normal(0.0, 1.0, seconds * RATE)
+    spectrum = np.fft.rfft(white)
+    spectrum[np.fft.rfftfreq(len(white), 1.0 / RATE) >= top_hz] *= 10.0 ** (-40.0 / 20.0)
+    return np.fft.irfft(spectrum, len(white)).astype(np.float32)
+
+
+def test_the_full_band_noise_holds_hiss_to_twenty_kilohertz_and_keeps_the_band_below():
+    noise = _band_limited()
+    full = defects.full_band_noise(noise, RATE, np.random.default_rng(0))
+    reference = _band_db(noise, 6000.0, 10000.0)
+    assert _band_db(noise, 14000.0, 20000.0) < reference - 30.0
+    assert abs(_band_db(full, 14000.0, 20000.0) - (reference - 3.0 * np.log2(1.7))) < 1.5
+    low = np.fft.rfftfreq(len(noise), 1.0 / RATE) < defects.FULL_BAND_FROM_HZ
+    assert np.allclose(np.fft.rfft(full)[low], np.fft.rfft(noise)[low], atol=1e-2)
+
+
+def test_the_full_band_class_is_opt_in_on_its_own_stream():
+    assert not gen._breathing_v2_fullband_of([], None, 0, [], [], (4242, 0, {}))
+    assert gen.BREATHING_V2_FULLBAND_CLASSES == {"breathing_v2_fullband": ("breathingv2",)}
+    seen = []
+
+    def build(*args):
+        seen.append((len(args[3]), args[5].integers(1 << 30), args[6], args[7]))
+        return ["record"]
+
+    with patch.object(gen, "_build_pump_wow", build):
+        records = gen._breathing_v2_fullband_of([], None, 0, [_band_limited(1)], [], (4242, 3, {"breathing_v2_fullband": 2}))
+    assert records == ["record"]
+    expected = np.random.default_rng([4250, 3])
+    defects.full_band_noise(_band_limited(1), RATE, expected)
+    assert seen == [(1, expected.integers(1 << 30), 2, gen.BREATHING_V2_FULLBAND_CLASSES)]

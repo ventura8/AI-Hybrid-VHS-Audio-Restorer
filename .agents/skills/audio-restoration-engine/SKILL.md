@@ -2031,6 +2031,19 @@ captures; the candidates enter only where the ear confirms them per region.
   the 2 dB lift, 10 over the 2.5 dB spread), false alarms realistic-v2
   0/455, IA 3/238. The slow release lifts the pause median the lift is read
   against (`docs/configuration.md`). Detector unchanged.
+- No pump reader finds `breathing_v2` (study 2026-12-07; best 9/30 with at most
+  1/455 realistic-v2 and 3/235 IA false alarms): the bank's tape noise
+  is 30-50 dB down above 13-15 kHz, Piper speech reaches 11 kHz with its own
+  noise rising per word, and `modnoise` correlates 0.76-0.93 with the
+  programme above 11.5 kHz. Do not search that set again.
+  `--breathing-v2-fullband N` (seed + 8, opt-in) fills the tape noise to
+  20 kHz (`full_band_noise`, 6-10 kHz level, -3 dB/octave from 10 kHz).
+  There `defect_pump_fullband` (off; `modules/defect_pump_fullband.py`:
+  14-20 kHz over its minimum statistics, against a 29 dB/s peak follower of
+  the programme; lift 2-8 dB, r >= 0.35, slope 0.15-0.6, spread under 10 dB)
+  finds 26/30, 28/30 held out (seed 5151), 0/455 realistic-v2 (`modnoise`
+  a negative, 0/5), 1/238 IA. Asked only where `defect_pump` finds none;
+  off keeps every map and its digest.
 - cathar `dehum` is not local: its adaptive tracker reads the whole file,
   so dehum run on chunks differs from the whole-file run by -45 to -55
   dBFS. The hybrid therefore runs dehum on the whole file and splices only
