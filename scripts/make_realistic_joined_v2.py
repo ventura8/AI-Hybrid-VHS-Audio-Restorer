@@ -19,8 +19,8 @@ that reads one scene is removed from all three places; the counts go to <out>/sc
 """
 
 import argparse
+import hashlib
 import json
-import random
 import shutil
 import subprocess
 from pathlib import Path
@@ -72,15 +72,20 @@ def defect_names(names):
     return [name for name in names if not any(tag in name for tag in plain)]
 
 
-def _defect_joins(names, rng):
-    """Each defect fixture after plain speech at a margin the seed draws (never m15, the defects' own margin)."""
-    return [("defect", [f"mid00_speech_{rng.choice(PLAIN_MARGINS)}", name]) for name in defect_names(names)]
+def _seeded_margin(seed, name):
+    """The plain margin a SHA-256 of the seed and the fixture name picks: reproducible, no PRNG state."""
+    digest = hashlib.sha256(f"{seed}:{name}".encode("utf-8")).digest()
+    return PLAIN_MARGINS[int.from_bytes(digest[:8], "big") % len(PLAIN_MARGINS)]
+
+
+def _defect_joins(names, seed):
+    """Each defect fixture after plain speech at a margin the seed picks (never m15, the defects' own margin)."""
+    return [("defect", [f"mid00_speech_{_seeded_margin(seed, name)}", name]) for name in defect_names(names)]
 
 
 def plan_joins(names, seed=DEFAULT_SEED):
     """`[(name, kind, parts)]`: every join whose parts all exist in `names`, numbered in order; deterministic."""
-    rng = random.Random(seed)  # seeds a reproducible fixture layout, not security: the joined set must rebuild identically
-    joins = _hiss_joins() + _hum_joins() + _programme_joins() + _triple_joins() + _defect_joins(names, rng)
+    joins = _hiss_joins() + _hum_joins() + _programme_joins() + _triple_joins() + _defect_joins(names, seed)
     present = set(names)
     kept = [(kind, parts) for kind, parts in joins if all(part in present for part in parts)]
     return [(f"join{index:02d}_{kind}", kind, parts) for index, (kind, parts) in enumerate(kept)]

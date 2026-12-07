@@ -3,7 +3,7 @@
 
 import argparse
 import csv
-import random
+import hashlib
 import subprocess
 import sys
 from pathlib import Path
@@ -115,12 +115,22 @@ def _extract_pair_clips(clips_dir, trial, labels, start):
     return True
 
 
-def _write_blind_trial(clips_dir, comparison, trial_data, randomizer):
+BLIND_ORDER_SEED = 20260901
+
+
+def _blind_labels(trial, separated, no_stem):
+    """The A/B order a SHA-256 of the seed and trial picks: reproducible per trial, no PRNG state."""
+    labels = [("separated", separated), ("no_stem", no_stem)]
+    if hashlib.sha256(f"{BLIND_ORDER_SEED}:{trial}".encode("utf-8")).digest()[0] & 1:
+        labels.reverse()
+    return labels
+
+
+def _write_blind_trial(clips_dir, comparison, trial_data):
     """Writes one randomized A/B pair and returns its review/key rows or None on failure."""
     source, separated, no_stem = comparison
     trial, start = trial_data
-    labels = [("separated", separated), ("no_stem", no_stem)]
-    randomizer.shuffle(labels)
+    labels = _blind_labels(trial, separated, no_stem)
     if not _extract_pair_clips(clips_dir, trial, labels, start):
         return None
     return [trial, "", "", "", "", ""], [trial, source.name, start, labels[0][0], labels[1][0]]
@@ -167,9 +177,8 @@ def _build_blind_materials(results, output_dir, key_path=None):
     clips_dir = output_dir / "blind_clips"
     clips_dir.mkdir(exist_ok=True)
     review_rows, key_rows = [], []
-    randomizer = random.Random(20260901)
     for comparison, trial_data in _successful_trial_inputs(results):
-        trial_res = _write_blind_trial(clips_dir, comparison, trial_data, randomizer)
+        trial_res = _write_blind_trial(clips_dir, comparison, trial_data)
         if trial_res is not None:
             review_row, key_row = trial_res
             review_rows.append(review_row)
