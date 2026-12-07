@@ -1032,6 +1032,9 @@ VALID_CATHAR_DECLIP_MODES = {"always", "detected"}
 # cathar_declip_threshold, 'detected' the clip plateau measured on the declip's own input, never
 # above it (A-SPADE repairs nothing past the plateau and treats every sample over -t as clipped).
 VALID_CATHAR_DECLIP_THRESHOLD_MODES = {"fixed", "detected"}
+# The scan's clipping verdict (declip_verdict): 'count' 20+ samples at |x| >= 0.985 of the mono mix, 'plateau' a
+# held clip plateau after a DC blocker, adeclip then first in the pre-conditioning (modules/declip_threshold.py).
+VALID_DECLIP_VERDICTS = {"count", "plateau"}
 # cathar 0.8.0's declip reconstruction: 'spade' (A-SPADE, the default) or 'social' (social sparsity).
 VALID_CATHAR_DECLIP_METHODS = {"spade", "social"}
 # What the noise-print depth guard does with a print shallower than cathar_noiseprint_min_depth_db:
@@ -1205,6 +1208,10 @@ def _normalize_cathar_declip_threshold_mode(raw_value):
     return _normalize_choice(raw_value, VALID_CATHAR_DECLIP_THRESHOLD_MODES, "cathar_declip_threshold_mode", "fixed")
 
 
+def _normalize_declip_verdict(raw_value):
+    return _normalize_choice(raw_value, VALID_DECLIP_VERDICTS, "declip_verdict", "count")
+
+
 def _normalize_cathar_declip_method(raw_value):
     return _normalize_choice(raw_value, VALID_CATHAR_DECLIP_METHODS, "cathar_declip_method", "spade")
 
@@ -1368,6 +1375,7 @@ def _apply_user_config(defaults, user_config):
     defaults["cathar_declip_mode"] = _normalize_cathar_declip_mode(defaults.get("cathar_declip_mode"))
     defaults["cathar_declip_threshold_mode"] = _normalize_cathar_declip_threshold_mode(defaults.get("cathar_declip_threshold_mode"))
     defaults["cathar_declip_method"] = _normalize_cathar_declip_method(defaults.get("cathar_declip_method"))
+    defaults["declip_verdict"] = _normalize_declip_verdict(defaults.get("declip_verdict"))
     defaults["cathar_dehum_freq"] = _normalize_cathar_dehum_freq(defaults.get("cathar_dehum_freq"))
     defaults["cathar_noiseprint_shallow_action"] = _normalize_cathar_noiseprint_shallow_action(
         defaults.get("cathar_noiseprint_shallow_action")
@@ -1431,6 +1439,8 @@ def load_config():
         # clip plateau) and its method ('spade' or 'social'); both defaults keep every output's bytes.
         "cathar_declip_threshold_mode": "fixed",
         "cathar_declip_method": "spade",
+        # v1.5.2: the scan's clipping verdict; 'count' keeps every output's bytes.
+        "declip_verdict": "count",
         "cathar_dehum_freq": CATHAR_DEHUM_FREQ_SCANNER,
         # The noise-print depth guard's answer to a shallow print (VALID_CATHAR_NOISEPRINT_SHALLOW_ACTIONS);
         # read only when cathar_noiseprint_min_depth_db is over 0, so the default changes no output.
@@ -1645,6 +1655,7 @@ CATHAR_DECLIP_THRESHOLD = float(CONFIG.get("cathar_declip_threshold", 0.95))
 CATHAR_DECLIP_MODE = str(CONFIG.get("cathar_declip_mode", "always"))
 CATHAR_DECLIP_THRESHOLD_MODE = str(CONFIG.get("cathar_declip_threshold_mode", "fixed"))
 CATHAR_DECLIP_METHOD = str(CONFIG.get("cathar_declip_method", "spade"))
+DECLIP_VERDICT = str(CONFIG.get("declip_verdict", "count"))
 CATHAR_DECLIP_CHUNKED = bool(CONFIG.get("cathar_declip_chunked", False))
 CATHAR_DECLIP_FIRST = bool(CONFIG.get("cathar_declip_first", False))
 CATHAR_DECLIP_CHUNK_MINUTES = float(CONFIG.get("cathar_declip_chunk_minutes", 5.0))
