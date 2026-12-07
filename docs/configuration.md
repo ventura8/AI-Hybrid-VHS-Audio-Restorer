@@ -3263,7 +3263,8 @@ hold, on average, 2 times the mean of the bins 6-15 % under them (30 samples
 or more in the pile): a rail piles samples up, unclipped programme thins out
 towards its peak. Frames whose RMS moves by under 2 % from a neighbour are
 left out first, with one frame each side, since a steady lineup tone piles at
-its crest the same way (it read 4-5 before, under 1.6 after). Probe of
+its crest the same way (it read 4-5 before, under 1.6 after). A frame is 21.3
+ms (1024 samples at 48 kHz, scaled with the rate). Probe of
 2026-12-07: 12 s speech- and music-like programme, 5 seeds, rails at 0.6 and
 0.9 with 0.05 % or 0.5 % of the samples over them, through 10 chains of a 20
 kHz low-pass, a 2 Hz high-pass, noise at -70 or -50 dBFS, a 44.1 to 48 kHz
@@ -3281,7 +3282,28 @@ resample and a 16-bit quantiser:
 music clips through a resample and -70 dBFS noise (1.84, 1.85). A clipped
 steady tone is not read (its frames are left out), and a brickwall limiter
 with an instant attack is a clip to this reading. When it fires, `adeclip`
-stays after the DC blocker, as with `count`. It waits for the ear's screen.
+stays after the DC blocker, as with `count`. With the frame scaled to the
+rate, the study's rows (each read at its own rate, the resampled chains at 48
+kHz) give the same 398 of 400 and 0 of 1,200 control reads; at 48 kHz every
+ratio is unchanged.
+
+A coarse quantiser puts single levels in the 0.5 % bins with empty bins
+between them, which read as a pile (8-bit at peak 0.7 read 2.27-2.57, at 0.1
+up to 783, mu-law 2.26-2.77, a 16-bit channel at peak 0.002 fired). The
+quantiser step, the median gap between the distinct levels over the floor,
+sets a second floor where a bin spans 3 steps; the bins under it are dropped,
+and a polarity left with too few bins reads 0, so such a source keeps no
+`analog` verdict instead of a false clip. All of those now read 0; a 16-bit
+source is read in full down to a peak of about 0.06 (-24 dBFS). Gaudeamus'
+right channel (peak 0.002, 16-bit) read 1.71 and now reads 0; the four Tata
+sources read 0.80-0.94.
+
+Soft saturation is not a rail: a tanh curve fires on no seed at k = 1.5 or 3
+and on 1 of 5 at k = 8, and `adeclip`, which repairs flat tops, would have
+nothing to repair. The channel is read in blocks (four passes), so the extra
+memory stays a few MB on a tape of any length.
+
+It waits for the ear's screen.
 
 ## auto_pure_linear Hiss After the Neural Stage
 
