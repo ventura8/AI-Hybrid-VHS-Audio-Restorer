@@ -4097,8 +4097,9 @@ output keeps its samples and its name). They reach both engines' suppressor:
   paper's hop taken as half its frame (not in the fact-check). Since
   2026-12-07 the smoothed c(0) takes Euler's constant before the exp: the log
   of an exponential periodogram reads 0.577 low on average, and the smoothed
-  a priori SNR of stationary bins read 9.4, 4.6 and 2.7 dB low at 0, 10 and
-  20 dB (median, 3000 frames). It now reads 7.8, 2.5 and +0.1 dB off. The
+  a priori SNR of a stationary exponential periodogram (3000 frames) read
+  9.4, 4.6 and 2.7 dB low at 0, 10 and 20 dB (mean; median 10.3, 5.0 and
+  2.8). It now reads 6.9, 2.1 and 0.2 dB low (median 7.8, 2.5 and 0.3). The
   remainder under 10 dB is the ML power's clip at -27 dB, not the log
   average. The fact-check (`VERIFIED.md`) does not cover this correction.
   An exact inverse of that clip's bias read within 0.3 dB at every SNR, but
@@ -4114,7 +4115,15 @@ output keeps its samples and its name). They reach both engines' suppressor:
   decision-directed prior reads the previous frame's G_H1^2 gamma (Cohen
   2001), not its final OM-LSA gain. On the final gain a stationary soft
   partial was cut 3.2-3.8 dB more: at 0 dB SNR -19.62 against -16.20 dB, at
-  3 dB -10.90 against -7.10 (6 dB: -4.03 and -4.02).
+  3 dB -10.90 against -7.10 (6 dB: -4.03 and -4.02). G_H1 enters the prior
+  without the gain floor, clipped only at 1 like the shipped LSA gain:
+  dropping the floor moves the partial 0.02 dB at most (0 dB: -16.31
+  against -16.29), while the 0.2-0.35 dB an unclipped G_H1 gives back
+  (-15.96 at 0 dB, -6.80 at 3 dB) is the upper clip's, which stays. The
+  soft guard, prior and presence share one reader of the reference's
+  spectra (`ReferencePower`): each block and its 6-frame context are read
+  and transformed once, not once per reader (with all three on, 74 against
+  49 ms per second of audio on the review's probe; output identical).
 - `suppress_masking_floor`: per band, the gain never falls under
   sqrt(T_mask / noise). T_mask is the masked threshold of the programme over
   the hiss by ear v4's model (`hiss_programme.masked_threshold_spl`, the

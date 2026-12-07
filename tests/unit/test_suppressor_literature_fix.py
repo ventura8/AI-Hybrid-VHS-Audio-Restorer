@@ -40,6 +40,34 @@ def test_the_omlsa_prior_recursion_reads_g_h1(tmp_path):
     assert np.allclose(sup._prior(power[1], noise, gamma), expected)
 
 
+def test_the_omlsa_prior_reads_g_h1_without_the_gain_floor(tmp_path):
+    path, _ = _reference(tmp_path, 1.0)
+    noise = np.ones(BINS)
+    sup = suppressor_gain.UpgradedSuppressor(noise, 1.0, -20.0, 0.96, upgrades=frozenset({suppressor_gain.OMLSA}), reference_wav=path)
+    rng = np.random.default_rng(4)
+    gamma = rng.exponential(size=BINS) * 4.0
+    xi = 10.0 ** rng.uniform(-3.0, 1.0, size=BINS)
+    sup._rule(gamma, xi)
+    raw = spectral_suppress.lsa_gain(gamma, xi)
+    assert np.array_equal(sup.gain_h1, np.minimum(raw, 1.0))
+    assert np.min(sup.gain_h1) < sup.floor
+    assert np.max(sup.gain_h1) <= 1.0
+
+
+def test_the_soft_readers_share_one_reference_read_per_block(tmp_path, monkeypatch):
+    path, samples = _reference(tmp_path, 2.0)
+    spectra = _spectra(samples)
+    noise = np.full(BINS, np.mean(np.abs(spectra) ** 2) / 4.0)
+    reads = []
+    original = suppressor_gain.ReferencePower._context_power
+    monkeypatch.setattr(
+        suppressor_gain.ReferencePower, "_context_power", lambda self, ref, first: reads.append(first) or original(self, ref, first)
+    )
+    soft = {"soft_guard": True, "soft_prior": True, "soft_presence": True}
+    _blocked(path, spectra, noise, 64, **soft)
+    assert reads == list(range(0, len(spectra), 64))
+
+
 def test_without_omlsa_the_prior_reads_the_final_gain(tmp_path):
     path, _ = _reference(tmp_path, 1.0)
     sup = suppressor_gain.UpgradedSuppressor(np.ones(BINS), 1.0, -20.0, 0.96, upgrades=frozenset(), reference_wav=path)

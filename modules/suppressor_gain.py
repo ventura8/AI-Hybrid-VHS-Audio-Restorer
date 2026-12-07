@@ -11,7 +11,9 @@ the AI ear confirms them:
   stop flickering while the harmonics stay. The paper's grid is 16 kHz with a 512-point frame: its quefrency ranges
   and pitch band are rescaled by the file's rate (a quefrency is a time, so its index grows with the rate) and its
   per-frame smoothing constants by the hop's duration (`per_hop`). The smoothed c(0) takes Euler's constant
-  (EULER_C0): a log-averaged periodogram reads 2.5 dB low, and xi read 2.8 dB low at 20 dB SNR (now +0.1).
+  (EULER_C0): a log-averaged periodogram reads 2.5 dB low. On a stationary exponential periodogram (3000 frames) the
+  mean smoothed xi read 9.4, 4.6 and 2.7 dB low at 0, 10 and 20 dB SNR, and now reads 6.9, 2.1 and 0.2 dB low (the
+  remainder under 10 dB is the ML power's clip at XI_ML_MIN).
 - `suppress_omlsa_gain` (Cohen 2001): G = G_H1^p * G_min^(1 - p), with G_H1 the log-spectral amplitude gain, G_min the
   suppressor's own gain floor and p the speech-presence probability, from the a priori speech-absence probability
   read on the recursively averaged a priori SNR over a local and a global span of bins (Cohen and Berdugo's local and
@@ -19,6 +21,9 @@ the AI ear confirms them:
   bin spans are rescaled to the same width in Hz and the recursive average to the same time constant (`per_hop`).
   The decision-directed prior reads the previous frame's G_H1^2 gamma (Cohen 2001), not its final OM-LSA gain: on the
   final gain a soft partial lost 3.2-3.4 dB more (0 dB SNR: -19.62 against -16.20 dB; 3 dB: -10.90 against -7.10).
+  G_H1 enters the prior without the gain floor, clipped only at 1 like the shipped LSA gain. Dropping the floor moves
+  a soft partial by 0.02 dB at most (0 dB SNR: -16.31 against -16.29 dB; 3 and 6 dB: -7.09 and -4.03, unchanged); the
+  0.2-0.35 dB a raw, unclipped G_H1 would give back (-15.96, -6.80, -3.85) is the upper clip's, which stays.
 - `suppress_masking_floor`: per band, G_floor = max(G_min, sqrt(T_mask / noise)), T_mask the masked threshold of the
   programme over the hiss (the source's band power less its hiss) by ear v4's own model
   (`ear.hiss_programme.masked_threshold_spl`: Johnston's offsets on the programme's tonality, the 27 / 12 dB per ERB
@@ -393,33 +398,23 @@ def soft_weights(power, noise, band=None):
     return np.clip(np.maximum(mask, smoothed), 0.0, 1.0)
 
 
-class SoftCells:
-    """The soft guard's cell weights (`soft_weights`, 1 kHz up), read one block of reference frames at a time. With the
-    reference file, each block is read with SOFT_PRESENCE_CONTEXT frames of it either side, so the weights do not reset
-    at a block edge: the same audio gives the same weights however its blocks are cut."""
+class ReferencePower:
+    """The reference's channel-mean power over a block and SOFT_PRESENCE_CONTEXT frames either side, read and
+    transformed once per block and shared by every soft reader (guard, prior, presence). Without the reference file
+    the block's own frames are read."""
 
-    def __init__(self, noise, rate, reference_wav=None):
-        self.noise = noise
-        self.band = soft_bins(rate, len(noise))
-        self.weights = iter(())
+    def __init__(self, bins, reference_wav=None):
+        self.bins = bins
         self.reference_wav = reference_wav
-        self.first = 0
+        self.key = None
+        self.value = None
 
-    def seek(self, frame):
-        """Where the next block starts (frames)."""
-        self.first = frame
-
-    def read_block(self, reference):
-        """The weights of a block of reference frames `(frames, channels, bins)`, read with their context."""
-        first = self.first
-        self.first += len(reference)
-        power, low = self._context_power(reference, first)
-        weights = self._held(soft_weights(power, self.noise, self.band))
-        self.weights = iter(weights[slice(first - low, first - low + len(reference))])
-
-    def _held(self, weights):
-        """The weights as the reader uses them: as read."""
-        return weights
+    def read(self, reference, first):
+        """The power of the block starting at frame `first` and its context, and the frame it starts at; cached."""
+        key = (first, len(reference))
+        if key != self.key:
+            self.key, self.value = key, self._context_power(reference, first)
+        return self.value
 
     def _context_power(self, reference, first):
         """The channel-mean power of the block's frames and their context, and the frame it starts at."""
@@ -438,16 +433,45 @@ class SoftCells:
     def _read_power(self, handle, low, high):
         """The channel-mean power of the reference's frames [low, high); none when the span is empty."""
         if low >= high:
-            return np.zeros((0, len(self.noise)))
+            return np.zeros((0, self.bins))
         return np.mean(np.abs(spectral_suppress._spectra(_read_frames(handle, low, high, handle.frames))) ** 2, axis=1)
+
+
+class SoftCells:
+    """The soft guard's cell weights (`soft_weights`, 1 kHz up), read one block of reference frames at a time. With the
+    reference file, each block is read with SOFT_PRESENCE_CONTEXT frames of it either side, so the weights do not reset
+    at a block edge: the same audio gives the same weights however its blocks are cut."""
+
+    def __init__(self, noise, rate, reference_wav=None, power=None):
+        self.noise = noise
+        self.band = soft_bins(rate, len(noise))
+        self.weights = iter(())
+        self.power = power if power is not None else ReferencePower(len(noise), reference_wav)
+        self.first = 0
+
+    def seek(self, frame):
+        """Where the next block starts (frames)."""
+        self.first = frame
+
+    def read_block(self, reference):
+        """The weights of a block of reference frames `(frames, channels, bins)`, read with their context."""
+        first = self.first
+        self.first += len(reference)
+        power, low = self.power.read(reference, first)
+        weights = self._held(soft_weights(power, self.noise, self.band))
+        self.weights = iter(weights[slice(first - low, first - low + len(reference))])
+
+    def _held(self, weights):
+        """The weights as the reader uses them: as read."""
+        return weights
 
 
 class SoftGuard(SoftCells):
     """The shipped estimator's gain kept in the soft programme's cells: a shadow of the decision-directed LSA beside the
     upgraded estimator, and per cell max(upgraded, shipped) blended in by `soft_weights`."""
 
-    def __init__(self, noise, rate, reference_wav=None):
-        super().__init__(noise, rate, reference_wav)
+    def __init__(self, noise, rate, reference_wav=None, power=None):
+        super().__init__(noise, rate, reference_wav, power)
         self.gain = np.ones_like(noise)
         self.gamma = np.ones_like(noise)
 
@@ -494,15 +518,15 @@ class SoftPresence(SoftCells):
         return presence + next(self.weights) * (1.0 - presence)
 
 
-def _soft_readers(noise, rate, guard, prior, reference_wav):
-    """The soft guard and the cepstral soft prior, each None when off."""
-    guard_reader = SoftGuard(noise, rate, reference_wav) if guard else None
-    return guard_reader, (SoftPrior(noise, rate, reference_wav) if prior else None)
+def _soft_readers(noise, rate, guard, prior, power):
+    """The soft guard and the cepstral soft prior, each None when off, reading the shared reference `power`."""
+    guard_reader = SoftGuard(noise, rate, power=power) if guard else None
+    return guard_reader, (SoftPrior(noise, rate, power=power) if prior else None)
 
 
-def _presence_reader(noise, rate, on, absence, reference_wav):
+def _presence_reader(noise, rate, on, absence, power):
     """The OM-LSA soft presence, None when off or without the OM-LSA upgrade (`absence` None)."""
-    return SoftPresence(noise, rate, reference_wav) if on and absence is not None else None
+    return SoftPresence(noise, rate, power=power) if on and absence is not None else None
 
 
 class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
@@ -534,8 +558,10 @@ class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
         # OM-LSA's decision-directed prior reads the previous frame's G_H1, not its final gain (Cohen 2001); None
         # until a frame was gained, and always None without the OM-LSA upgrade (the shipped rule).
         self.gain_h1 = None
-        self.soft, self.soft_prior = _soft_readers(noise, rate, soft_guard, soft_prior and self.cepstrum is not None, reference_wav)
-        self.soft_presence = _presence_reader(noise, rate, soft_presence, self.absence, reference_wav)
+        # One reader of the reference's spectra per block, shared by the soft readers: read and transformed once.
+        power = ReferencePower(len(noise), reference_wav)
+        self.soft, self.soft_prior = _soft_readers(noise, rate, soft_guard, soft_prior and self.cepstrum is not None, power)
+        self.soft_presence = _presence_reader(noise, rate, soft_presence, self.absence, power)
 
     def seek(self, frame):
         """Where the next block starts (frames), told to the soft prior and presence, which read the reference around it."""
@@ -571,7 +597,7 @@ class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
         gain = spectral_suppress.lsa_gain(gamma, xi)
         if self.absence is None:
             return gain
-        self.gain_h1 = np.clip(gain, self.floor, 1.0)
+        self.gain_h1 = np.minimum(gain, 1.0)
         presence = presence_probability(gamma, xi, self.absence.current(len(xi)))
         self.absence.update(xi)
         if self.soft_presence is not None:
