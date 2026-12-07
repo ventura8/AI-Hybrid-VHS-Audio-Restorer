@@ -4070,13 +4070,27 @@ output keeps its samples and its name). They reach both engines' suppressor:
   -27 dB of the noise. The paper's grid is 16 kHz with a 512-point frame: the
   quefrency ranges and the pitch band are rescaled by the file's rate, and
   every per-frame constant by the hop's duration, c^(hop / paper hop), the
-  paper's hop taken as half its frame (not in the fact-check).
+  paper's hop taken as half its frame (not in the fact-check). Since
+  2026-12-07 the smoothed c(0) takes Euler's constant before the exp: the log
+  of an exponential periodogram reads 0.577 low on average, and the smoothed
+  a priori SNR of stationary bins read 9.4, 4.6 and 2.7 dB low at 0, 10 and
+  20 dB (median, 3000 frames). It now reads 7.8, 2.5 and +0.1 dB off. The
+  remainder under 10 dB is the ML power's clip at -27 dB, not the log
+  average. The fact-check (`VERIFIED.md`) does not cover this correction.
+  An exact inverse of that clip's bias read within 0.3 dB at every SNR, but
+  it raised the musical-noise proxy from 4.6 to 20.4 dB^2 (the shipped
+  estimator 11.7) and the hiss left in the pauses from -67.4 to -61.2 dB, so
+  only the paper-style constant ships.
 - `suppress_omlsa_gain`: G = G_H1^p * G_min^(1 - p) (Cohen 2001), G_min the
   suppressor's own gain floor and p the speech-presence probability, from
   the a priori absence probability of the averaged a priori SNR over a local
   and a global span of bins (capped at 0.95; the frame term left out). The
   spans keep their width in Hz from Cohen's 512-point frame at 16 kHz and the
-  average (0.7 per 8 ms hop) its time constant.
+  average (0.7 per 8 ms hop) its time constant. Since 2026-12-07 the
+  decision-directed prior reads the previous frame's G_H1^2 gamma (Cohen
+  2001), not its final OM-LSA gain. On the final gain a stationary soft
+  partial was cut 3.2-3.8 dB more: at 0 dB SNR -19.62 against -16.20 dB, at
+  3 dB -10.90 against -7.10 (6 dB: -4.03 and -4.02).
 - `suppress_masking_floor`: per band, the gain never falls under
   sqrt(T_mask / noise). T_mask is the masked threshold of the programme over
   the hiss by ear v4's model (`hiss_programme.masked_threshold_spl`, the
@@ -4100,8 +4114,10 @@ output keeps its samples and its name). They reach both engines' suppressor:
   (the pump risk). A shadow of the shipped estimator runs beside the
   upgraded one, whose own state keeps the upgraded gain. Approximations: the
   6 dB margin stands on the per-bin print, not the ear's band-shaped floor,
-  with no 18 dB ceiling (both gains sit near 1 there); the mask reads one
-  block at a time, so a block's edge frames see no neighbour across it.
+  with no 18 dB ceiling (both gains sit near 1 there). Since 2026-12-07 the
+  mask reads each block with 6 reference frames either side, like the soft
+  prior and presence, so blocks of 64 and 256 frames give the same output
+  (it differed by 4.4e-2 of the peak; the soft prior by 6.3e-3).
   Off, or with neither upgrade on (the masking floor alone included), every
   output keeps its bytes and its name
   (`tests/unit/test_suppressor_soft_guard.py`). Not screened yet.
@@ -4126,7 +4142,12 @@ the gain it applies. On the synthetic voice in tape hiss
 went -0.79 dB shipped, -0.86 cepstral, -0.64 with the prior (loud highs
 -0.13, -0.10, -0.07); the musical-noise proxy on voiced bursts in white hiss
 read 11.7 dB^2 shipped, 4.6 cepstral and 4.6 with the prior
-(`tests/unit/test_suppressor_cepstral_soft_prior.py`). It enters the settings
+(`tests/unit/test_suppressor_cepstral_soft_prior.py`). With the c(0)
+correction (2026-12-07) cepstral smoothing no longer thins the soft
+programme: the soft reading went -0.79 shipped, -0.57 cepstral and -0.49
+with the prior; on the hiss tone bursts of the review's probe the prior moved
+the programme frames from 1 kHz up by 0.04 dB (0.45 before), the pauses by
+0.00. The key stays, off. It enters the settings
 and the output's name only with cepstral smoothing on, so every other output
 keeps its bytes. Not screened yet.
 
@@ -4154,7 +4175,11 @@ in tape hiss ear v4's soft reading went -0.79 dB shipped, -1.00 OM-LSA and
 frames, -0.82 held 5; raised on every bin from 1 kHz it is -0.79, but
 OM-LSA's gain is then gone). The hiss left in the pauses of voiced bursts in
 white hiss read -65.2 dB shipped, -67.3 OM-LSA and -67.3 with the presence
-(`tests/unit/test_suppressor_omlsa_soft_presence.py`). It enters the
+(`tests/unit/test_suppressor_omlsa_soft_presence.py`). With the prior read on
+G_H1 (2026-12-07) OM-LSA's soft reading is -0.82 and -0.79 with the
+presence (shipped -0.79): the lag the presence answered is mostly gone. On
+the review's hiss tone bursts it moved the programme frames from 1 kHz up
+by 0.01 dB (0.24 before). The key stays, off. It enters the
 settings and the output's name only with OM-LSA on, so every other output
 keeps its bytes. The tracked print's dulling is not covered: it raises the
 print, so the gain falls on loud and soft cells alike
@@ -4164,7 +4189,9 @@ On voiced bursts in white hiss (`tests/unit/test_suppressor_gain.py`) the
 musical-noise proxy of the noise-only frames (the variance of their isolated
 peaks, each bin against its own median) read 11.7 dB^2 with the shipped
 estimator, 4.6 with cepstral smoothing, 6.0 with OM-LSA, 9.8 with the masking
-floor and 5.4 with all three; the speech level held within 0.01 dB. The
+floor and 5.4 with all three (after the fixes of 2026-12-07: 5.3, 6.1 and
+5.6, the pauses -66.1, -67.3 and -58.2 dB); the speech level held within
+0.01 dB. The
 masking floor left the pauses 7.4 dB down where the shipped estimator took
 14.7: on that fixture the rest of the hiss sat under the threshold in quiet
 at the critical level. The papers' constants are confirmed by the fact-check
