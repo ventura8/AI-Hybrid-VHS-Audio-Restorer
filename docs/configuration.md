@@ -861,9 +861,14 @@ frequency. The defect map also lists each span as a `linear` event (severity
 the bandwidth loss in dB), which event repair does not repair. Off, every
 output, its name, the defect map and its digest keep their bytes
 (`tests/unit/test_track_flip.py`). On 400 synthetic floor-row tapes with
-programme steps, tilts and dropouts, 384 of 400 flips were found within 1 s
+programme steps, tilts and dropouts, 389 of 400 flips were found within 1 s
 (the misses: flips onto a Hi-Fi scene whose floor already stood near the
-linear hiss) and none on 200 tapes without a flip. Not screened yet.
+linear hiss) and none on 200 tapes without a flip. Not screened yet. Near
+either end the step reads only the tape's own rows (at least 0.5 s of them),
+so a flip in the first or last 2 s reads its full step (384 before). A head
+span before a first flip to Hi-Fi is linear only when its floor stands 8 dB
+over the wide span after it, and of two flips the same way in a row the
+stronger stands. Events start at the row's first sample, as pass 1's rows do.
 
 A Dolby B flag (a linear track recorded with Dolby B and played without it)
 was considered and left out. An undecoded track lifts the highs of quiet
