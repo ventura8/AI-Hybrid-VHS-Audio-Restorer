@@ -3131,6 +3131,36 @@ DC blocker alone took 47,794 samples over 0.95 to 60. The key is for
 lossless captures whose plateau survives to the declip; pair it with
 `cathar_declip_threshold_mode: detected`. It waits for the ear.
 
+### Clipping Verdict
+
+`declip_verdict` (new in v1.5.2) chooses how the scan decides that a tape
+clips, which switches the pre-conditioning `adeclip`. `count` (the
+default, every output's bytes) counts 20 or more samples at |x| >= 0.985
+in the raw mono mix. It counts samples, not runs: on synthetic 44.1 kHz
+float tones (ffmpeg 9.0.1) it fired on 600 samples of codec overshoot at
+1.03 FS with no plateau, and on a 0.3 DC offset under a 0.7 tone (80
+samples, 0 after `highpass=f=2`), and missed a flat clip at 0.7. The
+graph placed a bare `adeclip` after the 2 Hz DC blocker, where it barely
+acts (a clip at 1.0 to 1.012, one at 0.7 to 0.707), because the blocker
+tilts the plateau; placed first it repaired them (to 1.566 and 0.994). On
+overshoot it changes nothing, and it rewrites about 1,800 samples at each
+file edge even on clean input.
+
+`plateau` reads the verdict on the scan array after a DC blocker (each
+0.5 s block loses its mean; a 2 Hz IIR tilts a plateau 2.8e-4 of its level
+per sample, past the flat test) with the plateau search of
+`modules/declip_threshold.py`: runs of 3 or more samples within 0.2 % of
+each channel polarity's own peak, neighbours within 1e-6 of it, stepping
+down on both sides, at a level 3 runs share. There is no fixed 0.985
+limit. When it fires, `adeclip` goes before `highpass=f=2`; when it does
+not, there is no `adeclip`. `has_clipping_any_channel` (cathar's
+`detected` declip gate) takes the same reading. Re-probed 2026-12-07
+(stereo 440 Hz tones): overshoot and the DC offset no longer fire, clips
+at 0.7 and 1.0 do; `adeclip` first took their peaks to 0.870 and 1.328,
+after the blocker to 0.706 and 1.013
+(`tests/unit/test_v152_clip_verdict.py`). It waits for the ear's screen
+(`flags_CLIPV.txt`).
+
 ## auto_pure_linear Hiss After the Neural Stage
 
 Three `auto_pure_linear` settings added on 2026-10-12 for the hiss the

@@ -20,6 +20,7 @@ try:
 except ImportError:
     sf = None
 
+from . import config, declip_threshold
 from .config import (
     APL_NOISEPRINT_DURATION_S,
     APL_TONAL_FLATNESS_MAX,
@@ -623,6 +624,7 @@ def evaluate_restoration_strategy(profile):
             "balance_db": profile.get("balance_db", 0.0),
             "crt_notch_hz": profile.get("crt_notch_hz", 0.0),
             "resonance_hz": profile.get("resonance_hz", 0.0),
+            **_adeclip_first_entry(profile),
         },
         "enhance_nfe": min(int(ENHANCE_NFE), MAX_ENHANCE_NFE),
         "enhance_tau": tau,
@@ -649,6 +651,25 @@ def _detect_clipping_any_channel(stereo_signal, mono_clipping):
     return _detect_analog_clipping(stereo_signal)
 
 
+def _adeclip_first_entry(profile):
+    """{"adeclip_first": True} when the plateau verdict fired (adeclip ahead of the DC blocker), else {}."""
+    return {"adeclip_first": True} if profile.get("clipping_verdict") == "plateau" and profile.get("has_clipping") else {}
+
+
+def _clipping_verdicts(mono_signal, sr, stereo_signal):
+    """(has_clipping, has_clipping_any_channel, extra profile keys) under declip_verdict.
+
+    'count' is v1.5.1's reading. 'plateau' reads both from one search for held clip plateaus on the DC-blocked
+    channels (modules/declip_threshold.py), so codec overshoot and a DC offset no longer fire it and a clip under
+    0.985 does.
+    """
+    if config.DECLIP_VERDICT != "plateau":
+        has_clip = _detect_analog_clipping(mono_signal)
+        return has_clip, _detect_clipping_any_channel(stereo_signal, has_clip), {}
+    clipped = declip_threshold.plateau_clipped(mono_signal if stereo_signal is None else stereo_signal, sr)
+    return clipped, clipped, {"clipping_verdict": "plateau"}
+
+
 def _notch_centre_entry(profile):
     """{"notch_centre_hz": f0'} (and `notch_keep_nominal`) when `mains_notch_center: measured` read one, else {} (the
     report keeps its keys)."""
@@ -673,8 +694,7 @@ def _extract_profile_from_signal(mono_signal, sr, stereo_signal=None):
     hp_freq = _detect_low_frequency_rumble(mono_signal, sr)
     clicks = _detect_click_density(mono_signal)
     has_drift = _detect_flutter_or_pitch_drift(mono_signal, sr)
-    has_clip = _detect_analog_clipping(mono_signal)
-    has_clip_any = _detect_clipping_any_channel(stereo_signal, has_clip)
+    has_clip, has_clip_any, verdict_entry = _clipping_verdicts(mono_signal, sr, stereo_signal)
     azimuth_ms = _detect_stereo_azimuth_skew(stereo_signal, sr) if stereo_signal is not None else 0.0
     has_dc = _detect_dc_offset_bias(mono_signal)
     bal_db = _detect_stereo_balance_imbalance(stereo_signal) if stereo_signal is not None else 0.0
@@ -697,6 +717,7 @@ def _extract_profile_from_signal(mono_signal, sr, stereo_signal=None):
         "has_clicks": clicks,
         "has_clipping": has_clip,
         "has_clipping_any_channel": has_clip_any,
+        **verdict_entry,
         "azimuth_delay_ms": azimuth_ms,
         "has_dc_offset": has_dc,
         "balance_db": bal_db,

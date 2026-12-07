@@ -210,3 +210,32 @@ def resolving(runner):
 def declip_command(threshold):
     """cathar's declip arguments at `threshold`, with `cathar_declip_method`."""
     return ["declip", "--method", config.CATHAR_DECLIP_METHOD, "--threshold", str(threshold)]
+
+
+# --- The scan's clipping verdict (`declip_verdict: plateau`) ---
+# The DC blocker before the verdict: each 0.5 s block (one period at 2 Hz) loses its own mean. A 2 Hz IIR highpass
+# tilts a held plateau by about 2.8e-4 of its level per sample, 280 times `FLAT_TOL`, so it would hide every clip.
+DC_BLOCK_HZ = 2.0
+
+
+def dc_blocked(signal, rate):
+    """`signal` (samples x channels) with each `1 / DC_BLOCK_HZ` s block's mean removed per channel, in float64."""
+    values = np.array(signal, dtype=np.float64, ndmin=2)
+    values = values.T if values.shape[0] == 1 else values
+    step = max(int(rate / DC_BLOCK_HZ), 1)
+    for block in np.array_split(values, range(step, len(values), step)):
+        block -= block.mean(axis=0)
+    return values
+
+
+def array_plateaus(values):
+    """Per channel, `((top_peak, top_levels), (bottom_peak, bottom_levels))` of an in-memory `values` array."""
+    peaks = list(zip(values.max(axis=0).tolist(), (-values.min(axis=0)).tolist())) if len(values) else []
+    searchers = _searchers(peaks)
+    _feed(searchers, values, True)
+    return [tuple((polarity.peak, polarity.levels) for polarity in pair) for pair in searchers]
+
+
+def plateau_clipped(signal, rate):
+    """True when any channel polarity of the DC-blocked `signal` holds a clip plateau at its own peak level."""
+    return any(plateau_level(levels) is not None for pair in array_plateaus(dc_blocked(signal, rate)) for _peak, levels in pair)

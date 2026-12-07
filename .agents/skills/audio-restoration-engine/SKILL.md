@@ -873,6 +873,16 @@ audio alignment, or FFmpeg multiplexing.
   2 Hz DC blocker took one clip's 47,794 samples over 0.95 to 60. The key
   is for lossless captures; screen it with `detected`
   (`flags_DECLIPF.txt`).
+- **Clipping verdict** (`declip_verdict`, v1.5.2, `count` by default):
+  `count` is 20+ samples at |x| >= 0.985 of the mono mix, which fired on
+  codec overshoot (600 samples at 1.03 FS, no plateau) and a 0.3 DC offset
+  and missed a clip at 0.7. `plateau` runs `declip_threshold`'s plateau
+  search on the DC-blocked scan array (0.5 s block means; a 2 Hz IIR tilts
+  the plateau past the 1e-6 flat test), feeds `has_clipping` and
+  `has_clipping_any_channel` from it, and puts `adeclip` before
+  `highpass=f=2` (`adeclip_first` in the precondition config), where it
+  repairs: probe peaks 0.870 / 1.328 first, 0.706 / 1.013 after the
+  blocker, for clips at 0.7 / 1.0 (`flags_CLIPV.txt`).
 - **Hum vote and dehum skip (backlog B2, 2026-10-12)**: measured with
   cathar 0.8.0 on CPU from a worktree (`D:/ai_restore_work/scratch_hum`,
   local: `tools/render_cathar.py`, `render_fixtures.py` with the vote

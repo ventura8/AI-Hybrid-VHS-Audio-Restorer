@@ -235,6 +235,11 @@ def _append_azimuth_and_declip(filters, enable_adeclip, azimuth_delay_ms):
         filters.append(f"adelay=0|{delay_samples}S")
 
 
+def _leading_declip(enable_adeclip, adeclip_first):
+    """["adeclip"] when it runs ahead of the DC blocker (`declip_verdict: plateau` fired), else []."""
+    return ["adeclip"] if enable_adeclip and adeclip_first else []
+
+
 def _build_vhs_native_filter_string(
     nr=AFFTDN_NR,
     nf=AFFTDN_NF,
@@ -298,6 +303,7 @@ def _build_precondition_filter_string(
     resonance_freq=0.0,
     crt_notch_q=None,
     extra_notch_freq=0.0,
+    adeclip_first=False,
 ):
     """Builds non-destructive pre-conditioning filter string.
 
@@ -313,13 +319,15 @@ def _build_precondition_filter_string(
         resonance_freq (float): Enclosure resonance frequency in Hz.
         crt_notch_q (float, optional): Q of the CRT notch (`crt_notch_q` in the config when None).
         extra_notch_freq (float): A second mains pair (the nominal family beside a measured centre), 0 for none.
+        adeclip_first (bool): Put adeclip before the DC blocker (declip_verdict: plateau), which tilts a plateau.
 
     Returns:
         str: Formatted FFmpeg filter string or 'anull'.
     """
-    filters = []
+    filters = _leading_declip(enable_adeclip, adeclip_first)
+    later = enable_adeclip and not filters
     _append_dc_and_balance(filters, enable_dc_block, balance_db)
-    _append_azimuth_and_declip(filters, enable_adeclip, azimuth_delay_ms)
+    _append_azimuth_and_declip(filters, later, azimuth_delay_ms)
     if highpass_freq > 0:
         filters.append(f"highpass=f={highpass_freq}")
     if enable_adeclick:
@@ -1212,6 +1220,7 @@ def _precondition_filter_from_config(precond_config):
         resonance_freq=float(precond_config.get("resonance_hz", 0.0)),
         crt_notch_q=precond_config.get("crt_notch_q"),
         extra_notch_freq=mains_centre.strategy_notches({"precondition_filters": precond_config})[1],
+        adeclip_first=bool(precond_config.get("adeclip_first", False)),
     )
 
 

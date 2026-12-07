@@ -161,3 +161,38 @@ def test_timeline_load_reads_the_two_pass_layout_like_v151(monkeypatch, tmp_path
     assert analysis_timeline.load(path) is timeline
     where = Path(analysis_timeline.os.path.abspath(path))
     assert seen == [(where.parents[2], where.parents[1])]
+
+
+# v1.5.2 `declip_verdict` (count): the pre-conditioning graph and the scan's verdicts as v1.5.1 wrote them.
+PRECOND_CASES = [
+    ({"highpass_hz": 60, "enable_adeclick": False, "enable_dc_block": True, "enable_adeclip": True}, "highpass=f=2,adeclip,highpass=f=60"),
+    ({"highpass_hz": 80, "enable_adeclip": True, "azimuth_delay_ms": 0.5}, "adeclip,adelay=22S|0,highpass=f=80,adeclick"),
+    ({"highpass_hz": 80, "enable_dc_block": True}, "highpass=f=2,highpass=f=80,adeclick"),
+]
+
+
+@pytest.mark.parametrize("precond,expected", PRECOND_CASES)
+def test_precondition_graph_matches_v151_with_count(precond, expected):
+    assert filters._precondition_filter_from_config(precond) == expected
+
+
+def test_count_verdict_and_strategy_keys_match_v151():
+    from modules import auto_scanner, config
+
+    assert config.DECLIP_VERDICT == "count"
+    loud = np.zeros(4096)
+    loud[:20] = 0.99
+    mono, stereo = loud, np.stack([loud, loud], axis=1)
+    assert auto_scanner._clipping_verdicts(mono, 44100, stereo) == (True, True, {})
+    keys = set(auto_scanner.evaluate_restoration_strategy({"has_clipping": True})["precondition_filters"])
+    assert keys == {
+        "highpass_hz",
+        "notch_hz",
+        "enable_adeclick",
+        "enable_adeclip",
+        "azimuth_delay_ms",
+        "enable_dc_block",
+        "balance_db",
+        "crt_notch_hz",
+        "resonance_hz",
+    }
