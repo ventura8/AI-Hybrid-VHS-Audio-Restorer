@@ -5,7 +5,7 @@ without the OM-LSA upgrade, every output keeps its bytes and its name."""
 import numpy as np
 import soundfile as sf
 
-from modules import reference_suppress, suppressor_gain
+from modules import reference_suppress, spectral_suppress, suppressor_gain
 from tests.unit.test_restoration_quality_hiss_floor import RATE, capture
 from tests.unit.test_restoration_quality_hiss_kept_soft import read
 from tests.unit.test_suppressor_gain import SETTINGS, _patch, _run, _speech_in_hiss
@@ -103,3 +103,43 @@ def test_the_hiss_removal_stays(tmp_path, monkeypatch):
     raised, _path = _run(tmp_path, monkeypatch, "raised", omlsa_gain=True)
     assert _hiss_left_db(omlsa, quiet) < _hiss_left_db(plain, quiet) - 1.5
     assert _hiss_left_db(raised, quiet) <= _hiss_left_db(omlsa, quiet) + 0.1
+
+
+def _block_weights(path, noise, size):
+    """The soft presence's weights for every frame of `path`, its reference read `size` frames a block."""
+    reader = suppressor_gain.SoftPresence(noise, RATE, path)
+    rows = []
+    with sf.SoundFile(str(path)) as handle:
+        count = spectral_suppress._frame_count(handle.frames)
+        for first in range(0, count, size):
+            last = min(first + size, count)
+            reader.seek(first)
+            reader.read_block(spectral_suppress._spectra(spectral_suppress._read_frames(handle, first, last, handle.frames)))
+            rows.extend(reader.weights)
+    return np.array(rows)
+
+
+def test_the_held_weights_do_not_depend_on_the_block_size(tmp_path):
+    rng = np.random.default_rng(7)
+    samples = rng.normal(0.0, 1e-3, RATE // 2)
+    tone = 0.05 * np.sin(2 * np.pi * 3000.0 * np.arange(len(samples)) / RATE)
+    for start in (3000, 9000, 15500):
+        burst = slice(start, start + 1200)
+        samples[burst] += tone[burst]
+    path = tmp_path / "bursts.wav"
+    sf.write(str(path), samples.astype(np.float32), RATE, subtype="FLOAT")
+    noise = np.full(spectral_suppress.FRAME // 2 + 1, np.mean(np.abs(np.fft.rfft(samples[:512] * np.hanning(512))) ** 2))
+    whole = _block_weights(path, noise, 1 << 20)
+    assert whole.max() == 1.0 and whole.min() == 0.0
+    for size in (1, 7):
+        np.testing.assert_array_equal(_block_weights(path, noise, size), whole)
+
+
+def test_the_suppressor_tells_the_presence_where_its_block_starts(tmp_path):
+    path = tmp_path / "quiet.wav"
+    sf.write(str(path), np.zeros(4096, dtype=np.float32), RATE, subtype="FLOAT")
+    suppressor = suppressor_gain.UpgradedSuppressor(
+        np.ones(1025), 1.0, -20.0, 0.98, upgrades=(suppressor_gain.OMLSA,), reference_wav=path, soft_presence=True
+    )
+    suppressor.seek(5)
+    assert suppressor.soft_presence.first == 5

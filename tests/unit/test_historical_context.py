@@ -47,7 +47,30 @@ def test_every_segment_sample_sees_eight_seconds_of_real_signal_either_side():
     assert out[keep][(index[keep] >= module.CONTEXT) & (index[keep] < length - module.CONTEXT)].min() == 2 * module.CONTEXT + 1
 
 
-def test_the_window_is_fixed_and_the_segment_sits_at_its_offset():
+def test_the_window_is_the_real_span_in_whole_hops_and_never_over_21_s():
+    module = _runner()
+    hop = module.HOP_SIZE
+    spans = [1, hop, hop + 1, module.WINDOW - 1, module.WINDOW]
+    expected = [hop, hop, 2 * hop, module.WINDOW, module.WINDOW]
+    assert [module.window_length(span) for span in spans] == expected
+
+
+def test_a_short_piece_is_predicted_in_its_own_hops_not_21_s():
+    module = _runner()
+    hop = module.HOP_SIZE
+    seen = []
+
+    def denoise(window):
+        seen.append(len(window))
+        return np.asarray(window, dtype=np.float64)
+
+    piece = np.arange(1, 1001, dtype=np.float32)
+    pred = module._segment_prediction(denoise, piece, (0, 1000), 0, 1)
+    assert seen == [2 * hop]
+    np.testing.assert_array_equal(pred, piece)
+
+
+def test_a_full_window_keeps_its_length_and_the_segment_sits_at_its_offset():
     module = _runner()
     seen = []
 
@@ -55,7 +78,7 @@ def test_the_window_is_fixed_and_the_segment_sits_at_its_offset():
         seen.append(len(window))
         return np.arange(len(window), dtype=np.float64)
 
-    piece = np.ones(module.SEGMENT + module.CONTEXT, dtype=np.float32)
+    piece = np.ones(module.WINDOW, dtype=np.float32)
     pred = module._segment_prediction(denoise, piece, (module.CONTEXT, 100), 0, 1)
     assert seen == [module.WINDOW]
     np.testing.assert_array_equal(pred, np.arange(module.CONTEXT, module.CONTEXT + 100))

@@ -108,3 +108,16 @@ def test_the_digest_moves_only_with_the_key_on():
     with patch.object(defect_map.cfg, "DEFECT_PUMP_FULLBAND", True):
         on = defect_map.settings_digest()
     assert off != on
+
+
+def test_a_passage_ending_one_frame_before_the_buffer_end_is_kept():
+    """`loud_runs` gives an exclusive end: a run ending on the next-to-last frame has an end inside the buffer."""
+    loud = np.zeros(400, dtype=bool)
+    loud[100:399] = True
+    still = np.ones(400, dtype=bool)
+    still[:100] = False
+    with patch.object(fullband, "frame_classes", side_effect=[(None, loud), (None, still)]):
+        ended = fullband._releases(np.zeros(400), 10, 0)
+        running = fullband._releases(np.zeros(400), 10, 0)
+    assert ended == [399 * 10 + fullband.FFT_SIZE // 2]
+    assert running == []

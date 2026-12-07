@@ -33,7 +33,8 @@ the AI ear confirms them:
   upgrade's sub-1 kHz cut, which the soft reading never measures, stays. Approximations against the ear's test: the
   margin stands on the per-bin print, not the ear's band-shaped floor (`shaped_floor`), and with no 18 dB ceiling
   (above it both gains are near 1); the mask reads one block of frames at a time, its edge frames held
-  (`mode="nearest"`), so a block's first and last frames see no neighbour across the block edge.
+  (`mode="nearest"`), so a block's first and last frames see no neighbour across the block edge (the soft presence
+  below reads its reference context across the edge instead).
 - `suppress_omlsa_soft_presence` (2026-12-07, off; `SoftPresence`): under the OM-LSA upgrade, the soft cells, held
   SOFT_PRESENCE_HOLD frames in time, take speech presence p + w * (1 - p), so they keep the LSA gain. The cut it undoes
   sits at soft partials' onsets and hiss-led frames, where the decision-directed prior lags on OM-LSA's own lowered gain.
@@ -56,7 +57,7 @@ import soundfile as sf
 from modules.ear import auditory, hiss_floor, hiss_programme
 
 from . import spectral_suppress
-from .blend_weights import FRAME, HOP
+from .blend_weights import FRAME, HOP, _frame_count, _read_frames
 from .config import (
     REFERENCE_SUPPRESS_SOFT_GUARD,
     SUPPRESS_CEPSTRAL_SMOOTHING,
@@ -124,6 +125,9 @@ SOFT_PRESENCE = "omlsa_soft_presence"
 # the synthetic voice in tape hiss the soft reading went -0.88 dB with the mask alone, -0.84 held 3, -0.82 held 5 and
 # -0.81 held 9 (shipped -0.79, OM-LSA -1.00); the hiss left in the pauses stayed -67.3 dB on every hold.
 SOFT_PRESENCE_HOLD = 9
+# The reference frames read either side of a block for its held weights: the hold's half and the two 3-frame filters of
+# `soft_weights`, so every weight is the one the whole file reads, however the blocks are cut.
+SOFT_PRESENCE_CONTEXT = SOFT_PRESENCE_HOLD // 2 + 2 * (SOFT_CONTEXT[0] // 2)
 
 
 def upgrades():
@@ -441,11 +445,33 @@ class SoftPresence(SoftCells):
     absence at Q_MAX 0.95 and the presence under 0.5: the cell takes most of G_min. Inside the steady soft programme
     the presence is 1 and OM-LSA's gain equals the LSA one; the cut sits at the soft partials' edges in time."""
 
+    def __init__(self, noise, rate, reference_wav=None):
+        super().__init__(noise, rate)
+        self.reference_wav = reference_wav
+        self.first = 0
+
+    def seek(self, frame):
+        """Where the next block starts (frames)."""
+        self.first = frame
+
     def read_block(self, reference):
-        """The weights of a block of reference frames, held SOFT_PRESENCE_HOLD frames in time."""
-        power = np.mean(np.abs(reference) ** 2, axis=1)
+        """The weights of a block of reference frames, held SOFT_PRESENCE_HOLD frames in time. With the reference file,
+        the weights are read with SOFT_PRESENCE_CONTEXT frames of it either side, so they do not reset at a block edge."""
+        first = self.first
+        self.first += len(reference)
+        power, low = self._context_power(reference, first)
         held = scipy.ndimage.maximum_filter(soft_weights(power, self.noise, self.band), size=(SOFT_PRESENCE_HOLD, 1), mode="nearest")
-        self.weights = iter(held)
+        self.weights = iter(held[slice(first - low, first - low + len(reference))])
+
+    def _context_power(self, reference, first):
+        """The channel-mean power of the block's frames and their context, and the frame it starts at."""
+        if self.reference_wav is None:
+            return np.mean(np.abs(reference) ** 2, axis=1), first
+        with sf.SoundFile(str(self.reference_wav)) as handle:
+            low = max(0, first - SOFT_PRESENCE_CONTEXT)
+            high = min(_frame_count(handle.frames), first + len(reference) + SOFT_PRESENCE_CONTEXT)
+            spectra = spectral_suppress._spectra(_read_frames(handle, low, high, handle.frames))
+        return np.mean(np.abs(spectra) ** 2, axis=1), low
 
     def raise_presence(self, presence):
         """The presence raised toward 1 where the frame's weight says soft programme."""
@@ -457,9 +483,9 @@ def _soft_readers(noise, rate, guard, prior):
     return (SoftGuard(noise, rate) if guard else None), (SoftPrior(noise, rate) if prior else None)
 
 
-def _presence_reader(noise, rate, on, absence):
+def _presence_reader(noise, rate, on, absence, reference_wav):
     """The OM-LSA soft presence, None when off or without the OM-LSA upgrade (`absence` None)."""
-    return SoftPresence(noise, rate) if on and absence is not None else None
+    return SoftPresence(noise, rate, reference_wav) if on and absence is not None else None
 
 
 class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
@@ -489,7 +515,13 @@ class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
         self.masking = MaskingFloor(noise, rate, spl_offset_db(reference_wav), 0.0) if MASKING in upgrades else None
         self.floors = itertools.repeat(0.0)
         self.soft, self.soft_prior = _soft_readers(noise, rate, soft_guard, soft_prior and self.cepstrum is not None)
-        self.soft_presence = _presence_reader(noise, rate, soft_presence, self.absence)
+        self.soft_presence = _presence_reader(noise, rate, soft_presence, self.absence, reference_wav)
+
+    def seek(self, frame):
+        """Where the next block starts (frames), told to the soft presence, which reads the reference around it."""
+        super().seek(frame)
+        if self.soft_presence is not None:
+            self.soft_presence.seek(frame)
 
     def apply_pair(self, reference, restored):
         """The shipped pass, with the masking floor of each reference frame read for the block first."""

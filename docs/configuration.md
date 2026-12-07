@@ -3601,7 +3601,11 @@ reads under -10 dB, the absence probability sits at its cap 0.95 and the
 presence under 0.5. The global 15-bin span is not the cause: a soft partial
 among hiss bins still read absence 0. In the soft cells (the soft guard's
 test, 1 kHz and up), held 4 frames either side in time, the presence is
-raised to p + w * (1 - p), so they take the LSA gain. On the synthetic voice
+raised to p + w * (1 - p), so they take the LSA gain. Each block of the
+suppressor reads its weights with 6 frames of the reference either side
+(the hold's half and the mask's two 3-frame filters), so they are the
+whole file's however the blocks are cut; before, the hold reset at each
+256-frame block edge. On the synthetic voice
 in tape hiss ear v4's soft reading went -0.79 dB shipped, -1.00 OM-LSA and
 -0.81 with the presence (-0.88 with the 3 x 3 mask alone, -0.84 held 3
 frames, -0.82 held 5; raised on every bin from 1 kHz it is -0.79, but
@@ -4672,13 +4676,16 @@ overlapped by 2048 samples) with every channel denoised on its own,
 streamed segment by segment (`write_streamed`: each segment resampled from
 whole periods around it, the overlap-add held about a window long; samples
 equal to the whole-file run at 44.1 and 48 kHz). Each segment is predicted
-inside a 21 s window holding 8 s of the real signal either side where the
-file has it (`CONTEXT`; zeros only past the file), and only its own samples
-are kept: the plan's rule that a neural model sees at least 8 s of real
-context. The U-Net is fully convolutional in time, so the longer window is a
-valid input; upstream's bare 5 s segments left a sample by a segment's edge
-23 ms of context on that side. The window costs about 4x the model time (a
-5 s stereo test file: 19 s before, 35 s after, TensorFlow's load included).
+inside a window holding 8 s of the real signal either side where the
+file has it (`CONTEXT`), and only its own samples are kept: the plan's rule
+that a neural model sees at least 8 s of real context. The window is the
+segment and its context rounded up to whole 512-sample hops, 21 s at most
+(`window_length`), so a short file or an edge segment is not padded with
+zeros to 21 s. The U-Net is fully convolutional in time, so the longer
+window is a valid input; upstream's bare 5 s segments left a sample by a
+segment's edge 23 ms of context on that side. A full window costs about 4x
+the model time (a 5 s stereo test file: 19 s before, 35 s after with the
+fixed 21 s window, TensorFlow's load included; not re-timed since).
 Native
 Windows TensorFlow has no GPU, so it runs on the CPU; its oneDNN kernels are
 off (`TF_ENABLE_ONEDNN_OPTS=0`) after they failed one stereo render of two.

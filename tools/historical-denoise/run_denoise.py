@@ -30,7 +30,7 @@ WIN_SIZE = 2048
 HOP_SIZE = 512
 SEGMENT = MODEL_RATE * 5
 OVERLAP = 2048
-# Real context either side of each segment, and the fixed window it is predicted in (zero-padded only past the file).
+# Real context either side of each segment, and the longest window it is predicted in (zero-padded only past the file).
 CONTEXT = MODEL_RATE * 8
 WINDOW = SEGMENT + 2 * CONTEXT
 UNET_ARGS = types.SimpleNamespace(
@@ -204,11 +204,18 @@ class _Tail:
         self.data, self.base = self.data[cut:], self.base + cut
 
 
+def window_length(span):
+    """The window a `span`-sample piece is predicted in: the piece rounded up to whole STFT hops, never over `WINDOW`,
+    so a short file or an edge segment is not padded out to 21 s of zeros."""
+    return min(WINDOW, -(-int(span) // HOP_SIZE) * HOP_SIZE)
+
+
 def _segment_prediction(denoise, piece, core, index, count):
-    """One segment's windowed prediction: `piece` (the segment with its context) zero-padded to `WINDOW`, `denoise`d,
-    and the `core` `(offset, length)` of the segment itself kept and Hann-faded where it overlaps its neighbours."""
+    """One segment's windowed prediction: `piece` (the segment with its context) zero-padded to `window_length`,
+    `denoise`d, and the `core` `(offset, length)` of the segment itself kept and Hann-faded where it overlaps its
+    neighbours."""
     window = np.hanning(2 * OVERLAP)
-    padded = np.zeros(WINDOW, dtype=np.float32)
+    padded = np.zeros(window_length(len(piece)), dtype=np.float32)
     padded[: len(piece)] = piece
     offset, length = core
     pred = np.asarray(denoise(padded))[slice(offset, offset + length)].astype(np.float64)
@@ -279,8 +286,8 @@ class _Stream:
 
 def write_streamed(input_wav, output_wav, denoise):
     """`write_denoised` block by block: each 5 s segment of every channel and its `CONTEXT` taken to the model's rate
-    from whole resampling periods around them, `denoise`d (one zero-padded `WINDOW` in, the segment's prediction out), overlap-added in
-    float64 and brought back to the input's rate as soon as its samples are final. Holds about a window per channel;
+    from whole resampling periods around them, `denoise`d (one zero-padded `window_length` in, the segment's prediction
+    out), overlap-added in float64 and brought back to the input's rate as soon as its samples are final. Holds about a window per channel;
     the samples are `write_denoised`'s with `denoise_channel` on the same `denoise`."""
     info = sf.info(str(input_wav))
     with (
