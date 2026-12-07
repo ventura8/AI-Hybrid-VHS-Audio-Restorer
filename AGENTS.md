@@ -244,7 +244,7 @@ alignment:
   1's route and hiss audibility frame by frame (`two_pass_control_curves`,
   a learned `two_pass_control_table`), and each defect pass 1 found is
   repaired at its span in the whole-tape render before the noise prints are
-  learned (`two_pass_whole_repair`, planned). Both ship off until the ear's
+  learned (`two_pass_whole_repair`, off). Both ship off until the ear's
   screen passes them. The lesson of v1.5.1's campaign: group renders won 3
   of 87 groups, because a scene rendered alone loses the whole-tape print
   and level (87 better-scoring renders were blocked by
