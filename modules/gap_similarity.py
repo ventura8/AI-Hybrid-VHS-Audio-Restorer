@@ -35,22 +35,29 @@ def _sliding_energy(window, length):
     return cumulative[length:] - cumulative[:-length]
 
 
-def _candidates(total, count, neighbour, gap):
+def _clear_of(starts, count, neighbour, span):
+    """Whether each candidate's run `c - neighbour .. c + count + neighbour` lies wholly outside `span`'s run."""
+    low, high = span[0] - neighbour, span[1] + neighbour
+    return (starts + count + neighbour <= low) | (starts - neighbour >= high)
+
+
+def _candidates(total, count, neighbour, gap, exclude=()):
     """Candidate body starts `c`: the run `c - neighbour .. c + count + neighbour` inside the window and clear of the
-    gap's own run."""
+    gap's own run and of every `exclude` span (another event of the defect map, not yet repaired)."""
     starts = np.arange(neighbour, total - count - neighbour + 1)
-    low, high = gap[0] - neighbour, gap[1] + neighbour
-    clear = (starts + count + neighbour <= low) | (starts - neighbour >= high)
+    clear = _clear_of(starts, count, neighbour, gap)
+    for low, high in exclude:
+        clear &= (starts + count + neighbour <= low) | (starts - neighbour >= high)
     return starts[clear]
 
 
-def scores(window, start, stop, neighbour):
+def scores(window, start, stop, neighbour, exclude=()):
     """`(candidate starts, normalised correlation of each)`; empty when the window cannot hold a template or a
-    candidate."""
+    candidate. A candidate whose run overlaps an `exclude` span, or whose score is not finite, is left out."""
     count = stop - start
     if start < neighbour or stop + neighbour > len(window):
         return np.zeros(0, dtype=int), np.zeros(0)
-    starts = _candidates(len(window), count, neighbour, (start, stop))
+    starts = _candidates(len(window), count, neighbour, (start, stop), exclude)
     if starts.size == 0:
         return starts, np.zeros(0)
     pre, post = window[slice(start - neighbour, start)], window[slice(stop, stop + neighbour)]
@@ -59,7 +66,9 @@ def scores(window, start, stop, neighbour):
     energy = _sliding_energy(window, neighbour)
     dot = corr_pre[starts - neighbour] + corr_post[starts + count]
     norm = np.sqrt((energy[starts - neighbour] + energy[starts + count]) * (pre @ pre + post @ post))
-    return starts, dot / np.maximum(norm, _TINY)
+    score = dot / np.maximum(norm, _TINY)
+    finite = np.isfinite(score)
+    return starts[finite], score[finite]
 
 
 def _gain(window, start, stop, best, neighbour):
@@ -81,16 +90,36 @@ def crossfade(count, fade):
     return weight
 
 
-def fill(window, start, stop, rate):
+def _neighbour(rate):
+    return max(1, int(round(NEIGHBOUR_S * rate)))
+
+
+def best_start(window, start, stop, rate, exclude=()):
+    """The best candidate's start, or None unless its score is finite and at least `MIN_SCORE`."""
+    starts, score = scores(window, start, stop, _neighbour(rate), exclude)
+    if score.size == 0:
+        return None
+    pick = int(np.argmax(score))
+    if not np.isfinite(score[pick]) or float(score[pick]) < MIN_SCORE:
+        return None
+    return int(starts[pick])
+
+
+def fill(window, start, stop, rate, exclude=()):
     """Copies the best-matching stretch over `window[start:stop]` (in place), crossfaded with what is there; True when a
-    candidate scored `MIN_SCORE` or more."""
-    neighbour = max(1, int(round(NEIGHBOUR_S * rate)))
-    starts, score = scores(window, start, stop, neighbour)
-    if score.size == 0 or float(score.max()) < MIN_SCORE:
+    candidate scored `MIN_SCORE` or more. Candidates overlapping an `exclude` span are never copied."""
+    return copy_from(window, start, stop, rate, best_start(window, start, stop, rate, exclude))
+
+
+def copy_from(window, start, stop, rate, best):
+    """Copies the stretch at `best` over `window[start:stop]` (in place), crossfaded; False when `best` is None."""
+    if best is None:
         return False
-    best = int(starts[int(np.argmax(score))])
+    neighbour = _neighbour(rate)
     count = stop - start
     copy = _gain(window, start, stop, best, neighbour) * window[slice(best, best + count)]
+    if not np.all(np.isfinite(copy)):
+        return False
     weight = crossfade(count, min(int(round(FADE_S * rate)), count // 2))
     window[start:stop] = weight * copy + (1.0 - weight) * window[start:stop]
     return True
