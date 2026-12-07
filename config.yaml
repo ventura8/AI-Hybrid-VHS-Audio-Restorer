@@ -1607,11 +1607,14 @@ two_pass_control_table: ""
 # floor against the loud rows' 90th percentile, edges -60/-45/-30 dB) or "ear"
 # (its w(f)-weighted excess over the threshold in quiet with the loud rows at
 # the ear's critical level, 86.8 dB SPL for the calibrated listener; edges
-# 0/6/15 dB). At -60 relative the floor still plays 20-30 dB over the
+# 0/35/42 dB). At -60 relative the floor still plays 20-30 dB over the
 # threshold at 3-8 kHz, so "relative" calls audible pause hiss inaudible. A
 # no-op at the all-zero table. On Tata 000-017 (scripts/control_cell_census.py,
-# 2026-12-07) "ear" put 99.5% of the rows in "loud": its edges want spreading
-# before the tuner searches them.
+# 2026-12-07, 201,583 rows) the edges 0/6/15 put 99.5% of the rows in "loud";
+# the speech rows' excess reads 34.8 and 41.3 dB at its tertiles, so 35 and 42
+# split speech 34/36/30% faint/audible/loud, mixed 33/35/32%, music
+# 45/23/32%, and silence 27% inaudible, 73% faint. 0 stays: inaudible is
+# under the threshold at the listener's level.
 two_pass_control_audibility: relative
 # Gap fill on a source whose audio timestamps jump (modules/audio_gaps.py). The
 # default filter, aresample=async=1:min_hard_comp=0.1, fills jumps over 0.1 s

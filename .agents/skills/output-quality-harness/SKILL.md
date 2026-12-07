@@ -3441,7 +3441,7 @@ python -m scripts.tune_control_curves [--engine apl|cathar]
   the move aside unscored, so such a round costs a replay, not a score.
 - `--audibility ear` renders with `two_pass_control_audibility: ear`: a row
   is classed by its hiss floor's w(f)-weighted excess over the threshold in
-  quiet at the critical level (edges 0/6/15 dB), not against the loud rows
+  quiet at the critical level (edges 0/35/42 dB), not against the loud rows
   (-60/-45/-30). `--cells auto` searches the cells
   `scripts/control_cell_census.py --json` (`--census`) counts frames in,
   most first, under the run's binning.
@@ -3454,6 +3454,14 @@ python -m scripts.tune_control_curves [--engine apl|cathar]
   Tata hiss plays 15 dB or more over the threshold: a usable ear binning
   needs edges spread over that range (or a reading of the hiss under the
   programme) before the tuner searches it.
+- The ear edges since (2026-12-07,
+  `D:\ai_restore_work\v152\CELL_CENSUS_EAR.md`): 0 stays the threshold at the listener's level; 35 and 42 dB are the
+  tertiles of the Tata speech rows' excess (5th / 33rd / 67th / 95th
+  percentiles 24.6 / 34.8 / 41.3 / 49.8 dB). Speech splits 34/36/30%
+  faint/audible/loud, mixed 33/35/32%, music 45/23/32%, silence 27%
+  inaudible and 73% faint; only 1,039 rows (silence and the tapes' mutes)
+  sit under the threshold, so "inaudible" stays nearly empty on hissy tape.
+  Changing the edges moves only an `ear` render with a nonzero table.
 - Cost, estimated (not measured; the machine was busy): a scored APL move on
   the four Tata tapes about 9 min with the cache (the uncached ~205 s
   render less the neural stage, plus ~8 min of scoring), an inert one about

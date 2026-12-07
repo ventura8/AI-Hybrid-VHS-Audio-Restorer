@@ -1417,7 +1417,7 @@ def load_config():
         "two_pass_control_table": "",
         # How the control curves class a row's hiss audibility (VALID_TWO_PASS_CONTROL_AUDIBILITIES): "relative" to the
         # loud rows at -60/-45/-30 dB, or "ear", the w(f)-weighted excess over the threshold in quiet at the critical
-        # level at 0/6/15 dB. A no-op at the all-zero table.
+        # level at 0/35/42 dB. A no-op at the all-zero table.
         "two_pass_control_audibility": "relative",
     }
     defaults.update(_typed_config_defaults())
