@@ -850,8 +850,14 @@ heterodyned to 0 Hz, low-passed at 6 Hz and read in 0.25 s blocks against the
 8-40 Hz band beside it; the one clear of the noise (10 dB) in the most blocks
 is kept, and it must be clear in at least 50 % of them. Its relative speed and
 the whine's, each less its mean and its 0.3 Hz trend, with 1 s trimmed at each
-edge, are compared over the clear blocks: accepted at Fisher's z of 6 or more
-and a slope of 0.5-2. Without the detrend and the trim two steady signals read
+edge, are compared over the clear blocks: accepted at Fisher's z of 2 or more,
+a slope of 0.5-2 and a cross-correlation peak within 20 ms of zero lag. z
+counts the independent samples from the two series' own autocorrelation
+(Bartlett: N / (1 + 2 sum rho_x rho_y)); the first build's fixed 12 a second
+accepted 10 of 200 hums and whines drifting on their own at a shared 0.5-3 Hz
+rate (z p95 6.4). The harmonics come from the family the whine's line rate
+allows (15625 Hz: 50 Hz, 15734 Hz: 60 Hz), the other only where that one has
+no clear hum. Without the detrend and the trim two steady signals read
 r 0.98. Where it accepts, the scene counts as confirmed, as with the held
 runs; an absent, masked or steady hum (one leaking in from the capture chain)
 refuses, and the INFO line carries both reasons. The steady-whine and lock
@@ -868,16 +874,22 @@ or absent):
 | Speech pitch, quadratic detrend, z >= 3 | 15 of 158 | 0 of 1,000 |
 | Speech pitch, other variants and coherence | 0-2 of 158 | 0-1 of 1,000 |
 | Hum on the tape, z >= 4 | 33 of 52 with hum on tape | 0 of 1,000 |
-| Hum on tape, z >= 6 (built) | 30 of 52 with hum on tape | 0 of 1,000 |
+| Hum on tape, z >= 6, 12 samples/s | 30 of 52 with hum on tape | 0 of 1,000 |
+| Bartlett z >= 2, lag (built) | 28 of 52 with hum on tape | 0 of 1,000 |
 
 The null classes were N1, a steady whine; N2, a steady whine with the
 programme's own pitch drift; N3, a whine with its own wow and none in the
 programme; N4, N3 with programme drift. The steady-whine check alone refused
 all 500 N1 and N2 scenes; the largest null z with the slope in range was 1.97.
+The built rule also accepts 1 of 1,000 scenes of the review's narrowband null
+(independent drifts at a shared rate; the lag check alone adds none there and
+costs one wowed scene, 29 without it), 0 of 219 N3/N4 scenes with hum and 0
+of 49 wowed scenes whose hum is the capture chain's.
 The tracker locked on 158 of the 256 wowed scenes: it loses the whine at
 0.3-0.5 % wow below about 14 dB SNR, so no confirmation sees those scenes.
 `tests/unit/test_wow_hum.py` carries the four null classes at 12 s, with hum
-on the tape and on the capture chain, and a recall check. Off keeps every
+on the tape and on the capture chain, the narrowband null (30 pairs, none
+accepted), a 50 ms lag and the family rule, and a recall check. Off keeps every
 output's bytes until the AI ear confirms it.
 
 **The bounded tracked print** (`tracked_print_bounded`, false; variant V2 of
