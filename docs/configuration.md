@@ -861,7 +861,8 @@ and treats the cap as off. The output's name carries the cap's frequency, and
 a repair group map keeps the defect map's digest without the linear
 detector's constants, so the cap's toggle leaves the neural cache's key as it
 was. A one-scene tape whose wow correction found no scene to correct
-(`two_pass_wow_correct`) goes on as the plain single pass. The defect map also lists each span as a `linear` event (severity
+(`two_pass_wow_correct`) goes on as the plain single pass. The defect map
+also lists each span as a `linear` event (severity
 the bandwidth loss in dB), which event repair does not repair. Off, every
 output, its name, the defect map and its digest keep their bytes
 (`tests/unit/test_track_flip.py`). On 400 synthetic floor-row tapes with
