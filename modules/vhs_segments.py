@@ -104,6 +104,10 @@ BOCPD_LAMBDA_ROWS = 6000.0
 BOCPD_PRIOR_VAR = 4.0
 BOCPD_MIN_VAR = 0.25
 BOCPD_KEEP = 128
+# A BOCPD row with a value that is not finite or lies past this many units (the feature track reads a few dozen at
+# most) is bad: the posterior restarts after it and it never enters the prior or the noise reading, so squares cannot
+# overflow and one bad row cannot poison the rest of the tape.
+BOCPD_MAX_UNITS = 1.0e6
 
 
 @dataclass
@@ -291,6 +295,8 @@ def merge_transitions(cuts, x, shortest):
 
 def _noise_var(x):
     """Per-column noise variance from the row-to-row steps (robust), never under `BOCPD_MIN_VAR`."""
+    if len(x) < 2:
+        return np.full(x.shape[1], BOCPD_MIN_VAR)
     steps = np.diff(x, axis=0)
     mad = np.median(np.abs(steps - np.median(steps, axis=0)), axis=0) / 0.6745
     return np.maximum(mad**2 / 2.0, BOCPD_MIN_VAR)
@@ -300,7 +306,10 @@ def _predictive_tables(x):
     """Per run length 0..len(x): the posterior variance, the inverse predictive variance and its log-normaliser.
 
     A run's posterior variance depends on its length alone, so it is read from a table, never recomputed per row.
+    `x` must be a finite (rows >= 1, columns) matrix, as `map_run_starts` passes it after `_sanitised`.
     """
+    if x.ndim != 2 or x.shape[0] == 0 or not np.isfinite(x).all():
+        raise ValueError("_predictive_tables needs a finite 2-D matrix with at least one row")
     noise = _noise_var(x)
     post_var = 1.0 / (1.0 / BOCPD_PRIOR_VAR + np.arange(len(x) + 1.0)[:, None] / noise)
     var = post_var + noise
@@ -315,7 +324,10 @@ def _log_predictive(row, counts, sums, tables):
 
 
 def _log_sum_exp(values):
-    top = values.max()
+    """log(sum(exp(values))); -inf when no value is finite (all -inf or NaN), never NaN from `top`."""
+    top = np.max(values)
+    if not np.isfinite(top):
+        return -np.inf
     return top + np.log(np.exp(values - top).sum())
 
 
@@ -332,20 +344,37 @@ def _bocpd_step(state, row, tables, log_hazard):
     grown[1:], summed[1:] = counts + 1, sums + row
     if size > BOCPD_KEEP:
         cut = size - BOCPD_KEEP
-        keep = np.argpartition(log_p, cut)[cut:]
+        keep = np.argsort(-log_p, kind="stable")[: size - cut]
         return log_p[keep], grown[keep], summed[keep]
     return log_p, grown, summed
 
 
+def _sanitised(x):
+    """`(x, bad)`: a float copy whose bad rows (see `BOCPD_MAX_UNITS`) read the good rows' column median, and the mask."""
+    x = np.array(x, dtype=float, ndmin=2)
+    with np.errstate(invalid="ignore"):
+        bad = ~(np.abs(x) <= BOCPD_MAX_UNITS).all(axis=1)
+    fill = np.median(x[~bad], axis=0) if (~bad).any() else np.zeros(x.shape[1])
+    x[bad] = fill
+    return x, bad
+
+
 def map_run_starts(x, hazard_rows=BOCPD_LAMBDA_ROWS):
-    """Per row, the first row of the run the posterior holds likeliest after it (Adams & MacKay 2007)."""
+    """Per row, the first row of the run the posterior holds likeliest after it (Adams & MacKay 2007).
+
+    A bad row (not finite, or past `BOCPD_MAX_UNITS`) resets the posterior: its start is the next row.
+    """
     hazard = 1.0 / max(float(hazard_rows), 1.0)
-    log_hazard = (np.log(hazard), np.log1p(-hazard))
+    log_hazard = (np.log(hazard), np.log1p(-hazard) if hazard < 1.0 else -np.inf)
+    x, bad = _sanitised(x)
+    if x.shape[0] == 0:
+        return np.zeros(0, dtype=int)
     tables = _predictive_tables(x)
-    state = (np.zeros(1), np.zeros(1, dtype=np.intp), np.zeros((1, x.shape[1])))
+    fresh = (np.zeros(1), np.zeros(1, dtype=np.intp), np.zeros((1, x.shape[1])))
+    state = fresh
     starts = np.zeros(len(x), dtype=int)
     for t, row in enumerate(x):
-        state = _bocpd_step(state, row, tables, log_hazard)
+        state = fresh if bad[t] else _bocpd_step(state, row, tables, log_hazard)
         starts[t] = t + 1 - int(state[1][int(np.argmax(state[0]))])
     return starts
 
@@ -368,10 +397,13 @@ def _kinds(x, rows, names):
 
 
 def bocpd_cuts(x, names, min_rows, hazard_rows=BOCPD_LAMBDA_ROWS):
-    """`[(row, kind)]`: the run starts BOCPD holds for at least `min_rows` rows, `min_rows` apart, that step a unit."""
+    """`[(row, kind)]`: the run starts BOCPD holds for at least `min_rows` rows, `min_rows` apart, that step a unit.
+
+    The steps are judged on the sanitised track, so a bad row's reset alone never cuts.
+    """
     values, counts = np.unique(map_run_starts(x, hazard_rows), return_counts=True)
     held = [int(v) for v, c in zip(values, counts) if c >= min_rows and min_rows <= v <= len(x) - min_rows]
-    return _kinds(x, _spaced(held, min_rows)[: MAX_SCENES - 1], names)
+    return _kinds(_sanitised(x)[0], _spaced(held, min_rows)[: MAX_SCENES - 1], names)
 
 
 def _search(x, names, min_rows, searcher):
