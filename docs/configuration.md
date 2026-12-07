@@ -771,6 +771,16 @@ whine the deck recorded onto the tape, before any scan or render reads it:
   uncorrected with a WARNING; an out-of-memory error in a batch child or a
   vanished work file still fails the file
   (`memory_guard.reraise_unrecoverable`).
+- **One-scene tapes** (v1.5.2). Pass 1 reads 7 of the 11 IA wow clips as one
+  scene, where two-pass used to return before the correction ran. With the key
+  on, a one-scene tape now takes the corrected source through the single pass
+  (the incumbent render, `two_pass._one_scene_wow`) and is synced against it
+  and muxed to the video's length as two-pass does. It falls back to the plain
+  single pass when the correction leaves the tape as it was or no engine of
+  two-pass applies. With the key off nothing is read or written there, so
+  every output keeps its bytes. The key is in the confirm driver's
+  `SINGLE_PASS_KEYS` (`scripts/confirm_presets_inputs.py`), so its ia and rv2
+  steps need `--all-inputs`.
 
 On synthetic tape (a 2.5 kHz tone over speech, 0.3 % wow at 1 Hz and 0.1 %
 flutter at 10 Hz) the tone's drift fell from 0.224 % to 0.013 % RMS, 17x. The

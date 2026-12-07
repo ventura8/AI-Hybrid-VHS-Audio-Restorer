@@ -611,7 +611,9 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     The preconditions are checked before the whole-tape incumbent is rendered, so a tape two-pass cannot take costs no
     render; should the groups still fail after it, the incumbent (the single pass itself) is muxed. With
     `two_pass_wow_correct` every later step (the scans, the renders, the sync reference) reads the scenes' wow-corrected
-    source (`wow_correct.apply`), which keeps each scene's length; off, it reads `original_wav` itself.
+    source (`wow_correct.apply`), which keeps each scene's length; off, it reads `original_wav` itself. A one-scene
+    tape with the key on is the single pass on its wow-corrected source (`_one_scene_wow`); with the key off it returns
+    False before anything is read or written, so its output keeps its bytes.
     """
     _SCAN_MEMO.clear()
     with two_pass_cathar_auto.running(mode):
@@ -619,7 +621,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
         if len(segmentation.scenes) < 2:
             log_msg("  [Two-pass] Pass 1: one scene: the single pass runs on the whole tape.")
             write_single_pass_timeline(work_dir, original_wav)
-            return False
+            return _one_scene_wow(mode, work_dir, original_wav, segmentation, (video_path, final_output_video, video_dur))
         log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
         _log_scenes(segmentation, segmentation.rate)
         original_wav = wow_correct.apply(original_wav, work_dir, segmentation)
@@ -633,6 +635,25 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
             restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
         _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))
         return True
+
+
+def _one_scene_wow(mode, work_dir, original_wav, segmentation, outputs):
+    """A one-scene tape with `two_pass_wow_correct`: the single pass (the incumbent render) on the wow-corrected source,
+    synced and muxed as two-pass does; False (the single pass on `original_wav`) with the key off, when the correction
+    left the tape as it was, or when no engine of two-pass applies. The correction keeps the scene's length, so the
+    A/V length the mux corrects to is the video's as before."""
+    if not cfg.TWO_PASS_WOW_CORRECT:
+        return False
+    corrected = wow_correct.apply(original_wav, work_dir, segmentation)
+    if corrected == original_wav:
+        return False
+    tape_engine, tape_strategy = _tape_scan(mode, corrected)
+    if tape_engine not in (APL, CATHAR):
+        return False
+    log_msg("  [Two-pass] One scene, wow corrected: the single pass runs on the corrected tape.")
+    incumbent = render_incumbent(corrected, Path(work_dir) / "two_pass", tape_engine, tape_strategy, outputs[2])
+    _mux(work_dir, corrected, incumbent.path, incumbent.strategy.get("sync_method"), outputs)
+    return True
 
 
 def _applies(mode, tape_engine):

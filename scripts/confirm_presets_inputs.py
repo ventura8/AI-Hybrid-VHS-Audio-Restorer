@@ -11,7 +11,8 @@ is on, so a default run's folder keeps its bytes; the report (`scripts/report_tw
 
 SINGLE_PASS_KEYS lists the `--feature` keys known to change the single pass: the scanner's (CRT search, mains vote,
 azimuth estimate), APL's hum family guard and the reference suppressor's variants (masking floor, cepstral smoothing,
-OM-LSA gain, soft guard; `suppressor_gain.py`, single pass in both engines). The driver refuses one of them in an ia or
+OM-LSA gain, soft guard; `suppressor_gain.py`, single pass in both engines) and the wow correction, which since
+v1.5.2 also corrects a one-scene tape. The driver refuses one of them in an ia or
 rv2 step without `--all-inputs`: the skip proof renders one one-scene input, so a key that moves only some tapes (a hum
 family mismatch) would pass it and every other one-scene input would be counted identical. The list is explicit and
 not exhaustive: any other key that acts outside two-pass (scanner, pre-conditioning, chain, suppressor, polish, mux)
@@ -36,6 +37,7 @@ SINGLE_PASS_KEYS = (
     "suppress_cepstral_smoothing",
     "suppress_omlsa_gain",
     "reference_suppress_soft_guard",
+    "two_pass_wow_correct",
 )
 
 
