@@ -84,12 +84,12 @@ def test_switched_stamp_follows_the_code(monkeypatch, tmp_path, model):
     assert group_presets._preset_stamp("s", preset, {}) != before
 
 
-def test_weights_marked_by_size_and_mtime(monkeypatch, tmp_path):
+def test_weights_marked_by_size_and_content(monkeypatch, tmp_path):
     weights = tmp_path / "w.bin"
     weights.write_bytes(b"0" * 16)
     monkeypatch.setattr(group_presets, "CODE_HASH_MAX_BYTES", 8)
     marks = group_presets._file_marks(weights)
-    assert marks[1] == 16 and len(marks) == 3
+    assert marks == ["w.bin", 16, group_presets.hashlib.sha256(b"0" * 16).hexdigest()]
 
 
 @pytest.mark.parametrize("model", [model_switch.DFN3, model_switch.HISTORICAL])

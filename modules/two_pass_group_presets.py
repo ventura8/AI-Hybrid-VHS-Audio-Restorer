@@ -16,7 +16,7 @@ from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
 from .utils import log_msg
 
-# Files up to this size are hashed (the wrappers, configs); larger ones (weights) are marked by size and mtime.
+# Files up to this size are hashed whole (the wrappers, configs); larger ones (weights) by size and a cached content hash.
 CODE_HASH_MAX_BYTES = 1 << 20
 
 
@@ -60,10 +60,15 @@ def _switched_stamp(overrides):
 
 
 def named_model_stamp(model):
-    """The marks of an APL neural model's weights under `MODELS_DIR`, by its file name."""
-    from .utils import MODELS_DIR
+    """The marks of an APL neural model's weights and its yaml in the folder the separator loads from
+    (`denoise_model.model_store`), by the name as given, subfolders kept; "missing" for an absent file."""
+    from .denoise_model import CONFIG_SUFFIXES, model_store
 
-    return _file_marks(Path(MODELS_DIR) / Path(str(model)).name)
+    name = Path(str(model))
+    weights = model_store() / name
+    configs = [weights.with_name(f"{name.stem}{suffix}") for suffix in CONFIG_SUFFIXES]
+    config = next(filter(Path.is_file, configs), configs[0])
+    return _file_marks(weights, name.as_posix()) + _file_marks(config, config.name)
 
 
 def configured_model_stamps(engine):
@@ -74,15 +79,33 @@ def configured_model_stamps(engine):
     return [override_model_stamps({key: cfg.CONFIG.get(key) for key in NAMED_MODEL_KEYS})]
 
 
-def _file_marks(path):
-    """A file's sha256 when small (code), else its size and mtime (weights); "missing" when absent."""
+def _file_marks(path, label=None):
+    """A file's sha256 when small (code), else its size and content sha256 (weights), each hashed once per run;
+    "missing" when absent."""
     path = Path(path)
+    label = str(path.name) if label is None else label
     if not path.is_file():
-        return [str(path.name), "missing"]
+        return [label, "missing"]
     stat = path.stat()
     if stat.st_size <= CODE_HASH_MAX_BYTES:
-        return [str(path.name), hashlib.sha256(path.read_bytes()).hexdigest()]
-    return [str(path.name), stat.st_size, stat.st_mtime_ns]
+        return [label, hashlib.sha256(path.read_bytes()).hexdigest()]
+    return [label, stat.st_size, _content_hash(path, stat)]
+
+
+# The weights' content hashes of this run, by (path, size, mtime_ns): each file is read at most once.
+_HASH_CACHE = {}
+HASH_CHUNK_BYTES = 1 << 24
+
+
+def _content_hash(path, stat):
+    key = (str(path.resolve()), stat.st_size, stat.st_mtime_ns)
+    if key not in _HASH_CACHE:
+        digest = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for block in iter(lambda: handle.read(HASH_CHUNK_BYTES), b""):
+                digest.update(block)
+        _HASH_CACHE[key] = digest.hexdigest()
+    return _HASH_CACHE[key]
 
 
 def _model_files(model):
@@ -98,7 +121,7 @@ def _model_files(model):
 
 
 def model_code_stamp(model):
-    """The stamp of a switched model's wrapper code and weights: the code hashed, large weights by size and mtime."""
+    """The stamp of a switched model's wrapper code and weights: the code hashed, large weights by size and content."""
     return [_file_marks(path) for path in _model_files(model)]
 
 
