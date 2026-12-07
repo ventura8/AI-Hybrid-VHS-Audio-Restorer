@@ -539,8 +539,8 @@ pass's `total_duration` (the video's). Against the incumbent the judge's
 constraint has one, and on a reading the incumbent has that the render lost.
 Sync uses shift: `sync_dtw_enable` is false since v1.5.0, and the
 limiter's 219-sample delay is compensated
-(`mux_limiter_latency_compensation`). A tape that reads as one scene runs the single
-pass unchanged, byte for byte.
+(`mux_limiter_latency_compensation`). A tape that reads as one scene runs the
+single pass unchanged, byte for byte.
 
 **Short groups** (`two_pass_cluster_gate`, off until the ear confirms it;
 `modules/two_pass_cluster.py`).
@@ -666,14 +666,14 @@ group (distance 0.10 against APL's 5.53) and APL for the choir (32.41 against
 36.03). The sync lag was 10 samples.
 
 **Setting presets** (`two_pass_candidates`, `[]`, and the table
-`two_pass_presets`, name to `engine` and `overrides`; `modules/two_pass_presets.py`)
-let each group also render named settings beside the engines, so the
-incumbent gate chooses among the single pass, the engines and the presets.
-The modules read their settings at import, so a preset renders in a child
-interpreter (`python -m modules.preset_render`) with the parent's working
-directory, so relative paths resolve alike, and `AI_RESTORE_CONFIG` naming an
-overlay `config.yaml` in the preset's folder: the active settings (tuples,
-Paths and numpy values made plain), the overrides and two-pass off. An
+`two_pass_presets`, name to `engine` and `overrides`;
+`modules/two_pass_presets.py`) let each group also render named settings beside
+the engines, so the incumbent gate chooses among the single pass, the engines
+and the presets. The modules read their settings at import, so a preset renders
+in a child interpreter (`python -m modules.preset_render`) with the parent's
+working directory, so relative paths resolve alike, and `AI_RESTORE_CONFIG`
+naming an overlay `config.yaml` in the preset's folder: the active settings
+(tuples, Paths and numpy values made plain), the overrides and two-pass off. An
 override key the configuration does not know is ignored with a warning. The
 strategy reaches the child in a typed JSON file that keeps tuples, Paths and
 numpy values. The children run one at a time and stop with their parent. A
@@ -684,10 +684,10 @@ output. APL children get a stage cache (`AI_RESTORE_STAGE_CACHE`) in their own
 environment only. A preset whose engine is not installed is skipped, a frozen
 build skips the presets with one line, and a preset that fails, in its
 preparation or its child, is left out with a WARNING. Each preset folder is
-stamped with its overrides, so enabling one keeps the group's engine renders.
-A group whose judged span (its padded scenes, `two_pass.preset_judged_seconds`)
-is under `two_pass_preset_min_s` (15 s, the judge's window, under which it
-reads nothing) renders no preset.
+stamped with its overrides, so enabling one keeps the group's engine renders. A
+group whose judged span (its padded scenes, `two_pass.preset_judged_seconds`) is
+under `two_pass_preset_min_s` (15 s, the judge's window, under which it reads
+nothing) renders no preset.
 
 Measured against v1.5.0 (2026-12-02), the `none` baseline (no presets)
 passed: Tata 4 of 4 tapes with 0 trips and the audibility check identical,
@@ -1451,14 +1451,14 @@ keeps its bytes) read pass 1's defect map, version 1, from the strategy's
 map's `sample_rate`, in the timeline of the file being repaired, `channel`
 null for every channel). `apl_chain.defect_repairs` runs them in APL ahead of
 the surgical notch, buzz first, and each writes only inside its events' spans
-(`modules/defect_span_apply.py`): the source's bytes everywhere else, its estimate
-ramped in and out over 100 ms at a span's edges. A span past 60 s (pass 1
-joins its 4 s spans without a bound, so a span can run the whole tape) is
-estimated in 60 s blocks, each with the stage's context either side, read
-from the untouched source, the blocks' estimates crossfaded over 1 s and the
-edge ramp kept on the whole span; read whole, a 3 h hum span wanted about
-30 GB. A span of 60 s or less is repaired whole, byte for byte as before.
-Each block fits its own hum series and finds its own glitch train.
+(`modules/defect_span_apply.py`): the source's bytes everywhere else, its
+estimate ramped in and out over 100 ms at a span's edges. A span past 60 s (pass
+1 joins its 4 s spans without a bound, so a span can run the whole tape) is
+estimated in 60 s blocks, each with the stage's context either side, read from
+the untouched source, the blocks' estimates crossfaded over 1 s and the edge
+ramp kept on the whole span; read whole, a 3 h hum span wanted about 30 GB. A
+span of 60 s or less is repaired whole, byte for byte as before. Each block fits
+its own hum series and finds its own glitch train.
 
 - Head-switch buzz (`modules/headswitch_buzz.py`). The fundamental is the
   video field rate, 50 Hz or 59.94 Hz, one switch per field (IEC 60774-1;
@@ -1724,42 +1724,39 @@ Each block fits its own hum series and finds its own glitch train.
   to 6 dB over (a held note 9.5 dB over the hum, on its fundamental, is
   refused by its level alone). Evidence must hold its fundamental within
   6 dB of its median in 90 % of 1 s frames and stand a third harmonic: a
-  held bass note is not hum. The trade: far from its evidence, a note within 0.27
-  Hz of a drifted hum, or a quiet one on its fundamental, is taken. On
-  16 kHz fixtures hum at -40 to -26 dBFS and at 50.25 Hz comes down 26-29
-  dB, and a quiet note on 50 Hz is kept when the tape's hum is at 50.25
-  or 60 Hz or absent. `block_spectrum` reads 32 transforms at a time in
-  float32 (within 1e-6 dB of the whole read), so its memory no longer
-  grows with the span (8.3 GB an hour before). Hum on under a quarter of the
-  span showed no line at the 75th percentile: the plan then reads the
-  largest 3 s median of the spectrum (`block_spectrum`), and end runs of
-  3.5-6 s come down 24-28 dB at 16 kHz.
+  held bass note is not hum. The trade: far from its evidence, a note within
+  0.27 Hz of a drifted hum, or a quiet one on its fundamental, is taken. On 16
+  kHz fixtures hum at -40 to -26 dBFS and at 50.25 Hz comes down 26-29 dB, and a
+  quiet note on 50 Hz is kept when the tape's hum is at 50.25 or 60 Hz or
+  absent. `block_spectrum` reads 32 transforms at a time in float32 (within 1e-6
+  dB of the whole read), so its memory no longer grows with the span (8.3 GB an
+  hour before). Hum on under a quarter of the span showed no line at the 75th
+  percentile: the plan then reads the largest 3 s median of the spectrum
+  (`block_spectrum`), and end runs of 3.5-6 s come down 24-28 dB at 16 kHz.
   Overlapping hum spans that share a channel are joined before the fit
   (`hum_subtract.merged`, 2026-12-03): spans are patched in turn, and a span
   fitted after an overlapping one used to read audio that span had already
   patched, so its fit took the first span's residual for hum. Joined, every
   estimate reads the unpatched input. Measured at 48 kHz on 12 s of a gliding
   440 Hz tone over a 50 Hz series (harmonics 1, 2, 3, 5, 7, drifting 0.2 Hz),
-  the residual hum in the overlap against the hum there, before / after:
-  spans 0-8 s and 4-12 s -25.7 / -38.1 dB (whole file -11.4 / -22.1), 0-7 s
-  and 5-12 s -26.5 / -38.6, a 3-9 s span inside 0-12 s -39.6 / -39.6; spans
-  that only touch or do not overlap are patched as before, byte for byte.
-  The subtraction is APL-only: cathar removes hum with its own `dehum`,
-  so a cathar render never reads the hum spans. Since v1.5.2 (2026-12-07)
-  the incumbent (the single pass inside two-pass, and a one-scene tape's
-  wow-corrected pass) also carries the hum spans in its whole-tape map
-  (`two_pass_maps.whole_kinds`), warped like the group maps; before, its
-  map held only event repair's kinds, so the subtraction logged "no hum
-  span" there and acted on group renders alone. It acts on multi-scene
-  tapes, and on a one-scene tape only with `two_pass_wow_correct` on: the
-  plain single pass carries no defect map, so it subtracts no hum. A tape
-  whose repair events are all skipped (inaudible clicks) keeps only the
-  hum in that map, so the hum key never switches the whole-file repair
-  off. With the key off the
-  incumbent's map, strategy and cache key keep their bytes
-  (`tests/unit/test_v152_hum_whole.py`). A one-scene tape without wow
-  correction still runs the plain single pass, which carries no map, so
-  the key is not one of the confirm driver's `SINGLE_PASS_KEYS`.
+  the residual hum in the overlap against the hum there, before / after: spans
+  0-8 s and 4-12 s -25.7 / -38.1 dB (whole file -11.4 / -22.1), 0-7 s and 5-12 s
+  -26.5 / -38.6, a 3-9 s span inside 0-12 s -39.6 / -39.6; spans that only touch
+  or do not overlap are patched as before, byte for byte. The subtraction is
+  APL-only: cathar removes hum with its own `dehum`, so a cathar render never
+  reads the hum spans. Since v1.5.2 (2026-12-07) the incumbent (the single pass
+  inside two-pass, and a one-scene tape's wow-corrected pass) also carries the
+  hum spans in its whole-tape map (`two_pass_maps.whole_kinds`), warped like the
+  group maps; before, its map held only event repair's kinds, so the subtraction
+  logged "no hum span" there and acted on group renders alone. It acts on
+  multi-scene tapes, and on a one-scene tape only with `two_pass_wow_correct`
+  on: the plain single pass carries no defect map, so it subtracts no hum. A
+  tape whose repair events are all skipped (inaudible clicks) keeps only the hum
+  in that map, so the hum key never switches the whole-file repair off. With the
+  key off the incumbent's map, strategy and cache key keep their bytes
+  (`tests/unit/test_v152_hum_whole.py`). A one-scene tape without wow correction
+  still runs the plain single pass, which carries no map, so the key is not one
+  of the confirm driver's `SINGLE_PASS_KEYS`.
 
 Not done yet:
 
@@ -1786,11 +1783,12 @@ exactly. APL's music stem path (`apl_music_stem_path`, off) is not used
 inside two-pass. The preconditions (an engine two-pass renders and, in
 `auto`, `two_pass_engine_per_scene` on) are checked before this render, so a
 tape two-pass cannot take costs no extra render; if the groups still cannot
-render afterwards, the incumbent is muxed with its own sync method. For each group
-the incumbent render is cut at the group's pieces (`two_pass.cut_incumbent`,
-the same layout as the group's source file, mapped through the render rate)
-and judged against the group source like any group render. A group render
-replaces the incumbent's span only when `judge.prefer_over` allows it:
+render afterwards, the incumbent is muxed with its own sync method. For each
+group the incumbent render is cut at the group's pieces
+(`two_pass.cut_incumbent`, the same layout as the group's source file, mapped
+through the render rate) and judged against the group source like any group
+render. A group render replaces the incumbent's span only when
+`judge.prefer_over` allows it:
 
 - it passes every bound guard;
 - it moves no reading of `judge.MOVE_GUARDS` (the `tata_v4.yaml` constraints
@@ -1897,13 +1895,13 @@ its type, sample span, channel and severity. Pass 1 writes it
   must hold for two 4 s spans. The buzz comb takes each harmonic's loudest
   bin within 0.15 % (an EMI buzz drifts with the mains). Wow is flagged only
   past 0.6 % (10.4 cents), 1.5 times a linear track's own 0.4 % WRMS at SLP,
-  and an NTSC 15734 Hz tone may be the MTS pilot. Wow is read where the line tone
-  stands out as a whistle or, frame by frame, 28 dB over its neighbourhood
-  (`tracked_whistle_db`): a 1 % wow sweeps the line by about 220 Hz and
-  smeared the whistle reading under its line on 4 of 20 `wow_defect`
-  fixtures, which now read wow (20 of 20; `wow_healthy` 0 of 20, the default
-  realistic-v2 set unchanged). The whistle events keep their own reading,
-  and no output reads wow events.
+  and an NTSC 15734 Hz tone may be the MTS pilot. Wow is read where the line
+  tone stands out as a whistle or, frame by frame, 28 dB over its neighbourhood
+  (`tracked_whistle_db`): a 1 % wow sweeps the line by about 220 Hz and smeared
+  the whistle reading under its line on 4 of 20 `wow_defect` fixtures, which now
+  read wow (20 of 20; `wow_healthy` 0 of 20, the default realistic-v2 set
+  unchanged). The whistle events keep their own reading, and no output reads wow
+  events.
 
 Each click also carries `nmr_db` and `audible`: its AR error against the
 programme's masked threshold, the tape's loud frames played at ear v4's
@@ -2244,28 +2242,26 @@ render is not queued and the serial flow renders it after the APL render,
 on the main thread: only the scheduling changes, the same samples
 (`test_a_render_that_does_not_fit_beside_apl_runs_serially_with_the_same_output`).
 A queued render also reserves its need (`modules/ram_reservations.py`,
-2026-12-03), as the APL neural stage reserves its chunk (32 GB per hour of
-one chunk): while one holds a reservation the other waits until both fit
-the RAM less the reserve and the commit headroom (the commit limit less the
-committed bytes, `GetPerformanceInfo` on Windows, as the batch gate reads
-it); a stage alone never waits. A reservation is compared with the budget,
-never subtracted from the RAM free now, which already lacks what a running
-stage has allocated. Only the order in time changes, never an input or a
-sample (`tests/unit/test_ram_reservations.py`). cathar's declip chooses the
-whole-file or the chunked path on the tape (its length and channels) and
-the machine's total RAM only (`batch_jobs.declips_in_chunks`): chunked when
-`cathar_declip_chunked` is on or the whole-file need (45 GB per hour of
-stereo) exceeds the RAM less the reserve, with a WARNING; on 64 GB that is
-a stereo tape past about 1.27 h. The chunked declip equals the whole one
-only where proven (14 files, up to about 28 min), so the RAM free at that
-moment never picks the path: the same tape on the same machine always
-takes the same one. Free RAM only schedules: a whole-file declip waits
-until its need fits beside the other stages' reservations
-(`cathar_declip_split.whole_file_reserved`) and then starts. The batch
-sizing, `cathar_render_need_gb` and the render share that one decision, so
-a declip that will chunk is charged at its chunked need.
-On 64 GB a 20 min group runs beside (10.6 + 20.1 GB), a 1 h group or
-longer does not.
+2026-12-03), as the APL neural stage reserves its chunk (32 GB per hour of one
+chunk): while one holds a reservation the other waits until both fit the RAM
+less the reserve and the commit headroom (the commit limit less the committed
+bytes, `GetPerformanceInfo` on Windows, as the batch gate reads it); a stage
+alone never waits. A reservation is compared with the budget, never subtracted
+from the RAM free now, which already lacks what a running stage has allocated.
+Only the order in time changes, never an input or a sample
+(`tests/unit/test_ram_reservations.py`). cathar's declip chooses the whole-file
+or the chunked path on the tape (its length and channels) and the machine's
+total RAM only (`batch_jobs.declips_in_chunks`): chunked when
+`cathar_declip_chunked` is on or the whole-file need (45 GB per hour of stereo)
+exceeds the RAM less the reserve, with a WARNING; on 64 GB that is a stereo tape
+past about 1.27 h. The chunked declip equals the whole one only where proven (14
+files, up to about 28 min), so the RAM free at that moment never picks the path:
+the same tape on the same machine always takes the same one. Free RAM only
+schedules: a whole-file declip waits until its need fits beside the other
+stages' reservations (`cathar_declip_split.whole_file_reserved`) and then
+starts. The batch sizing, `cathar_render_need_gb` and the render share that one
+decision, so a declip that will chunk is charged at its chunked need. On 64 GB a
+20 min group runs beside (10.6 + 20.1 GB), a 1 h group or longer does not.
 
 ### Two-pass v2 status
 
@@ -2453,11 +2449,10 @@ the 3.6 h file: the extraction-form writer, the filter render (resampled
 to 44.1 kHz), `wav_blocks.copy_float` and a cathar run through
 `cathar_files` all read back every frame, the last two sample-identical
 (`D:/ai_restore_work/v151_v2_confirm/WAV_RF64.md`). Past the limit the JUNK
-chunk is moot (the header is RF64), so no file under 4 GiB changes a byte: cathar's
-step cache, the stage cache and two-pass's `render_key` and `_memo_scan`
-see today's files. Muxed
-outputs are video containers (MKV, MOV, MP4) that carry 64-bit sizes; the
-WAV muxer is never the final container.
+chunk is moot (the header is RF64), so no file under 4 GiB changes a byte:
+cathar's step cache, the stage cache and two-pass's `render_key` and
+`_memo_scan` see today's files. Muxed outputs are video containers (MKV, MOV,
+MP4) that carry 64-bit sizes; the WAV muxer is never the final container.
 
 ### v1.5.2 plan: pass 1 drives the whole-tape render
 
@@ -3144,19 +3139,19 @@ listening session decides otherwise:
   WARNING and takes the chunked path anyway: whole, it would run out of memory.
   A declip that runs out of memory raises
   `memory_guard.UnrecoverableOutOfMemory`, which `reraise_unrecoverable` passes
-  on in every run, so a solo run fails the file rather than shipping it undeclipped.
-  A tape clipped throughout may hold few or no safe cuts, so one part can be a
-  whole channel (about 90 GB on a 4 h tape). Once the cuts are planned the stage
-  reserves its running parts at the longest planned span
+  on in every run, so a solo run fails the file rather than shipping it
+  undeclipped. A tape clipped throughout may hold few or no safe cuts, so one
+  part can be a whole channel (about 90 GB on a 4 h tape). Once the cuts are
+  planned the stage reserves its running parts at the longest planned span
   (`cathar_declip_split.longest_span_s`, `ram_reservations.topped_up`), and a
   part past the commit limit (RAM plus page file, read by
   `batch_free_memory.commit_limit_gb`) fails the file at once with
   `UnrecoverableOutOfMemory`, naming the span, instead of paging. The batch and
-  two-pass models take the planned span where known (`longest_s`) and assume
-  one chunk before the plan. The unchunked mono declip, one cathar process on
-  the whole file, is refused the same way when its whole-file need passes the
-  commit limit (`whole_file_reserved(..., refuse=True)`), naming the need and
-  the limit; a tape that fits declips as before.
+  two-pass models take the planned span where known (`longest_s`) and assume one
+  chunk before the plan. The unchunked mono declip, one cathar process on the
+  whole file, is refused the same way when its whole-file need passes the commit
+  limit (`whole_file_reserved(..., refuse=True)`), naming the need and the
+  limit; a tape that fits declips as before.
 - `cathar_dehum_freq` (`scanner`, or `0`): `scanner` gives `dehum --freq`
   the scanner's mains family (`notch_hz` 50 or 100 gives 50, 60 or 120
   gives 60; `notch_freq` when the strategy carries no reading) and runs no
@@ -3469,23 +3464,22 @@ fix took the DC out with a zero-phase 2 Hz low-pass:
 `clip(0.9 sin + 0.1, -1, 0.99)` then had its plateau near 0.89, under the
 fixed 0.95, and was never repaired, a slow offset tilted the plateau, and
 the float64 split peaked at about 4.3 times the input (about 44 GB on 3 h
-of stereo at 48 kHz). Measured on the raw source, the rail clip is repaired at 0.99,
-and a +0.1 DC tone peaking at 0.98 with no plateau gets a `-t` over its
-peak, where the declip changes nothing and the source keeps its bytes.
-The measurement and the chunked declip runner stream float32 blocks of at
-most `declip_threshold.BLOCK` frames; on 60 s of stereo at 48 kHz the
-traced peak fell from 258 MB to 78 MB. The cathar path reads the defect
-map in the source's own timeline (`event_repair.load_map`), never the one
-shifted by the azimuth delay. When APL's cathar repair fails as a whole,
-the physical repair it falls back to does not declip again. The graph's
-config names the declip's own inputs (the measured threshold mode,
-`cathar_declip_threshold` as its fallback, `cathar_declip_method`,
-`cathar_declip_mode` and a digest of the map the mode's runner declips
-on: in `auto_pure_linear` the cathar repair map's clip events
+of stereo at 48 kHz). Measured on the raw source, the rail clip is repaired at
+0.99, and a +0.1 DC tone peaking at 0.98 with no plateau gets a `-t` over its
+peak, where the declip changes nothing and the source keeps its bytes. The
+measurement and the chunked declip runner stream float32 blocks of at most
+`declip_threshold.BLOCK` frames; on 60 s of stereo at 48 kHz the traced peak
+fell from 258 MB to 78 MB. The cathar path reads the defect map in the source's
+own timeline (`event_repair.load_map`), never the one shifted by the azimuth
+delay. When APL's cathar repair fails as a whole, the physical repair it falls
+back to does not declip again. The graph's config names the declip's own inputs
+(the measured threshold mode, `cathar_declip_threshold` as its fallback,
+`cathar_declip_method`, `cathar_declip_mode` and a digest of the map the mode's
+runner declips on: in `auto_pure_linear` the cathar repair map's clip events
 (`cathar_repair_map`), in cathar the defect map. Until 2026-12-07 the APL
 fingerprint hashed `defect_map`, so two different clip maps named the same
-cached file. A cached pre-conditioned file is reused only when the declip
-would read the same (`tests/unit/test_v152_declip_first_fix.py`).
+cached file. A cached pre-conditioned file is reused only when the declip would
+read the same (`tests/unit/test_v152_declip_first_fix.py`).
 
 The probe (cathar 0.8.0, 2026-12-07, stage commands on 3 s float tones
 clipped at 0.98, SDR against the clean tone through the same dewind):
