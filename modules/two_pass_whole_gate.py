@@ -163,6 +163,7 @@ def _cumulative_passes(groups, group, pick, incumbent, rate):
         whole = judge.judge(incumbent.original, stitched)
     finally:
         _remove_stitch(out)
+        _remove_stitch(out.with_name(f"{out.stem}_base.wav"))
     moved = judge.moved_worse(whole_held, whole)
     _log_cumulative(f"G{group.number} {name}", moved, whole_held, whole)
     return not moved
@@ -203,16 +204,30 @@ def stitch_into(group, name, span, incumbent, rate):
 
 @timed("whole-file stitch")
 def stitch_groups(chosen, incumbent, rate, out):
-    """The incumbent with each of `chosen`'s scenes taken from its group's chosen render, stitched into `out`."""
+    """The incumbent with each of `chosen`'s scenes taken from its group's chosen render, into `out`: blended in the gain
+    domain when a pick is a `switch_`/`region_` render (`two_pass_switch.restore_blended`), as the tape ships, else
+    stitched."""
     from . import two_pass
 
     total = sf.info(str(incumbent.original)).frames
+    rest = _rest(chosen, incumbent, total)
+    groups = [*chosen, rest] if rest.scenes else list(chosen)
+    out = Path(out)
+    blended = two_pass.two_pass_switch.restore_blended(groups, incumbent, out.parent, rate, total, (f"{out.stem}_base.wav", out.name))
+    if blended is not None:
+        return blended
+    return two_pass.stitch(groups, rate, total, out, two_pass.two_pass_switch.pad_samples(rate))
+
+
+def _rest(chosen, incumbent, total):
+    """The incumbent over every span no group of `chosen` covers, as one group."""
+    from . import two_pass
+
     rest = two_pass.Group(("rest",), [], engine=INCUMBENT, renders={INCUMBENT: incumbent.path})
     for start, stop in uncovered([scene for group in chosen for scene in group.scenes], total):
         rest.scenes.append(SimpleNamespace(start=start, stop=stop))
         rest.pieces.append((start, stop, start))
-    groups = [*chosen, rest] if rest.scenes else list(chosen)
-    return two_pass.stitch(groups, rate, total, out, two_pass.two_pass_switch.pad_samples(rate))
+    return rest
 
 
 def uncovered(scenes, total):
