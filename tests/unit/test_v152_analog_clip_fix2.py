@@ -60,7 +60,8 @@ HELD = {"organ": _organ, "organ_vibrato": lambda: _organ(0.006), "square": _squa
 def test_held_tones_read_no_rail(name):
     values = HELD[name]()
     assert max(analog_clip.channel_reads(values, RATE)) < analog_clip.RATIO
-    assert analog_clip.analog_clipped(values, RATE) is False
+    # The low-passed square reads 1.76, in the doubt band (review fix 4): `count` decides, and it has no sample at 0.985.
+    assert analog_clip.analog_clipped(values, RATE) is (None if name == "square" else False)
 
 
 @pytest.mark.parametrize("samples", [1500, 3000, 8000])

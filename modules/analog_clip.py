@@ -56,6 +56,10 @@ REF_FAR = 30
 REF_NEAR = 12
 MIN_PILE = 30
 RATIO = 2.0
+# A best polarity from `DOUBT` up to `RATIO` is neither a rail nor clean: the verdict is None, so `count` decides. The
+# synthetic controls top out at 1.57 (0 of 500 in the band) and the clips the study misses read 1.0-1.81; a clip behind
+# a 20 kHz brickwall read 1.59 / 1.89, and 1.89 now falls back where it read False.
+DOUBT = 1.65
 FRAME_S = 1024 / 48000
 DEFAULT_RATE = 48000
 STEADY = 0.02
@@ -93,6 +97,11 @@ CODER_TOP_HZ = 19000.0
 CODED_SILENCE_DB = 71.0
 CLIFF_LOW_HZ = 8000.0
 CLIFF_EDGE_HZ = 1300.0
+# Under `CODER_TOP_HZ` the search runs on to `CLIFF_NEAR_EDGE_HZ` under Nyquist: LAME at 32 kHz cuts at 15.3 kHz, 0.7
+# kHz under it, which a search to 1.3 kHz under it never reached (MP3 at 96-320 kbit/s read 25-30 dB at 14.6 kHz, not
+# coded; to 0.9 kHz 61-66 dB at 15 kHz). A downsample to 22.05 or 32 kHz then reads 3-27.5 dB (soxr the highest).
+# Over `CODER_TOP_HZ` the edge stays at `CLIFF_EDGE_HZ`: a noiseless 20 kHz Butterworth at 48 kHz falls 83 dB at 23 kHz.
+CLIFF_NEAR_EDGE_HZ = 900.0
 CLIFF_STEP_HZ = 100.0
 CLIFF_SEGMENT = 2048
 CLIFF_SEGMENTS = 128
@@ -386,11 +395,13 @@ def _drop_at(spectrum, freqs, centre):
 
 def cliff(values, rate=None):
     """The steepest fall of the long-term spectrum of `values` (at `rate`) from `CLIFF_LOW_HZ` to `CLIFF_EDGE_HZ` under
-    Nyquist, in dB from the band 0.5-1.5 kHz under a frequency to 0.2-1.2 kHz over it, and that frequency ((0, 0) when
+    Nyquist (`CLIFF_NEAR_EDGE_HZ` under it where that stays under `CODER_TOP_HZ`), in dB from the band 0.5-1.5 kHz
+    under a frequency to 0.2-1.2 kHz over it, and that frequency ((0, 0) when
     too short or too slow)."""
     rate = rate or DEFAULT_RATE
     starts = _segment_starts(len(values))
-    centres = np.arange(CLIFF_LOW_HZ, rate / 2 - CLIFF_EDGE_HZ, CLIFF_STEP_HZ)
+    top = max(rate / 2 - CLIFF_EDGE_HZ, min(rate / 2 - CLIFF_NEAR_EDGE_HZ, CODER_TOP_HZ))
+    centres = np.arange(CLIFF_LOW_HZ, top, CLIFF_STEP_HZ)
     if not len(starts) or not len(centres):
         return 0.0, 0.0
     spectrum = _spectrum_db(values, starts)
@@ -424,18 +435,23 @@ def _fires(reads):
     return max((read for read in reads if read is not None), default=0.0) >= RATIO
 
 
+def _in_doubt(reads):
+    """True when the best read polarity (None: unreadable) falls from `DOUBT` up to `RATIO`."""
+    return DOUBT <= max((read for read in reads if read is not None), default=0.0) < RATIO
+
+
 def _verdict(reads, coded=False):
-    """True when a read polarity reaches `RATIO`, else None when one could not be read or the source was lossy coded,
-    else False."""
+    """True when a read polarity reaches `RATIO`, else None when one could not be read, the best one falls in the doubt
+    band (`DOUBT` up to `RATIO`) or the source was lossy coded, else False."""
     if _fires(reads):
         return True
-    return None if coded or None in reads else False
+    return None if coded or None in reads or _in_doubt(reads) else False
 
 
 def analog_clipped(signal, rate=None):
     """True when any channel polarity of `signal` (at `rate`, 48 kHz if None) piles up at a rail by `RATIO` or more;
-    otherwise None when a polarity could not be read or a channel's spectrum shows a lossy coder's low-pass (the
-    scanner then falls back to `count`), else False."""
+    otherwise None when a polarity could not be read, the best one reads from `DOUBT` up to `RATIO`, or a channel's
+    spectrum shows a lossy coder's low-pass (the scanner then falls back to `count`), else False."""
     columns = _channels(signal).T
     reads = [read for column in columns for read in channel_reads(column, rate)]
     return _verdict(reads, any(coder_lowpass(column, rate) for column in columns))
