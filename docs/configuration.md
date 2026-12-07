@@ -1159,14 +1159,18 @@ The event repair reads its neighbours' damage (`modules/event_plan.py`,
   dropout;
 - gap events on one channel that overlap or touch are one gap, and so is a
   dropout with a gap within 2 ms of it (two 400-sample holes side by side
-  read 1.0 dB against 5.0 as one event). Two clicks with programme between
-  them stay apart;
+  read 1.0 dB against 5.0 as one event). A gap on every channel joins the
+  one-channel gaps it reaches, and the joined gap covers every channel. Two
+  clicks with programme between them stay apart;
 - the gaps are repaired first, in time order, then clip and crackle events,
   so a crackle span's declick fits on repaired dropouts (a dropout inside a
   crackle span read 2.6 dB, alone 5.8; now 34.0, with the exact edges);
 - a gap's fits leave out every gap and clip run not yet repaired on its
   channel, and its solve takes them as unknowns, never as known samples (up
-  to 4096 unknowns; past that they are read as before);
+  to 4096 unknowns within the model's order of the gap; past that they are
+  read as before, logged at DEBUG). The solve keeps every equation that
+  reads an unknown, so it matches the full least-squares solve (was 0.0229
+  off with damage 3 samples inside its window);
 - the point damage is indexed once per map and searched by bisection: 8,000
   random 3-sample clicks in a minute of stereo took 24.5 s and 16,000 took
   65.4 s, now 7.8 and 15.2 s.

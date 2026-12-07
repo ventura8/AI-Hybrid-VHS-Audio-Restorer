@@ -6,8 +6,12 @@ gap solved as unknowns too, so a gap's fill never reads another event's unrepair
 picks it only where such damage lies within the model's order of the gap).
 """
 
+import logging
+
 import numpy as np
 import scipy.linalg
+
+LOGGER = logging.getLogger(__name__)
 
 # A gap with other damage within its model's order is solved with that damage as unknowns too (`band_solve`), a dense
 # system: past this many unknowns (an 80 ms gap at 48 kHz holds 3,840) it reads the damage as known, as before.
@@ -119,25 +123,42 @@ def in_band(exclude, span, order):
     return exclude is not None and bool(np.any(exclude[slice(max(0, span[0] - order), span[1] + order)]))
 
 
+def band_count(exclude, span, order):
+    """The unknowns `band_solve` would take: the gap's samples and the `exclude` samples within `order` of it."""
+    return span[1] - span[0] + int(np.count_nonzero(exclude[slice(max(0, span[0] - order), span[1] + order)]))
+
+
 def solve(window, span, coefficients, exclude, plain):
     """`plain(window, start, stop, coefficients)`, or with `exclude` marking a sample within the order of the gap,
-    `band_solve`, which never reads those samples as known (up to `BAND_SOLVE_MAX` unknowns)."""
+    `band_solve`, which never reads those samples as known (up to `BAND_SOLVE_MAX` unknowns within the order of the
+    gap; damage farther away never counts). A fall back to `plain` is logged at DEBUG."""
     order = len(coefficients) - 1
-    if in_band(exclude, span, order) and span[1] - span[0] + int(np.count_nonzero(exclude)) <= BAND_SOLVE_MAX:
-        return band_solve(window, span, coefficients, exclude)
+    if not in_band(exclude, span, order):
+        return plain(window, *span, coefficients)
+    count = band_count(exclude, span, order)
+    if count <= BAND_SOLVE_MAX and band_solve(window, span, coefficients, exclude):
+        return True
+    LOGGER.debug("gap %s: band solve over %d unknowns fell back to the plain solve", span, count)
     return plain(window, *span, coefficients)
+
+
+def band_unknowns(exclude, span, order):
+    """The gap's samples and the `exclude` samples within `order` of it, sorted."""
+    (start, stop), low = span, max(0, span[0] - order)
+    return np.union1d(np.arange(start, stop), low + np.flatnonzero(exclude[slice(low, stop + order)]))
 
 
 def band_solve(window, span, coefficients, exclude):
     """LSAR over `window[start:stop]` with the `exclude` samples within the order of it solved as unknowns too (and
-    left as they are), in place; False without room. The normal matrix is the coefficients' autocorrelation at the
-    unknowns' distances; the known samples enter through one convolution."""
+    left as they are), in place; False without room. Every equation touching an unknown is kept: the system reads
+    `order` samples either side of the first and last unknown, not of the gap. The normal matrix is the coefficients'
+    autocorrelation at the unknowns' distances; the known samples enter through one convolution."""
     (start, stop), order = span, len(coefficients) - 1
-    low, high = start - order, stop + order
-    if low < 0 or high > len(window):
+    unknown = band_unknowns(exclude, span, order)
+    low, high = int(unknown[0]) - order, int(unknown[-1]) + order + 1
+    if start - order < 0 or low < 0 or high > len(window):
         return False
     lags = lags_of(coefficients)
-    unknown = np.union1d(np.arange(start, stop), low + np.flatnonzero(exclude[low:high]))
     known = window[low:high].copy()
     known[unknown - low] = 0.0
     rhs = -np.convolve(known, np.concatenate([lags[:0:-1], lags]), "same")[unknown - low]

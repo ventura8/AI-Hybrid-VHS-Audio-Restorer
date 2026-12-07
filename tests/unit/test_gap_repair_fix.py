@@ -77,10 +77,10 @@ def test_adjacent_dropouts_repair_as_one():
 
 
 def test_gaps_are_planned_before_crackle_and_ranked():
-    events = [(_event(0, 9000, "crackle", 0, 4.0), 0, 9000), (_event(50, 60, "click", 0), 50, 60), (_event(10, 20), 10, 20)]
+    events = [(_event(0, 9000, "crackle", 0, 4.0), 0, 9000), (_event(500, 510, "click", 0), 500, 510), (_event(10, 20), 10, 20)]
     items, damage = event_plan.plan(events, RATE, event_repair.severity_of)
     assert [item[0]["type"] for item in items] == ["dropout", "click", "crackle"]
-    assert [span[:2] for span in damage.spans] == [(10, 20), (50, 60)]
+    assert [span[:2] for span in damage.spans] == [(10, 20), (500, 510)]
 
 
 def test_pending_marks_only_later_damage_on_the_channel():
