@@ -141,13 +141,12 @@ the Antigravity agent system.
     `breathing_v2` class (audible compander breathing, 6-12 dB) that
     realistic-v2's `breathing` cannot show; every other fixture keeps its
     bytes;
-  - `scripts/region_select_study.py`
-    (`python -m scripts.region_select_study`): `two_pass_region_select`
-    studied offline on stored whole-tape renders: per group the ear's pick
-    (`judge.prefer_over`, incumbent fallback), the winners blended by
-    `modules/region_blend.py`, the blend judged against the incumbent; run
-    with `AI_RESTORE_LISTENER=user`. On 2026-12-07 it kept the incumbent in
-    all 16 Tata groups (every closer candidate took soft programme,
+  - `scripts/region_select_study.py` (`python -m scripts.region_select_study`):
+    `two_pass_region_select` studied offline on stored whole-tape renders: per
+    group the ear's pick (`judge.prefer_over`, incumbent fallback), the winners
+    blended by `modules/region_blend.py`, the blend judged against the
+    incumbent; run with `AI_RESTORE_LISTENER=user`. On 2026-12-07 it kept the
+    incumbent in all 16 Tata groups (every closer candidate took soft programme,
     `hiss_prog_kept_soft_db`);
   - `scripts/make_realistic_joined_v2.py`
     (`python -m scripts.make_realistic_joined_v2 --drop-one-scene`):

@@ -169,14 +169,14 @@ alignment:
   `two_pass_defect_repair` repairs each click, dropout, crackle span and
   clip alone (`modules/event_repair.py`, gap-wise Burg Janssen to 80 ms;
   past 80 ms `two_pass_gap_similarity`, off, copies the best-matching
-  stretch, `modules/gap_similarity.py`) and
-  cathar's repair stages run on chunks around the events, spliced back
-  (`modules/cathar_spans.py`); `two_pass_repair_before_print` learns the
-  print from the repaired source; `suppress_cepstral_smoothing`,
-  `suppress_omlsa_gain` and `suppress_masking_floor` change the reference
-  suppressor's gain (`modules/suppressor_gain.py`); `two_pass_region_select`
-  and `two_pass_model_candidates` render alternates with the whole tape's
-  prints (`modules/tape_context.py`), blended per group in the gain domain
+  stretch, `modules/gap_similarity.py`) and cathar's repair stages run on chunks
+  around the events, spliced back (`modules/cathar_spans.py`);
+  `two_pass_repair_before_print` learns the print from the repaired source;
+  `suppress_cepstral_smoothing`, `suppress_omlsa_gain` and
+  `suppress_masking_floor` change the reference suppressor's gain
+  (`modules/suppressor_gain.py`); `two_pass_region_select` and
+  `two_pass_model_candidates` render alternates with the whole tape's prints
+  (`modules/tape_context.py`), blended per group in the gain domain
   (`modules/region_blend.py`). All off. The ear's verdicts (2026-12-03):
   defect repair tripped the strict screen (clip 002's `hiss_island_kurt`
   0.0 to 0.42, past its `max_move` 0.3; no material trip), the masking
@@ -187,15 +187,14 @@ alignment:
   bins' prior down, and `suppress_cepstral_soft_prior`, off and not yet
   screened, keeps the decision-directed prior in soft cells: synthetic soft
   reading -0.86 to -0.64 dB, musical noise unchanged), OM-LSA gain tripped
-  the same way (0
-  material, 13 strict, all on that soft-programme guard; its prior lags
-  at soft onsets and the presence falls, and
-  `suppress_omlsa_soft_presence`, off and not yet screened, keeps the
-  presence at 1 in soft cells: synthetic soft reading -1.00 to -0.81 dB,
-  pause hiss unchanged), the tracked print
-  tripped (6 material, 28 strict on 11 clips: more hiss taken, the highs
-  dulled loud and soft), the gate's whole-file check tripped (0 material,
-  2 strict, both on clip 014: the pump -6.7 to -0.22): all six stay off;
+  the same way (0 material, 13 strict, all on that soft-programme guard; its
+  prior lags at soft onsets and the presence falls, and
+  `suppress_omlsa_soft_presence`, off and not yet screened, keeps the presence
+  at 1 in soft cells: synthetic soft reading -1.00 to -0.81 dB, pause hiss
+  unchanged), the tracked print tripped (6 material, 28 strict on 11 clips: more
+  hiss taken, the highs dulled loud and soft), the gate's whole-file check
+  tripped (0 material, 2 strict, both on clip 014: the pump -6.7 to -0.22): all
+  six stay off;
   wow correction is not screened (no Tata scene): off; the other v2 keys
   are PENDING. The
   control table ships all-zero (its tuning deferred).
@@ -254,9 +253,8 @@ alignment:
   `suppress_omlsa_soft_presence`, OM-LSA soft speech presence;
   `two_pass_control_audibility` (`relative`, a no-op until the table
   moves), how a row's hiss is classed; and `two_pass_whole_repair`, defect
-  repair on the whole tape. A mono source is
-  written as dual-mono stereo, panned before
-  loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
+  repair on the whole tape. A mono source is written as dual-mono stereo, panned
+  before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
   Restoration". Two-pass never caps or skips candidates to save time: no time
   budget, no CPU-only skipping (the user, 2026-12-02: "we dont want this
   two_pass_max_cost. we want to offer best audio vhs restoration"). A speed

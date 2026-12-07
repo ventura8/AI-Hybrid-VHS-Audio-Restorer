@@ -3786,9 +3786,9 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
     `run_x.cmd a,b` gives `%1` = `a`. Quote the list and read it with
     `set "STEPS=%~1"`.
   - `Win32_OperatingSystem.FreePhysicalMemory` leaves out the standby
-    cache. Gate on available memory
-    (`Win32_PerfFormattedData_PerfOS_Memory` `AvailableBytes`): a 24 GB
-    free-only gate stalled the baseline for hours with 27 GB usable.
+    cache. Gate on available memory (`Win32_PerfFormattedData_PerfOS_Memory`
+    `AvailableBytes`): a 24 GB free-only gate stalled the baseline for hours
+    with 27 GB usable.
   - A busy check that matches command lines also matches a monitor shell
     whose own command line names the pattern (a bash loop polling
     `baseline_prerender|...`). Filter by process `Name` too (`cmd.exe`,
