@@ -2100,3 +2100,23 @@ Read it before measuring hum again. No holdout clip was used.
   b135eaf9 (its line and speed gates are off; 268779d2 and 4a3d16d2 are
   merged), `fix/hum-cancel-own-evidence` ec631608, and
   `fix/mains-notch-measured` (no commits yet).
+
+## Hi-Fi/linear track flips (2026-12-07, off)
+
+- `modules/track_flip.py` reads a flip from pass 1's floor rows: the 2 s
+  medians either side show the 12-16 kHz floor falling 12 dB or more
+  against the 3-8 kHz floor while that floor rises 8 dB or more (or the
+  reverse). A span is linear-only when its 12-16 kHz floor sits 12 dB or
+  more under its 3-8 kHz floor; a tape with no flip is never marked.
+- Measured on 400 synthetic floor-row tapes with programme steps, tilts and
+  dropouts: 384 of 400 flips found within 1 s (the misses: flips onto a
+  Hi-Fi scene whose floor already stood near the linear hiss), and 0 false
+  alarms on 200 tapes without a flip (`tests/unit/test_track_flip.py`).
+- `two_pass_linear_hiss_cap` (off; `two_pass_linear_hiss_cap_hz` 12000)
+  holds the tracked print's factor at or under one there on linear-only
+  frames; it acts only with `two_pass_tracked_print` or
+  `two_pass_control_curves` on. Screen flags:
+  `D:/ai_restore_work/v152/flags_LINCAP.txt` (prepared, not queued).
+- No Dolby B flag: speech's soft, bright fricatives raise the high-band
+  share as the level falls, like an undecoded track, so it would fire on
+  clean speech (`docs/configuration.md`).
