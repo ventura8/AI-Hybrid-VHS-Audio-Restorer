@@ -60,9 +60,15 @@ skill is the one to correct.
 branch="$(git branch --show-current)"
 [[ "$branch" =~ ^feature/v?([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo "not a release branch: '$branch' (want feature/X.Y.Z)"; exit 1; }
 version="${BASH_REMATCH[1]}"
-prev="$(git describe --tags --abbrev=0 main)"
+prev="$(git tag --list 'v*' --sort=-v:refname | grep -vx "v$version" | head -1)"
 echo "releasing $version, previous tag $prev"
 ```
+
+`prev` is the previous release tag. Never take it from
+`git describe --tags --abbrev=0 main`: main lags the release branches (on
+2026-12-07 it returned v1.4.5 while v1.5.1 was the last release), so the
+compare link would span three releases. Check `prev` against the latest
+published GitHub Release.
 
 Both `feature/1.3.1` and `feature/v1.3.1` are in use historically; accept
 either, and nothing else: a `hotfix/` or `main` checkout must stop here,
