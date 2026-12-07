@@ -3403,12 +3403,17 @@ A coarse quantiser puts single levels in the 0.5 % bins with empty bins
 between them, which read as a pile (8-bit at peak 0.7 read 2.27-2.57, at 0.1
 up to 783, mu-law 2.26-2.77, a 16-bit channel at peak 0.002 fired). The
 quantiser step, the median gap between the distinct levels over the floor,
-sets a second floor where a bin spans 3 steps; the bins under it are dropped,
-and a polarity left with too few bins reads 0, so such a source keeps no
-`analog` verdict instead of a false clip. All of those now read 0; a 16-bit
-source is read in full down to a peak of about 0.06 (-24 dBFS). Gaudeamus'
-right channel (peak 0.002, 16-bit) read 1.71 and now reads 0; the four Tata
-sources read 0.80-0.94.
+sets a second floor where a bin spans 3 steps; the bins under it are dropped.
+A polarity those drops leave with too few bins cannot be read: its ratio
+reads 0 and, unless another polarity fires, the verdict falls back to `count`
+(`clipping_verdict: count`). Reading it as clean had hidden 8-bit programme
+hard-clipped at 0.5, 0.9 or full scale (ratio 0.00 on all three), where
+`count` finds the full-scale clip (49,190 samples). Unclipped 8-bit, mu-law
+and quiet 16-bit stay clean, since `count` needs samples at 0.985. A 16-bit
+source keeps its bins far lower: one clipped at a peak of 0.05 still fires.
+Gaudeamus' right channel (peak 0.002, 16-bit) read 1.71 and now reads 0;
+the four Tata sources read 0.80-0.94. The study's reads are unchanged (395
+of 400 clips, 0 of 1,200 controls, none unreadable).
 
 Soft saturation is not a rail: a tanh curve fires on no seed at k = 1.5 or 3
 and on 1 of 5 at k = 8, and `adeclip`, which repairs flat tops, would have

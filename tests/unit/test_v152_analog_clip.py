@@ -164,3 +164,29 @@ def test_config_accepts_analog():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+def _scanner_verdict(monkeypatch, values):
+    monkeypatch.setattr(config, "DECLIP_VERDICT", "analog")
+    stereo = np.stack([values, values], axis=1).astype(np.float32)
+    return auto_scanner._clipping_verdicts(stereo.mean(axis=1), RATE, stereo)
+
+
+def test_coarse_full_scale_clip_falls_back_to_count(monkeypatch):
+    values = _quantised(_clipped(1.0), 127)
+    assert analog_clip.analog_clipped(values, RATE) is None
+    has_clip, has_clip_any, entry = _scanner_verdict(monkeypatch, values)
+    assert has_clip and has_clip_any
+    assert entry == {"clipping_verdict": "count"}
+
+
+def test_coarse_unclipped_falls_back_to_no_clip(monkeypatch):
+    values = _quantised(_peak(0.7), 127)
+    assert analog_clip.analog_clipped(values, RATE) is None
+    has_clip, has_clip_any, entry = _scanner_verdict(monkeypatch, values)
+    assert not has_clip and not has_clip_any
+    assert entry == {"clipping_verdict": "count"}
+
+
+def test_fine_16bit_clip_at_low_peak_reads():
+    assert analog_clip.analog_clipped(_quantised(_clipped(0.05), 32767), RATE) is True
