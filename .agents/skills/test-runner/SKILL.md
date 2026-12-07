@@ -70,6 +70,12 @@ poetry run python tests/tooling/quality_gate.py
 
 ## Tool Quirks That Cost Time
 
+- **A Python wrapper that calls `pytest.main` needs a main guard on Windows.**
+  Without `if __name__ == "__main__":`, every `ProcessPoolExecutor` worker a
+  test starts re-imports the wrapper and runs its own pytest; the pool breaks
+  and its shutdown waits for ever. On 2026-12-07 this read as a hang in
+  `test_buzz_repair_speed.py::test_the_pool_writes_the_serial_bytes_whole_and_blocked`
+  for over 30 minutes; with the guard the file passes in 41 s.
 - **The conftest updates the badge only from this session's reports.**
   `tests/conftest.py`'s `pytest_sessionfinish` returns early under `--no-cov` or
   without `--cov` (pytest-cov's `_cov` plugin not registered). With `--cov` it
