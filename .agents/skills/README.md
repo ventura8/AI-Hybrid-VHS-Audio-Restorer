@@ -151,7 +151,9 @@ the Antigravity agent system.
     `modules/control_curves.py` table offsets from stored two-pass
     `result.json` verdicts per route and source hiss class; writes nothing;
   - `scripts/tune_control_curves.py` (`--engine`, `--tapes`, `--corpus`,
-    `--out`, `--apply-to FILE`): searches that table cell by cell with the
+    `--out`, `--table`, `--cells`, `--knobs`, `--directions`,
+    `--apply-to FILE`): judges the proposed table against v1.5.1, then
+    searches that table cell by cell with the
     loop's round and the ear, each step held on a disjoint IA slice, until a
     quiet pass; writes `two_pass_control_table`;
   - `scripts/autotune_corpus.py` (a module of the self-driving loop): the
