@@ -1101,6 +1101,17 @@ cathar_dereverb_strength: 2.0
 #     cepstral -0.86, with the prior -0.64; musical noise on hiss alone 11.7
 #     (shipped), 4.6 (cepstral), 4.6 (prior) dB^2. Off, or with cepstral
 #     smoothing off, every output keeps its bytes. Not yet screened.
+#   - suppress_omlsa_soft_presence (2026-12-07, off): under
+#     suppress_omlsa_gain, the same soft cells, held 4 frames either side in
+#     time, take speech presence p + w * (1 - p), so they keep the LSA gain.
+#     OM-LSA's cut sits at soft partials' onsets and decays: the
+#     decision-directed prior, read on the gain OM-LSA already lowered, lags
+#     near its floor, the absence probability reads 0.95 and the presence
+#     falls under 0.5. Synthetic voice in tape hiss, soft reading: shipped
+#     -0.79, OM-LSA -1.00, with the presence -0.81; hiss left in the pauses
+#     of voiced bursts in white hiss -65.2 (shipped), -67.3 (OM-LSA), -67.3
+#     dB. Off, or with OM-LSA off, every output keeps its bytes.
+#     Not yet screened.
 #
 # cathar_suppress_noise_bias / cathar_suppress_gain_floor_db (cathar only):
 #   - cathar's reference suppressor strength (2026-10-26): the MMSE-LSA noise
@@ -1233,6 +1244,7 @@ suppress_omlsa_gain: false
 suppress_masking_floor: false
 reference_suppress_soft_guard: false
 suppress_cepstral_soft_prior: false
+suppress_omlsa_soft_presence: false
 apl_reference_release_db: 0.0
 cathar_reference_release_db: 6.0
 cathar_suppress_noise_bias: 1.5

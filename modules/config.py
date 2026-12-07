@@ -867,6 +867,12 @@ _BOOL_CONFIG_FIELDS = (
     # Synthetic voice in tape hiss: soft reading shipped -0.79, cepstral -0.86, with the prior -0.64; musical noise on hiss
     # alone unchanged (4.6 dB^2, shipped 11.7). Off until the AI ear screens it.
     ("suppress_cepstral_soft_prior", False),
+    # The OM-LSA soft presence (2026-12-07, off): under suppress_omlsa_gain, the same soft cells (6 dB over the print with
+    # their 3 x 3 neighbourhood, 1 kHz up, the mask smoothed 3 x 3) take p + w * (1 - p) speech presence, so they keep
+    # the LSA gain. OM-LSA's absence probability reads xi averaged over 15 bins either side: a few soft partials among
+    # hiss bins leave it at Q_MAX 0.95 and pull the cell toward G_min. Measured in docs/configuration.md. Off until the
+    # AI ear screens it.
+    ("suppress_omlsa_soft_presence", False),
     ("cathar_enable_dereverb", False),
     ("cathar_dereverb_wpe", True),
     # Two-pass restoration (v1.5.0, the user 2026-12-01: "default ... 2 pass"): pass 1 maps the whole tape's VHS noise
@@ -1607,6 +1613,7 @@ SUPPRESS_OMLSA_GAIN = bool(CONFIG.get("suppress_omlsa_gain", False))
 SUPPRESS_MASKING_FLOOR = bool(CONFIG.get("suppress_masking_floor", False))
 REFERENCE_SUPPRESS_SOFT_GUARD = bool(CONFIG.get("reference_suppress_soft_guard", False))
 SUPPRESS_CEPSTRAL_SOFT_PRIOR = bool(CONFIG.get("suppress_cepstral_soft_prior", False))
+SUPPRESS_OMLSA_SOFT_PRESENCE = bool(CONFIG.get("suppress_omlsa_soft_presence", False))
 CATHAR_REFERENCE_RELEASE_DB = float(CONFIG.get("cathar_reference_release_db", 6.0))
 CATHAR_SUPPRESS_NOISE_BIAS = float(CONFIG.get("cathar_suppress_noise_bias", 1.5))
 CATHAR_SUPPRESS_GAIN_FLOOR_DB = float(CONFIG.get("cathar_suppress_gain_floor_db", -20.0))

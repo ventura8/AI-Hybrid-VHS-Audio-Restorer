@@ -187,7 +187,11 @@ alignment:
   screened, keeps the decision-directed prior in soft cells: synthetic soft
   reading -0.86 to -0.64 dB, musical noise unchanged), OM-LSA gain tripped
   the same way (0
-  material, 13 strict, all on that soft-programme guard), the tracked print
+  material, 13 strict, all on that soft-programme guard; its prior lags
+  at soft onsets and the presence falls, and
+  `suppress_omlsa_soft_presence`, off and not yet screened, keeps the
+  presence at 1 in soft cells: synthetic soft reading -1.00 to -0.81 dB,
+  pause hiss unchanged), the tracked print
   tripped (6 material, 28 strict on 11 clips: more hiss taken, the highs
   dulled loud and soft), the gate's whole-file check tripped (0 material,
   2 strict, both on clip 014: the pump -6.7 to -0.22): all six stay off;

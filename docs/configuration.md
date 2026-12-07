@@ -3536,6 +3536,32 @@ read 11.7 dB^2 shipped, 4.6 cepstral and 4.6 with the prior
 and the output's name only with cepstral smoothing on, so every other output
 keeps its bytes. Not screened yet.
 
+`suppress_omlsa_soft_presence` (2026-12-07, off; `SoftPresence` in
+`modules/suppressor_gain.py`) answers why OM-LSA thinned the soft programme
+(set 06: 13 strict trips, all on `dsp.hiss_prog_kept_soft_db`; the region
+study of 2026-12-07 found it reading much closer to the ear's target on SOTI,
+6-17 against 13-29, refused only by that guard). Inside steady soft
+programme OM-LSA's presence is 1 and its gain equals the LSA one. The cut
+sits at a soft partial's onsets and hiss-led frames: the decision-directed a
+priori SNR is read on the previous frame's gain, which OM-LSA has already
+pulled toward G_min, so it lags near its floor (median 0.25 where the
+presence fell under 0.5, the a posteriori SNR 6.5), its recursive average
+reads under -10 dB, the absence probability sits at its cap 0.95 and the
+presence under 0.5. The global 15-bin span is not the cause: a soft partial
+among hiss bins still read absence 0. In the soft cells (the soft guard's
+test, 1 kHz and up), held 4 frames either side in time, the presence is
+raised to p + w * (1 - p), so they take the LSA gain. On the synthetic voice
+in tape hiss ear v4's soft reading went -0.79 dB shipped, -1.00 OM-LSA and
+-0.81 with the presence (-0.88 with the 3 x 3 mask alone, -0.84 held 3
+frames, -0.82 held 5; raised on every bin from 1 kHz it is -0.79, but
+OM-LSA's gain is then gone). The hiss left in the pauses of voiced bursts in
+white hiss read -65.2 dB shipped, -67.3 OM-LSA and -67.3 with the presence
+(`tests/unit/test_suppressor_omlsa_soft_presence.py`). It enters the
+settings and the output's name only with OM-LSA on, so every other output
+keeps its bytes. The tracked print's dulling is not covered: it raises the
+print, so the gain falls on loud and soft cells alike
+(`tracked_print_bounded` caps the raise). Not screened yet.
+
 On voiced bursts in white hiss (`tests/unit/test_suppressor_gain.py`) the
 musical-noise proxy of the noise-only frames (the variance of their isolated
 peaks, each bin against its own median) read 11.7 dB^2 with the shipped
