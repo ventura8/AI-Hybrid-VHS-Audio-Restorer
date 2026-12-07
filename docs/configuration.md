@@ -1441,8 +1441,25 @@ Each block fits its own hum series and finds its own glitch train.
   4: worse on 16; glitch 0.15 at 0.3 % and 2 Hz: 506 found with it, 670
   without, now 930). Round 4's case still reads recall 1.00 and 0 false
   repairs, and every round 3 probe is unchanged. `WOW_TRACK_RADIUS_S = 0`
-  now turns it off (a floor of 1 sample had kept it on). It costs about
-  0.5 s per 3,000 fields, on the wow fallback only.
+  now turns it off (a floor of 1 sample had kept it on).
+  Round 6 (2026-12-07, `tests/unit/test_headswitch_buzz_round6.py`): under
+  0.3 % wow at 8 Hz plus 0.1 % flutter at 20 Hz, under 3 fields a cycle,
+  the quadratic cannot follow, and round 5 was worse than no tracking on
+  all 37 of the review's worse cases (PAL 48 kHz with speech, glitch 0.2 in
+  0.05 noise: 735 found and 264 off against 918 and 81 without it). The
+  fields off the fit now move only when the peaks near it, together, read
+  more glitch score than the fields' own: the outlier level signed by the
+  forward residual, in the train's polarity, so a programme peak of either
+  sign scores near nothing. Otherwise the train stays as located. On the
+  review's sweep (24 seeds, 44.1 and 48 kHz, PAL and NTSC, 4 levels, with
+  and without speech; 344 cases on the wow path) it is worse than no
+  tracking on none (round 5: 37). Round 5's flutter grid keeps its gain
+  (72 cases at glitch 0.15: 66,511 found and 12,209 off; round 5 66,512
+  and 12,208). Two fields that land on one peak no
+  longer merge (300 random fields had come back as 219): the one nearer
+  its fit takes the peak, the other keeps its own instant. It costs 1.4 s
+  per 3,000 jittered fields (0.5 s on exact ones), on the wow fallback
+  only; quality first, so it is not sped up.
   Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.

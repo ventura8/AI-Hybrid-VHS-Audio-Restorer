@@ -411,7 +411,7 @@ def detect(signal, sample_rate, rates=FIELD_RATES_HZ):
         period, profile, fields = plain
         phase, before, after = glitch_shape(profile, period, sample_rate, fields)
         return _located(locate(envelope, phase, period, radius), before, after, period)
-    return _wow_train(envelope, head, sample_rate, rates, radius)
+    return _wow_train(envelope, head, sample_rate, rates, radius, signed_envelope(signal, envelope))
 
 
 def _folded_train(head, sample_rate, rates, half):
@@ -425,7 +425,12 @@ def _folded_train(head, sample_rate, rates, half):
     return period, fold(window, period, int(round(period))), len(window) / period
 
 
-def _wow_train(envelope, head, sample_rate, rates, radius):
+def signed_envelope(signal, envelope):
+    """The outlier envelope signed by the forward prediction residual: a field-locked glitch keeps one polarity."""
+    return np.sign(_residual(signal)[0]) * envelope
+
+
+def _wow_train(envelope, head, sample_rate, rates, radius, signed):
     """`detect`'s result for a train only the smoothed fold holds, its glitch's shape read on the located glitches."""
     half = max(1, int(round(WOW_HALF_S * sample_rate)))
     found = _folded_train(head, sample_rate, rates, half)
@@ -435,18 +440,50 @@ def _wow_train(envelope, head, sample_rate, rates, radius):
     instants = locate(envelope, np.argmax(profile) * period / len(profile), period, radius + half)
     if not len(instants):
         return None
-    instants = retrack(envelope, instants, period, int(round(WOW_TRACK_RADIUS_S * sample_rate)))
+    instants = retrack(envelope, instants, period, int(round(WOW_TRACK_RADIUS_S * sample_rate)), signed)
     aligned = aligned_profile(envelope, instants, int(GLITCH_MAX_S * sample_rate))
     _phase, before, after = glitch_shape(aligned, len(aligned), sample_rate, len(instants))
     return instants, before, after, period
 
 
-def retrack(envelope, instants, period, radius):
-    """The glitches found again within `radius` of their tracked phase (`WOW_TRACK_FIELDS`), each once; 0 keeps them."""
+def retrack(envelope, instants, period, radius, signed=None):
+    """The glitches found again within `radius` of their tracked phase (`WOW_TRACK_FIELDS`); 0 keeps them.
+
+    The fields standing off the fit by more than `radius` move to the peaks near it only when those peaks, together,
+    read more glitch score than the fields' own: the outlier level signed by the train's polarity (`signed`; without it they
+    always move), so a programme peak of either polarity scores near nothing. Under 0.3 % wow at 8 Hz with 0.1 % flutter
+    at 20 Hz, under 3 fields a cycle, the quadratic cannot follow and its peaks are the noise beside glitches already
+    found: the train then stays as located. Every field is kept (`distinct_fields`).
+    """
     if radius < 1 or not len(instants):
         return instants
-    tracked = [tracked_position(instants, instant, period, radius) for instant in instants]
-    return np.unique([_peak_near(envelope, centre, radius) for centre in tracked]).astype(np.int64)
+    centres = np.asarray([tracked_position(instants, instant, period, radius) for instant in instants])
+    found = np.asarray([_peak_near(envelope, centre, radius) for centre in centres], dtype=np.int64)
+    outlier = np.abs(instants - centres) > radius
+    moved = outlier & _moves_gain(signed, instants, found, outlier)
+    return distinct_fields(np.where(moved, found, instants), instants, centres)
+
+
+def _moves_gain(signed, instants, found, outlier):
+    """Whether the outliers' peaks near the fit read more signed glitch score, in the train's polarity, than their own.
+
+    Without a signed envelope they always move (round 5)."""
+    if signed is None:
+        return True
+    polarity = np.sign(np.median(signed[instants]))
+    return polarity * np.sum(signed[found[outlier]]) > polarity * np.sum(signed[instants[outlier]])
+
+
+def distinct_fields(chosen, instants, centres):
+    """`chosen` with each field that lands on a peak another field took sent back to its own instant, the one nearest
+    its fit keeping the peak; still colliding, every field keeps its own instant. Sorted, one per field."""
+    order = np.lexsort((np.abs(instants - centres), chosen))
+    repeat = np.zeros(len(chosen), dtype=bool)
+    repeat[order[1:]] = chosen[order[1:]] == chosen[order[:-1]]
+    kept = np.where(repeat, instants, chosen)
+    if len(np.unique(kept)) < len(kept):
+        kept = np.asarray(instants)
+    return np.sort(kept).astype(np.int64)
 
 
 def tracked_position(instants, instant, period, radius):
