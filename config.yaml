@@ -752,6 +752,14 @@ cathar_declip_method: "spade"
 # processes) exceeds the RAM available now, less the reserve and a concurrent
 # neural chunk's reservation, chunks anyway, with a WARNING.
 cathar_declip_chunked: false
+# cathar_declip_first (v1.5.2): run cathar's declip on the source before the
+# pre-conditioning high-passes and the 80 Hz dewind (cathar mode, and APL's
+# cathar repair on its clip events), dropping the graph's adeclip. A high-pass
+# smears the clip plateau A-SPADE reconstructs: on tones clipped at 0.98,
+# dewind then declip read 1.1-1.3 dB SDR under no declip, declip then dewind
+# +12.4 / +51.7 dB over it. On 8 IA clips the codec had left no plateau to
+# find. Off (Default) until the AI ear confirms it.
+cathar_declip_first: false
 cathar_declip_chunk_minutes: 5.0
 cathar_enable_dehum: true
 cathar_dehum_freq: "scanner"

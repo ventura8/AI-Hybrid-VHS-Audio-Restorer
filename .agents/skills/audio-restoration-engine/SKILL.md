@@ -853,13 +853,26 @@ audio alignment, or FFmpeg multiplexing.
   polarity peaks over the plateau keeps 0.95 or a `-t` over its peak. The
   command carries the placeholder `detected` (cache key; nothing measured
   before a cache hit or SKIP); `declip_channels` gives each channel its
-  own `-t`, the mono, event and `cathar_repair_apl._declip` runs resolve
+  own `-t`, the mono, event and `cathar_repair_apl.run_declip` runs resolve
   the highest (`resolve_args`). Smooth 10-60 Hz crests with 1e-4 noise
   read false plateaus under the old scaled rule. cathar's 80 Hz dewind
   runs before its declip and leaves no flat plateau, so in the cathar chain it
   finds a level only with the dewind off. `cathar_declip_method: social`
   (default `spade`) gained 0.02 dB on the same files. Both keys stay in the
   stage-cache key.
+- **Declip before the high-passes** (`cathar_declip_first`, v1.5.2, off;
+  `modules/declip_first.py`): cathar's declip on the source ahead of the
+  pre-conditioning graph and the dewind (cathar, and APL's cathar repair on
+  its clip events), the graph's `adeclip` dropped, the chain's declip not
+  run again. Probe 2026-12-07 (cathar 0.8.0, tones clipped at 0.98, SDR vs
+  the clean tone through the same dewind): 440 Hz none 15.36, dewind then
+  declip 14.02, declip then dewind 27.71 dB; a three-tone mix 19.56, 18.49,
+  71.22 dB. Eight clipping IA clips (AAC) held no flat plateau even at the
+  input (peaks 1.03-1.61 FS), so `detected` found no level and the fixed
+  0.95 rewrote 24,801-232,517 overshoot samples whatever the order; the
+  2 Hz DC blocker took one clip's 47,794 samples over 0.95 to 60. The key
+  is for lossless captures; screen it with `detected`
+  (`flags_DECLIPF.txt`).
 - **Hum vote and dehum skip (backlog B2, 2026-10-12)**: measured with
   cathar 0.8.0 on CPU from a worktree (`D:/ai_restore_work/scratch_hum`,
   local: `tools/render_cathar.py`, `render_fixtures.py` with the vote

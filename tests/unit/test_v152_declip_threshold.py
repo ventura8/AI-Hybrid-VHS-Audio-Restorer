@@ -240,7 +240,7 @@ def test_apl_repair_routes_through_the_same_helper(tmp_path, detected, monkeypat
     seen = []
     with patch.object(cathar, "_run_whole_file") as whole:
         with patch.object(cathar, "_run_confinable", side_effect=lambda stage, cmd, _i, _o, _l, runner: seen.append((cmd, runner))):
-            cathar_repair_apl._declip(path, tmp_path, (None, 1.0))
+            cathar_repair_apl.run_declip(path, tmp_path, (None, 1.0))
         cmd, runner = seen[0]
         runner(cmd, path, "tmp", "desc", 1.0)
     assert cmd == ["declip", "--method", "spade", "--threshold", declip_threshold.DETECTED]
@@ -249,7 +249,7 @@ def test_apl_repair_routes_through_the_same_helper(tmp_path, detected, monkeypat
 
 def test_apl_repair_skips_when_declip_is_off(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CATHAR_ENABLE_DECLIP", False)
-    assert cathar_repair_apl._declip("in.wav", tmp_path, (None, 1.0)) == "in.wav"
+    assert cathar_repair_apl.run_declip("in.wav", tmp_path, (None, 1.0)) == "in.wav"
 
 
 @pytest.mark.parametrize(

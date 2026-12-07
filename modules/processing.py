@@ -32,6 +32,7 @@ from . import apl_stems as _apl_stems
 from . import audio_gaps as _audio_gaps
 from . import cathar_repair_apl as _cathar_repair_apl
 from . import config as _config
+from . import declip_first as _declip_first
 from . import deepfilter_denoise as _deepfilter
 from . import denoise_cache as _denoise_cache
 from . import denoise_chunking as _denoise_chunking
@@ -1053,6 +1054,8 @@ def _resolve_preconditioned_audio(work_dir, original_wav, video_dur, mode, strat
 
         strategy = scan_and_decide_restoration_strategy(original_wav, executed_mode=mode)
     precond_cfg = _precondition_config_for(mode, strategy)
+    # `cathar_declip_first` (off): cathar's declip before the graph's high-passes; unchanged otherwise.
+    original_wav, precond_cfg, strategy = _declip_first.apply(original_wav, work_dir, mode, strategy, precond_cfg, video_dur)
     fingerprint = hashlib.sha256(json.dumps(precond_cfg, sort_keys=True).encode("utf-8")).hexdigest()[:12]
     precond_wav = work_dir / f"preconditioned_{fingerprint}_audio.wav"
     if _notch_spans.active(strategy):
