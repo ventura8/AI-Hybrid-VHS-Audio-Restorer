@@ -108,7 +108,7 @@ def test_band_solve_never_reads_the_excluded_samples():
         assert event_repair.band_solve(trial, (20000, 20020), coefficients, exclude)
         results.append(trial[20000:20020])
     np.testing.assert_allclose(results[0], results[1], atol=1e-9)
-    assert not event_repair.band_solve(window.copy(), (10, 20), coefficients, exclude)
+    assert event_repair.band_solve(window.copy(), (10, 20), coefficients, exclude)
 
 
 def test_a_gap_fit_skips_a_pending_neighbour():

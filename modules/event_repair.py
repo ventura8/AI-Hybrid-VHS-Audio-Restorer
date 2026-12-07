@@ -718,7 +718,7 @@ def repair_array(audio, rate, defect_map):
     `audio` is `(frames, channels)` at `rate`; the map's samples are scaled from its own rate to it.
     """
     out = np.array(audio, dtype=np.float32, copy=True)
-    repaired = _repair_spans(len(out), rate, defect_map, (lambda lo, hi: out[lo:hi], _store_into(out)))
+    repaired = _repair_spans((len(out), out.shape[1]), rate, defect_map, (lambda lo, hi: out[lo:hi], _store_into(out)))
     return out, repaired
 
 
@@ -729,13 +729,15 @@ def _store_into(out):
     return store
 
 
-def _repair_spans(frames, rate, defect_map, access):
+def _repair_spans(shape, rate, defect_map, access):
     """Repairs each event on its own context window: `access` is `(fetch(lo, hi), store(first, rows))`; the window
-    holds `repair_one`'s own margin, so a window repair equals a whole-array one. Returns how many events changed."""
+    holds `repair_one`'s own margin, so a window repair equals a whole-array one; `shape` is the audio's `(frames,
+    channels)`. Returns how many events changed."""
     defect_map = load_map(defect_map)
     if defect_map is None:
         return 0
-    items, damage = event_plan.plan(_scaled_events(defect_map, frames, rate), rate, severity_of)
+    frames, channels = shape
+    items, damage = event_plan.plan(_scaled_events(defect_map, frames, rate), rate, severity_of, channels)
     return sum(_repaired_item(item, (frames, rate, damage), access) for item in items)
 
 
@@ -777,7 +779,7 @@ def repair_file(source_wav, output_dir, defect_map, label="Event Repair"):
         rate = wav_blocks.copy_float(source_wav, partial)
         with sf.SoundFile(str(partial), "r+") as handle:
             access = (lambda lo, hi: wav_blocks.read_rows(handle, lo, hi), lambda first, rows: wav_blocks.write_rows(handle, first, rows))
-            count = _repair_spans(handle.frames, rate, defect_map, access)
+            count = _repair_spans((handle.frames, handle.channels), rate, defect_map, access)
         if not count:
             Path(partial).unlink()
     if not count:
