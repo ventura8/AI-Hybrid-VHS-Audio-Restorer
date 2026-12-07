@@ -898,6 +898,10 @@ _BOOL_CONFIG_FIELDS = (
     # modules/defect_audibility.py): a programme's own transient can pass the AR detector. A click without the flag is
     # repaired. Off (every click repaired, every output keeping its bytes) until the AI ear confirms it.
     ("two_pass_repair_audible_only", False),
+    # A click or dropout past 80 ms, once AR-filled, takes the stretch of the same recording whose 30 ms either side
+    # best matches the gap's (normalised correlation 0.6 or more, modules/gap_similarity.py; Perraudin 2018's idea in
+    # its one-best form), crossfaded over 5 ms. Off (every output keeping its bytes) until the AI ear confirms it.
+    ("two_pass_gap_similarity", False),
     # The noise prints (APL's subtraction probe, the reference suppressor's quantile print and the hiss gate's reading)
     # learned from the event-repaired audio, so clicks and crackle stay out of them. Off until the AI ear confirms it.
     ("two_pass_repair_before_print", False),
@@ -1694,6 +1698,7 @@ TWO_PASS_RULE_DAMAGE_CATHAR = bool(CONFIG.get("two_pass_rule_damage_cathar", Fal
 TWO_PASS_REPAIR_EVENTS = bool(CONFIG.get("two_pass_repair_events", False))
 TWO_PASS_DEFECT_REPAIR = bool(CONFIG.get("two_pass_defect_repair", False))
 TWO_PASS_REPAIR_AUDIBLE_ONLY = bool(CONFIG.get("two_pass_repair_audible_only", False))
+TWO_PASS_GAP_SIMILARITY = bool(CONFIG.get("two_pass_gap_similarity", False))
 TWO_PASS_REPAIR_BEFORE_PRINT = bool(CONFIG.get("two_pass_repair_before_print", False))
 TWO_PASS_WHOLE_REPAIR = bool(CONFIG.get("two_pass_whole_repair", False))
 TWO_PASS_BUZZ_REPAIR = bool(CONFIG.get("two_pass_buzz_repair", False))

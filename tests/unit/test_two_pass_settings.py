@@ -69,6 +69,7 @@ CACHED_STAGE_KEYS = {
     "two_pass_hum_subtract",
     "two_pass_cathar_repair_for_apl",
     "two_pass_repair_audible_only",
+    "two_pass_gap_similarity",
 }
 
 

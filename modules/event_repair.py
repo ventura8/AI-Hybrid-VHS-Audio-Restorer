@@ -44,7 +44,7 @@ import scipy.signal
 import soundfile as sf
 
 from . import config as cfg
-from . import defect_impulses, defect_levels, impulse_repair, wav_blocks
+from . import defect_impulses, defect_levels, gap_similarity, impulse_repair, wav_blocks
 from .azimuth_shift import shift_map
 from .hygiene import atomic_target
 from .utils import log_msg
@@ -465,10 +465,22 @@ def _refilled(window, start, stop, severity, rate):
 
 
 def fill_gap(window, start, stop, severity, rate):
-    """A click or dropout refilled (`_refilled`); AR synthesis from the side that has audio where neither has room."""
-    if _refilled(window, start, stop, severity, rate):
-        return True
-    return synthesise(window, start, stop, gap_order(severity, stop - start, rate), seed=start + stop)
+    """A click or dropout refilled (`_refilled`); AR synthesis from the side that has audio where neither has room; a gap
+    past `BURG_GAP_MAX_S` then takes the best-matching stretch of the recording with `two_pass_gap_similarity` on."""
+    filled = _refilled(window, start, stop, severity, rate) or synthesise(
+        window, start, stop, gap_order(severity, stop - start, rate), seed=start + stop
+    )
+    return _copied(window, start, stop, rate) or filled
+
+
+def long_gap(count, rate):
+    """True for a gap the similarity copy takes: `two_pass_gap_similarity` on and the gap past `BURG_GAP_MAX_S`."""
+    return cfg.TWO_PASS_GAP_SIMILARITY and count > BURG_GAP_MAX_S * rate
+
+
+def _copied(window, start, stop, rate):
+    """`gap_similarity.fill` over a long gap (`long_gap`); False otherwise, leaving the AR fill as it is."""
+    return long_gap(stop - start, rate) and gap_similarity.fill(window, start, stop, rate)
 
 
 def declick(window, start, stop, severity, rate):
@@ -646,10 +658,13 @@ def _scaled(event, ratio, length):
 
 def context_margin(event, start, stop, rate):
     """The context read either side of an event: its own length, at least `CONTEXT_MIN_SAMPLES`; a crackle span's
-    capped at `CRACKLE_CONTEXT_S` (or `CONTEXT_MIN_SAMPLES` when that is longer)."""
+    capped at `CRACKLE_CONTEXT_S` (or `CONTEXT_MIN_SAMPLES` when that is longer); a long gap's at least
+    `gap_similarity.SIMILARITY_CONTEXT_S` while the similarity copy is on."""
     margin = max(CONTEXT_MIN_SAMPLES, stop - start)
     if event.get("type") == "crackle":
         margin = min(margin, max(CONTEXT_MIN_SAMPLES, int(round(CRACKLE_CONTEXT_S * rate))))
+    if event.get("type") in ("click", "dropout") and long_gap(stop - start, rate):
+        margin = max(margin, int(round(gap_similarity.SIMILARITY_CONTEXT_S * rate)))
     return margin
 
 
