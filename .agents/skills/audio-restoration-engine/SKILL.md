@@ -1029,6 +1029,16 @@ audio alignment, or FFmpeg multiplexing.
   1-bin held partial 0.33, region edges 0.67 and corners 0.44 (review of
   dec707d9). It enters the settings (and the output's name) only with
   the cepstral or OM-LSA key on, so every other output keeps its bytes.
+- **Cepstral soft prior (2026-12-07)**: `suppress_cepstral_soft_prior`
+  (off; `SoftPrior`). Why cepstral smoothing thinned the soft highs: it
+  averages log ML power held at -27 dB, so a soft bin's hiss-led dips,
+  carried by the 0.97 fine-quefrency hold, pull its a priori SNR under the
+  arithmetic mean (pitch protection off moved the soft reading 0.02 dB; a
+  -10 dB hold or a 0.5 fine beta fixed it but weakened the smoothing on
+  hiss). In the soft cells it takes max(cepstral, decision-directed) prior.
+  Synthetic voice in tape hiss, ear v4 soft reading: shipped -0.79,
+  cepstral -0.86, prior -0.64; musical noise on hiss alone 11.7 / 4.6 /
+  4.6 dB^2. Enters the settings only with cepstral smoothing on.
 - **Reference suppressor's programme release (2026-10-20)**:
   `apl_reference_release_db` / `cathar_reference_release_db` (0, off;
   `ReferenceSuppressor._released`, `RELEASE_SPAN_DB` 6). Of the IA trips

@@ -109,6 +109,7 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "suppress_omlsa_gain",
         "suppress_masking_floor",
         "reference_suppress_soft_guard",
+        "suppress_cepstral_soft_prior",
         "linear_air_gate",
         "apl_neural_level_restore",
         # The burst ceiling after the polish (modules/burst_ceiling.py).

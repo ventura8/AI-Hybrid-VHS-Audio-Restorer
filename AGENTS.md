@@ -174,7 +174,11 @@ alignment:
   floor tripped (7 material, 18 strict, hiss worse on 12), cepstral
   smoothing tripped (0 material, 13 strict, all on
   `dsp.hiss_prog_kept_soft_db`: more hiss taken, the soft programme's highs
-  thinned on 13 of 18 clips), OM-LSA gain tripped the same way (0
+  thinned on 13 of 18 clips; the log-domain cepstral mean drags soft
+  bins' prior down, and `suppress_cepstral_soft_prior`, off and not yet
+  screened, keeps the decision-directed prior in soft cells: synthetic soft
+  reading -0.86 to -0.64 dB, musical noise unchanged), OM-LSA gain tripped
+  the same way (0
   material, 13 strict, all on that soft-programme guard), the tracked print
   tripped (6 material, 28 strict on 11 clips: more hiss taken, the highs
   dulled loud and soft), the gate's whole-file check tripped (0 material,

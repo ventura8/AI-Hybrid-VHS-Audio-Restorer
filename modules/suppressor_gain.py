@@ -54,7 +54,13 @@ from modules.ear import auditory, hiss_floor, hiss_programme
 
 from . import spectral_suppress
 from .blend_weights import FRAME, HOP
-from .config import REFERENCE_SUPPRESS_SOFT_GUARD, SUPPRESS_CEPSTRAL_SMOOTHING, SUPPRESS_MASKING_FLOOR, SUPPRESS_OMLSA_GAIN
+from .config import (
+    REFERENCE_SUPPRESS_SOFT_GUARD,
+    SUPPRESS_CEPSTRAL_SMOOTHING,
+    SUPPRESS_CEPSTRAL_SOFT_PRIOR,
+    SUPPRESS_MASKING_FLOOR,
+    SUPPRESS_OMLSA_GAIN,
+)
 
 CEPSTRAL, OMLSA, MASKING = "cepstral_smoothing", "omlsa_gain", "masking_floor"
 UPGRADES = (CEPSTRAL, OMLSA, MASKING)
@@ -105,6 +111,8 @@ SOFT_GUARDED = (CEPSTRAL, OMLSA)
 SOFT_GUARD = "soft_guard"
 SOFT_CONTEXT = hiss_programme.SOFT_CONTEXT
 SOFT_MARGIN = 10.0 ** (hiss_programme.SOFT_MARGIN_DB / 10.0)
+# The cepstral soft prior: its settings entry (it enters only with the cepstral upgrade).
+SOFT_PRIOR = "cepstral_soft_prior"
 
 
 def upgrades():
@@ -117,13 +125,22 @@ def with_upgrades(settings):
     """`settings` with each upgrade switched on as a 1.0 entry, so the output's name carries it; as they are with none.
     The soft guard enters only where it acts: switched on with the cepstral or the OM-LSA upgrade."""
     chosen = upgrades()
+    return {**settings, **{name: 1.0 for name in chosen}, **_soft_entries(chosen)}
+
+
+def _soft_entries(chosen):
+    """The soft guard's and the cepstral soft prior's settings entries, each only where it acts: the guard with the
+    cepstral or the OM-LSA upgrade, the prior with the cepstral one."""
     guard = {SOFT_GUARD: 1.0} if REFERENCE_SUPPRESS_SOFT_GUARD and set(chosen) & set(SOFT_GUARDED) else {}
-    return {**settings, **{name: 1.0 for name in chosen}, **guard}
+    prior = {SOFT_PRIOR: 1.0} if SUPPRESS_CEPSTRAL_SOFT_PRIOR and CEPSTRAL in chosen else {}
+    return {**guard, **prior}
 
 
 def _guard_keywords(settings):
-    """The suppressor's soft-guard keyword, popped from `settings`: none when the guard is off."""
-    return {"soft_guard": True} if settings.pop(SOFT_GUARD, 0.0) else {}
+    """The suppressor's soft-guard and soft-prior keywords, popped from `settings`: none when they are off."""
+    guard = {"soft_guard": True} if settings.pop(SOFT_GUARD, 0.0) else {}
+    prior = {"soft_prior": True} if settings.pop(SOFT_PRIOR, 0.0) else {}
+    return {**guard, **prior}
 
 
 def suppress_by_reference_or_none(reference_wav, restored_wav, target_wav, **settings):
@@ -373,10 +390,47 @@ class SoftGuard:
         return upgraded + weight * np.maximum(self.shipped(gamma, alpha, floor) - upgraded, 0.0)
 
 
+class SoftPrior:
+    """The decision-directed a priori SNR kept in the soft programme's cells under cepstral smoothing: per cell
+    xi = xi_cep + w * max(xi_dd - xi_cep, 0), w the `soft_weights` of the block's reference frames. The cepstral
+    average is a log-domain one, and a soft bin's ML power dips to XI_ML_MIN in its hiss-led frames, so the held fine
+    quefrencies (0.97) pull its smoothed SNR under the arithmetic one: the cut the soft reading measured."""
+
+    def __init__(self, noise, rate):
+        self.noise = noise
+        self.band = soft_bins(rate, len(noise))
+        self.weights = iter(())
+
+    def read_block(self, reference):
+        """The weights of a block of reference frames `(frames, channels, bins)`."""
+        self.weights = iter(soft_weights(np.mean(np.abs(reference) ** 2, axis=1), self.noise, self.band))
+
+    def raise_prior(self, smoothed, decision_directed):
+        """The cepstral prior raised toward the decision-directed one where the frame's weight says soft programme."""
+        return smoothed + next(self.weights) * np.maximum(decision_directed - smoothed, 0.0)
+
+
+def _soft_readers(noise, rate, guard, prior):
+    """The soft guard and the cepstral soft prior, each None when off."""
+    return (SoftGuard(noise, rate) if guard else None), (SoftPrior(noise, rate) if prior else None)
+
+
 class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
     """The reference suppressor with the upgrades in `upgrades` (module docstring); the rest is the shipped estimator."""
 
-    def __init__(self, noise, noise_bias, gain_floor_db, dd_alpha, release=(0.0, None), *, upgrades, reference_wav, soft_guard=False):
+    def __init__(
+        self,
+        noise,
+        noise_bias,
+        gain_floor_db,
+        dd_alpha,
+        release=(0.0, None),
+        *,
+        upgrades,
+        reference_wav,
+        soft_guard=False,
+        soft_prior=False,
+    ):
         super().__init__(noise, noise_bias, gain_floor_db, dd_alpha, release)
         rate = sf.info(str(reference_wav)).samplerate
         self.cepstrum = CepstralSmoother(rate) if CEPSTRAL in upgrades else None
@@ -386,23 +440,28 @@ class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
         # a constant gain floor max(G_min, max(0, F)) is max(G_min, F), the floor as before, bit for bit.
         self.masking = MaskingFloor(noise, rate, spl_offset_db(reference_wav), 0.0) if MASKING in upgrades else None
         self.floors = itertools.repeat(0.0)
-        self.soft = SoftGuard(noise, rate) if soft_guard else None
+        self.soft, self.soft_prior = _soft_readers(noise, rate, soft_guard, soft_prior and self.cepstrum is not None)
 
     def apply_pair(self, reference, restored):
         """The shipped pass, with the masking floor of each reference frame read for the block first."""
         if self.masking is not None:
             self.floors = iter(self.masking.rows(np.mean(np.abs(reference) ** 2, axis=1)))
-        if self.soft is not None:
-            self.soft.read_block(reference)
+        for reader in (self.soft, self.soft_prior):
+            if reader is not None:
+                reader.read_block(reference)
         return super().apply_pair(reference, restored)
 
     def _prior(self, power, noise, gamma):
         """The a priori SNR: cepstrally smoothed, or the decision-directed rule of the shipped estimator."""
-        if self.cepstrum is not None:
-            smoothed = self.cepstrum.smooth(np.maximum(power - noise, XI_ML_MIN * noise))
-            return np.maximum(smoothed / noise, spectral_suppress.XI_MIN)
         estimate = self.alpha * self.gain**2 * self.gamma + (1.0 - self.alpha) * np.maximum(gamma - 1.0, 0.0)
-        return np.maximum(estimate, spectral_suppress.XI_MIN)
+        decision_directed = np.maximum(estimate, spectral_suppress.XI_MIN)
+        if self.cepstrum is None:
+            return decision_directed
+        smoothed = self.cepstrum.smooth(np.maximum(power - noise, XI_ML_MIN * noise))
+        prior = np.maximum(smoothed / noise, spectral_suppress.XI_MIN)
+        if self.soft_prior is None:
+            return prior
+        return self.soft_prior.raise_prior(prior, decision_directed)
 
     def _rule(self, gamma, xi):
         """The gain for the frame: the LSA gain, or OM-LSA's presence-weighted one."""

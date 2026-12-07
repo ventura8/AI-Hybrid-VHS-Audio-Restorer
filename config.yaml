@@ -1092,6 +1092,15 @@ cathar_dereverb_strength: 2.0
 #     upgraded gain. Screens 05 and 06 tripped only the strict soft-programme
 #     move guard (0.3-2.5 dB under the incumbent in soft cells). Off, or with
 #     both upgrades off, every output keeps its bytes. Not yet screened.
+#   - suppress_cepstral_soft_prior (2026-12-07, off): under
+#     suppress_cepstral_smoothing, the same soft cells keep
+#     max(cepstral, decision-directed) a priori SNR. The cepstral average is
+#     log-domain: a soft bin's ML power dips to -27 dB in its hiss-led frames,
+#     and the held fine quefrencies drag its SNR, and its highs, down. On the
+#     synthetic voice in tape hiss the soft reading went shipped -0.79,
+#     cepstral -0.86, with the prior -0.64; musical noise on hiss alone 11.7
+#     (shipped), 4.6 (cepstral), 4.6 (prior) dB^2. Off, or with cepstral
+#     smoothing off, every output keeps its bytes. Not yet screened.
 #
 # cathar_suppress_noise_bias / cathar_suppress_gain_floor_db (cathar only):
 #   - cathar's reference suppressor strength (2026-10-26): the MMSE-LSA noise
@@ -1223,6 +1232,7 @@ suppress_cepstral_smoothing: false
 suppress_omlsa_gain: false
 suppress_masking_floor: false
 reference_suppress_soft_guard: false
+suppress_cepstral_soft_prior: false
 apl_reference_release_db: 0.0
 cathar_reference_release_db: 6.0
 cathar_suppress_noise_bias: 1.5
