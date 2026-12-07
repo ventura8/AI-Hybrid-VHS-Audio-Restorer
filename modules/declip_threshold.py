@@ -75,17 +75,48 @@ def _edge_step(values, lo, hi, level):
 
 
 def _plateau_levels(values, peak, final):
-    """`(levels, carry_from)`: the levels of the plateaus of `values` that end before its last sample (or all of them
-    on the `final` block), and the index from which an open run must be carried into the next block."""
-    levels, carry_from = [], max(len(values) - 1, 0)
+    """`(levels, open_lo)`: the levels of the plateaus of `values` that end before its last sample (or all of them on
+    the `final` block), and the start of a run still open at its end (None without one)."""
+    levels, open_lo = [], None
     for lo, hi in _flat_runs(values, peak):
         if hi == len(values) and not final:
-            carry_from = max(lo - 1, 0)
+            open_lo = lo
             continue
         level = float(np.min(values[lo:hi]))
         if _edge_step(values, lo, hi, level) >= max(EDGE_REL * peak, EDGE_ABS):
             levels.append(level)
-    return levels, carry_from
+    return levels, open_lo
+
+
+class _OpenRun:
+    """A plateau still open at a block's end, held as what closing it needs instead of its samples: the step into it
+    (`prev`, None at the file's start), its level (its minimum), its length and its last sample."""
+
+    def __init__(self, values, lo):
+        self.prev = float(values[lo - 1]) if lo > 0 else None
+        self.level = float(np.min(values[lo:]))
+        self.length = len(values) - lo
+        self.last = float(values[-1])
+
+    def extent(self, values, peak):
+        """How many leading `values` continue the run: within `CLIP_FLAT` of `peak`, each within `FLAT_TOL` of the last."""
+        near = values >= (1.0 - CLIP_FLAT) * peak
+        flat = np.abs(np.diff(np.concatenate(([self.last], values)))) <= FLAT_TOL * peak
+        broken = np.flatnonzero(~(near & flat))
+        return int(broken[0]) if len(broken) else len(values)
+
+    def grow(self, values):
+        """Adds `values`, all of which continue the run."""
+        if len(values):
+            self.level = min(self.level, float(np.min(values)))
+            self.length += len(values)
+            self.last = float(values[-1])
+
+    def closed_level(self, after, peak):
+        """The run's level when it is a plateau (closed by the sample `after`, None at the file's end), else None."""
+        outside = [value for value in (self.prev, after) if value is not None]
+        step = min((self.level - value for value in outside), default=0.0)
+        return self.level if step >= max(EDGE_REL * peak, EDGE_ABS) else None
 
 
 class _Polarity:
@@ -94,16 +125,43 @@ class _Polarity:
     def __init__(self, sign, peak):
         self.sign, self.peak = sign, peak
         self.carry = np.zeros(0)
+        self.run = None
         self.levels = []
 
     def feed(self, samples, final=False):
         """Searches `samples` after the carried open run; `final` closes a run still open at the end."""
         if self.peak < MIN_PEAK:
             return
-        values = np.concatenate((self.carry, self.sign * np.asarray(samples, dtype=np.float64)))
-        levels, carry_from = _plateau_levels(values, self.peak, final)
+        values = self.sign * np.asarray(samples, dtype=np.float64)
+        if self.run is not None:
+            values = self._extend(values, final)
+            if values is None:
+                return
+        values = np.concatenate((self.carry, values))
+        levels, open_lo = _plateau_levels(values, self.peak, final)
         self.levels += levels
-        self.carry = values[carry_from:]
+        self._carry(values, open_lo)
+
+    def _carry(self, values, open_lo):
+        """Keeps the last sample, or the open run's state from `open_lo`, for the next block."""
+        if open_lo is None:
+            self.carry = values[-1:]
+            return
+        self.run, self.carry = _OpenRun(values, open_lo), np.zeros(0)
+
+    def _extend(self, values, final):
+        """Grows the open run over `values`; returns None while it stays open, else the rest of `values` after the
+        run, led by the run's last sample (which no run of the rest can start from)."""
+        run = self.run
+        count = run.extent(values, self.peak)
+        run.grow(values[:count])
+        if count == len(values) and not final:
+            return None
+        level = run.closed_level(float(values[count]) if count < len(values) else None, self.peak)
+        if level is not None:
+            self.levels.append(level)
+        self.run = None
+        return np.concatenate(([run.last], values[count:]))
 
 
 def _searchers(peaks):
