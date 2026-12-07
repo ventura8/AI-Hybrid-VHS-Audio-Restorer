@@ -47,6 +47,7 @@ def _db(error, reference):
 
 @pytest.mark.parametrize("field_rate", [PAL_FIELD, NTSC_FIELD])
 def test_glitches_are_found_once_per_field_at_their_own_samples(field_rate):
+    """Glitches are found once per field at their own samples."""
     clean = _programme()
     buzz = _train(len(clean), field_rate)
     instants, before, after, period = headswitch_buzz.detect(clean + buzz, RATE)
@@ -60,6 +61,7 @@ def test_glitches_are_found_once_per_field_at_their_own_samples(field_rate):
 
 @pytest.mark.parametrize("field_rate", [PAL_FIELD, NTSC_FIELD])
 def test_interpolation_takes_the_buzz_down_and_keeps_the_programme(field_rate):
+    """Interpolation takes the buzz down and keeps the programme."""
     clean = _programme()
     buzz = _train(len(clean), field_rate)
     change = headswitch_buzz.repair(clean + buzz, 0, len(clean), RATE)
@@ -73,6 +75,7 @@ def test_interpolation_takes_the_buzz_down_and_keeps_the_programme(field_rate):
 
 
 def test_a_named_field_rate_restricts_the_search():
+    """A named field rate restricts the search."""
     clean = _programme()
     buzz = _train(len(clean), PAL_FIELD)
     assert headswitch_buzz.repair(clean + buzz, 0, len(clean), RATE, rates=(PAL_FIELD,)) is not None
@@ -81,6 +84,7 @@ def test_a_named_field_rate_restricts_the_search():
 
 
 def test_template_subtraction_takes_each_heads_own_glitch_from_the_quiet_frames():
+    """Template subtraction takes each heads own glitch from the quiet frames."""
     clean = _phrased()
     buzz = _train(len(clean))
     signal = clean + buzz
@@ -91,6 +95,7 @@ def test_template_subtraction_takes_each_heads_own_glitch_from_the_quiet_frames(
 
 
 def test_template_then_interpolation_repairs_the_train():
+    """Template then interpolation repairs the train."""
     clean = _phrased()
     buzz = _train(len(clean))
     change = headswitch_buzz.repair(clean + buzz, 0, len(clean), RATE, template=True)
@@ -98,6 +103,7 @@ def test_template_then_interpolation_repairs_the_train():
 
 
 def test_too_few_frames_for_a_template_leaves_the_signal_alone():
+    """Too few frames for a template leaves the signal alone."""
     short = _programme(seconds=1.0)
     signal = short + _train(len(short))
     before = signal.copy()
@@ -107,12 +113,14 @@ def test_too_few_frames_for_a_template_leaves_the_signal_alone():
 
 @pytest.mark.parametrize("make", [_programme, lambda: np.zeros(int(SECONDS * RATE))])
 def test_without_a_glitch_nothing_changes(make):
+    """Without a glitch nothing changes."""
     clean = make()
     assert headswitch_buzz.detect(clean, RATE) is None
     assert headswitch_buzz.repair(clean, 0, len(clean), RATE) is None
 
 
 def test_janssen_refills_a_short_gap_from_its_context():
+    """Janssen refills a short gap from its context."""
     clean = _programme()
     damaged = clean.copy()
     damaged[20000:20004] = 1.0
@@ -122,6 +130,7 @@ def test_janssen_refills_a_short_gap_from_its_context():
 
 
 def test_a_longer_gap_is_refilled_by_burg():
+    """A longer gap is refilled by burg."""
     clean = _programme()
     damaged = clean.copy()
     damaged[20000:20012] = 1.0
@@ -141,6 +150,7 @@ def _with_spans(monkeypatch, found):
 
 
 def test_the_stage_repairs_inside_the_span_only(tmp_path, monkeypatch):
+    """The stage repairs inside the span only."""
     clean = _programme()
     buzz = _train(len(clean))
     source = _write(tmp_path / "in.wav", clean + buzz)
@@ -156,6 +166,7 @@ def test_the_stage_repairs_inside_the_span_only(tmp_path, monkeypatch):
 
 
 def test_the_stage_keeps_the_input_when_off_without_spans_or_without_a_train(tmp_path, monkeypatch):
+    """Off, without spans or without a train, the input path comes back."""
     source = _write(tmp_path / "in.wav", _programme())
     _with_spans(monkeypatch, [])
     assert headswitch_buzz.apply_when_needed(source, tmp_path / "work", {}) == source
@@ -167,6 +178,8 @@ def test_the_stage_keeps_the_input_when_off_without_spans_or_without_a_train(tmp
 
 
 def test_a_failing_stage_keeps_the_input(tmp_path, monkeypatch):
+    """A stage failure logs and keeps the input."""
+
     def broken(_strategy):
         raise OSError("map unreadable")
 
@@ -177,7 +190,50 @@ def test_a_failing_stage_keeps_the_input(tmp_path, monkeypatch):
 
 
 def test_short_spans_run_in_one_process_and_long_ones_in_a_pool():
+    """Short spans stay serial, long ones use a pool."""
     short = [defect_span_apply.Span(0, RATE, (0, 1))]
     assert headswitch_buzz.pool_width(short, RATE) == 1
     long_span = [defect_span_apply.Span(0, 400 * RATE, (0, 1))]
     assert 1 <= headswitch_buzz.pool_width(long_span, RATE) <= headswitch_buzz.MAX_WORKERS
+
+
+def test_one_click_is_not_a_train():
+    """One click on clean programme once read as 189 glitches."""
+    signal = _programme()
+    signal[5000] += 0.3
+    assert headswitch_buzz.detect(signal, RATE) is None
+    assert headswitch_buzz.repair(signal, 0, len(signal), RATE) is None
+
+
+def test_scattered_clicks_are_not_a_train():
+    """200 random clicks once read as a 50 Hz train and 995 samples were interpolated."""
+    clean = _programme()
+    rng = np.random.default_rng(1)
+    signal = clean.copy()
+    signal[rng.choice(len(clean), 200, replace=False)] += 0.3 * rng.choice([-1.0, 1.0], 200)
+    assert headswitch_buzz.detect(signal, RATE) is None
+    assert headswitch_buzz.repair(signal, 0, len(signal), RATE) is None
+
+
+def test_a_field_without_a_glitch_is_not_interpolated():
+    """A field where nothing stands out keeps no predicted glitch."""
+    clean = _programme()
+    buzz = _train(len(clean))
+    truth = _truth(len(clean))
+    gap = truth[100]
+    buzz[slice(gap, gap + 3)] = 0.0
+    instants = headswitch_buzz.detect(clean + buzz, RATE)[0]
+    assert len(instants) == len(truth) - 1
+    assert np.min(np.abs(instants - gap)) > 100
+
+
+def test_without_quiet_frames_the_template_is_skipped():
+    """On programme with no pauses the template once left the buzz at -2.9 dB."""
+    clean = _programme()
+    buzz = _train(len(clean))
+    signal = clean + buzz
+    before = signal.copy()
+    assert not headswitch_buzz.subtract_template(signal, _truth(len(clean)), RATE, RATE / PAL_FIELD)
+    assert np.array_equal(signal, before)
+    with_template = headswitch_buzz.repair(clean + buzz, 0, len(clean), RATE, template=True)
+    assert _db(clean + buzz - with_template - clean, buzz) < -20.0

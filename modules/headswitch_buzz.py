@@ -11,10 +11,12 @@ the midrange with it, so this never notches (hifi-decode interpolates over the s
    strongest comb of its harmonics within hifi-decode's +-10 % of each standard's rate, and a fold of the envelope
    on the comb's period must peak well over its median, or there is no train.
 2. Locate. From the fold's phase each glitch is predicted one field after the last and found to the sample as the
-   envelope's peak within hifi-decode's 200 us of the prediction; a glitch the programme hides keeps its prediction.
+   envelope's peak within hifi-decode's 200 us of the prediction; a field where none stands out is left alone,
+   and a train needs a located glitch in most of its fields.
 3. Template (`two_pass_buzz_template`, off). Over one frame (two fields, one per head, so a difference between the
    heads is taken too), the median of the 50-200 quietest frames is each head's own transient and its ringing; it
-   is subtracted at every glitch of that head.
+   is subtracted at every glitch of that head. Only frames well under the glitches' level count as quiet; with
+   fewer than 50 of them (programme with no pauses) there is no template.
 4. Repair. Each glitch's core, padded by hifi-decode's 35 us, is refilled by Janssen's iterated least-squares
    autoregressive interpolation (order min(3H + 2, w / 3) for a gap of H samples in a window of w, 50 iterations:
    the confirmed frame-wise baseline of Mokry and Rajmic 2020).
@@ -55,6 +57,11 @@ FOLD_SEARCH_STEPS = 10
 MIN_COMB_PROMINENCE = 8.0
 # Fewer fields than this cannot show a train.
 MIN_FIELDS = 8
+# The fold's robust deviation is read no lower than this (in the envelope's block deviations): on clean programme a
+# fold's spread falls near zero, and one click would then stand `MIN_COMB_PROMINENCE` over it.
+MIN_FOLD_SPREAD = 0.05
+# A train holds a located glitch in at least this share of its fields; a click or a scatter of them does not.
+MIN_LOCATED_SHARE = 0.6
 # The glitch's core: the fold's bins this many robust deviations over its median and at least this share of the
 # peak's height, padded by hifi-decode's 35 us either side, no longer than the maximum.
 GLITCH_EDGE_DEVIATIONS = 4.0
@@ -83,6 +90,9 @@ BURG_ITERATIONS = 3
 TEMPLATE_MIN_FRAMES = 50
 TEMPLATE_MAX_FRAMES = 200
 TEMPLATE_HALF_S = 0.001
+# A frame counts as quiet only when its level is at most this share of the glitches' median peak (-26 dB): on
+# programme with no pauses the quietest frames are loud, and their median is programme, not the glitch.
+TEMPLATE_QUIET_SHARE = 0.05
 # The spans' channels, and a long span's blocks, read only the untouched source, so they are estimated side by side
 # in this many processes at most (fewer on a smaller machine), each result written exactly as the serial loop wrote
 # it. Below `POOL_MIN_S` of span audio (all channels) the processes' start-up would cost more than they save: the
@@ -103,7 +113,7 @@ def fold(envelope, period, bins):
 def _spread(profile):
     """(median, robust deviation) of a fold."""
     median = float(np.median(profile))
-    return median, 1.4826 * float(np.median(np.abs(profile - median))) + 1e-12
+    return median, max(1.4826 * float(np.median(np.abs(profile - median))), MIN_FOLD_SPREAD)
 
 
 def prominence(profile):
@@ -175,17 +185,25 @@ def glitch_shape(profile, period, sample_rate):
 
 
 def locate(envelope, phase, period, radius):
-    """The sample of each glitch: the envelope's peak within `radius` of one field after the last, or the prediction."""
+    """(located glitches, fields searched): the envelope's peak within `radius` of one field after the last.
+
+    A field where nothing reaches `LOCATE_MIN` keeps no glitch (nothing is interpolated there), and the next one is
+    predicted from its prediction.
+    """
     instants = []
+    fields = 0
     predicted = phase
     while predicted < len(envelope):
+        fields += 1
         centre = min(int(round(predicted)), len(envelope) - 1)
         low, high = max(0, centre - radius), min(len(envelope), centre + radius + 1)
         found = low + int(np.argmax(envelope[low:high]))
-        instant = found if envelope[found] >= LOCATE_MIN else centre
-        instants.append(instant)
+        instant = centre
+        if envelope[found] >= LOCATE_MIN:
+            instant = found
+            instants.append(found)
         predicted = instant + period
-    return np.asarray(instants, dtype=np.int64)
+    return np.asarray(instants, dtype=np.int64), fields
 
 
 def _one_way(signal):
@@ -219,7 +237,9 @@ def detect(signal, sample_rate, rates=FIELD_RATES_HZ):
     if score < MIN_COMB_PROMINENCE:
         return None
     phase, before, after = glitch_shape(fold(window, period, int(round(period))), period, sample_rate)
-    instants = locate(envelope, phase, period, max(1, int(round(LOCATE_RADIUS_S * sample_rate))))
+    instants, fields = locate(envelope, phase, period, max(1, int(round(LOCATE_RADIUS_S * sample_rate))))
+    if len(instants) < MIN_LOCATED_SHARE * fields:
+        return None
     return instants, before, after, period
 
 
@@ -333,15 +353,31 @@ def _quiet_frames(signal, instants, half, period):
     """Each head's aligned windows around its glitch in the quietest frames, or None when there are too few.
 
     A frame is two fields, one switch from each head; its level is read between its first glitch and the next frame.
+    Only frames at most `TEMPLATE_QUIET_SHARE` of the glitches' median peak count as quiet.
     """
     usable = instants[instants + int(2 * period) <= len(signal)]
     frames = usable[: 2 * (len(usable) // 2)].reshape(-1, 2)
-    if len(frames) < TEMPLATE_MIN_FRAMES:
+    levels = _frame_levels(signal, frames, half, period)
+    quiet = _quiet_indices(signal, usable, half, levels)
+    if len(frames) < TEMPLATE_MIN_FRAMES or quiet is None:
         return None
-    levels = np.array([np.sqrt(np.mean(signal[slice(first + half, first + int(2 * period) - half)] ** 2)) for first, _ in frames])
     take = int(np.clip(len(frames) // 4, TEMPLATE_MIN_FRAMES, TEMPLATE_MAX_FRAMES))
-    chosen = frames[np.argsort(levels)[:take]]
+    chosen = frames[quiet[np.argsort(levels[quiet])][:take]]
     return [np.stack([signal[slice(i - half, i + half)] for i in chosen[:, head]]) for head in (0, 1)]
+
+
+def _frame_levels(signal, frames, half, period):
+    """Each frame's RMS between its first glitch and the next frame."""
+    return np.array([np.sqrt(np.mean(signal[slice(first + half, first + int(2 * period) - half)] ** 2)) for first, _ in frames])
+
+
+def _quiet_indices(signal, instants, half, levels):
+    """The frames at most `TEMPLATE_QUIET_SHARE` of the glitches' median peak, or None when too few are."""
+    if not len(instants):
+        return None
+    peak = float(np.median([np.max(np.abs(signal[slice(i - half, i + half)])) for i in instants]))
+    quiet = np.flatnonzero(levels <= TEMPLATE_QUIET_SHARE * peak)
+    return quiet if len(quiet) >= TEMPLATE_MIN_FRAMES else None
 
 
 def subtract_template(signal, instants, sample_rate, period):
