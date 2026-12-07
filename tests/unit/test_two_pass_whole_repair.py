@@ -80,9 +80,14 @@ def test_on_the_repair_changes_only_the_event_spans_and_the_print_reads_it_with_
         inside[lo:hi] = True
     assert np.array_equal(before[~inside], repaired[~inside])
     assert all(np.max(np.abs(repaired[lo:hi])) < np.max(np.abs(before[lo:hi])) for lo, hi in CLICKS)
-    assert event_repair.print_source(source, tmp_path / "print", strategy) == source
+    _assert_print_reads_it_with_rbp(monkeypatch, source, tmp_path / "print", (strategy, repaired))
+
+
+def _assert_print_reads_it_with_rbp(monkeypatch, source, out_dir, render):
+    strategy, repaired = render
+    assert event_repair.print_source(source, out_dir, strategy) == source
     monkeypatch.setattr(cfg, "TWO_PASS_REPAIR_BEFORE_PRINT", True)
-    printed = event_repair.print_source(source, tmp_path / "print", strategy)
+    printed = event_repair.print_source(source, out_dir, strategy)
     assert np.array_equal(sf.read(str(printed), dtype="float32")[0], repaired)
 
 
