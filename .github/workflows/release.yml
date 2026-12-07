@@ -42,7 +42,12 @@ jobs:
         run: |
           if [ "${DRY_RUN}" = "true" ]; then
             # Dry run: package the dispatched commit under pyproject.toml's version.
-            TAG="v$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)"
+            VER="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)"
+            if ! [[ "${VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Error: dry run read no semver version from pyproject.toml ('${VER}')" >&2
+              exit 1
+            fi
+            TAG="v${VER}"
             echo "Dry run: building $(git rev-parse HEAD) as ${TAG}; nothing is published"
           elif [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG}"
@@ -191,7 +196,12 @@ jobs:
         run: |
           if [ "${DRY_RUN}" = "true" ]; then
             # Dry run: package the dispatched commit under pyproject.toml's version.
-            TAG="v$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)"
+            VER="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)"
+            if ! [[ "${VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Error: dry run read no semver version from pyproject.toml ('${VER}')" >&2
+              exit 1
+            fi
+            TAG="v${VER}"
             echo "Dry run: building $(git rev-parse HEAD) as ${TAG}; nothing is published"
           elif [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG}"
@@ -324,7 +334,12 @@ jobs:
         run: |
           if [ "${DRY_RUN}" = "true" ]; then
             # Dry run: package the dispatched commit under pyproject.toml's version.
-            TAG="v$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)"
+            VER="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)"
+            if ! [[ "${VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Error: dry run read no semver version from pyproject.toml ('${VER}')" >&2
+              exit 1
+            fi
+            TAG="v${VER}"
             echo "Dry run: building $(git rev-parse HEAD) as ${TAG}; nothing is published"
           elif [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG}"

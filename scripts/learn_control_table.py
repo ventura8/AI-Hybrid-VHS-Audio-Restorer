@@ -191,21 +191,39 @@ def _level_refusal(entries, knob, level, min_wins):
     return f"{len(clean)} pure group(s) at {level:+g}, under {min_wins} or no better"
 
 
-def _pure_levels(entries, knob):
-    """The non-zero offsets of `knob` that pure evidence holds, weakest first."""
-    return sorted({entry["offsets"].get(knob, 0.0) for entry in entries if entry["pure"]} - {0.0}, key=abs)
+def _pure_levels(entries, knob, sign):
+    """The offsets of `knob` with `sign` (+1 or -1) that pure evidence holds, weakest first."""
+    return sorted({level for entry in entries if entry["pure"] and (level := entry["offsets"].get(knob, 0.0)) * sign > 0}, key=abs)
 
 
-def knob_choice(entries, knob, min_wins):
-    """`{"offset", "evidence", "bound"}` for one cell's knob: the strongest accepted level, stepping out from 0 (0
-    without one), the pure evidence behind it, and what refused the next level."""
+def _weakest_block(entries, knob, sign):
+    """The weakest offset of `knob` with `sign` that any evidence (pure or not) was blocked at, or None."""
+    blocked = [level for entry in entries if entry["blocked"] and (level := entry["offsets"].get(knob, 0.0)) * sign > 0]
+    return min(blocked, key=abs) if blocked else None
+
+
+def _side_choice(entries, knob, sign, min_wins):
+    """`knob_choice` on one side of 0: stepping out from 0 over that sign's pure levels, refusing at the first refusal
+    and at every level at or past the weakest blocked level of that sign."""
     choice = {"offset": 0.0, "evidence": 0, "bound": "no evidence"}
-    for level in _pure_levels(entries, knob):
-        why = _level_refusal(entries, knob, level, min_wins)
+    block = _weakest_block(entries, knob, sign)
+    for level in _pure_levels(entries, knob, sign):
+        past_block = block is not None and abs(level) >= abs(block)
+        why = _blocked_at(entries, knob, block) if past_block else _level_refusal(entries, knob, level, min_wins)
         if why:
             return {**choice, "bound": why}
         choice = {"offset": float(level), "evidence": len(_pure_margins(entries, knob, level)), "bound": "strongest level stored"}
     return choice
+
+
+def knob_choice(entries, knob, min_wins):
+    """`{"offset", "evidence", "bound"}` for one cell's knob: the strongest accepted level, stepping out from 0 on each
+    sign separately (0 without one), the pure evidence behind it, and what refused the next level. Both signs accepted
+    is contradictory evidence: the knob holds at 0."""
+    up, down = (_side_choice(entries, knob, sign, min_wins) for sign in (1, -1))
+    if up["offset"] and down["offset"]:
+        return {"offset": 0.0, "evidence": 0, "bound": f"both signs accepted ({up['offset']:+g}, {down['offset']:+g})"}
+    return down if down["offset"] else up
 
 
 def choices(cells, min_wins):

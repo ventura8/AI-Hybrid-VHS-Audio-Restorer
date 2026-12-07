@@ -411,6 +411,8 @@ def _prepare(args, out_dir):
     state = loop.load_state(out_dir, start)
     state = state if "cell" in state else new_state(args, start)
     state.pop("failed", None)
+    # A state saved before `seeded` existed and already mid-search must not run the seed round (it could reset the incumbent).
+    state.setdefault("seeded", bool(state.get("rounds")))
     baseline = baseline_of(start)
     args.corpus_guard = loop.corpus.guard_from_args(args, out_dir, (loop.candidate_id(baseline), baseline))
     return state

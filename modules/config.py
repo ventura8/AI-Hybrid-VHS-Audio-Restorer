@@ -942,7 +942,9 @@ _BOOL_CONFIG_FIELDS = (
     ("two_pass_region_select", False),
     # The reference suppressor's print follows the tape inside a two-pass render (modules/reference_suppress.py):
     # its level scaled per frame by pass 1's hiss floor, raised per bin at change points by the SPP tracker
-    # (modules/spp_noise_tracker.py), never under the whole-file print. Off until the AI ear confirms it.
+    # (modules/spp_noise_tracker.py), never under the whole-file print. Off until the AI ear confirms it. Since v1.5.2 it
+    # changes one-scene tapes too (pass 1 writes their whole-tape timeline, modules/two_pass.py:619), so a screen of it
+    # on a one-scene tape made before v1.5.2 (the plain single pass) is not comparable with a later one.
     ("two_pass_tracked_print", False),
     # The tracked print bounded (variant V2 of the suppressor-dulling study): the print's raise capped at
     # `tracked_print_max_raise_db` and the SPP raise held to bins under `tracked_print_spp_max_hz`, where the

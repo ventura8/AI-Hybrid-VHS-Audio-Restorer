@@ -819,6 +819,9 @@ writes the whole-tape timeline into the job's work folder
 (`two_pass_maps.write_single_pass_timeline`), so the single pass's stages
 follow its speech, pauses and loud and soft passages frame by frame too. With
 both keys off, or the all-zero table, a one-scene tape keeps its bytes.
+Since v1.5.2 the tracked print therefore changes one-scene tapes too: a
+screen of it on a one-scene tape made before v1.5.2 rendered the plain single
+pass and is not comparable with a later one.
 
 - The tracked print keeps the whole-file quantile print's shape and scales its
   level per frame by pass 1's hiss floor (3 kHz up, a 1 s running median) over
