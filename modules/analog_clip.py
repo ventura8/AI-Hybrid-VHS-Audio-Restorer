@@ -15,9 +15,11 @@ head of a tape) piles at its own crest the same way.
 
 A coarse quantiser (8-bit, mu-law, a quiet 16-bit capture) puts single levels in the log bins with empty bins between
 them, which reads as a pile. The quantiser step (the median gap between the distinct levels over the floor) sets a
-second floor where a bin holds at least `STEP_BINS` steps; the bins under it are dropped, and a polarity left with too
-few bins reads 0, so such a source keeps no `analog` verdict rather than a false clip. A 16-bit source is read in full
-down to a peak of about 0.06 (-24 dBFS).
+second floor where a bin holds at least `STEP_BINS` steps; the bins under it are dropped. A polarity those drops leave
+with too few bins cannot be read: its ratio reads 0, and `analog_clipped` returns None unless another polarity fires,
+so the scanner falls back to `count` (`clipping_verdict: count`) instead of reading no clip. 8-bit programme
+hard-clipped at full scale is then found by `count`, and unclipped 8-bit, mu-law or quiet 16-bit stays clean, since
+`count` needs samples at 0.985. A 16-bit source keeps its bins far lower: one clipped at a peak of 0.05 still fires.
 
 Soft saturation (a tanh-like tape or preamp curve) is not a rail and mostly does not fire (tanh k=1.5 and k=3 never,
 k=8 on 1 of 5 seeds); adeclip, which repairs flat tops, has nothing to repair there either.
@@ -163,16 +165,29 @@ def _pile_ratio(counts):
     return float(np.max(pile[usable] / PILE_BINS / (below[usable] + 1.0)))
 
 
-def _side_ratio(blocks, sign, peak, count):
+def _side_read(blocks, sign, peak, count):
+    """The polarity's pile ratio, or None when the quantiser's floor left it too few bins to read."""
     if count < MIN_SAMPLES:
         return 0.0
     counts, sample, lowest = _log_histogram(blocks, sign, peak)
-    return _pile_ratio(_resolved(counts, sample, lowest))
+    resolved = _resolved(counts, sample, lowest)
+    if len(resolved) <= REF_FAR < len(counts):
+        return None
+    return _pile_ratio(resolved)
+
+
+def _side_ratio(blocks, sign, peak, count):
+    read = _side_read(blocks, sign, peak, count)
+    return 0.0 if read is None else read
+
+
+def _blocks_reads(blocks):
+    peaks, counts = _peaks(blocks)
+    return [_side_read(blocks, sign, peak, count) for sign, peak, count in zip((1.0, -1.0), peaks, counts)]
 
 
 def _blocks_ratio(blocks):
-    peaks, counts = _peaks(blocks)
-    return max(_side_ratio(blocks, sign, peak, count) for sign, peak, count in zip((1.0, -1.0), peaks, counts))
+    return max(0.0 if read is None else read for read in _blocks_reads(blocks))
 
 
 def polarity_ratio(folded):
@@ -182,11 +197,20 @@ def polarity_ratio(folded):
     return _side_ratio(lambda: [folded], 1.0, peaks[0], counts[0])
 
 
-def channel_ratio(values, rate=None):
-    """The higher pile ratio of the two polarities of one channel, read on its unsteady frames."""
+def _channel_blocks(values, rate):
     frame = frame_length(rate)
     keep = kept_frames(values, frame)
-    return _blocks_ratio(lambda: _kept_blocks(values, frame, keep))
+    return lambda: _kept_blocks(values, frame, keep)
+
+
+def channel_ratio(values, rate=None):
+    """The higher pile ratio of the two polarities of one channel, read on its unsteady frames (0 where unreadable)."""
+    return _blocks_ratio(_channel_blocks(values, rate))
+
+
+def channel_reads(values, rate=None):
+    """Both polarities' pile ratios of one channel, None for a polarity the quantiser left unreadable."""
+    return _blocks_reads(_channel_blocks(values, rate))
 
 
 def _channels(signal):
@@ -196,6 +220,15 @@ def _channels(signal):
     return values.T if values.shape[0] == 1 and values.shape[1] > 1 else values
 
 
+def _verdict(reads):
+    """True when a read polarity reaches `RATIO`, else None when one could not be read, else False."""
+    if max((read for read in reads if read is not None), default=0.0) >= RATIO:
+        return True
+    return None if None in reads else False
+
+
 def analog_clipped(signal, rate=None):
-    """True when any channel polarity of `signal` (at `rate`, 48 kHz if None) piles up at a rail by `RATIO` or more."""
-    return any(channel_ratio(column, rate) >= RATIO for column in _channels(signal).T)
+    """True when any channel polarity of `signal` (at `rate`, 48 kHz if None) piles up at a rail by `RATIO` or more;
+    otherwise None when a polarity was too coarsely quantised to read (the scanner then falls back to `count`), else
+    False."""
+    return _verdict([read for column in _channels(signal).T for read in channel_reads(column, rate)])
