@@ -2308,6 +2308,14 @@ renders"). The ear's confirmation campaign
 | `two_pass_candidates`, `_presets` | PENDING: none renders |
 | `two_pass_cluster_gate` | PENDING |
 | `two_pass_judge_own_span` | PENDING |
+| `suppress_cepstral_soft_prior` | not screened yet (v1.5.2): off |
+| `suppress_omlsa_soft_presence` | not screened yet (v1.5.2): off |
+| `two_pass_linear_hiss_cap` | not screened yet (v1.5.2): off |
+| `two_pass_segmenter` | not screened yet (v1.5.2): off |
+| `cathar_declip_first` | not screened yet (v1.5.2): off |
+| `cathar_declip_threshold_mode` | not screened yet (v1.5.2): off |
+| `cathar_declip_method` | not screened yet (v1.5.2): off |
+| `declip_verdict` | not screened yet (v1.5.2): off |
 | `two_pass_engine_candidate` | PENDING: false is the off experiment |
 | `two_pass_seam_fade` | PENDING: `adaptive` |
 | `ear_judge_prefer_music` | PENDING: screen 18 |
@@ -2466,10 +2474,10 @@ them:
   bounded table (`two_pass_control_table`, learned on the Tata tapes and
   the IA corpus, never on the holdout). v1.5.1 deferred it because the
   shipped table is all zero.
-- **B. Whole-tape defect repair.** `two_pass_whole_repair` (planned name)
-  repairs each defect pass 1 mapped at its own span inside the whole-tape
-  render, before the noise prints are learned, so a repair no longer needs
-  a group render to reach the output.
+- **B. Whole-tape defect repair.** `two_pass_whole_repair` (shipped, off by
+  default; see "Repair on the whole tape") repairs each defect pass 1 mapped
+  at its own span inside the whole-tape render, before the noise prints are
+  learned, so a repair no longer needs a group render to reach the output.
 
 Why: in v1.5.1's campaign the incumbent gate let 3 of 87 groups win
 (`D:/ai_restore_work/v151_v2_confirm/TWO_PASS_WINS.md`). Of the

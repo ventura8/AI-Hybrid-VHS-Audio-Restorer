@@ -1618,8 +1618,8 @@ two_pass_wow_correct: false
 # A second confirmation of the wow (modules/wow_hum.py): where the programme's
 # held partials cannot confirm the whine (speech seldom holds one), the
 # strongest 50/60 Hz mains harmonic recorded on the tape (2nd to 6th) is
-# tracked as a second speed reference and must follow the whine (z >= 6, slope
-# 0.5-2). Synthetic speech: 30 of 52 wowed scenes with hum on the tape, no
+# tracked as a second speed reference and must follow the whine (z >= 2, slope
+# 0.5-2). Synthetic speech: 28 of 52 wowed scenes with hum on the tape, no
 # false accept in 1,000 nulls. Off (the default): every output keeps its bytes.
 two_pass_wow_hum_confirm: false
 # The search's knobs per engine, in order (cheap first), each a key and its

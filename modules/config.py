@@ -954,8 +954,8 @@ _BOOL_CONFIG_FIELDS = (
     # its bytes) until the AI ear confirms it.
     ("two_pass_wow_correct", False),
     # A second confirmation of a scene's wow (modules/wow_hum.py): the strongest 50/60 Hz mains harmonic recorded on
-    # the tape tracked as a speed reference, accepted at z >= 6 and slope 0.5-2 against the whine. Synthetic speech:
-    # 30 of 52 wowed scenes with hum on the tape, 0 of 1,000 nulls. Off (every output keeps its bytes).
+    # the tape tracked as a speed reference, accepted at z >= 2 and slope 0.5-2 against the whine. Synthetic speech:
+    # 28 of 52 wowed scenes with hum on the tape, 0 of 1,000 nulls. Off (every output keeps its bytes).
     ("two_pass_wow_hum_confirm", False),
     # Switch a group's engine or model in pass 2 (modules/two_pass_switch.py): each other choice (the engine, APL's
     # neural model, cathar's music profile) rendered on the group plus at least 8 s either side with the whole tape's
