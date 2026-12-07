@@ -82,6 +82,8 @@ from scripts.confirm_presets_plumbing import (
 )
 from scripts.confirm_presets_resume import render_with_resume
 from scripts.confirm_presets_scenes import scenes_main
+from scripts.confirm_presets_skips import record_skips
+from scripts.confirm_presets_skips import report as report_skips
 from scripts.confirm_presets_tally import (
     STEP_COMPLETE,
     fixture_targets,
@@ -133,6 +135,7 @@ class Context:
         }
         self.checked = False
         self.render_failures = []
+        self.render_skips = {}
         self.search = search_settings.from_args(args)
         self.features = feature_settings.from_args(args)
         self.split = getattr(args, "split", None)
@@ -291,7 +294,13 @@ def render_folder(ctx, folder, repo, config, names, src=None):
         ctx.log(f"{folder.name}: exit {code}")
         return code
 
-    if render_with_resume(ctx, folder.name, render, todo, lambda: _stage_inputs(ctx, folder, names, src)) != 0:
+    _settle(ctx, folder, names, render_with_resume(ctx, folder.name, render, todo, lambda: _stage_inputs(ctx, folder, names, src)))
+
+
+def _settle(ctx, folder, names, code):
+    """Records `folder` as a render failure after a non-zero exit, unless the app skipped every input still missing."""
+    missing = [name for name in names if first_output(folder, name) is None]
+    if code != 0 and not record_skips(ctx, folder.name, missing, folder / "run.log"):
         ctx.render_failures.append(folder.name)
 
 
@@ -745,6 +754,7 @@ def main(argv=None):
 
 def stop_on_render_failures(ctx):
     """Exits 1 when any render batch of the run failed, so a caller never reads a partial run as a clean one."""
+    report_skips(ctx)
     if ctx.render_failures:
         ctx.log(f"render failed in {', '.join(ctx.render_failures)}: exit 1")
         raise SystemExit(1)

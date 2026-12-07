@@ -133,7 +133,9 @@ the Antigravity agent system.
     `scripts/confirm_presets_tally.py` and its process plumbing in
     `scripts/confirm_presets_plumbing.py` (a command that exits 0xC0000142
     is retried) and its resume of a render short of commit in
-    `scripts/confirm_presets_resume.py`; `--rv2-root` runs its rv2 step
+    `scripts/confirm_presets_resume.py`; an input the app skips ("nothing
+    to restore") is counted in `render_skips.json`, not failed
+    (`scripts/confirm_presets_skips.py`); `--rv2-root` runs its rv2 step
     on a joined set;
   - `scripts/make_realistic_joined_v2.py`
     (`python -m scripts.make_realistic_joined_v2 --drop-one-scene`):
