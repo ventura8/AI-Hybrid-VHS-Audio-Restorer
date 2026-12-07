@@ -1347,6 +1347,25 @@ Each block fits its own hum series and finds its own glitch train.
   glitch's head from its field's parity, counted across a skipped field.
   With pauses it reads -47.8 dB, as before; on tones with no pause it is
   skipped (it had left the buzz at -2.9 dB, -22 dB without it).
+  Round 3 (2026-12-07, `tests/unit/test_headswitch_buzz_round3.py`): a
+  train lands once on every field. The fields split by their index modulo
+  2 and modulo 3, and each class's fold must hold the peak (2.5); the folds
+  at half and at two thirds of the period must stand under the field
+  fold's prominence (a field-rate train reads about 0.7 there, a train at
+  twice or 1.5 times it 1.4-2.4). Click trains at 25, 75 and 100 Hz had
+  read as 50 Hz trains (237 and 227 glitches, 113 and 102 in empty
+  fields); now none. Each run of presence ends where the running sum of
+  its fields (+1 over the midpoint of the train's and the off-field
+  medians, -1 under) peaks, when that moves it 6 fields or more; a run
+  inside the span mostly under is dropped, and an end at the span's edge
+  stays (a -30 dBFS train under loud programme would lose 10-15 fields
+  there). 2 s of train then 8 s of noise had 23 noise fields interpolated,
+  now 0. A train the plain fold refuses is folded again on the envelope's
+  running maximum over 0.34 ms and located 0.34 ms farther out, its shape
+  read on the located glitches: wow of 0.1 % at 0.5 Hz (15 samples) had
+  failed the thirds test (thirds 1.7; 178ce201 found it, round 2 did
+  not), now recall 1.00, at 0.3 % 0.97. A span with a non-finite sample
+  is refused alone; one NaN had failed the whole stage.
   Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.
