@@ -10,6 +10,11 @@ on:
         description: 'Release tag (e.g. v1.1.0)'
         required: false
         default: ''
+      dry_run:
+        description: 'Build and package the dispatched ref (github.sha) without a tag; never publish'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,13 +38,18 @@ jobs:
         shell: bash
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: |
-          if [ -n "${INPUT_TAG}" ]; then
+          if [ "${DRY_RUN}" = "true" ]; then
+            # Dry run: package the dispatched commit under pyproject.toml's version.
+            TAG="v$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)"
+            echo "Dry run: building $(git rev-parse HEAD) as ${TAG}; nothing is published"
+          elif [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG}"
           else
             TAG="${GITHUB_REF#refs/tags/}"
           fi
-          if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [ "${DRY_RUN}" != "true" ] && ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Error: Invalid tag format '${TAG}'" >&2
             exit 1
           fi
@@ -51,6 +61,7 @@ jobs:
           echo "Building release for version ${VER} (tag: ${TAG})"
 
       - name: Verify and Check Out Release Tag
+        if: github.event.inputs.dry_run != 'true'
         shell: bash
         run: |
           git fetch --tags --force || true
@@ -176,21 +187,28 @@ jobs:
         shell: bash
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: |
-          if [ -n "${INPUT_TAG}" ]; then
+          if [ "${DRY_RUN}" = "true" ]; then
+            # Dry run: package the dispatched commit under pyproject.toml's version.
+            TAG="v$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)"
+            echo "Dry run: building $(git rev-parse HEAD) as ${TAG}; nothing is published"
+          elif [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG}"
           else
             TAG="${GITHUB_REF#refs/tags/}"
           fi
-          if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [ "${DRY_RUN}" != "true" ] && ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Error: Invalid tag format '${TAG}'" >&2
             exit 1
           fi
-          if ! git rev-parse -q --verify "refs/tags/${TAG}^{commit}" >/dev/null; then
-            echo "Error: tag '${TAG}' does not exist in this repository" >&2
-            exit 1
+          if [ "${DRY_RUN}" != "true" ]; then
+            if ! git rev-parse -q --verify "refs/tags/${TAG}^{commit}" >/dev/null; then
+              echo "Error: tag '${TAG}' does not exist in this repository" >&2
+              exit 1
+            fi
+            git checkout --detach "refs/tags/${TAG}"
           fi
-          git checkout --detach "refs/tags/${TAG}"
           echo "TAG=${TAG}" >> "$GITHUB_ENV"
 
       - name: Verify macOS release environment
@@ -288,6 +306,8 @@ jobs:
     needs:
       - validate
       - package
+    # A dry run (workflow_dispatch, dry_run: true) packages without publishing.
+    if: github.event.inputs.dry_run != 'true'
     runs-on: ubuntu-latest
     steps:
       # actions/checkout@v7.0.1
@@ -300,13 +320,18 @@ jobs:
         shell: bash
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: |
-          if [ -n "${INPUT_TAG}" ]; then
+          if [ "${DRY_RUN}" = "true" ]; then
+            # Dry run: package the dispatched commit under pyproject.toml's version.
+            TAG="v$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)"
+            echo "Dry run: building $(git rev-parse HEAD) as ${TAG}; nothing is published"
+          elif [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG}"
           else
             TAG="${GITHUB_REF#refs/tags/}"
           fi
-          if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [ "${DRY_RUN}" != "true" ] && ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Error: Invalid tag format '${TAG}'" >&2
             exit 1
           fi
