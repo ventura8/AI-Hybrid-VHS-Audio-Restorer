@@ -946,7 +946,12 @@ pass and is not comparable with a later one.
   rows at each join, and the curve stepped there (`noise_bias` 3 to 1 within
   one 1024-sample hop); there the per-frame curve is now ramped over 0.4 s on
   the render's frames, like the tracked print's scale, for the suppressor and
-  the pause fill alike. A contiguous render keeps its row-grid curve byte for
+  the pause fill alike. The ramp's Hann kernel takes an odd width, so it is
+  centred on the step (an even one landed it half a frame early), and the
+  ramped values hold only within 0.4 s of a join, handed back to the unramped
+  curve on a raised cosine: steps inside one piece are not smoothed twice, and
+  a plateau shorter than 0.4 s still reaches its value. A contiguous
+  render keeps its row-grid curve byte for
   byte (`tests/unit/test_control_curves_glide.py`). Its cells hold offsets
   from the engine's shipped values; the shipped table holds 0 everywhere, so
   the output keeps its samples until a learned table lands.

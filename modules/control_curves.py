@@ -21,8 +21,9 @@ Each cell holds offsets from the engine's shipped values, bounded by `BOUNDS` an
 `LIMITS`. The offsets are smoothed over `SMOOTH_S` on the row grid, so a setting glides between
 sections rather than steps. A render that joins tape pieces which are not next to each other jumps
 rows at each join, so there the per-frame offsets are ramped again on the render's own frames
-(`RAMP_S`, a raised-cosine ramp like the tracked print's): no frame steps further than the ramp
-allows. A render of one contiguous piece keeps the row-grid curve byte for byte.
+(`RAMP_S`, a raised-cosine ramp like the tracked print's) within RAMP_S of each join, handed back
+to the unramped curve on a raised cosine: no frame steps further than the ramp allows, and a
+plateau away from a join keeps its value. A render of one contiguous piece keeps the row-grid curve byte for byte.
 
 The table's initial values are today's shipped constants (every offset 0): a curve that is zero
 over the whole file is no curve, so the output keeps its bytes until a learned table lands
@@ -164,20 +165,41 @@ def _raw_offsets(timeline, knob, cells):
 
 def ramp(values, times):
     """`values` per frame (at `times`, seconds) with each step turned into a raised-cosine ramp RAMP_S long centred on
-    it: a normalised Hann kernel, the ends held."""
+    it: a normalised Hann kernel of an odd width (an even one would land the ramp half a frame early), the ends held."""
     step = float(times[1] - times[0]) if len(times) > 1 else RAMP_S
-    width = max(1, int(round(RAMP_S / step)))
+    width = _odd(max(1, int(round(RAMP_S / step))))
     kernel = np.hanning(width + 2)[1:-1]
     return scipy.ndimage.convolve1d(np.asarray(values, dtype=np.float64), kernel / kernel.sum(), mode="nearest")
 
 
-def _joined(timeline, times):
-    """Whether the render at `times` crosses a join between two tape pieces not next to each other (the rows jump)."""
+def _joins(timeline, times):
+    """The render's seconds at which it crosses a join between two tape pieces not next to each other (the rows jump)."""
     if times is None or len(times) < 2:
-        return False
+        return np.zeros(0)
     pairs = zip(timeline.pieces, timeline.pieces[1:])
     joins = np.asarray([offset for (_lo, hi, _at), (lo, _hi, offset) in pairs if lo != hi], dtype=np.float64) / float(timeline.rate)
-    return bool(np.any((joins > times[0]) & (joins <= times[-1])))
+    return joins[(joins > times[0]) & (joins <= times[-1])]
+
+
+def _joined(timeline, times):
+    """Whether the render at `times` crosses a join between two tape pieces not next to each other."""
+    return bool(_joins(timeline, times).size)
+
+
+def join_weight(times, joins):
+    """Per frame, how much of the ramped curve it takes: 1 within RAMP_S / 2 of a join (the ramp's own span), falling
+    on a raised cosine to 0 at RAMP_S, so the hand-over to the unramped curve adds no step of its own."""
+    times = np.asarray(times, dtype=np.float64)
+    distance = np.min(np.abs(times[:, None] - np.asarray(joins, dtype=np.float64)[None, :]), axis=1, initial=np.inf)
+    share = np.clip((distance - RAMP_S / 2) / (RAMP_S / 2), 0.0, 1.0)
+    return 0.5 + 0.5 * np.cos(np.pi * share)
+
+
+def glide(framed, times, joins):
+    """`framed` ramped (`ramp`) only within RAMP_S of `joins`; elsewhere its values as they are, so steps inside one
+    piece are not smoothed twice and short plateaus keep their value."""
+    weight = join_weight(times, joins)
+    return framed + weight * (ramp(framed, times) - framed)
 
 
 def curve(timeline, rows, knob, base, table=None, times=None):
@@ -188,8 +210,9 @@ def curve(timeline, rows, knob, base, table=None, times=None):
     if offsets is None:
         return None
     framed = offsets[np.asarray(rows)]
-    if _joined(timeline, times):
-        framed = ramp(framed, np.asarray(times, dtype=np.float64))
+    joins = _joins(timeline, times)
+    if joins.size:
+        framed = glide(framed, np.asarray(times, dtype=np.float64), joins)
     return np.clip(base + framed, *LIMITS[knob])
 
 

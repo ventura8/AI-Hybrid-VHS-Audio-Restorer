@@ -20,7 +20,7 @@ def _times():
 def _ramp_step():
     """The largest share of a step one frame may take under the ramp."""
     times = _times()
-    kernel = np.hanning(int(round(control_curves.RAMP_S / (times[1] - times[0]))) + 2)[1:-1]
+    kernel = np.hanning(control_curves._odd(int(round(control_curves.RAMP_S / (times[1] - times[0])))) + 2)[1:-1]
     return kernel.max() / kernel.sum()
 
 
@@ -74,3 +74,41 @@ def test_nan_median_odd_and_nan():
 def test_ramp_single_frame():
     assert control_curves.ramp(np.array([2.0]), np.array([0.0]))[0] == 2.0
     assert not control_curves._joined(_timeline([(0, HOP, 0)]), None)
+
+
+def test_ramp_symmetric_at_even_width():
+    step = control_curves.RAMP_S / 4
+    times = np.arange(200) * step
+    values = np.zeros(200)
+    values[100:] = 1.0
+    out = control_curves.ramp(values, times)
+    assert np.allclose(out[:100] + out[::-1][:100], 1.0)
+    assert out[99] < 0.5 < out[100]
+
+
+def _plateau_timeline():
+    """Two pieces joined at 5 s; the second holds a 0.3 s speech plateau 2 s after the join."""
+    rows = {"level_db": np.full(COUNT, -20.0), "floor_db": np.full((COUNT, 3), -70.0), "route": np.zeros(COUNT, dtype=int)}
+    rows["route"][:50] = 1
+    rows["route"][170:173] = 1
+    pieces = [(0, 50 * HOP, 0), (150 * HOP, 200 * HOP, 50 * HOP)]
+    return analysis_timeline.Timeline(RATE, HOP, rows, np.array([1e3, 4e3, 8e3]), np.array([]), pieces)
+
+
+def test_joined_plateau_keeps_value():
+    timeline = _plateau_timeline()
+    times = _times()
+    rows = timeline.rows_at(times)
+    table = control_table.parse_table("speech.faint noise_bias=2")
+    out = control_curves.suppressor_curves(timeline, rows, SETTINGS, table, times)["noise_bias"]
+    far = np.abs(times - 5.0) >= 0.5
+    assert np.array_equal(out[far], _old_curve(timeline, rows, table)[far])
+    # At the join and across the window's edges (the plateau's own row-grid steps lie further out).
+    near = np.abs(times[1:] - 5.0) <= 0.6
+    assert np.max(np.abs(np.diff(out))[near]) <= 2.0 * _ramp_step() + 1e-9
+
+
+def test_join_weight_edges():
+    weight = control_curves.join_weight(np.array([1.0, 1.1, 1.3, 1.4, 2.0]), np.array([1.0]))
+    assert np.allclose(weight, [1.0, 1.0, 0.5, 0.0, 0.0])
+    assert np.array_equal(control_curves.join_weight(np.array([0.0]), np.zeros(0)), [0.0])
