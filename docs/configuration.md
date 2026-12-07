@@ -3084,15 +3084,20 @@ channel's unclipped audio reaches. An unreadable input keeps
 Probes (`tests/unit/test_v152_declip_threshold.py`), the previous rule
 against this one:
 
-| Input | before `-t` | after `-t` | clean samples at or over `-t` |
-| ----- | ----------- | ---------- | ----------------------------- |
-| tone clipped at 0.3, 0.5, 0.7, 0.95 (float, 16-bit) | at the plateau | at the plateau | 0 before, 0 after |
-| L clipped at 0.3, R clean 0.9 | 0.2999997 both | 0.2999997 / 0.95 | 112,860 before, 0 after |
-| L clean 0.9, R clipped then turned down to 0.2 | 0.2 both | 0.95 / 0.2 | L rewritten before, 0 after |
-| top clipped at 0.3, bottom clean -0.6 | 0.2999997 | 0.95 | 48,120 before, 0 after |
-| top clipped at 0.48, bottom clean -0.96 | 0.4799995 | 0.960001 | 48,120 before, 0 after |
-| clean 10/40/60 Hz sine at 0.3 or 0.9, 1e-4 noise | 0.2997-0.8987 | 0.95 | 3,156-5,045 before, 0 after |
-| clean 10 Hz sine at 0.1, 16-bit, no noise | 0.0998228 | 0.95 | 5,700 before, 0 after |
+- Tone clipped at 0.3, 0.5, 0.7 or 0.95 (float and 16-bit): `-t` at the
+  plateau before and after; 0 clean samples at or over it either way.
+- L clipped at 0.3, R clean at 0.9: 0.2999997 on both before, 0.2999997 /
+  0.95 after; 112,860 clean samples at or over `-t` before, 0 after.
+- L clean at 0.9, R clipped then turned down to 0.2: 0.2 on both before,
+  0.95 / 0.2 after; L rewritten before, 0 after.
+- Top clipped at 0.3, bottom clean to -0.6: 0.2999997 before, 0.95 after;
+  48,120 clean samples before, 0 after.
+- Top clipped at 0.48, bottom clean to -0.96: 0.4799995 before, 0.960001
+  after; 48,120 clean samples before, 0 after.
+- Clean 10/40/60 Hz sine at 0.3 or 0.9 with 1e-4 noise: 0.2997-0.8987
+  before, 0.95 after; 3,156-5,045 clean samples before, 0 after.
+- Clean 10 Hz sine at 0.1, 16-bit, no noise: 0.0998228 before, 0.95 after;
+  5,700 clean samples before, 0 after.
 
 Rendered through cathar 0.8.0 at `detected`, the stereo case changed no
 sample of R (37,620 before) and repaired every clipped sample of L; the
@@ -3134,8 +3139,8 @@ the raw signal, so the declip reads the raw source and always takes the
 fix took the DC out with a zero-phase 2 Hz low-pass:
 `clip(0.9 sin + 0.1, -1, 0.99)` then had its plateau near 0.89, under the
 fixed 0.95, and was never repaired, a slow offset tilted the plateau, and
-the float64 split peaked at about 4.3 times the input (about 44 GB on 3 h of stereo at
-48 kHz). Measured on the raw source, the rail clip is repaired at 0.99,
+the float64 split peaked at about 4.3 times the input (about 44 GB on 3 h
+of stereo at 48 kHz). Measured on the raw source, the rail clip is repaired at 0.99,
 and a +0.1 DC tone peaking at 0.98 with no plateau gets a `-t` over its
 peak, where the declip changes nothing and the source keeps its bytes.
 The measurement and the chunked declip runner stream float32 blocks of at
