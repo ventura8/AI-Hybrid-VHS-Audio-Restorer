@@ -134,7 +134,8 @@ def test_the_stage_reads_the_evidence_on_the_other_spans_only(tmp_path):
     edge = defect_span_apply.Span(0, whole, (0,), meta={"mains_hz": 50.0})
     other = defect_span_apply.Span(whole, 2 * whole, (0,), meta={"mains_hz": 50.0})
     evidence = hum_subtract.file_evidence(path, [edge, other], None)
-    assert [owner for owner, _hz, _level in evidence] == [whole]
+    assert len(evidence.near(edge, 0)) == 1
+    assert not evidence.near(other, 0)
     signal = hum + _noise()
     assert hum_subtract._estimator(None, evidence)(signal, 0, whole, RATE, edge) is not None
     assert hum_subtract._estimator(None, evidence)(signal, 0, whole, RATE, other) is None

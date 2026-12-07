@@ -14,7 +14,7 @@ with a step.
 """
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -162,8 +162,8 @@ def ramp_slice(length, sample_rate, low, high, ramp_s=RAMP_S):
 
 
 def _channel_jobs(block, start, end, rate, span):
-    """`estimate`'s arguments for each channel the span names."""
-    return [(block[:, channel], start, end, rate, span) for channel in span.channels]
+    """`estimate`'s arguments for each channel the span names, the span narrowed to that channel."""
+    return [(block[:, channel], start, end, rate, replace(span, channels=(channel,))) for channel in span.channels]
 
 
 def _estimated(estimate, jobs, mapper):

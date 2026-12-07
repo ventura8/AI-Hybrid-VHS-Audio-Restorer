@@ -24,13 +24,16 @@ is ramped in and out at the span's edges (`defect_span_apply.edge_ramp`), and no
 Hum standing on a run of blocks at one end of a span only (`local_caps`) cannot be told from a held note on the
 mains lines by the span's signal alone, so each such run is judged on its own against the tape's hum elsewhere
 (`tape_evidence`, read on the other hum spans of the defect map whose quiet frames show the series): it is
-subtracted only where its fundamental lies within `EDGE_F0_TOLERANCE_HZ` of a hum fundamental measured there (the
-transport's speed moves both) and its level within `EDGE_LEVEL_TOLERANCE_DB` of that hum's. A tape with no hum
-elsewhere subtracts no edge run.
+subtracted only where its fundamental lies within `f0_tolerance` of a hum fundamental measured on the nearest hum
+spans either side on the same channel (the transport's speed moves both, and the mains drifts with the time between
+them) and its level within `EDGE_LEVEL_BELOW_DB` under to `EDGE_LEVEL_ABOVE_DB` over that hum's. Evidence must look
+like hum (`hum_like`): its fundamental holds its level through the span and its third harmonic stands. A tape with no
+hum elsewhere subtracts no edge run.
 Key `two_pass_hum_subtract`, off until the AI ear confirms it. The speed should be corrected first, so the harmonics
 stay narrow; this tracks what drift is left.
 """
 
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -92,10 +95,30 @@ LOCAL_QUIET_FRAMES = 3
 # note a few cents off is 0.1 Hz or more away) and its level within `EDGE_LEVEL_TOLERANCE_DB` of that hum's.
 # Removing a note is worse than leaving hum.
 EDGE_F0_TOLERANCE_HZ = 0.12
-EDGE_LEVEL_TOLERANCE_DB = 6.0
+# Review round 8: the mains drifts (0.15 Hz over an hour refused at 0.12 Hz), so the tolerance grows by
+# `EDGE_DRIFT_HZ_PER_S` with the time between the run's span and the evidence's, up to `EDGE_DRIFT_MAX_SHARE` of the
+# evidence's fundamental (0.15 Hz at 50 Hz) over `EDGE_F0_TOLERANCE_HZ`. A note that far off a drifted hum's
+# fundamental is taken: the trade for following the drift.
+EDGE_DRIFT_HZ_PER_S = 0.3 / 3600.0
+EDGE_DRIFT_MAX_SHARE = 0.003
+# A run's level may sit this far under or over the nearest hum's (the recording level changes between scenes; round 7
+# refused 6 dB either way). Over stays at 6 dB: a held note on the hum's fundamental 9.5 dB over it carries the same
+# falling series as hum and holds as steadily, so its level is all that refuses it. A quiet note on the hum's
+# fundamental within 20 dB under is taken: its fundamental is the guard there.
+EDGE_LEVEL_BELOW_DB = 20.0
+EDGE_LEVEL_ABOVE_DB = 6.0
+# Evidence looks like hum, not a held note: its fundamental's level in each `PERSIST_FRAME_S` frame stays within
+# `PERSIST_DROP_DB` of its median in all but `PERSIST_PERCENTILE` percent of them (a note has an onset and a decay,
+# and its level follows the programme), and its third harmonic stands (`HUM_ODD_HARMONIC`: a transformer's hum is
+# rich in odd harmonics, a note's partials fall off and a sine-like bass note shows none).
+PERSIST_FRAME_S = 1.0
+PERSIST_DROP_DB = 6.0
+PERSIST_PERCENTILE = 10
+HUM_ODD_HARMONIC = 3
 # A fundamental is measured on at most `EVIDENCE_MAX_S` of audio, as the peak over `TRACK_MAX_HZ` either side of its
 # nominal value of the summed power of the low harmonics, on a transform zero-padded to `F0_RESOLUTION_HZ` bins.
-# The tape's evidence is read on the `EVIDENCE_MAX_SPANS` longest hum spans.
+# The tape's evidence for a span is read on the hum spans nearest it in time, at most `EVIDENCE_MAX_SPANS` of them
+# (half either side), each read once and the nearest one on each side showing hum on the channel kept.
 EVIDENCE_MAX_S = 20.0
 F0_RESOLUTION_HZ = 0.01
 EVIDENCE_MAX_SPANS = 12
@@ -251,8 +274,8 @@ def estimate_hum(signal, sample_rate, nominal=None, evidence=()):
     """The hum in a mono signal, tracked and fitted; None when no mains family stands out, when no harmonic shows in
     the quiet frames (`quiet_caps`), or when the signal is shorter than one fit frame (`FRAME_S`): a span that short
     holds too few mains periods to fit, and one sample made the spectrum's peak search index past its single bin.
-    `evidence` is the tape's hum elsewhere, `(fundamental, level)` pairs (`tape_evidence`), which an edge run must
-    agree with (`local_caps`)."""
+    `evidence` is the tape's hum elsewhere, `(fundamental, level[, seconds away])` entries (`tape_evidence`) or a
+    callable returning them, which an edge run must agree with (`local_caps`)."""
     signal = np.asarray(signal, dtype=np.float64)
     if len(signal) < round(FRAME_S * sample_rate):
         return None
@@ -423,21 +446,31 @@ def judged_runs(signal, sample_rate, series, blocks):
 
 def agrees(piece, sample_rate, series, level):
     """Whether an edge run (its audio `piece`, its fundamental's cap `level`) can be the tape's hum: its fundamental
-    within `EDGE_F0_TOLERANCE_HZ` and its level within `EDGE_LEVEL_TOLERANCE_DB` of one hum measured elsewhere on the
-    tape (`evidence`, `(fundamental, level)` pairs). Hum and a held note on the mains lines are both a steady series
-    that reaches an end of the span; only the tape's own hum tells them apart. No evidence, no hum."""
+    within `f0_tolerance` and its level within `EDGE_LEVEL_BELOW_DB` under to `EDGE_LEVEL_ABOVE_DB` over one hum
+    measured elsewhere on the tape (`evidence`, `(fundamental, level[, seconds away])` entries, or a callable returning
+    them). Hum and a held note on the mains lines are both a steady series that reaches an end of the span; only the
+    tape's own hum tells them apart. No evidence, no hum."""
     f0, harmonics, evidence = series
+    evidence = evidence() if callable(evidence) else evidence
     if not len(evidence):
         return False
     hz = peak_f0(piece, sample_rate, f0, harmonics)
     return any(_matches(hz, level, reference) for reference in evidence)
 
 
+def f0_tolerance(ref_hz, seconds):
+    """How far a run's fundamental may lie from a hum's measured `seconds` away: `EDGE_F0_TOLERANCE_HZ` plus the
+    drift, `EDGE_DRIFT_HZ_PER_S` a second up to `EDGE_DRIFT_MAX_SHARE` of the fundamental."""
+    return EDGE_F0_TOLERANCE_HZ + min(EDGE_DRIFT_MAX_SHARE * ref_hz, EDGE_DRIFT_HZ_PER_S * abs(seconds))
+
+
 def _matches(hz, level, reference):
-    """Whether a run's fundamental and level lie within the tolerances of one `(fundamental, level)` reference."""
-    ref_hz, ref_level = reference
-    close = abs(hz - ref_hz) <= EDGE_F0_TOLERANCE_HZ
-    return bool(close and abs(20.0 * np.log10(max(level, 1e-30) / max(ref_level, 1e-30))) <= EDGE_LEVEL_TOLERANCE_DB)
+    """Whether a run's fundamental and level lie within the tolerances of one `(fundamental, level[, seconds away])`
+    reference."""
+    ref_hz, ref_level, seconds = (tuple(reference) + (0.0,))[:3]
+    rise = 20.0 * np.log10(max(level, 1e-30) / max(ref_level, 1e-30))
+    close = abs(hz - ref_hz) <= f0_tolerance(ref_hz, seconds)
+    return bool(close and -EDGE_LEVEL_BELOW_DB <= rise <= EDGE_LEVEL_ABOVE_DB)
 
 
 def peak_f0(signal, sample_rate, f0, harmonics):
@@ -456,8 +489,9 @@ def peak_f0(signal, sample_rate, f0, harmonics):
 
 def tape_evidence(signal, sample_rate, nominal=None):
     """`(fundamental, level)` of the hum in a mono signal where it is unambiguous: the series shows in its quiet
-    frames (`QUIET_PERCENTILE`) and its fundamental stands there (`window_caps`); None otherwise. The level is the
-    fundamental's quiet cap, on the scale an edge run's block caps read."""
+    frames (`QUIET_PERCENTILE`), its fundamental stands there (`window_caps`) and it looks like hum, not a held note
+    (`hum_like`); None otherwise. The level is the fundamental's quiet cap, on the scale an edge run's block caps
+    read."""
     signal = np.asarray(signal, dtype=np.float64)
     frame = int(round(FRAME_S * sample_rate))
     if len(signal) < frame:
@@ -468,7 +502,35 @@ def tape_evidence(signal, sample_rate, nominal=None):
     harmonics = np.array([harmonic for harmonic, _peak in lines], dtype=np.float64)
     hz = peak_f0(signal, sample_rate, refine(lines, f0), harmonics)
     caps = window_caps(signal, sample_rate, hz, harmonics, frame_starts(len(signal), frame, frame // 2), frame)
-    return (hz, float(caps[0])) if caps[0] > 0 else None
+    return (hz, float(caps[0])) if hum_like(signal, sample_rate, hz, harmonics, caps) else None
+
+
+def hum_like(signal, sample_rate, hz, harmonics, caps):
+    """Whether a standing series is hum rather than a held note: its fundamental and its `HUM_ODD_HARMONIC` stand in
+    the quiet frames (`caps`) and its fundamental persists (`persists`). Refused when in doubt."""
+    odd = caps[harmonics == HUM_ODD_HARMONIC]
+    return bool(caps[0] > 0 and np.any(odd > 0) and persists(signal, sample_rate, hz))
+
+
+def persists(signal, sample_rate, hz):
+    """Whether the fundamental's level in `PERSIST_FRAME_S` frames (over the first `EVIDENCE_MAX_S`) stays within
+    `PERSIST_DROP_DB` of its median in all but `PERSIST_PERCENTILE` percent of them: hum holds through the programme
+    and its pauses, a note rises and decays."""
+    frame = int(round(PERSIST_FRAME_S * sample_rate))
+    piece = np.asarray(signal[: int(EVIDENCE_MAX_S * sample_rate)], dtype=np.float64)
+    starts = np.arange(0, len(piece) - frame + 1, frame)
+    if len(starts) < 2:
+        return False
+    levels = line_levels_each(piece, sample_rate, hz, starts, frame)
+    return bool(np.percentile(levels, PERSIST_PERCENTILE) >= 10.0 ** (-PERSIST_DROP_DB / 20.0) * np.median(levels))
+
+
+def line_levels_each(signal, sample_rate, hz, starts, frame):
+    """The Hann-windowed amplitude at `hz` in each frame ([len(starts)])."""
+    window = scipy.signal.get_window("hann", frame, fftbins=False)
+    carrier = np.exp(-2j * np.pi * hz * np.arange(frame) / sample_rate) * window
+    pieces = np.stack([signal[slice(start, start + frame)] for start in starts])
+    return 2.0 * np.abs(pieces @ carrier) / np.sum(window)
 
 
 def series_caps(signal, sample_rate, f0, harmonics, chosen, owner, frame):
@@ -550,34 +612,75 @@ def _nominal(span, strategy):
     return _scanner_notch_hz(strategy) or None
 
 
-def _estimator(strategy, evidence=()):
-    """`defect_span_apply.patch`'s estimate for one hum span's channel; `evidence` holds `(span start, fundamental,
-    level)` per hum span read (`file_evidence`), a span's own left out."""
+def _estimator(strategy, evidence=None):
+    """`defect_span_apply.patch`'s estimate for one hum span's channel (the span it is given names that channel
+    alone); `evidence` is the tape's (`TapeEvidence`), read near the span on its channel when an edge run asks."""
 
     def estimate(signal, start, end, sample_rate, span):
-        elsewhere = [(hz, level) for owner, hz, level in evidence if owner != span.start]
-        return estimate_hum(signal[start:end], sample_rate, _nominal(span, strategy), elsewhere)
+        near = [] if evidence is None else (lambda: evidence.near(span, span.channels[0]))
+        return estimate_hum(signal[start:end], sample_rate, _nominal(span, strategy), near)
 
     return estimate
 
 
+class TapeEvidence:
+    """The tape's hum on its hum spans, read on demand (`near`) and each span once (`readings`): `(fundamental,
+    level)` per channel where it is unambiguous (`tape_evidence`), on at most `EVIDENCE_MAX_S` from the span's
+    middle. A lock keeps a pool's estimates from reading one span twice."""
+
+    def __init__(self, source_wav, found, strategy):
+        self.source_wav, self.found, self.strategy = source_wav, list(found), strategy
+        self.cache = {}
+        self.lock = threading.Lock()
+
+    def near(self, span, channel):
+        """`(fundamental, level, seconds away)` of the nearest hum on `channel` either side of `span`, read on at most
+        `EVIDENCE_MAX_SPANS // 2` spans a side; spans overlapping `span` in time, on any channel, are left out."""
+        rate = sf.info(str(self.source_wav)).samplerate
+        return [entry for side in _sides(self.found, span) if (entry := self._nearest(side, span, channel, rate))]
+
+    def _nearest(self, side, span, channel, rate):
+        """The first entry on `channel` among one side's spans, nearest first; None when none shows hum."""
+        for other in side[: EVIDENCE_MAX_SPANS // 2]:
+            reading = self.readings(other).get(channel)
+            if reading is not None:
+                return (*reading, abs(_middle(other) - _middle(span)) / rate)
+        return None
+
+    def readings(self, span):
+        """`{channel: (fundamental, level)}` of one span's hum, read once."""
+        key = (span.start, span.end, span.channels)
+        with self.lock:
+            if key not in self.cache:
+                with sf.SoundFile(str(self.source_wav)) as source:
+                    self.cache[key] = _span_evidence(source, span, self.strategy)
+            return self.cache[key]
+
+
+def _middle(span):
+    """The span's middle sample."""
+    return 0.5 * (span.start + span.end)
+
+
+def _sides(found, span):
+    """(before, after): the spans of `found` wholly before and wholly after `span`, nearest first."""
+    before = sorted((other for other in found if other.end <= span.start), key=lambda other: -other.end)
+    after = sorted((other for other in found if other.start >= span.end), key=lambda other: other.start)
+    return before, after
+
+
 def file_evidence(source_wav, found, strategy):
-    """`(span start, fundamental, level)` of the hum on each channel of the `EVIDENCE_MAX_SPANS` longest hum spans
-    where it is unambiguous (`tape_evidence`), each read on at most `EVIDENCE_MAX_S` from the span's middle."""
-    evidence = []
-    with sf.SoundFile(str(source_wav)) as source:
-        for span in sorted(found, key=lambda item: item.start - item.end)[:EVIDENCE_MAX_SPANS]:
-            evidence += _span_evidence(source, span, strategy)
-    return evidence
+    """The tape's hum evidence over the hum spans `found` (`TapeEvidence`), read on demand."""
+    return TapeEvidence(source_wav, found, strategy)
 
 
 def _span_evidence(source, span, strategy):
-    """`file_evidence`'s entries for one span."""
+    """`{channel: (fundamental, level)}` of one span's hum where `tape_evidence` reads it."""
     length = min(span.end - span.start, int(EVIDENCE_MAX_S * source.samplerate))
     source.seek(span.start + (span.end - span.start - length) // 2)
     audio = source.read(length, dtype="float64", always_2d=True)
-    readings = [tape_evidence(audio[:, channel], source.samplerate, _nominal(span, strategy)) for channel in span.channels]
-    return [(span.start, *reading) for reading in readings if reading is not None]
+    readings = {channel: tape_evidence(audio[:, channel], source.samplerate, _nominal(span, strategy)) for channel in span.channels}
+    return {channel: reading for channel, reading in readings.items() if reading is not None}
 
 
 def merged(found):

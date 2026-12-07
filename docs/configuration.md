@@ -1709,7 +1709,16 @@ Each block fits its own hum series and finds its own glitch train.
   (`tape_evidence`, read on the other hum spans of the defect map where
   their quiet frames show the series): it stands only within 0.12 Hz of a
   hum fundamental measured there and within 6 dB of its level
-  (`judged_runs`). With no hum elsewhere no edge run is subtracted. On
+  (`judged_runs`). With no hum elsewhere no edge run is subtracted.
+  Round 8 reads that evidence on the nearest hum span either side, on the
+  run's channel (at most 12 spans read), and leaves out a span overlapping
+  in time on any channel. The 0.12 Hz grows by 0.3 Hz an hour between the
+  spans, up to 0.3 % of the fundamental, and the level may sit 20 dB under
+  to 6 dB over (a held note 9.5 dB over the hum, on its fundamental, is
+  refused by its level alone). Evidence must hold its fundamental within
+  6 dB of its median in 90 % of 1 s frames and stand a third harmonic: a
+  held bass note is not hum. The trade: far from its evidence, a note within 0.27
+  Hz of a drifted hum, or a quiet one on its fundamental, is taken. On
   16 kHz fixtures hum at -40 to -26 dBFS and at 50.25 Hz comes down 26-29
   dB, and a quiet note on 50 Hz is kept when the tape's hum is at 50.25
   or 60 Hz or absent. `block_spectrum` reads 32 transforms at a time in
