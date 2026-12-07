@@ -9,13 +9,16 @@ the midrange with it, so this never notches (hifi-decode interpolates over the s
    as an outlier (read forward and backward, the smaller kept, so neither filter's smear counts). The fundamental is
    the field rate, one switch per field (VERIFIED.md 8): the outlier envelope's spectrum is searched for the
    strongest comb of its harmonics within hifi-decode's +-10 % of each standard's rate, and a fold of the envelope
-   on the comb's period must peak well over its median, or there is no train.
-2. Locate. From the fold's phase each glitch is predicted one field after the last and found to the sample as the
-   envelope's peak within hifi-decode's 200 us of the prediction; a field where none stands out is left alone,
-   and a train needs a located glitch in most of its fields.
+   on the comb's period must peak well over its median, and at that phase in each third of the fold too, or there
+   is no train (one click peaks one third's fold, not all three).
+2. Locate. From the fold's phase each glitch is predicted one field on, pulled onto the peaks it finds, and found
+   to the sample as the envelope's peak within hifi-decode's 200 us of the prediction. Where the train is present
+   (its neighbouring fields' peaks over the envelope half a field away) a field is interpolated at its peak, unless
+   a strong train's glitch is missing there.
 3. Template (`two_pass_buzz_template`, off). Over one frame (two fields, one per head, so a difference between the
    heads is taken too), the median of the 50-200 quietest frames is each head's own transient and its ringing; it
-   is subtracted at every glitch of that head. Only frames well under the glitches' level count as quiet; with
+   is subtracted at every glitch of that head (the field's parity, counted across a skipped field). Only frames
+   well under the glitch's own level (the median of its aligned windows) count as quiet; with
    fewer than 50 of them (programme with no pauses) there is no template.
 4. Repair. Each glitch's core, padded by hifi-decode's 35 us, is refilled by Janssen's iterated least-squares
    autoregressive interpolation (order min(3H + 2, w / 3) for a gap of H samples in a window of w, 50 iterations:
@@ -54,14 +57,18 @@ SEARCH_S = 20.0
 FOLD_S = 2.0
 FOLD_SEARCH_STEPS = 10
 # A train is there when its fold peaks this far over the fold's median, in robust deviations of the fold.
-MIN_COMB_PROMINENCE = 8.0
+MIN_COMB_PROMINENCE = 6.0
 # Fewer fields than this cannot show a train.
 MIN_FIELDS = 8
-# The fold's robust deviation is read no lower than this (in the envelope's block deviations): on clean programme a
-# fold's spread falls near zero, and one click would then stand `MIN_COMB_PROMINENCE` over it.
-MIN_FOLD_SPREAD = 0.05
-# A train holds a located glitch in at least this share of its fields; a click or a scatter of them does not.
-MIN_LOCATED_SHARE = 0.6
+# A fold bin's robust deviation is read no lower than this over the root of the fields it averages (the envelope's
+# own scatter, in block deviations, shrinking as a bin averages more fields): on clean programme a fold's spread
+# falls near zero, and one click would then stand `MIN_COMB_PROMINENCE` over it.
+FOLD_NOISE = 0.5
+# A train repeats in every part of its fold: the fold window is cut into this many parts, and the full fold's peak
+# must stand this far over each part's own median (its robust deviations, the same floor). One click, or a scatter
+# of them, lands in one part at that phase, not in all.
+SUBFOLDS = 3
+MIN_SUBFOLD_PROMINENCE = 2.5
 # The glitch's core: the fold's bins this many robust deviations over its median and at least this share of the
 # peak's height, padded by hifi-decode's 35 us either side, no longer than the maximum.
 GLITCH_EDGE_DEVIATIONS = 4.0
@@ -72,6 +79,17 @@ GLITCH_MAX_S = 0.002
 # envelope (in block deviations) it must reach there.
 LOCATE_RADIUS_S = 200e-6
 LOCATE_MIN = 4.0
+# Presence is judged over this many fields either side: the train is there when their glitches' median envelope
+# stands this far over the median half a field away, and a field there keeps its glitch at `LOCATE_MIN` or at this
+# share of its neighbours' level, whichever is lower.
+LOCAL_FIELDS = 50
+LOCAL_RATIO = 1.08
+LOCAL_SHARE = 0.5
+# A prediction is re-anchored on a glitch this far over the envelope's scatter, and pulled by this share of the
+# distance to any other peak: a weak train's fields are not told from the programme one at a time, and anchoring
+# on a programme peak would walk the prediction off, while the pull's errors average out over the fields.
+ANCHOR_MIN = 8.0
+TRACK_GAIN = 0.1
 # Janssen: iterations (VERIFIED.md 2: the frame-wise baseline's 50) and the context either side of a gap as a
 # multiple of the order, so the window w keeps the order rule's w / 3 at or over 3H + 2.
 JANSSEN_ITERATIONS = 50
@@ -110,16 +128,35 @@ def fold(envelope, period, bins):
     return np.bincount(phase, weights=envelope, minlength=bins) / np.maximum(counts, 1)
 
 
-def _spread(profile):
-    """(median, robust deviation) of a fold."""
+def _spread(profile, fields):
+    """(median, robust deviation) of a fold of `fields` fields, the deviation no lower than the envelope's scatter."""
     median = float(np.median(profile))
-    return median, max(1.4826 * float(np.median(np.abs(profile - median))), MIN_FOLD_SPREAD)
+    floor = FOLD_NOISE / np.sqrt(max(fields, 1.0))
+    return median, max(1.4826 * float(np.median(np.abs(profile - median))), floor)
 
 
-def prominence(profile):
+def prominence(profile, fields):
     """How far a fold's peak stands over its median, in robust deviations."""
-    median, spread = _spread(profile)
+    median, spread = _spread(profile, fields)
     return (float(np.max(profile)) - median) / spread
+
+
+def subfold_support(window, period):
+    """The least prominence, over the window's `SUBFOLDS` parts, of each part's fold at the full fold's peak phase.
+
+    Every part is folded on the same phase grid as the whole, and its peak is read within one bin of the whole's.
+    """
+    bins = int(round(period))
+    phase = np.floor(np.mod(np.arange(len(window)), period) * (bins / period)).astype(np.int64) % bins
+    peak = int(np.argmax(fold(window, period, bins)))
+    near = np.arange(peak - 1, peak + 2) % bins
+    scores = []
+    for part, part_phase in zip(np.array_split(window, SUBFOLDS), np.array_split(phase, SUBFOLDS)):
+        counts = np.maximum(np.bincount(part_phase, minlength=bins), 1)
+        profile = np.bincount(part_phase, weights=part, minlength=bins) / counts
+        median, spread = _spread(profile, len(part) / period)
+        scores.append((float(np.max(profile[near])) - median) / spread)
+    return min(scores)
 
 
 def comb_rate(envelope, sample_rate, rates=FIELD_RATES_HZ):
@@ -146,20 +183,20 @@ def best_period(envelope, sample_rate, rate, step_hz):
     best = (sample_rate / rate, 0.0)
     for candidate in rate + 0.2 * step_hz * np.arange(-FOLD_SEARCH_STEPS, FOLD_SEARCH_STEPS + 1):
         period = sample_rate / candidate
-        score = prominence(fold(envelope, period, int(round(period))))
+        score = prominence(fold(envelope, period, int(round(period))), len(envelope) / period)
         if score > best[1]:
             best = (float(period), score)
     return best
 
 
-def _edge_level(profile):
+def _edge_level(profile, fields):
     """The fold's level the glitch's core stands over.
 
     `GLITCH_EDGE_DEVIATIONS` robust deviations over its median, and no less than `GLITCH_EDGE_SHARE` of the peak's
     height over it: a fold of many fields is smooth, and its deviation alone would take in the glitch's faint skirts,
     whose interpolation costs more programme than they hold.
     """
-    median, spread = _spread(profile)
+    median, spread = _spread(profile, fields)
     return median + max(GLITCH_EDGE_DEVIATIONS * spread, GLITCH_EDGE_SHARE * (float(np.max(profile)) - median))
 
 
@@ -172,10 +209,10 @@ def _extent(profile, peak, level, step, limit):
     return count
 
 
-def glitch_shape(profile, period, sample_rate):
+def glitch_shape(profile, period, sample_rate, fields):
     """(phase of the glitch's peak in samples, samples before it, samples after it) from the train's fold."""
     peak = int(np.argmax(profile))
-    level = _edge_level(profile)
+    level = _edge_level(profile, fields)
     limit = max(1, int(GLITCH_MAX_S * sample_rate) // 2)
     scale = period / len(profile)
     pad = int(np.ceil(GLITCH_PAD_S * sample_rate))
@@ -184,26 +221,51 @@ def glitch_shape(profile, period, sample_rate):
     return peak * scale, before, after
 
 
-def locate(envelope, phase, period, radius):
-    """(located glitches, fields searched): the envelope's peak within `radius` of one field after the last.
+def _peak_near(envelope, centre, radius):
+    """The envelope's peak within `radius` of `centre`."""
+    centre = min(int(round(centre)), len(envelope) - 1)
+    low, high = max(0, centre - radius), min(len(envelope), centre + radius + 1)
+    return low + int(np.argmax(envelope[low:high]))
 
-    A field where nothing reaches `LOCATE_MIN` keeps no glitch (nothing is interpolated there), and the next one is
-    predicted from its prediction.
+
+def track(envelope, phase, period, radius):
+    """(peak, its envelope, the envelope's peak half a field away) for every field of the train.
+
+    Each field is predicted one period after the last prediction, moved onto the last peak: all the way where that
+    peak reached `ANCHOR_MIN`, else by `TRACK_GAIN` of the distance. A missed or weak field so never walks the
+    prediction off, and the slow pull follows a period read a little off over the fold, or wow, without compounding.
     """
-    instants = []
-    fields = 0
-    predicted = phase
+    rows = []
+    predicted = float(phase)
     while predicted < len(envelope):
-        fields += 1
-        centre = min(int(round(predicted)), len(envelope) - 1)
-        low, high = max(0, centre - radius), min(len(envelope), centre + radius + 1)
-        found = low + int(np.argmax(envelope[low:high]))
-        instant = centre
-        if envelope[found] >= LOCATE_MIN:
-            instant = found
-            instants.append(found)
-        predicted = instant + period
-    return np.asarray(instants, dtype=np.int64), fields
+        found = _peak_near(envelope, predicted, radius)
+        off = _peak_near(envelope, (predicted + period / 2) % len(envelope), radius)
+        rows.append((found, envelope[found], envelope[off]))
+        gain = 1.0 if envelope[found] >= ANCHOR_MIN else TRACK_GAIN
+        predicted += gain * (found - predicted) + period
+    return np.asarray(rows, dtype=np.float64).reshape(-1, 3)
+
+
+def _local_median(values):
+    """Each field's median over its `LOCAL_FIELDS` neighbours either side (fewer at the span's edges)."""
+    padded = np.pad(values, LOCAL_FIELDS, constant_values=np.nan)
+    return np.nanmedian(np.lib.stride_tricks.sliding_window_view(padded, 2 * LOCAL_FIELDS + 1), axis=1)
+
+
+def locate(envelope, phase, period, radius):
+    """The glitches to interpolate: the envelope's peak near each field where the train is present.
+
+    The train is present around a field when its neighbours' peaks stand `LOCAL_RATIO` over the envelope half a field
+    away (medians). There a field keeps its peak when it reaches `LOCATE_MIN`, or `LOCAL_SHARE` of its neighbours'
+    peaks where those stay under it: a weak train's glitch is not told from the programme one field at a time, while
+    a strong train's missing glitch stands far under its neighbours and keeps no glitch.
+    """
+    rows = track(envelope, phase, period, radius)
+    if not len(rows):
+        return np.zeros(0, dtype=np.int64)
+    level, off = _local_median(rows[:, 1]), _local_median(rows[:, 2])
+    keep = (level >= LOCAL_RATIO * off) & (rows[:, 1] >= np.minimum(LOCATE_MIN, LOCAL_SHARE * level))
+    return rows[keep, 0].astype(np.int64)
 
 
 def _one_way(signal):
@@ -234,11 +296,12 @@ def detect(signal, sample_rate, rates=FIELD_RATES_HZ):
     rate, step_hz = comb_rate(head, sample_rate, rates)
     window = head[: int(FOLD_S * sample_rate)]
     period, score = best_period(window, sample_rate, rate, step_hz)
-    if score < MIN_COMB_PROMINENCE:
+    if score < MIN_COMB_PROMINENCE or subfold_support(window, period) < MIN_SUBFOLD_PROMINENCE:
         return None
-    phase, before, after = glitch_shape(fold(window, period, int(round(period))), period, sample_rate)
-    instants, fields = locate(envelope, phase, period, max(1, int(round(LOCATE_RADIUS_S * sample_rate))))
-    if len(instants) < MIN_LOCATED_SHARE * fields:
+    profile = fold(window, period, int(round(period)))
+    phase, before, after = glitch_shape(profile, period, sample_rate, len(window) / period)
+    instants = locate(envelope, phase, period, max(1, int(round(LOCATE_RADIUS_S * sample_rate))))
+    if not len(instants):
         return None
     return instants, before, after, period
 
@@ -349,17 +412,34 @@ def _lsar_layout(gap, order):
     return (rows >= 0) & (rows <= order), np.clip(rows, 0, order), 1e-9 * np.eye(gap)
 
 
+def field_indices(instants, period):
+    """Each glitch's field, counted from the first: the whole fields between neighbours, so a skipped field counts."""
+    if not len(instants):
+        return np.zeros(0, dtype=np.int64)
+    steps = np.maximum(np.rint(np.diff(instants) / period), 1).astype(np.int64)
+    return np.concatenate([[0], np.cumsum(steps)])
+
+
+def _frames(instants, fields):
+    """(first, second) glitch of every frame whose two fields were both located: an even field and the one after."""
+    pairs = np.flatnonzero((fields[:-1] % 2 == 0) & (np.diff(fields) == 1))
+    return np.stack([instants[pairs], instants[pairs + 1]], axis=1) if len(pairs) else np.zeros((0, 2), dtype=np.int64)
+
+
 def _quiet_frames(signal, instants, half, period):
     """Each head's aligned windows around its glitch in the quietest frames, or None when there are too few.
 
-    A frame is two fields, one switch from each head; its level is read between its first glitch and the next frame.
-    Only frames at most `TEMPLATE_QUIET_SHARE` of the glitches' median peak count as quiet.
+    A frame is two fields, one switch from each head (the head is the field's parity); its level is read between its
+    first glitch and the next frame. Only frames at most `TEMPLATE_QUIET_SHARE` of the glitch's own peak count.
     """
-    usable = instants[instants + int(2 * period) <= len(signal)]
-    frames = usable[: 2 * (len(usable) // 2)].reshape(-1, 2)
+    fields = field_indices(instants, period)
+    keep = instants + int(2 * period) <= len(signal)
+    frames = _frames(instants[keep], fields[keep])
+    if len(frames) < TEMPLATE_MIN_FRAMES:
+        return None
     levels = _frame_levels(signal, frames, half, period)
-    quiet = _quiet_indices(signal, usable, half, levels)
-    if len(frames) < TEMPLATE_MIN_FRAMES or quiet is None:
+    quiet = np.flatnonzero(levels <= TEMPLATE_QUIET_SHARE * _glitch_peak(signal, frames, half))
+    if len(quiet) < TEMPLATE_MIN_FRAMES:
         return None
     take = int(np.clip(len(frames) // 4, TEMPLATE_MIN_FRAMES, TEMPLATE_MAX_FRAMES))
     chosen = frames[quiet[np.argsort(levels[quiet])][:take]]
@@ -371,13 +451,11 @@ def _frame_levels(signal, frames, half, period):
     return np.array([np.sqrt(np.mean(signal[slice(first + half, first + int(2 * period) - half)] ** 2)) for first, _ in frames])
 
 
-def _quiet_indices(signal, instants, half, levels):
-    """The frames at most `TEMPLATE_QUIET_SHARE` of the glitches' median peak, or None when too few are."""
-    if not len(instants):
-        return None
-    peak = float(np.median([np.max(np.abs(signal[slice(i - half, i + half)])) for i in instants]))
-    quiet = np.flatnonzero(levels <= TEMPLATE_QUIET_SHARE * peak)
-    return quiet if len(quiet) >= TEMPLATE_MIN_FRAMES else None
+def _glitch_peak(signal, frames, half):
+    """The glitch's own peak, free of programme: the larger head's peak of the median of its aligned windows."""
+    return max(
+        float(np.max(np.abs(np.median(np.stack([signal[slice(i - half, i + half)] for i in column]), axis=0)))) for column in frames.T
+    )
 
 
 def subtract_template(signal, instants, sample_rate, period):
@@ -392,8 +470,8 @@ def subtract_template(signal, instants, sample_rate, period):
     if heads is None:
         return False
     templates = [np.median(windows, axis=0) for windows in heads]
-    for index, instant in enumerate(usable):
-        signal[slice(instant - half, instant + half)] -= templates[index % 2]
+    for field, instant in zip(field_indices(usable, period), usable):
+        signal[slice(instant - half, instant + half)] -= templates[field % 2]
     return True
 
 

@@ -1317,15 +1317,35 @@ Each block fits its own hum series and finds its own glitch train.
   at a 0.2 glitch level, but costs programme under loud speech: a glitch
   21 dB under the voice came down 16 dB by interpolation alone, 26 dB with
   the template.
-  Two guards (2026-12-07, `tests/unit/test_headswitch_buzz.py`): a train
-  needs a located glitch in at least 60 % of its fields, the fold's robust
-  deviation is floored at 0.05 envelope units, and a field where nothing
-  stands out is left alone rather than interpolated at its prediction. One
-  0.3 click on clean tones had read as 189 glitches; 200 random clicks as a
-  49.9 Hz train, 995 samples changed; both now read no train. The template
-  takes only frames at most 5 % (-26 dB) of the glitches' median peak, and
-  is skipped with fewer than 50: on tones with no pause it had left the buzz
-  at -2.9 dB (-22 dB without it), and now reads -22 dB.
+  Two guards (2026-12-07, `tests/unit/test_headswitch_buzz.py`): one 0.3
+  click on clean tones had read as 189 glitches; 200 random clicks as a
+  49.9 Hz train, 995 samples changed. The first guard, a located glitch in
+  60 % of the fields, also refused real buzz: at 48 kHz under speech-like
+  programme at -20 dBFS RMS, a glitch peaking at -25 or -30 dBFS (fold
+  score 11-34) read no train on PAL and NTSC, because no single field of
+  it stands out of the programme. Since the second fix (same day) a train
+  is decided by the comb and the fold alone. The fold must peak 6 robust
+  deviations over its median, and the full fold's peak 2.5 over the median
+  of each third of the 2 s window: a click or a scatter of them peaks one
+  third, not all. The fold's deviation is floored at 0.5 envelope units
+  over the root of the fields a bin averages, no longer at a fixed 0.05,
+  which bound real buzz and more so on NTSC and long folds. Each field is
+  predicted one period on and pulled onto its peak (all the way at 8
+  envelope units, a tenth of the way otherwise), so a miss does not
+  cascade under wow. A field is interpolated where the train is present
+  (its 50 neighbours' peaks a median 1.08 times the envelope half a field
+  away) and its own peak reaches 4, or half its neighbours' level when
+  that is lower; a strong train's missing glitch keeps none.
+  Recall on the reviewer's probe (3 seeds; 20 s and 4 s spans, with and
+  without pauses): 0.94-1.00 at -20 and -25 dBFS, 0.90-0.97 at -30, where
+  the first fix read 0.00 at -25 and -30 and the code before it 0.83-1.00
+  on PAL but 0.04-0.39 on NTSC. One click, 200 random clicks and programme
+  with 5 clicks read no train. The template takes only frames at most 5 %
+  (-26 dB) of the glitch's own peak (the peak of its aligned windows'
+  median, free of programme), is skipped with fewer than 50, and takes each
+  glitch's head from its field's parity, counted across a skipped field.
+  With pauses it reads -47.8 dB, as before; on tones with no pause it is
+  skipped (it had left the buzz at -2.9 dB, -22 dB without it).
   Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.
