@@ -12,7 +12,8 @@ the midrange with it, so this never notches (hifi-decode interpolates over the s
    on the comb's period must peak well over its median, and at that phase in each third of the fold too, or there
    is no train (one click peaks one third's fold, not all three). It must land once on every field: every class of
    fields modulo 2 and 3 holds the peak, and the folds at half and two thirds of the period stand lower. A train the
-   plain fold refuses is folded again on the envelope's running maximum, so wow does not blur it. A span with a sample
+   plain fold refuses is folded again on the envelope's running maximum, so wow does not blur it, and its glitches
+   are found again on the phase their neighbours carry (`retrack`). A span with a sample
    that is not finite reads no train.
 2. Locate. From the fold's phase each glitch is predicted one field on, pulled onto the peaks it finds, and found
    to the sample as the envelope's peak within hifi-decode's 200 us of the prediction. Where the train is present
@@ -85,6 +86,12 @@ MAX_ALIAS_RATIO = 1.0
 # blurs a one-sample peak out of the 2 s fold and its thirds. A train the plain fold refuses is folded once more on
 # the envelope's running maximum over this half-width, and is then located this much farther from its prediction.
 WOW_HALF_S = 340e-6
+# The wow fallback's wide search lands a weak train's field on a programme peak (glitch 0.15 in noise of 0.05 RMS
+# under 0.1 % wow: 215 of 1,000 fields off their glitch). Its located glitches are so read as a tracked phase: each
+# field's position is the median of its neighbours' within this many fields either side, carried on by whole periods
+# (wow moves a glitch about a sample a field), and the glitch is found again within this radius of it (0 off).
+WOW_TRACK_FIELDS = 5
+WOW_TRACK_RADIUS_S = 42e-6
 # The glitch's core: the fold's bins this many robust deviations over its median and at least this share of the
 # peak's height, padded by hifi-decode's 35 us either side, no longer than the maximum.
 GLITCH_EDGE_DEVIATIONS = 4.0
@@ -420,9 +427,20 @@ def _wow_train(envelope, head, sample_rate, rates, radius):
     instants = locate(envelope, np.argmax(profile) * period / len(profile), period, radius + half)
     if not len(instants):
         return None
+    instants = retrack(envelope, instants, period, max(1, int(round(WOW_TRACK_RADIUS_S * sample_rate))))
     aligned = aligned_profile(envelope, instants, int(GLITCH_MAX_S * sample_rate))
     _phase, before, after = glitch_shape(aligned, len(aligned), sample_rate, len(instants))
     return instants, before, after, period
+
+
+def retrack(envelope, instants, period, radius):
+    """The glitches found again within `radius` of their tracked phase (`WOW_TRACK_FIELDS`), each once."""
+    reach = WOW_TRACK_FIELDS * period + period / 2
+    tracked = []
+    for instant in instants:
+        near = instants[np.abs(instants - instant) <= reach]
+        tracked.append(float(np.median(near + np.round((instant - near) / period) * period)))
+    return np.unique([_peak_near(envelope, centre, radius) for centre in tracked]).astype(np.int64)
 
 
 def aligned_profile(envelope, instants, half):

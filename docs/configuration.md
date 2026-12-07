@@ -1374,6 +1374,15 @@ Each block fits its own hum series and finds its own glitch train.
   failed the thirds test (thirds 1.7; 178ce201 found it, round 2 did
   not), now recall 1.00, at 0.3 % 0.97. A span with a non-finite sample
   is refused alone; one NaN had failed the whole stage.
+  Round 4 (2026-12-07, same test file): the fallback's wider search put a
+  weak train's fields on programme peaks (glitch 0.15 in 0.05 RMS noise
+  under 0.1 % wow: recall 0.78, 215 of 1,001 fields interpolated off their
+  glitch). Its located glitches are now read as a tracked phase: each
+  field's position is the median of its neighbours' within 5 fields,
+  carried on by whole periods, and the glitch is found again within 42 us
+  (2 samples at 48 kHz) of it. That case now reads recall 1.00 and 0 false
+  repairs; every other probe, round 2's recall and the false-train cases
+  read as in round 3.
   Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.
