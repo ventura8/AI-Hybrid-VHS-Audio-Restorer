@@ -136,6 +136,7 @@ class TrackedReferenceSuppressor(spectral_suppress.ReferenceSuppressor):
     def seek(self, frame):
         """The next `_gain` call is frame `frame`: `suppress_by_reference` names each block's first frame, so the plan
         is read at the frame the block holds, however the blocks are cut (one call per frame within a block)."""
+        super().seek(frame)
         self.frame = int(frame)
 
     def _gain(self, power):

@@ -471,7 +471,11 @@ class SoftPresence(SoftCells):
             low = max(0, first - SOFT_PRESENCE_CONTEXT)
             high = min(_frame_count(handle.frames), first + len(reference) + SOFT_PRESENCE_CONTEXT)
             spectra = spectral_suppress._spectra(_read_frames(handle, low, high, handle.frames))
-        return np.mean(np.abs(spectra) ** 2, axis=1), low
+        power = np.mean(np.abs(spectra) ** 2, axis=1)
+        # The restored file can run a hop or more past the reference: its frames read as silence, so `held` always
+        # covers the block and its context.
+        short = max(0, first + len(reference) + SOFT_PRESENCE_CONTEXT - low - len(power))
+        return np.pad(power, ((0, short), (0, 0))), low
 
     def raise_presence(self, presence):
         """The presence raised toward 1 where the frame's weight says soft programme."""

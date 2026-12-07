@@ -57,7 +57,7 @@ while IFS= read -r -d '' python_file; do
 done < <(git ls-files -z '*.py')
 
 echo "==> Step 7: Run isort (import ordering check)"
-PYTHONUTF8=1 invoke_poetry run isort --check-only --diff modules tests restore_audio_hybrid.py scripts/apply_patches.py
+(export PYTHONUTF8=1; invoke_poetry run isort --check-only --diff modules tests restore_audio_hybrid.py scripts/apply_patches.py)
 
 echo "==> Step 8: Run Taplo (TOML format check)"
 toml_files=()

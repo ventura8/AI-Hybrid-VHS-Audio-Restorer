@@ -206,14 +206,14 @@ try {
         $env:PYTHONUTF8 = "1"
         try {
             Invoke-PoetryCommand @(
-            "run",
-            "isort",
-            "--check-only",
-            "--diff",
-            "modules",
-            "tests",
-            "restore_audio_hybrid.py",
-            "scripts/apply_patches.py"
+                "run",
+                "isort",
+                "--check-only",
+                "--diff",
+                "modules",
+                "tests",
+                "restore_audio_hybrid.py",
+                "scripts/apply_patches.py"
             )
         } finally {
             $env:PYTHONUTF8 = $previousUtf8
