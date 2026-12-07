@@ -138,6 +138,8 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         # attaches with the key on (the strategy is in the key); the print source is read after the cached point.
         "two_pass_defect_repair",
         "two_pass_repair_before_print",
+        # The whole-tape repair, likewise: the incumbent's strategy carries the map (`two_pass_maps.with_whole_map`).
+        "two_pass_whole_repair",
         "two_pass_hop_ms",
         "two_pass_event_max_s",
         "two_pass_pad_s",

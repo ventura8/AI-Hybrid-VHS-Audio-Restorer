@@ -1289,6 +1289,13 @@ two_pass_repair_audible_only: false
 # hiss gate's reading; APL's subtraction probe already runs after the repair)
 # from the event-repaired audio. Off until the AI ear confirms it.
 two_pass_repair_before_print: false
+# Repair the defect map's click, crackle, clip and dropout events in pass 2's
+# whole-tape render (the incumbent single pass), each at its own span, sized
+# by severity, before its noise prints are learned, so the prints read hiss
+# only (modules/two_pass_maps.py, with_whole_map). Samples outside the events
+# keep their values at the repair; a tape with no such event keeps its bytes.
+# Off keeps every output's bytes until the AI ear confirms it.
+two_pass_whole_repair: false
 # Two-pass v2's defect map (modules/defect_map.py): pass 1 lists every click
 # (AR prediction error over a robust local spread), crackle span, clipped run,
 # dropout, buzz, hum, whistle and wow span with its severity, cached in the
