@@ -103,3 +103,30 @@ def test_hum_subtract_is_not_a_single_pass_key():
     correction's incumbent render, and `two_pass_wow_correct` is already listed."""
     assert "two_pass_hum_subtract" not in confirm_presets_inputs.SINGLE_PASS_KEYS
     assert "two_pass_wow_correct" in confirm_presets_inputs.SINGLE_PASS_KEYS
+
+
+def _whole_repair_reach(monkeypatch, source, folder, hum_on):
+    """The map the incumbent's repair stages act on (`event_repair.active_map`) and the events they repair."""
+    monkeypatch.setattr(cfg, "TWO_PASS_HUM_SUBTRACT", hum_on)
+    active = two_pass_maps.event_repair.active_map(_rendered(monkeypatch, source, folder)[0])
+    return active, two_pass_maps.event_repair.repair_events(active)
+
+
+def test_inaudible_clicks_and_hum_leave_the_whole_file_repair_as_without_hum(tmp_path, monkeypatch):
+    """A tape with hum and only skipped (inaudible) clicks: the hum key keeps only the hum in the map, so the repair
+    stages see no active map and repair the whole file, exactly as with the key off."""
+    quiet = {**CLICK, "meta": {"audible": False}}
+    source, folder = _tape(tmp_path, [quiet, HUM])
+    monkeypatch.setattr(cfg, "TWO_PASS_WHOLE_REPAIR", True)
+    monkeypatch.setattr(cfg, "TWO_PASS_REPAIR_AUDIBLE_ONLY", True)
+    assert _whole_repair_reach(monkeypatch, source, folder, False) == (None, [])
+    assert _whole_repair_reach(monkeypatch, source, folder, True) == (None, [])
+    assert _spans(_rendered(monkeypatch, source, folder)[0]) == [("hum", 48000, 72000)]
+
+
+def test_audible_clicks_and_hum_repair_the_same_events_either_way(tmp_path, monkeypatch):
+    """With a click left to repair, the hum key leaves the events the repair stages act on unchanged."""
+    source, folder = _tape(tmp_path, [CLICK, HUM])
+    monkeypatch.setattr(cfg, "TWO_PASS_WHOLE_REPAIR", True)
+    off, on = (_whole_repair_reach(monkeypatch, source, folder, hum)[1] for hum in (False, True))
+    assert off == on == [CLICK]

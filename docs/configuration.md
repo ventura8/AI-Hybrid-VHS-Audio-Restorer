@@ -1382,7 +1382,12 @@ Each block fits its own hum series and finds its own glitch train.
   wow-corrected pass) also carries the hum spans in its whole-tape map
   (`two_pass_maps.whole_kinds`), warped like the group maps; before, its
   map held only event repair's kinds, so the subtraction logged "no hum
-  span" there and acted on group renders alone. With the key off the
+  span" there and acted on group renders alone. It acts on multi-scene
+  tapes, and on a one-scene tape only with `two_pass_wow_correct` on: the
+  plain single pass carries no defect map, so it subtracts no hum. A tape
+  whose repair events are all skipped (inaudible clicks) keeps only the
+  hum in that map, so the hum key never switches the whole-file repair
+  off. With the key off the
   incumbent's map, strategy and cache key keep their bytes
   (`tests/unit/test_v152_hum_whole.py`). A one-scene tape without wow
   correction still runs the plain single pass, which carries no map, so

@@ -123,20 +123,25 @@ def whole_defect_map(folder, original):
         return None
     info = sf.info(str(original))
     found = _pieces_map(folder, [(0, info.frames, 0)], int(info.samplerate), kinds)
-    return found if _left_to_act(found) else None
+    if event_repair.repair_events(found):
+        return found
+    return _hum_only(found) if cfg.TWO_PASS_HUM_SUBTRACT and _has_hum(found) else None
 
 
 def whole_kinds():
     """The kinds the incumbent's map carries: event repair's with `two_pass_whole_repair`, the hum with
-    `two_pass_hum_subtract` (`hum_subtract.apply_when_needed` then acts on the single pass too); empty with both off.
+    `two_pass_hum_subtract`; empty with both off. The incumbent render carries the map on a multi-scene tape, and on a
+    one-scene tape only with `two_pass_wow_correct` on: the plain single pass carries no map and subtracts no hum.
     With the hum key off the tuple is event repair's own, so the map keeps its bytes."""
     kinds = tuple(event_repair.REPAIR_KINDS) if cfg.TWO_PASS_WHOLE_REPAIR else ()
     return kinds + ("hum",) if cfg.TWO_PASS_HUM_SUBTRACT else kinds
 
 
-def _left_to_act(found):
-    """Whether `found` holds an event to repair or, with `two_pass_hum_subtract`, a hum span to subtract."""
-    return bool(event_repair.repair_events(found)) or (cfg.TWO_PASS_HUM_SUBTRACT and _has_hum(found))
+def _hum_only(found):
+    """`found` (a copy) with its hum events alone: with no event left to repair, the repair kinds (skipped, inaudible
+    clicks) would keep `event_repair.active_map` active and limit the repair stages to spans that repair nothing, so
+    the hum key would switch the whole-file repair off."""
+    return {**found, "events": [event for event in found.get("events") or () if event.get("type") == "hum"]}
 
 
 def _has_hum(found):
