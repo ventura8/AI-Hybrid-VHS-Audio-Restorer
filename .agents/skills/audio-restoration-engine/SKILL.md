@@ -1783,7 +1783,12 @@ Known gaps:
   joined by 100 ms gain ramps; the source elsewhere, to the bit. Its own map
   key, so `two_pass_hum_subtract` never sees these events; the incumbent
   gets the whole tape's (`two_pass_maps.with_whole_notch_map`). The
-  pre-conditioning notches (CRT, resonance, fundamental) still run whole.
+  pre-conditioning graph's mains pairs and CRT notch are gated the same way
+  (`modules/notch_spans_pre.py`): the graph rendered without them, each
+  notch run alone after it (one biquad FFmpeg pass per tone, +0.27 s per
+  minute of tape on top of 2.0) and gated, the clean graph's bits between
+  the spans. The resonance notch stays whole: pass 1 has no resonance
+  reading.
 - cathar's repair ahead of APL (`two_pass_cathar_repair_for_apl`, off;
   `modules/cathar_repair_apl.py`): the group's click, crackle, clip, dropout
   and hum events (`strategy["cathar_repair_map"]`, its own key so no other

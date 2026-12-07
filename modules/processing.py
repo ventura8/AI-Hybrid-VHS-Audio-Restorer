@@ -44,6 +44,7 @@ from . import mux_format as _mux_format
 from . import neural_level as _neural_level
 from . import notch_ring_guard as _notch_ring_guard
 from . import notch_spans as _notch_spans
+from . import notch_spans_pre as _notch_spans_pre
 from . import oom_report as _oom_report
 from . import post_neural_suppress as _post_neural_suppress
 from . import ram_reservations as _ram_reservations
@@ -1054,6 +1055,8 @@ def _resolve_preconditioned_audio(work_dir, original_wav, video_dur, mode, strat
     precond_cfg = _precondition_config_for(mode, strategy)
     fingerprint = hashlib.sha256(json.dumps(precond_cfg, sort_keys=True).encode("utf-8")).hexdigest()[:12]
     precond_wav = work_dir / f"preconditioned_{fingerprint}_audio.wav"
+    if _notch_spans.active(strategy):
+        return _notch_spans_pre.precondition(original_wav, precond_wav, precond_cfg, strategy, total_duration=video_dur), strategy
     clean_wav = _filter_precondition_step(original_wav, precond_wav, precond_cfg, total_duration=video_dur)
     return clean_wav, strategy
 

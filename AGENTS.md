@@ -161,7 +161,10 @@ alignment:
   confirms them, and those keys stay in the stage-cache key.
   `two_pass_notch_spans` (off) keeps APL's surgical mains and CRT notches
   only inside pass 1's hum and whistle spans, gain-ramped
-  (`modules/notch_spans.py`).
+  (`modules/notch_spans.py`), and the pre-conditioning graph's mains and
+  CRT notches too (`modules/notch_spans_pre.py`: the graph without them,
+  each notch run after it and gated; +0.27 s per minute of tape); the
+  enclosure resonance notch, which pass 1 does not read, stays whole.
   `two_pass_defect_repair` repairs each click, dropout, crackle span and
   clip alone (`modules/event_repair.py`, gap-wise Burg Janssen to 80 ms;
   past 80 ms `two_pass_gap_similarity`, off, copies the best-matching
