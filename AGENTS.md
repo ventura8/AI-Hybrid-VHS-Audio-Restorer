@@ -282,6 +282,11 @@ alignment:
   against the current release's no-switch renders, never an older
   release's (against v1.5.0 defect repair read as a trip, against v1.5.1 a
   tie; `docs/releases/v1.5.2.md`).
+  Two-pass v2 in v1.5.2, in short: repair, hum, buzz, notches, wow, model
+  switch, suppressor and clipping-verdict keys, every one off and screened
+  strictly against v1.5.1 (any trip keeps a key off; a tie is not a pass).
+  Stage facts: audio-restoration-engine skill, "Two-pass v2 in v1.5.2";
+  the screens: output-quality-harness skill, "v1.5.2 screens".
 
 ______________________________________________________________________
 

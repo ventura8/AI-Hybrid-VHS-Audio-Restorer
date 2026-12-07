@@ -3802,3 +3802,33 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
     that as a skip.
   - `release.yml` has a `dry_run` input. Run 47880502146 failed on an
     MD013 line in this skill: run the Markdown gates before dispatching.
+
+## v1.5.2 screens (2026-12-07)
+
+The screening rule (the user, unchanged since 2026-12-03): every v1.5.2
+key ships off and is screened strictly against v1.5.1 (acf157c3) with no
+switch, never against v1.5.0. Any trip on any set (local, held-out, IA,
+realistic-v2, realistic-v2 joined), material or strict, keeps the key
+off. A tie is not a pass: a key that moves bytes for no audible gain stays
+off. `D:/ai_restore_work/v152/collect.py --screen ID` exits 0 pass, 2
+trip, 3 tie, 1 incomplete; a set scored on fewer clips than it holds is
+incomplete, never a tie.
+
+- A key that acts only under another one is screened with it on: the
+  template with the buzz repair (BUZZT), the bound with the tracked print
+  (TPB), the gap copy and repair-before-print with the defect repair (GAP,
+  RBP), the soft prior and soft presence with their parents (C/C2, OMLSAP),
+  the linear cap with the tracked print (LINCAP). A trip there may be the
+  parent's own; it still keeps the key off.
+- Screen IDs and keys (`switches()` in `collect.py`): A and AB (control
+  curves and table, AB adding `two_pass_whole_repair`; both wait for a
+  non-zero table line), C and C2 (cepstral), D, OMLSA, OMLSAP (OM-LSA),
+  MASK, HUM, HUMWOW (with `two_pass_wow_correct`), RBP, TPB, GAP, BUZZ,
+  BUZZT, NOTCH, MODEL, REGION, LINCAP, WOW (its own set; also gates
+  `two_pass_wow_hum_confirm`), CLIPV (`declip_verdict=plateau`), CLIPA
+  (`analog`), DECLIPF, DECLIPT.
+- A screen waits for the fix branches that change its switch's output
+  (held fixes, above). `screen_required_extra.txt` in the campaign folder
+  lists the commits the screen checkout must hold, read by the move
+  script. Put each sha alone on its line, a `#` comment on the line
+  above: a sha followed by a comment on the same line is not read.

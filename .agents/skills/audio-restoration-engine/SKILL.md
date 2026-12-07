@@ -2222,3 +2222,115 @@ Read it before measuring hum again. No holdout clip was used.
 - No Dolby B flag: speech's soft, bright fricatives raise the high-band
   share as the level falls, like an undecoded track, so it would fire on
   clean speech (`docs/configuration.md`).
+
+## Two-pass v2 in v1.5.2 (2026-12-07, all off)
+
+Every key below is off by default, so every output keeps v1.5.1's bytes,
+and waits for its screen in the v1.5.2 campaign (the screen IDs are the
+`switches()` table in `D:/ai_restore_work/v152/collect.py`; the rule is in
+the output-quality-harness skill, "v1.5.2 screens"). The release notes
+(`docs/releases/v1.5.2.md`) hold every number.
+
+- Whole-tape repair and print (screens AB, RBP, GAP):
+  `two_pass_whole_repair` carries the defect map's click, crackle, clip and
+  dropout events into the incumbent single pass, so the repair runs only at
+  those spans. `two_pass_repair_before_print` is scoped to its own key
+  (`two_pass_whole_repair` no longer turns it on); it needs
+  `two_pass_defect_repair` and reaches the incumbent's print and the model
+  switch children's prints. The pause floor's `hiss_shelf` print, the burst
+  ceiling and the sibilant guard still read the unrepaired source.
+  `two_pass_defect_repair` alone tripped 1 strict (screen 01) and stays off.
+- Event repair (`modules/event_repair.py`): dropout edges refined to the
+  sample (a 20 ms hole on music 9.7 to 32.9 dB SNR), touching gaps and
+  neighbours within 2 ms merged, gaps before crackle, damage indexed once
+  (16,000 clicks 65.4 to 15.2 s). The similarity copy past 80 ms
+  (`two_pass_gap_similarity`, `modules/gap_similarity.py`) refuses a
+  non-finite score, copies one stretch into every channel and never from
+  another event. Its `MIN_SCORE` stays 0.6: speech copies scored 0.67-0.85
+  at -4 to 0 dB, and no real corpus gap has settled it yet (the gap audit
+  found gaps only in `gutsy-subs`).
+- Control curves (screens A, AB): `two_pass_control_curves` with
+  `two_pass_control_table` set the suppressor per frame from pass 1's
+  route and hiss audibility. The table ships all-zero, so A and AB wait
+  for a non-zero `control_table.txt` line. The curve glides over a piece
+  join (0.4 s ramp, odd kernel, only within 0.4 s of a join); the hiss
+  median is odd and NaN-aware. The table parser is strict
+  (`modules/control_table.py`: NaN, inf, doubled knobs or cells and `1_0`
+  refused); a malformed table logs a WARNING and falls back to the
+  shipped one. `two_pass_control_audibility` `ear` bins by the hiss's
+  weighted excess at the listener's level, edges 0/35/42 dB (0/6/15 put
+  99.5 % of rows in `loud`); a no-op while the table is zero. A tape pass 1
+  reads as one scene now writes its timeline, so the single pass follows
+  the curves and the tracked print: a one-scene screen made before v1.5.2
+  is not comparable.
+- Tracked print (screens TPB, LINCAP): `tracked_print_bounded` caps scale
+  and SPP raise together at 3 dB, under 8 kHz, ramped over 0.4 s; scene
+  weights are held sparse (a 3 h, 200-scene tape built 2.2 GB dense).
+  `two_pass_linear_hiss_cap` needs `two_pass_tracked_print`.
+- Hum subtraction (`two_pass_hum_subtract`, screens HUM, HUMWOW;
+  `modules/hum_subtract.py`): up to 16 drifting mains harmonics in pass 1's
+  hum spans, subtracted, never notched; APL only. The incumbent's map now
+  carries the hum spans (the first HUM screen reached group renders only,
+  so it measured nothing where the incumbent stood). A note guard caps
+  each harmonic at the span's quiet hum plus 3 dB; the cap rises frame by
+  frame with the rise common to every harmonic, and a rise stands only
+  where its run keeps the hum's phase across its edges. Hum on part of a
+  span is read at the 75th percentile and capped per 3 s block (0.0 to
+  54-56 dB removed). Known limits, measured: a hum step whose phase jumps
+  about 90 degrees or more (mains jump, tape edit, capture switch) is held
+  at the quiet cap (removal -1.3 dB, not -56): under-subtracted, never
+  eating programme; jumps to about 45 degrees pass; about 7.5 % of random
+  50 Hz bass notes (6 of 80) still read as hum and are subtracted; a run
+  covering the whole span has no edges and is always kept. Two guard
+  versions were held for eating programme (ee13c2c7: held notes;
+  c08a573f: bass notes lifting the rise).
+- Head-switch buzz (`two_pass_buzz_repair`, `two_pass_buzz_template`,
+  screens BUZZ, BUZZT; `modules/headswitch_buzz.py`): a train is decided by
+  the comb and a fold that holds in each third of 2 s and lands once on
+  every field (mod 2 and 3; half and two-thirds folds under the field
+  fold), so clicks and 25/75/100 Hz trains read none. Under wow the phase
+  is a quadratic per field index (3 fields either side, 6 where they
+  disagree); since round 6 a field moves off the fit only where the signed
+  glitch score backs it, and fields on one peak are not merged. A zero
+  retrack radius turns tracking off. The template is skipped on programme
+  with no pauses.
+- Notches by span (`two_pass_notch_spans`, screen NOTCH;
+  `modules/notch_spans.py`, `modules/notch_spans_pre.py`): APL's surgical
+  and post-denoise mains and CRT notches, and the pre-conditioning ones,
+  act only in pass 1's hum and whistle spans (+0.5 s, 100 ms ramps); a
+  notch with no span is not rendered. The resonance notch stays whole.
+- Model switch (`two_pass_model_switch`, `two_pass_model_candidates`,
+  screen MODEL): a missing or failing switched model is left out (never
+  the chain's model under its name); DeepFilterNet3 serves speech only and
+  the historical denoiser music only (`model_switch.serves`). The
+  historical U-Net reads 8 s of context either side (about 4x slower).
+- Wow (`two_pass_wow_correct`, screen WOW, and `two_pass_wow_hum_confirm`,
+  which waits for the WOW screen; `modules/wow_correct.py`,
+  `modules/wow_hum.py`): the tape's own line whine is the time base, never
+  programme pitch. Measured on synthetic speech: speech pitch confirms at
+  most 15 of 158 wowed scenes and the held-partial runs 19 of 158, so
+  neither can confirm wow on speech; the strongest mains harmonic on the
+  tape (2nd-6th, z >= 6, slope 0.5-2) confirms 30 of 52 scenes that carry
+  hum and 0 of 1,000 nulls. The whine tracker loses lock at 0.3-0.5 % wow
+  below about 14 dB SNR. Wow now also corrects a one-scene tape (7 of 11
+  IA wow clips); both keys are in `SINGLE_PASS_KEYS`. No Tata scene has
+  wow, so the WOW screen runs on its own set (`WOW_MATERIAL.md`).
+- Suppressor (`modules/suppressor_gain.py`; screens C, C2, D, OMLSA,
+  OMLSAP, MASK): `suppress_cepstral_smoothing` with
+  `suppress_cepstral_soft_prior`, `suppress_omlsa_gain` with
+  `suppress_omlsa_soft_presence`, and `suppress_masking_floor`. After the
+  literature fixes (OM-LSA's prior reads G_H1 without the gain floor,
+  Cohen 2001; cepstral c(0) takes Euler's constant) the soft prior and
+  soft presence move the programme only 0.04 and 0.01 dB; the soft guard
+  reads context across block edges, so results do not depend on block
+  size. Before v1.5.2 cepstral and OM-LSA tripped 13 strict each (all on
+  `hiss_prog_kept_soft_db`) and the masking floor 7 material, 18 strict.
+- Clipping verdict (`declip_verdict`, `count` keeps the bytes; screens
+  CLIPV for `plateau`, CLIPA for `analog`): `plateau` fires only on a flat
+  run 3 runs hold at a polarity's top, read at the source's own rate on
+  the raw signal, and puts `adeclip` before the DC blocker; overshooting
+  crests, squares and quantised crests are not clips. `analog` reads a
+  rail's pile-up in the amplitude histogram, falling back to `count` where
+  a coarse quantiser leaves too few bins. cathar's declip keys
+  (`cathar_declip_first`, `cathar_declip_threshold_mode` `detected`) wait
+  for DECLIPF and DECLIPT.
