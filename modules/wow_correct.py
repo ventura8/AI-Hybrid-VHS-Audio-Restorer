@@ -124,6 +124,15 @@ def corrected_or_none(original_wav, work_dir, segmentation):
     return None
 
 
+def discard(corrected, original_wav):
+    """Remove `apply`'s corrected copy and its time map when the tape will not use them (no engine of two-pass applies);
+    nothing when `corrected` is `original_wav` itself (the key off, or the correction failed)."""
+    if Path(corrected) == Path(original_wav):
+        return
+    Path(corrected).unlink(missing_ok=True)
+    (Path(corrected).parent / WARP_NAME).unlink(missing_ok=True)
+
+
 def correct_file(source, target, bounds):
     """`source` written to `target` with each `(start, stop)` span (samples) corrected on its own; the rest copied
     blockwise. The file is written to a partial and published with `os.replace` (`hygiene.atomic_target`); the
