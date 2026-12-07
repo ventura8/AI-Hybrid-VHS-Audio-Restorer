@@ -8,6 +8,8 @@
   repair map (`two_pass_cathar_repair_for_apl`, `modules/cathar_repair_apl.py`) rides beside the defect map under its
   own strategy key, so no other repair sees its events.
 - `write_timeline`: pass 1's analysis rows under a render (`two_pass_tracked_print`, `two_pass_control_curves`).
+- `write_single_pass_timeline`: the same for a one-scene tape's single pass, in the work folder itself, so its
+  stages read the curves too.
 
 With their keys off neither reads nor writes anything, so every render keeps its bytes.
 """
@@ -142,3 +144,11 @@ def write_timeline(folder, render_dir, pieces):
     if cfg.TWO_PASS_TRACKED_PRINT or cfg.TWO_PASS_CONTROL_CURVES:
         warp = Path(folder) / wow_warp.WARP_NAME if tape_warp(folder) is not None else None
         write_analysis_timeline(render_dir, Path(folder).parent, pieces, warp)
+
+
+def write_single_pass_timeline(work_dir, original):
+    """With `two_pass_tracked_print` or `two_pass_control_curves` on, the whole-tape timeline of `original` in
+    `work_dir` itself, where a one-scene tape's single pass finds it (`analysis_timeline.for_folder` walks up from
+    each stage's folder). The single pass reads the raw tape pass 1 read, so no warp. Off, nothing is written."""
+    if cfg.TWO_PASS_TRACKED_PRINT or cfg.TWO_PASS_CONTROL_CURVES:
+        write_analysis_timeline(work_dir, work_dir, [(0, sf.info(str(original)).frames, 0)])

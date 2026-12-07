@@ -6,7 +6,8 @@ Two-pass renders the whole tape (the incumbent) and each group's padded scenes j
 the render's folder: where pass 1's rows (`vhs_analysis.npz`) and scenes (`vhs_segments.json`) lie,
 the tape's rate, and the render file's pieces as `(lo, hi, offset)` tape samples. A stage finds it
 by walking up from its own output folder (`find`), so a preset child in another process finds it
-too. Without the file (a single pass, or both keys off) nothing changes.
+too. A one-scene tape's single pass finds the whole-tape file in the work folder itself
+(`two_pass_maps.write_single_pass_timeline`). Without the file (both keys off) nothing changes.
 
 Times are mapped in seconds, so a pre-conditioned file at another rate reads the same rows.
 """
@@ -142,14 +143,22 @@ def _warp(document, two_pass_dir):
 
 def load(path):
     """The `Timeline` a `timeline.json` names; None when it or its analysis cannot be read. Its files sit in the job's
-    work folder, two levels over the render folder holding it (`write`'s `work_dir`, `<work>/two_pass/<render>`)."""
+    work folder: beside it for the single pass, else two levels over the render folder holding it (`write`'s `work_dir`,
+    `<work>/two_pass/<render>`)."""
     path = Path(path)
     try:
         where = Path(os.path.abspath(path))
-        timeline = _read(json.loads(path.read_text(encoding="utf-8")), where.parents[2], where.parents[1])
+        base = _work_folder(where)
+        timeline = _read(json.loads(path.read_text(encoding="utf-8")), base, base / "two_pass")
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return None
     return timeline if {"floor_db", "level_db"} <= set(timeline.rows) and timeline.pieces else None
+
+
+def _work_folder(where):
+    """The job's work folder for a `timeline.json` at `where`: its own folder when pass 1's rows sit beside it (the
+    single pass's file), else two levels over its render folder (`<work>/two_pass/<render>`)."""
+    return where.parent if (where.parent / ANALYSIS_NAME).is_file() else where.parents[2]
 
 
 def for_folder(start):

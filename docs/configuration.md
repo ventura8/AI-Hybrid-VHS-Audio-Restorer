@@ -813,7 +813,12 @@ inside the reference suppressor (`modules/reference_suppress.py`) of every
 two-pass render. With either on, two-pass writes `timeline.json` into the
 incumbent's and each group's folder: pass 1's files and the render file's
 pieces of tape (`modules/analysis_timeline.py`), which a stage finds by walking
-up from its own folder, a preset child's too.
+up from its own folder, a preset child's too. A tape pass 1 reads as one
+scene still runs the plain single pass, but with either key on pass 1 first
+writes the whole-tape timeline into the job's work folder
+(`two_pass_maps.write_single_pass_timeline`), so the single pass's stages
+follow its speech, pauses and loud and soft passages frame by frame too. With
+both keys off, or the all-zero table, a one-scene tape keeps its bytes.
 
 - The tracked print keeps the whole-file quantile print's shape and scales its
   level per frame by pass 1's hiss floor (3 kHz up, a 1 s running median) over
@@ -856,7 +861,25 @@ up from its own folder, a preset child's too.
   `speech.faint noise_bias=0.5; music.loud fill_db=-3`; offsets past the
   table's bounds are clipped, an unknown cell or knob stops the app at
   start-up. The key acts after the neural stage, so it stays out of the
-  stage cache's key. Under the suppressor upgrades the masking floor is read
+  stage cache's key.
+- `two_pass_control_audibility` (`relative`) says how a row's hiss is
+  classed. `relative` bins the hiss floor against the loud rows' 90th
+  percentile at -60, -45 and -30 dB. With the loud rows at the calibrated
+  listener's 86.8 dB SPL a floor at -60 still plays near 27 dB SPL, 20-30 dB
+  over the threshold in quiet at 3-8 kHz, so `relative` calls pause hiss
+  inaudible that the ear's `hiss_pause_excess_db` reads as clearly audible.
+  `ear` classes each row by its hiss floor's excess over Terhardt's threshold
+  less 3 dB with the loud rows at the ear's critical level
+  (`hiss_floor.L_CRIT_DB`), each band weighted by w(f) and smoothed as the
+  pause reading does (`hiss_pause.hiss_margin`), at 0, 6 and 15 dB
+  (inaudible, faint, audible, loud). The `ear` binning enters the
+  suppressor's output name; at the all-zero table either binning is a no-op.
+  `scripts/control_cell_census.py` runs pass 1 alone (CPU, low priority) on
+  a tape list and counts the frames of each route and audibility cell under
+  both binnings, with the scenes pass 1 finds; its `--json` output orders
+  `scripts/tune_control_curves.py --cells auto`, and `--audibility ear` sets
+  the binning in every render the tuner makes.
+- Under the suppressor upgrades the masking floor is read
   without the gain floor and the two meet per bin and frame: the gain floor
   is max(the curve's floor, the masking floor), so a table offset on
   `gain_floor_db` reaches an upgraded suppressor too (a constant floor gives
@@ -1664,6 +1687,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_cathar_repair_for_apl` | PENDING |
 | `auto_cathar_repair_for_apl` | PENDING |
 | `two_pass_control_table` | deferred: not filled yet |
+| `two_pass_control_audibility` | deferred: a no-op until the table moves |
 | `neural_model_switch` | PENDING |
 | `dfn_atten_lim_db` | PENDING (24) |
 | `two_pass_search` | PENDING |

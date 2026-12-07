@@ -41,6 +41,7 @@ def known_config_fields():
     fields["apl_neural_model"] = (str, None, None)
     # The control-curve table as one line (modules/control_curves.py, `encode_table`): no separator or drive character.
     fields["two_pass_control_table"] = (str, None, None)
+    fields["two_pass_control_audibility"] = (set(config_mod.VALID_TWO_PASS_CONTROL_AUDIBILITIES), None, None)
     # `auto` or 1..16 (modules/batch_jobs.py); a tuning run pins 1 so each candidate renders alone.
     fields["batch_jobs"] = (int, 1, config_mod._batch_jobs.MAX_JOBS)
     # A list of preset names from the preset table (modules/two_pass_presets.py), each checked as a choice.

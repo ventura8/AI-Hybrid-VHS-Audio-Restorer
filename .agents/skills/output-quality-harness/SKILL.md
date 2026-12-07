@@ -3434,9 +3434,26 @@ python -m scripts.tune_control_curves [--engine apl|cathar]
 - At the end `control_table.json` holds the line, its digest and the moved
   cells; `--apply-to` sets that line in a config file. It ships only on the
   ear's confirmation (IA corpus, realistic-v2) like any default.
-- A one-scene tape, or a cell no row of the tapes reaches, renders the
-  incumbent's samples: the inert hash sets the move aside unscored, so such
-  a round costs a replay, not a score.
+- A one-scene tape now carries the curves too: with
+  `two_pass_control_curves` on, pass 1 writes the whole-tape timeline into
+  the work folder and the single pass reads it (2026-12-07). A cell no row
+  of the tapes reaches renders the incumbent's samples: the inert hash sets
+  the move aside unscored, so such a round costs a replay, not a score.
+- `--audibility ear` renders with `two_pass_control_audibility: ear`: a row
+  is classed by its hiss floor's w(f)-weighted excess over the threshold in
+  quiet at the critical level (edges 0/6/15 dB), not against the loud rows
+  (-60/-45/-30). `--cells auto` searches the cells
+  `scripts/control_cell_census.py --json` (`--census`) counts frames in,
+  most first, under the run's binning.
+- The census (2026-12-07, `D:\ai_restore_work\v152\CELL_CENSUS.md`, Tata
+  000-017, 201,583 rows, 96 scenes, 5 tapes one scene): relative, 136k
+  speech rows sit in inaudible or faint and none in loud; ear at 86.8 dB
+  SPL, 200,540 rows (99.5 %) are loud and only 1,039 inaudible, so the ear
+  binning's 0/6/15 edges leave one populated class per route. The per-row
+  `floor_db` valley reads the hiss over every band up to 16 kHz and most
+  Tata hiss plays 15 dB or more over the threshold: a usable ear binning
+  needs edges spread over that range (or a reading of the hiss under the
+  programme) before the tuner searches it.
 - Cost, estimated (not measured; the machine was busy): a scored APL move on
   the four Tata tapes about 9 min with the cache (the uncached ~205 s
   render less the neural stage, plus ~8 min of scoring), an inert one about

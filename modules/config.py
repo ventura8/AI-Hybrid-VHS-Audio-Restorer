@@ -1073,6 +1073,9 @@ VALID_CRT_DETECT_MODES = {"head", "welch"}
 # at ear v4's critical level, clears ISO 226 at its own frequency (mains_audible.audible_notch; HUM_AUDIBLE_VOTE.md).
 VALID_SCANNER_MAINS_VOTES = {"head", "confirmed", "family", "series", "audible"}
 VALID_MAINS_NOTCH_CENTERS = {"nominal", "measured"}
+# How the control curves (modules/control_curves.py) class a row's hiss: against the loud rows ("relative") or by its
+# excess over the threshold in quiet at the ear's critical level ("ear"). Either is a no-op at the all-zero table.
+VALID_TWO_PASS_CONTROL_AUDIBILITIES = {"relative", "ear"}
 
 
 def _reject_config_value(param_name, raw_value, default):
@@ -1114,6 +1117,10 @@ def _normalize_azimuth_estimate_method(raw_value):
 
 def _normalize_crt_detect_mode(raw_value):
     return _normalize_choice(raw_value, VALID_CRT_DETECT_MODES, "crt_detect_mode", "head")
+
+
+def _normalize_two_pass_control_audibility(raw_value):
+    return _normalize_choice(raw_value, VALID_TWO_PASS_CONTROL_AUDIBILITIES, "two_pass_control_audibility", "relative")
 
 
 def _normalize_scanner_mains_vote(raw_value):
@@ -1299,6 +1306,7 @@ def _apply_user_config(defaults, user_config):
     defaults["azimuth_estimate_method"] = _normalize_azimuth_estimate_method(defaults.get("azimuth_estimate_method"))
     defaults["crt_detect_mode"] = _normalize_crt_detect_mode(defaults.get("crt_detect_mode"))
     defaults["scanner_mains_vote"] = _normalize_scanner_mains_vote(defaults.get("scanner_mains_vote"))
+    defaults["two_pass_control_audibility"] = _normalize_two_pass_control_audibility(defaults.get("two_pass_control_audibility"))
     defaults["mains_notch_center"] = _normalize_mains_notch_center(defaults.get("mains_notch_center"))
     defaults["vocal_mix_volume"] = _normalize_mix_volume(defaults.get("vocal_mix_volume"), "vocal_mix_volume")
     defaults["background_mix_volume"] = _normalize_mix_volume(defaults.get("background_mix_volume"), "background_mix_volume")
@@ -1407,6 +1415,10 @@ def load_config():
         # `route.audibility knob=offset ...` joined by `;`, written by scripts/tune_control_curves.py. Empty: every
         # offset 0, the shipped constants.
         "two_pass_control_table": "",
+        # How the control curves class a row's hiss audibility (VALID_TWO_PASS_CONTROL_AUDIBILITIES): "relative" to the
+        # loud rows at -60/-45/-30 dB, or "ear", the w(f)-weighted excess over the threshold in quiet at the critical
+        # level at 0/6/15 dB. A no-op at the all-zero table.
+        "two_pass_control_audibility": "relative",
     }
     defaults.update(_typed_config_defaults())
     config_path = _find_config_path()
@@ -1735,6 +1747,7 @@ TWO_PASS_DEFECT_MAP = bool(CONFIG.get("two_pass_defect_map", False))
 TWO_PASS_CATHAR_REPAIR_FOR_APL = bool(CONFIG.get("two_pass_cathar_repair_for_apl", False))
 AUTO_CATHAR_REPAIR_FOR_APL = bool(CONFIG.get("auto_cathar_repair_for_apl", False))
 TWO_PASS_CONTROL_TABLE = str(CONFIG.get("two_pass_control_table") or "")
+TWO_PASS_CONTROL_AUDIBILITY = str(CONFIG.get("two_pass_control_audibility", "relative"))
 APL_NOISEPRINT_TONAL_S = float(CONFIG.get("apl_noiseprint_tonal_s", 4.0))
 APL_TONAL_SKIP_NEURAL = bool(CONFIG.get("apl_tonal_skip_neural", False))
 APL_SPECTRAL_MARGIN_DB = float(CONFIG["apl_spectral_margin_db"])

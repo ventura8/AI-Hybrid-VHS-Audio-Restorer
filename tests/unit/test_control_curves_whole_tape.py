@@ -2,6 +2,7 @@
 timeline for the whole tape, a zero table keeps the bytes, a moved cell moves only its frames, and a changed table
 re-renders."""
 
+import json
 from unittest import mock
 
 import numpy as np
@@ -52,7 +53,7 @@ def test_a_zero_table_with_the_key_on_keeps_the_key_off_bytes(tmp_path, monkeypa
 
 
 def test_without_a_timeline_a_moved_table_keeps_the_single_pass_bytes(tmp_path, monkeypatch):
-    """A one-scene tape runs the single pass, under which no timeline is written: a moved table cannot reach it."""
+    """With both keys off no timeline is written for the single pass: a moved table cannot reach it."""
     source, restored, _ = _tape(tmp_path, gains=(1.0, 1.0))
     plain_dir = tmp_path / "single" / "apl" / "post"
     monkeypatch.setattr(reference_suppress, "TWO_PASS_CONTROL_CURVES", False)
@@ -63,12 +64,65 @@ def test_without_a_timeline_a_moved_table_keeps_the_single_pass_bytes(tmp_path, 
     assert np.array_equal(off, _samples(reference_suppress.suppress(source, restored, on_dir, SETTINGS)))
 
 
-def test_a_one_scene_tape_writes_no_timeline(tmp_path, monkeypatch):
-    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_CONTROL_CURVES", True)
-    single = Segmentation(8000, [Scene(0, 100, "recording", 0, "speech", {}, {"crackle": False, "clipped": False, "dropouts": 0})], [])
+def _one_scene_run(tmp_path, monkeypatch, curves_on):
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_CONTROL_CURVES", curves_on)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_TRACKED_PRINT", False)
+    original = tmp_path / "o.wav"
+    sf.write(str(original), np.zeros(800), 8000)
+    single = Segmentation(8000, [Scene(0, 800, "recording", 0, "speech", {}, {"crackle": False, "clipped": False, "dropouts": 0})], [])
     with mock.patch.object(two_pass, "_segmentation", return_value=single), mock.patch.object(two_pass, "log_msg"):
-        assert two_pass.run("auto", tmp_path, tmp_path / "o.wav", tmp_path / "v.mkv", tmp_path / "out.mkv", 1.0) is False
+        assert two_pass.run("auto", tmp_path, original, tmp_path / "v.mkv", tmp_path / "out.mkv", 1.0) is False
+
+
+def test_a_one_scene_tape_writes_no_timeline_with_the_keys_off(tmp_path, monkeypatch):
+    _one_scene_run(tmp_path, monkeypatch, False)
     assert not list(tmp_path.rglob(analysis_timeline.FILE_NAME))
+
+
+def test_a_one_scene_tape_writes_the_whole_tape_timeline_into_the_work_folder(tmp_path, monkeypatch):
+    _one_scene_run(tmp_path, monkeypatch, True)
+    document = json.loads((tmp_path / analysis_timeline.FILE_NAME).read_text(encoding="utf-8"))
+    assert document["pieces"] == [[0, 800, 0]] and "warp" not in document
+
+
+def _single_pass(tmp_path, monkeypatch, table):
+    """The reference suppressor of a one-scene tape's single pass, its stage under the work folder holding pass 1's
+    files and the whole-tape timeline `write_single_pass_timeline` wrote."""
+    tmp_path.mkdir()
+    source, restored, _ = _tape(tmp_path, gains=(1.0, 1.0))
+    for stale in tmp_path.rglob(analysis_timeline.FILE_NAME):
+        stale.unlink()
+    monkeypatch.setattr(two_pass_maps.cfg, "TWO_PASS_CONTROL_CURVES", True)
+    two_pass_maps.write_single_pass_timeline(tmp_path, source)
+    audio_dir = tmp_path / "auto_pure_linear" / "post"
+    assert analysis_timeline.for_folder(audio_dir) is not None
+    monkeypatch.setattr(reference_suppress, "TWO_PASS_CONTROL_CURVES", True)
+    monkeypatch.setattr(control_curves, "TABLE", table)
+    return _samples(reference_suppress.suppress(source, restored, audio_dir, SETTINGS))
+
+
+def _plain_single_pass(tmp_path, monkeypatch):
+    tmp_path.mkdir()
+    source, restored, _ = _tape(tmp_path, gains=(1.0, 1.0))
+    monkeypatch.setattr(reference_suppress, "TWO_PASS_CONTROL_CURVES", False)
+    return _samples(reference_suppress.suppress(source, restored, tmp_path / "auto_pure_linear" / "post", SETTINGS))
+
+
+def test_a_one_scene_tape_with_the_zero_table_keeps_its_bytes(tmp_path, monkeypatch):
+    plain = _plain_single_pass(tmp_path / "off", monkeypatch)
+    assert np.array_equal(plain, _single_pass(tmp_path / "on", monkeypatch, control_curves.default_table()))
+
+
+def test_a_moved_table_changes_a_one_scene_tape(tmp_path, monkeypatch):
+    plain = _plain_single_pass(tmp_path / "off", monkeypatch)
+    table = {cell: {"noise_bias": 3.0} for cell in control_curves.CELLS}
+    assert not np.array_equal(plain, _single_pass(tmp_path / "on", monkeypatch, table))
+
+
+def test_a_render_timeline_still_reads_the_work_folder_two_levels_up(tmp_path):
+    _tape(tmp_path, gains=(1.0, 1.0))
+    found = analysis_timeline.for_folder(tmp_path / "two_pass" / "incumbent" / "apl" / "post")
+    assert found is not None and found.pieces
 
 
 def test_a_moved_cell_moves_only_its_own_frames_and_the_ramp():
