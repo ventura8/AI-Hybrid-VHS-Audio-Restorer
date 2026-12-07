@@ -1026,6 +1026,12 @@ VALID_LOUDNORM_LINEAR_FALLBACKS = {"ffmpeg", "gain_limiter"}
 # (profile.has_clipping_any_channel, so a one-channel tape is not halved by the mono mix), and as on
 # 'always', with a WARNING, when the scan left no verdict (cathar._clipping_verdict).
 VALID_CATHAR_DECLIP_MODES = {"always", "detected"}
+# The threshold cathar's declip runs at (modules/declip_threshold.py): 'fixed' passes
+# cathar_declip_threshold, 'detected' the clip plateau measured on the declip's own input, never
+# above it (A-SPADE repairs nothing past the plateau and treats every sample over -t as clipped).
+VALID_CATHAR_DECLIP_THRESHOLD_MODES = {"fixed", "detected"}
+# cathar 0.8.0's declip reconstruction: 'spade' (A-SPADE, the default) or 'social' (social sparsity).
+VALID_CATHAR_DECLIP_METHODS = {"spade", "social"}
 # What the noise-print depth guard does with a print shallower than cathar_noiseprint_min_depth_db:
 # 'scale' scales its magnitudes so it sits exactly that deep, 'drop' denoises without a learned
 # print (as the music profile does), 'quantile' replaces it with the whole-file quantile print
@@ -1193,6 +1199,14 @@ def _normalize_cathar_declip_mode(raw_value):
     return _normalize_choice(raw_value, VALID_CATHAR_DECLIP_MODES, "cathar_declip_mode", "always")
 
 
+def _normalize_cathar_declip_threshold_mode(raw_value):
+    return _normalize_choice(raw_value, VALID_CATHAR_DECLIP_THRESHOLD_MODES, "cathar_declip_threshold_mode", "fixed")
+
+
+def _normalize_cathar_declip_method(raw_value):
+    return _normalize_choice(raw_value, VALID_CATHAR_DECLIP_METHODS, "cathar_declip_method", "spade")
+
+
 def _normalize_cathar_noiseprint_shallow_action(raw_value):
     return _normalize_choice(raw_value, VALID_CATHAR_NOISEPRINT_SHALLOW_ACTIONS, "cathar_noiseprint_shallow_action", "scale")
 
@@ -1350,6 +1364,8 @@ def _apply_user_config(defaults, user_config):
     defaults["cathar_enhance_method"] = _normalize_cathar_enhance_method(defaults.get("cathar_enhance_method"))
     defaults["loudnorm_linear_fallback"] = _normalize_loudnorm_linear_fallback(defaults.get("loudnorm_linear_fallback"))
     defaults["cathar_declip_mode"] = _normalize_cathar_declip_mode(defaults.get("cathar_declip_mode"))
+    defaults["cathar_declip_threshold_mode"] = _normalize_cathar_declip_threshold_mode(defaults.get("cathar_declip_threshold_mode"))
+    defaults["cathar_declip_method"] = _normalize_cathar_declip_method(defaults.get("cathar_declip_method"))
     defaults["cathar_dehum_freq"] = _normalize_cathar_dehum_freq(defaults.get("cathar_dehum_freq"))
     defaults["cathar_noiseprint_shallow_action"] = _normalize_cathar_noiseprint_shallow_action(
         defaults.get("cathar_noiseprint_shallow_action")
@@ -1409,6 +1425,10 @@ def load_config():
         # detection (0, `dehum --freq 0`). Both defaults are what every release has run, so every
         # output keeps its bytes; the C3 listening session judges the other values.
         "cathar_declip_mode": "always",
+        # v1.5.2: the declip's threshold ('fixed' cathar_declip_threshold, or 'detected' the measured
+        # clip plateau) and its method ('spade' or 'social'); both defaults keep every output's bytes.
+        "cathar_declip_threshold_mode": "fixed",
+        "cathar_declip_method": "spade",
         "cathar_dehum_freq": CATHAR_DEHUM_FREQ_SCANNER,
         # The noise-print depth guard's answer to a shallow print (VALID_CATHAR_NOISEPRINT_SHALLOW_ACTIONS);
         # read only when cathar_noiseprint_min_depth_db is over 0, so the default changes no output.
@@ -1621,6 +1641,8 @@ CATHAR_INPAINT_ITERATIONS = int(CONFIG.get("cathar_inpaint_iterations", 3))
 CATHAR_ENABLE_DECLIP = bool(CONFIG.get("cathar_enable_declip", True))
 CATHAR_DECLIP_THRESHOLD = float(CONFIG.get("cathar_declip_threshold", 0.95))
 CATHAR_DECLIP_MODE = str(CONFIG.get("cathar_declip_mode", "always"))
+CATHAR_DECLIP_THRESHOLD_MODE = str(CONFIG.get("cathar_declip_threshold_mode", "fixed"))
+CATHAR_DECLIP_METHOD = str(CONFIG.get("cathar_declip_method", "spade"))
 CATHAR_DECLIP_CHUNKED = bool(CONFIG.get("cathar_declip_chunked", False))
 CATHAR_DECLIP_CHUNK_MINUTES = float(CONFIG.get("cathar_declip_chunk_minutes", 5.0))
 CATHAR_ENABLE_DEHUM = bool(CONFIG.get("cathar_enable_dehum", True))

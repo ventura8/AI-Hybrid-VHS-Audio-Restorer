@@ -30,7 +30,7 @@ from pathlib import Path
 
 import soundfile as sf
 
-from . import cathar_spans, config, event_repair, wav_blocks
+from . import cathar_spans, config, declip_threshold, event_repair, wav_blocks
 from .azimuth_shift import shift_map
 from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
@@ -144,7 +144,7 @@ def _declip(current, work_dir, context):
 
     if not config.CATHAR_ENABLE_DECLIP:
         return current
-    cmd = ["declip", "--method", "spade", "--threshold", str(config.CATHAR_DECLIP_THRESHOLD)]
+    cmd = declip_threshold.declip_command(declip_threshold.declip_threshold(current))
     labels = ("Peak Saturation Declip", "Cathar Declip", context[1])
     return cathar._run_confinable("declip", cmd, current, stage_output(work_dir, "declipped", current), labels)
 
