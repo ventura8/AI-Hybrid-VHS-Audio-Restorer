@@ -66,8 +66,9 @@ SWITCHES = {"two_pass_enable": True, "two_pass_control_curves": True, "two_pass_
 # The ear judges at the calibrated listener's level (86.8 dB SPL): the scorer reads it at import, so it is set before.
 LISTENER = "user"
 # One bounded step per knob: about one tie band of the readings each moves (the v10 loops' grids stepped the
-# suppressor's bias by 0.5 and the fill by 6 dB; half of that keeps a cell's move inside one percept step).
-STEPS = {"noise_bias": 0.5, "gain_floor_db": 2.0, "fill_db": 3.0}
+# suppressor's bias by 0.5 and the fill by 6 dB; half of that keeps a cell's move inside one percept step). Both ways:
+# a negative (hold-back) step is a move like any other (the table agent, 2026-12-07: bias 0.25, floor and fill 3 dB).
+STEPS = {"noise_bias": 0.25, "gain_floor_db": 3.0, "fill_db": 3.0}
 CELLS = control_curves.CELLS
 MOVES = tuple((knob, sign) for knob in control_curves.KNOBS for sign in (1, -1))
 DIRECTIONS = {"up": (1,), "down": (-1,), "both": (1, -1)}

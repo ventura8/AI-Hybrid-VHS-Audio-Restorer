@@ -3385,7 +3385,7 @@ python -m scripts.tune_control_curves [--engine apl|cathar]
 ```
 
 - One round is one cell (route x hiss audibility, 16 cells) and its six
-  one-step moves: `noise_bias` +-0.5, `gain_floor_db` +-2 dB, `fill_db`
+  one-step moves: `noise_bias` +-0.25, `gain_floor_db` +-3 dB, `fill_db`
   +-3 dB, inside `control_curves.BOUNDS`. A candidate is the incumbent with
   `two_pass_control_curves` on and the moved table as
   `two_pass_control_table`, the one-line form `control_curves.encode_table`

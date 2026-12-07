@@ -48,7 +48,7 @@ def test_a_step_stays_inside_its_bound():
     table[CELL]["noise_bias"] = 3.0
     assert tcc.stepped(table, CELL, "noise_bias", 1) is None
     down = tcc.stepped(table, CELL, "noise_bias", -1)
-    assert down[CELL]["noise_bias"] == 2.5 and table[CELL]["noise_bias"] == 3.0
+    assert down[CELL]["noise_bias"] == 2.75 and table[CELL]["noise_bias"] == 3.0
     table[CELL]["fill_db"] = 11.0
     assert tcc.stepped(table, CELL, "fill_db", 1)[CELL]["fill_db"] == 12.0
 
@@ -57,7 +57,7 @@ def test_a_cell_offers_each_knob_up_and_down():
     moves = tcc.cell_moves(tcc.SWITCHES, CELL)
     assert len(moves) == 6
     lines = sorted(settings[tcc.TABLE_KEY] for settings in moves.values())
-    assert "speech.audible noise_bias=0.5" in lines and "speech.audible gain_floor_db=-2" in lines
+    assert "speech.audible noise_bias=0.25" in lines and "speech.audible gain_floor_db=-3" in lines
     assert all(settings["two_pass_control_curves"] for settings in moves.values())
 
 
