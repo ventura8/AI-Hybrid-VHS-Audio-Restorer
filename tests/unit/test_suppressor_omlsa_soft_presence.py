@@ -143,3 +143,20 @@ def test_the_suppressor_tells_the_presence_where_its_block_starts(tmp_path):
     )
     suppressor.seek(5)
     assert suppressor.soft_presence.first == 5
+
+
+def test_a_restored_file_longer_than_its_reference_reads_every_weight(tmp_path):
+    path = tmp_path / "short.wav"
+    sf.write(str(path), np.random.default_rng(5).normal(0.0, 1e-3, 4096).astype(np.float32), RATE, subtype="FLOAT")
+    reader = suppressor_gain.SoftPresence(np.ones(spectral_suppress.FRAME // 2 + 1), RATE, path)
+    with sf.SoundFile(str(path)) as handle:
+        count = spectral_suppress._frame_count(handle.frames)
+    # The restored file's last block runs three frames past the reference's end.
+    block = np.zeros((count + 3, 1, spectral_suppress.FRAME // 2 + 1), dtype=complex)
+    reader.seek(0)
+    reader.read_block(block)
+    weights = [reader.raise_presence(np.zeros(spectral_suppress.FRAME // 2 + 1)) for _ in range(len(block))]
+    assert len(weights) == count + 3
+    reader.seek(count + 3)
+    reader.read_block(block[:2])
+    assert len(list(reader.weights)) == 2
