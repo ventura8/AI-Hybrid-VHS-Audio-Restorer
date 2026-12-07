@@ -39,17 +39,43 @@ def channel_key(event):
 
 def merged_gaps(gaps, rate, severity):
     """`gaps` (`(event, start, stop)`) in time order, those on one channel that overlap or touch joined, and a dropout
-    with a gap within `MERGE_S`: the joined gap keeps the event `severity` reads higher, over the union of the spans."""
+    with a gap within `MERGE_S`: the joined gap keeps the event `severity` reads higher, over the union of the spans.
+    A gap on every channel (channel None) joins the gaps of any channel it reaches, and the joined gap then covers
+    every channel, so no channel's hole is repaired reading the other's as context."""
     reach = int(round(MERGE_S * rate))
     merged, last = [], {}
-    for event, start, stop in sorted(gaps, key=lambda item: item[1]):
-        index = last.get(channel_key(event))
-        if index is not None and start - merged[index][2] <= _reach(merged[index][0], event, reach):
-            merged[index] = _joined(merged[index], (event, start, stop), severity)
-            continue
-        last[channel_key(event)] = len(merged)
-        merged.append((event, start, stop))
-    return merged
+    for item in sorted(gaps, key=lambda entry: entry[1]):
+        item = _absorbed(merged, last, item, (reach, severity))
+        last = _live(last, merged)
+        last[channel_key(item[0])] = len(merged)
+        merged.append(item)
+    return [item for item in merged if item is not None]
+
+
+def _absorbed(merged, last, item, rule):
+    """`item` joined with each latest merged gap it reaches (those left None in `merged`); `rule` is
+    `(reach, severity)`."""
+    reach, severity = rule
+    for index in sorted({index for index in _candidates(last, item[0]) if _reaches(merged[index], item, reach)}):
+        item = _joined(merged[index], item, severity)
+        merged[index] = None
+    return item
+
+
+def _live(last, merged):
+    return {key: index for key, index in last.items() if merged[index] is not None}
+
+
+def _candidates(last, event):
+    """The indices of the latest merged gaps `event` could join: its own channel's and the all-channel one, or every
+    channel's for an all-channel event."""
+    if event.get("channel") is None:
+        return list(last.values())
+    return [last[key] for key in (channel_key(event), repr(None)) if key in last]
+
+
+def _reaches(first, second, reach):
+    return second[1] - first[2] <= _reach(first[0], second[0], reach)
 
 
 def _reach(first, second, reach):
@@ -59,7 +85,9 @@ def _reach(first, second, reach):
 
 def _joined(first, second, severity):
     event = first[0] if severity(first[0]) >= severity(second[0]) else second[0]
-    return event, first[1], max(first[2], second[2])
+    if first[0].get("channel") != second[0].get("channel"):
+        event = {**event, "channel": None}
+    return event, min(first[1], second[1]), max(first[2], second[2])
 
 
 def plan(scaled, rate, severity):
