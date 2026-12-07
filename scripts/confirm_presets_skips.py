@@ -18,10 +18,10 @@ SKIP_MARK = "nothing to restore"
 
 
 def skipped_names(log_path, names):
-    """The `names` whose `[Skip] <name>.mkv: ... nothing to restore` line is in `log_path`."""
+    """The `names` whose `[Skip] <name>.<ext>: ... nothing to restore` line is in `log_path`."""
     path = Path(log_path)
     text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
-    return [n for n in names if re.search(rf"\[Skip\] {re.escape(n)}\.mkv: [^\n]*{SKIP_MARK}", text)]
+    return [n for n in names if re.search(rf"\[Skip\] {re.escape(n)}\.[^:\s]+: [^\n]*{SKIP_MARK}", text)]
 
 
 def record_skips(ctx, label, missing, log_path):
