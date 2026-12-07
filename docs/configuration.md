@@ -839,6 +839,45 @@ counts from `WOW_MIN_CENTS` (0.6 %, 1.5 times a deck's 0.4 % WRMS
 ceiling); the margin stands, because faint tones that track their own noise
 read 8-13 cents.
 
+**The hum confirmation** (`two_pass_wow_hum_confirm`, false;
+`modules/wow_hum.py`) gives the wow correction a second way to confirm a
+scene. Speech seldom holds a partial for the held-runs check, so where that
+check refuses, the strongest 50/60 Hz mains harmonic recorded on the tape (the
+2nd to the 6th) is tracked as a second speed reference. Each harmonic is
+heterodyned to 0 Hz, low-passed at 6 Hz and read in 0.25 s blocks against the
+8-40 Hz band beside it; the one clear of the noise (10 dB) in the most blocks
+is kept, and it must be clear in at least 50 % of them. Its relative speed and
+the whine's, each less its mean and its 0.3 Hz trend, with 1 s trimmed at each
+edge, are compared over the clear blocks: accepted at Fisher's z of 6 or more
+and a slope of 0.5-2. Without the detrend and the trim two steady signals read
+r 0.98. Where it accepts, the scene counts as confirmed, as with the held
+runs; an absent, masked or steady hum (one leaking in from the capture chain)
+refuses, and the INFO line carries both reasons. The steady-whine and lock
+gates still run first.
+
+The design study (2026-12-07; synthetic speech, 20 s scenes, 1,000 null
+scenes in four classes, 256 wowed scenes of 0.1-0.5 % at 0.5-4 Hz, whine at
+6-20 dB SNR, hum at -36 to -24 dB re speech on the tape, on the capture chain
+or absent):
+
+| Confirmation | Wowed accepted | Null accepts |
+| --- | --- | --- |
+| Held runs (shipped) | 19 of 158 | 0 of 1,000 |
+| Speech pitch, quadratic detrend, z >= 3 | 15 of 158 | 0 of 1,000 |
+| Speech pitch, other variants and coherence | 0-2 of 158 | 0-1 of 1,000 |
+| Hum on the tape, z >= 4 | 33 of 52 with hum on tape | 0 of 1,000 |
+| Hum on tape, z >= 6 (built) | 30 of 52 with hum on tape | 0 of 1,000 |
+
+The null classes were N1, a steady whine; N2, a steady whine with the
+programme's own pitch drift; N3, a whine with its own wow and none in the
+programme; N4, N3 with programme drift. The steady-whine check alone refused
+all 500 N1 and N2 scenes; the largest null z with the slope in range was 1.97.
+The tracker locked on 158 of the 256 wowed scenes: it loses the whine at
+0.3-0.5 % wow below about 14 dB SNR, so no confirmation sees those scenes.
+`tests/unit/test_wow_hum.py` carries the four null classes at 12 s, with hum
+on the tape and on the capture chain, and a recall check. Off keeps every
+output's bytes until the AI ear confirms it.
+
 **The bounded tracked print** (`tracked_print_bounded`, false; variant V2 of
 the suppressor-dulling study) caps the print's level scale and its SPP raise
 at `tracked_print_max_raise_db` (3 dB, not 12) and applies the SPP raise only
@@ -2151,6 +2190,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_hum_subtract` | PENDING |
 | `two_pass_notch_spans` | PENDING (v1.5.2) |
 | `two_pass_wow_correct` | not screened (no Tata scene): off |
+| `two_pass_wow_hum_confirm` | not screened (no Tata scene has wow): off |
 | `suppress_cepstral_smoothing` | tripped (0 material, 13 strict): off |
 | `suppress_omlsa_gain` | tripped (0 material, 13 strict): off |
 | `suppress_masking_floor` | tripped (7 material, 18 strict): off |

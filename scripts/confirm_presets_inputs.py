@@ -38,6 +38,7 @@ SINGLE_PASS_KEYS = (
     "suppress_omlsa_gain",
     "reference_suppress_soft_guard",
     "two_pass_wow_correct",
+    "two_pass_wow_hum_confirm",
 )
 
 
