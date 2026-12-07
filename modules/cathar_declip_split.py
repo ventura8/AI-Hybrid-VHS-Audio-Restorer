@@ -34,7 +34,7 @@ from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 import numpy as np
 import soundfile as sf
 
-from . import batch_free_memory, batch_jobs, cathar_declip_chunks, memory_guard, ram_reservations
+from . import batch_free_memory, batch_jobs, cathar_declip_chunks, declip_threshold, memory_guard, ram_reservations
 from .batch_jobs import physical_cores, total_ram_gb
 from .cathar_wav import cathar_files
 from .process_owner import current, owned_by
@@ -206,11 +206,31 @@ def _declip_one(cmd_args, part, out, total_duration, owner):
         return out
 
 
-def _run_parts(cmd_args, pairs, workers, total_duration):
+def _run_parts(cmd_args, pairs, workers, total_duration, thresholds=None):
+    """Every part at once; with `thresholds` (one per channel, `detected`) each part's command takes its channel's."""
     owner = current()
+    per_part = _part_commands(cmd_args, len(pairs), thresholds)
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(_declip_one, cmd_args, part, out, total_duration, owner) for part, out in pairs]
+        futures = [pool.submit(_declip_one, args, part, out, total_duration, owner) for args, (part, out) in zip(per_part, pairs)]
         _settle(futures, [part for part, _out in pairs])
+
+
+def _part_commands(cmd_args, parts, thresholds):
+    """Each part's command: `cmd_args` as given, or, with per-channel `thresholds`, its channel's `-t` in place of the
+    placeholder (the parts run channel by channel, each channel's chunks in order)."""
+    if thresholds is None:
+        return [cmd_args] * parts
+    chunks = parts // len(thresholds)
+    return [declip_threshold.with_threshold(cmd_args, value) for value in thresholds for _chunk in range(chunks)]
+
+
+def _thresholds(input_wav, cmd_args, threshold):
+    """`(plan_threshold, per_channel)`: `threshold` as given, or, when `cmd_args` carry `detected`'s placeholder, the
+    per-channel `-t` measured now (the cuts keep clear of the lowest)."""
+    if declip_threshold.DETECTED not in cmd_args:
+        return threshold, None
+    per_channel = declip_threshold.channel_thresholds(input_wav)
+    return min(per_channel), per_channel
 
 
 def _plan(input_wav, chunk_s, threshold):
@@ -244,6 +264,7 @@ def declip_channels(cmd_args, input_wav, tmp_wav, total_duration=None, chunk_s=0
     writes the merged result to `tmp_wav`; `threshold` is the declip's own, which the cuts keep clear of. The parts
     running at once reserve their need at the longest planned span (`ram_reservations.topped_up`), and a part that
     cannot fit the commit limit fails the stage before anything is split (`refuse_past_commit`)."""
+    threshold, per_channel = _thresholds(input_wav, cmd_args, threshold)
     spans, rate, channels = _plan(input_wav, chunk_s, threshold)
     span_s = longest_span_s(spans, rate)
     part_gb = part_need_gb(span_s, 1.0)
@@ -253,7 +274,7 @@ def declip_channels(cmd_args, input_wav, tmp_wav, total_duration=None, chunk_s=0
         _split(input_wav, spans, pairs)
         workers = worker_count(len(pairs), part_gb, whole_need_gb(spans[-1][1], rate, channels))
         with ram_reservations.topped_up("the chunked declip", workers * part_gb):
-            _run_parts(cmd_args, pairs, workers, total_duration)
+            _run_parts(cmd_args, pairs, workers, total_duration, per_channel)
         _merge([out for _part_in, out in pairs], channels, rate, tmp_wav)
     finally:
         _remove([path for pair in pairs for path in pair])
