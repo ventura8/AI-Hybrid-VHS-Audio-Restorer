@@ -93,6 +93,7 @@ def test_check_features_allows_local_holdout_and_all_inputs():
         "suppress_cepstral_smoothing",
         "suppress_omlsa_gain",
         "reference_suppress_soft_guard",
+        "two_pass_wow_correct",
     ],
 )
 def test_stage_switches_that_run_on_one_scene_tapes_are_single_pass_keys(key):
