@@ -28,31 +28,166 @@ group keeps that span unless a render of its own passes every guard, moves no re
 (`judge.prefer_over`). When every group keeps it, the incumbent render is muxed as it is. In auto the incumbent runs the engine
 with the whole tape's AUTO strategy, as `processing._process_auto_mode` does. APL's music stem path
 (`apl_music_stem_path`, off by default) is not used inside two-pass: `render` runs the mode's `restore_step`.
+
+`two_pass_model_switch` and `two_pass_region_select` (both off) add candidates to the same gate and join a kept one
+through the gain-domain blend (`modules/two_pass_switch.py`, `modules/region_blend.py`).
 """
 
+import copy
 import hashlib
 import json
-import shutil
+import sys
 from dataclasses import dataclass, field
-from math import gcd
 from pathlib import Path
 
-import numpy as np
 import soundfile as sf
-from scipy.signal import resample_poly
 
 from . import config as cfg
-from . import vhs_analysis, vhs_segments
+from . import (
+    mains_vote,
+    two_pass_cathar_auto,
+    two_pass_cluster,
+    two_pass_concurrency,
+    two_pass_search,
+    two_pass_switch,
+    vhs_analysis,
+    vhs_segments,
+    wow_correct,
+)
+from .gate_text import pick_replay_text, verdict_text
+from .log_context import log_prefix
+
+# The stitch, the presets and the incumbent gate live in their own modules (`two_pass_stitch`, `two_pass_group_presets`,
+# `two_pass_incumbent`); every name stays importable from here, and the names they call back through this module
+# (`render`, `_scan`, `_scanned`, `level_gain`, `render_key`, `_engine_available`, `_blend`, `BLOCK`) are looked up here.
+from .two_pass_group_presets import (
+    _engine_available,
+    _engine_render_keys,
+    _preset_or_reuse,
+    _preset_render,
+    _preset_stamp,
+    _presets_wanted,
+    _unfinished_cleared,
+    add_presets,
+    children_judgeable,
+    preset_judged_seconds,
+    render_key,
+    render_preset,
+)
+from .two_pass_incumbent import (
+    INCUMBENT,
+    Incumbent,
+    _gate_cluster,
+    _gate_short,
+    apply_choice,
+    gate,
+    judged_files,
+    render_incumbent,
+)
+from .two_pass_maps import set_group_maps, stamp_maps, with_maps, write_defect_map, write_timeline
+from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
+from .two_pass_stitch import (
+    BLOCK,
+    LEVEL_FRAME,
+    LOUD_PERCENTILE,
+    MAX_GAIN_DB,
+    SILENT_DB,
+    Plan,
+    _as_channels,
+    _blend,
+    _copy,
+    _fade,
+    _fit,
+    _half_fade,
+    _margin_periods,
+    _ordered_scenes,
+    _owners,
+    _piece_of,
+    _read_at,
+    _read_span,
+    _render_channels,
+    _render_pos,
+    _render_rate,
+    _resampled_read,
+    _scaled,
+    _span,
+    _write_scene,
+    adaptive_fade,
+    correlation,
+    cut_incumbent,
+    level_gain,
+    loud_level_db,
+    stitch,
+    write_group_source,
+)
+
+# Each `@timed` step logs its elapsed time and `@timed_run` logs the run's totals per step (`two_pass_timing`):
+# logging only, no audio or verdict reads them. `run` also starts and ends with the ear's memos cleared (`judge_memo`).
+from .two_pass_timing import timed, timed_run
 from .utils import log_msg
 
+# The re-exported names (the module's own stay importable as before).
+__all__ = [
+    "_plain",
+    "sys",
+    "BLOCK",
+    "INCUMBENT",
+    "Incumbent",
+    "LEVEL_FRAME",
+    "LOUD_PERCENTILE",
+    "MAX_GAIN_DB",
+    "Plan",
+    "SILENT_DB",
+    "_as_channels",
+    "_blend",
+    "_copy",
+    "_engine_available",
+    "_engine_render_keys",
+    "_fade",
+    "_fit",
+    "_gate_cluster",
+    "_gate_short",
+    "_half_fade",
+    "_margin_periods",
+    "_ordered_scenes",
+    "_owners",
+    "_piece_of",
+    "_preset_or_reuse",
+    "_preset_render",
+    "_preset_stamp",
+    "_presets_wanted",
+    "_read_at",
+    "_read_span",
+    "_render_channels",
+    "_render_pos",
+    "_render_rate",
+    "_resampled_read",
+    "_scaled",
+    "_span",
+    "_unfinished_cleared",
+    "_write_scene",
+    "adaptive_fade",
+    "add_presets",
+    "apply_choice",
+    "children_judgeable",
+    "correlation",
+    "cut_incumbent",
+    "gate",
+    "judged_files",
+    "level_gain",
+    "loud_level_db",
+    "preset_judged_seconds",
+    "render_incumbent",
+    "render_key",
+    "render_preset",
+    "stitch",
+    "write_group_source",
+]
+
 APL, CATHAR, AUTO = "auto_pure_linear", "cathar", "auto"
-INCUMBENT = "incumbent"
 MODES = (AUTO, APL, CATHAR)
-BLOCK = 1 << 18
-LEVEL_FRAME = 1024
-LOUD_PERCENTILE = 70.0
-MAX_GAIN_DB = 12.0
-SILENT_DB = -90.0
+# The pre-conditioned audio each render folder's chain ran on (the whole tape's, for the switch's tape prints).
+PRECONDITIONED = {}
 
 
 @dataclass
@@ -67,6 +202,11 @@ class Group:
     strategies: dict = field(default_factory=dict)
     gain: float = 1.0
     events: list = field(default_factory=list)
+    defect_map: dict = None
+    cathar_repair_map: dict = None
+    source: Path = None
+    pending: bool = False
+    number: int = 0
 
     def seconds(self, rate):
         """The group's scene time (padding excluded)."""
@@ -87,25 +227,6 @@ def group_scenes(scenes):
     return list(groups.values())
 
 
-def _pad_bounds(scene, pad, total):
-    return max(0, scene.start - pad), min(total, scene.stop + pad)
-
-
-def write_group_source(original, group, folder, pad):
-    """The group's padded scenes joined into `folder/source.wav`; records each piece's `(lo, hi, offset)`."""
-    path = folder / "source.wav"
-    info = sf.info(str(original))
-    group.pieces, offset = [], 0
-    with sf.SoundFile(str(original)) as reader, sf.SoundFile(str(path), "w", info.samplerate, info.channels, "FLOAT") as writer:
-        for scene in group.scenes:
-            lo, hi = _pad_bounds(scene, pad, info.frames)
-            reader.seek(lo)
-            writer.write(reader.read(hi - lo, dtype="float32", always_2d=True))
-            group.pieces.append((lo, hi, offset))
-            offset += hi - lo
-    return path
-
-
 def group_events(events, group, rate):
     """Pass 1's events (tape samples at `rate`) in the group file's own timeline, in seconds.
 
@@ -123,12 +244,38 @@ def group_events(events, group, rate):
     return sorted(mapped, key=lambda event: event["start_s"])
 
 
+_SCAN_MEMO = {}
+
+
 def _scanned(group, source, engine):
-    """The scanner's strategy for the group, carrying the group's events when `two_pass_repair_events` is on."""
-    strategy = _scan(source, engine)
+    """The scanner's strategy for the group, carrying the group's events when `two_pass_repair_events` is on.
+
+    The scan is memoized per (source sha256, engine) within one run (`run` clears it), so the own render, the other
+    engine's and the presets share one scanner call; each caller gets its own deep copy, equal to a fresh scan's.
+    """
+    strategy = _memo_scan(source, engine)
     if group.events and isinstance(strategy, dict):
         strategy["repair_events"] = list(group.events)
-    return strategy
+    return with_maps(group, strategy)
+
+
+def file_sha256(path):
+    """The sha256 of `path`'s bytes, streamed."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _memo_scan(source, engine):
+    """`_scan(source, engine)`, once per (content, engine) in this run; a deep copy, so a caller's edits stay its own."""
+    if not Path(source).is_file():
+        return _scan(source, engine)
+    key = (file_sha256(source), engine)
+    if key not in _SCAN_MEMO:
+        _SCAN_MEMO[key] = _scan(source, engine)
+    return copy.deepcopy(_SCAN_MEMO[key])
 
 
 def _mode(engine):
@@ -148,14 +295,26 @@ def render(source, folder, engine, strategy, duration=None):
 
     `duration` is the `total_duration` the chain runs with (the source's own length when None); the incumbent takes the
     single pass's, the video's, so it is that pass exactly where duration decides (cathar's noise-print length).
+    A render queued on the cathar worker (`two_pass_concurrent_cathar`) is taken from it instead.
     """
+    queued = two_pass_concurrency.take(folder, engine)
+    rendered = queued.result() if queued is not None else two_pass_concurrency.DEFERRED
+    if rendered is two_pass_concurrency.DEFERRED:
+        return _render_now(source, folder, engine, strategy, duration)
+    return rendered
+
+
+def _render_now(source, folder, engine, strategy, duration=None):
+    """`render` in this thread."""
     from . import processing
 
     if duration is None:
         duration = sf.info(str(source)).duration
     engine_dir = folder / engine
     engine_dir.mkdir(parents=True, exist_ok=True)
+    strategy = two_pass_cathar_auto.for_render(engine, strategy)
     clean, strategy = processing._resolve_preconditioned_audio(engine_dir, source, duration, engine, strategy)
+    PRECONDITIONED[str(Path(folder))] = clean
     step, dir_name = _mode(engine).restore_step(strategy)
     out_dir = engine_dir / dir_name
     out_dir.mkdir(exist_ok=True)
@@ -195,9 +354,10 @@ def _ear_pick(group, source, folder, default):
             group.strategies[engine] = strategy
             group.renders[engine] = render(source, folder, engine, strategy)
         verdicts[engine] = judge.judge(source, group.renders[engine])
-    choice = judge.prefer(verdicts, default)
+    choice = judge.prefer(verdicts, default, cfg.EAR_JUDGE_PREFER_MUSIC)
     _warn_unread(verdicts, default)
-    log_msg(f"    [Two-pass] Ear pick: {choice} (rule {default}; " + ", ".join(_verdict_text(e, v) for e, v in verdicts.items()) + ")")
+    entries = ", ".join(verdict_text(e, v) for e, v in verdicts.items())
+    log_msg(f"    [Two-pass] Ear pick: {choice} (rule {default}; {entries})" + pick_replay_text(verdicts, judge.RANKING))
     return choice
 
 
@@ -207,202 +367,53 @@ def _warn_unread(verdicts, default):
         log_msg(f"    [Two-pass] WARNING: the ear read neither render; keeping the rule's {default}.", level="WARNING")
 
 
-def _verdict_text(engine, verdict):
-    distance = "unread" if verdict.distance is None else f"{verdict.distance:.2f}"
-    return f"{engine} {distance}" + (f" trips {len(verdict.trips)}" if verdict.trips else "")
+@timed("group engine renders")
+def _decide(mode, group, source, folder, rate, tape_engine=None, skip_own=False):
+    """Sets the group's engine, renders it with the group's own scan, and matches its level to the group's source.
 
-
-def _decide(mode, group, source, folder, rate, tape_engine=None):
-    """Sets the group's engine, renders it with the group's own scan, and matches its level to the group's source."""
+    With `skip_own` (an incumbent and `two_pass_engine_candidate` off) a group whose engine is the tape's own is not
+    rendered with it: the incumbent span stands for that render, and the gate weighs it against the other engine
+    (rendered where the ear pick asks for it) and the presets. `group.engine` then names the tape's engine with no
+    render until the gate sets the choice.
+    """
     engine = rule_engine(mode, group, tape_engine)
     if engine is None:
         return False
-    group.strategies[engine] = _scanned(group, source, engine)
+    group.strategies[engine] = group.strategies.get(engine) or _scanned(group, source, engine)
+    if skip_own and engine == tape_engine:
+        _render_other(mode, group, (source, folder, rate), engine)
+        group.engine = engine
+    else:
+        _render_own(mode, group, (source, folder, rate), engine)
+    return True
+
+
+def _render_own(mode, group, where, engine):
+    """The ear pick where it applies, the chosen engine's render and its level gain; `where` is `(source, folder,
+    rate)`."""
+    source, folder, rate = where
     if _wants_ear_pick(mode, group, rate):
         engine = _ear_pick(group, source, folder, engine)
     group.engine = engine
     if engine not in group.renders:
         group.renders[engine] = render(source, folder, engine, group.strategies[engine])
     group.gain = level_gain(source, group.renders[engine])
-    return True
 
 
-def loud_level_db(path):
-    """The mean-square level (dB) of the loud frames (>= p70 of 1024-sample frame power) of `path`'s mono mix, streamed."""
-    powers = []
-    with sf.SoundFile(str(path)) as handle:
-        for block in handle.blocks(blocksize=LEVEL_FRAME * 256, dtype="float32", always_2d=True):
-            mono = block.mean(axis=1)
-            count = len(mono) // LEVEL_FRAME
-            powers.append(np.mean(mono[: count * LEVEL_FRAME].reshape(count, LEVEL_FRAME).astype(np.float64) ** 2, axis=1))
-    power = np.concatenate(powers) if powers else np.zeros(0)
-    if not len(power):
-        return None
-    loud = power[power >= np.percentile(power, LOUD_PERCENTILE)]
-    return float(10.0 * np.log10(np.mean(loud) + 1e-20))
-
-
-def level_gain(source, restored):
-    """The amplitude gain that puts `restored`'s loud frames at `source`'s level (1 when either is unreadable).
-
-    `source` is the level reference: the group's source without an incumbent, the incumbent's span with one (`gate`).
-
-    Each engine (and its neural stage's own normalisation) leaves a group at its own level; the single pass has one
-    level for the tape, so the groups are each brought to their source's before the seams are joined (the ear read
-    the level ride 1.6-2.6 LU up on the Tata tapes without it, 2026-12-01).
-    """
-    source_db, restored_db = loud_level_db(source), loud_level_db(restored)
-    if source_db is None or restored_db is None or restored_db < SILENT_DB:
-        return 1.0
-    gain_db = float(np.clip(source_db - restored_db, -MAX_GAIN_DB, MAX_GAIN_DB))
-    return float(10.0 ** (gain_db / 20.0))
+def _render_other(mode, group, where, engine):
+    """The engine that is not `engine`, rendered with its own scan where the ear pick asks for it;
+    `where` is `(source, folder, rate)`."""
+    source, folder, rate = where
+    if not _wants_ear_pick(mode, group, rate):
+        return
+    other = CATHAR if engine == APL else APL
+    group.strategies[other] = group.strategies.get(other) or _scanned(group, source, other)
+    group.renders[other] = render(source, folder, other, group.strategies[other])
 
 
 def _wants_ear_pick(mode, group, rate):
     """True when auto lets the ear choose the engine of a group this long."""
     return mode == AUTO and cfg.TWO_PASS_ENGINE_EAR_PICK and group.seconds(rate) >= cfg.TWO_PASS_EAR_PICK_MIN_S
-
-
-def _render_rate(groups):
-    """The stitch's rate: group 0's render's (each group is read through its own rate and resampled to it)."""
-    return sf.info(str(groups[0].renders[groups[0].engine])).samplerate
-
-
-def _piece_of(group, scene):
-    index = group.scenes.index(scene)
-    return group.pieces[index]
-
-
-def _read_span(group, scene, start, stop, rate_in, rate_out):
-    """Tape samples `[start, stop)` (at `rate_in`) of `scene`'s render, at `rate_out`, as `(n, channels)`.
-
-    The positions are mapped through the render's own rate (a kept span is the incumbent's cut, at the incumbent's
-    rate). When the render's rate is not `rate_out`, the span is read with a margin on both sides on the whole render's
-    resampling grid and trimmed, so consecutive blocks and seams equal one resample of the whole render (resampling
-    each block alone put the filter's edge transients, clicks, at every block boundary).
-    """
-    lo, _hi, offset = _piece_of(group, scene)
-    first = _render_pos(offset - lo, start, rate_in, rate_out)
-    count = _render_pos(offset - lo, stop, rate_in, rate_out) - first
-    with sf.SoundFile(str(group.renders[group.engine])) as handle:
-        data = _resampled_read(handle, first, count, rate_out)
-    return data * np.float32(group.gain)
-
-
-def _resampled_read(handle, first, count, rate_out):
-    """`count` samples from `first` of `handle`'s render resampled (as a whole) to `rate_out`, zero past its ends."""
-    own = handle.samplerate
-    if own == rate_out:
-        return _read_at(handle, first, count)
-    common = gcd(own, rate_out)
-    up, down = rate_out // common, own // common
-    margin = _margin_periods(up, down)
-    base = first // up - margin
-    native = _read_at(handle, base * down, (first + count) * down // up + 1 + margin * down - base * down)
-    skip = first - base * up
-    return _fit(resample_poly(native, up, down, axis=0, padtype="line").astype(np.float32)[skip:], count)
-
-
-def _margin_periods(up, down):
-    """Whole resampling periods (`down` native samples each) covering twice `resample_poly`'s filter half-length."""
-    half_native = 10 * max(up, down) / up
-    return int(np.ceil(2 * half_native / down)) + 1
-
-
-def _fit(data, count):
-    """`data` cut or zero-padded to `count` frames."""
-    return np.pad(data[:count], ((0, max(0, count - len(data))), (0, 0)))
-
-
-def _render_pos(shift, tape, rate_in, rate_out):
-    """The render sample of tape sample `tape` in a piece `shift` samples from the render's start: whole spans and
-    their blocks round the same positions, so blocks never drift when the render's rate is not the tape's."""
-    return int(round((shift + tape) * rate_out / rate_in))
-
-
-def _as_channels(data, channels):
-    if data.shape[1] == channels:
-        return data
-    return np.repeat(data.mean(axis=1, keepdims=True), channels, axis=1)
-
-
-def _fade(count):
-    """The raised-cosine weights `(outgoing, incoming)` over `count` samples; they sum to one."""
-    ramp = 0.5 - 0.5 * np.cos(np.pi * (np.arange(count) + 0.5) / max(count, 1))
-    return (1.0 - ramp)[:, None], ramp[:, None]
-
-
-@dataclass
-class Plan:
-    """The ordered scenes, the group each belongs to, the tape's rate and the render rate."""
-
-    scenes: list
-    stops: list
-    owner: dict
-    rate_in: int
-    rate_out: int
-    channels: int
-
-
-def _half_fade(plan, index, pad):
-    """Half the crossfade at the seam before scene `index`, in tape samples (no wider than the scenes or the padding)."""
-    if index == 0:
-        return 0
-    want = int(cfg.TWO_PASS_CROSSFADE_S * plan.rate_in / 2)
-    before, after = plan.scenes[index - 1].start, plan.scenes[index].start
-    return max(0, min(want, pad, (plan.stops[index - 1] - before) // 2, (plan.stops[index] - after) // 2))
-
-
-def _write_scene(writer, plan, index, pad):
-    """Scene `index` without its fades, then the crossfade into the next scene."""
-    scene = plan.scenes[index]
-    head = _half_fade(plan, index, pad)
-    tail = _half_fade(plan, index + 1, pad) if index + 1 < len(plan.scenes) else 0
-    stop = plan.stops[index]
-    _copy(writer, plan, scene, scene.start + head, stop - tail)
-    if tail:
-        nxt = plan.scenes[index + 1]
-        out_part = _span(plan, scene, stop - tail, stop + tail)
-        in_part = _span(plan, nxt, nxt.start - tail, nxt.start + tail)
-        count = min(len(out_part), len(in_part))
-        fade_out, fade_in = _fade(count)
-        writer.write(out_part[:count] * fade_out + in_part[:count] * fade_in)
-
-
-def _span(plan, scene, start, stop):
-    return _as_channels(_read_span(plan.owner[id(scene)], scene, start, stop, plan.rate_in, plan.rate_out), plan.channels)
-
-
-def _copy(writer, plan, scene, start, stop):
-    for block_start in range(start, stop, BLOCK):
-        writer.write(_span(plan, scene, block_start, min(stop, block_start + BLOCK)))
-
-
-def stitch(groups, rate_in, total, out_path, pad):
-    """The scenes' renders joined in tape order, crossfaded at each seam; the last scene runs to the tape's end."""
-    scenes = _ordered_scenes(groups)
-    stops = [scene.stop for scene in scenes[:-1]] + [total]
-    plan = Plan(scenes, stops, _owners(groups), rate_in, _render_rate(groups), _render_channels(groups))
-    rate_out, channels = plan.rate_out, plan.channels
-    with sf.SoundFile(str(out_path), "w", rate_out, channels, "FLOAT") as writer:
-        for index in range(len(scenes)):
-            _write_scene(writer, plan, index, pad)
-    return out_path
-
-
-def _ordered_scenes(groups):
-    """Every group's scenes in tape order."""
-    return sorted((scene for group in groups for scene in group.scenes), key=lambda scene: scene.start)
-
-
-def _owners(groups):
-    """The group of each scene, keyed by the scene's id."""
-    return {id(scene): group for group in groups for scene in group.scenes}
-
-
-def _render_channels(groups):
-    """The widest channel count among the groups' renders."""
-    return max(sf.info(str(group.renders[group.engine])).channels for group in groups)
 
 
 def _sync_method(groups):
@@ -416,71 +427,13 @@ def _log_scenes(segmentation, rate):
         log_msg(f"    [Two-pass] Scene {index + 1}: {start:8.1f}-{stop:8.1f} s {scene.reason:9s} cluster {scene.cluster} {scene.route}")
 
 
+@timed("pass 1")
 def _segmentation(original, work_dir):
     analysis = vhs_analysis.analyse(original, work_dir, cfg.TWO_PASS_HOP_MS / 1000.0)
     segmentation = vhs_segments.segment(analysis, vhs_segments.MIN_SCENE_S, cfg.TWO_PASS_EVENT_MAX_S)
     (Path(work_dir) / "vhs_segments.json").write_text(segmentation.to_json(), encoding="utf-8")
+    write_defect_map(original, work_dir, analysis)
     return segmentation
-
-
-FINGERPRINT = "fingerprint.txt"
-
-
-def fingerprint(*parts):
-    """A stable hash of `parts` (JSON, keys sorted and read as text, numpy values in full, anything else by its text)."""
-    return hashlib.sha256(json.dumps(_plain(parts), sort_keys=True, default=_json_default).encode("utf-8")).hexdigest()
-
-
-def _plain(value):
-    """`value` with every mapping's keys as text (mixed or numpy keys cannot be sorted) and numpy values as Python's:
-    an array in full, as its text elides a long one and two would collide."""
-    if isinstance(value, dict):
-        return {str(key): _plain(item) for key, item in value.items()}
-    return _plain_item(value)
-
-
-def _plain_item(value):
-    """A sequence's items made plain, a numpy value as Python's (an array in full), anything else as it is."""
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return _plain_sequence(value)
-    return value.tolist() if isinstance(value, (np.ndarray, np.generic)) else value
-
-
-def _plain_sequence(value):
-    """A list's or tuple's items made plain in order; a set's sorted by their text (its order differs per process)."""
-    items = [_plain(item) for item in value]
-    return sorted(items, key=str) if isinstance(value, (set, frozenset)) else items
-
-
-def _json_default(value):
-    """Anything JSON cannot write, by its text."""
-    return str(value)
-
-
-# Settings that cannot change a render: a resume after toggling them keeps its renders.
-NON_RENDER_KEYS = ("debug_logging", "batch_jobs", "extensions")
-
-
-def config_digest():
-    """A hash of the configuration values a render depends on (`cfg.CONFIG` without `NON_RENDER_KEYS`): a resume
-    after a settings change re-renders rather than reuse a render made under the old ones."""
-    return fingerprint({key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS})
-
-
-def fresh_dir(folder, stamp):
-    """`folder` ready for a render whose inputs hash to `stamp`: cleared first when it holds another one's files.
-
-    Group folders are named by position and every stage skips on an existing output, so a resume after a segmentation
-    (or settings) change would otherwise reuse a different group's renders.
-    """
-    folder = Path(folder)
-    path = folder / FINGERPRINT
-    held = path.read_text(encoding="utf-8") if path.exists() else None
-    if held != stamp and folder.exists():
-        shutil.rmtree(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    path.write_text(stamp, encoding="utf-8")
-    return folder
 
 
 def _group_stamp(group, pad, tape, events):
@@ -488,7 +441,7 @@ def _group_stamp(group, pad, tape, events):
     the configuration."""
     bounds = [(scene.start, scene.stop) for scene in group.scenes]
     repaired = list(events) if cfg.TWO_PASS_REPAIR_EVENTS else []
-    return fingerprint(bounds, pad, list(group.key), list(tape), repaired, config_digest())
+    return fingerprint(bounds, pad, list(group.key), list(tape), repaired, config_digest(), *stamp_maps(group))
 
 
 def _strategy_of(incumbent):
@@ -497,29 +450,115 @@ def _strategy_of(incumbent):
 
 
 def _render_groups(mode, groups, original, folder, rate, events=(), tape_engine=None, incumbent=None):
-    pad = int(cfg.TWO_PASS_PAD_S * rate)
+    pad = two_pass_switch.pad_samples(rate)
     if tape_engine is None:
         tape_engine = _tape_engine(mode, original)
-    tape = (mode, tape_engine, _strategy_of(incumbent))
-    for index, group in enumerate(groups):
-        group_dir = fresh_dir(folder / f"group_{index:02d}", _group_stamp(group, pad, tape, events))
-        source = write_group_source(original, group, group_dir, pad)
-        if cfg.TWO_PASS_REPAIR_EVENTS:
-            group.events = group_events(events, group, rate)
-        if not _decide_and_gate(mode, group, source, group_dir, rate, (tape_engine, incumbent)):
+    where = (original, folder, rate, pad, (mode, tape_engine, _strategy_of(incumbent)), events)
+    with two_pass_concurrency.worker() as worker:
+        sources = _queue_cathar(worker, mode, groups, where, incumbent)
+        if not all(_decide_group(mode, index, group, where, (sources, tape_engine, incumbent)) for index, group in enumerate(groups)):
+            two_pass_concurrency.abort_active()
             return False
-        log_msg(f"    [Two-pass] Group {index + 1} ({len(group.scenes)} scene(s), {group.seconds(rate):.0f} s): {group.engine}")
+    _gate_short(groups, original, incumbent, rate)
+    _log_groups(groups, rate)
     return True
+
+
+def _decide_group(mode, index, group, where, tape):
+    """Group `index` prepared (or taken from the queued `sources`), decided and gated, in order; `tape` is
+    `(sources, tape_engine, incumbent)`. With a worker its log lines carry `[G<n>]`."""
+    sources, tape_engine, incumbent = tape
+    source = sources[index] if sources else _prepare_group(index, group, where)
+    with log_prefix(two_pass_concurrency.group_label(index) if sources else ""):
+        return _decide_and_gate(mode, group, source, source.parent, where[2], (tape_engine, incumbent))
+
+
+def _prepare_group(index, group, where):
+    """Group `index`'s folder (fresh for its inputs) and padded source file; returns the source.
+    `where` is `(original, folder, rate, pad, tape, events)`."""
+    original, folder, rate, pad, tape, events = where
+    set_group_maps(folder, original, group, (rate, pad))
+    group_dir = fresh_dir(folder / f"group_{index:02d}", _group_stamp(group, pad, tape, events))
+    group.number = index + 1
+    source = write_group_source(original, group, group_dir, pad)
+    write_timeline(folder, group_dir, group.pieces)
+    if cfg.TWO_PASS_REPAIR_EVENTS:
+        group.events = group_events(events, group, rate)
+    return source
+
+
+def _queue_cathar(worker, mode, groups, where, incumbent):
+    """With a worker, every group prepared and each cathar render the serial flow asks for queued on it, in group
+    order (`modules/two_pass_concurrency.py`); returns the sources (None without a worker)."""
+    if worker is None:
+        return None
+    sources = [_prepare_group(index, group, where) for index, group in enumerate(groups)]
+    longest = _longest_seconds(sources)
+    for index, (group, source) in enumerate(zip(groups, sources)):
+        if _wants_cathar(mode, group, where[2], (where[4][1], incumbent)):
+            _queue_group_cathar(worker, (index, mode, longest), group, source)
+    return sources
+
+
+def _longest_seconds(sources):
+    """The longest group file's length in seconds (the APL render the concurrent cathar render may meet)."""
+    return max([sf.info(str(source)).duration for source in sources] or [0.0])
+
+
+def _wants_cathar(mode, group, rate, tape):
+    """Whether `_decide` renders cathar for `group`; `tape` is `(tape_engine, incumbent)`."""
+    tape_engine, incumbent = tape
+    engine = rule_engine(mode, group, tape_engine)
+    skip_case = incumbent is not None and not cfg.TWO_PASS_ENGINE_CANDIDATE and engine == tape_engine
+    return two_pass_concurrency.wants_cathar(engine, skip_case, _wants_ear_pick(mode, group, rate), CATHAR)
+
+
+def _queue_group_cathar(worker, place, group, source):
+    """The group's cathar scan (kept for `_decide`) and its render queued on `worker`, started only while the RAM a
+    concurrent render needs (`batch_jobs.concurrent_render_ram_gb`, the group file's length) is free; `place` is
+    `(index, mode, longest)`. A render whose peak and the APL chain's on the `longest` group do not fit the machine
+    together (`two_pass_concurrency.runs_beside`) is not queued: the serial flow renders it after the APL render."""
+    from . import batch_jobs
+
+    index, mode, longest = place
+    seconds = sf.info(str(source)).duration
+    if not two_pass_concurrency.runs_beside(seconds, longest):
+        log_msg(f"    [Two-pass] Group {index + 1}: cathar and APL do not fit in RAM together; cathar renders after APL.")
+        return
+    strategy = group.strategies.get(CATHAR) or _scanned(group, source, CATHAR)
+    group.strategies[CATHAR] = strategy
+    folder = source.parent
+    label = two_pass_concurrency.group_label(index, CATHAR)
+    need = batch_jobs.concurrent_render_ram_gb(mode, seconds)
+    worker.submit(two_pass_concurrency.render_key(folder, CATHAR), label, lambda: _render_now(source, folder, CATHAR, strategy), need)
+
+
+def _log_groups(groups, rate):
+    for index, group in enumerate(groups):
+        log_msg(f"    [Two-pass] Group {index + 1} ({len(group.scenes)} scene(s), {group.seconds(rate):.0f} s): {group.engine}")
 
 
 def _decide_and_gate(mode, group, source, folder, rate, tape):
     """`_decide`, then the incumbent gate when there is an incumbent; `tape` is `(tape_engine, incumbent)`."""
     tape_engine, incumbent = tape
-    if not _decide(mode, group, source, folder, rate, tape_engine):
+    skip_own = incumbent is not None and not cfg.TWO_PASS_ENGINE_CANDIDATE
+    if not _decide(mode, group, source, folder, rate, tape_engine, skip_own):
         return False
     if incumbent is not None:
-        gate(group, source, folder, incumbent, rate)
+        add_presets(group, source, folder, rate)
+        two_pass_search.add_search(group, source, folder, rate, incumbent)
+        two_pass_switch.add_switches(group, source, folder, rate, incumbent)
+        two_pass_switch.add_regions(group, folder, rate, incumbent)
+        group.source, group.pending = source, judged_with_cluster(group, rate)
+        if not group.pending:
+            gate(group, source, folder, incumbent, rate)
     return True
+
+
+def judged_with_cluster(group, rate):
+    """Whether the group waits for its cluster's gate: `two_pass_cluster_gate` or `two_pass_judge_own_span` on (the
+    latter falls back to its cluster, then to padding) and its own time under the ear's window."""
+    return (cfg.TWO_PASS_CLUSTER_GATE or cfg.TWO_PASS_JUDGE_OWN_SPAN) and two_pass_cluster.is_short(group, rate)
 
 
 def _tape_engine(mode, original):
@@ -536,72 +575,7 @@ def _tape_scan(mode, original):
     return strategy.get("mode"), strategy
 
 
-@dataclass
-class Incumbent:
-    """The single pass's render of the whole tape and the strategy it ran with."""
-
-    path: Path
-    strategy: dict
-
-
-def render_incumbent(original, folder, engine, strategy=None, duration=None):
-    """The single pass on the whole `original` with `engine`, through the same `render` path as the groups.
-
-    In auto `strategy` is the AUTO scan's (`_tape_scan`), the one the single pass runs its engine with, so the incumbent
-    is that pass exactly; without one the engine's own scan is taken, as a fixed mode's single pass does. `duration` is
-    the single pass's `total_duration` (the video's, from `run`).
-    """
-    if strategy is None:
-        strategy = _scan(original, engine)
-    fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, sf.info(str(original)).frames, duration, config_digest()))
-    return Incumbent(render(original, folder / INCUMBENT, engine, strategy, duration), strategy)
-
-
-def cut_incumbent(incumbent_wav, group, path, rate_in):
-    """The incumbent render cut at `group.pieces` (tape samples at `rate_in`) into `path`, in the group file's layout.
-
-    Each piece starts at render sample `round(offset * rate_out / rate_in)` of the cut, the position `stitch` reads it
-    from, so the span stitches exactly like a group render.
-    """
-    with sf.SoundFile(str(incumbent_wav)) as reader:
-        rate_out, channels = reader.samplerate, reader.channels
-        with sf.SoundFile(str(path), "w", rate_out, channels, "FLOAT") as writer:
-            for lo, hi, offset in group.pieces:
-                count = _render_pos(offset, hi - lo, rate_in, rate_out) - _render_pos(offset, 0, rate_in, rate_out)
-                writer.write(_read_at(reader, _render_pos(0, lo, rate_in, rate_out), count))
-    return path
-
-
-def _read_at(reader, first, count):
-    """`count` frames of `reader` from `first`, zero-padded before its start and past its end."""
-    before = min(count, max(0, -first))
-    reader.seek(max(0, min(first + before, reader.frames)))
-    data = reader.read(count - before, dtype="float32", always_2d=True)
-    return np.pad(data, ((before, count - before - len(data)), (0, 0)))
-
-
-def gate(group, source, folder, incumbent, rate):
-    """The incumbent's span against the group's renders; the group keeps the span unless the ear prefers a render.
-
-    A winning render is brought to the incumbent span's loud level, not its source's: a kept span is stitched as it is
-    (gain 1), so matching the replaced ones to the single pass keeps the seams between kept and replaced groups level.
-    """
-    from .ear import judge
-
-    span = cut_incumbent(incumbent.path, group, folder / "incumbent.wav", rate)
-    held = judge.judge(source, span)
-    verdicts = {engine: judge.judge(source, path) for engine, path in group.renders.items()}
-    choice = judge.prefer_over(held, verdicts)
-    texts = ", ".join(_verdict_text(engine, verdict) for engine, verdict in verdicts.items())
-    log_msg(f"    [Two-pass] Incumbent gate: {choice} ({_verdict_text(INCUMBENT, held)}, {texts})")
-    if choice == INCUMBENT:
-        group.renders[INCUMBENT], group.strategies[INCUMBENT] = span, incumbent.strategy
-        group.engine, group.gain = INCUMBENT, 1.0
-    else:
-        group.engine, group.gain = choice, level_gain(span, group.renders[choice])
-    return choice
-
-
+@timed("sync and mux")
 def _mux(work_dir, original_wav, restored, sync_method, outputs):
     """Syncs `restored` to the tape and muxes it; `outputs` is `(video_path, final_output_video, video_dur)`."""
     from . import processing
@@ -613,35 +587,47 @@ def _mux(work_dir, original_wav, restored, sync_method, outputs):
     processing._final_mux_single_audio_step(video_path, aligned, final_output_video, total_duration=video_dur)
 
 
+@timed("stitch")
 def _restored(groups, incumbent, original_wav, folder, rate):
     """The incumbent render when every group kept it, else the groups' winners stitched."""
     if all(group.engine == INCUMBENT for group in groups):
         log_msg("  [Two-pass] Every group keeps the single pass: muxing the incumbent render.")
         return incumbent.path
     total = sf.info(str(original_wav)).frames
-    return stitch(groups, rate, total, folder / "stitched.wav", int(cfg.TWO_PASS_PAD_S * rate))
+    blended = two_pass_switch.restore_blended(groups, incumbent, folder, rate, total)
+    if blended is not None:
+        return blended
+    return stitch(groups, rate, total, folder / "stitched.wav", two_pass_switch.pad_samples(rate))
 
 
+@timed_run
 def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur):
     """Pass 1 and pass 2 for one tape; False when the tape is one scene (or no engine applies) and the single pass runs.
 
     The preconditions are checked before the whole-tape incumbent is rendered, so a tape two-pass cannot take costs no
-    render; should the groups still fail after it, the incumbent (the single pass itself) is muxed.
+    render; should the groups still fail after it, the incumbent (the single pass itself) is muxed. With
+    `two_pass_wow_correct` every later step (the scans, the renders, the sync reference) reads the scenes' wow-corrected
+    source (`wow_correct.apply`), which keeps each scene's length; off, it reads `original_wav` itself.
     """
-    segmentation = _segmentation(original_wav, work_dir)
-    if len(segmentation.scenes) < 2:
-        log_msg("  [Two-pass] Pass 1: one scene: the single pass runs unchanged.")
-        return False
-    log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
-    _log_scenes(segmentation, segmentation.rate)
-    tape_engine, tape_strategy = _tape_scan(mode, original_wav)
-    if not _applies(mode, tape_engine):
-        return False
-    folder = Path(work_dir) / "two_pass"
-    incumbent = render_incumbent(original_wav, folder, tape_engine, tape_strategy, video_dur)
-    restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
-    _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))
-    return True
+    _SCAN_MEMO.clear()
+    with two_pass_cathar_auto.running(mode):
+        segmentation = _segmentation(original_wav, work_dir)
+        if len(segmentation.scenes) < 2:
+            log_msg("  [Two-pass] Pass 1: one scene: the single pass runs unchanged.")
+            return False
+        log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
+        _log_scenes(segmentation, segmentation.rate)
+        original_wav = wow_correct.apply(original_wav, work_dir, segmentation)
+        tape_engine, tape_strategy = _tape_scan(mode, original_wav)
+        if not _applies(mode, tape_engine):
+            return False
+        folder = Path(work_dir) / "two_pass"
+        incumbent = render_incumbent(original_wav, folder, tape_engine, tape_strategy, video_dur)
+        incumbent.alternates = two_pass_switch.render_alternates(original_wav, folder, incumbent, video_dur)
+        with mains_vote.tape_family(original_wav):
+            restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
+        _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))
+        return True
 
 
 def _applies(mode, tape_engine):

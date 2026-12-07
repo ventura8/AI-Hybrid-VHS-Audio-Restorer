@@ -34,7 +34,10 @@ alignment:
 - **Surgical Tone Notching**: mains hum constrained to the family the detected
   video line rate allows and always notched at its fundamental (the scan's
   0.74 s vote fires on noise; `scanner_mains_vote: confirmed` keeps a notch
-  only where the whole scanned signal carries the hum, off), 15.625k/15.734k
+  only where the whole scanned signal carries the hum, `family` also
+  takes the family from it, and `audible` notches only a line that clears
+  ISO 226 in the quiet stretches at the listener's level, all off),
+  15.625k/15.734k
   CRT flyback whistle located by band search (`crt_detect_mode`: the first
   0.74 s, `head`, the default, whose threshold hiss alone clears, or the whole
   file's averaged spectrum, `welch`), and enclosure acoustic resonance gated so
@@ -51,6 +54,14 @@ alignment:
   DTW, none on 205 per engine sent to shift; `sync_dtw_enable: false` sends
   the length-preserving chains to shift (default true until a blind block),
   and the CPU DTW path falls back to shift today (`docs/configuration.md`).
+- **Model Switch Candidates** (2026-12-02, all off): `neural_model_switch`
+  runs DeepFilterNet3 (official ONNX on the main venv's onnxruntime-gpu,
+  `modules/dfn_denoise.py`, a NumPy port of libDF matching `df.enhance` to
+  77 dB, `dfn_atten_lim_db` 24 so it never outputs silence) or the Moliner &
+  Valimaki historical-music U-Net (`tools/historical-denoise/` TensorFlow
+  venv, CPU, `modules/historical_music_denoise.py`) in place of the neural
+  stage; `two_pass_model_candidates` adds each as a `model_<name>` preset. Both
+  wait for the ear (`docs/configuration.md`, "Model Switch Candidates").
 - **Lossless Mastering & Container Remux**: 32-bit float PCM (`pcm_f32le`)
   intermediates end-to-end, two-pass loudness normalization (ffmpeg
   `loudnorm`, EBU R128 measurement, -16 LUFS and -1 dBTP) followed by a
@@ -69,18 +80,33 @@ alignment:
   prompt waits on a stdin that is not a console.
 - **Batches**: `batch_jobs: auto` (the default since v1.4.3; the user,
   2026-11-29: "batch mode should be auto, and corresponding with the users
-  hardware") sizes the parallel files to the machine's totals, never its
-  free memory, and starts each file only while its RAM need, which grows
-  with the tape's length, fits (`modules/batch_jobs.py`). A file that fails
-  beside the others is restored once more alone. In a batch child an
-  out-of-memory error fails the file instead of skipping a stage, and in
-  every run so does a file of the job's own `.temp_work_*` folder that has
-  vanished: every stage that skips on failure calls
-  `memory_guard.reraise_unrecoverable(exc)` first. A batch child stops when
-  its parent is gone (`modules/batch_parent.py`). Fixed `batch_jobs: 8` on a
-  61.6 GB machine failed six of 18 tapes and silently degraded one; a
-  stopped batch's orphaned children shipped two unsynced outputs
-  (`docs/configuration.md`, "Batches").
+  hardware") sizes the parallel files to the machine's totals, never its free
+  memory, and starts each file only while its RAM need, which grows with the
+  tape's length, fits (`modules/batch_jobs.py`; cathar, and `auto` which may
+  route there, at 45 GB per hour for its declip). Just before its child
+  starts, each batch file also waits until the system's free memory, both the
+  physical RAM available and the commit headroom, holds its need plus 1 GB,
+  re-checking every 5 s and logging the wait once; with no other file
+  running it starts anyway after 120 s (`modules/batch_free_memory.py`). The
+  count never drops and no output changes; the single-file path skips it (the
+  user, 2026-12-02: "yes to: batch_jobs auto also check the machine's free
+  memory before starting each file"). That day a held-out batch of 52 clips
+  ran 5 at a time on 62 GB beside other heavy processes, and 23 files failed
+  on the exhausted commit limit; all 23 restored alone. Files that fail
+  beside the others are retried side by side as RAM allows, then alone. In a
+  batch child an out-of-memory error fails the file instead of skipping a
+  stage, and in every run so does a file of the job's own `.temp_work_*`
+  folder that has vanished: every stage that skips on failure calls
+  `memory_guard.reraise_unrecoverable(exc)` first. A batch child stops when its
+  parent is gone (`modules/batch_parent.py`). Fixed `batch_jobs: 8` on a 61.6 GB
+  machine failed six of 18 tapes and silently degraded one; a stopped batch's
+  orphaned children shipped two unsynced outputs (`docs/configuration.md`,
+  "Batches"). With `two_pass_enable` on (the default) a batch restores one
+  file at a time: `auto` resolves to 1 and a larger integer is capped at 1
+  with an INFO line (`batch_jobs.two_pass_job_count`); the user, 2026-12-02:
+  "lets hold off Batch parallelism for a future release. have it disabled
+  for two pass for now." Parallel batches return for two-pass in a future
+  release, after measurement; with two-pass off the sizing is unchanged.
 - **Two-pass restoration** (v1.5.0, `two_pass_enable`, on; the user,
   2026-12-01): pass 1 reads the whole tape with the AI human ear's source
   readings, which moved from `scripts/restoration_quality/` into
@@ -97,9 +123,118 @@ alignment:
   outside the ties. Without that gate the ear read SOTI's pause hiss +3.9 dB,
   Gaudeamus5's pump +13 dB and Vaccin's hiss under programme +0.8 dB. The
   seams are crossfaded, then the track is synced and muxed once
-  (`modules/two_pass.py`). A one-scene tape keeps the single pass byte for
-  byte. A mono source is written as dual-mono stereo, panned before loudnorm
-  (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass Restoration".
+  (`modules/two_pass.py`). A group under the ear's 15 s window is judged
+  with the other short groups of its noise cluster, padded with incumbent
+  context to 15 s, and the shared winner applies to each member that
+  rendered it (`two_pass_cluster_gate`, off until the ear confirms it,
+  `modules/two_pass_cluster.py`; 95
+  of 106 such groups tied or went unread alone in the v1.5.0 logs). A
+  one-scene tape keeps the single pass byte for byte.
+  `two_pass_candidates` (empty) lets each group also render named setting
+  presets (`two_pass_presets`) in a child process with an overlay config, for
+  the gate to weigh; the shipped presets stay off until the ear confirms them.
+  `two_pass_search` (false, off until the ear confirms it) searches each
+  group's own strength instead: from the shipped values it steps the knobs of
+  `two_pass_search_knobs` one grid rung at a time, each step a preset child,
+  and keeps a step only when the gate prefers it over the best so far while
+  every bound and move guard holds against the incumbent, so it cannot creep;
+  its best joins the gate as `search_<engine>` (`modules/two_pass_search.py`).
+  On 2026-12-02 the strongest preset (apl_v10) won 2 of 23 groups, the rest
+  blocked by `hiss_prog_kept_soft_db` (12), `balance_top_db` (10) and
+  `hiss_pump_db` (6) moves: a fixed menu is too coarse per section.
+  `two_pass_tracked_print` (false) lets the reference suppressor's print
+  follow the tape: its level scaled per frame by pass 1's hiss floor, raised
+  per bin at change points by an SPP tracker (`modules/spp_noise_tracker.py`),
+  never under the whole-file print. `two_pass_control_curves` (false) reads
+  the suppressor's bias and floor and the pause fill's depth per frame from a
+  bounded table keyed on route and hiss audibility
+  (`modules/control_curves.py`; shipped offsets 0, so the samples stay;
+  `scripts/learn_control_table.py` proposes a table, a dry run). Both reach a
+  render through `timeline.json` (`modules/analysis_timeline.py`) and stay off
+  until the ear confirms them.
+  Pass 1's defect map (`strategy["defect_map"]`, version 2,
+  `modules/defect_map.py`) drives APL's
+  head-switch buzz repair (field-rate glitches interpolated, never a notch
+  comb; `two_pass_buzz_repair`, `two_pass_buzz_template`) and tracked hum
+  subtraction (`two_pass_hum_subtract`) ahead of the surgical notch, only
+  inside the events' spans (`modules/defect_span_apply.py`); all off until the ear
+  confirms them, and those keys stay in the stage-cache key.
+  `two_pass_defect_repair` repairs each click, dropout, crackle span and
+  clip alone (`modules/event_repair.py`, gap-wise Burg Janssen to 80 ms) and
+  cathar's repair stages run on chunks around the events, spliced back
+  (`modules/cathar_spans.py`); `two_pass_repair_before_print` learns the
+  print from the repaired source; `suppress_cepstral_smoothing`,
+  `suppress_omlsa_gain` and `suppress_masking_floor` change the reference
+  suppressor's gain (`modules/suppressor_gain.py`); `two_pass_region_select`
+  and `two_pass_model_candidates` render alternates with the whole tape's
+  prints (`modules/tape_context.py`), blended per group in the gain domain
+  (`modules/region_blend.py`). All off. The ear's verdicts (2026-12-03):
+  defect repair tripped the strict screen (clip 002's `hiss_island_kurt`
+  0.0 to 0.42, past its `max_move` 0.3; no material trip), the masking
+  floor tripped (7 material, 18 strict, hiss worse on 12), cepstral
+  smoothing tripped (0 material, 13 strict, all on
+  `dsp.hiss_prog_kept_soft_db`: more hiss taken, the soft programme's highs
+  thinned on 13 of 18 clips), OM-LSA gain tripped the same way (0
+  material, 13 strict, all on that soft-programme guard), the tracked print
+  tripped (6 material, 28 strict on 11 clips: more hiss taken, the highs
+  dulled loud and soft), the gate's whole-file check tripped (0 material,
+  2 strict, both on clip 014: the pump -6.7 to -0.22): all six stay off;
+  wow correction is not screened (no Tata scene): off; the other v2 keys
+  are PENDING. The
+  control table ships all-zero (its tuning deferred).
+  Two speed switches are on and output-neutral (the same decoded samples):
+  `separator_cache_enable` keeps the separator model loaded between one
+  file's renders (`docs/configuration.md`, "Model cache"), and
+  `two_pass_concurrent_cathar` renders the cathar groups on a worker beside
+  the APL renders, the gate still deciding in group order
+  (`docs/configuration.md`, "Concurrent cathar renders").
+  Long tapes (a 65 min stereo 48 kHz tape, 2026-12-02/03): cathar peaked
+  at 50.2 GB in its whole-file SPADE declip (the summed RSS of both
+  per-channel processes), `auto` at 17.35 GB (APL stages
+  7.6 GB); 3-4 h (APL about 21-28 GB, cathar about 138-184 GB) is a linear
+  extrapolation, not measured. Chunked declip is pending
+  (`docs/configuration.md`, "Two-pass v2 status").
+  The user's rule (2026-12-03): a 3-4 h tape must restore inside 64 GB,
+  the machine the app runs on, so no stage may hold a whole long tape's
+  working set at once. Long-tape memory test: `docs/validation.md`.
+  `two_pass_cathar_repair_for_apl` (off until the ear confirms it;
+  `modules/cathar_repair_apl.py`) runs cathar's declick, decrackle,
+  inpaint, declip and dehum on the map's click, crackle, dropout, clip and
+  hum events ahead of APL's chain, APL's own repair skipped there, never
+  cathar's denoise, de-esser, SBR or expander; in the stage-cache key.
+  `auto_cathar_repair_for_apl` (off) engages it in `auto` alone, on APL
+  groups with a spanned event (`modules/two_pass_cathar_auto.py`).
+  `two_pass_engine_candidate` (true, v1.5.0's bytes; false, off until the ear
+  confirms it, lets the incumbent span stand for the tape engine's group
+  render). `two_pass_judge_own_span` (false, off until the ear confirms it)
+  judges a group on its own pieces, padding trimmed.
+  `two_pass_gate_whole_file_check` (false, off until the ear confirms it)
+  re-reads, on the whole stitched tape against the whole incumbent, the
+  guards a group render tripped only by `max_move`, and ships the render
+  when none still trips: v1.5.1's centred group window tripped tempo-video
+  G1 and genshin G4 where the whole tape read the same
+  (`modules/two_pass_whole_gate.py`). `two_pass_seam_fade`
+  (`linear`; `adaptive`, off until the ear confirms it) shapes the crossfade at
+  each seam. `two_pass_wow_correct` (false, off until the ear confirms it)
+  undoes each scene's wow against the line whine recorded on the tape, keeping
+  the scene's length; a steady whine, or one the programme does not follow,
+  is not used as a time base (`modules/wow_correct.py`). A mono source is
+  written as dual-mono stereo, panned before
+  loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
+  Restoration". Two-pass never caps or skips candidates to save time: no time
+  budget, no CPU-only skipping (the user, 2026-12-02: "we dont want this
+  two_pass_max_cost. we want to offer best audio vhs restoration"). A speed
+  change is allowed only when it leaves the output unchanged (caching, reuse,
+  skipping a render proven identical). The `two_pass_preset_min_s` skip stays:
+  the ear cannot judge a span under 15 s, so that render could never be chosen.
+  `two_pass_model_switch` (false) adds each other engine, APL neural model and
+  cathar profile as a group candidate, rendered on the group plus at least 8 s
+  either side with the whole tape's prints and separator gain
+  (`modules/tape_context.py`); `two_pass_region_select` (false) adds each
+  group's span of whole-tape renders (`two_pass_region_candidates`). A kept
+  one joins through the gain-domain blend (`modules/region_blend.py`,
+  `two_pass_blend_ramp_s`), never a waveform crossfade
+  (`modules/two_pass_switch.py`); both wait for the ear's confirmation.
 
 ______________________________________________________________________
 
@@ -695,6 +830,11 @@ ______________________________________________________________________
   untouched. Check each one's dependency tree for plain `onnxruntime`
   before it enters the main venv. MERT's CC-BY-NC-4.0 weights stay
   (research use).
+- **Model-switch candidates (the plan's R5, 2026-12-02)**: DeepFilterNet3's
+  ONNX export and the historical U-Net's checkpoint go to `models/` through
+  `scripts/download_extra_denoisers.py` (checksum-pinned); TensorFlow lives
+  only in `tools/historical-denoise/.venv` (no plain `onnxruntime` in it),
+  `poetry --directory tools/historical-denoise install --only main --no-root`.
 
 ______________________________________________________________________
 

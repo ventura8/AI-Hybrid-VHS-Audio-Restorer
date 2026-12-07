@@ -1,0 +1,125 @@
+"""Two-pass incumbent gate (`modules/two_pass.py`): the single pass rendered on the whole tape, cut at each group's
+pieces, and each group keeping that span unless the ear prefers one of its own renders (alone or with its cluster).
+
+`modules.two_pass` re-exports every name here and keeps the scan, the render and the level gain this module calls
+through it.
+"""
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import soundfile as sf
+
+from . import config as cfg
+from . import two_pass_cathar_auto, two_pass_cluster, two_pass_whole_gate
+from .gate_text import HELD_GATE, deltas_text, gate_text, verdict_text
+from .two_pass_maps import write_timeline
+from .two_pass_stamps import config_digest, fingerprint, fresh_dir
+from .two_pass_stitch import cut_incumbent
+from .two_pass_timing import timed
+from .utils import log_msg
+
+INCUMBENT = "incumbent"
+
+
+def _tp():
+    """`modules.two_pass`, imported late: it imports this module (and its names stay the ones tests patch)."""
+    from . import two_pass
+
+    return two_pass
+
+
+@timed("cluster gates")
+def _gate_short(groups, original, incumbent, rate):
+    """The short groups left pending, judged with their cluster-mates (`two_pass_cluster`), each taking the choice;
+    then the provisional groups the cumulative whole-file check held (`two_pass_whole_gate.resolve`)."""
+    pending = [group for group in groups if group.pending]
+    for members in two_pass_cluster.clusters(pending).values():
+        _gate_cluster(members, original, incumbent, rate)
+    two_pass_whole_gate.resolve(groups, incumbent, rate)
+
+
+def _gate_cluster(members, original, incumbent, rate):
+    """One cluster's short groups judged together; each takes the shared choice (the incumbent without its render)."""
+    spans = [cut_incumbent(incumbent.path, m, m.source.parent / "incumbent.wav", rate) for m in members]
+    choice = two_pass_cluster.judge_cluster(members, spans, original, incumbent.path, rate)
+    for member, span in zip(members, spans):
+        apply_choice(member, choice, span, incumbent)
+        member.pending = False
+
+
+@dataclass
+class Incumbent:
+    """The single pass's render of the whole tape and the strategy it ran with; for the switch and the region choice
+    (`modules/two_pass_switch.py`) also its engine, the tape, its folder and pre-conditioned audio, the whole-tape
+    alternates and the tape-context folders learned from it."""
+
+    path: Path
+    strategy: dict
+    engine: str = None
+    original: Path = None
+    folder: Path = None
+    reference: Path = None
+    alternates: dict = field(default_factory=dict)
+    contexts: dict = field(default_factory=dict)
+    whole_verdict: object = None
+    deferred: list = field(default_factory=list)
+
+
+@timed("incumbent render")
+def render_incumbent(original, folder, engine, strategy=None, duration=None):
+    """The single pass on the whole `original` with `engine`, through the same `render` path as the groups.
+
+    In auto `strategy` is the AUTO scan's (`_tape_scan`), the one the single pass runs its engine with, so the incumbent
+    is that pass exactly; without one the engine's own scan is taken, as a fixed mode's single pass does. `duration` is
+    the single pass's `total_duration` (the video's, from `run`).
+    """
+    strategy = two_pass_cathar_auto.for_render(engine, _tp()._scan(original, engine) if strategy is None else strategy)
+    frames = sf.info(str(original)).frames
+    fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, frames, duration, config_digest()))
+    write_timeline(folder, folder / INCUMBENT, [(0, frames, 0)])
+    path = _tp().render(original, folder / INCUMBENT, engine, strategy, duration)
+    reference = _tp().PRECONDITIONED.get(str(Path(folder / INCUMBENT)))
+    return Incumbent(path, strategy, engine, Path(original), folder / INCUMBENT, reference)
+
+
+@timed("group incumbent gate")
+def gate(group, source, folder, incumbent, rate):
+    """The incumbent's span against the group's renders; the group keeps the span unless the ear prefers a render.
+
+    A winning render is brought to the incumbent span's loud level, not its source's: a kept span is stitched as it is
+    (gain 1), so matching the replaced ones to the single pass keeps the seams between kept and replaced groups level.
+    """
+    from .ear import judge
+
+    span = cut_incumbent(incumbent.path, group, folder / "incumbent.wav", rate)
+    judged_source, judged = judged_files(group, source, {INCUMBENT: span, **group.renders}, folder, rate)
+    held = judge.judge(judged_source, judged[INCUMBENT])
+    verdicts = {engine: judge.judge(judged_source, judged[engine]) for engine in group.renders}
+    choice = two_pass_whole_gate.recheck(judge.prefer_over(held, verdicts), group, (held, verdicts), (span, incumbent), rate)
+    texts = ", ".join(gate_text(engine, verdict, held, choice) for engine, verdict in verdicts.items())
+    shown = HELD_GATE if two_pass_whole_gate.is_held(group, incumbent) else choice
+    log_msg(f"    [Two-pass] Incumbent gate: {shown} ({verdict_text(INCUMBENT, held)}, {texts})")
+    deltas = deltas_text(verdicts, held)
+    if deltas:
+        log_msg(f"    [Two-pass] Gate deltas: {deltas}")
+    return apply_choice(group, choice, span, incumbent)
+
+
+def judged_files(group, source, files, folder, rate):
+    """`(source, {name: path})` the ear reads: trimmed to the group's own span with `two_pass_judge_own_span` (only
+    a group of at least the ear's window reaches here then; a shorter one is judged with its cluster), else as given.
+    Only the decision moves: the level gain and the stitch read the untrimmed files."""
+    if not cfg.TWO_PASS_JUDGE_OWN_SPAN:
+        return source, files
+    return two_pass_cluster.own_files(group, source, files, folder / "own", rate)
+
+
+def apply_choice(group, choice, span, incumbent):
+    """The group takes `choice`, level-matched to its incumbent `span`; the incumbent when it has no such render."""
+    if choice not in group.renders or choice == INCUMBENT:
+        group.renders[INCUMBENT], group.strategies[INCUMBENT] = span, incumbent.strategy
+        group.engine, group.gain = INCUMBENT, 1.0
+        return INCUMBENT
+    group.engine, group.gain = choice, _tp().level_gain(span, group.renders[choice])
+    return choice

@@ -125,6 +125,35 @@ the Antigravity agent system.
     plateau's corpus confirmation tabulated, per clip the grid constraints a
     candidate trips against the incumbent, strict (the loop's rule) and
     material (past `max_move`), split by a clip-group map;
+  - `scripts/confirm_two_pass_presets.py`
+    (`python -m scripts.confirm_two_pass_presets PRESET...`): the ear's
+    confirmation for enabling two-pass presets against v1.5.0 as shipped, on
+    the local tapes, the IA hunt set and realistic-v2, rendering candidates
+    only for inputs pass 1 reads as 2+ scenes; its pure parts live in
+    `scripts/confirm_presets_tally.py` and its process plumbing in
+    `scripts/confirm_presets_plumbing.py` (a command that exits 0xC0000142
+    is retried) and its resume of a render short of commit in
+    `scripts/confirm_presets_resume.py`; `--rv2-root` runs its rv2 step
+    on a joined set;
+  - `scripts/make_realistic_joined_v2.py`
+    (`python -m scripts.make_realistic_joined_v2 --drop-one-scene`):
+    `artifacts/realistic-v2-joined`, two or three realistic-v2 fixtures end
+    to end with joined targets, so pass 1 cuts them (every plain fixture
+    reads one scene); a join that reads one scene is dropped;
+  - `scripts/report_two_pass_confirmation.py`
+    (`python -m scripts.report_two_pass_confirmation RUN_DIR...`): those
+    runs' results as release-note Markdown, with a ships / does not ship
+    verdict per run by AGENTS.md section 3;
+  - `scripts/learn_control_table.py` (`--root DIR`, `--work-root DIR`,
+    `--min-wins N`, `--json FILE`; without `--root` it searches
+    `--work-root`, else `AI_RESTORE_WORK_ROOT`, else
+    `D:/ai_restore_work`): a dry run proposing
+    `modules/control_curves.py` table offsets from stored two-pass
+    `result.json` verdicts per route and source hiss class; writes nothing;
+  - `scripts/tune_control_curves.py` (`--engine`, `--tapes`, `--corpus`,
+    `--out`, `--apply-to FILE`): searches that table cell by cell with the
+    loop's round and the ear, each step held on a disjoint IA slice, until a
+    quiet pass; writes `two_pass_control_table`;
   - `scripts/autotune_corpus.py` (a module of the self-driving loop): the
     corpus guard of `--corpus FILE` / `--corpus-max-trips N`, a round's
     qualifying candidates rendered best first on sentinel IA clips, scored

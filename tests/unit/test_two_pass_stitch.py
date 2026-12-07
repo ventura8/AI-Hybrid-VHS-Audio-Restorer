@@ -7,7 +7,7 @@ import pytest
 import soundfile as sf
 from scipy.signal import resample_poly
 
-from modules import two_pass
+from modules import two_pass, two_pass_stamps
 from tests.unit.test_two_pass import RATE, _scene, _wav
 
 
@@ -107,3 +107,63 @@ def test_read_at_zero_pads_before_the_start(tmp_path):
         data = two_pass._read_at(handle, -3, 6)[:, 0]
         np.testing.assert_allclose(data, [0, 0, 0, 0.1, 0.2, 0.3], atol=1e-6)
         assert not two_pass._read_at(handle, -9, 4).any()
+
+
+def _noise_seam(tmp_path, monkeypatch, mode, seed_in=1):
+    """Two groups of white noise, the second render drawn independently (unless `seed_in` is None), 0.5 s fade."""
+    signal = np.random.default_rng(0).standard_normal(4 * RATE) * 0.1
+    groups = _identity_groups(tmp_path, signal, [(0, 2 * RATE), (2 * RATE, 4 * RATE)], 800)
+    if seed_in is not None:
+        length = len(sf.read(str(groups[1].renders["cathar"]))[0])
+        sf.write(str(groups[1].renders["cathar"]), np.random.default_rng(seed_in).standard_normal(length) * 0.1, RATE, subtype="FLOAT")
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_CROSSFADE_S", 0.5)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_SEAM_FADE", mode)
+    data, _rate = sf.read(str(two_pass.stitch(groups, RATE, 4 * RATE, tmp_path / f"{mode}.wav", 800)))
+    return data, signal
+
+
+def _mid_fade_db(data):
+    """The power of the fade's middle 100 ms against a second before the fade, in dB."""
+    half = RATE // 20
+    middle = data[slice(2 * RATE - half, 2 * RATE + half)]
+    before = data[slice(RATE // 2, 3 * RATE // 2)]
+    return 10 * np.log10(np.mean(middle**2) / np.mean(before**2))
+
+
+@pytest.mark.parametrize("mode, low, high", [("linear", -3.8, -2.2), ("adaptive", -0.5, 0.5)])
+def test_uncorrelated_renders_dip_under_linear_and_stay_flat_under_adaptive(tmp_path, monkeypatch, mode, low, high):
+    data, _signal = _noise_seam(tmp_path, monkeypatch, mode)
+    assert low <= _mid_fade_db(data) <= high
+
+
+@pytest.mark.parametrize("mode", ["linear", "adaptive"])
+def test_identical_renders_join_identically_under_both_fades(tmp_path, monkeypatch, mode):
+    data, signal = _noise_seam(tmp_path, monkeypatch, mode, seed_in=None)
+    np.testing.assert_allclose(data, signal, atol=1e-6)
+
+
+def test_adaptive_weights_follow_the_correlation():
+    out, inc = two_pass.adaptive_fade(64, 1.0)
+    np.testing.assert_allclose(out + inc, 1.0)
+    out, inc = two_pass.adaptive_fade(64, 0.0)
+    np.testing.assert_allclose(out**2 + inc**2, 1.0)
+    silent = np.zeros((8, 1))
+    assert two_pass.correlation(silent, silent) == 1.0
+    assert two_pass.correlation(np.ones((8, 1)), -np.ones((8, 1))) == pytest.approx(0.0)
+
+
+def test_a_group_keeping_the_incumbent_is_untouched_by_adaptive(tmp_path, monkeypatch):
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_SEAM_FADE", "adaptive")
+    signal = np.sin(np.arange(4 * RATE) / 7.0) * 0.5
+    groups = _identity_groups(tmp_path, signal, [(0, RATE), (RATE, 3 * RATE), (3 * RATE, 4 * RATE)], 800)
+    groups[1].engine = two_pass.INCUMBENT
+    groups[1].renders = {two_pass.INCUMBENT: groups[1].renders.pop("cathar")}
+    data, _rate = sf.read(str(two_pass.stitch(groups, RATE, 4 * RATE, tmp_path / "s.wav", 800)))
+    np.testing.assert_allclose(data, signal, atol=1e-6)
+
+
+def test_the_shipped_seam_fade_is_linear():
+    from modules import config
+
+    assert config.CONFIG["two_pass_seam_fade"] == "linear" and config.TWO_PASS_SEAM_FADE == "linear"
+    assert "two_pass_seam_fade" in two_pass_stamps.NON_RENDER_KEYS

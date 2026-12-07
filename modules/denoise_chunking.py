@@ -60,6 +60,7 @@ keeps only one overlap in hand.
 """
 
 import math
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -68,9 +69,11 @@ import scipy.signal
 import soundfile as sf
 
 from . import denoise_model as _denoise_model
+from . import tape_context
 from .config import NEURAL_CHUNK_SECONDS
 from .hygiene import atomic_target
 from .utils import is_valid_audio, log_msg
+from .wav_rf64 import ESTIMATE_SLACK, HEADER_ROOM, RIFF_SIZE_MAX, sf_format
 
 # Long enough that a chunk's edge, where the model has no context, is faded to nothing before
 # it matters; the model's own window is a few hundred milliseconds.
@@ -159,7 +162,7 @@ def _warn_unmatched(model_name):
         )
 
 
-def _grid_after_fetch(model_name, fetch_model=None):
+def grid_after_fetch(model_name, fetch_model=None):
     """The model's grid, its files fetched first when its yaml is not in the store yet (a fresh store before the first load).
 
     `fetch_model()` downloads the model's files the way its first load would; without it, or
@@ -207,19 +210,34 @@ def chunk_seconds_for_host(total_gb=None):
     return float(int(min(max(seconds, MIN_CHUNK_SECONDS), MAX_CHUNK_SECONDS)) // 60 * 60)
 
 
-def resolved_chunk_seconds():
-    """The configured chunk length, or the one sized for this machine when the setting is 0."""
-    return NEURAL_CHUNK_SECONDS if NEURAL_CHUNK_SECONDS > 0 else chunk_seconds_for_host()
+def resolved_chunk_seconds(total_gb=None):
+    """The configured chunk length, or the one sized for this machine (or for `total_gb`) when the setting is 0; the
+    one chunk length the separator, its reservation and `batch_jobs.apl_render_peak_gb` share."""
+    return min(NEURAL_CHUNK_SECONDS, MAX_CHUNK_SECONDS) if NEURAL_CHUNK_SECONDS > 0 else chunk_seconds_for_host(total_gb)
 
 
-def plan(frames, rate, chunk_seconds=None, overlap_seconds=CHUNK_OVERLAP_SECONDS, stride=None):
+def riff_chunk_seconds(rate, channels):
+    """The longest chunk whose float WAV, with the widest context and anchor a grid adds (three VR strides) and the
+    overlap, still fits a RIFF size field: the separator writes its outputs as plain WAV, which wrap past 4 GiB."""
+    room = (RIFF_SIZE_MAX - HEADER_ROOM) / (rate * channels * 4 * ESTIMATE_SLACK)
+    return room - 3 * PATCH_FRAMES / rate - CHUNK_OVERLAP_SECONDS
+
+
+def _capped(chunk_seconds, rate, channels):
+    """`chunk_seconds` (the resolved length when None), no longer than `riff_chunk_seconds` when `channels` is known."""
+    chunk_seconds = resolved_chunk_seconds() if chunk_seconds is None else chunk_seconds
+    return chunk_seconds if channels is None else min(chunk_seconds, riff_chunk_seconds(rate, channels))
+
+
+def plan(frames, rate, chunk_seconds=None, overlap_seconds=CHUNK_OVERLAP_SECONDS, stride=None, channels=None):
     """Frame ranges of equal chunks no longer than `chunk_seconds`, each overlapping the next.
 
     Every chunk starts on a multiple of `stride` (the VR patch stride by default). Returns an
     empty list when the file fits in one chunk or when the chunk length would not clear
-    twice the overlap; whether a file is chunked does not depend on the stride.
+    twice the overlap; whether a file is chunked does not depend on the stride. Given
+    `channels`, a chunk is also kept under the RIFF size limit (`riff_chunk_seconds`).
     """
-    chunk_seconds = resolved_chunk_seconds() if chunk_seconds is None else chunk_seconds
+    chunk_seconds = _capped(chunk_seconds, rate, channels)
     limit, overlap = int(chunk_seconds * rate), int(overlap_seconds * rate)
     if limit <= 2 * overlap or frames <= limit:
         return []
@@ -234,13 +252,23 @@ def _core_frames(frames, longest_core, stride=None):
     return -(-core // stride) * stride
 
 
+def reservation_gb(source_wav):
+    """The host RAM the separator holds on `source_wav`, in GiB: `HOST_GB_PER_HOUR` over one chunk, or over the whole
+    file when it is shorter (`ram_reservations`, so a concurrent cathar render waits for it); 0 when unreadable."""
+    try:
+        seconds = sf.info(str(source_wav)).duration
+    except (OSError, RuntimeError, ValueError):
+        return 0.0
+    return HOST_GB_PER_HOUR * min(seconds, resolved_chunk_seconds()) / 3600
+
+
 def duration_needs_chunking(source_wav, chunk_seconds=None):
     """Whether the file is longer than one chunk; an unreadable file is denoised whole as before."""
     try:
         info = sf.info(str(source_wav))
     except (OSError, RuntimeError):
         return False
-    return bool(plan(info.frames, info.samplerate, chunk_seconds))
+    return bool(plan(info.frames, info.samplerate, chunk_seconds, channels=info.channels))
 
 
 # The analysis the loudest block is found with: the shipped models' own frame, read a frame
@@ -323,7 +351,7 @@ def _write_chunk(source, anchor, span, target, context, gain=1.0):
     lead, tail = _margins(anchor, start, stop, source.frames, context)
     with (
         atomic_target(target) as partial,
-        sf.SoundFile(str(partial), "w", samplerate=source.samplerate, channels=source.channels, subtype="FLOAT") as out,
+        _float_writer(partial, source, lead + stop - start + tail) as out,
     ):
         anchored = bool(_anchor_frames(anchor, start, stop))
         before = lead - _anchor_frames(anchor, start, stop)
@@ -355,32 +383,42 @@ def whole_file_input_gain(source):
     return WHOLE_FILE_PEAK / peak if peak > WHOLE_FILE_PEAK else 1.0
 
 
-def _chunk_inputs(source, grid):
-    """(anchor, gain) the grid gives every chunk: the loudest block or None, and the input gain."""
+def _chunk_inputs(source, grid, gain_of=None):
+    """(anchor, gain) the grid gives every chunk: the loudest block or None, and the input gain (`gain_of(source)`,
+    `input_gain` by default)."""
     anchor = anchor_range(source, grid.stride) if grid.anchored else None
-    return anchor, whole_file_input_gain(source) if grid.peak_matched else 1.0
+    return anchor, (gain_of or input_gain)(source) if grid.peak_matched else 1.0
 
 
-def _write_missing(source, paths, ranges, grid):
+def input_gain(source):
+    """`whole_file_input_gain(source)`, or the whole tape's when a two-pass switched render hands it in
+    (`modules/tape_context.py`), so a group is fed at the level the whole tape is."""
+    tape = tape_context.input_gain()
+    return tape if tape is not None else whole_file_input_gain(source)
+
+
+def _write_missing(source, paths, ranges, grid, gain_of=None):
     """Writes every chunk a previous run did not complete; returns the anchor the chunks carry, or None."""
-    anchor, gain = _chunk_inputs(source, grid)
+    anchor, gain = _chunk_inputs(source, grid, gain_of)
     for path, span in zip(paths, ranges):
         if not is_valid_audio(path):
             _write_chunk(source, anchor, span, path, grid.context, gain)
     return anchor
 
 
-def split(source_wav, chunk_dir, ranges, grid=None):
+def split(source_wav, chunk_dir, ranges, grid=None, gain_of=None):
     """Writes one WAV per range under `chunk_dir`, reusing a chunk a previous run completed.
 
     Returns the chunk paths and, per chunk, the (lead, tail) frames the join drops. The
-    grid is the VR models' unless one is given (`grid_for`).
+    grid is the VR models' unless one is given (`grid_for`). `gain_of(source)` is the input
+    gain a peak-matched grid writes the chunks at, `input_gain` (the whole tape's in a
+    two-pass render) unless given.
     """
     grid = vr_grid() if grid is None else grid
     chunk_dir.mkdir(parents=True, exist_ok=True)
     paths = [chunk_dir / f"chunk_{index:04d}.wav" for index in range(len(ranges))]
     with sf.SoundFile(str(source_wav)) as source:
-        anchor = _write_missing(source, paths, ranges, grid)
+        anchor = _write_missing(source, paths, ranges, grid, gain_of)
         margins = [_margins(anchor, start, stop, source.frames, grid.context) for start, stop in ranges]
     return paths, margins
 
@@ -391,7 +429,7 @@ def clean_output_in(out_dir, model_name=None):
     return _denoise_model.clean_stem(valid, model_name)
 
 
-def _output_peak(path):
+def output_peak(path):
     """The largest sample magnitude of a WAV, streamed."""
     peak = 0.0
     with sf.SoundFile(str(path)) as handle:
@@ -400,12 +438,12 @@ def _output_peak(path):
     return peak
 
 
-def _scaled_copy(source_wav, target, gain):
+def scaled_copy(source_wav, target, gain):
     """Writes the WAV scaled by `gain`, atomically."""
     with (
         sf.SoundFile(str(source_wav)) as source,
         atomic_target(target) as partial,
-        sf.SoundFile(str(partial), "w", samplerate=source.samplerate, channels=source.channels, subtype="FLOAT") as out,
+        _float_writer(partial, source, source.frames) as out,
     ):
         for block in source.blocks(blocksize=BLOCK_FRAMES, dtype="float32", always_2d=True):
             out.write(block * gain)
@@ -438,12 +476,12 @@ def _denoise_one(chunk_path, chunk_dir, position, denoise_chunk, model_name=None
     if retried is not None:
         return retried, 1.0 / RETRY_GAIN
     produced = _denoise_or_reuse(chunk_path, chunk_dir / f"out_{index:04d}", f"{index + 1}/{count}", denoise_chunk, model_name)
-    if _output_peak(produced) < CHUNK_PEAK - 1e-6:
+    if output_peak(produced) < CHUNK_PEAK - 1e-6:
         return produced, 1.0
     log_msg(f"    [Neural] Chunk {index + 1} was peak-limited by the separator; denoising it again at half scale.")
     scaled = chunk_dir / f"chunk_{index:04d}_retry.wav"
     if not is_valid_audio(scaled):
-        _scaled_copy(chunk_path, scaled, RETRY_GAIN)
+        scaled_copy(chunk_path, scaled, RETRY_GAIN)
     retry_label = f"{index + 1}/{count} (retry)"
     return _denoise_or_reuse(scaled, retry_dir, retry_label, denoise_chunk, model_name), 1.0 / RETRY_GAIN
 
@@ -521,7 +559,7 @@ def _write_joined(outputs, ranges, margins, gains, partial):
     peaks, carry = [], None
     with (
         sf.SoundFile(str(outputs[0])) as first,
-        sf.SoundFile(str(partial), "w", samplerate=first.samplerate, channels=first.channels, subtype="FLOAT") as out,
+        _float_writer(partial, first, ranges[-1][1] - ranges[0][0]) as out,
     ):
         for index, path in enumerate(outputs):
             with sf.SoundFile(str(path)) as handle:
@@ -529,6 +567,15 @@ def _write_joined(outputs, ranges, margins, gains, partial):
                 peak, carry = _join_chunk(chunk, out, carry, overlaps[index], overlaps[index + 1])
                 peaks.append(peak)
     return peaks
+
+
+def _float_writer(partial, like, frames):
+    """A float WAV writer shaped like the open file `like`, for about `frames` frames: RF64 past 4 GiB
+    (`wav_rf64.sf_format`), so a joined whole tape is never cut short by a wrapped RIFF size; the bytes are
+    today's below it."""
+    return sf.SoundFile(
+        str(partial), "w", samplerate=like.samplerate, channels=like.channels, subtype="FLOAT", format=sf_format(frames, like.channels)
+    )
 
 
 def _rescale(path, factor):
@@ -540,7 +587,7 @@ def _rescale(path, factor):
     with (
         atomic_target(path) as partial,
         sf.SoundFile(str(path)) as source,
-        sf.SoundFile(str(partial), "w", samplerate=source.samplerate, channels=source.channels, subtype="FLOAT") as out,
+        _float_writer(partial, source, source.frames) as out,
     ):
         for block in source.blocks(blocksize=BLOCK_FRAMES, dtype="float32", always_2d=True):
             out.write(block * factor)
@@ -563,6 +610,36 @@ def joined_name(input_wav, chunk_path, chunk_output):
     return Path(input_wav).stem + Path(chunk_output).name[suffix_at:]
 
 
+def _frames_of(path):
+    """The frame count of `path`, or -1 when it cannot be read."""
+    try:
+        return sf.info(str(path)).frames
+    except (OSError, RuntimeError):
+        return -1
+
+
+def discard_chunks(chunk_dir, targets, frames):
+    """Deletes `chunk_dir` once every joined target holds `frames` frames; returns whether it did.
+
+    A target that is missing or short keeps the chunks, so the next run resumes from them.
+    """
+    if any(_frames_of(target) != frames for target in targets):
+        log_msg(f"    [WARNING] Keeping {Path(chunk_dir).name}: a joined output is missing or short.")
+        return False
+    shutil.rmtree(chunk_dir, ignore_errors=True)
+    _log_leftover(chunk_dir)
+    return True
+
+
+def _log_leftover(chunk_dir):
+    """Logs at INFO what a failed `rmtree` left behind (a Windows lock), for disk diagnosis."""
+    leftover = Path(chunk_dir)
+    if not leftover.exists():
+        return
+    remaining = sum(1 for item in leftover.rglob("*") if item.is_file())
+    log_msg(f"    [INFO] {leftover} was not fully removed: {remaining} file(s) remain.")
+
+
 def run(input_wav, output_dir, denoise_chunk, chunk_seconds=None, model_name=None, *, fetch_model=None):
     """Denoises a long file in overlapping chunks; returns the joined clean track.
 
@@ -570,16 +647,19 @@ def run(input_wav, output_dir, denoise_chunk, chunk_seconds=None, model_name=Non
     returns its clean stem. `model_name` picks the chunk grid (`grid_for`) and the clean
     stem a previous run left (`denoise_model.clean_stem`); `fetch_model()`, when given,
     downloads an MDXC model's files before the chunks are cut if its yaml is not in the store
-    yet (`_grid_after_fetch`). Every chunk output is kept until the join is published, so an
-    interrupted run resumes from the chunks it finished. The chunk directory is named after
+    yet (`grid_after_fetch`). Every chunk output is kept until the join is published, so an
+    interrupted run resumes from the chunks it finished; the chunks are deleted once the
+    joined track is written whole (`discard_chunks`). The chunk directory is named after
     the plan and the grid, so a changed setting never reuses chunks cut to another grid.
     """
     input_wav, output_dir = Path(input_wav), Path(output_dir)
-    grid = _grid_after_fetch(model_name, fetch_model)
+    grid = grid_after_fetch(model_name, fetch_model)
     with sf.SoundFile(str(input_wav)) as source:
-        ranges = plan(source.frames, source.samplerate, chunk_seconds, stride=grid.stride)
+        ranges = plan(source.frames, source.samplerate, chunk_seconds, stride=grid.stride, channels=source.channels)
     chunk_dir = output_dir / f"chunks_{len(ranges)}x{ranges[0][1]}{grid.tag}"
     log_msg(f"    [Neural] Denoising in {len(ranges)} overlapping chunks: the track is longer than one pass holds.")
     chunk_paths, margins = split(input_wav, chunk_dir, ranges, grid)
     outputs, gains = _denoise_chunks(chunk_paths, chunk_dir, denoise_chunk, model_name)
-    return join(outputs, ranges, output_dir / joined_name(input_wav, chunk_paths[0], outputs[0]), margins, gains)
+    target = join(outputs, ranges, output_dir / joined_name(input_wav, chunk_paths[0], outputs[0]), margins, gains)
+    discard_chunks(chunk_dir, [target], ranges[-1][1])
+    return target

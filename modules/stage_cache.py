@@ -158,6 +158,13 @@ def _bypass_reason(call):
     named = [flag for flag in BYPASS_FLAGS if call.get("flags", {}).get(flag)]
     if named:
         return f"{' and '.join(named)} on (weights outside the model store)"
+    if _key.config.CONFIG.get("neural_model_switch"):
+        return "neural_model_switch on (weights outside the model store)"
+    return _event_log_reason()
+
+
+def _event_log_reason():
+    """Why the event log keeps a call out of the cache, or None."""
     if _event_log.enabled():
         return "the event log is on (the plosive tamer records before the cached point)"
     return None

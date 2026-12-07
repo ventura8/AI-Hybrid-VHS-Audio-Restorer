@@ -270,9 +270,8 @@ EOF
 fi
 note "python: ${REMOTE_PY} ($(ssh_run "${REMOTE_PY} --version" | tr -d '\r'))"
 
-ssh_run 'command -v ffmpeg >/dev/null' ||
-	die "ffmpeg not found on ${REMOTE_HOST}; every restoration mode shells out to it (sudo apt install ffmpeg)"
-note "ffmpeg: $(ssh_run 'ffmpeg -version | head -1' | tr -d '\r')"
+# FFmpeg is not taken from the host: install_dependencies.sh downloads the pinned,
+# checksum-verified 9.0.2 build into .venv/bin, and the app uses that copy (see Environment).
 
 # A missing nvidia-smi is not fatal for the audit -- a CPU host is still worth auditing --
 # but --stage execute requires CUDA, so it is refused now rather than after the sync and the
@@ -313,7 +312,7 @@ ssh_run "find ${WORK_DIR} -name '*.sh' -type f -exec sed -i 's/\r\$//' {} +" ||
 	die "could not normalise line endings on ${REMOTE_HOST}"
 
 hdr "Environment"
-if [[ "$INSTALL" = true ]] || ! ssh_run "test -x ${WORK_DIR}/.venv/bin/python"; then
+if [[ "$INSTALL" = true ]] || ! ssh_run "test -x ${WORK_DIR}/.venv/bin/python && test -x ${WORK_DIR}/.venv/bin/ffmpeg && test -x ${WORK_DIR}/.venv/bin/ffprobe"; then
 	note "running install_dependencies.sh (the first run pulls the CUDA wheels; this takes a while)"
 	# One worker, not the default pool. Poetry's parallel installer deadlocks when the index
 	# drops connections mid-download: every socket sits in CLOSE-WAIT, every worker thread
@@ -324,6 +323,11 @@ if [[ "$INSTALL" = true ]] || ! ssh_run "test -x ${WORK_DIR}/.venv/bin/python"; 
 else
 	note "reusing the existing ${WORK_DIR}/.venv (pass --install to rebuild it)"
 fi
+ssh_run "test -x ${WORK_DIR}/.venv/bin/ffmpeg && test -x ${WORK_DIR}/.venv/bin/ffprobe" ||
+	die "the pinned FFmpeg is missing from ${WORK_DIR}/.venv/bin on ${REMOTE_HOST}; rerun with --install"
+note "ffmpeg: $(ssh_run "${WORK_DIR}/.venv/bin/ffmpeg -version | head -1" | tr -d '\r')"
+ssh_run "filters=\$(${WORK_DIR}/.venv/bin/ffmpeg -hide_banner -filters 2>/dev/null); grep -q arnndn <<<\"\$filters\"" ||
+	note "WARNING: the pinned FFmpeg on ${REMOTE_HOST} has no arnndn filter; arnndn_speech is unavailable"
 # Single quotes around the -c program, double quotes around the whole argument: the string
 # crosses this shell, ssh and the remote shell, and an escaped quote does not survive all
 # three.

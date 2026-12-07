@@ -1,14 +1,12 @@
 """Duration-based chunking of the neural denoiser: the plan, the streaming split and join, and the seams."""
 
 import shutil
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 import soundfile as sf
 
-import modules.processing as processing
 from modules import denoise_chunking as chunking
 
 RATE = 100  # Hz: small files, exact frame arithmetic
@@ -51,6 +49,12 @@ def _identity_denoiser(calls):
 
 
 # --------------------------------------------------------------------------- plan
+
+
+@pytest.fixture(name="keep_chunks")
+def _keep_chunks(monkeypatch):
+    """The run stops after the join, before its chunks are deleted, as an interrupted run would."""
+    monkeypatch.setattr(chunking, "discard_chunks", lambda *_args: False)
 
 
 def test_plan_is_empty_when_the_file_fits_or_the_chunk_would_not_clear_the_fade():
@@ -218,6 +222,7 @@ def test_run_applies_the_whole_file_peak_rule_once_over_the_join(tmp_path):
     np.testing.assert_allclose(out, src * (chunking.WHOLE_FILE_PEAK / np.abs(src).max()), atol=1e-6)
 
 
+@pytest.mark.usefixtures("keep_chunks")
 def test_run_resumes_from_finished_chunks(tmp_path):
     source = _wav(tmp_path / "in.wav", 30)
     first, second = [], []
@@ -296,6 +301,7 @@ def test_a_peak_limited_chunk_is_denoised_again_at_half_scale_and_the_join_undoe
     np.testing.assert_allclose(_read(joined), _read(source), atol=1e-6)
 
 
+@pytest.mark.usefixtures("keep_chunks")
 def test_a_finished_retry_is_reused_on_resume(tmp_path):
     source = _wav(tmp_path / "in.wav", 30)
     chunking.run(source, tmp_path / "out", _limiting_denoiser([]), chunk_seconds=7)
@@ -304,6 +310,7 @@ def test_a_finished_retry_is_reused_on_resume(tmp_path):
     assert again == []
 
 
+@pytest.mark.usefixtures("keep_chunks")
 def test_a_retry_input_left_by_an_interrupted_run_is_denoised_without_being_rewritten(tmp_path):
     source = _wav(tmp_path / "in.wav", 30)
     chunking.run(source, tmp_path / "out", _limiting_denoiser([]), chunk_seconds=7)
@@ -317,63 +324,3 @@ def test_a_retry_input_left_by_an_interrupted_run_is_denoised_without_being_rewr
     assert again == ["chunk_0000_retry.wav"]
     assert retry_input.stat().st_mtime_ns == written
     np.testing.assert_allclose(_read(joined), _read(source), atol=1e-6)
-
-
-def test_joined_name_keeps_the_separator_suffix():
-    assert chunking.joined_name("a/b/track.wav", "c/chunk_0003.wav", "c/chunk_0003_(No Noise)_M.wav") == "track_(No Noise)_M.wav"
-
-
-# --------------------------------------------------------------------------- processing integration
-
-
-def test_run_denoise_separator_takes_the_chunked_path_for_a_long_track(tmp_path):
-    joined = tmp_path / "joined.wav"
-    _wav(joined, 3)
-    with (
-        patch("modules.processing._denoise_chunking.duration_needs_chunking", return_value=True),
-        patch("modules.processing._denoise_chunking.run", return_value=joined) as run,
-        patch("modules.processing._build_separator") as build,
-    ):
-        result = processing._run_denoise_separator(tmp_path / "in.wav", tmp_path / "out", "Selected", "warn", "err")
-    assert result == joined
-    assert run.call_count == 1
-    assert build.call_count == 0
-
-
-def test_run_denoise_separator_takes_the_whole_path_for_a_short_track(tmp_path):
-    with (
-        patch("modules.processing._denoise_chunking.duration_needs_chunking", return_value=False),
-        patch("modules.processing._denoise_chunking.run") as run,
-        patch("modules.processing._denoise_whole", return_value=_wav(tmp_path / "clean.wav", 3)) as whole,
-    ):
-        processing._run_denoise_separator(tmp_path / "in.wav", tmp_path / "out", "Selected", "warn", "err")
-    assert whole.call_count == 1
-    assert run.call_count == 0
-
-
-def test_denoise_one_chunk_writes_at_full_scale_and_returns_the_clean_stem(tmp_path):
-    out_dir = tmp_path / "out_0000"
-    separator = MagicMock()
-
-    def separate(path):
-        _wav(out_dir / "chunk_0000_(No Noise)_M.wav", 3)
-
-    separator.separate.side_effect = separate
-    with (
-        patch("modules.processing._build_separator", return_value=separator) as build,
-        patch("modules.processing._load_separator_model"),
-    ):
-        produced = processing._denoise_one_chunk("M.pth")(tmp_path / "chunk_0000.wav", out_dir)
-    assert produced.name == "chunk_0000_(No Noise)_M.wav"
-    assert build.call_args.kwargs["normalization_threshold"] == chunking.CHUNK_PEAK
-
-
-def test_denoise_one_chunk_raises_when_the_separator_wrote_no_clean_stem(tmp_path):
-    chunk_step = processing._denoise_one_chunk("M.pth")
-    chunk_wav, out_dir = Path("chunk_0000.wav"), tmp_path / "out_0000"
-    with (
-        patch("modules.processing._build_separator", return_value=MagicMock()),
-        patch("modules.processing._load_separator_model"),
-        pytest.raises(RuntimeError, match="no clean stem"),
-    ):
-        chunk_step(chunk_wav, out_dir)

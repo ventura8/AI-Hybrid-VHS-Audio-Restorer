@@ -36,6 +36,21 @@ only: between distinct peaks (local maxima) within 10 % of a span's highest, nev
 shoulders of the highest peak's own lobe, and between equally supported lags. Without
 one, ties go to the smaller shift.
 
+Lag-invariant tail (2026-12-02): a late output in a container cut at the source's length
+loses its last `lag` samples, so the pair `trim` leaves ends `lag` samples earlier. On
+081 (20 s) an output 219 samples late (the mux limiter, uncompensated) and the same audio
+on time read `dsp.hiss_pump_db` 7.44 and 13.52: the 5 ms the late pair lacked took one
+band of the tail window under its readable-cell count, the window read None and the
+two-window median became one window; an early output (SOTI's compensated render, lag
+-21) drops the source's head instead and moves every frame by |lag| samples. The
+harness's pair (`audio_io.aligned_pair`) therefore reads every `gcc_phat_spans` pair on
+the source's samples 0 to `MAX_LAG` before the shorter file's end, an early output's lost
+head held as silence (`guarded`): any lag within +-`MAX_LAG` scores the same frames, the
+same samples for a late output. Trimming the head too (the source from `MAX_LAG`) moved
+the aligned readings themselves (081's pump 13.52 to 8.91, SOTI's tail 7.35 to 16.59),
+so the grid stays on the source's first sample. `align` itself keeps `trim`'s pair for
+its other callers.
+
 `xcorr_head` reproduces the stored scores: `AI_RESTORE_ALIGN_METHOD=xcorr_head`, or
 `method="xcorr_head"`, selects it everywhere. Every result names the method that made it.
 """
@@ -302,6 +317,26 @@ def read_alignment(reference, output, rate=NATIVE_RATE, method=None, prior_lag=N
     if resolve_method(method) == ALIGN_LEGACY:
         return legacy_alignment(reference, output)
     return gcc_alignment(reference, output, rate, prior_lag)
+
+
+def guarded(reference, output, lag):
+    """The pair on the source's samples 0 to `MAX_LAG` before the shorter file's end: the same span at any lag within +-`MAX_LAG`.
+
+    An early output (negative lag) lost its first |lag| samples to the container: they
+    are held as silence, so the frames stay on the source's grid. Mono `(samples,)` or
+    channels `(samples, channels)`. None when the lag lies outside the bound or the shorter
+    file holds under twice `MAX_LAG`: the caller keeps `trim`'s pair as it is.
+    """
+    shorter = min(len(reference), len(output))
+    lag = int(lag)
+    if abs(lag) > MAX_LAG or shorter < 2 * MAX_LAG:
+        return None
+    end = shorter - MAX_LAG
+    if lag >= 0:
+        stop = lag + end
+        return reference[:end], output[lag:stop]
+    silence = np.zeros((-lag,) + np.shape(output)[1:], dtype=output.dtype)
+    return reference[:end], np.concatenate((silence, output[: end + lag]), axis=0)
 
 
 def align(reference, output, rate=NATIVE_RATE, method=None, prior_lag=None):

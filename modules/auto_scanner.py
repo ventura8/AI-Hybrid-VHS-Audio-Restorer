@@ -46,6 +46,7 @@ from .filters import (
     _estimate_noise_floor_and_reduction,
     _read_stereo_audio_for_analysis,
 )
+from .mains_vote import centre_entry
 from .utils import CATHAR_BIN, log_msg
 
 # Upper bound on sliding temporal windows, mirroring the flutter detector cap.
@@ -142,10 +143,8 @@ def _estimate_tonality(mono_signal, sr):
     The same measure the restoration chain gates its subtraction factor on, so the scanner
     reports the number the engines will act on rather than a second opinion of it.
     """
-    try:
-        from .spectral_denoise import TONALITY_FRAME, tonality_of_signal
-    except ImportError:  # pragma: no cover - scipy is a hard dependency of the chain
-        return None
+    from .spectral_denoise import TONALITY_FRAME, tonality_of_signal
+
     if len(mono_signal) < TONALITY_FRAME * 2:
         return None
     return round(tonality_of_signal(mono_signal, sr), 4)
@@ -616,6 +615,7 @@ def evaluate_restoration_strategy(profile):
         "precondition_filters": {
             "highpass_hz": rumble,
             "notch_hz": profile.get("notch_hz", 0.0),
+            **_notch_centre_entry(profile),
             "enable_adeclick": profile.get("has_clicks", True),
             "enable_adeclip": profile.get("has_clipping", False),
             "azimuth_delay_ms": profile.get("azimuth_delay_ms", 0.0),
@@ -647,6 +647,15 @@ def _detect_clipping_any_channel(stereo_signal, mono_clipping):
     if stereo_signal is None:
         return mono_clipping
     return _detect_analog_clipping(stereo_signal)
+
+
+def _notch_centre_entry(profile):
+    """{"notch_centre_hz": f0'} (and `notch_keep_nominal`) when `mains_notch_center: measured` read one, else {} (the
+    report keeps its keys)."""
+    centre = float(profile.get("notch_centre_hz", 0.0) or 0.0)
+    if centre <= 0:
+        return {}
+    return {"notch_centre_hz": centre, **({"notch_keep_nominal": True} if profile.get("notch_keep_nominal") else {})}
 
 
 def _extract_profile_from_signal(mono_signal, sr, stereo_signal=None):
@@ -683,6 +692,7 @@ def _extract_profile_from_signal(mono_signal, sr, stereo_signal=None):
         "noise_floor_db": nf_db,
         "reduction_db": nr_db,
         "notch_hz": notch,
+        **centre_entry(mono_signal, sr, notch),
         "highpass_hz": hp_freq,
         "has_clicks": clicks,
         "has_clipping": has_clip,

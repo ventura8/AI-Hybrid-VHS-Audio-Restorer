@@ -26,6 +26,7 @@ def test_a_config_change_clears_the_group_and_incumbent_renders(tmp_path, monkey
     original = _wav(tmp_path / "o.wav", np.zeros(3 * RATE))
     folder = tmp_path / "two_pass"
     monkeypatch.setattr(two_pass, "_decide_and_gate", lambda *_a: True)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_CONCURRENT_CATHAR", False)
     monkeypatch.setattr(two_pass, "render", lambda _s, f, engine, _st, *_a: Path(f) / engine)
     monkeypatch.setattr(two_pass.cfg, "CONFIG", {"cathar_alpha": 1.0})
 

@@ -141,13 +141,14 @@ from modules.ear import (
     hiss_pause,
     hiss_programme,
     hiss_stationary,
+    hum_line,
     pair_alignment,
     pause_metrics,
     pause_partials,
     source_profile,
 )
 from scripts import measure_hum
-from scripts.restoration_quality import file_metrics, lf_metrics, sibilance, timebase_metrics, transient_metrics
+from scripts.restoration_quality import file_metrics, lf_metrics, sibilance, timebase_metrics, transient_metrics, variant_memo
 from scripts.restoration_quality.gates import GATES, evaluate_gates, flag_failures, hard_failures
 from scripts.restoration_quality.scorecard import METRICS, ScoreCard, WindowRow, aggregate
 
@@ -619,6 +620,7 @@ def _dsp_family(pair, card, _registry):
     card.file.update(file_metrics.file_entries(pair.raw_source, pair.raw_output, pair.rate))
     card.file.update(dropout_entry(pair))
     card.file.update(timebase_entry(pair))
+    card.file.update(hum_line.hum_entries(pair.raw_source, pair.raw_output, pair.rate))
     card.file.update(profile_entries(profile))
     card.file.update(anchor_entries(anchor))
     card.meta.update({"source_profile": profile, "pause_vad": pause_metrics.resolved_vad_name(), "hiss_anchor": anchor_meta(anchor)})
@@ -798,8 +800,12 @@ def alignment_record(card):
     return alignment.as_dict() if alignment is not None else None
 
 
-def score_variants(source, outputs, *, cache_dir="experiments/quality_cache", gates=GATES, **options):
-    """The JSON document for one source and several labelled outputs; cards and pairs are returned for the listening set."""
+def score_variants(source, outputs, *, cache_dir="experiments/quality_cache", gates=GATES, memo=False, **options):
+    """The JSON document for one source and several labelled outputs; cards and pairs are returned for the listening set.
+
+    With `memo` (and only the dsp family) each distinct output is scored once (`variant_memo`): a variant read from
+    the memo, or a copy of an earlier label's audio, has no card in the returned cards.
+    """
     cache_dir = Path(cache_dir)
     source_wav = audio_io.extract_wav(source, cache_dir)
     result = {
@@ -807,26 +813,64 @@ def score_variants(source, outputs, *, cache_dir="experiments/quality_cache", ga
         "source": {"path": str(source), "wav": str(source_wav), "key": audio_io.file_key(source_wav)},
         "variants": {},
     }
-    cards = {}
+    memo_on = memo and variant_memo.memo_applies(options.get("families", ALL_FAMILIES))
+    keyer = _Keyer(source_wav, gates, options) if memo_on else None
+    cards, entries = {}, []
     for label, path in outputs.items():
-        output_wav = audio_io.extract_wav(path, cache_dir)
-        card, pair = score_pair(source_wav, output_wav, cache_dir=cache_dir, gates=gates, **options)
-        result["variants"][label] = card_to_dict(card, path)
-        cards[label] = (card, pair)
-    _describe(result, next(iter(cards.values()), None), gates, options)
+        entry = _variant_entry(
+            source_wav, audio_io.extract_wav(path, cache_dir), keyer, cards, label, cache_dir=cache_dir, gates=gates, **options
+        )
+        result["variants"][label] = {"path": str(path), **entry["variant"]}
+        entries.append(entry)
+    _describe_entry(result, entries[0] if entries else None, gates, options)
     return result, cards
 
 
-def _describe(result, first, gates, options):
-    """The document's windows, the source's capture profile, and the metric and gate registries it was scored with."""
-    card, pair = first or (None, None)
-    result["windows"] = {
-        "seconds": options.get("windows", 15.0),
-        "hop": options.get("hop", 7.5),
-        "count": len(card.rows) if card else 0,
-    }
-    if _profile(pair):
-        result["source"]["profile"] = _profile(pair)
+def _variant_entry(source_wav, output_wav, keyer, cards, label, **options):
+    """`output_wav`'s entry from the memo, else scored (its card and pair kept in `cards[label]`)."""
+    entry = _memo_entry(keyer, options["cache_dir"], output_wav)
+    if entry is None:
+        card, pair = score_pair(source_wav, output_wav, **options)
+        entry = _store_entry(keyer, options["cache_dir"], output_wav, card, pair)
+        cards[label] = (card, pair)
+    return entry
+
+
+class _Keyer:
+    """The memo key of an output scored against one source with one set of options."""
+
+    def __init__(self, source_wav, gates, options):
+        self.source = variant_memo.content_digest(source_wav)
+        self.options = {name: value for name, value in options.items() if name != "registry"}
+        self.registries = json.loads(json.dumps(_registries(gates), default=_json_default))
+        self.code = variant_memo.code_digest()
+
+    def key(self, output_wav):
+        return variant_memo.memo_key(self.source, variant_memo.content_digest(output_wav), self.options, self.registries, self.code)
+
+
+def _memo_entry(keyer, cache_dir, output_wav):
+    """The stored entry of `output_wav`, None when the memo is off or holds none."""
+    return variant_memo.read_memo(variant_memo.memo_path(cache_dir, keyer.key(output_wav))) if keyer else None
+
+
+def _store_entry(keyer, cache_dir, output_wav, card, pair):
+    """The entry of a freshly scored card (its path aside), stored in the memo when it is on."""
+    variant = card_to_dict(card, "")
+    variant.pop("path")
+    entry = {"variant": variant, "count": len(card.rows), "profile": _profile(pair)}
+    if keyer:
+        entry = json.loads(json.dumps(entry, default=_json_default))
+        variant_memo.write_memo(variant_memo.memo_path(cache_dir, keyer.key(output_wav)), entry, _json_default)
+    return entry
+
+
+def _describe_entry(result, entry, gates, options):
+    """The document's windows, the source's capture profile, and the registries, from the first variant's entry."""
+    entry = entry or {"count": 0, "profile": {}}
+    result["windows"] = {"seconds": options.get("windows", 15.0), "hop": options.get("hop", 7.5), "count": entry["count"]}
+    if entry["profile"]:
+        result["source"]["profile"] = entry["profile"]
     result.update(_registries(gates))
 
 

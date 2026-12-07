@@ -3,12 +3,16 @@ import importlib
 import multiprocessing
 import sys
 import time
+from pathlib import Path
+from types import ModuleType
 from typing import Optional
 
+from . import dtw_load, stream_shift
 from .config import DTW_RESOLUTION, SYNC_DTW_ENABLE, SYNC_METHOD
 from .hardware import CPU_THREADS, GPU_VRAM_GB
 from .memory_guard import reraise_unrecoverable
-from .utils import _save_audio_atomic, draw_progress_bar, format_time, log_msg
+from .utils import _remove_if_exists, _replace_with_valid_audio, _save_audio_atomic, draw_progress_bar, format_time, log_msg
+from .wav_rf64 import sf_format
 
 
 def _load_optional(module_name, attr_name=None):
@@ -26,18 +30,31 @@ scipy_signal = _load_optional("scipy.signal")
 sf = _load_optional("soundfile")
 interp1d = _load_optional("scipy.interpolate", "interp1d")
 map_coordinates = _load_optional("scipy.ndimage", "map_coordinates")
+spline_filter = _load_optional("scipy.ndimage", "spline_filter")
+
+# The DTW warp map is built and applied WARP_BLOCK output samples at a time, so its memory does not grow with the
+# tape (whole-tape float64 maps cost 5.1 GB each at 4 h and 44.1 kHz). Every block reproduces the whole-array
+# result bit for bit (tests/unit/test_dtw_warp_streaming.py).
+WARP_BLOCK = 1 << 20
+SAVGOL_WINDOW = 51
+SAVGOL_HALF = SAVGOL_WINDOW // 2
+# The CPU warp prefilters each block's spline coefficients on the span its indices read (SPLINE_REACH samples to
+# spare) plus SPLINE_MARGIN samples on each side: the recursive prefilter's poles (|z| = 0.268) forget their start
+# within 64 samples, so every coefficient is the whole-track one bit for bit (1, 5 and 20 min checked, 2026-12-03).
+SPLINE_REACH = 8
+SPLINE_MARGIN = 4096
+
 
 # Optional imports for DTW
-DTW_IMPORT_ERROR: Optional[str] = None
-try:
-    import fastdtw
-    import librosa
-except ImportError as e:
-    DTW_IMPORT_ERROR = str(e)
-    librosa = None  # type: ignore[assignment]
-    fastdtw = None  # type: ignore[assignment]
-else:
-    DTW_IMPORT_ERROR = None
+def _load_dtw_modules() -> tuple[Optional[ModuleType], Optional[ModuleType], Optional[str]]:
+    """fastdtw, librosa and no error, or None, None and the import error when either is missing."""
+    try:
+        return importlib.import_module("fastdtw"), importlib.import_module("librosa"), None
+    except ImportError as e:
+        return None, None, str(e)
+
+
+fastdtw, librosa, DTW_IMPORT_ERROR = _load_dtw_modules()
 
 
 def _run_fastdtw_chunk(args):
@@ -113,53 +130,40 @@ def _run_gpu_dtw_chunk(args):
     return wp.tolist()
 
 
-def _apply_warp_gpu(audio_np, source_indices_np):
+def _gpu_warp_block(torch, audio_t, source_indices_np, w_in, device):
+    """Bicubic grid_sample of one block of output samples; each output reads only its own source index."""
+    indices_t = torch.from_numpy(source_indices_np).float().to(device)
+    grid_x = 2.0 * indices_t / (w_in - 1) - 1.0
+    # Grid (N, H_out, W_out, 2): y is always 0 (centre of the 1-pixel height).
+    grid = torch.zeros(1, 1, len(source_indices_np), 2, device=device)
+    grid[0, 0, :, 0] = grid_x
+    grid[0, 0, :, 1] = 0
+    # align_corners=True maps -1 to index 0 and +1 to index W-1.
+    warped = torch.nn.functional.grid_sample(audio_t, grid, mode="bicubic", padding_mode="zeros", align_corners=True)
+    # (1, C, 1, W_out) -> (W_out, C)
+    return warped.squeeze(2).squeeze(0).permute(1, 0).cpu().numpy()
+
+
+def _apply_warp_gpu(audio_np, index_blocks):
     """
     Applies warping using GPU acceleration (torch.nn.functional.grid_sample).
-    Audio: (samples, channels) numpy
-    Indices: (output_samples,) numpy - The source index for each output sample.
+    Audio: (samples, channels) numpy, uploaded once.
+    index_blocks: callable returning an iterator of (start, stop, source indices) for the output samples.
     """
     try:
         torch = importlib.import_module("torch")
         if not torch.cuda.is_available():
             return None
-
-        device = torch.device("cuda")
-
-        # Prepare Audio: (N, C, H, W) -> (1, Channels, 1, Samples)
-        # Audio is currently (Samples, Channels) from soundfile
-        # Transpose to (Channels, Samples)
-        audio_t = torch.from_numpy(audio_np.T).float().unsqueeze(0).unsqueeze(2).to(device)
-
-        # Normalize Indices to [-1, 1] for grid_sample
-        # -1 = 0, +1 = MaxSample
         w_in = audio_np.shape[0]
-        # Avoid division by zero
         if w_in <= 1:
             return None
-
-        indices_t = torch.from_numpy(source_indices_np).float().to(device)
-        grid_x = 2.0 * indices_t / (w_in - 1) - 1.0
-
-        # Construct Grid: (N, H_out, W_out, 2)
-        # Here H_out=1, W_out=LenIndices
-        w_out = len(source_indices_np)
-
-        # Stack (x, y) coordinates
-        # y is always 0 (center of 1-pixel height)
-        # Shape: (1, 1, W_out, 2)
-        grid = torch.zeros(1, 1, w_out, 2, device=device)
-        grid[0, 0, :, 0] = grid_x
-        grid[0, 0, :, 1] = 0
-
-        # Resample
-        # align_corners=True ensures -1 maps to index 0 and 1 maps to index W-1
-        warped = torch.nn.functional.grid_sample(audio_t, grid, mode="bicubic", padding_mode="zeros", align_corners=True)
-
-        # Output: (1, C, 1, W_out)
-        # Back to (W_out, C)
-        warped_np = warped.squeeze(2).squeeze(0).permute(1, 0).cpu().numpy()
-        return warped_np
+        device = torch.device("cuda")
+        # (Samples, Channels) -> (1, Channels, 1, Samples)
+        audio_t = torch.from_numpy(audio_np.T).float().unsqueeze(0).unsqueeze(2).to(device)
+        out = np.empty(audio_np.shape, dtype=np.float32)
+        for start, stop, indices in index_blocks():
+            out[start:stop] = _gpu_warp_block(torch, audio_t, indices, w_in, device)
+        return out
 
     except Exception as e:
         log_msg(f"    [Warning] GPU Warp failed ({e}). Fallback to CPU.")
@@ -172,8 +176,9 @@ def _load_dtw_features(original_wav, processed_wav):
     hop_length = int(ANALYSIS_SR / DTW_RESOLUTION)
 
     t0 = time.time()
-    ref_y, _ = librosa.load(str(original_wav), sr=ANALYSIS_SR, mono=True)
-    proc_y, _ = librosa.load(str(processed_wav), sr=ANALYSIS_SR, mono=True)
+    # Blocked, sample for sample `librosa.load(path, sr=ANALYSIS_SR, mono=True)` without the whole-file decode.
+    ref_y = dtw_load.load_mono(original_wav, ANALYSIS_SR)
+    proc_y = dtw_load.load_mono(processed_wav, ANALYSIS_SR)
     log_msg(f"    Loaded for analysis in {time.time() - t0:.2f}s")
 
     audio_dur = len(ref_y) / ANALYSIS_SR
@@ -290,15 +295,9 @@ def _execute_parallel_dtw(chunks):
     return path_segments
 
 
-def _write_stereo_copy(output_wav, data, rate):
-    if data.shape[1] == 1:
-        data = np.tile(data, (1, 2))
-    _save_audio_atomic(output_wav, data, rate, subtype="FLOAT")
-
-
 def _copy_unaligned_audio(processed_wav, output_wav, progress_label):
-    data, rate = sf.read(str(processed_wav), always_2d=True)
-    _write_stereo_copy(output_wav, data, rate)
+    if not stream_shift.shift_file(processed_wav, output_wav, 0):
+        raise RuntimeError(f"Alignment Failed: Could not save unaligned audio to {output_wav}")
     draw_progress_bar(100, progress_label)
     sys.stdout.write("\n")
     return output_wav
@@ -330,13 +329,178 @@ def _stitch_dtw_path(path_segments, chunk_starts):
     return path
 
 
-def _warp_aligned_audio_cpu(full_proc_audio, source_indices, num_channels, output_wav, full_sr):
-    """Fallback CPU warping."""
+def _coefficient_span(indices, num_frames):
+    """`[lo, hi)`: the samples whose spline coefficients the cubic evaluation at `indices` reads, with
+    `SPLINE_REACH` to spare on each side, clamped to the track (the whole track when an index is not finite)."""
+    low, high = np.min(indices), np.max(indices)
+    if not (np.isfinite(low) and np.isfinite(high)):
+        return 0, num_frames
+    lo = max(0, min(int(np.floor(low)), num_frames) - SPLINE_REACH)
+    hi = min(num_frames, max(int(np.floor(high)), lo) + SPLINE_REACH)
+    return lo, hi
+
+
+def _read_frames(handle, start, stop, dtype):
+    """Frames `[start, stop)` of the open `handle`, `(frames, channels)` in `dtype`."""
+    handle.seek(start)
+    return handle.read(stop - start, dtype=dtype, always_2d=True)
+
+
+def _warp_block_cpu(handle, dtype, start_stop_indices):
+    """One output block `(frames, channels)` float32: each channel's spline coefficients prefiltered on the span the
+    block reads plus `SPLINE_MARGIN` on each side (the recursive prefilter's start forgotten well before the span, so
+    every coefficient is the whole-track one), then map_coordinates on that span."""
+    start, stop, indices = start_stop_indices
+    lo, hi = _coefficient_span(indices, handle.frames)
+    first = max(0, lo - SPLINE_MARGIN)
+    frames = _read_frames(handle, first, min(handle.frames, hi + SPLINE_MARGIN), dtype)
+    # float32: the FLOAT writer rounds each float64 sample to float32 anyway, and the cast here is the same rounding.
+    out = np.empty((stop - start, frames.shape[1]), dtype=np.float32)
+    shifted = indices - lo
+    keep = slice(lo - first, hi - first)
+    for ch in range(frames.shape[1]):
+        coeffs = spline_filter(frames[:, ch], 3, output=np.float64, mode="constant")[keep]
+        out[:, ch] = map_coordinates(coeffs, [shifted], order=3, mode="constant", prefilter=False, output=frames.dtype)
+    return out
+
+
+def _warp_aligned_audio_cpu(processed_wav, index_blocks, output_wav):
+    """Fallback CPU warping, streamed: each output block is read, warped (`_warp_block_cpu`) and written in turn, so
+    neither the track, the output nor a channel's float64 coefficients are held whole. Every sample equals the
+    whole-track spline's (tests/unit/test_dtw_warp_cpu_streamed.py)."""
     log_msg("    GPU Warp unavailable/failed. Using CPU (scipy)...")
-    out_audio = np.zeros_like(full_proc_audio)
-    for ch in range(num_channels):
-        out_audio[:, ch] = map_coordinates(full_proc_audio[:, ch], [source_indices], order=3)
-    _save_audio_atomic(output_wav, out_audio, full_sr, subtype="FLOAT")
+    dtype = _warp_dtype(processed_wav)
+    path = Path(output_wav)
+    temp_path = path.with_suffix(f".tmp{path.suffix}")
+    try:
+        with sf.SoundFile(str(processed_wav)) as handle:
+            _write_warped(handle, dtype, index_blocks, temp_path)
+    except Exception:
+        _remove_if_exists(temp_path)
+        raise
+    # As `_save_audio_atomic` did here: an invalid result is logged and removed, and the output is not written.
+    _replace_with_valid_audio(temp_path, path)
+
+
+def _write_warped(handle, dtype, index_blocks, temp_path):
+    """Writes every warped block of `handle` to `temp_path` (FLOAT WAV at the track's rate and channels)."""
+    with sf.SoundFile(
+        str(temp_path), "w", handle.samplerate, handle.channels, "FLOAT", format=sf_format(handle.frames, handle.channels)
+    ) as out:
+        for block in index_blocks():
+            out.write(_warp_block_cpu(handle, dtype, block))
+
+
+def _warp_dtype(processed_wav):
+    """float32 when the file holds float32 samples, float64 otherwise (`_read_for_warp`)."""
+    return "float32" if sf.info(str(processed_wav)).subtype == "FLOAT" else "float64"
+
+
+def _cuda_ready():
+    """Whether torch sees a CUDA device: the whole track is read for the GPU warp only then."""
+    try:
+        return bool(importlib.import_module("torch").cuda.is_available())
+    except Exception:
+        return False
+
+
+def gpu_warp_host_gb(processed_wav):
+    """The host RAM the GPU warp holds, in GiB: the whole track as read (`_read_for_warp`) and the warped float32 copy
+    returned from the GPU; 0 when the file cannot be read (the read then fails on its own)."""
+    try:
+        info = sf.info(str(processed_wav))
+    except (OSError, RuntimeError, ValueError):
+        return 0.0
+    itemsize = np.dtype(_warp_dtype(processed_wav)).itemsize
+    return info.frames * info.channels * (itemsize + np.dtype(np.float32).itemsize) / 2**30
+
+
+def _warp_on_gpu(processed_wav, output_wav, index_blocks):
+    """The GPU warp of the whole track, saved; False when no CUDA device is seen or the warp failed (the track is read
+    whole only for the GPU). Its host copies are reserved beside the other heavy stages (`ram_reservations.reserved`)."""
+    if not _cuda_ready():
+        return False
+    from . import ram_reservations
+
+    with ram_reservations.reserved("the GPU warp", gpu_warp_host_gb(processed_wav)):
+        return _warp_whole_on_gpu(processed_wav, output_wav, index_blocks)
+
+
+def _warp_whole_on_gpu(processed_wav, output_wav, index_blocks):
+    """`_warp_on_gpu`'s read, warp and save, once its RAM is reserved."""
+    full_proc_audio, full_sr = _read_for_warp(processed_wav)
+    warped_gpu = _apply_warp_gpu(full_proc_audio, index_blocks)
+    del full_proc_audio
+    if warped_gpu is None:
+        return False
+    _save_audio_atomic(output_wav, warped_gpu, full_sr, subtype="FLOAT")
+    return True
+
+
+def _read_for_warp(processed_wav):
+    """The processed track for the warp: float32 when the file holds float32 samples (every value the float64 read
+    gave, at half the memory; the warp reads it as float32 on the GPU and as float64 in the CPU spline), float64
+    otherwise."""
+    return sf.read(str(processed_wav), dtype=_warp_dtype(processed_wav), always_2d=True)
+
+
+def _scale_grid(y, num_frames, max_ref_idx):
+    """linspace's scaling of arange(num) by delta / div, in place where linspace scales in place."""
+    delta = np.subtract(max_ref_idx, 0, dtype=np.float64)
+    div = num_frames - 1
+    if div <= 0:
+        return y * delta
+    step = delta / div
+    if step == 0:
+        y /= div
+        y *= delta
+    else:
+        y *= step
+    return y
+
+
+def _warp_grid_block(start, stop, num_frames, max_ref_idx):
+    """np.linspace(0, max_ref_idx, num_frames)[start:stop], computed with linspace's own operations."""
+    y = _scale_grid(np.arange(start, stop, dtype=np.float64), num_frames, max_ref_idx)
+    y += 0.0
+    if num_frames > 1 and stop == num_frames > start:
+        y[-1] = max_ref_idx
+    return y
+
+
+def _smoothing_span(start, stop, num_frames):
+    """The input span whose savgol output equals the whole map's at [start, stop): the window's half on each side,
+    and never fewer than one window, so an edge block fits the same 51 points the whole-array edge fit does."""
+    lo = max(0, start - SAVGOL_HALF)
+    hi = min(num_frames, stop + SAVGOL_HALF)
+    if hi - lo < SAVGOL_WINDOW:
+        lo = max(0, hi - SAVGOL_WINDOW)
+        hi = min(num_frames, lo + SAVGOL_WINDOW)
+    return lo, hi
+
+
+def _warp_map_block(warp_func, start, stop, num_frames, max_ref_idx):
+    """The smoothed feature-domain warp map at output samples [start, stop)."""
+    if num_frames <= SAVGOL_WINDOW:
+        return warp_func(_warp_grid_block(start, stop, num_frames, max_ref_idx))
+    lo, hi = _smoothing_span(start, stop, num_frames)
+    values = warp_func(_warp_grid_block(lo, hi, num_frames, max_ref_idx))
+    # _smoothing_span gives at least one window of input here (num_frames > SAVGOL_WINDOW), the only precondition
+    # savgol_filter's interp mode checks, so the fit runs on every block.
+    values = scipy_signal.savgol_filter(values, SAVGOL_WINDOW, 3)
+    first = start - lo
+    last = first + stop - start
+    return values[first:last]
+
+
+def _warp_index_blocks(warp_func, num_frames, max_ref_idx, max_proc_idx, block=WARP_BLOCK):
+    """Yields (start, stop, source sample indices) for the output, block by block."""
+    scale = num_frames / max_proc_idx
+    for start in range(0, num_frames, block):
+        stop = min(num_frames, start + block)
+        source_indices = _warp_map_block(warp_func, start, stop, num_frames, max_ref_idx)
+        source_indices *= scale
+        yield start, stop, source_indices
 
 
 def _warp_aligned_audio(processed_wav, output_wav, path, ref_features_len, proc_features_len):
@@ -351,37 +515,16 @@ def _warp_aligned_audio(processed_wav, output_wav, path, ref_features_len, proc_
 
     warp_func = interp1d(target_t, source_t, kind="linear", fill_value="extrapolate")
 
-    full_proc_audio, full_sr = sf.read(str(processed_wav), always_2d=True)
-    num_frames = len(full_proc_audio)
-    num_channels = full_proc_audio.shape[1]
+    num_frames = sf.info(str(processed_wav)).frames
 
-    max_ref_idx = ref_features_len - 1
-    max_proc_idx = proc_features_len - 1
-
-    # Map: Full Sample Index -> Feature Index
-    grid_in_feature_domain = np.linspace(0, max_ref_idx, num_frames)
-    warped_feature_indices = warp_func(grid_in_feature_domain)
-
-    # Smoothing
-    window_length = 51  # minimal default
-    if len(warped_feature_indices) > window_length:
-        try:
-            savgol_filter = scipy_signal.savgol_filter
-            warped_feature_indices = savgol_filter(warped_feature_indices, window_length, 3)
-        except Exception:
-            pass
-
-    # Feature Index -> Full Sample Index
-    source_indices = warped_feature_indices * (num_frames / max_proc_idx)
+    # Sample index -> feature index -> smoothed -> source sample index, streamed in blocks.
+    def index_blocks():
+        return _warp_index_blocks(warp_func, num_frames, ref_features_len - 1, proc_features_len - 1)
 
     t0 = time.time()
-    warped_gpu = _apply_warp_gpu(full_proc_audio, source_indices)
-
-    if warped_gpu is not None:
-        log_msg(f"    GPU Warping complete in {time.time() - t0:.2f}s")
-        _save_audio_atomic(output_wav, warped_gpu, full_sr, subtype="FLOAT")
-    else:
-        _warp_aligned_audio_cpu(full_proc_audio, source_indices, num_channels, output_wav, full_sr)
+    if not _warp_on_gpu(processed_wav, output_wav, index_blocks):
+        _warp_aligned_audio_cpu(processed_wav, index_blocks, output_wav)
+    log_msg(f"    Warping complete in {time.time() - t0:.2f}s")
 
     draw_progress_bar(100, "Sync: Complete")
     sys.stdout.write("\n")
@@ -433,30 +576,11 @@ def _calculate_cross_correlation_lag(ref_audio, proc_audio, sr):
 
 
 def _apply_shift_to_audio(processed_wav, output_wav, lag):
-    """Applies shift to audio and saves it."""
+    """Applies shift to audio and saves it, block by block (`stream_shift`: the bytes the whole-tape roll wrote)."""
     draw_progress_bar(80, "Sync: Applying Shift...")
-
-    proc_audio, proc_sr = sf.read(str(processed_wav), always_2d=True)
-    if proc_audio.shape[1] == 1:
-        proc_audio = np.tile(proc_audio, (1, 2))
-
     shift_samples = -lag
-
-    if shift_samples != 0:
-        log_msg(f"    Applying shift: {shift_samples} samples")
-        shifted_audio = np.roll(proc_audio, shift_samples, axis=0)
-
-        # Zero out wrapped around part to avoid artifacts
-        if shift_samples > 0:
-            shifted_audio[:shift_samples] = 0
-        else:
-            shifted_audio[shift_samples:] = 0
-    else:
-        log_msg("    No shift needed.")
-        shifted_audio = proc_audio
-
-    # Atomic Write
-    if not _save_audio_atomic(output_wav, shifted_audio, proc_sr, subtype="FLOAT"):
+    log_msg(f"    Applying shift: {shift_samples} samples" if shift_samples else "    No shift needed.")
+    if not stream_shift.shift_file(processed_wav, output_wav, shift_samples):
         raise RuntimeError(f"Alignment Failed: Could not save shifted audio to {output_wav}")
 
 

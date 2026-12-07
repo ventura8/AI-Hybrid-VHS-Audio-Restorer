@@ -126,7 +126,7 @@ class _FakeMert:
 
     device = "cpu"
 
-    def __call__(self, input_values, output_hidden_states=False, **_kwargs):
+    def __call__(self, input_values, **_kwargs):
         torch = pytest.importorskip("torch")
         states = [torch.zeros(1, 1, 3)] * 12 + [input_values.reshape(1, -1, 3)]
         return types.SimpleNamespace(hidden_states=states)

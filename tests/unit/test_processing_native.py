@@ -110,8 +110,8 @@ def test_build_filter_audio_cmd():
     assert all(frag in cmd for frag in expected_fragments)
 
 
-@patch("modules.filters.is_valid_audio", return_value=True)
-def test_filter_vhs_native_step_skips_when_valid(mock_valid, tmp_path):
+@patch("modules.filters.is_valid_audio", new=MagicMock(return_value=True))
+def test_filter_vhs_native_step_skips_when_valid(tmp_path):
     """Step skips filtering if output is already valid."""
     orig = tmp_path / "orig.wav"
     out_dir = tmp_path / "out_dir"
@@ -133,7 +133,7 @@ def test_filter_vhs_native_step_success(mock_valid, mock_retry, tmp_path):
     output_wav = out_dir / "vhs_filtered_orig.wav"
     tmp_wav = output_wav.with_suffix(".tmp.wav")
 
-    def fake_retry(cmd_builder, threads, description, total_duration):
+    def fake_retry(*_args, **_kwargs):
         tmp_wav.write_text("filtered")
         return True
 
@@ -143,9 +143,9 @@ def test_filter_vhs_native_step_success(mock_valid, mock_retry, tmp_path):
     assert output_wav.exists()
 
 
-@patch("modules.filters.attempt_cpu_run_with_retry")
-@patch("modules.filters.is_valid_audio", return_value=False)
-def test_filter_vhs_native_step_fails_on_invalid_output(mock_valid, mock_retry, tmp_path):
+@patch("modules.filters.attempt_cpu_run_with_retry", new=MagicMock())
+@patch("modules.filters.is_valid_audio", new=MagicMock(return_value=False))
+def test_filter_vhs_native_step_fails_on_invalid_output(tmp_path):
     """Step raises RuntimeError if output audio is invalid."""
     orig = tmp_path / "orig.wav"
     out_dir = tmp_path / "out_dir"
@@ -160,8 +160,8 @@ def test_filter_vhs_native_step_fails_on_invalid_output(mock_valid, mock_retry, 
     assert not tmp_wav.exists()
 
 
-@patch("modules.filters.is_valid_audio", return_value=True)
-def test_filter_arnndn_step_skips_when_valid(mock_valid, tmp_path):
+@patch("modules.filters.is_valid_audio", new=MagicMock(return_value=True))
+def test_filter_arnndn_step_skips_when_valid(tmp_path):
     """ARNNDN step skips if valid output exists."""
     orig = tmp_path / "orig.wav"
     out_dir = tmp_path / "out_dir"
@@ -172,9 +172,9 @@ def test_filter_arnndn_step_skips_when_valid(mock_valid, tmp_path):
 
 # The light CI job runs an FFmpeg without arnndn. These tests cover _filter_arnndn_step's
 # own logic, not the codec build; the real-dependency jobs exercise the actual filter.
-@patch("modules.filters.ffmpeg_has_filter", return_value=True)
-@patch("modules.filters.is_valid_audio", return_value=False)
-def test_filter_arnndn_step_missing_model_raises(mock_valid, mock_has_filter, tmp_path):
+@patch("modules.filters.ffmpeg_has_filter", new=MagicMock(return_value=True))
+@patch("modules.filters.is_valid_audio", new=MagicMock(return_value=False))
+def test_filter_arnndn_step_missing_model_raises(tmp_path):
     """ARNNDN step raises FileNotFoundError if model is missing."""
     orig = tmp_path / "orig.wav"
     out_dir = tmp_path / "out_dir"
@@ -187,10 +187,10 @@ def test_filter_arnndn_step_missing_model_raises(mock_valid, mock_has_filter, tm
 
 # The light CI job runs an FFmpeg without arnndn. These tests cover _filter_arnndn_step's
 # own logic, not the codec build; the real-dependency jobs exercise the actual filter.
-@patch("modules.filters.ffmpeg_has_filter", return_value=True)
+@patch("modules.filters.ffmpeg_has_filter", new=MagicMock(return_value=True))
 @patch("modules.filters.attempt_cpu_run_with_retry")
 @patch("modules.filters.is_valid_audio")
-def test_filter_arnndn_step_success(mock_valid, mock_retry, mock_has_filter, tmp_path):
+def test_filter_arnndn_step_success(mock_valid, mock_retry, tmp_path):
     """ARNNDN step successfully filters audio and renames tmp output."""
     mock_valid.side_effect = [False, True]
     orig = tmp_path / "orig.wav"
@@ -204,7 +204,7 @@ def test_filter_arnndn_step_success(mock_valid, mock_retry, mock_has_filter, tmp
     output_wav = out_dir / "arnndn_filtered_orig.wav"
     tmp_wav = output_wav.with_suffix(".tmp.wav")
 
-    def fake_retry(cmd_builder, threads, description, total_duration):
+    def fake_retry(*_args, **_kwargs):
         tmp_wav.write_text("filtered")
         return True
 
@@ -218,10 +218,10 @@ def test_filter_arnndn_step_success(mock_valid, mock_retry, mock_has_filter, tmp
 
 # The light CI job runs an FFmpeg without arnndn. These tests cover _filter_arnndn_step's
 # own logic, not the codec build; the real-dependency jobs exercise the actual filter.
-@patch("modules.filters.ffmpeg_has_filter", return_value=True)
-@patch("modules.filters.attempt_cpu_run_with_retry")
-@patch("modules.filters.is_valid_audio", return_value=False)
-def test_filter_arnndn_step_fails_on_invalid_output(mock_valid, mock_retry, mock_has_filter, tmp_path):
+@patch("modules.filters.ffmpeg_has_filter", new=MagicMock(return_value=True))
+@patch("modules.filters.attempt_cpu_run_with_retry", new=MagicMock())
+@patch("modules.filters.is_valid_audio", new=MagicMock(return_value=False))
+def test_filter_arnndn_step_fails_on_invalid_output(tmp_path):
     """ARNNDN step raises RuntimeError and cleans tmp file when output is invalid."""
     orig = tmp_path / "orig.wav"
     out_dir = tmp_path / "out_dir"
@@ -259,11 +259,11 @@ def test_process_ffmpeg_native_mode(mock_filter, mock_align, mock_mux, tmp_path)
     mock_mux.assert_called_once()
 
 
-@patch("modules.processing._filter_precondition_step", side_effect=lambda orig, precond, *args, **kwargs: orig)
+@patch("modules.processing._filter_precondition_step", new=MagicMock(side_effect=lambda orig, precond, *args, **kwargs: orig))
 @patch("modules.processing._final_mux_single_audio_step")
 @patch("modules.processing._align_stems")
 @patch("modules.processing._filter_arnndn_step")
-def test_process_arnndn_speech_mode(mock_filter, mock_align, mock_mux, mock_precond, tmp_path):
+def test_process_arnndn_speech_mode(mock_filter, mock_align, mock_mux, tmp_path):
     """Verify arnndn_speech mode pipeline orchestrates filter -> sync -> remux."""
     work_dir = tmp_path / "work"
     work_dir.mkdir()

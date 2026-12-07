@@ -192,6 +192,44 @@ def build_noise_bank(corpus_dir, catalog, work_dir, count=24, seconds=4.0):
     return bank
 
 
+# The bank's windows are 4 s, and a 15 s fixture repeats one end to end: a butt join puts a
+# step at every seam, which the defect map read as a click (991 of realistic-v2's 1,463
+# audible click false alarms fell on a seam, 2026-12-04). `--tile-crossfade-ms` overlaps the
+# copies instead, an equal-power (sin/cos) fade: the tail and the head of a window are
+# uncorrelated, so the fade keeps the noise's power and spectrum at every sample. Zero, the
+# default, keeps the butt join and every calibrated fixture's bytes.
+_TILE_CROSSFADE = {"seconds": 0.0}
+
+
+def set_tile_crossfade(seconds):
+    """Sets the equal-power overlap (seconds) every tiled noise window is joined with; 0 keeps the butt join."""
+    _TILE_CROSSFADE["seconds"] = max(0.0, float(seconds))
+
+
+def _crossfaded_tile(noise, length, overlap):
+    """`noise` repeated to at least `length` samples, each seam an `overlap`-sample equal-power fade."""
+    phase = (np.arange(overlap, dtype=np.float64) + 0.5) / overlap * (np.pi / 2.0)
+    fade_out, fade_in = np.cos(phase), np.sin(phase)
+    pieces, total = [noise[:-overlap]], len(noise) - overlap
+    while total + overlap < length:
+        pieces.append(noise[-overlap:] * fade_out + noise[:overlap] * fade_in)
+        pieces.append(noise[overlap:-overlap])
+        total += len(noise) - overlap
+    pieces.append(noise[-overlap:])
+    return np.concatenate(pieces).astype(noise.dtype)
+
+
+def tile_noise(noise, length):
+    """`noise` repeated to at least `length` samples: butt-joined, or crossfaded when set_tile_crossfade asked for it."""
+    noise = np.asarray(noise)
+    if len(noise) >= length:
+        return noise
+    overlap = int(_TILE_CROSSFADE["seconds"] * TARGET_RATE)
+    if overlap <= 0 or 2 * overlap >= len(noise):
+        return np.tile(noise, int(np.ceil(length / len(noise))))
+    return _crossfaded_tile(noise, length, overlap)
+
+
 # How far a tape's noise floor wanders over a second or two: head contact, tape-path friction
 # and the recorder's own gain all move it. Across the quiet frames of 102 real clips the
 # per-band level spread (10th to 90th percentile) is 11-14 dB in every band; the bank's
@@ -221,9 +259,7 @@ def inject_tape_noise(mono, noise, target_margin_db, rng=None, wobble_db=0.0):
     exact behaviour.
     """
     rng = rng or np.random.default_rng(7)
-    if len(noise) < len(mono):
-        repeats = int(np.ceil(len(mono) / len(noise)))
-        noise = np.tile(noise, repeats)
+    noise = tile_noise(noise, len(mono))
     offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
     stop = offset + len(mono)
     noise = noise[offset:stop]
@@ -395,10 +431,18 @@ def inject_rumble(mono, rate, rng):
     return (mono + rumble * rms * (10.0 ** (RUMBLE_DB / 20.0)) / (np.sqrt(np.mean(rumble**2)) + 1e-12)).astype(np.float32)
 
 
-def inject_wow_and_flutter(mono, rate):
-    """Tape-speed modulation: a slow wow and a faster flutter, applied as a time warp."""
+# The wow classes (opt-in, `make_realistic_fixtures_v2 --wow-pump-classes`) set the wow by
+# its RMS speed deviation, alone (no flutter): `wow_defect` past the defect map's 0.6 %
+# (`modules/defect_spans.WOW_MIN_CENTS`), `wow_healthy` inside a healthy deck's 0.2-0.4 %.
+# The flutter classes' 0.5 % peak sine is 0.35 % RMS: a healthy deck's, never a defect.
+WOW_DEFECT_RMS = (0.008, 0.012)
+WOW_HEALTHY_RMS = (0.002, 0.004)
+
+
+def inject_wow_and_flutter(mono, rate, wow_depth=WOW_DEPTH, flutter_depth=FLUTTER_DEPTH):
+    """Tape-speed modulation: a slow wow and a faster flutter (peak depths), applied as a time warp."""
     time = np.arange(len(mono), dtype=np.float64) / rate
-    speed = 1.0 + WOW_DEPTH * np.sin(2.0 * np.pi * WOW_HZ * time) + FLUTTER_DEPTH * np.sin(2.0 * np.pi * FLUTTER_HZ * time)
+    speed = 1.0 + wow_depth * np.sin(2.0 * np.pi * WOW_HZ * time) + flutter_depth * np.sin(2.0 * np.pi * FLUTTER_HZ * time)
     position = np.cumsum(speed) / rate
     return np.interp(position, time, mono).astype(np.float32)
 
@@ -544,12 +588,86 @@ def inject_breathing(mono, rate, noise, rng):
     """A Hi-Fi compander mistracking: the noise floor swells after the programme, with a lag."""
     envelope = _envelope(mono, rate, BREATHING_RELEASE_S)
     envelope = envelope / (np.max(envelope) + 1e-12)
-    if len(noise) < len(mono):
-        noise = np.tile(noise, int(np.ceil(len(mono) / len(noise))))
+    noise = tile_noise(noise, len(mono))
     offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
     breath = noise[offset : offset + len(mono)] / (_level_of(noise) + 1e-12)
     gain = _level_of(mono) * (10.0 ** ((BREATHING_DB - 40.0) / 20.0))
     return (mono + breath * gain * (1.0 + (10.0 ** (BREATHING_DB / 20.0) - 1.0) * envelope)).astype(np.float32)
+
+
+# Breathing against the hiss (opt-in class `breathing_hiss`): the floor lifts 3-6 dB under
+# the loudest programme, following it at the lift per `BREATHING_HISS_RANGE_DB` of programme
+# (a slope of 0.15-0.3 dB per dB, a mistracking 2:1 compander's), and none 20 dB under it.
+# `inject_breathing` sets its swell 30 dB under the programme, 13-17 dB under the hiss. The
+# floor recovers with the expander's 70 ms (IEC 60774-2); `breathing`'s 0.4 s release held
+# the pauses between words lifted as well, 1.7 dB of a 5 dB swell, and left 1.5 dB to read.
+BREATHING_HISS_LIFT_DB = (3.0, 6.0)
+BREATHING_HISS_RANGE_DB = 20.0
+BREATHING_HISS_RELEASE_S = 0.07
+
+
+def inject_breathing_hiss(mono, rate, noise, rng, margin_db):
+    """A compander's floor riding the programme: the hiss (`margin_db` under the programme) lifted 3-6 dB at its peaks."""
+    envelope = _envelope(mono, rate, BREATHING_HISS_RELEASE_S)
+    envelope_db = 20.0 * np.log10(envelope / (np.max(envelope) + 1e-12) + 1e-12)
+    lift_db = float(rng.uniform(*BREATHING_HISS_LIFT_DB)) * np.clip(1.0 + envelope_db / BREATHING_HISS_RANGE_DB, 0.0, 1.0)
+    noise = tile_noise(noise, len(mono))
+    offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
+    hiss_rms = _level_of(mono) / (10.0 ** (margin_db / 20.0))
+    extra = noise[offset : offset + len(mono)] / _level_of(noise) * hiss_rms * np.sqrt(10.0 ** (lift_db / 10.0) - 1.0)
+    return (mono + extra).astype(np.float32)
+
+
+# A testable pump (opt-in class `pump_strong`): `breathing_hiss`'s 3-6 dB lift is no bigger
+# than the tape noise's own slow wobble (3 dB at 0.3-1 Hz over a 15 s clip), so no reader can
+# separate it. A 2:1 compander (IEC 60774-2, 2:1 log compression, 70 ms recovery) moves its
+# floor by half the programme's level change: a 12-20 dB swing lifts the hiss 6-10 dB, the
+# range drawn here, at 0.5 dB per dB of programme over `PUMP_STRONG_RANGE_DB` (20 dB).
+PUMP_STRONG_LIFT_DB = (6.0, 10.0)
+PUMP_STRONG_RANGE_DB = 20.0
+
+
+def inject_pump_strong(mono, rate, noise, rng, margin_db):
+    """A tracking 2:1 compander's floor: the hiss lifted 6-10 dB at the programme's peaks, none 20 dB under them."""
+    peak_db = float(rng.uniform(*PUMP_STRONG_LIFT_DB))
+    return _compander_floor(mono, rate, noise, rng, margin_db, (peak_db, PUMP_STRONG_RANGE_DB, BREATHING_HISS_RELEASE_S))
+
+
+# A Hi-Fi compander's pump as a long take shows it (opt-in class `pump_long`, 60 s). VHS Hi-Fi
+# noise reduction is a dbx-style 2:1 log compander (IEC 60774-2): the expander moves the
+# floor by half of every dB the programme moves, so speech whose loud passages stand 16-24
+# dB over its pauses lifts a mistracking deck's floor 8-12 dB, 0.5 dB per dB of programme.
+# Its recovery is specified at 70 ms; a detector built on programme-dependent time constants
+# (dbx's RMS detector, Dolby's sliding-band release) recovers in 50-150 ms, so each fixture
+# draws one release in that range. The Hi-Fi floor is the FM carrier's demodulation noise,
+# which a limiter holds steady against head contact: it wanders under 1.5 dB, not the 3 dB
+# of the linear track `NOISE_WOBBLE_DB` models, and the class's tape noise takes
+# `PUMP_LONG_WOBBLE_DB`. A 15 s clip holds a handful of loud passages; 60 s holds four times
+# as many, which is what a file-level reading averages over.
+PUMP_LONG_LIFT_DB = (8.0, 12.0)
+PUMP_LONG_SLOPE = 0.5
+PUMP_LONG_RELEASE_S = (0.05, 0.15)
+PUMP_LONG_WOBBLE_DB = 1.0
+
+
+def inject_pump_long(mono, rate, noise, rng, margin_db):
+    """A tracking 2:1 compander's floor: the hiss lifted 8-12 dB at the peaks, 0.5 dB per dB, recovering in 50-150 ms."""
+    release_s = float(rng.uniform(*PUMP_LONG_RELEASE_S))
+    peak_db = float(rng.uniform(*PUMP_LONG_LIFT_DB))
+    return _compander_floor(mono, rate, noise, rng, margin_db, (peak_db, peak_db / PUMP_LONG_SLOPE, release_s))
+
+
+def _compander_floor(mono, rate, noise, rng, margin_db, law):
+    """The hiss (`margin_db` under the programme) lifted by `law` = (peak lift dB, range dB, release s) on the envelope."""
+    peak_db, range_db, release_s = law
+    envelope = _envelope(mono, rate, release_s)
+    envelope_db = 20.0 * np.log10(envelope / (np.max(envelope) + 1e-12) + 1e-12)
+    lift_db = peak_db * np.clip(1.0 + envelope_db / range_db, 0.0, 1.0)
+    noise = tile_noise(noise, len(mono))
+    offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
+    hiss_rms = _level_of(mono) / (10.0 ** (margin_db / 20.0))
+    extra = noise[offset : offset + len(mono)] / _level_of(noise) * hiss_rms * np.sqrt(10.0 ** (lift_db / 10.0) - 1.0)
+    return (mono + extra).astype(np.float32)
 
 
 def inject_track_switch(mono, rate, noise, rng):
@@ -560,8 +678,7 @@ def inject_track_switch(mono, rate, noise, rng):
     start = int(rng.integers(rate // 2, len(mono) - length - rate // 2))
     b, a = scipy.signal.butter(4, TRACK_SWITCH_LOWPASS_HZ / (rate / 2), "low")
     linear = scipy.signal.lfilter(b, a, mono[start : start + length])
-    if len(noise) < length:
-        noise = np.tile(noise, int(np.ceil(length / len(noise))))
+    noise = tile_noise(noise, length)
     hiss = noise[:length] / (_level_of(noise) + 1e-12) * _level_of(mono) * (10.0 ** ((TRACK_SWITCH_NOISE_DB - 30.0) / 20.0))
     out = mono.astype(np.float32).copy()
     out[start : start + length] = (linear + hiss).astype(np.float32)

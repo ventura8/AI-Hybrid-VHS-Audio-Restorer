@@ -9,7 +9,9 @@ import modules.utils
 def test_get_scripts_dirs_puts_the_running_interpreters_directory_first(tmp_path):
     """A checkout without a venv beside it -- a git worktree -- still resolves binaries beside the interpreter."""
     dirs = modules.utils._get_scripts_dirs(tmp_path)
-    assert dirs[0] == Path(sys.executable).resolve().parent
+    # Unresolved first: a POSIX venv's python is a symlink (the Docker image's points at uv's cpython).
+    assert dirs[0] == Path(sys.executable).parent
+    assert Path(sys.executable).resolve().parent in dirs
     assert len(dirs) == len(set(dirs))
 
 

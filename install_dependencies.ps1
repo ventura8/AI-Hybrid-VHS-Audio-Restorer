@@ -309,6 +309,30 @@ finally {
     $env:POETRY_VIRTUALENVS_IN_PROJECT = $PreviousPiperVenvInProject
 }
 
+# Model-switch candidates (docs/configuration.md, "Model Switch Candidates"): checksum-pinned weights, and the
+# historical-music U-Net's isolated TensorFlow venv. Neither touches the main venv's onnxruntime-gpu.
+Write-Information "Provisioning model-switch candidates..."
+try {
+    Invoke-CheckedCommand $VenvPy @("$PSScriptRoot\scripts\download_extra_denoisers.py")
+}
+catch {
+    Write-Warning "Model-switch weights could not be fetched ($($_.Exception.Message)); the candidates fall back to the chain's model."
+}
+$PreviousHistVenvCreate = $env:POETRY_VIRTUALENVS_CREATE
+$PreviousHistVenvInProject = $env:POETRY_VIRTUALENVS_IN_PROJECT
+try {
+    $env:POETRY_VIRTUALENVS_CREATE = "true"
+    $env:POETRY_VIRTUALENVS_IN_PROJECT = "true"
+    Invoke-CheckedCommand $VenvPy @("-m", "poetry", "--directory", "$PSScriptRoot\tools\historical-denoise", "install", "--only", "main", "--no-root", "--no-interaction")
+}
+catch {
+    Write-Warning "Historical-music runtime installation failed ($($_.Exception.Message)); that candidate falls back."
+}
+finally {
+    $env:POETRY_VIRTUALENVS_CREATE = $PreviousHistVenvCreate
+    $env:POETRY_VIRTUALENVS_IN_PROJECT = $PreviousHistVenvInProject
+}
+
 if (-not (Test-Path "$PSScriptRoot\poetry.lock")) {
     Write-Information "poetry.lock not found. Generating lock file..."
     Invoke-CheckedCommand $VenvPy @("-m", "poetry", "lock", "-v", "--no-interaction")

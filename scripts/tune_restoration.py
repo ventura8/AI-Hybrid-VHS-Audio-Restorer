@@ -35,9 +35,6 @@ sub-jitter difference is a tie. The grids' `vetoes:`, `reversals:`, `audibility:
 """
 
 import argparse
-import bisect
-import dataclasses
-import hashlib
 import importlib
 import json
 import os
@@ -45,10 +42,8 @@ import shutil
 import subprocess
 import sys
 import time
-import unicodedata
 from pathlib import Path
 
-import numpy as np
 import yaml
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -57,14 +52,69 @@ if hasattr(sys.stdout, "reconfigure"):
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from modules import config as config_mod  # noqa: E402
-from modules.utils import FFMPEG_BIN, is_valid_video  # noqa: E402
-from scripts.measure_tradeoff import _extract  # noqa: E402
-from scripts.restoration_quality import gates as gates_mod  # noqa: E402
-from scripts.restoration_quality import listening, runner  # noqa: E402
+# Loaded by name once the repository is on sys.path, so the script runs from any directory.
+config_mod = importlib.import_module("modules.config")
+_utils = importlib.import_module("modules.utils")
+FFMPEG_BIN = _utils.FFMPEG_BIN
+is_valid_video = _utils.is_valid_video
+_extract = importlib.import_module("scripts.measure_tradeoff")._extract
+gates_mod = importlib.import_module("scripts.restoration_quality.gates")
+listening = importlib.import_module("scripts.restoration_quality.listening")
+runner = importlib.import_module("scripts.restoration_quality.runner")
 
 # The v3 reading specs are parsed and measured by the reward module, loaded like the scorer above.
 REWARD = importlib.import_module("scripts.restoration_quality.reward")
+config_checks = importlib.import_module("scripts.tune_config_checks")
+scoreboard = importlib.import_module("scripts.tune_scoreboard")
+excerpt_tools = importlib.import_module("scripts.tune_excerpts")
+plan_excerpts = excerpt_tools.plan_excerpts
+slug_for = excerpt_tools.slug_for
+sha256_of = excerpt_tools.sha256_of
+link_excerpts = excerpt_tools.link_excerpts
+_link_or_copy = excerpt_tools._link_or_copy
+_arg_chars = excerpt_tools._arg_chars
+command_batches = excerpt_tools.command_batches
+COMMAND_LINE_BUDGET = excerpt_tools.COMMAND_LINE_BUDGET
+DEFAULT_TAPE_MAP = excerpt_tools.DEFAULT_TAPE_MAP
+known_config_fields = config_checks.known_config_fields
+_choice_problem = config_checks._choice_problem
+_list_problem = config_checks._list_problem
+_problem = config_checks._problem
+_range_problem = config_checks._range_problem
+validate_overrides = config_checks.validate_overrides
+check_probe_material = config_checks.check_probe_material
+_probe_problems = config_checks._probe_problems
+engine_env = config_checks.engine_env
+materialise_config = config_checks.materialise_config
+resolved_config = config_checks.resolved_config
+assert_overrides_resolved = config_checks.assert_overrides_resolved
+_close = config_checks._close
+LIST_FIELDS = config_checks.LIST_FIELDS
+PROBE_RATIO_KEY = config_checks.PROBE_RATIO_KEY
+flatten_pair = scoreboard.flatten_pair
+_median_or_none = scoreboard._median_or_none
+aggregate_variant = scoreboard.aggregate_variant
+apply_gates = scoreboard.apply_gates
+_ranks = scoreboard._ranks
+_cluster_starts = scoreboard._cluster_starts
+tie_buckets = scoreboard.tie_buckets
+ranked_values = scoreboard.ranked_values
+_unread = scoreboard._unread
+_entry_ranks = scoreboard._entry_ranks
+_rank_table = scoreboard._rank_table
+_weighted_mean = scoreboard._weighted_mean
+_medians = scoreboard._medians
+rank_variants = scoreboard.rank_variants
+best_engine_per_tape = scoreboard.best_engine_per_tape
+_best_on_tape = scoreboard._best_on_tape
+config_diff = scoreboard.config_diff
+_table = scoreboard._table
+_cell = scoreboard._cell
+render_scoreboard_md = scoreboard.render_scoreboard_md
+_recommendation = scoreboard._recommendation
+build_scoreboard = scoreboard.build_scoreboard
+_confirmation_lines = scoreboard._confirmation_lines
+WARNINGS = scoreboard.WARNINGS
 FFPROBE_BIN = str(Path(FFMPEG_BIN).with_name("ffprobe" + Path(FFMPEG_BIN).suffix)) if Path(FFMPEG_BIN).suffix else "ffprobe"
 VIDEO_EXTENSIONS = (".mov", ".mp4", ".mkv", ".avi")
 CUT_ARGS = [
@@ -85,18 +135,13 @@ CUT_ARGS = [
     "-c:a",
     "copy",
 ]
-PROBE_RATIO_KEY = "cathar_noiseprint_duration_s"
 RUN_TIMEOUT_PER_EXCERPT_S = 900
-# Windows caps a command line at 32,767 characters: 240 corpus clips in one app call raised WinError 206
-# (the defect hunt of 2026-10-11), so the app is launched on batches that stay under this budget.
-COMMAND_LINE_BUDGET = 24000
 DEFAULT_GATES = Path("experiments/quality_calibration/gates.json")
 # Ear v4 (2026-10-12): critical of hiss under the programme and in the pauses.
 DEFAULT_GRID = Path("scripts/tune_grids/tata_v4.yaml")
 CONFIG_YAML = "config.yaml"
 SOURCE_WAV_SUFFIX = ".src.wav"
 TIMING_JSON = "timing.json"
-DEFAULT_TAPE_MAP = {"campanie": "campanie", "spitalul": "spitalul", "soti": "soti", "tele7abc": "tele7abc", "vaccinat": "vaccin"}
 
 
 # ----------------------------------------------------------------------------- preparation
@@ -112,40 +157,11 @@ def probe_duration(path):
         return None
 
 
-def plan_excerpts(duration_s, excerpt_s, margin_s):
-    """`[(part, start_s)]`: start/middle/end when the tape holds three, two when it holds two, else one in the middle (margins waived)."""
-    usable = duration_s - 2 * margin_s
-    if duration_s < excerpt_s:
-        return []
-    if usable >= 3 * excerpt_s:
-        return [("start", margin_s), ("middle", (duration_s - excerpt_s) / 2.0), ("end", duration_s - margin_s - excerpt_s)]
-    if usable >= 2 * excerpt_s:
-        return [("start", margin_s), ("end", duration_s - margin_s - excerpt_s)]
-    return [("whole", (duration_s - excerpt_s) / 2.0)]
-
-
-def slug_for(name, tape_map=DEFAULT_TAPE_MAP):
-    """An ASCII slug for a tape from the first mapped keyword in its name, else its first word (48 chars at most)."""
-    folded = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
-    for keyword, slug in tape_map.items():
-        if keyword in folded:
-            return slug
-    return "".join(ch for ch in folded.split()[0] if ch.isalnum() or ch == "-")[:48].strip("-") or "tape"
-
-
 def cut_excerpt(source, target, start_s, excerpt_s):
     """One excerpt with a tiny video track and the original audio stream copied bit for bit."""
     cmd = [FFMPEG_BIN, "-y", "-v", "error", "-ss", f"{start_s:.3f}", "-i", str(source), "-t", f"{excerpt_s:.3f}", *CUT_ARGS, str(target)]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return target
-
-
-def sha256_of(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _tapes(tapes_dir):
@@ -253,139 +269,6 @@ def load_grid(path):
         return yaml.safe_load(handle)
 
 
-def known_config_fields():
-    """`{name: (type, minimum, maximum)}` for every typed setting, plus the choice and string ones."""
-    fields = {}
-    for row in config_mod._NUMERIC_CONFIG_FIELDS:
-        fields[row[0]] = (row[1], row[3] if len(row) > 3 else None, row[4] if len(row) > 4 else None)
-    for name, _default in config_mod._BOOL_CONFIG_FIELDS:
-        fields[name] = (bool, None, None)
-    fields["cathar_denoise_method"] = (set(config_mod.VALID_CATHAR_DENOISE_METHODS), None, None)
-    fields["cathar_declip_mode"] = (set(config_mod.VALID_CATHAR_DECLIP_MODES), None, None)
-    fields["cathar_dehum_freq"] = ({config_mod.CATHAR_DEHUM_FREQ_SCANNER, 0}, None, None)
-    fields["cathar_noiseprint_shallow_action"] = (set(config_mod.VALID_CATHAR_NOISEPRINT_SHALLOW_ACTIONS), None, None)
-    fields["cathar_noiseprint_method"] = (set(config_mod.VALID_CATHAR_NOISEPRINT_METHODS), None, None)
-    fields["pause_floor_target"] = (set(config_mod.VALID_PAUSE_FLOOR_TARGETS), None, None)
-    fields["pause_floor_shape"] = (set(config_mod.VALID_PAUSE_FLOOR_SHAPES), None, None)
-    fields["pause_floor_deficit"] = (set(config_mod.VALID_PAUSE_FLOOR_DEFICITS), None, None)
-    fields["linear_air_gate"] = (set(config_mod.VALID_LINEAR_AIR_GATES), None, None)
-    fields["apl_burst_ceiling"] = (set(config_mod.VALID_APL_BURST_CEILINGS), None, None)
-    fields["mux_sample_rate"] = (set(config_mod.VALID_MUX_SAMPLE_RATES), None, None)
-    fields["azimuth_estimate_method"] = (set(config_mod.VALID_AZIMUTH_ESTIMATE_METHODS), None, None)
-    fields["crt_detect_mode"] = (set(config_mod.VALID_CRT_DETECT_MODES), None, None)
-    fields["scanner_mains_vote"] = (set(config_mod.VALID_SCANNER_MAINS_VOTES), None, None)
-    fields["apl_neural_model"] = (str, None, None)
-    # `auto` or 1..16 (modules/batch_jobs.py); a tuning run pins 1 so each candidate renders alone.
-    fields["batch_jobs"] = (int, 1, config_mod._batch_jobs.MAX_JOBS)
-    return fields
-
-
-def _choice_problem(name, value, choices):
-    """A choice outside the set; a bool is never one (False == 0 would pass cathar_dehum_freq's {'scanner', 0})."""
-    if value in choices and not isinstance(value, bool):
-        return None
-    return f"{name}: {value!r} is not one of {sorted(choices, key=str)}"
-
-
-def _problem(name, value, spec):
-    kind, low, high = spec
-    if isinstance(kind, set):
-        return _choice_problem(name, value, kind)
-    if kind is bool:
-        return None if isinstance(value, bool) else f"{name}: expected true/false, got {value!r}"
-    if kind is str:
-        return None if config_mod._is_bare_filename(str(value)) else f"{name}: model names must be bare filenames"
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return f"{name}: expected a number, got {value!r}"
-    return _range_problem(name, value, low, high)
-
-
-def _range_problem(name, value, low, high):
-    if low is not None and value < low:
-        return f"{name}: {value} is under the minimum {low}"
-    if high is not None and value > high:
-        return f"{name}: {value} is over the maximum {high}"
-    return None
-
-
-def validate_overrides(overrides, fields=None):
-    """Problems with a variant's overrides against the app's own typed settings; empty when it is sound."""
-    fields = fields or known_config_fields()
-    problems = []
-    for name, value in overrides.items():
-        if name not in fields:
-            problems.append(f"{name}: not a setting the app reads")
-            continue
-        problem = _problem(name, value, fields[name])
-        if problem:
-            problems.append(problem)
-    return problems
-
-
-def check_probe_material(grid, manifest):
-    """cathar variants whose stitched probe would not engage on the shortest excerpt."""
-    shortest = min([row["probed_s"] or 0.0 for row in manifest["excerpts"]], default=0.0)
-    problems = []
-    for engine, spec in grid["engines"].items():
-        if spec["process_mode"] == "cathar":
-            problems += _probe_problems(engine, grid["variants"].get(engine, {}), shortest)
-    return problems
-
-
-def _probe_problems(engine, variants, shortest):
-    problems = []
-    for name, overrides in variants.items():
-        needed = 20.0 * float((overrides or {}).get(PROBE_RATIO_KEY, config_mod.CATHAR_NOISEPRINT_DURATION_S))
-        if needed > shortest:
-            problems.append(f"{engine}__{name}: needs {needed:.0f} s of material, shortest excerpt is {shortest:.1f} s")
-    return problems
-
-
-def engine_env(engine_spec):
-    """Extra environment for an engine's child processes (`env:` in the grid); a value naming a repo path is made absolute."""
-    env = {}
-    for key, value in (engine_spec.get("env") or {}).items():
-        candidate = REPO / str(value)
-        env[key] = str(candidate.resolve()) if candidate.exists() else str(value)
-    return env
-
-
-def materialise_config(repo_config_text, process_mode, overrides):
-    """The repo config.yaml with `process_mode` and the overrides applied; unknown keys survive the round trip."""
-    config = yaml.safe_load(repo_config_text) or {}
-    config["process_mode"] = process_mode
-    config.update(overrides)
-    return yaml.safe_dump(config, sort_keys=False, allow_unicode=True)
-
-
-def resolved_config(variant_dir, python, extra_env=None):
-    """CONFIG as a fresh interpreter launched in `variant_dir` resolves it."""
-    code = "import json, modules.config as c; print(json.dumps(c.CONFIG, default=str))"
-    env = {**os.environ, **(extra_env or {}), "PYTHONPATH": str(REPO), "PYTHONIOENCODING": "utf-8"}
-    result = subprocess.run(
-        [python, "-c", code], cwd=str(variant_dir), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True
-    )
-    return json.loads(result.stdout.strip().splitlines()[-1])
-
-
-def assert_overrides_resolved(overrides, resolved):
-    """Overrides the app silently reverted (a bound, a normaliser, a typo)."""
-    reverted = []
-    for name, value in overrides.items():
-        seen = resolved.get(name)
-        same = str(seen).lower() == str(value).lower() if isinstance(value, bool) else _close(seen, value)
-        if not same:
-            reverted.append(f"{name}: wanted {value!r}, app resolved {seen!r}")
-    return reverted
-
-
-def _close(seen, value):
-    try:
-        return abs(float(seen) - float(value)) < 1e-9
-    except (TypeError, ValueError):
-        return str(seen) == str(value)
-
-
 def variant_ids(grid, engines=None, only=None):
     """`[(variant_id, engine, name, overrides)]` in grid order, filtered by engine and by explicit ids."""
     out = []
@@ -397,25 +280,6 @@ def variant_ids(grid, engines=None, only=None):
 
 
 # ----------------------------------------------------------------------------- execution
-
-
-def link_excerpts(excerpts_dir, target_dir, manifest):
-    """Hardlinks of the excerpts inside the variant directory (the app writes outputs beside its input)."""
-    target_dir.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for row in manifest["excerpts"]:
-        source, target = excerpts_dir / row["excerpt"], target_dir / row["excerpt"]
-        if not target.exists():
-            _link_or_copy(source, target)
-        paths.append(target)
-    return paths
-
-
-def _link_or_copy(source, target):
-    try:
-        os.link(source, target)
-    except OSError:
-        shutil.copy2(source, target)
 
 
 def output_path(excerpt, suffix):
@@ -463,24 +327,6 @@ def run_variant(variant_dir, engine_spec, overrides, manifest, excerpts_dir, pyt
 def pending_excerpts(excerpts, suffix):
     """The excerpts whose restored output is not there yet, so a run stopped part-way resumes where it was."""
     return [excerpt for excerpt in excerpts if not is_valid_video(output_path(excerpt, suffix))]
-
-
-def _arg_chars(parts):
-    """The characters `parts` take on a command line, each quoted and space-separated."""
-    return sum(len(part) + 3 for part in parts)
-
-
-def command_batches(prefix, paths, budget=COMMAND_LINE_BUDGET):
-    """`paths` split into runs whose command line (`prefix` plus the paths, each quoted) stays under `budget` characters.
-
-    A path too long to share a run gets one of its own; no paths give no run.
-    """
-    base, batches = _arg_chars(prefix), [[]]
-    for path in paths:
-        if batches[-1] and base + _arg_chars([*batches[-1], path]) > budget:
-            batches.append([])
-        batches[-1].append(path)
-    return batches if batches[-1] else []
 
 
 def _launch(variant_dir, excerpts, python, keep_work, extra_env=None):
@@ -579,292 +425,6 @@ def _merge_variant(old, fresh, prefixes, gates):
     old["hard_failures"] = gates_mod.hard_failures(old["verdicts"])
     old["listener_flags"] = gates_mod.flag_failures(old["verdicts"])
     old["passed"] = not old["hard_failures"]
-
-
-def flatten_pair(result, label, gates=None):
-    """`{metric.side.stat: value}` plus the trade metric and the hard failures of one scored pair.
-
-    With `gates` the verdicts are re-read from the stored aggregates, so a recalibrated
-    gates.json changes the scoreboard without re-scoring every pair.
-    """
-    variant = result["variants"][label]
-    if gates is not None:
-        verdicts = gates_mod.evaluate_gates(variant["aggregate"], gates, variant.get("speaker_floor"))
-        variant["hard_failures"] = gates_mod.hard_failures(verdicts)
-        variant["listener_flags"] = gates_mod.flag_failures(verdicts)
-        variant["passed"] = not variant["hard_failures"]
-    flat = runner.aggregates_for_tuning(result, label)
-    flat["hard_failures"] = variant["hard_failures"]
-    return flat
-
-
-# ----------------------------------------------------------------------------- aggregation
-
-
-def _median_or_none(values):
-    return float(np.median(values)) if values else None
-
-
-def aggregate_variant(pairs, manifest):
-    """Per metric medians (and p10 tails) across excerpts, plus per-tape medians and the gate failures."""
-    by_slug = {row["excerpt"].rsplit(".", 1)[0]: row["slug"] for row in manifest["excerpts"]}
-    metrics, per_tape, failures = {}, {}, {}
-    for stem, flat in pairs.items():
-        slug = by_slug.get(stem, stem)
-        for key, value in flat.items():
-            if key == "hard_failures":
-                failures.setdefault(slug, []).extend([(stem, gate) for gate in value])
-            elif value is not None:
-                metrics.setdefault(key, []).append(value)
-                per_tape.setdefault(slug, {}).setdefault(key, []).append(value)
-    summary = {key: {"median": _median_or_none(v), "p10": float(np.percentile(v, 10))} for key, v in metrics.items()}
-    tapes = {slug: {key: _median_or_none(v) for key, v in entries.items()} for slug, entries in per_tape.items()}
-    return {"metrics": summary, "per_tape": tapes, "failures": failures, "n_excerpts": len(pairs)}
-
-
-def apply_gates(summary, max_failed_excerpts, baseline_failed=0):
-    """Vetoed when more excerpts failed a hard gate than the policy allows AND more than the engine's baseline.
-
-    The gates were calibrated on three tapes; a 22-minute tape's lead-in fails them for
-    every variant, the shipped defaults included. A variant is therefore judged against
-    its own engine's baseline: it may not fail on more excerpts than the baseline does.
-    Per tape any failure vetoes that tape for the per-tape recommendation.
-    """
-    failed_excerpts = {stem for stems in summary["failures"].values() for stem, _gate in stems}
-    reasons = sorted({gate for stems in summary["failures"].values() for _stem, gate in stems})
-    per_tape = {slug: bool(stems) for slug, stems in summary["failures"].items()}
-    summary["failed_excerpts"] = len(failed_excerpts)
-    return len(failed_excerpts) > max(max_failed_excerpts, baseline_failed), reasons, per_tape
-
-
-def _ranks(values, direction):
-    """Average ranks (1 = best) with ties averaged; None ranks last."""
-    order = sorted(
-        range(len(values)),
-        key=lambda i: (values[i] is None, -values[i] if values[i] is not None and direction == "up" else values[i] or 0.0),
-    )
-    ranks = [0.0] * len(values)
-    position = 0
-    while position < len(order):
-        same = [j for j in order[position:] if values[j] == values[order[position]]]
-        for j in same:
-            ranks[j] = position + (len(same) + 1) / 2.0
-        position += len(same)
-    return ranks
-
-
-def _cluster_starts(values, tie):
-    """The lowest value of each tie bucket over sorted `values`: a value more than `tie` past its bucket's start opens one."""
-    starts = []
-    for value in values:
-        if not starts or value - starts[-1] > tie:
-            starts.append(value)
-    return starts
-
-
-def tie_buckets(distances, tie):
-    """Each distance's tie bucket (0 = best), None kept: a distance within `tie` of its bucket's lowest ranks with it.
-
-    Buckets anchored on the values themselves, not a fixed grid: on `round(d / tie)` the pair 8.00 / 8.20 at a tie of
-    0.65 straddled the 8.125 boundary and ranked apart, a sub-jitter difference made decisive.
-    """
-    starts = _cluster_starts(sorted(d for d in distances if d is not None), tie)
-    return [None if d is None else bisect.bisect_right(starts, d) - 1 for d in distances]
-
-
-def ranked_values(key, values, spec):
-    """`(values, direction, weight)` one ranking entry ranks on: a direction ("up" | "down") as it stands, weight 1;
-    a v3 reading spec as its two-sided distance, lower first (None ranks last), with its weight; with a `tie` (ear v4)
-    the distances' tie buckets (`tie_buckets`). A bad spec raises ValueError naming `key` (`reward.parse_grid`)."""
-    if not isinstance(spec, dict):
-        return values, spec, 1.0
-    reading = REWARD.parse_grid({key: spec})[key]
-    unit = dataclasses.replace(reading, weight=1.0)
-    distances = [unit.distance(value) for value in values]
-    if reading.tie > 0.0:
-        distances = tie_buckets(distances, reading.tie / reading.scale)
-    return distances, "down", reading.weight
-
-
-def _unread(values):
-    return all(value is None for value in values)
-
-
-def _entry_ranks(per_label, key, spec, skip_unread):
-    """`[(rank, weight)]` in label order for one ranking entry; nothing when `skip_unread` and no label read it."""
-    values = [metrics.get(key) for metrics in per_label.values()]
-    if skip_unread and _unread(values):
-        return []
-    ranked, direction, weight = ranked_values(key, values, spec)
-    return [(rank, weight) for rank in _ranks(ranked, direction)]
-
-
-def _rank_table(per_label, ranking, skip_unread):
-    """`{label: [(rank, weight), ...]}` over the ranking's entries for `{label: {key: value}}`."""
-    table = {label: [] for label in per_label}
-    for key, spec in ranking.items():
-        for label, ranked in zip(per_label, _entry_ranks(per_label, key, spec, skip_unread)):
-            table[label].append(ranked)
-    return table
-
-
-def _weighted_mean(ranked):
-    """The weight-averaged rank of `[(rank, weight)]`, None with nothing ranked."""
-    if not ranked:
-        return None
-    ranks, weights = zip(*ranked)
-    return float(np.average(ranks, weights=weights))
-
-
-def _medians(summary):
-    return {key: entry.get("median") for key, entry in summary["metrics"].items()}
-
-
-def rank_variants(summaries, ranking):
-    """`{variant: rank_score}` = weighted mean rank over the ranked metrics (lower is better); the veto is applied later.
-
-    A metric no variant read is left out, so it cannot tie everyone; a variant with nothing ranked scores None.
-    """
-    table = _rank_table({label: _medians(summary) for label, summary in summaries.items()}, ranking, skip_unread=True)
-    return {label: _weighted_mean(ranked) for label, ranked in table.items()}
-
-
-def best_engine_per_tape(summaries, ranking):
-    """For every tape, the variant (of either engine) that ranks best on that tape's own excerpts, ignoring vetoed tapes."""
-    tapes = sorted({slug for summary in summaries.values() for slug in summary["per_tape"]})
-    out = {}
-    for slug in tapes:
-        candidates = [
-            label for label, summary in summaries.items() if slug in summary["per_tape"] and not summary["per_tape_vetoed"].get(slug)
-        ]
-        if not candidates:
-            continue
-        per_label = {label: summaries[label]["per_tape"][slug] for label in candidates}
-        out[slug] = _best_on_tape(per_label, ranking)
-    return out
-
-
-def _best_on_tape(per_label, ranking):
-    scored = {label: _weighted_mean(ranked) for label, ranked in _rank_table(per_label, ranking, skip_unread=False).items()}
-    best = min(scored, key=scored.get)
-    return {"variant": best, "engine": best.split("__")[0], "rank_score": scored[best]}
-
-
-def config_diff(overrides):
-    return dict(overrides)
-
-
-# ----------------------------------------------------------------------------- scoreboard
-
-
-def _table(labels, summaries, keys):
-    head = "| variant | rank | failed excerpts | vetoed | " + " | ".join(keys) + " |"
-    lines = [head, "|---|---|---|---|" + "---|" * len(keys)]
-    for label in labels:
-        summary = summaries[label]
-        cells = [_cell(summary["metrics"].get(key)) for key in keys]
-        veto = ", ".join(summary["veto_reasons"]) if summary["vetoed"] else "-"
-        rank = "-" if summary.get("rank_score") is None else f"{summary['rank_score']:.2f}"
-        lines.append(
-            f"| {label} | {rank} | {summary.get('failed_excerpts', 0)}/{summary.get('n_excerpts', 0)} | {veto} | "
-            + " | ".join(cells)
-            + " |"
-        )
-    return lines
-
-
-def _cell(entry):
-    return "-" if not entry or entry["median"] is None else f"{entry['median']:+.3f} ({entry['p10']:+.3f})"
-
-
-def render_scoreboard_md(board):
-    """The scoreboard as Markdown: per-engine tables, per-tape winners, recommendations, confirmation commands."""
-    ranking = list(board["ranking"])
-    trade = ["file.noise_removed_db.output.median", "file.programme_deviation_db.output.median"]
-    lines = [
-        f"# Tuning scoreboard: {board['name']}",
-        "",
-        f"{len(board['excerpts'])} excerpts, config sha {board['config_sha256'][:12]}",
-        "",
-    ]
-    for engine in board["engines"]:
-        labels = sorted(
-            (label for label in board["variants"] if label.startswith(engine + "__")),
-            key=lambda label: (
-                board["variants"][label]["vetoed"],
-                board["variants"][label]["rank_score"] is None,
-                board["variants"][label]["rank_score"] or 0.0,
-            ),
-        )
-        lines += [f"## {engine}", "", "median (p10) across excerpts; rank order, vetoed last", ""]
-        lines += _table(labels, board["variants"], ranking + trade) + [""]
-    lines += (
-        ["## Best variant per tape", ""]
-        + [f"- **{slug}**: {entry['variant']} (rank {entry['rank_score']:.2f})" for slug, entry in board["per_tape_engine"].items()]
-        + [""]
-    )
-    lines += ["## Recommendation", ""]
-    for engine, rec in board["recommendation"].items():
-        lines.append(
-            f"- **{engine}**: {rec['best'] or 'no variant survived the gates'} (runner-up {rec['runner_up'] or '-'}); "
-            f"overrides: `{json.dumps(rec['config_diff'])}`"
-        )
-    lines += ["", "## Warnings", ""] + [f"- {w}" for w in board["warnings"]] + ["", "## Confirmation run", ""] + board["confirmation"]
-    return "\n".join(lines) + "\n"
-
-
-def _recommendation(board, engine):
-    ranked = [
-        label for label in board["variants"] if label.startswith(engine + "__") and board["variants"][label]["rank_score"] is not None
-    ]
-    ranked.sort(key=lambda label: board["variants"][label]["rank_score"])
-    survivors = [label for label in ranked if not board["variants"][label]["vetoed"]]
-    best = survivors[0] if survivors else None
-    return {
-        "best": best,
-        "runner_up": survivors[1] if len(survivors) > 1 else None,
-        "config_diff": board["variants"][best]["overrides"] if best else {},
-        "ranked_all": ranked,
-    }
-
-
-WARNINGS = (
-    "Any change to a cathar default alters the five reference clips' outputs (experiments/cathar_ab_head.json bit-identity) "
-    "unless it is gated by material length as the noise probe is; that is the user's call.",
-    "The auto_cathar_* routing thresholds were calibrated with cathar on its shipped settings; a cathar change means re-reading them.",
-    "An excerpt's noise probe is not the full tape's: confirm a winner on the full tapes before it becomes a default.",
-)
-
-
-def build_scoreboard(name, grid, manifest, summaries):
-    ranking = grid["ranking"]
-    rank_scores = rank_variants(summaries, ranking)
-    for label, summary in summaries.items():
-        summary["rank_score"] = rank_scores.get(label)
-    board = {
-        "name": name,
-        "config_sha256": manifest["config_sha256"],
-        "excerpts": manifest["excerpts"],
-        "engines": list(grid["engines"]),
-        "ranking": ranking,
-        "variants": summaries,
-    }
-    board["per_tape_engine"] = best_engine_per_tape(summaries, ranking)
-    board["recommendation"] = {engine: _recommendation(board, engine) for engine in grid["engines"]}
-    board["warnings"] = list(WARNINGS)
-    board["confirmation"] = _confirmation_lines(board, manifest)
-    return board
-
-
-def _confirmation_lines(board, manifest):
-    lines = []
-    for engine, rec in board["recommendation"].items():
-        if rec["best"]:
-            lines.append(
-                f"- {engine}: write `{json.dumps(rec['config_diff'])}` into a config.yaml beside the tapes and run "
-                f"`restore_audio_hybrid.py \"{manifest['tapes_dir']}\"` with process_mode {engine}"
-            )
-    return lines or ["- nothing to confirm"]
 
 
 # ----------------------------------------------------------------------------- listening

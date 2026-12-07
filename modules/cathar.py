@@ -27,7 +27,16 @@ try:
 except ImportError:
     sf = None
 
-from . import noiseprint_depth, noiseprint_guard, noiseprint_quantile
+from . import cathar_declip_split, cathar_spans, event_repair, noiseprint_depth, noiseprint_guard, noiseprint_quantile, tape_context
+from .cathar_pause_windows import (
+    NOISEPRINT_CROSSFADE_S,
+    NOISEPRINT_HOP_S,
+    NOISEPRINT_WINDOW_S,
+    _pick_pause_windows,
+    _stitch_windows,
+    _window_levels,
+)
+from .cathar_wav import cathar_files
 from .config import (
     CATHAR_ALPHA,
     CATHAR_ALPHA_HIGH,
@@ -35,6 +44,8 @@ from .config import (
     CATHAR_AZIMUTH_METHOD,
     CATHAR_BETA,
     CATHAR_DECLICK_THRESHOLD,
+    CATHAR_DECLIP_CHUNK_MINUTES,
+    CATHAR_DECLIP_CHUNKED,
     CATHAR_DECLIP_MODE,
     CATHAR_DECLIP_THRESHOLD,
     CATHAR_DECRACKLE_SENSITIVITY,
@@ -92,9 +103,10 @@ from .config import (
     CATHAR_NOISEPRINT_SHALLOW_ACTION,
     CATHAR_REPAIR_STRENGTH,
     CATHAR_SPLIT_BAND_HZ,
+    MAINS_NOTCH_CENTER,
     NOTCH_FREQ,
 )
-from .memory_guard import is_vanished_work_file, reraise_unrecoverable
+from .memory_guard import UNRECOVERABLE_MARKER, UnrecoverableOutOfMemory, is_out_of_memory, is_vanished_work_file, reraise_unrecoverable
 from .stage_names import stage_output
 from .tonal_persistence import material_is_music
 from .utils import CATHAR_BIN, FFMPEG_BIN, is_valid_audio, log_msg, run_command_with_progress
@@ -132,7 +144,31 @@ def _is_cathar_cached(cmd_args, input_wav, output_wav, cache_path):
     return _cathar_cache_matches(cache_path, cache_key)
 
 
-def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration=None):
+def _run_whole_file(cmd_args, input_wav, tmp_wav, task_desc, total_duration):
+    """One cathar process on the whole file."""
+    with cathar_files(input_wav, tmp_wav) as readable:
+        cmd = [CATHAR_BIN] + list(cmd_args) + [str(readable), "-o", str(tmp_wav), "--no-banner"]
+        run_command_with_progress(cmd, description=task_desc, total_duration=total_duration)
+
+
+def _run_per_channel(cmd_args, input_wav, tmp_wav, _task_desc, total_duration, chunk_s=0.0, threshold=1.0):
+    """Every channel, and every safe time chunk of it, in its own cathar process at once, merged (declip only:
+    proven sample-identical)."""
+    cathar_declip_split.declip_channels(cmd_args, input_wav, tmp_wav, total_duration, chunk_s, threshold)
+
+
+def _declip_runner(input_wav, threshold):
+    """The declip's runner: split by channel and by time chunk (`cathar_declip_chunked`, or on its own with a WARNING
+    when the whole-file declip would never fit the machine's RAM), or one whole-file process for a mono file
+    that is not chunked; a whole-file declip waits for its RAM beside the other stages (`whole_file_reserved`)."""
+    if CATHAR_DECLIP_CHUNKED or cathar_declip_split.needs_chunks(input_wav):
+        return functools.partial(_run_per_channel, chunk_s=CATHAR_DECLIP_CHUNK_MINUTES * 60.0, threshold=float(threshold))
+    if cathar_declip_split.channel_count(input_wav) > 1:
+        return cathar_declip_split.whole_file_reserved(_run_per_channel, input_wav)
+    return cathar_declip_split.whole_file_reserved(_run_whole_file, input_wav, refuse=True)
+
+
+def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration=None, runner=_run_whole_file):
     """Executes a Cathar CLI restoration command with atomic tmp handling."""
     cache_path = output_wav.with_suffix(".json")
     if _is_cathar_cached(cmd_args, input_wav, output_wav, cache_path):
@@ -140,9 +176,8 @@ def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, tot
         return output_wav
     log_msg(f"    [Cathar] Applying {step_label}...")
     tmp_wav = output_wav.with_suffix(".tmp.wav")
-    cmd = [CATHAR_BIN] + list(cmd_args) + [str(input_wav), "-o", str(tmp_wav), "--no-banner"]
     try:
-        run_command_with_progress(cmd, description=task_desc, total_duration=total_duration)
+        runner(cmd_args, input_wav, tmp_wav, task_desc, total_duration)
     except Exception as exc:
         if tmp_wav.exists():
             tmp_wav.unlink()
@@ -150,6 +185,17 @@ def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, tot
     result = _promote_cathar_tmp(tmp_wav, output_wav, step_label)
     cache_path.write_text(json.dumps(_build_cathar_cache_key(cmd_args, input_wav)), encoding="utf-8")
     return result
+
+
+def _run_confinable(stage, cmd_args, input_wav, output_wav, labels, runner=_run_whole_file, confine=True):
+    """A repair step whole-file as today, or, with a defect map active (`modules/cathar_spans.py`), on its events'
+    spans only (and skipped when the map has none of its kinds). `labels` is `(step_label, task_desc, total_duration)`."""
+    confined = cathar_spans.mode(stage) if confine else cathar_spans.WHOLE
+    if confined == cathar_spans.SKIP:
+        return input_wav
+    if confined == cathar_spans.EVENTS:
+        cmd_args, runner = cathar_spans.keyed(stage, cmd_args), functools.partial(cathar_spans.run_on_events, stage)
+    return _run_cathar_step(cmd_args, input_wav, output_wav, *labels, runner)
 
 
 def _cathar_cache_matches(cache_path, cache_key):
@@ -201,13 +247,13 @@ def _cathar_mono_below_step(input_wav, output_dir, cutoff_hz=CATHAR_MONO_BELOW_H
 def _cathar_declick_step(input_wav, output_dir, threshold=CATHAR_DECLICK_THRESHOLD, total_duration=None):
     output_wav = stage_output(output_dir, "declicked", input_wav)
     cmd = ["declick", "--method", "ar", "--threshold", str(threshold)]
-    return _run_cathar_step(cmd, input_wav, output_wav, "Impulse Pop/Click Declick", "Cathar Declick", total_duration)
+    return _run_confinable("declick", cmd, input_wav, output_wav, ("Impulse Pop/Click Declick", "Cathar Declick", total_duration))
 
 
 def _cathar_decrackle_step(input_wav, output_dir, sensitivity=CATHAR_DECRACKLE_SENSITIVITY, total_duration=None):
     output_wav = stage_output(output_dir, "decrackled", input_wav)
     cmd = ["decrackle", "--sensitivity", str(sensitivity)]
-    return _run_cathar_step(cmd, input_wav, output_wav, "Surface Noise Decrackle", "Cathar Decrackle", total_duration)
+    return _run_confinable("decrackle", cmd, input_wav, output_wav, ("Surface Noise Decrackle", "Cathar Decrackle", total_duration))
 
 
 def _cathar_inpaint_step(
@@ -219,7 +265,7 @@ def _cathar_inpaint_step(
 ):
     output_wav = stage_output(output_dir, "inpainted", input_wav)
     cmd = ["inpaint", "--max-gap-ms", str(max_gap_ms), "--iterations", str(iterations)]
-    return _run_cathar_step(cmd, input_wav, output_wav, "Dropout AR Inpainting", "Cathar Inpaint", total_duration)
+    return _run_confinable("inpaint", cmd, input_wav, output_wav, ("Dropout AR Inpainting", "Cathar Inpaint", total_duration))
 
 
 def _cathar_deplosive_step(input_wav, output_dir, strength=CATHAR_DEPLOSIVE_STRENGTH, total_duration=None):
@@ -243,7 +289,21 @@ def _cathar_enhance_step(
 def _cathar_declip_step(input_wav, output_dir, threshold=CATHAR_DECLIP_THRESHOLD, total_duration=None):
     output_wav = stage_output(output_dir, "declipped", input_wav)
     cmd = ["declip", "--method", "spade", "--threshold", str(threshold)]
-    return _run_cathar_step(cmd, input_wav, output_wav, "Peak Saturation Declip", "Cathar Declip", total_duration)
+    runner = _declip_runner(input_wav, threshold)
+    # `always` declips the whole file even with a defect map active; only `detected` defers to the map's clip events.
+    labels = ("Peak Saturation Declip", "Cathar Declip", total_duration)
+    try:
+        return _run_confinable("declip", cmd, input_wav, output_wav, labels, runner, CATHAR_DECLIP_MODE == "detected")
+    except Exception as exc:
+        raise_declip_out_of_memory(exc)
+        raise
+
+
+def raise_declip_out_of_memory(exc):
+    """Re-raises a declip that ran out of memory as `memory_guard.UnrecoverableOutOfMemory`, which every stage's
+    `reraise_unrecoverable` passes on even on a solo run: a skipped declip would ship the tape unrepaired."""
+    if is_out_of_memory(exc):
+        raise UnrecoverableOutOfMemory(f"{UNRECOVERABLE_MARKER} cathar declip: {exc}") from exc
 
 
 MAINS_FUNDAMENTAL_BY_HARMONIC = {100.0: 50.0, 120.0: 60.0}
@@ -257,17 +317,36 @@ def _mains_family(freq):
     return 50 if abs(freq - 50.0) < abs(freq - 60.0) else 60
 
 
-def _dehum_freq_arg(freq, autodetect):
+def _dehum_freq_arg(freq, autodetect, centre=0.0):
     """`dehum --freq`'s value: "0" when cathar detects the mains itself, else the family of `freq`; None skips the stage.
 
     Without autodetect a missing or non-positive `freq` skips the stage, as it always has: the
-    scanner found no hum, or a caller (auto_pure_linear's tonal cleanup) asked for none.
+    scanner found no hum, or a caller (auto_pure_linear's tonal cleanup) asked for none. A
+    measured `centre` (`_measured_dehum_centre`) replaces the family with the tape's own
+    fundamental to 0.01 Hz: the family misses speed-shifted hum (52.12 Hz cut 0 dB adaptive),
+    `--freq 52.12` cuts it 69.9 dB.
     """
     if autodetect:
         return DEHUM_AUTODETECT_FREQ
     if freq is None or freq <= 0:
         return None
-    return str(_mains_family(freq))
+    return f"{centre:.2f}" if centre > 0 else str(_mains_family(freq))
+
+
+def _centre_kwargs(centre):
+    """{"centre": f0'} with a measured centre, else {}: the nominal path's calls keep their exact arguments."""
+    return {"centre": centre} if centre > 0 else {}
+
+
+def _measured_dehum_centre(strategy):
+    """The scan's f0' (`notch_centre_hz`) for dehum with `mains_notch_center: measured` and `cathar_dehum_freq:
+    scanner`, else 0.0 (the family, as before); the family too where the on-grid line holds beside f0'
+    (`notch_keep_nominal`: dehum takes one fundamental, the ffmpeg pairs take both)."""
+    if MAINS_NOTCH_CENTER != "measured" or CATHAR_DEHUM_FREQ != "scanner":
+        return 0.0
+    from .mains_centre import dehum_centre
+
+    return dehum_centre(strategy)
 
 
 def _cathar_dehum_step(
@@ -278,8 +357,9 @@ def _cathar_dehum_step(
     harmonics=CATHAR_DEHUM_HARMONICS,
     total_duration=None,
     autodetect=False,
+    centre=0.0,
 ):
-    freq_arg = _dehum_freq_arg(freq, autodetect)
+    freq_arg = _dehum_freq_arg(freq, autodetect, centre)
     if freq_arg is None:
         return input_wav
     output_wav = stage_output(output_dir, "dehummed", input_wav)
@@ -425,75 +505,6 @@ def _extract_noiseprint_slice(input_wav, slice_wav, duration_s, mute_guard=False
     return is_valid_audio(slice_wav)
 
 
-# A pause on a dialogue tape is short: a single 4 s window rarely fits inside one, so it
-# carries speech and the print learns sibilance (measured on a 134 s tape: the quietest 4 s
-# sat 12 dB above the quietest 0.75 s, correlated 0.86 with the loud frames in the speech
-# band, and the subtraction took 6 dB more off speech at 8-12 kHz). A single 0.75 s window
-# is a pause but too short to average the hiss. So on a tape the print is stitched from
-# several 0.75 s pauses spread across the quietest fifth of the windows: the shape of a
-# pause, the level of the typical floor, the length to average it.
-NOISEPRINT_WINDOW_S = 0.75
-NOISEPRINT_HOP_S = 0.25
-NOISEPRINT_LEVEL_SHARE = 0.2
-NOISEPRINT_CROSSFADE_S = 0.01
-
-
-def _window_levels(wav_path, hop_frames, window_hops):
-    """RMS of every window (window_hops hops long) at hop spacing, streamed from the file."""
-    energies = []
-    with sf.SoundFile(str(wav_path)) as handle:
-        for block in handle.blocks(blocksize=hop_frames * 240, dtype="float32", always_2d=True):
-            mono = block.mean(axis=1)
-            frames = len(mono) // hop_frames
-            energies.extend(np.mean(mono[: frames * hop_frames].reshape(frames, hop_frames) ** 2, axis=1).tolist())
-    energies = np.asarray(energies, dtype=np.float64)
-    if len(energies) < window_hops:
-        return np.zeros(0), np.zeros(0, dtype=int)
-    summed = np.convolve(energies, np.ones(window_hops), mode="valid")
-    return np.sqrt(summed / window_hops), np.arange(len(summed)) * hop_frames
-
-
-def _pick_pause_windows(levels, starts, window_frames, count, level_share=NOISEPRINT_LEVEL_SHARE):
-    """Starts of `count` non-overlapping windows spread evenly by level over the quietest share."""
-    if len(levels) == 0:
-        return []
-    picked = _quietest_non_overlapping(levels, starts, window_frames, level_share)
-    if not picked:
-        return []
-    by_level = sorted(picked, key=lambda s: levels[int(np.searchsorted(starts, s))])
-    chosen = np.linspace(0, len(by_level) - 1, min(count, len(by_level))).astype(int)
-    return sorted(by_level[k] for k in chosen)
-
-
-def _quietest_non_overlapping(levels, starts, window_frames, level_share):
-    """Starts of the windows within the quietest share, quietest first, each at least a window apart."""
-    cut = np.percentile(levels, level_share * 100.0)
-    order = [int(k) for k in np.argsort(levels, kind="stable") if levels[k] <= cut]
-    picked = []
-    for k in order:
-        if _clear_of(int(starts[k]), picked, window_frames):
-            picked.append(int(starts[k]))
-    return picked
-
-
-def _clear_of(start, picked, window_frames):
-    return all(abs(start - j) >= window_frames for j in picked)
-
-
-def _stitch_windows(wav_path, starts, window_frames, crossfade_frames):
-    """Concatenates the windows with short crossfades so the seams add no click to the print."""
-    ramp = np.linspace(0.0, 1.0, crossfade_frames, dtype=np.float32)[:, None]
-    out = None
-    for start in starts:
-        seg, _rate = sf.read(str(wav_path), dtype="float32", start=start, frames=window_frames, always_2d=True)
-        if out is None:
-            out = seg.copy()
-            continue
-        out[-crossfade_frames:] = out[-crossfade_frames:] * (1.0 - ramp) + seg[:crossfade_frames] * ramp
-        out = np.concatenate([out, seg[crossfade_frames:]])
-    return out
-
-
 def _stitched_picks(input_wav, duration_s, mute_guard=False):
     """`(starts, window, rate)` of the pauses the stitched print takes from input_wav, starts and window in samples.
 
@@ -526,8 +537,9 @@ def _extract_stitched_noiseprint(input_wav, slice_wav, duration_s, mute_guard=Fa
 
 
 def _execute_noiseprint(slice_wav, output_json):
-    cmd_np = [CATHAR_BIN, "noiseprint", str(slice_wav), "-o", str(output_json), "--no-banner"]
-    run_command_with_progress(cmd_np, description="Cathar Learn Noiseprint")
+    with cathar_files(slice_wav) as readable:
+        cmd_np = [CATHAR_BIN, "noiseprint", str(readable), "-o", str(output_json), "--no-banner"]
+        run_command_with_progress(cmd_np, description="Cathar Learn Noiseprint")
     return output_json if output_json.exists() else None
 
 
@@ -702,31 +714,41 @@ def _declip_wanted(strategy):
     return _declip_on_verdict(_clipping_verdict(strategy))
 
 
+def _declip_now(strategy):
+    """The chain's declip decision; under `detected` with a defect map active, whether it lists a clip event (the event
+    replaces the file-level verdict, as in APL's physical repair)."""
+    confined = cathar_spans.mode("declip")
+    if confined == cathar_spans.WHOLE or CATHAR_DECLIP_MODE != "detected":
+        return _declip_wanted(strategy)
+    return confined == cathar_spans.EVENTS
+
+
 def _dehum_autodetect():
     """Whether cathar picks the mains family itself (`cathar_dehum_freq` 0) instead of taking the scanner's."""
     return CATHAR_DEHUM_FREQ == 0
 
 
-def _cathar_analog_repair_pass(current_wav, work_dir, notch_freq=60.0, total_duration=None, repair=None, declip=None):
+def _cathar_analog_repair_pass(current_wav, work_dir, notch_freq=60.0, total_duration=None, repair=None, declip=None, centre=0.0):
     """Executes analog clipping reconstruction, mains dehum, and spectral glitch repair (the material's switch).
 
-    `declip` is the chain's decision (`_declip_wanted`); None keeps the configured switch.
+    `declip` is the chain's decision (`_declip_wanted`); None keeps the configured switch. `centre` is dehum's
+    measured fundamental (`_measured_dehum_centre`, 0.0 for the family).
     """
     if CATHAR_ENABLE_DECLIP if declip is None else declip:
         current_wav = _cathar_declip_step(current_wav, work_dir, total_duration=total_duration)
     if CATHAR_ENABLE_DEHUM:
         current_wav = _cathar_dehum_step(
-            current_wav, work_dir, freq=notch_freq, total_duration=total_duration, autodetect=_dehum_autodetect()
+            current_wav, work_dir, freq=notch_freq, total_duration=total_duration, autodetect=_dehum_autodetect(), **_centre_kwargs(centre)
         )
     if _repair_wanted(repair):
         current_wav = _cathar_repair_step(current_wav, work_dir, total_duration=total_duration)
     return current_wav
 
 
-def _cathar_repair_pass(current_wav, work_dir, notch_freq=60.0, total_duration=None, repair=None, declip=None):
+def _cathar_repair_pass(current_wav, work_dir, notch_freq=60.0, total_duration=None, repair=None, declip=None, centre=0.0):
     """Executes clipping repair, mains dehum, glitch repair, dewow, and dereverb."""
     current = _cathar_analog_repair_pass(
-        current_wav, work_dir, notch_freq=notch_freq, total_duration=total_duration, repair=repair, declip=declip
+        current_wav, work_dir, notch_freq=notch_freq, total_duration=total_duration, repair=repair, declip=declip, **_centre_kwargs(centre)
     )
     if CATHAR_ENABLE_DEWOW:
         current = _cathar_dewow_step(current, work_dir, total_duration=total_duration)
@@ -877,6 +899,9 @@ def _learned_print(current, work_dir, total_duration):
     `cathar_noiseprint_method` 'window' (the default) never reads the quantile module, so the
     slice, the noiseprint run and every command line are the window pick's as before.
     """
+    tape = tape_context.cathar_print()
+    if tape is not None:
+        return tape
     quantile = _quantile_print(current, work_dir)
     return quantile if quantile is not None else _window_print(current, work_dir, total_duration)
 
@@ -957,12 +982,20 @@ def filter_cathar_vhs_pipeline(original_wav, work_dir, total_duration=None, stra
     _require_cathar_binary()
     notch_freq = _resolve_notch_freq(strategy)
     settings = _material_settings(strategy)
-    current = _cathar_precondition_pass(
-        original_wav, work_dir, total_duration=total_duration, deplosive=settings["deplosive"], dewind_cutoff=settings["dewind_cutoff"]
-    )
-    current = _cathar_repair_pass(
-        current, work_dir, notch_freq=notch_freq, total_duration=total_duration, repair=settings["repair"], declip=_declip_wanted(strategy)
-    )
+    # With a defect map in the strategy (two-pass, `two_pass_defect_repair`), the repair steps run on its events only.
+    with cathar_spans.active(event_repair.active_map(strategy)):
+        current = _cathar_precondition_pass(
+            original_wav, work_dir, total_duration=total_duration, deplosive=settings["deplosive"], dewind_cutoff=settings["dewind_cutoff"]
+        )
+        current = _cathar_repair_pass(
+            current,
+            work_dir,
+            notch_freq=notch_freq,
+            total_duration=total_duration,
+            repair=settings["repair"],
+            declip=_declip_now(strategy),
+            **_centre_kwargs(_measured_dehum_centre(strategy)),
+        )
     np_path = _learned_print(current, work_dir, total_duration) if settings["noiseprint"] else None
     if _split_band_wanted():
         current = _cathar_denoise_split(current, work_dir, settings, np_path, total_duration)

@@ -38,7 +38,8 @@ def test_the_default_limiter_compensates_its_latency():
 
 
 @pytest.mark.parametrize(("compensate", "suffix"), [(False, ""), (True, ":latency=1")])
-def test_both_mux_graphs_carry_the_limiter_setting(monkeypatch, loudnorm_on, compensate, suffix):
+@pytest.mark.usefixtures("loudnorm_on")
+def test_both_mux_graphs_carry_the_limiter_setting(monkeypatch, compensate, suffix):
     monkeypatch.setattr(cfg, "MUX_LIMITER_LATENCY_COMPENSATION", compensate)
     single = mastering._build_single_audio_filter_expression(TARGET)
     mix = mastering._build_mix_filter_expression(loudnorm_args=TARGET)
@@ -46,7 +47,8 @@ def test_both_mux_graphs_carry_the_limiter_setting(monkeypatch, loudnorm_on, com
     assert mix.endswith(f",loudnorm={TARGET},aresample=44100,{LIMITER}{suffix}[mixed]")
 
 
-def test_the_graphs_resample_to_the_mux_rate_before_the_limiter(monkeypatch, loudnorm_on):
+@pytest.mark.usefixtures("loudnorm_on")
+def test_the_graphs_resample_to_the_mux_rate_before_the_limiter(monkeypatch):
     monkeypatch.setattr(cfg, "MUX_LIMITER_LATENCY_COMPENSATION", False)
     single = mastering._build_single_audio_filter_expression(TARGET, sample_rate=48000)
     mix = mastering._build_mix_filter_expression(None, None, TARGET, sample_rate=48000)
@@ -54,7 +56,8 @@ def test_the_graphs_resample_to_the_mux_rate_before_the_limiter(monkeypatch, lou
     assert mix.endswith(f"aresample=48000,{LIMITER}[mixed]")
 
 
-def test_the_fallback_record_renders_at_the_mux_rate(tmp_path, monkeypatch, loudnorm_on):
+@pytest.mark.usefixtures("loudnorm_on")
+def test_the_fallback_record_renders_at_the_mux_rate(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "MUX_LIMITER_LATENCY_COMPENSATION", False)
     monkeypatch.setenv("AI_RESTORE_EVENT_LOG", str(tmp_path / "events"))
     monkeypatch.setattr(cfg, "LOUDNORM_LINEAR_FALLBACK", "gain_limiter")
@@ -70,7 +73,8 @@ def test_the_fallback_record_renders_at_the_mux_rate(tmp_path, monkeypatch, loud
     assert run.call_args_list[1].args[1].startswith(f"[1:a]volume=4.00dB,aresample=48000,{LIMITER},loudnorm=")
 
 
-def test_the_mix_measurement_passes_the_rate_on(loudnorm_on):
+@pytest.mark.usefixtures("loudnorm_on")
+def test_the_mix_measurement_passes_the_rate_on():
     with patch("modules.mastering._resolve_measured_loudnorm", return_value=None) as resolve:
         mastering._resolve_loudnorm_args("v.mpg", "voc.wav", "bg.wav", None, None, total_duration=9.0, sample_rate=48000)
     assert resolve.call_args.kwargs == {"total_duration": 9.0, "sample_rate": 48000}

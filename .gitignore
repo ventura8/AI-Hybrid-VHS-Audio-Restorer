@@ -115,3 +115,8 @@ models/mert-v1-95m/*
 !models/mert-v1-95m/README.md
 models/scoreq/*
 !models/scoreq/README.md
+# Model-switch candidates fetched by scripts/download_extra_denoisers.py (READMEs stay tracked)
+models/deepfilternet3/*
+!models/deepfilternet3/README.md
+models/historical-denoise/*
+!models/historical-denoise/README.md

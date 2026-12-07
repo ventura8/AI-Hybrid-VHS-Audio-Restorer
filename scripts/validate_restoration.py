@@ -13,6 +13,7 @@ With --outputs-dir the outputs are found next to the source by the mode suffixes
 """
 
 import argparse
+import importlib
 import sys
 from pathlib import Path
 
@@ -21,10 +22,13 @@ if hasattr(sys.stdout, "reconfigure"):
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from modules.config import OUTPUT_SUFFIX_BY_MODE  # noqa: E402
-from scripts.cli_paths import confined_path  # noqa: E402
-from scripts.restoration_quality import gates as gates_mod  # noqa: E402
-from scripts.restoration_quality import listening, report, runner  # noqa: E402
+# Run as a file, the repository root is on sys.path only after the insert above, so the project's modules load here.
+OUTPUT_SUFFIX_BY_MODE = importlib.import_module("modules.config").OUTPUT_SUFFIX_BY_MODE
+confined_path = importlib.import_module("scripts.cli_paths").confined_path
+gates_mod = importlib.import_module("scripts.restoration_quality.gates")
+listening = importlib.import_module("scripts.restoration_quality.listening")
+report = importlib.import_module("scripts.restoration_quality.report")
+runner = importlib.import_module("scripts.restoration_quality.runner")
 
 LABEL_BY_SUFFIX = {suffix: mode for mode, suffix in OUTPUT_SUFFIX_BY_MODE.items()}
 LABEL_BY_SUFFIX["_PureLinear_Cleaned"] = "apl"
@@ -145,6 +149,7 @@ def main(argv=None):
         language=args.language,
         align_method=args.align_method,
         align_prior_s=_seconds(args.align_prior_ms),
+        memo=not args.listen_dir,
     )
     listen_index = listening.render_listening_set(result, cards, args.listen_dir, count=args.worst) if args.listen_dir else None
     result = _merged(result, args, gates)

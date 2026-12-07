@@ -165,6 +165,11 @@ speech-led and music-led programme at five margins with and without mains hum,
 and 32 defect classes on the speech-led base -- every fault in
 `docs/vhs_audio_defects_research.md`, the ten the preservation literature
 added to it, and a crowd under commentary.
+The tape noise is a 4 s window repeated end to end; `--tile-crossfade-ms`
+(off) joins the copies with an equal-power fade instead of the butt join
+whose step the defect map reads as a click (`docs/configuration.md`,
+"Defect map"); a set built with it is re-validated before it replaces this
+one.
 Each fixture carries three files: `_vhs` (the tape), `_clean` (everything the
 tape carried, the room and the voice across it included) and `_target` (the
 programme wanted back), and each property was set against a measurement of the
@@ -191,6 +196,44 @@ frames hold 600-1200 Hz at -1.5 dB and 2400-4800 at -11, where Piper's hold
 broadcast chain put on -- and it breathes before its phrases, since real quiet
 frames vary 11-14 dB per band frame to frame and a synthesiser's varied 5.
 
+Mains hum (`--hum-model`, `scripts/realistic_hum.py`, 2026-12-04). The
+set's hum was 0.045 linear on exactly 50 Hz, set so the low band lands at the
+corpus figure against Piper speech. At the calibrated listener's level (loud
+frames at 86.8 dB SPL) that put every line +24 to +49 dB over ISO 226, where
+the IA clips read -15 to +37 dB, many under the threshold, and real tape hum
+is often 1-5 % off the grid. The `ia` model draws, per hum fixture,
+the video standard of the tape's line whine as the 68 IA hum clips read it
+(none 34, PAL 22, NTSC 12) and records that whine unless the class records
+its own; the family given that standard, from the same clips' most audible
+h1 / h2 line (PAL 9 : 0 for 50 Hz, NTSC 1 : 3, none 16 : 4, each plus one); a
+speed-shifted series on 8 in 43 (offsets from the 18 shifted IA centres, with
+an on-grid companion on 15 in 18 of them); and the h1 and h2 quiet-stretch
+margins over ISO 226 as one IA clip read them together
+(`HUM_AUDIBLE_VOTE.csv`), "no held line" left out of the series (35 of 68
+clips hold neither). Each margin is read against the clean programme's loud
+frames as the ear reads them (`modules.ear.auditory.loud_frame_power`, the
+mean of the 1024-sample frames at or over their 70th percentile), before the
+recorder's gain control, its 0.7-peak rescale and the tape's faults; on a
+finished hum-plus-hiss fixture the line reads within 3 dB of its drawn margin
+(0.5 dB on the test's fixture). The manifest lists the series that put hum
+on the tape (`hum_lines`, each with `family`, `f0`, `margin_db`,
+`margin_h2_db`, `level`, `level_h2`, `standard`), `hum_present` (false where
+the drawn clip held no line: the class still lists "hum" in `defects` but the
+tape carries none, `hum_lines` empty) and the drawn whine (`hum_standard`,
+none where no whine is drawn, under either model).
+Its draws come from a stream seeded off the shared generator's state without
+advancing it, so every hum-free fixture keeps its samples and its bytes but
+for libsndfile's PEAK timestamp. `fixed`, the default, is the old hum: 0.045
+on 50 Hz, its record in the same schema (margins and standard None). Trial 1
+drew one margin read at each clip's strongest 40-130 Hz line and put 60 Hz
+beside PAL whine (`FIXTURE_HUM_REALISM.md`); trial 2 and the IA reference's
+selection bias are in `FIXTURE_HUM_REALISM_2.md` (v1.5.1 confirmation
+folder). The default stays `fixed` until the ear's screen passes. `ia`
+changes every hum fixture's audio, so their verdict and LSD histories no
+longer compare across the switch; after regenerating with it, run
+`scripts/validate_fixture_realism.py` and re-baseline the hum fixtures'
+scores before any setting is judged on them.
+
 `--digital-mute` adds one opt-in class, `digitalmute_m15`: the speech-led
 base with tape noise only, and one or two gaps of 0.75-3 s cut hard into the
 upload, the first at the head (a blank lead-in) on half the fixtures. Each
@@ -202,6 +245,151 @@ stretch of hiss, which is a real floor the guard must keep. It draws on its
 own random stream and is off by default, so the default set, its manifest
 and `validate_fixture_realism.py`, whose variant lists do not name it, are
 unchanged.
+
+`--wow-pump-classes N` adds N draws per voice of three opt-in classes that
+the default set cannot test the defect map with (`--only-wow-pump-classes`
+writes them alone). The default `breathing` class swells 30 dB under the
+programme, 13-17 dB under the tape hiss, so no ear and no detector hears it;
+the transport classes' wow (0.5 % peak) is 0.35 % RMS, a healthy deck's,
+under the map's 0.6 % (`WOW_MIN_CENTS`, `modules/defect_spans.py`).
+
+- `breathing_hiss`: the hiss itself lifted 3-6 dB (drawn per fixture) under
+  the loudest programme, following it at the lift per 20 dB of programme
+  (0.15-0.3 dB per dB, a 2:1 compander's slope) and recovering in 70 ms
+  (IEC 60774-2); `breathing`'s 0.4 s release kept the pauses between words
+  lifted too.
+- `wow_defect`: a 0.6 Hz wow alone at 0.8-1.2 % RMS.
+- `wow_healthy`: the same at 0.2-0.4 % RMS, which must read no wow.
+
+Each wow class carries a recorded whine, put on before the warp (the order
+of `TAPE_FAULTS`, which the default `flutter`, `ep` and `worn` classes
+already follow), so the whine carries the wow. The classes draw on their own
+stream (seed + 4), so the default set keeps its samples: regenerated for two
+languages with and without the option, all 546 WAVs matched sample for
+sample (the files' bytes differ run to run only in libsndfile's PEAK chunk
+timestamp). `scripts/measure_defect_map.py` counts `breathinghiss` as a pump
+and `wowdefect` as wow. On 60 fixtures (five voices, four draws, 2026-12-03,
+the pump detector of e0d60e31; an empty `--truth-cache` skips the crackle
+rebuild):
+
+| Class | Fixtures | Read as | Recall | False alarms |
+| --- | --- | --- | --- | --- |
+| `breathing_hiss` | 20 | pump | 1 / 20 | - |
+| `wow_defect` | 20 | wow | 16 / 20 | - |
+| `wow_healthy` | 20 | wow | - | 0 / 20 |
+| wow and breathing | 40 | pump | - | 0 / 40 |
+
+The four wow misses are the four whines the whistle reading lost: 1 % of
+wow sweeps the 15.6 kHz whine about 220 Hz, and wow is read only in a span
+the whistle reading found. The pump detector reads the floor's lift over its
+pause median in its free band and asks the loud frames' spread to stay within
+2.5 dB; a floor that rides the programme spreads 3-10 dB there, over the
+fixtures' own 3 dB hiss wobble, and its median lift reads under 2 dB. On the
+whole file a swell of 12 dB was found on 1 of 8, none at 3-9 dB.
+
+```powershell
+.venv\Scripts\python.exe -m scripts.make_realistic_fixtures_v2 --output-dir D:\ai_restore_work\realistic_v2_classes --wow-pump-classes 4 --only-wow-pump-classes
+```
+
+`breathing_hiss` cannot test pump recall: its 2.5-3 dB lift is no bigger
+than the tape noise's own 3 dB wobble at 0.3-1 Hz over a 15 s clip, so even
+a perfect reader separates nothing (`docs/configuration.md`). The same
+option therefore writes a fourth class, `pump_strong`: the hiss lifted 6-10
+dB (drawn per fixture) under the loudest programme, none 20 dB under it,
+recovering in 70 ms. The range is a tracking 2:1 compander's (IEC 60774-2,
+verified in `D:\ai_restore_work\v2_research\VERIFIED.md`): its floor moves
+half the programme's level change, so a 12-20 dB swing lifts it 6-10 dB,
+twice the wobble or more. It draws on a stream of its own (seed + 5), so the
+three classes above keep their samples as well: regenerated for two
+languages at 2 draws with and without it, all 592 WAVs of the default set
+and the three classes matched sample for sample.
+`scripts/measure_defect_map.py` counts `pumpstrong` as a pump and writes
+`pump_by_class`, the fixtures and those with a pump mapped per class. On 80
+fixtures (five voices, four draws, 2026-12-03, the detector of 597c7db5),
+into `D:\ai_restore_work\realistic_v2_classes\pump_strong`:
+
+| Class | Fixtures | Pump mapped |
+| --- | --- | --- |
+| `pump_strong` | 20 | 1 (recall 5 %) |
+| `breathing_hiss` | 20 | 1 (recall 5 %) |
+| `wow_defect` | 20 | 0 (false alarms) |
+| `wow_healthy` | 20 | 0 (false alarms) |
+
+The class is now separable on the detector's own whole-file reading (free
+band lift median 3.19 dB, -1.83 to 6.71, slope 0.22; `breathing_hiss` 1.07
+and 0.09; the wow classes 0.04 and 0.00), but 19 of 20 fail its block gate:
+the loud frames' spread is 2.1-11.2 dB (median 4.5) against `SPREAD_DB`
+2.5. A floor that follows the programme's level scatters with it, so the
+gate refuses the very law the slope test asks for; 9 also read under the 2
+dB lift (the median over loud frames 10 dB or more over the floor sits about
+halfway up the law) and 5 off the slope range. Recall waits on a detector
+that reads the law, not the block.
+
+No cue reached 70 % recall at 5 % false alarms on the 15 s classes; the best,
+a matched filter on the compander's law (a 70 ms peak follower on the level,
+the hiss band's median lift regressed on it), found 35 % of `breathing_hiss`
+and 60 % of `pump_strong`. Two things limit them: a 3-6 dB lift is no larger
+than the floor's own 3 dB wobble, and a 15 s clip holds few loud passages.
+`--pump-long DRAWS` writes a class without either limit, on a stream of its
+own (seed + 6), into its own folder:
+
+- `pump_long`: a 60 s take of one voice (its sources joined, pauses trimmed,
+  started at a drawn point and repeated to length; the sources run 5-45 s),
+  the hiss lifted 8-12 dB at the programme's peaks, 0.5 dB per dB of
+  programme, recovering in 50-150 ms, drawn per fixture.
+- `pump_long_control`: the same kind of take with no pump, the negative a
+  detector's false alarms are read on at that length.
+
+The values follow the Hi-Fi compander (`scripts/realistic_defects.py`): VHS
+Hi-Fi noise reduction is a dbx-style 2:1 log compander (IEC 60774-2), so a
+mistracking expander moves the floor half of every dB the programme moves,
+and speech 16-24 dB over its pauses lifts it 8-12 dB. Its recovery is
+specified at 70 ms, and programme-dependent detectors (dbx's RMS detector,
+Dolby's sliding band) recover in 50-150 ms. The Hi-Fi floor is the FM
+carrier's demodulation noise, which the limiter holds steady against head
+contact, so both long classes wander 1 dB (`PUMP_LONG_WOBBLE_DB`, under 1.5)
+where every other class keeps the linear track's 3 dB. Generated for two
+languages at the base commit and with the option, all 576 WAVs of the
+default set and the pump and wow classes matched sample for sample.
+
+On 40 `pump_long` and 40 `pump_long_control` fixtures (five voices, eight
+draws, 2026-12-03), against the 15 s negatives (the wow classes, realistic-v2's
+degraded fixtures and its clean references, 695 files; 735 negatives with the
+control):
+
+| Reader | `pump_long` | Control | All 735 negatives |
+| --- | --- | --- | --- |
+| `defect_pump` | 5 / 40 (12.5 %) | 0 / 40 | 0.7 % (clean speech 8 %) |
+| Law filter (r 0.5, slope 3-12) | 24 / 40 (60 %) | 2 / 40 (5 %) | 4.8 % |
+| Best of 81, refit in sample | 26 / 40 (65 %) | 1 / 40 (2.5 %) | 3.7 % |
+
+Neither reaches 70 % at 5 %, so the detector is unchanged. The defect map's
+reader reads the free band's lift at 4.2 dB median (control -0.1), but its
+block gate still refuses the law: the loud frames' spread is 5.7 dB median,
+as wide as on the control (6.0), because speech reaches the band. The
+matched filter's misses read the slope (median 8.0 dB per unit of law, the
+control 3.2) at a correlation under 0.5: speech in the hiss band scatters
+the regression on a quarter to a half of the takes.
+
+Every fixture of the set is one 15 s scene to the two-pass segmenter
+(`modules/vhs_segments.py`), so it cannot show what a two-pass preset or the
+per-section search does. `scripts/make_realistic_joined_v2.py` builds
+`artifacts/realistic-v2-joined` from it: two or three fixtures end to end
+(the same programme at two hiss margins, hum off then on, speech next to
+music alone, a defect fixture after plain speech at a margin the seed
+draws, four triples), the degraded, target and clean files joined alike so
+each joined fixture keeps its target. It writes a manifest in this set's
+schema with each fixture's `parts`, a tape per fixture under `tapes/` and
+the tune_restoration set under `tune/`; `--drop-one-scene` reads every tape
+through the confirmation driver's scene counter and removes a join that
+reads one scene. At seed 151, 53 of 58 joins read 2+ scenes (50 two, 3
+three). The confirmation's rv2 step runs on it when
+`scripts.confirm_two_pass_presets` is given `--rv2-root` and the set's
+folder.
+
+```powershell
+.venv\Scripts\python.exe -m scripts.make_realistic_joined_v2 --drop-one-scene
+```
 
 ### Does it predict real tape
 
@@ -218,6 +406,37 @@ whether each ranks the same way. On this release's build every one does:
 
 The first two rows read noise removed for programme deviation, both in dB; the
 last two read programme deviation in dB, the winner first.
+
+The factor, the probe and the tonal gate are settings of the subtraction
+stage, which has shipped off since the listener round of 2026-09-25
+(`apl_enable_spectral_denoise`). Patched alone they never reach the
+subtraction: on 2026-12-04 a trial set read those three rows identically on
+both sides (0.22 / 0.22, 0.00 / 0.00, -0.02 / -0.04) and the run failed 1/4
+for a reason that had nothing to do with the fixtures. They are not inert
+elsewhere: `apl_tonal_flatness_max` is also read by the hum canceller, the
+plosive tamer and the scanner, and `apl_noiseprint_duration_s` by the
+post-neural suppressor and the scanner, so the tonal-gate row also moves the
+hum canceller and the plosive tamer on its music fixtures. Those rows now
+compare the `subtraction_on_*` variants of `scripts/sweep_denoise_settings.py`,
+which switch the stage on in both sides (the probe row at 2.5 s against
+0.75 s, the lengths the real-tape verdict compared). The probe row is judged
+on the speech-led classes only: on tonal material the subtraction reads its
+own tonal probe (`apl_noiseprint_tonal_s`), so the probe key never reaches a
+tonal fixture. Before any fixture is scored the check resolves every side's
+configuration and refuses to start when a setting a comparison needs
+(`EFFECTIVE` in the script) is off on either side or the two sides resolve
+its settings the same; a stage that later ships off fails the run at once
+instead of reporting a tie hours later
+(`tests/unit/test_fixture_realism_patches.py`). The DeepFilterNet row needs
+`neural_model_switch` empty and `apl_tonal_skip_neural` off: a named switch
+model runs in place of DeepFilterNet (`apl_neural_model` does not, since
+DeepFilterNet is chosen before the separator). The subtraction's own SNR gate
+(`spectral_denoise.should_apply`) can still leave both sides the same chain
+on a file, so after rendering the check compares the outputs' bytes and warns
+of every comparison and class where both sides are identical; the summary
+lists them as `dead_comparisons`, so a dead comparison reads as such and not
+as a tie. The table above predates the stage going off; agreement on a
+fixture set built since is re-read with the stage on.
 
 The factor row is judged on the speech-led classes -- speech, and speech over
 a music bed, thirty of the forty fixtures and what the corpus is made of --
@@ -1768,6 +1987,71 @@ $env:AI_RESTORE_DATA_ROOTS = 'D:\ai_restore_work'
   --noise-floors experiments\reward\noise_floor_benign.json `
   --jitter-floors experiments\reward\noise_floor.json --null-draws 400
 ```
+
+## Long-tape memory test
+
+The user's rule (2026-12-03): a 3-4 h tape must restore inside 64 GB, the
+machine this app runs on; a tape that only fits on a larger machine does not
+restore at all. The kit lives outside the repository, in
+`D:\ai_restore_work\long_tape_test` (its `README.md`); the memory audit
+behind it is `D:\ai_restore_work\long_tape_memory_audit.md`.
+
+### The kit
+
+- `build_tapes.py` builds `tapes\longtape_180min.mkv` and
+  `longtape_240min.mkv` (skipped when present): the 18 local Tata sources
+  concatenated in segments of at most 1/12 of the tape, every third segment
+  gained x4 and hard-clipped, stereo 44.1 kHz `pcm_s16le`, plus a static
+  H.264 video stream (the app scans only video containers and stream-copies
+  the video). A `.json` manifest lists the segments and clipped samples.
+- `run_long_tape.py` restores one tape at the branch's `config.yaml` with
+  only `process_mode` changed (`--set key=value` adds overrides, for example
+  `--set cathar_declip_chunked=true`). Every 2 s it samples the whole process
+  tree's RSS, system RAM and the current stage (`ram.csv`) and writes
+  `result.json` (exit, wall, `peak_gb`, `per_stage_gb`, `per_process_gb`,
+  `timeline`, `status`, `reasons`) under `runs\<min>min_<mode>\`.
+- `run_long_tape.cmd` runs four restorations in sequence (180 min cathar,
+  180 auto, 240 cathar, 240 auto), or one: `run_long_tape.cmd 240 auto`. On
+  first use it creates `wt\`, a detached worktree at feature/v1.5.1's tip
+  with a `models` junction to the main checkout.
+- `run_declip_proof.cmd` (about 1-2 h) compares whole-file and chunked
+  per-channel SPADE declip (chunk 300 s) on the 65 min tape and on Vaccin
+  gained x6, and exits 1 unless both rows are sample-identical.
+
+### Rules for a run
+
+- It needs an idle machine: it measures the whole tree's RAM, so anything
+  else running spoils the numbers and can push the machine into paging.
+  `run_long_tape.py` waits (5 min polls) until no restoration, `prove.py` or
+  cathar process runs and 56 GB are free; `run_declip_proof.cmd` does not
+  wait, so start it only on an idle machine.
+- A run fails (exit 1) when the app exits non-zero, writes no `*_Cleaned`
+  output, or the tree peaks over 60 GB (`--limit-gb`). Past 62 GB
+  (`--abort-gb`) the tree is killed to keep the machine out of paging.
+- The `models` junction: run `rmdir wt\models` before
+  `git worktree remove --force wt`, and never robocopy or delete through
+  it; a robocopy through a worktree junction once emptied the main
+  checkout's virtual environments.
+- Disk: up to 100 GB per run while it runs (f32 stereo intermediates of
+  3.8 GB at 3 h, 5.1 GB at 4 h apiece); delete
+  `runs\*\tapes\.temp_work_*` after reading the results.
+
+### Measured memory (2026-12-02/03)
+
+- Whole-file cathar SPADE declip needs about 45 GiB per hour of stereo (the
+  summed RSS of both per-channel processes, 50.17 GB on a 65.4 min input; 25-28
+  was a milder tape) and ran out of memory at 26 GB on the 65 min tape (Windows
+  error 1455).
+- The audit's projected peaks at 4 h: the concurrent cathar render about
+  65 GB, the ear judge 30-35 GB, the neural chunk 32 GB, the per-sample gain
+  curves about 20 GB transient.
+- Fixed: the DTW warp is blocked (4.4 GB to 0.9 GB at 20 min), the gain
+  curves are blocked (`modules/blocked_curve.py`, 2.2 GB to 35 MB), and
+  declip runs chunked with an automatic fallback to the whole file
+  (`cathar_declip_chunked`; see the audio-restoration-engine skill and
+  `docs/configuration.md`, "Batches").
+- When testing a streamed rewrite, compare samples, not file bytes: the
+  libsndfile PEAK chunk of a float WAV carries a write timestamp.
 
 ## CI Parity
 

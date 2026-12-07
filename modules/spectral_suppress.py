@@ -29,11 +29,12 @@ import numpy as np
 import scipy.signal
 import soundfile as sf
 
-from . import noiseprint_quantile
+from . import noiseprint_quantile, tape_context
 from .blend_weights import FRAME, HOP, _frame_count, _read_frames
 from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
 from .utils import log_msg
+from .wav_rf64 import sf_format
 
 BLOCK_FRAMES = 256
 # The a priori ratio's floor, in power. The textbook -15 dB leaves a noise-only bin at about
@@ -336,6 +337,10 @@ class ReferenceSuppressor(Suppressor):
         self.release_db, release_noise = release
         self.release_noise = noise if release_noise is None else release_noise
 
+    def seek(self, frame):
+        """Where the next block starts (frames); the shipped estimator reads no plan, so it keeps no position."""
+        del frame
+
     def apply_pair(self, reference, restored):
         """Gains every restored frame of a block by the gain its reference frame reads, in order."""
         out = np.empty_like(restored)
@@ -406,18 +411,32 @@ def suppress_file(source_wav, target_wav, noise_bias, gain_floor_db, dd_alpha, p
     with (
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(source_wav)) as source,
-        sf.SoundFile(str(partial), "w", samplerate=source.samplerate, channels=source.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", source.samplerate, source.channels, "FLOAT", format=sf_format(source.frames, source.channels)
+        ) as out,
     ):
         length, suppressor = source.frames, Suppressor(noise, noise_bias, gain_floor_db, dd_alpha)
         _stream(out, length, source.channels, lambda first, last: suppressor.apply(_spectra(_read_frames(source, first, last, length))))
     return Path(target_wav)
 
 
-def suppress_by_reference(reference_wav, restored_wav, target_wav, noise_bias, gain_floor_db, dd_alpha, release_db=0.0):
-    """Writes the restored recording gained by the reference's SNR (`ReferenceSuppressor`, its programme release at
-    `release_db` against the pause print, 0 off); returns the target, or None when the reference holds too few live
-    windows to learn its noise from or its print holds programme (MIN_DEPTH_DB). Raises when the two rates differ."""
-    noise, depth = reference_noise(reference_wav)
+def _reference_noise(reference_wav):
+    """`reference_noise`, or the whole tape's print and depth when a two-pass switched render hands them in
+    (`modules/tape_context.py`)."""
+    tape = tape_context.reference_print()
+    return (tape.noise, tape.depth) if tape is not None else reference_noise(reference_wav)
+
+
+def _pause_print(reference_wav, noise):
+    """`pause_print`, or the whole tape's pause print when a two-pass switched render hands it in."""
+    tape = tape_context.reference_print()
+    return tape.pause if tape is not None else pause_print(reference_wav, noise)
+
+
+def _usable_noise(reference_wav):
+    """The reference's whole-file print when the suppressor can run on it (enough live windows, deep enough under the
+    loud frames, MIN_DEPTH_DB); None with the reason logged."""
+    noise, depth = _reference_noise(reference_wav)
     if noise is None:
         log_msg("    [Reference Suppress] Too little live audio in the source to learn its noise from.")
         return None
@@ -428,20 +447,75 @@ def suppress_by_reference(reference_wav, restored_wav, target_wav, noise_bias, g
         )
         return None
     log_msg(f"    [Reference Suppress] The source's noise print sits {depth:.1f} dB under its loud frames.")
-    release = (release_db, pause_print(reference_wav, noise) if release_db > 0.0 else None)
+    return noise
+
+
+def _plain_build(noise, estimator, release, suppressor_class):
+    """The shipped suppressor: `suppressor_class` on the print, the estimator's settings and the release."""
+    return suppressor_class(noise, *estimator, release)
+
+
+def reference_at_rate(reference_wav, restored_wav, target_wav):
+    """`reference_wav` itself when its rate is the restored audio's; otherwise a copy resampled to that rate (polyphase,
+    written beside `target_wav`), with a WARNING. A stage that changes the rate (cathar's `enhance -r 48000`, off by
+    default) used to make the suppressor raise, and its guarded entry skip it."""
+    source_rate, rate = sf.info(str(reference_wav)).samplerate, sf.info(str(restored_wav)).samplerate
+    if source_rate == rate:
+        return reference_wav
+    log_msg(
+        f"    [Reference Suppress] The reference runs at {source_rate} Hz and the restored audio at {rate} Hz: "
+        f"resampling the reference to {rate} Hz.",
+        level="WARNING",
+    )
+    samples = sf.read(str(reference_wav), dtype="float32", always_2d=True)[0]
+    step = np.gcd(int(source_rate), int(rate))
+    resampled = scipy.signal.resample_poly(samples, int(rate) // step, int(source_rate) // step, axis=0).astype(np.float32)
+    target = Path(target_wav)
+    resampled_wav = target.with_name(f"{target.stem}.reference_{rate}.wav")
+    with atomic_target(resampled_wav) as partial:
+        sf.write(str(partial), resampled, int(rate), subtype="FLOAT", format=sf_format(*resampled.shape))
+    return resampled_wav
+
+
+def suppress_by_reference(
+    reference_wav,
+    restored_wav,
+    target_wav,
+    noise_bias,
+    gain_floor_db,
+    dd_alpha,
+    release_db=0.0,
+    suppressor_class=ReferenceSuppressor,
+    build=None,
+):
+    """Writes the restored recording gained by the reference's SNR (`ReferenceSuppressor`, its programme release at
+    `release_db` against the pause print, 0 off); returns the target, or None when the reference holds too few live
+    windows to learn its noise from or its print holds programme (MIN_DEPTH_DB). Raises when the two rates differ.
+
+    `suppressor_class` builds the estimator from the same arguments (`suppressor_gain.UpgradedSuppressor`).
+    `build(noise, (noise_bias, gain_floor_db, dd_alpha), release, suppressor_class)` makes the suppressor instead when
+    given (the two-pass tracked print, `reference_suppress`). A reference at another rate than the restored audio is
+    resampled to it first (`reference_at_rate`, with a WARNING); at equal rates the reference is read as it is."""
+    reference_wav = reference_at_rate(reference_wav, restored_wav, target_wav)
+    noise = _usable_noise(reference_wav)
+    if noise is None:
+        return None
+    release = (release_db, _pause_print(reference_wav, noise) if release_db > 0.0 else None)
+    build = build or _plain_build
     with (
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(reference_wav)) as reference,
         sf.SoundFile(str(restored_wav)) as restored,
-        sf.SoundFile(str(partial), "w", samplerate=restored.samplerate, channels=restored.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", restored.samplerate, restored.channels, "FLOAT", format=sf_format(restored.frames, restored.channels)
+        ) as out,
     ):
-        if reference.samplerate != restored.samplerate:
-            raise ValueError(f"reference {reference.samplerate} Hz and restored {restored.samplerate} Hz do not match")
-        suppressor = ReferenceSuppressor(noise, noise_bias, gain_floor_db, dd_alpha, release)
+        suppressor = build(noise, (noise_bias, gain_floor_db, dd_alpha), release, suppressor_class)
 
         def gained(first, last):
             """The restored frames [first, last) gained by their reference frames."""
             ref = _spectra(_read_frames(reference, first, last, reference.frames))
+            suppressor.seek(first)
             return suppressor.apply_pair(ref, _spectra(_read_frames(restored, first, last, restored.frames)))
 
         _stream(out, restored.frames, restored.channels, gained)
@@ -452,6 +526,18 @@ def suppress_by_reference_or_none(reference_wav, restored_wav, target_wav, **set
     """The reference suppressor's guarded entry: a failure is logged and returns None, so the caller keeps its input."""
     try:
         return suppress_by_reference(reference_wav, restored_wav, target_wav, **settings)
+    except STAGE_FAILURES as exc:
+        reraise_unrecoverable(exc)
+        log_msg(f"    [Reference Suppress] Failed ({exc}); keeping the restored audio.", level="WARNING")
+        return None
+
+
+def matched_reference_or_none(reference_wav, restored_wav, target_wav):
+    """`reference_at_rate`, guarded like `suppress_by_reference_or_none`: a failure is logged and returns None. Callers
+    that build from the reference (the tracked print, the gain upgrades) read this copy, so their rate and length are
+    the restored audio's."""
+    try:
+        return reference_at_rate(reference_wav, restored_wav, target_wav)
     except STAGE_FAILURES as exc:
         reraise_unrecoverable(exc)
         log_msg(f"    [Reference Suppress] Failed ({exc}); keeping the restored audio.", level="WARNING")

@@ -49,7 +49,7 @@ def test_patch_resemble_enhance_no_venv(tmp_path, capsys, monkeypatch):
         os.chdir(old_cwd)
 
 
-def test_patch_resemble_enhance_no_package(mock_venv, capsys):
+def test_patch_resemble_enhance_no_package(mock_venv):
     """Test when resemble_enhance package doesn't exist."""
     tmp_path, venv_site = mock_venv
     with pytest.raises(FileNotFoundError, match="resemble_enhance package not found"):
@@ -110,7 +110,7 @@ def test_patch_resemble_enhance_deepspeed_patch(mock_venv, capsys):
     assert "Patching" in captured.out
 
 
-def test_patch_resemble_enhance_no_deepspeed_files(mock_venv, capsys):
+def test_patch_resemble_enhance_no_deepspeed_files(mock_venv):
     """Test when no files contain deepspeed imports."""
     tmp_path, venv_site = mock_venv
 
@@ -131,7 +131,7 @@ def test_patch_resemble_enhance_no_deepspeed_files(mock_venv, capsys):
         apply_patches.patch_resemble_enhance()
 
 
-def test_patch_resemble_enhance_torchaudio_not_found(mock_venv, capsys):
+def test_patch_resemble_enhance_torchaudio_not_found(mock_venv):
     """Test when __main__.py exists but has no torchaudio import."""
     tmp_path, venv_site = mock_venv
 
@@ -180,7 +180,7 @@ def test_patch_resemble_enhance_read_exception(mock_venv, capsys):
 # ---------------------------------------------------------
 
 
-def test_patch_resemble_cli_args_no_file(mock_venv, capsys):
+def test_patch_resemble_cli_args_no_file(mock_venv):
     """Test when __main__.py doesn't exist."""
     tmp_path, venv_site = mock_venv
 
@@ -216,7 +216,7 @@ def process():
     assert "Patch upgraded" in captured.out
 
 
-def test_patch_resemble_cli_args_pattern_not_found(mock_venv, capsys):
+def test_patch_resemble_cli_args_pattern_not_found(mock_venv):
     """Test when enhance() pattern is not found."""
     tmp_path, venv_site = mock_venv
 
@@ -284,7 +284,7 @@ def process():
     assert "Patch upgraded" in captured.out
 
 
-def test_patch_resemble_cli_args_upgrades_whitespace_variant(mock_venv, capsys):
+def test_patch_resemble_cli_args_upgrades_whitespace_variant(mock_venv):
     """Test upgrade logic matches optional whitespace around values."""
     _, venv_site = mock_venv
 
@@ -350,7 +350,7 @@ def process():
 # ---------------------------------------------------------
 
 
-def test_patch_separator_no_file(mock_venv, capsys):
+def test_patch_separator_no_file(mock_venv):
     """Test when common_separator.py doesn't exist."""
     _, venv_site = mock_venv
     (venv_site / "audio_separator").mkdir(parents=True)
@@ -399,7 +399,7 @@ def test_patch_separator_already_forced(mock_venv, capsys):
     assert "already forced" in captured.out
 
 
-def test_patch_separator_target_not_found(mock_venv, capsys):
+def test_patch_separator_target_not_found(mock_venv):
     """Test when target line not found."""
     tmp_path, venv_site = mock_venv
 

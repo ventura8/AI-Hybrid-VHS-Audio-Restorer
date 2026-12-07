@@ -54,8 +54,12 @@ per-sample gain reaches up to one frame (20 ms) past each end of a `filled_s` ru
 interpolation between frame centres and the 20 ms smoothing) and is exactly zero beyond.
 Switched off, the record says so (`skipped`), and a stage that raised records
 `failed: <error>`. Unset, nothing is written and the spans are not even computed.
+
+With `two_pass_control_curves` on inside a two-pass render, the depth is read per source frame
+from `control_curves` (`with_curve`); the shipped table leaves it at `fill_db`, byte for byte.
 """
 
+import hashlib
 from pathlib import Path
 from typing import NamedTuple, Optional
 
@@ -63,7 +67,8 @@ import numpy as np
 import scipy.signal
 import soundfile as sf
 
-from . import event_log, pause_fill_shape
+from . import analysis_timeline, control_curves, event_log, pause_fill_shape
+from .blocked_curve import BlockedCurve, interp_at
 from .config import (
     ENABLE_PAUSE_FLOOR,
     PAUSE_FLOOR_DEFICIT,
@@ -74,12 +79,14 @@ from .config import (
     PAUSE_FLOOR_SHELF_HZ,
     PAUSE_FLOOR_SUPPRESSED_ONLY,
     PAUSE_FLOOR_TARGET,
+    TWO_PASS_CONTROL_CURVES,
 )
 from .hygiene import atomic_target
 from .impulse_repair import _spans
 from .memory_guard import reraise_unrecoverable
 from .stage_names import stage_output
 from .utils import is_valid_audio, log_msg
+from .wav_rf64 import sf_format
 
 FRAME_S = 0.02
 # A pause's frames sit within this many dB of the quietest ones; the speech 20 dB and more above.
@@ -133,6 +140,8 @@ class Profile(NamedTuple):
     shelf_hz: float
     cut_db: float
     deficit: str = "broadband"
+    # The depth per source frame (`two_pass_control_curves`, `control_curves.fill_curve`); None: `fill_db` everywhere.
+    fill_curve: Optional[tuple] = None
 
 
 def release_profile():
@@ -339,14 +348,9 @@ def fill_gains(reference, restored, weight, fill_db):
 def gain_curve(frame_gain, length, frame, rate):
     """Per-sample gain from the per-frame gains, 20 ms Hann-smoothed, snapped to exactly zero away from the fill."""
     centres = (np.arange(len(frame_gain)) + 0.5) * frame
-    gain = np.interp(np.arange(length), centres, frame_gain)
     ramp = max(int(FRAME_S * rate), 1)
-    kernel = np.hanning(ramp + 2)[1:-1]
-    padded = np.pad(gain, ramp, mode="edge")
-    inner = slice(ramp, ramp + length)
-    smoothed = np.convolve(padded, kernel / kernel.sum(), mode="same")[inner]
-    smoothed[np.abs(smoothed) < 1e-9] = 0.0
-    return smoothed
+    # Built a block at a time (modules/blocked_curve.py), equal to the whole curve to the bit.
+    return BlockedCurve(lambda samples: interp_at(samples, centres, frame_gain), length, ramp, 0.0)
 
 
 def fill_file(reference_wav, restored_wav, target_wav, gain, shaper=None):
@@ -363,7 +367,9 @@ def fill_file_parts(reference_wav, restored_wav, target_wav, parts):
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(reference_wav)) as reference,
         sf.SoundFile(str(restored_wav)) as restored,
-        sf.SoundFile(str(partial), "w", samplerate=restored.samplerate, channels=restored.channels, subtype="FLOAT") as out,
+        sf.SoundFile(
+            str(partial), "w", restored.samplerate, restored.channels, "FLOAT", format=sf_format(restored.frames, restored.channels)
+        ) as out,
     ):
         for start in range(0, restored.frames, BLOCK_SAMPLES):
             block = restored.read(BLOCK_SAMPLES, dtype="float32", always_2d=True)
@@ -472,18 +478,40 @@ def _paired_levels(reference, restored, frame, shaping):
     return reference_levels, restored_levels, fill, shaped_frame_levels(restored_wav, frame, shaping.band)
 
 
+def _fill_db(env, profile):
+    """The fill's depth on the aligned envelopes: `profile.fill_db`, or its curve cut to the overlap."""
+    if profile.fill_curve is None:
+        return profile.fill_db
+    start = max(-env.lag, 0)
+    return np.asarray(profile.fill_curve, dtype=np.float64)[slice(start, start + len(env.fill))]
+
+
 def _target(env, profile):
     """The fill's target and the programme gain in dB: per frame on 'frame', one level for every pause (no gain) on 'cluster'."""
+    fill_db = _fill_db(env, profile)
     if profile.target != FRAME_TARGET:
-        return cluster_target(env.fill, env.weight, profile.fill_db), None
+        return cluster_target(env.fill, env.weight, fill_db), None
     gain = programme_gain(env.reference, env.restored)
-    return frame_target(env.fill, gain, profile.fill_db), float(20.0 * np.log10(gain + 1e-12))
+    return frame_target(env.fill, gain, fill_db), float(20.0 * np.log10(gain + 1e-12))
+
+
+def with_curve(profile, audio_dir, frames, timeline):
+    """`profile` with its depth per source frame (`two_pass_control_curves`) when pass 1's timeline is found under
+    `audio_dir` and the table moves it; else `profile` as it is. `frames` is the source's frame count and `timeline`
+    the (frame, rate) the levels were read on."""
+    if not TWO_PASS_CONTROL_CURVES:
+        return profile
+    found = analysis_timeline.for_folder(audio_dir)
+    frame, rate = timeline
+    centres = (np.arange(frames) + 0.5) * frame / float(rate)
+    curve = None if found is None else control_curves.fill_curve(found, centres, profile.fill_db)
+    return profile if curve is None else profile._replace(fill_curve=tuple(float(value) for value in curve))
 
 
 def _target_for(restored_wav, audio_dir, profile):
     output_dir = Path(audio_dir) / "pause_floor"
     output_dir.mkdir(parents=True, exist_ok=True)
-    tag = f"{profile.fill_db:g}db_p{PAUSE_FLOOR_QUIET_PERCENTILE:g}{_variant_tag(profile)}"
+    tag = f"{profile.fill_db:g}db_p{PAUSE_FLOOR_QUIET_PERCENTILE:g}{_variant_tag(profile)}{_curve_tag(profile)}"
     return stage_output(output_dir, f"paused_{tag}", restored_wav)
 
 
@@ -493,6 +521,13 @@ def _variant_tag(profile):
     target = "" if profile.target != FRAME_TARGET else f"_{FRAME_TARGET}"
     bands = "_bands" if _banded(profile) else ""
     return target + SHAPE_TAGS.get(profile.shape, "").format(hz=profile.shelf_hz, cut=profile.cut_db) + bands
+
+
+def _curve_tag(profile):
+    """'' for a depth held over the file; '_cc' and the curve's hash when it follows the tape."""
+    if profile.fill_curve is None:
+        return ""
+    return "_cc" + hashlib.sha256(np.asarray(profile.fill_curve, dtype=np.float64).tobytes()).hexdigest()[:10]
 
 
 def _banded(profile):
@@ -637,6 +672,7 @@ def keep_floor(reference_wav, restored_wav, audio_dir, profile):
     """Runs the stage at `profile`; returns the new path, or `restored_wav` with the reason logged."""
     frame = max(1, int(FRAME_S * sf.info(str(restored_wav)).samplerate))
     pair, reason, (rate, frames) = _levels_pair(reference_wav, restored_wav, frame)
+    profile = with_curve(profile, audio_dir, len(pair[0][1]), (frame, rate))
     shaping = None if reason else _shaping(pair, (frame, rate), audio_dir, profile)
     fill = Fill(None, reason, ([], []), None) if reason else _fill_for(pair, (shaping, profile), (frame, rate, frames))
     _log_pauses(restored_wav, fill, (frame, rate), profile)

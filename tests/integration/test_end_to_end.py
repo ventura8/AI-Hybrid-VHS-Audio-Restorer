@@ -135,7 +135,7 @@ def _verify_output(output_dir, log_file, input_video):
     _assert_log_markers(log_file.read_text(encoding="utf-8"))
 
 
-def _write_smoke_sitecustomize(smoke_dir, process_mode):
+def _write_smoke_sitecustomize(smoke_dir):
     sitecustomize_path = smoke_dir / "sitecustomize.py"
     sitecustomize_path.write_text(
         "from pathlib import Path\n"
@@ -189,7 +189,7 @@ def _run_real_subprocess_smoke_test(base_dir, repo_root, process_mode, mode_suff
     smoke_video.write_bytes(b"v" * 12000)
     (smoke_dir / "config.yaml").write_text(f"process_mode: {process_mode}\n", encoding="utf-8")
 
-    _write_smoke_sitecustomize(smoke_dir, process_mode)
+    _write_smoke_sitecustomize(smoke_dir)
     smoke_env = _build_smoke_environment(smoke_dir, repo_root)
     _run_smoke_subprocess(smoke_env, smoke_dir, repo_root, smoke_video)
 

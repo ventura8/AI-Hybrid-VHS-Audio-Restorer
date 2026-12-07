@@ -215,6 +215,16 @@ GATES = {
         FLAG,
         False,
     ),
+    # Audible mains hum (hum_line.py), reported only (soft) until the ear confirms the reading: no loop counts it.
+    "listener.hum": Gate(
+        "dsp.hum_line_margin_db",
+        "median",
+        "<=",
+        0.0,
+        "audible mains hum (a 50/60 Hz h1-h4 line over ISO 226 in the quiet stretches at the critical playback level)",
+        SOFT,
+        False,
+    ),
 }
 
 

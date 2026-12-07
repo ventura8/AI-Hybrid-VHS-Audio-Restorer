@@ -71,32 +71,103 @@ else
     echo "Virtual environment already exists."
 fi
 
-# Step 3: Verify Media Binaries (FFmpeg & FFprobe)
-echo -e "\nStep 3: Checking FFmpeg and FFprobe..."
-if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
-    echo "Found system media tools: $(which ffmpeg) and $(which ffprobe)"
-elif [ -f "$VENV_DIR/bin/ffmpeg" ] && [ -f "$VENV_DIR/bin/ffprobe" ]; then
-    echo "Found venv media tools: $VENV_DIR/bin/ffmpeg and $VENV_DIR/bin/ffprobe"
-else
-    echo "ERROR: FFmpeg or FFprobe not found. Please install FFmpeg using your package manager:" >&2
-    if [ "$(uname -s)" = "Darwin" ]; then
-        echo "  brew install ffmpeg" >&2
+# Step 3: Provision the pinned FFmpeg & FFprobe into the venv
+# The FFmpeg release the Windows installer pins (9.0.2), as static builds from
+# ffmpeg.martin-riedl.de pinned by exact URL and sha256, so every platform renders with the
+# same FFmpeg. A distro or Homebrew copy is never used: its version moves the output.
+FFMPEG_PIN_VERSION="9.0.2"
+FFMPEG_BASE_URL="https://ffmpeg.martin-riedl.de/download"
+echo -e "\nStep 3: Provisioning pinned FFmpeg $FFMPEG_PIN_VERSION into the venv..."
+
+ffmpeg_platform_key() {
+    local os arch
+    os="$(uname -s)"
+    arch="$(uname -m)"
+    case "$arch" in
+        x86_64 | amd64) arch="amd64" ;;
+        aarch64 | arm64) arch="arm64" ;;
+        *) return 0 ;;
+    esac
+    case "$os" in
+        Linux) echo "linux-$arch" ;;
+        Darwin) echo "macos-$arch" ;;
+        *) ;;
+    esac
+}
+
+# Prints "<url-path> <ffmpeg.zip sha256> <ffprobe.zip sha256>" for a platform key.
+ffmpeg_pin_for() {
+    case "$1" in
+        linux-amd64) echo "linux/amd64/1789931100_9.0.2 fa8ecf4abbd290d98f7d188b8649cc6b391ae209a98452be955a15aab1909d7f 3f428c49070be3d24ec338602b76d412e401ffcb8a5641ef0e729181a232fc32" ;;
+        linux-arm64) echo "linux/arm64/1789931697_9.0.2 93a76ae90db5474eecdf951a729857c64f3de23567228d6a7d5e6e8e3cd1021b bcbe80fb741c180083327afaf5434812e006b33cacde2016b9aeaf6936128330" ;;
+        macos-amd64) echo "macos/amd64/1789931006_9.0.2 7c6b4125b191cbf773832dc51f424cf2b6bb7da43007d1e066f95909e47cacd4 2322438ed2f6319a691291b247d09c69dcaa3a982460d1f269a7e1af335cfdfd" ;;
+        macos-arm64) echo "macos/arm64/1789931890_9.0.2 c8ed4c4e6978a03c485edbfe4e0a5dc2380f8a30bba5150531b31b094492d924 fcbe839537485eaee7a7a8bc5cbc0f90d53617e80943e8a5b2e31cb851197ea6" ;;
+        *) ;;
+    esac
+}
+
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
     else
-        echo "  sudo apt-get install -y ffmpeg" >&2
+        shasum -a 256 "$1" | awk '{print $1}'
     fi
-    echo "Re-run ./install_dependencies.sh once FFmpeg and FFprobe are on PATH." >&2
+}
+
+ffmpeg_venv_version_ok() {
+    [ -x "$1" ] && "$1" -version 2>/dev/null | head -n 1 | grep -q "version $FFMPEG_PIN_VERSION"
+}
+
+install_pinned_tool() {
+    local tool="$1" url_path="$2" expected="$3" tmp zip actual
+    tmp="$(mktemp -d)"
+    zip="$tmp/$tool.zip"
+    echo "Downloading $tool $FFMPEG_PIN_VERSION ($url_path)..."
+    if ! curl -fsSL -o "$zip" "$FFMPEG_BASE_URL/$url_path/$tool.zip"; then
+        rm -rf "$tmp"
+        echo "ERROR: Download of $tool failed." >&2
+        exit 1
+    fi
+    actual="$(sha256_of "$zip")"
+    if [ "$actual" != "$expected" ]; then
+        rm -rf "$tmp"
+        echo "ERROR: $tool archive checksum mismatch. Expected $expected but got $actual" >&2
+        exit 1
+    fi
+    "$VENV_PY" -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract(sys.argv[2], sys.argv[3])' "$zip" "$tool" "$tmp"
+    mkdir -p "$VENV_DIR/bin"
+    mv -f "$tmp/$tool" "$VENV_DIR/bin/$tool"
+    chmod +x "$VENV_DIR/bin/$tool"
+    if [ "$(uname -s)" = "Darwin" ]; then
+        xattr -d com.apple.quarantine "$VENV_DIR/bin/$tool" 2>/dev/null || true
+    fi
+    rm -rf "$tmp"
+}
+
+FFMPEG_PLATFORM="$(ffmpeg_platform_key)"
+FFMPEG_PIN="$(ffmpeg_pin_for "$FFMPEG_PLATFORM")"
+if [ -z "$FFMPEG_PIN" ]; then
+    echo "ERROR: No pinned FFmpeg $FFMPEG_PIN_VERSION build for $(uname -s) $(uname -m)." >&2
+    echo "Supported: Linux and macOS on x86_64 or arm64." >&2
     exit 1
 fi
-
-if [ -x "$VENV_DIR/bin/ffmpeg" ]; then
-    FFMPEG_DETECTED="$VENV_DIR/bin/ffmpeg"
+read -r FFMPEG_URL_PATH FFMPEG_SHA FFPROBE_SHA <<<"$FFMPEG_PIN"
+if ffmpeg_venv_version_ok "$VENV_DIR/bin/ffmpeg" && ffmpeg_venv_version_ok "$VENV_DIR/bin/ffprobe"; then
+    echo "Pinned FFmpeg $FFMPEG_PIN_VERSION already installed in $VENV_DIR/bin."
 else
-    FFMPEG_DETECTED="$(command -v ffmpeg 2>/dev/null || true)"
+    install_pinned_tool ffmpeg "$FFMPEG_URL_PATH" "$FFMPEG_SHA"
+    install_pinned_tool ffprobe "$FFMPEG_URL_PATH" "$FFPROBE_SHA"
+    echo "FFmpeg $FFMPEG_PIN_VERSION installed to $VENV_DIR/bin."
 fi
-if [ -x "$FFMPEG_DETECTED" ]; then
-    if ! "$FFMPEG_DETECTED" -filters 2>/dev/null | grep -q "arnndn"; then
-        echo "WARNING: Detected FFmpeg does not support the 'arnndn' filter. 'arnndn_speech' mode will be unavailable." >&2
-    fi
+SYSTEM_FFMPEG="$(command -v ffmpeg 2>/dev/null || true)"
+if [ -n "$SYSTEM_FFMPEG" ] && [ "$SYSTEM_FFMPEG" != "$VENV_DIR/bin/ffmpeg" ]; then
+    echo "Note: $SYSTEM_FFMPEG on PATH is ignored; the app uses $VENV_DIR/bin/ffmpeg."
+fi
+
+FFMPEG_DETECTED="$VENV_DIR/bin/ffmpeg"
+FFMPEG_FILTERS="$("$FFMPEG_DETECTED" -hide_banner -filters 2>/dev/null || true)"
+if ! grep -q "arnndn" <<<"$FFMPEG_FILTERS"; then
+    echo "WARNING: Pinned FFmpeg does not support the 'arnndn' filter. 'arnndn_speech' mode will be unavailable." >&2
 fi
 
 # Step 3b: Verify Cathar Audio Restoration Toolkit
@@ -268,6 +339,14 @@ for piper_attempt in 1 2 3; do
     sleep 10
   fi
 done
+
+# Model-switch candidates (docs/configuration.md, "Model Switch Candidates"): checksum-pinned weights, and the
+# historical-music U-Net's isolated TensorFlow venv. Neither touches the main venv's onnxruntime-gpu.
+echo "Provisioning model-switch candidates..."
+"$VENV_PY" "$SCRIPT_DIR/scripts/download_extra_denoisers.py" ||
+  echo "WARNING: model-switch weights could not be fetched; the candidates fall back to the chain's model." >&2
+POETRY_VIRTUALENVS_CREATE=true POETRY_VIRTUALENVS_IN_PROJECT=true   "$VENV_PY" -m poetry --directory "$SCRIPT_DIR/tools/historical-denoise" install   --only main --no-root --no-interaction ||
+  echo "WARNING: historical-music runtime installation failed; that candidate falls back." >&2
 
 if [ ! -f "poetry.lock" ]; then
     echo "Generating poetry.lock..."

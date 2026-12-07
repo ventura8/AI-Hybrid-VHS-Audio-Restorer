@@ -72,7 +72,9 @@ Ear v4's hiss tie bands (`--transforms hiss`, `HISS_TRANSFORMS`; `scripts/same_p
 samples), `resample_soxr` (a soxr round trip; `resample_roundtrip` stays out of the set: its
 images at -50..-60 dB land in the noise cells of a deep residual), `requantise_16` and
 `fresh_floor_a` / `_b` / `_c` (fresh realisations of the output's stationary floor, seeds
-SEED + 1..3). The hiss readings take their tie bands from this output-point report, never from
+SEED + 1..3). `fresh_floor_tone_a` / `_b` / `_c` (opt-in, not in the set) redraw the floor
+tone-safe (`same_percept.tone_cells`: a mains line the 5 x 5 envelope smears is kept, not
+turned to noise). The hiss readings take their tie bands from this output-point report, never from
 `--benign-pair`: Session 0's pairs differed grossly, and `reward.tie_floors` refuses a
 benign-pair report for a grid with a hiss family. Each grid `tie` is the report's `tie_floor`
 for that flat key rounded up to 0.05; the DSP family's repeat jitter must read exactly 0.
@@ -200,9 +202,9 @@ def resample_soxr(audio, rate, _rng):
     return _per_channel(audio, lambda mono: same_percept.soxr_round_trip(mono, rate, round_trip_rate(rate)))
 
 
-def fresh_floor(audio, rate, offset):
+def fresh_floor(audio, rate, offset, tone_safe=False):
     """A fresh realisation of the output's stationary floor (`same_percept.fresh_floor`, seed SEED + `offset`)."""
-    return _per_channel(audio, lambda mono: same_percept.fresh_floor(mono, rate, SEED + offset))
+    return _per_channel(audio, lambda mono: same_percept.fresh_floor(mono, rate, SEED + offset, tone_safe))
 
 
 def fresh_floor_a(audio, rate, _rng):
@@ -220,6 +222,21 @@ def fresh_floor_c(audio, rate, _rng):
     return fresh_floor(audio, rate, 3)
 
 
+def fresh_floor_tone_a(audio, rate, _rng):
+    """`fresh_floor` with seed SEED + 1, tone-safe (`same_percept.tone_cells` kept; opt-in, not in `HISS_TRANSFORMS`)."""
+    return fresh_floor(audio, rate, 1, tone_safe=True)
+
+
+def fresh_floor_tone_b(audio, rate, _rng):
+    """`fresh_floor_tone_a` with seed SEED + 2."""
+    return fresh_floor(audio, rate, 2, tone_safe=True)
+
+
+def fresh_floor_tone_c(audio, rate, _rng):
+    """`fresh_floor_tone_a` with seed SEED + 3."""
+    return fresh_floor(audio, rate, 3, tone_safe=True)
+
+
 TRANSFORMS = {
     "shift_1": shift_one_sample,
     "requantise_16": requantise_16,
@@ -231,6 +248,9 @@ TRANSFORMS = {
     "fresh_floor_a": fresh_floor_a,
     "fresh_floor_b": fresh_floor_b,
     "fresh_floor_c": fresh_floor_c,
+    "fresh_floor_tone_a": fresh_floor_tone_a,
+    "fresh_floor_tone_b": fresh_floor_tone_b,
+    "fresh_floor_tone_c": fresh_floor_tone_c,
 }
 DEFAULT_TRANSFORMS = ("shift_1", "requantise_16")
 # Ear v4: the same-percept transforms the hiss readings' tie bands come from (`--transforms hiss`).

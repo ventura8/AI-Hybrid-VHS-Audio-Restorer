@@ -12,7 +12,6 @@ longer exists the child stops its own subprocesses (ffmpeg, cathar) and exits wi
 import os
 import sys
 import threading
-from contextlib import suppress
 from pathlib import Path
 
 PARENT_ENV = "AI_RESTORE_BATCH_PARENT"
@@ -62,18 +61,6 @@ def alive(parent):
         return True
 
 
-def _stop():
-    """Refuses new subprocesses, stops the running ones and exits; neither the log nor the cleanup can keep it alive."""
-    from . import utils
-
-    with suppress(Exception):
-        utils.log_msg("[System] The batch that started this file has stopped; stopping too.", is_error=True)
-    with suppress(Exception):
-        utils.refuse_new_processes()
-        utils.cleanup_subprocesses()
-    os._exit(EXIT_PARENT_GONE)
-
-
 def _watch(parent, stop, event, interval):
     while not event.wait(interval):
         if not alive(parent):
@@ -81,11 +68,12 @@ def _watch(parent, stop, event, interval):
             return
 
 
-def start_watchdog(env=None, stop=None, interval=POLL_SECONDS):
-    """Watches the parent `env[PARENT_ENV]` names; returns the thread's stop event, or None outside a batch."""
+def start_watchdog(stop, env=None, interval=POLL_SECONDS):
+    """Watches the parent `env[PARENT_ENV]` names and calls `stop` once it is gone (`utils.stop_for_lost_parent`,
+    injected so this module imports nothing of `modules`); returns the thread's stop event, or None outside a batch."""
     parent = (os.environ if env is None else env).get(PARENT_ENV, "").strip()
     if not parent:
         return None
     event = threading.Event()
-    threading.Thread(target=_watch, args=(parent, stop or _stop, event, interval), name="batch-parent-watchdog", daemon=True).start()
+    threading.Thread(target=_watch, args=(parent, stop, event, interval), name="batch-parent-watchdog", daemon=True).start()
     return event

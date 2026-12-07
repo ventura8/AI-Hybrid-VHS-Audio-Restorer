@@ -10,7 +10,7 @@ and robust process execution for VHS native DSP restoration and pre-conditioning
 - Stage 4: Analog Preamp De-Clipping (peak clipping threshold reconstruction via adeclip).
 - Stage 5: Impulsive Pop/Click Suppression (adeclick) and Motor Rumble Highpass (45-75 Hz).
 - Stage 6: Fundamental & Harmonic Mains Buzz Rejection (50/60/100/120 Hz notch filters;
-  scanner_mains_vote keeps the head's vote or confirms it on the whole analysed signal).
+  scanner_mains_vote keeps the head's vote, confirms it or takes its family from the whole analysed signal).
 - Stage 7: CRT Horizontal Flyback Line Whine Notch (15.625 kHz PAL / 15.734 kHz NTSC; crt_detect_mode
   finds the line in the first 0.74 s or in the whole file's averaged spectrum).
 - Stage 8: Camcorder Plastic Enclosure Acoustic Resonance Notching (1.5 kHz - 3.5 kHz).
@@ -33,6 +33,7 @@ try:
 except ImportError:
     sf = None
 
+from . import mains_centre
 from .config import (
     AFFTDN_NF,
     AFFTDN_NR,
@@ -58,10 +59,12 @@ from .config import (
     NOTCH_FREQ,
     SCANNER_MAINS_VOTE,
 )
+from .enclosure_resonance import _detect_enclosure_resonance_notch
 from .hardware import CPU_THREADS
 from .stage_names import stage_output
 from .utils import (
     FFMPEG_BIN,
+    FFPROBE_BIN,
     MODELS_DIR,
     attempt_cpu_run_with_retry,
     ffmpeg_has_filter,
@@ -69,6 +72,7 @@ from .utils import (
     log_msg,
 )
 from .version import __version__
+from .wav_rf64 import ffmpeg_rf64_args
 
 __all__ = [
     "build_post_denoise_cleanup_filter",
@@ -99,7 +103,9 @@ ARNNDN_MODEL_SHA256 = {
 # Mains hum is often dominated by its second harmonic, so the detector can pick
 # 100/120 Hz. Notching only that leaves the fundamental untouched, so map back.
 MAINS_FUNDAMENTAL_BY_HARMONIC = {100.0: 50.0, 120.0: 60.0}
-MAINS_FUNDAMENTALS = (50.0, 59.94, 60.0)
+# A fundamental the second harmonic is notched with: the nominal 50 / 59.94 / 60 and the speed-shifted
+# fundamental `scanner_mains_vote: series` places with its speed gate (tape hum moves with playback speed).
+MAINS_SPEED_RANGE_HZ = (45.0, 66.0)
 AZIMUTH_SAMPLE_RATE = 44100
 
 
@@ -115,7 +121,7 @@ def _append_mains_notches(filters, notch_freq):
 
     fundamental = MAINS_FUNDAMENTAL_BY_HARMONIC.get(notch_freq, notch_freq)
     filters.append(f"bandreject=f={fundamental}:width_type=q:w=15")
-    if fundamental in MAINS_FUNDAMENTALS:
+    if MAINS_SPEED_RANGE_HZ[0] <= fundamental <= MAINS_SPEED_RANGE_HZ[1]:
         harmonic = round(fundamental * 2.0, 2)
         filters.append(f"bandreject=f={harmonic}:width_type=q:w=15")
 
@@ -242,6 +248,7 @@ def _build_vhs_native_filter_string(
     balance_db=0.0,
     crt_notch=0.0,
     resonance_freq=0.0,
+    extra_notch_freq=0.0,
 ):
     """Builds composite FFmpeg audio filter string for VHS DSP restoration.
 
@@ -258,6 +265,7 @@ def _build_vhs_native_filter_string(
         balance_db (float): Left vs Right channel balance adjustment.
         crt_notch (float): CRT line whistle frequency in Hz.
         resonance_freq (float): Enclosure acoustic resonance in Hz.
+        extra_notch_freq (float): A second mains pair (the nominal family beside a measured centre), 0 for none.
 
     Returns:
         str: Comma-separated FFmpeg filter graph chain.
@@ -272,6 +280,7 @@ def _build_vhs_native_filter_string(
         balance_db,
         crt_notch,
         resonance_freq,
+        extra_notch_freq=extra_notch_freq,
     )
     afftdn_filter = f"afftdn=nr={nr}:nf={nf}:tn={1 if tn else 0}"
     return f"{pre},{afftdn_filter}" if pre != "anull" else afftdn_filter
@@ -288,6 +297,7 @@ def _build_precondition_filter_string(
     crt_notch=0.0,
     resonance_freq=0.0,
     crt_notch_q=None,
+    extra_notch_freq=0.0,
 ):
     """Builds non-destructive pre-conditioning filter string.
 
@@ -302,6 +312,7 @@ def _build_precondition_filter_string(
         crt_notch (float): CRT line whistle frequency in Hz.
         resonance_freq (float): Enclosure resonance frequency in Hz.
         crt_notch_q (float, optional): Q of the CRT notch (`crt_notch_q` in the config when None).
+        extra_notch_freq (float): A second mains pair (the nominal family beside a measured centre), 0 for none.
 
     Returns:
         str: Formatted FFmpeg filter string or 'anull'.
@@ -314,6 +325,7 @@ def _build_precondition_filter_string(
     if enable_adeclick:
         filters.append("adeclick")
     _append_notch_filters(filters, notch_freq, crt_notch, resonance_freq, crt_notch_q)
+    _append_mains_notches(filters, extra_notch_freq)
     return ",".join(filters) if filters else "anull"
 
 
@@ -494,8 +506,10 @@ def _build_arnndn_filter_string(
     return ",".join(filters)
 
 
-def _build_filter_audio_cmd(input_wav, output_tmp_wav, filter_str, threads):
-    """Generates FFmpeg command array to apply audio filter graph to 32-bit PCM."""
+def _build_filter_audio_cmd(input_wav, output_tmp_wav, filter_str, threads, rf64_args=None):
+    """Generates FFmpeg command array to apply audio filter graph to 32-bit PCM; `rf64_args` probed when omitted."""
+    if rf64_args is None:
+        rf64_args = ffmpeg_rf64_args(input_wav, 44100, FFPROBE_BIN)
     return [
         FFMPEG_BIN,
         "-stats",
@@ -508,6 +522,7 @@ def _build_filter_audio_cmd(input_wav, output_tmp_wav, filter_str, threads):
         filter_str,
         "-acodec",
         "pcm_f32le",
+        *rf64_args,
         "-ar",
         "44100",
         "-y",
@@ -519,9 +534,11 @@ def _run_ffmpeg_filter_step(original_wav, output_wav, filter_str, step_label, ta
     """Executes FFmpeg filter chain with retry and atomic output promotion."""
     log_msg(f"  [Step 2/4] Applying {step_label}...")
     tmp_wav = output_wav.with_suffix(".tmp.wav")
+    # Probed once: build_cmd is rebuilt on every retry.
+    rf64_args = ffmpeg_rf64_args(original_wav, 44100, FFPROBE_BIN)
 
     def build_cmd(threads):
-        return _build_filter_audio_cmd(original_wav, tmp_wav, filter_str, threads)
+        return _build_filter_audio_cmd(original_wav, tmp_wav, filter_str, threads, rf64_args)
 
     attempt_cpu_run_with_retry(build_cmd, CPU_THREADS, description=task_desc, total_duration=total_duration)
 
@@ -648,8 +665,12 @@ MAINS_CANDIDATES_DEFAULT = (50.0, 60.0, 100.0, 120.0)
 def _detect_mains_buzz_notch(signal_data, sr, line_rate_hz=0.0):
     """Detects 50Hz (PAL), 59.94/60Hz (NTSC), or harmonic buzz peaks.
 
-    `scanner_mains_vote` picks the vote: 'head' (`_head_mains_vote`, every release's) or
-    'confirmed' (`modules/mains_vote.py`: that vote, kept where the whole signal carries hum).
+    `scanner_mains_vote` picks the vote: 'head' (`_head_mains_vote`, every release's),
+    'confirmed' (`modules/mains_vote.py`: that vote, kept where the whole signal carries hum) or
+    'family' (the head's vote only as the trigger; the family and its fundamental from the whole
+    signal's harmonics, the line rate breaking an exact tie) or 'series' (may add the notch the
+    head missed where the family's harmonics carry hum in the whole signal and its quiet frames) or
+    'audible' (`modules/mains_audible.py`: only a line the listener hears in the quiet stretches).
 
     Args:
         signal_data (numpy.ndarray): Mono audio waveform samples.
@@ -661,10 +682,18 @@ def _detect_mains_buzz_notch(signal_data, sr, line_rate_hz=0.0):
         float: Detected notch frequency in Hz (0.0 if no buzz detected).
     """
     notch = _head_mains_vote(signal_data, sr, line_rate_hz)
-    if SCANNER_MAINS_VOTE != "confirmed":
+    if SCANNER_MAINS_VOTE == "head":
         return notch
     from . import mains_vote
 
+    if SCANNER_MAINS_VOTE == "family":
+        return mains_vote.family_notch(signal_data, sr, notch, line_rate_hz)
+    if SCANNER_MAINS_VOTE == "series":
+        return mains_vote.series_notch(signal_data, sr, notch, line_rate_hz)
+    if SCANNER_MAINS_VOTE == "audible":
+        from . import mains_audible
+
+        return mains_audible.audible_notch(signal_data, sr, notch, line_rate_hz)
     return mains_vote.confirmed_notch(signal_data, sr, notch)
 
 
@@ -981,19 +1010,20 @@ def _analyze_vhs_audio_profile(wav_path):
     mono_signal = np.mean(stereo_data, axis=1) if stereo_data.ndim > 1 else stereo_data
     nf_db, nr_db = _estimate_noise_floor_and_reduction(mono_signal)
     crt = _detect_crt_flyback_notch(mono_signal, sr)
+    notch = _detect_mains_buzz_notch(mono_signal, sr, crt)
     return {
         "nr": nr_db,
         "nf": nf_db,
         "tn": True,
         "highpass": _detect_low_frequency_rumble(mono_signal, sr),
         "adeclick": _detect_click_density(mono_signal),
-        "notch": _detect_mains_buzz_notch(mono_signal, sr, crt),
         "clipping": _detect_analog_clipping(stereo_data),
         "azimuth": _detect_stereo_azimuth_skew(stereo_data, sr),
         "dc_block": _detect_dc_offset_bias(mono_signal),
         "balance": _detect_stereo_balance_imbalance(stereo_data),
         "crt_notch": crt,
         "resonance": _detect_enclosure_resonance_notch(mono_signal, sr),
+        **mains_centre.profile_notches(mono_signal, sr, notch),
     }
 
 
@@ -1025,6 +1055,7 @@ def _build_auto_vhs_native_filter_string(wav_path):
         balance_db=profile.get("balance", 0.0),
         crt_notch=profile.get("crt_notch", 0.0),
         resonance_freq=profile.get("resonance", 0.0),
+        extra_notch_freq=profile.get("notch_extra", 0.0),
     )
 
 
@@ -1162,87 +1193,6 @@ def _detect_stereo_balance_imbalance(stereo_audio):
     return round(float(diff_db), 2) if abs(diff_db) >= 1.0 else 0.0
 
 
-# A resonance is a high-contrast bump of moderate width in the smoothed spectral
-# envelope. Measured references: a Q=10..50 resonator reads contrast 26-529 at
-# 65-215 Hz wide, a pure tone 23000 at 22 Hz, a voice harmonic 192 at 32 Hz, and
-# real speech formants 2.4-16 at 22-580 Hz. Gating on contrast alone would notch
-# voice; gating on width alone would notch formants.
-RESONANCE_SEGMENT = 4096
-RESONANCE_MAX_SEGMENTS = 120
-RESONANCE_MIN_WIDTH_HZ = 50.0
-RESONANCE_MAX_WIDTH_HZ = 400.0
-RESONANCE_MIN_CONTRAST = 20.0
-
-
-def _averaged_power_spectrum(signal_data, sr):
-    """Averages overlapping windowed periodograms into a smooth spectral envelope.
-
-    A single FFT of noise-excited audio fluctuates bin to bin, which hides the
-    envelope shape entirely; averaging exposes it.
-    """
-    seg = RESONANCE_SEGMENT
-    if len(signal_data) < seg * 2 or np is None:
-        return None, None
-
-    count = min((len(signal_data) - seg) // (seg // 2), RESONANCE_MAX_SEGMENTS)
-    starts = np.linspace(0, len(signal_data) - seg, max(count, 1)).astype(int)
-    window = np.hanning(seg)
-    total = np.zeros(seg // 2 + 1)
-    for start in starts:
-        end = start + seg
-        total += np.abs(np.fft.rfft(signal_data[start:end] * window)) ** 2
-    return total / len(starts), np.fft.rfftfreq(seg, 1.0 / sr)
-
-
-def _envelope_peak_width_hz(band_power, band_freqs, peak_idx):
-    """Width in Hz over which the envelope stays above half the peak power."""
-    half = float(band_power[peak_idx]) / 2.0
-    low = peak_idx
-    while low > 0 and band_power[low] > half:
-        low -= 1
-    high = peak_idx
-    while high < len(band_power) - 1 and band_power[high] > half:
-        high += 1
-    return float(band_freqs[high] - band_freqs[low])
-
-
-def _is_resonance_shaped(contrast, width_hz):
-    """Separates a housing resonance from a formant hump or a harmonic spike."""
-    if contrast < RESONANCE_MIN_CONTRAST:
-        return False
-    return RESONANCE_MIN_WIDTH_HZ <= width_hz <= RESONANCE_MAX_WIDTH_HZ
-
-
-def _detect_enclosure_resonance_notch(signal_data, sr):
-    """Detects a sharp acoustic housing resonance between 1.5 kHz and 3.5 kHz.
-
-    Speech formants peak in this same band, so the loudest bin is not evidence of
-    a resonance: across a real 21-tape library every single tape produced one, and
-    notching it carves ~167 Hz out of the intelligibility region.
-
-    Args:
-        signal_data (numpy.ndarray): Mono audio waveform samples.
-        sr (int): Sampling rate in Hz.
-
-    Returns:
-        float: Resonance center frequency in Hz (0.0 if not detected).
-    """
-    power, freqs = _averaged_power_spectrum(signal_data, sr)
-    if power is None:
-        return 0.0
-
-    mask = (freqs >= 1500.0) & (freqs <= 3500.0)
-    band, band_freqs = power[mask], freqs[mask]
-    if len(band) == 0:
-        return 0.0
-
-    peak_idx = int(np.argmax(band))
-    contrast = float(band[peak_idx]) / (float(np.median(band)) + 1e-12)
-    if not _is_resonance_shaped(contrast, _envelope_peak_width_hz(band, band_freqs, peak_idx)):
-        return 0.0
-    return round(float(band_freqs[peak_idx]), 1)
-
-
 def _precondition_filter_from_config(precond_config):
     """Maps a scanned precondition config onto its pre-conditioning filter graph.
 
@@ -1253,7 +1203,7 @@ def _precondition_filter_from_config(precond_config):
     return _build_precondition_filter_string(
         highpass_freq=int(precond_config.get("highpass_hz", 80)),
         enable_adeclick=bool(precond_config.get("enable_adeclick", True)),
-        notch_freq=float(precond_config.get("notch_hz", 0.0)),
+        notch_freq=mains_centre.strategy_notches({"precondition_filters": precond_config})[0],
         enable_adeclip=bool(precond_config.get("enable_adeclip", False)),
         azimuth_delay_ms=float(precond_config.get("azimuth_delay_ms", 0.0)),
         enable_dc_block=bool(precond_config.get("enable_dc_block", False)),
@@ -1261,6 +1211,7 @@ def _precondition_filter_from_config(precond_config):
         crt_notch=float(precond_config.get("crt_notch_hz", 0.0)),
         resonance_freq=float(precond_config.get("resonance_hz", 0.0)),
         crt_notch_q=precond_config.get("crt_notch_q"),
+        extra_notch_freq=mains_centre.strategy_notches({"precondition_filters": precond_config})[1],
     )
 
 
@@ -1374,7 +1325,7 @@ def _get_strategy_freq(strategy, key):
 
 def _extract_notch_and_crt(strategy):
     """Extracts detected mains notch and CRT line whistle frequencies from strategy."""
-    notch_hz = _get_strategy_freq(strategy, "notch_hz")
+    notch_hz = mains_centre.strategy_notches(strategy)[0]
     crt_hz = _get_strategy_freq(strategy, "crt_notch_hz")
     return notch_hz, crt_hz
 
@@ -1391,6 +1342,7 @@ def build_pre_denoise_surgical_filter(strategy=None, hum_cancel=False):
     notch_hz, _ = _extract_notch_and_crt(strategy)
     if APL_SURGICAL_MAINS_NOTCH or not hum_cancel:
         _append_pre_denoise_harmonics(stages, notch_hz)
+        _append_pre_denoise_harmonics(stages, mains_centre.strategy_notches(strategy)[1])
     return ",".join(stages) if stages else None
 
 
@@ -1415,5 +1367,6 @@ def build_post_denoise_cleanup_filter(strategy=None):
     stages = []
     notch_hz, crt_hz = _extract_notch_and_crt(strategy)
     _append_post_denoise_mains(stages, notch_hz)
+    _append_post_denoise_mains(stages, mains_centre.strategy_notches(strategy)[1])
     _append_post_denoise_crt(stages, crt_hz)
     return ",".join(stages) if stages else None

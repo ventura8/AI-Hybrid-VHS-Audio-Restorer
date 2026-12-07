@@ -40,6 +40,7 @@ except ImportError:
 from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
 from .utils import log_msg
+from .wav_rf64 import sf_format
 
 CHUNK_SECONDS = 60.0
 OVERLAP_SECONDS = 0.5
@@ -188,7 +189,7 @@ def denoise(input_wav, output_dir):
     target = target_path(input_wav, output_dir)
     with atomic_target(target) as partial, sf.SoundFile(str(input_wav)) as source:
         rate = source.samplerate
-        with sf.SoundFile(str(partial), "w", samplerate=rate, channels=source.channels, subtype="FLOAT") as out:
+        with sf.SoundFile(str(partial), "w", rate, source.channels, "FLOAT", format=sf_format(source.frames, source.channels)) as out:
             _stream_denoise(source, out, loaded, int(CHUNK_SECONDS * rate), int(OVERLAP_SECONDS * rate))
     log_msg("    [DeepFilterNet] Denoised the full mix.")
     return target
