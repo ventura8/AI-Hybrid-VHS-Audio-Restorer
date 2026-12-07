@@ -746,9 +746,13 @@ whine the deck recorded onto the tape, before any scan or render reads it:
   15734.26 Hz, at least 12 dB over its band's median. A whine is used only when
   the programme's held partials (the dominant partial of 0.17 s frames, held
   for 6 frames and 3 s in all) drift with it: Pearson r at least 0.5 and a
-  slope of 0.5-2. A whine steadier than 0.02 % RMS is the capture chain's and
-  is refused, like one the programme does not follow, with an INFO line; the
-  scene is then copied as it is. The rule is this project's inference, not
+  slope of 0.5-2. Each held note is its own run, its mean removed on its own.
+  The whine is read through the power of the pitch frame's own Hann window, so
+  both reads see wow through the same response. A whine steadier than 0.02 %
+  RMS, or than 3 times the wow the tracker's own noise reads
+  (`STEADY_MARGIN`, `tracker_noise`), is the capture chain's and is refused,
+  like one the programme does not follow, with an INFO line; the scene is then
+  copied as it is. The rule is this project's inference, not
   a published one: Pastuszak 2008 tracked the NTSC MTS stereo pilot, not line
   whine, and states no such rule, and where a line whine comes from (a CRT in
   the room, leaking sync) is UNVERIFIABLE (`VERIFIED.md`, the 04 rows). The
@@ -760,7 +764,8 @@ whine the deck recorded onto the tape, before any scan or render reads it:
   the NCO's phase plus the discriminator's error, so the flutter the loop lags
   behind is kept. Lock is lost where the tone stands under 6 dB over the
   band's noise in 50 ms blocks.
-- **Warp.** Where lock is lost the speed ramps to the local 1 s median; the
+- **Warp.** Where lock is lost the speed ramps over 1 s each side
+  (`HOLD_RAMP_S`) to the local 1 s median; the
   speed is smoothed at 40 Hz, normalised to the scene's mean and integrated
   into a time map, applied with a 64-tap Kaiser-windowed sinc (512 phases,
   coefficients interpolated). Each scene keeps its sample count, so the A/V
@@ -810,6 +815,17 @@ output is the same sample for sample. The PLL is recursive and non-linear, so
 it cannot be vectorised exactly; it runs as one inlined scalar loop, bit for
 bit the same. Off keeps every
 output's bytes until the AI ear confirms it.
+
+Review fixes (2026-12-07; the key stays off). Adjacent held notes were
+joined into one run, so the mean was removed across notes and every synthetic
+music scene was refused: 48 of 48, r -0.03 to 0.02; 0.3 % wow at 2 Hz now
+falls from 0.212 % to 0.009 % RMS. The whine's rectangular frame mean against
+the Hann-framed pitch read the slope 2.05 at 4 Hz (refused); the Hann-power
+weight reads 0.99-1.05 across 0.5-4 Hz and 0.1-0.5 %, r 0.91-1.00, at 44.1
+and 48 kHz and both line rates. A steady whine at 10 dB read 2.06e-4 against
+the 2e-4 floor; it reads 1.15-1.6 times the tracker noise at 6-20 dB, and
+0.1 % of wow at 10 dB 4.4 times, so the 3x margin parts them. The ramp was
+0.5 s each side, not 1 s (`tests/unit/test_wow_review_round2.py`).
 
 It never fires on real tape (2026-12-03): its own gates refuse every scene
 of the four Tata tapes and of the IA clips. A whine must stand 16x over its

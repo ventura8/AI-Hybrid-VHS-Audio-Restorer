@@ -160,9 +160,9 @@ def test_a_mostly_unlocked_track_is_refused():
 
 
 def test_held_runs_need_enough_frames():
-    assert wow_correct.held_runs(np.array([100.0])).size == 0
-    assert wow_correct.held_runs(np.array([100.0, 150.0, 100.0, 150.0])).size == 0
-    assert wow_correct.held_runs(np.full(8, 200.0)).tolist() == list(range(8))
+    assert not wow_correct.held_runs(np.array([100.0]))
+    assert not wow_correct.held_runs(np.array([100.0, 150.0, 100.0, 150.0]))
+    assert [run.tolist() for run in wow_correct.held_runs(np.full(8, 200.0))] == [list(range(8))]
 
 
 def test_agreement_without_reference_motion_refuses():
