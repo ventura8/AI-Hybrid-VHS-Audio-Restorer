@@ -45,9 +45,20 @@ import scipy.signal
 import soundfile as sf
 
 from . import config as cfg
-from . import defect_impulses, defect_levels, event_plan, gap_similarity, gap_solve, impulse_repair, split_reach, track_flip, wav_blocks
+from . import (
+    defect_impulses,
+    defect_levels,
+    event_plan,
+    event_repair_lsar,
+    gap_similarity,
+    gap_solve,
+    impulse_repair,
+    split_reach,
+    track_flip,
+    wav_blocks,
+)
 from .azimuth_shift import shift_map
-from .event_repair_lsar import JANSSEN_ITERATIONS, _coefficients, interpolate, interpolate_runs, lsar
+from .event_repair_lsar import _coefficients, interpolate, interpolate_runs, lsar
 from .hygiene import atomic_target
 from .utils import log_msg
 
@@ -326,7 +337,7 @@ def _janssen_passes(segment, span, first, damaged):
     try:
         if not gap_solve.solve(segment, span, first, damaged, gap_solve.toeplitz):
             return False
-        for _ in range(JANSSEN_ITERATIONS - 1):
+        for _ in range(event_repair_lsar.JANSSEN_ITERATIONS - 1):
             gap_solve.solve(segment, span, gap_solve.refit(segment, order, damaged), damaged, gap_solve.toeplitz)
     except (np.linalg.LinAlgError, ValueError):
         return False

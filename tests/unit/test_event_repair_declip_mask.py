@@ -41,7 +41,7 @@ def test_interpolate_without_an_exclusion_keeps_the_gap_only_fit():
     reference = window.copy()
     coefficients = event_repair._coefficients(np.concatenate([reference[:4000], reference[4010:]]), 48)
     assert event_repair.lsar(reference, 4000, 4010, coefficients)
-    for _ in range(event_repair.JANSSEN_ITERATIONS - 1):
+    for _ in range(event_repair_lsar.JANSSEN_ITERATIONS - 1):
         event_repair.lsar(reference, 4000, 4010, impulse_repair._ar_coefficients(reference, 48))
     assert event_repair.interpolate(window, 4000, 4010, 48)
     assert np.array_equal(window, reference)
