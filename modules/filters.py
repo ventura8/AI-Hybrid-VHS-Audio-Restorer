@@ -531,12 +531,19 @@ def _build_arnndn_filter_string(
 
 
 def _arnndn_out_samples(input_wav):
-    """The input's length in 44.1 kHz output frames, or None when it cannot be read."""
-    if sf is None:
-        return None
-    try:
-        info = sf.info(str(input_wav))
-    except (RuntimeError, OSError, ValueError):
+    """The input's length in 44.1 kHz output frames, or None (with a WARNING) when it cannot be read."""
+    info = None
+    if sf is not None:
+        try:
+            info = sf.info(str(input_wav))
+        except (RuntimeError, OSError, ValueError):
+            info = None
+    if info is None:
+        log_msg(
+            f"    [ARNNDN] WARNING: the length of {Path(input_wav).name} could not be read; arnndn runs unpadded and "
+            "the last ~10 ms may hold non-finite samples.",
+            level="WARNING",
+        )
         return None
     return int(round(info.frames * 44100 / info.samplerate))
 

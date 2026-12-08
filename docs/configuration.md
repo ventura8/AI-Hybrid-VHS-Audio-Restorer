@@ -396,8 +396,10 @@
     (`aresample`, `atrim`), so every sample is finite and repeatable; the
     output is no longer 177 frames longer than its input (arnndn's last
     partial 10 ms frame). On the 18 s identity clip the denoised stage is
-    bit-identical up to the old non-finite tail. No other mode's FFmpeg
-    stages wrote a non-finite sample.
+    bit-identical up to the old non-finite tail. When the input's length
+    cannot be read, the old unpadded graph runs with a WARNING that its last
+    ~10 ms may hold non-finite samples. No other mode's FFmpeg stages wrote a
+    non-finite sample.
 
 ## Two-Pass Restoration
 

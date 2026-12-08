@@ -326,6 +326,19 @@ def test_arnndn_out_samples_reads_length_and_rate(tmp_path):
         assert modules.filters._arnndn_out_samples(wav) is None
 
 
+def test_arnndn_out_samples_warns_on_unpadded_fallback(tmp_path):
+    """When the length cannot be read the old chain runs, and a WARNING names the possible non-finite tail."""
+    bad = tmp_path / "bad.wav"
+    bad.write_bytes(b"not audio")
+    with patch("modules.filters.log_msg") as mock_log:
+        assert modules.filters._arnndn_out_samples(bad) is None
+    message = mock_log.call_args.args[0]
+    assert "last ~10 ms may hold non-finite samples" in message
+    assert mock_log.call_args.kwargs["level"] == "WARNING"
+    graph = modules.filters._build_arnndn_filter_string("model.rnnn", highpass_freq=0, enable_adeclick=False, out_samples=None)
+    assert "apad" not in graph and "atrim" not in graph
+
+
 def _real_cb_model():
     """The shipped cb.rnnn in the model store, or None."""
     model = Path(modules.filters.MODELS_DIR) / "arnndn" / "cb.rnnn"
