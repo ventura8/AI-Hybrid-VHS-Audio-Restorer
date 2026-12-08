@@ -12,6 +12,7 @@ restores it alone. The bytes on disk and the render are unchanged.
 
 import hashlib
 import json
+import logging
 import time
 from contextlib import contextmanager
 from functools import lru_cache
@@ -22,6 +23,8 @@ from filelock import FileLock, Timeout
 
 from . import oom_report
 from .memory_guard import reraise_unrecoverable
+
+logger = logging.getLogger(__name__)
 
 CHUNK = 1 << 20
 # How long a child waits for another child's verify, download and load of the same model before failing its file.
@@ -109,7 +112,8 @@ def purge_if_corrupt(models_dir, name, log):
     log(f"    [Warning] Model '{name}' fails its published checksum. Deleting to re-download...", is_error=True)
     try:
         candidate.unlink()
-    except OSError:
+    except OSError as exc:
+        logger.warning("Could not delete corrupt model file %s: %s", candidate, exc)
         return False
     return True
 

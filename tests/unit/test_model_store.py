@@ -1,6 +1,7 @@
 """The model store deletes only a file that fails its checksum, and one locker at a time downloads."""
 
 import hashlib
+import logging
 import threading
 import time
 from unittest.mock import MagicMock
@@ -128,6 +129,23 @@ def test_purge_unlink_failure_returns_false(tmp_path, checksums, monkeypatch):
     assert checksums
 
 
+@pytest.mark.usefixtures("checksums")
+def test_purge_unlink_failure_logs_a_warning(tmp_path, monkeypatch, caplog):
+    """A failed delete names the file and the reason at WARNING."""
+    path = tmp_path / NAME
+    path.write_bytes(b"bad")
+
+    def _denied(_self):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(model_store.Path, "unlink", _denied)
+    with caplog.at_level(logging.WARNING, logger=model_store.__name__):
+        kept = model_store.purge_if_corrupt(tmp_path, NAME, MagicMock())
+    [record] = caplog.records
+    assert (kept, record.name, record.levelno) == (False, model_store.__name__, logging.WARNING)
+    assert record.getMessage() == f"Could not delete corrupt model file {path}: in use"
+
+
 def test_two_concurrent_lockers_download_once(tmp_path, checksums):
     """Two lockers at once: the second waits and finds the first one's download."""
     path = tmp_path / NAME
@@ -159,7 +177,8 @@ def test_unlisted_file_is_kept_and_loaded_once_more(tmp_path, checksums):
     assert checksums
 
 
-def test_network_failure_on_a_good_file_retries_without_deleting(tmp_path, checksums):
+@pytest.mark.usefixtures("checksums")
+def test_network_failure_on_a_good_file_retries_without_deleting(tmp_path):
     """A download or network error loads once more and keeps the verified file."""
     path = tmp_path / NAME
     path.write_bytes(GOOD)
