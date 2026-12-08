@@ -342,18 +342,35 @@ def _leaves_on_slope(values, lo, hi, level):
     may jump rail to rail in one sample too (9 kHz overdriven 4x at 48 kHz holds runs of 2-3 samples), but its runs
     on one rail or the other meet a sample between the rails."""
     outside = _outside(values, lo, hi)
-    return not outside or any(_sloped(values, index, further, level) for index, further in outside)
+    span = hi - lo
+    return not outside or any(_sloped(values, index, further, level, span) for index, further in outside)
 
 
 # How far a rail jump is followed across the other rail's run before it is read as a square wave's.
 JUMP_SPAN = 64
 
 
-def _sloped(values, index, further, level):
-    """True when the neighbour at `index` is on the slope, or is the other rail's run left on a slope beyond it."""
-    if not _held(values, index, further, level):
+def _sloped(values, index, further, level, span=0):
+    """True when the neighbour at `index` is on the slope (a held step shorter than `STEP_SHARE` of the run's `span`
+    is a coarse quantiser's step on the slope), or is the other rail's run left on a slope beyond it."""
+    if not _held(values, index, further, level) or _short_step(values, index, further - index, level, span):
         return True
     return values[index] <= 0.0 and _jump_sloped(values, index, further - index, level)
+
+
+# Review fix 7: an 8- or 12-bit clip leaves its rail down a staircase whose steps last the quantiser's step over the
+# slope (8 bits, 5 Hz at 44.1 kHz: about 32 samples beside a 1,600-sample rail), while a quantised crest's next level
+# is held 0.21 to 1.2 of its top run on each side (a parabola's levels widen as the square root of their depth).
+STEP_SHARE = 0.1
+
+
+def _short_step(values, index, step, level, span):
+    """True when the held level at `index` (direction `step`) ends within `STEP_SHARE` of `span` samples."""
+    limit = int(STEP_SHARE * span)
+    indices = index + step * np.arange(limit + 1)
+    window = values[indices[(indices >= 0) & (indices < len(values))]]
+    ends = np.flatnonzero(np.abs(window - values[index]) > FLAT_TOL * level)
+    return len(window) > limit and len(ends) > 0
 
 
 def _jump_sloped(values, index, step, level):
@@ -398,52 +415,95 @@ def _no_overshoot(values, lo, hi, level):
 
 
 # Review fix 5: a held DC level (a fade held at one level, a mute pedestal) is entered and left by a ramp or a step
-# that never turns back up before it settles on another held level (folded over `-PEAK_SHARE` of the run's level, so
-# not the other rail): five holds at +0.5 with 100-sample ramps from and to 0 read as a clip. A clipped waveform runs
-# on past its crossing to the other polarity's crest, which no rail holds near 0.
-def _settles(values, index, step, level):
+# that never turns back up before it settles on another held level. A clipped waveform runs on past its crossing to
+# the other polarity (review fix 7: the settled level must not reach under zero by more than the hold's tolerance; a
+# DC-offset clip whose trough repeats for thousands of samples at 8 or 12 bits still reaches under zero), which no
+# mute or DC hold does.
+def _settles(values, index, step, level, rate=None):
     """True when `values` from `index` (direction `step`, at most `CREST_SPAN` samples) falls without rising by over
-    `FLAT_TOL` of `level` onto a level over `-PEAK_SHARE * level` held `SETTLE_HOLD` samples."""
+    the hold tolerance onto a level not under zero, held `SETTLE_S` (or `SHORT_HOLD` samples when it was reached by a
+    ramp or a step rather than a smooth turn)."""
     first, stop = (max(index + 1 - CREST_SPAN, 0), index + 1) if step < 0 else (index, index + CREST_SPAN)
-    side = values[first:stop][::step]
+    side = values[first:stop][::step].astype(np.float64)
     moves = np.diff(side)
-    tol = FLAT_TOL * level
+    tol = _hold_tolerance(moves, level)
     held = np.abs(moves) <= tol
-    pairs = held[:-1] & held[1:]
-    settled = np.flatnonzero(pairs)
+    settled = np.flatnonzero(held[:-1] & held[1:])
     if not len(settled):
         return False
     first = int(settled[0])
-    return bool(np.all(moves[:first] <= tol)) and side[first] > -PEAK_SHARE * level and _holds_long(side, first, tol)
+    if np.any(moves[:first] > tol):
+        return False
+    arrival = np.concatenate(([side[0] - level], moves[:first]))
+    return _holds_level(side[first:], tol, _hold_length(arrival, level, tol, rate))
 
 
-# Review fix 6: a 16-bit low-frequency trough repeats its sample for a handful of samples (a 20 Hz sine of 0.65 at
-# 44.1 kHz holds about 5) and then turns back, while a DC hold or a mute pedestal stays put far longer.
-SETTLE_HOLD = 64
+# Review fix 7: a tape mute or a DC hold is never bit-exact; its dither or hiss must not hide it. The tolerance is the
+# larger of `FLAT_TOL` of the level and `NOISE_K` times the side's noise, read robustly from its second differences
+# (a ramp's are zero), capped at `NOISE_CAP` so that programme on the side never reads as held.
+NOISE_K = 6.0
+NOISE_CAP = 1e-3
+# A 16-bit low-frequency trough repeats its sample for a handful of samples (a 20 Hz sine of 0.65 at 44.1 kHz holds
+# about 5) and then turns back, while a DC hold or a mute pedestal stays put far longer: 64 samples at 44.1 kHz.
+SETTLE_S = 64 / 44100
+DEFAULT_RATE = 44100
+# A hold reached by a ramp or a step (each of the last `ARRIVAL_MOVES` moves falling by `EDGE_REL` of the level) is a
+# pedestal after `SHORT_HOLD` samples: a trough is reached by moves that shrink to the quantisation step.
+SHORT_HOLD = 4
+ARRIVAL_MOVES = 3
 
 
-def _holds_long(side, first, tol):
-    """True when `side` stays within `tol` of `side[first]` for `SETTLE_HOLD` samples from `first`."""
-    stretch = side[first:][:SETTLE_HOLD]
-    return len(stretch) == SETTLE_HOLD and bool(np.all(np.abs(stretch - side[first]) <= tol))
+def _hold_tolerance(moves, level):
+    """The hold tolerance on one side whose first differences are `moves`."""
+    curve = np.abs(np.diff(moves))
+    noise = float(np.median(curve)) / (0.6745 * math.sqrt(6.0)) if len(curve) else 0.0
+    return max(FLAT_TOL * level, min(NOISE_K * noise, NOISE_CAP))
 
 
-def _pedestal(values, lo, hi, level):
+def _hold_length(arrival, level, tol, rate):
+    """`SHORT_HOLD` when the `arrival` moves (led by the step out of the run) end in a ramp or a step, else `SETTLE_S`
+    at `rate` in samples."""
+    last = arrival[-ARRIVAL_MOVES:]
+    if np.all(last < -max(EDGE_REL * level, 2.0 * tol)):
+        return SHORT_HOLD
+    return int(round(SETTLE_S * (rate or DEFAULT_RATE)))
+
+
+def _holds_level(side, tol, length):
+    """True when the first `length` samples of `side` sit within `tol` of their median, which is not under `-tol`, and
+    `side` leaves that level upwards or not at all (a quantised slope's step leaves it downwards)."""
+    stretch = side[:length]
+    if len(stretch) < length:
+        return False
+    centre = float(np.median(stretch))
+    held = centre >= -tol and bool(np.all(np.abs(stretch - centre) <= tol))
+    return held and _leaves_up(side, centre, tol)
+
+
+def _leaves_up(side, centre, tol):
+    """True when the first sample of `side` off `centre` by over `tol` lies over it (or none does)."""
+    off = np.flatnonzero(np.abs(side - centre) > tol)
+    return not len(off) or bool(side[off[0]] > centre)
+
+
+def _pedestal(values, lo, hi, level, rate=None):
     """True when the run settles on a held level on both sides (a DC hold, not a rail)."""
-    return lo > 0 and hi < len(values) and _settles(values, lo - 1, -1, level) and _settles(values, hi, 1, level)
+    if lo == 0 or hi >= len(values):
+        return False
+    return _settles(values, lo - 1, -1, level, rate) and _settles(values, hi, 1, level, rate)
 
 
-def _clip_shaped(values, lo, hi, level):
+def _clip_shaped(values, lo, hi, level, rate=None):
     """The verdict's rule for a run: left on its own slope (or a rail jump that ends on one) with no overshoot, and
     not a held DC level."""
     shaped = _leaves_on_slope(values, lo, hi, level) and _no_overshoot(values, lo, hi, level)
-    return shaped and not _pedestal(values, lo, hi, level)
+    return shaped and not _pedestal(values, lo, hi, level, rate)
 
 
-def _is_plateau(values, run, peak):
+def _is_plateau(values, run, peak, rate=None):
     """True for a run `(lo, hi, level)` at or near its polarity's extreme that leaves downwards on its own slope."""
     lo, hi, level = run
-    return level >= PEAK_SHARE * peak and _steps_down(values, lo, hi, level) and _clip_shaped(values, lo, hi, level)
+    return level >= PEAK_SHARE * peak and _steps_down(values, lo, hi, level) and _clip_shaped(values, lo, hi, level, rate)
 
 
 def _down_runs(values):
@@ -452,24 +512,24 @@ def _down_runs(values):
     return [run for run in runs if _steps_down(values, *run)]
 
 
-def _plateaus(values, runs):
+def _plateaus(values, runs, rate=None):
     """The levels of the `runs` that are clip plateaus: near the polarity's peak, left on the waveform's slope."""
     peak = float(np.max(values)) if len(values) else 0.0
-    return [run[2] for run in runs if _is_plateau(values, run, peak)]
+    return [run[2] for run in runs if _is_plateau(values, run, peak, rate)]
 
 
-def polarity_levels(values):
+def polarity_levels(values, rate=None):
     """The levels of the plateaus of one sign-folded polarity `values`."""
-    return _plateaus(values, _down_runs(values))
+    return _plateaus(values, _down_runs(values), rate)
 
 
-def polarity_summary(values):
+def polarity_summary(values, rate=None):
     """`(peak, run_levels, candidate_levels)` of one sign-folded polarity `values`: its peak, the levels of its flat
     runs stepping down on both sides, and of those that leave on the waveform's slope (the peak share is applied when
     summaries are combined, `summaries_clipped`)."""
     runs = _down_runs(values)
     peak = float(np.max(values)) if len(values) else 0.0
-    candidates = [level for lo, hi, level in runs if _clip_shaped(values, lo, hi, level)]
+    candidates = [level for lo, hi, level in runs if _clip_shaped(values, lo, hi, level, rate)]
     return peak, [level for _lo, _hi, level in runs], candidates
 
 
@@ -491,10 +551,10 @@ def _top_held(summaries, top):
     return sum(level >= (1.0 - CLIP_FLAT) * top for level in plateaus) >= MIN_RUNS
 
 
-def polarity_clipped(values):
+def polarity_clipped(values, rate=None):
     """True when `MIN_RUNS` or more plateaus of one sign-folded polarity sit within `CLIP_FLAT` of its highest flat
     run (any flat run stepping down on both sides, plateau or not, so a lone run over the rail still vetoes it)."""
-    return summaries_clipped([polarity_summary(values)])
+    return summaries_clipped([polarity_summary(values, rate)])
 
 
 def top_cluster_held(levels):
@@ -512,11 +572,11 @@ def _columns(values):
     return list(values.T) if len(values) else []
 
 
-def array_plateaus(values):
+def array_plateaus(values, rate=None):
     """Per channel, `(top_levels, bottom_levels)`: the plateau levels of the raw in-memory `values`."""
-    return [(polarity_levels(column), polarity_levels(-column)) for column in _columns(values)]
+    return [(polarity_levels(column, rate), polarity_levels(-column, rate)) for column in _columns(values)]
 
 
-def plateau_clipped(signal, _rate=None):
+def plateau_clipped(signal, rate=None):
     """True when any channel polarity of the raw `signal` holds `MIN_RUNS` plateaus at its highest flat level."""
-    return any(polarity_clipped(sign * column) for column in _columns(signal) for sign in (1.0, -1.0))
+    return any(polarity_clipped(sign * column, rate) for column in _columns(signal) for sign in (1.0, -1.0))

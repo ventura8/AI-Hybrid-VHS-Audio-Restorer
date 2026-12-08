@@ -158,15 +158,15 @@ def decode_channel(source, stream, span, channel):
     return np.frombuffer(out, dtype="<f4")
 
 
-def _summaries(source, stream, spans, channels):
+def _summaries(source, stream, spans, channels, rate):
     """Per channel polarity, the plateau summaries of every block (`declip_threshold.polarity_summary`)."""
     found = {(channel, sign): [] for channel in range(channels) for sign in (1.0, -1.0)}
     for span in spans:
         for channel in range(channels):
             values = decode_channel(source, stream, span, channel)
-            found[(channel, 1.0)].append(declip_threshold.polarity_summary(values))
+            found[(channel, 1.0)].append(declip_threshold.polarity_summary(values, rate))
             values = -values
-            found[(channel, -1.0)].append(declip_threshold.polarity_summary(values))
+            found[(channel, -1.0)].append(declip_threshold.polarity_summary(values, rate))
             del values
     return found.values()
 
@@ -177,7 +177,7 @@ def _native_verdict(source, stream, frames, rate):
     if not lossless(codec):
         log_msg(f"    [Clip Verdict] {codec} source: a coded clip holds no plateau; counting clipped samples instead.")
         return None
-    summaries = _summaries(source, stream, block_spans(frames, rate), channels)
+    summaries = _summaries(source, stream, block_spans(frames, rate), channels, rate)
     return any(declip_threshold.summaries_clipped(polarity) for polarity in summaries)
 
 
