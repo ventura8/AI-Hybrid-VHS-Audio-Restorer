@@ -12,17 +12,22 @@ restores it alone. The bytes on disk and the render are unchanged.
 
 import hashlib
 import json
+import time
 from contextlib import contextmanager
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 
-from filelock import FileLock
+from filelock import FileLock, Timeout
 
 from . import oom_report
 from .memory_guard import reraise_unrecoverable
 
 CHUNK = 1 << 20
+# How long a child waits for another child's verify, download and load of the same model before failing its file.
+LOCK_TIMEOUT_S = 1800.0
+# A wait longer than this is logged as a WARNING naming the model.
+LOCK_WARN_AFTER_S = 60.0
 
 
 @lru_cache(maxsize=1)
@@ -63,19 +68,42 @@ def store_path(models_dir, name):
 
 
 @contextmanager
-def model_lock(models_dir, name):
+def model_lock(models_dir, name, log):
     """Holds `models/<name>.lock` across processes (and threads) for the block."""
     Path(models_dir).mkdir(parents=True, exist_ok=True)
-    with FileLock(str(Path(models_dir) / f"{Path(name).name}.lock")):
+    lock_path = Path(models_dir) / f"{Path(name).name}.lock"
+    lock = FileLock(str(lock_path))
+    started = time.monotonic()
+    try:
+        lock.acquire(timeout=LOCK_TIMEOUT_S)
+    except Timeout as exc:
+        raise TimeoutError(
+            f"Timed out after {LOCK_TIMEOUT_S:.0f} s waiting for '{lock_path}': another process still holds model '{name}'."
+        ) from exc
+    waited = time.monotonic() - started
+    if waited > LOCK_WARN_AFTER_S:
+        log(f"    [Warning] Waited {waited:.0f} s for model '{name}': another process held {lock_path}.", level="WARNING")
+    try:
         yield
+    finally:
+        lock.release()
+
+
+def _unjudged(path):
+    """A non-empty file with no published checksum: nothing proves it good or bad."""
+    return path.is_file() and path.stat().st_size > 0 and path.name not in published_checksums()
 
 
 def purge_if_corrupt(models_dir, name, log):
-    """Deletes the store's copy of `name` when it is corrupt; returns whether it did."""
+    """Deletes the store's copy of `name` when it is corrupt; returns whether a reload is worth it: True when it
+    deleted the file, or when the file has no published checksum (kept, loaded once more, as before v1.5.2)."""
     candidate = store_path(models_dir, name)
     if candidate is None:
         log(f"    [Warning] Refusing to purge '{name}': not a file in the model store.", is_error=True)
         return False
+    if _unjudged(candidate):
+        log(f"    [Warning] Model '{name}' has no published checksum; keeping it and loading once more.", is_error=True)
+        return True
     if not is_corrupt(candidate):
         return False
     log(f"    [Warning] Model '{name}' fails its published checksum. Deleting to re-download...", is_error=True)
@@ -88,9 +116,10 @@ def purge_if_corrupt(models_dir, name, log):
 
 def load(load_fn, models_dir, name, purge, log):
     """Runs `load_fn` (verify, download, load from disk) under the model's lock. A failure loads once more only
-    when `purge` (`purge_if_corrupt`, re-checked here under the lock) deleted a corrupt file; out of memory, or any
-    failure on a good file, raises and keeps the file."""
-    with model_lock(models_dir, name):
+    when `purge` (`purge_if_corrupt`, re-checked here under the lock) deleted a corrupt file or found no checksum to
+    judge it by, or on a download or network error; out of memory, or any other failure on a verified file, raises
+    and keeps the file. Waiting more than `LOCK_TIMEOUT_S` for the lock raises `TimeoutError`."""
+    with model_lock(models_dir, name, log):
         try:
             oom_report.load_model_or_purge(load_fn, name, purge, log)
         except MemoryError as exc:

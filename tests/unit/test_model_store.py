@@ -146,3 +146,53 @@ def test_two_concurrent_lockers_download_once(tmp_path, checksums):
     assert downloads == [1]
     assert path.read_bytes() == GOOD
     assert checksums
+
+
+def test_unlisted_file_is_kept_and_loaded_once_more(tmp_path, checksums):
+    """A file with no published checksum is never deleted; the load runs once more, as before the store."""
+    path = tmp_path / "unlisted.ckpt"
+    path.write_bytes(b"whatever")
+    load = MagicMock(side_effect=[RuntimeError("bad header"), None])
+    model_store.load(load, tmp_path, path.name, lambda name: model_store.purge_if_corrupt(tmp_path, name, MagicMock()), MagicMock())
+    assert path.read_bytes() == b"whatever"
+    assert load.call_count == 2
+    assert checksums
+
+
+def test_network_failure_on_a_good_file_retries_without_deleting(tmp_path, checksums):
+    """A download or network error loads once more and keeps the verified file."""
+    path = tmp_path / NAME
+    path.write_bytes(GOOD)
+    load = MagicMock(side_effect=[ConnectionResetError("reset by peer"), None])
+    model_store.load(load, tmp_path, NAME, lambda name: model_store.purge_if_corrupt(tmp_path, name, MagicMock()), MagicMock())
+    assert path.read_bytes() == GOOD
+    assert load.call_count == 2
+
+
+def test_lock_timeout_fails_the_file(tmp_path, monkeypatch):
+    """A lock held past the timeout raises a clear TimeoutError naming the model."""
+    monkeypatch.setattr(model_store, "LOCK_TIMEOUT_S", 0.1)
+    acquired, done = threading.Event(), threading.Event()
+
+    def _hold():
+        with model_store.FileLock(str(tmp_path / f"{NAME}.lock")):
+            acquired.set()
+            done.wait(5)
+
+    holder = threading.Thread(target=_hold)
+    holder.start()
+    acquired.wait(5)
+    try:
+        with pytest.raises(TimeoutError, match=NAME):
+            model_store.load(MagicMock(), tmp_path, NAME, MagicMock(), MagicMock())
+    finally:
+        done.set()
+        holder.join()
+
+
+def test_long_lock_wait_logs_a_warning(tmp_path, monkeypatch):
+    """A wait past LOCK_WARN_AFTER_S is logged as a WARNING naming the model."""
+    monkeypatch.setattr(model_store, "LOCK_WARN_AFTER_S", -1.0)
+    log = MagicMock()
+    model_store.load(MagicMock(), tmp_path, NAME, MagicMock(), log)
+    assert any(NAME in str(call.args[0]) and call.kwargs.get("level") == "WARNING" for call in log.call_args_list)

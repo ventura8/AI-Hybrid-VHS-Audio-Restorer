@@ -5961,6 +5961,14 @@ error (audio-separator calls it "corrupt") deleted the good 913 MB
 checkpoint under the others, which then re-downloaded it together and
 collided on the rename (`WinError 5`, 2026-11-29 and 2026-12-02).
 
+Loads of the same model are therefore serialized across a batch: a child
+waits for the one holding the lock, logs a WARNING naming the model once it
+has waited more than 60 s, and fails its file after 1800 s
+(`LOCK_TIMEOUT_S`). A file with no published checksum is never deleted, and
+it or a download or network failure loads once more, as before v1.5.2. The
+lock file is created in the models directory, so a read-only models
+directory now fails every load.
+
 `batch_jobs` (`auto` when unset and in the bundled `config.yaml`; an
 integer 1-16 pins it) is how many files restore at the same time when a
 folder or several files are given.
