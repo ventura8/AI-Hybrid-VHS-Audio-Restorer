@@ -45,8 +45,20 @@ import scipy.signal
 import soundfile as sf
 
 from . import config as cfg
-from . import defect_impulses, defect_levels, event_plan, gap_similarity, gap_solve, impulse_repair, split_reach, track_flip, wav_blocks
+from . import (
+    defect_impulses,
+    defect_levels,
+    event_plan,
+    event_repair_lsar,
+    gap_similarity,
+    gap_solve,
+    impulse_repair,
+    split_reach,
+    track_flip,
+    wav_blocks,
+)
 from .azimuth_shift import shift_map
+from .event_repair_lsar import _coefficients, interpolate, interpolate_runs, lsar
 from .hygiene import atomic_target
 from .utils import log_msg
 
@@ -105,7 +117,6 @@ SEVERITY_SCALES = {
     "clip": (defect_levels.CLIP_MIN_DEPTH_DB, 6.0, False),
     "dropout": (defect_levels.DROPOUT_DEPTH_DB, 60.0, False),
 }
-JANSSEN_ITERATIONS = 3
 # The kernels live in `gap_solve`; their names stay here for the callers that read them from this module.
 burg, burg_segments, burg_masked = gap_solve.burg, gap_solve.burg_segments, gap_solve.burg_masked
 toeplitz_lsar, band_solve = gap_solve.toeplitz_lsar, gap_solve.band_solve
@@ -288,61 +299,6 @@ def crackle_threshold(severity):
     return impulse_repair.DEFAULT_THRESHOLD - severity * (impulse_repair.DEFAULT_THRESHOLD - CRACKLE_THRESHOLD_MIN)
 
 
-def _coefficients(samples, order):
-    """AR coefficients on `samples`, or None when they are too short or silent to model."""
-    if len(samples) < 4 * order or float(np.max(np.abs(samples))) < 1e-9:
-        return None
-    return impulse_repair._ar_coefficients(samples, order)
-
-
-def lsar(window, start, stop, coefficients):
-    """Refills `window[start:stop]` by least-squares AR interpolation (Janssen), in place; False without room.
-
-    The normal matrix of a contiguous gap with every prediction row present is the banded Toeplitz of the
-    coefficients' own autocorrelation, so a gap of any length is solved in O(gap x order^2) by a banded Cholesky;
-    on a gap the dense solver of `impulse_repair` can hold the two agree to 1e-5.
-    """
-    order = len(coefficients) - 1
-    if start < order or stop + order > len(window):
-        return False
-    lags = gap_solve.lags_of(coefficients)
-    known = window[slice(start - order, stop + order)].copy()
-    known[slice(order, order + stop - start)] = 0.0
-    rhs = -np.convolve(known, np.concatenate([lags[:0:-1], lags]), "valid")
-    try:
-        window[start:stop] = scipy.linalg.solveh_banded(_banded(lags, stop - start), rhs)
-    except (np.linalg.LinAlgError, ValueError):
-        return False
-    return True
-
-
-def _banded(lags, count):
-    """The `count`-square symmetric banded Toeplitz of `lags`, in `solveh_banded`'s upper form."""
-    order = len(lags) - 1
-    banded = np.zeros((order + 1, count))
-    for lag in range(order + 1):
-        banded[order - lag, lag:] = lags[lag]
-    return banded
-
-
-def interpolate(window, start, stop, order, exclude=None):
-    """Refills `window[start:stop]` by Janssen's iterated LSAR; False when it cannot.
-
-    The first model is fitted either side of the gap; each of the `JANSSEN_ITERATIONS - 1` further passes refits it on
-    the window with the gap filled and solves again, as cathar's `inpaint` does (3 passes). `exclude`, a boolean mask
-    over the window, keeps other damaged samples (a clip event's other clipped runs) out of every fit.
-    """
-    keep = np.ones(len(window), dtype=bool) if exclude is None else ~np.asarray(exclude, dtype=bool)
-    gap = keep.copy()
-    gap[start:stop] = False
-    coefficients = _coefficients(window[gap], order)
-    if coefficients is None or not gap_solve.solve(window, (start, stop), coefficients, exclude, lsar):
-        return False
-    for _ in range(JANSSEN_ITERATIONS - 1):
-        gap_solve.solve(window, (start, stop), impulse_repair._ar_coefficients(window[keep], order), exclude, lsar)
-    return True
-
-
 def _within(exclude, low, high):
     """`exclude[low:high]` as a boolean mask, or None without one."""
     return None if exclude is None else np.asarray(exclude, dtype=bool)[low:high]
@@ -381,7 +337,7 @@ def _janssen_passes(segment, span, first, damaged):
     try:
         if not gap_solve.solve(segment, span, first, damaged, gap_solve.toeplitz):
             return False
-        for _ in range(JANSSEN_ITERATIONS - 1):
+        for _ in range(event_repair_lsar.JANSSEN_ITERATIONS - 1):
             gap_solve.solve(segment, span, gap_solve.refit(segment, order, damaged), damaged, gap_solve.toeplitz)
     except (np.linalg.LinAlgError, ValueError):
         return False
@@ -505,55 +461,6 @@ def at_ceiling(samples, levels):
     if negative >= CLIP_MIN_LEVEL:
         mask |= samples <= -negative * CLIP_LEVEL_SHARE
     return mask
-
-
-def masked_lsar(window, missing, coefficients, damaged=None):
-    """Refills the samples of `window` at the sorted indices `missing` jointly by least-squares AR interpolation, in
-    place; False without room. The unknowns need not be contiguous: the known samples between two runs stay as they
-    are and both runs are solved together, so neither is modelled from the other's flat top. `damaged`, a boolean mask
-    over the window, marks other samples (another cluster's, still at a ceiling) that are solved as unknowns too, so
-    they never act as known data, but are left as they are."""
-    order = len(coefficients) - 1
-    low, high = int(missing[0]) - order, int(missing[-1]) + 1 + order
-    if low < 0 or high > len(window):
-        return False
-    band = np.zeros(high - low)
-    band[: order + 1] = gap_solve.lags_of(coefficients)
-    toeplitz = scipy.linalg.toeplitz(band)
-    unknown = _unknowns(np.asarray(missing) - low, damaged, (low, high))
-    known = np.setdiff1d(np.arange(high - low), unknown)
-    rhs = -toeplitz[np.ix_(unknown, known)] @ window[low:high][known]
-    try:
-        solved = scipy.linalg.solve(toeplitz[np.ix_(unknown, unknown)], rhs, assume_a="pos")
-    except (np.linalg.LinAlgError, ValueError):
-        return False
-    window[missing] = solved[np.isin(unknown, np.asarray(missing) - low)]
-    return True
-
-
-def _unknowns(missing, damaged, band):
-    """The sorted band-relative unknowns: `missing` and, when given, the band's `damaged` samples."""
-    if damaged is None:
-        return missing
-    low, high = band
-    return np.union1d(missing, np.flatnonzero(np.asarray(damaged, dtype=bool)[low:high]))
-
-
-def interpolate_runs(window, missing, order, exclude):
-    """`interpolate` for the clipped samples `missing` of several runs at once (Janssen's passes on `masked_lsar`).
-
-    The first model is fitted with `missing` and `exclude` left out; each further pass refits it on the window with the
-    runs filled (only `exclude` left out) and solves again. `exclude` (other damage) is solved as unknown in the band,
-    never read as known data."""
-    keep = ~np.asarray(exclude, dtype=bool)
-    gap = keep.copy()
-    gap[missing] = False
-    coefficients = _coefficients(window[gap], order)
-    if coefficients is None or not masked_lsar(window, missing, coefficients, exclude):
-        return False
-    for _ in range(JANSSEN_ITERATIONS - 1):
-        masked_lsar(window, missing, impulse_repair._ar_coefficients(window[keep], order), exclude)
-    return True
 
 
 def _declip_cluster(window, cluster, damaged, order):

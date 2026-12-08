@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from modules import config, defect_span_apply, event_repair, hum_subtract, wow_correct
+from modules import config, defect_span_apply, event_repair, event_repair_lsar, hum_subtract, wow_correct
 from modules.defect_span_apply import Span
 
 RATE = 48000
@@ -88,7 +88,7 @@ def _voice(seconds=1.0):
 
 def test_first_fit_without_the_zeroed_gap(monkeypatch):
     """One Janssen pass: the first fit on the reliable runs refills a 64-sample gap far closer than the zeroed one."""
-    monkeypatch.setattr(event_repair, "JANSSEN_ITERATIONS", 1)
+    monkeypatch.setattr(event_repair_lsar, "JANSSEN_ITERATIONS", 1)
     voice = _voice()
     window = voice.copy()
     assert event_repair.burg_janssen(window, 20000, 20064, 0.0)

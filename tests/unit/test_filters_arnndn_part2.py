@@ -7,6 +7,7 @@ import pytest
 import soundfile as sf
 
 import modules.filters
+import modules.filters_arnndn
 from tests.unit.test_filters_arnndn import _ffmpeg_arnndn_ready
 
 
@@ -44,7 +45,7 @@ def test_arnndn_out_samples_warns_on_unpadded_fallback(tmp_path):
 
 def _real_cb_model():
     """The shipped cb.rnnn in the model store, or None."""
-    model = Path(modules.filters.MODELS_DIR) / "arnndn" / "cb.rnnn"
+    model = Path(modules.filters_arnndn.MODELS_DIR) / "arnndn" / "cb.rnnn"
     return model if model.exists() else None
 
 
