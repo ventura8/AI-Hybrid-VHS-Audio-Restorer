@@ -4,29 +4,16 @@ import numpy as np
 import pytest
 
 from modules import headswitch_buzz
+from tests.unit.headswitch_audio import refused
 
-LENGTH = 16
-FIELDS = 20
-FIELD = 5
 RATE = 48000
 FIELD_RATE = 50.0
 
 
-def _refused(period, decay, phase, step, polarity, amplitude):
-    """Whether `programme_fields` refuses one field whose change is the head's glitch moved, scaled and signed."""
-    k = np.arange(LENGTH)
-    template = decay**k * np.cos(2.0 * np.pi * k / period + phase)
-    changes = template + np.random.default_rng(0).normal(0.0, 0.02, (FIELDS, LENGTH))
-    changes[FIELD] = polarity * amplitude * headswitch_buzz._shift(template, step)
-    refused = headswitch_buzz.programme_fields(changes, np.zeros(FIELDS, dtype=np.int64))
-    assert refused.sum() - refused[FIELD] == 0
-    return bool(refused[FIELD])
-
-
 @pytest.mark.parametrize(("period", "decay", "step"), [(2.25, 0.6, -1), (2.25, 0.8, -1), (2.25, 0.9, -1), (2.5, 0.7, -1)])
 def test_a_glitch_a_sample_off_near_nyquist_is_kept_and_its_inverse_refused(period, decay, step):
-    assert not _refused(period, decay, 0.0, step, 1, 1.0)
-    assert _refused(period, decay, 0.0, step, -1, 1.0)
+    assert not refused(period, decay, step, 1, 1.0)
+    assert refused(period, decay, step, -1, 1.0)
 
 
 def _impulses(seconds=6.0):
