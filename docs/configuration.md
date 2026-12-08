@@ -2393,7 +2393,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_gap_similarity` | PENDING (v1.5.2); APL only, cathar ties |
 | `two_pass_repair_before_print` | PENDING |
 | `two_pass_whole_repair` | PENDING (v1.5.2) |
-| `two_pass_buzz_repair` | 0 material (009 rerun): off, rescreen; APL only |
+| `two_pass_buzz_repair` | local 0 material (009 rerun): off, rescreen; APL |
 | `two_pass_buzz_template` | PENDING; APL only, cathar ties |
 | `two_pass_hum_subtract` | PENDING; APL only, cathar ties |
 | `two_pass_notch_spans` | PENDING (v1.5.2) |
