@@ -98,3 +98,11 @@ def test_the_cluster_gate_logs_why_a_candidate_lost():
     with patch.object(two_pass_cluster, "log_msg") as log:
         two_pass_cluster._log([member], 8000, "incumbent", held, verdicts)
     assert "cathar 2.00 moved hiss_pump_db" in log.call_args.args[0]
+
+
+def test_keys_that_never_change_a_render_leave_the_digest_alone():
+    """The final stitch is rewritten on every run (crossfade); the ear pick and the model candidates choose among
+    renders stamped in folders of their own."""
+    keys = ("two_pass_crossfade_s", "two_pass_engine_ear_pick", "two_pass_ear_pick_min_s", "two_pass_model_candidates")
+    assert set(keys) <= set(two_pass_stamps.NON_RENDER_KEYS)
+    assert "ear_listener" not in two_pass_stamps.NON_RENDER_KEYS

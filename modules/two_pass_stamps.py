@@ -77,6 +77,14 @@ NON_RENDER_KEYS = (
     "two_pass_blend_ramp_s",
     # The engine pick's route (judge.prefer) chooses among renders, never changes one.
     "ear_judge_prefer_music",
+    # The final stitch (`two_pass_stitch._half_fade`) is rewritten on every run, never reused from a stamped folder.
+    "two_pass_crossfade_s",
+    # The ear pick renders the other engine in its own stamped folder and chooses; the model candidates feed
+    # `two_pass_candidates` (modules/model_switch.py), each preset stamped by its overrides. `ear_listener` stays in:
+    # the critical level it sets moves the defect map's audibility and the audible hum notch (renders).
+    "two_pass_engine_ear_pick",
+    "two_pass_ear_pick_min_s",
+    "two_pass_model_candidates",
 )
 
 

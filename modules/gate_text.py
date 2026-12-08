@@ -43,12 +43,22 @@ def gate_reason(verdict, held):
     """The reason text of a read candidate that lost the gate to `held` (empty when it simply read higher)."""
     from .ear import judge
 
-    if verdict.trips:
-        return f" trips {reading_names(verdict.trips)}"
-    moved = judge.moved_worse(held, verdict)
-    if moved:
-        return f" moved {reading_names(moved)}"
+    refusal = _refusal(verdict, held, judge)
+    if refusal:
+        return refusal
     return " tie" if held.distance is not None and verdict.distance < held.distance else ""
+
+
+def _refusal(verdict, held, judge):
+    """The first of: the guards tripped, the bound guard readings lost, the move guards moved worse (empty: none)."""
+    for label, keys in (
+        ("trips", verdict.trips),
+        (judge.MISSING_READING, judge.missing_readings(held, verdict)),
+        ("moved", judge.moved_worse(held, verdict)),
+    ):
+        if keys:
+            return f" {label} {reading_names(keys)}"
+    return ""
 
 
 # One line after an incumbent gate's: per read candidate, each guard it reads worse than the incumbent (or lost), as

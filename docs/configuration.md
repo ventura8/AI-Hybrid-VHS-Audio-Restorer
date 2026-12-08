@@ -1905,13 +1905,20 @@ through the render rate) and judged against the group source like any group
 render. A group render replaces the incumbent's span only when
 `judge.prefer_over` allows it:
 
-- it passes every bound guard;
+- it passes every bound guard, and reads every bound guard the incumbent
+  or its own source read: a reading it lost (unread or not finite) trips
+  (`judge.missing_readings`, logged `missing reading hiss_room_delta_db`),
+  while a guard neither side read stays untripped. Before v1.5.2 a lost
+  reading passed. Of the 21 accepted group decisions in the stored
+  campaign logs that carry `Gate deltas:` lines (2026-12-04 on), none lost
+  a reading the incumbent read; the 78 older ones cannot be checked;
 - it moves no reading of `judge.MOVE_GUARDS` (the `tata_v4.yaml` constraints
   that carry a `max_move`) worse than the incumbent by more than `max_move`;
 - it wins on the ranked readings both carry by more than the wider tie band.
 
 Every group's decision and the distances are logged, each losing candidate
-with its reason: the bound guards it trips (`trips hiss_pump_db`), the move
+with its reason: the bound guards it trips (`trips hiss_pump_db`), the
+bound guard readings it lost (`missing reading balance_tilt_db_oct`), the move
 guards it moves worse (`moved hiss_pump_db,hiss_prog_kept_soft_db`), or `tie`
 when it reads lower inside the tie band. A group that keeps the
 incumbent stitches the incumbent's span at gain 1, and a winning render is

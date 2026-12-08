@@ -497,6 +497,10 @@ their module docstrings hold the full measurements.
   The v1.5.0 Tata gate logs kept the incumbent on every group; the only
   near-tie, SOTI group 5 (incumbent 23.89, cathar 23.88), could flip. The
   group renders were not kept, so a re-run decides it.
+  A candidate that lost a bound guard reading the incumbent or its source
+  read trips the gate (`judge.missing_readings`, "missing reading", v1.5.2);
+  before, a missing reading passed. 0 of the 21 checkable accepted group
+  decisions in the stored campaign logs lost one.
 - **Noise removed, per frame** (`file.noise_removed_median_db`, beside the
   pooled `file.noise_removed_db`). SOTI, shipped APL: the hottest 1 % of the
   quiet frames hold 34 % of their energy, pooled -5.17 dB, median +3.00;
