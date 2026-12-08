@@ -626,18 +626,40 @@ def _estimator(strategy, evidence=None):
 class TapeEvidence:
     """The tape's hum on its hum spans, read on demand (`near`) and each span once (`readings`): `(fundamental,
     level)` per channel where it is unambiguous (`tape_evidence`), on at most `EVIDENCE_MAX_S` from the span's
-    middle. A lock keeps a pool's estimates from reading one span twice."""
+    middle. A lock per span keeps a pool's estimates from reading one span twice without making them wait on each
+    other's reads; the locks are dropped when the object is pickled and made again when it is loaded."""
 
     def __init__(self, source_wav, found, strategy):
         self.source_wav, self.found, self.strategy = source_wav, list(found), strategy
         self.cache = {}
+        self.rate = None
+        self._make_locks()
+
+    def _make_locks(self):
+        """The guard of the per-span lock table and the (empty) table."""
         self.lock = threading.Lock()
+        self.span_locks = {}
+
+    def __getstate__(self):
+        state = dict(self.__dict__)
+        del state["lock"], state["span_locks"]
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._make_locks()
 
     def near(self, span, channel):
         """`(fundamental, level, seconds away)` of the nearest hum on `channel` either side of `span`, read on at most
         `EVIDENCE_MAX_SPANS // 2` spans a side; spans overlapping `span` in time, on any channel, are left out."""
-        rate = sf.info(str(self.source_wav)).samplerate
+        rate = self.sample_rate()
         return [entry for side in _sides(self.found, span) if (entry := self._nearest(side, span, channel, rate))]
+
+    def sample_rate(self):
+        """The source's sample rate, read once."""
+        if self.rate is None:
+            self.rate = sf.info(str(self.source_wav)).samplerate
+        return self.rate
 
     def _nearest(self, side, span, channel, rate):
         """The first entry on `channel` among one side's spans, nearest first; None when none shows hum."""
@@ -648,9 +670,11 @@ class TapeEvidence:
         return None
 
     def readings(self, span):
-        """`{channel: (fundamental, level)}` of one span's hum, read once."""
+        """`{channel: (fundamental, level)}` of one span's hum, read once under that span's own lock."""
         key = (span.start, span.end, span.channels)
         with self.lock:
+            span_lock = self.span_locks.setdefault(key, threading.Lock())
+        with span_lock:
             if key not in self.cache:
                 with sf.SoundFile(str(self.source_wav)) as source:
                     self.cache[key] = _span_evidence(source, span, self.strategy)
