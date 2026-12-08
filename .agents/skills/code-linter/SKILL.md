@@ -125,6 +125,12 @@ every other one. Exclusions belong in the properties file with a reason.
 - **Radon MI under 20 on a test file**: split the file. A new test pushed
   `test_ear_hum_line.py` to MI 19.37.
 
+- **Radon MI under 20 on a module with many test patches**: move
+  self-contained helpers to their own module and re-import them under
+  their old names. `modules/cathar.py` fell under 20 after an 11-line
+  change; the split kept the 40+ `patch("modules.cathar.<name>")` targets
+  in the tests working.
+
 - **ML-group imports and CI pylint**: CI installs no `ml` group, so
   `pylint --errors-only` fails E0401 on a plain `import soxr` or
   `import onnxruntime`, even inside a function, while the local venv
