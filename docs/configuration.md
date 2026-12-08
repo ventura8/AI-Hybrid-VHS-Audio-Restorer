@@ -1238,6 +1238,14 @@ channels, 37.5 ms more on one) the two channels took different stretches,
 the split span read -10.3 / -20.9 dB error against the clean signal and the
 extension -4.0 dB (-8.5 with the copy off); now one stretch, -19.0 / -21.0
 dB and -15.8 dB (`tests/unit/test_gap_repair_fix_5.py`).
+An extension past a long common span widens its context window to hold that
+stretch, the outer span and their neighbourhoods (`modules/split_reach.py`,
+up to 60 s, past which it takes its own copy with one WARNING per gap): its
+window used to be centred on itself, so after a 1.5 s common span the
+stretch lay outside it and the extension silently took its own pick. On the
+same tone (a 1.5 s common span, 0.5 s more on one channel, either side) the
+extension now continues the common copy, -19.1 to -19.3 dB error
+(`tests/unit/test_gap_repair_fix_6.py`).
 
 On speech the copy fits poorly: on a synthetic voice (gliding pitch, three
 formants) 144 gaps of 100-300 ms took best scores of 0.67-0.85 (p5-p95) and

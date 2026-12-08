@@ -45,7 +45,7 @@ import scipy.signal
 import soundfile as sf
 
 from . import config as cfg
-from . import defect_impulses, defect_levels, event_plan, gap_similarity, gap_solve, impulse_repair, track_flip, wav_blocks
+from . import defect_impulses, defect_levels, event_plan, gap_similarity, gap_solve, impulse_repair, split_reach, track_flip, wav_blocks
 from .azimuth_shift import shift_map
 from .hygiene import atomic_target
 from .utils import log_msg
@@ -657,6 +657,14 @@ def context_margin(event, start, stop, rate):
     return margin
 
 
+def context_bounds(event, span, rate, length):
+    """The `(low, high)` context window of `event` over `span` in an array of `length` samples: `context_margin` either
+    side, widened for a split gap's copied part to hold its outer span's stretch (`split_reach.widen`)."""
+    start, stop = span
+    margin = context_margin(event, start, stop, rate)
+    return split_reach.widen(event, (max(0, start - margin), min(length, stop + margin)), rate, length)
+
+
 def pieces(event, start, stop, rate):
     """The `(start, stop)` pieces an event is repaired in: a crackle span past `CRACKLE_BLOCK_S` in blocks of it."""
     block = int(round(CRACKLE_BLOCK_S * rate))
@@ -767,8 +775,7 @@ def repair_one(out, event, span, rate, near=None):
     (`event_plan.Near`) is the map's point damage seen from this event: a gap's fits leave out the damage not yet
     repaired, and a similarity copy never takes a stretch holding any."""
     start, stop = span
-    margin = context_margin(event, start, stop, rate)
-    low, high = max(0, start - margin), min(len(out), stop + margin)
+    low, high = context_bounds(event, span, rate, len(out))
     pick, changed = _gap_pick(out, event, ((start, stop), (low, high), rate), near), 0
     for channel in _channels(event, out.shape[1]):
         window = out[low:high, channel].astype(np.float64)
@@ -851,8 +858,7 @@ def _repair_window(event, span, shape, access):
     """One event repaired in its context window; 1 when a channel changed (its event samples stored back), else 0.
     `shape` is `(frames, rate, near)`, `near(low)` the event's `event_plan.Near` for a window starting at `low`."""
     (start, stop), (frames, rate, near), (fetch, store) = span, shape, access
-    margin = context_margin(event, start, stop, rate)
-    low, high = max(0, start - margin), min(frames, stop + margin)
+    low, high = context_bounds(event, (start, stop), rate, frames)
     window = np.array(fetch(low, high), dtype=np.float32, copy=True)
     if "pick_memo" in event:
         event = {**event, "origin": low}
