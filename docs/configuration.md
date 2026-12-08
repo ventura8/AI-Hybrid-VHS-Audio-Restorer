@@ -772,7 +772,9 @@ whine the deck recorded onto the tape, before any scan or render reads it:
   copied as it is. The rule is this project's inference, not
   a published one: Pastuszak 2008 tracked the NTSC MTS stereo pilot, not line
   whine, and states no such rule, and where a line whine comes from (a CRT in
-  the room, leaking sync) is UNVERIFIABLE (`VERIFIED.md`, the 04 rows). The
+  the room, leaking sync) is UNVERIFIABLE (the v2 research fact-check,
+  `D:/ai_restore_work/v2_research/VERIFIED.md`, not in the repository, the
+  04 rows). The
   0.02 % floor, r and slope bounds are this module's own, set on synthetic
   tape; a deck's linear-track W&F is 0.2-0.4 % WRMS (Panasonic under 0.2 % at
   SP, 0.3 % LP, 0.4 % SLP; Audio 11/1984 measured 0.39 %).
@@ -1523,8 +1525,9 @@ its own hum series and finds its own glitch train.
 
 - Head-switch buzz (`modules/headswitch_buzz.py`). The fundamental is the
   video field rate, 50 Hz or 59.94 Hz, one switch per field (IEC 60774-1;
-  hifi-decode's `headswitch_hz = field_rate`, VERIFIED.md 8). The outlier
-  envelope (the prediction residual read both ways, the smaller kept) is
+  hifi-decode's `headswitch_hz = field_rate`, the v2 research fact-check,
+  `D:/ai_restore_work/v2_research/VERIFIED.md`, not in the repository, 8). The
+  outlier envelope (the prediction residual read both ways, the smaller kept) is
   searched for the strongest comb within hifi-decode's Â±10 % of either rate,
   folded on its period, and each glitch is found to the sample within 200 Âµs
   of one field after the last. Its core, padded 35 Âµs, is refilled by Janssen
@@ -2125,7 +2128,7 @@ same as on 2026-12-02: today's detector changes moved none of them. The
 pump row is the per-window detector below (1/5 and 13/455 before it).
 
 No pump reader can find the five `breathing` fixtures (re-checked
-2026-12-07, `v152/pump-detect`). Their swell rides 30 dB under the
+2026-12-07, pump-detect commit `b70e5238`). Their swell rides 30 dB under the
 programme, 15 dB under the hiss at `m15`: the injected floor stands
 0.17-0.39 dB higher under the loud frames than in the pauses (1.19 dB at
 its peak; its 0.4 s release lifts the pauses too). The free band reads
@@ -2426,9 +2429,9 @@ shipped settings, whose music model is empty, keep 32). The rate is
 provisional: it rests on the tree's RSS on CUDA, not its private commit,
 and waits for a re-measure of one chunk. The whole `auto` process tree on
 a 65 min tape, the RoFormer in two 33 min chunks, peaked at 6.37 GB
-(`v151_longtape/mem_auto.csv`, t=139-517 s): that whole peak charged to
-one chunk reads 11.6 GB per hour, doubled for margin and rounded up, 24.
-The chunk length itself is unchanged. Otherwise the
+(`D:/ai_restore_work/v151_longtape/mem_auto.csv`, t=139-517 s): that whole
+peak charged to one chunk reads 11.6 GB per hour, doubled for margin and
+rounded up, 24. The chunk length itself is unchanged. Otherwise the
 render is not queued and the serial flow renders it after the APL render,
 on the main thread: only the scheduling changes, the same samples
 (`test_a_render_that_does_not_fit_beside_apl_runs_serially_with_the_same_output`).
@@ -2503,6 +2506,7 @@ renders"). The ear's confirmation campaign
 | `suppress_omlsa_soft_presence` | not screened yet (v1.5.2): off |
 | `two_pass_linear_hiss_cap` | not screened yet (v1.5.2): off |
 | `two_pass_segmenter` | unscreened (v1.5.2): `pelt`; try `bocpd` |
+| `two_pass_bocpd_lambda` | unscreened (v1.5.2): 6000; inert under `pelt` |
 | `cathar_declip_first` | not screened yet (v1.5.2): off |
 | `cathar_declip_threshold_mode` | unscreened (v1.5.2): `fixed`; try `detected` |
 | `cathar_declip_method` | unscreened (v1.5.2): `spade`; try `social` |
@@ -2608,12 +2612,14 @@ every offset 0 and `scripts/tune_control_curves.py` has not filled it, so
 turning the curves on changes no sample. `two_pass_model_switch` is the
 switch that selects the region switch (its renders, padding and stage-cache
 key); `two_pass_model_candidates` only lists the extra models it may offer.
+`model_candidate` is an internal key, set only inside a two-pass render's own
+settings; it is not user-facing.
 
 **Long tapes and memory** (measured 2026-12-02/03 on a 65.4 min, 1.09 h,
-stereo 48 kHz tape, `D:/ai_restore_work/v151_longtape`, `mem_cathar.csv`
-and `mem_auto.csv`): cathar peaked at 50.2 GB, in its whole-file SPADE
-declip: the summed RSS of both per-channel processes, about 25.3 GB each, on
-the 65.4 min declip input (42.9 GiB per hour, `CATHAR_RAM_GB_PER_HOUR`
+stereo 48 kHz tape, `D:/ai_restore_work/v151_longtape/mem_cathar.csv`
+and `D:/ai_restore_work/v151_longtape/mem_auto.csv`): cathar peaked at
+50.2 GB, in its whole-file SPADE declip: the summed RSS of both per-channel
+processes, about 25.3 GB each, on the 65.4 min declip input (42.9 GiB per hour, `CATHAR_RAM_GB_PER_HOUR`
 45); `auto` peaked at 17.35 GB, its APL stages at 7.6 GB. Extrapolated
 linearly, not measured: a 3-4 h tape would take about 21-28 GB in APL and
 about 138-184 GB in cathar's declip.
@@ -3775,7 +3781,7 @@ lossy coded source (AAC, MP3, AC-3), whose decoder rings like a
 resampler. So a 44.1 kHz clip at 0.7 coded to AAC 192k is still missed
 (the count needs 0.985); one at full scale fires.
 
-Fixed on 2026-12-07 (`v152/clip-verdict-fix-3`):
+Fixed on 2026-12-07 (clip-verdict fix 3, commit `4fa9e727`):
 
 - The stream: the extraction passes no `-map`, so ffmpeg decodes its own
   pick (the default disposition, then the most channels, then the first).
@@ -3810,7 +3816,7 @@ square and the 12-bit crest, and a run under 3 samples split by a block
 end is not carried. Changing it would move the detected `-t`, so it stays
 as it is until its own confirmation.
 
-Fixed on 2026-12-07 (`v152/clip-verdict-fix-4`):
+Fixed on 2026-12-07 (clip-verdict fix 4, commit `20a4c951`):
 
 - The sidecar is written only under `declip_verdict: plateau`; with the
   key at `count` or `analog` the extraction runs no ffprobe and writes no
@@ -3890,7 +3896,7 @@ memory stays a few MB on a tape of any length.
 
 The threshold is `RATIO` 2.0 in the code; 1.84 and 1.85 in the table above
 are the two clips that read under it. Fixed on 2026-12-07
-(`v152/analog-clip-fix-2`, the review's probes):
+(analog-clip fix 2, commit `036138b0`, the review's probes):
 
 - Short or sparse files: a polarity with under 1,000 samples over its floor,
   or a channel with under 3 frames or no kept frame, read 0 and so False.
@@ -3923,7 +3929,7 @@ are the two clips that read under it. Fixed on 2026-12-07
   can still read False (known recall loss), as can a coded programme with
   nothing near the coder's cut-off.
 
-Fixed on 2026-12-07 (`v152/analog-clip-fix-3`):
+Fixed on 2026-12-07 (analog-clip fix 3, commit `e618802a`):
 
 - Slow DC: the DC taken off is the mean of the frame means over 0.5 s,
   linear between frames, where it moves by 1 % of the peak or more (one
@@ -3939,7 +3945,7 @@ Fixed on 2026-12-07 (`v152/analog-clip-fix-3`):
   back. The synthetic set still reads 324 of 400 clips and 0 of 500
   controls.
 
-Fixed on 2026-12-07 (`v152/analog-clip-fix-4`):
+Fixed on 2026-12-07 (analog-clip fix 4, commit `9103daf3`):
 
 - Doubt band: a best polarity from `DOUBT` 1.65 up to `RATIO` 2.0 gives
   None, so `count` decides. The controls top out at 1.57 (0 of 500 in the
@@ -4699,7 +4705,9 @@ output keeps its samples and its name). They reach both engines' suppressor:
   9.4, 4.6 and 2.7 dB low at 0, 10 and 20 dB (mean; median 10.3, 5.0 and
   2.8). It now reads 6.9, 2.1 and 0.2 dB low (median 7.8, 2.5 and 0.3). The
   remainder under 10 dB is the ML power's clip at -27 dB, not the log
-  average. The fact-check (`VERIFIED.md`) does not cover this correction.
+  average. The v2 research fact-check
+  (`D:/ai_restore_work/v2_research/VERIFIED.md`, not in the repository) does
+  not cover this correction.
   An exact inverse of that clip's bias read within 0.3 dB at every SNR, but
   it raised the musical-noise proxy from 4.6 to 20.4 dB^2 (the shipped
   estimator 11.7) and the hiss left in the pauses from -67.4 to -61.2 dB, so
