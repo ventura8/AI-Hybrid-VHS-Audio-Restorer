@@ -72,12 +72,14 @@ from pathlib import Path, PureWindowsPath
 
 import yaml
 
+from modules.clip_native import DECODE_TIMEOUT_S
 from scripts import confirm_presets_feature as feature_settings
 from scripts import confirm_presets_inputs as inputs_mode
 from scripts import confirm_presets_mode as mode_settings
 from scripts import confirm_presets_search as search_settings
 from scripts.cli_paths import checked_name, checked_number, checked_python, checked_token, confined_path, scratch_dir
 from scripts.confirm_presets_plumbing import (
+    GIT_TIMEOUT_S,
     audio_sha,
     check_incumbent,
     main_worktree,
@@ -165,9 +167,23 @@ def work_root(environ=None):
     return Path(value) if value else WORK_FALLBACK
 
 
+PROCESS_QUERY_TIMEOUT_S = 60
+PROCESS_QUERY_TIMED_OUT = "(the process query timed out)"
+
+
 def busy():
     """Other restorations, sweeps or scorings running on this machine (their command lines)."""
-    out = subprocess.run(
+    try:
+        out = _process_lines()
+    except subprocess.TimeoutExpired:
+        # A query that hangs says nothing about the machine: read it as busy (unknown), never as idle.
+        return [PROCESS_QUERY_TIMED_OUT]
+    return other_jobs(out.splitlines())
+
+
+def _process_lines():
+    """The python.exe command lines Get-CimInstance lists, under PROCESS_QUERY_TIMEOUT_S."""
+    return subprocess.run(
         [
             tool("powershell"),
             "-NoProfile",
@@ -178,8 +194,8 @@ def busy():
         text=True,
         encoding="utf-8",
         errors="replace",
+        timeout=PROCESS_QUERY_TIMEOUT_S,
     ).stdout
-    return other_jobs(out.splitlines())
 
 
 def checked_only(only):
@@ -607,7 +623,12 @@ def renders(ctx, kind, tag, presets, out, wanted, max_clips):
 def proof_key(ctx, presets):
     """The skip proof's key: the incumbent's revision and config, the candidate's commit and config with `presets`."""
     head = subprocess.run(
-        [tool("git"), "-C", str(ctx.candidate), "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace"
+        [tool("git"), "-C", str(ctx.candidate), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=GIT_TIMEOUT_S,
     ).stdout.strip()
     candidate = hashlib.sha256(candidate_config(ctx, presets).encode("utf-8")).hexdigest()
     return {**provenance_key(ctx), "candidate": head, "candidate_config_sha256": candidate}
@@ -672,7 +693,9 @@ def _score_fixture(side, row, target, tmp, score_pair):
         if video:
             wav = tmp / f"{label}.wav"
             subprocess.run(
-                [tool("ffmpeg"), "-v", "error", "-y", "-i", str(video), "-vn", "-acodec", "pcm_f32le", "-ar", "44100", str(wav)], check=True
+                [tool("ffmpeg"), "-v", "error", "-y", "-i", str(video), "-vn", "-acodec", "pcm_f32le", "-ar", "44100", str(wav)],
+                check=True,
+                timeout=DECODE_TIMEOUT_S,
             )
             scores[label] = score_pair(target, wav)
     return scores

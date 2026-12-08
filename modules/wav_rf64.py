@@ -6,7 +6,7 @@ reads such a file to its end, but soundfile reads 536,870,911 frames and stops, 
 soundfile silently drops the tape's tail. Measured on a 3.6 h 48 kHz stereo float file (2026-12-04,
 D:/ai_restore_work/v151_v2_confirm/WAV_RF64.md): 622,080,000 frames written, 536,870,911 read.
 
-- ffmpeg writers take `ffmpeg_rf64_args(source, rate)`: nothing (today's bytes) when the output fits a RIFF WAV,
+- ffmpeg writers take `ffmpeg_rf64_args(source, rate, ffprobe)`: nothing (today's bytes) when the output fits a RIFF WAV,
   `RF64_AUTO_ARGS` when it may not. `-rf64 auto` alone writes a 28-byte JUNK chunk into every WAV at any size,
   which would change the bytes of every small intermediate and of every cathar input.
 - soundfile writers take `sf_format(frames, channels)`: "WAV" (today's bytes) under the limit, "RF64" past it.
@@ -63,7 +63,7 @@ def _probe_seconds_channels(source, ffprobe):
     return _stream_seconds(streams, data.get("format", {})), channels
 
 
-def ffmpeg_rf64_args(source, rate, ffprobe="ffprobe"):
+def ffmpeg_rf64_args(source, rate, ffprobe):
     """The ffmpeg wav muxer arguments for a float WAV at `rate` rendered from all of `source`: `()` (no JUNK chunk,
     today's bytes) while its sizes fit 32 bits by `sf_format`'s rule, `RF64_AUTO_ARGS` past it or when the source
     cannot be probed (a truncated tail costs more than a JUNK chunk)."""

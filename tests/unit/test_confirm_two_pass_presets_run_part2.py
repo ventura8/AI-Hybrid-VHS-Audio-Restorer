@@ -125,3 +125,13 @@ def test_split_halves_render_and_score_their_own_inputs(world, monkeypatch):
         driver.step_local(ctx, out, [], args)
         scored.append(json.loads((out / "local_verdict.json").read_text(encoding="utf-8"))["summary"]["of"])
     assert sum(scored) == len(names)
+
+
+def test_busy_reads_a_timed_out_query_as_busy(monkeypatch):
+    def hang(cmd, **kw):
+        assert kw["timeout"] == driver.PROCESS_QUERY_TIMEOUT_S
+        raise driver.subprocess.TimeoutExpired(cmd, kw["timeout"])
+
+    fake_run(monkeypatch, hang)
+    monkeypatch.setattr(driver, "tool", lambda name: name)
+    assert driver.busy() == [driver.PROCESS_QUERY_TIMED_OUT]

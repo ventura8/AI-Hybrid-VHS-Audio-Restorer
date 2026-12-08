@@ -15,6 +15,7 @@ from modules.clip_native import DECODE_TIMEOUT_S
 from scripts.confirm_presets_tally import STEP_COMPLETE, blob_mismatches, eta_text
 
 SCORE_WORKERS = 3
+GIT_TIMEOUT_S = 120
 CODE_PATHS = ("modules", "scripts", "restore_audio_hybrid.py", "config.yaml")
 
 
@@ -36,6 +37,7 @@ def main_worktree(repo):
         encoding="utf-8",
         errors="replace",
         check=True,
+        timeout=GIT_TIMEOUT_S,
     ).stdout
     return Path(out.splitlines()[0].split(" ", 1)[1])
 
@@ -99,7 +101,13 @@ def check_incumbent(ctx):
         return
     git = [tool("git"), "-C", str(ctx.candidate)]
     listing = subprocess.run(
-        [*git, "ls-tree", "-r", ctx.rev, "--", *CODE_PATHS], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True
+        [*git, "ls-tree", "-r", ctx.rev, "--", *CODE_PATHS],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
+        timeout=GIT_TIMEOUT_S,
     ).stdout
     wanted = {line.split("\t", 1)[1]: line.split()[2] for line in listing.splitlines()}
     held = subprocess.run(
@@ -109,6 +117,7 @@ def check_incumbent(ctx):
         encoding="utf-8",
         errors="replace",
         check=True,
+        timeout=GIT_TIMEOUT_S,
     )
     differ = blob_mismatches(wanted, held.stdout.split()) + untracked_code(ctx.incumbent)
     if differ:
@@ -126,6 +135,7 @@ def untracked_code(repo):
         encoding="utf-8",
         errors="replace",
         check=True,
+        timeout=GIT_TIMEOUT_S,
     ).stdout
     return [f"untracked {line}" for line in out.splitlines() if line.endswith(".py")]
 
