@@ -139,7 +139,9 @@ PROGRAMME_SHIFT = 1
 # the unmoved median, inverted, already explains to within `PROGRAMME_SHAPE_SHARE` of its size keeps the unmoved
 # median's (negative) scale. Round 10 dropped every shift correlating under half the median's energy, which on a
 # median ringing at 4 samples a period or fewer (fs/4 to fs/3, correlation -0.41 at fs/3) refused a real glitch
-# located a sample off.
+# located a sample off. Round 12: each moved median is scaled by its own energy (the unmoved one's misread the
+# shift that drops the first sample), and a change keeps the unmoved scale, of either sign, where the unmoved median
+# explains it to within `PROGRAMME_SHAPE_SHARE` of its own size and it is at least that share of the median's.
 # Presence is judged over this many fields either side: the train is there when their glitches' median envelope
 # stands this far over the median half a field away, and a field there keeps its glitch at `LOCATE_MIN` or at this
 # share of its neighbours' level, whichever is lower.
@@ -939,17 +941,25 @@ def _best_fit(changes, template, energy):
     """Each change's (scale, distance) against the template moved by up to `PROGRAMME_SHIFT` samples, the closest.
 
     A glitch located a sample off its head's median reads, on a ringing glitch, as pointing against it; in template
-    mode those are exactly the fields the template leaves to interpolation (round 9). A change the unmoved template,
-    inverted, explains on its own keeps the unmoved scale, so its polarity still refuses it (rounds 10 and 11).
+    mode those are exactly the fields the template leaves to interpolation (round 9). A change the unmoved template
+    explains on its own keeps the unmoved scale, so an inverted one is still refused (rounds 10-12). Each moved
+    template is scaled by its own energy (round 12).
     """
     shifted = np.stack([_shift(template, step) for step in range(-PROGRAMME_SHIFT, PROGRAMME_SHIFT + 1)])
-    scales = changes @ shifted.T / energy
+    energies = (shifted * shifted).sum(axis=1)
+    scales = changes @ shifted.T / np.where(energies > 0.0, energies, 1.0)
     shapes = np.linalg.norm(changes[:, None, :] - scales[:, :, None] * shifted[None, :, :], axis=2)
     best = np.argmin(shapes, axis=1)
     rows = np.arange(len(changes))
     unmoved = scales[:, PROGRAMME_SHIFT]
-    inverted = (unmoved < 0.0) & (shapes[:, PROGRAMME_SHIFT] <= PROGRAMME_SHAPE_SHARE * np.sqrt(energy))
-    return np.where(inverted, unmoved, scales[rows, best]), shapes[rows, best]
+    return np.where(_explained(changes, shapes[:, PROGRAMME_SHIFT], energy), unmoved, scales[rows, best]), shapes[rows, best]
+
+
+def _explained(changes, residual, energy):
+    """Changes the unmoved template explains to within `PROGRAMME_SHAPE_SHARE` of their own size, when that size is at
+    least `PROGRAMME_SHAPE_SHARE` of the template's (round 12: a small change is not forced onto the unmoved sign)."""
+    size = np.linalg.norm(changes, axis=1)
+    return (residual <= PROGRAMME_SHAPE_SHARE * size) & (size >= PROGRAMME_SHAPE_SHARE * np.sqrt(energy))
 
 
 def _shift(template, step):
