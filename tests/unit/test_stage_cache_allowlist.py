@@ -23,6 +23,7 @@ WHOLE = "*"
 
 # key -> (constant in modules/config.py, the sites allowed to read it: "<module>:<qualified function>" or "<module>:*").
 READ_SITES = {
+    # "two_pass_stamps.py:<module>" is the key's name in NON_RENDER_KEYS (left out of the resume digest), never a read.
     # The post-neural air gate reads whether the polish has a shelf to skip.
     "enable_linear_air": ("ENABLE_LINEAR_AIR", {"filters.py:_build_linear_air_filter", "post_neural_suppress.py:_shelf_on"}),
     "linear_air_gain_db": ("LINEAR_AIR_GAIN_DB", {"filters.py:_build_linear_air_filter", "post_neural_suppress.py:_shelf_on"}),
@@ -97,7 +98,7 @@ READ_SITES = {
         {"two_pass.py:*", "batch_jobs.py:presets_enabled", "batch_jobs.py:concurrent_render_ram_gb", "batch_jobs.py:_cathar_repair_keyed"},
     ),
     "two_pass_engine_per_scene": ("TWO_PASS_ENGINE_PER_SCENE", {"two_pass.py:*"}),
-    "two_pass_engine_ear_pick": ("TWO_PASS_ENGINE_EAR_PICK", {"two_pass.py:*"}),
+    "two_pass_engine_ear_pick": ("TWO_PASS_ENGINE_EAR_PICK", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_rule_damage_cathar": ("TWO_PASS_RULE_DAMAGE_CATHAR", {"two_pass.py:*"}),
     "two_pass_repair_events": ("TWO_PASS_REPAIR_EVENTS", {"two_pass.py:*"}),
     # The defect map reaches the chain only through the group strategy (keyed); the print source is post-neural.
@@ -112,9 +113,9 @@ READ_SITES = {
     "two_pass_segmenter": ("TWO_PASS_SEGMENTER", {"two_pass.py:*"}),
     "two_pass_bocpd_lambda": ("TWO_PASS_BOCPD_LAMBDA", {"two_pass.py:*"}),
     "two_pass_pad_s": ("TWO_PASS_PAD_S", {"two_pass_switch.py:pad_samples"}),
-    "two_pass_crossfade_s": ("TWO_PASS_CROSSFADE_S", {"two_pass_stitch.py:*"}),
+    "two_pass_crossfade_s": ("TWO_PASS_CROSSFADE_S", {"two_pass_stitch.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_seam_fade": ("TWO_PASS_SEAM_FADE", {"two_pass_stitch.py:*", "two_pass_stamps.py:<module>"}),
-    "two_pass_ear_pick_min_s": ("TWO_PASS_EAR_PICK_MIN_S", {"two_pass.py:*"}),
+    "two_pass_ear_pick_min_s": ("TWO_PASS_EAR_PICK_MIN_S", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "ear_judge_prefer_music": ("EAR_JUDGE_PREFER_MUSIC", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_preset_min_s": ("TWO_PASS_PRESET_MIN_S", {"two_pass_group_presets.py:*", "two_pass_stamps.py:<module>"}),
     # preset_render.py names the module two_pass_presets, the same token as the key; it reads no setting.
@@ -170,7 +171,7 @@ READ_SITES = {
     # Pass 1 writes the defect map (two_pass_maps.write_defect_map) for event repair to read.
     "two_pass_defect_map": ("TWO_PASS_DEFECT_MAP", {"two_pass_maps.py:*"}),
     # model_switch.py (SKIPPED) turns it into presets while config.py normalises; two_pass_switch offers it.
-    "two_pass_model_candidates": ("TWO_PASS_MODEL_CANDIDATES", {"two_pass_switch.py:*"}),
+    "two_pass_model_candidates": ("TWO_PASS_MODEL_CANDIDATES", {"two_pass_switch.py:*", "two_pass_stamps.py:<module>"}),
 }
 
 # processing and cathar's mode run the post-cache stages; the two post-neural hiss stages import the
