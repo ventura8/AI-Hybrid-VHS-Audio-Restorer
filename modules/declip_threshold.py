@@ -461,12 +461,23 @@ def _hold_tolerance(moves, level):
 
 
 def _hold_length(arrival, level, tol, rate):
-    """`SHORT_HOLD` when the `arrival` moves (led by the step out of the run) end in a ramp or a step, else `SETTLE_S`
-    at `rate` in samples."""
+    """`SHORT_HOLD` when the `arrival` moves (led by the step out of the run) end in a ramp or a step not cut short
+    by a rail, else `SETTLE_S` at `rate` in samples."""
     last = arrival[-ARRIVAL_MOVES:]
-    if np.all(last < -max(EDGE_REL * level, 2.0 * tol)):
+    if np.all(last < -max(EDGE_REL * level, 2.0 * tol)) and not _cut_short(last):
         return SHORT_HOLD
     return int(round(SETTLE_S * (rate or DEFAULT_RATE)))
+
+
+# Review fix 8: a hard clip's edge runs down the waveform's slope onto the other rail, which stops it part way through
+# a sample step (the last move under `CUT_SHARE` of the one before), while a ramp or a staircase lands on its level in
+# a whole step.
+CUT_SHARE = 0.9
+
+
+def _cut_short(last):
+    """True when the final arrival move in `last` is under `CUT_SHARE` of the move before it (a rail cut it)."""
+    return len(last) > 1 and bool(last[-1] > CUT_SHARE * last[-2])
 
 
 def _holds_level(side, tol, length):
