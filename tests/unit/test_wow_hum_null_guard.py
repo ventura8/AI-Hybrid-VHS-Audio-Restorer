@@ -4,8 +4,9 @@ A hum and a whine wobbling on their own at rates within 10 % of each other reach
 (8.7-9.2 on 30 s scenes) because the Bartlett count cannot tell two sinusoids that drift in and out of phase from
 one shared drift. On 30-60 s scenes only the slope range and the 20 ms lag check in `_follows` refuse them, so
 loosening either must fail here. On 12 s scenes some are refused earlier by z under `MIN_Z`: seed 4 at 50 Hz
-(z 1.6), seed 4 at 60 Hz (z 1.6) and seed 6 at 60 Hz (z 1.0). The generator is the review probe's (0.3 % peak sinusoidal wobbles at 0.5-3 Hz, the hum's rate 0.9-1.1
-times the whine's, a 2nd mains harmonic over hiss), sampled at 4 kHz so the 60 s scenes stay fast."""
+(z 1.6), seed 4 at 60 Hz (z 1.6) and seed 6 at 60 Hz (z 1.0). The generator is the review probe's (0.3 % peak
+sinusoidal wobbles at 0.5-3 Hz, the hum's rate 0.9-1.1 times the whine's, a 2nd mains harmonic over hiss), sampled
+at 4 kHz so the 60 s scenes stay fast."""
 
 import re
 import types
