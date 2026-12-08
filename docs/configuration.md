@@ -3980,9 +3980,13 @@ Review fixes 6 and 7 (2026-12-08):
   quantiser step, not a pedestal. A held step beside the rail run shorter
   than 0.1 of the run (`STEP_SHARE`) is the clip's slope, so 8- and 12-bit
   staircases read as clips.
-- Known open issue: a hard clip whose other rail sits at or above zero can
-  still be missed when the rail runs are short; a fix (clip-verdict-fix-8)
-  is in progress.
+- Fix 8: the short hold after a ramp or step applies only when the edge
+  was not cut short. `_cut_short` is true when the last arrival move is
+  under 0.9 (`CUT_SHARE`) of the move before it, that is when a rail
+  stopped the edge mid-step; such a run needs the full `SETTLE_S` hold and
+  stays a clip, while an evenly stepped ramp keeps the 4-sample hold. 1 kHz
+  clips whose lower rail sits at 0.0 or 0.05 read clipped again at 44.1
+  and 96 kHz; the 200 Hz and -0.9 cases are unchanged.
 
 It waits for the ear's screen.
 

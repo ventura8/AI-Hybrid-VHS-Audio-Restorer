@@ -2381,6 +2381,11 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   at 44.1 kHz, timed from the rate; 4 after a ramp or step) within a
   noise-aware tolerance (max of `FLAT_TOL` x level and 6x the robust noise,
   capped at 1e-3), and its settled level must not sit under zero; a held
-  step under 0.1 of the rail run is a staircase slope. Open: a hard clip
-  whose other rail sits at or above zero can be missed when rail runs are
-  short (clip-verdict-fix-8 in progress).
+  step under 0.1 of the rail run is a staircase slope. Fix 8
+  (`_cut_short`): the short hold needs the last arrival move at least 0.9
+  (`CUT_SHARE`) of the move before it, so a rail that cut the edge
+  mid-step needs the full hold and stays a clip (1 kHz clips with the
+  other rail at 0.0 or 0.05 read clipped again; `declip_threshold.py` at
+  100% coverage). Identity tests pin v1.5.1 with the v1.5.2 keys off; an
+  18 s Tele7abc CPU render at defaults matched v1.5.1 byte for byte in
+  `auto_pure_linear` and `cathar`.
