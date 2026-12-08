@@ -214,8 +214,24 @@ def per_frame(timeline, offsets, rows, times=None):
     instead of stepping once per 100 ms row (the ends held)."""
     if times is None:
         return offsets[np.asarray(rows)]
-    position = timeline.tape_samples(np.asarray(times, dtype=np.float64)) / float(timeline.hop)
-    return np.interp(position, np.arange(len(offsets)) + 0.5, offsets)
+    times = np.asarray(times, dtype=np.float64)
+    position = timeline.tape_samples(times) / float(timeline.hop)
+    low, high = _piece_rows(timeline, times)
+    return np.interp(np.clip(position, low, high), np.arange(len(offsets)) + 0.5, offsets)
+
+
+def _piece_rows(timeline, times):
+    """Per frame (render seconds), the centres of the first and last rows of the tape piece it plays, so `per_frame`
+    never reads toward a row the render does not play there (dropped tape, the far side of a cut): within its piece's
+    last half row a frame holds the edge row's value."""
+    position = times * float(timeline.rate)
+    low = np.full(len(times), -np.inf)
+    high = np.full(len(times), np.inf)
+    for lo, hi, offset in timeline.pieces:
+        inside = (position >= offset) & (position < offset + hi - lo)
+        low[inside] = lo // timeline.hop + 0.5
+        high[inside] = (hi - 1) // timeline.hop + 0.5
+    return low, high
 
 
 def curve(timeline, rows, knob, base, table=None, times=None):
