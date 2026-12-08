@@ -145,6 +145,7 @@ def correct_file(source, target, bounds):
     corrected scenes' time maps are saved beside it (`wow_warp.WARP_NAME`), so pass 1's positions follow the warp."""
     if _overlapping(bounds):
         log_msg("    [Wow] WARNING: the scenes overlap; wow correction skipped, the tape goes on as it is.", level="WARNING")
+        (Path(target).parent / WARP_NAME).unlink(missing_ok=True)
         return source
     warps = []
     with sf.SoundFile(str(source)) as reader, atomic_target(target) as partial:
