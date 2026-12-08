@@ -191,6 +191,8 @@ class SceneMono:
         return _read(self.reader, self.start + lo, max(0, hi - lo)).mean(axis=1)
 
     def __array__(self, dtype=None, copy=None):
+        """The whole mono as an array. Each read is a fresh array, so numpy's `copy` request needs no action."""
+        del copy
         return np.asarray(self[:], dtype=dtype)
 
 
