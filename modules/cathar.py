@@ -12,7 +12,6 @@ Orchestrates multi-stage deterministic DSP filtering using the Cathar engine:
 
 import errno
 import functools
-import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -38,6 +37,8 @@ from . import (
     noiseprint_quantile,
     tape_context,
 )
+from .cathar_cache import cathar_cache_matches as _cathar_cache_matches
+from .cathar_cache import command_cache_key as _build_cathar_cache_key
 from .cathar_pause_windows import (
     NOISEPRINT_CROSSFADE_S,
     NOISEPRINT_HOP_S,
@@ -46,6 +47,7 @@ from .cathar_pause_windows import (
     _stitch_windows,
     _window_levels,
 )
+from .cathar_probe import quietest_probe_start as _evaluate_quiet_probes
 from .cathar_wav import cathar_files
 from .config import (
     CATHAR_ALPHA,
@@ -135,18 +137,6 @@ def _promote_cathar_tmp(tmp_wav, output_wav, step_label):
     raise RuntimeError(f"Cathar {step_label} failed: Output audio is invalid or empty.")
 
 
-def _build_cathar_cache_key(cmd_args, input_wav):
-    """Computes identity hash and command cache payload for a Cathar step."""
-    digest = hashlib.sha256()
-    with input_wav.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return {
-        "command": list(cmd_args),
-        "input_sha256": digest.hexdigest(),
-    }
-
-
 def _is_cathar_cached(cmd_args, input_wav, output_wav, cache_path):
     """Checks if a valid output artifact and matching sidecar cache exists."""
     if not (is_valid_audio(output_wav) and cache_path.is_file()):
@@ -214,14 +204,6 @@ def _run_confinable(stage, cmd_args, input_wav, output_wav, labels, runner=_run_
     if confined == cathar_spans.EVENTS:
         cmd_args, runner = cathar_spans.keyed(stage, cmd_args), functools.partial(cathar_spans.run_on_events, stage)
     return _run_cathar_step(cmd_args, input_wav, output_wav, *labels, runner)
-
-
-def _cathar_cache_matches(cache_path, cache_key):
-    """Returns whether a Cathar artifact sidecar matches this exact command/input."""
-    try:
-        return cache_path.is_file() and json.loads(cache_path.read_text(encoding="utf-8")) == cache_key
-    except (OSError, json.JSONDecodeError):
-        return False
 
 
 def _cathar_dewind_step(input_wav, output_dir, cutoff=CATHAR_DEWIND_CUTOFF, total_duration=None):
@@ -446,22 +428,6 @@ def _cathar_dewow_step(input_wav, output_dir, total_duration=None):
     except RuntimeError as exc:
         log_msg(f"    [Cathar] Dewow stage bypassed due to upstream error: {exc}", is_error=True)
         return input_wav
-
-
-def _evaluate_quiet_probes(mono, win):
-    max_start = len(mono) - win
-    if max_start <= 0:
-        return 0
-    positions = np.linspace(0, max_start, min(40, max_start + 1), dtype=int)
-    best_pos, min_rms = 0, float("inf")
-    for pos in positions:
-        pos = int(pos)
-        end_pos = pos + win
-        chunk = mono[pos:end_pos]
-        rms = float(np.sqrt(np.mean(chunk**2) + 1e-12))
-        if 1e-6 < rms < min_rms:
-            best_pos, min_rms = pos, rms
-    return best_pos
 
 
 # A preserved work directory must not hand an unguarded print to a guarded request (the
