@@ -8,8 +8,7 @@ import pytest
 from scripts import confirm_presets_inputs as inputs_mode
 from scripts import confirm_presets_mode as mode
 from scripts import confirm_two_pass_presets as driver
-from scripts import score_reference
-from tests.unit.confirm_presets_fakes import FakeMachine, build_world, fake_run
+from tests.unit.confirm_presets_fakes import build_world, run_driver
 
 
 @pytest.fixture(name="world")
@@ -18,14 +17,7 @@ def _world(tmp_path):
 
 
 def _main(world, monkeypatch, extra=()):
-    machine = FakeMachine(world, False)
-    fake_run(monkeypatch, machine)
-    monkeypatch.setattr(score_reference, "score_pair", lambda target, wav: {"lsd_db": 1.0, "residual_noise_db": -30.0})
-    monkeypatch.setattr(driver, "busy", lambda: [])
-    monkeypatch.setattr(driver, "REPO", world["incumbent"])
-    roots = ["--incumbent-repo", str(world["incumbent"]), "--night-root", str(world["night"]), "--work-root", str(world["work"])]
-    driver.main(["apl_v10", *roots, "--steps", "local,rv2", *extra])
-    return machine.calls
+    return run_driver(world, monkeypatch, ["--steps", "local,rv2", *extra]).calls
 
 
 def _ctx(name):

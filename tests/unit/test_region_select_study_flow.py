@@ -38,11 +38,12 @@ def test_decode_runs_ffmpeg_once(tmp_path, monkeypatch):
     """A missing wav is decoded through a part file; an existing one is kept."""
     calls = []
 
-    def fake_run(command, check):
-        calls.append(check)
+    def fake_run(command, check, timeout):
+        calls.append(check and timeout > 0 and command[0] == "/bin/ffmpeg")
         Path(command[-1]).write_bytes(b"x")
 
     monkeypatch.setattr(study.subprocess, "run", fake_run)
+    monkeypatch.setattr(study, "tool", lambda name: f"/bin/{name}")
     wav = tmp_path / "o.wav"
     assert study.decode(tmp_path / "in.mkv", wav) == wav
     assert wav.read_bytes() == b"x"

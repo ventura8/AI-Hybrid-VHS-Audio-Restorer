@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from modules import process_start
+from modules.clip_native import DECODE_TIMEOUT_S
 from scripts.confirm_presets_tally import STEP_COMPLETE, blob_mismatches, eta_text
 
 SCORE_WORKERS = 3
@@ -84,7 +85,7 @@ def _eta(ctx, label, count_fn, total, stop):
 def audio_sha(video):
     """The SHA-256 of `video`'s first audio stream, decoded to float."""
     cmd = [tool("ffmpeg"), "-v", "error", "-i", str(video), "-map", "0:a:0", "-f", "f32le", "-"]
-    return hashlib.sha256(subprocess.run(cmd, capture_output=True, check=True).stdout).hexdigest()
+    return hashlib.sha256(subprocess.run(cmd, capture_output=True, check=True, timeout=DECODE_TIMEOUT_S).stdout).hexdigest()
 
 
 def pool(func, items):

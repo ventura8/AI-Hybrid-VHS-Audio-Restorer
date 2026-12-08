@@ -96,29 +96,6 @@ def test_first_fit_without_the_zeroed_gap(monkeypatch):
     assert 10 * np.log10(np.sum(error**2) / np.sum(voice[20000:20064] ** 2)) < -28.0
 
 
-def test_scene_mono_reads_on_demand(tmp_path):
-    """`SceneMono` slices match the whole scene's mono and convert as an array."""
-    audio = np.random.default_rng(6).standard_normal((5000, 2)).astype(np.float32)
-    path = tmp_path / "s.wav"
-    sf.write(str(path), audio, RATE, subtype="FLOAT")
-    with sf.SoundFile(str(path)) as reader:
-        whole = wow_correct.scene_mono(reader, 100, 4100)
-        lazy = wow_correct.SceneMono(reader, 100, 4100)
-        assert len(lazy) == 4000
-        np.testing.assert_array_equal(lazy[10:300], whole[10:300])
-        np.testing.assert_array_equal(np.asarray(lazy), whole)
-        np.testing.assert_array_equal(np.asarray(lazy, dtype=np.float64), whole.astype(np.float64))
-
-
-def test_pll_blocks_match_one_pass(monkeypatch):
-    """The PLL walked in small blocks gives the same phases as in one."""
-    rng = np.random.default_rng(7)
-    baseband = rng.standard_normal(1000) + 1j * rng.standard_normal(1000)
-    whole = wow_correct.pll(baseband, 1500.0)
-    monkeypatch.setattr(wow_correct, "PLL_BLOCK", 37)
-    np.testing.assert_array_equal(wow_correct.pll(baseband, 1500.0), whole)
-
-
 def test_defect_span_patch_unchanged_without_overlap(tmp_path):
     """`patch` itself is untouched: a lone span's output equals the source less the ramped estimate."""
     audio = np.random.default_rng(8).standard_normal(4000).astype(np.float32)

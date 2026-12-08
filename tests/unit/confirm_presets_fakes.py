@@ -8,6 +8,7 @@ import yaml
 
 from scripts import confirm_presets_plumbing as plumbing
 from scripts import confirm_two_pass_presets as driver
+from scripts import score_reference
 
 NIGHT = {
     "000_tape": "E:/tapes/tape.mp4",
@@ -117,3 +118,15 @@ def fake_run(monkeypatch, handler):
     monkeypatch.setattr(plumbing.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(driver.subprocess, "run", handler)
     return handler
+
+
+def run_driver(world, monkeypatch, args):
+    """main() for preset `apl_v10` on the fake machine with the world's roots and `args`; returns the machine."""
+    machine = FakeMachine(world, False)
+    fake_run(monkeypatch, machine)
+    monkeypatch.setattr(score_reference, "score_pair", lambda target, wav: {"lsd_db": 1.0, "residual_noise_db": -30.0})
+    monkeypatch.setattr(driver, "busy", lambda: [])
+    monkeypatch.setattr(driver, "REPO", world["incumbent"])
+    roots = ["--incumbent-repo", str(world["incumbent"]), "--night-root", str(world["night"]), "--work-root", str(world["work"])]
+    driver.main(["apl_v10", *roots, *args])
+    return machine

@@ -54,7 +54,8 @@ def extract(video, wav, ffmpeg):
     wav.parent.mkdir(parents=True, exist_ok=True)
     temp = wav.with_suffix(".tmp.wav")
     command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-i", str(video), "-vn", "-acodec", "pcm_f32le", "-ar", str(RATE)]
-    subprocess.run([*command, "-rf64", "auto", "-y", str(temp)], check=True)
+    timeout = import_module("modules.clip_native").DECODE_TIMEOUT_S
+    subprocess.run([*command, "-rf64", "auto", "-y", str(temp)], check=True, timeout=timeout)
     os.replace(temp, wav)
     return wav
 
@@ -129,7 +130,7 @@ def markdown(census, mods):
 
 def run(tapes, work, mods):
     """`{"tapes": {slug: census}, "total": census}`, one tape at a time, printing each as it is read."""
-    ffmpeg = mods["utils"].FFMPEG_BIN
+    ffmpeg = import_module("scripts.confirm_presets_plumbing").tool(mods["utils"].FFMPEG_BIN)
     found = {}
     for slug, video in tapes.items():
         folder = work / slug

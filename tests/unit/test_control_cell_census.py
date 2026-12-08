@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from modules import control_curves
+from scripts import confirm_presets_plumbing as plumbing
 from scripts import control_cell_census as census
 
 
@@ -46,9 +47,9 @@ def test_totals_sum_the_tapes_and_cells_order_by_frames():
 def test_extract_runs_ffmpeg_once(monkeypatch, tmp_path):
     calls = []
 
-    def fake_run(command, check):
+    def fake_run(command, check, timeout):
         calls.append(command)
-        assert check
+        assert check and timeout > 0
         (tmp_path / "t" / "audio.tmp.wav").write_bytes(b"x" * 2048)
 
     monkeypatch.setattr(census.subprocess, "run", fake_run)
@@ -63,6 +64,7 @@ def test_main_writes_the_markdown_and_the_json(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(census, "_modules", lambda: mods)
     monkeypatch.setattr(census, "low_priority", lambda: None)
     monkeypatch.setattr(census, "extract", lambda _video, wav, _ffmpeg: wav)
+    monkeypatch.setattr(plumbing.shutil, "which", lambda name: f"/bin/{name}")
     tapes = tmp_path / "tapes.json"
     tapes.write_text(json.dumps({"tata_x": str(tmp_path / "x.mkv")}), encoding="utf-8")
     md, js = tmp_path / "c.md", tmp_path / "c.json"

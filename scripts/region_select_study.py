@@ -25,6 +25,9 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from modules.clip_native import DECODE_TIMEOUT_S
+from scripts.confirm_presets_plumbing import tool
+
 RATE = 44100
 
 
@@ -50,8 +53,8 @@ def decode(media, wav):
     """`media`'s first audio stream as 32-bit float at 44.1 kHz in `wav` (kept when it exists)."""
     if not wav.exists():
         part = wav.with_suffix(".part.wav")
-        command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(media), "-map", "0:a:0"]
-        subprocess.run([*command, "-c:a", "pcm_f32le", "-ar", str(RATE), str(part)], check=True)
+        command = [tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y", "-i", str(media), "-map", "0:a:0"]
+        subprocess.run([*command, "-c:a", "pcm_f32le", "-ar", str(RATE), str(part)], check=True, timeout=DECODE_TIMEOUT_S)
         part.replace(wav)
     return wav
 
