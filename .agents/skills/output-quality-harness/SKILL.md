@@ -493,7 +493,8 @@ their module docstrings hold the full measurements.
   `tata_v4.yaml` and `music_v4.yaml` keep theirs. The app's own judge
   (`modules/ear/judge.py`, the two-pass gate) reads this pair, so a
   multi-scene tape's group choices can change; a one-scene tape never
-  reaches it and keeps its bytes (`test_a_one_scene_tape_never_reaches_the_ear`).
+  reaches it and keeps its bytes
+  (`test_a_one_scene_tape_never_reaches_the_ear`).
   The v1.5.0 Tata gate logs kept the incumbent on every group; the only
   near-tie, SOTI group 5 (incumbent 23.89, cathar 23.88), could flip. The
   group renders were not kept, so a re-run decides it.
@@ -1977,7 +1978,8 @@ within +-1 Hz of the other standard's mains is refused (W), one within
 48 Hz stay unmapped. W+S adds mtv (IA-1000 4 of 5) and moves no other count
 (`HUM_LINE_WHINE.md`, local); the prototype's 6 dB ring-band stand-in
 decided 50 of 169 rows, the scan's search 34, with one margin apart (032,
--11.3 against -30, inaudible either way). The harness reads the IA-1000 hum positives
+-11.3 against -30, inaudible either way). The harness reads the IA-1000 hum
+positives
 on their labelled 60 s excerpts (`ear_hum_reading_gated.labelled`), never
 the 240/480 s ones a prefix glob picks first. The level is the median held
 level (lobe 3 dB over its +-6 Hz
@@ -3531,7 +3533,8 @@ python -m scripts.tune_control_curves [--engine apl|cathar]
 
 ## The Ear Inside the App (v1.5.0)
 
-On 2026-12-01 the ear's source readings moved from `scripts/restoration_quality/`
+On 2026-12-01 the ear's source readings moved from
+`scripts/restoration_quality/`
 into `modules/ear/`, so the app's two-pass restoration can read them, because
 modules never import scripts:
 

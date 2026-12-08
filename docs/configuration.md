@@ -2433,8 +2433,9 @@ a 65 min tape, the RoFormer in two 33 min chunks, peaked at 6.37 GB
 peak charged to one chunk reads 11.6 GB per hour, doubled for margin and
 rounded up, 24. The chunk length itself is unchanged. Otherwise the
 render is not queued and the serial flow renders it after the APL render,
-on the main thread: only the scheduling changes, the same samples
-(`test_a_render_that_does_not_fit_beside_apl_runs_serially_with_the_same_output`).
+on the main thread: only the scheduling changes, the same samples (see
+`test_a_render_that_does_not_fit_beside_apl_runs_serially_with_the_same_output`
+for the test).
 A queued render also reserves its need (`modules/ram_reservations.py`,
 2026-12-03), as the APL neural stage reserves its chunk (32 GB per hour of one
 chunk): while one holds a reservation the other waits until both fit the RAM
@@ -2620,7 +2621,8 @@ settings; it is not user-facing.
 stereo 48 kHz tape, `D:/ai_restore_work/v151_longtape/mem_cathar.csv`
 and `D:/ai_restore_work/v151_longtape/mem_auto.csv`): cathar peaked at
 50.2 GB, in its whole-file SPADE declip: the summed RSS of both per-channel
-processes, about 25.3 GB each, on the 65.4 min declip input (42.9 GiB per hour, `CATHAR_RAM_GB_PER_HOUR`
+processes, about 25.3 GB each, on the 65.4 min declip input (42.9 GiB per hour,
+`CATHAR_RAM_GB_PER_HOUR`
 45); `auto` peaked at 17.35 GB, its APL stages at 7.6 GB. Extrapolated
 linearly, not measured: a 3-4 h tape would take about 21-28 GB in APL and
 about 138-184 GB in cathar's declip.

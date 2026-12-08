@@ -1,7 +1,8 @@
 # RNNoise Pre-Trained Models Provenance & Licensing
 
 The models bundled in this directory are community pre-trained RNNoise model
-weights sourced from the [GregorR/rnnoise-models](https://github.com/GregorR/rnnoise-models)
+weights sourced from the
+[GregorR/rnnoise-models](https://github.com/GregorR/rnnoise-models)
 repository:
 
 - **`cb.rnnn`** (Conjoined Burgers)
@@ -28,7 +29,7 @@ downloaded it again. A checkout made before that rule needs
 ## Licensing Status
 
 According to the upstream repository author
-([GregorR/rnnoise-models README](https://github.com/GregorR/rnnoise-models/blob/master/README.md)):
+([GregorR/rnnoise-models README][upstream]):
 
 > "The model files are not subject to copyright, as they are simply a dump of
 > parameters obtained from an automated training process."
@@ -36,6 +37,9 @@ According to the upstream repository author
 The underlying `rnnoise-nu` software architecture is distributed under a BSD
 3-Clause license. Whether that license extends to these trained parameter files,
 and whether machine-generated weights attract copyright at all, are unsettled
-questions that this repository is not in a position to answer. Treat the upstream
+questions that this repository is not in a position to answer. Treat the
+upstream
 BSD 3-Clause terms as governing, retain the attribution above, and seek your own
 advice before redistributing these files under different terms.
+
+[upstream]: https://github.com/GregorR/rnnoise-models/blob/master/README.md

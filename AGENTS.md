@@ -162,7 +162,8 @@ alignment:
   head-switch buzz repair (field-rate glitches interpolated, never a notch
   comb; `two_pass_buzz_repair`, `two_pass_buzz_template`) and tracked hum
   subtraction (`two_pass_hum_subtract`) ahead of the surgical notch, only
-  inside the events' spans (`modules/defect_span_apply.py`); all off until the ear
+  inside the events' spans (`modules/defect_span_apply.py`); all off until the
+  ear
   confirms them, and those keys stay in the stage-cache key.
   `two_pass_notch_spans` (off) keeps APL's surgical mains and CRT notches
   only inside pass 1's hum and whistle spans, gain-ramped
@@ -334,7 +335,8 @@ The engine supports 10 execution modes configured in `config.yaml`:
     true-peak rule; `loudnorm_linear_fallback`) and `crt_notch_q` are keys
     both engines share; this mode takes its own expander depth
     (`apl_expander_depth_db`, 12 dB), and cathar its own depth and timing
-    since 2026-10-25 (`cathar_expander_*`). With `AI_RESTORE_EVENT_LOG=<dir>` the
+    since 2026-10-25 (`cathar_expander_*`). With `AI_RESTORE_EVENT_LOG=<dir>`
+    the
     sibilant guard, the plosive tamer, the pause floor and the mux record
     what they found (`modules/event_log.py`). With
     `AI_RESTORE_STAGE_CACHE=<absolute dir>` (the loop's `--stage-cache`)
@@ -910,14 +912,15 @@ The repository defines the following modular skills in `.agents/skills/`.
 - [code-linter](.agents/skills/code-linter/SKILL.md): Comprehensive multi-linter
   rules and commands without suppressions.
 - [pipeline-runner](.agents/skills/pipeline-runner/SKILL.md): Execution and
-  diagnosis of `./run_pipeline_locally.sh` (Linux/macOS) or
-  `powershell -NoProfile -ExecutionPolicy Bypass -File .\run_pipeline_locally.ps1`
-  (Windows).
+  diagnosis of `./run_pipeline_locally.sh` (Linux/macOS) or the Windows command
+  `powershell -NoProfile -ExecutionPolicy Bypass`
+  with `-File .\run_pipeline_locally.ps1`.
 - [test-runner](.agents/skills/test-runner/SKILL.md): Unit and integration test
   runners with coverage floor verification.
 - [audio-restoration-engine](.agents/skills/audio-restoration-engine/SKILL.md):
   Deep restoration domain knowledge, DSP graphs, and DTW sync.
-- [hardware-validation](.agents/skills/hardware-validation/SKILL.md): Deterministic
+- [hardware-validation](.agents/skills/hardware-validation/SKILL.md):
+  Deterministic
   fixtures, host hardware auditing, and restoration validation.
 - [markdown-quality](.agents/skills/markdown-quality/SKILL.md): Read-only
   Markdown validation via `mdformat --check` and `pymarkdown`.
@@ -967,7 +970,8 @@ Targeted workflow playbooks are maintained under `.agent/workflows/`:
 
 - [run_full_quality_gate.md](.agent/workflows/run_full_quality_gate.md): Running
   and troubleshooting the full quality pipeline.
-- [run_hardware_validation.md](.agent/workflows/run_hardware_validation.md): Host
+- [run_hardware_validation.md](.agent/workflows/run_hardware_validation.md):
+  Host
   hardware audit and validation playbook.
 - [resolve_pr_review.md](.agent/workflows/resolve_pr_review.md): Step-by-step PR
   review resolution.

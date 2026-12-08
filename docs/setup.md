@@ -50,7 +50,8 @@ sudo rpm -i AI-Hybrid-VHS-Audio-Restorer-v*.rpm
 ### macOS (.pkg & .app Bundle)
 
 Download the native `.pkg` installer from the GitHub Release (`arm64` for
-Apple Silicon M1/M2/M3/M4 or `intel` for x86_64), double-click to install or run:
+Apple Silicon M1/M2/M3/M4 or `intel` for x86_64), double-click to install or
+run:
 
 ```bash
 # Apple Silicon (M1/M2/M3/M4):
