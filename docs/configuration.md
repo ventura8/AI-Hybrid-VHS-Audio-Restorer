@@ -387,7 +387,17 @@
     application's own `models/arnndn/` and `models/` folders, never in a
     `models/` folder of the directory the restorer is launched from, and a
     model file there that is a link pointing outside its folder is skipped; a
-    model that is not found stops the run with a missing-model error.
+    model that is not found stops the run with a missing-model error. -
+    End of stream (v1.5.2): FFmpeg's `arnndn` (cb.rnnn) writes NaN/Inf into
+    its last ~9.5 ms, on one or both channels and differently from run to run
+    (FFmpeg 9.0.1-9.1), which left garbage samples up to about 1.0 in the
+    final's last 1.2 ms. The graph now pads arnndn's input with 0.1 s of
+    silence (`apad`) and trims its 44.1 kHz output to the input's length
+    (`aresample`, `atrim`), so every sample is finite and repeatable; the
+    output is no longer 177 frames longer than its input (arnndn's last
+    partial 10 ms frame). On the 18 s identity clip the denoised stage is
+    bit-identical up to the old non-finite tail. No other mode's FFmpeg
+    stages wrote a non-finite sample.
 
 ## Two-Pass Restoration
 
