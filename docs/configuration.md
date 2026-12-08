@@ -5949,6 +5949,26 @@ and `apl_music_neural_model` both name an MDXC `.ckpt` and
 model, the shipped one, follows the chain's VR choice and keeps 32. Only
 the scheduling moves, never a sample (see "Concurrent cathar renders").
 
+Every child shares the model store, `models/`. A model file is deleted
+only when it is empty or fails audio-separator's published SHA-256
+(`audio_separator/model-checksums.json`), and the verify, delete, download
+and load run under `models/<name>.lock` (`modules/model_store.py`, v1.5.2),
+so one child downloads and the others load its verified file. A load out
+of memory keeps the file and fails that child's file
+(`memory_guard.reraise_unrecoverable`), which the batch restores alone.
+Until v1.5.2 any load failure purged the file: one child's out-of-memory
+error (audio-separator calls it "corrupt") deleted the good 913 MB
+checkpoint under the others, which then re-downloaded it together and
+collided on the rename (`WinError 5`, 2026-11-29 and 2026-12-02).
+
+Loads of the same model are therefore serialized across a batch: a child
+waits for the one holding the lock, logs a WARNING naming the model once it
+has waited more than 60 s, and fails its file after 1800 s
+(`LOCK_TIMEOUT_S`). A file with no published checksum is never deleted, and
+it or a download or network failure loads once more, as before v1.5.2. The
+lock file is created in the models directory, so a read-only models
+directory now fails every load.
+
 `batch_jobs` (`auto` when unset and in the bundled `config.yaml`; an
 integer 1-16 pins it) is how many files restore at the same time when a
 folder or several files are given.

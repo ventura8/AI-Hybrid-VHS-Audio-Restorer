@@ -1385,7 +1385,7 @@ version = "4.3.3"
 description = "A platform independent file lock."
 optional = false
 python-versions = ">=3.11"
-groups = ["dev", "ml"]
+groups = ["main", "dev", "ml"]
 files = [
     {file = "filelock-4.3.3-py3-none-any.whl", hash = "sha256:a03c1dac54ffe24bd0e8478b37aa19d8f89186a9ccc90e2acac88ad809deb3b3"},
     {file = "filelock-4.3.3.tar.gz", hash = "sha256:91d2427a74e2a5e78a1c94fc348dc8803b5f3f64dc5d6e6bab10bad29278650f"},
@@ -6394,4 +6394,4 @@ numpy = ">=1.20.0"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.13"
-content-hash = "63145be97ab31bfc9941b0d51ae159ace2efffe160292f57181bd8ce5eba8f99"
+content-hash = "b07628d8acfda2ff1f40f59330f510c58282cc47b1f225a661adf8cedbd849c5"

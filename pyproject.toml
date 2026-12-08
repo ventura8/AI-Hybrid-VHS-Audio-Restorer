@@ -24,6 +24,9 @@ pyyaml = "^6.0.4"
 # neural chunk size (modules/denoise_chunking.py). It used to arrive only through accelerate in the
 # ml group, so an install without ml (Intel Macs) read logical cores and no RAM: no memory admission.
 psutil = "^7.2.2"
+# filelock: the per-model inter-process lock of modules/model_store.py (batch children share models/);
+# it used to arrive only through the dev and ml groups.
+filelock = "^4.3.3"
 tqdm = "^4.70.1"
 pyloudnorm = "^0.2.0"
 # numba: the head-switching buzz repair's Burg recursion compiled (modules/burg_kernel.py), bit-identical

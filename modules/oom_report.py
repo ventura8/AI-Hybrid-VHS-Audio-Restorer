@@ -9,12 +9,16 @@ parent restores it again alone (`restore_audio_hybrid._retry_alone`).
 """
 
 import subprocess
+import urllib.error
 
 # Windows' ERROR_COMMITMENT_LIMIT: "The paging file is too small for this operation to complete."
 WINERROR_PAGING_FILE = 1455
 # How an allocation failure reads in a message or a child's stderr.
 _MARKERS = ("defaultcpuallocator: not enough memory", "unable to allocate", "paging file is too small", "memoryerror")
 _CHAIN_LIMIT = 8
+# A download or network failure: the file may be fine, so the load runs once more without deleting it.
+_TRANSIENT_TYPES = (ConnectionError, TimeoutError, urllib.error.URLError)
+_TRANSIENT_MODULES = ("requests", "urllib3", "http.client", "socket")
 
 
 def _chain(exc):
@@ -94,15 +98,27 @@ def _load_reporting_oom(load, model_name, log):
 
 
 def load_model_or_purge(load, model_name, purge, log):
-    """Runs `load`; a failure other than memory purges the model file and loads once more.
+    """Runs `load`; a failure other than memory loads once more when `purge` returns True (it deleted a corrupt
+    file, or the file has no published checksum to judge it by) or the failure was a download or network error.
 
-    An allocation failure, first time or on the retry, raises `MemoryError` and never purges.
+    An allocation failure, first time or on the retry, raises `MemoryError` and never purges; a failure on a
+    file `purge` keeps (it returns False) raises as it came.
     """
     try:
         _load_reporting_oom(load, model_name, log)
     except MemoryError:
         raise
     except Exception as exc:  # audio-separator raises anything from a bad checkpoint
-        log(f"    [Warning] Initial model load failed ({exc}). Purging local file and retrying...", is_error=True)
-        purge(model_name)
+        log(f"    [Warning] Initial model load failed ({exc}). Checking the local file...", is_error=True)
+        if not purge(model_name) and not is_transient_failure(exc):
+            raise
         _load_reporting_oom(load, model_name, log)
+
+
+def _is_transient(exc):
+    return isinstance(exc, _TRANSIENT_TYPES) or type(exc).__module__.split(".")[0] in _TRANSIENT_MODULES
+
+
+def is_transient_failure(exc):
+    """Whether `exc` or anything in its cause chain is a download or network failure (worth one more try)."""
+    return any(_is_transient(item) for item in _chain(exc))

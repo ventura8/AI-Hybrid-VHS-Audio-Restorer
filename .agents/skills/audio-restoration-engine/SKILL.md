@@ -1657,7 +1657,12 @@ audio alignment, or FFmpeg multiplexing.
   one file at a time since v1.5.1 (`batch_jobs.two_pass_job_count`; the user,
   2026-12-02: "lets hold off Batch parallelism for a future release. have it
   disabled for two pass for now"), until parallel batches are measured for
-  two-pass. With two-pass off the lever is `batch_jobs`: files at once, each in
+  two-pass. Batch children share `models/`: `modules/model_store.py`
+  deletes a model only when it is empty or fails audio-separator's published
+  SHA-256, under `models/<name>.lock` (one child downloads); a load out of
+  memory keeps the file and goes to `memory_guard.reraise_unrecoverable`
+  (until v1.5.2 any load failure purged the shared checkpoint, 2026-11-29 and
+  2026-12-02). With two-pass off the lever is `batch_jobs`: files at once, each in
   a child interpreter, outputs unchanged. `auto` (the default since v1.4.3,
   `modules/batch_jobs.py`) reads the hardware's totals, never free memory (a
   running restoration skews it): cathar one job per physical core, the FFmpeg

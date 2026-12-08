@@ -128,3 +128,31 @@ def test_model_retry_other_failure_propagates():
     with patch.object(processing, "_purge_corrupted_model_file"), patch.object(processing, "log_msg"):
         with pytest.raises(RuntimeError, match="still bad"):
             processing._load_separator_model(separator, "model.ckpt")
+
+
+@pytest.mark.parametrize("exc", [ConnectionError("reset"), TimeoutError("slow")])
+def test_transient_failure_loads_once_more_without_purging(exc):
+    """A download or network failure retries even when purge kept the file."""
+    load = MagicMock(side_effect=[exc, None])
+    purge = MagicMock(return_value=False)
+    oom_report.load_model_or_purge(load, "model.ckpt", purge, MagicMock())
+    assert load.call_count == 2
+
+
+def test_permanent_failure_on_a_kept_file_raises():
+    """A non-transient failure on a file purge kept raises without a retry."""
+    load = MagicMock(side_effect=RuntimeError("bad header"))
+    with pytest.raises(RuntimeError):
+        oom_report.load_model_or_purge(load, "model.ckpt", MagicMock(return_value=False), MagicMock())
+    assert load.call_count == 1
+
+
+def test_transient_found_in_the_cause_chain():
+    """A wrapped network error still counts as transient."""
+    try:
+        try:
+            raise ConnectionError("reset")
+        except ConnectionError as inner:
+            raise ValueError("download failed") from inner
+    except ValueError as outer:
+        assert oom_report.is_transient_failure(outer)
