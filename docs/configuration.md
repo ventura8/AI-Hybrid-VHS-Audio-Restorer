@@ -1235,7 +1235,11 @@ there, but the melody repeats exactly and real music does not, so the
 threshold stays at 0.6 until a corpus of real music and speech gaps (or a
 material gate copying on music only) settles it. Not yet heard
 on tape: the ear's screen (`--feature two_pass_gap_similarity`, with
-`two_pass_defect_repair` on) decides it.
+`two_pass_defect_repair` on) decides it. APL only (inside
+`event_repair.repair_file`; cathar fills dropouts with its own inpaint): a
+cathar-rendered group renders as with the key off, so its screen reads a tie
+there by construction; the copy reaches cathar only through the noise-print
+source with `two_pass_repair_before_print` on.
 
 The map writes each severity in its detector's unit; the repair reads it on
 0-1 (`event_repair.SEVERITY_SCALES`, since 2026-12-03; every event used to
@@ -1453,7 +1457,10 @@ The key stays in the stage-cache key: it moves the neural input.
 keeps its bytes) read pass 1's defect map, version 1, from the strategy's
 `defect_map` (the map or the path of its JSON file; events in samples at the
 map's `sample_rate`, in the timeline of the file being repaired, `channel`
-null for every channel). `apl_chain.defect_repairs` runs them in APL ahead of
+null for every channel). APL only: a cathar-rendered group renders as with the
+key off (cathar's own dehum runs on the whole file regardless), so its screen
+reads a tie there by construction.
+`apl_chain.defect_repairs` runs them in APL ahead of
 the surgical notch, buzz first, and each writes only inside its events' spans
 (`modules/defect_span_apply.py`): the source's bytes everywhere else, its
 estimate ramped in and out over 100 ms at a span's edges. A span past 60 s (pass
@@ -2383,12 +2390,12 @@ renders"). The ear's confirmation campaign
 | `two_pass_defect_map` | PENDING |
 | `defect_pump_fullband` | PENDING (v1.5.2) |
 | `two_pass_defect_repair` | tripped (1 strict, 0 material): off |
-| `two_pass_gap_similarity` | PENDING (v1.5.2) |
+| `two_pass_gap_similarity` | PENDING (v1.5.2); APL only, cathar ties |
 | `two_pass_repair_before_print` | PENDING |
 | `two_pass_whole_repair` | PENDING (v1.5.2) |
-| `two_pass_buzz_repair` | local 0 material (009 rerun): off, rescreen |
-| `two_pass_buzz_template` | PENDING |
-| `two_pass_hum_subtract` | PENDING |
+| `two_pass_buzz_repair` | 0 material (009 rerun): off, rescreen; APL only |
+| `two_pass_buzz_template` | PENDING; APL only, cathar ties |
+| `two_pass_hum_subtract` | PENDING; APL only, cathar ties |
 | `two_pass_notch_spans` | PENDING (v1.5.2) |
 | `two_pass_wow_correct` | not screened (no Tata scene): off |
 | `two_pass_wow_hum_confirm` | not screened (no Tata scene has wow): off |

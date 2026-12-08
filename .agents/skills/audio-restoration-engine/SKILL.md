@@ -1837,6 +1837,10 @@ Known gaps:
   the same recording (4 s each way) whose 30 ms neighbourhoods match best
   (correlation >= 0.6), energy-matched, crossfaded 5 ms; synthetic 150 ms
   dropout across a note change: AR -0.02 dB, copy -19.8 dB. Not screened.
+  APL only (`event_repair.repair_file`; cathar fills with its own inpaint):
+  a cathar-rendered group renders as with the key off, so its screen reads a
+  tie there by construction; the copy reaches cathar only through the
+  noise-print source with `two_pass_repair_before_print` on.
 - Repair at each defect-map event (`two_pass_defect_repair`, off) and the
   print learned from the repaired source (`two_pass_repair_before_print`,
   off): `modules/event_repair.py` replaces APL's whole-file depop,
@@ -1860,6 +1864,9 @@ Known gaps:
   `two_pass_buzz_repair`, `two_pass_buzz_template`) and mains hum subtraction
   (`modules/hum_subtract.py`, `two_pass_hum_subtract`) ahead of the surgical
   notch, only inside the events' spans, all off until the ear confirms them.
+  APL only: a cathar-rendered group renders as with the key off (cathar's
+  own dehum runs on the whole file regardless), so its screen reads a tie
+  there by construction.
   The buzz's fundamental is the field rate (VERIFIED.md 8), never the frame
   rate; its template spans one frame (two heads). Interpolation alone costs
   programme under loud speech (a glitch 21 dB under the voice came down
