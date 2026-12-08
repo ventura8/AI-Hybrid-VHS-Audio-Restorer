@@ -85,3 +85,9 @@ poetry install --only main --dry-run --verbose
 ```powershell
 .\start.bat --help
 ```
+
+The generated `start.bat` (install_dependencies.ps1, "Step 5: Creating
+launcher") runs `restore_audio_hybrid.py --no-pause %*` and then its own
+`pause`, so a double-click asks for Enter exactly once, even when Python
+crashes before `modules/exit_pause.py` runs. Check both lines when the
+launcher changes; `start.sh` never pauses.
