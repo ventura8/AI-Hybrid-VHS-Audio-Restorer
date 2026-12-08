@@ -2315,7 +2315,10 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   the unmoved median explains (either sign) to half the change's size
   keeps the unmoved scale, and a non-finite median energy refuses
   nothing. Synthetic sweep (175,680 cases): misread fields 33,554 (r10),
-  15,210 (r11), 2,501 (r12). A head with under `MIN_FIELDS` fields
+  15,210 (r11), 2,501 (r12), 1,269 (r13: the earlier shift decides where
+  it fits 1.5x closer; the later one cannot, it is round 10's fs/2
+  opposite transient). A NaN in the fills' context leaves the span
+  unrepaired. A head with under `MIN_FIELDS` fields
   refuses nothing; the template test reads -22.03 dB in every round.
 - Notches by span (`two_pass_notch_spans`, screen NOTCH;
   `modules/notch_spans.py`, `modules/notch_spans_pre.py`): APL's surgical
