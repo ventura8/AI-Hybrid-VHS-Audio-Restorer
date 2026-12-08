@@ -3980,9 +3980,39 @@ Review fixes 6 and 7 (2026-12-08):
   quantiser step, not a pedestal. A held step beside the rail run shorter
   than 0.1 of the run (`STEP_SHARE`) is the clip's slope, so 8- and 12-bit
   staircases read as clips.
-- Known open issue: a hard clip whose other rail sits at or above zero can
-  still be missed when the rail runs are short; a fix (clip-verdict-fix-8)
-  is in progress.
+
+Review fixes 8 to 10 (2026-12-08), measured on the review's sweep (23,625
+cases: clips 50 Hz-12 kHz at 8-24 bits and 44.1-96 kHz, three offsets and
+three rails, hiss to -40 dBFS over 6 seeds, sample-rate-locked clips,
+resampled, MP3-decoded and pink or HF-tilted hiss variants; linear,
+partial-step, cosine, dithered, step and 8-bit staircase pedestals):
+
+- Fix 8: an arrival whose last move is under `CUT_SHARE` (0.9) of the one
+  before was cut short by a rail, so it is a clip's edge.
+- Fix 9: a cut-short landing after `STEADY_MIN` (16) steady moves is a
+  ramp's fade; a whole-step landing keeps the short hold only on a side
+  quieter than `NOISE_CAP`.
+- Fix 10 (A): a sample-rate-locked clip (1 kHz clipped at 0.9 and 0 at
+  48 kHz) lands a sample exactly on its other rail in a whole, steepest
+  step, as a quarter-cosine fade does. A parabola fitted to each side of
+  the run down to half its level peaks inside the run at least
+  `OVERSHOOT_SHARE` (0.1) of the fit's fall over the level only for a clip
+  (a fade's peaks at the run's edge, a ramp's fit is a line), and such a
+  run is never a pedestal.
+- Fix 10 (B): a side that falls `STAIR_STEPS` (3) or more equal steps
+  (within `STAIR_SPREAD`, 0.25) each held the same 2 or more samples is a
+  staircase fade; it settles where the pattern ends on a level held longer
+  than one step, under zero too.
+- Fix 10 against fix 9: wrong verdicts 6,555 to 4,715, no verdict fix 9 had
+  right changed (clip or pedestal); clean 8-bit staircases 108 of 144 to 0,
+  the sweep's staircase pedestals 219 of 480 to 99, clean clips 232 to 112,
+  sample-rate-locked clean clips 121 to 92, pink and tilted hiss clips 60
+  to 0. Still open: a clip with one sample between its rails (3 kHz on a
+  0.45 offset at 48 kHz) has a two-step pedestal's shape; clips of 4 to 10
+  samples a period; 8-bit staircases whose level sits on a half quantum
+  under hiss; resampled and MP3-decoded clips, which hold no flat run.
+  Runtime on 3 h of stereo, extrapolated from 10 minutes: about 23 min
+  against fix 9's 19.
 
 It waits for the ear's screen.
 

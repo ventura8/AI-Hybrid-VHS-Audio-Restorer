@@ -2383,4 +2383,13 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   capped at 1e-3), and its settled level must not sit under zero; a held
   step under 0.1 of the rail run is a staircase slope. Open: a hard clip
   whose other rail sits at or above zero can be missed when rail runs are
-  short (clip-verdict-fix-8 in progress).
+  short.
+- Clipping verdict fixes 8-10: `CUT_SHARE` 0.9 marks a rail-cut landing;
+  a cut landing after `STEADY_MIN` 16 steady moves is a ramp; a run whose
+  side's parabola fit crests inside it by `OVERSHOOT_SHARE` 0.1 of the fall
+  is never a pedestal (sample-rate-locked clips); a staircase side
+  (`STAIR_STEPS` 3 equal steps, equal holds of 2+) settles where it ends.
+  Sweep harness: 23,625 cases, fix 9 6,555 wrong, fix 10 4,715, none fix 9
+  had right changed. Keep sweep/runtime processes under ~4 GB of commit:
+  a 3 h stereo float64 run committed 17 GB beside the render campaign;
+  time 10 minutes and extrapolate.

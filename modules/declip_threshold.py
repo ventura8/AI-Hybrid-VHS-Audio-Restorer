@@ -427,6 +427,8 @@ def _settles(values, index, step, level, rate=None):
     side = values[first:stop][::step].astype(np.float64)
     moves = np.diff(side)
     tol = _hold_tolerance(moves, level)
+    if _stair_settles(side, moves, level, tol):
+        return True
     held = np.abs(moves) <= tol
     settled = np.flatnonzero(held[:-1] & held[1:])
     if not len(settled):
@@ -516,14 +518,14 @@ def _steady(moves, tol):
     return float(np.ptp(moves)) <= quantum + 2.0 * tol
 
 
-def _holds_level(side, tol, length):
-    """True when the first `length` samples of `side` sit within `tol` of their median, which is not under `-tol`, and
+def _holds_level(side, tol, length, floor=0.0):
+    """True when the first `length` samples of `side` sit within `tol` of their median, which is not under `floor`, and
     `side` leaves that level upwards or not at all (a quantised slope's step leaves it downwards)."""
     stretch = side[:length]
     if len(stretch) < length:
         return False
     centre = float(np.median(stretch))
-    held = centre >= -tol and bool(np.all(np.abs(stretch - centre) <= tol))
+    held = centre >= floor - tol and bool(np.all(np.abs(stretch - centre) <= tol))
     return held and _leaves_up(side, centre, tol)
 
 
@@ -533,11 +535,90 @@ def _leaves_up(side, centre, tol):
     return not len(off) or bool(side[off[0]] > centre)
 
 
+# Review fix 10 (B): an 8-bit staircase fade (steps of one quantum, each held the same few samples) never settled for
+# fix 7's hold, so its pedestals read as clips (219 of 480 in the review's sweep). A side that leaves the run down
+# `STAIR_STEPS` or more equal steps (within `STAIR_SPREAD`) held exactly the same `hold` of two samples or more is a staircase; it settles
+# where the pattern ends, on a level held longer than one of its steps, under zero too (a staircase between -0.3 and
+# 0.5 is a fade; a clipped trough never descends in equal holds). A clipped sine's quantised edge never keeps
+# its holds equal from the rail onwards (its slope changes), and where it does stop on the other rail the level
+# still has to pass `_holds_level`.
+STAIR_STEPS = 3
+# Steps quantised again at a finer depth (1/127 at 16 bits) differ by an LSB, so they are equal within this share.
+STAIR_SPREAD = 0.25
+
+
+def _stair_settles(side, moves, level, tol):
+    """True when `side` (first differences `moves`) descends a staircase onto a level held longer than its steps."""
+    stair = _stair_landing(side[0] - level, moves, tol)
+    if stair is None:
+        return False
+    landing, hold = stair
+    return _holds_level(side[landing:], tol, max(SHORT_HOLD, hold + 1), -math.inf)
+
+
+def _stair_landing(first, moves, tol):
+    """`(index, hold)` of the landing of a staircase side (its step out of the run `first`, any step down, then
+    `moves`), or None."""
+    steps = np.flatnonzero(np.abs(moves) > tol)
+    gaps = np.diff(steps)
+    if len(gaps) < STAIR_STEPS or gaps[0] < 2:
+        return None
+    count = _regular_count(gaps)
+    if count < STAIR_STEPS or not _equal_steps(first, moves[steps[: count + 1]], tol):
+        return None
+    return int(steps[count]) + 1, int(gaps[0])
+
+
+def _regular_count(gaps):
+    """How many of `gaps` from the first are equal to it."""
+    unequal = np.flatnonzero(gaps != gaps[0])
+    return int(unequal[0]) if len(unequal) else len(gaps)
+
+
+def _equal_steps(first, used, tol):
+    """True when the step out `first` and the staircase's steps `used` all fall, `used` within `STAIR_SPREAD`."""
+    top = float(np.max(used))
+    return max(first, top) < -tol and float(np.ptp(used)) <= max(tol, -STAIR_SPREAD * top)
+
+
+# Review fix 10 (A): a sample-rate-locked clip (1 or 3 kHz at 48 kHz) lands a sample exactly on its other rail in a
+# whole, steepest step, as a quarter-cosine fade lands on its base, so both pass for a pedestal on the arrival alone.
+# They differ where they leave the run: a fade leaves its level with no slope (its curve peaks at the run's edge),
+# while a clip's waveform arrives at the rail still rising and would have gone on over it. A parabola fitted to the
+# side's samples down to half the level peaks inside the run, `OVERSHOOT_SHARE` of the fit's fall or more over the
+# level, only for a clip. A ramp or a staircase fits a line, whose vertex lies far outside the run.
+OVERSHOOT_SHARE = 0.1
+
+
+def _overshoots(values, index, step, level, span):
+    """True when the side from `index` (direction `step`) extrapolates back over the run of `span` samples at `level`
+    to a crest `OVERSHOOT_SHARE` of its fall over the level."""
+    side = values[index::step][:CREST_SPAN]
+    below = np.flatnonzero(side <= 0.5 * level)
+    count = min(max(int(below[0]) + 1 if len(below) else len(side), 3), len(side))
+    if count < 3:
+        return False
+    curve, slope, base = np.polyfit(np.arange(count, dtype=np.float64), side[:count].astype(np.float64), 2)
+    if curve >= 0.0:
+        return False
+    vertex = -slope / (2.0 * curve)
+    crest = base - slope * slope / (4.0 * curve)
+    fall = level - float(side[count - 1])
+    return -2.0 * span <= vertex <= -1.5 and crest - level >= OVERSHOOT_SHARE * fall
+
+
 def _pedestal(values, lo, hi, level, rate=None):
-    """True when the run settles on a held level on both sides (a DC hold, not a rail)."""
+    """True when the run settles on a held level on both sides (a DC hold, not a rail) and its edges do not run on
+    over it (`_overshoots`)."""
     if lo == 0 or hi >= len(values):
         return False
-    return _settles(values, lo - 1, -1, level, rate) and _settles(values, hi, 1, level, rate)
+    held = _settles(values, lo - 1, -1, level, rate) and _settles(values, hi, 1, level, rate)
+    return held and not _edges_overshoot(values, lo, hi, level)
+
+
+def _edges_overshoot(values, lo, hi, level):
+    """True when either side of the run `[lo, hi)` `_overshoots` it."""
+    return any(_overshoots(values, index, step, level, hi - lo) for index, step in ((lo - 1, -1), (hi, 1)))
 
 
 def _clip_shaped(values, lo, hi, level, rate=None):
