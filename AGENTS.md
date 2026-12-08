@@ -32,10 +32,11 @@ alignment:
 - **Native VHS DSP Filtering**: Multi-threaded FFmpeg filter graphs (`afftdn`,
   `adeclick`, `highpass`, `bandreject`).
 - **Surgical Tone Notching**: mains hum constrained to the family the detected
-  video line rate allows and always notched at its fundamental (the scan's
-  0.74 s vote fires on noise; `scanner_mains_vote: confirmed` keeps a notch
-  only where the whole scanned signal carries the hum, `family` also
-  takes the family from it, and `audible` notches only a line that clears
+  video line rate allows and always notched at its fundamental, unless
+  `two_pass_notch_spans` is on and pass 1 read no hum (the scan's 0.74 s
+  vote fires on noise; `scanner_mains_vote: confirmed` keeps a notch only
+  where the whole scanned signal carries the hum, `family` also takes the
+  family from it, and `audible` notches only a line that clears
   ISO 226 in the quiet stretches at the listener's level, all off),
   15.625k/15.734k
   CRT flyback whistle located by band search (`crt_detect_mode`: the first

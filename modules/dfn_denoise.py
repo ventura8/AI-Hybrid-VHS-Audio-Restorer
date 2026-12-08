@@ -300,7 +300,7 @@ def load_sessions(model_dir=MODEL_DIR, provider_list=None):
     """The three ONNX sessions of the export in `model_dir`, cached per folder and providers; None when absent."""
     model_dir = Path(model_dir)
     if not provisioned(model_dir):
-        log_msg(f"    [DFN3] Model not provisioned in {model_dir} (scripts/download_extra_denoisers.py); falling back.")
+        log_msg(f"    [DFN3] Model not provisioned in {model_dir} (scripts/download_extra_denoisers.py); falling back.", level="WARNING")
         return None
     chosen = tuple(provider_list or providers())
     key = (str(model_dir), chosen)
@@ -348,7 +348,7 @@ def denoise_or(input_wav, output_dir, fallback, atten_lim_db=DEFAULT_ATTEN_LIM_D
         produced = denoise(input_wav, output_dir, atten_lim_db)
     except STAGE_FAILURES as exc:
         reraise_unrecoverable(exc)
-        log_msg(f"    [DFN3] Failed ({type(exc).__name__}: {str(exc)[:80]}); falling back.")
+        log_msg(f"    [DFN3] Failed ({type(exc).__name__}: {str(exc)[:80]}); falling back.", level="WARNING")
         target_path(input_wav, output_dir).unlink(missing_ok=True)
         produced = None
     return produced if produced is not None else fallback()
