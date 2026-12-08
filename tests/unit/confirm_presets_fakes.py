@@ -126,6 +126,7 @@ def run_driver(world, monkeypatch, args):
     fake_run(monkeypatch, machine)
     monkeypatch.setattr(score_reference, "score_pair", lambda target, wav: {"lsd_db": 1.0, "residual_noise_db": -30.0})
     monkeypatch.setattr(driver, "busy", lambda: [])
+    monkeypatch.setattr(driver, "IDLE_RECHECK_S", 0)
     monkeypatch.setattr(driver, "REPO", world["incumbent"])
     roots = ["--incumbent-repo", str(world["incumbent"]), "--night-root", str(world["night"]), "--work-root", str(world["work"])]
     driver.main(["apl_v10", *roots, *args])
