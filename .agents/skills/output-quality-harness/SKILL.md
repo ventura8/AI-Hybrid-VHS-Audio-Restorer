@@ -3962,3 +3962,19 @@ incomplete, never a tie.
   - The v1.5.1 per-group picks of the 9 local tapes are lost: a batch
     child's log, `logs/<stem>.log`, is overwritten by a later run of the
     same stem. Copy the child logs per run when its picks will be needed.
+  - `move_screen_c` and `move_screen_d` move the screen checkout only when
+    `screen_target.txt` names a commit holding every rev in
+    `screen_required_extra.txt`. After appending a merge sha there, set the
+    target to the release head (the user approved 2ac9ec6f, then 7df2c427)
+    and check each rev with `git merge-base --is-ancestor`. Appends must
+    end in CRLF: a trailing bare CR joined four sha lines to the next
+    comment, which hid them.
+  - No declip proof (`stage_identity.py`, 9.4 GB for cathar's declip)
+    beside the campaign: run at 10-20 GB free commit, with other
+    projects' emulators and WSL holding about 37 GB, it coincided with a
+    campaign render's out-of-memory failure (tape 014 of a candidate; the
+    tuner sets a candidate with a missing tape aside for the round). A
+    side job over about 2 GB starts only with at least 30 GB free commit,
+    checked at its start. A lost tape can be redone in its own folder
+    (stage cache off, the candidate's config) and the candidate re-judged
+    offline with `scripts/rejudge_autotune.py`.
