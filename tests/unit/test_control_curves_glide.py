@@ -25,8 +25,10 @@ def _ramp_step():
 
 
 def _old_curve(timeline, rows, table):
+    """The unramped curve: the smoothed rows read at each frame's tape position (`control_curves.per_frame`)."""
     offsets = control_curves.offset_rows(timeline, "noise_bias", table)
-    return np.clip(1.0 + offsets[rows], *control_curves.LIMITS["noise_bias"])
+    framed = control_curves.per_frame(timeline, offsets, rows, _times())
+    return np.clip(1.0 + framed, *control_curves.LIMITS["noise_bias"])
 
 
 def test_joined_pieces_ramp():

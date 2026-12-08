@@ -154,8 +154,11 @@ def _has_hum(found):
 
 def with_whole_map(folder, original, strategy):
     """`strategy` (a copy) carrying the whole-tape defect map under `defect_map` (`whole_defect_map`), so the single
-    pass's own repair stages run only on those events and its noise prints learn from the repaired audio
-    (`event_repair.print_source`); `strategy` itself with the key off or nothing to repair."""
+    pass's own repair stages run only on those events; its noise prints learn from the repaired audio
+    (`event_repair.print_source`) only with `two_pass_repair_before_print` on as well, the raw source otherwise. A
+    one-scene tape runs the single pass, which carries no map, unless `two_pass_wow_correct` is on. `strategy` itself with the key off or
+    nothing to repair.
+    """
     found = whole_defect_map(folder, original) if isinstance(strategy, dict) else None
     return strategy if found is None else {**strategy, "defect_map": found}
 

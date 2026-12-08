@@ -1306,7 +1306,11 @@ from the repaired audio (`event_repair.print_source`) only with
 `two_pass_repair_before_print` on as well: since v1.5.2 each key is
 screened on its own, this one repairing the render and that one the print.
 The repair leaves every sample outside an event as it came.
-`two_pass_repair_audible_only` still skips the inaudible clicks. A tape with
+`two_pass_repair_audible_only` still skips the inaudible clicks. Without
+`two_pass_repair_before_print` the prints read the raw source, not the
+repaired one. A one-scene tape runs the plain single pass, which carries no
+map, so the key changes nothing there unless `two_pass_wow_correct` is on
+(the tape then renders as the incumbent). A tape with
 no event left to repair renders with the strategy, the stamp and the bytes
 it had (`tests/unit/test_two_pass_whole_repair.py`).
 

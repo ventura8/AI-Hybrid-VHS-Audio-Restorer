@@ -71,7 +71,8 @@ BINNING = TWO_PASS_CONTROL_AUDIBILITY
 
 
 def digest(table=None, binning=None):
-    """A short hash of the table, for an output's name; the "ear" binning enters it (the relative one keeps its name)."""
+    """A short hash of the table, for an output's name; the "ear" binning enters it (the relative one keeps its name).
+    It hashes the used (bounded) offsets, so an offset clipped to BOUNDS hashes as its clipped value."""
     rows = sorted((list(cell), entry) for cell, entry in bounded(TABLE if table is None else table).items())
     if (BINNING if binning is None else binning) == "ear":
         rows.append(["binning", "ear"])
@@ -114,6 +115,11 @@ def ear_margin(timeline):
 def _odd(width):
     """`width` made odd (one more when even), so a median window centres on its row."""
     return width + 1 - width % 2
+
+
+def odd_width(width):
+    """`width` made odd (one more when even): the Hann ramps' kernel width, shared with `reference_suppress.ramp`."""
+    return _odd(width)
 
 
 def nan_median(values, width):
@@ -202,14 +208,24 @@ def glide(framed, times, joins):
     return framed + weight * (ramp(framed, times) - framed)
 
 
+def per_frame(timeline, offsets, rows, times=None):
+    """The smoothed row `offsets` per frame: at `rows` without `times`; with `times` (the frames' render seconds)
+    interpolated linearly between the row centres at each frame's tape position, so the curve glides frame by frame
+    instead of stepping once per 100 ms row (the ends held)."""
+    if times is None:
+        return offsets[np.asarray(rows)]
+    position = timeline.tape_samples(np.asarray(times, dtype=np.float64)) / float(timeline.hop)
+    return np.interp(position, np.arange(len(offsets)) + 0.5, offsets)
+
+
 def curve(timeline, rows, knob, base, table=None, times=None):
-    """`knob` per frame at `rows` (pass 1 rows; the frames at `times`, seconds, when given): `base` plus the table's
-    offset, within LIMITS, ramped over RAMP_S on the frames when the render joins tape pieces; None when the table
-    holds no offset for it on this tape (the shipped constant, byte for byte)."""
+    """`knob` per frame at `rows` (pass 1 rows; the frames at `times`, seconds, when given, read between the rows by
+    `per_frame`): `base` plus the table's offset, within LIMITS, ramped over RAMP_S on the frames when the render joins
+    tape pieces; None when the table holds no offset for it on this tape (the shipped constant, byte for byte)."""
     offsets = offset_rows(timeline, knob, table)
     if offsets is None:
         return None
-    framed = offsets[np.asarray(rows)]
+    framed = per_frame(timeline, offsets, rows, times)
     joins = _joins(timeline, times)
     if joins.size:
         framed = glide(framed, np.asarray(times, dtype=np.float64), joins)
