@@ -3885,3 +3885,15 @@ incomplete, never a tie.
   lists the commits the screen checkout must hold, read by the move
   script. Put each sha alone on its line, a `#` comment on the line
   above: a sha followed by a comment on the same line is not read.
+- Lessons of 2026-12-08:
+  - The driver's `--mode cathar` (cc5d7651) keeps cathar renders in their
+    own folders. A collect-style tool must filter incumbent folders by
+    `process_mode`, or an auto screen counts cathar incumbents.
+  - `config_text` defaults to `auto`: a caller that wants the incumbent's
+    mode must use `incumbent_config(ctx)`.
+  - HUM, BUZZ, BUZZT and GAP act only in APL renders; screening them under
+    `--mode cathar` moves no byte.
+  - On Linux the driver's `checked_python` resolves symlinks, so a venv
+    whose python is a symlink runs as the bare base interpreter without
+    packages: use a venv holding a real copy of the interpreter. List every
+    extra repository or data root in `AI_RESTORE_DATA_ROOTS`.
