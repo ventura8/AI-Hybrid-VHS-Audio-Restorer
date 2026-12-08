@@ -6,11 +6,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from modules import batch_free_memory, batch_jobs, batch_parent, process_start, run_status, separator_cache
+from modules import batch_free_memory, batch_jobs, batch_parent, exit_pause, process_start, run_status, separator_cache
 from modules.config import APP_DIR, BATCH_JOBS, EAR_LISTENER, PROCESS_MODE, TWO_PASS_ENABLE
 from modules.memory_guard import BATCH_CHILD_ENV
 from modules.processing import get_video_duration_sec, process_hybrid_audio
-from modules.ui import _get_input_files, _show_banner, run_init_sequence, stdin_is_console
+from modules.ui import _get_input_files, _show_banner, run_init_sequence
 from modules.utils import check_dependencies, one_line, open_private_log, stop_for_lost_parent
 
 # The batch's per-file logs sit beside the application, like session_log.txt, never in the launch directory: a
@@ -36,10 +36,12 @@ Arguments:
 
 Options:
   -h, --help   Show this help message and exit.
+  --no-pause   Exit without waiting for Enter (also AI_RESTORE_NO_PAUSE=1).
 
 With no arguments the app starts in interactive mode: drag & drop a file, or
 press Enter to scan the 'input/' folder. Without a terminal on stdin it asks
-nothing: pass the paths as arguments. The restoration engine is chosen by
+nothing: pass the paths as arguments. It waits for Enter at the end only in a
+console window a person can see. The restoration engine is chosen by
 'process_mode' in config.yaml (current: {mode}).
 
 Exit status: 0 when every file was restored (or already was), 1 when any file
@@ -74,12 +76,13 @@ def main():
     if _wants_help(sys.argv[1:]):
         _print_help()
         return EXIT_OK
-    return _run_restoration()
+    sys.argv[:], no_pause = exit_pause.strip_flag(sys.argv)
+    return _run_restoration(no_pause)
 
 
-def _wait_for_console_user():
-    """Keeps a console window open until Enter; a batch without a terminal on stdin never waits."""
-    if not stdin_is_console():
+def _wait_for_console_user(no_pause=False):
+    """Keeps a visible console open until Enter; a run with nobody at it never waits (`modules/exit_pause.py`)."""
+    if not exit_pause.should_pause(no_pause):
         return
     try:
         input("Press Enter to exit...")
@@ -123,7 +126,7 @@ def _dependency_failure():
     return EXIT_NOTHING_RAN
 
 
-def _run_restoration():
+def _run_restoration(no_pause=False):
     # A batch child stops with its parent (modules/batch_parent.py); a run started by hand watches nothing.
     batch_parent.start_watchdog(stop_for_lost_parent)
     select_ear_listener()
@@ -162,7 +165,7 @@ def _run_restoration():
     print("\n" + "=" * 60)
     print("   BATCH PROCESSING COMPLETE")
     print("=" * 60)
-    _wait_for_console_user()
+    _wait_for_console_user(no_pause)
     return _exit_status(failed)
 
 

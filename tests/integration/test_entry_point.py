@@ -92,7 +92,7 @@ def test_main_keyboard_interrupt():
         patch("restore_audio_hybrid._show_banner"),
         patch("restore_audio_hybrid._get_input_files", return_value=mock_input_files),
         patch("restore_audio_hybrid.process_hybrid_audio"),
-        patch("restore_audio_hybrid.stdin_is_console", return_value=True),
+        patch("modules.exit_pause.should_pause", return_value=True),
         patch("builtins.input", side_effect=KeyboardInterrupt),
         patch("builtins.print") as mock_print,
     ):

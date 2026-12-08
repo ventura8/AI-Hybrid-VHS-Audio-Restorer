@@ -1,0 +1,108 @@
+"""The end-of-run pause waits only for a person at a visible console (`modules/exit_pause.py`).
+
+Reproduced 2026-12-08: a restore started with `Start-Process -WindowStyle Hidden` inherited a hidden console whose
+stdin passed GetConsoleMode, and sat at "Press Enter to exit..." for an hour after its batch finished.
+"""
+
+import ctypes
+import subprocess
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+from modules import exit_pause
+from modules.memory_guard import BATCH_CHILD_ENV
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _all_present(monkeypatch, visible=True):
+    monkeypatch.setattr(exit_pause, "stdin_is_console", lambda: True)
+    monkeypatch.setattr(exit_pause, "_stdout_is_terminal", lambda: True)
+    monkeypatch.setattr(exit_pause, "console_window_visible", lambda: visible)
+
+
+def test_strip_flag_removes_only_no_pause():
+    assert exit_pause.strip_flag(["app.py", "--no-pause", "a.mp4"]) == (["app.py", "a.mp4"], True)
+    assert exit_pause.strip_flag(["app.py", "a.mp4"]) == (["app.py", "a.mp4"], False)
+
+
+def test_a_person_at_a_visible_console_gets_the_pause(monkeypatch):
+    _all_present(monkeypatch)
+    assert exit_pause.should_pause(environ={}) is True
+
+
+def test_a_hidden_console_never_pauses(monkeypatch):
+    _all_present(monkeypatch, visible=False)
+    assert exit_pause.should_pause(environ={}) is False
+
+
+def test_the_flag_turns_the_pause_off(monkeypatch):
+    _all_present(monkeypatch)
+    assert exit_pause.should_pause(no_pause_flag=True, environ={}) is False
+
+
+@pytest.mark.parametrize(
+    ("environ", "expected"), [({"AI_RESTORE_NO_PAUSE": "1"}, False), ({"AI_RESTORE_NO_PAUSE": "0"}, True), ({BATCH_CHILD_ENV: "1"}, False)]
+)
+def test_the_environment_turns_the_pause_off(monkeypatch, environ, expected):
+    _all_present(monkeypatch)
+    assert exit_pause.should_pause(environ=environ) is expected
+
+
+def test_the_default_environment_is_the_process_one(monkeypatch):
+    _all_present(monkeypatch)
+    monkeypatch.setenv("AI_RESTORE_NO_PAUSE", "yes")
+    assert exit_pause.should_pause() is False
+
+
+def test_stdout_to_a_file_never_pauses(monkeypatch):
+    monkeypatch.setattr(exit_pause, "stdin_is_console", lambda: True)
+    monkeypatch.setattr(exit_pause, "console_window_visible", lambda: True)
+    monkeypatch.setattr(exit_pause, "_is_terminal", lambda _stream: False)
+    assert exit_pause.should_pause(environ={}) is False
+
+
+@pytest.mark.parametrize("stdout", [None, types.SimpleNamespace()])
+def test_a_missing_stdout_is_no_terminal(monkeypatch, stdout):
+    monkeypatch.setattr(exit_pause.sys, "stdout", stdout)
+    assert exit_pause._stdout_is_terminal() is False
+
+
+def test_off_windows_the_window_check_passes(monkeypatch):
+    monkeypatch.setattr(exit_pause.sys, "platform", "linux")
+    assert exit_pause.console_window_visible() is True
+
+
+@pytest.mark.parametrize(
+    ("hwnd", "owner", "visible", "expected"),
+    [(0, 0, set(), False), (5, 0, set(), False), (5, 0, {5}, True), (5, 9, {9}, True), (5, 9, set(), False)],
+)
+def test_the_window_check_reads_the_console_window_and_its_owner(monkeypatch, hwnd, owner, visible, expected):
+    monkeypatch.setattr(exit_pause.sys, "platform", "win32")
+    user32 = types.SimpleNamespace(GetWindow=lambda _h, _kind: owner, IsWindowVisible=lambda h: h in visible)
+    kernel32 = types.SimpleNamespace(GetConsoleWindow=lambda: hwnd)
+    monkeypatch.setattr(ctypes, "windll", types.SimpleNamespace(kernel32=kernel32, user32=user32), raising=False)
+    assert exit_pause.console_window_visible() is expected
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a hidden conhost is Windows'")
+def test_a_real_hidden_console_does_not_pause(tmp_path):
+    """The 2026-12-08 launch: a fresh, hidden console inherited on stdin and stdout."""
+    out = tmp_path / "verdict.txt"
+    verdict = "f'{ui.stdin_is_console()} {exit_pause.should_pause(environ={})}'"
+    code = f"from modules import exit_pause, ui; open({str(out)!r}, 'w').write({verdict})"
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = 0
+    subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=REPO_ROOT,
+        creationflags=subprocess.CREATE_NEW_CONSOLE,
+        startupinfo=startup,
+        timeout=120,
+        check=True,
+    )
+    assert out.read_text(encoding="utf-8") == "True False"

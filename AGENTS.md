@@ -79,7 +79,10 @@ alignment:
   (`modules/mux_format.py`); the limiter still delays every output 219
   samples (4.97 ms at 44.1 kHz) until `mux_limiter_latency_compensation`
   is signed off. A failed or skipped file makes the app exit 1, and no
-  prompt waits on a stdin that is not a console.
+  prompt waits on a stdin that is not a console; "Press Enter to exit..."
+  also needs stdout at a terminal and a visible console window, and
+  `--no-pause` or `AI_RESTORE_NO_PAUSE=1` drop it (`modules/exit_pause.py`:
+  a hidden console once held a finished run for an hour).
 - **Batches**: `batch_jobs: auto` (the default since v1.4.3; the user,
   2026-11-29: "batch mode should be auto, and corresponding with the users
   hardware") sizes the parallel files to the machine's totals, never its free
