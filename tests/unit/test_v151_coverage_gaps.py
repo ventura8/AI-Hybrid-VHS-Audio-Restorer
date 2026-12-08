@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from modules import event_repair, run_status, two_pass
+from modules import event_repair, event_repair_lsar, run_status, two_pass
 from modules import two_pass_switch as switch
 
 
@@ -29,11 +29,11 @@ def test_masked_lsar_refuses_an_unsolvable_system(monkeypatch):
 
     monkeypatch.setattr(event_repair.scipy.linalg, "solve", fail)
     window = np.sin(np.arange(200) / 3.0)
-    assert event_repair.masked_lsar(window, np.array([100, 101]), np.array([1.0, -0.5])) is False
+    assert event_repair_lsar.masked_lsar(window, np.array([100, 101]), np.array([1.0, -0.5])) is False
 
 
 def test_interpolate_runs_refuses_without_coefficients(monkeypatch):
-    monkeypatch.setattr(event_repair, "_coefficients", lambda *_a: None)
+    monkeypatch.setattr(event_repair_lsar, "_coefficients", lambda *_a: None)
     window = np.zeros(100)
     assert event_repair.interpolate_runs(window, np.array([50]), 4, np.zeros(100, dtype=bool)) is False
 

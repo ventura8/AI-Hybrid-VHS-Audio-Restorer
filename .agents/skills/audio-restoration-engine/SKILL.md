@@ -279,7 +279,8 @@ audio alignment, or FFmpeg multiplexing.
    - `_detect_enclosure_resonance_notch`: Requires a high-contrast bump of
      moderate width in the averaged spectral envelope, so speech formants and
      harmonic spikes are rejected.
-   - `_resolve_arnndn_model_path`: Scans only the package-anchored
+   - `_resolve_arnndn_model_path` (in `modules/filters_arnndn.py`, with the
+     model pins and the download): Scans only the package-anchored
      `MODELS_DIR/arnndn/` and `MODELS_DIR/` for RNNoise `.rnnn` models, never a
      `models/` folder in the working directory: a folder of tapes launched as
      the CWD would otherwise supply its own store, and a link planted there
