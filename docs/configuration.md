@@ -3915,6 +3915,25 @@ offset of +-0.05 or 0.1: 60 of 60 fire, 0 of 30 such controls. The rate
 check of the review (8 to 96 kHz) is unchanged: clips fire from 16 kHz
 up, the 8 kHz one does not.
 
+Review fix 5 (2026-12-08):
+
+- A plateau that straddles a block boundary of the `detected` threshold's
+  streamed read is now read as one block reads it: the run too short to
+  count yet is carried into the next block with the sample before it. Seven
+  3-sample plateaus split 2|1 read no level at 4096-sample blocks and now
+  read seven 0.5 levels, as one block does; split 2|2 the left edge is now
+  checked.
+- A held DC level is no longer a rail. Five holds at +0.5 of 60 ms with
+  100-sample ramps from and to 0 fired `plateau` and `analog`. `plateau`
+  refuses a run that falls on both sides, never rising, onto another held
+  level over minus half its own (a clipped waveform runs on to the other
+  polarity's crest); `analog` leaves out the frames that move under 1 % of
+  the channel's peak about their own mean (`STILL`), which the slow DC
+  turned into a pile of their own. Both now read the holds clean (`analog`
+  unreadable, so `count` decides), as a mute pedestal and a faded-in
+  lineup tone. A hold faded over 2000 samples still piles for `analog`.
+  Every earlier clip test passes unchanged.
+
 It waits for the ear's screen.
 
 ## auto_pure_linear Hiss After the Neural Stage
