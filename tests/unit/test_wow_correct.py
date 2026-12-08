@@ -185,13 +185,19 @@ def test_the_key_on_writes_the_corrected_source(monkeypatch, tmp_path):
     assert sf.info(str(corrected)).frames == RATE * 6
 
 
+def _corrected_with_a_time_map(_source, target, _bounds):
+    """A correction that warped a scene: its time map lies beside the corrected file."""
+    (target.parent / wow_correct.WARP_NAME).write_bytes(b"warp")
+    return target
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 def test_two_pass_reads_the_corrected_source_only_with_the_key(monkeypatch, tmp_path, enabled):
     """Off, every step after pass 1 reads `original_wav` itself (the single path, byte for byte)."""
     monkeypatch.setattr(wow_correct.cfg, "TWO_PASS_WOW_CORRECT", enabled)
     scenes = [Scene(0, RATE, "recording"), Scene(RATE, 2 * RATE, "recording")]
     monkeypatch.setattr(two_pass, "_segmentation", lambda _o, _w: SimpleNamespace(scenes=scenes, events=[], rate=RATE))
-    monkeypatch.setattr(wow_correct, "correct_file", lambda _s, target, _b: target)
+    monkeypatch.setattr(wow_correct, "correct_file", _corrected_with_a_time_map)
     seen = []
     monkeypatch.setattr(two_pass, "_tape_scan", lambda _m, original: seen.append(original) or ("vhs_native", None))
     assert two_pass.run("vhs_native", tmp_path, tmp_path / "original.wav", "v.mp4", "o.mp4", 2.0) is False

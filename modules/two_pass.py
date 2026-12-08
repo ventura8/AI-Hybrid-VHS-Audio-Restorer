@@ -614,10 +614,11 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
 
     The preconditions are checked before the whole-tape incumbent is rendered, so a tape two-pass cannot take costs no
     render; should the groups still fail after it, the incumbent (the single pass itself) is muxed. With
-    `two_pass_wow_correct` every later step (the scans, the renders, the sync reference) reads the scenes' wow-corrected
-    source (`wow_correct.apply`), which keeps each scene's length; off, it reads `original_wav` itself. A one-scene
-    tape with the key on is the single pass on its wow-corrected source (`_one_scene_wow`); with the key off it returns
-    False before anything is read or written, so its output keeps its bytes.
+    `two_pass_wow_correct` every later step (the scans, the renders, the sync reference) reads the scenes'
+    wow-corrected source (`wow_correct.corrected_or_none`), which keeps each scene's length, or the source itself when
+    no scene was corrected; off, it reads `original_wav` itself. A one-scene tape with the key on is the single pass on
+    its wow-corrected source (`_one_scene_wow`); with the key off it returns False before anything is read or written,
+    so its output keeps its bytes.
     """
     _SCAN_MEMO.clear()
     with two_pass_cathar_auto.running(mode), clip_tape(original_wav):
@@ -627,7 +628,8 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
             return one_scene(mode, work_dir, original_wav, segmentation, (video_path, final_output_video, video_dur))
         log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
         _log_scenes(segmentation, segmentation.rate)
-        source_wav, original_wav = original_wav, wow_correct.apply(original_wav, work_dir, segmentation)
+        source_wav = original_wav
+        original_wav = wow_correct.corrected_or_none(original_wav, work_dir, segmentation) or source_wav
         tape_engine, tape_strategy = _tape_scan(mode, original_wav)
         if not _applies(mode, tape_engine):
             wow_correct.discard(original_wav, source_wav)
