@@ -146,9 +146,10 @@ READ_SITES = {
     "two_pass_search_knobs": ("TWO_PASS_SEARCH_KNOBS", {"two_pass_stamps.py:<module>"}),
     "two_pass_wow_correct": ("TWO_PASS_WOW_CORRECT", {"wow_correct.py:apply", "two_pass_maps.py:tape_warp", "two_pass.py:_one_scene_wow"}),
     "two_pass_wow_hum_confirm": ("TWO_PASS_WOW_HUM_CONFIRM", {"wow_hum.py:second_opinion"}),
+    # batch_jobs.separator_gb_per_hour reads it only to size a file's RAM (the switch may load VR models), never in a render.
     "two_pass_model_switch": (
         "TWO_PASS_MODEL_SWITCH",
-        {"two_pass_switch.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"},
+        {"two_pass_switch.py:*", "batch_jobs.py:presets_enabled", "batch_jobs.py:separator_gb_per_hour", "two_pass_stamps.py:<module>"},
     ),
     "two_pass_region_select": (
         "TWO_PASS_REGION_SELECT",

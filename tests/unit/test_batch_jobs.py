@@ -253,3 +253,64 @@ def test_two_pass_caps_an_explicit_count_with_one_info_line(caplog):
 def test_two_pass_off_keeps_the_sizing():
     assert batch_jobs.two_pass_job_count(5, batch_jobs.AUTO, False) == 5
     assert batch_jobs.two_pass_job_count(4, 4, False) == 4
+
+
+def test_cathar_repair_ahead_of_apl_adds_dehum_ram_only_when_keyed(monkeypatch):
+    monkeypatch.setattr(config, "TWO_PASS_ENABLE", True)
+    monkeypatch.setattr(config, "TWO_PASS_CATHAR_REPAIR_FOR_APL", True)
+    assert batch_jobs.cathar_repair_ram_gb("auto_pure_linear", 7200) == pytest.approx(10.0)
+    assert batch_jobs.cathar_repair_ram_gb("cathar", 7200) == 0.0
+    monkeypatch.setattr(config, "TWO_PASS_ENABLE", False)
+    assert batch_jobs.cathar_repair_ram_gb("auto_pure_linear", 7200) == 0.0
+
+
+def test_an_empty_tape_needs_no_chunked_declip_ram():
+    assert batch_jobs.declip_chunked_need_gb(0, 2) == 0.0
+
+
+def test_a_planned_longest_span_sizes_the_chunked_declip(monkeypatch):
+    monkeypatch.setattr(batch_jobs, "physical_cores", lambda: 64)
+    short = batch_jobs.declip_chunked_need_gb(3600, 2, longest_s=60)
+    long_ = batch_jobs.declip_chunked_need_gb(3600, 2, longest_s=600)
+    assert short < long_ <= batch_jobs.declip_whole_need_gb(3600, 1.0, 2)
+
+
+def test_declip_need_is_whole_when_it_fits_and_chunked_otherwise(monkeypatch):
+    monkeypatch.setattr(config, "CATHAR_DECLIP_CHUNKED", False)
+    monkeypatch.setattr(batch_jobs, "physical_cores", lambda: 2)
+    assert batch_jobs.declip_need_gb(3600, 2, None) == pytest.approx(batch_jobs.declip_whole_need_gb(3600, 1.0, 2))
+    chunked = batch_jobs.declip_need_gb(36000, 2, 16.0, longest_s=300)
+    assert chunked == pytest.approx(batch_jobs.declip_chunked_need_gb(36000, 2, 300))
+    assert chunked < batch_jobs.declip_whole_need_gb(36000, 1.0, 2)
+
+
+@pytest.mark.parametrize(
+    ("apl", "music", "switch", "rate"),
+    [
+        ("mel.ckpt", "MEL.CKPT", False, batch_jobs.MDXC_HOST_GB_PER_HOUR),
+        ("mel.ckpt", "", False, 32.0),
+        ("mel.ckpt", "mel.ckpt", True, 32.0),
+    ],
+)
+def test_separator_rate_is_mdxc_only_when_every_model_is_a_checkpoint(monkeypatch, apl, music, switch, rate):
+    monkeypatch.setattr(config, "APL_NEURAL_MODEL", apl, raising=False)
+    monkeypatch.setattr(config, "APL_MUSIC_NEURAL_MODEL", music, raising=False)
+    monkeypatch.setattr(config, "TWO_PASS_MODEL_SWITCH", switch, raising=False)
+    assert batch_jobs.separator_gb_per_hour() == rate
+
+
+def test_apl_peak_charges_the_separator_on_one_chunk_at_most(monkeypatch):
+    from modules import denoise_chunking
+
+    monkeypatch.setattr(denoise_chunking, "resolved_chunk_seconds", lambda total_gb=None: 600.0)
+    monkeypatch.setattr(batch_jobs, "separator_gb_per_hour", lambda: 36.0)
+    assert batch_jobs.apl_render_peak_gb(300, 64.0) == pytest.approx(7.0 + 7.2 * 300 / 3600 + 3.0)
+    assert batch_jobs.apl_render_peak_gb(3600, 64.0) == pytest.approx(7.0 + 7.2 + 6.0)
+    assert batch_jobs.apl_render_peak_gb(-5, 64.0) == pytest.approx(7.0)
+
+
+def test_concurrent_render_fits_only_within_the_budget(monkeypatch):
+    monkeypatch.setattr(batch_jobs, "apl_render_peak_gb", lambda seconds, total_gb: 20.0)
+    assert batch_jobs.concurrent_render_fits(30.0, 3600, 64.0)
+    assert not batch_jobs.concurrent_render_fits(40.0, 3600, 64.0)
+    assert not batch_jobs.concurrent_render_fits(1.0, 3600, None)
