@@ -4013,6 +4013,18 @@ partial-step, cosine, dithered, step and 8-bit staircase pedestals):
   under hiss; resampled and MP3-decoded clips, which hold no flat run.
   Runtime on 3 h of stereo, extrapolated from 10 minutes: about 23 min
   against fix 9's 19.
+- Fix 11: the overshoot fit's vertex is counted from the side's first
+  sample outside the run and taken from -1.5 to two run lengths back, past
+  the run's far end; holding it to the run (-span - 0.5) turned 282 sweep
+  clips (50 Hz at 8 bits among them) into pedestals and fixed none, so the
+  window stays and its comment says so. A NaN or infinite sample is set to
+  0 before a polarity is read (`_finite`), breaking the run it falls in
+  and adding no peak: one NaN in a clipped 1 kHz sine had turned the
+  verdict to unclipped. Finite input reads as before (the sweep identical).
+- The changed code runs wherever a polarity is read: the scan's `plateau`
+  verdict (`plateau_clipped`, `clip_native`) and cathar's
+  `cathar_declip_threshold_mode: detected` (`channel_thresholds`, through
+  `measured_plateaus`). Neither runs at the defaults.
 
 It waits for the ear's screen.
 

@@ -585,8 +585,11 @@ def _equal_steps(first, used, tol):
 # whole, steepest step, as a quarter-cosine fade lands on its base, so both pass for a pedestal on the arrival alone.
 # They differ where they leave the run: a fade leaves its level with no slope (its curve peaks at the run's edge),
 # while a clip's waveform arrives at the rail still rising and would have gone on over it. A parabola fitted to the
-# side's samples down to half the level peaks inside the run, `OVERSHOOT_SHARE` of the fit's fall or more over the
-# level, only for a clip. A ramp or a staircase fits a line, whose vertex lies far outside the run.
+# side's samples down to half the level peaks back over the run, `OVERSHOOT_SHARE` of the fit's fall or more over the
+# level, only for a clip. Counted from the side's first sample (0, the run spanning -1 to -span), the vertex is taken
+# from -1.5 to -2 * span: a fade's fit peaks at the edge (above -1.5), and a slow clip's fit can peak past the run's
+# far end (on the review's sweep, holding the window to -span - 0.5 turned 282 clips, 50 Hz at 8 bits among them,
+# into pedestals and fixed none). A ramp or a staircase fits a line, whose vertex lies far outside the window.
 OVERSHOOT_SHARE = 0.1
 
 
@@ -646,15 +649,24 @@ def _plateaus(values, runs, rate=None):
     return [run[2] for run in runs if _is_plateau(values, run, peak, rate)]
 
 
+def _finite(values):
+    """`values` with each NaN or infinite sample set to 0, which breaks any run it falls in and adds no peak (finite
+    `values` are returned as they are)."""
+    finite = np.isfinite(values)
+    return values if finite.all() else np.where(finite, values, 0.0)
+
+
 def polarity_levels(values, rate=None):
-    """The levels of the plateaus of one sign-folded polarity `values`."""
+    """The levels of the plateaus of one sign-folded polarity `values` (non-finite samples break runs, `_finite`)."""
+    values = _finite(values)
     return _plateaus(values, _down_runs(values), rate)
 
 
 def polarity_summary(values, rate=None):
     """`(peak, run_levels, candidate_levels)` of one sign-folded polarity `values`: its peak, the levels of its flat
     runs stepping down on both sides, and of those that leave on the waveform's slope (the peak share is applied when
-    summaries are combined, `summaries_clipped`)."""
+    summaries are combined, `summaries_clipped`); non-finite samples break runs (`_finite`)."""
+    values = _finite(values)
     runs = _down_runs(values)
     peak = float(np.max(values)) if len(values) else 0.0
     candidates = [level for lo, hi, level in runs if _clip_shaped(values, lo, hi, level, rate)]

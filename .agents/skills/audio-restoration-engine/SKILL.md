@@ -2390,6 +2390,10 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   is never a pedestal (sample-rate-locked clips); a staircase side
   (`STAIR_STEPS` 3 equal steps, equal holds of 2+) settles where it ends.
   Sweep harness: 23,625 cases, fix 9 6,555 wrong, fix 10 4,715, none fix 9
-  had right changed. Keep sweep/runtime processes under ~4 GB of commit:
+  had right changed. Fix 11: the vertex window (-1.5 to -2 x span) reaches
+  past the run on purpose (to the run only: 282 clips regress); NaN/inf
+  samples are set to 0 (`_finite`). The verdict code also sets cathar's
+  `detected` `-t` (`channel_thresholds`).
+  Keep sweep/runtime processes under ~4 GB of commit:
   a 3 h stereo float64 run committed 17 GB beside the render campaign;
   time 10 minutes and extrapolate.
