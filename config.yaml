@@ -779,6 +779,14 @@ cathar_declip_chunked: false
 # +12.4 / +51.7 dB over it. On 8 IA clips the codec had left no plateau to
 # find. Off (Default) until the AI ear confirms it.
 cathar_declip_first: false
+# cathar_declip_confined (v1.5.2): under cathar_declip_mode 'always' with the
+# fixed threshold, run cathar's declip only on the 256-sample-aligned chunks
+# reaching 1 s past each clipped run (a clip-free file is copied through),
+# writing back only the samples at or over cathar_declip_threshold. Equal to
+# the whole-file declip in float32 on synthetic stereo files
+# (docs/configuration.md, "Declip Only Where the File Clips"). Off (Default)
+# until the real-tape identity proof.
+cathar_declip_confined: false
 cathar_declip_chunk_minutes: 5.0
 cathar_enable_dehum: true
 cathar_dehum_freq: "scanner"
