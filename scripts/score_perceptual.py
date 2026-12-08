@@ -24,18 +24,13 @@ from pathlib import Path
 
 import numpy as np
 
-try:
-    from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
-    from scripts.download_dnsmos import MODELS, TARGET_DIR
-    from scripts.measure_hum import _restored_path
-    from scripts.measure_tradeoff import _extract
-except ModuleNotFoundError:
+if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
-    from scripts.download_dnsmos import MODELS, TARGET_DIR
-    from scripts.measure_hum import _restored_path
-    from scripts.measure_tradeoff import _extract
 
+from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
+from scripts.download_dnsmos import MODELS, TARGET_DIR
+from scripts.measure_hum import _restored_path
+from scripts.measure_tradeoff import _extract
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")

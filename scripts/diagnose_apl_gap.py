@@ -25,34 +25,21 @@ from pathlib import Path
 
 import numpy as np
 
-try:
-    from modules.filters import (
-        CRT_MIN_PROMINENCE,
-        CRT_SEARCH_HIGH_HZ,
-        CRT_SEARCH_LOW_HZ,
-        MAINS_CANDIDATES_BY_LINE_RATE,
-        MAINS_CANDIDATES_DEFAULT,
-        _detect_crt_flyback_notch,
-        _detect_mains_buzz_notch,
-        _read_audio_for_analysis,
-    )
-    from scripts.benchmark_ia_corpus_batch import _extract_audio_pcm
-    from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
-except ModuleNotFoundError:
+if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from modules.filters import (
-        CRT_MIN_PROMINENCE,
-        CRT_SEARCH_HIGH_HZ,
-        CRT_SEARCH_LOW_HZ,
-        MAINS_CANDIDATES_BY_LINE_RATE,
-        MAINS_CANDIDATES_DEFAULT,
-        _detect_crt_flyback_notch,
-        _detect_mains_buzz_notch,
-        _read_audio_for_analysis,
-    )
-    from scripts.benchmark_ia_corpus_batch import _extract_audio_pcm
-    from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
 
+from modules.filters import (
+    CRT_MIN_PROMINENCE,
+    CRT_SEARCH_HIGH_HZ,
+    CRT_SEARCH_LOW_HZ,
+    MAINS_CANDIDATES_BY_LINE_RATE,
+    MAINS_CANDIDATES_DEFAULT,
+    _detect_crt_flyback_notch,
+    _detect_mains_buzz_notch,
+    _read_audio_for_analysis,
+)
+from scripts.benchmark_ia_corpus_batch import _extract_audio_pcm
+from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")

@@ -22,18 +22,13 @@ from pathlib import Path
 
 import numpy as np
 
-try:
-    from modules import cathar
-    from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
-    from scripts.score_defect_repair import score_repair
-    from scripts.score_reference import _fixture_variant
-except ModuleNotFoundError:
+if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from modules import cathar
-    from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
-    from scripts.score_defect_repair import score_repair
-    from scripts.score_reference import _fixture_variant
 
+from modules import cathar
+from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
+from scripts.score_defect_repair import score_repair
+from scripts.score_reference import _fixture_variant
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")

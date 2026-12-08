@@ -32,14 +32,11 @@ import numpy as np
 import scipy.signal
 import soundfile as sf
 
-try:
-    from modules.ear.align import _align, _match_gain
-    from scripts.cli_paths import confined_path, existing_path_arg, path_arg
-except ModuleNotFoundError:
+if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from modules.ear.align import _align, _match_gain
-    from scripts.cli_paths import confined_path, existing_path_arg, path_arg
 
+from modules.ear.align import _align, _match_gain
+from scripts.cli_paths import confined_path, existing_path_arg, path_arg
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
