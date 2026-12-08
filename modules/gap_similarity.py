@@ -94,6 +94,11 @@ def _neighbour(rate):
     return max(1, int(round(NEIGHBOUR_S * rate)))
 
 
+def neighbour_samples(rate):
+    """The template's neighbourhood either side of a gap, in samples at `rate`."""
+    return _neighbour(rate)
+
+
 def best_start(window, start, stop, rate, exclude=()):
     """The best candidate's start, or None unless its score is finite and at least `MIN_SCORE`."""
     starts, score = scores(window, start, stop, _neighbour(rate), exclude)
@@ -111,13 +116,15 @@ def fill(window, start, stop, rate, exclude=()):
     return copy_from(window, start, stop, rate, best_start(window, start, stop, rate, exclude))
 
 
-def copy_from(window, start, stop, rate, best):
-    """Copies the stretch at `best` over `window[start:stop]` (in place), crossfaded; False when `best` is None."""
+def copy_from(window, start, stop, rate, best, level=None):
+    """Copies the stretch at `best` over `window[start:stop]` (in place), crossfaded; False when `best` is None. Its gain
+    is read on the neighbourhoods of `level`, `(start, stop, best)` of a wider span holding the gap (a split gap's outer
+    span, clear of pending damage), when given; on the gap's own otherwise."""
     if best is None:
         return False
     neighbour = _neighbour(rate)
     count = stop - start
-    copy = _gain(window, start, stop, best, neighbour) * window[slice(best, best + count)]
+    copy = _gain(window, *(level or (start, stop, best)), neighbour) * window[slice(best, best + count)]
     if not np.all(np.isfinite(copy)):
         return False
     weight = crossfade(count, min(int(round(FADE_S * rate)), count // 2))

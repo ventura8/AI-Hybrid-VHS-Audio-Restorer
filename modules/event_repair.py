@@ -462,12 +462,13 @@ def long_gap(count, rate):
 
 
 def _copied(window, start, stop, rate, pick=None):
-    """The similarity copy over a long gap (`long_gap`) from the candidate `pick(window)` names (the window's own best
-    when `pick` is None); False otherwise, leaving the AR fill as it is."""
-    if not long_gap(stop - start, rate):
+    """The similarity copy over a long gap (`long_gap`) from the candidate `pick(window)` names, `(start, level)` with
+    `level` the spans `gap_similarity.copy_from` reads its gain on (the window's own best when `pick` is None); False
+    otherwise, leaving the AR fill as it is."""
+    if pick is None and not long_gap(stop - start, rate):
         return False
-    best = pick(window) if pick is not None else gap_similarity.best_start(window, start, stop, rate)
-    return gap_similarity.copy_from(window, start, stop, rate, best)
+    best, level = pick(window) if pick is not None else (gap_similarity.best_start(window, start, stop, rate), None)
+    return gap_similarity.copy_from(window, start, stop, rate, best, level)
 
 
 def declick(window, start, stop, severity, rate):
@@ -646,11 +647,12 @@ def _scaled(event, ratio, length):
 def context_margin(event, start, stop, rate):
     """The context read either side of an event: its own length, at least `CONTEXT_MIN_SAMPLES`; a crackle span's
     capped at `CRACKLE_CONTEXT_S` (or `CONTEXT_MIN_SAMPLES` when that is longer); a long gap's at least
-    `gap_similarity.SIMILARITY_CONTEXT_S` while the similarity copy is on."""
+    `gap_similarity.SIMILARITY_CONTEXT_S` while the similarity copy is on (and a split gap's part whose outer span
+    took a copy)."""
     margin = max(CONTEXT_MIN_SAMPLES, stop - start)
     if event.get("type") == "crackle":
         margin = min(margin, max(CONTEXT_MIN_SAMPLES, int(round(CRACKLE_CONTEXT_S * rate))))
-    if event.get("type") in ("click", "dropout") and long_gap(stop - start, rate):
+    if event.get("type") in ("click", "dropout") and (long_gap(stop - start, rate) or _split_copied(event)):
         margin = max(margin, int(round(gap_similarity.SIMILARITY_CONTEXT_S * rate)))
     return margin
 
@@ -667,16 +669,64 @@ def _gap_pick(out, event, bounds, near):
     """The similarity copy's chooser for `event`, or None when it takes none: candidates clear of every other event's
     point damage on the channels it reads (`near`, `event_plan.Near.copy_spans`), and one choice for every channel,
     read on their mean, when the event spans them all or is the common span of an all-channel gap split by a
-    channel's own gap (`shared`), so every channel copies the same stretch or every channel keeps its AR fill."""
+    channel's own gap (`shared`), so every channel copies the same stretch or every channel keeps its AR fill. A split
+    gap's part takes the stretch chosen once for its whole outer span (`_split_pick`)."""
+    if event.get("type") not in event_plan.GAP_KINDS:
+        return None
+    if "pick_memo" in event:
+        return _split_pick(out, event, bounds, near)
+    return _own_pick(out, event, bounds, near)
+
+
+def _own_pick(out, event, bounds, near):
+    """The chooser read on the event's own span: on the channels' mean for a shared event, per channel otherwise."""
     (start, stop), (low, high), rate = bounds
-    if event.get("type") not in event_plan.GAP_KINDS or not long_gap(stop - start, rate):
+    if not long_gap(stop - start, rate):
         return None
     exclude = _copy_exclusions(near, event, (low, high))
     gap = (start - low, stop - low)
     if _shared(event) and out.shape[1] > 1:
         shared = gap_similarity.best_start(_aligned_mean(out[low:high]), *gap, rate, exclude)
-        return lambda window: shared
-    return lambda window: gap_similarity.best_start(window, *gap, rate, exclude)
+        return lambda window: (shared, None)
+    return lambda window: (gap_similarity.best_start(window, *gap, rate, exclude), None)
+
+
+def _split_pick(out, event, bounds, near):
+    """A split gap's part: its share of the stretch chosen for the gap's whole outer span (`_outer_best`), with its
+    gain read on the outer span's neighbourhoods, so the common span and the extensions copy one continuous stretch.
+    With no such stretch the common span keeps its AR fill on every channel and an extension takes its own copy."""
+    (start, _), (low, high), rate = bounds
+    base = event.get("origin", 0) + low
+    outer = (event["outer_span"][0] - base, event["outer_span"][1] - base)
+    best = _outer_best(out, event, (bounds, outer), near)
+    if best is not None and _fits((best - base, *outer), high - low, rate):
+        return lambda window: (best - base + start - low - outer[0], (*outer, best - base))
+    return None if _shared(event) else _own_pick(out, event, bounds, near)
+
+
+def _outer_best(out, event, placed, near):
+    """The absolute start of the stretch copied over a split gap's whole outer span, or None: chosen once, on the
+    channels' mean when the first common part is repaired (a long common span only) and kept in the event's
+    `pick_memo`, so every channel copies the same stretch whatever the other parts filled in between. The template's
+    neighbourhoods are the outer span's, clear of every channel's extension (pending damage, zeros until filled)."""
+    ((start, stop), (low, high), rate), outer = placed
+    memo = event["pick_memo"]
+    if "best" not in memo and _shared(event) and long_gap(stop - start, rate):
+        best = gap_similarity.best_start(_aligned_mean(out[low:high]), *outer, rate, _copy_exclusions(near, event, (low, high)))
+        memo["best"] = None if best is None else best + event.get("origin", 0) + low
+    return memo.get("best")
+
+
+def _split_copied(event):
+    """Whether `event` is a split gap's part whose outer span took a similarity copy (`_split_pick`)."""
+    return event.get("pick_memo", {}).get("best") is not None
+
+
+def _fits(placed, size, rate):
+    """Whether a `(best, start, stop)` copy and both spans' neighbourhoods lie inside a `size`-sample block."""
+    best, start, stop = placed
+    neighbour = gap_similarity.neighbour_samples(rate)
+    return min(best, start) >= neighbour and max(best, start) + stop - start + neighbour <= size
 
 
 def _copy_exclusions(near, event, bounds):
@@ -755,7 +805,8 @@ def _repair_spans(shape, rate, defect_map, access):
         return 0
     frames, channels = shape
     items, damage = event_plan.plan(_scaled_events(defect_map, frames, rate), rate, severity_of, channels)
-    return sum(_repaired_item(item, (frames, rate, damage), access) for item in items)
+    picks = {}
+    return sum(_repaired_item(item, (frames, rate, damage, picks), access) for item in items)
 
 
 def _scaled_events(defect_map, frames, rate):
@@ -768,7 +819,7 @@ def _scaled_events(defect_map, frames, rate):
 def _repaired_item(item, shape, access):
     """1 when any piece of the planned `(event, start, stop, rank)` changed, else 0."""
     event, start, stop, rank = item
-    frames, rate, damage = shape
+    frames, rate, damage, _ = shape
     if "common" in event:
         return _repaired_split(item, shape, access)
     near = functools.partial(event_plan.Near, damage, rank)
@@ -780,14 +831,15 @@ def _repaired_split(item, shape, access):
     span first, exactly as every channel fills it (its AR seed, its similarity pick read on the channels' mean, the
     channel's extension solved as unknown), then each extension past it with its own fill. 1 when any part changed."""
     event, start, stop, rank = item
-    frames, rate, damage = shape
+    frames, rate, damage, picks = shape
     common, outer = tuple(event["common"]), tuple(event["outer"])
     extensions = _extensions((start, stop), common)
     plain = {key: value for key, value in event.items() if key not in ("common", "outer")}
     shared = functools.partial(event_plan.Near, damage, rank, part=(extensions, outer))
     near = functools.partial(event_plan.Near, damage, rank)
-    done = [_repair_window({**plain, "shared": True}, common, (frames, rate, shared), access)]
-    return max(done + [_repair_window(plain, part, (frames, rate, near), access) for part in extensions])
+    split = {**plain, "outer_span": outer, "pick_memo": picks.setdefault((common, outer), {})}
+    done = [_repair_window({**split, "shared": True}, common, (frames, rate, shared), access)]
+    return max(done + [_repair_window(split, part, (frames, rate, near), access) for part in extensions])
 
 
 def _extensions(span, common):
@@ -802,6 +854,8 @@ def _repair_window(event, span, shape, access):
     margin = context_margin(event, start, stop, rate)
     low, high = max(0, start - margin), min(frames, stop + margin)
     window = np.array(fetch(low, high), dtype=np.float32, copy=True)
+    if "pick_memo" in event:
+        event = {**event, "origin": low}
     if not repair_one(window, event, (start - low, stop - low), rate, near(low)):
         return 0
     store(start, window[slice(start - low, stop - low)])
