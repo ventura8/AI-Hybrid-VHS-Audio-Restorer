@@ -467,9 +467,12 @@ noise prints learn from all of a recording's material. The scanner runs on
 that file, so pre-conditioning, models, the music profile and the engine are
 read on the group's own audio. In `auto`:
 
-- each group can take its own engine (`two_pass_engine_per_scene`), but
+- each group can take its own engine (`two_pass_engine_per_scene`, on), but
   defaults to the whole tape's engine (the single pass's pick): the
-  scanner's engine rule, set on whole files, sent speech groups to cathar;
+  scanner's engine rule, set on whole files, sent speech groups to cathar.
+  With the key off, `auto` skips two-pass altogether (a WARNING says so)
+  and the tape takes the single pass; it does not keep two-pass with every
+  group on the tape's engine;
 - with `two_pass_engine_ear_pick`, a group of at least
   `two_pass_ear_pick_min_s` (45 s) is rendered by both engines and judged by
   `modules/ear/judge.py`. The judge applies `tata_v4.yaml`'s hiss, timbre and

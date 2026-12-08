@@ -676,8 +676,17 @@ def _one_scene_wow(mode, work_dir, original_wav, segmentation, outputs):
 
 
 def _applies(mode, tape_engine):
-    """Whether pass 2 can render groups: an engine of two-pass, and in auto the per-scene switch on."""
-    return tape_engine in (APL, CATHAR) and (mode != AUTO or cfg.TWO_PASS_ENGINE_PER_SCENE)
+    """Whether pass 2 can render groups: an engine of two-pass, and in auto the per-scene switch on. In auto with the
+    switch off two-pass is skipped with a WARNING, so the tape takes the single pass by name, not silently."""
+    if tape_engine not in (APL, CATHAR):
+        return False
+    if mode == AUTO and not cfg.TWO_PASS_ENGINE_PER_SCENE:
+        log_msg(
+            "  [Two-pass] WARNING: two_pass_engine_per_scene is off in auto, so two-pass is skipped; the tape takes the single pass.",
+            level="WARNING",
+        )
+        return False
+    return True
 
 
 def _pass_two(mode, segmentation, original_wav, folder, tape):
