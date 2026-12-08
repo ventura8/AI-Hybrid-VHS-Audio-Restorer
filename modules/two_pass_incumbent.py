@@ -74,9 +74,9 @@ def render_incumbent(original, folder, engine, strategy=None, duration=None):
     In auto `strategy` is the AUTO scan's (`_tape_scan`), the one the single pass runs its engine with, so the incumbent
     is that pass exactly; without one the engine's own scan is taken, as a fixed mode's single pass does. `duration` is
     the single pass's `total_duration` (the video's, from `run`). With `two_pass_whole_repair` the strategy carries
-    the tape's defect map (`two_pass_maps.with_whole_map`), so this render repairs each event at its own span before
-    its noise prints are learned; with `two_pass_notch_spans` it carries the tape's hum and whistle spans, so its
-    surgical notches run only there (`modules/notch_spans.py`); with `two_pass_repair_before_print` and
+    the tape's defect map (`two_pass_maps.with_whole_map`), so this render repairs each event at its own span (its
+    prints still learn from the raw source unless `two_pass_repair_before_print` is on too); with `two_pass_notch_spans` it carries the
+    tape's hum and whistle spans, so its surgical notches run only there (`modules/notch_spans.py`); with `two_pass_repair_before_print` and
     `two_pass_defect_repair` its prints learn from the repaired tape (`two_pass_maps.with_print_map`).
     """
     strategy = two_pass_cathar_auto.for_render(engine, _tp()._scan(original, engine) if strategy is None else strategy)

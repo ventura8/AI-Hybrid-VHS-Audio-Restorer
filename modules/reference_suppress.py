@@ -155,7 +155,7 @@ def _nonzero_columns(dense):
 def _kernel_window(times):
     """`(kernel, offsets)` of `ramp`: the normalised Hann kernel and, per tap, the frame offset `convolve1d` reads."""
     step = float(times[1] - times[0]) if len(times) > 1 else RAMP_S
-    width = max(1, int(round(RAMP_S / step)))
+    width = control_curves.odd_width(max(1, int(round(RAMP_S / step))))
     kernel = np.hanning(width + 2)[1:-1]
     # convolve1d flips the kernel and, for an even length, reads one tap further on.
     return kernel[::-1] / kernel.sum(), np.arange(width) - width // 2 + (1 - width % 2)
@@ -325,9 +325,10 @@ def scene_raises(reference_wav, timeline, noise, frames):
 
 def ramp(values, times):
     """`values` (per frame, along the first axis) with each step turned into a raised-cosine ramp RAMP_S long centred
-    on it: a normalised Hann kernel, the ends held."""
+    on it: a normalised Hann kernel of an odd width (`control_curves.ramp`: an even one would land the ramp half a
+    frame early), the ends held."""
     step = float(times[1] - times[0]) if len(times) > 1 else RAMP_S
-    width = max(1, int(round(RAMP_S / step)))
+    width = control_curves.odd_width(max(1, int(round(RAMP_S / step))))
     kernel = np.hanning(width + 2)[1:-1]
     return scipy.ndimage.convolve1d(np.asarray(values, dtype=np.float64), kernel / kernel.sum(), axis=0, mode="nearest")
 

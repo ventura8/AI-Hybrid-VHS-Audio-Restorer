@@ -63,7 +63,9 @@ def _parse_cell(text):
 
 def parse_table(text):
     """The table `two_pass_control_table` names, bounded: the cells it lists over the shipped table; empty is the
-    shipped table. ValueError on a cell, knob or number it cannot read, or a cell given twice."""
+    shipped table. An offset outside BOUNDS is clipped with a WARNING naming the cell, knob, requested and used value. ValueError on a cell,
+    knob or number it cannot read, or a cell given twice.
+    """
     table = default_table()
     seen = set()
     for part in filter(None, (piece.strip() for piece in str(text or "").split(";"))):
@@ -72,7 +74,30 @@ def parse_table(text):
             raise ValueError(f"cell {'.'.join(cell)!r} given twice (again with knobs {sorted(entry)})")
         seen.add(cell)
         table[cell].update(entry)
-    return bounded(table)
+    used = bounded(table)
+    _warn_clipped(table, used)
+    return used
+
+
+def clipped_cells(table, used):
+    """`[(cell, knob, requested, used)]` for every offset `bounded` moved, in table order."""
+    return [
+        (cell, knob, entry[knob], used[cell][knob]) for cell, entry in table.items() for knob in entry if entry[knob] != used[cell][knob]
+    ]
+
+
+def _warn_clipped(table, used):
+    """A WARNING per offset clipped to BOUNDS: the table (and `control_curves.digest`) holds the used value."""
+    for cell, knob, requested, value in clipped_cells(table, used):
+        _LOG.warning(
+            "two_pass_control_table: %s.%s %s=%g is outside %s; clipped to %g (the curves and the digest use %g).",
+            *cell,
+            knob,
+            requested,
+            BOUNDS[knob],
+            value,
+            value,
+        )
 
 
 def _cell_text(cell, entry):
