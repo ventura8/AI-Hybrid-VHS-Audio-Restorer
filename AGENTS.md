@@ -79,7 +79,10 @@ alignment:
   (`modules/mux_format.py`); the limiter still delays every output 219
   samples (4.97 ms at 44.1 kHz) until `mux_limiter_latency_compensation`
   is signed off. A failed or skipped file makes the app exit 1, and no
-  prompt waits on a stdin that is not a console.
+  prompt waits on a stdin that is not a console; "Press Enter to exit..."
+  also needs stdout at a terminal and a visible console window, and
+  `--no-pause` or `AI_RESTORE_NO_PAUSE=1` drop it (`modules/exit_pause.py`:
+  a hidden console once held a finished run for an hour).
 - **Batches**: `batch_jobs: auto` (the default since v1.4.3; the user,
   2026-11-29: "batch mode should be auto, and corresponding with the users
   hardware") sizes the parallel files to the machine's totals, never its free
@@ -860,6 +863,13 @@ ______________________________________________________________________
   gap between two markers, or `platform_system` beside upstream's
   `sys_platform`, made the solve run for hours until v1.4.0 (the
   poetry-runtime-and-ci skill, "Markers That Keep the Lock Fast").
+- **Venvs Renders Use**: never run Poetry with
+  `POETRY_VIRTUALENVS_CREATE=false` through one (lock in a throwaway venv
+  holding only Poetry 2.5.2), and unlink a worktree's junctions with
+  `cmd /c rmdir` before `git worktree remove`, which on Windows deletes
+  through them (2026-12-08: 13 dists gone from the main `.venv`, twice; the
+  poetry-runtime-and-ci skill, "Worktree Junctions and the Venvs Renders
+  Use").
 - **Agents Provision What a Task Needs**: A missing dependency, runtime, model,
   or fixture set is never a reason to skip or scale down a step. The agent
   installs it, the way the installer does, before reporting: the `ml` group

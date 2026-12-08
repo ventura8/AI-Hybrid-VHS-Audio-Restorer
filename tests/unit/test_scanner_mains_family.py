@@ -206,8 +206,10 @@ def test_an_unreadable_tape_is_logged_as_a_fallback(tmp_path):
     assert "each group reads its own signal" in log.call_args.args[0]
 
 
-def test_two_pass_reads_the_file_the_incumbent_scans(tmp_path):
-    """run hands tape_family the same original_wav its tape scan and the incumbent read, not a pre-conditioned copy."""
+@pytest.mark.parametrize(("time_map", "read_name"), [("wow_warp.npz", "wow.wav"), ("no_map.json", "o.wav")])
+def test_two_pass_reads_the_file_the_incumbent_scans(tmp_path, time_map, read_name):
+    """run hands tape_family the same file its tape scan and the incumbent read, not a pre-conditioned copy: the
+    wow-corrected copy when a scene was corrected (its time map saved beside it), the source itself when none was."""
     from contextlib import contextmanager
 
     from modules import two_pass
@@ -232,6 +234,10 @@ def test_two_pass_reads_the_file_the_incumbent_scans(tmp_path):
     damage = {"crackle": False, "clipped": False, "dropouts": 0}
     scenes = [Scene(0, 100, "recording", 0, "speech", {}, damage), Scene(100, 200, "recording", 1, "speech", {}, damage)]
     corrected = tmp_path / "wow.wav"
+    corrected.write_bytes(b"")
+    (tmp_path / time_map).write_bytes(b"")
+    source = tmp_path / "o.wav"
+    expected = tmp_path / read_name
     with (
         patch.object(two_pass, "_segmentation", return_value=Segmentation(RATE, scenes, [])),
         patch.object(two_pass, "_log_scenes"),
@@ -244,5 +250,6 @@ def test_two_pass_reads_the_file_the_incumbent_scans(tmp_path):
         patch.object(two_pass, "_mux"),
         patch.object(two_pass, "log_msg"),
     ):
-        assert two_pass.run("cathar", tmp_path, tmp_path / "o.wav", tmp_path / "v.mkv", tmp_path / "out.mkv", 1.0) is True
-    assert seen == {"family": corrected, "scan": corrected, "incumbent": corrected}
+        assert two_pass.run("cathar", tmp_path, source, tmp_path / "v.mkv", tmp_path / "out.mkv", 1.0) is True
+    assert seen == {"family": expected, "scan": expected, "incumbent": expected}
+    assert corrected.exists() is (expected == corrected)

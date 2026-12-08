@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from modules import declip_threshold
+from tests.unit.declip_audio import pedestal_train
 
 
 def _offset_clip(freq, lo, rate):
@@ -13,12 +14,8 @@ def _offset_clip(freq, lo, rate):
     return np.round(signal * 32767) / 32767
 
 
-def _pedestals(rate, hold=16, base=0.0, level=0.5, count=5, run=200):
-    ramp = int(100 * rate / 44100)
-    parts = [np.full(500, base)]
-    for _ in range(count):
-        parts += [np.linspace(base, level, ramp), np.full(run, level), np.linspace(level, base, ramp), np.full(hold, base)]
-    return np.concatenate(parts).astype(np.float32)
+def _pedestals(rate):
+    return pedestal_train(16, ramp=int(100 * rate / 44100)).astype(np.float32)
 
 
 @pytest.mark.parametrize("rate", [44100, 96000])

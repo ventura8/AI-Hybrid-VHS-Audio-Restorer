@@ -93,13 +93,72 @@ if ($currentVersion -lt $minVersion -or $currentVersion -ge $maxVersionExclusive
 # 3. Install FFmpeg Setup (Portable & Enforced Local)
 Write-Information "`nStep 2: Checking local FFmpeg..."
 $localFFmpegPath = "$VenvScripts\ffmpeg.exe"
+$localFFprobePath = "$VenvScripts\ffprobe.exe"
+# 9.1 (v1.5.2): every DSP graph renders bit-identical PCM to 9.0.2 in auto_pure_linear, cathar,
+# vhs_native and auto_ffmpeg_native; only the AAC encoder's output moves.
+$ffmpegPinVersion = "9.1"
 
-if (-not (Test-Path $localFFmpegPath)) {
-    Write-Information "Local FFmpeg not found. Downloading full portable build..."
+function Test-PinnedFFmpegVersion {
+    param([string]$Path, [string]$Version)
+    if (-not (Test-Path $Path)) {
+        return $false
+    }
+    $banner = (& $Path -version 2>$null | Select-Object -First 1)
+    return ([string]$banner -match ("version " + [regex]::Escape($Version) + "([^0-9.]|$)"))
+}
 
-    $url = "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip"
-    $urlFallback = "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip"
-    $expectedSha256 = "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"
+# Replaces ffmpeg.exe and ffprobe.exe as a pair: both are staged beside their targets first, and
+# when ffprobe.exe cannot be replaced (locked by a running app) the previous ffmpeg.exe is restored
+# from its backup, so .venv never holds a mismatched pair.
+function Install-FFmpegPair {
+    param([string]$SourceDir, [string]$TargetDir)
+    $ffmpegTarget = Join-Path $TargetDir "ffmpeg.exe"
+    $ffprobeTarget = Join-Path $TargetDir "ffprobe.exe"
+    $ffmpegStaged = "$ffmpegTarget.new"
+    $ffprobeStaged = "$ffprobeTarget.new"
+    $ffmpegBackup = "$ffmpegTarget.bak"
+    $hadFFmpeg = Test-Path $ffmpegTarget
+    try {
+        Copy-Item (Join-Path $SourceDir "ffmpeg.exe") $ffmpegStaged -Force -ErrorAction Stop
+        Copy-Item (Join-Path $SourceDir "ffprobe.exe") $ffprobeStaged -Force -ErrorAction Stop
+        if ($hadFFmpeg) {
+            Copy-Item $ffmpegTarget $ffmpegBackup -Force -ErrorAction Stop
+        }
+        Move-Item $ffmpegStaged $ffmpegTarget -Force -ErrorAction Stop
+        try {
+            Move-Item $ffprobeStaged $ffprobeTarget -Force -ErrorAction Stop
+        }
+        catch {
+            Restore-FFmpegBackup -Target $ffmpegTarget -Backup $ffmpegBackup -HadOriginal $hadFFmpeg
+            throw "FFmpeg install failed: ffprobe.exe could not be replaced ($($_.Exception.Message)); the previous ffmpeg.exe was restored."
+        }
+    }
+    finally {
+        Remove-Item $ffmpegStaged, $ffprobeStaged, $ffmpegBackup -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Restore-FFmpegBackup {
+    param([string]$Target, [string]$Backup, [bool]$HadOriginal)
+    if ($HadOriginal) {
+        Move-Item $Backup $Target -Force -ErrorAction Stop
+    }
+    else {
+        Remove-Item $Target -Force -ErrorAction SilentlyContinue
+    }
+}
+
+$ffmpegCurrent = (Test-PinnedFFmpegVersion -Path $localFFmpegPath -Version $ffmpegPinVersion) -and
+(Test-PinnedFFmpegVersion -Path $localFFprobePath -Version $ffmpegPinVersion)
+
+if (-not $ffmpegCurrent) {
+    # Missing, or from an earlier pin: a present ffmpeg.exe used to be kept whatever its version,
+    # so existing installs stayed on old builds (9.0.1 under the 9.0.2 pin). Both are replaced.
+    Write-Information "Pinned FFmpeg $ffmpegPinVersion not found in .venv. Downloading portable build..."
+
+    $url = "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip"
+    $urlFallback = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
+    $expectedSha256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
     $zip = "$PSScriptRoot\ffmpeg.zip"
     $temp = "$PSScriptRoot\temp_ffmpeg"
 
@@ -125,6 +184,7 @@ if (-not (Test-Path $localFFmpegPath)) {
     }
 
     if ($actualSha256 -ne $expectedSha256) {
+        Remove-Item $zip -Force -ErrorAction SilentlyContinue
         throw "FFmpeg archive checksum mismatch. Expected $expectedSha256 but got $actualSha256"
     }
 
@@ -132,11 +192,10 @@ if (-not (Test-Path $localFFmpegPath)) {
     Expand-ZipToDirectory -Path $zip -DestinationPath $temp
 
     $bin = Get-ChildItem -Path $temp -Recurse -Filter "ffmpeg.exe" | Select-Object -ExpandProperty DirectoryName -First 1
-    if ([string]::IsNullOrWhiteSpace($bin)) {
-        throw "FFmpeg extraction failed: ffmpeg.exe was not found in the extracted archive."
+    if ([string]::IsNullOrWhiteSpace($bin) -or -not (Test-Path "$bin\ffprobe.exe")) {
+        throw "FFmpeg extraction failed: ffmpeg.exe and ffprobe.exe were not both found in the extracted archive."
     }
-    Copy-Item "$bin\ffmpeg.exe" $VenvScripts -Force
-    Copy-Item "$bin\ffprobe.exe" $VenvScripts -Force
+    Install-FFmpegPair -SourceDir $bin -TargetDir $VenvScripts
 
     Remove-Item $zip -Force
     Remove-Item $temp -Recurse -Force
@@ -144,7 +203,7 @@ if (-not (Test-Path $localFFmpegPath)) {
     Write-Information "FFmpeg installed to .venv\Scripts."
 }
 else {
-    Write-Information "Local FFmpeg already installed in .venv."
+    Write-Information "Pinned FFmpeg $ffmpegPinVersion already installed in .venv."
 }
 
 # 3b. Install Cathar Audio Restoration Toolkit (Local & Portable)
@@ -435,7 +494,7 @@ if not exist "%PYTHON_EXE%" (
     pause
     exit /b 1
 )
-"%PYTHON_EXE%" "%SCRIPT_DIR%restore_audio_hybrid.py" %*
+"%PYTHON_EXE%" "%SCRIPT_DIR%restore_audio_hybrid.py" --no-pause %*
 pause
 "@
 Set-Content -Path "start.bat" -Value $batContent -Encoding Ascii

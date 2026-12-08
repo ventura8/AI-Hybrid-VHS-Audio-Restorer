@@ -72,10 +72,10 @@ else
 fi
 
 # Step 3: Provision the pinned FFmpeg & FFprobe into the venv
-# The FFmpeg release the Windows installer pins (9.0.2), as static builds from
+# The FFmpeg release the Windows installer pins (9.1), as static builds from
 # ffmpeg.martin-riedl.de pinned by exact URL and sha256, so every platform renders with the
 # same FFmpeg. A distro or Homebrew copy is never used: its version moves the output.
-FFMPEG_PIN_VERSION="9.0.2"
+FFMPEG_PIN_VERSION="9.1"
 FFMPEG_BASE_URL="https://ffmpeg.martin-riedl.de/download"
 echo -e "\nStep 3: Provisioning pinned FFmpeg $FFMPEG_PIN_VERSION into the venv..."
 
@@ -98,10 +98,10 @@ ffmpeg_platform_key() {
 # Prints "<url-path> <ffmpeg.zip sha256> <ffprobe.zip sha256>" for a platform key.
 ffmpeg_pin_for() {
     case "$1" in
-        linux-amd64) echo "linux/amd64/1789931100_9.0.2 fa8ecf4abbd290d98f7d188b8649cc6b391ae209a98452be955a15aab1909d7f 3f428c49070be3d24ec338602b76d412e401ffcb8a5641ef0e729181a232fc32" ;;
-        linux-arm64) echo "linux/arm64/1789931697_9.0.2 93a76ae90db5474eecdf951a729857c64f3de23567228d6a7d5e6e8e3cd1021b bcbe80fb741c180083327afaf5434812e006b33cacde2016b9aeaf6936128330" ;;
-        macos-amd64) echo "macos/amd64/1789931006_9.0.2 7c6b4125b191cbf773832dc51f424cf2b6bb7da43007d1e066f95909e47cacd4 2322438ed2f6319a691291b247d09c69dcaa3a982460d1f269a7e1af335cfdfd" ;;
-        macos-arm64) echo "macos/arm64/1789931890_9.0.2 c8ed4c4e6978a03c485edbfe4e0a5dc2380f8a30bba5150531b31b094492d924 fcbe839537485eaee7a7a8bc5cbc0f90d53617e80943e8a5b2e31cb851197ea6" ;;
+        linux-amd64) echo "linux/amd64/1795205506_9.1 707d4fa675932cc310e39e1506ac9224049786119689e345fed1c453a8a0896e 5e4c53c9c86d6371027efa83d62c2cea00e02ded0234d8cc952d06c9259e4b33" ;;
+        linux-arm64) echo "linux/arm64/1795204341_9.1 e42242dd20b01cf9fe6cff1902b6e5e72be07c2b551d95abc8f332cdb0ff7d86 a1561aa2136bce9f51dac9b13be4480466a3031f82907d551619dcdc3b867ccc" ;;
+        macos-amd64) echo "macos/amd64/1795212433_9.1 35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e 41ca7b7cba7992e33f1da3f1bf54db8ec103a4d387b1bfac3162062e8b1074ad" ;;
+        macos-arm64) echo "macos/arm64/1795207104_9.1 1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1 6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd" ;;
         *) ;;
     esac
 }
@@ -115,33 +115,62 @@ sha256_of() {
 }
 
 ffmpeg_venv_version_ok() {
-    [ -x "$1" ] && "$1" -version 2>/dev/null | head -n 1 | grep -q "version $FFMPEG_PIN_VERSION"
+    # The exact pin: 9.10 or 9.1.1 is not 9.1 (the .ps1's Test-PinnedFFmpegVersion bounds it the same way).
+    [ -x "$1" ] && "$1" -version 2>/dev/null | head -n 1 | grep -Eq "version ${FFMPEG_PIN_VERSION//./[.]}([^0-9.]|$)"
 }
 
-install_pinned_tool() {
-    local tool="$1" url_path="$2" expected="$3" tmp zip actual
-    tmp="$(mktemp -d)"
-    zip="$tmp/$tool.zip"
+# Downloads, verifies and extracts one tool into the stage directory $2; nothing in the venv moves.
+stage_pinned_tool() {
+    local tool="$1" stage="$2" url_path="$3" expected="$4" zip actual
+    zip="$stage/$tool.zip"
     echo "Downloading $tool $FFMPEG_PIN_VERSION ($url_path)..."
     if ! curl -fsSL -o "$zip" "$FFMPEG_BASE_URL/$url_path/$tool.zip"; then
-        rm -rf "$tmp"
+        rm -rf "$stage"
         echo "ERROR: Download of $tool failed." >&2
         exit 1
     fi
     actual="$(sha256_of "$zip")"
     if [ "$actual" != "$expected" ]; then
-        rm -rf "$tmp"
+        rm -rf "$stage"
         echo "ERROR: $tool archive checksum mismatch. Expected $expected but got $actual" >&2
         exit 1
     fi
-    "$VENV_PY" -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract(sys.argv[2], sys.argv[3])' "$zip" "$tool" "$tmp"
-    mkdir -p "$VENV_DIR/bin"
-    mv -f "$tmp/$tool" "$VENV_DIR/bin/$tool"
-    chmod +x "$VENV_DIR/bin/$tool"
+    "$VENV_PY" -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract(sys.argv[2], sys.argv[3])' "$zip" "$tool" "$stage"
+    rm -f "$zip"
+    chmod +x "$stage/$tool"
     if [ "$(uname -s)" = "Darwin" ]; then
-        xattr -d com.apple.quarantine "$VENV_DIR/bin/$tool" 2>/dev/null || true
+        xattr -d com.apple.quarantine "$stage/$tool" 2>/dev/null || true
     fi
-    rm -rf "$tmp"
+}
+
+# Both tools are downloaded and verified before either is replaced, then moved in as a pair:
+# a failed ffprobe move restores the previous ffmpeg, so the venv never holds a mismatched pair.
+install_pinned_pair() {
+    local url_path="$1" ffmpeg_sha="$2" ffprobe_sha="$3" stage bin
+    bin="$VENV_DIR/bin"
+    mkdir -p "$bin"
+    stage="$(mktemp -d "$bin/.ffmpeg-stage.XXXXXX")"
+    stage_pinned_tool ffmpeg "$stage" "$url_path" "$ffmpeg_sha"
+    stage_pinned_tool ffprobe "$stage" "$url_path" "$ffprobe_sha"
+    if [ -e "$bin/ffmpeg" ]; then
+        cp -p "$bin/ffmpeg" "$stage/ffmpeg.bak"
+    fi
+    if ! mv -f "$stage/ffmpeg" "$bin/ffmpeg"; then
+        rm -rf "$stage"
+        echo "ERROR: Could not replace $bin/ffmpeg; the previous pair is unchanged." >&2
+        exit 1
+    fi
+    if ! mv -f "$stage/ffprobe" "$bin/ffprobe"; then
+        if [ -e "$stage/ffmpeg.bak" ]; then
+            mv -f "$stage/ffmpeg.bak" "$bin/ffmpeg"
+        else
+            rm -f "$bin/ffmpeg"
+        fi
+        rm -rf "$stage"
+        echo "ERROR: Could not replace $bin/ffprobe; the previous ffmpeg was restored." >&2
+        exit 1
+    fi
+    rm -rf "$stage"
 }
 
 FFMPEG_PLATFORM="$(ffmpeg_platform_key)"
@@ -155,8 +184,7 @@ read -r FFMPEG_URL_PATH FFMPEG_SHA FFPROBE_SHA <<<"$FFMPEG_PIN"
 if ffmpeg_venv_version_ok "$VENV_DIR/bin/ffmpeg" && ffmpeg_venv_version_ok "$VENV_DIR/bin/ffprobe"; then
     echo "Pinned FFmpeg $FFMPEG_PIN_VERSION already installed in $VENV_DIR/bin."
 else
-    install_pinned_tool ffmpeg "$FFMPEG_URL_PATH" "$FFMPEG_SHA"
-    install_pinned_tool ffprobe "$FFMPEG_URL_PATH" "$FFPROBE_SHA"
+    install_pinned_pair "$FFMPEG_URL_PATH" "$FFMPEG_SHA" "$FFPROBE_SHA"
     echo "FFmpeg $FFMPEG_PIN_VERSION installed to $VENV_DIR/bin."
 fi
 SYSTEM_FFMPEG="$(command -v ffmpeg 2>/dev/null || true)"

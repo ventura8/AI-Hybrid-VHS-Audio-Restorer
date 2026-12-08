@@ -49,6 +49,13 @@ FFMPEG_CORES_PER_JOB = 2
 NEURAL_BASE_RAM_GB = 7.0
 OTHER_BASE_RAM_GB = 3.0
 RAM_GB_PER_HOUR = 7.2
+# The MDXC (Mel-RoFormer) separator's host RAM per hour of its chunk, for scheduling only (`apl_render_peak_gb`):
+# the whole process tree of `auto` on a 65 min tape, denoised by `denoise_mel_band_roformer_aufr33` in two 33 min
+# chunks, peaked at 6.37 GB (`D:/ai_restore_work/v151_longtape/mem_auto.csv`, `run_auto.log`, t=139-517 s). Charging
+# that whole peak to one 33 min chunk reads 11.6 GB/h; doubled for margin, 23.2, rounded up to 24. The VR (UVR)
+# models keep `denoise_chunking.HOST_GB_PER_HOUR` (32), which also still sets the chunk length. Provisional: the
+# 6.37 GB is the tree's RSS on CUDA, not its private commit; re-measure one chunk with `tree_private_gb`.
+MDXC_HOST_GB_PER_HOUR = 24.0
 # cathar's own peak, `declip --method spade` on a stereo tape, in GiB (2**30 bytes, as `total_ram_gb`): the two
 # per-channel SPADE processes summed 50.17 GB (46.7 GiB) of RSS, about 25.3 GB each, on a 65.4 min stereo 48 kHz
 # tape, every third segment gained x4 into clipping (`D:/ai_restore_work/v151_longtape/mem_cathar.csv`, t=7228 s,
@@ -297,14 +304,27 @@ def declip_need_gb(seconds, channels, total_gb, longest_s=None):
     return declip_whole_need_gb(max(seconds or 0.0, 0.0), 1.0, channels)
 
 
+def separator_gb_per_hour():
+    """The APL separator's host RAM per hour of chunk: `MDXC_HOST_GB_PER_HOUR` only when every model the render can
+    resolve is a named MDXC checkpoint, else the VR rate (32). An empty model follows the chain's own VR choice
+    (`processing`), and `two_pass_model_switch` may load VR or other models, so either keeps 32."""
+    from . import config as cfg
+    from . import denoise_chunking, denoise_model
+
+    models = (getattr(cfg, "APL_NEURAL_MODEL", ""), getattr(cfg, "APL_MUSIC_NEURAL_MODEL", ""))
+    mdxc = all(map(denoise_model.is_mdxc_checkpoint, models)) and not getattr(cfg, "TWO_PASS_MODEL_SWITCH", False)
+    return MDXC_HOST_GB_PER_HOUR if mdxc else denoise_chunking.HOST_GB_PER_HOUR
+
+
 def apl_render_peak_gb(seconds, total_gb):
     """The APL chain's own peak on a group of `seconds`: the neural base and its float copies (7.2 GB/h), plus the
-    separator on one chunk, sized to half of `total_gb` (`denoise_chunking`), or the whole group when shorter."""
+    separator on one chunk at its model's rate (`separator_gb_per_hour`); the chunk, sized to half of `total_gb` at
+    the VR rate (`denoise_chunking`), or the whole group when shorter. Scheduling only: no sample changes."""
     from . import denoise_chunking
 
     chunk = denoise_chunking.resolved_chunk_seconds(total_gb)
     seconds = max(seconds or 0.0, 0.0)
-    neural = denoise_chunking.HOST_GB_PER_HOUR * min(seconds, chunk) / 3600
+    neural = separator_gb_per_hour() * min(seconds, chunk) / 3600
     return NEURAL_BASE_RAM_GB + RAM_GB_PER_HOUR * seconds / 3600 + neural
 
 

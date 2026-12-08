@@ -1638,10 +1638,19 @@ audio alignment, or FFmpeg multiplexing.
   and a declip out of memory raises `memory_guard.UnrecoverableOutOfMemory`,
   never skipped, solo run or batch. Two-pass's concurrent cathar render and the
   APL neural stage (one chunk at 32 GB per hour) each reserve their peak in
-  `modules/ram_reservations.py`; one waits while the other holds its own and
+  `modules/ram_reservations.py`. The fit check beside APL
+  (`batch_jobs.apl_render_peak_gb`) charges that chunk at the model's rate:
+  32 GB/h for VR, 24 for the MDXC RoFormer (`MDXC_HOST_GB_PER_HOUR`: the
+  6.37 GB whole-tree peak of a 65 min tape in two 33 min chunks, 11.6 GB/h,
+  doubled and rounded up; only when both APL models name a `.ckpt` and
+  `two_pass_model_switch` is off, an empty model meaning VR; provisional,
+  RSS on CUDA, not private commit); the chunk length stays at 32. In the
+  reservations one waits while the other holds its own and
   the two do not fit the RAM less the reserve and the commit headroom. A lone
   stage never waits; only the order changes, never a sample. At 45 GB per hour
-  a two-pass cathar group renders beside APL up to about 35 min on 64 GB (44 at
+  a two-pass cathar group renders beside APL up to about 35 min on 64 GB
+  with the shipped models (the music model is empty, so VR's rate; 39 when
+  both APL models name the MDXC `.ckpt`) (44 at
   28), and with two-pass off a batch admits 3 cathar files of 15 min at once
   (5 at 28), 1 of 30 min (2). With two-pass on (the default) a batch runs
   one file at a time since v1.5.1 (`batch_jobs.two_pass_job_count`; the user,
@@ -2381,11 +2390,16 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   at 44.1 kHz, timed from the rate; 4 after a ramp or step) within a
   noise-aware tolerance (max of `FLAT_TOL` x level and 6x the robust noise,
   capped at 1e-3), and its settled level must not sit under zero; a held
-  step under 0.1 of the rail run is a staircase slope. Open: a hard clip
-  whose other rail sits at or above zero can be missed when rail runs are
-  short.
-- Clipping verdict fixes 8-10: `CUT_SHARE` 0.9 marks a rail-cut landing;
-  a cut landing after `STEADY_MIN` 16 steady moves is a ramp; a run whose
+  step under 0.1 of the rail run is a staircase slope. Fix 8
+  (`_cut_short`): the short hold needs the last arrival move at least 0.9
+  (`CUT_SHARE`) of the move before it, so a rail that cut the edge
+  mid-step needs the full hold and stays a clip (1 kHz clips with the
+  other rail at 0.0 or 0.05 read clipped again; `declip_threshold.py` at
+  100% coverage). Identity tests pin v1.5.1 with the v1.5.2 keys off; an
+  18 s Tele7abc CPU render at defaults matched v1.5.1 byte for byte in
+  `auto_pure_linear` and `cathar`.
+- Clipping verdict fixes 9-11 (plateau/detected modes only, defaults
+  unchanged): a cut landing after `STEADY_MIN` 16 steady moves is a ramp; a run whose
   side's parabola fit crests inside it by `OVERSHOOT_SHARE` 0.1 of the fall
   is never a pedestal (sample-rate-locked clips); a staircase side
   (`STAIR_STEPS` 3 equal steps, equal holds of 2+) settles where it ends.

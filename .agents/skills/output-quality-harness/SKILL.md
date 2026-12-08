@@ -3897,3 +3897,31 @@ incomplete, never a tie.
     whose python is a symlink runs as the bare base interpreter without
     packages: use a venv holding a real copy of the interpreter. List every
     extra repository or data root in `AI_RESTORE_DATA_ROOTS`.
+  - A second-machine runner that waits to launch screens must also watch
+    for the baseline's failure file, or it waits silently forever. Before
+    the second screen it must check that the target sha resolves and that
+    the worktree reached it. A rerun of one baseline set uses the driver
+    commit of the other sets (its own worktree at that commit), never the
+    screen worktree that has since moved, or the sets are not comparable.
+  - Two baseline runners sharing one work folder collide when one reaches
+    a step the other is rendering: the driver checks a step's `.done`
+    marker once, on arrival, and holds no lock. Pausing the driver's python
+    (`kill -STOP` / `-CONT`) is safe, because
+    `confirm_presets_plumbing._run_once` writes the child's stdout to a
+    file (no pipe) with no timeout. Such a guard needs an EXIT trap that
+    resumes, an external watchdog, a maximum pause time, and must know that
+    the driver logs `ia_all` as `ia`.
+  - Moving code to a machine with no shared remote: bundle `^<old> <new>`
+    through a temporary ref, fetch it into the repository as
+    `refs/heads/xfer_<sha4>`, check it with `git cat-file`, and only then
+    write the runner's target file. Never move a worktree a render is
+    using: its processes import modules as they go.
+  - End-to-end identity check (v1.5.2 at defaults against v1.5.1, CPU,
+    `CUDA_VISIBLE_DEVICES=-1`): `MODELS_DIR` is fixed to
+    `<worktree>/models`, so a fresh worktree needs the models copied
+    (about 2.6 GB; C: to D: cannot hardlink). An `-ss` cut of an
+    MP3-audio source straight to MP4 broke ("mp3float Header missing"):
+    cut to MKV with PCM audio instead.
+  - The v1.5.1 per-group picks of the 9 local tapes are lost: a batch
+    child's log, `logs/<stem>.log`, is overwritten by a later run of the
+    same stem. Copy the child logs per run when its picks will be needed.

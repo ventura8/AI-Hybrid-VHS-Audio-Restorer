@@ -1324,6 +1324,8 @@ mono_to_stereo: true
 # auto_pure_linear and cathar. See docs/configuration.md, "Two-pass".
 # ------------------------------------------------------------------------------
 two_pass_enable: true
+# Per-scene engines in auto. Off: auto skips two-pass with a WARNING and the tape
+# takes the single pass (APL and cathar modes are unaffected).
 two_pass_engine_per_scene: true
 two_pass_engine_ear_pick: true
 two_pass_rule_damage_cathar: false

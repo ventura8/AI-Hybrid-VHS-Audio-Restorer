@@ -387,7 +387,19 @@
     application's own `models/arnndn/` and `models/` folders, never in a
     `models/` folder of the directory the restorer is launched from, and a
     model file there that is a link pointing outside its folder is skipped; a
-    model that is not found stops the run with a missing-model error.
+    model that is not found stops the run with a missing-model error. -
+    End of stream (v1.5.2): FFmpeg's `arnndn` (cb.rnnn) writes NaN/Inf into
+    its last ~9.5 ms, on one or both channels and differently from run to run
+    (FFmpeg 9.0.1-9.1), which left garbage samples up to about 1.0 in the
+    final's last 1.2 ms. The graph now pads arnndn's input with 0.1 s of
+    silence (`apad`) and trims its 44.1 kHz output to the input's length
+    (`aresample`, `atrim`), so every sample is finite and repeatable; the
+    output is no longer 177 frames longer than its input (arnndn's last
+    partial 10 ms frame). On the 18 s identity clip the denoised stage is
+    bit-identical up to the old non-finite tail. When the input's length
+    cannot be read, the old unpadded graph runs with a WARNING that its last
+    ~10 ms may hold non-finite samples. No other mode's FFmpeg stages wrote a
+    non-finite sample.
 
 ## Two-Pass Restoration
 
@@ -467,9 +479,12 @@ noise prints learn from all of a recording's material. The scanner runs on
 that file, so pre-conditioning, models, the music profile and the engine are
 read on the group's own audio. In `auto`:
 
-- each group can take its own engine (`two_pass_engine_per_scene`), but
+- each group can take its own engine (`two_pass_engine_per_scene`, on), but
   defaults to the whole tape's engine (the single pass's pick): the
-  scanner's engine rule, set on whole files, sent speech groups to cathar;
+  scanner's engine rule, set on whole files, sent speech groups to cathar.
+  With the key off, `auto` skips two-pass altogether (a WARNING says so)
+  and the tape takes the single pass; it does not keep two-pass with every
+  group on the tape's engine;
 - with `two_pass_engine_ear_pick`, a group of at least
   `two_pass_ear_pick_min_s` (45 s) is rendered by both engines and judged by
   `modules/ear/judge.py`. The judge applies `tata_v4.yaml`'s hiss, timbre and
@@ -2401,7 +2416,19 @@ group (`CATHAR_RAM_GB_PER_HOUR`), or, when declip runs in time chunks
 (`cathar_declip_chunked`, or on its own because the whole file would not
 fit), one part per physical core of one chunk's length; plus the APL
 chain on the longest group, 7 GB plus 7.2 GB per hour plus the neural
-stage's chunk at 32 GB per hour (half the machine's RAM). Otherwise the
+stage's chunk (half the machine's RAM at 32 GB per hour) at its model's
+rate (`batch_jobs.separator_gb_per_hour`): 32 GB per hour for a VR (UVR)
+model, 24 for the MDXC Mel-RoFormer APL ships
+(`MDXC_HOST_GB_PER_HOUR`, used only when `apl_neural_model` and
+`apl_music_neural_model` both name a `.ckpt` and `two_pass_model_switch`
+is off; an empty model follows the chain's VR choice and keeps 32, so the
+shipped settings, whose music model is empty, keep 32). The rate is
+provisional: it rests on the tree's RSS on CUDA, not its private commit,
+and waits for a re-measure of one chunk. The whole `auto` process tree on
+a 65 min tape, the RoFormer in two 33 min chunks, peaked at 6.37 GB
+(`v151_longtape/mem_auto.csv`, t=139-517 s): that whole peak charged to
+one chunk reads 11.6 GB per hour, doubled for margin and rounded up, 24.
+The chunk length itself is unchanged. Otherwise the
 render is not queued and the serial flow renders it after the APL render,
 on the main thread: only the scheduling changes, the same samples
 (`test_a_render_that_does_not_fit_beside_apl_runs_serially_with_the_same_output`).
@@ -3987,8 +4014,13 @@ three rails, hiss to -40 dBFS over 6 seeds, sample-rate-locked clips,
 resampled, MP3-decoded and pink or HF-tilted hiss variants; linear,
 partial-step, cosine, dithered, step and 8-bit staircase pedestals):
 
-- Fix 8: an arrival whose last move is under `CUT_SHARE` (0.9) of the one
-  before was cut short by a rail, so it is a clip's edge.
+- Fix 8: the short hold after a ramp or step applies only when the edge
+  was not cut short. `_cut_short` is true when the last arrival move is
+  under 0.9 (`CUT_SHARE`) of the move before it, that is when a rail
+  stopped the edge mid-step; such a run needs the full `SETTLE_S` hold and
+  stays a clip, while an evenly stepped ramp keeps the 4-sample hold. 1 kHz
+  clips whose lower rail sits at 0.0 or 0.05 read clipped again at 44.1
+  and 96 kHz; the 200 Hz and -0.9 cases are unchanged.
 - Fix 9: a cut-short landing after `STEADY_MIN` (16) steady moves is a
   ramp's fade; a whole-step landing keeps the short hold only on a side
   quieter than `NOISE_CAP`.
@@ -5129,11 +5161,17 @@ of retried on fewer threads. A memory message
 keeps the retry, and a damaged capture's decode warnings ("Invalid data
 found when processing input", printed for every broken MP2 frame on a run
 that succeeds) never count: only ffmpeg's "Error opening input" names an
-unreadable input. "Press Enter to
-exit..." and the drag-and-drop prompt are asked only when stdin is a
+unreadable input. The drag-and-drop prompt is asked only when stdin is a
 console (on Windows the handle must pass `GetConsoleMode`: a detached
 stdin, the NUL device, reports a tty too); with no paths and no console the
-app asks nothing and exits 2.
+app asks nothing and exits 2. "Press Enter to exit..." also needs stdout at
+a terminal and, on Windows, a console window a person can see (or the
+Windows Terminal window that owns a pseudo console), and never comes in a
+batch child, with `--no-pause` or with `AI_RESTORE_NO_PAUSE=1`
+(`modules/exit_pause.py`). On 2026-12-08 a restore started with
+`Start-Process -WindowStyle Hidden` inherited a hidden console whose stdin
+passed `GetConsoleMode`, and waited at the prompt for an hour after its
+batch finished.
 
 ## cathar Noise-Print Mute Guard
 
@@ -5894,6 +5932,14 @@ future release, after measurement. Inside a file the concurrency stays (the
 separator cache, cathar beside APL); the free-memory wait before each file and
 the retry alone stay too. With `two_pass_enable: false` everything below
 applies unchanged.
+
+Whether cathar renders beside APL inside a file charges APL's neural chunk
+at its model's rate (`batch_jobs.separator_gb_per_hour`, v1.5.2): 24 GB per
+hour (`MDXC_HOST_GB_PER_HOUR`, provisional) only when `apl_neural_model`
+and `apl_music_neural_model` both name an MDXC `.ckpt` and
+`two_pass_model_switch` is off; otherwise the VR rate, 32. An empty music
+model, the shipped one, follows the chain's VR choice and keeps 32. Only
+the scheduling moves, never a sample (see "Concurrent cathar renders").
 
 `batch_jobs` (`auto` when unset and in the bundled `config.yaml`; an
 integer 1-16 pins it) is how many files restore at the same time when a

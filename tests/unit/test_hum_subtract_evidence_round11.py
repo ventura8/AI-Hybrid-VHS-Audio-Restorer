@@ -7,27 +7,17 @@ missed the drifted upper harmonics of a buzz. Each block now reads its own funda
 
 import numpy as np
 import pytest
-import soundfile as sf
 
-from modules import defect_span_apply, hum_subtract
+from modules import hum_subtract
+from tests.unit import hum_span_audio
 
-RATE = 16000
-
-
-def _time(seconds):
-    return np.arange(int(seconds * RATE)) / RATE
-
-
-def _noise(seconds, seed=1):
-    return 0.003 * np.random.default_rng(seed).standard_normal(int(seconds * RATE))
+RATE = hum_span_audio.RATE
+_noise = hum_span_audio.noise
+_time = hum_span_audio.time_axis
 
 
 def _span_reading(tmp_path, audio):
-    path = tmp_path / "span.wav"
-    sf.write(path, audio, RATE, subtype="FLOAT")
-    span = defect_span_apply.Span(0, len(audio), (0,), meta={"mains_hz": 50.0})
-    with sf.SoundFile(str(path)) as source:
-        return hum_subtract._span_evidence(source, span, None).get(0)
+    return hum_span_audio.span_evidence(tmp_path, audio)[2].get(0)
 
 
 def _drifting(seconds, drift_hz, harmonics, level=None):
