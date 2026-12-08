@@ -111,7 +111,7 @@ silero-vad = "^6.3"
 # "audio-separator is required for stem separation/denoising".
 audioread = "^3.1.0"
 fastdtw = "^0.3.4"
-transformers = "^5.25.0"
+transformers = "^5.27.0"
 accelerate = "^1.16.0"
 omegaconf = "^2.4.0"
 rich = "^15.0.0"
