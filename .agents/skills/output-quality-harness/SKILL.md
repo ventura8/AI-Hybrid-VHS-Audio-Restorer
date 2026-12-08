@@ -3881,6 +3881,17 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
     in its `RELAUNCH_AFTER_CRASH.md`, treat a failed query as unknown,
     need 3 idle readings in a row, wait while free commit is under 20 GB,
     and log every such wait. Any new queue follows that pattern.
+  - A chained queue's start condition must be one some step is sure to
+    produce, or carry a deadline that logs and exits. On 2026-12-08
+    `queue1c.ps1` waited for a non-zero line in `control_table.txt` that
+    no step writes (the autotable step logged "no exit 0;
+    control_table.txt left as is", and a tuner that accepts nothing
+    leaves it all-zero), while `queue8` refused to start while any
+    `queue*.ps1` process lived: the chain could never finish, and the
+    user approved stopping `queue1c`. A busy-pattern guard must not
+    match a queue that is only waiting. Likewise `move_screen_c` moves
+    the screen checkout only on specific `queue1b` end lines, so a
+    failed `queue1b` stalls `queue2` onward: handle the failure line too.
 
 ## v1.5.2 screens (2026-12-07)
 
