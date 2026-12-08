@@ -461,10 +461,9 @@ def _hold_tolerance(moves, level):
 
 
 def _hold_length(arrival, level, tol, rate):
-    """`SHORT_HOLD` when the `arrival` moves (led by the step out of the run) end in a ramp or a step not cut short
-    by a rail, else `SETTLE_S` at `rate` in samples."""
-    last = arrival[-ARRIVAL_MOVES:]
-    if np.all(last < -max(EDGE_REL * level, 2.0 * tol)) and not _cut_short(last):
+    """`SHORT_HOLD` when the `arrival` moves (led by the step out of the run) are a ramp's or a step's landing
+    (`_ramp_landing`), else `SETTLE_S` at `rate` in samples."""
+    if _ramp_landing(arrival, level, tol):
         return SHORT_HOLD
     return int(round(SETTLE_S * (rate or DEFAULT_RATE)))
 
@@ -473,11 +472,48 @@ def _hold_length(arrival, level, tol, rate):
 # a sample step (the last move under `CUT_SHARE` of the one before), while a ramp or a staircase lands on its level in
 # a whole step.
 CUT_SHARE = 0.9
+# Review fix 9: a ramp's fade can land on its level part way through its final step too (68 of 68 such pedestals read
+# as clips under fix 8), so a cut-short landing is a ramp's when the `STEADY_MIN` or more moves between the step out
+# of the run and the landing are steady: equal within the hold tolerance, or within one quantiser step (a quantised
+# ramp alternates between two steps one quantum apart). A sine's edge curves from rail to rail (its moves grow and
+# shrink, by 4.6 % even across the zero of a 1.5 sine clipped at 0.9 and 0 on a 0.45 offset), which a ramp's never do;
+# at 8 bits that curve hides inside one quantum over 8 moves (1 kHz at 96 kHz), so the run must be 16 moves long. A
+# whole-step landing keeps fix 8's short hold only on a quiet side: hiss that drives the tolerance to `NOISE_CAP` lets
+# a clipped trough pass for a 4-sample hold on some noise draws. Over the review's sweep (clips 50 Hz-8 kHz, 8-24 bits,
+# 44.1-96 kHz, three offsets and three rails, hiss to -40 dBFS over 6 seeds; five pedestal shapes) this fixed 313
+# verdicts and changed none fix 8 had right. A sample-rate-locked clip whose trough sample lands exactly on its rail
+# still reads as a pedestal: a quarter-cosine fade lands the same way in a whole, steepest step.
+STEADY_MIN = 16
+
+
+def _ramp_landing(arrival, level, tol):
+    """True when the last `ARRIVAL_MOVES` of `arrival` fall steeply and land as a ramp's or a step's do
+    (`_steady_body`)."""
+    last = arrival[-ARRIVAL_MOVES:]
+    steep = bool(np.all(last < -max(EDGE_REL * level, 2.0 * tol)))
+    return steep and _steady_body(arrival, _cut_short(last), tol)
+
+
+def _steady_body(arrival, cut, tol):
+    """True for a whole-step landing on a quiet side, or a landing a rail did not `cut` short after `STEADY_MIN` or
+    more steady moves (those after the step out of the run)."""
+    if not cut:
+        return tol < NOISE_CAP
+    return len(arrival) - 2 >= STEADY_MIN and _steady(arrival[1:-1], tol)
 
 
 def _cut_short(last):
     """True when the final arrival move in `last` is under `CUT_SHARE` of the move before it (a rail cut it)."""
     return len(last) > 1 and bool(last[-1] > CUT_SHARE * last[-2])
+
+
+def _steady(moves, tol):
+    """True when `moves` spread by at most their smallest change over `tol` (one quantum, 0 without one) plus twice
+    `tol`: a quantised ramp alternates between two steps one quantum apart, while a curve's changes add up."""
+    changes = np.abs(np.diff(moves))
+    steps = changes[changes > tol]
+    quantum = float(np.min(steps)) if len(steps) else 0.0
+    return float(np.ptp(moves)) <= quantum + 2.0 * tol
 
 
 def _holds_level(side, tol, length):
