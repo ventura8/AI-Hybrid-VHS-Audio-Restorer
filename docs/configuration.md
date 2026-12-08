@@ -1821,6 +1821,14 @@ its own hum series and finds its own glitch train.
   once and drops and remakes its locks when pickled, so a process-pool
   mapper can take it. Output identical
   (`tests/unit/test_hum_subtract_evidence_perf.py`).
+  Round 14: that odd-only hum's third harmonic stood 8.9 dB over one
+  block's median, under 10 dB, so the block read no hum. A harmonic that
+  supports the fundamental now stands at 8 dB (`BLOCK_SUPPORT_DB`; the
+  fundamental keeps 10 dB, and 6 dB lost drifting hum under music). All 77
+  scenarios now read as round 11's accepted hum, and on three other noise
+  draws 8 dB loses none. A zero quiet floor (digital silence in a block)
+  no longer lets every candidate stand, and an even count of blocks takes
+  the lower median as the anchor, not a midpoint no block supports.
   The trade: far from its
   evidence, a note within
   0.27 Hz of a drifted hum, or a quiet one on its fundamental, is taken. On 16
