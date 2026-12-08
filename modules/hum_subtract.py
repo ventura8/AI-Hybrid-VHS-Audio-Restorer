@@ -157,6 +157,10 @@ MAINS_GUARD_HZ = 3.0
 # line now also stands where it stands `BLOCK_LINE_DB` over the `LINE_QUIET_PERCENTILE` percentile of its bin over
 # the block's `LINE_QUIET_FRAME_S` frames (`quiet_power`), which hum holds in every frame and a note only while it
 # sounds.
+# Review round 14: weak hum (10 dB over the noise) with only odd harmonics under speech stood its third harmonic
+# 8.9 dB over the block median in one block and was refused; a supporting low harmonic now stands at
+# `BLOCK_SUPPORT_DB` (the fundamental still at `BLOCK_LINE_DB`; 6 dB lost a drifting hum under music). A zero quiet
+# floor no longer lets every candidate stand, and an even count of block fundamentals anchors on the lower median.
 # A fundamental is measured on at most `EVIDENCE_MAX_S` of audio, as the peak over `TRACK_MAX_HZ` either side of its
 # nominal value of the summed power of the low harmonics, on a transform zero-padded to `F0_RESOLUTION_HZ` bins.
 # The tape's evidence for a span is read on the hum spans nearest it in time, at most `EVIDENCE_MAX_SPANS` of them
@@ -164,6 +168,7 @@ MAINS_GUARD_HZ = 3.0
 EVIDENCE_MAX_S = 20.0
 BLOCK_DRIFT_HZ = 0.2
 BLOCK_LINE_DB = 10.0
+BLOCK_SUPPORT_DB = 8.0
 LINE_QUIET_FRAME_S = 4.0
 LINE_QUIET_PERCENTILE = 25
 LINE_QUIET_MIN_FRAMES = 3
@@ -546,8 +551,12 @@ def peak_f0(signal, sample_rate, f0, harmonics):
 
 
 def _standing(power, floor):
-    """[candidates, harmonics]: where each harmonic's power stands `BLOCK_LINE_DB` over its `floor` [harmonics]."""
-    return power >= 10.0 ** (BLOCK_LINE_DB / 10.0) * floor
+    """[candidates, harmonics]: where the fundamental's power stands `BLOCK_LINE_DB` over its `floor` and each other
+    harmonic's `BLOCK_SUPPORT_DB` over its own ([harmonics]). Strict, on a floor no lower than the smallest float: a
+    zero power (digital silence in most of a block's quiet frames) never stands on a zero floor."""
+    need = np.full(power.shape[1], BLOCK_SUPPORT_DB)
+    need[0] = BLOCK_LINE_DB
+    return power > 10.0 ** (need / 10.0) * np.maximum(floor, np.finfo(np.float64).tiny)
 
 
 def _local_peaks(power):
@@ -592,7 +601,7 @@ def tape_evidence(signal, sample_rate, nominal=None, persistence=None):
     frame = int(round(FRAME_S * sample_rate))
     if len(signal) < frame:
         return None
-    freqs, psd, f0, lines = _read(signal, sample_rate, nominal, QUIET_PERCENTILE)
+    _freqs, _psd, f0, lines = _read(signal, sample_rate, nominal, QUIET_PERCENTILE)
     if not lines:
         return None
     harmonics = np.array([harmonic for harmonic, _peak in lines], dtype=np.float64)
@@ -700,10 +709,11 @@ def pick_f0(table, choice, limit):
 
 
 def consensus_f0(tables, hz):
-    """`(hz, f0)`: the median of the blocks' own fundamentals (each block's best supported candidate within
+    """`(hz, f0)`: the lower median of the blocks' own fundamentals (an even count does not take the midpoint of two
+    fundamentals, which no block supports) (each block's best supported candidate within
     `TRACK_MAX_HZ`), so a note held in one block does not anchor the others; f0 None where no block has one."""
     own = [table[0][int(np.argmax(table[1]))] for table in tables if np.isfinite(table[1]).any()]
-    return (hz, float(np.median(own))) if own else (hz, None)
+    return (hz, float(np.sort(own)[(len(own) - 1) // 2])) if own else (hz, None)
 
 
 def block_f0(block, sample_rate, hz, limit=TRACK_MAX_HZ):
@@ -806,7 +816,8 @@ def continuous_runs(levels, raised):
     its run, as a zero one does)."""
     labels, _count = scipy.ndimage.label(raised)
     edges = np.flatnonzero(np.diff(raised.astype(np.int8)))
-    turn = np.real(levels[edges + 1] * np.conj(levels[edges])) / np.maximum(np.abs(levels[edges + 1] * levels[edges]), 1e-30)
+    with np.errstate(invalid="ignore"):
+        turn = np.real(levels[edges + 1] * np.conj(levels[edges])) / np.maximum(np.abs(levels[edges + 1] * levels[edges]), 1e-30)
     turn = np.where(np.isfinite(turn), turn, -1.0)
     broken = np.min(turn, axis=1, initial=1.0) < np.cos(np.radians(RISE_PHASE_DEG))
     rejected = labels[edges[broken]] + labels[edges[broken] + 1]
@@ -872,7 +883,10 @@ class TapeEvidence:
         self.span_locks = {}
 
     def __getstate__(self):
-        state = dict(self.__dict__)
+        """The state without the locks; the cache copied under the guard, which every insert holds, so pickling
+        while another thread reads a span does not see the cache change size."""
+        with self.lock:
+            state = dict(self.__dict__, cache=dict(self.cache))
         del state["lock"], state["span_locks"]
         return state
 
@@ -908,7 +922,9 @@ class TapeEvidence:
         with span_lock:
             if key not in self.cache:
                 with sf.SoundFile(str(self.source_wav)) as source:
-                    self.cache[key] = _span_evidence(source, span, self.strategy)
+                    reading = _span_evidence(source, span, self.strategy)
+                with self.lock:
+                    self.cache[key] = reading
             return self.cache[key]
 
 

@@ -1816,6 +1816,14 @@ its own hum series and finds its own glitch train.
   odd-only hum under speech (round 12 refused it too), keeps round 12's
   three wins, and also accepts 1 Hz of drift over 120 s and drifting hum
   under music in the middle blocks, refused in rounds 11 and 12.
+  Round 14: that odd-only hum's third harmonic stood 8.9 dB over one
+  block's median, under 10 dB, so the block read no hum. A harmonic that
+  supports the fundamental now stands at 8 dB (`BLOCK_SUPPORT_DB`; the
+  fundamental keeps 10 dB, and 6 dB lost drifting hum under music). All 77
+  scenarios now read as round 11's accepted hum, and on three other noise
+  draws 8 dB loses none. A zero quiet floor (digital silence in a block)
+  no longer lets every candidate stand, and an even count of blocks takes
+  the lower median as the anchor, not a midpoint no block supports.
   The trade: far from its
   evidence, a note within
   0.27 Hz of a drifted hum, or a quiet one on its fundamental, is taken. On 16
