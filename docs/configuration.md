@@ -1750,13 +1750,22 @@ its own hum series and finds its own glitch train.
   refused by its level alone). Evidence must hold its fundamental within
   6 dB of its median in 90 % of 1 s frames and stand a third harmonic: a
   held bass note is not hum. Round 9: a square or sawtooth bass note held
-  through the whole 20 s window passed both. Persistence is now read over
+  through the whole 20 s window passed both. Persistence is read over
   the whole span (up to 600 s), so the note's release refuses it, and the
-  fundamental's level per 1 s frame must not follow the programme's level
-  above 400 Hz: where that moves 6 dB or more, a correlation of the two in
-  dB over 0.6 is a note riding the programme. Hum under speech or music
-  holds while the programme moves. A note held at one level through the
-  whole span over a steady floor is still taken. The trade: far from its
+  levels per 1 s frame must not follow the programme's level above 400 Hz:
+  where that moves 6 dB or more, a correlation of the two in dB over 0.6
+  is a note riding the programme. Hum under speech or music holds while
+  the programme moves. A note held at one level through the whole span
+  over a steady floor is still taken. Round 10: round 9's persistence read
+  only the span's middle 20 s; it now streams the whole span 30 frames at
+  a time (47 MB at the most on 600 s of 48 kHz stereo, the float64 copy of
+  the span gone), while the fundamental and the level are still read on
+  the middle 20 s. The coupling needs 8 frames (on 2-4, r over 0.6 comes by
+  chance: 4 s of hum under speech was refused). A kick and a bass on
+  50 Hz swelling with the loud passages made the fundamental follow the
+  programme, so a note must now follow it on its third harmonic as well;
+  the broadband level is read Hann-windowed with the bins within 3 Hz of
+  each mains harmonic left out. The trade: far from its
   evidence, a note within
   0.27 Hz of a drifted hum, or a quiet one on its fundamental, is taken. On 16
   kHz fixtures hum at -40 to -26 dBFS and at 50.25 Hz comes down 26-29 dB, and a

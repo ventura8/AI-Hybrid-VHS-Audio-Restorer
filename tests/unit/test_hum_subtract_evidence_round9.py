@@ -88,7 +88,7 @@ def test_steady_hum_alone_is_evidence():
 
 
 def test_follows_programme():
-    broad = np.array([0.01, 0.04, 0.01, 0.04, 0.01])
+    broad = np.array([0.01, 0.04] * 4)
     assert hum_subtract.follows_programme(broad * 0.5, broad)
-    assert not hum_subtract.follows_programme(np.full(5, 0.003), broad)
-    assert not hum_subtract.follows_programme(broad, np.full(5, 0.01))
+    assert not hum_subtract.follows_programme(np.full(8, 0.003), broad)
+    assert not hum_subtract.follows_programme(broad, np.full(8, 0.01))

@@ -128,6 +128,16 @@ PERSIST_MAX_S = 600.0
 BROADBAND_LOW_HZ = 400.0
 COUPLING_MIN_RANGE_DB = 6.0
 COUPLING_MAX_R = 0.6
+# Review round 10: round 9 read the persistence on the 20 s middle only; it now streams the whole span, up to
+# `PERSIST_MAX_S`, `PERSIST_BLOCK_FRAMES` frames at a time, so memory does not grow with the span. A coupling read
+# on fewer than `COUPLING_MIN_FRAMES` frames refuses nothing (with 2-4 frames r over 0.6 comes by chance). Bass at
+# the mains bin that swells with the programme adds to the fundamental's level, so a note is refused only where the
+# `HUM_ODD_HARMONIC` follows the programme too: hum's third line holds under a kick and a bass, a note's partials
+# ride it. The broadband level is read on a Hann-windowed frame with the bins within `MAINS_GUARD_HZ` of each mains
+# harmonic left out.
+COUPLING_MIN_FRAMES = 8
+PERSIST_BLOCK_FRAMES = 30
+MAINS_GUARD_HZ = 3.0
 # A fundamental is measured on at most `EVIDENCE_MAX_S` of audio, as the peak over `TRACK_MAX_HZ` either side of its
 # nominal value of the summed power of the low harmonics, on a transform zero-padded to `F0_RESOLUTION_HZ` bins.
 # The tape's evidence for a span is read on the hum spans nearest it in time, at most `EVIDENCE_MAX_SPANS` of them
@@ -500,11 +510,11 @@ def peak_f0(signal, sample_rate, f0, harmonics):
     return float(candidates[int(np.argmax(power[index].sum(axis=1)))])
 
 
-def tape_evidence(signal, sample_rate, nominal=None):
+def tape_evidence(signal, sample_rate, nominal=None, persistence=None):
     """`(fundamental, level)` of the hum in a mono signal where it is unambiguous: the series shows in its quiet
     frames (`QUIET_PERCENTILE`), its fundamental stands there (`window_caps`) and it looks like hum, not a held note
     (`hum_like`); None otherwise. The level is the fundamental's quiet cap, on the scale an edge run's block caps
-    read."""
+    read. `persistence(hz)`, when given, reads the persistence on more audio than `signal` (`_span_evidence`)."""
     signal = np.asarray(signal, dtype=np.float64)
     frame = int(round(FRAME_S * sample_rate))
     if len(signal) < frame:
@@ -515,41 +525,84 @@ def tape_evidence(signal, sample_rate, nominal=None):
     harmonics = np.array([harmonic for harmonic, _peak in lines], dtype=np.float64)
     hz = peak_f0(signal, sample_rate, refine(lines, f0), harmonics)
     caps = window_caps(signal, sample_rate, hz, harmonics, frame_starts(len(signal), frame, frame // 2), frame)
-    return (hz, float(caps[0])) if hum_like(signal, sample_rate, hz, harmonics, caps) else None
+    return (hz, float(caps[0])) if hum_like(signal, sample_rate, hz, harmonics, caps, persistence) else None
 
 
-def hum_like(signal, sample_rate, hz, harmonics, caps):
+def hum_like(signal, sample_rate, hz, harmonics, caps, persistence=None):
     """Whether a standing series is hum rather than a held note: its fundamental and its `HUM_ODD_HARMONIC` stand in
-    the quiet frames (`caps`) and its fundamental persists (`persists`). Refused when in doubt."""
+    the quiet frames (`caps`) and its fundamental persists (`persistence(hz)`, by default `persists` on `signal`).
+    Refused when in doubt."""
     odd = caps[harmonics == HUM_ODD_HARMONIC]
-    return bool(caps[0] > 0 and np.any(odd > 0) and persists(signal, sample_rate, hz))
+    if not (caps[0] > 0 and np.any(odd > 0)):
+        return False
+    return bool(persistence(hz) if persistence is not None else persists(signal, sample_rate, hz))
 
 
 def persists(signal, sample_rate, hz):
-    """Whether the fundamental's level in `PERSIST_FRAME_S` frames (over the first `PERSIST_MAX_S`) stays within
-    `PERSIST_DROP_DB` of its median in all but `PERSIST_PERCENTILE` percent of them, and does not follow the
-    programme's broadband level (`follows_programme`): hum holds through the programme and its pauses, a note rises,
-    decays and rides the programme."""
+    """Whether the fundamental persists in `signal` (`persistence_verdict` on `streamed_readings`)."""
+    return persistence_verdict(*streamed_readings(lambda offset, size: signal[slice(offset, offset + size)], len(signal), sample_rate, hz))
+
+
+def source_persists(source, span, channel, hz):
+    """`persists` on one channel of the whole span in an open sound file, up to `PERSIST_MAX_S`, read in blocks."""
+
+    def read(offset, size):
+        source.seek(span.start + offset)
+        return source.read(size, dtype="float32", always_2d=True)[:, channel]
+
+    return persistence_verdict(*streamed_readings(read, span.end - span.start, source.samplerate, hz))
+
+
+def streamed_readings(read, length, sample_rate, hz):
+    """`(lines, broadband)` over the `PERSIST_FRAME_S` frames of the first `PERSIST_MAX_S` of `length` samples, read
+    `PERSIST_BLOCK_FRAMES` frames at a time (`read(offset, size)`): lines [2, frames] holds the fundamental's and the
+    `HUM_ODD_HARMONIC`'s level, broadband [frames] the programme's (`frame_readings`)."""
     frame = int(round(PERSIST_FRAME_S * sample_rate))
-    piece = np.asarray(signal[: int(PERSIST_MAX_S * sample_rate)], dtype=np.float64)
-    starts = np.arange(0, len(piece) - frame + 1, frame)
-    if len(starts) < 2:
+    count = min(length, int(PERSIST_MAX_S * sample_rate)) // frame
+    parts = [(np.zeros((2, 0)), np.zeros(0))]
+    for first in range(0, count, PERSIST_BLOCK_FRAMES):
+        frames = min(PERSIST_BLOCK_FRAMES, count - first)
+        block = np.asarray(read(first * frame, frames * frame), dtype=np.float64)
+        parts.append(frame_readings(block, sample_rate, hz, np.arange(frames) * frame, frame))
+    return np.concatenate([part[0] for part in parts], axis=1), np.concatenate([part[1] for part in parts])
+
+
+def frame_readings(signal, sample_rate, hz, starts, frame):
+    """`(lines [2, len(starts)], broadband [len(starts)])`: the fundamental's and the `HUM_ODD_HARMONIC`'s level and
+    the broadband level (`broadband_levels`) in each frame."""
+    lines = np.stack([line_levels_each(signal, sample_rate, hz * k, starts, frame) for k in (1, HUM_ODD_HARMONIC)])
+    return lines, broadband_levels(signal, sample_rate, starts, frame, hz)
+
+
+def persistence_verdict(lines, broadband):
+    """Whether the fundamental's level (`lines[0]`) stays within `PERSIST_DROP_DB` of its median in all but
+    `PERSIST_PERCENTILE` percent of the frames, and the fundamental and the `HUM_ODD_HARMONIC` (`lines[1]`) do not both
+    follow the programme's broadband level (`follows_programme`): hum holds through the programme and its pauses, a
+    note rises, decays and rides the programme on every partial. Fewer than two frames read no hum."""
+    levels = lines[0]
+    if len(levels) < 2:
         return False
-    levels = line_levels_each(piece, sample_rate, hz, starts, frame)
     if np.percentile(levels, PERSIST_PERCENTILE) < 10.0 ** (-PERSIST_DROP_DB / 20.0) * np.median(levels):
         return False
-    return not follows_programme(levels, broadband_levels(piece, sample_rate, starts, frame))
+    return not all(follows_programme(line, broadband) for line in lines)
 
 
-def broadband_levels(signal, sample_rate, starts, frame):
-    """Each frame's RMS level above `BROADBAND_LOW_HZ` ([len(starts)]), read one frame at a time."""
-    low = int(np.ceil(BROADBAND_LOW_HZ * frame / sample_rate))
-    return np.array([np.sqrt(np.mean(np.abs(np.fft.rfft(signal[slice(start, start + frame)])[low:]) ** 2)) for start in starts])
+def broadband_levels(signal, sample_rate, starts, frame, hz=None):
+    """Each Hann-windowed frame's RMS level above `BROADBAND_LOW_HZ` ([len(starts)]), the bins within
+    `MAINS_GUARD_HZ` of a harmonic of `hz` left out, read one frame at a time."""
+    window = scipy.signal.get_window("hann", frame, fftbins=False)
+    freqs = np.fft.rfftfreq(frame, 1.0 / sample_rate)
+    keep = freqs >= BROADBAND_LOW_HZ
+    if hz:
+        keep &= np.abs(freqs - hz * np.rint(freqs / hz)) > MAINS_GUARD_HZ
+    return np.array([np.sqrt(np.mean(np.abs(np.fft.rfft(signal[slice(start, start + frame)] * window)[keep]) ** 2)) for start in starts])
 
 
 def follows_programme(line, broadband):
-    """Whether the line's level follows the broadband level: the broadband level spans `COUPLING_MIN_RANGE_DB` or more
-    and the two levels' correlation in dB exceeds `COUPLING_MAX_R`."""
+    """Whether the line's level follows the broadband level: at least `COUPLING_MIN_FRAMES` frames, the broadband
+    level spans `COUPLING_MIN_RANGE_DB` or more and the two levels' correlation in dB exceeds `COUPLING_MAX_R`."""
+    if len(line) < COUPLING_MIN_FRAMES:
+        return False
     line_db = 20.0 * np.log10(np.maximum(line, 1e-30))
     broad_db = 20.0 * np.log10(np.maximum(broadband, 1e-30))
     if np.ptp(broad_db) < COUPLING_MIN_RANGE_DB or np.ptp(line_db) == 0.0:
@@ -731,11 +784,16 @@ def file_evidence(source_wav, found, strategy):
 
 
 def _span_evidence(source, span, strategy):
-    """`{channel: (fundamental, level)}` of one span's hum where `tape_evidence` reads it."""
+    """`{channel: (fundamental, level)}` of one span's hum where `tape_evidence` reads it: the fundamental and the
+    level on `EVIDENCE_MAX_S` from the span's middle, the persistence on the whole span (`source_persists`)."""
     length = min(span.end - span.start, int(EVIDENCE_MAX_S * source.samplerate))
     source.seek(span.start + (span.end - span.start - length) // 2)
     audio = source.read(length, dtype="float64", always_2d=True)
-    readings = {channel: tape_evidence(audio[:, channel], source.samplerate, _nominal(span, strategy)) for channel in span.channels}
+    nominal = _nominal(span, strategy)
+    readings = {
+        channel: tape_evidence(audio[:, channel], source.samplerate, nominal, lambda hz, ch=channel: source_persists(source, span, ch, hz))
+        for channel in span.channels
+    }
     return {channel: reading for channel, reading in readings.items() if reading is not None}
 
 
