@@ -5094,11 +5094,17 @@ of retried on fewer threads. A memory message
 keeps the retry, and a damaged capture's decode warnings ("Invalid data
 found when processing input", printed for every broken MP2 frame on a run
 that succeeds) never count: only ffmpeg's "Error opening input" names an
-unreadable input. "Press Enter to
-exit..." and the drag-and-drop prompt are asked only when stdin is a
+unreadable input. The drag-and-drop prompt is asked only when stdin is a
 console (on Windows the handle must pass `GetConsoleMode`: a detached
 stdin, the NUL device, reports a tty too); with no paths and no console the
-app asks nothing and exits 2.
+app asks nothing and exits 2. "Press Enter to exit..." also needs stdout at
+a terminal and, on Windows, a console window a person can see (or the
+Windows Terminal window that owns a pseudo console), and never comes in a
+batch child, with `--no-pause` or with `AI_RESTORE_NO_PAUSE=1`
+(`modules/exit_pause.py`). On 2026-12-08 a restore started with
+`Start-Process -WindowStyle Hidden` inherited a hidden console whose stdin
+passed `GetConsoleMode`, and waited at the prompt for an hour after its
+batch finished.
 
 ## cathar Noise-Print Mute Guard
 

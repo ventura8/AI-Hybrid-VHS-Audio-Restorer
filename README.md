@@ -501,6 +501,9 @@ python restore_audio_hybrid.py "C:\Path\To\Video.mp4"
 
 Pass `--help` (or `-h`) to `start.sh`, `start.bat`, or
 `restore_audio_hybrid.py` to print usage and exit without processing.
+The app waits for Enter at the end only in a console window you can see;
+pass `--no-pause` (or set `AI_RESTORE_NO_PAUSE=1`) to never wait, as a
+script or a scheduled task should.
 
 A folder of tapes restores several files at once: `batch_jobs: auto` (the
 default in `config.yaml`) sizes the count to the mode and your machine's
