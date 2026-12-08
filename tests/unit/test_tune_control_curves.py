@@ -147,6 +147,13 @@ def test_the_sets_are_read_and_checked(tmp_path):
         tcc._read_sets(SimpleNamespace(tapes=tmp_path / "none.json", corpus=corpus))
 
 
+def _stub_judging(monkeypatch):
+    monkeypatch.setattr(tcc.loop, "loop_floors", lambda args: None)
+    monkeypatch.setattr(tcc.loop.guards_mod, "loop_guards", lambda *a: None)
+    monkeypatch.setattr(tcc.loop.judging, "veto_floors", lambda floors: None)
+    monkeypatch.setattr(tcc.loop.scoring, "resolve_families", lambda families, grid, gates: families)
+
+
 def test_main_resumes_runs_to_the_plateau_and_writes_the_table(monkeypatch, tmp_path):
     clip = tmp_path / "c.mp4"
     clip.write_bytes(b"")
@@ -156,10 +163,7 @@ def test_main_resumes_runs_to_the_plateau_and_writes_the_table(monkeypatch, tmp_
     (out / "apl").mkdir(parents=True)
     (out / "apl" / "state.json").write_text(json.dumps(saved), encoding="utf-8")
     monkeypatch.setattr(tcc.loop.tune, "load_grid", lambda path: {"ranking": {}})
-    monkeypatch.setattr(tcc.loop, "loop_floors", lambda args: None)
-    monkeypatch.setattr(tcc.loop.guards_mod, "loop_guards", lambda *a: None)
-    monkeypatch.setattr(tcc.loop.judging, "veto_floors", lambda floors: None)
-    monkeypatch.setattr(tcc.loop.scoring, "resolve_families", lambda families, grid, gates: families)
+    _stub_judging(monkeypatch)
     monkeypatch.setattr(tcc.loop, "enable_stage_cache", lambda *a: None)
     monkeypatch.setattr(tcc.loop.corpus, "guard_from_args", lambda *a: None)
     monkeypatch.setattr(tcc, "check_listener", lambda: None)
@@ -175,10 +179,7 @@ def test_main_resumes_runs_to_the_plateau_and_writes_the_table(monkeypatch, tmp_
 
 def test_a_state_from_another_loop_starts_fresh(monkeypatch, tmp_path):
     monkeypatch.setattr(tcc.loop.tune, "load_grid", lambda path: {"ranking": {"r": 1}})
-    monkeypatch.setattr(tcc.loop, "loop_floors", lambda args: None)
-    monkeypatch.setattr(tcc.loop.guards_mod, "loop_guards", lambda *a: None)
-    monkeypatch.setattr(tcc.loop.judging, "veto_floors", lambda floors: None)
-    monkeypatch.setattr(tcc.loop.scoring, "resolve_families", lambda families, grid, gates: families)
+    _stub_judging(monkeypatch)
     monkeypatch.setattr(tcc.loop.corpus, "guard_from_args", lambda *a: "guard")
     (tmp_path / "state.json").write_text(json.dumps({"incumbent": {}, "rounds": [], "candidates": {}}), encoding="utf-8")
     args = SimpleNamespace(grid=None, families=("x",), gates=None, start='{"k": 1}')

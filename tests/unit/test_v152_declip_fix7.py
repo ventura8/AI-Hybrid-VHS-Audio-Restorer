@@ -5,15 +5,13 @@ import numpy as np
 import pytest
 
 from modules import declip_threshold
+from tests.unit.declip_audio import pedestal_train
 
 RATE = 44100
 
 
-def _pedestals(hold, base, dither=0.0, level=0.5, ramp=100, count=5, run=200):
-    parts = [np.full(500, base)]
-    for _ in range(count):
-        parts += [np.linspace(base, level, ramp), np.full(run, level), np.linspace(level, base, ramp), np.full(hold, base)]
-    signal = np.concatenate(parts)
+def _pedestals(hold, base, dither=0.0, level=0.5):
+    signal = pedestal_train(hold, base, level)
     noise = np.random.default_rng(0).normal(0.0, dither, len(signal)) if dither else 0.0
     return (signal + np.where(np.abs(signal - level) > 1e-9, noise, 0.0)).astype(np.float32)
 
