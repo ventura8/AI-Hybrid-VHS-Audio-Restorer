@@ -28,6 +28,7 @@ except ImportError:
     sf = None
 
 from . import (
+    cathar_declip_confined,
     cathar_declip_split,
     cathar_spans,
     declip_first,
@@ -55,6 +56,7 @@ from .config import (
     CATHAR_DECLICK_THRESHOLD,
     CATHAR_DECLIP_CHUNK_MINUTES,
     CATHAR_DECLIP_CHUNKED,
+    CATHAR_DECLIP_CONFINED,
     CATHAR_DECLIP_MODE,
     CATHAR_DECRACKLE_SENSITIVITY,
     CATHAR_DEESSER_BANDS,
@@ -308,7 +310,7 @@ def _cathar_declip_step(input_wav, output_dir, threshold=None, total_duration=No
     # only when the declip runs (never before the stage cache or the confined SKIP).
     threshold = declip_threshold() if threshold is None else threshold
     cmd = declip_command(threshold)
-    runner = _declip_runner(input_wav, threshold)
+    runner = _confined_runner(_declip_runner(input_wav, threshold), threshold)
     # `always` declips the whole file even with a defect map active; only `detected` defers to the map's clip events.
     labels = ("Peak Saturation Declip", "Cathar Declip", total_duration)
     try:
@@ -316,6 +318,14 @@ def _cathar_declip_step(input_wav, output_dir, threshold=None, total_duration=No
     except Exception as exc:
         raise_declip_out_of_memory(exc)
         raise
+
+
+def _confined_runner(runner, threshold):
+    """`runner`, or with `cathar_declip_confined` under `always` and a fixed threshold, the same runner on the clipped
+    runs' chunks only (`modules/cathar_declip_confined.py`)."""
+    if not (CATHAR_DECLIP_CONFINED and CATHAR_DECLIP_MODE == "always") or threshold == DETECTED:
+        return runner
+    return cathar_declip_confined.confined(runner, float(threshold))
 
 
 def raise_declip_out_of_memory(exc):

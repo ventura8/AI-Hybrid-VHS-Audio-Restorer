@@ -2515,6 +2515,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_seam_fade` | PENDING: `adaptive` |
 | `ear_judge_prefer_music` | PENDING: screen 18 |
 | `cathar_declip_chunked` | PENDING: proof past 28 min (65 min queued) |
+| `cathar_declip_confined` | PENDING: real-tape identity proof: off |
 | `audio_gap_fill_hard_only` | PENDING |
 | `hum_cancel_family_guard` | PENDING |
 | `apl_hum_own_evidence` | PENDING |
@@ -3708,6 +3709,35 @@ the input and 4-174,225 before the chain's declip. On one clip the 2 Hz
 DC blocker alone took 47,794 samples over 0.95 to 60. The key is for
 lossless captures whose plateau survives to the declip; pair it with
 `cathar_declip_threshold_mode: detected`. It waits for the ear.
+
+### Declip Only Where the File Clips
+
+`cathar_declip_confined` (off, new in v1.5.2) speeds up cathar's declip
+under `cathar_declip_mode: always` with the fixed threshold
+(`cathar_declip_threshold_mode: fixed`) without changing a sample. The
+declip input is scanned for samples at or over float32(T)
+(`cathar_declip_chunks.scan_clips`). With none, the input is copied
+through and cathar does not run: cathar 0.8.0 returned clip-free files
+(one sample a float32 step under T included) equal to their input in
+float32, at 44.1 and 48 kHz, mono and stereo. Otherwise each clipped run
+is widened by 1 s and cut on the 256-sample grid counted from the file's
+start (`cathar_spans.cut_bounds`), overlapping chunks merge, the declip's
+own runner (per channel, chunked or whole) runs on each chunk, and only
+the chunk's samples at or over T are written back over the copy
+(`modules/cathar_declip_confined.py`). A file clipped everywhere is one
+chunk, the whole file. `detected` (either key) keeps the whole-file
+declip. The stage cache keys the command and the input, not this key:
+render the proof in fresh work folders.
+
+Proven on synthetic stereo files with the real cathar
+(`tests/unit/test_cathar_declip_confined_identity.py`: no clip, sparse
+off-grid clips, clips within 1 s of either end, dense clipping with no
+safe cut; `np.array_equal` on float32). It becomes a default only after
+the real-tape proof: every group of tape 003, the 14 files of the chunked
+proof and the 71 min tape rendered both ways, the declip stage outputs
+and the final WAVs sample-identical. The saving is the clip-free share
+of each declip input; a tape clipped throughout (codec overshoot) saves
+nothing.
 
 ### Screening the Declip Keys in cathar
 
