@@ -1738,7 +1738,15 @@ its own hum series and finds its own glitch train.
   to 6 dB over (a held note 9.5 dB over the hum, on its fundamental, is
   refused by its level alone). Evidence must hold its fundamental within
   6 dB of its median in 90 % of 1 s frames and stand a third harmonic: a
-  held bass note is not hum. The trade: far from its evidence, a note within
+  held bass note is not hum. Round 9: a square or sawtooth bass note held
+  through the whole 20 s window passed both. Persistence is now read over
+  the whole span (up to 600 s), so the note's release refuses it, and the
+  fundamental's level per 1 s frame must not follow the programme's level
+  above 400 Hz: where that moves 6 dB or more, a correlation of the two in
+  dB over 0.6 is a note riding the programme. Hum under speech or music
+  holds while the programme moves. A note held at one level through the
+  whole span over a steady floor is still taken. The trade: far from its
+  evidence, a note within
   0.27 Hz of a drifted hum, or a quiet one on its fundamental, is taken. On 16
   kHz fixtures hum at -40 to -26 dBFS and at 50.25 Hz comes down 26-29 dB, and a
   quiet note on 50 Hz is kept when the tape's hum is at 50.25 or 60 Hz or

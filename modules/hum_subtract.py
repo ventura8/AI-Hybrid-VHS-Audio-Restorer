@@ -115,6 +115,19 @@ PERSIST_FRAME_S = 1.0
 PERSIST_DROP_DB = 6.0
 PERSIST_PERCENTILE = 10
 HUM_ODD_HARMONIC = 3
+# Review round 9: a held note with a third partial (square or sawtooth bass, organ, synth) that lasts the whole
+# `EVIDENCE_MAX_S` window passed both. Hum's level stays fixed while the programme moves, a note's follows its own
+# release and the programme: the fundamental's persistence is read over the whole evidence span, up to
+# `PERSIST_MAX_S`, so a note's release past the first 20 s refuses it, and its level must not follow the programme's
+# broadband level (the frame's level above `BROADBAND_LOW_HZ`, clear of the mains series' strong lines): where that
+# level moves `COUPLING_MIN_RANGE_DB` or more between frames, a correlation of the two levels in dB over
+# `COUPLING_MAX_R` is a note riding the programme. Hum under speech or music holds while the programme moves (r near
+# 0). A note held at one level through the whole span over a steady floor is still taken: nothing in the audio
+# tells it from hum.
+PERSIST_MAX_S = 600.0
+BROADBAND_LOW_HZ = 400.0
+COUPLING_MIN_RANGE_DB = 6.0
+COUPLING_MAX_R = 0.6
 # A fundamental is measured on at most `EVIDENCE_MAX_S` of audio, as the peak over `TRACK_MAX_HZ` either side of its
 # nominal value of the summed power of the low harmonics, on a transform zero-padded to `F0_RESOLUTION_HZ` bins.
 # The tape's evidence for a span is read on the hum spans nearest it in time, at most `EVIDENCE_MAX_SPANS` of them
@@ -513,16 +526,35 @@ def hum_like(signal, sample_rate, hz, harmonics, caps):
 
 
 def persists(signal, sample_rate, hz):
-    """Whether the fundamental's level in `PERSIST_FRAME_S` frames (over the first `EVIDENCE_MAX_S`) stays within
-    `PERSIST_DROP_DB` of its median in all but `PERSIST_PERCENTILE` percent of them: hum holds through the programme
-    and its pauses, a note rises and decays."""
+    """Whether the fundamental's level in `PERSIST_FRAME_S` frames (over the first `PERSIST_MAX_S`) stays within
+    `PERSIST_DROP_DB` of its median in all but `PERSIST_PERCENTILE` percent of them, and does not follow the
+    programme's broadband level (`follows_programme`): hum holds through the programme and its pauses, a note rises,
+    decays and rides the programme."""
     frame = int(round(PERSIST_FRAME_S * sample_rate))
-    piece = np.asarray(signal[: int(EVIDENCE_MAX_S * sample_rate)], dtype=np.float64)
+    piece = np.asarray(signal[: int(PERSIST_MAX_S * sample_rate)], dtype=np.float64)
     starts = np.arange(0, len(piece) - frame + 1, frame)
     if len(starts) < 2:
         return False
     levels = line_levels_each(piece, sample_rate, hz, starts, frame)
-    return bool(np.percentile(levels, PERSIST_PERCENTILE) >= 10.0 ** (-PERSIST_DROP_DB / 20.0) * np.median(levels))
+    if np.percentile(levels, PERSIST_PERCENTILE) < 10.0 ** (-PERSIST_DROP_DB / 20.0) * np.median(levels):
+        return False
+    return not follows_programme(levels, broadband_levels(piece, sample_rate, starts, frame))
+
+
+def broadband_levels(signal, sample_rate, starts, frame):
+    """Each frame's RMS level above `BROADBAND_LOW_HZ` ([len(starts)]), read one frame at a time."""
+    low = int(np.ceil(BROADBAND_LOW_HZ * frame / sample_rate))
+    return np.array([np.sqrt(np.mean(np.abs(np.fft.rfft(signal[slice(start, start + frame)])[low:]) ** 2)) for start in starts])
+
+
+def follows_programme(line, broadband):
+    """Whether the line's level follows the broadband level: the broadband level spans `COUPLING_MIN_RANGE_DB` or more
+    and the two levels' correlation in dB exceeds `COUPLING_MAX_R`."""
+    line_db = 20.0 * np.log10(np.maximum(line, 1e-30))
+    broad_db = 20.0 * np.log10(np.maximum(broadband, 1e-30))
+    if np.ptp(broad_db) < COUPLING_MIN_RANGE_DB or np.ptp(line_db) == 0.0:
+        return False
+    return bool(np.corrcoef(line_db, broad_db)[0, 1] > COUPLING_MAX_R)
 
 
 def line_levels_each(signal, sample_rate, hz, starts, frame):
