@@ -1657,8 +1657,17 @@ its own hum series and finds its own glitch train.
   amplitude 0.3-2.0; 175,680 cases, 1,440 with a near-zero median left
   out) round 10 misread 33,554 fields, round 11 15,210 and round 12 2,501.
   Every one left fails both signs alike: a period near 2 samples, or 4 at
-  phase 0, where the moved median is the inverted one scaled, so no
-  reading can tell the two apart.
+  phase 0, where the moved median is the inverted one scaled.
+  Round 13: the unmoved sign yields where the median moved a sample
+  earlier fits 1.5 times closer (`PROGRAMME_UNMOVED_RATIO`): the edge
+  sample tells the two apart there. A sample later still keeps the
+  unmoved sign, since round 10's opposite transient at fs/2 reads the
+  same. The sweep falls to 1,269 misread fields, no cell worse. The fills
+  run only where the context they read (up to 4,096 samples) is finite,
+  so a NaN beside the span no longer stops the file's LSAR solve or
+  reaches a Burg fill; the template takes each head from the whole
+  train; and a refused field keeps the audio before its fill, the
+  template still taken.
   Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.

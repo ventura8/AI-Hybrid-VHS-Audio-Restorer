@@ -117,7 +117,7 @@ GLITCH_MAX_S = 0.002
 # envelope (in block deviations) it must reach there.
 LOCATE_RADIUS_S = 200e-6
 LOCATE_MIN = 4.0
-# A field whose fill does not look like its head's glitch keeps the audio it had (round 8): its change taken away
+# A field whose fill does not look like its head's glitch keeps the audio it had before the fill (round 8): its change taken away
 # against its head's median change stands this many times the median field's off that shape (and over this share of
 # the median change's size: a clean train's exact fills leave the median tiny), its size this many times the median
 # change's, or it points against the median change. A programme transient the located instant sat
@@ -134,6 +134,7 @@ PROGRAMME_FLANK_GAPS = 12
 # ... and a change is read against its head's median moved by up to this many samples, the closest (a located
 # instant a sample off its glitch).
 PROGRAMME_SHIFT = 1
+PROGRAMME_UNMOVED_RATIO = 1.5
 # Round 10: a median ringing near fs/2 flips sign a sample over, so a programme change of the opposite polarity fits
 # the moved median with a positive scale. Round 11: every shift is offered for the shape distance, and a change that
 # the unmoved median, inverted, already explains to within `PROGRAMME_SHAPE_SHARE` of its size keeps the unmoved
@@ -142,6 +143,9 @@ PROGRAMME_SHIFT = 1
 # located a sample off. Round 12: each moved median is scaled by its own energy (the unmoved one's misread the
 # shift that drops the first sample), and a change keeps the unmoved scale, of either sign, where the unmoved median
 # explains it to within `PROGRAMME_SHAPE_SHARE` of its own size and it is at least that share of the median's.
+# Round 13: ... unless the median moved a sample earlier fits `PROGRAMME_UNMOVED_RATIO` times closer than the unmoved
+# one: near fs/2 and fs/4 a glitch a sample early differs from the inverted median only at the window's edge
+# sample, so the closest shift decides there (synthetic sweep, 175,680 cases: 2,501 misread fields to 1,269).
 # Presence is judged over this many fields either side: the train is there when their glitches' median envelope
 # stands this far over the median half a field away, and a field there keeps its glitch at `LOCATE_MIN` or at this
 # share of its neighbours' level, whichever is lower.
@@ -794,13 +798,13 @@ def _frames(instants, fields):
     return np.stack([instants[pairs], instants[pairs + 1]], axis=1) if len(pairs) else np.zeros((0, 2), dtype=np.int64)
 
 
-def _quiet_frames(signal, instants, half, period):
+def _quiet_frames(signal, instants, fields, half, period):
     """Each head's aligned windows around its glitch in the quietest frames, or None when there are too few.
 
     A frame is two fields, one switch from each head (the head is the field's parity); its level is read between its
-    first glitch and the next frame. Only frames at most `TEMPLATE_QUIET_SHARE` of the glitch's own peak count.
+    first glitch and the next frame; `fields` are counted over the whole train, as `keep_programme` counts them.
+    Only frames at most `TEMPLATE_QUIET_SHARE` of the glitch's own peak count.
     """
-    fields = field_indices(instants, period)
     keep = instants + int(2 * period) <= len(signal)
     frames = _frames(instants[keep], fields[keep])
     if len(frames) < TEMPLATE_MIN_FRAMES:
@@ -830,15 +834,17 @@ def subtract_template(signal, instants, sample_rate, period):
     """Subtracts, in place, each head's median quiet-frame waveform at each of its glitches; False when too few.
 
     The template spans one frame, locked to the field instants (VERIFIED.md 8), so a difference between the two
-    heads' transients, which repeats every two fields, is taken too.
+    heads' transients, which repeats every two fields, is taken too. Each glitch's head is its field's parity over
+    the whole train, so a glitch dropped within `TEMPLATE_HALF_S` of an end does not swap the heads.
     """
     half = max(1, int(TEMPLATE_HALF_S * sample_rate))
-    usable = instants[(instants >= half) & (instants + half <= len(signal))]
-    heads = _quiet_frames(signal, usable, half, period)
+    inside = (instants >= half) & (instants + half <= len(signal))
+    usable, fields = instants[inside], field_indices(instants, period)[inside]
+    heads = _quiet_frames(signal, usable, fields, half, period)
     if heads is None:
         return False
     templates = [np.median(windows, axis=0) for windows in heads]
-    for field, instant in zip(field_indices(usable, period), usable):
+    for field, instant in zip(fields, usable):
         signal[slice(instant - half, instant + half)] -= templates[field % 2]
     return True
 
@@ -850,6 +856,8 @@ def repair(signal, start, end, sample_rate, template=False, rates=FIELD_RATES_HZ
         return None
     instants, before, after, period = found
     original = np.asarray(signal, dtype=np.float64)
+    if not _finite_around(original, start, end, before + after):
+        return None
     repaired = original.copy()
     instants = instants + start
     judged = np.ones(len(instants), dtype=bool)
@@ -861,8 +869,22 @@ def repair(signal, start, end, sample_rate, template=False, rates=FIELD_RATES_HZ
     return signal[start:end] - repaired[start:end]
 
 
+def _finite_around(signal, start, end, gap):
+    """Whether every sample the fills and the flank levels may read around signal[start:end] is finite.
+
+    The fills read context beyond the span (`BURG_CONTEXT`, or LSAR's), so a sample that is not finite there would
+    stop the LSAR solve or carry into a Burg fill; the span is then left as it is, as `detect` leaves one.
+    """
+    margin = max(BURG_CONTEXT, CONTEXT_FACTOR * (3 * gap + 2), MIN_CONTEXT, PROGRAMME_FLANK_GAPS * gap) + gap
+    return bool(np.all(np.isfinite(signal[slice(max(0, start - margin), end + margin)])))
+
+
 def keep_programme(repaired, unfilled, instants, before, after, period, train=None):
     """Puts back, in place, the audio under each judged glitch whose fill reads as programme (`programme_fields`).
+
+    The audio put back is `unfilled`, the audio before the fill: in template mode the template is already taken from
+    it, so a refused field undoes only the interpolation, which is what costs programme (round 8); the template's
+    median waveform, the same at every field of its head, stays subtracted.
 
     `instants` is the whole detected train, so each field's head comes from the dense train (round 9: counted over
     a sparse one, a long gap's rint(gap / period) slips a field once the period is off by over half a field across
@@ -943,7 +965,7 @@ def _best_fit(changes, template, energy):
     A glitch located a sample off its head's median reads, on a ringing glitch, as pointing against it; in template
     mode those are exactly the fields the template leaves to interpolation (round 9). A change the unmoved template
     explains on its own keeps the unmoved scale, so an inverted one is still refused (rounds 10-12). Each moved
-    template is scaled by its own energy (round 12).
+    template is scaled by its own energy (round 12); the unmoved scale yields where a shift fits clearly closer (round 13).
     """
     shifted = np.stack([_shift(template, step) for step in range(-PROGRAMME_SHIFT, PROGRAMME_SHIFT + 1)])
     energies = (shifted * shifted).sum(axis=1)
@@ -952,7 +974,20 @@ def _best_fit(changes, template, energy):
     best = np.argmin(shapes, axis=1)
     rows = np.arange(len(changes))
     unmoved = scales[:, PROGRAMME_SHIFT]
-    return np.where(_explained(changes, shapes[:, PROGRAMME_SHIFT], energy), unmoved, scales[rows, best]), shapes[rows, best]
+    closest = shapes[rows, best]
+    explained = _explained(changes, shapes[:, PROGRAMME_SHIFT], energy) & ~_yields(shapes, best)
+    return np.where(explained, unmoved, scales[rows, best]), closest
+
+
+def _yields(shapes, best):
+    """Changes the template moved earlier fits `PROGRAMME_UNMOVED_RATIO` times closer than the unmoved one (round 13).
+
+    Near fs/2 a sample's move is nearly an inversion, so the two differ only at the window's edge. A glitch located
+    a sample early fits the earlier median exactly; one a sample late is left to the unmoved sign, so an opposite
+    transient on a median ringing at fs/2 is still refused (round 10), which no distance tells from a late glitch.
+    """
+    closer = shapes[:, PROGRAMME_SHIFT] > PROGRAMME_UNMOVED_RATIO * shapes[np.arange(len(best)), best]
+    return closer & (best < PROGRAMME_SHIFT)
 
 
 def _explained(changes, residual, energy):
