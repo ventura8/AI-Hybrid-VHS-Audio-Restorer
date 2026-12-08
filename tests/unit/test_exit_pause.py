@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+import restore_audio_hybrid
 from modules import exit_pause
 from modules.memory_guard import BATCH_CHILD_ENV
 
@@ -113,3 +114,43 @@ def test_a_real_hidden_console_does_not_pause(tmp_path):
         check=True,
     )
     assert out.read_text(encoding="utf-8") == "True False"
+
+
+@pytest.mark.parametrize("value", ["", "false", "no", "off", " Off "])
+def test_an_off_value_allows_the_pause(monkeypatch, value):
+    """Every value modules/exit_pause.py reads as off leaves the pause allowed."""
+    _all_present(monkeypatch)
+    assert exit_pause.should_pause(environ={"AI_RESTORE_NO_PAUSE": value}) is True
+
+
+def test_start_bat_keeps_the_app_exit_code():
+    """start.bat pauses, then exits with python's own status."""
+    text = (REPO_ROOT / "install_dependencies.ps1").read_text(encoding="utf-8-sig")
+    tail = text.split("--no-pause %*", 1)[1]
+    lines = [line.strip() for line in tail.splitlines()]
+    assert lines[1:4] == ["set RC=%ERRORLEVEL%", "pause", "exit /b %RC%"]
+
+
+def test_main_strips_the_flag_before_reading_inputs(monkeypatch):
+    """main() drops --no-pause from sys.argv before the inputs are read and passes it to should_pause."""
+    seen = {}
+
+    def fake_inputs():
+        seen["argv"] = list(sys.argv)
+        return ["a.mp4"], None
+
+    def fake_should_pause(no_pause_flag=False, **_kwargs):
+        seen["no_pause"] = no_pause_flag
+        return False
+
+    monkeypatch.setattr(sys, "argv", ["restore_audio_hybrid.py", "--no-pause", "a.mp4"])
+    monkeypatch.setattr(restore_audio_hybrid.batch_parent, "start_watchdog", lambda _stop: None)
+    monkeypatch.setattr(restore_audio_hybrid, "select_ear_listener", lambda: None)
+    monkeypatch.setattr(restore_audio_hybrid, "run_init_sequence", lambda: (None, "gpu"))
+    monkeypatch.setattr(restore_audio_hybrid, "_dependency_failure", lambda: None)
+    monkeypatch.setattr(restore_audio_hybrid, "_show_banner", lambda: None)
+    monkeypatch.setattr(restore_audio_hybrid, "_get_input_files", fake_inputs)
+    monkeypatch.setattr(restore_audio_hybrid, "_process_files", lambda files, gpu: [])
+    monkeypatch.setattr(restore_audio_hybrid.exit_pause, "should_pause", fake_should_pause)
+    restore_audio_hybrid.main()
+    assert seen == {"argv": ["restore_audio_hybrid.py", "a.mp4"], "no_pause": True}
