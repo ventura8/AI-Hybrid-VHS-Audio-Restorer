@@ -17,7 +17,8 @@ the end-user installer.
 
    - Never use `requirements.txt` or `test-requirements.txt`.
    - All runtime dependencies belong in `[tool.poetry.dependencies]`.
-   - All test and development tools belong in `[tool.poetry.group.dev.dependencies]`.
+   - All test and development tools belong in
+     `[tool.poetry.group.dev.dependencies]`.
 
 1. **Runtime vs Development Isolation**:
 

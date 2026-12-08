@@ -34,7 +34,8 @@ audio alignment, or FFmpeg multiplexing.
     profile, polish and pause floor $\\rightarrow$ shift/DTW $\\rightarrow$
     remux; bit-identity on its five reference clips guards every change.
 - **`multipass_auto`** -> `*_MultiPass_Cleaned.<ext>`
-  - Pre-scan $\\rightarrow$ pre-conditioning $\\rightarrow$ BS-Roformer $\\rightarrow$
+  - Pre-scan $\\rightarrow$ pre-conditioning $\\rightarrow$ BS-Roformer
+    $\\rightarrow$
     Resemble-Enhance $\\rightarrow$ shift/DTW $\\rightarrow$ amix.
   - 4-pass cascaded restoration with analog pre-conditioning.
 - **`auto_pure`** / **`pure`** -> `*_Pure_Cleaned.<ext>`
@@ -48,14 +49,17 @@ audio alignment, or FFmpeg multiplexing.
     $\\rightarrow$ amix.
   - Full 2-stem vocal/background separation and enhancement.
 - **`denoise_only`** -> `*_Denoised_Cleaned.<ext>`
-  - UVR-DeNoise-Lite on the full track $\\rightarrow$ shift/DTW $\\rightarrow$ remux.
+  - UVR-DeNoise-Lite on the full track $\\rightarrow$ shift/DTW $\\rightarrow$
+    remux.
   - AI broadband denoising without stem separation.
-- **`auto_ffmpeg_native`** / **`auto_vhs_native`** -> `*_AutoFFmpeg_Cleaned.<ext>`
+- **`auto_ffmpeg_native`** / **`auto_vhs_native`** ->
+  `*_AutoFFmpeg_Cleaned.<ext>`
   - Auto-tuned `highpass` + `adeclick` + `afftdn` + optional `bandreject`
     $\\rightarrow$ shift/DTW $\\rightarrow$ remux.
   - Native FFmpeg DSP chain tuned to the measured noise profile.
 - **`vhs_native`** / **`ffmpeg_native`** -> `*_FFmpeg_Cleaned.<ext>`
-  - `highpass` + `adeclick` + `afftdn` + optional `bandreject` $\\rightarrow$ DTW
+  - `highpass` + `adeclick` + `afftdn` + optional `bandreject` $\\rightarrow$
+    DTW
     $\\rightarrow$ remux.
   - Fixed native FFmpeg multi-threaded DSP filter chain.
 - **`arnndn_speech`** -> `*_Speech_Cleaned.<ext>`
@@ -1667,7 +1671,8 @@ audio alignment, or FFmpeg multiplexing.
   SHA-256, under `models/<name>.lock` (one child downloads); a load out of
   memory keeps the file and goes to `memory_guard.reraise_unrecoverable`
   (until v1.5.2 any load failure purged the shared checkpoint, 2026-11-29 and
-  2026-12-02). With two-pass off the lever is `batch_jobs`: files at once, each in
+  2026-12-02). With two-pass off the lever is `batch_jobs`: files at once, each
+  in
   a child interpreter, outputs unchanged. `auto` (the default since v1.4.3,
   `modules/batch_jobs.py`) reads the hardware's totals, never free memory (a
   running restoration skews it): cathar one job per physical core, the FFmpeg
@@ -1761,7 +1766,8 @@ so patch them on `modules.two_pass`:
 1. Short groups (`two_pass_cluster_gate`, off until the ear confirms it;
    on 15 s IA clips the candidates equalled the incumbent): a group under
    15 s of its own waits; the short groups of one noise cluster are then
-   judged as one joined span per candidate (a member without the render lends its
+   judged as one joined span per candidate (a member without the render lends
+   its
    incumbent span), padded with the incumbent's render of the neighbouring
    tape to 15 s when still shorter (judging only, never stitched). The
    choice applies to each member that rendered it, at its own level gain;
@@ -2046,7 +2052,8 @@ picked cathar for the speech group and APL for the choir.
 ## Model Switch Candidates (2026-12-02, off)
 
 `modules/model_switch.py` puts a candidate model in the neural stage's place
-(`neural_model_switch`) and two-pass presets for it (`two_pass_model_candidates`):
+(`neural_model_switch`) and two-pass presets for it
+(`two_pass_model_candidates`):
 
 - `deepfilternet3`: `modules/dfn_denoise.py` runs the official ONNX export
   with a NumPy port of libDF (STFT, ERB and complex features, look-ahead,
@@ -2420,7 +2427,8 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   18 s Tele7abc CPU render at defaults matched v1.5.1 byte for byte in
   `auto_pure_linear` and `cathar`.
 - Clipping verdict fixes 9-11 (plateau/detected modes only, defaults
-  unchanged): a cut landing after `STEADY_MIN` 16 steady moves is a ramp; a run whose
+  unchanged): a cut landing after `STEADY_MIN` 16 steady moves is a ramp; a run
+  whose
   side's parabola fit crests inside it by `OVERSHOOT_SHARE` 0.1 of the fall
   is never a pedestal (sample-rate-locked clips); a staircase side
   (`STAIR_STEPS` 3 equal steps, equal holds of 2+) settles where it ends.

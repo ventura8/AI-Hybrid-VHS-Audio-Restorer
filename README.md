@@ -3,7 +3,7 @@
 ![AI Hybrid VHS Audio Restorer Logo](assets/logo.svg)
 
 ![Python](assets/python.svg) ![Coverage](assets/coverage.svg)
-[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=ventura8_AI-Hybrid-VHS-Audio-Restorer&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=ventura8_AI-Hybrid-VHS-Audio-Restorer)
+[![Quality Gate][quality-badge]][quality]
 [![Downloads][downloads-badge]][releases]
 
 ## Documentation
@@ -18,7 +18,7 @@
 - [docs/validation.md](docs/validation.md) - Local and CI validation process.
 - [docs/instructions.md](docs/instructions.md) - Contributor instructions and
   workflow rules.
-- [.agent/workflows/run_hardware_validation.md](.agent/workflows/run_hardware_validation.md)
+- [.agent/workflows/run_hardware_validation.md][hardware]
   - Reproducible Piper fixture generation and physical accelerator validation.
 
 ## Hardware Validation Fixtures
@@ -88,7 +88,7 @@ The pipeline supports multiple execution modes controlled by `process_mode`:
   measured across 136 clips, and removes the mains hum neither mode used to
   touch: a median 1.19 dB of harmonic excess on the readable humming tapes
   against `cathar`'s -0.74. See
-  [the head-to-head benchmark](docs/cathar_vs_auto_pure_linear_1000_benchmark.md).
+  [the head-to-head benchmark][benchmark].
 - Output suffix: `*_PureLinear_Cleaned.<ext>`.
 
 1. **`auto_pure` (4-pass pure speech & ambient denoising engine)**
@@ -100,7 +100,8 @@ The pipeline supports multiple execution modes controlled by `process_mode`:
 - Pass 3: Dual-track AI stem separation (BS-Roformer) with pure neural speech
   denoising (UVR-DeNoise + de-esser, bypassing vocoder synthesis) and pure
   music/ambient background conservation (UVR-DeNoise + dynamic expander).
-- Pass 4: Sub-sample DTW/shift synchronization and 32-bit float intermediate mix.
+- Pass 4: Sub-sample DTW/shift synchronization and 32-bit float intermediate
+  mix.
 - Output suffix: `*_Pure_Cleaned.<ext>`.
 
 1. **`auto` (AI auto-detection & restoration engine - default)**
@@ -363,9 +364,10 @@ The script automatically scales performance based on your GPU VRAM:
   batch size 1.
 
 > [!TIP]
-> **Smart OOM Recovery**: If an operation fails (GPU or CPU memory pressure), the
-> script automatically retries with reduced settings: GPU steps: Halves the batch
-> size until success. CPU steps (FFmpeg): Halves the thread count until success.
+> **Smart OOM Recovery**: If an operation fails (GPU or CPU memory pressure),
+> the script automatically retries with reduced settings: GPU steps: Halves
+> the batch size until success. CPU steps (FFmpeg): Halves the thread count
+> until success.
 
 <!-- -->
 
@@ -443,10 +445,14 @@ process_mode: "auto"   # profile the tape and pick the engine (default); "auto_p
 
 ### Native Installers & Executables (Recommended)
 
-- **Windows**: Download and double-click `AI-Hybrid-VHS-Audio-Restorer-v*-windows.exe`
-  (auto-installs environment on first run, supports CLI arguments & drag-and-drop).
-- **macOS (Apple Silicon / Intel)**: Download `.pkg` (`macos-arm64` or `macos-x86_64`)
-  to install `/Applications/AI-Hybrid-VHS-Audio-Restorer.app` and `ai-hybrid-vhs-audio-restorer`
+- **Windows**: Download and double-click
+  `AI-Hybrid-VHS-Audio-Restorer-v*-windows.exe`
+  (auto-installs environment on first run, supports CLI arguments &
+  drag-and-drop).
+- **macOS (Apple Silicon / Intel)**: Download `.pkg` (`macos-arm64` or
+  `macos-x86_64`)
+  to install `/Applications/AI-Hybrid-VHS-Audio-Restorer.app` and
+  `ai-hybrid-vhs-audio-restorer`
   command.
 - **Linux (Ubuntu / Debian)**: Download `.deb` from GitHub Releases and run
   `sudo dpkg -i AI-Hybrid-VHS-Audio-Restorer-v*-linux.deb`.
@@ -589,8 +595,13 @@ Both local validation and CI fail when either gate is violated.
 - **Audio-Separator**:
   [beveradb/audio-separator](https://github.com/beveradb/audio-separator)
 - **Resemble-Enhance**:
-  [resemble-ai/resemble-enhance](https://github.com/resemble-ai/resemble-enhance)
+  [resemble-ai/resemble-enhance][enhance]
 - **FFmpeg**: [ffmpeg.org](https://ffmpeg.org/)
 
+[benchmark]: docs/cathar_vs_auto_pure_linear_1000_benchmark.md
 [downloads-badge]: https://img.shields.io/github/downloads/ventura8/AI-Hybrid-VHS-Audio-Restorer/total?label=downloads
+[enhance]: https://github.com/resemble-ai/resemble-enhance
+[hardware]: .agent/workflows/run_hardware_validation.md
+[quality]: https://sonarcloud.io/summary/new_code?id=ventura8_AI-Hybrid-VHS-Audio-Restorer
+[quality-badge]: https://sonarcloud.io/api/project_badges/measure?project=ventura8_AI-Hybrid-VHS-Audio-Restorer&metric=alert_status
 [releases]: https://github.com/ventura8/AI-Hybrid-VHS-Audio-Restorer/releases

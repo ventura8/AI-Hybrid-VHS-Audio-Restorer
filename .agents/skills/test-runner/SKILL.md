@@ -74,7 +74,8 @@ poetry run python tests/tooling/quality_gate.py
   Without `if __name__ == "__main__":`, every `ProcessPoolExecutor` worker a
   test starts re-imports the wrapper and runs its own pytest; the pool breaks
   and its shutdown waits for ever. On 2026-12-07 this read as a hang in
-  `test_buzz_repair_speed.py::test_the_pool_writes_the_serial_bytes_whole_and_blocked`
+  `test_the_pool_writes_the_serial_bytes_whole_and_blocked` in
+  `test_buzz_repair_speed.py`
   for over 30 minutes; with the guard the file passes in 41 s.
 - **Agents in parallel worktrees never use `git stash`.** The stash list is
   shared by every worktree of a repository. On 2026-12-07 two agents in
@@ -155,7 +156,8 @@ poetry run python tests/tooling/quality_gate.py
 
 1. **Subprocess Isolation**: Never invoke real external binaries (FFmpeg,
    resemble-enhance, etc.) during unit tests. Use `unittest.mock.patch` to mock
-   `run_command_with_progress`, `attempt_cpu_run_with_retry`, or `subprocess.run`.
+   `run_command_with_progress`, `attempt_cpu_run_with_retry`, or
+   `subprocess.run`.
 1. **Audio File Validation**: Use `@patch("modules.utils.is_valid_audio")` or
    temporary mock `.wav` files created via `tmp_path`.
 1. **Atomic Writes**: Ensure tests clean up temporary working artifacts and

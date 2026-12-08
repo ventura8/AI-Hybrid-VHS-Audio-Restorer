@@ -26,7 +26,8 @@ them before completing your work:
 1. For TOML files (`pyproject.toml`, `poetry.toml`), run `taplo fmt --check`.
 1. For PowerShell scripts (`*.ps1`), run `PSScriptAnalyzer`.
 1. For Markdown docs, run `mdformat` and `pymarkdown scan`.
-1. Verify complexity and maintainability with Radon (all blocks CC $\\le 5$ Grade
+1. Verify complexity and maintainability with Radon (all blocks CC $\\le 5$
+   Grade
    A, all files MI $\\ge 20$ Grade A).
 
 ## Standard Lint Commands
@@ -141,7 +142,10 @@ every other one. Exclusions belong in the properties file with a reason.
 - **pylint on test files by path**: `tests/unit` has no `__init__.py`, so
   pylint given a test file's path reports false E0401 import errors. Lint
   with the gate's directory targets instead:
-  `pylint --errors-only modules tests restore_audio_hybrid.py scripts/apply_patches.py`.
+
+  ```bash
+  pylint --errors-only modules tests restore_audio_hybrid.py scripts/apply_patches.py
+  ```
 
 - **CRLF from Python text writes**: on Windows a text-mode write turns an
   LF file into CRLF, and mdformat then fails. Write with `newline=""` or

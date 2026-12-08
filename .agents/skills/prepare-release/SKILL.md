@@ -95,7 +95,8 @@ Two pins outside the grep's reach failed CI on PR #27 (v1.5.0, 2026-12-02):
 
 - `tests/unit/test_version.py` pins the version it expects; it failed with
   `'1.5.0' == '1.4.5'`. The gate installs with `--no-root`, so no installed
-  metadata moves with `pyproject.toml`: update the test's string in the same step.
+  metadata moves with `pyproject.toml`: update the test's string in the same
+  step.
 - A module moved from `scripts/` (outside the per-file coverage gate) into
   `modules/` comes under the >= 90% per-file gate: `modules/ear/hum.py`
   arrived at 80.47% and failed CI until tests were added. Check every moved
@@ -136,7 +137,7 @@ pair first and match its voice: concrete, measured, no marketing.
   `## Quality gates and testing` (test count, coverage, gates that ran),
   `## Upgrade Notes` (behaviour or config a user could notice), and a closing
   `**Full Changelog**` compare link
-  `https://github.com/ventura8/AI-Hybrid-VHS-Audio-Restorer/compare/vPREV...vX.Y.Z`.
+  ending in `/compare/vPREV...vX.Y.Z` on the repository’s GitHub URL.
 - `vX.Y.Z_github_description.md` is the GitHub Release body. Its heading is
   the bare version, `# vX.Y.Z`, and so is the heading of `vX.Y.Z.md`: the
   release workflow titles the GitHub Release with the bare tag, and the body
@@ -375,7 +376,8 @@ git show --stat HEAD
 
 The PR body is the GitHub release description with its `# ...` title line
 removed, followed by the attribution footer of the agent that did the work
-(Claude Code's is `🤖 Generated with [Claude Code](https://claude.com/claude-code)`;
+(Claude Code's is
+`🤖 Generated with [Claude Code](https://claude.com/claude-code)`;
 another agent uses its own; a human omits the footer):
 
 ```bash
