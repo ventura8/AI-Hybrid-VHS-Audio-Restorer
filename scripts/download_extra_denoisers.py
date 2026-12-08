@@ -17,6 +17,7 @@ import hashlib
 import io
 import sys
 import tarfile
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -78,8 +79,24 @@ SHA-256 as fetched:
 
 
 PINNED_URLS = frozenset((DFN_URL, HIST_URL, HIST_UNET_URL))
-# The hosts the pinned URLs and GitHub's redirects resolve to.
-ALLOWED_HOSTS = frozenset(("github.com", "raw.githubusercontent.com"))
+# The hosts the pinned URLs and GitHub's redirects resolve to (2026-12-08, `curl -sI`:
+# `/raw/` 302s to raw.githubusercontent.com, a release asset to
+# release-assets.githubusercontent.com; objects.githubusercontent.com is the older asset host).
+ALLOWED_HOSTS = frozenset(
+    ("github.com", "raw.githubusercontent.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
+)
+# Seconds per socket operation (connect, each read) before a stalled server or proxy fails the fetch.
+FETCH_TIMEOUT_S = 60
+
+
+class AllowedHostRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to an https URL on ALLOWED_HOSTS; any other target raises URLError."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parts = urllib.parse.urlsplit(newurl)
+        if parts.scheme != "https" or parts.hostname not in ALLOWED_HOSTS:
+            raise urllib.error.URLError(f"redirect to {newurl} refused: not https on an allowed host")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def https_opener():
@@ -92,7 +109,7 @@ def https_opener():
         urllib.request.ProxyHandler(proxies),
         urllib.request.UnknownHandler(),
         urllib.request.HTTPSHandler(),
-        urllib.request.HTTPRedirectHandler(),
+        AllowedHostRedirectHandler(),
         urllib.request.HTTPDefaultErrorHandler(),
         urllib.request.HTTPErrorProcessor(),
     ):
@@ -121,7 +138,7 @@ def fetch(url, expected):
     """The bytes at `url`; refused unless they hash to `expected`."""
     if not pinned_https(url):
         raise SystemExit(f"{url}: not one of the pinned URLs; refusing to fetch it")
-    with https_opener().open(urllib.request.Request(url)) as response:
+    with https_opener().open(urllib.request.Request(url), timeout=FETCH_TIMEOUT_S) as response:
         data = response.read()
     actual = sha256_bytes(data)
     if actual != expected:
