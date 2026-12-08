@@ -134,6 +134,10 @@ PROGRAMME_FLANK_GAPS = 12
 # ... and a change is read against its head's median moved by up to this many samples, the closest (a located
 # instant a sample off its glitch).
 PROGRAMME_SHIFT = 1
+# Round 10: a shift is offered only where the moved median still points with the unmoved one, its correlation with it
+# this share of its energy or more. A median ringing near fs/2 flips sign a sample over (correlation near -1), so a
+# programme change of the opposite polarity would fit it with a positive scale and pass the polarity test.
+PROGRAMME_SHIFT_MIN_CORR = 0.5
 # Presence is judged over this many fields either side: the train is there when their glitches' median envelope
 # stands this far over the median half a field away, and a field there keeps its glitch at `LOCATE_MIN` or at this
 # share of its neighbours' level, whichever is lower.
@@ -933,9 +937,11 @@ def _best_fit(changes, template, energy):
     """Each change's (scale, distance) against the template moved by up to `PROGRAMME_SHIFT` samples, the closest.
 
     A glitch located a sample off its head's median reads, on a ringing glitch, as pointing against it; in template
-    mode those are exactly the fields the template leaves to interpolation (round 9).
+    mode those are exactly the fields the template leaves to interpolation (round 9). A shift that turns the template
+    against itself (`PROGRAMME_SHIFT_MIN_CORR`, a median ringing near fs/2) is not offered (round 10).
     """
     shifted = np.stack([_shift(template, step) for step in range(-PROGRAMME_SHIFT, PROGRAMME_SHIFT + 1)])
+    shifted = shifted[shifted @ template >= PROGRAMME_SHIFT_MIN_CORR * energy]
     scales = changes @ shifted.T / energy
     shapes = np.linalg.norm(changes[:, None, :] - scales[:, :, None] * shifted[None, :, :], axis=2)
     best = np.argmin(shapes, axis=1)

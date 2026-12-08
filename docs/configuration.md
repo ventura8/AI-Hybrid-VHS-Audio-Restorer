@@ -1601,6 +1601,13 @@ its own hum series and finds its own glitch train.
   either way: a ringing glitch located a sample off reads as opposed, and
   refusing those left-over fields failed the template test (-16.6 dB; it
   stays -24.4).
+  Round 10 (`tests/unit/test_headswitch_buzz_round10.py`): the median is
+  moved a sample only where the moved copy still correlates with it at half
+  its energy or more. A median ringing near fs/2 flips sign a sample over,
+  so a programme transient of the opposite polarity fitted it with a
+  positive scale and was interpolated away; it is now refused. The tests'
+  figures are unchanged (loud speech 12.0 dB under the buzz, template test
+  -22.0 dB).
   Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.
