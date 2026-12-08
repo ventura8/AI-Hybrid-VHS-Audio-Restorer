@@ -237,5 +237,9 @@ skill holds the readings, their status and the measured facts behind them.
    plateauing where the corpus refuses it, run it with the corpus guard
    (`--corpus` sentinel clips, `--corpus-max-trips`; the harness skill,
    beside `--freeze`): each round accepts only a winner the sentinels hold.
+   Before an IA campaign run, read the harness skill's "Campaign pitfalls":
+   exclude truncated clips by true excerpt stem after checking their audio,
+   never trust the `inputs.json` path column past key 146, and find waiters
+   by command-line pattern.
 
 1. Run the full local quality gate before pushing.

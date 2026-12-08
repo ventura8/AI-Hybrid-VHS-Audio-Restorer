@@ -3802,6 +3802,39 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
     that as a skip.
   - `release.yml` has a `dry_run` input. Run 47880502146 failed on an
     MD013 line in this skill: run the Markdown gates before dispatching.
+  - Since the app exits 1 for a skipped file, a truncated input (audio of
+    0.1 s or less) in a campaign set stops a baseline. Exclude it through
+    the campaign's IA exclusion list, by the clip's true excerpt stem,
+    after checking its audio (the 0.023 s copy 226 is
+    rocky-and-bullwinkle; pugwash is a normal 15 s clip).
+  - In `D:\ai_restore_work\v150_night\inputs.json` the night names are
+    right, but for keys 147-299 the paths hold the previous key's clip:
+    key 146 (everest, no audio) was dropped from the name list and kept in
+    the path list. The night light copies hold the clip their name says,
+    so anything mapped through the path stem pairs clip n with clip n-1.
+    Never trust the path column past key 146
+    (`D:\ai_restore_work\v152\IA_NAME_MAP.md`). Fixed 2026-12-08: keys
+    147-299 now hold each key's own excerpt path, key 299 (totp) pointing
+    to `experiments\ia_corpus\europe\totp-07072000-rockdj_music_20s.mp4`;
+    the shifted original is kept as `inputs.shifted_backup.json`. The
+    v1.5.2 IA exclude list drops rocky (0.023 s), everest (no audio),
+    winnie-the-pooh-the-story and powerpuff (empty audio) and the
+    duplicate korsarenschiff bob-hope excerpt; pugwash is back, and the
+    set is 235 clips. The driver maps rows through the `inputs.json` path
+    stems, so a shifted path silently pairs row X with clip X+1 and picks
+    multi-scene rows on the wrong clip: verify that list before any IA
+    campaign.
+  - The two-pass confirmation driver reuses the stored v1.5.0 night
+    renders (`night/fix`, then `night/new`) as incumbents once a
+    provenance record (`work/provenance_*.json`, keyed by incumbent
+    revision and config sha) proves on 3 clips that fresh renders decode
+    identically. An IA baseline that finishes in seconds with an empty
+    incumbent folder is therefore valid.
+  - A campaign queue that waits on a hard-coded waiter pid decides the
+    waiter has finished as soon as it is restarted under a new pid, and
+    its automatic table step skips. Find waiters by command-line pattern,
+    and treat a tuner as finished only on an "ended" line after the last
+    "waiter started" line.
 
 ## v1.5.2 screens (2026-12-07)
 
