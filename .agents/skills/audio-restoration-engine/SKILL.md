@@ -1609,6 +1609,11 @@ audio alignment, or FFmpeg multiplexing.
   30-31 s changed 10-89 samples 20-25 s away). A cut on that grid with no sample
   at or above the threshold (absolute, 0.95) within 1 s gives the whole file's
   samples back; a grid cut 0.01 s from clipping changed 12.
+  So SPADE declip is local (fixed threshold 0.95; a 1 s clip-free margin on
+  the 256-sample grid), which `cathar_declip_confined` exploits. The stage
+  cache keys do not include that key: a proof render needs a fresh work
+  folder. On the laptop SPADE runs about 1x real time per channel; tape 003
+  took 3 h there, 85-90 % of it in declip.
   `cathar_declip_chunked` (off until the 65 min proof below) cuts each channel
   near every `cathar_declip_chunk_minutes` (5) at such a point, or not at all
   where none lies within 60 s (`modules/cathar_declip_chunks.py`), and runs
@@ -1711,6 +1716,12 @@ audio alignment, or FFmpeg multiplexing.
   separator model load is reported as out of memory and raised as `MemoryError`
   (`modules/oom_report.py`), never as a missing dependency or a corrupt model to
   delete.
+- **"Corrupt model" events (2026-11-29, 12-02)**: concurrent batch children
+  ran out of memory loading the 913 MB RoFormer; audio-separator words any
+  load failure as "corrupt", and our retry then deleted the shared good
+  file under the other children. Fixed in `model-store-1`: a model file is
+  deleted only when it fails its published checksum, each model load holds
+  a per-model filelock, with a 1800 s timeout.
 
 ## Two-Pass Restoration (v1.5.0)
 
@@ -1761,6 +1772,10 @@ so patch them on `modules.two_pass`:
    tape's own engine skips that render (9 of 178 logged wins; identical to
    the incumbent on short clips); the gate weighs the incumbent span against
    the other engine where the ear pick asks and the presets.
+   A group render cannot reuse the incumbent's audio: it reads its own
+   stitched source file, runs its own scan and learns whole-file cathar
+   prints from that file. This key, true, is why same-engine groups
+   re-render.
 1. `two_pass_judge_own_span` (off until the ear confirms it): the gate
    reads each group's own pieces, padding trimmed, when they reach 15 s
    (shorter: the cluster gate on the members' own spans, then incumbent

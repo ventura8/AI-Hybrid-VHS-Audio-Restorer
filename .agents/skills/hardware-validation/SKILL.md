@@ -98,6 +98,17 @@ over 60 GB and kills the tree over 62 GB. Run `rmdir wt\models` before
 `git worktree remove`, and never robocopy through that junction. Usage and
 the measured peaks: `docs/validation.md`, "Long-tape memory test".
 
+## Identity e2e driver
+
+The identity e2e driver, `run.ps1 <sha>` in
+`D:/ai_restore_work/ident_e2e/v152/`, renders the apl, cat, apl2 and auto
+clips on a commit and compares them with the incumbent's (`progress.log`
+per run). Each clip waits for free commit first: a 40 GB gate never opened
+beside the campaign (2026-12-08), 20 GB did. Exit codes logged: 0 on every
+finished clip, a blank code where the process handle was not kept (read
+`$p.Handle` before `WaitForExit`), and `SKIPPED memory` when the gate's
+deadline passes.
+
 ## GPU driver crashes under load
 
 On 2026-12-03, 12-06 and 12-08 the desktop (RTX 5090) blue-screened or hung

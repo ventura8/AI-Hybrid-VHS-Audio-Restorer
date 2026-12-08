@@ -137,3 +137,9 @@ The local pipeline executes the following stages sequentially:
     Pass `-f -f` only for a finished agent's clean, merged worktree, after
     its `.venv` junction is unlinked as above. Deep paths under a worktree
     can exceed `MAX_PATH`: prefix them with `\\?\` to delete them.
+  - Short disk or memory means cleaning up our own leftovers unasked (the
+    user, 2026-12-08): merged clean worktrees (junction guard above),
+    duplicate scratch files, pip's `~*` leftover folders in site-packages
+    and our own idle side processes. Remove each worktree right after its
+    branch merges. Never touch other people's processes or the campaign's
+    outputs.
