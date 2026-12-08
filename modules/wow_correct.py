@@ -83,6 +83,8 @@ HELD_STEP = 0.01
 HELD_MIN_FRAMES = 6
 MIN_HELD_S = 3.0
 MIN_CORRELATION = 0.5
+# `wow_hum` refuses with it the near-rate null whose z clears its MIN_Z (slopes 0.04-0.22): do not widen it
+# (tests/unit/test_wow_hum_null_guard.py).
 SLOPE_RANGE = (0.5, 2.0)
 TAPS = 64
 PHASES = 512

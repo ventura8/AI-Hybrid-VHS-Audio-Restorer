@@ -885,6 +885,10 @@ The built rule also accepts 1 of 1,000 scenes of the review's narrowband null
 (independent drifts at a shared rate; the lag check alone adds none there and
 costs one wowed scene, 29 without it), 0 of 219 N3/N4 scenes with hum and 0
 of 49 wowed scenes whose hum is the capture chain's.
+On 30-60 s scenes the sinusoidal near-rate null (a hum and a whine wobbling
+on their own at rates within 10 %) reads z 3-9, far over 2: only the slope
+range and the 20 ms lag check refuse it, so neither may be loosened
+(`tests/unit/test_wow_hum_null_guard.py`).
 The tracker locked on 158 of the 256 wowed scenes: it loses the whine at
 0.3-0.5 % wow below about 14 dB SNR, so no confirmation sees those scenes.
 `tests/unit/test_wow_hum.py` carries the four null classes at 12 s, with hum
