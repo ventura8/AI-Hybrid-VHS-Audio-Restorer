@@ -66,6 +66,8 @@ debug_*.py
 *.safetensors
 models/*.json
 models/*.yaml
+# The per-model inter-process locks of modules/model_store.py
+models/*.lock
 ffmpeg.zip
 ffmpeg/
 

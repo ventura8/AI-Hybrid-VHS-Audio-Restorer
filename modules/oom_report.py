@@ -94,15 +94,17 @@ def _load_reporting_oom(load, model_name, log):
 
 
 def load_model_or_purge(load, model_name, purge, log):
-    """Runs `load`; a failure other than memory purges the model file and loads once more.
+    """Runs `load`; a failure other than memory loads once more when `purge` deleted a corrupt model file.
 
-    An allocation failure, first time or on the retry, raises `MemoryError` and never purges.
+    An allocation failure, first time or on the retry, raises `MemoryError` and never purges; a failure on a
+    file `purge` keeps (it returns False) raises as it came.
     """
     try:
         _load_reporting_oom(load, model_name, log)
     except MemoryError:
         raise
     except Exception as exc:  # audio-separator raises anything from a bad checkpoint
-        log(f"    [Warning] Initial model load failed ({exc}). Purging local file and retrying...", is_error=True)
-        purge(model_name)
+        log(f"    [Warning] Initial model load failed ({exc}). Checking the local file...", is_error=True)
+        if not purge(model_name):
+            raise
         _load_reporting_oom(load, model_name, log)

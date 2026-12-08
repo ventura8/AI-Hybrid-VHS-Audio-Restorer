@@ -41,13 +41,13 @@ from . import denoise_model as _denoise_model
 from . import enhance_chunking as _chunking
 from . import mastering as _mastering
 from . import memory_guard as _memory_guard
+from . import model_store as _model_store
 from . import model_switch as _model_switch
 from . import mux_format as _mux_format
 from . import neural_level as _neural_level
 from . import notch_ring_guard as _notch_ring_guard
 from . import notch_spans as _notch_spans
 from . import notch_spans_pre as _notch_spans_pre
-from . import oom_report as _oom_report
 from . import post_neural_suppress as _post_neural_suppress
 from . import ram_reservations as _ram_reservations
 from . import reference_suppress as _reference_suppress
@@ -344,30 +344,15 @@ def _resolve_separation_result(separation_out_dir, original_wav, output_files):
 
 
 def _purge_corrupted_model_file(model_name):
-    """Deletes a downloaded model file from the model store if it became corrupt.
-
-    Only a file that actually lives inside the model store is ever unlinked: the name
-    comes from config, and neither an absolute path nor a ``..`` segment may escape.
-    """
-    store = MODELS_DIR.resolve()
-    candidate = (store / model_name).resolve()
-    if candidate.parent != store:
-        log_msg(f"    [Warning] Refusing to purge '{model_name}': not a file in the model store.", is_error=True)
-        return
-    if candidate.is_file():
-        try:
-            log_msg(f"    [Warning] Corrupt model '{model_name}' detected. Deleting to re-download...", is_error=True)
-            candidate.unlink()
-        except OSError:
-            pass
+    """Deletes the model store's copy of `model_name` only when it fails its published checksum; returns whether it did."""
+    return _model_store.purge_if_corrupt(MODELS_DIR, model_name, log_msg)
 
 
 def _load_separator_model(separator, model_name):
-    """Loads model into separator, purging and re-downloading it if corrupt; out of memory raises and keeps the file."""
+    """Loads the model under its store lock, re-downloading it only when the file fails its checksum; out of memory
+    raises (failing a batch child's file) and keeps the file."""
     log_msg(f"    [AI] Loading Model: {model_name}")
-    _oom_report.load_model_or_purge(
-        lambda: separator.load_model(model_filename=model_name), model_name, _purge_corrupted_model_file, log_msg
-    )
+    _model_store.load(lambda: separator.load_model(model_filename=model_name), MODELS_DIR, model_name, _purge_corrupted_model_file, log_msg)
 
 
 def _separate_stems_step(original_wav, separation_out_dir, vocals_model=None):

@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+import modules.model_store
 import modules.processing
 import modules.utils
 
@@ -420,6 +421,7 @@ def test_purge_corrupted_model_file(tmp_path, monkeypatch):
     monkeypatch.setattr(modules.processing, "MODELS_DIR", tmp_path)
     corrupt_model = tmp_path / "corrupt_model.ckpt"
     corrupt_model.write_bytes(b"corrupt")
+    monkeypatch.setattr(modules.model_store, "published_checksums", lambda: {"corrupt_model.ckpt": "0" * 64})
 
     modules.processing._purge_corrupted_model_file("corrupt_model.ckpt")
     assert not corrupt_model.exists()
@@ -446,6 +448,7 @@ def test_load_separator_model_retries_after_purging_corrupt_file(tmp_path, monke
     monkeypatch.setattr(modules.processing, "MODELS_DIR", tmp_path)
     corrupt_model = tmp_path / "model.onnx"
     corrupt_model.write_bytes(b"bad")
+    monkeypatch.setattr(modules.model_store, "published_checksums", lambda: {"model.onnx": "0" * 64})
 
     mock_sep = MagicMock()
     mock_sep.load_model.side_effect = [RuntimeError("Corrupt ONNX file"), None]
