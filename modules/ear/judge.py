@@ -432,8 +432,24 @@ def _eligible_margin(incumbent, candidate):
 
 
 def _eligible(incumbent, candidate):
-    """Passes every bound guard and trips no `MOVE_GUARDS` reading against the incumbent."""
-    return candidate.passes and not moved_worse(incumbent, candidate)
+    """Passes every bound guard, reads every one the incumbent or the source read, and trips no `MOVE_GUARDS` reading
+    against the incumbent."""
+    return candidate.passes and not missing_readings(incumbent, candidate) and not moved_worse(incumbent, candidate)
+
+
+MISSING_READING = "missing reading"
+
+
+def missing_readings(incumbent, candidate):
+    """The `GUARDS` keys `candidate` lacks (unread or not finite) while the incumbent or the candidate's source read
+    them: a guard nobody read stays untripped, a lost one trips (`MISSING_READING`)."""
+    return [key for key in GUARDS if not _finite(candidate.readings.get(key)) and _read_elsewhere(incumbent, candidate, key)]
+
+
+def _read_elsewhere(incumbent, candidate, key):
+    """Whether the incumbent read `key` or the candidate read its reading's source side (`<name>.source.median`)."""
+    source = key.split(".", 1)[0] + ".source.median"
+    return _finite(incumbent.readings.get(key)) or _finite(candidate.readings.get(source))
 
 
 def _margin(incumbent, candidate):
@@ -465,8 +481,8 @@ def _wins(incumbent, candidate):
 
 
 def _readable(incumbent, candidate):
-    """The incumbent was read and the candidate passes every bound guard and veto."""
-    return incumbent.distance is not None and candidate.passes
+    """The incumbent was read and the candidate passes every bound guard and veto, with no bound guard reading lost."""
+    return incumbent.distance is not None and candidate.passes and not missing_readings(incumbent, candidate)
 
 
 def _bound_trip(incumbent, candidate, key):
