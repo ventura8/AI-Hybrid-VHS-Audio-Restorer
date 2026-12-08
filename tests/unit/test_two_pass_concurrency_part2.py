@@ -10,6 +10,7 @@ import pytest
 from modules import (
     batch_jobs,
     cathar_declip_split,
+    config,
     denoise_chunking,
     process_owner,
     ram_reservations,
@@ -94,15 +95,45 @@ def test_chunked_declip_takes_the_chunk_bounded_need(monkeypatch):
     assert two_pass_concurrency.chunked_declip_need_gb(0.0) == 0.0
 
 
+def _vr(monkeypatch):
+    monkeypatch.setattr(batch_jobs, "separator_gb_per_hour", lambda: denoise_chunking.HOST_GB_PER_HOUR)
+
+
 def test_the_apl_peak_counts_its_neural_chunk(monkeypatch):
     monkeypatch.setattr(denoise_chunking, "NEURAL_CHUNK_SECONDS", 0.0)
-    # 64 GB: one-hour neural chunks; a 20 min group's APL peak is 7 + 2.4 + 10.7 GB.
+    _vr(monkeypatch)
+    # 64 GB: one-hour neural chunks; a 20 min group's APL peak with a VR model is 7 + 2.4 + 10.7 GB.
     assert batch_jobs.apl_render_peak_gb(1200, 64.0) == pytest.approx(7.0 + 7.2 / 3 + 32.0 / 3)
     assert batch_jobs.apl_render_peak_gb(4 * 3600, 64.0) == pytest.approx(7.0 + 7.2 * 4 + 32.0)
 
 
+def test_the_mdxc_peak_takes_its_measured_rate(monkeypatch):
+    monkeypatch.setattr(denoise_chunking, "NEURAL_CHUNK_SECONDS", 0.0)
+    monkeypatch.setattr(config, "APL_NEURAL_MODEL", "denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt")
+    monkeypatch.setattr(config, "APL_MUSIC_NEURAL_MODEL", "denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt")
+    monkeypatch.setattr(config, "TWO_PASS_MODEL_SWITCH", False)
+    assert batch_jobs.separator_gb_per_hour() == batch_jobs.MDXC_HOST_GB_PER_HOUR == 24.0
+    assert batch_jobs.apl_render_peak_gb(1200, 64.0) == pytest.approx(7.0 + 7.2 / 3 + 24.0 / 3)
+    # The chunk length stays the VR rate's: one hour on 64 GB.
+    assert batch_jobs.apl_render_peak_gb(4 * 3600, 64.0) == pytest.approx(7.0 + 7.2 * 4 + 24.0)
+
+
+def test_a_vr_model_anywhere_keeps_the_vr_rate(monkeypatch):
+    monkeypatch.setattr(config, "APL_NEURAL_MODEL", "denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt")
+    monkeypatch.setattr(config, "APL_MUSIC_NEURAL_MODEL", "UVR-DeNoise.pth")
+    monkeypatch.setattr(config, "TWO_PASS_MODEL_SWITCH", False)
+    assert batch_jobs.separator_gb_per_hour() == denoise_chunking.HOST_GB_PER_HOUR
+    monkeypatch.setattr(config, "APL_MUSIC_NEURAL_MODEL", "")
+    # An empty music model follows the chain's VR choice.
+    assert batch_jobs.separator_gb_per_hour() == denoise_chunking.HOST_GB_PER_HOUR
+    monkeypatch.setattr(config, "APL_MUSIC_NEURAL_MODEL", "denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt")
+    monkeypatch.setattr(config, "TWO_PASS_MODEL_SWITCH", True)
+    assert batch_jobs.separator_gb_per_hour() == denoise_chunking.HOST_GB_PER_HOUR
+
+
 def test_the_fit_counts_both_peaks(monkeypatch):
     monkeypatch.setattr(denoise_chunking, "NEURAL_CHUNK_SECONDS", 0.0)
+    _vr(monkeypatch)
     assert batch_jobs.concurrent_render_fits(10.0, 1200, 64.0)
     assert not batch_jobs.concurrent_render_fits(30.0, 3600, 64.0)
     assert not batch_jobs.concurrent_render_fits(1.0, 60, None)

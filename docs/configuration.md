@@ -2401,7 +2401,19 @@ group (`CATHAR_RAM_GB_PER_HOUR`), or, when declip runs in time chunks
 (`cathar_declip_chunked`, or on its own because the whole file would not
 fit), one part per physical core of one chunk's length; plus the APL
 chain on the longest group, 7 GB plus 7.2 GB per hour plus the neural
-stage's chunk at 32 GB per hour (half the machine's RAM). Otherwise the
+stage's chunk (half the machine's RAM at 32 GB per hour) at its model's
+rate (`batch_jobs.separator_gb_per_hour`): 32 GB per hour for a VR (UVR)
+model, 24 for the MDXC Mel-RoFormer APL ships
+(`MDXC_HOST_GB_PER_HOUR`, used only when `apl_neural_model` and
+`apl_music_neural_model` both name a `.ckpt` and `two_pass_model_switch`
+is off; an empty model follows the chain's VR choice and keeps 32, so the
+shipped settings, whose music model is empty, keep 32). The rate is
+provisional: it rests on the tree's RSS on CUDA, not its private commit,
+and waits for a re-measure of one chunk. The whole `auto` process tree on
+a 65 min tape, the RoFormer in two 33 min chunks, peaked at 6.37 GB
+(`v151_longtape/mem_auto.csv`, t=139-517 s): that whole peak charged to
+one chunk reads 11.6 GB per hour, doubled for margin and rounded up, 24.
+The chunk length itself is unchanged. Otherwise the
 render is not queued and the serial flow renders it after the APL render,
 on the main thread: only the scheduling changes, the same samples
 (`test_a_render_that_does_not_fit_beside_apl_runs_serially_with_the_same_output`).
@@ -5852,6 +5864,14 @@ future release, after measurement. Inside a file the concurrency stays (the
 separator cache, cathar beside APL); the free-memory wait before each file and
 the retry alone stay too. With `two_pass_enable: false` everything below
 applies unchanged.
+
+Whether cathar renders beside APL inside a file charges APL's neural chunk
+at its model's rate (`batch_jobs.separator_gb_per_hour`, v1.5.2): 24 GB per
+hour (`MDXC_HOST_GB_PER_HOUR`, provisional) only when `apl_neural_model`
+and `apl_music_neural_model` both name an MDXC `.ckpt` and
+`two_pass_model_switch` is off; otherwise the VR rate, 32. An empty music
+model, the shipped one, follows the chain's VR choice and keeps 32. Only
+the scheduling moves, never a sample (see "Concurrent cathar renders").
 
 `batch_jobs` (`auto` when unset and in the bundled `config.yaml`; an
 integer 1-16 pins it) is how many files restore at the same time when a
