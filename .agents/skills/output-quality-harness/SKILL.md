@@ -3734,6 +3734,20 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
   aside, never deleted. `-DryRun` proves the patches apply on a temporary
   index.
 
+- `confirm_two_pass_presets.py` refuses an `--incumbent-repo` outside the
+  screen checkout, `D:\ai_restore_work\_tmp`, `artifacts`,
+  `D:\ai_restore_work` or a root in `AI_RESTORE_DATA_ROOTS`. A screen
+  launcher whose incumbent checkout lives elsewhere must add it to
+  `AI_RESTORE_DATA_ROOTS`, or every step exits 1 in a second (2026-12-09:
+  screen C idled the desktop 24 min).
+
+- A waiter that must hold other queues off can carry the busy pattern they
+  match in its own command line (for example `-Tag tune_control_curves`).
+  Queues that check only render processes still race.
+
+- In a release campaign nothing is deferred (the user, 2026-12-09: "no
+  defers!!!"): fit the work by parallelism across machines.
+
 - Swap the campaign code only between phases: every driver and render
   process imports its modules at start.
 
