@@ -2466,11 +2466,11 @@ renders"). The ear's confirmation campaign
 | `suppress_cepstral_soft_prior` | not screened yet (v1.5.2): off |
 | `suppress_omlsa_soft_presence` | not screened yet (v1.5.2): off |
 | `two_pass_linear_hiss_cap` | not screened yet (v1.5.2): off |
-| `two_pass_segmenter` | not screened yet (v1.5.2): off |
+| `two_pass_segmenter` | unscreened (v1.5.2): `pelt`; try `bocpd` |
 | `cathar_declip_first` | not screened yet (v1.5.2): off |
-| `cathar_declip_threshold_mode` | not screened yet (v1.5.2): off |
-| `cathar_declip_method` | not screened yet (v1.5.2): off |
-| `declip_verdict` | not screened yet (v1.5.2): off |
+| `cathar_declip_threshold_mode` | unscreened (v1.5.2): `fixed`; try `detected` |
+| `cathar_declip_method` | unscreened (v1.5.2): `spade`; try `social` |
+| `declip_verdict` | unscreened (v1.5.2): `count`; try `plateau` / `analog` |
 | `two_pass_engine_candidate` | PENDING: false is the off experiment |
 | `two_pass_seam_fade` | PENDING: `adaptive` |
 | `ear_judge_prefer_music` | PENDING: screen 18 |
