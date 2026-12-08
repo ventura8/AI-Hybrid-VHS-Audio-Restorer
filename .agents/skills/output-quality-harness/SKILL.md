@@ -3697,7 +3697,7 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
     `autotune` (`JOB_KEYS`), so a gate pytest with
     `--cov=restore_audio_hybrid` stalls a running campaign.
   - The v1.5.2 campaign launchers take each screen's flags from the
-    `switches()` table in `D:i_restore_work152\collect.py`, not from
+    `switches()` table in `D:\ai_restore_work\v152\collect.py`, not from
     `flags_*.txt`; a screen missing from that table raises a KeyError at
     launch. Add the screen there first.
 
