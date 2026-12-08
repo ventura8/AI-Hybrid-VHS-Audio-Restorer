@@ -115,33 +115,62 @@ sha256_of() {
 }
 
 ffmpeg_venv_version_ok() {
-    [ -x "$1" ] && "$1" -version 2>/dev/null | head -n 1 | grep -q "version $FFMPEG_PIN_VERSION"
+    # The exact pin: 9.10 or 9.1.1 is not 9.1 (the .ps1's Test-PinnedFFmpegVersion bounds it the same way).
+    [ -x "$1" ] && "$1" -version 2>/dev/null | head -n 1 | grep -Eq "version ${FFMPEG_PIN_VERSION//./[.]}([^0-9.]|$)"
 }
 
-install_pinned_tool() {
-    local tool="$1" url_path="$2" expected="$3" tmp zip actual
-    tmp="$(mktemp -d)"
-    zip="$tmp/$tool.zip"
+# Downloads, verifies and extracts one tool into the stage directory $2; nothing in the venv moves.
+stage_pinned_tool() {
+    local tool="$1" stage="$2" url_path="$3" expected="$4" zip actual
+    zip="$stage/$tool.zip"
     echo "Downloading $tool $FFMPEG_PIN_VERSION ($url_path)..."
     if ! curl -fsSL -o "$zip" "$FFMPEG_BASE_URL/$url_path/$tool.zip"; then
-        rm -rf "$tmp"
+        rm -rf "$stage"
         echo "ERROR: Download of $tool failed." >&2
         exit 1
     fi
     actual="$(sha256_of "$zip")"
     if [ "$actual" != "$expected" ]; then
-        rm -rf "$tmp"
+        rm -rf "$stage"
         echo "ERROR: $tool archive checksum mismatch. Expected $expected but got $actual" >&2
         exit 1
     fi
-    "$VENV_PY" -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract(sys.argv[2], sys.argv[3])' "$zip" "$tool" "$tmp"
-    mkdir -p "$VENV_DIR/bin"
-    mv -f "$tmp/$tool" "$VENV_DIR/bin/$tool"
-    chmod +x "$VENV_DIR/bin/$tool"
+    "$VENV_PY" -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract(sys.argv[2], sys.argv[3])' "$zip" "$tool" "$stage"
+    rm -f "$zip"
+    chmod +x "$stage/$tool"
     if [ "$(uname -s)" = "Darwin" ]; then
-        xattr -d com.apple.quarantine "$VENV_DIR/bin/$tool" 2>/dev/null || true
+        xattr -d com.apple.quarantine "$stage/$tool" 2>/dev/null || true
     fi
-    rm -rf "$tmp"
+}
+
+# Both tools are downloaded and verified before either is replaced, then moved in as a pair:
+# a failed ffprobe move restores the previous ffmpeg, so the venv never holds a mismatched pair.
+install_pinned_pair() {
+    local url_path="$1" ffmpeg_sha="$2" ffprobe_sha="$3" stage bin
+    bin="$VENV_DIR/bin"
+    mkdir -p "$bin"
+    stage="$(mktemp -d "$bin/.ffmpeg-stage.XXXXXX")"
+    stage_pinned_tool ffmpeg "$stage" "$url_path" "$ffmpeg_sha"
+    stage_pinned_tool ffprobe "$stage" "$url_path" "$ffprobe_sha"
+    if [ -e "$bin/ffmpeg" ]; then
+        cp -p "$bin/ffmpeg" "$stage/ffmpeg.bak"
+    fi
+    if ! mv -f "$stage/ffmpeg" "$bin/ffmpeg"; then
+        rm -rf "$stage"
+        echo "ERROR: Could not replace $bin/ffmpeg; the previous pair is unchanged." >&2
+        exit 1
+    fi
+    if ! mv -f "$stage/ffprobe" "$bin/ffprobe"; then
+        if [ -e "$stage/ffmpeg.bak" ]; then
+            mv -f "$stage/ffmpeg.bak" "$bin/ffmpeg"
+        else
+            rm -f "$bin/ffmpeg"
+        fi
+        rm -rf "$stage"
+        echo "ERROR: Could not replace $bin/ffprobe; the previous ffmpeg was restored." >&2
+        exit 1
+    fi
+    rm -rf "$stage"
 }
 
 FFMPEG_PLATFORM="$(ffmpeg_platform_key)"
@@ -155,8 +184,7 @@ read -r FFMPEG_URL_PATH FFMPEG_SHA FFPROBE_SHA <<<"$FFMPEG_PIN"
 if ffmpeg_venv_version_ok "$VENV_DIR/bin/ffmpeg" && ffmpeg_venv_version_ok "$VENV_DIR/bin/ffprobe"; then
     echo "Pinned FFmpeg $FFMPEG_PIN_VERSION already installed in $VENV_DIR/bin."
 else
-    install_pinned_tool ffmpeg "$FFMPEG_URL_PATH" "$FFMPEG_SHA"
-    install_pinned_tool ffprobe "$FFMPEG_URL_PATH" "$FFPROBE_SHA"
+    install_pinned_pair "$FFMPEG_URL_PATH" "$FFMPEG_SHA" "$FFPROBE_SHA"
     echo "FFmpeg $FFMPEG_PIN_VERSION installed to $VENV_DIR/bin."
 fi
 SYSTEM_FFMPEG="$(command -v ffmpeg 2>/dev/null || true)"

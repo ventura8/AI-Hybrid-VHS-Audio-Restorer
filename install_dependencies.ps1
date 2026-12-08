@@ -107,6 +107,47 @@ function Test-PinnedFFmpegVersion {
     return ([string]$banner -match ("version " + [regex]::Escape($Version) + "([^0-9.]|$)"))
 }
 
+# Replaces ffmpeg.exe and ffprobe.exe as a pair: both are staged beside their targets first, and
+# when ffprobe.exe cannot be replaced (locked by a running app) the previous ffmpeg.exe is restored
+# from its backup, so .venv never holds a mismatched pair.
+function Install-FFmpegPair {
+    param([string]$SourceDir, [string]$TargetDir)
+    $ffmpegTarget = Join-Path $TargetDir "ffmpeg.exe"
+    $ffprobeTarget = Join-Path $TargetDir "ffprobe.exe"
+    $ffmpegStaged = "$ffmpegTarget.new"
+    $ffprobeStaged = "$ffprobeTarget.new"
+    $ffmpegBackup = "$ffmpegTarget.bak"
+    $hadFFmpeg = Test-Path $ffmpegTarget
+    try {
+        Copy-Item (Join-Path $SourceDir "ffmpeg.exe") $ffmpegStaged -Force -ErrorAction Stop
+        Copy-Item (Join-Path $SourceDir "ffprobe.exe") $ffprobeStaged -Force -ErrorAction Stop
+        if ($hadFFmpeg) {
+            Copy-Item $ffmpegTarget $ffmpegBackup -Force -ErrorAction Stop
+        }
+        Move-Item $ffmpegStaged $ffmpegTarget -Force -ErrorAction Stop
+        try {
+            Move-Item $ffprobeStaged $ffprobeTarget -Force -ErrorAction Stop
+        }
+        catch {
+            Restore-FFmpegBackup -Target $ffmpegTarget -Backup $ffmpegBackup -HadOriginal $hadFFmpeg
+            throw "FFmpeg install failed: ffprobe.exe could not be replaced ($($_.Exception.Message)); the previous ffmpeg.exe was restored."
+        }
+    }
+    finally {
+        Remove-Item $ffmpegStaged, $ffprobeStaged, $ffmpegBackup -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Restore-FFmpegBackup {
+    param([string]$Target, [string]$Backup, [bool]$HadOriginal)
+    if ($HadOriginal) {
+        Move-Item $Backup $Target -Force -ErrorAction Stop
+    }
+    else {
+        Remove-Item $Target -Force -ErrorAction SilentlyContinue
+    }
+}
+
 $ffmpegCurrent = (Test-PinnedFFmpegVersion -Path $localFFmpegPath -Version $ffmpegPinVersion) -and
 (Test-PinnedFFmpegVersion -Path $localFFprobePath -Version $ffmpegPinVersion)
 
@@ -143,6 +184,7 @@ if (-not $ffmpegCurrent) {
     }
 
     if ($actualSha256 -ne $expectedSha256) {
+        Remove-Item $zip -Force -ErrorAction SilentlyContinue
         throw "FFmpeg archive checksum mismatch. Expected $expectedSha256 but got $actualSha256"
     }
 
@@ -150,11 +192,10 @@ if (-not $ffmpegCurrent) {
     Expand-ZipToDirectory -Path $zip -DestinationPath $temp
 
     $bin = Get-ChildItem -Path $temp -Recurse -Filter "ffmpeg.exe" | Select-Object -ExpandProperty DirectoryName -First 1
-    if ([string]::IsNullOrWhiteSpace($bin)) {
-        throw "FFmpeg extraction failed: ffmpeg.exe was not found in the extracted archive."
+    if ([string]::IsNullOrWhiteSpace($bin) -or -not (Test-Path "$bin\ffprobe.exe")) {
+        throw "FFmpeg extraction failed: ffmpeg.exe and ffprobe.exe were not both found in the extracted archive."
     }
-    Copy-Item "$bin\ffmpeg.exe" $VenvScripts -Force
-    Copy-Item "$bin\ffprobe.exe" $VenvScripts -Force
+    Install-FFmpegPair -SourceDir $bin -TargetDir $VenvScripts
 
     Remove-Item $zip -Force
     Remove-Item $temp -Recurse -Force

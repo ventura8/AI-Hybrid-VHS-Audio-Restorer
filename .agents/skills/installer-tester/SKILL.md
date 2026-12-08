@@ -45,6 +45,13 @@ a distro or Homebrew FFmpeg of another version can move the output.
   version: every local venv still ran 9.0.1 under the 9.0.2 pin
   (`tests/unit/test_install_dependencies_sh_ffmpeg.py`). Rerunning the
   installer on a venv that a render runs from swaps its FFmpeg mid-render.
+- Both installers replace the pair together: both binaries are downloaded,
+  checksum-verified and staged before either moves (`Install-FFmpegPair`,
+  `install_pinned_pair`), and when `ffprobe` cannot be replaced (a running
+  app locks `ffprobe.exe`) the previous `ffmpeg` is restored from a backup,
+  so a venv never holds a mismatched pair. A zip that fails its checksum is
+  removed. The version check matches the pin exactly in both (9.10 or 9.1.1
+  is not 9.1; the shell's `grep -E` reads the dots as `[.]`).
 - Bumping the pin: the version in `$ffmpegPinVersion` and both URLs, the
   zip's sha256 (gyan.dev's `.sha256` URL answered 503 on 2026-12-08; GitHub
   publishes the asset's digest), `FFMPEG_PIN_VERSION` and the four
