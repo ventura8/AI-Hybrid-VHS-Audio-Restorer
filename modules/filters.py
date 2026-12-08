@@ -498,20 +498,54 @@ def _escape_ffmpeg_filter_path(file_path):
     return posix.replace("\\", r"\\").replace(":", r"\:")
 
 
+# arnndn (cb.rnnn) writes NaN/Inf into its last ~10 ms (its final, partial RNNoise frame),
+# on one or both channels and differently from run to run (FFmpeg 9.0.1-9.1). The graph pads
+# the denoiser's input with silence first and trims the output back to the input's length,
+# so that tail falls in the padding and the kept samples are finite and repeatable.
+ARNNDN_TAIL_PAD_S = 0.1
+
+
 def _build_arnndn_filter_string(
     model_path,
     highpass_freq=ARNNDN_HIGHPASS_FREQ,
     enable_adeclick=ARNNDN_ENABLE_ADECLICK,
+    out_samples=None,
 ):
-    """Constructs FFmpeg filter expression with ARNNDN speech denoiser."""
+    """Constructs FFmpeg filter expression with ARNNDN speech denoiser.
+
+    With `out_samples`, the arnndn input is padded with silence and the 44.1 kHz output is
+    trimmed to exactly `out_samples` frames, dropping arnndn's non-finite tail.
+    """
     filters = []
     if highpass_freq > 0:
         filters.append(f"highpass=f={highpass_freq}")
     if enable_adeclick:
         filters.append("adeclick")
     escaped = _escape_ffmpeg_filter_path(model_path)
+    if out_samples is not None:
+        filters.append(f"apad=pad_dur={ARNNDN_TAIL_PAD_S}")
     filters.append(f"arnndn=m='{escaped}'")
+    if out_samples is not None:
+        filters.append(f"aresample=44100,atrim=end_sample={int(out_samples)}")
     return ",".join(filters)
+
+
+def _arnndn_out_samples(input_wav):
+    """The input's length in 44.1 kHz output frames, or None (with a WARNING) when it cannot be read."""
+    info = None
+    if sf is not None:
+        try:
+            info = sf.info(str(input_wav))
+        except (RuntimeError, OSError, ValueError):
+            info = None
+    if info is None:
+        log_msg(
+            f"    [ARNNDN] WARNING: the length of {Path(input_wav).name} could not be read; arnndn runs unpadded and "
+            "the last ~10 ms may hold non-finite samples.",
+            level="WARNING",
+        )
+        return None
+    return int(round(info.frames * 44100 / info.samplerate))
 
 
 def _build_filter_audio_cmd(input_wav, output_tmp_wav, filter_str, threads, rf64_args=None):
@@ -592,7 +626,7 @@ def _filter_arnndn_step(original_wav, filtered_audio_dir, total_duration=None, m
     if model_path is None:
         raise FileNotFoundError(f"ARNNDN model file not found: {selected_model}. Place it in models/arnndn/ or models/.")
 
-    filter_str = _build_arnndn_filter_string(str(model_path))
+    filter_str = _build_arnndn_filter_string(str(model_path), out_samples=_arnndn_out_samples(original_wav))
     return _run_ffmpeg_filter_step(
         original_wav,
         output_wav,
