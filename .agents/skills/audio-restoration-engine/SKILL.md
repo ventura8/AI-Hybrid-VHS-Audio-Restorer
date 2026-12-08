@@ -2398,3 +2398,16 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   100% coverage). Identity tests pin v1.5.1 with the v1.5.2 keys off; an
   18 s Tele7abc CPU render at defaults matched v1.5.1 byte for byte in
   `auto_pure_linear` and `cathar`.
+- Clipping verdict fixes 9-11 (plateau/detected modes only, defaults
+  unchanged): a cut landing after `STEADY_MIN` 16 steady moves is a ramp; a run whose
+  side's parabola fit crests inside it by `OVERSHOOT_SHARE` 0.1 of the fall
+  is never a pedestal (sample-rate-locked clips); a staircase side
+  (`STAIR_STEPS` 3 equal steps, equal holds of 2+) settles where it ends.
+  Sweep harness: 23,625 cases, fix 9 6,555 wrong, fix 10 4,715, none fix 9
+  had right changed. Fix 11: the vertex window (-1.5 to -2 x span) reaches
+  past the run on purpose (to the run only: 282 clips regress); NaN/inf
+  samples are set to 0 (`_finite`). The verdict code also sets cathar's
+  `detected` `-t` (`channel_thresholds`).
+  Keep sweep/runtime processes under ~4 GB of commit:
+  a 3 h stereo float64 run committed 17 GB beside the render campaign;
+  time 10 minutes and extrapolate.

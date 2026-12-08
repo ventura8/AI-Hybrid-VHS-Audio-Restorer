@@ -427,6 +427,8 @@ def _settles(values, index, step, level, rate=None):
     side = values[first:stop][::step].astype(np.float64)
     moves = np.diff(side)
     tol = _hold_tolerance(moves, level)
+    if _stair_settles(side, moves, level, tol):
+        return True
     held = np.abs(moves) <= tol
     settled = np.flatnonzero(held[:-1] & held[1:])
     if not len(settled):
@@ -461,10 +463,9 @@ def _hold_tolerance(moves, level):
 
 
 def _hold_length(arrival, level, tol, rate):
-    """`SHORT_HOLD` when the `arrival` moves (led by the step out of the run) end in a ramp or a step not cut short
-    by a rail, else `SETTLE_S` at `rate` in samples."""
-    last = arrival[-ARRIVAL_MOVES:]
-    if np.all(last < -max(EDGE_REL * level, 2.0 * tol)) and not _cut_short(last):
+    """`SHORT_HOLD` when the `arrival` moves (led by the step out of the run) are a ramp's or a step's landing
+    (`_ramp_landing`), else `SETTLE_S` at `rate` in samples."""
+    if _ramp_landing(arrival, level, tol):
         return SHORT_HOLD
     return int(round(SETTLE_S * (rate or DEFAULT_RATE)))
 
@@ -473,6 +474,34 @@ def _hold_length(arrival, level, tol, rate):
 # a sample step (the last move under `CUT_SHARE` of the one before), while a ramp or a staircase lands on its level in
 # a whole step.
 CUT_SHARE = 0.9
+# Review fix 9: a ramp's fade can land on its level part way through its final step too (68 of 68 such pedestals read
+# as clips under fix 8), so a cut-short landing is a ramp's when the `STEADY_MIN` or more moves between the step out
+# of the run and the landing are steady: equal within the hold tolerance, or within one quantiser step (a quantised
+# ramp alternates between two steps one quantum apart). A sine's edge curves from rail to rail (its moves grow and
+# shrink, by 4.6 % even across the zero of a 1.5 sine clipped at 0.9 and 0 on a 0.45 offset), which a ramp's never do;
+# at 8 bits that curve hides inside one quantum over 8 moves (1 kHz at 96 kHz), so the run must be 16 moves long. A
+# whole-step landing keeps fix 8's short hold only on a quiet side: hiss that drives the tolerance to `NOISE_CAP` lets
+# a clipped trough pass for a 4-sample hold on some noise draws. Over the review's sweep (clips 50 Hz-8 kHz, 8-24 bits,
+# 44.1-96 kHz, three offsets and three rails, hiss to -40 dBFS over 6 seeds; five pedestal shapes) this fixed 313
+# verdicts and changed none fix 8 had right. A sample-rate-locked clip whose trough sample lands exactly on its rail
+# still reads as a pedestal: a quarter-cosine fade lands the same way in a whole, steepest step.
+STEADY_MIN = 16
+
+
+def _ramp_landing(arrival, level, tol):
+    """True when the last `ARRIVAL_MOVES` of `arrival` fall steeply and land as a ramp's or a step's do
+    (`_steady_body`)."""
+    last = arrival[-ARRIVAL_MOVES:]
+    steep = bool(np.all(last < -max(EDGE_REL * level, 2.0 * tol)))
+    return steep and _steady_body(arrival, _cut_short(last), tol)
+
+
+def _steady_body(arrival, cut, tol):
+    """True for a whole-step landing on a quiet side, or a landing a rail did not `cut` short after `STEADY_MIN` or
+    more steady moves (those after the step out of the run)."""
+    if not cut:
+        return tol < NOISE_CAP
+    return len(arrival) - 2 >= STEADY_MIN and _steady(arrival[1:-1], tol)
 
 
 def _cut_short(last):
@@ -480,14 +509,23 @@ def _cut_short(last):
     return len(last) > 1 and bool(last[-1] > CUT_SHARE * last[-2])
 
 
-def _holds_level(side, tol, length):
-    """True when the first `length` samples of `side` sit within `tol` of their median, which is not under `-tol`, and
+def _steady(moves, tol):
+    """True when `moves` spread by at most their smallest change over `tol` (one quantum, 0 without one) plus twice
+    `tol`: a quantised ramp alternates between two steps one quantum apart, while a curve's changes add up."""
+    changes = np.abs(np.diff(moves))
+    steps = changes[changes > tol]
+    quantum = float(np.min(steps)) if len(steps) else 0.0
+    return float(np.ptp(moves)) <= quantum + 2.0 * tol
+
+
+def _holds_level(side, tol, length, floor=0.0):
+    """True when the first `length` samples of `side` sit within `tol` of their median, which is not under `floor`, and
     `side` leaves that level upwards or not at all (a quantised slope's step leaves it downwards)."""
     stretch = side[:length]
     if len(stretch) < length:
         return False
     centre = float(np.median(stretch))
-    held = centre >= -tol and bool(np.all(np.abs(stretch - centre) <= tol))
+    held = centre >= floor - tol and bool(np.all(np.abs(stretch - centre) <= tol))
     return held and _leaves_up(side, centre, tol)
 
 
@@ -497,11 +535,93 @@ def _leaves_up(side, centre, tol):
     return not len(off) or bool(side[off[0]] > centre)
 
 
+# Review fix 10 (B): an 8-bit staircase fade (steps of one quantum, each held the same few samples) never settled for
+# fix 7's hold, so its pedestals read as clips (219 of 480 in the review's sweep). A side that leaves the run down
+# `STAIR_STEPS` or more equal steps (within `STAIR_SPREAD`) held exactly the same `hold` of two samples or more is a staircase; it settles
+# where the pattern ends, on a level held longer than one of its steps, under zero too (a staircase between -0.3 and
+# 0.5 is a fade; a clipped trough never descends in equal holds). A clipped sine's quantised edge never keeps
+# its holds equal from the rail onwards (its slope changes), and where it does stop on the other rail the level
+# still has to pass `_holds_level`.
+STAIR_STEPS = 3
+# Steps quantised again at a finer depth (1/127 at 16 bits) differ by an LSB, so they are equal within this share.
+STAIR_SPREAD = 0.25
+
+
+def _stair_settles(side, moves, level, tol):
+    """True when `side` (first differences `moves`) descends a staircase onto a level held longer than its steps."""
+    stair = _stair_landing(side[0] - level, moves, tol)
+    if stair is None:
+        return False
+    landing, hold = stair
+    return _holds_level(side[landing:], tol, max(SHORT_HOLD, hold + 1), -math.inf)
+
+
+def _stair_landing(first, moves, tol):
+    """`(index, hold)` of the landing of a staircase side (its step out of the run `first`, any step down, then
+    `moves`), or None."""
+    steps = np.flatnonzero(np.abs(moves) > tol)
+    gaps = np.diff(steps)
+    if len(gaps) < STAIR_STEPS or gaps[0] < 2:
+        return None
+    count = _regular_count(gaps)
+    if count < STAIR_STEPS or not _equal_steps(first, moves[steps[: count + 1]], tol):
+        return None
+    return int(steps[count]) + 1, int(gaps[0])
+
+
+def _regular_count(gaps):
+    """How many of `gaps` from the first are equal to it."""
+    unequal = np.flatnonzero(gaps != gaps[0])
+    return int(unequal[0]) if len(unequal) else len(gaps)
+
+
+def _equal_steps(first, used, tol):
+    """True when the step out `first` and the staircase's steps `used` all fall, `used` within `STAIR_SPREAD`."""
+    top = float(np.max(used))
+    return max(first, top) < -tol and float(np.ptp(used)) <= max(tol, -STAIR_SPREAD * top)
+
+
+# Review fix 10 (A): a sample-rate-locked clip (1 or 3 kHz at 48 kHz) lands a sample exactly on its other rail in a
+# whole, steepest step, as a quarter-cosine fade lands on its base, so both pass for a pedestal on the arrival alone.
+# They differ where they leave the run: a fade leaves its level with no slope (its curve peaks at the run's edge),
+# while a clip's waveform arrives at the rail still rising and would have gone on over it. A parabola fitted to the
+# side's samples down to half the level peaks back over the run, `OVERSHOOT_SHARE` of the fit's fall or more over the
+# level, only for a clip. Counted from the side's first sample (0, the run spanning -1 to -span), the vertex is taken
+# from -1.5 to -2 * span: a fade's fit peaks at the edge (above -1.5), and a slow clip's fit can peak past the run's
+# far end (on the review's sweep, holding the window to -span - 0.5 turned 282 clips, 50 Hz at 8 bits among them,
+# into pedestals and fixed none). A ramp or a staircase fits a line, whose vertex lies far outside the window.
+OVERSHOOT_SHARE = 0.1
+
+
+def _overshoots(values, index, step, level, span):
+    """True when the side from `index` (direction `step`) extrapolates back over the run of `span` samples at `level`
+    to a crest `OVERSHOOT_SHARE` of its fall over the level."""
+    side = values[index::step][:CREST_SPAN]
+    below = np.flatnonzero(side <= 0.5 * level)
+    count = min(max(int(below[0]) + 1 if len(below) else len(side), 3), len(side))
+    if count < 3:
+        return False
+    curve, slope, base = np.polyfit(np.arange(count, dtype=np.float64), side[:count].astype(np.float64), 2)
+    if curve >= 0.0:
+        return False
+    vertex = -slope / (2.0 * curve)
+    crest = base - slope * slope / (4.0 * curve)
+    fall = level - float(side[count - 1])
+    return -2.0 * span <= vertex <= -1.5 and crest - level >= OVERSHOOT_SHARE * fall
+
+
 def _pedestal(values, lo, hi, level, rate=None):
-    """True when the run settles on a held level on both sides (a DC hold, not a rail)."""
+    """True when the run settles on a held level on both sides (a DC hold, not a rail) and its edges do not run on
+    over it (`_overshoots`)."""
     if lo == 0 or hi >= len(values):
         return False
-    return _settles(values, lo - 1, -1, level, rate) and _settles(values, hi, 1, level, rate)
+    held = _settles(values, lo - 1, -1, level, rate) and _settles(values, hi, 1, level, rate)
+    return held and not _edges_overshoot(values, lo, hi, level)
+
+
+def _edges_overshoot(values, lo, hi, level):
+    """True when either side of the run `[lo, hi)` `_overshoots` it."""
+    return any(_overshoots(values, index, step, level, hi - lo) for index, step in ((lo - 1, -1), (hi, 1)))
 
 
 def _clip_shaped(values, lo, hi, level, rate=None):
@@ -529,15 +649,24 @@ def _plateaus(values, runs, rate=None):
     return [run[2] for run in runs if _is_plateau(values, run, peak, rate)]
 
 
+def _finite(values):
+    """`values` with each NaN or infinite sample set to 0, which breaks any run it falls in and adds no peak (finite
+    `values` are returned as they are)."""
+    finite = np.isfinite(values)
+    return values if finite.all() else np.where(finite, values, 0.0)
+
+
 def polarity_levels(values, rate=None):
-    """The levels of the plateaus of one sign-folded polarity `values`."""
+    """The levels of the plateaus of one sign-folded polarity `values` (non-finite samples break runs, `_finite`)."""
+    values = _finite(values)
     return _plateaus(values, _down_runs(values), rate)
 
 
 def polarity_summary(values, rate=None):
     """`(peak, run_levels, candidate_levels)` of one sign-folded polarity `values`: its peak, the levels of its flat
     runs stepping down on both sides, and of those that leave on the waveform's slope (the peak share is applied when
-    summaries are combined, `summaries_clipped`)."""
+    summaries are combined, `summaries_clipped`); non-finite samples break runs (`_finite`)."""
+    values = _finite(values)
     runs = _down_runs(values)
     peak = float(np.max(values)) if len(values) else 0.0
     candidates = [level for lo, hi, level in runs if _clip_shaped(values, lo, hi, level, rate)]
