@@ -191,6 +191,19 @@ Repair: list the dists that `poetry.lock` names but the venv lacks
 `pip install --no-deps name==<lock version>`, and compare again until
 nothing is missing.
 
+The lock comparison misses a dist the lock does not name. The stage-cache
+key (`modules/stage_cache_key.py`, `_distributions_sha256`) hashes every
+installed distribution's `name==version`, lock or not:
+`antlr4-python3-runtime` 4.9.3, pulled in by omegaconf/hydra, is outside
+`poetry.lock`, and losing it invalidates every cache entry while the
+integrity check reads clean. After any venv repair, recompute that hash and
+compare it with the key stored in the cache entries' `key.json`.
+
+Who manages dependencies (the user, 2026-12-08): the agent repairs,
+reinstalls and updates dependencies in the repository's venvs without
+asking. A change that moves the output still needs the ear's confirmation
+(`AGENTS.md`, section 3) before it lands.
+
 ### 3. Install Runtime-Only Dependencies (Installer Mode)
 
 ```powershell

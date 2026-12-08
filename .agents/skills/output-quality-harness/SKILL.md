@@ -2280,6 +2280,9 @@ Pitfalls:
   file already there: two scorers started on the same video at once read a
   half-written file (SOTI scored 24 windows of 58 and an anchor of 8.0 s of
   pauses, not 15.7). Extract first, or start the second scorer after.
+- `audio_io.extract_wav(source, cache_dir)` takes a directory and returns
+  the path of the WAV it wrote there; given a file path as `cache_dir` it
+  creates a directory of that name.
 - A guard read as a mean over pause frames is carried by the few frames
   that straddle a gate's edges: `hiss_pump_db` read 20-50 dB pause gates at
   +8.2..+11.5 until it took medians.
