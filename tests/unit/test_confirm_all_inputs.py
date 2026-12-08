@@ -6,10 +6,8 @@ import json
 import pytest
 
 from scripts import confirm_presets_inputs as inputs_mode
-from scripts import confirm_two_pass_presets as driver
 from scripts import report_two_pass_confirmation as rep
-from scripts import score_reference
-from tests.unit.confirm_presets_fakes import FakeMachine, build_world, fake_run
+from tests.unit.confirm_presets_fakes import build_world, run_driver
 from tests.unit.test_report_two_pass_confirmation import _joined, _run
 
 
@@ -19,13 +17,7 @@ def _world(tmp_path):
 
 
 def _main(world, monkeypatch, extra=()):
-    machine = FakeMachine(world, False)
-    fake_run(monkeypatch, machine)
-    monkeypatch.setattr(score_reference, "score_pair", lambda target, wav: {"lsd_db": 1.0, "residual_noise_db": -30.0})
-    monkeypatch.setattr(driver, "busy", lambda: [])
-    monkeypatch.setattr(driver, "REPO", world["incumbent"])
-    roots = ["--incumbent-repo", str(world["incumbent"]), "--night-root", str(world["night"]), "--work-root", str(world["work"])]
-    driver.main(["apl_v10", *roots, *extra])
+    machine = run_driver(world, monkeypatch, extra)
     log = (world["work"] / "confirm.log").read_text(encoding="utf-8")
     return world["work"] / "apl_v10", log, machine.calls
 
