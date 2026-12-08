@@ -198,6 +198,13 @@ skill holds the readings, their status and the measured facts behind them.
    hiss").
 1. Let the loop run while a round can still improve; nobody listens in
    between (or after: the user ended live listening on 2026-10-30).
+1. Keep side loads off the machine while the loop renders: read
+   `Win32_OperatingSystem` `FreeVirtualMemory` first (25-40 GB free), keep
+   runtime checks under about 4 GB and never run the full test suite. A
+   stage that fails under memory pressure still writes its output, which
+   the loop scores: grep each candidate's `run.log` for "Failed (" and
+   re-render or re-judge (`scripts/rejudge_autotune.py`) before trusting a
+   round (the harness skill, "Campaign pitfalls", 2026-12-08).
 
 ## Step 3: Confirm and hand over
 
