@@ -8,12 +8,10 @@ The pinned values were computed by running acf157c3's own code from a detached w
 import hashlib
 import json
 
-import numpy as np
 import pytest
-import scipy.signal
-import soundfile as sf
 
 from modules import control_curves, defect_map, event_repair, utils, vhs_analysis
+from tests.unit.test_track_flip import _flip_wav
 
 RATE = 44100
 # acf157c3's `control_curves.digest()` with the shipped table.
@@ -31,22 +29,6 @@ def _keys_off(tmp_path, monkeypatch):
     monkeypatch.setattr(defect_map.cfg, "TWO_PASS_LINEAR_HISS_CAP", False)
     monkeypatch.setattr(defect_map.cfg, "DEFECT_PUMP_FULLBAND", False)
     monkeypatch.setattr(control_curves, "BINNING", "relative")
-
-
-def _flip_wav(path, seconds=24.0, linear=(8.0, 16.0)):
-    """Hi-Fi hiss at -70 dBFS, the linear track (hiss low-passed at 10 kHz, 30 dB louder) from 8 to 16 s, a tone on top
-    (as `test_track_flip._flip_wav` builds it)."""
-    rng = np.random.default_rng(11)
-    count = int(seconds * RATE)
-    t = np.arange(count) / RATE
-    lowpass = scipy.signal.butter(8, 10000.0, fs=RATE, output="sos")
-    hifi = rng.normal(0.0, 10 ** (-70 / 20), count)
-    tape = scipy.signal.sosfilt(lowpass, rng.normal(0.0, 10 ** (-40 / 20), count))
-    on_linear = (t >= linear[0]) & (t < linear[1])
-    mono = np.where(on_linear, tape, hifi) + rng.normal(0.0, 10 ** (-90 / 20), count)
-    mono += 0.1 * np.sin(2 * np.pi * 440.0 * t) * ((t % 2.0) < 1.0)
-    sf.write(str(path), np.stack([mono, mono], axis=1).astype(np.float32), RATE, subtype="FLOAT")
-    return path
 
 
 @pytest.fixture(name="flip")

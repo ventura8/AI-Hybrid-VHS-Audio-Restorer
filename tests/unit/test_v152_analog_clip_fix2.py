@@ -5,22 +5,9 @@ import pytest
 from scipy import signal as sps
 
 from modules import analog_clip, auto_scanner, config
+from tests.unit.test_v152_analog_clip import _clipped, _programme
 
 RATE = 44100
-
-
-def _programme(seed=0, seconds=8):
-    rng = np.random.default_rng(seed)
-    t = np.arange(RATE * seconds) / RATE
-    phase = np.cumsum(2 * np.pi * (120 + 20 * np.sin(2 * np.pi * 0.3 * t)) / RATE)
-    voiced = sum(np.sin(k * phase) / k for k in range(1, 15))
-    syllables = np.repeat(rng.lognormal(0, 0.6, seconds * 5 + 1), RATE // 5)[: len(t)]
-    return voiced * np.clip(np.sin(2 * np.pi * 4 * t), 0, None) ** 2 * syllables
-
-
-def _clipped(rail, over=99.5):
-    programme = _programme()
-    return np.clip(programme / np.percentile(np.abs(programme), over) * rail, -rail, rail)
 
 
 def _noisy(values, dbfs=-50, seed=9):
