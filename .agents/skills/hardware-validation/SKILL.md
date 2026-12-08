@@ -97,3 +97,18 @@ whole process tree's RAM per stage. It needs an idle machine, fails a run
 over 60 GB and kills the tree over 62 GB. Run `rmdir wt\models` before
 `git worktree remove`, and never robocopy through that junction. Usage and
 the measured peaks: `docs/validation.md`, "Long-tape memory test".
+
+## GPU driver crashes under load
+
+On 2026-12-03, 12-06 and 12-08 the desktop (RTX 5090) blue-screened or hung
+under heavy GPU load: concurrent CUDA restoration renders, and Topaz Video AI
+on 12-06. Both dumps read bugcheck 0x7F, arg1 8: a kernel stack overflow in a
+System thread full of `nvlddmkm.sys` 32.0.16.2140 (NVIDIA 621.40) frames,
+faulting in `nt!EtwWrite` called from `nvlddmkm+0x107ddf`. A GPU TDR
+(LiveKernelReports `Kernel_117`) came about 1.5 min before each. Driver
+621.47 replaced it on 2026-12-08.
+
+To diagnose the next one: copy the minidumps out of `C:\Windows\Minidump`
+from a UAC-elevated shell, open them with WinDbg's `cdbX64` alias, and look
+in `C:\Windows\LiveKernelReports` for TDRs. Event 6008's "previous shutdown"
+time is a stale heartbeat: take the crash time from Kernel-Power 41.
