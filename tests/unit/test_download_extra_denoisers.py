@@ -46,6 +46,20 @@ def test_https_opener_has_no_handler_for_other_schemes():
             opener.open(url)
 
 
+def test_https_opener_honours_the_https_proxy_only(monkeypatch):
+    """HTTPS_PROXY reaches the opener; an http: proxy or redirect still has no handler."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:3128")
+    opener = dl.https_opener()
+    by_type = {type(handler): handler for handler in opener.handlers}
+    assert by_type[urllib.request.ProxyHandler].proxies == {"https": "http://proxy.invalid:3128"}
+    redirect = by_type[urllib.request.HTTPRedirectHandler]
+    request = urllib.request.Request("https://github.com/x")
+    new = redirect.redirect_request(request, io.BytesIO(), 302, "Found", {}, "http://github.com/y")
+    with pytest.raises(urllib.error.URLError):
+        opener.open(new)
+
+
 def test_pinned_https_needs_scheme_host_and_pin():
     assert dl.pinned_https(dl.DFN_URL)
     assert not dl.pinned_https(dl.DFN_URL.replace("https://", "http://"))
