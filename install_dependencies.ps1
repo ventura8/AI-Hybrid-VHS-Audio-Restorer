@@ -495,7 +495,9 @@ if not exist "%PYTHON_EXE%" (
     exit /b 1
 )
 "%PYTHON_EXE%" "%SCRIPT_DIR%restore_audio_hybrid.py" --no-pause %*
+set RC=%ERRORLEVEL%
 pause
+exit /b %RC%
 "@
 Set-Content -Path "start.bat" -Value $batContent -Encoding Ascii
 
