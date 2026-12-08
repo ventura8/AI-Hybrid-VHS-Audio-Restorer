@@ -435,7 +435,7 @@ if not exist "%PYTHON_EXE%" (
     pause
     exit /b 1
 )
-"%PYTHON_EXE%" "%SCRIPT_DIR%restore_audio_hybrid.py" %*
+"%PYTHON_EXE%" "%SCRIPT_DIR%restore_audio_hybrid.py" --no-pause %*
 pause
 "@
 Set-Content -Path "start.bat" -Value $batContent -Encoding Ascii
