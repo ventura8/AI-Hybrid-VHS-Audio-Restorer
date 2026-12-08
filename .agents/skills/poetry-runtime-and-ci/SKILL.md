@@ -168,6 +168,29 @@ What the v1.5.0 refresh moved and proved:
   under both runtimes on three voices (en_US-lessac, de_DE-thorsten,
   ar_JO-kareem), so a rebuilt realistic-v2 set keeps its programme.
 
+### 2b. Worktree Junctions and the Venvs Renders Use
+
+Two ways the main `.venv` lost packages during the 2026-12-08 render
+campaign:
+
+- On Windows, `git worktree remove` follows a directory junction inside the
+  worktree (a `.venv` junction to the main checkout's `.venv`, say) and
+  deletes inside its target before it fails with "Invalid argument". It
+  removed 13 dists (absl-py through audioread, and appdirs) from the main
+  `.venv` twice. Before removing a worktree, unlink each junction with
+  `cmd /c rmdir <junction>` (no `/s`, which deletes the target's content),
+  confirm the worktree holds no reparse points, then remove it; count the
+  main venv's `site-packages` entries before and after each removal.
+- Poetry run with `POETRY_VIRTUALENVS_CREATE=false` through a venv that
+  renders use rewrote that venv mid-campaign and deleted packages. Never do
+  it: lock-only work runs from a throwaway venv that holds only Poetry
+  2.5.2.
+
+Repair: list the dists that `poetry.lock` names but the venv lacks
+(installed distributions against the lock), reinstall each with
+`pip install --no-deps name==<lock version>`, and compare again until
+nothing is missing.
+
 ### 3. Install Runtime-Only Dependencies (Installer Mode)
 
 ```powershell
