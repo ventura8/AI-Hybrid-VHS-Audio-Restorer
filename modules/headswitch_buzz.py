@@ -134,10 +134,12 @@ PROGRAMME_FLANK_GAPS = 12
 # ... and a change is read against its head's median moved by up to this many samples, the closest (a located
 # instant a sample off its glitch).
 PROGRAMME_SHIFT = 1
-# Round 10: a shift is offered only where the moved median still points with the unmoved one, its correlation with it
-# this share of its energy or more. A median ringing near fs/2 flips sign a sample over (correlation near -1), so a
-# programme change of the opposite polarity would fit it with a positive scale and pass the polarity test.
-PROGRAMME_SHIFT_MIN_CORR = 0.5
+# Round 10: a median ringing near fs/2 flips sign a sample over, so a programme change of the opposite polarity fits
+# the moved median with a positive scale. Round 11: every shift is offered for the shape distance, and a change that
+# the unmoved median, inverted, already explains to within `PROGRAMME_SHAPE_SHARE` of its size keeps the unmoved
+# median's (negative) scale. Round 10 dropped every shift correlating under half the median's energy, which on a
+# median ringing at 4 samples a period or fewer (fs/4 to fs/3, correlation -0.41 at fs/3) refused a real glitch
+# located a sample off.
 # Presence is judged over this many fields either side: the train is there when their glitches' median envelope
 # stands this far over the median half a field away, and a field there keeps its glitch at `LOCATE_MIN` or at this
 # share of its neighbours' level, whichever is lower.
@@ -924,7 +926,7 @@ def _off_template(changes, allowance):
     """`programme_fields` for one head's changes against their median, the template."""
     template = np.median(changes, axis=0)
     energy = float(template @ template)
-    if energy <= 0.0:
+    if not np.isfinite(energy) or energy <= 0.0:
         return np.zeros(len(changes), dtype=bool)
     norm = np.sqrt(energy)
     scale, shape = _best_fit(changes, template, energy)
@@ -937,16 +939,17 @@ def _best_fit(changes, template, energy):
     """Each change's (scale, distance) against the template moved by up to `PROGRAMME_SHIFT` samples, the closest.
 
     A glitch located a sample off its head's median reads, on a ringing glitch, as pointing against it; in template
-    mode those are exactly the fields the template leaves to interpolation (round 9). A shift that turns the template
-    against itself (`PROGRAMME_SHIFT_MIN_CORR`, a median ringing near fs/2) is not offered (round 10).
+    mode those are exactly the fields the template leaves to interpolation (round 9). A change the unmoved template,
+    inverted, explains on its own keeps the unmoved scale, so its polarity still refuses it (rounds 10 and 11).
     """
     shifted = np.stack([_shift(template, step) for step in range(-PROGRAMME_SHIFT, PROGRAMME_SHIFT + 1)])
-    shifted = shifted[shifted @ template >= PROGRAMME_SHIFT_MIN_CORR * energy]
     scales = changes @ shifted.T / energy
     shapes = np.linalg.norm(changes[:, None, :] - scales[:, :, None] * shifted[None, :, :], axis=2)
     best = np.argmin(shapes, axis=1)
     rows = np.arange(len(changes))
-    return scales[rows, best], shapes[rows, best]
+    unmoved = scales[:, PROGRAMME_SHIFT]
+    inverted = (unmoved < 0.0) & (shapes[:, PROGRAMME_SHIFT] <= PROGRAMME_SHAPE_SHARE * np.sqrt(energy))
+    return np.where(inverted, unmoved, scales[rows, best]), shapes[rows, best]
 
 
 def _shift(template, step):

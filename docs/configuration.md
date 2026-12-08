@@ -1602,16 +1602,24 @@ its own hum series and finds its own glitch train.
   voiced speech the error went from 5.9 dB under the buzz alone to 12.0 dB
   under it, the round 8 hit spans holding 20.21 dB (whole file 23.10 to
   23.36). A change is read against its head's median moved up to a sample
-  either way: a ringing glitch located a sample off reads as opposed, and
-  refusing those left-over fields failed the template test (-16.6 dB; it
-  stays -24.4).
+  either way: a ringing glitch located a sample off reads as opposed and
+  was refused (the template test reads -22.03 dB in every round; the shift
+  does not move it).
   Round 10 (`tests/unit/test_headswitch_buzz_round10.py`): the median is
   moved a sample only where the moved copy still correlates with it at half
   its energy or more. A median ringing near fs/2 flips sign a sample over,
   so a programme transient of the opposite polarity fitted it with a
   positive scale and was interpolated away; it is now refused. The tests'
   figures are unchanged (loud speech 12.0 dB under the buzz, template test
-  -22.0 dB).
+  -22.03 dB).
+  Round 11 (`tests/unit/test_headswitch_buzz_round11.py`): round 10's
+  filter also dropped the shift on a median ringing at a period of 4
+  samples or less (fs/4 to fs/3; the shift correlates -0.41 at fs/3), so a
+  real glitch located a sample off was refused as programme. Every shift
+  is offered again for the shape distance, and a change the unmoved median,
+  inverted, explains to within half its size keeps the unmoved negative
+  scale, so the opposite-polarity transient of round 10 is still refused.
+  A non-finite median (NaN energy) refuses nothing, like a zero one.
   Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.
