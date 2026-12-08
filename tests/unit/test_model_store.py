@@ -177,7 +177,8 @@ def test_unlisted_file_is_kept_and_loaded_once_more(tmp_path, checksums):
     assert checksums
 
 
-def test_network_failure_on_a_good_file_retries_without_deleting(tmp_path, checksums):
+@pytest.mark.usefixtures("checksums")
+def test_network_failure_on_a_good_file_retries_without_deleting(tmp_path):
     """A download or network error loads once more and keeps the verified file."""
     path = tmp_path / NAME
     path.write_bytes(GOOD)
