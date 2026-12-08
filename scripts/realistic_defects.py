@@ -128,10 +128,7 @@ def _without_tones(window, rate):
     return np.fft.irfft(spectrum, n=len(window)).astype(np.float32)
 
 
-def _quietest_window(mono, window):
-    """Returns the quietest stationary window of a recording, which is its noise, or None."""
-    if len(mono) <= window:
-        return mono if _is_stationary_noise(mono) else None
+def _quietest_start(mono, window):
     hop = max(window // 2, 1)
     best_start, best_rms = None, None
     for start in range(0, len(mono) - window + 1, hop):
@@ -140,6 +137,14 @@ def _quietest_window(mono, window):
         rms = float(np.sqrt(np.mean(candidate**2)))
         if (best_rms is None or rms < best_rms) and _is_stationary_noise(candidate):
             best_start, best_rms = start, rms
+    return best_start
+
+
+def _quietest_window(mono, window):
+    """Returns the quietest stationary window of a recording, which is its noise, or None."""
+    if len(mono) <= window:
+        return mono if _is_stationary_noise(mono) else None
+    best_start = _quietest_start(mono, window)
     if best_start is None:
         return None
     stop = best_start + window
@@ -158,6 +163,20 @@ def _extract_mono(video_path, work_wav):
         return None
     samples, _rate = sf.read(str(work_wav), dtype="float32", always_2d=True)
     return samples.mean(axis=1)
+
+
+def _collect_noise_window(work_dir, index, clip, window, bank):
+    probe = work_dir / f"probe_{index}.wav"
+    try:
+        mono = _extract_mono(clip, probe)
+    finally:
+        # The decoded capture is read once; kept, a bank of 48 windows left 250 of them.
+        probe.unlink(missing_ok=True)
+    if mono is None or len(mono) <= window:
+        return
+    noise = _quietest_window(mono, window)
+    if noise is not None:
+        bank.append(_without_tones(noise, TARGET_RATE))
 
 
 def build_noise_bank(corpus_dir, catalog, work_dir, count=24, seconds=4.0):
@@ -180,17 +199,7 @@ def build_noise_bank(corpus_dir, catalog, work_dir, count=24, seconds=4.0):
         clip = corpus_dir / record["file"]
         if not clip.exists():
             continue
-        probe = work_dir / f"probe_{index}.wav"
-        try:
-            mono = _extract_mono(clip, probe)
-        finally:
-            # The decoded capture is read once; kept, a bank of 48 windows left 250 of them.
-            probe.unlink(missing_ok=True)
-        if mono is None or len(mono) <= window:
-            continue
-        noise = _quietest_window(mono, window)
-        if noise is not None:
-            bank.append(_without_tones(noise, TARGET_RATE))
+        _collect_noise_window(work_dir, index, clip, window, bank)
     return bank
 
 

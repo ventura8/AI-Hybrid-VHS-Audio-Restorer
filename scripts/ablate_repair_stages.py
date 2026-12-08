@@ -87,19 +87,33 @@ def _score_stage(name, step, records, fixtures_dir, temp_dir):
     return rows
 
 
+def _spectral_scores(selected):
+    spectral = [r["spectral_repaired_db"] for r in selected if r.get("spectral_repaired_db") is not None]
+    return spectral
+
+
+def _print_stage_medians(stage, selected):
+    repaired = np.median([r["repaired_db"] for r in selected])
+    spectral = _spectral_scores(selected)
+    collateral = np.median([r["collateral_db"] for r in selected])
+    spectral_text = f"{np.median(spectral):>14.2f}" if spectral else f"{'-':>14}"
+    print(f"  {stage:<12}{repaired:>13.2f}{spectral_text}{collateral:>15.2f}{len(selected):>5}")
+
+
+def _stage_rows(rows, stage, variants):
+    selected = [r for r in rows if r["stage"] == stage and r["variant"] in variants]
+    return selected
+
+
 def _summarise(rows, variants, label):
     """Prints median repair and collateral per stage for one group of fixtures."""
     print(f"\n{label}")
     print(f"  {'stage':<12}{'repaired dB':>13}{'spectral dB':>14}{'collateral dB':>15}{'n':>5}")
     for stage in ["none"] + list(STAGES):
-        selected = [r for r in rows if r["stage"] == stage and r["variant"] in variants]
+        selected = _stage_rows(rows, stage, variants)
         if not selected:
             continue
-        repaired = np.median([r["repaired_db"] for r in selected])
-        spectral = [r["spectral_repaired_db"] for r in selected if r.get("spectral_repaired_db") is not None]
-        collateral = np.median([r["collateral_db"] for r in selected])
-        spectral_text = f"{np.median(spectral):>14.2f}" if spectral else f"{'-':>14}"
-        print(f"  {stage:<12}{repaired:>13.2f}{spectral_text}{collateral:>15.2f}{len(selected):>5}")
+        _print_stage_medians(stage, selected)
 
 
 def _parse_args():
@@ -112,24 +126,54 @@ def _parse_args():
     return parser.parse_args()
 
 
-def main():
-    """Runs every stage over every fixture and reports the matrix."""
-    args = _parse_args()
+def _score_baseline(records, args, rows):
+    # The untreated baseline: whatever a stage scores has to beat leaving it alone.
+    for language, record in records:
+        language_dir = args.fixtures_dir / language
+        scored = score_repair(language_dir / record["clean"], language_dir / record["degraded"], language_dir / record["degraded"])
+        if scored:
+            scored.update({"stage": "none", "variant": _variant_of(record["name"]), "language": language})
+            rows.append(scored)
+
+
+def _defect_cell(rows, stage, variant):
+    selected = [r["repaired_db"] for r in rows if r["stage"] == stage and r["variant"] == variant]
+    return f"{np.median(selected):>14.2f}" if selected else f"{'-':>14}"
+
+
+def _print_defect_row(rows, stage, args):
+    cells = ""
+    for variant in args.damage_variants:
+        cells += _defect_cell(rows, stage, variant)
+    if any(r["stage"] == stage for r in rows):
+        print(f"  {stage:<12}{cells}")
+
+
+def _print_defect_table(rows, args):
+    print("\nPER DEFECT (median repaired dB)")
+    header = f"  {'stage':<12}" + "".join(f"{v.replace('_only', ''):>14}" for v in args.damage_variants)
+    print(header)
+    for stage in ["none"] + list(STAGES):
+        _print_defect_row(rows, stage, args)
+
+
+def _fixture_records(args):
     manifest = json.loads((args.fixtures_dir / "manifest.json").read_text(encoding="utf-8"))
     wanted = set(args.damage_variants) | set(args.control_variants)
     records = [(lang, rec) for lang, recs in manifest["languages"].items() for rec in recs if _variant_of(rec["name"]) in wanted]
+    return records
+
+
+def main():
+    """Runs every stage over every fixture and reports the matrix."""
+    args = _parse_args()
+    records = _fixture_records(args)
     print(f"{len(records)} fixtures, {len(args.stages)} stages\n")
 
     rows = []
     with scratch_dir("repair_") as temp:
         temp_dir = Path(temp)
-        # The untreated baseline: whatever a stage scores has to beat leaving it alone.
-        for language, record in records:
-            language_dir = args.fixtures_dir / language
-            scored = score_repair(language_dir / record["clean"], language_dir / record["degraded"], language_dir / record["degraded"])
-            if scored:
-                scored.update({"stage": "none", "variant": _variant_of(record["name"]), "language": language})
-                rows.append(scored)
+        _score_baseline(records, args, rows)
         for name in args.stages:
             step, _target = STAGES[name]
             print(f"=== {name} ===")
@@ -138,16 +182,7 @@ def main():
     _summarise(rows, args.damage_variants, "ON DAMAGED FIXTURES (repair should be high)")
     _summarise(rows, args.control_variants, "ON UNDAMAGED CONTROLS (collateral should stay low)")
 
-    print("\nPER DEFECT (median repaired dB)")
-    header = f"  {'stage':<12}" + "".join(f"{v.replace('_only', ''):>14}" for v in args.damage_variants)
-    print(header)
-    for stage in ["none"] + list(STAGES):
-        cells = ""
-        for variant in args.damage_variants:
-            selected = [r["repaired_db"] for r in rows if r["stage"] == stage and r["variant"] == variant]
-            cells += f"{np.median(selected):>14.2f}" if selected else f"{'-':>14}"
-        if any(r["stage"] == stage for r in rows):
-            print(f"  {stage:<12}{cells}")
+    _print_defect_table(rows, args)
 
     report_path = confined_path(args.report, "--report")
     report_path.parent.mkdir(parents=True, exist_ok=True)
