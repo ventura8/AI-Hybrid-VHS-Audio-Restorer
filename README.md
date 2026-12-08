@@ -340,7 +340,7 @@ style SMUX fill:#DCE5DD,stroke:#44474E,stroke-width:1.5px,opacity:0.9
 The installer handles everything, ensuring compatibility with modern hardware:
 
 - **Python 3.12.x** (in a local `.venv`)
-- **FFmpeg 9.0.2** (pinned, checksum-verified static build in `.venv` on
+- **FFmpeg 9.1** (pinned, checksum-verified static build in `.venv` on
   Windows, Linux and macOS; a system FFmpeg is ignored)
 - **NVIDIA CUDA Toolkit (Self-Contained)**: The installer automatically pulls
   CUDA 13.2-compatible technical libraries (`CUDNN`, `CUBLAS`) from PyPI, so you
@@ -458,7 +458,7 @@ process_mode: "auto"   # profile the tape and pick the engine (default); "auto_p
 #### Linux & macOS
 
 ```bash
-# The installer downloads the pinned FFmpeg 9.0.2 into .venv/bin
+# The installer downloads the pinned FFmpeg 9.1 into .venv/bin
 # (no distro or Homebrew FFmpeg needed or used).
 chmod +x install_dependencies.sh start.sh run_pipeline_locally.sh
 chmod +x install_dependencies.sh start.sh run_pipeline_locally.sh

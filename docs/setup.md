@@ -8,7 +8,7 @@
 - **Python**: Python 3.12.x in PATH.
 - Internet access for first dependency install.
 
-Every installer provisions the same FFmpeg, 9.0.2, into the venv and the app
+Every installer provisions the same FFmpeg, 9.1, into the venv and the app
 uses that copy, never a distro or Homebrew one, whose version would move the
 output: `install_dependencies.ps1` the gyan.dev essentials build into
 `.venv\Scripts`, `install_dependencies.sh` the static builds of

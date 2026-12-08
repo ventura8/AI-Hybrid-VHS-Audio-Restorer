@@ -65,3 +65,24 @@ def test_venv_ffmpeg_wins_over_the_system_copy_behind_a_symlinked_python(tmp_pat
     assert dirs.index(venv_bin) < dirs.index(system_bin)
     with patch("sys.platform", "linux"):
         assert modules.utils._resolve_binary("ffmpeg", dirs) == str(venv_bin / "ffmpeg")
+
+
+def test_the_windows_pin_names_one_version_everywhere():
+    step = PS1.split("# 3. Install FFmpeg Setup", 1)[1].split("# 3b.", 1)[0]
+    pin = re.search(r'^\$ffmpegPinVersion = "([0-9.]+)"', step, re.M).group(1)
+    urls = re.findall(r"ffmpeg-([0-9.]+)-essentials_build\.zip", step)
+    assert len(urls) == 2
+    assert set(urls) == {pin}
+    assert re.search(r'^\s*\$expectedSha256 = "[0-9a-f]{64}"', step, re.M)
+
+
+def test_the_windows_installer_replaces_an_ffmpeg_from_another_pin():
+    """A present ffmpeg.exe used to be kept whatever its version: both binaries are now version-checked."""
+    step = PS1.split("# 3. Install FFmpeg Setup", 1)[1].split("# 3b.", 1)[0]
+    assert "if (-not (Test-Path $localFFmpegPath))" not in step
+    assert "& $Path -version" in step
+    assert "Test-PinnedFFmpegVersion -Path $localFFmpegPath -Version $ffmpegPinVersion" in step
+    assert "Test-PinnedFFmpegVersion -Path $localFFprobePath -Version $ffmpegPinVersion" in step
+    assert "if (-not $ffmpegCurrent)" in step
+    assert r'Copy-Item "$bin\ffmpeg.exe" $VenvScripts -Force' in step
+    assert r'Copy-Item "$bin\ffprobe.exe" $VenvScripts -Force' in step
