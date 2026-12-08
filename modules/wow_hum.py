@@ -43,8 +43,12 @@ CLEAR_SNR_DB = 10.0
 MIN_CLEAR_SHARE = 0.5
 TREND_HZ = 0.3
 EDGE_S = 1.0
+# z alone does not refuse a hum and a whine wobbling on their own at rates within 10 %: on 30-60 s scenes they read
+# z 3-9. The slope range (`wow_correct.SLOPE_RANGE`) and `MAX_LAG_S` refuse them; never loosen either
+# (tests/unit/test_wow_hum_null_guard.py).
 MIN_Z = 2.0
 # The cross-correlation's peak may sit this far from zero lag (a hum on the tape moves with the whine, not after it).
+# With the slope range it is what refuses the near-rate null above: do not widen it.
 MAX_LAG_S = 0.02
 LAG_SEARCH_S = 0.25
 # A whine within this of a line rate fixes the mains family (PAL 15625 Hz: 50 Hz; NTSC 15734 Hz: 60 Hz).
