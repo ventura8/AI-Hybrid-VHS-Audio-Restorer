@@ -54,23 +54,32 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
+import scipy.signal
+
+try:
+    from modules.ear import pair_alignment
+    from modules.ear.align import _match_gain, _read_mono
+    from modules.hardware import get_gpu_name
+    from modules.utils import FFMPEG_BIN
+    from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
+    from scripts.ia_benchmark_common import _run_mode_restoration
+    from scripts.run_hardware_validation import _make_video_fixture
+except ModuleNotFoundError:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from modules.ear import pair_alignment
+    from modules.ear.align import _match_gain, _read_mono
+    from modules.hardware import get_gpu_name
+    from modules.utils import FFMPEG_BIN
+    from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
+    from scripts.ia_benchmark_common import _run_mode_restoration
+    from scripts.run_hardware_validation import _make_video_fixture
+
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
-
-import numpy as np
-import scipy.signal
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from modules.ear import pair_alignment
-from modules.ear.align import _match_gain, _read_mono
-from modules.hardware import get_gpu_name
-from modules.utils import FFMPEG_BIN
-from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
-from scripts.ia_benchmark_common import _run_mode_restoration
-from scripts.run_hardware_validation import _make_video_fixture
 
 # The pipeline time-aligns its output against the source, so a restored track can sit a
 # few hundred samples off the reference; measured lags run 209-219 samples. Sample-aligned

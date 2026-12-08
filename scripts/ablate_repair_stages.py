@@ -20,19 +20,25 @@ import shutil
 import sys
 from pathlib import Path
 
+import numpy as np
+
+try:
+    from modules import cathar
+    from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
+    from scripts.score_defect_repair import score_repair
+    from scripts.score_reference import _fixture_variant
+except ModuleNotFoundError:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from modules import cathar
+    from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
+    from scripts.score_defect_repair import score_repair
+    from scripts.score_reference import _fixture_variant
+
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
-
-import numpy as np
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from modules import cathar
-from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
-from scripts.score_defect_repair import score_repair
-from scripts.score_reference import _fixture_variant
 
 # Every stage cathar runs that auto_pure_linear does not, mapped to the defect it targets.
 STAGES = {
