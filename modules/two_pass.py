@@ -682,7 +682,7 @@ def _applies(mode, tape_engine):
         return False
     if mode == AUTO and not cfg.TWO_PASS_ENGINE_PER_SCENE:
         log_msg(
-            "  [Two-pass] WARNING: two_pass_engine_per_scene is off in auto, so two-pass is skipped; the tape takes the" " single pass.",
+            "  [Two-pass] WARNING: two_pass_engine_per_scene is off in auto, so two-pass is skipped; the tape takes the single pass.",
             level="WARNING",
         )
         return False
