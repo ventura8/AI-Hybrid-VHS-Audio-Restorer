@@ -108,6 +108,17 @@ The rules that keep the solve at seconds:
   about 2 s with a message naming the version cuda-toolkit wants.
 - cuda-toolkit's own duplicate requirements still make 19 of the 22 override
   rounds. That is upstream metadata and costs a few seconds.
+- On Windows `nvidia-cublas`, `nvidia-cuda-nvrtc` and `nvidia-cudnn-cu13`
+  never affect a render (read from the installed files, 2026-12-08): the
+  lock keeps them Linux-only, torch 2.15.0+cu132 loads its own
+  cuBLAS/cuDNN/NVRTC DLLs from `torch/lib` on import, `audio_separator`
+  imports torch before onnxruntime so `ort.preload_dlls()` returns early on
+  matching CUDA majors and onnxruntime-gpu reuses torch's DLLs, and
+  `modules/hardware.get_nvidia_paths()` finds no `nvidia.cublas` in the
+  CUDA 13 layout. Copies in a Windows venv are strays outside the lock:
+  never install them, and their bump needs no ear confirmation there.
+  Caveat: importing onnxruntime before torch would let `preload_dlls()`
+  pick up such strays.
 
 Measured on 2026-10-09 with Poetry 2.5.1, one solve at a time: `poetry lock`
 8-12 s, `poetry lock --regenerate` or a lock from no lock file 21 s, a torch
