@@ -3804,11 +3804,17 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
     MD013 line in this skill: run the Markdown gates before dispatching.
   - Since the app exits 1 for a skipped file, a truncated input (audio of
     0.1 s or less) in a campaign set stops a baseline. Exclude it through
-    the campaign's IA exclusion list, by the manifest's excerpt stem.
+    the campaign's IA exclusion list, by the clip's true excerpt stem,
+    after checking its audio (the 0.023 s copy 226 is
+    rocky-and-bullwinkle; pugwash is a normal 15 s clip).
   - In `D:\ai_restore_work\v150_night\inputs.json` the night names are
-    shifted by one against their excerpt paths, and logs show night names,
-    so a logged name can mislabel the clip actually rendered. Match by
-    excerpt stem, never by night name.
+    right, but for keys 147-299 the paths hold the previous key's clip:
+    key 146 (everest, no audio) was dropped from the name list and kept in
+    the path list. The night light copies hold the clip their name says,
+    so anything mapped through the path stem pairs clip n with clip n-1.
+    Never trust the path column past key 146
+    (`D:\ai_restore_work\v152\IA_NAME_MAP.md`). The fix for the driver's
+    pairing is pending: TODO.
   - The two-pass confirmation driver reuses the stored v1.5.0 night
     renders (`night/fix`, then `night/new`) as incumbents once a
     provenance record (`work/provenance_*.json`, keyed by incumbent
