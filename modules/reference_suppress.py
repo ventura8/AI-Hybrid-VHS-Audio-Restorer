@@ -52,6 +52,7 @@ from .config import (
     TWO_PASS_CONTROL_CURVES,
     TWO_PASS_LINEAR_HISS_CAP,
     TWO_PASS_LINEAR_HISS_CAP_HZ,
+    TWO_PASS_REPAIR_BEFORE_PRINT,
     TWO_PASS_TRACKED_PRINT,
 )
 from .stage_names import stage_output
@@ -407,6 +408,12 @@ def _plan_tags(timeline):
     return {**tags, **_bounded_tags(), **_linear_tags()}
 
 
+def _rbp_tags():
+    """`two_pass_repair_before_print` for the name while it is on (its print may learn from the repaired tape); none
+    with it off, so the name and the bytes stay."""
+    return {"two_pass_repair_before_print": 1} if TWO_PASS_REPAIR_BEFORE_PRINT else {}
+
+
 def _linear_tags():
     """The linear cap's settings, for the name, while it is on; none with it off (the old name)."""
     if not TWO_PASS_LINEAR_HISS_CAP:
@@ -436,7 +443,7 @@ def suppress(source_wav, restored_wav, audio_dir, settings):
     # carries them; with every one off the settings, the name and the estimator are the shipped ones.
     settings = suppressor_gain.with_upgrades(settings)
     timeline = _timeline_for(audio_dir)
-    target = target_for(restored_wav, audio_dir, {**settings, **_plan_tags(timeline)})
+    target = target_for(restored_wav, audio_dir, {**settings, **_plan_tags(timeline), **_rbp_tags()})
     if is_valid_audio(target):
         log_msg(f"    [Reference Suppress] Reusing {target.name}.")
         return target

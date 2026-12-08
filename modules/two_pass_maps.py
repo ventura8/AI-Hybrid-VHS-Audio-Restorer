@@ -28,6 +28,7 @@ from . import defect_map, event_repair, notch_spans, two_pass_cathar_auto, wow_w
 from .analysis_timeline import write as write_analysis_timeline
 from .cathar_repair_apl import KINDS as CATHAR_REPAIR_KINDS
 from .cathar_repair_apl import MAP_KEY as CATHAR_REPAIR_KEY
+from .utils import log_msg
 
 PRINT_MAP_KEY = "print_map"
 
@@ -173,9 +174,21 @@ def with_print_map(folder, original, strategy):
 
 
 def _print_map_wanted(strategy):
+    _warn_idle_repair_before_print()
     if not (cfg.TWO_PASS_REPAIR_BEFORE_PRINT and cfg.TWO_PASS_DEFECT_REPAIR and isinstance(strategy, dict)):
         return False
     return not event_repair.repair_events(event_repair.load_map(strategy.get("defect_map")))
+
+
+_IDLE_RBP_WARNED = []
+
+
+def _warn_idle_repair_before_print():
+    """A WARNING, once per run, when `two_pass_repair_before_print` is on while `two_pass_defect_repair` is off: the
+    key then does nothing."""
+    if cfg.TWO_PASS_REPAIR_BEFORE_PRINT and not cfg.TWO_PASS_DEFECT_REPAIR and not _IDLE_RBP_WARNED:
+        _IDLE_RBP_WARNED.append(True)
+        log_msg("    [Two-pass] two_pass_repair_before_print is on but two_pass_defect_repair is off: it does nothing.", level="WARNING")
 
 
 def with_whole_notch_map(folder, original, strategy):

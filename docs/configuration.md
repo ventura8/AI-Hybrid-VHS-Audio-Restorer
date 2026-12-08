@@ -1437,7 +1437,9 @@ one after the other, each kept only inside its own tone's spans. Each span is
 widened 0.5 s and joined to the source in the gain domain (source + w \*
 (notched - source), w on 100 ms raised-cosine ramps): the source to the bit
 where w is 0, the notch's output where it is 1. A kind with no event leaves
-its notch out; a render without the map (key off, a one-scene tape) keeps the
+its notch out, so a tape pass 1 read no hum on loses even the mains
+fundamental's notch the single pass always keeps; a render without the map
+(key off, a one-scene tape) keeps the
 whole notch. The pre-conditioning graph's mains notches (fundamental and
 second harmonic, both pairs with a measured centre) and its CRT notch are
 gated too (`modules/notch_spans_pre.py`): the graph is rendered once without

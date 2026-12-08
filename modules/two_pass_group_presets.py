@@ -232,7 +232,26 @@ def _model_files(model):
 
 def model_code_stamp(model):
     """The stamp of a switched model's wrapper code and weights: the code hashed, large weights by size and content."""
-    return [_file_marks(path) for path in _model_files(model)]
+    from . import model_switch
+
+    marks = [_file_marks(path) for path in _model_files(model)]
+    return marks if model == model_switch.DFN3 else marks + [venv_stamp()]
+
+
+def venv_stamp(venv_dir=None):
+    """The historical U-Net's TensorFlow venv: its pyvenv.cfg and a hash of its installed distributions' names (each
+    `*.dist-info` folder carries name and version), so an upgrade there invalidates a render; no file is read past
+    pyvenv.cfg, so it stays fast. "missing" parts for an absent venv."""
+    from . import historical_music_denoise
+
+    venv = Path(venv_dir) if venv_dir else Path(historical_music_denoise.TOOL_DIR) / ".venv"
+    names = sorted(p.name for pattern in VENV_DIST_GLOBS for p in venv.glob(pattern))
+    digest = hashlib.sha256("\n".join(names).encode("utf-8")).hexdigest() if names else "missing"
+    return _file_marks(venv / "pyvenv.cfg") + ["site-packages", digest]
+
+
+# Where a venv's distributions sit: Windows' Lib/site-packages, POSIX lib/pythonX.Y/site-packages.
+VENV_DIST_GLOBS = ("Lib/site-packages/*.dist-info", "lib/python*/site-packages/*.dist-info")
 
 
 def preset_judged_seconds(group, rate):
