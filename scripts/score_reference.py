@@ -300,6 +300,12 @@ def _fixture_variant(name):
     return name.split("_", 1)[1] if "_" in name else name
 
 
+def _score_modes(modes, degraded_path, work_root, record, gpu_name, row, clean_path, variant):
+    for mode in modes:
+        restored = _restore(degraded_path, mode, work_root / mode / record["name"], gpu_name)
+        row["scores"][mode] = score_pair(clean_path, restored, variant) if restored else None
+
+
 def _score_fixture(record, language_dir, work_root, modes, gpu_name):
     """Scores the degraded input and every mode for one fixture."""
     clean_path = language_dir / record["clean"]
@@ -311,10 +317,29 @@ def _score_fixture(record, language_dir, work_root, modes, gpu_name):
     if baseline is None:
         return None
     row = {"fixture": record["name"], "variant": variant, "scores": {"degraded_input": baseline}}
-    for mode in modes:
-        restored = _restore(degraded_path, mode, work_root / mode / record["name"], gpu_name)
-        row["scores"][mode] = score_pair(clean_path, restored, variant) if restored else None
+    _score_modes(modes, degraded_path, work_root, record, gpu_name, row, clean_path, variant)
     return row
+
+
+def _metric_median(scored, metric):
+    values = [s[metric] for s in scored if s.get(metric) is not None]
+    return round(statistics.median(values), 3) if values else None
+
+
+def _summarise_label(subset, label, entry):
+    scored = [r["scores"][label] for r in subset if r["scores"].get(label)]
+    if not scored:
+        return
+    entry[label] = {}
+    for metric in METRIC_KEYS:
+        entry[label][metric] = _metric_median(scored, metric)
+
+
+def _variant_summary(subset, modes):
+    entry = {"clips": len(subset)}
+    for label in ["degraded_input"] + list(modes):
+        _summarise_label(subset, label, entry)
+    return entry
 
 
 def _summarise(rows, modes):
@@ -322,15 +347,7 @@ def _summarise(rows, modes):
     summary = {}
     for variant in sorted({r["variant"] for r in rows}):
         subset = [r for r in rows if r["variant"] == variant]
-        entry = {"clips": len(subset)}
-        for label in ["degraded_input"] + list(modes):
-            scored = [r["scores"][label] for r in subset if r["scores"].get(label)]
-            if not scored:
-                continue
-            entry[label] = {}
-            for metric in METRIC_KEYS:
-                values = [s[metric] for s in scored if s.get(metric) is not None]
-                entry[label][metric] = round(statistics.median(values), 3) if values else None
+        entry = _variant_summary(subset, modes)
         summary[variant] = entry
     return summary
 
@@ -338,6 +355,13 @@ def _summarise(rows, modes):
 def _format_metric(value):
     """Formats one metric cell, tolerating metrics that do not apply."""
     return f"{value:>12.2f}" if isinstance(value, (int, float)) else f"{'n/a':>12}"
+
+
+def _print_metrics(label, values):
+    print(
+        f"{label:<20}"
+        + "".join(f"{values.get(k):>11.2f}" if isinstance(values.get(k), (int, float)) else f"{'n/a':>11}" for k in METRIC_KEYS)
+    )
 
 
 def _print_summary(summary, modes):
@@ -350,10 +374,7 @@ def _print_summary(summary, modes):
             if not values:
                 print(f"{label:<20}{'(failed)':>12}")
                 continue
-            print(
-                f"{label:<20}"
-                + "".join(f"{values.get(k):>11.2f}" if isinstance(values.get(k), (int, float)) else f"{'n/a':>11}" for k in METRIC_KEYS)
-            )
+            _print_metrics(label, values)
     print("\n  LSD and defect-band energy are the decision metrics (lower |value| is better).")
     print("  * SI-SDR is phase-sensitive and favours mask-based processing; diagnostic only.")
 
@@ -369,42 +390,57 @@ def _parse_args():
     return parser.parse_args()
 
 
+def _variant_allowed(variants, variant, limit, seen):
+    if variants and variant not in variants:
+        return False
+    if limit and seen.get(variant, 0) >= limit:
+        return False
+    return True
+
+
 def _select(records, variants, limit):
     """Filters the manifest down to the requested variants and per-variant cap."""
     chosen, seen = [], {}
     for record in records:
         variant = _fixture_variant(record["name"])
-        if variants and variant not in variants:
-            continue
-        if limit and seen.get(variant, 0) >= limit:
+        if not _variant_allowed(variants, variant, limit, seen):
             continue
         seen[variant] = seen.get(variant, 0) + 1
         chosen.append(record)
     return chosen
 
 
-def main():
-    """Scores every mode against the paired reference corpus."""
-    args = _parse_args()
+def _score_languages(manifest, args, work_root, gpu_name, rows):
+    for language, records in manifest["languages"].items():
+        language_dir = args.fixtures_dir / language
+        selected = _select(records, args.variants, args.limit)
+        for index, record in enumerate(selected, start=1):
+            row = _score_fixture(record, language_dir, work_root / language, args.modes, gpu_name)
+            if row:
+                rows.append(row)
+            sys.stdout.write(f"  [{language} {index}/{len(selected)}] {record['name']}\n")
+            sys.stdout.flush()
+
+
+def _load_manifest(args):
     manifest_path = args.fixtures_dir / "manifest.json"
     if not manifest_path.exists():
         raise SystemExit(f"No manifest at {manifest_path}; run scripts/make_reference_fixtures.py first.")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    return manifest
+
+
+def main():
+    """Scores every mode against the paired reference corpus."""
+    args = _parse_args()
+    manifest = _load_manifest(args)
     gpu_name = get_gpu_name()
 
     temp_dir = None if args.work_dir else scratch_dir("score_ref_")
     work_root = args.work_dir if args.work_dir else Path(temp_dir.name)
     rows = []
     try:
-        for language, records in manifest["languages"].items():
-            language_dir = args.fixtures_dir / language
-            selected = _select(records, args.variants, args.limit)
-            for index, record in enumerate(selected, start=1):
-                row = _score_fixture(record, language_dir, work_root / language, args.modes, gpu_name)
-                if row:
-                    rows.append(row)
-                sys.stdout.write(f"  [{language} {index}/{len(selected)}] {record['name']}\n")
-                sys.stdout.flush()
+        _score_languages(manifest, args, work_root, gpu_name, rows)
     finally:
         if temp_dir is not None:
             temp_dir.cleanup()

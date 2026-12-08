@@ -162,18 +162,31 @@ def _measure_clip_modes(clip, record, args, labels, results, context):
             results[labels[mode]].append(row)
 
 
-def main():
-    """Measures the trade for each requested mode over real captures."""
-    args = _parse_args()
-    catalog_path = args.catalog or (args.corpus_dir / "catalog_1000.json")
-    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-    gpu_name = None if args.rescore else get_gpu_name()
+def _mode_results(args):
     # The configuration under test is auto_pure_linear; --label names its row and its key
     # in the report, so a sweep's variants can be told apart.
     labels = {mode: (args.label if mode == "auto_pure_linear" else mode) for mode in args.modes}
     if len(set(labels.values())) != len(labels):
         raise SystemExit(f"--label {args.label!r} collides with a requested mode; the rows would be merged into one")
     results = {labels[mode]: [] for mode in args.modes}
+    return labels, results
+
+
+def _print_results(results):
+    print(f"\n{'configuration':<26}{'noise removed dB':>16}{'median per frame':>18}{'programme deviation dB':>22}")
+    print(f"{'':<26}{'(higher better)':>16}{'(higher better)':>18}{'(lower better)':>22}")
+    for label, rows in results.items():
+        if rows:
+            _summarise(rows, label)
+
+
+def main():
+    """Measures the trade for each requested mode over real captures."""
+    args = _parse_args()
+    catalog_path = args.catalog or (args.corpus_dir / "catalog_1000.json")
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    gpu_name = None if args.rescore else get_gpu_name()
+    labels, results = _mode_results(args)
 
     with scratch_dir("tradeoff_") as temp:
         temp_dir = Path(temp)
@@ -182,11 +195,7 @@ def main():
             sys.stdout.write(f"  [{seen}/{args.limit}] {record['identifier'][:44]}\n")
             sys.stdout.flush()
 
-    print(f"\n{'configuration':<26}{'noise removed dB':>16}{'median per frame':>18}{'programme deviation dB':>22}")
-    print(f"{'':<26}{'(higher better)':>16}{'(higher better)':>18}{'(lower better)':>22}")
-    for label, rows in results.items():
-        if rows:
-            _summarise(rows, label)
+    _print_results(results)
     report_path = confined_path(args.report, "--report")
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")

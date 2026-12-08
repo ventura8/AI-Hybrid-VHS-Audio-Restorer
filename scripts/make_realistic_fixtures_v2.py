@@ -663,10 +663,15 @@ def _clean_segments(clean_paths, segment_frames, max_segments):
             yield stem, index, np.pad(trimmed, (0, max(0, segment_frames - len(trimmed))))
 
 
+def _speech_led_combinations():
+    combinations = [(music, margin, hum) for music in (False, True) for margin in MARGIN_DB for hum in (False, True)]
+    return combinations
+
+
 def _build_speech_led(clean_paths, out_dir, segment_frames, max_segments, noise_bank, others, rng):
     """The speech-led classes: speech, and speech over a sustained bed, at every margin."""
     records = []
-    combinations = [(music, margin, hum) for music in (False, True) for margin in MARGIN_DB for hum in (False, True)]
+    combinations = _speech_led_combinations()
     for stem, index, segment in _clean_segments(clean_paths, segment_frames, max_segments):
         for music, margin, hum in combinations:
             other = others[int(rng.integers(len(others)))] if others else None
@@ -707,15 +712,20 @@ def _band_limit(signals, rate, defects):
     return signals
 
 
-def _camcorder_faults(programme, rate, defects, rng, other=None):
-    """What the camcorder adds before the tape: on the reference, since it was recorded, not on the target."""
-    reference, target = programme
+def _microphone_faults(reference, rate, defects, rng):
     if "resonance" in defects:
         reference = inject_enclosure_resonance(reference, rate, rng)
     if "plosive" in defects:
         reference = inject_plosives(reference, rate, rng)
     if "handling" in defects:
         reference = inject_handling_noise(reference, rate, rng)
+    return reference
+
+
+def _camcorder_faults(programme, rate, defects, rng, other=None):
+    """What the camcorder adds before the tape: on the reference, since it was recorded, not on the target."""
+    reference, target = programme
+    reference = _microphone_faults(reference, rate, defects, rng)
     if "ghost" in defects and other is not None:
         reference = inject_ghost_recording(reference, rate, other)
     return reference, target
@@ -821,6 +831,16 @@ def _with_crowd(programme, rate, rng):
     return _normalised(reference + bed, target + bed)
 
 
+def _capture_channels(reference, target, degraded, rate, defects, rng):
+    if "low_level" in defects:
+        scale = 10.0 ** (LOW_LEVEL_DB / 20.0)
+        reference, target, degraded = reference * scale, target * scale, degraded * scale
+    if "azimuth" in defects or "imbalance" in defects:
+        degraded = assemble_stereo(degraded, rate, rng, "azimuth" in defects, "imbalance" in defects)
+        reference, target = np.column_stack((reference, reference)), np.column_stack((target, target))
+    return reference.astype(np.float32), target.astype(np.float32), degraded.astype(np.float32)
+
+
 def degrade_with(programme, rate, noise, margin_db, defects, rng, other=None, work_dir=None):
     """The full recording chain with a chosen set of faults; returns (reference, target, degraded)."""
     if "crowd" in defects:
@@ -831,13 +851,7 @@ def degrade_with(programme, rate, noise, margin_db, defects, rng, other=None, wo
     if "clip" in defects:
         reference, target, noisy = _clipped_capture(reference, target, noisy)
     degraded = _tape_faults(noisy, rate, defects, noise, rng, work_dir)
-    if "low_level" in defects:
-        scale = 10.0 ** (LOW_LEVEL_DB / 20.0)
-        reference, target, degraded = reference * scale, target * scale, degraded * scale
-    if "azimuth" in defects or "imbalance" in defects:
-        degraded = assemble_stereo(degraded, rate, rng, "azimuth" in defects, "imbalance" in defects)
-        reference, target = np.column_stack((reference, reference)), np.column_stack((target, target))
-    return reference.astype(np.float32), target.astype(np.float32), degraded.astype(np.float32)
+    return _capture_channels(reference, target, degraded, rate, defects, rng)
 
 
 def floor_wobble_db(defects):
@@ -1125,16 +1139,7 @@ def _parse_args():
     return parser.parse_args()
 
 
-def main():
-    """Builds the calibrated fixture set for every language found."""
-    args = _parse_args()
-    realistic_hum.set_model(args.hum_model)
-    set_tile_crossfade(args.tile_crossfade_ms / 1000.0)
-    catalog = json.loads((args.catalog or args.corpus_dir / "catalog_1000.json").read_text(encoding="utf-8"))
-    noise_bank = build_noise_bank(args.corpus_dir, catalog, args.output_dir / "_noise_probe", count=args.noise_windows)
-    if not noise_bank:
-        raise SystemExit(f"No usable tape noise found under {args.corpus_dir}")
-    print(f"  sampled real tape noise from {len(noise_bank)} captures")
+def _language_manifest(args, noise_bank):
     manifest = {"sample_rate": FIXTURE_SAMPLE_RATE, "languages": {}}
     segment_frames = int(args.segment_seconds * FIXTURE_SAMPLE_RATE)
     languages = _discover_languages(args.fixtures_dir)
@@ -1161,6 +1166,20 @@ def main():
         )
         manifest["languages"][language] = records
         print(f"  {language}: {len(records)} paired fixtures")
+    return manifest
+
+
+def main():
+    """Builds the calibrated fixture set for every language found."""
+    args = _parse_args()
+    realistic_hum.set_model(args.hum_model)
+    set_tile_crossfade(args.tile_crossfade_ms / 1000.0)
+    catalog = json.loads((args.catalog or args.corpus_dir / "catalog_1000.json").read_text(encoding="utf-8"))
+    noise_bank = build_noise_bank(args.corpus_dir, catalog, args.output_dir / "_noise_probe", count=args.noise_windows)
+    if not noise_bank:
+        raise SystemExit(f"No usable tape noise found under {args.corpus_dir}")
+    print(f"  sampled real tape noise from {len(noise_bank)} captures")
+    manifest = _language_manifest(args, noise_bank)
     (args.output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     total = sum(len(r) for r in manifest["languages"].values())
     print(f"\nWrote {total} paired fixtures and {args.output_dir / 'manifest.json'}")

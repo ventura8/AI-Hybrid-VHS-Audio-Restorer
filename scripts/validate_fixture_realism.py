@@ -268,31 +268,39 @@ def _score(config_name, fixtures_dir, variants, limit, work_root):
     return json.loads(report.read_text(encoding="utf-8"))["fixtures"]
 
 
+def _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows):
+    restored = fixture_dir / f"{fixture_dir.name}_vhs_auto_pure_linear.wav"
+    degraded = fixtures_dir / language_dir.name / f"{fixture_dir.name}_vhs.wav"
+    if not restored.exists() or not degraded.exists():
+        return
+    scored = measure(degraded, restored)
+    if scored:
+        rows.append(
+            {
+                "fixture": fixture_dir.name,
+                "class": _class_of(fixture_dir.name),
+                "family": _family_of(fixture_dir.name),
+                "digest": _digest(restored),
+                **scored,
+            }
+        )
+
+
+def _score_language_trade(language_dir, fixtures_dir, rows):
+    mode_dir = language_dir / "auto_pure_linear"
+    if not mode_dir.is_dir():
+        return
+    for fixture_dir in sorted(p for p in mode_dir.iterdir() if p.is_dir()):
+        _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows)
+
+
 def _trade_rows(config_name, fixtures_dir, work_root):
     """The trade metric over every restored fixture of one configuration, keyed by class."""
     rows = []
     if not (work_root / config_name).is_dir():
         return rows
     for language_dir in sorted(p for p in (work_root / config_name).iterdir() if p.is_dir()):
-        mode_dir = language_dir / "auto_pure_linear"
-        if not mode_dir.is_dir():
-            continue
-        for fixture_dir in sorted(p for p in mode_dir.iterdir() if p.is_dir()):
-            restored = fixture_dir / f"{fixture_dir.name}_vhs_auto_pure_linear.wav"
-            degraded = fixtures_dir / language_dir.name / f"{fixture_dir.name}_vhs.wav"
-            if not restored.exists() or not degraded.exists():
-                continue
-            scored = measure(degraded, restored)
-            if scored:
-                rows.append(
-                    {
-                        "fixture": fixture_dir.name,
-                        "class": _class_of(fixture_dir.name),
-                        "family": _family_of(fixture_dir.name),
-                        "digest": _digest(restored),
-                        **scored,
-                    }
-                )
+        _score_language_trade(language_dir, fixtures_dir, rows)
     return rows
 
 
@@ -349,9 +357,14 @@ def _family_of(fixture_name):
     return re.sub(r"_m\d+", "", family)
 
 
+def _metric_values(rows, key, classes):
+    values = [row[key] for row in rows if row.get(key) is not None and (classes is None or row["class"] in classes)]
+    return values
+
+
 def _median(rows, key, classes=None):
     """Median of one metric over the rows, optionally only fixtures of the given classes."""
-    values = [row[key] for row in rows if row.get(key) is not None and (classes is None or row["class"] in classes)]
+    values = _metric_values(rows, key, classes)
     return statistics.median(values) if values else None
 
 
@@ -418,11 +431,21 @@ def _resolve(name):
         sweep._git_restore(targets)
 
 
+def _resolved_pairs(pairs):
+    resolved = {name: _resolve(name) for name in sorted({n for _, a, b in pairs for n in (a, b)})}
+    return resolved
+
+
+def _comparison_problems(pairs, resolved):
+    problems = [p for p in (_ineffective(label, resolved[a], resolved[b]) for label, a, b in pairs) if p]
+    return problems
+
+
 def _check_effective():
     """Refuses to run when any comparison's patch does not change a setting a running stage reads."""
     pairs = [(c[0], c[1], c[2]) for c in COMPARISONS] + [(b[0], b[1], b[2]) for b in BLIND_SPOTS]
-    resolved = {name: _resolve(name) for name in sorted({n for _, a, b in pairs for n in (a, b)})}
-    problems = [p for p in (_ineffective(label, resolved[a], resolved[b]) for label, a, b in pairs) if p]
+    resolved = _resolved_pairs(pairs)
+    problems = _comparison_problems(pairs, resolved)
     if problems:
         raise SystemExit("comparisons that would measure nothing: " + "; ".join(problems))
 
@@ -506,6 +529,14 @@ def _detections(wav_path):
     }
 
 
+def _count_detections(fixtures_dir, language, record, name, counts, hits):
+    found = _detections(fixtures_dir / language / record["degraded"])
+    counts[name] = counts.get(name, 0) + 1
+    hits.setdefault(name, dict.fromkeys(DETECTORS, 0))
+    for detector, seen in found.items():
+        hits[name][detector] += int(seen)
+
+
 def _coverage_matrix(fixtures_dir, variants):
     """Runs the detectors over one fixture per class and language; returns {class: {detector: hits}}."""
     manifest = json.loads((fixtures_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -516,12 +547,19 @@ def _coverage_matrix(fixtures_dir, variants):
             if family not in variants:
                 continue
             name = _class_of(record["name"]) + ("_hum" if family.endswith("_hum") else "")
-            found = _detections(fixtures_dir / language / record["degraded"])
-            counts[name] = counts.get(name, 0) + 1
-            hits.setdefault(name, dict.fromkeys(DETECTORS, 0))
-            for detector, seen in found.items():
-                hits[name][detector] += int(seen)
+            _count_detections(fixtures_dir, language, record, name, counts, hits)
     return hits, counts
+
+
+def _coverage_cells(name, hits, counts):
+    expected = EXPECTED_DETECTIONS.get(name, set())
+    row, wrong = "", 0
+    for detector in DETECTORS:
+        share = hits[name][detector] / max(counts[name], 1)
+        should = detector in expected
+        wrong += int((share >= 0.5) != should)
+        row += f"{share:>9.0%}{'*' if should else ' '}"
+    return row, wrong
 
 
 def _report_coverage(hits, counts):
@@ -534,13 +572,7 @@ def _report_coverage(hits, counts):
     misses = 0
     print(f"\n{'detector coverage':<14}" + "".join(f"{d:>10}" for d in DETECTORS) + "   as built?")
     for name in sorted(hits):
-        expected = EXPECTED_DETECTIONS.get(name, set())
-        row, wrong = "", 0
-        for detector in DETECTORS:
-            share = hits[name][detector] / max(counts[name], 1)
-            should = detector in expected
-            wrong += int((share >= 0.5) != should)
-            row += f"{share:>9.0%}{'*' if should else ' '}"
+        row, wrong = _coverage_cells(name, hits, counts)
         misses += wrong
         print(f"{name:<14}{row}   {'yes' if wrong == 0 else f'{wrong} off'}")
     print("  * marks the detector the class was built to trip; a share is the fraction of its fixtures that trip it")
@@ -561,18 +593,29 @@ def _blind_classes(hits, counts):
     return blind
 
 
-def _class_verdict(name, on, off, damaged_classes):
-    """One class's verdict for a stage on against off, and whether that is a failure."""
+def _stage_movement(on, off):
     ro, rf = _median(on, "noise_removed_db"), _median(off, "noise_removed_db")
     do, df = _median(on, "programme_deviation_db"), _median(off, "programme_deviation_db")
     # Free means nothing got worse past the band; a stage that helps is not a failure.
     worse = (rf - ro) > REPAIR_FREE_REMOVAL_DB or (do - df) > REPAIR_FREE_DEVIATION_DB
     moved = abs(ro - rf) > REPAIR_FREE_REMOVAL_DB or abs(do - df) > REPAIR_FREE_DEVIATION_DB
+    return worse, moved
+
+
+def _class_verdict(name, on, off, damaged_classes):
+    """One class's verdict for a stage on against off, and whether that is a failure."""
+    worse, moved = _stage_movement(on, off)
     if name in damaged_classes:
         return "damaged: stage fired" if moved else "damaged: within the free band", False
     if worse:
         return "NOT free: a stage hurt undamaged material", True
     return "free, as on real tape" + (" (a stage helped)" if moved else ""), False
+
+
+def _stage_groups(results, on_name, off_name, key, name):
+    on = [row for row in results[on_name]["trade"] if row[key] == name]
+    off = [row for row in results[off_name]["trade"] if row[key] == name]
+    return on, off
 
 
 def _report_stage(results, on_name, off_name, damaged, label, key="class"):
@@ -586,8 +629,7 @@ def _report_stage(results, on_name, off_name, damaged, label, key="class"):
     print(f"\n{label:<14}{'n':>4}{'removed on':>12}{'off':>8}{'deviation on':>14}{'off':>8}   verdict")
     failures = 0
     for name in sorted({row[key] for row in results[off_name]["trade"]}):
-        on = [row for row in results[on_name]["trade"] if row[key] == name]
-        off = [row for row in results[off_name]["trade"] if row[key] == name]
+        on, off = _stage_groups(results, on_name, off_name, key, name)
         if not on or not off:
             continue
         verdict, failed = _class_verdict(name, on, off, damaged)
@@ -675,16 +717,30 @@ def _rescore(name, args, variants):
         sweep._git_restore(targets)
 
 
+def _comparison_configs():
+    configs = sorted({c for _, a, b, _, _, _ in COMPARISONS for c in (a, b)}, key=lambda c: c != "current")
+    return configs
+
+
+def _stage_check_configs():
+    checks = [name for on_name, off_name, _damaged in STAGE_CHECKS for name in (on_name, off_name) if name != "current"]
+    return checks
+
+
+def _require_clean_configs(configs, args):
+    # Every configuration this run patches is restored with `git checkout --`, which would
+    # take an uncommitted edit with it; refuse to start over one.
+    checks = _stage_check_configs()
+    patched = [c for c in configs if c != "current"] + ([] if args.skip_defects else ["no_repair", *checks])
+    sweep._require_clean(sweep._files_touched(patched))
+
+
 def main():
     """Runs the comparisons and reports rank agreement with real tape."""
     args = _parse_args()
     args.work_dir.mkdir(parents=True, exist_ok=True)
-    configs = sorted({c for _, a, b, _, _, _ in COMPARISONS for c in (a, b)}, key=lambda c: c != "current")
-    # Every configuration this run patches is restored with `git checkout --`, which would
-    # take an uncommitted edit with it; refuse to start over one.
-    checks = [name for on_name, off_name, _damaged in STAGE_CHECKS for name in (on_name, off_name) if name != "current"]
-    patched = [c for c in configs if c != "current"] + ([] if args.skip_defects else ["no_repair", *checks])
-    sweep._require_clean(sweep._files_touched(patched))
+    configs = _comparison_configs()
+    _require_clean_configs(configs, args)
     _check_effective()
     results = _measure_all(configs, args.fixtures_dir, args.variants, args.limit, args.work_dir)
     agree = _report_trade(results)

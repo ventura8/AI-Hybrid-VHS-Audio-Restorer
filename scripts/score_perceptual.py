@@ -48,14 +48,18 @@ POLY_BAK = (-0.13166888, 1.60915514, -0.39604546)
 SCALES = ("SIG", "BAK", "OVRL", "P808")
 
 
+def _require_models(paths):
+    missing = [p for p in paths if not p.is_file()]
+    if missing:
+        raise SystemExit(f"DNSMOS models missing ({', '.join(m.name for m in missing)}); run scripts/download_dnsmos.py first")
+
+
 def _sessions():
     """The two ONNX sessions, on the CPU: the models are small and the corpus is not the bottleneck."""
     import onnxruntime
 
     paths = [TARGET_DIR / name for name in MODELS]
-    missing = [p for p in paths if not p.is_file()]
-    if missing:
-        raise SystemExit(f"DNSMOS models missing ({', '.join(m.name for m in missing)}); run scripts/download_dnsmos.py first")
+    _require_models(paths)
     providers = ["CPUExecutionProvider"]
     return onnxruntime.InferenceSession(str(paths[0]), providers=providers), onnxruntime.InferenceSession(
         str(paths[1]), providers=providers
@@ -93,7 +97,12 @@ def _windows(audio):
         audio = np.append(audio, audio)
     hop = int(HOP_S * SAMPLE_RATE)
     hops = (len(audio) - length) // hop + 1
-    return [audio[index * hop : index * hop + length] for index in range(hops)]
+    windows = []
+    for index in range(hops):
+        start = index * hop
+        stop = start + length
+        windows.append(audio[start:stop])
+    return windows
 
 
 def score_audio(audio, sessions):
@@ -122,6 +131,21 @@ def _extracted(video_path, target):
         return None
 
 
+def _find_restored(args, clip, mode):
+    restored = next((p for root in args.work_dirs if (p := _restored_path(root, clip, mode))), None)
+    return restored
+
+
+def _score_restoration(temp_dir, clip, mode, restored, sessions, results, record):
+    restored_wav = confined_path(temp_dir / f"{clip.stem}_{mode}.wav", "restored WAV")
+    if restored is None or _extracted(restored, restored_wav) is None:
+        return
+    scored = score_file(restored_wav, sessions)
+    restored_wav.unlink(missing_ok=True)
+    if scored is not None:
+        results[mode].append({"identifier": record["identifier"], **scored})
+
+
 def _score_clip(clip, record, args, sessions, temp_dir, results):
     """Scores the source and every mode's restoration of one clip."""
     source_wav = temp_dir / f"{clip.stem}_src.wav"
@@ -133,14 +157,20 @@ def _score_clip(clip, record, args, sessions, temp_dir, results):
         return
     results["source"].append({"identifier": record["identifier"], **scored})
     for mode in args.modes:
-        restored = next((p for root in args.work_dirs if (p := _restored_path(root, clip, mode))), None)
-        restored_wav = confined_path(temp_dir / f"{clip.stem}_{mode}.wav", "restored WAV")
-        if restored is None or _extracted(restored, restored_wav) is None:
-            continue
-        scored = score_file(restored_wav, sessions)
-        restored_wav.unlink(missing_ok=True)
-        if scored is not None:
-            results[mode].append({"identifier": record["identifier"], **scored})
+        restored = _find_restored(args, clip, mode)
+        _score_restoration(temp_dir, clip, mode, restored, sessions, results, record)
+
+
+def _paired_delta(rows, source, name):
+    paired = [r["OVRL"] - source[r["identifier"]]["OVRL"] for r in rows if r["identifier"] in source]
+    delta = f"{statistics.median(paired):+.2f} ({len(paired)})" if paired and name != "source" else ""
+    return delta
+
+
+def _print_medians(rows, source, name):
+    medians = "".join(f"{statistics.median(r[scale] for r in rows):>8.2f}" for scale in SCALES)
+    delta = _paired_delta(rows, source, name)
+    print(f"{name:<20}{medians}   {delta}")
 
 
 def _report(results):
@@ -150,10 +180,7 @@ def _report(results):
     for name, rows in results.items():
         if not rows:
             continue
-        medians = "".join(f"{statistics.median(r[scale] for r in rows):>8.2f}" for scale in SCALES)
-        paired = [r["OVRL"] - source[r["identifier"]]["OVRL"] for r in rows if r["identifier"] in source]
-        delta = f"{statistics.median(paired):+.2f} ({len(paired)})" if paired and name != "source" else ""
-        print(f"{name:<20}{medians}   {delta}")
+        _print_medians(rows, source, name)
 
 
 def _parse_args():
@@ -169,13 +196,18 @@ def _parse_args():
     return parser.parse_args()
 
 
-def main():
-    """Scores the catalog and writes the report."""
-    args = _parse_args()
+def _load_catalog(args):
     catalog_path = args.catalog or (args.corpus_dir / "catalog_1000.json")
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     if args.limit:
         catalog = catalog[: args.limit]
+    return catalog
+
+
+def main():
+    """Scores the catalog and writes the report."""
+    args = _parse_args()
+    catalog = _load_catalog(args)
     sessions = _sessions()
     results = {"source": [], **{mode: [] for mode in args.modes}}
     with scratch_dir("dnsmos_") as temp:
