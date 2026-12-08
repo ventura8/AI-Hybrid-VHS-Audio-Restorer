@@ -84,6 +84,9 @@ DC_MOVE = 0.01
 # by `HELD_SPREAD` or more. A held tone piles at its crest with every frame of the note at one RMS, and the crest of a
 # rich held waveform (an organ) is not the frames' peak at all; louder and softer frames alike reach a rail.
 MIN_PILE_FRAMES = 2
+# Review fix 5: a frame whose samples stay within this share of the channel's peak of their own mean holds a DC level,
+# not programme: five holds at +0.5 entered and left by 100-sample ramps read 2.47 on the side the slow DC mirrored.
+STILL = 0.01
 OVERSHOOT_BINS = 10
 HELD_SPREAD = 0.02
 # A lossy coder's low-pass: the long-term spectrum falls by `CODED_CLIFF_DB` or more from the band 0.5-1.5 kHz under a
@@ -183,7 +186,26 @@ def kept_frames(values, frame, dc):
         return None
     moves = np.abs(np.diff(np.log(_frame_rms(values, frame, dc)))) > STEADY
     keep = np.concatenate(([False], moves[1:] & moves[:-1], [False]))
-    return keep & np.concatenate(([False], keep[:-1])) & np.concatenate((keep[1:], [False]))
+    keep &= np.concatenate(([False], keep[:-1])) & np.concatenate((keep[1:], [False]))
+    return keep & ~still_frames(values, frame, len(dc))
+
+
+def _frame_spreads(values, frame, frames):
+    """Per frame, the standard deviation of `values` about the frame's own mean, and the channel's peak."""
+    spreads, peak = np.empty(frames), 0.0
+    for first in range(0, frames, BLOCK_FRAMES):
+        last = min(first + BLOCK_FRAMES, frames)
+        rows = _frame_rows(values, frame, first, last)
+        spreads[first:last] = np.nanstd(rows, axis=1)
+        peak = max(peak, float(np.nanmax(np.abs(rows), initial=0.0)))
+    return spreads, peak
+
+
+def still_frames(values, frame, frames):
+    """The frames whose samples move about their own mean by under `STILL` of the channel's peak: a held DC level (a
+    mute pedestal, a fade held at one level), which the slow DC turns into a pile of its own."""
+    spreads, peak = _frame_spreads(values, frame, frames)
+    return spreads < STILL * peak
 
 
 def _kept_blocks(values, frame, keep, dc):

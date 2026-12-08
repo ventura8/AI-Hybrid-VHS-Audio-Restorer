@@ -88,6 +88,18 @@ def _plateau_levels(values, peak, final):
     return levels, open_lo
 
 
+def _tail_start(values, peak):
+    """Where the samples to carry into the next block start: the sample before the flat run (of any length) ending at
+    the last sample, or the last sample when that is not near `peak` (review fix 5: a plateau split 2|1 across blocks
+    was lost, one split 2|2 was read without its left edge)."""
+    if values[-1] < (1.0 - CLIP_FLAT) * peak:
+        return len(values) - 1
+    near = values >= (1.0 - CLIP_FLAT) * peak
+    flat = (np.abs(np.diff(values)) <= FLAT_TOL * peak) & near[:-1] & near[1:]
+    broken = np.flatnonzero(~flat)
+    return int(broken[-1]) if len(broken) else 0
+
+
 class _OpenRun:
     """A plateau still open at a block's end, held as what closing it needs instead of its samples: the step into it
     (`prev`, None at the file's start), its level (its minimum), its length and its last sample."""
@@ -143,9 +155,11 @@ class _Polarity:
         self._carry(values, open_lo)
 
     def _carry(self, values, open_lo):
-        """Keeps the last sample, or the open run's state from `open_lo`, for the next block."""
+        """Keeps the open run's state from `open_lo` for the next block, or else the samples a run continuing into it
+        needs: a run too short to count yet at the block's end with the sample before it, else the last sample."""
         if open_lo is None:
-            self.carry = values[-1:]
+            first = _tail_start(values, self.peak)
+            self.carry = values[first:]
             return
         self.run, self.carry = _OpenRun(values, open_lo), np.zeros(0)
 
@@ -383,9 +397,36 @@ def _no_overshoot(values, lo, hi, level):
     return float(np.max(values[start:stop])) <= level + max(EDGE_REL * level, EDGE_ABS)
 
 
+# Review fix 5: a held DC level (a fade held at one level, a mute pedestal) is entered and left by a ramp or a step
+# that never turns back up before it settles on another held level (folded over `-PEAK_SHARE` of the run's level, so
+# not the other rail): five holds at +0.5 with 100-sample ramps from and to 0 read as a clip. A clipped waveform runs
+# on past its crossing to the other polarity's crest, which no rail holds near 0.
+def _settles(values, index, step, level):
+    """True when `values` from `index` (direction `step`, at most `CREST_SPAN` samples) falls without rising by over
+    `FLAT_TOL` of `level` onto `CLIP_MIN_RUN` held samples over `-PEAK_SHARE * level`."""
+    first, stop = (max(index + 1 - CREST_SPAN, 0), index + 1) if step < 0 else (index, index + CREST_SPAN)
+    side = values[first:stop][::step]
+    moves = np.diff(side)
+    tol = FLAT_TOL * level
+    held = np.abs(moves) <= tol
+    pairs = held[:-1] & held[1:]
+    settled = np.flatnonzero(pairs)
+    if not len(settled):
+        return False
+    first = int(settled[0])
+    return bool(np.all(moves[:first] <= tol)) and side[first] > -PEAK_SHARE * level
+
+
+def _pedestal(values, lo, hi, level):
+    """True when the run settles on a held level on both sides (a DC hold, not a rail)."""
+    return lo > 0 and hi < len(values) and _settles(values, lo - 1, -1, level) and _settles(values, hi, 1, level)
+
+
 def _clip_shaped(values, lo, hi, level):
-    """The verdict's rule for a run: left on its own slope (or a rail jump that ends on one) with no overshoot."""
-    return _leaves_on_slope(values, lo, hi, level) and _no_overshoot(values, lo, hi, level)
+    """The verdict's rule for a run: left on its own slope (or a rail jump that ends on one) with no overshoot, and
+    not a held DC level."""
+    shaped = _leaves_on_slope(values, lo, hi, level) and _no_overshoot(values, lo, hi, level)
+    return shaped and not _pedestal(values, lo, hi, level)
 
 
 def _is_plateau(values, run, peak):
