@@ -109,6 +109,23 @@ def test_the_posix_pin_check_matches_the_exact_version():
     assert '"([^0-9.]|$)"' in PS1
 
 
+def test_the_posix_pin_check_reads_the_whole_banner_without_a_pipe():
+    """A pipe into head can SIGPIPE a correct binary under pipefail; the banner is captured whole."""
+    check = _posix_function("ffmpeg_venv_version_ok")
+    assert "| head" not in check and '"$1" -version |' not in check
+    expected = ('first="$("$1" -version 2>/dev/null)" || return 1', "first=\"${first%%$'\\n'*}\"")
+    assert all(line in check for line in expected) and check.rstrip().endswith('<<<"$first"')
+
+
+def test_the_posix_installer_removes_the_stage_when_extraction_fails():
+    stage = _posix_function("stage_pinned_tool")
+    failed = stage.split("zipfile.ZipFile(sys.argv[1]).extract", 1)[0].rsplit("\n", 1)[1]
+    assert failed.strip().startswith('if ! "$VENV_PY"')
+    after = stage.split('|| ! chmod +x "$stage/$tool"; then', 1)[1]
+    assert after.lstrip().startswith('rm -rf "$stage"')
+    assert after.index('rm -rf "$stage"') < after.index("exit 1")
+
+
 def test_the_posix_installer_verifies_both_tools_before_moving_either():
     pair = _posix_function("install_pinned_pair")
     ffprobe_staged = pair.index("stage_pinned_tool ffprobe")

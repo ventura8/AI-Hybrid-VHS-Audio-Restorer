@@ -116,7 +116,12 @@ sha256_of() {
 
 ffmpeg_venv_version_ok() {
     # The exact pin: 9.10 or 9.1.1 is not 9.1 (the .ps1's Test-PinnedFFmpegVersion bounds it the same way).
-    [ -x "$1" ] && "$1" -version 2>/dev/null | head -n 1 | grep -Eq "version ${FFMPEG_PIN_VERSION//./[.]}([^0-9.]|$)"
+    # The whole banner is captured, never piped to head: under pipefail head's early exit could SIGPIPE a correct binary.
+    local first
+    [ -x "$1" ] || return 1
+    first="$("$1" -version 2>/dev/null)" || return 1
+    first="${first%%$'\n'*}"
+    grep -Eq "version ${FFMPEG_PIN_VERSION//./[.]}([^0-9.]|$)" <<<"$first"
 }
 
 # Downloads, verifies and extracts one tool into the stage directory $2; nothing in the venv moves.
@@ -135,9 +140,13 @@ stage_pinned_tool() {
         echo "ERROR: $tool archive checksum mismatch. Expected $expected but got $actual" >&2
         exit 1
     fi
-    "$VENV_PY" -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract(sys.argv[2], sys.argv[3])' "$zip" "$tool" "$stage"
+    # A failed extraction removes the stage directory too; the venv's previous pair is untouched.
+    if ! "$VENV_PY" -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract(sys.argv[2], sys.argv[3])' "$zip" "$tool" "$stage"         || ! chmod +x "$stage/$tool"; then
+        rm -rf "$stage"
+        echo "ERROR: Extraction of $tool failed; the previous pair is unchanged." >&2
+        exit 1
+    fi
     rm -f "$zip"
-    chmod +x "$stage/$tool"
     if [ "$(uname -s)" = "Darwin" ]; then
         xattr -d com.apple.quarantine "$stage/$tool" 2>/dev/null || true
     fi
