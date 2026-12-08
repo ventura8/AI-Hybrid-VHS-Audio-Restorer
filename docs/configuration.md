@@ -1816,6 +1816,11 @@ its own hum series and finds its own glitch train.
   odd-only hum under speech (round 12 refused it too), keeps round 12's
   three wins, and also accepts 1 Hz of drift over 120 s and drifting hum
   under music in the middle blocks, refused in rounds 11 and 12.
+  The evidence reader (`hum_subtract.TapeEvidence`) locks each span on its
+  own, so threaded estimates no longer run one at a time; it reads the rate
+  once and drops and remakes its locks when pickled, so a process-pool
+  mapper can take it. Output identical
+  (`tests/unit/test_hum_subtract_evidence_perf.py`).
   The trade: far from its
   evidence, a note within
   0.27 Hz of a drifted hum, or a quiet one on its fundamental, is taken. On 16

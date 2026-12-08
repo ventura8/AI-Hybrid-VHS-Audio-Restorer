@@ -3816,7 +3816,9 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
     (`D:\ai_restore_work\v152\IA_NAME_MAP.md`). Fixed 2026-12-08: keys
     147-299 now hold each key's own excerpt path, key 299 (totp) pointing
     to `experiments\ia_corpus\europe\totp-07072000-rockdj_music_20s.mp4`;
-    the shifted original is kept as `inputs.shifted_backup.json`. The
+    the shifted original is kept as `inputs.shifted_backup.json`, and each
+    fixed path was verified against its key's night render by audio
+    correlation. The
     v1.5.2 IA exclude list drops rocky (0.023 s), everest (no audio),
     winnie-the-pooh-the-story and powerpuff (empty audio) and the
     duplicate korsarenschiff bob-hope excerpt; pugwash is back, and the

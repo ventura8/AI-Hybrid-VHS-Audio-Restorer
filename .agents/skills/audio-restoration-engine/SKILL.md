@@ -2284,6 +2284,20 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   covering the whole span has no edges and is always kept. Two guard
   versions were held for eating programme (ee13c2c7: held notes;
   c08a573f: bass notes lifting the rise).
+  Hum evidence (rounds 9-13, 2026-12-07/08): persistence is streamed over
+  the whole span (up to 600 s, 30-frame blocks); a fundamental whose 1 s
+  levels follow the programme above 400 Hz (r over 0.6 where it moves
+  6 dB, 8 frames at least, on the third harmonic too) is a note, not hum.
+  Each 30 s block reads its own fundamental, anchored on the median of
+  the blocks' supported fundamentals (`consensus_f0`), each block within
+  0.2 Hz of its neighbour; a line stands 10 dB over its block median or
+  over its bin's 25th percentile across 4 s frames (`quiet_power`), and
+  one more low harmonic must peak there. Pitfalls each round fixed: a bass
+  partial on 98/196 Hz pulling a free block to 49 Hz, a held note
+  0.25-1.5 Hz off in the middle block taking the anchor, a decaying bass
+  line hiding hum 15-25 dB over noise. Still taken: a note within 0.27 Hz
+  of a drifted hum; refused: 10 dB odd-only hum under speech.
+  `TapeEvidence` locks per span and pickles (output identical).
 - Head-switch buzz (`two_pass_buzz_repair`, `two_pass_buzz_template`,
   screens BUZZ, BUZZT; `modules/headswitch_buzz.py`): a train is decided by
   the comb and a fold that holds in each third of 2 s and lands once on
@@ -2294,6 +2308,15 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   glitch score backs it, and fields on one peak are not merged. A zero
   retrack radius turns tracking off. The template is skipped on programme
   with no pauses.
+  Buzz fill guard (rounds 8-12): each head's fills are read against the
+  head's median change over all its fields; a fill against its sign, off
+  its shape by 2x, or over 3x its size keeps its audio. The median may
+  move one sample, each shifted copy scaled by its own energy; a change
+  the unmoved median explains (either sign) to half the change's size
+  keeps the unmoved scale, and a non-finite median energy refuses
+  nothing. Synthetic sweep (175,680 cases): misread fields 33,554 (r10),
+  15,210 (r11), 2,501 (r12). A head with under `MIN_FIELDS` fields
+  refuses nothing; the template test reads -22.03 dB in every round.
 - Notches by span (`two_pass_notch_spans`, screen NOTCH;
   `modules/notch_spans.py`, `modules/notch_spans_pre.py`): APL's surgical
   and post-denoise mains and CRT notches, and the pre-conditioning ones,
@@ -2315,6 +2338,10 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   below about 14 dB SNR. Wow now also corrects a one-scene tape (7 of 11
   IA wow clips); both keys are in `SINGLE_PASS_KEYS`. No Tata scene has
   wow, so the WOW screen runs on its own set (`WOW_MATERIAL.md`).
+  On 30-60 s scenes a hum and a whine wobbling on their own at rates
+  within 10 % read z 3-9; only the slope range and the 20 ms lag check
+  refuse them, so never loosen either
+  (`tests/unit/test_wow_hum_null_guard.py`).
 - Suppressor (`modules/suppressor_gain.py`; screens C, C2, D, OMLSA,
   OMLSAP, MASK): `suppress_cepstral_smoothing` with
   `suppress_cepstral_soft_prior`, `suppress_omlsa_gain` with
