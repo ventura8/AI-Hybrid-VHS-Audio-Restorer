@@ -35,6 +35,7 @@ def _full_run(world, monkeypatch):
     """main() with every step on the fake machine; returns (out folder, confirm.log text, the machine's calls)."""
     machine = _machine(monkeypatch, world)
     monkeypatch.setattr(driver, "busy", lambda: [])
+    monkeypatch.setattr(driver, "IDLE_RECHECK_S", 0)
     monkeypatch.setattr(driver, "REPO", world["incumbent"])
     driver.main(
         ["apl_v10", "--incumbent-repo", str(world["incumbent"]), "--night-root", str(world["night"]), "--work-root", str(world["work"])]

@@ -45,7 +45,7 @@ def test_ffprobe_reads_the_source_as_an_absolute_path(monkeypatch):
 
 def test_an_option_shaped_source_is_never_probed_and_takes_rf64(monkeypatch):
     monkeypatch.setattr(subprocess, "check_output", lambda *a, **k: pytest.fail("probed"))
-    assert wav_rf64.ffmpeg_rf64_args("-i", 44100) == wav_rf64.RF64_AUTO_ARGS
+    assert wav_rf64.ffmpeg_rf64_args("-i", 44100, "ffprobe") == wav_rf64.RF64_AUTO_ARGS
 
 
 def _timeline(tmp_path, analysis):
