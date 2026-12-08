@@ -150,6 +150,13 @@ MAINS_GUARD_HZ = 3.0
 # where it is `BLOCK_LINE_DB` over that harmonic's median power across `TRACK_MAX_HZ` either side (a noise peak does
 # not); the fundamental need not peak, as a drifting line's chirp spectrum ripples over its top. A block reads all
 # of its audio (the transform is padded to 100 s anyway).
+# Review round 13: a note 0.25-1.5 Hz off the hum with a second partial, held in the middle block only, took the
+# anchor and every other block missed the hum within `BLOCK_DRIFT_HZ`: real hum was refused. The anchor is now the
+# median of the blocks' own supported fundamentals (`consensus_f0`), each read within `TRACK_MAX_HZ` of the span's.
+# A decaying bass line fills the median over `TRACK_MAX_HZ` (hum 15-20 dB over the noise stood 4-6 dB over it): a
+# line now also stands where it stands `BLOCK_LINE_DB` over the `LINE_QUIET_PERCENTILE` percentile of its bin over
+# the block's `LINE_QUIET_FRAME_S` frames (`quiet_power`), which hum holds in every frame and a note only while it
+# sounds.
 # A fundamental is measured on at most `EVIDENCE_MAX_S` of audio, as the peak over `TRACK_MAX_HZ` either side of its
 # nominal value of the summed power of the low harmonics, on a transform zero-padded to `F0_RESOLUTION_HZ` bins.
 # The tape's evidence for a span is read on the hum spans nearest it in time, at most `EVIDENCE_MAX_SPANS` of them
@@ -157,6 +164,9 @@ MAINS_GUARD_HZ = 3.0
 EVIDENCE_MAX_S = 20.0
 BLOCK_DRIFT_HZ = 0.2
 BLOCK_LINE_DB = 10.0
+LINE_QUIET_FRAME_S = 4.0
+LINE_QUIET_PERCENTILE = 25
+LINE_QUIET_MIN_FRAMES = 3
 F0_RESOLUTION_HZ = 0.01
 EVIDENCE_MAX_SPANS = 12
 # `block_spectrum` reads this many transforms at a time, so its memory does not grow with the span.
@@ -548,11 +558,29 @@ def _local_peaks(power):
     return peaks
 
 
-def supported(power, floor):
+def supported(power, floor, quiet=None):
     """[candidates]: the fundamental's line stands there and at least one more of the low harmonics peaks there
-    and stands. The fundamental need not peak: a drifting line's chirp spectrum ripples over its top."""
+    and stands. The fundamental need not peak: a drifting line's chirp spectrum ripples over its top. With `quiet`
+    ([candidates, harmonics], `quiet_power`) a line also stands where it does on it against its median over the
+    candidates: a bass line fills `floor`, the whole block's median, but not the quiet frames."""
     standing = _standing(power, floor)
+    if quiet is not None:
+        standing |= _standing(quiet, np.median(quiet, axis=0))
     return standing[:, 0] & (standing[:, 1:] & _local_peaks(power)[:, 1:]).any(axis=1)
+
+
+def quiet_power(block, sample_rate, candidates, low):
+    """[candidates, len(low)]: per candidate harmonic, the `LINE_QUIET_PERCENTILE` percentile of its bin's power over
+    the block's `LINE_QUIET_FRAME_S` Hann frames, or None when the block holds fewer than `LINE_QUIET_MIN_FRAMES` of them.
+    Hum holds in every frame, a decaying bass note fills its bins only while it sounds."""
+    frame = int(round(LINE_QUIET_FRAME_S * sample_rate))
+    count = len(block) // frame
+    if count < LINE_QUIET_MIN_FRAMES:
+        return None
+    pieces = np.asarray(block[: count * frame], dtype=np.float64).reshape(count, frame) * np.hanning(frame)
+    power = np.abs(scipy.fft.rfft(pieces, axis=1)) ** 2
+    index = np.clip(np.rint(np.outer(candidates, low) * frame / sample_rate).astype(np.int64), 0, power.shape[1] - 1)
+    return np.percentile(power[:, index], LINE_QUIET_PERCENTILE, axis=0)
 
 
 def tape_evidence(signal, sample_rate, nominal=None, persistence=None):
@@ -600,30 +628,42 @@ def source_persists(source, span, channel, hz):
 
 def streamed_readings(read, length, sample_rate, hz):
     """`(lines, broadband)` over the `PERSIST_FRAME_S` frames of the first `PERSIST_MAX_S` of `length` samples, read
-    `PERSIST_BLOCK_FRAMES` frames at a time (`read(offset, size)`), outward from the middle block so each block's
-    fundamental follows its neighbour's (`block_readings`): lines [2, frames] holds the fundamental's and the
-    `HUM_ODD_HARMONIC`'s level, broadband [frames] the programme's (`frame_readings`)."""
+    `PERSIST_BLOCK_FRAMES` frames at a time (`read(offset, size)`): lines [2, frames] holds the fundamental's and the
+    `HUM_ODD_HARMONIC`'s level, broadband [frames] the programme's (`frame_readings`). Each block's supported
+    fundamentals are read first (`block_table`); the blocks then take theirs outward from the middle, anchored on
+    the blocks' consensus (`consensus_f0`), each within `BLOCK_DRIFT_HZ` of its neighbour's (`pick_f0`)."""
     frame = int(round(PERSIST_FRAME_S * sample_rate))
     count = min(length, int(PERSIST_MAX_S * sample_rate)) // frame
-    firsts = list(range(0, count, PERSIST_BLOCK_FRAMES))
-    parts = {None: (None, None, hz)}
-    for index, previous in middle_out(len(firsts)):
-        frames = min(PERSIST_BLOCK_FRAMES, count - firsts[index])
-        block = np.asarray(read(firsts[index] * frame, frames * frame), dtype=np.float64)
-        parts[index] = block_readings(block, sample_rate, parts[previous][2], frame)
-    ordered = [(np.zeros((2, 0)), np.zeros(0))] + [parts[index][:2] for index in range(len(firsts))]
-    return np.concatenate([part[0] for part in ordered], axis=1), np.concatenate([part[1] for part in ordered])
+    spans = block_spans(count, frame)
+    chosen = chosen_f0s([block_table(np.asarray(read(*span), dtype=np.float64), sample_rate, hz) for span in spans], hz)
+    parts = [(np.zeros((2, 0)), np.zeros(0))]
+    for index, span in enumerate(spans):
+        block = np.asarray(read(*span), dtype=np.float64)
+        parts.append(block_readings(block, sample_rate, chosen[index], frame))
+    return np.concatenate([part[0] for part in parts], axis=1), np.concatenate([part[1] for part in parts])
 
 
-def block_readings(block, sample_rate, hz, frame):
-    """`(lines, broadband, f0)` of one block (`frame_readings`) at its own fundamental within `BLOCK_DRIFT_HZ` of its
-    neighbour's `hz` (`block_f0`). A block where no fundamental is supported shows no hum: its lines read 0 and it
-    hands `hz` on."""
-    f0 = block_f0(block, sample_rate, hz, BLOCK_DRIFT_HZ)
+def block_spans(count, frame):
+    """`(offset, size)` of each `PERSIST_BLOCK_FRAMES` block over `count` frames of `frame` samples."""
+    return [(first * frame, min(PERSIST_BLOCK_FRAMES, count - first) * frame) for first in range(0, count, PERSIST_BLOCK_FRAMES)]
+
+
+def chosen_f0s(tables, hz):
+    """{block index: `pick_f0` choice}: outward from the middle block, anchored on the blocks' consensus
+    (`consensus_f0`), each within `BLOCK_DRIFT_HZ` of its neighbour's."""
+    chosen = {None: consensus_f0(tables, hz)}
+    for index, previous in middle_out(len(tables)):
+        chosen[index] = pick_f0(tables[index], chosen[previous], BLOCK_DRIFT_HZ)
+    return chosen
+
+
+def block_readings(block, sample_rate, choice, frame):
+    """`(lines, broadband)` of one block (`frame_readings`) at its fundamental `choice` (`pick_f0`): `(f0, None)`
+    where none is supported shows no hum, its lines reading 0."""
     starts = np.arange(len(block) // frame) * frame
-    if f0 is None:
-        return np.zeros((2, len(starts))), broadband_levels(block, sample_rate, starts, frame, hz), hz
-    return frame_readings(block, sample_rate, f0, starts, frame) + (f0,)
+    if choice[1] is None:
+        return np.zeros((2, len(starts))), broadband_levels(block, sample_rate, starts, frame, choice[0])
+    return frame_readings(block, sample_rate, choice[1], starts, frame)
 
 
 def middle_out(count):
@@ -635,18 +675,42 @@ def middle_out(count):
     return order + [(index, index + 1) for index in range(middle - 1, -1, -1)]
 
 
-def block_f0(block, sample_rate, hz, limit=TRACK_MAX_HZ):
-    """The block's own fundamental within `limit` of `hz`, read on the whole block: of the candidates where the
-    fundamental's line and one more of its `TRACK_HARMONICS` low lines peak (`supported`), the one whose low lines
-    carry the most power; None when none does. A tape's speed drift then does not move the hum off the frequency
-    its frames are read at, and a partial of a louder note does not take the block."""
+def block_table(block, sample_rate, hz):
+    """`(candidates, total)`: the candidates within `TRACK_MAX_HZ` of `hz` and the power their low lines carry on
+    the whole block, -inf where the fundamental is not `supported` (its lines standing on `quiet_power` where the
+    block is long enough for it, on the block's median power over the candidates where not)."""
     candidates = _candidates(hz, TRACK_MAX_HZ)
-    power = harmonic_power(block, sample_rate, candidates, np.arange(1.0, TRACK_HARMONICS + 1.0))
-    allowed = supported(power, np.median(power, axis=0)) & (np.abs(candidates - hz) <= limit + 1e-9)
-    if not allowed.any():
-        return None
-    total = np.where(allowed, power.sum(axis=1), -np.inf)
-    return float(candidates[int(np.argmax(total))])
+    low = np.arange(1.0, TRACK_HARMONICS + 1.0)
+    power = harmonic_power(block, sample_rate, candidates, low)
+    allowed = supported(power, np.median(power, axis=0), quiet_power(block, sample_rate, candidates, low))
+    return candidates, np.where(allowed, power.sum(axis=1), -np.inf)
+
+
+def pick_f0(table, choice, limit):
+    """`(centre, f0)`: the supported candidate of `table` (`block_table`) within `limit` of the neighbour's
+    `choice` (its f0, or its centre where it had none) carrying the most power; f0 None, and the centre handed on,
+    where none is."""
+    centre = choice[1] if choice[1] is not None else choice[0]
+    candidates, total = table
+    total = np.where(np.abs(candidates - centre) <= limit + 1e-9, total, -np.inf)
+    if not np.isfinite(total).any():
+        return centre, None
+    best = float(candidates[int(np.argmax(total))])
+    return best, best
+
+
+def consensus_f0(tables, hz):
+    """`(hz, f0)`: the median of the blocks' own fundamentals (each block's best supported candidate within
+    `TRACK_MAX_HZ`), so a note held in one block does not anchor the others; f0 None where no block has one."""
+    own = [table[0][int(np.argmax(table[1]))] for table in tables if np.isfinite(table[1]).any()]
+    return (hz, float(np.median(own))) if own else (hz, None)
+
+
+def block_f0(block, sample_rate, hz, limit=TRACK_MAX_HZ):
+    """The block's own fundamental within `limit` of `hz` (`block_table`, `pick_f0`); None when none is supported.
+    A tape's speed drift then does not move the hum off the frequency its frames are read at, and a partial of a
+    louder note does not take the block."""
+    return pick_f0(block_table(block, sample_rate, hz), (hz, hz), limit)[1]
 
 
 def frame_readings(signal, sample_rate, hz, starts, frame):

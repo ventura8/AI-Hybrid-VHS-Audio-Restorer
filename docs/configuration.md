@@ -1802,6 +1802,20 @@ its own hum series and finds its own glitch train.
   more of the four low harmonics must peak there too. A block with none
   reads no hum. Both cases now read right (blocks -50.4 to -50.5 dBFS with
   the notes; the 51 Hz block reads no hum), and 1.5 % and 3 % drift pass.
+  Round 13: a note 0.25-1.5 Hz off the hum with a second partial, held in
+  the middle block only (50.25, 50.4, 49.7 Hz), took the anchor, and every
+  other block missed the 50 Hz hum within 0.2 Hz and read none, refusing
+  real hum. The anchor is now the median of the blocks' own supported
+  fundamentals, each read within 1.5 Hz of the span's. A decaying bass
+  line (2 s notes from 49 to 110 Hz, five partials) fills the 1.5 Hz
+  window, so hum 15-25 dB over the noise stood only 4-6 dB over the median
+  and was refused: a line now also stands where it is 10 dB over the 25th
+  percentile of its bin across the block's 4 s frames, which hum holds in
+  every frame and a note only while it sounds. On the reviewer's 77
+  scenarios round 13 accepts every hum round 11 accepted but the 10 dB
+  odd-only hum under speech (round 12 refused it too), keeps round 12's
+  three wins, and also accepts 1 Hz of drift over 120 s and drifting hum
+  under music in the middle blocks, refused in rounds 11 and 12.
   The trade: far from its
   evidence, a note within
   0.27 Hz of a drifted hum, or a quiet one on its fundamental, is taken. On 16
