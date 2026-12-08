@@ -229,9 +229,19 @@ def _piece_rows(timeline, times):
     high = np.full(len(times), np.inf)
     for lo, hi, offset in timeline.pieces:
         inside = (position >= offset) & (position < offset + hi - lo)
-        low[inside] = lo // timeline.hop + 0.5
-        high[inside] = (hi - 1) // timeline.hop + 0.5
+        first, last = _raw_edges(timeline, lo, hi - 1)
+        low[inside] = first // timeline.hop + 0.5
+        high[inside] = last // timeline.hop + 0.5
     return low, high
+
+
+def _raw_edges(timeline, first, last):
+    """A piece's first and last corrected-tape samples on the raw tape, where `tape_samples` reads the frames'
+    positions (through the wow warp's inverse when the tape was corrected); as they are without a warp."""
+    if timeline.warp is None:
+        return first, last
+    first, last = timeline.warp.inverse(np.asarray([first, last], dtype=np.float64), timeline.rate)
+    return first, last
 
 
 def curve(timeline, rows, knob, base, table=None, times=None):
