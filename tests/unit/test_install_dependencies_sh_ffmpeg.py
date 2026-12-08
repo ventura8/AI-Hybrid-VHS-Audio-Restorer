@@ -76,13 +76,23 @@ def test_the_windows_pin_names_one_version_everywhere():
     assert re.search(r'^\s*\$expectedSha256 = "[0-9a-f]{64}"', step, re.M)
 
 
+_PIN_CHECK_PRESENT = (
+    "& $Path -version",
+    "Test-PinnedFFmpegVersion -Path $localFFmpegPath -Version $ffmpegPinVersion",
+    "Test-PinnedFFmpegVersion -Path $localFFprobePath -Version $ffmpegPinVersion",
+    "if (-not $ffmpegCurrent)",
+    r'Copy-Item "$bin\ffmpeg.exe" $VenvScripts -Force',
+    r'Copy-Item "$bin\ffprobe.exe" $VenvScripts -Force',
+)
+
+
+def _ffmpeg_setup_step():
+    return PS1.split("# 3. Install FFmpeg Setup", 1)[1].split("# 3b.", 1)[0]
+
+
 def test_the_windows_installer_replaces_an_ffmpeg_from_another_pin():
     """A present ffmpeg.exe used to be kept whatever its version: both binaries are now version-checked."""
-    step = PS1.split("# 3. Install FFmpeg Setup", 1)[1].split("# 3b.", 1)[0]
+    step = _ffmpeg_setup_step()
     assert "if (-not (Test-Path $localFFmpegPath))" not in step
-    assert "& $Path -version" in step
-    assert "Test-PinnedFFmpegVersion -Path $localFFmpegPath -Version $ffmpegPinVersion" in step
-    assert "Test-PinnedFFmpegVersion -Path $localFFprobePath -Version $ffmpegPinVersion" in step
-    assert "if (-not $ffmpegCurrent)" in step
-    assert r'Copy-Item "$bin\ffmpeg.exe" $VenvScripts -Force' in step
-    assert r'Copy-Item "$bin\ffprobe.exe" $VenvScripts -Force' in step
+    for needle in _PIN_CHECK_PRESENT:
+        assert needle in step
