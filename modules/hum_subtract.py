@@ -142,11 +142,21 @@ MAINS_GUARD_HZ = 3.0
 # minutes, 0.5-1 Hz at 50 Hz) moved the hum off it far from the middle: the frames there read 2-6 dB low and real
 # hum was refused. Each `PERSIST_BLOCK_FRAMES` block now reads its own fundamental within `TRACK_MAX_HZ` of the
 # span's (`block_f0`), and both the line levels and the broadband guard are centred on it.
+# Review round 12: a free block was taken by a bass partial on a harmonic (G3 = 4 x 49 Hz at 10x the hum read 49.0 Hz)
+# and by a note near mains where the hum had stopped (51 Hz). The blocks are now read outward from the middle one,
+# where the span's fundamental was measured, each within `BLOCK_DRIFT_HZ` of its neighbour's (3 % over 10 minutes is
+# 0.075 Hz a block); the chosen fundamental needs its own line standing there and one more of its low harmonics
+# peaking there, and a block with none shows no hum (its lines read 0) and hands its neighbour's on. A line stands
+# where it is `BLOCK_LINE_DB` over that harmonic's median power across `TRACK_MAX_HZ` either side (a noise peak does
+# not); the fundamental need not peak, as a drifting line's chirp spectrum ripples over its top. A block reads all
+# of its audio (the transform is padded to 100 s anyway).
 # A fundamental is measured on at most `EVIDENCE_MAX_S` of audio, as the peak over `TRACK_MAX_HZ` either side of its
 # nominal value of the summed power of the low harmonics, on a transform zero-padded to `F0_RESOLUTION_HZ` bins.
 # The tape's evidence for a span is read on the hum spans nearest it in time, at most `EVIDENCE_MAX_SPANS` of them
 # (half either side), each read once and the nearest one on each side showing hum on the channel kept.
 EVIDENCE_MAX_S = 20.0
+BLOCK_DRIFT_HZ = 0.2
+BLOCK_LINE_DB = 10.0
 F0_RESOLUTION_HZ = 0.01
 EVIDENCE_MAX_SPANS = 12
 # `block_spectrum` reads this many transforms at a time, so its memory does not grow with the span.
@@ -500,18 +510,49 @@ def _matches(hz, level, reference):
     return bool(close and -EDGE_LEVEL_BELOW_DB <= rise <= EDGE_LEVEL_ABOVE_DB)
 
 
-def peak_f0(signal, sample_rate, f0, harmonics):
-    """The fundamental within `TRACK_MAX_HZ` of `f0` whose low harmonics (up to `TRACK_HARMONICS`) carry the most
-    power in the first `EVIDENCE_MAX_S` of `signal`, on a Hann-windowed transform zero-padded to `F0_RESOLUTION_HZ`."""
-    piece = np.asarray(signal[: int(EVIDENCE_MAX_S * sample_rate)], dtype=np.float64)
+def harmonic_power(piece, sample_rate, candidates, low):
+    """[len(candidates), len(low)]: the power at each candidate fundamental times each of `low`, on a Hann-windowed
+    transform of `piece` zero-padded to `F0_RESOLUTION_HZ`."""
+    piece = np.asarray(piece, dtype=np.float64)
     size = scipy.fft.next_fast_len(max(len(piece), int(np.ceil(sample_rate / F0_RESOLUTION_HZ))), real=True)
     power = np.abs(scipy.fft.rfft(piece * np.hanning(len(piece)), size)) ** 2
-    bin_hz = sample_rate / size
+    index = np.clip(np.rint(np.outer(candidates, low) * size / sample_rate).astype(np.int64), 0, len(power) - 1)
+    return power[index]
+
+
+def _candidates(f0, limit):
+    return f0 + np.arange(-limit, limit + 1e-9, 0.5 * F0_RESOLUTION_HZ)
+
+
+def peak_f0(signal, sample_rate, f0, harmonics):
+    """The fundamental within `TRACK_MAX_HZ` of `f0` whose low harmonics (up to `TRACK_HARMONICS`) carry the most
+    power in the first `EVIDENCE_MAX_S` of `signal` (evidence is measured on that much audio), on a Hann-windowed
+    transform zero-padded to `F0_RESOLUTION_HZ`."""
     low = np.asarray(harmonics, dtype=np.float64)
     low = low[low <= TRACK_HARMONICS] if (low <= TRACK_HARMONICS).any() else low[:1]
-    candidates = f0 + np.arange(-TRACK_MAX_HZ, TRACK_MAX_HZ + 1e-9, 0.5 * F0_RESOLUTION_HZ)
-    index = np.clip(np.rint(np.outer(candidates, low) / bin_hz).astype(np.int64), 0, len(power) - 1)
-    return float(candidates[int(np.argmax(power[index].sum(axis=1)))])
+    candidates = _candidates(f0, TRACK_MAX_HZ)
+    power = harmonic_power(signal[: int(EVIDENCE_MAX_S * sample_rate)], sample_rate, candidates, low)
+    return float(candidates[int(np.argmax(power.sum(axis=1)))])
+
+
+def _standing(power, floor):
+    """[candidates, harmonics]: where each harmonic's power stands `BLOCK_LINE_DB` over its `floor` [harmonics]."""
+    return power >= 10.0 ** (BLOCK_LINE_DB / 10.0) * floor
+
+
+def _local_peaks(power):
+    """[candidates, harmonics]: where each harmonic's power peaks over its neighbouring candidates (two candidates
+    share a bin, so a plateau counts)."""
+    peaks = np.zeros(power.shape, dtype=bool)
+    peaks[1:-1] = (power[1:-1] >= power[:-2]) & (power[1:-1] >= power[2:])
+    return peaks
+
+
+def supported(power, floor):
+    """[candidates]: the fundamental's line stands there and at least one more of the low harmonics peaks there
+    and stands. The fundamental need not peak: a drifting line's chirp spectrum ripples over its top."""
+    standing = _standing(power, floor)
+    return standing[:, 0] & (standing[:, 1:] & _local_peaks(power)[:, 1:]).any(axis=1)
 
 
 def tape_evidence(signal, sample_rate, nominal=None, persistence=None):
@@ -559,22 +600,53 @@ def source_persists(source, span, channel, hz):
 
 def streamed_readings(read, length, sample_rate, hz):
     """`(lines, broadband)` over the `PERSIST_FRAME_S` frames of the first `PERSIST_MAX_S` of `length` samples, read
-    `PERSIST_BLOCK_FRAMES` frames at a time (`read(offset, size)`): lines [2, frames] holds the fundamental's and the
+    `PERSIST_BLOCK_FRAMES` frames at a time (`read(offset, size)`), outward from the middle block so each block's
+    fundamental follows its neighbour's (`block_readings`): lines [2, frames] holds the fundamental's and the
     `HUM_ODD_HARMONIC`'s level, broadband [frames] the programme's (`frame_readings`)."""
     frame = int(round(PERSIST_FRAME_S * sample_rate))
     count = min(length, int(PERSIST_MAX_S * sample_rate)) // frame
-    parts = [(np.zeros((2, 0)), np.zeros(0))]
-    for first in range(0, count, PERSIST_BLOCK_FRAMES):
-        frames = min(PERSIST_BLOCK_FRAMES, count - first)
-        block = np.asarray(read(first * frame, frames * frame), dtype=np.float64)
-        parts.append(frame_readings(block, sample_rate, block_f0(block, sample_rate, hz), np.arange(frames) * frame, frame))
-    return np.concatenate([part[0] for part in parts], axis=1), np.concatenate([part[1] for part in parts])
+    firsts = list(range(0, count, PERSIST_BLOCK_FRAMES))
+    parts = {None: (None, None, hz)}
+    for index, previous in middle_out(len(firsts)):
+        frames = min(PERSIST_BLOCK_FRAMES, count - firsts[index])
+        block = np.asarray(read(firsts[index] * frame, frames * frame), dtype=np.float64)
+        parts[index] = block_readings(block, sample_rate, parts[previous][2], frame)
+    ordered = [(np.zeros((2, 0)), np.zeros(0))] + [parts[index][:2] for index in range(len(firsts))]
+    return np.concatenate([part[0] for part in ordered], axis=1), np.concatenate([part[1] for part in ordered])
 
 
-def block_f0(block, sample_rate, hz):
-    """The block's own fundamental within `TRACK_MAX_HZ` of `hz` (`peak_f0` on its `TRACK_HARMONICS` low lines), so a
-    tape's speed drift over a long span does not move the hum off the frequency its frames are read at."""
-    return peak_f0(block, sample_rate, hz, np.arange(1.0, TRACK_HARMONICS + 1.0))
+def block_readings(block, sample_rate, hz, frame):
+    """`(lines, broadband, f0)` of one block (`frame_readings`) at its own fundamental within `BLOCK_DRIFT_HZ` of its
+    neighbour's `hz` (`block_f0`). A block where no fundamental is supported shows no hum: its lines read 0 and it
+    hands `hz` on."""
+    f0 = block_f0(block, sample_rate, hz, BLOCK_DRIFT_HZ)
+    starts = np.arange(len(block) // frame) * frame
+    if f0 is None:
+        return np.zeros((2, len(starts))), broadband_levels(block, sample_rate, starts, frame, hz), hz
+    return frame_readings(block, sample_rate, f0, starts, frame) + (f0,)
+
+
+def middle_out(count):
+    """`(index, neighbour)` pairs over `count` blocks: the middle one first (no neighbour), then outward both ways,
+    each after the neighbour nearer the middle."""
+    middle = count // 2
+    order = [(middle, None)] if count else []
+    order += [(index, index - 1) for index in range(middle + 1, count)]
+    return order + [(index, index + 1) for index in range(middle - 1, -1, -1)]
+
+
+def block_f0(block, sample_rate, hz, limit=TRACK_MAX_HZ):
+    """The block's own fundamental within `limit` of `hz`, read on the whole block: of the candidates where the
+    fundamental's line and one more of its `TRACK_HARMONICS` low lines peak (`supported`), the one whose low lines
+    carry the most power; None when none does. A tape's speed drift then does not move the hum off the frequency
+    its frames are read at, and a partial of a louder note does not take the block."""
+    candidates = _candidates(hz, TRACK_MAX_HZ)
+    power = harmonic_power(block, sample_rate, candidates, np.arange(1.0, TRACK_HARMONICS + 1.0))
+    allowed = supported(power, np.median(power, axis=0)) & (np.abs(candidates - hz) <= limit + 1e-9)
+    if not allowed.any():
+        return None
+    total = np.where(allowed, power.sum(axis=1), -np.inf)
+    return float(candidates[int(np.argmax(total))])
 
 
 def frame_readings(signal, sample_rate, hz, starts, frame):
@@ -590,7 +662,7 @@ def persistence_verdict(lines, broadband):
     follow the programme's broadband level (`follows_programme`): hum holds through the programme and its pauses, a
     note rises, decays and rides the programme on every partial. Fewer than two frames read no hum."""
     levels = lines[0]
-    if len(levels) < 2:
+    if len(levels) < 2 or not np.median(levels) > 0:
         return False
     if np.percentile(levels, PERSIST_PERCENTILE) < 10.0 ** (-PERSIST_DROP_DB / 20.0) * np.median(levels):
         return False

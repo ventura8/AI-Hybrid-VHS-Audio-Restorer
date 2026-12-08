@@ -1778,7 +1778,17 @@ its own hum series and finds its own glitch train.
   broadband guard are centred on it: 600 s of hum drifting 3 % end to end
   read its far frames 8-13 dB low and was refused, and a buzz's drifted
   upper harmonics left the guard. 1.5 % end to end read only 1.8 dB low
-  (10th percentile) and passed before and after. The trade: far from its
+  (10th percentile) and passed before and after. Round 12: a free block
+  was taken by a bass partial on a harmonic (G3 at 196 Hz or G2 at 98 Hz,
+  10x the hum, read 49.0 Hz and 6 dB low, refusing the hum) and by a 51 Hz
+  note after the hum stopped (accepted as hum). The blocks are now read
+  outward from the middle one, each within 0.2 Hz of its neighbour's (3 %
+  over 10 minutes moves 0.075 Hz a block), and on the whole block; the
+  fundamental must stand 10 dB over its median power within 1.5 Hz and one
+  more of the four low harmonics must peak there too. A block with none
+  reads no hum. Both cases now read right (blocks -50.4 to -50.5 dBFS with
+  the notes; the 51 Hz block reads no hum), and 1.5 % and 3 % drift pass.
+  The trade: far from its
   evidence, a note within
   0.27 Hz of a drifted hum, or a quiet one on its fundamental, is taken. On 16
   kHz fixtures hum at -40 to -26 dBFS and at 50.25 Hz comes down 26-29 dB, and a
