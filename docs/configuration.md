@@ -786,6 +786,12 @@ whine the deck recorded onto the tape, before any scan or render reads it:
   uncorrected with a WARNING; an out-of-memory error in a batch child or a
   vanished work file still fails the file
   (`memory_guard.reraise_unrecoverable`).
+- **Overlapping scenes, no wow** (v1.5.2 fixes). Scenes that overlap are
+  refused with a WARNING (their shared frames would be written twice): the
+  source goes on uncorrected and a stale `wow_warp.npz` is removed, so pass
+  1's timeline is not warped for audio that was never corrected. On a
+  multi-scene tape where no scene held wow, the later steps read the source
+  itself, not a float copy of it, and no corrected copy is kept.
 - **One-scene tapes** (v1.5.2). Pass 1 reads 7 of the 11 IA wow clips as one
   scene, where two-pass used to return before the correction ran. With the key
   on, a one-scene tape now takes the corrected source through the single pass
@@ -1034,6 +1040,9 @@ pass and is not comparable with a later one.
   table's bounds are clipped, an unknown cell or knob stops the app at
   start-up. The key acts after the neural stage, so it stays out of the
   stage cache's key.
+- With the wow warp on, a piece's edges (corrected-tape positions) are
+  mapped through the warp's inverse before they bound the piece's rows,
+  which count the raw tape (v1.5.2, glide 5); without a warp nothing moves.
 - `two_pass_control_audibility` (`relative`) says how a row's hiss is
   classed. `relative` bins the hiss floor against the loud rows' 90th
   percentile at -60, -45 and -30 dB. With the loud rows at the calibrated
@@ -3954,6 +3963,26 @@ Review fix 5 (2026-12-08):
   unreadable, so `count` decides), as a mute pedestal and a faded-in
   lineup tone. A hold faded over 2000 samples still piles for `analog`.
   Every earlier clip test passes unchanged.
+
+Review fixes 6 and 7 (2026-12-08):
+
+- A pedestal's settled level must hold `SETTLE_S`, 64 samples at 44.1 kHz,
+  timed in seconds from the source's rate (`SHORT_HOLD`, 4 samples, when
+  the last moves into it were a ramp or a step). A quantised 20 Hz trough
+  on a DC offset repeats its sample about 5 times and turns back: 19 of 20
+  such plateaus (DC 0.35) had read as pedestals, now none, and the tape
+  reads as clipped.
+- The hold tolerance is noise-aware: the larger of `FLAT_TOL` of the level
+  and 6 times the side's robust noise (from its second differences),
+  capped at 1e-3, so a dithered tape mute or DC hold stays a pedestal.
+- A settled level under zero by more than that tolerance is the other
+  polarity, so the run is a clip, and a level left downwards is a
+  quantiser step, not a pedestal. A held step beside the rail run shorter
+  than 0.1 of the run (`STEP_SHARE`) is the clip's slope, so 8- and 12-bit
+  staircases read as clips.
+- Known open issue: a hard clip whose other rail sits at or above zero can
+  still be missed when the rail runs are short; a fix (clip-verdict-fix-8)
+  is in progress.
 
 It waits for the ear's screen.
 

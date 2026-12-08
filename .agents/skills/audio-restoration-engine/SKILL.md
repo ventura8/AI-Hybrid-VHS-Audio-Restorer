@@ -2270,6 +2270,9 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   reads as one scene now writes its timeline, so the single pass follows
   the curves and the tracked print: a one-scene screen made before v1.5.2
   is not comparable.
+- Control curves glide 5: with the wow warp on, piece edges are mapped
+  through `warp.inverse` before clamping `per_frame` to the piece's raw-tape
+  rows.
 - Tracked print (screens TPB, LINCAP): `tracked_print_bounded` caps scale
   and SPP raise together at 3 dB, under 8 kHz, ramped over 0.4 s; scene
   weights are held sparse (a 3 h, 200-scene tape built 2.2 GB dense).
@@ -2352,6 +2355,9 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   within 10 % read z 3-9; only the slope range and the 20 ms lag check
   refuse them, so never loosen either
   (`tests/unit/test_wow_hum_null_guard.py`).
+- Wow fixes 3 and 4: overlapping scenes are refused (WARNING, source kept,
+  stale `wow_warp.npz` removed); a multi-scene tape with no scene holding wow
+  reads its source and keeps no corrected copy.
 - Suppressor (`modules/suppressor_gain.py`; screens C, C2, D, OMLSA,
   OMLSAP, MASK): `suppress_cepstral_smoothing` with
   `suppress_cepstral_soft_prior`, `suppress_omlsa_gain` with
@@ -2371,3 +2377,10 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   a coarse quantiser leaves too few bins. cathar's declip keys
   (`cathar_declip_first`, `cathar_declip_threshold_mode` `detected`) wait
   for DECLIPF and DECLIPT.
+- Clipping verdict fixes 6 and 7: a pedestal holds `SETTLE_S` (64 samples
+  at 44.1 kHz, timed from the rate; 4 after a ramp or step) within a
+  noise-aware tolerance (max of `FLAT_TOL` x level and 6x the robust noise,
+  capped at 1e-3), and its settled level must not sit under zero; a held
+  step under 0.1 of the rail run is a staircase slope. Open: a hard clip
+  whose other rail sits at or above zero can be missed when rail runs are
+  short (clip-verdict-fix-8 in progress).
