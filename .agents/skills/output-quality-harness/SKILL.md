@@ -3855,6 +3855,29 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
     its automatic table step skips. Find waiters by command-line pattern,
     and treat a tuner as finished only on an "ended" line after the last
     "waiter started" line.
+  - Side loads during a render campaign exhaust the commit limit (the
+    desktop, 2026-12-08, 124 GB): a full pytest run, transformers
+    comparison renders, a 17 GB declip runtime check and WSL at 18-21 GB
+    ran it out at 19:03. Windows PowerShell then failed to load (error
+    0x800705af), a queue's baseline died with exit 255, and the tuner's
+    reference suppressor failed on one tape ("Unable to allocate 8.00
+    MiB") and kept the unsuppressed audio. Before any side job read
+    `Win32_OperatingSystem` `FreeVirtualMemory` and start it only with
+    25-40 GB free; keep a runtime check under about 4 GB; never run the
+    full suite mid-campaign.
+  - A stage that fails but still writes output is scored like any other:
+    the tuner cannot tell the unsuppressed fallback from a candidate.
+    Grep a candidate's `run.log` for "Failed (" before trusting its
+    scores; re-render the affected tape before the round scores, or
+    re-judge it offline with `scripts/rejudge_autotune.py`.
+  - A queue's idle wait must not read a failed process query as idle.
+    Under commit exhaustion the `Win32_Process` query failed, the queue
+    scripts' `Wait-Idle` took that for "nothing running" and started a
+    baseline beside the tuner. The queue scripts live outside the repo
+    (`D:/ai_restore_work/v152`); the safer `*_v2.ps1` copies, described
+    in its `RELAUNCH_AFTER_CRASH.md`, treat a failed query as unknown,
+    need 3 idle readings in a row, wait while free commit is under 20 GB,
+    and log every such wait. Any new queue follows that pattern.
 
 ## v1.5.2 screens (2026-12-07)
 
