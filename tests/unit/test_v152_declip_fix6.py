@@ -34,8 +34,12 @@ def test_decaying_burst_still_reads_clipped():
     assert declip_threshold.polarity_clipped(_q16(burst))
 
 
-def test_short_hold_does_not_settle():
-    values = np.concatenate([np.linspace(0.5, 0.1, 10), np.full(10, 0.1), np.linspace(0.1, 0.5, 10)])
-    assert not declip_threshold._settles(values, 0, 1, 0.5)
-    long_hold = np.concatenate([np.linspace(0.5, 0.1, 10), np.full(declip_threshold.SETTLE_HOLD, 0.1)])
+def test_short_hold_settles_only_after_a_ramp():
+    """Review fix 7: a short hold reached by a ramp is a pedestal; one reached by a smooth turn (a trough) is not."""
+    ramp = np.concatenate([np.linspace(0.5, 0.1, 10), np.full(10, 0.1), np.linspace(0.1, 0.5, 10)])
+    assert declip_threshold._settles(ramp, 0, 1, 0.5)
+    trough = _q16(0.3 + 0.2 * np.cos(2 * np.pi * 20 * np.arange(RATE // 20) / RATE)).astype(np.float64)
+    assert not declip_threshold._settles(trough, 0, 1, 0.5)
+    hold = int(round(declip_threshold.SETTLE_S * RATE))
+    long_hold = np.concatenate([np.linspace(0.5, 0.1, 10), np.full(hold, 0.1)])
     assert declip_threshold._settles(long_hold, 0, 1, 0.5)
