@@ -3802,6 +3802,24 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
     that as a skip.
   - `release.yml` has a `dry_run` input. Run 47880502146 failed on an
     MD013 line in this skill: run the Markdown gates before dispatching.
+  - Since the app exits 1 for a skipped file, a truncated input (audio of
+    0.1 s or less) in a campaign set stops a baseline. Exclude it through
+    the campaign's IA exclusion list, by the manifest's excerpt stem.
+  - In `D:\ai_restore_work\v150_night\inputs.json` the night names are
+    shifted by one against their excerpt paths, and logs show night names,
+    so a logged name can mislabel the clip actually rendered. Match by
+    excerpt stem, never by night name.
+  - The two-pass confirmation driver reuses the stored v1.5.0 night
+    renders (`night/fix`, then `night/new`) as incumbents once a
+    provenance record (`work/provenance_*.json`, keyed by incumbent
+    revision and config sha) proves on 3 clips that fresh renders decode
+    identically. An IA baseline that finishes in seconds with an empty
+    incumbent folder is therefore valid.
+  - A campaign queue that waits on a hard-coded waiter pid decides the
+    waiter has finished as soon as it is restarted under a new pid, and
+    its automatic table step skips. Find waiters by command-line pattern,
+    and treat a tuner as finished only on an "ended" line after the last
+    "waiter started" line.
 
 ## v1.5.2 screens (2026-12-07)
 
