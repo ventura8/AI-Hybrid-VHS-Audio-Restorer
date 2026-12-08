@@ -1227,6 +1227,18 @@ the channels it reads; a crackle span no longer bars it (a 150 ms gap inside
 a 40 s crackle span on the other channel read -0.1 dB SNR, now 22.5 as
 without the span).
 
+An all-channel gap split by one channel's own gap (an extension) takes one
+copy for every channel (2026-12-08): the stretch is chosen once, before any
+part is repaired, for the gap's whole outer span, so its template sits clear
+of the extension, which reads zeros until filled, and every part, the
+extension included, copies its share of that stretch with its gain read
+there. Each channel used to choose on the channels' mean with the other
+parts half filled: on a stereo vibrato tone at 8 kHz (a 200 ms gap on both
+channels, 37.5 ms more on one) the two channels took different stretches,
+the split span read -10.3 / -20.9 dB error against the clean signal and the
+extension -4.0 dB (-8.5 with the copy off); now one stretch, -19.0 / -21.0
+dB and -15.8 dB (`tests/unit/test_gap_repair_fix_5.py`).
+
 On speech the copy fits poorly: on a synthetic voice (gliding pitch, three
 formants) 144 gaps of 100-300 ms took best scores of 0.67-0.85 (p5-p95) and
 copies of -3.7 to 0 dB SNR, all over 0.6, while a synthetic four-note melody
