@@ -1765,7 +1765,12 @@ its own hum series and finds its own glitch train.
   50 Hz swelling with the loud passages made the fundamental follow the
   programme, so a note must now follow it on its third harmonic as well;
   the broadband level is read Hann-windowed with the bins within 3 Hz of
-  each mains harmonic left out. The trade: far from its
+  each mains harmonic left out. Round 11: each 30 s block reads its own
+  fundamental within 1.5 Hz of the middle's, and the frame levels and the
+  broadband guard are centred on it: 600 s of hum drifting 3 % end to end
+  read its far frames 8-13 dB low and was refused, and a buzz's drifted
+  upper harmonics left the guard. 1.5 % end to end read only 1.8 dB low
+  (10th percentile) and passed before and after. The trade: far from its
   evidence, a note within
   0.27 Hz of a drifted hum, or a quiet one on its fundamental, is taken. On 16
   kHz fixtures hum at -40 to -26 dBFS and at 50.25 Hz comes down 26-29 dB, and a

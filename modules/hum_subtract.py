@@ -138,6 +138,10 @@ COUPLING_MAX_R = 0.6
 COUPLING_MIN_FRAMES = 8
 PERSIST_BLOCK_FRAMES = 30
 MAINS_GUARD_HZ = 3.0
+# Review round 11: the fundamental was read on the middle 20 s only, and a tape's speed drift (1-2 % over 10
+# minutes, 0.5-1 Hz at 50 Hz) moved the hum off it far from the middle: the frames there read 2-6 dB low and real
+# hum was refused. Each `PERSIST_BLOCK_FRAMES` block now reads its own fundamental within `TRACK_MAX_HZ` of the
+# span's (`block_f0`), and both the line levels and the broadband guard are centred on it.
 # A fundamental is measured on at most `EVIDENCE_MAX_S` of audio, as the peak over `TRACK_MAX_HZ` either side of its
 # nominal value of the summed power of the low harmonics, on a transform zero-padded to `F0_RESOLUTION_HZ` bins.
 # The tape's evidence for a span is read on the hum spans nearest it in time, at most `EVIDENCE_MAX_SPANS` of them
@@ -563,8 +567,14 @@ def streamed_readings(read, length, sample_rate, hz):
     for first in range(0, count, PERSIST_BLOCK_FRAMES):
         frames = min(PERSIST_BLOCK_FRAMES, count - first)
         block = np.asarray(read(first * frame, frames * frame), dtype=np.float64)
-        parts.append(frame_readings(block, sample_rate, hz, np.arange(frames) * frame, frame))
+        parts.append(frame_readings(block, sample_rate, block_f0(block, sample_rate, hz), np.arange(frames) * frame, frame))
     return np.concatenate([part[0] for part in parts], axis=1), np.concatenate([part[1] for part in parts])
+
+
+def block_f0(block, sample_rate, hz):
+    """The block's own fundamental within `TRACK_MAX_HZ` of `hz` (`peak_f0` on its `TRACK_HARMONICS` low lines), so a
+    tape's speed drift over a long span does not move the hum off the frequency its frames are read at."""
+    return peak_f0(block, sample_rate, hz, np.arange(1.0, TRACK_HARMONICS + 1.0))
 
 
 def frame_readings(signal, sample_rate, hz, starts, frame):
