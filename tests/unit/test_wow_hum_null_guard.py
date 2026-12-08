@@ -2,10 +2,13 @@
 
 A hum and a whine wobbling on their own at rates within 10 % of each other reach Fisher's z far above `MIN_Z`
 (8.7-9.2 on 30 s scenes) because the Bartlett count cannot tell two sinusoids that drift in and out of phase from
-one shared drift. Only the slope range and the 20 ms lag check in `_follows` refuse them, so loosening either must
-fail here. The generator is the review probe's (0.3 % peak sinusoidal wobbles at 0.5-3 Hz, the hum's rate 0.9-1.1
-times the whine's, a 2nd mains harmonic over hiss), sampled at 4 kHz so the 60 s scenes stay fast."""
+one shared drift. On 30-60 s scenes only the slope range and the 20 ms lag check in `_follows` refuse them, so
+loosening either must fail here. On 12 s scenes some are refused earlier by z under `MIN_Z`: seed 4 at 50 Hz
+(z 1.6), seed 4 at 60 Hz (z 1.6) and seed 6 at 60 Hz (z 1.0). The generator is the review probe's (0.3 % peak
+sinusoidal wobbles at 0.5-3 Hz, the hum's rate 0.9-1.1 times the whine's, a 2nd mains harmonic over hiss), sampled
+at 4 kHz so the 60 s scenes stay fast."""
 
+import re
 import types
 
 import numpy as np
@@ -66,13 +69,33 @@ def _reading(track, mono):
     return hum["hz"], wow_hum.compare(track, hum, RATE)
 
 
+def _follow_refusal(reason):
+    """(z, slope, lag in ms) of the follow check's refusal `reason`; fails on any other reason."""
+    found = re.search(r"does not follow it, z (-?[\d.]+), slope (-?[\d.]+), lag (-?\d+) ms$", reason)
+    assert found is not None, reason
+    return tuple(float(value) for value in found.groups())
+
+
+def _slope_or_lag_out(slope, lag_ms):
+    """Whether the slope sits outside `SLOPE_RANGE` or the lag past `MAX_LAG_S`."""
+    slope_out = not wow_correct.SLOPE_RANGE[0] <= slope <= wow_correct.SLOPE_RANGE[1]
+    return slope_out or abs(lag_ms) > wow_hum.MAX_LAG_S * 1000
+
+
 @pytest.mark.parametrize("seconds", [12.0, 30.0, 60.0])
 @pytest.mark.parametrize("mains", [50.0, 60.0])
 @pytest.mark.parametrize("seed", [4, 6, 7])
 def test_sinusoidal_near_rate_null_is_refused(seconds, mains, seed):
     track, mono = _sinusoidal_null(seconds, mains, seed)
     assert _reading(track, mono)[0] == 2 * mains
-    assert wow_hum.hum_refusal(track, mono, RATE) != ""
+    z, slope, lag_ms = _follow_refusal(wow_hum.hum_refusal(track, mono, RATE))
+    assert z < wow_hum.MIN_Z or _slope_or_lag_out(slope, lag_ms)
+
+
+def _assert_refused_on_slope_alone(z, slope, lag):
+    """z and the lag pass, and `_follows` still refuses: the slope is the reason."""
+    assert z >= wow_hum.MIN_Z and abs(lag) <= wow_hum.MAX_LAG_S
+    assert not wow_hum._follows(z, slope, lag)
 
 
 @pytest.mark.parametrize("seconds, mains, seed", SLOPE_REFUSED)
@@ -80,11 +103,12 @@ def test_high_z_nulls_are_refused_by_the_slope_alone(seconds, mains, seed, monke
     """z alone would accept these: the slope range is what refuses them, and a wider range accepts them."""
     track, mono = _sinusoidal_null(seconds, mains, seed)
     z, slope, lag = _reading(track, mono)[1]
-    assert z >= wow_hum.MIN_Z and abs(lag) <= wow_hum.MAX_LAG_S
-    assert not wow_correct.SLOPE_RANGE[0] <= slope <= wow_correct.SLOPE_RANGE[1]
-    assert not wow_hum._follows(z, slope, lag)
+    _assert_refused_on_slope_alone(z, slope, lag)
+    _, refused_slope, _ = _follow_refusal(wow_hum.hum_refusal(track, mono, RATE))
+    assert not wow_correct.SLOPE_RANGE[0] <= refused_slope <= wow_correct.SLOPE_RANGE[1]
     monkeypatch.setattr(wow_correct, "SLOPE_RANGE", (0.0, wow_correct.SLOPE_RANGE[1]))
     assert wow_hum._follows(z, slope, lag)
+    assert wow_hum.hum_refusal(track, mono, RATE) == ""
 
 
 @pytest.mark.parametrize("seconds", [12.0, 30.0, 60.0])
