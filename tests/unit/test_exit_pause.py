@@ -88,6 +88,13 @@ def test_the_window_check_reads_the_console_window_and_its_owner(monkeypatch, hw
     assert exit_pause.console_window_visible() is expected
 
 
+def test_a_failing_window_check_does_not_pause(monkeypatch):
+    """No user32 (or a call that raises) reads as nobody watching, never as a crash at exit."""
+    monkeypatch.setattr(exit_pause.sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "windll", types.SimpleNamespace(), raising=False)
+    assert exit_pause.console_window_visible() is False
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="a hidden conhost is Windows'")
 def test_a_real_hidden_console_does_not_pause(tmp_path):
     """The 2026-12-08 launch: a fresh, hidden console inherited on stdin and stdout."""

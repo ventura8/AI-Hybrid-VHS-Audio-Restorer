@@ -50,8 +50,21 @@ def console_window_visible():
     """
     if sys.platform != "win32":
         return True
-    user32 = ctypes.windll.user32
-    hwnd = ctypes.windll.kernel32.GetConsoleWindow()
+    try:
+        return _win_console_visible()
+    except (AttributeError, OSError):
+        return False
+
+
+def _win_console_visible():
+    """GetConsoleWindow, then its own or its owner's visibility; HWNDs typed as pointers so none is truncated."""
+    hwnd_t = ctypes.c_void_p
+    kernel32, user32 = ctypes.windll.kernel32, ctypes.windll.user32
+    kernel32.GetConsoleWindow.restype = hwnd_t
+    user32.GetWindow.argtypes = (hwnd_t, ctypes.c_uint)
+    user32.GetWindow.restype = hwnd_t
+    user32.IsWindowVisible.argtypes = (hwnd_t,)
+    hwnd = kernel32.GetConsoleWindow()
     if not hwnd:
         return False
     owner = user32.GetWindow(hwnd, _GW_OWNER)
