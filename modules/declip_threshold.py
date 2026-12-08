@@ -403,7 +403,7 @@ def _no_overshoot(values, lo, hi, level):
 # on past its crossing to the other polarity's crest, which no rail holds near 0.
 def _settles(values, index, step, level):
     """True when `values` from `index` (direction `step`, at most `CREST_SPAN` samples) falls without rising by over
-    `FLAT_TOL` of `level` onto `CLIP_MIN_RUN` held samples over `-PEAK_SHARE * level`."""
+    `FLAT_TOL` of `level` onto a level over `-PEAK_SHARE * level` held `SETTLE_HOLD` samples."""
     first, stop = (max(index + 1 - CREST_SPAN, 0), index + 1) if step < 0 else (index, index + CREST_SPAN)
     side = values[first:stop][::step]
     moves = np.diff(side)
@@ -414,7 +414,18 @@ def _settles(values, index, step, level):
     if not len(settled):
         return False
     first = int(settled[0])
-    return bool(np.all(moves[:first] <= tol)) and side[first] > -PEAK_SHARE * level
+    return bool(np.all(moves[:first] <= tol)) and side[first] > -PEAK_SHARE * level and _holds_long(side, first, tol)
+
+
+# Review fix 6: a 16-bit low-frequency trough repeats its sample for a handful of samples (a 20 Hz sine of 0.65 at
+# 44.1 kHz holds about 5) and then turns back, while a DC hold or a mute pedestal stays put far longer.
+SETTLE_HOLD = 64
+
+
+def _holds_long(side, first, tol):
+    """True when `side` stays within `tol` of `side[first]` for `SETTLE_HOLD` samples from `first`."""
+    stretch = side[first:][:SETTLE_HOLD]
+    return len(stretch) == SETTLE_HOLD and bool(np.all(np.abs(stretch - side[first]) <= tol))
 
 
 def _pedestal(values, lo, hi, level):
