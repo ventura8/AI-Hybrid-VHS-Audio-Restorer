@@ -1620,6 +1620,20 @@ its own hum series and finds its own glitch train.
   inverted, explains to within half its size keeps the unmoved negative
   scale, so the opposite-polarity transient of round 10 is still refused.
   A non-finite median (NaN energy) refuses nothing, like a zero one.
+  Round 12 (`tests/unit/test_headswitch_buzz_round12.py`): round 11
+  scaled each moved median by the unmoved one's energy, so the move that
+  drops the first (largest) sample read a wrong scale and shape. Each move
+  is now scaled by its own energy, and a change keeps the unmoved scale, of
+  either sign, only where the unmoved median explains it to within half the
+  change's own size and the change is at least half the median's size; a
+  small change is no longer forced negative. On a sweep of synthetic
+  heads (period 2-12 samples by 0.25, decay 0.5-0.95, phase 0, 0.6 and
+  pi/2, 3 noise seeds at 0.02, a field moved -1/0/+1 sample, either sign,
+  amplitude 0.3-2.0; 175,680 cases, 1,440 with a near-zero median left
+  out) round 10 misread 33,554 fields, round 11 15,210 and round 12 2,501.
+  Every one left fails both signs alike: a period near 2 samples, or 4 at
+  phase 0, where the moved median is the inverted one scaled, so no
+  reading can tell the two apart.
   Its cost has no bound but the span's length: 60 s of NTSC buzz (3,596
   glitches, one CPU thread, 2026-12-03) took 196 s, about 3.3 times real
   time, so an hour of buzz (about 216,000 glitches) would take about 3.3 h.
