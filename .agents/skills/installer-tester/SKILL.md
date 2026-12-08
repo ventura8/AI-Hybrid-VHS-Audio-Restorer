@@ -32,18 +32,34 @@ installation workflow (`install_dependencies.ps1` and `start.bat`).
 
 ## One Pinned FFmpeg on Every Platform
 
-Both installers pin FFmpeg 9.0.2 by exact URL and sha256 and install it into
+Both installers pin FFmpeg 9.1 by exact URL and sha256 and install it into
 the venv; the app uses that copy, never a system one (the user, 2026-12-02:
 macOS too, no Homebrew, not even with a warning). Ubuntu 26.10 ships 8.1, and
 a distro or Homebrew FFmpeg of another version can move the output.
 
-- `install_dependencies.ps1`: gyan.dev essentials build into `.venv\Scripts`.
+- `install_dependencies.ps1`: gyan.dev essentials build into `.venv\Scripts`
+  (GyanD/codexffmpeg's release asset as the fallback, the same sha256).
+  Since v1.5.2 it runs `ffmpeg -version` and `ffprobe -version` and replaces
+  both when either is missing or names another version than
+  `$ffmpegPinVersion`. Before, a present `ffmpeg.exe` was kept whatever its
+  version: every local venv still ran 9.0.1 under the 9.0.2 pin
+  (`tests/unit/test_install_dependencies_sh_ffmpeg.py`). Rerunning the
+  installer on a venv that a render runs from swaps its FFmpeg mid-render.
+- Bumping the pin: the version in `$ffmpegPinVersion` and both URLs, the
+  zip's sha256 (gyan.dev's `.sha256` URL answered 503 on 2026-12-08; GitHub
+  publishes the asset's digest), `FFMPEG_PIN_VERSION` and the four
+  `ffmpeg_pin_for` rows in the shell installer (each `.zip.sha256` beside
+  the zip on martin-riedl.de, checked against a download), then the
+  identity check: PCM of every mode's intermediates and final, old build
+  against new. 9.0.2 to 9.1 was bit-identical in `auto_pure_linear`,
+  `cathar`, `vhs_native` and `auto_ffmpeg_native`; only the AAC finals
+  moved (the 9.1 AAC encoder), and those need the ear's confirmation.
 - `install_dependencies.sh`: the static builds of ffmpeg.martin-riedl.de for
   `linux-amd64`, `linux-arm64`, `macos-amd64` and `macos-arm64` into
   `.venv/bin` (`ffmpeg_pin_for`: URL path, ffmpeg.zip and ffprobe.zip sha256),
   unpacked with the venv's Python `zipfile`, the macOS quarantine flag cleared.
   BtbN publishes only floating `n9.1-latest` builds and johnvansickle stopped
-  at 7.0.2, so neither can pin 9.0.2. Any other OS or CPU stops the installer.
+  at 7.0.2, so neither can pin 9.1. Any other OS or CPU stops the installer.
 - `modules/binary_lookup.py::_get_scripts_dirs` (imported by
   `modules/utils.py`) lists `Path(sys.executable).parent` and `.venv/bin`
   before the resolved interpreter directory: a POSIX venv's `python` links
