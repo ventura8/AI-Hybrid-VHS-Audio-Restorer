@@ -143,6 +143,9 @@ def correct_file(source, target, bounds):
     """`source` written to `target` with each `(start, stop)` span (samples) corrected on its own; the rest copied
     blockwise. The file is written to a partial and published with `os.replace` (`hygiene.atomic_target`); the
     corrected scenes' time maps are saved beside it (`wow_warp.WARP_NAME`), so pass 1's positions follow the warp."""
+    if _overlapping(bounds):
+        log_msg("    [Wow] WARNING: the scenes overlap; wow correction skipped, the tape goes on as it is.", level="WARNING")
+        return source
     warps = []
     with sf.SoundFile(str(source)) as reader, atomic_target(target) as partial:
         with sf.SoundFile(
@@ -158,6 +161,12 @@ def correct_file(source, target, bounds):
         rate = reader.samplerate
     save_warp(Path(target).parent / WARP_NAME, warps, rate)
     return Path(target)
+
+
+def _overlapping(bounds):
+    """True when two `(start, stop)` spans overlap: correcting both would write their shared frames twice."""
+    spans = sorted(bounds)
+    return any(nxt[0] < prev[1] for prev, nxt in zip(spans, spans[1:]))
 
 
 def _read(reader, first, count):
