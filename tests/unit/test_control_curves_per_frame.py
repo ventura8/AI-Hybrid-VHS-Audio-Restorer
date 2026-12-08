@@ -76,3 +76,17 @@ def test_reference_ramp_odd_width_is_centred():
     out = reference_suppress.ramp(values, times)
     assert np.allclose(out[:100] + out[::-1][:100], 1.0)
     assert np.array_equal(out, control_curves.ramp(values, times))
+
+
+def test_frames_near_a_cut_hold_their_own_piece_edge_row():
+    """Pieces [(0, 10 hop, 0), (50 hop, 60 hop, 10 hop)]: the frames at tape 9.6-10 hop hold row 9, never reading
+    toward row 10 (dropped tape); the second piece's first half row holds row 50."""
+    rows = {"level_db": np.full(COUNT, -20.0), "floor_db": np.full((COUNT, 3), -70.0), "route": np.zeros(COUNT, dtype=int)}
+    pieces = [(0, 10 * HOP, 0), (50 * HOP, 60 * HOP, 10 * HOP)]
+    timeline = analysis_timeline.Timeline(RATE, HOP, rows, np.array([1e3, 4e3, 8e3]), np.array([]), pieces)
+    offsets = np.arange(COUNT, dtype=np.float64)
+    times = np.array([9.6, 9.8, 9.99, 10.0, 10.2]) * HOP / RATE
+    out = control_curves.per_frame(timeline, offsets, None, times)
+    assert np.allclose(out, [9.0, 9.0, 9.0, 50.0, 50.0])
+    inside = control_curves.per_frame(timeline, offsets, None, np.array([5.0, 15.0]) * HOP / RATE)
+    assert np.allclose(inside, [4.5, 54.5])
