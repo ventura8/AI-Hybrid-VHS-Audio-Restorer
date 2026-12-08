@@ -84,9 +84,12 @@ ALLOWED_HOSTS = frozenset(("github.com", "raw.githubusercontent.com"))
 
 def https_opener():
     """An opener that speaks HTTPS only: no file:, ftp:, data: or plain http: handler,
-    so a URL or redirect to another scheme raises URLError."""
+    so a URL or redirect to another scheme raises URLError. The environment's HTTPS
+    proxy (HTTPS_PROXY, NO_PROXY) is honoured; proxies for other schemes are dropped."""
+    proxies = {scheme: url for scheme, url in urllib.request.getproxies().items() if scheme == "https"}
     opener = urllib.request.OpenerDirector()
     for handler in (
+        urllib.request.ProxyHandler(proxies),
         urllib.request.UnknownHandler(),
         urllib.request.HTTPSHandler(),
         urllib.request.HTTPRedirectHandler(),
