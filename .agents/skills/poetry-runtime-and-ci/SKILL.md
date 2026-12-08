@@ -167,6 +167,12 @@ What the v1.5.0 refresh moved and proved:
   fixture settings (`--noise-scale 0 --noise-w 0`) came out byte-identical
   under both runtimes on three voices (en_US-lessac, de_DE-thorsten,
   ar_JO-kareem), so a rebuilt realistic-v2 set keeps its programme.
+- v1.5.2 (2026-12-08, lock-only from the throwaway Poetry 2.5.2): narwhals
+  2.30.0 to 2.31.0 (ml group, nothing on the render path) was the only change
+  `poetry update --lock narwhals` made to the main lock. Piper's pin
+  1.8.0 to 1.9.0 moved only piper-tts in its lock. Piper 1.9.0 can change
+  the generated fixture waveforms: regenerate the fixture matrix and rerun
+  the hardware validation once no render campaign uses the venvs.
 
 ### 2b. Worktree Junctions and the Venvs Renders Use
 

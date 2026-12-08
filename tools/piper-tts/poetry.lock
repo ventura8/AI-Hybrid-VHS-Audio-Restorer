@@ -768,18 +768,18 @@ test = ["Faker (>=1.0.8)", "allpairspy (>=2)", "click (>=6.2)", "pytest (>=6.0.1
 
 [[package]]
 name = "piper-tts"
-version = "1.8.0"
+version = "1.9.0"
 description = "Fast and local neural text-to-speech engine"
 optional = false
 python-versions = ">=3.9"
 groups = ["main"]
 files = [
-    {file = "piper_tts-1.8.0-cp39-abi3-macosx_10_9_x86_64.whl", hash = "sha256:98c7dd791b2be0f8732e5c9cefd86c54200ac0360e43c643c937bf18ac0e941a"},
-    {file = "piper_tts-1.8.0-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:33e7425933e9290fe651ae127916ed1ca6104cfa3d94e9049295dd3a5c449382"},
-    {file = "piper_tts-1.8.0-cp39-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:3f60c1917de6d8e8033f395878ad3f88f6dfee88a8b05f98971a275f76a38484"},
-    {file = "piper_tts-1.8.0-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:25b4d3f31ff70c8fa7151908e00aaa5650cbdf16bca8fcf21299f3941b89a7d3"},
-    {file = "piper_tts-1.8.0-cp39-abi3-win_amd64.whl", hash = "sha256:5da9bfdb05dfe15da3536859d422e605483ffa6d2b3ec2c5b9593bae6b5aa6a4"},
-    {file = "piper_tts-1.8.0.tar.gz", hash = "sha256:830588aded347df579c91a32703e0fc2a3685d84f1e3533b14f2de69135d4904"},
+    {file = "piper_tts-1.9.0-cp39-abi3-macosx_10_9_x86_64.whl", hash = "sha256:8be22714a4f25954222c01995a00b07a227396139de870f90015d2e49cee80f1"},
+    {file = "piper_tts-1.9.0-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:2ee82c61cfece029fa2e892357321c0a94e579663bf48277019dbd67d8aacc5d"},
+    {file = "piper_tts-1.9.0-cp39-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:906f77eee7695d42ce15fda6a69559ad281ce834822462d096a4061575015320"},
+    {file = "piper_tts-1.9.0-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:4be8082097089185fcdc69b7b818413a0294522119d21e90dad511f6b7ab5dc9"},
+    {file = "piper_tts-1.9.0-cp39-abi3-win_amd64.whl", hash = "sha256:58f34a4fb6e95f9a114edde28c3bce238e241e867ccebae0ac56f760f2e6d0f8"},
+    {file = "piper_tts-1.9.0.tar.gz", hash = "sha256:1934ffb206587cf19503dfb3f80d9ff6d85504bce28c452cbd7c04dceab15f6c"},
 ]
 
 [package.dependencies]
@@ -796,8 +796,8 @@ alignment = ["onnx (>=1,<2)"]
 dev = ["black (==24.8.0)", "build (==1.2.2)", "cmake (>=3.18,<4)", "flake8 (==7.1.1)", "isort (==5.13.2)", "mypy (==1.14.0)", "ninja (>=1,<2)", "onnx (>=1,<2)", "pylint (==3.2.7)", "pytest (==8.3.4)", "scikit-build (<1)"]
 http = ["flask (>=3,<4)"]
 ja = ["pyopenjtalk-plus (>=0.4,<1)"]
-th = ["pandas (>=2,<3)", "tltk (>=1.6.8,<1.11)", "unicode-rbnf (>=2.4.0,<3)"]
-train = ["cython (>=3,<4)", "jsonargparse[signatures] (>=4.27.7)", "librosa (<1)", "lightning (>=2,<3)", "onnx (>=1,<2)", "pysilero-vad (>=2.1,<3)", "tensorboard (>=2,<3)", "tensorboardX (>=2,<3)", "torch (>=2,<3)"]
+th = ["pandas (>=2,<3)", "requests (>=2,<3)", "tltk (>=1.6.8,<1.11)", "unicode-rbnf (>=2.4.0,<3)"]
+train = ["cython (>=3,<4)", "jsonargparse[signatures] (>=4.27.7)", "librosa (<1)", "lightning (>=2,<3)", "onnx (>=1,<2)", "pysilero-vad (>=2.1,<3)", "scikit-build (<1)", "tensorboard (>=2,<3)", "tensorboardX (>=2,<3)", "torch (>=2.5,<3)"]
 zh = ["g2pW (>=0.1.1,<1)", "sentence-stream (>=1.2.1,<2)", "transformers (>=4,<6)", "unicode-rbnf (>=2.4.0,<3)"]
 
 [[package]]
@@ -1638,4 +1638,4 @@ zstd = ["backports-zstd (>=1.0.0) ; python_version < \"3.14\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.13"
-content-hash = "f7d8594a0ed549c11599f3c568e2da376d86d7019b82304448d53cd8b0cd74fa"
+content-hash = "35f33383d9e0e3ab2b64df5cc5ac6d6d3ac6d69b4c64438aaca3671962851aea"
