@@ -38,14 +38,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-if hasattr(sys.stderr, "reconfigure"):
-    sys.stderr.reconfigure(encoding="utf-8")
-
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from modules.ear import pair_alignment
 from modules.ear.levels import measure
@@ -53,6 +49,11 @@ from modules.hardware import get_gpu_name
 from modules.utils import FFMPEG_BIN
 from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
 from scripts.ia_benchmark_common import _run_mode_restoration
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
 
 
 def _extract(video_path, target):

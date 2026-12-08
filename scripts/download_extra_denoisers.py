@@ -17,6 +17,7 @@ import hashlib
 import io
 import sys
 import tarfile
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -77,6 +78,29 @@ SHA-256 as fetched:
 
 
 PINNED_URLS = frozenset((DFN_URL, HIST_URL, HIST_UNET_URL))
+# The hosts the pinned URLs and GitHub's redirects resolve to.
+ALLOWED_HOSTS = frozenset(("github.com", "raw.githubusercontent.com"))
+
+
+def https_opener():
+    """An opener that speaks HTTPS only: no file:, ftp:, data: or plain http: handler,
+    so a URL or redirect to another scheme raises URLError."""
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.UnknownHandler(),
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPRedirectHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPErrorProcessor(),
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
+def pinned_https(url):
+    """Whether `url` is one of the pinned URLs, on HTTPS, on an allowed host."""
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme == "https" and parts.hostname in ALLOWED_HOSTS and url in PINNED_URLS
 
 
 def sha256_bytes(data):
@@ -92,9 +116,9 @@ def sha256_file(path):
 
 def fetch(url, expected):
     """The bytes at `url`; refused unless they hash to `expected`."""
-    if not url.startswith("https://") or url not in PINNED_URLS:
+    if not pinned_https(url):
         raise SystemExit(f"{url}: not one of the pinned URLs; refusing to fetch it")
-    with urllib.request.urlopen(url) as response:
+    with https_opener().open(urllib.request.Request(url)) as response:
         data = response.read()
     actual = sha256_bytes(data)
     if actual != expected:

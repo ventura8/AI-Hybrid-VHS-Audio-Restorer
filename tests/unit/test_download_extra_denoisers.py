@@ -3,6 +3,8 @@
 import hashlib
 import io
 import tarfile
+import urllib.error
+import urllib.request
 import zipfile
 
 import pytest
@@ -23,15 +25,31 @@ class _Response(io.BytesIO):
 
 
 def _serve(monkeypatch, pages):
-    """`urlopen` answers from `pages` (url -> bytes) and records each URL."""
+    """The HTTPS opener answers from `pages` (url -> bytes) and records each URL."""
     asked = []
 
-    def urlopen(url):
-        asked.append(url)
-        return _Response(pages[url])
+    class _Opener:
+        def open(self, request):
+            asked.append(request.full_url)
+            return _Response(pages[request.full_url])
 
-    monkeypatch.setattr(dl.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(dl, "https_opener", _Opener)
     return asked
+
+
+def test_https_opener_has_no_handler_for_other_schemes():
+    """Only HTTPS opens: a file:, data: or plain http: URL, or a redirect to one, has no handler."""
+    opener = dl.https_opener()
+    assert any(isinstance(h, urllib.request.HTTPSHandler) for h in opener.handlers)
+    for url in ("file:///etc/passwd", "data:,x", "http://github.com/x"):
+        with pytest.raises(urllib.error.URLError):
+            opener.open(url)
+
+
+def test_pinned_https_needs_scheme_host_and_pin():
+    assert dl.pinned_https(dl.DFN_URL)
+    assert not dl.pinned_https(dl.DFN_URL.replace("https://", "http://"))
+    assert not dl.pinned_https("https://example.com/DeepFilterNet3_onnx.tar.gz")
 
 
 def _tar(members):

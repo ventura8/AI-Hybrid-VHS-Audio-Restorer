@@ -23,14 +23,10 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-if hasattr(sys.stderr, "reconfigure"):
-    sys.stderr.reconfigure(encoding="utf-8")
-
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from modules.filters import (
     CRT_MIN_PROMINENCE,
@@ -44,6 +40,11 @@ from modules.filters import (
 )
 from scripts.benchmark_ia_corpus_batch import _extract_audio_pcm
 from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
 
 # The window the current detectors use, and the cap on how many such windows the
 # whole-file comparison walks. 120 windows of 32768 covers ~89 s at 44.1 kHz, well beyond
