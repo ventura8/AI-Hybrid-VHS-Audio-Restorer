@@ -3339,6 +3339,20 @@ chain, suppressor, polish, mux) belongs in it too. `run_phase_crt.cmd`
 and `run_phase_v2b.next5.cmd` pass the switch on their ia, rv2 and
 rv2joined steps.
 
+`--mode cathar` (default `auto`, which keeps every path and byte) renders
+both sides in `process_mode: cathar` (`*_Cathar_Cleaned`;
+`scripts/confirm_presets_mode.py`), for keys only cathar reads (the declip
+keys tied under auto, which picks APL). The mode reaches the incumbent's
+config and provenance key (`incumbent_<key>` under a key no auto run
+makes), the run folder (`<presets>_cathar_<features>`), the rv2 baseline
+set (`<kind>_v151_base_cathar`, runs `cathar__<kind>_incumbent`) and the
+held-out incumbent (`<holdout-root>/incumbent_cathar`); night/fix and
+night/new (auto renders) are never read. A cathar baseline pre-render
+writes `baseline_cathar_<set>.done` (`confirm_presets_mode.marker`). The
+declip keys (`cathar_declip_threshold_mode`, `cathar_declip_method`,
+`cathar_declip_first`, `declip_verdict`) are in `SINGLE_PASS_KEYS`: they
+act before pass 1 cuts.
+
 `python -m scripts.report_two_pass_confirmation RUN_DIR... [--out FILE]`
 turns the runs' outputs (`local_verdict.json`, the `*_confirm_trips.txt`
 files, a held-out set's when present, `rv2_reference.json`, the candidate

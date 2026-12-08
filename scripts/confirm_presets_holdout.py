@@ -11,6 +11,7 @@ pair is scored at the calibrated listener, tallied strictly against tata_v4 (`he
 import json
 from pathlib import Path
 
+from scripts import confirm_presets_mode as mode_settings
 from scripts import confirm_two_pass_presets as driver
 from scripts.confirm_presets_feature import half
 from scripts.confirm_presets_plumbing import pool, write_summary
@@ -36,7 +37,8 @@ def step_holdout(ctx, out, presets, args):
         report = scores / f"{name}.json"
         if report.exists():
             return report
-        base, new = driver.first_output(root / "incumbent", name), driver.first_output(cand, name)
+        suffix = mode_settings.suffix(ctx)
+        base, new = driver.first_output(root / mode_settings.holdout_incumbent(ctx), name, suffix), driver.first_output(cand, name, suffix)
         if not (base and new):
             return ctx.log(f"heldout: {name} missing (S {base is not None}, P {new is not None})")
         return driver.validate(ctx, root / "src" / f"{name}.mkv", base, new, report, out / "cache_holdout")

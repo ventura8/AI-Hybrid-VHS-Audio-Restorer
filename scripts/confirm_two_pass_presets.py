@@ -3,7 +3,7 @@
 usage: python -m scripts.confirm_two_pass_presets [PRESET ...] [--steps local,ia,rv2] [--only NAME[,NAME...]] [--max-clips N]
            [--no-wait] [--work-root DIR] [--night-root DIR] [--incumbent-repo DIR] [--incumbent-rev REV]
            [--search] [--search-knobs FILE] [--holdout-root DIR] [--rv2-root DIR]
-           [--feature KEY[=VALUE] ...] [--split laptop|desktop] [--all-inputs]
+           [--feature KEY[=VALUE] ...] [--split laptop|desktop] [--all-inputs] [--mode auto|cathar]
        python -m scripts.confirm_two_pass_presets scenes OUT_JSON CACHE_DIR LIST_FILE
 
 The candidate is this checkout with `two_pass_candidates` set to PRESET... ([] when none are named); the incumbent is
@@ -50,6 +50,13 @@ Every step resumes. See the output-quality-harness skill, "Confirming two-pass p
 --all-inputs renders every ia and rv2 input on both sides instead (no scene count, no skip proof), for a key that also
 changes the single pass; the mode goes to the run folder's inputs_mode.json, and a --feature key known to change the
 single pass is refused in those steps without it (scripts/confirm_presets_inputs.py).
+
+--mode cathar (default auto) renders both sides in process_mode cathar (`*_Cathar_Cleaned`), for a key only cathar
+reads (cathar_declip_threshold_mode, cathar_declip_first). Interface other tools rely on: the flag `--mode cathar`;
+a cathar baseline pre-render's markers are `baseline_cathar_<set>.done`; everything else is as in auto. A cathar run
+never reuses an auto render: its incumbent key carries the mode, night/fix and night/new are not read, the rv2 baseline
+set is `<kind>_v151_base_cathar`, the held-out incumbent `incumbent_cathar/` and the run folder is tagged `cathar`.
+`--mode auto` keeps every path and byte (scripts/confirm_presets_mode.py).
 """
 
 import argparse
@@ -67,6 +74,7 @@ import yaml
 
 from scripts import confirm_presets_feature as feature_settings
 from scripts import confirm_presets_inputs as inputs_mode
+from scripts import confirm_presets_mode as mode_settings
 from scripts import confirm_presets_search as search_settings
 from scripts.cli_paths import checked_name, checked_number, checked_python, checked_token, confined_path, scratch_dir
 from scripts.confirm_presets_plumbing import (
@@ -138,6 +146,7 @@ class Context:
         self.render_skips = {}
         self.search = search_settings.from_args(args)
         self.features = feature_settings.from_args(args)
+        self.mode = mode_settings.from_args(args)
         self.split = getattr(args, "split", None)
         self.all_inputs = bool(getattr(args, "all_inputs", False))
         rv2_root = getattr(args, "rv2_root", None)
@@ -189,9 +198,10 @@ def wait_idle(ctx, no_wait):
 # ----------------------------------------------------------------------------- configuration and judging
 
 
-def config_text(repo, candidates=None, search=None, features=None):
-    """`repo`'s config.yaml, with `two_pass_candidates` set to `candidates` unless None, `search`'s and `features`' keys set."""
-    text = (repo / CONFIG_NAME).read_text(encoding="utf-8")
+def config_text(repo, candidates=None, search=None, features=None, mode=mode_settings.AUTO):
+    """`repo`'s config.yaml in `mode`, with `two_pass_candidates` set to `candidates` unless None, `search`'s and
+    `features`' keys set."""
+    text = mode_settings.apply((repo / CONFIG_NAME).read_text(encoding="utf-8"), mode)
     if candidates is None:
         return text
     text, count = re.subn(r"^two_pass_candidates:.*$", f"two_pass_candidates: {json.dumps(candidates)}", text, flags=re.M)
@@ -203,15 +213,21 @@ def config_text(repo, candidates=None, search=None, features=None):
 
 def candidate_config(ctx, presets):
     """The candidate checkout's config with `presets`, the run's search settings and its features."""
-    return config_text(ctx.candidate, presets, ctx.search, ctx.features)
+    return config_text(ctx.candidate, presets, ctx.search, ctx.features, mode_settings.of(ctx))
+
+
+def incumbent_config(ctx):
+    """The incumbent checkout's config in the run's mode."""
+    return config_text(ctx.incumbent, mode=mode_settings.of(ctx))
 
 
 def grid_file(ctx, out, label, candidates):
-    """tata_v4 with one auto-mode variant: `candidates` None renders the incumbent (no override)."""
+    """tata_v4 with one variant in the run's mode: `candidates` None renders the incumbent (no override)."""
     grid = yaml.safe_load((ctx.candidate / GRID_REL).read_text(encoding="utf-8"))
-    grid["engines"] = {"auto": {"process_mode": "auto", "suffix": SUFFIX}}
+    mode = mode_settings.of(ctx)
+    grid["engines"] = {mode: {"process_mode": mode, "suffix": mode_settings.suffix(ctx)}}
     variant = {} if candidates is None else {"two_pass_candidates": candidates, **ctx.search.overrides(), **ctx.features.overrides()}
-    grid["variants"] = {"auto": {label: variant}}
+    grid["variants"] = {mode: {label: variant}}
     path = out / f"grid_{label}.yaml"
     path.write_text(yaml.safe_dump(grid, sort_keys=False, allow_unicode=True), encoding="utf-8")
     return path
@@ -260,16 +276,16 @@ def night_names(ctx):
     return json.loads((ctx.night / "inputs.json").read_text(encoding="utf-8"))
 
 
-def first_output(folder, name):
-    """`folder/<name>_Auto_Cleaned.mkv` (auto mode's own suffix) when it exists."""
-    path = Path(folder) / f"{name}{SUFFIX}.mkv"
+def first_output(folder, name, suffix=SUFFIX):
+    """`folder/<name><suffix>.mkv` (default auto mode's own, `_Auto_Cleaned`) when it exists."""
+    path = Path(folder) / f"{name}{suffix}.mkv"
     return path if path.is_file() else None
 
 
 def _stage_inputs(ctx, folder, names, src=None):
     """Copies into `folder` the light copies of `names` (from `src`, default night/src) it has no output for; returns
     their names."""
-    todo = [name for name in names if first_output(folder, name) is None]
+    todo = [name for name in names if first_output(folder, name, mode_settings.suffix(ctx)) is None]
     for name in todo:
         shutil.copyfile(Path(src or ctx.night / "src") / f"{name}.mkv", folder / f"{name}.mkv")
     return todo
@@ -286,7 +302,7 @@ def render_folder(ctx, folder, repo, config, names, src=None):
     ctx.log(f"{folder.name}: rendering {len(todo)} with {repo}")
 
     def count():
-        return len(list(folder.glob(f"*{SUFFIX}.mkv")))
+        return len(list(folder.glob(f"*{mode_settings.suffix(ctx)}.mkv")))
 
     def render(todo):
         cmd = [ctx.python, repo / "restore_audio_hybrid.py", *[f"{n}.mkv" for n in todo]]
@@ -299,7 +315,7 @@ def render_folder(ctx, folder, repo, config, names, src=None):
 
 def _settle(ctx, folder, names, code):
     """Records `folder` as a render failure after a non-zero exit, unless the app skipped every input still missing."""
-    missing = [name for name in names if first_output(folder, name) is None]
+    missing = [name for name in names if first_output(folder, name, mode_settings.suffix(ctx)) is None]
     if code != 0 and not record_skips(ctx, folder.name, missing, folder / "run.log"):
         ctx.render_failures.append(folder.name)
 
@@ -310,7 +326,8 @@ PROOF_CLIPS = {"fix": 3, "new": 3}
 
 def provenance_key(ctx):
     """What a stored incumbent must have been rendered by: the incumbent revision and its config.yaml's digest."""
-    return {"rev": ctx.rev, "config_sha256": hashlib.sha256(config_text(ctx.incumbent).encode("utf-8")).hexdigest()}
+    base = {"rev": ctx.rev, "config_sha256": hashlib.sha256(incumbent_config(ctx).encode("utf-8")).hexdigest()}
+    return mode_settings.key(ctx, base)
 
 
 def _shortest_first(ctx, label):
@@ -372,7 +389,7 @@ def _prove_stored(ctx, label, clips):
         raise SystemExit(f"night/{label}: no clip to prove it on")
     check_incumbent(ctx)
     folder = ctx.work / f"provenance_{label}"
-    render_folder(ctx, folder, ctx.incumbent, config_text(ctx.incumbent), clips)
+    render_folder(ctx, folder, ctx.incumbent, incumbent_config(ctx), clips)
     return bool(clips) and all(_same_audio(first_output(folder, n), first_output(ctx.night / label, n)) for n in clips)
 
 
@@ -381,12 +398,13 @@ def _same_audio(fresh, stored):
 
 
 def incumbent_output(ctx, name):
-    """A stored incumbent render proven to be the incumbent revision's (night/fix, then night/new), else this driver's own."""
-    for label in STORED:
+    """A stored incumbent render proven to be the incumbent revision's (night/fix, then night/new; auto renders, so
+    never in another mode), else this driver's own."""
+    for label in STORED if mode_settings.is_auto(ctx) else ():
         found = first_output(ctx.night / label, name)
         if found and stored_is_current(ctx, label):
             return found
-    return first_output(incumbent_folder(ctx), name)
+    return first_output(incumbent_folder(ctx), name, mode_settings.suffix(ctx))
 
 
 def incumbent_folder(ctx):
@@ -398,7 +416,7 @@ def ensure_incumbents(ctx, names):
     missing = [n for n in names if incumbent_output(ctx, n) is None]
     if missing:
         check_incumbent(ctx)
-        render_folder(ctx, incumbent_folder(ctx), ctx.incumbent, config_text(ctx.incumbent), missing)
+        render_folder(ctx, incumbent_folder(ctx), ctx.incumbent, incumbent_config(ctx), missing)
 
 
 # ----------------------------------------------------------------------------- local tapes
@@ -414,7 +432,7 @@ def step_local(ctx, out, presets, args):
 
     def score(name):
         report = scores / f"{name}.json"
-        base, new = incumbent_output(ctx, name), first_output(cand, name)
+        base, new = incumbent_output(ctx, name), first_output(cand, name, mode_settings.suffix(ctx))
         if report.exists() or not (base and new):
             return report if report.exists() else ctx.log(f"score: {name} missing (S {base is not None}, P {new is not None})")
         return validate(ctx, ctx.night / "src" / f"{name}.mkv", base, new, report, ctx.work / "cache_local")
@@ -517,14 +535,14 @@ def tune_render(ctx, spec, rows, out):
     kind, label, repo, name, candidates = spec
     variant = "incumbent" if candidates is None else "presets"
     target, manifest = write_set(ctx, name, kind, rows, repo)
-    folder = target / "runs" / f"auto__{kind}_{variant}" / EXCERPTS
+    folder = target / "runs" / f"{mode_settings.of(ctx)}__{kind}_{variant}" / EXCERPTS
     if not rows:
         return folder
     if repo == ctx.incumbent:
         check_incumbent(ctx)
 
     def count():
-        return len(list(folder.glob(f"*{SUFFIX}.*"))) if folder.exists() else 0
+        return len(list(folder.glob(f"*{mode_settings.suffix(ctx)}.*"))) if folder.exists() else 0
 
     cmd = [
         ctx.python,
@@ -541,9 +559,9 @@ def tune_render(ctx, spec, rows, out):
     return folder
 
 
-def rendered(folder, row):
+def rendered(folder, row, suffix=SUFFIX):
     excerpt = Path(row[EXCERPT])
-    path = Path(folder) / f"{excerpt.stem}{SUFFIX}{excerpt.suffix}"
+    path = Path(folder) / f"{excerpt.stem}{suffix}{excerpt.suffix}"
     return path if path.exists() else None
 
 
@@ -566,7 +584,7 @@ def night_renders(ctx, tag, presets, wanted):
         render_folder(ctx, cand, ctx.candidate, candidate_config(ctx, presets), names)
     return {
         "S": lambda row: incumbent_output(ctx, name(row)),
-        "P": lambda row: first_output(cand, name(row)),
+        "P": lambda row: first_output(cand, name(row), mode_settings.suffix(ctx)),
         "src": lambda row: ctx.night / "src" / f"{name(row)}.mkv",
     }
 
@@ -577,11 +595,11 @@ def renders(ctx, kind, tag, presets, out, wanted, max_clips):
         return night_renders(ctx, tag, presets, wanted)
     suffix = f"_dry{max_clips}" if max_clips else ""
     tag = f"{tag}_{key_tag(proof_key(ctx, presets))}"
-    s_folder = tune_render(ctx, (kind, "S", ctx.incumbent, f"{kind}_v151_base{suffix}", None), wanted, out)
+    s_folder = tune_render(ctx, (kind, "S", ctx.incumbent, f"{mode_settings.base_set(ctx, kind)}{suffix}", None), wanted, out)
     p_folder = tune_render(ctx, (kind, "P", ctx.candidate, f"{kind}_v151_{tag}{suffix}", presets), wanted, out)
     return {
-        "S": lambda row: rendered(s_folder, row),
-        "P": lambda row: rendered(p_folder, row),
+        "S": lambda row: rendered(s_folder, row, mode_settings.suffix(ctx)),
+        "P": lambda row: rendered(p_folder, row, mode_settings.suffix(ctx)),
         "src": lambda row: source_excerpt(ctx, kind, row),
     }
 
@@ -709,6 +727,7 @@ def parse_args(argv=None):
         "--feature", action="append", default=[], metavar="KEY[=VALUE]", help="set a config key in the candidate (repeatable)"
     )
     inputs_mode.add_argument(parser)
+    mode_settings.add_argument(parser)
     parser.add_argument("--split", choices=feature_settings.SPLITS, default=None, help="render this machine's half of every set")
     return parser.parse_args(argv)
 
@@ -721,12 +740,14 @@ def out_folder(work, presets, dry, search_tag=""):
 def log_start(ctx, presets, out):
     """The run's first log line: what the candidate sets, which half it renders and where it writes."""
     features = ctx.features.overrides() or "none"
-    ctx.log(f"presets {presets} search {ctx.search.tag() or 'off'} features {features} split {ctx.split or 'none'} -> {out}")
+    mode = f" mode {mode_settings.of(ctx)}" if mode_settings.tag(ctx) else ""
+    ctx.log(f"presets {presets} search {ctx.search.tag() or 'off'} features {features} split {ctx.split or 'none'}{mode} -> {out}")
 
 
 def settings_tag(ctx):
-    """The run folder's suffix past the presets: the search's tag and the features' tag, joined by '_'."""
-    return "_".join(filter(None, (ctx.search.tag(), ctx.features.tag())))
+    """The run folder's suffix past the presets: the mode's tag (none for auto), the search's and the features', joined
+    by '_'."""
+    return "_".join(filter(None, (mode_settings.tag(ctx), ctx.search.tag(), ctx.features.tag())))
 
 
 def _holdout():

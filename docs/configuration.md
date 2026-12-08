@@ -3659,6 +3659,19 @@ DC blocker alone took 47,794 samples over 0.95 to 60. The key is for
 lossless captures whose plateau survives to the declip; pair it with
 `cathar_declip_threshold_mode: detected`. It waits for the ear.
 
+### Screening the Declip Keys in cathar
+
+The ear's screen driver renders `process_mode: auto` unless told otherwise,
+and auto picks APL on most tapes, so the declip keys tied almost
+everywhere. `--mode cathar` (`scripts/confirm_presets_mode.py`) renders both
+sides in cathar. Its incumbent key, run folder (`<presets>_cathar_...`),
+rv2 baseline set (`<kind>_v151_base_cathar`), held-out incumbent
+(`incumbent_cathar/`) and baseline markers (`baseline_cathar_<set>.done`)
+carry the mode, so a cathar screen never reuses an auto render. The four
+declip keys (`cathar_declip_threshold_mode`, `cathar_declip_method`,
+`cathar_declip_first`, `declip_verdict`) act before pass 1 cuts, so they
+are in the driver's `SINGLE_PASS_KEYS` and need `--all-inputs`.
+
 ### Clipping Verdict
 
 `declip_verdict` (new in v1.5.2) chooses how the scan decides that a tape

@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import yaml
+
 from scripts import confirm_presets_plumbing as plumbing
 from scripts import confirm_two_pass_presets as driver
 
@@ -43,18 +45,21 @@ class FakeMachine:
         return SimpleNamespace(returncode=0, stdout=b"")
 
     def app(self, cmd, kwargs):
+        cathar = 'process_mode: "cathar"' in (Path(kwargs["cwd"]) / "config.yaml").read_text(encoding="utf-8")
+        suffix = "_Cathar_Cleaned" if cathar else "_Auto_Cleaned"
         for name in cmd[2:]:
-            (Path(kwargs["cwd"]) / f"{Path(name).stem}_Auto_Cleaned.mkv").write_bytes(b"audio")
+            (Path(kwargs["cwd"]) / f"{Path(name).stem}{suffix}.mkv").write_bytes(b"audio")
         return SimpleNamespace(returncode=0)
 
     def tune(self, cmd, _kwargs):
         name, grid = cmd[cmd.index("--name") + 1], Path(cmd[cmd.index("--grid") + 1])
         target = self.world["incumbent"] / "experiments" / f"tune_{name}"
-        folder = target / "runs" / f"auto__{grid.stem[len('grid_'):]}" / "excerpts"
+        engine, spec = next(iter(yaml.safe_load(grid.read_text(encoding="utf-8"))["engines"].items()))
+        folder = target / "runs" / f"{engine}__{grid.stem[len('grid_'):]}" / "excerpts"
         folder.mkdir(parents=True, exist_ok=True)
         for row in json.loads((target / "manifest.json").read_text(encoding="utf-8"))["excerpts"]:
             stem, suffix = Path(row["excerpt"]).stem, Path(row["excerpt"]).suffix
-            (folder / f"{stem}_Auto_Cleaned{suffix}").write_bytes(b"audio")
+            (folder / f"{stem}{spec['suffix']}{suffix}").write_bytes(b"audio")
         return SimpleNamespace(returncode=0)
 
     def validate(self, cmd, _kwargs):
@@ -92,7 +97,7 @@ def build_world(tmp_path):
     (night / "new" / "018_one_Auto_Cleaned.mkv").write_bytes(b"audio")
     (night / "new" / "019_two_Auto_Cleaned.mkv").write_bytes(b"audio")
     incumbent.mkdir()
-    (incumbent / "config.yaml").write_text("two_pass_candidates: []\n", encoding="utf-8")
+    (incumbent / "config.yaml").write_text("process_mode: auto\ntwo_pass_candidates: []\n", encoding="utf-8")
     (incumbent / "scripts" / "tune_grids").mkdir(parents=True)
     (incumbent / driver.GRID_REL).write_text((driver.REPO / driver.GRID_REL).read_text(encoding="utf-8"), encoding="utf-8")
     for kind, rows in (("ia", ["one.mkv", "two.mkv"]), ("rv2", ["one.mkv", "mid00azimuthm15.mkv"])):
