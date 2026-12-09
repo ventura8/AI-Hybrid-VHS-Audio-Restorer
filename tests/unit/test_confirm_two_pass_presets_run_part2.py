@@ -73,6 +73,7 @@ def test_busy_reads_the_process_list(world, monkeypatch):
     out = "python restore_audio_hybrid.py a\npython -m scripts.confirm_two_pass_presets\n"
     fake_run(monkeypatch, lambda cmd, **kw: SimpleNamespace(stdout=out, returncode=0))
     monkeypatch.setattr(driver, "tool", lambda name: name)
+    monkeypatch.setattr(driver.processes, "on_windows", lambda: True)
     assert driver.busy() == ["python restore_audio_hybrid.py a"]
 
 
@@ -135,6 +136,7 @@ def test_busy_reads_a_timed_out_query_as_busy(monkeypatch):
 
     fake_run(monkeypatch, hang)
     monkeypatch.setattr(driver, "tool", lambda name: name)
+    monkeypatch.setattr(driver.processes, "on_windows", lambda: True)
     assert driver.busy() == [driver.PROCESS_QUERY_TIMED_OUT]
 
 
@@ -153,4 +155,5 @@ def test_wait_idle_needs_three_idle_readings_in_a_row(world, monkeypatch):
 def test_busy_reads_a_failed_or_empty_query_as_busy(monkeypatch, done):
     fake_run(monkeypatch, lambda cmd, **kw: done)
     monkeypatch.setattr(driver, "tool", lambda name: name)
+    monkeypatch.setattr(driver.processes, "on_windows", lambda: True)
     assert driver.busy() == [driver.PROCESS_QUERY_FAILED]

@@ -76,6 +76,7 @@ from modules.clip_native import DECODE_TIMEOUT_S
 from scripts import confirm_presets_feature as feature_settings
 from scripts import confirm_presets_inputs as inputs_mode
 from scripts import confirm_presets_mode as mode_settings
+from scripts import confirm_presets_processes as processes
 from scripts import confirm_presets_search as search_settings
 from scripts.cli_paths import checked_name, checked_number, checked_python, checked_token, confined_path, scratch_dir
 from scripts.confirm_presets_plumbing import (
@@ -177,6 +178,11 @@ IDLE_RECHECK_S = 60
 
 def busy():
     """Other restorations, sweeps or scorings running on this machine (their command lines)."""
+    return _busy_windows() if processes.on_windows() else processes.busy_portable(PROCESS_QUERY_FAILED)
+
+
+def _busy_windows():
+    """busy() on Windows: Get-CimInstance's python.exe command lines."""
     try:
         done = _process_query()
     except subprocess.TimeoutExpired:
