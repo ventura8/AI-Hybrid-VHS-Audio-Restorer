@@ -26,6 +26,8 @@ DATA_ROOTS_ENV = "AI_RESTORE_DATA_ROOTS"
 # The two-pass confirmation's work root (scripts/confirm_two_pass_presets.py), an operator setting
 # like the data roots: its folder is allowed too.
 WORK_ROOT_ENV = "AI_RESTORE_WORK_ROOT"
+# checked_python resolves an interpreter only here: a POSIX venv's python is a symlink to the base one.
+ON_WINDOWS = os.name == "nt"
 
 
 def scratch_parent():
@@ -96,11 +98,15 @@ def confined_path(value, what, must_exist=False):
     the repository and the temp directory is refused unless its root is listed in
     $AI_RESTORE_DATA_ROOTS; SystemExit names the offending value.
     """
-    resolved = checked_path(value, what, must_exist=must_exist)
+    return _require_inside(checked_path(value, what, must_exist=must_exist), what, value)
+
+
+def _require_inside(path, what, value):
+    """The path when it lies inside an allowed root; SystemExit names the offending value otherwise."""
     roots = allowed_roots()
-    if not any(resolved.is_relative_to(root) for root in roots):
+    if not any(path.is_relative_to(root) for root in roots):
         raise SystemExit(f"{what} must lie inside {', '.join(str(root) for root in roots)} (or a root in ${DATA_ROOTS_ENV}): {value}")
-    return resolved
+    return path
 
 
 def checked_number(value, what, minimum=0, maximum=None, kind=float):
@@ -147,13 +153,29 @@ def checked_name(value, what):
     return text
 
 
+def _interpreter_path(value, what):
+    """An interpreter path: resolved on Windows; elsewhere absolute without following symlinks.
+
+    A POSIX venv's bin/python is a symlink to the base interpreter: resolving it would run
+    the child outside the venv, without its packages.
+    """
+    resolved = checked_path(value, what)
+    if ON_WINDOWS:
+        return resolved
+    return Path(os.path.abspath(str(value)))
+
+
 def checked_python(value, what):
     """A Python interpreter from the command line: this one (sys.executable), or an existing python executable
-    inside an allowed root (a worktree's venv); SystemExit otherwise."""
-    current = Path(sys.executable).resolve()
-    if checked_path(value, what) == current:
+    inside an allowed root (a worktree's venv); SystemExit otherwise. Off Windows the path is kept as given
+    (absolute), never resolved through a venv's symlink to the base interpreter."""
+    current = _interpreter_path(sys.executable, what)
+    kept = _interpreter_path(value, what)
+    if kept == current:
         return str(current)
-    resolved = confined_path(value, what, must_exist=True)
-    if not (resolved.is_file() and PYTHON_RE.match(resolved.name)):
+    if not kept.exists():
+        raise SystemExit(f"{what}: does not exist: {kept}")
+    _require_inside(kept, what, value)
+    if not (kept.is_file() and PYTHON_RE.match(kept.name)):
         raise SystemExit(f"{what} must be a python executable: {value!r}")
-    return str(resolved)
+    return str(kept)

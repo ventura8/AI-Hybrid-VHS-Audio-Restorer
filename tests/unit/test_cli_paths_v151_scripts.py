@@ -53,6 +53,42 @@ def test_a_python_outside_the_roots_is_refused():
         cli_paths.checked_python(OUTSIDE, "--python")
 
 
+def test_a_posix_venv_python_symlinked_to_the_base_is_kept(tmp_path, monkeypatch):
+    venv_python = tmp_path / "venv" / "bin" / "python"
+    venv_python.parent.mkdir(parents=True)
+    venv_python.write_bytes(b"")
+    base = Path(cli_paths.REPO_ROOT.anchor) / "usr" / "bin" / "python3.12"
+    monkeypatch.setattr(cli_paths, "ON_WINDOWS", False)
+    monkeypatch.setattr(cli_paths, "checked_path", lambda value, what: base)
+    assert cli_paths.checked_python(str(venv_python), "--python") == str(venv_python.absolute())
+
+
+def test_windows_still_resolves_the_interpreter(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli_paths, "ON_WINDOWS", True)
+    other = tmp_path / "Scripts" / "python.exe"
+    other.parent.mkdir()
+    other.write_bytes(b"")
+    assert cli_paths.checked_python(str(other), "--python") == str(other.resolve())
+    assert cli_paths.checked_python(sys.executable, "--python") == str(Path(sys.executable).resolve())
+
+
+@pytest.mark.parametrize("on_windows", [True, False])
+def test_an_invalid_interpreter_is_still_refused(tmp_path, monkeypatch, on_windows):
+    monkeypatch.setattr(cli_paths, "ON_WINDOWS", on_windows)
+    with pytest.raises(SystemExit, match="does not exist"):
+        cli_paths.checked_python(str(tmp_path / "python"), "--python")
+    script = tmp_path / "evil.sh"
+    script.write_bytes(b"")
+    with pytest.raises(SystemExit, match="python executable"):
+        cli_paths.checked_python(str(script), "--python")
+    outside = Path(OUTSIDE)
+    monkeypatch.setattr(cli_paths.Path, "exists", lambda self: True)
+    with pytest.raises(SystemExit, match="must lie inside"):
+        cli_paths.checked_python(str(outside / "python"), "--python")
+    with pytest.raises(SystemExit, match="--python"):
+        cli_paths.checked_python("-c", "--python")
+
+
 def _confirm_args(tmp_path, *extra):
     return driver.parse_args(["--incumbent-repo", str(tmp_path), "--work-root", str(tmp_path), "--night-root", str(tmp_path), *extra])
 

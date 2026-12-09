@@ -3955,10 +3955,14 @@ incomplete, never a tie.
     mode must use `incumbent_config(ctx)`.
   - HUM, BUZZ, BUZZT and GAP act only in APL renders; screening them under
     `--mode cathar` moves no byte.
-  - On Linux the driver's `checked_python` resolves symlinks, so a venv
-    whose python is a symlink runs as the bare base interpreter without
-    packages: use a venv holding a real copy of the interpreter. List every
-    extra repository or data root in `AI_RESTORE_DATA_ROOTS`.
+  - Off Windows `scripts/cli_paths.checked_python` keeps the interpreter
+    path as given (absolute, symlinks not followed; v1.5.2). It used to
+    resolve it, so a venv whose `bin/python` is a symlink (the normal venv
+    and uv layout) ran its child renders as the bare base interpreter ("No
+    module named 'yaml'"). It still refuses a missing file, a name that is
+    not python, and a path outside the allowed roots; Windows still resolves
+    the path. Never resolve an interpreter path a child process runs from.
+    List every extra repository or data root in `AI_RESTORE_DATA_ROOTS`.
   - A second-machine runner that waits to launch screens must also watch
     for the baseline's failure file, or it waits silently forever. Before
     the second screen it must check that the target sha resolves and that
