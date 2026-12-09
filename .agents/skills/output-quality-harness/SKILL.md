@@ -3898,6 +3898,14 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
     in its `RELAUNCH_AFTER_CRASH.md`, treat a failed query as unknown,
     need 3 idle readings in a row, wait while free commit is under 20 GB,
     and log every such wait. Any new queue follows that pattern.
+  - The confirm driver's idle wait (`wait_idle` in
+    `scripts/confirm_two_pass_presets.py`) lists processes with
+    `Get-CimInstance Win32_Process` on Windows only. On Linux pwsh lacks
+    that class, the failed query read as busy and screens on the NUC and
+    the laptop waited forever (2026-12-09). Off Windows it lists the
+    python processes with psutil (`scripts/confirm_presets_processes.py`);
+    a failed or empty listing still reads as busy, with one stderr
+    WARNING per failure kind.
   - A chained queue's start condition must be one some step is sure to
     produce, or carry a deadline that logs and exits. On 2026-12-08
     `queue1c.ps1` waited for a non-zero line in `control_table.txt` that
