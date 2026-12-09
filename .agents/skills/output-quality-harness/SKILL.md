@@ -3995,3 +3995,8 @@ incomplete, never a tie.
     checked at its start. A lost tape can be redone in its own folder
     (stage cache off, the candidate's config) and the candidate re-judged
     offline with `scripts/rejudge_autotune.py`.
+  - Windows PowerShell 5's `Start-Process` rejects an empty element in
+    `-ArgumentList` (an empty `--feature ""` value): pass `'""'` instead.
+  - A skip-worktree file with local edits blocks `git checkout` in the
+    screen worktree although `git status` hides it: list them with
+    `git ls-files -v | findstr "^S"`, then clear the bit or stash first.

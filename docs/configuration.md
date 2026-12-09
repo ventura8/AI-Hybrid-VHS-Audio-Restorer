@@ -2503,7 +2503,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_candidates`, `_presets` | PENDING: none renders |
 | `two_pass_cluster_gate` | PENDING |
 | `two_pass_judge_own_span` | PENDING |
-| `suppress_cepstral_soft_prior` | not screened yet (v1.5.2): off |
+| `suppress_cepstral_soft_prior` | tripped (screen C, with smoothing): off |
 | `suppress_omlsa_soft_presence` | not screened yet (v1.5.2): off |
 | `two_pass_linear_hiss_cap` | not screened yet (v1.5.2): off |
 | `two_pass_segmenter` | unscreened (v1.5.2): `pelt`; try `bocpd` |
@@ -2553,6 +2553,16 @@ moved better on 16 and worse on 2; its groups won 2 beyond the baseline
 (clip 007 groups 2 and 3, APL). Smoothing the a priori SNR in the cepstrum
 takes more hiss but thins the soft programme's highs on 13 of 18 clips, so
 per the ear it stays off.
+
+Screen C (v1.5.2, 2026-12-09) rendered cepstral smoothing with its soft
+prior and the c(0) correction. It tripped on every set: local 1 material
+and 5 strict trips (the hiss worse on 3), held-out 4 material and 16
+strict (the hiss worse on 10), the IA confirmation 2 material. The soft
+programme still thins: 004 -10.89 to -11.08 dB and Sabina 12.6.1997 -17.56
+to -18.03 (`dsp.hiss_prog_kept_soft_db`); held-out gutsy-subs -15.3 to
+-16.18, Sesame Street -7.42 to -8.94, detn-e9 -15.21 to -16.19. The pause
+hiss rose on vhs_bingo, `dsp.hiss_pause_excess_db` 1.07 to 1.5. Both keys
+stay off (`D:/ai_restore_work/v152/screen_C.txt`).
 
 OM-LSA gain (set 06, 2026-12-04) tripped no material guard and 13 strict
 ones, all on the same soft-programme dulling guard, every one lower: 000
@@ -4820,7 +4830,8 @@ with the prior; on the hiss tone bursts of the review's probe the prior moved
 the programme frames from 1 kHz up by 0.04 dB (0.45 before), the pauses by
 0.00. The key stays, off. It enters the settings
 and the output's name only with cepstral smoothing on, so every other output
-keeps its bytes. Not screened yet.
+keeps its bytes. Screen C (2026-12-09) tripped it with cepstral smoothing
+(local 1 material, held-out 4, IA 2): off.
 
 `suppress_omlsa_soft_presence` (2026-12-07, off; `SoftPresence` in
 `modules/suppressor_gain.py`) answers why OM-LSA thinned the soft programme
