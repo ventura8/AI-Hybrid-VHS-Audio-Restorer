@@ -18,8 +18,12 @@ RATE = 44100
 V151_CONTROL_DIGEST = "5c27518cda"
 # acf157c3's `defect_map.settings_digest()`.
 V151_DEFECT_DIGEST = "fb62aeb5a400679e"
-# sha256 of acf157c3's `build_defect_map(_flip_wav(...), vhs_analysis.read(...), sha="x")`, as sorted-key JSON.
-V151_FLIP_MAP_SHA = "5cf01c545bcd6efdd69080dc0f993c39b36ad48f150bb6d92e535bad6165b4d8"
+# sha256 of acf157c3's `build_defect_map(_flip_wav(...), vhs_analysis.read(...), sha="x")`, as sorted-key JSON with
+# every float rounded to FLOAT_DIGITS decimals: the floats' last bits move with the platform's numpy/BLAS (Windows and
+# Linux differ there), while ints, strings and booleans (event positions, types, channels, flags) are hashed exactly.
+# The full-precision hash on Windows was 5cf01c545bcd6efdd69080dc0f993c39b36ad48f150bb6d92e535bad6165b4d8.
+FLOAT_DIGITS = 6
+V151_FLIP_MAP_SHA = "38b5e1e3fbc3e2ca70f331b46ae42df6d8bfd6b34c8a93a18522a4b9fbbce996"
 
 
 @pytest.fixture(autouse=True)
@@ -57,7 +61,17 @@ def test_key_off_the_flip_map_is_v151_s(flip):
     built = defect_map.build_defect_map(source, analysis, sha="x")
     assert event_repair.REPAIR_SETTINGS not in built
     assert not defect_map.events_of(built, "linear")
-    assert hashlib.sha256(json.dumps(built, sort_keys=True).encode()).hexdigest() == V151_FLIP_MAP_SHA
+    assert _stable_sha(built) == V151_FLIP_MAP_SHA
+
+
+def _rounded(document):
+    """`document` with every float rounded to FLOAT_DIGITS decimals (a JSON round trip whose float parser rounds)."""
+    return json.loads(json.dumps(document), parse_float=lambda text: round(float(text), FLOAT_DIGITS))
+
+
+def _stable_sha(document):
+    """Platform-stable sha256 of a defect map: sorted-key JSON of its float-rounded copy."""
+    return hashlib.sha256(json.dumps(_rounded(document), sort_keys=True).encode()).hexdigest()
 
 
 def test_control_digest_at_defaults_is_v151_s():
