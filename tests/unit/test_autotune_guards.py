@@ -428,3 +428,16 @@ def test_the_log_says_which_constraint_kept_a_candidate_from_winning():
     assert ag.guard_findings(ordered, lambda cid: "{pause_floor_fill_db: 8}") == [
         "guard: `abc` {pause_floor_fill_db: 8} cannot win: t1 dsp.hiss_pump_db.output.median +16"
     ]
+
+
+def test_loop_guards_give_every_constraint_its_tie_from_the_grid_or_the_jitter_floors():
+    """A move inside a constraint's tie is noise, not a loss (the v1.5.2 control tuner, 2026-12-10)."""
+    top, hiss = "dsp.balance_top_db.output.median", "dsp.hiss_prog_excess_db.output.median"
+    grid = {
+        "ranking": {hiss: {"target": 0.0, "family": "hiss_programme", "tie": 0.4}},
+        "constraints": {top: {"worse": "down", "max_move": 0.25, "bound": -1.0}, hiss: {"worse": "up", "max_move": 0.4}},
+    }
+    guards = ag.loop_guards(grid, jitter={top: 0.0002})
+    assert guards.constraints[top].tie == 0.0002
+    assert guards.constraints[hiss].tie == 0.4
+    assert ag.loop_guards(grid).constraints[top].tie == ag.reward.CONSTRAINT_TIE_EPSILON

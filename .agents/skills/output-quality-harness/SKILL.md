@@ -2061,7 +2061,16 @@ the v3 grids stay for reproducibility.
   limit does not follow the incumbent, or a loop creeps `max_move` further
   every accepted round); a reading the
   incumbent has and the candidate lost trips too, an unread incumbent never
-  does. `loop_guards` stops the loop on a reading the harness does not produce
+  does. A move no larger than the constraint's tie never trips it
+  (`reward.with_constraint_ties`, 2026-12-10): the larger of the grid
+  ranking's `tie` and the `--jitter-floors` floor, never a benign-pair floor,
+  else `CONSTRAINT_TIE_EPSILON` 0.01 (half the hiss jitter report's smallest
+  guard tie, `hiss_prog_kept_hf_db` 0.0198). Without it every worse move past
+  a bound tripped, and moves of 1e-9..1e-5 dB on tata_009 (past the balance
+  and sibilance bounds) refused nearly every candidate of the v1.5.2 control
+  tuner's first run; offline on its scores 8 of 18 candidates lose every trip,
+  while tata_013's hiss under programme +2.28 and +1.26 still trip.
+  `loop_guards` stops the loop on a reading the harness does not produce
   (a typo). tata_v4 holds H1 (no new audible hiss: both excess keys, `max_move`
   = their tie), H2 (never hissier than the raw tape: both margin deltas, `bound`
   = the delta key's floor), G1 (`pause_depth_speech_db` delta at most 35 dB), G2
