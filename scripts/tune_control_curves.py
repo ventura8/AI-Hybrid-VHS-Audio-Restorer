@@ -405,7 +405,9 @@ def _prepare(args, out_dir):
     grid = loop.tune.load_grid(args.grid)
     args.ranking = grid["ranking"]
     args.floors = loop.loop_floors(args)
-    args.guards = loop.guards_mod.loop_guards(grid, loop.judging.veto_floors(args.floors), loop.ALL_KNOBS)
+    args.guards = loop.guards_mod.loop_guards(
+        grid, loop.judging.veto_floors(args.floors), loop.ALL_KNOBS, getattr(args.floors, "jitter", None)
+    )
     args.families = loop.scoring.resolve_families(args.families, grid, args.gates)
     start = start_settings(args)
     state = loop.load_state(out_dir, start)

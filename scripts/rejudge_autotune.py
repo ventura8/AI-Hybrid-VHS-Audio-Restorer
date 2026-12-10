@@ -317,7 +317,7 @@ def _context(args):
     jitter_path = cli_paths.confined_path(args.jitter_floors, "--jitter-floors", must_exist=True)
     floors = judging.Floors(benign, judging.jitter_floors(guards_mod.read_json(jitter_path), jitter_path))
     grid = at.tune.load_grid(cli_paths.confined_path(args.grid, "--grid", must_exist=True))
-    guards = guards_mod.loop_guards(grid, judging.veto_floors(floors), at.ALL_KNOBS)
+    guards = guards_mod.loop_guards(grid, judging.veto_floors(floors), at.ALL_KNOBS, floors.jitter)
     return {"ranking": grid["ranking"], "guards": guards, "floors": floors, "draws": args.null_draws, "seed": args.seed}
 
 
