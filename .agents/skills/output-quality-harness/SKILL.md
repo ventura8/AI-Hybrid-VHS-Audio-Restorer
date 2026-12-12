@@ -4033,3 +4033,22 @@ incomplete, never a tie.
   - A skip-worktree file with local edits blocks `git checkout` in the
     screen worktree although `git status` hides it: list them with
     `git ls-files -v | findstr "^S"`, then clear the bit or stash first.
+- Tool quirks of the v1.5.2 campaign (2026-12-09 to 12-12):
+  - In cmd, `echo done exit 0>> file` writes `done exit` and drops the
+    `0`: cmd reads `0>>` as a redirection of handle 0. Write
+    `echo done exit 0 >> file` or `(echo done exit 0)>>file`, or a waiter
+    keyed on that line never fires.
+  - On Linux a venv's `python3.12` can be a symlink that resolves to the
+    base interpreter: launch the venv's own `bin/python` (on the NUC and
+    the laptop a hardlink) in runner scripts, never a resolved path.
+  - A bash helper that assigns a global (`s=...`) clobbers a caller's loop
+    variable of the same name: declare helper variables `local`.
+  - Codex under `-s workspace-write` cannot write `.git`, so it cannot
+    commit: stage and commit its changes yourself.
+  - cathar renders run as `restore_audio_hybrid.py`, so a confirm driver's
+    `busy()` wait reads them as a foreign render and waits forever. Pass
+    `--no-wait` when our own GPU and free-commit guards replace it.
+  - Renders stored by one code revision are not reusable at another:
+    candidate ids hash the settings only, not the code, so a run at
+    efc67c66 cannot seed one at 2c784acb. Render afresh after any change
+    that moves output.

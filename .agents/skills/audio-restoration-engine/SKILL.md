@@ -496,12 +496,27 @@ audio alignment, or FFmpeg multiplexing.
      pre-neural stage needs the same. A deterministic skip (a recording too
      short to scan) stays at INFO.
    - audio-separator logs through Python logging, not `log_msg`:
-     `stage_cache.watch_separator_log` counts its WARNING and ERROR records
+     `separator_log.watch_separator_log` (`modules/separator_log.py`, moved
+     out of `stage_cache` in v1.5.2, so that only `processing` imports
+     `stage_cache`, as `test_stage_cache_reach.py` requires) counts its
+     WARNING and ERROR records
      with a log-record factory (a handler would stop the separator adding
      its own console handler, which it adds only when none is reachable).
      Its routine lines (`SEPARATOR_ROUTINE`) do not count: every one of the
      5,252 WARNING lines in 826 APL candidate logs was
      `Using soundfile for writing.`, logged on every render (2026-10-09).
+     Each counted record also bumps the render's problem scope
+     (`utils.render_problem_scope`, a ContextVar `ProblemScope`):
+     `two_pass_reuse.guarded()` marks a render clean only when its own
+     scope counted no WARNING or ERROR, so a warning from the APL render
+     running beside it no longer marks a cathar render degraded (v1.5.2).
+     `utils.submit_in_context` carries the scope into pool workers; a bare
+     `threading.Thread` does not inherit it, so any new pool inside a
+     render must submit through `submit_in_context`, or its warnings are
+     lost to the render's count. A cathar preset
+     folder seeded from a clean group render carries `seed_marker.json`
+     and is kept on resume (`docs/configuration.md`, "Clean renders only
+     on resume").
    - The code and package fingerprints are read at start-up
      (`stage_cache_key.prime`, with the cache on), when the process loads
      its code; `stage_cache_key.drift` refuses a store when a module source

@@ -109,6 +109,17 @@ finished clip, a blank code where the process handle was not kept (read
 `$p.Handle` before `WaitForExit`), and `SKIPPED memory` when the gate's
 deadline passes.
 
+## The machines' limits (v1.5.2)
+
+- Desktop (RTX 5090, Ryzen 9 9950X3D): the commit limit is 124 GB (the C:
+  pagefile stays at 64 GB). The CPU's integrated GPU (a 2-CU Radeon) is
+  useless for our models. Run at most two GPU screens plus one CPU job at
+  a time; the declip identity proof alone peaks at about 50 GB of commit,
+  so start it only beside nothing else heavy.
+- Laptop: its GPU throttles thermally (86 C, half clock) unless it stands
+  on a laptop stand (79 C, then power-capped, not heat-capped). Put it on
+  the stand before a GPU screen, or its timings mislead.
+
 ## GPU driver crashes under load
 
 On 2026-12-03, 12-06 and 12-08 the desktop (RTX 5090) blue-screened or hung
