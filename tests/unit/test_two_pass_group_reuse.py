@@ -1,9 +1,12 @@
 """A group render left in `.temp_work_*` is reused only with a clean marker for the same inputs (`two_pass_reuse`)."""
 
 import json
+import threading
 from pathlib import Path
 
-from modules import processing, stage_cache, two_pass, two_pass_reuse
+import pytest
+
+from modules import processing, stage_cache, two_pass, two_pass_presets, two_pass_reuse
 from modules.two_pass_stamps import FINGERPRINT
 
 
@@ -101,3 +104,52 @@ def test_render_writes_marker(tmp_path, monkeypatch):
     restored = two_pass.render(tmp_path / "src.wav", tmp_path, "cathar", {"k": 1}, duration=2.0)
     assert restored.read_text(encoding="utf-8").endswith("|2.0")
     assert two_pass_reuse.read_marker(tmp_path / "cathar")["clean"] is True
+
+
+def test_a_seeded_preset_folder_survives_and_its_steps_are_skipped(tmp_path):
+    group = tmp_path / "group"
+    _step_dir = group / "cathar"
+    _step_dir.mkdir(parents=True)
+    (_step_dir / "out.wav").write_text("seeded", encoding="utf-8")
+    (_step_dir / "out.json").write_text(json.dumps({"command": ["x"], "input_sha256": "0"}), encoding="utf-8")
+    two_pass_reuse.write_marker(_step_dir, "group-digest", True)
+    preset = tmp_path / "preset"
+    preset.mkdir()
+    two_pass_presets.seed_from(group, preset, "cathar")
+    engine_dir = preset / "cathar"
+    assert two_pass_reuse.seeded(engine_dir)
+    calls = []
+    two_pass_reuse.guarded(engine_dir, "preset-digest", _rendering(engine_dir, calls))
+    assert not calls and (engine_dir / "out.wav").read_text(encoding="utf-8") == "seeded"
+    assert not (engine_dir / two_pass_reuse.SEED_MARKER).exists()
+    assert two_pass_reuse.reusable(engine_dir, "preset-digest")
+
+
+def test_a_seeded_folder_whose_render_stopped_is_cleared(tmp_path):
+    engine_dir = tmp_path / "cathar"
+    engine_dir.mkdir()
+    (engine_dir / "out.wav").write_text("seeded", encoding="utf-8")
+    two_pass_reuse.mark_seeded(engine_dir)
+
+    def stops():
+        raise RuntimeError("stopped")
+
+    with pytest.raises(RuntimeError):
+        two_pass_reuse.guarded(engine_dir, "d", stops)
+    assert not two_pass_reuse.seeded(engine_dir)
+    calls = []
+    two_pass_reuse.guarded(engine_dir, "d", _rendering(engine_dir, calls))
+    assert calls == ["render"]
+
+
+def test_a_warning_on_another_thread_leaves_this_render_clean(tmp_path):
+    engine_dir = tmp_path / "cathar"
+
+    def produce():
+        other = threading.Thread(target=lambda: two_pass.log_msg("other thread", level="WARNING"))
+        other.start()
+        other.join()
+        return None
+
+    two_pass_reuse.guarded(engine_dir, "d", produce)
+    assert two_pass_reuse.reusable(engine_dir, "d")

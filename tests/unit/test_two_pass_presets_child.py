@@ -10,6 +10,7 @@ import yaml
 
 from modules import config
 from modules import two_pass_presets as presets
+from modules.two_pass_reuse import write_marker
 
 
 def _step(folder, name, command):
@@ -27,14 +28,30 @@ def test_seed_copies_only_the_sidecar_keyed_cathar_steps_once(tmp_path):
     (own / "restore" / "notes.json").write_text("{}", encoding="utf-8")
     (own / "lonely.json").write_text(json.dumps({"command": [], "input_sha256": "0"}), encoding="utf-8")
     (own / "broken.json").write_text("{", encoding="utf-8")
+    write_marker(own, "d", True)
     preset_dir = tmp_path / "preset_x"
     preset_dir.mkdir()
     presets.seed_from(tmp_path, preset_dir, "cathar")
     seeded = sorted(path.relative_to(preset_dir).as_posix() for path in preset_dir.rglob("*") if path.is_file())
-    assert seeded == ["cathar/declick.json", "cathar/declick.wav", "cathar/restore/denoise.json", "cathar/restore/denoise.wav"]
+    assert seeded == [
+        "cathar/declick.json",
+        "cathar/declick.wav",
+        "cathar/restore/denoise.json",
+        "cathar/restore/denoise.wav",
+        "cathar/seed_marker.json",
+    ]
     (own / "declick.wav").write_bytes(b"new")
     presets.seed_from(tmp_path, preset_dir, "cathar")
     assert (preset_dir / "cathar" / "declick.wav").read_bytes() == b"wav"
+
+
+def test_a_degraded_or_unmarked_group_render_is_never_seeded(tmp_path):
+    _step(tmp_path / "cathar", "declick", ["declick"])
+    presets.seed_from(tmp_path, tmp_path / "p", "cathar")
+    assert not (tmp_path / "p").exists()
+    write_marker(tmp_path / "cathar", "d", False)
+    presets.seed_from(tmp_path, tmp_path / "p", "cathar")
+    assert not (tmp_path / "p").exists()
 
 
 def test_seed_without_a_group_render_copies_nothing(tmp_path):

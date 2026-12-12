@@ -219,6 +219,7 @@ def test_a_cathar_step_is_seeded_with_the_group_cli_steps_only(tmp_path, monkeyp
     sf.write(str(own / "declick.wav"), [0.0] * 10, 100)
     (own / "declick.json").write_text(json.dumps({"command": ["x"], "input_sha256": "y"}), encoding="utf-8")
     sf.write(str(own / "polished.wav"), [0.0] * 10, 100)
+    (own / "render_marker.json").write_text(json.dumps({"digest": "g", "clean": True}), encoding="utf-8")
     seen = {}
 
     def child(source_path, preset_dir, _engine, _strategy, overlay_path, stage_cache):
@@ -230,7 +231,7 @@ def test_a_cathar_step_is_seeded_with_the_group_cli_steps_only(tmp_path, monkeyp
     monkeypatch.setattr(judge, "judge", lambda _s, _r: _verdict(1.0))
     steps = search.SearchSteps(group, (source, source.parent, 100), "cathar")
     assert steps.evaluate({"cathar_alpha": 1.25}) is not None
-    assert seen["files"] == ["declick.json", "declick.wav"]
+    assert seen["files"] == ["declick.json", "declick.wav", "seed_marker.json"]
     assert seen["alpha"] == 1.25
     assert seen["cache"] == tmp_path / "stage_cache"
 

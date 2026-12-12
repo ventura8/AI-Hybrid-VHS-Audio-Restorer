@@ -466,10 +466,10 @@ def test_run_command_with_progress_monitor_exception_retains_active_process_on_c
 
 def test_check_dependencies_success():
     """Test check_dependencies returns True when all found."""
-    with patch("modules.utils.subprocess.run", return_value=MagicMock(returncode=0)):
+    with patch("modules.utils.subprocess.run", return_value=MagicMock(returncode=0)) as run:
         assert modules.utils.check_dependencies(process_mode="hybrid") is True
-        assert modules.utils.subprocess.run.call_count == 4
-        for call in modules.utils.subprocess.run.call_args_list:
+        assert run.call_count == 4
+        for call in run.call_args_list:
             assert call.kwargs["timeout"] == 10
 
 
@@ -830,3 +830,22 @@ def test_save_audio_atomic_exception_cleanup(mock_log, tmp_path, mock_utils_sf):
     assert modules.utils._save_audio_atomic(dst, b"data", 44100) is False
     assert not temp.exists()
     assert mock_log.called
+
+
+def test_thread_problem_count_is_kept_per_thread():
+    import threading
+
+    counts = {}
+
+    def worker(name, warnings):
+        before = modules.utils.thread_problem_count()
+        for _ in range(warnings):
+            modules.utils.count_thread_problem()
+        counts[name] = modules.utils.thread_problem_count() - before
+
+    threads = [threading.Thread(target=worker, args=("a", 2)), threading.Thread(target=worker, args=("b", 0))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert counts == {"a": 2, "b": 0}
