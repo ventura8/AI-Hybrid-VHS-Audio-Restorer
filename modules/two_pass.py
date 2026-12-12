@@ -50,6 +50,7 @@ from . import (
     two_pass_cathar_auto,
     two_pass_cluster,
     two_pass_concurrency,
+    two_pass_reuse,
     two_pass_search,
     two_pass_switch,
     vhs_analysis,
@@ -315,9 +316,15 @@ def _render_now(source, folder, engine, strategy, duration=None):
 
     if duration is None:
         duration = sf.info(str(source)).duration
-    engine_dir = folder / engine
-    engine_dir.mkdir(parents=True, exist_ok=True)
+    engine_dir = Path(folder) / engine
     strategy = two_pass_cathar_auto.for_render(engine, strategy)
+    wanted = two_pass_reuse.digest(folder, engine, strategy)
+    return two_pass_reuse.guarded(engine_dir, wanted, lambda: _chain(processing, (source, folder, engine_dir), engine, strategy, duration))
+
+
+def _chain(processing, where, engine, strategy, duration):
+    """The engine's pre-conditioning and restore step in `engine_dir`; `where` is `(source, folder, engine_dir)`."""
+    source, folder, engine_dir = where
     clean, strategy = processing._resolve_preconditioned_audio(engine_dir, source, duration, engine, strategy)
     PRECONDITIONED[str(Path(folder))] = clean
     step, dir_name = _mode(engine).restore_step(strategy)

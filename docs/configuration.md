@@ -557,6 +557,16 @@ limiter's 219-sample delay is compensated
 (`mux_limiter_latency_compensation`). A tape that reads as one scene runs the
 single pass unchanged, byte for byte.
 
+**Clean renders only on resume** (v1.5.2): every stage skips on an output it
+finds, so a resumed group folder replays its engine renders. Each engine
+render now writes `render_marker.json` beside it (atomically): the digest of
+its inputs (the group folder's fingerprint, the engine, its strategy) and
+whether it ran clean, false when a WARNING or an ERROR was logged while it
+rendered, counted as the stage cache counts (`stage_cache.problem_count`).
+A resume reuses the render only when the marker exists, its digest matches
+and it says clean; otherwise the engine folder is emptied and rendered
+afresh (`modules/two_pass_reuse.py`). A normal run keeps its bytes.
+
 **Short groups** (`two_pass_cluster_gate`, off until the ear confirms it;
 `modules/two_pass_cluster.py`).
 The judge reads 15 s windows, and on the v1.5.0 logs 95 of 106 groups under
