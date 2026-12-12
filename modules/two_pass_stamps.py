@@ -128,3 +128,8 @@ def fresh_dir(folder, stamp):
     folder.mkdir(parents=True, exist_ok=True)
     path.write_text(stamp, encoding="utf-8")
     return folder
+
+
+def clear_tree(folder):
+    """Removes `folder`'s tree as `fresh_dir` does (a judge scratch folder Windows still holds is left behind)."""
+    _clear(Path(folder))
