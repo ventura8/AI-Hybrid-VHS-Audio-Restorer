@@ -2497,7 +2497,7 @@ renders"). The ear's confirmation campaign
 | `reference_suppress_soft_guard` | PENDING |
 | `two_pass_tracked_print` | tripped (6 material, 28 strict): off |
 | `tracked_print_bounded` | PENDING |
-| `two_pass_control_curves` | deferred: the table is all-zero |
+| `two_pass_control_curves` | off: the tuner learned an empty table |
 | `two_pass_region_select` | PENDING |
 | `two_pass_model_switch` | PENDING |
 | `two_pass_model_candidates` | PENDING |
@@ -2505,7 +2505,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_gate_whole_file_cumulative` | PENDING (with the check on) |
 | `two_pass_cathar_repair_for_apl` | PENDING |
 | `auto_cathar_repair_for_apl` | PENDING |
-| `two_pass_control_table` | deferred: not filled yet |
+| `two_pass_control_table` | empty: no tuner candidate won (2026-12-11) |
 | `two_pass_control_audibility` | deferred: a no-op until the table moves |
 | `neural_model_switch` | PENDING |
 | `dfn_atten_lim_db` | PENDING (24) |
@@ -2518,8 +2518,8 @@ renders"). The ear's confirmation campaign
 | `two_pass_linear_hiss_cap` | not screened yet (v1.5.2): off |
 | `two_pass_segmenter` | unscreened (v1.5.2): `pelt`; try `bocpd` |
 | `two_pass_bocpd_lambda` | unscreened (v1.5.2): 6000; inert under `pelt` |
-| `cathar_declip_first` | not screened yet (v1.5.2): off |
-| `cathar_declip_threshold_mode` | unscreened (v1.5.2): `fixed`; try `detected` |
+| `cathar_declip_first` | tripped (DECLIPF_CATHAR, IA 1 material): off |
+| `cathar_declip_threshold_mode` | `detected` tripped (DECLIPT_CATHAR): `fixed` |
 | `cathar_declip_method` | unscreened (v1.5.2): `spade`; try `social` |
 | `declip_verdict` | unscreened (v1.5.2): `count`; try `plateau` / `analog` |
 | `two_pass_engine_candidate` | PENDING: false is the off experiment |
@@ -2630,8 +2630,12 @@ material trips. That verdict is local only and judged against v1.5.0, so
 the buzz repair stays off until the v1.5.2 campaign screens it on every
 set against v1.5.1. The control curves are
 deferred: `two_pass_control_table` ships with
-every offset 0 and `scripts/tune_control_curves.py` has not filled it, so
-turning the curves on changes no sample. `two_pass_model_switch` is the
+every offset 0, so turning the curves on changes no sample. The APL tuner,
+rerun on 229b80c9 with the guard tie fix, learned an empty table
+(2026-12-11): no candidate won outside the ties, and the refusals left are
+real (tata_013's hiss under programme +2.21 dB on `fill_db=-3`, tata_015's).
+The ear-binned APL rerun and the cathar rerun are pending.
+`two_pass_model_switch` is the
 switch that selects the region switch (its renders, padding and stage-cache
 key); `two_pass_model_candidates` only lists the extra models it may offer.
 `model_candidate` is an internal key, set only inside a two-pass render's own
@@ -3730,7 +3734,10 @@ point of the chain and the fixed 0.95 rewrote 24,801-232,517 samples at
 the input and 4-174,225 before the chain's declip. On one clip the 2 Hz
 DC blocker alone took 47,794 samples over 0.95 to 60. The key is for
 lossless captures whose plateau survives to the declip; pair it with
-`cathar_declip_threshold_mode: detected`. It waits for the ear.
+`cathar_declip_threshold_mode: detected`. Screened in cathar mode
+(DECLIPF_CATHAR, and DECLIPT_CATHAR for `detected` alone): both trip on one
+strict local reading (016_Inregistrari_Sabina `hiss_prog_kept_soft_db` -6.66
+to -6.73) and one material IA clip, rv2joined LSD +0.00, so both stay off.
 
 ### Declip Only Where the File Clips
 

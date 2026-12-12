@@ -736,7 +736,8 @@ cathar_declip_mode: "always"
 # (0.05 % under rewrote reliable samples, 0.05 % over repaired nothing; at the
 # plateau +23.1 to +24.2 dB SDR on tones clipped at 0.3-0.95), and
 # cathar_declip_threshold when none is found. cathar's 80 Hz dewind leaves no
-# plateau to find (docs/configuration.md, "Declip Threshold").
+# plateau to find (docs/configuration.md, "Declip Threshold"). 'detected'
+# tripped its cathar screen (IA 1 material clip): 'fixed' stays.
 cathar_declip_threshold_mode: "fixed"
 # cathar_declip_method (v1.5.2): 'spade' (Default, A-SPADE) or 'social' (social
 # sparsity; +0.02 dB on the same probe), for the ear to compare on mild clipping.
@@ -777,7 +778,8 @@ cathar_declip_chunked: false
 # smears the clip plateau A-SPADE reconstructs: on tones clipped at 0.98,
 # dewind then declip read 1.1-1.3 dB SDR under no declip, declip then dewind
 # +12.4 / +51.7 dB over it. On 8 IA clips the codec had left no plateau to
-# find. Off (Default) until the AI ear confirms it.
+# find. Off (Default): its cathar screen tripped (IA 1 material clip, local
+# 016 soft programme -6.66 to -6.73 dB).
 cathar_declip_first: false
 # cathar_declip_confined (v1.5.2): under cathar_declip_mode 'always' with the
 # fixed threshold, run cathar's declip only on the 256-sample-aligned chunks
@@ -1716,7 +1718,8 @@ two_pass_linear_hiss_cap_hz: 12000.0
 # 1's class and hiss audibility. The shipped table holds today's constants
 # (every offset 0), so the output keeps its bytes until a learned table lands
 # (scripts/learn_control_table.py proposes one; a dry run). Off until the AI
-# ear confirms a learned table.
+# ear confirms a learned table: the APL tuner, rerun with the guard tie fix,
+# learned an empty one (2026-12-11; no candidate won outside the ties).
 two_pass_control_curves: false
 # The table's learned offsets, one line: cells `route.audibility knob=offset ...`
 # joined by `;` (scripts/tune_control_curves.py writes it). Empty: every offset
