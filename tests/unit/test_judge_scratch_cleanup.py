@@ -67,7 +67,9 @@ def test_the_sweep_removes_only_an_earlier_process_scratch(tmp_path):
     os.utime(old, (time.time() - 3600.0,) * 2)
     assert set(hygiene.judge_scratch_dirs(tmp_path)) == {old, new}
     assert nested not in hygiene.judge_scratch_dirs(tmp_path)
-    assert not hygiene.sweep_partials(tmp_path)
+    # The process start is pinned between the two folders' times: a long suite outlives the hour `old` is aged by.
+    with patch.object(hygiene, "_process_start", return_value=time.time() - 60.0):
+        assert not hygiene.sweep_partials(tmp_path)
     assert not old.exists() and new.exists()
 
 
