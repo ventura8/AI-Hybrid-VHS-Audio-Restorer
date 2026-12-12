@@ -2527,7 +2527,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_cluster_gate` | PENDING |
 | `two_pass_judge_own_span` | PENDING |
 | `suppress_cepstral_soft_prior` | tripped (screen C, with smoothing): off |
-| `suppress_omlsa_soft_presence` | not screened yet (v1.5.2): off |
+| `suppress_omlsa_soft_presence` | tripped (screen D, with OM-LSA gain): off |
 | `two_pass_linear_hiss_cap` | not screened yet (v1.5.2): off |
 | `two_pass_segmenter` | unscreened (v1.5.2): `pelt`; try `bocpd` |
 | `two_pass_bocpd_lambda` | unscreened (v1.5.2): 6000; inert under `pelt` |
