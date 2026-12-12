@@ -3950,6 +3950,15 @@ off. `D:/ai_restore_work/v152/collect.py --screen ID` exits 0 pass, 2
 trip, 3 tie, 1 incomplete; a set scored on fewer clips than it holds is
 incomplete, never a tie.
 
+- Exceptions to "with every new key off the bytes equal v1.5.1's" are
+  named in the release notes, one place, with the reason. Only a
+  correctness fix qualifies, where a key off by default would keep the
+  bug, or a change that can only fall back to the incumbent. v1.5.2 names
+  two: the `arnndn_speech` 0.1 s pad that ends its non-finite last ~10 ms
+  (`modules/filters_arnndn.py`), and the two-pass gate's
+  `judge.missing_readings` (c45f696c), which keeps the single pass when a
+  candidate lost a bound-guard reading (0 of 21 stored accepted decisions
+  moved). Any other unkeyed byte change is a bug in the release.
 - A key that acts only under another one is screened with it on: the
   template with the buzz repair (BUZZT), the bound with the tracked print
   (TPB), the gap copy and repair-before-print with the defect repair (GAP,
