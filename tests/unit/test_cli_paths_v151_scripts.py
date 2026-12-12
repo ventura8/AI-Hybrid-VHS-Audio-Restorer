@@ -1,5 +1,6 @@
 """The v1.5.1 scripts confine their command-line paths, names and interpreter where they use them (Sonar S8705/S8707)."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -34,8 +35,23 @@ def test_the_work_root_is_an_allowed_root(monkeypatch):
     assert cli_paths.confined_path(Path(OUTSIDE) / "v151", "--work-root").name == "v151"
 
 
+def _expected_interpreter(path):
+    """Resolved on Windows; elsewhere absolute, a venv's symlink kept (never the base interpreter)."""
+    return str(Path(path).resolve()) if cli_paths.ON_WINDOWS else os.path.abspath(path)
+
+
 def test_the_running_interpreter_is_accepted():
-    assert cli_paths.checked_python(sys.executable, "--python") == str(Path(sys.executable).resolve())
+    assert cli_paths.checked_python(sys.executable, "--python") == _expected_interpreter(sys.executable)
+
+
+def test_a_running_venv_outside_the_checkout_symlinked_to_a_base_is_accepted(monkeypatch):
+    """The NUC gate's shared venv lives outside the checkout and its python links to a uv base interpreter."""
+    venv_python = Path(OUTSIDE) / "shared" / ".venv" / "bin" / "python"
+    base = Path(OUTSIDE) / "uv" / "python" / "bin" / "python3.12"
+    monkeypatch.setattr(cli_paths, "ON_WINDOWS", False)
+    monkeypatch.setattr(cli_paths, "checked_path", lambda value, what: base)
+    monkeypatch.setattr(cli_paths.sys, "executable", str(venv_python))
+    assert cli_paths.checked_python(str(venv_python), "--python") == os.path.abspath(str(venv_python))
 
 
 def test_a_python_in_an_allowed_root_is_accepted_and_anything_else_refused(tmp_path):
