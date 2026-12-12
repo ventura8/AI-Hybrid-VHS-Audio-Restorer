@@ -99,10 +99,11 @@ Ear v4 (2026-10-12, the user's rule: be very critical of VHS hiss) adds two piec
   than `max_move` (default 0) and lies beyond `bound` (default: none), or is worse than the
   incumbent's and more than `max_move` past the bound (the limit does not follow the incumbent
   round by round); losing a reading the incumbent has trips it too. A tripped candidate is
-  "excluded" (`Constraints.dsp_guard`). A move no larger than the constraint's `tie`
-  (`Constraint.tie`, set by `with_constraint_ties`) never trips it: past a bound any worse
-  move used to trip, so float noise of 1e-9..1e-5 dB on a tape already past a bound refused
-  every candidate of the v1.5.2 control tuner (2026-12-10).
+  "excluded" (`Constraints.dsp_guard`). A move no larger than `CONSTRAINT_TIE_EPSILON` never
+  trips (float noise of 1e-9..1e-5 dB on a tape already past a bound refused every candidate
+  of the v1.5.2 control tuner, 2026-12-10); a move no larger than the constraint's `tie`
+  (`Constraint.tie`, set by `with_constraint_ties`) never trips inside the limit, but more
+  than `max_move` past the bound any larger worse move trips (no creep by one tie a round).
   They keep "no hiss" from being won by deleting programme: no new audible hiss, no dead air,
   no gated hiss, no dulling, no musical noise.
 
@@ -510,14 +511,18 @@ class Constraint:
         Past the bound the limit does not follow the incumbent: with the move alone a loop could creep `max_move` further
         on every accepted round (pump 11 -> 14 -> 17 against a bound of 11: dead air in three steps), so a candidate that
         is worse than its incumbent and more than `max_move` past the bound trips whatever the incumbent read.
+
+        A move at or under `CONSTRAINT_TIE_EPSILON` is a re-render's float noise and never trips, so a tape already past
+        its bound keeps its candidates. Past `max_move` beyond the bound any larger worse move trips: the wider `tie` (a
+        jitter floor) forgives only inside the limit, or the loop could creep one tie past the bound every round.
         """
         move = WORSE_SIGN[self.worse] * (value - incumbent)
-        past = self._past(value)
-        if move <= self.tie:
+        if move <= CONSTRAINT_TIE_EPSILON:
             return False
+        past = self._past(value)
         if past is None:
-            return move > self.max_move
-        return past > 0.0 and max(move, past) > self.max_move
+            return move > max(self.tie, self.max_move)
+        return past > self.max_move or (past > 0.0 and move > max(self.tie, self.max_move))
 
     def describe(self, value, incumbent):
         """Why `value` trips the constraint against `incumbent`, for the loop's log."""

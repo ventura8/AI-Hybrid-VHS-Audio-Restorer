@@ -2061,15 +2061,21 @@ the v3 grids stay for reproducibility.
   limit does not follow the incumbent, or a loop creeps `max_move` further
   every accepted round); a reading the
   incumbent has and the candidate lost trips too, an unread incumbent never
-  does. A move no larger than the constraint's tie never trips it
+  does. A worse move of at most `CONSTRAINT_TIE_EPSILON` (0.01, a
+  re-render's float noise; half the hiss jitter report's smallest guard tie,
+  `hiss_prog_kept_hf_db` 0.0198) never trips. Inside the limit a move no
+  larger than the constraint's tie never trips either
   (`reward.with_constraint_ties`, 2026-12-10): the larger of the grid
   ranking's `tie` and the `--jitter-floors` floor, never a benign-pair floor,
-  else `CONSTRAINT_TIE_EPSILON` 0.01 (half the hiss jitter report's smallest
-  guard tie, `hiss_prog_kept_hf_db` 0.0198). Without it every worse move past
-  a bound tripped, and moves of 1e-9..1e-5 dB on tata_009 (past the balance
-  and sibilance bounds) refused nearly every candidate of the v1.5.2 control
-  tuner's first run; offline on its scores 8 of 18 candidates lose every trip,
-  while tata_013's hiss under programme +2.28 and +1.26 still trip.
+  else the epsilon. More than `max_move` past a bound only the epsilon
+  forgives (2026-12-12): a jitter tie wider than `max_move` there (kept soft
+  0.075 against 0.05, the pump 0.31) let a loop creep one tie past the bound
+  every accepted round. Before the tie every worse move past a bound tripped,
+  and moves of 1e-9..1e-5 dB on tata_009 (past the balance and sibilance
+  bounds) refused nearly every candidate of the v1.5.2 control tuner's first
+  run; offline on its scores 9 of 18 candidates now pass the constraints (8
+  under the first tie rule), while tata_013's hiss under programme +2.28 and
+  +1.26 still trip.
   Measured: the refused moves were float noise of up to 0.0014 dB. Run 2
   (229b80c9, 3 rounds, ended 2026-12-11) still learned an empty table: no
   candidate won outside the ties, the refusals real (tata_013 hiss under
