@@ -1050,7 +1050,12 @@ pass and is not comparable with a later one.
   instead, one cell and one bounded step at a time with the ear on the Tata
   tapes, each accepted step held on a disjoint IA slice, until a full pass
   over the cells accepts nothing (the output-quality-harness skill, "Tuning
-  the control-curve table"). It writes the result as
+  the control-curve table"). Its guards are the grid's constraints, each
+  with a tie: a worse move of at most 0.01 (`CONSTRAINT_TIE_EPSILON`, a
+  re-render's float noise) never trips, and inside the limit nor does one
+  within the reading's grid tie or jitter floor; more than `max_move` past a
+  bound only the 0.01 forgives, so the search cannot creep one jitter tie
+  past the bound each round (2026-12-12). It writes the result as
   `two_pass_control_table` (empty by default: every offset 0), one line of
   cells `route.audibility knob=offset ...` joined by `;`, for example
   `speech.faint noise_bias=0.5; music.loud fill_db=-3`; offsets past the
