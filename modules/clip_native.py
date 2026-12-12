@@ -141,12 +141,19 @@ def _map(stream):
 
 
 def _probe(source, stream):
-    """`(codec, channels, sample rate)` of the source's mapped audio stream."""
+    """`(codec, channels, sample rate)` of the source's mapped audio stream; the rate is None where the stream reports
+    none (missing or `N/A`)."""
     select = "a:0" if stream is None else str(stream)
     cmd = [FFPROBE_BIN, "-v", "error", "-select_streams", select, "-show_entries", "stream=codec_name,channels,sample_rate", "-of", "json"]
     out = subprocess.run([*cmd, str(source)], capture_output=True, check=True, timeout=PROBE_TIMEOUT_S).stdout
     entry = json.loads(out)["streams"][0]
-    return str(entry["codec_name"]), int(entry["channels"]), int(entry["sample_rate"])
+    return str(entry["codec_name"]), int(entry["channels"]), _reported_rate(entry.get("sample_rate"))
+
+
+def _reported_rate(value):
+    """The stream's reported sample rate, or None where it reports none or not a number."""
+    text = str(value or "").strip()
+    return int(text) if text.isdigit() and int(text) > 0 else None
 
 
 def decode_channel(source, stream, span, channel):
@@ -174,12 +181,12 @@ def _summaries(source, stream, spans, channels, rate):
 def _native_verdict(source, stream, frames, rate):
     """The plateau verdict on the source's analysis blocks at its own rate, or None for a lossy codec. `frames` and
     `rate` are the extracted WAV's, which place the blocks in seconds; the plateau hold reads the source's own rate,
-    at which `decode_channel` returns the samples."""
+    at which `decode_channel` returns the samples, or the WAV's where the stream reports none."""
     codec, channels, native = _probe(source, stream)
     if not lossless(codec):
         log_msg(f"    [Clip Verdict] {codec} source: a coded clip holds no plateau; counting clipped samples instead.")
         return None
-    summaries = _summaries(source, stream, block_spans(frames, rate), channels, native)
+    summaries = _summaries(source, stream, block_spans(frames, rate), channels, native or rate)
     return any(declip_threshold.summaries_clipped(polarity) for polarity in summaries)
 
 

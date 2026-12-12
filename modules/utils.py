@@ -1,6 +1,7 @@
 import atexit
 import collections
 import contextlib
+import contextvars
 import datetime
 import functools
 import os
@@ -102,9 +103,51 @@ def problem_count():
 _THREAD_PROBLEMS = threading.local()
 
 
+# The WARNING and ERROR count of the render running in this context (`render_problem_scope`): a two-pass group render
+# counts the problems its helper threads log too (they run in a copy of its context, `submit_in_context`), and not a
+# concurrent render's, which runs in a context of its own.
+_RENDER_SCOPE = contextvars.ContextVar("render_problem_scope", default=None)
+_SCOPE_LOCK = threading.Lock()
+
+
+class ProblemScope:
+    """A render's WARNING and ERROR count; an enclosing scope's count takes a nested scope's problems too."""
+
+    def __init__(self, parent=None):
+        self.parent = parent
+        self.count = 0
+
+    def add(self):
+        """One problem added to this scope and every scope enclosing it."""
+        scope = self
+        with _SCOPE_LOCK:
+            while scope is not None:
+                scope.count += 1
+                scope = scope.parent
+
+
+@contextlib.contextmanager
+def render_problem_scope():
+    """A `ProblemScope` counting every WARNING and ERROR logged in this context while the block runs."""
+    scope = ProblemScope(_RENDER_SCOPE.get())
+    token = _RENDER_SCOPE.set(scope)
+    try:
+        yield scope
+    finally:
+        _RENDER_SCOPE.reset(token)
+
+
+def submit_in_context(pool, fn, *args):
+    """`pool.submit(fn, *args)` run in a copy of the caller's context, so the render scope follows into the worker."""
+    return pool.submit(contextvars.copy_context().run, fn, *args)
+
+
 def count_thread_problem():
-    """Adds one WARNING or ERROR to the calling thread's count."""
+    """Adds one WARNING or ERROR to the calling thread's count and to the render scope it runs in, if any."""
     _THREAD_PROBLEMS.count = thread_problem_count() + 1
+    scope = _RENDER_SCOPE.get()
+    if scope is not None:
+        scope.add()
 
 
 def thread_problem_count():

@@ -39,7 +39,7 @@ from .batch_jobs import physical_cores, total_ram_gb
 from .cathar_wav import cathar_files
 from .process_owner import current, owned_by
 from .process_watchdog import kill_process_tree
-from .utils import CATHAR_BIN, log_msg, run_command_with_progress, running_processes
+from .utils import CATHAR_BIN, log_msg, run_command_with_progress, running_processes, submit_in_context
 from .wav_blocks import BLOCK
 from .wav_rf64 import sf_format
 
@@ -211,7 +211,9 @@ def _run_parts(cmd_args, pairs, workers, total_duration, thresholds=None):
     owner = current()
     per_part = _part_commands(cmd_args, len(pairs), thresholds)
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(_declip_one, args, part, out, total_duration, owner) for args, (part, out) in zip(per_part, pairs)]
+        futures = [
+            submit_in_context(pool, _declip_one, args, part, out, total_duration, owner) for args, (part, out) in zip(per_part, pairs)
+        ]
         _settle(futures, [part for part, _out in pairs])
 
 
