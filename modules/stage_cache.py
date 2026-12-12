@@ -201,6 +201,7 @@ def _counting_factory(previous):
         record = previous(*args, **kwargs)
         if _separator_problem(record):
             _SEPARATOR_PROBLEMS["count"] += 1
+            _utils.count_thread_problem()
         return record
 
     return factory

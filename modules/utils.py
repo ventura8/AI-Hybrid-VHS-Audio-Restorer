@@ -97,6 +97,21 @@ def problem_count():
     return _LEVEL_COUNTS["WARNING"] + _LEVEL_COUNTS["ERROR"]
 
 
+# The same WARNING and ERROR count kept per thread: a two-pass group render reads its own thread's
+# count (modules/two_pass_reuse.py), so a warning on a concurrent render's thread does not mark it.
+_THREAD_PROBLEMS = threading.local()
+
+
+def count_thread_problem():
+    """Adds one WARNING or ERROR to the calling thread's count."""
+    _THREAD_PROBLEMS.count = thread_problem_count() + 1
+
+
+def thread_problem_count():
+    """The WARNING and ERROR lines the calling thread has logged so far (audio-separator's included once watched)."""
+    return getattr(_THREAD_PROBLEMS, "count", 0)
+
+
 def _resolve_log_level(is_error, level):
     if is_error:
         return "ERROR"
@@ -204,6 +219,8 @@ def log_msg(message, is_error=False, console=True, level="INFO"):
     effective_level = _resolve_log_level(is_error, level)
     with _LOG_LOCK:
         _LEVEL_COUNTS[effective_level] += 1
+    if effective_level in ("WARNING", "ERROR"):
+        count_thread_problem()
     should_print = _should_print_log(console, effective_level)
 
     if should_print:

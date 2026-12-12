@@ -226,6 +226,23 @@ def _is_step_sidecar(path):
     return isinstance(data, dict) and set(data) == {"command", "input_sha256"} and path.with_suffix(".wav").is_file()
 
 
+def _ran_clean(marker):
+    """Whether a group render's marker (`two_pass_reuse.read_marker`) says it ran clean."""
+    return bool(marker) and marker.get("clean") is True
+
+
+def _copy_steps(own, seeded):
+    """Copies `own`'s CLI step outputs and sidecars into `seeded`; returns how many steps it copied."""
+    copied = 0
+    for sidecar in filter(_is_step_sidecar, own.rglob("*.json")):
+        target = seeded / sidecar.relative_to(own)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(sidecar.with_suffix(".wav"), target.with_suffix(".wav"))
+        shutil.copy2(sidecar, target)
+        copied += 1
+    return copied
+
+
 def seed_from(group_dir, preset_dir, engine):
     """Copies the group's cathar CLI step outputs and their sidecars into the preset's folder, once.
 
@@ -233,16 +250,17 @@ def seed_from(group_dir, preset_dir, engine):
     output (a decrackle step of the APL chain carries a sidecar too). Only the sidecar-keyed steps are seeded:
     cathar re-runs a step whose command or input changed. The Python stages after cathar (the reference suppressor,
     the pause floor, the polish) skip on any output of the same name, so
-    seeding theirs would reuse outputs made from the old denoise.
+    seeding theirs would reuse outputs made from the old denoise. Only a group render whose marker says clean is
+    seeded (a degraded render is never reused); the seed marker keeps the folder from being cleared
+    (`two_pass_reuse.prepare`).
     """
+    from . import two_pass_reuse  # imported here: config imports this module, and two_pass_reuse imports config
+
     own, seeded = Path(group_dir) / engine, Path(preset_dir) / engine
-    if engine != CATHAR or not own.is_dir() or seeded.exists():
+    if engine != CATHAR or seeded.exists() or not _ran_clean(two_pass_reuse.read_marker(own)):
         return
-    for sidecar in filter(_is_step_sidecar, own.rglob("*.json")):
-        target = seeded / sidecar.relative_to(own)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(sidecar.with_suffix(".wav"), target.with_suffix(".wav"))
-        shutil.copy2(sidecar, target)
+    if _copy_steps(own, seeded):
+        two_pass_reuse.mark_seeded(seeded)
 
 
 def repo_root():
