@@ -2070,6 +2070,12 @@ the v3 grids stay for reproducibility.
   and sibilance bounds) refused nearly every candidate of the v1.5.2 control
   tuner's first run; offline on its scores 8 of 18 candidates lose every trip,
   while tata_013's hiss under programme +2.28 and +1.26 still trip.
+  Measured: the refused moves were float noise of up to 0.0014 dB. Run 2
+  (229b80c9, 3 rounds, ended 2026-12-11) still learned an empty table: no
+  candidate won outside the ties, the refusals real (tata_013 hiss under
+  programme +2.21 and pause tail +1.24 on `fill_db=-3`, tata_015's hiss).
+  A PowerShell waiter reads a real exit code only with `$null = $p.Handle`
+  right after `Start-Process -PassThru`; without it run 1 logged "exit ".
   `loop_guards` stops the loop on a reading the harness does not produce
   (a typo). tata_v4 holds H1 (no new audible hiss: both excess keys, `max_move`
   = their tie), H2 (never hissier than the raw tape: both margin deltas, `bound`
