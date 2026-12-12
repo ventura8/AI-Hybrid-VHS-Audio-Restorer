@@ -16,7 +16,7 @@ count (`utils.thread_problem_count`), so a concurrent render's warnings do not m
 import json
 from pathlib import Path
 
-from . import stage_cache
+from . import separator_log
 from .hygiene import atomic_target
 from .two_pass_stamps import FINGERPRINT, clear_tree, fingerprint
 from .utils import log_msg, thread_problem_count
@@ -81,7 +81,7 @@ def guarded(engine_dir, wanted, produce):
     prepare(engine_dir, wanted)
     Path(engine_dir).mkdir(parents=True, exist_ok=True)
     (Path(engine_dir) / SEED_MARKER).unlink(missing_ok=True)
-    stage_cache.watch_separator_log()
+    separator_log.watch_separator_log()
     before = thread_problem_count()
     produced = produce()
     write_marker(engine_dir, wanted, thread_problem_count() == before)

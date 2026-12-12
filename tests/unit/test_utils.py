@@ -466,10 +466,10 @@ def test_run_command_with_progress_monitor_exception_retains_active_process_on_c
 
 def test_check_dependencies_success():
     """Test check_dependencies returns True when all found."""
-    with patch("modules.utils.subprocess.run", return_value=MagicMock(returncode=0)):
+    with patch("modules.utils.subprocess.run", return_value=MagicMock(returncode=0)) as run:
         assert modules.utils.check_dependencies(process_mode="hybrid") is True
-        assert modules.utils.subprocess.run.call_count == 4
-        for call in modules.utils.subprocess.run.call_args_list:
+        assert run.call_count == 4
+        for call in run.call_args_list:
             assert call.kwargs["timeout"] == 10
 
 

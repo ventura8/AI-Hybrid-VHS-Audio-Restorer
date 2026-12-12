@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from modules import stage_cache
+from modules import separator_log, stage_cache
 from tests.unit.test_stage_cache import Producer, cache_on, capture_log, render, said, stored_entries, warned
 
 SEPARATOR = logging.getLogger("audio_separator.separator.separator")
@@ -98,7 +98,7 @@ def _record(name, level, message):
     ],
 )
 def test_only_the_separators_own_warnings_and_errors_count(record, counted):
-    assert stage_cache._separator_problem(record) is counted
+    assert separator_log._separator_problem(record) is counted
 
 
 def test_the_separator_watch_is_installed_once_and_makes_records_as_before():
