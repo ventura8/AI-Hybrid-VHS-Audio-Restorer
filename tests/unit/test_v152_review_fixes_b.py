@@ -112,6 +112,13 @@ def test_damaged_fits_read_only_the_reliable_runs():
     masked = gap_solve.first_fit(segment, gap, damaged, order)
     assert masked.shape == (order + 1,) and masked[0] == 1.0
     assert np.allclose(gap_solve.first_fit(segment, gap, None, order), gap_solve.first_fit(segment, gap, damaged & False, order))
+
+
+def test_damaged_refits_and_run_offsets():
+    rng = np.random.default_rng(9)
+    segment, order = rng.standard_normal(400), 8
+    damaged = np.zeros(400, dtype=bool)
+    damaged[50:53] = True
     assert gap_solve.refit(segment, order, damaged).shape == (order + 1,)
     assert np.allclose(gap_solve.refit(segment, order, None), gap_solve.burg(segment, order))
     assert list(gap_solve.run_offsets(np.array([True, True, False, True]))) == [0, 1, -1, 0]
