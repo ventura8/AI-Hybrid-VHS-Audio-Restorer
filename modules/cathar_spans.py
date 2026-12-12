@@ -193,9 +193,20 @@ def azimuth_pad(rate):
     return int(np.ceil(config.CATHAR_AZIMUTH_MAX_MS * rate / 1000.0)) if config.CATHAR_ENABLE_AZIMUTH else 0
 
 
-def _spans(stage, length, rate, channels):
+def _spans(stage, length, rate, channels, picked=None):
     """The stage's events as `(start, stop, channels)` in the audio's samples, widened by `azimuth_pad` (in the hybrid
-    `hybrid_pad`)."""
+    `hybrid_pad`); with `picked`, only those channels (a span left with none is dropped)."""
+    spans = _all_spans(stage, length, rate, channels)
+    return spans if picked is None else _only(spans, picked)
+
+
+def _only(spans, picked):
+    """`spans` on the `picked` channels only, a span left with none dropped."""
+    kept = [(start, stop, tuple(sorted(picked.intersection(chosen)))) for start, stop, chosen in spans]
+    return [span for span in kept if span[2]]
+
+
+def _all_spans(stage, length, rate, channels):
     pad = azimuth_pad(rate) if _HYBRID.get() is None else hybrid_pad(rate)
     ratio = rate / float(_ACTIVE.get()["sample_rate"])
     spans = []
@@ -245,22 +256,30 @@ def run_on_events(stage, cmd_args, input_wav, tmp_wav, task_desc, _total_duratio
     keeps an earlier chunk's repair where inpaint's chunks (one per dropout) overlap; merged chunks never overlap, so
     for the other stages it reads the input's own samples."""
     rate = wav_blocks.copy_float(input_wav, tmp_wav)
-    # `cathar_declip_threshold_mode: detected` resolves its placeholder on the whole input, the highest channel `-t`.
-    args = declip_threshold.resolve_args([arg for arg in cmd_args if not str(arg).startswith(EVENTS_TAG)], input_wav)
-    if STAGES[stage][1] is None:
-        _run_whole(stage, args, (input_wav, tmp_wav), task_desc)
-        return
+    # `cathar_declip_threshold_mode: detected` resolves its placeholder per channel: one run per distinct `-t`, each
+    # spliced on its own channels only (one `-t` for every channel left a lower clipping channel unrepaired).
+    stripped = [arg for arg in cmd_args if not str(arg).startswith(EVENTS_TAG)]
+    for args, picked in declip_threshold.channel_groups(stripped, input_wav):
+        runner = _run_whole if STAGES[stage][1] is None else _run_chunks
+        runner(stage, args, (input_wav, tmp_wav, picked), task_desc, rate)
+
+
+def _run_chunks(stage, args, paths, task_desc, rate):
+    """The stage on each event chunk of `tmp_wav`, only the events' samples (of the `picked` channels, all for None)
+    spliced back (`paths` is `(input_wav, tmp_wav, picked)`)."""
+    input_wav, tmp_wav, picked = paths
     with sf.SoundFile(str(input_wav)) as source, sf.SoundFile(str(tmp_wav), "r+") as out:
         length = source.frames
-        for lo, hi, spans in _chunks(_spans(stage, length, rate, source.channels), length, rate, stage):
+        for lo, hi, spans in _chunks(_spans(stage, length, rate, source.channels, picked), length, rate, stage):
             chunk = wav_blocks.read_rows(out, lo, hi)
             _splice(out, _run_chunk(args + _span_args(stage, lo, spans, rate), chunk, rate, tmp_wav, task_desc), lo, spans)
 
 
-def _run_whole(stage, args, paths, task_desc):
+def _run_whole(stage, args, paths, task_desc, _rate=None):
     """The stage on the whole of `input_wav`, its output's samples spliced into `tmp_wav` (a copy of the input) on
-    the events' own samples and channels only, one span at a time (`paths` is `(input_wav, tmp_wav)`)."""
-    input_wav, tmp_wav = paths
+    the events' own samples and channels only (of the `picked` channels, all for None), one span at a time (`paths`
+    is `(input_wav, tmp_wav, picked)`)."""
+    input_wav, tmp_wav, picked = paths
     cached = _cached_whole(args, input_wav)
     whole = cached or tmp_wav.with_name(f"{tmp_wav.stem}.whole_out.wav")
     try:
@@ -268,7 +287,7 @@ def _run_whole(stage, args, paths, task_desc):
             _run_into(args, input_wav, whole, task_desc)
         with sf.SoundFile(str(whole)) as repaired, sf.SoundFile(str(tmp_wav), "r+") as out:
             length = _checked_length(repaired, out, cached)
-            for start, stop, channels in _spans(stage, length, out.samplerate, out.channels):
+            for start, stop, channels in _spans(stage, length, out.samplerate, out.channels, picked):
                 _splice(out, wav_blocks.read_rows(repaired, start, stop), start, [(start, stop, channels)])
     finally:
         if cached is None:
