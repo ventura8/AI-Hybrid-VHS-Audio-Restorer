@@ -16,6 +16,7 @@ LOGGER = logging.getLogger(__name__)
 # A gap with other damage within its model's order is solved with that damage as unknowns too (`band_solve`), a dense
 # system: past this many unknowns (an 80 ms gap at 48 kHz holds 3,840) it reads the damage as known, as before.
 BAND_SOLVE_MAX = 4096
+NORMAL_BLOCK = 256
 # A fill whose RMS passes this many times its context's is a blown-up solve (a head-of-file band solve read peaks of
 # +38 dBFS into a file whose programme peaked at 0.46): it is undone and the next fill tried. The context is the gap's
 # length either side, at least `FILL_CONTEXT_MIN` samples.
@@ -213,15 +214,30 @@ def band_solve(window, span, coefficients, exclude):
     known = padded[low:high].copy()
     known[shifted - low] = 0.0
     rhs = -np.convolve(known, np.concatenate([lags[:0:-1], lags]), "same")[shifted - low]
-    distance = np.abs(shifted[:, None] - shifted[None, :])
-    matrix = np.where(distance <= order, lags[np.minimum(distance, order)], 0.0)
+    matrix = normal_matrix(shifted, lags, order)
     _drop_edge_rows((matrix, rhs), (known, low), shifted, (coefficients, len(window)))
     try:
-        solved = scipy.linalg.solve(matrix, rhs, assume_a="pos")
+        solved = scipy.linalg.solve(matrix, rhs, assume_a="pos", overwrite_a=True)
     except (np.linalg.LinAlgError, ValueError):
         return False
     window[slice(*span)] = solved[(unknown >= span[0]) & (unknown < span[1])]
     return True
+
+
+def normal_matrix(shifted, lags, order):
+    """The normal matrix `lags[|shifted[i] - shifted[j]|]` within `order`, 0.0 past it, filled row block by row
+    block from the band each row reaches (the unknowns are sorted), so no dense n x n temporary is built besides the
+    matrix itself (n x n int64 distances and their gathers peaked near 0.7 GB per gap at `BAND_SOLVE_MAX`)."""
+    count = len(shifted)
+    matrix = np.zeros((count, count))
+    first = np.searchsorted(shifted, shifted - order, side="left")
+    last = np.searchsorted(shifted, shifted + order, side="right")
+    for row in range(0, count, NORMAL_BLOCK):
+        rows = slice(row, min(row + NORMAL_BLOCK, count))
+        columns = slice(int(first[rows].min()), int(last[rows].max()))
+        distance = np.abs(shifted[rows, None] - shifted[None, columns])
+        matrix[rows, columns] = np.where(distance <= order, lags[np.minimum(distance, order)], 0.0)
+    return matrix
 
 
 def _drop_edge_rows(system, padded, shifted, model):

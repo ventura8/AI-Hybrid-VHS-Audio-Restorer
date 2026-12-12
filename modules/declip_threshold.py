@@ -270,13 +270,40 @@ def resolve_args(cmd_args, input_wav):
     return with_threshold(cmd_args, max(channel_thresholds(input_wav)))
 
 
+def channel_groups(cmd_args, input_wav):
+    """`[(args, channels)]`: `cmd_args` once for every channel (`channels` None) without `DETECTED` or when every
+    channel of `input_wav` measures one `-t`; otherwise one entry per distinct `-t`, with the channels that take it."""
+    if DETECTED not in cmd_args:
+        return [(list(cmd_args), None)]
+    thresholds = channel_thresholds(input_wav)
+    if len(set(thresholds)) == 1:
+        return [(with_threshold(cmd_args, thresholds[0]), None)]
+    return [(with_threshold(cmd_args, value), _taking(thresholds, value)) for value in sorted(set(thresholds))]
+
+
+def _taking(thresholds, value):
+    """The channels whose `-t` is `value`."""
+    return {index for index, own in enumerate(thresholds) if own == value}
+
+
 def resolving(runner):
-    """A `_run_cathar_step` runner that resolves `DETECTED` on its input before running `runner`."""
+    """A `_run_cathar_step` runner that resolves `DETECTED` on its input before running `runner`; channels that measure
+    different `-t` run through the per-channel declip (`cathar_declip_split.declip_channels`), each at its own."""
 
     def run(cmd_args, input_wav, *args, **kwargs):
-        return runner(resolve_args(cmd_args, input_wav), input_wav, *args, **kwargs)
+        groups = channel_groups(cmd_args, input_wav)
+        if len(groups) == 1:
+            return runner(groups[0][0], input_wav, *args, **kwargs)
+        return _per_channel(cmd_args, input_wav, *args)
 
     return run
+
+
+def _per_channel(cmd_args, input_wav, tmp_wav, _task_desc=None, total_duration=None):
+    """The declip of every channel at its own measured `-t`, merged into `tmp_wav`."""
+    from modules import cathar_declip_split
+
+    return cathar_declip_split.declip_channels(list(cmd_args), input_wav, tmp_wav, total_duration, 0.0, DETECTED)
 
 
 def declip_command(threshold):
