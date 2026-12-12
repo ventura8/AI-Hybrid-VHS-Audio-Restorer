@@ -9,8 +9,8 @@ marker exists, its digest matches and it says clean; otherwise the folder is cle
 A cathar preset folder seeded from its group's clean render (`two_pass_presets.seed_from`) holds the group's CLI step
 outputs and `seed_marker.json`, and no render marker: it is kept, and each step re-runs where its command or input
 changed. The seed marker is removed before the render starts, so a render that stops before its own marker is
-written leaves a folder that is cleared. Clean or degraded is read from the render thread's own WARNING and ERROR
-count (`utils.thread_problem_count`), so a concurrent render's warnings do not mark it.
+written leaves a folder that is cleared. Clean or degraded is read from the render's own WARNING and ERROR count
+(`utils.render_problem_scope`), its helper threads' included, so a concurrent render's warnings do not mark it.
 """
 
 import json
@@ -19,7 +19,7 @@ from pathlib import Path
 from . import separator_log
 from .hygiene import atomic_target
 from .two_pass_stamps import FINGERPRINT, clear_tree, fingerprint
-from .utils import log_msg, thread_problem_count
+from .utils import log_msg, render_problem_scope
 
 MARKER = "render_marker.json"
 SEED_MARKER = "seed_marker.json"
@@ -76,13 +76,13 @@ def write_marker(engine_dir, wanted, clean):
 
 def guarded(engine_dir, wanted, produce):
     """`produce()` run in a reusable or emptied `engine_dir`, its marker written after; returns what it returns. A
-    WARNING or ERROR logged on this thread while it ran (`utils.thread_problem_count`, audio-separator's included)
-    marks it degraded, so a resume renders it afresh."""
+    WARNING or ERROR logged in its scope while it ran (`utils.render_problem_scope`: its helper threads and
+    audio-separator's included) marks it degraded, so a resume renders it afresh."""
     prepare(engine_dir, wanted)
     Path(engine_dir).mkdir(parents=True, exist_ok=True)
     (Path(engine_dir) / SEED_MARKER).unlink(missing_ok=True)
     separator_log.watch_separator_log()
-    before = thread_problem_count()
-    produced = produce()
-    write_marker(engine_dir, wanted, thread_problem_count() == before)
+    with render_problem_scope() as scope:
+        produced = produce()
+    write_marker(engine_dir, wanted, scope.count == 0)
     return produced

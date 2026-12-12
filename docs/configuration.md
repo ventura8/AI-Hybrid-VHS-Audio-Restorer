@@ -558,20 +558,22 @@ limiter's 219-sample delay is compensated
 single pass unchanged, byte for byte.
 
 **Clean renders only on resume** (v1.5.2): every stage skips on an output it
-finds, so a resumed group folder replays its engine renders. Each engine
-render now writes `render_marker.json` beside it (atomically): the digest of
-its inputs (the group folder's fingerprint, the engine, its strategy) and
-whether it ran clean, false when a WARNING or an ERROR was logged on the
-render's own thread while it rendered (`utils.thread_problem_count`, the
-separator's included), so a warning on the concurrent APL render does not
-mark a cathar render degraded. A resume reuses the render only when the
-marker exists, its digest matches and it says clean; otherwise the engine
-folder is emptied and rendered afresh (`modules/two_pass_reuse.py`). A
-cathar preset folder is seeded only from a group render whose marker says
-clean, and gets `seed_marker.json` beside the copied steps: such a folder is
-kept, its steps re-run only where their command or input changed, and the
-seed marker is removed before the render, so a preset render that stops
-before its own marker is cleared next time. A normal run keeps its bytes.
+finds, so a resumed group folder replays its engine renders. Each engine render
+now writes `render_marker.json` beside it (atomically): the digest of its inputs
+(the group folder's fingerprint, the engine, its strategy) and whether it ran
+clean, false when a WARNING or an ERROR was logged in the render's own scope
+while it rendered (`utils.render_problem_scope`, a context variable: the
+separator's records and the declip part pool's worker threads, started through
+`utils.submit_in_context`, are included), so a retried cathar part marks the
+render degraded and a warning on the concurrent APL render does not mark a
+cathar render degraded. A resume reuses the render only when the marker exists,
+its digest matches and it says clean; otherwise the engine folder is emptied and
+rendered afresh (`modules/two_pass_reuse.py`). A cathar preset folder is seeded
+only from a group render whose marker says clean, and gets `seed_marker.json`
+beside the copied steps: such a folder is kept, its steps re-run only where
+their command or input changed, and the seed marker is removed before the
+render, so a preset render that stops before its own marker is cleared next
+time. A normal run keeps its bytes.
 
 **Short groups** (`two_pass_cluster_gate`, off until the ear confirms it;
 `modules/two_pass_cluster.py`).
