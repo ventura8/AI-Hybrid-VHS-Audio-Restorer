@@ -12,6 +12,16 @@ from modules.impulse_repair import _residual
 PERIOD = 882.0
 
 
+def _cpu_seconds(call, repeats):
+    """(fewest CPU seconds of the calling thread over `repeats` runs, the last result): wall-clock load cannot move it."""
+    best, result = float("inf"), None
+    for _ in range(repeats):
+        start = time.thread_time()
+        result = call()
+        best = min(best, time.thread_time() - start)
+    return best, result
+
+
 def _train(count=40, offset=500):
     """(envelope, signed envelope, glitch instants) of a clean train of glitches 10 deviations high."""
     instants = (np.arange(count) * PERIOD + offset).round().astype(np.int64)
@@ -128,10 +138,8 @@ def test_retrack_runs_200k_fields_in_linear_time():
     envelope[instants] += 10.0
     signed = envelope * np.sign(rng.normal(size=len(envelope)))
     signed[instants] = envelope[instants]
-    start = time.perf_counter()
-    small = headswitch_buzz.retrack(envelope, instants[:20_000], PERIOD, 2, signed)
-    middle = time.perf_counter()
-    out = headswitch_buzz.retrack(envelope, instants, PERIOD, 2, signed)
-    end = time.perf_counter()
+    small_cpu, small = _cpu_seconds(lambda: headswitch_buzz.retrack(envelope, instants[:20_000], PERIOD, 2, signed), repeats=3)
+    full_cpu, out = _cpu_seconds(lambda: headswitch_buzz.retrack(envelope, instants, PERIOD, 2, signed), repeats=1)
     assert len(small) == 20_000 and len(out) == count
-    assert end - middle < 20.0 * (middle - start)
+    # 10x the fields: linear costs ~10x, quadratic ~100x. The calling thread's CPU time ignores pauses and other load.
+    assert full_cpu < 30.0 * max(small_cpu, 1e-3)
