@@ -51,6 +51,9 @@ Every step resumes. See the output-quality-harness skill, "Confirming two-pass p
 changes the single pass; the mode goes to the run folder's inputs_mode.json, and a --feature key known to change the
 single pass is refused in those steps without it (scripts/confirm_presets_inputs.py).
 
+The local step reuses a one-scene tape's candidate render across screens of the defect-map keys when its
+fingerprint matches (scripts/confirm_presets_local_skip.py); every other run renders all its local tapes.
+
 --mode cathar (default auto) renders both sides in process_mode cathar (`*_Cathar_Cleaned`), for a key only cathar
 reads (cathar_declip_threshold_mode, cathar_declip_first). Interface other tools rely on: the flag `--mode cathar`;
 a cathar baseline pre-render's markers are `baseline_cathar_<set>.done`; everything else is as in auto. A cathar run
@@ -75,6 +78,7 @@ import yaml
 from modules.clip_native import DECODE_TIMEOUT_S
 from scripts import confirm_presets_feature as feature_settings
 from scripts import confirm_presets_inputs as inputs_mode
+from scripts import confirm_presets_local_skip as local_skip
 from scripts import confirm_presets_mode as mode_settings
 from scripts import confirm_presets_processes as processes
 from scripts import confirm_presets_search as search_settings
@@ -465,7 +469,7 @@ def step_local(ctx, out, presets, args):
     ensure_incumbents(ctx, names)
     tag = key_tag(proof_key(ctx, presets))
     cand, scores = out / f"cand_{tag}", out / f"scores_{tag}"
-    render_folder(ctx, cand, ctx.candidate, candidate_config(ctx, presets), names)
+    local_skip.render_local(ctx, cand, presets, names, sys.modules[__name__])
     scores.mkdir(exist_ok=True)
 
     def score(name):

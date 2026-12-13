@@ -3365,6 +3365,23 @@ chain, suppressor, polish, mux) belongs in it too. `run_phase_crt.cmd`
 and `run_phase_v2b.next5.cmd` pass the switch on their ia, rv2 and
 rv2joined steps.
 
+The local step's one-scene skip (`scripts/confirm_presets_local_skip.py`,
+2026-12-13, speedup item 6): when every `--feature` key is a defect-map
+key (`two_pass_notch_spans`, `two_pass_buzz_repair`,
+`two_pass_buzz_template`, `two_pass_whole_repair`), with no preset, no
+search and no `--all-inputs`, a local tape pass 1 reads as exactly one
+scene takes its candidate render from a pool under the work root
+(`local_one_scene/<fingerprint>`) when one is there, and seeds it
+otherwise. The fingerprint is the candidate's commit, its uncommitted diff
+over `modules`, `scripts` and `restore_audio_hybrid.py`, its config with
+no `--feature` key, the mode and the light copy's bytes. A key in
+`SINGLE_PASS_KEYS` or naming wow, declip, control curves or the tracked
+print refuses the skip. A reused render is scored like a fresh one, so
+the verdict reads the same files; `cand_<tag>/one_scene_reused.json` names
+what was reused and seeded. The premise (a defect-map key never reaches
+a one-scene tape) is proven per commit by rendering one one-scene local
+tape with the key and comparing its decoded audio to the pooled render.
+
 `--mode cathar` (default `auto`, which keeps every path and byte) renders
 both sides in `process_mode: cathar` (`*_Cathar_Cleaned`;
 `scripts/confirm_presets_mode.py`), for keys only cathar reads (the declip
