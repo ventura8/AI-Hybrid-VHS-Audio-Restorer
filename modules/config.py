@@ -943,6 +943,9 @@ _BOOL_CONFIG_FIELDS = (
     ("two_pass_gate_whole_file_check", False),
     # The whole-file check read on the running result (every group accepted so far), best distance first.
     ("two_pass_gate_whole_file_cumulative", False),
+    # The gate on the strict screen's rule: also refuse a group render whose ranked hiss readings move worse than their
+    # tie (modules/ear/judge.STRICT_HISS_GUARDS). Off keeps every decision and byte.
+    ("two_pass_gate_strict", False),
     # Render the tape's own engine on a group as a gate candidate; off lets the incumbent span stand for it.
     ("two_pass_engine_candidate", True),
     # The per-group strength search (modules/two_pass_search.py): each group's knobs of `two_pass_search_knobs`
@@ -1834,6 +1837,10 @@ TWO_PASS_GATE_WHOLE_FILE_CHECK = bool(CONFIG.get("two_pass_gate_whole_file_check
 # worse than max_move against the whole incumbent, bound or not (the strict screen's rule): one check per group let
 # 12 small moves on Tata 014 add up to +6.48 dB of pump. Off until the ear confirms it.
 TWO_PASS_GATE_WHOLE_FILE_CUMULATIVE = bool(CONFIG.get("two_pass_gate_whole_file_cumulative", False))
+# The gate on the strict screen's rule (collect.strict_trips): beside MOVE_GUARDS it refuses a group render whose ranked
+# hiss readings (all-band programme excess, pause median) move worse than their tie, the screen's hiss-worse condition.
+# Features then apply where they do not trip instead of being switched off wholesale. Off keeps every decision.
+TWO_PASS_GATE_STRICT = bool(CONFIG.get("two_pass_gate_strict", False))
 TWO_PASS_ENGINE_CANDIDATE = bool(CONFIG.get("two_pass_engine_candidate", True))
 TWO_PASS_CANDIDATES = list(CONFIG.get("two_pass_candidates") or [])
 NEURAL_MODEL_SWITCH = str(CONFIG.get("neural_model_switch") or "")

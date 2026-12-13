@@ -93,6 +93,13 @@ MOVE_GUARDS = {
     "gap_mod_dist_db.output.median": ("up", 1.2, 10.0),
     "balance_top_db.output.median": ("down", 0.25, -1.0),
 }
+# With `two_pass_gate_strict` the gate also refuses the strict screen's hiss-worse condition
+# (`scripts/confirm_presets_tally._hiss_moves`): any ranked hiss reading worse than the incumbent by more than its tie.
+# The two above carry their tie as max_move already; these two ranked hiss readings have no guard of their own.
+STRICT_HISS_GUARDS = {
+    "hiss_prog_excess_all_db.output.median": ("up", 0.45, None),
+    "hiss_pause_excess_db.output.median": ("up", 0.35, None),
+}
 INCUMBENT = "incumbent"
 # Which way is worse for the tail of a reading not in GUARDS (the hiss excesses: higher).
 WORSE_UP = {"hiss_pause_excess_db", "hiss_prog_excess_db", "hiss_prog_excess_all_db"}
@@ -383,9 +390,16 @@ def _passing(verdicts):
     return {engine: verdict for engine, verdict in verdicts.items() if verdict.passes}
 
 
+def move_guards():
+    """The move rules the gate reads: `MOVE_GUARDS`, plus `STRICT_HISS_GUARDS` with `two_pass_gate_strict`."""
+    from modules import config
+
+    return {**MOVE_GUARDS, **STRICT_HISS_GUARDS} if config.TWO_PASS_GATE_STRICT else MOVE_GUARDS
+
+
 def moved_worse(incumbent, candidate):
-    """The `MOVE_GUARDS` readings `candidate` trips against `incumbent` (`reward.Constraint.trips`)."""
-    return [key for key, rule in MOVE_GUARDS.items() if _move_trips(incumbent.readings.get(key), candidate.readings.get(key), rule)]
+    """The `move_guards()` readings `candidate` trips against `incumbent` (`reward.Constraint.trips`)."""
+    return [key for key, rule in move_guards().items() if _move_trips(incumbent.readings.get(key), candidate.readings.get(key), rule)]
 
 
 def _finite(value):
@@ -410,7 +424,7 @@ def _worse_past_limit(held, moved, rule):
 
 
 def prefer_over(incumbent, candidates):
-    """`INCUMBENT` unless a candidate of `{name: Verdict}` passes every guard, moves no `MOVE_GUARDS` reading worse than
+    """`INCUMBENT` unless a candidate of `{name: Verdict}` passes every guard, moves no `move_guards()` reading worse than
     the incumbent by more than its max_move, and wins on the readings both carry outside the ties; then the candidate
     that wins by most. An unread incumbent is kept: there is nothing to hold a candidate to."""
     if incumbent.distance is None:
@@ -432,7 +446,7 @@ def _eligible_margin(incumbent, candidate):
 
 
 def _eligible(incumbent, candidate):
-    """Passes every bound guard, reads every one the incumbent or the source read, and trips no `MOVE_GUARDS` reading
+    """Passes every bound guard, reads every one the incumbent or the source read, and trips no `move_guards()` reading
     against the incumbent."""
     return candidate.passes and not missing_readings(incumbent, candidate) and not moved_worse(incumbent, candidate)
 
@@ -463,7 +477,7 @@ def _margin(incumbent, candidate):
 
 
 def provisional_trips(incumbent, candidate):
-    """The `MOVE_GUARDS` keys `candidate` trips on its move alone, when that is its only failure: it passes every
+    """The `move_guards()` keys `candidate` trips on its move alone, when that is its only failure: it passes every
     bound guard and learned veto, no tripped reading is lost or past its bound, and it wins outside the ties. Empty
     otherwise (the gate's refusal stands)."""
     keys = moved_worse(incumbent, candidate) if _readable(incumbent, candidate) else []
@@ -490,11 +504,11 @@ def _bound_trip(incumbent, candidate, key):
     moved = candidate.readings.get(key)
     if not _finite(moved):
         return True
-    worse, max_move, bound = MOVE_GUARDS[key]
+    worse, max_move, bound = move_guards()[key]
     sign = 1.0 if worse == "up" else -1.0
     return bound is not None and sign * (float(moved) - float(incumbent.readings[key])) > 0.0 and sign * (float(moved) - bound) > max_move
 
 
 def still_trips(incumbent, candidate, keys):
     """The `keys` `candidate` still trips against `incumbent` (by move or bound), read on other files."""
-    return [key for key in keys if _move_trips(incumbent.readings.get(key), candidate.readings.get(key), MOVE_GUARDS[key])]
+    return [key for key in keys if _move_trips(incumbent.readings.get(key), candidate.readings.get(key), move_guards()[key])]
