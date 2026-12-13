@@ -143,3 +143,9 @@ The local pipeline executes the following stages sequentially:
     and our own idle side processes. Remove each worktree right after its
     branch merges. Never touch other people's processes or the campaign's
     outputs.
+  - Over ssh on the NUC, Poetry hangs at "Checking keyring availability"
+    unless `PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring` is set:
+    export it before any `poetry` call or `./run_pipeline_locally.sh`.
+  - Stop a remote gate or render by its pid, never with `pkill -f` on a
+    path: the pattern also matches your own ssh shell, whose command line
+    holds the same path, and kills the session.
