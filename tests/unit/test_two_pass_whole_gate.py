@@ -23,6 +23,9 @@ def _setup(tmp_path, monkeypatch, readings, on=True):
 
     def fake(_source, render):
         calls.append(Path(render).stem)
+        if Path(render).stem.startswith("whole_"):
+            info = sf.info(str(render))
+            calls.append((info.samplerate, info.frames))
         return readings[Path(render).stem]
 
     monkeypatch.setattr(judge, "judge", fake)
@@ -47,19 +50,25 @@ def _whole(moved):
     return _group_readings(inc=judge.Verdict({PROG: 1.0}, [], 5.0, 1.0), whole_cathar=judge.Verdict({PROG: moved}, [], 4.0, 1.0))
 
 
+def _assert_stitched_and_removed(calls, tmp_path):
+    """The whole-tape stitch was judged at full length, then deleted with its base."""
+    assert (RATE, 6 * RATE) in calls
+    assert not list(tmp_path.glob("whole_cathar*.wav"))
+
+
 def test_a_group_window_trip_the_whole_file_does_not_show_ships_the_group(tmp_path, monkeypatch):
     group, incumbent, calls = _setup(tmp_path, monkeypatch, _whole(1.1))
     assert two_pass.gate(group, tmp_path / "s.wav", tmp_path, incumbent, RATE) == "cathar"
     assert group.engine == "cathar" and group.gain == pytest.approx(2.0, rel=1e-3)
     assert calls.count("inc") == 1 and calls.count("whole_cathar") == 1
-    stitched, rate = sf.read(str(tmp_path / "whole_cathar.wav"))
-    assert rate == RATE and len(stitched) == 6 * RATE
+    _assert_stitched_and_removed(calls, tmp_path)
 
 
 def test_a_trip_the_whole_file_also_shows_refuses_the_group(tmp_path, monkeypatch):
     group, incumbent, _calls = _setup(tmp_path, monkeypatch, _whole(1.6))
     assert two_pass.gate(group, tmp_path / "s.wav", tmp_path, incumbent, RATE) == "incumbent"
     assert group.engine == "incumbent"
+    assert not list(tmp_path.glob("whole_cathar*.wav"))
 
 
 def test_off_the_gate_reads_no_whole_file(tmp_path, monkeypatch):

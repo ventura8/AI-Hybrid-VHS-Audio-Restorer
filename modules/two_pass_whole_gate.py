@@ -64,8 +64,12 @@ def _hold_pick(choice, group, judged, span, incumbent):
 def _check(group, provisional, span, incumbent, rate):
     """The provisional `(name, keys)` render stitched alone into the incumbent, kept unless a key still trips."""
     name, keys = provisional
-    stitched = stitch_into(group, name, span, incumbent, rate)
-    return name if _whole_passes(name, keys, incumbent, stitched) else INCUMBENT
+    stitched = Path(stitch_into(group, name, span, incumbent, rate))
+    try:
+        return name if _whole_passes(name, keys, incumbent, stitched) else INCUMBENT
+    finally:
+        _remove_stitch(stitched)
+        _remove_stitch(stitched.with_name(f"{stitched.stem}_base.wav"))
 
 
 def _hold(group, name, verdicts, span, incumbent):
