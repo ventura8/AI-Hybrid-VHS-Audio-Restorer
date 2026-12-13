@@ -149,3 +149,16 @@ The local pipeline executes the following stages sequentially:
   - Stop a remote gate or render by its pid, never with `pkill -f` on a
     path: the pattern also matches your own ssh shell, whose command line
     holds the same path, and kills the session.
+  - On the NUC `/tmp` is a 16 GB tmpfs, and old `pytest-of-*` folders fill
+    it until a gate dies with "lost sys.stderr". Export `TMPDIR` to a folder
+    on disk under `~/Projects` before a gate, and never clear a `pytest-N`
+    folder that a running session still uses.
+  - On Windows, walking a process tree by `ParentProcessId` reaches
+    unrelated jobs, because pids are reused: select the processes by their
+    command line (`Win32_Process`, a job-unique pattern) instead.
+  - `NtSuspendProcess` counts nest: a process suspended twice needs two
+    resumes before it runs again.
+  - Suspending a process does not free its commit memory: only stopping it
+    gives the commit back.
+  - `gate_common.ps1` reads only `launcher2.log`: a gate writing to any
+    other log is invisible to it.

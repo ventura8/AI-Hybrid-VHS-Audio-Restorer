@@ -151,6 +151,10 @@ poetry run python tests/tooling/quality_gate.py
   Write the output to a file, keep `$?` right after pytest, and read the
   `passed`/`failed` line before calling a run green (two such runs passed a
   test that CI failed, PR #28, 2026-12-06).
+- **The NUC's `/tmp` is a 16 GB tmpfs.** Old `pytest-of-*` folders fill
+  it, and a session then crashes with "lost sys.stderr". Set `TMPDIR` to a
+  folder on disk under `~/Projects`, and never clear a `pytest-N` folder that
+  a running session still uses.
 
 ## Mocking Conventions and Invariants
 
