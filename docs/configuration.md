@@ -2512,15 +2512,15 @@ renders"). The ear's confirmation campaign
 | `tracked_print_bounded` | PENDING |
 | `two_pass_control_curves` | off: the tuner learned an empty table |
 | `two_pass_region_select` | PENDING |
-| `two_pass_model_switch` | PENDING |
-| `two_pass_model_candidates` | PENDING |
+| `two_pass_model_switch` | tripped (MODEL, 0 material, 3 strict): off |
+| `two_pass_model_candidates` | tripped (MODEL, 0 material, 3 strict): off |
 | `two_pass_gate_whole_file_check` | tripped (0 material, 2 strict): off |
 | `two_pass_gate_whole_file_cumulative` | PENDING (with the check on) |
 | `two_pass_cathar_repair_for_apl` | PENDING |
 | `auto_cathar_repair_for_apl` | PENDING |
 | `two_pass_control_table` | empty: no tuner candidate won (2026-12-11) |
 | `two_pass_control_audibility` | deferred: a no-op until the table moves |
-| `neural_model_switch` | PENDING |
+| `neural_model_switch` | tripped (MODEL, 0 material, 3 strict): off |
 | `dfn_atten_lim_db` | PENDING (24) |
 | `two_pass_search` | PENDING |
 | `two_pass_candidates`, `_presets` | PENDING: none renders |
