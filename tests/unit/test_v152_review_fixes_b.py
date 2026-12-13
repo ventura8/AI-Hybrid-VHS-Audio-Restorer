@@ -18,7 +18,7 @@ def test_the_plateau_hold_reads_the_source_s_own_rate(tmp_path):
     source, wav = tmp_path / "source.wav", tmp_path / "original.wav"
     sf.write(str(source), np.zeros((9600, 2), dtype=np.float32), 96000, subtype="PCM_24")
     subprocess.run([FFMPEG_BIN, "-v", "error", "-y", "-i", str(source), "-acodec", "pcm_f32le", "-ar", str(RATE), str(wav)], check=True)
-    assert clip_native._probe(source, None) == ("pcm_s24le", 2, 96000)
+    assert clip_native._probe(source, None) == ("pcm_s24le", 2, 96000, 0.0)
     rates = []
     with patch.object(declip_threshold, "polarity_summary", side_effect=lambda values, rate: rates.append(rate)):
         with patch.object(declip_threshold, "summaries_clipped", return_value=False):
