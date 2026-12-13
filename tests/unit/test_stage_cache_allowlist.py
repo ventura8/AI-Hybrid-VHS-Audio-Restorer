@@ -133,6 +133,7 @@ READ_SITES = {
         "TWO_PASS_GATE_WHOLE_FILE_CUMULATIVE",
         {"two_pass_whole_gate.py:*", "two_pass_stamps.py:<module>"},
     ),
+    "two_pass_gate_strict": ("TWO_PASS_GATE_STRICT", {"ear/judge.py:move_guards", "two_pass_stamps.py:<module>"}),
     "two_pass_engine_candidate": ("TWO_PASS_ENGINE_CANDIDATE", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_concurrent_cathar": (
         "TWO_PASS_CONCURRENT_CATHAR",

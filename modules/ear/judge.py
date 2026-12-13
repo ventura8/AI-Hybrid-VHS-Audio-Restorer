@@ -424,7 +424,7 @@ def _worse_past_limit(held, moved, rule):
 
 
 def prefer_over(incumbent, candidates):
-    """`INCUMBENT` unless a candidate of `{name: Verdict}` passes every guard, moves no `MOVE_GUARDS` reading worse than
+    """`INCUMBENT` unless a candidate of `{name: Verdict}` passes every guard, moves no `move_guards()` reading worse than
     the incumbent by more than its max_move, and wins on the readings both carry outside the ties; then the candidate
     that wins by most. An unread incumbent is kept: there is nothing to hold a candidate to."""
     if incumbent.distance is None:
@@ -446,7 +446,7 @@ def _eligible_margin(incumbent, candidate):
 
 
 def _eligible(incumbent, candidate):
-    """Passes every bound guard, reads every one the incumbent or the source read, and trips no `MOVE_GUARDS` reading
+    """Passes every bound guard, reads every one the incumbent or the source read, and trips no `move_guards()` reading
     against the incumbent."""
     return candidate.passes and not missing_readings(incumbent, candidate) and not moved_worse(incumbent, candidate)
 
@@ -477,7 +477,7 @@ def _margin(incumbent, candidate):
 
 
 def provisional_trips(incumbent, candidate):
-    """The `MOVE_GUARDS` keys `candidate` trips on its move alone, when that is its only failure: it passes every
+    """The `move_guards()` keys `candidate` trips on its move alone, when that is its only failure: it passes every
     bound guard and learned veto, no tripped reading is lost or past its bound, and it wins outside the ties. Empty
     otherwise (the gate's refusal stands)."""
     keys = moved_worse(incumbent, candidate) if _readable(incumbent, candidate) else []
