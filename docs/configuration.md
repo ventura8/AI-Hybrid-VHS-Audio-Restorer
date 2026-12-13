@@ -2496,7 +2496,7 @@ renders"). The ear's confirmation campaign
 | `defect_pump_fullband` | PENDING (PUMPF) |
 | `two_pass_defect_repair` | tripped (1 strict, 0 material): off |
 | `two_pass_gap_similarity` | PENDING (GAP); APL only, cathar ties |
-| `two_pass_repair_before_print` | PENDING (RBP) |
+| `two_pass_repair_before_print` | tripped (RBP, 1 strict): off |
 | `two_pass_whole_repair` | PENDING (v1.5.2) |
 | `two_pass_buzz_repair` | local 0 material (009 rerun): off, rescreen; APL |
 | `two_pass_buzz_template` | PENDING; APL only, cathar ties |
