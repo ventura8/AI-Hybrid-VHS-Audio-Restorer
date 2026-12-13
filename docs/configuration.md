@@ -2493,23 +2493,23 @@ renders"). The ear's confirmation campaign
 | Key | Ear verdict |
 | -------------------------------- | ----------------------------------- |
 | `two_pass_defect_map` | PENDING |
-| `defect_pump_fullband` | PENDING (v1.5.2) |
+| `defect_pump_fullband` | PENDING (PUMPF) |
 | `two_pass_defect_repair` | tripped (1 strict, 0 material): off |
-| `two_pass_gap_similarity` | PENDING (v1.5.2); APL only, cathar ties |
-| `two_pass_repair_before_print` | PENDING |
+| `two_pass_gap_similarity` | PENDING (GAP); APL only, cathar ties |
+| `two_pass_repair_before_print` | PENDING (RBP) |
 | `two_pass_whole_repair` | PENDING (v1.5.2) |
 | `two_pass_buzz_repair` | local 0 material (009 rerun): off, rescreen; APL |
 | `two_pass_buzz_template` | PENDING; APL only, cathar ties |
-| `two_pass_hum_subtract` | PENDING; APL only, cathar ties |
+| `two_pass_hum_subtract` | PENDING (HUM); APL only, cathar ties |
 | `two_pass_notch_spans` | PENDING (v1.5.2) |
-| `two_pass_wow_correct` | not screened (no Tata scene): off |
+| `two_pass_wow_correct` | PENDING (WOW): off |
 | `two_pass_wow_hum_confirm` | not screened (no Tata scene has wow): off |
 | `suppress_cepstral_smoothing` | tripped (0 material, 13 strict): off |
 | `suppress_omlsa_gain` | tripped (0 material, 13 strict): off |
 | `suppress_masking_floor` | tripped (7 material, 18 strict): off |
 | `reference_suppress_soft_guard` | PENDING |
 | `two_pass_tracked_print` | tripped (6 material, 28 strict): off |
-| `tracked_print_bounded` | PENDING |
+| `tracked_print_bounded` | PENDING (TPB) |
 | `two_pass_control_curves` | off: the tuner learned an empty table |
 | `two_pass_region_select` | PENDING |
 | `two_pass_model_switch` | tripped (MODEL, 0 material, 3 strict): off |
@@ -2529,12 +2529,12 @@ renders"). The ear's confirmation campaign
 | `suppress_cepstral_soft_prior` | tripped (screen C, with smoothing): off |
 | `suppress_omlsa_soft_presence` | tripped (screen D, with OM-LSA gain): off |
 | `two_pass_linear_hiss_cap` | not screened yet (v1.5.2): off |
-| `two_pass_segmenter` | unscreened (v1.5.2): `pelt`; try `bocpd` |
+| `two_pass_segmenter` | PENDING (BOCPD): `pelt`; try `bocpd` |
 | `two_pass_bocpd_lambda` | unscreened (v1.5.2): 6000; inert under `pelt` |
 | `cathar_declip_first` | tripped (DECLIPF_CATHAR, IA 1 material): off |
 | `cathar_declip_threshold_mode` | `detected` tripped (DECLIPT_CATHAR): `fixed` |
-| `cathar_declip_method` | unscreened (v1.5.2): `spade`; try `social` |
-| `declip_verdict` | unscreened (v1.5.2): `count`; try `plateau` / `analog` |
+| `cathar_declip_method` | PENDING (DMETH): `spade`; try `social` |
+| `declip_verdict` | `analog` tripped (CLIPA); `plateau` PENDING (CLIPV) |
 | `two_pass_engine_candidate` | PENDING: false is the off experiment |
 | `two_pass_seam_fade` | PENDING: `adaptive` |
 | `ear_judge_prefer_music` | PENDING: screen 18 |
@@ -3828,6 +3828,12 @@ no longer fire, clips at 0.7 and 1.0 do; `adeclip` first took their peaks to
 0.870 and 1.328, after the blocker to 0.706 and 1.013
 (`tests/unit/test_v152_clip_verdict.py`). It waits for the ear's screen
 (`flags_CLIPV.txt`).
+
+`analog` tripped the ear's screen (CLIPA, rendered at 09e17934, after
+review fixes 9 to 11): local 1 material and 3 strict (002's hiss islands
+0.0 to 0.42; 015_Inregistrari_Sabina `hiss_prog_excess_db` 1.3 to 1.86
+and `hiss_pause_excess_db` 46.39 to 46.76; hiss worse on 4), IA 1
+material. `declip_verdict` stays `count`; `plateau` waits for CLIPV.
 
 A plateau counts only where the waveform leaves it on its own slope: both
 neighbours stay on the rail's polarity (a 0.3 square tone jumps to the
