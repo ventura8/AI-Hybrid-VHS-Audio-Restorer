@@ -2516,7 +2516,7 @@ renders"). The ear's confirmation campaign
 | `defect_pump_fullband` | PENDING (PUMPF) |
 | `two_pass_defect_repair` | tripped (1 strict, 0 material): off |
 | `two_pass_gap_similarity` | PENDING (GAP); APL only, cathar ties |
-| `two_pass_repair_before_print` | PENDING (RBP; local clean after the 002 baseline fix) |
+| `two_pass_repair_before_print` | PENDING (RBP; local clean) |
 | `two_pass_whole_repair` | PENDING (v1.5.2) |
 | `two_pass_buzz_repair` | local 0 material (009 rerun): off, rescreen; APL |
 | `two_pass_buzz_template` | PENDING; APL only, cathar ties |
@@ -2555,7 +2555,7 @@ renders"). The ear's confirmation campaign
 | `cathar_declip_first` | tripped (DECLIPF_CATHAR, IA 1 material): off |
 | `cathar_declip_threshold_mode` | `detected` tripped (DECLIPT_CATHAR): `fixed` |
 | `cathar_declip_method` | PENDING (DMETH): `spade`; try `social` |
-| `declip_verdict` | `analog` tripped (CLIPA); `plateau` PENDING (CLIPV) |
+| `declip_verdict` | `analog` tripped (CLIPA); `plateau` tie (CLIPV) |
 | `two_pass_engine_candidate` | PENDING: false is the off experiment |
 | `two_pass_seam_fade` | PENDING: `adaptive` |
 | `ear_judge_prefer_music` | PENDING: screen 18 |
