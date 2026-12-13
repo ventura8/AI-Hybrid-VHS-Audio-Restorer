@@ -2517,15 +2517,15 @@ renders"). The ear's confirmation campaign
 | `two_pass_defect_repair` | tripped (1 strict, 0 material): off |
 | `two_pass_gap_similarity` | PENDING (GAP); APL only, cathar ties |
 | `two_pass_repair_before_print` | PENDING (RBP; local clean) |
-| `two_pass_whole_repair` | PENDING (v1.5.2) |
-| `two_pass_buzz_repair` | local 0 material (009 rerun): off, rescreen; APL |
-| `two_pass_buzz_template` | PENDING; APL only, cathar ties |
+| `two_pass_whole_repair` | PENDING (WHOLE) |
+| `two_pass_buzz_repair` | PENDING rescreen (BUZZ; 009 rerun 0 mat.): off; APL |
+| `two_pass_buzz_template` | PENDING (BUZZT); APL only, cathar ties |
 | `two_pass_hum_subtract` | PENDING (HUM); APL only, cathar ties |
-| `two_pass_notch_spans` | PENDING (v1.5.2) |
+| `two_pass_notch_spans` | PENDING (NOTCH) |
 | `two_pass_wow_correct` | PENDING (WOW): off |
-| `two_pass_wow_hum_confirm` | not screened (no Tata scene has wow): off |
-| `suppress_cepstral_smoothing` | tripped (0 material, 13 strict): off |
-| `suppress_omlsa_gain` | tripped (0 material, 13 strict): off |
+| `two_pass_wow_hum_confirm` | PENDING (WHC; no Tata scene has wow): off |
+| `suppress_cepstral_smoothing` | tripped (13 strict; C: IA 2 material): off |
+| `suppress_omlsa_gain` | tripped (13 strict; D: IA 2 material): off |
 | `suppress_masking_floor` | tripped (7 material, 18 strict): off |
 | `reference_suppress_soft_guard` | PENDING |
 | `two_pass_tracked_print` | tripped (6 material, 28 strict): off |
@@ -2549,7 +2549,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_judge_own_span` | PENDING |
 | `suppress_cepstral_soft_prior` | tripped (screen C, with smoothing): off |
 | `suppress_omlsa_soft_presence` | tripped (screen D, with OM-LSA gain): off |
-| `two_pass_linear_hiss_cap` | not screened yet (v1.5.2): off |
+| `two_pass_linear_hiss_cap` | PENDING (LINCAP): off |
 | `two_pass_segmenter` | PENDING (BOCPD): `pelt`; try `bocpd` |
 | `two_pass_bocpd_lambda` | unscreened (v1.5.2): 6000; inert under `pelt` |
 | `cathar_declip_first` | tripped (DECLIPF_CATHAR, IA 1 material): off |
