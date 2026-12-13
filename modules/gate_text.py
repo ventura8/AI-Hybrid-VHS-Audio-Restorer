@@ -84,7 +84,7 @@ def _rules():
     """`{reading: (worse, max_move or None, bound or None)}`: the move guards, then the bound guards they lack."""
     from .ear import judge
 
-    rules = dict(judge.MOVE_GUARDS)
+    rules = dict(judge.move_guards())
     rules.update({key: (worse, None, bound) for key, (worse, bound) in judge.GUARDS.items() if key not in rules})
     return rules
 

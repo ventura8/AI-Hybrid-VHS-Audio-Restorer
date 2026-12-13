@@ -186,7 +186,7 @@ def _remove_stitch(path, attempts=5, delay_s=0.2):
 def _log_cumulative(name, moved, held, whole):
     """The cumulative check's line: the guards that moved past max_move when refused, every guard when kept."""
     verdict = "refused" if moved else "kept"
-    shown = moved or sorted(judge.MOVE_GUARDS)
+    shown = moved or sorted(judge.move_guards())
     log_msg(f"    [Two-pass] Cumulative whole-file check of {name}: {verdict} ({guard_values(shown, held, whole)})")
 
 

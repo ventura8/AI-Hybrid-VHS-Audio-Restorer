@@ -673,6 +673,26 @@ as a gate and takes its choice from the group's later `Group n` line,
 so a pick the check kept counts as a group win.
 Off, nothing is held and every output keeps its bytes.
 
+**The strict incumbent gate** (`two_pass_gate_strict`, off: every
+decision and byte as before). The screen (`collect.strict_trips` over
+`confirm_presets_tally.strict_trips`) fails a candidate on any tata_v4
+constraint moved worse than its max_move, on a bound the incumbent kept
+and the candidate broke, on a lost reading, and on any ranked hiss
+reading worse than its tie. The gate already holds the first three
+(`judge.MOVE_GUARDS`, read stricter: a bound guard trips on the
+candidate's own value, and a move past its bound trips too), but two
+ranked hiss readings had no guard: `hiss_prog_excess_all_db` (tie 0.45)
+and the pause median of `hiss_pause_excess_db` (tie 0.35), so a render
+could win on its margin while one of them rose. On, they join the move
+rules (`judge.STRICT_HISS_GUARDS`, `judge.move_guards()`), in the gate,
+the cluster gate, the whole-file checks, the search and the gate's deltas
+line. A feature then applies on the groups where it does not
+trip. Left apart: the gate reads a group's window, the screen the whole
+stitched tape (the cumulative check above narrows that); the ear does not
+read `pause_depth_speech_db`, `sib_abs_level_db` or `sib_texture_db`;
+and the gate still needs a win outside the ties. It acts only through a
+group render: a feature the single pass runs too is in the incumbent.
+
 **Stage timing and the ear's memos** (2026-12-03, logging and caching only:
 every output and every verdict keeps its bytes). Each two-pass step logs
 `[Two-pass] Timing: <step> <s> s` (pass 1, the incumbent render and its
@@ -2516,6 +2536,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_model_candidates` | tripped (MODEL, 0 material, 3 strict): off |
 | `two_pass_gate_whole_file_check` | tripped (0 material, 2 strict): off |
 | `two_pass_gate_whole_file_cumulative` | PENDING (with the check on) |
+| `two_pass_gate_strict` | PENDING |
 | `two_pass_cathar_repair_for_apl` | PENDING |
 | `auto_cathar_repair_for_apl` | PENDING |
 | `two_pass_control_table` | empty: no tuner candidate won (2026-12-11) |

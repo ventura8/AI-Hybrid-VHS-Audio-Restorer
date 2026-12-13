@@ -1486,6 +1486,11 @@ two_pass_gate_whole_file_check: false
 # With the check on, read each provisional group on the running result (every group
 # accepted so far), best distance first; off until the ear confirms it.
 two_pass_gate_whole_file_cumulative: false
+# The incumbent gate on the strict screen's rule: beside every move guard past
+# its max_move it refuses a group render whose ranked hiss readings (all-band
+# programme excess, pause median) move worse than their tie, so a feature
+# applies on the groups where it does not trip. Off keeps every decision.
+two_pass_gate_strict: false
 # Setting presets each group also renders, in a child process with an overlay
 # config.yaml (the active settings plus the preset's overrides), so the ear's
 # incumbent gate chooses among the single pass, the engines and the presets.
