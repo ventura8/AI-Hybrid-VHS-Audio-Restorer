@@ -1009,6 +1009,11 @@ the same change, never left in a chat, a scratchpad or a personal memory:
   uses it, in `.agents/skills/README.md`, in section 6 or 8 above, and a
   `.claude/skills/<name>/SKILL.md` pointer when it is a skill.
 
+v1.5.2's campaign lessons (the strict runtime gate, early-stop screens,
+per-tape incumbent provenance, the 0.0 island median step, a queue that
+waits forever on a missing screen file) live in the output-quality-harness
+skill, "Lessons of the v1.5.2 campaign".
+
 Before declaring a task complete, re-read the touched skills and this file
 and ask: would the next agent, with only these files, repeat today's work or
 build on it? Then run the Markdown gates on everything touched.

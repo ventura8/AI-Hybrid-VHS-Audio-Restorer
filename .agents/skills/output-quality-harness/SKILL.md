@@ -4061,3 +4061,35 @@ incomplete, never a tie.
     candidate ids hash the settings only, not the code, so a run at
     efc67c66 cannot seed one at 2c784acb. Render afresh after any change
     that moves output.
+
+### Lessons of the v1.5.2 campaign (2026-12-13)
+
+- The strict runtime gate (`two_pass_gate_strict`, off): it puts the app's
+  incumbent gate on the strict screen's rule, so a group render that moves
+  any guard past its bound or `max_move` the worse way keeps the single
+  pass. Off keeps every v1.5.1 byte; it ships only on the ear's
+  confirmation (`docs/configuration.md`, "The strict incumbent gate").
+- Early-stop screens: once a step's `collect.py --screen ID` reads a
+  decisive trip (any material line, or a strict line other than a known
+  incumbent artefact), the rest of the screen's steps cannot turn it into a
+  pass, so the screen stops there, writes `screen_ID.txt` with the trip and
+  "remaining steps not run", and rebuilds the verdicts. Pass and tie are
+  still written only after all five sets are scored. Wire the early stop
+  into new queue copies between screens, never into a running `.cmd`.
+- Stale incumbents: the confirm driver took clip 002's incumbent from the
+  v1.5.0 night run's `new` folder, whose provenance proof re-rendered only
+  three IA clips and never a local multi-scene tape. That render kept a
+  group the v1.5.1 gate refuses, and every screen tripped on it. An
+  incumbent folder is current only per tape: prove each local tape's
+  render at the incumbent revision (a fresh render matching it), never
+  infer it from IA clips.
+- The 0.0 placeholder median: `hiss_island_kurt` reads 0.0 where a window
+  has no islands, so its whole-tape median over 97 windows, about half
+  exact zeros, steps from 0 to 0.42 on three changed windows. Read such a
+  step as an artefact to check, not a percept; reading the median as a mean
+  changes the ear and needs its own confirmation.
+- A queue whose next step waits on `screen_ID.txt` waits forever (or its
+  waiter exits and takes the follow-on queues with it) when the screen dies
+  before writing that file. After a crash or a killed screen, write or
+  restore the screen file, or relaunch the waiters, before trusting the
+  queue to move on.

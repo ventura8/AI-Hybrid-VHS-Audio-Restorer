@@ -413,3 +413,8 @@ gh workflow run release.yml --ref "$(git branch --show-current)" -f dry_run=true
 Report: the version, the PR URL, the gate result, what the reviewers raised
 and how each thread was closed, and the two steps left to the user: merge,
 then `git tag vX.Y.Z && git push origin vX.Y.Z` to trigger the release build.
+
+Before the release commit, check the campaign's incumbent per tape: a
+screen verdict that rests on an incumbent render not proven at the
+incumbent revision is re-scored first (output-quality-harness, "Lessons of
+the v1.5.2 campaign").
