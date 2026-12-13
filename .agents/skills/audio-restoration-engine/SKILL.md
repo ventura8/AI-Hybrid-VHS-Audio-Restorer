@@ -1714,8 +1714,10 @@ audio alignment, or FFmpeg multiplexing.
   other heavy processes failed 23 files on the commit limit, all fine alone.
   Several failed files are retried side by side through the same RAM gate, still
   as batch children; what fails again, or a single failed file, is retried
-  alone. Batch children fail on out-of-memory instead of skipping a stage, and
-  every run fails on a vanished file of its own `.temp_work_*` folder
+  alone. Every run (since v1.5.2, solo runs too: a solo sibilant guard shipped
+  a degraded file on numpy's 8 MiB allocation) fails on out-of-memory instead
+  of skipping a stage, and every run fails on a vanished file of its own
+  `.temp_work_*` folder
   (`modules/memory_guard.py`, `reraise_unrecoverable` in every stage's except
   block): fixed `batch_jobs: 8` on 61.6 GB failed six of 18 tapes and silently
   degraded one. Any new stage that skips on failure calls

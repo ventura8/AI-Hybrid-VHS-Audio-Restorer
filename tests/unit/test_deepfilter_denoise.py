@@ -232,7 +232,7 @@ def test_denoise_or_falls_back_when_the_stage_fails_at_run_time(tmp_path):
     path, _audio = _wav(tmp_path, seconds=1.0, rate=rate)
 
     def broken(_model, _state, _x, **_kw):
-        raise RuntimeError("CUDA error: out of memory")
+        raise RuntimeError("CUDA error: an illegal memory access was encountered")
 
     loaded = _fake_loaded(rate)
     loaded = (loaded[0], loaded[1], broken, loaded[3], loaded[4])

@@ -67,6 +67,6 @@ def test_an_input_that_is_not_audio_skips_the_surgical_notch_with_a_warning(tmp_
 
 def test_a_quiet_window_search_that_fails_warns(tmp_path, counted):
     """The subtraction's noise print would come from the opening instead of the quietest window."""
-    with patch.object(cathar, "_read_mono_samples", side_effect=MemoryError()):
+    with patch.object(cathar, "_read_mono_samples", side_effect=OSError("unreadable")):
         assert cathar._find_quiet_window(_wav(tmp_path / "in.wav")) == 0.0
     assert utils.problem_count() == counted + 1

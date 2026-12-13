@@ -384,8 +384,8 @@ def _child_env(video_path, log_dir, alone):
 def _restore_in_child(video_path, log_dir, alone=False, retry=False):
     """One file through a child interpreter, its stdout in a log opened refusing a symlink; returns its exit code.
 
-    Beside other jobs the child is marked a batch child, where running out of memory fails the
-    file instead of skipping a stage (`modules/memory_guard.py`); `alone` runs it as a solo run,
+    Beside other jobs the child is marked a batch child (running out of memory fails the file in
+    every run, `modules/memory_guard.py`); `alone` runs it as a solo run,
     with its log as `<stem>.retry.log`; `retry` keeps it a batch child with that log (a side-by-side retry).
     """
     again = alone or retry

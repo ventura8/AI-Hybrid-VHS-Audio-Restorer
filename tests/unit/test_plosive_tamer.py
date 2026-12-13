@@ -188,7 +188,7 @@ def test_a_failure_inside_the_stage_leaves_the_audio_usable(blasted, tmp_path):
     with (
         patch.object(plosive_tamer, "APL_ENABLE_PLOSIVE_TAMER", True),
         patch.object(plosive_tamer, "estimate_tonality", return_value=0.2),
-        patch.object(plosive_tamer, "detect_events", side_effect=MemoryError("no room")),
+        patch.object(plosive_tamer, "detect_events", side_effect=RuntimeError("no room")),
         patch("modules.plosive_tamer.log_msg") as log,
     ):
         assert plosive_tamer.apply_when_needed(source, tmp_path / "work") == source

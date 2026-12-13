@@ -207,7 +207,7 @@ def test_the_output_is_deterministic(noisy, tmp_path):
 
 def test_a_failure_inside_the_estimator_returns_none_and_logs(noisy, tmp_path):
     with (
-        patch.object(spectral_suppress, "suppress_file", side_effect=MemoryError("no room")),
+        patch.object(spectral_suppress, "suppress_file", side_effect=RuntimeError("no room")),
         patch("modules.spectral_suppress.log_msg") as log,
     ):
         assert spectral_suppress.suppress_or_none(noisy, tmp_path / "out.wav", **SETTINGS) is None

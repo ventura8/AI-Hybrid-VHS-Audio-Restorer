@@ -1,13 +1,13 @@
-"""Failures that end the file instead of skipping a stage: memory in a batch, a vanished work file anywhere.
+"""Failures that end the file instead of skipping a stage: out of memory or a vanished work file, in every run.
 
-A stage that fails is skipped and the restoration goes on: on a solo run that is the designed
-fallback (a capture the host cannot hold twice is left without its depop, say). Two failures are
-not the tape's own and must not ship an output that differs from its solo run:
+A stage that fails is skipped and the restoration goes on. These failures are not the tape's own
+and must never ship an output that differs from a run with the memory and the files it needed:
 
-- out of memory in a batch child: the other jobs held the memory. On 2026-11-29 eight neural jobs
-  on a 61.6 GB host failed six tapes and shipped a seventh without its plosive tamer. The batch
-  marks its children with `BATCH_CHILD_ENV`; in one the failure ends the file, and the parent
-  restores it again on its own (`restore_audio_hybrid`).
+- out of memory, in every run (v1.5.2). On 2026-11-29 eight neural jobs on a 61.6 GB host failed
+  six tapes and shipped a seventh without its plosive tamer; in the v1.5.2 campaign a solo run's
+  sibilant guard hit numpy's "Unable to allocate 8.00 MiB", logged "Skipped after failure", and the
+  degraded file was saved and scored as clean. The file fails instead: a batch parent restores it
+  again (side by side, then alone, `restore_audio_hybrid`), and a single-file run exits 1.
 - a file of the job's own work directory (`.temp_work_<stem>`) gone mid-run, in every run: the
   directory was removed under the job. On 2026-11-29 a batch stopped by hand and its work folders
   cleaned while two orphaned jobs ran on: both skipped the hiss gate, the reference suppressor and
@@ -26,7 +26,6 @@ Every stage that skips on failure calls `reraise_unrecoverable(exc)` first.
 """
 
 import ast
-import os
 import re
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
@@ -79,11 +78,6 @@ def is_unrecoverable_out_of_memory(exc):
     if any(isinstance(link, UnrecoverableOutOfMemory) for link in _chain(exc)):
         return True
     return any(UNRECOVERABLE_MARKER in text for text in _texts(exc))
-
-
-def in_batch_child():
-    """Whether this interpreter restores one file of a parallel batch."""
-    return os.environ.get(BATCH_CHILD_ENV) == "1"
 
 
 def _texts(exc):
@@ -166,6 +160,4 @@ def _must_fail(exc, inputs):
     if process_start.is_start_failure(exc):
         process_start.note()
         return True
-    if is_unrecoverable_out_of_memory(exc) or is_vanished_work_file(exc, inputs):
-        return True
-    return in_batch_child() and is_out_of_memory(exc)
+    return is_out_of_memory(exc) or is_unrecoverable_out_of_memory(exc) or is_vanished_work_file(exc, inputs)
