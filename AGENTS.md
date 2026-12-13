@@ -862,7 +862,7 @@ ______________________________________________________________________
     (`poetry install --with dev`).
 - **CUDA Runtime Stack**: Preserve NVIDIA CUDA 13.2 runtime stack compatibility.
 - **Locking**: lock with the repository's Poetry
-  (`.venv/bin/python -m poetry lock`, 2.5.2 like CI and the installers); it
+  (`.venv/bin/python -m poetry lock`, 2.5.3 like CI and the installers); it
   takes seconds. The torch, torchvision, torchaudio, audio-separator and
   onnxruntime pairs keep exactly complementary `sys_platform` markers, and the
   `nvidia-cublas` / `nvidia-cuda-nvrtc` pins follow torch's cuda-toolkit: a
@@ -871,7 +871,7 @@ ______________________________________________________________________
   poetry-runtime-and-ci skill, "Markers That Keep the Lock Fast").
 - **Venvs Renders Use**: never run Poetry with
   `POETRY_VIRTUALENVS_CREATE=false` through one (lock in a throwaway venv
-  holding only Poetry 2.5.2), and unlink a worktree's junctions with
+  holding only Poetry 2.5.3), and unlink a worktree's junctions with
   `cmd /c rmdir` before `git worktree remove`, which on Windows deletes
   through them (2026-12-08: 13 dists gone from the main `.venv`, twice; the
   poetry-runtime-and-ci skill, "Worktree Junctions and the Venvs Renders

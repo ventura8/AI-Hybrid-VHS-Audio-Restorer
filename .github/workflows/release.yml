@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 env:
-  POETRY_VERSION: "2.5.2"
+  POETRY_VERSION: "2.5.3"
 
 jobs:
   validate:
@@ -381,8 +381,8 @@ jobs:
 
       - name: Create GitHub Release (authored notes)
         if: steps.notes.outputs.use_body == 'true'
-        # softprops/action-gh-release@v3.0.5
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60
+        # softprops/action-gh-release@v3.0.6
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5
         with:
           tag_name: ${{ env.TAG }}
           name: ${{ env.TAG }}
@@ -393,8 +393,8 @@ jobs:
 
       - name: Create GitHub Release (generated fallback notes)
         if: steps.notes.outputs.use_body == 'false'
-        # softprops/action-gh-release@v3.0.5
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60
+        # softprops/action-gh-release@v3.0.6
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5
         with:
           tag_name: ${{ env.TAG }}
           name: ${{ env.TAG }}
