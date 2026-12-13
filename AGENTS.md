@@ -266,9 +266,10 @@ alignment:
   `cathar_declip_first` and `declip_verdict` (`count` default). Verdicts
   so far: the soft prior (C), the soft presence (D), declip `detected`
   alone and with declip-first, `declip_verdict` `analog` (CLIPA) and the
-  model switch (MODEL) trip, `plateau` (CLIPV) ties: all off. PENDING:
-  WHOLE, NOTCH, GAP, BUZZ, BUZZT, HUM, WOW, WHC, DMETH, PUMPF, LINCAP,
-  BOCPD. A mono source is written as dual-mono stereo, panned
+  model switch (MODEL) and cathar's `social` declip (DMETH) trip,
+  `plateau` (CLIPV) ties: all off. PENDING: WHOLE, NOTCH, GAP, BUZZ,
+  BUZZT, HUM, WOW, WHC, PUMPF, LINCAP, BOCPD. A mono source is written as
+  dual-mono stereo, panned
   before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
   Restoration". Two-pass never caps or skips candidates to save time: no time
   budget, no CPU-only skipping (the user, 2026-12-02: "we dont want this

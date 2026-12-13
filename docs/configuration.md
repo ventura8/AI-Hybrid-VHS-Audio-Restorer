@@ -2554,7 +2554,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_bocpd_lambda` | unscreened (v1.5.2): 6000; inert under `pelt` |
 | `cathar_declip_first` | tripped (DECLIPF_CATHAR, IA 1 material): off |
 | `cathar_declip_threshold_mode` | `detected` tripped (DECLIPT_CATHAR): `fixed` |
-| `cathar_declip_method` | PENDING (DMETH): `spade`; try `social` |
+| `cathar_declip_method` | `social` tripped (DMETH, IA 1 material): `spade` |
 | `declip_verdict` | `analog` tripped (CLIPA); `plateau` tie (CLIPV) |
 | `two_pass_engine_candidate` | PENDING: false is the off experiment |
 | `two_pass_seam_fade` | PENDING: `adaptive` |
