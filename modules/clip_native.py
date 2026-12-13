@@ -141,13 +141,36 @@ def _map(stream):
 
 
 def _probe(source, stream):
-    """`(codec, channels, sample rate)` of the source's mapped audio stream; the rate is None where the stream reports
-    none (missing or `N/A`)."""
+    """`(codec, channels, sample rate, offset_s)` of the source's mapped audio stream. The rate is None where the stream
+    reports none (missing or `N/A`); `offset_s` is the stream's start against the container's (`stream_offset`)."""
     select = "a:0" if stream is None else str(stream)
-    cmd = [FFPROBE_BIN, "-v", "error", "-select_streams", select, "-show_entries", "stream=codec_name,channels,sample_rate", "-of", "json"]
-    out = subprocess.run([*cmd, str(source)], capture_output=True, check=True, timeout=PROBE_TIMEOUT_S).stdout
-    entry = json.loads(out)["streams"][0]
-    return str(entry["codec_name"]), int(entry["channels"]), _reported_rate(entry.get("sample_rate"))
+    entries = "stream=codec_name,channels,sample_rate,start_time:format=start_time"
+    cmd = [FFPROBE_BIN, "-v", "error", "-select_streams", select, "-show_entries", entries, "-of", "json"]
+    out = json.loads(subprocess.run([*cmd, str(source)], capture_output=True, check=True, timeout=PROBE_TIMEOUT_S).stdout)
+    entry = out["streams"][0]
+    offset = stream_offset(entry.get("start_time"), out.get("format", {}).get("start_time"))
+    return str(entry["codec_name"]), int(entry["channels"]), _reported_rate(entry.get("sample_rate")), offset
+
+
+def _start_time(value):
+    """A reported start time in seconds; 0 where it is missing, `N/A` or not a finite number."""
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return seconds if np.isfinite(seconds) else 0.0
+
+
+def stream_offset(stream_start, format_start):
+    """Seconds from the container's start to the audio stream's first sample. An input `-ss` seeks from the
+    container's start while `block_spans` places blocks from the stream's first sample (MPEG-PS, some MKV start the
+    audio later), so every block is moved by this much."""
+    return _start_time(stream_start) - _start_time(format_start)
+
+
+def shifted(spans, offset):
+    """`spans` moved by `offset` seconds, never before the container's start."""
+    return [(max(0.0, start + offset), duration) for start, duration in spans]
 
 
 def _reported_rate(value):
@@ -182,11 +205,11 @@ def _native_verdict(source, stream, frames, rate):
     """The plateau verdict on the source's analysis blocks at its own rate, or None for a lossy codec. `frames` and
     `rate` are the extracted WAV's, which place the blocks in seconds; the plateau hold reads the source's own rate,
     at which `decode_channel` returns the samples, or the WAV's where the stream reports none."""
-    codec, channels, native = _probe(source, stream)
+    codec, channels, native, offset = _probe(source, stream)
     if not lossless(codec):
         log_msg(f"    [Clip Verdict] {codec} source: a coded clip holds no plateau; counting clipped samples instead.")
         return None
-    summaries = _summaries(source, stream, block_spans(frames, rate), channels, native or rate)
+    summaries = _summaries(source, stream, shifted(block_spans(frames, rate), offset), channels, native or rate)
     return any(declip_threshold.summaries_clipped(polarity) for polarity in summaries)
 
 
