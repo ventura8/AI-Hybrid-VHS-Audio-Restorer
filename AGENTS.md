@@ -262,7 +262,13 @@ alignment:
   `suppress_omlsa_soft_presence`, OM-LSA soft speech presence;
   `two_pass_control_audibility` (`relative`, a no-op until the table
   moves), how a row's hiss is classed; and `two_pass_whole_repair`, defect
-  repair on the whole tape. A mono source is written as dual-mono stereo, panned
+  repair on the whole tape; also `two_pass_wow_hum_confirm`,
+  `cathar_declip_first` and `declip_verdict` (`count` default). Verdicts
+  so far: the soft prior (C), the soft presence (D), declip `detected`
+  alone and with declip-first, `declip_verdict` `analog` (CLIPA) and the
+  model switch (MODEL) trip, `plateau` (CLIPV) ties: all off. PENDING:
+  WHOLE, NOTCH, GAP, BUZZ, BUZZT, HUM, WOW, WHC, DMETH, PUMPF, LINCAP,
+  BOCPD. A mono source is written as dual-mono stereo, panned
   before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
   Restoration". Two-pass never caps or skips candidates to save time: no time
   budget, no CPU-only skipping (the user, 2026-12-02: "we dont want this
