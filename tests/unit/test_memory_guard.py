@@ -1,4 +1,4 @@
-"""Out-of-memory failures end the file in a batch child, and are left to the stage's fallback on a solo run."""
+"""Out-of-memory failures end the file in every run, a batch child or a solo run alike (v1.5.2)."""
 
 import subprocess
 
@@ -40,37 +40,47 @@ def test_other_failures_are_not_memory(exc):
     assert not memory_guard.is_out_of_memory(exc)
 
 
-def test_reraises_only_inside_a_batch_child(monkeypatch):
-    exc = MemoryError("held by the other jobs")
-    monkeypatch.delenv(memory_guard.BATCH_CHILD_ENV, raising=False)
-    assert memory_guard.reraise_unrecoverable(exc) is None
-    monkeypatch.setenv(memory_guard.BATCH_CHILD_ENV, "1")
+@pytest.mark.parametrize("child", [None, "1"])
+def test_out_of_memory_fails_the_file_in_every_run(monkeypatch, child):
+    """The v1.5.2 campaign: a solo run's sibilant guard skipped numpy's 8 MiB allocation and shipped the file."""
+    if child is None:
+        monkeypatch.delenv(memory_guard.BATCH_CHILD_ENV, raising=False)
+    else:
+        monkeypatch.setenv(memory_guard.BATCH_CHILD_ENV, child)
     with pytest.raises(MemoryError):
-        memory_guard.reraise_unrecoverable(exc)
+        memory_guard.reraise_unrecoverable(MemoryError("Unable to allocate 8.00 MiB for an array"))
+    with pytest.raises(ValueError):
+        memory_guard.reraise_unrecoverable(ValueError("Unable to allocate 653. MiB for an array"))
     assert memory_guard.reraise_unrecoverable(OSError("unreadable")) is None
 
 
-def test_a_stage_fails_the_file_in_a_batch_child(monkeypatch, tmp_path):
-    """The depop's designed fallback holds on a solo run and gives way in a batch child."""
+def test_a_stage_fails_the_file_on_a_solo_run(monkeypatch, tmp_path):
+    """The depop no longer skips on a solo run that ran out of memory: the file fails."""
     from modules import impulse_repair
 
     wav = tmp_path / "a.wav"
     monkeypatch.setattr(impulse_repair, "_depop_file", lambda *_a, **_k: (_ for _ in ()).throw(MemoryError()))
     monkeypatch.delenv(memory_guard.BATCH_CHILD_ENV, raising=False)
-    assert impulse_repair.depop(wav, tmp_path) is None
-    monkeypatch.setenv(memory_guard.BATCH_CHILD_ENV, "1")
     with pytest.raises(MemoryError):
         impulse_repair.depop(wav, tmp_path)
 
 
-def test_cathars_quiet_window_search_fails_the_file_in_a_batch_child(monkeypatch, tmp_path):
-    """Solo, a failed search takes the print from the start; in a batch child the file fails instead."""
+def test_sibilant_guard_fails_the_file_on_a_solo_run(monkeypatch, tmp_path):
+    """The campaign's case: the guard's "Skipped after failure" path re-raises out of memory."""
+    from modules import sibilant_guard
+
+    monkeypatch.delenv(memory_guard.BATCH_CHILD_ENV, raising=False)
+    monkeypatch.setattr(sibilant_guard, "_skip_reason", lambda _wav: None)
+    monkeypatch.setattr(sibilant_guard, "detect_events", lambda _wav: (_ for _ in ()).throw(MemoryError("Unable to allocate 8.00 MiB")))
+    with pytest.raises(MemoryError):
+        sibilant_guard.apply_when_needed(tmp_path / "a.wav", tmp_path / "b.wav", tmp_path)
+
+
+def test_cathars_quiet_window_search_fails_the_file_on_a_solo_run(monkeypatch, tmp_path):
     from modules import cathar
 
     monkeypatch.setattr(cathar, "_read_mono_samples", lambda *_a: (_ for _ in ()).throw(MemoryError()))
     monkeypatch.delenv(memory_guard.BATCH_CHILD_ENV, raising=False)
-    assert cathar._find_quiet_window(tmp_path / "a.wav", 0.75) == 0.0
-    monkeypatch.setenv(memory_guard.BATCH_CHILD_ENV, "1")
     with pytest.raises(MemoryError):
         cathar._find_quiet_window(tmp_path / "a.wav", 0.75)
 

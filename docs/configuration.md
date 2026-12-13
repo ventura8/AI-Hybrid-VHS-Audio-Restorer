@@ -838,8 +838,8 @@ whine the deck recorded onto the tape, before any scan or render reads it:
   scene the tracker fails on is copied unchanged with a WARNING.
 - **Failure.** `two_pass/original_wow.wav` is written to a partial and
   published with `os.replace`. Should the correction fail, the tape goes on
-  uncorrected with a WARNING; an out-of-memory error in a batch child or a
-  vanished work file still fails the file
+  uncorrected with a WARNING; an out-of-memory error or a vanished work
+  file still fails the file
   (`memory_guard.reraise_unrecoverable`).
 - **Overlapping scenes, no wow** (v1.5.2 fixes). Scenes that overlap are
   refused with a WARNING (their shared frames would be written twice): the
@@ -6272,13 +6272,17 @@ Seven jobs sampled every 15 s held 3.7 GB of GPU memory each and committed
 Six of the 18 tapes failed: numpy and torch could not allocate, cathar's
 decrackle and the depop ran out of memory, and CUDA ran out loading the
 RoFormer. A seventh skipped its plosive tamer on an allocation failure and
-carried on, so its output differed from a solo run. A batch child
-(`AI_RESTORE_BATCH_CHILD=1`, set by the parent) now fails the file on an
+carried on, so its output differed from a solo run. Since v1.5.2 every run,
+a batch child or a single-file run alike, fails the file on an
 out-of-memory error instead of skipping the stage
-(`modules/memory_guard.py`, `reraise_unrecoverable`), and the solo retry
-restores it. A solo run keeps
-the designed fallbacks, such as the depop leaving a capture it cannot hold
-twice unrepaired. On that machine `auto` gives the neural modes 5 jobs under
+(`modules/memory_guard.py`, `reraise_unrecoverable`): in the v1.5.2
+campaign a solo run's sibilant guard hit numpy's "Unable to allocate
+8.00 MiB", logged "Skipped after failure", and its degraded output was
+saved and scored as clean. A batch restores a failed file again side by
+side and then alone; a single-file run, or a file still failing alone,
+exits 1. The depop no longer leaves a capture it cannot hold twice
+unrepaired: the file fails. Outputs of runs that do not run out of memory
+keep their bytes. On that machine `auto` gives the neural modes 5 jobs under
 a 55.5 GB RAM budget: four 26-minute tapes (10.1 GB each with the
 margin), or the 2 h 12 min tape (26 GB)
 beside two short ones. Neither the count nor the admission changes an
