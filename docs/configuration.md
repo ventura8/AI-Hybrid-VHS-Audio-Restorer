@@ -1519,9 +1519,10 @@ Not done yet:
   `two_pass_defect_repair` and `two_pass_repair_before_print` on the Tata
   tapes, the IA corpus and realistic-v2 has not run.
 
-**Notches per span** (`two_pass_notch_spans`, off until the ear confirms
-it, so every output keeps its bytes; `modules/notch_spans.py`): two-pass
-hands each render the tape's `hum` and `whistle` events (pass 1's 4 s span
+**Notches per span** (`two_pass_notch_spans`, off: screen NOTCH tripped
+on the held-out set, 5 material, 11 strict, the hiss worse on 15 clips;
+it stays off, so every output keeps its bytes; `modules/notch_spans.py`):
+two-pass hands each render the tape's `hum` and `whistle` events (pass 1's 4 s span
 readings) under the strategy's own `notch_span_map` key, on the group's
 timeline or the whole tape's for the incumbent. APL's surgical mains notches
 (the Q-30 harmonics before the neural stage) are then kept only inside the
@@ -2521,7 +2522,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_buzz_repair` | PENDING rescreen (BUZZ; 009 rerun 0 mat.): off; APL |
 | `two_pass_buzz_template` | PENDING (BUZZT); APL only, cathar ties |
 | `two_pass_hum_subtract` | PENDING (HUM); APL only, cathar ties |
-| `two_pass_notch_spans` | PENDING (NOTCH) |
+| `two_pass_notch_spans` | tripped (NOTCH, 5 material, 11 strict): off |
 | `two_pass_wow_correct` | PENDING (WOW): off |
 | `two_pass_wow_hum_confirm` | PENDING (WHC; no Tata scene has wow): off |
 | `suppress_cepstral_smoothing` | tripped (13 strict; C: IA 2 material): off |

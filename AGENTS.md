@@ -266,9 +266,9 @@ alignment:
   `cathar_declip_first` and `declip_verdict` (`count` default). Verdicts
   so far: the soft prior (C), the soft presence (D), declip `detected`
   alone and with declip-first, `declip_verdict` `analog` (CLIPA) and the
-  model switch (MODEL), cathar's `social` declip (DMETH) and the bounded
-  tracked print (TPB) trip,
-  `plateau` (CLIPV) ties: all off. PENDING: WHOLE, NOTCH, GAP, BUZZ,
+  model switch (MODEL), cathar's `social` declip (DMETH), the bounded
+  tracked print (TPB) and the per-span notches (NOTCH) trip,
+  `plateau` (CLIPV) ties: all off. PENDING: WHOLE, GAP, BUZZ,
   BUZZT, HUM, WOW, WHC, PUMPF, LINCAP, BOCPD. A mono source is written as
   dual-mono stereo, panned
   before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
