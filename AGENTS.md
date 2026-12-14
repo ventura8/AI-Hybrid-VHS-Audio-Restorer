@@ -266,7 +266,8 @@ alignment:
   `cathar_declip_first` and `declip_verdict` (`count` default). Verdicts
   so far: the soft prior (C), the soft presence (D), declip `detected`
   alone and with declip-first, `declip_verdict` `analog` (CLIPA) and the
-  model switch (MODEL) and cathar's `social` declip (DMETH) trip,
+  model switch (MODEL), cathar's `social` declip (DMETH) and the bounded
+  tracked print (TPB) trip,
   `plateau` (CLIPV) ties: all off. PENDING: WHOLE, NOTCH, GAP, BUZZ,
   BUZZT, HUM, WOW, WHC, PUMPF, LINCAP, BOCPD. A mono source is written as
   dual-mono stereo, panned

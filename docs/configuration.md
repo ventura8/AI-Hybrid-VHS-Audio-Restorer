@@ -2529,7 +2529,7 @@ renders"). The ear's confirmation campaign
 | `suppress_masking_floor` | tripped (7 material, 18 strict): off |
 | `reference_suppress_soft_guard` | PENDING |
 | `two_pass_tracked_print` | tripped (6 material, 28 strict): off |
-| `tracked_print_bounded` | PENDING (TPB) |
+| `tracked_print_bounded` | tripped (TPB, 0 material, 14 strict): off |
 | `two_pass_control_curves` | off: the tuner learned an empty table |
 | `two_pass_region_select` | PENDING |
 | `two_pass_model_switch` | tripped (MODEL, 0 material, 3 strict): off |
@@ -4922,7 +4922,8 @@ by 0.01 dB (0.24 before). The key stays, off. It enters the
 settings and the output's name only with OM-LSA on, so every other output
 keeps its bytes. The tracked print's dulling is not covered: it raises the
 print, so the gain falls on loud and soft cells alike
-(`tracked_print_bounded` caps the raise). Not screened yet.
+(`tracked_print_bounded` caps the raise; screen TPB tripped 14 strict on
+the soft programme, so it stays off).
 
 On voiced bursts in white hiss (`tests/unit/test_suppressor_gain.py`) the
 musical-noise proxy of the noise-only frames (the variance of their isolated
