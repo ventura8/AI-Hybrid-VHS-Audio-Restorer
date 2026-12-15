@@ -1277,8 +1277,10 @@ The event repair reads its neighbours' damage (`modules/event_plan.py`,
   random 3-sample clicks in a minute of stereo took 24.5 s and 16,000 took
   65.4 s, now 7.8 and 15.2 s.
 
-**Similarity copy over long gaps** (`two_pass_gap_similarity`, off until the
-ear confirms it; read only with `two_pass_defect_repair` on). Past 80 ms an
+**Similarity copy over long gaps** (`two_pass_gap_similarity`, off: screen
+GAP tripped on the held-out set, 1 material, 1 strict, one clip's hiss pump
+7.73 to 13.37 dB, the hiss worse on none; it stays off; read only with
+`two_pass_defect_repair` on). Past 80 ms an
 AR model fades toward its own decaying response, so a click or dropout that
 long, once AR-filled as above, takes the stretch of the same recording whose
 30 ms either side best matches the gap's 30 ms either side, searched over
@@ -1322,9 +1324,9 @@ copies of -3.7 to 0 dB SNR, all over 0.6, while a synthetic four-note melody
 scored 1.0 and copied at 32 dB (median). A threshold of 0.9 parts the two
 there, but the melody repeats exactly and real music does not, so the
 threshold stays at 0.6 until a corpus of real music and speech gaps (or a
-material gate copying on music only) settles it. Not yet heard
-on tape: the ear's screen (`--feature two_pass_gap_similarity`, with
-`two_pass_defect_repair` on) decides it. APL only (inside
+material gate copying on music only) settles it. The ear's
+screen (`--feature two_pass_gap_similarity`, with
+`two_pass_defect_repair` on) refused it on tape. APL only (inside
 `event_repair.repair_file`; cathar fills dropouts with its own inpaint): a
 cathar-rendered group renders as with the key off, so its screen reads a tie
 there by construction; the copy reaches cathar only through the noise-print
@@ -2516,7 +2518,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_defect_map` | PENDING |
 | `defect_pump_fullband` | PENDING (PUMPF) |
 | `two_pass_defect_repair` | tripped (1 strict, 0 material): off |
-| `two_pass_gap_similarity` | PENDING (GAP); APL only, cathar ties |
+| `two_pass_gap_similarity` | tripped (GAP, 1 material, 1 strict): off; APL |
 | `two_pass_repair_before_print` | PENDING (RBP; local clean) |
 | `two_pass_whole_repair` | PENDING (WHOLE) |
 | `two_pass_buzz_repair` | PENDING rescreen (BUZZ; 009 rerun 0 mat.): off; APL |
