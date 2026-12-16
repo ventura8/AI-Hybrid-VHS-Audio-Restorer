@@ -4,6 +4,7 @@ import errno
 from unittest.mock import Mock
 
 import numpy as np
+import psutil
 import pytest
 import soundfile as sf
 
@@ -11,14 +12,109 @@ from modules import (
     analog_clip,
     auto_scanner,
     cathar,
+    cathar_declip_confined,
     cathar_declip_split,
     cathar_spans,
     config,
     declip_first,
     declip_threshold,
+    memory_guard,
     process_start,
+    wav_blocks,
 )
 from tests.unit import cathar_repair_apl_audio as shared
+
+
+def _short_second_read(monkeypatch, path):
+    """Keep the real header and leave one slot of the second read unfilled, even with a preallocated buffer."""
+    read = sf.SoundFile.read
+
+    def short(handle, frames=-1, *args, **kwargs):
+        if str(handle.name) == str(path) and handle.tell() == 4:
+            frames -= 1
+        return read(handle, frames, *args, **kwargs)
+
+    monkeypatch.setattr(sf.SoundFile, "read", short)
+
+
+def test_confined_rejects_short_read_before_splicing(tmp_path, monkeypatch):
+    source, repaired = tmp_path / "source.wav", tmp_path / "repaired.wav"
+    sf.write(source, np.ones((10, 2)), 8000, subtype="FLOAT")
+    sf.write(repaired, np.zeros((7, 2)), 8000, subtype="FLOAT")
+    monkeypatch.setattr(wav_blocks, "BLOCK", 4)
+    _short_second_read(monkeypatch, repaired)
+    with sf.SoundFile(source, "r+") as audio, pytest.raises(ValueError, match="short read"):
+        cathar_declip_confined._splice_chunk(audio, repaired, 2, 9, 0.95)
+    expected = np.ones((10, 2))
+    expected[2:6] = 0
+    np.testing.assert_array_equal(sf.read(source)[0], expected)
+
+
+def test_split_rejects_short_read_before_interleaving(tmp_path, monkeypatch):
+    parts = [tmp_path / "left.wav", tmp_path / "right.wav"]
+    for channel, part in enumerate(parts):
+        sf.write(part, np.full(7, channel, dtype=np.float32), 8000, subtype="FLOAT")
+    target = tmp_path / "merged.wav"
+    monkeypatch.setattr(cathar_declip_split, "BLOCK", 4)
+    _short_second_read(monkeypatch, parts[1])
+    with pytest.raises(ValueError, match="short read"):
+        cathar_declip_split._merge(parts, 2, 8000, target, [(0, 7)])
+    np.testing.assert_array_equal(sf.read(target)[0], np.tile([0, 1], (4, 1)))
+
+
+def test_split_and_confined_keep_valid_partial_blocks(tmp_path, monkeypatch):
+    channels = [tmp_path / "left.wav", tmp_path / "right.wav"]
+    merged, target = tmp_path / "merged.wav", tmp_path / "target.wav"
+    values = np.arange(14, dtype=np.float32).reshape(7, 2) / 16
+    for channel, part in enumerate(channels):
+        sf.write(part, values[:, channel], 8000, subtype="FLOAT")
+    monkeypatch.setattr(cathar_declip_split, "BLOCK", 4)
+    monkeypatch.setattr(wav_blocks, "BLOCK", 4)
+    cathar_declip_split._merge(channels, 2, 8000, merged, [(0, 7)])
+    np.testing.assert_array_equal(sf.read(merged)[0], values)
+    original = np.ones((9, 2), dtype=np.float32)
+    original[1:8:2, 0] = 0.25
+    sf.write(target, original, 8000, subtype="FLOAT")
+    with sf.SoundFile(target, "r+") as audio:
+        cathar_declip_confined._splice_chunk(audio, merged, 1, 8, 0.95)
+    original[1:8, 1] = values[:, 1]
+    original[2:8:2, 0] = values[1::2, 0]
+    np.testing.assert_array_equal(sf.read(target)[0], original)
+
+
+def test_available_ram_propagates_allocation_failure(monkeypatch):
+    error = OSError(errno.ENOMEM, "")
+    monkeypatch.setattr(psutil, "virtual_memory", Mock(side_effect=error))
+    with pytest.raises(OSError) as caught:
+        cathar_declip_split.available_ram_gb()
+    assert caught.value is error
+
+
+def test_available_ram_stays_unknown_for_an_ordinary_os_error(monkeypatch):
+    monkeypatch.setattr(psutil, "virtual_memory", Mock(side_effect=OSError("unavailable")))
+    assert cathar_declip_split.available_ram_gb() is None
+
+
+@pytest.mark.parametrize("kind", ["cause", "context", "commit"])
+def test_resource_failure_survives_deep_wrapping(monkeypatch, kind):
+    monkeypatch.setattr(process_start, "_file", [])
+    error = OSError(errno.ENOMEM, "")
+    if kind == "commit":
+        error = OSError("commit exhausted")
+        error.winerror = process_start.COMMITMENT_LIMIT
+    for _ in range(8):
+        wrapper = RuntimeError("stage failed")
+        setattr(wrapper, "__context__" if kind == "context" else "__cause__", error)
+        error = wrapper
+    with pytest.raises(RuntimeError, match="stage failed"):
+        memory_guard.reraise_unrecoverable(error)
+
+
+def test_exception_cycle_stops_at_first_repeated_error():
+    first, second = RuntimeError("first"), RuntimeError("second")
+    first.__cause__, second.__cause__ = second, first
+    assert list(memory_guard._chain(first)) == [first, second]
+    assert not process_start.is_start_failure(first)
 
 
 @pytest.mark.parametrize("probe", ["channel_count", "needs_chunks", "whole_file_reserved"])
@@ -62,6 +158,15 @@ def test_nonfinite_sample_does_not_hide_the_other_channels_plateau(tmp_path, bad
     other[4] = bad
     sf.write(source, np.column_stack((other, clean)), 8000, subtype="FLOAT")
     assert declip_threshold.channel_thresholds(source) == [config.CATHAR_DECLIP_THRESHOLD, pytest.approx(0.7, abs=1e-6)]
+
+
+@pytest.mark.parametrize("bad, sign", [(np.inf, 1), (-np.inf, -1), (np.nan, 1)])
+def test_nonfinite_edge_keeps_all_three_plateaus_on_its_own_channel(tmp_path, bad, sign):
+    source = tmp_path / "edge.wav"
+    samples = sign * np.tile([0.1, 0.75, 0.75, 0.75, 0.2], 3)
+    samples[5] = bad
+    sf.write(source, samples, 8000, subtype="FLOAT")
+    assert declip_threshold.channel_thresholds(source) == [declip_threshold.threshold_for(0.75)]
 
 
 def test_unsteady_single_bin_rails_fall_back_to_count(monkeypatch):

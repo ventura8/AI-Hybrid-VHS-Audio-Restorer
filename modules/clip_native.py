@@ -183,7 +183,8 @@ def _probe(source, stream):
     select = "a:0" if stream is None else str(stream)
     entries = "stream=codec_name,channels,sample_rate,start_time:format=start_time"
     cmd = [FFPROBE_BIN, "-v", "error", "-select_streams", select, "-show_entries", entries, "-of", "json"]
-    out = json.loads(subprocess.run([*cmd, str(source)], capture_output=True, check=True, timeout=PROBE_TIMEOUT_S).stdout)
+    result = subprocess.run([*cmd, str(source)], capture_output=True, check=True, timeout=PROBE_TIMEOUT_S)
+    out = json.loads(memory_guard.checked_stdout(result))
     entry = out["streams"][0]
     offset = stream_offset(entry.get("start_time"), out.get("format", {}).get("start_time"))
     return str(entry["codec_name"]), int(entry["channels"]), _reported_rate(entry.get("sample_rate")), offset
@@ -221,8 +222,8 @@ def decode_channel(source, stream, span, channel):
     start, duration = span
     cmd = [FFMPEG_BIN, "-v", "error", "-ss", f"{start:.6f}", "-t", f"{duration:.6f}", "-i", str(source)]
     cmd += ["-map", _map(stream), "-af", f"pan=mono|c0=c{channel}", "-acodec", "pcm_f32le", "-f", "f32le", "-"]
-    out = subprocess.run(cmd, capture_output=True, check=True, timeout=DECODE_TIMEOUT_S).stdout
-    return np.frombuffer(out, dtype="<f4")
+    result = subprocess.run(cmd, capture_output=True, check=True, timeout=DECODE_TIMEOUT_S)
+    return np.frombuffer(memory_guard.checked_stdout(result), dtype="<f4")
 
 
 def _adjacent(spans, index, length, rate):

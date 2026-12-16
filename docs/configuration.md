@@ -2505,12 +2505,15 @@ decision, so a declip that will chunk is charged at its chunked need. On 64 GB a
 20 min group runs beside (10.6 + 20.1 GB), a 1 h group or longer does not.
 
 The declip merge checks each mono part against the planned frame count
-and sample rate, even when every channel came back equally short. If a
+and sample rate, even when every channel came back equally short. Both
+the merge and the confined splice check the number of frames actually
+read before writing each block, including the last partial block. If a
 worker fails, cathar keeps that error while stopping its siblings. It
 matches workers by output path even when an RF64 input needs a temporary
 RIFF copy. A resource failure in any worker takes priority, even during
 shutdown. Allocation failures, including `ENOMEM` without a diagnostic,
-fail the file even while reading metadata for the split or RAM reservation.
+fail the file even while reading metadata or checking available RAM.
+Resource checks follow wrapped causes until the chain ends or repeats.
 
 The scan keeps only the first and last clipped sample in each one-second
 interval. Their one-second margins overlap and cover every margin between
@@ -3916,7 +3919,8 @@ Fixed on 2026-12-07 (clip-verdict fix 3, commit `4fa9e727`):
   another probe before the native read. An unresolved stream, a malformed
   mapping or an empty decode falls back to counting. Resource failures
   still fail the file, including during sidecar reads and resume checks
-  and when ffprobe or ffmpeg reports an allocation failure on stderr.
+  and when ffprobe or ffmpeg reports an allocation failure on stderr,
+  even on exit zero. The check runs before parsing or caching any result.
   The detector joins adjacent windows on one channel at a time (at most
   four minutes). It checks quantised steps up to 10% of the run and,
   for shallow edges, checks the samples a full run length away on both

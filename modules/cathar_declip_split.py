@@ -40,7 +40,7 @@ from .cathar_wav import cathar_files
 from .process_owner import current, owned_by
 from .process_watchdog import kill_process_tree
 from .utils import CATHAR_BIN, log_msg, run_command_with_progress, running_processes, submit_in_context
-from .wav_blocks import BLOCK
+from .wav_blocks import BLOCK, read_exact
 from .wav_rf64 import sf_format
 
 # How often a failed declip re-kills a sibling that was still starting when the first kill ran.
@@ -73,7 +73,8 @@ def available_ram_gb():
         import psutil
 
         return psutil.virtual_memory().available / 2**30
-    except (ImportError, OSError):
+    except (ImportError, OSError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         return None
 
 
@@ -187,12 +188,10 @@ def _merge_chunk(paths, writer, frames):
     with contextlib.ExitStack() as stack:
         readers = [stack.enter_context(sf.SoundFile(str(path))) for path in paths]
         _check_parts(readers, writer.samplerate, frames)
-        written = 0
-        for blocks in zip(*(reader.blocks(blocksize=BLOCK, dtype="float32") for reader in readers)):
-            writer.write(np.stack(blocks, axis=1))
-            written += len(blocks[0])
-        if written != frames:
-            raise ValueError("cathar declip: incomplete output chunk")
+        for start in range(0, frames, BLOCK):
+            count = min(BLOCK, frames - start)
+            blocks = [read_exact(reader, count) for reader in readers]
+            writer.write(np.concatenate(blocks, axis=1))
 
 
 def _check_parts(readers, rate, frames):

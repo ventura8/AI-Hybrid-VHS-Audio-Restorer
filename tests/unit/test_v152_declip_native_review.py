@@ -13,17 +13,22 @@ import soundfile as sf
 from modules import audio_gaps, clip_native, declip_threshold, process_start
 
 
-@pytest.fixture(name="mapped")
-def _mapped(tmp_path, monkeypatch):
+@pytest.fixture(name="registered")
+def _registered(tmp_path, monkeypatch):
     source, wav = tmp_path / "source.mkv", tmp_path / "extracted.wav"
     source.touch()
     sf.write(wav, np.ones(800), 8000, subtype="FLOAT")
     monkeypatch.setattr(clip_native, "default_audio_stream", lambda _path: 2)
     monkeypatch.setattr(clip_native, "_VERDICTS", {})
-    monkeypatch.setattr(clip_native, "_probe", lambda *_args: ("flac", 1, 8000, 0.0))
-    monkeypatch.setattr(clip_native, "decode_channel", lambda *_args: np.zeros(800, dtype=np.float32))
     clip_native.register(wav, source)
     return wav, source
+
+
+@pytest.fixture(name="mapped")
+def _mapped(registered, monkeypatch):
+    monkeypatch.setattr(clip_native, "_probe", lambda *_args: ("flac", 1, 8000, 0.0))
+    monkeypatch.setattr(clip_native, "decode_channel", lambda *_args: np.zeros(800, dtype=np.float32))
+    return registered
 
 
 @pytest.mark.parametrize("retry", [None, 2])
@@ -93,6 +98,41 @@ def test_stream_selection_stderr_allocation_failure_is_fatal(monkeypatch):
     monkeypatch.setattr(audio_gaps.subprocess, "run", Mock(return_value=result))
     with pytest.raises(subprocess.CalledProcessError):
         audio_gaps.default_audio_stream("source")
+
+
+@pytest.mark.parametrize("stdout", [b"", b"2,1,1\n"])
+def test_stream_selection_checks_allocation_stderr_on_success(monkeypatch, stdout):
+    result = subprocess.CompletedProcess(["probe"], 0, stdout=stdout, stderr=b"Out of memory")
+    monkeypatch.setattr(audio_gaps.subprocess, "run", Mock(return_value=result))
+    with pytest.raises(MemoryError, match="Out of memory"):
+        audio_gaps.default_audio_stream("source")
+
+
+@pytest.mark.parametrize("failed_step", ["probe", "decode"])
+@pytest.mark.parametrize("empty", [False, True])
+def test_native_checks_allocation_stderr_before_caching(registered, monkeypatch, failed_step, empty):
+    wav, _source = registered
+    metadata = b'{"streams":[{"codec_name":"flac","channels":1,"sample_rate":"8000"}]}'
+    partial = np.zeros(20, dtype="<f4").tobytes()
+    probe = subprocess.CompletedProcess(["probe"], 0, stdout=metadata, stderr=b"")
+    decode = subprocess.CompletedProcess(["decode"], 0, stdout=partial, stderr=b"")
+    failed = probe if failed_step == "probe" else decode
+    failed.stderr = b"Out of memory"
+    if empty:
+        failed.stdout = b""
+    monkeypatch.setattr(clip_native.subprocess, "run", Mock(side_effect=[probe, decode]))
+    with pytest.raises(MemoryError, match="Out of memory"):
+        clip_native.native_clipped(wav)
+    assert not clip_native._VERDICTS
+
+
+def test_successful_commands_keep_ordinary_diagnostics(registered, monkeypatch):
+    wav, source = registered
+    metadata = b'{"streams":[{"codec_name":"flac","channels":1,"sample_rate":"8000"}]}'
+    replies = [subprocess.CompletedProcess([], 0, stdout=data, stderr=b"warning") for data in (b"2,1,1\n", metadata, bytes(3200))]
+    monkeypatch.setattr(clip_native.subprocess, "run", Mock(side_effect=replies))
+    assert audio_gaps.default_audio_stream(source) == 2
+    assert clip_native.native_clipped(wav) is False
 
 
 def test_threshold_measurement_never_falls_back_on_commit_failure(monkeypatch):

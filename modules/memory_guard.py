@@ -68,11 +68,8 @@ UNRECOVERABLE_MARKER = "Unrecoverable out of memory:"
 
 
 def _chain(exc):
-    """The exception and its causes, four deep."""
-    seen = 0
-    while exc is not None and seen < 4:
-        yield exc
-        exc, seen = exc.__cause__ or exc.__context__, seen + 1
+    """The exception and its causes, including implicit context."""
+    return process_start.exception_chain(exc, include_context=True)
 
 
 def is_unrecoverable_out_of_memory(exc):
@@ -97,12 +94,27 @@ def _allocation_error(exc):
     return isinstance(exc, (MemoryError, BrokenProcessPool)) or type(exc).__name__ == "OutOfMemoryError"
 
 
+def _allocation_message(text):
+    lowered = text.lower()
+    return any(marker in lowered for marker in _MARKERS)
+
+
+def checked_stdout(result):
+    """Reject allocation diagnostics even on exit zero, before consuming possibly partial binary stdout."""
+    diagnostic = result.stderr or b""
+    if isinstance(diagnostic, bytes):
+        diagnostic = diagnostic.decode("utf-8", "replace")
+    if _allocation_message(diagnostic):
+        raise UnrecoverableOutOfMemory(f"{UNRECOVERABLE_MARKER} {diagnostic.strip()}")
+    return result.stdout
+
+
 def is_out_of_memory(exc):
     """Whether the failure is an allocation the host or the GPU refused. A broken process pool counts: its worker
     was killed, on a batch machine by the memory it ran out of, and the pool names no cause."""
     if any(_allocation_error(link) for link in _chain(exc)):
         return True
-    return any(marker in text.lower() for text in _texts(exc) for marker in _MARKERS)
+    return any(_allocation_message(text) for text in _texts(exc))
 
 
 def _literal(text):

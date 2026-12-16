@@ -96,7 +96,7 @@ def _run_probe(cmd):
         _check_probe_failure(cmd, done[-1])
         _warn(_failure_cause(done[-1]))
         return None
-    return done[-1].stdout.decode("utf-8", "replace")
+    return memory_guard.checked_stdout(done[-1]).decode("utf-8", "replace")
 
 
 def _stream_score(row):

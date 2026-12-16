@@ -47,18 +47,21 @@ def _write_chunk(audio, part, lo, hi):
     """Stream even a whole-tape span into a container large enough for it."""
     fmt = wav_rf64.sf_format(hi - lo, audio.channels)
     with sf.SoundFile(part, "w", audio.samplerate, audio.channels, "FLOAT", format=fmt) as writer:
+        audio.seek(lo)
         for start in range(lo, hi, wav_blocks.BLOCK):
-            writer.write(wav_blocks.read_rows(audio, start, min(start + wav_blocks.BLOCK, hi)))
+            writer.write(wav_blocks.read_exact(audio, min(wav_blocks.BLOCK, hi - start)))
 
 
 def _splice_chunk(audio, out, lo, hi, threshold):
     with sf.SoundFile(out) as repaired:
         if (repaired.frames, repaired.channels, repaired.samplerate) != (hi - lo, audio.channels, audio.samplerate):
             raise ValueError("cathar declip returned a chunk of the wrong length, channel count or rate")
-        for block in repaired.blocks(blocksize=wav_blocks.BLOCK, dtype="float32", always_2d=True):
-            original = wav_blocks.read_rows(audio, lo, lo + len(block))
-            wav_blocks.write_rows(audio, lo, splice(original, block, threshold))
-            lo += len(block)
+        for start in range(lo, hi, wav_blocks.BLOCK):
+            count = min(wav_blocks.BLOCK, hi - start)
+            block = wav_blocks.read_exact(repaired, count)
+            audio.seek(start)
+            original = wav_blocks.read_exact(audio, count)
+            wav_blocks.write_rows(audio, start, splice(original, block, threshold))
 
 
 def _declip_chunk(runner, call, audio, span, threshold):
