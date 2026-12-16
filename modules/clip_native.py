@@ -16,7 +16,7 @@ fresh run did. WAVs derived from the tape (two-pass's wow-corrected copy, its gr
 tape's verdict inside `tape(...)` instead of being read again.
 
 Memory: each block is decoded one channel at a time (`pan`, a pure channel copy) as float32 (60 s at 96 kHz: 23 MB
-of samples). Adjacent blocks also keep bounded context for the slope tests. Only the per-polarity summaries
+of samples). Up to four adjacent blocks share a buffer for full-width edge tests. Only the per-polarity summaries
 (`declip_threshold.polarity_summary`) are combined across channels.
 
 Where that read is impossible the verdict falls back to v1.5.1's `count` reading, never to "no clip": a WAV with no
@@ -233,101 +233,32 @@ def _adjacent(spans, index, length, rate):
     return abs(start + duration - spans[index + 1][0]) < 1e-8 and length == round(duration * rate)
 
 
-class _OpenRun:
-    """Keep the original entrance and extrema while a flat run spans any number of contiguous windows."""
+def _summarize_group(blocks, rate):
+    """Use both full-width probes even when the run's entrance and exit are in different windows.
 
-    def __init__(self, values, start, context):
-        first = max(0, start - context)
-        self.left = values[first:start].copy()
-        self.width = 0
-        self.low = np.inf
-        self.high = -np.inf
-
-    def extend(self, samples):
-        if samples.size:
-            self.width += len(samples)
-            self.low = min(self.low, float(samples.min()))
-            self.high = max(self.high, float(samples.max()))
-
-    def finish(self, right, rate, summary):
-        # The maximum suffices for the crest check. All distance tests use the original run length.
-        stop = max(declip_threshold.CREST_SPAN, self.width)
-        crest = np.concatenate((self.left, np.array([self.high], dtype=right.dtype), right[:stop]))
-        start = len(self.left)
-        _record(crest, (start, start + 1, self.low, self.width), rate, summary)
-
-
-def _record(values, run, rate, summary):
-    lo, hi, level, width = run
-    if declip_threshold._steps_down(values, lo, hi, level, width):
-        summary[1].append(level)
-        if declip_threshold._clip_shaped(values, lo, hi, level, rate, width):
-            summary[2].append(level)
-
-
-class _Windows:
-    """One polarity. Delay the scan by one slope window so both edges have context, even next to a block end."""
-
-    def __init__(self, context):
-        self.context = context
-        self.cursor = 0
-        self.summaries = []
-        self.tail = np.empty(0, dtype=np.float32)
-        self.pending = None
-
-    def feed(self, block, rate, adjacent):
-        if not adjacent and not self.tail.size:
-            self.summaries.append(declip_threshold.polarity_summary(block, rate))
-            return
-        values = np.concatenate((self.tail, block)) if self.tail.size else block
-        summary = (float(block.max()), [], [])
-        stop = max(0, len(values) - self.context) if adjacent else len(values)
-        self._scan(values, stop, rate, adjacent, summary)
-        self.summaries.append(summary)
-        self._retain(values, stop, adjacent)
-
-    def _retain(self, values, stop, adjacent):
-        """Retain left context for a run that began just before stop but has not reached CLIP_MIN_RUN yet."""
-        self.cursor = min(stop, self.context + declip_threshold.CLIP_MIN_RUN) if adjacent else 0
-        start = stop - self.cursor
-        self.tail = values[start:].copy()
-
-    def _scan(self, values, stop, rate, adjacent, summary):
-        first = max(0, self.cursor - declip_threshold.CLIP_MIN_RUN)
-        for lo, hi in declip_threshold._raw_flat_runs(values[first:stop]):
-            self._run(values, (first + lo, first + hi), rate, adjacent and first + hi == stop, summary)
-
-    def _run(self, values, bounds, rate, open_end, summary):
-        lo, hi = bounds
-        if self.pending is None:
-            if not open_end:
-                _record(values, (lo, hi, float(values[lo:hi].min()), hi - lo), rate, summary)
-                return
-            self.pending = _OpenRun(values, lo, self.context)
-        else:
-            lo = self.cursor
-        self.pending.extend(values[lo:hi])
-        if not open_end:
-            self.pending.finish(values[hi:], rate, summary)
-            self.pending = None
+    A gap ends the group. Only adjacent windows need a shared buffer (at most four mono blocks).
+    Release the decodes before scanning and reuse the private buffer for the opposite polarity.
+    """
+    joined = len(blocks) > 1
+    values = np.concatenate(blocks) if joined else blocks[0]
+    blocks.clear()
+    positive = declip_threshold.polarity_summary(values, rate)
+    negative = np.negative(values, out=values if joined else None)
+    return positive, declip_threshold.polarity_summary(negative, rate)
 
 
 def _channel_summaries(source, stream, spans, channel, rate):
     """Run each contiguous group of analysis windows independently."""
-    # The final width is unknown at entry. Even a run spanning every window cannot need more slope samples.
-    frames = sum(round(duration * rate) for _start, duration in spans)
-    context = max(declip_threshold.CREST_SPAN, int(declip_threshold.STEP_SHARE * frames) + 1)
-    positive, negative = _Windows(context), _Windows(context)
+    positive, negative, blocks = [], [], []
     for index, span in enumerate(spans):
-        values = decode_channel(source, stream, span, channel)
-        if not values.size:
+        blocks.append(decode_channel(source, stream, span, channel))
+        if not blocks[-1].size:
             raise ValueError("Empty native audio block")
-        adjacent = _adjacent(spans, index, len(values), rate)
-        values = declip_threshold._finite(values)
-        positive.feed(values, rate, adjacent)
-        negative.feed(-values, rate, adjacent)
-        del values
-    return positive.summaries, negative.summaries
+        if not _adjacent(spans, index, len(blocks[-1]), rate):
+            top, bottom = _summarize_group(blocks, rate)
+            positive.append(top)
+            negative.append(bottom)
+    return positive, negative
 
 
 def _summaries(source, stream, spans, channels, rate):

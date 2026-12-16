@@ -2506,9 +2506,11 @@ decision, so a declip that will chunk is charged at its chunked need. On 64 GB a
 
 The declip merge checks each mono part against the planned frame count
 and sample rate, even when every channel came back equally short. If a
-worker fails, cathar keeps that error while stopping its siblings. A
-resource failure in any worker takes priority, even during shutdown.
-An allocation failure, even one without an error message, fails the file.
+worker fails, cathar keeps that error while stopping its siblings. It
+matches workers by output path even when an RF64 input needs a temporary
+RIFF copy. A resource failure in any worker takes priority, even during
+shutdown. Allocation failures, including `ENOMEM` without a diagnostic,
+fail the file even while reading metadata for the split or RAM reservation.
 
 The scan keeps only the first and last clipped sample in each one-second
 interval. Their one-second margins overlap and cover every margin between
@@ -3915,10 +3917,11 @@ Fixed on 2026-12-07 (clip-verdict fix 3, commit `4fa9e727`):
   mapping or an empty decode falls back to counting. Resource failures
   still fail the file, including during sidecar reads and resume checks
   and when ffprobe or ffmpeg reports an allocation failure on stderr.
-  Across adjacent windows, the detector retains the plateau's length and
-  level range and checks both slopes with enough samples for a quantised
-  step lasting up to 10% of the run. Even a plateau longer than a window
-  counts once. A gap keeps the windows independent.
+  The detector joins adjacent windows on one channel at a time (at most
+  four minutes). It checks quantised steps up to 10% of the run and,
+  for shallow edges, checks the samples a full run length away on both
+  sides where available. Even a plateau longer than a window counts once.
+  A gap keeps the windows independent.
 - A heavily overdriven sine can jump rail to rail in one sample (9 kHz
   driven 4x at 48 kHz holds 2-3 sample runs), which the slope rule read as
   a square wave. A rail jump now counts as a slope when the other rail's

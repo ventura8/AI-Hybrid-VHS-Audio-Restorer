@@ -120,15 +120,18 @@ def test_the_merge_refuses_channels_of_unequal_length(tmp_path):
         cathar_declip_split._merge([tmp_path / "o0.wav", tmp_path / "o1.wav"], 2, 44100, tmp_path / "m.wav", [(0, 10)])
 
 
-def test_a_failed_channel_kills_its_siblings_command(tmp_path, monkeypatch):
+@pytest.mark.parametrize("plain_copy", [False, True])
+def test_a_failed_channel_kills_its_siblings_command(tmp_path, monkeypatch, plain_copy):
     source, _audio = _stereo(tmp_path)
     killed, started = threading.Event(), threading.Event()
     sibling = type("Process", (), {"pid": 4242, "args": []})()
     monkeypatch.setattr(cathar_declip_split, "KILL_POLL_S", 0.01)
     monkeypatch.setattr(cathar_declip_split, "worker_count", lambda *_args: 2)
+    if plain_copy:
+        monkeypatch.setattr("modules.cathar_wav._readable", lambda path: path.with_suffix(".riff.123_abcdef12.wav"))
 
     def run(cmd, **_kwargs):
-        if cmd[-4].endswith("in0_0.wav"):
+        if cmd[-2].endswith("out0_0.wav"):
             assert started.wait(5), "the sibling never started"
             raise RuntimeError("left failed")
         sibling.args = list(cmd)

@@ -341,18 +341,18 @@ def _raw_flat_runs(values):
 EDGE_FAR = 1e-3
 
 
-def _far_step(values, lo, hi, level, span=None):
+def _far_step(values, lo, hi, level):
     """The smaller drop from `level` one run length outside `[lo, hi)` on each side (clamped to the file)."""
-    span = hi - lo if span is None else span
+    span = hi - lo
     outside = [index for index in (lo - span, hi - 1 + span) if 0 <= index < len(values)]
     return min((level - values[index] for index in outside), default=0.0)
 
 
-def _steps_down(values, lo, hi, level, span=None):
+def _steps_down(values, lo, hi, level):
     """True when `values` leaves the run `[lo, hi)` at `level` downwards on both sides, by `EDGE_REL` of it next to
     the run or by `EDGE_FAR` one run length out."""
     near = _edge_step(values, lo, hi, level) >= max(EDGE_REL * level, EDGE_ABS)
-    return near or _far_step(values, lo, hi, level, span) >= EDGE_FAR
+    return near or _far_step(values, lo, hi, level) >= EDGE_FAR
 
 
 # A rail is the extreme a clip reached: a flat run under this share of its polarity's peak is held programme, not a
@@ -365,14 +365,14 @@ def _outside(values, lo, hi):
     return [(index, index + step) for index, step in ((lo - 1, -1), (hi, 1)) if 0 <= index < len(values)]
 
 
-def _leaves_on_slope(values, lo, hi, level, span=None):
+def _leaves_on_slope(values, lo, hi, level):
     """True when the waveform leaves the run on its own slope on one side at least: the neighbour is not held in turn,
     or it is the other rail's run and that run is left on a slope at its far end. A quantised crest steps onto another
     flat level of its own polarity on both sides, and a square wave jumps from rail to rail; a heavily overdriven sine
     may jump rail to rail in one sample too (9 kHz overdriven 4x at 48 kHz holds runs of 2-3 samples), but its runs
     on one rail or the other meet a sample between the rails."""
     outside = _outside(values, lo, hi)
-    span = hi - lo if span is None else span
+    span = hi - lo
     return not outside or any(_sloped(values, index, further, level, span) for index, further in outside)
 
 
@@ -640,26 +640,25 @@ def _overshoots(values, index, step, level, span):
     return -2.0 * span <= vertex <= -1.5 and crest - level >= OVERSHOOT_SHARE * fall
 
 
-def _pedestal(values, lo, hi, level, rate=None, span=None):
+def _pedestal(values, lo, hi, level, rate=None):
     """True when the run settles on a held level on both sides (a DC hold, not a rail) and its edges do not run on
     over it (`_overshoots`)."""
     if lo == 0 or hi >= len(values):
         return False
     held = _settles(values, lo - 1, -1, level, rate) and _settles(values, hi, 1, level, rate)
-    return held and not _edges_overshoot(values, lo, hi, level, span)
+    return held and not _edges_overshoot(values, lo, hi, level)
 
 
-def _edges_overshoot(values, lo, hi, level, span=None):
+def _edges_overshoot(values, lo, hi, level):
     """True when either side of the run `[lo, hi)` `_overshoots` it."""
-    span = hi - lo if span is None else span
-    return any(_overshoots(values, index, step, level, span) for index, step in ((lo - 1, -1), (hi, 1)))
+    return any(_overshoots(values, index, step, level, hi - lo) for index, step in ((lo - 1, -1), (hi, 1)))
 
 
-def _clip_shaped(values, lo, hi, level, rate=None, span=None):
+def _clip_shaped(values, lo, hi, level, rate=None):
     """The verdict's rule for a run: left on its own slope (or a rail jump that ends on one) with no overshoot, and
     not a held DC level."""
-    shaped = _leaves_on_slope(values, lo, hi, level, span) and _no_overshoot(values, lo, hi, level)
-    return shaped and not _pedestal(values, lo, hi, level, rate, span)
+    shaped = _leaves_on_slope(values, lo, hi, level) and _no_overshoot(values, lo, hi, level)
+    return shaped and not _pedestal(values, lo, hi, level, rate)
 
 
 def _is_plateau(values, run, peak, rate=None):
@@ -668,9 +667,30 @@ def _is_plateau(values, run, peak, rate=None):
     return level >= PEAK_SHARE * peak and _steps_down(values, lo, hi, level) and _clip_shaped(values, lo, hi, level, rate)
 
 
+def _run_fragments(values):
+    """Bound the temporary arrays used to find flat runs, keeping absolute indices for both distant probes."""
+    for start in range(0, len(values), BLOCK):
+        # A run at the cut reappears in full or in part, even if it ends exactly there.
+        first = max(0, start - CLIP_MIN_RUN)
+        stop = min(start + BLOCK, len(values))
+        for lo, hi in _raw_flat_runs(values[first:stop]):
+            yield first + lo, first + hi, first + hi == stop and stop < len(values)
+
+
+def _joined_runs(values):
+    """Close each run once, at its actual end, even if it spans several search blocks."""
+    start = None
+    for lo, hi, continues in _run_fragments(values):
+        if start is None:
+            start = lo
+        if not continues:
+            yield start, hi
+            start = None
+
+
 def _down_runs(values):
     """`(lo, hi, level)` of every flat run of one sign-folded polarity `values` that steps down on both sides."""
-    runs = ((lo, hi, float(np.min(values[lo:hi]))) for lo, hi in _raw_flat_runs(values))
+    runs = ((lo, hi, float(np.min(values[lo:hi]))) for lo, hi in _joined_runs(values))
     return [run for run in runs if _steps_down(values, *run)]
 
 

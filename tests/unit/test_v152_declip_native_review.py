@@ -1,5 +1,6 @@
 """Native plateau verdicts with failed probes, incomplete mappings and runs across adjacent blocks."""
 
+import errno
 import json
 import subprocess
 from pathlib import Path
@@ -101,6 +102,28 @@ def test_threshold_measurement_never_falls_back_on_commit_failure(monkeypatch):
         declip_threshold.channel_thresholds("source")
 
 
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_threshold_propagates_enomem_without_a_diagnostic(monkeypatch, wrapped):
+    error = OSError(errno.ENOMEM, "")
+    if wrapped:
+        cause, error = error, RuntimeError("measurement failed")
+        error.__cause__ = cause
+    monkeypatch.setattr(declip_threshold, "measured_plateaus", Mock(side_effect=error))
+    with pytest.raises(type(error)) as caught:
+        declip_threshold.channel_thresholds("source")
+    assert caught.value is error
+
+
+@pytest.mark.parametrize("step", ["_probe", "decode_channel"])
+def test_native_enomem_without_a_diagnostic_escapes_count_fallback(mapped, monkeypatch, step):
+    wav, _source = mapped
+    error = OSError(errno.ENOMEM, "")
+    monkeypatch.setattr(clip_native, step, Mock(side_effect=error))
+    with pytest.raises(OSError) as caught:
+        clip_native.native_clipped(wav)
+    assert caught.value is error
+
+
 def test_sidecar_read_cannot_hide_commit_failure(mapped, monkeypatch):
     wav, _source = mapped
     monkeypatch.setattr(Path, "read_text", Mock(side_effect=_commit_error(monkeypatch)))
@@ -140,6 +163,38 @@ def _rail(values, start, width):
     values[slice(start - 2, start)] = [0.2, 0.5]
     values[slice(start, start + width)] = 0.7
     values[slice(start + width, start + width + 2)] = [0.5, 0.2]
+
+
+@pytest.mark.parametrize("block", [8, 11, 17])
+def test_search_blocks_preserve_whole_array_run_bounds(monkeypatch, block):
+    values = np.zeros(10 * block, dtype=np.float32)
+    for boundary, before in enumerate((3, 2, 1, 0), start=1):
+        start = boundary * block - before
+        values[slice(start, start + 3)] = 0.7
+    values[slice(5 * block - 2, 9 * block)] = 0.7
+    values[-3:] = 0.7
+    monkeypatch.setattr(declip_threshold, "BLOCK", block)
+    assert list(declip_threshold._joined_runs(values)) == declip_threshold._raw_flat_runs(values)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("start, width, veto", [(270000, 420000, False), (510000, 420000, True), (490000, 220000, True)])
+def test_shallow_edge_uses_both_full_width_probes(monkeypatch, start, width, veto, reverse):
+    rate = 8000
+    values = np.zeros(240 * rate, dtype=np.float32)
+    _rail(values, 100, 6)
+    _rail(values, 200, 6)
+    values[slice(start - 3, start)] = [-0.1, 0.2, 0.6999]
+    values[slice(start, start + width)] = 0.7
+    if veto:
+        values[start - width] = 0.6999
+    if reverse:
+        values = values[::-1]
+    expected = declip_threshold.polarity_clipped(values, rate)
+    assert expected is not veto
+    monkeypatch.setattr(clip_native, "decode_channel", Mock(side_effect=np.split(values, 4)))
+    monkeypatch.setattr(clip_native, "_probe", lambda *_args: ("flac", 1, rate, 0.0))
+    assert clip_native._native_verdict("source", 2, len(values), rate) is expected
 
 
 @pytest.mark.parametrize("width, extra, expected", [(6, 1, False), (4, 2, True)])

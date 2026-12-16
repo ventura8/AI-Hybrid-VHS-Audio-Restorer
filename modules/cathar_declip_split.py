@@ -62,7 +62,8 @@ def channel_count(wav_path):
     """The file's channel count, 1 when it cannot be read (the whole-file path then runs)."""
     try:
         return int(sf.info(str(wav_path)).channels)
-    except (OSError, RuntimeError, ValueError):
+    except (OSError, RuntimeError, ValueError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         return 1
 
 
@@ -82,7 +83,8 @@ def needs_chunks(wav_path):
     so only the memory and the time change. The RAM free now never enters: it only schedules (`whole_file_reserved`)."""
     try:
         info = sf.info(str(wav_path))
-    except (OSError, RuntimeError, ValueError):
+    except (OSError, RuntimeError, ValueError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         return False
     total = total_ram_gb()
     if whole_fits(info.frames / info.samplerate, info.channels, total):
@@ -104,7 +106,8 @@ def whole_file_reserved(runner, input_wav, refuse=False):
         info = sf.info(str(input_wav))
         need = whole_need_gb(info.frames, info.samplerate, info.channels)
         length_s = info.frames / info.samplerate
-    except (OSError, RuntimeError, ValueError):
+    except (OSError, RuntimeError, ValueError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         need, length_s = 0.0, 0.0
 
     @functools.wraps(runner)
@@ -222,7 +225,8 @@ def _run_parts(cmd_args, pairs, workers, total_duration, thresholds=None):
         futures = [
             submit_in_context(pool, _declip_one, args, part, out, total_duration, owner) for args, (part, out) in zip(per_part, pairs)
         ]
-        _settle(futures, [part for part, _out in pairs])
+        # RF64 inputs may be replaced by unique RIFF copies. The output path is stable in every command.
+        _settle(futures, [out for _part, out in pairs])
 
 
 def _part_commands(cmd_args, parts, thresholds):
@@ -291,13 +295,13 @@ def declip_channels(cmd_args, input_wav, tmp_wav, total_duration=None, chunk_s=0
     return tmp_wav
 
 
-def _settle(futures, parts):
+def _settle(futures, outputs):
     """Stop siblings on failure, then check every completed worker for fatal errors, including those during shutdown."""
     done, pending = wait(futures, return_when=FIRST_EXCEPTION)
     original = next(_failures(done), None)
     if original is None:
         return
-    _stop(pending, parts)
+    _stop(pending, outputs)
     errors = list(_failures(futures))
     for error in errors:
         memory_guard.reraise_unrecoverable(error)
@@ -310,18 +314,23 @@ def _failures(futures):
             yield error
 
 
-def _stop(pending, parts):
+def _stop(pending, outputs):
     """Cancels the parts not started and kills the running ones' commands until they end."""
     for future in pending:
         future.cancel()
     while pending:
-        _kill_channels(parts)
+        _kill_channels(outputs)
         pending = wait(pending, timeout=KILL_POLL_S).not_done
 
 
-def _kill_channels(parts):
-    """Kills, with their trees, the running commands that read one of `parts`."""
-    names = {str(part) for part in parts}
+def _writes_part(args, names):
+    return any(flag == "-o" and str(path) in names for flag, path in zip(args, args[1:]))
+
+
+def _kill_channels(outputs):
+    """Stop only commands writing a part output of this split."""
+    names = {str(out) for out in outputs}
     for process in running_processes():
-        if names.intersection(map(str, getattr(process, "args", None) or ())):
+        args = getattr(process, "args", None) or ()
+        if _writes_part(args, names):
             kill_process_tree(process.pid)

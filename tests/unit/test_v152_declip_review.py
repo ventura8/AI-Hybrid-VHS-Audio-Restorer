@@ -1,11 +1,40 @@
 """Opt-in declip decisions and threshold protections from the v1.5.2 review."""
 
+import errno
+from unittest.mock import Mock
+
 import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import analog_clip, auto_scanner, cathar, cathar_spans, config, declip_first, declip_threshold
+from modules import (
+    analog_clip,
+    auto_scanner,
+    cathar,
+    cathar_declip_split,
+    cathar_spans,
+    config,
+    declip_first,
+    declip_threshold,
+    process_start,
+)
 from tests.unit import cathar_repair_apl_audio as shared
+
+
+@pytest.mark.parametrize("probe", ["channel_count", "needs_chunks", "whole_file_reserved"])
+@pytest.mark.parametrize("commit", [False, True])
+def test_split_metadata_propagates_resource_errors(monkeypatch, probe, commit):
+    error = OSError(errno.ENOMEM, "")
+    if commit:
+        error = OSError("commit exhausted")
+        error.winerror = process_start.COMMITMENT_LIMIT
+    monkeypatch.setattr(process_start, "_file", [])
+    monkeypatch.setattr(sf, "info", Mock(side_effect=error))
+    args = (Mock(), "source") if probe == "whole_file_reserved" else ("source",)
+    with pytest.raises(OSError) as caught:
+        getattr(cathar_declip_split, probe)(*args)
+    assert caught.value is error
+    assert bool(process_start._file) is commit
 
 
 def test_clip_event_cannot_enable_a_disabled_stage(monkeypatch):
