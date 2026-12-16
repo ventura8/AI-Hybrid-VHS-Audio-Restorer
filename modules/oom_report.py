@@ -22,8 +22,14 @@ _MARKERS = (
     "cannot allocate memory",
     "internal malloc () failed",
     "paging file is too small",
-    "memoryerror",
 )
+# A traceback line or a loader's embedded diagnostic can name the exception. A filename can contain the same word.
+_MEMORY_ERROR = re.compile(
+    r"(?:^|: )[ \t]*(?:memoryerror|(?:torch\.(?:cuda\.)?)?outofmemoryerror)(?=:|; |[ \t\r]*$)",
+    re.MULTILINE,
+)
+# libsndfile quotes the path before its diagnostic ("Error opening '...': Internal malloc () failed.").
+OPEN_FAILURE = re.compile(r"""Error opening (?P<lit>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""")
 # A RoFormer error can combine two loaders' diagnostics. A CPU mention alone is not an allocation failure.
 _HOST_OOM = re.compile(
     r"\b(?:defaultcpuallocator|cpu|host):?\s+(?:out of memory|not enough memory)\b" r"|\bout of memory on (?:the )?(?:cpu|host)\b"
@@ -57,7 +63,22 @@ def exception_chain(exc):
 def text_is_allocation_failure(text):
     """Whether a message or a child's output reports an allocation failure."""
     lowered = (text or "").lower()
-    return any(marker in lowered for marker in _MARKERS) or _HOST_OOM.search(lowered) is not None
+    return (
+        any(marker in lowered for marker in _MARKERS) or _HOST_OOM.search(lowered) is not None or _MEMORY_ERROR.search(lowered) is not None
+    )
+
+
+def _os_error_message(exc):
+    return str(exc.strerror or "")
+
+
+def diagnostic_message(exc):
+    """Keep OS paths, command lines, and libsndfile filenames out of allocator diagnostics."""
+    if isinstance(exc, OSError) and exc.filename is not None:
+        return _os_error_message(exc)
+    if isinstance(exc, subprocess.CalledProcessError):
+        return ""
+    return OPEN_FAILURE.sub("Error opening <path>", str(exc))
 
 
 def is_host_allocation_error(exc):
@@ -66,9 +87,9 @@ def is_host_allocation_error(exc):
         return True
     if getattr(exc, "errno", None) == errno.ENOMEM:
         return True
-    message = str(exc).lower()
+    message = diagnostic_message(exc).lower()
     if _cuda_message(message):
-        # A stringified torch.OutOfMemoryError contains the host marker "MemoryError".
+        # A stringified torch.OutOfMemoryError can describe this same CUDA failure.
         message = _GPU_ALLOCATION.sub("", message.replace("outofmemoryerror", ""))
     return text_is_allocation_failure(message)
 
@@ -124,7 +145,7 @@ def is_cuda_oom(exc):
     """Require a CUDA allocation diagnostic in one message. A host allocation failure takes precedence."""
     if is_allocation_failure(exc):
         return False
-    return any(_cuda_message(str(link).lower()) for link in exception_chain(exc))
+    return any(_cuda_message(diagnostic_message(link).lower()) for link in exception_chain(exc))
 
 
 def _cuda_message(message):

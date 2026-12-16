@@ -26,7 +26,6 @@ Every stage that skips on failure calls `reraise_unrecoverable(exc)` first.
 """
 
 import ast
-import re
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from itertools import islice
@@ -51,9 +50,6 @@ _MARKERS = (
     "memory allocation of",
     "cudaerrormemoryallocation",
 )
-# libsndfile names the file it could not open as a Python repr, in either quote style:
-# "Error opening 'D:\\...\\x.wav': System error." (double quotes when the path holds an apostrophe).
-_OPEN_FAILURE = re.compile(r"""Error opening (?P<lit>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""")
 # The work directory of the file this interpreter is restoring (`guarding`), or None between files.
 _work_dir = None
 
@@ -73,10 +69,10 @@ def is_unrecoverable_out_of_memory(exc):
     return any(UNRECOVERABLE_MARKER in text for text in _texts(exc))
 
 
-def _texts(exc, limit=None):
+def _texts(exc, limit=None, message=oom_report.diagnostic_message):
     """The exception's message and a subprocess's captured output, then its cause's."""
     for link in islice(oom_report.exception_chain(exc), limit):
-        yield str(link)
+        yield message(link)
         yield str(getattr(link, "output", "") or "")
 
 
@@ -102,7 +98,9 @@ def _literal(text):
 
 def _named_paths(exc):
     """The paths the failure names: a FileNotFoundError's, and every file libsndfile could not open."""
-    opened = [_literal(match.group("lit")) for text in _texts(exc, limit=4) for match in _OPEN_FAILURE.finditer(text)]
+    opened = [
+        _literal(match.group("lit")) for text in _texts(exc, limit=4, message=str) for match in oom_report.OPEN_FAILURE.finditer(text)
+    ]
     return [name for name in [getattr(exc, "filename", None), *opened] if name]
 
 
