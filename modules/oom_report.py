@@ -11,6 +11,8 @@ parent restores it again alone (`restore_audio_hybrid._retry_alone`).
 import subprocess
 import urllib.error
 
+from .memory_guard import is_out_of_memory
+
 # Windows' ERROR_COMMITMENT_LIMIT: "The paging file is too small for this operation to complete."
 WINERROR_PAGING_FILE = 1455
 # How an allocation failure reads in a message or a child's stderr.
@@ -89,10 +91,17 @@ def reraise_model_load_failure(exc, model_name, log):
     raise MemoryError(f"out of memory while loading model {model_name}") from exc
 
 
+def is_cuda_oom(exc):
+    """Recognise CUDA allocation failures even inside audio-separator's checkpoint error."""
+    return any("cuda" in str(link).lower() and is_out_of_memory(link) for link in _chain(exc))
+
+
 def _load_reporting_oom(load, model_name, log):
     try:
         load()
     except Exception as exc:
+        if is_cuda_oom(exc):
+            raise
         reraise_model_load_failure(exc, model_name, log)
         raise
 
@@ -109,10 +118,16 @@ def load_model_or_purge(load, model_name, purge, log):
     except MemoryError:
         raise
     except Exception as exc:  # audio-separator raises anything from a bad checkpoint
+        if is_cuda_oom(exc):
+            raise
         log(f"    [Warning] Initial model load failed ({exc}). Checking the local file...", is_error=True)
-        if not purge(model_name) and not is_transient_failure(exc):
+        if not _retry_checkpoint(purge, model_name, exc):
             raise
         _load_reporting_oom(load, model_name, log)
+
+
+def _retry_checkpoint(purge, model_name, exc):
+    return purge(model_name) or is_transient_failure(exc)
 
 
 def _is_transient(exc):

@@ -2399,6 +2399,14 @@ with the key on; off, the map and its settings digest keep their bytes.
 
 ### Model cache
 
+If CUDA runs out of memory loading an audio-separator model, the restorer
+releases its cached separators and unused GPU memory, logs the wait and
+tries a fresh load after 15 seconds. It waits at most 20 times per load
+(five minutes of sleep, excluding load time). Other jobs can use the model
+store during each wait. If CUDA still runs out of memory, the first error
+fails the file. The retry keeps the same device, settings and stage-cache
+key. It never retries inference or a host RAM failure.
+
 `processing._separator_params` passes audio-separator's precision switches
 explicitly at their current defaults (`use_autocast`, `use_native_fp16`,
 `use_torch_compile`, all false): a package upgrade that turned one on by

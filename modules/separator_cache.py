@@ -13,11 +13,16 @@ A warm model renders sample for sample what a cold one does (2026-12-02, docs/co
 
 import os
 import threading
+import time
+import traceback
 
 from . import config as cfg
+from . import oom_report
 from .utils import log_msg
 
 MAX_ENTRIES = 2
+CUDA_WAIT_S = 15
+CUDA_RETRIES = 20
 # Read at separation time, so set per call rather than keyed.
 PER_CALL_PARAMS = ("output_dir", "normalization_threshold")
 
@@ -48,18 +53,50 @@ def retarget(separator, output_dir, threshold=None):
     return separator
 
 
+def _load_with_retry(name, build_and_load):
+    """Retry a cold load outside both locks. Failed loader frames can hold partially loaded GPU weights."""
+    first = None
+    for attempt in range(CUDA_RETRIES + 1):
+        try:
+            return build_and_load()
+        except Exception as exc:
+            if not oom_report.is_cuda_oom(exc):
+                raise
+            first = _remember_failure(first, exc)
+
+        if attempt == CUDA_RETRIES:
+            raise first
+        release(force=True)
+        log_msg(f"    [AI] CUDA out of memory loading {name}. Waiting {CUDA_WAIT_S}s before retry {attempt + 1}/{CUDA_RETRIES}.")
+        time.sleep(CUDA_WAIT_S)
+
+
+def _remember_failure(first, exc):
+    _clear_load_frames(exc)
+    return first or exc
+
+
+def _clear_load_frames(exc):
+    """Keep the original exception and stack locations without retaining tensors."""
+    for _ in range(8):
+        if exc is None:
+            break
+        traceback.clear_frames(exc.__traceback__)
+        exc = exc.__cause__ or exc.__context__
+
+
 def get(key, call, build_and_load):
     """The separator for `key` aimed at `call` (`(output_dir, threshold)`): the cached one, or `build_and_load()`'s,
     cached when enabled."""
     if not enabled():
-        return build_and_load()
+        return _load_with_retry(key[0], build_and_load)
     with _LOCK:
         separator = _ENTRIES.pop(key, None)
         if separator is not None:
             _ENTRIES[key] = separator
             log_msg(f"    [AI] Reusing the loaded model: {key[0]}")
             return retarget(separator, *call)
-    separator = build_and_load()
+    separator = _load_with_retry(key[0], build_and_load)
     with _LOCK:
         _ENTRIES[key] = separator
         while len(_ENTRIES) > MAX_ENTRIES:
@@ -89,10 +126,10 @@ def size():
     return len(_ENTRIES)
 
 
-def release():
-    """Drops every held separator and returns the GPU memory they held; a no-op when nothing is held."""
+def release(force=False):
+    """Drop held separators. After a failed load, flush the allocator even when the cache was empty."""
     with _LOCK:
-        if not _ENTRIES:
+        if not force and not _ENTRIES:
             return
         _ENTRIES.clear()
     _free_device_memory()
