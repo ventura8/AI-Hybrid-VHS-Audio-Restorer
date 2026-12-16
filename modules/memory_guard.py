@@ -46,6 +46,7 @@ _MARKERS = (
     "paging file is too small",
     "out of memory",
     "not enough memory",
+    "cannot allocate memory",
     "unable to allocate",
     "memory allocation of",
     "cudaerrormemoryallocation",
@@ -81,12 +82,11 @@ def is_unrecoverable_out_of_memory(exc):
 
 
 def _texts(exc):
-    """The exception's message and a subprocess's captured output, then its cause's."""
-    seen = 0
-    while exc is not None and seen < 4:
-        yield str(exc)
-        yield str(getattr(exc, "output", "") or "")
-        exc, seen = exc.__cause__ or exc.__context__, seen + 1
+    """Include separate stderr before potentially large binary stdout for each captured subprocess failure."""
+    for link in _chain(exc):
+        yield str(link)
+        yield str(getattr(link, "stderr", "") or "")
+        yield str(getattr(link, "output", "") or "")
 
 
 def is_out_of_memory(exc):

@@ -72,19 +72,34 @@ def bounds(cuts, total):
     return list(zip(edges[:-1], edges[1:]))
 
 
+def _keep_edges(edges, hits, guard):
+    """Retain the first and last hit per guard interval, including intervals split over multiple reads.
+
+    Their guard regions overlap and cover every interior hit's region, both for safe cuts and for the
+    confined runner's outward grid rounding. The splice still tests each original sample.
+    """
+    if not hits.size:
+        return
+    breaks = np.flatnonzero(np.diff(hits // guard)) + 1
+    for group in np.split(hits, breaks):
+        key = group[0] // guard
+        first = edges.get(key, (group[0],))[0]
+        edges[key] = (first, group[-1])
+
+
 def scan_clips(input_wav, threshold, block):
-    """The clipped sample indices (`clipped_indices`) of the file at `input_wav`, read `block` frames at a time so a
-    long tape is never held whole; returns `(indices, frames, rate)`."""
+    """Return (guard endpoints, frames, rate) for both declip planners, retaining at most two hits per second."""
     import soundfile as sf
 
-    found, offset = [], 0
+    edges, offset = {}, 0
     with sf.SoundFile(str(input_wav)) as reader:
-        for chunk in reader.blocks(blocksize=block, dtype="float32", always_2d=True):
-            found.append(clipped_indices(chunk, threshold) + offset)
-            offset += chunk.shape[0]
         rate = reader.samplerate
-    clips = np.concatenate(found) if found else np.zeros(0, dtype=np.int64)
-    return clips.astype(np.int64), offset, rate
+        guard = max(1, int(round(GUARD_S * rate)))
+        for chunk in reader.blocks(blocksize=block, dtype="float32", always_2d=True):
+            _keep_edges(edges, clipped_indices(chunk, threshold) + offset, guard)
+            offset += chunk.shape[0]
+    clips = np.asarray(list(edges.values()), dtype=np.int64)
+    return np.unique(clips), offset, rate
 
 
 def plan_cuts_from(clips, total, rate, chunk_s):

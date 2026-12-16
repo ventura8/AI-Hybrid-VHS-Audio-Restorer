@@ -294,13 +294,14 @@ def declip_channels(cmd_args, input_wav, tmp_wav, total_duration=None, chunk_s=0
 def _settle(futures, parts):
     """Stop siblings on failure, then check every completed worker for fatal errors, including those during shutdown."""
     done, pending = wait(futures, return_when=FIRST_EXCEPTION)
-    if not any(_failures(done)):
+    original = next(_failures(done), None)
+    if original is None:
         return
     _stop(pending, parts)
     errors = list(_failures(futures))
     for error in errors:
         memory_guard.reraise_unrecoverable(error)
-    raise errors[0]
+    raise original
 
 
 def _failures(futures):

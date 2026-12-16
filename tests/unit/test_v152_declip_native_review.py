@@ -1,6 +1,7 @@
 """Native plateau verdicts with failed probes, incomplete mappings and runs across adjacent blocks."""
 
 import json
+import subprocess
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -8,7 +9,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import clip_native, declip_threshold, process_start
+from modules import audio_gaps, clip_native, declip_threshold, process_start
 
 
 @pytest.fixture(name="mapped")
@@ -74,6 +75,30 @@ def _commit_error(monkeypatch):
     exc.winerror = process_start.COMMITMENT_LIMIT
     monkeypatch.setattr(process_start, "_file", [])
     return exc
+
+
+@pytest.mark.parametrize("step", ["_probe", "decode_channel"])
+def test_native_stderr_allocation_failure_escapes_count_fallback(mapped, monkeypatch, step):
+    wav, _source = mapped
+    error = subprocess.CalledProcessError(1, ["decoder"], output=b"", stderr=b"Out of memory")
+    monkeypatch.setattr(clip_native, step, Mock(side_effect=error))
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        clip_native.native_clipped(wav)
+    assert caught.value is error
+
+
+def test_stream_selection_stderr_allocation_failure_is_fatal(monkeypatch):
+    result = subprocess.CompletedProcess(["probe"], 1, stdout=b"", stderr=b"Out of memory")
+    monkeypatch.setattr(audio_gaps.subprocess, "run", Mock(return_value=result))
+    with pytest.raises(subprocess.CalledProcessError):
+        audio_gaps.default_audio_stream("source")
+
+
+def test_threshold_measurement_never_falls_back_on_commit_failure(monkeypatch):
+    error = _commit_error(monkeypatch)
+    monkeypatch.setattr(declip_threshold, "measured_plateaus", Mock(side_effect=error))
+    with pytest.raises(OSError, match="commit exhausted"):
+        declip_threshold.channel_thresholds("source")
 
 
 def test_sidecar_read_cannot_hide_commit_failure(mapped, monkeypatch):
@@ -161,3 +186,22 @@ def test_long_crossing_keeps_its_entering_slope(monkeypatch, sign, whole_windows
     summaries = clip_native._summaries("source", 2, spans, 1, rate)[int(sign < 0)]
     assert sum(len(candidates) for _peak, _runs, candidates in summaries) == 3
     assert declip_threshold.summaries_clipped(summaries)
+
+
+@pytest.mark.parametrize("before, width", [(41998, 42000), (2, 42000), (2, 980000), (-3, 480006)])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_long_crossing_with_a_held_step_matches_the_whole_array(monkeypatch, before, width, reverse):
+    rate = 8000
+    block = 60 * rate
+    values = np.zeros(4 * block, dtype=np.float32)
+    _rail(values, 100, 6)
+    _rail(values, 200, 6)
+    start = block - before
+    values[slice(start - 3, start)] = [-0.1, 0.2, 0.2]
+    values[slice(start, start + width)] = 0.7
+    if reverse:
+        values = values[::-1]
+    assert declip_threshold.polarity_clipped(values, rate)
+    monkeypatch.setattr(clip_native, "decode_channel", Mock(side_effect=np.split(values, 4)))
+    monkeypatch.setattr(clip_native, "_probe", lambda *_args: ("flac", 1, rate, 0.0))
+    assert clip_native._native_verdict("source", 2, len(values), rate)

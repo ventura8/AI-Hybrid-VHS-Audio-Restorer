@@ -1,8 +1,11 @@
 """Where cathar's declip may cut a file in time: on SPADE's 256-sample grid, 1 s clear of clipping in every channel."""
 
 import numpy as np
+import pytest
+import soundfile as sf
 
 from modules import cathar_declip_chunks as chunks
+from modules import cathar_declip_confined
 
 RATE = 1000
 
@@ -78,3 +81,18 @@ def test_a_file_clipped_everywhere_has_no_cut_and_one_span():
     cuts = chunks.plan_cuts(audio, RATE, 0.95, 5.0)
     assert cuts == []
     assert chunks.bounds(cuts, audio.shape[0]) == [(0, audio.shape[0])]
+
+
+@pytest.mark.parametrize("block", [137, 4096])
+def test_dense_scan_keeps_only_guard_endpoints_and_preserves_both_plans(tmp_path, block):
+    audio = _audio(30)
+    audio[100:6400:2, 0] = 0.95
+    audio[9456:19234, 1] = -1.0
+    audio[24256:, 0] = 1.0
+    source = tmp_path / "dense.wav"
+    sf.write(source, audio, RATE, subtype="FLOAT")
+    full = chunks.clipped_indices(audio, 0.95)
+    compact, total, rate = chunks.scan_clips(source, 0.95, block)
+    assert compact.size <= 2 * 30
+    assert chunks.plan_cuts_from(compact, total, rate, 3) == chunks.plan_cuts_from(full, total, rate, 3)
+    assert cathar_declip_confined.chunk_bounds(compact, total, rate) == cathar_declip_confined.chunk_bounds(full, total, rate)

@@ -2506,9 +2506,14 @@ decision, so a declip that will chunk is charged at its chunked need. On 64 GB a
 
 The declip merge checks each mono part against the planned frame count
 and sample rate, even when every channel came back equally short. If a
-worker fails, cathar checks the other workers for resource failures after
-they stop. An allocation failure, even one without an error message,
-fails the file.
+worker fails, cathar keeps that error while stopping its siblings. A
+resource failure in any worker takes priority, even during shutdown.
+An allocation failure, even one without an error message, fails the file.
+
+The scan keeps only the first and last clipped sample in each one-second
+interval. Their one-second margins overlap and cover every margin between
+them, so both the safe cuts and the confined repair spans stay the same.
+The splice still checks each original sample against the threshold.
 
 ### Two-pass v2 status
 
@@ -3908,10 +3913,12 @@ Fixed on 2026-12-07 (clip-verdict fix 3, commit `4fa9e727`):
   tape's verdict (`clip_native.tape`). A failed stream selection gets
   another probe before the native read. An unresolved stream, a malformed
   mapping or an empty decode falls back to counting. Resource failures
-  still fail the file, including during sidecar reads and resume checks.
-  Across adjacent windows, the detector keeps the entering slope, length
-  and level range of an unfinished plateau until it ends. Even a plateau
-  longer than a window counts once. A gap keeps the windows independent.
+  still fail the file, including during sidecar reads and resume checks
+  and when ffprobe or ffmpeg reports an allocation failure on stderr.
+  Across adjacent windows, the detector retains the plateau's length and
+  level range and checks both slopes with enough samples for a quantised
+  step lasting up to 10% of the run. Even a plateau longer than a window
+  counts once. A gap keeps the windows independent.
 - A heavily overdriven sine can jump rail to rail in one sample (9 kHz
   driven 4x at 48 kHz holds 2-3 sample runs), which the slope rule read as
   a square wave. A rail jump now counts as a slope when the other rail's

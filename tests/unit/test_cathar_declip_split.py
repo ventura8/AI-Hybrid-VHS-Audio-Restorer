@@ -262,9 +262,17 @@ def test_worker_oom_takes_priority_even_during_shutdown(monkeypatch, late):
         cathar_declip_split._settle([first, sibling, cancelled], [])
 
 
-def test_nonresource_worker_failure_keeps_its_original_exception():
-    failed = Future()
-    failed.set_exception(RuntimeError("ordinary failure"))
+def test_nonresource_worker_failure_keeps_its_original_exception(monkeypatch):
+    sibling, failed = Future(), Future()
+    original = RuntimeError("ordinary failure")
+    failed.set_exception(original)
+
+    def stop(pending, _parts):
+        assert pending == {sibling}
+        sibling.set_exception(RuntimeError("stopped by sibling shutdown"))
+
+    monkeypatch.setattr(cathar_declip_split, "_stop", stop)
     with pytest.raises(RuntimeError, match="ordinary failure") as error:
-        cathar_declip_split._settle([failed], [])
+        cathar_declip_split._settle([sibling, failed], [])
+    assert error.value is original
     assert not memory_guard.is_out_of_memory(error.value)

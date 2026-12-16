@@ -30,7 +30,7 @@ import math
 
 import numpy as np
 
-from modules import config
+from modules import config, memory_guard
 
 # The command's placeholder in `detected` mode, resolved on the declip's input when the declip runs.
 DETECTED = "detected"
@@ -248,6 +248,7 @@ def channel_thresholds(path):
     try:
         thresholds = [channel_threshold(polarities, fixed) for polarities in measured_plateaus(path)]
     except (OSError, RuntimeError, ValueError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         log_msg(f"    [Cathar] Declip threshold not measured ({exc}); keeping {fixed}", level="WARNING")
         return [fixed]
     log_msg(f"    [Cathar] Declip threshold per channel (detected): {thresholds}")

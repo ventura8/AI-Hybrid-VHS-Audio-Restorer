@@ -67,13 +67,14 @@ def _failure_cause(out):
     return f"exited {out.returncode}" + (f" ({lines[-1]})" if lines else "")
 
 
-def _fail_on_start_failure(cmd, out):
-    """Fails the file (`memory_guard.reraise_unrecoverable`) when the probe could not start after its retries: the
-    condition is transient, and extracting without the gap fill would change the output for it."""
+def _check_probe_failure(cmd, out):
+    """Preserve startup diagnostics and check captured errors even when ffprobe started successfully."""
+    failure = subprocess.CalledProcessError(out.returncode, cmd, out.stdout, out.stderr)
     if process_start.is_start_failure_code(out.returncode):
         error = RuntimeError(f"Audio gap probe {_failure_cause(out)}; failing the file rather than skip its gap fill.")
-        error.__cause__ = subprocess.CalledProcessError(out.returncode, cmd, out.stdout, out.stderr)
+        error.__cause__ = failure
         memory_guard.reraise_unrecoverable(error)
+    memory_guard.reraise_unrecoverable(failure)
 
 
 def _run_probe(cmd):
@@ -83,7 +84,8 @@ def _run_probe(cmd):
     done = []
     try:
         process_start.retrying(lambda: _probe_once(cmd, done), "Audio gap probe", log=log_msg)
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as exc:
+        memory_guard.reraise_unrecoverable(exc)
         _warn(f"timed out after {PROBE_TIMEOUT_S:g} s")
         return None
     except (OSError, subprocess.SubprocessError) as exc:
@@ -91,7 +93,7 @@ def _run_probe(cmd):
         _warn(f"failed ({type(exc).__name__}: {exc})")
         return None
     if done[-1].returncode != 0:
-        _fail_on_start_failure(cmd, done[-1])
+        _check_probe_failure(cmd, done[-1])
         _warn(_failure_cause(done[-1]))
         return None
     return done[-1].stdout.decode("utf-8", "replace")

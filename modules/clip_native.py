@@ -15,9 +15,9 @@ stream's index, the source's size and mtime), so a resumed work dir and a batch 
 fresh run did. WAVs derived from the tape (two-pass's wow-corrected copy, its group and segment WAVs) inherit the
 tape's verdict inside `tape(...)` instead of being read again.
 
-Memory: each block is decoded one channel at a time (`pan`, a pure channel copy) as float32 and searched whole; the
-per-polarity summaries (`declip_threshold.polarity_summary`) are combined across blocks and channels, so the extra
-memory is one channel of one block (60 s at 96 kHz: 23 MB of samples) whatever the channel count.
+Memory: each block is decoded one channel at a time (`pan`, a pure channel copy) as float32 (60 s at 96 kHz: 23 MB
+of samples). Adjacent blocks also keep bounded context for the slope tests. Only the per-polarity summaries
+(`declip_threshold.polarity_summary`) are combined across channels.
 
 Where that read is impossible the verdict falls back to v1.5.1's `count` reading, never to "no clip": a WAV with no
 valid sidecar (or one whose source changed size or mtime), a source ffprobe or ffmpeg cannot read, and a lossy coded
@@ -236,8 +236,8 @@ def _adjacent(spans, index, length, rate):
 class _OpenRun:
     """Keep the original entrance and extrema while a flat run spans any number of contiguous windows."""
 
-    def __init__(self, values, start):
-        first = max(0, start - declip_threshold.CREST_SPAN)
+    def __init__(self, values, start, context):
+        first = max(0, start - context)
         self.left = values[first:start].copy()
         self.width = 0
         self.low = np.inf
@@ -266,9 +266,11 @@ def _record(values, run, rate, summary):
 
 
 class _Windows:
-    """One polarity. Keep enough overlap to find even a one- or two-sample start, and defer each open run once."""
+    """One polarity. Delay the scan by one slope window so both edges have context, even next to a block end."""
 
-    def __init__(self):
+    def __init__(self, context):
+        self.context = context
+        self.cursor = 0
         self.summaries = []
         self.tail = np.empty(0, dtype=np.float32)
         self.pending = None
@@ -279,15 +281,21 @@ class _Windows:
             return
         values = np.concatenate((self.tail, block)) if self.tail.size else block
         summary = (float(block.max()), [], [])
-        self._scan(values, rate, adjacent, summary)
+        stop = max(0, len(values) - self.context) if adjacent else len(values)
+        self._scan(values, stop, rate, adjacent, summary)
         self.summaries.append(summary)
-        keep = declip_threshold.CREST_SPAN + declip_threshold.CLIP_MIN_RUN
-        self.tail = values[-keep:].copy() if adjacent else np.empty(0, dtype=np.float32)
+        self._retain(values, stop, adjacent)
 
-    def _scan(self, values, rate, adjacent, summary):
-        for lo, hi in declip_threshold._raw_flat_runs(values):
-            if hi >= len(self.tail):
-                self._run(values, (lo, hi), rate, adjacent and hi == len(values), summary)
+    def _retain(self, values, stop, adjacent):
+        """Retain left context for a run that began just before stop but has not reached CLIP_MIN_RUN yet."""
+        self.cursor = min(stop, self.context + declip_threshold.CLIP_MIN_RUN) if adjacent else 0
+        start = stop - self.cursor
+        self.tail = values[start:].copy()
+
+    def _scan(self, values, stop, rate, adjacent, summary):
+        first = max(0, self.cursor - declip_threshold.CLIP_MIN_RUN)
+        for lo, hi in declip_threshold._raw_flat_runs(values[first:stop]):
+            self._run(values, (first + lo, first + hi), rate, adjacent and first + hi == stop, summary)
 
     def _run(self, values, bounds, rate, open_end, summary):
         lo, hi = bounds
@@ -295,9 +303,9 @@ class _Windows:
             if not open_end:
                 _record(values, (lo, hi, float(values[lo:hi].min()), hi - lo), rate, summary)
                 return
-            self.pending = _OpenRun(values, lo)
+            self.pending = _OpenRun(values, lo, self.context)
         else:
-            lo = len(self.tail)
+            lo = self.cursor
         self.pending.extend(values[lo:hi])
         if not open_end:
             self.pending.finish(values[hi:], rate, summary)
@@ -306,7 +314,10 @@ class _Windows:
 
 def _channel_summaries(source, stream, spans, channel, rate):
     """Run each contiguous group of analysis windows independently."""
-    positive, negative = _Windows(), _Windows()
+    # The final width is unknown at entry. Even a run spanning every window cannot need more slope samples.
+    frames = sum(round(duration * rate) for _start, duration in spans)
+    context = max(declip_threshold.CREST_SPAN, int(declip_threshold.STEP_SHARE * frames) + 1)
+    positive, negative = _Windows(context), _Windows(context)
     for index, span in enumerate(spans):
         values = decode_channel(source, stream, span, channel)
         if not values.size:
