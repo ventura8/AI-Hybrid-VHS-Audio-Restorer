@@ -114,10 +114,17 @@ def test_overlapping_spans_are_joined_and_separate_ones_kept():
     span = defect_span_apply.Span
     found = [span(0, 100, (0,), 1.0, {"f0_hz": 50.0}), span(50, 200, (1, 0), 2.0), span(300, 400, (0,))]
     joined = hum_subtract.merged(found)
-    assert [(s.start, s.end, s.channels, s.severity) for s in joined] == [(0, 200, (0, 1), 2.0), (300, 400, (0,), 0.0)]
+    assert joined == [span(0, 200, (0,), 2.0, found[0].meta), span(50, 200, (1,), 2.0), found[2]]
     assert joined[0].meta == {"f0_hz": 50.0}
     apart = hum_subtract.merged([span(0, 100, (0,)), span(50, 200, (1,))])
     assert len(apart) == 2
+
+
+def test_interleaved_channel_does_not_split_a_run():
+    """A right-only event must not cause two fits over the same left-channel samples."""
+    span = defect_span_apply.Span
+    middle = span(2, 4, (1,))
+    assert hum_subtract.merged([span(0, 10, (0,)), middle, span(5, 12, (0,))]) == [span(0, 12, (0,)), middle]
 
 
 def _write(path, signal):

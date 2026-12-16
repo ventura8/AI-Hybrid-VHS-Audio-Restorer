@@ -406,11 +406,11 @@ def _family_line(spectra, family, f0, k, offset):
 
 
 def side_margin(lines):
-    """(the most audible line's margin, its measured Hz); (None, None) without lines."""
+    """The highest margin and its frequency. A floor-only reading has no measured frequency."""
     if not lines:
         return None, None
     margin, line_hz = max(lines.values())
-    return margin, line_hz
+    return margin, line_hz if margin > MARGIN_FLOOR_DB else None
 
 
 def _side_summary(mono, rate):

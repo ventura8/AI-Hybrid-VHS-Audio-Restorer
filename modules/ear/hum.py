@@ -6,8 +6,8 @@ Moved from `scripts/measure_hum.py` so the app's two-pass analysis can read them
 import numpy as np
 import scipy.signal
 
-from modules.ear.align import _align
-from modules.ear.levels import LOUD_PERCENTILE, _frames, _mono
+from modules.ear import pair_alignment
+from modules.ear.levels import LOUD_PERCENTILE, QUIET_PERCENTILE, _frames, _mono
 
 HARMONICS = 8
 HUM_BAND_HZ = (50.0, 400.0)
@@ -122,7 +122,7 @@ def _rumble_db(signal_data, rate):
     if frames is None or len(frames) < 8:
         return None
     level = np.sqrt(np.mean(frames**2, axis=1))
-    quiet = frames[level <= np.percentile(level, 100.0 - LOUD_PERCENTILE)]
+    quiet = frames[level <= np.percentile(level, QUIET_PERCENTILE)]
     spectrum = np.abs(np.fft.rfft(quiet * np.hanning(frames.shape[1]), axis=1)) ** 2
     freqs = np.fft.rfftfreq(frames.shape[1], 1.0 / rate)
     return float(10.0 * np.log10(np.mean(spectrum[:, freqs <= RUMBLE_CUTOFF_HZ]) + 1e-20))
@@ -153,7 +153,9 @@ def measure(source_path, restored_path, mains_hz, band="hum"):
     """
     source, rate = _mono(source_path)
     restored, _rate = _mono(restored_path)
-    source, restored, _lag = _align(source, restored, rate)
+    source, restored, alignment = pair_alignment.align(source, restored, rate)
+    if alignment.lag is None:
+        return None
     restored = _gain_matched(source, restored)
     if restored is None:
         return None

@@ -94,6 +94,10 @@ def block_weights(spans, start, count, channels, ramp):
     return weights
 
 
+class NotchAlignmentError(ValueError):
+    """The notch output cannot replace the source on its timeline."""
+
+
 def gate(source_wav, notched_wav, target_wav, spans, ramp):
     """Writes source + w * (notched - source) into `target_wav`, streamed; returns the target.
 
@@ -104,7 +108,7 @@ def gate(source_wav, notched_wav, target_wav, spans, ramp):
         sf.SoundFile(str(notched_wav)) as notched,
     ):
         if (source.frames, source.channels) != (notched.frames, notched.channels):
-            raise ValueError(f"the notch's output does not line up with its input ({notched.frames} vs {source.frames} frames)")
+            raise NotchAlignmentError(f"the notch's output does not line up with its input ({notched.frames} vs {source.frames} frames)")
         with (
             atomic_target(target_wav) as partial,
             sf.SoundFile(
@@ -141,16 +145,21 @@ def _target_for(notched_wav, kind, spans):
 
 def apply_when_enabled(source_wav, notched_wav, strategy, kind):
     """The notch's output kept only inside `kind`'s spans, when the render carries a notch span map and the notch ran;
-    else `notched_wav`. A failure leaves the notch's output as it was, logged at WARNING."""
+    else `notched_wav`. A mismatched notch falls back to the source, other gating failures to the whole notch."""
     defect_map = span_map(strategy)
     if defect_map is None or sf is None or Path(notched_wav) == Path(source_wav):
         return notched_wav
     try:
         return _gated(source_wav, notched_wav, defect_map, kind)
     except STAGE_FAILURES as exc:
-        reraise_unrecoverable(exc)
-        log_msg(f"    [Notch Spans] Gating the {kind} notch skipped: {exc}", level="WARNING")
-        return notched_wav
+        return _fallback(source_wav, notched_wav, kind, exc)
+
+
+def _fallback(source_wav, notched_wav, kind, exc):
+    """Keep the whole notch unless it failed the alignment check."""
+    reraise_unrecoverable(exc)
+    log_msg(f"    [Notch Spans] Gating the {kind} notch skipped: {exc}", level="WARNING")
+    return source_wav if isinstance(exc, NotchAlignmentError) else notched_wav
 
 
 def skips(source_wav, strategy, kind):

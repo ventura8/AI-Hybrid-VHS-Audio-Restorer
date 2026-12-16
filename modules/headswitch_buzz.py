@@ -819,8 +819,13 @@ def _quiet_frames(signal, instants, fields, half, period):
 
 
 def _frame_levels(signal, frames, half, period):
-    """Each frame's RMS between its first glitch and the next frame."""
-    return np.array([np.sqrt(np.mean(signal[slice(first + half, first + int(2 * period) - half)] ** 2)) for first, _ in frames])
+    """Programme RMS across both fields, excluding each head's glitch window."""
+    levels = []
+    for first, second in frames:
+        left = signal[slice(first + half, second - half)]
+        right = signal[slice(second + half, first + int(2 * period) - half)]
+        levels.append(np.sqrt(np.mean(np.concatenate((left, right)) ** 2)))
+    return np.array(levels)
 
 
 def _glitch_peak(signal, frames, half):
@@ -1019,7 +1024,7 @@ def _left_by_template(repaired, start, end, instants, before, after):
 
 def _rates(span):
     """The field rates to search: the event's own when it names one, else both standards."""
-    rate = span.meta.get("field_rate_hz")
+    rate = span.meta.get("field_hz") or span.meta.get("field_rate_hz")
     return (float(rate),) if rate else FIELD_RATES_HZ
 
 

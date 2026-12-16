@@ -29,11 +29,11 @@ def test_switches_off_by_default_keep_the_input(tmp_path):
 
 
 def test_merged_keeps_separate_spans_and_joins_overlaps():
-    """Spans that do not overlap stay as they are; overlapping ones sharing a channel become one."""
+    """Spans that do not overlap stay as they are. Overlaps merge only on the shared channel."""
     apart = [Span(0, 10, (0, 1)), Span(10, 20, (0, 1)), Span(15, 30, (1,))]
     assert hum_subtract.merged(apart[:2]) == apart[:2]
     joined = hum_subtract.merged(apart)
-    assert joined == [Span(0, 10, (0, 1)), Span(10, 30, (0, 1))]
+    assert joined == [apart[0], Span(10, 20, (0,)), Span(10, 30, (1,))]
     other_channel = [Span(0, 20, (0,)), Span(5, 25, (1,))]
     assert hum_subtract.merged(other_channel) == other_channel
     nested = hum_subtract.merged([Span(0, 40, (0,), 0.2, {"f0_hz": 50.0}), Span(5, 25, (0,), 0.9)])
