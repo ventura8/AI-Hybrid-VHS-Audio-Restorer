@@ -2,6 +2,7 @@
 
 import shutil
 import threading
+from concurrent.futures import wait
 from unittest.mock import patch
 
 import numpy as np
@@ -124,6 +125,7 @@ def test_a_failed_channel_kills_its_siblings_command(tmp_path, monkeypatch):
     killed, started = threading.Event(), threading.Event()
     sibling = type("Process", (), {"pid": 4242, "args": []})()
     monkeypatch.setattr(cathar_declip_split, "KILL_POLL_S", 0.01)
+    monkeypatch.setattr(cathar_declip_split, "worker_count", lambda *_args: 2)
 
     def run(cmd, **_kwargs):
         if cmd[-4].endswith("in0_0.wav"):
@@ -202,11 +204,15 @@ def test_the_merge_interleaves_each_chunk_s_channels_in_chunk_order(tmp_path):
     assert merged[:, 1].tolist() == [10] * 3 + [11] * 5
 
 
-def test_a_failed_part_cancels_the_parts_not_started(tmp_path, monkeypatch):
+@pytest.mark.parametrize("late_coordinator", [False, True])
+def test_a_failed_part_cancels_the_parts_not_started(tmp_path, monkeypatch, late_coordinator):
     source, _audio = _long(tmp_path)
     started = []
     monkeypatch.setattr(cathar_declip_split, "worker_count", lambda *_args: 1)
     monkeypatch.setattr(cathar_declip_split, "running_processes", lambda: [])
+    if late_coordinator:
+        # Give the lone worker time to drain the queue before the caller can cancel any futures.
+        monkeypatch.setattr(cathar_declip_split, "wait", lambda futures, **_kwargs: wait(futures))
 
     def run(cmd, **_kwargs):
         started.append(cmd[-4])
@@ -215,5 +221,15 @@ def test_a_failed_part_cancels_the_parts_not_started(tmp_path, monkeypatch):
     monkeypatch.setattr(cathar_declip_split, "run_command_with_progress", run)
     with pytest.raises(RuntimeError, match="first failed"):
         cathar_declip_split.declip_channels(["declip"], source, tmp_path / "x.tmp.wav", chunk_s=3.0, threshold=0.95)
-    assert len(started) < 8
+    assert started == [str(tmp_path / "x.tmp.in0_0.wav")]
     assert sorted(path.name for path in tmp_path.iterdir()) == ["long.wav"]
+
+
+def test_a_failure_during_input_preparation_prevents_the_command(tmp_path):
+    failed = threading.Event()
+    part, out = tmp_path / "part.wav", tmp_path / "out.wav"
+    with patch.object(cathar_declip_split, "cathar_files") as files, patch.object(cathar_declip_split, "run_command_with_progress") as run:
+        files.return_value.__enter__.side_effect = failed.set
+        cathar_declip_split._declip_one(["declip"], part, out, 1.0, "worker", failed)
+    files.assert_called_once_with(part, out)
+    run.assert_not_called()
