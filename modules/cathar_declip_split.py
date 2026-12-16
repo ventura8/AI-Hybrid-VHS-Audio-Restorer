@@ -169,27 +169,35 @@ def _split(input_wav, spans, pairs):
             start += block.shape[0]
 
 
-def _merge(outputs, channels, rate, tmp_wav):
-    """Each chunk's channel outputs interleaved into `tmp_wav` in chunk order, block by block; a chunk whose channel
-    outputs differ in length is refused."""
-    chunks = len(outputs) // channels
-    frames = sum(sf.info(str(path)).frames for path in outputs[:chunks])
+def _merge(outputs, channels, rate, tmp_wav, spans):
+    """Interleave the mono outputs against the original plan, even when every worker made the same error."""
+    chunks = len(spans)
+    if len(outputs) != channels * chunks:
+        raise ValueError("cathar declip: unexpected number of outputs")
+    frames = sum(end - start for start, end in spans)
     with _float_writer(tmp_wav, rate, channels, frames) as writer:
-        for chunk in range(chunks):
-            _merge_chunk([outputs[channel * chunks + chunk] for channel in range(channels)], writer)
+        for chunk, (start, end) in enumerate(spans):
+            _merge_chunk(outputs[chunk::chunks], writer, end - start)
 
 
-def _merge_chunk(paths, writer):
+def _merge_chunk(paths, writer, frames):
     with contextlib.ExitStack() as stack:
-        readers = _equal_length([stack.enter_context(sf.SoundFile(str(path))) for path in paths])
+        readers = [stack.enter_context(sf.SoundFile(str(path))) for path in paths]
+        _check_parts(readers, writer.samplerate, frames)
+        written = 0
         for blocks in zip(*(reader.blocks(blocksize=BLOCK, dtype="float32") for reader in readers)):
             writer.write(np.stack(blocks, axis=1))
+            written += len(blocks[0])
+        if written != frames:
+            raise ValueError("cathar declip: incomplete output chunk")
 
 
-def _equal_length(readers):
-    if len({reader.frames for reader in readers}) != 1:
-        raise ValueError("cathar declip: the channels' outputs differ in length")
-    return readers
+def _check_parts(readers, rate, frames):
+    for reader in readers:
+        if reader.frames != frames:
+            raise ValueError("cathar declip: the output and planned chunk differ in length")
+        if reader.samplerate != rate or reader.channels != 1:
+            raise ValueError("cathar declip: unexpected sample rate or channel count")
 
 
 def _remove(paths):
@@ -277,21 +285,28 @@ def declip_channels(cmd_args, input_wav, tmp_wav, total_duration=None, chunk_s=0
         workers = worker_count(len(pairs), part_gb, whole_need_gb(spans[-1][1], rate, channels))
         with ram_reservations.topped_up("the chunked declip", workers * part_gb):
             _run_parts(cmd_args, pairs, workers, total_duration, per_channel)
-        _merge([out for _part_in, out in pairs], channels, rate, tmp_wav)
+        _merge([out for _part_in, out in pairs], channels, rate, tmp_wav, spans)
     finally:
         _remove([path for pair in pairs for path in pair])
     return tmp_wav
 
 
 def _settle(futures, parts):
-    """Waits for every part; on the first failure cancels the parts not started, kills the running ones' commands
-    until they end, then raises it."""
+    """Stop siblings on failure, then check every completed worker for fatal errors, including those during shutdown."""
     done, pending = wait(futures, return_when=FIRST_EXCEPTION)
-    failed = next((future.exception() for future in done if future.exception() is not None), None)
-    if failed is None:
+    if not any(_failures(done)):
         return
     _stop(pending, parts)
-    raise failed
+    errors = list(_failures(futures))
+    for error in errors:
+        memory_guard.reraise_unrecoverable(error)
+    raise errors[0]
+
+
+def _failures(futures):
+    for future in futures:
+        if not future.cancelled() and (error := future.exception()) is not None:
+            yield error
 
 
 def _stop(pending, parts):

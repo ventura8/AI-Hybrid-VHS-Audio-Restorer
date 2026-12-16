@@ -83,15 +83,27 @@ def _extracted_after(wav_path, source_path):
     """True when `wav_path` was written no earlier than `source_path` last changed (still its extraction)."""
     try:
         return Path(wav_path).stat().st_mtime_ns >= Path(source_path).stat().st_mtime_ns
-    except OSError:
+    except OSError as exc:
+        memory_guard.reraise_unrecoverable(exc)
         return False
+
+
+def _missing_sidecar(wav_path):
+    """Only a genuinely absent mapping allows registration. Path.exists can hide OS failures."""
+    try:
+        sidecar(wav_path).stat()
+    except FileNotFoundError:
+        return True
+    except OSError as exc:
+        memory_guard.reraise_unrecoverable(exc)
+    return False
 
 
 def on_resume(wav_path, source_path):
     """On a resumed extraction under `declip_verdict: plateau`, registers a WAV that has no sidecar (a work dir from
     before the sidecar existed) while it is still the extraction of `source_path`: written after the source last
     changed. Otherwise nothing runs and the verdict falls back to the count as before."""
-    if not _plateau_on() or sidecar(wav_path).exists():
+    if not _plateau_on() or not _missing_sidecar(wav_path):
         return
     if _extracted_after(wav_path, source_path):
         log_msg("    [Clip Verdict] Resumed extraction has no source mapping; registering it.")
@@ -107,15 +119,28 @@ def _stream_index(value):
     return value
 
 
+def _read_sidecar(wav_path):
+    """Derived WAVs intentionally have no mapping, even inside the job's work directory."""
+    try:
+        return json.loads(sidecar(wav_path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+
+
 def _mapping(wav_path):
     """The source, stream and verified file identity from the sidecar, or None if stale or malformed."""
     try:
-        entry = json.loads(sidecar(wav_path).read_text(encoding="utf-8"))
+        entry = _read_sidecar(wav_path)
+        if entry is None:
+            return None
         identity = _identity(entry["source"])
         if identity != {"size": entry["size"], "mtime_ns": entry["mtime_ns"]}:
             return None
         return entry["source"], _stream_index(entry["stream"]), (identity["size"], identity["mtime_ns"])
-    except (OSError, ValueError, KeyError, TypeError):
+    except OSError as exc:
+        memory_guard.reraise_unrecoverable(exc)
+        return None
+    except (ValueError, KeyError, TypeError):
         return None
 
 
@@ -208,30 +233,90 @@ def _adjacent(spans, index, length, rate):
     return abs(start + duration - spans[index + 1][0]) < 1e-8 and length == round(duration * rate)
 
 
+class _OpenRun:
+    """Keep the original entrance and extrema while a flat run spans any number of contiguous windows."""
+
+    def __init__(self, values, start):
+        first = max(0, start - declip_threshold.CREST_SPAN)
+        self.left = values[first:start].copy()
+        self.width = 0
+        self.low = np.inf
+        self.high = -np.inf
+
+    def extend(self, samples):
+        if samples.size:
+            self.width += len(samples)
+            self.low = min(self.low, float(samples.min()))
+            self.high = max(self.high, float(samples.max()))
+
+    def finish(self, right, rate, summary):
+        # The maximum suffices for the crest check. All distance tests use the original run length.
+        stop = max(declip_threshold.CREST_SPAN, self.width)
+        crest = np.concatenate((self.left, np.array([self.high], dtype=right.dtype), right[:stop]))
+        start = len(self.left)
+        _record(crest, (start, start + 1, self.low, self.width), rate, summary)
+
+
+def _record(values, run, rate, summary):
+    lo, hi, level, width = run
+    if declip_threshold._steps_down(values, lo, hi, level, width):
+        summary[1].append(level)
+        if declip_threshold._clip_shaped(values, lo, hi, level, rate, width):
+            summary[2].append(level)
+
+
+class _Windows:
+    """One polarity. Keep enough overlap to find even a one- or two-sample start, and defer each open run once."""
+
+    def __init__(self):
+        self.summaries = []
+        self.tail = np.empty(0, dtype=np.float32)
+        self.pending = None
+
+    def feed(self, block, rate, adjacent):
+        if not adjacent and not self.tail.size:
+            self.summaries.append(declip_threshold.polarity_summary(block, rate))
+            return
+        values = np.concatenate((self.tail, block)) if self.tail.size else block
+        summary = (float(block.max()), [], [])
+        self._scan(values, rate, adjacent, summary)
+        self.summaries.append(summary)
+        keep = declip_threshold.CREST_SPAN + declip_threshold.CLIP_MIN_RUN
+        self.tail = values[-keep:].copy() if adjacent else np.empty(0, dtype=np.float32)
+
+    def _scan(self, values, rate, adjacent, summary):
+        for lo, hi in declip_threshold._raw_flat_runs(values):
+            if hi >= len(self.tail):
+                self._run(values, (lo, hi), rate, adjacent and hi == len(values), summary)
+
+    def _run(self, values, bounds, rate, open_end, summary):
+        lo, hi = bounds
+        if self.pending is None:
+            if not open_end:
+                _record(values, (lo, hi, float(values[lo:hi].min()), hi - lo), rate, summary)
+                return
+            self.pending = _OpenRun(values, lo)
+        else:
+            lo = len(self.tail)
+        self.pending.extend(values[lo:hi])
+        if not open_end:
+            self.pending.finish(values[hi:], rate, summary)
+            self.pending = None
+
+
 def _channel_summaries(source, stream, spans, channel, rate):
-    """Defer an open run to the next contiguous block, keeping the detector's crest context on its left."""
-    positive, negative = [], []
-    tail = np.empty(0, dtype=np.float32)
+    """Run each contiguous group of analysis windows independently."""
+    positive, negative = _Windows(), _Windows()
     for index, span in enumerate(spans):
         values = decode_channel(source, stream, span, channel)
         if not values.size:
             raise ValueError("Empty native audio block")
         adjacent = _adjacent(spans, index, len(values), rate)
-        if tail.size:
-            values = np.concatenate((tail, values))
-        bounds = (len(tail), len(values) + int(not adjacent))
-        tail = values[slice(-declip_threshold.CREST_SPAN, None)].copy() if adjacent else np.empty(0, dtype=np.float32)
-        positive.append(_block_summary(values, rate, bounds))
-        values = -values
-        negative.append(_block_summary(values, rate, bounds))
+        values = declip_threshold._finite(values)
+        positive.feed(values, rate, adjacent)
+        negative.feed(-values, rate, adjacent)
         del values
-    return positive, negative
-
-
-def _block_summary(values, rate, bounds):
-    if bounds == (0, len(values) + 1):
-        return declip_threshold.polarity_summary(values, rate)
-    return declip_threshold.polarity_summary(values, rate, bounds)
+    return positive.summaries, negative.summaries
 
 
 def _summaries(source, stream, spans, channels, rate):

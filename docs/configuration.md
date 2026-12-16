@@ -2504,6 +2504,12 @@ starts. The batch sizing, `cathar_render_need_gb` and the render share that one
 decision, so a declip that will chunk is charged at its chunked need. On 64 GB a
 20 min group runs beside (10.6 + 20.1 GB), a 1 h group or longer does not.
 
+The declip merge checks each mono part against the planned frame count
+and sample rate, even when every channel came back equally short. If a
+worker fails, cathar checks the other workers for resource failures after
+they stop. An allocation failure, even one without an error message,
+fails the file.
+
 ### Two-pass v2 status
 
 Every v1.5.1 key that can change the output is off by default (or, for
@@ -3902,8 +3908,10 @@ Fixed on 2026-12-07 (clip-verdict fix 3, commit `4fa9e727`):
   tape's verdict (`clip_native.tape`). A failed stream selection gets
   another probe before the native read. An unresolved stream, a malformed
   mapping or an empty decode falls back to counting. Resource failures
-  still fail the file. A plateau that crosses adjacent analysis windows
-  counts once. Windows separated by a gap remain independent.
+  still fail the file, including during sidecar reads and resume checks.
+  Across adjacent windows, the detector keeps the entering slope, length
+  and level range of an unfinished plateau until it ends. Even a plateau
+  longer than a window counts once. A gap keeps the windows independent.
 - A heavily overdriven sine can jump rail to rail in one sample (9 kHz
   driven 4x at 48 kHz holds 2-3 sample runs), which the slope rule read as
   a square wave. A rail jump now counts as a slope when the other rail's

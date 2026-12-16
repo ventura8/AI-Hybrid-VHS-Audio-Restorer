@@ -1,13 +1,14 @@
 """Native plateau verdicts with failed probes, incomplete mappings and runs across adjacent blocks."""
 
 import json
+from pathlib import Path
 from unittest.mock import Mock
 
 import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import clip_native, process_start
+from modules import clip_native, declip_threshold, process_start
 
 
 @pytest.fixture(name="mapped")
@@ -57,18 +58,56 @@ def test_empty_decode_falls_back_and_can_be_retried(mapped, monkeypatch):
     assert clip_native.native_clipped(wav) is False
 
 
-@pytest.mark.parametrize("step", ["default_audio_stream", "_probe", "decode_channel"])
+@pytest.mark.parametrize("step", ["default_audio_stream", "_probe", "decode_channel", "_identity"])
 def test_commit_failure_escapes_native_fallback(mapped, monkeypatch, step):
     wav, source = mapped
-    exc = OSError("commit exhausted")
-    exc.winerror = process_start.COMMITMENT_LIMIT
-    monkeypatch.setattr(process_start, "_file", [])
-    monkeypatch.setattr(clip_native, step, Mock(side_effect=exc))
+    monkeypatch.setattr(clip_native, step, Mock(side_effect=_commit_error(monkeypatch)))
     with pytest.raises(OSError, match="commit exhausted"):
         if step == "default_audio_stream":
             clip_native.register(wav, source)
         else:
             clip_native.native_clipped(wav)
+
+
+def _commit_error(monkeypatch):
+    exc = OSError("commit exhausted")
+    exc.winerror = process_start.COMMITMENT_LIMIT
+    monkeypatch.setattr(process_start, "_file", [])
+    return exc
+
+
+def test_sidecar_read_cannot_hide_commit_failure(mapped, monkeypatch):
+    wav, _source = mapped
+    monkeypatch.setattr(Path, "read_text", Mock(side_effect=_commit_error(monkeypatch)))
+    with pytest.raises(OSError, match="commit exhausted"):
+        clip_native.native_clipped(wav)
+
+
+@pytest.mark.parametrize("target", ["source", "wav", "sidecar"])
+def test_resume_cannot_hide_commit_failure(mapped, monkeypatch, target):
+    _, source = mapped
+    wav = source.with_name("resumed.wav")
+    wav.touch()
+    failed = {"source": source, "wav": wav, "sidecar": clip_native.sidecar(wav)}[target]
+    original, exc = Path.stat, _commit_error(monkeypatch)
+
+    def stat(path, **kwargs):
+        if path == failed:
+            raise exc
+        return original(path, **kwargs)
+
+    monkeypatch.setattr(clip_native.config, "DECLIP_VERDICT", "plateau")
+    monkeypatch.setattr(Path, "stat", stat)
+    with pytest.raises(OSError, match="commit exhausted"):
+        clip_native.on_resume(wav, source)
+    assert process_start._file
+
+
+def test_absent_optional_sidecar_in_work_dir_inherits_tape(mapped):
+    wav, _source = mapped
+    derived = wav.parent / ".temp_work_clip" / "group.wav"
+    with clip_native.tape(wav):
+        assert clip_native.native_clipped(derived) is False
 
 
 def _rail(values, start, width):
@@ -103,3 +142,22 @@ def test_runs_either_side_of_a_gap_remain_separate(monkeypatch):
     monkeypatch.setattr(clip_native, "decode_channel", Mock(side_effect=np.split(values, 2)))
     positive, _negative = clip_native._summaries("source", 2, [(0, 1), (2, 1)], 1, 100)
     assert [len(candidates) for _peak, _runs, candidates in positive] == [2, 1]
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+@pytest.mark.parametrize("whole_windows", [0, 2])
+def test_long_crossing_keeps_its_entering_slope(monkeypatch, sign, whole_windows):
+    rate = 8000
+    block = 2 * rate
+    values = np.zeros(4 * block, dtype=np.float32)
+    _rail(values, 100, 6)
+    _rail(values, 200, 6)
+    start = block - 4097
+    values[slice(start - 3, start)] = [-0.1, 0.2, 0.5]
+    values[slice(start, (whole_windows + 1) * block + 5)] = 0.7
+    assert declip_threshold.polarity_clipped(values, rate)
+    monkeypatch.setattr(clip_native, "decode_channel", Mock(side_effect=np.split(sign * values, 4)))
+    spans = [(2 * index, 2) for index in range(4)]
+    summaries = clip_native._summaries("source", 2, spans, 1, rate)[int(sign < 0)]
+    assert sum(len(candidates) for _peak, _runs, candidates in summaries) == 3
+    assert declip_threshold.summaries_clipped(summaries)

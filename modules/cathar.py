@@ -189,6 +189,7 @@ def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, tot
     except Exception as exc:
         if tmp_wav.exists():
             tmp_wav.unlink()
+        reraise_unrecoverable(exc)
         raise RuntimeError(f"Cathar {step_label} failed: {exc}") from exc
     result = _promote_cathar_tmp(tmp_wav, output_wav, step_label)
     cache_path.write_text(json.dumps(_build_cathar_cache_key(cmd_args, input_wav)), encoding="utf-8")

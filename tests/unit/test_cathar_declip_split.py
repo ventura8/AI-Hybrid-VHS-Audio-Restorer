@@ -2,13 +2,14 @@
 
 import shutil
 import threading
-from unittest.mock import patch
+from concurrent.futures import Future
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import cathar, cathar_declip_split, process_owner
+from modules import cathar, cathar_declip_split, memory_guard, process_owner
 from tests.unit.wav_bytes import stable_bytes
 
 
@@ -108,7 +109,7 @@ def test_the_streamed_split_and_merge_write_the_whole_file_bytes(tmp_path, monke
     cathar_declip_split._split(source, [(0, frames)], pairs)
     parts = [part for part, _out in pairs]
     assert [stable_bytes(path) for path in parts] == [stable_bytes(path) for path in ref_parts]
-    cathar_declip_split._merge(parts, 2, 44100, tmp_path / "merged.wav")
+    cathar_declip_split._merge(parts, 2, 44100, tmp_path / "merged.wav", [(0, frames)])
     assert stable_bytes(tmp_path / "merged.wav") == stable_bytes(ref_merged)
 
 
@@ -116,7 +117,7 @@ def test_the_merge_refuses_channels_of_unequal_length(tmp_path):
     for index, frames in enumerate((10, 11)):
         sf.write(str(tmp_path / f"o{index}.wav"), np.zeros(frames, dtype=np.float32), 44100, subtype="FLOAT")
     with pytest.raises(ValueError, match="differ in length"):
-        cathar_declip_split._merge([tmp_path / "o0.wav", tmp_path / "o1.wav"], 2, 44100, tmp_path / "m.wav")
+        cathar_declip_split._merge([tmp_path / "o0.wav", tmp_path / "o1.wav"], 2, 44100, tmp_path / "m.wav", [(0, 10)])
 
 
 def test_a_failed_channel_kills_its_siblings_command(tmp_path, monkeypatch):
@@ -197,7 +198,7 @@ def test_the_merge_interleaves_each_chunk_s_channels_in_chunk_order(tmp_path):
             path = tmp_path / f"o{channel}_{chunk}.wav"
             sf.write(str(path), np.full(frames, channel * 10 + chunk, dtype=np.float32), 1000, subtype="FLOAT")
             paths.append(path)
-    cathar_declip_split._merge(paths, 2, 1000, tmp_path / "m.wav")
+    cathar_declip_split._merge(paths, 2, 1000, tmp_path / "m.wav", [(0, 3), (3, 8)])
     merged = sf.read(str(tmp_path / "m.wav"), dtype="float32", always_2d=True)[0]
     assert merged[:, 0].tolist() == [0] * 3 + [1] * 5
     assert merged[:, 1].tolist() == [10] * 3 + [11] * 5
@@ -218,3 +219,52 @@ def test_a_failed_part_cancels_the_parts_not_started(tmp_path, monkeypatch):
         cathar_declip_split.declip_channels(["declip"], source, tmp_path / "x.tmp.wav", chunk_s=3.0, threshold=0.95)
     assert len(started) < 8
     assert sorted(path.name for path in tmp_path.iterdir()) == ["long.wav"]
+
+
+def test_bare_allocation_failure_survives_the_cathar_step(tmp_path):
+    source, _audio = _stereo(tmp_path)
+    runner = Mock(side_effect=MemoryError())
+    with pytest.raises(MemoryError):
+        cathar._run_cathar_step(["declip"], source, tmp_path / "out.wav", "Declip", "Declip", runner=runner)
+
+
+@pytest.mark.parametrize("channels", [1, 2])
+@pytest.mark.parametrize("frames, rate", [(4409, 44100), (4411, 44100), (4410, 48000)])
+def test_matching_part_outputs_must_also_match_the_plan(tmp_path, monkeypatch, channels, frames, rate):
+    source, _audio = _stereo(tmp_path, channels)
+
+    def incorrect_parts(_cmd, pairs, *_args):
+        for _part, output in pairs:
+            sf.write(output, np.zeros(frames, dtype=np.float32), rate, subtype="FLOAT")
+
+    monkeypatch.setattr(cathar_declip_split, "_run_parts", incorrect_parts)
+    with pytest.raises(ValueError, match="length|rate"):
+        cathar_declip_split.declip_channels(["declip"], source, tmp_path / "out.wav")
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_worker_oom_takes_priority_even_during_shutdown(monkeypatch, late):
+    first, sibling, cancelled = Future(), Future(), Future()
+    first.set_exception(RuntimeError("ordinary failure"))
+    cancelled.cancel()
+    failed = [first]
+    if not late:
+        sibling.set_exception(MemoryError())
+        failed.append(sibling)
+
+    def stop(pending, _parts):
+        for future in pending:
+            future.set_exception(MemoryError())
+
+    monkeypatch.setattr(cathar_declip_split, "wait", lambda *_args, **_kwargs: (failed, [sibling] if late else []))
+    monkeypatch.setattr(cathar_declip_split, "_stop", stop)
+    with pytest.raises(MemoryError):
+        cathar_declip_split._settle([first, sibling, cancelled], [])
+
+
+def test_nonresource_worker_failure_keeps_its_original_exception():
+    failed = Future()
+    failed.set_exception(RuntimeError("ordinary failure"))
+    with pytest.raises(RuntimeError, match="ordinary failure") as error:
+        cathar_declip_split._settle([failed], [])
+    assert not memory_guard.is_out_of_memory(error.value)
