@@ -124,10 +124,11 @@ def test_a_failed_channel_kills_its_siblings_command(tmp_path, monkeypatch):
     killed, started = threading.Event(), threading.Event()
     sibling = type("Process", (), {"pid": 4242, "args": []})()
     monkeypatch.setattr(cathar_declip_split, "KILL_POLL_S", 0.01)
+    monkeypatch.setattr(cathar_declip_split, "worker_count", lambda *_args: 2)
 
     def run(cmd, **_kwargs):
         if cmd[-4].endswith("in0_0.wav"):
-            started.wait(5)
+            assert started.wait(5), "the sibling never started"
             raise RuntimeError("left failed")
         sibling.args = list(cmd)
         started.set()

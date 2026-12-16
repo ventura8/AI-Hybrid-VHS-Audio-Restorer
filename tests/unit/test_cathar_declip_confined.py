@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import cathar, cathar_declip_confined
+from modules import cathar, cathar_declip_confined, wav_blocks, wav_rf64
 
 RATE = 48000
 
@@ -83,9 +83,37 @@ def test_a_chunk_of_the_wrong_shape_fails(tmp_path):
         sf.write(str(out), audio[:-1], rate, subtype="FLOAT")
 
     chunk = np.full((RATE, 2), 0.96, dtype=np.float32)
+    source = _write(tmp_path / "in.wav", chunk)
     with pytest.raises(ValueError, match="chunk"):
-        cathar_declip_confined._declip_chunk(short, (["declip"], tmp_path / "x.tmp.wav", "task"), chunk, RATE)
-    assert list(tmp_path.iterdir()) == []
+        cathar_declip_confined.run(short, 0.95, (["declip"], tmp_path / "x.tmp.wav", "task"), source)
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["in.wav", "x.tmp.wav"]
+
+
+def test_dense_chunk_uses_rf64_and_bounded_reads(tmp_path, monkeypatch):
+    audio = np.full((8192, 2), 0.5, dtype=np.float32)
+    audio[::512, 0] = 1.0
+    source = _write(tmp_path / "in.wav", audio)
+    target = tmp_path / "out.wav"
+    monkeypatch.setattr(wav_rf64, "RIFF_SIZE_MAX", wav_rf64.HEADER_ROOM + 32000)
+    monkeypatch.setattr(wav_blocks, "BLOCK", 1000)
+    real_read = sf.SoundFile.read
+
+    def bounded(handle, frames=-1, *args, **kwargs):
+        assert 0 <= frames <= wav_blocks.BLOCK
+        return real_read(handle, frames, *args, **kwargs)
+
+    def runner(_args, part, out, *_rest):
+        assert wav_rf64.is_rf64(part)
+        wav_blocks.copy_float(part, out, gain=2.0)
+
+    monkeypatch.setattr(cathar_declip_confined, "SCAN_BLOCK", wav_blocks.BLOCK)
+    monkeypatch.setattr(sf.SoundFile, "read", bounded)
+    chunks = cathar_declip_confined.run(runner, 0.95, (["declip"], target, "task"), source)
+    assert chunks == [(0, len(audio))]
+    assert wav_rf64.is_rf64(target)
+    audio[::512, 0] = 2.0
+    with sf.SoundFile(target) as handle:
+        np.testing.assert_array_equal(real_read(handle), audio)
 
 
 @pytest.mark.parametrize(

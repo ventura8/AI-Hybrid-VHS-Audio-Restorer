@@ -715,7 +715,7 @@ def _declip_now(strategy):
     confined = cathar_spans.mode("declip")
     if confined == cathar_spans.WHOLE or CATHAR_DECLIP_MODE != "detected":
         return _declip_wanted(strategy)
-    return confined == cathar_spans.EVENTS
+    return CATHAR_ENABLE_DECLIP and confined == cathar_spans.EVENTS
 
 
 def _dehum_autodetect():

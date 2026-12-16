@@ -3791,8 +3791,10 @@ start (`cathar_spans.cut_bounds`), overlapping chunks merge, the declip's
 own runner (per channel, chunked or whole) runs on each chunk, and only
 the chunk's samples at or over T are written back over the copy
 (`modules/cathar_declip_confined.py`). A file clipped everywhere is one
-chunk, the whole file. `detected` (either key) keeps the whole-file
-declip. The stage cache keys the command and the input, not this key:
+chunk, the whole file. The confined runner writes the chunk and splices
+the result in blocks, using RF64 for a chunk too large for RIFF. This
+does not create new safe cuts for SPADE. `detected` (either key) keeps
+the usual runner. The stage cache keys the command and the input only:
 render the proof in fresh work folders.
 
 Proven on synthetic stereo files with the real cathar
@@ -3897,7 +3899,11 @@ Fixed on 2026-12-07 (clip-verdict fix 3, commit `4fa9e727`):
   size and mtime), so a resumed work dir and a batch child read the source
   as the fresh run did; a changed source drops it (`count`). Inside
   two-pass, the wow-corrected tape and the group and segment WAVs take the
-  tape's verdict (`clip_native.tape`), read once per source.
+  tape's verdict (`clip_native.tape`). A failed stream selection gets
+  another probe before the native read. An unresolved stream, a malformed
+  mapping or an empty decode falls back to counting. Resource failures
+  still fail the file. A plateau that crosses adjacent analysis windows
+  counts once. Windows separated by a gap remain independent.
 - A heavily overdriven sine can jump rail to rail in one sample (9 kHz
   driven 4x at 48 kHz holds 2-3 sample runs), which the slope rule read as
   a square wave. A rail jump now counts as a slope when the other rail's

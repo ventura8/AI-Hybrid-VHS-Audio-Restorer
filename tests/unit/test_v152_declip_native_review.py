@@ -1,0 +1,105 @@
+"""Native plateau verdicts with failed probes, incomplete mappings and runs across adjacent blocks."""
+
+import json
+from unittest.mock import Mock
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from modules import clip_native, process_start
+
+
+@pytest.fixture(name="mapped")
+def _mapped(tmp_path, monkeypatch):
+    source, wav = tmp_path / "source.mkv", tmp_path / "extracted.wav"
+    source.touch()
+    sf.write(wav, np.ones(800), 8000, subtype="FLOAT")
+    monkeypatch.setattr(clip_native, "default_audio_stream", lambda _path: 2)
+    monkeypatch.setattr(clip_native, "_VERDICTS", {})
+    monkeypatch.setattr(clip_native, "_probe", lambda *_args: ("flac", 1, 8000, 0.0))
+    monkeypatch.setattr(clip_native, "decode_channel", lambda *_args: np.zeros(800, dtype=np.float32))
+    clip_native.register(wav, source)
+    return wav, source
+
+
+@pytest.mark.parametrize("retry", [None, 2])
+def test_unknown_default_never_selects_the_first_track(mapped, monkeypatch, retry):
+    wav, source = mapped
+    monkeypatch.setattr(clip_native, "default_audio_stream", Mock(side_effect=[None, retry]))
+    clip_native.register(wav, source)
+    read = Mock(side_effect=lambda _wav, _source, stream: stream == 2)
+    monkeypatch.setattr(clip_native, "_read_verdict", read)
+    assert clip_native.native_clipped(wav) is (None if retry is None else True)
+    assert read.call_count == int(retry is not None)
+
+
+@pytest.mark.parametrize("fields", [{}, {"stream": []}, {"stream": -1}, {"stream": True}])
+def test_bad_stream_field_falls_back(mapped, fields):
+    wav, source = mapped
+    entry = {"source": str(source), **clip_native._identity(source), **fields}
+    clip_native.sidecar(wav).write_text(json.dumps(entry), encoding="utf-8")
+    assert clip_native.native_clipped(wav) is None
+
+
+def test_verdict_uses_the_identity_already_checked(mapped, monkeypatch):
+    wav, source = mapped
+    identity = Mock(side_effect=[clip_native._identity(source), FileNotFoundError()])
+    monkeypatch.setattr(clip_native, "_identity", identity)
+    assert clip_native.native_clipped(wav) is False
+    identity.assert_called_once()
+
+
+def test_empty_decode_falls_back_and_can_be_retried(mapped, monkeypatch):
+    wav, _source = mapped
+    monkeypatch.setattr(clip_native, "decode_channel", Mock(side_effect=[np.zeros(0), np.zeros(800)]))
+    assert clip_native.native_clipped(wav) is None
+    assert clip_native.native_clipped(wav) is False
+
+
+@pytest.mark.parametrize("step", ["default_audio_stream", "_probe", "decode_channel"])
+def test_commit_failure_escapes_native_fallback(mapped, monkeypatch, step):
+    wav, source = mapped
+    exc = OSError("commit exhausted")
+    exc.winerror = process_start.COMMITMENT_LIMIT
+    monkeypatch.setattr(process_start, "_file", [])
+    monkeypatch.setattr(clip_native, step, Mock(side_effect=exc))
+    with pytest.raises(OSError, match="commit exhausted"):
+        if step == "default_audio_stream":
+            clip_native.register(wav, source)
+        else:
+            clip_native.native_clipped(wav)
+
+
+def _rail(values, start, width):
+    values[start - 3] = values[start + width + 2] = -0.1
+    values[slice(start - 2, start)] = [0.2, 0.5]
+    values[slice(start, start + width)] = 0.7
+    values[slice(start + width, start + width + 2)] = [0.5, 0.2]
+
+
+@pytest.mark.parametrize("width, extra, expected", [(6, 1, False), (4, 2, True)])
+@pytest.mark.parametrize("sign", [1, -1])
+def test_contiguous_blocks_count_a_crossing_once(monkeypatch, width, extra, expected, sign):
+    rate = 8000
+    values = np.zeros(240 * rate, dtype=np.float32)
+    _rail(values, 60 * rate - width // 2, width)
+    for index in range(extra):
+        _rail(values, (index + 1) * rate, 6)
+
+    def decode(_source, _stream, span, _channel):
+        start, length = span
+        return sign * values[slice(round(start * rate), round((start + length) * rate))]
+
+    monkeypatch.setattr(clip_native, "decode_channel", decode)
+    monkeypatch.setattr(clip_native, "_probe", lambda *_args: ("flac", 1, rate, 0.0))
+    assert clip_native._native_verdict("source", 2, len(values), rate) is expected
+
+
+def test_runs_either_side_of_a_gap_remain_separate(monkeypatch):
+    values = np.zeros(200, dtype=np.float32)
+    _rail(values, 30, 6)
+    _rail(values, 97, 6)
+    monkeypatch.setattr(clip_native, "decode_channel", Mock(side_effect=np.split(values, 2)))
+    positive, _negative = clip_native._summaries("source", 2, [(0, 1), (2, 1)], 1, 100)
+    assert [len(candidates) for _peak, _runs, candidates in positive] == [2, 1]

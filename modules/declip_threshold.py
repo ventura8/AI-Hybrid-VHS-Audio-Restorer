@@ -54,6 +54,7 @@ def _channel_peaks(path, sf):
     """Each channel's whole-file `(max, -min)`."""
     top = bottom = None
     for block in sf.blocks(str(path), blocksize=BLOCK, dtype="float32", always_2d=True):
+        block = _finite(block)
         top = block.max(axis=0) if top is None else np.maximum(top, block.max(axis=0))
         bottom = -block.min(axis=0) if bottom is None else np.maximum(bottom, -block.min(axis=0))
     return [] if top is None else list(zip(top.tolist(), bottom.tolist()))
@@ -194,7 +195,7 @@ def measured_plateaus(path, block=BLOCK):
 
     searchers = _searchers(_channel_peaks(path, sf))
     for chunk in sf.blocks(str(path), blocksize=block, dtype="float32", always_2d=True):
-        _feed(searchers, chunk, False)
+        _feed(searchers, _finite(chunk), False)
     _feed(searchers, np.zeros((0, len(searchers))), True)
     return [tuple((polarity.peak, polarity.levels) for polarity in pair) for pair in searchers]
 
@@ -218,9 +219,10 @@ def plateau_level(levels):
 
 def _safe(wanted, unclipped, fixed, peak):
     """`wanted` when no unclipped sample reaches it, else `fixed` when that clears them, else `threshold_over(peak)`."""
-    if wanted > unclipped:
+    # Cathar compares inclusively after rounding the command threshold to float32.
+    if np.float32(wanted) > np.float32(unclipped):
         return wanted
-    return fixed if fixed > unclipped else threshold_over(peak)
+    return fixed if np.float32(fixed) > np.float32(unclipped) else threshold_over(peak)
 
 
 def channel_threshold(polarities, fixed):
@@ -689,12 +691,20 @@ def polarity_levels(values, rate=None):
     return _plateaus(values, _down_runs(values), rate)
 
 
-def polarity_summary(values, rate=None):
+def _window_runs(values, end_bounds):
+    runs = _down_runs(values)
+    if end_bounds is None:
+        return runs
+    return [run for run in runs if end_bounds[0] <= run[1] < end_bounds[1]]
+
+
+def polarity_summary(values, rate=None, end_bounds=None):
     """`(peak, run_levels, candidate_levels)` of one sign-folded polarity `values`: its peak, the levels of its flat
     runs stepping down on both sides, and of those that leave on the waveform's slope (the peak share is applied when
-    summaries are combined, `summaries_clipped`); non-finite samples break runs (`_finite`)."""
+    summaries are combined, `summaries_clipped`); non-finite samples break runs (`_finite`). For adjacent windows
+    only count runs whose exclusive end falls in the half-open interval `end_bounds`."""
     values = _finite(values)
-    runs = _down_runs(values)
+    runs = _window_runs(values, end_bounds)
     peak = float(np.max(values)) if len(values) else 0.0
     candidates = [level for lo, hi, level in runs if _clip_shaped(values, lo, hi, level, rate)]
     return peak, [level for _lo, _hi, level in runs], candidates

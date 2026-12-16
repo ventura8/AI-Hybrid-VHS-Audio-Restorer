@@ -32,7 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, declip_threshold
+from . import config, declip_threshold, memory_guard
 from .audio_gaps import default_audio_stream
 from .utils import FFMPEG_BIN, FFPROBE_BIN, log_msg
 
@@ -64,6 +64,7 @@ def register(wav_path, source_path):
         entry.update(_identity(source_path))
         sidecar(wav_path).write_text(json.dumps(entry), encoding="utf-8")
     except OSError as exc:
+        memory_guard.reraise_unrecoverable(exc)
         log_msg(f"    [Clip Verdict] Source mapping not written ({exc}).", level="WARNING")
 
 
@@ -97,14 +98,25 @@ def on_resume(wav_path, source_path):
         register(wav_path, source_path)
 
 
+def _stream_index(value):
+    """A nonnegative absolute stream index, or None for a registration whose probe failed."""
+    if value is None:
+        return None
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ValueError("Invalid source stream index")
+    return value
+
+
 def _mapping(wav_path):
-    """`(source, stream)` from the sidecar of `wav_path` while its source is unchanged, else None."""
+    """The source, stream and verified file identity from the sidecar, or None if stale or malformed."""
     try:
         entry = json.loads(sidecar(wav_path).read_text(encoding="utf-8"))
-        unchanged = _identity(entry["source"]) == {"size": entry["size"], "mtime_ns": entry["mtime_ns"]}
+        identity = _identity(entry["source"])
+        if identity != {"size": entry["size"], "mtime_ns": entry["mtime_ns"]}:
+            return None
+        return entry["source"], _stream_index(entry["stream"]), (identity["size"], identity["mtime_ns"])
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    return (entry["source"], entry["stream"]) if unchanged else None
 
 
 def source_of(wav_path):
@@ -188,17 +200,43 @@ def decode_channel(source, stream, span, channel):
     return np.frombuffer(out, dtype="<f4")
 
 
+def _adjacent(spans, index, length, rate):
+    """Only carry samples when the next window starts exactly where this decode ends."""
+    if index + 1 == len(spans):
+        return False
+    start, duration = spans[index]
+    return abs(start + duration - spans[index + 1][0]) < 1e-8 and length == round(duration * rate)
+
+
+def _channel_summaries(source, stream, spans, channel, rate):
+    """Defer an open run to the next contiguous block, keeping the detector's crest context on its left."""
+    positive, negative = [], []
+    tail = np.empty(0, dtype=np.float32)
+    for index, span in enumerate(spans):
+        values = decode_channel(source, stream, span, channel)
+        if not values.size:
+            raise ValueError("Empty native audio block")
+        adjacent = _adjacent(spans, index, len(values), rate)
+        if tail.size:
+            values = np.concatenate((tail, values))
+        bounds = (len(tail), len(values) + int(not adjacent))
+        tail = values[slice(-declip_threshold.CREST_SPAN, None)].copy() if adjacent else np.empty(0, dtype=np.float32)
+        positive.append(_block_summary(values, rate, bounds))
+        values = -values
+        negative.append(_block_summary(values, rate, bounds))
+        del values
+    return positive, negative
+
+
+def _block_summary(values, rate, bounds):
+    if bounds == (0, len(values) + 1):
+        return declip_threshold.polarity_summary(values, rate)
+    return declip_threshold.polarity_summary(values, rate, bounds)
+
+
 def _summaries(source, stream, spans, channels, rate):
-    """Per channel polarity, the plateau summaries of every block (`declip_threshold.polarity_summary`)."""
-    found = {(channel, sign): [] for channel in range(channels) for sign in (1.0, -1.0)}
-    for span in spans:
-        for channel in range(channels):
-            values = decode_channel(source, stream, span, channel)
-            found[(channel, 1.0)].append(declip_threshold.polarity_summary(values, rate))
-            values = -values
-            found[(channel, -1.0)].append(declip_threshold.polarity_summary(values, rate))
-            del values
-    return found.values()
+    """Per channel polarity, the plateau summaries of every block."""
+    return [side for channel in range(channels) for side in _channel_summaries(source, stream, spans, channel, rate)]
 
 
 def _native_verdict(source, stream, frames, rate):
@@ -214,11 +252,14 @@ def _native_verdict(source, stream, frames, rate):
 
 
 def _resolved(wav_path):
-    """`(wav, source, stream)`: `wav_path`'s own mapping, or inside `tape` the tape's; None without either."""
+    """The WAV and its mapping, or inside `tape` the tape's mapping. Retry an unresolved automatic stream pick."""
     for wav in (wav_path, *reversed(_TAPE)):
         mapping = _mapping(wav)
         if mapping is not None:
-            return (wav, *mapping)
+            source, stream, identity = mapping
+            if stream is None:
+                stream = default_audio_stream(source)
+            return None if stream is None else (wav, source, stream, identity)
     return None
 
 
@@ -228,11 +269,14 @@ def native_clipped(wav_path):
     resolved = None if wav_path is None else _resolved(wav_path)
     if resolved is None:
         return None
-    wav, source, stream = resolved
-    key = (source, stream, json.dumps(_identity(source), sort_keys=True))
-    if key not in _VERDICTS:
-        _VERDICTS[key] = _read_verdict(wav, source, stream)
-    return _VERDICTS[key]
+    wav, source, stream, identity = resolved
+    key = (source, stream, identity)
+    if key in _VERDICTS:
+        return _VERDICTS[key]
+    verdict = _read_verdict(wav, source, stream)
+    if verdict is not None:
+        _VERDICTS[key] = verdict
+    return verdict
 
 
 def _read_verdict(wav, source, stream):
@@ -242,5 +286,6 @@ def _read_verdict(wav, source, stream):
         info = sf.info(str(wav))
         return _native_verdict(source, stream, info.frames, info.samplerate)
     except (OSError, RuntimeError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         log_msg(f"    [Clip Verdict] Source not read at its own rate ({exc}); counting clipped samples.", level="WARNING")
         return None
