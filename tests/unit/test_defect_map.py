@@ -30,6 +30,24 @@ def test_streaming_matches_one_block_and_keeps_a_boundary_click_once(tmp_path, m
     assert sum(1 for e in defect_map.events_of(blocked, "click") if e["start"] <= boundary <= e["end"]) == 1
 
 
+@pytest.mark.parametrize("tail", [1, 1023])
+def test_short_final_block_still_contributes_its_peak(tmp_path, tail):
+    audio = np.zeros((2048 + tail, 2))
+    audio[-1] = (0.5, -0.75)
+    peaks, offset = defect_map.file_levels(write(tmp_path, audio), 2048)
+    np.testing.assert_array_equal(peaks, [[0.5, 0.0], [0.0, 0.75]])
+    assert np.isfinite(offset)
+
+
+def test_mute_extending_beyond_the_block_context_is_one_complete_event(tmp_path, monkeypatch):
+    monkeypatch.setattr(defect_map, "BLOCK_S", 4.0)
+    audio = np.tile([0.125, -0.125], 4 * RATE)
+    start, stop = 7 * RATE // 2, 13 * RATE // 2
+    audio[start:stop] = 0.0
+    found = defect_map.build_defect_map(write(tmp_path, audio[:, None]))
+    assert [(e["start"], e["end"]) for e in defect_map.events_of(found, "dropout")] == [(start, stop)]
+
+
 def test_streaming_keeps_the_span_kinds(tmp_path, monkeypatch):
     path = write(tmp_path, whine(4, 15625.0, 0.015))
     whole = defect_map.build_defect_map(path, sha="s")

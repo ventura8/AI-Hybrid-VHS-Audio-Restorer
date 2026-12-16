@@ -53,6 +53,7 @@ from . import (
     gap_similarity,
     gap_solve,
     impulse_repair,
+    memory_guard,
     split_reach,
     track_flip,
     wav_blocks,
@@ -138,7 +139,10 @@ def load_map(source):
 
 def read_map(folder):
     """The defect map `folder` keeps in `defect_map.json`, or None when there is none or it is malformed."""
-    return load_map(_read(Path(folder) / DEFECT_MAP_NAME))
+    document = load_map(_read(Path(folder) / DEFECT_MAP_NAME))
+    if document is not None:
+        document.pop("analysis_sha", None)
+    return document
 
 
 def _well_formed(document):
@@ -150,7 +154,8 @@ def _well_formed(document):
 def _read(path):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         return None
 
 
@@ -356,7 +361,17 @@ def _continuation(past, count, order, rng):
     return coherent, scipy.signal.lfilter([1.0], coefficients, rng.standard_normal(count) * sigma)
 
 
-def synthesise(window, start, stop, order, seed):
+def _clean_history(past, excluded, order):
+    """Stop at the nearest pending defect. Shorten the model to fit four clean samples per coefficient."""
+    damage = np.flatnonzero(excluded)
+    if not damage.size:
+        return past, order
+    first = damage[-1] + 1
+    clean = past[first:]
+    return clean, max(1, min(order, len(clean) // 4))
+
+
+def synthesise(window, start, stop, order, seed, exclude=None):
     """Refills `window[start:stop]` from both sides' AR continuations; False when neither side can be modelled.
 
     The free responses (the programme carried on) meet in a linear crossfade, as coherent signals do; the noise parts
@@ -364,8 +379,14 @@ def synthesise(window, start, stop, order, seed):
     """
     count = stop - start
     rng = np.random.default_rng(seed)
-    forward = _continuation(window[:start], count, order, rng)
-    backward = _continuation(window[stop:][::-1], count, order, rng)
+    left, right = window[:start], window[stop:][::-1]
+    left_order = right_order = order
+    if exclude is not None:
+        mask = np.asarray(exclude, dtype=bool)
+        left, left_order = _clean_history(left, mask[:start], order)
+        right, right_order = _clean_history(right, mask[stop:][::-1], order)
+    forward = _continuation(left, count, left_order, rng)
+    backward = _continuation(right, count, right_order, rng)
     if forward is None and backward is None:
         return False
     window[start:stop] = _joined(forward, _reversed(backward), count)
@@ -407,7 +428,7 @@ def fill_gap(window, start, stop, severity, rate, pick=None, exclude=None):
     side that has audio where neither has room; a gap past `BURG_GAP_MAX_S` then takes the best-matching stretch of the
     recording with `two_pass_gap_similarity` on."""
     filled = _refilled(window, start, stop, severity, rate, exclude) or synthesise(
-        window, start, stop, gap_order(severity, stop - start, rate), seed=start + stop
+        window, start, stop, gap_order(severity, stop - start, rate), seed=start + stop, exclude=exclude
     )
     return _copied(window, start, stop, rate, pick) or filled
 
@@ -616,7 +637,10 @@ def _split_pick(out, event, bounds, near):
     best = _outer_best(out, event, (bounds, outer), near)
     if best is not None and _fits((best - base, *outer), high - low, rate):
         return lambda window: (best - base + start - low - outer[0], (*outer, best - base))
-    return None if _shared(event) else _own_pick(out, event, bounds, near)
+    if _shared(event):
+        # None alone would ask _copied to search again on this channel without exclusions.
+        return (lambda window: (None, None)) if "best" in event["pick_memo"] else None
+    return _own_pick(out, event, bounds, near)
 
 
 def _outer_best(out, event, placed, near):

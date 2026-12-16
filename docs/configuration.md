@@ -5192,11 +5192,11 @@ or that ffprobe fails extracts without the fill and logs a WARNING; a probe
 that cannot start (0xC0000142, or Popen's WinError 1455) after
 `process_start.retrying` fails the file (`memory_guard.reraise_unrecoverable`),
 since a transient shortage must not change the output.
-`audio_gap_fill_hard_only` (off) adds `min_comp=1.0`, so only the hard fill
-acts; on gutsy-subs the two render the same samples (its only deviations
-are the five gaps), and no other source measured has a gap (2026-12-03), so
-the key moves no measured output and waits for the ear like any output
-change. A gap-free source gets no filter, because the filter is not neutral
+`audio_gap_fill_hard_only` (off) adds `min_comp=0.1`, so only the hard fill
+acts. FFmpeg checks this threshold before the hard threshold. The old
+1.0 s setting missed jumps over 0.1 s and up to 1 s. The earlier comparison
+on gutsy-subs covered only longer gaps. The corrected setting awaits a new
+screen. A gap-free source gets no filter, because the filter is not neutral
 on every source: forced onto the Gaudeamus5 excerpts (AAC at 44.1 kHz) it
 changed the samples. With the gate, the extraction is sample-identical to
 the plain command on the nine Tata excerpts of

@@ -274,7 +274,14 @@ def _write_block(handle, span, bound, estimated, held):
     final = next_start - keep[0]
     handle.seek(span.start + keep[0])
     weights = ramp_slice(span.end - span.start, handle.samplerate, keep[0], next_start).reshape(-1, 1)
-    handle.write((samples[:final] - weights * found[:final]).astype(np.float32))
+    repaired = (samples[:final] - weights * found[:final]).astype(np.float32)
+    if len(span.channels) < handle.channels:
+        # A previous span may already have repaired the other channel at these samples.
+        rows = handle.read(final, dtype="float32", always_2d=True)
+        rows[:, span.channels] = repaired[:, span.channels]
+        repaired = rows
+        handle.seek(span.start + keep[0])
+    handle.write(repaired)
     return found[final:], any_channel
 
 

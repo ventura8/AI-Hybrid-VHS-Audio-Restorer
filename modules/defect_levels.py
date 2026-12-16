@@ -51,17 +51,23 @@ def _clip_depth_db(samples, lo, hi):
 def plateau(samples, peaks):
     """Samples on either polarity's plateau: within `CLIP_FLAT` of that polarity's whole-file extreme, when it reaches
     `CLIP_MIN_PEAK` (a converter or an amplifier may clip its two sides at different levels)."""
+    high, low = _plateaus(samples, peaks)
+    return high | low
+
+
+def _plateaus(samples, peaks):
     top, bottom = peaks
     high = samples >= (1.0 - CLIP_FLAT) * top if top >= CLIP_MIN_PEAK else np.zeros(len(samples), dtype=bool)
     low = samples <= -(1.0 - CLIP_FLAT) * bottom if bottom >= CLIP_MIN_PEAK else np.zeros(len(samples), dtype=bool)
-    return high | low
+    return high, low
 
 
 def clip_events(samples, peaks, offset, core, channel):
     """The clipped runs of one channel's buffer that start inside `core`; `peaks` are its whole-file `(max, -min)`."""
     data = np.asarray(samples, dtype=np.float64)
     events = []
-    for lo, hi in true_runs(plateau(data, peaks)):
+    high, low = _plateaus(data, peaks)
+    for lo, hi in sorted(true_runs(high) + true_runs(low)):
         depth = _clip_depth_db(data, lo, hi) if hi - lo >= CLIP_MIN_RUN and core[0] <= offset + lo < core[1] else 0.0
         if depth >= CLIP_MIN_DEPTH_DB:
             events.append(make_event("clip", offset + lo, offset + hi, channel, depth, {"samples": int(hi - lo)}))
@@ -121,7 +127,7 @@ def _dropout(reference, levels, lo, hi, start, stop):
 
 
 def dropout_events(mono, rate, offset, core):
-    """The dropouts and mutes of a mono buffer that start inside `core`, their depth in dB.
+    """The dropouts and mutes of a mono buffer that overlap `core`, their depth in dB.
 
     Every statistic is the buffer's own, not the whole file's: the median the levels are taken about, the quiet level a
     mute is read against (`_tape_floor`) and the local floor are read over this window (its core and context), so the
@@ -159,6 +165,9 @@ def _run_in_hole(samples, edge, limit):
 
 
 def _holes(mask, offset, frame, core):
-    """The runs of `DROPOUT_MIN_FRAMES` or more hole frames whose start falls inside `core`."""
-    runs = [(lo, hi) for lo, hi in true_runs(mask) if hi - lo >= DROPOUT_MIN_FRAMES]
-    return [(lo, hi) for lo, hi in runs if core[0] <= offset + lo * frame < core[1]]
+    """Runs touching the core, including a previous block's mute continuing past its right context."""
+    return [
+        (lo, hi)
+        for lo, hi in true_runs(mask)
+        if hi - lo >= DROPOUT_MIN_FRAMES and offset + lo * frame < core[1] and offset + hi * frame > core[0]
+    ]

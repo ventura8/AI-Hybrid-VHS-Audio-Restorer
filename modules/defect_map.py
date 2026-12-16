@@ -17,10 +17,10 @@ Clicks, crackle and clipping are read per channel; dropouts and the span kinds o
 mono mix (`channel` None), and so is pumping.
 
 The tape is streamed in `BLOCK_S` blocks with `CONTEXT_S` of audio either side, each event kept by the block its start
-falls in, so the memory stays bounded on a 4 h tape. A whole-file prepass reads each channel's peak for the clipping
-rule and the loud frames' level that sets each click's audibility (`modules/defect_audibility.py`).
-The map is cached in the work folder, keyed on the source's SHA-256, `VERSION` and `settings_digest` (the detectors'
-constants, the critical level and `two_pass_hop_ms`). Version 2 adds the pump type; the
+falls in, except that overlapping dropout readings are joined across blocks. A whole-file prepass reads each
+channel's peak for the clipping rule and the loud frames' level that sets each click's audibility
+(`modules/defect_audibility.py`). The cache key includes the source's SHA-256, the supplied analysis rows,
+`VERSION` and `settings_digest` (detector constants, critical level and `two_pass_hop_ms`). Version 2 adds the pump type; the
 contract's shape is unchanged, but a version 1 map cached before it holds no pump events, so the version moved to rebuild
 it rather than read it as pump-free.
 
@@ -167,7 +167,21 @@ def _events(wav_path, info, analysis):
         readings += _window_spans(window, rate, analysis)
     events += _assemble(clicks, readings, rate, int(info.frames)) + _linear_events(analysis)
     events.sort(key=lambda event: (event["start"], _all_types().index(event["type"]), -1 if event["channel"] is None else event["channel"]))
-    return events
+    return _join_dropouts(events)
+
+
+def _join_dropouts(events):
+    """Keep the onset window's depth and extend its dropout through overlapping readings in subsequent windows."""
+    joined = []
+    previous = {}
+    for event in events:
+        if event["type"] == "dropout":
+            if previous and event["start"] < previous["end"]:
+                previous["end"] = max(previous["end"], event["end"])
+                continue
+            previous = event
+        joined.append(event)
+    return joined
 
 
 def _all_types():
@@ -193,11 +207,27 @@ def _map(rate, sha, events):
     return document
 
 
-def write(defect_map, work_dir):
+def _analysis_sha(analysis):
+    """Hash only the inputs used by hum_from_analysis and the optional linear detector."""
+    if analysis is None:
+        return None
+    values = [analysis.hop, analysis.rows.get("hum_db"), analysis.rows.get("hum_hz")]
+    if cfg.TWO_PASS_LINEAR_HISS_CAP and "floor_db" in analysis.rows:
+        values.extend((analysis.rate, analysis.centres, analysis.rows["floor_db"]))
+    digest = hashlib.sha256()
+    for value in values:
+        array = np.ascontiguousarray(value, dtype=np.float64)
+        digest.update(str(array.shape).encode("ascii"))
+        digest.update(array)
+    return digest.hexdigest()
+
+
+def write(defect_map, work_dir, analysis=None):
     """Writes the map to the work folder's `defect_map.json` (atomically) and returns its path."""
     path = Path(work_dir) / CACHE_NAME
     temp = path.with_name(path.stem + ".partial.json")
-    temp.write_text(json.dumps(defect_map), encoding="utf-8")
+    # Keep cache metadata out of the public map and the group render fingerprints.
+    temp.write_text(json.dumps({**defect_map, "analysis_sha": _analysis_sha(analysis)}), encoding="utf-8")
     temp.replace(path)
     return path
 
@@ -211,10 +241,12 @@ def _read_cache(path):
     return cached if isinstance(cached, dict) else None
 
 
-def load(work_dir, wav_path=None, sha=None):
+def load(work_dir, wav_path=None, sha=None, analysis=None):
     """The cached map when it was built by this `VERSION` with these settings (`settings_digest`) from this source (its
-    SHA, or `wav_path`'s), else None."""
+    SHA, or `wav_path`'s) with matching analysis, else None."""
     cached = _read_cache(Path(work_dir) / CACHE_NAME) or {}
+    if cached.pop("analysis_sha", object()) != _analysis_sha(analysis):
+        return None
     key = (cached.get("version"), cached.get("settings"), cached.get("source_sha"))
     return cached if key == (VERSION, settings_digest(), _wanted_sha(wav_path, sha)) else None
 
@@ -251,11 +283,11 @@ def _wanted_sha(wav_path, sha):
 def defect_map_for(wav_path, work_dir, analysis=None):
     """The source's defect map from the work folder's cache, or built and cached there."""
     sha = source_sha(wav_path)
-    cached = load(work_dir, sha=sha)
+    cached = load(work_dir, sha=sha, analysis=analysis)
     if cached is not None:
         return cached
     defect_map = build_defect_map(wav_path, analysis, sha)
-    write(defect_map, work_dir)
+    write(defect_map, work_dir, analysis)
     return defect_map
 
 

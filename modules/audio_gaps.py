@@ -25,8 +25,8 @@ from .utils import FFPROBE_BIN, log_msg
 
 GAP_MIN_S = 0.1
 GAP_FILL_FILTER = f"aresample=async=1:min_hard_comp={GAP_MIN_S}"
-# Above GAP_MIN_S, so no deviation the hard fill leaves is ever stretched.
-HARD_ONLY_MIN_COMP_S = 1.0
+# swr_next_pts tests min_comp first. Both strict thresholds must admit the same timestamp jumps.
+HARD_ONLY_MIN_COMP_S = GAP_MIN_S
 HARD_ONLY_FILTER = f"{GAP_FILL_FILTER}:min_comp={HARD_ONLY_MIN_COMP_S}"
 PROBE_TIMEOUT_S = 600
 # ffmpeg's automatic audio pick (fftools map_auto_audio): the most channels, a default-flagged

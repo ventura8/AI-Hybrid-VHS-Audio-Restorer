@@ -23,6 +23,22 @@ def _event(kind, start, end, channel=None):
     return {"type": kind, "start": start, "end": end, "channel": channel, "severity": 1.0, "meta": {}}
 
 
+def test_dense_clicks_on_a_four_hour_tape_fit_bounded_riff_chunks():
+    rate = 44100
+    length = 4 * 3600 * rate
+    spans = [(i, i + 8, (0, 1)) for i in range(0, length, int(0.4 * rate))]
+    chunks = cathar_spans._chunks(spans, length, rate, "declick")
+    _check_chunk_bounds(chunks, length, rate)
+    assert [span for _, _, group in chunks for span in group] == spans
+
+
+def _check_chunk_bounds(chunks, length, rate):
+    for lo, hi, group in chunks:
+        assert hi - lo <= 60 * rate
+        assert lo <= cathar_spans.cut_bounds(group[0], length, rate, "declick")[0]
+        assert hi >= cathar_spans.cut_bounds(group[-1], length, rate, "declick")[1]
+
+
 def test_no_map_runs_every_stage_whole():
     for stage in cathar_spans.STAGES:
         assert cathar_spans.mode(stage) == cathar_spans.WHOLE

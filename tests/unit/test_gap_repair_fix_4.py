@@ -157,7 +157,13 @@ def test_a_split_gap_copies_the_same_stretch_on_every_channel(seed, monkeypatch)
 
 def test_a_split_gap_with_no_pick_takes_ar_on_every_channel(monkeypatch):
     monkeypatch.setattr(event_repair.cfg, "TWO_PASS_GAP_SIMILARITY", True)
-    monkeypatch.setattr(gap_similarity, "best_start", lambda *args, **kwargs: None)
+    searches = []
+
+    def no_shared_match(_audio, start, stop, _rate, exclude=None):
+        searches.append((start, stop))
+        return None if exclude is not None else 20000
+
+    monkeypatch.setattr(gap_similarity, "best_start", no_shared_match)
     copies, original = [], gap_similarity.copy_from
 
     def spy(*args):
@@ -167,9 +173,22 @@ def test_a_split_gap_with_no_pick_takes_ar_on_every_channel(monkeypatch):
     monkeypatch.setattr(gap_similarity, "copy_from", spy)
     audio = _stereo(1)
     split, _ = event_repair.repair_array(audio, RATE, _map([DROPOUT, CLICK]))
+    assert searches == [(GAP.start, CLICK["end"])]
     alone, _ = event_repair.repair_array(audio, RATE, _map([DROPOUT]))
     assert copies and not any(copies)
     assert abs(_correlation(split) - _correlation(alone)) <= 0.05
+
+
+def test_leading_gap_synthesis_ignores_pending_damage():
+    samples = np.random.default_rng(42).normal(0, 0.01, 4096)
+    samples[:200] = 0.0
+    exclude = np.zeros(len(samples), dtype=bool)
+    exclude[400] = True
+    damaged = samples.copy()
+    damaged[400] = 1.0
+    for window in (samples, damaged):
+        assert event_repair.fill_gap(window, 0, 200, 0.0, RATE, exclude=exclude)
+    np.testing.assert_array_equal(samples[:200], damaged[:200])
 
 
 def test_split_parts_carry_the_common_and_outer_spans():

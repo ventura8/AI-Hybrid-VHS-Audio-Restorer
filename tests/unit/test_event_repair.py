@@ -25,6 +25,13 @@ LONG_DROPOUT = (80000, 84800)
 CRACKLE = (40000, 50002)
 
 
+def test_missing_map_in_the_jobs_work_folder_fails_the_file(tmp_path):
+    work = tmp_path / ".temp_work_tape"
+    work.mkdir()
+    with pytest.raises(FileNotFoundError):
+        event_repair.read_map(work)
+
+
 def _event(kind, span, channel=None, severity=0.5):
     return {"type": kind, "start": span[0], "end": span[1], "channel": channel, "severity": severity, "meta": {}}
 
