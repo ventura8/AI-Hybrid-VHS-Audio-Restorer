@@ -350,28 +350,18 @@ def _janssen_passes(segment, span, first, damaged):
     return True
 
 
-def _from_history(past, excluded, count, order, rng):
-    """Continue the nearest usable clean run, keeping four samples per coefficient even beside pending damage."""
-    model = gap_synthesis.fit(past, excluded, order)
-    return None if model is None else model.take(count, rng)
-
-
-def synthesise(window, start, stop, order, seed, exclude=None):
+def synthesise(window, start, stop, order, seed, exclude=None, history=None):
     """Refills `window[start:stop]` from both sides' AR continuations; False when neither side can be modelled.
 
     The free responses (the programme carried on) meet in a linear crossfade, as coherent signals do; the noise parts
     (the floor, so a long hole is not left quiet) at equal power, as uncorrelated ones do.
     """
+    models = gap_synthesis.window_models(window, (start, stop), order, exclude, history)
+    if not any(models):
+        return False
     count = stop - start
     rng = np.random.default_rng(seed)
-    left = right = None
-    if exclude is not None:
-        mask = np.asarray(exclude, dtype=bool)
-        left, right = mask[:start], mask[stop:][::-1]
-    forward = _from_history(window[:start], left, count, order, rng)
-    backward = _from_history(window[stop:][::-1], right, count, order, rng)
-    if forward is None and backward is None:
-        return False
+    forward, backward = (model.take(count, rng) if model is not None else None for model in models)
     window[start:stop] = _joined(forward, _reversed(backward), count)
     return True
 
@@ -412,7 +402,7 @@ def _streamed(count, rate):
     return count > max(event_repair_lsar.MAX_GAP_SAMPLES, search)
 
 
-def fill_gap(window, start, stop, severity, rate, pick=None, exclude=None):
+def fill_gap(window, start, stop, severity, rate, pick=None, exclude=None, history=None):
     """A click or dropout refilled (`_refilled`, `exclude` the other damage not yet repaired); AR synthesis from the
     side that has audio where neither has room; a gap past `BURG_GAP_MAX_S` then takes the best-matching stretch of the
     recording with `two_pass_gap_similarity` on."""
@@ -421,7 +411,7 @@ def fill_gap(window, start, stop, severity, rate, pick=None, exclude=None):
         order = gap_order(severity, stop - start, rate)
         return bool(gap_synthesis.stream((start, stop), order, [0], len(window), access, lambda bounds, _: _within(exclude, *bounds)))
     filled = _refilled(window, start, stop, severity, rate, exclude) or synthesise(
-        window, start, stop, gap_order(severity, stop - start, rate), seed=start + stop, exclude=exclude
+        window, start, stop, gap_order(severity, stop - start, rate), seed=start + stop, exclude=exclude, history=history
     )
     return _copied(window, start, stop, rate, pick) or filled
 
@@ -682,8 +672,10 @@ def _aligned_mean(context):
     return (block * signs).mean(axis=1)
 
 
-def _repair_args(pick, exclude):
+def _repair_args(pick, exclude, history, channel):
     args = {"pick": pick} if pick is not None else {}
+    if history is not None:
+        args["history"] = functools.partial(history, channel)
     return {**args, "exclude": exclude} if exclude is not None else args
 
 
@@ -705,7 +697,15 @@ def _stream_gap(event, span, rate, shape, access, near):
     return gap_synthesis.stream(span, order, _channels(event, shape[1]), shape[0], access, pending)
 
 
-def repair_one(out, event, span, rate, near=None):
+def _history(event, span, bounds, frames, fetch, near):
+    """Keep the original file coordinates for bounded reads beyond a gap's local context."""
+    if bounds == (0, frames) or event["type"] not in event_plan.GAP_KINDS:
+        return None
+    source = fetch, functools.partial(_pending, near, event)
+    return functools.partial(gap_synthesis.edge_models, span, frames, source)
+
+
+def repair_one(out, event, span, rate, near=None, history=None):
     """Repairs one event on each of its channels of `out` (in place); returns how many channels changed. `near`
     (`event_plan.Near`) is the map's point damage seen from this event: a gap's fits leave out the damage not yet
     repaired, and a similarity copy never takes a stretch holding any."""
@@ -713,10 +713,12 @@ def repair_one(out, event, span, rate, near=None):
         return _stream_gap(event, span, rate, out.shape, _array_access(out), near)
     start, stop = span
     low, high = context_bounds(event, span, rate, len(out))
+    if history is None:
+        history = _history(event, span, (low, high), len(out), _array_access(out)[0], near)
     pick, changed = _gap_pick(out, event, ((start, stop), (low, high), rate), near), 0
     for channel in _channels(event, out.shape[1]):
         window = out[low:high, channel].astype(np.float64)
-        kwargs = _repair_args(pick, _pending(near, event, (low, high), channel))
+        kwargs = _repair_args(pick, _pending(near, event, (low, high), channel), history, channel)
         if REPAIRS[event["type"]](window, start - low, stop - low, severity_of(event), rate, **kwargs):
             out[start:stop, channel] = window[slice(start - low, stop - low)].astype(out.dtype)
             changed += 1
@@ -801,7 +803,8 @@ def _repair_window(event, span, shape, access):
     window = np.array(fetch(low, high), dtype=np.float32, copy=True)
     if "pick_memo" in event:
         event = {**event, "origin": low}
-    if not repair_one(window, event, (start - low, stop - low), rate, near(low)):
+    history = _history(event, span, (low, high), size[0], fetch, near(0))
+    if not repair_one(window, event, (start - low, stop - low), rate, near(low), history):
         return 0
     store(start, window[slice(start - low, stop - low)])
     return 1

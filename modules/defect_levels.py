@@ -27,6 +27,8 @@ CLIP_MIN_RUN = 3
 # run's edges are steep. On realistic-v2 a run at the peak of a hum fixture's bass crest read 0.0 dB.
 CLIP_MIN_DEPTH_DB = 0.05
 CLIP_FLAT = 0.002
+# Invalidate maps that measured slopes on rectified samples across a polarity change.
+CLIP_DEPTH_REVISION = 2
 DROPOUT_FRAME_S = 0.001
 # Three 1 ms frames: the shortest oxide dropout (5 ms with 0.5 ms edges) holds them, and the near-zero stretch of a
 # loud bass wave never does (single 2 ms frames there read 21-23 dB down on realistic-v2's music).
@@ -44,8 +46,8 @@ LEVEL_FLOOR_DBFS = -120.0
 def _clip_depth_db(samples, lo, hi):
     """How far past the plateau the clipped run `[lo, hi)` would have reached, in dB (the module docstring)."""
     level = float(np.mean(np.abs(samples[lo:hi])))
-    edges = [abs(abs(samples[lo]) - abs(samples[lo - 1])) if lo > 0 else 0.0]
-    edges.append(abs(abs(samples[hi - 1]) - abs(samples[hi])) if hi < len(samples) else 0.0)
+    edges = [abs(samples[lo] - samples[lo - 1]) if lo > 0 else 0.0]
+    edges.append(abs(samples[hi - 1] - samples[hi]) if hi < len(samples) else 0.0)
     overshoot = max(edges) * (hi - lo) / 4.0
     return float(20.0 * np.log10((level + overshoot) / max(level, 1e-12)))
 

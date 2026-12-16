@@ -43,6 +43,14 @@ def test_alternating_peaks_are_not_a_plateau():
     assert not defect_levels.clip_events([0, 1, -1, 1, 0], (1, 1), 0, (0, 5), 0)
 
 
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_plateau_between_opposite_peaks_keeps_its_edge_slope(sign):
+    samples = [0, -sign, sign, sign, sign, -sign, 0]
+    events = defect_levels.clip_events(samples, (1, 1), 0, (0, len(samples)), 0)
+    assert fields(events, "start", "end") == [(2, 5)]
+    assert events[0]["severity"] == pytest.approx(20 * np.log10(1.0 + 2.0 * 3 / 4.0))
+
+
 def test_each_polarity_clips_at_its_own_level():
     samples = np.concatenate([[0.0, -0.5], np.full(4, -0.8), [-0.5, 0.0, 0.6, 1.0, 0.6]])
     events = defect_levels.clip_events(samples, (1.0, 0.8), 0, (0, len(samples)), 0)

@@ -1209,12 +1209,14 @@ each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
   (order 48 to 96), which read 1-3 dB better there; a gap past 80 ms, where
   AR starts to fail, takes LSAR at twice that order up to 262,144 samples.
   At order 192 the band then occupies at most 386 MiB before solver
-  workspace. Longer gaps use AR synthesis. Once the gap also exceeds
-  the optional similarity search, each channel searches outwards from
-  both edges in blocks of 4096 samples. A pending clip can cover several
-  blocks. The model uses up to 4096 consecutive clean samples and advances
-  across the skipped damage without drawing noise. The repair writes in
-  blocks of 32,768 samples, carrying the filter state between blocks and
+  workspace. Longer gaps use AR synthesis. If a channel has no usable
+  history in its local window, it searches outwards from both gap edges
+  in blocks of 4096 samples. A pending clip can cover several blocks.
+  The model uses up to 4096 consecutive clean samples and advances across
+  the skipped damage without drawing noise. Gaps beyond both the band
+  limit and the optional similarity search use this search from the
+  start. The repair streams those gaps in blocks of 32,768 samples,
+  carrying the filter state between blocks and
   fading the two predictions across the whole gap. A single usable edge
   can supply the entire fill.
   The map keeps one event even for a mute spanning many detector blocks.
@@ -2135,7 +2137,10 @@ its type, sample span, channel and severity. Pass 1 writes it
 - crackle: a run of 2 or more clicks a second over 2 s, in impulses per
   second; a run that keeps the field rate (50 or 59.94 Hz, one field or one
   frame apart) is head-switching buzz instead;
-- clip and dropout: the depth in dB (`modules/defect_levels.py`);
+- clip and dropout: the depth in dB (`modules/defect_levels.py`). A clip
+  needs at least three consecutive samples near the same polarity's peak.
+  The detector measures the slope across each edge before taking its
+  magnitude, so an opposite peak still counts as a steep edge.
 - hum, whistle and the field-rate comb buzz: the excess in dB; wow: the
   line-rate tone's drift in cents (`modules/defect_spans.py`). Hum and buzz
   must hold for two 4 s spans. The buzz comb takes each harmonic's loudest

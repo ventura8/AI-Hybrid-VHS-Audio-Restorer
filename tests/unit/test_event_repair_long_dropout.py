@@ -96,11 +96,14 @@ def test_no_clean_edge_leaves_the_gap_alone():
 
 
 @pytest.mark.parametrize("leading", [False, True])
-def test_stream_finds_clean_history_beyond_a_pending_clip(leading):
+@pytest.mark.parametrize("length", [4096, LIMIT + 1])
+def test_gap_finds_clean_history_beyond_a_pending_clip(leading, length, monkeypatch):
+    monkeypatch.setattr(event_repair.cfg, "TWO_PASS_GAP_SIMILARITY", False)
     history = 4096
-    gap = slice(0, LIMIT + 1) if leading else slice(480 + history, 480 + history + LIMIT + 1)
+    start = 0 if leading else 480 + history
+    gap = slice(start, start + length)
     clip = slice(gap.stop, gap.stop + history) if leading else slice(480, gap.start)
-    audio = np.random.default_rng(42).normal(0, 0.01, (480 + history + LIMIT + 1, 2)).astype(np.float32)
+    audio = np.random.default_rng(42).normal(0, 0.01, (480 + history + length, 2)).astype(np.float32)
     audio[gap] = 0.0
     audio[clip, 0] = 1.0
     defects = _map(gap.start, gap.stop)
@@ -111,6 +114,30 @@ def test_stream_finds_clean_history_beyond_a_pending_clip(leading):
     audio[clip, 0] = -1.0
     other, _ = event_repair.repair_array(audio, RATE, defects)
     np.testing.assert_array_equal(repaired[gap], other[gap])
+
+
+def test_short_gap_reads_past_several_masked_blocks_without_widening_its_window(monkeypatch):
+    monkeypatch.setattr(event_repair.cfg, "TWO_PASS_GAP_SIMILARITY", False)
+    block = gap_synthesis.HISTORY_SAMPLES
+    stop = 64
+    clean = stop + 9 * block - 2
+    defects = _map(0, stop)
+    defects["events"].append({"type": "clip", "channel": 0, "start": stop, "end": clean})
+    reads = []
+
+    def fetch(lo, hi):
+        reads.append((lo, hi))
+        assert hi - lo <= block + stop
+        return np.random.default_rng(lo).normal(0, 0.01, (hi - lo, 1)).astype(np.float32)
+
+    def store(first, rows):
+        assert (first, len(rows)) == (0, stop)
+        assert np.std(rows) > 0.001
+        raise FirstWrite
+
+    with pytest.raises(FirstWrite):
+        event_repair._repair_spans((clean + 480, 1), RATE, defects, (fetch, store))
+    assert reads == [(0, stop + block), (clean, clean + 480)]
 
 
 @pytest.mark.parametrize("leading", [False, True])

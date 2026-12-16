@@ -43,6 +43,19 @@ def fit(past, excluded, order, skip=0):
     return None
 
 
+def window_models(window, span, order, exclude, history):
+    """Keep local predictions when either side fits. Otherwise search the recording with its full damage map."""
+    start, stop = span
+    left = right = None
+    if exclude is not None:
+        mask = np.asarray(exclude, dtype=bool)
+        left, right = mask[:start], mask[stop:][::-1]
+    models = fit(window[:start], left, order), fit(window[stop:][::-1], right, order)
+    if not any(models) and history is not None:
+        return history(order)
+    return models
+
+
 def _bounds(edge, near, far):
     """Absolute sample bounds for two distances measured outwards from a gap edge towards a file edge."""
     origin, end = edge
@@ -93,14 +106,18 @@ def _edge(edge, channel, order, source):
     return None
 
 
+def edge_models(span, frames, source, channel, order):
+    """Fit from the recording's true edges when a local window is insufficient or the gap must be streamed."""
+    start, stop = span
+    return _edge((start, 0), channel, order, source), _edge((stop, frames), channel, order, source)
+
+
 def stream(span, order, channels, frames, access, pending):
     """Fill each channel from its true edges. Keep one model per side and count each changed channel once."""
-    start, stop = span
     source = access[0], pending
     changed = 0
     for channel in channels:
-        left = _edge((start, 0), channel, order, source)
-        right = _edge((stop, frames), channel, order, source)
+        left, right = edge_models(span, frames, source, channel, order)
         if left is not None or right is not None:
             _write(span, channel, (left, right), access)
             changed += 1
