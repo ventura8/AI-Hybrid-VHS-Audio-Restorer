@@ -73,6 +73,18 @@ def test_read_params_and_norm_alpha(tmp_path):
     assert dfn_denoise.norm_alpha(params) == pytest.approx(0.99)
 
 
+@pytest.mark.parametrize("tau", [-1.0, 0.0, float("nan"), float("inf"), 1e30])
+def test_invalid_smoothing_fails_before_rounding(tau):
+    """Even a finite time constant can give exactly 1.0, which no precision can round down."""
+    with patch.object(dfn_denoise, "round", create=True, side_effect=AssertionError("unbounded rounding")):
+        with pytest.raises(ValueError, match="norm_tau"):
+            dfn_denoise.norm_alpha(dfn_denoise.Params(norm_tau=tau))
+
+
+def test_smoothing_can_need_more_than_three_places():
+    assert dfn_denoise.norm_alpha(dfn_denoise.Params(norm_tau=100.0)) == pytest.approx(0.9999)
+
+
 def test_erb_widths_match_libdf():
     """The bands sum to the 481 bins and match the official build band for band."""
     widths = dfn_denoise.erb_widths(PARAMS)
@@ -122,6 +134,17 @@ def test_attenuation_limit_never_outputs_silence():
     out = dfn_denoise.enhance_spectrum(spec, np.zeros((4, 32), np.float32), np.zeros((4, 96, 5), np.complex64), PARAMS, 24.0)
     assert np.allclose(np.abs(out), 10 ** (-24 / 20))
     assert dfn_denoise.attenuation_limit(-12.0) == pytest.approx(10 ** (-12 / 20))
+
+
+def test_opposing_deep_filter_cannot_cancel_the_attenuation_floor():
+    spec = np.zeros((1, 481), np.complex64)
+    spec[0, :3] = 1.0, 1j, 1.0 + 1j
+    lim = dfn_denoise.attenuation_limit(24.0)
+    coefs = np.zeros((1, 96, 5), np.complex64)
+    coefs[0, :3, 2] = -0.05, -lim / (1.0 - lim), 1.0
+    out = dfn_denoise.enhance_spectrum(spec, np.ones((1, 32), np.float32), coefs, PARAMS, 24.0)
+    np.testing.assert_allclose(np.abs(out[0, :2]), lim, rtol=1e-6)
+    np.testing.assert_array_equal(out[0, 2:], spec[0, 2:])
 
 
 def test_enhance_with_identity_networks_returns_input():
@@ -239,13 +262,20 @@ def test_denoise_without_model_returns_none(tmp_path):
     assert dfn_denoise.denoise(tmp_path / "in.wav", tmp_path, model_dir=tmp_path) is None
 
 
-def test_denoise_or_falls_back_and_removes_partial(tmp_path):
-    """A failure removes the stage's output and runs the fallback; an absent model runs it too."""
+def test_denoise_or_preserves_a_completed_output_on_retry(tmp_path):
+    """Session loading fails before the atomic writer even opens its partial."""
     target = dfn_denoise.target_path(tmp_path / "in.wav", tmp_path)
-    target.write_bytes(b"partial")
-    with patch.object(dfn_denoise, "denoise", side_effect=RuntimeError("cuda")):
+    target.write_bytes(b"completed")
+    with (
+        patch.object(dfn_denoise, "load_sessions", side_effect=RuntimeError("cuda")),
+        patch.object(Path, "unlink", autospec=True) as unlink,
+    ):
         assert dfn_denoise.denoise_or(tmp_path / "in.wav", tmp_path, lambda: "fallback") == "fallback"
-    assert not target.exists()
+    unlink.assert_not_called()
+    assert target.read_bytes() == b"completed"
+
+
+def test_denoise_or_only_falls_back_without_a_result(tmp_path):
     with patch.object(dfn_denoise, "denoise", return_value=None):
         assert dfn_denoise.denoise_or(tmp_path / "in.wav", tmp_path, lambda: "fallback") == "fallback"
     with patch.object(dfn_denoise, "denoise", return_value=Path("done.wav")):

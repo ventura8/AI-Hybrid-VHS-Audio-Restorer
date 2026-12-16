@@ -24,10 +24,10 @@ def _ramp_step():
     return kernel.max() / kernel.sum()
 
 
-def _old_curve(timeline, rows, table):
+def _old_curve(timeline, rows, table, times):
     """The unramped curve: the smoothed rows read at each frame's tape position (`control_curves.per_frame`)."""
     offsets = control_curves.offset_rows(timeline, "noise_bias", table)
-    framed = control_curves.per_frame(timeline, offsets, rows, _times())
+    framed = control_curves.per_frame(timeline, offsets, rows, times)
     return np.clip(1.0 + framed, *control_curves.LIMITS["noise_bias"])
 
 
@@ -40,13 +40,14 @@ def test_joined_pieces_ramp():
 
 
 def test_contiguous_keeps_bytes():
+    times = np.arange(0, COUNT * HOP / RATE, 1024 / RATE)
+    assert times[0] < 10.0 < times[-1]
     for pieces in ([(0, COUNT * HOP, 0)], [(0, 100 * HOP, 0), (100 * HOP, COUNT * HOP, 100 * HOP)]):
         timeline = _timeline(pieces)
-        times = _times()
         rows = timeline.rows_at(times)
         table = control_table.parse_table("speech.faint noise_bias=2")
         out = control_curves.suppressor_curves(timeline, rows, SETTINGS, table, times)["noise_bias"]
-        assert out.tobytes() == _old_curve(timeline, rows, table).tobytes()
+        assert out.tobytes() == _old_curve(timeline, rows, table, times).tobytes()
 
 
 def test_zero_table_is_none():
@@ -104,7 +105,7 @@ def test_joined_plateau_keeps_value():
     table = control_table.parse_table("speech.faint noise_bias=2")
     out = control_curves.suppressor_curves(timeline, rows, SETTINGS, table, times)["noise_bias"]
     far = np.abs(times - 5.0) >= 0.5
-    assert np.array_equal(out[far], _old_curve(timeline, rows, table)[far])
+    assert np.array_equal(out[far], _old_curve(timeline, rows, table, times)[far])
     # At the join and across the window's edges (the plateau's own row-grid steps lie further out).
     near = np.abs(times[1:] - 5.0) <= 0.6
     assert np.max(np.abs(np.diff(out))[near]) <= 2.0 * _ramp_step() + 1e-9

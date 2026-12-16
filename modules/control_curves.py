@@ -43,16 +43,15 @@ from modules.ear import hiss_floor, hiss_pause
 
 from .config import TWO_PASS_CONTROL_AUDIBILITY, TWO_PASS_CONTROL_TABLE
 from .control_table import AUDIBILITY_CLASSES, BOUNDS, CELLS, KNOBS, ROUTES, bounded, default_table, encode_table, parse_table
+from .vhs_analysis import EPS as ANALYSIS_EPS
 
 # The table's grammar lives in `control_table` (config.py validates the key with it); its names stay importable here.
 __all__ = ["AUDIBILITY_CLASSES", "BOUNDS", "CELLS", "KNOBS", "ROUTES", "bounded", "default_table", "encode_table", "parse_table"]
 
 AUDIBILITY_EDGES_DB = (-60.0, -45.0, -30.0)
 # The ear binning's edges on the excess over the threshold in quiet (dB): inaudible under 0 (under the threshold at
-# the listener's level), faint 0-35, audible 35-42, loud over 42. On Tata 000-017 at 86.8 dB SPL (201,583 rows,
-# 2026-12-07) the speech rows' excess reads 24.6 / 34.8 / 41.3 / 49.8 dB at its 5th / 33rd / 67th / 95th
-# percentiles, so 35 and 42 are its tertiles: speech 34 / 36 / 30 % faint / audible / loud, mixed 33 / 35 / 32 %,
-# music 45 / 23 / 32 %, silence 27 % inaudible and 73 % faint. The learner's 0/6/15 put 99.5 % of the rows in loud.
+# the listener's level), faint 0-35, audible 35-42, loud over 42. The upper edges came from the Tata speech
+# tertiles before the conversion to band power. Recount the cells before tuning the table.
 EAR_EDGES_DB = (0.0, 35.0, 42.0)
 BINNINGS = ("relative", "ear")
 LOUD_PERCENTILE = 90.0
@@ -84,17 +83,32 @@ def _rows_of(seconds, timeline):
 
 
 def finite_percentile(values, percentile):
-    """`np.percentile` over the finite values only (a digital-silence row reads -inf, a failed one NaN); 0 when none
-    is finite. On all-finite values it is `np.percentile` itself."""
+    """`np.percentile` over the finite values only, or 0 when none is finite."""
     values = np.asarray(values)
     finite = values[np.isfinite(values)]
     return np.percentile(finite, percentile) if finite.size else np.float64(0.0)
 
 
+def _loud_reference(timeline):
+    """Pass 1 adds EPS before taking the log, so even a digital mute has a finite level."""
+    levels = np.asarray(timeline.rows["level_db"])
+    return finite_percentile(levels[levels > 10.0 * np.log10(ANALYSIS_EPS)], LOUD_PERCENTILE)
+
+
 def audibility(timeline):
     """Per row, the hiss floor over the tape's loud rows in dB (smoothed over HISS_SMOOTH_S)."""
     hiss = nan_median(timeline.hiss_db(), _rows_of(HISS_SMOOTH_S, timeline))
-    return hiss - finite_percentile(timeline.rows["level_db"], LOUD_PERCENTILE)
+    return hiss - _loud_reference(timeline)
+
+
+def _band_offset_db(rate, centres):
+    """Convert pass 1's per-bin valleys to band power on its own FFT grid, with the CRT bins excluded."""
+    freqs = np.fft.rfftfreq(hiss_floor.FRAME, 1.0 / rate)
+    index, layout = hiss_floor.band_layout(freqs, rate)
+    if not np.array_equal(layout, centres):
+        return 0.0  # A custom band layout has no known bin counts.
+    counts = hiss_pause.band_counts(index, len(centres))
+    return 10.0 * np.log10(np.maximum(counts, 1.0))
 
 
 def ear_margin(timeline):
@@ -102,7 +116,7 @@ def ear_margin(timeline):
     `level_db`) at `hiss_floor.L_CRIT_DB`: the max over bands of 2 kHz and up of the w(f)-weighted, band-smoothed
     level less Terhardt's threshold less 3 dB (`hiss_pause.hiss_margin`, row by row), smoothed over HISS_SMOOTH_S."""
     centres = np.asarray(timeline.centres, dtype=np.float64)
-    rel = np.asarray(timeline.rows["floor_db"], dtype=np.float64) - finite_percentile(timeline.rows["level_db"], LOUD_PERCENTILE)
+    rel = np.asarray(timeline.rows["floor_db"], dtype=np.float64) + _band_offset_db(timeline.rate, centres) - _loud_reference(timeline)
     rel = np.where(np.isfinite(rel), rel, np.nan)
     level = hiss_pause.smoothed(hiss_pause.weighted(rel, centres))
     bands = centres >= hiss_pause.HISS_FROM_HZ
@@ -224,7 +238,9 @@ def _piece_rows(timeline, times):
     """Per frame (render seconds), the centres of the first and last rows of the tape piece it plays, so `per_frame`
     never reads toward a row the render does not play there (dropped tape, the far side of a cut): within its piece's
     last half row a frame holds the edge row's value."""
-    position = times * float(timeline.rate)
+    # A padded STFT frame can still overlap the audio after its centre passes the end.
+    last_lo, last_hi, last_offset = timeline.pieces[-1]
+    position = np.minimum(times * float(timeline.rate), last_offset + last_hi - last_lo - 1)
     low = np.full(len(times), -np.inf)
     high = np.full(len(times), np.inf)
     for lo, hi, offset in timeline.pieces:

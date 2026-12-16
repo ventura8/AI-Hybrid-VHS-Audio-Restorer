@@ -1104,21 +1104,20 @@ pass and is not comparable with a later one.
   mapped through the warp's inverse before they bound the piece's rows,
   which count the raw tape (v1.5.2, glide 5); without a warp nothing moves.
 - `two_pass_control_audibility` (`relative`) says how a row's hiss is
-  classed. `relative` bins the hiss floor against the loud rows' 90th
-  percentile at -60, -45 and -30 dB. With the loud rows at the calibrated
+  classed. Both methods exclude digital mutes from the 90th percentile
+  that sets the loud reference. `relative` bins the hiss floor against
+  that reference at -60, -45 and -30 dB. With the loud rows at the calibrated
   listener's 86.8 dB SPL a floor at -60 still plays near 27 dB SPL, 20-30 dB
   over the threshold in quiet at 3-8 kHz, so `relative` calls pause hiss
   inaudible that the ear's `hiss_pause_excess_db` reads as clearly audible.
   `ear` classes each row by its hiss floor's excess over Terhardt's threshold
   less 3 dB with the loud rows at the ear's critical level
-  (`hiss_floor.L_CRIT_DB`), each band weighted by w(f) and smoothed as the
-  pause reading does (`hiss_pause.hiss_margin`), at 0, 35 and 42 dB
-  (inaudible, faint, audible, loud). 0 is the threshold at the listener's
-  level; 35 and 42 are the tertiles of the speech rows' excess on Tata
-  000-017 (34.8 and 41.3 dB, 201,583 rows, 2026-12-07), where the earlier
-  0/6/15 put 99.5% of the rows in `loud`. They split speech 34/36/30%
-  (faint, audible, loud), mixed 33/35/32%, music 45/23/32%, and the silence
-  rows 27% inaudible and 73% faint. The `ear` binning enters the
+  (`hiss_floor.L_CRIT_DB`). It converts each per-bin valley to band power
+  using pass 1's bin counts before weighting and smoothing as in
+  `hiss_pause.hiss_margin`. The edges remain 0, 35 and 42 dB (inaudible,
+  faint, audible, loud). The upper edges came from speech tertiles on Tata
+  000-017 (34.8 and 41.3 dB, 2026-12-07) before the conversion. Recount
+  the cells before tuning the table. The `ear` binning enters the
   suppressor's output name; at the all-zero table either binning is a no-op.
   `scripts/control_cell_census.py` runs pass 1 alone (CPU, low priority) on
   a tape list and counts the frames of each route and audibility cell under
@@ -5937,8 +5936,9 @@ off: no output changes until the AI ear confirms one per region.
   the gain domain (`modules/two_pass_switch.py`), and no preset renders it
   a second time.
 - `dfn_atten_lim_db` (default 24.0, 1-60): DeepFilterNet3's attenuation
-  limit, the noisy spectrum mixed back at 10^(-limit/20). The ear picks the
-  value; it is never off.
+  limit. The noisy spectrum is mixed back at 10^(-limit/20). If phase
+  cancellation leaves a bin below that floor, it takes the scaled input
+  instead. The limit applies before overlap-add.
 
 `scripts/download_extra_denoisers.py` fetches both checksum-pinned
 (2026-12-02: 8.0 MB in 2 s, 264 MB in 12 s; on disk 8.6 MB and 273 MB).
@@ -5952,14 +5952,14 @@ the three networks; `modules/dfn_denoise.py` ports libDF's STFT (Vorbis
 window, 960/480), its ERB and complex features with their running
 normalisations, the two-frame look-ahead, the ERB mask, the 5-tap deep
 filter on the lowest 96 bins and the attenuation limit, as `df.enhance`
-runs them offline. On a 30 s Tata excerpt the port matched the official
-torch `df.enhance` on the same weights to 76.7 dB SNR (24 dB limit) and
+runs them offline. Before the cancellation guard, on a 30 s Tata excerpt
+the port matched torch `df.enhance` to 76.7 dB SNR (24 dB limit) and
 78.7 dB (12 dB limit). No new dependency enters the main venv.
 
 libDF's real-time runtime zeroes a frame whose local SNR reads under -10 dB;
-`df.enhance` has no such gating, and neither has the port. The limit floors
-every frame: on a -10 dB SNR mix of a realistic-v2 target and white noise no
-100 ms frame lost more than 24.5 dB and none went silent.
+`df.enhance` has no such gating, and neither has the port. Before the
+cancellation guard, on a -10 dB SNR mix of a realistic-v2 target and white
+noise no 100 ms frame lost more than 24.5 dB and none went silent.
 
 Long files render in 60 s pieces with 8 s of real audio either side and a
 0.5 s crossfade, each channel on its own, resampled to 48 kHz and back with

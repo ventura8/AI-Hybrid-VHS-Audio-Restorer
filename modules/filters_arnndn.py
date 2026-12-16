@@ -10,6 +10,7 @@ import urllib.parse
 from pathlib import Path
 
 from .config import ARNNDN_MODEL
+from .hygiene import atomic_target
 from .utils import MODELS_DIR, log_msg
 from .version import __version__
 
@@ -114,20 +115,14 @@ def _download_arnndn_model(model_name, target_path):
     """Downloads an RNNoise (.rnnn) model file automatically from remote repository."""
     log_msg(f"  [System] ARNNDN model '{model_name}' not found locally. Downloading...")
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    temp_target = target_path.with_suffix(f"{target_path.suffix}.tmp")
 
     try:
         data = _fetch_remote_model_bytes(model_name)
-        with open(temp_target, "wb") as f:
+        with atomic_target(target_path, unique=True) as temp_target, open(temp_target, "wb") as f:
             f.write(data)
-        if target_path.exists():
-            target_path.unlink()
-        temp_target.rename(target_path)
         log_msg(f"  [System] Successfully downloaded ARNNDN model: {target_path.name}")
         return target_path.resolve()
     except Exception as exc:
-        if temp_target.exists():
-            temp_target.unlink()
         log_msg(f"  [Warning] Failed to auto-download ARNNDN model '{model_name}': {exc}", is_error=True)
         return None
 

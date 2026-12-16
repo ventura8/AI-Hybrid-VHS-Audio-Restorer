@@ -13,13 +13,12 @@ and the attenuation limit live in `libDF` (Rust) and `df.enhance`; this module i
 port of those for offline use, so the model runs without the `deepfilternet` package (its
 Rust core builds from source under MSVC, it pins numpy below 2 and imports a removed
 torchaudio module; `modules/deepfilter_denoise.py` keeps that path) and without a new
-dependency: onnxruntime-gpu is already the main venv's. The port matches `df.enhance` on the
-same audio (`tests/unit/test_dfn_denoise.py` pins the pieces; the comparison is in
-`docs/configuration.md`, "Model Switch Candidates").
+dependency: onnxruntime-gpu is already the main venv's. For the comparison with `df.enhance`
+before the cancellation guard, see `docs/configuration.md`, "Model Switch Candidates".
 
 The attenuation limit (`dfn_atten_lim_db`, 24 dB until the ear picks) mixes the noisy
-spectrum back in, `lim * noisy + (1 - lim) * enhanced`: no frame ends quieter than the limit
-under its input. The real-time runtime's stage gating, which zeroes a frame whose local SNR
+spectrum back in, `lim * noisy + (1 - lim) * enhanced`. A bin that cancels below the limit
+keeps the scaled input. The real-time runtime's stage gating, which zeroes a frame whose local SNR
 reads under -10 dB, is not ported: this path never outputs silence for noise.
 
 Long files are rendered in 60 s pieces with 8 s of real audio either side as context and a
@@ -86,10 +85,13 @@ def read_params(config_path):
 
 def norm_alpha(params):
     """The normalisations' smoothing factor, rounded as `df.utils.get_norm_alpha` rounds it (0.99 for DFN3)."""
+    if not (params.norm_tau > 0 and min(params.sr, params.hop_size) > 0):
+        raise ValueError("DFN3 needs positive sr, hop_size and norm_tau")
     exact = math.exp(-params.hop_size / params.sr / params.norm_tau)
-    precision, alpha = 3, 1.0
-    while alpha >= 1.0:
-        alpha = round(exact, precision)
+    if exact >= 1.0:
+        raise ValueError("DFN3 norm_tau gives no smoothing update")
+    precision = 3
+    while (alpha := round(exact, precision)) >= 1.0:
         precision += 1
     return alpha
 
@@ -204,7 +206,9 @@ def enhance_spectrum(spec, gains, coefs, params, atten_lim_db):
     enhanced = spec * np.repeat(gains, widths, axis=1)
     enhanced[:, : params.nb_df] = deep_filter(spec, coefs, params)
     lim = attenuation_limit(atten_lim_db)
-    return (spec * lim + enhanced * (1.0 - lim)).astype(np.complex64)
+    floor = spec * lim
+    mixed = floor + enhanced * (1.0 - lim)
+    return np.where(np.abs(mixed) < np.abs(floor), floor, mixed).astype(np.complex64)
 
 
 def enhance(audio, sessions, params, atten_lim_db):
@@ -349,6 +353,5 @@ def denoise_or(input_wav, output_dir, fallback, atten_lim_db=DEFAULT_ATTEN_LIM_D
     except STAGE_FAILURES as exc:
         reraise_unrecoverable(exc)
         log_msg(f"    [DFN3] Failed ({type(exc).__name__}: {str(exc)[:80]}); falling back.", level="WARNING")
-        target_path(input_wav, output_dir).unlink(missing_ok=True)
         produced = None
     return produced if produced is not None else fallback()
