@@ -268,13 +268,13 @@ def test_cb_arnndn_model_resolution():
     )
 
 
-def test_validate_arnndn_file_integrity_corrupt_deleted(tmp_path):
-    """Corrupt model file is automatically deleted when SHA-256 verification fails."""
+def test_validate_arnndn_file_integrity_rejects_corruption_without_unlinking(tmp_path):
+    """Only publication of a verified download should replace the file."""
     model_file = tmp_path / "cb.rnnn"
     model_file.write_bytes(b"corrupt model bytes")
 
     assert modules.filters_arnndn._validate_arnndn_file_integrity(model_file, "cb.rnnn") is False
-    assert not model_file.exists()
+    assert model_file.read_bytes() == b"corrupt model bytes"
 
 
 def test_validate_arnndn_file_integrity_valid_retained(tmp_path):
@@ -289,7 +289,7 @@ def test_validate_arnndn_file_integrity_valid_retained(tmp_path):
 
 
 def test_resolve_arnndn_model_path_redownloads_corrupt_file(tmp_path, monkeypatch):
-    """A corrupt local model is purged and replaced via auto-download."""
+    """A corrupt local model is replaced via auto-download."""
     monkeypatch.chdir(tmp_path)
     store = tmp_path / "package_models"
     store_dir = store / "arnndn"

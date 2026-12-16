@@ -259,9 +259,8 @@ def _render_alternate(original, where, incumbent, spec):
     tp = _tp()
     engine, overrides, duration = spec
     strategy = incumbent.strategy if engine == incumbent.engine else tp._scan(original, engine)
-    stamp = fingerprint(
-        engine, overrides, _plain(strategy), sf.info(str(original)).frames, duration, config_digest(), *_model_stamp(overrides)
-    )
+    frames = sf.info(str(original)).frames
+    stamp = fingerprint(engine, overrides, _plain(strategy), frames, duration, config_digest(overrides), *_model_stamp(overrides, engine))
     if not overrides:
         fresh_dir(where, stamp)
         return tp.render(original, where, engine, strategy, duration)
@@ -270,12 +269,11 @@ def _render_alternate(original, where, incumbent, spec):
     return presets.run_child(original, where, engine, strategy, overlay, where.parent / "stage_cache")
 
 
-def _model_stamp(overrides):
-    """The stamps of the models `overrides` names (`override_model_stamps`): the switched model's code and weights, an
-    APL model's weights; none without a model, so every other alternate keeps its stamp."""
+def _model_stamp(overrides, engine=APL):
+    """Stamp the alternate's effective switch and any named APL model overrides."""
     from .two_pass_group_presets import override_model_stamps
 
-    return override_model_stamps(overrides)
+    return override_model_stamps(overrides, engine)
 
 
 @timed("group regions")

@@ -526,8 +526,8 @@ _NUMERIC_CONFIG_FIELDS = (
     # The lowest frequency `two_pass_linear_hiss_cap` holds the tracked print's raise at on linear-only spans.
     ("two_pass_linear_hiss_cap_hz", float, 12000.0, 4000.0, 24000.0),
     # DeepFilterNet3's attenuation limit (modules/dfn_denoise.py), read only when neural_model_switch names it:
-    # the noisy spectrum mixed back at 10^(-limit/20), so no frame ends more than the limit under its input and
-    # the model never outputs silence. Bounded away from 0 (no limit) and 100 (libDF's "off"); 24 until the ear picks.
+    # each bin keeps at least 10^(-limit/20) of its input magnitude before overlap-add. Reconstructed frame levels
+    # can vary. Bounded away from 0 (no limit) and 100 (libDF's "off"). The ear has yet to confirm 24.
     ("dfn_atten_lim_db", float, 24.0, 1.0, 60.0),
 )
 _BOOL_CONFIG_FIELDS = (

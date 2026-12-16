@@ -47,6 +47,15 @@ def test_curve_without_times_reads_rows():
     assert np.array_equal(control_curves.per_frame(timeline, offsets, rows), offsets[rows])
 
 
+def test_padded_last_frame_holds_the_last_played_row():
+    timeline = _timeline()
+    timeline.pieces = [(0, 100 * HOP, 0)]
+    times = np.array([480000, 480256]) / RATE
+    offsets = np.arange(COUNT, dtype=np.float64)
+    out = control_curves.per_frame(timeline, offsets, timeline.rows_at(times), times)
+    np.testing.assert_array_equal(out, [99.0, 99.0])
+
+
 def test_clipped_offset_is_logged(caplog):
     with caplog.at_level(logging.WARNING, logger=control_table.__name__):
         table = control_table.parse_table("speech.loud noise_bias=5; music.faint gain_floor_db=-20")

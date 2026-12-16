@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import config as cfg
-from . import hygiene
+from . import control_table, hygiene
 
 FINGERPRINT = "fingerprint.txt"
 
@@ -89,10 +89,22 @@ NON_RENDER_KEYS = (
 )
 
 
-def config_digest():
-    """A hash of the configuration values a render depends on (`cfg.CONFIG` without `NON_RENDER_KEYS`): a resume
-    after a settings change re-renders rather than reuse a render made under the old ones."""
-    return fingerprint({key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS})
+def _curve_stamp(settings):
+    """Only active curves depend on the calculation revision. Invalid tables fall back to zero at config load."""
+    key = "two_pass_control_curves"
+    if not cfg._coerce_bool(settings.get(key, False), key, False):
+        return []
+    try:
+        table = control_table.parse_table(settings.get("two_pass_control_table"))
+    except ValueError:
+        return []
+    return control_table.calculation_stamp(table)
+
+
+def config_digest(overrides=None):
+    """Hash the render settings and any active curve revision. Child stamps already include the overrides themselves."""
+    settings = {key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS}
+    return fingerprint(settings, *_curve_stamp({**settings, **(overrides or {})}))
 
 
 def _clear(folder):

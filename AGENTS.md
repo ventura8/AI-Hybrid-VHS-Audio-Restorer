@@ -57,8 +57,8 @@ alignment:
   and the CPU DTW path falls back to shift today (`docs/configuration.md`).
 - **Model Switch Candidates** (2026-12-02, all off): `neural_model_switch`
   runs DeepFilterNet3 (official ONNX on the main venv's onnxruntime-gpu,
-  `modules/dfn_denoise.py`, a NumPy port of libDF matching `df.enhance` to
-  77 dB, `dfn_atten_lim_db` 24 so it never outputs silence) or the Moliner &
+  `modules/dfn_denoise.py`, a NumPy port of libDF with a 24 dB attenuation
+  limit per bin before overlap-add, `dfn_atten_lim_db`) or the Moliner &
   Valimaki historical-music U-Net (`tools/historical-denoise/` TensorFlow
   venv, CPU, `modules/historical_music_denoise.py`; since v1.5.2 each 5 s
   segment sees 8 s of real context either side) in place of the neural

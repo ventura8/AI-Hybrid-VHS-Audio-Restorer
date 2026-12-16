@@ -49,7 +49,7 @@ READ_SITES = {
     "apl_sibilant_guard_hz": ("APL_SIBILANT_GUARD_HZ", {"sibilant_guard.py:*"}),
     "apl_sibilant_hf_share_min": ("APL_SIBILANT_HF_SHARE_MIN", {"sibilant_guard.py:*"}),
     "enable_pause_floor": ("ENABLE_PAUSE_FLOOR", {"pause_floor.py:*"}),
-    "two_pass_control_table": ("TWO_PASS_CONTROL_TABLE", {"control_curves.py:*"}),
+    "two_pass_control_table": ("TWO_PASS_CONTROL_TABLE", {"control_curves.py:*", "two_pass_stamps.py:_curve_stamp"}),
     "two_pass_control_audibility": ("TWO_PASS_CONTROL_AUDIBILITY", {"control_curves.py:*"}),
     "pause_floor_fill_db": ("PAUSE_FLOOR_FILL_DB", {"pause_floor.py:*"}),
     "pause_floor_quiet_percentile": ("PAUSE_FLOOR_QUIET_PERCENTILE", {"pause_floor.py:*"}),
@@ -168,7 +168,7 @@ READ_SITES = {
     "two_pass_linear_hiss_cap_hz": ("TWO_PASS_LINEAR_HISS_CAP_HZ", {"reference_suppress.py:*"}),
     "two_pass_control_curves": (
         "TWO_PASS_CONTROL_CURVES",
-        {"two_pass_maps.py:*", "reference_suppress.py:*", "pause_floor.py:*"},
+        {"two_pass_maps.py:*", "reference_suppress.py:*", "pause_floor.py:*", "two_pass_stamps.py:_curve_stamp"},
     ),
     # Pass 1 writes the defect map (two_pass_maps.write_defect_map) for event repair to read.
     "two_pass_defect_map": ("TWO_PASS_DEFECT_MAP", {"two_pass_maps.py:*"}),
