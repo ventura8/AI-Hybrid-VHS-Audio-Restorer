@@ -23,6 +23,14 @@ def test_empty_corpus_stops_before_a_search(tmp_path):
         corpus.load_clips(path)
 
 
+def test_empty_tuning_manifest_stops_before_a_search(tmp_path, monkeypatch):
+    argv = _campaign(tmp_path, monkeypatch)
+    (tmp_path / "tapes.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(SystemExit, match="--tapes"):
+        tuner.main(argv)
+    tuner.loop.run_and_judge.assert_not_called()
+
+
 @pytest.mark.parametrize("cached", [False, True])
 def test_no_usable_baseline_cannot_hold_a_candidate(tmp_path, monkeypatch, cached):
     guard = corpus.Guard({"a": "a.mp4"}, ("base", {}), 2, {}, tmp_path)
@@ -112,6 +120,21 @@ def test_valid_plateau_reuses_reports_without_scoring_or_rendering(tmp_path, mon
     assert yaml.safe_load(target.read_text(encoding="utf-8"))[tuner.TABLE_KEY] == "speech.loud fill_db=3"
 
 
+@pytest.mark.parametrize("method, lag", [("xcorr_head", 0), ("gcc_phat_spans", 100000)])
+def test_plateau_refuses_replaced_alignment_evidence(tmp_path, monkeypatch, method, lag):
+    monkeypatch.setenv(pair_alignment.METHOD_ENV, pair_alignment.ALIGN_GCC)
+    argv, guard, cid = _winning_campaign(tmp_path, monkeypatch)
+    variants = {"base": _variant(10), "cand": _variant(10)}
+    for variant in variants.values():
+        variant["alignment"] = pair_alignment.Alignment(method, lag, lag, 1, corpus.MEASURED[method]).as_dict()
+    _write_report(guard, cid, "c", variants)
+    export = Mock(return_value="")
+    monkeypatch.setattr(tuner, "write_table", export)
+    with pytest.raises(SystemExit, match="no scored comparisons"):
+        tuner.main(argv)
+    export.assert_not_called()
+
+
 @pytest.mark.parametrize("rounds", ["0", "1"])
 def test_campaign_pins_the_effective_alignment_method(tmp_path, monkeypatch, rounds):
     argv = _campaign(tmp_path, monkeypatch) + ["--rounds", rounds]
@@ -197,6 +220,13 @@ def test_zero_override_beats_a_previous_repository_winner():
         text = checks.materialise_config(repo, "auto_pure_linear", settings)
         assert yaml.safe_load(text)[tuner.TABLE_KEY] == ""
         assert not checks.validate_overrides(settings)
+
+
+@pytest.mark.parametrize("value", [None, False, 0, [], {}])
+def test_start_rejects_non_string_tables_before_candidate_defaults(value):
+    args = SimpleNamespace(start=json.dumps({tuner.TABLE_KEY: value}))
+    with pytest.raises(ValueError, match=tuner.TABLE_KEY):
+        tuner.start_settings(args)
 
 
 def test_failed_cell_stays_pending_until_it_can_be_judged(tmp_path, monkeypatch):

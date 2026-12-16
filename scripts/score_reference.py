@@ -294,12 +294,15 @@ def _restore_video(degraded_wav, mode, video_path, gpu_name, wav_path):
 
 # Fixture names are "<stem><two-digit segment index>_<variant>", and both halves may carry
 # underscores and the stem may carry digits, so the variant is anchored on the index.
+# For realistic-v2, take the last index before the margin. A stem can contain "12_",
+# and the margin in "speech_m15_hum" must stay part of the variant.
+_MARGIN_FIXTURE_NAME = re.compile(r"^.*\d{2}_(.+_m\d+(?:_hum)?)$")
 _FIXTURE_NAME = re.compile(r"^.*?\d{2}_(.+)$")
 
 
 def _fixture_variant(name):
     """Returns the defect family a fixture name encodes: everything after the segment index."""
-    match = _FIXTURE_NAME.match(name)
+    match = _MARGIN_FIXTURE_NAME.match(name) or _FIXTURE_NAME.match(name)
     if match:
         return match.group(1)
     return name.split("_", 1)[1] if "_" in name else name

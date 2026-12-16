@@ -381,7 +381,11 @@ the regression on a quarter to a half of the takes.
 The reference scorer builds both the input and restored videos in a fresh
 scratch directory for each fixture and mode. The validator reads successful
 outputs from the current score report, matching each fixture by language
-and name. Old WAVs left in the work directory do not enter the medians.
+and name. The scorer and validator read the variant after the segment
+index, so `en_mid00_worn_m09` counts as worn in both. Old WAVs left in
+the work directory do not enter the medians. To flag comparisons that
+produced identical audio, the validator hashes decoded samples with their
+rate, channel count and sample type. WAV tags do not affect that check.
 Primary comparisons and stage checks require both sides to measure removal
 and deviation for every selected fixture in the classes under test, even
 if both scorers skipped the same fixture. An alignment abstention leaves
@@ -451,11 +455,10 @@ instead of reporting a tie hours later
 model runs in place of DeepFilterNet (`apl_neural_model` does not, since
 DeepFilterNet is chosen before the separator). The subtraction's own SNR gate
 (`spectral_denoise.should_apply`) can still leave both sides the same chain
-on a file, so after rendering the check compares the outputs' bytes and warns
-of every comparison and class where both sides are identical; the summary
-lists them as `dead_comparisons`, so a dead comparison reads as such and not
-as a tie. The table above predates the stage going off; agreement on a
-fixture set built since is re-read with the stage on.
+on a file. After rendering, the validator warns about each class where
+both sides produced identical audio and lists those comparisons under
+`dead_comparisons` in the summary. The table above predates the stage
+going off. The validator checks newer fixture sets with the stage on.
 
 The factor row is judged on the speech-led classes -- speech, and speech over
 a music bed, thirty of the forty fixtures and what the corpus is made of --

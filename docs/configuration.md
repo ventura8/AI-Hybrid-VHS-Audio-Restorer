@@ -1088,12 +1088,16 @@ pass and is not comparable with a later one.
   instead, one cell and one bounded step at a time with the ear on the Tata
   tapes, each accepted step held on a disjoint IA slice, until a full pass
   over the cells accepts nothing (the output-quality-harness skill, "Tuning
-  the control-curve table"). The tuner pins the zero baseline even after
-  a previous winner was applied. A failed candidate render stops the round
-  for retry. On resume the guard rechecks the accepted table's saved
+  the control-curve table"). Both manifests must be nonempty. The tuner
+  pins the zero baseline even after a previous winner was applied. In
+  `--start`, omit `two_pass_control_table` or use `""` for zero. A JSON
+  `null` would inherit the repository table, so the tuner rejects it.
+  A failed candidate render stops the round for retry. On resume the
+  guard rechecks the accepted table's saved
   corpus reports before continuing or exporting, even at a plateau. At
-  least one clip needs measured lags from the same aligner on both sides
-  and finite readings for a shared grid constraint. An unusable report
+  least one clip needs finite readings for a shared grid constraint.
+  Both sides must report the campaign's alignment method and a measured
+  integer lag between -4096 and 4096 samples inclusive. An unusable report
   counts as a trip. A missing summary or too many trips stops the resume.
   Keep the manifests, starting settings, search, scoring grid, repository
   `config.yaml`, listener calibration and alignment method unchanged.

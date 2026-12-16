@@ -55,7 +55,6 @@ the setting that actually resolves, and restores the tree afterwards.
 """
 
 import argparse
-import hashlib
 import json
 import math
 import re
@@ -73,6 +72,7 @@ from modules.ear import pair_alignment
 from modules.ear.levels import measure
 from scripts import score_reference
 from scripts import sweep_denoise_settings as sweep
+from scripts.autotune_restoration import exact_audio_sha256 as _digest
 from scripts.cli_paths import checked_number, checked_token, confined_path, existing_path_arg, path_arg
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -312,11 +312,6 @@ def _trade_rows(config_name, fixtures_dir, work_root, reference):
     return rows
 
 
-def _digest(path):
-    """The SHA-256 of a restored output, so two sides that rendered the same bytes can be told apart from a tie."""
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
 def _digests_by_class(rows, classes):
     """{class: {(language, fixture): digest}} over the selected classes."""
     grouped = {}
@@ -327,7 +322,7 @@ def _digests_by_class(rows, classes):
 
 
 def _identical_classes(results, better, worse, classes):
-    """The classes on which both sides rendered byte-identical outputs on every fixture they share."""
+    """The classes on which both sides produced identical decoded audio for every shared fixture."""
     a = _digests_by_class(results[better]["trade"], classes)
     b = _digests_by_class(results[worse]["trade"], classes)
     dead = []
@@ -339,7 +334,7 @@ def _identical_classes(results, better, worse, classes):
 
 
 def _report_dead(results):
-    """Warns of every comparison whose two sides rendered identical bytes on a class; returns ["label: class"].
+    """Warns of every comparison whose two sides produced identical audio on a class; returns ["label: class"].
 
     A stage gate inside the chain (the subtraction's SNR margin, spectral_denoise.should_apply)
     can leave both sides the same chain on a file even when the preflight passed, and a dead
@@ -349,19 +344,18 @@ def _report_dead(results):
     for label, better, worse, classes in [c[:4] for c in COMPARISONS + BLIND_SPOTS]:
         dead.extend(f"{label}: {name}" for name in _identical_classes(results, better, worse, classes))
     for entry in dead:
-        print(f"WARNING: both sides rendered byte-identical outputs ({entry}); the comparison measured nothing there")
+        print(f"WARNING: both sides rendered identical audio ({entry}); the comparison measured nothing there")
     return dead
 
 
 def _class_of(fixture_name):
     """The programme class a fixture name encodes: speech, music, musicled or musiconly."""
-    family = fixture_name.split("_", 1)[1] if "_" in fixture_name else fixture_name
-    return family.split("_m", 1)[0]
+    return re.split(r"_m\d+", score_reference._fixture_variant(fixture_name), maxsplit=1)[0]
 
 
 def _family_of(fixture_name, hum_present=True):
     """Keep filename conventions for old manifests unless a draw explicitly carried no hum."""
-    family = fixture_name.split("_", 1)[1] if "_" in fixture_name else fixture_name
+    family = score_reference._fixture_variant(fixture_name)
     name = re.sub(r"_m\d+", "", family)
     if hum_present:
         return name
@@ -573,8 +567,7 @@ def _coverage_matrix(fixtures_dir, variants):
     hits, counts = {}, {}
     for language, records in manifest["languages"].items():
         for record in records:
-            family = record["name"].split("_", 1)[1]
-            if family not in variants:
+            if score_reference._fixture_variant(record["name"]) not in variants:
                 continue
             name = _family_of(record["name"], record.get("hum_present", True))
             _count_detections(fixtures_dir, language, record, name, counts, hits)

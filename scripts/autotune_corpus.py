@@ -46,6 +46,7 @@ class Guard(NamedTuple):
     constraints: dict
     out_dir: Path
     parallel: int = 2
+    alignment_method: str | None = None
 
 
 def _check_clips(clips):
@@ -63,14 +64,20 @@ def load_clips(path):
     return {slug: str(Path(clip)) for slug, clip in clips.items()}
 
 
-def guard_from_args(args, out_dir, baseline):
+def guard_from_args(args, out_dir, baseline, alignment_method=None):
     """The guard `--corpus` asks for, reading against `baseline` (`(id, settings)`); None without one."""
     if not getattr(args, "corpus", None):
         return None
     constraints = load_constraints(args.grid)
     base_id, settings = baseline
     return Guard(
-        load_clips(args.corpus), (base_id, dict(settings)), int(args.corpus_max_trips), constraints, Path(out_dir) / DIR, args.parallel
+        load_clips(args.corpus),
+        (base_id, dict(settings)),
+        int(args.corpus_max_trips),
+        constraints,
+        Path(out_dir) / DIR,
+        args.parallel,
+        pair_alignment.resolve_method(alignment_method),
     )
 
 
@@ -116,10 +123,15 @@ def scorer_args(guard, ids, slug):
     ]
 
 
-def scorer_env(clip):
+def scorer_env(clip, alignment_method=None):
     """The scorer's environment, the clip's folder joining AI_RESTORE_DATA_ROOTS (the scorer confines its paths)."""
     roots = [entry for entry in os.environ.get("AI_RESTORE_DATA_ROOTS", "").split(os.pathsep) if entry]
-    return {**os.environ, "PYTHONIOENCODING": "utf-8", "AI_RESTORE_DATA_ROOTS": os.pathsep.join([*roots, str(Path(clip).resolve().parent)])}
+    return {
+        **os.environ,
+        "PYTHONIOENCODING": "utf-8",
+        "AI_RESTORE_DATA_ROOTS": os.pathsep.join([*roots, str(Path(clip).resolve().parent)]),
+        pair_alignment.METHOD_ENV: pair_alignment.resolve_method(alignment_method),
+    }
 
 
 def score(guard, ids, slugs, launch=subprocess.Popen):
@@ -135,30 +147,33 @@ def score(guard, ids, slugs, launch=subprocess.Popen):
 def _score_batch(guard, ids, batch, launch):
     """Launches one scorer per clip of `batch`, then waits for all of them."""
     procs = [
-        launch(scorer_args(guard, ids, slug), cwd=str(REPO), env=scorer_env(guard.clips[slug]), stdout=subprocess.DEVNULL) for slug in batch
+        launch(
+            scorer_args(guard, ids, slug),
+            cwd=str(REPO),
+            env=scorer_env(guard.clips[slug], guard.alignment_method),
+            stdout=subprocess.DEVNULL,
+        )
+        for slug in batch
     ]
     for proc in procs:
         proc.wait()
 
 
-def _measured_method(alignment):
-    """Only a measured integer lag from the named aligner can support a comparison."""
-    method = alignment.get("method")
+def _measured_alignment(alignment, method):
+    """Require the campaign's aligner, its success status and a lag within its search."""
+    if alignment.get("method") != method or alignment.get("status") != MEASURED[method]:
+        return False
     lag = alignment.get("lag_samples")
-    if method not in MEASURED or alignment.get("status") != MEASURED[method]:
-        return None
-    if not isinstance(lag, int) or isinstance(lag, bool):
-        return None
-    return method
+    return isinstance(lag, int) and not isinstance(lag, bool) and abs(lag) <= pair_alignment.MAX_LAG
 
 
-def _readings(report, label, constraints):
+def _readings(report, label, guard):
     """Only finite grid readings from a pair the aligner could measure."""
-    method = _measured_method(report["variants"][label]["alignment"])
-    if method is None:
+    method = pair_alignment.resolve_method(guard.alignment_method)
+    if not _measured_alignment(report["variants"][label]["alignment"], method):
         return set()
     flat = runner.aggregates_for_tuning(report, label)
-    return {(method, key) for key in constraints if reward._finite(flat.get(key))}
+    return {key for key in guard.constraints if reward._finite(flat.get(key))}
 
 
 def clip_rows(guard, cid, slug):
@@ -166,7 +181,7 @@ def clip_rows(guard, cid, slug):
     report = read_json(report_path(guard, cid, slug))
     unscored = [[UNSCORED, None, None]]
     try:
-        shared = _readings(report, BASE, guard.constraints) & _readings(report, CAND, guard.constraints)
+        shared = _readings(report, BASE, guard) & _readings(report, CAND, guard)
         if not shared:
             return unscored
         trips_here = clip_trips(report, BASE, CAND, guard.constraints)

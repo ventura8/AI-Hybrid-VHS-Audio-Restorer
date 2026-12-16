@@ -90,9 +90,17 @@ TABLE_JSON = "control_table.json"
 # ----------------------------------------------------------------------------- the search, pure
 
 
+def _table_line(overrides):
+    """Reject null before the loop can discard it as an inherited default."""
+    line = overrides.get(TABLE_KEY, "")
+    if not isinstance(line, str):
+        raise ValueError(f"{TABLE_KEY}: expected a table string")
+    return line
+
+
 def table_of(overrides):
     """The bounded table a candidate's settings name (the shipped table without the key)."""
-    return control_curves.parse_table(overrides.get(TABLE_KEY, ""))
+    return control_curves.parse_table(_table_line(overrides))
 
 
 def with_table(base, table):
@@ -142,7 +150,7 @@ def _table_text(text):
     path = Path(text)
     if not (text and path.suffix.lower() == ".json" and path.is_file()):
         return text
-    return str(json.loads(path.read_text(encoding="utf-8")).get(TABLE_KEY, ""))
+    return _table_line(json.loads(path.read_text(encoding="utf-8")))
 
 
 def _names(text):
@@ -400,12 +408,18 @@ def _read_tapes(path):
     return {slug: str(Path(p)) for slug, p in json.loads(Path(path).read_text(encoding="utf-8")).items()}
 
 
-def _read_sets(args):
-    """`(tapes, clips)` from `--tapes` and `--corpus`; stops the run when either is missing or they overlap."""
+def _require_manifests(args):
     missing = [str(path) for path in (args.tapes, args.corpus) if not Path(path).exists()]
     if missing:
         raise SystemExit(f"not found: {', '.join(missing)} (JSON {{slug: path}}; see the module docstring)")
+
+
+def _read_sets(args):
+    """Return the tuning tapes once both manifests are nonempty and disjoint."""
+    _require_manifests(args)
     tapes = _read_tapes(args.tapes)
+    if not tapes:
+        raise SystemExit("--tapes: no tapes to tune on")
     shared = overlap(tapes, loop.corpus.load_clips(args.corpus))
     if shared:
         raise SystemExit(f"--tapes and --corpus share {', '.join(shared)}: a cell is never tuned and judged on one set")
@@ -476,7 +490,8 @@ def _prepare(args, out_dir):
     state = _resume(args, out_dir, start, grid)
     state.pop("failed", None)
     baseline = baseline_of(start)
-    args.corpus_guard = loop.corpus.guard_from_args(args, out_dir, (loop.candidate_id(baseline), baseline))
+    method = state["campaign"]["alignment_method"]
+    args.corpus_guard = loop.corpus.guard_from_args(args, out_dir, (loop.candidate_id(baseline), baseline), method)
     if state.get("seeded") and args.corpus_guard is not None:
         loop.corpus.recheck_incumbent(args.corpus_guard, loop.candidate_id(state["incumbent"]))
     return state
@@ -486,7 +501,7 @@ def start_settings(args):
     """`--start` with the switches and, when given, `--table`'s proposed table (it wins over a table in `--start`)."""
     overrides = json.loads(args.start)
     table = getattr(args, "table", "")
-    line = read_table(table) if table else overrides.get(TABLE_KEY, "")
+    line = read_table(table) if table else _table_line(overrides)
     return {**overrides, **SWITCHES, **binning_switch(getattr(args, "audibility", "relative")), TABLE_KEY: line}
 
 

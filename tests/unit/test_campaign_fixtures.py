@@ -10,6 +10,7 @@ from unittest.mock import Mock
 
 import numpy as np
 import pytest
+import soundfile as sf
 
 from scripts import build_blend_dataset as blend
 from scripts import ia_benchmark_common as benchmark
@@ -48,7 +49,8 @@ def test_join_refuses_nonempty_destinations_before_removal(tmp_path, monkeypatch
 def _output(root, language, name, data):
     folder = root / language / MODE / name
     folder.mkdir(parents=True)
-    (folder / f"{name}_vhs_{MODE}.wav").write_bytes(data)
+    samples = np.frombuffer(data, dtype=np.uint8).astype(np.float32) / 256
+    sf.write(folder / f"{name}_vhs_{MODE}.wav", samples, 44100, subtype="FLOAT")
     return folder
 
 

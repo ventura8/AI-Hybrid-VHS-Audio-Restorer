@@ -12,6 +12,7 @@ from itertools import chain
 from pathlib import Path
 
 import pytest
+import soundfile as sf
 
 from scripts import sweep_denoise_settings as sweep
 from scripts import validate_fixture_realism as check
@@ -112,7 +113,7 @@ def test_report_dead_warns_and_lists_each_dead_comparison(capsys):
     dead = check._report_dead(results)
     assert "probe 2.5 s vs 0.75 s: speech" in dead
     assert "probe 2.5 s vs 0.75 s: musicled" not in dead
-    assert "WARNING: both sides rendered byte-identical outputs" in capsys.readouterr().out
+    assert "WARNING: both sides rendered identical audio" in capsys.readouterr().out
 
 
 def test_report_dead_leaves_out_a_comparison_whose_sides_differ():
@@ -122,13 +123,20 @@ def test_report_dead_leaves_out_a_comparison_whose_sides_differ():
     assert "UVR-DeNoise vs DeepFilterNet: speech" not in check._report_dead(results)
 
 
-def test_digest_reads_the_file_bytes(tmp_path):
-    one, two = tmp_path / "a.wav", tmp_path / "b.wav"
-    one.write_bytes(b"x")
-    two.write_bytes(b"x")
+def _wav(path, title, sample=0.25, rate=44100):
+    with sf.SoundFile(path, "w", samplerate=rate, channels=1, subtype="FLOAT") as audio:
+        audio.title = title
+        audio.write([0.0, sample])
+    return path
+
+
+def test_digest_ignores_metadata_but_preserves_sample_and_rate_differences(tmp_path):
+    one = _wav(tmp_path / "a.wav", "first")
+    two = _wav(tmp_path / "b.wav", "second")
+    assert one.read_bytes() != two.read_bytes()
     assert check._digest(one) == check._digest(two)
-    two.write_bytes(b"y")
-    assert check._digest(one) != check._digest(two)
+    assert check._digest(one) != check._digest(_wav(tmp_path / "c.wav", "first", sample=0.5))
+    assert check._digest(one) != check._digest(_wav(tmp_path / "d.wav", "first", rate=48000))
 
 
 def test_the_preflight_stops_the_run_before_any_scoring(monkeypatch):
