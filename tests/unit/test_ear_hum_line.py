@@ -32,6 +32,14 @@ def test_a_quiet_line_or_none_reads_under_the_threshold():
     assert clean < 0.0
 
 
+def test_unconfirmed_families_report_no_frequency():
+    """An all-floor score has a margin but no winning frequency."""
+    clean = programme(40)
+    entries = hum_line.hum_entries(clean, clean, RATE)
+    assert entries["dsp.hum_line_margin_db"]["source"] == hum_line.MARGIN_FLOOR_DB
+    assert entries["meta.hum_line_hz"] == {"source": None, "output": None}
+
+
 def test_silent_or_short_sides_read_nothing():
     """Digital silence and a side shorter than one stretch read no line."""
     assert not hum_line.side_lines(np.zeros(RATE * 10), RATE)

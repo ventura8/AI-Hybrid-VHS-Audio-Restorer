@@ -578,7 +578,7 @@ def _fine_prominence_db(freqs, psd, line_hz, reach_hz=MEASURED_FINE_LINE_HZ):
 
 
 def nominal_line_holds(signal_data, sample_rate, notch, centre, spectra=None):
-    """True when the on-grid fundamental of `notch` is a line of its own outside the centred notch's -20 dB reach.
+    """True when the on-grid fundamental or voted harmonic stands outside the centred notch's -20 dB reach.
 
     IA 207 (f0' 49.54 on the fine bins) carries a 50.00 line the centred pair cuts 10.8 dB, nominal 25.3: any centre
     past the snap keeps the check, the line searched no nearer f0' than halfway.
@@ -587,8 +587,19 @@ def nominal_line_holds(signal_data, sample_rate, notch, centre, spectra=None):
     if centre <= 0 or abs(centre - family) <= snap_half_width_hz(family):
         return False
     freqs, psd = _spectra_for(signal_data, sample_rate, spectra).fine()
-    reach_hz = min(MEASURED_FINE_LINE_HZ, abs(centre - family) / 2.0)
-    return freqs is not None and _fine_prominence_db(freqs, psd, family, reach_hz) >= SERIES_SPEED_LINE_MIN_DB
+    if freqs is None:
+        return False
+    return _nominal_peak(freqs, psd, family, notch, abs(centre - family))
+
+
+def _nominal_peak(freqs, psd, family, notch, separation):
+    """Search no further than halfway to the shifted line at each harmonic."""
+    lines = (family,) if notch == family else (family, notch)
+    for hz in lines:
+        reach = min(MEASURED_FINE_LINE_HZ, separation * (hz / family) / 2.0)
+        if _fine_prominence_db(freqs, psd, hz, reach) >= SERIES_SPEED_LINE_MIN_DB:
+            return True
+    return False
 
 
 def notch_centre(signal_data, sample_rate, notch, spectra=None):

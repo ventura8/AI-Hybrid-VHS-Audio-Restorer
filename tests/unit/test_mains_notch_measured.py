@@ -50,6 +50,16 @@ def test_speed_shifted_hum_is_centred_on_its_line():
     assert abs(_centre(_hum(58.68), 60.0) - 58.68) <= 0.05
 
 
+def test_separate_on_grid_second_harmonic_keeps_the_nominal_pair():
+    """A stronger line at 104.24 Hz must not displace a separate 100 Hz line."""
+    t = np.arange(SECONDS * RATE) / RATE
+    signal = 0.05 * np.sin(2 * np.pi * 104.24 * t) + 0.01 * np.sin(2 * np.pi * 100 * t)
+    with patch.object(mains_vote, "MAINS_NOTCH_CENTER", "measured"), patch("modules.mains_vote.log_msg"):
+        entry = mains_vote.centre_entry(signal, RATE, 100.0)
+    assert abs(entry["notch_centre_hz"] - 52.12) <= 0.05
+    assert entry.get("notch_keep_nominal")
+
+
 def test_no_line_within_five_percent_keeps_the_nominal_notch():
     """Noise alone, or a line 8% off: the centre is refused."""
     assert _centre(_hum(50.0, harmonics=(), scale=0.0), 50.0) == 0.0

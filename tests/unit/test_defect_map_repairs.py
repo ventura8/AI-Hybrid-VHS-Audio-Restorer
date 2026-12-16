@@ -112,8 +112,9 @@ def test_janssen_refuses_a_gap_without_context_and_the_template_too_few_frames()
     assert not headswitch_buzz.subtract_template(np.zeros(RATE), np.array([100, 835]), RATE, RATE / NTSC_FIELD)
 
 
-def test_a_span_names_its_own_field_rate():
-    span = defect_span_apply.Span(0, 10, (0,), meta={"field_rate_hz": 50.0})
+@pytest.mark.parametrize("key", ["field_hz", "field_rate_hz"])
+def test_a_span_names_its_own_field_rate(key):
+    span = defect_span_apply.Span(0, 10, (0,), meta={key: 50.0})
     assert headswitch_buzz._rates(span) == (50.0,)
     assert headswitch_buzz._rates(defect_span_apply.Span(0, 10, (0,))) == headswitch_buzz.FIELD_RATES_HZ
 
@@ -136,11 +137,14 @@ def test_hum_with_the_family_given_and_none_without_hum():
     assert _db(estimate - _hum(), _hum()) < -20.0
 
 
-def test_the_hum_family_comes_from_the_span_then_the_scanner():
+@pytest.mark.parametrize("vote, fundamental", [(50.0, 50.0), (100.0, 50.0), (120.0, 60.0)])
+def test_the_hum_family_comes_from_the_span_then_the_scanner(vote, fundamental):
+    """A scanner vote can name the second harmonic. The event's own frequency takes precedence."""
+    strategy = {"profile": {"notch_hz": vote}}
     span = defect_span_apply.Span(0, 10, (0,), meta={"mains_hz": 60.0})
-    assert hum_subtract._nominal(span, {}) == 60.0
+    assert hum_subtract._nominal(span, strategy) == 60.0
     plain = defect_span_apply.Span(0, 10, (0,))
-    assert hum_subtract._nominal(plain, {"profile": {"notch_hz": 50.0}}) == 50.0
+    assert hum_subtract._nominal(plain, strategy) == fundamental
     assert hum_subtract._nominal(plain, None) is None
 
 
