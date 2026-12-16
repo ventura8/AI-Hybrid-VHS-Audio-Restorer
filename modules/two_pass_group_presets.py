@@ -5,7 +5,6 @@ process (`modules/two_pass_presets.py`) or reused from an earlier render with th
 through it.
 """
 
-import errno
 import functools
 import hashlib
 import json
@@ -56,7 +55,9 @@ NAMED_MODEL_KEYS = ("apl_neural_model", "apl_music_neural_model")
 def override_model_stamps(overrides, engine=None):
     """Stamp the effective switch, then each named model override. An empty switch disables inheritance."""
     overrides = overrides or {}
-    return _switched_stamp(overrides, engine) + [named_model_stamp(overrides[key]) for key in NAMED_MODEL_KEYS if overrides.get(key)]
+    # CONFIG retains the raw YAML values. Only look up filenames inference accepts.
+    names = (cfg._model_filename(key, overrides.get(key)) for key in NAMED_MODEL_KEYS)
+    return _switched_stamp(overrides, engine) + [named_model_stamp(name) for name in names if name]
 
 
 def _switched_stamp(overrides, engine):
@@ -73,7 +74,7 @@ def named_model_stamp(model):
     the store's UVR model data, keyed by the file's hash, stamped as that whole file (`UVR_MODEL_DATA`)."""
     try:
         return _named_model_marks(model)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         return _unreadable_stamp("named APL model", exc)
 
 
@@ -259,8 +260,6 @@ def model_code_stamp(model):
 def _unreadable_stamp(model, exc):
     """Prevent reuse of both an earlier render and this attempt's possible fallback."""
     memory_guard.reraise_unrecoverable(exc)
-    if exc.errno == errno.ENOMEM or getattr(exc, "winerror", None) in (8, 14, 1455):
-        raise exc
     log_msg(f"    [Two-pass] Cannot fingerprint {model} ({type(exc).__name__}). Rendering without reuse.", level="WARNING")
     return ["unreadable", uuid4().hex]
 
@@ -377,8 +376,7 @@ def _preset_or_reuse(group, where, name, preset, seen):
 
 
 def render_preset(group, source, folder, name, preset):
-    """One preset's render into `group.renders[name]`; any failure, preparation included, logs a WARNING and adds
-    nothing."""
+    """Render into `group.renders[name]`. Only recoverable failures leave the preset out with a warning."""
     try:
         group.renders[name] = _preset_render(group, source, folder, name, preset)
     except Exception as exc:

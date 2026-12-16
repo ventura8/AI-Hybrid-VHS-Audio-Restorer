@@ -83,9 +83,9 @@ def test_fingerprint_preserves_fatal_memory_errors(monkeypatch, dfn_export):
         _incumbent_stamp(monkeypatch)
 
 
-def test_unused_music_link_loop_does_not_block_speech_or_allow_reuse(monkeypatch, tmp_path):
-    """Only the unused music path fails stat. Its stamp must differ even from an absent model's."""
-    config = {"apl_neural_model": "speech.onnx", "apl_music_neural_model": "music.pth"}
+@pytest.fixture(name="speech_render")
+def _speech_render(monkeypatch, tmp_path):
+    config = {"apl_neural_model": "speech.onnx"}
     monkeypatch.setenv("AUDIO_SEPARATOR_MODEL_DIR", str(tmp_path))
     monkeypatch.setattr(two_pass.cfg, "CONFIG", config)
     monkeypatch.setattr(two_pass_incumbent.sf, "info", lambda _path: SimpleNamespace(frames=48000))
@@ -93,6 +93,22 @@ def test_unused_music_link_loop_does_not_block_speech_or_allow_reuse(monkeypatch
     monkeypatch.setattr(two_pass, "render", render)
     (tmp_path / "speech.onnx").write_bytes(b"speech")
     (tmp_path / "mdx_model_data.json").write_bytes(b"{}")
+    return render
+
+
+def test_invalid_unused_music_name_never_reaches_incumbent_file_lookup(monkeypatch, speech_render):
+    """CONFIG retains the YAML string even though inference rejects the embedded null."""
+    monkeypatch.setitem(two_pass.cfg.CONFIG, "apl_music_neural_model", "bad\0.pth")
+    stamp = Mock(wraps=two_pass_group_presets.named_model_stamp)
+    monkeypatch.setattr(two_pass_group_presets, "named_model_stamp", stamp)
+    _incumbent_stamp(monkeypatch)
+    stamp.assert_called_once_with("speech.onnx")
+    speech_render.assert_called_once()
+
+
+def test_unused_music_link_loop_does_not_block_speech_or_allow_reuse(monkeypatch, tmp_path, speech_render):
+    """Only the unused music path fails stat. Its stamp must differ even from an absent model's."""
+    monkeypatch.setitem(two_pass.cfg.CONFIG, "apl_music_neural_model", "music.pth")
     missing = _incumbent_stamp(monkeypatch)
     real_stat = Path.stat
 
@@ -105,7 +121,7 @@ def test_unused_music_link_loop_does_not_block_speech_or_allow_reuse(monkeypatch
     first = _incumbent_stamp(monkeypatch)
     second = _incumbent_stamp(monkeypatch)
     assert len({missing, first, second}) == 3
-    assert render.call_count == 3
+    assert speech_render.call_count == 3
 
 
 def _group_stamp(monkeypatch):
