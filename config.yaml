@@ -1533,10 +1533,9 @@ neural_model_switch: ""
 # preset named model_<name> added to two_pass_candidates. [] renders none, so
 # every output keeps its bytes until the AI ear confirms one.
 two_pass_model_candidates: []
-# DeepFilterNet3's attenuation limit in dB (1-60): the noisy spectrum is mixed
-# back so no frame ends more than this under its input, and the model never
-# outputs silence (a -10 dB SNR input lost at most 24.5 dB a frame). 24 until
-# the ear picks.
+# DeepFilterNet3 limits attenuation in each spectral bin (1-60 dB). If the
+# mix cancels below the floor, the bin takes the scaled input. Overlap-add
+# can change the level of a reconstructed frame. 24 until the ear picks.
 dfn_atten_lim_db: 24.0
 # Speed only; each keeps the output byte for byte (docs/configuration.md,
 # "Model cache" and "Concurrent cathar renders"). separator_cache_enable keeps

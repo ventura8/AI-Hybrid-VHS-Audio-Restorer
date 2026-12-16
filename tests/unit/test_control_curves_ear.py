@@ -4,7 +4,7 @@ the threshold in quiet at the ear's critical level, the same reading as the paus
 import numpy as np
 import pytest
 
-from modules import control_curves
+from modules import control_curves, vhs_analysis
 from modules.ear import hiss_floor, hiss_pause
 from tests.unit.test_tracked_print import _synthetic
 
@@ -17,10 +17,26 @@ def _floors(levels):
 
 def test_the_ear_margin_is_the_pause_readings_margin_row_by_row():
     timeline = _floors([-90.0, -60.0, -40.0])
+    freqs = np.fft.rfftfreq(hiss_floor.FRAME, 1.0 / timeline.rate)
+    index, timeline.centres = hiss_floor.band_layout(freqs, timeline.rate)
+    timeline.rows["floor_db"] = np.repeat(timeline.rows["floor_db"][:, :1], len(timeline.centres), axis=1)
+    flat = np.ones((1, len(freqs)))
+    power, _ = hiss_pause.band_frame_power(flat, np.ones_like(index, dtype=bool), index, len(timeline.centres))
     margin = control_curves.ear_margin(timeline)
     for row in (50, 150, 250):
-        rel = timeline.rows["floor_db"][row] - (-20.0)
+        rel = timeline.rows["floor_db"][row] + 10 * np.log10(power[0]) - (-20.0)
         assert margin[row] == pytest.approx(hiss_pause.hiss_margin(rel, timeline.centres))
+
+
+@pytest.mark.parametrize("reading", [control_curves.audibility, control_curves.ear_margin])
+def test_digital_silence_does_not_set_the_loud_reference(reading):
+    timeline = _floors([-100.0])
+    expected = reading(timeline)[-1]
+    samples = np.zeros(100 * timeline.hop)
+    start = 95 * timeline.hop
+    samples[start:] = 0.1
+    timeline.rows["level_db"] = vhs_analysis._level_rows(samples, timeline.hop, 100)
+    assert reading(timeline)[-1] == pytest.approx(expected)
 
 
 def test_the_ear_classes_rise_with_the_floor(monkeypatch):

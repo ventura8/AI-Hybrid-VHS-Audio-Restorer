@@ -55,8 +55,8 @@ the setting that actually resolves, and restores the tree afterwards.
 """
 
 import argparse
-import hashlib
 import json
+import math
 import re
 import statistics
 import subprocess
@@ -68,8 +68,11 @@ if not __package__:
 
 from modules import physical_repair
 from modules.auto_scanner import scan_and_decide_restoration_strategy
+from modules.ear import pair_alignment
 from modules.ear.levels import measure
+from scripts import score_reference
 from scripts import sweep_denoise_settings as sweep
+from scripts.autotune_restoration import exact_audio_sha256 as _digest
 from scripts.cli_paths import checked_number, checked_token, confined_path, existing_path_arg, path_arg
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -217,7 +220,9 @@ EXPECTED_DETECTIONS = {
     "resonance": {"resonance"},
     "buzz": {"hum"},
     "worn": {"clicks", "dropouts", "hum", "drift", "dc"},
+    "worn_no_hum": {"clicks", "dropouts", "drift", "dc"},
     "speech_hum": {"hum"},
+    "music_hum": {"hum"},
 }
 # (class, detector) pairs the scanner is known not to read, so their miss is documented
 # rather than failed. The enclosure resonance is a 16 dB ring at a Q of 5 that the scanner
@@ -234,6 +239,7 @@ PHYSICAL_CLASSES = ("crackle", "dropout", "clip", "azimuth", "hifibuzz", "ep", "
 # Gated repair on real tape: removal 9.66 to 9.74 dB, deviation 0.48 to 0.50 across 174 captures.
 REPAIR_FREE_REMOVAL_DB = 0.5
 REPAIR_FREE_DEVIATION_DB = 0.1
+TRADE_METRICS = ("noise_removed_db", "programme_deviation_db")
 
 
 def _score(config_name, fixtures_dir, variants, limit, work_root):
@@ -268,58 +274,58 @@ def _score(config_name, fixtures_dir, variants, limit, work_root):
     return json.loads(report.read_text(encoding="utf-8"))["fixtures"]
 
 
-def _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows):
+def _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows, hum_present=True):
     restored = fixture_dir / f"{fixture_dir.name}_vhs_auto_pure_linear.wav"
     degraded = fixtures_dir / language_dir.name / f"{fixture_dir.name}_vhs.wav"
     if not restored.exists() or not degraded.exists():
         return
-    scored = measure(degraded, restored)
-    if scored:
+    scored = measure(degraded, restored, with_alignment=True)
+    if _usable_trade(scored):
         rows.append(
             {
                 "fixture": fixture_dir.name,
+                "language": language_dir.name,
                 "class": _class_of(fixture_dir.name),
-                "family": _family_of(fixture_dir.name),
+                "family": _family_of(fixture_dir.name, hum_present),
                 "digest": _digest(restored),
                 **scored,
             }
         )
 
 
-def _score_language_trade(language_dir, fixtures_dir, rows):
-    mode_dir = language_dir / "auto_pure_linear"
-    if not mode_dir.is_dir():
-        return
-    for fixture_dir in sorted(p for p in mode_dir.iterdir() if p.is_dir()):
-        _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows)
+def _usable_trade(scored):
+    """The trade metric can still return numbers after a fallback trim."""
+    return bool(scored) and _measured(scored, TRADE_METRICS) and _has_alignment(scored)
 
 
-def _trade_rows(config_name, fixtures_dir, work_root):
-    """The trade metric over every restored fixture of one configuration, keyed by class."""
+def _has_alignment(scored):
+    """A fallback trim after an abstention cannot establish a measured pair."""
+    alignment = scored.get("alignment") or {}
+    return alignment.get("status") in (pair_alignment.STATUS_OK, pair_alignment.STATUS_LEGACY) and alignment.get("lag_samples") is not None
+
+
+def _trade_rows(config_name, fixtures_dir, work_root, reference):
+    """Measure only the successful restores in this score report. Older WAVs may still exist."""
     rows = []
-    if not (work_root / config_name).is_dir():
-        return rows
-    for language_dir in sorted(p for p in (work_root / config_name).iterdir() if p.is_dir()):
-        _score_language_trade(language_dir, fixtures_dir, rows)
+    for row in reference:
+        if row.get("scores", {}).get("auto_pure_linear"):
+            language_dir = work_root / config_name / row["language"]
+            fixture_dir = language_dir / "auto_pure_linear" / row["fixture"]
+            _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows, row.get("hum_present", True))
     return rows
 
 
-def _digest(path):
-    """The SHA-256 of a restored output, so two sides that rendered the same bytes can be told apart from a tie."""
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
 def _digests_by_class(rows, classes):
-    """{class: {fixture: digest}} over the rows of the given classes (every class when None)."""
+    """{class: {(language, fixture): digest}} over the selected classes."""
     grouped = {}
     for row in rows:
         if row.get("digest") and (classes is None or row["class"] in classes):
-            grouped.setdefault(row["class"], {})[row["fixture"]] = row["digest"]
+            grouped.setdefault(row["class"], {})[(row.get("language"), row["fixture"])] = row["digest"]
     return grouped
 
 
 def _identical_classes(results, better, worse, classes):
-    """The classes on which both sides rendered byte-identical outputs on every fixture they share."""
+    """The classes on which both sides produced identical decoded audio for every shared fixture."""
     a = _digests_by_class(results[better]["trade"], classes)
     b = _digests_by_class(results[worse]["trade"], classes)
     dead = []
@@ -331,7 +337,7 @@ def _identical_classes(results, better, worse, classes):
 
 
 def _report_dead(results):
-    """Warns of every comparison whose two sides rendered identical bytes on a class; returns ["label: class"].
+    """Warns of every comparison whose two sides produced identical audio on a class; returns ["label: class"].
 
     A stage gate inside the chain (the subtraction's SNR margin, spectral_denoise.should_apply)
     can leave both sides the same chain on a file even when the preflight passed, and a dead
@@ -341,20 +347,22 @@ def _report_dead(results):
     for label, better, worse, classes in [c[:4] for c in COMPARISONS + BLIND_SPOTS]:
         dead.extend(f"{label}: {name}" for name in _identical_classes(results, better, worse, classes))
     for entry in dead:
-        print(f"WARNING: both sides rendered byte-identical outputs ({entry}); the comparison measured nothing there")
+        print(f"WARNING: both sides rendered identical audio ({entry}); the comparison measured nothing there")
     return dead
 
 
 def _class_of(fixture_name):
     """The programme class a fixture name encodes: speech, music, musicled or musiconly."""
-    family = fixture_name.split("_", 1)[1] if "_" in fixture_name else fixture_name
-    return family.split("_m", 1)[0]
+    return re.split(r"_m\d+", score_reference._fixture_variant(fixture_name), maxsplit=1)[0]
 
 
-def _family_of(fixture_name):
-    """The fixture family a name encodes, margin stripped: speech, speech_hum, worn, buzz."""
-    family = fixture_name.split("_", 1)[1] if "_" in fixture_name else fixture_name
-    return re.sub(r"_m\d+", "", family)
+def _family_of(fixture_name, hum_present=True):
+    """Keep filename conventions for old manifests unless a draw explicitly carried no hum."""
+    family = score_reference._fixture_variant(fixture_name)
+    name = re.sub(r"_m\d+|_d\d{2,}$", "", family)
+    if hum_present:
+        return name
+    return "worn_no_hum" if name == "worn" else name.removesuffix("_hum")
 
 
 def _metric_values(rows, key, classes):
@@ -373,8 +381,8 @@ def _reference_rows(rows):
     flat = []
     for row in rows:
         scored = row.get("scores", {}).get("auto_pure_linear")
-        if scored:
-            flat.append({"fixture": row["fixture"], "class": _class_of(row["fixture"]), **scored})
+        if scored and _has_alignment(scored):
+            flat.append({"language": row["language"], "fixture": row["fixture"], "class": _class_of(row["fixture"]), **scored})
     return flat
 
 
@@ -395,7 +403,7 @@ def _measure_all(configs, fixtures_dir, variants, limit, work_root):
             if name != "current":
                 sweep._apply(name)
             reference = _score(name, fixtures_dir, variants, limit, work_root)
-            results[name] = {"reference": _reference_rows(reference), "trade": _trade_rows(name, fixtures_dir, work_root)}
+            results[name] = {"reference": _reference_rows(reference), "trade": _trade_rows(name, fixtures_dir, work_root, reference)}
             print(f"  scored {len(results[name]['trade'])} fixtures")
             sweep._git_restore(targets)
     finally:
@@ -450,52 +458,71 @@ def _check_effective():
         raise SystemExit("comparisons that would measure nothing: " + "; ".join(problems))
 
 
-def _trade_medians(results, better, worse, classes):
+def _comparison_rows(rows, classes):
+    return [row for row in rows if classes is None or row["class"] in classes]
+
+
+def _comparison_ids(rows):
+    """Class summaries have no fixture name. Scorer rows always carry both identifiers."""
+    return {(row.get("language"), row.get("fixture", row.get("class"))) for row in rows}
+
+
+def _paired_medians(sides, classes, expected, metrics):
+    """Refuse a comparison if either median would lose or duplicate a selected fixture."""
+    left = _comparison_rows(sides[0], classes)
+    right = _comparison_rows(sides[1], classes)
+    selected = _comparison_ids(left) if expected is None else _selected_classes(expected, classes)
+    if not all(_complete_measurements(rows, selected, metrics) for rows in (left, right)):
+        return (None,) * 4
+    first, second = metrics
+    return _median(left, first), _median(right, first), _median(left, second), _median(right, second)
+
+
+def _selected_classes(expected, classes):
+    if classes is None:
+        return expected
+    return {(language, name) for language, name in expected if _class_of(name) in classes}
+
+
+def _trade_medians(results, better, worse, classes, expected=None):
     """The two configurations' median removal and deviation over the classes: (rb, rw, db, dw)."""
-    return (
-        _median(results[better]["trade"], "noise_removed_db", classes),
-        _median(results[worse]["trade"], "noise_removed_db", classes),
-        _median(results[better]["trade"], "programme_deviation_db", classes),
-        _median(results[worse]["trade"], "programme_deviation_db", classes),
-    )
+    return _paired_medians((results[better]["trade"], results[worse]["trade"]), classes, expected, TRADE_METRICS)
 
 
-def _report_trade(results):
+def _report_trade(results, expected=None):
     """The primary table: the real-tape metric on the fixture outputs, one row per verdict."""
     agree = 0
     print(f"\n{'trade metric (as on real tape)':<32}{'removed':>9}{'removed':>9}{'deviation':>11}{'deviation':>11}   agrees?")
     print(f"{'comparison':<32}{'better':>9}{'worse':>9}{'better':>11}{'worse':>11}")
     for label, better, worse, classes, rule, verdict in COMPARISONS:
-        rb, rw, db, dw = _trade_medians(results, better, worse, classes)
+        rb, rw, db, dw = _trade_medians(results, better, worse, classes, expected)
         if None in (rb, rw, db, dw):
             print(f"{label:<32}{'unmeasured':>18}")
             continue
         ok = _agrees(rule, rb - rw, db - dw)
         agree += ok
         print(f"{label:<32}{rb:>9.2f}{rw:>9.2f}{db:>11.2f}{dw:>11.2f}   {'YES' if ok else 'no '}   ({rule}; real: {verdict})")
-    _report_blind_spots(results)
+    _report_blind_spots(results, expected)
     print(f"\nagreement with real tape: {agree}/{len(COMPARISONS)}")
     return agree
 
 
-def _report_blind_spots(results):
+def _report_blind_spots(results, expected=None):
     """The comparisons a fixture class is known not to reproduce, printed under the table and not counted."""
     for label, better, worse, classes, why in BLIND_SPOTS:
-        rb, rw, db, dw = _trade_medians(results, better, worse, classes)
+        rb, rw, db, dw = _trade_medians(results, better, worse, classes, expected)
         if None in (rb, rw, db, dw):
             print(f"{label:<32}{'unmeasured':>18}")
             continue
         print(f"{label:<32}{rb:>9.2f}{rw:>9.2f}{db:>11.2f}{dw:>11.2f}   known ({why})")
 
 
-def _report_reference(results):
+def _report_reference(results, expected=None):
     """The secondary table: full-reference scores on the finished output, for destruction only."""
     print(f"\n{'full reference (finished output)':<32}{'SI-SDR better':>14}{'SI-SDR worse':>13}{'LSD better':>11}{'LSD worse':>10}")
     for label, better, worse, classes, _rule, _verdict in COMPARISONS:
-        sb = _median(results[better]["reference"], "si_sdr_db", classes)
-        sw = _median(results[worse]["reference"], "si_sdr_db", classes)
-        lb = _median(results[better]["reference"], "lsd_db", classes)
-        lw = _median(results[worse]["reference"], "lsd_db", classes)
+        sides = results[better]["reference"], results[worse]["reference"]
+        sb, sw, lb, lw = _paired_medians(sides, classes, expected, ("si_sdr_db", "lsd_db"))
         if None in (sb, sw, lb, lw):
             print(f"{label:<32}{'unmeasured':>14}")
             continue
@@ -543,10 +570,9 @@ def _coverage_matrix(fixtures_dir, variants):
     hits, counts = {}, {}
     for language, records in manifest["languages"].items():
         for record in records:
-            family = record["name"].split("_", 1)[1]
-            if family not in variants:
+            if score_reference._fixture_variant(record["name"]) not in variants:
                 continue
-            name = _class_of(record["name"]) + ("_hum" if family.endswith("_hum") else "")
+            name = _family_of(record["name"], record.get("hum_present", True))
             _count_detections(fixtures_dir, language, record, name, counts, hits)
     return hits, counts
 
@@ -618,20 +644,49 @@ def _stage_groups(results, on_name, off_name, key, name):
     return on, off
 
 
-def _report_stage(results, on_name, off_name, damaged, label, key="class"):
+def _selected_fixtures(args, variants):
+    """Use the scorer's per-language selection, even if both scorers lost the same fixture."""
+    manifest = score_reference._load_manifest(args)
+    return {
+        (language, record["name"])
+        for language, records in manifest["languages"].items()
+        for record in score_reference._select(records, variants, args.limit)
+    }
+
+
+def _measured(row, metrics):
+    values = (row.get(key) for key in metrics)
+    return all(isinstance(value, (int, float)) and math.isfinite(value) for value in values)
+
+
+def _complete_measurements(rows, expected, metrics):
+    if not expected or len(rows) != len(expected) or _comparison_ids(rows) != expected:
+        return False
+    return all(_measured(row, metrics) for row in rows)
+
+
+def _incomplete_stages(results, on_name, off_name, expected):
+    if expected is None:
+        expected = {(row["language"], row["fixture"]) for row in results[on_name]["trade"]}
+    return [side for side in (on_name, off_name) if not _complete_measurements(results[side]["trade"], expected, TRADE_METRICS)]
+
+
+def _report_stage(results, on_name, off_name, damaged, label, key="class", expected=None):
     """A stage on against off, group by group: free where nothing is damaged, and fired where something is.
 
-    Returns the number of undamaged groups the stage hurt. The repair stages and each of
+    An incomplete comparison fails. Otherwise count undamaged groups the stage hurt. The repair stages and each of
     the mode's own later stages are held to the same band, the one real tape set. Groups
     are programme classes for repair and fixture families for the later stages, whose
     defects (hum, a buzz) ride on a programme class rather than replacing it.
     """
     print(f"\n{label:<14}{'n':>4}{'removed on':>12}{'off':>8}{'deviation on':>14}{'off':>8}   verdict")
+    incomplete = _incomplete_stages(results, on_name, off_name, expected)
+    if incomplete:
+        print(f"  incomplete fixture measurements for {', '.join(incomplete)}")
+        return 1
     failures = 0
     for name in sorted({row[key] for row in results[off_name]["trade"]}):
         on, off = _stage_groups(results, on_name, off_name, key, name)
-        if not on or not off:
-            continue
         verdict, failed = _class_verdict(name, on, off, damaged)
         failures += int(failed)
         removed = f"{_median(on, 'noise_removed_db'):>12.2f}{_median(off, 'noise_removed_db'):>8.2f}"
@@ -640,9 +695,9 @@ def _report_stage(results, on_name, off_name, damaged, label, key="class"):
     return failures
 
 
-def _report_repair(results):
+def _report_repair(results, expected=None):
     """Repair on against off, class by class."""
-    return _report_stage(results, "current", "no_repair", PHYSICAL_CLASSES, "repair on vs off")
+    return _report_stage(results, "current", "no_repair", PHYSICAL_CLASSES, "repair on vs off", expected=expected)
 
 
 # The mode's own later stages, each checked the way repair is: the configuration with the
@@ -656,14 +711,14 @@ STAGE_CHECKS = (
 )
 
 
-def _report_stage_checks(args, results, variants):
-    """Runs every registered stage check and returns how many undamaged families any stage hurt."""
+def _report_stage_checks(args, results, variants, expected):
+    """Count incomplete comparisons and undamaged families hurt by a stage."""
     hurt = 0
     for on_name, off_name, damaged in STAGE_CHECKS:
         for name in (on_name, off_name):
             if name not in results:
                 results[name] = _rescore(name, args, variants)
-        hurt += _report_stage(results, on_name, off_name, damaged, f"{on_name} vs {off_name}", key="family")
+        hurt += _report_stage(results, on_name, off_name, damaged, f"{on_name} vs {off_name}", key="family", expected=expected)
     return hurt
 
 
@@ -682,14 +737,15 @@ def _defect_checks(args, results):
     """The coverage matrix and the repair rule over the defect classes.
 
     Returns the matrix's miss count, the classes blind to their own detector, and the
-    number of undamaged classes a repair stage hurt.
+    number of failed stage checks.
     """
     hits, counts = _coverage_matrix(args.fixtures_dir, set(args.defect_variants) | set(MATRIX_BASELINES))
     misses = _report_coverage(hits, counts)
     every = list(args.variants) + list(args.defect_variants)
+    expected = _selected_fixtures(args, every)
     results["current"] = _rescore("current", args, every)
     results["no_repair"] = _rescore("no_repair", args, every)
-    hurt = _report_repair(results) + _report_stage_checks(args, results, every)
+    hurt = _report_repair(results, expected) + _report_stage_checks(args, results, every, expected)
     return misses, _blind_classes(hits, counts), hurt
 
 
@@ -701,7 +757,7 @@ def _failures(summary):
     if summary.get("blind_classes"):
         reasons.append("classes blind to their own detector: " + ", ".join(summary["blind_classes"]))
     if summary.get("repair_not_free"):
-        reasons.append(f"repair hurt {summary['repair_not_free']} undamaged classes")
+        reasons.append(f"{summary['repair_not_free']} stage checks failed (incomplete measurements or harm to undamaged material)")
     return reasons
 
 
@@ -712,7 +768,7 @@ def _rescore(name, args, variants):
         if name != "current":
             sweep._apply(name)
         reference = _score(name, args.fixtures_dir, variants, args.limit, args.work_dir)
-        return {"reference": _reference_rows(reference), "trade": _trade_rows(name, args.fixtures_dir, args.work_dir)}
+        return {"reference": _reference_rows(reference), "trade": _trade_rows(name, args.fixtures_dir, args.work_dir, reference)}
     finally:
         sweep._git_restore(targets)
 
@@ -743,8 +799,9 @@ def main():
     _require_clean_configs(configs, args)
     _check_effective()
     results = _measure_all(configs, args.fixtures_dir, args.variants, args.limit, args.work_dir)
-    agree = _report_trade(results)
-    _report_reference(results)
+    expected = _selected_fixtures(args, args.variants)
+    agree = _report_trade(results, expected)
+    _report_reference(results, expected)
     _report_classes(results)
     summary = {"agreement": agree, "comparisons": len(COMPARISONS), "scored": {k: len(v["trade"]) for k, v in results.items()}}
     summary["dead_comparisons"] = _report_dead(results)

@@ -12,9 +12,11 @@ import shutil
 import sys
 from importlib import metadata
 from pathlib import Path
+from stat import S_ISREG
+from uuid import uuid4
 
 from . import config as cfg
-from . import two_pass_cathar_auto
+from . import memory_guard, model_switch, two_pass_cathar_auto
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
 from .utils import log_msg
@@ -41,24 +43,26 @@ def _engine_available(engine):
 
 def _preset_stamp(name, preset, strategy):
     """The fingerprint of a preset's render inputs: its name, engine and overrides, the strategy and the configuration;
-    for each model an override names (`override_model_stamps`) also that model's code or weights, so a render made by
-    older code or weights is not reused. A preset naming no model keeps its stamp."""
-    return fingerprint(name, preset, strategy, config_digest(), *override_model_stamps(preset.get("overrides")))
+    include code and weights for the effective model switch and weights for named model overrides."""
+    overrides = preset.get("overrides")
+    return fingerprint(name, preset, strategy, config_digest(overrides), *override_model_stamps(overrides, preset.get("engine")))
 
 
 # The override keys that name APL's neural model by file name, after the switch's own key.
 NAMED_MODEL_KEYS = ("apl_neural_model", "apl_music_neural_model")
 
 
-def override_model_stamps(overrides):
-    """One fingerprint part per model `overrides` names: the switched model's (`model_code_stamp`) first, then each
-    APL model's weights file (`named_model_stamp`); none without a model, so such a stamp is unchanged."""
+def override_model_stamps(overrides, engine=None):
+    """Stamp the effective switch, then each named model override. An empty switch disables inheritance."""
     overrides = overrides or {}
-    return _switched_stamp(overrides) + [named_model_stamp(overrides[key]) for key in NAMED_MODEL_KEYS if overrides.get(key)]
+    # CONFIG retains the raw YAML values. Only look up filenames inference accepts.
+    names = (cfg._model_filename(key, overrides.get(key)) for key in NAMED_MODEL_KEYS)
+    return _switched_stamp(overrides, engine) + [named_model_stamp(name) for name in names if name]
 
 
-def _switched_stamp(overrides):
-    switched = str(overrides.get("neural_model_switch") or "")
+def _switched_stamp(overrides, engine):
+    inherited = "" if engine == _tp().CATHAR else cfg.CONFIG.get(model_switch.SWITCH_KEY)
+    switched = model_switch.normalize_switch(overrides.get(model_switch.SWITCH_KEY, inherited))
     return [model_code_stamp(switched)] if switched else []
 
 
@@ -68,6 +72,13 @@ def named_model_stamp(model):
 
     An MDXC checkpoint's settings are its yaml (`_mdxc_config`); a UVR MDX '.onnx' or VR '.pth' model's are its entry in
     the store's UVR model data, keyed by the file's hash, stamped as that whole file (`UVR_MODEL_DATA`)."""
+    try:
+        return _named_model_marks(model)
+    except (OSError, ValueError) as exc:
+        return _unreadable_stamp("named APL model", exc)
+
+
+def _named_model_marks(model):
     from .denoise_model import model_store
 
     name = Path(str(model))
@@ -118,7 +129,7 @@ def _mdxc_config(store, name):
         return store / listed
     folders = list(dict.fromkeys([store, (store / name).parent]))
     configs = [folder / f"{name.stem}{suffix}" for folder in folders for suffix in CONFIG_SUFFIXES]
-    return next(filter(Path.is_file, configs), configs[0])
+    return next(filter(_regular_file_stat, configs), configs[0])
 
 
 def _listed_yaml(store, filename):
@@ -156,12 +167,11 @@ def _package_models():
 
 
 def _read_json(path):
-    """A JSON object read from `path`, empty when absent, unreadable or not an object; parsed once a run per
-    (path, size, mtime_ns), like `_HASH_CACHE`."""
+    """Cache model lists by revision. An absent or invalid list is empty, but a failed read must reach the stamp."""
     try:
         path = Path(path)
         stat = path.stat()
-    except (TypeError, OSError):
+    except (TypeError, FileNotFoundError, NotADirectoryError):
         return {}
     key = (str(path.resolve()), stat.st_size, stat.st_mtime_ns)
     if key not in _JSON_CACHE:
@@ -172,7 +182,7 @@ def _read_json(path):
 def _parse_json(path):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except ValueError:
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -182,11 +192,19 @@ _JSON_CACHE = {}
 
 
 def configured_model_stamps(engine):
-    """The configured APL models' weights (`apl_neural_model`, `apl_music_neural_model`) for an APL render, as one
-    fingerprint part; none for cathar. It moves only a resume key: the render's bytes do not depend on it."""
+    """The configured switch and named APL models as one fingerprint part, preserving the switch-off stamp."""
     if engine == _tp().CATHAR:
         return []
-    return [override_model_stamps({key: cfg.CONFIG.get(key) for key in NAMED_MODEL_KEYS})]
+    return [override_model_stamps(cfg.CONFIG, engine)]
+
+
+def _regular_file_stat(path):
+    """Only genuine absence can be reused. Path.is_file() can also hide errors such as a symlink loop."""
+    try:
+        stat = path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return stat if S_ISREG(stat.st_mode) else None
 
 
 def _file_marks(path, label=None):
@@ -194,9 +212,9 @@ def _file_marks(path, label=None):
     "missing" when absent."""
     path = Path(path)
     label = str(path.name) if label is None else label
-    if not path.is_file():
+    stat = _regular_file_stat(path)
+    if stat is None:
         return [label, "missing"]
-    stat = path.stat()
     if stat.st_size <= CODE_HASH_MAX_BYTES:
         return [label, _content_hash(path, stat)]
     return [label, stat.st_size, _content_hash(path, stat)]
@@ -220,22 +238,30 @@ def _content_hash(path, stat):
 
 def _model_files(model):
     """The code and weight files `model`'s render depends on."""
-    from . import dfn_denoise, historical_music_denoise, model_switch
+    from . import dfn_denoise, historical_music_denoise
 
-    wrappers = [Path(dfn_denoise.__file__), Path(historical_music_denoise.__file__), historical_music_denoise.RUNNER]
     if model == model_switch.DFN3:
-        weights = sorted(path for path in Path(dfn_denoise.MODEL_DIR).glob("*") if path.is_file())
-    else:
-        weights = [Path(historical_music_denoise.MODEL_DIR) / name for name in historical_music_denoise.MODEL_FILES]
-    return wrappers + weights
+        folder = Path(dfn_denoise.MODEL_DIR)
+        networks = [folder / f"{name}.onnx" for name in dfn_denoise.NETWORKS]
+        return [Path(dfn_denoise.__file__), folder / dfn_denoise.CONFIG_NAME, *networks]
+    weights = [Path(historical_music_denoise.MODEL_DIR) / name for name in historical_music_denoise.MODEL_FILES]
+    return [Path(historical_music_denoise.__file__), historical_music_denoise.RUNNER, *weights]
 
 
 def model_code_stamp(model):
     """The stamp of a switched model's wrapper code and weights: the code hashed, large weights by size and content."""
-    from . import model_switch
+    try:
+        marks = [_file_marks(path) for path in _model_files(model)]
+        return marks if model == model_switch.DFN3 else marks + [venv_stamp()]
+    except OSError as exc:
+        return _unreadable_stamp(model, exc)
 
-    marks = [_file_marks(path) for path in _model_files(model)]
-    return marks if model == model_switch.DFN3 else marks + [venv_stamp()]
+
+def _unreadable_stamp(model, exc):
+    """Prevent reuse of both an earlier render and this attempt's possible fallback."""
+    memory_guard.reraise_unrecoverable(exc)
+    log_msg(f"    [Two-pass] Cannot fingerprint {model} ({type(exc).__name__}). Rendering without reuse.", level="WARNING")
+    return ["unreadable", uuid4().hex]
 
 
 def venv_stamp(venv_dir=None):
@@ -304,8 +330,6 @@ def add_presets(group, source, folder, rate):
 def _serves_group(group, source, name, preset):
     """Whether a model preset's switched model (`model_<name>`, modules/model_switch.py) serves the group's material;
     any other preset does. One that does not is skipped and logged."""
-    from . import model_switch
-
     model = str(preset["overrides"].get(model_switch.SWITCH_KEY) or "")
     if not model:
         return True
@@ -352,10 +376,7 @@ def _preset_or_reuse(group, where, name, preset, seen):
 
 
 def render_preset(group, source, folder, name, preset):
-    """One preset's render into `group.renders[name]`; any failure, preparation included, logs a WARNING and adds
-    nothing."""
-    from . import memory_guard
-
+    """Render into `group.renders[name]`. Only recoverable failures leave the preset out with a warning."""
     try:
         group.renders[name] = _preset_render(group, source, folder, name, preset)
     except Exception as exc:
@@ -378,7 +399,6 @@ def _unfinished_cleared(preset_dir, read_result):
 
 def _preset_render(group, source, folder, name, preset):
     """Scans (once per engine), prepares the preset's folder and renders it in a child; returns the restored WAV."""
-    from . import model_switch
     from . import two_pass_presets as presets
 
     engine = preset["engine"]

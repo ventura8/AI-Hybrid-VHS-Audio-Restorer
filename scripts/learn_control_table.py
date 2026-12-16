@@ -73,10 +73,10 @@ KNOB_OF = {
 
 def find_results(roots):
     """Every `result.json` under the existing `roots`, sorted."""
-    found = []
+    found = set()
     for root in roots:
         if Path(root).is_dir():
-            found.extend(Path(root).rglob(RESULT_NAME))
+            found.update(path.resolve() for path in Path(root).rglob(RESULT_NAME))
     return sorted(found)
 
 
@@ -134,7 +134,8 @@ def _count(cells, group, presets, shipped):
     winner = presets.get(group.get("winner"))
     if winner is not None:
         seen["wins"].append(offsets(winner.get("overrides") or {}, shipped))
-    seen["evidence"].extend(_group_evidence(group, presets, shipped))
+    for entry in _group_evidence(group, presets, shipped):
+        seen["evidence"].append({**entry, "group": seen["groups"]})
 
 
 def _group_evidence(group, presets, shipped):
@@ -171,8 +172,12 @@ def _groups(path):
 
 
 def _pure_margins(entries, knob, level):
-    """The margins of the pure evidence that moved `knob` exactly to `level`."""
-    return [entry["margin"] for entry in entries if entry["pure"] and entry["offsets"].get(knob) == level]
+    """One margin per group, taking its median if multiple pure presets tried the same offset."""
+    groups = defaultdict(list)
+    for index, entry in enumerate(entries):
+        if entry["pure"] and entry["offsets"].get(knob) == level:
+            groups[entry.get("group", index)].append(entry["margin"])
+    return [float(np.median(values)) for values in groups.values()]
 
 
 def _blocked_at(entries, knob, level):
@@ -186,9 +191,10 @@ def _level_refusal(entries, knob, level, min_wins):
     if blocked:
         return blocked
     clean = _pure_margins(entries, knob, level)
-    if len(clean) >= min_wins and float(np.median(clean)) > 0.0:
+    wins = sum(margin > 0 for margin in clean)
+    if wins >= min_wins and float(np.median(clean)) > 0.0:
         return ""
-    return f"{len(clean)} pure group(s) at {level:+g}, under {min_wins} or no better"
+    return f"{len(clean)} pure group(s) at {level:+g}, {wins} wins, need {min_wins} and a positive median"
 
 
 def _pure_levels(entries, knob, sign):

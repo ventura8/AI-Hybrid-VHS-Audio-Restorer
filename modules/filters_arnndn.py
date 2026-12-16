@@ -10,6 +10,7 @@ import urllib.parse
 from pathlib import Path
 
 from .config import ARNNDN_MODEL
+from .hygiene import atomic_target
 from .utils import MODELS_DIR, log_msg
 from .version import __version__
 
@@ -36,7 +37,7 @@ ARNNDN_MODEL_SHA256 = {
 def _validate_arnndn_file_integrity(model_path, model_name):
     """Verifies that an existing RNNoise model file matches its known SHA-256 digest.
 
-    If the file is corrupt or incomplete, it is deleted so a fresh copy can be downloaded.
+    Reject a corrupt snapshot without unlinking the path. Another worker may already have published a verified replacement.
     """
     expected_hash = ARNNDN_MODEL_SHA256.get(model_name)
     if not expected_hash:
@@ -45,8 +46,7 @@ def _validate_arnndn_file_integrity(model_path, model_name):
     try:
         data = model_path.read_bytes()
         if len(data) < 100 or hashlib.sha256(data).hexdigest() != expected_hash:
-            log_msg(f"  [Warning] Corrupt ARNNDN model '{model_name}' detected. Deleting to re-download...", is_error=True)
-            model_path.unlink()
+            log_msg(f"  [Warning] Corrupt ARNNDN model '{model_name}' detected. Ignoring this copy.", is_error=True)
             return False
         return True
     except Exception as exc:
@@ -114,20 +114,14 @@ def _download_arnndn_model(model_name, target_path):
     """Downloads an RNNoise (.rnnn) model file automatically from remote repository."""
     log_msg(f"  [System] ARNNDN model '{model_name}' not found locally. Downloading...")
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    temp_target = target_path.with_suffix(f"{target_path.suffix}.tmp")
 
     try:
         data = _fetch_remote_model_bytes(model_name)
-        with open(temp_target, "wb") as f:
+        with atomic_target(target_path, unique=True) as temp_target, open(temp_target, "wb") as f:
             f.write(data)
-        if target_path.exists():
-            target_path.unlink()
-        temp_target.rename(target_path)
         log_msg(f"  [System] Successfully downloaded ARNNDN model: {target_path.name}")
         return target_path.resolve()
     except Exception as exc:
-        if temp_target.exists():
-            temp_target.unlink()
         log_msg(f"  [Warning] Failed to auto-download ARNNDN model '{model_name}': {exc}", is_error=True)
         return None
 

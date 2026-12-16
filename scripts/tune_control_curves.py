@@ -48,12 +48,15 @@ samples: the loop's inert hash sets those moves aside unscored.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import sys
 import time
 from importlib import import_module
 from pathlib import Path
+
+import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 if str(REPO) not in sys.path:
@@ -67,7 +70,7 @@ TABLE_KEY = "two_pass_control_table"
 # Every candidate is ONE whole-tape render with the curves on: two-pass on (pass 1's timeline reaches the render), and
 # the tape engine's group renders off (`two_pass_engine_candidate` false), so every group keeps the whole-tape
 # incumbent's span and the output is that render itself, never a scene rendered alone and stitched in.
-SWITCHES = {"two_pass_enable": True, "two_pass_control_curves": True, "two_pass_engine_candidate": False}
+SWITCHES = {"two_pass_enable": True, "two_pass_control_curves": True, "two_pass_engine_candidate": False, TABLE_KEY: ""}
 # The ear judges at the calibrated listener's level (86.8 dB SPL): the scorer reads it at import, so it is set before.
 LISTENER = "user"
 # One bounded step per knob: about one tie band of the readings each moves (the v10 loops' grids stepped the
@@ -89,16 +92,22 @@ TABLE_JSON = "control_table.json"
 # ----------------------------------------------------------------------------- the search, pure
 
 
+def _table_line(overrides):
+    """Reject null before the loop can discard it as an inherited default."""
+    line = overrides.get(TABLE_KEY, "")
+    if not isinstance(line, str):
+        raise ValueError(f"{TABLE_KEY}: expected a table string")
+    return line
+
+
 def table_of(overrides):
     """The bounded table a candidate's settings name (the shipped table without the key)."""
-    return control_curves.parse_table(overrides.get(TABLE_KEY, ""))
+    return control_curves.parse_table(_table_line(overrides))
 
 
 def with_table(base, table):
-    """`base` with `table` as its `two_pass_control_table`; the key left out when every offset is 0 (the app's default)."""
-    settings = {key: value for key, value in base.items() if key != TABLE_KEY}
-    line = control_curves.encode_table(table)
-    return {**settings, TABLE_KEY: line} if line else settings
+    """Pin even a zero table so materialising the candidate cannot inherit a previous winner."""
+    return {**base, TABLE_KEY: control_curves.encode_table(table)}
 
 
 def stepped(table, cell, knob, sign):
@@ -143,7 +152,7 @@ def _table_text(text):
     path = Path(text)
     if not (text and path.suffix.lower() == ".json" and path.is_file()):
         return text
-    return str(json.loads(path.read_text(encoding="utf-8")).get(TABLE_KEY, ""))
+    return _table_line(json.loads(path.read_text(encoding="utf-8")))
 
 
 def _names(text):
@@ -239,11 +248,21 @@ def plateaued(state):
     return state["quiet"] >= len(search_cells(state))
 
 
+def _file_id(path):
+    """Hard links share a volume and file index. Keep path matching for missing inputs."""
+    path = Path(path).resolve()
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return str(path).lower()
+    return (info.st_dev, info.st_ino) if info.st_ino else str(path).lower()
+
+
 def overlap(tapes, clips):
     """The slugs and files the tuning tapes and the held-out clips share (sorted): the slice must be disjoint."""
     shared = set(tapes) & set(clips)
-    files = {str(Path(path).resolve()).lower() for path in tapes.values()}
-    shared |= {slug for slug, path in clips.items() if str(Path(path).resolve()).lower() in files}
+    files = {_file_id(path) for path in tapes.values()}
+    shared |= {slug for slug, path in clips.items() if _file_id(path) in files}
     return sorted(shared)
 
 
@@ -271,7 +290,7 @@ def write_table(out_dir, incumbent, apply_to=None):
     (Path(out_dir) / TABLE_JSON).write_text(json.dumps(document, indent=1), encoding="utf-8")
     if apply_to is not None:
         path = Path(apply_to)
-        path.write_text(set_config_line(path.read_text(encoding="utf-8"), line), encoding="utf-8")
+        path.write_text(set_config_line(path.read_text(encoding="utf-8"), line), encoding="utf-8", newline="\n")
     return line
 
 
@@ -301,6 +320,9 @@ def judge_moves(args, where, state, number, contest):
     incumbent, moves = contest
     everything = {loop.candidate_id(incumbent): incumbent, **moves}
     verdicts = loop.run_and_judge(args, args.engine, everything, tapes, out_dir, state, args.ranking, incumbent)
+    if set(moves).intersection(state.get("failed", {})):
+        loop.save_state(out_dir, state)
+        raise SystemExit(f"round {number}: candidate render failed, resume to retry this round")
     accept = loop.corpus_check(args, args.engine, everything, verdicts)
     accepted = loop.settle(state, number, incumbent, everything, verdicts, accept)
     loop.report_round(
@@ -388,16 +410,82 @@ def _read_tapes(path):
     return {slug: str(Path(p)) for slug, p in json.loads(Path(path).read_text(encoding="utf-8")).items()}
 
 
-def _read_sets(args):
-    """`(tapes, clips)` from `--tapes` and `--corpus`; stops the run when either is missing or they overlap."""
+def _require_manifests(args):
     missing = [str(path) for path in (args.tapes, args.corpus) if not Path(path).exists()]
     if missing:
         raise SystemExit(f"not found: {', '.join(missing)} (JSON {{slug: path}}; see the module docstring)")
+
+
+def _read_sets(args):
+    """Return the tuning tapes once both manifests are nonempty and disjoint."""
+    _require_manifests(args)
     tapes = _read_tapes(args.tapes)
+    if not tapes:
+        raise SystemExit("--tapes: no tapes to tune on")
     shared = overlap(tapes, loop.corpus.load_clips(args.corpus))
     if shared:
         raise SystemExit(f"--tapes and --corpus share {', '.join(shared)}: a cell is never tuned and judged on one set")
     return tapes
+
+
+def _input_stamp(name):
+    """Detect in-place replacements without reading a multi-hour tape into the tuner."""
+    path = Path(name).resolve()
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return [str(path)]
+    return [str(path), info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]
+
+
+def _media(path):
+    """Identify the manifest's inputs even if its path was reused."""
+    return {slug: _input_stamp(name) for slug, name in _read_tapes(path).items()}
+
+
+def _config_digest():
+    """Every candidate supplies its own table, including the zero baseline."""
+    settings = yaml.safe_load((loop.REPO / loop.tune.CONFIG_YAML).read_text(encoding="utf-8")) or {}
+    settings.pop(TABLE_KEY, None)
+    return hashlib.sha256(yaml.safe_dump(settings).encode("utf-8")).hexdigest()
+
+
+def _campaign(args, start, grid, fresh):
+    """Inputs that must match before reusing renders, verdicts or the plateau."""
+    calibration = import_module("modules.ear.auditory").PLAYBACK_CALIBRATION
+    return {
+        "config_sha256": _config_digest(),
+        "calibration_sha256": hashlib.sha256(json.dumps(calibration, sort_keys=True).encode("utf-8")).hexdigest(),
+        "alignment_method": import_module("modules.ear.pair_alignment").resolve_method(),
+        "pause_vad": import_module("modules.ear.pause_metrics").resolved_vad_name(),
+        "l_crit_db": import_module("modules.ear.hiss_floor").L_CRIT_DB,
+        "tapes": _media(args.tapes),
+        "corpus": _media(args.corpus),
+        "max_trips": args.corpus_max_trips,
+        "engine": args.engine,
+        "start": start,
+        "cells": fresh["cells"],
+        "moves": fresh["moves"],
+        "grid": grid,
+        "scoring_files": [_input_stamp(path) if path else None for path in (args.gates, args.noise_floors, args.jitter_floors)],
+        "language": args.language,
+        "families": list(args.families),
+    }
+
+
+def _resume(args, out_dir, start, grid):
+    fresh = new_state(args, start)
+    fresh["campaign"] = _campaign(args, start, grid, fresh)
+    state = loop.load_state(out_dir, start)
+    if "cell" not in state:
+        if any((out_dir / name).exists() for name in ("cands", "rounds", "cache", loop.corpus.DIR)):
+            raise SystemExit("existing scores have no matching campaign, use a fresh --out")
+        # A proposed seed can leave reusable scores before the first round finishes.
+        loop.save_state(out_dir, fresh)
+        return fresh
+    if state.get("campaign") != fresh["campaign"]:
+        raise SystemExit("saved campaign inputs differ or are unknown, use a fresh --out")
+    return state
 
 
 def _prepare(args, out_dir):
@@ -410,21 +498,22 @@ def _prepare(args, out_dir):
     )
     args.families = loop.scoring.resolve_families(args.families, grid, args.gates)
     start = start_settings(args)
-    state = loop.load_state(out_dir, start)
-    state = state if "cell" in state else new_state(args, start)
+    state = _resume(args, out_dir, start, grid)
     state.pop("failed", None)
-    # A state saved before `seeded` existed and already mid-search must not run the seed round (it could reset the incumbent).
-    state.setdefault("seeded", bool(state.get("rounds")))
     baseline = baseline_of(start)
-    args.corpus_guard = loop.corpus.guard_from_args(args, out_dir, (loop.candidate_id(baseline), baseline))
+    method = state["campaign"]["alignment_method"]
+    args.corpus_guard = loop.corpus.guard_from_args(args, out_dir, (loop.candidate_id(baseline), baseline), method)
+    if state.get("seeded") and args.corpus_guard is not None:
+        loop.corpus.recheck_incumbent(args.corpus_guard, loop.candidate_id(state["incumbent"]))
     return state
 
 
 def start_settings(args):
     """`--start` with the switches and, when given, `--table`'s proposed table (it wins over a table in `--start`)."""
-    start = {**json.loads(args.start), **SWITCHES, **binning_switch(getattr(args, "audibility", "relative"))}
-    line = read_table(getattr(args, "table", ""))
-    return {**start, TABLE_KEY: line} if line else start
+    overrides = json.loads(args.start)
+    table = getattr(args, "table", "")
+    line = read_table(table) if table else _table_line(overrides)
+    return {**overrides, **SWITCHES, **binning_switch(getattr(args, "audibility", "relative")), TABLE_KEY: line}
 
 
 def binning_switch(audibility):

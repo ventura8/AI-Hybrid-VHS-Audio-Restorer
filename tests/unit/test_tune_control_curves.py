@@ -34,9 +34,9 @@ def test_the_shipped_configuration_reads_the_shipped_table():
     assert control_curves.TABLE == control_curves.default_table()
 
 
-def test_with_table_drops_the_key_at_zero_and_table_of_reads_it_back():
+def test_with_table_pins_the_key_at_zero_and_table_of_reads_it_back():
     table = control_curves.default_table()
-    assert tcc.with_table({"a": 1, tcc.TABLE_KEY: "speech.loud fill_db=3"}, table) == {"a": 1}
+    assert tcc.with_table({"a": 1, tcc.TABLE_KEY: "speech.loud fill_db=3"}, table) == {"a": 1, tcc.TABLE_KEY: ""}
     table[CELL]["fill_db"] = 3.0
     settings = tcc.with_table({"a": 1}, table)
     assert settings[tcc.TABLE_KEY] == "speech.audible fill_db=3"
@@ -161,7 +161,6 @@ def test_main_resumes_runs_to_the_plateau_and_writes_the_table(monkeypatch, tmp_
     out = tmp_path / "out"
     saved = {"incumbent": {tcc.TABLE_KEY: "speech.loud fill_db=3"}, "rounds": [], "candidates": {}, "cell": 0, "quiet": 15}
     (out / "apl").mkdir(parents=True)
-    (out / "apl" / "state.json").write_text(json.dumps(saved), encoding="utf-8")
     monkeypatch.setattr(tcc.loop.tune, "load_grid", lambda path: {"ranking": {}})
     _stub_judging(monkeypatch)
     monkeypatch.setattr(tcc.loop, "enable_stage_cache", lambda *a: None)
@@ -171,6 +170,8 @@ def test_main_resumes_runs_to_the_plateau_and_writes_the_table(monkeypatch, tmp_
     rounds = []
     monkeypatch.setattr(tcc, "run_cell_round", lambda args, t, o, state, number: rounds.append(number) or tcc.advance(state, False))
     argv = ["--tapes", str(tapes), "--corpus", str(corpus), "--out", str(out), "--stage-cache", str(tmp_path / "cache")]
+    initial = tcc._prepare(tcc._parse_args(argv), out / "apl")
+    tcc.loop.save_state(out / "apl", {**initial, **saved})
     assert tcc.main(argv) == 0
     assert rounds == [1]
     saved = json.loads((out / "apl" / tcc.TABLE_JSON).read_text(encoding="utf-8"))
@@ -182,7 +183,8 @@ def test_a_state_from_another_loop_starts_fresh(monkeypatch, tmp_path):
     _stub_judging(monkeypatch)
     monkeypatch.setattr(tcc.loop.corpus, "guard_from_args", lambda *a: "guard")
     (tmp_path / "state.json").write_text(json.dumps({"incumbent": {}, "rounds": [], "candidates": {}}), encoding="utf-8")
-    args = SimpleNamespace(grid=None, families=("x",), gates=None, start='{"k": 1}')
+    tapes, corpus = _sets(tmp_path, {"t": "t.mp4"}, {"c": "c.mp4"})
+    args = tcc._parse_args(["--tapes", str(tapes), "--corpus", str(corpus), "--start", '{"k": 1}'])
     state = tcc._prepare(args, tmp_path)
     assert state["cell"] == 0 and state["incumbent"] == {"k": 1, **tcc.SWITCHES}
     assert args.ranking == {"r": 1} and args.corpus_guard == "guard"

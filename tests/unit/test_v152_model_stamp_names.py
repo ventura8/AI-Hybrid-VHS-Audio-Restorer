@@ -1,11 +1,17 @@
 """A choice naming an APL model by file name stamps that model's weights, so new weights under the same name are not
 reused; a render whose model is unchanged keeps its stamp."""
 
+import errno
 import os
 import shutil
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
-from modules import two_pass_group_presets as gp
-from modules import two_pass_switch, utils
+import pytest
+
+import modules.two_pass_group_presets as gp
+from modules import two_pass, two_pass_switch, utils
 from modules.two_pass_stamps import config_digest, fingerprint
 
 MODEL = "denoise_test_model.ckpt"
@@ -151,6 +157,74 @@ def test_unreadable_lists_fall_back_to_stem_rules(tmp_path, monkeypatch):
     monkeypatch.setattr(gp, "_package_models", lambda: None)
     assert gp._model_lists(tmp_path) == []
     assert gp.named_model_stamp(MODEL)[2] == "denoise_test_model_config.yaml"
+
+
+def test_invalid_listed_yaml_path_prevents_reuse_without_aborting(tmp_path, monkeypatch):
+    """The model name can pass validation while its metadata names an invalid path."""
+    _weights(tmp_path, monkeypatch, b"a")
+    monkeypatch.setattr(gp, "_listed_yaml", lambda _store, _filename: "bad\0.yaml")
+    first = _stamp()
+    assert _stamp() != first
+
+
+def test_model_list_read_failure_is_not_cached_as_an_empty_list(tmp_path, monkeypatch):
+    _weights(tmp_path, monkeypatch, b"a")
+    models = {"roformer_download_list": {"test": {MODEL: "listed.yaml"}}}
+    (tmp_path / gp.UVR_LISTS_FILE).write_text(gp.json.dumps(models), encoding="utf-8")
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", Mock(side_effect=PermissionError("busy")))
+        first = _stamp()
+        assert _stamp() != first
+    assert gp.named_model_stamp(MODEL)[2] == "listed.yaml"
+    recovered = _stamp()
+    assert _stamp() == recovered
+
+
+def _render_preset(tmp_path, _monkeypatch, preset):
+    group = two_pass.Group((0,), [], strategies={two_pass.APL: {"speech": True}})
+    gp.render_preset(group, tmp_path / "in.wav", tmp_path, "candidate", preset)
+
+
+def _render_region(tmp_path, monkeypatch, preset):
+    monkeypatch.setattr(gp.cfg, "TWO_PASS_REGION_SELECT", True)
+    monkeypatch.setattr(gp.cfg, "TWO_PASS_REGION_CANDIDATES", ["candidate"])
+    monkeypatch.setattr(gp.cfg, "TWO_PASS_PRESETS", {"candidate": preset})
+    monkeypatch.setattr(two_pass, "_engine_available", lambda _engine: True)
+    monkeypatch.setattr(two_pass_switch.sf, "info", lambda _path: SimpleNamespace(frames=48000))
+    incumbent = SimpleNamespace(engine=two_pass.APL, strategy={})
+    two_pass_switch.render_alternates(tmp_path / "in.wav", tmp_path, incumbent, 1.0)
+
+
+def _windows_error(code):
+    error = OSError("allocation refused")
+    error.winerror = code
+    return error
+
+
+@pytest.mark.parametrize("render", [_render_preset, _render_region])
+@pytest.mark.parametrize(
+    "error",
+    [MemoryError(), OSError("out of memory"), OSError(errno.ENOMEM, "Cannot allocate memory"), *map(_windows_error, (8, 14, 1455))],
+)
+def test_candidate_handlers_propagate_model_allocation_failure(tmp_path, monkeypatch, render, error):
+    _weights(tmp_path, monkeypatch, b"a")
+    read = Mock(side_effect=error)
+    monkeypatch.setattr(gp, "_content_hash", read)
+    child = Mock()
+    monkeypatch.setattr(two_pass_switch.presets, "run_child", child)
+    preset = {"engine": two_pass.APL, "overrides": {"apl_neural_model": MODEL}}
+    with pytest.raises(type(error)) as raised:
+        render(tmp_path, monkeypatch, preset)
+    assert raised.value is error
+    read.assert_called_once()
+    child.assert_not_called()
+
+
+def test_unreadable_named_weights_do_not_reuse_a_preset(tmp_path, monkeypatch):
+    _weights(tmp_path, monkeypatch, b"a")
+    monkeypatch.setattr(gp, "open", Mock(side_effect=PermissionError("busy")), raising=False)
+    first = _stamp()
+    assert _stamp() != first
 
 
 def test_double_listing_follows_the_separator_order(tmp_path, monkeypatch):

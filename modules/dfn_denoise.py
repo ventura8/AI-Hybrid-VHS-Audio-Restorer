@@ -13,14 +13,13 @@ and the attenuation limit live in `libDF` (Rust) and `df.enhance`; this module i
 port of those for offline use, so the model runs without the `deepfilternet` package (its
 Rust core builds from source under MSVC, it pins numpy below 2 and imports a removed
 torchaudio module; `modules/deepfilter_denoise.py` keeps that path) and without a new
-dependency: onnxruntime-gpu is already the main venv's. The port matches `df.enhance` on the
-same audio (`tests/unit/test_dfn_denoise.py` pins the pieces; the comparison is in
-`docs/configuration.md`, "Model Switch Candidates").
+dependency: onnxruntime-gpu is already the main venv's. For the comparison with `df.enhance`
+before the cancellation guard, see `docs/configuration.md`, "Model Switch Candidates".
 
 The attenuation limit (`dfn_atten_lim_db`, 24 dB until the ear picks) mixes the noisy
-spectrum back in, `lim * noisy + (1 - lim) * enhanced`: no frame ends quieter than the limit
-under its input. The real-time runtime's stage gating, which zeroes a frame whose local SNR
-reads under -10 dB, is not ported: this path never outputs silence for noise.
+spectrum back in, `lim * noisy + (1 - lim) * enhanced`. A bin that cancels below the limit
+keeps the scaled input. Overlap-add can change the reconstructed frame level. This port omits
+the real-time runtime's gate that zeroes a frame whose local SNR reads under -10 dB.
 
 Long files are rendered in 60 s pieces with 8 s of real audio either side as context and a
 0.5 s crossfade, each channel on its own (the export takes one channel).
@@ -38,6 +37,7 @@ from scipy.signal import lfilter, resample_poly
 
 from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
+from .stage_names import stage_output
 from .utils import log_msg
 from .wav_rf64 import sf_format
 
@@ -86,10 +86,13 @@ def read_params(config_path):
 
 def norm_alpha(params):
     """The normalisations' smoothing factor, rounded as `df.utils.get_norm_alpha` rounds it (0.99 for DFN3)."""
+    if not (params.norm_tau > 0 and min(params.sr, params.hop_size) > 0):
+        raise ValueError("DFN3 needs positive sr, hop_size and norm_tau")
     exact = math.exp(-params.hop_size / params.sr / params.norm_tau)
-    precision, alpha = 3, 1.0
-    while alpha >= 1.0:
-        alpha = round(exact, precision)
+    if exact >= 1.0:
+        raise ValueError("DFN3 norm_tau gives no smoothing update")
+    precision = 3
+    while (alpha := round(exact, precision)) >= 1.0:
         precision += 1
     return alpha
 
@@ -204,7 +207,9 @@ def enhance_spectrum(spec, gains, coefs, params, atten_lim_db):
     enhanced = spec * np.repeat(gains, widths, axis=1)
     enhanced[:, : params.nb_df] = deep_filter(spec, coefs, params)
     lim = attenuation_limit(atten_lim_db)
-    return (spec * lim + enhanced * (1.0 - lim)).astype(np.complex64)
+    floor = spec * lim
+    mixed = floor + enhanced * (1.0 - lim)
+    return np.where(np.abs(mixed) < np.abs(floor), floor, mixed).astype(np.complex64)
 
 
 def enhance(audio, sessions, params, atten_lim_db):
@@ -319,9 +324,9 @@ def _new_sessions(model_dir, chosen):
     return {name: onnxruntime.InferenceSession(str(model_dir / f"{name}.onnx"), providers=list(chosen)) for name in NETWORKS}
 
 
-def target_path(input_wav, output_dir):
-    """Where the stage writes its result for a given input."""
-    return Path(output_dir) / f"dfn3_{Path(input_wav).stem}.wav"
+def target_path(input_wav, output_dir, atten_lim_db=DEFAULT_ATTEN_LIM_DB):
+    """Cleanup inherits this name on resume. Revision 2 guards against cancellation before overlap-add."""
+    return stage_output(output_dir, f"dfn3v2_{abs(float(atten_lim_db))}", Path(input_wav).with_suffix(".wav"))
 
 
 def denoise(input_wav, output_dir, atten_lim_db=DEFAULT_ATTEN_LIM_DB, model_dir=MODEL_DIR, provider_list=None):
@@ -332,7 +337,7 @@ def denoise(input_wav, output_dir, atten_lim_db=DEFAULT_ATTEN_LIM_DB, model_dir=
     params = read_params(Path(model_dir) / CONFIG_NAME)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    target = target_path(input_wav, output_dir)
+    target = target_path(input_wav, output_dir, atten_lim_db)
     with atomic_target(target) as partial, sf.SoundFile(str(input_wav)) as source:
         rate = source.samplerate
         pieces = segments(source.frames, int(SEGMENT_S * rate), int(CONTEXT_S * rate), int(CROSSFADE_S * rate))
@@ -349,6 +354,5 @@ def denoise_or(input_wav, output_dir, fallback, atten_lim_db=DEFAULT_ATTEN_LIM_D
     except STAGE_FAILURES as exc:
         reraise_unrecoverable(exc)
         log_msg(f"    [DFN3] Failed ({type(exc).__name__}: {str(exc)[:80]}); falling back.", level="WARNING")
-        target_path(input_wav, output_dir).unlink(missing_ok=True)
         produced = None
     return produced if produced is not None else fallback()
