@@ -1387,8 +1387,10 @@ print. Outside its scope, still read on the unrepaired source: the pause
 floor's `hiss_shelf` print, the burst ceiling and the sibilant guard
 (`tests/unit/test_v152_rbp_scope.py`).
 
-**Repair on the whole tape** (`two_pass_whole_repair`, v1.5.2, off until
-the ear confirms it). In v1.5.1 the event repair reached only the group
+**Repair on the whole tape** (`two_pass_whole_repair`, v1.5.2, off).
+Screen WHOLE tripped on the held-out set (4 material, 17 strict). Hiss
+worsened on 6 clips, so the key stays off.
+In v1.5.1 the event repair reached only the group
 renders, so a group that kept the incumbent kept the unrepaired single pass.
 With this key on, pass 1 writes the defect map, and the incumbent's strategy
 carries the tape's click, crackle, clip and dropout events in its own
@@ -2520,7 +2522,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_defect_repair` | tripped (1 strict, 0 material): off |
 | `two_pass_gap_similarity` | tripped (GAP, 1 material, 1 strict): off; APL |
 | `two_pass_repair_before_print` | PENDING (RBP; local clean) |
-| `two_pass_whole_repair` | PENDING (WHOLE) |
+| `two_pass_whole_repair` | tripped (WHOLE, 4 material, 17 strict): off |
 | `two_pass_buzz_repair` | PENDING rescreen (BUZZ; 009 rerun 0 mat.): off; APL |
 | `two_pass_buzz_template` | PENDING (BUZZT); APL only, cathar ties |
 | `two_pass_hum_subtract` | PENDING (HUM); APL only, cathar ties |
