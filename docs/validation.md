@@ -400,6 +400,12 @@ skipped fixtures. The proof must name one of them and match the summary's
 key for the sources, code and settings. The report checks both scored and
 skipped names against the full manifest, including on the joined set.
 An older summary without this evidence cannot establish a shipping pass.
+The local, IA and realistic-v2 scene caches include the configuration
+passed to the segmentation process, including candidate overrides.
+
+For v1.5.2 screens, pass `--incumbent-rev acf157c3` and point
+`--incumbent-repo` at the matching v1.5.1 checkout. The driver's default
+revision is still v1.5.0.
 
 The driver takes local and IA incumbents from its own checked revision.
 A sample of overnight renders cannot establish another tape's provenance.
@@ -407,7 +413,15 @@ Realistic-v2 baseline folders include a digest of the incumbent revision,
 configuration and linked fixture files. Held-out scores also depend on
 the stored incumbent bytes. A missing incumbent leaves the step short.
 The report checks the verdict rows against the manifest and reconciles
-the score counts with the trip tables.
+the score counts with the trip tables. The current `heldout_inputs.json`,
+verdict and summary must agree on the full manifest and score identity.
+Rerun the held-out step to refresh older evidence that lacks this identity.
+
+Each held-out or realistic-v2 attempt starts with an incomplete inputs
+record. The driver marks it complete only after writing the trip table or
+reference. An interrupted attempt blocks shipping even if the previous
+results are still on disk. A joined run with no aligned pairs leaves
+`rv2joined_inputs.json` behind so the report still requires that set.
 
 Candidate caches include the code changes and source bytes. Restricted
 runs share those caches and tally only the selected reports. An abstention

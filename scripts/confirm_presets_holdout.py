@@ -14,6 +14,7 @@ from pathlib import Path
 from scripts import confirm_presets_mode as mode_settings
 from scripts import confirm_two_pass_presets as driver
 from scripts.confirm_presets_feature import half
+from scripts.confirm_presets_inputs import record_attempt
 from scripts.confirm_presets_local_skip import source_key
 from scripts.confirm_presets_plumbing import pool, write_summary
 from scripts.confirm_presets_tally import is_wanted, key_tag, selected_reports
@@ -33,6 +34,7 @@ def _score_tag(tag, incumbent, suffix, manifest):
 
 
 def step_holdout(ctx, out, presets, args):
+    record_attempt(out, "heldout")
     root = Path(args.holdout_root)
     names = half(holdout_names(root, args.only, args.max_clips), getattr(ctx, "split", None))
     manifest = holdout_names(root)
@@ -40,8 +42,8 @@ def step_holdout(ctx, out, presets, args):
     incumbent = root / mode_settings.holdout_incumbent(ctx)
     suffix = mode_settings.suffix(ctx)
     score_tag = _score_tag(tag, incumbent, suffix, manifest)
-    # Keep evidence that the optional step ran even when no pair can be scored.
-    (out / "heldout_inputs.json").write_text(json.dumps(manifest), encoding="utf-8")
+    evidence = {"manifest": manifest, "score_tag": score_tag}
+    record_attempt(out, "heldout", evidence)
     cand, scores = out / f"heldout_cand_{tag}", out / f"heldout_scores_{score_tag}"
     driver.render_folder(ctx, cand, ctx.candidate, driver.candidate_config(ctx, presets), names, src=root / "src")
     scores.mkdir(exist_ok=True)
@@ -55,10 +57,11 @@ def step_holdout(ctx, out, presets, args):
             return report
         return driver.validate(ctx, root / "src" / f"{name}.mkv", base, new, report, out / f"cache_holdout_{score_tag}")
 
-    reports = [r for r in pool(score, names) if r]
+    reports = list(filter(None, pool(score, names)))
     summary, trips = out / "heldout_summary.json", out / "heldout_confirm_trips.txt"
-    verdict = driver.write_verdict(ctx, reports, len(names), out / "heldout_verdict.json", stale=(summary, trips), manifest=manifest)
+    verdict = driver.write_verdict(ctx, reports, len(names), out / "heldout_verdict.json", stale=(summary, trips), **evidence)
     if verdict is None:
         return
-    write_summary(summary, len(names), verdict["scored"])
-    driver.confirm_trips(ctx, selected_reports(scores, reports), trips)
+    write_summary(summary, len(names), verdict["scored"], coverage=evidence)
+    if driver.confirm_trips(ctx, selected_reports(scores, reports), trips) == 0:
+        record_attempt(out, "heldout", evidence, complete=True)

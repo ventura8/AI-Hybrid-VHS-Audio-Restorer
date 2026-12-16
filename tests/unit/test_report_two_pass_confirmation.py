@@ -172,7 +172,11 @@ def _clean_run(tmp_path, heldout=False):
     (run / "local_verdict.json").write_text(_complete(local), encoding="utf-8")
     if heldout:
         held_rows = {f"h{i}": {"trips": {}, "hiss": {}} for i in range(5)}
-        held = {"summary": {"of": 5, "scored": 5}, "rows": held_rows, "manifest": list(held_rows)}
+        inputs = {"manifest": list(held_rows), "score_tag": "current"}
+        (run / "heldout_inputs.json").write_text(_complete(inputs), encoding="utf-8")
+        count = {"expected": 5, "scored": 5, "coverage": inputs}
+        (run / "heldout_summary.json").write_text(_complete(count), encoding="utf-8")
+        held = {"summary": {"of": 5, "scored": 5}, "rows": held_rows, **inputs}
         (run / "heldout_verdict.json").write_text(_complete(held), encoding="utf-8")
     return run
 

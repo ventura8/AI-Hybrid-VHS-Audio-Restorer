@@ -152,6 +152,24 @@ def test_study_without_a_blend(tmp_path, monkeypatch):
     assert result["blend"] is None
 
 
+@pytest.mark.parametrize("names", [("a.part", "a"), ("a", "a.part")])
+def test_decode_keeps_each_candidates_audio_in_either_order(tmp_path, monkeypatch, names):
+    _renders(tmp_path, "t", ["inc", *names])
+    candidates = {name: tmp_path / name for name in names}
+    for name, folder in candidates.items():
+        (folder / "t_Auto_Cleaned.mkv").write_bytes(name.encode())
+
+    def copy_audio(command, **_kwargs):
+        media = Path(command[command.index("-i") + 1])
+        Path(command[-1]).write_bytes(media.read_bytes())
+
+    monkeypatch.setattr(study.subprocess, "run", copy_audio)
+    monkeypatch.setattr(study, "tool", lambda name: name)
+    _, _, wavs = study.prepare("t", _args(tmp_path, candidates))
+    assert wavs["a"].read_bytes() == b"a"
+    assert wavs["a.part"].read_bytes() == b"a.part"
+
+
 def test_cached_writes_then_reads(tmp_path, monkeypatch):
     """The study runs once and is read back from its JSON."""
     _renders(tmp_path, "t", ["inc", "b"])

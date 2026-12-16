@@ -388,10 +388,19 @@ def night_scene_counts(ctx, names, label):
     listing = ctx.work / f"proof_{label}_inputs.txt"
     listing.write_text("\n".join(str(ctx.night / "src" / f"{n}.mkv") for n in names), encoding="utf-8")
     inputs = local_skip.source_key(ctx.night / "src" / f"{n}.mkv" for n in names)
-    cache = ctx.work / f"scenes_night_{key_tag([local_skip.code_state(ctx.candidate), inputs])}"
+    identity = [local_skip.code_state(ctx.candidate), inputs]
+    return _scene_counts(ctx, "night", listing, ctx.work / "scenes_night.log", identity, candidate_config(ctx, []))
+
+
+def _scene_counts(ctx, kind, listing, log, identity, config):
+    """Key the counts and extraction cache by the same settings the pass 1 child actually reads."""
+    cache = ctx.work / f"scenes_{kind}_{key_tag([*identity, config])}"
+    cache.mkdir(exist_ok=True)
+    overlay = cache / CONFIG_NAME
+    overlay.write_text(config, encoding="utf-8")
     record = cache.with_suffix(".json")
     cmd = [ctx.python, "-m", "scripts.confirm_two_pass_presets", SCENES, record, cache, listing]
-    run(ctx, cmd, ctx.candidate, ctx.work / "scenes_night.log")
+    run(ctx, cmd, ctx.candidate, log, env={"AI_RESTORE_CONFIG": str(overlay.resolve())})
     return json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
 
 
@@ -451,11 +460,11 @@ def step_local(ctx, out, presets, args):
         confirm_trips(ctx, selected_reports(scores, reports), trips)
 
 
-def write_verdict(ctx, reports, expected, path, stale=(), manifest=None):
+def write_verdict(ctx, reports, expected, path, stale=(), manifest=None, score_tag=None):
     """The strict tata_v4 tally of `reports` (of `expected` inputs) written to `path`; returns its summary, or None when
     0 of `expected` were scored (nothing written, `path` and `stale` removed: the step stays incomplete for the
     resume)."""
-    reports = [report for report in reports if aligned_report(report)]
+    reports = list(filter(aligned_report, reports))
     check_count(ctx, path.stem, expected, len(reports))
     if nothing_scored(path, expected, len(reports), ctx.log, stale=stale):
         return None
@@ -463,6 +472,8 @@ def write_verdict(ctx, reports, expected, path, stale=(), manifest=None):
     rows = {r.stem: {**dict(zip(("trips", "hiss"), strict_trips(r, grid))), "unread": unread_both(r, grid)} for r in reports}
     summary = local_summary(rows, expected)
     data = {"summary": summary, "rows": rows, "manifest": manifest, "complete": STEP_COMPLETE}
+    if score_tag is not None:
+        data["score_tag"] = score_tag
     path.write_text(json.dumps(data, indent=1), encoding="utf-8")
     ctx.log(f"{path.stem.split('_')[0]} strict: {json.dumps(summary)}")
     return summary
@@ -509,17 +520,14 @@ def source_excerpt(ctx, kind, row):
     return source_dir(ctx, kind) / EXCERPTS / row[EXCERPT]
 
 
-def split_by_scenes(ctx, kind, manifest, out, scene_tag=None):
+def split_by_scenes(ctx, kind, manifest, out, key, presets):
     if ctx.all_inputs:
         return inputs_mode.every_row(ctx, kind, manifest[EXCERPTS])
-    if scene_tag is None:
-        scene_tag = key_tag(_set_key(ctx, kind, [], manifest[EXCERPTS]))
-    cache = ctx.work / f"scenes_{kind}_{scene_tag}"
-    record, listing = cache.with_suffix(".json"), out / f"{kind}_inputs.txt"
+    listing = out / f"{kind}_inputs.txt"
     listing.write_text("\n".join(str(source_excerpt(ctx, kind, row)) for row in manifest[EXCERPTS]), encoding="utf-8")
-    cmd = [ctx.python, "-m", "scripts.confirm_two_pass_presets", SCENES, record, cache, listing]
-    run(ctx, cmd, ctx.candidate, out / f"{kind}_scenes.log")
-    multi, single = split_rows(manifest[EXCERPTS], json.loads(record.read_text(encoding="utf-8")))
+    identity = [key["candidate"], key["inputs"]]
+    counts = _scene_counts(ctx, kind, listing, out / f"{kind}_scenes.log", identity, candidate_config(ctx, presets))
+    multi, single = split_rows(manifest[EXCERPTS], counts)
     multi = feature_settings.half(multi, ctx.split, lambda row: Path(row[EXCERPT]).stem)
     ctx.log(
         f"{kind}: {len(multi)} of {len(manifest['excerpts'])} inputs read 2+ scenes; {len(single)} one-scene inputs skipped (identical)"
@@ -681,8 +689,7 @@ def prepare_set(ctx, kind, tag, presets, out, max_clips, only=None):
     manifest = source_manifest(ctx, kind, max_clips, only)
     full = source_manifest(ctx, kind)[EXCERPTS]
     key = _set_key(ctx, kind, presets, full)
-    scene_tag = key_tag([key["candidate"], key["inputs"]])
-    multi, single = split_by_scenes(ctx, kind, manifest, out, scene_tag)
+    multi, single = split_by_scenes(ctx, kind, manifest, out, key, presets)
     inputs_mode.record(out, kind, ctx.all_inputs)
     proof = single[0] if single and not proof_current(out / f"{kind}_skip_proof.json", key) else None
     side = renders(ctx, kind, tag, presets, out, multi + ([proof] if proof else []), max_clips, key)
@@ -737,6 +744,7 @@ def _rv2_scores(side, targets, score_pair):
 
 def step_rv2(ctx, out, tag, presets, args):
     kind = rv2_kind(ctx)
+    inputs_mode.record_attempt(out, kind)
     multi, single, side = prepare_set(ctx, kind, tag, presets, out, args.max_clips, args.only)
     sys.path.insert(0, str(ctx.candidate))
     from scripts.score_reference import score_pair
@@ -747,6 +755,7 @@ def step_rv2(ctx, out, tag, presets, args):
     reference = out / f"{kind}_reference.json"
     if write_summary(out / f"{kind}_summary.json", len(multi), scored, stale=(reference,), coverage=side.get("coverage")):
         reference.write_text(json.dumps(scores, indent=1, default=str), encoding="utf-8")
+        inputs_mode.record_attempt(out, kind, complete=True)
     ctx.log(rv2_summary(scores, len(single)))
 
 

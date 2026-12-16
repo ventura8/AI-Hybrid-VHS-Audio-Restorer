@@ -19,6 +19,7 @@ The study of 2026-12-07 (D:/ai_restore_work/v152/REGION_SELECT_STUDY.md) kept th
 import argparse
 import json
 import subprocess
+import uuid
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -56,7 +57,7 @@ def decode(media, wav):
     stamp = wav.with_suffix(".sha256")
     digest = file_sha256(media)
     if not wav.exists() or not stamp.is_file() or stamp.read_text(encoding="utf-8") != digest:
-        part = wav.with_suffix(".part.wav")
+        part = wav.parent / f".decode-{uuid.uuid4().hex}.wav"
         command = [tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y", "-i", str(media), "-map", "0:a:0"]
         subprocess.run([*command, "-c:a", "pcm_f32le", "-ar", str(RATE), str(part)], check=True, timeout=DECODE_TIMEOUT_S)
         stamp.write_text("", encoding="utf-8")

@@ -98,8 +98,11 @@ def read_count(path):
 
 def _complete_json(path):
     path = Path(path)
-    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-    return data if data and data.get("complete") == STEP_COMPLETE else None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None
+    return data if isinstance(data, dict) and data.get("complete") == STEP_COMPLETE else None
 
 
 def hiss_counts(rows):
@@ -352,14 +355,18 @@ def run_counts(run_dir, heldout_ran):
     counts = {"local": read_local(run_dir / "local_verdict.json")}
     counts.update({label: _set_count(run_dir, label) for label in COUNTED})
     if heldout_ran or _has_step(run_dir, "heldout", ("inputs", "summary", "verdict")):
+        counts["heldout_inputs"] = _complete_json(run_dir / "heldout_inputs.json")
         counts["heldout"] = read_count(run_dir / "heldout_summary.json")
         counts["heldout_verdict"] = read_local(run_dir / "heldout_verdict.json")
-    if _has_step(run_dir, JOINED, ("reference", "summary")):
+    if _has_step(run_dir, JOINED, ("inputs", "reference", "summary")):
         counts[JOINED] = _set_count(run_dir, JOINED)
     return counts
 
 
 def _set_count(folder, kind):
+    attempt = folder / f"{kind}_inputs.json"
+    if attempt.exists() and not _complete_json(attempt):
+        return None
     count = read_count(folder / f"{kind}_summary.json")
     if count:
         count["full_set"] = inputs_mode.complete_set(folder, kind, count)
@@ -370,10 +377,11 @@ def _has_step(folder, label, files):
     return any((folder / f"{label}_{name}.json").exists() for name in files)
 
 
-def _heldout_flags(verdict, count):
+def _heldout_flags(counts):
+    verdict = counts.get("heldout_verdict")
     if not verdict:
         return ["no held-out verdict"]
-    if not inputs_mode.verdict_matches(verdict, count or {}):
+    if not inputs_mode.heldout_matches(counts.get("heldout_inputs"), verdict, counts["heldout"] or {}):
         return ["held-out verdict coverage incomplete"]
     return _local_flags(verdict, "held-out")
 
@@ -384,7 +392,7 @@ def coverage_reasons(counts):
         return ["no set counts"]
     reasons = [_short(label, counts[label]) for label in SETS_COUNTED if label in counts]
     if "heldout" in counts:
-        reasons += _heldout_flags(counts.get("heldout_verdict"), counts["heldout"])
+        reasons += _heldout_flags(counts)
     return list(filter(None, reasons)) + _local_coverage(counts.get("local"))
 
 

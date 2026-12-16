@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from scripts import report_two_pass_confirmation as rep
 from tests.unit.test_report_two_pass_confirmation import LOCAL_TRIPS, _clean_run, _complete, _joined, _run, _ships
 
@@ -96,10 +98,36 @@ def test_empty_reference_cannot_ship_with_an_unkeyed_proof(tmp_path):
     run = _clean_run(tmp_path)
     path = run / "rv2_reference.json"
     path.write_text("{}", encoding="utf-8")
-    (run / "rv2_summary.json").write_text(_complete({"expected": 0, "scored": 0}), encoding="utf-8")
+    scope = {"manifest": ["one.mkv"], "rendered": [], "skipped": ["one.mkv"], "key": {"rev": "current"}}
+    (run / "rv2_summary.json").write_text(_complete({"expected": 0, "scored": 0, "coverage": scope}), encoding="utf-8")
+    proof = run / "rv2_skip_proof.json"
+    record = {"identical": True, "clip": "one.mkv"}
+    proof.write_text(json.dumps({**record, "key": scope["key"]}), encoding="utf-8")
+    assert _ships(run) == "Verdict: ships."
+    proof.write_text(json.dumps(record), encoding="utf-8")
     assert rep.read_rv2(path) is None
-    (run / "rv2_skip_proof.json").write_text(json.dumps({"identical": True, "clip": "one.mkv"}), encoding="utf-8")
-    assert rep.read_rv2(path) is None
+    assert "does not ship" in _ships(run)
+
+
+@pytest.mark.parametrize("file", ["inputs", "verdict", "summary"])
+def test_stale_heldout_score_identity_never_ships(tmp_path, file):
+    run = _clean_run(tmp_path, heldout=True)
+    assert _ships(run) == "Verdict: ships."
+    path = run / f"heldout_{file}.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.get("coverage", data)["score_tag"] = "stale"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert "does not ship" in _ships(run)
+
+
+@pytest.mark.parametrize("change", ["different", "legacy", "interrupted"])
+def test_current_heldout_inputs_must_match_the_verdict(tmp_path, change):
+    run = _clean_run(tmp_path, heldout=True)
+    path = run / "heldout_inputs.json"
+    inputs = json.loads(path.read_text(encoding="utf-8"))
+    inputs["manifest"] = [f"new{i}" for i in range(5)]
+    text = {"different": json.dumps(inputs), "legacy": json.dumps(inputs["manifest"]), "interrupted": "{"}
+    path.write_text(text[change], encoding="utf-8")
     assert "does not ship" in _ships(run)
 
 

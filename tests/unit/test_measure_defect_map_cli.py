@@ -119,9 +119,13 @@ def test_ia_hum_truth_follows_the_draw(mapped):
     assert tally["whistle"]["present_files"] == 1
 
 
-def test_restricted_set_has_no_dropout_anchor(tmp_path):
-    manifest = {"languages": {"en": [{"name": "wow", "degraded": "wow.wav"}]}}
-    assert measure.verified_truth(tmp_path, manifest, _truth()) == {}
+def test_crackle_truth_requires_a_dropout_anchor_in_this_manifest(tmp_path):
+    root = _set(tmp_path)
+    truth = {**_truth(), ("en", "noise"): {"crackle": [(30, 40)], "dropout": []}}
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    assert ("en", "noise") in measure.verified_truth(root, manifest, truth)
+    manifest["languages"]["en"] = manifest["languages"]["en"][1:]
+    assert ("en", "noise") not in measure.verified_truth(root, manifest, truth)
 
 
 def test_recording_keeps_the_original_output():

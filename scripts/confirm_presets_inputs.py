@@ -24,6 +24,7 @@ import json
 from pathlib import Path
 
 from scripts.confirm_presets_feature import half
+from scripts.confirm_presets_tally import STEP_COMPLETE
 
 MODE_FILE = "inputs_mode.json"
 ALL = "all"
@@ -188,3 +189,20 @@ def verdict_matches(verdict, count):
 
 def _complete_row(row):
     return isinstance(row, dict) and isinstance(row.get("trips"), dict) and isinstance(row.get("hiss"), dict)
+
+
+def record_attempt(folder, kind, evidence=None, *, complete=False):
+    """Record participation before work starts. Publish completion only after all derived files are ready."""
+    data = dict(evidence or {})
+    if complete:
+        data["complete"] = STEP_COMPLETE
+    (folder / f"{kind}_inputs.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def heldout_matches(inputs, verdict, count):
+    """An old self-consistent verdict cannot attest to the current sources and incumbent."""
+    if not inputs or not inputs.get("score_tag"):
+        return False
+    evidence = {"manifest": verdict.get("manifest"), "score_tag": verdict.get("score_tag")}
+    current = {"manifest": inputs.get("manifest"), "score_tag": inputs["score_tag"]}
+    return current == evidence == count.get("coverage") and verdict_matches(verdict, count)
