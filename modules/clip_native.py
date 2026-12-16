@@ -127,13 +127,21 @@ def _read_sidecar(wav_path):
         return None
 
 
+def _source_identity(source):
+    """Identity of an external source file, or None when a moved or deleted source leaves its sidecar stale."""
+    try:
+        return _identity(source)
+    except FileNotFoundError:
+        return None
+
+
 def _mapping(wav_path):
     """The source, stream and verified file identity from the sidecar, or None if stale or malformed."""
     try:
         entry = _read_sidecar(wav_path)
         if entry is None:
             return None
-        identity = _identity(entry["source"])
+        identity = _source_identity(entry["source"])
         if identity != {"size": entry["size"], "mtime_ns": entry["mtime_ns"]}:
             return None
         return entry["source"], _stream_index(entry["stream"]), (identity["size"], identity["mtime_ns"])

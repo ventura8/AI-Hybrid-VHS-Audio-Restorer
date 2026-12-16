@@ -1,6 +1,7 @@
 """Opt-in declip decisions and threshold protections from the v1.5.2 review."""
 
 import errno
+import shutil
 import subprocess
 from concurrent.futures import Future
 from unittest.mock import Mock
@@ -18,6 +19,7 @@ from modules import (
     cathar_declip_confined,
     cathar_declip_split,
     cathar_spans,
+    clip_native,
     config,
     declip_first,
     declip_threshold,
@@ -254,3 +256,51 @@ def test_quoted_false_keeps_confined_declip_off(tmp_path, monkeypatch):
     path.write_text('cathar_declip_confined: "false"\n', encoding="utf-8")
     monkeypatch.setattr(config, "_find_config_path", lambda: path)
     assert config.load_config()[0]["cathar_declip_confined"] is False
+
+
+@pytest.mark.parametrize("parent", ["Out of Memory", ".temp_work_old"])
+def test_stale_sidecar_for_missing_external_source_falls_back_to_count(tmp_path, monkeypatch, parent):
+    original_dir = tmp_path / parent
+    work_dir = original_dir / ".temp_work_Tape"
+    work_dir.mkdir(parents=True)
+    source = original_dir / "Tape.mkv"
+    source.write_bytes(b"video")
+    wav = work_dir / "extracted.wav"
+    audio = np.ones(1200, dtype=np.float32)
+    sf.write(wav, audio, 8000, subtype="FLOAT")
+    monkeypatch.setattr(clip_native, "default_audio_stream", lambda _path: 2)
+    monkeypatch.setattr(clip_native, "_VERDICTS", {})
+    monkeypatch.setattr(config, "DECLIP_VERDICT", "plateau")
+    clip_native.register(wav, source)
+
+    archive_dir = tmp_path / "Archive"
+    shutil.move(str(original_dir), str(archive_dir))
+    moved_work = archive_dir / ".temp_work_Tape"
+    moved_wav = moved_work / "extracted.wav"
+
+    with memory_guard.guarding(moved_work):
+        clip_native.on_resume(moved_wav, archive_dir / "Tape.mkv")
+        assert clip_native.native_clipped(moved_wav) is None
+        assert auto_scanner._clipping_verdicts(audio, 8000, None, wav_path=moved_wav) == (True, True, {"clipping_verdict": "count"})
+
+
+@pytest.mark.parametrize(
+    "exc, expected",
+    [
+        (FileNotFoundError(errno.ENOENT, "The system cannot find the path specified", r"D:\Out of Memory\Tape.mkv"), False),
+        (RuntimeError(r"Error opening 'D:\Out of Memory\Tape.wav': System error."), False),
+        (
+            subprocess.CalledProcessError(1, ["ffprobe", r"D:\Out of Memory\Tape.mkv"], output=rb"Cannot open D:\Out of Memory\Tape.mkv."),
+            False,
+        ),
+        (OSError(errno.ENOMEM, "", r"D:\Out of Memory\Tape.mkv"), True),
+        (
+            subprocess.CalledProcessError(
+                1, ["ffprobe", r"D:\Out of Memory\Tape.mkv"], output=rb"D:\Out of Memory\Tape.mkv: Out of memory"
+            ),
+            True,
+        ),
+    ],
+)
+def test_memory_guard_ignores_filenames_while_keeping_real_oom(exc, expected):
+    assert memory_guard.is_out_of_memory(exc) is expected

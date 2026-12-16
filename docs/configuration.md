@@ -3917,7 +3917,8 @@ Fixed on 2026-12-07 (clip-verdict fix 3, commit `4fa9e727`):
   two-pass, the wow-corrected tape and the group and segment WAVs take the
   tape's verdict (`clip_native.tape`). A failed stream selection gets
   another probe before the native read. An unresolved stream, a malformed
-  mapping or an empty decode falls back to counting. Resource failures
+  mapping, a missing external source or an empty decode falls back to
+  counting, even when a path contains allocation words. Resource failures
   still fail the file, including during sidecar reads and resume checks
   and when ffprobe or ffmpeg reports an allocation failure on stderr,
   even on exit zero. The check runs before parsing or caching any result.

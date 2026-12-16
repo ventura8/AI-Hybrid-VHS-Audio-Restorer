@@ -80,13 +80,31 @@ def is_unrecoverable_out_of_memory(exc):
     return any(UNRECOVERABLE_MARKER in text for text in _texts(exc))
 
 
+def _raw_texts(exc):
+    """Raw text fields along the exception chain for path extraction (`_named_paths`)."""
+    for link in _chain(exc):
+        yield str(link)
+        yield _text(getattr(link, "stderr", None))
+        yield _text(getattr(link, "output", None))
+
+
 def _texts(exc):
-    """Use captured diagnostics for subprocess failures. Their string forms include arbitrary input filenames."""
+    """Captured diagnostics without echoed command arguments or OS filenames."""
     for link in _chain(exc):
         if not isinstance(link, (subprocess.CalledProcessError, subprocess.TimeoutExpired)):
-            yield str(link)
+            yield _exception_message(link)
         yield _diagnostic(getattr(link, "stderr", None), getattr(link, "cmd", None))
-        yield str(getattr(link, "output", "") or "")
+        yield _diagnostic(getattr(link, "output", None), getattr(link, "cmd", None))
+
+
+def _text(value):
+    return value.decode("utf-8", "replace") if isinstance(value, bytes) else str(value or "")
+
+
+def _exception_message(link):
+    if isinstance(link, OSError) and (link.filename, link.filename2) != (None, None):
+        return "" if link.strerror is None else str(link.strerror)
+    return _OPEN_FAILURE.sub("Error opening", str(link))
 
 
 def _allocation_error(exc):
@@ -101,13 +119,18 @@ def _allocation_message(text):
     return any(marker in lowered for marker in _MARKERS)
 
 
+def _strip_arg(text, arg):
+    text = text.replace(f"{arg}:", "").replace(f"'{arg}'", "").replace(f'"{arg}"', "")
+    return text if arg.lower() in _MARKERS else text.replace(arg, "")
+
+
 def _diagnostic(stderr, command):
     """Keep the error after an echoed input name, e.g. ffprobe's 'Out of Memory.mkv: Invalid data'."""
-    text = stderr.decode("utf-8", "replace") if isinstance(stderr, bytes) else str(stderr or "")
-    if not isinstance(command, (list, tuple)):
+    text = _text(stderr)
+    if not text or not isinstance(command, (list, tuple)):
         return text
     for arg in filter(_allocation_message, map(str, command)):
-        text = text.replace(f"{arg}:", "").replace(f"'{arg}'", "")
+        text = _strip_arg(text, arg)
     return text
 
 
@@ -137,7 +160,7 @@ def _literal(text):
 
 def _named_paths(exc):
     """The paths the failure names: a FileNotFoundError's, and every file libsndfile could not open."""
-    opened = [_literal(match.group("lit")) for text in _texts(exc) for match in _OPEN_FAILURE.finditer(text)]
+    opened = [_literal(match.group("lit")) for text in _raw_texts(exc) for match in _OPEN_FAILURE.finditer(text)]
     return [name for name in [getattr(exc, "filename", None), *opened] if name]
 
 
