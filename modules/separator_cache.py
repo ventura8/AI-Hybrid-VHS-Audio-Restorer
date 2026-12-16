@@ -15,6 +15,7 @@ import os
 import threading
 import time
 import traceback
+from contextlib import contextmanager
 
 from . import config as cfg
 from . import oom_report
@@ -53,7 +54,7 @@ def retarget(separator, output_dir, threshold=None):
     return separator
 
 
-def _load_with_retry(name, build_and_load):
+def _load_with_retry(name, build_and_load, *, active=None):
     """Retry a cold load outside both locks. Failed loader frames can hold partially loaded GPU weights."""
     first = None
     for attempt in range(CUDA_RETRIES + 1):
@@ -66,7 +67,7 @@ def _load_with_retry(name, build_and_load):
 
         if attempt == CUDA_RETRIES:
             raise first
-        release(force=True)
+        release(force=True, keep=active)
         log_msg(f"    [AI] CUDA out of memory loading {name}. Waiting {CUDA_WAIT_S}s before retry {attempt + 1}/{CUDA_RETRIES}.")
         time.sleep(CUDA_WAIT_S)
 
@@ -86,11 +87,8 @@ def _remember_failure(first, exc):
 
 def _clear_load_frames(exc):
     """Keep the original exception and stack locations without retaining tensors."""
-    for _ in range(8):
-        if exc is None:
-            break
-        traceback.clear_frames(exc.__traceback__)
-        exc = exc.__cause__ or exc.__context__
+    for link in oom_report.exception_chain(exc):
+        traceback.clear_frames(link.__traceback__)
 
 
 def get(key, call, build_and_load):
@@ -112,10 +110,39 @@ def get(key, call, build_and_load):
     return separator
 
 
+@contextmanager
+def _retry_lazy_load(separator):
+    """Wrap only the instance's weight loader for this call, never preprocessing, inference or export.
+
+    audio-separator 0.49.1's VR and Demucs loaders publish weights only after a successful transfer.
+    Keep the empty active separator so a recovered model can serve the next chunk.
+    """
+    model = getattr(separator, "model_instance", None)
+    load = getattr(model, "_ensure_model_loaded", None)
+    if not callable(load):
+        yield
+        return
+
+    def retry(*args, **kwargs):
+        name = getattr(separator, "model_filename", type(model).__name__)
+        return _load_with_retry(name, lambda: load(*args, **kwargs), active=separator)
+
+    had_override = "_ensure_model_loaded" in vars(model)
+    model._ensure_model_loaded = retry
+    try:
+        yield
+    finally:
+        if had_override:
+            model._ensure_model_loaded = load
+        else:
+            del model._ensure_model_loaded
+
+
 def separate(separator, path):
     """`separator.separate(path)`; when it raises, the separator leaves the cache and the GPU's cache is emptied."""
     try:
-        return separator.separate(path)
+        with _retry_lazy_load(separator):
+            return separator.separate(path)
     except BaseException:
         discard(separator)
         raise
@@ -134,12 +161,14 @@ def size():
     return len(_ENTRIES)
 
 
-def release(force=False):
-    """Drop held separators. After a failed load, flush the allocator even when the cache was empty."""
+def release(force=False, *, keep=None):
+    """Drop held separators except an active lazy loader. A failed load always flushes the allocator."""
     with _LOCK:
         if not force and not _ENTRIES:
             return
-        _ENTRIES.clear()
+        for key in tuple(_ENTRIES):
+            if _ENTRIES[key] is not keep:
+                del _ENTRIES[key]
     _free_device_memory()
 
 

@@ -1,11 +1,15 @@
 """CUDA retry belongs to cold model loads only."""
 
+import errno
 import sys
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, call
 
 import pytest
 
-from modules import oom_report
+from modules import oom_report, processing
 from modules import separator_cache as cache
 
 
@@ -48,9 +52,10 @@ def test_load_recovers(waits, message):
     waits.log.assert_called_once()
 
 
-def _assert_exhausted(load, waits):
+def _assert_exhausted(load, waits, *, discards=0):
     assert load.call_count == 21
-    assert waits.free.call_count == waits.log.call_count == 20
+    assert waits.free.call_count == 20 + discards
+    assert waits.log.call_count == 20
     assert waits.sleep.call_args_list == [call(15)] * 20
 
 
@@ -152,9 +157,158 @@ def test_other_failures(waits, error):
 
 def test_inference(waits):
     """Inference still discards the failed separator immediately."""
-    model = Mock()
+    model = _get(Mock(return_value=Mock()))
+    assert cache.size() == 1
     model.separate.side_effect = RuntimeError("CUDA out of memory")
     with pytest.raises(RuntimeError, match="CUDA"):
         cache.separate(model, "input.wav")
     model.separate.assert_called_once()
+    assert cache.size() == 0
+    waits.free.assert_called_once()
+    waits.sleep.assert_not_called()
+
+
+class _VR:
+    """Mirror 0.49.1's load boundary, including the architecture argument."""
+
+    def __init__(self, load):
+        self.transfer = load
+        self.inference = Mock(return_value=["clean.wav"])
+
+    def _ensure_model_loaded(self, size):
+        self.transfer(size)
+
+    def separate(self, path):
+        self._ensure_model_loaded(56817)
+        return self.inference(path)
+
+
+def _vr_separator(name, load):
+    vr = _VR(load)
+    separator = SimpleNamespace(model_instance=vr, model_filename=name, separate=Mock(side_effect=vr.separate))
+    return cache.get((name,), ("out", 1), lambda: separator)
+
+
+@pytest.mark.parametrize("name", ["UVR-DeNoise.pth", "UVR-DeNoise-Lite.pth"])
+@pytest.mark.parametrize("cached", [True, False])
+def test_vr_retries_only_the_transfer(waits, monkeypatch, name, cached):
+    monkeypatch.setattr(cache, "enabled", lambda: cached)
+    load = Mock(side_effect=[RuntimeError("CUDA out of memory"), None])
+    model = _vr_separator(name, load)
+    cache._ENTRIES[("old",)] = object()
+    assert cache.separate(model, "input.wav") == ["clean.wav"]
+    assert load.call_args_list == [call(56817), call(56817)]
+    model.separate.assert_called_once_with("input.wav")
+    model.model_instance.inference.assert_called_once_with("input.wav")
+    assert "_ensure_model_loaded" not in vars(model.model_instance)
+    assert cache._ENTRIES == ({(name,): model} if cached else {})
+    waits.free.assert_called_once()
+    waits.sleep.assert_called_once_with(15)
+
+
+def test_vr_exhaustion(waits):
+    errors = [RuntimeError("CUDA out of memory") for _ in range(21)]
+    load = Mock(side_effect=errors)
+    model = _vr_separator("UVR-DeNoise.pth", load)
+    with pytest.raises(RuntimeError) as caught:
+        cache.separate(model, "input.wav")
+    assert caught.value is errors[0]
+    _assert_exhausted(load, waits, discards=1)
+    model.model_instance.inference.assert_not_called()
+    assert cache.size() == 0
+
+
+def test_vr_inference_after_recovery_is_never_retried(waits):
+    load = Mock(side_effect=[RuntimeError("CUDA out of memory"), None])
+    model = _vr_separator("UVR-DeNoise.pth", load)
+    model.model_instance.inference.side_effect = RuntimeError("CUDA out of memory during inference")
+    with pytest.raises(RuntimeError, match="during inference"):
+        cache.separate(model, "input.wav")
+    model.model_instance.inference.assert_called_once()
+    waits.sleep.assert_called_once_with(15)
+    assert waits.free.call_count == 2
+    assert cache.size() == 0
+
+
+def _windows_error(code):
+    error = OSError("localized")
+    error.winerror = code
+    return error
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        OSError(errno.ENOMEM, "Cannot allocate memory"),
+        OSError(errno.ENOMEM, "localized"),
+        RuntimeError("Cannot allocate memory"),
+        _windows_error(8),
+        _windows_error(14),
+    ],
+)
+def test_native_host_failure_precedes_cuda(waits, host):
+    error = RuntimeError("CUDA out of memory")
+    error.__cause__ = host
+    load = Mock(side_effect=error)
+    purge = Mock()
+    with pytest.raises(MemoryError) as caught:
+        _get(lambda: oom_report.load_model_or_purge(load, "mel", purge, Mock()))
+    assert caught.value.__cause__ is error
+    load.assert_called_once()
+    purge.assert_not_called()
+    waits.sleep.assert_not_called()
+
+
+@pytest.fixture
+def stem(monkeypatch):
+    """Exercise both public stage callers and their normal fallback without files or hardware."""
+    monkeypatch.setattr(processing, "log_msg", Mock())
+    monkeypatch.setattr(processing, "_existing_denoised_output", Mock(return_value=None))
+    monkeypatch.setattr(processing._denoise_chunking, "duration_needs_chunking", Mock(return_value=False))
+    monkeypatch.setattr(processing._denoise_chunking, "reservation_gb", Mock(return_value=0))
+    monkeypatch.setattr(processing._ram_reservations, "reserved", Mock(return_value=nullcontext()))
+    load = Mock()
+    monkeypatch.setattr(processing, "_loaded_separator", lambda *_: _get(load))
+    return load
+
+
+@pytest.mark.parametrize("stage", [processing._denoise_vocals_step, processing._denoise_background_step])
+def test_stem_exhaustion_fails_the_file(waits, stem, stage):
+    errors = [RuntimeError("CUDA out of memory") for _ in range(21)]
+    stem.side_effect = errors
+    with pytest.raises(RuntimeError) as caught:
+        stage(Path("stem.wav"), Path("out"))
+    assert caught.value is errors[0]
+    _assert_exhausted(stem, waits)
+
+
+def test_ordinary_stem_failure_keeps_fallback(waits, stem):
+    stem.side_effect = RuntimeError("bad checkpoint")
+    source = Path("stem.wav")
+    assert processing._denoise_vocals_step(source, Path("out")) is source
+    stem.assert_called_once()
+    waits.sleep.assert_not_called()
+
+
+def test_stem_preserves_deep_cuda_failure(waits, stem):
+    error = RuntimeError("CUDA out of memory")
+    for _ in range(4):
+        wrapper = RuntimeError("loading checkpoint")
+        wrapper.__cause__ = error
+        error = wrapper
+    stem.side_effect = error
+    with pytest.raises(RuntimeError) as caught:
+        processing._denoise_vocals_step(Path("stem.wav"), Path("out"))
+    assert caught.value is error
+    _assert_exhausted(stem, waits)
+
+
+def test_vr_host_oom_fails_stem_without_wait(waits, stem, monkeypatch):
+    load = Mock(side_effect=OSError(errno.ENOMEM, "localized"))
+    stem.return_value = _vr_separator("UVR-DeNoise.pth", load)
+    monkeypatch.setattr(processing._tape_context, "scaled_input", lambda source, _: source)
+    with pytest.raises(OSError) as caught:
+        processing._denoise_background_step(Path("stem.wav"), Path("out"))
+    assert caught.value is load.side_effect
+    load.assert_called_once()
     waits.sleep.assert_not_called()

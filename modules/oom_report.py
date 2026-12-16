@@ -8,13 +8,20 @@ which `memory_guard.is_out_of_memory` recognises, so a batch child fails the fil
 parent restores it again alone (`restore_audio_hybrid._retry_alone`).
 """
 
+import errno
 import subprocess
 import urllib.error
 
-# Windows' ERROR_COMMITMENT_LIMIT: "The paging file is too small for this operation to complete."
-WINERROR_PAGING_FILE = 1455
+# Windows ERROR_NOT_ENOUGH_MEMORY, ERROR_OUTOFMEMORY and ERROR_COMMITMENT_LIMIT.
+_HOST_WINERRORS = (8, 14, 1455)
 # How an allocation failure reads in a message or a child's stderr.
-_MARKERS = ("defaultcpuallocator: not enough memory", "unable to allocate", "paging file is too small", "memoryerror")
+_MARKERS = (
+    "defaultcpuallocator: not enough memory",
+    "unable to allocate",
+    "cannot allocate memory",
+    "paging file is too small",
+    "memoryerror",
+)
 _CUDA_MARKERS = ("cuda out of memory", "cuda error: out of memory", "cuda: out of memory", "cudaerrormemoryallocation")
 _CHAIN_LIMIT = 8
 # A download or network failure: the file may be fine, so the load runs once more without deleting it.
@@ -22,7 +29,7 @@ _TRANSIENT_TYPES = (ConnectionError, TimeoutError, urllib.error.URLError)
 _TRANSIENT_MODULES = ("requests", "urllib3", "http.client", "socket")
 
 
-def _chain(exc):
+def exception_chain(exc):
     """The exception, then its causes and contexts, at most `_CHAIN_LIMIT` deep."""
     for _ in range(_CHAIN_LIMIT):
         if exc is None:
@@ -37,8 +44,11 @@ def text_is_allocation_failure(text):
     return any(marker in lowered for marker in _MARKERS)
 
 
-def _single_is_allocation_failure(exc):
-    if isinstance(exc, MemoryError) or getattr(exc, "winerror", None) == WINERROR_PAGING_FILE:
+def is_host_allocation_error(exc):
+    """Recognize a single host allocation error even when the OS message is localized."""
+    if isinstance(exc, MemoryError) or getattr(exc, "winerror", None) in _HOST_WINERRORS:
+        return True
+    if getattr(exc, "errno", None) == errno.ENOMEM:
         return True
     message = str(exc).lower()
     if _cuda_message(message):
@@ -49,7 +59,7 @@ def _single_is_allocation_failure(exc):
 
 def is_allocation_failure(exc):
     """Whether `exc` or anything in its cause chain is an allocation the host refused."""
-    return any(_single_is_allocation_failure(link) for link in _chain(exc))
+    return any(is_host_allocation_error(link) for link in exception_chain(exc))
 
 
 def probe_succeeds(name, command, log):
@@ -98,7 +108,7 @@ def is_cuda_oom(exc):
     """Require a CUDA allocation diagnostic in one message. A host allocation failure takes precedence."""
     if is_allocation_failure(exc):
         return False
-    return any(_cuda_message(str(link).lower()) for link in _chain(exc))
+    return any(_cuda_message(str(link).lower()) for link in exception_chain(exc))
 
 
 def _cuda_message(message):
@@ -145,4 +155,4 @@ def _is_transient(exc):
 
 def is_transient_failure(exc):
     """Whether `exc` or anything in its cause chain is a download or network failure (worth one more try)."""
-    return any(_is_transient(item) for item in _chain(exc))
+    return any(_is_transient(item) for item in exception_chain(exc))

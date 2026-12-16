@@ -575,6 +575,7 @@ def _run_denoise_separator(
 
     except Exception as e:
         log_msg(f"    [Error] {error_message}: {e}", is_error=True)
+        _memory_guard.reraise_unrecoverable(e, inputs=(input_wav,))
         if fallback_on_failure:
             return input_wav
         raise

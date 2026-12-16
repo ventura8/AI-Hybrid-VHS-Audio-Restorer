@@ -31,7 +31,7 @@ from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import process_start
+from . import oom_report, process_start
 
 BATCH_CHILD_ENV = "AI_RESTORE_BATCH_CHILD"
 WORK_DIR_MARKER = ".temp_work_"
@@ -65,34 +65,28 @@ class UnrecoverableOutOfMemory(MemoryError):
 UNRECOVERABLE_MARKER = "Unrecoverable out of memory:"
 
 
-def _chain(exc):
-    """The exception and its causes, four deep."""
-    seen = 0
-    while exc is not None and seen < 4:
-        yield exc
-        exc, seen = exc.__cause__ or exc.__context__, seen + 1
-
-
 def is_unrecoverable_out_of_memory(exc):
     """Whether the failure, or one it was raised from or whose output it carries, is an `UnrecoverableOutOfMemory`."""
-    if any(isinstance(link, UnrecoverableOutOfMemory) for link in _chain(exc)):
+    if any(isinstance(link, UnrecoverableOutOfMemory) for link in oom_report.exception_chain(exc)):
         return True
     return any(UNRECOVERABLE_MARKER in text for text in _texts(exc))
 
 
 def _texts(exc):
     """The exception's message and a subprocess's captured output, then its cause's."""
-    seen = 0
-    while exc is not None and seen < 4:
-        yield str(exc)
-        yield str(getattr(exc, "output", "") or "")
-        exc, seen = exc.__cause__ or exc.__context__, seen + 1
+    for link in oom_report.exception_chain(exc):
+        yield str(link)
+        yield str(getattr(link, "output", "") or "")
+
+
+def _allocation_error(exc):
+    return isinstance(exc, BrokenProcessPool) or type(exc).__name__ == "OutOfMemoryError" or oom_report.is_host_allocation_error(exc)
 
 
 def is_out_of_memory(exc):
     """Whether the failure is an allocation the host or the GPU refused. A broken process pool counts: its worker
     was killed, on a batch machine by the memory it ran out of, and the pool names no cause."""
-    if isinstance(exc, (MemoryError, BrokenProcessPool)) or type(exc).__name__ == "OutOfMemoryError":
+    if any(_allocation_error(link) for link in oom_report.exception_chain(exc)):
         return True
     return any(marker in text.lower() for text in _texts(exc) for marker in _MARKERS)
 
