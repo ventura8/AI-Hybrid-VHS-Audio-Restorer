@@ -33,8 +33,53 @@ def test_cleanup_rejects_pre_guard_wav_then_reuses_new_result(monkeypatch):
     compute.assert_called_once_with(current, result, cleanup, "Post-Denoise Residual Cleanup", None)
 
 
-def test_attenuation_changes_the_downstream_identity():
-    assert dfn_denoise.target_path(SOURCE, FOLDER, 18.0) != dfn_denoise.target_path(SOURCE, FOLDER)
+@pytest.fixture(name="dfn_export")
+def _dfn_export(monkeypatch, tmp_path):
+    monkeypatch.setattr(dfn_denoise, "MODEL_DIR", tmp_path)
+    monkeypatch.setattr(two_pass.cfg, "CONFIG", SWITCH.copy())
+    monkeypatch.setattr(two_pass_incumbent.sf, "info", lambda _path: SimpleNamespace(frames=48000))
+    monkeypatch.setattr(two_pass, "render", Mock(return_value=SOURCE))
+    for name in ("config.ini", "enc.onnx", "df_dec.onnx", "erb_dec.onnx"):
+        (tmp_path / name).write_bytes(b"model")
+    return tmp_path
+
+
+def _deny_read(monkeypatch, denied):
+    def guarded_open(path, mode):
+        if path == denied:
+            raise PermissionError(str(denied))
+        return open(path, mode)
+
+    monkeypatch.setattr(two_pass_group_presets, "open", guarded_open, raising=False)
+
+
+def test_unrelated_unreadable_file_leaves_incumbent_reusable(monkeypatch, dfn_export):
+    before = _incumbent_stamp(monkeypatch)
+    unrelated = dfn_export / "private.txt"
+    unrelated.write_bytes(b"unrelated")
+    _deny_read(monkeypatch, unrelated)
+    assert _incumbent_stamp(monkeypatch) == before
+
+
+@pytest.mark.parametrize("name", ["config.ini", "enc.onnx", "df_dec.onnx", "erb_dec.onnx"])
+def test_unreadable_export_reaches_fallback_without_reuse(monkeypatch, dfn_export, name):
+    _deny_read(monkeypatch, dfn_export / name)
+    fallback = Mock(return_value=SOURCE)
+    monkeypatch.setattr(dfn_denoise, "load_sessions", Mock(side_effect=PermissionError(name)))
+
+    def render(source, folder, *_args):
+        return model_switch.run_or(model_switch.DFN3, source, folder, fallback, 24.0)
+
+    monkeypatch.setattr(two_pass, "render", render)
+    first = _incumbent_stamp(monkeypatch)
+    assert _incumbent_stamp(monkeypatch) != first
+    assert fallback.call_count == 2
+
+
+def test_fingerprint_preserves_fatal_memory_errors(monkeypatch, dfn_export):
+    monkeypatch.setattr(two_pass_group_presets, "_content_hash", Mock(side_effect=OSError("out of memory")))
+    with pytest.raises(OSError, match="out of memory"):
+        _incumbent_stamp(monkeypatch)
 
 
 def _group_stamp(monkeypatch):

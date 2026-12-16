@@ -92,11 +92,16 @@ def test_weights_marked_by_size_and_content(monkeypatch, tmp_path):
     assert marks == ["w.bin", 16, group_presets.hashlib.sha256(b"0" * 16).hexdigest()]
 
 
-@pytest.mark.parametrize("model", [model_switch.DFN3, model_switch.HISTORICAL])
-def test_model_files_name_the_wrappers(model):
-    names = {path.name for path in group_presets._model_files(model)}
-    assert {"dfn_denoise.py", "historical_music_denoise.py", "run_denoise.py"} <= names
-    assert group_presets.model_code_stamp(model)
+def test_dfn_files_are_exactly_the_wrapper_config_and_networks():
+    names = {path.name for path in group_presets._model_files(model_switch.DFN3)}
+    assert names == {"dfn_denoise.py", "config.ini", "enc.onnx", "erb_dec.onnx", "df_dec.onnx"}
+    assert group_presets.model_code_stamp(model_switch.DFN3)
+
+
+def test_historical_files_name_the_wrapper_and_runner():
+    names = {path.name for path in group_presets._model_files(model_switch.HISTORICAL)}
+    assert {"historical_music_denoise.py", "run_denoise.py"} <= names
+    assert group_presets.model_code_stamp(model_switch.HISTORICAL)
 
 
 def test_runner_chooses_rf64_past_4_gib():

@@ -5946,6 +5946,10 @@ off: no output changes until the AI ear confirms one per region.
   cancellation guard revision and attenuation setting so a resumed cleanup
   skips older results. Two-pass APL renders also fingerprint the switched
   model's code and weights, including when a preset or region inherits it.
+  For DFN3 this covers the Python wrapper, `config.ini` and the three ONNX
+  networks. Other files in the export folder have no effect. If a read
+  error prevents fingerprinting, the render gets a unique stamp so that
+  it cannot reuse a previous result or leave a fallback for later reuse.
   With the switch off, the existing cache keys still apply.
 
 `scripts/download_extra_denoisers.py` fetches both checksum-pinned

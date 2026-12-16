@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import dfn_denoise
+from modules import dfn_denoise, processing
 
 PARAMS = dfn_denoise.Params()
 # DFN3's bands as libDF builds them (`df_state.erb_widths()` of the official package).
@@ -255,6 +255,29 @@ def test_denoise_writes_a_float_wav(tmp_path):
     assert out == dfn_denoise.target_path(tmp_path / "in.wav", tmp_path / "out")
     restored, rate = sf.read(out, dtype="float32", always_2d=True)
     assert rate == 44100 and restored.shape == audio.shape
+
+
+def test_attenuation_change_prevents_cleanup_reuse(tmp_path, monkeypatch):
+    """Run the actual stage twice, with a completed cleanup for the first attenuation."""
+    source = tmp_path / "in.wav"
+    sf.write(source, np.ones(4800, np.float32), 48000, subtype="FLOAT")
+    model = _write_model(tmp_path)
+    monkeypatch.setattr(dfn_denoise, "load_sessions", MagicMock(return_value=_identity_sessions()))
+    default = dfn_denoise.denoise(source, tmp_path, model_dir=model)
+    changed = dfn_denoise.denoise(source, tmp_path, 18.0, model_dir=model)
+    assert changed.name != default.name
+    assert changed == dfn_denoise.target_path(source, tmp_path, 18.0)
+
+    cleanup = "bandreject=f=50:t=q:w=30"
+    compute = MagicMock(side_effect=lambda _source, target, *_args: target)
+    monkeypatch.setattr(processing, "_run_dsp_filter_file", compute)
+    cached = set()
+    monkeypatch.setattr(processing, "is_valid_audio", cached.__contains__)
+    cached.add(processing._render_cleanup(default, tmp_path, cleanup, None))
+    compute.reset_mock()
+    result = processing._render_cleanup(changed, tmp_path, cleanup, None)
+    assert result not in cached
+    compute.assert_called_once_with(changed, result, cleanup, "Post-Denoise Residual Cleanup", None)
 
 
 def test_denoise_without_model_returns_none(tmp_path):

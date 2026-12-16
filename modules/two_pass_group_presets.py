@@ -12,9 +12,11 @@ import shutil
 import sys
 from importlib import metadata
 from pathlib import Path
+from stat import S_ISREG
+from uuid import uuid4
 
 from . import config as cfg
-from . import model_switch, two_pass_cathar_auto
+from . import memory_guard, model_switch, two_pass_cathar_auto
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
 from .utils import log_msg
@@ -193,9 +195,13 @@ def _file_marks(path, label=None):
     "missing" when absent."""
     path = Path(path)
     label = str(path.name) if label is None else label
-    if not path.is_file():
+    # is_file() can hide access errors as absence. Only a genuinely missing input has a reusable "missing" mark.
+    try:
+        stat = path.stat()
+    except (FileNotFoundError, NotADirectoryError):
         return [label, "missing"]
-    stat = path.stat()
+    if not S_ISREG(stat.st_mode):
+        return [label, "missing"]
     if stat.st_size <= CODE_HASH_MAX_BYTES:
         return [label, _content_hash(path, stat)]
     return [label, stat.st_size, _content_hash(path, stat)]
@@ -221,18 +227,24 @@ def _model_files(model):
     """The code and weight files `model`'s render depends on."""
     from . import dfn_denoise, historical_music_denoise
 
-    wrappers = [Path(dfn_denoise.__file__), Path(historical_music_denoise.__file__), historical_music_denoise.RUNNER]
     if model == model_switch.DFN3:
-        weights = sorted(path for path in Path(dfn_denoise.MODEL_DIR).glob("*") if path.is_file())
-    else:
-        weights = [Path(historical_music_denoise.MODEL_DIR) / name for name in historical_music_denoise.MODEL_FILES]
-    return wrappers + weights
+        folder = Path(dfn_denoise.MODEL_DIR)
+        networks = [folder / f"{name}.onnx" for name in dfn_denoise.NETWORKS]
+        return [Path(dfn_denoise.__file__), folder / dfn_denoise.CONFIG_NAME, *networks]
+    weights = [Path(historical_music_denoise.MODEL_DIR) / name for name in historical_music_denoise.MODEL_FILES]
+    return [Path(historical_music_denoise.__file__), historical_music_denoise.RUNNER, *weights]
 
 
 def model_code_stamp(model):
     """The stamp of a switched model's wrapper code and weights: the code hashed, large weights by size and content."""
-    marks = [_file_marks(path) for path in _model_files(model)]
-    return marks if model == model_switch.DFN3 else marks + [venv_stamp()]
+    try:
+        marks = [_file_marks(path) for path in _model_files(model)]
+        return marks if model == model_switch.DFN3 else marks + [venv_stamp()]
+    except OSError as exc:
+        memory_guard.reraise_unrecoverable(exc)
+        # Neither an earlier render nor this attempt's possible fallback is safe to reuse.
+        log_msg(f"    [Two-pass] Cannot fingerprint {model} ({type(exc).__name__}). Rendering without reuse.", level="WARNING")
+        return ["unreadable", uuid4().hex]
 
 
 def venv_stamp(venv_dir=None):
@@ -349,8 +361,6 @@ def _preset_or_reuse(group, where, name, preset, seen):
 def render_preset(group, source, folder, name, preset):
     """One preset's render into `group.renders[name]`; any failure, preparation included, logs a WARNING and adds
     nothing."""
-    from . import memory_guard
-
     try:
         group.renders[name] = _preset_render(group, source, folder, name, preset)
     except Exception as exc:
