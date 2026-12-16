@@ -19,9 +19,10 @@ class Continuation:
         self.sigma = float(np.std(scipy.signal.lfilter(coefficients, [1.0], past)[order:]))
         self.free = scipy.signal.lfiltic([1.0], coefficients, y=past[::-1][:order])
         self.noise = np.zeros(order)
-        if skip:
-            # Advance across pending damage without consuming any of the gap's shared random draw.
-            _, self.free = scipy.signal.lfilter([1.0], coefficients, np.zeros(skip), zi=self.free)
+        # Advance across pending damage without a skip-sized array or any of the gap's shared random draw.
+        for offset in range(0, skip, BLOCK_SAMPLES):
+            size = min(BLOCK_SAMPLES, skip - offset)
+            _, self.free = scipy.signal.lfilter([1.0], coefficients, np.zeros(size), zi=self.free)
 
     def take(self, count, rng):
         """Continue both filters without resetting either at a block boundary."""
@@ -31,28 +32,65 @@ class Continuation:
         return coherent, noise
 
 
-def fit(past, excluded, order):
+def fit(past, excluded, order, skip=0):
     """Fit the nearest usable run, allowing four clean samples per coefficient with or without a mask."""
     runs = [(0, len(past))] if excluded is None else defect_impulses.true_runs(~excluded)
     for lo, hi in reversed(runs):
         fitted = max(1, min(order, (hi - lo) // 4))
         coefficients = _coefficients(past[lo:hi], fitted)
         if coefficients is not None:
-            return Continuation(past[lo:hi], coefficients, len(past) - hi)
+            return Continuation(past[lo:hi], coefficients, skip + len(past) - hi)
     return None
 
 
-def _edge(bounds, channel, order, source, reverse):
-    """Read only the outside history, oriented towards the gap."""
+def _bounds(edge, near, far):
+    """Absolute sample bounds for two distances measured outwards from a gap edge towards a file edge."""
+    origin, end = edge
+    return (origin + near, origin + far) if end > origin else (origin - far, origin - near)
+
+
+def _damage(edge, channel, pending, offset, end):
+    """Pending runs in one history block, nearest first, as distances from the gap."""
+    mask = pending(_bounds(edge, offset, end), channel)
+    if mask is None:
+        return
+    outward = mask if edge[1] > edge[0] else mask[::-1]
+    for lo, hi in defect_impulses.true_runs(outward):
+        yield offset + lo, offset + hi
+
+
+def _clean_blocks(start, stop):
+    """A run ending at damage or the file edge can include a partial block carried from the previous mask."""
+    for near in range(start, stop, HISTORY_SAMPLES):
+        yield near, min(stop, near + HISTORY_SAMPLES)
+
+
+def _histories(edge, channel, pending):
+    """Find contiguous clean runs across mask blocks. Carry only the start distance across a block boundary."""
+    length = abs(edge[1] - edge[0])
+    start = 0
+    for offset in range(0, length, HISTORY_SAMPLES):
+        end = min(offset + HISTORY_SAMPLES, length)
+        for lo, hi in _damage(edge, channel, pending, offset, end):
+            yield from _clean_blocks(start, lo)
+            start = hi
+        if end - start >= HISTORY_SAMPLES:
+            yield start, start + HISTORY_SAMPLES
+            start += HISTORY_SAMPLES
+    yield from _clean_blocks(start, length)
+
+
+def _edge(edge, channel, order, source):
+    """Search outwards, fitting at most one history block at a time in prediction order."""
     fetch, pending = source
-    if bounds[0] == bounds[1]:
-        return None
-    past = fetch(*bounds)[:, channel].astype(np.float64)
-    excluded = pending(bounds, channel)
-    if reverse:
-        past = past[::-1]
-        excluded = None if excluded is None else excluded[::-1]
-    return fit(past, excluded, order)
+    for near, far in _histories(edge, channel, pending):
+        if far - near < 4:
+            continue
+        past = fetch(*_bounds(edge, near, far))[:, channel].astype(np.float64)
+        model = fit(past[::-1] if edge[1] > edge[0] else past, None, order, near)
+        if model is not None:
+            return model
+    return None
 
 
 def stream(span, order, channels, frames, access, pending):
@@ -61,8 +99,8 @@ def stream(span, order, channels, frames, access, pending):
     source = access[0], pending
     changed = 0
     for channel in channels:
-        left = _edge((max(0, start - HISTORY_SAMPLES), start), channel, order, source, False)
-        right = _edge((stop, min(frames, stop + HISTORY_SAMPLES)), channel, order, source, True)
+        left = _edge((start, 0), channel, order, source)
+        right = _edge((stop, frames), channel, order, source)
         if left is not None or right is not None:
             _write(span, channel, (left, right), access)
             changed += 1

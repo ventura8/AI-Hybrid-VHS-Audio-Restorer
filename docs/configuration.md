@@ -1210,10 +1210,13 @@ each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
   AR starts to fail, takes LSAR at twice that order up to 262,144 samples.
   At order 192 the band then occupies at most 386 MiB before solver
   workspace. Longer gaps use AR synthesis. Once the gap also exceeds
-  the optional similarity search, the repair reads up to 4096 samples
-  outside each edge and writes in blocks of 32,768 samples. It carries
-  the filter state between blocks and fades the two predictions across
-  the whole gap. A single usable edge can supply the entire fill.
+  the optional similarity search, each channel searches outwards from
+  both edges in blocks of 4096 samples. A pending clip can cover several
+  blocks. The model uses up to 4096 consecutive clean samples and advances
+  across the skipped damage without drawing noise. The repair writes in
+  blocks of 32,768 samples, carrying the filter state between blocks and
+  fading the two predictions across the whole gap. A single usable edge
+  can supply the entire fill.
   The map keeps one event even for a mute spanning many detector blocks.
 - a crackle span by a declick whose threshold the severity lowers from the
   pop stage's 7 robust scales to 4, inside the span only. Its context is
@@ -1439,9 +1442,13 @@ matches only on cuts that fall on a multiple of 256 samples at least 1 s
 from the event, and differs by up to 0.23 at 0.25 s. With a defect map in
 the strategy (`two_pass_defect_repair` on), cathar's chain follows those cuts
 (`modules/cathar_spans.py`): `declick` and `decrackle` run on chunks 0.25 s
-around the click and crackle events, `inpaint` on a chunk around each dropout
-with its span named, and `declip` on 256-aligned chunks 1 s around the clip
-events, the clip events replacing the scanner's declip verdict under
+around the click and crackle events. Each dropout stays whole in the map.
+For `inpaint`, each call names one piece of the dropout and reads at most
+60 s including the 0.25 s margins. This keeps the float WAV within RIFF
+limits even when the mute lasts hours. Later pieces see earlier repairs.
+The hybrid fades only the outer edges, including when it copies the repair
+back after APL. The `declip` stage uses 256-aligned chunks 1 s around the
+clip events, which replace the scanner's declip verdict under
 `cathar_declip_mode: detected`. Under `always` declip runs on the whole file
 as without a map, clip event or not: only `detected` defers to the map. Only
 the events' own samples and channels are spliced back, each event widened

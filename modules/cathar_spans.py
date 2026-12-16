@@ -1,8 +1,8 @@
 """cathar's repair stages on the defect map's event spans, spliced back sample for sample (`two_pass_defect_repair`).
 
 With a defect map active (`filter_cathar_vhs_pipeline` sets it from the strategy, which two-pass fills only with the
-key on), declick and decrackle run on chunks around the click and crackle events, inpaint on a chunk around each
-dropout with its span named (`--start-ms`, `--len-ms`), and declip on chunks around the clip events. Only the events'
+key on), declick and decrackle run on chunks around the click and crackle events, inpaint on bounded chunks of each
+dropout with each piece named (`--start-ms`, `--len-ms`), and declip on chunks around the clip events. Only the events'
 own samples are written back; every other sample keeps its value, and a stage with no event of its kind does not run.
 
 The chunk cuts follow what makes a chunk's output equal the whole file's inside the event (cathar 0.8.0, measured
@@ -61,7 +61,7 @@ WHOLE, SKIP, EVENTS = "whole", "skip", "events"
 # The hybrid's splice crossfade (equal gain), at most the azimuth margin each event is widened by.
 FADE_MS = 3.0
 DIGEST_BLOCK = 1 << 22
-# Dense events can have overlapping margins for hours. Limit merged reads and their float RIFF intermediates.
+# Dense events and single mutes can last hours. Limit reads and their float RIFF intermediates, including margins.
 MERGED_CHUNK_S = 60
 
 _ACTIVE = ContextVar("cathar_defect_map", default=None)
@@ -157,7 +157,7 @@ def keyed(stage, cmd_args):
         "events": events_for(stage),
         "sample_rate": _ACTIVE.get()["sample_rate"],
         "stage": STAGES[stage],
-        "merged_chunk_s": MERGED_CHUNK_S,
+        "inpaint_chunk_s" if stage == "inpaint" else "merged_chunk_s": MERGED_CHUNK_S,
         "azimuth": [bool(config.CATHAR_ENABLE_AZIMUTH), float(config.CATHAR_AZIMUTH_MAX_MS)],
     }
     if _HYBRID.get() is not None:
@@ -179,7 +179,7 @@ def cut_bounds(span, length, rate, stage):
 
 
 def _chunks(spans, length, rate, stage):
-    """Merge overlapping margins up to `MERGED_CHUNK_S`. Split crackle pieces carry their own fades as a fourth field."""
+    """Merge overlapping margins up to `MERGED_CHUNK_S`. Split pieces carry their own fades as a fourth field."""
     chunks = []
     parts = (part for span in spans for part in _parts(span, length, rate, stage))
     for span in sorted(parts):
@@ -194,18 +194,27 @@ def _chunks(spans, length, rate, stage):
 
 
 def _parts(span, length, rate, stage):
-    """A dense click train may itself form one tape-length crackle event. Keep fades only at its real edges."""
-    if stage not in ("declick", "decrackle"):
+    """Bound even a single long crackle or dropout. Inpaint takes one range per invocation, never a merged group."""
+    if stage not in ("declick", "decrackle", "inpaint"):
         return [span]
     start, stop, channels = span
     limit = max(1, int(MERGED_CHUNK_S * rate) - 2 * int(np.ceil(STAGES[stage][1] * rate)))
     if stop - start <= limit:
         return [span]
-    # Even spacing avoids a final sliver shorter than its splice fade.
+    fade = fade_length(rate, (start, stop), length)
+    return [(lo, hi, channels, edges) for lo, hi, edges in splice_parts((start, stop), limit, fade)]
+
+
+def splice_parts(span, limit, fade):
+    """Bound the splice size and keep fades at the original edges only. Even spacing avoids a short final sliver."""
+    start, stop = span
+    if stop - start <= limit:
+        yield start, stop, fade
+        return
     count = (stop - start + limit - 1) // limit
     cuts = np.linspace(start, stop, count + 1, dtype=np.int64).tolist()
-    fade = fade_length(rate, (start, stop), length)
-    return [(lo, hi, channels, _part_fade((lo, hi), span, fade)) for lo, hi in zip(cuts, cuts[1:])]
+    for lo, hi in zip(cuts, cuts[1:]):
+        yield lo, hi, _part_fade((lo, hi), span, fade)
 
 
 def _part_fade(piece, span, fade):
@@ -254,7 +263,7 @@ def _all_spans(stage, length, rate, channels):
 def _span_args(stage, lo, spans, rate):
     if stage != "inpaint":
         return []
-    start, stop, _channels = spans[0]
+    start, stop = spans[0][:2]
     return ["--start-ms", f"{(start - lo) * 1000.0 / rate:.6f}", "--len-ms", f"{(stop - start) * 1000.0 / rate:.6f}"]
 
 

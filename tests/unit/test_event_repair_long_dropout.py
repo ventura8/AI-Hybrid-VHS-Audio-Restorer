@@ -95,6 +95,56 @@ def test_no_clean_edge_leaves_the_gap_alone():
     np.testing.assert_array_equal(repaired, audio)
 
 
+@pytest.mark.parametrize("leading", [False, True])
+def test_stream_finds_clean_history_beyond_a_pending_clip(leading):
+    history = 4096
+    gap = slice(0, LIMIT + 1) if leading else slice(480 + history, 480 + history + LIMIT + 1)
+    clip = slice(gap.stop, gap.stop + history) if leading else slice(480, gap.start)
+    audio = np.random.default_rng(42).normal(0, 0.01, (480 + history + LIMIT + 1, 2)).astype(np.float32)
+    audio[gap] = 0.0
+    audio[clip, 0] = 1.0
+    defects = _map(gap.start, gap.stop)
+    defects["events"].append({"type": "clip", "channel": 0, "start": clip.start, "end": clip.stop, "severity": 1.0})
+    repaired, _ = event_repair.repair_array(audio, RATE, defects)
+    assert np.all(np.std(repaired[gap], axis=0) > 0.001)
+    np.testing.assert_array_equal(repaired[clip, 1], audio[clip, 1])
+    audio[clip, 0] = -1.0
+    other, _ = event_repair.repair_array(audio, RATE, defects)
+    np.testing.assert_array_equal(repaired[gap], other[gap])
+
+
+@pytest.mark.parametrize("leading", [False, True])
+def test_stream_joins_history_across_mask_blocks_and_advances_in_bounded_steps(leading, monkeypatch):
+    skip = 9 * gap_synthesis.HISTORY_SAMPLES - 2
+    clean = np.random.default_rng(42).normal(0, 0.01, 480)
+    audio = np.concatenate((np.zeros(64), np.ones(skip), clean))[:, None]
+    damaged = audio[:, 0] == 1
+    span = (0, 64)
+    if not leading:
+        audio, damaged = audio[::-1], damaged[::-1]
+        span = (len(audio) - 64, len(audio))
+    calls = []
+    original = gap_synthesis.scipy.signal.lfilter
+
+    def filtered(b, a, samples, **kwargs):
+        calls.append(len(samples))
+        return original(b, a, samples, **kwargs)
+
+    def pending(bounds, _channel):
+        assert bounds[1] - bounds[0] <= gap_synthesis.HISTORY_SAMPLES
+        return damaged[slice(*bounds)]
+
+    def fetch(lo, hi):
+        assert hi - lo <= gap_synthesis.HISTORY_SAMPLES
+        return audio[lo:hi]
+
+    monkeypatch.setattr(gap_synthesis.scipy.signal, "lfilter", filtered)
+    access = fetch, event_repair._array_access(audio)[1]
+    assert gap_synthesis.stream(span, 192, [0], len(audio), access, pending) == 1
+    assert calls == [480, gap_synthesis.BLOCK_SAMPLES, skip - gap_synthesis.BLOCK_SAMPLES, 64, 64]
+    assert np.std(audio[slice(*span)]) > 0.001
+
+
 def test_gap_past_the_band_limit_can_still_take_a_matching_copy(monkeypatch):
     monkeypatch.setattr(event_repair.cfg, "TWO_PASS_GAP_SIMILARITY", True)
     monkeypatch.setattr(event_repair_lsar, "MAX_GAP_SAMPLES", 4096)
