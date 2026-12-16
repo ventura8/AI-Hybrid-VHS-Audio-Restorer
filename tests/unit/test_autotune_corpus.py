@@ -40,9 +40,13 @@ def _variant(value, status="ok"):
 
 
 def _write_report(guard, cid, slug, variants):
+    """Mirror the paths score_variants records, without changing shared variant fixtures."""
     path = corpus.report_path(guard, cid, slug)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"variants": variants}), encoding="utf-8")
+    ids = {"base": guard.baseline[0], "cand": cid}
+    entries = {label: {"path": str(corpus.wav_path(guard, ids[label], slug)), **data} for label, data in variants.items()}
+    report = {"source": {"path": guard.clips[slug]}, "variants": entries}
+    path.write_text(json.dumps(report), encoding="utf-8")
 
 
 def _fake_scoring(monkeypatch, tripping):
@@ -73,6 +77,7 @@ def test_trip_allowance_cannot_replace_comparable_readings(tmp_path, monkeypatch
     for slug in guard.clips:
         _write_report(guard, "move", slug, variants)
     if cached:
+        corpus.baseline_failed(guard, "apl", Mock())
         path = guard.out_dir / "cands" / "move" / corpus.TRIPS_JSON
         path.parent.mkdir(parents=True)
         path.write_text('{"trips": {}, "left_out": []}', encoding="utf-8")

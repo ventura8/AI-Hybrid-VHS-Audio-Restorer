@@ -176,16 +176,26 @@ def _readings(report, label, guard):
     return {key for key in guard.constraints if reward._finite(flat.get(key))}
 
 
+def _comparable(report, guard, cid, slug):
+    """Check the scorer's resolved paths (its cwd is REPO) before accepting shared readings."""
+    variants = report["variants"]
+    return (
+        Path(report["source"]["path"]) == (REPO / guard.clips[slug]).resolve()
+        and Path(variants[BASE]["path"]) == (REPO / wav_path(guard, guard.baseline[0], slug)).resolve()
+        and Path(variants[CAND]["path"]) == (REPO / wav_path(guard, cid, slug)).resolve()
+        and bool(_readings(report, BASE, guard) & _readings(report, CAND, guard))
+    )
+
+
 def clip_rows(guard, cid, slug):
     """Without a shared reading, an empty trip list would falsely certify the comparison."""
     report = read_json(report_path(guard, cid, slug))
     unscored = [[UNSCORED, None, None]]
     try:
-        shared = _readings(report, BASE, guard) & _readings(report, CAND, guard)
-        if not shared:
+        if not _comparable(report, guard, cid, slug):
             return unscored
         trips_here = clip_trips(report, BASE, CAND, guard.constraints)
-    except (AttributeError, KeyError, TypeError, ValueError):
+    except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
         return unscored
     return [[key, before, after] for key, before, after, material in trips_here if material]
 
@@ -221,9 +231,25 @@ def _require_comparison(guard, left_out, found):
         raise SystemExit("--corpus: no scored comparisons")
 
 
+def _exclusions(guard, names):
+    """Require a list of distinct corpus slugs with at least one baseline success."""
+    if not isinstance(names, list):
+        raise SystemExit("--corpus: missing or invalid baseline exclusions")
+    try:
+        excluded = set(names)
+    except TypeError as exc:
+        raise SystemExit("--corpus: invalid baseline exclusions") from exc
+    if len(excluded) != len(names) or not excluded < guard.clips.keys():
+        raise SystemExit("--corpus: inconsistent baseline exclusions")
+    return excluded
+
+
 def _saved_trips(guard, cid, stored):
     """An old summary alone cannot establish that the reports held comparable readings."""
-    left_out = set(stored.get("left_out", []))
+    baseline = read_json(guard.out_dir / BASE_FAILED_JSON)
+    left_out = _exclusions(guard, baseline.get("failed"))
+    if _exclusions(guard, stored.get("left_out")) != left_out:
+        raise SystemExit(f"--corpus: saved exclusions for {cid} disagree with the baseline")
     failed = {slug for slug, rows in stored["trips"].items() if rows and rows[0][0] == RENDER_FAILED}
     scored = set(guard.clips).difference(left_out, failed)
     found = count_trips(guard, cid, sorted(scored), failed)

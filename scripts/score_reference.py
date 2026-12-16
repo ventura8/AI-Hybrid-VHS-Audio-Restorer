@@ -232,15 +232,19 @@ def _residual_noise_db(reference, estimate, frame=1024):
     return float(20.0 * np.log10(float(np.sqrt(np.mean(est[quiet] ** 2))) + 1e-9))
 
 
+def _optional_db(value):
+    return None if value is None else round(value, 3)
+
+
 def score_pair(clean_path, candidate_path, variant=None, band_hz=SCORE_BAND_HZ):
-    """Returns every full-reference metric for one restored candidate."""
+    """Return full-reference metrics only when the pair has a measured lag."""
     reference, sample_rate = _read_mono(clean_path)
     estimate, candidate_rate = _read_mono(candidate_path)
     if candidate_rate != sample_rate:
         print(f"    {Path(candidate_path).name}: {candidate_rate} Hz against the reference's {sample_rate}; not scored")
         return None
     reference, estimate, alignment = pair_alignment.align(reference, estimate, sample_rate)
-    if len(reference) < STFT_FRAME:
+    if alignment.lag is None or len(reference) < STFT_FRAME:
         return None
     estimate = _match_gain(reference, estimate)
     # Defect-band energy uses the full-band signals: the whistle sits above the broadband
@@ -251,8 +255,8 @@ def score_pair(clean_path, candidate_path, variant=None, band_hz=SCORE_BAND_HZ):
     hum_excess = _hum_excess_db(reference, estimate, sample_rate)
     return {
         "lsd_db": round(_lsd_db(limited_reference, limited_estimate), 3),
-        "defect_band_db": None if band_error is None else round(band_error, 3),
-        "hum_excess_db": None if hum_excess is None else round(hum_excess, 3),
+        "defect_band_db": _optional_db(band_error),
+        "hum_excess_db": _optional_db(hum_excess),
         "residual_noise_db": round(_residual_noise_db(limited_reference, limited_estimate), 3),
         "si_sdr_db": round(_si_sdr_db(limited_reference, limited_estimate), 3),
         "align_lag_samples": alignment.applied_lag,
@@ -295,8 +299,8 @@ def _restore_video(degraded_wav, mode, video_path, gpu_name, wav_path):
 # Fixture names are "<stem><two-digit segment index>_<variant>", and both halves may carry
 # underscores and the stem may carry digits, so the variant is anchored on the index.
 # For realistic-v2, take the last index before the margin. A stem can contain "12_",
-# and the margin in "speech_m15_hum" must stay part of the variant.
-_MARGIN_FIXTURE_NAME = re.compile(r"^.*\d{2}_(.+_m\d+(?:_hum)?)$")
+# and the margin, optional hum marker and draw index must stay part of the variant.
+_MARGIN_FIXTURE_NAME = re.compile(r"^.*\d{2}_(.+_m\d+(?:_hum)?(?:_d\d{2,})?)$")
 _FIXTURE_NAME = re.compile(r"^.*?\d{2}_(.+)$")
 
 

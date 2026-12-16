@@ -93,16 +93,23 @@ def _winning_campaign(tmp_path, monkeypatch):
     return argv, guard, cid
 
 
-@pytest.mark.parametrize("problem", ["missing", "empty", "over_limit", "summary"])
-def test_plateau_rechecks_the_winner_before_export(tmp_path, monkeypatch, problem):
-    argv, guard, cid = _winning_campaign(tmp_path, monkeypatch)
+def _damage_evidence(tmp_path, monkeypatch, guard, cid, problem):
     if problem == "summary":
         (guard.out_dir / "cands" / cid / corpus.TRIPS_JSON).write_text("{}", encoding="utf-8")
     elif problem == "missing":
         monkeypatch.setattr(corpus, "report_path", Mock(return_value=tmp_path / "missing.json"))
+    elif problem == "other_candidate":
+        _write_report(guard, "other", "c", {"base": _variant(10), "cand": _variant(10)})
+        corpus.report_path(guard, cid, "c").write_bytes(corpus.report_path(guard, "other", "c").read_bytes())
     else:
         variants = {"base": _variant(10), "cand": _variant(18)} if problem == "over_limit" else {}
         _write_report(guard, cid, "c", variants)
+
+
+@pytest.mark.parametrize("problem", ["missing", "empty", "over_limit", "summary", "other_candidate"])
+def test_plateau_rechecks_the_winner_before_export(tmp_path, monkeypatch, problem):
+    argv, guard, cid = _winning_campaign(tmp_path, monkeypatch)
+    _damage_evidence(tmp_path, monkeypatch, guard, cid, problem)
     target = tmp_path / "target.yaml"
     target.write_text("unchanged", encoding="utf-8")
     with pytest.raises(SystemExit, match="corpus"):

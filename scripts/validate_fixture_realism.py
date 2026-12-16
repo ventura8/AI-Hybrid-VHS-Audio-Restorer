@@ -295,8 +295,11 @@ def _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows, hum_pres
 
 def _usable_trade(scored):
     """The trade metric can still return numbers after a fallback trim."""
-    if not scored or not _measured(scored, TRADE_METRICS):
-        return False
+    return bool(scored) and _measured(scored, TRADE_METRICS) and _has_alignment(scored)
+
+
+def _has_alignment(scored):
+    """A fallback trim after an abstention cannot establish a measured pair."""
     alignment = scored.get("alignment") or {}
     return alignment.get("status") in (pair_alignment.STATUS_OK, pair_alignment.STATUS_LEGACY) and alignment.get("lag_samples") is not None
 
@@ -356,7 +359,7 @@ def _class_of(fixture_name):
 def _family_of(fixture_name, hum_present=True):
     """Keep filename conventions for old manifests unless a draw explicitly carried no hum."""
     family = score_reference._fixture_variant(fixture_name)
-    name = re.sub(r"_m\d+", "", family)
+    name = re.sub(r"_m\d+|_d\d{2,}$", "", family)
     if hum_present:
         return name
     return "worn_no_hum" if name == "worn" else name.removesuffix("_hum")
@@ -378,7 +381,7 @@ def _reference_rows(rows):
     flat = []
     for row in rows:
         scored = row.get("scores", {}).get("auto_pure_linear")
-        if scored:
+        if scored and _has_alignment(scored):
             flat.append({"language": row["language"], "fixture": row["fixture"], "class": _class_of(row["fixture"]), **scored})
     return flat
 

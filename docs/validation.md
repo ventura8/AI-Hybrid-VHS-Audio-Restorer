@@ -382,14 +382,18 @@ The reference scorer builds both the input and restored videos in a fresh
 scratch directory for each fixture and mode. The validator reads successful
 outputs from the current score report, matching each fixture by language
 and name. The scorer and validator read the variant after the segment
-index, so `en_mid00_worn_m09` counts as worn in both. Old WAVs left in
-the work directory do not enter the medians. To flag comparisons that
+index, so `en_mid00_worn_m09` counts as worn in both. With multiple draws,
+`take12_en_mid00_wow_defect_m15_d00` selects `wow_defect_m15_d00` and
+counts toward the `wow_defect` class. Each draw keeps its own slot in the
+expected set. Old WAVs left in the work directory do not enter the
+medians. To flag comparisons that
 produced identical audio, the validator hashes decoded samples with their
 rate, channel count and sample type. WAV tags do not affect that check.
 Primary comparisons and stage checks require both sides to measure removal
 and deviation for every selected fixture in the classes under test, even
 if both scorers skipped the same fixture. An alignment abstention leaves
 the fixture unmeasured, even if the trade metric returned finite values.
+Full-reference scores also require a measured lag.
 An empty or incomplete comparison fails validation. The blend dataset
 excludes both optional wow classes because their reference bins no longer
 line up.

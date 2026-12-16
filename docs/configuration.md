@@ -1097,8 +1097,12 @@ pass and is not comparable with a later one.
   corpus reports before continuing or exporting, even at a plateau. At
   least one clip needs finite readings for a shared grid constraint.
   Both sides must report the campaign's alignment method and a measured
-  integer lag between -4096 and 4096 samples inclusive. An unusable report
-  counts as a trip. A missing summary or too many trips stops the resume.
+  integer lag between -4096 and 4096 samples inclusive. The source path
+  and both labelled WAV paths must match the clip, baseline and candidate.
+  An unusable report counts as a trip. The summary's `left_out` list
+  must match the failed clips in `baseline_failed.json`. Missing or
+  inconsistent exclusion records, a missing summary or too many trips
+  stop the resume.
   Keep the manifests, starting settings, search, scoring grid, repository
   `config.yaml`, listener calibration and alignment method unchanged.
   The tuner records the effective `AI_RESTORE_ALIGN_METHOD` value, either

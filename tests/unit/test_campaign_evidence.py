@@ -25,6 +25,7 @@ def test_legacy_pairs_with_measured_lags_count_on_both_paths(tmp_path, monkeypat
     for slug in guard.clips:
         _write_report(guard, "move", slug, variants)
     if cached:
+        corpus.baseline_failed(guard, "apl", Mock())
         path = guard.out_dir / "cands" / "move" / corpus.TRIPS_JSON
         path.parent.mkdir(parents=True)
         path.write_text('{"trips": {}, "left_out": []}', encoding="utf-8")
@@ -186,12 +187,33 @@ def test_missing_recording_with_underscores_invalidates_class_medians(tmp_path, 
     results = {"on": {"trade": [row]}, "off": {"trade": [row]}}
     assert len(expected) == 2
     assert check._trade_medians(results, "on", "off", (kind,), expected) == (None,) * 4
-    report = {"fixture": records[1]["name"], "language": "en", "scores": {MODE: {"lsd_db": 1}}}
+    score = {"lsd_db": 1, "alignment": _trade()["alignment"]}
+    report = {"fixture": records[1]["name"], "language": "en", "scores": {MODE: score}}
     assert check._reference_rows([report])[0]["class"] == kind
 
 
-@pytest.mark.parametrize("variant", ["speech_m15_hum", "worn_m09", "low_level_m15"])
+@pytest.mark.parametrize("variant", ["speech_m15_hum", "worn_m09", "low_level_m15", "wow_defect_m15_d00", "pump_strong_m15_d100"])
 def test_digits_before_a_stem_underscore_are_not_the_segment_index(variant):
     record = {"name": f"take12_en_mid00_{variant}"}
     assert score_reference._select([record], [variant], 1) == [record]
     assert check._class_of(record["name"]) == variant.partition("_m")[0]
+
+
+def test_missing_draw_cannot_disappear_from_both_sides_of_a_comparison(tmp_path):
+    variants = ["wow_defect_m15_d00", "wow_defect_m15_d01"]
+    names = ["mid00_" + variants[0], "take12_en_mid00_" + variants[1]]
+    manifest = {"languages": {"en": [{"name": name} for name in names]}}
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    expected = check._selected_fixtures(SimpleNamespace(fixtures_dir=tmp_path, limit=1), variants)
+    row = _trade(language="en", fixture=names[0], **{"class": "wow_defect"})
+    results = {"on": {"trade": [row]}, "off": {"trade": [row]}}
+    assert check._trade_medians(results, "on", "off", ("wow_defect",), expected) == (None,) * 4
+    assert expected == {("en", names[0]), ("en", names[1])}
+    assert check._family_of(names[1]) == "wow_defect"
+
+
+@pytest.mark.parametrize("alignment", [None, {"status": "abstained", "lag_samples": None}, {"status": "ok", "lag_samples": None}])
+def test_secondary_table_omits_unmeasured_reference_scores(alignment):
+    score = {"lsd_db": 1, "si_sdr_db": 9, "alignment": alignment}
+    report = {"fixture": NAME, "language": "en", "scores": {MODE: score}}
+    assert check._reference_rows([report]) == []
