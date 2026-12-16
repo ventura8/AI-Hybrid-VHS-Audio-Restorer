@@ -57,6 +57,7 @@ the setting that actually resolves, and restores the tree afterwards.
 import argparse
 import hashlib
 import json
+import math
 import re
 import statistics
 import subprocess
@@ -69,6 +70,7 @@ if not __package__:
 from modules import physical_repair
 from modules.auto_scanner import scan_and_decide_restoration_strategy
 from modules.ear.levels import measure
+from scripts import score_reference
 from scripts import sweep_denoise_settings as sweep
 from scripts.cli_paths import checked_number, checked_token, confined_path, existing_path_arg, path_arg
 
@@ -618,20 +620,48 @@ def _stage_groups(results, on_name, off_name, key, name):
     return on, off
 
 
-def _report_stage(results, on_name, off_name, damaged, label, key="class"):
+def _selected_fixtures(args, variants):
+    """Use the scorer's per-language selection, even if both scorers lost the same fixture."""
+    manifest = score_reference._load_manifest(args)
+    return {
+        (language, record["name"])
+        for language, records in manifest["languages"].items()
+        for record in score_reference._select(records, variants, args.limit)
+    }
+
+
+def _measured(row):
+    values = (row.get("noise_removed_db"), row.get("programme_deviation_db"))
+    return all(isinstance(value, (int, float)) and math.isfinite(value) for value in values)
+
+
+def _complete_stage(rows, expected):
+    measured = {(row["language"], row["fixture"]) for row in rows if _measured(row)}
+    return bool(measured) and len(rows) == len(measured) and measured == expected
+
+
+def _incomplete_stages(results, on_name, off_name, expected):
+    if expected is None:
+        expected = {(row["language"], row["fixture"]) for row in results[on_name]["trade"]}
+    return [side for side in (on_name, off_name) if not _complete_stage(results[side]["trade"], expected)]
+
+
+def _report_stage(results, on_name, off_name, damaged, label, key="class", expected=None):
     """A stage on against off, group by group: free where nothing is damaged, and fired where something is.
 
-    Returns the number of undamaged groups the stage hurt. The repair stages and each of
+    An incomplete comparison fails. Otherwise count undamaged groups the stage hurt. The repair stages and each of
     the mode's own later stages are held to the same band, the one real tape set. Groups
     are programme classes for repair and fixture families for the later stages, whose
     defects (hum, a buzz) ride on a programme class rather than replacing it.
     """
     print(f"\n{label:<14}{'n':>4}{'removed on':>12}{'off':>8}{'deviation on':>14}{'off':>8}   verdict")
+    incomplete = _incomplete_stages(results, on_name, off_name, expected)
+    if incomplete:
+        print(f"  incomplete fixture measurements for {', '.join(incomplete)}")
+        return 1
     failures = 0
     for name in sorted({row[key] for row in results[off_name]["trade"]}):
         on, off = _stage_groups(results, on_name, off_name, key, name)
-        if not on or not off:
-            continue
         verdict, failed = _class_verdict(name, on, off, damaged)
         failures += int(failed)
         removed = f"{_median(on, 'noise_removed_db'):>12.2f}{_median(off, 'noise_removed_db'):>8.2f}"
@@ -640,9 +670,9 @@ def _report_stage(results, on_name, off_name, damaged, label, key="class"):
     return failures
 
 
-def _report_repair(results):
+def _report_repair(results, expected=None):
     """Repair on against off, class by class."""
-    return _report_stage(results, "current", "no_repair", PHYSICAL_CLASSES, "repair on vs off")
+    return _report_stage(results, "current", "no_repair", PHYSICAL_CLASSES, "repair on vs off", expected=expected)
 
 
 # The mode's own later stages, each checked the way repair is: the configuration with the
@@ -656,14 +686,14 @@ STAGE_CHECKS = (
 )
 
 
-def _report_stage_checks(args, results, variants):
-    """Runs every registered stage check and returns how many undamaged families any stage hurt."""
+def _report_stage_checks(args, results, variants, expected):
+    """Count incomplete comparisons and undamaged families hurt by a stage."""
     hurt = 0
     for on_name, off_name, damaged in STAGE_CHECKS:
         for name in (on_name, off_name):
             if name not in results:
                 results[name] = _rescore(name, args, variants)
-        hurt += _report_stage(results, on_name, off_name, damaged, f"{on_name} vs {off_name}", key="family")
+        hurt += _report_stage(results, on_name, off_name, damaged, f"{on_name} vs {off_name}", key="family", expected=expected)
     return hurt
 
 
@@ -682,14 +712,15 @@ def _defect_checks(args, results):
     """The coverage matrix and the repair rule over the defect classes.
 
     Returns the matrix's miss count, the classes blind to their own detector, and the
-    number of undamaged classes a repair stage hurt.
+    number of failed stage checks.
     """
     hits, counts = _coverage_matrix(args.fixtures_dir, set(args.defect_variants) | set(MATRIX_BASELINES))
     misses = _report_coverage(hits, counts)
     every = list(args.variants) + list(args.defect_variants)
+    expected = _selected_fixtures(args, every)
     results["current"] = _rescore("current", args, every)
     results["no_repair"] = _rescore("no_repair", args, every)
-    hurt = _report_repair(results) + _report_stage_checks(args, results, every)
+    hurt = _report_repair(results, expected) + _report_stage_checks(args, results, every, expected)
     return misses, _blind_classes(hits, counts), hurt
 
 
@@ -701,7 +732,7 @@ def _failures(summary):
     if summary.get("blind_classes"):
         reasons.append("classes blind to their own detector: " + ", ".join(summary["blind_classes"]))
     if summary.get("repair_not_free"):
-        reasons.append(f"repair hurt {summary['repair_not_free']} undamaged classes")
+        reasons.append(f"{summary['repair_not_free']} stage checks failed (incomplete measurements or harm to undamaged material)")
     return reasons
 
 

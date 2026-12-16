@@ -30,22 +30,55 @@ def _guard(tmp_path, max_trips=1, parallel=2):
     return corpus.Guard(_clips(tmp_path), (BASE_ID, {"a": 1}), max_trips, constraints, tmp_path / "out" / corpus.DIR, parallel)
 
 
+def _variant(value, status="ok"):
+    return {
+        "alignment": {"status": status, "lag_samples": 0 if status == "ok" else None},
+        "aggregate": {"dsp.hiss_pump_db": {"output": {"median": value}}},
+        "hard_failures": [],
+        "passed": True,
+    }
+
+
+def _write_report(guard, cid, slug, variants):
+    path = corpus.report_path(guard, cid, slug)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"variants": variants}), encoding="utf-8")
+
+
 def _fake_scoring(monkeypatch, tripping):
     """The scorer writes a report per clip; `tripping` names the clips whose report carries a material trip."""
 
     def score(guard, ids, slugs):
         for slug in slugs:
-            path = corpus.report_path(guard, ids[1], slug)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"trip": slug in tripping}), encoding="utf-8")
-
-    def clip_trips(report, *_args):
-        return [("dsp.hiss_pump_db.output.median", 10.0, 18.0, True), ("x", 1.0, 1.0, False)] if report["trip"] else []
+            variants = {"base": _variant(10.0), "cand": _variant(18.0 if slug in tripping else 10.0)}
+            _write_report(guard, ids[1], slug, variants)
 
     scorer = Mock(side_effect=score)
     monkeypatch.setattr(corpus, "score", scorer)
-    monkeypatch.setattr(corpus, "clip_trips", clip_trips)
     return scorer
+
+
+@pytest.mark.parametrize("cached", [False, True])
+@pytest.mark.parametrize("side", ["base", "cand"])
+@pytest.mark.parametrize("problem", ["unrelated", "abstained", "nonfinite"])
+def test_trip_allowance_cannot_replace_comparable_readings(tmp_path, monkeypatch, cached, side, problem):
+    guard = _guard(tmp_path, max_trips=3)
+    variants = {"base": _variant(10), "cand": _variant(10)}
+    if problem == "unrelated":
+        variants[side]["aggregate"] = {"other": {"output": {"median": 10}}}
+    elif problem == "abstained":
+        variants[side] = _variant(10, "abstained")
+    else:
+        variants[side] = _variant(float("nan"))
+    for slug in guard.clips:
+        _write_report(guard, "move", slug, variants)
+    if cached:
+        path = guard.out_dir / "cands" / "move" / corpus.TRIPS_JSON
+        path.parent.mkdir(parents=True)
+        path.write_text('{"trips": {}, "left_out": []}', encoding="utf-8")
+    monkeypatch.setattr(corpus, "score", Mock())
+    with pytest.raises(SystemExit, match="no scored comparisons"):
+        corpus.accepts(guard, "apl", ("move", {}), Mock(), {})
 
 
 def test_the_clips_load_and_a_missing_clip_stops_the_run(tmp_path):

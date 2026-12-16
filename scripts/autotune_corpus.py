@@ -10,8 +10,7 @@ constraints materially (`confirm_trips.clip_trips`, the rule a plateau's confirm
 candidate past `--corpus-max-trips` is refused and the next qualifying one is tried, so the loop
 settles on the best move the sentinels allow; the confirmation on the whole corpus still decides a
 default. A clip the candidate fails to render counts as a trip, and a clip the baseline fails on is
-left out. Each candidate's trips are kept in `corpus/cands/<id>/corpus_trips.json`, so a resumed
-run does not render or score it again.
+left out. A resumed run rechecks the saved reports without rendering or scoring again.
 """
 
 import json
@@ -20,10 +19,12 @@ import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
+from modules.ear.pair_alignment import STATUS_OK
 from scripts import autotune_renders as renders
 from scripts.autotune_guards import read_json
 from scripts.autotune_scoring import PYTHON, REPO
 from scripts.confirm_trips import clip_trips, load_constraints
+from scripts.restoration_quality import reward, runner
 
 DIR = "corpus"
 TRIPS_JSON = "corpus_trips.json"
@@ -139,12 +140,27 @@ def _score_batch(guard, ids, batch, launch):
         proc.wait()
 
 
+def _readings(report, label, constraints):
+    """Only finite grid readings from a pair the aligner could measure."""
+    alignment = report["variants"][label]["alignment"]
+    if alignment.get("status") != STATUS_OK or alignment.get("lag_samples") is None:
+        return set()
+    flat = runner.aggregates_for_tuning(report, label)
+    return {key for key in constraints if reward._finite(flat.get(key))}
+
+
 def clip_rows(guard, cid, slug):
-    """The material trips on one clip as `[key, baseline, candidate]` rows; one `UNSCORED` row without a report."""
+    """Without a shared reading, an empty trip list would falsely certify the comparison."""
     report = read_json(report_path(guard, cid, slug))
-    if not report:
-        return [[UNSCORED, None, None]]
-    return [[key, before, after] for key, before, after, material in clip_trips(report, BASE, CAND, guard.constraints) if material]
+    unscored = [[UNSCORED, None, None]]
+    try:
+        shared = _readings(report, BASE, guard.constraints) & _readings(report, CAND, guard.constraints)
+        if not shared:
+            return unscored
+        trips_here = clip_trips(report, BASE, CAND, guard.constraints)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return unscored
+    return [[key, before, after] for key, before, after, material in trips_here if material]
 
 
 def count_trips(guard, cid, scored, failed):
@@ -178,14 +194,23 @@ def _require_comparison(guard, left_out, found):
         raise SystemExit("--corpus: no scored comparisons")
 
 
+def _saved_trips(guard, cid, stored):
+    """An old summary alone cannot establish that the reports held comparable readings."""
+    left_out = set(stored.get("left_out", []))
+    failed = {slug for slug, rows in stored["trips"].items() if rows and rows[0][0] == RENDER_FAILED}
+    scored = set(guard.clips).difference(left_out, failed)
+    found = count_trips(guard, cid, sorted(scored), failed)
+    _require_comparison(guard, left_out, found)
+    return found
+
+
 def trips(guard, engine, candidate, render):
     """`{slug: rows}` of the clips `candidate` (`(cid, overrides)`) trips, from its file or rendered and scored now."""
     cid, overrides = candidate
     stored_path = guard.out_dir / "cands" / cid / TRIPS_JSON
     stored = read_json(stored_path)
     if "trips" in stored:
-        _require_comparison(guard, stored.get("left_out", []), stored["trips"])
-        return stored["trips"]
+        return _saved_trips(guard, cid, stored)
     base_failed = baseline_failed(guard, engine, render)
     failed = rendered(render, engine, overrides, guard) - base_failed
     scored = [slug for slug in guard.clips if slug not in base_failed | failed]

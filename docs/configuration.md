@@ -1090,9 +1090,13 @@ pass and is not comparable with a later one.
   over the cells accepts nothing (the output-quality-harness skill, "Tuning
   the control-curve table"). The tuner pins the zero baseline even after
   a previous winner was applied. A failed candidate render stops the round
-  for retry. The corpus guard requires a scored comparison. Resume with
-  the same manifests, starting settings, search and scoring grid. Use a
-  fresh `--out` for changed inputs or state without a campaign record.
+  for retry. The corpus guard rechecks saved reports on resume. At least
+  one clip must have successful alignment on both sides and a finite
+  reading for the same grid constraint on both. An unusable report counts
+  as an unscored trip. Resume with the same manifests, starting settings,
+  search, scoring grid, repository `config.yaml` and listener calibration.
+  The tuner fingerprints the whole config file and the selected calibration
+  record. Use a fresh `--out` for changed inputs or older campaign records.
   Its guards are the grid's constraints, each
   with a tie: a worse move of at most 0.01 (`CONSTRAINT_TIE_EPSILON`, a
   re-render's float noise) never trips, and inside the limit nor does one

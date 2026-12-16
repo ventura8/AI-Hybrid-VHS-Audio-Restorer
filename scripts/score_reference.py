@@ -268,20 +268,25 @@ def _extract_audio(video_path, wav_path):
 
 
 def _restore(degraded_wav, mode, work_dir, gpu_name):
-    """Runs one mode over one fixture and returns the restored audio path."""
+    """Keep the WAV at its published path, but never let either MKV come from an earlier run."""
     work_dir.mkdir(parents=True, exist_ok=True)
-    video_path = work_dir / f"{degraded_wav.stem}.mkv"
-    if not video_path.exists():
-        try:
-            _make_video_fixture(degraded_wav, video_path)
-        except (OSError, subprocess.SubprocessError) as exc:
-            print(f"    could not mux {degraded_wav.name}: {exc}")
-            return None
-    restored_video = _run_mode_restoration(video_path, mode, work_dir, gpu_name)
+    with scratch_dir("score_video_") as folder:
+        video_path = Path(folder) / f"{degraded_wav.stem}.mkv"
+        wav_path = work_dir / f"{degraded_wav.stem}_{mode}.wav"
+        return _restore_video(degraded_wav, mode, video_path, gpu_name, wav_path)
+
+
+def _restore_video(degraded_wav, mode, video_path, gpu_name, wav_path):
+    try:
+        _make_video_fixture(degraded_wav, video_path)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"    could not mux {degraded_wav.name}: {exc}")
+        return None
+    restored_video = _run_mode_restoration(video_path, mode, video_path.parent, gpu_name)
     if restored_video is None:
         return None
     try:
-        return _extract_audio(restored_video, work_dir / f"{degraded_wav.stem}_{mode}.wav")
+        return _extract_audio(restored_video, wav_path)
     except subprocess.TimeoutExpired:
         print(f"    extraction timed out: {degraded_wav.name} ({mode})")
         return None

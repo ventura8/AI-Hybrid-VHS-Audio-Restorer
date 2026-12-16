@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
+from modules.ear import auditory
 from scripts import autotune_corpus as corpus
 from scripts import learn_control_table as learn
 from scripts import tune_config_checks as checks
@@ -63,6 +64,26 @@ def test_replacing_a_tape_in_place_invalidates_the_campaign(tmp_path, monkeypatc
     (tmp_path / "tape").write_bytes(b"replacement")
     with pytest.raises(SystemExit, match="campaign"):
         tuner.main(argv)
+
+
+@pytest.mark.parametrize("changed", ["config", "calibration"])
+def test_inherited_inputs_invalidate_a_plateau_before_export(tmp_path, monkeypatch, changed):
+    argv = _campaign(tmp_path, monkeypatch)
+    monkeypatch.setattr(tuner.loop, "REPO", tmp_path)
+    config = tmp_path / tuner.loop.tune.CONFIG_YAML
+    config.write_text("two_pass_control_audibility: relative", encoding="utf-8")
+    record = {"id": "listener", "loud_frames_spl": 82.8}
+    monkeypatch.setattr(auditory, "PLAYBACK_CALIBRATION", record)
+    assert tuner.main(argv) == 0
+    if changed == "config":
+        config.write_text("two_pass_control_audibility: ear", encoding="utf-8")
+    else:
+        record["loud_frames_spl"] = 80.0
+    export = Mock()
+    monkeypatch.setattr(tuner, "write_table", export)
+    with pytest.raises(SystemExit, match="campaign"):
+        tuner.main([*argv, "--apply-to", str(config)])
+    export.assert_not_called()
 
 
 def test_failed_render_resumes_on_the_same_move(tmp_path, monkeypatch):

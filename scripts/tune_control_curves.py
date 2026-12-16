@@ -48,6 +48,7 @@ samples: the loop's inert hash sets those moves aside unscored.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -428,7 +429,10 @@ def _media(path):
 
 def _campaign(args, start, grid, fresh):
     """Inputs that must match before reusing renders, verdicts or the plateau."""
+    calibration = import_module("modules.ear.auditory").PLAYBACK_CALIBRATION
     return {
+        "config_sha256": hashlib.sha256((loop.REPO / loop.tune.CONFIG_YAML).read_bytes()).hexdigest(),
+        "calibration_sha256": hashlib.sha256(json.dumps(calibration, sort_keys=True).encode("utf-8")).hexdigest(),
         "tapes": _media(args.tapes),
         "corpus": _media(args.corpus),
         "max_trips": args.corpus_max_trips,

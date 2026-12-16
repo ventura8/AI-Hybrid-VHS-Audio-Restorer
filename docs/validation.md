@@ -375,10 +375,15 @@ matched filter's misses read the slope (median 8.0 dB per unit of law, the
 control 3.2) at a correlation under 0.5: speech in the hiss band scatters
 the regression on a quarter to a half of the takes.
 
-The validator reads successful outputs from the current score report,
-matching each fixture by language and name. Old WAVs left in the work
-directory do not enter the medians. The blend dataset excludes both
-optional wow classes because their reference bins no longer line up.
+The reference scorer builds both the input and restored videos in a fresh
+scratch directory for each fixture and mode. The validator reads successful
+outputs from the current score report, matching each fixture by language
+and name. Old WAVs left in the work directory do not enter the medians.
+Each stage check requires both sides to measure removal and deviation for
+every selected fixture, even if both scorers skipped the same fixture.
+An empty or incomplete comparison fails validation. The blend dataset
+excludes both optional wow classes because their reference bins no longer
+line up.
 
 Every fixture of the set is one 15 s scene to the two-pass segmenter
 (`modules/vhs_segments.py`), so it cannot show what a two-pass preset or the
