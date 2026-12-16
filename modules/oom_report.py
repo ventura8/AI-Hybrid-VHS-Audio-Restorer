@@ -12,6 +12,7 @@ import errno
 import re
 import subprocess
 import urllib.error
+from itertools import islice
 
 # Windows ERROR_NOT_ENOUGH_MEMORY, ERROR_OUTOFMEMORY and ERROR_COMMITMENT_LIMIT.
 _HOST_WINERRORS = (8, 14, 1455)
@@ -19,6 +20,7 @@ _HOST_WINERRORS = (8, 14, 1455)
 _MARKERS = (
     "unable to allocate",
     "cannot allocate memory",
+    "internal malloc () failed",
     "paging file is too small",
     "memoryerror",
 )
@@ -30,10 +32,17 @@ _HOST_OOM = re.compile(
 _GPU_ALLOCATION = re.compile(
     r"\b(?:unable to allocate(?: (?:memory|\d+(?:\.\d+)? *(?:bytes?|[kmgt]?i?b)))?|cannot allocate memory)" r" on (?:the )?(?:gpu|cuda)\b"
 )
-_CUDA_MARKERS = ("cuda out of memory", "cuda error: out of memory", "cuda: out of memory", "cudaerrormemoryallocation")
+_CUDA_MARKERS = (
+    "cuda out of memory",
+    "cuda error: out of memory",
+    "cuda driver error: out of memory",
+    "cuda: out of memory",
+    "cudaerrormemoryallocation",
+)
 # A download or network failure: the file may be fine, so the load runs once more without deleting it.
 _TRANSIENT_TYPES = (ConnectionError, TimeoutError, urllib.error.URLError)
 _TRANSIENT_MODULES = ("requests", "urllib3", "http.client", "socket")
+_TRANSIENT_CHAIN_LIMIT = 8
 
 
 def exception_chain(exc):
@@ -161,5 +170,5 @@ def _is_transient(exc):
 
 
 def is_transient_failure(exc):
-    """Whether `exc` or anything in its cause chain is a download or network failure (worth one more try)."""
-    return any(_is_transient(item) for item in exception_chain(exc))
+    """Keep the original eight-link search for a download or network failure worth one more try."""
+    return any(_is_transient(item) for item in islice(exception_chain(exc), _TRANSIENT_CHAIN_LIMIT))

@@ -29,6 +29,7 @@ import ast
 import re
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
+from itertools import islice
 from pathlib import Path
 
 from . import oom_report, process_start
@@ -72,9 +73,9 @@ def is_unrecoverable_out_of_memory(exc):
     return any(UNRECOVERABLE_MARKER in text for text in _texts(exc))
 
 
-def _texts(exc):
+def _texts(exc, limit=None):
     """The exception's message and a subprocess's captured output, then its cause's."""
-    for link in oom_report.exception_chain(exc):
+    for link in islice(oom_report.exception_chain(exc), limit):
         yield str(link)
         yield str(getattr(link, "output", "") or "")
 
@@ -101,7 +102,7 @@ def _literal(text):
 
 def _named_paths(exc):
     """The paths the failure names: a FileNotFoundError's, and every file libsndfile could not open."""
-    opened = [_literal(match.group("lit")) for text in _texts(exc) for match in _OPEN_FAILURE.finditer(text)]
+    opened = [_literal(match.group("lit")) for text in _texts(exc, limit=4) for match in _OPEN_FAILURE.finditer(text)]
     return [name for name in [getattr(exc, "filename", None), *opened] if name]
 
 

@@ -35,6 +35,7 @@ def _get(load):
     "message",
     [
         "CUDA out of memory",
+        "CUDA driver error: out of memory",
         "torch.OutOfMemoryError: CUDA out of memory",
         "CUDA out of memory. Unable to allocate 8 MiB on GPU 0.",
         "CUDA error: out of memory. Unable to allocate 1.25 GiB on CUDA:0.",
@@ -113,9 +114,12 @@ def _mdxc_load(load, code=1):
         sys.exit(code)
 
 
-def test_mdxc_recovers(waits):
+@pytest.mark.parametrize(
+    "message", ["New implementation failed: CUDA error: out of memory; Legacy fallback failed: bad key", "CUDA driver error: out of memory"]
+)
+def test_mdxc_recovers(waits, message):
     """The RoFormer reports the CUDA error through SystemExit.__context__."""
-    load = Mock(side_effect=[RuntimeError("New implementation failed: CUDA error: out of memory; Legacy fallback failed: bad key"), None])
+    load = Mock(side_effect=[RuntimeError(message), None])
     purge = Mock()
     model = object()
 
@@ -391,7 +395,9 @@ def float_writer(monkeypatch):
     return writer
 
 
-@pytest.mark.parametrize("error", [MemoryError(), OSError(errno.ENOMEM, "localized")])
+@pytest.mark.parametrize(
+    "error", [MemoryError(), OSError(errno.ENOMEM, "localized"), RuntimeError("Error opening 'stem.wav': Internal malloc () failed.")]
+)
 def test_float_pcm_allocation_failure_fails_the_stem(float_writer, error):
     float_writer.side_effect = error
     with pytest.raises(type(error)) as caught:
