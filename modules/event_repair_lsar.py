@@ -10,6 +10,9 @@ import scipy.linalg
 from . import gap_solve, impulse_repair
 
 JANSSEN_ITERATIONS = 3
+# A 193-row float64 band at the largest gap order occupies at most 386 MiB before the solver's work space.
+# Larger gaps use AR synthesis, streamed once the gap outgrows the similarity search.
+MAX_GAP_SAMPLES = 262144
 
 
 def _coefficients(samples, order):
@@ -23,11 +26,11 @@ def lsar(window, start, stop, coefficients):
     """Refills `window[start:stop]` by least-squares AR interpolation (Janssen), in place; False without room.
 
     The normal matrix of a contiguous gap with every prediction row present is the banded Toeplitz of the
-    coefficients' own autocorrelation, so a gap of any length is solved in O(gap x order^2) by a banded Cholesky;
-    on a gap the dense solver of `impulse_repair` can hold the two agree to 1e-5.
+    coefficients' own autocorrelation, so gaps up to MAX_GAP_SAMPLES take O(gap x order^2) by banded Cholesky.
+    On a gap the dense solver of `impulse_repair` can hold the two agree to 1e-5.
     """
     order = len(coefficients) - 1
-    if start < order or stop + order > len(window):
+    if stop - start > MAX_GAP_SAMPLES or start < order or stop + order > len(window):
         return False
     lags = gap_solve.lags_of(coefficients)
     known = window[slice(start - order, stop + order)].copy()
@@ -49,6 +52,11 @@ def _banded(lags, count):
     return banded
 
 
+def _reliable(window, exclude):
+    """Samples eligible for refitting after the gap itself has been filled."""
+    return np.ones(len(window), dtype=bool) if exclude is None else ~np.asarray(exclude, dtype=bool)
+
+
 def interpolate(window, start, stop, order, exclude=None):
     """Refills `window[start:stop]` by Janssen's iterated LSAR; False when it cannot.
 
@@ -56,7 +64,9 @@ def interpolate(window, start, stop, order, exclude=None):
     the window with the gap filled and solves again, as cathar's `inpaint` does (3 passes). `exclude`, a boolean mask
     over the window, keeps other damaged samples (a clip event's other clipped runs) out of every fit.
     """
-    keep = np.ones(len(window), dtype=bool) if exclude is None else ~np.asarray(exclude, dtype=bool)
+    if stop - start > MAX_GAP_SAMPLES:
+        return False
+    keep = _reliable(window, exclude)
     gap = keep.copy()
     gap[start:stop] = False
     coefficients = _coefficients(window[gap], order)

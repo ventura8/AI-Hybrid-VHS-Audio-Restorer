@@ -11,7 +11,8 @@ crackle, clip and dropout stages run here instead, on each event only:
   ahead of A-SPAIN over 10-80 ms), three passes, each refitting the model on the context with
   the gap's last estimate and solving the gap's normal equations (a Toeplitz system); a gap of
   `LSAR_MAX_SAMPLES` or fewer keeps the one-model LSAR, which read better there; a gap past
-  80 ms, where AR starts to fail, takes LSAR at twice the order, solved banded. Where the
+  80 ms takes LSAR at twice the order up to the band limit. Larger gaps take AR synthesis,
+  streamed from both edges once the gap is too long for a similarity copy. Where the
   file's edge leaves no room either side, the side that has audio continues it by AR synthesis
   (its free response plus its model driven by noise at its residual level);
 - inside a crackle span the declick runs with its threshold lowered by the event's severity
@@ -41,7 +42,6 @@ from pathlib import Path
 
 import numpy as np
 import scipy.linalg
-import scipy.signal
 import soundfile as sf
 
 from . import config as cfg
@@ -52,6 +52,7 @@ from . import (
     event_repair_lsar,
     gap_similarity,
     gap_solve,
+    gap_synthesis,
     impulse_repair,
     memory_guard,
     split_reach,
@@ -344,34 +345,15 @@ def _janssen_passes(segment, span, first, damaged):
             return False
         for _ in range(event_repair_lsar.JANSSEN_ITERATIONS - 1):
             gap_solve.solve(segment, span, gap_solve.refit(segment, order, damaged), damaged, gap_solve.toeplitz)
-    except (np.linalg.LinAlgError, ValueError):
+    except (scipy.linalg.LinAlgError, ValueError):
         return False
     return True
 
 
-def _continuation(past, count, order, rng, skip=0):
-    """`(coherent, noise)`: `count` samples continuing `past` by its AR model, its free response and the model driven
-    by noise at `past`'s residual level; None when `past` cannot be modelled."""
-    coefficients = _coefficients(past, order)
-    if coefficients is None:
-        return None
-    sigma = float(np.std(scipy.signal.lfilter(coefficients, [1.0], past)[order:]))
-    initial = scipy.signal.lfiltic([1.0], coefficients, y=past[::-1][:order])
-    # Advance the free response across skipped damage. Draw noise only for the common gap so stereo seeds stay aligned.
-    coherent, _ = scipy.signal.lfilter([1.0], coefficients, np.zeros(skip + count), zi=initial)
-    return coherent[skip:], scipy.signal.lfilter([1.0], coefficients, rng.standard_normal(count) * sigma)
-
-
 def _from_history(past, excluded, count, order, rng):
     """Continue the nearest usable clean run, keeping four samples per coefficient even beside pending damage."""
-    if excluded is None or not np.any(excluded):
-        return _continuation(past, count, order, rng)
-    for lo, hi in reversed(defect_impulses.true_runs(~excluded)):
-        fitted = max(1, min(order, (hi - lo) // 4))
-        parts = _continuation(past[lo:hi], count, fitted, rng, skip=len(past) - hi)
-        if parts is not None:
-            return parts
-    return None
+    model = gap_synthesis.fit(past, excluded, order)
+    return None if model is None else model.take(count, rng)
 
 
 def synthesise(window, start, stop, order, seed, exclude=None):
@@ -424,10 +406,20 @@ def _refilled(window, start, stop, severity, rate, exclude=None):
     return interpolate(window, start, stop, gap_order(severity, count, rate), exclude)
 
 
+def _streamed(count, rate):
+    """At high sample rates a gap past the LSAR limit may still fit inside the four-second copy search."""
+    search = int(round(gap_similarity.SIMILARITY_CONTEXT_S * rate)) if long_gap(count, rate) else 0
+    return count > max(event_repair_lsar.MAX_GAP_SAMPLES, search)
+
+
 def fill_gap(window, start, stop, severity, rate, pick=None, exclude=None):
     """A click or dropout refilled (`_refilled`, `exclude` the other damage not yet repaired); AR synthesis from the
     side that has audio where neither has room; a gap past `BURG_GAP_MAX_S` then takes the best-matching stretch of the
     recording with `two_pass_gap_similarity` on."""
+    if _streamed(stop - start, rate):
+        access = _array_access(window[:, None])
+        order = gap_order(severity, stop - start, rate)
+        return bool(gap_synthesis.stream((start, stop), order, [0], len(window), access, lambda bounds, _: _within(exclude, *bounds)))
     filled = _refilled(window, start, stop, severity, rate, exclude) or synthesise(
         window, start, stop, gap_order(severity, stop - start, rate), seed=start + stop, exclude=exclude
     )
@@ -702,10 +694,23 @@ def _pending(near, event, bounds, channel):
     return near.pending(bounds, channel)
 
 
+def _oversized_gap(event, span, rate):
+    """A merged gap may carry the strongest click's type, even when it contains a long dropout."""
+    return event["type"] in event_plan.GAP_KINDS and _streamed(span[1] - span[0], rate)
+
+
+def _stream_gap(event, span, rate, shape, access, near):
+    order = gap_order(severity_of(event), span[1] - span[0], rate)
+    pending = functools.partial(_pending, near, event)
+    return gap_synthesis.stream(span, order, _channels(event, shape[1]), shape[0], access, pending)
+
+
 def repair_one(out, event, span, rate, near=None):
     """Repairs one event on each of its channels of `out` (in place); returns how many channels changed. `near`
     (`event_plan.Near`) is the map's point damage seen from this event: a gap's fits leave out the damage not yet
     repaired, and a similarity copy never takes a stretch holding any."""
+    if _oversized_gap(event, span, rate):
+        return _stream_gap(event, span, rate, out.shape, _array_access(out), near)
     start, stop = span
     low, high = context_bounds(event, span, rate, len(out))
     pick, changed = _gap_pick(out, event, ((start, stop), (low, high), rate), near), 0
@@ -724,15 +729,15 @@ def repair_array(audio, rate, defect_map):
     `audio` is `(frames, channels)` at `rate`; the map's samples are scaled from its own rate to it.
     """
     out = np.array(audio, dtype=np.float32, copy=True)
-    repaired = _repair_spans((len(out), out.shape[1]), rate, defect_map, (lambda lo, hi: out[lo:hi], _store_into(out)))
+    repaired = _repair_spans(out.shape, rate, defect_map, _array_access(out))
     return out, repaired
 
 
-def _store_into(out):
+def _array_access(out):
     def store(first, rows):
         out[slice(first, first + len(rows))] = rows
 
-    return store
+    return (lambda lo, hi: out[lo:hi]), store
 
 
 def _repair_spans(shape, rate, defect_map, access):
@@ -745,7 +750,7 @@ def _repair_spans(shape, rate, defect_map, access):
     frames, channels = shape
     items, damage = event_plan.plan(_scaled_events(defect_map, frames, rate), rate, severity_of, channels)
     picks = {}
-    return sum(_repaired_item(item, (frames, rate, damage, picks), access) for item in items)
+    return sum(_repaired_item(item, (shape, rate, damage, picks), access) for item in items)
 
 
 def _scaled_events(defect_map, frames, rate):
@@ -758,11 +763,11 @@ def _scaled_events(defect_map, frames, rate):
 def _repaired_item(item, shape, access):
     """1 when any piece of the planned `(event, start, stop, rank)` changed, else 0."""
     event, start, stop, rank = item
-    frames, rate, damage, _ = shape
+    size, rate, damage, _ = shape
     if "common" in event:
         return _repaired_split(item, shape, access)
     near = functools.partial(event_plan.Near, damage, rank)
-    return max(_repair_window(event, piece, (frames, rate, near), access) for piece in pieces(event, start, stop, rate))
+    return max(_repair_window(event, piece, (size, rate, near), access) for piece in pieces(event, start, stop, rate))
 
 
 def _repaired_split(item, shape, access):
@@ -770,15 +775,15 @@ def _repaired_split(item, shape, access):
     span first, exactly as every channel fills it (its AR seed, its similarity pick read on the channels' mean, the
     channel's extension solved as unknown), then each extension past it with its own fill. 1 when any part changed."""
     event, start, stop, rank = item
-    frames, rate, damage, picks = shape
+    size, rate, damage, picks = shape
     common, outer = tuple(event["common"]), tuple(event["outer"])
     extensions = _extensions((start, stop), common)
     plain = {key: value for key, value in event.items() if key not in ("common", "outer")}
     shared = functools.partial(event_plan.Near, damage, rank, part=(extensions, outer))
     near = functools.partial(event_plan.Near, damage, rank)
     split = {**plain, "outer_span": outer, "pick_memo": picks.setdefault((common, outer), {})}
-    done = [_repair_window({**split, "shared": True}, common, (frames, rate, shared), access)]
-    return max(done + [_repair_window(split, part, (frames, rate, near), access) for part in extensions])
+    done = [_repair_window({**split, "shared": True}, common, (size, rate, shared), access)]
+    return max(done + [_repair_window(split, part, (size, rate, near), access) for part in extensions])
 
 
 def _extensions(span, common):
@@ -788,9 +793,11 @@ def _extensions(span, common):
 
 def _repair_window(event, span, shape, access):
     """One event repaired in its context window; 1 when a channel changed (its event samples stored back), else 0.
-    `shape` is `(frames, rate, near)`, `near(low)` the event's `event_plan.Near` for a window starting at `low`."""
-    (start, stop), (frames, rate, near), (fetch, store) = span, shape, access
-    low, high = context_bounds(event, (start, stop), rate, frames)
+    `shape` is `((frames, channels), rate, near)`, `near(low)` the event's view of damage relative to `low`."""
+    (start, stop), (size, rate, near), (fetch, store) = span, shape, access
+    if _oversized_gap(event, span, rate):
+        return int(_stream_gap(event, span, rate, size, access, near(0)) > 0)
+    low, high = context_bounds(event, (start, stop), rate, size[0])
     window = np.array(fetch(low, high), dtype=np.float32, copy=True)
     if "pick_memo" in event:
         event = {**event, "origin": low}

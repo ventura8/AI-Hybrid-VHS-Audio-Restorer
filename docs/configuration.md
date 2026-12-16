@@ -1207,7 +1207,14 @@ each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
   4096 samples of context either side, three passes, the order 512 to 2048
   by the event's severity; a gap of 8 samples or fewer keeps one-model LSAR
   (order 48 to 96), which read 1-3 dB better there; a gap past 80 ms, where
-  AR starts to fail, takes LSAR at twice that order, solved banded;
+  AR starts to fail, takes LSAR at twice that order up to 262,144 samples.
+  At order 192 the band then occupies at most 386 MiB before solver
+  workspace. Longer gaps use AR synthesis. Once the gap also exceeds
+  the optional similarity search, the repair reads up to 4096 samples
+  outside each edge and writes in blocks of 32,768 samples. It carries
+  the filter state between blocks and fades the two predictions across
+  the whole gap. A single usable edge can supply the entire fill.
+  The map keeps one event even for a mute spanning many detector blocks.
 - a crackle span by a declick whose threshold the severity lowers from the
   pop stage's 7 robust scales to 4, inside the span only. Its context is
   capped at 0.5 s either side (it was the span's own length, tripling a long
@@ -1272,7 +1279,9 @@ The event repair reads its neighbours' damage (`modules/event_plan.py`,
   alike on every channel (one AR seed, one similarity pick on the channels'
   mean, AR on all when none). At a file edge, AR synthesis uses the nearest
   clean stretch long enough to fit and advances the prediction across any
-  pending damage. Only the affected channel gets the extra fill for an
+  pending damage. Each channel limits its order to one coefficient per
+  four clean samples, even when it has no pending damage. Only the
+  affected channel gets the extra fill for an
   adjacent click. The split had dropped the gap's inter-channel correlation
   from 0.9 to 0.3-0.6;
 - the point damage is indexed once per map and searched by bisection: 8,000

@@ -209,6 +209,21 @@ def test_edge_dropout_next_to_a_channel_click_repairs_both_channels(start, lengt
     np.testing.assert_array_equal(repaired[extension, 1], audio[extension, 1])
 
 
+@pytest.mark.parametrize("leading", [True, False])
+def test_short_history_fits_both_channels_beside_a_pending_click(leading):
+    rate = 48000
+    gap = slice(0, 4800) if leading else slice(480, 5280)
+    click = slice(4800, 4810) if leading else slice(470, 480)
+    audio = np.random.default_rng(42).normal(0, 0.01, (5280, 2)).astype(np.float32)
+    audio[gap] = 0.0
+    audio[click, 0] = 1.0
+    dropout = {**DROPOUT, "start": gap.start, "end": gap.stop, "severity": 80.0}
+    events = [dropout, {**CLICK, "start": click.start, "end": click.stop}]
+    repaired, _ = event_repair.repair_array(audio, rate, {**_map(events), "sample_rate": rate})
+    assert np.all(np.std(repaired[gap], axis=0) > 0.001)
+    np.testing.assert_array_equal(repaired[click, 1], audio[click, 1])
+
+
 def test_split_parts_carry_the_common_and_outer_spans():
     gaps = [({"type": "dropout", "channel": None}, 100, 200), ({"type": "dropout", "channel": 0}, 150, 300)]
     merged = event_plan.merged_gaps(gaps, 48000, lambda event: 0, 2)
