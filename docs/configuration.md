@@ -1096,15 +1096,21 @@ pass and is not comparable with a later one.
   guard rechecks the accepted table's saved
   corpus reports before continuing or exporting, even at a plateau. At
   least one clip needs finite readings for a shared grid constraint.
-  Both sides must report the campaign's alignment method and a measured
-  integer lag between -4096 and 4096 samples inclusive. The source path
-  and both labelled WAV paths must match the clip, baseline and candidate.
+  Both sides must report the campaign's pause detector, critical playback
+  level and alignment method, with a measured integer lag between -4096
+  and 4096 samples inclusive. The source path and both labelled WAV paths
+  must match the clip, baseline and candidate.
   An unusable report counts as a trip. The summary's `left_out` list
   must match the failed clips in `baseline_failed.json`. Missing or
   inconsistent exclusion records, a missing summary or too many trips
-  stop the resume.
-  Keep the manifests, starting settings, search, scoring grid, repository
-  `config.yaml`, listener calibration and alignment method unchanged.
+  stop the resume. The guard checks saved baseline exclusions even
+  before a new candidate has a summary.
+  Keep the manifests, starting settings, search, scoring grid, inherited
+  settings, listener calibration and effective pause detector unchanged.
+  You can resume after `--apply-to config.yaml` because every candidate
+  overrides the exported table. The other settings still count.
+  The pause detector is the one that ran after resolving
+  `AI_RESTORE_PAUSE_VAD`, including any fallback to DSP.
   The tuner records the effective `AI_RESTORE_ALIGN_METHOD` value, either
   `gcc_phat_spans` (default) or `xcorr_head`. Use a fresh `--out` for
   changed inputs, older campaign records or another loop's scores.

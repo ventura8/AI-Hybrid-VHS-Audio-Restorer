@@ -31,7 +31,9 @@ def _guard(tmp_path, max_trips=1, parallel=2):
 
 
 def _variant(value, status="ok"):
+    """Mirror the scoring context recorded on each DSP card, including a calibrated listener when configured."""
     return {
+        "meta": {"pause_vad": corpus.pause_metrics.resolved_vad_name(), "hiss_anchor": {"l_crit_db": corpus.hiss_floor.L_CRIT_DB}},
         "alignment": {"method": "gcc_phat_spans", "status": status, "lag_samples": 0 if status == "ok" else None},
         "aggregate": {"dsp.hiss_pump_db": {"output": {"median": value}}},
         "hard_failures": [],

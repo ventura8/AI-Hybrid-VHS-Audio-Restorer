@@ -19,7 +19,7 @@ import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
-from modules.ear import pair_alignment
+from modules.ear import hiss_floor, pair_alignment, pause_metrics
 from scripts import autotune_renders as renders
 from scripts.autotune_guards import read_json
 from scripts.autotune_scoring import PYTHON, REPO
@@ -47,6 +47,7 @@ class Guard(NamedTuple):
     out_dir: Path
     parallel: int = 2
     alignment_method: str | None = None
+    pause_vad: str | None = None
 
 
 def _check_clips(clips):
@@ -78,6 +79,7 @@ def guard_from_args(args, out_dir, baseline, alignment_method=None):
         Path(out_dir) / DIR,
         args.parallel,
         pair_alignment.resolve_method(alignment_method),
+        pause_metrics.resolved_vad_name(),
     )
 
 
@@ -123,7 +125,7 @@ def scorer_args(guard, ids, slug):
     ]
 
 
-def scorer_env(clip, alignment_method=None):
+def scorer_env(clip, alignment_method=None, pause_vad=None):
     """The scorer's environment, the clip's folder joining AI_RESTORE_DATA_ROOTS (the scorer confines its paths)."""
     roots = [entry for entry in os.environ.get("AI_RESTORE_DATA_ROOTS", "").split(os.pathsep) if entry]
     return {
@@ -131,6 +133,7 @@ def scorer_env(clip, alignment_method=None):
         "PYTHONIOENCODING": "utf-8",
         "AI_RESTORE_DATA_ROOTS": os.pathsep.join([*roots, str(Path(clip).resolve().parent)]),
         pair_alignment.METHOD_ENV: pair_alignment.resolve_method(alignment_method),
+        pause_metrics.VAD_ENV: pause_vad or pause_metrics.resolved_vad_name(),
     }
 
 
@@ -150,7 +153,7 @@ def _score_batch(guard, ids, batch, launch):
         launch(
             scorer_args(guard, ids, slug),
             cwd=str(REPO),
-            env=scorer_env(guard.clips[slug], guard.alignment_method),
+            env=scorer_env(guard.clips[slug], guard.alignment_method, guard.pause_vad),
             stdout=subprocess.DEVNULL,
         )
         for slug in batch
@@ -167,10 +170,17 @@ def _measured_alignment(alignment, method):
     return isinstance(lag, int) and not isinstance(lag, bool) and abs(lag) <= pair_alignment.MAX_LAG
 
 
+def _matching_scoring(meta, guard):
+    """The pause mask and hiss threshold must describe the campaign's listener."""
+    detector = guard.pause_vad or pause_metrics.resolved_vad_name()
+    return meta["pause_vad"] == detector and meta["hiss_anchor"]["l_crit_db"] == hiss_floor.L_CRIT_DB
+
+
 def _readings(report, label, guard):
     """Only finite grid readings from a pair the aligner could measure."""
     method = pair_alignment.resolve_method(guard.alignment_method)
-    if not _measured_alignment(report["variants"][label]["alignment"], method):
+    variant = report["variants"][label]
+    if not _matching_scoring(variant["meta"], guard) or not _measured_alignment(variant["alignment"], method):
         return set()
     flat = runner.aggregates_for_tuning(report, label)
     return {key for key in guard.constraints if reward._finite(flat.get(key))}
@@ -213,9 +223,8 @@ def count_trips(guard, cid, scored, failed):
 def baseline_failed(guard, engine, render):
     """The clips the baseline fails to render, read once and kept (a clip it cannot render is left out of every count)."""
     path = guard.out_dir / BASE_FAILED_JSON
-    stored = read_json(path)
-    if "failed" in stored and set(guard.clips).difference(stored["failed"]):
-        return set(stored["failed"])
+    if path.exists():
+        return _exclusions(guard, read_json(path).get("failed"))
     failed = rendered(render, engine, guard.baseline[1], guard)
     if not set(guard.clips).difference(failed):
         raise SystemExit("--corpus: no baseline clip rendered, resume to retry")

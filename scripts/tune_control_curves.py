@@ -56,6 +56,8 @@ import time
 from importlib import import_module
 from pathlib import Path
 
+import yaml
+
 REPO = Path(__file__).resolve().parent.parent
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
@@ -288,7 +290,7 @@ def write_table(out_dir, incumbent, apply_to=None):
     (Path(out_dir) / TABLE_JSON).write_text(json.dumps(document, indent=1), encoding="utf-8")
     if apply_to is not None:
         path = Path(apply_to)
-        path.write_text(set_config_line(path.read_text(encoding="utf-8"), line), encoding="utf-8")
+        path.write_text(set_config_line(path.read_text(encoding="utf-8"), line), encoding="utf-8", newline="\n")
     return line
 
 
@@ -441,13 +443,22 @@ def _media(path):
     return {slug: _input_stamp(name) for slug, name in _read_tapes(path).items()}
 
 
+def _config_digest():
+    """Every candidate supplies its own table, including the zero baseline."""
+    settings = yaml.safe_load((loop.REPO / loop.tune.CONFIG_YAML).read_text(encoding="utf-8")) or {}
+    settings.pop(TABLE_KEY, None)
+    return hashlib.sha256(yaml.safe_dump(settings).encode("utf-8")).hexdigest()
+
+
 def _campaign(args, start, grid, fresh):
     """Inputs that must match before reusing renders, verdicts or the plateau."""
     calibration = import_module("modules.ear.auditory").PLAYBACK_CALIBRATION
     return {
-        "config_sha256": hashlib.sha256((loop.REPO / loop.tune.CONFIG_YAML).read_bytes()).hexdigest(),
+        "config_sha256": _config_digest(),
         "calibration_sha256": hashlib.sha256(json.dumps(calibration, sort_keys=True).encode("utf-8")).hexdigest(),
         "alignment_method": import_module("modules.ear.pair_alignment").resolve_method(),
+        "pause_vad": import_module("modules.ear.pause_metrics").resolved_vad_name(),
+        "l_crit_db": import_module("modules.ear.hiss_floor").L_CRIT_DB,
         "tapes": _media(args.tapes),
         "corpus": _media(args.corpus),
         "max_trips": args.corpus_max_trips,
