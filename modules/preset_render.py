@@ -64,7 +64,8 @@ def _run(argv):
         print(USAGE, file=sys.stderr)
         return 2
     os.environ.pop("AI_RESTORE_EVENT_LOG", None)
-    from . import batch_parent, two_pass, two_pass_presets, utils
+    from . import analysis_timeline, batch_parent, config, two_pass, two_pass_maps, utils
+    from .two_pass_presets import RESULT_NAME, load_strategy
 
     batch_parent.start_watchdog(utils.stop_for_lost_parent)
     source, out_dir, engine, strategy_path, duration = argv
@@ -73,9 +74,10 @@ def _run(argv):
     except ValueError as exc:
         print(f"preset_render: {exc}", file=sys.stderr)
         return 2
-    strategy = two_pass_presets.load_strategy(strategy_path)
-    wav = two_pass.render(Path(source), out_dir, engine, strategy, _duration(duration))
-    (out_dir / two_pass_presets.RESULT_NAME).write_text(str(Path(wav).resolve()), encoding="utf-8")
+    strategy = load_strategy(strategy_path)
+    with analysis_timeline.child_timeline(out_dir, two_pass_maps.timeline_enabled(config.CONFIG)):
+        wav = two_pass.render(Path(source), out_dir, engine, strategy, _duration(duration))
+    (out_dir / RESULT_NAME).write_text(str(Path(wav).resolve()), encoding="utf-8")
     return 0
 
 

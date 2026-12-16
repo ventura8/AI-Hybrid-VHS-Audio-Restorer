@@ -1055,8 +1055,11 @@ can request a timeline even when both switches are off in the parent. On
 resume, the child renders again if its old result lacked that timeline.
 For recordings shorter than one analysis hop, pass 1 saves an empty
 archive so the single pass runs without curves or a tracked print.
-If a stage finds `vhs_analysis.npz` or `vhs_segments.json` missing, the file
-fails even when only a preset child reads the timeline.
+A child that needs a timeline reads the group's own `timeline.json` or
+the region's copy. Losing that file fails the restoration, even if an
+older timeline remains in the work folder. The same applies to missing
+`vhs_analysis.npz`, `vhs_segments.json` or a `wow_warp.npz` named by the
+timeline. An uncorrected timeline needs no warp.
 For a single scene, pass 1 writes the whole-tape timeline beside the analysis
 in the job's work folder (`two_pass_maps.write_single_pass_timeline`). Even
 when the parent folder is named `two_pass`, the single pass reads this job's

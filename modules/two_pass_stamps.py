@@ -110,9 +110,9 @@ def config_digest(overrides=None):
     after a settings change re-renders rather than reuse a render made under the old ones."""
     settings = {key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS}
     revisions = []
-    # Even an empty preset runs in a child. Older children could silently load the launch configuration.
+    # Older children could silently use the launch configuration or render without a required timeline or warp.
     if overrides is not None:
-        revisions.append("verified-overlay-v1")
+        revisions.append("verified-child-v2")
     if _linear_cap_enabled(overrides):
         revisions.append(track_flip.DETECTOR_REVISION)
     return fingerprint(settings, *revisions)

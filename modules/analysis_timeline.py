@@ -14,6 +14,8 @@ Times are mapped in seconds, so a pre-conditioned file at another rate reads the
 
 import json
 import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -24,6 +26,7 @@ from . import memory_guard, wow_warp
 from .vhs_analysis import ROUTES, linear_rows
 
 FILE_NAME = "timeline.json"
+_CHILD_PATH = ContextVar("child_timeline", default=None)
 # How far up from a stage's output folder the file is looked for: the incumbent's restore folder
 # sits four levels under it (two_pass/incumbent/<engine>/<step dir>/<stage dir>).
 MAX_LEVELS = 6
@@ -144,8 +147,13 @@ def _read(document, base, two_pass_dir):
 
 
 def _warp(document, two_pass_dir):
-    """The wow correction's time maps the document names (`write`'s `warp`), or None."""
-    return wow_warp.load_warp(two_pass_dir) if document.get("warp") else None
+    """Only an uncorrected timeline may omit the warp. Never open a path supplied by the document."""
+    if not document.get("warp"):
+        return None
+    warp = wow_warp.load_warp(two_pass_dir)
+    if warp is None:
+        raise memory_guard.VanishedWorkFile(f"missing timeline warp: {two_pass_dir / wow_warp.WARP_NAME}")
+    return warp
 
 
 def load(path):
@@ -171,7 +179,29 @@ def _work_folder(where):
     return folder if (folder / ANALYSIS_NAME).is_file() else folder.parent.parent
 
 
+def _child_path(folder):
+    """Check required inputs before a cached stage can skip its read. Groups share a file, regions own theirs."""
+    path = (folder.parent if folder.name.startswith("preset_") else folder) / FILE_NAME
+    if not path.is_file():
+        raise memory_guard.VanishedWorkFile(f"missing child timeline: {path}")
+    document = json.loads(path.read_text(encoding="utf-8"))
+    warp = path.parent.parent / wow_warp.WARP_NAME
+    if document.get("warp") and not warp.is_file():
+        raise memory_guard.VanishedWorkFile(f"missing timeline warp: {warp}")
+    return path
+
+
+@contextmanager
+def child_timeline(folder, enabled):
+    """Bind stage reads to this child so a lost timeline cannot fall back to an ancestor's file."""
+    token = _CHILD_PATH.set(_child_path(folder) if enabled else None)
+    try:
+        yield
+    finally:
+        _CHILD_PATH.reset(token)
+
+
 def for_folder(start):
     """The `Timeline` for a stage writing under `start`; None when two-pass wrote none there."""
-    path = find(start)
+    path = _CHILD_PATH.get() or find(start)
     return None if path is None else load(path)

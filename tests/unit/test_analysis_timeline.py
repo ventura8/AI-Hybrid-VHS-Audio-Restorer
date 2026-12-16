@@ -4,8 +4,11 @@ import numpy as np
 import pytest
 
 from modules import analysis_timeline as timeline
-from modules import two_pass
+from modules import memory_guard, two_pass, two_pass_presets, two_pass_reuse, two_pass_switch, wow_warp
 from tests.unit.test_two_pass import RATE, _wav
+from tests.unit.test_two_pass_alternates import _child_runner
+from tests.unit.test_two_pass_presets import _group_preset
+from tests.unit.two_pass_fakes import load_child_config
 
 
 @pytest.mark.parametrize("stale", [False, True])
@@ -49,3 +52,82 @@ def test_a_missing_work_file_is_fatal(tmp_path, single, missing, parent):
     with pytest.raises(FileNotFoundError) as error:
         timeline.load(path)
     assert error.value.filename == str(work / missing)
+
+
+def _prepare_child(tmp_path, monkeypatch, region, warped):
+    work = tmp_path / ".temp_work_clip"
+    root = work / "two_pass"
+    folder = root / ("region_test" if region else "group_00")
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_TRACKED_PRINT", False)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_CONTROL_CURVES", False)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_WOW_CORRECT", warped)
+    np.savez(work / timeline.ANALYSIS_NAME, meta=[RATE, 100, 1], centres=[400], row_floor_db=[[-50]], row_level_db=[-30])
+    (work / timeline.SEGMENTS_NAME).write_text('{"scenes": []}', encoding="utf-8")
+    if warped:
+        wow_warp.save_warp(root / wow_warp.WARP_NAME, [(0, RATE, [0, RATE], [0, RATE])], RATE)
+    return folder
+
+
+def _run_child(folder, region, overrides):
+    source = _wav(folder.parent / "source.wav" if region else folder / "source.wav", np.zeros(RATE))
+    if not region:
+        return _group_preset(folder, "local", overrides)
+    incumbent = two_pass.Incumbent(source, {}, engine="cathar")
+    return two_pass_switch._render_alternate(source, folder, incumbent, ("cathar", overrides, 1.0))
+
+
+def _read_stage(_processing, paths, *_args):
+    """Keep the real marker and receipt writers, replacing only the audio chain."""
+    engine_dir = paths[2]
+    found = timeline.for_folder(engine_dir / "post")
+    result = engine_dir / "test.wav"
+    result.write_bytes(b"plain" if found is None else b"timeline")
+    return result
+
+
+def _assert_no_result(folder, region):
+    child_dir = folder if region else folder / "preset_local"
+    assert not (child_dir / two_pass_presets.RESULT_NAME).exists()
+    assert two_pass_reuse.read_marker(child_dir / "cathar") is None
+
+
+@pytest.mark.parametrize("region", [False, True])
+@pytest.mark.parametrize("setting", ["two_pass_tracked_print", "two_pass_control_curves"])
+@pytest.mark.parametrize("missing", [timeline.FILE_NAME, wow_warp.WARP_NAME])
+@pytest.mark.parametrize("late", [False, True])
+def test_child_fails_when_prepared_input_vanishes(tmp_path, monkeypatch, region, setting, missing, late):
+    folder = _prepare_child(tmp_path, monkeypatch, region, True)
+    work = folder.parent.parent
+    timeline.write(work, work, [(0, RATE, 0)])  # A stale ancestor must never stand in for the render.
+    path = (folder if missing == timeline.FILE_NAME else folder.parent) / missing
+    started = []
+
+    def lose_input(child, overlay):
+        load_child_config(child, overlay)
+        if not late:
+            path.rename(path.with_suffix(".held"))
+
+    def stage(*args):
+        started.append(True)
+        path.rename(path.with_suffix(".held"))
+        return _read_stage(*args)
+
+    _child_runner(monkeypatch, lose_input)
+    monkeypatch.setattr(two_pass, "_chain", stage)
+    with pytest.raises(memory_guard.VanishedWorkFile) as failure:
+        _run_child(folder, region, {setting: True})
+    assert failure.value.__cause__.returncode == two_pass_presets.EXIT_MISSING_WORK_FILE
+    assert bool(started) is late
+    _assert_no_result(folder, region)
+
+
+@pytest.mark.parametrize("region", [False, True])
+@pytest.mark.parametrize("enabled,warped", [(False, False), (True, False), (True, True)])
+def test_child_requires_only_requested_inputs(tmp_path, monkeypatch, region, enabled, warped):
+    folder = _prepare_child(tmp_path, monkeypatch, region, warped)
+    _child_runner(monkeypatch)
+    monkeypatch.setattr(two_pass, "_chain", _read_stage)
+    result = _run_child(folder, region, {"two_pass_tracked_print": enabled})
+    assert result.read_bytes() == (b"timeline" if enabled else b"plain")
+    assert (folder / timeline.FILE_NAME).is_file() is enabled
