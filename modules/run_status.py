@@ -47,8 +47,8 @@ class Run:
 
     @property
     def total_s(self):
-        """Every file's media seconds (at least 1)."""
-        return max(1.0, float(sum(self.durations)))
+        """Every file's media seconds, with a safe denominator for an empty run."""
+        return float(sum(self.durations)) or 1.0
 
     def file_fraction(self):
         """How far the current file is: its finished steps plus the running stage's share."""
@@ -184,7 +184,7 @@ class Batch:
 
     def fraction(self):
         """The batch's progress by media seconds: finished files whole, running ones by their published fraction."""
-        total = max(1.0, sum(self.durations.values()))
+        total = sum(self.durations.values()) or 1.0
         done = sum(seconds * self._file_fraction(path) for path, seconds in self.durations.items())
         return min(1.0, done / total)
 

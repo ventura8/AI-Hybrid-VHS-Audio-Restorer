@@ -1,0 +1,122 @@
+"""Startup and memory failures must reach the file or batch that can retry them."""
+
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+import pytest
+
+import restore_audio_hybrid as app
+from modules import memory_guard, oom_report, process_start, processing, run_status, sync, two_pass_group_presets
+
+
+@pytest.fixture(autouse=True)
+def isolate_retries(monkeypatch):
+    monkeypatch.setattr(process_start, "_file", [])
+    monkeypatch.setattr(process_start, "_seen", [])
+    monkeypatch.setattr(process_start, "_pause", lambda *_args: True)
+
+
+@pytest.mark.parametrize("stage", ["_extract_audio_step", "_run_processing_mode"])
+def test_mandatory_start_failure_sets_resource_exit(tmp_path, stage):
+    source = tmp_path / "source.mov"
+    source.touch()
+    error = subprocess.CalledProcessError(process_start.DLL_INIT_FAILED, ["ffmpeg"])
+    with (
+        patch.object(processing, "is_valid_video", return_value=False),
+        patch.object(processing, "_log_video_duration", return_value=1),
+        patch.object(processing, "_cleanup_work_dir"),
+        patch.object(processing, "_extract_audio_step") as extract,
+        patch.object(processing, "_run_processing_mode") as render,
+        patch.object(app, "run_status"),
+        patch.object(app, "separator_cache"),
+    ):
+        {"_extract_audio_step": extract, "_run_processing_mode": render}[stage].side_effect = error
+        assert not app._restore_tracked(0, source, "cpu")
+    assert app._exit_status([source.name]) == process_start.EXIT_RESOURCE
+
+
+def test_dependency_probe_retries_then_recovers():
+    failed = subprocess.CompletedProcess(["ffmpeg"], process_start.DLL_INIT_FAILED, stderr=b"")
+    success = subprocess.CompletedProcess(["ffmpeg"], 0)
+    with patch.object(subprocess, "run", side_effect=[failed, success]) as run:
+        assert oom_report.probe_succeeds("FFmpeg", ["ffmpeg"], MagicMock())
+    assert run.call_count == 2
+
+
+def test_exhausted_dependency_probe_returns_resource_status():
+    failed = subprocess.CompletedProcess(["ffmpeg"], process_start.DLL_INIT_FAILED - 2**32, stderr=b"")
+    with patch.object(subprocess, "run", return_value=failed) as run:
+        assert app._dependency_failure() == process_start.EXIT_RESOURCE
+    assert run.call_count == process_start.RETRIES + 1
+
+
+@pytest.mark.parametrize("denoise", [processing._denoise_vocals_step, processing._denoise_background_step])
+def test_stem_allocation_failure_never_returns_untreated_stem(denoise, tmp_path):
+    with (
+        patch.object(processing, "_existing_denoised_output", return_value=None),
+        patch.object(processing._denoise_chunking, "reservation_gb", return_value=0),
+        patch.object(processing._denoise_chunking, "duration_needs_chunking", return_value=False),
+        patch.object(processing, "_denoise_whole", side_effect=MemoryError),
+        pytest.raises(MemoryError),
+    ):
+        denoise(tmp_path / "in.wav", tmp_path)
+
+
+def test_dtw_feature_allocation_failure_prevents_shift():
+    with (
+        patch.multiple(sync, librosa=object(), fastdtw=object()),
+        patch.object(sync, "_load_dtw_features", side_effect=MemoryError),
+        patch.object(sync, "_align_stems_shift") as shift,
+        pytest.raises(MemoryError),
+    ):
+        sync._align_stems_dtw(Path("ref.wav"), Path("in.wav"), Path("out.wav"))
+    shift.assert_not_called()
+
+
+def test_gpu_allocation_failure_prevents_cpu_warp():
+    torch = MagicMock()
+    torch.cuda.is_available.return_value = True
+    torch.from_numpy.side_effect = RuntimeError("CUDA out of memory")
+    with patch.object(sync.importlib, "import_module", return_value=torch), pytest.raises(RuntimeError, match="CUDA out of memory"):
+        sync._apply_warp_gpu(np.zeros((10, 2)), iter)
+
+
+def test_child_memory_traceback_cannot_drop_a_preset():
+    child = subprocess.CalledProcessError(1, ["python"], output="Traceback (most recent call last):\n  ...\nMemoryError\n")
+    wrapper = RuntimeError("preset failed")
+    wrapper.__cause__ = child
+    with patch.object(two_pass_group_presets, "_preset_render", side_effect=wrapper), pytest.raises(RuntimeError, match="preset failed"):
+        two_pass_group_presets.render_preset(SimpleNamespace(renders={}), None, None, "test", {})
+
+
+def test_a_filename_is_not_a_memory_traceback():
+    child = subprocess.CalledProcessError(1, ["python"], output="Reading MemoryError.mov\n")
+    assert not memory_guard.is_out_of_memory(child)
+
+
+def test_exhausted_launch_failure_reaches_solo_retry(tmp_path):
+    source = Path("tape.mov")
+    exhausted = OSError("paging file too small")
+    exhausted.winerror = process_start.COMMITMENT_LIMIT
+    attempts = [exhausted] * (process_start.RETRIES + 1) + [0]
+    with patch.object(app, "_child_status", side_effect=attempts) as launch:
+        assert app._restore_in_child(source, tmp_path) == process_start.EXIT_RESOURCE
+        assert app._retry_alone([source], tmp_path) == []
+    assert launch.call_args.args[2] is True
+
+
+def test_progress_is_disjoint_from_other_tape_logs(tmp_path):
+    progress = app.progress_path(tmp_path, Path("a.mov"))
+    assert progress != app.batch_log_path(tmp_path, Path("a.progress.mov"))
+    assert progress.suffix != ".log"
+
+
+def test_subsecond_run_finishes_at_one():
+    assert run_status.Run([0.5], done_s=0.5).fraction() == 1.0
+
+
+def test_subsecond_batch_finishes_at_one():
+    assert run_status.Batch({"a": 0.2, "b": 0.3}, finished={"a", "b"}).fraction() == 1.0

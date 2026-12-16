@@ -71,8 +71,8 @@ def test_probe_import_out_of_memory_raises_memory_error():
 
 
 def test_probe_spawn_out_of_memory_raises_memory_error():
-    with patch("modules.oom_report.subprocess.run", side_effect=_paging_error()):
-        with pytest.raises(MemoryError):
+    with patch("modules.oom_report.subprocess.run", side_effect=_paging_error()), patch("modules.process_start._pause", return_value=True):
+        with pytest.raises(oom_report.DependencyStartFailure):
             oom_report.probe_succeeds("FFmpeg", ["ffmpeg"], MagicMock())
 
 

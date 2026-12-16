@@ -132,10 +132,17 @@ def _run_gpu_dtw_chunk(args):
 
 def _gpu_warp_block(torch, audio_t, source_indices_np, w_in, device):
     """Bicubic grid_sample of one block of output samples; each output reads only its own source index."""
-    indices_t = torch.from_numpy(source_indices_np).float().to(device)
+    # Float32 cannot address adjacent samples past 2**24. Promote only the block's bicubic
+    # neighbourhood, keeping the track itself and the saved samples in float32.
+    if w_in > 2**24:
+        lo, hi = _coefficient_span(source_indices_np, w_in)
+        audio_t = audio_t[..., lo:hi].double()
+        source_indices_np = source_indices_np - lo
+        w_in = hi - lo
+    indices_t = torch.from_numpy(source_indices_np).to(device=device, dtype=audio_t.dtype)
     grid_x = 2.0 * indices_t / (w_in - 1) - 1.0
     # Grid (N, H_out, W_out, 2): y is always 0 (centre of the 1-pixel height).
-    grid = torch.zeros(1, 1, len(source_indices_np), 2, device=device)
+    grid = torch.zeros(1, 1, len(source_indices_np), 2, device=device, dtype=audio_t.dtype)
     grid[0, 0, :, 0] = grid_x
     grid[0, 0, :, 1] = 0
     # align_corners=True maps -1 to index 0 and +1 to index W-1.
@@ -166,6 +173,7 @@ def _apply_warp_gpu(audio_np, index_blocks):
         return out
 
     except Exception as e:
+        reraise_unrecoverable(e)
         log_msg(f"    [Warning] GPU Warp failed ({e}). Fallback to CPU.")
         return None
 
@@ -378,8 +386,8 @@ def _warp_aligned_audio_cpu(processed_wav, index_blocks, output_wav):
     except Exception:
         _remove_if_exists(temp_path)
         raise
-    # As `_save_audio_atomic` did here: an invalid result is logged and removed, and the output is not written.
-    _replace_with_valid_audio(temp_path, path)
+    if not _replace_with_valid_audio(temp_path, path):
+        raise RuntimeError(f"Could not save CPU warp to {path}")
 
 
 def _write_warped(handle, dtype, index_blocks, temp_path):
@@ -433,7 +441,8 @@ def _warp_whole_on_gpu(processed_wav, output_wav, index_blocks):
     del full_proc_audio
     if warped_gpu is None:
         return False
-    _save_audio_atomic(output_wav, warped_gpu, full_sr, subtype="FLOAT")
+    if not _save_audio_atomic(output_wav, warped_gpu, full_sr, subtype="FLOAT"):
+        raise RuntimeError(f"Could not save GPU warp to {output_wav}")
     return True
 
 
@@ -519,7 +528,7 @@ def _warp_aligned_audio(processed_wav, output_wav, path, ref_features_len, proc_
 
     # Sample index -> feature index -> smoothed -> source sample index, streamed in blocks.
     def index_blocks():
-        return _warp_index_blocks(warp_func, num_frames, ref_features_len - 1, proc_features_len - 1)
+        return _warp_index_blocks(warp_func, num_frames, ref_features_len - 1, proc_features_len - 1, WARP_BLOCK)
 
     t0 = time.time()
     if not _warp_on_gpu(processed_wav, output_wav, index_blocks):
@@ -652,6 +661,7 @@ def _align_stems_dtw(original_wav, processed_wav, output_wav):
         return output_wav
 
     except Exception as e:
+        reraise_unrecoverable(e)
         log_msg(f"    [Warning] DTW Sync failed ({e}). Falling back to Shift.", is_error=True)
         return _align_stems_shift(original_wav, processed_wav, output_wav)
 

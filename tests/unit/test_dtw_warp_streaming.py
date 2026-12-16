@@ -78,8 +78,10 @@ def _run_warp(tmp_path, audio, path, ref_len, proc_len):
         patch("modules.sync._cuda_ready", return_value=False),
         patch("modules.sync._replace_with_valid_audio", side_effect=lambda temp, final: temp.replace(final)),
         patch("modules.sync.WARP_BLOCK", BLOCK),
+        patch("modules.sync._warp_block_cpu", wraps=modules.sync._warp_block_cpu) as warp,
     ):
         modules.sync._warp_aligned_audio(source, tmp_path / "out.wav", path, ref_len, proc_len)
+    assert warp.call_count == (len(audio) + BLOCK - 1) // BLOCK
     written, _rate = sf.read(str(tmp_path / "out.wav"), dtype="float32", always_2d=True)
     return written
 

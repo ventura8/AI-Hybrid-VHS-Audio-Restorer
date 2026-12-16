@@ -9,6 +9,7 @@ from pathlib import Path
 from modules import batch_free_memory, batch_jobs, batch_parent, exit_pause, process_start, run_status, separator_cache
 from modules.config import APP_DIR, BATCH_JOBS, EAR_LISTENER, PROCESS_MODE, TWO_PASS_ENABLE
 from modules.memory_guard import BATCH_CHILD_ENV
+from modules.oom_report import DependencyStartFailure
 from modules.processing import get_video_duration_sec, process_hybrid_audio
 from modules.ui import _get_input_files, _show_banner, run_init_sequence
 from modules.utils import check_dependencies, one_line, open_private_log, stop_for_lost_parent
@@ -119,6 +120,9 @@ def _dependency_failure():
     try:
         if check_dependencies():
             return None
+    except DependencyStartFailure as exc:
+        print(f"\n[Init] Critical Error: {exc}.")
+        return process_start.EXIT_RESOURCE
     except MemoryError:
         print("\n[Init] Critical Error: Out of memory while loading dependencies (they are installed).")
         return EXIT_TASKS_FAILED
@@ -328,7 +332,7 @@ def _drop_progress(path):
 
 def progress_path(log_dir, video_path):
     """Where a batch child publishes its file's progress for the parent's status line."""
-    return batch_log_path(log_dir, video_path, ".progress")
+    return batch_log_path(log_dir, video_path).with_suffix(".progress")
 
 
 def _admitted_child(video_path, need_gb, gate, log_dir, batch=None, retry=False, admission=None):
@@ -393,10 +397,20 @@ def _restore_in_child(video_path, log_dir, alone=False, retry=False):
     started = time.time()
     _say(f"[Batch] {'retry' if again else 'start'}  {name}")
     with open_private_log(log_path, truncate=True) as log:
-        code = process_start.retrying(lambda: _child_status(video_path, log_dir, alone, log), name, log=_say)
+        code = _launch_child(video_path, log_dir, alone, log, name)
     state = "done  " if code == 0 else f"FAILED ({code})"
     _say(f"[Batch] {state} {name} in {time.time() - started:.0f} s (log: {log_path})")
     return code
+
+
+def _launch_child(video_path, log_dir, alone, log, name):
+    """Let the batch retry a child that Windows could not launch even after the start retries."""
+    try:
+        return process_start.retrying(lambda: _child_status(video_path, log_dir, alone, log), name, log=_say)
+    except OSError as exc:
+        if not process_start.is_start_failure(exc):
+            raise
+        return process_start.EXIT_RESOURCE
 
 
 def _child_status(video_path, log_dir, alone, log):

@@ -316,22 +316,24 @@ def whine_centre(mono, rate):
 
 def to_baseband(mono, rate, centre, decimation):
     """The whine heterodyned to 0 Hz, decimated by `decimation` and low-passed to +-`BASEBAND_HZ` (zero phase)."""
-    parts = [_decimate_chunk(mono, rate, centre, decimation, first) for first in range(0, len(mono), DECIMATE_CHUNK)]
-    baseband = np.concatenate(parts)[: -(-len(mono) // decimation)]
+    # Start every block on the original decimation grid, including the final partial block.
+    chunk = max(1, DECIMATE_CHUNK // decimation) * decimation
+    parts = [_decimate_chunk(mono, rate, centre, decimation, first, chunk) for first in range(0, len(mono), chunk)]
+    baseband = np.concatenate(parts)
     sos = butter(6, BASEBAND_HZ, fs=rate / decimation, output="sos")
     return sosfiltfilt(sos, baseband.real) + 1j * sosfiltfilt(sos, baseband.imag)
 
 
-def _decimate_chunk(mono, rate, centre, decimation, first):
-    """Decimated baseband samples of `[first, first + DECIMATE_CHUNK)`, filtered with margins so chunks join exactly."""
+def _decimate_chunk(mono, rate, centre, decimation, first, chunk):
+    """Decimated baseband samples of `[first, first + chunk)`, filtered with margins so chunks join exactly."""
     margin = 16 * decimation
-    lo, hi = max(0, first - margin), min(len(mono), first + DECIMATE_CHUNK + margin)
+    lo, hi = max(0, first - margin), min(len(mono), first + chunk + margin)
     index = np.arange(lo, hi, dtype=np.float64)
     turns = np.mod(index * (centre / rate), 1.0)
     mixed = mono[lo:hi] * np.exp(-2j * math.pi * turns)
     down = resample_poly(mixed.real, 1, decimation) + 1j * resample_poly(mixed.imag, 1, decimation)
     skip = (first - lo) // decimation
-    return down[skip:][: DECIMATE_CHUNK // decimation]
+    return down[skip:][: chunk // decimation]
 
 
 def pll(baseband, rate):

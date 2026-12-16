@@ -574,6 +574,7 @@ def _run_denoise_separator(
         return _ensure_float_pcm(result)
 
     except Exception as e:
+        _memory_guard.reraise_unrecoverable(e)
         log_msg(f"    [Error] {error_message}: {e}", is_error=True)
         if fallback_on_failure:
             return input_wav
@@ -1765,6 +1766,7 @@ def process_hybrid_audio(video_path, gpu_name, target_output_dir=None):
         return False
 
     except Exception as e:
+        _memory_guard.note_start_failure(e)
         log_msg(f"  [Error] Processing failed: {e}", is_error=True)
         return False
 

@@ -94,7 +94,20 @@ def is_out_of_memory(exc):
     was killed, on a batch machine by the memory it ran out of, and the pool names no cause."""
     if isinstance(exc, (MemoryError, BrokenProcessPool)) or type(exc).__name__ == "OutOfMemoryError":
         return True
+    return _reports_allocation_failure(exc)
+
+
+def _reports_allocation_failure(exc):
+    if any(_memory_traceback(getattr(link, "output", None)) for link in _chain(exc)):
+        return True
     return any(marker in text.lower() for text in _texts(exc) for marker in _MARKERS)
+
+
+def _memory_traceback(output):
+    """A child can end with a bare MemoryError. A path containing that word is not a traceback."""
+    if isinstance(output, bytes):
+        output = output.decode("utf-8", "replace")
+    return isinstance(output, str) and bool(re.search(r"(?m)^MemoryError(?:[ \t\r]*$|:)", output))
 
 
 def _literal(text):
@@ -154,10 +167,14 @@ def reraise_unrecoverable(exc, inputs=()):
         raise exc
 
 
-def _must_fail(exc, inputs):
-    """Whether `exc` fails the file: see `reraise_unrecoverable`. A start failure is noted for the current file
-    (`process_start.note`), which the exit status counts once the file has failed."""
+def note_start_failure(exc):
+    """Record a start failure whether it reached a stage guard or went straight to the file handler."""
     if process_start.is_start_failure(exc):
         process_start.note()
         return True
-    return is_out_of_memory(exc) or is_unrecoverable_out_of_memory(exc) or is_vanished_work_file(exc, inputs)
+    return False
+
+
+def _must_fail(exc, inputs):
+    """Whether `exc` fails the file: see `reraise_unrecoverable`."""
+    return note_start_failure(exc) or is_out_of_memory(exc) or is_unrecoverable_out_of_memory(exc) or is_vanished_work_file(exc, inputs)
