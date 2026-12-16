@@ -1209,9 +1209,11 @@ each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
   (order 48 to 96), which read 1-3 dB better there; a gap past 80 ms, where
   AR starts to fail, takes LSAR at twice that order up to 262,144 samples.
   At order 192 the band then occupies at most 386 MiB before solver
-  workspace. Longer gaps use AR synthesis. If a channel has no usable
-  history in its local window, it searches outwards from both gap edges
-  in blocks of 4096 samples. A pending clip can cover several blocks.
+  workspace. Longer gaps use AR synthesis. A fit with zero residual
+  variation and zero filter state would fill the gap with silence, so
+  the repair rejects it. If neither side gives a channel a usable local
+  fit, the search continues outwards from both gap edges in blocks of
+  4096 samples. A pending clip can cover several blocks.
   The model uses up to 4096 consecutive clean samples and advances across
   the skipped damage without drawing noise. Gaps beyond both the band
   limit and the optional similarity search use this search from the

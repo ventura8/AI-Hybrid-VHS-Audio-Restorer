@@ -24,6 +24,10 @@ class Continuation:
             size = min(BLOCK_SAMPLES, skip - offset)
             _, self.free = scipy.signal.lfilter([1.0], coefficients, np.zeros(size), zi=self.free)
 
+    def can_continue(self):
+        """A nonzero history can still leave both responses silent after the model advances past damage."""
+        return self.sigma > 0.0 or np.any(self.free)
+
     def take(self, count, rng):
         """Continue both filters without resetting either at a block boundary."""
         coherent, self.free = scipy.signal.lfilter([1.0], self.coefficients, np.zeros(count), zi=self.free)
@@ -39,7 +43,9 @@ def fit(past, excluded, order, skip=0):
         fitted = max(1, min(order, (hi - lo) // 4))
         coefficients = _coefficients(past[lo:hi], fitted)
         if coefficients is not None:
-            return Continuation(past[lo:hi], coefficients, skip + len(past) - hi)
+            model = Continuation(past[lo:hi], coefficients, skip + len(past) - hi)
+            if model.can_continue():
+                return model
     return None
 
 

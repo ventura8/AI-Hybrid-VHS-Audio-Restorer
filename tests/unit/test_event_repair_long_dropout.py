@@ -116,6 +116,28 @@ def test_gap_finds_clean_history_beyond_a_pending_clip(leading, length, monkeypa
     np.testing.assert_array_equal(repaired[gap], other[gap])
 
 
+@pytest.mark.parametrize("leading", [True, False])
+@pytest.mark.parametrize("channel", [0, 1])
+def test_four_clean_samples_at_window_boundary_do_not_hide_programme(leading, channel, monkeypatch):
+    monkeypatch.setattr(event_repair.cfg, "TWO_PASS_GAP_SIMILARITY", False)
+    audio = np.random.default_rng(42).normal(0, 0.01, (8192 + 480, 2)).astype(np.float32)
+    audio[:4096] = 0.0
+    audio[8188:8192, channel] = [0.0, 0.0, 0.0, 0.125]
+    gap, clip = slice(0, 4096), slice(4096, 8188)
+    if not leading:
+        audio = audio[::-1]
+        gap, clip = slice(4576, 8672), slice(484, 4576)
+    defects = _map(gap.start, gap.stop)
+    defects["events"].append({"type": "clip", "channel": channel, "start": clip.start, "end": clip.stop, "severity": 1.0})
+    audio[clip, channel] = 1.0
+    repaired, _ = event_repair.repair_array(audio, RATE, defects)
+    audio[clip, channel] = -1.0
+    other, _ = event_repair.repair_array(audio, RATE, defects)
+    assert np.all(np.std(repaired[gap], axis=0) > 0.001)
+    np.testing.assert_array_equal(repaired[gap], other[gap])
+    np.testing.assert_array_equal(repaired[clip, 1 - channel], audio[clip, 1 - channel])
+
+
 def test_short_gap_reads_past_several_masked_blocks_without_widening_its_window(monkeypatch):
     monkeypatch.setattr(event_repair.cfg, "TWO_PASS_GAP_SIMILARITY", False)
     block = gap_synthesis.HISTORY_SAMPLES
