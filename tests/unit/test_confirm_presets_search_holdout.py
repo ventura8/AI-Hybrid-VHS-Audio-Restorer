@@ -8,6 +8,7 @@ import yaml
 from scripts import confirm_presets_holdout as holdout
 from scripts import confirm_presets_search as search
 from scripts import confirm_two_pass_presets as driver
+from scripts import report_two_pass_confirmation as reporter
 from tests.unit.confirm_presets_fakes import FakeMachine, build_world, fake_run
 
 CONFIG = (
@@ -125,5 +126,28 @@ def test_main_dispatches_the_holdout_step(tmp_path, monkeypatch):
 def test_heldout_missing_score_prevents_done(tmp_path, monkeypatch):
     ctx, args, _ = _holdout_world(tmp_path, monkeypatch)
     holdout.step_holdout(ctx, ctx.work, [], args)
+    with pytest.raises(SystemExit):
+        driver.stop_on_render_failures(ctx)
+
+
+def test_changed_incumbent_rescores_without_rerendering(tmp_path, monkeypatch):
+    ctx, args, world = _holdout_world(tmp_path, monkeypatch, ("h1",))
+    holdout.step_holdout(ctx, ctx.work, [], args)
+    machine = fake_run(monkeypatch, FakeMachine(world))
+    holdout.step_holdout(ctx, ctx.work, [], args)
+    assert not any("--report" in cmd for cmd in machine.calls)
+    (tmp_path / "holdout" / "incumbent" / "h1_Auto_Cleaned.mkv").write_bytes(b"other")
+    holdout.step_holdout(ctx, ctx.work, [], args)
+    assert sum("--report" in cmd for cmd in machine.calls) == 1
+    assert len(list(ctx.work.glob("heldout_cand_*"))) == 1
+
+
+def test_lost_incumbent_invalidates_heldout_score(tmp_path, monkeypatch):
+    ctx, args, _ = _holdout_world(tmp_path, monkeypatch, ("h1",))
+    holdout.step_holdout(ctx, ctx.work, [], args)
+    monkeypatch.setattr(holdout.mode_settings, "holdout_incumbent", lambda _ctx: "missing")
+    holdout.step_holdout(ctx, ctx.work, [], args)
+    assert not (ctx.work / "heldout_verdict.json").exists()
+    assert "heldout" in reporter.run_counts(ctx.work, False)
     with pytest.raises(SystemExit):
         driver.stop_on_render_failures(ctx)

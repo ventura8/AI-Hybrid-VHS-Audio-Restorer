@@ -69,6 +69,16 @@ def test_judge_group_level_matches_and_picks(tmp_path):
 
 
 @pytest.mark.usefixtures("ear")
+def test_matching_does_not_replace_another_candidates_cut(tmp_path, monkeypatch):
+    cuts = {"a": _wav(tmp_path / "a.wav", value=0.2), "a_matched": _wav(tmp_path / "a_matched.wav", value=0.8)}
+    original = cuts["a_matched"].read_bytes()
+    monkeypatch.setattr(judge, "judge", lambda _source, out: _verdict(float(sf.read(out)[0][0, 0])))
+    entry, _ = study.judge_group(tmp_path / "src.wav", _wav(tmp_path / "held.wav"), cuts, tmp_path)
+    assert entry["candidates"]["a_matched"]["distance"] == pytest.approx(0.4)
+    assert cuts["a_matched"].read_bytes() == original
+
+
+@pytest.mark.usefixtures("ear")
 def test_matched_writes_the_scaled_render(tmp_path):
     """The level-matched render is the render times its gain."""
     out, gain = study.matched(_wav(tmp_path / "b.wav"), tmp_path / "held.wav", tmp_path, "b")

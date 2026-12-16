@@ -76,7 +76,7 @@ def test_auto_run_keeps_its_paths(world, monkeypatch):
     work = world["work"]
     assert (work / "apl_v10").is_dir()
     assert not list(work.glob("*cathar*"))
-    assert (world["incumbent"] / "experiments" / "tune_rv2_v151_base" / "runs" / "auto__rv2_incumbent").is_dir()
+    assert list((world["incumbent"] / "experiments").glob("tune_rv2_v151_base_????????????/runs/auto__rv2_incumbent"))
 
 
 def _cathar_after_auto(world, monkeypatch):
@@ -98,7 +98,7 @@ def test_cathar_run_has_its_own_incumbent(world, monkeypatch):
 def test_cathar_run_has_its_own_folders(world, monkeypatch):
     _cathar_after_auto(world, monkeypatch)
     work, experiments = world["work"], world["incumbent"] / "experiments"
-    assert (experiments / "tune_rv2_v151_base_cathar" / "runs" / "cathar__rv2_incumbent").is_dir()
+    assert list(experiments.glob("tune_rv2_v151_base_cathar_????????????/runs/cathar__rv2_incumbent"))
     assert list((work / "apl_v10_cathar").glob("cand_*/*_Cathar_Cleaned.mkv"))
 
 

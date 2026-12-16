@@ -174,7 +174,8 @@ def test_candidate_and_scores_refresh_after_a_change(world, monkeypatch, change)
     else:
         monkeypatch.setattr(driver.local_skip, "code_state", lambda repo: {"head": "abc", "diff_sha256": "edited"})
     driver.step_local(ctx, ctx.work, [], args)
-    assert _app_calls(machine)
+    baseline = [["001_tata.mkv"]] if change == "source" else []
+    assert _app_calls(machine) == baseline + [["000_tape.mkv", "001_tata.mkv"]]
     assert any("--report" in cmd for cmd in machine.calls)
 
 
@@ -198,14 +199,18 @@ def _tabulated(machine):
 
 
 def test_untracked_candidate_module_invalidates_resume(world, monkeypatch):
-    ctx, _ = _ctx(world)
+    ctx, args = _ctx(world)
+    machine = _machine(monkeypatch, world)
     module = ctx.candidate / "modules" / "new.py"
     module.parent.mkdir()
     module.write_text("x = 1", encoding="utf-8")
     monkeypatch.setattr(driver.local_skip, "_git", lambda repo, *args: "modules/new.py" if "ls-files" in args else "same")
-    before = driver.proof_key(ctx, [], [])
+    driver.step_local(ctx, ctx.work, [], args)
+    machine.calls.clear()
     module.write_text("x = 2", encoding="utf-8")
-    assert before != driver.proof_key(ctx, [], [])
+    driver.step_local(ctx, ctx.work, [], args)
+    assert _app_calls(machine) == [["000_tape.mkv", "001_tata.mkv"]]
+    assert any("--report" in cmd for cmd in machine.calls)
 
 
 def test_reference_abstention_leaves_step_incomplete(world, monkeypatch):

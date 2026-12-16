@@ -242,17 +242,10 @@ def read_rv2(path):
 
 def _proven_identical(path):
     kind = path.stem.removesuffix("_reference")
-    proof = path.with_name(f"{kind}_skip_proof.json")
     count = read_count(path.with_name(f"{kind}_summary.json"))
-    if not count or count["expected"] != 0 or count["scored"] != 0 or inputs_mode.every_input(path.parent, kind):
+    if not count or count["expected"] != 0 or count["scored"] != 0:
         return False
-    return _empty_reference(path, proof)
-
-
-def _empty_reference(path, proof):
-    if not path.is_file() or not proof.is_file():
-        return False
-    return json.loads(path.read_text(encoding="utf-8")) == {} and json.loads(proof.read_text(encoding="utf-8")).get("identical") is True
+    return inputs_mode.complete_set(path.parent, kind, count)
 
 
 def _rv2_moves(path):
@@ -302,8 +295,20 @@ def verdict(local_trips, ia_trips, rv2, heldout=None, counts=None, joined=None):
     reasons += _local_reason(local_trips) + _material_reason(ia_trips, "IA") + _material_reason(heldout, "held-out")
     reasons += _rv2_reason(rv2) + _rv2_reason(joined, JOINED_LABEL) + coverage_reasons(counts)
     reasons += _strict_reasons(local_trips, ia_trips, heldout)
+    reasons += _trip_coverage(counts or {}, local_trips, ia_trips, heldout)
     reasons += _required_results(counts or {}, heldout, rv2, joined)
     return not reasons, reasons
+
+
+def _trip_coverage(counts, local, ia, heldout):
+    """A completed trip table must account for the same scores as its verdict."""
+    local_count = (counts.get("local") or {}).get("summary")
+    tables = (("local", local, local_count), ("IA", ia, counts.get("ia")), ("held-out", heldout, counts.get("heldout")))
+    return [f"{label} trip coverage incomplete" for label, trips, count in tables if _short_table(trips, count)]
+
+
+def _short_table(trips, count):
+    return trips and count and trips["clips"] != count["scored"]
 
 
 def _strict_reasons(local, ia, heldout):
@@ -345,21 +350,32 @@ def run_counts(run_dir, heldout_ran):
     """What `coverage_reasons` checks: the local verdict and the IA, realistic-v2 (and held-out) summaries."""
     run_dir = Path(run_dir)
     counts = {"local": read_local(run_dir / "local_verdict.json")}
-    counts.update({label: read_count(run_dir / f"{label}_summary.json") for label in COUNTED})
-    if heldout_ran or _has_step(run_dir, "heldout", ("summary", "verdict")):
+    counts.update({label: _set_count(run_dir, label) for label in COUNTED})
+    if heldout_ran or _has_step(run_dir, "heldout", ("inputs", "summary", "verdict")):
         counts["heldout"] = read_count(run_dir / "heldout_summary.json")
         counts["heldout_verdict"] = read_local(run_dir / "heldout_verdict.json")
     if _has_step(run_dir, JOINED, ("reference", "summary")):
-        counts[JOINED] = read_count(run_dir / f"{JOINED}_summary.json")
+        counts[JOINED] = _set_count(run_dir, JOINED)
     return counts
+
+
+def _set_count(folder, kind):
+    count = read_count(folder / f"{kind}_summary.json")
+    if count:
+        count["full_set"] = inputs_mode.complete_set(folder, kind, count)
+    return count
 
 
 def _has_step(folder, label, files):
     return any((folder / f"{label}_{name}.json").exists() for name in files)
 
 
-def _heldout_flags(local):
-    return _local_flags(local, "held-out") if local else ["no held-out verdict"]
+def _heldout_flags(verdict, count):
+    if not verdict:
+        return ["no held-out verdict"]
+    if not inputs_mode.verdict_matches(verdict, count or {}):
+        return ["held-out verdict coverage incomplete"]
+    return _local_flags(verdict, "held-out")
 
 
 def coverage_reasons(counts):
@@ -367,15 +383,17 @@ def coverage_reasons(counts):
     if counts is None:
         return ["no set counts"]
     reasons = [_short(label, counts[label]) for label in SETS_COUNTED if label in counts]
-    if "heldout_verdict" in counts:
-        reasons += _heldout_flags(counts["heldout_verdict"])
+    if "heldout" in counts:
+        reasons += _heldout_flags(counts.get("heldout_verdict"), counts["heldout"])
     return list(filter(None, reasons)) + _local_coverage(counts.get("local"))
 
 
 def _short(label, count):
     if count is None:
         return f"no {label} count"
-    return "" if count["scored"] == count["expected"] else f"{label} scored {count['scored']} of {count['expected']}"
+    if count["scored"] != count["expected"]:
+        return f"{label} scored {count['scored']} of {count['expected']}"
+    return "" if label == "heldout" or count.get("full_set") else f"{label} manifest coverage incomplete"
 
 
 def _local_coverage(local):
@@ -383,6 +401,8 @@ def _local_coverage(local):
         return ["no local verdict"]
     summary = local["summary"]
     reasons = [] if summary["scored"] == summary["of"] else [f"local scored {summary['scored']} of {summary['of']}"]
+    if not inputs_mode.verdict_matches(local, {"expected": summary["of"], "scored": summary["scored"]}):
+        reasons.append("local verdict coverage incomplete")
     return reasons + _tata_unscored(local["rows"]) + _local_flags(local)
 
 
@@ -396,9 +416,10 @@ def _any_prefix(rows, prefix):
 
 def _local_flags(local, label="local"):
     """Read the strict tally as well as the separate material trip table."""
-    worse = hiss_counts(local["rows"])[1]
+    rows = local["rows"]
+    worse = hiss_counts(rows)[1]
     reasons = [f"{worse} {label} hiss readings worse"] if worse else []
-    strict = sum(bool(row.get("trips")) for row in local["rows"].values())
+    strict = sum(bool(row.get("trips")) for row in rows.values())
     if strict or local["summary"].get("tripped"):
         reasons.append(f"strict {label} guard failure")
     return reasons

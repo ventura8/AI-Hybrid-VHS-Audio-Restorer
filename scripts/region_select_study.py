@@ -83,7 +83,9 @@ def matched(path, held, folder, name):
 
     gain = float(two_pass.level_gain(held, path))
     data, rate = sf.read(str(path), dtype="float32", always_2d=True)
-    out = folder / f"{name}_matched.wav"
+    levels = folder / "matched"
+    levels.mkdir(exist_ok=True)
+    out = levels / f"{name}.wav"
     sf.write(str(out), data * gain, rate, subtype="FLOAT")
     return out, gain
 
@@ -238,6 +240,7 @@ def cached(tape, args):
     from modules.ear import playback_calibration
 
     key = {
+        "version": 2,
         "source": file_sha256(Path(args.src) / f"{tape}.mkv"),
         "renders": {name: file_sha256(path) for name, path in _renders(tape, args).items()},
         "ramp": args.ramp,

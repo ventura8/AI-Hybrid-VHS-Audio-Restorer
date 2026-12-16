@@ -116,3 +116,75 @@ def report_lines(run_dir):
         return []
     steps = ", ".join(sorted(held))
     return [f"Inputs: {steps} rendered every input on both sides (--all-inputs: no one-scene skip, no skip proof).", ""]
+
+
+def coverage(full, multi, single, key):
+    """Keep the original manifest separate from the rows selected on this machine."""
+    return {
+        "manifest": [row["excerpt"] for row in full],
+        "rendered": [row["excerpt"] for row in multi],
+        "skipped": [row["excerpt"] for row in single],
+        "key": key,
+    }
+
+
+def same_members(manifest, names):
+    """A nonempty manifest, with every member accounted for exactly once."""
+    if not isinstance(manifest, list) or not manifest:
+        return False
+    return len(manifest) == len(set(manifest)) and sorted(manifest) == sorted(names)
+
+
+def complete_set(folder, kind, count):
+    """A restricted or unproven selection cannot establish a full-set result."""
+    scope = count.get("coverage") or {}
+    rendered, skipped = scope.get("rendered", []), scope.get("skipped", [])
+    if len(rendered) != count["expected"] or not same_members(scope.get("manifest"), rendered + skipped):
+        return False
+    if not _proved(folder, kind, scope):
+        return False
+    return _reference_members(folder, kind, rendered)
+
+
+def _proved(folder, kind, scope):
+    """Require the proof from this run and a clip among the one-scene members."""
+    if not scope.get("skipped"):
+        return True
+    path = folder / f"{kind}_skip_proof.json"
+    if every_input(folder, kind) or not path.is_file() or not scope.get("key"):
+        return False
+    proof = json.loads(path.read_text(encoding="utf-8"))
+    return _matches_proof(proof, scope)
+
+
+def _matches_proof(proof, scope):
+    return proof.get("identical") is True and proof.get("key") == scope["key"] and proof.get("clip") in scope["skipped"]
+
+
+def _reference_members(folder, kind, rendered):
+    if kind == "ia":
+        return True
+    path = folder / f"{kind}_reference.json"
+    if not path.is_file():
+        return False
+    scores = json.loads(path.read_text(encoding="utf-8"))
+    return isinstance(scores, dict) and _same_fixtures(scores, rendered)
+
+
+def _same_fixtures(scores, rendered):
+    """The tune set strips underscores from the original fixture names."""
+    fixtures = sorted(name.replace("_", "") for name in scores)
+    return fixtures == sorted(Path(name).stem for name in rendered)
+
+
+def verdict_matches(verdict, count):
+    """Check the row names and both counts independently of the trip table."""
+    rows = verdict.get("rows") or {}
+    summary = verdict.get("summary") or {}
+    if not same_members(verdict.get("manifest"), rows) or not all(map(_complete_row, rows.values())):
+        return False
+    return len(rows) == summary.get("scored") == summary.get("of") == count.get("expected") == count.get("scored")
+
+
+def _complete_row(row):
+    return isinstance(row, dict) and isinstance(row.get("trips"), dict) and isinstance(row.get("hiss"), dict)

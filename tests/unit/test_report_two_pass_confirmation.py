@@ -39,6 +39,12 @@ def _complete(data):
     return json.dumps({**data, "complete": STEP_COMPLETE})
 
 
+def _full_count(names, scored=None):
+    clips = [f"{name.replace('_', '')}.mkv" for name in names]
+    evidence = {"manifest": clips, "rendered": clips, "skipped": []}
+    return _complete({"expected": len(clips), "scored": len(clips) if scored is None else scored, "coverage": evidence})
+
+
 def _run(tmp_path, local_trips=LOCAL_TRIPS, rv2=(0.0, 0.0), heldout=None, hiss=(-0.5, 0.3)):
     run = tmp_path / "apl_v10"
     (run / "cand").mkdir(parents=True)
@@ -48,13 +54,13 @@ def _run(tmp_path, local_trips=LOCAL_TRIPS, rv2=(0.0, 0.0), heldout=None, hiss=(
     (run / "local_verdict.json").write_text(_complete({"summary": summary, "rows": rows}), encoding="utf-8")
     (run / "local_confirm_trips.txt").write_text(local_trips, encoding="utf-8")
     (run / "ia_confirm_trips.txt").write_text(IA_TRIPS, encoding="utf-8")
-    (run / "ia_summary.json").write_text(_complete({"expected": 50, "scored": 50}), encoding="utf-8")
+    (run / "ia_summary.json").write_text(_full_count([f"ia{i}" for i in range(50)]), encoding="utf-8")
     if heldout:
         (run / "heldout_confirm_trips.txt").write_text(heldout + STEP_COMPLETE + "\n", encoding="utf-8")
         (run / "heldout_summary.json").write_text(_complete({"expected": 5, "scored": 5}), encoding="utf-8")
     if rv2:
         (run / "rv2_reference.json").write_text(json.dumps(_rv2(*rv2)), encoding="utf-8")
-        (run / "rv2_summary.json").write_text(_complete({"expected": 2, "scored": 2}), encoding="utf-8")
+        (run / "rv2_summary.json").write_text(_full_count(["mid01_speech_m1", "mid02_music_m3"]), encoding="utf-8")
     (run / "cand" / "run.log").write_text(LOG, encoding="utf-8")
     return run
 
@@ -159,14 +165,19 @@ def _clean_run(tmp_path, heldout=False):
     (run / "ia_confirm_trips.txt").write_text(clean.replace("/ 4", "/ 50"), encoding="utf-8")
     rows = {name: {"trips": {}, "hiss": {}} for name in TATA_ROWS}
     rows["001_Tele7abc"]["hiss"] = {"x": -0.5}
-    local = {"summary": {"of": 4, "scored": 4, "tripped": 0}, "rows": rows}
+    reference = _rv2(0, 0)
+    reference.pop("broken")
+    (run / "rv2_reference.json").write_text(json.dumps(reference), encoding="utf-8")
+    local = {"summary": {"of": 4, "scored": 4, "tripped": 0}, "rows": rows, "manifest": list(rows)}
     (run / "local_verdict.json").write_text(_complete(local), encoding="utf-8")
     if heldout:
-        (run / "heldout_verdict.json").write_text(_complete({"summary": {"of": 5, "scored": 5}, "rows": {}}), encoding="utf-8")
+        held_rows = {f"h{i}": {"trips": {}, "hiss": {}} for i in range(5)}
+        held = {"summary": {"of": 5, "scored": 5}, "rows": held_rows, "manifest": list(held_rows)}
+        (run / "heldout_verdict.json").write_text(_complete(held), encoding="utf-8")
     return run
 
 
 def _joined(run, lsd_move, scored=2):
     pair = _rv2(lsd_move, 0.0)["mid01_speech_m1"]
     (run / "rv2joined_reference.json").write_text(json.dumps({"join00_hiss": pair, "join01_hum": pair}), encoding="utf-8")
-    (run / "rv2joined_summary.json").write_text(_complete({"expected": 2, "scored": scored}), encoding="utf-8")
+    (run / "rv2joined_summary.json").write_text(_full_count(["join00_hiss", "join01_hum"], scored), encoding="utf-8")

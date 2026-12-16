@@ -58,7 +58,7 @@ fingerprint matches (scripts/confirm_presets_local_skip.py); every other run ren
 reads (cathar_declip_threshold_mode, cathar_declip_first). Interface other tools rely on: the flag `--mode cathar`;
 a cathar baseline pre-render's markers are `baseline_cathar_<set>.done`; everything else is as in auto. A cathar run
 never reuses an auto render: its incumbent key carries the mode, night/fix and night/new are not read, the rv2 baseline
-set is `<kind>_v151_base_cathar`, the held-out incumbent `incumbent_cathar/` and the run folder is tagged `cathar`.
+set starts with `<kind>_v151_base_cathar_`, the held-out incumbent `incumbent_cathar/` and the run folder is tagged `cathar`.
 `--mode auto` keeps every path and byte (scripts/confirm_presets_mode.py).
 """
 
@@ -431,7 +431,8 @@ def ensure_incumbents(ctx, names):
 def step_local(ctx, out, presets, args):
     names = feature_settings.half(local_names(night_names(ctx), checked_only(args.only)), ctx.split)
     ensure_incumbents(ctx, names)
-    sources = (ctx.night / "src" / f"{name}.mkv" for name in local_names(night_names(ctx)))
+    manifest = local_names(night_names(ctx))
+    sources = (ctx.night / "src" / f"{name}.mkv" for name in manifest)
     tag = key_tag(proof_key(ctx, presets, sources))
     cand, scores = out / f"cand_{tag}", out / f"scores_{tag}"
     local_skip.render_local(ctx, cand, presets, names, sys.modules[__name__])
@@ -446,11 +447,11 @@ def step_local(ctx, out, presets, args):
 
     trips = out / "local_confirm_trips.txt"
     reports = [r for r in pool(score, names) if r]
-    if write_verdict(ctx, reports, len(names), out / "local_verdict.json", stale=(trips,)) is not None:
+    if write_verdict(ctx, reports, len(names), out / "local_verdict.json", stale=(trips,), manifest=manifest) is not None:
         confirm_trips(ctx, selected_reports(scores, reports), trips)
 
 
-def write_verdict(ctx, reports, expected, path, stale=()):
+def write_verdict(ctx, reports, expected, path, stale=(), manifest=None):
     """The strict tata_v4 tally of `reports` (of `expected` inputs) written to `path`; returns its summary, or None when
     0 of `expected` were scored (nothing written, `path` and `stale` removed: the step stays incomplete for the
     resume)."""
@@ -461,7 +462,8 @@ def write_verdict(ctx, reports, expected, path, stale=()):
     grid = yaml.safe_load((ctx.candidate / GRID_REL).read_text(encoding="utf-8"))
     rows = {r.stem: {**dict(zip(("trips", "hiss"), strict_trips(r, grid))), "unread": unread_both(r, grid)} for r in reports}
     summary = local_summary(rows, expected)
-    path.write_text(json.dumps({"summary": summary, "rows": rows, "complete": STEP_COMPLETE}, indent=1), encoding="utf-8")
+    data = {"summary": summary, "rows": rows, "manifest": manifest, "complete": STEP_COMPLETE}
+    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
     ctx.log(f"{path.stem.split('_')[0]} strict: {json.dumps(summary)}")
     return summary
 
@@ -595,9 +597,14 @@ def path_stem(path):
     return PureWindowsPath(path).stem
 
 
+def _night_stems(ctx):
+    """Match the IA manifest to the light copies used on both sides."""
+    return {path_stem(p): n for n, p in night_names(ctx).items()}
+
+
 def night_renders(ctx, tag, presets, wanted, key):
     """IA renders from the night's light copies: {'S', 'P', 'src': fn(row)}."""
-    stems = {path_stem(p): n for n, p in night_names(ctx).items()}
+    stems = _night_stems(ctx)
 
     def name(row):
         return stems[path_stem(row[EXCERPT])]
@@ -620,7 +627,10 @@ def renders(ctx, kind, tag, presets, out, wanted, max_clips, key):
         return night_renders(ctx, tag, presets, wanted, key)
     suffix = f"_dry{max_clips}" if max_clips else ""
     tag = f"{tag}_{key_tag(key)}"
-    s_folder = tune_render(ctx, (kind, "S", ctx.incumbent, f"{mode_settings.base_set(ctx, kind)}{suffix}", None), wanted, out)
+    # Share a baseline across candidates only for the same revision, settings and linked inputs.
+    baseline = key_tag([provenance_key(ctx), key["inputs"]])
+    base_set = f"{mode_settings.base_set(ctx, kind)}_{baseline}{suffix}"
+    s_folder = tune_render(ctx, (kind, "S", ctx.incumbent, base_set, None), wanted, out)
     p_folder = tune_render(ctx, (kind, "P", ctx.candidate, f"{kind}_v151_{tag}{suffix}", presets), wanted, out)
     return {
         "S": lambda row: rendered(s_folder, row, mode_settings.suffix(ctx)),
@@ -640,8 +650,10 @@ def proof_key(ctx, presets, sources):
 def _set_key(ctx, kind, presets, rows):
     sources = [source_excerpt(ctx, kind, row) for row in rows]
     if kind == "ia":
-        stems = {path_stem(p): n for n, p in night_names(ctx).items()}
+        stems = _night_stems(ctx)
         sources += [ctx.night / "src" / f"{stems[path_stem(row[EXCERPT])]}.mkv" for row in rows]
+    else:
+        sources.extend(source_dir(ctx, kind) / EXCERPTS / row["source_wav"] for row in rows)
     return proof_key(ctx, presets, sources)
 
 
@@ -667,13 +679,15 @@ def prepare_set(ctx, kind, tag, presets, out, max_clips, only=None):
     max_clips = checked_number(max_clips, "--max-clips", kind=int)
     only = checked_only(only)
     manifest = source_manifest(ctx, kind, max_clips, only)
-    key = _set_key(ctx, kind, presets, source_manifest(ctx, kind)[EXCERPTS])
+    full = source_manifest(ctx, kind)[EXCERPTS]
+    key = _set_key(ctx, kind, presets, full)
     scene_tag = key_tag([key["candidate"], key["inputs"]])
     multi, single = split_by_scenes(ctx, kind, manifest, out, scene_tag)
     inputs_mode.record(out, kind, ctx.all_inputs)
     proof = single[0] if single and not proof_current(out / f"{kind}_skip_proof.json", key) else None
     side = renders(ctx, kind, tag, presets, out, multi + ([proof] if proof else []), max_clips, key)
     side["key"] = key
+    side["coverage"] = inputs_mode.coverage(full, multi, single, key)
     if proof:
         prove_skip(ctx, kind, side, proof, out, key)
     return multi, single, side
@@ -695,7 +709,7 @@ def step_ia(ctx, out, tag, presets, args):
     check_count(ctx, "ia", len(multi), len(done))
     ctx.log(f"ia: scored {len(done)} of {len(multi)} multi-scene clips ({len(single)} one-scene clips identical, 0 trips)")
     trips = out / "ia_confirm_trips.txt"
-    if write_summary(out / "ia_summary.json", len(multi), len(done), stale=(trips,)):
+    if write_summary(out / "ia_summary.json", len(multi), len(done), stale=(trips,), coverage=side["coverage"]):
         confirm_trips(ctx, selected_reports(reports, done), trips)
 
 
@@ -731,7 +745,7 @@ def step_rv2(ctx, out, tag, presets, args):
     scored = sum(aligned_pair(pair) for pair in scores.values())
     check_count(ctx, kind, len(multi), scored)
     reference = out / f"{kind}_reference.json"
-    if write_summary(out / f"{kind}_summary.json", len(multi), scored, stale=(reference,)):
+    if write_summary(out / f"{kind}_summary.json", len(multi), scored, stale=(reference,), coverage=side.get("coverage")):
         reference.write_text(json.dumps(scores, indent=1, default=str), encoding="utf-8")
     ctx.log(rv2_summary(scores, len(single)))
 

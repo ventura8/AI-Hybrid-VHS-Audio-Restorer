@@ -395,10 +395,20 @@ For IA and realistic-v2 screens, use `--all-inputs` with
 `two_pass_tracked_print`, `two_pass_control_curves` or `two_pass_segmenter`.
 The first two can affect a one-scene tape. The last can change which tapes
 have one scene. For a preset that can skip one-scene tapes, a completed
-zero-of-zero reference set needs a successful identity proof.
+zero-of-zero reference needs a nonempty manifest made up entirely of
+skipped fixtures. The proof must name one of them and match the summary's
+key for the sources, code and settings. The report checks both scored and
+skipped names against the full manifest, including on the joined set.
+An older summary without this evidence cannot establish a shipping pass.
 
 The driver takes local and IA incumbents from its own checked revision.
 A sample of overnight renders cannot establish another tape's provenance.
+Realistic-v2 baseline folders include a digest of the incumbent revision,
+configuration and linked fixture files. Held-out scores also depend on
+the stored incumbent bytes. A missing incumbent leaves the step short.
+The report checks the verdict rows against the manifest and reconciles
+the score counts with the trip tables.
+
 Candidate caches include the code changes and source bytes. Restricted
 runs share those caches and tally only the selected reports. An abstention
 on either side leaves the comparison unscored. A short count or failed

@@ -92,15 +92,15 @@ def test_a_run_without_the_joined_set_has_no_joined_line(tmp_path):
     assert not [line for line in text if line.startswith("Realistic-v2 joined")]
 
 
-def test_all_single_requires_completed_empty_step_and_identity_proof(tmp_path):
+def test_empty_reference_cannot_ship_with_an_unkeyed_proof(tmp_path):
     run = _clean_run(tmp_path)
     path = run / "rv2_reference.json"
     path.write_text("{}", encoding="utf-8")
     (run / "rv2_summary.json").write_text(_complete({"expected": 0, "scored": 0}), encoding="utf-8")
     assert rep.read_rv2(path) is None
     (run / "rv2_skip_proof.json").write_text(json.dumps({"identical": True, "clip": "one.mkv"}), encoding="utf-8")
-    assert rep.read_rv2(path) == (0, 0.0, 0.0)
-    assert "Verdict: ships." == _ships(run)
+    assert rep.read_rv2(path) is None
+    assert "does not ship" in _ships(run)
 
 
 def test_strict_guard_only_blocks_a_clean_material_tally(tmp_path):
