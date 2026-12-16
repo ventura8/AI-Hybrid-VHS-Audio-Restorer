@@ -11,12 +11,11 @@ parent restores it again alone (`restore_audio_hybrid._retry_alone`).
 import subprocess
 import urllib.error
 
-from .memory_guard import is_out_of_memory
-
 # Windows' ERROR_COMMITMENT_LIMIT: "The paging file is too small for this operation to complete."
 WINERROR_PAGING_FILE = 1455
 # How an allocation failure reads in a message or a child's stderr.
 _MARKERS = ("defaultcpuallocator: not enough memory", "unable to allocate", "paging file is too small", "memoryerror")
+_CUDA_MARKERS = ("cuda out of memory", "cuda error: out of memory", "cuda: out of memory", "cudaerrormemoryallocation")
 _CHAIN_LIMIT = 8
 # A download or network failure: the file may be fine, so the load runs once more without deleting it.
 _TRANSIENT_TYPES = (ConnectionError, TimeoutError, urllib.error.URLError)
@@ -41,7 +40,11 @@ def text_is_allocation_failure(text):
 def _single_is_allocation_failure(exc):
     if isinstance(exc, MemoryError) or getattr(exc, "winerror", None) == WINERROR_PAGING_FILE:
         return True
-    return text_is_allocation_failure(str(exc))
+    message = str(exc).lower()
+    if _cuda_message(message):
+        # A stringified torch.OutOfMemoryError contains the host marker "MemoryError".
+        message = message.replace("outofmemoryerror", "")
+    return text_is_allocation_failure(message)
 
 
 def is_allocation_failure(exc):
@@ -92,8 +95,14 @@ def reraise_model_load_failure(exc, model_name, log):
 
 
 def is_cuda_oom(exc):
-    """Recognise CUDA allocation failures even inside audio-separator's checkpoint error."""
-    return any("cuda" in str(link).lower() and is_out_of_memory(link) for link in _chain(exc))
+    """Require a CUDA allocation diagnostic in one message. A host allocation failure takes precedence."""
+    if is_allocation_failure(exc):
+        return False
+    return any(_cuda_message(str(link).lower()) for link in _chain(exc))
+
+
+def _cuda_message(message):
+    return any(marker in message for marker in _CUDA_MARKERS)
 
 
 def _load_reporting_oom(load, model_name, log):
@@ -110,8 +119,8 @@ def load_model_or_purge(load, model_name, purge, log):
     """Runs `load`; a failure other than memory loads once more when `purge` returns True (it deleted a corrupt
     file, or the file has no published checksum to judge it by) or the failure was a download or network error.
 
-    An allocation failure, first time or on the retry, raises `MemoryError` and never purges; a failure on a
-    file `purge` keeps (it returns False) raises as it came.
+    A host allocation failure raises `MemoryError`. A CUDA allocation failure propagates to the cold-load
+    retry outside the model lock. Neither failure purges the checkpoint.
     """
     try:
         _load_reporting_oom(load, model_name, log)

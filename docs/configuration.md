@@ -2405,7 +2405,9 @@ tries a fresh load after 15 seconds. It waits at most 20 times per load
 (five minutes of sleep, excluding load time). Other jobs can use the model
 store during each wait. If CUDA still runs out of memory, the first error
 fails the file. The retry keeps the same device, settings and stage-cache
-key. It never retries inference or a host RAM failure.
+key. This also covers the default Mel-RoFormer, whose loader calls
+`sys.exit(1)` while handling the CUDA error. A CUDA label alone does not
+trigger a retry. Host RAM failures and inference errors never wait.
 
 `processing._separator_params` passes audio-separator's precision switches
 explicitly at their current defaults (`use_autocast`, `use_native_fp16`,

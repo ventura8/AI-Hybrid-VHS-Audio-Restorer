@@ -59,8 +59,8 @@ def _load_with_retry(name, build_and_load):
     for attempt in range(CUDA_RETRIES + 1):
         try:
             return build_and_load()
-        except Exception as exc:
-            if not oom_report.is_cuda_oom(exc):
+        except (Exception, SystemExit) as exc:
+            if not _retryable_load_error(exc):
                 raise
             first = _remember_failure(first, exc)
 
@@ -69,6 +69,14 @@ def _load_with_retry(name, build_and_load):
         release(force=True)
         log_msg(f"    [AI] CUDA out of memory loading {name}. Waiting {CUDA_WAIT_S}s before retry {attempt + 1}/{CUDA_RETRIES}.")
         time.sleep(CUDA_WAIT_S)
+
+
+def _retryable_load_error(exc):
+    """MDXC in audio-separator 0.49.1 calls sys.exit(1) inside its RuntimeError handler."""
+    if isinstance(exc, SystemExit):
+        error = exc.__cause__ or exc.__context__
+        return exc.code == 1 and isinstance(error, RuntimeError) and oom_report.is_cuda_oom(error)
+    return oom_report.is_cuda_oom(exc)
 
 
 def _remember_failure(first, exc):
