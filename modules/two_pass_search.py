@@ -73,7 +73,7 @@ def _knob(engine, raw, known):
     key, grid = spec.get(KEY), _grid(spec.get(GRID))
     if _usable(key, grid, known):
         return {KEY: key, GRID: grid}
-    _warn(f"two_pass_search_knobs.{engine}: invalid knob {raw!r} (a known key and a list of numbers) ignored.")
+    _warn(f"two_pass_search_knobs.{engine}: invalid knob {raw!r} (a known numeric key and a list of numbers) ignored.")
     return None
 
 
@@ -106,7 +106,8 @@ def normalize_knobs(raw, known):
 
 def normalize(defaults, known):
     """Normalises `two_pass_search_knobs` in `defaults` against the `known` keys."""
-    defaults["two_pass_search_knobs"] = normalize_knobs(defaults.get("two_pass_search_knobs"), known)
+    numeric = {key for key in known if _number(defaults.get(key))}
+    defaults["two_pass_search_knobs"] = normalize_knobs(defaults.get("two_pass_search_knobs"), numeric)
 
 
 def neighbours(grid, value):

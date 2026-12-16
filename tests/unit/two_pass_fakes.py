@@ -26,8 +26,8 @@ def install_fakes(monkeypatch, scale, distance, seen=None):
         Path(folder).mkdir(parents=True, exist_ok=True)
         return scaled(source, Path(folder) / f"{engine}.wav", scale[engine])
 
-    def fake_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=None):
-        del engine, strategy, stage_cache
+    def fake_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=None, duration=None):
+        del engine, strategy, stage_cache, duration
         name = Path(preset_dir).name.removeprefix("preset_")
         if seen is not None:
             seen.setdefault("overlays", {})[name] = yaml.safe_load(Path(overlay_path).read_text(encoding="utf-8"))

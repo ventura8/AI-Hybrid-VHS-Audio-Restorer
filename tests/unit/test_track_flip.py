@@ -62,6 +62,13 @@ def _found(marked, truth, tolerance=10):
     return sum(any(abs(row - true) <= tolerance for row, _to_linear in marked) for true in truth)
 
 
+@pytest.mark.parametrize("drop,rise", [(20.0, 8.0), (12.0, 10.0), (12.0, 8.0)])
+def test_exact_thresholds_count_in_both_directions(drop, rise):
+    state = np.repeat([0.0, 1.0, 0.0], 60)
+    found = track_flip.Readings(-drop * state, -80.0 + rise * state)
+    assert [direction for _, direction in track_flip.flips(found, ROWS_PER_S)] == [True, False]
+
+
 def test_recall_and_false_alarms_on_synthetic_tapes():
     """200 tapes with two flips each and 200 without, all with programme steps: 95 % of the flips are found within 1 s and no
     tape without a flip reads one; the misses are flips onto a Hi-Fi scene whose floor already stands near the linear hiss

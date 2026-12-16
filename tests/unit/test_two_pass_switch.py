@@ -130,8 +130,13 @@ def test_signatures_read_cathars_profile():
     assert switch.signature(CATHAR, {}, {}) == (CATHAR, "speech")
 
 
-def test_only_switch_and_region_names_are_blended():
-    assert [switch.is_blended(name) for name in ("switch_x", "region_y", "incumbent", None)] == [True, True, False, False]
+def test_only_enabled_switch_and_region_choices_are_blended(monkeypatch):
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_MODEL_SWITCH", True)
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_SELECT", True)
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_CANDIDATES", [CATHAR])
+    assert switch.is_blended("switch_apl_uvr")
+    assert switch.is_blended("region_cathar")
+    assert not any(map(switch.is_blended, ["switch_custom", "region_custom", "incumbent", None]))
 
 
 def test_the_incumbents_own_cathar_print_is_reused(tmp_path):

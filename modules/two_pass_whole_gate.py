@@ -214,7 +214,9 @@ def stitch_groups(chosen, incumbent, rate, out):
     from . import two_pass
 
     total = sf.info(str(incumbent.original)).frames
-    rest = _rest(chosen, incumbent, total)
+    # Scenes end on complete analysis rows. The delivery stitch extends the last real scene through the partial row.
+    hop = max(1, round(cfg.TWO_PASS_HOP_MS / 1000.0 * rate))
+    rest = _rest(chosen, incumbent, total - total % hop)
     groups = [*chosen, rest] if rest.scenes else list(chosen)
     out = Path(out)
     blended = two_pass.two_pass_switch.restore_blended(groups, incumbent, out.parent, rate, total, (f"{out.stem}_base.wav", out.name))

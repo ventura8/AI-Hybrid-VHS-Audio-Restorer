@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import wow_warp
+from . import memory_guard, wow_warp
 from .vhs_analysis import ROUTES, linear_rows
 
 FILE_NAME = "timeline.json"
@@ -149,7 +149,7 @@ def _warp(document, two_pass_dir):
 
 
 def load(path):
-    """The `Timeline` a `timeline.json` names; None when it or its analysis cannot be read. Its files sit in the job's
+    """Read the timeline or return None for invalid data. Missing job files are fatal. The files sit in the job's
     work folder: beside it for the single pass, else two levels over the render folder holding it (`write`'s `work_dir`,
     `<work>/two_pass/<render>`)."""
     path = Path(path)
@@ -157,15 +157,16 @@ def load(path):
         where = Path(os.path.abspath(path))
         base = _work_folder(where)
         timeline = _read(json.loads(path.read_text(encoding="utf-8")), base, base / "two_pass")
-    except (OSError, ValueError, KeyError, TypeError, IndexError):
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         return None
     return timeline if {"floor_db", "level_db"} <= set(timeline.rows) and timeline.pieces else None
 
 
 def _work_folder(where):
-    """The job's work folder for a `timeline.json` at `where`: its own folder when pass 1's rows sit beside it (the
-    single pass's file), else two levels over its render folder (`<work>/two_pass/<render>`)."""
-    return where.parent if (where.parent / ANALYSIS_NAME).is_file() else where.parents[2]
+    """The job's work folder for a `timeline.json` at `where`: two levels above a two-pass render, otherwise beside
+    the single-pass timeline even when its analysis has vanished."""
+    return where.parents[2] if where.parent.parent.name == "two_pass" else where.parent
 
 
 def for_folder(start):

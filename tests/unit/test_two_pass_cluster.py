@@ -43,6 +43,28 @@ def test_is_short_and_the_window_match_the_ear():
     assert not tpc.is_short(two_pass.Group((0,), [_scene(0, 15 * RATE)]), RATE)
 
 
+def test_source_preset_keeps_the_own_span_reference(tmp_path):
+    _tape(tmp_path)
+    group = _member(tmp_path, "g", _scene(RATE, 3 * RATE), {"quiet": 0.5})
+    files = {"source": group.renders["quiet"]}
+    source, judged = tpc.own_files(group, group.source, files, tmp_path / "own", RATE)
+    assert not source.samefile(judged["source"])
+    np.testing.assert_array_equal(sf.read(source)[0], tpc.own_mono(group, group.source, RATE))
+
+
+def test_source_preset_keeps_the_cluster_reference(tmp_path, monkeypatch):
+    original, incumbent = _tape(tmp_path)
+    group = _member(tmp_path, "g", _scene(RATE, 3 * RATE), {"quiet": 0.5})
+    group.renders = {"source": group.renders["quiet"]}
+
+    def compare(source, candidate):
+        assert not source.samefile(candidate)
+        return _verdict(1.0)
+
+    monkeypatch.setattr(judge, "judge", compare)
+    tpc.judge_cluster([group], [group.renders["source"]], original, incumbent.path, RATE)
+
+
 def test_clusters_and_candidates_keep_first_appearance():
     a, b, c = (two_pass.Group((k, "speech"), []) for k in (1, 0, 1))
     a.renders, c.renders = {"cathar": 1, "incumbent": 2}, {"auto_pure_linear": 3, "cathar": 4}

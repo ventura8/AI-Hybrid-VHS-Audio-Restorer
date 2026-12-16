@@ -1,5 +1,7 @@
 """Pass 1 of the two-pass restoration (`modules/vhs_analysis.py`)."""
 
+import os
+
 import numpy as np
 import pytest
 import soundfile as sf
@@ -91,7 +93,7 @@ def test_a_tape_shorter_than_a_hop_has_no_rows(tmp_path):
     assert analysis.count == 0 and analysis.rows == {}
 
 
-def test_analyse_caches_by_key_and_reads_again_when_the_source_changes(tape, tmp_path, monkeypatch):
+def test_analyse_caches_by_key_and_reads_again_when_the_version_changes(tape, tmp_path, monkeypatch):
     first = va.analyse(tape, tmp_path)
     assert (tmp_path / va.CACHE_NAME).is_file()
     monkeypatch.setattr(va, "read", lambda *_a, **_k: pytest.fail("the cache was not used"))
@@ -101,6 +103,18 @@ def test_analyse_caches_by_key_and_reads_again_when_the_source_changes(tape, tmp
     monkeypatch.setattr(va, "ANALYSIS_VERSION", 99)
     monkeypatch.setattr(va, "read", lambda *_a, **_k: va.Analysis(RATE, 2205, 2, np.zeros(0), {}))
     assert va.analyse(tape, tmp_path).count == 0
+
+
+@pytest.mark.parametrize("seconds,mtime_step", [(2, 0), (16, 2)])
+def test_analyse_reads_again_when_the_source_changes(tape, tmp_path, seconds, mtime_step):
+    """Change size and timestamp independently, keeping the analysis version fixed."""
+    first = va.analyse(tape, tmp_path)
+    stamp = tape.stat()
+    _write(tape, np.zeros(seconds * RATE))
+    os.utime(tape, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + mtime_step * 10**9))
+    again = va.analyse(tape, tmp_path)
+    assert again.count == seconds * 10
+    assert not np.array_equal(first.rows["level_db"], again.rows["level_db"])
 
 
 def test_a_broken_cache_is_read_again(tape, tmp_path):

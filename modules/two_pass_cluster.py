@@ -161,6 +161,11 @@ def cluster_folder(members):
     return folder
 
 
+def _candidate_path(folder, name):
+    """Keep the reference separate even on a case-insensitive filesystem. Preset names cannot contain a dot."""
+    return folder / ("source.candidate.wav" if name.casefold() == "source" else f"{name}.wav")
+
+
 def judge_cluster(members, spans, original, incumbent_wav, rate):
     """The ear's choice for `members` judged together, `spans` being their incumbent cuts."""
     from .ear import judge
@@ -171,7 +176,7 @@ def judge_cluster(members, spans, original, incumbent_wav, rate):
     source = joined(members, [m.source for m in members], rate, pad[:2], folder / "source.wav")
 
     def read(name, paths):
-        return judge.judge(source, joined(members, paths, rate, pad[2:], folder / f"{name}.wav"))
+        return judge.judge(source, joined(members, paths, rate, pad[2:], _candidate_path(folder, name)))
 
     held = read(INCUMBENT, spans)
     verdicts = {name: read(name, [m.renders.get(name, s) for m, s in zip(members, spans)]) for name in candidates(members)}
@@ -190,7 +195,7 @@ def own_files(group, source, files, folder, rate):
     """`(source, {name: path})` trimmed to the group's own span, written as mono into `folder`."""
     folder.mkdir(parents=True, exist_ok=True)
     trimmed = write_mono(own_mono(group, source, rate), rate, folder / "source.wav")
-    return trimmed, {name: write_mono(own_mono(group, path, rate), rate, folder / f"{name}.wav") for name, path in files.items()}
+    return trimmed, {name: write_mono(own_mono(group, path, rate), rate, _candidate_path(folder, name)) for name, path in files.items()}
 
 
 def write_mono(mono, rate, path):

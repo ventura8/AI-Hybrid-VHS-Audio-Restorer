@@ -32,6 +32,7 @@ from . import config as cfg
 from . import model_switch, region_blend, two_pass_cathar_auto
 from . import two_pass_presets as presets
 from .tonal_persistence import material_is_music
+from .two_pass_maps import write_timeline
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
 from .utils import log_msg
@@ -61,7 +62,15 @@ def pad_samples(rate):
 
 def is_blended(name):
     """Whether a render chosen under `name` joins the tape through the gain-domain blend."""
-    return isinstance(name, str) and name.startswith((SWITCH_PREFIX, REGION_PREFIX))
+    if not isinstance(name, str):
+        return False
+    if cfg.TWO_PASS_MODEL_SWITCH and name in choices():
+        return True
+    return cfg.TWO_PASS_REGION_SELECT and name in _region_names()
+
+
+def _region_names():
+    return {f"{REGION_PREFIX}{key}" for key in cfg.TWO_PASS_REGION_CANDIDATES}
 
 
 def _both_models(model):
@@ -259,15 +268,19 @@ def _render_alternate(original, where, incumbent, spec):
     tp = _tp()
     engine, overrides, duration = spec
     strategy = incumbent.strategy if engine == incumbent.engine else tp._scan(original, engine)
-    stamp = fingerprint(
-        engine, overrides, _plain(strategy), sf.info(str(original)).frames, duration, config_digest(), *_model_stamp(overrides)
-    )
+    frames = sf.info(str(original)).frames
+    stamp = fingerprint(engine, overrides, _plain(strategy), frames, duration, config_digest(), *_model_stamp(overrides))
+    # Retire alternates made without a timeline or with the WAV duration in the child.
+    if any((overrides, cfg.TWO_PASS_TRACKED_PRINT, cfg.TWO_PASS_CONTROL_CURVES)):
+        stamp = fingerprint(stamp, "region-v2")
+    if overrides:
+        tp._unfinished_cleared(where, presets.read_result)
+    fresh_dir(where, stamp)
+    write_timeline(where.parent, where, [(0, frames, 0)])
     if not overrides:
-        fresh_dir(where, stamp)
         return tp.render(original, where, engine, strategy, duration)
-    fresh_dir(tp._unfinished_cleared(where, presets.read_result), stamp)
     overlay = presets.write_overlay(where, cfg.CONFIG, two_pass_cathar_auto.carried(model_switch.marked(overrides)))
-    return presets.run_child(original, where, engine, strategy, overlay, where.parent / "stage_cache")
+    return presets.run_child(original, where, engine, strategy, overlay, where.parent / "stage_cache", duration)
 
 
 def _model_stamp(overrides):

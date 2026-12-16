@@ -87,8 +87,8 @@ def _side_medians(windows, min_rows):
 
 
 def _peaks(score):
-    """The row of each run of positive `score` where it peaks."""
-    hot = np.concatenate([[False], score > 0.0, [False]]).astype(np.int8)
+    """The row of each run of nonnegative `score` where it peaks."""
+    hot = np.concatenate([[False], score >= 0.0, [False]]).astype(np.int8)
     edges = np.flatnonzero(np.diff(hot))
     return [int(lo + np.argmax(score[lo:hi])) for lo, hi in zip(edges[::2], edges[1::2])]
 

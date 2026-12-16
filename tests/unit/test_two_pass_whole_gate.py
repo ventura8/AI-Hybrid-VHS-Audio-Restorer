@@ -127,6 +127,18 @@ def test_gaps_cover_the_tape_outside_the_scenes():
     assert not two_pass_whole_gate.uncovered([_scene(0, 100)], 100)
 
 
+def test_the_provisional_stitch_keeps_the_final_partial_row(tmp_path, monkeypatch):
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_HOP_MS", 100.0)
+    total = 30 * RATE + RATE // 20
+    original = _wav(tmp_path / "orig.wav", np.zeros(total))
+    incumbent = two_pass.Incumbent(original, {}, original=original)
+    group = two_pass.Group((0,), [_scene(0, 30 * RATE)], pieces=[(0, total, 0)], engine="cathar")
+    group.renders["cathar"] = _wav(tmp_path / "cathar.wav", np.ones(total))
+    checked = two_pass_whole_gate.stitch_groups([group], incumbent, RATE, tmp_path / "check.wav")
+    delivered = two_pass.stitch([group], RATE, total, tmp_path / "final.wav", RATE)
+    np.testing.assert_array_equal(sf.read(checked)[0], sf.read(delivered)[0])
+
+
 def test_a_group_covering_the_tape_stitches_alone(tmp_path):
     tone = np.sin(np.arange(2 * RATE) / 5.0)
     original = _wav(tmp_path / "orig.wav", tone)

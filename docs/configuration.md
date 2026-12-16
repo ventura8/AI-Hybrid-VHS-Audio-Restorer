@@ -573,7 +573,8 @@ only from a group render whose marker says clean, and gets `seed_marker.json`
 beside the copied steps: such a folder is kept, its steps re-run only where
 their command or input changed, and the seed marker is removed before the
 render, so a preset render that stops before its own marker is cleared next
-time. A normal run keeps its bytes.
+time. On resume, a preset, search or region child also needs a clean marker
+with a matching digest before the parent can reuse its `rendered.txt` result.
 
 **Short groups** (`two_pass_cluster_gate`, off until the ear confirms it;
 `modules/two_pass_cluster.py`).
@@ -641,7 +642,8 @@ group-level verdicts that make a render provisional are read on the trimmed
 span; the whole-file check reads the whole tape either way. Short groups
 judged by the cluster gate do not reach it. A `switch_` or `region_` pick
 is read blended in the gain domain, as it ships (`restore_blended`); the
-cumulative check reads the same way.
+cumulative check reads the same way. Both checks extend the final scene through
+any partial analysis row at the end of the tape, just as delivery does.
 
 **The cumulative whole-file check**
 (`two_pass_gate_whole_file_cumulative`, off until the ear confirms it; it
@@ -752,7 +754,8 @@ stays empty.
 **Per-group strength search** (`two_pass_search`, false, and the table
 `two_pass_search_knobs`, engine to an ordered list of `key` and `grid`;
 `modules/two_pass_search.py`) finds each group's own cleaning strength with the
-ear instead of a fixed menu. On 2026-12-02 the strongest preset (apl_v10) won 2
+ear instead of a fixed menu. Search skips keys with nonnumeric starting values
+and logs a warning. On 2026-12-02 the strongest preset (apl_v10) won 2
 of 23 groups; the others were blocked by moves of `hiss_prog_kept_soft_db` (12),
 `balance_top_db` (10) and `hiss_pump_db` (6). After a group's engine renders,
 the search starts from the shipped values and, knob by knob in the table's
@@ -1027,12 +1030,13 @@ reference, so a warning would fire on clean speech.
 **A noise print that follows the tape** (`two_pass_tracked_print`, false) and
 **the suppressor's settings over time** (`two_pass_control_curves`, false) act
 inside the reference suppressor (`modules/reference_suppress.py`) of every
-two-pass render. With either on, two-pass writes `timeline.json` into the
-incumbent's and each group's folder: pass 1's files and the render file's
-pieces of tape (`modules/analysis_timeline.py`), which a stage finds by walking
-up from its own folder, a preset child's too. A tape pass 1 reads as one
-scene still runs the plain single pass, but with either key on pass 1 first
-writes the whole-tape timeline into the job's work folder
+two-pass render. With either on, the incumbent, each group and each whole-tape
+region alternate get a `timeline.json` listing pass 1's files and the pieces of
+tape in that render. Stages and preset children find it by walking up from
+their own folder (`modules/analysis_timeline.py`). If the job loses
+`vhs_analysis.npz` or `vhs_segments.json`, the file fails.
+For a single scene, pass 1 writes the whole-tape timeline into the job's
+work folder before the single pass runs
 (`two_pass_maps.write_single_pass_timeline`), so the single pass's stages
 follow its speech, pauses and loud and soft passages frame by frame too. With
 both keys off, or the all-zero table, a one-scene tape keeps its bytes.
@@ -1178,9 +1182,10 @@ children's environment only, unless the parent's `AI_RESTORE_STAGE_CACHE`
 is set, which the app does not do.
 
 **Short events** reach the repair stages with `two_pass_repair_events` (off
-until the ear confirms it, so every output keeps its bytes). Each event of
-pass 1 is clipped to every padded piece of its group and mapped into the group
-file's own timeline, in seconds (`two_pass.group_events`). The list rides in
+until the ear confirms it, so every output keeps its bytes). With
+`two_pass_wow_correct`, the tape's time map moves both ends of each event.
+Each group clips the events to its padded pieces and maps them to the
+group file's timeline in seconds (`two_pass.group_events`). The list rides in
 the group's strategy as `repair_events`. APL's physical repair
 (`modules/physical_repair.py`) then runs the stage of each kind the file-level
 plan did not already run, on the whole file, and keeps its output only inside
@@ -2078,14 +2083,16 @@ as a failed render is. The incumbent gate still decides.
 **Region choice** (`two_pass_region_select`, false, and
 `two_pass_region_candidates`, engines or preset names, both engines by
 default). The whole tape is rendered once more per candidate (the incumbent's
-own plain engine is skipped). Each render is cut at every group's pieces and
+own plain engine is skipped). Preset children use the video's duration just
+as the incumbent does. Each render is cut at every group's pieces and
 joins its gate as `region_<name>`, so a kept region keeps its whole-tape
 context.
 
 **Gain-domain blend** (`two_pass_blend_ramp_s`, 0.5 s, held to 0.2-1 s;
-`modules/region_blend.py`). A kept `switch_` or `region_` render is not
-crossfaded as a waveform: the incumbent (or the stitch with that group's
-incumbent span) and the render are read on one STFT, the magnitudes are
+`modules/region_blend.py`). Only enabled model and region choices use this
+blend. An ordinary preset name beginning with `switch_` or `region_` cannot
+enable it. The blend reads the incumbent (or the stitch with that group's
+incumbent span) and the chosen render on one STFT. The magnitudes are
 interpolated by raised-cosine weights centred on each region's edge, and the
 phase is that of the same weighted complex mix. An amplitude fade dips
 uncorrelated hiss 3 dB mid-fade and an equal-power fade lifts correlated

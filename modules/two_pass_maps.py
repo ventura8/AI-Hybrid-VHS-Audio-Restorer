@@ -19,6 +19,7 @@
 With their keys off neither reads nor writes anything, so every render keeps its bytes.
 """
 
+import math
 from pathlib import Path
 
 import soundfile as sf
@@ -208,6 +209,15 @@ def tape_warp(folder):
     """The wow correction's time maps (`modules/wow_warp.py`) with `two_pass_wow_correct` on, else None: pass 1 read
     the raw tape, and the renders read the corrected one."""
     return wow_warp.load_warp(folder) if cfg.TWO_PASS_WOW_CORRECT else None
+
+
+def warped_events(events, folder, rate):
+    """Move legacy repair spans to the corrected tape before fingerprinting and clipping them to padded pieces."""
+    warp = tape_warp(folder) if cfg.TWO_PASS_REPAIR_EVENTS else None
+    if warp is None:
+        return events
+    bounds = warp.forward([[event["start"], event["stop"]] for event in events], rate)
+    return [{**event, "start": math.floor(start), "stop": math.ceil(stop)} for event, (start, stop) in zip(events, bounds)]
 
 
 def map_kinds():

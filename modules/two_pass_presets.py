@@ -388,22 +388,31 @@ def child_timeout(source):
     return CHILD_TIMEOUT_PER_SECOND * length + CHILD_TIMEOUT_BASE_S
 
 
-def run_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=None):
+def _reusable_result(preset_dir, engine, strategy):
+    """Check the previous child's marker before accepting its receipt. A fresh result is read unconditionally."""
+    from . import two_pass_reuse
+
+    wanted = two_pass_reuse.digest(preset_dir, engine, strategy)
+    return read_result(preset_dir) if two_pass_reuse.reusable(Path(preset_dir) / engine, wanted) else None
+
+
+def run_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=None, duration=None):
     """Renders `source` with `engine` in a child reading `overlay_path`, into `preset_dir`; returns the restored WAV.
 
     The child keeps the parent's working directory, so relative paths in the settings resolve as the parent's do.
-    Raises RuntimeError when the child fails or records no output. A recorded output from an earlier run is reused.
+    Raises RuntimeError when the child fails or records no output. Resume requires a clean marker for the same inputs.
+    Whole-tape alternates take the video's duration. Group renders use the length of their padded WAV.
     """
     import subprocess
 
     from .utils import log_msg, run_command_with_progress
 
-    done = read_result(preset_dir)
+    done = _reusable_result(preset_dir, engine, strategy)
     if done is not None:
         return done
     dump_strategy(strategy, Path(preset_dir) / STRATEGY_NAME)
     try:
-        cmd = child_command(source, preset_dir, engine, None)
+        cmd = child_command(source, preset_dir, engine, duration)
         limit = child_timeout(source)
         run_command_with_progress(cmd, env=child_env(overlay_path, stage_cache), description="Two-pass preset", timeout=limit)
     except subprocess.TimeoutExpired as exc:

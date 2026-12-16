@@ -89,7 +89,15 @@ from .two_pass_incumbent import (
     judged_files,
     render_incumbent,
 )
-from .two_pass_maps import set_group_maps, stamp_maps, with_maps, write_defect_map, write_single_pass_timeline, write_timeline
+from .two_pass_maps import (
+    set_group_maps,
+    stamp_maps,
+    warped_events,
+    with_maps,
+    write_defect_map,
+    write_single_pass_timeline,
+    write_timeline,
+)
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_stitch import (
     BLOCK,
@@ -468,6 +476,7 @@ def _render_groups(mode, groups, original, folder, rate, events=(), tape_engine=
     pad = two_pass_switch.pad_samples(rate)
     if tape_engine is None:
         tape_engine = _tape_engine(mode, original)
+    events = warped_events(events, folder, rate)
     where = (original, folder, rate, pad, (mode, tape_engine, _strategy_of(incumbent)), events)
     with two_pass_concurrency.worker() as worker:
         sources = _queue_cathar(worker, mode, groups, where, incumbent)

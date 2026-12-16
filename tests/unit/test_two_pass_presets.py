@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 import soundfile as sf
 
-from modules import config, preset_render, two_pass
-from modules import two_pass_presets as presets
+import modules.two_pass_presets as presets
+from modules import config, preset_render, two_pass, two_pass_reuse
 from tests.unit.test_two_pass_incumbent import _incumbent_run
 
 KNOWN = {"pause_floor_fill_db", "cathar_alpha", "two_pass_enable"}
@@ -27,6 +27,8 @@ def test_run_child_names_the_overlay_and_reads_its_result(tmp_path, monkeypatch)
 
     def fake(cmd, env=None, description=None, **_kwargs):
         seen.update(cmd=cmd, description=description, env=env)
+        (tmp_path / "cathar").mkdir()
+        two_pass_reuse.write_marker(tmp_path / "cathar", two_pass_reuse.digest(tmp_path, "cathar", {"mode": ("a",)}), True)
         _record(tmp_path, wav)
 
     monkeypatch.setattr(utils, "run_command_with_progress", fake)
@@ -34,7 +36,22 @@ def test_run_child_names_the_overlay_and_reads_its_result(tmp_path, monkeypatch)
     assert seen["env"][config.CONFIG_ENV] == str((tmp_path / "config.yaml").resolve())
     assert presets.load_strategy(tmp_path / presets.STRATEGY_NAME) == {"mode": ("a",)}
     monkeypatch.setattr(utils, "run_command_with_progress", lambda *a, **k: pytest.fail("reran"))
-    assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {}, tmp_path / "config.yaml") == wav
+    assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {"mode": ("a",)}, tmp_path / "config.yaml") == wav
+
+
+@pytest.mark.parametrize("clean", [False, None])
+def test_child_receipt_requires_a_clean_marker_on_resume(tmp_path, monkeypatch, clean):
+    from modules import utils
+
+    old, new = tmp_path / "old.wav", tmp_path / "new.wav"
+    old.write_bytes(b"old")
+    new.write_bytes(b"new")
+    _record(tmp_path, old)
+    if clean is not None:
+        (tmp_path / "cathar").mkdir()
+        two_pass_reuse.write_marker(tmp_path / "cathar", two_pass_reuse.digest(tmp_path, "cathar", {}), clean)
+    monkeypatch.setattr(utils, "run_command_with_progress", lambda *a, **k: _record(tmp_path, new))
+    assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {}, tmp_path / "config.yaml") == new
 
 
 def test_run_child_raises_on_failure_or_no_output(tmp_path, monkeypatch):

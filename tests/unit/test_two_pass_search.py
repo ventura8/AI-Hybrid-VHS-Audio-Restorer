@@ -77,6 +77,14 @@ def test_neighbours_and_the_name():
     assert [search.search_name("auto_pure_linear"), search.search_name("cathar")] == ["search_apl", "search_cathar"]
 
 
+def test_search_rejects_a_numeric_grid_for_a_text_setting(capsys):
+    raw = [{"key": "sync_method", "grid": [0, 1]}, *KNOBS]
+    defaults = {"sync_method": "shift", FILL: 18.0, "two_pass_search_knobs": {search.APL: raw}}
+    search.normalize(defaults, set(defaults))
+    assert defaults["two_pass_search_knobs"] == {search.APL: KNOBS}
+    assert "sync_method" in capsys.readouterr().out
+
+
 def test_the_knob_table_is_validated(capsys):
     known = {FILL, "cathar_alpha", "two_pass_enable"}
     assert search.normalize_knobs(None, known) == search.normalize_knobs("x", known) == search.default_knobs()
@@ -177,7 +185,7 @@ def _group(tmp_path, engine="auto_pure_linear"):
 
 
 def test_resume_reuses_a_stamped_step(tmp_path, monkeypatch):
-    from modules import utils
+    from modules import two_pass_reuse, utils
 
     group, source = _group(tmp_path)
     runs = []
@@ -187,6 +195,9 @@ def test_resume_reuses_a_stamped_step(tmp_path, monkeypatch):
         out = Path(cmd[4]) / "out.wav"
         sf.write(str(out), [0.0] * 400, 100, subtype="FLOAT")
         (Path(cmd[4]) / presets.RESULT_NAME).write_text(str(out), encoding="utf-8")
+        engine_dir = out.parent / cmd[5]
+        engine_dir.mkdir(exist_ok=True)
+        two_pass_reuse.write_marker(engine_dir, two_pass_reuse.digest(out.parent, cmd[5], presets.load_strategy(cmd[6])), True)
 
     monkeypatch.setattr(utils, "run_command_with_progress", child)
     monkeypatch.setattr(judge, "judge", lambda _s, _r: _verdict(1.0))
