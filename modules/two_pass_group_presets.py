@@ -42,8 +42,9 @@ def _engine_available(engine):
 def _preset_stamp(name, preset, strategy):
     """The fingerprint of a preset's render inputs: its name, engine and overrides, the strategy and the configuration;
     for each model an override names (`override_model_stamps`) also that model's code or weights, so a render made by
-    older code or weights is not reused. A preset naming no model keeps its stamp."""
-    return fingerprint(name, preset, strategy, config_digest(), *override_model_stamps(preset.get("overrides")))
+    older code or weights is not reused. The overrides may also enable control curves."""
+    overrides = preset.get("overrides")
+    return fingerprint(name, preset, strategy, config_digest(overrides), *override_model_stamps(overrides))
 
 
 # The override keys that name APL's neural model by file name, after the switch's own key.

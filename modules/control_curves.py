@@ -42,7 +42,18 @@ import scipy.ndimage
 from modules.ear import hiss_floor, hiss_pause
 
 from .config import TWO_PASS_CONTROL_AUDIBILITY, TWO_PASS_CONTROL_TABLE
-from .control_table import AUDIBILITY_CLASSES, BOUNDS, CELLS, KNOBS, ROUTES, bounded, default_table, encode_table, parse_table
+from .control_table import (
+    AUDIBILITY_CLASSES,
+    BOUNDS,
+    CELLS,
+    KNOBS,
+    ROUTES,
+    bounded,
+    calculation_stamp,
+    default_table,
+    encode_table,
+    parse_table,
+)
 from .vhs_analysis import EPS as ANALYSIS_EPS
 
 # The table's grammar lives in `control_table` (config.py validates the key with it); its names stay importable here.
@@ -70,11 +81,12 @@ BINNING = TWO_PASS_CONTROL_AUDIBILITY
 
 
 def digest(table=None, binning=None):
-    """A short hash of the table, for an output's name; the "ear" binning enters it (the relative one keeps its name).
-    It hashes the used (bounded) offsets, so an offset clipped to BOUNDS hashes as its clipped value."""
-    rows = sorted((list(cell), entry) for cell, entry in bounded(TABLE if table is None else table).items())
+    """Hash the bounded offsets, binning and calculation for the WAV name. Zero tables keep their original names."""
+    cells = bounded(TABLE if table is None else table)
+    rows = sorted((list(cell), entry) for cell, entry in cells.items())
     if (BINNING if binning is None else binning) == "ear":
         rows.append(["binning", "ear"])
+    rows.extend(calculation_stamp(cells))
     return hashlib.sha256(json.dumps(rows).encode("utf-8")).hexdigest()[:10]
 
 

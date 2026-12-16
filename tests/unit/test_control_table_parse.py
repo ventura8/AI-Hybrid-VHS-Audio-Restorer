@@ -8,12 +8,12 @@ import pytest
 
 from modules import config, control_curves, control_table, vhs_analysis
 
-# Valid tables and their digests as v1.5.2's parser (HEAD 4345606d) gave them.
+# Relative binning, calculation revision 2. The zero table keeps its v1.5.1 digest.
 DIGESTS = {
     "": "5c27518cda",
-    "speech.loud noise_bias=1.5": "635bc08c03",
-    "speech.loud noise_bias=99 fill_db=-3; music.faint gain_floor_db=-2.5e+00": "2e50da5225",
-    "silence.inaudible fill_db=1e-05; mixed.audible noise_bias=-0.75 gain_floor_db=6": "b6e7e01bb8",
+    "speech.loud noise_bias=1.5": "d8c0a831d1",
+    "speech.loud noise_bias=99 fill_db=-3; music.faint gain_floor_db=-2.5e+00": "d60d8e5bc1",
+    "silence.inaudible fill_db=1e-05; mixed.audible noise_bias=-0.75 gain_floor_db=6": "6444953a79",
 }
 
 
@@ -34,7 +34,7 @@ def test_the_routes_match_the_scanner_s():
 
 
 @pytest.mark.parametrize("text", sorted(DIGESTS))
-def test_valid_tables_keep_their_digest(text):
+def test_valid_tables_have_the_expected_digest(text):
     assert control_curves.digest(control_curves.parse_table(text), "relative") == DIGESTS[text]
 
 

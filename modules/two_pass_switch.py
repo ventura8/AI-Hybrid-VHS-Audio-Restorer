@@ -260,7 +260,7 @@ def _render_alternate(original, where, incumbent, spec):
     engine, overrides, duration = spec
     strategy = incumbent.strategy if engine == incumbent.engine else tp._scan(original, engine)
     stamp = fingerprint(
-        engine, overrides, _plain(strategy), sf.info(str(original)).frames, duration, config_digest(), *_model_stamp(overrides)
+        engine, overrides, _plain(strategy), sf.info(str(original)).frames, duration, config_digest(overrides), *_model_stamp(overrides)
     )
     if not overrides:
         fresh_dir(where, stamp)

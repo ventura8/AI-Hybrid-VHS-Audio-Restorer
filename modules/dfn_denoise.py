@@ -18,8 +18,8 @@ before the cancellation guard, see `docs/configuration.md`, "Model Switch Candid
 
 The attenuation limit (`dfn_atten_lim_db`, 24 dB until the ear picks) mixes the noisy
 spectrum back in, `lim * noisy + (1 - lim) * enhanced`. A bin that cancels below the limit
-keeps the scaled input. The real-time runtime's stage gating, which zeroes a frame whose local SNR
-reads under -10 dB, is not ported: this path never outputs silence for noise.
+keeps the scaled input. Overlap-add can change the reconstructed frame level. This port omits
+the real-time runtime's gate that zeroes a frame whose local SNR reads under -10 dB.
 
 Long files are rendered in 60 s pieces with 8 s of real audio either side as context and a
 0.5 s crossfade, each channel on its own (the export takes one channel).

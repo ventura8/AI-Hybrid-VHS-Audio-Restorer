@@ -37,7 +37,7 @@ ARNNDN_MODEL_SHA256 = {
 def _validate_arnndn_file_integrity(model_path, model_name):
     """Verifies that an existing RNNoise model file matches its known SHA-256 digest.
 
-    If the file is corrupt or incomplete, it is deleted so a fresh copy can be downloaded.
+    Reject a corrupt snapshot without unlinking the path. Another worker may already have published a verified replacement.
     """
     expected_hash = ARNNDN_MODEL_SHA256.get(model_name)
     if not expected_hash:
@@ -46,8 +46,7 @@ def _validate_arnndn_file_integrity(model_path, model_name):
     try:
         data = model_path.read_bytes()
         if len(data) < 100 or hashlib.sha256(data).hexdigest() != expected_hash:
-            log_msg(f"  [Warning] Corrupt ARNNDN model '{model_name}' detected. Deleting to re-download...", is_error=True)
-            model_path.unlink()
+            log_msg(f"  [Warning] Corrupt ARNNDN model '{model_name}' detected. Ignoring this copy.", is_error=True)
             return False
         return True
     except Exception as exc:

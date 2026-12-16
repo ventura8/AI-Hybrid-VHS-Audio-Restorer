@@ -1117,8 +1117,11 @@ pass and is not comparable with a later one.
   `hiss_pause.hiss_margin`. The edges remain 0, 35 and 42 dB (inaudible,
   faint, audible, loud). The upper edges came from speech tertiles on Tata
   000-017 (34.8 and 41.3 dB, 2026-12-07) before the conversion. Recount
-  the cells before tuning the table. The `ear` binning enters the
-  suppressor's output name; at the all-zero table either binning is a no-op.
+  the cells before tuning the table. The suppressor's output name includes
+  the binning. With curves enabled and any nonzero offset, both the name
+  and the two-pass render stamps include the calculation revision. A
+  resumed job recomputes affected renders, including preset overrides.
+  Disabled curves and all-zero tables keep their existing cache keys.
   `scripts/control_cell_census.py` runs pass 1 alone (CPU, low priority) on
   a tape list and counts the frames of each route and audibility cell under
   both binnings, with the scenes pass 1 finds; its `--json` output orders
@@ -5938,7 +5941,8 @@ off: no output changes until the AI ear confirms one per region.
 - `dfn_atten_lim_db` (default 24.0, 1-60): DeepFilterNet3's attenuation
   limit. The noisy spectrum is mixed back at 10^(-limit/20). If phase
   cancellation leaves a bin below that floor, it takes the scaled input
-  instead. The limit applies before overlap-add.
+  instead. The limit applies per bin before overlap-add. Reconstructed
+  frames can lose more level than this limit.
 
 `scripts/download_extra_denoisers.py` fetches both checksum-pinned
 (2026-12-02: 8.0 MB in 2 s, 264 MB in 12 s; on disk 8.6 MB and 273 MB).
