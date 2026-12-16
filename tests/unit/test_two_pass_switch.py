@@ -22,8 +22,7 @@ DISTANCE.update({"region_cathar": 3.0, "region_apl_v10_lite": 3.0})
 SEEN = {}
 
 
-@pytest.fixture(name="tape")
-def _tape(tmp_path, monkeypatch):
+def make_tape(tmp_path, monkeypatch):
     """A 30 s tape: one 20 s speech scene (cluster 0), then two 5 s scenes of cluster 1."""
     SEEN.clear()
     original = _wav(tmp_path / "o.wav", 0.1 * np.sin(np.arange(SECONDS * RATE) / 5.0) + 0.01)
@@ -36,6 +35,9 @@ def _tape(tmp_path, monkeypatch):
     for name, value in {"TWO_PASS_CANDIDATES": [], "TWO_PASS_CONCURRENT_CATHAR": False, "TWO_PASS_ENGINE_EAR_PICK": False}.items():
         monkeypatch.setattr(two_pass.cfg, name, value)
     return original
+
+
+_tape = pytest.fixture(name="tape")(make_tape)
 
 
 def _run(tmp_path, monkeypatch, original, switches):
@@ -112,7 +114,7 @@ def test_with_the_keys_off_nothing_is_added(tmp_path, monkeypatch, tape):
     monkeypatch.setattr(region_blend, "blend", lambda *a, **k: pytest.fail("blended"))
     groups, output = _run(tmp_path, monkeypatch, tape, {"TWO_PASS_MODEL_SWITCH": False, "TWO_PASS_REGION_SELECT": False})
     assert not SEEN.get("overlays")
-    assert not any(switch.is_blended(name) for group in groups for name in group.renders)
+    assert not any(group.blended for group in groups)
     assert output.name in ("stitched.wav", f"{APL}.wav")
 
 
@@ -128,15 +130,6 @@ def test_signatures_read_cathars_profile():
     assert switch.signature(CATHAR, {}, music)[1] == "music"
     assert switch.signature(CATHAR, {"cathar_music_profile": False}, music) == (CATHAR, "speech")
     assert switch.signature(CATHAR, {}, {}) == (CATHAR, "speech")
-
-
-def test_only_enabled_switch_and_region_choices_are_blended(monkeypatch):
-    monkeypatch.setattr(switch.cfg, "TWO_PASS_MODEL_SWITCH", True)
-    monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_SELECT", True)
-    monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_CANDIDATES", [CATHAR])
-    assert switch.is_blended("switch_apl_uvr")
-    assert switch.is_blended("region_cathar")
-    assert not any(map(switch.is_blended, ["switch_custom", "region_custom", "incumbent", None]))
 
 
 def test_the_incumbents_own_cathar_print_is_reused(tmp_path):

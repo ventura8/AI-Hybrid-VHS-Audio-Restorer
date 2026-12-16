@@ -221,6 +221,7 @@ class Group:
     source: Path = None
     pending: bool = False
     number: int = 0
+    blended: set[str] = field(default_factory=set)
 
     def seconds(self, rate):
         """The group's scene time (padding excluded)."""

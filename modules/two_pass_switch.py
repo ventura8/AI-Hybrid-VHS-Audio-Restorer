@@ -60,17 +60,17 @@ def pad_samples(rate):
     return int(seconds * rate)
 
 
-def is_blended(name):
-    """Whether a render chosen under `name` joins the tape through the gain-domain blend."""
-    if not isinstance(name, str):
-        return False
-    if cfg.TWO_PASS_MODEL_SWITCH and name in choices():
-        return True
-    return cfg.TWO_PASS_REGION_SELECT and name in _region_names()
+def is_blended(group):
+    """Only a successful switch or region cut in this group needs a gain-domain blend."""
+    return group.engine in group.blended
 
 
-def _region_names():
-    return {f"{REGION_PREFIX}{key}" for key in cfg.TWO_PASS_REGION_CANDIDATES}
+def _blend_key(name):
+    """Reserve distinct keys and child folders across the entire cluster, even where an ordinary preset failed.
+    Preset names cannot contain a dot. Compare without case for Windows paths."""
+    if name.casefold() in {preset.casefold() for preset in cfg.TWO_PASS_CANDIDATES}:
+        return f"{name}.blend"
+    return name
 
 
 def _both_models(model):
@@ -167,7 +167,14 @@ def _switch_one(group, where, choice, state):
         return
     preset = {presets.ENGINE_KEY: engine, presets.OVERRIDES_KEY: {**overrides, CONTEXT_KEY: str(context)}}
     log_msg(f"    [Two-pass] Model switch {name}: {model[0]} with {model[1]} on the group, whole-tape prints.")
-    tp._preset_or_reuse(group, (source, folder), name, preset, seen)
+    _render_switch(group, (source, folder), _blend_key(name), preset, seen)
+
+
+def _render_switch(group, where, key, preset, seen):
+    """Record the blend only if the child succeeded or an identical render was available."""
+    _tp()._preset_or_reuse(group, where, key, preset, seen)
+    if key in group.renders:
+        group.blended.add(key)
 
 
 def _guarded_context(incumbent, root, choice):
@@ -297,9 +304,10 @@ def add_regions(group, folder, rate, incumbent):
     if incumbent is None:
         return
     for name, wav in incumbent.alternates.items():
-        key = f"{REGION_PREFIX}{name}"
+        key = _blend_key(f"{REGION_PREFIX}{name}")
         group.renders[key] = _tp().cut_incumbent(wav, group, Path(folder) / f"{key}.wav", rate)
         group.strategies[key] = incumbent.strategy
+        group.blended.add(key)
 
 
 class GroupSource:
@@ -347,7 +355,7 @@ def restore_blended(groups, incumbent, folder, rate, total, names=("stitched.wav
     in their place; each blended group's render then takes its scenes through `region_blend.blend`. `names` are the
     base stitch's and the blend's file names in `folder` (the whole-file check writes its own).
     """
-    chosen = [group for group in groups if is_blended(group.engine)]
+    chosen = [group for group in groups if is_blended(group)]
     if not chosen:
         return None
     base = _base_without(groups, chosen, incumbent, (Path(folder) / names[0], rate, total))

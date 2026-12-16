@@ -1366,7 +1366,6 @@ def _apply_user_config(defaults, user_config):
     known = set(defaults)
     defaults.update(user_config)
     _two_pass_presets.normalize(defaults, known)
-    _two_pass_search.normalize(defaults, known)
     defaults["two_pass_region_candidates"] = _two_pass_presets.normalize_region_candidates(
         defaults.get("two_pass_region_candidates"), defaults["two_pass_presets"]
     )
@@ -1406,6 +1405,7 @@ def _apply_user_config(defaults, user_config):
     defaults["vocal_mix_volume"] = _normalize_mix_volume(defaults.get("vocal_mix_volume"), "vocal_mix_volume")
     defaults["background_mix_volume"] = _normalize_mix_volume(defaults.get("background_mix_volume"), "background_mix_volume")
     _normalize_typed_config_fields(defaults)
+    _two_pass_search.normalize(defaults, known)
     return True
 
 

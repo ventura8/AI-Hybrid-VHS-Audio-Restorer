@@ -39,8 +39,8 @@ def test_run_child_names_the_overlay_and_reads_its_result(tmp_path, monkeypatch)
     assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {"mode": ("a",)}, tmp_path / "config.yaml") == wav
 
 
-@pytest.mark.parametrize("clean", [False, None])
-def test_child_receipt_requires_a_clean_marker_on_resume(tmp_path, monkeypatch, clean):
+@pytest.mark.parametrize(("clean", "strategy"), [(False, {}), (None, {}), (True, {"mode": "other"})])
+def test_child_receipt_requires_a_clean_matching_marker_on_resume(tmp_path, monkeypatch, clean, strategy):
     from modules import utils
 
     old, new = tmp_path / "old.wav", tmp_path / "new.wav"
@@ -49,7 +49,7 @@ def test_child_receipt_requires_a_clean_marker_on_resume(tmp_path, monkeypatch, 
     _record(tmp_path, old)
     if clean is not None:
         (tmp_path / "cathar").mkdir()
-        two_pass_reuse.write_marker(tmp_path / "cathar", two_pass_reuse.digest(tmp_path, "cathar", {}), clean)
+        two_pass_reuse.write_marker(tmp_path / "cathar", two_pass_reuse.digest(tmp_path, "cathar", strategy), clean)
     monkeypatch.setattr(utils, "run_command_with_progress", lambda *a, **k: _record(tmp_path, new))
     assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {}, tmp_path / "config.yaml") == new
 

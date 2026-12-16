@@ -77,6 +77,13 @@ def test_neighbours_and_the_name():
     assert [search.search_name("auto_pure_linear"), search.search_name("cathar")] == ["search_apl", "search_cathar"]
 
 
+def test_search_keeps_a_quoted_numeric_setting_after_config_parsing():
+    defaults = dict(config.CONFIG)
+    config._apply_user_config(defaults, {FILL: "18", "two_pass_search_knobs": {search.APL: KNOBS}})
+    assert defaults[FILL] == 18.0
+    assert defaults["two_pass_search_knobs"] == {search.APL: KNOBS}
+
+
 def test_search_rejects_a_numeric_grid_for_a_text_setting(capsys):
     raw = [{"key": "sync_method", "grid": [0, 1]}, *KNOBS]
     defaults = {"sync_method": "shift", FILL: 18.0, "two_pass_search_knobs": {search.APL: raw}}

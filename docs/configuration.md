@@ -754,8 +754,10 @@ stays empty.
 **Per-group strength search** (`two_pass_search`, false, and the table
 `two_pass_search_knobs`, engine to an ordered list of `key` and `grid`;
 `modules/two_pass_search.py`) finds each group's own cleaning strength with the
-ear instead of a fixed menu. Search skips keys with nonnumeric starting values
-and logs a warning. On 2026-12-02 the strongest preset (apl_v10) won 2
+ear instead of a fixed menu. Search checks starting values after the settings
+parser converts them, so `pause_floor_fill_db: "18"` and an unquoted 18 use
+the same grid. It skips nonnumeric settings with a warning.
+On 2026-12-02 the strongest preset (apl_v10) won 2
 of 23 groups; the others were blocked by moves of `hiss_prog_kept_soft_db` (12),
 `balance_top_db` (10) and `hiss_pump_db` (6). After a group's engine renders,
 the search starts from the shipped values and, knob by knob in the table's
@@ -1035,10 +1037,10 @@ region alternate get a `timeline.json` listing pass 1's files and the pieces of
 tape in that render. Stages and preset children find it by walking up from
 their own folder (`modules/analysis_timeline.py`). If the job loses
 `vhs_analysis.npz` or `vhs_segments.json`, the file fails.
-For a single scene, pass 1 writes the whole-tape timeline into the job's
-work folder before the single pass runs
-(`two_pass_maps.write_single_pass_timeline`), so the single pass's stages
-follow its speech, pauses and loud and soft passages frame by frame too. With
+For a single scene, pass 1 writes the whole-tape timeline beside the analysis
+in the job's work folder (`two_pass_maps.write_single_pass_timeline`). Even
+when the parent folder is named `two_pass`, the single pass reads this job's
+analysis to follow speech, pauses and changes in level frame by frame. With
 both keys off, or the all-zero table, a one-scene tape keeps its bytes.
 Since v1.5.2 the tracked print therefore changes one-scene tapes too: a
 screen of it on a one-scene tape made before v1.5.2 rendered the plain single
@@ -2089,9 +2091,11 @@ joins its gate as `region_<name>`, so a kept region keeps its whole-tape
 context.
 
 **Gain-domain blend** (`two_pass_blend_ramp_s`, 0.5 s, held to 0.2-1 s;
-`modules/region_blend.py`). Only enabled model and region choices use this
-blend. An ordinary preset name beginning with `switch_` or `region_` cannot
-enable it. The blend reads the incumbent (or the stitch with that group's
+`modules/region_blend.py`). Each group records which candidates came from
+model switches or whole-tape regions. Only those candidates use this blend.
+If an ordinary preset has the same name, it keeps its waveform crossfade.
+The switch or region gets a separate `.blend` suffix in the gate so both
+can compete. The blend reads the incumbent (or the stitch with that group's
 incumbent span) and the chosen render on one STFT. The magnitudes are
 interpolated by raised-cosine weights centred on each region's edge, and the
 phase is that of the same weighted complex mix. An amplitude fade dips

@@ -164,9 +164,11 @@ def load(path):
 
 
 def _work_folder(where):
-    """The job's work folder for a `timeline.json` at `where`: two levels above a two-pass render, otherwise beside
-    the single-pass timeline even when its analysis has vanished."""
-    return where.parents[2] if where.parent.parent.name == "two_pass" else where.parent
+    """A job can itself sit under a directory called two_pass. Keep looking in that job even if its rows vanished."""
+    folder = where.parent
+    if folder.name.startswith(memory_guard.WORK_DIR_MARKER) or folder.parent.name != "two_pass":
+        return folder
+    return folder if (folder / ANALYSIS_NAME).is_file() else folder.parent.parent
 
 
 def for_folder(start):

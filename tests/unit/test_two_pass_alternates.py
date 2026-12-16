@@ -9,15 +9,17 @@ import modules.two_pass_presets as presets
 import modules.two_pass_switch as switch
 from modules import analysis_timeline, two_pass, utils
 from tests.unit.test_two_pass import RATE, _wav
+from tests.unit.test_two_pass_switch import APL, CATHAR, DISTANCE, SCALE, _run, make_tape
 
-CATHAR = "cathar"
+_tape = pytest.fixture(name="tape")(make_tape)
 
 
 @pytest.mark.parametrize("name", ["switch_custom", "region_custom", "switch_apl_uvr", "region_cathar"])
 def test_a_preset_name_cannot_activate_a_disabled_blend(monkeypatch, name):
     monkeypatch.setattr(switch.cfg, "TWO_PASS_MODEL_SWITCH", False)
     monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_SELECT", False)
-    assert not switch.is_blended(name)
+    group = two_pass.Group(("k",), [], engine=name, renders={name: "preset.wav"})
+    assert not switch.is_blended(group)
 
 
 @pytest.mark.parametrize("setting", ["TWO_PASS_TRACKED_PRINT", "TWO_PASS_CONTROL_CURVES"])
@@ -49,3 +51,56 @@ def test_region_child_gets_the_video_duration(tmp_path, monkeypatch):
     incumbent = two_pass.Incumbent(source, {}, engine=CATHAR)
     switch._render_alternate(source, where, incumbent, (CATHAR, {"cathar_suppress_noise_bias": 4.0}, 91.0))
     assert seen == ["91.0"]
+
+
+def _ordinary_preset(monkeypatch, name):
+    monkeypatch.setitem(SCALE, name, 0.8)
+    monkeypatch.setitem(DISTANCE, name, 0.01)
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_CANDIDATES", [name])
+    monkeypatch.setitem(switch.cfg.TWO_PASS_PRESETS, name, {"engine": APL, "overrides": {"pause_floor_fill_db": 24.0}})
+
+
+def test_preset_named_for_skipped_incumbent_region_uses_waveform_stitch(tmp_path, monkeypatch, tape):
+    _ordinary_preset(monkeypatch, "region_cathar")
+    monkeypatch.setattr(two_pass, "_scan", lambda *_a: {"mode": CATHAR, "sync_method": "shift"})
+    settings = {"TWO_PASS_REGION_SELECT": True, "TWO_PASS_REGION_CANDIDATES": [CATHAR]}
+    groups, output = _run(tmp_path, monkeypatch, tape, settings)
+    assert [group.engine for group in groups] == ["region_cathar"] * 2
+    assert not (tmp_path / "two_pass" / "region_cathar").exists()
+    assert output.name == "stitched.wav"
+
+
+def test_preset_named_for_skipped_incumbent_model_uses_waveform_stitch(tmp_path, monkeypatch, tape):
+    _ordinary_preset(monkeypatch, "switch_apl_roformer")
+    groups, output = _run(tmp_path, monkeypatch, tape, {"TWO_PASS_MODEL_SWITCH": True})
+    assert [group.engine for group in groups] == ["switch_apl_roformer"] * 2
+    assert output.name == "stitched.wav"
+
+
+@pytest.mark.parametrize(("name", "setting"), [("region_cathar", "TWO_PASS_REGION_SELECT"), ("switch_apl_uvr", "TWO_PASS_MODEL_SWITCH")])
+def test_preset_and_blended_candidate_can_both_compete(tmp_path, monkeypatch, tape, name, setting):
+    _ordinary_preset(monkeypatch, name)
+    monkeypatch.setitem(SCALE, f"{name}.blend", 0.6)
+    monkeypatch.setitem(DISTANCE, f"{name}.blend", 0.05)
+    monkeypatch.setitem(DISTANCE, name, 1.0)
+    groups, output = _run(tmp_path, monkeypatch, tape, {setting: True, "TWO_PASS_REGION_CANDIDATES": [CATHAR]})
+    assert [group.engine for group in groups] == [f"{name}.blend"] * 2
+    assert all(group.renders[name].is_file() for group in groups)
+    assert output.name == "blended.wav"
+
+
+def test_a_failed_switch_leaves_only_the_ordinary_preset(tmp_path, monkeypatch, tape):
+    _ordinary_preset(monkeypatch, "switch_apl_uvr")
+    child = presets.run_child
+
+    def fail_switch(source, folder, *args):
+        if folder.name == "preset_switch_apl_uvr.blend":
+            raise RuntimeError("model unavailable")
+        return child(source, folder, *args)
+
+    monkeypatch.setattr(presets, "run_child", fail_switch)
+    groups, output = _run(tmp_path, monkeypatch, tape, {"TWO_PASS_MODEL_SWITCH": True})
+    assert [group.engine for group in groups] == ["switch_apl_uvr"] * 2
+    assert not any(map(switch.is_blended, groups))
+    assert all("switch_apl_uvr.blend" not in group.renders for group in groups)
+    assert output.name == "stitched.wav"
