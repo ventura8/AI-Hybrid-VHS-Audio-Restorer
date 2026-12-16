@@ -26,6 +26,8 @@ import numpy as np
 import soundfile as sf
 
 from modules.clip_native import DECODE_TIMEOUT_S
+from scripts.cli_paths import checked_name
+from scripts.confirm_presets_local_skip import file_sha256
 from scripts.confirm_presets_plumbing import tool
 
 RATE = 44100
@@ -50,12 +52,16 @@ class ScaledFile:
 
 
 def decode(media, wav):
-    """`media`'s first audio stream as 32-bit float at 44.1 kHz in `wav` (kept when it exists)."""
-    if not wav.exists():
+    """`media`'s first audio stream as 32-bit float at 44.1 kHz in `wav` (reused only for the same media)."""
+    stamp = wav.with_suffix(".sha256")
+    digest = file_sha256(media)
+    if not wav.exists() or not stamp.is_file() or stamp.read_text(encoding="utf-8") != digest:
         part = wav.with_suffix(".part.wav")
         command = [tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y", "-i", str(media), "-map", "0:a:0"]
         subprocess.run([*command, "-c:a", "pcm_f32le", "-ar", str(RATE), str(part)], check=True, timeout=DECODE_TIMEOUT_S)
+        stamp.write_text("", encoding="utf-8")
         part.replace(wav)
+        stamp.write_text(digest, encoding="utf-8")
     return wav
 
 
@@ -121,14 +127,14 @@ def scene_regions(group, groups, total):
 
 
 def blend_layers(choices, groups, wavs, total):
-    """A `region_blend.Layer` per winning candidate over the scenes of the groups it won."""
+    """A `region_blend.Layer` per winning candidate and gain over the scenes of the groups it won."""
     from modules import region_blend
 
     layers = {}
     for group, (winner, gain) in zip(groups, choices):
         if winner is None:
             continue
-        layer = layers.setdefault(winner, region_blend.Layer(ScaledFile(wavs[winner], gain), []))
+        layer = layers.setdefault((winner, gain), region_blend.Layer(ScaledFile(wavs[winner], gain), []))
         layer.regions.extend(scene_regions(group, groups, total))
     return list(layers.values())
 
@@ -141,14 +147,18 @@ def winner_of(entry, gains):
     return (None, 1.0) if name == judge.INCUMBENT else (name, gains[name])
 
 
+def _renders(tape, args):
+    renders = {"incumbent": render_of(args.incumbent, tape)}
+    renders.update({name: render_of(where, tape) for name, where in args.candidates.items()})
+    return {name: path for name, path in renders.items() if path is not None}
+
+
 def prepare(tape, args):
     """The tape's folder, its source wav and `{name: wav}` of the incumbent and every candidate found."""
     folder = Path(args.work) / tape
     folder.mkdir(parents=True, exist_ok=True)
     original = decode(Path(args.src) / f"{tape}.mkv", folder / "original.wav")
-    renders = {"incumbent": render_of(args.incumbent, tape)}
-    renders.update({name: render_of(where, tape) for name, where in args.candidates.items()})
-    wavs = {name: decode(path, folder / f"out_{name}.wav") for name, path in renders.items() if path is not None}
+    wavs = {name: decode(path, folder / f"out_{name}.wav") for name, path in _renders(tape, args).items()}
     return folder, original, wavs
 
 
@@ -225,10 +235,20 @@ def study(tape, args):
 def cached(tape, args):
     """`study`, kept in `<work>/<tape>/study.json`."""
     report = Path(args.work) / tape / "study.json"
+    from modules.ear import playback_calibration
+
+    key = {
+        "source": file_sha256(Path(args.src) / f"{tape}.mkv"),
+        "renders": {name: file_sha256(path) for name, path in _renders(tape, args).items()},
+        "ramp": args.ramp,
+        "listener": playback_calibration.selected(),
+    }
     if report.exists():
-        return json.loads(report.read_text(encoding="utf-8"))
+        held = json.loads(report.read_text(encoding="utf-8"))
+        if held.pop("cache_key", None) == key:
+            return held
     result = study(tape, args)
-    report.write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
+    report.write_text(json.dumps({**result, "cache_key": key}, indent=1, default=str), encoding="utf-8")
     return result
 
 
@@ -244,7 +264,15 @@ def parse_args(argv=None):
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--ramp", type=float, default=0.5)
     args = parser.parse_args(argv)
-    args.candidates = dict(item.split("=", 1) for item in args.candidate)
+    args.candidates = {}
+    taken = {"incumbent", "source", "blend"}
+    for item in args.candidate:
+        name, sep, folder = item.partition("=")
+        checked_name(name, "--candidate")
+        if not sep or not folder or name.casefold() in taken:
+            parser.error(f"invalid or reserved candidate: {item}")
+        taken.add(name.casefold())
+        args.candidates[name] = folder
     return args
 
 

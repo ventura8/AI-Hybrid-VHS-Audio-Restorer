@@ -17,7 +17,7 @@ cathar_declip_first, declip_verdict), which act before pass 1 cuts. The driver r
 rv2 step without `--all-inputs`: the skip proof renders one one-scene input, so a key that moves only some tapes (a hum
 family mismatch) would pass it and every other one-scene input would be counted identical. The list is explicit and
 not exhaustive: any other key that acts outside two-pass (scanner, pre-conditioning, chain, suppressor, polish, mux)
-belongs here too.
+belongs here too. A segmenter switch also needs every input because the default cuts cannot prove its skip.
 """
 
 import json
@@ -38,6 +38,8 @@ SINGLE_PASS_KEYS = (
     "suppress_cepstral_smoothing",
     "suppress_omlsa_gain",
     "reference_suppress_soft_guard",
+    "two_pass_tracked_print",
+    "two_pass_control_curves",
     "two_pass_wow_correct",
     "two_pass_wow_hum_confirm",
     "cathar_declip_threshold_mode",
@@ -71,9 +73,13 @@ def skipping_steps(steps):
 
 def check_features(features, steps, all_inputs):
     """Stops the run when a single-pass key meets a step that skips one-scene inputs without `--all-inputs`."""
-    keys = [] if all_inputs else single_pass_keys(features)
     skipping = skipping_steps(steps)
-    if keys and skipping:
+    if all_inputs or not skipping:
+        return
+    keys = single_pass_keys(features)
+    if "two_pass_segmenter" in features:
+        raise SystemExit("--feature two_pass_segmenter changes the scene counts used for skipping: add --all-inputs")
+    if keys:
         raise SystemExit(
             f"--feature {', '.join(keys)} changes the single pass too, so the {', '.join(skipping)} step's one-scene skip "
             "is unsound for it: add --all-inputs (every input rendered on both sides, no skip proof), or run only "

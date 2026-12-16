@@ -45,10 +45,14 @@ def test_decode_runs_ffmpeg_once(tmp_path, monkeypatch):
     monkeypatch.setattr(study.subprocess, "run", fake_run)
     monkeypatch.setattr(study, "tool", lambda name: f"/bin/{name}")
     wav = tmp_path / "o.wav"
+    (tmp_path / "in.mkv").write_bytes(b"first")
     assert study.decode(tmp_path / "in.mkv", wav) == wav
     assert wav.read_bytes() == b"x"
     study.decode(tmp_path / "in.mkv", wav)
     assert calls == [True]
+    (tmp_path / "in.mkv").write_bytes(b"other")
+    study.decode(tmp_path / "in.mkv", wav)
+    assert calls == [True, True]
 
 
 @pytest.mark.usefixtures("ear")
@@ -75,6 +79,7 @@ def test_matched_writes_the_scaled_render(tmp_path):
 
 def _fake_pass_one(monkeypatch, scenes):
     """Pass 1 stubbed with `scenes`; groups of one scene each, cuts copying the render."""
+    monkeypatch.setattr(study, "decode", lambda _media, wav: wav)
     monkeypatch.setattr(vhs_analysis, "analyse", lambda *_args: "analysis")
     monkeypatch.setattr(vhs_segments, "segment", lambda *_args: SimpleNamespace(scenes=scenes, rate=10))
     groups = [SimpleNamespace(scenes=[scene], key=("k", "speech"), seconds=lambda _rate: 1.0) for scene in scenes]
@@ -94,6 +99,7 @@ def _renders(tmp_path, tape, names):
     folder = tmp_path / "work" / tape
     folder.mkdir(parents=True)
     _wav(folder / "original.wav")
+    (tmp_path / f"{tape}.mkv").write_bytes(b"source")
     for name in names:
         where = tmp_path / name
         where.mkdir()
@@ -138,13 +144,23 @@ def test_study_without_a_blend(tmp_path, monkeypatch):
 
 def test_cached_writes_then_reads(tmp_path, monkeypatch):
     """The study runs once and is read back from its JSON."""
-    (tmp_path / "t").mkdir()
+    _renders(tmp_path, "t", ["inc", "b"])
     calls = []
-    monkeypatch.setattr(study, "study", lambda tape, _args: calls.append(tape) or {"tape": tape})
-    args = SimpleNamespace(work=str(tmp_path))
+
+    def record(tape, _args):
+        calls.append(tape)
+        return {"tape": tape}
+
+    monkeypatch.setattr(study, "study", record)
+    args = _args(tmp_path, {"b": str(tmp_path / "b")})
     assert study.cached("t", args) == {"tape": "t"}
     assert study.cached("t", args) == {"tape": "t"}
     assert calls == ["t"]
+    args.ramp = 1.0
+    study.cached("t", args)
+    (tmp_path / "b" / "t_Auto_Cleaned.mkv").write_bytes(b"changed")
+    study.cached("t", args)
+    assert calls == ["t"] * 3
 
 
 class _InlinePool:

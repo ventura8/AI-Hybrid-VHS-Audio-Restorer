@@ -144,8 +144,7 @@ def test_a_material_trip_on_a_tata_tape_and_rv2_drift_refuse(tmp_path):
 
 
 def test_a_clean_run_ships(tmp_path):
-    clean = LOCAL_TRIPS.replace("material   1", "material   0").replace("*pump", "pump")
-    run = _run(tmp_path, local_trips=clean, heldout="P      speech     trips   0 material   0 /   5  {}\n", hiss=(-0.5, -0.3))
+    run = _clean_run(tmp_path, heldout=True)
     text = rep.report([run])
     assert "Verdict: ships." in text and "| held-out | 5 | 0 | 0 | n/a |" in text
 
@@ -154,9 +153,17 @@ def _ships(run):
     return rep.run_section(run)[-2]
 
 
-def _clean_run(tmp_path):
-    clean = LOCAL_TRIPS.replace("material   1", "material   0").replace("*pump", "pump")
-    return _run(tmp_path, local_trips=clean, hiss=(-0.5, -0.3))
+def _clean_run(tmp_path, heldout=False):
+    clean = "P speech trips 0 material 0 / 4 {}\n# step complete\n"
+    run = _run(tmp_path, local_trips=clean, heldout="P speech trips 0 material 0 / 5 {}\n" if heldout else None, hiss=(-0.5, -0.3))
+    (run / "ia_confirm_trips.txt").write_text(clean.replace("/ 4", "/ 50"), encoding="utf-8")
+    rows = {name: {"trips": {}, "hiss": {}} for name in TATA_ROWS}
+    rows["001_Tele7abc"]["hiss"] = {"x": -0.5}
+    local = {"summary": {"of": 4, "scored": 4, "tripped": 0}, "rows": rows}
+    (run / "local_verdict.json").write_text(_complete(local), encoding="utf-8")
+    if heldout:
+        (run / "heldout_verdict.json").write_text(_complete({"summary": {"of": 5, "scored": 5}, "rows": {}}), encoding="utf-8")
+    return run
 
 
 def _joined(run, lsd_move, scored=2):

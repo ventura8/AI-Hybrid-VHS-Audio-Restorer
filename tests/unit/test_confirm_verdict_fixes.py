@@ -92,13 +92,10 @@ def test_untracked_code_in_the_incumbent_is_refused(ctx, monkeypatch):
         plumbing.check_incumbent(ctx)
 
 
-def test_the_stored_renders_need_a_multi_scene_clip_and_a_clip(ctx, monkeypatch):
-    monkeypatch.setattr(driver, "night_scene_counts", lambda c, names, label: {n: 1 for n in names})
-    with pytest.raises(SystemExit, match="no multi-scene clip"):
-        driver.proof_clips(ctx, "new")
-    with pytest.raises(SystemExit, match="no clip to prove"):
-        driver._prove_stored(ctx, "fix", [])
-    assert driver.PROOF_CLIPS["fix"] == 3
+def test_legacy_sample_proof_cannot_authorize_stored_audio(ctx):
+    record = {"key": driver.provenance_key(ctx), "same": True, "clips": ["other"]}
+    (ctx.work / "provenance_fix.json").write_text(json.dumps(record), encoding="utf-8")
+    assert driver.incumbent_output(ctx, "000_tape") is None
 
 
 def test_the_candidates_tune_run_imports_its_own_modules(ctx, monkeypatch, tmp_path):
@@ -112,3 +109,44 @@ def test_the_candidates_tune_run_imports_its_own_modules(ctx, monkeypatch, tmp_p
     folder = driver.tune_render(ctx, ("rv2", "P", candidate, "rv2_test", ["x"]), [row], tmp_path)
     assert seen == {"cwd": candidate, "env": {"PYTHONPATH": str(candidate)}}
     assert Path(folder).is_relative_to(candidate / "experiments")
+
+
+@pytest.mark.parametrize("code, present", [(1, True), (0, False)])
+def test_bad_tune_batch_blocks_baseline_marker(ctx, monkeypatch, code, present):
+    row = {"excerpt": "one.mkv", "source_wav": "one.src.wav"}
+    ctx.checked = True
+    folder = ctx.incumbent / "experiments/tune_check/runs/auto__rv2_incumbent/excerpts"
+    folder.mkdir(parents=True)
+    if present:
+        (folder / "one_Auto_Cleaned.mkv").write_bytes(b"audio")
+    monkeypatch.setattr(driver, "run", lambda *args, **kwargs: code)
+    driver.tune_render(ctx, ("rv2", "S", ctx.incumbent, "check", None), [row], ctx.work)
+    assert ctx.render_failures
+
+
+def test_failed_tabulation_exits_nonzero(ctx, monkeypatch):
+    _calls(monkeypatch, code=1)
+    driver.confirm_trips(ctx, ctx.work, ctx.work / "trips.txt")
+    with pytest.raises(SystemExit):
+        driver.stop_on_render_failures(ctx)
+
+
+def test_failed_validation_cannot_seed_resume(ctx, monkeypatch):
+    def fail(_ctx, cmd, *_args):
+        Path(cmd[cmd.index("--report") + 1]).write_text("{}", encoding="utf-8")
+        return 1
+
+    monkeypatch.setattr(driver, "run", fail)
+    path = ctx.work / "score.json"
+    assert driver.validate(ctx, "src", "old", "new", path, ctx.work) is None
+    assert not path.exists()
+    with pytest.raises(SystemExit):
+        driver.stop_on_render_failures(ctx)
+
+
+def test_abstained_measurement_excluded_from_local_tally(ctx):
+    report = _report(ctx.work, {"a": 0.0}, {"a": 3.0})
+    data = json.loads(report.read_text(encoding="utf-8"))
+    data["variants"]["S"]["alignment"] = {"status": "abstained"}
+    report.write_text(json.dumps(data), encoding="utf-8")
+    assert driver.write_verdict(ctx, [report], 1, ctx.work / "verdict.json") is None

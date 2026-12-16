@@ -42,9 +42,9 @@ incumbent's renders stay shared. --split laptop|desktop renders one half of ever
 A one-scene input returns to the single pass byte for byte, so presets cannot change it: ia and rv2 run pass 1 on every
 input (the `scenes` subcommand: two_pass._segmentation on the extraction the app makes) and render the candidate only
 where it reads 2 or more scenes; a one-scene input counts as identical. Each set proves the skip once on one
-one-scene input rendered by both sides (identical decoded audio, `<set>_skip_proof.json`). Incumbents are reused
-where they exist: night/fix, then night/new once a fresh incumbent render matches it (new_check.json), then earlier
-runs' renders. One restore batch runs at a time (host RAM); each logs a measured ETA once 3 of its outputs exist.
+one-scene input rendered by both sides (identical decoded audio, `<set>_skip_proof.json`). Only this driver's own
+revision- and config-keyed incumbents are reused. The overnight test's stored outputs cannot prove another tape's
+provenance. One restore batch runs at a time (host RAM); each logs a measured ETA once 3 of its outputs exist.
 Every step resumes. See the output-quality-harness skill, "Confirming two-pass presets".
 
 --all-inputs renders every ia and rv2 input on both sides instead (no scene count, no skip proof), for a key that also
@@ -71,6 +71,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path, PureWindowsPath
 
 import yaml
@@ -84,7 +85,6 @@ from scripts import confirm_presets_processes as processes
 from scripts import confirm_presets_search as search_settings
 from scripts.cli_paths import checked_name, checked_number, checked_python, checked_token, confined_path, scratch_dir
 from scripts.confirm_presets_plumbing import (
-    GIT_TIMEOUT_S,
     audio_sha,
     check_incumbent,
     main_worktree,
@@ -101,6 +101,8 @@ from scripts.confirm_presets_skips import record_skips
 from scripts.confirm_presets_skips import report as report_skips
 from scripts.confirm_presets_tally import (
     STEP_COMPLETE,
+    aligned_pair,
+    aligned_report,
     fixture_targets,
     key_tag,
     local_names,
@@ -110,6 +112,7 @@ from scripts.confirm_presets_tally import (
     other_jobs,
     row_wanted,
     rv2_summary,
+    selected_reports,
     split_rows,
     strict_trips,
     unread_both,
@@ -150,6 +153,8 @@ class Context:
         }
         self.checked = False
         self.render_failures = []
+        self.step_failures = []
+        self.incumbent_paths = {}
         self.render_skips = {}
         self.search = search_settings.from_args(args)
         self.features = feature_settings.from_args(args)
@@ -289,11 +294,15 @@ def confirm_trips(ctx, reports, out_txt):
         "--verbose",
     ]
     code = mark_complete(out_txt, run(ctx, cmd, ctx.candidate, out_txt, fresh=True))
+    if code:
+        ctx.step_failures.append(out_txt.name)
     ctx.log(f"confirm_trips {reports.name}: exit {code}, {out_txt}")
     return code
 
 
 def validate(ctx, source, base, new, report, cache):
+    """Only publish a complete, aligned score. A failed scorer may have left output behind."""
+    pending = report.with_suffix(f".{uuid.uuid4().hex[:12]}.pending")
     cmd = [
         ctx.python,
         "scripts/validate_restoration.py",
@@ -303,11 +312,17 @@ def validate(ctx, source, base, new, report, cache):
         "--metrics",
         "dsp",
         "--report",
-        report,
+        pending,
         "--cache-dir",
         cache,
     ]
-    return report if run(ctx, cmd, ctx.candidate, report.with_suffix(".log")) == 0 and report.exists() else None
+    if run(ctx, cmd, ctx.candidate, report.with_suffix(".log")) or not pending.is_file():
+        ctx.step_failures.append(report.name)
+        return None
+    if not aligned_report(pending):
+        ctx.log(f"{report.stem}: alignment abstained, excluded")
+        return None
+    return pending.replace(report)
 
 
 # ----------------------------------------------------------------------------- the night's inputs and renders
@@ -362,77 +377,22 @@ def _settle(ctx, folder, names, code):
         ctx.render_failures.append(folder.name)
 
 
-STORED = ("fix", "new")
-PROOF_CLIPS = {"fix": 3, "new": 3}
-
-
 def provenance_key(ctx):
     """What a stored incumbent must have been rendered by: the incumbent revision and its config.yaml's digest."""
     base = {"rev": ctx.rev, "config_sha256": hashlib.sha256(incumbent_config(ctx).encode("utf-8")).hexdigest()}
     return mode_settings.key(ctx, base)
 
 
-def _shortest_first(ctx, label):
-    """The night/<label> clips, shortest light copy first."""
-    names = [n for n in night_names(ctx) if first_output(ctx.night / label, n)]
-    return sorted(names, key=lambda n: (ctx.night / "src" / f"{n}.mkv").stat().st_size)
-
-
-def _multi_scene(counts, name):
-    count = counts.get(name)
-    return isinstance(count, int) and count >= 2
-
-
-def proof_clips(ctx, label):
-    """The night/<label> clips a fresh render must reproduce: the shortest with 2+ scenes, then the shortest others."""
-    names = _shortest_first(ctx, label)
-    counts = night_scene_counts(ctx, names[: PROOF_CLIPS[label] * 4], label)
-    multi = _first_multi(names, counts, label)
-    return (multi + [n for n in names if n not in multi])[: PROOF_CLIPS[label]]
-
-
-def _first_multi(names, counts, label):
-    """The shortest multi-scene clip, as a list; none among `names` stops the run."""
-    multi = [n for n in names if _multi_scene(counts, n)][:1]
-    if names and not multi:
-        raise SystemExit(f"night/{label}: no multi-scene clip to prove it on")
-    return multi
-
-
 def night_scene_counts(ctx, names, label):
     """Pass 1's scene counts of night light copies (the scenes subcommand, cached in the work root)."""
     listing = ctx.work / f"proof_{label}_inputs.txt"
     listing.write_text("\n".join(str(ctx.night / "src" / f"{n}.mkv") for n in names), encoding="utf-8")
-    record = ctx.work / "scenes_night.json"
-    cmd = [ctx.python, "-m", "scripts.confirm_two_pass_presets", SCENES, record, ctx.work / "scenes_night", listing]
+    inputs = local_skip.source_key(ctx.night / "src" / f"{n}.mkv" for n in names)
+    cache = ctx.work / f"scenes_night_{key_tag([local_skip.code_state(ctx.candidate), inputs])}"
+    record = cache.with_suffix(".json")
+    cmd = [ctx.python, "-m", "scripts.confirm_two_pass_presets", SCENES, record, cache, listing]
     run(ctx, cmd, ctx.candidate, ctx.work / "scenes_night.log")
     return json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
-
-
-def stored_is_current(ctx, label):
-    """Whether night/<label> holds the incumbent revision's renders: proven once per revision and config by fresh
-    renders of PROOF_CLIPS[label] clips (a multi-scene one first), compared on decoded audio; recorded in the work root."""
-    record, key = ctx.work / f"provenance_{label}.json", provenance_key(ctx)
-    held = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
-    if held.get("key") == key:
-        return held["same"]
-    clips = proof_clips(ctx, label)
-    same = _prove_stored(ctx, label, clips)
-    record.write_text(json.dumps({"key": key, "clips": clips, "same": same}), encoding="utf-8")
-    ctx.log(
-        f"night/{label} {'matches' if same else 'does NOT match'} fresh {ctx.rev} renders of {clips}: {'reused' if same else 'not reused'}"
-    )
-    return same
-
-
-def _prove_stored(ctx, label, clips):
-    """Fresh incumbent renders of `clips` against night/<label>'s: all identical on decoded audio (and at least one)."""
-    if not clips:
-        raise SystemExit(f"night/{label}: no clip to prove it on")
-    check_incumbent(ctx)
-    folder = ctx.work / f"provenance_{label}"
-    render_folder(ctx, folder, ctx.incumbent, incumbent_config(ctx), clips)
-    return bool(clips) and all(_same_audio(first_output(folder, n), first_output(ctx.night / label, n)) for n in clips)
 
 
 def _same_audio(fresh, stored):
@@ -440,13 +400,9 @@ def _same_audio(fresh, stored):
 
 
 def incumbent_output(ctx, name):
-    """A stored incumbent render proven to be the incumbent revision's (night/fix, then night/new; auto renders, so
-    never in another mode), else this driver's own."""
-    for label in STORED if mode_settings.is_auto(ctx) else ():
-        found = first_output(ctx.night / label, name)
-        if found and stored_is_current(ctx, label):
-            return found
-    return first_output(incumbent_folder(ctx), name, mode_settings.suffix(ctx))
+    """Only a driver render for this revision and tape can serve as the incumbent."""
+    folder = getattr(ctx, "incumbent_paths", {}).get(name, incumbent_folder(ctx))
+    return first_output(folder, name, mode_settings.suffix(ctx))
 
 
 def incumbent_folder(ctx):
@@ -455,10 +411,18 @@ def incumbent_folder(ctx):
 
 
 def ensure_incumbents(ctx, names):
-    missing = [n for n in names if incumbent_output(ctx, n) is None]
-    if missing:
+    """Reuse the checked revision's outputs only while their staged source still matches."""
+    folder = incumbent_folder(ctx)
+    pending = {}
+    for name in names:
+        previous = first_output(folder, name, mode_settings.suffix(ctx))
+        target = local_skip.incumbent_target(folder, ctx.night / "src" / f"{name}.mkv", previous)
+        ctx.incumbent_paths[name] = target
+        if not incumbent_output(ctx, name):
+            pending.setdefault(target, []).append(name)
+    for target, missing in pending.items():
         check_incumbent(ctx)
-        render_folder(ctx, incumbent_folder(ctx), ctx.incumbent, incumbent_config(ctx), missing)
+        render_folder(ctx, target, ctx.incumbent, incumbent_config(ctx), missing)
 
 
 # ----------------------------------------------------------------------------- local tapes
@@ -467,7 +431,8 @@ def ensure_incumbents(ctx, names):
 def step_local(ctx, out, presets, args):
     names = feature_settings.half(local_names(night_names(ctx), checked_only(args.only)), ctx.split)
     ensure_incumbents(ctx, names)
-    tag = key_tag(proof_key(ctx, presets))
+    sources = (ctx.night / "src" / f"{name}.mkv" for name in local_names(night_names(ctx)))
+    tag = key_tag(proof_key(ctx, presets, sources))
     cand, scores = out / f"cand_{tag}", out / f"scores_{tag}"
     local_skip.render_local(ctx, cand, presets, names, sys.modules[__name__])
     scores.mkdir(exist_ok=True)
@@ -480,14 +445,17 @@ def step_local(ctx, out, presets, args):
         return validate(ctx, ctx.night / "src" / f"{name}.mkv", base, new, report, ctx.work / "cache_local")
 
     trips = out / "local_confirm_trips.txt"
-    if write_verdict(ctx, [r for r in pool(score, names) if r], len(names), out / "local_verdict.json", stale=(trips,)) is not None:
-        confirm_trips(ctx, scores, trips)
+    reports = [r for r in pool(score, names) if r]
+    if write_verdict(ctx, reports, len(names), out / "local_verdict.json", stale=(trips,)) is not None:
+        confirm_trips(ctx, selected_reports(scores, reports), trips)
 
 
 def write_verdict(ctx, reports, expected, path, stale=()):
     """The strict tata_v4 tally of `reports` (of `expected` inputs) written to `path`; returns its summary, or None when
     0 of `expected` were scored (nothing written, `path` and `stale` removed: the step stays incomplete for the
     resume)."""
+    reports = [report for report in reports if aligned_report(report)]
+    check_count(ctx, path.stem, expected, len(reports))
     if nothing_scored(path, expected, len(reports), ctx.log, stale=stale):
         return None
     grid = yaml.safe_load((ctx.candidate / GRID_REL).read_text(encoding="utf-8"))
@@ -499,6 +467,12 @@ def write_verdict(ctx, reports, expected, path, stale=()):
 
 
 # ----------------------------------------------------------------------------- IA and realistic-v2
+
+
+def check_count(ctx, step, expected, scored):
+    """An incomplete score must not let an unattended caller mark this step done."""
+    if expected != scored:
+        ctx.step_failures.append(f"{step} scored {scored}/{expected}")
 
 
 def source_dir(ctx, kind):
@@ -533,12 +507,15 @@ def source_excerpt(ctx, kind, row):
     return source_dir(ctx, kind) / EXCERPTS / row[EXCERPT]
 
 
-def split_by_scenes(ctx, kind, manifest, out):
+def split_by_scenes(ctx, kind, manifest, out, scene_tag=None):
     if ctx.all_inputs:
         return inputs_mode.every_row(ctx, kind, manifest[EXCERPTS])
-    record, listing = ctx.work / f"scenes_{kind}.json", out / f"{kind}_inputs.txt"
+    if scene_tag is None:
+        scene_tag = key_tag(_set_key(ctx, kind, [], manifest[EXCERPTS]))
+    cache = ctx.work / f"scenes_{kind}_{scene_tag}"
+    record, listing = cache.with_suffix(".json"), out / f"{kind}_inputs.txt"
     listing.write_text("\n".join(str(source_excerpt(ctx, kind, row)) for row in manifest[EXCERPTS]), encoding="utf-8")
-    cmd = [ctx.python, "-m", "scripts.confirm_two_pass_presets", SCENES, record, ctx.work / f"scenes_{kind}", listing]
+    cmd = [ctx.python, "-m", "scripts.confirm_two_pass_presets", SCENES, record, cache, listing]
     run(ctx, cmd, ctx.candidate, out / f"{kind}_scenes.log")
     multi, single = split_rows(manifest[EXCERPTS], json.loads(record.read_text(encoding="utf-8")))
     multi = feature_settings.half(multi, ctx.split, lambda row: Path(row[EXCERPT]).stem)
@@ -584,7 +561,7 @@ def tune_render(ctx, spec, rows, out):
         check_incumbent(ctx)
 
     def count():
-        return len(list(folder.glob(f"*{mode_settings.suffix(ctx)}.*"))) if folder.exists() else 0
+        return len(list(folder.glob(f"*{mode_settings.suffix(ctx)}.*")))
 
     cmd = [
         ctx.python,
@@ -598,13 +575,19 @@ def tune_render(ctx, spec, rows, out):
     progress = (f"{kind} {label}", count, len(manifest[EXCERPTS]))
     code = run(ctx, cmd, repo, out / f"{kind}_{label}_render.log", progress=progress, env={"PYTHONPATH": str(repo)})
     ctx.log(f"{kind} {label}: {len(manifest['excerpts'])} clips in {name}, exit {code}")
+    if _failed_batch(ctx, code, folder, rows):
+        ctx.render_failures.append(name)
     return folder
+
+
+def _failed_batch(ctx, code, folder, rows):
+    return code != 0 or any(rendered(folder, row, mode_settings.suffix(ctx)) is None for row in rows)
 
 
 def rendered(folder, row, suffix=SUFFIX):
     excerpt = Path(row[EXCERPT])
     path = Path(folder) / f"{excerpt.stem}{suffix}{excerpt.suffix}"
-    return path if path.exists() else None
+    return path if path.is_file() else None
 
 
 def path_stem(path):
@@ -612,7 +595,7 @@ def path_stem(path):
     return PureWindowsPath(path).stem
 
 
-def night_renders(ctx, tag, presets, wanted):
+def night_renders(ctx, tag, presets, wanted, key):
     """IA renders from the night's light copies: {'S', 'P', 'src': fn(row)}."""
     stems = {path_stem(p): n for n, p in night_names(ctx).items()}
 
@@ -621,7 +604,7 @@ def night_renders(ctx, tag, presets, wanted):
 
     names = [name(row) for row in wanted]
     ensure_incumbents(ctx, names)
-    cand = ctx.work / f"cand_ia_{tag}_{key_tag(proof_key(ctx, presets))}"
+    cand = ctx.work / f"cand_ia_{tag}_{key_tag(key)}"
     if names:
         render_folder(ctx, cand, ctx.candidate, candidate_config(ctx, presets), names)
     return {
@@ -631,12 +614,12 @@ def night_renders(ctx, tag, presets, wanted):
     }
 
 
-def renders(ctx, kind, tag, presets, out, wanted, max_clips):
+def renders(ctx, kind, tag, presets, out, wanted, max_clips, key):
     """{'S', 'P': fn(row) -> render, 'src': fn(row) -> the input both rendered} for `wanted`."""
     if kind == "ia":
-        return night_renders(ctx, tag, presets, wanted)
+        return night_renders(ctx, tag, presets, wanted, key)
     suffix = f"_dry{max_clips}" if max_clips else ""
-    tag = f"{tag}_{key_tag(proof_key(ctx, presets))}"
+    tag = f"{tag}_{key_tag(key)}"
     s_folder = tune_render(ctx, (kind, "S", ctx.incumbent, f"{mode_settings.base_set(ctx, kind)}{suffix}", None), wanted, out)
     p_folder = tune_render(ctx, (kind, "P", ctx.candidate, f"{kind}_v151_{tag}{suffix}", presets), wanted, out)
     return {
@@ -646,18 +629,20 @@ def renders(ctx, kind, tag, presets, out, wanted, max_clips):
     }
 
 
-def proof_key(ctx, presets):
-    """The skip proof's key: the incumbent's revision and config, the candidate's commit and config with `presets`."""
-    head = subprocess.run(
-        [tool("git"), "-C", str(ctx.candidate), "rev-parse", "HEAD"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=GIT_TIMEOUT_S,
-    ).stdout.strip()
+def proof_key(ctx, presets, sources):
+    """Bind the candidate, scores and proofs to the code, configuration and source set shared by both halves."""
+    state = local_skip.code_state(ctx.candidate)
     candidate = hashlib.sha256(candidate_config(ctx, presets).encode("utf-8")).hexdigest()
-    return {**provenance_key(ctx), "candidate": head, "candidate_config_sha256": candidate}
+    inputs = local_skip.source_key(sources)
+    return {**provenance_key(ctx), "candidate": state, "candidate_config_sha256": candidate, "inputs": inputs}
+
+
+def _set_key(ctx, kind, presets, rows):
+    sources = [source_excerpt(ctx, kind, row) for row in rows]
+    if kind == "ia":
+        stems = {path_stem(p): n for n, p in night_names(ctx).items()}
+        sources += [ctx.night / "src" / f"{stems[path_stem(row[EXCERPT])]}.mkv" for row in rows]
+    return proof_key(ctx, presets, sources)
 
 
 def prove_skip(ctx, kind, side, row, out, key):
@@ -682,11 +667,13 @@ def prepare_set(ctx, kind, tag, presets, out, max_clips, only=None):
     max_clips = checked_number(max_clips, "--max-clips", kind=int)
     only = checked_only(only)
     manifest = source_manifest(ctx, kind, max_clips, only)
-    multi, single = split_by_scenes(ctx, kind, manifest, out)
+    key = _set_key(ctx, kind, presets, source_manifest(ctx, kind)[EXCERPTS])
+    scene_tag = key_tag([key["candidate"], key["inputs"]])
+    multi, single = split_by_scenes(ctx, kind, manifest, out, scene_tag)
     inputs_mode.record(out, kind, ctx.all_inputs)
-    key = proof_key(ctx, presets)
     proof = single[0] if single and not proof_current(out / f"{kind}_skip_proof.json", key) else None
-    side = renders(ctx, kind, tag, presets, out, multi + ([proof] if proof else []), max_clips)
+    side = renders(ctx, kind, tag, presets, out, multi + ([proof] if proof else []), max_clips, key)
+    side["key"] = key
     if proof:
         prove_skip(ctx, kind, side, proof, out, key)
     return multi, single, side
@@ -694,7 +681,7 @@ def prepare_set(ctx, kind, tag, presets, out, max_clips, only=None):
 
 def step_ia(ctx, out, tag, presets, args):
     multi, single, side = prepare_set(ctx, "ia", tag, presets, out, args.max_clips, args.only)
-    reports = out / f"reports_ia_{key_tag(proof_key(ctx, presets))}"
+    reports = out / f"reports_ia_{key_tag(side['key'])}"
     reports.mkdir(exist_ok=True)
 
     def score(row):
@@ -704,11 +691,12 @@ def step_ia(ctx, out, tag, presets, args):
             return report if report.exists() else None
         return validate(ctx, side["src"](row), base, new, report, out / "cache_ia")
 
-    done = [r for r in pool(score, multi) if r]
+    done = [r for r in pool(score, multi) if r and aligned_report(r)]
+    check_count(ctx, "ia", len(multi), len(done))
     ctx.log(f"ia: scored {len(done)} of {len(multi)} multi-scene clips ({len(single)} one-scene clips identical, 0 trips)")
     trips = out / "ia_confirm_trips.txt"
     if write_summary(out / "ia_summary.json", len(multi), len(done), stale=(trips,)):
-        confirm_trips(ctx, reports, trips)
+        confirm_trips(ctx, selected_reports(reports, done), trips)
 
 
 def _score_fixture(side, row, target, tmp, score_pair):
@@ -740,7 +728,8 @@ def step_rv2(ctx, out, tag, presets, args):
     from scripts.score_reference import score_pair
 
     scores = _rv2_scores(side, fixture_targets(rv2_targets(ctx), multi), score_pair)
-    scored = sum(1 for pair in scores.values() if pair.get("S") and pair.get("P"))
+    scored = sum(aligned_pair(pair) for pair in scores.values())
+    check_count(ctx, kind, len(multi), scored)
     reference = out / f"{kind}_reference.json"
     if write_summary(out / f"{kind}_summary.json", len(multi), scored, stale=(reference,)):
         reference.write_text(json.dumps(scores, indent=1, default=str), encoding="utf-8")
@@ -825,6 +814,9 @@ def main(argv=None):
 def stop_on_render_failures(ctx):
     """Exits 1 when any render batch of the run failed, so a caller never reads a partial run as a clean one."""
     report_skips(ctx)
+    if getattr(ctx, "step_failures", None):
+        ctx.log(f"incomplete steps: {', '.join(ctx.step_failures)}")
+        raise SystemExit(1)
     if ctx.render_failures:
         ctx.log(f"render failed in {', '.join(ctx.render_failures)}: exit 1")
         raise SystemExit(1)

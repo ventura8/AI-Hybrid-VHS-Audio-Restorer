@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import re
+import shutil
 import statistics as st
 from pathlib import Path
 
@@ -180,11 +181,33 @@ def _delta(pair):
     return pair["P"]["lsd_db"] - pair["S"]["lsd_db"], pair["P"]["residual_noise_db"] - pair["S"]["residual_noise_db"]
 
 
+def selected_reports(folder, reports):
+    """A view for confirm_trips containing only the selected, aligned reports, preserving the shared resume cache."""
+    selected = list(filter(aligned_report, reports))
+    if set(selected) == set(folder.glob("*.json")):
+        return folder
+    subset = folder / key_tag(sorted(path.name for path in selected))
+    subset.mkdir(exist_ok=True)
+    for path in selected:
+        shutil.copyfile(path, subset / path.name)
+    return subset
+
+
+def aligned_pair(pair):
+    """Both sides scored without an alignment abstention, including older scores with no alignment field."""
+    return all(pair.get(side) and (pair[side].get("alignment") or {}).get("status") != "abstained" for side in ("S", "P"))
+
+
+def aligned_report(report):
+    """A validation report whose two scores may be compared."""
+    return aligned_pair(json.loads(Path(report).read_text(encoding="utf-8"))["variants"])
+
+
 def rv2_deltas(scores):
     """`{class: [(LSD move, residual noise move)]}` over the fixtures both sides scored."""
     rows = {}
     for fx, pair in scores.items():
-        if pair.get("S") and pair.get("P"):
+        if aligned_pair(pair):
             rows.setdefault(fixture_group(fx), []).append(_delta(pair))
     return rows
 

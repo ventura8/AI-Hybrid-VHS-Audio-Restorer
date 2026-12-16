@@ -15,7 +15,7 @@ from scripts import confirm_presets_mode as mode_settings
 from scripts import confirm_two_pass_presets as driver
 from scripts.confirm_presets_feature import half
 from scripts.confirm_presets_plumbing import pool, write_summary
-from scripts.confirm_presets_tally import is_wanted, key_tag
+from scripts.confirm_presets_tally import is_wanted, key_tag, selected_reports
 
 
 def holdout_names(root, only=None, max_clips=0):
@@ -28,7 +28,7 @@ def holdout_names(root, only=None, max_clips=0):
 def step_holdout(ctx, out, presets, args):
     root = Path(args.holdout_root)
     names = half(holdout_names(root, args.only, args.max_clips), getattr(ctx, "split", None))
-    tag = key_tag(driver.proof_key(ctx, presets))
+    tag = key_tag(driver.proof_key(ctx, presets, (root / "src" / f"{name}.mkv" for name in holdout_names(root))))
     cand, scores = out / f"heldout_cand_{tag}", out / f"heldout_scores_{tag}"
     driver.render_folder(ctx, cand, ctx.candidate, driver.candidate_config(ctx, presets), names, src=root / "src")
     scores.mkdir(exist_ok=True)
@@ -45,7 +45,8 @@ def step_holdout(ctx, out, presets, args):
 
     reports = [r for r in pool(score, names) if r]
     summary, trips = out / "heldout_summary.json", out / "heldout_confirm_trips.txt"
-    if driver.write_verdict(ctx, reports, len(names), out / "heldout_verdict.json", stale=(summary, trips)) is None:
+    verdict = driver.write_verdict(ctx, reports, len(names), out / "heldout_verdict.json", stale=(summary, trips))
+    if verdict is None:
         return
-    write_summary(summary, len(names), len(reports))
-    driver.confirm_trips(ctx, scores, trips)
+    write_summary(summary, len(names), verdict["scored"])
+    driver.confirm_trips(ctx, selected_reports(scores, reports), trips)

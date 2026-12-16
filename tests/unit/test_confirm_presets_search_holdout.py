@@ -120,3 +120,10 @@ def test_main_dispatches_the_holdout_step(tmp_path, monkeypatch):
     monkeypatch.setattr(driver, "IDLE_RECHECK_S", 0)
     driver.main(["--steps", "holdout", "--search", "--work-root", str(tmp_path), "--incumbent-repo", str(tmp_path)])
     assert len(ran) == 1 and (tmp_path / "none_search").is_dir()
+
+
+def test_heldout_missing_score_prevents_done(tmp_path, monkeypatch):
+    ctx, args, _ = _holdout_world(tmp_path, monkeypatch)
+    holdout.step_holdout(ctx, ctx.work, [], args)
+    with pytest.raises(SystemExit):
+        driver.stop_on_render_failures(ctx)

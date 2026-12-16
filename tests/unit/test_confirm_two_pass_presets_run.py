@@ -58,7 +58,7 @@ def test_every_step_proves_its_skip_and_logs(world, monkeypatch):
     expected = (
         "ia: 1 of 2 inputs read 2+ scenes",
         "rv2: 1 multi-scene fixtures scored (1 one-scene identical)",
-        "night/new matches fresh 04cef16 renders",
+        "incumbent checkout matches 04cef16",
     )
     assert [line for line in expected if line not in log] == []
 
@@ -79,7 +79,6 @@ def test_a_missing_render_is_logged_not_scored(world, monkeypatch):
     ctx, args = _ctx(world)
     monkeypatch.setattr(driver, "render_folder", lambda *a: None)
     monkeypatch.setattr(driver, "ensure_incumbents", lambda *a: None)
-    monkeypatch.setattr(driver, "stored_is_current", lambda ctx, label: True)
     out = world["work"] / "none"
     out.mkdir()
     driver.step_local(ctx, out, [], args)
@@ -100,21 +99,33 @@ def test_a_stale_night_new_is_not_reused(world, monkeypatch):
     (world["night"] / "new" / "018_one_Auto_Cleaned.mkv").write_bytes(b"older")
     ctx, _args = _ctx(world)
     assert driver.incumbent_output(ctx, "019_two") is None
-    record = json.loads((world["work"] / "provenance_new.json").read_text(encoding="utf-8"))
-    assert record["clips"] == ["018_one", "019_two"] and record["same"] is False
+    assert driver.incumbent_output(ctx, "018_one") is None
 
 
 def test_provenance_is_redone_when_the_revision_changes(world, monkeypatch):
     machine = _machine(monkeypatch, world)
     ctx, _args = _ctx(world)
-    assert driver.stored_is_current(ctx, "fix")
-    renders = len(machine.calls)
-    assert driver.stored_is_current(ctx, "fix")
-    assert len(machine.calls) == renders
+    driver.ensure_incumbents(ctx, ["000_tape"])
+    machine.calls.clear()
+    driver.ensure_incumbents(ctx, ["000_tape"])
+    assert not _app_calls(machine)
     ctx.rev = "other"
-    ctx.checked = True
-    driver.stored_is_current(ctx, "fix")
-    assert len(machine.calls) > renders
+    driver.ensure_incumbents(ctx, ["000_tape"])
+    assert _app_calls(machine) == [["000_tape.mkv"]]
+
+
+def _app_calls(machine):
+    return [cmd[2:] for cmd in machine.calls if cmd[1].endswith("restore_audio_hybrid.py")]
+
+
+def test_three_matching_samples_do_not_prove_a_fourth_tape(world, monkeypatch):
+    _machine(monkeypatch, world)
+    ctx, _ = _ctx(world)
+    for name in driver.night_names(ctx):
+        audio = b"stale" if name == "019_two" else b"audio"
+        (ctx.night / "new" / f"{name}_Auto_Cleaned.mkv").write_bytes(audio)
+    driver.ensure_incumbents(ctx, ["019_two"])
+    assert driver.incumbent_output(ctx, "019_two").read_bytes() == b"audio"
 
 
 def test_an_unsound_skip_stops_the_run(world):
@@ -150,3 +161,59 @@ def _joined_root(tmp_path):
         (root / "tune" / "excerpts" / row["excerpt"]).write_bytes(b"clip")
     (root / "en" / "join00_hiss_target.wav").write_bytes(b"t")
     return root
+
+
+@pytest.mark.parametrize("change", ["source", "code"])
+def test_candidate_and_scores_refresh_after_a_change(world, monkeypatch, change):
+    machine = _machine(monkeypatch, world)
+    ctx, args = _ctx(world)
+    driver.step_local(ctx, ctx.work, [], args)
+    machine.calls.clear()
+    if change == "source":
+        (ctx.night / "src" / "001_tata.mkv").write_bytes(b"edited")
+    else:
+        monkeypatch.setattr(driver.local_skip, "code_state", lambda repo: {"head": "abc", "diff_sha256": "edited"})
+    driver.step_local(ctx, ctx.work, [], args)
+    assert _app_calls(machine)
+    assert any("--report" in cmd for cmd in machine.calls)
+
+
+@pytest.mark.parametrize("step", ["local", "ia"])
+def test_only_tabulates_selected_reports(world, monkeypatch, step):
+    machine = _machine(monkeypatch, world)
+    ctx, args = _ctx(world, ["--steps", step, "--all-inputs"])
+    driver.run_steps(ctx, ctx.work, "none", args)
+    name = "000_tape" if step == "local" else "two"
+    args.only = (name,)
+    machine.calls.clear()
+    driver.run_steps(ctx, ctx.work, "none", args)
+    assert _tabulated(machine) == [name]
+    assert not _app_calls(machine)
+    assert not any("--report" in cmd for cmd in machine.calls)
+
+
+def _tabulated(machine):
+    folder = [cmd[cmd.index("--candidate") + 1][2:] for cmd in machine.calls if "--candidate" in cmd][-1]
+    return [path.stem for path in driver.Path(folder).glob("*.json")]
+
+
+def test_untracked_candidate_module_invalidates_resume(world, monkeypatch):
+    ctx, _ = _ctx(world)
+    module = ctx.candidate / "modules" / "new.py"
+    module.parent.mkdir()
+    module.write_text("x = 1", encoding="utf-8")
+    monkeypatch.setattr(driver.local_skip, "_git", lambda repo, *args: "modules/new.py" if "ls-files" in args else "same")
+    before = driver.proof_key(ctx, [], [])
+    module.write_text("x = 2", encoding="utf-8")
+    assert before != driver.proof_key(ctx, [], [])
+
+
+def test_reference_abstention_leaves_step_incomplete(world, monkeypatch):
+    ctx, args = _ctx(world)
+    _machine(monkeypatch, world)
+    unaligned = {"alignment": {"status": "abstained"}, "lsd_db": 0.1, "residual_noise_db": -1}
+    monkeypatch.setattr(driver, "_rv2_scores", lambda *_args: {"one": {"S": unaligned, "P": unaligned}})
+    driver.step_rv2(ctx, ctx.work, "none", [], args)
+    assert not (ctx.work / "rv2_summary.json").exists()
+    with pytest.raises(SystemExit):
+        driver.stop_on_render_failures(ctx)

@@ -87,7 +87,26 @@ def code_state(repo):
     """The candidate checkout's commit and the SHA-256 of its uncommitted diff over CODE_PATHS."""
     head = _git(repo, "rev-parse", "HEAD").strip()
     diff = _git(repo, "diff", "HEAD", "--", *CODE_PATHS)
-    return {"head": head, "diff_sha256": hashlib.sha256(diff.encode("utf-8")).hexdigest()}
+    others = _git(repo, "ls-files", "-z", "--others", "--exclude-standard", "--", *CODE_PATHS)
+    untracked = {name: file_sha256(Path(repo) / name) for name in others.split("\0") if name.endswith(".py")}
+    return {"head": head, "diff_sha256": hashlib.sha256(diff.encode("utf-8")).hexdigest(), "untracked": untracked}
+
+
+def incumbent_target(folder, source, previous):
+    """A replaced source gets a separate folder so staging cannot skip the old output."""
+    if not previous:
+        return folder
+    staged = folder / source.name
+    digest = file_sha256(source)
+    if staged.is_file() and file_sha256(staged) == digest:
+        return folder
+    return folder.with_name(f"{folder.name}_{digest[:12]}")
+
+
+def source_key(paths):
+    """Digest the named inputs independently of the selected half, so halves can still be combined."""
+    hashes = [(path.name, file_sha256(path) if path.is_file() else None) for path in paths]
+    return hashlib.sha256(json.dumps(hashes).encode("utf-8")).hexdigest()
 
 
 def fingerprint(state, base_config, mode, source):

@@ -391,6 +391,19 @@ folder.
 .venv\Scripts\python.exe -m scripts.make_realistic_joined_v2 --drop-one-scene
 ```
 
+For IA and realistic-v2 screens, use `--all-inputs` with
+`two_pass_tracked_print`, `two_pass_control_curves` or `two_pass_segmenter`.
+The first two can affect a one-scene tape. The last can change which tapes
+have one scene. For a preset that can skip one-scene tapes, a completed
+zero-of-zero reference set needs a successful identity proof.
+
+The driver takes local and IA incumbents from its own checked revision.
+A sample of overnight renders cannot establish another tape's provenance.
+Candidate caches include the code changes and source bytes. Restricted
+runs share those caches and tally only the selected reports. An abstention
+on either side leaves the comparison unscored. A short count or failed
+tabulation makes the driver exit unsuccessfully so the step can resume.
+
 ### Does it predict real tape
 
 `validate_fixture_realism.py` reruns the four comparisons whose real-tape

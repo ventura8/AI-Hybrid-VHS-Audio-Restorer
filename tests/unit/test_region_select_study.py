@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 import soundfile as sf
 
 from modules.ear import judge
@@ -50,6 +51,18 @@ def test_blend_layers_gather_each_winner(tmp_path):
     assert len(layers) == 1
     assert layers[0].regions == [(0, 50), (100, 200)]
     assert layers[0].source.gain == 2.0
+
+
+def test_each_winning_gain_reaches_its_own_region(tmp_path):
+    groups = [SimpleNamespace(scenes=[_scene(start, start + 10)]) for start in (0, 10)]
+    layers = study.blend_layers([("a", 0.5), ("a", 1.0)], groups, {"a": tmp_path / "a.wav"}, 20)
+    assert [(layer.source.gain, layer.regions) for layer in layers] == [(0.5, [(0, 10)]), (1.0, [(10, 20)])]
+
+
+@pytest.mark.parametrize("name", ["incumbent", "source", "SOURCE", "../source"])
+def test_candidate_cannot_replace_reference(name):
+    with pytest.raises(SystemExit):
+        study.parse_args(["t", "--src", "s", "--incumbent", "i", "--candidate", f"{name}=x", "--work", "w", "--out", "o"])
 
 
 def test_winner_of_reads_the_incumbent_as_none():
