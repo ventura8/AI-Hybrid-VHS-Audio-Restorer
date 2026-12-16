@@ -46,12 +46,18 @@ class Guard(NamedTuple):
     parallel: int = 2
 
 
-def load_clips(path):
-    """`{slug: clip path}` from the corpus file; stops the run when a clip is missing."""
-    clips = json.loads(Path(path).read_text(encoding="utf-8"))
+def _check_clips(clips):
+    if not clips:
+        raise SystemExit("--corpus: no clips to compare")
     missing = sorted(slug for slug, clip in clips.items() if not Path(clip).exists())
     if missing:
         raise SystemExit(f"--corpus: clips not found: {', '.join(missing)}")
+
+
+def load_clips(path):
+    """Read the corpus manifest and require at least one clip and no missing paths."""
+    clips = json.loads(Path(path).read_text(encoding="utf-8"))
+    _check_clips(clips)
     return {slug: str(Path(clip)) for slug, clip in clips.items()}
 
 
@@ -155,12 +161,21 @@ def baseline_failed(guard, engine, render):
     """The clips the baseline fails to render, read once and kept (a clip it cannot render is left out of every count)."""
     path = guard.out_dir / BASE_FAILED_JSON
     stored = read_json(path)
-    if "failed" in stored:
+    if "failed" in stored and set(guard.clips).difference(stored["failed"]):
         return set(stored["failed"])
     failed = rendered(render, engine, guard.baseline[1], guard)
+    if not set(guard.clips).difference(failed):
+        raise SystemExit("--corpus: no baseline clip rendered, resume to retry")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"failed": sorted(failed)}), encoding="utf-8")
     return failed
+
+
+def _require_comparison(guard, left_out, found):
+    """A trip allowance cannot replace an actual comparison, including on resume."""
+    missing = {slug for slug, rows in found.items() if rows and rows[0][0] in (RENDER_FAILED, UNSCORED)}
+    if not set(guard.clips).difference(left_out, missing):
+        raise SystemExit("--corpus: no scored comparisons")
 
 
 def trips(guard, engine, candidate, render):
@@ -169,12 +184,14 @@ def trips(guard, engine, candidate, render):
     stored_path = guard.out_dir / "cands" / cid / TRIPS_JSON
     stored = read_json(stored_path)
     if "trips" in stored:
+        _require_comparison(guard, stored.get("left_out", []), stored["trips"])
         return stored["trips"]
     base_failed = baseline_failed(guard, engine, render)
     failed = rendered(render, engine, overrides, guard) - base_failed
     scored = [slug for slug in guard.clips if slug not in base_failed | failed]
     score(guard, (guard.baseline[0], cid), scored)
     found = count_trips(guard, cid, scored, failed)
+    _require_comparison(guard, base_failed, found)
     stored_path.parent.mkdir(parents=True, exist_ok=True)
     stored_path.write_text(json.dumps({"trips": found, "left_out": sorted(base_failed)}, indent=1), encoding="utf-8")
     return found

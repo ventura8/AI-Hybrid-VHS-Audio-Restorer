@@ -1088,7 +1088,12 @@ pass and is not comparable with a later one.
   instead, one cell and one bounded step at a time with the ear on the Tata
   tapes, each accepted step held on a disjoint IA slice, until a full pass
   over the cells accepts nothing (the output-quality-harness skill, "Tuning
-  the control-curve table"). Its guards are the grid's constraints, each
+  the control-curve table"). The tuner pins the zero baseline even after
+  a previous winner was applied. A failed candidate render stops the round
+  for retry. The corpus guard requires a scored comparison. Resume with
+  the same manifests, starting settings, search and scoring grid. Use a
+  fresh `--out` for changed inputs or state without a campaign record.
+  Its guards are the grid's constraints, each
   with a tie: a worse move of at most 0.01 (`CONSTRAINT_TIE_EPSILON`, a
   re-render's float noise) never trips, and inside the limit nor does one
   within the reading's grid tie or jitter floor; more than `max_move` past a
@@ -1097,9 +1102,9 @@ pass and is not comparable with a later one.
   `two_pass_control_table` (empty by default: every offset 0), one line of
   cells `route.audibility knob=offset ...` joined by `;`, for example
   `speech.faint noise_bias=0.5; music.loud fill_db=-3`; offsets past the
-  table's bounds are clipped, an unknown cell or knob stops the app at
-  start-up. The key acts after the neural stage, so it stays out of the
-  stage cache's key.
+  table's bounds are clipped. The app warns and falls back to zero on a
+  malformed table. Tuning rejects it before rendering. The key acts after
+  the neural stage, so it stays out of the stage cache's key.
 - With the wow warp on, a piece's edges (corrected-tape positions) are
   mapped through the warp's inverse before they bound the piece's rows,
   which count the raw tape (v1.5.2, glide 5); without a warp nothing moves.

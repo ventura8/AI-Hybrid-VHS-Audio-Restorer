@@ -29,17 +29,18 @@ def _bursts(seconds=8):
 
 
 def _lifts(seed, margin_db=15.0):
-    """(lift in dB over the loud bursts, lift in dB late in the silences) of the pump alone, against the hiss."""
+    """Measure the combined floor over loud bursts and late in the silences."""
     programme = _bursts()
     noise = np.random.default_rng(1).normal(0.0, 1.0, 4 * RATE).astype(np.float32)
-    pump = defects.inject_pump_long(programme, RATE, noise, np.random.default_rng(seed), margin_db) - programme
-    hiss = float(np.sqrt(np.mean(programme.astype(np.float64) ** 2))) / 10.0 ** (margin_db / 20.0)
+    floor = defects.inject_tape_noise(programme, noise, margin_db) - programme
+    pump = defects.inject_pump_long(programme, RATE, floor, np.random.default_rng(seed)) - programme
+    hiss = float(np.sqrt(np.mean(floor.astype(np.float64) ** 2)))
     halves = pump.reshape(-1, RATE)
     loud_start, quiet_start = RATE // 4, int(0.7 * RATE)
     loud, quiet = halves[0::2, loud_start:], halves[1::2, quiet_start:]
 
     def lift(part):
-        return 10.0 * np.log10(1.0 + np.mean(part.astype(np.float64) ** 2) / hiss**2)
+        return 10.0 * np.log10(np.mean(part.astype(np.float64) ** 2) / hiss**2)
 
     return lift(loud), lift(quiet)
 
@@ -68,8 +69,8 @@ def _drawn_law(seed):
         seen.append(args[-1])
         return args[0]
 
-    with patch.object(defects, "_compander_floor", record):
-        defects.inject_pump_long(np.zeros(RATE, dtype=np.float32), RATE, np.ones(RATE), np.random.default_rng(seed), 15.0)
+    with patch.object(defects, "_compander_lift", record):
+        defects.inject_pump_long(np.zeros(RATE, dtype=np.float32), RATE, np.ones(RATE), np.random.default_rng(seed))
     return seen[0]
 
 

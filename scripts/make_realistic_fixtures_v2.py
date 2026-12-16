@@ -608,13 +608,15 @@ def _write_pair(out_dir, name, signals, defects, music, margin):
     }
     if "hum" in defects:
         record.update(_hum_record(realistic_hum.last_plan()))
+        if not record["hum_present"]:
+            record["defects"] = [name for name in defects if name != "hum"]
     return record
 
 
 def _hum_record(plan):
     """A hum fixture's manifest fields: the series that put hum on the tape (`hum_lines`),
     whether any did (`hum_present`: False where the drawn IA clip held no line, so the class
-    lists "hum" but the tape carries none), and the drawn whine standard (`hum_standard`)."""
+    name keeps its suffix but the defect list omits hum), and the drawn whine standard (`hum_standard`)."""
     lines = realistic_hum.held_lines(plan)
     return {"hum_lines": lines, "hum_present": bool(lines), "hum_standard": plan[0]["standard"] if plan else None}
 
@@ -759,7 +761,6 @@ TAPE_FAULTS = (
     ("breathinghiss", lambda x, rate, noise, rng, _w: inject_breathing_hiss(x, rate, noise, rng, DEFECT_MARGIN_DB)),
     ("pumpstrong", lambda x, rate, noise, rng, _w: inject_pump_strong(x, rate, noise, rng, DEFECT_MARGIN_DB)),
     ("breathingv2", lambda x, rate, noise, rng, _w: inject_breathing_v2(x, rate, noise, rng, DEFECT_MARGIN_DB)),
-    ("pumplong", lambda x, rate, noise, rng, _w: inject_pump_long(x, rate, noise, rng, DEFECT_MARGIN_DB)),
     ("trackswitch", lambda x, rate, noise, rng, _w: inject_track_switch(x, rate, noise, rng)),
     ("dolbyb", lambda x, rate, _n, _r, _w: inject_undecoded_dolby_b(x, rate)),
     ("edgedamage", lambda x, rate, _n, rng, _w: inject_edge_damage(x, rate, rng)),
@@ -848,6 +849,8 @@ def degrade_with(programme, rate, noise, margin_db, defects, rng, other=None, wo
     programme = _camcorder_faults(_band_limit(programme, rate, defects), rate, defects, rng, other)
     reference, target, recorded = _record(programme, rate, "hum" in defects, rng, "recordedwhine" not in defects)
     noisy = inject_tape_noise(recorded, noise, margin_db, rng=rng, wobble_db=floor_wobble_db(defects))
+    if "pumplong" in defects:
+        noisy = inject_pump_long(recorded, rate, noisy - recorded, rng)
     if "clip" in defects:
         reference, target, noisy = _clipped_capture(reference, target, noisy)
     degraded = _tape_faults(noisy, rate, defects, noise, rng, work_dir)
@@ -1136,7 +1139,11 @@ def _parse_args():
             "ia: level and frequency drawn from real IA hum at the calibrated level, which changes every hum fixture"
         ),
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    draws = (args.wow_pump_classes, args.pump_long, args.breathing_v2, args.breathing_v2_fullband)
+    if args.only_wow_pump_classes and max(draws) <= 0:
+        parser.error("--only-wow-pump-classes requires at least one positive draw count")
+    return args
 
 
 def _language_manifest(args, noise_bank):

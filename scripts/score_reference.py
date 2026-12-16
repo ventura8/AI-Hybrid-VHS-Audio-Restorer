@@ -263,8 +263,8 @@ def score_pair(clean_path, candidate_path, variant=None, band_hz=SCORE_BAND_HZ):
 def _extract_audio(video_path, wav_path):
     """Pulls the restored track back out of the muxed container."""
     command = [FFMPEG_BIN, "-y", "-i", str(video_path), "-vn", "-acodec", "pcm_f32le", "-ar", "44100", str(wav_path)]
-    subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=300)
-    return wav_path if wav_path.exists() else None
+    result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=300)
+    return wav_path if result.returncode == 0 and wav_path.exists() else None
 
 
 def _restore(degraded_wav, mode, work_dir, gpu_name):
@@ -316,7 +316,7 @@ def _score_fixture(record, language_dir, work_root, modes, gpu_name):
     baseline = score_pair(clean_path, degraded_path, variant)
     if baseline is None:
         return None
-    row = {"fixture": record["name"], "variant": variant, "scores": {"degraded_input": baseline}}
+    row = {"language": language_dir.name, "fixture": record["name"], "variant": variant, "scores": {"degraded_input": baseline}}
     _score_modes(modes, degraded_path, work_root, record, gpu_name, row, clean_path, variant)
     return row
 

@@ -278,6 +278,7 @@ def _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows):
         rows.append(
             {
                 "fixture": fixture_dir.name,
+                "language": language_dir.name,
                 "class": _class_of(fixture_dir.name),
                 "family": _family_of(fixture_dir.name),
                 "digest": _digest(restored),
@@ -286,21 +287,14 @@ def _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows):
         )
 
 
-def _score_language_trade(language_dir, fixtures_dir, rows):
-    mode_dir = language_dir / "auto_pure_linear"
-    if not mode_dir.is_dir():
-        return
-    for fixture_dir in sorted(p for p in mode_dir.iterdir() if p.is_dir()):
-        _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows)
-
-
-def _trade_rows(config_name, fixtures_dir, work_root):
-    """The trade metric over every restored fixture of one configuration, keyed by class."""
+def _trade_rows(config_name, fixtures_dir, work_root, reference):
+    """Measure only the successful restores in this score report. Older WAVs may still exist."""
     rows = []
-    if not (work_root / config_name).is_dir():
-        return rows
-    for language_dir in sorted(p for p in (work_root / config_name).iterdir() if p.is_dir()):
-        _score_language_trade(language_dir, fixtures_dir, rows)
+    for row in reference:
+        if row.get("scores", {}).get("auto_pure_linear"):
+            language_dir = work_root / config_name / row["language"]
+            fixture_dir = language_dir / "auto_pure_linear" / row["fixture"]
+            _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows)
     return rows
 
 
@@ -310,11 +304,11 @@ def _digest(path):
 
 
 def _digests_by_class(rows, classes):
-    """{class: {fixture: digest}} over the rows of the given classes (every class when None)."""
+    """{class: {(language, fixture): digest}} over the selected classes."""
     grouped = {}
     for row in rows:
         if row.get("digest") and (classes is None or row["class"] in classes):
-            grouped.setdefault(row["class"], {})[row["fixture"]] = row["digest"]
+            grouped.setdefault(row["class"], {})[(row.get("language"), row["fixture"])] = row["digest"]
     return grouped
 
 
@@ -395,7 +389,7 @@ def _measure_all(configs, fixtures_dir, variants, limit, work_root):
             if name != "current":
                 sweep._apply(name)
             reference = _score(name, fixtures_dir, variants, limit, work_root)
-            results[name] = {"reference": _reference_rows(reference), "trade": _trade_rows(name, fixtures_dir, work_root)}
+            results[name] = {"reference": _reference_rows(reference), "trade": _trade_rows(name, fixtures_dir, work_root, reference)}
             print(f"  scored {len(results[name]['trade'])} fixtures")
             sweep._git_restore(targets)
     finally:
@@ -537,6 +531,12 @@ def _count_detections(fixtures_dir, language, record, name, counts, hits):
         hits[name][detector] += int(seen)
 
 
+def _detector_class(record, family):
+    """A hum draw without a line belongs with the hum-free controls."""
+    hum = family.endswith("_hum") and record.get("hum_present", True)
+    return _class_of(record["name"]) + ("_hum" if hum else "")
+
+
 def _coverage_matrix(fixtures_dir, variants):
     """Runs the detectors over one fixture per class and language; returns {class: {detector: hits}}."""
     manifest = json.loads((fixtures_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -546,7 +546,7 @@ def _coverage_matrix(fixtures_dir, variants):
             family = record["name"].split("_", 1)[1]
             if family not in variants:
                 continue
-            name = _class_of(record["name"]) + ("_hum" if family.endswith("_hum") else "")
+            name = _detector_class(record, family)
             _count_detections(fixtures_dir, language, record, name, counts, hits)
     return hits, counts
 
@@ -712,7 +712,7 @@ def _rescore(name, args, variants):
         if name != "current":
             sweep._apply(name)
         reference = _score(name, args.fixtures_dir, variants, args.limit, args.work_dir)
-        return {"reference": _reference_rows(reference), "trade": _trade_rows(name, args.fixtures_dir, args.work_dir)}
+        return {"reference": _reference_rows(reference), "trade": _trade_rows(name, args.fixtures_dir, args.work_dir, reference)}
     finally:
         sweep._git_restore(targets)
 

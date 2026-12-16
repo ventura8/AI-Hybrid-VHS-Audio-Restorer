@@ -42,8 +42,10 @@ def _fake_scoring(monkeypatch, tripping):
     def clip_trips(report, *_args):
         return [("dsp.hiss_pump_db.output.median", 10.0, 18.0, True), ("x", 1.0, 1.0, False)] if report["trip"] else []
 
-    monkeypatch.setattr(corpus, "score", Mock(side_effect=score))
+    scorer = Mock(side_effect=score)
+    monkeypatch.setattr(corpus, "score", scorer)
     monkeypatch.setattr(corpus, "clip_trips", clip_trips)
+    return scorer
 
 
 def test_the_clips_load_and_a_missing_clip_stops_the_run(tmp_path):
@@ -72,18 +74,18 @@ def test_the_guard_is_built_only_when_asked_for(tmp_path):
 
 def test_a_candidate_counts_the_clips_it_trips_and_is_read_once(tmp_path, monkeypatch):
     guard = _guard(tmp_path)
-    _fake_scoring(monkeypatch, {"c2"})
+    scorer = _fake_scoring(monkeypatch, {"c2"})
     render = Mock()
     found = corpus.trips(guard, "apl", ("cand000001", {"a": 2}), render)
     again = corpus.trips(guard, "apl", ("cand000001", {"a": 2}), render)
     assert found == again == {"c2": [["dsp.hiss_pump_db.output.median", 10.0, 18.0]]}
     assert [call.args[1] for call in render.call_args_list] == [{"a": 1}, {"a": 2}]
-    assert corpus.score.call_args.args[1] == (BASE_ID, "cand000001")
+    assert scorer.call_args.args[1] == (BASE_ID, "cand000001")
 
 
 def test_a_failed_render_trips_and_a_clip_the_baseline_fails_on_is_left_out(tmp_path, monkeypatch):
     guard = _guard(tmp_path)
-    _fake_scoring(monkeypatch, set())
+    scorer = _fake_scoring(monkeypatch, set())
 
     def render(_engine, overrides, _clips, _out):
         failed = {"c1": "baseline broke"} if overrides == {"a": 1} else {"c1": "x", "c3": "candidate broke"}
@@ -93,7 +95,7 @@ def test_a_failed_render_trips_and_a_clip_the_baseline_fails_on_is_left_out(tmp_
     stored = json.loads((guard.out_dir / "cands" / "cand000002" / corpus.TRIPS_JSON).read_text(encoding="utf-8"))
     assert found == {"c3": [[corpus.RENDER_FAILED, None, None]]}
     assert stored["left_out"] == ["c1"]
-    assert corpus.score.call_args.args[2] == ["c2"]
+    assert scorer.call_args.args[2] == ["c2"]
     assert corpus.baseline_failed(guard, "apl", Mock(side_effect=AssertionError)) == {"c1"}
 
 

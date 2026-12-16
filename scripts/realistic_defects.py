@@ -661,11 +661,12 @@ PUMP_LONG_RELEASE_S = (0.05, 0.15)
 PUMP_LONG_WOBBLE_DB = 1.0
 
 
-def inject_pump_long(mono, rate, noise, rng, margin_db):
-    """A tracking 2:1 compander's floor: the hiss lifted 8-12 dB at the peaks, 0.5 dB per dB, recovering in 50-150 ms."""
+def inject_pump_long(mono, rate, hiss, rng):
+    """Scale the actual tape hiss. A second copy of the same four-second tile would add coherently."""
     release_s = float(rng.uniform(*PUMP_LONG_RELEASE_S))
     peak_db = float(rng.uniform(*PUMP_LONG_LIFT_DB))
-    return _compander_floor(mono, rate, noise, rng, margin_db, (peak_db, peak_db / PUMP_LONG_SLOPE, release_s))
+    lift_db = _compander_lift(mono, rate, (peak_db, peak_db / PUMP_LONG_SLOPE, release_s))
+    return (mono + hiss * 10.0 ** (lift_db / 20.0)).astype(np.float32)
 
 
 # Breathing as a listener hears it (opt-in class `breathing_v2`; `breathing` keeps its bytes,
@@ -720,12 +721,17 @@ def full_band_noise(noise, rate, rng):
     return np.fft.irfft(spectrum + fill, len(noise)).astype(np.float32)
 
 
-def _compander_floor(mono, rate, noise, rng, margin_db, law):
-    """The hiss (`margin_db` under the programme) lifted by `law` = (peak lift dB, range dB, release s) on the envelope."""
+def _compander_lift(mono, rate, law):
+    """Lift in dB for (peak lift dB, range dB, release s) on the programme envelope."""
     peak_db, range_db, release_s = law
     envelope = _envelope(mono, rate, release_s)
     envelope_db = 20.0 * np.log10(envelope / (np.max(envelope) + 1e-12) + 1e-12)
-    lift_db = peak_db * np.clip(1.0 + envelope_db / range_db, 0.0, 1.0)
+    return peak_db * np.clip(1.0 + envelope_db / range_db, 0.0, 1.0)
+
+
+def _compander_floor(mono, rate, noise, rng, margin_db, law):
+    """Add the power needed to lift an independent noise floor."""
+    lift_db = _compander_lift(mono, rate, law)
     noise = tile_noise(noise, len(mono))
     offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
     hiss_rms = _level_of(mono) / (10.0 ** (margin_db / 20.0))

@@ -67,7 +67,7 @@ TABLE_KEY = "two_pass_control_table"
 # Every candidate is ONE whole-tape render with the curves on: two-pass on (pass 1's timeline reaches the render), and
 # the tape engine's group renders off (`two_pass_engine_candidate` false), so every group keeps the whole-tape
 # incumbent's span and the output is that render itself, never a scene rendered alone and stitched in.
-SWITCHES = {"two_pass_enable": True, "two_pass_control_curves": True, "two_pass_engine_candidate": False}
+SWITCHES = {"two_pass_enable": True, "two_pass_control_curves": True, "two_pass_engine_candidate": False, TABLE_KEY: ""}
 # The ear judges at the calibrated listener's level (86.8 dB SPL): the scorer reads it at import, so it is set before.
 LISTENER = "user"
 # One bounded step per knob: about one tie band of the readings each moves (the v10 loops' grids stepped the
@@ -95,10 +95,8 @@ def table_of(overrides):
 
 
 def with_table(base, table):
-    """`base` with `table` as its `two_pass_control_table`; the key left out when every offset is 0 (the app's default)."""
-    settings = {key: value for key, value in base.items() if key != TABLE_KEY}
-    line = control_curves.encode_table(table)
-    return {**settings, TABLE_KEY: line} if line else settings
+    """Pin even a zero table so materialising the candidate cannot inherit a previous winner."""
+    return {**base, TABLE_KEY: control_curves.encode_table(table)}
 
 
 def stepped(table, cell, knob, sign):
@@ -239,11 +237,21 @@ def plateaued(state):
     return state["quiet"] >= len(search_cells(state))
 
 
+def _file_id(path):
+    """Hard links share a volume and file index. Keep path matching for missing inputs."""
+    path = Path(path).resolve()
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return str(path).lower()
+    return (info.st_dev, info.st_ino) if info.st_ino else str(path).lower()
+
+
 def overlap(tapes, clips):
     """The slugs and files the tuning tapes and the held-out clips share (sorted): the slice must be disjoint."""
     shared = set(tapes) & set(clips)
-    files = {str(Path(path).resolve()).lower() for path in tapes.values()}
-    shared |= {slug for slug, path in clips.items() if str(Path(path).resolve()).lower() in files}
+    files = {_file_id(path) for path in tapes.values()}
+    shared |= {slug for slug, path in clips.items() if _file_id(path) in files}
     return sorted(shared)
 
 
@@ -301,6 +309,9 @@ def judge_moves(args, where, state, number, contest):
     incumbent, moves = contest
     everything = {loop.candidate_id(incumbent): incumbent, **moves}
     verdicts = loop.run_and_judge(args, args.engine, everything, tapes, out_dir, state, args.ranking, incumbent)
+    if set(moves).intersection(state.get("failed", {})):
+        loop.save_state(out_dir, state)
+        raise SystemExit(f"round {number}: candidate render failed, resume to retry this round")
     accept = loop.corpus_check(args, args.engine, everything, verdicts)
     accepted = loop.settle(state, number, incumbent, everything, verdicts, accept)
     loop.report_round(
@@ -400,6 +411,49 @@ def _read_sets(args):
     return tapes
 
 
+def _input_stamp(name):
+    """Detect in-place replacements without reading a multi-hour tape into the tuner."""
+    path = Path(name).resolve()
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return [str(path)]
+    return [str(path), info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]
+
+
+def _media(path):
+    """Identify the manifest's inputs even if its path was reused."""
+    return {slug: _input_stamp(name) for slug, name in _read_tapes(path).items()}
+
+
+def _campaign(args, start, grid, fresh):
+    """Inputs that must match before reusing renders, verdicts or the plateau."""
+    return {
+        "tapes": _media(args.tapes),
+        "corpus": _media(args.corpus),
+        "max_trips": args.corpus_max_trips,
+        "engine": args.engine,
+        "start": start,
+        "cells": fresh["cells"],
+        "moves": fresh["moves"],
+        "grid": grid,
+        "scoring_files": [_input_stamp(path) if path else None for path in (args.gates, args.noise_floors, args.jitter_floors)],
+        "language": args.language,
+        "families": list(args.families),
+    }
+
+
+def _resume(args, out_dir, start, grid):
+    fresh = new_state(args, start)
+    fresh["campaign"] = _campaign(args, start, grid, fresh)
+    state = loop.load_state(out_dir, start)
+    if "cell" not in state:
+        return fresh
+    if state.get("campaign") != fresh["campaign"]:
+        raise SystemExit("saved campaign inputs differ or are unknown, use a fresh --out")
+    return state
+
+
 def _prepare(args, out_dir):
     """Sets the run's grid, floors, guards and families on `args`; returns the state, resumed when one is saved."""
     grid = loop.tune.load_grid(args.grid)
@@ -410,11 +464,8 @@ def _prepare(args, out_dir):
     )
     args.families = loop.scoring.resolve_families(args.families, grid, args.gates)
     start = start_settings(args)
-    state = loop.load_state(out_dir, start)
-    state = state if "cell" in state else new_state(args, start)
+    state = _resume(args, out_dir, start, grid)
     state.pop("failed", None)
-    # A state saved before `seeded` existed and already mid-search must not run the seed round (it could reset the incumbent).
-    state.setdefault("seeded", bool(state.get("rounds")))
     baseline = baseline_of(start)
     args.corpus_guard = loop.corpus.guard_from_args(args, out_dir, (loop.candidate_id(baseline), baseline))
     return state
@@ -422,9 +473,10 @@ def _prepare(args, out_dir):
 
 def start_settings(args):
     """`--start` with the switches and, when given, `--table`'s proposed table (it wins over a table in `--start`)."""
-    start = {**json.loads(args.start), **SWITCHES, **binning_switch(getattr(args, "audibility", "relative"))}
-    line = read_table(getattr(args, "table", ""))
-    return {**start, TABLE_KEY: line} if line else start
+    overrides = json.loads(args.start)
+    table = getattr(args, "table", "")
+    line = read_table(table) if table else overrides.get(TABLE_KEY, "")
+    return {**overrides, **SWITCHES, **binning_switch(getattr(args, "audibility", "relative")), TABLE_KEY: line}
 
 
 def binning_switch(audibility):

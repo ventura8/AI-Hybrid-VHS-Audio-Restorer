@@ -218,9 +218,10 @@ finished hum-plus-hiss fixture the line reads within 3 dB of its drawn margin
 (0.5 dB on the test's fixture). The manifest lists the series that put hum
 on the tape (`hum_lines`, each with `family`, `f0`, `margin_db`,
 `margin_h2_db`, `level`, `level_h2`, `standard`), `hum_present` (false where
-the drawn clip held no line: the class still lists "hum" in `defects` but the
-tape carries none, `hum_lines` empty) and the drawn whine (`hum_standard`,
-none where no whine is drawn, under either model).
+the drawn clip held no line) and the drawn whine (`hum_standard`, none
+where no whine is drawn). A hum-free draw keeps its filename and omits
+`hum` from `defects`. Detector coverage and defect-map scoring also honor
+`hum_present` in older manifests that kept the label.
 Its draws come from a stream seeded off the shared generator's state without
 advancing it, so every hum-free fixture keeps its samples and its bytes but
 for libsndfile's PEAK timestamp. `fixed`, the default, is the old hum: 0.045
@@ -248,8 +249,9 @@ unchanged.
 
 `--wow-pump-classes N` adds N draws per voice of three opt-in classes that
 the default set cannot test the defect map with (`--only-wow-pump-classes`
-writes them alone). The default `breathing` class swells 30 dB under the
-programme, 13-17 dB under the tape hiss, so no ear and no detector hears it;
+requires a positive draw count and writes them alone). The default
+`breathing` class swells 30 dB under the programme, 13-17 dB under the
+tape hiss, so no ear and no detector hears it;
 the transport classes' wow (0.5 % peak) is 0.35 % RMS, a healthy deck's,
 under the map's 0.6 % (`WOW_MIN_CENTS`, `modules/defect_spans.py`).
 
@@ -336,7 +338,9 @@ own (seed + 6), into its own folder:
 - `pump_long`: a 60 s take of one voice (its sources joined, pauses trimmed,
   started at a drawn point and repeated to length; the sources run 5-45 s),
   the hiss lifted 8-12 dB at the programme's peaks, 0.5 dB per dB of
-  programme, recovering in 50-150 ms, drawn per fixture.
+  programme, recovering in 50-150 ms, drawn per fixture. The generator
+  scales the actual hiss. The December 3 measurements below used a
+  second copy of the noise tile, which could overstate the lift.
 - `pump_long_control`: the same kind of take with no pump, the negative a
   detector's false alarms are read on at that length.
 
@@ -371,6 +375,11 @@ matched filter's misses read the slope (median 8.0 dB per unit of law, the
 control 3.2) at a correlation under 0.5: speech in the hiss band scatters
 the regression on a quarter to a half of the takes.
 
+The validator reads successful outputs from the current score report,
+matching each fixture by language and name. Old WAVs left in the work
+directory do not enter the medians. The blend dataset excludes both
+optional wow classes because their reference bins no longer line up.
+
 Every fixture of the set is one 15 s scene to the two-pass segmenter
 (`modules/vhs_segments.py`), so it cannot show what a two-pass preset or the
 per-section search does. `scripts/make_realistic_joined_v2.py` builds
@@ -385,7 +394,7 @@ through the confirmation driver's scene counter and removes a join that
 reads one scene. At seed 151, 53 of 58 joins read 2+ scenes (50 two, 3
 three). The confirmation's rv2 step runs on it when
 `scripts.confirm_two_pass_presets` is given `--rv2-root` and the set's
-folder.
+folder. Choose a new or empty `--out` directory for each build.
 
 ```powershell
 .venv\Scripts\python.exe -m scripts.make_realistic_joined_v2 --drop-one-scene
