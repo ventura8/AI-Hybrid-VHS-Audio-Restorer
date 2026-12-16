@@ -85,7 +85,14 @@ def test_precondition_fingerprint_with_declip_first_off_matches_v151(keys_off, m
     assert calls == [((source, expected, precond), {"total_duration": 12.0})]
 
 
-SPAN_STRATEGIES = [None, {}, {notch_spans.MAP_KEY: {"events": [{"kind": "hum", "start": 0, "end": 100}]}}]
+NOTCH_MAP = {"version": 2, "sample_rate": 44100, "events": [{"type": "hum", "start": 0, "end": 100}]}
+SPAN_STRATEGIES = [None, {}, {notch_spans.MAP_KEY: NOTCH_MAP}]
+
+
+def test_populated_notch_fixture_is_active_with_the_key_on(monkeypatch):
+    """The off-path assertions need a map that would otherwise activate span gating."""
+    monkeypatch.setattr(cfg, "TWO_PASS_NOTCH_SPANS", True)
+    assert notch_spans.active(SPAN_STRATEGIES[-1])
 
 
 @pytest.mark.parametrize("strategy", SPAN_STRATEGIES)

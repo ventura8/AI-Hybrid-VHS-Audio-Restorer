@@ -34,6 +34,7 @@ stay narrow; this tracks what drift is left.
 """
 
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +45,7 @@ import soundfile as sf
 
 from . import defect_span_apply
 from .config import TWO_PASS_HUM_SUBTRACT
+from .filters import MAINS_FUNDAMENTAL_BY_HARMONIC
 from .hum_cancel import _scanner_notch_hz
 from .memory_guard import reraise_unrecoverable
 from .stage_names import stage_output
@@ -303,12 +305,12 @@ def resynthesise(coefficients, phase, harmonics, starts, frame):
 
 
 def drift_hz(coefficients, harmonics, hop, sample_rate):
-    """Each frame's offset from the reference frequency, from the low harmonics' phase turn between frames."""
+    """Each frame's offset from the phase turn of the low harmonics over each actual hop (in samples)."""
     low = harmonics <= TRACK_HARMONICS
     if len(coefficients) < 2 or not low.any():
         return np.zeros(len(coefficients))
     turn = coefficients[1:, low] * np.conj(coefficients[:-1, low])
-    per_hz = np.angle(turn) / (2.0 * np.pi * harmonics[low] * hop / sample_rate)
+    per_hz = np.angle(turn) / (2.0 * np.pi * harmonics[low] * np.reshape(hop, (-1, 1)) / sample_rate)
     offsets = np.sum(np.abs(turn) * per_hz, axis=1) / (np.sum(np.abs(turn), axis=1) + 1e-30)
     offsets = np.concatenate(([offsets[0]], 0.5 * (offsets[1:] + offsets[:-1]), [offsets[-1]]))
     offsets = scipy.signal.medfilt(offsets, TRACK_MEDIAN_FRAMES) if len(offsets) >= TRACK_MEDIAN_FRAMES else offsets
@@ -395,7 +397,9 @@ def plan(signal, sample_rate, nominal=None):
     if not lines:
         return None
     f0 = refine(lines, f0)
-    lines = gate(freqs, psd, f0, sample_rate) or lines
+    lines = _series(freqs, psd, f0, sample_rate)
+    if not lines:
+        return None
     return f0, np.array([harmonic for harmonic, _peak in lines], dtype=np.float64)
 
 
@@ -405,10 +409,11 @@ def fit_hum(signal, sample_rate, f0, harmonics, evidence=()):
     frame = int(min(len(signal), round(FRAME_S * sample_rate)))
     hop = max(1, frame // 2)
     starts = frame_starts(len(signal), frame, hop)
+    hops = np.diff(starts)
     offsets = np.zeros(len(starts))
     phase = tracked_phase(f0, offsets, starts, frame, len(signal), sample_rate)
     for _ in range(TRACK_PASSES):
-        offsets = offsets + drift_hz(steady(fit_frames(signal, phase, harmonics, starts, frame)), harmonics, hop, sample_rate)
+        offsets = offsets + drift_hz(steady(fit_frames(signal, phase, harmonics, starts, frame)), harmonics, hops, sample_rate)
         phase = tracked_phase(f0, offsets, starts, frame, len(signal), sample_rate)
     coefficients = steady(fit_frames(signal, phase, harmonics, starts, frame))
     caps = quiet_caps(signal, sample_rate, f0, harmonics, starts, frame, coefficients, evidence)
@@ -851,7 +856,8 @@ def _nominal(span, strategy):
     for key in ("f0_hz", "mains_hz"):
         if span.meta.get(key):
             return float(span.meta[key])
-    return _scanner_notch_hz(strategy) or None
+    notch = _scanner_notch_hz(strategy)
+    return MAINS_FUNDAMENTAL_BY_HARMONIC.get(notch, notch) or None
 
 
 def _estimator(strategy, evidence=None):
@@ -960,32 +966,33 @@ def _span_evidence(source, span, strategy):
 
 
 def merged(found):
-    """The hum spans with each overlapping run joined into one (`spans` sorts them by start).
-
-    `defect_span_apply.patch` patches the spans in turn, and a span estimated after an overlapping one read audio that
-    span had already patched: the second fit took the first's residual for hum. A joined span is fitted once, on the
-    unpatched input. Spans overlap when one starts before the other ends and they share a channel; the joined span
-    covers the channels of both and keeps the first one's meta (its fundamental).
-    """
-    joined = []
+    """Fit overlapping events once per channel. Only identical runs can share a multichannel patch."""
+    runs = {}
     for span in found:
-        if joined and _overlap(joined[-1], span):
-            joined[-1] = _joined(joined[-1], span)
+        for channel in span.channels:
+            _extend_run(runs.setdefault(channel, []), replace(span, channels=(channel,)))
+    ordered = sorted((span for channel_runs in runs.values() for span in channel_runs), key=lambda s: (s.start, s.end, s.channels))
+    return _combine_channels(ordered)
+
+
+def _extend_run(runs, span):
+    """Join overlaps on one channel, keeping the first event's fundamental and the largest severity."""
+    if runs and span.start < runs[-1].end:
+        last = runs[-1]
+        runs[-1] = replace(last, end=max(last.end, span.end), severity=max(last.severity, span.severity))
+    else:
+        runs.append(span)
+
+
+def _combine_channels(ordered):
+    """Keep simultaneous channels together for the tape evidence reader when their metadata also agrees."""
+    joined = []
+    for span in ordered:
+        if joined and replace(span, channels=joined[-1].channels) == joined[-1]:
+            joined[-1] = replace(span, channels=joined[-1].channels + span.channels)
         else:
             joined.append(span)
     return joined
-
-
-def _overlap(first, second):
-    """Whether `second` (starting no earlier) starts inside `first` and shares a channel with it."""
-    return second.start < first.end and bool(set(first.channels) & set(second.channels))
-
-
-def _joined(first, second):
-    """One span over two overlapping ones."""
-    channels = tuple(sorted(set(first.channels) | set(second.channels)))
-    severity = max(first.severity, second.severity)
-    return defect_span_apply.Span(first.start, max(first.end, second.end), channels, severity, first.meta)
 
 
 def apply_when_needed(source_wav, audio_dir, strategy=None):

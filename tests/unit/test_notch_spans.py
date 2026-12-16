@@ -91,13 +91,13 @@ def test_off_or_without_a_map_the_notch_stays_whole(monkeypatch, pair):
     assert not notch_spans.active(None)
 
 
-def test_a_failure_keeps_the_notch(monkeypatch, pair, tmp_path):
-    """Files that do not line up keep the notch output."""
+def test_a_truncated_notch_keeps_the_source(monkeypatch, pair, tmp_path):
+    """A short notch output must never shorten the tape."""
     monkeypatch.setattr(cfg, "TWO_PASS_NOTCH_SPANS", True)
     source_wav, _ = pair
     short = tmp_path / "short.wav"
     sf.write(str(short), np.zeros((10, 2), dtype=np.float32), RATE, subtype="FLOAT")
-    assert notch_spans.apply_when_enabled(source_wav, short, _strategy([_hum(0, HALF)]), "hum") == short
+    assert notch_spans.apply_when_enabled(source_wav, short, _strategy([_hum(0, HALF)]), "hum") == source_wav
 
 
 def test_a_channel_event_gates_only_its_channel():
