@@ -616,6 +616,7 @@ def _ensure_float_pcm(wav_path):
             temp_path = wav_path.with_name(f"{wav_path.stem}.float.tmp{wav_path.suffix}")
             _write_float_blocks_atomic(wav_path, info, temp_path)
     except Exception as exc:
+        _memory_guard.reraise_unrecoverable(exc, inputs=(wav_path,))
         log_msg(f"    [Warning] Left {wav_path.name} at its original bit depth: {exc}", level="WARNING")
     return wav_path
 

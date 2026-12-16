@@ -3,6 +3,7 @@
 import errno
 import sys
 from contextlib import nullcontext
+from itertools import islice
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call
@@ -116,6 +117,24 @@ def test_unrelated_exit_is_immediate(waits, message, code):
         _get(lambda: _mdxc_load(load, code))
     assert caught.value.code == code
     load.assert_called_once()
+    waits.sleep.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("primary", "fallback"),
+    [
+        ("CUDA out of memory", "CUDA loader: out of memory on CPU"),
+        ("CPU out of memory", "torch.OutOfMemoryError: CUDA error: out of memory"),
+    ],
+)
+def test_mdxc_combined_host_failure_never_waits(waits, primary, fallback):
+    error = RuntimeError(f"New implementation failed: {primary}; Legacy fallback failed: {fallback}")
+    load = Mock(side_effect=error)
+    with pytest.raises(SystemExit) as caught:
+        _get(lambda: _mdxc_load(load))
+    assert caught.value.__context__ is error
+    load.assert_called_once()
+    waits.free.assert_not_called()
     waits.sleep.assert_not_called()
 
 
@@ -242,11 +261,12 @@ def _windows_error(code):
         OSError(errno.ENOMEM, "Cannot allocate memory"),
         OSError(errno.ENOMEM, "localized"),
         RuntimeError("Cannot allocate memory"),
+        RuntimeError("CUDA loader: out of memory on CPU"),
         _windows_error(8),
         _windows_error(14),
     ],
 )
-def test_native_host_failure_precedes_cuda(waits, host):
+def test_host_failure_precedes_cuda(waits, host):
     error = RuntimeError("CUDA out of memory")
     error.__cause__ = host
     load = Mock(side_effect=error)
@@ -290,17 +310,65 @@ def test_ordinary_stem_failure_keeps_fallback(waits, stem):
     waits.sleep.assert_not_called()
 
 
-def test_stem_preserves_deep_cuda_failure(waits, stem):
-    error = RuntimeError("CUDA out of memory")
-    for _ in range(4):
+def _wrapped(error, depth, link="__cause__"):
+    for _ in range(depth):
         wrapper = RuntimeError("loading checkpoint")
-        wrapper.__cause__ = error
+        setattr(wrapper, link, error)
         error = wrapper
+    return error
+
+
+@pytest.mark.parametrize(("depth", "link"), [(4, "__cause__"), (8, "__cause__"), (1024, "__context__")])
+def test_stem_preserves_deep_cuda_failure(waits, stem, depth, link):
+    error = _wrapped(RuntimeError("CUDA out of memory"), depth, link)
     stem.side_effect = error
     with pytest.raises(RuntimeError) as caught:
         processing._denoise_vocals_step(Path("stem.wav"), Path("out"))
     assert caught.value is error
     _assert_exhausted(stem, waits)
+
+
+def test_deep_host_failure_prevents_gpu_retry_and_stem_fallback(waits, stem):
+    error = RuntimeError("CUDA out of memory")
+    error.__cause__ = _wrapped(MemoryError(), 32)
+    stem.side_effect = error
+    with pytest.raises(RuntimeError) as caught:
+        processing._denoise_background_step(Path("stem.wav"), Path("out"))
+    assert caught.value is error
+    stem.assert_called_once()
+    waits.sleep.assert_not_called()
+
+
+def test_exception_chain_stops_at_first_repeated_exception():
+    outer = RuntimeError("wrapper")
+    inner = RuntimeError("wrapper")
+    outer.__cause__ = inner
+    inner.__context__ = outer
+    assert list(islice(oom_report.exception_chain(outer), 3)) == [outer, inner]
+
+
+@pytest.fixture
+def float_writer(monkeypatch):
+    writer = Mock()
+    monkeypatch.setattr(processing, "sf", SimpleNamespace(info=Mock(return_value=SimpleNamespace(subtype="PCM_16"))))
+    monkeypatch.setattr(processing, "_write_float_blocks_atomic", writer)
+    monkeypatch.setattr(processing, "log_msg", Mock())
+    return writer
+
+
+@pytest.mark.parametrize("error", [MemoryError(), OSError(errno.ENOMEM, "localized")])
+def test_float_pcm_allocation_failure_fails_the_stem(float_writer, error):
+    float_writer.side_effect = error
+    with pytest.raises(type(error)) as caught:
+        processing._ensure_float_pcm(Path("stem.wav"))
+    assert caught.value is error
+
+
+def test_float_pcm_ordinary_failure_keeps_original_stem(float_writer):
+    source = Path("stem.wav")
+    float_writer.side_effect = RuntimeError("unsupported format")
+    assert processing._ensure_float_pcm(source) is source
+    float_writer.assert_called_once()
 
 
 def test_vr_host_oom_fails_stem_without_wait(waits, stem, monkeypatch):

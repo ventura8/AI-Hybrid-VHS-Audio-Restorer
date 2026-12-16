@@ -9,6 +9,7 @@ parent restores it again alone (`restore_audio_hybrid._retry_alone`).
 """
 
 import errno
+import re
 import subprocess
 import urllib.error
 
@@ -22,26 +23,27 @@ _MARKERS = (
     "paging file is too small",
     "memoryerror",
 )
+# A RoFormer error can combine two loaders' diagnostics. A CPU mention alone is not an allocation failure.
+_HOST_OOM = re.compile(r"\b(?:(?:cpu|host):? out of memory|out of memory on (?:the )?(?:cpu|host))\b")
 _CUDA_MARKERS = ("cuda out of memory", "cuda error: out of memory", "cuda: out of memory", "cudaerrormemoryallocation")
-_CHAIN_LIMIT = 8
 # A download or network failure: the file may be fine, so the load runs once more without deleting it.
 _TRANSIENT_TYPES = (ConnectionError, TimeoutError, urllib.error.URLError)
 _TRANSIENT_MODULES = ("requests", "urllib3", "http.client", "socket")
 
 
 def exception_chain(exc):
-    """The exception, then its causes and contexts, at most `_CHAIN_LIMIT` deep."""
-    for _ in range(_CHAIN_LIMIT):
-        if exc is None:
-            return
+    """Follow explicit causes, otherwise implicit contexts, stopping at the first repeated object."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
         yield exc
-        exc = exc.__cause__ or exc.__context__
+        exc = exc.__cause__ if exc.__cause__ is not None else exc.__context__
 
 
 def text_is_allocation_failure(text):
     """Whether a message or a child's output reports an allocation failure."""
     lowered = (text or "").lower()
-    return any(marker in lowered for marker in _MARKERS)
+    return any(marker in lowered for marker in _MARKERS) or _HOST_OOM.search(lowered) is not None
 
 
 def is_host_allocation_error(exc):
