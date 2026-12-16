@@ -5942,7 +5942,11 @@ off: no output changes until the AI ear confirms one per region.
   limit. The noisy spectrum is mixed back at 10^(-limit/20). If phase
   cancellation leaves a bin below that floor, it takes the scaled input
   instead. The limit applies per bin before overlap-add. Reconstructed
-  frames can lose more level than this limit.
+  frames can lose more level than this limit. DFN3 WAV names include the
+  cancellation guard revision and attenuation setting so a resumed cleanup
+  skips older results. Two-pass APL renders also fingerprint the switched
+  model's code and weights, including when a preset or region inherits it.
+  With the switch off, the existing cache keys still apply.
 
 `scripts/download_extra_denoisers.py` fetches both checksum-pinned
 (2026-12-02: 8.0 MB in 2 s, 264 MB in 12 s; on disk 8.6 MB and 273 MB).

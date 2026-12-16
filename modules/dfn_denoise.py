@@ -37,6 +37,7 @@ from scipy.signal import lfilter, resample_poly
 
 from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
+from .stage_names import stage_output
 from .utils import log_msg
 from .wav_rf64 import sf_format
 
@@ -323,9 +324,9 @@ def _new_sessions(model_dir, chosen):
     return {name: onnxruntime.InferenceSession(str(model_dir / f"{name}.onnx"), providers=list(chosen)) for name in NETWORKS}
 
 
-def target_path(input_wav, output_dir):
-    """Where the stage writes its result for a given input."""
-    return Path(output_dir) / f"dfn3_{Path(input_wav).stem}.wav"
+def target_path(input_wav, output_dir, atten_lim_db=DEFAULT_ATTEN_LIM_DB):
+    """Cleanup inherits this name on resume. Revision 2 guards against cancellation before overlap-add."""
+    return stage_output(output_dir, f"dfn3v2_{abs(float(atten_lim_db))}", Path(input_wav).with_suffix(".wav"))
 
 
 def denoise(input_wav, output_dir, atten_lim_db=DEFAULT_ATTEN_LIM_DB, model_dir=MODEL_DIR, provider_list=None):
@@ -336,7 +337,7 @@ def denoise(input_wav, output_dir, atten_lim_db=DEFAULT_ATTEN_LIM_DB, model_dir=
     params = read_params(Path(model_dir) / CONFIG_NAME)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    target = target_path(input_wav, output_dir)
+    target = target_path(input_wav, output_dir, atten_lim_db)
     with atomic_target(target) as partial, sf.SoundFile(str(input_wav)) as source:
         rate = source.samplerate
         pieces = segments(source.frames, int(SEGMENT_S * rate), int(CONTEXT_S * rate), int(CROSSFADE_S * rate))

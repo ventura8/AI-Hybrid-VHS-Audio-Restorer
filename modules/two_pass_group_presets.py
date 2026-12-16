@@ -14,7 +14,7 @@ from importlib import metadata
 from pathlib import Path
 
 from . import config as cfg
-from . import two_pass_cathar_auto
+from . import model_switch, two_pass_cathar_auto
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
 from .utils import log_msg
@@ -41,25 +41,24 @@ def _engine_available(engine):
 
 def _preset_stamp(name, preset, strategy):
     """The fingerprint of a preset's render inputs: its name, engine and overrides, the strategy and the configuration;
-    for each model an override names (`override_model_stamps`) also that model's code or weights, so a render made by
-    older code or weights is not reused. The overrides may also enable control curves."""
+    include code and weights for the effective model switch and weights for named model overrides."""
     overrides = preset.get("overrides")
-    return fingerprint(name, preset, strategy, config_digest(overrides), *override_model_stamps(overrides))
+    return fingerprint(name, preset, strategy, config_digest(overrides), *override_model_stamps(overrides, preset.get("engine")))
 
 
 # The override keys that name APL's neural model by file name, after the switch's own key.
 NAMED_MODEL_KEYS = ("apl_neural_model", "apl_music_neural_model")
 
 
-def override_model_stamps(overrides):
-    """One fingerprint part per model `overrides` names: the switched model's (`model_code_stamp`) first, then each
-    APL model's weights file (`named_model_stamp`); none without a model, so such a stamp is unchanged."""
+def override_model_stamps(overrides, engine=None):
+    """Stamp the effective switch, then each named model override. An empty switch disables inheritance."""
     overrides = overrides or {}
-    return _switched_stamp(overrides) + [named_model_stamp(overrides[key]) for key in NAMED_MODEL_KEYS if overrides.get(key)]
+    return _switched_stamp(overrides, engine) + [named_model_stamp(overrides[key]) for key in NAMED_MODEL_KEYS if overrides.get(key)]
 
 
-def _switched_stamp(overrides):
-    switched = str(overrides.get("neural_model_switch") or "")
+def _switched_stamp(overrides, engine):
+    inherited = "" if engine == _tp().CATHAR else cfg.CONFIG.get(model_switch.SWITCH_KEY)
+    switched = model_switch.normalize_switch(overrides.get(model_switch.SWITCH_KEY, inherited))
     return [model_code_stamp(switched)] if switched else []
 
 
@@ -183,11 +182,10 @@ _JSON_CACHE = {}
 
 
 def configured_model_stamps(engine):
-    """The configured APL models' weights (`apl_neural_model`, `apl_music_neural_model`) for an APL render, as one
-    fingerprint part; none for cathar. It moves only a resume key: the render's bytes do not depend on it."""
+    """The configured switch and named APL models as one fingerprint part, preserving the switch-off stamp."""
     if engine == _tp().CATHAR:
         return []
-    return [override_model_stamps({key: cfg.CONFIG.get(key) for key in NAMED_MODEL_KEYS})]
+    return [override_model_stamps(cfg.CONFIG, engine)]
 
 
 def _file_marks(path, label=None):
@@ -221,7 +219,7 @@ def _content_hash(path, stat):
 
 def _model_files(model):
     """The code and weight files `model`'s render depends on."""
-    from . import dfn_denoise, historical_music_denoise, model_switch
+    from . import dfn_denoise, historical_music_denoise
 
     wrappers = [Path(dfn_denoise.__file__), Path(historical_music_denoise.__file__), historical_music_denoise.RUNNER]
     if model == model_switch.DFN3:
@@ -233,8 +231,6 @@ def _model_files(model):
 
 def model_code_stamp(model):
     """The stamp of a switched model's wrapper code and weights: the code hashed, large weights by size and content."""
-    from . import model_switch
-
     marks = [_file_marks(path) for path in _model_files(model)]
     return marks if model == model_switch.DFN3 else marks + [venv_stamp()]
 
@@ -305,8 +301,6 @@ def add_presets(group, source, folder, rate):
 def _serves_group(group, source, name, preset):
     """Whether a model preset's switched model (`model_<name>`, modules/model_switch.py) serves the group's material;
     any other preset does. One that does not is skipped and logged."""
-    from . import model_switch
-
     model = str(preset["overrides"].get(model_switch.SWITCH_KEY) or "")
     if not model:
         return True
@@ -379,7 +373,6 @@ def _unfinished_cleared(preset_dir, read_result):
 
 def _preset_render(group, source, folder, name, preset):
     """Scans (once per engine), prepares the preset's folder and renders it in a child; returns the restored WAV."""
-    from . import model_switch
     from . import two_pass_presets as presets
 
     engine = preset["engine"]
