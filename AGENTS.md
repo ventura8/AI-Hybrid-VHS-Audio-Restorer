@@ -267,9 +267,9 @@ alignment:
   so far: the soft prior (C), the soft presence (D), declip `detected`
   alone and with declip-first, `declip_verdict` `analog` (CLIPA) and the
   model switch (MODEL), cathar's `social` declip (DMETH), the bounded
-  tracked print (TPB), the per-span notches (NOTCH) and the gap
-  similarity copy (GAP) trip,
-  `plateau` (CLIPV) ties: all off. PENDING: WHOLE, BUZZ,
+  tracked print (TPB), the per-span notches (NOTCH), the gap similarity
+  copy (GAP) and whole-tape defect repair (WHOLE) trip,
+  `plateau` (CLIPV) ties: all off. PENDING: BUZZ,
   BUZZT, HUM, WOW, WHC, PUMPF, LINCAP, BOCPD. A mono source is written as
   dual-mono stereo, panned
   before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
