@@ -100,7 +100,13 @@ def is_out_of_memory(exc):
 def _reports_allocation_failure(exc):
     if any(has_memory_traceback(getattr(link, "output", None)) for link in _chain(exc)):
         return True
-    return any(marker in text.lower() for text in _texts(exc) for marker in _MARKERS)
+    return any(has_allocation_message(text) for text in _texts(exc))
+
+
+def has_allocation_message(text):
+    """Match the same allocator diagnostics in exceptions and in a child's output before its tail is trimmed."""
+    lowered = text.lower()
+    return any(marker in lowered for marker in _MARKERS)
 
 
 def has_memory_traceback(output):

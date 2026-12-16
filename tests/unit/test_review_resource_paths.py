@@ -140,6 +140,28 @@ def test_gpu_save_allocation_failure_prevents_shift(tmp_path, operation):
     assert caught.value is error
 
 
+def test_cpu_warp_cleanup_failure_preserves_allocation_error():
+    features = np.zeros((2, 12))
+    error = MemoryError()
+    with (
+        patch.multiple(sync, librosa=object(), fastdtw=object()),
+        patch.object(sync, "_load_dtw_features", return_value=(features, features, 1, None, None)),
+        patch.object(sync, "_execute_parallel_dtw", return_value=[[(0, 0), (1, 1)]]),
+        patch.object(sync.sf, "info", return_value=SimpleNamespace(frames=8192, subtype="FLOAT")),
+        patch.object(sync, "_cuda_ready", return_value=False),
+        patch.object(sync.sf, "SoundFile"),
+        patch.object(sync, "_write_warped", side_effect=error) as write,
+        patch.object(sync, "_remove_if_exists", side_effect=PermissionError) as cleanup,
+        patch.object(sync, "_align_stems_shift") as shift,
+        pytest.raises(MemoryError) as caught,
+    ):
+        sync._align_stems_dtw(Path("ref.wav"), Path("in.wav"), Path("out.wav"))
+    write.assert_called_once()
+    cleanup.assert_called_once_with(Path("out.tmp.wav"))
+    shift.assert_not_called()
+    assert caught.value is error
+
+
 def test_gpu_allocation_failure_prevents_cpu_warp():
     torch = MagicMock()
     torch.cuda.is_available.return_value = True

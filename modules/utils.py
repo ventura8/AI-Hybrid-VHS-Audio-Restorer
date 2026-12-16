@@ -33,7 +33,7 @@ from .binary_lookup import VENV_DIR_NAME, _cargo_bin_dirs, _get_scripts_dirs, _r
 from .config import DEBUG_LOGGING, LOG_FILE, PROCESS_MODE
 from .ffmpeg_failures import is_deterministic_failure
 from .hardware import get_nvidia_paths, prepare_runtime_library_paths
-from .memory_guard import UNRECOVERABLE_MARKER, has_memory_traceback, reraise_unrecoverable
+from .memory_guard import UNRECOVERABLE_MARKER, has_allocation_message, has_memory_traceback, reraise_unrecoverable
 from .progress_layout import _adjust_bar_layout
 
 DEFAULT_PROGRESS_DESCRIPTION = "Running..."
@@ -736,10 +736,10 @@ def _output_lines(process):
 
 
 def _unrecoverable_line(line, marker):
-    """Keep the latest MemoryError traceback line until the child supplies an explicit marker."""
+    """Keep the latest allocation diagnostic until the child supplies an explicit out-of-memory marker."""
     if marker and UNRECOVERABLE_MARKER in marker:
         return marker
-    if UNRECOVERABLE_MARKER in line or has_memory_traceback(line):
+    if has_memory_traceback(line) or has_allocation_message(line):
         return line
     return marker
 

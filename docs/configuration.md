@@ -6308,14 +6308,16 @@ copies of the tape, without the models), not a measurement. On a 3-hour tape
 (2026-11-29, beside a 1 h 16 min one) the job committed 20.7 GB at most,
 under the model's 32.9 GB.
 
-If DTW runs out of memory while checking CUDA availability, writing a GPU
-warp or checking its temporary WAV header, the file fails. Neither CPU
-processing nor shift sync takes over after that error.
+If DTW runs out of memory while checking CUDA availability, writing a CPU
+or GPU warp or checking its temporary WAV header, the file fails. Even if
+cleanup cannot remove the temporary WAV, the allocation error reaches the
+caller and DTW skips any fallback to CPU processing or shift sync.
 
-The subprocess monitor keeps a child's `MemoryError` traceback line even
-when cleanup messages push it out of the last 20 lines. A preset that
-runs out of memory fails the file so the gate cannot choose a winner
-from an incomplete set of candidates.
+The subprocess monitor keeps a child's `MemoryError` traceback or an
+allocation message the memory guard recognizes, such as CUDA's
+`out of memory` or NumPy's `Unable to allocate`, even when cleanup pushes
+it out of the last 20 lines. A preset that runs out of memory fails the
+file so the gate cannot choose a winner from an incomplete set of candidates.
 
 Out of memory is reported as out of memory (`modules/oom_report.py`). A
 dependency probe whose import fails on an allocation (`MemoryError`, Windows

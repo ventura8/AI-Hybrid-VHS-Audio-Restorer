@@ -384,8 +384,12 @@ def _warp_aligned_audio_cpu(processed_wav, index_blocks, output_wav):
     try:
         with sf.SoundFile(str(processed_wav)) as handle:
             _write_warped(handle, dtype, index_blocks, temp_path)
-    except Exception:
-        _remove_if_exists(temp_path)
+    except Exception as exc:
+        try:
+            _remove_if_exists(temp_path)
+        finally:
+            # A locked partial WAV must not turn an allocation failure into a shift fallback.
+            reraise_unrecoverable(exc)
         raise
     if not _replace_with_valid_audio(temp_path, path):
         raise RuntimeError(f"Could not save CPU warp to {path}")

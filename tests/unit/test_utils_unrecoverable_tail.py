@@ -39,7 +39,19 @@ def test_without_a_marker_the_tail_is_the_last_twenty_lines():
     assert _tail([f"{i}\n" for i in range(30)]) == [f"{i}\n" for i in range(10, 30)]
 
 
-@pytest.mark.parametrize("line", ["MemoryError\n", "MemoryError: allocation failed\n"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "MemoryError\n",
+        "MemoryError: allocation failed\n",
+        "RuntimeError: CUDA out of memory\n",
+        "numpy._core._exceptions._ArrayMemoryError: Unable to allocate 8.00 MiB\n",
+        "DefaultCPUAllocator: not enough memory\n",
+        "memory allocation of 4096 bytes failed\n",
+        "cudaErrorMemoryAllocation\n",
+        "OSError: [WinError 1455] The paging file is too small\n",
+    ],
+)
 def test_preset_child_memory_error_survives_cleanup(line):
     cleanup = [f"cleanup {i}\n" for i in range(25)]
     child = MagicMock(returncode=1)
