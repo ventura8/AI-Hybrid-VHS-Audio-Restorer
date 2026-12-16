@@ -88,12 +88,18 @@ def test_ordinary_timeout_still_excludes_only_the_preset():
     assert _failed_preset("Waiting for worker\n", expired=True) == {}
 
 
-def test_memory_error_filename_does_not_extend_tail():
+@pytest.mark.parametrize("line", ["MemoryError.mov\n", f"Error opening '{UNRECOVERABLE_MARKER} tape.wav': Format not recognised.\n"])
+def test_memory_error_filename_does_not_extend_tail(line):
     cleanup = ["cleanup\n"] * 25
-    assert _tail(["MemoryError.mov\n", *cleanup]) == cleanup[-20:]
+    assert _tail([line, *cleanup]) == cleanup[-20:]
+    assert not is_unrecoverable_out_of_memory(RuntimeError(line))
 
 
-def test_explicit_marker_takes_priority_over_memory_tracebacks():
+@pytest.mark.parametrize(
+    "earlier",
+    ["MemoryError\n", f"Error opening '{UNRECOVERABLE_MARKER} tape.wav': Out of memory.\n"],
+)
+def test_explicit_marker_takes_priority_over_memory_tracebacks(earlier):
     marker = f"{UNRECOVERABLE_MARKER} cathar declip\n"
     cleanup = ["cleanup\n"] * 25
-    assert _tail(["MemoryError\n", marker, "MemoryError\n", *cleanup]) == [marker, *cleanup[-20:]]
+    assert _tail([earlier, marker, "MemoryError\n", *cleanup]) == [marker, *cleanup[-20:]]

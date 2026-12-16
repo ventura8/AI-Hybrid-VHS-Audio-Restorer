@@ -73,11 +73,16 @@ def _chain(exc):
         exc, seen = exc.__cause__ or exc.__context__, seen + 1
 
 
+def has_unrecoverable_marker(text):
+    """Match an explicit unrecoverable marker outside libsndfile's quoted path."""
+    return UNRECOVERABLE_MARKER in _diagnostic(text)
+
+
 def is_unrecoverable_out_of_memory(exc):
     """Whether the failure, or one it was raised from or whose output it carries, is an `UnrecoverableOutOfMemory`."""
     if any(isinstance(link, UnrecoverableOutOfMemory) for link in _chain(exc)):
         return True
-    return any(UNRECOVERABLE_MARKER in text for text in _texts(exc))
+    return any(has_unrecoverable_marker(text) for text in _texts(exc))
 
 
 def _texts(exc):
@@ -103,9 +108,14 @@ def _reports_allocation_failure(exc):
     return any(has_allocation_message(text) for text in _texts(exc))
 
 
+def _diagnostic(text):
+    """Keep libsndfile's error but exclude the quoted path. A tape can be named 'Out of Memory'."""
+    return _OPEN_FAILURE.sub("Error opening <file>", text)
+
+
 def has_allocation_message(text):
     """Match the same allocator diagnostics in exceptions and in a child's output before its tail is trimmed."""
-    lowered = text.lower()
+    lowered = _diagnostic(text).lower()
     return any(marker in lowered for marker in _MARKERS)
 
 

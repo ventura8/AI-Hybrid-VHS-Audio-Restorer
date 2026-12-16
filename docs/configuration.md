@@ -6318,7 +6318,9 @@ allocation message the memory guard recognizes, such as CUDA's
 `out of memory` or NumPy's `Unable to allocate`, even when cleanup pushes
 it out of the last 20 lines. If the watchdog fires, the timeout carries
 that output too. A preset that runs out of memory fails the file. An
-ordinary timeout still excludes only the timed-out preset.
+ordinary timeout still excludes only the timed-out preset. Quoted paths in
+libsndfile open errors are ignored so a tape named after an allocation
+error does not block recovery.
 
 Out of memory is reported as out of memory (`modules/oom_report.py`). A
 dependency probe whose import fails on an allocation (`MemoryError`, Windows

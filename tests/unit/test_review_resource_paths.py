@@ -192,6 +192,25 @@ def test_a_filename_is_not_a_memory_traceback():
     assert not memory_guard.is_out_of_memory(child)
 
 
+@pytest.mark.parametrize("stem", ["Out of Memory", "Can't allocate - Out of Memory"])
+def test_corrupt_cached_audio_can_be_replaced_despite_its_name(tmp_path, stem):
+    work = tmp_path / f".temp_work_{stem}"
+    work.mkdir()
+    cached = work / "original.wav"
+    cached.write_bytes(bytes(2048))
+    with memory_guard.guarding(work):
+        assert not utils.is_valid_audio(cached)
+
+
+def test_allocation_failure_after_quoted_audio_path_still_escapes(tmp_path):
+    cached = tmp_path / "original.wav"
+    cached.write_bytes(bytes(2048))
+    error = RuntimeError(f"Error opening {str(cached)!r}: Out of memory.")
+    with patch.object(utils.sf, "SoundFile", side_effect=error), pytest.raises(RuntimeError) as caught:
+        utils.is_valid_audio(cached)
+    assert caught.value is error
+
+
 def test_exhausted_launch_failure_reaches_solo_retry(tmp_path):
     source = Path("tape.mov")
     exhausted = OSError("paging file too small")
