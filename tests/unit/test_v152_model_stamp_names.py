@@ -1,8 +1,13 @@
 """A choice naming an APL model by file name stamps that model's weights, so new weights under the same name are not
 reused; a render whose model is unchanged keeps its stamp."""
 
+import errno
 import os
 import shutil
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
 
 from modules import two_pass_group_presets as gp
 from modules import two_pass_switch, utils
@@ -151,6 +156,35 @@ def test_unreadable_lists_fall_back_to_stem_rules(tmp_path, monkeypatch):
     monkeypatch.setattr(gp, "_package_models", lambda: None)
     assert gp._model_lists(tmp_path) == []
     assert gp.named_model_stamp(MODEL)[2] == "denoise_test_model_config.yaml"
+
+
+def test_model_list_read_failure_is_not_cached_as_an_empty_list(tmp_path, monkeypatch):
+    _weights(tmp_path, monkeypatch, b"a")
+    models = {"roformer_download_list": {"test": {MODEL: "listed.yaml"}}}
+    (tmp_path / gp.UVR_LISTS_FILE).write_text(gp.json.dumps(models), encoding="utf-8")
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", Mock(side_effect=PermissionError("busy")))
+        first = _stamp()
+        assert _stamp() != first
+    assert gp.named_model_stamp(MODEL)[2] == "listed.yaml"
+    recovered = _stamp()
+    assert _stamp() == recovered
+
+
+@pytest.mark.parametrize("error", [MemoryError(), OSError("out of memory"), OSError(errno.ENOMEM, "Cannot allocate memory")])
+def test_named_model_fingerprint_propagates_memory_failure(tmp_path, monkeypatch, error):
+    _weights(tmp_path, monkeypatch, b"a")
+    monkeypatch.setattr(gp, "_content_hash", Mock(side_effect=error))
+    with pytest.raises(type(error)) as raised:
+        _stamp()
+    assert raised.value is error
+
+
+def test_unreadable_named_weights_do_not_reuse_a_preset(tmp_path, monkeypatch):
+    _weights(tmp_path, monkeypatch, b"a")
+    monkeypatch.setattr(gp, "open", Mock(side_effect=PermissionError("busy")), raising=False)
+    first = _stamp()
+    assert _stamp() != first
 
 
 def test_double_listing_follows_the_separator_order(tmp_path, monkeypatch):

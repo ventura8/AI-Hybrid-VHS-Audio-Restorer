@@ -5947,10 +5947,13 @@ off: no output changes until the AI ear confirms one per region.
   skips older results. Two-pass APL renders also fingerprint the switched
   model's code and weights, including when a preset or region inherits it.
   For DFN3 this covers the Python wrapper, `config.ini` and the three ONNX
-  networks. Other files in the export folder have no effect. If a read
-  error prevents fingerprinting, the render gets a unique stamp so that
-  it cannot reuse a previous result or leave a fallback for later reuse.
-  With the switch off, the existing cache keys still apply.
+  networks. Other files in the export folder have no effect.
+
+Two-pass APL checks both named models, even when only one will run. If a
+filesystem error prevents fingerprinting a named or switched model, the
+render gets a unique stamp. This lets speech continue with an inaccessible
+music model and prevents reuse in either direction. A missing file keeps
+its stable missing mark. Memory exhaustion still fails the job.
 
 `scripts/download_extra_denoisers.py` fetches both checksum-pinned
 (2026-12-02: 8.0 MB in 2 s, 264 MB in 12 s; on disk 8.6 MB and 273 MB).

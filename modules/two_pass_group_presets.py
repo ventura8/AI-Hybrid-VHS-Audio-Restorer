@@ -5,6 +5,7 @@ process (`modules/two_pass_presets.py`) or reused from an earlier render with th
 through it.
 """
 
+import errno
 import functools
 import hashlib
 import json
@@ -70,6 +71,13 @@ def named_model_stamp(model):
 
     An MDXC checkpoint's settings are its yaml (`_mdxc_config`); a UVR MDX '.onnx' or VR '.pth' model's are its entry in
     the store's UVR model data, keyed by the file's hash, stamped as that whole file (`UVR_MODEL_DATA`)."""
+    try:
+        return _named_model_marks(model)
+    except OSError as exc:
+        return _unreadable_stamp("named APL model", exc)
+
+
+def _named_model_marks(model):
     from .denoise_model import model_store
 
     name = Path(str(model))
@@ -120,7 +128,7 @@ def _mdxc_config(store, name):
         return store / listed
     folders = list(dict.fromkeys([store, (store / name).parent]))
     configs = [folder / f"{name.stem}{suffix}" for folder in folders for suffix in CONFIG_SUFFIXES]
-    return next(filter(Path.is_file, configs), configs[0])
+    return next(filter(_regular_file_stat, configs), configs[0])
 
 
 def _listed_yaml(store, filename):
@@ -158,12 +166,11 @@ def _package_models():
 
 
 def _read_json(path):
-    """A JSON object read from `path`, empty when absent, unreadable or not an object; parsed once a run per
-    (path, size, mtime_ns), like `_HASH_CACHE`."""
+    """Cache model lists by revision. An absent or invalid list is empty, but a failed read must reach the stamp."""
     try:
         path = Path(path)
         stat = path.stat()
-    except (TypeError, OSError):
+    except (TypeError, FileNotFoundError, NotADirectoryError):
         return {}
     key = (str(path.resolve()), stat.st_size, stat.st_mtime_ns)
     if key not in _JSON_CACHE:
@@ -174,7 +181,7 @@ def _read_json(path):
 def _parse_json(path):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except ValueError:
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -190,17 +197,22 @@ def configured_model_stamps(engine):
     return [override_model_stamps(cfg.CONFIG, engine)]
 
 
+def _regular_file_stat(path):
+    """Only genuine absence can be reused. Path.is_file() can also hide errors such as a symlink loop."""
+    try:
+        stat = path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return stat if S_ISREG(stat.st_mode) else None
+
+
 def _file_marks(path, label=None):
     """A file's sha256 when small (code), else its size and content sha256 (weights), each hashed once per run;
     "missing" when absent."""
     path = Path(path)
     label = str(path.name) if label is None else label
-    # is_file() can hide access errors as absence. Only a genuinely missing input has a reusable "missing" mark.
-    try:
-        stat = path.stat()
-    except (FileNotFoundError, NotADirectoryError):
-        return [label, "missing"]
-    if not S_ISREG(stat.st_mode):
+    stat = _regular_file_stat(path)
+    if stat is None:
         return [label, "missing"]
     if stat.st_size <= CODE_HASH_MAX_BYTES:
         return [label, _content_hash(path, stat)]
@@ -241,10 +253,16 @@ def model_code_stamp(model):
         marks = [_file_marks(path) for path in _model_files(model)]
         return marks if model == model_switch.DFN3 else marks + [venv_stamp()]
     except OSError as exc:
-        memory_guard.reraise_unrecoverable(exc)
-        # Neither an earlier render nor this attempt's possible fallback is safe to reuse.
-        log_msg(f"    [Two-pass] Cannot fingerprint {model} ({type(exc).__name__}). Rendering without reuse.", level="WARNING")
-        return ["unreadable", uuid4().hex]
+        return _unreadable_stamp(model, exc)
+
+
+def _unreadable_stamp(model, exc):
+    """Prevent reuse of both an earlier render and this attempt's possible fallback."""
+    memory_guard.reraise_unrecoverable(exc)
+    if exc.errno == errno.ENOMEM or getattr(exc, "winerror", None) in (8, 14, 1455):
+        raise exc
+    log_msg(f"    [Two-pass] Cannot fingerprint {model} ({type(exc).__name__}). Rendering without reuse.", level="WARNING")
+    return ["unreadable", uuid4().hex]
 
 
 def venv_stamp(venv_dir=None):

@@ -1,5 +1,6 @@
-"""DFN3 resume identities across the spectral cancellation fix."""
+"""Two-pass resume identities for DFN3 and named APL models."""
 
+import errno
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -80,6 +81,31 @@ def test_fingerprint_preserves_fatal_memory_errors(monkeypatch, dfn_export):
     monkeypatch.setattr(two_pass_group_presets, "_content_hash", Mock(side_effect=OSError("out of memory")))
     with pytest.raises(OSError, match="out of memory"):
         _incumbent_stamp(monkeypatch)
+
+
+def test_unused_music_link_loop_does_not_block_speech_or_allow_reuse(monkeypatch, tmp_path):
+    """Only the unused music path fails stat. Its stamp must differ even from an absent model's."""
+    config = {"apl_neural_model": "speech.onnx", "apl_music_neural_model": "music.pth"}
+    monkeypatch.setenv("AUDIO_SEPARATOR_MODEL_DIR", str(tmp_path))
+    monkeypatch.setattr(two_pass.cfg, "CONFIG", config)
+    monkeypatch.setattr(two_pass_incumbent.sf, "info", lambda _path: SimpleNamespace(frames=48000))
+    render = Mock(return_value=SOURCE)
+    monkeypatch.setattr(two_pass, "render", render)
+    (tmp_path / "speech.onnx").write_bytes(b"speech")
+    (tmp_path / "mdx_model_data.json").write_bytes(b"{}")
+    missing = _incumbent_stamp(monkeypatch)
+    real_stat = Path.stat
+
+    def stat(path, *args, **kwargs):
+        if path == tmp_path / "music.pth":
+            raise OSError(errno.ELOOP, "Too many symbolic links", str(path))
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    first = _incumbent_stamp(monkeypatch)
+    second = _incumbent_stamp(monkeypatch)
+    assert len({missing, first, second}) == 3
+    assert render.call_count == 3
 
 
 def _group_stamp(monkeypatch):
