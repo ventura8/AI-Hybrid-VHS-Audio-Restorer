@@ -54,5 +54,5 @@ def watched(process, cmd, timeout, drain, forget):
         process.wait()
     if watchdog.fired:
         forget(process)
-        raise subprocess.TimeoutExpired(cmd, timeout)
+        raise subprocess.TimeoutExpired(cmd, timeout, output="".join(result))
     return result

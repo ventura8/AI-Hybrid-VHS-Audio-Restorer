@@ -3,6 +3,7 @@ import importlib
 import multiprocessing
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
 from typing import Optional
@@ -373,6 +374,23 @@ def _warp_block_cpu(handle, dtype, start_stop_indices):
     return out
 
 
+@contextmanager
+def _warp_file(*args, **kwargs):
+    """Keep a fatal warp failure if closing this WAV raises a second exception."""
+    failure = None
+    try:
+        with sf.SoundFile(*args, **kwargs) as handle:
+            try:
+                yield handle
+            except Exception as exc:
+                failure = exc
+                raise
+    except Exception as exc:
+        if failure is not None and failure is not exc:
+            reraise_unrecoverable(failure)
+        raise
+
+
 def _warp_aligned_audio_cpu(processed_wav, index_blocks, output_wav):
     """Fallback CPU warping, streamed: each output block is read, warped (`_warp_block_cpu`) and written in turn, so
     neither the track, the output nor a channel's float64 coefficients are held whole. Every sample equals the
@@ -382,7 +400,7 @@ def _warp_aligned_audio_cpu(processed_wav, index_blocks, output_wav):
     path = Path(output_wav)
     temp_path = path.with_suffix(f".tmp{path.suffix}")
     try:
-        with sf.SoundFile(str(processed_wav)) as handle:
+        with _warp_file(str(processed_wav)) as handle:
             _write_warped(handle, dtype, index_blocks, temp_path)
     except Exception as exc:
         try:
@@ -397,7 +415,7 @@ def _warp_aligned_audio_cpu(processed_wav, index_blocks, output_wav):
 
 def _write_warped(handle, dtype, index_blocks, temp_path):
     """Writes every warped block of `handle` to `temp_path` (FLOAT WAV at the track's rate and channels)."""
-    with sf.SoundFile(
+    with _warp_file(
         str(temp_path), "w", handle.samplerate, handle.channels, "FLOAT", format=sf_format(handle.frames, handle.channels)
     ) as out:
         for block in index_blocks():
