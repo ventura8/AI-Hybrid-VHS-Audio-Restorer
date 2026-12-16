@@ -459,14 +459,12 @@ def _probe_stream_types(file_path):
 
 @functools.cache
 def _ffmpeg_has_filter(binary, filter_name):
-    """Probe one resolved FFmpeg binary for a named filter."""
-    cmd = [binary, "-filters"]
-    try:
-        output = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=15)
-        text = output.decode("utf-8", "replace")
-        return any(parts[1] == filter_name for line in text.splitlines() if len(parts := line.split()) >= 2)
-    except Exception:
+    """Check a resolved binary's filters. Startup failures must escape the cache."""
+    result = oom_report.successful_probe("FFmpeg -filters", [binary, "-filters"], log_msg, stdout=subprocess.PIPE, timeout=15)
+    if result is None:
         return False
+    text = result.stdout.decode("utf-8", "replace")
+    return any(parts[1] == filter_name for line in text.splitlines() if len(parts := line.split()) >= 2)
 
 
 def ffmpeg_has_filter(filter_name):

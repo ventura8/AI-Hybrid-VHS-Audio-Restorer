@@ -55,22 +55,27 @@ def probe_succeeds(name, command, log):
     A probe whose output reports an allocation failure is not a missing tool: it is logged as out
     of memory and raised as `MemoryError`.
     """
-    result = _run_probe(name, command, log)
-    if result is None:
-        return False
+    return successful_probe(name, command, log) is not None
+
+
+def successful_probe(name, command, log, *, stdout=subprocess.DEVNULL, timeout=10):
+    """Return the successful process or None, preserving startup and allocation failures."""
+    result = _run_probe(name, command, log, stdout, timeout)
+    if result is None or result.returncode == 0:
+        return result
     stderr = (result.stderr or b"").decode("utf-8", "replace")
-    if result.returncode != 0 and text_is_allocation_failure(stderr):
+    if text_is_allocation_failure(stderr):
         raise _out_of_memory(name, log)
-    return result.returncode == 0
+    return None
 
 
-def _run_probe(name, command, log):
+def _run_probe(name, command, log, stdout, timeout):
     """The probe's completed process, or None when it could not start for a reason other than memory."""
     result = None
 
     def start():
         nonlocal result
-        result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False, timeout=10)
+        result = subprocess.run(command, stdout=stdout, stderr=subprocess.PIPE, check=False, timeout=timeout)
         return result.returncode
 
     try:

@@ -6266,8 +6266,11 @@ or batch-size halving (`attempt_cpu_run_with_retry`, `attempt_run_with_retry`)
 raises a start failure at once instead of starting another cycle of retries.
 Both stage guards and the file handler record startup failures, including
 mandatory extraction and final mux. The record resets per file. A dependency
-probe that still cannot start also exits 75. A child that cannot launch
-enters the batch's failed-file retries.
+probe that still cannot start also exits 75. This includes the
+`ffmpeg -filters` check for `arnndn_speech`. A startup failure never
+caches the filter as missing. A successful listing without `arnndn`
+still gives exit 2. A child that cannot launch enters the batch's
+failed-file retries.
 Popen's own WinError 1455 (the paging file too small) counts as a start
 failure; only an exception's `__cause__` is followed, never its `__context__`.
 Every wait sleeps in 1 s steps and ends once the run stops (no new process,
