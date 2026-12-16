@@ -226,7 +226,8 @@ def _should_use_gpu_dtw():
     try:
         torch = importlib.import_module("torch")
         return torch.cuda.is_available() and GPU_VRAM_GB >= 4
-    except Exception:
+    except Exception as exc:
+        reraise_unrecoverable(exc)
         return False
 
 
@@ -408,7 +409,8 @@ def _cuda_ready():
     """Whether torch sees a CUDA device: the whole track is read for the GPU warp only then."""
     try:
         return bool(importlib.import_module("torch").cuda.is_available())
-    except Exception:
+    except Exception as exc:
+        reraise_unrecoverable(exc)
         return False
 
 

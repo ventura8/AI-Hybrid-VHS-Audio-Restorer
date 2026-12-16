@@ -76,6 +76,42 @@ def test_dtw_feature_allocation_failure_prevents_shift():
     shift.assert_not_called()
 
 
+@pytest.mark.parametrize("stage", ["executor", "warp"])
+@pytest.mark.parametrize("probe", ["import", "availability"])
+def test_dtw_device_allocation_failure_prevents_fallback(stage, probe):
+    features = np.zeros((2, 12))
+    error = MemoryError()
+    loader = MagicMock()
+    available = loader.import_module.return_value.cuda.is_available
+    failing_call = {"import": loader.import_module, "availability": available}[probe]
+    failing_call.side_effect = error
+    with (
+        patch.multiple(sync, librosa=object(), fastdtw=object(), importlib=loader),
+        patch.object(sync, "_load_dtw_features", return_value=(features, features, 1, None, None)),
+        patch.object(sync, "_execute_parallel_dtw", wraps=sync._execute_parallel_dtw) as execute,
+        patch.object(sync.concurrent.futures, "ProcessPoolExecutor", side_effect=AssertionError("CPU fallback")) as pool,
+        patch.object(sync.sf, "info", return_value=SimpleNamespace(frames=8192)),
+        patch.object(sync, "_warp_aligned_audio_cpu") as cpu_warp,
+        patch.object(sync, "_align_stems_shift") as shift,
+    ):
+        if stage == "warp":
+            execute.return_value = [[(0, 0), (1, 1)]]
+        with pytest.raises(MemoryError) as caught:
+            sync._align_stems_dtw(Path("ref.wav"), Path("in.wav"), Path("out.wav"))
+    assert caught.value is error
+    failing_call.assert_called_once()
+    pool.assert_not_called()
+    cpu_warp.assert_not_called()
+    shift.assert_not_called()
+
+
+@pytest.mark.parametrize("check", [sync._should_use_gpu_dtw, sync._cuda_ready])
+def test_dtw_missing_torch_still_allows_cpu(check):
+    with patch.object(sync, "importlib") as loader:
+        loader.import_module.side_effect = ImportError("torch unavailable")
+        assert check() is False
+
+
 @pytest.mark.parametrize("operation", ["write", "SoundFile"])
 def test_gpu_save_allocation_failure_prevents_shift(tmp_path, operation):
     """Exercise the atomic writer and the outer DTW fallback, including the temporary WAV's header check."""

@@ -98,12 +98,12 @@ def is_out_of_memory(exc):
 
 
 def _reports_allocation_failure(exc):
-    if any(_memory_traceback(getattr(link, "output", None)) for link in _chain(exc)):
+    if any(has_memory_traceback(getattr(link, "output", None)) for link in _chain(exc)):
         return True
     return any(marker in text.lower() for text in _texts(exc) for marker in _MARKERS)
 
 
-def _memory_traceback(output):
+def has_memory_traceback(output):
     """A child can end with a bare MemoryError. A path containing that word is not a traceback."""
     if isinstance(output, bytes):
         output = output.decode("utf-8", "replace")

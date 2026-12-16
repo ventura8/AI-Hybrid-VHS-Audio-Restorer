@@ -2,9 +2,13 @@
 
 import re
 import subprocess
-from unittest.mock import MagicMock
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
-from modules import utils
+import pytest
+
+from modules import two_pass_group_presets, two_pass_presets, utils
 from modules.memory_guard import UNRECOVERABLE_MARKER, is_unrecoverable_out_of_memory
 
 TQDM_RE = re.compile(r"(\d+)%\s*[|:]")
@@ -33,3 +37,36 @@ def test_a_marker_still_in_the_tail_is_not_repeated():
 
 def test_without_a_marker_the_tail_is_the_last_twenty_lines():
     assert _tail([f"{i}\n" for i in range(30)]) == [f"{i}\n" for i in range(10, 30)]
+
+
+@pytest.mark.parametrize("line", ["MemoryError\n", "MemoryError: allocation failed\n"])
+def test_preset_child_memory_error_survives_cleanup(line):
+    cleanup = [f"cleanup {i}\n" for i in range(25)]
+    child = MagicMock(returncode=1)
+    child.stdout.readline.side_effect = ["Traceback (most recent call last):\n", line, *cleanup, ""]
+    child.poll.return_value = 1
+    with (
+        patch.object(utils, "_start_process", return_value=child),
+        patch.object(utils, "log_msg"),
+        patch.object(two_pass_presets, "read_result", return_value=None),
+        patch.object(two_pass_presets, "dump_strategy"),
+        patch.object(two_pass_presets, "child_timeout", return_value=None),
+        patch.object(two_pass_presets, "child_command", return_value=["python"]),
+        patch.object(two_pass_group_presets, "_preset_render") as render,
+    ):
+        render.side_effect = lambda *_: two_pass_presets.run_child(Path("in.wav"), Path("preset"), "apl", {}, Path("overlay"))
+        with pytest.raises(RuntimeError, match="preset render") as caught:
+            two_pass_group_presets.render_preset(SimpleNamespace(renders={}), None, None, "test", {})
+    assert isinstance(caught.value.__cause__, subprocess.CalledProcessError)
+    assert caught.value.__cause__.output == line + "".join(cleanup[-20:])
+
+
+def test_memory_error_filename_does_not_extend_tail():
+    cleanup = ["cleanup\n"] * 25
+    assert _tail(["MemoryError.mov\n", *cleanup]) == cleanup[-20:]
+
+
+def test_explicit_marker_takes_priority_over_memory_tracebacks():
+    marker = f"{UNRECOVERABLE_MARKER} cathar declip\n"
+    cleanup = ["cleanup\n"] * 25
+    assert _tail(["MemoryError\n", marker, "MemoryError\n", *cleanup]) == [marker, *cleanup[-20:]]
