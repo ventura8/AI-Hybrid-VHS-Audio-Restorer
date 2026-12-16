@@ -364,7 +364,7 @@ def _separate_stems_step(original_wav, separation_out_dir, vocals_model=None):
     existing_v, existing_b = _verify_separation_output(separation_out_dir, original_wav)
     if existing_v and existing_b:
         log_msg("  [Step 1/5] Skipping Separation (exists & valid)")
-        return existing_v, existing_b
+        return _ensure_float_pcm(existing_v), _ensure_float_pcm(existing_b)
 
     log_msg("  [Step 1/5] Separating Stems (BS-Roformer - AI Engine)...")
 
@@ -642,7 +642,7 @@ def _denoise_vocals_step(vocals_wav, denoised_vocals_dir, total_duration=None, d
     existing = _existing_denoised_output(denoised_vocals_dir, denoise_model)
     if existing is not None:
         log_msg("  [Step 2/5] Skipping Speech Denoising (exists)")
-        return existing
+        return _ensure_float_pcm(existing)
 
     log_msg("  [Step 2/5] Denoising Speech Stem (UVR-DeNoise-Lite - AI Engine)...")
 
@@ -662,7 +662,7 @@ def _denoise_background_step(background_wav, denoised_background_dir, denoise_mo
     existing = _existing_denoised_output(denoised_background_dir, denoise_model)
     if existing is not None:
         log_msg("  [Step 3/5] Skipping Background Denoising (exists)")
-        return existing
+        return _ensure_float_pcm(existing)
 
     log_msg("  [Step 3/5] Denoising Background (UVR-DeNoise-Lite - AI Engine)...")
 
@@ -682,7 +682,7 @@ def _denoise_full_audio_step(original_wav, denoised_audio_dir, denoise_model=Non
     existing = _existing_denoised_output(denoised_audio_dir, denoise_model)
     if existing is not None:
         log_msg("  [Step 2/4] Skipping Full-Audio Denoise (exists)")
-        return existing
+        return _ensure_float_pcm(existing)
 
     log_msg("  [Step 2/4] Denoising Full Audio (UVR-DeNoise-Lite - AI Engine)...")
 

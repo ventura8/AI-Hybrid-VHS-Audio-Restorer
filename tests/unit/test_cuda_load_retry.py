@@ -31,7 +31,16 @@ def _get(load):
     return cache.get(("mel",), ("out", 1), load)
 
 
-@pytest.mark.parametrize("message", ["CUDA out of memory", "torch.OutOfMemoryError: CUDA out of memory"])
+@pytest.mark.parametrize(
+    "message",
+    [
+        "CUDA out of memory",
+        "torch.OutOfMemoryError: CUDA out of memory",
+        "CUDA out of memory. Unable to allocate 8 MiB on GPU 0.",
+        "CUDA error: out of memory. Unable to allocate 1.25 GiB on CUDA:0.",
+        "CUDA out of memory. Cannot allocate memory on GPU 0.",
+    ],
+)
 def test_load_recovers(waits, message):
     """A wrapped GPU failure bypasses checkpoint purge and only the successful load is cached."""
     error = RuntimeError("checkpoint corrupt")
@@ -46,11 +55,36 @@ def test_load_recovers(waits, message):
 
     cache._ENTRIES[("old",)] = object()
     assert _get(build) is model
+    assert load.call_count == 2
     assert cache.size() == 1
     purge.assert_not_called()
     waits.free.assert_called_once()
     waits.sleep.assert_called_once_with(15)
     waits.log.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("primary", "fallback"),
+    [
+        ("CUDA out of memory", "DefaultCPUAllocator: out of memory"),
+        ("DefaultCPUAllocator: out of memory", "CUDA out of memory"),
+        ("CUDA out of memory", "Host: not enough memory"),
+        ("CUDA out of memory. Unable to allocate 8 MiB on GPU 0.", "Unable to allocate 3.2 GiB for an array"),
+        ("Unable to allocate 8 MiB on CPU", "CUDA out of memory. Unable to allocate 8 MiB on GPU 0."),
+    ],
+)
+def test_combined_load_reports_host_failure_without_purge(waits, primary, fallback):
+    """A device-qualified allocation must never hide a second loader's host failure."""
+    error = RuntimeError(f"New implementation failed: {primary}; Legacy fallback failed: {fallback}")
+    load = Mock(side_effect=error)
+    purge = Mock()
+    with pytest.raises(MemoryError) as caught:
+        _get(lambda: oom_report.load_model_or_purge(load, "mel", purge, Mock()))
+    assert caught.value.__cause__ is error
+    load.assert_called_once()
+    purge.assert_not_called()
+    waits.free.assert_not_called()
+    waits.sleep.assert_not_called()
 
 
 def _assert_exhausted(load, waits, *, discards=0):
@@ -125,6 +159,7 @@ def test_unrelated_exit_is_immediate(waits, message, code):
     [
         ("CUDA out of memory", "CUDA loader: out of memory on CPU"),
         ("CPU out of memory", "torch.OutOfMemoryError: CUDA error: out of memory"),
+        ("CUDA out of memory", "DefaultCPUAllocator: out of memory"),
     ],
 )
 def test_mdxc_combined_host_failure_never_waits(waits, primary, fallback):
@@ -369,6 +404,45 @@ def test_float_pcm_ordinary_failure_keeps_original_stem(float_writer):
     float_writer.side_effect = RuntimeError("unsupported format")
     assert processing._ensure_float_pcm(source) is source
     float_writer.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "stage", [processing._denoise_vocals_step, processing._denoise_background_step, processing._denoise_full_audio_step]
+)
+def test_denoise_resume_retries_interrupted_conversion(monkeypatch, float_writer, stem, stage):
+    """The first invocation produced a clean stem before running out of RAM."""
+    source, output = Path("input.wav"), Path("out/clean.wav")
+    processing._existing_denoised_output.side_effect = [None, output]
+    denoise = Mock(return_value=output)
+    monkeypatch.setattr(processing, "_denoise_whole", denoise)
+    float_writer.side_effect = [MemoryError(), None]
+    with pytest.raises(MemoryError):
+        stage(source, output.parent)
+    assert stage(source, output.parent) == output
+    denoise.assert_called_once()
+    assert [attempt.args[0] for attempt in float_writer.call_args_list] == [output, output]
+
+
+@pytest.mark.parametrize("failed", [0, 1])
+def test_separation_resume_finishes_only_unconverted_stems(monkeypatch, float_writer, failed):
+    """A failure on the second stem leaves the first in float PCM across invocations."""
+    source = Path("input.wav")
+    pair = Path("out/vocals.wav"), Path("out/background.wav")
+    converted = set()
+
+    def write(path, info, temp_path):
+        if path == pair[failed] and float_writer.call_count == failed + 1:
+            raise MemoryError()
+        converted.add(path)
+
+    float_writer.side_effect = write
+    processing.sf.info.side_effect = lambda name: SimpleNamespace(subtype="FLOAT" if Path(name) in converted else "PCM_16")
+    monkeypatch.setattr(processing, "_verify_separation_output", Mock(return_value=pair))
+    with pytest.raises(MemoryError):
+        processing._resolve_separation_result(Path("out"), source, pair)
+    assert processing._separate_stems_step(source, Path("out")) == pair
+    assert converted == set(pair)
+    assert float_writer.call_count == 3
 
 
 def test_vr_host_oom_fails_stem_without_wait(waits, stem, monkeypatch):

@@ -2410,11 +2410,23 @@ handling the CUDA error, and the VR models UVR-DeNoise and UVR-DeNoise-Lite.
 VR loads its weights inside separation, so only that load repeats. A
 successful transfer proceeds to inference once. A host allocation failure
 takes precedence even when RoFormer combines CPU and CUDA failures in one
-message. The loader and the file failure guard follow the full exception
-chain, stopping if an exception repeats. Neither host failures nor
-inference errors trigger a wait. Memory exhaustion during vocal or
-background denoising or conversion to float PCM fails the file. Ordinary
-conversion errors still leave the stem at its original bit depth.
+message. For example, `DefaultCPUAllocator: out of memory` stops the load
+immediately. A CUDA error that says `Unable to allocate 8 MiB on GPU 0`
+still qualifies for retry. Neither case purges the checkpoint. The loader
+and the file failure guard follow the full exception chain, stopping if
+an exception repeats. Neither host failures nor inference errors trigger
+a wait.
+
+Memory exhaustion during denoising or conversion to float PCM fails the
+file. On resume, the restorer checks both separated stems and any reused
+denoised track. It finishes conversion of fixed-point WAVs without running
+the separator again. Stems already in float PCM pass through unchanged.
+Ordinary conversion errors still leave the stem at its original bit depth.
+
+When upgrading audio-separator, recheck the private VR method
+`_ensure_model_loaded`. In 0.49.1 it publishes the model only after the
+device transfer succeeds and returns before inference begins. The retry
+depends on both conditions.
 
 `processing._separator_params` passes audio-separator's precision switches
 explicitly at their current defaults (`use_autocast`, `use_native_fp16`,

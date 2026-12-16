@@ -17,14 +17,19 @@ import urllib.error
 _HOST_WINERRORS = (8, 14, 1455)
 # How an allocation failure reads in a message or a child's stderr.
 _MARKERS = (
-    "defaultcpuallocator: not enough memory",
     "unable to allocate",
     "cannot allocate memory",
     "paging file is too small",
     "memoryerror",
 )
 # A RoFormer error can combine two loaders' diagnostics. A CPU mention alone is not an allocation failure.
-_HOST_OOM = re.compile(r"\b(?:(?:cpu|host):? out of memory|out of memory on (?:the )?(?:cpu|host))\b")
+_HOST_OOM = re.compile(
+    r"\b(?:defaultcpuallocator|cpu|host):?\s+(?:out of memory|not enough memory)\b" r"|\bout of memory on (?:the )?(?:cpu|host)\b"
+)
+# Match only the allocation that names the GPU. Another allocation in the same message may be NumPy's.
+_GPU_ALLOCATION = re.compile(
+    r"\b(?:unable to allocate(?: (?:memory|\d+(?:\.\d+)? *(?:bytes?|[kmgt]?i?b)))?|cannot allocate memory)" r" on (?:the )?(?:gpu|cuda)\b"
+)
 _CUDA_MARKERS = ("cuda out of memory", "cuda error: out of memory", "cuda: out of memory", "cudaerrormemoryallocation")
 # A download or network failure: the file may be fine, so the load runs once more without deleting it.
 _TRANSIENT_TYPES = (ConnectionError, TimeoutError, urllib.error.URLError)
@@ -55,7 +60,7 @@ def is_host_allocation_error(exc):
     message = str(exc).lower()
     if _cuda_message(message):
         # A stringified torch.OutOfMemoryError contains the host marker "MemoryError".
-        message = message.replace("outofmemoryerror", "")
+        message = _GPU_ALLOCATION.sub("", message.replace("outofmemoryerror", ""))
     return text_is_allocation_failure(message)
 
 

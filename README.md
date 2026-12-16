@@ -364,10 +364,11 @@ The script automatically scales performance based on your GPU VRAM:
   batch size 1.
 
 > [!TIP]
-> **Smart OOM Recovery**: If an operation fails (GPU or CPU memory pressure),
-> the script automatically retries with reduced settings: GPU steps: Halves
-> the batch size until success. CPU steps (FFmpeg): Halves the thread count
-> until success.
+> **Memory recovery**. If CUDA runs out of memory while loading a separator
+> model, the restorer frees cached GPU memory and retries with the same
+> settings up to 20 times, waiting 15 seconds each time. Host allocation
+> failures and inference errors skip this wait. Separate command retries
+> can reduce the GPU batch size or FFmpeg thread count.
 
 <!-- -->
 
