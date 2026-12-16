@@ -72,7 +72,7 @@ import subprocess
 import sys
 import time
 import uuid
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 import yaml
 
@@ -84,6 +84,7 @@ from scripts import confirm_presets_mode as mode_settings
 from scripts import confirm_presets_processes as processes
 from scripts import confirm_presets_search as search_settings
 from scripts.cli_paths import checked_name, checked_number, checked_python, checked_token, confined_path, scratch_dir
+from scripts.confirm_presets_inputs import night_names, path_stem, proof_current, render_failure_count
 from scripts.confirm_presets_plumbing import (
     audio_sha,
     check_incumbent,
@@ -328,11 +329,6 @@ def validate(ctx, source, base, new, report, cache):
 # ----------------------------------------------------------------------------- the night's inputs and renders
 
 
-def night_names(ctx):
-    """{night name: original path} of the overnight test's inputs."""
-    return json.loads((ctx.night / "inputs.json").read_text(encoding="utf-8"))
-
-
 def first_output(folder, name, suffix=SUFFIX):
     """`folder/<name><suffix>.mkv` (default auto mode's own, `_Auto_Cleaned`) when it exists."""
     path = Path(folder) / f"{name}{suffix}.mkv"
@@ -438,6 +434,8 @@ def ensure_incumbents(ctx, names):
 
 
 def step_local(ctx, out, presets, args):
+    inputs_mode.record_attempt(out, "local")
+    failures = render_failure_count(ctx)
     names = feature_settings.half(local_names(night_names(ctx), checked_only(args.only)), ctx.split)
     ensure_incumbents(ctx, names)
     manifest = local_names(night_names(ctx))
@@ -445,6 +443,8 @@ def step_local(ctx, out, presets, args):
     tag = key_tag(proof_key(ctx, presets, sources))
     cand, scores = out / f"cand_{tag}", out / f"scores_{tag}"
     local_skip.render_local(ctx, cand, presets, names, sys.modules[__name__])
+    if render_failure_count(ctx) != failures:
+        return
     scores.mkdir(exist_ok=True)
 
     def score(name):
@@ -452,12 +452,13 @@ def step_local(ctx, out, presets, args):
         base, new = incumbent_output(ctx, name), first_output(cand, name, mode_settings.suffix(ctx))
         if report.exists() or not (base and new):
             return report if report.exists() else ctx.log(f"score: {name} missing (S {base is not None}, P {new is not None})")
-        return validate(ctx, ctx.night / "src" / f"{name}.mkv", base, new, report, ctx.work / "cache_local")
+        return validate(ctx, ctx.night / "src" / f"{name}.mkv", base, new, report, ctx.work / f"cache_local_{tag}")
 
     trips = out / "local_confirm_trips.txt"
-    reports = [r for r in pool(score, names) if r]
+    reports = list(filter(None, pool(score, names)))
     if write_verdict(ctx, reports, len(names), out / "local_verdict.json", stale=(trips,), manifest=manifest) is not None:
-        confirm_trips(ctx, selected_reports(scores, reports), trips)
+        if confirm_trips(ctx, selected_reports(scores, reports), trips) == 0:
+            inputs_mode.record_attempt(out, "local", complete=True)
 
 
 def write_verdict(ctx, reports, expected, path, stale=(), manifest=None, score_tag=None):
@@ -600,11 +601,6 @@ def rendered(folder, row, suffix=SUFFIX):
     return path if path.is_file() else None
 
 
-def path_stem(path):
-    """A file's stem from a Windows or POSIX path, on any host (inputs.json holds Windows paths)."""
-    return PureWindowsPath(path).stem
-
-
 def _night_stems(ctx):
     """Match the IA manifest to the light copies used on both sides."""
     return {path_stem(p): n for n, p in night_names(ctx).items()}
@@ -658,8 +654,7 @@ def proof_key(ctx, presets, sources):
 def _set_key(ctx, kind, presets, rows):
     sources = [source_excerpt(ctx, kind, row) for row in rows]
     if kind == "ia":
-        stems = _night_stems(ctx)
-        sources += [ctx.night / "src" / f"{stems[path_stem(row[EXCERPT])]}.mkv" for row in rows]
+        sources.extend(inputs_mode.night_sources(ctx.night / "src", rows, _night_stems(ctx)))
     else:
         sources.extend(source_dir(ctx, kind) / EXCERPTS / row["source_wav"] for row in rows)
     return proof_key(ctx, presets, sources)
@@ -677,22 +672,26 @@ def prove_skip(ctx, kind, side, row, out, key):
     return same
 
 
-def proof_current(path, key):
-    """Whether `path` holds a passed skip proof made under `key`."""
-    held = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    return held.get("key") == key and held.get("identical") is True
+def _proof_row(single, path, key):
+    return single[0] if single and not proof_current(path, key) else None
 
 
 def prepare_set(ctx, kind, tag, presets, out, max_clips, only=None):
+    """Return no scoring side if either render batch failed, even with all outputs present."""
     max_clips = checked_number(max_clips, "--max-clips", kind=int)
     only = checked_only(only)
     manifest = source_manifest(ctx, kind, max_clips, only)
     full = source_manifest(ctx, kind)[EXCERPTS]
     key = _set_key(ctx, kind, presets, full)
     multi, single = split_by_scenes(ctx, kind, manifest, out, key, presets)
+    if kind == "ia":
+        inputs_mode.require_mappings(multi + single, _night_stems(ctx))
     inputs_mode.record(out, kind, ctx.all_inputs)
-    proof = single[0] if single and not proof_current(out / f"{kind}_skip_proof.json", key) else None
+    proof = _proof_row(single, out / f"{kind}_skip_proof.json", key)
+    failures = render_failure_count(ctx)
     side = renders(ctx, kind, tag, presets, out, multi + ([proof] if proof else []), max_clips, key)
+    if render_failure_count(ctx) != failures:
+        return multi, single, None
     side["key"] = key
     side["coverage"] = inputs_mode.coverage(full, multi, single, key)
     if proof:
@@ -701,8 +700,12 @@ def prepare_set(ctx, kind, tag, presets, out, max_clips, only=None):
 
 
 def step_ia(ctx, out, tag, presets, args):
+    inputs_mode.record_attempt(out, "ia")
     multi, single, side = prepare_set(ctx, "ia", tag, presets, out, args.max_clips, args.only)
-    reports = out / f"reports_ia_{key_tag(side['key'])}"
+    if side is None:
+        return
+    score_tag = key_tag(side["key"])
+    reports = out / f"reports_ia_{score_tag}"
     reports.mkdir(exist_ok=True)
 
     def score(row):
@@ -710,14 +713,15 @@ def step_ia(ctx, out, tag, presets, args):
         base, new = side["S"](row), side["P"](row)
         if report.exists() or not (base and new):
             return report if report.exists() else None
-        return validate(ctx, side["src"](row), base, new, report, out / "cache_ia")
+        return validate(ctx, side["src"](row), base, new, report, out / f"cache_ia_{score_tag}")
 
-    done = [r for r in pool(score, multi) if r and aligned_report(r)]
+    done = list(filter(aligned_report, filter(None, pool(score, multi))))
     check_count(ctx, "ia", len(multi), len(done))
     ctx.log(f"ia: scored {len(done)} of {len(multi)} multi-scene clips ({len(single)} one-scene clips identical, 0 trips)")
     trips = out / "ia_confirm_trips.txt"
     if write_summary(out / "ia_summary.json", len(multi), len(done), stale=(trips,), coverage=side["coverage"]):
-        confirm_trips(ctx, selected_reports(reports, done), trips)
+        if confirm_trips(ctx, selected_reports(reports, done), trips) == 0:
+            inputs_mode.record_attempt(out, "ia", complete=True)
 
 
 def _score_fixture(side, row, target, tmp, score_pair):
@@ -746,6 +750,8 @@ def step_rv2(ctx, out, tag, presets, args):
     kind = rv2_kind(ctx)
     inputs_mode.record_attempt(out, kind)
     multi, single, side = prepare_set(ctx, kind, tag, presets, out, args.max_clips, args.only)
+    if side is None:
+        return
     sys.path.insert(0, str(ctx.candidate))
     from scripts.score_reference import score_pair
 

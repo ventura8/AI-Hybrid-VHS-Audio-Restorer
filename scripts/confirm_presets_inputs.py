@@ -21,7 +21,7 @@ belongs here too. A segmenter switch also needs every input because the default 
 """
 
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from scripts.confirm_presets_feature import half
 from scripts.confirm_presets_tally import STEP_COMPLETE
@@ -129,6 +129,41 @@ def coverage(full, multi, single, key):
     }
 
 
+def path_stem(path):
+    """A file's stem from a Windows or POSIX path, on any host (inputs.json holds Windows paths)."""
+    return PureWindowsPath(path).stem
+
+
+def night_names(ctx):
+    """{night name: original path} of the overnight test's inputs."""
+    return json.loads((ctx.night / "inputs.json").read_text(encoding="utf-8"))
+
+
+def night_sources(root, rows, stems):
+    """Keep an explicit empty slot for each unmapped excerpt in the full-set digest."""
+    for row in rows:
+        name = stems.get(path_stem(row["excerpt"]))
+        yield root / f"{name}.mkv" if name is not None else None
+
+
+def require_mappings(rows, stems):
+    """Only selected IA clips need a night mapping, including those covered by a skip proof."""
+    missing = [row["excerpt"] for row in rows if path_stem(row["excerpt"]) not in stems]
+    if missing:
+        raise SystemExit(f"ia: missing night mapping for {missing[:10]}")
+
+
+def proof_current(path, key):
+    """Whether `path` holds a passed skip proof made under `key`."""
+    held = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return held.get("key") == key and held.get("identical") is True
+
+
+def render_failure_count(ctx):
+    """Compare before and after each set so an earlier failure cannot invalidate another set."""
+    return len(getattr(ctx, "render_failures", ()))
+
+
 def same_members(manifest, names):
     """A nonempty manifest, with every member accounted for exactly once."""
     if not isinstance(manifest, list) or not manifest:
@@ -197,6 +232,21 @@ def record_attempt(folder, kind, evidence=None, *, complete=False):
     if complete:
         data["complete"] = STEP_COMPLETE
     (folder / f"{kind}_inputs.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def complete_json(path):
+    """Only records with a final completion marker can contribute to the verdict."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None
+    return data if isinstance(data, dict) and data.get("complete") == STEP_COMPLETE else None
+
+
+def unfinished(folder, kind):
+    """Ignore prior results as soon as the driver starts a new attempt."""
+    attempt = folder / f"{kind}_inputs.json"
+    return attempt.exists() and not complete_json(attempt)
 
 
 def heldout_matches(inputs, verdict, count):

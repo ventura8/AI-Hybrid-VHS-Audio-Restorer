@@ -14,7 +14,7 @@ from pathlib import Path
 from scripts import confirm_presets_mode as mode_settings
 from scripts import confirm_two_pass_presets as driver
 from scripts.confirm_presets_feature import half
-from scripts.confirm_presets_inputs import record_attempt
+from scripts.confirm_presets_inputs import record_attempt, render_failure_count
 from scripts.confirm_presets_local_skip import source_key
 from scripts.confirm_presets_plumbing import pool, write_summary
 from scripts.confirm_presets_tally import is_wanted, key_tag, selected_reports
@@ -45,7 +45,10 @@ def step_holdout(ctx, out, presets, args):
     evidence = {"manifest": manifest, "score_tag": score_tag}
     record_attempt(out, "heldout", evidence)
     cand, scores = out / f"heldout_cand_{tag}", out / f"heldout_scores_{score_tag}"
+    failures = render_failure_count(ctx)
     driver.render_folder(ctx, cand, ctx.candidate, driver.candidate_config(ctx, presets), names, src=root / "src")
+    if render_failure_count(ctx) != failures:
+        return
     scores.mkdir(exist_ok=True)
 
     def score(name):

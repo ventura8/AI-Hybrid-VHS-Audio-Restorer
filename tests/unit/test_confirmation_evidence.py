@@ -166,7 +166,8 @@ def _interrupt(*_args, **_kwargs):
 
 
 @pytest.mark.parametrize("kind", ["ia", "rv2", "rv2joined", "local"])
-def test_scene_counts_follow_segmentation_settings(screen, tmp_path, monkeypatch, kind):
+@pytest.mark.parametrize("change", ["checkout", "override"])
+def test_scene_counts_follow_segmentation_settings(screen, tmp_path, monkeypatch, kind, change):
     ctx, _ = screen
     if kind == "rv2joined":
         ctx.rv2_root = _joined_root(tmp_path)
@@ -177,17 +178,24 @@ def test_scene_counts_follow_segmentation_settings(screen, tmp_path, monkeypatch
         seen.append((record, cache))
         config = Path(env["AI_RESTORE_CONFIG"]) if env else ctx.candidate / "config.yaml"
         settings = yaml.safe_load(config.read_text(encoding="utf-8"))
-        driver.scenes_main(record, cache, listing, lambda *_: 2 if "two_pass_event_max_s" in settings else 1)
+        driver.scenes_main(record, cache, listing, lambda *_: 2 if settings.get("two_pass_event_max_s") == 2.5 else 1)
 
     monkeypatch.setattr(driver, "run", recount)
     monkeypatch.setattr(driver, "renders", lambda *_: {})
     monkeypatch.setattr(driver, "prove_skip", lambda *_: True)
     _one_scene(ctx, kind)
     assert _one_scene(ctx, kind)
-    with (ctx.candidate / "config.yaml").open("a", encoding="utf-8") as handle:
-        handle.write("two_pass_event_max_s: 2.5\n")
+    _change_segmentation(ctx, change)
     assert not _one_scene(ctx, kind)
     assert seen[0] == seen[1] != seen[2]
+
+
+def _change_segmentation(ctx, change):
+    if change == "override":
+        ctx.features = driver.feature_settings.Features(["two_pass_event_max_s=2.5"], known={"two_pass_event_max_s"})
+    else:
+        with (ctx.candidate / "config.yaml").open("a", encoding="utf-8") as handle:
+            handle.write("two_pass_event_max_s: 2.5\n")
 
 
 def _one_scene(ctx, kind):

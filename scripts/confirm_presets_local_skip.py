@@ -105,8 +105,15 @@ def incumbent_target(folder, source, previous):
 
 def source_key(paths):
     """Digest the named inputs independently of the selected half, so halves can still be combined."""
-    hashes = [(path.name, file_sha256(path) if path.is_file() else None) for path in paths]
+    hashes = [_source_identity(path) for path in paths]
     return hashlib.sha256(json.dumps(hashes).encode("utf-8")).hexdigest()
+
+
+def _source_identity(path):
+    """Distinguish an unmapped IA excerpt from a mapped but missing file."""
+    if path is None:
+        return None
+    return path.name, file_sha256(path) if path.is_file() else None
 
 
 def fingerprint(state, base_config, mode, source):

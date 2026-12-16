@@ -39,6 +39,7 @@ from modules.gate_text import GATE_ENTRY as ENTRY
 from modules.gate_text import GATE_LINE as GATE
 from scripts import confirm_presets_inputs as inputs_mode
 from scripts.cli_paths import confined_path
+from scripts.confirm_presets_inputs import complete_json, unfinished
 from scripts.confirm_presets_tally import STEP_COMPLETE, rv2_deltas
 
 MATERIAL, MATERIAL_CLIPS, SECONDS = "material", "material_clips", "seconds"
@@ -65,6 +66,8 @@ def read_trips(path):
     """`{"clips", "strict", MATERIAL, MATERIAL_CLIPS}` from a confirm_trips report; None when it is missing or
     unfinished (no STEP_COMPLETE line: a crash or a kill), so a partial report never reads as zero trips."""
     path = Path(path)
+    if unfinished(path.parent, path.stem.removesuffix("_confirm_trips")):
+        return None
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
     if STEP_COMPLETE not in lines:
         return None
@@ -88,21 +91,15 @@ def _read_line(line, totals):
 
 def read_local(path):
     """`{"summary", "rows"}` from local_verdict.json, None when missing or unfinished."""
-    return _complete_json(path)
+    path = Path(path)
+    if path.name == "local_verdict.json" and unfinished(path.parent, "local"):
+        return None
+    return complete_json(path)
 
 
 def read_count(path):
     """`{"expected", "scored"}` from a set's `<set>_summary.json`, None when missing or unfinished."""
-    return _complete_json(path)
-
-
-def _complete_json(path):
-    path = Path(path)
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, ValueError):
-        return None
-    return data if isinstance(data, dict) and data.get("complete") == STEP_COMPLETE else None
+    return complete_json(path)
 
 
 def hiss_counts(rows):
@@ -237,10 +234,13 @@ def _named(kind, names):
 def read_rv2(path):
     """Paired medians, or a zero move for a completed all-single set with a passed identity proof."""
     path = Path(path)
+    if unfinished(path.parent, path.stem.removesuffix("_reference")):
+        return None
     moves = _rv2_moves(path)
     if not moves:
         return (0, 0.0, 0.0) if _proven_identical(path) else None
-    return len(moves), st.median(x[0] for x in moves), st.median(x[1] for x in moves)
+    lsd, noise = zip(*moves)
+    return len(moves), st.median(lsd), st.median(noise)
 
 
 def _proven_identical(path):
@@ -355,7 +355,7 @@ def run_counts(run_dir, heldout_ran):
     counts = {"local": read_local(run_dir / "local_verdict.json")}
     counts.update({label: _set_count(run_dir, label) for label in COUNTED})
     if heldout_ran or _has_step(run_dir, "heldout", ("inputs", "summary", "verdict")):
-        counts["heldout_inputs"] = _complete_json(run_dir / "heldout_inputs.json")
+        counts["heldout_inputs"] = complete_json(run_dir / "heldout_inputs.json")
         counts["heldout"] = read_count(run_dir / "heldout_summary.json")
         counts["heldout_verdict"] = read_local(run_dir / "heldout_verdict.json")
     if _has_step(run_dir, JOINED, ("inputs", "reference", "summary")):
@@ -364,8 +364,7 @@ def run_counts(run_dir, heldout_ran):
 
 
 def _set_count(folder, kind):
-    attempt = folder / f"{kind}_inputs.json"
-    if attempt.exists() and not _complete_json(attempt):
+    if unfinished(folder, kind):
         return None
     count = read_count(folder / f"{kind}_summary.json")
     if count:

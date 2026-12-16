@@ -417,16 +417,21 @@ the score counts with the trip tables. The current `heldout_inputs.json`,
 verdict and summary must agree on the full manifest and score identity.
 Rerun the held-out step to refresh older evidence that lacks this identity.
 
-Each held-out or realistic-v2 attempt starts with an incomplete inputs
-record. The driver marks it complete only after writing the trip table or
-reference. An interrupted attempt blocks shipping even if the previous
-results are still on disk. A joined run with no aligned pairs leaves
+Each step starts with an incomplete `<set>_inputs.json` record. The driver
+marks it complete only after the renders succeed and it writes the trip
+table or reference. A failed batch blocks shipping even if it wrote every
+output. An interrupted rerun also blocks shipping while earlier results
+remain on disk. A joined run with no aligned pairs leaves
 `rv2joined_inputs.json` behind so the report still requires that set.
 
-Candidate caches include the code changes and source bytes. Restricted
-runs share those caches and tally only the selected reports. An abstention
-on either side leaves the comparison unscored. A short count or failed
-tabulation makes the driver exit unsuccessfully so the step can resume.
+Candidate caches include the code changes and source bytes. The local and
+IA validation caches also change when source bytes change, even at the
+same file size and timestamp. Restricted runs share those caches and tally
+only the selected reports. An IA run can omit night mappings for clips
+outside the selection. The full manifest still records those clips, so a
+subset cannot establish a full pass. An abstention on either side leaves
+the comparison unscored. A short count or failed tabulation makes the
+driver exit unsuccessfully so the step can resume.
 
 ### Does it predict real tape
 
