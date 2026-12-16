@@ -29,6 +29,7 @@ process fails, the parts not started never start and the running ones are killed
 
 import contextlib
 import functools
+import threading
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 
 import numpy as np
@@ -207,22 +208,30 @@ def _remove(paths):
         path.unlink(missing_ok=True)
 
 
-def _declip_one(cmd_args, part, out, total_duration, owner):
-    """Declips one part; its command is tagged with `owner`, the caller's, so an abort of the caller kills it."""
-    with owned_by(owner):
-        with cathar_files(part, out) as readable:
+def _declip_one(cmd_args, part, out, total_duration, owner, failed):
+    """Signal failure before this worker can take another part, even if the caller has yet to reach `_settle`."""
+    if failed.is_set():
+        return
+    try:
+        with owned_by(owner), cathar_files(part, out) as readable:
+            if failed.is_set():  # A sibling may have failed while preparing a plain copy of an RF64 input.
+                return
             cmd = [CATHAR_BIN] + list(cmd_args) + [str(readable), "-o", str(out), "--no-banner"]
             run_command_with_progress(cmd, description=f"Cathar Declip ({part.stem.rsplit('.', 1)[-1]})", total_duration=total_duration)
-        return out
+    except BaseException:
+        failed.set()
+        raise
 
 
 def _run_parts(cmd_args, pairs, workers, total_duration, thresholds=None):
     """Every part at once; with `thresholds` (one per channel, `detected`) each part's command takes its channel's."""
     owner = current()
+    failed = threading.Event()
     per_part = _part_commands(cmd_args, len(pairs), thresholds)
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [
-            submit_in_context(pool, _declip_one, args, part, out, total_duration, owner) for args, (part, out) in zip(per_part, pairs)
+            submit_in_context(pool, _declip_one, args, part, out, total_duration, owner, failed)
+            for args, (part, out) in zip(per_part, pairs)
         ]
         # RF64 inputs may be replaced by unique RIFF copies. The output path is stable in every command.
         _settle(futures, [out for _part, out in pairs])

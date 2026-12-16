@@ -28,6 +28,7 @@ Every stage that skips on failure calls `reraise_unrecoverable(exc)` first.
 import ast
 import errno
 import re
+import subprocess
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from pathlib import Path
@@ -80,10 +81,11 @@ def is_unrecoverable_out_of_memory(exc):
 
 
 def _texts(exc):
-    """Include separate stderr before potentially large binary stdout for each captured subprocess failure."""
+    """Use captured diagnostics for subprocess failures. Their string forms include arbitrary input filenames."""
     for link in _chain(exc):
-        yield str(link)
-        yield str(getattr(link, "stderr", "") or "")
+        if not isinstance(link, (subprocess.CalledProcessError, subprocess.TimeoutExpired)):
+            yield str(link)
+        yield _diagnostic(getattr(link, "stderr", None), getattr(link, "cmd", None))
         yield str(getattr(link, "output", "") or "")
 
 
@@ -99,11 +101,19 @@ def _allocation_message(text):
     return any(marker in lowered for marker in _MARKERS)
 
 
+def _diagnostic(stderr, command):
+    """Keep the error after an echoed input name, e.g. ffprobe's 'Out of Memory.mkv: Invalid data'."""
+    text = stderr.decode("utf-8", "replace") if isinstance(stderr, bytes) else str(stderr or "")
+    if not isinstance(command, (list, tuple)):
+        return text
+    for arg in filter(_allocation_message, map(str, command)):
+        text = text.replace(f"{arg}:", "").replace(f"'{arg}'", "")
+    return text
+
+
 def checked_stdout(result):
     """Reject allocation diagnostics even on exit zero, before consuming possibly partial binary stdout."""
-    diagnostic = result.stderr or b""
-    if isinstance(diagnostic, bytes):
-        diagnostic = diagnostic.decode("utf-8", "replace")
+    diagnostic = _diagnostic(result.stderr, result.args)
     if _allocation_message(diagnostic):
         raise UnrecoverableOutOfMemory(f"{UNRECOVERABLE_MARKER} {diagnostic.strip()}")
     return result.stdout

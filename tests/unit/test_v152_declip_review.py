@@ -1,6 +1,8 @@
 """Opt-in declip decisions and threshold protections from the v1.5.2 review."""
 
 import errno
+import subprocess
+from concurrent.futures import Future
 from unittest.mock import Mock
 
 import numpy as np
@@ -10,6 +12,7 @@ import soundfile as sf
 
 from modules import (
     analog_clip,
+    audio_gaps,
     auto_scanner,
     cathar,
     cathar_declip_confined,
@@ -80,6 +83,70 @@ def test_split_and_confined_keep_valid_partial_blocks(tmp_path, monkeypatch):
     original[1:8, 1] = values[:, 1]
     original[2:8:2, 0] = values[1::2, 0]
     np.testing.assert_array_equal(sf.read(target)[0], original)
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_worker_oom_takes_priority_even_during_shutdown(monkeypatch, late):
+    first, sibling, cancelled = Future(), Future(), Future()
+    first.set_exception(RuntimeError("ordinary failure"))
+    cancelled.cancel()
+    failed = [first]
+    if not late:
+        sibling.set_exception(MemoryError())
+        failed.append(sibling)
+
+    def stop(pending, _parts):
+        for future in pending:
+            future.set_exception(MemoryError())
+
+    monkeypatch.setattr(cathar_declip_split, "wait", lambda *_args, **_kwargs: (failed, [sibling] if late else []))
+    monkeypatch.setattr(cathar_declip_split, "_stop", stop)
+    with pytest.raises(MemoryError):
+        cathar_declip_split._settle([first, sibling, cancelled], [])
+
+
+def test_nonresource_worker_failure_keeps_its_original_exception(monkeypatch):
+    sibling, failed = Future(), Future()
+    original = RuntimeError("ordinary failure")
+    failed.set_exception(original)
+
+    def stop(pending, _parts):
+        assert pending == {sibling}
+        sibling.set_exception(RuntimeError("stopped by sibling shutdown"))
+
+    monkeypatch.setattr(cathar_declip_split, "_stop", stop)
+    with pytest.raises(RuntimeError, match="ordinary failure") as error:
+        cathar_declip_split._settle([sibling, failed], [])
+    assert error.value is original
+    assert not memory_guard.is_out_of_memory(error.value)
+
+
+@pytest.mark.parametrize("message", ["Invalid data", "Out of Memory.mkv: Invalid data", "Cannot read 'Out of Memory.mkv'"])
+def test_stream_selection_ignores_allocation_words_in_filename(monkeypatch, message):
+    result = subprocess.CompletedProcess(["probe"], 1, stdout=b"", stderr=message.encode())
+    warn = Mock()
+    monkeypatch.setattr(audio_gaps, "_warn", warn)
+    monkeypatch.setattr(audio_gaps.subprocess, "run", Mock(return_value=result))
+    assert audio_gaps.default_audio_stream("Out of Memory.mkv") is None
+    warn.assert_called_once_with(f"exited 1 ({message})")
+
+
+@pytest.mark.parametrize(
+    "source, message", [("source", b"Out of memory"), ("Out of Memory.mkv", b"Out of Memory.mkv: Cannot allocate memory")]
+)
+def test_stream_selection_stderr_allocation_failure_is_fatal(monkeypatch, source, message):
+    result = subprocess.CompletedProcess(["probe"], 1, stdout=b"", stderr=message)
+    monkeypatch.setattr(audio_gaps.subprocess, "run", Mock(return_value=result))
+    with pytest.raises(subprocess.CalledProcessError):
+        audio_gaps.default_audio_stream(source)
+
+
+@pytest.mark.parametrize("stdout", [b"", b"2,1,1\n"])
+def test_stream_selection_checks_allocation_stderr_on_success(monkeypatch, stdout):
+    result = subprocess.CompletedProcess(["probe"], 0, stdout=stdout, stderr=b"Out of memory")
+    monkeypatch.setattr(audio_gaps.subprocess, "run", Mock(return_value=result))
+    with pytest.raises(MemoryError, match="Out of memory"):
+        audio_gaps.default_audio_stream("source")
 
 
 def test_available_ram_propagates_allocation_failure(monkeypatch):

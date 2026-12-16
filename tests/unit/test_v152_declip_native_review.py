@@ -93,21 +93,6 @@ def test_native_stderr_allocation_failure_escapes_count_fallback(mapped, monkeyp
     assert caught.value is error
 
 
-def test_stream_selection_stderr_allocation_failure_is_fatal(monkeypatch):
-    result = subprocess.CompletedProcess(["probe"], 1, stdout=b"", stderr=b"Out of memory")
-    monkeypatch.setattr(audio_gaps.subprocess, "run", Mock(return_value=result))
-    with pytest.raises(subprocess.CalledProcessError):
-        audio_gaps.default_audio_stream("source")
-
-
-@pytest.mark.parametrize("stdout", [b"", b"2,1,1\n"])
-def test_stream_selection_checks_allocation_stderr_on_success(monkeypatch, stdout):
-    result = subprocess.CompletedProcess(["probe"], 0, stdout=stdout, stderr=b"Out of memory")
-    monkeypatch.setattr(audio_gaps.subprocess, "run", Mock(return_value=result))
-    with pytest.raises(MemoryError, match="Out of memory"):
-        audio_gaps.default_audio_stream("source")
-
-
 @pytest.mark.parametrize("failed_step", ["probe", "decode"])
 @pytest.mark.parametrize("empty", [False, True])
 def test_native_checks_allocation_stderr_before_caching(registered, monkeypatch, failed_step, empty):
@@ -218,7 +203,9 @@ def test_search_blocks_preserve_whole_array_run_bounds(monkeypatch, block):
 
 
 @pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("start, width, veto", [(270000, 420000, False), (510000, 420000, True), (490000, 220000, True)])
+@pytest.mark.parametrize(
+    "start, width, veto", [(270000, 420000, False), (510000, 420000, False), (510000, 420000, True), (490000, 220000, True)]
+)
 def test_shallow_edge_uses_both_full_width_probes(monkeypatch, start, width, veto, reverse):
     rate = 8000
     values = np.zeros(240 * rate, dtype=np.float32)
