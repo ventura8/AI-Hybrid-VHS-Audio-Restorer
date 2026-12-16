@@ -191,6 +191,24 @@ def test_leading_gap_synthesis_ignores_pending_damage():
     np.testing.assert_array_equal(samples[:200], damaged[:200])
 
 
+# At the tail a short gap can still take the band solve. Exercise synthesis on both edges.
+@pytest.mark.parametrize(("start", "length", "click"), [(0, 200, 200), (5000, gap_solve.BAND_SOLVE_MAX + 1, 4990)])
+def test_edge_dropout_next_to_a_channel_click_repairs_both_channels(start, length, click):
+    audio = np.random.default_rng(42).normal(0, 0.01, (5000 + length, 2)).astype(np.float32)
+    gap = slice(start, start + length)
+    extension = slice(click, click + 10)
+    events = [{**DROPOUT, "start": start, "end": gap.stop}, {**CLICK, "start": click, "end": extension.stop}]
+    audio[gap] = 0.0
+    audio[extension, 0] = 1.0
+    repaired, _ = event_repair.repair_array(audio, RATE, _map(events))
+    audio[extension, 0] = -1.0
+    other, _ = event_repair.repair_array(audio, RATE, _map(events))
+    assert np.all(np.std(repaired[gap], axis=0) > 0.001)
+    assert np.max(np.abs(repaired[extension, 0])) < 0.1
+    np.testing.assert_array_equal(repaired[gap], other[gap])
+    np.testing.assert_array_equal(repaired[extension, 1], audio[extension, 1])
+
+
 def test_split_parts_carry_the_common_and_outer_spans():
     gaps = [({"type": "dropout", "channel": None}, 100, 200), ({"type": "dropout", "channel": 0}, 150, 300)]
     merged = event_plan.merged_gaps(gaps, 48000, lambda event: 0, 2)

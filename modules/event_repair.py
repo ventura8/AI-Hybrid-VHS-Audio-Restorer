@@ -349,7 +349,7 @@ def _janssen_passes(segment, span, first, damaged):
     return True
 
 
-def _continuation(past, count, order, rng):
+def _continuation(past, count, order, rng, skip=0):
     """`(coherent, noise)`: `count` samples continuing `past` by its AR model, its free response and the model driven
     by noise at `past`'s residual level; None when `past` cannot be modelled."""
     coefficients = _coefficients(past, order)
@@ -357,18 +357,21 @@ def _continuation(past, count, order, rng):
         return None
     sigma = float(np.std(scipy.signal.lfilter(coefficients, [1.0], past)[order:]))
     initial = scipy.signal.lfiltic([1.0], coefficients, y=past[::-1][:order])
-    coherent, _ = scipy.signal.lfilter([1.0], coefficients, np.zeros(count), zi=initial)
-    return coherent, scipy.signal.lfilter([1.0], coefficients, rng.standard_normal(count) * sigma)
+    # Advance the free response across skipped damage. Draw noise only for the common gap so stereo seeds stay aligned.
+    coherent, _ = scipy.signal.lfilter([1.0], coefficients, np.zeros(skip + count), zi=initial)
+    return coherent[skip:], scipy.signal.lfilter([1.0], coefficients, rng.standard_normal(count) * sigma)
 
 
-def _clean_history(past, excluded, order):
-    """Stop at the nearest pending defect. Shorten the model to fit four clean samples per coefficient."""
-    damage = np.flatnonzero(excluded)
-    if not damage.size:
-        return past, order
-    first = damage[-1] + 1
-    clean = past[first:]
-    return clean, max(1, min(order, len(clean) // 4))
+def _from_history(past, excluded, count, order, rng):
+    """Continue the nearest usable clean run, keeping four samples per coefficient even beside pending damage."""
+    if excluded is None or not np.any(excluded):
+        return _continuation(past, count, order, rng)
+    for lo, hi in reversed(defect_impulses.true_runs(~excluded)):
+        fitted = max(1, min(order, (hi - lo) // 4))
+        parts = _continuation(past[lo:hi], count, fitted, rng, skip=len(past) - hi)
+        if parts is not None:
+            return parts
+    return None
 
 
 def synthesise(window, start, stop, order, seed, exclude=None):
@@ -379,14 +382,12 @@ def synthesise(window, start, stop, order, seed, exclude=None):
     """
     count = stop - start
     rng = np.random.default_rng(seed)
-    left, right = window[:start], window[stop:][::-1]
-    left_order = right_order = order
+    left = right = None
     if exclude is not None:
         mask = np.asarray(exclude, dtype=bool)
-        left, left_order = _clean_history(left, mask[:start], order)
-        right, right_order = _clean_history(right, mask[stop:][::-1], order)
-    forward = _continuation(left, count, left_order, rng)
-    backward = _continuation(right, count, right_order, rng)
+        left, right = mask[:start], mask[stop:][::-1]
+    forward = _from_history(window[:start], left, count, order, rng)
+    backward = _from_history(window[stop:][::-1], right, count, order, rng)
     if forward is None and backward is None:
         return False
     window[start:stop] = _joined(forward, _reversed(backward), count)

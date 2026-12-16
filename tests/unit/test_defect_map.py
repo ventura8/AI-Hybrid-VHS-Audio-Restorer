@@ -4,6 +4,7 @@ import json
 
 import numpy as np
 import pytest
+import soundfile as sf
 
 from modules import defect_map
 from tests.unit.defect_audio import RATE, SEEDS, hum, noise, whine, with_clicks, write
@@ -46,6 +47,29 @@ def test_mute_extending_beyond_the_block_context_is_one_complete_event(tmp_path,
     audio[start:stop] = 0.0
     found = defect_map.build_defect_map(write(tmp_path, audio[:, None]))
     assert [(e["start"], e["end"]) for e in defect_map.events_of(found, "dropout")] == [(start, stop)]
+
+
+def test_mute_across_a_wholly_silent_minute_is_one_complete_event(tmp_path):
+    rate = 8000
+    audio = np.tile([0.125, -0.125], 64 * rate)
+    start, stop = 58 * rate, 122 * rate
+    audio[start:stop] = 0.0
+    path = tmp_path / "long_mute.wav"
+    sf.write(path, audio, rate, subtype="FLOAT")
+    drops = defect_map.events_of(defect_map.build_defect_map(path), "dropout")
+    assert [(e["start"], e["end"]) for e in drops] == [(start, stop)]
+    assert drops[0]["meta"]["floor_db"] == pytest.approx(20 * np.log10(0.125))
+
+
+@pytest.mark.parametrize("spans", [[(0, 14)], [(2, 16)], [(2, 6), (10, 14)]])
+def test_streamed_mutes_require_live_evidence_and_keep_programme_between_them(tmp_path, monkeypatch, spans):
+    monkeypatch.setattr(defect_map, "BLOCK_S", 4.0)
+    audio = np.tile([0.125, -0.125], 8 * RATE)
+    for start, stop in spans:
+        audio[slice(start * RATE, stop * RATE)] = 0.0
+    found = defect_map.build_defect_map(write(tmp_path, audio[:, None]))
+    expected = [(start * RATE, stop * RATE) for start, stop in spans]
+    assert [(e["start"], e["end"]) for e in defect_map.events_of(found, "dropout")] == expected
 
 
 def test_streaming_keeps_the_span_kinds(tmp_path, monkeypatch):
@@ -116,8 +140,9 @@ def test_events_of_rejects_an_unknown_type():
         defect_map.events_of({"events": []}, "hiss")
 
 
-@pytest.mark.parametrize("seconds", [0.0, 0.5, 3.0])
-def test_short_or_silent_input_yields_an_empty_map(tmp_path, seconds):
+@pytest.mark.parametrize("seconds", [0.0, 0.5, 3.0, 16.0])
+def test_short_or_silent_input_yields_an_empty_map(tmp_path, monkeypatch, seconds):
+    monkeypatch.setattr(defect_map, "BLOCK_S", 4.0)
     # A 0-frame stream (two IA clips extract to one) used to raise "need at least one array to concatenate".
     path = write(tmp_path, np.zeros((int(seconds * RATE), 2)))
     built = defect_map.build_defect_map(path, sha="x")

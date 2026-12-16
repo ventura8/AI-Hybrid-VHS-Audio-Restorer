@@ -35,6 +35,8 @@ DROPOUT_COARSE_S = 0.02
 DROPOUT_CONTEXT_S = 1.0
 DROPOUT_PERCENTILE = 10.0
 DROPOUT_DEPTH_DB = 20.0
+# Part of the map's settings digest. Earlier maps lost windows with no live reference inside a longer mute.
+DROPOUT_REVISION = 2
 MUTE_DBFS = -90.0
 LEVEL_FLOOR_DBFS = -120.0
 
@@ -126,17 +128,23 @@ def _dropout(reference, levels, lo, hi, start, stop):
     return make_event("dropout", start, stop, None, depth, {"floor_db": float(np.mean(floor))})
 
 
-def dropout_events(mono, rate, offset, core):
+def dropout_events(mono, rate, offset, core, silent_windows=None):
     """The dropouts and mutes of a mono buffer that overlap `core`, their depth in dB.
 
     Every statistic is the buffer's own, not the whole file's: the median the levels are taken about, the quiet level a
     mute is read against (`_tape_floor`) and the local floor are read over this window (its core and context), so the
-    same samples can read differently in another window.
+    same samples can read differently in another window. A window entirely below the mute threshold has no reference.
+    Record its bounds in `silent_windows` so the map can extend a confirmed mute through it in either direction.
     """
     frame = max(1, int(DROPOUT_FRAME_S * rate))
     data, offset = _aligned(mono, rate, offset)
     levels = frame_levels_db(data, frame)
     if not len(levels):
+        return []
+    if silent_windows is not None and np.all(levels < MUTE_DBFS):
+        stop = len(levels) * frame
+        stop += _run_in_hole(data[stop:], data[stop - 1], 10.0 ** (MUTE_DBFS / 20.0))
+        silent_windows.append((offset, offset + stop))
         return []
     reference, holes = _reference(data, rate, frame, levels)
     found = _holes(holes, offset, frame, core)

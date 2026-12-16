@@ -1270,9 +1270,11 @@ The event repair reads its neighbours' damage (`modules/event_plan.py`,
   undone for the next fill;
 - an all-channel gap split by one channel's own gap fills its common span
   alike on every channel (one AR seed, one similarity pick on the channels'
-  mean, AR on all when none); only the channel's extension gets its own
-  fill (the split had dropped the gap's inter-channel correlation from 0.9
-  to 0.3-0.6);
+  mean, AR on all when none). At a file edge, AR synthesis uses the nearest
+  clean stretch long enough to fit and advances the prediction across any
+  pending damage. Only the affected channel gets the extra fill for an
+  adjacent click. The split had dropped the gap's inter-channel correlation
+  from 0.9 to 0.3-0.6;
 - the point damage is indexed once per map and searched by bisection: 8,000
   random 3-sample clicks in a minute of stereo took 24.5 s and 16,000 took
   65.4 s, now 7.8 and 15.2 s.
@@ -2147,7 +2149,12 @@ realistic-v2 the flag drops 312 false alarms for one true click (below);
 the ear decides the key.
 
 The tape streams in 60 s blocks with 1 s of context, so memory stays bounded
-on a 4 h tape. Measured on realistic-v2 (re-measured 2026-12-03 at
+on a 4 h tape. A window entirely below the mute threshold has no live audio
+to measure the dropout depth against. Its span extends a confirmed dropout
+through overlapping silent windows in either direction. A wholly silent
+tape still has no dropout events.
+
+Measured on realistic-v2 (re-measured 2026-12-03 at
 feature/v1.5.1 7a779e0f, after the v2 review fixes and the severity scales,
 `python -m scripts.measure_defect_map`, 465 fixtures, positions from 20
 verified rebuilt fixtures). An event matches an injected click, crackle or

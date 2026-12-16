@@ -104,7 +104,7 @@ def file_levels(wav_path, block):
     return peaks, defect_audibility.spl_offset_db(defect_audibility.loud_power(np.concatenate(powers)))
 
 
-def _window_events(window, rate, levels, clicks, total=None):
+def _window_events(window, rate, levels, clicks, total=None, silent_windows=None):
     """The clip, dropout and pump events of one window; its clicks go to `clicks[channel]`."""
     peaks, offset_db = levels
     events = []
@@ -113,7 +113,7 @@ def _window_events(window, rate, levels, clicks, total=None):
         clicks[channel] += defect_impulses.click_events(samples, rate, window.offset, window.core, channel, offset_db)
         events += defect_levels.clip_events(samples, peaks[channel], window.offset, window.core, channel)
     mono = window.audio.mean(axis=1)
-    events += defect_levels.dropout_events(mono, rate, window.offset, window.core)
+    events += defect_levels.dropout_events(mono, rate, window.offset, window.core, silent_windows)
     return events + _pump_events(mono, rate, window, total)
 
 
@@ -161,26 +161,41 @@ def _events(wav_path, info, analysis):
     block = _block_frames(rate)
     levels = file_levels(wav_path, block)
     clicks = {channel: [] for channel in range(int(info.channels))}
-    events, readings = [], []
+    events, readings, silent_windows = [], [], []
     for window in windows(wav_path, block, int(CONTEXT_S * rate)):
-        events += _window_events(window, rate, levels, clicks, int(info.frames))
+        events += _window_events(window, rate, levels, clicks, int(info.frames), silent_windows)
         readings += _window_spans(window, rate, analysis)
+    events = _join_dropouts(events, silent_windows)
     events += _assemble(clicks, readings, rate, int(info.frames)) + _linear_events(analysis)
     events.sort(key=lambda event: (event["start"], _all_types().index(event["type"]), -1 if event["channel"] is None else event["channel"]))
-    return _join_dropouts(events)
+    return events
 
 
-def _join_dropouts(events):
-    """Keep the onset window's depth and extend its dropout through overlapping readings in subsequent windows."""
-    joined = []
-    previous = {}
+def _join_dropouts(events, silent_windows):
+    """Unite overlapping spans before sorting the map. Only a window with a measured dropout can confirm a run."""
+    others, spans = [], [(lo, hi, None) for lo, hi in silent_windows]
     for event in events:
         if event["type"] == "dropout":
-            if previous and event["start"] < previous["end"]:
-                previous["end"] = max(previous["end"], event["end"])
-                continue
-            previous = event
-        joined.append(event)
+            spans.append((event["start"], event["end"], event))
+        else:
+            others.append(event)
+    return others + _confirmed_dropouts(spans)
+
+
+def _confirmed_dropouts(spans):
+    """Keep the first measured depth, even when the mute began several silent windows earlier."""
+    return [{**event, "start": lo, "end": hi} for lo, hi, event in _merged_spans(spans) if event is not None]
+
+
+def _merged_spans(spans):
+    """Each overlapping group as (start, end, first measured dropout or None)."""
+    joined = []
+    for lo, hi, reading in sorted(spans, key=lambda span: span[0]):
+        if joined and lo < joined[-1][1]:
+            lo, previous_end, previous = joined.pop()
+            hi = max(hi, previous_end)
+            reading = previous or reading
+        joined.append((lo, hi, reading))
     return joined
 
 
