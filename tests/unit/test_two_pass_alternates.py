@@ -3,6 +3,7 @@
 import json
 import subprocess
 import traceback
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -12,6 +13,7 @@ import modules.two_pass_switch as switch
 from modules import analysis_timeline, batch_parent, memory_guard, preset_render, two_pass, utils
 from tests.unit.test_two_pass import RATE, _wav
 from tests.unit.test_two_pass_switch import APL, CATHAR, DISTANCE, SCALE, _run, make_tape
+from tests.unit.two_pass_fakes import load_child_config
 
 _tape = pytest.fixture(name="tape")(make_tape)
 
@@ -32,21 +34,59 @@ def test_region_folders_and_cuts_distinguish_case_on_windows(tmp_path, monkeypat
     assert len(set(group.renders.values())) == 2
 
 
-def _child_runner(monkeypatch):
+def _child_runner(monkeypatch, load=load_child_config):
     """Run the child entry point with a stub stage. Only its exit status and output reach the parent."""
     monkeypatch.setattr(batch_parent, "start_watchdog", lambda _stop: None)
 
     def run(cmd, env, **_kwargs):
-        monkeypatch.setenv("AI_RESTORE_CONFIG", env["AI_RESTORE_CONFIG"])
         output = ""
         try:
-            status = preset_render.main(cmd[3:])
+            with monkeypatch.context() as child:
+                load(child, Path(env["AI_RESTORE_CONFIG"]))
+                status = preset_render.main(cmd[3:])
         except Exception:
             status, output = 1, traceback.format_exc()
         if status:
             raise subprocess.CalledProcessError(status, cmd, output=output)
 
     monkeypatch.setattr(utils, "run_command_with_progress", run)
+
+
+@pytest.mark.parametrize("failure_mode", ["missing", "reappeared", "invalid", "lost_after_load"])
+def test_lost_overlay_fails_the_parent_even_with_launch_settings(tmp_path, monkeypatch, failure_mode):
+    folder = tmp_path / ".temp_work_clip" / "two_pass" / "preset_test"
+    folder.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    presets.write_overlay(tmp_path, {}, {"cathar_alpha": 1.0})
+    overlay = presets.write_overlay(folder, {}, {"cathar_alpha": 1.5})
+    calls = []
+
+    def lose_overlay(child, path):
+        held = path.with_suffix(".held")
+        if failure_mode == "lost_after_load":
+            load_child_config(child, path)
+            path.rename(held)
+            return
+        path.rename(held)
+        if failure_mode == "invalid":
+            path.write_text("invalid: [", encoding="utf-8")
+        load_child_config(child, path)
+        if failure_mode == "reappeared":
+            held.rename(path)
+
+    def stage(_source, where, *_args):
+        calls.append(where)
+        wav = where / "wrong.wav"
+        wav.write_bytes(b"fallback")
+        return wav
+
+    _child_runner(monkeypatch, lose_overlay)
+    monkeypatch.setattr(two_pass, "render", stage)
+    with pytest.raises(memory_guard.VanishedWorkFile) as failure:
+        presets.run_child(folder.parent / "source.wav", folder, CATHAR, {}, overlay)
+    assert failure.value.__cause__.returncode == presets.EXIT_MISSING_WORK_FILE
+    assert calls == []
+    assert not (folder / presets.RESULT_NAME).exists()
 
 
 def _region_child(monkeypatch, work, stage):

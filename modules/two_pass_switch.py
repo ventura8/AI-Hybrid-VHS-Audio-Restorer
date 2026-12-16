@@ -282,7 +282,7 @@ def _render_alternate(original, where, incumbent, spec):
     engine, overrides, duration = spec
     strategy = incumbent.strategy if engine == incumbent.engine else tp._scan(original, engine)
     frames = sf.info(str(original)).frames
-    stamp = fingerprint(engine, overrides, _plain(strategy), frames, duration, config_digest(overrides), *_model_stamp(overrides))
+    stamp = fingerprint(engine, overrides, _plain(strategy), frames, duration, config_digest(overrides or None), *_model_stamp(overrides))
     stamp = _region_stamp(stamp, overrides)
     if overrides:
         tp._unfinished_cleared(where, presets.read_result)

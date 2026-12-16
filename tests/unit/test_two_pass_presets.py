@@ -11,6 +11,7 @@ import soundfile as sf
 import modules.two_pass_presets as presets
 from modules import analysis_timeline, config, preset_render, two_pass, two_pass_group_presets, two_pass_reuse, two_pass_stamps
 from tests.unit.test_two_pass_incumbent import _incumbent_run
+from tests.unit.two_pass_fakes import load_child_config
 
 KNOWN = {"pause_floor_fill_db", "cathar_alpha", "two_pass_enable"}
 
@@ -115,7 +116,7 @@ def test_preset_render_entry_point(tmp_path, monkeypatch):
     monkeypatch.setattr(two_pass, "render", fake_render)
     monkeypatch.setattr(batch_parent, "start_watchdog", lambda stop: calls.update(watched=True))
     monkeypatch.setenv("AI_RESTORE_EVENT_LOG", str(tmp_path))
-    monkeypatch.setenv("AI_RESTORE_CONFIG", str(tmp_path / presets.OVERLAY_NAME))
+    load_child_config(monkeypatch, presets.write_overlay(tmp_path, {}, {}))
     assert preset_render.main([str(tmp_path / "s.wav"), str(tmp_path), "cathar", str(strategy), "3.5"]) == 0
     assert calls["args"][2:] == ("cathar", {"mode": "cathar"}, 3.5) and calls["watched"]
     assert "AI_RESTORE_EVENT_LOG" not in os.environ
@@ -130,7 +131,7 @@ def test_preset_render_without_a_duration(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(two_pass, "render", lambda s, folder, e, st, duration: seen.append(duration) or (folder / "s.wav"))
     monkeypatch.setattr(batch_parent, "start_watchdog", lambda stop: None)
-    monkeypatch.setenv("AI_RESTORE_CONFIG", str(tmp_path / presets.OVERLAY_NAME))
+    load_child_config(monkeypatch, presets.write_overlay(tmp_path, {}, {}))
     assert preset_render.main([str(tmp_path / "s.wav"), str(tmp_path), "cathar", str(strategy), ""]) == 0
     assert seen == [None]
 

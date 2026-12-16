@@ -109,9 +109,13 @@ def config_digest(overrides=None):
     """A hash of the configuration values a render depends on (`cfg.CONFIG` without `NON_RENDER_KEYS`): a resume
     after a settings change re-renders rather than reuse a render made under the old ones."""
     settings = {key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS}
+    revisions = []
+    # Even an empty preset runs in a child. Older children could silently load the launch configuration.
+    if overrides is not None:
+        revisions.append("verified-overlay-v1")
     if _linear_cap_enabled(overrides):
-        return fingerprint(settings, track_flip.DETECTOR_REVISION)
-    return fingerprint(settings)
+        revisions.append(track_flip.DETECTOR_REVISION)
+    return fingerprint(settings, *revisions)
 
 
 def _clear(folder):

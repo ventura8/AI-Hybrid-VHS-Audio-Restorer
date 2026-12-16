@@ -419,7 +419,9 @@ the ear's own source readings, which moved into the app as `modules/ear/`:
 - clicks (the ear's click rule), clipping, balance and correlation;
 - the route: speech, music, mixed or silence.
 
-The rows are cached as `vhs_analysis.npz` in the work folder.
+The rows are cached as `vhs_analysis.npz` in the work folder. The cache key
+uses the file size and the full modification timestamp in nanoseconds, so
+changes within a second count when the filesystem records them.
 
 **Scenes** (`modules/vhs_segments.py`) come from penalised binary
 segmentation of those rows, never from fixed windows. Every column is read in
@@ -744,11 +746,14 @@ environment only. Preset names are case-sensitive. Even on Windows, `Source`,
 `SOURCE` and `source` get separate render folders and judging files.
 A missing engine skips its preset. A frozen build skips all presets.
 An ordinary preparation or child failure drops that preset with a warning.
-If a child loses a job file, the parent fails the restoration. Each folder is
-stamped with its overrides, so enabling one keeps the group's engine renders. A
-group whose judged span (its padded scenes, `two_pass.preset_judged_seconds`) is
-under `two_pass_preset_min_s` (15 s, the judge's window, under which it reads
-nothing) renders no preset.
+If a child loses a job file, the parent fails the restoration. The child
+checks that it loaded the named overlay at startup and that the file still
+exists before rendering. Launch settings and bundled defaults cannot stand
+in for it. Resume discards child results from before this check. Each folder
+is stamped with its overrides, so enabling a preset keeps the group's
+engine renders. A group skips presets when its padded scenes total less
+than `two_pass_preset_min_s` (15 s, the judge's minimum window). The
+duration comes from `two_pass.preset_judged_seconds`.
 
 Measured against v1.5.0 (2026-12-02), the `none` baseline (no presets)
 passed: Tata 4 of 4 tapes with 0 trips and the audibility check identical,

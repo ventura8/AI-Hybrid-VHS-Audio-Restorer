@@ -105,13 +105,15 @@ def test_analyse_caches_by_key_and_reads_again_when_the_version_changes(tape, tm
     assert va.analyse(tape, tmp_path).count == 0
 
 
-@pytest.mark.parametrize("seconds,mtime_step", [(2, 0), (16, 2)])
-def test_analyse_reads_again_when_the_source_changes(tape, tmp_path, seconds, mtime_step):
+@pytest.mark.parametrize("seconds,step_ns", [(2, 0), (16, 2_000_000_000), (16, 500_000_000)])
+def test_analyse_reads_again_when_the_source_changes(tape, tmp_path, seconds, step_ns):
     """Change size and timestamp independently, keeping the analysis version fixed."""
+    whole_second = tape.stat().st_mtime_ns // 10**9 * 10**9
+    os.utime(tape, ns=(whole_second, whole_second))
     first = va.analyse(tape, tmp_path)
     stamp = tape.stat()
     _write(tape, np.zeros(seconds * RATE))
-    os.utime(tape, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + mtime_step * 10**9))
+    os.utime(tape, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + step_ns))
     again = va.analyse(tape, tmp_path)
     assert again.count == seconds * 10
     assert not np.array_equal(first.rows["level_db"], again.rows["level_db"])

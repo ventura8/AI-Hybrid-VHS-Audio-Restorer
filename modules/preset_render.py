@@ -19,15 +19,26 @@ def _duration(text):
     return float(text) if text.strip() else None
 
 
+def _overlay_folder():
+    """Only the overlay applied at import can authorize this render, even if a missing file has since reappeared."""
+    from .config import CONFIG_ENV, LOADED_CONFIG_PATH
+    from .memory_guard import VanishedWorkFile
+    from .work_paths import not_option
+
+    overlay = Path(not_option(os.environ.get(CONFIG_ENV, ""))).resolve()
+    if LOADED_CONFIG_PATH != overlay or not overlay.is_file():
+        raise VanishedWorkFile(f"preset overlay missing or not loaded: {overlay}")
+    return overlay.parent
+
+
 def _confined(source, out_dir, strategy_path):
     """`(source, out_dir, strategy_path)` for the preset's folder, the one holding the overlay `config.yaml` the parent
     named in `AI_RESTORE_CONFIG`: the folder and its `strategy.json` are taken from there (the arguments must name the
     same files), and the source must lie in the job's folders two levels over it; ValueError otherwise."""
-    from .config import CONFIG_ENV
     from .two_pass_presets import STRATEGY_NAME
     from .work_paths import inside, not_option
 
-    folder = Path(not_option(os.environ.get(CONFIG_ENV, ""))).resolve().parent
+    folder = _overlay_folder()
     strategy = folder / STRATEGY_NAME
     if os.path.realpath(not_option(out_dir)) != str(folder) or os.path.realpath(not_option(strategy_path)) != str(strategy):
         raise ValueError(f"the arguments do not name the preset folder {folder}")

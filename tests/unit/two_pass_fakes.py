@@ -1,15 +1,26 @@
 """Shared fake renders for the two-pass tests: each candidate is the group source scaled by its own factor, and the
 ear's distance is looked up by the render's file stem."""
 
+import importlib
+import sys
 from pathlib import Path
 
 import soundfile as sf
 import yaml
 
-from modules import two_pass
+import modules
+from modules import config, two_pass
 from modules import two_pass_presets as presets
 from modules.ear import judge
 from tests.unit.test_two_pass import _wav
+
+
+def load_child_config(monkeypatch, overlay):
+    """Import the child's config after the parent has set its environment, leaving the parent's bindings intact."""
+    monkeypatch.setenv(config.CONFIG_ENV, str(overlay))
+    monkeypatch.delattr(modules, "config")
+    monkeypatch.delitem(sys.modules, config.__name__)
+    return importlib.import_module(config.__name__)
 
 
 def scaled(source, out, scale):

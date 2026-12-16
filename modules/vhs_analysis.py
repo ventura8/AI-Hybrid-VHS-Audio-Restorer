@@ -74,7 +74,7 @@ class Analysis:
 
 def _cache_key(source):
     stat = Path(source).stat()
-    return json.dumps({"size": stat.st_size, "mtime": int(stat.st_mtime), "version": ANALYSIS_VERSION})
+    return json.dumps({"size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "version": ANALYSIS_VERSION})
 
 
 def _load_cached(path, key):

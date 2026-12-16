@@ -79,9 +79,20 @@ def test_cap_revises_only_affected_render_stamps(monkeypatch, enabled):
     assert (two_pass_stamps.config_digest() != legacy) is enabled
 
 
-def test_child_only_cap_invalidates_preset_receipts(monkeypatch):
-    monkeypatch.setattr(config, "TWO_PASS_LINEAR_HISS_CAP", False)
-    overrides = {"two_pass_tracked_print": True, "two_pass_linear_hiss_cap": "true"}
+@pytest.mark.parametrize("overrides", [{}, {"cathar_alpha": 1.5}])
+def test_preset_retires_receipts_from_before_overlay_verification(monkeypatch, overrides):
+    monkeypatch.setattr(config, "TWO_PASS_TRACKED_PRINT", False)
     preset = {"engine": presets.CATHAR, "overrides": overrides}
-    old = two_pass_stamps.fingerprint("linear", preset, {}, two_pass_stamps.config_digest())
-    assert two_pass._preset_stamp("linear", preset, {}) != old
+    legacy = two_pass_stamps.fingerprint("local", preset, {}, two_pass_stamps.config_digest())
+    assert two_pass._preset_stamp("local", preset, {}) != legacy
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_child_only_cap_invalidates_preset_receipts(monkeypatch, enabled):
+    monkeypatch.setattr(config, "TWO_PASS_TRACKED_PRINT", True)
+    monkeypatch.setattr(config, "TWO_PASS_LINEAR_HISS_CAP", False)
+    overrides = {"two_pass_linear_hiss_cap": "true" if enabled else "false"}
+    preset = {"engine": presets.CATHAR, "overrides": overrides}
+    before = two_pass._preset_stamp("linear", preset, {})
+    monkeypatch.setattr(track_flip, "DETECTOR_REVISION", track_flip.DETECTOR_REVISION + 1)
+    assert (two_pass._preset_stamp("linear", preset, {}) != before) is enabled
