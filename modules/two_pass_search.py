@@ -242,6 +242,13 @@ def search_name(engine):
     return f"search_{'apl' if engine == APL else engine}"
 
 
+def _search_key(name):
+    """Keep both candidates and their child folders distinct, including on case-insensitive filesystems."""
+    from .two_pass_group_presets import candidate_key
+
+    return candidate_key(name, "search")
+
+
 def _tp():
     """`modules.two_pass`, imported late: it imports this module."""
     from . import two_pass
@@ -299,7 +306,7 @@ def search_engine(group, where, engine, held):
     notes = "; ".join(state.notes + [f"final {final_text(state)}"])
     tp.log_msg(f"    [Two-pass] Search group {group.number} ({engine}): {notes}")
     if state.overrides:
-        name = search_name(engine)
+        name = _search_key(search_name(engine))
         group.renders[name], group.strategies[name] = state.path, group.strategies.get(engine)
 
 
@@ -320,7 +327,7 @@ class SearchSteps:
 
     def _render(self, overrides, key):
         source, folder, _rate = self.where
-        name = f"{search_name(self.engine)}_{key[:16]}"
+        name = _search_key(f"{search_name(self.engine)}_{key[:16]}")
         _tp().render_preset(self.group, source, folder, name, {"engine": self.engine, "overrides": dict(overrides)})
         path = self.group.renders.pop(name, None)
         self.group.strategies.pop(name, None)

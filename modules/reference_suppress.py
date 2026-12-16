@@ -43,7 +43,7 @@ import numpy as np
 import scipy.ndimage
 import soundfile as sf
 
-from . import analysis_timeline, control_curves, spectral_suppress, spp_noise_tracker, suppressor_gain
+from . import analysis_timeline, control_curves, spectral_suppress, spp_noise_tracker, suppressor_gain, track_flip
 from .blend_weights import FRAME, HOP, _frame_count
 from .config import (
     TRACKED_PRINT_BOUNDED,
@@ -419,7 +419,7 @@ def _linear_tags():
     """The linear cap's settings, for the name, while it is on; none with it off (the old name)."""
     if not TWO_PASS_LINEAR_HISS_CAP:
         return {}
-    return {"two_pass_linear_hiss_cap_hz": TWO_PASS_LINEAR_HISS_CAP_HZ}
+    return {"two_pass_linear_hiss_cap_hz": TWO_PASS_LINEAR_HISS_CAP_HZ, "track_flip_revision": track_flip.DETECTOR_REVISION}
 
 
 def _bounded_tags():

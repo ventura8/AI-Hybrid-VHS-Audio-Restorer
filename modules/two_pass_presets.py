@@ -388,11 +388,25 @@ def child_timeout(source):
     return CHILD_TIMEOUT_PER_SECOND * length + CHILD_TIMEOUT_BASE_S
 
 
-def _reusable_result(preset_dir, engine, strategy):
+def _child_strategy(engine, strategy, overlay_path):
+    """Apply the child's repair-map filter without changing the parent's mode or its shared strategy."""
+    import yaml
+
+    from . import two_pass_cathar_auto
+
+    if not isinstance(strategy, dict) or two_pass_cathar_auto.MAP_KEY not in strategy:
+        return strategy
+    overlay = yaml.safe_load(Path(overlay_path).read_text(encoding="utf-8"))
+    return two_pass_cathar_auto.for_render(engine, strategy, overlay)
+
+
+def _reusable_result(preset_dir, engine, strategy, overlay_path):
     """Check the previous child's marker before accepting its receipt. A fresh result is read unconditionally."""
     from . import two_pass_reuse
 
-    wanted = two_pass_reuse.digest(preset_dir, engine, strategy)
+    if not (Path(preset_dir) / RESULT_NAME).is_file():
+        return None
+    wanted = two_pass_reuse.digest(preset_dir, engine, _child_strategy(engine, strategy, overlay_path))
     return read_result(preset_dir) if two_pass_reuse.reusable(Path(preset_dir) / engine, wanted) else None
 
 
@@ -407,7 +421,7 @@ def run_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=No
 
     from .utils import log_msg, run_command_with_progress
 
-    done = _reusable_result(preset_dir, engine, strategy)
+    done = _reusable_result(preset_dir, engine, strategy, overlay_path)
     if done is not None:
         return done
     dump_strategy(strategy, Path(preset_dir) / STRATEGY_NAME)

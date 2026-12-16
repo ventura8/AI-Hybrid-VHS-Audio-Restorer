@@ -32,7 +32,8 @@ from . import config as cfg
 from . import model_switch, region_blend, two_pass_cathar_auto
 from . import two_pass_presets as presets
 from .tonal_persistence import material_is_music
-from .two_pass_maps import write_timeline
+from .two_pass_group_presets import candidate_key
+from .two_pass_maps import timeline_enabled, write_timeline
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
 from .utils import log_msg
@@ -66,11 +67,8 @@ def is_blended(group):
 
 
 def _blend_key(name):
-    """Reserve distinct keys and child folders across the entire cluster, even where an ordinary preset failed.
-    Preset names cannot contain a dot. Compare without case for Windows paths."""
-    if name.casefold() in {preset.casefold() for preset in cfg.TWO_PASS_CANDIDATES}:
-        return f"{name}.blend"
-    return name
+    """Reserve the same blend key for every group in the cluster."""
+    return candidate_key(name, "blend")
 
 
 def _both_models(model):
@@ -269,6 +267,13 @@ def _runnable(engine, overrides, incumbent):
     return _tp()._engine_available(engine)
 
 
+def _region_stamp(stamp, overrides):
+    """Retire alternates made without a requested timeline or with the WAV duration in the child."""
+    if not timeline_enabled() and timeline_enabled(overrides):
+        return fingerprint(stamp, "region-child-timeline")
+    return fingerprint(stamp, "region-v2") if overrides or timeline_enabled() else stamp
+
+
 def _render_alternate(original, where, incumbent, spec):
     """The whole tape with `spec` = `(engine, overrides, duration)` into `where`: in this process when plain, else in
     a preset child."""
@@ -276,14 +281,12 @@ def _render_alternate(original, where, incumbent, spec):
     engine, overrides, duration = spec
     strategy = incumbent.strategy if engine == incumbent.engine else tp._scan(original, engine)
     frames = sf.info(str(original)).frames
-    stamp = fingerprint(engine, overrides, _plain(strategy), frames, duration, config_digest(), *_model_stamp(overrides))
-    # Retire alternates made without a timeline or with the WAV duration in the child.
-    if any((overrides, cfg.TWO_PASS_TRACKED_PRINT, cfg.TWO_PASS_CONTROL_CURVES)):
-        stamp = fingerprint(stamp, "region-v2")
+    stamp = fingerprint(engine, overrides, _plain(strategy), frames, duration, config_digest(overrides), *_model_stamp(overrides))
+    stamp = _region_stamp(stamp, overrides)
     if overrides:
         tp._unfinished_cleared(where, presets.read_result)
     fresh_dir(where, stamp)
-    write_timeline(where.parent, where, [(0, frames, 0)])
+    write_timeline(where.parent, where, [(0, frames, 0)], overrides)
     if not overrides:
         return tp.render(original, where, engine, strategy, duration)
     overlay = presets.write_overlay(where, cfg.CONFIG, two_pass_cathar_auto.carried(model_switch.marked(overrides)))

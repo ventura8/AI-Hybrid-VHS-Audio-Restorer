@@ -100,7 +100,8 @@ READ_SITES = {
     "two_pass_engine_per_scene": ("TWO_PASS_ENGINE_PER_SCENE", {"two_pass.py:*"}),
     "two_pass_engine_ear_pick": ("TWO_PASS_ENGINE_EAR_PICK", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_rule_damage_cathar": ("TWO_PASS_RULE_DAMAGE_CATHAR", {"two_pass.py:*"}),
-    "two_pass_repair_events": ("TWO_PASS_REPAIR_EVENTS", {"two_pass.py:*"}),
+    # The warped repair spans enter the strategy before the neural cache lookup.
+    "two_pass_repair_events": ("TWO_PASS_REPAIR_EVENTS", {"two_pass.py:*", "two_pass_maps.py:warped_events"}),
     # The defect map reaches the chain only through the group strategy (keyed); the print source is post-neural.
     "two_pass_defect_repair": ("TWO_PASS_DEFECT_REPAIR", {"two_pass_maps.py:*"}),
     "two_pass_repair_before_print": (
@@ -108,7 +109,8 @@ READ_SITES = {
         {"event_repair.py:print_source", "two_pass_maps.py:*", "reference_suppress.py:_rbp_tags"},
     ),
     "two_pass_whole_repair": ("TWO_PASS_WHOLE_REPAIR", {"two_pass_maps.py:*"}),
-    "two_pass_hop_ms": ("TWO_PASS_HOP_MS", {"two_pass.py:*", "defect_map.py:settings_digest"}),
+    # The whole-file gate uses the hop to stitch the final partial row after rendering.
+    "two_pass_hop_ms": ("TWO_PASS_HOP_MS", {"two_pass.py:*", "defect_map.py:settings_digest", "two_pass_whole_gate.py:stitch_groups"}),
     "two_pass_event_max_s": ("TWO_PASS_EVENT_MAX_S", {"two_pass.py:*"}),
     "two_pass_segmenter": ("TWO_PASS_SEGMENTER", {"two_pass.py:*"}),
     "two_pass_bocpd_lambda": ("TWO_PASS_BOCPD_LAMBDA", {"two_pass.py:*"}),
@@ -159,12 +161,18 @@ READ_SITES = {
     "two_pass_region_candidates": ("TWO_PASS_REGION_CANDIDATES", {"two_pass_switch.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_blend_ramp_s": ("TWO_PASS_BLEND_RAMP_S", {"two_pass_switch.py:*", "two_pass_stamps.py:<module>"}),
     # The tracked print and the control curves act in the reference suppressor and the pause fill, both after the
-    # neural stage; two-pass only writes the timeline they read.
-    "two_pass_tracked_print": ("TWO_PASS_TRACKED_PRINT", {"two_pass_maps.py:*", "reference_suppress.py:*"}),
+    # neural stage. Two-pass writes their timeline and stamps finished renders with the active cap revision.
+    "two_pass_tracked_print": (
+        "TWO_PASS_TRACKED_PRINT",
+        {"two_pass_maps.py:*", "reference_suppress.py:*", "two_pass_stamps.py:_linear_cap_enabled"},
+    ),
     "tracked_print_bounded": ("TRACKED_PRINT_BOUNDED", {"reference_suppress.py:*"}),
     "tracked_print_max_raise_db": ("TRACKED_PRINT_MAX_RAISE_DB", {"reference_suppress.py:*"}),
     "tracked_print_spp_max_hz": ("TRACKED_PRINT_SPP_MAX_HZ", {"reference_suppress.py:*"}),
-    "two_pass_linear_hiss_cap": ("TWO_PASS_LINEAR_HISS_CAP", {"reference_suppress.py:*", "defect_map.py:*"}),
+    "two_pass_linear_hiss_cap": (
+        "TWO_PASS_LINEAR_HISS_CAP",
+        {"reference_suppress.py:*", "defect_map.py:*", "two_pass_stamps.py:_linear_cap_enabled"},
+    ),
     "two_pass_linear_hiss_cap_hz": ("TWO_PASS_LINEAR_HISS_CAP_HZ", {"reference_suppress.py:*"}),
     "two_pass_control_curves": (
         "TWO_PASS_CONTROL_CURVES",
@@ -324,4 +332,6 @@ def test_the_tracked_print_and_the_curves_replay_the_cached_neural_output():
     """Both act only after the neural stage (review finding 17): toggling them, or the curves' table, keeps the key."""
     base = {"two_pass_tracked_print": False, "two_pass_control_curves": False, "two_pass_control_table": "", "mode": "auto"}
     moved = {**base, "two_pass_tracked_print": True, "two_pass_control_curves": True, "two_pass_control_table": "speech.faint noise_bias=1"}
+    capped = {**moved, "two_pass_linear_hiss_cap": True, "two_pass_linear_hiss_cap_hz": 12000.0}
     assert stage_cache_key.config_identity(base) == stage_cache_key.config_identity(moved) == {"mode": "auto"}
+    assert stage_cache_key.config_identity(capped) == stage_cache_key.config_identity(moved)

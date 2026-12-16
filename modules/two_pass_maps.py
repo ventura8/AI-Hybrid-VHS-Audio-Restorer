@@ -29,6 +29,7 @@ from . import defect_map, event_repair, notch_spans, two_pass_cathar_auto, wow_w
 from .analysis_timeline import write as write_analysis_timeline
 from .cathar_repair_apl import KINDS as CATHAR_REPAIR_KINDS
 from .cathar_repair_apl import MAP_KEY as CATHAR_REPAIR_KEY
+from .two_pass_stamps import render_flag
 from .utils import log_msg
 
 PRINT_MAP_KEY = "print_map"
@@ -232,11 +233,16 @@ def map_kinds():
     return frozenset(kinds)
 
 
-def write_timeline(folder, render_dir, pieces):
+def timeline_enabled(overrides=None):
+    """Whether this render reads pass 1's rows, including a region preset's own switches."""
+    return render_flag("two_pass_tracked_print", overrides) or render_flag("two_pass_control_curves", overrides)
+
+
+def write_timeline(folder, render_dir, pieces, overrides=None):
     """With `two_pass_tracked_print` or `two_pass_control_curves` on, pass 1's timeline for a render of `pieces`
     (`(lo, hi, offset)` tape samples) into `render_dir` (`modules/analysis_timeline.py`); `folder` is the two-pass
     folder, whose parent holds pass 1's files. Off, nothing is written and every render keeps its bytes."""
-    if cfg.TWO_PASS_TRACKED_PRINT or cfg.TWO_PASS_CONTROL_CURVES:
+    if timeline_enabled(overrides):
         warp = Path(folder) / wow_warp.WARP_NAME if tape_warp(folder) is not None else None
         write_analysis_timeline(render_dir, Path(folder).parent, pieces, warp)
 
@@ -247,5 +253,5 @@ def write_single_pass_timeline(work_dir, original):
     each stage's folder). Only a single pass on the raw tape pass 1 read takes it (`two_pass.one_scene`), so no warp: a
     wow-corrected one is the incumbent render, whose folder holds the warped timeline (`write_timeline`). Off, nothing
     is written."""
-    if cfg.TWO_PASS_TRACKED_PRINT or cfg.TWO_PASS_CONTROL_CURVES:
+    if timeline_enabled():
         write_analysis_timeline(work_dir, work_dir, [(0, sf.info(str(original)).frames, 0)])

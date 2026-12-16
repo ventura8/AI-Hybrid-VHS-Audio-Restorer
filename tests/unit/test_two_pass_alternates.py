@@ -15,11 +15,24 @@ _tape = pytest.fixture(name="tape")(make_tape)
 
 
 @pytest.mark.parametrize("name", ["switch_custom", "region_custom", "switch_apl_uvr", "region_cathar"])
-def test_a_preset_name_cannot_activate_a_disabled_blend(monkeypatch, name):
-    monkeypatch.setattr(switch.cfg, "TWO_PASS_MODEL_SWITCH", False)
-    monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_SELECT", False)
-    group = two_pass.Group(("k",), [], engine=name, renders={name: "preset.wav"})
-    assert not switch.is_blended(group)
+def test_a_preset_name_cannot_activate_a_disabled_blend(tmp_path, monkeypatch, tape, name):
+    _ordinary_preset(monkeypatch, name)
+    settings = {"TWO_PASS_MODEL_SWITCH": False, "TWO_PASS_REGION_SELECT": False}
+    groups, output = _run(tmp_path, monkeypatch, tape, settings)
+    assert [group.engine for group in groups] == [name] * 2
+    assert output.name == "stitched.wav"
+
+
+@pytest.mark.parametrize("setting", ["two_pass_tracked_print", "two_pass_control_curves"])
+def test_region_preset_can_request_its_own_timeline(tmp_path, monkeypatch, setting):
+    source = _wav(tmp_path / "source.wav", np.zeros(RATE))
+    where = tmp_path / "two_pass" / "region_test"
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_TRACKED_PRINT", False)
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_CONTROL_CURVES", False)
+    monkeypatch.setattr(presets, "run_child", lambda *_a: analysis_timeline.find(where))
+    incumbent = two_pass.Incumbent(source, {}, engine=CATHAR)
+    path = switch._render_alternate(source, where, incumbent, (CATHAR, {setting: "true"}, 1.0))
+    assert path == where / analysis_timeline.FILE_NAME
 
 
 @pytest.mark.parametrize("setting", ["TWO_PASS_TRACKED_PRINT", "TWO_PASS_CONTROL_CURVES"])

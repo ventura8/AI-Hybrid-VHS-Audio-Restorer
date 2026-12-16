@@ -312,7 +312,10 @@ def test_on_the_cap_holds_the_high_bins_of_linear_frames_to_one(monkeypatch):
     assert not frames[:290].any()
     freqs = np.fft.rfftfreq(2048, 1.0 / RATE)
     assert np.array_equal(bins, freqs >= 12000.0)
-    assert reference_suppress._linear_tags() == {"two_pass_linear_hiss_cap_hz": 12000.0}
+    assert reference_suppress._linear_tags() == {
+        "two_pass_linear_hiss_cap_hz": 12000.0,
+        "track_flip_revision": track_flip.DETECTOR_REVISION,
+    }
 
 
 def test_on_the_capped_plan_holds_only_the_high_bins_of_linear_frames(monkeypatch):

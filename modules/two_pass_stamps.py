@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import config as cfg
-from . import hygiene
+from . import hygiene, track_flip
 
 FINGERPRINT = "fingerprint.txt"
 
@@ -89,10 +89,29 @@ NON_RENDER_KEYS = (
 )
 
 
-def config_digest():
+def render_flag(key, overrides):
+    """A default-off render switch after the child's typed configuration overrides."""
+    if overrides and key in overrides:
+        return cfg._coerce_bool(overrides[key], key, False)
+    return getattr(cfg, key.upper())
+
+
+def _linear_cap_enabled(overrides):
+    """The cap needs tracking. A child can turn tracking on when the parent disabled the requested cap."""
+    if not render_flag("two_pass_tracked_print", overrides):
+        return False
+    if overrides and "two_pass_linear_hiss_cap" not in overrides:
+        return cfg.CONFIG.get("two_pass_linear_hiss_cap", False)
+    return render_flag("two_pass_linear_hiss_cap", overrides)
+
+
+def config_digest(overrides=None):
     """A hash of the configuration values a render depends on (`cfg.CONFIG` without `NON_RENDER_KEYS`): a resume
     after a settings change re-renders rather than reuse a render made under the old ones."""
-    return fingerprint({key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS})
+    settings = {key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS}
+    if _linear_cap_enabled(overrides):
+        return fingerprint(settings, track_flip.DETECTOR_REVISION)
+    return fingerprint(settings)
 
 
 def _clear(folder):

@@ -274,8 +274,8 @@ def analyse(source, work_dir, hop_s=0.1):
     if cached is not None:
         return cached
     analysis = read(source, hop_s)
-    if analysis.count:
-        _save(path, analysis, key)
+    # Even a sub-hop tape needs a current archive. Its empty rows disable the timeline and supersede any stale rows.
+    _save(path, analysis, key)
     return analysis
 
 

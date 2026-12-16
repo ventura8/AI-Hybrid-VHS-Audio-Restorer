@@ -575,6 +575,9 @@ their command or input changed, and the seed marker is removed before the
 render, so a preset render that stops before its own marker is cleared next
 time. On resume, a preset, search or region child also needs a clean marker
 with a matching digest before the parent can reuse its `rendered.txt` result.
+Both processes hash the strategy the child actually uses. Cathar drops the
+APL repair map. An APL child keeps it only when its overlay enables the
+repair and the map contains a span that passes its audibility setting.
 
 **Short groups** (`two_pass_cluster_gate`, off until the ear confirms it;
 `modules/two_pass_cluster.py`).
@@ -771,7 +774,9 @@ won keeps stepping the same way and stops on its first non-win, and passes over
 the knobs repeat until one accepts nothing; a tie never moves. The best found
 joins the group's renders as `search_apl` or `search_cathar`, and the normal
 incumbent gate still weighs it against the incumbent, the engines and the
-presets. Each step's folder (`preset_search_<engine>_<hash>`) is stamped by its
+presets. If an ordinary preset already uses the search name, the search
+adds `.search` to its own name so the gate can judge both candidates.
+Each step's folder (`preset_search_<engine>_<hash>`) is stamped by its
 overrides, so a resume reuses the finished ones; a cathar step is seeded with
 the group's cathar CLI step outputs, so only the steps downstream of the
 changed setting re-run, and APL steps share the tape's stage cache, so a
@@ -1004,10 +1009,12 @@ frames. Nothing of the tape reaches there, so the linear track's louder hiss
 must not raise the print over the capture's own floor and dull it. The cap
 needs `two_pass_tracked_print`: with control curves alone the print's factor
 is all ones and the cap would change nothing, so the config logs a WARNING
-and treats the cap as off. The output's name carries the cap's frequency, and
-a repair group map keeps the defect map's digest without the linear
-detector's constants, so the cap's toggle leaves the neural cache's key as it
-was. A one-scene tape whose wow correction found no scene to correct
+and treats the cap as off. With the cap on, the defect map, suppressor
+output name and render fingerprints include the detector revision. This
+retires results that missed steps exactly at 12 or 8 dB. The output name
+also includes the cap frequency. Repair group maps omit the linear
+detector's constants from their digest, so toggling the cap leaves the
+neural cache key unchanged. A one-scene tape with no wow to correct
 (`two_pass_wow_correct`) goes on as the plain single pass. The defect map
 also lists each span as a `linear` event (severity
 the bandwidth loss in dB), which event repair does not repair. Off, every
@@ -1035,8 +1042,11 @@ inside the reference suppressor (`modules/reference_suppress.py`) of every
 two-pass render. With either on, the incumbent, each group and each whole-tape
 region alternate get a `timeline.json` listing pass 1's files and the pieces of
 tape in that render. Stages and preset children find it by walking up from
-their own folder (`modules/analysis_timeline.py`). If the job loses
-`vhs_analysis.npz` or `vhs_segments.json`, the file fails.
+their own folder (`modules/analysis_timeline.py`). A region preset can
+request a timeline even when both switches are off in the parent.
+For recordings shorter than one analysis hop, pass 1 saves an empty
+archive so the single pass runs without curves or a tracked print.
+If the job loses `vhs_analysis.npz` or `vhs_segments.json`, the file fails.
 For a single scene, pass 1 writes the whole-tape timeline beside the analysis
 in the job's work folder (`two_pass_maps.write_single_pass_timeline`). Even
 when the parent folder is named `two_pass`, the single pass reads this job's

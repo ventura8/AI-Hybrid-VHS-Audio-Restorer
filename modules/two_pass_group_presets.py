@@ -39,11 +39,20 @@ def _engine_available(engine):
     return auto_scanner._neural_denoiser_available()
 
 
+def candidate_key(name, suffix):
+    """Keep generated candidates distinct from ordinary presets even when a preset failed in one group.
+    Compare without case for Windows paths. Preset names cannot contain a dot."""
+    if name.casefold() in {preset.casefold() for preset in cfg.TWO_PASS_CANDIDATES}:
+        return f"{name}.{suffix}"
+    return name
+
+
 def _preset_stamp(name, preset, strategy):
     """The fingerprint of a preset's render inputs: its name, engine and overrides, the strategy and the configuration;
     for each model an override names (`override_model_stamps`) also that model's code or weights, so a render made by
     older code or weights is not reused. A preset naming no model keeps its stamp."""
-    return fingerprint(name, preset, strategy, config_digest(), *override_model_stamps(preset.get("overrides")))
+    overrides = preset.get("overrides")
+    return fingerprint(name, preset, strategy, config_digest(overrides), *override_model_stamps(overrides))
 
 
 # The override keys that name APL's neural model by file name, after the switch's own key.

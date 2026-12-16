@@ -24,6 +24,8 @@ from dataclasses import dataclass
 import numpy as np
 import scipy.ndimage
 
+# Revision 2 includes steps exactly at the bandwidth and floor thresholds. Only capped outputs depend on it.
+DETECTOR_REVISION = 2
 EVENT_TYPES = ("linear",)
 MID_BAND_HZ = (3000.0, 8000.0)
 HIGH_BAND_HZ = (12000.0, 16000.0)

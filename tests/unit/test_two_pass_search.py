@@ -161,6 +161,21 @@ def test_the_search_result_joins_the_gate(tmp_path, monkeypatch, capsys):
     assert "final pause_floor_fill_db 30" in out
 
 
+@pytest.mark.parametrize("engine", [presets.APL, presets.CATHAR])
+def test_successful_search_preserves_a_same_named_preset(monkeypatch, engine):
+    name = search.search_name(engine)
+    monkeypatch.setattr(config, "TWO_PASS_CANDIDATES", [name])
+    monkeypatch.setattr(config, "TWO_PASS_SEARCH_KNOBS", {engine: KNOBS})
+    group = two_pass.Group(("test",), [], renders={engine: "shipped", name: "preset"}, strategies={engine: {}, name: {"preset": True}})
+    monkeypatch.setattr(search, "judged_one", lambda *_a: ("source", "shipped"))
+    monkeypatch.setattr(search, "_judge", lambda *_a: _verdict(2.0))
+    monkeypatch.setattr(search.SearchSteps, "evaluate", lambda _self, overrides: ("winner", _verdict(0.5)))
+    search.search_engine(group, (), engine, _verdict(2.0))
+    assert group.renders[name] == "preset"
+    assert group.strategies[name] == {"preset": True}
+    assert group.renders[f"{name}.search"] == "winner"
+
+
 def test_off_by_default_renders_no_step(tmp_path, monkeypatch):
     monkeypatch.setattr(presets, "run_child", lambda *a: pytest.fail("child ran"))
     _restored, groups = _incumbent_run(tmp_path, monkeypatch, {"incumbent": 2.0, "auto_pure_linear": 0.2})
