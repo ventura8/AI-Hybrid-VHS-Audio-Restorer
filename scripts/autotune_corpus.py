@@ -19,7 +19,7 @@ import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
-from modules.ear.pair_alignment import STATUS_OK
+from modules.ear import pair_alignment
 from scripts import autotune_renders as renders
 from scripts.autotune_guards import read_json
 from scripts.autotune_scoring import PYTHON, REPO
@@ -32,6 +32,7 @@ BASE_FAILED_JSON = "baseline_failed.json"
 BASE, CAND = "base", "cand"
 RENDER_FAILED = "render failed"
 UNSCORED = "not scored"
+MEASURED = {pair_alignment.ALIGN_GCC: pair_alignment.STATUS_OK, pair_alignment.ALIGN_LEGACY: pair_alignment.STATUS_LEGACY}
 
 
 class Guard(NamedTuple):
@@ -140,13 +141,24 @@ def _score_batch(guard, ids, batch, launch):
         proc.wait()
 
 
+def _measured_method(alignment):
+    """Only a measured integer lag from the named aligner can support a comparison."""
+    method = alignment.get("method")
+    lag = alignment.get("lag_samples")
+    if method not in MEASURED or alignment.get("status") != MEASURED[method]:
+        return None
+    if not isinstance(lag, int) or isinstance(lag, bool):
+        return None
+    return method
+
+
 def _readings(report, label, constraints):
     """Only finite grid readings from a pair the aligner could measure."""
-    alignment = report["variants"][label]["alignment"]
-    if alignment.get("status") != STATUS_OK or alignment.get("lag_samples") is None:
+    method = _measured_method(report["variants"][label]["alignment"])
+    if method is None:
         return set()
     flat = runner.aggregates_for_tuning(report, label)
-    return {key for key in constraints if reward._finite(flat.get(key))}
+    return {(method, key) for key in constraints if reward._finite(flat.get(key))}
 
 
 def clip_rows(guard, cid, slug):
@@ -202,6 +214,17 @@ def _saved_trips(guard, cid, stored):
     found = count_trips(guard, cid, sorted(scored), failed)
     _require_comparison(guard, left_out, found)
     return found
+
+
+def recheck_incumbent(guard, cid):
+    """Verify the saved winner before any more rounds or export, without launching a render."""
+    if cid == guard.baseline[0]:
+        return
+    stored = read_json(guard.out_dir / "cands" / cid / TRIPS_JSON)
+    if not isinstance(stored.get("trips"), dict):
+        raise SystemExit(f"--corpus: missing or invalid saved comparison for {cid}")
+    if len(_saved_trips(guard, cid, stored)) > guard.max_trips:
+        raise SystemExit(f"--corpus: saved incumbent {cid} exceeds the trip limit")
 
 
 def trips(guard, engine, candidate, render):

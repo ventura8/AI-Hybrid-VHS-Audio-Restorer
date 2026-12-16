@@ -32,7 +32,7 @@ def _guard(tmp_path, max_trips=1, parallel=2):
 
 def _variant(value, status="ok"):
     return {
-        "alignment": {"status": status, "lag_samples": 0 if status == "ok" else None},
+        "alignment": {"method": "gcc_phat_spans", "status": status, "lag_samples": 0 if status == "ok" else None},
         "aggregate": {"dsp.hiss_pump_db": {"output": {"median": value}}},
         "hard_failures": [],
         "passed": True,

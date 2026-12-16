@@ -24,6 +24,11 @@ NAME = "mid00_speech_m15"
 MODE = "auto_pure_linear"
 
 
+def _trade(removed=10.0, deviation=0.1, **kwargs):
+    alignment = {"method": "gcc_phat_spans", "status": "ok", "lag_samples": 0}
+    return {"noise_removed_db": removed, "programme_deviation_db": deviation, "alignment": alignment, **kwargs}
+
+
 @pytest.mark.parametrize("destination", ["source", ".", "occupied"])
 def test_join_refuses_nonempty_destinations_before_removal(tmp_path, monkeypatch, destination):
     source = tmp_path / "source"
@@ -48,7 +53,7 @@ def _output(root, language, name, data):
 
 
 def test_two_languages_cannot_hide_a_difference(tmp_path, monkeypatch):
-    monkeypatch.setattr(check, "measure", lambda *_: {"noise_removed_db": 1})
+    monkeypatch.setattr(check, "measure", Mock(return_value=_trade()))
     results = {"a": {"trade": []}, "b": {"trade": []}}
     for language in ("en", "ro"):
         (tmp_path / language).mkdir()
@@ -127,7 +132,7 @@ def test_rescore_ignores_previous_outputs(tmp_path, monkeypatch, successful):
     current = {"language": "en", "fixture": NAME, "scores": {MODE: {"score": 1}}}
     monkeypatch.setattr(check, "_score", Mock(return_value=[current] if successful else []))
     monkeypatch.setattr(check.sweep, "_git_restore", Mock())
-    monkeypatch.setattr(check, "measure", lambda *_: {"noise_removed_db": 1})
+    monkeypatch.setattr(check, "measure", Mock(return_value=_trade()))
     rows = check._rescore("current", args, ["speech_m15"])["trade"]
     assert [row["fixture"] for row in rows] == ([NAME] if successful else [])
 
@@ -176,7 +181,7 @@ def _stub_primary_checks(monkeypatch, tmp_path):
     monkeypatch.setattr(check, "_coverage_matrix", lambda *_: ({}, {}))
     monkeypatch.setattr(check.sweep, "_apply", Mock())
     monkeypatch.setattr(check.sweep, "_git_restore", Mock())
-    monkeypatch.setattr(check, "measure", lambda *_: {"noise_removed_db": 1, "programme_deviation_db": 0.1})
+    monkeypatch.setattr(check, "measure", Mock(return_value=_trade()))
 
 
 def test_ia_no_line_is_not_a_positive_hum_label(tmp_path, monkeypatch):

@@ -7,11 +7,12 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
-from modules.ear import auditory
+from modules.ear import auditory, pair_alignment
 from scripts import autotune_corpus as corpus
 from scripts import learn_control_table as learn
 from scripts import tune_config_checks as checks
 from scripts import tune_control_curves as tuner
+from tests.unit.test_autotune_corpus import _fake_scoring, _guard, _variant, _verdicts, _write_report
 from tests.unit.test_tune_control_curves import _fake_loop, _sets, _stub_judging
 
 
@@ -63,6 +64,75 @@ def test_replacing_a_tape_in_place_invalidates_the_campaign(tmp_path, monkeypatc
     assert tuner.main(argv) == 0
     (tmp_path / "tape").write_bytes(b"replacement")
     with pytest.raises(SystemExit, match="campaign"):
+        tuner.main(argv)
+
+
+def _winning_campaign(tmp_path, monkeypatch):
+    argv = _campaign(tmp_path, monkeypatch) + ["--table", "speech.loud fill_db=3", "--corpus-max-trips", "0"]
+    start = tuner.start_settings(tuner._parse_args(argv))
+    cid = tuner.loop.candidate_id(start)
+    baseline = tuner.baseline_of(start)
+    guard = _guard(tmp_path, max_trips=0)._replace(
+        clips={"c": str(tmp_path / "clip")}, baseline=(tuner.loop.candidate_id(baseline), baseline)
+    )
+    monkeypatch.setattr(corpus, "guard_from_args", Mock(return_value=guard))
+    monkeypatch.setattr(tuner.loop, "run_candidate", Mock())
+    monkeypatch.setattr(tuner.loop, "run_and_judge", Mock(side_effect=[_verdicts(cid), {}]))
+    _fake_scoring(monkeypatch, set())
+    assert tuner.main(argv) == 0
+    state = tuner.loop.load_state(tmp_path / "apl", {})
+    assert tuner.plateaued(state) and state["incumbent"] == start
+    return argv, guard, cid
+
+
+@pytest.mark.parametrize("problem", ["missing", "empty", "over_limit", "summary"])
+def test_plateau_rechecks_the_winner_before_export(tmp_path, monkeypatch, problem):
+    argv, guard, cid = _winning_campaign(tmp_path, monkeypatch)
+    if problem == "summary":
+        (guard.out_dir / "cands" / cid / corpus.TRIPS_JSON).write_text("{}", encoding="utf-8")
+    elif problem == "missing":
+        monkeypatch.setattr(corpus, "report_path", Mock(return_value=tmp_path / "missing.json"))
+    else:
+        variants = {"base": _variant(10), "cand": _variant(18)} if problem == "over_limit" else {}
+        _write_report(guard, cid, "c", variants)
+    target = tmp_path / "target.yaml"
+    target.write_text("unchanged", encoding="utf-8")
+    with pytest.raises(SystemExit, match="corpus"):
+        tuner.main([*argv, "--apply-to", str(target)])
+    assert target.read_text(encoding="utf-8") == "unchanged"
+
+
+def test_valid_plateau_reuses_reports_without_scoring_or_rendering(tmp_path, monkeypatch):
+    argv, _, _ = _winning_campaign(tmp_path, monkeypatch)
+    monkeypatch.setattr(corpus, "score", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(tuner.loop, "run_candidate", Mock(side_effect=AssertionError))
+    target = tmp_path / "target.yaml"
+    target.touch()
+    assert tuner.main([*argv, "--apply-to", str(target)]) == 0
+    assert yaml.safe_load(target.read_text(encoding="utf-8"))[tuner.TABLE_KEY] == "speech.loud fill_db=3"
+
+
+@pytest.mark.parametrize("rounds", ["0", "1"])
+def test_campaign_pins_the_effective_alignment_method(tmp_path, monkeypatch, rounds):
+    argv = _campaign(tmp_path, monkeypatch) + ["--rounds", rounds]
+    monkeypatch.delenv(pair_alignment.METHOD_ENV, raising=False)
+    assert tuner.main(argv) == 0
+    monkeypatch.setenv(pair_alignment.METHOD_ENV, pair_alignment.DEFAULT_METHOD)
+    assert tuner.main(argv) == 0
+    monkeypatch.setenv(pair_alignment.METHOD_ENV, pair_alignment.ALIGN_LEGACY)
+    with pytest.raises(SystemExit, match="campaign"):
+        tuner.main(argv)
+
+
+@pytest.mark.parametrize("foreign_state", [False, True])
+def test_unowned_candidate_scores_cannot_start_a_campaign(tmp_path, monkeypatch, foreign_state):
+    argv = _campaign(tmp_path, monkeypatch)
+    folder = tmp_path / "apl"
+    (folder / "cands").mkdir(parents=True)
+    (folder / "cands" / "old.json").write_text("{}", encoding="utf-8")
+    if foreign_state:
+        tuner.loop.save_state(folder, {"incumbent": {}, "rounds": [], "candidates": {}})
+    with pytest.raises(SystemExit, match="fresh --out"):
         tuner.main(argv)
 
 

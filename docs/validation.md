@@ -220,8 +220,11 @@ on the tape (`hum_lines`, each with `family`, `f0`, `margin_db`,
 `margin_h2_db`, `level`, `level_h2`, `standard`), `hum_present` (false where
 the drawn clip held no line) and the drawn whine (`hum_standard`, none
 where no whine is drawn). A hum-free draw keeps its filename and omits
-`hum` from `defects`. Detector coverage and defect-map scoring also honor
-`hum_present` in older manifests that kept the label.
+`hum` from `defects`. Detector coverage, the hum canceller's harm check
+and defect-map scoring honor `hum_present` even in older manifests that
+kept the label. A worn tape without hum still needs the other worn-tape
+detections. Speech, music and worn draws without a line must all stay
+within the free band when the hum canceller runs.
 Its draws come from a stream seeded off the shared generator's state without
 advancing it, so every hum-free fixture keeps its samples and its bytes but
 for libsndfile's PEAK timestamp. `fixed`, the default, is the old hum: 0.045
@@ -379,8 +382,10 @@ The reference scorer builds both the input and restored videos in a fresh
 scratch directory for each fixture and mode. The validator reads successful
 outputs from the current score report, matching each fixture by language
 and name. Old WAVs left in the work directory do not enter the medians.
-Each stage check requires both sides to measure removal and deviation for
-every selected fixture, even if both scorers skipped the same fixture.
+Primary comparisons and stage checks require both sides to measure removal
+and deviation for every selected fixture in the classes under test, even
+if both scorers skipped the same fixture. An alignment abstention leaves
+the fixture unmeasured, even if the trade metric returned finite values.
 An empty or incomplete comparison fails validation. The blend dataset
 excludes both optional wow classes because their reference bins no longer
 line up.

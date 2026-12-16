@@ -322,6 +322,8 @@ def _score_fixture(record, language_dir, work_root, modes, gpu_name):
     if baseline is None:
         return None
     row = {"language": language_dir.name, "fixture": record["name"], "variant": variant, "scores": {"degraded_input": baseline}}
+    if "hum_present" in record:
+        row["hum_present"] = record["hum_present"]
     _score_modes(modes, degraded_path, work_root, record, gpu_name, row, clean_path, variant)
     return row
 

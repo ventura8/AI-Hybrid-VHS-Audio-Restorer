@@ -69,6 +69,7 @@ if not __package__:
 
 from modules import physical_repair
 from modules.auto_scanner import scan_and_decide_restoration_strategy
+from modules.ear import pair_alignment
 from modules.ear.levels import measure
 from scripts import score_reference
 from scripts import sweep_denoise_settings as sweep
@@ -219,7 +220,9 @@ EXPECTED_DETECTIONS = {
     "resonance": {"resonance"},
     "buzz": {"hum"},
     "worn": {"clicks", "dropouts", "hum", "drift", "dc"},
+    "worn_no_hum": {"clicks", "dropouts", "drift", "dc"},
     "speech_hum": {"hum"},
+    "music_hum": {"hum"},
 }
 # (class, detector) pairs the scanner is known not to read, so their miss is documented
 # rather than failed. The enclosure resonance is a 16 dB ring at a Q of 5 that the scanner
@@ -236,6 +239,7 @@ PHYSICAL_CLASSES = ("crackle", "dropout", "clip", "azimuth", "hifibuzz", "ep", "
 # Gated repair on real tape: removal 9.66 to 9.74 dB, deviation 0.48 to 0.50 across 174 captures.
 REPAIR_FREE_REMOVAL_DB = 0.5
 REPAIR_FREE_DEVIATION_DB = 0.1
+TRADE_METRICS = ("noise_removed_db", "programme_deviation_db")
 
 
 def _score(config_name, fixtures_dir, variants, limit, work_root):
@@ -270,23 +274,31 @@ def _score(config_name, fixtures_dir, variants, limit, work_root):
     return json.loads(report.read_text(encoding="utf-8"))["fixtures"]
 
 
-def _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows):
+def _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows, hum_present=True):
     restored = fixture_dir / f"{fixture_dir.name}_vhs_auto_pure_linear.wav"
     degraded = fixtures_dir / language_dir.name / f"{fixture_dir.name}_vhs.wav"
     if not restored.exists() or not degraded.exists():
         return
-    scored = measure(degraded, restored)
-    if scored:
+    scored = measure(degraded, restored, with_alignment=True)
+    if _usable_trade(scored):
         rows.append(
             {
                 "fixture": fixture_dir.name,
                 "language": language_dir.name,
                 "class": _class_of(fixture_dir.name),
-                "family": _family_of(fixture_dir.name),
+                "family": _family_of(fixture_dir.name, hum_present),
                 "digest": _digest(restored),
                 **scored,
             }
         )
+
+
+def _usable_trade(scored):
+    """The trade metric can still return numbers after a fallback trim."""
+    if not scored or not _measured(scored, TRADE_METRICS):
+        return False
+    alignment = scored.get("alignment") or {}
+    return alignment.get("status") in (pair_alignment.STATUS_OK, pair_alignment.STATUS_LEGACY) and alignment.get("lag_samples") is not None
 
 
 def _trade_rows(config_name, fixtures_dir, work_root, reference):
@@ -296,7 +308,7 @@ def _trade_rows(config_name, fixtures_dir, work_root, reference):
         if row.get("scores", {}).get("auto_pure_linear"):
             language_dir = work_root / config_name / row["language"]
             fixture_dir = language_dir / "auto_pure_linear" / row["fixture"]
-            _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows)
+            _score_trade_fixture(fixture_dir, fixtures_dir, language_dir, rows, row.get("hum_present", True))
     return rows
 
 
@@ -347,10 +359,13 @@ def _class_of(fixture_name):
     return family.split("_m", 1)[0]
 
 
-def _family_of(fixture_name):
-    """The fixture family a name encodes, margin stripped: speech, speech_hum, worn, buzz."""
+def _family_of(fixture_name, hum_present=True):
+    """Keep filename conventions for old manifests unless a draw explicitly carried no hum."""
     family = fixture_name.split("_", 1)[1] if "_" in fixture_name else fixture_name
-    return re.sub(r"_m\d+", "", family)
+    name = re.sub(r"_m\d+", "", family)
+    if hum_present:
+        return name
+    return "worn_no_hum" if name == "worn" else name.removesuffix("_hum")
 
 
 def _metric_values(rows, key, classes):
@@ -370,7 +385,7 @@ def _reference_rows(rows):
     for row in rows:
         scored = row.get("scores", {}).get("auto_pure_linear")
         if scored:
-            flat.append({"fixture": row["fixture"], "class": _class_of(row["fixture"]), **scored})
+            flat.append({"language": row["language"], "fixture": row["fixture"], "class": _class_of(row["fixture"]), **scored})
     return flat
 
 
@@ -446,52 +461,71 @@ def _check_effective():
         raise SystemExit("comparisons that would measure nothing: " + "; ".join(problems))
 
 
-def _trade_medians(results, better, worse, classes):
+def _comparison_rows(rows, classes):
+    return [row for row in rows if classes is None or row["class"] in classes]
+
+
+def _comparison_ids(rows):
+    """Class summaries have no fixture name. Scorer rows always carry both identifiers."""
+    return {(row.get("language"), row.get("fixture", row.get("class"))) for row in rows}
+
+
+def _paired_medians(sides, classes, expected, metrics):
+    """Refuse a comparison if either median would lose or duplicate a selected fixture."""
+    left = _comparison_rows(sides[0], classes)
+    right = _comparison_rows(sides[1], classes)
+    selected = _comparison_ids(left) if expected is None else _selected_classes(expected, classes)
+    if not all(_complete_measurements(rows, selected, metrics) for rows in (left, right)):
+        return (None,) * 4
+    first, second = metrics
+    return _median(left, first), _median(right, first), _median(left, second), _median(right, second)
+
+
+def _selected_classes(expected, classes):
+    if classes is None:
+        return expected
+    return {(language, name) for language, name in expected if _class_of(name) in classes}
+
+
+def _trade_medians(results, better, worse, classes, expected=None):
     """The two configurations' median removal and deviation over the classes: (rb, rw, db, dw)."""
-    return (
-        _median(results[better]["trade"], "noise_removed_db", classes),
-        _median(results[worse]["trade"], "noise_removed_db", classes),
-        _median(results[better]["trade"], "programme_deviation_db", classes),
-        _median(results[worse]["trade"], "programme_deviation_db", classes),
-    )
+    return _paired_medians((results[better]["trade"], results[worse]["trade"]), classes, expected, TRADE_METRICS)
 
 
-def _report_trade(results):
+def _report_trade(results, expected=None):
     """The primary table: the real-tape metric on the fixture outputs, one row per verdict."""
     agree = 0
     print(f"\n{'trade metric (as on real tape)':<32}{'removed':>9}{'removed':>9}{'deviation':>11}{'deviation':>11}   agrees?")
     print(f"{'comparison':<32}{'better':>9}{'worse':>9}{'better':>11}{'worse':>11}")
     for label, better, worse, classes, rule, verdict in COMPARISONS:
-        rb, rw, db, dw = _trade_medians(results, better, worse, classes)
+        rb, rw, db, dw = _trade_medians(results, better, worse, classes, expected)
         if None in (rb, rw, db, dw):
             print(f"{label:<32}{'unmeasured':>18}")
             continue
         ok = _agrees(rule, rb - rw, db - dw)
         agree += ok
         print(f"{label:<32}{rb:>9.2f}{rw:>9.2f}{db:>11.2f}{dw:>11.2f}   {'YES' if ok else 'no '}   ({rule}; real: {verdict})")
-    _report_blind_spots(results)
+    _report_blind_spots(results, expected)
     print(f"\nagreement with real tape: {agree}/{len(COMPARISONS)}")
     return agree
 
 
-def _report_blind_spots(results):
+def _report_blind_spots(results, expected=None):
     """The comparisons a fixture class is known not to reproduce, printed under the table and not counted."""
     for label, better, worse, classes, why in BLIND_SPOTS:
-        rb, rw, db, dw = _trade_medians(results, better, worse, classes)
+        rb, rw, db, dw = _trade_medians(results, better, worse, classes, expected)
         if None in (rb, rw, db, dw):
             print(f"{label:<32}{'unmeasured':>18}")
             continue
         print(f"{label:<32}{rb:>9.2f}{rw:>9.2f}{db:>11.2f}{dw:>11.2f}   known ({why})")
 
 
-def _report_reference(results):
+def _report_reference(results, expected=None):
     """The secondary table: full-reference scores on the finished output, for destruction only."""
     print(f"\n{'full reference (finished output)':<32}{'SI-SDR better':>14}{'SI-SDR worse':>13}{'LSD better':>11}{'LSD worse':>10}")
     for label, better, worse, classes, _rule, _verdict in COMPARISONS:
-        sb = _median(results[better]["reference"], "si_sdr_db", classes)
-        sw = _median(results[worse]["reference"], "si_sdr_db", classes)
-        lb = _median(results[better]["reference"], "lsd_db", classes)
-        lw = _median(results[worse]["reference"], "lsd_db", classes)
+        sides = results[better]["reference"], results[worse]["reference"]
+        sb, sw, lb, lw = _paired_medians(sides, classes, expected, ("si_sdr_db", "lsd_db"))
         if None in (sb, sw, lb, lw):
             print(f"{label:<32}{'unmeasured':>14}")
             continue
@@ -533,12 +567,6 @@ def _count_detections(fixtures_dir, language, record, name, counts, hits):
         hits[name][detector] += int(seen)
 
 
-def _detector_class(record, family):
-    """A hum draw without a line belongs with the hum-free controls."""
-    hum = family.endswith("_hum") and record.get("hum_present", True)
-    return _class_of(record["name"]) + ("_hum" if hum else "")
-
-
 def _coverage_matrix(fixtures_dir, variants):
     """Runs the detectors over one fixture per class and language; returns {class: {detector: hits}}."""
     manifest = json.loads((fixtures_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -548,7 +576,7 @@ def _coverage_matrix(fixtures_dir, variants):
             family = record["name"].split("_", 1)[1]
             if family not in variants:
                 continue
-            name = _detector_class(record, family)
+            name = _family_of(record["name"], record.get("hum_present", True))
             _count_detections(fixtures_dir, language, record, name, counts, hits)
     return hits, counts
 
@@ -630,20 +658,21 @@ def _selected_fixtures(args, variants):
     }
 
 
-def _measured(row):
-    values = (row.get("noise_removed_db"), row.get("programme_deviation_db"))
+def _measured(row, metrics):
+    values = (row.get(key) for key in metrics)
     return all(isinstance(value, (int, float)) and math.isfinite(value) for value in values)
 
 
-def _complete_stage(rows, expected):
-    measured = {(row["language"], row["fixture"]) for row in rows if _measured(row)}
-    return bool(measured) and len(rows) == len(measured) and measured == expected
+def _complete_measurements(rows, expected, metrics):
+    if not expected or len(rows) != len(expected) or _comparison_ids(rows) != expected:
+        return False
+    return all(_measured(row, metrics) for row in rows)
 
 
 def _incomplete_stages(results, on_name, off_name, expected):
     if expected is None:
         expected = {(row["language"], row["fixture"]) for row in results[on_name]["trade"]}
-    return [side for side in (on_name, off_name) if not _complete_stage(results[side]["trade"], expected)]
+    return [side for side in (on_name, off_name) if not _complete_measurements(results[side]["trade"], expected, TRADE_METRICS)]
 
 
 def _report_stage(results, on_name, off_name, damaged, label, key="class", expected=None):
@@ -774,8 +803,9 @@ def main():
     _require_clean_configs(configs, args)
     _check_effective()
     results = _measure_all(configs, args.fixtures_dir, args.variants, args.limit, args.work_dir)
-    agree = _report_trade(results)
-    _report_reference(results)
+    expected = _selected_fixtures(args, args.variants)
+    agree = _report_trade(results, expected)
+    _report_reference(results, expected)
     _report_classes(results)
     summary = {"agreement": agree, "comparisons": len(COMPARISONS), "scored": {k: len(v["trade"]) for k, v in results.items()}}
     summary["dead_comparisons"] = _report_dead(results)

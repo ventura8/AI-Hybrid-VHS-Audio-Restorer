@@ -1090,13 +1090,16 @@ pass and is not comparable with a later one.
   over the cells accepts nothing (the output-quality-harness skill, "Tuning
   the control-curve table"). The tuner pins the zero baseline even after
   a previous winner was applied. A failed candidate render stops the round
-  for retry. The corpus guard rechecks saved reports on resume. At least
-  one clip must have successful alignment on both sides and a finite
-  reading for the same grid constraint on both. An unusable report counts
-  as an unscored trip. Resume with the same manifests, starting settings,
-  search, scoring grid, repository `config.yaml` and listener calibration.
-  The tuner fingerprints the whole config file and the selected calibration
-  record. Use a fresh `--out` for changed inputs or older campaign records.
+  for retry. On resume the guard rechecks the accepted table's saved
+  corpus reports before continuing or exporting, even at a plateau. At
+  least one clip needs measured lags from the same aligner on both sides
+  and finite readings for a shared grid constraint. An unusable report
+  counts as a trip. A missing summary or too many trips stops the resume.
+  Keep the manifests, starting settings, search, scoring grid, repository
+  `config.yaml`, listener calibration and alignment method unchanged.
+  The tuner records the effective `AI_RESTORE_ALIGN_METHOD` value, either
+  `gcc_phat_spans` (default) or `xcorr_head`. Use a fresh `--out` for
+  changed inputs, older campaign records or another loop's scores.
   Its guards are the grid's constraints, each
   with a tie: a worse move of at most 0.01 (`CONSTRAINT_TIE_EPSILON`, a
   re-render's float noise) never trips, and inside the limit nor does one

@@ -433,6 +433,7 @@ def _campaign(args, start, grid, fresh):
     return {
         "config_sha256": hashlib.sha256((loop.REPO / loop.tune.CONFIG_YAML).read_bytes()).hexdigest(),
         "calibration_sha256": hashlib.sha256(json.dumps(calibration, sort_keys=True).encode("utf-8")).hexdigest(),
+        "alignment_method": import_module("modules.ear.pair_alignment").resolve_method(),
         "tapes": _media(args.tapes),
         "corpus": _media(args.corpus),
         "max_trips": args.corpus_max_trips,
@@ -452,6 +453,10 @@ def _resume(args, out_dir, start, grid):
     fresh["campaign"] = _campaign(args, start, grid, fresh)
     state = loop.load_state(out_dir, start)
     if "cell" not in state:
+        if any((out_dir / name).exists() for name in ("cands", "rounds", "cache", loop.corpus.DIR)):
+            raise SystemExit("existing scores have no matching campaign, use a fresh --out")
+        # A proposed seed can leave reusable scores before the first round finishes.
+        loop.save_state(out_dir, fresh)
         return fresh
     if state.get("campaign") != fresh["campaign"]:
         raise SystemExit("saved campaign inputs differ or are unknown, use a fresh --out")
@@ -472,6 +477,8 @@ def _prepare(args, out_dir):
     state.pop("failed", None)
     baseline = baseline_of(start)
     args.corpus_guard = loop.corpus.guard_from_args(args, out_dir, (loop.candidate_id(baseline), baseline))
+    if state.get("seeded") and args.corpus_guard is not None:
+        loop.corpus.recheck_incumbent(args.corpus_guard, loop.candidate_id(state["incumbent"]))
     return state
 
 
