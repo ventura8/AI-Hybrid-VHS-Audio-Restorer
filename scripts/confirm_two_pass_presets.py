@@ -83,6 +83,7 @@ from scripts import confirm_presets_local_skip as local_skip
 from scripts import confirm_presets_mode as mode_settings
 from scripts import confirm_presets_processes as processes
 from scripts import confirm_presets_search as search_settings
+from scripts import render_receipts as receipts
 from scripts.cli_paths import checked_name, checked_number, checked_python, checked_token, confined_path, scratch_dir
 from scripts.confirm_presets_inputs import night_names, path_stem, proof_current, render_failure_count
 from scripts.confirm_presets_plumbing import (
@@ -331,8 +332,7 @@ def validate(ctx, source, base, new, report, cache):
 
 def first_output(folder, name, suffix=SUFFIX):
     """`folder/<name><suffix>.mkv` (default auto mode's own, `_Auto_Cleaned`) when it exists."""
-    path = Path(folder) / f"{name}{suffix}.mkv"
-    return path if path.is_file() else None
+    return receipts.available(Path(folder) / f"{name}{suffix}.mkv")
 
 
 def _stage_inputs(ctx, folder, names, src=None):
@@ -358,8 +358,10 @@ def render_folder(ctx, folder, repo, config, names, src=None):
         return len(list(folder.glob(f"*{mode_settings.suffix(ctx)}.mkv")))
 
     def render(todo):
+        batch = receipts.begin(folder / f"{n}{mode_settings.suffix(ctx)}.mkv" for n in todo)
         cmd = [ctx.python, repo / "restore_audio_hybrid.py", *[f"{n}.mkv" for n in todo]]
         code = run(ctx, cmd, folder, folder / "run.log", progress=(folder.name, count, count() + len(todo)))
+        receipts.finish(batch, code)
         ctx.log(f"{folder.name}: exit {code}")
         return code
 
@@ -368,14 +370,16 @@ def render_folder(ctx, folder, repo, config, names, src=None):
 
 def _settle(ctx, folder, names, code):
     """Records `folder` as a render failure after a non-zero exit, unless the app skipped every input still missing."""
-    missing = [name for name in names if first_output(folder, name, mode_settings.suffix(ctx)) is None]
-    if code != 0 and not record_skips(ctx, folder.name, missing, folder / "run.log"):
+    missing = receipts.unwritten(folder, names, mode_settings.suffix(ctx))
+    if code and record_skips(ctx, folder.name, missing, folder / "run.log"):
+        return
+    if code or missing:
         ctx.render_failures.append(folder.name)
 
 
 def provenance_key(ctx):
     """What a stored incumbent must have been rendered by: the incumbent revision and its config.yaml's digest."""
-    base = {"rev": ctx.rev, "config_sha256": hashlib.sha256(incumbent_config(ctx).encode("utf-8")).hexdigest()}
+    base = {"render_receipts": 1, "rev": ctx.rev, "config_sha256": hashlib.sha256(incumbent_config(ctx).encode("utf-8")).hexdigest()}
     return mode_settings.key(ctx, base)
 
 
@@ -559,7 +563,7 @@ def write_set(ctx, name, kind, rows, repo=None):
 
 
 def tune_render(ctx, spec, rows, out):
-    """Renders `rows` through `spec`'s repository's tune_restoration; returns its variant's excerpts folder.
+    """Renders `rows` with the current tuner and the selected checkout's app; returns its variant's excerpts folder.
 
     `spec` is `(kind, label, repo, set name, candidates)`: candidates None renders the incumbent."""
     kind, label, repo, name, candidates = spec
@@ -576,29 +580,26 @@ def tune_render(ctx, spec, rows, out):
 
     cmd = [
         ctx.python,
-        repo / SCRIPTS_DIR / "tune_restoration.py",
+        ctx.candidate / SCRIPTS_DIR / "tune_restoration.py",
         "run",
+        "--app-repo",
+        repo,
         "--name",
         name,
         "--grid",
         grid_file(ctx, out, f"{kind}_{variant}", candidates),
     ]
     progress = (f"{kind} {label}", count, len(manifest[EXCERPTS]))
+    batch = receipts.tune_batch(folder, manifest[EXCERPTS], mode_settings.suffix(ctx))
     code = run(ctx, cmd, repo, out / f"{kind}_{label}_render.log", progress=progress, env={"PYTHONPATH": str(repo)})
     ctx.log(f"{kind} {label}: {len(manifest['excerpts'])} clips in {name}, exit {code}")
-    if _failed_batch(ctx, code, folder, rows):
+    if not receipts.finish(batch, code, "screen"):
         ctx.render_failures.append(name)
     return folder
 
 
-def _failed_batch(ctx, code, folder, rows):
-    return code != 0 or any(rendered(folder, row, mode_settings.suffix(ctx)) is None for row in rows)
-
-
 def rendered(folder, row, suffix=SUFFIX):
-    excerpt = Path(row[EXCERPT])
-    path = Path(folder) / f"{excerpt.stem}{suffix}{excerpt.suffix}"
-    return path if path.is_file() else None
+    return receipts.available(receipts.tune_output(folder, row, suffix))
 
 
 def _night_stems(ctx):

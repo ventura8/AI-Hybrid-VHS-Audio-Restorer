@@ -3,7 +3,7 @@
 On 2026-12-02 the commit limit ran out twice mid-batch: every process then started failed in its
 DLL initialisation (0xC0000142), and the app now exits `process_start.EXIT_RESOURCE` for a file
 it lost that way. A render that exits so is waited for and started again on the files still
-without an output, up to `process_start.RETRIES` times; only a failure that outlasts that is
+without a successful batch receipt, up to `process_start.RETRIES` times; only a failure that outlasts that is
 recorded as the folder's render failure. The wait polls in `process_start.STEP_S` steps and a stopping
 run (`process_start.stopping`) ends it, keeping the last exit status.
 """

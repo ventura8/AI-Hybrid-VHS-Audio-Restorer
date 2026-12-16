@@ -26,8 +26,9 @@ import subprocess
 from pathlib import Path
 
 from scripts import confirm_presets_mode as mode_settings
-from scripts.confirm_presets_inputs import SINGLE_PASS_KEYS
+from scripts.confirm_presets_inputs import SINGLE_PASS_KEYS, render_failure_count
 from scripts.confirm_presets_plumbing import GIT_TIMEOUT_S, tool
+from scripts.render_receipts import pending
 
 SKIP_KEYS = ("two_pass_notch_spans", "two_pass_buzz_repair", "two_pass_buzz_template", "two_pass_whole_repair")
 REFUSED_FRAGMENTS = ("wow", "declip", "control_curve", "control_table", "control_audibility", "tracked_print")
@@ -156,7 +157,7 @@ def reuse(entry, output_name, cand):
 def seed(entry, output_name, cand, payload):
     """Copies a fresh one-scene render of `cand` into the pool (once), with its fingerprint's inputs."""
     fresh = cand / output_name
-    if (entry / RECORD).is_file() or not fresh.is_file():
+    if (entry / RECORD).is_file() or not fresh.is_file() or pending(fresh):
         return False
     entry.mkdir(parents=True, exist_ok=True)
     _place(fresh, entry / output_name)
@@ -204,8 +205,9 @@ def render_local(ctx, cand, presets, names, driver):
     reused = skip.before(cand, suffix) if skip else []
     if reused:
         ctx.log(f"local: {len(reused)} one-scene tapes reused by fingerprint: {', '.join(reused)}")
+    failures = render_failure_count(ctx)
     driver.render_folder(ctx, cand, ctx.candidate, driver.candidate_config(ctx, presets), names)
-    if skip:
+    if skip and render_failure_count(ctx) == failures:
         skip.record(cand, reused, skip.after(cand, suffix))
 
 

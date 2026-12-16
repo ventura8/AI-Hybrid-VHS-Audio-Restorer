@@ -241,9 +241,9 @@ def cached(tape, args):
     from modules.ear import playback_calibration
 
     key = {
-        "version": 2,
+        "version": 3,
         "source": file_sha256(Path(args.src) / f"{tape}.mkv"),
-        "renders": {name: file_sha256(path) for name, path in _renders(tape, args).items()},
+        "renders": [[name, file_sha256(path)] for name, path in _renders(tape, args).items()],
         "ramp": args.ramp,
         "listener": playback_calibration.selected(),
     }

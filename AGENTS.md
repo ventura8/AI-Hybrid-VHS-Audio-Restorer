@@ -1027,6 +1027,12 @@ per-tape incumbent provenance, the 0.0 island median step, a queue that
 waits forever on a missing screen file) live in the output-quality-harness
 skill, "Lessons of the v1.5.2 campaign".
 
+Confirmation retries use `scripts/render_receipts.py`. A decodable output
+can come from a failed batch. Keep it pending until a successful retry,
+including on the incumbent side. Use the current tuner for both sides
+and point `--app-repo` at the checkout being measured. The v1.5.1 tuner
+discarded the app's exit status. See `docs/validation.md`.
+
 Before declaring a task complete, re-read the touched skills and this file
 and ask: would the next agent, with only these files, repeat today's work or
 build on it? Then run the Markdown gates on everything touched.

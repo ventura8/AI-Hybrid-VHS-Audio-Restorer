@@ -424,6 +424,19 @@ output. An interrupted rerun also blocks shipping while earlier results
 remain on disk. A joined run with no aligned pairs leaves
 `rv2joined_inputs.json` behind so the report still requires that set.
 
+The current tuner runs both realistic-v2 sides, including the joined set.
+Its `--app-repo` argument selects each side's configuration and restoration
+app. The checked incumbent can therefore keep its original tuner on disk.
+The first failed app command stops the tuner with the same exit status.
+
+Before launching a batch, the driver marks its outputs pending under
+`.render-status/`. A retry sets unverified files aside as `*.failed` and
+renders those inputs again. This applies to local, IA, held-out and
+realistic-v2 runs. Each tape keeps its own status across restricted runs.
+Only successful batches with every output present can seed the local
+one-scene pool. The new cache keys exclude older driver renders whose
+exit status cannot be established.
+
 Candidate caches include the code changes and source bytes. The local and
 IA validation caches also change when source bytes change, even at the
 same file size and timestamp. Restricted runs share those caches and tally

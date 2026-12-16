@@ -94,25 +94,27 @@ def test_nothing_scored_writes_no_summary_and_removes_a_stale_one(tmp_path):
 
 def test_write_verdict_leaves_an_unscored_step_incomplete(tmp_path):
     logs = []
-    ctx = SimpleNamespace(log=logs.append)
+    ctx = SimpleNamespace(log=logs.append, step_failures=[])
     assert driver.write_verdict(ctx, [], 18, tmp_path / "local_verdict.json") is None
     assert not (tmp_path / "local_verdict.json").exists() and "0 of 18" in logs[0]
 
 
-def test_a_render_short_of_commit_resumes_the_missing_files(monkeypatch, tmp_path):
+def test_a_render_short_of_commit_retries_the_unverified_batch(monkeypatch, tmp_path):
     ctx, folder, batches = _render_ctx(tmp_path), tmp_path / "cand", []
 
     def run(ctx, cmd, cwd, out, progress=None):
         names = [Path(str(arg)).stem for arg in cmd[2:]]
         batches.append(names)
-        (folder / f"{names[0]}{driver.SUFFIX}.mkv").write_bytes(b"y")
+        for name in names:
+            (folder / f"{name}{driver.SUFFIX}.mkv").write_bytes(b"y")
         return process_start.EXIT_RESOURCE if len(batches) == 1 else 0
 
     monkeypatch.setattr(driver, "run", run)
     monkeypatch.setattr(process_start.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(process_start, "wait_for_commit", lambda: True)
     driver.render_folder(ctx, folder, tmp_path, "cfg", ["a", "b"])
-    assert batches == [["a", "b"], ["b"]] and not ctx.render_failures
+    assert batches == [["a", "b"], ["a", "b"]]
+    assert not ctx.render_failures
 
 
 def test_a_render_that_stays_short_of_commit_is_recorded(monkeypatch, tmp_path):
@@ -141,7 +143,7 @@ def test_an_unscored_holdout_writes_nothing_and_runs_no_confirm_trips(monkeypatc
     monkeypatch.setattr(driver, "render_folder", lambda *args, **kwargs: None)
     monkeypatch.setattr(driver, "candidate_config", lambda *args: "cfg")
     monkeypatch.setattr(driver, "confirm_trips", pytest.fail)
-    ctx = SimpleNamespace(candidate=tmp_path, log=lambda text: None, split=None)
+    ctx = SimpleNamespace(candidate=tmp_path, log=lambda text: None, split=None, step_failures=[])
     args = SimpleNamespace(holdout_root=str(tmp_path), only=None, max_clips=0)
     holdout.step_holdout(ctx, tmp_path, [], args)
     assert not (tmp_path / "heldout_summary.json").exists()

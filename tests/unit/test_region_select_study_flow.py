@@ -191,6 +191,21 @@ def test_cached_writes_then_reads(tmp_path, monkeypatch):
     assert calls == ["t"] * 3
 
 
+def test_cached_equal_margins_follow_candidate_order(tmp_path, monkeypatch):
+    _renders(tmp_path, "t", ["inc", "a", "b"])
+    args = _args(tmp_path, {name: tmp_path / name for name in ("a", "b")})
+    monkeypatch.setattr(judge, "_eligible_margin", lambda *_args: 0.5)
+
+    def tied(_tape, options):
+        candidates = {name: _verdict(1.0) for name in options.candidates}
+        return {"winner": judge.prefer_over(_verdict(2.0), candidates)}
+
+    monkeypatch.setattr(study, "study", tied)
+    assert study.cached("t", args)["winner"] == "a"
+    args.candidates = dict(reversed(args.candidates.items()))
+    assert study.cached("t", args)["winner"] == "b"
+
+
 class _InlinePool:
     """A process pool stand-in that maps in-process."""
 
