@@ -9,6 +9,7 @@ off here: it bypasses the stage cache the child shares with its parent.
 
 import os
 import sys
+import traceback
 from pathlib import Path
 
 USAGE = "usage: python -m modules.preset_render <source.wav> <out_dir> <engine> <strategy.json> <duration>"
@@ -34,7 +35,20 @@ def _confined(source, out_dir, strategy_path):
 
 
 def main(argv):
-    """Renders the group; returns the exit status."""
+    """Report a vanished job file separately from an ordinary candidate failure."""
+    from . import memory_guard, two_pass_presets
+
+    try:
+        return _run(argv)
+    except Exception as exc:
+        if not memory_guard.is_vanished_work_file(exc):
+            raise
+        traceback.print_exc()
+        return two_pass_presets.EXIT_MISSING_WORK_FILE
+
+
+def _run(argv):
+    """Render the group and record its output on success."""
     if len(argv) != 5:
         print(USAGE, file=sys.stderr)
         return 2

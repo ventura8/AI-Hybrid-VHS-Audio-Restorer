@@ -1,17 +1,97 @@
 """Which choices activate blending and what whole-tape region alternates read."""
 
 import json
+import subprocess
+import traceback
 
 import numpy as np
 import pytest
 
 import modules.two_pass_presets as presets
 import modules.two_pass_switch as switch
-from modules import analysis_timeline, two_pass, utils
+from modules import analysis_timeline, batch_parent, memory_guard, preset_render, two_pass, utils
 from tests.unit.test_two_pass import RATE, _wav
 from tests.unit.test_two_pass_switch import APL, CATHAR, DISTANCE, SCALE, _run, make_tape
 
 _tape = pytest.fixture(name="tape")(make_tape)
+
+
+def test_region_folders_and_cuts_distinguish_case_on_windows(tmp_path, monkeypatch):
+    monkeypatch.setattr(two_pass, "_engine_available", lambda _engine: True)
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_SELECT", True)
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_CANDIDATES", ["Mix", "MIX"])
+    monkeypatch.setattr(switch, "_render_alternate", lambda _source, where, *_args: where.name.casefold())
+    monkeypatch.setattr(two_pass, "cut_incumbent", lambda _wav, _group, path, _rate: path.name.casefold())
+    for name, strength in [("Mix", 1.5), ("MIX", 1.25)]:
+        monkeypatch.setitem(switch.cfg.TWO_PASS_PRESETS, name, {"engine": CATHAR, "overrides": {"cathar_alpha": strength}})
+    incumbent = two_pass.Incumbent(tmp_path / "held.wav", {}, engine=CATHAR)
+    incumbent.alternates = switch.render_alternates(incumbent.path, tmp_path, incumbent, 1.0)
+    group = two_pass.Group((0,), [])
+    switch.add_regions(group, tmp_path, RATE, incumbent)
+    assert len(set(incumbent.alternates.values())) == 2
+    assert len(set(group.renders.values())) == 2
+
+
+def _child_runner(monkeypatch):
+    """Run the child entry point with a stub stage. Only its exit status and output reach the parent."""
+    monkeypatch.setattr(batch_parent, "start_watchdog", lambda _stop: None)
+
+    def run(cmd, env, **_kwargs):
+        monkeypatch.setenv("AI_RESTORE_CONFIG", env["AI_RESTORE_CONFIG"])
+        output = ""
+        try:
+            status = preset_render.main(cmd[3:])
+        except Exception:
+            status, output = 1, traceback.format_exc()
+        if status:
+            raise subprocess.CalledProcessError(status, cmd, output=output)
+
+    monkeypatch.setattr(utils, "run_command_with_progress", run)
+
+
+def _region_child(monkeypatch, work, stage):
+    source = _wav(work / "source.wav", np.zeros(RATE))
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_TRACKED_PRINT", False)
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_CONTROL_CURVES", False)
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_SELECT", True)
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_CANDIDATES", ["tracked"])
+    monkeypatch.setitem(switch.cfg.TWO_PASS_PRESETS, "tracked", {"engine": CATHAR, "overrides": {"two_pass_tracked_print": True}})
+    monkeypatch.setattr(two_pass, "_engine_available", lambda _engine: True)
+    monkeypatch.setattr(two_pass, "render", stage)
+    _child_runner(monkeypatch)
+    with memory_guard.guarding(work):
+        return switch.render_alternates(source, work / "two_pass", two_pass.Incumbent(source, {}, engine=CATHAR), 1.0)
+
+
+@pytest.mark.parametrize("missing", [analysis_timeline.ANALYSIS_NAME, analysis_timeline.SEGMENTS_NAME])
+def test_missing_region_analysis_fails_the_parent_file(tmp_path, monkeypatch, missing):
+    work = tmp_path / ".temp_work_clip"
+    work.mkdir()
+    if missing == analysis_timeline.SEGMENTS_NAME:
+        np.savez(work / analysis_timeline.ANALYSIS_NAME, meta=[RATE, 100, 1], centres=[4000])
+    else:
+        (work / analysis_timeline.SEGMENTS_NAME).write_text('{"scenes": []}', encoding="utf-8")
+    seen = []
+
+    def stage(_source, folder, *_args):
+        with pytest.raises(FileNotFoundError) as error:
+            analysis_timeline.for_folder(folder)
+        seen.append(error.value.filename)
+        raise error.value
+
+    with pytest.raises(RuntimeError) as failure:
+        _region_child(monkeypatch, work, stage)
+    assert seen == [str(work / missing)]
+    assert memory_guard.is_vanished_work_file(failure.value)
+
+
+def test_missing_external_resource_only_drops_the_region_preset(tmp_path, monkeypatch):
+    def stage(*_args):
+        raise FileNotFoundError(2, "missing model", str(tmp_path / "external.onnx"))
+
+    work = tmp_path / ".temp_work_clip"
+    work.mkdir()
+    assert _region_child(monkeypatch, work, stage) == {}
 
 
 @pytest.mark.parametrize("name", ["switch_custom", "region_custom", "switch_apl_uvr", "region_cathar"])

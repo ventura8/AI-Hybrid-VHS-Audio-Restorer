@@ -52,6 +52,17 @@ def test_source_preset_keeps_the_own_span_reference(tmp_path):
     np.testing.assert_array_equal(sf.read(source)[0], tpc.own_mono(group, group.source, RATE))
 
 
+def test_own_span_keeps_each_source_variant_audio_after_all_writes(tmp_path):
+    _tape(tmp_path)
+    group = _member(tmp_path, "g", _scene(RATE, 3 * RATE), {"soft": 0.25, "loud": 0.75, "middle": 0.5})
+    files = {"Source": group.renders["soft"], "SOURCE": group.renders["loud"], "source": group.renders["middle"]}
+    source, judged = tpc.own_files(group, group.source, files, tmp_path / "own", RATE)
+    for name, path in files.items():
+        np.testing.assert_array_equal(sf.read(judged[name])[0], tpc.own_mono(group, path, RATE))
+    np.testing.assert_array_equal(sf.read(source)[0], tpc.own_mono(group, group.source, RATE))
+    assert len({path.name.casefold() for path in [source, *judged.values()]}) == 4
+
+
 def test_source_preset_keeps_the_cluster_reference(tmp_path, monkeypatch):
     original, incumbent = _tape(tmp_path)
     group = _member(tmp_path, "g", _scene(RATE, 3 * RATE), {"quiet": 0.5})

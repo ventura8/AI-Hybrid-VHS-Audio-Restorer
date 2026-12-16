@@ -1,5 +1,6 @@
 """Two-pass setting presets: config parsing, the overlay, the child entry point and the gate's choice among them."""
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -8,7 +9,7 @@ import pytest
 import soundfile as sf
 
 import modules.two_pass_presets as presets
-from modules import config, preset_render, two_pass, two_pass_reuse
+from modules import analysis_timeline, config, preset_render, two_pass, two_pass_group_presets, two_pass_reuse, two_pass_stamps
 from tests.unit.test_two_pass_incumbent import _incumbent_run
 
 KNOWN = {"pause_floor_fill_db", "cathar_alpha", "two_pass_enable"}
@@ -16,6 +17,36 @@ KNOWN = {"pause_floor_fill_db", "cathar_alpha", "two_pass_enable"}
 
 def _record(folder, wav):
     (Path(folder) / presets.RESULT_NAME).write_text(str(wav), encoding="utf-8")
+
+
+def _group_preset(folder, name, overrides):
+    strategy = {"mode": "cathar"}
+    group = two_pass.Group((0,), [], pieces=[(50, 150, 0), (300, 400, 100)], strategies={"cathar": strategy})
+    preset = {"engine": "cathar", "overrides": overrides}
+    return two_pass_group_presets._preset_render(group, folder / "source.wav", folder, name, preset)
+
+
+@pytest.mark.parametrize("setting", ["two_pass_tracked_print", "two_pass_control_curves"])
+def test_group_preset_requests_timeline_and_retires_old_receipt(tmp_path, monkeypatch, setting):
+    monkeypatch.setattr(config, "TWO_PASS_TRACKED_PRINT", False)
+    monkeypatch.setattr(config, "TWO_PASS_CONTROL_CURVES", False)
+    monkeypatch.setattr(presets, "run_child", lambda _source, folder, *_args: folder)
+    overrides = {setting: "true"}
+    folder = tmp_path / "two_pass" / "group_00"
+    child = _group_preset(folder, "local", overrides)
+    timeline = analysis_timeline.find(child)
+    assert timeline == folder / analysis_timeline.FILE_NAME
+    assert json.loads(timeline.read_text(encoding="utf-8"))["pieces"] == [[50, 150, 0], [300, 400, 100]]
+    preset = {"engine": "cathar", "overrides": overrides}
+    legacy = two_pass_stamps.fingerprint("local", preset, {"mode": "cathar"}, two_pass.config_digest(overrides))
+    assert (child / two_pass_stamps.FINGERPRINT).read_text(encoding="utf-8") != legacy
+
+
+def test_group_child_folders_distinguish_case_on_windows(tmp_path, monkeypatch):
+    monkeypatch.setattr(presets, "run_child", lambda _source, folder, *_args: folder.name.casefold())
+    first = _group_preset(tmp_path / "a", "Mix", {"cathar_alpha": 1.5})
+    second = _group_preset(tmp_path / "b", "MIX", {"cathar_alpha": 1.25})
+    assert first != second
 
 
 def test_run_child_names_the_overlay_and_reads_its_result(tmp_path, monkeypatch):

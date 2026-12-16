@@ -645,8 +645,9 @@ group-level verdicts that make a render provisional are read on the trimmed
 span; the whole-file check reads the whole tape either way. Short groups
 judged by the cluster gate do not reach it. A `switch_` or `region_` pick
 is read blended in the gain domain, as it ships (`restore_blended`); the
-cumulative check reads the same way. Both checks extend the final scene through
-any partial analysis row at the end of the tape, just as delivery does.
+cumulative check reads the same way. Both checks use the first group in tape
+order to set the stitch rate, even when a later group wins first. They extend
+the final scene through any partial analysis row, just as delivery does.
 
 **The cumulative whole-file check**
 (`two_pass_gate_whole_file_cumulative`, off until the ear confirms it; it
@@ -739,9 +740,11 @@ cathar preset's folder is seeded only with the cathar CLI step outputs that
 carry a command sidecar, so cathar re-runs what the overrides change and the
 Python stages after it (suppressor, pause floor, polish) never reuse a stale
 output. APL children get a stage cache (`AI_RESTORE_STAGE_CACHE`) in their own
-environment only. A preset whose engine is not installed is skipped, a frozen
-build skips the presets with one line, and a preset that fails, in its
-preparation or its child, is left out with a WARNING. Each preset folder is
+environment only. Preset names are case-sensitive. Even on Windows, `Source`,
+`SOURCE` and `source` get separate render folders and judging files.
+A missing engine skips its preset. A frozen build skips all presets.
+An ordinary preparation or child failure drops that preset with a warning.
+If a child loses a job file, the parent fails the restoration. Each folder is
 stamped with its overrides, so enabling one keeps the group's engine renders. A
 group whose judged span (its padded scenes, `two_pass.preset_judged_seconds`) is
 under `two_pass_preset_min_s` (15 s, the judge's window, under which it reads
@@ -1042,11 +1045,13 @@ inside the reference suppressor (`modules/reference_suppress.py`) of every
 two-pass render. With either on, the incumbent, each group and each whole-tape
 region alternate get a `timeline.json` listing pass 1's files and the pieces of
 tape in that render. Stages and preset children find it by walking up from
-their own folder (`modules/analysis_timeline.py`). A region preset can
-request a timeline even when both switches are off in the parent.
+their own folder (`modules/analysis_timeline.py`). A group or region preset
+can request a timeline even when both switches are off in the parent. On
+resume, the child renders again if its old result lacked that timeline.
 For recordings shorter than one analysis hop, pass 1 saves an empty
 archive so the single pass runs without curves or a tracked print.
-If the job loses `vhs_analysis.npz` or `vhs_segments.json`, the file fails.
+If a stage finds `vhs_analysis.npz` or `vhs_segments.json` missing, the file
+fails even when only a preset child reads the timeline.
 For a single scene, pass 1 writes the whole-tape timeline beside the analysis
 in the job's work folder (`two_pass_maps.write_single_pass_timeline`). Even
 when the parent folder is named `two_pass`, the single pass reads this job's

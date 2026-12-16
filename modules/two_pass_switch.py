@@ -253,7 +253,8 @@ def _alternate(original, folder, incumbent, what):
         log_msg(f"    [Two-pass] Region candidate {name}: the incumbent itself, unknown or not installed; skipped.")
         return None
     try:
-        return _render_alternate(original, folder / f"{REGION_PREFIX}{name}", incumbent, (engine, overrides, duration))
+        where = folder / f"{REGION_PREFIX}{presets.candidate_stem(name)}"
+        return _render_alternate(original, where, incumbent, (engine, overrides, duration))
     except Exception as exc:
         memory_guard.reraise_unrecoverable(exc)
         log_msg(f"    [Two-pass] WARNING: region candidate {name} failed ({exc}); left out.", level="WARNING")
@@ -308,7 +309,7 @@ def add_regions(group, folder, rate, incumbent):
         return
     for name, wav in incumbent.alternates.items():
         key = _blend_key(f"{REGION_PREFIX}{name}")
-        group.renders[key] = _tp().cut_incumbent(wav, group, Path(folder) / f"{key}.wav", rate)
+        group.renders[key] = _tp().cut_incumbent(wav, group, Path(folder) / f"{presets.candidate_stem(key)}.wav", rate)
         group.strategies[key] = incumbent.strategy
         group.blended.add(key)
 

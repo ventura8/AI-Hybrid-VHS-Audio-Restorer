@@ -218,6 +218,8 @@ def stitch_groups(chosen, incumbent, rate, out):
     hop = max(1, round(cfg.TWO_PASS_HOP_MS / 1000.0 * rate))
     rest = _rest(chosen, incumbent, total - total % hop)
     groups = [*chosen, rest] if rest.scenes else list(chosen)
+    # Delivery groups are ordered by first appearance. The first one's render sets the stitch rate.
+    groups.sort(key=lambda group: group.scenes[0].start)
     out = Path(out)
     blended = two_pass.two_pass_switch.restore_blended(groups, incumbent, out.parent, rate, total, (f"{out.stem}_base.wav", out.name))
     if blended is not None:

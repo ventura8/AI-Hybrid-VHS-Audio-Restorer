@@ -85,6 +85,7 @@ DEFAULT_PRESETS = {
 OVERLAY_NAME = "config.yaml"
 STRATEGY_NAME = "strategy.json"
 RESULT_NAME = "rendered.txt"
+EXIT_MISSING_WORK_FILE = 66
 STAGE_CACHE_ENV = "AI_RESTORE_STAGE_CACHE"
 EVENT_LOG_ENV = "AI_RESTORE_EVENT_LOG"
 
@@ -100,6 +101,12 @@ def _warn(message):
 
 def _valid_name(name):
     return isinstance(name, str) and bool(_NAME.match(name)) and name not in RESERVED_NAMES
+
+
+def candidate_stem(name):
+    """Keep distinct ASCII names distinct on case-insensitive volumes. Dots are reserved for generated suffixes."""
+    uppercase = sum(1 << position for position, char in enumerate(name) if char.isupper())
+    return f"{name}.{uppercase:x}" if uppercase else name
 
 
 def _known_overrides(name, overrides, known):
@@ -410,6 +417,17 @@ def _reusable_result(preset_dir, engine, strategy, overlay_path):
     return read_result(preset_dir) if two_pass_reuse.reusable(Path(preset_dir) / engine, wanted) else None
 
 
+def _child_failure(preset_dir, exc):
+    """Preserve the child's missing-work-file verdict even when the command runner truncated the traceback."""
+    import subprocess
+
+    from . import memory_guard
+
+    if isinstance(exc, subprocess.CalledProcessError) and exc.returncode == EXIT_MISSING_WORK_FILE:
+        return memory_guard.VanishedWorkFile(f"preset render in {preset_dir} lost a work file")
+    return RuntimeError(f"preset render in {preset_dir} failed: {exc}")
+
+
 def run_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=None, duration=None):
     """Renders `source` with `engine` in a child reading `overlay_path`, into `preset_dir`; returns the restored WAV.
 
@@ -433,7 +451,7 @@ def run_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=No
         log_msg(f"    [Two-pass] WARNING: preset child in {preset_dir} hung past {limit:.0f} s; killed.", level="WARNING")
         raise RuntimeError(f"preset render in {preset_dir} timed out after {limit:.0f} s") from exc
     except Exception as exc:
-        raise RuntimeError(f"preset render in {preset_dir} failed: {exc}") from exc
+        raise _child_failure(preset_dir, exc) from exc
     wav = read_result(preset_dir)
     if wav is None:
         raise RuntimeError(f"preset render in {preset_dir} recorded no output")

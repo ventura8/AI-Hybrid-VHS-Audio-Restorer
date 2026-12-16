@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import config as cfg
 from . import two_pass_cathar_auto
+from .two_pass_maps import timeline_enabled, write_timeline
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
 from .utils import log_msg
@@ -52,7 +53,14 @@ def _preset_stamp(name, preset, strategy):
     for each model an override names (`override_model_stamps`) also that model's code or weights, so a render made by
     older code or weights is not reused. A preset naming no model keeps its stamp."""
     overrides = preset.get("overrides")
-    return fingerprint(name, preset, strategy, config_digest(overrides), *override_model_stamps(overrides))
+    stamp = fingerprint(name, preset, strategy, config_digest(overrides), *override_model_stamps(overrides))
+    # Older children could reuse a render made without the timeline they requested.
+    return fingerprint(stamp, "group-child-timeline") if _child_timeline(overrides) else stamp
+
+
+def _child_timeline(overrides):
+    """Whether this child needs a timeline that the parent did not prepare."""
+    return not timeline_enabled() and timeline_enabled(overrides)
 
 
 # The override keys that name APL's neural model by file name, after the switch's own key.
@@ -393,8 +401,10 @@ def _preset_render(group, source, folder, name, preset):
     engine = preset["engine"]
     strategy = group.strategies.get(engine) or _tp()._scanned(group, source, engine)
     group.strategies[engine] = strategy
-    preset_dir = _unfinished_cleared(folder / f"preset_{name}", presets.read_result)
+    preset_dir = _unfinished_cleared(folder / f"preset_{presets.candidate_stem(name)}", presets.read_result)
     preset_dir = fresh_dir(preset_dir, _preset_stamp(name, preset, _plain(strategy)))
+    if _child_timeline(preset["overrides"]):
+        write_timeline(folder.parent, folder, group.pieces, preset["overrides"])
     presets.seed_from(folder, preset_dir, engine)
     overlay = presets.write_overlay(preset_dir, cfg.CONFIG, two_pass_cathar_auto.carried(model_switch.marked(preset["overrides"])))
     return presets.run_child(source, preset_dir, engine, strategy, overlay, folder.parent / "stage_cache")

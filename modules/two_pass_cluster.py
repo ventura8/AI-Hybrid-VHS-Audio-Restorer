@@ -25,6 +25,7 @@ from scipy.signal import resample_poly
 
 from . import config as cfg
 from .gate_text import gate_text, verdict_text
+from .two_pass_presets import candidate_stem
 from .utils import log_msg
 from .wav_rf64 import sf_format
 
@@ -162,8 +163,9 @@ def cluster_folder(members):
 
 
 def _candidate_path(folder, name):
-    """Keep the reference separate even on a case-insensitive filesystem. Preset names cannot contain a dot."""
-    return folder / ("source.candidate.wav" if name.casefold() == "source" else f"{name}.wav")
+    """Reserve source.wav for the reference. Each case variant has its own stem."""
+    stem = "source.candidate" if name == "source" else candidate_stem(name)
+    return folder / f"{stem}.wav"
 
 
 def judge_cluster(members, spans, original, incumbent_wav, rate):
