@@ -15,7 +15,6 @@ CC_LEGACY_EXCLUDED_FILES = frozenset(
         "scripts/batch_restore.py",
         "scripts/benchmark_ia_corpus.py",
         "scripts/benchmark_ia_corpus_batch.py",
-        "scripts/build_blend_dataset.py",
         "scripts/compare_restoration_quality.py",
         "scripts/curate_ia_corpus.py",
         "scripts/curate_massive_ia_corpus.py",

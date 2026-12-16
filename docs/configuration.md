@@ -1088,7 +1088,33 @@ pass and is not comparable with a later one.
   instead, one cell and one bounded step at a time with the ear on the Tata
   tapes, each accepted step held on a disjoint IA slice, until a full pass
   over the cells accepts nothing (the output-quality-harness skill, "Tuning
-  the control-curve table"). Its guards are the grid's constraints, each
+  the control-curve table"). Both manifests must be nonempty. The tuner
+  pins the zero baseline even after a previous winner was applied. In
+  `--start`, omit `two_pass_control_table` or use `""` for zero. A JSON
+  `null` would inherit the repository table, so the tuner rejects it.
+  A failed candidate render stops the round for retry. On resume the
+  guard rechecks the accepted table's saved
+  corpus reports before continuing or exporting, even at a plateau. At
+  least one clip needs finite readings for a shared grid constraint.
+  Both sides must report the campaign's pause detector, critical playback
+  level and alignment method, with a measured integer lag between -4096
+  and 4096 samples inclusive. The source path and both labelled WAV paths
+  must match the clip, baseline and candidate.
+  An unusable report counts as a trip. The summary's `left_out` list
+  must match the failed clips in `baseline_failed.json`. Missing or
+  inconsistent exclusion records, a missing summary or too many trips
+  stop the resume. The guard checks saved baseline exclusions even
+  before a new candidate has a summary.
+  Keep the manifests, starting settings, search, scoring grid, inherited
+  settings, listener calibration and effective pause detector unchanged.
+  You can resume after `--apply-to config.yaml` because every candidate
+  overrides the exported table. The other settings still count.
+  The pause detector is the one that ran after resolving
+  `AI_RESTORE_PAUSE_VAD`, including any fallback to DSP.
+  The tuner records the effective `AI_RESTORE_ALIGN_METHOD` value, either
+  `gcc_phat_spans` (default) or `xcorr_head`. Use a fresh `--out` for
+  changed inputs, older campaign records or another loop's scores.
+  Its guards are the grid's constraints, each
   with a tie: a worse move of at most 0.01 (`CONSTRAINT_TIE_EPSILON`, a
   re-render's float noise) never trips, and inside the limit nor does one
   within the reading's grid tie or jitter floor; more than `max_move` past a
@@ -1097,9 +1123,9 @@ pass and is not comparable with a later one.
   `two_pass_control_table` (empty by default: every offset 0), one line of
   cells `route.audibility knob=offset ...` joined by `;`, for example
   `speech.faint noise_bias=0.5; music.loud fill_db=-3`; offsets past the
-  table's bounds are clipped, an unknown cell or knob stops the app at
-  start-up. The key acts after the neural stage, so it stays out of the
-  stage cache's key.
+  table's bounds are clipped. The app warns and falls back to zero on a
+  malformed table. Tuning rejects it before rendering. The key acts after
+  the neural stage, so it stays out of the stage cache's key.
 - With the wow warp on, a piece's edges (corrected-tape positions) are
   mapped through the warp's inverse before they bound the piece's rows,
   which count the raw tape (v1.5.2, glide 5); without a warp nothing moves.

@@ -232,15 +232,19 @@ def _residual_noise_db(reference, estimate, frame=1024):
     return float(20.0 * np.log10(float(np.sqrt(np.mean(est[quiet] ** 2))) + 1e-9))
 
 
+def _optional_db(value):
+    return None if value is None else round(value, 3)
+
+
 def score_pair(clean_path, candidate_path, variant=None, band_hz=SCORE_BAND_HZ):
-    """Returns every full-reference metric for one restored candidate."""
+    """Return full-reference metrics only when the pair has a measured lag."""
     reference, sample_rate = _read_mono(clean_path)
     estimate, candidate_rate = _read_mono(candidate_path)
     if candidate_rate != sample_rate:
         print(f"    {Path(candidate_path).name}: {candidate_rate} Hz against the reference's {sample_rate}; not scored")
         return None
     reference, estimate, alignment = pair_alignment.align(reference, estimate, sample_rate)
-    if len(reference) < STFT_FRAME:
+    if alignment.lag is None or len(reference) < STFT_FRAME:
         return None
     estimate = _match_gain(reference, estimate)
     # Defect-band energy uses the full-band signals: the whistle sits above the broadband
@@ -251,8 +255,8 @@ def score_pair(clean_path, candidate_path, variant=None, band_hz=SCORE_BAND_HZ):
     hum_excess = _hum_excess_db(reference, estimate, sample_rate)
     return {
         "lsd_db": round(_lsd_db(limited_reference, limited_estimate), 3),
-        "defect_band_db": None if band_error is None else round(band_error, 3),
-        "hum_excess_db": None if hum_excess is None else round(hum_excess, 3),
+        "defect_band_db": _optional_db(band_error),
+        "hum_excess_db": _optional_db(hum_excess),
         "residual_noise_db": round(_residual_noise_db(limited_reference, limited_estimate), 3),
         "si_sdr_db": round(_si_sdr_db(limited_reference, limited_estimate), 3),
         "align_lag_samples": alignment.applied_lag,
@@ -263,25 +267,30 @@ def score_pair(clean_path, candidate_path, variant=None, band_hz=SCORE_BAND_HZ):
 def _extract_audio(video_path, wav_path):
     """Pulls the restored track back out of the muxed container."""
     command = [FFMPEG_BIN, "-y", "-i", str(video_path), "-vn", "-acodec", "pcm_f32le", "-ar", "44100", str(wav_path)]
-    subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=300)
-    return wav_path if wav_path.exists() else None
+    result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=300)
+    return wav_path if result.returncode == 0 and wav_path.exists() else None
 
 
 def _restore(degraded_wav, mode, work_dir, gpu_name):
-    """Runs one mode over one fixture and returns the restored audio path."""
+    """Keep the WAV at its published path, but never let either MKV come from an earlier run."""
     work_dir.mkdir(parents=True, exist_ok=True)
-    video_path = work_dir / f"{degraded_wav.stem}.mkv"
-    if not video_path.exists():
-        try:
-            _make_video_fixture(degraded_wav, video_path)
-        except (OSError, subprocess.SubprocessError) as exc:
-            print(f"    could not mux {degraded_wav.name}: {exc}")
-            return None
-    restored_video = _run_mode_restoration(video_path, mode, work_dir, gpu_name)
+    with scratch_dir("score_video_") as folder:
+        video_path = Path(folder) / f"{degraded_wav.stem}.mkv"
+        wav_path = work_dir / f"{degraded_wav.stem}_{mode}.wav"
+        return _restore_video(degraded_wav, mode, video_path, gpu_name, wav_path)
+
+
+def _restore_video(degraded_wav, mode, video_path, gpu_name, wav_path):
+    try:
+        _make_video_fixture(degraded_wav, video_path)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"    could not mux {degraded_wav.name}: {exc}")
+        return None
+    restored_video = _run_mode_restoration(video_path, mode, video_path.parent, gpu_name)
     if restored_video is None:
         return None
     try:
-        return _extract_audio(restored_video, work_dir / f"{degraded_wav.stem}_{mode}.wav")
+        return _extract_audio(restored_video, wav_path)
     except subprocess.TimeoutExpired:
         print(f"    extraction timed out: {degraded_wav.name} ({mode})")
         return None
@@ -289,12 +298,15 @@ def _restore(degraded_wav, mode, work_dir, gpu_name):
 
 # Fixture names are "<stem><two-digit segment index>_<variant>", and both halves may carry
 # underscores and the stem may carry digits, so the variant is anchored on the index.
+# For realistic-v2, take the last index before the margin. A stem can contain "12_",
+# and the margin, optional hum marker and draw index must stay part of the variant.
+_MARGIN_FIXTURE_NAME = re.compile(r"^.*\d{2}_(.+_m\d+(?:_hum)?(?:_d\d{2,})?)$")
 _FIXTURE_NAME = re.compile(r"^.*?\d{2}_(.+)$")
 
 
 def _fixture_variant(name):
     """Returns the defect family a fixture name encodes: everything after the segment index."""
-    match = _FIXTURE_NAME.match(name)
+    match = _MARGIN_FIXTURE_NAME.match(name) or _FIXTURE_NAME.match(name)
     if match:
         return match.group(1)
     return name.split("_", 1)[1] if "_" in name else name
@@ -316,7 +328,9 @@ def _score_fixture(record, language_dir, work_root, modes, gpu_name):
     baseline = score_pair(clean_path, degraded_path, variant)
     if baseline is None:
         return None
-    row = {"fixture": record["name"], "variant": variant, "scores": {"degraded_input": baseline}}
+    row = {"language": language_dir.name, "fixture": record["name"], "variant": variant, "scores": {"degraded_input": baseline}}
+    if "hum_present" in record:
+        row["hum_present"] = record["hum_present"]
     _score_modes(modes, degraded_path, work_root, record, gpu_name, row, clean_path, variant)
     return row
 

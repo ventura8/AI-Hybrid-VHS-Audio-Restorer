@@ -1,16 +1,16 @@
-"""v1.5.2 review fixes: the control-table learner walks each sign alone, a pre-`seeded` state resumes without the seed
-round, the skip regex takes any extension, and the release dry run refuses a version that is not semver."""
+"""v1.5.2 review fixes for control tables, campaign identity, skip logs and release versions."""
 
 import json
 import re
 from pathlib import Path
-from types import SimpleNamespace
 
+import pytest
 import yaml
 
 from scripts import confirm_presets_skips as skips
 from scripts import learn_control_table as learn
 from scripts import tune_control_curves as tcc
+from tests.unit.test_campaign_tuning import _campaign
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -49,29 +49,18 @@ def test_both_signs_accepted_holds_the_knob_at_zero():
     assert choice["offset"] == 0.0 and "both signs" in choice["bound"]
 
 
-def _stub_prepare(monkeypatch):
-    monkeypatch.setattr(tcc.loop.tune, "load_grid", lambda path: {"ranking": {}})
-    monkeypatch.setattr(tcc.loop, "loop_floors", lambda args: None)
-    monkeypatch.setattr(tcc.loop.guards_mod, "loop_guards", lambda *a: None)
-    monkeypatch.setattr(tcc.loop.judging, "veto_floors", lambda floors: None)
-    monkeypatch.setattr(tcc.loop.scoring, "resolve_families", lambda families, grid, gates: families)
-    monkeypatch.setattr(tcc.loop.corpus, "guard_from_args", lambda *a: None)
-
-
-def _prepared(tmp_path, rounds):
+@pytest.mark.parametrize("rounds", [[], [{"cell": ["speech", "loud"]}]], ids=["before-seeding", "mid-search"])
+def test_pre_seeded_state_without_campaign_identity_is_refused(monkeypatch, tmp_path, rounds):
+    argv = _campaign(tmp_path, monkeypatch)
     saved = {"incumbent": {}, "rounds": rounds, "candidates": {}, "cell": 2, "quiet": 0}
-    (tmp_path / "state.json").write_text(json.dumps(saved), encoding="utf-8")
-    return tcc._prepare(SimpleNamespace(grid=None, families=(), gates=None, start="{}"), tmp_path)
-
-
-def test_a_state_mid_search_from_before_seeded_skips_the_seed_round(monkeypatch, tmp_path):
-    _stub_prepare(monkeypatch)
-    assert _prepared(tmp_path, [{"cell": ["speech", "loud"]}])["seeded"] is True
-
-
-def test_a_state_without_rounds_from_before_seeded_still_seeds(monkeypatch, tmp_path):
-    _stub_prepare(monkeypatch)
-    assert _prepared(tmp_path, [])["seeded"] is False
+    folder = tmp_path / "apl"
+    folder.mkdir()
+    path = folder / "state.json"
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    with pytest.raises(SystemExit, match="saved campaign inputs differ or are unknown, use a fresh --out"):
+        tcc.main(argv)
+    tcc.loop.run_and_judge.assert_not_called()
+    assert json.loads(path.read_text(encoding="utf-8")) == saved
 
 
 def test_the_skip_line_matches_any_extension_but_not_another_name(tmp_path):

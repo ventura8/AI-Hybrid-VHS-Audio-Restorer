@@ -30,20 +30,62 @@ def _guard(tmp_path, max_trips=1, parallel=2):
     return corpus.Guard(_clips(tmp_path), (BASE_ID, {"a": 1}), max_trips, constraints, tmp_path / "out" / corpus.DIR, parallel)
 
 
+def _variant(value, status="ok"):
+    """Mirror the scoring context recorded on each DSP card, including a calibrated listener when configured."""
+    return {
+        "meta": {"pause_vad": corpus.pause_metrics.resolved_vad_name(), "hiss_anchor": {"l_crit_db": corpus.hiss_floor.L_CRIT_DB}},
+        "alignment": {"method": "gcc_phat_spans", "status": status, "lag_samples": 0 if status == "ok" else None},
+        "aggregate": {"dsp.hiss_pump_db": {"output": {"median": value}}},
+        "hard_failures": [],
+        "passed": True,
+    }
+
+
+def _write_report(guard, cid, slug, variants):
+    """Mirror the paths score_variants records, without changing shared variant fixtures."""
+    path = corpus.report_path(guard, cid, slug)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ids = {"base": guard.baseline[0], "cand": cid}
+    entries = {label: {"path": str(corpus.wav_path(guard, ids[label], slug)), **data} for label, data in variants.items()}
+    report = {"source": {"path": guard.clips[slug]}, "variants": entries}
+    path.write_text(json.dumps(report), encoding="utf-8")
+
+
 def _fake_scoring(monkeypatch, tripping):
     """The scorer writes a report per clip; `tripping` names the clips whose report carries a material trip."""
 
     def score(guard, ids, slugs):
         for slug in slugs:
-            path = corpus.report_path(guard, ids[1], slug)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"trip": slug in tripping}), encoding="utf-8")
+            variants = {"base": _variant(10.0), "cand": _variant(18.0 if slug in tripping else 10.0)}
+            _write_report(guard, ids[1], slug, variants)
 
-    def clip_trips(report, *_args):
-        return [("dsp.hiss_pump_db.output.median", 10.0, 18.0, True), ("x", 1.0, 1.0, False)] if report["trip"] else []
+    scorer = Mock(side_effect=score)
+    monkeypatch.setattr(corpus, "score", scorer)
+    return scorer
 
-    monkeypatch.setattr(corpus, "score", Mock(side_effect=score))
-    monkeypatch.setattr(corpus, "clip_trips", clip_trips)
+
+@pytest.mark.parametrize("cached", [False, True])
+@pytest.mark.parametrize("side", ["base", "cand"])
+@pytest.mark.parametrize("problem", ["unrelated", "abstained", "nonfinite"])
+def test_trip_allowance_cannot_replace_comparable_readings(tmp_path, monkeypatch, cached, side, problem):
+    guard = _guard(tmp_path, max_trips=3)
+    variants = {"base": _variant(10), "cand": _variant(10)}
+    if problem == "unrelated":
+        variants[side]["aggregate"] = {"other": {"output": {"median": 10}}}
+    elif problem == "abstained":
+        variants[side] = _variant(10, "abstained")
+    else:
+        variants[side] = _variant(float("nan"))
+    for slug in guard.clips:
+        _write_report(guard, "move", slug, variants)
+    if cached:
+        corpus.baseline_failed(guard, "apl", Mock())
+        path = guard.out_dir / "cands" / "move" / corpus.TRIPS_JSON
+        path.parent.mkdir(parents=True)
+        path.write_text('{"trips": {}, "left_out": []}', encoding="utf-8")
+    monkeypatch.setattr(corpus, "score", Mock())
+    with pytest.raises(SystemExit, match="no scored comparisons"):
+        corpus.accepts(guard, "apl", ("move", {}), Mock(), {})
 
 
 def test_the_clips_load_and_a_missing_clip_stops_the_run(tmp_path):
@@ -72,18 +114,18 @@ def test_the_guard_is_built_only_when_asked_for(tmp_path):
 
 def test_a_candidate_counts_the_clips_it_trips_and_is_read_once(tmp_path, monkeypatch):
     guard = _guard(tmp_path)
-    _fake_scoring(monkeypatch, {"c2"})
+    scorer = _fake_scoring(monkeypatch, {"c2"})
     render = Mock()
     found = corpus.trips(guard, "apl", ("cand000001", {"a": 2}), render)
     again = corpus.trips(guard, "apl", ("cand000001", {"a": 2}), render)
     assert found == again == {"c2": [["dsp.hiss_pump_db.output.median", 10.0, 18.0]]}
     assert [call.args[1] for call in render.call_args_list] == [{"a": 1}, {"a": 2}]
-    assert corpus.score.call_args.args[1] == (BASE_ID, "cand000001")
+    assert scorer.call_args.args[1] == (BASE_ID, "cand000001")
 
 
 def test_a_failed_render_trips_and_a_clip_the_baseline_fails_on_is_left_out(tmp_path, monkeypatch):
     guard = _guard(tmp_path)
-    _fake_scoring(monkeypatch, set())
+    scorer = _fake_scoring(monkeypatch, set())
 
     def render(_engine, overrides, _clips, _out):
         failed = {"c1": "baseline broke"} if overrides == {"a": 1} else {"c1": "x", "c3": "candidate broke"}
@@ -93,7 +135,7 @@ def test_a_failed_render_trips_and_a_clip_the_baseline_fails_on_is_left_out(tmp_
     stored = json.loads((guard.out_dir / "cands" / "cand000002" / corpus.TRIPS_JSON).read_text(encoding="utf-8"))
     assert found == {"c3": [[corpus.RENDER_FAILED, None, None]]}
     assert stored["left_out"] == ["c1"]
-    assert corpus.score.call_args.args[2] == ["c2"]
+    assert scorer.call_args.args[2] == ["c2"]
     assert corpus.baseline_failed(guard, "apl", Mock(side_effect=AssertionError)) == {"c1"}
 
 
