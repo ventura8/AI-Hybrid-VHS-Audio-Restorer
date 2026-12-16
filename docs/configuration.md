@@ -6305,6 +6305,9 @@ copies of the tape, without the models), not a measurement. On a 3-hour tape
 (2026-11-29, beside a 1 h 16 min one) the job committed 20.7 GB at most,
 under the model's 32.9 GB.
 
+If writing a GPU warp or checking its temporary WAV header runs out of
+memory, the file fails. DTW cannot fall back to shift after that error.
+
 Out of memory is reported as out of memory (`modules/oom_report.py`). A
 dependency probe whose import fails on an allocation (`MemoryError`, Windows
 error 1455 "paging file is too small", "DefaultCPUAllocator: not enough

@@ -33,7 +33,7 @@ from .binary_lookup import VENV_DIR_NAME, _cargo_bin_dirs, _get_scripts_dirs, _r
 from .config import DEBUG_LOGGING, LOG_FILE, PROCESS_MODE
 from .ffmpeg_failures import is_deterministic_failure
 from .hardware import get_nvidia_paths, prepare_runtime_library_paths
-from .memory_guard import UNRECOVERABLE_MARKER
+from .memory_guard import UNRECOVERABLE_MARKER, reraise_unrecoverable
 from .progress_layout import _adjust_bar_layout
 
 DEFAULT_PROGRESS_DESCRIPTION = "Running..."
@@ -410,7 +410,8 @@ def _read_audio_duration(path):
             if f.frames <= 0 or f.samplerate <= 0:
                 return None
             return f.frames / f.samplerate
-    except Exception:
+    except Exception as exc:
+        reraise_unrecoverable(exc)
         return None
 
 
@@ -952,8 +953,12 @@ def _save_audio_atomic(file_path, data, sample_rate, subtype="FLOAT"):
         return _replace_with_valid_audio(temp_path, path)
 
     except Exception as e:
+        try:
+            _remove_if_exists(temp_path)
+        finally:
+            # A cleanup error must not hide an allocation failure from the caller's fallback guard.
+            reraise_unrecoverable(e)
         log_msg(f"[Error] Failed to save audio {path}: {e}", is_error=True)
-        _remove_if_exists(temp_path)
         return False
 
 

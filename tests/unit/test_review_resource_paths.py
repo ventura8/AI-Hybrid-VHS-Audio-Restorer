@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 import restore_audio_hybrid as app
-from modules import memory_guard, oom_report, process_start, processing, run_status, sync, two_pass_group_presets
+from modules import memory_guard, oom_report, process_start, processing, run_status, sync, two_pass_group_presets, utils
 
 
 @pytest.fixture(autouse=True)
@@ -74,6 +74,34 @@ def test_dtw_feature_allocation_failure_prevents_shift():
     ):
         sync._align_stems_dtw(Path("ref.wav"), Path("in.wav"), Path("out.wav"))
     shift.assert_not_called()
+
+
+@pytest.mark.parametrize("operation", ["write", "SoundFile"])
+def test_gpu_save_allocation_failure_prevents_shift(tmp_path, operation):
+    """Exercise the atomic writer and the outer DTW fallback, including the temporary WAV's header check."""
+    audio = np.zeros((8192, 2), dtype=np.float32)
+    features = np.zeros((2, 12))
+    error = MemoryError()
+    with (
+        patch.multiple(sync, librosa=object(), fastdtw=object()),
+        patch.object(sync, "_load_dtw_features", return_value=(features, features, 1, None, None)),
+        patch.object(sync, "_execute_parallel_dtw", return_value=[[(0, 0), (1, 1)]]),
+        patch.object(sync.sf, "info", return_value=SimpleNamespace(frames=len(audio), channels=2, subtype="FLOAT")),
+        patch.object(sync, "_cuda_ready", return_value=True),
+        patch.object(sync, "_read_for_warp", return_value=(audio, 44100)),
+        patch.object(sync, "_apply_warp_gpu", return_value=audio),
+        patch.object(utils, "_is_audio_candidate", return_value=True),
+        patch.object(utils.sf, "write") as write,
+        patch.object(utils.sf, "SoundFile") as header,
+        patch.object(sync, "_align_stems_shift") as shift,
+    ):
+        failing_call = {"write": write, "SoundFile": header}[operation]
+        failing_call.side_effect = error
+        with pytest.raises(MemoryError) as caught:
+            sync._align_stems_dtw(tmp_path / "ref.wav", tmp_path / "in.wav", tmp_path / "out.wav")
+    failing_call.assert_called_once()
+    shift.assert_not_called()
+    assert caught.value is error
 
 
 def test_gpu_allocation_failure_prevents_cpu_warp():

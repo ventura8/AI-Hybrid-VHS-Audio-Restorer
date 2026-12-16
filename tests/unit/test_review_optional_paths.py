@@ -31,7 +31,8 @@ def test_quoted_false_preserves_model_preset():
     assert settings["two_pass_presets"]["model_deepfilternet3"]["overrides"]["neural_model_switch"] == "deepfilternet3"
 
 
-@pytest.mark.parametrize("length", [29 * 300, 29 * 300 + 1])
+# A 1024-sample budget holds 35 complete strides. End on the eighth block, one sample past it, or within the ninth.
+@pytest.mark.parametrize("length", [29 * 280, 29 * 280 + 1, 29 * 300, 29 * 300 + 1])
 def test_wow_decimation_keeps_one_sample_grid_across_chunks(length):
     mono = np.random.default_rng(42).standard_normal(length)
     with patch.object(wow_correct, "DECIMATE_CHUNK", 16384):
