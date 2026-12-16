@@ -93,11 +93,12 @@ def code_state(repo):
     return {"head": head, "diff_sha256": hashlib.sha256(diff.encode("utf-8")).hexdigest(), "untracked": untracked}
 
 
-def incumbent_target(folder, source, previous):
-    """A replaced source gets a separate folder so staging cannot skip the old output."""
-    if not previous:
-        return folder
+def incumbent_target(folder, source, suffix):
+    """A failed incumbent can retain original.wav even when no final output exists."""
     staged = folder / source.name
+    output = folder / f"{source.stem}{suffix}.mkv"
+    if not any((staged.is_file(), output.exists(), pending(output))):
+        return folder
     digest = file_sha256(source)
     if staged.is_file() and file_sha256(staged) == digest:
         return folder

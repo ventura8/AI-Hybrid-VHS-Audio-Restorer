@@ -327,9 +327,10 @@ def _cached_timing(variant_dir):
 
 def run_variant(variant_dir, engine_spec, overrides, manifest, excerpts_dir, python, force=False, keep_work=False, app_repo=None):
     """Runs the app once, in a fresh interpreter, over every excerpt; returns the timing record."""
+    repo = (app_repo or REPO).resolve()
+    receipts.bind_checkout(variant_dir, repo, implicit=app_repo is None)
     if force:
         _clear_variant(variant_dir)
-    repo = (app_repo or REPO).resolve()
     suffix = engine_spec["suffix"]
     if variant_complete(variant_dir, manifest, suffix):
         return _cached_timing(variant_dir)

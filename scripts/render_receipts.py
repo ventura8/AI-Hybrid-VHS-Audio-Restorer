@@ -10,6 +10,23 @@ import uuid
 from pathlib import Path
 
 
+def bind_checkout(variant, repo, *, implicit=False):
+    """Keep the tuner layout stable, preserving another checkout's outputs, scores and failed work together."""
+    marker = variant / ".app-repo"
+    identity = str(repo.resolve())
+    if marker.is_file():
+        if marker.read_text(encoding="utf-8") == identity:
+            return
+    elif implicit:
+        return
+    if variant.exists():
+        archive = variant.parent.parent / ".previous-runs"
+        archive.mkdir(exist_ok=True)
+        variant.rename(archive / uuid.uuid4().hex)
+    variant.mkdir(parents=True, exist_ok=True)
+    marker.write_text(identity, encoding="utf-8")
+
+
 def _receipt(output, owner):
     return output.parent / ".render-status" / owner / f"{output.name}.status"
 

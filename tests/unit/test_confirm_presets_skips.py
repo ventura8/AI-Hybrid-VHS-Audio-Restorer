@@ -12,7 +12,7 @@ SKIP = "  [Skip] {}.mkv: its audio decodes to only 0.023 s (at most 0.1 s; a tru
 
 def _ctx(tmp_path):
     src = tmp_path / "src"
-    src.mkdir()
+    src.mkdir(exist_ok=True)
     for name in ("a", "b"):
         (src / f"{name}.mkv").write_bytes(b"x")
     lines = []
@@ -35,12 +35,39 @@ def _fake_run(outputs, skipped, code=1):
 
 def test_a_skipped_input_is_counted_not_failed(monkeypatch, tmp_path):
     ctx, lines = _ctx(tmp_path)
-    monkeypatch.setattr(driver, "run", _fake_run(["a"], ["b"]))
-    driver.render_folder(ctx, tmp_path / "cand", tmp_path, "cfg", ["a", "b"])
+    folder = tmp_path / "cand"
+    batches = []
+
+    def run(context, command, cwd, out, **kwargs):
+        batches.append(command[2:])
+        skip = ["b"] if "b.mkv" in command else []
+        outputs = ["a"] if "a.mkv" in command else []
+        return _fake_run(outputs, skip, int(bool(skip)))(context, command, cwd, out, **kwargs)
+
+    monkeypatch.setattr(driver, "run", run)
+    driver.render_folder(ctx, folder, tmp_path, "cfg", ["a", "b"])
     assert not ctx.render_failures and ctx.render_skips == {"cand": ["b"]}
     assert json.loads((tmp_path / "render_skips.json").read_text(encoding="utf-8")) == {"cand": ["b"]}
     driver.stop_on_render_failures(ctx)
     assert any("1 input(s) skipped" in line for line in lines)
+    _check_retry(tmp_path, folder, batches)
+
+
+def _check_retry(tmp_path, folder, batches):
+    fresh, _ = _ctx(tmp_path)
+    driver.render_folder(fresh, folder, tmp_path, "cfg", ["a", "b"])
+    assert batches == [["a.mkv", "b.mkv"], ["a.mkv"], ["b.mkv"]]
+    assert driver.first_output(folder, "a").read_bytes() == b"y"
+    assert driver.first_output(folder, "b") is None
+    assert not fresh.render_failures
+
+
+def test_failed_retry_after_a_skip_leaves_written_output_pending(monkeypatch, tmp_path):
+    ctx, _ = _ctx(tmp_path)
+    monkeypatch.setattr(driver, "run", _fake_run(["a"], ["b"]))
+    driver.render_folder(ctx, tmp_path / "cand", tmp_path, "cfg", ["a", "b"])
+    assert ctx.render_failures == ["cand"]
+    assert driver.first_output(tmp_path / "cand", "a") is None
 
 
 def test_a_missing_output_without_a_skip_line_stays_a_failure(monkeypatch, tmp_path):

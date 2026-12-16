@@ -99,8 +99,8 @@ from scripts.confirm_presets_plumbing import (
 )
 from scripts.confirm_presets_resume import render_with_resume
 from scripts.confirm_presets_scenes import scenes_main
-from scripts.confirm_presets_skips import record_skips
 from scripts.confirm_presets_skips import report as report_skips
+from scripts.confirm_presets_skips import settle
 from scripts.confirm_presets_tally import (
     STEP_COMPLETE,
     aligned_pair,
@@ -365,21 +365,15 @@ def render_folder(ctx, folder, repo, config, names, src=None):
         ctx.log(f"{folder.name}: exit {code}")
         return code
 
-    _settle(ctx, folder, names, render_with_resume(ctx, folder.name, render, todo, lambda: _stage_inputs(ctx, folder, names, src)))
+    def attempt(selected):
+        return render_with_resume(ctx, folder.name, render, selected, lambda: _stage_inputs(ctx, folder, selected, src))
 
-
-def _settle(ctx, folder, names, code):
-    """Records `folder` as a render failure after a non-zero exit, unless the app skipped every input still missing."""
-    missing = receipts.unwritten(folder, names, mode_settings.suffix(ctx))
-    if code and record_skips(ctx, folder.name, missing, folder / "run.log"):
-        return
-    if code or missing:
-        ctx.render_failures.append(folder.name)
+    settle(ctx, folder, todo, mode_settings.suffix(ctx), attempt)
 
 
 def provenance_key(ctx):
     """What a stored incumbent must have been rendered by: the incumbent revision and its config.yaml's digest."""
-    base = {"render_receipts": 1, "rev": ctx.rev, "config_sha256": hashlib.sha256(incumbent_config(ctx).encode("utf-8")).hexdigest()}
+    base = {"render_receipts": 2, "rev": ctx.rev, "config_sha256": hashlib.sha256(incumbent_config(ctx).encode("utf-8")).hexdigest()}
     return mode_settings.key(ctx, base)
 
 
@@ -424,8 +418,7 @@ def ensure_incumbents(ctx, names):
     folder = incumbent_folder(ctx)
     pending = {}
     for name in names:
-        previous = first_output(folder, name, mode_settings.suffix(ctx))
-        target = local_skip.incumbent_target(folder, ctx.night / "src" / f"{name}.mkv", previous)
+        target = local_skip.incumbent_target(folder, ctx.night / "src" / f"{name}.mkv", mode_settings.suffix(ctx))
         ctx.incumbent_paths[name] = target
         if not incumbent_output(ctx, name):
             pending.setdefault(target, []).append(name)
@@ -590,6 +583,7 @@ def tune_render(ctx, spec, rows, out):
         grid_file(ctx, out, f"{kind}_{variant}", candidates),
     ]
     progress = (f"{kind} {label}", count, len(manifest[EXCERPTS]))
+    receipts.bind_checkout(folder.parent, repo)
     batch = receipts.tune_batch(folder, manifest[EXCERPTS], mode_settings.suffix(ctx))
     code = run(ctx, cmd, repo, out / f"{kind}_{label}_render.log", progress=progress, env={"PYTHONPATH": str(repo)})
     ctx.log(f"{kind} {label}: {len(manifest['excerpts'])} clips in {name}, exit {code}")

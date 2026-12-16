@@ -428,6 +428,9 @@ The current tuner runs both realistic-v2 sides, including the joined set.
 Its `--app-repo` argument selects each side's configuration and restoration
 app. The checked incumbent can therefore keep its original tuner on disk.
 The first failed app command stops the tuner with the same exit status.
+An explicit checkout must match the variant's `.app-repo` record before
+the tuner can reuse it. On a mismatch or a missing record, the tuner
+preserves the previous variant under `.previous-runs/` and starts fresh.
 
 Before launching a batch, the driver marks its outputs pending under
 `.render-status/`. A retry sets unverified files aside as `*.failed` and
@@ -436,6 +439,12 @@ realistic-v2 runs. Each tape keeps its own status across restricted runs.
 Only successful batches with every output present can seed the local
 one-scene pool. The new cache keys exclude older driver renders whose
 exit status cannot be established.
+
+An incumbent retry checks the staged source even if the app failed before
+writing an output. A replacement gets a separate folder so it cannot
+inherit the earlier extraction. When the app logs a skip for every missing
+input, the driver retries the other members as a separate batch. Only a
+clean retry makes those outputs available for scoring.
 
 Candidate caches include the code changes and source bytes. The local and
 IA validation caches also change when source bytes change, even at the

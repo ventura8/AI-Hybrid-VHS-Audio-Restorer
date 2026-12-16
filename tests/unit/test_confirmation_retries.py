@@ -38,6 +38,34 @@ def _fail_once(monkeypatch, prefix):
     return batches
 
 
+@pytest.mark.parametrize("wrote_output", [False, True])
+def test_replaced_source_cannot_inherit_failed_extraction(tmp_path, monkeypatch, wrote_output):
+    ctx, args, _ = _holdout_world(tmp_path, monkeypatch)
+    name = "001_tata"
+    folders = []
+
+    def restore(_ctx, _cmd, cwd, _out, **_kwargs):
+        folders.append(cwd)
+        extracted = cwd / ".temp_work_001_tata" / "original.wav"
+        if not extracted.exists():
+            extracted.parent.mkdir()
+            extracted.write_bytes((cwd / f"{name}.mkv").read_bytes())
+        if wrote_output or len(folders) > 1:
+            (cwd / f"{name}{driver.SUFFIX}.mkv").write_bytes(extracted.read_bytes())
+        return int(len(folders) == 1)
+
+    monkeypatch.setattr(driver, "run", restore)
+    driver.ensure_incumbents(ctx, [name])
+    assert ctx.render_failures
+    (ctx.night / "src" / f"{name}.mkv").write_bytes(b"replacement")
+    fresh = _fresh(ctx, args)
+    driver.ensure_incumbents(fresh, [name])
+    assert folders[0] != folders[1]
+    assert driver.incumbent_output(fresh, name).read_bytes() == b"replacement"
+    driver.ensure_incumbents(_fresh(ctx, args), [name])
+    assert len(folders) == 2
+
+
 @pytest.mark.parametrize(
     "step,prefix",
     [("local", "cand_"), ("local", "incumbent_"), ("ia", "cand_"), ("ia", "incumbent_"), ("holdout", "heldout_cand_")],
