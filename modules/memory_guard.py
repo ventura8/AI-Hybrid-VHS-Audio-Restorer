@@ -126,13 +126,22 @@ def is_vanished_work_file(exc, inputs=()):
     return any(_vanished(name) for name in [*_named_paths(exc), *inputs])
 
 
+def _is_partial(path):
+    """Mirror `hygiene.is_partial` without importing `hygiene` (which imports `utils`, which imports this module)."""
+    name = path.name
+    if f"{PARTIAL_MARKER}." in name or name.endswith(PARTIAL_MARKER):
+        return True
+    # audio-separator publishes through mkstemp(prefix=".<name>.", suffix=".wav", dir=<output>).
+    return name.startswith(".") and name.endswith(".wav")
+
+
 def _vanished(name):
-    """Whether a named work file is gone. A stage's partial (`hygiene.PARTIAL_MARKER`) is removed by its own
-    `atomic_target` when the stage fails, so its absence says the work directory is gone only with its folder."""
+    """Whether a named work file is gone. An unpublished partial is removed by its own cleanup when a stage
+    fails, so its absence says the work directory is gone only with its folder."""
     path = Path(name)
     if WORK_DIR_MARKER not in str(path):
         return False
-    if f"{PARTIAL_MARKER}." in path.name or path.name.endswith(PARTIAL_MARKER):
+    if _is_partial(path):
         return not path.parent.exists()
     return not path.exists()
 

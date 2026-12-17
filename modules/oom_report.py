@@ -30,6 +30,22 @@ _MEMORY_ERROR = re.compile(
 )
 # libsndfile quotes the path before its diagnostic ("Error opening '...': Internal malloc () failed.").
 OPEN_FAILURE = re.compile(r"""Error opening (?P<lit>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""")
+# Subprocess wrappers often stringify CalledProcessError or TimeoutExpired into a RuntimeError message.
+_SUBPROCESS_DIAG = re.compile(
+    r"Command (?:\[[^\n]*\]|'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\")" r" (?:returned non-zero exit status|died with|timed out after)\b[^\n]*"
+)
+# Path-bearing wrapper templates in two_pass_presets and audio-separator.
+_WRAPPER_PATH = re.compile(
+    r"(?<=preset render in ).+?(?= (?:timed out|failed:|recorded no output))"
+    r"|(?<=Audio file ).+?(?= contains (?:no audio frames|non-finite samples))"
+)
+_QUOTED_TEXT = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\"""")
+_ABS_PATH_PREFIX = re.compile(r"^(?:[A-Za-z]:[/\\]|\\\\|/)")
+_UNQUOTED_PATH = re.compile(
+    r"(?:[A-Za-z]:[/\\]|\\\\|(?:(?<=^)|(?<=[\s(\[=]))/(?=[^\s:'\"<>|*?/\\])|(?<![^\s(\[=/\\])\.temp_work_)"
+    r"(?:[^\r\n:'\"<>|*?/\\]*[/\\])*"
+    r"(?:[^\r\n:'\"<>|*?/\\]+?\.[A-Za-z0-9]{1,5}(?=$|[\s:;,)\]'\"])|\.temp_work_[^\r\n:'\"<>|*?/\\]*|[^\s:'\"<>|*?/\\]*)"
+)
 # A RoFormer error can combine two loaders' diagnostics. A CPU mention alone is not an allocation failure.
 _HOST_OOM = re.compile(
     r"\b(?:defaultcpuallocator|cpu|host):?\s+(?:out of memory|not enough memory)\b" r"|\bout of memory on (?:the )?(?:cpu|host)\b"
@@ -72,13 +88,45 @@ def _os_error_message(exc):
     return str(exc.strerror or "")
 
 
-def diagnostic_message(exc):
-    """Keep OS paths, command lines, and libsndfile filenames out of allocator diagnostics."""
+def _replace_quoted_path(match):
+    inner = match.group(0)[1:-1]
+    if ".temp_work_" in inner or _ABS_PATH_PREFIX.match(inner):
+        return "<path>"
+    return match.group(0)
+
+
+def _scrub_paths(text):
+    cleaned = OPEN_FAILURE.sub("Error opening <path>", text)
+    cleaned = _SUBPROCESS_DIAG.sub("<command>", cleaned)
+    cleaned = _WRAPPER_PATH.sub("<path>", cleaned)
+    cleaned = _QUOTED_TEXT.sub(_replace_quoted_path, cleaned)
+    return _UNQUOTED_PATH.sub("<path>", cleaned)
+
+
+def _is_export_wrapper(exc):
+    """audio-separator's AudioExportError wraps its cause and formats both target_path and str(cause)."""
+    cause = exc.__cause__ if exc.__cause__ is not None else exc.__context__
+    return cause is not None and getattr(exc, "path", None) is not None and getattr(exc, "backend", None) is not None
+
+
+def _wrapped_message(exc):
     if isinstance(exc, OSError) and exc.filename is not None:
         return _os_error_message(exc)
-    if isinstance(exc, subprocess.CalledProcessError):
+    if isinstance(exc, subprocess.SubprocessError) or _is_export_wrapper(exc):
         return ""
-    return OPEN_FAILURE.sub("Error opening <path>", str(exc))
+    return None
+
+
+def diagnostic_message(exc):
+    """Keep OS paths, command lines, and wrapped path literals out of allocator diagnostics."""
+    wrapped = _wrapped_message(exc)
+    if wrapped is not None:
+        return wrapped
+    text = str(exc)
+    path = getattr(exc, "path", None)
+    if path:
+        text = text.replace(str(path), "<path>")
+    return _scrub_paths(text)
 
 
 def is_host_allocation_error(exc):

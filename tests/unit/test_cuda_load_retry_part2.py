@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import pytest
 
 import modules.separator_cache as cache
-from modules import oom_report, processing
+from modules import memory_guard, oom_report, processing, two_pass_group_presets
 from tests.unit.test_cuda_load_retry import _assert_exhausted, _get, _vr_separator
 
 
@@ -244,3 +244,119 @@ def test_vr_host_oom_fails_stem_without_wait(waits, stem, monkeypatch):
     assert caught.value is load.side_effect
     load.assert_called_once()
     waits.sleep.assert_not_called()
+
+
+class _AudioExportError(RuntimeError):
+    """Mirror audio_separator.separator.exceptions.AudioExportError without requiring the ml group."""
+
+    def __init__(self, message, *, path, backend):
+        super().__init__(message)
+        self.path = path
+        self.backend = backend
+
+
+def _export_failure(target, cause):
+    err = _AudioExportError(f"Failed to publish audio output {target} with soundfile: {cause}", path=target, backend="soundfile")
+    err.__cause__ = cause
+    return err
+
+
+def _setup_denoise_work(tmp_path, title, monkeypatch, stem):
+    work_dir = tmp_path / f".temp_work_{title}"
+    out_dir = work_dir / "denoised_vocals"
+    out_dir.mkdir(parents=True)
+    input_wav = work_dir / "vocals.wav"
+    input_wav.write_bytes(b"wav")
+    separator = SimpleNamespace(model_instance=None, model_filename="UVR-DeNoise-Lite.pth", separate=Mock())
+    stem.return_value = separator
+    monkeypatch.setattr(processing._tape_context, "scaled_input", lambda source, _: source)
+    return input_wav, out_dir, separator
+
+
+def test_stem_export_error_keeps_fallback_when_work_dir_intact(tmp_path, waits, stem, monkeypatch):
+    """audio-separator unlinks its dot-prefixed mkstemp file before AudioExportError reaches processing."""
+    input_wav, out_dir, separator = _setup_denoise_work(tmp_path, "tape", monkeypatch, stem)
+    temp_path = out_dir / ".vocals_(No Noise).wav.abcd1234.wav"
+    separator.separate.side_effect = _export_failure(
+        out_dir / "vocals_(No Noise).wav", RuntimeError(f"Error opening {str(temp_path)!r}: System error.")
+    )
+    assert processing._denoise_vocals_step(input_wav, out_dir) is input_wav
+    waits.sleep.assert_not_called()
+
+
+def test_stem_export_error_fails_when_output_dir_vanished(tmp_path, waits, stem, monkeypatch):
+    input_wav, out_dir, separator = _setup_denoise_work(tmp_path, "tape", monkeypatch, stem)
+    temp_path = out_dir / ".vocals_(No Noise).wav.abcd1234.wav"
+    out_dir.rmdir()
+    separator.separate.side_effect = _export_failure(
+        out_dir / "vocals_(No Noise).wav", RuntimeError(f"Error opening {str(temp_path)!r}: System error.")
+    )
+    with pytest.raises(_AudioExportError):
+        processing._denoise_vocals_step(input_wav, out_dir)
+
+
+@pytest.mark.parametrize("title", ["Cannot allocate memory", "Out of memory", "MemoryError"])
+@pytest.mark.parametrize("with_cause", [True, False])
+def test_stem_export_permission_error_keeps_fallback_for_oom_titles(tmp_path, waits, stem, monkeypatch, title, with_cause):
+    input_wav, out_dir, separator = _setup_denoise_work(tmp_path, title, monkeypatch, stem)
+    target = out_dir / "vocals_(No Noise).wav"
+    temp_path = out_dir / ".vocals_(No Noise).wav.abcd1234.wav"
+    perm = PermissionError(errno.EACCES, "Permission denied", str(temp_path), None, str(target))
+    separator.separate.side_effect = (
+        _export_failure(target, perm)
+        if with_cause
+        else _AudioExportError(f"Failed to publish audio output {target} with soundfile: {perm}", path=target, backend="soundfile")
+    )
+    assert processing._denoise_vocals_step(input_wav, out_dir) is input_wav
+    waits.sleep.assert_not_called()
+
+
+@pytest.mark.parametrize("cause_kind", ["memory", "malloc"])
+def test_stem_export_real_oom_still_fails_the_file(tmp_path, waits, stem, monkeypatch, cause_kind):
+    input_wav, out_dir, separator = _setup_denoise_work(tmp_path, "tape", monkeypatch, stem)
+    temp_path = out_dir / ".vocals_(No Noise).wav.abcd1234.wav"
+    cause = MemoryError() if cause_kind == "memory" else RuntimeError(f"Error opening {str(temp_path)!r}: Internal malloc () failed.")
+    separator.separate.side_effect = _export_failure(out_dir / "vocals_(No Noise).wav", cause)
+    with pytest.raises(_AudioExportError):
+        processing._denoise_vocals_step(input_wav, out_dir)
+
+
+def _preset_wrapper(preset_dir, kind):
+    if kind == "timeout":
+        cause = subprocess.TimeoutExpired(["python", str(preset_dir)], 1800)
+        err = RuntimeError(f"preset render in {preset_dir} timed out after 1800 s")
+        err.__cause__ = cause
+        return err
+    if kind == "called":
+        cause = subprocess.CalledProcessError(1, ["python", str(preset_dir)])
+        err = RuntimeError(f"preset render in {preset_dir} failed: {cause}")
+        err.__cause__ = cause
+        return err
+    if kind == "empty":
+        return RuntimeError(f"preset render in {preset_dir} recorded no output")
+    return ValueError(f"Audio file {preset_dir / 'clean.wav'} contains no audio frames")
+
+
+@pytest.mark.parametrize("title", ["Cannot allocate memory", "Out of memory"])
+@pytest.mark.parametrize("kind", ["timeout", "called", "empty", "invalid_audio"])
+def test_preset_render_path_errors_do_not_fail_oom_named_tapes(tmp_path, monkeypatch, title, kind):
+    preset_dir = tmp_path / f".temp_work_{title}" / "two_pass" / "preset_a"
+    err = _preset_wrapper(preset_dir, kind)
+    assert memory_guard.reraise_unrecoverable(err) is None
+    monkeypatch.setattr(two_pass_group_presets, "_preset_render", Mock(side_effect=err))
+    monkeypatch.setattr(two_pass_group_presets, "log_msg", Mock())
+    group = SimpleNamespace(renders={}, strategies={})
+    two_pass_group_presets.render_preset(group, Path("in.wav"), preset_dir.parent, "a", {"engine": "apl"})
+    assert "a" not in group.renders
+
+
+def test_preset_render_real_oom_still_fails_the_tape(tmp_path):
+    preset_dir = tmp_path / ".temp_work_tape" / "two_pass" / "preset_a"
+    direct = RuntimeError(f"preset render in {preset_dir} failed: DefaultCPUAllocator: not enough memory")
+    with pytest.raises(RuntimeError):
+        memory_guard.reraise_unrecoverable(direct)
+    called = subprocess.CalledProcessError(1, ["python"], output="Unable to allocate 3.2 GiB")
+    wrapped = RuntimeError(f"preset render in {preset_dir} failed: {called}")
+    wrapped.__cause__ = called
+    with pytest.raises(RuntimeError):
+        memory_guard.reraise_unrecoverable(wrapped)
