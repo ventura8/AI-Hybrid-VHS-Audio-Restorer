@@ -2553,7 +2553,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_whole_repair` | tripped (WHOLE, 4 material, 17 strict): off |
 | `two_pass_buzz_repair` | PENDING rescreen (BUZZ; 009 rerun 0 mat.): off; APL |
 | `two_pass_buzz_template` | PENDING (BUZZT); APL only, cathar ties |
-| `two_pass_hum_subtract` | tripped (HUM, 2 material, 3 strict): off; APL only, cathar ties |
+| `two_pass_hum_subtract` | tripped (HUM, 2 material): off; APL only |
 | `two_pass_notch_spans` | tripped (NOTCH, 5 material, 11 strict): off |
 | `two_pass_wow_correct` | PENDING (WOW): off |
 | `two_pass_wow_hum_confirm` | PENDING (WHC; no Tata scene has wow): off |
