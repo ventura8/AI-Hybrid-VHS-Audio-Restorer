@@ -3699,6 +3699,18 @@ verdict here, in `docs/configuration.md` ("Two-pass v2 status") and in
   kept off on no evidence. `collect.py` now gives a verdict only when
   `scored == of`; anything less is PENDING.
 
+- Two finished sets read as incomplete (2026-12-19): a realistic-v2 set whose
+  fixtures are all proved identical (0 of 0 scored, proof identical) is zero
+  moves, and a fixture the aligner abstains on for both sides is left out,
+  not missing. One unread on a single side still is missing.
+
+- A "group won beyond baseline" is not evidence when the feature's own log
+  says it fired on no scene: WOW and WHC read as a pass that way. Check the
+  feature's log line before recording a pass.
+
+- A full disk fails the rest of the queue in minutes: check the free space
+  before a screen, and delete the audio of recorded screens.
+
 - The screen rule is strict (the user, 2026-12-03). A screen trips on any
   guard that moves worse than its `max_move`, bound or not
   (`local_verdict.json`'s `rows[*].trips`), as v1.5.0's incumbent gate does

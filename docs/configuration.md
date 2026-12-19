@@ -2546,17 +2546,17 @@ renders"). The ear's confirmation campaign
 | Key | Ear verdict |
 | -------------------------------- | ----------------------------------- |
 | `two_pass_defect_map` | PENDING |
-| `defect_pump_fullband` | PENDING (PUMPF) |
+| `defect_pump_fullband` | tie (PUMPF): off |
 | `two_pass_defect_repair` | tripped (1 strict, 0 material): off |
 | `two_pass_gap_similarity` | tripped (GAP, 1 material, 1 strict): off; APL |
-| `two_pass_repair_before_print` | PENDING (RBP; local clean) |
+| `two_pass_repair_before_print` | tripped (RBP, 1 material, 1 strict): off |
 | `two_pass_whole_repair` | tripped (WHOLE, 4 material, 17 strict): off |
 | `two_pass_buzz_repair` | PENDING rescreen (BUZZ; 009 rerun 0 mat.): off; APL |
 | `two_pass_buzz_template` | PENDING (BUZZT); APL only, cathar ties |
 | `two_pass_hum_subtract` | tripped (HUM, 2 material): off; APL only |
 | `two_pass_notch_spans` | tripped (NOTCH, 5 material, 11 strict): off |
-| `two_pass_wow_correct` | PENDING (WOW): off |
-| `two_pass_wow_hum_confirm` | PENDING (WHC; no Tata scene has wow): off |
+| `two_pass_wow_correct` | tie (WOW; fired on no scene): off |
+| `two_pass_wow_hum_confirm` | tie (WHC; fired on no scene): off |
 | `suppress_cepstral_smoothing` | tripped (13 strict; C: IA 2 material): off |
 | `suppress_omlsa_gain` | tripped (13 strict; D: IA 2 material): off |
 | `suppress_masking_floor` | tripped (7 material, 18 strict): off |
@@ -2582,8 +2582,8 @@ renders"). The ear's confirmation campaign
 | `two_pass_judge_own_span` | PENDING |
 | `suppress_cepstral_soft_prior` | tripped (screen C, with smoothing): off |
 | `suppress_omlsa_soft_presence` | tripped (screen D, with OM-LSA gain): off |
-| `two_pass_linear_hiss_cap` | PENDING (LINCAP): off |
-| `two_pass_segmenter` | PENDING (BOCPD): `pelt`; try `bocpd` |
+| `two_pass_linear_hiss_cap` | tripped (LINCAP, IA 3 material): off |
+| `two_pass_segmenter` | `bocpd` tripped (BOCPD, 3 material): `pelt` |
 | `two_pass_bocpd_lambda` | unscreened (v1.5.2): 6000; inert under `pelt` |
 | `cathar_declip_first` | tripped (DECLIPF_CATHAR, IA 1 material): off |
 | `cathar_declip_threshold_mode` | `detected` tripped (DECLIPT_CATHAR): `fixed` |
