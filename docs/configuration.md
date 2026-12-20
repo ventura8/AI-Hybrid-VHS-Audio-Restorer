@@ -2464,6 +2464,35 @@ with the key on; off, the map and its settings digest keep their bytes.
 
 ### Model cache
 
+If CUDA runs out of memory loading an audio-separator model, the restorer
+releases its cached separators and unused GPU memory, logs the wait and
+tries a fresh load after 15 seconds. It waits at most 20 times per load
+(five minutes of sleep, excluding load time). Other jobs can use the model
+store during each wait. If CUDA still runs out of memory, the first error
+fails the file. The retry keeps the same device, settings and stage-cache
+key. This covers Mel-RoFormer, whose loader calls `sys.exit(1)` while
+handling the CUDA error, and the VR models UVR-DeNoise and UVR-DeNoise-Lite.
+VR loads its weights inside separation, so only that load repeats. A
+successful transfer proceeds to inference once. A host allocation failure
+takes precedence even when RoFormer combines CPU and CUDA failures in one
+message. For example, `DefaultCPUAllocator: out of memory` stops the load
+immediately. A CUDA error that says `Unable to allocate 8 MiB on GPU 0`
+still qualifies for retry. Neither case purges the checkpoint. The loader
+and the file failure guard follow the full exception chain, stopping if
+an exception repeats. Neither host failures nor inference errors trigger
+a wait.
+
+Memory exhaustion during denoising or conversion to float PCM fails the
+file. On resume, the restorer checks both separated stems and any reused
+denoised track. It finishes conversion of fixed-point WAVs without running
+the separator again. Stems already in float PCM pass through unchanged.
+Ordinary conversion errors still leave the stem at its original bit depth.
+
+When upgrading audio-separator, recheck the private VR method
+`_ensure_model_loaded`. In 0.49.1 it publishes the model only after the
+device transfer succeeds and returns before inference begins. The retry
+depends on both conditions.
+
 `processing._separator_params` passes audio-separator's precision switches
 explicitly at their current defaults (`use_autocast`, `use_native_fp16`,
 `use_torch_compile`, all false): a package upgrade that turned one on by

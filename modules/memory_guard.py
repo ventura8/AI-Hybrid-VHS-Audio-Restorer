@@ -26,14 +26,13 @@ Every stage that skips on failure calls `reraise_unrecoverable(exc)` first.
 """
 
 import ast
-import errno
 import re
-import subprocess
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
+from itertools import islice
 from pathlib import Path
 
-from . import process_start
+from . import oom_report, process_start
 
 BATCH_CHILD_ENV = "AI_RESTORE_BATCH_CHILD"
 WORK_DIR_MARKER = ".temp_work_"
@@ -53,9 +52,6 @@ _MARKERS = (
     "memory allocation of",
     "cudaerrormemoryallocation",
 )
-# libsndfile names the file it could not open as a Python repr, in either quote style:
-# "Error opening 'D:\\...\\x.wav': System error." (double quotes when the path holds an apostrophe).
-_OPEN_FAILURE = re.compile(r"""Error opening (?P<lit>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""")
 # The work directory of the file this interpreter is restoring (`guarding`), or None between files.
 _work_dir = None
 
@@ -85,31 +81,8 @@ def is_unrecoverable_out_of_memory(exc):
     return any(has_unrecoverable_marker(text) for text in _texts(exc))
 
 
-def _raw_texts(exc):
-    """Raw text fields along the exception chain for path extraction (`_named_paths`)."""
-    for link in _chain(exc):
-        yield str(link)
-        yield _text(getattr(link, "stderr", None))
-        yield _text(getattr(link, "output", None))
-
-
-def _texts(exc):
-    """Captured diagnostics without echoed command arguments or OS filenames."""
-    for link in _chain(exc):
-        if not isinstance(link, (subprocess.CalledProcessError, subprocess.TimeoutExpired)):
-            yield _exception_message(link)
-        yield _diagnostic(getattr(link, "stderr", None), getattr(link, "cmd", None))
-        yield _diagnostic(getattr(link, "output", None), getattr(link, "cmd", None))
-
-
 def _text(value):
     return value.decode("utf-8", "replace") if isinstance(value, bytes) else str(value or "")
-
-
-def _exception_message(link):
-    if isinstance(link, OSError) and (link.filename, link.filename2) != (None, None):
-        return "" if link.strerror is None else str(link.strerror)
-    return _OPEN_FAILURE.sub("Error opening", str(link))
 
 
 def _allocation_message(text):
@@ -124,7 +97,7 @@ def _strip_arg(text, arg):
 
 def _diagnostic(stderr, command=None):
     """Keep the error without libsndfile's quoted path or an echoed input name: a tape can be named 'Out of Memory'."""
-    text = _OPEN_FAILURE.sub("Error opening <file>", _text(stderr))
+    text = oom_report.diagnostic_text(_text(stderr), tuple(filter(None, (_work_dir,))))
     if not text or not isinstance(command, (list, tuple)):
         return text
     for arg in filter(_allocation_message, map(str, command)):
@@ -140,17 +113,51 @@ def checked_stdout(result):
     return result.stdout
 
 
+def _path_parent(path):
+    text = str(path)
+    separator = max(text.rfind("/"), text.rfind("\\"))
+    return text[:separator] if separator > 0 else ""
+
+
+def _is_path_parent(parent):
+    return WORK_DIR_MARKER in parent or parent.startswith(("/", "\\\\")) or (len(parent) > 2 and parent[1] == ":" and parent[2] in "/\\")
+
+
+def _diagnostic_paths(exc):
+    path = getattr(exc, "path", None)
+    if not path:
+        return tuple(filter(None, (_work_dir,)))
+    parent = _path_parent(path)
+    if not _is_path_parent(parent):
+        parent = None
+    return tuple(filter(None, (_work_dir, path, parent)))
+
+
+def _texts(exc, limit=None, message=None):
+    """The exception's message and a subprocess's captured output, then its cause's."""
+    for link in islice(oom_report.exception_chain(exc), limit):
+        output = _text(getattr(link, "output", None))
+        if message is not None:
+            yield message(link)
+            yield output
+            continue
+        known_paths = _diagnostic_paths(link)
+        yield oom_report.diagnostic_message(link, known_paths)
+        yield oom_report.diagnostic_text(output, known_paths)
+
+
 def _allocation_error(exc):
-    """Recognize allocation failures by type or OS code, regardless of the system language."""
-    if isinstance(exc, (MemoryError, BrokenProcessPool)) or type(exc).__name__ == "OutOfMemoryError":
-        return True
-    return isinstance(exc, OSError) and (exc.errno == errno.ENOMEM or getattr(exc, "winerror", None) in (8, 14, 1455))
+    return (
+        isinstance(exc, BrokenProcessPool)
+        or type(exc).__name__ == "OutOfMemoryError"
+        or oom_report.is_host_allocation_error(exc, _diagnostic_paths(exc))
+    )
 
 
 def is_out_of_memory(exc):
     """Whether the failure is an allocation the host or the GPU refused. A broken process pool counts: its worker
     was killed, on a batch machine by the memory it ran out of, and the pool names no cause."""
-    if any(_allocation_error(link) for link in _chain(exc)):
+    if any(_allocation_error(link) for link in oom_report.exception_chain(exc)):
         return True
     return _reports_allocation_failure(exc)
 
@@ -183,7 +190,9 @@ def _literal(text):
 
 def _named_paths(exc):
     """The paths the failure names: a FileNotFoundError's, and every file libsndfile could not open."""
-    opened = [_literal(match.group("lit")) for text in _raw_texts(exc) for match in _OPEN_FAILURE.finditer(text)]
+    opened = [
+        _literal(match.group("lit")) for text in _texts(exc, limit=4, message=str) for match in oom_report.OPEN_FAILURE.finditer(text)
+    ]
     return [name for name in [getattr(exc, "filename", None), *opened] if name]
 
 
@@ -209,13 +218,22 @@ def is_vanished_work_file(exc, inputs=()):
     return any(_vanished(name) for name in [*_named_paths(exc), *inputs])
 
 
+def _is_partial(path):
+    """Mirror `hygiene.is_partial` without importing `hygiene` (which imports `utils`, which imports this module)."""
+    name = path.name
+    if f"{PARTIAL_MARKER}." in name or name.endswith(PARTIAL_MARKER):
+        return True
+    # audio-separator publishes through mkstemp(prefix=".<name>.", suffix=".wav", dir=<output>).
+    return name.startswith(".") and name.endswith(".wav")
+
+
 def _vanished(name):
-    """Whether a named work file is gone. A stage's partial (`hygiene.PARTIAL_MARKER`) is removed by its own
-    `atomic_target` when the stage fails, so its absence says the work directory is gone only with its folder."""
+    """Whether a named work file is gone. An unpublished partial is removed by its own cleanup when a stage
+    fails, so its absence says the work directory is gone only with its folder."""
     path = Path(name)
     if WORK_DIR_MARKER not in str(path):
         return False
-    if f"{PARTIAL_MARKER}." in path.name or path.name.endswith(PARTIAL_MARKER):
+    if _is_partial(path):
         return not path.parent.exists()
     return not path.exists()
 
