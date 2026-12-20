@@ -74,11 +74,16 @@ def _chain(exc):
         exc, seen = exc.__cause__ or exc.__context__, seen + 1
 
 
+def has_unrecoverable_marker(text):
+    """Match an explicit unrecoverable marker outside libsndfile's quoted path."""
+    return UNRECOVERABLE_MARKER in _diagnostic(text)
+
+
 def is_unrecoverable_out_of_memory(exc):
     """Whether the failure, or one it was raised from or whose output it carries, is an `UnrecoverableOutOfMemory`."""
     if any(isinstance(link, UnrecoverableOutOfMemory) for link in _chain(exc)):
         return True
-    return any(UNRECOVERABLE_MARKER in text for text in _texts(exc))
+    return any(has_unrecoverable_marker(text) for text in _texts(exc))
 
 
 def _texts(exc):
@@ -102,7 +107,31 @@ def is_out_of_memory(exc):
     was killed, on a batch machine by the memory it ran out of, and the pool names no cause."""
     if _allocation_error(exc):
         return True
-    return any(marker in text.lower() for text in _texts(exc) for marker in _MARKERS)
+    return _reports_allocation_failure(exc)
+
+
+def _reports_allocation_failure(exc):
+    if any(has_memory_traceback(getattr(link, "output", None)) for link in _chain(exc)):
+        return True
+    return any(has_allocation_message(text) for text in _texts(exc))
+
+
+def _diagnostic(text):
+    """Keep libsndfile's error but exclude the quoted path. A tape can be named 'Out of Memory'."""
+    return _OPEN_FAILURE.sub("Error opening <file>", text)
+
+
+def has_allocation_message(text):
+    """Match the same allocator diagnostics in exceptions and in a child's output before its tail is trimmed."""
+    lowered = _diagnostic(text).lower()
+    return any(marker in lowered for marker in _MARKERS)
+
+
+def has_memory_traceback(output):
+    """A child can end with a bare MemoryError. A path containing that word is not a traceback."""
+    if isinstance(output, bytes):
+        output = output.decode("utf-8", "replace")
+    return isinstance(output, str) and bool(re.search(r"(?m)^MemoryError(?:[ \t\r]*$|:)", output))
 
 
 def _literal(text):
@@ -162,10 +191,14 @@ def reraise_unrecoverable(exc, inputs=()):
         raise exc
 
 
-def _must_fail(exc, inputs):
-    """Whether `exc` fails the file: see `reraise_unrecoverable`. A start failure is noted for the current file
-    (`process_start.note`), which the exit status counts once the file has failed."""
+def note_start_failure(exc):
+    """Record a start failure whether it reached a stage guard or went straight to the file handler."""
     if process_start.is_start_failure(exc):
         process_start.note()
         return True
-    return is_out_of_memory(exc) or is_unrecoverable_out_of_memory(exc) or is_vanished_work_file(exc, inputs)
+    return False
+
+
+def _must_fail(exc, inputs):
+    """Whether `exc` fails the file: see `reraise_unrecoverable`."""
+    return note_start_failure(exc) or is_out_of_memory(exc) or is_unrecoverable_out_of_memory(exc) or is_vanished_work_file(exc, inputs)

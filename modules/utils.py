@@ -33,7 +33,12 @@ from .binary_lookup import VENV_DIR_NAME, _cargo_bin_dirs, _get_scripts_dirs, _r
 from .config import DEBUG_LOGGING, LOG_FILE, PROCESS_MODE
 from .ffmpeg_failures import is_deterministic_failure
 from .hardware import get_nvidia_paths, prepare_runtime_library_paths
-from .memory_guard import UNRECOVERABLE_MARKER
+from .memory_guard import (
+    has_allocation_message,
+    has_memory_traceback,
+    has_unrecoverable_marker,
+    reraise_unrecoverable,
+)
 from .progress_layout import _adjust_bar_layout
 
 DEFAULT_PROGRESS_DESCRIPTION = "Running..."
@@ -410,7 +415,8 @@ def _read_audio_duration(path):
             if f.frames <= 0 or f.samplerate <= 0:
                 return None
             return f.frames / f.samplerate
-    except Exception:
+    except Exception as exc:
+        reraise_unrecoverable(exc)
         return None
 
 
@@ -458,14 +464,12 @@ def _probe_stream_types(file_path):
 
 @functools.cache
 def _ffmpeg_has_filter(binary, filter_name):
-    """Probe one resolved FFmpeg binary for a named filter."""
-    cmd = [binary, "-filters"]
-    try:
-        output = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=15)
-        text = output.decode("utf-8", "replace")
-        return any(parts[1] == filter_name for line in text.splitlines() if len(parts := line.split()) >= 2)
-    except Exception:
+    """Check a resolved binary's filters. Startup failures must escape the cache."""
+    result = oom_report.successful_probe("FFmpeg -filters", [binary, "-filters"], log_msg, stdout=subprocess.PIPE, timeout=15)
+    if result is None:
         return False
+    text = result.stdout.decode("utf-8", "replace")
+    return any(parts[1] == filter_name for line in text.splitlines() if len(parts := line.split()) >= 2)
 
 
 def ffmpeg_has_filter(filter_name):
@@ -721,7 +725,7 @@ def _monitor_process_output(process, start_time, duration, description, tqdm_re)
 
     for line in _output_lines(process):
         output_buffer.append(line)
-        marker = marker or _unrecoverable_line(line)
+        marker = _unrecoverable_line(line, marker)
         _handle_progress_output_line(process, line, start_time, duration, description, tqdm_re)
     return _with_marker(output_buffer, marker)
 
@@ -736,9 +740,13 @@ def _output_lines(process):
             yield line
 
 
-def _unrecoverable_line(line):
-    """`line` when it carries `memory_guard.UNRECOVERABLE_MARKER`, else None."""
-    return line if UNRECOVERABLE_MARKER in line else None
+def _unrecoverable_line(line, marker):
+    """Keep the latest allocation diagnostic until the child supplies an explicit out-of-memory marker."""
+    if marker and has_unrecoverable_marker(marker):
+        return marker
+    if has_memory_traceback(line) or has_allocation_message(line):
+        return line
+    return marker
 
 
 def _with_marker(output_buffer, marker):
@@ -952,8 +960,12 @@ def _save_audio_atomic(file_path, data, sample_rate, subtype="FLOAT"):
         return _replace_with_valid_audio(temp_path, path)
 
     except Exception as e:
+        try:
+            _remove_if_exists(temp_path)
+        finally:
+            # A cleanup error must not hide an allocation failure from the caller's fallback guard.
+            reraise_unrecoverable(e)
         log_msg(f"[Error] Failed to save audio {path}: {e}", is_error=True)
-        _remove_if_exists(temp_path)
         return False
 
 

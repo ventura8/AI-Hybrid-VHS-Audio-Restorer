@@ -797,6 +797,10 @@ Off keeps every output's bytes until the AI ear confirms it.
 `modules/wow_correct.py`) corrects each two-pass scene's speed against the line
 whine the deck recorded onto the tape, before any scan or render reads it:
 
+- **Timing.** The whine tracker and optional hum confirmation decimate
+  on one grid across the scene. At 44.1 kHz each whine block now spans a
+  multiple of 29 input samples. Restarting the grid every 1,048,576 samples
+  used to drop 23 samples per full block.
 - **Reference.** The whine's centre of gravity within 2 % of 15625 or
   15734.26 Hz, at least 12 dB over its band's median. A whine is used only when
   the programme's held partials (the dominant partial of 0.17 s frames, held
@@ -6195,10 +6199,13 @@ synthetic audio, every lag, channel count and source subtype):
   CPU spline prefilter still reads the whole channel: its float64
   coefficients (one channel at a time, the copy `map_coordinates` made
   itself before) are computed once and every block interpolates on them.
-  The output is bit-identical to the whole-array warp
+  The original streaming change matched the whole-array warp bit for bit
   (`tests/unit/test_dtw_warp_streaming.py`: lengths at every block and
   window edge, the CPU fallback on float32 and float64 tracks, and the GPU
-  on CUDA). On a synthetic 20 min stereo track at 44.1 kHz (tracemalloc,
+  on CUDA). On tracks longer than 2^24 samples, CUDA now uses float64
+  coordinates and samples for each block's source span. Absolute float32
+  positions can map adjacent samples to the same point. The saved audio
+  remains float32. On a synthetic 20 min stereo track at 44.1 kHz (tracemalloc,
   CPU path) the peak above the input fell from 4,443 MiB to 906 MiB, of
   which 404 MiB is the output: the maps and their temporaries from about
   4.0 GB (about 48 GB at 4 h) to about 0.5 GB, one channel's spline
@@ -6290,7 +6297,7 @@ DLL initialisation, 0xC0000142 (exit 3221225794, or -1073741502): ffmpeg in
 the batch children and the python of `confirm_trips`. The run recorded "44 of
 52 files failed" and an empty verdict; the same commands a minute later
 succeeded. Since then a command that exits so (every ffmpeg run through
-`run_command_with_progress`, and a batch child itself) is started again up to
+`run_command_with_progress`, dependency probes and batch children) retries up to
 3 times, 60 s apart, each retry first waiting up to 600 s for 4 GB of free
 commit. A stage whose command still cannot start is never skipped
 (`memory_guard.reraise_unrecoverable`): the file fails, and the app exits 75
@@ -6302,8 +6309,13 @@ hold the file's need plus 1 GB, and says so in `fits`.
 The review of 2026-12-03 tightened the retry, all output-neutral. A thread
 or batch-size halving (`attempt_cpu_run_with_retry`, `attempt_run_with_retry`)
 raises a start failure at once instead of starting another cycle of retries.
-The start failure is noted only where a file fails (`memory_guard._must_fail`),
-reset per file, so exit 75 marks only a run whose failed files were lost to it.
+Both stage guards and the file handler record startup failures, including
+mandatory extraction and final mux. The record resets per file. A dependency
+probe that still cannot start also exits 75. This includes the
+`ffmpeg -filters` check for `arnndn_speech`. A startup failure never
+caches the filter as missing. A successful listing without `arnndn`
+still gives exit 2. A child that cannot launch enters the batch's
+failed-file retries.
 Popen's own WinError 1455 (the paging file too small) counts as a start
 failure; only an exception's `__cause__` is followed, never its `__context__`.
 Every wait sleeps in 1 s steps and ends once the run stops (no new process,
@@ -6340,6 +6352,20 @@ FFmpeg RAM base is an estimate (their Python stages hold the same float
 copies of the tape, without the models), not a measurement. On a 3-hour tape
 (2026-11-29, beside a 1 h 16 min one) the job committed 20.7 GB at most,
 under the model's 32.9 GB.
+
+If DTW runs out of memory while checking CUDA availability, writing a CPU
+or GPU warp or checking its temporary WAV header, the file fails. The
+allocation error survives a second failure closing either CPU warp WAV or
+removing the temporary file. DTW skips fallback to CPU or shift sync.
+
+The subprocess monitor keeps a child's `MemoryError` traceback or an
+allocation message the memory guard recognizes, such as CUDA's
+`out of memory` or NumPy's `Unable to allocate`, even when cleanup pushes
+it out of the last 20 lines. If the watchdog fires, the timeout carries
+that output too. A preset that runs out of memory fails the file. An
+ordinary timeout still excludes only the timed-out preset. Quoted paths in
+libsndfile open errors are ignored so a tape named after an allocation
+error does not block recovery.
 
 Out of memory is reported as out of memory (`modules/oom_report.py`). A
 dependency probe whose import fails on an allocation (`MemoryError`, Windows

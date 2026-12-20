@@ -964,6 +964,10 @@ _BOOL_CONFIG_FIELDS = (
     # neural model, cathar's music profile) rendered on the group plus at least 8 s either side with the whole tape's
     # prints and input gain, gated against the incumbent and blended in the gain domain. Off until the ear confirms it.
     ("two_pass_model_switch", False),
+    ("cathar_declip_confined", False),
+    ("ear_judge_prefer_music", False),
+    ("separator_cache_enable", True),
+    ("two_pass_concurrent_cathar", True),
     # Per-region choice between whole-tape renders (`two_pass_region_candidates`), through the same gate and blend.
     # Off until the ear confirms it.
     ("two_pass_region_select", False),
@@ -1370,7 +1374,6 @@ def _apply_user_config(defaults, user_config):
     defaults["two_pass_region_candidates"] = _two_pass_presets.normalize_region_candidates(
         defaults.get("two_pass_region_candidates"), defaults["two_pass_presets"]
     )
-    _model_switch.normalize(defaults)
     extensions = defaults.get("extensions")
     if isinstance(extensions, (str, bytes)) or not isinstance(extensions, (list, tuple, set)):
         print(f"[Warning] Invalid extensions={extensions!r}; falling back to default extensions.")
@@ -1406,6 +1409,7 @@ def _apply_user_config(defaults, user_config):
     defaults["vocal_mix_volume"] = _normalize_mix_volume(defaults.get("vocal_mix_volume"), "vocal_mix_volume")
     defaults["background_mix_volume"] = _normalize_mix_volume(defaults.get("background_mix_volume"), "background_mix_volume")
     _normalize_typed_config_fields(defaults)
+    _model_switch.normalize(defaults)
     return True
 
 

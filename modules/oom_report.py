@@ -11,6 +11,8 @@ parent restores it again alone (`restore_audio_hybrid._retry_alone`).
 import subprocess
 import urllib.error
 
+from . import process_start
+
 # Windows' ERROR_COMMITMENT_LIMIT: "The paging file is too small for this operation to complete."
 WINERROR_PAGING_FILE = 1455
 # How an allocation failure reads in a message or a child's stderr.
@@ -53,23 +55,44 @@ def probe_succeeds(name, command, log):
     A probe whose output reports an allocation failure is not a missing tool: it is logged as out
     of memory and raised as `MemoryError`.
     """
-    result = _run_probe(name, command, log)
-    if result is None:
-        return False
+    return successful_probe(name, command, log) is not None
+
+
+def successful_probe(name, command, log, *, stdout=subprocess.DEVNULL, timeout=10):
+    """Return the successful process or None, preserving startup and allocation failures."""
+    result = _run_probe(name, command, log, stdout, timeout)
+    if result is None or result.returncode == 0:
+        return result
     stderr = (result.stderr or b"").decode("utf-8", "replace")
-    if result.returncode != 0 and text_is_allocation_failure(stderr):
+    if text_is_allocation_failure(stderr):
         raise _out_of_memory(name, log)
-    return result.returncode == 0
+    return None
 
 
-def _run_probe(name, command, log):
+def _run_probe(name, command, log, stdout, timeout):
     """The probe's completed process, or None when it could not start for a reason other than memory."""
+    result = None
+
+    def start():
+        nonlocal result
+        result = subprocess.run(command, stdout=stdout, stderr=subprocess.PIPE, check=False, timeout=timeout)
+        return result.returncode
+
     try:
-        return subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False, timeout=10)
+        code = process_start.retrying(start, name, log=log)
     except (OSError, subprocess.SubprocessError) as exc:
+        if process_start.is_start_failure(exc):
+            raise DependencyStartFailure(f"{name} could not start after retries") from exc
         if is_allocation_failure(exc):
             raise _out_of_memory(name, log) from exc
         return None
+    if process_start.is_start_failure_code(code):
+        raise DependencyStartFailure(f"{name} could not start after retries (0x{code & 0xFFFFFFFF:08X})")
+    return result
+
+
+class DependencyStartFailure(MemoryError):
+    """A dependency could not start even after the bounded commit waits."""
 
 
 def _out_of_memory(name, log):
