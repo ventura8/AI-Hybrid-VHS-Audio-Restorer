@@ -415,12 +415,20 @@ def _warn_unread(verdicts, default):
         log_msg(f"    [Two-pass] WARNING: the ear read neither render; keeping the rule's {default}.", level="WARNING")
 
 
+def whole_tape_stands(engine, tape_engine):
+    """Whether a whole-tape render stands for the group's own one: the incumbent when the group keeps the tape's engine,
+    and `two_pass_region_select`'s candidates for every engine, so that no group is then rendered as a bare section."""
+    return engine == tape_engine or config.TWO_PASS_REGION_SELECT
+
+
 @timed("group engine renders")
 def _decide(mode, group, source, folder, rate, tape_engine=None, skip_own=False):
     """Sets the group's engine, renders it with the group's own scan, and matches its level to the group's source.
 
-    With `skip_own` (an incumbent and `two_pass_engine_candidate` off) a group whose engine is the tape's own is not
-    rendered with it: the incumbent span stands for that render, and the gate weighs it against the other engine
+    With `skip_own` (an incumbent and `two_pass_engine_candidate` off) a group a whole-tape render stands for
+    (`whole_tape_stands`) is not rendered with its engine:
+
+    the incumbent span stands for that render, and the gate weighs it against the other engine
     (rendered where the ear pick asks for it) and the presets. `group.engine` then names the tape's engine with no
     render until the gate sets the choice.
     """
@@ -428,9 +436,9 @@ def _decide(mode, group, source, folder, rate, tape_engine=None, skip_own=False)
     if engine is None:
         return False
     group.strategies[engine] = group.strategies.get(engine) or _scanned(group, source, engine)
-    if skip_own and engine == tape_engine:
+    if skip_own and whole_tape_stands(engine, tape_engine):
         _render_other(mode, group, (source, folder, rate), engine)
-        group.engine = engine
+        group.engine = tape_engine
     else:
         _render_own(mode, group, (source, folder, rate), engine)
     return True
@@ -561,7 +569,7 @@ def _wants_cathar(mode, group, rate, tape):
     """Whether `_decide` renders cathar for `group`; `tape` is `(tape_engine, incumbent)`."""
     tape_engine, incumbent = tape
     engine = rule_engine(mode, group, tape_engine)
-    skip_case = incumbent is not None and not config.TWO_PASS_ENGINE_CANDIDATE and engine == tape_engine
+    skip_case = incumbent is not None and not config.TWO_PASS_ENGINE_CANDIDATE and whole_tape_stands(engine, tape_engine)
     return two_pass_concurrency.wants_cathar(engine, skip_case, _wants_ear_pick(mode, group, rate), CATHAR)
 
 

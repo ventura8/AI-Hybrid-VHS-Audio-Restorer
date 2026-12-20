@@ -176,7 +176,13 @@ READ_SITES = {
     ),
     "two_pass_region_select": (
         "TWO_PASS_REGION_SELECT",
-        {"two_pass_maps.py:_region_overrides", "two_pass_switch.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"},
+        {
+            "two_pass.py:whole_tape_stands",
+            "two_pass_maps.py:_region_overrides",
+            "two_pass_switch.py:*",
+            "batch_jobs.py:presets_enabled",
+            "two_pass_stamps.py:<module>",
+        },
     ),
     "two_pass_region_candidates": (
         "TWO_PASS_REGION_CANDIDATES",
