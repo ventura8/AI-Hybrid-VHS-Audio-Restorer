@@ -69,15 +69,45 @@ def is_unrecoverable_out_of_memory(exc):
     return any(UNRECOVERABLE_MARKER in text for text in _texts(exc))
 
 
-def _texts(exc, limit=None, message=oom_report.diagnostic_message):
+def _path_parent(path):
+    text = str(path)
+    separator = max(text.rfind("/"), text.rfind("\\"))
+    return text[:separator] if separator > 0 else ""
+
+
+def _is_path_parent(parent):
+    return WORK_DIR_MARKER in parent or parent.startswith(("/", "\\\\")) or (len(parent) > 2 and parent[1] == ":" and parent[2] in "/\\")
+
+
+def _diagnostic_paths(exc):
+    path = getattr(exc, "path", None)
+    if not path:
+        return tuple(filter(None, (_work_dir,)))
+    parent = _path_parent(path)
+    if not _is_path_parent(parent):
+        parent = None
+    return tuple(filter(None, (_work_dir, path, parent)))
+
+
+def _texts(exc, limit=None, message=None):
     """The exception's message and a subprocess's captured output, then its cause's."""
     for link in islice(oom_report.exception_chain(exc), limit):
-        yield message(link)
-        yield str(getattr(link, "output", "") or "")
+        output = str(getattr(link, "output", "") or "")
+        if message is not None:
+            yield message(link)
+            yield output
+            continue
+        known_paths = _diagnostic_paths(link)
+        yield oom_report.diagnostic_message(link, known_paths)
+        yield oom_report.diagnostic_text(output, known_paths)
 
 
 def _allocation_error(exc):
-    return isinstance(exc, BrokenProcessPool) or type(exc).__name__ == "OutOfMemoryError" or oom_report.is_host_allocation_error(exc)
+    return (
+        isinstance(exc, BrokenProcessPool)
+        or type(exc).__name__ == "OutOfMemoryError"
+        or oom_report.is_host_allocation_error(exc, _diagnostic_paths(exc))
+    )
 
 
 def is_out_of_memory(exc):

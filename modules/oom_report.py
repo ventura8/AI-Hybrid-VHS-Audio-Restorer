@@ -30,10 +30,6 @@ _MEMORY_ERROR = re.compile(
 )
 # libsndfile quotes the path before its diagnostic ("Error opening '...': Internal malloc () failed.").
 OPEN_FAILURE = re.compile(r"""Error opening (?P<lit>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""")
-# Subprocess wrappers often stringify CalledProcessError or TimeoutExpired into a RuntimeError message.
-_SUBPROCESS_DIAG = re.compile(
-    r"Command (?:\[[^\n]*\]|'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\")" r" (?:returned non-zero exit status|died with|timed out after)\b[^\n]*"
-)
 # Path-bearing wrapper templates in two_pass_presets and audio-separator.
 _WRAPPER_PATH = re.compile(
     r"(?<=preset render in ).+?(?= (?:timed out|failed:|recorded no output))"
@@ -41,11 +37,7 @@ _WRAPPER_PATH = re.compile(
 )
 _QUOTED_TEXT = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\"""")
 _ABS_PATH_PREFIX = re.compile(r"^(?:[A-Za-z]:[/\\]|\\\\|/)")
-_UNQUOTED_PATH = re.compile(
-    r"(?:[A-Za-z]:[/\\]|\\\\|(?:(?<=^)|(?<=[\s(\[=]))/(?=[^\s:'\"<>|*?/\\])|(?<![^\s(\[=/\\])\.temp_work_)"
-    r"(?:[^\r\n:'\"<>|*?/\\]*[/\\])*"
-    r"(?:[^\r\n:'\"<>|*?/\\]+?\.[A-Za-z0-9]{1,5}(?=$|[\s:;,)\]'\"])|\.temp_work_[^\r\n:'\"<>|*?/\\]*|[^\s:'\"<>|*?/\\]*)"
-)
+_PATH_BOUNDARY = r"(?=$|[/\\\s:;,)\].!?'\"])"
 # A RoFormer error can combine two loaders' diagnostics. A CPU mention alone is not an allocation failure.
 _HOST_OOM = re.compile(
     r"\b(?:defaultcpuallocator|cpu|host):?\s+(?:out of memory|not enough memory)\b" r"|\bout of memory on (?:the )?(?:cpu|host)\b"
@@ -95,12 +87,25 @@ def _replace_quoted_path(match):
     return match.group(0)
 
 
-def _scrub_paths(text):
-    cleaned = OPEN_FAILURE.sub("Error opening <path>", text)
-    cleaned = _SUBPROCESS_DIAG.sub("<command>", cleaned)
+def _known_path_spellings(path):
+    value = str(path)
+    return {value, value.replace("\\", "/"), value.replace("/", "\\")}
+
+
+def _scrub_known_paths(text, known_paths):
+    spellings = {spelling for path in known_paths if path for spelling in _known_path_spellings(path)}
+    for spelling in sorted(spellings, key=len, reverse=True):
+        text = re.sub(re.escape(spelling) + _PATH_BOUNDARY, "<path>", text, flags=re.IGNORECASE)
+    return text
+
+
+def diagnostic_text(text, known_paths=()):
+    """Scrub bounded path forms and exact paths supplied by the caller, never guessed free text."""
+    cleaned = _scrub_known_paths(str(text), known_paths)
+    cleaned = OPEN_FAILURE.sub("Error opening <path>", cleaned)
     cleaned = _WRAPPER_PATH.sub("<path>", cleaned)
     cleaned = _QUOTED_TEXT.sub(_replace_quoted_path, cleaned)
-    return _UNQUOTED_PATH.sub("<path>", cleaned)
+    return cleaned
 
 
 def _is_export_wrapper(exc):
@@ -117,25 +122,33 @@ def _wrapped_message(exc):
     return None
 
 
-def diagnostic_message(exc):
+def _subprocess_cause_message(exc):
+    cause = exc.__cause__ if exc.__cause__ is not None else exc.__context__
+    return str(cause) if isinstance(cause, subprocess.SubprocessError) else ""
+
+
+def diagnostic_message(exc, known_paths=()):
     """Keep OS paths, command lines, and wrapped path literals out of allocator diagnostics."""
     wrapped = _wrapped_message(exc)
     if wrapped is not None:
         return wrapped
     text = str(exc)
+    subprocess_message = _subprocess_cause_message(exc)
+    if subprocess_message:
+        text = text.replace(subprocess_message, "<command>")
     path = getattr(exc, "path", None)
     if path:
-        text = text.replace(str(path), "<path>")
-    return _scrub_paths(text)
+        known_paths = (*known_paths, path)
+    return diagnostic_text(text, known_paths)
 
 
-def is_host_allocation_error(exc):
+def is_host_allocation_error(exc, known_paths=()):
     """Recognize a single host allocation error even when the OS message is localized."""
     if isinstance(exc, MemoryError) or getattr(exc, "winerror", None) in _HOST_WINERRORS:
         return True
     if getattr(exc, "errno", None) == errno.ENOMEM:
         return True
-    message = diagnostic_message(exc).lower()
+    message = diagnostic_message(exc, known_paths).lower()
     if _cuda_message(message):
         # A stringified torch.OutOfMemoryError can describe this same CUDA failure.
         message = _GPU_ALLOCATION.sub("", message.replace("outofmemoryerror", ""))

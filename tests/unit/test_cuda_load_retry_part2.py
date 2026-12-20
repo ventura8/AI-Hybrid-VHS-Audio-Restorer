@@ -295,7 +295,7 @@ def test_stem_export_error_fails_when_output_dir_vanished(tmp_path, waits, stem,
         processing._denoise_vocals_step(input_wav, out_dir)
 
 
-@pytest.mark.parametrize("title", ["Cannot allocate memory", "Out of memory", "MemoryError"])
+@pytest.mark.parametrize("title", ["Cannot allocate memory", "O'Brien Cannot allocate memory", "Out of memory", "MemoryError"])
 @pytest.mark.parametrize("with_cause", [True, False])
 def test_stem_export_permission_error_keeps_fallback_for_oom_titles(tmp_path, waits, stem, monkeypatch, title, with_cause):
     input_wav, out_dir, separator = _setup_denoise_work(tmp_path, title, monkeypatch, stem)
@@ -337,7 +337,7 @@ def _preset_wrapper(preset_dir, kind):
     return ValueError(f"Audio file {preset_dir / 'clean.wav'} contains no audio frames")
 
 
-@pytest.mark.parametrize("title", ["Cannot allocate memory", "Out of memory"])
+@pytest.mark.parametrize("title", ["Cannot allocate memory", "O'Brien Cannot allocate memory", "Out of memory"])
 @pytest.mark.parametrize("kind", ["timeout", "called", "empty", "invalid_audio"])
 def test_preset_render_path_errors_do_not_fail_oom_named_tapes(tmp_path, monkeypatch, title, kind):
     preset_dir = tmp_path / f".temp_work_{title}" / "two_pass" / "preset_a"
