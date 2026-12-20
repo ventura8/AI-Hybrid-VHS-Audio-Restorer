@@ -947,6 +947,10 @@ _BOOL_CONFIG_FIELDS = (
     # The gate on the strict screen's rule: also refuse a group render whose ranked hiss readings move worse than their
     # tie (modules/ear/judge.STRICT_HISS_GUARDS). Off keeps every decision and byte.
     ("two_pass_gate_strict", False),
+    # Hold a shared bound trip against the incumbent, and let an eligible ranking tie win when it removes an audible
+    # mapped defect and 20% of the residual without changing programme energy (modules/ear/defect_residual.py).
+    # Off keeps every decision and byte.
+    ("two_pass_gate_defects", False),
     # Render the tape's own engine on a group as a gate candidate; off lets the incumbent span stand for it.
     ("two_pass_engine_candidate", True),
     # The per-group strength search (modules/two_pass_search.py): each group's knobs of `two_pass_search_knobs`
@@ -1846,6 +1850,9 @@ TWO_PASS_GATE_WHOLE_FILE_CUMULATIVE = bool(CONFIG.get("two_pass_gate_whole_file_
 # hiss readings (all-band programme excess, pause median) move worse than their tie, the screen's hiss-worse condition.
 # Features then apply where they do not trip instead of being switched off wholesale. Off keeps every decision.
 TWO_PASS_GATE_STRICT = bool(CONFIG.get("two_pass_gate_strict", False))
+# A shared bound trip is held against the incumbent; an eligible ranking tie may win by repairing audible mapped defects,
+# subject to modules/ear/defect_residual.py's programme checks. Off keeps every incumbent-gate decision.
+TWO_PASS_GATE_DEFECTS = bool(CONFIG.get("two_pass_gate_defects", False))
 TWO_PASS_ENGINE_CANDIDATE = bool(CONFIG.get("two_pass_engine_candidate", True))
 TWO_PASS_CANDIDATES = list(CONFIG.get("two_pass_candidates") or [])
 NEURAL_MODEL_SWITCH = str(CONFIG.get("neural_model_switch") or "")

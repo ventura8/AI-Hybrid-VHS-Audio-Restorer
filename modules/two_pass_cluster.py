@@ -24,6 +24,7 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from . import config as cfg
+from .ear import defect_residual, judge
 from .gate_text import gate_text, verdict_text
 from .utils import log_msg
 from .wav_rf64 import sf_format
@@ -163,8 +164,6 @@ def cluster_folder(members):
 
 def judge_cluster(members, spans, original, incumbent_wav, rate):
     """The ear's choice for `members` judged together, `spans` being their incumbent cuts."""
-    from .ear import judge
-
     folder = cluster_folder(members)
     judged = sum(len(member_mono(m, m.source, rate)) for m in members)
     pad = context(members, judged, original, incumbent_wav, rate)
@@ -176,8 +175,46 @@ def judge_cluster(members, spans, original, incumbent_wav, rate):
     held = read(INCUMBENT, spans)
     verdicts = {name: read(name, [m.renders.get(name, s) for m, s in zip(members, spans)]) for name in candidates(members)}
     choice = judge.prefer_over(held, verdicts)
+    choice = _defect_choice(members, spans, (held, verdicts), choice)
     _log(members, rate, choice, held, verdicts)
     return choice
+
+
+def _defect_choice(members, spans, judged, choice):
+    """The joined cluster's defect tie-break, with one residual line for each member group."""
+    if not defect_residual.enabled():
+        return choice
+    combined = _cluster_residuals(members, spans, judged[1])
+    return _defect_pick(combined, judged, choice)
+
+
+def _cluster_residuals(members, spans, verdicts):
+    """Each candidate's residual combined over the cluster members."""
+    names = list(verdicts)
+    member_scores = [_member_residuals(member, span, names) for member, span in zip(members, spans)]
+    return {name: defect_residual.combine(scores[name] for scores in member_scores) for name in (INCUMBENT, *names)}
+
+
+def _defect_pick(combined, judged, choice):
+    """A cluster residual tie-break only when the normal ranking kept the incumbent."""
+    if choice != INCUMBENT:
+        return choice
+    held, verdicts = judged
+    tied = judge.ties_over(held, verdicts)
+    picked = defect_residual.choose(combined[INCUMBENT], {name: combined[name] for name in tied})
+    return picked or INCUMBENT
+
+
+def _member_residuals(member, span, names):
+    """One cluster member's residuals; a missing candidate lends its incumbent span."""
+    files = {INCUMBENT: span, **{name: member.renders.get(name, span) for name in names}}
+    scores = defect_residual.read_many(member.source, files, getattr(member, "gate_defect_map", None))
+    number = getattr(member, "number", 0)
+    label = f"G{number}" if number else "group"
+    log_msg(
+        f"    [Two-pass] Defect residuals {label}: " + ", ".join(defect_residual.summary(name, score) for name, score in scores.items())
+    )
+    return scores
 
 
 def _log(members, rate, choice, held, verdicts):

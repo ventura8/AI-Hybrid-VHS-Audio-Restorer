@@ -30,6 +30,7 @@ from . import defect_map, event_repair, notch_spans, two_pass_cathar_auto, wow_w
 from .analysis_timeline import write as write_analysis_timeline
 from .cathar_repair_apl import KINDS as CATHAR_REPAIR_KINDS
 from .cathar_repair_apl import MAP_KEY as CATHAR_REPAIR_KEY
+from .ear import defect_residual
 from .utils import log_msg
 
 PRINT_MAP_KEY = "print_map"
@@ -86,7 +87,13 @@ def _wants_map(overrides):
 
 def _keys_want_map():
     """Whether any key reads pass 1's defect map (`two_pass_notch_spans` among them)."""
-    keys = (_on("TWO_PASS_DEFECT_MAP"), _on("TWO_PASS_WHOLE_REPAIR"), _on("TWO_PASS_NOTCH_SPANS"), map_kinds())
+    keys = (
+        _on("TWO_PASS_DEFECT_MAP"),
+        _on("TWO_PASS_WHOLE_REPAIR"),
+        _on("TWO_PASS_NOTCH_SPANS"),
+        defect_residual.enabled(),
+        map_kinds(),
+    )
     return any(keys) or two_pass_cathar_auto.wanted(two_pass_cathar_auto.current_mode())
 
 
@@ -111,11 +118,18 @@ def notch_span_map(folder, original, group, timing):
     return _group_map(folder, original, group, timing, notch_spans.KINDS if _on("TWO_PASS_NOTCH_SPANS") else ())
 
 
+def gate_defect_map(folder, original, group, timing):
+    """The audible-defect gate's event kinds on the group timeline; never handed to a render."""
+    kinds = defect_residual.MAP_KINDS if defect_residual.enabled() else ()
+    return _group_map(folder, original, group, timing, kinds)
+
+
 def set_group_maps(folder, original, group, timing):
-    """Sets the group's defect map, cathar repair map and notch span map (each None with its keys off)."""
+    """Sets the group's render maps and its scoring-only defect-gate map."""
     group.defect_map = group_defect_map(folder, original, group, timing)
     group.cathar_repair_map = cathar_repair_map(folder, original, group, timing)
     group.notch_span_map = notch_span_map(folder, original, group, timing)
+    group.gate_defect_map = gate_defect_map(folder, original, group, timing)
 
 
 def with_maps(group, strategy):

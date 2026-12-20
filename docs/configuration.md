@@ -628,15 +628,15 @@ group's window centred on its span and untrimmed, and with that the
 while on the whole tape those readings are identical with the pick and
 without it, and tempo's pause excess reads 0.37 against 1.78, its soft
 programme -5.48 against -6.64. On, a render the gate refused only for a
-`max_move` trip (it passes every bound guard and learned veto, no tripped
-reading is lost or past its bound, and it wins outside the ties) is
-provisional. The closest such render is stitched into the incumbent with
-the stitch's crossfade, and the tripped guards are read again on the whole
-stitched tape against the whole incumbent; it ships only if none still
-moves past its max_move or its bound there, so a real move still refuses
-and nothing creeps. The cost is one whole-file read per provisional group;
-the whole incumbent is read once per tape. Each decision is logged with
-the guard values before and after. With `two_pass_judge_own_span` on, the
+`max_move` trip (it passes the applicable bound rule and learned veto, loses
+no required reading, and wins outside the ties) is provisional. The closest
+such render is stitched into the incumbent with the stitch's crossfade, and
+the tripped guards are read again on the whole stitched tape against the
+whole incumbent; it ships only if none still moves past its max_move or its
+bound there, so a real move still refuses and nothing creeps. The cost is
+one whole-file read per provisional group; the whole incumbent is read once
+per tape. Each decision is logged with the guard values before and after.
+With `two_pass_judge_own_span` on, the
 group-level verdicts that make a render provisional are read on the trimmed
 span; the whole-file check reads the whole tape either way. Short groups
 judged by the cluster gate do not reach it. A `switch_` or `region_` pick
@@ -692,6 +692,35 @@ stitched tape (the cumulative check above narrows that); the ear does not
 read `pause_depth_speech_db`, `sib_abs_level_db` or `sib_texture_db`;
 and the gate still needs a win outside the ties. It acts only through a
 group render: a feature the single pass runs too is in the incumbent.
+
+**The audible-defect incumbent gate** (`two_pass_gate_defects`, off: every
+decision and byte as before). The normal gate keeps priority: a candidate
+must still lose no required reading and move no `max_move` or strict guard
+worse. A bound the incumbent kept still excludes a candidate as before. If
+the incumbent also breaks that bound, the candidate is held against it:
+moving the reading worse beyond the v4 constraint jitter excludes it, while
+an equal or better shared trip may proceed. The app uses the ranked or strict
+tie where one exists and the v4 constraint fallback of 0.01 otherwise; it
+never substitutes a looser `max_move`. With the key off, every candidate
+bound trip remains an absolute refusal.
+
+A normal ranking win is chosen first. When the ranking instead ties, the
+candidate may win by leaving at least one fewer audible mapped event and 20%
+less summed residual, with no defect kind worse.
+`modules/ear/defect_residual.py` reads clicks and crackle from their AR
+residual over the masked threshold, dropouts from the remaining level hole,
+and hum with `ear/hum_line.py`, all at ear v4's critical playback level.
+Clipping is not scored: the map has no reliable target that can tell a
+restored crest from invented programme.
+
+The tie-break cannot buy a win by deleting programme. Against the incumbent,
+broadband and per-octave energy outside mapped events must stay within
+0.5 dB, and no new audible click may appear there. At an event, output more
+than 3 dB below the estimated local programme is refused. The gate logs one
+`Defect residuals` line per group with each render's audible event count and
+summed excess by kind. Pass 1 builds the map when this key is on, but the
+scoring-only group map is never handed to a render or included in its
+fingerprint.
 
 **Stage timing and the ear's memos** (2026-12-03, logging and caching only:
 every output and every verdict keeps its bytes). Each two-pass step logs
@@ -2045,8 +2074,10 @@ through the render rate) and judged against the group source like any group
 render. A group render replaces the incumbent's span only when
 `judge.prefer_over` allows it:
 
-- it passes every bound guard, and reads every bound guard the incumbent
-  or its own source read: a reading it lost (unread or not finite) trips
+- it passes the applicable bound rule: normally every candidate trip
+  refuses it; with `two_pass_gate_defects` on, a shared incumbent trip is
+  compared at the v4 jitter. It reads every bound guard the incumbent or its
+  own source read: a reading it lost (unread or not finite) trips
   (`judge.missing_readings`, logged `missing reading hiss_room_delta_db`),
   while a guard neither side read stays untripped. Before v1.5.2 a lost
   reading passed. Of the 21 accepted group decisions in the stored
@@ -2590,6 +2621,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_gate_whole_file_check` | tripped (0 material, 2 strict): off |
 | `two_pass_gate_whole_file_cumulative` | PENDING (with the check on) |
 | `two_pass_gate_strict` | PENDING |
+| `two_pass_gate_defects` | PENDING |
 | `two_pass_cathar_repair_for_apl` | PENDING |
 | `auto_cathar_repair_for_apl` | PENDING |
 | `two_pass_control_table` | empty: no tuner candidate won (2026-12-11) |

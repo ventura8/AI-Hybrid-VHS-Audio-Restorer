@@ -3590,18 +3590,18 @@ Import the moved modules from `modules.ear`. `runner`, `gates`, `scorecard`,
 `modules/ear/judge.py` is the app's ear pick between two renders of one scene
 group. It applies the ranking of `tata_v4.yaml` (hiss, timbre, pauses) and the
 constraints with an absolute `bound`, on 15 s windows; on music it leaves out
-the pause entries. A guard trip excludes a render, and a win must clear the
-summed tie bands. `tests/unit/test_ear_judge.py` holds its copy of the grid
-equal to the YAML. It has no sibilance, MOS or ASR readings and no `max_move`
-guards for that pick. Against the single pass, the incumbent two-pass renders
-once on the whole tape, `prefer_over` adds the `max_move` guards
-(`MOVE_GUARDS`, from `tata_v4.yaml`): a group render keeps its span only when
-it passes every bound guard, moves none of them worse than the incumbent past
-`max_move`, and wins outside the ties. Both rank only on the readings the two
-verdicts carry, decide music once from the source, resample a render at
-another rate, and run at `ear_listener` "user" (86.8 dB SPL; at the
-unmeasured 75 dB the app's judge read most hiss inaudible and tied every
-pair).
+the pause entries. In the engine pick a guard trip excludes a render, and a
+win must clear the summed tie bands. `tests/unit/test_ear_judge.py` holds its
+copy of the grid equal to the YAML. It has no sibilance, MOS or ASR readings
+and no `max_move` guards for that pick. Against the single pass, the incumbent
+two-pass renders once on the whole tape, and `prefer_over` adds the
+`max_move` guards (`MOVE_GUARDS`, from `tata_v4.yaml`): a group render keeps
+its span only when it passes the applicable bound rule, moves none of them
+worse than the incumbent past `max_move`, and wins outside the ties. Both
+rank only on the readings the two verdicts carry, decide music once from the
+source, resample a render at another rate, and run at `ear_listener` "user"
+(86.8 dB SPL; at the unmeasured 75 dB the app's judge read most hiss
+inaudible and tied every pair).
 
 Replaying an ear pick (v1.5.1): the `[Two-pass] Ear pick:` line keeps its old
 text and ends in `replay {json}`, per engine its `music` flag, its `trips`
@@ -3656,6 +3656,13 @@ shifted 219 samples (the limiter compensation) moved 081's pump 7.44 to
 13.52 and SOTI's pause tail +0.37. Before calling such a move a regression,
 check the outputs for identity at the lag.
 
+`two_pass_gate_defects` also changes an absolute bound the incumbent already
+trips: that shared trip is held against the incumbent at the v4 constraint
+jitter, so an equal or better candidate may reach the ordinary ranking or
+the defect tie-break. A new trip, a missing reading or a move worse beyond
+the jitter still refuses it, and `two_pass_gate_strict` applies on top. With
+the defect key off, every candidate bound trip remains an absolute refusal.
+
 A group-window move trip can be an artefact of the window. v1.5.1 centres
 the aligned pair on its span and reads the 15 s window untrimmed, and the
 gate then refused tempo-video G1 (`hiss_prog_excess_db` past 0.4) and
@@ -3665,9 +3672,9 @@ tempo's pause excess read 0.37 against 1.78
 (`D:\ai_restore_work\v151_confirm\none\trip_probe`).
 `two_pass_gate_whole_file_check` (off until the ear confirms it,
 `modules/two_pass_whole_gate.py`) re-reads only such move-only trips on the
-whole stitched tape against the whole incumbent. A bound trip, a lost
-reading or a veto still refuses at the group, and a move that holds on the
-whole tape still refuses, so the rule cannot creep.
+whole stitched tape against the whole incumbent. A refusing bound trip, a
+lost reading or a veto still refuses at the group, and a move that holds on
+the whole tape still refuses, so the rule cannot creep.
 `two_pass_gate_whole_file_cumulative` (off, with the check on) reads the
 held picks of the long groups (gate wins too, else the provisional
 render) after every group is gated, best distance first (unread last, ties

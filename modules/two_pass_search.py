@@ -5,12 +5,13 @@ The presets (`two_pass_candidates`) offer a group a fixed menu; the strongest (a
 (6). The search walks each engine's strength knobs (`two_pass_search_knobs`) from the shipped values instead: for each
 knob in order it tries the grid's neighbours of the current value (one milder, one stronger), renders each as a preset
 child (the current best overrides plus the step) and keeps a step only when the ear's gate prefers it over the current
-best (`judge.prefer_over`) and it passes every bound guard and moves no `judge.MOVE_GUARDS` reading past its max_move
-against the incumbent, the single pass's span. Holding every step to the incumbent keeps the search from creeping a
-guard `max_move` further at each accepted step. A won step fixes that knob's direction and the knob keeps stepping;
-the first step that does not win stops it. Passes over the knobs repeat until one accepts nothing. Every accepted step
-lowers the distance past the ties on a finite grid, so the search ends. The best found joins the group's renders as
-`search_<engine>`, and the normal incumbent gate still weighs it against the incumbent, the engines and the presets.
+best (`judge.prefer_over`), it passes the applicable bound rule, and it moves no `judge.MOVE_GUARDS` reading past its
+max_move against the incumbent, the single pass's span. Holding every step to the incumbent keeps the search from
+creeping a guard `max_move` further at each accepted step. A won step fixes that knob's direction and the knob keeps
+stepping; the first step that does not win stops it. Passes over the knobs repeat until one accepts nothing. Every
+accepted step lowers the distance past the ties on a finite grid, so the search ends. The best found joins the group's
+renders as `search_<engine>`, and the normal incumbent gate still weighs it against the incumbent, the engines and the
+presets.
 
 Off (the default) renders nothing, so every output keeps its bytes, until the AI ear confirms it.
 """
