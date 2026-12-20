@@ -56,6 +56,10 @@ _MARKERS = (
 _work_dir = None
 
 
+class VanishedWorkFile(RuntimeError):
+    """A child detected a missing work file while the job's directory still existed."""
+
+
 class UnrecoverableOutOfMemory(MemoryError):
     """An out-of-memory failure of a stage that must fail the file on every run, never be skipped. Its message starts
     with `UNRECOVERABLE_MARKER`, so a parent that only sees a child's output (a two-pass preset render) passes it on."""
@@ -74,9 +78,14 @@ def has_unrecoverable_marker(text):
     return UNRECOVERABLE_MARKER in _diagnostic(text)
 
 
+def _caused_by(exc, kind):
+    """Whether a failure of this kind survived in the exception chain."""
+    return any(isinstance(link, kind) for link in _chain(exc))
+
+
 def is_unrecoverable_out_of_memory(exc):
     """Whether the failure, or one it was raised from or whose output it carries, is an `UnrecoverableOutOfMemory`."""
-    if any(isinstance(link, UnrecoverableOutOfMemory) for link in _chain(exc)):
+    if _caused_by(exc, UnrecoverableOutOfMemory):
         return True
     return any(has_unrecoverable_marker(text) for text in _texts(exc))
 
@@ -214,6 +223,8 @@ def is_vanished_work_file(exc, inputs=()):
     `inputs`, the files the failed step read, cover one file of a work directory that is still there.
     """
     if _work_dir is not None and not _work_dir.exists():
+        return True
+    if _caused_by(exc, VanishedWorkFile):
         return True
     return any(_vanished(name) for name in [*_named_paths(exc), *inputs])
 

@@ -38,6 +38,11 @@ def test_valid_tables_have_the_expected_digest(text):
     assert control_curves.digest(control_curves.parse_table(text), "relative") == DIGESTS[text]
 
 
+def test_only_a_nonzero_table_carries_the_calculation_revision():
+    assert control_table.calculation_stamp(control_table.parse_table("")) == []
+    assert control_table.calculation_stamp(control_table.parse_table("speech.loud noise_bias=1")) == [("calculation", 2)]
+
+
 @pytest.mark.parametrize("seed", range(8))
 def test_encoded_tables_round_trip(seed):
     table = _random_table(seed)

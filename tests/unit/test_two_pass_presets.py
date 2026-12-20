@@ -1,5 +1,6 @@
 """Two-pass setting presets: config parsing, the overlay, the child entry point and the gate's choice among them."""
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -7,15 +8,55 @@ from pathlib import Path
 import pytest
 import soundfile as sf
 
-from modules import config, preset_render, two_pass
-from modules import two_pass_presets as presets
+import modules.two_pass_presets as presets
+from modules import (
+    analysis_timeline,
+    config,
+    memory_guard,
+    preset_render,
+    two_pass,
+    two_pass_group_presets,
+    two_pass_reuse,
+    two_pass_stamps,
+)
 from tests.unit.test_two_pass_incumbent import _incumbent_run
+from tests.unit.two_pass_fakes import load_child_config
 
 KNOWN = {"pause_floor_fill_db", "cathar_alpha", "two_pass_enable"}
 
 
 def _record(folder, wav):
     (Path(folder) / presets.RESULT_NAME).write_text(str(wav), encoding="utf-8")
+
+
+def _group_preset(folder, name, overrides):
+    strategy = {"mode": "cathar"}
+    group = two_pass.Group((0,), [], pieces=[(50, 150, 0), (300, 400, 100)], strategies={"cathar": strategy})
+    preset = {"engine": "cathar", "overrides": overrides}
+    return two_pass_group_presets._preset_render(group, folder / "source.wav", folder, name, preset)
+
+
+@pytest.mark.parametrize("setting", ["two_pass_tracked_print", "two_pass_control_curves"])
+def test_group_preset_requests_timeline_and_retires_old_receipt(tmp_path, monkeypatch, setting):
+    monkeypatch.setattr(config, "TWO_PASS_TRACKED_PRINT", False)
+    monkeypatch.setattr(config, "TWO_PASS_CONTROL_CURVES", False)
+    monkeypatch.setattr(presets, "run_child", lambda _source, folder, *_args: folder)
+    overrides = {setting: "true"}
+    folder = tmp_path / "two_pass" / "group_00"
+    child = _group_preset(folder, "local", overrides)
+    timeline = analysis_timeline.find(child)
+    assert timeline == folder / analysis_timeline.FILE_NAME
+    assert json.loads(timeline.read_text(encoding="utf-8"))["pieces"] == [[50, 150, 0], [300, 400, 100]]
+    preset = {"engine": "cathar", "overrides": overrides}
+    legacy = two_pass_stamps.fingerprint("local", preset, {"mode": "cathar"}, two_pass.config_digest(overrides))
+    assert (child / two_pass_stamps.FINGERPRINT).read_text(encoding="utf-8") != legacy
+
+
+def test_group_child_folders_distinguish_case_on_windows(tmp_path, monkeypatch):
+    monkeypatch.setattr(presets, "run_child", lambda _source, folder, *_args: folder.name.casefold())
+    first = _group_preset(tmp_path / "a", "Mix", {"cathar_alpha": 1.5})
+    second = _group_preset(tmp_path / "b", "MIX", {"cathar_alpha": 1.25})
+    assert first != second
 
 
 def test_run_child_names_the_overlay_and_reads_its_result(tmp_path, monkeypatch):
@@ -27,14 +68,47 @@ def test_run_child_names_the_overlay_and_reads_its_result(tmp_path, monkeypatch)
 
     def fake(cmd, env=None, description=None, **_kwargs):
         seen.update(cmd=cmd, description=description, env=env)
+        (tmp_path / "cathar").mkdir()
+        two_pass_reuse.write_marker(tmp_path / "cathar", two_pass_reuse.digest(tmp_path, "cathar", {"mode": ("a",)}), True)
         _record(tmp_path, wav)
 
     monkeypatch.setattr(utils, "run_command_with_progress", fake)
-    assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {"mode": ("a",)}, tmp_path / "config.yaml") == wav
+    overlay = presets.write_overlay(tmp_path, {}, {})
+    assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {"mode": ("a",)}, overlay) == wav
     assert seen["env"][config.CONFIG_ENV] == str((tmp_path / "config.yaml").resolve())
     assert presets.load_strategy(tmp_path / presets.STRATEGY_NAME) == {"mode": ("a",)}
     monkeypatch.setattr(utils, "run_command_with_progress", lambda *a, **k: pytest.fail("reran"))
-    assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {}, tmp_path / "config.yaml") == wav
+    assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {"mode": ("a",)}, overlay) == wav
+
+
+@pytest.mark.parametrize(("clean", "strategy"), [(False, {}), (None, {}), (True, {"mode": "other"})])
+def test_child_receipt_requires_a_clean_matching_marker_on_resume(tmp_path, monkeypatch, clean, strategy):
+    from modules import utils
+
+    old, new = tmp_path / "old.wav", tmp_path / "new.wav"
+    old.write_bytes(b"old")
+    new.write_bytes(b"new")
+    _record(tmp_path, old)
+    if clean is not None:
+        (tmp_path / "cathar").mkdir()
+        two_pass_reuse.write_marker(tmp_path / "cathar", two_pass_reuse.digest(tmp_path, "cathar", strategy), clean)
+    monkeypatch.setattr(utils, "run_command_with_progress", lambda *a, **k: _record(tmp_path, new))
+    assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {}, tmp_path / "config.yaml") == new
+
+
+def test_cached_child_receipt_rejects_a_malformed_overlay(tmp_path, monkeypatch):
+    from modules import utils
+
+    wav = tmp_path / "old.wav"
+    wav.write_bytes(b"old")
+    _record(tmp_path, wav)
+    (tmp_path / "cathar").mkdir()
+    two_pass_reuse.write_marker(tmp_path / "cathar", two_pass_reuse.digest(tmp_path, "cathar", {}), True)
+    overlay = tmp_path / presets.OVERLAY_NAME
+    overlay.write_text("invalid: [", encoding="utf-8")
+    monkeypatch.setattr(utils, "run_command_with_progress", lambda *_a, **_k: pytest.fail("child reran"))
+    with pytest.raises(memory_guard.VanishedWorkFile, match="unreadable preset overlay"):
+        presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {}, overlay)
 
 
 def test_run_child_raises_on_failure_or_no_output(tmp_path, monkeypatch):
@@ -67,7 +141,7 @@ def test_preset_render_entry_point(tmp_path, monkeypatch):
     monkeypatch.setattr(two_pass, "render", fake_render)
     monkeypatch.setattr(batch_parent, "start_watchdog", lambda stop: calls.update(watched=True))
     monkeypatch.setenv("AI_RESTORE_EVENT_LOG", str(tmp_path))
-    monkeypatch.setenv("AI_RESTORE_CONFIG", str(tmp_path / presets.OVERLAY_NAME))
+    load_child_config(monkeypatch, presets.write_overlay(tmp_path, {}, {}))
     assert preset_render.main([str(tmp_path / "s.wav"), str(tmp_path), "cathar", str(strategy), "3.5"]) == 0
     assert calls["args"][2:] == ("cathar", {"mode": "cathar"}, 3.5) and calls["watched"]
     assert "AI_RESTORE_EVENT_LOG" not in os.environ
@@ -82,7 +156,7 @@ def test_preset_render_without_a_duration(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(two_pass, "render", lambda s, folder, e, st, duration: seen.append(duration) or (folder / "s.wav"))
     monkeypatch.setattr(batch_parent, "start_watchdog", lambda stop: None)
-    monkeypatch.setenv("AI_RESTORE_CONFIG", str(tmp_path / presets.OVERLAY_NAME))
+    load_child_config(monkeypatch, presets.write_overlay(tmp_path, {}, {}))
     assert preset_render.main([str(tmp_path / "s.wav"), str(tmp_path), "cathar", str(strategy), ""]) == 0
     assert seen == [None]
 

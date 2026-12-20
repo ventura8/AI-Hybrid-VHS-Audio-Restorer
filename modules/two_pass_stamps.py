@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import config as cfg
-from . import control_table, hygiene
+from . import control_table, hygiene, track_flip
 
 FINGERPRINT = "fingerprint.txt"
 
@@ -102,10 +102,38 @@ def _curve_stamp(settings):
     return control_table.calculation_stamp(table)
 
 
+def render_flag(key, overrides):
+    """A default-off render switch after the child's typed configuration overrides."""
+    if overrides and key in overrides:
+        return cfg._coerce_bool(overrides[key], key, False)
+    return getattr(cfg, key.upper())
+
+
+def _linear_cap_enabled(overrides):
+    """The cap needs tracking. A child can turn tracking on when the parent disabled the requested cap."""
+    if not render_flag("two_pass_tracked_print", overrides):
+        return False
+    if overrides and "two_pass_linear_hiss_cap" not in overrides:
+        return cfg.CONFIG.get("two_pass_linear_hiss_cap", False)
+    return render_flag("two_pass_linear_hiss_cap", overrides)
+
+
+def _render_revisions(settings, overrides):
+    """Calculation revisions outside the configuration values themselves."""
+    revisions = _curve_stamp({**settings, **(overrides or {})})
+    # Older children could silently use the launch configuration or render without a required timeline or warp.
+    if overrides is not None:
+        revisions.append("verified-child-v2")
+    if _linear_cap_enabled(overrides):
+        revisions.append(track_flip.DETECTOR_REVISION)
+    return revisions
+
+
 def config_digest(overrides=None):
-    """Hash the render settings and any active curve revision. Child stamps already include the overrides themselves."""
+    """A hash of the configuration values a render depends on (`cfg.CONFIG` without `NON_RENDER_KEYS`): a resume
+    after a settings change re-renders rather than reuse a render made under the old ones."""
     settings = {key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS}
-    return fingerprint(settings, *_curve_stamp({**settings, **(overrides or {})}))
+    return fingerprint(settings, *_render_revisions(settings, overrides))
 
 
 def _clear(folder):

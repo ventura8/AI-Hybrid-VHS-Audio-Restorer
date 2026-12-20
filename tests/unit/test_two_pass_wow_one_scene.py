@@ -20,9 +20,9 @@ def test_a_one_scene_tape_with_wow_off_reads_and_writes_nothing(tmp_path, monkey
     refused = mock.Mock(side_effect=AssertionError("touched"))
     single = Segmentation(RATE, [_scene(0, 100)], [])
     with mock.patch.object(two_pass, "_segmentation", return_value=single), mock.patch.object(two_pass, "log_msg"):
-        with mock.patch.object(two_pass.wow_correct, "correct_file", refused), mock.patch.object(two_pass, "_tape_scan", refused):
+        with mock.patch.object(two_pass.wow_correct, "corrected_or_none", refused), mock.patch.object(two_pass, "_tape_scan", refused):
             with mock.patch.object(two_pass, "render_incumbent", refused), mock.patch.object(two_pass, "_mux", refused):
-                assert two_pass.run("apl", tmp_path, tmp_path / "o.wav", tmp_path / "v.mkv", tmp_path / "out.mkv", 1.0) is False
+                assert two_pass.run(APL_MODE, tmp_path, tmp_path / "o.wav", tmp_path / "v.mkv", tmp_path / "out.mkv", 1.0) is False
     assert not (tmp_path / "two_pass" / "original_wow.wav").exists()
 
 

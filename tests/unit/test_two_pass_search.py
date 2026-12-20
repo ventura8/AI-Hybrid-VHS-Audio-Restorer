@@ -77,6 +77,53 @@ def test_neighbours_and_the_name():
     assert [search.search_name("auto_pure_linear"), search.search_name("cathar")] == ["search_apl", "search_cathar"]
 
 
+def test_search_keeps_a_quoted_numeric_setting_after_config_parsing():
+    defaults = dict(config.CONFIG)
+    config._apply_user_config(defaults, {FILL: "18", "two_pass_search_knobs": {search.APL: KNOBS}})
+    assert defaults[FILL] == 18.0
+    assert defaults["two_pass_search_knobs"] == {search.APL: KNOBS}
+
+
+def test_search_rejects_a_numeric_grid_for_a_text_setting(capsys):
+    raw = [{"key": "sync_method", "grid": [0, 1]}, *KNOBS]
+    defaults = {"sync_method": "shift", FILL: 18.0, "two_pass_search_knobs": {search.APL: raw}}
+    search.normalize(defaults, set(defaults))
+    assert defaults["two_pass_search_knobs"] == {search.APL: KNOBS}
+    assert "sync_method" in capsys.readouterr().out
+
+
+def test_search_keeps_boolean_setting_with_binary_grid(capsys):
+    defaults = dict(config.CONFIG)
+    knobs = {search.APL: [{"key": "enable_pause_floor", "grid": [0, 1]}]}
+    config._apply_user_config(defaults, {"two_pass_search": True, "two_pass_search_knobs": knobs})
+    assert defaults["two_pass_search_knobs"] == {search.APL: [{"key": "enable_pause_floor", "grid": [0.0, 1.0]}]}
+    assert not capsys.readouterr().out
+
+
+def test_search_evaluates_false_for_boolean_setting_from_true():
+    defaults = dict(config.CONFIG)
+    knobs = [{"key": "enable_pause_floor", "grid": [0.0, 1.0]}]
+    seen = []
+
+    def evaluate(overrides):
+        seen.append(dict(overrides))
+        return ("off", _verdict(5.0)) if overrides["enable_pause_floor"] == 0.0 else ("on", _verdict(10.0))
+
+    spec = search.Search(knobs, defaults, _verdict(20.0), evaluate)
+    state = search.run(spec, "on", _verdict(10.0))
+    assert seen[0] == {"enable_pause_floor": 0.0}
+    assert state.overrides == {"enable_pause_floor": 0.0}
+    assert config._coerce_bool(state.overrides["enable_pause_floor"], "enable_pause_floor", True) is False
+
+
+def test_search_rejects_non_binary_grid_for_boolean_setting(capsys):
+    raw = [{"key": "enable_pause_floor", "grid": [0, 2]}, *KNOBS]
+    defaults = {"enable_pause_floor": True, FILL: 18.0, "two_pass_search_knobs": {search.APL: raw}}
+    search.normalize(defaults, set(defaults))
+    assert defaults["two_pass_search_knobs"] == {search.APL: KNOBS}
+    assert "enable_pause_floor" in capsys.readouterr().out
+
+
 def test_the_knob_table_is_validated(capsys):
     known = {FILL, "cathar_alpha", "two_pass_enable"}
     assert search.normalize_knobs(None, known) == search.normalize_knobs("x", known) == search.default_knobs()
@@ -146,6 +193,21 @@ def test_the_search_result_joins_the_gate(tmp_path, monkeypatch, capsys):
     assert "final pause_floor_fill_db 30" in out
 
 
+@pytest.mark.parametrize("engine", [presets.APL, presets.CATHAR])
+def test_successful_search_preserves_a_same_named_preset(monkeypatch, engine):
+    name = search.search_name(engine)
+    monkeypatch.setattr(config, "TWO_PASS_CANDIDATES", [name])
+    monkeypatch.setattr(config, "TWO_PASS_SEARCH_KNOBS", {engine: KNOBS})
+    group = two_pass.Group(("test",), [], renders={engine: "shipped", name: "preset"}, strategies={engine: {}, name: {"preset": True}})
+    monkeypatch.setattr(search, "judged_one", lambda *_a: ("source", "shipped"))
+    monkeypatch.setattr(search, "_judge", lambda *_a: _verdict(2.0))
+    monkeypatch.setattr(search.SearchSteps, "evaluate", lambda _self, overrides: ("winner", _verdict(0.5)))
+    search.search_engine(group, (), engine, _verdict(2.0))
+    assert group.renders[name] == "preset"
+    assert group.strategies[name] == {"preset": True}
+    assert group.renders[f"{name}.search"] == "winner"
+
+
 def test_off_by_default_renders_no_step(tmp_path, monkeypatch):
     monkeypatch.setattr(presets, "run_child", lambda *a: pytest.fail("child ran"))
     _restored, groups = _incumbent_run(tmp_path, monkeypatch, {"incumbent": 2.0, "auto_pure_linear": 0.2})
@@ -177,7 +239,7 @@ def _group(tmp_path, engine="auto_pure_linear"):
 
 
 def test_resume_reuses_a_stamped_step(tmp_path, monkeypatch):
-    from modules import utils
+    from modules import two_pass_reuse, utils
 
     group, source = _group(tmp_path)
     runs = []
@@ -187,6 +249,9 @@ def test_resume_reuses_a_stamped_step(tmp_path, monkeypatch):
         out = Path(cmd[4]) / "out.wav"
         sf.write(str(out), [0.0] * 400, 100, subtype="FLOAT")
         (Path(cmd[4]) / presets.RESULT_NAME).write_text(str(out), encoding="utf-8")
+        engine_dir = out.parent / cmd[5]
+        engine_dir.mkdir(exist_ok=True)
+        two_pass_reuse.write_marker(engine_dir, two_pass_reuse.digest(out.parent, cmd[5], presets.load_strategy(cmd[6])), True)
 
     monkeypatch.setattr(utils, "run_command_with_progress", child)
     monkeypatch.setattr(judge, "judge", lambda _s, _r: _verdict(1.0))

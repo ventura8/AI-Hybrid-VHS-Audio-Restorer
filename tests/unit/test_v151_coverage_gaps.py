@@ -145,7 +145,8 @@ def test_group_source_fill_skips_a_span_outside_the_block():
 
 
 def test_restore_blended_without_a_blended_group():
-    assert switch.restore_blended([SimpleNamespace(engine="cathar")], None, Path("f"), 1000, 10) is None
+    group = SimpleNamespace(engine="cathar", blended=set())
+    assert switch.restore_blended([group], None, Path("f"), 1000, 10) is None
 
 
 def test_base_stitches_when_a_group_moved(monkeypatch, tmp_path):

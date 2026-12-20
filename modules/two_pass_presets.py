@@ -32,6 +32,7 @@ PROTECTED_KEYS = ("two_pass_enable", "two_pass_candidates", "two_pass_presets")
 RESERVED_NAMES = ENGINES + ("incumbent", "auto")
 _NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 ENGINE_KEY, OVERRIDES_KEY, FILL_KEY = "engine", "overrides", "pause_floor_fill_db"
+_WINDOWS_DEVICES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 
 
 def _row(engine, overrides):
@@ -107,6 +108,7 @@ DEFAULT_PRESETS = {
 OVERLAY_NAME = "config.yaml"
 STRATEGY_NAME = "strategy.json"
 RESULT_NAME = "rendered.txt"
+EXIT_MISSING_WORK_FILE = 66
 STAGE_CACHE_ENV = "AI_RESTORE_STAGE_CACHE"
 EVENT_LOG_ENV = "AI_RESTORE_EVENT_LOG"
 
@@ -122,6 +124,13 @@ def _warn(message):
 
 def _valid_name(name):
     return isinstance(name, str) and bool(_NAME.match(name)) and name not in RESERVED_NAMES
+
+
+def candidate_stem(name):
+    """Keep names distinct on case-insensitive volumes and usable when a Windows device name is configured."""
+    uppercase = sum(1 << position for position, char in enumerate(name) if char.isupper())
+    stem = f"{name}.{uppercase:x}" if uppercase else name
+    return f"_.{stem}" if stem.partition(".")[0].casefold() in _WINDOWS_DEVICES else stem
 
 
 def _known_overrides(name, overrides, known):
@@ -410,29 +419,85 @@ def child_timeout(source):
     return CHILD_TIMEOUT_PER_SECOND * length + CHILD_TIMEOUT_BASE_S
 
 
-def run_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=None):
+def _overlay_data(overlay_path):
+    """The child overlay mapping, empty for another YAML type; an unreadable job file is fatal."""
+    import yaml
+
+    from . import memory_guard
+
+    path = Path(overlay_path)
+    try:
+        overlay = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, yaml.YAMLError) as exc:
+        raise memory_guard.VanishedWorkFile(f"unreadable preset overlay: {path}") from exc
+    return overlay if isinstance(overlay, Mapping) else {}
+
+
+def _child_strategy(engine, strategy, overlay_path):
+    """Apply the child's repair-map filter without changing the parent's mode or its shared strategy."""
+    from . import two_pass_cathar_auto
+
+    if not isinstance(strategy, dict) or two_pass_cathar_auto.MAP_KEY not in strategy:
+        return strategy
+    return two_pass_cathar_auto.for_render(engine, strategy, _overlay_data(overlay_path))
+
+
+def _timeline_requested(overlay_path):
+    """Whether the already-written child overlay requests pass 1's timeline."""
+    from .two_pass_maps import timeline_enabled
+
+    return timeline_enabled(_overlay_data(overlay_path))
+
+
+def _reusable_result(preset_dir, engine, strategy, overlay_path):
+    """Check the previous child's marker before accepting its receipt. A fresh result is read unconditionally."""
+    from . import analysis_timeline, two_pass_reuse
+
+    if not (Path(preset_dir) / RESULT_NAME).is_file():
+        return None
+    wanted = two_pass_reuse.digest(preset_dir, engine, _child_strategy(engine, strategy, overlay_path))
+    if not two_pass_reuse.reusable(Path(preset_dir) / engine, wanted):
+        return None
+    if _timeline_requested(overlay_path):
+        analysis_timeline.require_child_inputs(preset_dir)
+    return read_result(preset_dir)
+
+
+def _child_failure(preset_dir, exc):
+    """Preserve the child's missing-work-file verdict even when the command runner truncated the traceback."""
+    import subprocess
+
+    from . import memory_guard
+
+    if isinstance(exc, subprocess.CalledProcessError) and exc.returncode == EXIT_MISSING_WORK_FILE:
+        return memory_guard.VanishedWorkFile(f"preset render in {preset_dir} lost a work file")
+    return RuntimeError(f"preset render in {preset_dir} failed: {exc}")
+
+
+def run_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=None, duration=None):
     """Renders `source` with `engine` in a child reading `overlay_path`, into `preset_dir`; returns the restored WAV.
 
     The child keeps the parent's working directory, so relative paths in the settings resolve as the parent's do.
-    Raises RuntimeError when the child fails or records no output. A recorded output from an earlier run is reused.
+    Raises RuntimeError when the child fails or records no output. Resume requires a clean marker for the same inputs.
+    Whole-tape alternates take the video's duration. Group renders use the length of their padded WAV.
     """
     import subprocess
 
     from .utils import log_msg, run_command_with_progress
 
-    done = read_result(preset_dir)
+    done = _reusable_result(preset_dir, engine, strategy, overlay_path)
     if done is not None:
         return done
     dump_strategy(strategy, Path(preset_dir) / STRATEGY_NAME)
     try:
-        cmd = child_command(source, preset_dir, engine, None)
+        cmd = child_command(source, preset_dir, engine, duration)
         limit = child_timeout(source)
         run_command_with_progress(cmd, env=child_env(overlay_path, stage_cache), description="Two-pass preset", timeout=limit)
     except subprocess.TimeoutExpired as exc:
         log_msg(f"    [Two-pass] WARNING: preset child in {preset_dir} hung past {limit:.0f} s; killed.", level="WARNING")
         raise RuntimeError(f"preset render in {preset_dir} timed out after {limit:.0f} s") from exc
     except Exception as exc:
-        raise RuntimeError(f"preset render in {preset_dir} failed: {exc}") from exc
+        raise _child_failure(preset_dir, exc) from exc
     wav = read_result(preset_dir)
     if wav is None:
         raise RuntimeError(f"preset render in {preset_dir} recorded no output")

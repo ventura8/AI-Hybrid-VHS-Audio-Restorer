@@ -30,7 +30,7 @@ def _fake_child(monkeypatch, tmp_path, model):
     module, name = MISSING[model]
     monkeypatch.setattr(module, name, lambda *_args: None)
 
-    def run_child(_source, _where, _engine, _strategy, overlay, _cache):
+    def run_child(_source, _where, _engine, _strategy, overlay, _cache, _duration=None):
         data = yaml.safe_load(overlay.read_text(encoding="utf-8"))
         monkeypatch.setitem(cfg.CONFIG, model_switch.CANDIDATE_KEY, data[model_switch.CANDIDATE_KEY])
         monkeypatch.setitem(cfg.CONFIG, "tape_context_dir", "")

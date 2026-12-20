@@ -10,6 +10,7 @@ import pytest
 
 from modules import analysis_timeline, preset_render, two_pass_presets, wav_rf64, work_paths
 from modules.config import CONFIG_ENV
+from tests.unit.two_pass_fakes import load_child_config
 
 
 @pytest.mark.parametrize("value", ["", "-x", "--help"])
@@ -96,7 +97,7 @@ def test_read_result_refuses_an_empty_record(tmp_path):
 def _child(monkeypatch, tmp_path, rendered):
     from modules import batch_parent, two_pass
 
-    monkeypatch.setenv(CONFIG_ENV, str(tmp_path / "config.yaml"))
+    load_child_config(monkeypatch, two_pass_presets.write_overlay(tmp_path, {}, {}))
     monkeypatch.setattr(batch_parent, "start_watchdog", lambda _stop: None)
     monkeypatch.setattr(
         two_pass, "render", lambda source, out_dir, engine, strategy, duration: rendered.append(out_dir) or out_dir / "r.wav"

@@ -91,14 +91,14 @@ def test_content_hash_read_once_per_file(tmp_path, monkeypatch):
 
 def test_no_model_keeps_the_old_stamp():
     preset = {"engine": "apl", "overrides": {"apl_expander_depth_db": 9}}
-    assert gp._preset_stamp("p", preset, {}) == fingerprint("p", preset, {}, config_digest())
+    assert gp._preset_stamp("p", preset, {}) == fingerprint("p", preset, {}, config_digest(preset["overrides"]))
     assert two_pass_switch._model_stamp({"apl_music_neural_model": ""}) == []
 
 
 def test_switched_model_keeps_the_old_stamp(monkeypatch):
     monkeypatch.setattr(gp, "model_code_stamp", lambda model: [model, "code"])
     preset = {"engine": "apl", "overrides": {"neural_model_switch": "deepfilternet3"}}
-    old = fingerprint("p", preset, {}, config_digest(), ["deepfilternet3", "code"])
+    old = fingerprint("p", preset, {}, config_digest(preset["overrides"]), ["deepfilternet3", "code"])
     assert gp._preset_stamp("p", preset, {}) == old
     assert two_pass_switch._model_stamp(preset["overrides"]) == [["deepfilternet3", "code"]]
 

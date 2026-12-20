@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from . import config as cfg
 from . import memory_guard, model_switch, two_pass_cathar_auto
+from .two_pass_maps import timeline_enabled, write_timeline
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
 from .utils import log_msg
@@ -41,11 +42,32 @@ def _engine_available(engine):
     return auto_scanner._neural_denoiser_available()
 
 
+def candidate_key(name, suffix):
+    """Keep generated candidates distinct from ordinary presets even when a preset failed in one group.
+    Compare without case for Windows paths. Preset names cannot contain a dot."""
+    if name.casefold() in {preset.casefold() for preset in cfg.TWO_PASS_CANDIDATES}:
+        return f"{name}.{suffix}"
+    return name
+
+
 def _preset_stamp(name, preset, strategy):
     """The fingerprint of a preset's render inputs: its name, engine and overrides, the strategy and the configuration;
     include code and weights for the effective model switch and weights for named model overrides."""
     overrides = preset.get("overrides")
     return fingerprint(name, preset, strategy, config_digest(overrides), *override_model_stamps(overrides, preset.get("engine")))
+
+
+def _prepared_preset_stamp(name, preset, strategy):
+    """The preset stamp, retired once more when only the child requests a timeline."""
+    overrides = preset.get("overrides")
+    stamp = _preset_stamp(name, preset, strategy)
+    # Older children could reuse a render made without the timeline they requested.
+    return fingerprint(stamp, "group-child-timeline") if _child_timeline(overrides) else stamp
+
+
+def _child_timeline(overrides):
+    """Whether this child needs a timeline that the parent did not prepare."""
+    return not timeline_enabled() and timeline_enabled(overrides)
 
 
 # The override keys that name APL's neural model by file name, after the switch's own key.
@@ -376,7 +398,8 @@ def _preset_or_reuse(group, where, name, preset, seen):
 
 
 def render_preset(group, source, folder, name, preset):
-    """Render into `group.renders[name]`. Only recoverable failures leave the preset out with a warning."""
+    """One preset's render into `group.renders[name]`; any failure, preparation included, logs a WARNING and adds
+    nothing."""
     try:
         group.renders[name] = _preset_render(group, source, folder, name, preset)
     except Exception as exc:
@@ -404,8 +427,11 @@ def _preset_render(group, source, folder, name, preset):
     engine = preset["engine"]
     strategy = group.strategies.get(engine) or _tp()._scanned(group, source, engine)
     group.strategies[engine] = strategy
-    preset_dir = _unfinished_cleared(folder / f"preset_{name}", presets.read_result)
-    preset_dir = fresh_dir(preset_dir, _preset_stamp(name, preset, _plain(strategy)))
+    stem = presets.candidate_stem(name)
+    preset_dir = _unfinished_cleared(folder / f"preset_{stem}", presets.read_result)
+    preset_dir = fresh_dir(preset_dir, _prepared_preset_stamp(name, preset, _plain(strategy)))
+    if _child_timeline(preset["overrides"]):
+        write_timeline(folder.parent, folder, group.pieces, preset["overrides"])
     presets.seed_from(folder, preset_dir, engine)
     overlay = presets.write_overlay(preset_dir, cfg.CONFIG, two_pass_cathar_auto.carried(model_switch.marked(preset["overrides"])))
     return presets.run_child(source, preset_dir, engine, strategy, overlay, folder.parent / "stage_cache")

@@ -1375,7 +1375,6 @@ def _apply_user_config(defaults, user_config):
     known = set(defaults)
     defaults.update(user_config)
     _two_pass_presets.normalize(defaults, known)
-    _two_pass_search.normalize(defaults, known)
     defaults["two_pass_region_candidates"] = _two_pass_presets.normalize_region_candidates(
         defaults.get("two_pass_region_candidates"), defaults["two_pass_presets"]
     )
@@ -1415,11 +1414,12 @@ def _apply_user_config(defaults, user_config):
     defaults["background_mix_volume"] = _normalize_mix_volume(defaults.get("background_mix_volume"), "background_mix_volume")
     _normalize_typed_config_fields(defaults)
     _model_switch.normalize(defaults)
+    _two_pass_search.normalize(defaults, known)
     return True
 
 
-def load_config():
-    """Load bundled defaults and apply the optional user configuration."""
+def _load_config():
+    """Return settings, the display label and the path actually applied, if any."""
     defaults = {
         "vocal_mix_volume": 1.0,
         "background_mix_volume": 1.0,
@@ -1538,22 +1538,28 @@ def load_config():
     defaults.update(_typed_config_defaults())
     config_path = _find_config_path()
     if config_path is None:
-        return defaults, "Defaults"
+        return defaults, "Defaults", None
 
     if yaml is None:
         print("[Warning] config.yaml exists but PyYAML is not installed; using defaults.")
-        return defaults, "Defaults (PyYAML missing)"
+        return defaults, "Defaults (PyYAML missing)", None
 
     user_config = _read_user_config(config_path)
     if not user_config:
-        return defaults, "Defaults"
+        return defaults, "Defaults", None
 
     if not _apply_user_config(defaults, user_config):
-        return defaults, "Defaults (invalid config.yaml)"
-    return defaults, CONFIG_FILE_NAME
+        return defaults, "Defaults (invalid config.yaml)", None
+    return defaults, CONFIG_FILE_NAME, config_path.resolve()
 
 
-CONFIG, CONFIG_SOURCE = load_config()
+def load_config():
+    """Load bundled defaults and apply the optional user configuration."""
+    settings, label, _path = _load_config()
+    return settings, label
+
+
+CONFIG, CONFIG_SOURCE, LOADED_CONFIG_PATH = _load_config()
 
 INPUT_DIR = Path("input")
 OUTPUT_DIR = Path("output")

@@ -165,16 +165,15 @@ def _positive_rate(document):
     return isinstance(rate, int) and not isinstance(rate, bool) and rate > 0
 
 
-def has_spans(defect_map):
-    """Whether `defect_map` (a dict or a path) is well formed and lists an event with a non-empty sample range, a click
-    `two_pass_repair_audible_only` leaves alone not counted."""
+def has_spans(defect_map, audible_only=None):
+    """Whether `defect_map` is a well-formed dict listing a non-empty defect span, a skipped click not counted."""
     defect_map = load_map(defect_map)
-    return defect_map is not None and any(_listed_defect(event) for event in defect_map["events"])
+    return defect_map is not None and any(_listed_defect(event, audible_only) for event in defect_map["events"])
 
 
-def _listed_defect(event):
+def _listed_defect(event, audible_only=None):
     """Whether `event` has a span, is not a click left alone, and is a defect (a `linear` track span is not)."""
-    return spanned(event) and not skipped_inaudible(event) and event.get("type") not in track_flip.EVENT_TYPES
+    return spanned(event) and not skipped_inaudible(event, audible_only) and event.get("type") not in track_flip.EVENT_TYPES
 
 
 def repair_events(defect_map):
@@ -187,13 +186,15 @@ def _repairable(event):
     return spanned_of_kind(event, REPAIR_KINDS) and not skipped_inaudible(event)
 
 
-def skipped_inaudible(event):
+def skipped_inaudible(event, audible_only=None):
     """Whether `two_pass_repair_audible_only` leaves `event` alone: a click whose meta reads it inaudible.
 
     `defect_impulses` sets `meta["audible"]` from `defect_audibility.click_nmr_db`; a click without the flag (no
     audibility read) is repaired, as is every other kind.
     """
-    if not cfg.TWO_PASS_REPAIR_AUDIBLE_ONLY or event.get("type") != "click":
+    if audible_only is None:
+        audible_only = cfg.TWO_PASS_REPAIR_AUDIBLE_ONLY
+    if not audible_only or event.get("type") != "click":
         return False
     meta = event.get("meta")
     return isinstance(meta, dict) and meta.get("audible") is False

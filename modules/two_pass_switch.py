@@ -32,6 +32,8 @@ from . import config as cfg
 from . import model_switch, region_blend, two_pass_cathar_auto, two_pass_maps
 from . import two_pass_presets as presets
 from .tonal_persistence import material_is_music
+from .two_pass_group_presets import candidate_key
+from .two_pass_maps import timeline_enabled, write_timeline
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
 from .utils import log_msg
@@ -59,9 +61,14 @@ def pad_samples(rate):
     return int(seconds * rate)
 
 
-def is_blended(name):
-    """Whether a render chosen under `name` joins the tape through the gain-domain blend."""
-    return isinstance(name, str) and name.startswith((SWITCH_PREFIX, REGION_PREFIX))
+def is_blended(group):
+    """Only a successful switch or region cut in this group needs a gain-domain blend."""
+    return group.engine in group.blended
+
+
+def _blend_key(name):
+    """Reserve the same blend key for every group in the cluster."""
+    return candidate_key(name, "blend")
 
 
 def _both_models(model):
@@ -158,7 +165,14 @@ def _switch_one(group, where, choice, state):
         return
     preset = {presets.ENGINE_KEY: engine, presets.OVERRIDES_KEY: {**overrides, CONTEXT_KEY: str(context)}}
     log_msg(f"    [Two-pass] Model switch {name}: {model[0]} with {model[1]} on the group, whole-tape prints.")
-    tp._preset_or_reuse(group, (source, folder), name, preset, seen)
+    _render_switch(group, (source, folder), _blend_key(name), preset, seen)
+
+
+def _render_switch(group, where, key, preset, seen):
+    """Record the blend only if the child succeeded or an identical render was available."""
+    _tp()._preset_or_reuse(group, where, key, preset, seen)
+    if key in group.renders:
+        group.blended.add(key)
 
 
 def _guarded_context(incumbent, root, choice):
@@ -239,7 +253,8 @@ def _alternate(original, folder, incumbent, what):
         log_msg(f"    [Two-pass] Region candidate {name}: the incumbent itself, unknown or not installed; skipped.")
         return None
     try:
-        return _render_alternate(original, folder / f"{REGION_PREFIX}{name}", incumbent, (engine, overrides, duration))
+        where = folder / f"{REGION_PREFIX}{presets.candidate_stem(name)}"
+        return _render_alternate(original, where, incumbent, (engine, overrides, duration))
     except Exception as exc:
         memory_guard.reraise_unrecoverable(exc)
         log_msg(f"    [Two-pass] WARNING: region candidate {name} failed ({exc}); left out.", level="WARNING")
@@ -253,6 +268,13 @@ def _runnable(engine, overrides, incumbent):
     return _tp()._engine_available(engine)
 
 
+def _region_stamp(stamp, overrides):
+    """Retire alternates made without a requested timeline or with the WAV duration in the child."""
+    if not timeline_enabled() and timeline_enabled(overrides):
+        return fingerprint(stamp, "region-child-timeline")
+    return fingerprint(stamp, "region-v2") if overrides or timeline_enabled() else stamp
+
+
 def _render_alternate(original, where, incumbent, spec):
     """The whole tape with `spec` = `(engine, overrides, duration)` into `where`: in this process when plain, else in
     a preset child."""
@@ -263,14 +285,15 @@ def _render_alternate(original, where, incumbent, spec):
         strategy = two_pass_maps.with_tape_maps(where.parent, original, strategy)
     frames = sf.info(str(original)).frames
     stamp = fingerprint(engine, overrides, _plain(strategy), frames, duration, config_digest(overrides), *_model_stamp(overrides, engine))
+    stamp = _region_stamp(stamp, overrides)
+    if overrides:
+        tp._unfinished_cleared(where, presets.read_result)
+    fresh_dir(where, stamp)
+    write_timeline(where.parent, where, [(0, frames, 0)], overrides)
     if not overrides:
-        fresh_dir(where, stamp)
         return tp.render(original, where, engine, strategy, duration)
-    fresh_dir(tp._unfinished_cleared(where, presets.read_result), stamp)
-    with two_pass_maps.overriding(overrides):
-        two_pass_maps.write_timeline(where.parent, where, [(0, frames, 0)])
     overlay = presets.write_overlay(where, cfg.CONFIG, two_pass_cathar_auto.carried(model_switch.marked(overrides)))
-    return presets.run_child(original, where, engine, strategy, overlay, where.parent / "stage_cache")
+    return presets.run_child(original, where, engine, strategy, overlay, where.parent / "stage_cache", duration)
 
 
 def _model_stamp(overrides, engine=APL):
@@ -286,9 +309,10 @@ def add_regions(group, folder, rate, incumbent):
     if incumbent is None:
         return
     for name, wav in incumbent.alternates.items():
-        key = f"{REGION_PREFIX}{name}"
-        group.renders[key] = _tp().cut_incumbent(wav, group, Path(folder) / f"{key}.wav", rate)
+        key = _blend_key(f"{REGION_PREFIX}{name}")
+        group.renders[key] = _tp().cut_incumbent(wav, group, Path(folder) / f"{presets.candidate_stem(key)}.wav", rate)
         group.strategies[key] = incumbent.strategy
+        group.blended.add(key)
 
 
 class GroupSource:
@@ -336,7 +360,7 @@ def restore_blended(groups, incumbent, folder, rate, total, names=("stitched.wav
     in their place; each blended group's render then takes its scenes through `region_blend.blend`. `names` are the
     base stitch's and the blend's file names in `folder` (the whole-file check writes its own).
     """
-    chosen = [group for group in groups if is_blended(group.engine)]
+    chosen = [group for group in groups if is_blended(group)]
     if not chosen:
         return None
     base = _base_without(groups, chosen, incumbent, (Path(folder) / names[0], rate, total))

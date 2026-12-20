@@ -127,6 +127,36 @@ def test_gaps_cover_the_tape_outside_the_scenes():
     assert not two_pass_whole_gate.uncovered([_scene(0, 100)], 100)
 
 
+def test_the_provisional_stitch_keeps_the_final_partial_row(tmp_path, monkeypatch):
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_HOP_MS", 100.0)
+    total = 30 * RATE + RATE // 20
+    original = _wav(tmp_path / "orig.wav", np.zeros(total))
+    incumbent = two_pass.Incumbent(original, {}, original=original)
+    group = two_pass.Group((0,), [_scene(0, 30 * RATE)], pieces=[(0, total, 0)], engine="cathar")
+    group.renders["cathar"] = _wav(tmp_path / "cathar.wav", np.ones(total))
+    checked = two_pass_whole_gate.stitch_groups([group], incumbent, RATE, tmp_path / "check.wav")
+    delivered = two_pass.stitch([group], RATE, total, tmp_path / "final.wav", RATE)
+    np.testing.assert_array_equal(sf.read(checked)[0], sf.read(delivered)[0])
+
+
+@pytest.mark.parametrize("include_first", [False, True])
+def test_whole_check_uses_first_delivery_groups_rate_even_when_judged_last(tmp_path, include_first):
+    total = 4 * RATE
+    original = _wav(tmp_path / "orig.wav", np.zeros(total))
+    incumbent = two_pass.Incumbent(original, {}, original=original)
+    first = two_pass.Group((0,), [_scene(0, 2 * RATE)], pieces=[(0, total, 0)], engine="incumbent", renders={"incumbent": original})
+    later = two_pass.Group((1,), [_scene(2 * RATE, total)], pieces=[(0, total, 0)], engine="cathar")
+    later.renders["cathar"] = _wav(tmp_path / "later.wav", np.ones(2 * total), 2 * RATE)
+    if include_first:
+        first.engine = "cathar"
+        first.renders["cathar"] = _wav(tmp_path / "first.wav", np.full(total, 0.25))
+    chosen = [later, first] if include_first else [later]
+    checked = two_pass_whole_gate.stitch_groups(chosen, incumbent, RATE, tmp_path / "check.wav")
+    delivered = two_pass.stitch([first, later], RATE, total, tmp_path / "final.wav", two_pass.two_pass_switch.pad_samples(RATE))
+    assert sf.info(checked).samplerate == sf.info(delivered).samplerate
+    np.testing.assert_array_equal(sf.read(checked)[0], sf.read(delivered)[0])
+
+
 def test_a_group_covering_the_tape_stitches_alone(tmp_path):
     tone = np.sin(np.arange(2 * RATE) / 5.0)
     original = _wav(tmp_path / "orig.wav", tone)

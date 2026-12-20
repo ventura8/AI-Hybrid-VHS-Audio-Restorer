@@ -21,6 +21,7 @@ With their keys off neither reads nor writes anything, so every render keeps its
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+import math
 from pathlib import Path
 
 import soundfile as sf
@@ -31,6 +32,7 @@ from .analysis_timeline import write as write_analysis_timeline
 from .cathar_repair_apl import KINDS as CATHAR_REPAIR_KINDS
 from .cathar_repair_apl import MAP_KEY as CATHAR_REPAIR_KEY
 from .ear import defect_residual
+from .two_pass_stamps import render_flag
 from .utils import log_msg
 
 PRINT_MAP_KEY = "print_map"
@@ -268,6 +270,17 @@ def tape_warp(folder):
     return wow_warp.load_warp(folder) if cfg.TWO_PASS_WOW_CORRECT else None
 
 
+def warped_events(events, folder, rate):
+    """Move legacy repair spans to the corrected tape before fingerprinting and clipping them to padded pieces."""
+    warp = tape_warp(folder) if events and cfg.TWO_PASS_REPAIR_EVENTS else None
+    return events if warp is None else _warped_event_bounds(events, warp, rate)
+
+
+def _warped_event_bounds(events, warp, rate):
+    bounds = warp.forward([[event["start"], event["stop"]] for event in events], rate)
+    return [{**event, "start": math.floor(start), "stop": math.ceil(stop)} for event, (start, stop) in zip(events, bounds)]
+
+
 def map_kinds():
     """The defect types a group's map carries: event repair's with `two_pass_defect_repair`, the buzz with
     `two_pass_buzz_repair` or `two_pass_buzz_template`, the hum with `two_pass_hum_subtract`; empty (no map) with all
@@ -280,11 +293,16 @@ def map_kinds():
     return frozenset(kinds)
 
 
-def write_timeline(folder, render_dir, pieces):
+def timeline_enabled(overrides=None):
+    """Whether this render reads pass 1's rows, including a region preset's own switches."""
+    return render_flag("two_pass_tracked_print", overrides) or render_flag("two_pass_control_curves", overrides)
+
+
+def write_timeline(folder, render_dir, pieces, overrides=None):
     """With `two_pass_tracked_print` or `two_pass_control_curves` on, pass 1's timeline for a render of `pieces`
     (`(lo, hi, offset)` tape samples) into `render_dir` (`modules/analysis_timeline.py`); `folder` is the two-pass
     folder, whose parent holds pass 1's files. Off, nothing is written and every render keeps its bytes."""
-    if _on("TWO_PASS_TRACKED_PRINT") or _on("TWO_PASS_CONTROL_CURVES"):
+    if timeline_enabled(overrides):
         warp = Path(folder) / wow_warp.WARP_NAME if tape_warp(folder) is not None else None
         write_analysis_timeline(render_dir, Path(folder).parent, pieces, warp)
 
@@ -295,5 +313,5 @@ def write_single_pass_timeline(work_dir, original):
     each stage's folder). Only a single pass on the raw tape pass 1 read takes it (`two_pass.one_scene`), so no warp: a
     wow-corrected one is the incumbent render, whose folder holds the warped timeline (`write_timeline`). Off, nothing
     is written."""
-    if _on("TWO_PASS_TRACKED_PRINT") or _on("TWO_PASS_CONTROL_CURVES"):
+    if timeline_enabled():
         write_analysis_timeline(work_dir, work_dir, [(0, sf.info(str(original)).frames, 0)])

@@ -186,7 +186,7 @@ def _child_render(tmp_path, monkeypatch, mode, overrides):
 
     seen = {}
 
-    def child(_source, _where, engine, strategy, overlay, _cache):
+    def child(_source, _where, engine, strategy, overlay, _cache, _duration=None):
         data = yaml.safe_load(Path(overlay).read_text(encoding="utf-8"))
         two_pass_cathar_auto.begin(None)
         monkeypatch.setattr(cfg, "TWO_PASS_CATHAR_REPAIR_FOR_APL", bool(data.get("two_pass_cathar_repair_for_apl")))
