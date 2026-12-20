@@ -12,6 +12,7 @@ import soundfile as sf
 
 from . import config as cfg
 from . import two_pass_cathar_auto, two_pass_cluster, two_pass_whole_gate
+from .ear import defect_residual, judge
 from .gate_text import HELD_GATE, deltas_text, gate_text, verdict_text
 from .two_pass_group_presets import configured_model_stamps
 from .two_pass_maps import with_tape_maps, write_timeline
@@ -96,20 +97,51 @@ def gate(group, source, folder, incumbent, rate):
     A winning render is brought to the incumbent span's loud level, not its source's: a kept span is stitched as it is
     (gain 1), so matching the replaced ones to the single pass keeps the seams between kept and replaced groups level.
     """
-    from .ear import judge
-
     span = cut_incumbent(incumbent.path, group, folder / "incumbent.wav", rate)
-    judged_source, judged = judged_files(group, source, {INCUMBENT: span, **group.renders}, folder, rate)
+    files = {INCUMBENT: span, **group.renders}
+    judged_source, judged = judged_files(group, source, files, folder, rate)
     held = judge.judge(judged_source, judged[INCUMBENT])
     verdicts = {engine: judge.judge(judged_source, judged[engine]) for engine in group.renders}
-    choice = two_pass_whole_gate.recheck(judge.prefer_over(held, verdicts), group, (held, verdicts), (span, incumbent), rate)
+    choice = judge.prefer_over(held, verdicts)
+    choice = _defect_choice(group, source, files, (held, verdicts), choice)
+    choice = two_pass_whole_gate.recheck(choice, group, (held, verdicts), (span, incumbent), rate)
+    _log_gate(group, incumbent, held, verdicts, choice)
+    return apply_choice(group, choice, span, incumbent)
+
+
+def _log_gate(group, incumbent, held, verdicts, choice):
+    """The incumbent line and any moved-guard deltas."""
     texts = ", ".join(gate_text(engine, verdict, held, choice) for engine, verdict in verdicts.items())
     shown = HELD_GATE if two_pass_whole_gate.is_held(group, incumbent) else choice
     log_msg(f"    [Two-pass] Incumbent gate: {shown} ({verdict_text(INCUMBENT, held)}, {texts})")
     deltas = deltas_text(verdicts, held)
     if deltas:
         log_msg(f"    [Two-pass] Gate deltas: {deltas}")
-    return apply_choice(group, choice, span, incumbent)
+
+
+def _defect_choice(group, source, files, judged, choice):
+    """The defect residual tie-break, after the ordinary ranking has had first choice."""
+    if not defect_residual.enabled():
+        return choice
+    scores = _defect_scores(group, source, files)
+    return _defect_pick(scores, judged, choice)
+
+
+def _defect_scores(group, source, files):
+    """Reads and logs one group's defect residuals."""
+    scores = defect_residual.read_many(source, files, getattr(group, "gate_defect_map", None))
+    log_msg("    [Two-pass] Defect residuals: " + ", ".join(defect_residual.summary(name, score) for name, score in scores.items()))
+    return scores
+
+
+def _defect_pick(scores, judged, choice):
+    """A residual tie-break only when the normal ranking kept the incumbent."""
+    if choice != INCUMBENT:
+        return choice
+    held, verdicts = judged
+    tied = judge.ties_over(held, verdicts)
+    picked = defect_residual.choose(scores[INCUMBENT], {name: scores[name] for name in tied})
+    return picked or INCUMBENT
 
 
 def judged_files(group, source, files, folder, rate):

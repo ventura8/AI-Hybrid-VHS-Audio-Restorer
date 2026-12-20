@@ -128,10 +128,12 @@ alignment:
   engine unless the ear (`modules/ear/judge.py`, at `ear_listener` "user",
   86.8 dB SPL) prefers the other. The single pass is the incumbent: rendered
   once on the whole tape, it keeps each group's span unless the group render
-  passes every v4 bound guard, moves no `max_move` guard worse and wins
-  outside the ties. Without that gate the ear read SOTI's pause hiss +3.9 dB,
-  Gaudeamus5's pump +13 dB and Vaccin's hiss under programme +0.8 dB. The
-  seams are crossfaded, then the track is synced and muxed once
+  passes the applicable v4 bound rule, moves no `max_move` guard worse and
+  wins outside the ties. Every candidate bound trip refuses it normally;
+  `two_pass_gate_defects` instead holds a trip the incumbent shares against
+  it at the v4 jitter. Without that gate the ear read SOTI's pause hiss
+  +3.9 dB, Gaudeamus5's pump +13 dB and Vaccin's hiss under programme
+  +0.8 dB. The seams are crossfaded, then the track is synced and muxed once
   (`modules/two_pass.py`). A group under the ear's 15 s window is judged
   with the other short groups of its noise cluster, padded with incumbent
   context to 15 s, and the shared winner applies to each member that
@@ -275,6 +277,16 @@ alignment:
   and its template (BUZZ, BUZZT) tie: all off.
   With `two_pass_gate_strict` the `detected` declip threshold still trips,
   alone (DECLIPTS) and with declip-first (DECLIPFS): off.
+  `two_pass_gate_defects` (off) lets an otherwise eligible ranking tie win
+  when it removes at least one audible mapped click, crackle span, dropout
+  or hum event and 20% of the residual, with no kind worse. It refuses
+  programme energy moved over 0.5 dB outside events or an event muted over
+  3 dB. Under the same key, a bound the incumbent already breaks holds a
+  candidate against the incumbent: a new trip, a missing reading or a move
+  worse beyond the v4 jitter still refuses it, while an equal or better
+  shared trip may reach the ranking or defect tie-break. The strict gate
+  still applies on top. Clipping has no reliable residual reading and is not
+  scored (`modules/ear/defect_residual.py`).
   PENDING: MODELS. A mono source is written as
   dual-mono stereo, panned
   before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass

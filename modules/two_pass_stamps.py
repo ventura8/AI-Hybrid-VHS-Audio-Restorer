@@ -66,6 +66,7 @@ NON_RENDER_KEYS = (
     "two_pass_gate_whole_file_check",
     "two_pass_gate_whole_file_cumulative",
     "two_pass_gate_strict",
+    "two_pass_gate_defects",
     "separator_cache_enable",
     "two_pass_concurrent_cathar",
     "two_pass_search",

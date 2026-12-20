@@ -52,7 +52,7 @@ def gate_reason(verdict, held):
 def _refusal(verdict, held, judge):
     """The first of: the guards tripped, the bound guard readings lost, the move guards moved worse (empty: none)."""
     for label, keys in (
-        ("trips", verdict.trips),
+        ("trips", judge.bound_trips(held, verdict)),
         (judge.MISSING_READING, judge.missing_readings(held, verdict)),
         ("moved", judge.moved_worse(held, verdict)),
     ):

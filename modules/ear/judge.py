@@ -15,10 +15,12 @@ hopped by 7.5 s, with the readings that live in the app (`modules/ear/`):
 `RANKING` and `GUARDS` copy the speech grid `scripts/tune_grids/tata_v4.yaml` (ranking and
 the absolute `bound` of each constraint; `tests/unit/test_ear_judge.py` holds them equal), and
 `music_v4.yaml`'s differences are not used: on music the ranking drops the pause entries, whose
-targets were read on speech. A render that trips a guard is out; between two that pass, the
-lower weighted two-sided distance wins only by more than the summed tie bands of the readings
-that decide it, so a tie keeps the rule's pick. The sibilance and learned (MOS, ASR) readings
-of the harness are not here: they need models the app does not load for this.
+targets were read on speech. Normally a render that trips a guard is out; under
+`two_pass_gate_defects`, a bound the incumbent also trips is instead held against it at the v4
+jitter. Between eligible renders, the lower weighted two-sided distance wins only by more than
+the summed tie bands of the readings that decide it, so a tie keeps the rule's pick. The
+sibilance and learned (MOS, ASR) readings of the harness are not here: they need models the app
+does not load for this.
 """
 
 import tempfile
@@ -100,6 +102,10 @@ STRICT_HISS_GUARDS = {
     "hiss_prog_excess_all_db.output.median": ("up", 0.45, None),
     "hiss_pause_excess_db.output.median": ("up", 0.35, None),
 }
+# The v4 loop's fallback tolerance for a constraint without a measured or
+# ranked jitter band (`reward.CONSTRAINT_TIE_EPSILON`).  The app has no
+# per-run jitter report, so the defect gate never grants a wider tolerance.
+BOUND_GUARD_JITTER = 0.01
 INCUMBENT = "incumbent"
 # Which way is worse for the tail of a reading not in GUARDS (the hiss excesses: higher).
 WORSE_UP = {"hiss_pause_excess_db", "hiss_prog_excess_db", "hiss_prog_excess_all_db"}
@@ -279,14 +285,19 @@ def judge(source_wav, output_wav):
 
     The whole-file signals live in a scratch folder beside the render (`Scratch`), removed on return; on a failure
     the traceback's frames are cleared first, so no mapped file stays open."""
+    return with_scratch(output_wav, lambda scratch: _judge_on(source_wav, output_wav, scratch.allocate))
+
+
+def with_scratch(output_wav, read):
+    """Runs ``read(Scratch)`` with a temporary disk-backed workspace beside ``output_wav``."""
     folder = Path(tempfile.mkdtemp(prefix=SCRATCH_PREFIX, dir=Path(output_wav).parent))
     try:
-        return _judge_on(source_wav, output_wav, Scratch(folder).allocate)
+        return read(Scratch(folder))
     except BaseException as exc:
         traceback.clear_frames(exc.__traceback__)
         raise
     finally:
-        # Every memmap is a local of `_judge_on`, gone on return; `remove_scratch` collects any cycle still holding
+        # Every memmap is local to the callback, gone on return; `remove_scratch` collects any cycle still holding
         # one, retries the delete Windows refuses while a view is mapped, and logs a WARNING if the folder stays (the
         # work directory's sweep removes it later, `hygiene.sweep_judge_scratch`).
         hygiene.remove_scratch(folder)
@@ -301,6 +312,17 @@ def _judge_on(source_wav, output_wav, allocate):
     pair = [source, output]
     del source, output
     return judge_memo.verdict(key, lambda: _judged_handed(pair, rate, allocate))
+
+
+def aligned_files(source_wav, output_wav, allocate):
+    """Two files as the judge's aligned, gain-matched mono pair, plus rate, alignment and pre-alignment lengths."""
+    source, rate = _mono(source_wav, allocate)
+    output, output_rate = _mono(output_wav, allocate)
+    output = _to_rate(output, output_rate, rate, allocate)
+    lengths = (len(source), len(output))
+    pair = [_widened(source, allocate), _widened(output, allocate)]
+    aligned_source, aligned_output, alignment = audio_io.aligned_pair(pair.pop(0), pair.pop(0), rate, owned=True, allocate=allocate)
+    return aligned_source, aligned_output, rate, alignment, lengths
 
 
 def _judged_handed(pair, rate, allocate=np.empty):
@@ -424,9 +446,10 @@ def _worse_past_limit(held, moved, rule):
 
 
 def prefer_over(incumbent, candidates):
-    """`INCUMBENT` unless a candidate of `{name: Verdict}` passes every guard, moves no `move_guards()` reading worse than
-    the incumbent by more than its max_move, and wins on the readings both carry outside the ties; then the candidate
-    that wins by most. An unread incumbent is kept: there is nothing to hold a candidate to."""
+    """`INCUMBENT` unless a candidate of `{name: Verdict}` passes the applicable bound rule, loses no reading, moves no
+    `move_guards()` reading worse than the incumbent by more than its max_move, and wins on the readings both carry
+    outside the ties; then the candidate that wins by most. An unread incumbent is kept: there is nothing to hold a
+    candidate to."""
     if incumbent.distance is None:
         return INCUMBENT
     winners = _winners(incumbent, candidates)
@@ -446,9 +469,53 @@ def _eligible_margin(incumbent, candidate):
 
 
 def _eligible(incumbent, candidate):
-    """Passes every bound guard, reads every one the incumbent or the source read, and trips no `move_guards()` reading
-    against the incumbent."""
-    return candidate.passes and not missing_readings(incumbent, candidate) and not moved_worse(incumbent, candidate)
+    """Passes the applicable bound rule, reads every required guard and trips no move rule against the incumbent."""
+    return (
+        candidate.distance is not None
+        and not bound_trips(incumbent, candidate)
+        and not missing_readings(incumbent, candidate)
+        and not moved_worse(incumbent, candidate)
+    )
+
+
+def bound_trips(incumbent, candidate):
+    """The candidate's absolute-bound trips that still exclude it.
+
+    With the defect gate off this is exactly ``candidate.trips``.  With it
+    on, a bound both renders trip is held against the incumbent instead:
+    only a move worse beyond the v4 jitter remains a trip.
+    """
+    if candidate.distance is None:
+        return candidate.trips
+    from modules import config
+
+    if not config.TWO_PASS_GATE_DEFECTS:
+        return candidate.trips
+    return [key for key in candidate.trips if not _shared_bound_trip_allowed(incumbent, candidate, key)]
+
+
+def _shared_bound_trip_allowed(incumbent, candidate, key):
+    """Whether both renders trip ``key`` and the candidate is no worse beyond its jitter."""
+    if not _shared_bound_trip(incumbent, key):
+        return False
+    held, moved = incumbent.readings.get(key), candidate.readings.get(key)
+    if not all(_finite(value) for value in (held, moved)):
+        return False
+    worse = GUARDS[key][0]
+    sign = 1.0 if worse == "up" else -1.0
+    return sign * (float(moved) - float(held)) <= _guard_jitter(key)
+
+
+def _shared_bound_trip(incumbent, key):
+    """Whether ``key`` is a known absolute-bound trip on the incumbent."""
+    return key in GUARDS and key in incumbent.trips
+
+
+def _guard_jitter(key):
+    """The in-app v4 jitter tolerance for ``key``."""
+    ranked = RANKING.get(key)
+    strict = STRICT_HISS_GUARDS.get(key)
+    return max(BOUND_GUARD_JITTER, ranked[4] if ranked else 0.0, strict[1] if strict else 0.0)
 
 
 MISSING_READING = "missing reading"
@@ -476,10 +543,25 @@ def _margin(incumbent, candidate):
     return held - moved - max(held_tie, moved_tie)
 
 
+def ties_over(incumbent, candidates):
+    """Names of eligible candidates no worse than `incumbent` outside the common ranking's tie band."""
+    return [name for name, candidate in candidates.items() if _eligible(incumbent, candidate) and _inside_tie(incumbent, candidate)]
+
+
+def _inside_tie(incumbent, candidate):
+    """Whether the common ranking reads `candidate` within its tie band of `incumbent` (a win is included)."""
+    common = set(incumbent.readings) & set(candidate.readings) & set(RANKING)
+    held, held_tie = distance(_only(incumbent.readings, common), incumbent.music)
+    moved, moved_tie = distance(_only(candidate.readings, common), incumbent.music)
+    if held is None:
+        return False
+    return moved - held <= max(held_tie, moved_tie)
+
+
 def provisional_trips(incumbent, candidate):
     """The `move_guards()` keys `candidate` trips on its move alone, when that is its only failure: it passes every
-    bound guard and learned veto, no tripped reading is lost or past its bound, and it wins outside the ties. Empty
-    otherwise (the gate's refusal stands)."""
+    applicable bound rule and learned veto, no tripped reading is lost or past its bound, and it wins outside the
+    ties. Empty otherwise (the gate's refusal stands)."""
     keys = moved_worse(incumbent, candidate) if _readable(incumbent, candidate) else []
     return keys if _move_only(incumbent, candidate, keys) and _wins(incumbent, candidate) else []
 
@@ -495,8 +577,13 @@ def _wins(incumbent, candidate):
 
 
 def _readable(incumbent, candidate):
-    """The incumbent was read and the candidate passes every bound guard and veto, with no bound guard reading lost."""
-    return incumbent.distance is not None and candidate.passes and not missing_readings(incumbent, candidate)
+    """The incumbent was read and the candidate passes the applicable bound and missing-reading rules."""
+    return (
+        incumbent.distance is not None
+        and candidate.distance is not None
+        and not bound_trips(incumbent, candidate)
+        and not missing_readings(incumbent, candidate)
+    )
 
 
 def _bound_trip(incumbent, candidate, key):

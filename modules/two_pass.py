@@ -25,11 +25,12 @@ follow pass 1's rows (a zero table still keeps the bytes).
 The single pass is the incumbent (2026-12-01: the ear read v1.5.0's two-pass worse than it on
 three Tata tapes, SOTI's pause hiss tail +3.9 dB, Gaudeamus5's pump +13.3, Vaccin's hiss under
 the programme +0.8). It is rendered once on the whole tape, cut at each group's pieces, and a
-group keeps that span unless a render of its own passes every guard, moves no reading of
-`judge.MOVE_GUARDS` past its `max_move` against it, and wins outside the ties
-(`judge.prefer_over`). When every group keeps it, the incumbent render is muxed as it is. In auto the incumbent runs the engine
-with the whole tape's AUTO strategy, as `processing._process_auto_mode` does. APL's music stem path
-(`apl_music_stem_path`, off by default) is not used inside two-pass: `render` runs the mode's `restore_step`.
+group keeps that span unless a render of its own passes the incumbent gate's applicable bound
+rule, moves no reading of `judge.MOVE_GUARDS` past its `max_move` against it, and wins outside
+the ties (`judge.prefer_over`). When every group keeps it, the incumbent render is muxed as it
+is. In auto the incumbent runs the engine with the whole tape's AUTO strategy, as
+`processing._process_auto_mode` does. APL's music stem path (`apl_music_stem_path`, off by
+default) is not used inside two-pass: `render` runs the mode's `restore_step`.
 
 `two_pass_model_switch` and `two_pass_region_select` (both off) add candidates to the same gate and join a kept one
 through the gain-domain blend (`modules/two_pass_switch.py`, `modules/region_blend.py`).
@@ -210,6 +211,7 @@ class Group:
     defect_map: dict = None
     cathar_repair_map: dict = None
     notch_span_map: dict = None
+    gate_defect_map: dict = None
     source: Path = None
     pending: bool = False
     number: int = 0
