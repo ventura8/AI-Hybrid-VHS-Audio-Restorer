@@ -18,7 +18,8 @@ def _configured(settings):
 
 
 @pytest.mark.parametrize(
-    "key", ["cathar_declip_confined", "ear_judge_prefer_music", "separator_cache_enable", "two_pass_concurrent_cathar"]
+    "key",
+    ["cathar_declip_confined", "ear_judge_prefer_music", "separator_cache_enable", "two_pass_concurrent_cathar", "two_pass_parallel"],
 )
 def test_quoted_false_disables_switch(key):
     assert _configured({key: "false"})[key] is False

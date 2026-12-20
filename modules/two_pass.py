@@ -40,6 +40,7 @@ import copy
 import hashlib
 import json
 import sys
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -52,8 +53,10 @@ from . import (
     two_pass_cathar_auto,
     two_pass_cluster,
     two_pass_concurrency,
+    two_pass_parallel,
     two_pass_reuse,
     two_pass_search,
+    two_pass_stage_share,
     two_pass_switch,
     vhs_analysis,
     vhs_segments,
@@ -207,6 +210,8 @@ APL, CATHAR, AUTO = "auto_pure_linear", "cathar", "auto"
 MODES = (AUTO, APL, CATHAR)
 # The pre-conditioned audio each render folder's chain ran on (the whole tape's, for the switch's tape prints).
 PRECONDITIONED = {}
+_PRECONDITIONED_LOCK = threading.Lock()
+_SCAN_LOCK = threading.Lock()
 
 
 @dataclass
@@ -295,9 +300,18 @@ def _memo_scan(source, engine):
     if not Path(source).is_file():
         return _scan(source, engine)
     key = (file_sha256(source), engine)
-    if key not in _SCAN_MEMO:
-        _SCAN_MEMO[key] = _scan(source, engine)
-    return copy.deepcopy(_SCAN_MEMO[key])
+    with _SCAN_LOCK:
+        if key not in _SCAN_MEMO:
+            _SCAN_MEMO[key] = _shared_scan(source, engine)
+        return copy.deepcopy(_SCAN_MEMO[key])
+
+
+def _shared_scan(source, engine):
+    """`_scan`, reused from the job cache when the same file and engine were scanned already."""
+    if not two_pass_stage_share.active():
+        return _scan(source, engine)
+    share_key = two_pass_stage_share.key_of(file_sha256(source), engine, config_digest())
+    return two_pass_stage_share.through_scan(share_key, lambda: _scan(source, engine))
 
 
 def _mode(engine):
@@ -345,7 +359,8 @@ def _chain(processing, where, engine, strategy, duration):
     """The engine's pre-conditioning and restore step in `engine_dir`; `where` is `(source, folder, engine_dir)`."""
     source, folder, engine_dir = where
     clean, strategy = processing._resolve_preconditioned_audio(engine_dir, source, duration, engine, strategy)
-    PRECONDITIONED[str(Path(folder))] = clean
+    with _PRECONDITIONED_LOCK:
+        PRECONDITIONED[str(Path(folder))] = clean
     step, dir_name = _mode(engine).restore_step(strategy)
     out_dir = engine_dir / dir_name
     out_dir.mkdir(exist_ok=True)
@@ -606,7 +621,7 @@ def _tape_scan(mode, original):
     with (`processing._process_auto_mode`); in a fixed mode the mode and None (`render_incumbent` scans for it)."""
     if mode != AUTO:
         return mode, None
-    strategy = _scan(original, AUTO)
+    strategy = _memo_scan(original, AUTO)
     return strategy.get("mode"), strategy
 
 
@@ -648,7 +663,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     so its output keeps its bytes.
     """
     _SCAN_MEMO.clear()
-    with two_pass_cathar_auto.running(mode), clip_tape(original_wav):
+    with two_pass_cathar_auto.running(mode), clip_tape(original_wav), two_pass_stage_share.job(work_dir):
         segmentation = _segmentation(original_wav, work_dir)
         if len(segmentation.scenes) < 2:
             log_msg("  [Two-pass] Pass 1: one scene: the single pass runs on the whole tape.")
@@ -662,8 +677,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
             wow_correct.discard(original_wav, source_wav)
             return False
         folder = Path(work_dir) / "two_pass"
-        incumbent = render_incumbent(original_wav, folder, tape_engine, tape_strategy, video_dur)
-        incumbent.alternates = two_pass_switch.render_alternates(original_wav, folder, incumbent, video_dur)
+        incumbent = two_pass_parallel.tape_renders(original_wav, folder, tape_engine, tape_strategy, video_dur)
         with mains_vote.tape_family(original_wav):
             restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
         _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))

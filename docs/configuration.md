@@ -2587,6 +2587,33 @@ cold; the whole 15 s clip 21.0 s against 23.2 s. No cuDNN
 benchmark or padding state survives between calls: the stems match sample
 for sample.
 
+### Pass 2 parallel schedule
+
+`two_pass_parallel` (on) is scheduling only: both values keep every decoded
+sample. With it on, a whole-tape cathar candidate (CPU) runs on a worker
+beside the APL incumbent or the APL candidate when free RAM, commit headroom
+and VRAM pass the same guards as the concurrent cathar group renders
+(`modules/two_pass_parallel.py`, `modules/two_pass_concurrency.py`). Context
+variables are copied onto the worker at submit time; each candidate keeps
+its own folder. The worker holds its RAM reservation for the overlap. When
+the guards refuse, the serial order of earlier releases runs. An exception
+or an out-of-memory failure fails or falls back as the serial path
+does (`memory_guard.reraise_unrecoverable`). The incumbent gate reads each
+group's source once (`modules/ear/judge_memo.py`) and may judge candidates
+in two threads when 2 GB of RAM is free; the verdicts are taken in name
+order. Off, renders and the gate stay serial.
+
+Identical stage work of one job is reused from
+`<work_dir>/stage_share` (`modules/two_pass_stage_share.py`): the scan,
+pre-conditioning, the neural pair when the input bytes and settings match,
+and the quantile print. The cache is deny-by-default (those four stages
+only) and stores nothing that logged a WARNING or ERROR. A whole-tape
+candidate whose engine, maps and idle overrides make it the incumbent's
+render reuses the incumbent audio and counts as a tie
+(`modules/two_pass_skip.py`); when the proof is incomplete the candidate
+renders. `scripts/check_two_pass_identity.py` renders given clips in a
+baseline checkout and this one and compares decoded samples.
+
 ### Concurrent cathar renders
 
 `two_pass_concurrent_cathar` (on) renders two-pass's cathar

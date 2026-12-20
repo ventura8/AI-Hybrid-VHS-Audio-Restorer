@@ -141,6 +141,9 @@ the Antigravity agent system.
     `breathing_v2` class (audible compander breathing, 6-12 dB) that
     realistic-v2's `breathing` cannot show; every other fixture keeps its
     bytes;
+  - `scripts/check_two_pass_identity.py`: renders given clips in a
+    baseline checkout and this one (`--baseline`, `--clips`, `--out`),
+    compares decoded samples, and reports two-pass per-step seconds;
   - `scripts/region_select_study.py` (`python -m scripts.region_select_study`):
     `two_pass_region_select` studied offline on stored whole-tape renders: per
     group the ear's pick (`judge.prefer_over`, incumbent fallback), the winners

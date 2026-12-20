@@ -103,12 +103,12 @@ READ_SITES = {
     # The warped repair spans enter the strategy before the neural cache lookup.
     "two_pass_repair_events": ("TWO_PASS_REPAIR_EVENTS", {"two_pass.py:*", "two_pass_maps.py:warped_events"}),
     # The defect map reaches the chain only through the group strategy (keyed); the print source is post-neural.
-    "two_pass_defect_repair": ("TWO_PASS_DEFECT_REPAIR", {"two_pass_maps.py:*"}),
+    "two_pass_defect_repair": ("TWO_PASS_DEFECT_REPAIR", {"two_pass_maps.py:*", "two_pass_skip.py:*"}),
     "two_pass_repair_before_print": (
         "TWO_PASS_REPAIR_BEFORE_PRINT",
-        {"event_repair.py:print_source", "two_pass_maps.py:*", "reference_suppress.py:_rbp_tags"},
+        {"event_repair.py:print_source", "two_pass_maps.py:*", "reference_suppress.py:_rbp_tags", "two_pass_skip.py:*"},
     ),
-    "two_pass_whole_repair": ("TWO_PASS_WHOLE_REPAIR", {"two_pass_maps.py:*"}),
+    "two_pass_whole_repair": ("TWO_PASS_WHOLE_REPAIR", {"two_pass_maps.py:*", "two_pass_skip.py:*"}),
     # The whole-file gate uses the hop to stitch the final partial row after rendering.
     "two_pass_hop_ms": ("TWO_PASS_HOP_MS", {"two_pass.py:*", "defect_map.py:settings_digest", "two_pass_whole_gate.py:stitch_groups"}),
     "two_pass_event_max_s": ("TWO_PASS_EVENT_MAX_S", {"two_pass.py:*"}),
@@ -150,6 +150,16 @@ READ_SITES = {
     "two_pass_concurrent_cathar": (
         "TWO_PASS_CONCURRENT_CATHAR",
         {"two_pass_concurrency.py:*", "batch_jobs.py:concurrent_render_ram_gb", "two_pass_stamps.py:<module>"},
+    ),
+    "two_pass_parallel": (
+        "TWO_PASS_PARALLEL",
+        {
+            "two_pass_parallel.py:*",
+            "two_pass.py:*",
+            "two_pass_switch.py:*",
+            "two_pass_incumbent.py:*",
+            "two_pass_stamps.py:<module>",
+        },
     ),
     "two_pass_candidates": (
         "TWO_PASS_CANDIDATES",

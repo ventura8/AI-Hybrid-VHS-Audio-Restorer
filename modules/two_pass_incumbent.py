@@ -11,7 +11,7 @@ from pathlib import Path
 import soundfile as sf
 
 from . import config as cfg
-from . import two_pass_cathar_auto, two_pass_cluster, two_pass_whole_gate
+from . import two_pass_cathar_auto, two_pass_cluster, two_pass_parallel, two_pass_whole_gate
 from .ear import defect_residual, judge
 from .gate_text import HELD_GATE, deltas_text, gate_text, verdict_text
 from .two_pass_group_presets import configured_model_stamps
@@ -80,7 +80,7 @@ def render_incumbent(original, folder, engine, strategy=None, duration=None):
     tape's hum and whistle spans, so its surgical notches run only there (`modules/notch_spans.py`); with `two_pass_repair_before_print` and
     `two_pass_defect_repair` its prints learn from the repaired tape (`two_pass_maps.with_print_map`).
     """
-    strategy = two_pass_cathar_auto.for_render(engine, _tp()._scan(original, engine) if strategy is None else strategy)
+    strategy = two_pass_cathar_auto.for_render(engine, _tp()._memo_scan(original, engine) if strategy is None else strategy)
     strategy = with_tape_maps(folder, original, strategy)
     frames = sf.info(str(original)).frames
     fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, frames, duration, config_digest(), *configured_model_stamps(engine)))
@@ -100,8 +100,10 @@ def gate(group, source, folder, incumbent, rate):
     span = cut_incumbent(incumbent.path, group, folder / "incumbent.wav", rate)
     files = {INCUMBENT: span, **group.renders}
     judged_source, judged = judged_files(group, source, files, folder, rate)
-    held = judge.judge(judged_source, judged[INCUMBENT])
-    verdicts = {engine: judge.judge(judged_source, judged[engine]) for engine in group.renders}
+    names = [INCUMBENT, *group.renders]
+    verdicts_all = two_pass_parallel.judge_named(judged_source, judged, names)
+    held = verdicts_all[INCUMBENT]
+    verdicts = {engine: verdicts_all[engine] for engine in group.renders}
     choice = judge.prefer_over(held, verdicts)
     choice = _defect_choice(group, source, files, (held, verdicts), choice)
     choice = two_pass_whole_gate.recheck(choice, group, (held, verdicts), (span, incumbent), rate)

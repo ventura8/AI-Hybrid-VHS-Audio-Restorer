@@ -973,6 +973,7 @@ _BOOL_CONFIG_FIELDS = (
     ("ear_judge_prefer_music", False),
     ("separator_cache_enable", True),
     ("two_pass_concurrent_cathar", True),
+    ("two_pass_parallel", True),
     # Per-region choice between whole-tape renders (`two_pass_region_candidates`), through the same gate and blend.
     # Off until the ear confirms it.
     ("two_pass_region_select", False),
@@ -1869,6 +1870,7 @@ DFN_ATTEN_LIM_DB = float(CONFIG.get("dfn_atten_lim_db", 24.0))
 # two-pass's cathar renders on a worker beside the APL ones (modules/two_pass_concurrency.py).
 SEPARATOR_CACHE_ENABLE = bool(CONFIG.get("separator_cache_enable", True))
 TWO_PASS_CONCURRENT_CATHAR = bool(CONFIG.get("two_pass_concurrent_cathar", True))
+TWO_PASS_PARALLEL = bool(CONFIG.get("two_pass_parallel", True))
 TWO_PASS_SEARCH = bool(CONFIG.get("two_pass_search", False))
 TWO_PASS_SEARCH_KNOBS = dict(CONFIG.get("two_pass_search_knobs") or {})
 TWO_PASS_WOW_CORRECT = bool(CONFIG.get("two_pass_wow_correct", False))

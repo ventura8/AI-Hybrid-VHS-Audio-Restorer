@@ -29,16 +29,18 @@ import numpy as np
 import soundfile as sf
 
 from . import config as cfg
-from . import model_switch, region_blend, two_pass_cathar_auto, two_pass_maps
+from . import model_switch, region_blend, two_pass_cathar_auto, two_pass_maps, two_pass_parallel
 from . import two_pass_presets as presets
 from .tonal_persistence import material_is_music
 from .two_pass_group_presets import candidate_key
 from .two_pass_maps import timeline_enabled, write_timeline
+from .two_pass_skip import same_as_incumbent
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
 from .utils import log_msg
 
 APL, CATHAR = presets.APL, presets.CATHAR
+_MISSING = object()
 SWITCH_PREFIX, REGION_PREFIX = "switch_", "region_"
 SWITCH_PAD_S = 8.0
 CONTEXT_KEY = "tape_context_dir"
@@ -221,18 +223,89 @@ def _cathar_print(incumbent, reference, root):
         return None
 
 
+def region_select_on():
+    """Whether whole-tape region candidates are rendered."""
+    return bool(cfg.TWO_PASS_REGION_SELECT)
+
+
 @timed("incumbent alternates")
-def render_alternates(original, folder, incumbent, duration):
+def render_alternates(original, folder, incumbent, duration, held=None):
     """`{name: wav}`: the whole tape rendered per `two_pass_region_candidates` entry (`two_pass_region_select`); an
     entry that cannot run or fails is left out with a line in the log."""
     if not cfg.TWO_PASS_REGION_SELECT:
         return {}
     rendered = {}
     for name in cfg.TWO_PASS_REGION_CANDIDATES:
-        wav = _alternate(original, Path(folder), incumbent, (name, duration))
+        wav = _alternate_held(original, Path(folder), incumbent, (name, duration), held)
         if wav is not None:
             rendered[name] = wav
     return rendered
+
+
+def start_cathar_alternate(held):
+    """Starts the first runnable cathar region candidate on `held`'s worker."""
+    for name in cfg.TWO_PASS_REGION_CANDIDATES:
+        engine, overrides = _alternate_spec(name)
+        if engine == CATHAR and _tp()._engine_available(CATHAR):
+            ram_gb = two_pass_parallel.need_gb(float(held["duration"] or 0.0), CATHAR)
+            held["futures"][name] = two_pass_parallel.submit_cathar(
+                held["pool"], lambda n=name, o=overrides: _render_named(held, n, o), ram_gb
+            )
+            return
+
+
+def render_apl_beside(held):
+    """APL region candidates on this thread while the cathar incumbent runs on the worker."""
+    original, folder, duration = held["original"], Path(held["folder"]), held["duration"]
+    dummy = _tp().Incumbent(Path(original), {}, engine=CATHAR)
+    for name in cfg.TWO_PASS_REGION_CANDIDATES:
+        engine, _overrides = _alternate_spec(name)
+        if engine == APL:
+            held.setdefault("early", {})[name] = _alternate(original, folder, dummy, (name, duration))
+
+
+def _render_named(held, name, overrides):
+    """The whole-tape cathar candidate `name`; the incumbent is filled in later for the stamp."""
+    original, folder, duration = held["original"], held["folder"], held["duration"]
+    where = Path(folder) / f"{REGION_PREFIX}{presets.candidate_stem(name)}"
+    incumbent = held.get("incumbent")
+    engine = CATHAR
+    if incumbent is None:
+        incumbent = _tp().Incumbent(Path(original), {}, engine=APL)
+    return _render_alternate(original, where, incumbent, (engine, overrides, duration))
+
+
+def _alternate_held(original, folder, incumbent, what, held):
+    """`_alternate`, taking a queued cathar render from `held` when one was started."""
+    if held is not None:
+        held["incumbent"] = incumbent
+    taken = _taken_alternate(what[0], held)
+    if taken is not _MISSING:
+        return taken
+    return _alternate(original, folder, incumbent, what)
+
+
+def _taken_alternate(name, held):
+    """A queued or early alternate of `name`, or `_MISSING` when this thread should render it."""
+    if held is None:
+        return _MISSING
+    early = held.get("early") or {}
+    if name in early:
+        return early.pop(name)
+    future = held.get("futures", {}).pop(name, None)
+    return _MISSING if future is None else _future_wav(name, future)
+
+
+def _future_wav(name, future):
+    """The worker's wav, or None after the same WARNING a serial failure logs."""
+    from . import memory_guard
+
+    try:
+        return future.result()
+    except Exception as exc:
+        memory_guard.reraise_unrecoverable(exc)
+        log_msg(f"    [Two-pass] WARNING: region candidate {name} failed ({exc}); left out.", level="WARNING")
+        return None
 
 
 def _alternate_spec(name):
@@ -252,6 +325,9 @@ def _alternate(original, folder, incumbent, what):
     if not _runnable(engine, overrides, incumbent):
         log_msg(f"    [Two-pass] Region candidate {name}: the incumbent itself, unknown or not installed; skipped.")
         return None
+    if same_as_incumbent(engine, overrides, incumbent, folder, original):
+        log_msg(f"    [Two-pass] Region candidate {name}: same as the incumbent; reused, counted as a tie.")
+        return Path(incumbent.path)
     try:
         where = folder / f"{REGION_PREFIX}{presets.candidate_stem(name)}"
         return _render_alternate(original, where, incumbent, (engine, overrides, duration))
@@ -280,7 +356,7 @@ def _render_alternate(original, where, incumbent, spec):
     a preset child."""
     tp = _tp()
     engine, overrides, duration = spec
-    strategy = incumbent.strategy if engine == incumbent.engine else tp._scan(original, engine)
+    strategy = incumbent.strategy if engine == incumbent.engine else tp._memo_scan(original, engine)
     with two_pass_maps.overriding(overrides):
         strategy = two_pass_maps.with_tape_maps(where.parent, original, strategy)
     frames = sf.info(str(original)).frames
