@@ -92,6 +92,38 @@ def test_search_rejects_a_numeric_grid_for_a_text_setting(capsys):
     assert "sync_method" in capsys.readouterr().out
 
 
+def test_search_keeps_boolean_setting_with_binary_grid(capsys):
+    defaults = dict(config.CONFIG)
+    knobs = {search.APL: [{"key": "enable_pause_floor", "grid": [0, 1]}]}
+    config._apply_user_config(defaults, {"two_pass_search": True, "two_pass_search_knobs": knobs})
+    assert defaults["two_pass_search_knobs"] == {search.APL: [{"key": "enable_pause_floor", "grid": [0.0, 1.0]}]}
+    assert not capsys.readouterr().out
+
+
+def test_search_evaluates_false_for_boolean_setting_from_true():
+    defaults = dict(config.CONFIG)
+    knobs = [{"key": "enable_pause_floor", "grid": [0.0, 1.0]}]
+    seen = []
+
+    def evaluate(overrides):
+        seen.append(dict(overrides))
+        return ("off", _verdict(5.0)) if overrides["enable_pause_floor"] == 0.0 else ("on", _verdict(10.0))
+
+    spec = search.Search(knobs, defaults, _verdict(20.0), evaluate)
+    state = search.run(spec, "on", _verdict(10.0))
+    assert seen[0] == {"enable_pause_floor": 0.0}
+    assert state.overrides == {"enable_pause_floor": 0.0}
+    assert config._coerce_bool(state.overrides["enable_pause_floor"], "enable_pause_floor", True) is False
+
+
+def test_search_rejects_non_binary_grid_for_boolean_setting(capsys):
+    raw = [{"key": "enable_pause_floor", "grid": [0, 2]}, *KNOBS]
+    defaults = {"enable_pause_floor": True, FILL: 18.0, "two_pass_search_knobs": {search.APL: raw}}
+    search.normalize(defaults, set(defaults))
+    assert defaults["two_pass_search_knobs"] == {search.APL: KNOBS}
+    assert "enable_pause_floor" in capsys.readouterr().out
+
+
 def test_the_knob_table_is_validated(capsys):
     known = {FILL, "cathar_alpha", "two_pass_enable"}
     assert search.normalize_knobs(None, known) == search.normalize_knobs("x", known) == search.default_knobs()

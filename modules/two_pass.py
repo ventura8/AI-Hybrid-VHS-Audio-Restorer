@@ -44,8 +44,9 @@ from pathlib import Path
 
 import soundfile as sf
 
-from . import config as cfg
 from . import (
+    analysis_timeline,
+    config,
     mains_vote,
     two_pass_cathar_auto,
     two_pass_cluster,
@@ -92,6 +93,7 @@ from .two_pass_incumbent import (
 from .two_pass_maps import (
     set_group_maps,
     stamp_maps,
+    timeline_enabled,
     warped_events,
     with_maps,
     write_defect_map,
@@ -138,6 +140,9 @@ from .two_pass_stitch import (
 # logging only, no audio or verdict reads them. `run` also starts and ends with the ear's memos cleared (`judge_memo`).
 from .two_pass_timing import timed, timed_run
 from .utils import log_msg
+
+# Kept as the module's long-standing public test and integration alias.
+cfg = config
 
 # The re-exported names (the module's own stay importable as before).
 __all__ = [
@@ -230,7 +235,7 @@ class Group:
 
 def wanted(mode):
     """Whether the two-pass flow applies to `mode`."""
-    return cfg.TWO_PASS_ENABLE and mode in MODES
+    return config.TWO_PASS_ENABLE and mode in MODES
 
 
 def group_scenes(scenes):
@@ -328,7 +333,10 @@ def _render_now(source, folder, engine, strategy, duration=None):
     engine_dir = Path(folder) / engine
     strategy = two_pass_cathar_auto.for_render(engine, strategy)
     wanted = two_pass_reuse.digest(folder, engine, strategy)
-    return two_pass_reuse.guarded(engine_dir, wanted, lambda: _chain(processing, (source, folder, engine_dir), engine, strategy, duration))
+    with analysis_timeline.render_timeline(folder, timeline_enabled()):
+        return two_pass_reuse.guarded(
+            engine_dir, wanted, lambda: _chain(processing, (source, folder, engine_dir), engine, strategy, duration)
+        )
 
 
 def _chain(processing, where, engine, strategy, duration):
@@ -351,7 +359,7 @@ def rule_engine(mode, group, tape_engine):
     """
     if mode != AUTO:
         return mode
-    if not cfg.TWO_PASS_ENGINE_PER_SCENE:
+    if not config.TWO_PASS_ENGINE_PER_SCENE:
         return None
     return _auto_engine(group, tape_engine)
 
@@ -359,7 +367,7 @@ def rule_engine(mode, group, tape_engine):
 def _auto_engine(group, tape_engine):
     """In auto, cathar on a damaged group when the rule asks for it, else the tape's engine when it is one of two-pass."""
     damaged = group.key[2] or group.key[3]
-    if cfg.TWO_PASS_RULE_DAMAGE_CATHAR and damaged:
+    if config.TWO_PASS_RULE_DAMAGE_CATHAR and damaged:
         return CATHAR
     return tape_engine if tape_engine in (APL, CATHAR) else None
 
@@ -375,7 +383,7 @@ def _ear_pick(group, source, folder, default):
             group.strategies[engine] = strategy
             group.renders[engine] = render(source, folder, engine, strategy)
         verdicts[engine] = judge.judge(source, group.renders[engine])
-    choice = judge.prefer(verdicts, default, cfg.EAR_JUDGE_PREFER_MUSIC)
+    choice = judge.prefer(verdicts, default, config.EAR_JUDGE_PREFER_MUSIC)
     _warn_unread(verdicts, default)
     entries = ", ".join(verdict_text(e, v) for e, v in verdicts.items())
     log_msg(f"    [Two-pass] Ear pick: {choice} (rule {default}; {entries})" + pick_replay_text(verdicts, judge.RANKING))
@@ -434,7 +442,7 @@ def _render_other(mode, group, where, engine):
 
 def _wants_ear_pick(mode, group, rate):
     """True when auto lets the ear choose the engine of a group this long."""
-    return mode == AUTO and cfg.TWO_PASS_ENGINE_EAR_PICK and group.seconds(rate) >= cfg.TWO_PASS_EAR_PICK_MIN_S
+    return mode == AUTO and config.TWO_PASS_ENGINE_EAR_PICK and group.seconds(rate) >= config.TWO_PASS_EAR_PICK_MIN_S
 
 
 def _sync_method(groups):
@@ -450,9 +458,9 @@ def _log_scenes(segmentation, rate):
 
 @timed("pass 1")
 def _segmentation(original, work_dir):
-    analysis = vhs_analysis.analyse(original, work_dir, cfg.TWO_PASS_HOP_MS / 1000.0)
-    searcher = (cfg.TWO_PASS_SEGMENTER, cfg.TWO_PASS_BOCPD_LAMBDA)
-    segmentation = vhs_segments.segment(analysis, vhs_segments.MIN_SCENE_S, cfg.TWO_PASS_EVENT_MAX_S, searcher)
+    analysis = vhs_analysis.analyse(original, work_dir, config.TWO_PASS_HOP_MS / 1000.0)
+    searcher = (config.TWO_PASS_SEGMENTER, config.TWO_PASS_BOCPD_LAMBDA)
+    segmentation = vhs_segments.segment(analysis, vhs_segments.MIN_SCENE_S, config.TWO_PASS_EVENT_MAX_S, searcher)
     (Path(work_dir) / "vhs_segments.json").write_text(segmentation.to_json(), encoding="utf-8")
     write_defect_map(original, work_dir, analysis)
     return segmentation
@@ -462,7 +470,7 @@ def _group_stamp(group, pad, tape, events):
     """The fingerprint of a group's render inputs: its scenes, the padding, its key, `tape`, the events it repairs and
     the configuration; an APL group also its models' weights (`configured_model_stamps`)."""
     bounds = [(scene.start, scene.stop) for scene in group.scenes]
-    repaired = list(events) if cfg.TWO_PASS_REPAIR_EVENTS else []
+    repaired = list(events) if config.TWO_PASS_REPAIR_EVENTS else []
     return fingerprint(
         bounds, pad, list(group.key), list(tape), repaired, config_digest(), *stamp_maps(group), *configured_model_stamps(group.engine)
     )
@@ -507,7 +515,7 @@ def _prepare_group(index, group, where):
     group.number = index + 1
     source = write_group_source(original, group, group_dir, pad)
     write_timeline(folder, group_dir, group.pieces)
-    if cfg.TWO_PASS_REPAIR_EVENTS:
+    if config.TWO_PASS_REPAIR_EVENTS:
         group.events = group_events(events, group, rate)
     return source
 
@@ -534,7 +542,7 @@ def _wants_cathar(mode, group, rate, tape):
     """Whether `_decide` renders cathar for `group`; `tape` is `(tape_engine, incumbent)`."""
     tape_engine, incumbent = tape
     engine = rule_engine(mode, group, tape_engine)
-    skip_case = incumbent is not None and not cfg.TWO_PASS_ENGINE_CANDIDATE and engine == tape_engine
+    skip_case = incumbent is not None and not config.TWO_PASS_ENGINE_CANDIDATE and engine == tape_engine
     return two_pass_concurrency.wants_cathar(engine, skip_case, _wants_ear_pick(mode, group, rate), CATHAR)
 
 
@@ -566,7 +574,7 @@ def _log_groups(groups, rate):
 def _decide_and_gate(mode, group, source, folder, rate, tape):
     """`_decide`, then the incumbent gate when there is an incumbent; `tape` is `(tape_engine, incumbent)`."""
     tape_engine, incumbent = tape
-    skip_own = incumbent is not None and not cfg.TWO_PASS_ENGINE_CANDIDATE
+    skip_own = incumbent is not None and not config.TWO_PASS_ENGINE_CANDIDATE
     if not _decide(mode, group, source, folder, rate, tape_engine, skip_own):
         return False
     if incumbent is not None:
@@ -583,7 +591,7 @@ def _decide_and_gate(mode, group, source, folder, rate, tape):
 def judged_with_cluster(group, rate):
     """Whether the group waits for its cluster's gate: `two_pass_cluster_gate` or `two_pass_judge_own_span` on (the
     latter falls back to its cluster, then to padding) and its own time under the ear's window."""
-    return (cfg.TWO_PASS_CLUSTER_GATE or cfg.TWO_PASS_JUDGE_OWN_SPAN) and two_pass_cluster.is_short(group, rate)
+    return (config.TWO_PASS_CLUSTER_GATE or config.TWO_PASS_JUDGE_OWN_SPAN) and two_pass_cluster.is_short(group, rate)
 
 
 def _tape_engine(mode, original):
@@ -677,7 +685,7 @@ def _one_scene_wow(mode, work_dir, original_wav, segmentation, outputs):
     APL, cathar or auto is refused before anything is read; when the corrected tape's scan picks another engine, the
     corrected copy and its time map are removed, `wow_correct.discard`). The correction keeps the scene's length, so the
     A/V length the mux corrects to is the video's as before."""
-    if not cfg.TWO_PASS_WOW_CORRECT or mode not in (APL, CATHAR, AUTO):
+    if not config.TWO_PASS_WOW_CORRECT or mode not in (APL, CATHAR, AUTO):
         return False
     corrected = wow_correct.corrected_or_none(original_wav, work_dir, segmentation)
     if corrected is None:
@@ -697,7 +705,7 @@ def _applies(mode, tape_engine):
     switch off two-pass is skipped with a WARNING, so the tape takes the single pass by name, not silently."""
     if tape_engine not in (APL, CATHAR):
         return False
-    if mode == AUTO and not cfg.TWO_PASS_ENGINE_PER_SCENE:
+    if mode == AUTO and not config.TWO_PASS_ENGINE_PER_SCENE:
         log_msg(
             "  [Two-pass] WARNING: two_pass_engine_per_scene is off in auto, so two-pass is skipped; the tape takes the single pass.",
             level="WARNING",

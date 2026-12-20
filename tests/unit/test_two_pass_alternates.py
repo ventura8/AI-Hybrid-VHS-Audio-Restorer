@@ -1,4 +1,4 @@
-"""Which choices activate blending and what whole-tape region alternates read."""
+"""Whole-tape region alternates, blend collisions, and child overlay/timeline guards."""
 
 import json
 import subprocess
@@ -111,18 +111,9 @@ def test_missing_region_analysis_fails_the_parent_file(tmp_path, monkeypatch, mi
         np.savez(work / analysis_timeline.ANALYSIS_NAME, meta=[RATE, 100, 1], centres=[4000])
     else:
         (work / analysis_timeline.SEGMENTS_NAME).write_text('{"scenes": []}', encoding="utf-8")
-    seen = []
-
-    def stage(_source, folder, *_args):
-        with pytest.raises(FileNotFoundError) as error:
-            analysis_timeline.for_folder(folder)
-        seen.append(error.value.filename)
-        raise error.value
-
-    with pytest.raises(RuntimeError) as failure:
-        _region_child(monkeypatch, work, stage)
-    assert seen == [str(work / missing)]
-    assert memory_guard.is_vanished_work_file(failure.value)
+    with pytest.raises(memory_guard.VanishedWorkFile) as failure:
+        _region_child(monkeypatch, work, lambda *_args: pytest.fail("stage ran"))
+    assert failure.value.__cause__.returncode == presets.EXIT_MISSING_WORK_FILE
 
 
 def test_missing_external_resource_only_drops_the_region_preset(tmp_path, monkeypatch):
@@ -131,6 +122,8 @@ def test_missing_external_resource_only_drops_the_region_preset(tmp_path, monkey
 
     work = tmp_path / ".temp_work_clip"
     work.mkdir()
+    np.savez(work / analysis_timeline.ANALYSIS_NAME, meta=[RATE, 100, 1], centres=[4000])
+    (work / analysis_timeline.SEGMENTS_NAME).write_text('{"scenes": []}', encoding="utf-8")
     assert _region_child(monkeypatch, work, stage) == {}
 
 

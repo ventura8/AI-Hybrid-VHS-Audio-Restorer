@@ -767,8 +767,9 @@ stays empty.
 `modules/two_pass_search.py`) finds each group's own cleaning strength with the
 ear instead of a fixed menu. Search checks starting values after the settings
 parser converts them, so `pause_floor_fill_db: "18"` and an unquoted 18 use
-the same grid. It skips nonnumeric settings with a warning.
-On 2026-12-02 the strongest preset (apl_v10) won 2
+the same grid. Boolean settings accept `[0, 1]` grids; nonnumeric text and
+non-binary Boolean grids are skipped with a warning. On 2026-12-02 the strongest
+preset (apl_v10) won 2
 of 23 groups; the others were blocked by moves of `hiss_prog_kept_soft_db` (12),
 `balance_top_db` (10) and `hiss_pump_db` (6). After a group's engine renders,
 the search starts from the shipped values and, knob by knob in the table's
@@ -1055,11 +1056,12 @@ can request a timeline even when both switches are off in the parent. On
 resume, the child renders again if its old result lacked that timeline.
 For recordings shorter than one analysis hop, pass 1 saves an empty
 archive so the single pass runs without curves or a tracked print.
-A child that needs a timeline reads the group's own `timeline.json` or
-the region's copy. Losing that file fails the restoration, even if an
-older timeline remains in the work folder. The same applies to missing
-`vhs_analysis.npz`, `vhs_segments.json` or a `wow_warp.npz` named by the
-timeline. An uncorrected timeline needs no warp.
+Each enabled render, in process or in a child, binds the group's own
+`timeline.json` or the region's copy before cached work can skip a stage.
+Losing that file fails the restoration, even if an older timeline remains in
+the work folder. The same applies to missing `vhs_analysis.npz`,
+`vhs_segments.json` or a `wow_warp.npz` named by the timeline. An uncorrected
+timeline needs no warp.
 For a single scene, pass 1 writes the whole-tape timeline beside the analysis
 in the job's work folder (`two_pass_maps.write_single_pass_timeline`). Even
 when the parent folder is named `two_pass`, the single pass reads this job's

@@ -214,9 +214,11 @@ def tape_warp(folder):
 
 def warped_events(events, folder, rate):
     """Move legacy repair spans to the corrected tape before fingerprinting and clipping them to padded pieces."""
-    warp = tape_warp(folder) if cfg.TWO_PASS_REPAIR_EVENTS else None
-    if warp is None:
-        return events
+    warp = tape_warp(folder) if events and cfg.TWO_PASS_REPAIR_EVENTS else None
+    return events if warp is None else _warped_event_bounds(events, warp, rate)
+
+
+def _warped_event_bounds(events, warp, rate):
     bounds = warp.forward([[event["start"], event["stop"]] for event in events], rate)
     return [{**event, "start": math.floor(start), "stop": math.ceil(stop)} for event, (start, stop) in zip(events, bounds)]
 

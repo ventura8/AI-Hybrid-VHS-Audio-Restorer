@@ -9,7 +9,16 @@ import pytest
 import soundfile as sf
 
 import modules.two_pass_presets as presets
-from modules import analysis_timeline, config, preset_render, two_pass, two_pass_group_presets, two_pass_reuse, two_pass_stamps
+from modules import (
+    analysis_timeline,
+    config,
+    memory_guard,
+    preset_render,
+    two_pass,
+    two_pass_group_presets,
+    two_pass_reuse,
+    two_pass_stamps,
+)
 from tests.unit.test_two_pass_incumbent import _incumbent_run
 from tests.unit.two_pass_fakes import load_child_config
 
@@ -64,11 +73,12 @@ def test_run_child_names_the_overlay_and_reads_its_result(tmp_path, monkeypatch)
         _record(tmp_path, wav)
 
     monkeypatch.setattr(utils, "run_command_with_progress", fake)
-    assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {"mode": ("a",)}, tmp_path / "config.yaml") == wav
+    overlay = presets.write_overlay(tmp_path, {}, {})
+    assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {"mode": ("a",)}, overlay) == wav
     assert seen["env"][config.CONFIG_ENV] == str((tmp_path / "config.yaml").resolve())
     assert presets.load_strategy(tmp_path / presets.STRATEGY_NAME) == {"mode": ("a",)}
     monkeypatch.setattr(utils, "run_command_with_progress", lambda *a, **k: pytest.fail("reran"))
-    assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {"mode": ("a",)}, tmp_path / "config.yaml") == wav
+    assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {"mode": ("a",)}, overlay) == wav
 
 
 @pytest.mark.parametrize(("clean", "strategy"), [(False, {}), (None, {}), (True, {"mode": "other"})])
@@ -84,6 +94,21 @@ def test_child_receipt_requires_a_clean_matching_marker_on_resume(tmp_path, monk
         two_pass_reuse.write_marker(tmp_path / "cathar", two_pass_reuse.digest(tmp_path, "cathar", strategy), clean)
     monkeypatch.setattr(utils, "run_command_with_progress", lambda *a, **k: _record(tmp_path, new))
     assert presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {}, tmp_path / "config.yaml") == new
+
+
+def test_cached_child_receipt_rejects_a_malformed_overlay(tmp_path, monkeypatch):
+    from modules import utils
+
+    wav = tmp_path / "old.wav"
+    wav.write_bytes(b"old")
+    _record(tmp_path, wav)
+    (tmp_path / "cathar").mkdir()
+    two_pass_reuse.write_marker(tmp_path / "cathar", two_pass_reuse.digest(tmp_path, "cathar", {}), True)
+    overlay = tmp_path / presets.OVERLAY_NAME
+    overlay.write_text("invalid: [", encoding="utf-8")
+    monkeypatch.setattr(utils, "run_command_with_progress", lambda *_a, **_k: pytest.fail("child reran"))
+    with pytest.raises(memory_guard.VanishedWorkFile, match="unreadable preset overlay"):
+        presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {}, overlay)
 
 
 def test_run_child_raises_on_failure_or_no_output(tmp_path, monkeypatch):

@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import config as cfg
-from . import hygiene, track_flip
+from . import control_table, hygiene, track_flip
 
 FINGERPRINT = "fingerprint.txt"
 
@@ -89,6 +89,18 @@ NON_RENDER_KEYS = (
 )
 
 
+def _curve_stamp(settings):
+    """Only active curves depend on the calculation revision. Invalid tables fall back to zero at config load."""
+    key = "two_pass_control_curves"
+    if not cfg._coerce_bool(settings.get(key, False), key, False):
+        return []
+    try:
+        table = control_table.parse_table(settings.get("two_pass_control_table"))
+    except ValueError:
+        return []
+    return control_table.calculation_stamp(table)
+
+
 def render_flag(key, overrides):
     """A default-off render switch after the child's typed configuration overrides."""
     if overrides and key in overrides:
@@ -105,17 +117,22 @@ def _linear_cap_enabled(overrides):
     return render_flag("two_pass_linear_hiss_cap", overrides)
 
 
-def config_digest(overrides=None):
-    """A hash of the configuration values a render depends on (`cfg.CONFIG` without `NON_RENDER_KEYS`): a resume
-    after a settings change re-renders rather than reuse a render made under the old ones."""
-    settings = {key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS}
-    revisions = []
+def _render_revisions(settings, overrides):
+    """Calculation revisions outside the configuration values themselves."""
+    revisions = _curve_stamp({**settings, **(overrides or {})})
     # Older children could silently use the launch configuration or render without a required timeline or warp.
     if overrides is not None:
         revisions.append("verified-child-v2")
     if _linear_cap_enabled(overrides):
         revisions.append(track_flip.DETECTOR_REVISION)
-    return fingerprint(settings, *revisions)
+    return revisions
+
+
+def config_digest(overrides=None):
+    """A hash of the configuration values a render depends on (`cfg.CONFIG` without `NON_RENDER_KEYS`): a resume
+    after a settings change re-renders rather than reuse a render made under the old ones."""
+    settings = {key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS}
+    return fingerprint(settings, *_render_revisions(settings, overrides))
 
 
 def _clear(folder):

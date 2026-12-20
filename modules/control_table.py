@@ -23,6 +23,14 @@ _NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 _LOG = logging.getLogger(__name__)
 
 
+def calculation_stamp(table):
+    """Extra cache input for nonzero tables. Bump when the same offsets can produce different frame values.
+
+    Revision 2 counts FFT bins, excludes digital mutes and holds the last played row on padded frames.
+    """
+    return [("calculation", 2)] if any(any(entry.values()) for entry in table.values()) else []
+
+
 def default_table():
     """The shipped table: every (route, audibility) cell at offset 0 on every knob."""
     return {cell: {knob: 0.0 for knob in KNOBS} for cell in CELLS}

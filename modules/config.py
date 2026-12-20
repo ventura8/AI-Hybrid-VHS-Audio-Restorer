@@ -1541,7 +1541,7 @@ def _load_config():
 
     if not _apply_user_config(defaults, user_config):
         return defaults, "Defaults (invalid config.yaml)", None
-    return defaults, CONFIG_FILE_NAME, config_path.absolute()
+    return defaults, CONFIG_FILE_NAME, config_path.resolve()
 
 
 def load_config():

@@ -32,6 +32,7 @@ PROTECTED_KEYS = ("two_pass_enable", "two_pass_candidates", "two_pass_presets")
 RESERVED_NAMES = ENGINES + ("incumbent", "auto")
 _NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 ENGINE_KEY, OVERRIDES_KEY, FILL_KEY = "engine", "overrides", "pause_floor_fill_db"
+_WINDOWS_DEVICES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 
 
 def _row(engine, overrides):
@@ -104,9 +105,10 @@ def _valid_name(name):
 
 
 def candidate_stem(name):
-    """Keep distinct ASCII names distinct on case-insensitive volumes. Dots are reserved for generated suffixes."""
+    """Keep names distinct on case-insensitive volumes and usable when a Windows device name is configured."""
     uppercase = sum(1 << position for position, char in enumerate(name) if char.isupper())
-    return f"{name}.{uppercase:x}" if uppercase else name
+    stem = f"{name}.{uppercase:x}" if uppercase else name
+    return f"_.{stem}" if stem.partition(".")[0].casefold() in _WINDOWS_DEVICES else stem
 
 
 def _known_overrides(name, overrides, known):
@@ -395,26 +397,48 @@ def child_timeout(source):
     return CHILD_TIMEOUT_PER_SECOND * length + CHILD_TIMEOUT_BASE_S
 
 
-def _child_strategy(engine, strategy, overlay_path):
-    """Apply the child's repair-map filter without changing the parent's mode or its shared strategy."""
+def _overlay_data(overlay_path):
+    """The child overlay mapping, empty for another YAML type; an unreadable job file is fatal."""
     import yaml
 
+    from . import memory_guard
+
+    path = Path(overlay_path)
+    try:
+        overlay = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, yaml.YAMLError) as exc:
+        raise memory_guard.VanishedWorkFile(f"unreadable preset overlay: {path}") from exc
+    return overlay if isinstance(overlay, Mapping) else {}
+
+
+def _child_strategy(engine, strategy, overlay_path):
+    """Apply the child's repair-map filter without changing the parent's mode or its shared strategy."""
     from . import two_pass_cathar_auto
 
     if not isinstance(strategy, dict) or two_pass_cathar_auto.MAP_KEY not in strategy:
         return strategy
-    overlay = yaml.safe_load(Path(overlay_path).read_text(encoding="utf-8"))
-    return two_pass_cathar_auto.for_render(engine, strategy, overlay)
+    return two_pass_cathar_auto.for_render(engine, strategy, _overlay_data(overlay_path))
+
+
+def _timeline_requested(overlay_path):
+    """Whether the already-written child overlay requests pass 1's timeline."""
+    from .two_pass_maps import timeline_enabled
+
+    return timeline_enabled(_overlay_data(overlay_path))
 
 
 def _reusable_result(preset_dir, engine, strategy, overlay_path):
     """Check the previous child's marker before accepting its receipt. A fresh result is read unconditionally."""
-    from . import two_pass_reuse
+    from . import analysis_timeline, two_pass_reuse
 
     if not (Path(preset_dir) / RESULT_NAME).is_file():
         return None
     wanted = two_pass_reuse.digest(preset_dir, engine, _child_strategy(engine, strategy, overlay_path))
-    return read_result(preset_dir) if two_pass_reuse.reusable(Path(preset_dir) / engine, wanted) else None
+    if not two_pass_reuse.reusable(Path(preset_dir) / engine, wanted):
+        return None
+    if _timeline_requested(overlay_path):
+        analysis_timeline.require_child_inputs(preset_dir)
+    return read_result(preset_dir)
 
 
 def _child_failure(preset_dir, exc):

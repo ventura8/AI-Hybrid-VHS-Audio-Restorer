@@ -160,8 +160,7 @@ def _positive_rate(document):
 
 
 def has_spans(defect_map, audible_only=None):
-    """Whether `defect_map` (a dict or a path) is well formed and lists an event with a non-empty sample range, a click
-    `two_pass_repair_audible_only` leaves alone not counted."""
+    """Whether `defect_map` is a well-formed dict listing a non-empty defect span, a skipped click not counted."""
     defect_map = load_map(defect_map)
     return defect_map is not None and any(_listed_defect(event, audible_only) for event in defect_map["events"])
 

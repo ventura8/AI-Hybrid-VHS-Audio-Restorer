@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from modules import analysis_timeline as timeline
-from modules import memory_guard, two_pass, two_pass_presets, two_pass_reuse, two_pass_switch, wow_warp
+from modules import memory_guard, two_pass, two_pass_presets, two_pass_reuse, two_pass_switch, utils, wow_warp
 from tests.unit.test_two_pass import RATE, _wav
 from tests.unit.test_two_pass_alternates import _child_runner
 from tests.unit.test_two_pass_presets import _group_preset
@@ -92,15 +92,21 @@ def _assert_no_result(folder, region):
     assert two_pass_reuse.read_marker(child_dir / "cathar") is None
 
 
+def _prepared_input(folder, name):
+    if name in (timeline.ANALYSIS_NAME, timeline.SEGMENTS_NAME):
+        return folder.parent.parent / name
+    return (folder if name == timeline.FILE_NAME else folder.parent) / name
+
+
 @pytest.mark.parametrize("region", [False, True])
 @pytest.mark.parametrize("setting", ["two_pass_tracked_print", "two_pass_control_curves"])
-@pytest.mark.parametrize("missing", [timeline.FILE_NAME, wow_warp.WARP_NAME])
+@pytest.mark.parametrize("missing", [timeline.FILE_NAME, timeline.ANALYSIS_NAME, timeline.SEGMENTS_NAME, wow_warp.WARP_NAME])
 @pytest.mark.parametrize("late", [False, True])
 def test_child_fails_when_prepared_input_vanishes(tmp_path, monkeypatch, region, setting, missing, late):
     folder = _prepare_child(tmp_path, monkeypatch, region, True)
     work = folder.parent.parent
     timeline.write(work, work, [(0, RATE, 0)])  # A stale ancestor must never stand in for the render.
-    path = (folder if missing == timeline.FILE_NAME else folder.parent) / missing
+    path = _prepared_input(folder, missing)
     started = []
 
     def lose_input(child, overlay):
@@ -120,6 +126,42 @@ def test_child_fails_when_prepared_input_vanishes(tmp_path, monkeypatch, region,
     assert failure.value.__cause__.returncode == two_pass_presets.EXIT_MISSING_WORK_FILE
     assert bool(started) is late
     _assert_no_result(folder, region)
+
+
+@pytest.mark.parametrize("region", [False, True])
+@pytest.mark.parametrize("missing", [timeline.ANALYSIS_NAME, timeline.SEGMENTS_NAME])
+def test_cached_child_receipt_rechecks_timeline_inputs(tmp_path, monkeypatch, region, missing):
+    folder = _prepare_child(tmp_path, monkeypatch, region, False)
+    _child_runner(monkeypatch)
+    monkeypatch.setattr(two_pass, "_chain", _read_stage)
+    assert _run_child(folder, region, {"two_pass_tracked_print": True}).read_bytes() == b"timeline"
+    _prepared_input(folder, missing).unlink()
+    monkeypatch.setattr(utils, "run_command_with_progress", lambda *_a, **_k: pytest.fail("child reran"))
+    with pytest.raises(memory_guard.VanishedWorkFile, match="missing timeline input"):
+        _run_child(folder, region, {"two_pass_tracked_print": True})
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_in_process_render_fails_when_its_timeline_vanishes(tmp_path, monkeypatch, late):
+    folder = _prepare_child(tmp_path, monkeypatch, False, False)
+    work = folder.parent.parent
+    path = timeline.write(folder, work, [(0, RATE, 0)])
+    source = _wav(folder / "source.wav", np.zeros(RATE))
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_TRACKED_PRINT", True)
+    started = []
+
+    def stage(*args):
+        started.append(True)
+        path.rename(path.with_suffix(".held"))
+        return _read_stage(*args)
+
+    if not late:
+        path.rename(path.with_suffix(".held"))
+    monkeypatch.setattr(two_pass, "_chain", stage)
+    failure = FileNotFoundError if late else memory_guard.VanishedWorkFile
+    with memory_guard.guarding(work), pytest.raises(failure):
+        two_pass._render_now(source, folder, "cathar", {}, 1.0)
+    assert bool(started) is late
 
 
 @pytest.mark.parametrize("region", [False, True])

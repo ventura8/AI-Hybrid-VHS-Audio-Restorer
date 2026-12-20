@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
+import pytest
 import soundfile as sf
 
 from modules import two_pass
@@ -61,6 +62,13 @@ def test_own_span_keeps_each_source_variant_audio_after_all_writes(tmp_path):
         np.testing.assert_array_equal(sf.read(judged[name])[0], tpc.own_mono(group, path, RATE))
     np.testing.assert_array_equal(sf.read(source)[0], tpc.own_mono(group, group.source, RATE))
     assert len({path.name.casefold() for path in [source, *judged.values()]}) == 4
+
+
+@pytest.mark.parametrize("name", ["con", "CON", "aux", "Com1", "com9", "LPT1", "lpt9"])
+def test_candidate_paths_escape_windows_device_names(tmp_path, name):
+    path = tpc._candidate_path(tmp_path, name)
+    path.write_bytes(b"safe")
+    assert path.is_file() and path.name.startswith("_.")
 
 
 def test_source_preset_keeps_the_cluster_reference(tmp_path, monkeypatch):

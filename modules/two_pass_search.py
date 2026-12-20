@@ -63,27 +63,37 @@ def _grid(raw):
     return sorted({float(value) for value in raw})
 
 
-def _usable(key, grid, known):
-    return key in known and key not in PROTECTED_KEYS and grid is not None
+def _valid_starting_value(defaults, key, grid):
+    """Whether `defaults[key]` is a finite number or a Boolean with a binary `{0, 1}` grid."""
+    if defaults is None:
+        return True
+    value = defaults.get(key)
+    if isinstance(value, bool):
+        return set(grid) <= {0.0, 1.0}
+    return _number(value)
 
 
-def _knob(engine, raw, known):
+def _usable(key, grid, known, defaults=None):
+    return key in known and key not in PROTECTED_KEYS and grid is not None and _valid_starting_value(defaults, key, grid)
+
+
+def _knob(engine, raw, known, defaults=None):
     """`{key, grid}` of a valid knob (a known, unprotected key and a valid grid), else None with a warning."""
     spec = raw if isinstance(raw, Mapping) else {}
     key, grid = spec.get(KEY), _grid(spec.get(GRID))
-    if _usable(key, grid, known):
+    if _usable(key, grid, known, defaults):
         return {KEY: key, GRID: grid}
-    _warn(f"two_pass_search_knobs.{engine}: invalid knob {raw!r} (a known numeric key and a list of numbers) ignored.")
+    _warn(f"two_pass_search_knobs.{engine}: invalid knob {raw!r} (a known numeric or binary Boolean key and a list of numbers) ignored.")
     return None
 
 
-def _engine_knobs(engine, raw, known):
+def _engine_knobs(engine, raw, known, defaults=None):
     """The valid knobs of one engine, in order, each key once (the first)."""
     if not isinstance(raw, (list, tuple)):
         _warn(f"two_pass_search_knobs.{engine}: not a list; ignored.")
         return []
     kept = {}
-    for knob in filter(None, (_knob(engine, item, known) for item in raw)):
+    for knob in filter(None, (_knob(engine, item, known, defaults) for item in raw)):
         kept.setdefault(knob[KEY], knob)
     return list(kept.values())
 
@@ -95,19 +105,18 @@ def _known_engines(raw):
     return {engine: raw[engine] for engine in ENGINES if engine in raw}
 
 
-def normalize_knobs(raw, known):
+def normalize_knobs(raw, known, defaults=None):
     """The knob table: the shipped one when unset or not a mapping, unknown engines and invalid knobs dropped."""
     if not isinstance(raw, Mapping):
         if raw is not None:
             _warn(f"Invalid two_pass_search_knobs={raw!r}; falling back to the shipped knobs.")
         return default_knobs()
-    return {engine: _engine_knobs(engine, knobs, known) for engine, knobs in _known_engines(raw).items()}
+    return {engine: _engine_knobs(engine, knobs, known, defaults) for engine, knobs in _known_engines(raw).items()}
 
 
 def normalize(defaults, known):
     """Normalises `two_pass_search_knobs` in `defaults` against the `known` keys."""
-    numeric = {key for key in known if _number(defaults.get(key))}
-    defaults["two_pass_search_knobs"] = normalize_knobs(defaults.get("two_pass_search_knobs"), numeric)
+    defaults["two_pass_search_knobs"] = normalize_knobs(defaults.get("two_pass_search_knobs"), known, defaults)
 
 
 def neighbours(grid, value):
