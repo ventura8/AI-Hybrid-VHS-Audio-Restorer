@@ -187,6 +187,16 @@ def reference_noise(source_wav):
     """`(noise power per bin, depth in dB)` from the whole recording: the quantile print (QUANTILE_* above) and how far
     the live frames' DEPTH_LOUD_PERCENTILE stands over it in DEPTH_BAND_HZ; `(None, None)` under the print's minimum of
     live windows."""
+    from . import two_pass_stage_share as share
+
+    if share.active():
+        key = share.key_of(share.file_digest(source_wav), "reference_noise", QUANTILE, QUANTILE_SMOOTH_FRAMES, QUANTILE_BIAS_DB)
+        return share.through_print(key, lambda: _reference_noise_now(source_wav))
+    return _reference_noise_now(source_wav)
+
+
+def _reference_noise_now(source_wav):
+    """`reference_noise` without the two-pass share."""
     acc = noiseprint_quantile.MovingQuantile(bins=FRAME // 2 + 1, smooth=QUANTILE_SMOOTH_FRAMES, scale=10.0)
     levels = []
     with sf.SoundFile(str(source_wav)) as source:

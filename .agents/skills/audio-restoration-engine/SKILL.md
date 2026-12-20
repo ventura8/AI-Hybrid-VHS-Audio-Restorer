@@ -2066,6 +2066,15 @@ decoded samples, never WAV bytes: libsndfile's `PEAK` chunk carries a time
 stamp, so two identical renders never share a sha256 (`docs/configuration.md`,
 "Model cache" and "Concurrent cathar renders").
 
+`two_pass_parallel` (on, `modules/two_pass_parallel.py`) is the same kind of
+switch: a whole-tape cathar candidate may run beside APL, the job cache
+(`modules/two_pass_stage_share.py`) reuses identical scan, pre-conditioning,
+neural and quantile-print results, a candidate proven to be the incumbent
+(`modules/two_pass_skip.py`) reuses that audio as a tie, and the gate may
+judge in parallel after reading the source once. Off is serial. Proof:
+`tests/unit/test_two_pass_parallel.py` and
+`scripts/check_two_pass_identity.py`.
+
 The first end-to-end run was Tele7abc + Gaudeamus5 joined, 120 s. The ear
 picked cathar for the speech group and APL for the choir.
 

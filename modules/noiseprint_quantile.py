@@ -197,6 +197,33 @@ def existing_print(out_path):
 
 def quantile_print(wav_path, output_dir, fallback=FALLBACK):
     """The quantile print of wav_path written into output_dir, or None (logged, with what the caller does instead: `fallback`)."""
+    from . import two_pass_stage_share as share
+
+    out_path = Path(output_dir) / print_name(wav_path)
+    if existing_print(out_path) is not None:
+        return out_path
+    if share.active():
+        key = share.key_of(share.file_digest(wav_path), print_name(wav_path), SMOOTH_FRAMES, QUANTILE)
+        if share.restore_file("quantile", key, out_path):
+            log_msg("    [Two-pass] Stage share: quantile reused.")
+            return out_path
+        return _shared_quantile(share, key, wav_path, output_dir, fallback)
+    return _quantile_print_now(wav_path, output_dir, fallback)
+
+
+def _shared_quantile(share, key, wav_path, output_dir, fallback):
+    """Learns the print and stores it only when the learn logged no WARNING or ERROR."""
+    from .utils import render_problem_scope
+
+    with render_problem_scope() as scope:
+        produced = _quantile_print_now(wav_path, output_dir, fallback)
+    if scope.count == 0:
+        share.store_file("quantile", key, produced)
+    return produced
+
+
+def _quantile_print_now(wav_path, output_dir, fallback):
+    """`quantile_print` without the two-pass share."""
     out_path = Path(output_dir) / print_name(wav_path)
     if existing_print(out_path) is not None:
         return out_path

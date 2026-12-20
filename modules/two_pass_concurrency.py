@@ -10,6 +10,7 @@ A render queued but never asked for (a group after one with no engine) is cancel
 the groups end. Its memory is counted by `batch_jobs.concurrent_render_ram_gb`.
 """
 
+import contextvars
 import itertools
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -46,7 +47,8 @@ class Worker:
         """Queues `task()` under `key`, its log lines prefixed with `label`; it is left to the main thread (`DEFERRED`)
         when `need_gb` of RAM is not available, checked first so it never waits out the neural stage for nothing; else
         it waits until `need_gb` fits beside the neural stage's reservation (`ram_reservations.reserved`) and starts."""
-        self._futures[key] = self._executor.submit(self._run, label, task, need_gb)
+        copied = contextvars.copy_context()
+        self._futures[key] = self._executor.submit(copied.run, self._run, label, task, need_gb)
 
     def _run(self, label, task, need_gb):
         from . import ram_reservations

@@ -305,13 +305,21 @@ def with_scratch(output_wav, read):
 
 def _judge_on(source_wav, output_wav, allocate):
     """`judge` with its whole-file arrays made by `allocate`."""
-    source, rate = _mono(source_wav, allocate)
+    source, rate = _source_mono(source_wav, allocate)
     output, out_rate = _mono(output_wav, allocate)
     output = _to_rate(output, out_rate, rate, allocate)
     key = (judge_memo.digest(source, output), rate, hiss_floor.L_CRIT_DB)
     pair = [source, output]
     del source, output
     return judge_memo.verdict(key, lambda: _judged_handed(pair, rate, allocate))
+
+
+def _source_mono(source_wav, allocate):
+    """The source as mono: read once per path in this run, then copied into `allocate`."""
+    audio, rate = judge_memo.source_wav(str(source_wav), lambda: _mono(source_wav))
+    copied = allocate(len(audio), np.float32)
+    copied[:] = audio
+    return copied, rate
 
 
 def aligned_files(source_wav, output_wav, allocate):
