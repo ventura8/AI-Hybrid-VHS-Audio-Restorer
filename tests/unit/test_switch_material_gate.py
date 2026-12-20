@@ -39,18 +39,24 @@ def test_the_chain_runs_a_switched_model_only_on_its_material(tmp_path, model, s
 def _switched(monkeypatch, strategy):
     """The `switch_apl_<model>` choices `add_switches` renders with both models listed, on a group read as `strategy`."""
     rendered = []
+
+    def render(group, _where, name, *_args):
+        rendered.append(name)
+        group.renders[name] = object()
+
     fake = SimpleNamespace(
         _engine_render_keys=lambda *_a: {},
         _engine_available=lambda _engine: True,
         _scanned=lambda *_a: strategy,
-        _preset_or_reuse=lambda _g, _w, name, *_a: rendered.append(name),
+        _preset_or_reuse=render,
     )
     monkeypatch.setattr(switch.cfg, "TWO_PASS_MODEL_CANDIDATES", [DFN3, HISTORICAL])
     monkeypatch.setattr(switch, "_wanted", lambda *_a: True)
     monkeypatch.setattr(switch, "_tp", lambda: fake)
     monkeypatch.setattr(switch, "_guarded_context", lambda *_a: Path("context"))
     monkeypatch.setattr(switch, "incumbent_signature", lambda _incumbent: ("incumbent", "model"))
-    switch.add_switches(SimpleNamespace(strategies={}), "s.wav", "f", 48000, object())
+    group = SimpleNamespace(strategies={}, renders={}, blended=set())
+    switch.add_switches(group, "s.wav", "f", 48000, object())
     return {name for name in rendered if name in (f"switch_apl_{DFN3}", f"switch_apl_{HISTORICAL}")}
 
 

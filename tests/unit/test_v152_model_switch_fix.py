@@ -67,9 +67,9 @@ def test_candidate_off_switch_runs_the_chain(candidate, tmp_path):
     assert model_switch.run_or("", tmp_path / "in.wav", tmp_path, _chain, 24.0) == "chain.wav"
 
 
-def test_plain_preset_stamp_unchanged():
+def test_plain_preset_stamp_uses_override_aware_digest():
     preset = {"engine": "auto_pure_linear", "overrides": {"apl_expander_depth_db": 9}}
-    expected = group_presets.fingerprint("p", preset, {}, group_presets.config_digest())
+    expected = group_presets.fingerprint("p", preset, {}, group_presets.config_digest(preset["overrides"]))
     assert group_presets._preset_stamp("p", preset, {}) == expected
 
 
@@ -92,10 +92,17 @@ def test_weights_marked_by_size_and_content(monkeypatch, tmp_path):
     assert marks == ["w.bin", 16, group_presets.hashlib.sha256(b"0" * 16).hexdigest()]
 
 
-@pytest.mark.parametrize("model", [model_switch.DFN3, model_switch.HISTORICAL])
-def test_model_files_name_the_wrappers(model):
+@pytest.mark.parametrize(
+    ("model", "expected", "unrelated"),
+    [
+        (model_switch.DFN3, {"dfn_denoise.py"}, {"historical_music_denoise.py", "run_denoise.py"}),
+        (model_switch.HISTORICAL, {"historical_music_denoise.py", "run_denoise.py"}, {"dfn_denoise.py"}),
+    ],
+)
+def test_model_files_name_only_the_model_dependencies(model, expected, unrelated):
     names = {path.name for path in group_presets._model_files(model)}
-    assert {"dfn_denoise.py", "historical_music_denoise.py", "run_denoise.py"} <= names
+    assert expected <= names
+    assert names.isdisjoint(unrelated)
     assert group_presets.model_code_stamp(model)
 
 

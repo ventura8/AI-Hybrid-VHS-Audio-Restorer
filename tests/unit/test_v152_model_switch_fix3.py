@@ -36,7 +36,7 @@ def test_a_changed_model_stamp_invalidates_the_alternate(tmp_path, monkeypatch):
 
 def test_an_alternate_without_a_model_keeps_its_stamp(tmp_path, monkeypatch):
     stamps = _alternate_stamps(tmp_path, monkeypatch, {}, ("weightsA", "weightsB"))
-    expected = switch.fingerprint("auto_pure_linear", {}, {}, 4410, 1.0, switch.config_digest())
+    expected = switch.fingerprint("auto_pure_linear", {}, {}, 4410, 1.0, switch.config_digest({}))
     assert stamps == [expected, expected]
 
 
@@ -51,6 +51,7 @@ def _tape(tmp_path):
         name: _wav(tmp_path / "sw.wav", 0.5 * tone[: 2 * RATE]),
         two_pass.INCUMBENT: _wav(tmp_path / "i1.wav", 0.9 * tone[: 2 * RATE]),
     }
+    first.blended.add(name)
     second = two_pass.Group((1,), [_scene(2 * RATE, 4 * RATE)], pieces=[(2 * RATE, 4 * RATE, 2 * RATE)], engine=two_pass.INCUMBENT)
     second.renders = {two_pass.INCUMBENT: incumbent.path}
     return incumbent, first, second, name
