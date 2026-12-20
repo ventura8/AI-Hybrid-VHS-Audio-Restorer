@@ -59,7 +59,8 @@ def test_inpaint_bounds_reads_intermediates_and_splices(monkeypatch, writes):
     sizes = []
 
     def inpaint(args, rows, rate, *_):
-        offset, count = [round(float(args[index]) * rate / 1000) for index in (2, 4)]
+        offset = round(float(args[2]) * rate / 1000)
+        count = round(float(args[4]) * rate / 1000)
         assert args[1::2] == ["--start-ms", "--len-ms"]
         assert rows.start + offset == (writes[-1] if writes else START)
         assert offset == len(rows) - offset - count == RATE // 4
