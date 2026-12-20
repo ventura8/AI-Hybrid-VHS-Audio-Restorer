@@ -66,3 +66,28 @@ def test_parse_args_reads_mode_and_python(tmp_path):
     )
     assert args.mode == "cathar"
     assert args.python == tmp_path / "python.exe"
+
+
+def test_each_render_gets_an_emptied_copy_of_the_clip(tmp_path):
+    clip = tmp_path / "a.mkv"
+    clip.write_bytes(b"tape")
+    (tmp_path / "a_Auto_Cleaned.mkv").write_bytes(b"an older output")
+    folder = tmp_path / "out"
+    stale = folder / "clip"
+    stale.mkdir(parents=True)
+    (stale / "a_Auto_Cleaned.mkv").write_bytes(b"stale")
+    own = ident._own_copy(clip, folder)
+    assert own.read_bytes() == b"tape"
+    assert [path.name for path in own.parent.iterdir()] == ["a.mkv"]
+    assert ident._find_cleaned(own, folder) is None
+
+
+@pytest.mark.parametrize(
+    ("base", "cand", "detail"),
+    [
+        ({"status": 1, "timing": {}}, {"status": 0, "timing": {}}, "a render failed"),
+        ({"status": 0, "timing": {"pass 1": 1.0}}, {"status": 0, "timing": {}}, "only one side ran two-pass"),
+    ],
+)
+def test_a_failed_or_skipped_render_is_never_a_match(base, cand, detail):
+    assert ident._verdict(base, cand) == (False, detail)
