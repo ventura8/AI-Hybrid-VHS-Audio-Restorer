@@ -113,7 +113,7 @@ def _window_events(window, rate, levels, clicks, total=None, silent_windows=None
         clicks[channel] += defect_impulses.click_events(samples, rate, window.offset, window.core, channel, offset_db)
         events += defect_levels.clip_events(samples, peaks[channel], window.offset, window.core, channel)
     mono = window.audio.mean(axis=1)
-    events += defect_levels.dropout_events(mono, rate, window.offset, window.core, silent_windows)
+    events += defect_levels.dropout_events(mono, rate, window.offset, window.core, silent_windows, window.audio)
     return events + _pump_events(mono, rate, window, total)
 
 

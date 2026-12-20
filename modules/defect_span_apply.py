@@ -272,17 +272,21 @@ def _write_block(handle, span, bound, estimated, held):
     (keep, next_start), (samples, found, any_channel) = bound, estimated
     found = _crossfaded(held, found)
     final = next_start - keep[0]
-    handle.seek(span.start + keep[0])
     weights = ramp_slice(span.end - span.start, handle.samplerate, keep[0], next_start).reshape(-1, 1)
-    repaired = (samples[:final] - weights * found[:final]).astype(np.float32)
-    if len(span.channels) < handle.channels:
-        # A previous span may already have repaired the other channel at these samples.
-        rows = handle.read(final, dtype="float32", always_2d=True)
-        rows[:, span.channels] = repaired[:, span.channels]
-        repaired = rows
-        handle.seek(span.start + keep[0])
-    handle.write(repaired)
+    _write_channels(handle, span.start + keep[0], span.channels, samples[:final] - weights * found[:final])
     return found[final:], any_channel
+
+
+def _write_channels(handle, position, channels, repaired):
+    """Write the repaired channels without rolling back earlier patches on the others."""
+    if len(channels) < handle.channels:
+        # Another event may already have repaired the other channel in this block.
+        handle.seek(position)
+        current = handle.read(len(repaired), dtype="float64", always_2d=True)
+        current[:, channels] = repaired[:, channels]
+        repaired = current
+    handle.seek(position)
+    handle.write(repaired.astype(np.float32))
 
 
 def _patch_span(handle, source, span, estimate, context, mapper=map, width=1):

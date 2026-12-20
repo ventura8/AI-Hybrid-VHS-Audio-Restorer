@@ -88,3 +88,13 @@ def test_dropout_rule_on_a_buffer_shorter_than_a_frame():
     assert not defect_levels.dropout_events(np.zeros(10), RATE, 0, (0, 10))
     assert defect_levels._tape_floor(np.full(4, -100.0)) == defect_levels.LEVEL_FLOOR_DBFS
     assert len(defect_levels._local_floor(np.zeros(10), RATE, 3, 88)) == 3
+
+
+def test_silent_window_checks_every_channel_including_trailing_samples():
+    frame = max(1, int(defect_levels.DROPOUT_FRAME_S * RATE))
+    stereo = np.zeros((10 * frame + 10, 2))
+    windows = []
+    defect_levels.dropout_events(stereo.mean(axis=1), RATE, 0, (0, len(stereo)), windows, stereo)
+    stereo[-5:] = (0.125, -0.125)
+    defect_levels.dropout_events(stereo.mean(axis=1), RATE, 0, (0, len(stereo)), windows, stereo)
+    assert windows == [(0, 10 * frame + 10), (0, 10 * frame + 5)]

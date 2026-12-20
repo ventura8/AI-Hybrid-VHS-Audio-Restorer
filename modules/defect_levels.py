@@ -37,8 +37,8 @@ DROPOUT_COARSE_S = 0.02
 DROPOUT_CONTEXT_S = 1.0
 DROPOUT_PERCENTILE = 10.0
 DROPOUT_DEPTH_DB = 20.0
-# Part of the map's settings digest. Earlier maps lost windows with no live reference inside a longer mute.
-DROPOUT_REVISION = 2
+# Part of the map's settings digest. Earlier maps lost silent runs across blocks or misread anti-phase stereo.
+DROPOUT_REVISION = 3
 MUTE_DBFS = -90.0
 LEVEL_FLOOR_DBFS = -120.0
 
@@ -103,12 +103,14 @@ def _tape_floor(levels):
     return float(np.percentile(live, DROPOUT_PERCENTILE)) if len(live) else LEVEL_FLOOR_DBFS
 
 
-def _reference(mono, rate, frame, levels):
+def _reference(mono, rate, frame, levels, muted=None):
     """Per frame, the level a hole is measured against, and the mask of holes."""
     local = _local_floor(mono, rate, len(levels), frame)
     tape = _tape_floor(levels)
     hole = (levels < local - DROPOUT_DEPTH_DB) & (local > MUTE_DBFS)
     mute = (levels < MUTE_DBFS) & (tape > MUTE_DBFS + DROPOUT_DEPTH_DB)
+    if muted is not None:
+        mute &= muted
     return np.where(hole, local, tape), hole | mute
 
 
@@ -130,27 +132,66 @@ def _dropout(reference, levels, lo, hi, start, stop):
     return make_event("dropout", start, stop, None, depth, {"floor_db": float(np.mean(floor))})
 
 
-def dropout_events(mono, rate, offset, core, silent_windows=None):
+def _multichannel(audio):
+    """Whether `audio` has more than one channel."""
+    return audio is not None and np.ndim(audio) >= 2 and audio.shape[1] > 1
+
+
+def _channels_muted(channel_audio, rate, offset, frame, levels):
+    """Frame mask where every channel falls under `MUTE_DBFS`, or None when mono or no frame reads silent."""
+    if not _multichannel(channel_audio):
+        return None
+    if not np.any(levels < MUTE_DBFS):
+        return None
+    masks = [
+        frame_levels_db(_aligned(channel_audio[:, index], rate, offset)[0], frame) < MUTE_DBFS for index in range(channel_audio.shape[1])
+    ]
+    return np.logical_and.reduce(masks)
+
+
+def _is_silent_window(silent_windows, levels, muted):
+    """True when every frame of every channel sits below `MUTE_DBFS`."""
+    return silent_windows is not None and bool(np.all(levels < MUTE_DBFS)) and (muted is None or bool(np.all(muted)))
+
+
+def _channel_tail(channel, offset, stop, rate, limit):
+    aligned, _ = _aligned(channel, rate, offset)
+    return _run_in_hole(aligned[stop:], aligned[stop - 1], limit)
+
+
+def _silent_tail(data, channel_audio, offset, stop, rate):
+    """Trailing partial-frame mute samples at EOF across `data` and every channel of `channel_audio`."""
+    limit = 10.0 ** (MUTE_DBFS / 20.0)
+    tail = _run_in_hole(data[stop:], data[stop - 1], limit)
+    if not tail or not _multichannel(channel_audio):
+        return tail
+    tails = [_channel_tail(channel_audio[:, index], offset, stop, rate, limit) for index in range(channel_audio.shape[1])]
+    return min([tail] + tails)
+
+
+def dropout_events(mono, rate, offset, core, silent_windows=None, channel_audio=None):
     """The dropouts and mutes of a mono buffer that overlap `core`, their depth in dB.
 
     Every statistic is the buffer's own, not the whole file's: the median the levels are taken about, the quiet level a
     mute is read against (`_tape_floor`) and the local floor are read over this window (its core and context), so the
     same samples can read differently in another window. A window entirely below the mute threshold has no reference.
-    Record its bounds in `silent_windows` so the map can extend a confirmed mute through it in either direction.
+    Record its bounds in `silent_windows` so the map can extend a confirmed mute through it in either direction; when
+    `channel_audio` is supplied, every channel must read below the mute threshold so anti-phase stereo is not misread.
     """
     frame = max(1, int(DROPOUT_FRAME_S * rate))
-    data, offset = _aligned(mono, rate, offset)
+    data, aligned_offset = _aligned(mono, rate, offset)
     levels = frame_levels_db(data, frame)
     if not len(levels):
         return []
-    if silent_windows is not None and np.all(levels < MUTE_DBFS):
+    muted = _channels_muted(channel_audio, rate, offset, frame, levels)
+    if _is_silent_window(silent_windows, levels, muted):
         stop = len(levels) * frame
-        stop += _run_in_hole(data[stop:], data[stop - 1], 10.0 ** (MUTE_DBFS / 20.0))
-        silent_windows.append((offset, offset + stop))
+        stop += _silent_tail(data, channel_audio, offset, stop, rate)
+        silent_windows.append((aligned_offset, aligned_offset + stop))
         return []
-    reference, holes = _reference(data, rate, frame, levels)
-    found = _holes(holes, offset, frame, core)
-    return [_dropout(reference, levels, lo, hi, *_sample_edges(data, (lo, hi), frame, reference, offset)) for lo, hi in found]
+    reference, holes = _reference(data, rate, frame, levels, muted)
+    found = _holes(holes, aligned_offset, frame, core)
+    return [_dropout(reference, levels, lo, hi, *_sample_edges(data, (lo, hi), frame, reference, aligned_offset)) for lo, hi in found]
 
 
 def _sample_edges(data, frames, frame, reference, offset):

@@ -2174,8 +2174,10 @@ the ear decides the key.
 The tape streams in 60 s blocks with 1 s of context, so memory stays bounded
 on a 4 h tape. A window entirely below the mute threshold has no live audio
 to measure the dropout depth against. Its span extends a confirmed dropout
-through overlapping silent windows in either direction. A wholly silent
-tape still has no dropout events.
+through overlapping silent windows in either direction. Every channel must
+read below the mute threshold for a silent window or mute frame, so
+anti-phase stereo programme is not misread as silence. A wholly silent tape
+still has no dropout events.
 
 Measured on realistic-v2 (re-measured 2026-12-03 at
 feature/v1.5.1 7a779e0f, after the v2 review fixes and the severity scales,

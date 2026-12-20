@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import defect_map
+from modules import defect_map, event_repair
 from tests.unit.defect_audio import RATE, SEEDS, hum, noise, whine, with_clicks, write
 
 
@@ -70,6 +70,30 @@ def test_streamed_mutes_require_live_evidence_and_keep_programme_between_them(tm
     found = defect_map.build_defect_map(write(tmp_path, audio[:, None]))
     expected = [(start * RATE, stop * RATE) for start, stop in spans]
     assert [(e["start"], e["end"]) for e in defect_map.events_of(found, "dropout")] == expected
+
+
+def test_anti_phase_stereo_programme_is_never_merged_into_a_dropout(tmp_path):
+    rate = 48000
+    t = np.arange(64 * rate) / rate
+    split = 62 * rate
+    head = 0.125 * np.cos(2.0 * np.pi * 1000.0 * t[:split])
+    tail = 0.125 * np.cos(2.0 * np.pi * 2000.0 * t[split:])
+    audio = np.column_stack((np.concatenate((head, tail)), np.concatenate((-head, tail)))).astype(np.float32)
+    path = tmp_path / "antiphase.wav"
+    sf.write(str(path), audio, rate, subtype="FLOAT")
+    found = defect_map.build_defect_map(path)
+    assert defect_map.events_of(found, "dropout") == []
+    repaired, _ = event_repair.repair_array(audio, rate, found)
+    np.testing.assert_array_equal(repaired[: 62 * rate - 64], audio[: 62 * rate - 64])
+
+
+def test_genuine_stereo_mute_still_merges_across_silent_windows(tmp_path, monkeypatch):
+    monkeypatch.setattr(defect_map, "BLOCK_S", 4.0)
+    mono = np.tile([0.125, -0.125], 8 * RATE)
+    stereo = np.column_stack((mono, mono))
+    stereo[: 14 * RATE] = 0.0
+    found = defect_map.build_defect_map(write(tmp_path, stereo))
+    assert [(e["start"], e["end"]) for e in defect_map.events_of(found, "dropout")] == [(0, 14 * RATE)]
 
 
 def test_streaming_keeps_the_span_kinds(tmp_path, monkeypatch):
