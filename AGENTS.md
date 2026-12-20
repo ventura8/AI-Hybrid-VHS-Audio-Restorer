@@ -273,7 +273,9 @@ alignment:
   hiss cap (LINCAP) trip; `plateau` (CLIPV), the full-band pump map (PUMPF),
   the wow correction (WOW, WHC; it fired on no scene) and the buzz repair
   and its template (BUZZ, BUZZT) tie: all off.
-  PENDING: MODELS, DECLIPTS, DECLIPFS. A mono source is written as
+  With `two_pass_gate_strict` the `detected` declip threshold still trips,
+  alone (DECLIPTS) and with declip-first (DECLIPFS): off.
+  PENDING: MODELS. A mono source is written as
   dual-mono stereo, panned
   before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
   Restoration". Two-pass never caps or skips candidates to save time: no time
