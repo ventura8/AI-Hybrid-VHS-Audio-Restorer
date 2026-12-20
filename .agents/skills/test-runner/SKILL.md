@@ -168,6 +168,10 @@ poetry run python tests/tooling/quality_gate.py
   `test_two_pass_parallel_guards.py`. Adding the cluster tests to
   `test_two_pass_cluster.py` dropped that file to MI 19.00, so they
   live in the part2 file.
+- **Linux gate3_3 per-file coverage (2026-12-20).** The full suite
+  left `modules/ear/defect_excess.py` at 76.19 %: 5 of 21 statements,
+  all of `_hum_excess`, unread. `event_excess` for a hum event is
+  covered in `test_defect_excess.py`.
 
 ## Mocking Conventions and Invariants
 

@@ -2320,6 +2320,8 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   learn the noise print after it, and repair again any event the denoise
   unmasks (`modules/verified_repair.py`). The incumbent is never changed.
   Helper edges are in `tests/unit/test_verified_repair_edges.py`.
+  The single-signal excess, including the hum reader, is in
+  `modules/ear/defect_excess.py` and `tests/unit/test_defect_excess.py`.
 - Whole-tape repair and print (screens AB, RBP, GAP):
   `two_pass_whole_repair` carries the defect map's click, crackle, clip and
   dropout events into the incumbent single pass, so the repair runs only at
