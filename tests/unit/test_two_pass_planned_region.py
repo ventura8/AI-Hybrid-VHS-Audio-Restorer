@@ -43,6 +43,10 @@ def test_pass_one_writes_the_map_for_a_candidate_that_reads_it(monkeypatch):
     assert maps.write_defect_map("tape", "work", None) is None
 
 
+def _events(found):
+    return (found or {}).get("events") or []
+
+
 def test_the_planned_candidate_renders_with_the_tape_map_and_timeline(tape, tmp_path, monkeypatch):
     event = {"type": "click", "start": 10, "end": 20}
     calls = {}
@@ -51,7 +55,7 @@ def test_the_planned_candidate_renders_with_the_tape_map_and_timeline(tape, tmp_
         "_pieces_map",
         lambda _folder, pieces, rate, kinds: {"events": [event], "kinds": sorted(kinds), "rate": rate, "pieces": pieces},
     )
-    monkeypatch.setattr(maps.event_repair, "repair_events", lambda found: (found or {}).get("events") or [])
+    monkeypatch.setattr(maps.event_repair, "repair_events", _events)
     monkeypatch.setattr(
         maps, "write_analysis_timeline", lambda render_dir, base, pieces, warp: calls.update(timeline=(render_dir, base, pieces, warp))
     )
