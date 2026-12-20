@@ -29,7 +29,7 @@ import numpy as np
 import soundfile as sf
 
 from . import config as cfg
-from . import model_switch, region_blend, two_pass_cathar_auto
+from . import model_switch, region_blend, two_pass_cathar_auto, two_pass_maps
 from . import two_pass_presets as presets
 from .tonal_persistence import material_is_music
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
@@ -259,12 +259,16 @@ def _render_alternate(original, where, incumbent, spec):
     tp = _tp()
     engine, overrides, duration = spec
     strategy = incumbent.strategy if engine == incumbent.engine else tp._scan(original, engine)
+    with two_pass_maps.overriding(overrides):
+        strategy = two_pass_maps.with_tape_maps(where.parent, original, strategy)
     frames = sf.info(str(original)).frames
     stamp = fingerprint(engine, overrides, _plain(strategy), frames, duration, config_digest(overrides), *_model_stamp(overrides, engine))
     if not overrides:
         fresh_dir(where, stamp)
         return tp.render(original, where, engine, strategy, duration)
     fresh_dir(tp._unfinished_cleared(where, presets.read_result), stamp)
+    with two_pass_maps.overriding(overrides):
+        two_pass_maps.write_timeline(where.parent, where, [(0, frames, 0)])
     overlay = presets.write_overlay(where, cfg.CONFIG, two_pass_cathar_auto.carried(model_switch.marked(overrides)))
     return presets.run_child(original, where, engine, strategy, overlay, where.parent / "stage_cache")
 

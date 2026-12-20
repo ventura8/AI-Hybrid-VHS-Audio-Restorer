@@ -19,7 +19,8 @@ def test_shipped_presets_are_defined_but_not_enabled():
     strong = {"apl_v10", "cathar_final", "cathar_bias4"}
     ladder = {"apl_fill24", "apl_bias15", "apl_v10_lite", "cathar_bias25", "cathar_alpha125"}
     stronger = {"apl_v10_bias3", "apl_v10_bias4", "cathar_final_bias4", "cathar_bias6"}
-    assert set(config.TWO_PASS_PRESETS) == strong | ladder | stronger
+    planned = {"planned_apl", "planned_cathar"}
+    assert set(config.TWO_PASS_PRESETS) == strong | ladder | stronger | planned
     assert config.TWO_PASS_PRESETS["cathar_bias4"] == {"engine": "cathar", "overrides": {"cathar_suppress_noise_bias": 4.0}}
 
 

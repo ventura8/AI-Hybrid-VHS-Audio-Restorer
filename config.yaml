@@ -1549,6 +1549,27 @@ two_pass_concurrent_cathar: true
 # 15 s window, so a shorter group's preset renders could never win.
 two_pass_preset_min_s: 15.0
 two_pass_presets:
+  # Two-pass v2's planned render: the whole tape once, repaired at pass 1's
+  # events, its notches and noise print following pass 1's readings.
+  planned_apl:
+    engine: auto_pure_linear
+    overrides:
+      two_pass_whole_repair: true
+      two_pass_defect_repair: true
+      two_pass_repair_before_print: true
+      two_pass_gap_similarity: true
+      two_pass_notch_spans: true
+      two_pass_tracked_print: true
+      two_pass_hum_subtract: true
+  planned_cathar:
+    engine: cathar
+    overrides:
+      two_pass_whole_repair: true
+      two_pass_defect_repair: true
+      two_pass_repair_before_print: true
+      two_pass_gap_similarity: true
+      two_pass_notch_spans: true
+      two_pass_tracked_print: true
   apl_v10:
     engine: auto_pure_linear
     overrides:

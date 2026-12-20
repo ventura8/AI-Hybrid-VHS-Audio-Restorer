@@ -40,6 +40,30 @@ def _row(engine, overrides):
 
 
 DEFAULT_PRESETS = {
+    # Two-pass v2's planned render: the whole tape once, following pass 1's events and readings.
+    "planned_apl": _row(
+        APL,
+        {
+            "two_pass_whole_repair": True,
+            "two_pass_defect_repair": True,
+            "two_pass_repair_before_print": True,
+            "two_pass_gap_similarity": True,
+            "two_pass_notch_spans": True,
+            "two_pass_tracked_print": True,
+            "two_pass_hum_subtract": True,
+        },
+    ),
+    "planned_cathar": _row(
+        CATHAR,
+        {
+            "two_pass_whole_repair": True,
+            "two_pass_defect_repair": True,
+            "two_pass_repair_before_print": True,
+            "two_pass_gap_similarity": True,
+            "two_pass_notch_spans": True,
+            "two_pass_tracked_print": True,
+        },
+    ),
     "apl_v10": _row(
         APL,
         {

@@ -14,7 +14,7 @@ from . import config as cfg
 from . import two_pass_cathar_auto, two_pass_cluster, two_pass_whole_gate
 from .gate_text import HELD_GATE, deltas_text, gate_text, verdict_text
 from .two_pass_group_presets import configured_model_stamps
-from .two_pass_maps import with_print_map, with_whole_map, with_whole_notch_map, write_timeline
+from .two_pass_maps import with_tape_maps, write_timeline
 from .two_pass_stamps import config_digest, fingerprint, fresh_dir
 from .two_pass_stitch import cut_incumbent
 from .two_pass_timing import timed
@@ -80,8 +80,7 @@ def render_incumbent(original, folder, engine, strategy=None, duration=None):
     `two_pass_defect_repair` its prints learn from the repaired tape (`two_pass_maps.with_print_map`).
     """
     strategy = two_pass_cathar_auto.for_render(engine, _tp()._scan(original, engine) if strategy is None else strategy)
-    strategy = with_whole_notch_map(folder, original, with_whole_map(folder, original, strategy))
-    strategy = with_print_map(folder, original, strategy)
+    strategy = with_tape_maps(folder, original, strategy)
     frames = sf.info(str(original)).frames
     fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, frames, duration, config_digest(), *configured_model_stamps(engine)))
     write_timeline(folder, folder / INCUMBENT, [(0, frames, 0)])

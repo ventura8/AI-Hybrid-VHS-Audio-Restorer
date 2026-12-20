@@ -19,6 +19,8 @@
 With their keys off neither reads nor writes anything, so every render keeps its bytes.
 """
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 import soundfile as sf
@@ -31,6 +33,24 @@ from .cathar_repair_apl import MAP_KEY as CATHAR_REPAIR_KEY
 from .utils import log_msg
 
 PRINT_MAP_KEY = "print_map"
+# A whole-tape region candidate's own overrides while its maps are built; per thread, so no other render sees them.
+_OVERRIDES = ContextVar("two_pass_map_overrides", default=None)
+
+
+def _on(name):
+    """The switch `name` (its `config` constant) as the render being prepared has it."""
+    overrides = _OVERRIDES.get() or {}
+    return bool(overrides.get(name.lower(), getattr(cfg, name)))
+
+
+@contextmanager
+def overriding(overrides):
+    """The map switches read `overrides` (a preset's) over the config inside the block."""
+    token = _OVERRIDES.set(dict(overrides or {}))
+    try:
+        yield
+    finally:
+        _OVERRIDES.reset(token)
 
 
 def pad_bounds(scene, pad, total):
@@ -47,8 +67,26 @@ def write_defect_map(original, work_dir, analysis):
 
 
 def _map_wanted():
+    """Whether a render, or a whole-tape region candidate with its own overrides, reads pass 1's defect map."""
+    return _keys_want_map() or any(_wants_map(overrides) for overrides in _region_overrides())
+
+
+def _region_overrides():
+    """The overrides of each preset `two_pass_region_candidates` names; empty with `two_pass_region_select` off."""
+    if not cfg.TWO_PASS_REGION_SELECT:
+        return []
+    found = [cfg.TWO_PASS_PRESETS.get(name) for name in cfg.TWO_PASS_REGION_CANDIDATES]
+    return [preset["overrides"] for preset in found if preset]
+
+
+def _wants_map(overrides):
+    with overriding(overrides):
+        return _keys_want_map()
+
+
+def _keys_want_map():
     """Whether any key reads pass 1's defect map (`two_pass_notch_spans` among them)."""
-    keys = (cfg.TWO_PASS_DEFECT_MAP, cfg.TWO_PASS_WHOLE_REPAIR, cfg.TWO_PASS_NOTCH_SPANS, map_kinds())
+    keys = (_on("TWO_PASS_DEFECT_MAP"), _on("TWO_PASS_WHOLE_REPAIR"), _on("TWO_PASS_NOTCH_SPANS"), map_kinds())
     return any(keys) or two_pass_cathar_auto.wanted(two_pass_cathar_auto.current_mode())
 
 
@@ -70,7 +108,7 @@ def cathar_repair_map(folder, original, group, timing):
 def notch_span_map(folder, original, group, timing):
     """The tape's hum and whistle events in the group file's timeline with `two_pass_notch_spans` on (an empty event
     list when pass 1 found neither, so the notches stay out); None with the key off or without a map."""
-    return _group_map(folder, original, group, timing, notch_spans.KINDS if cfg.TWO_PASS_NOTCH_SPANS else ())
+    return _group_map(folder, original, group, timing, notch_spans.KINDS if _on("TWO_PASS_NOTCH_SPANS") else ())
 
 
 def set_group_maps(folder, original, group, timing):
@@ -130,7 +168,7 @@ def whole_defect_map(folder, original):
     found = _pieces_map(folder, [(0, info.frames, 0)], int(info.samplerate), kinds)
     if event_repair.repair_events(found):
         return found
-    return _hum_only(found) if cfg.TWO_PASS_HUM_SUBTRACT and _has_hum(found) else None
+    return _hum_only(found) if _on("TWO_PASS_HUM_SUBTRACT") and _has_hum(found) else None
 
 
 def whole_kinds():
@@ -138,8 +176,8 @@ def whole_kinds():
     `two_pass_hum_subtract`; empty with both off. The incumbent render carries the map on a multi-scene tape, and on a
     one-scene tape only with `two_pass_wow_correct` on: the plain single pass carries no map and subtracts no hum.
     With the hum key off the tuple is event repair's own, so the map keeps its bytes."""
-    kinds = tuple(event_repair.REPAIR_KINDS) if cfg.TWO_PASS_WHOLE_REPAIR else ()
-    return kinds + ("hum",) if cfg.TWO_PASS_HUM_SUBTRACT else kinds
+    kinds = tuple(event_repair.REPAIR_KINDS) if _on("TWO_PASS_WHOLE_REPAIR") else ()
+    return kinds + ("hum",) if _on("TWO_PASS_HUM_SUBTRACT") else kinds
 
 
 def _hum_only(found):
@@ -164,6 +202,12 @@ def with_whole_map(folder, original, strategy):
     return strategy if found is None else {**strategy, "defect_map": found}
 
 
+def with_tape_maps(folder, original, strategy):
+    """`strategy` with every whole-tape map its switches ask for: the notch spans, the defect map, the print's map."""
+    strategy = with_whole_notch_map(folder, original, with_whole_map(folder, original, strategy))
+    return with_print_map(folder, original, strategy)
+
+
 def with_print_map(folder, original, strategy):
     """`strategy` (a copy) carrying the tape's repairable events on the whole of `original` under `print_map` with
     `two_pass_repair_before_print` and `two_pass_defect_repair` on and no repairable event in its own `defect_map`
@@ -178,7 +222,7 @@ def with_print_map(folder, original, strategy):
 
 def _print_map_wanted(strategy):
     _warn_idle_repair_before_print()
-    if not (cfg.TWO_PASS_REPAIR_BEFORE_PRINT and cfg.TWO_PASS_DEFECT_REPAIR and isinstance(strategy, dict)):
+    if not (_on("TWO_PASS_REPAIR_BEFORE_PRINT") and _on("TWO_PASS_DEFECT_REPAIR") and isinstance(strategy, dict)):
         return False
     return not event_repair.repair_events(event_repair.load_map(strategy.get("defect_map")))
 
@@ -189,7 +233,7 @@ _IDLE_RBP_WARNED = []
 def _warn_idle_repair_before_print():
     """A WARNING, once per run, when `two_pass_repair_before_print` is on while `two_pass_defect_repair` is off: the
     key then does nothing."""
-    if cfg.TWO_PASS_REPAIR_BEFORE_PRINT and not cfg.TWO_PASS_DEFECT_REPAIR and not _IDLE_RBP_WARNED:
+    if _on("TWO_PASS_REPAIR_BEFORE_PRINT") and not _on("TWO_PASS_DEFECT_REPAIR") and not _IDLE_RBP_WARNED:
         _IDLE_RBP_WARNED.append(True)
         log_msg("    [Two-pass] two_pass_repair_before_print is on but two_pass_defect_repair is off: it does nothing.", level="WARNING")
 
@@ -197,7 +241,7 @@ def _warn_idle_repair_before_print():
 def with_whole_notch_map(folder, original, strategy):
     """`strategy` (a copy) carrying the tape's hum and whistle events on the whole of `original` under
     `notch_span_map` with `two_pass_notch_spans` on; `strategy` itself with the key off or without a map."""
-    if not (cfg.TWO_PASS_NOTCH_SPANS and isinstance(strategy, dict)):
+    if not (_on("TWO_PASS_NOTCH_SPANS") and isinstance(strategy, dict)):
         return strategy
     info = sf.info(str(original))
     found = _pieces_map(folder, [(0, info.frames, 0)], int(info.samplerate), notch_spans.KINDS)
@@ -214,10 +258,10 @@ def map_kinds():
     """The defect types a group's map carries: event repair's with `two_pass_defect_repair`, the buzz with
     `two_pass_buzz_repair` or `two_pass_buzz_template`, the hum with `two_pass_hum_subtract`; empty (no map) with all
     off. Each consumer sees only the events its own key asked for, so one key never switches another's repair on."""
-    kinds = set(event_repair.REPAIR_KINDS) if cfg.TWO_PASS_DEFECT_REPAIR else set()
-    if cfg.TWO_PASS_BUZZ_REPAIR or cfg.TWO_PASS_BUZZ_TEMPLATE:
+    kinds = set(event_repair.REPAIR_KINDS) if _on("TWO_PASS_DEFECT_REPAIR") else set()
+    if _on("TWO_PASS_BUZZ_REPAIR") or _on("TWO_PASS_BUZZ_TEMPLATE"):
         kinds.add("buzz")
-    if cfg.TWO_PASS_HUM_SUBTRACT:
+    if _on("TWO_PASS_HUM_SUBTRACT"):
         kinds.add("hum")
     return frozenset(kinds)
 
@@ -226,7 +270,7 @@ def write_timeline(folder, render_dir, pieces):
     """With `two_pass_tracked_print` or `two_pass_control_curves` on, pass 1's timeline for a render of `pieces`
     (`(lo, hi, offset)` tape samples) into `render_dir` (`modules/analysis_timeline.py`); `folder` is the two-pass
     folder, whose parent holds pass 1's files. Off, nothing is written and every render keeps its bytes."""
-    if cfg.TWO_PASS_TRACKED_PRINT or cfg.TWO_PASS_CONTROL_CURVES:
+    if _on("TWO_PASS_TRACKED_PRINT") or _on("TWO_PASS_CONTROL_CURVES"):
         warp = Path(folder) / wow_warp.WARP_NAME if tape_warp(folder) is not None else None
         write_analysis_timeline(render_dir, Path(folder).parent, pieces, warp)
 
@@ -237,5 +281,5 @@ def write_single_pass_timeline(work_dir, original):
     each stage's folder). Only a single pass on the raw tape pass 1 read takes it (`two_pass.one_scene`), so no warp: a
     wow-corrected one is the incumbent render, whose folder holds the warped timeline (`write_timeline`). Off, nothing
     is written."""
-    if cfg.TWO_PASS_TRACKED_PRINT or cfg.TWO_PASS_CONTROL_CURVES:
+    if _on("TWO_PASS_TRACKED_PRINT") or _on("TWO_PASS_CONTROL_CURVES"):
         write_analysis_timeline(work_dir, work_dir, [(0, sf.info(str(original)).frames, 0)])

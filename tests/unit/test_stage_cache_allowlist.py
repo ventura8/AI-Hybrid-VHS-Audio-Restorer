@@ -121,7 +121,13 @@ READ_SITES = {
     # preset_render.py names the module two_pass_presets, the same token as the key; it reads no setting.
     "two_pass_presets": (
         "TWO_PASS_PRESETS",
-        {"two_pass_group_presets.py:*", "two_pass_switch.py:_alternate_spec", "preset_render.py:main", "two_pass_stamps.py:<module>"},
+        {
+            "two_pass_maps.py:_region_overrides",
+            "two_pass_group_presets.py:*",
+            "two_pass_switch.py:_alternate_spec",
+            "preset_render.py:main",
+            "two_pass_stamps.py:<module>",
+        },
     ),
     "two_pass_cluster_gate": ("TWO_PASS_CLUSTER_GATE", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_judge_own_span": (
@@ -154,9 +160,12 @@ READ_SITES = {
     ),
     "two_pass_region_select": (
         "TWO_PASS_REGION_SELECT",
-        {"two_pass_switch.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"},
+        {"two_pass_maps.py:_region_overrides", "two_pass_switch.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"},
     ),
-    "two_pass_region_candidates": ("TWO_PASS_REGION_CANDIDATES", {"two_pass_switch.py:*", "two_pass_stamps.py:<module>"}),
+    "two_pass_region_candidates": (
+        "TWO_PASS_REGION_CANDIDATES",
+        {"two_pass_maps.py:_region_overrides", "two_pass_switch.py:*", "two_pass_stamps.py:<module>"},
+    ),
     "two_pass_blend_ramp_s": ("TWO_PASS_BLEND_RAMP_S", {"two_pass_switch.py:*", "two_pass_stamps.py:<module>"}),
     # The tracked print and the control curves act in the reference suppressor and the pause fill, both after the
     # neural stage; two-pass only writes the timeline they read.
