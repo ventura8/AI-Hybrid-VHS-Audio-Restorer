@@ -426,9 +426,8 @@ def _decide(mode, group, source, folder, rate, tape_engine=None, skip_own=False)
     """Sets the group's engine, renders it with the group's own scan, and matches its level to the group's source.
 
     With `skip_own` (an incumbent and `two_pass_engine_candidate` off) a group a whole-tape render stands for
-    (`whole_tape_stands`) is not rendered with its engine:
-
-    the incumbent span stands for that render, and the gate weighs it against the other engine
+    (`whole_tape_stands`) is not rendered with its engine: that whole-tape
+    span stands for the render, and the gate weighs it against the other engine
     (rendered where the ear pick asks for it) and the presets. `group.engine` then names the tape's engine with no
     render until the gate sets the choice.
     """
