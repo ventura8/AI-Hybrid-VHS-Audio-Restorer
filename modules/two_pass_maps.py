@@ -19,9 +19,9 @@
 With their keys off neither reads nor writes anything, so every render keeps its bytes.
 """
 
+import math
 from contextlib import contextmanager
 from contextvars import ContextVar
-import math
 from pathlib import Path
 
 import soundfile as sf
