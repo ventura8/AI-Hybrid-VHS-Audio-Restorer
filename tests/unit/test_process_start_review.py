@@ -201,7 +201,9 @@ def test_an_unscored_step_removes_its_stale_derived_files(tmp_path):
     assert not plumbing.write_summary(tmp_path / "ia_summary.json", 4, 0, stale=(trips,)) and not trips.exists()
     verdict, local_trips = tmp_path / "local_verdict.json", tmp_path / "local_confirm_trips.txt"
     _seed([verdict, local_trips])
-    assert driver.write_verdict(SimpleNamespace(log=lambda text: None), [], 3, verdict, stale=(local_trips,)) is None
+    ctx = SimpleNamespace(log=lambda text: None, step_failures=[])
+    assert driver.write_verdict(ctx, [], 3, verdict, stale=(local_trips,)) is None
+    assert ctx.step_failures == ["local_verdict scored 0/3"]
     assert not verdict.exists() and not local_trips.exists()
 
 
@@ -213,8 +215,9 @@ def test_an_unscored_holdout_removes_its_stale_files(monkeypatch, tmp_path):
     monkeypatch.setattr(driver, "confirm_trips", pytest.fail)
     stale = [tmp_path / "heldout_summary.json", tmp_path / "heldout_confirm_trips.txt"]
     _seed(stale)
-    ctx = SimpleNamespace(candidate=tmp_path, log=lambda text: None, split=None)
+    ctx = SimpleNamespace(candidate=tmp_path, log=lambda text: None, split=None, step_failures=[])
     holdout.step_holdout(ctx, tmp_path, [], SimpleNamespace(holdout_root=str(tmp_path), only=None, max_clips=0))
+    assert ctx.step_failures == ["heldout_verdict scored 0/1"]
     assert not any(path.exists() for path in stale)
 
 
@@ -228,6 +231,7 @@ def test_an_unscored_rv2_step_removes_its_stale_reference(monkeypatch, tmp_path)
     monkeypatch.setattr(sys, "path", list(sys.path))
     reference = tmp_path / "rv2_reference.json"
     _seed([reference])
-    ctx = SimpleNamespace(candidate=tmp_path, log=lambda text: None)
+    ctx = SimpleNamespace(candidate=tmp_path, log=lambda text: None, step_failures=[])
     driver.step_rv2(ctx, tmp_path, "t", [], SimpleNamespace(max_clips=0, only=None))
+    assert ctx.step_failures == ["rv2 scored 0/1"]
     assert not reference.exists() and not (tmp_path / "rv2_summary.json").exists()

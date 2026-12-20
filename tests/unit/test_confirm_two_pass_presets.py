@@ -141,8 +141,15 @@ def test_fixture_groups():
 
 
 def test_rv2_summary():
-    pair = {"S": {"lsd_db": 5.0, "residual_noise_db": -30.0}, "P": {"lsd_db": 5.5, "residual_noise_db": -31.0}}
-    line = tally.rv2_summary({"mid03_speech_m15": pair, "mid04_speech_m15": {"S": pair["S"]}}, 4)
+    pair = {
+        "S": {"lsd_db": 5.0, "residual_noise_db": -30.0, "alignment": {"status": "ok"}},
+        "P": {"lsd_db": 5.5, "residual_noise_db": -31.0, "alignment": {"status": "ok"}},
+    }
+    unaligned = {"S": pair["S"], "P": {**pair["P"], "alignment": {"status": "abstained"}}}
+    line = tally.rv2_summary(
+        {"mid03_speech_m15": pair, "mid04_speech_m15": {"S": pair["S"]}, "mid05_speech_m15": unaligned},
+        4,
+    )
     assert line.startswith("rv2: 1 multi-scene fixtures scored (4 one-scene identical); LSD further on 1, closer on 0")
     assert "speech LSD +0.50 noise -1.00" in line
     assert tally.rv2_summary({}, 0).endswith("closer on 0")

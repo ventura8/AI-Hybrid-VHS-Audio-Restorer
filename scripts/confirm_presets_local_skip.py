@@ -26,8 +26,9 @@ import subprocess
 from pathlib import Path
 
 from scripts import confirm_presets_mode as mode_settings
-from scripts.confirm_presets_inputs import SINGLE_PASS_KEYS
+from scripts.confirm_presets_inputs import SINGLE_PASS_KEYS, render_failure_count
 from scripts.confirm_presets_plumbing import GIT_TIMEOUT_S, tool
+from scripts.render_receipts import available, pending
 
 SKIP_KEYS = ("two_pass_notch_spans", "two_pass_buzz_repair", "two_pass_buzz_template", "two_pass_whole_repair")
 REFUSED_FRAGMENTS = ("wow", "declip", "control_curve", "control_table", "control_audibility", "tracked_print")
@@ -87,7 +88,53 @@ def code_state(repo):
     """The candidate checkout's commit and the SHA-256 of its uncommitted diff over CODE_PATHS."""
     head = _git(repo, "rev-parse", "HEAD").strip()
     diff = _git(repo, "diff", "HEAD", "--", *CODE_PATHS)
-    return {"head": head, "diff_sha256": hashlib.sha256(diff.encode("utf-8")).hexdigest()}
+    others = _git(repo, "ls-files", "-z", "--others", "--exclude-standard", "--", *CODE_PATHS)
+    untracked = {name: file_sha256(Path(repo) / name) for name in others.split("\0") if name.endswith(".py")}
+    return {"head": head, "diff_sha256": hashlib.sha256(diff.encode("utf-8")).hexdigest(), "untracked": untracked}
+
+
+def _preserved_extraction(folder, source):
+    """The app's extracted source retained after a failed incumbent render."""
+    return folder / f".temp_work_{source.stem.strip()}" / "original.wav"
+
+
+def _source_target(folder, digest):
+    return folder.with_name(f"{folder.name}_{digest}")
+
+
+def _unsafe_extraction(folder, source, output):
+    return _preserved_extraction(folder, source).is_file() and available(output) is None
+
+
+def _unused_folder(staged, output):
+    return not any((staged.is_file(), output.exists(), pending(output)))
+
+
+def incumbent_target(folder, source, suffix):
+    """An unverified extraction or replaced source gets a source-digested folder."""
+    staged = folder / source.name
+    output = folder / f"{source.stem}{suffix}.mkv"
+    digest = file_sha256(source)
+    if _unsafe_extraction(folder, source, output):
+        return _source_target(folder, digest)
+    if _unused_folder(staged, output):
+        return folder
+    if staged.is_file() and file_sha256(staged) == digest:
+        return folder
+    return _source_target(folder, digest)
+
+
+def source_key(paths):
+    """Digest the named inputs independently of the selected half, so halves can still be combined."""
+    hashes = [_source_identity(path) for path in paths]
+    return hashlib.sha256(json.dumps(hashes).encode("utf-8")).hexdigest()
+
+
+def _source_identity(path):
+    """Distinguish an unmapped IA excerpt from a mapped but missing file."""
+    if path is None:
+        return None
+    return path.name, file_sha256(path) if path.is_file() else None
 
 
 def fingerprint(state, base_config, mode, source):
@@ -130,7 +177,7 @@ def reuse(entry, output_name, cand):
 def seed(entry, output_name, cand, payload):
     """Copies a fresh one-scene render of `cand` into the pool (once), with its fingerprint's inputs."""
     fresh = cand / output_name
-    if (entry / RECORD).is_file() or not fresh.is_file():
+    if (entry / RECORD).is_file() or not fresh.is_file() or pending(fresh):
         return False
     entry.mkdir(parents=True, exist_ok=True)
     _place(fresh, entry / output_name)
@@ -178,8 +225,9 @@ def render_local(ctx, cand, presets, names, driver):
     reused = skip.before(cand, suffix) if skip else []
     if reused:
         ctx.log(f"local: {len(reused)} one-scene tapes reused by fingerprint: {', '.join(reused)}")
+    failures = render_failure_count(ctx)
     driver.render_folder(ctx, cand, ctx.candidate, driver.candidate_config(ctx, presets), names)
-    if skip:
+    if skip and render_failure_count(ctx) == failures:
         skip.record(cand, reused, skip.after(cand, suffix))
 
 

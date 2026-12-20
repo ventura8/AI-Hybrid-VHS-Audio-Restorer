@@ -18,10 +18,9 @@ driver wrote there, and leaves out a section whose files are missing:
                               `<name> <dist> trips <n>` (v1.5.0: a count) or, from v1.5.1's gate reasons,
                               `trips <guard,...>`, `moved <guard,...>` or `tie`.
 
-The verdict follows AGENTS.md section 3: a preset set ships only with no material trip on the Tata tapes, no more
-material IA (and held-out) trips than `MAX_MATERIAL` (the trips are the candidate's moves against the incumbent, so
-none means no worse), and realistic-v2 no further from its targets (median LSD and residual noise moves within
-`RV2_TIE_DB`). A missing step never ships.
+A standalone screen requires complete evidence, no strict or material trips, no worse hiss, no drift away from
+realistic-v2 targets and a lower total ranked distance beyond the ties. Only the campaign collector has the baseline logs
+needed to credit group wins beyond the incumbent.
 """
 
 import argparse
@@ -40,6 +39,7 @@ from modules.gate_text import GATE_ENTRY as ENTRY
 from modules.gate_text import GATE_LINE as GATE
 from scripts import confirm_presets_inputs as inputs_mode
 from scripts.cli_paths import confined_path
+from scripts.confirm_presets_inputs import complete_json, unfinished
 from scripts.confirm_presets_tally import STEP_COMPLETE, rv2_deltas
 
 MATERIAL, MATERIAL_CLIPS, SECONDS = "material", "material_clips", "seconds"
@@ -52,7 +52,7 @@ JOINED_LABEL = "realistic-v2 joined"
 RV2_TIE_DB = 0.01
 TRIP_SETS = (("local", "local_confirm_trips.txt"), ("IA", "ia_confirm_trips.txt"), ("held-out", "heldout_confirm_trips.txt"))
 SUMMARY = re.compile(r"^(\S+)\s+(\S+)\s+trips\s+(\d+) material\s+(\d+) /\s*(\d+)")
-CLIP = re.compile(r"^  (\S.*?)\s{2,}(.*)$")
+CLIP = re.compile(r"^  (.{44}|\S.*?)\s+(.*)$")
 GROUP = re.compile(r"\[Two-pass\] Group (\d+) \(\d+ scene\(s\), (\d+) s\): (\S+)")
 GATE_NUMBER = re.compile(r"\[G(\d+)(?: [^\]]*)?\] \[Two-pass\] Incumbent gate:")
 TASK = re.compile(r"\[System\] Processing Task: (.+?)\.\w+\s*$")
@@ -66,6 +66,8 @@ def read_trips(path):
     """`{"clips", "strict", MATERIAL, MATERIAL_CLIPS}` from a confirm_trips report; None when it is missing or
     unfinished (no STEP_COMPLETE line: a crash or a kill), so a partial report never reads as zero trips."""
     path = Path(path)
+    if unfinished(path.parent, path.stem.removesuffix("_confirm_trips")):
+        return None
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
     if STEP_COMPLETE not in lines:
         return None
@@ -89,18 +91,15 @@ def _read_line(line, totals):
 
 def read_local(path):
     """`{"summary", "rows"}` from local_verdict.json, None when missing or unfinished."""
-    return _complete_json(path)
+    path = Path(path)
+    if path.name == "local_verdict.json" and unfinished(path.parent, "local"):
+        return None
+    return complete_json(path)
 
 
 def read_count(path):
     """`{"expected", "scored"}` from a set's `<set>_summary.json`, None when missing or unfinished."""
-    return _complete_json(path)
-
-
-def _complete_json(path):
-    path = Path(path)
-    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-    return data if data and data.get("complete") == STEP_COMPLETE else None
+    return complete_json(path)
 
 
 def hiss_counts(rows):
@@ -233,11 +232,23 @@ def _named(kind, names):
 
 
 def read_rv2(path):
-    """`(fixtures, median LSD move, median noise move)` of P against S, None when missing or empty."""
-    moves = _rv2_moves(Path(path))
-    if not moves:
+    """Paired medians, or a zero move for a completed all-single set with a passed identity proof."""
+    path = Path(path)
+    if unfinished(path.parent, path.stem.removesuffix("_reference")):
         return None
-    return len(moves), st.median(x[0] for x in moves), st.median(x[1] for x in moves)
+    moves = _rv2_moves(path)
+    if not moves:
+        return (0, 0.0, 0.0) if _proven_identical(path) else None
+    lsd, noise = zip(*moves)
+    return len(moves), st.median(lsd), st.median(noise)
+
+
+def _proven_identical(path):
+    kind = path.stem.removesuffix("_reference")
+    count = read_count(path.with_name(f"{kind}_summary.json"))
+    if not count or count["expected"] != 0 or count["scored"] != 0:
+        return False
+    return inputs_mode.complete_set(path.parent, kind, count)
 
 
 def _rv2_moves(path):
@@ -286,7 +297,38 @@ def verdict(local_trips, ia_trips, rv2, heldout=None, counts=None, joined=None):
     reasons = _missing(local_trips, "local") + _missing(ia_trips, "IA") + _missing(rv2, "realistic-v2")
     reasons += _local_reason(local_trips) + _material_reason(ia_trips, "IA") + _material_reason(heldout, "held-out")
     reasons += _rv2_reason(rv2) + _rv2_reason(joined, JOINED_LABEL) + coverage_reasons(counts)
+    reasons += _strict_reasons(local_trips, ia_trips, heldout)
+    reasons += _trip_coverage(counts or {}, local_trips, ia_trips, heldout)
+    reasons += _required_results(counts or {}, heldout, rv2, joined)
     return not reasons, reasons
+
+
+def _trip_coverage(counts, local, ia, heldout):
+    """A completed trip table must account for the same scores as its verdict."""
+    local_count = (counts.get("local") or {}).get("summary")
+    tables = (("local", local, local_count), ("IA", ia, counts.get("ia")), ("held-out", heldout, counts.get("heldout")))
+    return [f"{label} trip coverage incomplete" for label, trips, count in tables if _short_table(trips, count)]
+
+
+def _short_table(trips, count):
+    return trips and count and trips["clips"] != count["scored"]
+
+
+def _strict_reasons(local, ia, heldout):
+    sets = (("local", local), ("IA", ia), ("held-out", heldout))
+    return [f"{trips['strict']} strict {label} trips" for label, trips in sets if trips and trips.get("strict")]
+
+
+def _required_results(counts, heldout, rv2, joined):
+    reasons = _missing(heldout, "held-out") if "heldout" in counts else []
+    for kind, reading in (("rv2", rv2), (JOINED, joined)):
+        if counts.get(kind) and _incomplete_reference(reading, counts[kind]):
+            reasons.append(f"{kind} reference coverage incomplete")
+    return reasons
+
+
+def _incomplete_reference(reading, count):
+    return not reading or reading[0] != count["scored"]
 
 
 def _local_reason(local_trips):
@@ -294,6 +336,8 @@ def _local_reason(local_trips):
     clips = (local_trips or {}).get(MATERIAL_CLIPS, [])
     tata = tata_material(local_trips)
     others = [clip for clip in clips if clip not in tata]
+    if not clips:
+        return _material_reason(local_trips, "local")
     return _named_clips("the Tata tapes", tata) + _named_clips("other local tapes", others)
 
 
@@ -309,12 +353,36 @@ def run_counts(run_dir, heldout_ran):
     """What `coverage_reasons` checks: the local verdict and the IA, realistic-v2 (and held-out) summaries."""
     run_dir = Path(run_dir)
     counts = {"local": read_local(run_dir / "local_verdict.json")}
-    counts.update({label: read_count(run_dir / f"{label}_summary.json") for label in COUNTED})
-    if heldout_ran:
+    counts.update({label: _set_count(run_dir, label) for label in COUNTED})
+    if heldout_ran or _has_step(run_dir, "heldout", ("inputs", "summary", "verdict")):
+        counts["heldout_inputs"] = complete_json(run_dir / "heldout_inputs.json")
         counts["heldout"] = read_count(run_dir / "heldout_summary.json")
-    if (run_dir / f"{JOINED}_reference.json").exists():
-        counts[JOINED] = read_count(run_dir / f"{JOINED}_summary.json")
+        counts["heldout_verdict"] = read_local(run_dir / "heldout_verdict.json")
+    if _has_step(run_dir, JOINED, ("inputs", "reference", "summary")):
+        counts[JOINED] = _set_count(run_dir, JOINED)
     return counts
+
+
+def _set_count(folder, kind):
+    if unfinished(folder, kind):
+        return None
+    count = read_count(folder / f"{kind}_summary.json")
+    if count:
+        count["full_set"] = inputs_mode.complete_set(folder, kind, count)
+    return count
+
+
+def _has_step(folder, label, files):
+    return any((folder / f"{label}_{name}.json").exists() for name in files)
+
+
+def _heldout_flags(counts):
+    verdict = counts.get("heldout_verdict")
+    if not verdict:
+        return ["no held-out verdict"]
+    if not inputs_mode.heldout_matches(counts.get("heldout_inputs"), verdict, counts["heldout"] or {}):
+        return ["held-out verdict coverage incomplete"]
+    return _local_flags(verdict, "held-out")
 
 
 def coverage_reasons(counts):
@@ -322,13 +390,17 @@ def coverage_reasons(counts):
     if counts is None:
         return ["no set counts"]
     reasons = [_short(label, counts[label]) for label in SETS_COUNTED if label in counts]
+    if "heldout" in counts:
+        reasons += _heldout_flags(counts)
     return list(filter(None, reasons)) + _local_coverage(counts.get("local"))
 
 
 def _short(label, count):
     if count is None:
         return f"no {label} count"
-    return "" if count["scored"] == count["expected"] else f"{label} scored {count['scored']} of {count['expected']}"
+    if count["scored"] != count["expected"]:
+        return f"{label} scored {count['scored']} of {count['expected']}"
+    return "" if label == "heldout" or count.get("full_set") else f"{label} manifest coverage incomplete"
 
 
 def _local_coverage(local):
@@ -336,6 +408,8 @@ def _local_coverage(local):
         return ["no local verdict"]
     summary = local["summary"]
     reasons = [] if summary["scored"] == summary["of"] else [f"local scored {summary['scored']} of {summary['of']}"]
+    if not inputs_mode.verdict_matches(local, {"expected": summary["of"], "scored": summary["scored"]}):
+        reasons.append("local verdict coverage incomplete")
     return reasons + _tata_unscored(local["rows"]) + _local_flags(local)
 
 
@@ -347,10 +421,19 @@ def _any_prefix(rows, prefix):
     return any(name.startswith(prefix) for name in rows)
 
 
-def _local_flags(local):
-    """Local hiss readings that moved the worse way past their tie."""
-    worse = hiss_counts(local["rows"])[1]
-    return [f"{worse} local hiss readings worse"] if worse else []
+def _local_flags(local, label="local"):
+    """Read the strict tally as well as the separate material trip table."""
+    rows = local["rows"]
+    worse = hiss_counts(rows)[1]
+    reasons = [f"{worse} {label} hiss readings worse"] if worse else []
+    strict = sum(bool(row.get("trips")) for row in rows.values())
+    if strict or local["summary"].get("tripped"):
+        reasons.append(f"strict {label} guard failure")
+    return reasons
+
+
+def _improved(counts):
+    return any(row.get("better") for key in ("local", "heldout_verdict") for row in (counts.get(key) or {}).get("rows", {}).values())
 
 
 def unread_line(run_dir):
@@ -407,6 +490,8 @@ def rv2_line(rv2, label="Realistic-v2", every=False):
     """The realistic-v2 sentence (`label` names the set; `every` when it rendered every input, --all-inputs)."""
     if not rv2:
         return f"{label}: not run."
+    if rv2[0] == 0:
+        return f"{label}: all one-scene inputs identical by skip proof."
     return (
         f"{label}: {rv2[0]} {'' if every else 'multi-scene '}fixtures, median LSD move {rv2[1]:+.2f} dB, residual noise {rv2[2]:+.2f} dB."
     )
@@ -424,6 +509,8 @@ def run_section(run_dir):
     trips = {label: read_trips(run_dir / name) for label, name in TRIP_SETS}
     counts = run_counts(run_dir, (run_dir / "heldout_confirm_trips.txt").exists())
     ships, reasons = verdict(trips["local"], trips["IA"], rv2, trips["held-out"], counts, joined)
+    if ships and not _improved(counts):
+        ships, reasons = False, ["tie: no ranked improvement beyond the tie bands"]
     head = [f"### Presets `{run_dir.name}`", "", "| Set | Clips | Strict trips | Material trips | Hiss better / worse |"]
     head += ["| --- | --- | --- | --- | --- |"] + set_lines(run_dir) + [""]
     head += [
@@ -432,7 +519,8 @@ def run_section(run_dir):
     ]
     head += preset_lines(read_gates(run_dir)) + ["", rv2_line(rv2, every=inputs_mode.every_input(run_dir, "rv2")), ""]
     head += joined_lines(joined, inputs_mode.every_input(run_dir, JOINED)) + inputs_mode.report_lines(run_dir) + [unread_line(run_dir), ""]
-    return head + [f"Verdict: {'ships' if ships else 'does not ship'}" + ("" if ships else f" ({'; '.join(reasons)})") + ".", ""]
+    verdict_line = "ships" if ships else f"does not ship ({'; '.join(reasons)})"
+    return head + [f"Verdict: {verdict_line}.", ""]
 
 
 def report(run_dirs):

@@ -105,7 +105,7 @@ def test_rv2_root_runs_the_step_on_the_joined_set(world, monkeypatch, tmp_path):
     scores = json.loads((out / "rv2joined_reference.json").read_text(encoding="utf-8"))
     assert list(scores) == ["join00_hiss"] and set(scores["join00_hiss"]) == {"S", "P"}
     assert (out / "rv2joined_summary.json").exists() and (out / "rv2joined_skip_proof.json").exists()
-    assert (world["work"] / "scenes_rv2joined.json").exists()
+    assert list(world["work"].glob("scenes_rv2joined_*.json"))
 
 
 def test_rv2_paths_follow_the_root(world, tmp_path):

@@ -27,7 +27,6 @@ CC_LEGACY_EXCLUDED_FILES = frozenset(
         "scripts/run_stem_separation_ab_pilot.py",
         "scripts/sweep_denoise_settings.py",
         "scripts/train_blend_weights.py",
-        "scripts/tune_restoration.py",
     }
 )
 

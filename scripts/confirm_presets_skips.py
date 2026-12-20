@@ -14,6 +14,8 @@ import json
 import re
 from pathlib import Path
 
+from scripts.render_receipts import unwritten
+
 SKIP_MARK = "nothing to restore"
 
 
@@ -34,6 +36,24 @@ def record_skips(ctx, label, missing, log_path):
     ctx.log(f"{label}: {len(skipped)} input(s) skipped by the app ({SKIP_MARK}), not judged: {', '.join(skipped)}")
     write_skips(ctx)
     return True
+
+
+def settle(ctx, folder, names, suffix, attempt):
+    """Only a clean batch can verify outputs. Retry the written members without the logged skips."""
+    code = attempt(names)
+    missing = unwritten(folder, names, suffix)
+    if code and record_skips(ctx, folder.name, missing, folder / "run.log"):
+        code, missing = _retry_written(folder, names, missing, suffix, attempt)
+    if code or missing:
+        ctx.render_failures.append(folder.name)
+
+
+def _retry_written(folder, names, skipped, suffix, attempt):
+    remaining = [name for name in names if name not in skipped]
+    if not remaining:
+        return 0, []
+    code = attempt(remaining)
+    return code, unwritten(folder, remaining, suffix)
 
 
 def write_skips(ctx):

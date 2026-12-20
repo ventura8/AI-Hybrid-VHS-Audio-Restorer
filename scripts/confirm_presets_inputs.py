@@ -17,13 +17,14 @@ cathar_declip_first, declip_verdict), which act before pass 1 cuts. The driver r
 rv2 step without `--all-inputs`: the skip proof renders one one-scene input, so a key that moves only some tapes (a hum
 family mismatch) would pass it and every other one-scene input would be counted identical. The list is explicit and
 not exhaustive: any other key that acts outside two-pass (scanner, pre-conditioning, chain, suppressor, polish, mux)
-belongs here too.
+belongs here too. A segmenter switch also needs every input because the default cuts cannot prove its skip.
 """
 
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from scripts.confirm_presets_feature import half
+from scripts.confirm_presets_tally import STEP_COMPLETE
 
 MODE_FILE = "inputs_mode.json"
 ALL = "all"
@@ -38,6 +39,8 @@ SINGLE_PASS_KEYS = (
     "suppress_cepstral_smoothing",
     "suppress_omlsa_gain",
     "reference_suppress_soft_guard",
+    "two_pass_tracked_print",
+    "two_pass_control_curves",
     "two_pass_wow_correct",
     "two_pass_wow_hum_confirm",
     "cathar_declip_threshold_mode",
@@ -71,9 +74,13 @@ def skipping_steps(steps):
 
 def check_features(features, steps, all_inputs):
     """Stops the run when a single-pass key meets a step that skips one-scene inputs without `--all-inputs`."""
-    keys = [] if all_inputs else single_pass_keys(features)
     skipping = skipping_steps(steps)
-    if keys and skipping:
+    if all_inputs or not skipping:
+        return
+    keys = single_pass_keys(features)
+    if "two_pass_segmenter" in features:
+        raise SystemExit("--feature two_pass_segmenter changes the scene counts used for skipping: add --all-inputs")
+    if keys:
         raise SystemExit(
             f"--feature {', '.join(keys)} changes the single pass too, so the {', '.join(skipping)} step's one-scene skip "
             "is unsound for it: add --all-inputs (every input rendered on both sides, no skip proof), or run only "
@@ -110,3 +117,142 @@ def report_lines(run_dir):
         return []
     steps = ", ".join(sorted(held))
     return [f"Inputs: {steps} rendered every input on both sides (--all-inputs: no one-scene skip, no skip proof).", ""]
+
+
+def coverage(full, multi, single, key):
+    """Keep the original manifest separate from the rows selected on this machine."""
+    return {
+        "manifest": [row["excerpt"] for row in full],
+        "rendered": [row["excerpt"] for row in multi],
+        "skipped": [row["excerpt"] for row in single],
+        "key": key,
+    }
+
+
+def path_stem(path):
+    """A file's stem from a Windows or POSIX path, on any host (inputs.json holds Windows paths)."""
+    return PureWindowsPath(path).stem
+
+
+def night_names(ctx):
+    """{night name: original path} of the overnight test's inputs."""
+    return json.loads((ctx.night / "inputs.json").read_text(encoding="utf-8"))
+
+
+def night_sources(root, rows, stems):
+    """Keep an explicit empty slot for each unmapped excerpt in the full-set digest."""
+    for row in rows:
+        name = stems.get(path_stem(row["excerpt"]))
+        yield root / f"{name}.mkv" if name is not None else None
+
+
+def require_mappings(rows, stems):
+    """Only selected IA clips need a night mapping, including those covered by a skip proof."""
+    missing = [row["excerpt"] for row in rows if path_stem(row["excerpt"]) not in stems]
+    if missing:
+        raise SystemExit(f"ia: missing night mapping for {missing[:10]}")
+
+
+def proof_current(path, key):
+    """Whether `path` holds a passed skip proof made under `key`."""
+    held = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return held.get("key") == key and held.get("identical") is True
+
+
+def render_failure_count(ctx):
+    """Compare before and after each set so an earlier failure cannot invalidate another set."""
+    return len(getattr(ctx, "render_failures", ()))
+
+
+def same_members(manifest, names):
+    """A nonempty manifest, with every member accounted for exactly once."""
+    if not isinstance(manifest, list) or not manifest:
+        return False
+    return len(manifest) == len(set(manifest)) and sorted(manifest) == sorted(names)
+
+
+def complete_set(folder, kind, count):
+    """A restricted or unproven selection cannot establish a full-set result."""
+    scope = count.get("coverage") or {}
+    rendered, skipped = scope.get("rendered", []), scope.get("skipped", [])
+    if len(rendered) != count["expected"] or not same_members(scope.get("manifest"), rendered + skipped):
+        return False
+    if not _proved(folder, kind, scope):
+        return False
+    return _reference_members(folder, kind, rendered)
+
+
+def _proved(folder, kind, scope):
+    """Require the proof from this run and a clip among the one-scene members."""
+    if not scope.get("skipped"):
+        return True
+    path = folder / f"{kind}_skip_proof.json"
+    if every_input(folder, kind) or not path.is_file() or not scope.get("key"):
+        return False
+    proof = json.loads(path.read_text(encoding="utf-8"))
+    return _matches_proof(proof, scope)
+
+
+def _matches_proof(proof, scope):
+    return proof.get("identical") is True and proof.get("key") == scope["key"] and proof.get("clip") in scope["skipped"]
+
+
+def _reference_members(folder, kind, rendered):
+    if kind == "ia":
+        return True
+    path = folder / f"{kind}_reference.json"
+    if not path.is_file():
+        return False
+    scores = json.loads(path.read_text(encoding="utf-8"))
+    return isinstance(scores, dict) and _same_fixtures(scores, rendered)
+
+
+def _same_fixtures(scores, rendered):
+    """The tune set strips underscores from the original fixture names."""
+    fixtures = sorted(name.replace("_", "") for name in scores)
+    return fixtures == sorted(Path(name).stem for name in rendered)
+
+
+def verdict_matches(verdict, count):
+    """Check the row names and both counts independently of the trip table."""
+    rows = verdict.get("rows") or {}
+    summary = verdict.get("summary") or {}
+    if not same_members(verdict.get("manifest"), rows) or not all(map(_complete_row, rows.values())):
+        return False
+    return len(rows) == summary.get("scored") == summary.get("of") == count.get("expected") == count.get("scored")
+
+
+def _complete_row(row):
+    return isinstance(row, dict) and isinstance(row.get("trips"), dict) and isinstance(row.get("hiss"), dict)
+
+
+def record_attempt(folder, kind, evidence=None, *, complete=False):
+    """Record participation before work starts. Publish completion only after all derived files are ready."""
+    data = dict(evidence or {})
+    if complete:
+        data["complete"] = STEP_COMPLETE
+    (folder / f"{kind}_inputs.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def complete_json(path):
+    """Only records with a final completion marker can contribute to the verdict."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None
+    return data if isinstance(data, dict) and data.get("complete") == STEP_COMPLETE else None
+
+
+def unfinished(folder, kind):
+    """Ignore prior results as soon as the driver starts a new attempt."""
+    attempt = folder / f"{kind}_inputs.json"
+    return attempt.exists() and not complete_json(attempt)
+
+
+def heldout_matches(inputs, verdict, count):
+    """An old self-consistent verdict cannot attest to the current sources and incumbent."""
+    if not inputs or not inputs.get("score_tag"):
+        return False
+    evidence = {"manifest": verdict.get("manifest"), "score_tag": verdict.get("score_tag")}
+    current = {"manifest": inputs.get("manifest"), "score_tag": inputs["score_tag"]}
+    return current == evidence == count.get("coverage") and verdict_matches(verdict, count)

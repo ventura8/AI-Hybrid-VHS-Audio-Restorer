@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import re
+import shutil
 import statistics as st
 from pathlib import Path
 
@@ -104,6 +105,46 @@ def _hiss_moves(pairs, ranking):
     return {key: round(n - b, 2) for key, (b, n) in pairs.items() if abs(n - b) > ranking[key].get("tie", 0.0)}
 
 
+def _rank_distance(spec, value):
+    return spec.get("weight", 1.0) * max(0.0, abs(value - spec["target"]) - spec.get("dead_zone", 0.0)) / spec.get("scale", 1.0)
+
+
+def _ranking_specs(grid):
+    return {key: spec for key, spec in grid["ranking"].items() if isinstance(spec, dict) and "target" in spec}
+
+
+def _rank_pairs(base, new, specs):
+    return {key: (reading(base, key), reading(new, key)) for key in specs}
+
+
+def _readable_pairs(pairs):
+    return {key: pair for key, pair in pairs.items() if pair != (None, None)}
+
+
+def _rank_totals(readable, specs):
+    old = sum(_rank_distance(specs[key], pair[0]) for key, pair in readable.items())
+    fresh = sum(_rank_distance(specs[key], pair[1]) for key, pair in readable.items())
+    tie = sum(specs[key].get("weight", 1.0) * specs[key].get("tie", 0.0) / specs[key].get("scale", 1.0) for key in readable)
+    return old, fresh, tie
+
+
+def _rank_result(old, fresh, tie):
+    if old - fresh <= tie:
+        return {}
+    return {"distance": [round(old, 4), round(fresh, 4)], "margin": round(old - fresh, 4)}
+
+
+def ranked_improvement(report, grid):
+    """The candidate's lower total ranked distance, only when its margin clears every reading's tie contribution."""
+    data = json.loads(Path(report).read_text(encoding="utf-8"))["variants"]
+    base, new = data["S"]["aggregate"], data["P"]["aggregate"]
+    specs = _ranking_specs(grid)
+    readable = _readable_pairs(_rank_pairs(base, new, specs))
+    if not readable or any(None in pair for pair in readable.values()):
+        return {}
+    return _rank_result(*_rank_totals(readable, specs))
+
+
 def _hiss_worse(row):
     return any(delta > 0 for delta in row["hiss"].values())
 
@@ -180,11 +221,33 @@ def _delta(pair):
     return pair["P"]["lsd_db"] - pair["S"]["lsd_db"], pair["P"]["residual_noise_db"] - pair["S"]["residual_noise_db"]
 
 
+def selected_reports(folder, reports):
+    """A view for confirm_trips containing only the selected, aligned reports, preserving the shared resume cache."""
+    selected = list(filter(aligned_report, reports))
+    if set(selected) == set(folder.glob("*.json")):
+        return folder
+    subset = folder / key_tag(sorted(path.name for path in selected))
+    subset.mkdir(exist_ok=True)
+    for path in selected:
+        shutil.copyfile(path, subset / path.name)
+    return subset
+
+
+def aligned_pair(pair):
+    """Both sides scored with the current aligner and an explicit successful status."""
+    return all(pair.get(side) and (pair[side].get("alignment") or {}).get("status") == "ok" for side in ("S", "P"))
+
+
+def aligned_report(report):
+    """A validation report whose two scores may be compared."""
+    return aligned_pair(json.loads(Path(report).read_text(encoding="utf-8"))["variants"])
+
+
 def rv2_deltas(scores):
     """`{class: [(LSD move, residual noise move)]}` over the fixtures both sides scored."""
     rows = {}
     for fx, pair in scores.items():
-        if pair.get("S") and pair.get("P"):
+        if aligned_pair(pair):
             rows.setdefault(fixture_group(fx), []).append(_delta(pair))
     return rows
 

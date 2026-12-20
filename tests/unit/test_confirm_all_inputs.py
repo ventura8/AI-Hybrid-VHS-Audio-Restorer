@@ -87,14 +87,22 @@ def test_check_features_allows_local_holdout_and_all_inputs():
         "reference_suppress_soft_guard",
         "two_pass_wow_correct",
         "two_pass_wow_hum_confirm",
+        "two_pass_tracked_print",
+        "two_pass_control_curves",
     ],
 )
 def test_stage_switches_that_run_on_one_scene_tapes_are_single_pass_keys(key):
-    assert inputs_mode.single_pass_keys([key, "two_pass_tracked_print"]) == [key]
+    assert inputs_mode.single_pass_keys([key, "two_pass_candidates"]) == [key]
     inputs_mode.check_features({key: True}, "local,holdout", False)
     inputs_mode.check_features({key: True}, "ia,rv2", True)
     with pytest.raises(SystemExit, match=f"{key} changes the single pass too, so the ia step"):
         inputs_mode.check_features({key: True}, "local,ia", False)
+
+
+def test_segmenter_cannot_skip_inputs_using_default_scene_counts():
+    with pytest.raises(SystemExit, match="--all-inputs"):
+        inputs_mode.check_features({"two_pass_segmenter": "bocpd"}, "rv2", False)
+    inputs_mode.check_features({"two_pass_segmenter": "bocpd"}, "ia,rv2", True)
 
 
 def test_record_sets_and_clears_without_creating(tmp_path):

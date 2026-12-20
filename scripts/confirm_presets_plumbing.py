@@ -157,10 +157,13 @@ def nothing_scored(path, expected, scored, log=print, stale=()):
     return True
 
 
-def write_summary(path, expected, scored, stale=()):
+def write_summary(path, expected, scored, stale=(), coverage=None):
     """A set's `{"expected", "scored"}` count, written fresh with the completion marker the report requires; returns
     whether it was written (not when 0 of `expected` were scored, `nothing_scored`, which also removes `stale`)."""
     if nothing_scored(path, expected, scored, log=lambda text: None, stale=stale):
         return False
-    path.write_text(json.dumps({"expected": expected, "scored": scored, "complete": STEP_COMPLETE}), encoding="utf-8")
+    data = {"expected": expected, "scored": scored, "complete": STEP_COMPLETE}
+    if coverage is not None:
+        data["coverage"] = coverage
+    path.write_text(json.dumps(data), encoding="utf-8")
     return True

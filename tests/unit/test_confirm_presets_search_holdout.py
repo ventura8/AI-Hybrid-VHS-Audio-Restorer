@@ -8,7 +8,9 @@ import yaml
 from scripts import confirm_presets_holdout as holdout
 from scripts import confirm_presets_search as search
 from scripts import confirm_two_pass_presets as driver
+from scripts import report_two_pass_confirmation as reporter
 from tests.unit.confirm_presets_fakes import FakeMachine, build_world, fake_run
+from tests.unit.test_report_two_pass_confirmation import _clean_run, _ships
 
 CONFIG = (
     "a: 1\ntwo_pass_candidates: []\n# the search\ntwo_pass_search: false\n"
@@ -120,3 +122,72 @@ def test_main_dispatches_the_holdout_step(tmp_path, monkeypatch):
     monkeypatch.setattr(driver, "IDLE_RECHECK_S", 0)
     driver.main(["--steps", "holdout", "--search", "--work-root", str(tmp_path), "--incumbent-repo", str(tmp_path)])
     assert len(ran) == 1 and (tmp_path / "none_search").is_dir()
+
+
+def test_heldout_missing_score_prevents_done(tmp_path, monkeypatch):
+    ctx, args, _ = _holdout_world(tmp_path, monkeypatch)
+    holdout.step_holdout(ctx, ctx.work, [], args)
+    with pytest.raises(SystemExit):
+        driver.stop_on_render_failures(ctx)
+
+
+def test_changed_incumbent_rescores_without_rerendering(tmp_path, monkeypatch):
+    ctx, args, world = _holdout_world(tmp_path, monkeypatch, ("h1",))
+    holdout.step_holdout(ctx, ctx.work, [], args)
+    machine = fake_run(monkeypatch, FakeMachine(world))
+    holdout.step_holdout(ctx, ctx.work, [], args)
+    assert not any("--report" in cmd for cmd in machine.calls)
+    (tmp_path / "holdout" / "incumbent" / "h1_Auto_Cleaned.mkv").write_bytes(b"other")
+    holdout.step_holdout(ctx, ctx.work, [], args)
+    assert sum("--report" in cmd for cmd in machine.calls) == 1
+    assert len(list(ctx.work.glob("heldout_cand_*"))) == 1
+
+
+def test_lost_incumbent_invalidates_heldout_score(tmp_path, monkeypatch):
+    ctx, args, _ = _holdout_world(tmp_path, monkeypatch, ("h1",))
+    holdout.step_holdout(ctx, ctx.work, [], args)
+    monkeypatch.setattr(holdout.mode_settings, "holdout_incumbent", lambda _ctx: "missing")
+    holdout.step_holdout(ctx, ctx.work, [], args)
+    assert not (ctx.work / "heldout_verdict.json").exists()
+    assert "heldout" in reporter.run_counts(ctx.work, False)
+    with pytest.raises(SystemExit):
+        driver.stop_on_render_failures(ctx)
+
+
+def _clean_trips(_ctx, _reports, path):
+    path.write_text("P speech trips 0 material 0 / 5 {}\n# step complete\n", encoding="utf-8")
+    return 0
+
+
+def _interrupt(*_args, **_kwargs):
+    raise InterruptedError
+
+
+def _shipping_holdout(tmp_path, monkeypatch):
+    names = [f"h{i}" for i in range(5)]
+    ctx, args, _ = _holdout_world(tmp_path, monkeypatch, names)
+    root = tmp_path / "holdout"
+    for name in names:
+        (root / "incumbent" / f"{name}_Auto_Cleaned.mkv").write_bytes(b"audio")
+    run = _clean_run(tmp_path)
+    monkeypatch.setattr(driver, "confirm_trips", _clean_trips)
+    holdout.step_holdout(ctx, run, [], args)
+    assert _ships(run) == "Verdict: ships."
+    return ctx, args, run
+
+
+@pytest.mark.parametrize("change", ["manifest", "incumbent", "unchanged", "tabulation"])
+def test_heldout_rerun_invalidates_completion_before_work(tmp_path, monkeypatch, change):
+    ctx, args, run = _shipping_holdout(tmp_path, monkeypatch)
+    _change_holdout(tmp_path / "holdout", change)
+    monkeypatch.setattr(driver, "confirm_trips" if change == "tabulation" else "render_folder", _interrupt)
+    with pytest.raises(InterruptedError):
+        holdout.step_holdout(ctx, run, [], args)
+    assert "does not ship" in _ships(run)
+
+
+def _change_holdout(root, change):
+    if change == "manifest":
+        (root / "inputs.json").write_text(json.dumps({f"other{i}": i for i in range(5)}), encoding="utf-8")
+    elif change == "incumbent":
+        (root / "incumbent" / "h1_Auto_Cleaned.mkv").write_bytes(b"replacement")

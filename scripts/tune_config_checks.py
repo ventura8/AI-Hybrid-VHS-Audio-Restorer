@@ -148,11 +148,11 @@ def _probe_problems(engine, variants, shortest):
     return problems
 
 
-def engine_env(engine_spec):
+def engine_env(engine_spec, repo=None):
     """Extra environment for an engine's child processes (`env:` in the grid); a value naming a repo path is made absolute."""
     env = {}
     for key, value in (engine_spec.get("env") or {}).items():
-        candidate = REPO / str(value)
+        candidate = Path(repo or REPO) / str(value)
         env[key] = str(candidate.resolve()) if candidate.exists() else str(value)
     return env
 
@@ -165,10 +165,10 @@ def materialise_config(repo_config_text, process_mode, overrides):
     return yaml.safe_dump(config, sort_keys=False, allow_unicode=True)
 
 
-def resolved_config(variant_dir, python, extra_env=None):
+def resolved_config(variant_dir, python, extra_env=None, repo=None):
     """CONFIG as a fresh interpreter launched in `variant_dir` resolves it."""
     code = "import json, modules.config as c; print(json.dumps(c.CONFIG, default=str))"
-    env = {**os.environ, **(extra_env or {}), "PYTHONPATH": str(REPO), "PYTHONIOENCODING": "utf-8"}
+    env = {**os.environ, **(extra_env or {}), "PYTHONPATH": str(repo or REPO), "PYTHONIOENCODING": "utf-8"}
     result = subprocess.run(
         [python, "-c", code],
         cwd=str(variant_dir),
