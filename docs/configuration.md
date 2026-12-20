@@ -6523,7 +6523,9 @@ it out of the last 20 lines. If the watchdog fires, the timeout carries
 that output too. A preset that runs out of memory fails the file. An
 ordinary timeout still excludes only the timed-out preset. Quoted paths in
 libsndfile open errors are ignored so a tape named after an allocation
-error does not block recovery.
+error does not block recovery. A failed command's stderr is read with its
+stdout; a command argument that contains allocation words is stripped
+first, so `Out of Memory.mkv` is not treated as a real failure.
 
 Out of memory is reported as out of memory (`modules/oom_report.py`). A
 dependency probe whose import fails on an allocation (`MemoryError`, Windows

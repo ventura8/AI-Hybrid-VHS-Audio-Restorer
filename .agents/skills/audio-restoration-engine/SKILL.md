@@ -1721,7 +1721,10 @@ audio alignment, or FFmpeg multiplexing.
   (`modules/memory_guard.py`, `reraise_unrecoverable` in every stage's except
   block): fixed `batch_jobs: 8` on 61.6 GB failed six of 18 tapes and silently
   degraded one. Any new stage that skips on failure calls
-  `reraise_unrecoverable(exc)` first. A command that exits 0xC0000142
+  `reraise_unrecoverable(exc)` first. The guard reads a subprocess's stderr
+  with its stdout, and strips a command argument that only contains
+  allocation words, so a tape named `Out of Memory.mkv` is not treated as
+  one. A command that exits 0xC0000142
   (3221225794 / -1073741502: Windows could not start it, commit exhausted; twice
   on 2026-12-02, "44 of 52 files failed" a minute before a rerun passed) is
   transient (`modules/process_start.py`): ffmpeg runs and batch children are

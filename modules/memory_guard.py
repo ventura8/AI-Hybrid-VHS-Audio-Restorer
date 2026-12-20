@@ -23,6 +23,9 @@ and must never ship an output that differs from a run with the memory and the fi
   that fails the file, and the app exits `process_start.EXIT_RESOURCE`.
 
 Every stage that skips on failure calls `reraise_unrecoverable(exc)` first.
+A subprocess allocation failure is read from its stderr as well as its
+stdout; a command argument or path that merely contains those words is
+stripped first, so a tape named "Out of Memory" is not treated as one.
 """
 
 import ast
@@ -104,9 +107,17 @@ def _strip_arg(text, arg):
     return text if arg.lower() in _MARKERS else text.replace(arg, "")
 
 
-def _diagnostic(stderr, command=None):
+def _allocation_args(command):
+    """Command arguments whose own text matches an allocator marker."""
+    if not isinstance(command, (list, tuple)):
+        return ()
+    return tuple(str(arg) for arg in command if _allocation_message(str(arg)))
+
+
+def _diagnostic(stderr, command=None, known_paths=()):
     """Keep the error without libsndfile's quoted path or an echoed input name: a tape can be named 'Out of Memory'."""
-    text = oom_report.diagnostic_text(_text(stderr), tuple(filter(None, (_work_dir,))))
+    paths = tuple(filter(None, (*known_paths, *_allocation_args(command), _work_dir)))
+    text = oom_report.diagnostic_text(_text(stderr), paths)
     if not text or not isinstance(command, (list, tuple)):
         return text
     for arg in filter(_allocation_message, map(str, command)):
@@ -143,16 +154,23 @@ def _diagnostic_paths(exc):
 
 
 def _texts(exc, limit=None, message=None):
-    """The exception's message and a subprocess's captured output, then its cause's."""
+    """The exception's message and a subprocess's captured output and stderr, then its cause's."""
     for link in islice(oom_report.exception_chain(exc), limit):
-        output = _text(getattr(link, "output", None))
-        if message is not None:
-            yield message(link)
-            yield output
-            continue
-        known_paths = _diagnostic_paths(link)
-        yield oom_report.diagnostic_message(link, known_paths)
-        yield oom_report.diagnostic_text(output, known_paths)
+        yield from _link_texts(link, message)
+
+
+def _link_texts(link, message):
+    """One chain link's diagnostic texts: raw when `message` extracts paths, scrubbed otherwise."""
+    output = _text(getattr(link, "output", None))
+    if message is not None:
+        yield message(link)
+        yield output
+        return
+    known_paths = _diagnostic_paths(link)
+    command = getattr(link, "cmd", None)
+    yield oom_report.diagnostic_message(link, known_paths)
+    yield _diagnostic(output, command, known_paths)
+    yield _diagnostic(getattr(link, "stderr", None), command, known_paths)
 
 
 def _allocation_error(exc):
@@ -172,9 +190,14 @@ def is_out_of_memory(exc):
 
 
 def _reports_allocation_failure(exc):
-    if any(has_memory_traceback(getattr(link, "output", None)) for link in _chain(exc)):
+    if any(_link_has_memory_traceback(link) for link in _chain(exc)):
         return True
     return any(has_allocation_message(text) for text in _texts(exc))
+
+
+def _link_has_memory_traceback(link):
+    """A child can end with a bare MemoryError on stdout or stderr."""
+    return has_memory_traceback(getattr(link, "output", None)) or has_memory_traceback(getattr(link, "stderr", None))
 
 
 def has_allocation_message(text):
