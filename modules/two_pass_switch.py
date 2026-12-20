@@ -244,14 +244,65 @@ def render_alternates(original, folder, incumbent, duration, held=None):
 
 def start_cathar_alternate(held):
     """Starts the first runnable cathar region candidate on `held`'s worker."""
+    start_cathar_alternates(held)
+
+
+def start_cathar_alternates(held):
+    """Starts every runnable cathar region candidate on `held`'s worker, in candidate order."""
+    dummy = _tp().Incumbent(Path(held["original"]), {}, engine=held.get("engine", APL))
     for name in cfg.TWO_PASS_REGION_CANDIDATES:
         engine, overrides = _alternate_spec(name)
-        if engine == CATHAR and _tp()._engine_available(CATHAR):
+        if engine == CATHAR and _runnable(engine, overrides, dummy):
             ram_gb = two_pass_parallel.need_gb(float(held["duration"] or 0.0), CATHAR)
             held["futures"][name] = two_pass_parallel.submit_cathar(
                 held["pool"], lambda n=name, o=overrides: _render_named(held, n, o), ram_gb
             )
-            return
+
+
+def start_apl_prep(held):
+    """CPU-only scan and pre-conditioning of each APL region candidate, beside the incumbent."""
+    if _apl_prep_short(held):
+        return
+    for name in cfg.TWO_PASS_REGION_CANDIDATES:
+        _submit_apl_prep(held, name)
+
+
+def _apl_prep_short(held):
+    """Whether APL candidate prep must stay serial because RAM is short."""
+    from . import two_pass_concurrency
+
+    seconds = float(held["duration"] or 0.0)
+    return bool(seconds) and not two_pass_concurrency.ram_fits(two_pass_parallel.need_gb(seconds, APL))
+
+
+def _submit_apl_prep(held, name):
+    """Queues one APL candidate's CPU prep when that candidate can run."""
+    engine, overrides = _alternate_spec(name)
+    if engine != APL or not _tp()._engine_available(APL):
+        return
+
+    def task(n=name, o=overrides):
+        return _prep_apl(held, n, o)
+
+    pool = held.get("prep_pool") or held["pool"]
+    held.setdefault("prep", []).append(pool.submit(two_pass_parallel.run_copied, task))
+
+
+def _prep_apl(held, name, overrides):
+    """Scan and pre-condition the whole tape for APL candidate `name` into the job cache."""
+    from . import processing
+
+    original, folder, duration = held["original"], Path(held["folder"]), held["duration"]
+    engine, _overrides = _alternate_spec(name)
+    if engine != APL:
+        return None
+    strategy = _tp()._memo_scan(original, APL)
+    with two_pass_maps.overriding(overrides):
+        strategy = two_pass_maps.with_tape_maps(folder, original, strategy)
+        prep = Path(folder) / f"{REGION_PREFIX}{presets.candidate_stem(name)}" / "prep"
+        prep.mkdir(parents=True, exist_ok=True)
+        processing._resolve_preconditioned_audio(prep, original, duration, APL, strategy)
+    return None
 
 
 def render_apl_beside(held):

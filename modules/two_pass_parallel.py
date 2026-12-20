@@ -1,13 +1,17 @@
 """Pass 2 scheduling that keeps every sample: whole-tape cathar beside APL, and a parallel gate.
 
-`two_pass_parallel` (on) runs a cathar whole-tape candidate on a worker beside the APL
-incumbent or the APL candidate when the existing RAM, commit and VRAM guards allow it;
-otherwise the serial order of today. The gate reads each group's source through the ear's
-memo and judges candidates in a thread pool bounded by free RAM. Both values of the switch
-give the same decoded audio. Logs stay in candidate order.
+`two_pass_parallel` (on) starts every cathar whole-tape candidate at the same time as the
+incumbent render, and the CPU-only scan and pre-conditioning of each APL candidate, when
+the existing RAM, commit and VRAM guards allow it; otherwise the serial order of today.
+When region candidates are off, group cathar renders may start beside the incumbent under
+the same guards. The gate reads each group's source through the ear's memo, shares source
+STFT and alignment spans, and judges candidates and groups in a thread pool bounded by
+free RAM. Both values of the switch give the same decoded audio. Logs stay in candidate
+and group order.
 """
 
 import contextvars
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import soundfile as sf
@@ -19,6 +23,10 @@ from .utils import log_msg
 
 APL, CATHAR = "auto_pure_linear", "cathar"
 JUDGE_RAM_GB = 1.0
+JUDGE_CAP = 4
+_CATHAR_ONE = threading.Semaphore(1)
+_GROUP_GATES = {"n": 0}
+_GROUP_LOCK = threading.Lock()
 
 
 def enabled():
@@ -89,19 +97,57 @@ def _overlap_wanted(engine, original, duration):
 
 def _tape_beside(original, folder, engine, strategy, duration, incumbent_render):
     """Cathar on a worker, APL on this thread; logs and the returned dict stay in candidate order."""
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="two-pass-cathar-tape") as pool:
+        return _tape_pools(original, folder, engine, strategy, duration, incumbent_render, pool)
+
+
+def _tape_pools(original, folder, engine, strategy, duration, incumbent_render, pool):
+    """The overlap, with a prep pool when an APL candidate's CPU work may run beside it."""
+    if not _apl_prep_wanted(engine):
+        return _tape_held(original, folder, engine, strategy, duration, incumbent_render, (pool, None))
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="two-pass-apl-prep") as prep_pool:
+        return _tape_held(original, folder, engine, strategy, duration, incumbent_render, (pool, prep_pool))
+
+
+def _tape_held(original, folder, engine, strategy, duration, incumbent_render, pools):
+    """Incumbent and alternates on `pools` = `(cathar pool, prep pool)`."""
     from . import two_pass
 
-    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="two-pass-cathar-tape") as pool:
-        held = _held(pool, original, folder, duration)
-        incumbent = _overlap_incumbent(engine, strategy, held, incumbent_render)
-        incumbent.alternates = two_pass.two_pass_switch.render_alternates(original, folder, incumbent, duration, held)
-        _finish_held(held)
-        return incumbent
+    pool, prep_pool = pools
+    held = _held(pool, original, folder, duration, engine)
+    held["prep_pool"] = prep_pool
+    incumbent = _overlap_incumbent(engine, strategy, held, incumbent_render)
+    incumbent.alternates = two_pass.two_pass_switch.render_alternates(original, folder, incumbent, duration, held)
+    _finish_held(held)
+    return incumbent
 
 
-def _held(pool, original, folder, duration):
+def _apl_prep_wanted(engine):
+    """Whether an APL candidate's CPU prep may run beside this incumbent."""
+    if engine == CATHAR:
+        return True
+    return any(_is_apl_candidate(name, engine) for name in cfg.TWO_PASS_REGION_CANDIDATES)
+
+
+def _is_apl_candidate(name, incumbent_engine):
+    """Whether `name` is an APL region candidate that is not the incumbent's own engine at shipped settings."""
+    from . import two_pass_switch
+
+    engine, overrides = two_pass_switch._alternate_spec(name)
+    return engine == APL and (bool(overrides) or incumbent_engine != APL)
+
+
+def _held(pool, original, folder, duration, engine):
     """The worker state shared by the overlapping whole-tape renders."""
-    return {"pool": pool, "futures": {}, "early": {}, "original": original, "folder": folder, "duration": duration}
+    return {
+        "pool": pool,
+        "futures": {},
+        "early": {},
+        "original": original,
+        "folder": folder,
+        "duration": duration,
+        "engine": engine,
+    }
 
 
 def _overlap_incumbent(engine, strategy, held, incumbent_render):
@@ -110,9 +156,12 @@ def _overlap_incumbent(engine, strategy, held, incumbent_render):
 
     if engine == CATHAR:
         _start_cathar_incumbent(strategy, held)
+        two_pass.two_pass_switch.start_cathar_alternates(held)
+        two_pass.two_pass_switch.start_apl_prep(held)
         two_pass.two_pass_switch.render_apl_beside(held)
         return _take_cathar_incumbent(held, incumbent_render)
-    two_pass.two_pass_switch.start_cathar_alternate(held)
+    two_pass.two_pass_switch.start_cathar_alternates(held)
+    two_pass.two_pass_switch.start_apl_prep(held)
     return incumbent_render()
 
 
@@ -134,7 +183,7 @@ def _cathar_incumbent(original, folder, strategy, duration):
 
 
 def _take_cathar_incumbent(held, incumbent_render):
-    """The worker's cathar incumbent, or the serial render if the worker failed recoverably."""
+    """The worker's cathar incumbent; a missing future falls back to the serial render."""
     from . import memory_guard
 
     future = held["futures"].pop("incumbent", None)
@@ -148,15 +197,22 @@ def _take_cathar_incumbent(held, incumbent_render):
 
 
 def _finish_held(held):
-    """Waits for leftover cathar futures so a failure is not lost."""
+    """Waits for leftover cathar futures and APL prep so a failure is not lost."""
     from . import memory_guard
 
     for future in held.get("futures", {}).values():
-        try:
-            future.result()
-        except Exception as exc:
-            memory_guard.reraise_unrecoverable(exc)
-            raise
+        _future_result(future, memory_guard)
+    for future in held.get("prep") or ():
+        _prep_result(future, memory_guard)
+
+
+def _prep_result(future, memory_guard):
+    """Waits for APL prep; a recoverable failure is left for the later render."""
+    try:
+        future.result()
+    except Exception as exc:
+        memory_guard.reraise_unrecoverable(exc)
+        log_msg(f"    [Two-pass] WARNING: APL candidate prep failed ({exc}); the render will retry.", level="WARNING")
 
 
 def _seconds(original, duration):
@@ -168,9 +224,52 @@ def _seconds(original, duration):
 
 def judge_workers():
     """How many gate judges may run at once: 1 when parallel is off or 1 GB of RAM is not free."""
-    if not enabled() or not two_pass_concurrency.ram_fits(JUDGE_RAM_GB):
+    if _GROUP_GATES["n"] or not enabled() or not two_pass_concurrency.ram_fits(JUDGE_RAM_GB):
         return 1
-    return 2 if two_pass_concurrency.ram_fits(2 * JUDGE_RAM_GB) else 1
+    return _fit_judges(JUDGE_CAP)
+
+
+def _fit_judges(cap):
+    """The largest worker count up to `cap` whose RAM still fits."""
+    workers = 1
+    for extra in range(2, cap + 1):
+        if not two_pass_concurrency.ram_fits(extra * JUDGE_RAM_GB):
+            return workers
+        workers = extra
+    return workers
+
+
+def judge_groups(jobs):
+    """`[gate()]` of each `(group, thunk)` in `jobs`, in that order; groups run together when the pool allows."""
+    workers = min(judge_workers(), max(len(jobs), 1))
+    if workers <= 1 or len(jobs) <= 1:
+        return [thunk() for _group, thunk in jobs]
+    return _group_pool(jobs, workers)
+
+
+def _group_pool(jobs, workers):
+    """Each group's gate on a pool; results in `jobs` order."""
+    from . import memory_guard
+
+    _group_gates(1)
+    try:
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="two-pass-groups") as pool:
+            futures = [_submit_group(pool, thunk) for _group, thunk in jobs]
+            return [_future_result(future, memory_guard) for future in futures]
+    finally:
+        _group_gates(-1)
+
+
+def _group_gates(delta):
+    """Marks that group gates are running in parallel, so nested candidate judges stay serial."""
+    with _GROUP_LOCK:
+        _GROUP_GATES["n"] += delta
+
+
+def _submit_group(pool, thunk):
+    """One group gate on `pool` with this thread's context copied at submit time."""
+    copied = contextvars.copy_context()
+    return pool.submit(copied.run, thunk)
 
 
 def judge_named(source, files, names):
@@ -217,5 +316,5 @@ def _cathar_task(task, ram_gb):
     """`task` under the cathar tape log prefix and the RAM reservation."""
     from . import ram_reservations
 
-    with log_prefix("[cathar tape] "), ram_reservations.reserved("the parallel cathar render", ram_gb):
+    with _CATHAR_ONE, log_prefix("[cathar tape] "), ram_reservations.reserved("the parallel cathar render", ram_gb):
         return task()

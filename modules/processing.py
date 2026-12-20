@@ -1051,21 +1051,10 @@ def _resolve_preconditioned_audio(work_dir, original_wav, video_dur, mode, strat
     original_wav, precond_cfg, strategy = _declip_first.apply(original_wav, work_dir, mode, strategy, precond_cfg, video_dur)
     fingerprint = hashlib.sha256(json.dumps(precond_cfg, sort_keys=True).encode("utf-8")).hexdigest()[:12]
     precond_wav = work_dir / f"preconditioned_{fingerprint}_audio.wav"
-    clean_wav = _shared_precondition(original_wav, precond_wav, precond_cfg, strategy, video_dur)
+    from . import processing_job_share
+
+    clean_wav = processing_job_share.shared_precondition(original_wav, precond_wav, precond_cfg, strategy, video_dur)
     return clean_wav, strategy
-
-
-def _shared_precondition(original_wav, precond_wav, precond_cfg, strategy, video_dur):
-    """Pre-conditioning of `original_wav`, reused from the two-pass stage share when the inputs match."""
-    from . import two_pass_stage_share as share
-
-    def produce():
-        return _precondition_now(original_wav, precond_wav, precond_cfg, strategy, video_dur)
-
-    if not share.active():
-        return produce()
-    key = share.key_of(share.file_digest(original_wav), precond_cfg, video_dur, strategy.get("notch_span_map"), strategy.get("defect_map"))
-    return share.through_file("precondition", key, precond_wav, produce)
 
 
 def _precondition_now(original_wav, precond_wav, precond_cfg, strategy, video_dur):
@@ -1151,8 +1140,20 @@ def _run_dsp_filter_file(input_wav, output_wav, filter_expr, desc, total_duratio
 
     The filter renders to a partial and only a complete, valid render is published; a
     failed or interrupted render leaves nothing a resumed run could mistake for the stage
-    output.
+    output. Inside a two-pass job an identical input and filter reuse the stored WAV.
     """
+    from . import processing_job_share
+    from . import two_pass_stage_share as share
+
+    if share.active():
+        return processing_job_share.shared_ffmpeg(
+            input_wav, output_wav, filter_expr, desc, total_duration, PIPELINE_SAMPLE_RATE, CPU_THREADS
+        )
+    return _dsp_filter_now(input_wav, output_wav, filter_expr, desc, total_duration)
+
+
+def _dsp_filter_now(input_wav, output_wav, filter_expr, desc, total_duration):
+    """`_run_dsp_filter_file` without the job cache."""
     output_wav = Path(output_wav)
     tmp_wav = partial_path(output_wav)
     cmd = [
@@ -1396,61 +1397,9 @@ def _neural_output(original_wav, audio_dir, total_duration, denoise_model, strat
 
     if not share.active():
         return _neural_output_now(original_wav, audio_dir, total_duration, denoise_model, strategy, flags)
-    return _shared_neural(original_wav, audio_dir, total_duration, denoise_model, strategy, flags)
+    from . import processing_job_share
 
-
-def _shared_neural(original_wav, audio_dir, total_duration, denoise_model, strategy, flags):
-    """The neural pair, reused when this job already rendered the same input bytes and settings."""
-    from . import two_pass_stage_share as share
-
-    key = share.key_of(share.file_digest(original_wav), total_duration, denoise_model, strategy, flags)
-    hit = _restore_neural(share, key, original_wav, audio_dir)
-    if hit is not None:
-        return hit
-    with _utils.render_problem_scope() as scope:
-        produced = _neural_output_now(original_wav, audio_dir, total_duration, denoise_model, strategy, flags)
-    if scope.count == 0:
-        _store_neural(share, key, original_wav, produced)
-    return produced
-
-
-def _restore_neural(share, key, original_wav, audio_dir):
-    """The cached neural pair copied into `audio_dir`, or None."""
-    payload = share.lookup("neural", key)
-    if not isinstance(payload, dict):
-        return None
-    surgical = _neural_side(share, key, payload.get("surgical"), original_wav, audio_dir, "surgical")
-    denoised = _neural_side(share, key, payload.get("denoised"), original_wav, audio_dir, "denoised")
-    if surgical is None or denoised is None:
-        return None
-    _utils.log_msg("    [Two-pass] Stage share: neural reused.")
-    return surgical, denoised
-
-
-def _neural_side(share, key, record, original_wav, audio_dir, name):
-    """One restored neural output: the input path, or a copy of the stored file."""
-    if record == "input":
-        return original_wav
-    dest = Path(audio_dir) / f"shared_{name}.wav"
-    return dest if share.restore_named("neural", key, f"{name}.wav", dest) else None
-
-
-def _store_neural(share, key, original_wav, produced):
-    """Stores the neural pair under `key`."""
-    surgical, denoised = produced
-    payload = {
-        "surgical": _neural_record(share, key, surgical, original_wav, "surgical"),
-        "denoised": _neural_record(share, key, denoised, original_wav, "denoised"),
-    }
-    share.store_value("neural", key, payload)
-
-
-def _neural_record(share, key, path, original_wav, name):
-    """`"input"` or the stored file's stem; copies `path` into the cache entry."""
-    if Path(path).resolve() == Path(original_wav).resolve():
-        return "input"
-    share.store_named("neural", key, f"{name}.wav", path)
-    return name
+    return processing_job_share.shared_neural(original_wav, audio_dir, total_duration, denoise_model, strategy, flags)
 
 
 def _neural_output_now(original_wav, audio_dir, total_duration, denoise_model, strategy, flags):

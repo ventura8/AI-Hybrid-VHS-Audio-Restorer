@@ -6,10 +6,11 @@ pre-conditioning of that file, the neural stage when its input bytes match, and 
 quantile print of one source. This cache stores those results under the job's work folder
 and copies a hit into the render's own folder, so no two renders share a temp path.
 
-Deny by default: only the four stages named in `STAGES` are stored. A stage that is not
+Deny by default: only the stages named in `STAGES` are stored. A stage that is not
 listed, a missing or unreadable entry, or a cache folder that cannot be written is a miss
 and the stage runs. Deterministic stages only: a WARNING or ERROR during the producer
 (`utils.render_problem_scope`) refuses the store, so a fallback is never frozen.
+A second caller of the same key waits for the first produce instead of running it twice.
 
 The cache is off outside `job()`, so the single pass keeps its bytes.
 """
@@ -27,10 +28,13 @@ from .hygiene import atomic_target
 from .two_pass_stamps import _plain, fingerprint
 from .utils import log_msg, render_problem_scope
 
-STAGES = frozenset({"scan", "precondition", "neural", "quantile"})
+STAGES = frozenset({"scan", "precondition", "neural", "quantile", "ffmpeg", "cathar"})
 FOLDER = "stage_share"
 _LOCK = threading.Lock()
+_DIGEST_LOCK = threading.Lock()
 _JOB = {"root": None}
+_DIGESTS = {}
+_INFLIGHT = {}
 
 
 def active():
@@ -45,10 +49,15 @@ def job(work_dir):
     root = Path(work_dir) / FOLDER
     root.mkdir(parents=True, exist_ok=True)
     _JOB["root"] = root
+    with _DIGEST_LOCK:
+        _DIGESTS.clear()
     try:
         yield root
     finally:
         _JOB["root"] = previous
+        with _DIGEST_LOCK:
+            _DIGESTS.clear()
+        _INFLIGHT.clear()
 
 
 def key_of(*parts):
@@ -58,6 +67,41 @@ def key_of(*parts):
 
 def file_digest(path):
     """The sha256 of `path`'s bytes, streamed; empty when the file cannot be read."""
+    stamp = _stamp(path)
+    held = _digest_held(stamp)
+    if held is not None:
+        return held
+    digest = _hash_file(path)
+    if stamp is not None and digest:
+        _digest_store(stamp, digest)
+    return digest
+
+
+def _digest_held(stamp):
+    """The memoised digest of `stamp`, or None."""
+    if stamp is None:
+        return None
+    with _DIGEST_LOCK:
+        return _DIGESTS.get(stamp)
+
+
+def _digest_store(stamp, digest):
+    """Keeps `digest` for `stamp`."""
+    with _DIGEST_LOCK:
+        _DIGESTS[stamp] = digest
+
+
+def _stamp(path):
+    """`(path, mtime_ns, size)` of `path`, or None when it cannot be stated."""
+    try:
+        info = Path(path).stat()
+    except OSError:
+        return None
+    return (str(path), info.st_mtime_ns, info.st_size)
+
+
+def _hash_file(path):
+    """The sha256 of `path`'s bytes, or empty when the file cannot be read."""
     digest = hashlib.sha256()
     try:
         with open(path, "rb") as handle:
@@ -89,14 +133,64 @@ def restore_file(stage, key, dest):
 
 def through_file(stage, key, dest, produce):
     """`produce()` writing `dest`, or a copy of the stored file; stores a clean produce."""
-    if restore_file(stage, key, dest):
-        log_msg(f"    [Two-pass] Stage share: {stage} reused.")
+    if _hit_file(stage, key, dest):
         return Path(dest)
+    claimed = _claim(stage, key)
+    if claimed is None:
+        return _after_wait(stage, key, dest, produce)
+    try:
+        return _store_produced(stage, key, produce)
+    finally:
+        _release_claim(stage, key, claimed)
+
+
+def _hit_file(stage, key, dest):
+    """True when the stored file was copied to `dest`."""
+    if not restore_file(stage, key, dest):
+        return False
+    log_msg(f"    [Two-pass] Stage share: {stage} reused.")
+    return True
+
+
+def _after_wait(stage, key, dest, produce):
+    """The stored file after another caller produced it, or `produce` when that store missed."""
+    if _hit_file(stage, key, dest):
+        return Path(dest)
+    return _store_produced(stage, key, produce)
+
+
+def _store_produced(stage, key, produce):
+    """`produce()`, stored when it logged no WARNING or ERROR."""
     with render_problem_scope() as scope:
         produced = produce()
     if scope.count == 0:
         store_file(stage, key, produced)
     return produced
+
+
+def _claim(stage, key):
+    """An Event this caller owns, or None when another caller is already producing `stage`/`key`."""
+    token = (stage, str(key))
+    waiter, owned = None, None
+    with _LOCK:
+        held = _INFLIGHT.get(token)
+        if held is not None:
+            waiter = held
+        else:
+            owned = threading.Event()
+            _INFLIGHT[token] = owned
+    if waiter is not None:
+        waiter.wait()
+        return None
+    return owned
+
+
+def _release_claim(stage, key, claimed):
+    """Drops the in-flight mark and wakes waiters."""
+    token = (stage, str(key))
+    with _LOCK:
+        _INFLIGHT.pop(token, None)
+    claimed.set()
 
 
 def store_file(stage, key, path):
@@ -141,10 +235,29 @@ def restore_named(stage, key, name, dest):
 
 def through_scan(key, produce):
     """The scan strategy of `key`, stored and returned as a JSON-plain dict so a hit matches a miss."""
-    hit = lookup("scan", key)
-    if isinstance(hit, dict):
-        log_msg("    [Two-pass] Stage share: scan reused.")
+    hit = _scan_hit(key)
+    if hit is not None:
         return hit
+    claimed = _claim("scan", key)
+    if claimed is None:
+        return _scan_hit(key) or _produce_scan(key, produce)
+    try:
+        return _produce_scan(key, produce)
+    finally:
+        _release_claim("scan", key, claimed)
+
+
+def _scan_hit(key):
+    """The stored scan of `key`, or None."""
+    hit = lookup("scan", key)
+    if not isinstance(hit, dict):
+        return None
+    log_msg("    [Two-pass] Stage share: scan reused.")
+    return hit
+
+
+def _produce_scan(key, produce):
+    """`produce()`, stored as a plain scan when it logged no WARNING or ERROR."""
     with render_problem_scope() as scope:
         produced = produce()
     return produced if scope.count else _store_scan(key, produced)
@@ -161,10 +274,29 @@ def _store_scan(key, produced):
 
 def through_value(stage, key, produce):
     """`produce()` or the stored JSON value of `stage`/`key`."""
-    hit = lookup(stage, key)
+    hit = _value_hit(stage, key)
     if hit is not None:
-        log_msg(f"    [Two-pass] Stage share: {stage} reused.")
         return hit
+    claimed = _claim(stage, key)
+    if claimed is None:
+        return _value_hit(stage, key) or _produce_value(stage, key, produce)
+    try:
+        return _produce_value(stage, key, produce)
+    finally:
+        _release_claim(stage, key, claimed)
+
+
+def _value_hit(stage, key):
+    """The stored value of `stage`/`key`, or None."""
+    hit = lookup(stage, key)
+    if hit is None:
+        return None
+    log_msg(f"    [Two-pass] Stage share: {stage} reused.")
+    return hit
+
+
+def _produce_value(stage, key, produce):
+    """`produce()`, stored when it logged no WARNING or ERROR."""
     with render_problem_scope() as scope:
         produced = produce()
     if scope.count == 0 and produced is not None:
@@ -184,13 +316,46 @@ def store_value(stage, key, payload):
         log_msg(f"    [Two-pass] Stage share: {stage} {key[:12]} was not stored.", level="WARNING")
 
 
+def coalesce(stage, key, restore, produce):
+    """`restore()` on a hit, else `produce()` once; a second caller waits for the first."""
+    hit = restore()
+    if hit is not None:
+        return hit
+    claimed = _claim(stage, key)
+    if claimed is None:
+        found = restore()
+        return found if found is not None else produce()
+    try:
+        return produce()
+    finally:
+        _release_claim(stage, key, claimed)
+
+
 def through_print(key, produce):
     """The quantile print `(noise, depth)` from `produce` or the cache."""
-    hit = lookup("quantile", key)
-    restored = _print_of(hit)
+    restored = _print_hit(key)
     if restored is not None:
-        log_msg("    [Two-pass] Stage share: quantile reused.")
         return restored
+    claimed = _claim("quantile", key)
+    if claimed is None:
+        return _print_hit(key) or _produce_print(key, produce)
+    try:
+        return _produce_print(key, produce)
+    finally:
+        _release_claim("quantile", key, claimed)
+
+
+def _print_hit(key):
+    """The stored print of `key`, or None."""
+    restored = _print_of(lookup("quantile", key))
+    if restored is None:
+        return None
+    log_msg("    [Two-pass] Stage share: quantile reused.")
+    return restored
+
+
+def _produce_print(key, produce):
+    """`produce()`, stored when it logged no WARNING or ERROR."""
     with render_problem_scope() as scope:
         produced = produce()
     if scope.count == 0:

@@ -83,3 +83,27 @@ def test_digest_tells_dtype_shape_and_bytes_apart():
     keys.add(judge_memo.digest(base + 1))
     assert len(keys) == 4
     assert judge_memo.digest(base, base) != judge_memo.digest(base)
+
+
+def test_cached_returns_the_first_compute():
+    calls = []
+    judge_memo.clear()
+    first = judge_memo.cached("k", lambda: calls.append(1) or "v")
+    second = judge_memo.cached("k", lambda: calls.append(2) or "w")
+    judge_memo.clear()
+    assert first == second == "v"
+    assert calls == [1]
+
+
+def test_stft_memo_matches_and_hands_out_a_copy():
+    from modules.ear import hiss_floor
+
+    audio = np.linspace(-0.2, 0.2, 4096)
+    judge_memo.clear()
+    _freqs, power = hiss_floor.stft_power(audio, RATE)
+    power[:] = 0
+    _again, held = hiss_floor.stft_power(audio, RATE)
+    judge_memo.clear()
+    fresh = hiss_floor._stft_power_now(audio, RATE)
+    np.testing.assert_array_equal(held, fresh[1])
+    assert np.any(held)

@@ -169,6 +169,15 @@ def _candidate_path(folder, name):
     return folder / f"{stem}.wav"
 
 
+def _cluster_files(members, spans, rate, pad, folder, names):
+    """Joined incumbent and candidate files of one cluster, keyed by name."""
+    files = {INCUMBENT: joined(members, spans, rate, pad[2:], _candidate_path(folder, INCUMBENT))}
+    for name in names[1:]:
+        paths = [member.renders.get(name, span) for member, span in zip(members, spans)]
+        files[name] = joined(members, paths, rate, pad[2:], _candidate_path(folder, name))
+    return files
+
+
 def judge_cluster(members, spans, original, incumbent_wav, rate):
     """The ear's choice for `members` judged together, `spans` being their incumbent cuts."""
     folder = cluster_folder(members)
@@ -176,11 +185,13 @@ def judge_cluster(members, spans, original, incumbent_wav, rate):
     pad = context(members, judged, original, incumbent_wav, rate)
     source = joined(members, [m.source for m in members], rate, pad[:2], folder / "source.wav")
 
-    def read(name, paths):
-        return judge.judge(source, joined(members, paths, rate, pad[2:], _candidate_path(folder, name)))
+    names = [INCUMBENT, *candidates(members)]
+    files = _cluster_files(members, spans, rate, pad, folder, names)
+    from . import two_pass_parallel
 
-    held = read(INCUMBENT, spans)
-    verdicts = {name: read(name, [m.renders.get(name, s) for m, s in zip(members, spans)]) for name in candidates(members)}
+    verdicts_all = two_pass_parallel.judge_named(source, files, names)
+    held = verdicts_all[INCUMBENT]
+    verdicts = {name: verdicts_all[name] for name in names[1:]}
     choice = judge.prefer_over(held, verdicts)
     choice = _defect_choice(members, spans, (held, verdicts), choice)
     _log(members, rate, choice, held, verdicts)

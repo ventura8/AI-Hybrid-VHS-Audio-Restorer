@@ -7,97 +7,45 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import soundfile as sf
 
-from modules import memory_guard, processing, two_pass, two_pass_concurrency, two_pass_maps, two_pass_parallel
+from modules import memory_guard, two_pass, two_pass_concurrency, two_pass_maps, two_pass_parallel
 from modules import two_pass_switch as switch
 from modules.ear import judge, judge_memo
-from modules.vhs_segments import Segmentation
-from tests.unit.test_two_pass import RATE, _scene, _wav
-from tests.unit.two_pass_fakes import install_fakes
-
-APL, CATHAR = "auto_pure_linear", "cathar"
-SCALE = {APL: 0.9, CATHAR: 0.5}
-DISTANCE = {"incumbent": 0.2, APL: 2.0, CATHAR: 2.0}
-
-
-def _verdict(_source, render):
-    value = DISTANCE.get(Path(render).stem, 3.0)
-    return judge.Verdict({"hiss_prog_excess_db.output.median": value}, [], value, 0.1)
-
-
-def _tape(tmp_path, monkeypatch, engine=APL):
-    original = _wav(tmp_path / "o.wav", 0.1 * np.sin(np.arange(8 * RATE) / 5.0) + 0.01)
-    scenes = [_scene(0, 4 * RATE, 0), _scene(4 * RATE, 8 * RATE, 1)]
-    monkeypatch.setattr(two_pass, "_segmentation", lambda *_a: Segmentation(RATE, scenes, []))
-    monkeypatch.setattr(two_pass, "_scan", lambda _s, _e: {"mode": engine, "sync_method": "shift"})
-    install_fakes(monkeypatch, SCALE, DISTANCE)
-    monkeypatch.setattr(judge, "judge", _verdict)
-    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_EAR_PICK", False)
-    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_CONCURRENT_CATHAR", False)
-    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_REGION_SELECT", True)
-    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_REGION_CANDIDATES", [APL, CATHAR])
-    monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_SELECT", True)
-    monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_CANDIDATES", [APL, CATHAR])
-    monkeypatch.setattr(two_pass_concurrency, "ram_fits", lambda _need: True)
-    monkeypatch.setattr(two_pass_concurrency, "runs_beside", lambda *_a: True)
-    monkeypatch.setattr(two_pass_parallel, "_vram_fits", lambda _jobs: True)
-    monkeypatch.setattr(processing, "_align_stems", lambda ref, src, dst, **kw: Path(dst).write_bytes(b"x") or src)
-    monkeypatch.setattr(processing, "_final_mux_single_audio_step", lambda *a, **kw: None)
-    return original
-
-
-def _samples(path):
-    return sf.read(str(path), dtype="float32")[0]
-
-
-def _run(tmp_path, monkeypatch, parallel, engine=APL):
-    tmp_path.mkdir()
-    original = _tape(tmp_path, monkeypatch, engine)
-    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_PARALLEL", parallel)
-    monkeypatch.setattr(two_pass_parallel.cfg, "TWO_PASS_PARALLEL", parallel)
-    assert two_pass.run("auto", tmp_path, original, tmp_path / "v.mkv", tmp_path / "out.mkv", 8.0) is True
-    return tmp_path
-
-
-def _region_wavs(root):
-    found = {}
-    for path in sorted((root / "two_pass").glob("region_*/*.wav")):
-        found[path.relative_to(root).as_posix()] = _samples(path)
-    return found
+from tests.unit.test_two_pass import RATE, _wav
+from tests.unit.two_pass_parallel_helpers import APL, CATHAR, region_wavs, run_tape, samples, tape
 
 
 def test_serial_and_parallel_region_renders_match(tmp_path, monkeypatch):
-    serial = _run(tmp_path / "serial", monkeypatch, False)
-    parallel = _run(tmp_path / "parallel", monkeypatch, True)
+    serial = run_tape(tmp_path / "serial", monkeypatch, False)
+    parallel = run_tape(tmp_path / "parallel", monkeypatch, True)
     left = serial / "two_pass" / "incumbent" / f"{APL}.wav"
     right = parallel / "two_pass" / "incumbent" / f"{APL}.wav"
-    assert np.array_equal(_samples(left), _samples(right))
-    serial_regions, parallel_regions = _region_wavs(serial), _region_wavs(parallel)
+    assert np.array_equal(samples(left), samples(right))
+    serial_regions, parallel_regions = region_wavs(serial), region_wavs(parallel)
     assert serial_regions.keys() == parallel_regions.keys()
     assert all(np.array_equal(serial_regions[name], parallel_regions[name]) for name in serial_regions)
 
 
 def test_cathar_incumbent_serial_and_parallel_match(tmp_path, monkeypatch):
-    serial = _run(tmp_path / "serial", monkeypatch, False, CATHAR)
-    parallel = _run(tmp_path / "parallel", monkeypatch, True, CATHAR)
+    serial = run_tape(tmp_path / "serial", monkeypatch, False, CATHAR)
+    parallel = run_tape(tmp_path / "parallel", monkeypatch, True, CATHAR)
     left = serial / "two_pass" / "incumbent" / f"{CATHAR}.wav"
     right = parallel / "two_pass" / "incumbent" / f"{CATHAR}.wav"
-    assert np.array_equal(_samples(left), _samples(right))
-    assert _region_wavs(serial).keys() == _region_wavs(parallel).keys()
+    assert np.array_equal(samples(left), samples(right))
+    assert region_wavs(serial).keys() == region_wavs(parallel).keys()
 
 
 def test_guards_refuse_overlap_and_keep_samples(tmp_path, monkeypatch):
-    serial = _run(tmp_path / "serial", monkeypatch, False)
+    serial = run_tape(tmp_path / "serial", monkeypatch, False)
     monkeypatch.setattr(two_pass_concurrency, "ram_fits", lambda _need: False)
-    refused = _run(tmp_path / "refused", monkeypatch, True)
+    refused = run_tape(tmp_path / "refused", monkeypatch, True)
     left = serial / "two_pass" / "incumbent" / f"{APL}.wav"
     right = refused / "two_pass" / "incumbent" / f"{APL}.wav"
-    assert np.array_equal(_samples(left), _samples(right))
+    assert np.array_equal(samples(left), samples(right))
 
 
 def test_skip_reuses_the_incumbent_samples(tmp_path, monkeypatch):
-    original = _tape(tmp_path, monkeypatch)
+    original = tape(tmp_path, monkeypatch)
     document = {"version": 2, "sample_rate": RATE, "events": []}
     (tmp_path / "defect_map.json").write_text(json.dumps(document), encoding="utf-8")
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_PARALLEL", False)
@@ -124,7 +72,7 @@ def test_worker_sees_the_submitters_overrides():
 
 
 def test_a_recoverable_region_failure_is_left_out(tmp_path, monkeypatch):
-    original = _tape(tmp_path, monkeypatch)
+    original = tape(tmp_path, monkeypatch)
 
     def boom(source, folder, engine, strategy, duration=None):
         if engine == CATHAR and "region_" in str(folder):
@@ -141,7 +89,7 @@ def test_a_recoverable_region_failure_is_left_out(tmp_path, monkeypatch):
 
 
 def test_an_out_of_memory_on_the_worker_fails_the_file(tmp_path, monkeypatch):
-    original = _tape(tmp_path, monkeypatch)
+    original = tape(tmp_path, monkeypatch)
 
     def boom(source, folder, engine, strategy, duration=None):
         if engine == CATHAR:

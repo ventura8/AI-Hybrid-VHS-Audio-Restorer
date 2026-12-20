@@ -2055,7 +2055,8 @@ Known gaps:
 Two speed switches keep the output byte for byte (the user's rule: speed
 work only when the decoded audio is identical, each proven):
 `separator_cache_enable` keeps the separator model loaded between a file's
-renders (`modules/separator_cache.py`, released at the file's end), and
+renders (`modules/separator_cache.py`, released at the file's end; a
+two-pass tape holds every model it loaded until that release), and
 `two_pass_concurrent_cathar` queues the cathar renders on a worker beside the
 APL ones (`modules/two_pass_concurrency.py`, log lines `[G<n>]`), counted by
 `batch_jobs.concurrent_render_ram_gb`, the one place for that RAM; a render
@@ -2067,12 +2068,18 @@ stamp, so two identical renders never share a sha256 (`docs/configuration.md`,
 "Model cache" and "Concurrent cathar renders").
 
 `two_pass_parallel` (on, `modules/two_pass_parallel.py`) is the same kind of
-switch: a whole-tape cathar candidate may run beside APL, the job cache
+switch: every whole-tape cathar candidate and each APL candidate's CPU prep
+may run beside the incumbent, group cathar may start beside the incumbent
+when region candidates are off, the job cache
 (`modules/two_pass_stage_share.py`) reuses identical scan, pre-conditioning,
-neural and quantile-print results, a candidate proven to be the incumbent
-(`modules/two_pass_skip.py`) reuses that audio as a tie, and the gate may
-judge in parallel after reading the source once. Off is serial. Proof:
-`tests/unit/test_two_pass_parallel.py` and
+neural, quantile-print, ffmpeg and cathar results, a two-pass tape keeps
+each loaded separator (`separator_cache.hold_job`), a candidate proven to
+be the incumbent (`modules/two_pass_skip.py`) reuses that audio as a tie,
+group files are prepared and scanned beside the incumbent, and the gate
+may judge candidates and groups in parallel after reading the source once
+and sharing its STFT. Off is serial. Proof:
+`tests/unit/test_two_pass_parallel.py`,
+`tests/unit/test_two_pass_parallel_round2.py` and
 `scripts/check_two_pass_identity.py`.
 
 The first end-to-end run was Tele7abc + Gaudeamus5 joined, 120 s. The ear

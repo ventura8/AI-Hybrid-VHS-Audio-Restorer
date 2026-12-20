@@ -177,7 +177,21 @@ def _threshold_arg(threshold):
 
 
 def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration=None, runner=_run_whole_file):
-    """Executes a Cathar CLI restoration command with atomic tmp handling."""
+    """Executes a Cathar CLI restoration command with atomic tmp handling.
+
+    Inside a two-pass job an identical input and command reuse the stored WAV.
+    """
+    from . import cathar_job_share
+    from . import two_pass_stage_share as share
+
+    if share.active():
+        spec = (step_label, task_desc, total_duration, runner)
+        return cathar_job_share.shared_step(cmd_args, input_wav, output_wav, spec)
+    return _cathar_step_now(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration, runner)
+
+
+def _cathar_step_now(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration=None, runner=_run_whole_file):
+    """`_run_cathar_step` without the job cache."""
     cache_path = output_wav.with_suffix(".json")
     if _is_cathar_cached(cmd_args, input_wav, output_wav, cache_path):
         log_msg(f"    [Cathar] Skipping {step_label} (exists: {output_wav.name})")
@@ -567,6 +581,18 @@ def _cathar_noiseprint_step(input_wav, output_dir, duration_s=CATHAR_NOISEPRINT_
     output_json = output_dir / _noiseprint_name(input_wav, duration_s, stitched, mute_guard)
     if _validate_existing_noiseprint(output_json):
         return output_json
+    from . import cathar_job_share
+    from . import two_pass_stage_share as share
+
+    spec = (duration_s, stitched, mute_guard, output_json)
+    if share.active():
+        return cathar_job_share.shared_noiseprint(input_wav, output_dir, spec)
+    return _noiseprint_now(input_wav, output_dir, spec)
+
+
+def _noiseprint_now(input_wav, output_dir, spec):
+    """`_cathar_noiseprint_step` without the job cache."""
+    duration_s, stitched, mute_guard, output_json = spec
     slice_wav = output_dir / f"silence_probe_{input_wav.stem}.wav"
     try:
         return _learn_noiseprint(_noiseprint_extractor(stitched, mute_guard), input_wav, slice_wav, duration_s, output_json)
