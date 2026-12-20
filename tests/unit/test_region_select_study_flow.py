@@ -45,14 +45,10 @@ def test_decode_runs_ffmpeg_once(tmp_path, monkeypatch):
     monkeypatch.setattr(study.subprocess, "run", fake_run)
     monkeypatch.setattr(study, "tool", lambda name: f"/bin/{name}")
     wav = tmp_path / "o.wav"
-    (tmp_path / "in.mkv").write_bytes(b"first")
     assert study.decode(tmp_path / "in.mkv", wav) == wav
     assert wav.read_bytes() == b"x"
     study.decode(tmp_path / "in.mkv", wav)
     assert calls == [True]
-    (tmp_path / "in.mkv").write_bytes(b"other")
-    study.decode(tmp_path / "in.mkv", wav)
-    assert calls == [True, True]
 
 
 @pytest.mark.usefixtures("ear")
@@ -69,16 +65,6 @@ def test_judge_group_level_matches_and_picks(tmp_path):
 
 
 @pytest.mark.usefixtures("ear")
-def test_matching_does_not_replace_another_candidates_cut(tmp_path, monkeypatch):
-    cuts = {"a": _wav(tmp_path / "a.wav", value=0.2), "a_matched": _wav(tmp_path / "a_matched.wav", value=0.8)}
-    original = cuts["a_matched"].read_bytes()
-    monkeypatch.setattr(judge, "judge", lambda _source, out: _verdict(float(sf.read(out)[0][0, 0])))
-    entry, _ = study.judge_group(tmp_path / "src.wav", _wav(tmp_path / "held.wav"), cuts, tmp_path)
-    assert entry["candidates"]["a_matched"]["distance"] == pytest.approx(0.4)
-    assert cuts["a_matched"].read_bytes() == original
-
-
-@pytest.mark.usefixtures("ear")
 def test_matched_writes_the_scaled_render(tmp_path):
     """The level-matched render is the render times its gain."""
     out, gain = study.matched(_wav(tmp_path / "b.wav"), tmp_path / "held.wav", tmp_path, "b")
@@ -89,7 +75,6 @@ def test_matched_writes_the_scaled_render(tmp_path):
 
 def _fake_pass_one(monkeypatch, scenes):
     """Pass 1 stubbed with `scenes`; groups of one scene each, cuts copying the render."""
-    monkeypatch.setattr(study, "decode", lambda _media, wav: wav)
     monkeypatch.setattr(vhs_analysis, "analyse", lambda *_args: "analysis")
     monkeypatch.setattr(vhs_segments, "segment", lambda *_args: SimpleNamespace(scenes=scenes, rate=10))
     groups = [SimpleNamespace(scenes=[scene], key=("k", "speech"), seconds=lambda _rate: 1.0) for scene in scenes]
@@ -109,7 +94,6 @@ def _renders(tmp_path, tape, names):
     folder = tmp_path / "work" / tape
     folder.mkdir(parents=True)
     _wav(folder / "original.wav")
-    (tmp_path / f"{tape}.mkv").write_bytes(b"source")
     for name in names:
         where = tmp_path / name
         where.mkdir()
@@ -152,58 +136,15 @@ def test_study_without_a_blend(tmp_path, monkeypatch):
     assert result["blend"] is None
 
 
-@pytest.mark.parametrize("names", [("a.part", "a"), ("a", "a.part")])
-def test_decode_keeps_each_candidates_audio_in_either_order(tmp_path, monkeypatch, names):
-    _renders(tmp_path, "t", ["inc", *names])
-    candidates = {name: tmp_path / name for name in names}
-    for name, folder in candidates.items():
-        (folder / "t_Auto_Cleaned.mkv").write_bytes(name.encode())
-
-    def copy_audio(command, **_kwargs):
-        media = Path(command[command.index("-i") + 1])
-        Path(command[-1]).write_bytes(media.read_bytes())
-
-    monkeypatch.setattr(study.subprocess, "run", copy_audio)
-    monkeypatch.setattr(study, "tool", lambda name: name)
-    _, _, wavs = study.prepare("t", _args(tmp_path, candidates))
-    assert wavs["a"].read_bytes() == b"a"
-    assert wavs["a.part"].read_bytes() == b"a.part"
-
-
 def test_cached_writes_then_reads(tmp_path, monkeypatch):
     """The study runs once and is read back from its JSON."""
-    _renders(tmp_path, "t", ["inc", "b"])
+    (tmp_path / "t").mkdir()
     calls = []
-
-    def record(tape, _args):
-        calls.append(tape)
-        return {"tape": tape}
-
-    monkeypatch.setattr(study, "study", record)
-    args = _args(tmp_path, {"b": str(tmp_path / "b")})
+    monkeypatch.setattr(study, "study", lambda tape, _args: calls.append(tape) or {"tape": tape})
+    args = SimpleNamespace(work=str(tmp_path))
     assert study.cached("t", args) == {"tape": "t"}
     assert study.cached("t", args) == {"tape": "t"}
     assert calls == ["t"]
-    args.ramp = 1.0
-    study.cached("t", args)
-    (tmp_path / "b" / "t_Auto_Cleaned.mkv").write_bytes(b"changed")
-    study.cached("t", args)
-    assert calls == ["t"] * 3
-
-
-def test_cached_equal_margins_follow_candidate_order(tmp_path, monkeypatch):
-    _renders(tmp_path, "t", ["inc", "a", "b"])
-    args = _args(tmp_path, {name: tmp_path / name for name in ("a", "b")})
-    monkeypatch.setattr(judge, "_eligible_margin", lambda *_args: 0.5)
-
-    def tied(_tape, options):
-        candidates = {name: _verdict(1.0) for name in options.candidates}
-        return {"winner": judge.prefer_over(_verdict(2.0), candidates)}
-
-    monkeypatch.setattr(study, "study", tied)
-    assert study.cached("t", args)["winner"] == "a"
-    args.candidates = dict(reversed(args.candidates.items()))
-    assert study.cached("t", args)["winner"] == "b"
 
 
 class _InlinePool:

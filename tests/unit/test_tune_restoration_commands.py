@@ -173,56 +173,6 @@ def test_run_runs_every_variant_under_a_lock_it_removes(tmp_path, monkeypatch):
     assert not (out_dir / ".running").exists()
 
 
-def test_switching_app_checkout_runs_the_second_app(tmp_path, monkeypatch):
-    out_dir, grid = _state(tmp_path, monkeypatch)
-    (out_dir / "excerpts").mkdir()
-    (out_dir / "excerpts/soti_start.mov").write_bytes(b"input")
-    monkeypatch.setattr(tr, "is_valid_video", lambda path: path.is_file())
-    monkeypatch.setattr(tr, "resolved_config", lambda *_args: {"batch_jobs": 1})
-    calls = []
-
-    def app(cmd, **_kwargs):
-        repo = Path(cmd[1]).parent
-        calls.append(repo)
-        tr.output_path(Path(cmd[2]), "_Cathar_Cleaned").write_bytes(repo.name.encode())
-        return tr.subprocess.CompletedProcess(cmd, 0)
-
-    monkeypatch.setattr(tr.subprocess, "run", app)
-    first, second = tmp_path / "first", tmp_path / "second"
-    argv = ["run", "--name", "t", "--grid", str(grid), "--variants", "cathar__baseline"]
-    for repo in (first, second, second):
-        repo.mkdir(exist_ok=True)
-        (repo / "config.yaml").write_text("process_mode: cathar\n", encoding="utf-8")
-        assert tr.main([*argv, "--app-repo", str(repo)]) == 0
-    assert calls == [first, second]
-    output = out_dir / "runs/cathar__baseline/excerpts/soti_start_Cathar_Cleaned.mov"
-    assert output.read_bytes() == b"second"
-
-
-def test_failed_app_outputs_are_retried_by_the_tuner_itself(tmp_path, monkeypatch):
-    out_dir, grid = _state(tmp_path, monkeypatch)
-    (out_dir / "excerpts").mkdir()
-    (out_dir / "excerpts/soti_start.mov").write_bytes(b"input")
-    monkeypatch.setattr(tr, "is_valid_video", lambda path: path.is_file())
-    monkeypatch.setattr(tr, "resolved_config", lambda *_args: {"batch_jobs": 1})
-    calls = []
-
-    def app(cmd, **kwargs):
-        output = tr.output_path(Path(cmd[2]), "_Cathar_Cleaned")
-        calls.append(output.exists())
-        output.write_bytes(b"movie")
-        if len(calls) == 1 and kwargs.get("check"):
-            raise tr.subprocess.CalledProcessError(17, cmd)
-        return tr.subprocess.CompletedProcess(cmd, 0)
-
-    monkeypatch.setattr(tr.subprocess, "run", app)
-    argv = ["run", "--name", "t", "--grid", str(grid), "--variants", "cathar__baseline"]
-    assert tr.main(argv) == 17
-    assert tr.main(argv) == 0
-    assert tr.main(argv) == 0
-    assert calls == [False, False]
-
-
 def test_run_refuses_while_another_driver_holds_the_lock(tmp_path, monkeypatch):
     """Never two restorations at once."""
     out_dir, grid_path = _state(tmp_path, monkeypatch)

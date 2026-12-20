@@ -28,7 +28,11 @@ LOG = """\x1b[K    [Two-pass] Incumbent gate: apl_v10 (incumbent 2.00, auto_pure
 
 
 def _rv2(lsd_move, noise_move):
-    pair = {"S": {"lsd_db": 5.0, "residual_noise_db": -40.0}, "P": {"lsd_db": 5.0 + lsd_move, "residual_noise_db": -40.0 + noise_move}}
+    alignment = {"alignment": {"status": "ok"}}
+    pair = {
+        "S": {"lsd_db": 5.0, "residual_noise_db": -40.0, **alignment},
+        "P": {"lsd_db": 5.0 + lsd_move, "residual_noise_db": -40.0 + noise_move, **alignment},
+    }
     return {"mid01_speech_m1": pair, "mid02_music_m3": pair, "broken": {"S": None}}
 
 
@@ -165,6 +169,7 @@ def _clean_run(tmp_path, heldout=False):
     (run / "ia_confirm_trips.txt").write_text(clean.replace("/ 4", "/ 50"), encoding="utf-8")
     rows = {name: {"trips": {}, "hiss": {}} for name in TATA_ROWS}
     rows["001_Tele7abc"]["hiss"] = {"x": -0.5}
+    rows["001_Tele7abc"]["better"] = {"distance": [1.0, 0.5], "margin": 0.5}
     reference = _rv2(0, 0)
     reference.pop("broken")
     (run / "rv2_reference.json").write_text(json.dumps(reference), encoding="utf-8")

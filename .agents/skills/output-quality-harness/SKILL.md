@@ -4110,3 +4110,15 @@ incomplete, never a tie.
   before writing that file. After a crash or a killed screen, write or
   restore the screen file, or relaunch the waiters, before trusting the
   queue to move on.
+- A failed incumbent can retain `original.wav` after its staged source is
+  replaced. A matching staged filename is not provenance: an unverified
+  extraction goes to a folder keyed by the source's full digest, and an
+  in-process retry keeps its original staged snapshot.
+- A tuner's cache belongs to the selected app's path, revision, relevant
+  dirty and untracked code, and configuration. A path-only `.app-repo`
+  marker is legacy evidence. Preserve a mismatched variant whole and archive
+  a score before rerendering the output it describes.
+- A confirmation score without an explicit successful current-alignment
+  record is unread, not legacy-compatible. A no-regression tie also does not
+  ship: at least one set must lower its total ranked distance beyond the
+  readings' tie bands.

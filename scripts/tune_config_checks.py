@@ -135,11 +135,11 @@ def _probe_problems(engine, variants, shortest):
     return problems
 
 
-def engine_env(engine_spec):
+def engine_env(engine_spec, repo=None):
     """Extra environment for an engine's child processes (`env:` in the grid); a value naming a repo path is made absolute."""
     env = {}
     for key, value in (engine_spec.get("env") or {}).items():
-        candidate = REPO / str(value)
+        candidate = Path(repo or REPO) / str(value)
         env[key] = str(candidate.resolve()) if candidate.exists() else str(value)
     return env
 

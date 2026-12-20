@@ -112,6 +112,7 @@ from scripts.confirm_presets_tally import (
     merged_manifest,
     only_names,
     other_jobs,
+    ranked_improvement,
     row_wanted,
     rv2_summary,
     selected_reports,
@@ -338,10 +339,15 @@ def first_output(folder, name, suffix=SUFFIX):
 def _stage_inputs(ctx, folder, names, src=None):
     """Copies into `folder` the light copies of `names` (from `src`, default night/src) it has no output for; returns
     their names."""
-    todo = [name for name in names if first_output(folder, name, mode_settings.suffix(ctx)) is None]
+    todo = _pending_names(ctx, folder, names)
     for name in todo:
         shutil.copyfile(Path(src or ctx.night / "src") / f"{name}.mkv", folder / f"{name}.mkv")
     return todo
+
+
+def _pending_names(ctx, folder, names):
+    """Names without a verified output, without replacing the staged source during an in-process retry."""
+    return [name for name in names if first_output(folder, name, mode_settings.suffix(ctx)) is None]
 
 
 def render_folder(ctx, folder, repo, config, names, src=None):
@@ -366,14 +372,14 @@ def render_folder(ctx, folder, repo, config, names, src=None):
         return code
 
     def attempt(selected):
-        return render_with_resume(ctx, folder.name, render, selected, lambda: _stage_inputs(ctx, folder, selected, src))
+        return render_with_resume(ctx, folder.name, render, selected, lambda: _pending_names(ctx, folder, selected))
 
     settle(ctx, folder, todo, mode_settings.suffix(ctx), attempt)
 
 
 def provenance_key(ctx):
     """What a stored incumbent must have been rendered by: the incumbent revision and its config.yaml's digest."""
-    base = {"render_receipts": 2, "rev": ctx.rev, "config_sha256": hashlib.sha256(incumbent_config(ctx).encode("utf-8")).hexdigest()}
+    base = {"render_receipts": 3, "rev": ctx.rev, "config_sha256": hashlib.sha256(incumbent_config(ctx).encode("utf-8")).hexdigest()}
     return mode_settings.key(ctx, base)
 
 
@@ -467,7 +473,7 @@ def write_verdict(ctx, reports, expected, path, stale=(), manifest=None, score_t
     if nothing_scored(path, expected, len(reports), ctx.log, stale=stale):
         return None
     grid = yaml.safe_load((ctx.candidate / GRID_REL).read_text(encoding="utf-8"))
-    rows = {r.stem: {**dict(zip(("trips", "hiss"), strict_trips(r, grid))), "unread": unread_both(r, grid)} for r in reports}
+    rows = {report.stem: _verdict_row(report, grid) for report in reports}
     summary = local_summary(rows, expected)
     data = {"summary": summary, "rows": rows, "manifest": manifest, "complete": STEP_COMPLETE}
     if score_tag is not None:
@@ -475,6 +481,11 @@ def write_verdict(ctx, reports, expected, path, stale=(), manifest=None, score_t
     path.write_text(json.dumps(data, indent=1), encoding="utf-8")
     ctx.log(f"{path.stem.split('_')[0]} strict: {json.dumps(summary)}")
     return summary
+
+
+def _verdict_row(report, grid):
+    trips, hiss = strict_trips(report, grid)
+    return {"trips": trips, "hiss": hiss, "better": ranked_improvement(report, grid), "unread": unread_both(report, grid)}
 
 
 # ----------------------------------------------------------------------------- IA and realistic-v2

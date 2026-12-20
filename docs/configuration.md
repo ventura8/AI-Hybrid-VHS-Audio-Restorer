@@ -2169,11 +2169,6 @@ injected start, median and 95th percentile of its size:
 | buzz | 9/10 | 0/450 files | per file |
 | pump | 0/5 files | 0/455 files | per file |
 
-The historical wow row above counted healthy flutter as a defect. Current
-measurements count only `wowdefect` as positive. For IA hum draws, the
-measurement uses `hum_present` for hum and also counts a recorded
-`hum_standard` line as a whistle.
-
 The click, crackle, dropout, clip, hum, whistle, wow and buzz counts are the
 same as on 2026-12-02: today's detector changes moved none of them. The
 pump row is the per-window detector below (1/5 and 13/455 before it).

@@ -145,9 +145,18 @@ def test_tie_is_not_a_pass(tmp_path):
     run = _clean_run(tmp_path)
     path = run / "local_verdict.json"
     data = rep.read_local(path)
-    data["rows"]["001_Tele7abc"]["hiss"] = {}
+    data["rows"]["001_Tele7abc"]["better"] = {}
     path.write_text(_complete(data), encoding="utf-8")
     assert "tie" in _ships(run)
+
+
+def test_non_hiss_ranked_improvement_is_positive_evidence(tmp_path):
+    run = _clean_run(tmp_path)
+    path = run / "local_verdict.json"
+    data = rep.read_local(path)
+    data["rows"]["001_Tele7abc"]["hiss"] = {}
+    path.write_text(_complete(data), encoding="utf-8")
+    assert _ships(run) == "Verdict: ships."
 
 
 def test_unfinished_heldout_blocks_even_with_full_count(tmp_path):

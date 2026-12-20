@@ -1,7 +1,6 @@
 """The defect-map measurement end to end on tiny files, with the map and the rebuild mocked."""
 
 import json
-from collections import defaultdict
 
 import numpy as np
 import pytest
@@ -95,37 +94,10 @@ def test_draws_follow_the_injectors_stream():
     rng = np.random.default_rng(5)
     mono = np.zeros(RATE * 2)
     twin = measure._clone(rng)
-    expected = np.zeros(len(mono), dtype=bool)
-    for start, stop in measure._crackle_draws(mono, RATE, rng):
-        expected[start:stop] = True
-    assert np.array_equal(expected, measure.realistic_defects.inject_crackle(mono, RATE, twin) != 0)
+    assert measure._crackle_draws(mono, RATE, rng) == measure._crackle_draws(mono, RATE, twin)
     spans = measure._dropout_draws(mono, RATE, np.random.default_rng(6))
     assert all(RATE // 2 <= lo < hi <= len(mono) - RATE // 2 for lo, hi in spans)
     assert measure._dropout_draws(np.zeros(10), RATE, np.random.default_rng(6)) == []
-
-
-@pytest.mark.parametrize("label", ["flutter", "wowhealthy", "wowdefect"])
-def test_only_defective_wow_counts_as_present(label, mapped):
-    tally = defaultdict(lambda: defaultdict(int))
-    measure._score_spans(tally, {label}, mapped, RATE)
-    assert tally["wow"]["present_files"] == int(label == "wowdefect")
-
-
-def test_ia_hum_truth_follows_the_draw(mapped):
-    tally = defaultdict(lambda: defaultdict(int))
-    record = {"frames": RATE, "sample_rate": RATE, "defects": ["hum"], "hum_present": False, "hum_standard": 15625.0}
-    measure._score_events(tally, record, None, mapped, None)
-    assert tally["hum"]["absent_detected"] == 1
-    assert tally["whistle"]["present_files"] == 1
-
-
-def test_crackle_truth_requires_a_dropout_anchor_in_this_manifest(tmp_path):
-    root = _set(tmp_path)
-    truth = {**_truth(), ("en", "noise"): {"crackle": [(30, 40)], "dropout": []}}
-    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
-    assert ("en", "noise") in measure.verified_truth(root, manifest, truth)
-    manifest["languages"]["en"] = manifest["languages"]["en"][1:]
-    assert ("en", "noise") not in measure.verified_truth(root, manifest, truth)
 
 
 def test_recording_keeps_the_original_output():

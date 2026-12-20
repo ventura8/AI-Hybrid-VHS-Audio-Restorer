@@ -117,6 +117,22 @@ def test_a_render_short_of_commit_retries_the_unverified_batch(monkeypatch, tmp_
     assert not ctx.render_failures
 
 
+def test_a_transient_retry_keeps_the_staged_source_snapshot(monkeypatch, tmp_path):
+    ctx, folder, staged = _render_ctx(tmp_path), tmp_path / "cand", []
+
+    def run(_ctx, cmd, cwd, _out, **_kwargs):
+        staged.append((cwd / cmd[2]).read_bytes())
+        (tmp_path / "src/a.mkv").write_bytes(b"replacement")
+        (cwd / f"a{driver.SUFFIX}.mkv").write_bytes(staged[-1])
+        return process_start.EXIT_RESOURCE if len(staged) == 1 else 0
+
+    monkeypatch.setattr(driver, "run", run)
+    monkeypatch.setattr(process_start.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(process_start, "wait_for_commit", lambda: True)
+    driver.render_folder(ctx, folder, tmp_path, "cfg", ["a"])
+    assert staged == [b"x", b"x"] and not ctx.render_failures
+
+
 def test_a_render_that_stays_short_of_commit_is_recorded(monkeypatch, tmp_path):
     ctx, folder = _render_ctx(tmp_path), tmp_path / "cand"
     monkeypatch.setattr(driver, "run", lambda *args, **kwargs: SIGNED)
@@ -132,7 +148,7 @@ def test_a_resume_with_nothing_left_ends_the_retries(monkeypatch, tmp_path):
     monkeypatch.setattr(process_start.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(process_start, "wait_for_commit", lambda: True)
     stages = [[]]
-    monkeypatch.setattr(driver, "_stage_inputs", lambda *args: stages.pop(0))
+    monkeypatch.setattr(driver, "_pending_names", lambda *args: stages.pop(0))
     driver.render_folder(ctx, folder, tmp_path, "cfg", ["a"])
     assert not ctx.render_failures
 

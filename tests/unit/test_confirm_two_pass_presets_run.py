@@ -27,7 +27,11 @@ def _ctx(world, argv=()):
 def _machine(monkeypatch, world, differ=False):
     machine = FakeMachine(world, differ)
     fake_run(monkeypatch, machine)
-    monkeypatch.setattr(score_reference, "score_pair", lambda target, wav: {"lsd_db": 1.0, "residual_noise_db": -30.0})
+    monkeypatch.setattr(
+        score_reference,
+        "score_pair",
+        lambda target, wav: {"lsd_db": 1.0, "residual_noise_db": -30.0, "alignment": {"status": "ok"}},
+    )
     return machine
 
 

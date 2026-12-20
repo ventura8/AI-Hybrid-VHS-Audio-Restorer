@@ -19,7 +19,7 @@ GRID = {"constraints": {"dsp.a.output.median": CONSTRAINT, "dsp.b.output.median"
 
 
 @pytest.fixture(name="ctx")
-def _ctx(tmp_path):
+def _ctx(tmp_path, monkeypatch):
     world = build_world(tmp_path)
     world["work"].mkdir()
     args = driver.parse_args(
@@ -27,6 +27,7 @@ def _ctx(tmp_path):
     )
     ctx = driver.Context(args)
     ctx.candidate = world["incumbent"]
+    monkeypatch.setattr(driver.receipts, "checkout_identity", lambda repo: {"path": str(Path(repo).resolve())})
     return ctx
 
 
@@ -71,6 +72,12 @@ def test_a_reading_the_candidate_lost_is_a_trip_and_one_neither_reads_is_reporte
     assert trips == {"dsp.a.output.median": [1.0, None]}
     assert tally.unread_both(report, GRID) == ["dsp.b.output.median"]
     assert tally.strict_trips(_report(tmp_path, {"a": 1.0}, {}), GRID)[0] == {"dsp.a.output.median": [1.0, None]}
+
+
+def test_ranked_improvement_must_lower_total_distance_past_the_tie(tmp_path):
+    grid = {"ranking": {"dsp.a.output.median": {"target": 0.0, "scale": 1.0, "weight": 2.0, "tie": 0.1}}}
+    assert tally.ranked_improvement(_report(tmp_path, {"a": 2.0}, {"a": 0.5}), grid)["margin"] == 3.0
+    assert not tally.ranked_improvement(_report(tmp_path, {"a": 2.0}, {"a": 1.95}), grid)
 
 
 def test_fixtures_match_exactly_or_stop(tmp_path):

@@ -149,6 +149,13 @@ def test_no_aligned_joined_pairs_block_an_otherwise_shipping_run(screen, tmp_pat
     assert "no rv2joined count" in _ships(run)
 
 
+@pytest.mark.parametrize("alignment", [None, {}, {"status": "legacy"}, {"status": "abstained"}])
+def test_missing_or_unsuccessful_alignment_never_counts(alignment):
+    score = {"lsd_db": 0.0, "residual_noise_db": 0.0}
+    pair = {"S": {**score, "alignment": {"status": "ok"}}, "P": {**score, "alignment": alignment}}
+    assert not driver.aligned_pair(pair)
+
+
 def test_interrupted_joined_rerun_cannot_reuse_old_results(screen, tmp_path, monkeypatch):
     ctx, args = screen
     run = _clean_run(tmp_path)

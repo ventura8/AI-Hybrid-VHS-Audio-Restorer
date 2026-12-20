@@ -421,16 +421,21 @@ Each step starts with an incomplete `<set>_inputs.json` record. The driver
 marks it complete only after the renders succeed and it writes the trip
 table or reference. A failed batch blocks shipping even if it wrote every
 output. An interrupted rerun also blocks shipping while earlier results
-remain on disk. A joined run with no aligned pairs leaves
-`rv2joined_inputs.json` behind so the report still requires that set.
+remain on disk. A joined run with no pair carrying an explicit successful
+current-alignment record leaves `rv2joined_inputs.json` behind so the report
+still requires that set. Legacy scores without alignment metadata must be
+rescored.
 
 The current tuner runs both realistic-v2 sides, including the joined set.
 Its `--app-repo` argument selects each side's configuration and restoration
 app. The checked incumbent can therefore keep its original tuner on disk.
 The first failed app command stops the tuner with the same exit status.
-An explicit checkout must match the variant's `.app-repo` record before
-the tuner can reuse it. On a mismatch or a missing record, the tuner
-preserves the previous variant under `.previous-runs/` and starts fresh.
+An explicit checkout must match the variant's versioned `.app-repo` record
+before the tuner can reuse it. That identity includes the resolved path,
+revision, relevant dirty and untracked code, and `config.yaml`. On any
+mismatch, malformed legacy record or missing record, the tuner preserves the
+whole previous variant under `.previous-runs/` and starts fresh. Relative
+engine environment paths resolve against that selected checkout.
 
 Before launching a batch, the driver marks its outputs pending under
 `.render-status/`. A retry sets unverified files aside as `*.failed` and
@@ -438,22 +443,28 @@ renders those inputs again. This applies to local, IA, held-out and
 realistic-v2 runs. Each tape keeps its own status across restricted runs.
 Only successful batches with every output present can seed the local
 one-scene pool. The new cache keys exclude older driver renders whose
-exit status cannot be established.
+exit status cannot be established. If an output is rerendered, its old score
+is preserved under `.render-status/stale-scores/`, never reused.
 
-An incumbent retry checks the staged source even if the app failed before
-writing an output. A replacement gets a separate folder so it cannot
-inherit the earlier extraction. When the app logs a skip for every missing
-input, the driver retries the other members as a separate batch. Only a
-clean retry makes those outputs available for scoring.
+An incumbent retry treats any preserved but unverified `original.wav` as
+unsafe even when the staged source now matches. It uses a folder keyed by the
+source's full digest, so a replacement cannot inherit an earlier extraction.
+An in-process retry keeps its first staged source snapshot instead of copying
+a source that may have changed during the wait. When the app logs a skip for
+every missing input, the driver retries the other members as a separate
+batch. Only a clean retry makes those outputs available for scoring.
 
 Candidate caches include the code changes and source bytes. The local and
 IA validation caches also change when source bytes change, even at the
 same file size and timestamp. Restricted runs share those caches and tally
 only the selected reports. An IA run can omit night mappings for clips
 outside the selection. The full manifest still records those clips, so a
-subset cannot establish a full pass. An abstention on either side leaves
-the comparison unscored. A short count or failed tabulation makes the
-driver exit unsuccessfully so the step can resume.
+subset cannot establish a full pass. An abstention, legacy alignment, or
+missing alignment record on either side leaves the comparison unscored. A
+standalone shipping verdict also requires the candidate's total ranked
+distance to improve beyond the readings' tie bands; a no-regression tie is
+not a pass. A short count or failed tabulation makes the driver exit
+unsuccessfully so the step can resume.
 
 ### Does it predict real tape
 

@@ -28,7 +28,7 @@ from pathlib import Path
 from scripts import confirm_presets_mode as mode_settings
 from scripts.confirm_presets_inputs import SINGLE_PASS_KEYS, render_failure_count
 from scripts.confirm_presets_plumbing import GIT_TIMEOUT_S, tool
-from scripts.render_receipts import pending
+from scripts.render_receipts import available, pending
 
 SKIP_KEYS = ("two_pass_notch_spans", "two_pass_buzz_repair", "two_pass_buzz_template", "two_pass_whole_repair")
 REFUSED_FRAGMENTS = ("wow", "declip", "control_curve", "control_table", "control_audibility", "tracked_print")
@@ -93,16 +93,35 @@ def code_state(repo):
     return {"head": head, "diff_sha256": hashlib.sha256(diff.encode("utf-8")).hexdigest(), "untracked": untracked}
 
 
+def _preserved_extraction(folder, source):
+    """The app's extracted source retained after a failed incumbent render."""
+    return folder / f".temp_work_{source.stem.strip()}" / "original.wav"
+
+
+def _source_target(folder, digest):
+    return folder.with_name(f"{folder.name}_{digest}")
+
+
+def _unsafe_extraction(folder, source, output):
+    return _preserved_extraction(folder, source).is_file() and available(output) is None
+
+
+def _unused_folder(staged, output):
+    return not any((staged.is_file(), output.exists(), pending(output)))
+
+
 def incumbent_target(folder, source, suffix):
-    """A failed incumbent can retain original.wav even when no final output exists."""
+    """An unverified extraction or replaced source gets a source-digested folder."""
     staged = folder / source.name
     output = folder / f"{source.stem}{suffix}.mkv"
-    if not any((staged.is_file(), output.exists(), pending(output))):
-        return folder
     digest = file_sha256(source)
+    if _unsafe_extraction(folder, source, output):
+        return _source_target(folder, digest)
+    if _unused_folder(staged, output):
+        return folder
     if staged.is_file() and file_sha256(staged) == digest:
         return folder
-    return folder.with_name(f"{folder.name}_{digest[:12]}")
+    return _source_target(folder, digest)
 
 
 def source_key(paths):

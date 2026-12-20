@@ -42,6 +42,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 import yaml
@@ -340,13 +341,14 @@ def run_variant(variant_dir, engine_spec, overrides, manifest, excerpts_dir, pyt
     (variant_dir / CONFIG_YAML).write_text(
         materialise_config((repo / CONFIG_YAML).read_text(encoding="utf-8"), engine_spec["process_mode"], overrides), encoding="utf-8"
     )
-    extra_env = engine_env(engine_spec)
+    extra_env = engine_env(engine_spec, repo)
     resolved = resolved_config(variant_dir, python, extra_env, repo)
     (variant_dir / "resolved.json").write_text(json.dumps(resolved, indent=1, default=str), encoding="utf-8")
     reverted = assert_overrides_resolved(overrides, resolved)
     if reverted:
         raise SystemExit(f"{variant_dir.name}: the app did not honour the overrides: {reverted}")
     excerpts = pending_excerpts(link_excerpts(excerpts_dir, variant_dir / "excerpts", manifest), suffix)
+    _archive_scores(variant_dir, excerpts)
     batch = _begin_excerpts(excerpts, suffix)
     timing = _launch(variant_dir, excerpts, python, keep_work, extra_env, repo)
     receipts.finish(batch, 0)
@@ -356,6 +358,16 @@ def run_variant(variant_dir, engine_spec, overrides, manifest, excerpts_dir, pyt
 
 def _begin_excerpts(excerpts, suffix):
     return receipts.begin(output_path(path, suffix) for path in excerpts)
+
+
+def _archive_scores(variant_dir, excerpts):
+    """Preserve scores whose output is about to be rerendered, so they cannot attest to new media."""
+    archive = variant_dir / ".render-status" / "stale-scores"
+    for excerpt in excerpts:
+        score = variant_dir / "scores" / f"{excerpt.stem}.json"
+        if score.is_file():
+            archive.mkdir(parents=True, exist_ok=True)
+            score.rename(archive / f"{score.stem}-{uuid.uuid4().hex}.json")
 
 
 def pending_excerpts(excerpts, suffix):

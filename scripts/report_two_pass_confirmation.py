@@ -19,7 +19,7 @@ driver wrote there, and leaves out a section whose files are missing:
                               `trips <guard,...>`, `moved <guard,...>` or `tie`.
 
 A standalone screen requires complete evidence, no strict or material trips, no worse hiss, no drift away from
-realistic-v2 targets and a hiss improvement beyond the tie. Only the campaign collector has the baseline logs
+realistic-v2 targets and a lower total ranked distance beyond the ties. Only the campaign collector has the baseline logs
 needed to credit group wins beyond the incumbent.
 """
 
@@ -433,7 +433,7 @@ def _local_flags(local, label="local"):
 
 
 def _improved(counts):
-    return any(hiss_counts((counts.get(key) or {}).get("rows", {}))[0] for key in ("local", "heldout_verdict"))
+    return any(row.get("better") for key in ("local", "heldout_verdict") for row in (counts.get(key) or {}).get("rows", {}).values())
 
 
 def unread_line(run_dir):
@@ -510,7 +510,7 @@ def run_section(run_dir):
     counts = run_counts(run_dir, (run_dir / "heldout_confirm_trips.txt").exists())
     ships, reasons = verdict(trips["local"], trips["IA"], rv2, trips["held-out"], counts, joined)
     if ships and not _improved(counts):
-        ships, reasons = False, ["tie: no hiss improvement beyond the tie band"]
+        ships, reasons = False, ["tie: no ranked improvement beyond the tie bands"]
     head = [f"### Presets `{run_dir.name}`", "", "| Set | Clips | Strict trips | Material trips | Hiss better / worse |"]
     head += ["| --- | --- | --- | --- | --- |"] + set_lines(run_dir) + [""]
     head += [

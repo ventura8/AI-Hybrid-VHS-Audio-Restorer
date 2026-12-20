@@ -6,25 +6,84 @@ name so neither a decoder nor the app can mistake it for a completed output.
 The outer confirmation command and the app have independent receipts.
 """
 
+import hashlib
+import json
+import subprocess
 import uuid
 from pathlib import Path
 
+from scripts.confirm_presets_plumbing import GIT_TIMEOUT_S, tool
+
+CODE_PATHS = ("modules", "scripts", "restore_audio_hybrid.py")
+IDENTITY_VERSION = 1
+
+
+def _git(repo, *args):
+    done = subprocess.run(
+        [tool("git"), "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=GIT_TIMEOUT_S,
+        check=True,
+    )
+    return done.stdout
+
+
+def _file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def checkout_identity(repo):
+    """The selected app checkout's path, revision, relevant dirty code, untracked Python and config."""
+    repo = Path(repo).resolve()
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    diff = _git(repo, "diff", "HEAD", "--", *CODE_PATHS)
+    others = _git(repo, "ls-files", "-z", "--others", "--exclude-standard", "--", *CODE_PATHS)
+    untracked = {name: _file_sha256(repo / name) for name in sorted(others.split("\0")) if name.endswith(".py")}
+    config = repo / "config.yaml"
+    return {
+        "version": IDENTITY_VERSION,
+        "path": str(repo),
+        "head": head,
+        "diff_sha256": hashlib.sha256(diff.encode("utf-8")).hexdigest(),
+        "untracked": untracked,
+        "config_sha256": _file_sha256(config),
+    }
+
+
+def _stored_identity(marker):
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _archive_variant(variant):
+    if not variant.exists():
+        return
+    archive = variant.parent.parent / ".previous-runs"
+    archive.mkdir(parents=True, exist_ok=True)
+    variant.rename(archive / uuid.uuid4().hex)
+
 
 def bind_checkout(variant, repo, *, implicit=False):
-    """Keep the tuner layout stable, preserving another checkout's outputs, scores and failed work together."""
+    """Preserve a variant unless its full application checkout identity matches."""
     marker = variant / ".app-repo"
-    identity = str(repo.resolve())
-    if marker.is_file():
-        if marker.read_text(encoding="utf-8") == identity:
-            return
-    elif implicit:
+    if implicit and not marker.exists():
         return
-    if variant.exists():
-        archive = variant.parent.parent / ".previous-runs"
-        archive.mkdir(exist_ok=True)
-        variant.rename(archive / uuid.uuid4().hex)
+    identity = checkout_identity(repo)
+    if _stored_identity(marker) == identity:
+        return
+    _archive_variant(variant)
     variant.mkdir(parents=True, exist_ok=True)
-    marker.write_text(identity, encoding="utf-8")
+    marker.write_text(json.dumps(identity, sort_keys=True), encoding="utf-8")
 
 
 def _receipt(output, owner):

@@ -1029,9 +1029,14 @@ skill, "Lessons of the v1.5.2 campaign".
 
 Confirmation retries use `scripts/render_receipts.py`. A decodable output
 can come from a failed batch. Keep it pending until a successful retry,
-including on the incumbent side. Use the current tuner for both sides
-and point `--app-repo` at the checkout being measured. The v1.5.1 tuner
-discarded the app's exit status. See `docs/validation.md`.
+including on the incumbent side. A preserved unverified extraction is not
+source provenance: route it by the source's full digest, and never replace a
+staged source during an in-process retry. Use the current tuner for both sides
+and point `--app-repo` at the checkout being measured. Its cache identity
+includes the revision, relevant dirty and untracked code, and configuration;
+a rerender archives its stale score. A confirmation pair needs an explicit
+successful current-alignment record. The v1.5.1 tuner discarded the app's
+exit status. See `docs/validation.md`.
 
 Before declaring a task complete, re-read the touched skills and this file
 and ask: would the next agent, with only these files, repeat today's work or

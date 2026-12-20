@@ -65,7 +65,7 @@ class FakeMachine:
 
     def validate(self, cmd, _kwargs):
         report = Path(cmd[cmd.index("--report") + 1])
-        variants = {label: {"aggregate": AGGREGATE} for label in ("S", "P")}
+        variants = {label: {"aggregate": AGGREGATE, "alignment": {"status": "ok"}} for label in ("S", "P")}
         report.write_text(json.dumps({"variants": variants}), encoding="utf-8")
         return SimpleNamespace(returncode=0)
 
@@ -124,7 +124,11 @@ def run_driver(world, monkeypatch, args):
     """main() for preset `apl_v10` on the fake machine with the world's roots and `args`; returns the machine."""
     machine = FakeMachine(world, False)
     fake_run(monkeypatch, machine)
-    monkeypatch.setattr(score_reference, "score_pair", lambda target, wav: {"lsd_db": 1.0, "residual_noise_db": -30.0})
+    monkeypatch.setattr(
+        score_reference,
+        "score_pair",
+        lambda target, wav: {"lsd_db": 1.0, "residual_noise_db": -30.0, "alignment": {"status": "ok"}},
+    )
     monkeypatch.setattr(driver, "busy", lambda: [])
     monkeypatch.setattr(driver, "IDLE_RECHECK_S", 0)
     monkeypatch.setattr(driver, "REPO", world["incumbent"])

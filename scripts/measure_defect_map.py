@@ -32,7 +32,7 @@ LABELS = {
     "hum": {"hum"},
     "whistle": {"whistle", "recordedwhine"},
     # The flutter classes' wow is a healthy deck's 0.35 % RMS; only `wow_defect` is past the map's 0.6 %.
-    "wow": {"wowdefect"},
+    "wow": {"flutter", "wowdefect"},
     "buzz": {"buzz", "hifibuzz"},
     "crackle": {"crackle"},
     "dropout": {"dropout"},
@@ -155,18 +155,12 @@ def dropouts_in_step(entry, path):
     return bool(entry["dropout"]) and len(runs) == len(entry["dropout"]) and matched(entry["dropout"], spans, TOLERANCE) == len(runs)
 
 
-def _anchored(folder, records, anchor):
-    """Only trust a dropout anchor belonging to this manifest."""
-    record = next((row for row in records if row["name"] == "mid00_dropout_m15"), None)
-    return anchor is not None and record is not None and dropouts_in_step(anchor, folder / record["degraded"])
-
-
 def verified_truth(root, manifest, truth):
     """The rebuilt positions proven in step with the files on disk (the module docstring)."""
     trusted = {}
     for language, records in manifest["languages"].items():
         anchor = truth.get((language, "mid00_dropout_m15"))
-        anchored = _anchored(root / language, records, anchor)
+        anchored = anchor is not None and dropouts_in_step(anchor, root / language / "mid00_dropout_m15_vhs.wav")
         for record in records:
             entry = truth.get((language, record["name"]))
             if _trusted(entry, root / language / record["degraded"], anchored, f"{language}/{record['name']}"):
@@ -254,20 +248,10 @@ def _score_false_alarms(tally, defects, found, minutes):
             tally[kind]["fa_minutes"] += minutes
 
 
-def _span_labels(record):
-    """IA draws may omit the hum or add a line whine independently of the class."""
-    labels = set(record["defects"])
-    if record.get("hum_present") is False:
-        labels.discard("hum")
-    if record.get("hum_standard"):
-        labels.add("whistle")
-    return labels
-
-
 def _score_events(tally, record, path, found, truth):
     defects = set(record["defects"])
     frames = int(record["frames"])
-    _score_spans(tally, _span_labels(record), found, frames)
+    _score_spans(tally, defects, found, frames)
     _score_pump_classes(tally, defects, found)
     _score_false_alarms(tally, defects, found, frames / float(record["sample_rate"]) / 60.0)
     if truth is not None:

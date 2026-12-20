@@ -58,6 +58,7 @@ def test_replaced_source_cannot_inherit_failed_extraction(tmp_path, monkeypatch,
     driver.ensure_incumbents(ctx, [name])
     assert ctx.render_failures
     (ctx.night / "src" / f"{name}.mkv").write_bytes(b"replacement")
+    (folders[0] / f"{name}.mkv").write_bytes(b"replacement")
     fresh = _fresh(ctx, args)
     driver.ensure_incumbents(fresh, [name])
     assert folders[0] != folders[1]
@@ -184,6 +185,11 @@ def _fixture_run(tmp_path, monkeypatch, kind):
     _machine(monkeypatch, world)
     ctx, args = _ctx(world)
     _separate_checkouts(ctx, tmp_path)
+    monkeypatch.setattr(
+        driver.receipts,
+        "checkout_identity",
+        lambda repo: {"path": str(Path(repo).resolve()), "config": (Path(repo) / "config.yaml").read_text(encoding="utf-8")},
+    )
     if kind == "rv2joined":
         ctx.rv2_root = _joined_root(tmp_path)
     return ctx, args
