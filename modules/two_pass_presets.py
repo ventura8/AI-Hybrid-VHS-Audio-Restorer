@@ -51,6 +51,7 @@ DEFAULT_PRESETS = {
             "two_pass_gap_similarity": True,
             "two_pass_notch_spans": True,
             "two_pass_hum_subtract": True,
+            "two_pass_verified_repair": True,
         },
     ),
     "planned_cathar": _row(
@@ -61,6 +62,7 @@ DEFAULT_PRESETS = {
             "two_pass_repair_before_print": True,
             "two_pass_gap_similarity": True,
             "two_pass_notch_spans": True,
+            "two_pass_verified_repair": True,
         },
     ),
     "apl_v10": _row(

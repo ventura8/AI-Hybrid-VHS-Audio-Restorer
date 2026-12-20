@@ -58,6 +58,7 @@ from . import (
     two_pass_search,
     two_pass_stage_share,
     two_pass_switch,
+    verified_repair,
     vhs_analysis,
     vhs_segments,
     wow_correct,
@@ -361,10 +362,11 @@ def _chain(processing, where, engine, strategy, duration):
     clean, strategy = processing._resolve_preconditioned_audio(engine_dir, source, duration, engine, strategy)
     with _PRECONDITIONED_LOCK:
         PRECONDITIONED[str(Path(folder))] = clean
+    clean, strategy = verified_repair.after_precondition(clean, strategy, folder)
     step, dir_name = _mode(engine).restore_step(strategy)
     out_dir = engine_dir / dir_name
     out_dir.mkdir(exist_ok=True)
-    return Path(step(clean, out_dir, total_duration=duration))
+    return Path(verified_repair.after_engine(step(clean, out_dir, total_duration=duration), strategy, folder))
 
 
 def rule_engine(mode, group, tape_engine):

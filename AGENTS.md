@@ -290,8 +290,15 @@ alignment:
   candidate against the incumbent: a new trip, a missing reading or a move
   worse beyond the v4 jitter still refuses it, while an equal or better
   shared trip may reach the ranking or defect tie-break. The strict gate
-  still applies on top. Clipping has no reliable residual reading and is not
-  scored (`modules/ear/defect_residual.py`).
+  still applies on top. Clipping is the missing overshoot of a remaining
+  flat-top (`modules/ear/defect_clip.py`) and is scored with the same
+  anti-gaming rules.
+  `two_pass_verified_repair` (off) repairs every audible mapped click,
+  crackle, dropout, clip run and hum span once on the planned candidates'
+  shared pre-conditioned source, keeps the lowest residual attempt, skips
+  the engines' own repairs of those events, and repairs again any event the
+  denoise unmasks. The incumbent is never changed
+  (`modules/verified_repair.py`).
   PENDING: MODELS. A mono source is written as
   dual-mono stereo, panned
   before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass

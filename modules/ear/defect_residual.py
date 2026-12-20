@@ -1,11 +1,11 @@
 """Audible mapped defects that remain in a two-pass group render.
 
 The incumbent gate's usual ranking sees hiss, pauses and balance, not a repaired
-click, crackle span, dropout or hum line.  This module reads those mapped source
-events on the same aligned, gain-matched pair as :mod:`modules.ear.judge` and
-returns the audible residual per kind.  Clipping is deliberately not scored:
-the map has no reconstruction target from which to distinguish a restored crest
-from invented programme.
+click, crackle span, dropout, clip run or hum line.  This module reads those mapped
+source events on the same aligned, gain-matched pair as :mod:`modules.ear.judge`
+and returns the audible residual per kind.  Clipping is the missing overshoot of
+a remaining flat-top, audible by the same masked-threshold model as a click
+(`modules/ear/defect_clip.py`).
 """
 
 from dataclasses import dataclass, field
@@ -14,10 +14,10 @@ import numpy as np
 
 from modules import config as cfg
 from modules import defect_audibility, defect_impulses, defect_levels, event_repair
-from modules.ear import auditory, hum_line, judge, pair_alignment
+from modules.ear import auditory, defect_clip, defect_excess, hum_line, judge, pair_alignment
 
-KINDS = ("click", "crackle", "dropout", "hum")
-MAP_KINDS = frozenset((*KINDS, "clip"))
+KINDS = ("click", "crackle", "dropout", "hum", "clip")
+MAP_KINDS = frozenset(KINDS)
 # These bounds make the tie-break stricter than the ordinary ear ranking:
 # repairing a mapped event cannot trade away either surrounding programme or
 # another defect family.
@@ -186,6 +186,7 @@ def _event_reading(source, output, event, rate, offset_db):
         "crackle": _crackle_reading,
         "dropout": _dropout_reading,
         "hum": _hum_reading,
+        "clip": _clip_reading,
     }
     return readers[event["type"]](source, output, event, rate, offset_db)
 
@@ -270,6 +271,17 @@ def _local_level_drop(signal, event, rate):
     neighbours = [part for part in (before, after) if len(part)]
     reference = _mean_power(np.concatenate(neighbours)) if neighbours else POWER_FLOOR
     return max(0.0, _depth_db(reference, _mean_power(signal[start:stop])))
+
+
+def _clip_reading(source, output, event, rate, offset_db):
+    source_excess = defect_clip.clip_excess(source, event, rate, offset_db)
+    output_excess = defect_clip.clip_excess(output, event, rate, offset_db)
+    return _EventReading("clip", source_excess, output_excess, _local_level_drop(output, event, rate))
+
+
+def event_excess(signal, event, rate, offset_db):
+    """The audible excess of one mapped `event` on mono `signal`; 0 when the kind is unread."""
+    return defect_excess.event_excess(signal, event, rate, offset_db)
 
 
 def _hum_reading(source, output, event, rate, _offset_db):
@@ -504,4 +516,4 @@ def summary(name, residual):
         for kind in KINDS
     )
     guard = "ok" if residual.event_level_drop_db <= EVENT_LEVEL_TOLERANCE_DB else "event-level"
-    return f"{name}[{kinds}, clip=unread, outside-clicks={residual.outside_clicks}, programme={guard}]"
+    return f"{name}[{kinds}, outside-clicks={residual.outside_clicks}, programme={guard}]"

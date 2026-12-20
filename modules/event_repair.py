@@ -301,8 +301,10 @@ def ar_order(severity):
     return int(round(AR_ORDER_MIN + severity * (AR_ORDER_MAX - AR_ORDER_MIN)))
 
 
-def crackle_threshold(severity):
+def crackle_threshold(severity, threshold=None):
     """The declick threshold inside a crackle span: the global stage's at severity 0, `CRACKLE_THRESHOLD_MIN` at 1."""
+    if threshold is not None:
+        return float(threshold)
     return impulse_repair.DEFAULT_THRESHOLD - severity * (impulse_repair.DEFAULT_THRESHOLD - CRACKLE_THRESHOLD_MIN)
 
 
@@ -432,15 +434,16 @@ def _copied(window, start, stop, rate, pick=None):
     return gap_similarity.copy_from(window, start, stop, rate, best, level)
 
 
-def declick(window, start, stop, severity, rate):
+def declick(window, start, stop, severity, rate, threshold=None):
     """The impulses inside a crackle span refilled, found at the threshold the severity lowers; True when any was.
 
     One model is fitted on the whole window and each impulse refilled by one LSAR pass on it: a crackle span holds
-    hundreds of impulses, and refitting per impulse would cost a model per click.
+    hundreds of impulses, and refitting per impulse would cost a model per click. `threshold` overrides that cut
+    for a verified-repair escalation; None keeps the severity's own.
     """
     residual, scale = impulse_repair._residual(window)
     mask = np.zeros(len(window), dtype=bool)
-    mask[start:stop] = np.abs(residual[start:stop]) > crackle_threshold(severity) * scale[start:stop]
+    mask[start:stop] = np.abs(residual[start:stop]) > crackle_threshold(severity, threshold) * scale[start:stop]
     spans = impulse_repair._merged(impulse_repair._spans(mask), impulse_repair.MERGE_SAMPLES)
     guard, longest = impulse_repair.GUARD_SAMPLES, CRACKLE_MAX_SPAN_S * rate
     bounded = [(max(start, lo - guard), min(stop, hi + guard)) for lo, hi in spans]
@@ -456,15 +459,16 @@ def clip_levels(original):
     return float(max(np.max(original), 0.0)), float(max(-np.min(original), 0.0))
 
 
-def at_ceiling(samples, levels):
+def at_ceiling(samples, levels, share=None):
     """Where `samples` sit at their polarity's ceiling (`CLIP_LEVEL_SHARE` of it); a ceiling under `CLIP_MIN_LEVEL`
-    marks nothing."""
+    marks nothing. `share` overrides the plateau share for a verified-repair escalation."""
     positive, negative = levels
+    cut = CLIP_LEVEL_SHARE if share is None else float(share)
     mask = np.zeros(len(samples), dtype=bool)
     if positive >= CLIP_MIN_LEVEL:
-        mask |= samples >= positive * CLIP_LEVEL_SHARE
+        mask |= samples >= positive * cut
     if negative >= CLIP_MIN_LEVEL:
-        mask |= samples <= -negative * CLIP_LEVEL_SHARE
+        mask |= samples <= -negative * cut
     return mask
 
 
@@ -492,18 +496,19 @@ def _clusters(runs, order):
     return groups
 
 
-def declip(window, start, stop, severity, rate):
+def declip(window, start, stop, severity, rate, share=None):
     """The clipped runs of a clip event interpolated, then held at or beyond their polarity's clip level with their sign.
 
     Each polarity has its own ceiling (`clip_levels`). Runs closer than the AR order are solved together
     (`interpolate_runs`); clusters are repaired in order, and a repaired cluster is no longer damage, so the next one
-    fits on its repaired samples. Every other sample of the window at a ceiling stays out of the fits."""
+    fits on its repaired samples. Every other sample of the window at a ceiling stays out of the fits.
+    `share` overrides `CLIP_LEVEL_SHARE` for a verified-repair escalation."""
     original = window[start:stop].copy()
     levels = clip_levels(original)
-    clipped = at_ceiling(original, levels)
+    clipped = at_ceiling(original, levels, share)
     if not clipped.any():
         return False
-    order, damaged = ar_order(severity), at_ceiling(window, levels)
+    order, damaged = ar_order(severity), at_ceiling(window, levels, share)
     clusters = _clusters([(start + lo, start + hi) for lo, hi in impulse_repair._spans(clipped)], order)
     state = (damaged, levels, order)
     return sum(_declip_cluster_or_runs(window, original, (start, cluster), state, rate) for cluster in clusters) > 0
@@ -833,11 +838,18 @@ def repair_file(source_wav, output_dir, defect_map, label="Event Repair"):
     return target
 
 
+def _print_already_repaired(strategy):
+    """Whether verified repair already treated the print source."""
+    return bool(strategy.get("verified_repair_done"))
+
+
 def print_source(source_wav, audio_dir, strategy):
     """The audio the noise prints learn from: the event-repaired source with `two_pass_repair_before_print` on and a
     repairable event in the strategy's print map (`print_map`, the incumbent's, read by no render repair) or its defect
     map, else `source_wav` itself. `two_pass_whole_repair` alone repairs the render, never the print source."""
     if not cfg.TWO_PASS_REPAIR_BEFORE_PRINT or not isinstance(strategy, dict):
+        return source_wav
+    if _print_already_repaired(strategy):
         return source_wav
     defect_map = strategy_map({**strategy, "defect_map": strategy.get("print_map", strategy.get("defect_map"))})
     if not repair_events(defect_map):

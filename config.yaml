@@ -1497,9 +1497,17 @@ two_pass_gate_strict: false
 # removing at least one audible mapped click, crackle span, dropout or hum
 # event and 20% of the summed residual. A bound the incumbent already trips is
 # compared against it at the v4 jitter. Programme-preservation guards still
-# apply; clipping has no reliable residual target and is not scored. Off keeps
-# every decision and output byte.
+# apply. Clipping is scored as a remaining flat-top's missing overshoot.
+# Off keeps every decision and output byte.
 two_pass_gate_defects: false
+# Verified repair (modules/verified_repair.py): the planned candidates repair
+# every audible mapped click, crackle, dropout, clip run and hum span once on
+# the pre-conditioned whole-tape source, keep the attempt with the lowest
+# audible residual, skip the engines' own repairs of those events, learn the
+# noise print after it, and repair again any event the denoise unmasks. The
+# incumbent is never changed. Off keeps every output's bytes until the AI ear
+# confirms it.
+two_pass_verified_repair: false
 # Setting presets each group also renders, in a child process with an overlay
 # config.yaml (the active settings plus the preset's overrides), so the ear's
 # incumbent gate chooses among the single pass, the engines and the presets.
@@ -1573,6 +1581,7 @@ two_pass_presets:
       two_pass_gap_similarity: true
       two_pass_notch_spans: true
       two_pass_hum_subtract: true
+      two_pass_verified_repair: true
   planned_cathar:
     engine: cathar
     overrides:
@@ -1581,6 +1590,7 @@ two_pass_presets:
       two_pass_repair_before_print: true
       two_pass_gap_similarity: true
       two_pass_notch_spans: true
+      two_pass_verified_repair: true
   apl_v10:
     engine: auto_pure_linear
     overrides:

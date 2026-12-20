@@ -72,6 +72,7 @@ CACHED_STAGE_KEYS = {
     "two_pass_cathar_repair_for_apl",
     "two_pass_repair_audible_only",
     "two_pass_gap_similarity",
+    "two_pass_verified_repair",
 }
 
 
@@ -99,6 +100,14 @@ def test_the_cluster_gate_logs_why_a_candidate_lost():
     with patch.object(two_pass_cluster, "log_msg") as log:
         two_pass_cluster._log([member], 8000, "incumbent", held, verdicts)
     assert "cathar 2.00 moved hiss_pump_db" in log.call_args.args[0]
+
+
+def test_verified_repair_is_a_render_key_that_moves_the_digest(monkeypatch):
+    """The planned candidates repair the source, so the key stays in the digest and the stage-cache key."""
+    held = two_pass.config_digest()
+    monkeypatch.setitem(cfg.CONFIG, "two_pass_verified_repair", True)
+    assert "two_pass_verified_repair" not in two_pass_stamps.NON_RENDER_KEYS
+    assert two_pass.config_digest() != held
 
 
 def test_keys_that_never_change_a_render_leave_the_digest_alone():

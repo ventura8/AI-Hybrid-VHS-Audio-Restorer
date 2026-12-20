@@ -36,6 +36,7 @@ def defect_pair_fixture(tmp_path):
     damaged[slice(*click_span)] += np.array([0.7, -0.4, 0.2, -0.1, 0.05])
     dropout_span = (14 * RATE, int(14.1 * RATE))
     damaged[slice(*dropout_span)] = 0.0
+    clip_span = _clip_span(damaged)
     paths = {
         "source": _write(tmp_path / "source.wav", damaged),
         "incumbent": _write(tmp_path / "incumbent.wav", damaged),
@@ -46,9 +47,19 @@ def defect_pair_fixture(tmp_path):
         _event("crackle", *crackle_span, severity=8.0),
         _event("click", *click_span, severity=30.0, meta={"audible": True, "nmr_db": 20.0}),
         _event("dropout", *dropout_span, severity=60.0),
-        _event("clip", 15 * RATE, 15 * RATE + 5, severity=1.0),
+        _event("clip", *clip_span, severity=1.0),
     )
     return clean, paths, defect_map, click_span, dropout_span
+
+
+def _clip_span(damaged):
+    """Write a clipped 70 Hz burst at 15 s, the file's peak, and return its span."""
+    start, width, ceiling = 15 * RATE, 64, 0.85
+    stop = start + width
+    time = np.arange(width) / RATE
+    burst = 1.2 * np.sin(2.0 * np.pi * 70.0 * time)
+    damaged[start:stop] = np.clip(burst, -ceiling, ceiling)
+    return start, stop
 
 
 def _write(path, audio):
@@ -83,7 +94,7 @@ def test_a_true_repair_wins_on_click_crackle_dropout_and_hum(defect_pair):
     assert all(held.kinds[kind].audible_events >= 1 for kind in defect_residual.KINDS)
     assert all(repaired.kinds[kind].audible_events == 0 for kind in defect_residual.KINDS)
     assert defect_residual.choose(held, {"repair": repaired}) == "repair"
-    assert "clip=unread" in defect_residual.summary("repair", repaired)
+    assert "clip=" in defect_residual.summary("repair", repaired)
 
 
 def test_an_identical_candidate_does_not_win(defect_pair, tmp_path):

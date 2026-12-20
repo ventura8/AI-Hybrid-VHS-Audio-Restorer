@@ -951,6 +951,11 @@ _BOOL_CONFIG_FIELDS = (
     # mapped defect and 20% of the residual without changing programme energy (modules/ear/defect_residual.py).
     # Off keeps every decision and byte.
     ("two_pass_gate_defects", False),
+    # Verified repair (modules/verified_repair.py): pass 2's planned candidates repair every audible mapped click,
+    # crackle, dropout, clip run and hum span once on the pre-conditioned whole-tape source, keep the attempt with the
+    # lowest audible residual, skip the engines' own repairs of those events, and repair again any event the denoise
+    # unmasks. Off (every output keeping its bytes) until the AI ear confirms it.
+    ("two_pass_verified_repair", False),
     # Render the tape's own engine on a group as a gate candidate; off lets the incumbent span stand for it.
     ("two_pass_engine_candidate", True),
     # The per-group strength search (modules/two_pass_search.py): each group's knobs of `two_pass_search_knobs`
@@ -1860,6 +1865,7 @@ TWO_PASS_GATE_STRICT = bool(CONFIG.get("two_pass_gate_strict", False))
 # A shared bound trip is held against the incumbent; an eligible ranking tie may win by repairing audible mapped defects,
 # subject to modules/ear/defect_residual.py's programme checks. Off keeps every incumbent-gate decision.
 TWO_PASS_GATE_DEFECTS = bool(CONFIG.get("two_pass_gate_defects", False))
+TWO_PASS_VERIFIED_REPAIR = bool(CONFIG.get("two_pass_verified_repair", False))
 TWO_PASS_ENGINE_CANDIDATE = bool(CONFIG.get("two_pass_engine_candidate", True))
 TWO_PASS_CANDIDATES = list(CONFIG.get("two_pass_candidates") or [])
 NEURAL_MODEL_SWITCH = str(CONFIG.get("neural_model_switch") or "")

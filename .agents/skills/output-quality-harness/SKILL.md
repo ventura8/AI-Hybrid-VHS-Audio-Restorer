@@ -3663,6 +3663,16 @@ the defect tie-break. A new trip, a missing reading or a move worse beyond
 the jitter still refuses it, and `two_pass_gate_strict` applies on top. With
 the defect key off, every candidate bound trip remains an absolute refusal.
 
+Defect readings (`modules/ear/defect_residual.py`): clicks and crackle from
+their AR residual over the masked threshold, dropouts from the remaining
+level hole, hum with `ear/hum_line.py`, and clipping from a remaining
+flat-top's missing overshoot (`modules/ear/defect_clip.py`), scored against
+the same masked-threshold model as a click. A restored crest that still
+sits on the plateau keeps its residual; a crest rebuilt past the plateau
+reads none. The tie-break counts clip with the other kinds and keeps the
+same anti-gaming rules: no kind worse, programme energy outside events
+within 0.5 dB, no event muted over 3 dB.
+
 A group-window move trip can be an artefact of the window. v1.5.1 centres
 the aligned pair on its span and reads the 15 s window untrimmed, and the
 gate then refused tempo-video G1 (`hiss_prog_excess_db` past 0.4) and
