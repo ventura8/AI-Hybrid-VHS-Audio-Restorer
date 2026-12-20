@@ -1268,7 +1268,21 @@ each click, crackle, clip and dropout event alone (`modules/event_repair.py`):
   4096 samples of context either side, three passes, the order 512 to 2048
   by the event's severity; a gap of 8 samples or fewer keeps one-model LSAR
   (order 48 to 96), which read 1-3 dB better there; a gap past 80 ms, where
-  AR starts to fail, takes LSAR at twice that order, solved banded;
+  AR starts to fail, takes LSAR at twice that order up to 262,144 samples.
+  At order 192 the band then occupies at most 386 MiB before solver
+  workspace. Longer gaps use AR synthesis. A fit with zero residual
+  variation and zero filter state would fill the gap with silence, so
+  the repair rejects it. If neither side gives a channel a usable local
+  fit, the search continues outwards from both gap edges in blocks of
+  4096 samples. A pending clip can cover several blocks.
+  The model uses up to 4096 consecutive clean samples and advances across
+  the skipped damage without drawing noise. Gaps beyond both the band
+  limit and the optional similarity search use this search from the
+  start. The repair streams those gaps in blocks of 32,768 samples,
+  carrying the filter state between blocks and
+  fading the two predictions across the whole gap. A single usable edge
+  can supply the entire fill.
+  The map keeps one event even for a mute spanning many detector blocks.
 - a crackle span by a declick whose threshold the severity lowers from the
   pop stage's 7 robust scales to 4, inside the span only. Its context is
   capped at 0.5 s either side (it was the span's own length, tripling a long
@@ -1331,9 +1345,13 @@ The event repair reads its neighbours' damage (`modules/event_plan.py`,
   undone for the next fill;
 - an all-channel gap split by one channel's own gap fills its common span
   alike on every channel (one AR seed, one similarity pick on the channels'
-  mean, AR on all when none); only the channel's extension gets its own
-  fill (the split had dropped the gap's inter-channel correlation from 0.9
-  to 0.3-0.6);
+  mean, AR on all when none). At a file edge, AR synthesis uses the nearest
+  clean stretch long enough to fit and advances the prediction across any
+  pending damage. Each channel limits its order to one coefficient per
+  four clean samples, even when it has no pending damage. Only the
+  affected channel gets the extra fill for an
+  adjacent click. The split had dropped the gap's inter-channel correlation
+  from 0.9 to 0.3-0.6;
 - the point damage is indexed once per map and searched by bisection: 8,000
   random 3-sample clicks in a minute of stereo took 24.5 s and 16,000 took
   65.4 s, now 7.8 and 15.2 s.
@@ -1491,9 +1509,13 @@ matches only on cuts that fall on a multiple of 256 samples at least 1 s
 from the event, and differs by up to 0.23 at 0.25 s. With a defect map in
 the strategy (`two_pass_defect_repair` on), cathar's chain follows those cuts
 (`modules/cathar_spans.py`): `declick` and `decrackle` run on chunks 0.25 s
-around the click and crackle events, `inpaint` on a chunk around each dropout
-with its span named, and `declip` on 256-aligned chunks 1 s around the clip
-events, the clip events replacing the scanner's declip verdict under
+around the click and crackle events. Each dropout stays whole in the map.
+For `inpaint`, each call names one piece of the dropout and reads at most
+60 s including the 0.25 s margins. This keeps the float WAV within RIFF
+limits even when the mute lasts hours. Later pieces see earlier repairs.
+The hybrid fades only the outer edges, including when it copies the repair
+back after APL. The `declip` stage uses 256-aligned chunks 1 s around the
+clip events, which replace the scanner's declip verdict under
 `cathar_declip_mode: detected`. Under `always` declip runs on the whole file
 as without a map, clip event or not: only `detected` defers to the map. Only
 the events' own samples and channels are spliced back, each event widened
@@ -2182,7 +2204,10 @@ its type, sample span, channel and severity. Pass 1 writes it
 - crackle: a run of 2 or more clicks a second over 2 s, in impulses per
   second; a run that keeps the field rate (50 or 59.94 Hz, one field or one
   frame apart) is head-switching buzz instead;
-- clip and dropout: the depth in dB (`modules/defect_levels.py`);
+- clip and dropout: the depth in dB (`modules/defect_levels.py`). A clip
+  needs at least three consecutive samples near the same polarity's peak.
+  The detector measures the slope across each edge before taking its
+  magnitude, so an opposite peak still counts as a steep edge.
 - hum, whistle and the field-rate comb buzz: the excess in dB; wow: the
   line-rate tone's drift in cents (`modules/defect_spans.py`). Hum and buzz
   must hold for two 4 s spans. The buzz comb takes each harmonic's loudest
@@ -2212,7 +2237,14 @@ realistic-v2 the flag drops 312 false alarms for one true click (below);
 the ear decides the key.
 
 The tape streams in 60 s blocks with 1 s of context, so memory stays bounded
-on a 4 h tape. Measured on realistic-v2 (re-measured 2026-12-03 at
+on a 4 h tape. A window entirely below the mute threshold has no live audio
+to measure the dropout depth against. Its span extends a confirmed dropout
+through overlapping silent windows in either direction. Every channel must
+read below the mute threshold for a silent window or mute frame, so
+anti-phase stereo programme is not misread as silence. A wholly silent tape
+still has no dropout events.
+
+Measured on realistic-v2 (re-measured 2026-12-03 at
 feature/v1.5.1 7a779e0f, after the v2 review fixes and the severity scales,
 `python -m scripts.measure_defect_map`, 465 fixtures, positions from 20
 verified rebuilt fixtures). An event matches an injected click, crackle or
@@ -5316,11 +5348,11 @@ or that ffprobe fails extracts without the fill and logs a WARNING; a probe
 that cannot start (0xC0000142, or Popen's WinError 1455) after
 `process_start.retrying` fails the file (`memory_guard.reraise_unrecoverable`),
 since a transient shortage must not change the output.
-`audio_gap_fill_hard_only` (off) adds `min_comp=1.0`, so only the hard fill
-acts; on gutsy-subs the two render the same samples (its only deviations
-are the five gaps), and no other source measured has a gap (2026-12-03), so
-the key moves no measured output and waits for the ear like any output
-change. A gap-free source gets no filter, because the filter is not neutral
+`audio_gap_fill_hard_only` (off) adds `min_comp=0.1`, so only the hard fill
+acts. FFmpeg checks this threshold before the hard threshold. The old
+1.0 s setting missed jumps over 0.1 s and up to 1 s. The earlier comparison
+on gutsy-subs covered only longer gaps. The corrected setting awaits a new
+screen. A gap-free source gets no filter, because the filter is not neutral
 on every source: forced onto the Gaudeamus5 excerpts (AAC at 44.1 kHz) it
 changed the samples. With the gate, the extraction is sample-identical to
 the plain command on the nine Tata excerpts of

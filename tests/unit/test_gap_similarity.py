@@ -59,7 +59,10 @@ def test_the_key_defaults_to_off():
 def test_off_the_repair_never_reaches_the_copy():
     """Off, a long dropout keeps the AR fill alone."""
     damaged = _dropped(_melody())
-    with patch.object(gap_similarity, "fill", side_effect=AssertionError("called")):
+    with (
+        patch.object(gap_similarity, "best_start", side_effect=AssertionError("searched while disabled")),
+        patch.object(gap_similarity, "copy_from", side_effect=AssertionError("copied while disabled")),
+    ):
         off = _repaired(damaged, False)
     assert np.all(np.isfinite(off))
 

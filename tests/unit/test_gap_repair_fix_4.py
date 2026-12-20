@@ -157,7 +157,13 @@ def test_a_split_gap_copies_the_same_stretch_on_every_channel(seed, monkeypatch)
 
 def test_a_split_gap_with_no_pick_takes_ar_on_every_channel(monkeypatch):
     monkeypatch.setattr(event_repair.cfg, "TWO_PASS_GAP_SIMILARITY", True)
-    monkeypatch.setattr(gap_similarity, "best_start", lambda *args, **kwargs: None)
+    searches = []
+
+    def no_shared_match(_audio, start, stop, _rate, exclude=None):
+        searches.append((start, stop))
+        return None if exclude is not None else 20000
+
+    monkeypatch.setattr(gap_similarity, "best_start", no_shared_match)
     copies, original = [], gap_similarity.copy_from
 
     def spy(*args):
@@ -167,9 +173,55 @@ def test_a_split_gap_with_no_pick_takes_ar_on_every_channel(monkeypatch):
     monkeypatch.setattr(gap_similarity, "copy_from", spy)
     audio = _stereo(1)
     split, _ = event_repair.repair_array(audio, RATE, _map([DROPOUT, CLICK]))
+    assert searches == [(GAP.start, CLICK["end"])]
     alone, _ = event_repair.repair_array(audio, RATE, _map([DROPOUT]))
     assert copies and not any(copies)
     assert abs(_correlation(split) - _correlation(alone)) <= 0.05
+
+
+def test_leading_gap_synthesis_ignores_pending_damage():
+    samples = np.random.default_rng(42).normal(0, 0.01, 4096)
+    samples[:200] = 0.0
+    exclude = np.zeros(len(samples), dtype=bool)
+    exclude[400] = True
+    damaged = samples.copy()
+    damaged[400] = 1.0
+    for window in (samples, damaged):
+        assert event_repair.fill_gap(window, 0, 200, 0.0, RATE, exclude=exclude)
+    np.testing.assert_array_equal(samples[:200], damaged[:200])
+
+
+# At the tail a short gap can still take the band solve. Exercise synthesis on both edges.
+@pytest.mark.parametrize(("start", "length", "click"), [(0, 200, 200), (5000, gap_solve.BAND_SOLVE_MAX + 1, 4990)])
+def test_edge_dropout_next_to_a_channel_click_repairs_both_channels(start, length, click):
+    audio = np.random.default_rng(42).normal(0, 0.01, (5000 + length, 2)).astype(np.float32)
+    gap = slice(start, start + length)
+    extension = slice(click, click + 10)
+    events = [{**DROPOUT, "start": start, "end": gap.stop}, {**CLICK, "start": click, "end": extension.stop}]
+    audio[gap] = 0.0
+    audio[extension, 0] = 1.0
+    repaired, _ = event_repair.repair_array(audio, RATE, _map(events))
+    audio[extension, 0] = -1.0
+    other, _ = event_repair.repair_array(audio, RATE, _map(events))
+    assert np.all(np.std(repaired[gap], axis=0) > 0.001)
+    assert np.max(np.abs(repaired[extension, 0])) < 0.1
+    np.testing.assert_array_equal(repaired[gap], other[gap])
+    np.testing.assert_array_equal(repaired[extension, 1], audio[extension, 1])
+
+
+@pytest.mark.parametrize("leading", [True, False])
+def test_short_history_fits_both_channels_beside_a_pending_click(leading):
+    rate = 48000
+    gap = slice(0, 4800) if leading else slice(480, 5280)
+    click = slice(4800, 4810) if leading else slice(470, 480)
+    audio = np.random.default_rng(42).normal(0, 0.01, (5280, 2)).astype(np.float32)
+    audio[gap] = 0.0
+    audio[click, 0] = 1.0
+    dropout = {**DROPOUT, "start": gap.start, "end": gap.stop, "severity": 80.0}
+    events = [dropout, {**CLICK, "start": click.start, "end": click.stop}]
+    repaired, _ = event_repair.repair_array(audio, rate, {**_map(events), "sample_rate": rate})
+    assert np.all(np.std(repaired[gap], axis=0) > 0.001)
+    np.testing.assert_array_equal(repaired[click, 1], audio[click, 1])
 
 
 def test_split_parts_carry_the_common_and_outer_spans():

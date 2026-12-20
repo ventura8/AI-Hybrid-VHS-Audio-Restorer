@@ -1,4 +1,4 @@
-"""Key-off identity of three v1.5.2 keys against v1.5.1 (acf157c3).
+"""Key-off event identity of three v1.5.2 keys against v1.5.1 (acf157c3).
 
 The pinned values were computed by running acf157c3's own code from a detached worktree on the same inputs:
 `two_pass_linear_hiss_cap` (the defect map of a wav with a Hi-Fi to linear flip), `two_pass_control_audibility`
@@ -18,6 +18,10 @@ RATE = 44100
 V151_CONTROL_DIGEST = "5c27518cda"
 # acf157c3's `defect_map.settings_digest()`.
 V151_DEFECT_DIGEST = "fb62aeb5a400679e"
+# `CLIP_DEPTH_REVISION` and `DROPOUT_REVISION` intentionally invalidate stale
+# maps. The flip map's events remain v1.5.1-identical when its settings field
+# is normalized to `V151_DEFECT_DIGEST`.
+REPAIRED_DEFECT_DIGEST = "1c49932376ff9cfd"
 # sha256 of acf157c3's `build_defect_map(_flip_wav(...), vhs_analysis.read(...), sha="x")`, as sorted-key JSON with
 # every float rounded to FLOAT_DIGITS decimals: the floats' last bits move with the platform's numpy/BLAS (Windows and
 # Linux differ there), while ints, strings and booleans (event positions, types, channels, flags) are hashed exactly.
@@ -49,19 +53,26 @@ def test_key_off_the_flip_rows_give_no_linear_events(flip):
     assert defect_map._linear_events(analysis) == []
 
 
-def test_key_off_the_map_object_is_v151_s():
+def test_key_off_the_map_object_has_the_repaired_detector_digest():
     events = [{"type": "click", "start": 1, "end": 2, "channel": 0, "severity": 3.0}]
     document = defect_map._map(RATE, "x", events)
     assert event_repair.REPAIR_SETTINGS not in document
-    assert document == {"version": 2, "settings": V151_DEFECT_DIGEST, "sample_rate": RATE, "source_sha": "x", "events": events}
+    assert document == {
+        "version": 2,
+        "settings": REPAIRED_DEFECT_DIGEST,
+        "sample_rate": RATE,
+        "source_sha": "x",
+        "events": events,
+    }
 
 
-def test_key_off_the_flip_map_is_v151_s(flip):
+def test_key_off_the_flip_map_keeps_v151_events(flip):
     source, analysis = flip
     built = defect_map.build_defect_map(source, analysis, sha="x")
     assert event_repair.REPAIR_SETTINGS not in built
     assert not defect_map.events_of(built, "linear")
-    assert _stable_sha(built) == V151_FLIP_MAP_SHA
+    assert built["settings"] == REPAIRED_DEFECT_DIGEST
+    assert _stable_sha({**built, "settings": V151_DEFECT_DIGEST}) == V151_FLIP_MAP_SHA
 
 
 def _rounded(document):
@@ -78,5 +89,5 @@ def test_control_digest_at_defaults_is_v151_s():
     assert control_curves.digest() == V151_CONTROL_DIGEST
 
 
-def test_defect_digest_with_the_keys_off_is_v151_s():
-    assert defect_map.settings_digest() == V151_DEFECT_DIGEST
+def test_defect_digest_includes_the_repair_revisions():
+    assert defect_map.settings_digest() == REPAIRED_DEFECT_DIGEST

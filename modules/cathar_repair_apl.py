@@ -263,10 +263,12 @@ def _keep(out, reference, span, where):
     """`reference`'s samples crossfaded in on `span`; `where` is `(channels, length)`, `length` the clamp `spans` used,
     so an edge at the shorter file's end takes no fade as it took no widening."""
     channels, length = where
-    rows = wav_blocks.read_rows(out, *span)
     fade = cathar_spans.edge_fades(out.samplerate, span, length)
-    rows[:, channels] = cathar_spans.crossfade(rows[:, channels], wav_blocks.read_rows(reference, *span)[:, channels], fade)
-    wav_blocks.write_rows(out, span[0], rows)
+    for start, stop, edges in cathar_spans.splice_parts(span, wav_blocks.BLOCK, fade):
+        rows = wav_blocks.read_rows(out, start, stop)
+        kept = wav_blocks.read_rows(reference, start, stop)
+        rows[:, channels] = cathar_spans.crossfade(rows[:, channels], kept[:, channels], edges)
+        wav_blocks.write_rows(out, start, rows)
 
 
 def spans(repaired, length, shape, kinds=PROTECTED_KINDS):

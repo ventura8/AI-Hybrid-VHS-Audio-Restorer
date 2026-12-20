@@ -33,6 +33,8 @@ def loud_power(frame_powers):
 def frame_powers(audio):
     """The mean square of each whole 1024-sample frame of `(samples, channels)` audio over every channel."""
     count = len(audio) // auditory.LEVEL_FRAME
+    if not count:
+        return np.empty(0, dtype=np.float64)
     frames = np.asarray(audio[slice(count * auditory.LEVEL_FRAME)], dtype=np.float64).reshape(count, -1)
     return np.mean(frames**2, axis=1)
 

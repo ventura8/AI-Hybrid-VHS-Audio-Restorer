@@ -1,5 +1,7 @@
 """The defect map's cache is keyed on the detectors' settings too (review finding 12)."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import soundfile as sf
 
@@ -8,10 +10,24 @@ from modules import defect_impulses, defect_map
 RATE = 44100
 
 
-def _source(tmp_path):
+def _source(tmp_path, seconds=1):
     path = tmp_path / "tape.wav"
-    sf.write(str(path), (0.01 * np.random.default_rng(2).standard_normal((RATE, 2))).astype(np.float32), RATE, subtype="FLOAT")
+    sf.write(str(path), (0.01 * np.random.default_rng(2).standard_normal((seconds * RATE, 2))).astype(np.float32), RATE, subtype="FLOAT")
     return path
+
+
+def test_cache_follows_the_supplied_track_analysis(tmp_path, monkeypatch):
+    monkeypatch.setattr(defect_map.cfg, "TWO_PASS_LINEAR_HISS_CAP", True)
+    source = _source(tmp_path, 10)
+    centres = np.geomspace(60.0, 20000.0, 40)
+    floor = np.full((100, len(centres)), -80.0)
+    floor[50:] = np.where(centres < 10000.0, -50.0, -95.0)
+    rows = {"floor_db": floor, "hum_db": np.zeros(100), "hum_hz": np.full(100, 50.0)}
+    analysis = SimpleNamespace(rate=RATE, hop=RATE // 10, centres=centres, rows=rows)
+    assert not defect_map.events_of(defect_map.defect_map_for(source, tmp_path), "linear")
+    assert defect_map.events_of(defect_map.defect_map_for(source, tmp_path, analysis), "linear")
+    floor[:] = -80.0
+    assert not defect_map.events_of(defect_map.defect_map_for(source, tmp_path, analysis), "linear")
 
 
 def test_a_cached_map_is_reused_only_under_the_same_hop(tmp_path, monkeypatch):
