@@ -49,7 +49,6 @@ DEFAULT_PRESETS = {
             "two_pass_repair_before_print": True,
             "two_pass_gap_similarity": True,
             "two_pass_notch_spans": True,
-            "two_pass_tracked_print": True,
             "two_pass_hum_subtract": True,
         },
     ),
@@ -61,7 +60,6 @@ DEFAULT_PRESETS = {
             "two_pass_repair_before_print": True,
             "two_pass_gap_similarity": True,
             "two_pass_notch_spans": True,
-            "two_pass_tracked_print": True,
         },
     ),
     "apl_v10": _row(

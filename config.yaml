@@ -1559,7 +1559,6 @@ two_pass_presets:
       two_pass_repair_before_print: true
       two_pass_gap_similarity: true
       two_pass_notch_spans: true
-      two_pass_tracked_print: true
       two_pass_hum_subtract: true
   planned_cathar:
     engine: cathar
@@ -1569,7 +1568,6 @@ two_pass_presets:
       two_pass_repair_before_print: true
       two_pass_gap_similarity: true
       two_pass_notch_spans: true
-      two_pass_tracked_print: true
   apl_v10:
     engine: auto_pure_linear
     overrides:
