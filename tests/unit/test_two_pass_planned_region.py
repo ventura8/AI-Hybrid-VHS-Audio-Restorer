@@ -65,7 +65,7 @@ def test_the_planned_candidate_renders_with_the_tape_map_and_timeline(tape, tmp_
     monkeypatch.setattr(switch, "_model_stamp", lambda *_args: ())
     incumbent = SimpleNamespace(engine=presets.APL, strategy={"hum": 50})
     where = tmp_path / "two_pass" / "region_planned_apl"
-    overrides = presets.default_presets()["planned_apl"]["overrides"]
+    overrides = {**presets.default_presets()["planned_apl"]["overrides"], "two_pass_tracked_print": True}
     assert switch._render_alternate(tape, where, incumbent, (presets.APL, overrides, 1.0)) == where
     carried = calls["strategy"]["defect_map"]
     assert (carried["events"], "hum" in carried["kinds"], maps.notch_spans.MAP_KEY in calls["strategy"]) == ([event], True, True)
