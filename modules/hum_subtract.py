@@ -999,6 +999,10 @@ def apply_when_needed(source_wav, audio_dir, strategy=None):
     """Subtracts the mains hum in the defect map's hum spans; returns the new path, or the input untouched."""
     if not TWO_PASS_HUM_SUBTRACT:
         return source_wav
+    from . import verified_repair
+
+    if verified_repair.skip_engine_repairs(strategy):
+        return source_wav
     try:
         return _apply(source_wav, audio_dir, strategy)
     except STAGE_FAILURES as exc:

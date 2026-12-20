@@ -2292,6 +2292,12 @@ and waits for its screen in the v1.5.2 campaign (the screen IDs are the
 the output-quality-harness skill, "v1.5.2 screens"). The release notes
 (`docs/releases/v1.5.2.md`) hold every number.
 
+- Verified repair (`two_pass_verified_repair`, off): the planned candidates
+  repair every audible mapped click, crackle, dropout, clip run and hum
+  span once on the shared pre-conditioned whole-tape source, keep the
+  lowest residual attempt, skip the engines' own repairs of those events,
+  learn the noise print after it, and repair again any event the denoise
+  unmasks (`modules/verified_repair.py`). The incumbent is never changed.
 - Whole-tape repair and print (screens AB, RBP, GAP):
   `two_pass_whole_repair` carries the defect map's click, crackle, clip and
   dropout events into the incumbent single pass, so the repair runs only at

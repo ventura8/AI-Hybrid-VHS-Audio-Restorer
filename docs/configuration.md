@@ -717,9 +717,11 @@ candidate may win by leaving at least one fewer audible mapped event and 20%
 less summed residual, with no defect kind worse.
 `modules/ear/defect_residual.py` reads clicks and crackle from their AR
 residual over the masked threshold, dropouts from the remaining level hole,
-and hum with `ear/hum_line.py`, all at ear v4's critical playback level.
-Clipping is not scored: the map has no reliable target that can tell a
-restored crest from invented programme.
+hum with `ear/hum_line.py`, and clipping from a remaining flat-top's missing
+overshoot (`modules/ear/defect_clip.py`), all at ear v4's critical playback
+level. A restored crest that still sits on the plateau keeps its residual; a
+crest rebuilt past the plateau reads none. The same anti-gaming rules apply:
+no kind may get worse, and programme outside the events stays guarded.
 
 The tie-break cannot buy a win by deleting programme. Against the incumbent,
 broadband and per-octave energy outside mapped events must stay within
@@ -1521,6 +1523,25 @@ map, so the key changes nothing there unless `two_pass_wow_correct` is on
 (the tape then renders as the incumbent). A tape with
 no event left to repair renders with the strategy, the stamp and the bytes
 it had (`tests/unit/test_two_pass_whole_repair.py`).
+
+**Verified repair** (`two_pass_verified_repair`, off). The planned
+candidates (`planned_apl`, `planned_cathar`) repair every audible mapped
+click, crackle, dropout, clip run and hum span once on the pre-conditioned
+whole-tape source (`modules/verified_repair.py`). After each repair the
+ear's residual is read; a still-audible event escalates (wider span, lower
+local threshold, LSAR, gap-wise Burg, similarity copy). The attempt with
+the lowest audible residual is kept, or the original when none is better.
+An attempt that changes samples outside its span plus fade, moves the
+surroundings more than 0.5 dB per octave, or leaves a hole more than 3 dB
+under the local programme is refused. Untouched samples stay bit-identical.
+Both planned candidates share that repaired source, cached once on disk.
+The engines' own repairs of those events are skipped, the noise print is
+learned after it, and an event the denoise unmasks is repaired once more
+on that candidate's output. The incumbent is never changed. The gate still
+compares against the original source. Hum is fitted on a tracked f0, with
+least-squares amplitude and phase per audible harmonic in 150 ms frames
+and a ramped estimate (`modules/verified_hum.py`). Off, every output keeps
+its bytes. The key stays in the render digest and the stage-cache key.
 
 On clip 002 the v1.5.1 screens with `two_pass_defect_map` on removed
 1.6-3.8 dB less hiss in scene 3 (610-634 s). The map did not cause this:
@@ -2719,6 +2740,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_gate_whole_file_cumulative` | PENDING (with the check on) |
 | `two_pass_gate_strict` | PENDING |
 | `two_pass_gate_defects` | PENDING |
+| `two_pass_verified_repair` | PENDING |
 | `two_pass_cathar_repair_for_apl` | PENDING |
 | `auto_cathar_repair_for_apl` | PENDING |
 | `two_pass_control_table` | empty: no tuner candidate won (2026-12-11) |

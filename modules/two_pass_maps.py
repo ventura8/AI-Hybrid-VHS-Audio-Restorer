@@ -92,6 +92,7 @@ def _keys_want_map():
     keys = (
         _on("TWO_PASS_DEFECT_MAP"),
         _on("TWO_PASS_WHOLE_REPAIR"),
+        _on("TWO_PASS_VERIFIED_REPAIR"),
         _on("TWO_PASS_NOTCH_SPANS"),
         defect_residual.enabled(),
         map_kinds(),
@@ -192,8 +193,18 @@ def whole_kinds():
     `two_pass_hum_subtract`; empty with both off. The incumbent render carries the map on a multi-scene tape, and on a
     one-scene tape only with `two_pass_wow_correct` on: the plain single pass carries no map and subtracts no hum.
     With the hum key off the tuple is event repair's own, so the map keeps its bytes."""
-    kinds = tuple(event_repair.REPAIR_KINDS) if _on("TWO_PASS_WHOLE_REPAIR") else ()
-    return kinds + ("hum",) if _on("TWO_PASS_HUM_SUBTRACT") else kinds
+    kinds = tuple(event_repair.REPAIR_KINDS) if _whole_repair_kinds() else ()
+    return kinds + ("hum",) if _whole_hum_kinds() else kinds
+
+
+def _whole_repair_kinds():
+    """Whether the incumbent or a planned candidate carries event-repair kinds."""
+    return _on("TWO_PASS_WHOLE_REPAIR") or _on("TWO_PASS_VERIFIED_REPAIR")
+
+
+def _whole_hum_kinds():
+    """Whether the incumbent or a planned candidate carries hum spans."""
+    return _on("TWO_PASS_HUM_SUBTRACT") or _on("TWO_PASS_VERIFIED_REPAIR")
 
 
 def _hum_only(found):
@@ -285,12 +296,22 @@ def map_kinds():
     """The defect types a group's map carries: event repair's with `two_pass_defect_repair`, the buzz with
     `two_pass_buzz_repair` or `two_pass_buzz_template`, the hum with `two_pass_hum_subtract`; empty (no map) with all
     off. Each consumer sees only the events its own key asked for, so one key never switches another's repair on."""
-    kinds = set(event_repair.REPAIR_KINDS) if _on("TWO_PASS_DEFECT_REPAIR") else set()
+    kinds = set(event_repair.REPAIR_KINDS) if _group_repair_kinds() else set()
     if _on("TWO_PASS_BUZZ_REPAIR") or _on("TWO_PASS_BUZZ_TEMPLATE"):
         kinds.add("buzz")
-    if _on("TWO_PASS_HUM_SUBTRACT"):
+    if _group_hum_kinds():
         kinds.add("hum")
     return frozenset(kinds)
+
+
+def _group_repair_kinds():
+    """Whether a group's map carries event-repair kinds."""
+    return _on("TWO_PASS_DEFECT_REPAIR") or _on("TWO_PASS_VERIFIED_REPAIR")
+
+
+def _group_hum_kinds():
+    """Whether a group's map carries hum spans."""
+    return _on("TWO_PASS_HUM_SUBTRACT") or _on("TWO_PASS_VERIFIED_REPAIR")
 
 
 def timeline_enabled(overrides=None):

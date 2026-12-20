@@ -142,11 +142,22 @@ def _repairs(event, kinds):
 
 
 def mode(stage):
-    """`WHOLE` with no map active (today's run), `SKIP` with no event of the stage's kinds, `EVENTS` otherwise."""
+    """`WHOLE` with no map active (today's run), `SKIP` with no event of the stage's kinds, `EVENTS` otherwise.
+
+    With `two_pass_verified_repair` on, the mapped events were already repaired on the source, so every repair
+    stage is skipped and nothing is repaired twice.
+    """
     events = events_for(stage)
     if events is None:
         return WHOLE
+    if _verified_skip():
+        return SKIP
     return EVENTS if events else SKIP
+
+
+def _verified_skip():
+    """Whether verified repair already treated the mapped events of this cathar render."""
+    return bool(config.TWO_PASS_VERIFIED_REPAIR)
 
 
 def keyed(stage, cmd_args):

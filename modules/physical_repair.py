@@ -52,7 +52,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import cathar_repair_apl, declip_first, event_repair, wav_blocks
+from . import cathar_repair_apl, declip_first, event_repair, verified_repair, wav_blocks
 from .config import (
     APL_DEPOP_MIN_PROMINENCE_DB,
     APL_DEPOP_THRESHOLD,
@@ -251,7 +251,7 @@ def apply_when_needed(source_wav, audio_dir, strategy=None, total_duration=None)
         return source_wav
     defect_map = event_repair.active_map(strategy)
     if defect_map is not None:
-        return repair_at_events(source_wav, audio_dir, strategy, total_duration, defect_map)
+        return _verified_or_events(source_wav, audio_dir, strategy, total_duration, defect_map)
     if not _cli_available():
         return source_wav
     plan = _stage_plan(Path(source_wav), strategy)
@@ -288,6 +288,23 @@ def _protected(repaired, source_wav, strategy, output_dir):
         reraise_unrecoverable(exc)
         log_msg(f"    [Repair] Kept APL's repair unprotected after a failed splice: {exc}", level="WARNING")
         return repaired
+
+
+def _verified_or_events(source_wav, audio_dir, strategy, total_duration, defect_map):
+    """Azimuth alone when verified repair already treated the map's events; `repair_at_events` otherwise."""
+    if verified_repair.skip_engine_repairs(strategy):
+        return _azimuth_only(source_wav, audio_dir, strategy, total_duration)
+    return repair_at_events(source_wav, audio_dir, strategy, total_duration, defect_map)
+
+
+def _azimuth_only(source_wav, audio_dir, strategy, total_duration):
+    """Azimuth when the scan asks; `source_wav` otherwise."""
+    wants_azimuth = abs(float(_profile_value(strategy, "azimuth_delay_ms", 0.0))) >= AZIMUTH_MIN_MS
+    if not wants_azimuth or not _cli_available():
+        return source_wav
+    output_dir = Path(audio_dir) / "physical_repair"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    return _run_stages(Path(source_wav), output_dir, {"azimuth": True}, total_duration)
 
 
 def repair_at_events(source_wav, audio_dir, strategy, total_duration, defect_map):
