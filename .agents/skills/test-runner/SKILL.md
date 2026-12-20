@@ -155,6 +155,19 @@ poetry run python tests/tooling/quality_gate.py
   it, and a session then crashes with "lost sys.stderr". Set `TMPDIR` to a
   folder on disk under `~/Projects`, and never clear a `pytest-N` folder that
   a running session still uses.
+- **Linux gate3_2 per-file coverage (2026-12-20).** The full suite left
+  four modules under 90 %: `modules/ear/defect_residual.py` (89.09 %),
+  `modules/noiseprint_quantile.py` (88.16 %),
+  `modules/two_pass_cluster.py` (86.75 %) and
+  `modules/two_pass_parallel.py` (84.21 %). The misses were the
+  residual's edge helpers, the quantile print's stage-share path, the
+  cluster defect tie-break, and the parallel guards (`_vram_fits`,
+  `judge_workers`, `run_copied`). Cover those in
+  `test_defect_residual_edges.py`, `test_noiseprint_quantile.py`,
+  `test_two_pass_cluster_part2.py` and
+  `test_two_pass_parallel_guards.py`. Adding the cluster tests to
+  `test_two_pass_cluster.py` dropped that file to MI 19.00, so they
+  live in the part2 file.
 
 ## Mocking Conventions and Invariants
 

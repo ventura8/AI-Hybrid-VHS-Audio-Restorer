@@ -1800,7 +1800,8 @@ so patch them on `modules.two_pass`:
    choice applies to each member that rendered it, at its own level gain;
    the rest keep the incumbent (`modules/two_pass_cluster.py`). Alone, 95
    of 106 groups under 15 s in the v1.5.0 logs tied the incumbent or went
-   unread.
+   unread. The cluster defect tie-break and folder reuse live in
+   `tests/unit/test_two_pass_cluster_part2.py`.
 1. `two_pass_engine_candidate` (on, v1.5.0's bytes): off, a group on the
    tape's own engine skips that render (9 of 178 logged wins; identical to
    the incumbent on short clips); the gate weighs the incumbent span against
@@ -2079,7 +2080,8 @@ switch: a whole-tape cathar candidate may run beside APL, the job cache
 neural and quantile-print results, a candidate proven to be the incumbent
 (`modules/two_pass_skip.py`) reuses that audio as a tie, and the gate may
 judge in parallel after reading the source once. Off is serial. Proof:
-`tests/unit/test_two_pass_parallel.py` and
+`tests/unit/test_two_pass_parallel.py`,
+`tests/unit/test_two_pass_parallel_guards.py` and
 `scripts/check_two_pass_identity.py`.
 
 The first end-to-end run was Tele7abc + Gaudeamus5 joined, 120 s. The ear
@@ -2317,6 +2319,7 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   lowest residual attempt, skip the engines' own repairs of those events,
   learn the noise print after it, and repair again any event the denoise
   unmasks (`modules/verified_repair.py`). The incumbent is never changed.
+  Helper edges are in `tests/unit/test_verified_repair_edges.py`.
 - Whole-tape repair and print (screens AB, RBP, GAP):
   `two_pass_whole_repair` carries the defect map's click, crackle, clip and
   dropout events into the incumbent single pass, so the repair runs only at
