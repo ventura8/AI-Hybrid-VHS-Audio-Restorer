@@ -310,6 +310,13 @@ audio alignment, or FFmpeg multiplexing.
      safe bare `.rnnn` filename at config load (`_arnndn_model_filename`).
    - `_run_ffmpeg_filter_step`: Atomic execution with CPU thread fallback.
 1. **`modules/processing.py`**:
+   - Two-pass stage-share wrappers (`_shared_precondition`,
+     `_shared_neural` and the neural restore/store helpers) live in
+     `modules/processing_share.py` and are re-exported here, so patches
+     stay on `processing`. `_precondition_now` stays in this module
+     because tests patch `_filter_precondition_step` and
+     `_notch_spans_pre` on it. The split keeps `processing.py` at
+     maintainability index 20 or above.
    - `_separate_stems_step`: Invokes `audio-separator` with BS-Roformer /
      MelBand-Roformer.
    - `_enhance_vocals_step`: Runs Resemble-Enhance with dynamic NFE and Tau

@@ -31,6 +31,8 @@ has its own architecture page: `docs/ai_human_ear_architecture.md`.
 - `modules/filters.py`: defect detectors and every FFmpeg DSP filter graph.
 - `modules/processing.py`: stage orchestration, stem separation, denoising,
   mastering, and container muxing.
+- `modules/processing_share.py`: two-pass stage-share wrappers for
+  pre-conditioning and the neural pair, re-exported from `processing.py`.
 - `modules/sync.py`: cross-correlation shift and DTW alignment.
 - `modules/ui.py`: interactive input handling and startup banner.
 - `modules/utils.py`: logging, progress rendering, subprocess handling, media

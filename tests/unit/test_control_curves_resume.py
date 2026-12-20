@@ -74,7 +74,9 @@ def test_inactive_preset_overrides_keep_the_legacy_stamp(monkeypatch, enabled, t
     monkeypatch.setattr(two_pass_stamps.cfg, "CONFIG", {})
     overrides = {"two_pass_control_curves": enabled, "two_pass_control_table": text}
     preset = {"engine": "cathar", "overrides": overrides}
-    old = two_pass_stamps.fingerprint("p", preset, {}, two_pass_stamps.fingerprint({}))
+    digest = two_pass_stamps.config_digest(overrides)
+    assert digest == two_pass_stamps.config_digest({})
+    old = two_pass_stamps.fingerprint("p", preset, {}, digest)
     assert two_pass_group_presets._preset_stamp("p", preset, {}) == old
 
 

@@ -2606,8 +2606,10 @@ order. Off, renders and the gate stay serial.
 Identical stage work of one job is reused from
 `<work_dir>/stage_share` (`modules/two_pass_stage_share.py`): the scan,
 pre-conditioning, the neural pair when the input bytes and settings match,
-and the quantile print. The cache is deny-by-default (those four stages
-only) and stores nothing that logged a WARNING or ERROR. A whole-tape
+and the quantile print. The pre-conditioning and neural wrappers live in
+`modules/processing_share.py` and are re-exported from `processing.py`.
+The cache is deny-by-default (those four stages only) and stores nothing
+that logged a WARNING or ERROR. A whole-tape
 candidate whose engine, maps and idle overrides make it the incumbent's
 render reuses the incumbent audio and counts as a tie
 (`modules/two_pass_skip.py`); when the proof is incomplete the candidate

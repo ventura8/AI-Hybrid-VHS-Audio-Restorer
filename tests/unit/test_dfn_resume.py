@@ -175,4 +175,6 @@ def test_disabled_switch_preserves_default_stamps(monkeypatch):
 def test_inactive_preset_does_not_inherit_dfn(monkeypatch, engine, overrides):
     monkeypatch.setattr(two_pass.cfg, "CONFIG", SWITCH.copy())
     preset = {"engine": engine, "overrides": overrides}
-    assert two_pass_group_presets._preset_stamp("p", preset, {}) == fingerprint("p", preset, {}, config_digest())
+    assert two_pass_group_presets.override_model_stamps(overrides, engine) == []
+    expected = fingerprint("p", preset, {}, config_digest(overrides))
+    assert two_pass_group_presets._preset_stamp("p", preset, {}) == expected
