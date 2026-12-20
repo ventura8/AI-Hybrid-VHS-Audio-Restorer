@@ -2551,8 +2551,8 @@ renders"). The ear's confirmation campaign
 | `two_pass_gap_similarity` | tripped (GAP, 1 material, 1 strict): off; APL |
 | `two_pass_repair_before_print` | tripped (RBP, 1 material, 1 strict): off |
 | `two_pass_whole_repair` | tripped (WHOLE, 4 material, 17 strict): off |
-| `two_pass_buzz_repair` | PENDING rescreen (BUZZ; 009 rerun 0 mat.): off; APL |
-| `two_pass_buzz_template` | PENDING (BUZZT); APL only, cathar ties |
+| `two_pass_buzz_repair` | tie (BUZZ): off; APL only |
+| `two_pass_buzz_template` | tie (BUZZT): off; APL only |
 | `two_pass_hum_subtract` | tripped (HUM, 2 material): off; APL only |
 | `two_pass_notch_spans` | tripped (NOTCH, 5 material, 11 strict): off |
 | `two_pass_wow_correct` | tie (WOW; fired on no scene): off |

@@ -270,9 +270,10 @@ alignment:
   tracked print (TPB), the per-span notches (NOTCH), the gap similarity
   copy (GAP), whole-tape defect repair (WHOLE), the hum subtraction (HUM),
   repair before the print (RBP), the BOCPD segmenter (BOCPD) and the linear
-  hiss cap (LINCAP) trip; `plateau` (CLIPV), the full-band pump map (PUMPF)
-  and the wow correction (WOW, WHC; it fired on no scene) tie: all off.
-  PENDING: BUZZ, BUZZT. A mono source is written as
+  hiss cap (LINCAP) trip; `plateau` (CLIPV), the full-band pump map (PUMPF),
+  the wow correction (WOW, WHC; it fired on no scene) and the buzz repair
+  and its template (BUZZ, BUZZT) tie: all off.
+  PENDING: MODELS, DECLIPTS, DECLIPFS. A mono source is written as
   dual-mono stereo, panned
   before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
   Restoration". Two-pass never caps or skips candidates to save time: no time
