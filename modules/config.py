@@ -746,6 +746,7 @@ _BOOL_CONFIG_FIELDS = (
     # cathar's declip cut in time chunks run in parallel (modules/cathar_declip_split.py): cuts on SPADE's
     # 256-sample grid, 1 s clear of clipping, give the whole-file declip's samples back (docs/configuration.md).
     ("cathar_declip_chunked", False),
+    ("cathar_declip_confined", False),
     # cathar's declip ahead of the pre-conditioning high-passes and the dewind (modules/declip_first.py, v1.5.2).
     ("cathar_declip_first", False),
     ("cathar_enable_dehum", True),

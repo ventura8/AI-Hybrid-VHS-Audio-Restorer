@@ -109,7 +109,7 @@ def test_the_streamed_split_and_merge_write_the_whole_file_bytes(tmp_path, monke
     cathar_declip_split._split(source, [(0, frames)], pairs)
     parts = [part for part, _out in pairs]
     assert [stable_bytes(path) for path in parts] == [stable_bytes(path) for path in ref_parts]
-    cathar_declip_split._merge(parts, 2, 44100, tmp_path / "merged.wav")
+    cathar_declip_split._merge(parts, 2, 44100, tmp_path / "merged.wav", [(0, frames)])
     assert stable_bytes(tmp_path / "merged.wav") == stable_bytes(ref_merged)
 
 
@@ -117,19 +117,23 @@ def test_the_merge_refuses_channels_of_unequal_length(tmp_path):
     for index, frames in enumerate((10, 11)):
         sf.write(str(tmp_path / f"o{index}.wav"), np.zeros(frames, dtype=np.float32), 44100, subtype="FLOAT")
     with pytest.raises(ValueError, match="differ in length"):
-        cathar_declip_split._merge([tmp_path / "o0.wav", tmp_path / "o1.wav"], 2, 44100, tmp_path / "m.wav")
+        cathar_declip_split._merge([tmp_path / "o0.wav", tmp_path / "o1.wav"], 2, 44100, tmp_path / "m.wav", [(0, 10)])
 
 
-def test_a_failed_channel_kills_its_siblings_command(tmp_path, monkeypatch):
+@pytest.mark.parametrize("plain_copy", [False, True])
+def test_a_failed_channel_kills_its_siblings_command(tmp_path, monkeypatch, plain_copy):
     source, _audio = _stereo(tmp_path)
+    if plain_copy:
+        monkeypatch.setattr("modules.cathar_wav._readable", lambda path: path.with_suffix(".riff.123_abcdef12.wav"))
+
     killed, started = threading.Event(), threading.Event()
     sibling = type("Process", (), {"pid": 4242, "args": []})()
     monkeypatch.setattr(cathar_declip_split, "KILL_POLL_S", 0.01)
     monkeypatch.setattr(cathar_declip_split, "worker_count", lambda *_args: 2)
 
     def run(cmd, **_kwargs):
-        if cmd[-4].endswith("in0_0.wav"):
-            started.wait(5)
+        if cmd[-2].endswith("out0_0.wav"):
+            assert started.wait(5), "the sibling never started"
             raise RuntimeError("left failed")
         sibling.args = list(cmd)
         started.set()
@@ -147,6 +151,30 @@ def test_a_failed_channel_kills_its_siblings_command(tmp_path, monkeypatch):
         cathar_declip_split.declip_channels(["declip"], source, tmp_path / "x.tmp.wav")
     assert killed.is_set()
     assert sorted(path.name for path in tmp_path.iterdir()) == ["in.wav"]
+
+
+def test_bare_allocation_failure_survives_the_cathar_step(tmp_path):
+    source, _audio = _stereo(tmp_path)
+
+    def runner(*_args):
+        raise MemoryError()
+
+    with pytest.raises(MemoryError):
+        cathar._run_cathar_step(["declip"], source, tmp_path / "out.wav", "Declip", "Declip", runner=runner)
+
+
+@pytest.mark.parametrize("channels", [1, 2])
+@pytest.mark.parametrize("frames, rate", [(4409, 44100), (4411, 44100), (4410, 48000)])
+def test_matching_part_outputs_must_also_match_the_plan(tmp_path, monkeypatch, channels, frames, rate):
+    source, _audio = _stereo(tmp_path, channels)
+
+    def incorrect_parts(_cmd, pairs, *_args):
+        for _part, output in pairs:
+            sf.write(output, np.zeros(frames, dtype=np.float32), rate, subtype="FLOAT")
+
+    monkeypatch.setattr(cathar_declip_split, "_run_parts", incorrect_parts)
+    with pytest.raises(ValueError, match="length|rate"):
+        cathar_declip_split.declip_channels(["declip"], source, tmp_path / "out.wav")
 
 
 def _long(tmp_path, seconds=12, rate=1000, channels=2):
@@ -198,7 +226,7 @@ def test_the_merge_interleaves_each_chunk_s_channels_in_chunk_order(tmp_path):
             path = tmp_path / f"o{channel}_{chunk}.wav"
             sf.write(str(path), np.full(frames, channel * 10 + chunk, dtype=np.float32), 1000, subtype="FLOAT")
             paths.append(path)
-    cathar_declip_split._merge(paths, 2, 1000, tmp_path / "m.wav")
+    cathar_declip_split._merge(paths, 2, 1000, tmp_path / "m.wav", [(0, 3), (3, 8)])
     merged = sf.read(str(tmp_path / "m.wav"), dtype="float32", always_2d=True)[0]
     assert merged[:, 0].tolist() == [0] * 3 + [1] * 5
     assert merged[:, 1].tolist() == [10] * 3 + [11] * 5

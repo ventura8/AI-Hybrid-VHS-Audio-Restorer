@@ -15,9 +15,9 @@ stream's index, the source's size and mtime), so a resumed work dir and a batch 
 fresh run did. WAVs derived from the tape (two-pass's wow-corrected copy, its group and segment WAVs) inherit the
 tape's verdict inside `tape(...)` instead of being read again.
 
-Memory: each block is decoded one channel at a time (`pan`, a pure channel copy) as float32 and searched whole; the
-per-polarity summaries (`declip_threshold.polarity_summary`) are combined across blocks and channels, so the extra
-memory is one channel of one block (60 s at 96 kHz: 23 MB of samples) whatever the channel count.
+Memory: each block is decoded one channel at a time (`pan`, a pure channel copy) as float32 (60 s at 96 kHz: 23 MB
+of samples). Up to four adjacent blocks share a buffer for full-width edge tests. Only the per-polarity summaries
+(`declip_threshold.polarity_summary`) are combined across channels.
 
 Where that read is impossible the verdict falls back to v1.5.1's `count` reading, never to "no clip": a WAV with no
 valid sidecar (or one whose source changed size or mtime), a source ffprobe or ffmpeg cannot read, and a lossy coded
@@ -32,7 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, declip_threshold
+from . import config, declip_threshold, memory_guard
 from .audio_gaps import default_audio_stream
 from .utils import FFMPEG_BIN, FFPROBE_BIN, log_msg
 
@@ -64,6 +64,7 @@ def register(wav_path, source_path):
         entry.update(_identity(source_path))
         sidecar(wav_path).write_text(json.dumps(entry), encoding="utf-8")
     except OSError as exc:
+        memory_guard.reraise_unrecoverable(exc)
         log_msg(f"    [Clip Verdict] Source mapping not written ({exc}).", level="WARNING")
 
 
@@ -82,29 +83,73 @@ def _extracted_after(wav_path, source_path):
     """True when `wav_path` was written no earlier than `source_path` last changed (still its extraction)."""
     try:
         return Path(wav_path).stat().st_mtime_ns >= Path(source_path).stat().st_mtime_ns
-    except OSError:
+    except OSError as exc:
+        memory_guard.reraise_unrecoverable(exc)
         return False
+
+
+def _missing_sidecar(wav_path):
+    """Only a genuinely absent mapping allows registration. Path.exists can hide OS failures."""
+    try:
+        sidecar(wav_path).stat()
+    except FileNotFoundError:
+        return True
+    except OSError as exc:
+        memory_guard.reraise_unrecoverable(exc)
+    return False
 
 
 def on_resume(wav_path, source_path):
     """On a resumed extraction under `declip_verdict: plateau`, registers a WAV that has no sidecar (a work dir from
     before the sidecar existed) while it is still the extraction of `source_path`: written after the source last
     changed. Otherwise nothing runs and the verdict falls back to the count as before."""
-    if not _plateau_on() or sidecar(wav_path).exists():
+    if not _plateau_on() or not _missing_sidecar(wav_path):
         return
     if _extracted_after(wav_path, source_path):
         log_msg("    [Clip Verdict] Resumed extraction has no source mapping; registering it.")
         register(wav_path, source_path)
 
 
-def _mapping(wav_path):
-    """`(source, stream)` from the sidecar of `wav_path` while its source is unchanged, else None."""
-    try:
-        entry = json.loads(sidecar(wav_path).read_text(encoding="utf-8"))
-        unchanged = _identity(entry["source"]) == {"size": entry["size"], "mtime_ns": entry["mtime_ns"]}
-    except (OSError, ValueError, KeyError, TypeError):
+def _stream_index(value):
+    """A nonnegative absolute stream index, or None for a registration whose probe failed."""
+    if value is None:
         return None
-    return (entry["source"], entry["stream"]) if unchanged else None
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ValueError("Invalid source stream index")
+    return value
+
+
+def _read_sidecar(wav_path):
+    """Derived WAVs intentionally have no mapping, even inside the job's work directory."""
+    try:
+        return json.loads(sidecar(wav_path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+
+
+def _source_identity(source):
+    """Identity of an external source file, or None when a moved or deleted source leaves its sidecar stale."""
+    try:
+        return _identity(source)
+    except FileNotFoundError:
+        return None
+
+
+def _mapping(wav_path):
+    """The source, stream and verified file identity from the sidecar, or None if stale or malformed."""
+    try:
+        entry = _read_sidecar(wav_path)
+        if entry is None:
+            return None
+        identity = _source_identity(entry["source"])
+        if identity != {"size": entry["size"], "mtime_ns": entry["mtime_ns"]}:
+            return None
+        return entry["source"], _stream_index(entry["stream"]), (identity["size"], identity["mtime_ns"])
+    except OSError as exc:
+        memory_guard.reraise_unrecoverable(exc)
+        return None
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
 def source_of(wav_path):
@@ -146,7 +191,8 @@ def _probe(source, stream):
     select = "a:0" if stream is None else str(stream)
     entries = "stream=codec_name,channels,sample_rate,start_time:format=start_time"
     cmd = [FFPROBE_BIN, "-v", "error", "-select_streams", select, "-show_entries", entries, "-of", "json"]
-    out = json.loads(subprocess.run([*cmd, str(source)], capture_output=True, check=True, timeout=PROBE_TIMEOUT_S).stdout)
+    result = subprocess.run([*cmd, str(source)], capture_output=True, check=True, timeout=PROBE_TIMEOUT_S)
+    out = json.loads(memory_guard.checked_stdout(result))
     entry = out["streams"][0]
     offset = stream_offset(entry.get("start_time"), out.get("format", {}).get("start_time"))
     return str(entry["codec_name"]), int(entry["channels"]), _reported_rate(entry.get("sample_rate")), offset
@@ -184,21 +230,49 @@ def decode_channel(source, stream, span, channel):
     start, duration = span
     cmd = [FFMPEG_BIN, "-v", "error", "-ss", f"{start:.6f}", "-t", f"{duration:.6f}", "-i", str(source)]
     cmd += ["-map", _map(stream), "-af", f"pan=mono|c0=c{channel}", "-acodec", "pcm_f32le", "-f", "f32le", "-"]
-    out = subprocess.run(cmd, capture_output=True, check=True, timeout=DECODE_TIMEOUT_S).stdout
-    return np.frombuffer(out, dtype="<f4")
+    result = subprocess.run(cmd, capture_output=True, check=True, timeout=DECODE_TIMEOUT_S)
+    return np.frombuffer(memory_guard.checked_stdout(result), dtype="<f4")
+
+
+def _adjacent(spans, index, length, rate):
+    """Only carry samples when the next window starts exactly where this decode ends."""
+    if index + 1 == len(spans):
+        return False
+    start, duration = spans[index]
+    return abs(start + duration - spans[index + 1][0]) < 1e-8 and length == round(duration * rate)
+
+
+def _summarize_group(blocks, rate):
+    """Use both full-width probes even when the run's entrance and exit are in different windows.
+
+    A gap ends the group. Only adjacent windows need a shared buffer (at most four mono blocks).
+    Release the decodes before scanning and reuse the private buffer for the opposite polarity.
+    """
+    joined = len(blocks) > 1
+    values = np.concatenate(blocks) if joined else blocks[0]
+    blocks.clear()
+    positive = declip_threshold.polarity_summary(values, rate)
+    negative = np.negative(values, out=values if joined else None)
+    return positive, declip_threshold.polarity_summary(negative, rate)
+
+
+def _channel_summaries(source, stream, spans, channel, rate):
+    """Run each contiguous group of analysis windows independently."""
+    positive, negative, blocks = [], [], []
+    for index, span in enumerate(spans):
+        blocks.append(decode_channel(source, stream, span, channel))
+        if not blocks[-1].size:
+            raise ValueError("Empty native audio block")
+        if not _adjacent(spans, index, len(blocks[-1]), rate):
+            top, bottom = _summarize_group(blocks, rate)
+            positive.append(top)
+            negative.append(bottom)
+    return positive, negative
 
 
 def _summaries(source, stream, spans, channels, rate):
-    """Per channel polarity, the plateau summaries of every block (`declip_threshold.polarity_summary`)."""
-    found = {(channel, sign): [] for channel in range(channels) for sign in (1.0, -1.0)}
-    for span in spans:
-        for channel in range(channels):
-            values = decode_channel(source, stream, span, channel)
-            found[(channel, 1.0)].append(declip_threshold.polarity_summary(values, rate))
-            values = -values
-            found[(channel, -1.0)].append(declip_threshold.polarity_summary(values, rate))
-            del values
-    return found.values()
+    """Per channel polarity, the plateau summaries of every block."""
+    return [side for channel in range(channels) for side in _channel_summaries(source, stream, spans, channel, rate)]
 
 
 def _native_verdict(source, stream, frames, rate):
@@ -214,11 +288,14 @@ def _native_verdict(source, stream, frames, rate):
 
 
 def _resolved(wav_path):
-    """`(wav, source, stream)`: `wav_path`'s own mapping, or inside `tape` the tape's; None without either."""
+    """The WAV and its mapping, or inside `tape` the tape's mapping. Retry an unresolved automatic stream pick."""
     for wav in (wav_path, *reversed(_TAPE)):
         mapping = _mapping(wav)
         if mapping is not None:
-            return (wav, *mapping)
+            source, stream, identity = mapping
+            if stream is None:
+                stream = default_audio_stream(source)
+            return None if stream is None else (wav, source, stream, identity)
     return None
 
 
@@ -228,11 +305,14 @@ def native_clipped(wav_path):
     resolved = None if wav_path is None else _resolved(wav_path)
     if resolved is None:
         return None
-    wav, source, stream = resolved
-    key = (source, stream, json.dumps(_identity(source), sort_keys=True))
-    if key not in _VERDICTS:
-        _VERDICTS[key] = _read_verdict(wav, source, stream)
-    return _VERDICTS[key]
+    wav, source, stream, identity = resolved
+    key = (source, stream, identity)
+    if key in _VERDICTS:
+        return _VERDICTS[key]
+    verdict = _read_verdict(wav, source, stream)
+    if verdict is not None:
+        _VERDICTS[key] = verdict
+    return verdict
 
 
 def _read_verdict(wav, source, stream):
@@ -242,5 +322,6 @@ def _read_verdict(wav, source, stream):
         info = sf.info(str(wav))
         return _native_verdict(source, stream, info.frames, info.samplerate)
     except (OSError, RuntimeError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         log_msg(f"    [Clip Verdict] Source not read at its own rate ({exc}); counting clipped samples.", level="WARNING")
         return None

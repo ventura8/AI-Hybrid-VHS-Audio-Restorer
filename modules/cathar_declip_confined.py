@@ -15,7 +15,7 @@ A file clipped everywhere becomes one chunk, the whole file. The identity is pro
 import numpy as np
 import soundfile as sf
 
-from . import cathar_declip_chunks, cathar_spans, wav_blocks
+from . import cathar_declip_chunks, cathar_spans, wav_blocks, wav_rf64
 
 # Frames read per block while the declip input is scanned.
 SCAN_BLOCK = 1 << 20
@@ -43,20 +43,38 @@ def chunk_bounds(clips, total, rate):
     return chunks
 
 
-def _declip_chunk(runner, call, chunk, rate):
-    """`chunk` through the declip `runner` on a chunk file beside `tmp_wav`; its output's samples."""
+def _write_chunk(audio, part, lo, hi):
+    """Stream even a whole-tape span into a container large enough for it."""
+    fmt = wav_rf64.sf_format(hi - lo, audio.channels)
+    with sf.SoundFile(part, "w", audio.samplerate, audio.channels, "FLOAT", format=fmt) as writer:
+        audio.seek(lo)
+        for start in range(lo, hi, wav_blocks.BLOCK):
+            writer.write(wav_blocks.read_exact(audio, min(wav_blocks.BLOCK, hi - start)))
+
+
+def _splice_chunk(audio, out, lo, hi, threshold):
+    with sf.SoundFile(out) as repaired:
+        if (repaired.frames, repaired.channels, repaired.samplerate) != (hi - lo, audio.channels, audio.samplerate):
+            raise ValueError("cathar declip returned a chunk of the wrong length, channel count or rate")
+        for start in range(lo, hi, wav_blocks.BLOCK):
+            count = min(wav_blocks.BLOCK, hi - start)
+            block = wav_blocks.read_exact(repaired, count)
+            audio.seek(start)
+            original = wav_blocks.read_exact(audio, count)
+            wav_blocks.write_rows(audio, start, splice(original, block, threshold))
+
+
+def _declip_chunk(runner, call, audio, span, threshold):
+    """Run the entire aligned span once, streaming the transfer and the masked splice."""
     cmd_args, tmp_wav, task_desc = call
     part, out = tmp_wav.with_name(f"{tmp_wav.stem}.clip_part.wav"), tmp_wav.with_name(f"{tmp_wav.stem}.clip_out.wav")
-    sf.write(str(part), chunk, rate, subtype="FLOAT")
     try:
+        _write_chunk(audio, part, *span)
         runner(cmd_args, part, out, task_desc, None)
-        repaired = sf.read(str(out), dtype="float32", always_2d=True)[0]
+        _splice_chunk(audio, out, *span, threshold)
     finally:
         part.unlink(missing_ok=True)
         out.unlink(missing_ok=True)
-    if repaired.shape != chunk.shape:
-        raise ValueError(f"cathar declip returned {repaired.shape} for a chunk of {chunk.shape}")
-    return repaired
 
 
 def splice(chunk, repaired, threshold):
@@ -74,9 +92,8 @@ def run(runner, threshold, call, input_wav):
     if not chunks:
         return chunks
     with sf.SoundFile(str(call[1]), "r+") as out:
-        for lo, hi in chunks:
-            chunk = wav_blocks.read_rows(out, lo, hi)
-            wav_blocks.write_rows(out, lo, splice(chunk, _declip_chunk(runner, call, chunk, rate), threshold))
+        for span in chunks:
+            _declip_chunk(runner, call, out, span, threshold)
     return chunks
 
 

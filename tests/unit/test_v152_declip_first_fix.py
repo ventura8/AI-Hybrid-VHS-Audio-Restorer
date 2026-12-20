@@ -36,11 +36,11 @@ REPAIRED = 0.5
 def _fake_parts(cmd_args, pairs, _workers, _total_duration, per_channel):
     """cathar's declip on each part at its own `-t`: every sample at or over it rewritten, every one under it kept."""
     for command, (part_in, part_out) in zip(cathar_declip_split._part_commands(cmd_args, len(pairs), per_channel), pairs):
-        with sf.SoundFile(str(part_in)) as handle:
-            rate, samples = handle.samplerate, handle.read(dtype="float32", always_2d=True)
         threshold = float(command[command.index("--threshold") + 1])
-        samples[np.abs(samples) >= threshold] = REPAIRED
-        sf.write(str(part_out), samples, rate, subtype="FLOAT")
+        with sf.SoundFile(part_in) as handle, sf.SoundFile(part_out, "w", handle.samplerate, handle.channels, "FLOAT") as writer:
+            for samples in handle.blocks(blocksize=declip_threshold.BLOCK, dtype="float32"):
+                samples[np.abs(samples) >= threshold] = REPAIRED
+                writer.write(samples)
 
 
 @pytest.fixture(name="declip")
@@ -82,20 +82,20 @@ def test_no_step_reads_the_whole_file(tmp_path, declip):
     wave = np.clip(0.9 * np.sin(2 * np.pi * 50.0 * t) + 0.1, -1.0, 0.99).astype(np.float32)
     source = tmp_path / "long.wav"
     sf.write(str(source), np.stack([wave, wave], axis=1), rate, subtype="FLOAT")
-    real_blocks, sizes = sf.blocks, []
+    real_read, sizes = sf.SoundFile.read, []
 
-    def blocks(path, blocksize=None, **kwargs):
-        sizes.append(blocksize)
-        return real_blocks(path, blocksize=blocksize, **kwargs)
+    def read(handle, frames=-1, *args, **kwargs):
+        sizes.append(frames)
+        if not 0 <= frames <= declip_threshold.BLOCK:
+            raise AssertionError("an unbounded read")
+        return real_read(handle, frames, *args, **kwargs)
 
-    declip.setattr(sf, "read", _refuse)
-    declip.setattr(sf, "blocks", blocks)
-    declip_first.apply(source, tmp_path, "cathar", {}, CFG)
-    assert sizes and all(size is not None and size <= declip_threshold.BLOCK for size in sizes)
-
-
-def _refuse(*_args, **_kwargs):
-    raise AssertionError("a whole-file read")
+    declip.setattr(sf.SoundFile, "read", read)
+    output, _, strategy = declip_first.apply(source, tmp_path, "cathar", {}, CFG)
+    assert declip_first.done(strategy)
+    assert output != source
+    assert sf.info(output).frames == len(wave)
+    assert sizes
 
 
 def test_physical_repair_does_not_declip_again_once_done(monkeypatch):

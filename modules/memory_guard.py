@@ -28,6 +28,7 @@ Every stage that skips on failure calls `reraise_unrecoverable(exc)` first.
 import ast
 import errno
 import re
+import subprocess
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from pathlib import Path
@@ -47,6 +48,7 @@ _MARKERS = (
     "paging file is too small",
     "out of memory",
     "not enough memory",
+    "cannot allocate memory",
     "unable to allocate",
     "memory allocation of",
     "cudaerrormemoryallocation",
@@ -67,11 +69,8 @@ UNRECOVERABLE_MARKER = "Unrecoverable out of memory:"
 
 
 def _chain(exc):
-    """The exception and its causes, four deep."""
-    seen = 0
-    while exc is not None and seen < 4:
-        yield exc
-        exc, seen = exc.__cause__ or exc.__context__, seen + 1
+    """The exception and its causes, including implicit context."""
+    return process_start.exception_chain(exc, include_context=True)
 
 
 def has_unrecoverable_marker(text):
@@ -86,13 +85,59 @@ def is_unrecoverable_out_of_memory(exc):
     return any(has_unrecoverable_marker(text) for text in _texts(exc))
 
 
+def _raw_texts(exc):
+    """Raw text fields along the exception chain for path extraction (`_named_paths`)."""
+    for link in _chain(exc):
+        yield str(link)
+        yield _text(getattr(link, "stderr", None))
+        yield _text(getattr(link, "output", None))
+
+
 def _texts(exc):
-    """The exception's message and a subprocess's captured output, then its cause's."""
-    seen = 0
-    while exc is not None and seen < 4:
-        yield str(exc)
-        yield str(getattr(exc, "output", "") or "")
-        exc, seen = exc.__cause__ or exc.__context__, seen + 1
+    """Captured diagnostics without echoed command arguments or OS filenames."""
+    for link in _chain(exc):
+        if not isinstance(link, (subprocess.CalledProcessError, subprocess.TimeoutExpired)):
+            yield _exception_message(link)
+        yield _diagnostic(getattr(link, "stderr", None), getattr(link, "cmd", None))
+        yield _diagnostic(getattr(link, "output", None), getattr(link, "cmd", None))
+
+
+def _text(value):
+    return value.decode("utf-8", "replace") if isinstance(value, bytes) else str(value or "")
+
+
+def _exception_message(link):
+    if isinstance(link, OSError) and (link.filename, link.filename2) != (None, None):
+        return "" if link.strerror is None else str(link.strerror)
+    return _OPEN_FAILURE.sub("Error opening", str(link))
+
+
+def _allocation_message(text):
+    lowered = text.lower()
+    return any(marker in lowered for marker in _MARKERS)
+
+
+def _strip_arg(text, arg):
+    text = text.replace(f"{arg}:", "").replace(f"'{arg}'", "").replace(f'"{arg}"', "")
+    return text if arg.lower() in _MARKERS else text.replace(arg, "")
+
+
+def _diagnostic(stderr, command=None):
+    """Keep the error without libsndfile's quoted path or an echoed input name: a tape can be named 'Out of Memory'."""
+    text = _OPEN_FAILURE.sub("Error opening <file>", _text(stderr))
+    if not text or not isinstance(command, (list, tuple)):
+        return text
+    for arg in filter(_allocation_message, map(str, command)):
+        text = _strip_arg(text, arg)
+    return text
+
+
+def checked_stdout(result):
+    """Reject allocation diagnostics even on exit zero, before consuming possibly partial binary stdout."""
+    diagnostic = _diagnostic(result.stderr, result.args)
+    if _allocation_message(diagnostic):
+        raise UnrecoverableOutOfMemory(f"{UNRECOVERABLE_MARKER} {diagnostic.strip()}")
+    return result.stdout
 
 
 def _allocation_error(exc):
@@ -105,7 +150,7 @@ def _allocation_error(exc):
 def is_out_of_memory(exc):
     """Whether the failure is an allocation the host or the GPU refused. A broken process pool counts: its worker
     was killed, on a batch machine by the memory it ran out of, and the pool names no cause."""
-    if _allocation_error(exc):
+    if any(_allocation_error(link) for link in _chain(exc)):
         return True
     return _reports_allocation_failure(exc)
 
@@ -116,15 +161,9 @@ def _reports_allocation_failure(exc):
     return any(has_allocation_message(text) for text in _texts(exc))
 
 
-def _diagnostic(text):
-    """Keep libsndfile's error but exclude the quoted path. A tape can be named 'Out of Memory'."""
-    return _OPEN_FAILURE.sub("Error opening <file>", text)
-
-
 def has_allocation_message(text):
     """Match the same allocator diagnostics in exceptions and in a child's output before its tail is trimmed."""
-    lowered = _diagnostic(text).lower()
-    return any(marker in lowered for marker in _MARKERS)
+    return _allocation_message(_diagnostic(text))
 
 
 def has_memory_traceback(output):
@@ -144,7 +183,7 @@ def _literal(text):
 
 def _named_paths(exc):
     """The paths the failure names: a FileNotFoundError's, and every file libsndfile could not open."""
-    opened = [_literal(match.group("lit")) for text in _texts(exc) for match in _OPEN_FAILURE.finditer(text)]
+    opened = [_literal(match.group("lit")) for text in _raw_texts(exc) for match in _OPEN_FAILURE.finditer(text)]
     return [name for name in [getattr(exc, "filename", None), *opened] if name]
 
 

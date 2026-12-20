@@ -2538,6 +2538,22 @@ starts. The batch sizing, `cathar_render_need_gb` and the render share that one
 decision, so a declip that will chunk is charged at its chunked need. On 64 GB a
 20 min group runs beside (10.6 + 20.1 GB), a 1 h group or longer does not.
 
+The declip merge checks each mono part against the planned frame count
+and sample rate, even when every channel came back equally short. Both
+the merge and the confined splice check the number of frames actually
+read before writing each block, including the last partial block. If a
+worker fails, cathar keeps that error while stopping its siblings. It
+matches workers by output path even when an RF64 input needs a temporary
+RIFF copy. A resource failure in any worker takes priority, even during
+shutdown. Allocation failures, including `ENOMEM` without a diagnostic,
+fail the file even while reading metadata or checking available RAM.
+Resource checks follow wrapped causes until the chain ends or repeats.
+
+The scan keeps only the first and last clipped sample in each one-second
+interval. Their one-second margins overlap and cover every margin between
+them, so both the safe cuts and the confined repair spans stay the same.
+The splice still checks each original sample against the threshold.
+
 ### Two-pass v2 status
 
 Every v1.5.1 key that can change the output is off by default (or, for
@@ -3825,8 +3841,10 @@ start (`cathar_spans.cut_bounds`), overlapping chunks merge, the declip's
 own runner (per channel, chunked or whole) runs on each chunk, and only
 the chunk's samples at or over T are written back over the copy
 (`modules/cathar_declip_confined.py`). A file clipped everywhere is one
-chunk, the whole file. `detected` (either key) keeps the whole-file
-declip. The stage cache keys the command and the input, not this key:
+chunk, the whole file. The confined runner writes the chunk and splices
+the result in blocks, using RF64 for a chunk too large for RIFF. This
+does not create new safe cuts for SPADE. `detected` (either key) keeps
+the usual runner. The stage cache keys the command and the input only:
 render the proof in fresh work folders.
 
 Proven on synthetic stereo files with the real cathar
@@ -3931,7 +3949,18 @@ Fixed on 2026-12-07 (clip-verdict fix 3, commit `4fa9e727`):
   size and mtime), so a resumed work dir and a batch child read the source
   as the fresh run did; a changed source drops it (`count`). Inside
   two-pass, the wow-corrected tape and the group and segment WAVs take the
-  tape's verdict (`clip_native.tape`), read once per source.
+  tape's verdict (`clip_native.tape`). A failed stream selection gets
+  another probe before the native read. An unresolved stream, a malformed
+  mapping, a missing external source or an empty decode falls back to
+  counting, even when a path contains allocation words. Resource failures
+  still fail the file, including during sidecar reads and resume checks
+  and when ffprobe or ffmpeg reports an allocation failure on stderr,
+  even on exit zero. The check runs before parsing or caching any result.
+  The detector joins adjacent windows on one channel at a time (at most
+  four minutes). It checks quantised steps up to 10% of the run and,
+  for shallow edges, checks the samples a full run length away on both
+  sides where available. Even a plateau longer than a window counts once.
+  A gap keeps the windows independent.
 - A heavily overdriven sine can jump rail to rail in one sample (9 kHz
   driven 4x at 48 kHz holds 2-3 sample runs), which the slope rule read as
   a square wave. A rail jump now counts as a slope when the other rail's

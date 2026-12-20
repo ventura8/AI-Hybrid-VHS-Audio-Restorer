@@ -337,9 +337,9 @@ def _unreadable(count, frames):
     return count < MIN_SAMPLES or frames is None
 
 
-def _too_coarse(counts, resolved):
+def _too_coarse(resolved):
     """True when the quantiser's floor left too few bins, or too few samples over the floor remain."""
-    return len(resolved) <= REF_FAR < len(counts) or resolved.sum() < MIN_SAMPLES
+    return len(resolved) <= REF_FAR or resolved.sum() < MIN_SAMPLES
 
 
 def _side_read(blocks, sign, peak, count, frames):
@@ -350,7 +350,7 @@ def _side_read(blocks, sign, peak, count, frames):
     counts, sample, lowest = _log_histogram(blocks, sign, peak)
     dropped = _dropped_bins(sample, lowest)
     resolved = counts[dropped:]
-    if _too_coarse(counts, resolved):
+    if _too_coarse(resolved):
         return None
     peaks = frames[0] if sign > 0 else frames[1]
     rails = rail_positions(peaks, frames[2], np.log(lowest), np.arange(len(resolved)) + dropped)

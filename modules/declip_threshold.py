@@ -30,7 +30,7 @@ import math
 
 import numpy as np
 
-from modules import config
+from modules import config, memory_guard
 
 # The command's placeholder in `detected` mode, resolved on the declip's input when the declip runs.
 DETECTED = "detected"
@@ -54,6 +54,7 @@ def _channel_peaks(path, sf):
     """Each channel's whole-file `(max, -min)`."""
     top = bottom = None
     for block in sf.blocks(str(path), blocksize=BLOCK, dtype="float32", always_2d=True):
+        block = _finite(block)
         top = block.max(axis=0) if top is None else np.maximum(top, block.max(axis=0))
         bottom = -block.min(axis=0) if bottom is None else np.maximum(bottom, -block.min(axis=0))
     return [] if top is None else list(zip(top.tolist(), bottom.tolist()))
@@ -194,7 +195,7 @@ def measured_plateaus(path, block=BLOCK):
 
     searchers = _searchers(_channel_peaks(path, sf))
     for chunk in sf.blocks(str(path), blocksize=block, dtype="float32", always_2d=True):
-        _feed(searchers, chunk, False)
+        _feed(searchers, _finite(chunk), False)
     _feed(searchers, np.zeros((0, len(searchers))), True)
     return [tuple((polarity.peak, polarity.levels) for polarity in pair) for pair in searchers]
 
@@ -218,9 +219,10 @@ def plateau_level(levels):
 
 def _safe(wanted, unclipped, fixed, peak):
     """`wanted` when no unclipped sample reaches it, else `fixed` when that clears them, else `threshold_over(peak)`."""
-    if wanted > unclipped:
+    # Cathar compares inclusively after rounding the command threshold to float32.
+    if np.float32(wanted) > np.float32(unclipped):
         return wanted
-    return fixed if fixed > unclipped else threshold_over(peak)
+    return fixed if np.float32(fixed) > np.float32(unclipped) else threshold_over(peak)
 
 
 def channel_threshold(polarities, fixed):
@@ -246,6 +248,7 @@ def channel_thresholds(path):
     try:
         thresholds = [channel_threshold(polarities, fixed) for polarities in measured_plateaus(path)]
     except (OSError, RuntimeError, ValueError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         log_msg(f"    [Cathar] Declip threshold not measured ({exc}); keeping {fixed}", level="WARNING")
         return [fixed]
     log_msg(f"    [Cathar] Declip threshold per channel (detected): {thresholds}")
@@ -664,9 +667,30 @@ def _is_plateau(values, run, peak, rate=None):
     return level >= PEAK_SHARE * peak and _steps_down(values, lo, hi, level) and _clip_shaped(values, lo, hi, level, rate)
 
 
+def _run_fragments(values):
+    """Bound the temporary arrays used to find flat runs, keeping absolute indices for both distant probes."""
+    for start in range(0, len(values), BLOCK):
+        # A run at the cut reappears in full or in part, even if it ends exactly there.
+        first = max(0, start - CLIP_MIN_RUN)
+        stop = min(start + BLOCK, len(values))
+        for lo, hi in _raw_flat_runs(values[first:stop]):
+            yield first + lo, first + hi, first + hi == stop and stop < len(values)
+
+
+def _joined_runs(values):
+    """Close each run once, at its actual end, even if it spans several search blocks."""
+    start = None
+    for lo, hi, continues in _run_fragments(values):
+        if start is None:
+            start = lo
+        if not continues:
+            yield start, hi
+            start = None
+
+
 def _down_runs(values):
     """`(lo, hi, level)` of every flat run of one sign-folded polarity `values` that steps down on both sides."""
-    runs = ((lo, hi, float(np.min(values[lo:hi]))) for lo, hi in _raw_flat_runs(values))
+    runs = ((lo, hi, float(np.min(values[lo:hi]))) for lo, hi in _joined_runs(values))
     return [run for run in runs if _steps_down(values, *run)]
 
 
