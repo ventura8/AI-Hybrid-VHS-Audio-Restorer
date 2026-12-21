@@ -30,6 +30,7 @@ except ImportError:
 from . import apl_chain as _apl_chain
 from . import apl_stems as _apl_stems
 from . import audio_gaps as _audio_gaps
+from . import better_stack
 from . import cathar_repair_apl as _cathar_repair_apl
 from . import clip_native as _clip_native
 from . import config as _config
@@ -1764,8 +1765,10 @@ def process_hybrid_audio(video_path, gpu_name, target_output_dir=None):
     """Main Orchestrator."""
     log_msg(f"\n[System] Processing Task: {video_path.name}")
     del gpu_name
+    started = time.monotonic()
 
     if not video_path.exists():
+        better_stack.event("input_missing")
         log_msg(f"  [Error] File not found: {video_path}", is_error=True)
         return False
 
@@ -1775,30 +1778,37 @@ def process_hybrid_audio(video_path, gpu_name, target_output_dir=None):
     final_output_video = output_dir / f"{video_path.stem}{output_suffix}{video_path.suffix}"
 
     if is_valid_video(final_output_video):
+        better_stack.event("output_exists")
         log_msg("  [System] Output already exists. Skipping.")
         # A run cut off between publishing the output and tidying up leaves its work
         # directory behind; a skipped task still owes that cleanup.
         _cleanup_work_dir(work_dir, final_output_video)
         return True
 
+    stage = "prepare"
     try:
         _open_work_dir(work_dir)
         sweep_partials(work_dir)
         original_wav = work_dir / "original.wav"
         video_dur = _log_video_duration(video_path)
         with scoped_temp_dir(work_dir), _memory_guard.guarding(work_dir):
+            stage = "extract"
             _extract_audio_step(video_path, original_wav, total_duration=video_dur)
+            stage = "restore"
             _run_processing_mode(work_dir, original_wav, video_path, final_output_video, video_dur)
 
+        better_stack.event("file_restored", elapsed=time.monotonic() - started)
         log_msg(f"  [System] Task Completed: {video_path.name}")
         return True
 
     except _source_checks.SourceSkipped as skip:
+        better_stack.event("source_skipped")
         log_msg(f"  [Skip] {video_path.name}: {skip}", is_error=True)
         return False
 
     except Exception as e:
         _memory_guard.note_start_failure(e)
+        better_stack.failure(stage, e)
         log_msg(f"  [Error] Processing failed: {e}", is_error=True)
         return False
 

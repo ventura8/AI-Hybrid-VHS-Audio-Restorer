@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from modules import batch_free_memory, batch_jobs, batch_parent, exit_pause, process_start, run_status, separator_cache
+from modules import batch_free_memory, batch_jobs, batch_parent, better_stack, exit_pause, process_start, run_status, separator_cache
 from modules.config import APP_DIR, BATCH_JOBS, EAR_LISTENER, PROCESS_MODE, TWO_PASS_ENABLE
 from modules.memory_guard import BATCH_CHILD_ENV
 from modules.oom_report import DependencyStartFailure
@@ -78,7 +78,11 @@ def main():
         _print_help()
         return EXIT_OK
     sys.argv[:], no_pause = exit_pause.strip_flag(sys.argv)
-    return _run_restoration(no_pause)
+    with better_stack.session(PROCESS_MODE, TWO_PASS_ENABLE):
+        better_stack.event("run_started")
+        status = _run_restoration(no_pause)
+        better_stack.event("run_finished", status=status)
+        return status
 
 
 def _wait_for_console_user(no_pause=False):
@@ -121,11 +125,14 @@ def _dependency_failure():
         if check_dependencies():
             return None
     except DependencyStartFailure as exc:
+        better_stack.failure("dependencies", exc)
         print(f"\n[Init] Critical Error: {exc}.")
         return process_start.EXIT_RESOURCE
-    except MemoryError:
+    except MemoryError as exc:
+        better_stack.failure("dependencies", exc)
         print("\n[Init] Critical Error: Out of memory while loading dependencies (they are installed).")
         return EXIT_TASKS_FAILED
+    better_stack.failure("dependencies", RuntimeError())
     print("\n[Init] Critical Error: Dependencies Missing.")
     return EXIT_NOTHING_RAN
 
@@ -164,7 +171,9 @@ def _run_restoration(no_pause=False):
     print("[System] Starting Batch Processing...")
 
     # 4. Processing Loop
+    started = time.monotonic()
     failed = _process_files(files, gpu_name)
+    better_stack.event("batch_finished", total=len(files), failed=len(failed), elapsed=time.monotonic() - started)
 
     print("\n" + "=" * 60)
     print("   BATCH PROCESSING COMPLETE")
@@ -353,6 +362,7 @@ def _admitted_child(video_path, need_gb, gate, log_dir, batch=None, retry=False,
 def _retry_alone(failed, log_dir):
     """Restores each failed file once more, one at a time with the machine to itself; returns the names still failing."""
     if failed:
+        better_stack.event("retry_alone", total=len(failed))
         print(f"[System] {len(failed)} files still failing; restoring each again on its own.")
     return [path.name for path in failed if _alone_until_started(path, log_dir) != 0]
 
