@@ -7,6 +7,15 @@
   levels (1.0), `process_mode: auto`, and standard video extensions
   (`.mp4`, `.mkv`, `.avi`, `.mov`, `.mpg`, `.mpeg`, `.ts`, `.m2ts`).
 
+## Optional diagnostics
+
+[Better Stack reporting](better_stack.md) is off by default. To enable it,
+supply a project ingestion credential for Errors, Logs or both and set
+`AI_RESTORE_DIAGNOSTICS=1`. Set it to `0` to stop reporting. Analytics
+cover outcomes, retries, elapsed time and the configured mode. Errors
+include a stage, category and application frames. Audio, video, file names,
+paths, exception messages and raw logs stay local.
+
 ## Process Modes
 
 - `auto_pure_linear`: - Full-mix pure-denoising mode for natural

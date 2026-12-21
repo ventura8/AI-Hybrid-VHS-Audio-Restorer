@@ -357,6 +357,16 @@ With these settings no engine restores a bare section. Region selection
 alone still allows group renders. In `auto`, the separate engine ear pick
 can render the other engine for groups of at least 45 s by default.
 
+## Optional diagnostics
+
+Better Stack is off by default. Only `AI_RESTORE_DIAGNOSTICS=1` with a
+VHS ingestion credential enables it. See `docs/better_stack.md`. Keep
+credentials outside the repo. CI and pytest send nothing. Use bounded
+event names, counts, timings and application frames. Never send paths,
+media, exception text, command lines or local logs. Reporting failure
+must preserve the restoration result and any original exception. Check
+the two destinations separately in the verification environment.
+
 ## 2. Restoration Modes Matrix
 
 The engine supports 10 execution modes configured in `config.yaml`:
