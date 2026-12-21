@@ -86,7 +86,11 @@ def inject_clip(audio, _rate):
     peak = float(np.max(np.abs(audio)))
     ceiling = _clip_ceiling(peak)
     audio[:] = np.clip(audio, -ceiling, ceiling)
-    return [event("clip", start, stop, 3.0) for start, stop in _plateaus(audio[:, 0], ceiling)]
+    return [
+        {**event("clip", start, stop, 3.0), "channel": index}
+        for index, channel in enumerate(audio.T)
+        for start, stop in _plateaus(channel, ceiling)
+    ]
 
 
 def _clip_ceiling(peak):
