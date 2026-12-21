@@ -12,6 +12,12 @@ Use this skill when developing, refactoring, or debugging audio restoration
 algorithms, AI inference pipelines, DSP filters, Dynamic Time Warping (DTW)
 audio alignment, or FFmpeg multiplexing.
 
+## Verified repair test references
+
+Helper edges are in `tests/unit/test_verified_repair_edges.py`.
+The single-signal excess, including the hum reader, is in
+`modules/ear/defect_excess.py` and `tests/unit/test_defect_excess.py`.
+
 ## Restoration Modes Matrix
 
 - **`auto`** -> `*_Auto_Cleaned.<ext>`
@@ -2342,9 +2348,6 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   ordinary-hole floor (`defect_levels`, revision 4). The incumbent is
   never changed. Measure with `scripts/measure_verified_repair.py`
   (`--detected` uses the real map).
-  Helper edges are in `tests/unit/test_verified_repair_edges.py`.
-  The single-signal excess, including the hum reader, is in
-  `modules/ear/defect_excess.py` and `tests/unit/test_defect_excess.py`.
 - Whole-tape repair and print (screens AB, RBP, GAP):
   `two_pass_whole_repair` carries the defect map's click, crackle, clip and
   dropout events into the incumbent single pass, so the repair runs only at
