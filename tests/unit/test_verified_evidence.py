@@ -3,7 +3,16 @@
 import numpy as np
 import pytest
 
-from modules import defect_impulses, defect_levels, verified_consistency, verified_evidence, verified_repair, verified_settle
+from modules import (
+    defect_impulses,
+    defect_levels,
+    verified_consistency,
+    verified_evidence,
+    verified_mutes,
+    verified_repair,
+    verified_settle,
+    verified_window,
+)
 from modules.ear import defect_clip
 
 RATE = 16000
@@ -19,7 +28,8 @@ def test_distant_rebuild_does_not_clear_an_untouched_plateau(sign):
     # Move the global peak but leave every sample around the second run intact.
     repaired[102] = sign * 0.65
     assert before > 0
-    assert defect_clip.clip_excess(repaired[:, 0], event, RATE, 90) == before
+    assert verified_repair._score(repaired, event, RATE, 90) == before
+    assert defect_clip.clip_excess(repaired[:, 0], event, RATE, 90) == 0
     assert not verified_repair._join_allowed(audio, repaired, event, (3 * RATE, 3 * RATE + 5), RATE)
 
 
@@ -241,3 +251,28 @@ def test_mains_shoulders_between_detector_blocks(frequency, margin_ms):
     # Five milliseconds is the permitted repair fade on the clean side.
     for edge in (found["start"], len(t) - found["end"]):
         assert margin - round(0.005 * rate) <= edge <= margin + round(0.02 * rate)
+
+
+def test_final_clip_has_no_synthetic_neighbour():
+    audio = np.full((4 * RATE, 1), 0.79, dtype=np.float32)
+    audio[0] = -0.9
+    audio[-8:] = 0.8
+    event = _event("clip", len(audio) - 8, len(audio))
+    low, high = verified_window.bounds(event, RATE, len(audio))
+    assert low > 0
+    local = verified_window.remap(event, low)
+    ctx = (low, verified_repair._peaks(audio, 0))
+    whole = defect_clip.clip_excess(audio[:, 0], event, RATE, 100)
+    assert verified_repair._score(audio[low:high], local, RATE, 100, ctx) == whole
+
+
+def test_inverted_stereo_mute_reaches_repair():
+    rate = 48000
+    tone = 0.2 * np.sin(2 * np.pi * 1000 * np.arange(rate) / rate)
+    live = np.column_stack((tone, -tone)).astype(np.float32)
+    audio = live.copy()
+    audio[24001:24097] = 0
+    events = verified_mutes.missing(audio, rate, [])
+    assert len(events) == 1
+    assert verified_repair._audible_events(audio, events, rate, 100, {}) == events
+    assert verified_repair._score(live, events[0], rate, 100) == 0

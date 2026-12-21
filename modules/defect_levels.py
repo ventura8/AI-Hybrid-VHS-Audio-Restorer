@@ -55,15 +55,9 @@ def _clip_depth_db(samples, lo, hi):
 
 
 def plateau(samples, peaks):
-    """Check a mapped run against its own crest as well as the channel extremes.
-
-    A different repaired run can now exceed the original ceiling. An unchanged
-    run still contains its own ceiling. Detection still uses whole-file peaks.
-    """
+    """Test the channel extremes used by the independent defect gate."""
     high, low = _plateaus(samples, peaks)
-    local = (samples.max(initial=0), -samples.min(initial=0))
-    local_high, local_low = _plateaus(samples, local)
-    return high | low | local_high | local_low
+    return high | low
 
 
 def _plateaus(samples, peaks):
