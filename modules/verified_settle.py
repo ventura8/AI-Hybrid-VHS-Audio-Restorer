@@ -13,7 +13,7 @@ from itertools import product
 
 import numpy as np
 
-from modules import defect_impulses, event_repair, verified_attempts, verified_window
+from modules import defect_impulses, defect_map, event_repair, verified_attempts, verified_window
 
 CLICK_POST = 1
 CRACKLE_EXTRAS = (2, 4, 6, 8, 12)
@@ -203,7 +203,18 @@ def _advance(previous, held, start):
 
 def _outside(audio, mapped, rate, offset_db):
     """Audible detector spans outside the map, in sample order."""
-    mono = np.asarray(audio, dtype=np.float64).mean(axis=1)
-    clicks = defect_impulses.click_events(mono, rate, 0, (0, len(mono)), 0, offset_db)
+    block = defect_map._block_frames(rate)
+    context = int(defect_map.CONTEXT_S * rate)
+    result = []
+    for start in range(0, len(audio), block):
+        stop = min(start + block, len(audio))
+        low = max(0, start - context)
+        mono = audio[slice(low, stop + context)].mean(axis=1, dtype=np.float64)
+        clicks = defect_impulses.click_events(mono, rate, low, (start, stop), 0, offset_db)
+        result.extend(_unmapped(clicks, mapped))
+    return result
+
+
+def _unmapped(clicks, mapped):
     audible = [(click["start"], click["end"]) for click in clicks if click["meta"].get("audible")]
     return [(lo, hi) for lo, hi in audible if not any(mapped.hits(lo, hi))]

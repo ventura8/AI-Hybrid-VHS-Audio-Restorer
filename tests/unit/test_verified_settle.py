@@ -48,3 +48,29 @@ def test_relocated_click_outside_clip_counts_as_new(monkeypatch):
     monkeypatch.setattr(verified_settle.defect_impulses, "click_events", detect)
     audio = _programme()
     assert verified_settle._new_count(audio, audio, [{"start": 1000, "end": 1100}], RATE, 0.0) == 1
+
+
+def test_settlement_scans_bounded_blocks_with_unique_boundary_ownership(monkeypatch):
+    block = RATE + 137
+    audio = np.zeros((4 * block + 101, 2), dtype=np.float32)
+    audio[[block - 1, 2 * block, 3 * block + 1], :] = 0.8
+    mapped = verified_settle.verified_window.SpanIndex()
+    expected = verified_settle._outside(audio, mapped, RATE, 100.0)
+    assert len(expected) == 3
+    calls = []
+    detector = verified_settle.defect_impulses.click_events
+
+    def detect(samples, rate, offset, core, channel, offset_db):
+        calls.append((offset, core, len(samples)))
+        return detector(samples, rate, offset, core, channel, offset_db)
+
+    monkeypatch.setattr(verified_settle.defect_map, "_block_frames", lambda rate: block)
+    monkeypatch.setattr(verified_settle.defect_impulses, "click_events", detect)
+    assert verified_settle._outside(audio, mapped, RATE, 100.0) == expected
+    assert calls == [
+        (0, (0, block), block + RATE),
+        (block - RATE, (block, 2 * block), block + 2 * RATE),
+        (2 * block - RATE, (2 * block, 3 * block), block + 2 * RATE),
+        (3 * block - RATE, (3 * block, 4 * block), RATE + block + 101),
+        (4 * block - RATE, (4 * block, len(audio)), RATE + 101),
+    ]

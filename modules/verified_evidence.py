@@ -45,8 +45,21 @@ def _held_margin(samples, value):
 
 
 def _clicks(events, audio, rate):
-    clicks = [_impulse(event, audio, rate) for event in events if event["type"] == "click"]
-    return [event for event in clicks if event is not None]
+    proposals = [event for event in events if event["type"] == "click"]
+    mapped = _click_index(proposals)
+    clicks = []
+    for event in proposals:
+        confirmed_click = _impulse(event, audio, rate, mapped)
+        if confirmed_click is not None:
+            clicks.append(confirmed_click)
+    return clicks
+
+
+def _click_index(proposals):
+    mapped = verified_window.SpanIndex()
+    for event in proposals:
+        mapped.add(event["start"], event["end"], event)
+    return mapped
 
 
 def _supported(event, audio, rate):
@@ -96,7 +109,19 @@ def _steady_line(lines, block_s, nominal):
     return np.max(np.abs(spectrum[np.abs(offsets) <= radius])) > 0.65 * np.abs(lines).sum()
 
 
-def _impulse(event, audio, rate):
+def _background(diff, base, event, mapped):
+    """Exclude every four-sample difference touching a neighbouring impulse."""
+    values = np.diff(diff, 2)
+    if mapped is None:
+        return values
+    keep = np.ones(len(values), dtype=bool)
+    for other in mapped.hits(base, base + len(diff) + 1):
+        if other is not event and other["channel"] == event["channel"]:
+            keep[slice(max(0, other["start"] - base - 3), other["end"] - base)] = False
+    return values[keep]
+
+
+def _impulse(event, audio, rate, mapped=None):
     """Reject smooth steps and programme attacks without an isolated slope reversal."""
     if "peak" not in (event.get("meta") or {}):
         return event
@@ -107,7 +132,9 @@ def _impulse(event, audio, rate):
     diff = np.diff(samples.astype(float))
     left = max(0, start - low - 2)
     core = diff[slice(left, left + 12)]
-    outside = np.r_[np.diff(diff[:left], 2), np.diff(diff[slice(left + 12, None)], 2)]
+    before = _background(diff[:left], low, event, mapped)
+    after = _background(diff[slice(left + 12, None)], low + left + 12, event, mapped)
+    outside = np.concatenate((before, after))
     if min(len(outside), len(core)) == 0:
         return None
     if min(core.max(), -core.min()) < 0.35 * np.abs(core).max():

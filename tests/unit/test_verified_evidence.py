@@ -166,3 +166,16 @@ def test_equal_pair_alone_does_not_confirm_a_plateau(samples):
 
 def test_disjoint_click_replacement_counts_as_new_inside_fade():
     assert verified_settle._unmatched([(1000, 1002)], [(1200, 1202)]) == 1
+
+
+@pytest.mark.parametrize("scale", [0.001, 1.0])
+def test_adjacent_mapped_clicks_do_not_mask_each_other(scale):
+    audio = np.zeros((50000, 2), dtype=np.float32)
+    starts = [48000, 48264]
+    audio[starts, 0] = scale
+    events = [_event("click", at, at + 1, peak=at) for at in starts]
+    found = verified_evidence.confirmed(events[::-1], audio, 48000)
+    assert sorted(event["start"] for event in found) == starts
+    assert not verified_evidence.confirmed(events[:1], audio, 48000)
+    events[1]["channel"] = 1
+    assert not verified_evidence.confirmed(events, audio, 48000)
