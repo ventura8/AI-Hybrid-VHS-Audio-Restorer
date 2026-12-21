@@ -3,10 +3,10 @@
 A click fill can unmask a programme transient just past the span, and a crackle
 declick can step at the mapped end. When the repaired tape holds new audible
 clicks outside mapped non-hum spans relative to the source, this pass retries a short
-continuation: one LSAR sample after each click, a widened crackle declick
+continuation: one LSAR sample after each affected click, a widened crackle declick
 inside the guard's fade, then a short fade of each clip end back toward the
-source. A candidate is kept only when every originally audible mapped event
-stays inaudible and the new-click count falls.
+source. A candidate is kept only when every mapped event
+is inaudible and the new-click count falls.
 """
 
 from itertools import product
@@ -34,25 +34,39 @@ def settle(original, repaired, events, rate, offset_db, excess):
 
 def _next_settle(original, repaired, events, rate, offset_db, excess, step):
     """`repaired` when no new click remains, else `step`'s settled copy."""
-    if _new_count(original, repaired, events, rate, offset_db) == 0:
+    runs = verified_window.SpanIndex()
+    for start, stop in _outside_new(original, repaired, events, rate, offset_db):
+        runs.add(start, stop, True)
+    affected = [event for event in events if _near_edge(event, runs)]
+    if not affected:
         return repaired
-    return step(original, repaired, events, rate, offset_db, excess)
+    return step(original, repaired, events, rate, offset_db, excess, affected)
 
 
-def _click_edges(original, repaired, events, rate, offset_db, excess):
-    """One LSAR sample after each click, kept when it settles and mapped events stay clear."""
-    if not any(event.get("type") == "click" for event in events):
+def _near_edge(event, runs):
+    """A join can affect the predictor for one AR history beyond the edit."""
+    start, stop = int(event["start"]), int(event["end"])
+    history = defect_impulses.AR_ORDER
+    if event["type"] == "click":
+        return any(runs.hits(stop, stop + CLICK_POST + history))
+    margin = max(CRACKLE_EXTRAS) if event["type"] == "crackle" else 0
+    return any(runs.hits(start - margin - history, start)) or any(runs.hits(stop, stop + margin + history))
+
+
+def _click_edges(original, repaired, events, rate, offset_db, excess, affected):
+    """One LSAR sample after each affected click, kept when it settles and mapped events stay clear."""
+    if not any(event.get("type") == "click" for event in affected):
         return repaired
-    trial = _post_clicks(repaired, events)
+    trial = _post_clicks(repaired, affected)
     return trial if _accepted(original, repaired, trial, events, rate, offset_db, excess) else repaired
 
 
-def _crackle_edges(original, repaired, events, rate, offset_db, excess):
+def _crackle_edges(original, repaired, events, rate, offset_db, excess, affected):
     """The first widened crackle declick that settles new clicks, else `repaired`."""
-    if not any(event.get("type") == "crackle" for event in events):
+    if not any(event.get("type") == "crackle" for event in affected):
         return repaired
     for extra, threshold, passes in _crackle_grid():
-        trial = _wide_crackle(repaired, events, rate, extra, threshold, passes)
+        trial = _wide_crackle(repaired, affected, rate, extra, threshold, passes)
         if _accepted(original, repaired, trial, events, rate, offset_db, excess):
             return trial
     return repaired
@@ -66,12 +80,12 @@ def _crackle_grid():
         yield extra, CRACKLE_RETRY[0], CRACKLE_RETRY[1]
 
 
-def _clip_edges(original, repaired, events, rate, offset_db, excess):
+def _clip_edges(original, repaired, events, rate, offset_db, excess, affected):
     """The first clip-end fade that settles new clicks, else `repaired`."""
-    if not any(event.get("type") == "clip" for event in events):
+    if not any(event.get("type") == "clip" for event in affected):
         return repaired
     for power, fade in product((1, 2, 4, 0.5), CLIP_FADES):
-        trial = _fade_clips(original, repaired, events, fade, power)
+        trial = _fade_clips(original, repaired, affected, fade, power)
         if _accepted(original, repaired, trial, events, rate, offset_db, excess):
             return trial
     return repaired
@@ -98,7 +112,7 @@ def _fade_one(original, audio, event, fade, power=1):
 
 
 def _post_clicks(audio, events):
-    """`audio` with one LSAR sample after each click span."""
+    """`audio` with one LSAR sample after each affected click span."""
     out = np.array(audio, dtype=np.float32, copy=True)
     for event in events:
         if event.get("type") == "click":
@@ -147,17 +161,11 @@ def _widened(event, length, extra):
 
 
 def _accepted(original, before, trial, events, rate, offset_db, excess):
-    """Whether `trial` clears new clicks and keeps originally audible mapped events inaudible."""
+    """Require fewer outside clicks and silence from every mapped defect."""
     if _new_count(original, trial, events, rate, offset_db) >= _new_count(original, before, events, rate, offset_db):
         return False
-    return _mapped_clear(original, trial, events, rate, offset_db, excess)
-
-
-def _mapped_clear(original, trial, events, rate, offset_db, excess):
-    """Whether every mapped event that was audible on `original` is inaudible on `trial`."""
-    before = _reader(original, rate, offset_db, excess)
     after = _reader(trial, rate, offset_db, excess)
-    return not any(before(event) > 0.0 and after(event) > 0.0 for event in events)
+    return all(after(event) <= 0.0 for event in events)
 
 
 def _reader(audio, rate, offset_db, excess):
@@ -179,13 +187,18 @@ def _reader(audio, rate, offset_db, excess):
 
 def _new_count(original, repaired, events, rate, offset_db):
     """Count unmatched audible spans, even when another peak disappeared."""
+    return sum(1 for _ in _outside_new(original, repaired, events, rate, offset_db))
+
+
+def _outside_new(original, repaired, events, rate, offset_db):
+    """Yield unmatched audible runs outside non-tonal spans."""
     mapped = verified_window.SpanIndex()
     for event in events:
         # A tonal bed can cover the entire tape without explaining any impulse.
         if event.get("type") != "hum":
             mapped.add(int(event["start"]), int(event["end"]), True)
     before = _outside(original, mapped, rate, offset_db)
-    return _unmatched(before, _outside(repaired, mapped, rate, offset_db))
+    return _new_runs(before, _outside(repaired, mapped, rate, offset_db))
 
 
 def _unmatched(before, after):
