@@ -29,6 +29,7 @@ stripped first, so a tape named "Out of Memory" is not treated as one.
 """
 
 import ast
+import os
 import re
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
@@ -274,7 +275,7 @@ def _is_partial(path):
 def _vanished(name):
     """Whether a named work file is gone. An unpublished partial is removed by its own cleanup when a stage
     fails, so its absence says the work directory is gone only with its folder."""
-    path = Path(name)
+    path = Path(os.fsdecode(name))
     if WORK_DIR_MARKER not in str(path):
         return False
     if _is_partial(path):

@@ -1,5 +1,7 @@
 """Regression cases for interrupted and concurrent two-pass jobs."""
 
+import os
+from concurrent.futures import Future
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -9,6 +11,26 @@ from modules import cathar_job_share, config, memory_guard, processing_job_share
 from modules import two_pass_parallel as parallel
 from modules import two_pass_stage_share as share
 from modules import two_pass_switch as switch
+
+
+@pytest.mark.parametrize("folder", ["optional", ".temp_work_test"])
+def test_worker_wrapped_bytes_filename(tmp_path, monkeypatch, folder):
+    log = Mock()
+    monkeypatch.setattr(switch, "log_msg", log)
+    with pytest.raises(FileNotFoundError) as missing:
+        os.stat(os.fsencode(tmp_path / folder / "missing.wav"))
+    failure = RuntimeError("worker failed")
+    failure.__cause__ = missing.value
+    future = Future()
+    future.set_exception(failure)
+    if folder == "optional":
+        assert switch._future_wav("optional", future) is None
+        assert log.call_args.kwargs["level"] == "WARNING"
+    else:
+        with pytest.raises(RuntimeError) as caught:
+            switch._future_wav("required", future)
+        assert caught.value is failure
+        log.assert_not_called()
 
 
 def _short(source, target):
