@@ -1,15 +1,14 @@
 """Pass 2 parallel schedule, second round: overlap, default path and gate order keep the samples."""
 
 import json
-import time
 from pathlib import Path
+from threading import Barrier
 
 import numpy as np
 
 from modules import two_pass, two_pass_parallel
 from modules import two_pass_switch as switch
 from tests.unit.test_two_pass import RATE
-from tests.unit.two_pass_fakes import scaled
 from tests.unit.two_pass_parallel_helpers import APL, CATHAR, SCALE, group_wavs, run_default, run_tape, samples, tape
 
 
@@ -61,22 +60,28 @@ def test_apl_prep_starts_beside_two_cathar_candidates(tmp_path, monkeypatch):
     monkeypatch.setitem(switch.cfg.TWO_PASS_PRESETS, "apl_soft", apl)
     monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_CANDIDATES", [CATHAR, "cathar_hard", "apl_soft"])
     monkeypatch.setattr(two_pass, "_engine_available", lambda _engine: True)
-    monkeypatch.setattr(two_pass, "render", _slow_cathar)
-    monkeypatch.setattr(switch, "_prep_apl", lambda *_a, **_k: started.append(time.perf_counter()))
+    monkeypatch.setitem(SCALE, "region_cathar_hard", SCALE[CATHAR])
+    monkeypatch.setitem(SCALE, "region_apl_soft", SCALE[APL])
+    rendezvous = Barrier(2, timeout=5)
+    render_named = switch._render_named
+
+    def cathar(held, name, overrides):
+        if name == CATHAR:
+            rendezvous.wait()
+        result = render_named(held, name, overrides)
+        started.append(name)
+        return result
+
+    def prepare(_held, name, _overrides):
+        rendezvous.wait()
+        started.append(name)
+
+    monkeypatch.setattr(switch, "_render_named", cathar)
+    monkeypatch.setattr(switch, "_prep_apl", prepare)
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_PARALLEL", True)
     monkeypatch.setattr(two_pass_parallel.cfg, "TWO_PASS_PARALLEL", True)
-    t0 = time.perf_counter()
     assert two_pass.run("auto", tmp_path, original, tmp_path / "v.mkv", tmp_path / "out.mkv", 8.0) is True
-    assert started and started[0] - t0 < 0.25
-
-
-def _slow_cathar(source, folder, engine, strategy, duration=None):
-    """A stub render that holds each cathar call for 0.15 s."""
-    del strategy, duration
-    if engine == CATHAR:
-        time.sleep(0.15)
-    Path(folder).mkdir(parents=True, exist_ok=True)
-    return scaled(source, Path(folder) / f"{engine}.wav", SCALE[engine])
+    assert sorted(started) == ["apl_soft", CATHAR, "cathar_hard"]
 
 
 def test_region_select_early_prepare_matches_serial(tmp_path, monkeypatch):

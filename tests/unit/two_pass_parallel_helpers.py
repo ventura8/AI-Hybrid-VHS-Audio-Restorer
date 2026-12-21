@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from modules import processing, two_pass, two_pass_concurrency, two_pass_parallel
+from modules import processing, ram_reservations, two_pass, two_pass_concurrency, two_pass_parallel
 from modules import two_pass_switch as switch
 from modules.ear import judge
 from modules.vhs_segments import Segmentation
@@ -37,6 +37,8 @@ def tape(tmp_path, monkeypatch, engine=APL):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_REGION_CANDIDATES", [APL, CATHAR])
     monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_SELECT", True)
     monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_CANDIDATES", [APL, CATHAR])
+    monkeypatch.setattr(ram_reservations, "budget_gb", lambda: 64.0)
+    monkeypatch.setattr(ram_reservations, "headroom_gb", lambda: (64.0, 64.0))
     monkeypatch.setattr(two_pass_concurrency, "ram_fits", lambda _need: True)
     monkeypatch.setattr(two_pass_concurrency, "runs_beside", lambda *_a: True)
     monkeypatch.setattr(two_pass_parallel, "_vram_fits", lambda _jobs: True)
