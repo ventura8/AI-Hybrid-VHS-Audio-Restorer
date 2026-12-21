@@ -123,3 +123,31 @@ def test_transient_protection_refuses_to_restore_audible_hum():
     trial[12000] += 0.9
     event = {"type": "hum", "start": 2000, "end": 21000}
     assert verified_settle.settle(original, trial, [event], RATE, 100.0, lambda *_: 1.0) is trial
+
+
+def test_settlement_leaves_a_distant_quiet_click_alone(monkeypatch):
+    original = _programme(3)
+    repaired = original.copy()
+    repaired[3000] += 0.9
+    events = [{"type": "click", "start": end - 2, "end": end} for end in (3000, 17000)]
+
+    def fill(window, start, stop, order):
+        window[start:stop] = original[3000, 0]
+
+    monkeypatch.setattr(verified_settle.event_repair, "interpolate", fill)
+    settled = verified_settle.settle(original, repaired, events, RATE, 100.0, lambda *_: 0.0)
+    np.testing.assert_array_equal(settled, original)
+
+
+def test_settlement_rejects_unmasking_a_quiet_mapped_event():
+    original = _programme()
+    repaired = original.copy()
+    repaired[3000] += 0.9
+    trial = original.copy()
+    trial[3010] += 0.9
+    events = [{"type": "click", "start": 3010, "end": 3015}]
+
+    def excess(audio, event, rate, offset):
+        return float(audio[event["start"], 0] > 0.5)
+
+    assert not verified_settle._accepted(original, repaired, trial, events, RATE, 100.0, excess)
