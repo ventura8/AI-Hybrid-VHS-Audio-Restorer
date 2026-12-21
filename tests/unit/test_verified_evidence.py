@@ -1,0 +1,134 @@
+"""Regression tests for waveform confirmation and bounded verified repair."""
+
+import numpy as np
+import pytest
+
+from modules import verified_consistency, verified_evidence, verified_repair, verified_settle
+
+RATE = 16000
+
+
+def _tone(frequency=310):
+    time = np.arange(2 * RATE) / RATE
+    return (0.1 * np.sin(2 * np.pi * frequency * time)).astype(np.float32)[:, None]
+
+
+def _event(kind, start, end, **meta):
+    return {"type": kind, "start": start, "end": end, "channel": 0, "severity": 20.0, "meta": meta}
+
+
+@pytest.mark.parametrize("scale", [0.001, 1.0])
+def test_local_confirmation_keeps_the_ringing_tail_and_rejects_a_step(scale):
+    audio = _tone()
+    audio[4000:] += 0.1
+    audio[8000:8004, 0] += [0.35, -0.19, 0.12, -0.041]
+    proposals = [_event("click", at, at + 2, peak=at) for at in (4000, 8000)]
+    found = verified_evidence.confirmed(proposals, audio * scale, RATE)
+    assert verified_evidence._impulse(proposals[1], audio * scale, RATE)["end"] == 8004
+    assert found == [{**proposals[1], "end": 8005}]
+
+
+def test_crackle_proposal_needs_a_train_and_owns_its_members():
+    audio = _tone()
+    train = _event("crackle", 100, 23000, clicks=8)
+    clicks = [_event("click", at, at + 1, peak=at) for at in (600, 900, 1170, 1490)]
+    assert not verified_evidence.confirmed([train, *clicks], audio, RATE)
+    for click in clicks:
+        audio[click["start"]] += 0.4
+    assert verified_evidence.confirmed([train, *clicks], audio, RATE) == [{**train, "start": 600, "end": 1491}]
+
+
+def test_a_near_peak_has_no_plateau():
+    audio = _tone()
+    event = _event("clip", 300, 304, samples=4)
+    assert not verified_evidence.confirmed([event], audio, RATE)
+    audio[300:304] = 0.73
+    assert verified_evidence.confirmed([event], audio, RATE) == [event]
+
+
+def test_a_brief_bass_note_does_not_confirm_a_mains_line():
+    audio = _tone()
+    event = _event("hum", 0, len(audio), spans=2, mains_hz=60)
+    audio[:4000] += _tone(60)[:4000]
+    assert not verified_evidence.confirmed([event], audio, RATE)
+    audio[4000:] += _tone(60)[4000:]
+    assert verified_evidence.confirmed([event], audio, RATE) == [event]
+
+
+def test_prediction_reuse_matches_a_fresh_fit_after_the_gap_changes():
+    audio = _tone()
+    event = _event("crackle", 900, 1150)
+    held = verified_consistency.with_prediction(audio, event, RATE)
+    audio[927:930] += 0.2
+    assert verified_consistency.cost(audio, held, RATE) == verified_consistency.cost(audio, event, RATE)
+
+
+def test_copy_search_is_bounded_and_excludes_nearby_damage(monkeypatch):
+    audio = np.zeros((60 * RATE, 1), dtype=np.float32)
+    gap = _event("dropout", 30 * RATE, 30 * RATE + 400)
+    click = _event("click", gap["end"] + 20, gap["end"] + 23)
+
+    def check(window, local, rate, excluded):
+        assert len(window) < len(audio)
+        assert rate == RATE
+        assert (local["end"] + 20, local["end"] + 23) in excluded
+
+    monkeypatch.setattr(verified_repair.verified_copy, "plan_one", check)
+    assert verified_repair._copies(audio, [gap, click], RATE) == [None, None]
+
+
+def test_settling_a_click_only_interpolates_its_post_sample(monkeypatch):
+    audio = _tone()
+    original = audio.copy()
+
+    def fill(window, start, stop, order):
+        assert len(window) < 1024
+        assert stop - start == 1 and order == 16
+        window[:] = 0.75
+        return True
+
+    monkeypatch.setattr(verified_settle.event_repair, "interpolate", fill)
+    verified_settle._post_one(audio, _event("click", 12000, 12002))
+    assert np.flatnonzero(audio != original).tolist() == [12002]
+
+
+def test_a_digital_hold_does_not_consume_quiet_edges():
+    audio = _tone()
+    audio[2000:2160] = 0.0001
+    event = _event("dropout", 1999, 2164)
+    assert verified_evidence.confirmed([event], audio, RATE) == [{**event, "start": 2000, "end": 2160}]
+
+
+def test_sparse_repair_preserves_the_programme_between_impulses():
+    clean = _tone()
+    audio = clean.copy()
+    for start in (2000, 2490, 2780):
+        audio[slice(start, start + 2), 0] += [0.23, -0.12]
+    event = _event("crackle", 1900, 2900)
+    repaired = verified_evidence.interpolate_train(audio, event, RATE)
+    assert np.array_equal(repaired[2010:2480], clean[2010:2480])
+    assert np.linalg.norm(repaired - clean) < np.linalg.norm(audio - clean)
+
+
+def test_long_hum_is_split_without_losing_samples():
+    event = _event("hum", 10, RATE * 75 + 11)
+    pieces = verified_repair._split_hum(event, RATE)
+    assert pieces[0]["start"] == event["start"]
+    assert pieces[-1]["end"] == event["end"]
+    assert all(piece["end"] - piece["start"] <= RATE * verified_repair.HUM_SPLIT_S for piece in pieces)
+    assert all(a["end"] == b["start"] for a, b in zip(pieces, pieces[1:]))
+
+
+def test_settle_clip_check_retains_channel_extrema_outside_the_window():
+    audio = _tone()
+    audio[0] = 0.95
+    audio[-1] = -0.75
+    clip = _event("clip", RATE, RATE + 4)
+
+    def check(window, local, rate, offset, context):
+        assert len(window) < len(audio)
+        assert local["start"] + context[0] == RATE
+        assert context[1] == pytest.approx((0.95, -0.75))
+        return 0.0
+
+    assert verified_settle._reader(audio, RATE, 0.0, check)(clip) == 0.0

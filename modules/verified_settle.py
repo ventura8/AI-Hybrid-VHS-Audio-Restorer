@@ -11,7 +11,7 @@ stays inaudible and the new-click count falls.
 
 import numpy as np
 
-from modules import defect_impulses, event_repair, verified_attempts
+from modules import defect_impulses, event_repair, verified_attempts, verified_window
 
 CLICK_POST = 1
 CRACKLE_EXTRAS = (2, 4, 6, 8, 12)
@@ -101,10 +101,11 @@ def _post_one(audio, event):
     stop = int(event["end"])
     if stop >= len(audio):
         return
+    low, high = max(0, stop - 256), min(len(audio), stop + CLICK_POST + 256)
     for channel in range(audio.shape[1]):
-        window = np.array(audio[:, channel], dtype=np.float64, copy=True)
-        event_repair.interpolate(window, stop, min(len(audio), stop + CLICK_POST), 16)
-        audio[:, channel] = window.astype(np.float32)
+        window = audio[low:high, channel].astype(float)
+        event_repair.interpolate(window, stop - low, stop - low + CLICK_POST, 16)
+        audio[stop, channel] = window[stop - low]
 
 
 def _wide_crackle(audio, events, rate, extra, threshold, passes):
@@ -119,11 +120,13 @@ def _wide_crackle(audio, events, rate, extra, threshold, passes):
 def _wide_one(audio, event, rate, extra, threshold, passes):
     """Declick one widened crackle span in place."""
     wide = _widened(event, len(audio), extra)
-    nxt = verified_attempts._declick_passes(audio, wide, rate, threshold, passes)
+    low, high = verified_window.bounds(wide, rate, len(audio))
+    local = verified_window.remap(wide, low)
+    nxt = verified_attempts._declick_passes(audio[low:high], local, rate, threshold, passes)
     if nxt is None:
         return
     start, stop = int(wide["start"]), int(wide["end"])
-    audio[start:stop] = nxt[start:stop]
+    audio[start:stop] = nxt[slice(start - low, stop - low)]
 
 
 def _widened(event, length, extra):
@@ -142,10 +145,26 @@ def _accepted(original, before, trial, events, rate, offset_db, excess):
 
 def _mapped_clear(original, trial, events, rate, offset_db, excess):
     """Whether every mapped event that was audible on `original` is inaudible on `trial`."""
-    for event in events:
-        if excess(original, event, rate, offset_db) > 0.0 and excess(trial, event, rate, offset_db) > 0.0:
-            return False
-    return True
+    before = _reader(original, rate, offset_db, excess)
+    after = _reader(trial, rate, offset_db, excess)
+    return not any(before(event) > 0.0 and after(event) > 0.0 for event in events)
+
+
+def _reader(audio, rate, offset_db, excess):
+    """Reuse each channel's extrema across all clip checks of this trial."""
+    peaks = {}
+
+    def read(event):
+        if event["type"] != "clip":
+            return excess(audio, event, rate, offset_db)
+        channel = event.get("channel")
+        if channel not in peaks:
+            signal = audio.mean(axis=1, dtype=float) if channel is None else audio[:, channel]
+            peaks[channel] = float(signal.max()), float(signal.min())
+        low, high = verified_window.bounds(event, rate, len(audio))
+        return excess(audio[low:high], verified_window.remap(event, low), rate, offset_db, (low, peaks[channel]))
+
+    return read
 
 
 def _new_count(original, repaired, events, rate, offset_db):

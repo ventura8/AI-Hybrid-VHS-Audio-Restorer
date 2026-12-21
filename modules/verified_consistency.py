@@ -94,13 +94,30 @@ def _ar_mismatch(audio, event, rate):
     start, stop = int(event["start"]), int(event["end"])
     if stop <= start:
         return 0.0
+    prediction = event.get("_prediction")
+    if "_prediction" not in event:
+        prediction = _predict(audio, event, rate)
+    if prediction is None:
+        return 0.0
+    err = _mono(audio[start:stop]) - prediction
+    return float(np.sqrt(np.mean(err**2)))
+
+
+def with_prediction(audio, event, rate):
+    """Reuse the crackle prediction across joins. Only samples outside the gap enter the first fit."""
+    if event["type"] != "crackle":
+        return event
+    return {**event, "_prediction": _predict(audio, event, rate)}
+
+
+def _predict(audio, event, rate):
+    start, stop = int(event["start"]), int(event["end"])
     order = event_repair.gap_order(event_repair.severity_of(event), stop - start, rate)
     mono, local_start, local_stop = _local_mono(audio, start, stop, order)
     predicted = np.array(mono, dtype=np.float64, copy=True)
     if not event_repair.interpolate(predicted, local_start, local_stop, order):
-        return 0.0
-    err = mono[local_start:local_stop] - predicted[local_start:local_stop]
-    return float(np.sqrt(np.mean(err**2))) if len(err) else 0.0
+        return None
+    return predicted[local_start:local_stop]
 
 
 def _local_mono(audio, start, stop, order):
