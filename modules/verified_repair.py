@@ -483,11 +483,13 @@ def _audible(audio, event, rate, offset_db, peaks):
 
 
 def _score(audio, event, rate, offset_db, ctx=None):
-    """The ear's audible excess of `event` on the louder channel, or the mono mix for a shared event."""
+    """Score the named channel, pooling channel power for shared dropouts."""
     if ctx is None and event["type"] != "clip":
         low, high = verified_window.bounds(event, rate, len(audio))
         audio, event = audio[low:high], verified_window.remap(event, low)
-    signal = verified_window.score_signal(_event_signal(audio, event), event, ctx)
+    signal = _event_signal(audio, event)
+    if event["type"] == "clip":
+        return verified_window.clip_excess(signal, event, rate, offset_db, None if ctx is None else ctx[1])
     return defect_excess.event_excess(signal, event, rate, offset_db)
 
 
@@ -497,8 +499,14 @@ def _peaks(audio, channel=None):
     return float(np.max(mono)), float(np.min(mono))
 
 
+def _shared_dropout(event):
+    return event.get("type") == "dropout" and event.get("channel") is None
+
+
 def _event_signal(audio, event):
-    """The channel `event` names, or the mean of every channel."""
+    """Keep all channels for shared dropout power, otherwise use the named channel or mix."""
+    if _shared_dropout(event):
+        return audio
     channel = event.get("channel")
     if isinstance(channel, int) and not isinstance(channel, bool) and 0 <= channel < audio.shape[1]:
         return np.asarray(audio[:, channel], dtype=np.float64)

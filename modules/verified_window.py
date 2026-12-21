@@ -8,10 +8,11 @@ window; only the changed span is written back.
 
 import numpy as np
 
-from modules import event_repair, gap_similarity, verified_guard
+from modules import defect_levels, event_repair, gap_similarity, verified_guard
 from modules.defect_audibility import HALF_WINDOW
 from modules.defect_impulses import AR_FRAME
 from modules.defect_levels import DROPOUT_CONTEXT_S
+from modules.ear import defect_clip
 
 WIDEN_MAX = 64
 SCORE_PAD = 2048
@@ -77,14 +78,11 @@ def _blocks(low, high):
 
 
 def waves(windows):
-    """First-fit in input order, considering only earlier windows in the same blocks."""
+    """Run each window after every earlier overlap, using only local block queries."""
     held = []
     occupied = SpanIndex()
     for index, (low, high) in enumerate(windows):
-        busy = set(occupied.hits(low, high))
-        slot = 0
-        while slot in busy:
-            slot += 1
+        slot = 1 + max(occupied.hits(low, high), default=-1)
         if slot == len(held):
             held.append([])
         held[slot].append(index)
@@ -110,24 +108,22 @@ def _margin(event, start, stop, rate):
     return max(needed)
 
 
-def score_signal(signal, event, ctx):
-    """`signal`, with the tape's clip peaks appended when scoring a windowed clip."""
-    if event.get("type") != "clip" or ctx is None:
-        return signal
-    return _with_peaks(signal, ctx[1])
+def clip_excess(signal, event, rate, offset_db, peaks):
+    """Score only real samples, keeping distant extrema separate from the masking reference."""
+    start, stop = int(event["start"]), int(event["end"])
+    piece = signal[start:stop]
+    mask = _verified_plateau(piece, peaks)
+    runs = [(start + lo, start + hi) for lo, hi in defect_clip._runs(mask) if hi - lo >= defect_levels.CLIP_MIN_RUN]
+    if not runs:
+        return 0.0
+    missing = defect_clip.missing_overshoot(signal, runs)
+    return max(0.0, defect_clip._nmr_db(signal, missing, event, rate, offset_db))
 
 
-def _with_peaks(signal, peaks):
-    """`signal` with any missing file-wide clip peak appended past the event."""
-    extra = _missing_peaks(signal, peaks)
-    return signal if extra.size == 0 else np.concatenate([signal, extra])
-
-
-def _missing_peaks(signal, peaks):
-    """The file-wide max and min that `signal` does not already hold."""
-    extra = []
-    if float(np.max(signal)) < peaks[0]:
-        extra.append(peaks[0])
-    if float(np.min(signal)) > peaks[1]:
-        extra.append(peaks[1])
-    return np.asarray(extra, dtype=np.float64)
+def _verified_plateau(piece, peaks):
+    """A rebuilt crest elsewhere cannot clear a mapped run at its own ceiling."""
+    local = (piece.max(initial=0), -piece.min(initial=0))
+    mask = defect_levels.plateau(piece, local)
+    if peaks is None:
+        return mask
+    return mask | defect_levels.plateau(piece, (max(local[0], peaks[0]), max(local[1], -peaks[1])))
