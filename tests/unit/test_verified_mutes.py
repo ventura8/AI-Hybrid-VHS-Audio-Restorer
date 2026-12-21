@@ -1,9 +1,10 @@
 """Short digital mutes in verified repair with an ordinary pass-one map."""
 
 import numpy as np
+import pytest
 import soundfile as sf
 
-from modules import verified_mutes, verified_repair
+from modules import two_pass_presets, verified_mutes, verified_repair
 
 RATE = 16000
 
@@ -57,3 +58,23 @@ def test_empty_map_reaches_both_production_mute_scans(tmp_path, monkeypatch):
     for path in (repaired, unmasked):
         assert path != source
         np.testing.assert_array_equal(sf.read(path)[0], expected)
+
+
+@pytest.mark.parametrize("preset", ["planned_apl", "planned_cathar"])
+def test_planned_overlay_recovers_unmapped_mute_without_touching_safe_source(tmp_path, monkeypatch, preset):
+    parent = {"two_pass_verified_repair": False}
+    monkeypatch.setattr(verified_repair.cfg, "TWO_PASS_VERIFIED_REPAIR", False)
+    audio = _programme()
+    start, stop = RATE - 11, RATE + 24
+    audio[start:stop] = 0
+    source = tmp_path / "source.wav"
+    sf.write(source, audio, RATE, subtype="FLOAT")
+    strategy = {"defect_map": {"version": 2, "sample_rate": RATE, "events": []}}
+    safe, _ = verified_repair.after_precondition(source, strategy, tmp_path / "incumbent")
+    child = two_pass_presets.overlay(parent, two_pass_presets.default_presets()[preset]["overrides"])
+    with monkeypatch.context() as local:
+        local.setattr(verified_repair.cfg, "TWO_PASS_VERIFIED_REPAIR", child["two_pass_verified_repair"])
+        repaired, _ = verified_repair.after_precondition(source, strategy, tmp_path / preset)
+    np.testing.assert_array_equal(sf.read(safe)[0], audio)
+    assert np.any(sf.read(repaired)[0][start:stop])
+    assert not verified_repair.enabled()
