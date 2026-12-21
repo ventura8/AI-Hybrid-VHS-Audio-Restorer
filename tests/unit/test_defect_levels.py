@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from modules import defect_impulses, defect_levels
+from modules import defect_impulses, defect_levels, defect_map
 from tests.unit.defect_audio import RATE, SEEDS, clipped, column, fields, found, noise, recall, with_dropouts
 
 
@@ -90,6 +90,24 @@ def test_dropout_rule_on_a_buffer_shorter_than_a_frame():
     assert len(defect_levels._local_floor(np.zeros(10), RATE, 3, 88)) == 3
 
 
+def test_a_short_digital_mute_hole_is_kept_and_a_bass_trough_is_not():
+    frame = max(1, int(defect_levels.DROPOUT_FRAME_S * RATE))
+    mute, trough, mask = _short_hole_levels()
+    assert defect_levels._holes(mask, 0, frame, (0, 8 * frame), mute) == [(3, 4)]
+    assert defect_levels._holes(mask, 0, frame, (0, 8 * frame), trough) == []
+
+
+def _short_hole_levels():
+    """`(mute levels, trough levels, one-frame mask)` for the short-hole rule."""
+    levels = np.full(8, -30.0)
+    mute, trough = levels.copy(), levels.copy()
+    mute[3] = defect_levels.LEVEL_FLOOR_DBFS
+    trough[3] = -45.0
+    mask = np.zeros(8, dtype=bool)
+    mask[3] = True
+    return mute, trough, mask
+
+
 def test_silent_window_checks_every_channel_including_trailing_samples():
     frame = max(1, int(defect_levels.DROPOUT_FRAME_S * RATE))
     stereo = np.zeros((10 * frame + 10, 2))
@@ -98,3 +116,15 @@ def test_silent_window_checks_every_channel_including_trailing_samples():
     stereo[-5:] = (0.125, -0.125)
     defect_levels.dropout_events(stereo.mean(axis=1), RATE, 0, (0, len(stereo)), windows, stereo)
     assert windows == [(0, 10 * frame + 10), (0, 10 * frame + 5)]
+
+
+def test_short_mute_is_exclusive_to_verified_maps(monkeypatch):
+    samples = np.tile([0.032, -0.032], 48000)
+    samples[48000:48096] = 0
+    monkeypatch.setattr(defect_levels.cfg, "TWO_PASS_VERIFIED_REPAIR", False)
+    ordinary = defect_map.settings_digest()
+    assert not defect_levels.dropout_events(samples, 48000, 0, (0, len(samples)))
+    monkeypatch.setattr(defect_levels.cfg, "TWO_PASS_VERIFIED_REPAIR", True)
+    assert ordinary != defect_map.settings_digest()
+    events = defect_levels.dropout_events(samples, 48000, 0, (0, len(samples)))
+    assert [(e["start"], e["end"]) for e in events] == [(48000, 48096)]

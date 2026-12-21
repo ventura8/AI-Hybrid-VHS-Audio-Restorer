@@ -298,10 +298,17 @@ alignment:
   anti-gaming rules.
   `two_pass_verified_repair` (off) repairs every audible mapped click,
   crackle, dropout, clip run and hum span once on the planned candidates'
-  shared pre-conditioned source, keeps the lowest residual attempt, skips
-  the engines' own repairs of those events, and repairs again any event the
-  denoise unmasks. The incumbent is never changed
-  (`modules/verified_repair.py`).
+  shared pre-conditioned source, keeps a clearing residual attempt (ear
+  check refuses a rewrite that does not make an audible defect
+  inaudible), skips the engines' own repairs of those events, and repairs
+  again any event the denoise unmasks. Each event is tried on a bounded
+  window and written back alone; planned APL and cathar share one locked
+  cache file. A join less consistent than the original is refused for
+  every kind, a click on a clip or dropout span is left for that repair,
+  a leftover click or crackle is retried from the original widened span,
+  an over-wide crackle is trimmed to its dense click cluster, and new
+  audible clicks at a span edge are settled. The incumbent is never
+  changed (`modules/verified_repair.py`).
   PENDING: MODELS. A mono source is written as
   dual-mono stereo, panned
   before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass

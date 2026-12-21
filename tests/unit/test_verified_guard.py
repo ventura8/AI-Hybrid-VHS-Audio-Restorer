@@ -66,3 +66,10 @@ def test_the_fade_stays_inside_the_span_and_leaves_the_rest_identical():
 def test_a_shape_mismatch_is_refused():
     before = _tone()
     assert not verified_guard.accepted(before, before[:100], SPAN, RATE)
+
+
+def test_the_ear_refuses_a_repair_that_does_not_clear_an_audible_defect():
+    assert verified_guard.clears_audible(1.5, 0.0)
+    assert not verified_guard.clears_audible(1.5, 0.2)
+    assert not verified_guard.clears_audible(0.0, 0.0)
+    assert not verified_guard.clears_audible(-0.1, 0.0)

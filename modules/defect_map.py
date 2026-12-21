@@ -281,6 +281,7 @@ def settings_digest(linear=None):
     document = {module.__name__: _constants(module) for module in detectors}
     document["critical_level_db"] = repr(defect_audibility.hiss_floor.L_CRIT_DB)
     document["two_pass_hop_ms"] = repr(cfg.TWO_PASS_HOP_MS)
+    document["short_mutes"] = cfg.TWO_PASS_VERIFIED_REPAIR
     if cfg.DEFECT_PUMP_FULLBAND:
         document[defect_pump_fullband.__name__] = _constants(defect_pump_fullband)
     if cfg.TWO_PASS_LINEAR_HISS_CAP if linear is None else linear:
