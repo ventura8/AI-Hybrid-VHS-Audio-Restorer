@@ -191,3 +191,17 @@ def test_verified_repair_asks_pass_one_for_the_map(monkeypatch):
     assert two_pass_maps._keys_want_map()
     assert "hum" in two_pass_maps.map_kinds()
     assert "click" in two_pass_maps.whole_kinds()
+
+
+def test_non_daemon_worker_does_not_spawn_nested_pool(monkeypatch):
+    process = verified_repair.multiprocessing
+    monkeypatch.setattr(process, "parent_process", lambda: None)
+    assert verified_repair._parallel_ok(verified_repair.PARALLEL_MIN)
+    monkeypatch.setattr(process, "parent_process", object)
+    assert not verified_repair._parallel_ok(verified_repair.PARALLEL_MIN)
+
+
+def test_copy_envelope_preserves_strided_channel_and_partial_batch():
+    audio = np.random.default_rng(42).normal(size=(150003, 2)).astype(np.float32)
+    expected = np.abs(audio[:150000, 1].astype(np.float64).reshape(-1, 50)).mean(axis=1)
+    np.testing.assert_array_equal(verified_repair.verified_copy._envelope(audio[:, 1], 50), expected)

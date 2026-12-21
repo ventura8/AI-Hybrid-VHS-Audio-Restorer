@@ -39,8 +39,13 @@ def _envelope(channel, hop):
     usable = len(channel) - (len(channel) % hop)
     if usable < hop:
         return np.abs(np.asarray(channel, dtype=np.float64))
-    blocks = np.asarray(channel[:usable], dtype=np.float64).reshape(-1, hop)
-    return np.mean(np.abs(blocks), axis=1)
+    blocks = channel[:usable].reshape(-1, hop)
+    envelope = np.empty(len(blocks))
+    batch_size = max(1, 65536 // hop)
+    for start in range(0, len(blocks), batch_size):
+        batch = slice(start, start + batch_size)
+        envelope[batch] = np.mean(np.abs(blocks[batch], dtype=np.float64), axis=1)
+    return envelope
 
 
 def _exclude(events):

@@ -275,7 +275,8 @@ def _parallel_ok(count):
     """Whether this wave may start a process pool."""
     if count < PARALLEL_MIN or multiprocessing.current_process().daemon:
         return False
-    return True
+    # Executor workers are non-daemonic but already share the outer pool memory budget.
+    return multiprocessing.parent_process() is None
 
 
 def _repair_job(job):
