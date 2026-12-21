@@ -6,6 +6,17 @@
 [![Quality Gate][quality-badge]][quality]
 [![Downloads][downloads-badge]][releases]
 
+## Two-pass restoration
+
+By default, `auto`, `auto_pure_linear` and `cathar` analyse the whole tape
+once. The ear keeps the usual restoration wherever a change fails its
+checks or offers no improvement.
+
+The optional PLAN setup restores the full tape twice more. Both
+`planned_apl` and `planned_cathar` use the same analysis. The ear chooses
+by region and blends gains at the joins. Each version keeps the context
+of the full recording. See [two-pass settings][two-pass].
+
 ## Documentation
 
 - [README.md](README.md) - General overview and usage.
@@ -480,6 +491,10 @@ powershell -ExecutionPolicy Bypass -File .\install_dependencies.ps1
 
 ## Usage
 
+[Better Stack diagnostics](docs/better_stack.md) are optional and off by
+default. You can enable error reporting and usage analytics separately.
+Audio, video, file names and exception messages stay on the machine.
+
 ### Option A: Drag & Drop (GUI / Desktop)
 
 - **Linux / macOS**: Pass video file paths to `./start.sh "path/to/video.mp4"`.
@@ -606,3 +621,4 @@ Both local validation and CI fail when either gate is violated.
 [quality]: https://sonarcloud.io/summary/new_code?id=ventura8_AI-Hybrid-VHS-Audio-Restorer
 [quality-badge]: https://sonarcloud.io/api/project_badges/measure?project=ventura8_AI-Hybrid-VHS-Audio-Restorer&metric=alert_status
 [releases]: https://github.com/ventura8/AI-Hybrid-VHS-Audio-Restorer/releases
+[two-pass]: docs/configuration.md#two-pass-restoration

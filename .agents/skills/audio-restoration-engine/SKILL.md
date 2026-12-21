@@ -2513,3 +2513,15 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   Keep sweep/runtime processes under ~4 GB of commit:
   a 3 h stereo float64 run committed 17 GB beside the render campaign;
   time 10 minutes and extrapolate.
+
+## Whole-tape PLAN candidates
+
+For the PLAN comparison set `two_pass_region_select` and both gate keys
+(`two_pass_gate_strict`, `two_pass_gate_defects`) to true. Use
+`two_pass_region_candidates: [planned_apl, planned_cathar]`. Turn off
+`two_pass_engine_candidate` and `two_pass_engine_ear_pick`. The latter
+can still render the other engine on a group in auto. Leave group
+presets, search and model switching off. The two presets request verified
+repair themselves. Leave the global repair key off so the incumbent
+remains the reference. These are screen settings until the ear passes
+the comparison.

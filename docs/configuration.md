@@ -7,6 +7,15 @@
   levels (1.0), `process_mode: auto`, and standard video extensions
   (`.mp4`, `.mkv`, `.avi`, `.mov`, `.mpg`, `.mpeg`, `.ts`, `.m2ts`).
 
+## Optional diagnostics
+
+[Better Stack reporting](better_stack.md) is off by default. To enable it,
+supply a project ingestion credential for Errors, Logs or both and set
+`AI_RESTORE_DIAGNOSTICS=1`. Set it to `0` to stop reporting. Analytics
+cover outcomes, retries, elapsed time and the configured mode. Errors
+include a stage, category and application frames. Audio, video, file names,
+paths, exception messages and raw logs stay local.
+
 ## Process Modes
 
 - `auto_pure_linear`: - Full-mix pure-denoising mode for natural
@@ -408,6 +417,22 @@ restore a tape in two passes (`modules/two_pass.py`). The user asked for it on
 2026-12-01: pass 1 reads the whole tape's VHS noise and damage with the AI
 human ear, pass 2 configures each part of the tape on its own.
 
+**Whole-tape region selection (PLAN, off).** Pass 1 analyses the tape
+once. Pass 2 keeps the usual whole-tape restoration as the safe version
+(the incumbent). Set `two_pass_region_select` to true and replace the
+default `two_pass_region_candidates` list (`auto_pure_linear`, `cathar`)
+with `[planned_apl, planned_cathar]`. Both presets follow the same map of
+defects and learn their noise prints after repair. The ear compares each
+region with the incumbent. A winning span blends in the gain domain.
+Otherwise the incumbent stays.
+
+For whole-tape renders only, set `two_pass_engine_candidate` and
+`two_pass_engine_ear_pick` to false (both default to true). Leave group
+presets and model candidates empty, search off and model switching off.
+With these settings no engine restores a bare section. Region selection
+alone still allows group renders. In `auto`, the separate engine ear pick
+can render the other engine for groups of at least 45 s by default.
+
 **Pass 1** (`modules/vhs_analysis.py`) streams the whole `original.wav` in
 60 s blocks and writes a row every `two_pass_hop_ms` (100 ms). Each row holds
 the ear's own source readings, which moved into the app as `modules/ear/`:
@@ -474,7 +499,7 @@ takes 1.4 s and 4.6 s since; `pelt` takes 0.03 s and 0.10 s. The run starts
 and cuts match the first version's on seeded tapes
 (`tests/unit/test_v152_bocpd_speed.py`).
 
-**Pass 2** renders each group of scenes as one file. A group shares a noise
+**Pass 2** normally renders each group as one file. A group shares a noise
 cluster, a route and a damage profile. The file is the group's scenes, each
 padded with `two_pass_pad_s` (10 s) of real audio on either side, so the
 noise prints learn from all of a recording's material. The scanner runs on
@@ -612,8 +637,8 @@ is the tape's own skips that render: the incumbent span stands for it, and
 the gate weighs it against the other engine (rendered only where the ear
 pick asks for it, with no ear pick between the two) and the presets. With
 neither, the group keeps the incumbent. A group sent to another engine (the
-damage rule) still renders it. Whether to turn it off waits for the
-experiment's data and the ear's confirmation.
+damage rule) still renders it unless region selection is on. With region
+selection, whole-tape versions stand in for either engine.
 
 **Judging the group's own span** (`two_pass_judge_own_span`, off until the
 ear confirms it). The gate reads the padded group file, so up to 20 s of
@@ -2247,6 +2272,10 @@ learns into a staging folder of its own and renames it to that name in one
 step. Should learning the prints fail, the choice is left out with a WARNING,
 as a failed render is. The incumbent gate still decides.
 
+MODELS tripped and stays off. On 49 of 52 held-out clips, the ear found
+one material trip (`hiss_pause_margin_db`) and five strict trips. On 12 of
+18 local clips it found one strict trip.
+
 **Region choice** (`two_pass_region_select`, false, and
 `two_pass_region_candidates`, engines or preset names, both engines by
 default). The whole tape is rendered once more per candidate (the incumbent's
@@ -2694,6 +2723,10 @@ incomplete the candidate renders.
 `scripts/check_two_pass_identity.py` renders given clips in a baseline
 checkout and this one and compares decoded samples.
 
+In round one, the seven-minute SOTI tape took 559 s instead of 805 s.
+Every decoded sample matched. In round two, all 8 of 8 clips matched
+sample for sample. Round two was not timed.
+
 ### Concurrent cathar renders
 
 `two_pass_concurrent_cathar` (on) renders two-pass's cathar
@@ -2821,7 +2854,7 @@ renders"). The ear's confirmation campaign
 | `two_pass_control_curves` | off: the tuner learned an empty table |
 | `two_pass_region_select` | PENDING |
 | `two_pass_model_switch` | tripped (MODEL, 0 material, 3 strict): off |
-| `two_pass_model_candidates` | tripped (MODEL, 0 material, 3 strict): off |
+| `two_pass_model_candidates` | MODELS tripped. The list stays empty. |
 | `two_pass_gate_whole_file_check` | tripped (0 material, 2 strict): off |
 | `two_pass_gate_whole_file_cumulative` | PENDING (with the check on) |
 | `two_pass_gate_strict` | PENDING |

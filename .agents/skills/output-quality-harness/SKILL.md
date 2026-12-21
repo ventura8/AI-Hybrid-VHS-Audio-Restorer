@@ -4151,3 +4151,16 @@ incomplete, never a tie.
   record is unread, not legacy-compatible. A no-regression tie also does not
   ship: at least one set must lower its total ranked distance beyond the
   readings' tie bands.
+
+## MODELS and PLAN checks
+
+MODELS is separate from MODEL. MODELS stayed off. On 49 of 52 held-out
+clips scored it had five strict trips and one material trip on
+`hiss_pause_margin_db`. The local check scored 12 of 18 clips and had
+one strict trip. Never count an incomplete screen as a pass.
+
+For verified hum, keep clean margins and count new clicks within the
+tonal span. Equal before and after counts can hide a moved click. Match
+spans one to one and test the samples outside repairs. On the v1.5.2
+round 10 detector run, a four-second map grid included both clean margins
+on a 15 s speech clip. The check found four new clicks across 16 clips.

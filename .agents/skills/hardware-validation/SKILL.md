@@ -134,3 +134,12 @@ To diagnose the next one: copy the minidumps out of `C:\Windows\Minidump`
 from a UAC-elevated shell, open them with WinDbg's `cdbX64` alias, and look
 in `C:\Windows\LiveKernelReports` for TDRs. Event 6008's "previous shutdown"
 time is a stale heartbeat: take the crash time from Kernel-Power 41.
+
+## Pass 2 sample identity
+
+Use `scripts/check_two_pass_identity.py` with a pinned baseline checkout,
+the same source clips and a fresh output directory. Compare decoded
+samples before claiming a speed gain. In the first v1.5.2 comparison the
+seven-minute SOTI tape took 559 s versus 805 s with identical samples.
+All eight second-round clips matched. That round recorded no timing.
+Keep subsequent measurements separate from those two results.

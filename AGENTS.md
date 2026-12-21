@@ -123,7 +123,7 @@ alignment:
   tape where the hiss floor (3-8 kHz, 8 kHz up), the hum, the whistle, the
   channel state, the damage or the route steps, and a cut stands only on a
   local step at its final row (`modules/vhs_segments.py`, never fixed
-  windows). Pass 2 renders each group of alike scenes with its own scanner
+  windows). By default pass 2 renders each group with its own scanner
   strategy, level-matched to its source; in `auto` a group keeps the tape's
   engine unless the ear (`modules/ear/judge.py`, at `ear_listener` "user",
   86.8 dB SPL) prefers the other. The single pass is the incumbent: rendered
@@ -227,8 +227,9 @@ alignment:
   at 50.2 GB in its whole-file SPADE declip (the summed RSS of both
   per-channel processes), `auto` at 17.35 GB (APL stages
   7.6 GB); 3-4 h (APL about 21-28 GB, cathar about 138-184 GB) is a linear
-  extrapolation, not measured. Chunked declip is pending
-  (`docs/configuration.md`, "Two-pass v2 status").
+  extrapolation, not measured. Declipping uses chunks when
+  requested or when its estimate exceeds total RAM less the reserve
+  (`docs/configuration.md`, "Pass 2 parallel schedule").
   The user's rule (2026-12-03): a 3-4 h tape must restore inside 64 GB,
   the machine the app runs on, so no stage may hold a whole long tape's
   working set at once. Long-tape memory test: `docs/validation.md`.
@@ -309,7 +310,7 @@ alignment:
   an over-wide crackle is trimmed to its dense click cluster, and new
   audible clicks at a span edge are settled. The incumbent is never
   changed (`modules/verified_repair.py`).
-  PENDING: MODELS. A mono source is written as
+  MODELS tripped. Keep the model list empty. A mono source is written as
   dual-mono stereo, panned
   before loudnorm (`mono_to_stereo`). See `docs/configuration.md`, "Two-Pass
   Restoration". Two-pass never caps or skips candidates to save time: no time
@@ -346,6 +347,32 @@ alignment:
   the screens: output-quality-harness skill, "v1.5.2 screens".
 
 ______________________________________________________________________
+
+**Whole-tape region selection (PLAN, off).** Pass 1 analyses the tape
+once. Pass 2 keeps the usual whole-tape restoration as the safe version
+(the incumbent). Set `two_pass_region_select` to true and replace the
+default `two_pass_region_candidates` list (`auto_pure_linear`, `cathar`)
+with `[planned_apl, planned_cathar]`. Both presets follow the same map of
+defects and learn their noise prints after repair. The ear compares each
+region with the incumbent. A winning span blends in the gain domain.
+Otherwise the incumbent stays.
+
+For whole-tape renders only, set `two_pass_engine_candidate` and
+`two_pass_engine_ear_pick` to false (both default to true). Leave group
+presets and model candidates empty, search off and model switching off.
+With these settings no engine restores a bare section. Region selection
+alone still allows group renders. In `auto`, the separate engine ear pick
+can render the other engine for groups of at least 45 s by default.
+
+## Optional diagnostics
+
+Better Stack is off by default. Only `AI_RESTORE_DIAGNOSTICS=1` with a
+VHS ingestion credential enables it. See `docs/better_stack.md`. Keep
+credentials outside the repo. CI and pytest send nothing. Use bounded
+event names, counts, timings and application frames. Never send paths,
+media, exception text, command lines or local logs. Reporting failure
+must preserve the restoration result and any original exception. Check
+the two destinations separately in the verification environment.
 
 ## 2. Restoration Modes Matrix
 
