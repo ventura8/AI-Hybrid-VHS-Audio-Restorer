@@ -201,3 +201,11 @@ poetry run python tests/tooling/quality_gate.py
 1. **Byte-Identity on Float WAVs**: libsndfile writes the write time into 4
    bytes of a float WAV's PEAK chunk, so two identical renders differ there.
    Compare through `tests/unit/wav_bytes.py`, which zeroes those bytes.
+
+## Mocked parallel batches
+
+When a test mocks every child and checks only the batch result, give
+`batch_free_memory.free_gb` an ample reading in that test. On the NUC a
+mocked 600 s file still requested 21.85 GiB plus the margin with 19.2 GiB
+available, so each attempt waited the full 120 s. Keep the real admission
+logic in memory-gate tests and in the application.

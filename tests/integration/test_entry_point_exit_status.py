@@ -138,6 +138,8 @@ def test_the_parallel_batch_returns_its_failures(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(entry, "TWO_PASS_ENABLE", False)
     with (
+        # Mocked children allocate nothing. Keep this status test independent of the host's current free memory.
+        patch.object(entry.batch_free_memory, "free_gb", return_value=(1000.0, 1000.0)),
         patch.object(entry, "_restore_in_child", side_effect=lambda path, *_args, **_kwargs: 0 if path.name == "a.mp4" else 1),
         patch.object(entry, "get_video_duration_sec", return_value=600.0),
     ):
