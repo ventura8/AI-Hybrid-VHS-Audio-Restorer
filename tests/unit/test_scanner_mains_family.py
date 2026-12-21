@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import numpy as np
 import pytest
+import soundfile as sf
 
 from modules import auto_scanner, cathar, filters, hum_cancel, mains_vote, spectral_denoise
 
@@ -209,7 +210,8 @@ def test_an_unreadable_tape_is_logged_as_a_fallback(tmp_path):
 @pytest.mark.parametrize(("time_map", "read_name"), [("wow_warp.npz", "wow.wav"), ("no_map.json", "o.wav")])
 def test_two_pass_reads_the_file_the_incumbent_scans(tmp_path, time_map, read_name):
     """run hands tape_family the same file its tape scan and the incumbent read, not a pre-conditioned copy: the
-    wow-corrected copy when a scene was corrected (its time map saved beside it), the source itself when none was."""
+    wow-corrected copy when a scene was corrected (its time map saved beside it), the source itself when none was.
+    Parallel pass 2 prepares groups beside the incumbent, so that prepare is stubbed with _pass_two."""
     from contextlib import contextmanager
 
     from modules import two_pass
@@ -233,10 +235,12 @@ def test_two_pass_reads_the_file_the_incumbent_scans(tmp_path, time_map, read_na
     mock_incumbent = type("Inc", (), {})()
     damage = {"crackle": False, "clipped": False, "dropouts": 0}
     scenes = [Scene(0, 100, "recording", 0, "speech", {}, damage), Scene(100, 200, "recording", 1, "speech", {}, damage)]
-    corrected = tmp_path / "wow.wav"
-    corrected.write_bytes(b"")
-    (tmp_path / time_map).write_bytes(b"")
+    silent = np.zeros(200, dtype=np.float32)
     source = tmp_path / "o.wav"
+    corrected = tmp_path / "wow.wav"
+    sf.write(str(source), silent, RATE, subtype="FLOAT")
+    sf.write(str(corrected), silent, RATE, subtype="FLOAT")
+    (tmp_path / time_map).write_bytes(b"")
     expected = tmp_path / read_name
     with (
         patch.object(two_pass, "_segmentation", return_value=Segmentation(RATE, scenes, [])),
@@ -246,6 +250,7 @@ def test_two_pass_reads_the_file_the_incumbent_scans(tmp_path, time_map, read_na
         patch.object(two_pass, "render_incumbent", side_effect=_incumbent),
         patch.object(two_pass.two_pass_switch, "render_alternates", return_value=[]),
         patch.object(two_pass.mains_vote, "tape_family", _family),
+        patch.object(two_pass, "_early_groups", return_value=None),
         patch.object(two_pass, "_pass_two", return_value=(corrected, "shift")),
         patch.object(two_pass, "_mux"),
         patch.object(two_pass, "log_msg"),

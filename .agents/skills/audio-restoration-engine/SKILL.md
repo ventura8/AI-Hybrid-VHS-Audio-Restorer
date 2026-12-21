@@ -2084,7 +2084,9 @@ each loaded separator (`separator_cache.hold_job`), a candidate proven to
 be the incumbent (`modules/two_pass_skip.py`) reuses that audio as a tie,
 group files are prepared and scanned beside the incumbent, and the gate
 may judge candidates and groups in parallel after reading the source once
-and sharing its STFT. Off is serial. Proof:
+and sharing its STFT. Off is serial. A unit test that stubs `_pass_two`
+still reaches `_early_groups`, which opens the tape WAV; stub that
+prepare too, or take the serial schedule. Proof:
 `tests/unit/test_two_pass_parallel.py`,
 `tests/unit/test_two_pass_parallel_round2.py` and
 `scripts/check_two_pass_identity.py`.

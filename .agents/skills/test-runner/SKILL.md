@@ -172,6 +172,17 @@ poetry run python tests/tooling/quality_gate.py
   left `modules/ear/defect_excess.py` at 76.19 %: 5 of 21 statements,
   all of `_hum_excess`, unread. `event_excess` for a hum event is
   covered in `test_defect_excess.py`.
+- **Linux gate4_1 two-pass family test (2026-12-21).** With
+  `two_pass_parallel` on, `two_pass.run` prepares groups beside the
+  incumbent (`_early_groups` -> `_prepare_group` ->
+  `write_group_source`). A test that stubs `_pass_two` still reaches
+  that prepare. `test_two_pass_reads_the_file_the_incumbent_scans`
+  wrote empty or missing WAVs and failed there
+  (`Format not recognised` / `System error`). Stub `_early_groups`
+  with `_pass_two`, and write a real WAV for any path the run may
+  open. A serial-only stub of `TWO_PASS_PARALLEL` is the other
+  choice (`test_two_pass_resume.py`); the family test keeps the
+  default parallel schedule.
 
 ## Mocking Conventions and Invariants
 
