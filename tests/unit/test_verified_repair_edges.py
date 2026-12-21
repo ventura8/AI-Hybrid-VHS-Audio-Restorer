@@ -68,7 +68,14 @@ def test_placed_events_drop_empty_and_unknown_kinds():
     placed = verified_repair._placed(_map(*events), RATE, 8000)
     assert [event["type"] for event in placed] == ["click"]
     assert verified_repair._map_of("nope") is None
-    assert verified_repair._map_of({"defect_map": _map({"type": "buzz", "start": 0, "end": 4})}) is None
+
+
+def test_unknown_kinds_neither_place_a_repair_nor_disable_engine_repairs():
+    unknown = _map({"type": "buzz", "start": 0, "end": 4})
+    strategy = {"defect_map": unknown, verified_repair.DONE_KEY: True}
+    assert verified_repair._placed(unknown, RATE, 8000) == []
+    assert not verified_repair.skip_engine_repairs(strategy)
+    assert verified_repair._map_of({"defect_map": {"version": -1}}) is None
 
 
 def test_repair_file_keeps_the_source_when_nothing_is_audible(tmp_path):
