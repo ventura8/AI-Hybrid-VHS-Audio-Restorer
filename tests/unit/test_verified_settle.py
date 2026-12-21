@@ -2,9 +2,39 @@
 
 import numpy as np
 
-from modules import verified_repair, verified_settle
+from modules import verified_hum, verified_repair, verified_settle
 
 RATE = 8000
+
+
+def test_continuous_hum_does_not_hide_a_new_dropout_edge_click():
+    rate = 48000
+    before = np.zeros((8 * rate, 2), dtype=np.float32)
+    before[4800] = 0.8
+    after = before.copy()
+    after[96481] = 0.8
+    hum = {"type": "hum", "start": 0, "end": len(before)}
+    dropout = {"type": "dropout", "start": 96000, "end": 96480}
+    assert verified_settle._new_count(before, after, [hum, dropout], rate, 100.0) == 1
+    assert verified_settle._new_count(before, before, [hum, dropout], rate, 100.0) == 0
+
+
+def test_hum_repair_preserves_clean_margins_and_checks_inside_the_span():
+    audio = _programme(6)
+    margin = RATE // 2
+    stop = len(audio) - margin
+    time = np.arange(stop - margin) / RATE
+    phase = 2 * np.pi * 50 * time
+    audio[margin:stop] += (0.1 * np.sin(phase) + 0.05 * np.sin(3 * phase))[:, None]
+    event = {"type": "hum", "start": margin, "end": stop, "channel": None, "severity": 20.0, "meta": {"mains_hz": 50.0}}
+    repaired = verified_hum.repair_span(audio, event, RATE)
+    assert not np.array_equal(repaired[margin:stop], audio[margin:stop])
+    np.testing.assert_array_equal(repaired[:margin], audio[:margin])
+    np.testing.assert_array_equal(repaired[stop:], audio[stop:])
+    offset = verified_repair._offset_db(audio)
+    assert verified_settle._new_count(audio, repaired, [event], RATE, offset) == 0
+    repaired[margin + RATE // 10] += 0.9
+    assert verified_settle._new_count(audio, repaired, [event], RATE, offset) == 1
 
 
 def _programme(seconds=1.0):

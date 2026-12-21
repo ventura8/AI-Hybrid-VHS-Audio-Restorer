@@ -2,7 +2,7 @@
 
 A click fill can unmask a programme transient just past the span, and a crackle
 declick can step at the mapped end. When the repaired tape holds new audible
-clicks outside the mapped spans relative to the source, this pass retries a short
+clicks outside mapped non-hum spans relative to the source, this pass retries a short
 continuation: one LSAR sample after each click, a widened crackle declick
 inside the guard's fade, then a short fade of each clip end back toward the
 source. A candidate is kept only when every originally audible mapped event
@@ -40,12 +40,16 @@ def _next_settle(original, repaired, events, rate, offset_db, excess, step):
 
 def _click_edges(original, repaired, events, rate, offset_db, excess):
     """One LSAR sample after each click, kept when it settles and mapped events stay clear."""
+    if not any(event.get("type") == "click" for event in events):
+        return repaired
     trial = _post_clicks(repaired, events)
     return trial if _accepted(original, repaired, trial, events, rate, offset_db, excess) else repaired
 
 
 def _crackle_edges(original, repaired, events, rate, offset_db, excess):
     """The first widened crackle declick that settles new clicks, else `repaired`."""
+    if not any(event.get("type") == "crackle" for event in events):
+        return repaired
     for extra, threshold, passes in _crackle_grid():
         trial = _wide_crackle(repaired, events, rate, extra, threshold, passes)
         if _accepted(original, repaired, trial, events, rate, offset_db, excess):
@@ -176,7 +180,9 @@ def _new_count(original, repaired, events, rate, offset_db):
     """Count unmatched audible spans, even when another peak disappeared."""
     mapped = verified_window.SpanIndex()
     for event in events:
-        mapped.add(int(event["start"]), int(event["end"]), True)
+        # A tonal bed can cover the entire tape without explaining any impulse.
+        if event.get("type") != "hum":
+            mapped.add(int(event["start"]), int(event["end"]), True)
     before = _outside(original, mapped, rate, offset_db)
     return _unmatched(before, _outside(repaired, mapped, rate, offset_db))
 
