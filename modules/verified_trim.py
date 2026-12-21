@@ -5,6 +5,8 @@ import numpy as np
 from modules import defect_impulses
 
 CRACKLE_GAP_FACTOR = 3.0
+# Samples of context either side of the span the detector reads; the whole tape is never rescanned per event.
+CONTEXT_FRAMES = 4
 
 
 def trim_event(event, audio, rate):
@@ -22,7 +24,10 @@ def _crackle_members(event, audio, rate):
     channel = event.get("channel")
     if not isinstance(channel, int) or isinstance(channel, bool) or channel < 0 or channel >= audio.shape[1]:
         return []
-    return defect_impulses.click_events(np.asarray(audio[:, channel], dtype=np.float64), rate, 0, (start, stop), channel)
+    frame, pad = defect_impulses.AR_FRAME, CONTEXT_FRAMES * defect_impulses.AR_FRAME
+    low, high = max(0, start - pad) // frame * frame, stop + pad
+    samples = np.asarray(audio[low:high, channel], dtype=np.float64)
+    return defect_impulses.click_events(samples, rate, low, (start, stop), channel)
 
 
 def dense_click_span(clicks):

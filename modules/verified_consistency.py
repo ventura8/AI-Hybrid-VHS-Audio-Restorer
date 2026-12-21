@@ -15,6 +15,9 @@ POWER_FLOOR = 1e-20
 # Below this AR mismatch a mapped click is programme the detector over-called: true injected
 # clicks on realistic-v2 sit above 0.10; clean-programme false clicks sit near 0.0005.
 CLICK_AR_FLOOR = 0.02
+# On a quiet programme the floor follows the level around the click, so an audible click there is still repaired.
+CLICK_AR_SHARE = 0.2
+CLICK_CONTEXT_S = 0.05
 
 
 def cost(audio, event, rate):
@@ -33,12 +36,21 @@ def repair_ok(before, after, event, rate):
     """True when the repair is no less consistent than the original span.
 
     A false click on clean programme already matches its AR neighbours (below
-    `CLICK_AR_FLOOR`) and is refused even when a fade slightly lowers the edge cost. A
+    `_click_floor`) and is refused even when a fade slightly lowers the edge cost. A
     true impulse's fill lowers the AR cost.
     """
-    if event.get("type") == "click" and _ar_mismatch(before, event, rate) < CLICK_AR_FLOOR:
+    if event.get("type") == "click" and _ar_mismatch(before, event, rate) < _click_floor(before, event, rate):
         return False
     return cost(after, event, rate) <= cost(before, event, rate) + 1e-6
+
+
+def _click_floor(audio, event, rate):
+    """The AR mismatch under which a click is programme: `CLICK_AR_FLOOR`, lower where the programme is quiet."""
+    start, stop, pad = int(event["start"]), int(event["end"]), max(1, int(CLICK_CONTEXT_S * rate))
+    low, high = max(0, start - pad), stop + pad
+    around = np.concatenate([_mono(audio[low:start]), _mono(audio[stop:high])])
+    level = float(np.sqrt(np.mean(around**2))) if len(around) else 0.0
+    return min(CLICK_AR_FLOOR, CLICK_AR_SHARE * level)
 
 
 def clip_ok(before, after, event, rate):
