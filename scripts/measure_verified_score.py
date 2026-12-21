@@ -72,6 +72,7 @@ def _cleared_counts(details):
 
 def excess(audio, event, rate, offset):
     """The ear's excess of `event` on its channel or the common mono mix."""
+    # Use the same channel as the injected plateau, including when its partner is silent.
     channel = event.get("channel")
     signal = np.asarray(audio).mean(axis=1) if channel is None else audio[:, channel]
     return defect_residual.event_excess(signal, event, rate, offset)
@@ -85,6 +86,18 @@ def offset_db(audio):
 
 def _new_audible(before, after, events, rate, offset):
     """Audible clicks on `after` outside mapped non-hum spans that `before` did not have."""
+    # Opposite polarity impulses cancel in a downmix. Match spans within each track.
+    return sum(
+        _track_clicks(before[:, channel], after[:, channel], _on_channel(events, channel), rate, offset)
+        for channel in range(before.shape[1])
+    )
+
+
+def _on_channel(events, channel):
+    return [event for event in events if event.get("channel") in (None, channel)]
+
+
+def _track_clicks(before, after, events, rate, offset):
     mapped = [(event["start"], event["end"]) for event in events if event.get("type") != "hum"]
     original = _outside_clicks(before, mapped, rate, offset)
     return verified_settle._unmatched(original, _outside_clicks(after, mapped, rate, offset))
@@ -92,8 +105,7 @@ def _new_audible(before, after, events, rate, offset):
 
 def _outside_clicks(audio, mapped, rate, offset):
     """Audible spans outside `mapped` in detector order."""
-    mono = np.asarray(audio).mean(axis=1)
-    clicks = defect_impulses.click_events(mono, rate, 0, (0, len(mono)), 0, offset)
+    clicks = defect_impulses.click_events(audio, rate, 0, (0, len(audio)), 0, offset)
     return [(click["start"], click["end"]) for click in clicks if click["meta"].get("audible") and not _overlaps(click, mapped)]
 
 
@@ -120,6 +132,7 @@ def error_db(clean, audio, events):
 
 def _untouched(before, after, events, rate):
     """Whether samples outside every event plus fade stayed bit-identical."""
+    # A repair on the right cannot authorize a change at the same time on the left.
     mask = np.zeros_like(before, dtype=bool)
     fade = max(1, int(round(0.005 * rate)))
     for event in events:
@@ -267,6 +280,7 @@ def passed(report):
 
 def _has_evidence(item):
     """Require actual audible events and sample identity beyond the fades."""
+    # An empty selection has no measured failures, but cannot demonstrate a repair.
     return item["audible"] > 0 and item["untouched"]
 
 

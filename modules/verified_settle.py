@@ -24,6 +24,31 @@ CLIP_FADES = (1, 2, 4, 8, 3, 6, 12, 16)
 
 def settle(original, repaired, events, rate, offset_db, excess):
     """`repaired`, or a settled copy when that copy clears new edge clicks."""
+    if repaired.shape[1] == 1:
+        return _settle_track(original, repaired, events, rate, offset_db, excess)
+    return _settle_channels(original, repaired, events, rate, offset_db, excess)
+
+
+def _settle_channels(original, repaired, events, rate, offset_db, excess):
+    result = repaired
+    for channel in range(repaired.shape[1]):
+        track = slice(channel, channel + 1)
+        local = _channel_events(events, channel)
+        current = repaired[:, track]
+        settled = _settle_track(original[:, track], current, local, rate, offset_db, excess)
+        if settled is not current:
+            result = repaired.copy() if result is repaired else result
+            result[:, track] = settled
+    return result
+
+
+def _channel_events(events, channel):
+    """Remap this channel's events to a one-column view."""
+    return [dict(e, channel=0) for e in events if e.get("channel") in (None, channel)]
+
+
+def _settle_track(original, repaired, events, rate, offset_db, excess):
+    """Match and retry clicks on one channel without cancellation across channels."""
     if _new_count(original, repaired, events, rate, offset_db) == 0:
         return repaired
     held = _protect_transients(original, repaired, events, rate, offset_db, excess)

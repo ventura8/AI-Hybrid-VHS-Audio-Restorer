@@ -23,7 +23,7 @@ def test_new_clicks_match_each_original_span_once(after, expected):
     """A removed click cannot cancel a new one, even when totals agree."""
     audio = np.zeros((4800, 2))
     detections = [_clicks([(100, 104)]), _clicks(after)]
-    with patch.object(score.defect_impulses, "click_events", side_effect=detections):
+    with patch.object(score.defect_impulses, "click_events", side_effect=detections + [[], []]):
         row = score.kind_row(audio, audio, audio, [], 48000, "click", "sample.wav", False, {})
     assert row["new"] == expected
 
@@ -43,7 +43,7 @@ def test_hum_checks_clean_margins_and_new_clicks_inside_hum():
     assert score._untouched(damaged, repaired, events, rate)
     repaired[800] = 0.9
     assert not score._untouched(damaged, repaired, events, rate)
-    with patch.object(score.defect_impulses, "click_events", side_effect=[[], _clicks([(8000, 8004)])]):
+    with patch.object(score.defect_impulses, "click_events", side_effect=[[], _clicks([(8000, 8004)]), [], []]):
         assert score._new_audible(damaged, repaired, events, rate, 100.0) == 1
 
 
@@ -76,3 +76,12 @@ def test_other_channel_cannot_supply_a_detection_or_be_changed():
 def test_empty_measurement_cannot_pass():
     assert not score.passed({})
     assert not score.passed({"kinds": {"clip": score.summarise([], "clip")}})
+
+
+def test_opposite_polarity_clicks_cannot_cancel_in_measurement():
+    before = np.zeros((48000, 2), dtype=np.float32)
+    after = before.copy()
+    after[24000] = (0.9, -0.9)
+    assert score._new_audible(before, after, [], 48000, 100.0) == 2
+    mapped = [{"type": "clip", "channel": 1, "start": 23990, "end": 24010}]
+    assert score._new_audible(before, after, mapped, 48000, 100.0) == 1

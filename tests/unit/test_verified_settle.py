@@ -151,3 +151,12 @@ def test_settlement_rejects_unmasking_a_quiet_mapped_event():
         return float(audio[event["start"], 0] > 0.5)
 
     assert not verified_settle._accepted(original, repaired, trial, events, RATE, 100.0, excess)
+
+
+def test_opposite_edge_clicks_are_settled_independently():
+    original = np.zeros((48000, 2), dtype=np.float32)
+    trial = original.copy()
+    trial[24000] = (0.9, -0.9)
+    event = {"type": "hum", "start": 2000, "end": 44000, "channel": None}
+    result = verified_settle.settle(original, trial, [event], 48000, 100.0, lambda *_: 0.0)
+    np.testing.assert_array_equal(result, original)
