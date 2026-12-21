@@ -260,6 +260,9 @@ def _audible_events(audio, events, rate, offset_db, peaks):
 def _repair_wave(audio, events, copies, wave, rate, offset_db, peaks):
     """Repair one wave of non-overlapping events; return how many were kept."""
     jobs = [_job(audio, events[index], copies[index], rate, offset_db, peaks) for index in wave]
+    # Results stay in submission order. A result carries window-relative
+    # coordinates, so applying it to the next completed event would write
+    # the repair into the wrong place on the tape.
     results = _run_jobs(jobs)
     chosen = [events[index] for index in wave]
     return sum(_apply_result(audio, event, result, rate) for event, result in zip(chosen, results))
@@ -412,6 +415,8 @@ def _beats(chosen, held):
         return True
     if chosen[1] > held[1]:
         return False
+    # Equal audibility does not justify replacing more programme. Prefer
+    # the smaller edit, using the prediction cost only for equal sizes.
     if chosen[3] < held[3]:
         return True
     return chosen[3] == held[3] and chosen[2] < held[2]
