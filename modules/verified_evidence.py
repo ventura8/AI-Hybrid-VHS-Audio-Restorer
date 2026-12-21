@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from modules import event_repair, verified_trim
+from modules import event_repair, verified_trim, verified_window
 
 
 def confirmed(events, audio, rate):
@@ -115,12 +115,15 @@ def _isolated(event, core, outside, base):
 
 
 def _clusters(events, clicks):
+    indexed = verified_window.SpanIndex()
+    for click in clicks:
+        indexed.add(click["start"], click["start"] + 1, click)
     result = []
     for event in events:
         if not _detected_train(event):
             result.append(event)
             continue
-        span = _train(event, clicks)
+        span = _train(event, indexed.hits(event["start"], event["end"]))
         if span is not None:
             result.append({**event, "start": span[0], "end": span[1]})
     return result + _singles(clicks, result)
@@ -136,11 +139,15 @@ def _train(event, clicks):
 
 
 def _singles(clicks, result):
-    return [item for item in clicks if not _covered(item, result)]
+    trains = verified_window.SpanIndex()
+    for event in result:
+        if event["type"] == "crackle":
+            trains.add(event["start"], event["end"], event)
+    return [item for item in clicks if not _covered(item, trains)]
 
 
 def _covered(item, events):
-    return any(event["type"] == "crackle" and _inside(item, event) for event in events)
+    return any(_inside(item, event) for event in events.hits(item["start"], item["start"] + 1))
 
 
 def _inside(item, event):

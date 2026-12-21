@@ -19,6 +19,7 @@ The depth is the quiet level over the hole's level, in dB.
 import numpy as np
 import scipy.ndimage
 
+from modules import config as cfg
 from modules.defect_impulses import make_event, true_runs
 from modules.vhs_analysis import CLIP_MIN_PEAK
 
@@ -191,7 +192,7 @@ def dropout_events(mono, rate, offset, core, silent_windows=None, channel_audio=
         silent_windows.append((aligned_offset, aligned_offset + stop))
         return []
     reference, holes = _reference(data, rate, frame, levels, muted)
-    found = _holes(holes, aligned_offset, frame, core, levels)
+    found = _holes(holes, aligned_offset, frame, core, levels if cfg.TWO_PASS_VERIFIED_REPAIR else None)
     return [_dropout(reference, levels, lo, hi, *_sample_edges(data, (lo, hi), frame, reference, aligned_offset)) for lo, hi in found]
 
 

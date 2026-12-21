@@ -1,8 +1,8 @@
 """Settle new audible clicks a verified repair left at a mapped span's edge.
 
 A click fill can unmask a programme transient just past the span, and a crackle
-declick can step at the mapped end. When the repaired tape holds more audible
-clicks outside the mapped spans than the source, this pass retries a short
+declick can step at the mapped end. When the repaired tape holds new audible
+clicks outside the mapped spans relative to the source, this pass retries a short
 continuation: one LSAR sample after each click, a widened crackle declick
 inside the guard's fade, then a short fade of each clip end back toward the
 source. A candidate is kept only when every originally audible mapped event
@@ -73,7 +73,8 @@ def _fade_clips(original, repaired, events, fade):
     out = np.array(repaired, dtype=np.float32, copy=True)
     for event in events:
         if event.get("type") == "clip":
-            _fade_one(original, out, event, fade)
+            for channel in verified_attempts._channels(event, out.shape[1]):
+                _fade_one(original[:, channel], out[:, channel], event, fade)
     return out
 
 
@@ -97,12 +98,12 @@ def _post_clicks(audio, events):
 
 
 def _post_one(audio, event):
-    """LSAR the sample just after `event` on every channel."""
+    """LSAR the sample just after `event` on the mapped channels."""
     stop = int(event["end"])
     if stop >= len(audio):
         return
     low, high = max(0, stop - 256), min(len(audio), stop + CLICK_POST + 256)
-    for channel in range(audio.shape[1]):
+    for channel in verified_attempts._channels(event, audio.shape[1]):
         window = audio[low:high, channel].astype(float)
         event_repair.interpolate(window, stop - low, stop - low + CLICK_POST, 16)
         audio[stop, channel] = window[stop - low]
@@ -168,18 +169,37 @@ def _reader(audio, rate, offset_db, excess):
 
 
 def _new_count(original, repaired, events, rate, offset_db):
-    """How many more audible clicks sit outside the mapped spans after repair."""
-    mapped = [(int(event["start"]), int(event["end"])) for event in events]
-    return max(0, _outside(repaired, mapped, rate, offset_db) - _outside(original, mapped, rate, offset_db))
+    """Count unmatched audible spans, even when another peak disappeared."""
+    mapped = verified_window.SpanIndex()
+    for event in events:
+        mapped.add(int(event["start"]), int(event["end"]), True)
+    before = _outside(original, mapped, rate, offset_db)
+    return _unmatched(before, _outside(repaired, mapped, rate, offset_db))
+
+
+def _unmatched(before, after):
+    """Match ordered, disjoint detector runs once each, allowing a peak to move inside its run."""
+    previous = iter(before)
+    held = next(previous, None)
+    count = 0
+    for start, stop in after:
+        held = _advance(previous, held, start)
+        if held is None or held[0] >= stop:
+            count += 1
+        else:
+            held = next(previous, None)
+    return count
+
+
+def _advance(previous, held, start):
+    while held is not None and held[1] <= start:
+        held = next(previous, None)
+    return held
 
 
 def _outside(audio, mapped, rate, offset_db):
-    """How many audible clicks sit outside `mapped`."""
+    """Audible detector spans outside the map, in sample order."""
     mono = np.asarray(audio, dtype=np.float64).mean(axis=1)
     clicks = defect_impulses.click_events(mono, rate, 0, (0, len(mono)), 0, offset_db)
-    return sum(1 for click in clicks if click["meta"].get("audible") and not _overlaps(click, mapped))
-
-
-def _overlaps(click, mapped):
-    """Whether `click` overlaps a mapped span."""
-    return any(click["start"] < stop and click["end"] > start for start, stop in mapped)
+    audible = [(click["start"], click["end"]) for click in clicks if click["meta"].get("audible")]
+    return [(lo, hi) for lo, hi in audible if not any(mapped.hits(lo, hi))]

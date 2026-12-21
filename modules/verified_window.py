@@ -55,21 +55,41 @@ def overlaps(first, second):
     return first[0] < second[1] and second[0] < first[1]
 
 
+class SpanIndex:
+    """Index half-open spans by AR frame, reporting each intersecting entry once."""
+
+    def __init__(self):
+        self.blocks = {}
+
+    def add(self, low, high, value):
+        for block in _blocks(low, high):
+            self.blocks.setdefault(block, []).append((low, high, value))
+
+    def hits(self, low, high):
+        for block in _blocks(low, high):
+            for start, stop, value in self.blocks.get(block, ()):
+                if max(start, low) // AR_FRAME == block and overlaps((low, high), (start, stop)):
+                    yield value
+
+
+def _blocks(low, high):
+    return range(low // AR_FRAME, (high - 1) // AR_FRAME + 1)
+
+
 def waves(windows):
-    """Index waves whose windows do not overlap, so each wave may run in parallel."""
+    """First-fit in input order, considering only earlier windows in the same blocks."""
     held = []
-    for index, window in enumerate(windows):
-        _place(held, index, window, windows)
+    occupied = SpanIndex()
+    for index, (low, high) in enumerate(windows):
+        busy = set(occupied.hits(low, high))
+        slot = 0
+        while slot in busy:
+            slot += 1
+        if slot == len(held):
+            held.append([])
+        held[slot].append(index)
+        occupied.add(low, high, slot)
     return held
-
-
-def _place(held, index, window, windows):
-    """Put `index` in the first wave whose windows it does not overlap."""
-    for wave in held:
-        if all(not overlaps(window, windows[other]) for other in wave):
-            wave.append(index)
-            return
-    held.append([index])
 
 
 def _aligned(low, high, length):

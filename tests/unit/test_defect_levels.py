@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from modules import defect_impulses, defect_levels
+from modules import defect_impulses, defect_levels, defect_map
 from tests.unit.defect_audio import RATE, SEEDS, clipped, column, fields, found, noise, recall, with_dropouts
 
 
@@ -116,3 +116,15 @@ def test_silent_window_checks_every_channel_including_trailing_samples():
     stereo[-5:] = (0.125, -0.125)
     defect_levels.dropout_events(stereo.mean(axis=1), RATE, 0, (0, len(stereo)), windows, stereo)
     assert windows == [(0, 10 * frame + 10), (0, 10 * frame + 5)]
+
+
+def test_short_mute_is_exclusive_to_verified_maps(monkeypatch):
+    samples = np.tile([0.032, -0.032], 48000)
+    samples[48000:48096] = 0
+    monkeypatch.setattr(defect_levels.cfg, "TWO_PASS_VERIFIED_REPAIR", False)
+    ordinary = defect_map.settings_digest()
+    assert not defect_levels.dropout_events(samples, 48000, 0, (0, len(samples)))
+    monkeypatch.setattr(defect_levels.cfg, "TWO_PASS_VERIFIED_REPAIR", True)
+    assert ordinary != defect_map.settings_digest()
+    events = defect_levels.dropout_events(samples, 48000, 0, (0, len(samples)))
+    assert [(e["start"], e["end"]) for e in events] == [(48000, 48096)]

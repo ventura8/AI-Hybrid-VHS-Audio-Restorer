@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import verified_cache, verified_repair, verified_window
+from modules import verified_cache, verified_repair, verified_settle, verified_window
 from modules.ear import defect_excess
 
 RATE = 8000
@@ -107,3 +107,82 @@ def test_once_publishes_the_produced_file(tmp_path):
 
     assert verified_cache.once(target, produce) == target
     assert target.read_bytes() == b"RIFF"
+
+
+def test_hold_only_claims_clicks_on_its_channel():
+    clip = {"type": "clip", "channel": 0, "start": 1000, "end": 1010}
+    left = {"type": "click", "channel": 0, "start": 1004, "end": 1006}
+    right = {**left, "channel": 1}
+    gap = {**clip, "type": "dropout", "channel": None}
+    assert verified_repair._free_clicks([clip, left, right]) == [clip, right]
+    assert verified_repair._free_clicks([gap, left, right]) == [gap]
+
+
+def test_distant_stereo_maximum_does_not_hide_left_clip():
+    audio = np.zeros((48000, 2), dtype=np.float32)
+    audio[1000:1010, 0] = 0.6
+    audio[-1] = (0.50, 1.00)
+    clip = {"type": "clip", "channel": 0, "start": 1000, "end": 1010}
+    peaks = verified_repair._clip_peaks(audio, [clip, {**clip, "channel": None}])
+    assert peaks[None] == (0.75, 0.0)
+    assert verified_repair._audible(audio, clip, 48000, 100, peaks)
+    job = verified_repair._job(audio, clip, None, 48000, 100, peaks)
+    assert job[-1] == pytest.approx((0.6, 0.0))
+
+
+def test_wave_queries_stay_local_and_preserve_first_fit(monkeypatch):
+    checks = []
+    original = verified_window.overlaps
+
+    def counted(first, second):
+        checks.append(first)
+        return original(first, second)
+
+    monkeypatch.setattr(verified_window, "overlaps", counted)
+    windows = [(i, i + 4096) for i in range(0, 4096 * 2000, 4096)]
+    assert verified_window.waves(windows) == [list(range(2000))]
+    assert not checks
+    assert verified_window.waves([(5000, 9000), (0, 6000), (0, 5000), (5000, 6000)]) == [[0, 2], [1], [3]]
+
+
+def test_span_index_returns_each_intersection_once():
+    spans = verified_window.SpanIndex()
+    spans.add(10, 9000, "long")
+    spans.add(9000, 10000, "next")
+    assert list(spans.hits(2048, 9000)) == ["long"]
+    assert list(spans.hits(9000, 9001)) == ["next"]
+
+
+def test_lost_click_does_not_cancel_a_new_peak(monkeypatch):
+    def detected(signal, *_args):
+        return [{"start": i, "end": i + 1, "meta": {"peak": i, "audible": True}} for i in np.flatnonzero(signal)]
+
+    monkeypatch.setattr(verified_settle.defect_impulses, "click_events", detected)
+    before = np.zeros((100, 2))
+    before[[10, 20]] = 1
+    after = np.zeros_like(before)
+    after[[20, 70, 90]] = 1
+    assert verified_settle._new_count(before, after, [{"start": 90, "end": 91}], RATE, 100) == 1
+
+
+def test_widen_and_edge_retries_preserve_other_channel_repairs():
+    original = _programme()
+    repaired = original.copy()
+    repaired[999:1011] += 0.1
+    other = repaired[:, 0].copy()
+    click = {"type": "click", "start": 1001, "end": 1004, "channel": 1}
+    wide = {**click, "start": 1000, "end": 1005}
+    verified_repair._restore_widened(original, repaired, [click], [wide])
+    assert np.array_equal(repaired[:, 0], other)
+    retry = verified_settle._post_clicks(repaired, [click])
+    assert np.array_equal(retry[:, 0], other)
+    clip = {**click, "type": "clip", "end": 1010}
+    faded = verified_settle._fade_clips(original, retry, [clip], 2)
+    assert np.array_equal(faded[:, 0], other)
+
+
+def test_click_matching_uses_each_overlapping_detection_once():
+    assert verified_settle._unmatched([(5, 9)], [(6, 8)]) == 0
+    assert verified_settle._unmatched([(5, 9)], [(5, 6), (7, 9)]) == 1
+    assert verified_settle._unmatched([(5, 9)], [(9, 10)]) == 1
+    assert verified_settle._unmatched([(5, 9), (12, 14)], [(2, 4), (13, 16)]) == 1

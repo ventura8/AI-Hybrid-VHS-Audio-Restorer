@@ -142,7 +142,8 @@ def _restore_widened(original, audio, before, after):
     for old, new in zip(before, after):
         if old["start"] != new["start"] or old["end"] != new["end"]:
             span = slice(int(new["start"]), int(new["end"]))
-            audio[span] = original[span]
+            for channel in verified_attempts._channels(new, audio.shape[1]):
+                audio[span, channel] = original[span, channel]
 
 
 def _ready(defect_map, rate, frames):
@@ -160,7 +161,11 @@ def _free_clicks(events):
 
 def _hold_spans(events):
     """`(start, end)` of every mapped clip and dropout."""
-    return [(int(event["start"]), int(event["end"])) for event in events if event.get("type") in ("clip", "dropout")]
+    holds = verified_window.SpanIndex()
+    for event in events:
+        if event["type"] in ("clip", "dropout"):
+            holds.add(event["start"], event["end"], event.get("channel"))
+    return holds
 
 
 def _held_click(event, holds):
@@ -168,7 +173,8 @@ def _held_click(event, holds):
     if event.get("type") != "click":
         return False
     start, stop = int(event["start"]), int(event["end"])
-    return any(start < hi and stop > lo for lo, hi in holds)
+    channel = event.get("channel")
+    return any(owner in (None, channel) for owner in holds.hits(start, stop))
 
 
 def _split_hum(event, rate):
@@ -213,12 +219,15 @@ def _repair_events(audio, events, rate, offset_db):
 
 
 def _clip_peaks(audio, events):
-    return _peaks(audio) if any(e["type"] == "clip" for e in events) else None
+    channels = {e.get("channel") for e in events if e["type"] == "clip"}
+    return {channel: _peaks(audio, channel) for channel in channels}
 
 
 def _copies(audio, events, rate):
     """Search for missing programme within twice the normal similarity radius."""
-    exclude = verified_copy._exclude(events)
+    exclude = verified_window.SpanIndex()
+    for lo, hi in verified_copy._exclude(events):
+        exclude.add(lo, hi, (lo, hi))
     return [_local_copy(audio, event, rate, exclude) for event in events]
 
 
@@ -227,7 +236,7 @@ def _local_copy(audio, event, rate, exclude):
         return None
     margin = round(2 * gap_similarity.SIMILARITY_CONTEXT_S * rate)
     low, high = max(0, event["start"] - margin), min(len(audio), event["end"] + margin)
-    shifted = [(lo - low, hi - low) for lo, hi in exclude if lo < high and hi > low]
+    shifted = [(lo - low, hi - low) for lo, hi in exclude.hits(low, high)]
     return verified_copy.plan_one(audio[low:high], verified_window.remap(event, low), rate, shifted)
 
 
@@ -248,7 +257,7 @@ def _job(audio, event, copy_fill, rate, offset_db, peaks):
     """`(window audio, remapped event, bounds, rate, offset, copy fill, peaks)` for one event."""
     window = verified_window.bounds(event, rate, len(audio))
     local = verified_window.remap(event, window[0])
-    return verified_window.extract(audio, window), local, window, rate, offset_db, copy_fill, peaks
+    return verified_window.extract(audio, window), local, window, rate, offset_db, copy_fill, peaks.get(event.get("channel"))
 
 
 def _run_jobs(jobs):
@@ -441,7 +450,7 @@ def _audible(audio, event, rate, offset_db, peaks):
     """Whether `event` is still audible on `audio`."""
     low, high = verified_window.bounds(event, rate, len(audio))
     local = verified_window.remap(event, low)
-    return _score(audio[low:high], local, rate, offset_db, (low, peaks)) > 0.0
+    return _score(audio[low:high], local, rate, offset_db, (low, peaks.get(event.get("channel")))) > 0.0
 
 
 def _score(audio, event, rate, offset_db, ctx=None):
@@ -476,9 +485,9 @@ def _missing_peaks(signal, peaks):
     return np.asarray(extra, dtype=np.float64)
 
 
-def _peaks(audio):
-    """`(max, min)` of the mono mix, the clip reading's file-wide peaks."""
-    mono = np.asarray(audio, dtype=np.float64).mean(axis=1)
+def _peaks(audio, channel=None):
+    """File-wide extrema of the same signal used to score this clip."""
+    mono = _event_signal(audio, {"channel": channel})
     return float(np.max(mono)), float(np.min(mono))
 
 
