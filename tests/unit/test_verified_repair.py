@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 import soundfile as sf
 
 from modules import config as cfg
@@ -34,6 +35,48 @@ def _clicked():
 
 def _map(event):
     return {"version": 2, "sample_rate": RATE, "events": [event]}
+
+
+def test_unchanged_marker_requires_same_rate_and_evidence(tmp_path, monkeypatch):
+    source = _write(tmp_path / "source.wav", _programme())
+    event = {"type": "dropout", "start": 2000, "end": 2160, "channel": None, "meta": {}}
+    original = _map(event)
+    shifted = dict(original, sample_rate=RATE // 2)
+    revised = _map(dict(event, meta={"audible": True}))
+    calls = []
+
+    def unchanged(path, folder, document, target):
+        calls.append(document)
+        return path
+
+    monkeypatch.setattr(verified_repair, "repair_file", unchanged)
+    for document in (original, shifted, revised, dict(reversed(original.items()))):
+        assert verified_repair.cached_repair(source, {"defect_map": document}, tmp_path) == source
+    assert calls == [original, shifted, revised]
+
+
+@pytest.mark.parametrize("extra, expected", [(0, "WAV"), (1, "RF64")])
+def test_float_container_boundary(tmp_path, monkeypatch, extra, expected):
+    audio = _programme()
+    path = tmp_path / "result.wav"
+    monkeypatch.setattr(verified_repair, "WAV_PAYLOAD_LIMIT", audio.nbytes - extra)
+    verified_repair._write(path, audio, RATE)
+    assert sf.info(path).format == expected
+    assert sf.info(path).subtype == "FLOAT"
+    np.testing.assert_array_equal(sf.read(path, dtype="float32")[0], audio)
+
+
+def test_short_write_is_never_published(tmp_path, monkeypatch):
+    write = sf.write
+
+    def truncated(path, audio, rate, **kwargs):
+        write(path, audio[:-1], rate, **kwargs)
+
+    monkeypatch.setattr(sf, "write", truncated)
+    path = tmp_path / "result.wav"
+    with pytest.raises(OSError, match="7999 frames, expected 8000"):
+        verified_repair._write(path, _programme(), RATE)
+    assert not path.exists()
 
 
 def test_the_key_defaults_off_and_planned_presets_set_it():

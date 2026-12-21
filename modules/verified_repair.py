@@ -20,6 +20,7 @@ against the original source.
 """
 
 import hashlib
+import json
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -56,6 +57,7 @@ MAP_KEY = "verified_repair_map"
 INCUMBENT = "incumbent"
 MAX_WORKERS = 4
 PARALLEL_MIN = 8
+WAV_PAYLOAD_LIMIT = (1 << 32) - 4096  # Reserve space for RIFF, format, fact and peak chunks.
 
 
 def enabled(strategy=None):
@@ -556,10 +558,10 @@ def _is_incumbent(folder):
 
 def _digest(source_wav, defect_map):
     """A stable name for the repaired cache entry."""
-    digest = hashlib.sha256()
-    digest.update(Path(source_wav).read_bytes())
-    keys = sorted((e.get("type"), e.get("start"), e.get("end"), e.get("channel")) for e in defect_map["events"])
-    digest.update(repr(keys).encode())
+    with Path(source_wav).open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256")
+    # Placement depends on the map rate and eligibility on event metadata.
+    digest.update(json.dumps(defect_map, sort_keys=True, separators=(",", ":")).encode())
     return digest.hexdigest()
 
 
@@ -567,4 +569,8 @@ def _write(path, audio, rate):
     """Write `audio` as 32-bit float through a unique partial, published atomically."""
     path = Path(path)
     with atomic_target(path, unique=True) as partial:
-        sf.write(str(partial), audio, rate, subtype="FLOAT")
+        container = "RF64" if audio.size * np.dtype("float32").itemsize > WAV_PAYLOAD_LIMIT else "WAV"
+        sf.write(str(partial), audio, rate, format=container, subtype="FLOAT")
+        frames = sf.info(str(partial)).frames
+        if frames != len(audio):
+            raise OSError(f"Verified repair wrote {frames} frames, expected {len(audio)}")
