@@ -161,3 +161,25 @@ def test_application_frames_exclude_private_exception_text(sent, monkeypatch):
     frames = record["exception"]["values"][0]["stacktrace"]["frames"]
     assert frames[0]["function"] == "_dependency_failure"
     assert b"private" not in sent[1][-1]
+
+
+@pytest.mark.parametrize(
+    ("platform", "code", "kind"),
+    [
+        ("win32", 0xC0000005, "AccessViolation"),
+        ("win32", -1073741819, "AccessViolation"),
+        ("win32", 0xC0000409, "FailFast"),
+        ("linux", -11, "SegmentationFault"),
+    ],
+)
+def test_parent_reports_native_fault_without_fake_trace(sent, monkeypatch, platform, code, kind):
+    monkeypatch.setattr(bs.sys, "platform", platform)
+    with bs.session("auto", True):
+        for normal in (0, 1, -2, -9, -15, 0xC0000142, 0xC000013A):
+            bs.child_exit(normal)
+        bs.child_exit(code)
+    log, envelope = sent
+    assert json.loads(log[-1])["error_type"] == kind
+    error = json.loads(envelope[-1].splitlines()[-1])
+    assert error["exception"]["values"] == [{"type": kind, "value": "batch"}]
+    assert error["event_id"] == json.loads(log[-1])["event_id"]

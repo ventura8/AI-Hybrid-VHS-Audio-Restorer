@@ -284,6 +284,7 @@ def _run_parallel_batch(files, jobs, host=None):
     try:
         log_dir = _batch_log_dir()
     except OSError as exc:
+        better_stack.failure("batch", exc)
         print(f"[System] {exc}; nothing was restored.")
         return _report_failures([path.name for path in files], len(files))
     print(f"[System] {len(files)} files, up to {jobs} at a time; per-file logs under {log_dir}")
@@ -314,7 +315,11 @@ def _run_admitted(files, jobs, host, log_dir, retry=False):
     order = sorted(files, key=needs.get, reverse=True)
     batch = _batch_status(durations, log_dir)
     with run_status.BatchStatus(batch), ThreadPoolExecutor(max_workers=jobs) as pool:
-        return dict(zip(order, pool.map(lambda path: _admitted_child(path, needs[path], gate, log_dir, batch, retry, admission), order)))
+        codes = dict(zip(order, pool.map(lambda path: _admitted_child(path, needs[path], gate, log_dir, batch, retry, admission), order)))
+    # The reporting session belongs to the parent thread, not pool workers.
+    for code in codes.values():
+        better_stack.child_exit(code)
+    return codes
 
 
 def _durations(files):
@@ -372,11 +377,13 @@ def _alone_until_started(path, log_dir):
     alone once more after the commit frees, and a failure that still stands is noted, so the batch exits
     `process_start.EXIT_RESOURCE`."""
     code = _restore_in_child(path, log_dir, alone=True)
+    better_stack.child_exit(code)
     if not process_start.is_transient_exit(code):
         return code
     print(f"[System] {one_line(path.name)}: short of commit (exit {code}); waiting, then restoring it alone once more.")
     process_start.wait_for_commit()
     code = _restore_in_child(path, log_dir, alone=True)
+    better_stack.child_exit(code)
     if process_start.is_transient_exit(code):
         process_start.note_failed_file()
     return code

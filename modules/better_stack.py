@@ -4,6 +4,7 @@ import functools
 import json
 import os
 import queue
+import signal
 import subprocess
 import sys
 import threading
@@ -28,6 +29,21 @@ MODES = frozenset(
 EVENTS = frozenset("run_started run_finished batch_finished file_restored output_exists input_missing source_skipped retry_alone".split())
 STAGES = frozenset("startup dependencies prepare extract restore batch".split())
 _ACTIVE = threading.local()
+
+# Recognizable native faults only. A normal failure has its own child report.
+_WINDOWS_FAULTS = {
+    0xC0000005: "AccessViolation",
+    0xC000001D: "IllegalInstruction",
+    0xC00000FD: "StackOverflow",
+    0xC0000374: "HeapCorruption",
+    0xC0000409: "FailFast",
+}
+_SIGNAL_FAULTS = {
+    -signal.SIGSEGV: "SegmentationFault",
+    -signal.SIGILL: "IllegalInstruction",
+    -signal.SIGABRT: "AbortSignal",
+    -signal.SIGFPE: "ArithmeticFault",
+}
 
 
 def _settings():
@@ -213,13 +229,28 @@ def failure(stage, exc):
     """Report one sanitized exception to Errors and a correlated failure count to Logs."""
     if not getattr(_ACTIVE, "session", None) or stage not in STAGES:
         return
+    _report(stage, _kind(exc), _frames(exc))
+
+
+@_best_effort
+def child_exit(code):
+    """Report a broken interpreter from the parent, without its log, path or dump."""
+    if not getattr(_ACTIVE, "session", None):
+        return
+    kind = _WINDOWS_FAULTS.get(code & 0xFFFFFFFF) if sys.platform == "win32" else _SIGNAL_FAULTS.get(code)
+    if kind:
+        _report("batch", kind, [])
+
+
+def _report(stage, kind, frames):
     pending, _, key, common = _ACTIVE.session
-    kind = _kind(exc)
     event_id = uuid.uuid4().hex
     _log("failure", {"level": "error", "stage": stage, "error_type": kind, "event_id": event_id})
     if not key:
         return
-    value = {"type": kind, "value": stage, "stacktrace": {"frames": _frames(exc)}}
+    value = {"type": kind, "value": stage}
+    if frames:
+        value["stacktrace"] = {"frames": frames}
     data = {
         "event_id": event_id,
         "timestamp": time.time(),

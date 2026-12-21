@@ -53,6 +53,13 @@ fixed exception category and an event ID shared with Errors. Errors adds
 application module names, function names and line numbers. An attempt can
 fail and later succeed on retry. Count attempts separately from batches.
 
+The parent can also report a batch worker that exited with a recognized
+native fault, such as a Windows access violation or a Unix segmentation
+fault. This reports only a fixed category and the batch stage. It never
+uploads a crash dump or invents a traceback. Cancellation and ordinary
+nonzero exit codes do not trigger this report. A standalone process that
+crashes before it can send a report has no parent observer.
+
 ## Check delivery
 
 Use `AI_RESTORE_DIAGNOSTICS_TEST=1` for a verification run. Check the
