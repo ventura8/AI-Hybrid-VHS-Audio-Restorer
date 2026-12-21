@@ -97,7 +97,8 @@ def _stamp(path):
     """`(path, mtime_ns, size)` of `path`, or None when it cannot be stated."""
     try:
         info = Path(path).stat()
-    except OSError:
+    except OSError as exc:
+        memory_guard.reraise_unrecoverable(exc, [path])
         return None
     return (str(path), info.st_mtime_ns, info.st_size)
 

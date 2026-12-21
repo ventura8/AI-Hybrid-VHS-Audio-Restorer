@@ -58,6 +58,16 @@ def test_resume_cannot_replay_model(tmp_path, monkeypatch):
     assert run.call_count == 2
 
 
+def test_digest_propagates_stat_allocation_failure(monkeypatch):
+    error = OSError(12, "Cannot allocate memory")
+    path = Mock()
+    path.stat.side_effect = error
+    monkeypatch.setattr(share, "Path", Mock(return_value=path))
+    with pytest.raises(OSError) as caught:
+        share.file_digest(__file__)
+    assert caught.value is error
+
+
 def test_missing_hash_bypasses_share(tmp_path, monkeypatch):
     from modules import processing
 
@@ -202,10 +212,11 @@ def test_reader_keeps_one_manifest_across_refresh(tmp_path, monkeypatch):
         member.write_bytes(b"new")
         processing_job_share._store_neural(share, "k", source, (member, member))
         latest = share.lookup("neural", "k")
-        monkeypatch.setattr(share, "lookup", Mock(side_effect=[snapshot, latest, latest]))
+        lookup = Mock(side_effect=[snapshot, latest, latest])
+        monkeypatch.setattr(share, "lookup", lookup)
         restored = processing_job_share._restore_neural(share, "k", source, tmp_path)
         assert tuple(map(Path.read_bytes, restored)) == (b"old", b"old")
-        share.lookup.assert_called_once_with("neural", "k")
+        lookup.assert_called_once_with("neural", "k")
 
 
 def test_resumed_prep_publishes_current_notch(tmp_path, monkeypatch):
