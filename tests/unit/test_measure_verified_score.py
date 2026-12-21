@@ -120,3 +120,17 @@ def test_moved_flat_top_is_still_audible_under_a_taller_crest():
     assert row["err_after"] < row["err_before"]
     assert row["audible"] == 2
     assert row["cleared"] == 0
+
+
+def test_shared_dropout_depth_does_not_depend_on_stereo_polarity():
+    rate = 48000
+    tone = 0.2 * np.sin(2 * np.pi * 1000 * np.arange(rate) / rate)
+    clean = np.column_stack((tone, -tone))
+    damaged = clean.copy()
+    damaged[20000:20096] = 0
+    event = inject.event("dropout", 20000, 20096, 40.0)
+    depth = score.excess(damaged, event, rate, 100)
+    assert depth > 0
+    assert score.excess(clean, event, rate, 100) == 0
+    damaged[:, 1] *= -1
+    assert score.excess(damaged, event, rate, 100) == pytest.approx(depth)

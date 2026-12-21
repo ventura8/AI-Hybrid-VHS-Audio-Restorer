@@ -92,6 +92,10 @@ def excess(audio, event, rate, offset):
     """The ear's excess of `event` on its channel or the common mono mix."""
     # Use the same channel as the injected plateau, including when its partner is silent.
     channel = event.get("channel")
+    # The dropout reader averages squared samples. Pass the channel matrix
+    # through intact so inverted stereo has the same power as aligned stereo.
+    if channel is None and event["type"] == "dropout":
+        return defect_residual.event_excess(audio, event, rate, offset)
     signal = np.asarray(audio).mean(axis=1) if channel is None else audio[:, channel]
     return defect_residual.event_excess(signal, event, rate, offset)
 
