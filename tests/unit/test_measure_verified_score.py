@@ -50,3 +50,29 @@ def test_hum_checks_clean_margins_and_new_clicks_inside_hum():
 def test_hum_refuses_an_excerpt_too_short_for_both_votes():
     with pytest.raises(ValueError, match="two 2 s spans"):
         inject.inject(np.zeros((39999, 2)), 8000, "hum")
+
+
+def test_right_only_clip_counts_without_downmixing():
+    clean = np.zeros((4800, 2), dtype=np.float32)
+    clean[1000:1010, 1] = 0.9
+    damaged, events = inject.inject(clean, 48000, "clip")
+    assert [event["channel"] for event in events] == [1]
+    row = score.kind_row(clean, damaged, damaged, events, 48000, "clip", "right.wav", False, {})
+    assert row["audible"] == 1
+    assert row["cleared"] == 0
+    assert row["err_before"] < 0
+
+
+def test_other_channel_cannot_supply_a_detection_or_be_changed():
+    clean = np.zeros((4800, 2), dtype=np.float32)
+    clean[1000:1010, 1] = 0.9
+    damaged, events = inject.inject(clean, 48000, "clip")
+    assert not score._detected_overlap(events[0], {"events": [dict(events[0], channel=0)]})
+    changed = damaged.copy()
+    changed[1000, 0] = 0.1
+    assert not score._untouched(damaged, changed, events, 48000)
+
+
+def test_empty_measurement_cannot_pass():
+    assert not score.passed({})
+    assert not score.passed({"kinds": {"clip": score.summarise([], "clip")}})

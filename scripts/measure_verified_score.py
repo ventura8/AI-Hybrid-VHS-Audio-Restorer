@@ -48,7 +48,12 @@ def _event_detail(clean, damaged, repaired, event, rate, offset, detected, repai
 def _detected_overlap(event, repair_map):
     """Whether the detector mapped an overlapping event of the same kind."""
     mapped = repair_map.get("events") or ()
-    return any(item.get("type") == event["type"] and _overlaps(item, [(event["start"], event["end"])]) for item in mapped)
+    return any(
+        item.get("type") == event["type"]
+        and item.get("channel") in (None, event.get("channel"))
+        and _overlaps(item, [(event["start"], event["end"])])
+        for item in mapped
+    )
 
 
 def _why(before, after, found):
@@ -66,8 +71,10 @@ def _cleared_counts(details):
 
 
 def excess(audio, event, rate, offset):
-    """The ear's excess of `event` on the mono mix."""
-    return defect_residual.event_excess(np.asarray(audio).mean(axis=1), event, rate, offset)
+    """The ear's excess of `event` on its channel or the common mono mix."""
+    channel = event.get("channel")
+    signal = np.asarray(audio).mean(axis=1) if channel is None else audio[:, channel]
+    return defect_residual.event_excess(signal, event, rate, offset)
 
 
 def offset_db(audio):
@@ -100,8 +107,10 @@ def error_db(clean, audio, events):
     parts_c, parts_a = [], []
     for event in events:
         span = slice(event["start"], event["end"])
-        parts_c.append(clean[span])
-        parts_a.append(audio[span])
+        channel = event.get("channel")
+        key = (span, slice(None) if channel is None else channel)
+        parts_c.append(clean[key].ravel())
+        parts_a.append(audio[key].ravel())
     if not parts_c:
         return 0.0
     err = np.concatenate(parts_a) - np.concatenate(parts_c)
@@ -111,11 +120,12 @@ def error_db(clean, audio, events):
 
 def _untouched(before, after, events, rate):
     """Whether samples outside every event plus fade stayed bit-identical."""
-    mask = np.zeros(len(before), dtype=bool)
+    mask = np.zeros_like(before, dtype=bool)
     fade = max(1, int(round(0.005 * rate)))
     for event in events:
         lo, hi = max(0, event["start"] - fade), min(len(before), event["end"] + fade)
-        mask[lo:hi] = True
+        channel = event.get("channel")
+        mask[lo:hi, slice(None) if channel is None else channel] = True
     return bool(np.array_equal(before[~mask], after[~mask]))
 
 
@@ -252,7 +262,12 @@ def _mean_db(rows, key):
 def passed(report):
     """Whether every kind reached 90 % made inaudible, 0 new, and the error rule."""
     kinds = report.get("kinds") or {}
-    return all(_kind_passed(name, item) for name, item in kinds.items())
+    return bool(kinds) and all(_has_evidence(item) and _kind_passed(name, item) for name, item in kinds.items())
+
+
+def _has_evidence(item):
+    """Require actual audible events and sample identity beyond the fades."""
+    return item["audible"] > 0 and item["untouched"]
 
 
 def _kind_passed(name, item):

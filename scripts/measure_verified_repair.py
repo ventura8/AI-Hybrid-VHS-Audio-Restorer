@@ -24,13 +24,11 @@ import soundfile as sf
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import measure_verified_inject as inject
-import measure_verified_score as score
 
 from modules import defect_map, verified_repair
 from modules.ear import hum_line
+from scripts import measure_verified_inject as inject
+from scripts import measure_verified_score as score
 
 DEFAULT_CLEAN = Path(r"C:\Users\ventu\Projects\AI-Hybrid-VHS-Audio-Restorer\artifacts\realistic-v2")
 KINDS = ("click", "crackle", "dropout", "clip", "hum")
