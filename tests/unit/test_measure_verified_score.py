@@ -107,3 +107,16 @@ def test_slow_crest_restored_exactly_does_not_count_as_damage():
     damaged, events = inject.inject(clean, 48000, "clip")
     assert not score._plateau_remains(clean, damaged, clean, events[0])
     assert score._plateau_remains(clean, damaged, damaged, events[0])
+
+
+def test_moved_flat_top_is_still_audible_under_a_taller_crest():
+    clean = np.zeros((48000, 1), dtype=np.float32)
+    clean[1000:1010] = clean[35000:35010] = 0.9
+    damaged, events = inject.inject(clean, 48000, "clip")
+    trial = damaged.copy()
+    trial[1000:1010] = 0.65
+    trial[35000:35010] = 0.602
+    row = score.kind_row(clean, damaged, trial, events, 48000, "clip", "sample.wav", False, {})
+    assert row["err_after"] < row["err_before"]
+    assert row["audible"] == 2
+    assert row["cleared"] == 0
