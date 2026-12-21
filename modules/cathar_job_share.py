@@ -19,7 +19,8 @@ def shared_step(cmd_args, input_wav, output_wav, spec):
     from . import two_pass_stage_share as share
 
     step_label, task_desc, total_duration, runner = spec
-    key = share.key_of(share.file_digest(input_wav), _share_args(share, cmd_args), _runner_key(runner))
+    args = _share_args(share, cmd_args)
+    key = share.key_of(share.file_digest(input_wav), args, _runner_key(runner)) if args is not None else None
 
     def produce():
         return cathar._cathar_step_now(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration, runner)
@@ -55,10 +56,12 @@ def _runner_key(runner):
 def _share_args(share, cmd_args):
     """`cmd_args` with every existing file argument replaced by its content digest."""
     keyed = []
+    required = False
     for arg in cmd_args:
         path = Path(str(arg))
-        keyed.append(share.file_digest(path) if _share_path(path) else arg)
-    return keyed
+        keyed.append(share.file_digest(path) if required or _share_path(path) else arg)
+        required = arg == "--noiseprint"
+    return None if "" in keyed else keyed
 
 
 def _share_path(path):

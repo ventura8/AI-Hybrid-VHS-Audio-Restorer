@@ -36,11 +36,11 @@ def enabled():
 
 def beside_ok(seconds, engine):
     """Whether a whole-tape render of `engine` and `seconds` may run beside the other engine."""
-    if not enabled() or not two_pass_concurrency.ram_fits(need_gb(seconds, engine)):
+    if not enabled() or not two_pass_concurrency.runs_beside(seconds, seconds):
         return False
-    if engine == CATHAR:
-        return two_pass_concurrency.runs_beside(seconds, seconds)
-    return _vram_fits(1)
+    if not two_pass_concurrency.ram_fits(need_gb(seconds, APL) + need_gb(seconds, CATHAR)):
+        return False
+    return engine == CATHAR or _vram_fits(1)
 
 
 def need_gb(seconds, engine):
@@ -74,11 +74,29 @@ def tape_renders(original, folder, engine, strategy, duration):
     def incumbent_render():
         return two_pass.render_incumbent(original, folder, engine, strategy, duration)
 
-    if not _overlap_wanted(engine, original, duration):
-        incumbent = incumbent_render()
-        incumbent.alternates = two_pass.two_pass_switch.render_alternates(original, folder, incumbent, duration)
-        return incumbent
-    return _tape_beside(original, folder, engine, strategy, duration, incumbent_render)
+    if _overlap_wanted(engine, original, duration):
+        from . import ram_reservations
+
+        seconds = _seconds(original, duration)
+        need = need_gb(seconds, CATHAR) + (1 + int(_apl_prep_wanted(engine))) * need_gb(seconds, APL)
+        with ram_reservations.tape_pair(need) as admitted:
+            if admitted:
+                return _tape_beside(original, folder, engine, strategy, duration, incumbent_render)
+    incumbent = incumbent_render()
+    incumbent.alternates = two_pass.two_pass_switch.render_alternates(original, folder, incumbent, duration)
+    return incumbent
+
+
+def join_failed_tape(pending, failure):
+    """Stop queued prep and retain the tape error even if the worker also failed."""
+    pool, future = pending
+    if future is None:  # Family voting starts preparation only after a successful tape render.
+        return
+    pool.shutdown(wait=True, cancel_futures=True)
+    if not future.cancelled():
+        error = future.exception()
+        if error is not None:
+            failure.add_note(f"Early group preparation also failed: {error!r}")
 
 
 def _overlap_wanted(engine, original, duration):

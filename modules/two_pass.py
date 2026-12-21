@@ -826,7 +826,11 @@ def _tape_and_groups(mode, original_wav, folder, segmentation, tape):
     with two_pass_concurrency.worker() as worker, ThreadPoolExecutor(max_workers=1, thread_name_prefix="two-pass-early") as pool:
         args = (worker, mode, segmentation, original_wav, folder, tape)
         pending = None if mains_vote.filters.SCANNER_MAINS_VOTE == "family" else submit_in_context(pool, _early_groups, *args)
-        incumbent = two_pass_parallel.tape_renders(original_wav, folder, tape_engine, tape_strategy, video_dur)
+        try:
+            incumbent = two_pass_parallel.tape_renders(original_wav, folder, tape_engine, tape_strategy, video_dur)
+        except BaseException as exc:
+            two_pass_parallel.join_failed_tape((pool, pending), exc)
+            raise
         with mains_vote.tape_family(original_wav):
             future = pending or submit_in_context(pool, _early_groups, *args)
             return _prepared_pass(future, mode, segmentation, original_wav, folder, (tape_engine, incumbent))

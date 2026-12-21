@@ -23,6 +23,7 @@ whole-tape context.
 Both off, nothing here runs and every output keeps its bytes.
 """
 
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -299,8 +300,9 @@ def _prep_apl(held, name, overrides):
     strategy = _tp()._memo_scan(original, APL)
     with two_pass_maps.overriding(overrides):
         strategy = two_pass_maps.with_tape_maps(folder, original, strategy)
-        prep = Path(folder) / f"{REGION_PREFIX}{presets.candidate_stem(name)}" / "prep"
-        prep.mkdir(parents=True, exist_ok=True)
+        # A resumed job must never seed its share from a previous prep's unstamped WAV.
+        prep = folder / "apl_prep" / presets.candidate_stem(name) / uuid.uuid4().hex
+        prep.mkdir(parents=True)
         processing._resolve_preconditioned_audio(prep, original, duration, APL, strategy)
     return None
 

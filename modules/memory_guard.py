@@ -29,6 +29,7 @@ stripped first, so a tape named "Out of Memory" is not treated as one.
 """
 
 import ast
+import os
 import re
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
@@ -165,6 +166,7 @@ def _link_texts(link, message):
     if message is not None:
         yield message(link)
         yield output
+        yield _text(getattr(link, "stderr", None))
         return
     known_paths = _diagnostic_paths(link)
     command = getattr(link, "cmd", None)
@@ -222,10 +224,19 @@ def _literal(text):
 
 def _named_paths(exc):
     """The paths the failure names: a FileNotFoundError's, and every file libsndfile could not open."""
-    opened = [
-        _literal(match.group("lit")) for text in _texts(exc, limit=4, message=str) for match in oom_report.OPEN_FAILURE.finditer(text)
-    ]
-    return [name for name in [getattr(exc, "filename", None), *opened] if name]
+    for link in _chain(exc):
+        if getattr(link, "filename", None):
+            yield link.filename
+        yield from _opened_paths(link)
+
+
+def _opened_paths(link):
+    """Extract libsndfile paths from this wrapper and its captured streams."""
+    for text in _link_texts(link, str):
+        for match in oom_report.OPEN_FAILURE.finditer(text):
+            name = _literal(match.group("lit"))
+            if name:
+                yield name
 
 
 @contextmanager
@@ -264,7 +275,7 @@ def _is_partial(path):
 def _vanished(name):
     """Whether a named work file is gone. An unpublished partial is removed by its own cleanup when a stage
     fails, so its absence says the work directory is gone only with its folder."""
-    path = Path(name)
+    path = Path(os.fsdecode(name))
     if WORK_DIR_MARKER not in str(path):
         return False
     if _is_partial(path):

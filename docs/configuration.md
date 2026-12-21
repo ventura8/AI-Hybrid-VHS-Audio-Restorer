@@ -2658,9 +2658,14 @@ candidate prep uses its own worker, so a waiting cathar candidate cannot
 hold it. Group files are prepared and scanned beside the incumbent; when
 region candidates are off, their cathar renders are queued then under the
 same guards. Context variables are copied onto the worker at submit time;
-each candidate keeps its own folder. The worker holds its RAM reservation
-for the overlap. When the guards refuse, the serial order of earlier
-releases runs. An exception or an out-of-memory failure fails or falls
+each candidate keeps its own folder. Before either engine starts, the
+parent reserves both peaks against RAM and commit, including APL preset
+children in the APL slot and a separate APL peak for concurrent prep.
+Each APL prep gets a fresh folder outside the region folders so a retry
+cannot publish an old WAV into the new job cache.
+A failed tape joins the early group
+worker before the next job starts. If the checks fail, rendering continues
+in serial order. An exception or an out-of-memory failure fails or falls
 back as the serial path does (`memory_guard.reraise_unrecoverable`). The
 incumbent gate reads each group's source once
 (`modules/ear/judge_memo.py`), shares the source STFT, and may judge
@@ -2674,7 +2679,13 @@ pre-conditioning, the neural pair when the input bytes and settings match,
 the quantile print, and identical ffmpeg and cathar process starts (input
 bytes and arguments; `modules/cathar_job_share.py`,
 `modules/processing_job_share.py`). A second caller of the same key waits
-for the first.
+for the first. Each run opens a fresh subfolder, including on resume.
+A missing input digest bypasses sharing, including for a Cathar noise
+print. A vanished job input still fails the file. Each neural refresh
+writes unique files. Readers use one manifest for both members, so a
+failed refresh leaves the previous pair intact. A failed
+producer releases its claim for one retry at a time. Fatal failures
+propagate to waiting callers.
 The cache is deny-by-default (those stages only) and stores nothing that
 logged a WARNING or ERROR. A whole-tape candidate whose engine, maps and
 idle overrides make it the incumbent's render reuses the incumbent audio
