@@ -30,3 +30,21 @@ def test_a_faded_programme_join_is_tried_before_the_unfaded_write():
     assert len(joins) == 2
     assert np.array_equal(plain[slice(span[0], span[1])], attempt[slice(span[0], span[1])])
     assert not np.array_equal(fade[slice(span[0], span[0] + 4)], plain[slice(span[0], span[0] + 4)])
+
+
+def test_clip_fade_mirrors_the_correction_at_both_ends():
+    audio = np.ones(10)
+    verified_settle._fade_one(np.full(10, 0.6), audio, {"start": 1, "end": 9}, 4)
+    np.testing.assert_allclose(audio, [1, 0.68, 0.76, 0.84, 0.92, 0.92, 0.84, 0.76, 0.68, 1])
+
+
+def test_relocated_click_outside_clip_counts_as_new(monkeypatch):
+    runs = iter([(990, 992), (1101, 1103)])
+
+    def detect(*_args):
+        start, stop = next(runs)
+        return [{"start": start, "end": stop, "meta": {"audible": True}}]
+
+    monkeypatch.setattr(verified_settle.defect_impulses, "click_events", detect)
+    audio = _programme()
+    assert verified_settle._new_count(audio, audio, [{"start": 1000, "end": 1100}], RATE, 0.0) == 1

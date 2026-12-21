@@ -58,8 +58,11 @@ def test_windowed_repair_matches_whole_tape_repair_on_a_long_click(monkeypatch):
     assert np.array_equal(windowed, whole)
 
 
-def test_two_callers_compute_the_cached_repair_once(tmp_path, monkeypatch):
+@pytest.mark.parametrize("damaged", [True, False])
+def test_two_callers_compute_the_cached_repair_once(tmp_path, monkeypatch, damaged):
     audio, event = _clicked()
+    if not damaged:
+        audio = _programme()
     source = _write(tmp_path / "clean.wav", audio)
     strategy = {"defect_map": _map(event)}
     cache = tmp_path / "verified_repair"
@@ -73,9 +76,14 @@ def test_two_callers_compute_the_cached_repair_once(tmp_path, monkeypatch):
     monkeypatch.setattr(verified_repair, "repair_file", counted)
     with ThreadPoolExecutor(max_workers=2) as pool:
         paths = list(pool.map(lambda _i: verified_repair.cached_repair(source, strategy, cache), range(2)))
-    assert paths[0] == paths[1]
-    assert Path(paths[0]).is_file()
     assert calls["n"] == 1
+    _check_cached_paths(paths, source, damaged)
+
+
+def _check_cached_paths(paths, source, damaged):
+    assert paths[0] == paths[1]
+    assert (paths[0] != source) == damaged
+    assert Path(paths[0]).is_file()
 
 
 def test_a_failed_cache_leaves_no_partial_and_reaches_the_waiter(tmp_path, monkeypatch):

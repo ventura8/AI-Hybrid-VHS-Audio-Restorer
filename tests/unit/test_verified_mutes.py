@@ -1,6 +1,7 @@
 """Short digital mutes in verified repair with an ordinary pass-one map."""
 
 import numpy as np
+import soundfile as sf
 
 from modules import verified_mutes, verified_repair
 
@@ -38,3 +39,21 @@ def test_only_bounded_all_channel_gaps_with_live_flanks_qualify():
     audio[2000:9000] = 0
     audio[-100:] = 0
     assert not verified_mutes.missing(audio, RATE, [])
+
+
+def test_empty_map_reaches_both_production_mute_scans(tmp_path, monkeypatch):
+    monkeypatch.setattr(verified_repair.cfg, "TWO_PASS_VERIFIED_REPAIR", True)
+    audio = _programme()
+    start, stop = RATE - 11, RATE + 24
+    audio[start:stop] = 0
+    source = tmp_path / "source.wav"
+    sf.write(source, audio, RATE, subtype="FLOAT")
+    strategy = {"defect_map": {"version": 2, "sample_rate": RATE, "events": []}}
+    folder = tmp_path / "planned_apl"
+    repaired, marked = verified_repair.after_precondition(source, strategy, folder)
+    assert not verified_repair.skip_engine_repairs(marked)
+    unmasked = verified_repair.after_engine(source, marked, folder)
+    expected, _ = verified_repair.repair_array(audio, RATE, strategy["defect_map"])
+    for path in (repaired, unmasked):
+        assert path != source
+        np.testing.assert_array_equal(sf.read(path)[0], expected)

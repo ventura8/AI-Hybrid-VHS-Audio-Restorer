@@ -9,6 +9,8 @@ source. A candidate is kept only when every originally audible mapped event
 stays inaudible and the new-click count falls.
 """
 
+from itertools import product
+
 import numpy as np
 
 from modules import defect_impulses, event_repair, verified_attempts, verified_window
@@ -17,7 +19,7 @@ CLICK_POST = 1
 CRACKLE_EXTRAS = (2, 4, 6, 8, 12)
 CRACKLE_THRESHOLDS = (4.0, 3.0, 2.0, 1.5)
 CRACKLE_RETRY = (1.5, 3)
-CLIP_FADES = (1, 2, 4, 8)
+CLIP_FADES = (1, 2, 4, 8, 3, 6, 12, 16)
 
 
 def settle(original, repaired, events, rate, offset_db, excess):
@@ -61,30 +63,32 @@ def _crackle_grid():
 
 def _clip_edges(original, repaired, events, rate, offset_db, excess):
     """The first clip-end fade that settles new clicks, else `repaired`."""
-    for fade in CLIP_FADES:
-        trial = _fade_clips(original, repaired, events, fade)
+    if not any(event.get("type") == "clip" for event in events):
+        return repaired
+    for power, fade in product((1, 2, 4, 0.5), CLIP_FADES):
+        trial = _fade_clips(original, repaired, events, fade, power)
         if _accepted(original, repaired, trial, events, rate, offset_db, excess):
             return trial
     return repaired
 
 
-def _fade_clips(original, repaired, events, fade):
+def _fade_clips(original, repaired, events, fade, power=1):
     """`repaired` with each clip span's ends faded toward `original`."""
     out = np.array(repaired, dtype=np.float32, copy=True)
     for event in events:
         if event.get("type") == "clip":
             for channel in verified_attempts._channels(event, out.shape[1]):
-                _fade_one(original[:, channel], out[:, channel], event, fade)
+                _fade_one(original[:, channel], out[:, channel], event, fade, power)
     return out
 
 
-def _fade_one(original, audio, event, fade):
+def _fade_one(original, audio, event, fade, power=1):
     """Fade `fade` samples at each end of `event` toward `original`."""
     start, stop = int(event["start"]), int(event["end"])
     count = min(fade, max(0, (stop - start) // 2))
     for index in range(count):
-        weight = (index + 1) / (count + 1)
-        audio[stop - 1 - index] = (1.0 - weight) * audio[stop - 1 - index] + weight * original[stop - 1 - index]
+        weight = ((index + 1) / (count + 1)) ** power
+        audio[stop - 1 - index] = (1.0 - weight) * original[stop - 1 - index] + weight * audio[stop - 1 - index]
         audio[start + index] = (1.0 - weight) * original[start + index] + weight * audio[start + index]
 
 

@@ -13,14 +13,25 @@ from filelock import FileLock
 LOCK_TIMEOUT_S = 3600.0
 
 
-def once(target, produce):
-    """`target` after `produce()` has published it, computing it once across threads and processes."""
+def once(target, produce, *, unchanged=None):
+    """Return the published WAV or this caller's source when a previous repair kept no changes."""
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.is_file():
         return target
     with FileLock(str(_lock_path(target)), timeout=LOCK_TIMEOUT_S):
-        return _held(target, produce)
+        return _cached_result(target, produce, unchanged)
+
+
+def _cached_result(target, produce, unchanged):
+    """Publish a no-change marker under the same lock as the repaired WAV."""
+    marker = target.with_suffix(".unchanged")
+    if unchanged is not None and marker.is_file():
+        return unchanged
+    result = _held(target, produce)
+    if unchanged is not None and result == unchanged:
+        marker.touch()
+    return result
 
 
 def _held(target, produce):

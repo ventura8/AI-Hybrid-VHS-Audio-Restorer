@@ -85,7 +85,7 @@ def after_engine(output, strategy, folder):
 
 def skip_engine_repairs(strategy):
     """Whether the engines' own repairs of verified events must be skipped."""
-    return isinstance(strategy, dict) and bool(strategy.get(DONE_KEY)) and _map_of(strategy) is not None
+    return isinstance(strategy, dict) and bool(strategy.get(DONE_KEY)) and _has_kinds(_map_of(strategy))
 
 
 def cached_repair(source_wav, strategy, cache_dir):
@@ -96,7 +96,7 @@ def cached_repair(source_wav, strategy, cache_dir):
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     target = cache_dir / f"{_digest(source_wav, defect_map)}.wav"
-    return verified_cache.once(target, lambda: repair_file(source_wav, cache_dir, defect_map, target=target))
+    return verified_cache.once(target, lambda: repair_file(source_wav, cache_dir, defect_map, target=target), unchanged=source_wav)
 
 
 def repair_file(source_wav, output_dir, defect_map, label="Verified Repair", target=None):
@@ -528,8 +528,7 @@ def _map_of(strategy):
     if not isinstance(strategy, dict):
         return None
     held = strategy.get(MAP_KEY, strategy.get("defect_map"))
-    loaded = event_repair.load_map(held)
-    return loaded if _has_kinds(loaded) else None
+    return event_repair.load_map(held)
 
 
 def _has_kinds(loaded):
