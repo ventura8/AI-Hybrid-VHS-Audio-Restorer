@@ -1532,22 +1532,27 @@ ear's residual is read; a still-audible event escalates (wider span, lower
 local threshold, LSAR, gap-wise Burg, similarity copy). The attempt with
 the lowest audible residual is kept, or the original when none is better.
 An attempt that changes samples outside its span plus fade, moves the
-surroundings more than 0.5 dB per octave, or leaves a hole more than 3 dB
-under the local programme is refused. Untouched samples stay bit-identical.
-Each event is scored and tried on a bounded window: the span plus the
-context its methods and readings need, aligned to the click NMR's 2048-
-sample frames (`modules/verified_window.py`). A hum span longer than 8 s
-is split in two. A mapped click whose span overlaps a clip or a dropout
-is left for that clip or dropout repair: the detector often marks a
-plateau edge as a click, and filling it undoes the declip. After the
-first pass, a still-audible click is widened by 4 samples and a crackle
-span by 32; the original samples of that widened span are restored, then
-the event is tried once more, and a last pass retries any mapped event
-that is still audible. Only the changed samples are written back.
-Independent non-overlapping events run in parallel.
-A dropout or click copy may search the whole tape through a coarse
-envelope index (`modules/verified_copy.py`). A clip join that is less
-consistent with its edges than the original is refused
+surroundings more than 0.5 dB per octave, leaves a hole more than 3 dB
+under the local programme, fails the ear's clear-to-inaudible check
+(`verified_guard.clears_audible`), or is less consistent with its edges
+than the original is refused. A falsely detected span that does not make
+an audible defect inaudible is refused, so clean audio keeps its samples.
+Untouched samples stay bit-identical. Each event is scored and tried on
+a bounded window: the span plus the context its methods and readings
+need, aligned to the click NMR's 2048-sample frames
+(`modules/verified_window.py`). An over-wide crackle span is trimmed to
+its dense click cluster before repair. A hum span longer than 8 s is
+split in two. A mapped click whose span overlaps a clip or a dropout is
+left for that clip or dropout repair: the detector often marks a plateau
+edge as a click, and filling it undoes the declip. After the first pass,
+a still-audible click is widened by 4 samples and a crackle span by 32;
+the original samples of that widened span are restored, then the event
+is tried once more, and a last pass retries any mapped event that is
+still audible. Only the changed samples are written back. Independent
+non-overlapping events run in parallel. A dropout or click copy may
+search the whole tape through a coarse envelope index
+(`modules/verified_copy.py`). A join that is less consistent with its
+edges than the original is refused for every kind
 (`modules/verified_consistency.py`). A programme span keeps the faded
 join when that join is as quiet as the unfaded write. A still-audible
 crackle span is retried with leftover-click declick on the quietest
@@ -2291,7 +2296,11 @@ its type, sample span, channel and severity. Pass 1 writes it
 - clip and dropout: the depth in dB (`modules/defect_levels.py`). A clip
   needs at least three consecutive samples near the same polarity's peak.
   The detector measures the slope across each edge before taking its
-  magnitude, so an opposite peak still counts as a steep edge.
+  magnitude, so an opposite peak still counts as a steep edge. Ordinary
+  dropouts need three 1 ms frames; a shorter run that is already a
+  digital mute (`MUTE_DBFS`) is kept too, so a 2 ms zeroed gap is found
+  without taking bass troughs that only sit 21-23 dB down
+  (`DROPOUT_REVISION` 4).
 - hum, whistle and the field-rate comb buzz: the excess in dB; wow: the
   line-rate tone's drift in cents (`modules/defect_spans.py`). Hum and buzz
   must hold for two 4 s spans. The buzz comb takes each harmonic's loudest

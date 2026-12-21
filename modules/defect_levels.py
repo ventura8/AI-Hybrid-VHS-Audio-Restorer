@@ -31,14 +31,15 @@ CLIP_FLAT = 0.002
 CLIP_DEPTH_REVISION = 2
 DROPOUT_FRAME_S = 0.001
 # Three 1 ms frames: the shortest oxide dropout (5 ms with 0.5 ms edges) holds them, and the near-zero stretch of a
-# loud bass wave never does (single 2 ms frames there read 21-23 dB down on realistic-v2's music).
+# loud bass wave never does (single 2 ms frames there read 21-23 dB down on realistic-v2's music). A shorter run that
+# is already a digital mute (`MUTE_DBFS`) is kept separately: a 2 ms zeroed gap holds one floor frame.
 DROPOUT_MIN_FRAMES = 3
 DROPOUT_COARSE_S = 0.02
 DROPOUT_CONTEXT_S = 1.0
 DROPOUT_PERCENTILE = 10.0
 DROPOUT_DEPTH_DB = 20.0
 # Part of the map's settings digest. Earlier maps lost silent runs across blocks or misread anti-phase stereo.
-DROPOUT_REVISION = 3
+DROPOUT_REVISION = 4
 MUTE_DBFS = -90.0
 LEVEL_FLOOR_DBFS = -120.0
 
@@ -190,7 +191,7 @@ def dropout_events(mono, rate, offset, core, silent_windows=None, channel_audio=
         silent_windows.append((aligned_offset, aligned_offset + stop))
         return []
     reference, holes = _reference(data, rate, frame, levels, muted)
-    found = _holes(holes, aligned_offset, frame, core)
+    found = _holes(holes, aligned_offset, frame, core, levels)
     return [_dropout(reference, levels, lo, hi, *_sample_edges(data, (lo, hi), frame, reference, aligned_offset)) for lo, hi in found]
 
 
@@ -215,10 +216,25 @@ def _run_in_hole(samples, edge, limit):
     return int(outside[0]) if outside.size else len(samples)
 
 
-def _holes(mask, offset, frame, core):
-    """Runs touching the core, including a previous block's mute continuing past its right context."""
+def _holes(mask, offset, frame, core, levels=None):
+    """Runs touching the core, including a previous block's mute continuing past its right context.
+
+    Ordinary holes need `DROPOUT_MIN_FRAMES` (3 ms). A shorter run that is already a digital mute
+    (`MUTE_DBFS` or quieter) is kept too: a 2 ms zeroed gap holds only one 1 ms frame at the floor,
+    while a bass trough that reads 21-23 dB down stays above the mute floor and is still refused.
+    """
     return [
         (lo, hi)
         for lo, hi in true_runs(mask)
-        if hi - lo >= DROPOUT_MIN_FRAMES and offset + lo * frame < core[1] and offset + hi * frame > core[0]
+        if _hole_kept(lo, hi, levels) and offset + lo * frame < core[1] and offset + hi * frame > core[0]
     ]
+
+
+def _hole_kept(lo, hi, levels):
+    """Whether the hole run `[lo, hi)` is long enough, or a short digital mute."""
+    length = hi - lo
+    if length >= DROPOUT_MIN_FRAMES:
+        return True
+    if length < 1 or levels is None:
+        return False
+    return float(np.min(levels[lo:hi])) <= MUTE_DBFS

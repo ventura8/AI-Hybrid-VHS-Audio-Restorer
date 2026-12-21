@@ -12,6 +12,9 @@ import numpy as np
 from modules import event_repair
 
 POWER_FLOOR = 1e-20
+# Below this AR mismatch a mapped click is programme the detector over-called: true injected
+# clicks on realistic-v2 sit above 0.10; clean-programme false clicks sit near 0.0005.
+CLICK_AR_FLOOR = 0.02
 
 
 def cost(audio, event, rate):
@@ -19,16 +22,28 @@ def cost(audio, event, rate):
     start, stop = int(event["start"]), int(event["end"])
     edge = _edge_jump(audio, start, stop)
     kind = event.get("type")
-    if kind in ("click", "clip"):
+    if kind in ("click", "clip", "crackle"):
         return edge + _ar_mismatch(audio, event, rate)
     if kind == "dropout":
         return edge + _energy_mismatch(audio, start, stop)
     return edge
 
 
+def repair_ok(before, after, event, rate):
+    """True when the repair is no less consistent than the original span.
+
+    A false click on clean programme already matches its AR neighbours (below
+    `CLICK_AR_FLOOR`) and is refused even when a fade slightly lowers the edge cost. A
+    true impulse's fill lowers the AR cost.
+    """
+    if event.get("type") == "click" and _ar_mismatch(before, event, rate) < CLICK_AR_FLOOR:
+        return False
+    return cost(after, event, rate) <= cost(before, event, rate) + 1e-6
+
+
 def clip_ok(before, after, event, rate):
     """True when a clip rebuild is no less consistent than the original span."""
-    return cost(after, event, rate) <= cost(before, event, rate) + 1e-6
+    return repair_ok(before, after, event, rate)
 
 
 def _edge_jump(audio, start, stop):
@@ -59,15 +74,29 @@ def _energy_mismatch(audio, start, stop):
 
 
 def _ar_mismatch(audio, event, rate):
-    """RMS of the filled span against an LSAR prediction from its neighbours."""
+    """RMS of the filled span against an LSAR prediction from its neighbours.
+
+    The fit is cropped to a local neighbourhood so a repair elsewhere in a shared
+    verified-repair window cannot change this cost and let a false click through.
+    """
     start, stop = int(event["start"]), int(event["end"])
-    mono = _mono(audio)
-    predicted = np.array(mono, dtype=np.float64, copy=True)
-    order = event_repair.gap_order(event_repair.severity_of(event), stop - start, rate)
-    if stop <= start or not event_repair.interpolate(predicted, start, stop, order):
+    if stop <= start:
         return 0.0
-    err = mono[start:stop] - predicted[start:stop]
+    order = event_repair.gap_order(event_repair.severity_of(event), stop - start, rate)
+    mono, local_start, local_stop = _local_mono(audio, start, stop, order)
+    predicted = np.array(mono, dtype=np.float64, copy=True)
+    if not event_repair.interpolate(predicted, local_start, local_stop, order):
+        return 0.0
+    err = mono[local_start:local_stop] - predicted[local_start:local_stop]
     return float(np.sqrt(np.mean(err**2))) if len(err) else 0.0
+
+
+def _local_mono(audio, start, stop, order):
+    """Mono crop around `[start, stop)` with `order` of context, and the span inside that crop."""
+    pad = max(order * 4, 64)
+    low = max(0, start - pad)
+    high = min(len(audio), stop + pad)
+    return _mono(audio[low:high]), start - low, stop - low
 
 
 def _mono(audio):

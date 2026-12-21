@@ -2313,20 +2313,26 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
 
 - Verified repair (`two_pass_verified_repair`, off): the planned candidates
   repair every audible mapped click, crackle, dropout, clip run and hum
-  span once on the shared pre-conditioned whole-tape source, keep the
-  lowest residual attempt, skip the engines' own repairs of those events,
-  learn the noise print after it, and repair again any event the denoise
-  unmasks (`modules/verified_repair.py`). Each event is tried on a bounded
-  window aligned to the click NMR frames; only changed samples are written
-  back. Independent windows run in parallel. Planned APL and cathar share
-  one repaired source under a per-target lock and an atomic publish
-  (`modules/verified_cache.py`). A clip join less consistent than the
-  original is refused. A click on a clip or dropout span is left for
-  that repair. A leftover click or crackle is retried from the original
-  widened span. New audible clicks at a span edge are settled
-  (`modules/verified_settle.py`). The incumbent is never changed. Measure
-  with `scripts/measure_verified_repair.py` (`--detected` uses the real
-  map).
+  span once on the shared pre-conditioned whole-tape source, keep a
+  clearing residual attempt (ear check
+  `verified_guard.clears_audible`), skip the engines' own repairs of
+  those events, learn the noise print after it, and repair again any
+  event the denoise unmasks (`modules/verified_repair.py`). Each event
+  is tried on a bounded window aligned to the click NMR frames; only
+  changed samples are written back. Independent windows run in parallel.
+  Planned APL and cathar share one repaired source under a per-target
+  lock and an atomic publish (`modules/verified_cache.py`). A join less
+  consistent than the original is refused for every kind. A falsely
+  detected span that does not clear is refused, so clean audio stays
+  bit-identical outside the true events. An over-wide crackle span is
+  trimmed to its dense click cluster. A click on a clip or dropout span
+  is left for that repair. A leftover click or crackle is retried from
+  the original widened span. New audible clicks at a span edge are
+  settled (`modules/verified_settle.py`). Short digital-mute dropouts
+  (1-2 ms floor frames) are kept by the map without lowering the 3 ms
+  ordinary-hole floor (`defect_levels`, revision 4). The incumbent is
+  never changed. Measure with `scripts/measure_verified_repair.py`
+  (`--detected` uses the real map).
 - Whole-tape repair and print (screens AB, RBP, GAP):
   `two_pass_whole_repair` carries the defect map's click, crackle, clip and
   dropout events into the incumbent single pass, so the repair runs only at

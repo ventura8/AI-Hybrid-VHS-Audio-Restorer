@@ -1,8 +1,10 @@
-"""Guards on one verified-repair attempt: identity outside the span, surroundings, and holes.
+"""Guards on one verified-repair attempt: identity outside the span, surroundings, holes, and the ear.
 
 An attempt may change only the event's span plus a short fade. Next to the event the octave
 profile may move at most 0.5 dB, louder or duller. The repaired span may not sit more than 3 dB
-under the local programme. Untouched samples stay bit-identical to the input.
+under the local programme. The ear must see an audible defect become inaudible: a falsely
+detected span that does not clear is refused, so clean audio keeps its samples. Untouched
+samples stay bit-identical to the input.
 """
 
 import numpy as np
@@ -28,6 +30,11 @@ def accepted(before, after, span, rate):
     if not outside_identical(before, after, span, rate):
         return False
     return surroundings_ok(before, after, span, rate) and hole_ok(before, after, span, rate)
+
+
+def clears_audible(before_excess, after_excess):
+    """True when an audible defect becomes inaudible; a non-clearing rewrite is refused."""
+    return float(before_excess) > 0.0 and float(after_excess) <= 0.0
 
 
 def outside_identical(before, after, span, rate):

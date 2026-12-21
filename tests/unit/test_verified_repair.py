@@ -77,6 +77,25 @@ def test_a_click_is_repaired_and_untouched_samples_stay_identical():
     assert defect_residual.event_excess(repaired.mean(axis=1), event, RATE, offset) <= 0.0
 
 
+def test_a_false_click_that_does_not_improve_consistency_is_left_alone():
+    audio = _programme()
+    event = {"type": "click", "start": 2000, "end": 2001, "channel": None, "severity": 10.5, "meta": {}}
+    repaired, kept = verified_repair.repair_array(audio, RATE, _map(event))
+    assert kept == 0
+    assert np.array_equal(audio, repaired)
+
+
+def test_a_low_ar_click_is_refused_even_when_a_fade_clears_the_ear():
+    from modules import verified_consistency
+
+    audio = _programme()
+    event = {"type": "click", "start": 2000, "end": 2001, "channel": None, "severity": 10.5, "meta": {}}
+    assert verified_consistency._ar_mismatch(audio, event, RATE) < verified_consistency.CLICK_AR_FLOOR
+    faded = np.array(audio, copy=True)
+    faded[2000] = 0.5 * (audio[1999] + audio[2001])
+    assert not verified_consistency.repair_ok(audio, faded, event, RATE)
+
+
 def test_a_clip_join_less_consistent_than_the_span_is_not_kept():
     audio = _programme()
     start, stop = 2000, 2010

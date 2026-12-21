@@ -6,7 +6,8 @@ hum span is repaired once. After each repair the ear's residual is read; a still
 escalates (wider span, lower local threshold, LSAR, gap-wise Burg, similarity copy). The attempt
 with the lowest audible residual is kept, or the original when none is better. An attempt that
 changes samples outside its span plus fade, moves the surroundings more than 0.5 dB per octave,
-or leaves a hole more than 3 dB under the local programme is refused. Untouched samples stay
+leaves a hole more than 3 dB under the local programme, fails the ear's clear-to-inaudible check,
+or is less consistent with its edges than the original is refused. Untouched samples stay
 bit-identical.
 
 Each event is scored and tried on a bounded window (the span plus the context its methods and
@@ -36,6 +37,7 @@ from modules import (
     verified_copy,
     verified_guard,
     verified_settle,
+    verified_trim,
     verified_window,
 )
 from modules.ear import defect_excess
@@ -117,7 +119,7 @@ def repair_array(audio, rate, defect_map):
         return np.array(audio, dtype=np.float32, copy=True), 0
     out = np.array(audio, dtype=np.float32, copy=True)
     offset_db = _offset_db(out)
-    events = _ready(defect_map, rate, len(out))
+    events = [verified_trim.trim_event(event, out, rate) for event in _ready(defect_map, rate, len(out))]
     kept, events = _repair_passes(audio, out, events, rate, offset_db)
     if not kept:
         return out, kept
@@ -295,9 +297,9 @@ def _clearing_copy(original, event, rate, offset_db, copy_fill, held, ctx):
 
 
 def _clip_or_best(original, event, rate, offset_db, held, ctx):
-    """`held` unless a clip rebuild is less consistent than the original."""
-    rebuilt = event.get("type") == "clip" and held[0] is not original
-    if rebuilt and not verified_consistency.clip_ok(original, held[0], event, rate):
+    """`held` unless a kept rebuild is less consistent than the original."""
+    rebuilt = held[0] is not original
+    if rebuilt and not verified_consistency.repair_ok(original, held[0], event, rate):
         return original, _score(original, event, rate, offset_db, ctx)
     return held[0], held[1]
 
@@ -360,27 +362,23 @@ def _write_span(original, attempt, span):
 
 
 def _accept_join(original, joined, event, span, rate, offset_db, held, ctx):
-    """`held` or `joined` when it is allowed and quieter."""
+    """`held` or `joined` when it is allowed, clears the ear, and is quieter."""
     if not _join_allowed(original, joined, event, span, rate):
         return held
     score = _score(joined, event, rate, offset_db, ctx)
+    before = _score(original, event, rate, offset_db, ctx)
+    if not verified_guard.clears_audible(before, score):
+        return held
     if held is None or score < held[1]:
         return joined, score
     return held
 
 
 def _join_allowed(original, joined, event, span, rate):
-    """Whether the guard accepts `joined`, and a clip rebuild is no less consistent."""
+    """Whether the guard accepts `joined` and the rebuild is no less consistent."""
     if not verified_guard.accepted(original, joined, span, rate):
         return False
-    return _clip_join_ok(original, joined, event, rate)
-
-
-def _clip_join_ok(original, joined, event, rate):
-    """True unless a clip join is less consistent than the original span."""
-    if event.get("type") != "clip":
-        return True
-    return verified_consistency.clip_ok(original, joined, event, rate)
+    return verified_consistency.repair_ok(original, joined, event, rate)
 
 
 def _repair_span(_original, _attempt, event):
