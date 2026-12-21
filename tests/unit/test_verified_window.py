@@ -166,7 +166,15 @@ def test_distant_stereo_maximum_does_not_hide_left_clip():
     assert job[-1] == pytest.approx((0.6, 0.0))
 
 
-def test_wave_queries_stay_local_and_preserve_first_fit(monkeypatch):
+def test_shared_dropout_keeps_opposed_channel_power():
+    audio = np.tile([0.1, -0.098], (49920, 1))
+    audio[::2] *= -1
+    gap = {"type": "dropout", "channel": None, "start": 24000, "end": 25920}
+    audio[24000:25920] = 0.001
+    assert verified_repair._score(audio, gap, 48000, 100) == pytest.approx(19.91, abs=0.01)
+
+
+def test_wave_queries_stay_local(monkeypatch):
     checks = []
     original = verified_window.overlaps
 
@@ -178,7 +186,16 @@ def test_wave_queries_stay_local_and_preserve_first_fit(monkeypatch):
     windows = [(i, i + 4096) for i in range(0, 4096 * 2000, 4096)]
     assert verified_window.waves(windows) == [list(range(2000))]
     assert not checks
-    assert verified_window.waves([(5000, 9000), (0, 6000), (0, 5000), (5000, 6000)]) == [[0, 2], [1], [3]]
+
+
+def test_wave_chain_preserves_earlier_writes():
+    windows = [(0, 8192), (6144, 14336), (12288, 20480)]
+    assert verified_window.waves(windows) == [[0], [1], [2]]
+    assert verified_window.waves(windows[1:]) == [[0], [1]]
+
+
+def test_wave_dependencies_allow_touching_siblings():
+    assert verified_window.waves([(5000, 9000), (0, 6000), (0, 5000), (5000, 6000)]) == [[0], [1], [2, 3]]
 
 
 def test_span_index_returns_each_intersection_once():

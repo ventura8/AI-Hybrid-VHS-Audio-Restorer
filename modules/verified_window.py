@@ -78,14 +78,11 @@ def _blocks(low, high):
 
 
 def waves(windows):
-    """First-fit in input order, considering only earlier windows in the same blocks."""
+    """Run each window after every earlier overlap, using only local block queries."""
     held = []
     occupied = SpanIndex()
     for index, (low, high) in enumerate(windows):
-        busy = set(occupied.hits(low, high))
-        slot = 0
-        while slot in busy:
-            slot += 1
+        slot = 1 + max(occupied.hits(low, high), default=-1)
         if slot == len(held):
             held.append([])
         held[slot].append(index)
