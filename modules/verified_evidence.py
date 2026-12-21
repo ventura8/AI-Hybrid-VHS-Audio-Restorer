@@ -2,7 +2,8 @@
 
 import numpy as np
 
-from modules import event_repair, verified_trim, verified_window
+from modules import defect_levels, event_repair, verified_trim, verified_window
+from modules.ear import hum_line
 
 
 def confirmed(events, audio, rate):
@@ -61,7 +62,10 @@ def _clip_supported(event, audio, meta):
     if "samples" not in meta:
         return True
     values = audio[slice(event["start"], event["end"]), event["channel"]]
-    return bool(np.any(np.diff(values, axis=0) == 0))
+    if len(values) < defect_levels.CLIP_MIN_RUN:
+        return False
+    peak = np.max(np.abs(values))
+    return bool(peak > 0 and np.ptp(values) <= defect_levels.CLIP_FLAT * peak)
 
 
 def _coherent(event, audio, rate):
@@ -77,7 +81,19 @@ def _coherent(event, audio, rate):
     amplitude = 4 * np.abs(lines) / width
     rms = np.sqrt(np.mean(blocks**2, axis=1))
     persistent = np.median(amplitude - 0.05 * rms) > 0
-    return persistent and abs(lines.sum()) > 0.65 * np.abs(lines).sum()
+    return persistent and _steady_line(lines, width / rate, event["meta"]["mains_hz"])
+
+
+def _steady_line(lines, block_s, nominal):
+    """Search the phase ramp across blocks within the ear's mains refinement range."""
+    # Mixing restarts at each block. Account for fractional cycles at unusual rates.
+    times = np.arange(len(lines)) * block_s
+    baseband = lines * np.exp(2j * np.pi * nominal * times)
+    size = 8 * len(lines)
+    offsets = np.fft.fftfreq(size, block_s)
+    spectrum = np.fft.fft(baseband, size)
+    radius = max(hum_line.READ_MIN_HZ, nominal * hum_line.READ_REL)
+    return np.max(np.abs(spectrum[np.abs(offsets) <= radius])) > 0.65 * np.abs(lines).sum()
 
 
 def _impulse(event, audio, rate):

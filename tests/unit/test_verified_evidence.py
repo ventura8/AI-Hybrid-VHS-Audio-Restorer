@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from modules import verified_consistency, verified_evidence, verified_repair, verified_settle
+from modules import defect_levels, verified_consistency, verified_evidence, verified_repair, verified_settle
 
 RATE = 16000
 
@@ -132,3 +132,37 @@ def test_settle_clip_check_retains_channel_extrema_outside_the_window():
         return 0.0
 
     assert verified_settle._reader(audio, RATE, 0.0, check)(clip) == 0.0
+
+
+@pytest.mark.parametrize(("nominal", "drift"), [(50, 0.125), (60, -0.37), (50, 0.5), (60, -0.5)])
+def test_mains_phase_walk_survives_confirmation(nominal, drift):
+    rate = 48000
+    time = np.arange(8 * rate) / rate
+    audio = 0.001 * np.sin(2 * np.pi * (nominal + drift) * time[:, None])
+    event = _event("hum", 0, len(audio), spans=2, mains_hz=nominal)
+    assert verified_evidence.confirmed([event], audio, rate) == [event]
+
+
+def test_coherent_bass_outside_mains_range_is_rejected():
+    audio = _tone(51)
+    event = _event("hum", 0, len(audio), spans=2, mains_hz=50)
+    assert not verified_evidence.confirmed([event], audio, RATE)
+
+
+@pytest.mark.parametrize("scale", [1.0, -0.75])
+def test_mapped_perturbed_plateau_survives_confirmation(scale):
+    audio = scale * np.array([0.4, 0.999, 1.0, 0.9995, 0.4])[:, None]
+    peaks = (audio.max(), -audio.min())
+    events = defect_levels.clip_events(audio[:, 0], peaks, 0, (0, len(audio)), 0)
+    assert len(events) == 1
+    assert verified_evidence.confirmed(events, audio, RATE) == events
+
+
+@pytest.mark.parametrize("samples", [[1, 1, 0.98], [0, 0, 0], [1, 1]])
+def test_equal_pair_alone_does_not_confirm_a_plateau(samples):
+    event = _event("clip", 0, len(samples), samples=len(samples))
+    assert not verified_evidence.confirmed([event], np.array(samples)[:, None], RATE)
+
+
+def test_disjoint_click_replacement_counts_as_new_inside_fade():
+    assert verified_settle._unmatched([(1000, 1002)], [(1200, 1202)]) == 1
