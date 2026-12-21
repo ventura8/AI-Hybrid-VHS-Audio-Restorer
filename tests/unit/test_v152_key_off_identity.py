@@ -21,7 +21,8 @@ V151_DEFECT_DIGEST = "fb62aeb5a400679e"
 # `CLIP_DEPTH_REVISION` and `DROPOUT_REVISION` intentionally invalidate stale
 # maps. The flip map's events remain v1.5.1-identical when its settings field
 # is normalized to `V151_DEFECT_DIGEST`.
-REPAIRED_DEFECT_DIGEST = "1c49932376ff9cfd"
+# Dropout revision 4 includes short digital mutes in the map.
+REPAIRED_DEFECT_DIGEST = "5a3e380091f39c96"
 # sha256 of acf157c3's `build_defect_map(_flip_wav(...), vhs_analysis.read(...), sha="x")`, as sorted-key JSON with
 # every float rounded to FLOAT_DIGITS decimals: the floats' last bits move with the platform's numpy/BLAS (Windows and
 # Linux differ there), while ints, strings and booleans (event positions, types, channels, flags) are hashed exactly.
