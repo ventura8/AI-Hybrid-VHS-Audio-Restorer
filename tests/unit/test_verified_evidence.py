@@ -16,6 +16,7 @@ def test_distant_rebuild_does_not_clear_an_untouched_plateau(sign):
     event = _event("clip", 3 * RATE, 3 * RATE + 5)
     before = defect_clip.clip_excess(audio[:, 0], event, RATE, 90)
     repaired = audio.copy()
+    # Move the global peak but leave every sample around the second run intact.
     repaired[102] = sign * 0.65
     assert before > 0
     assert defect_clip.clip_excess(repaired[:, 0], event, RATE, 90) == before
@@ -25,6 +26,7 @@ def test_distant_rebuild_does_not_clear_an_untouched_plateau(sign):
 def test_detector_group_repairs_both_impulses_and_preserves_the_gap():
     rate = 48000
     audio = np.full((2 * rate, 1), 0.001, dtype=np.float32)
+    # The detector merges these hits. Neither impulse belongs to the background.
     starts = [rate, rate + 48]
     audio[starts] = 0.6
     events = defect_impulses.click_events(audio[:, 0], rate, 0, (0, len(audio)), 0)
@@ -236,5 +238,6 @@ def test_mains_shoulders_between_detector_blocks(frequency, margin_ms):
     audio[margin:-margin] += 0.05 * np.sin(phase) + 0.025 * np.sin(3 * phase)
     event = _event("hum", 0, len(t), spans=1, mains_hz=frequency)
     found = verified_evidence._tone_edges(event, audio[:, None], rate)
+    # Five milliseconds is the permitted repair fade on the clean side.
     for edge in (found["start"], len(t) - found["end"]):
         assert margin - round(0.005 * rate) <= edge <= margin + round(0.02 * rate)

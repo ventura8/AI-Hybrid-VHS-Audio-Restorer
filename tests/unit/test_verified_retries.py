@@ -127,3 +127,22 @@ def test_equal_residual_prefers_the_smaller_edit_before_the_lower_cost(changed):
     held = (None, 1.0, 0.1, 2)
     assert verified_repair._beats((None, 1.0, 0.05, changed), held) == (changed <= 2)
     assert not verified_repair._beats((None, 2.0, 0.0, changed), held)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_crest_projection_keeps_saturation_and_moves_the_unsaturated_shoulder(sign):
+    audio = sign * np.array([0.6, 0.6, 0.6, 0.599])
+    prediction = sign * np.array([0.57, 0.7, 0.58, 0.59])
+    verified_attempts._project_crest(audio, prediction)
+    np.testing.assert_allclose(audio, sign * np.array([0.6, 0.7, 0.6, 0.59]))
+
+
+def test_predicted_crest_uses_only_the_named_channel(monkeypatch):
+    audio = _tone()
+    audio[3000:3010] = 0.6
+    event = {"type": "clip", "channel": 1, "start": 3000, "end": 3010}
+    monkeypatch.setattr(verified_consistency, "_predict", lambda *_: np.full(10, 0.7))
+    trial = verified_attempts.predict_crest(audio, event, RATE)
+    np.testing.assert_array_equal(trial[:, 0], audio[:, 0])
+    np.testing.assert_allclose(trial[3001:3009, 1], 0.7)
+    np.testing.assert_allclose(audio[3001:3009, 1], 0.6)

@@ -108,3 +108,26 @@ def _margin(event, start, stop, rate):
     dropout = int(round(DROPOUT_CONTEXT_S * rate)) if event.get("type") == "dropout" else 0
     needed = (fade + surround, repair, search, dropout, HALF_WINDOW + SCORE_PAD, event_repair.BURG_CONTEXT, WIDEN_MAX)
     return max(needed)
+
+
+def score_signal(signal, event, ctx):
+    """`signal`, with the tape's clip peaks appended when scoring a windowed clip."""
+    if event.get("type") != "clip" or ctx is None:
+        return signal
+    return _with_peaks(signal, ctx[1])
+
+
+def _with_peaks(signal, peaks):
+    """`signal` with any missing file-wide clip peak appended past the event."""
+    extra = _missing_peaks(signal, peaks)
+    return signal if extra.size == 0 else np.concatenate([signal, extra])
+
+
+def _missing_peaks(signal, peaks):
+    """The file-wide max and min that `signal` does not already hold."""
+    extra = []
+    if float(np.max(signal)) < peaks[0]:
+        extra.append(peaks[0])
+    if float(np.min(signal)) > peaks[1]:
+        extra.append(peaks[1])
+    return np.asarray(extra, dtype=np.float64)

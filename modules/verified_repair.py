@@ -135,6 +135,8 @@ def repair_array(audio, rate, defect_map):
 
 def _repair_passes(original, audio, events, rate, offset_db):
     """First repair, leftover widen from the original span, then a still-audible retry."""
+    # Freeze the source ceiling for every retry. A rebuilt crest can become the
+    # channel maximum while distant plateaus still need their first repair.
     peaks = _clip_peaks(audio, events)
     kept = _repair_events(audio, events, rate, offset_db, peaks)
     wide = [_widen_leftover(audio, event, rate, offset_db) for event in events]
@@ -216,9 +218,13 @@ def _repair_events(audio, events, rate, offset_db, peaks):
     pending = _audible_events(audio, events, rate, offset_db, peaks)
     if not pending:
         return 0
+    # Resolve donors before any worker changes the tape. That keeps the chosen
+    # replacement independent of which neighbouring repair finishes first.
     copies = _copies(audio, pending, rate)
     kept = 0
     bounds = [verified_window.bounds(event, rate, len(audio)) for event in pending]
+    # Overlapping windows must see earlier writes. Disjoint windows can share
+    # a wave because neither the fit nor the guard reads beyond its bounds.
     for wave in verified_window.waves(bounds):
         kept += _repair_wave(audio, pending, copies, wave, rate, offset_db, peaks)
     return kept
@@ -311,7 +317,8 @@ def _best_attempt(audio, event, rate, offset_db, copy_fill=None, ctx=None):
     for attempt in verified_attempts.attempts(audio, event, rate, copy_fill):
         held = _keep_better(audio, attempt, event, rate, offset_db, held, ctx)
     if _needs_crest(event, held):
-        held = _predict_crest(audio, event, rate, offset_db, held, ctx)
+        trial = verified_attempts.predict_crest(audio, event, rate)
+        held = _keep_better(audio, trial, event, rate, offset_db, held, ctx)
     held = _prefer_copy(audio, event, rate, offset_db, copy_fill, held, ctx)
     held = _escalate_held(audio, event, rate, offset_db, held, ctx)
     return _clip_or_best(audio, event, rate, offset_db, held, ctx)
@@ -319,28 +326,6 @@ def _best_attempt(audio, event, rate, offset_db, copy_fill=None, ctx=None):
 
 def _needs_crest(event, held):
     return event["type"] == "clip" and held[1] > 0
-
-
-def _predict_crest(audio, event, rate, offset_db, held, ctx):
-    """Constrain the local fit at the ceiling, allowing near-peak shoulders to follow the prediction."""
-    trial = audio.copy()
-    region = slice(event["start"], event["end"])
-    for channel in verified_attempts._channels(event, audio.shape[1]):
-        prediction = verified_consistency._predict(audio[:, channel], event, rate)
-        if prediction is not None:
-            _project_crest(trial[region, channel], prediction)
-    return _keep_better(audio, trial, event, rate, offset_db, held, ctx)
-
-
-def _project_crest(values, prediction):
-    """Only samples at the actual extreme are known to have saturated."""
-    direction = np.sign(values)
-    saturated = np.abs(values) == np.max(np.abs(values))
-    projected = direction * np.maximum(np.abs(values), direction * prediction)
-    values[1:-1] = projected[1:-1]
-    for edge in (0, -1):
-        if not saturated[edge]:
-            values[edge] = prediction[edge]
 
 
 def _first_attempt(audio, event, rate, offset_db, copy_fill, held, ctx):
@@ -445,6 +430,7 @@ def _quietest_join(original, attempt, event, span, rate, offset_db, ctx):
 
 def _joins(original, attempt, span, rate):
     """The fade first, then the unfaded write, when the span is programme rather than a hole."""
+    # Crossfading against a deep mute would reintroduce the level dip.
     plain = _write_span(original, attempt, span)
     if verified_guard.span_depth(original, span, rate) > verified_guard.HOLE_DB:
         return (plain,)
@@ -475,6 +461,7 @@ def _accept_join(original, joined, event, span, rate, offset_db, held, ctx):
 def _join_allowed(original, joined, event, span, rate):
     """Whether the guard accepts `joined` and the rebuild is no less consistent."""
     if event["type"] == "clip":
+        # A fade outside the mapped plateau cannot by itself restore its crest.
         region = slice(event["start"], event["end"])
         if np.array_equal(_event_signal(original[region], event), _event_signal(joined[region], event)):
             return False
@@ -500,31 +487,8 @@ def _score(audio, event, rate, offset_db, ctx=None):
     if ctx is None and event["type"] != "clip":
         low, high = verified_window.bounds(event, rate, len(audio))
         audio, event = audio[low:high], verified_window.remap(event, low)
-    signal = _score_signal(_event_signal(audio, event), event, ctx)
+    signal = verified_window.score_signal(_event_signal(audio, event), event, ctx)
     return defect_excess.event_excess(signal, event, rate, offset_db)
-
-
-def _score_signal(signal, event, ctx):
-    """`signal`, with the tape's clip peaks appended when scoring a windowed clip."""
-    if event.get("type") != "clip" or ctx is None:
-        return signal
-    return _with_peaks(signal, ctx[1])
-
-
-def _with_peaks(signal, peaks):
-    """`signal` with any missing file-wide clip peak appended past the event."""
-    extra = _missing_peaks(signal, peaks)
-    return signal if extra.size == 0 else np.concatenate([signal, extra])
-
-
-def _missing_peaks(signal, peaks):
-    """The file-wide max and min that `signal` does not already hold."""
-    extra = []
-    if float(np.max(signal)) < peaks[0]:
-        extra.append(peaks[0])
-    if float(np.min(signal)) > peaks[1]:
-        extra.append(peaks[1])
-    return np.asarray(extra, dtype=np.float64)
 
 
 def _peaks(audio, channel=None):

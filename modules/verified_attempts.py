@@ -9,7 +9,7 @@ import functools
 
 import numpy as np
 
-from modules import defect_impulses, event_repair, gap_similarity, verified_hum
+from modules import defect_impulses, event_repair, gap_similarity, verified_consistency, verified_hum
 
 WIDEN_SAMPLES = (0, 8, 32, 64)
 CRACKLE_THRESHOLDS = (None, 5.0, 4.0, 3.0, 1.5)
@@ -89,6 +89,32 @@ def _declick_ladder(audio, event, rate):
 def _leftover_fills(found, event, rate):
     """Leftover-click fills of each declick attempt that changed the span."""
     return [_leftover_after(None, item, event, rate) for item in found if item is not None]
+
+
+def predict_crest(audio, event, rate):
+    """Constrain the local fit at the ceiling, allowing near-peak shoulders to follow the prediction."""
+    trial = audio.copy()
+    region = slice(event["start"], event["end"])
+    for channel in _channels(event, audio.shape[1]):
+        prediction = verified_consistency._predict(audio[:, channel], event, rate)
+        if prediction is not None:
+            _project_crest(trial[region, channel], prediction)
+    return trial
+
+
+def _project_crest(values, prediction):
+    """Only samples at the actual extreme are known to have saturated."""
+    direction = np.sign(values)
+    saturated = np.abs(values) == np.max(np.abs(values))
+    # The converter lost the overshoot, not its sign. Preserve this lower
+    # bound even when the predicted crest falls back inside the flat top.
+    projected = direction * np.maximum(np.abs(values), direction * prediction)
+    values[1:-1] = projected[1:-1]
+    # The detector includes near-ceiling shoulders. Let those endpoints move
+    # in either direction, but retain a saturated endpoint to anchor the join.
+    for edge in (0, -1):
+        if not saturated[edge]:
+            values[edge] = prediction[edge]
 
 
 def _clip_attempts(audio, event, rate):
