@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from modules import defect_levels, event_repair, verified_trim, verified_window
+from modules import defect_levels, event_repair, verified_guard, verified_trim, verified_window
 from modules.ear import hum_line
 
 
@@ -265,4 +265,37 @@ def _quiet_prefix(signal, width, rate, hz):
     if np.mean(matches) < 0.6:
         return 0
     runs = np.flatnonzero(matches[:-2] & matches[1:-1] & matches[2:])
-    return int(runs[0]) * width if runs.size else 0
+    if not runs.size:
+        return 0
+    return _line_onset(signal, width, phase, centre, int(runs[0]), rate)
+
+
+def _smooth_costs(costs, phase):
+    """Average over a mains cycle so a single voiced peak cannot place the onset."""
+    radius = min(len(costs), round(np.pi / phase.imag))
+    padded = np.pad(costs, radius, mode="edge")
+    sums = np.cumsum(np.r_[0.0, padded])
+    length = 2 * radius + 1
+    return (sums[length:] - sums[:-length]) / length
+
+
+def _line_onset(signal, width, phase, centre, block, rate):
+    """Locate a partial block against the stable interior phasor, without fitting speech at the edge."""
+    edge = block * width
+    low = max(0, edge - width)
+    samples = signal[slice(low, edge + width)]
+    tone = (2.0 / width) * (centre * np.exp(-phase * np.arange(low, edge + width))).real
+    energy = tone @ tone
+    if energy <= 0.0:
+        return edge
+    # The cumulative change in squared error between leaving samples alone and subtracting the line.
+    costs = np.cumsum(tone * (2 * samples - tone))
+    costs = _smooth_costs(costs, phase)
+    best = int(np.argmin(costs)) + 1
+    old = costs[edge - low - 1] if edge > low else costs[0]
+    # Keep a stable boundary unless moving it saves at least one fade of line energy.
+    fade = verified_guard.fade_samples(rate)
+    if old - costs[best - 1] <= energy * fade / len(samples):
+        return edge
+    # Spend the uncertainty inside the hum so the ramp does not spill into clean programme.
+    return low + min(len(samples), best + fade + round(np.pi / phase.imag))

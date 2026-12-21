@@ -195,3 +195,18 @@ def test_short_and_drifting_mains_keep_their_map():
     for length in (RATE // 2, len(audio)):
         event = _event("hum", 0, length, spans=2, mains_hz=50)
         assert verified_evidence._tone_edges(event, audio, RATE) == event
+
+
+@pytest.mark.parametrize("frequency", [50, 60])
+@pytest.mark.parametrize("margin_ms", [503, 520, 535, 550, 565, 585, 597])
+def test_mains_shoulders_between_detector_blocks(frequency, margin_ms):
+    rate = 16000
+    margin = round(rate * margin_ms / 1000)
+    t = np.arange(4 * rate) / rate
+    audio = 0.003 * np.sin(2 * np.pi * 311 * t)
+    phase = 2 * np.pi * frequency * t[margin:-margin] + 0.71
+    audio[margin:-margin] += 0.05 * np.sin(phase) + 0.025 * np.sin(3 * phase)
+    event = _event("hum", 0, len(t), spans=1, mains_hz=frequency)
+    found = verified_evidence._tone_edges(event, audio[:, None], rate)
+    for edge in (found["start"], len(t) - found["end"]):
+        assert margin - round(0.005 * rate) <= edge <= margin + round(0.02 * rate)
