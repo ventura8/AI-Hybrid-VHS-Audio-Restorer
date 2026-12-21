@@ -816,7 +816,11 @@ def _tape_and_groups(mode, original_wav, folder, segmentation, tape):
         return _serial_tape(mode, original_wav, folder, segmentation, tape)
     with two_pass_concurrency.worker() as worker:
         pending = _begin_early(worker, mode, segmentation, original_wav, folder, (tape_engine, tape_strategy, video_dur))
-        incumbent = two_pass_parallel.tape_renders(original_wav, folder, tape_engine, tape_strategy, video_dur)
+        try:
+            incumbent = two_pass_parallel.tape_renders(original_wav, folder, tape_engine, tape_strategy, video_dur)
+        except BaseException as exc:
+            two_pass_parallel.join_failed_tape(pending, exc)
+            raise
         early = _end_early(pending)
         with mains_vote.tape_family(original_wav):
             return _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent), early)

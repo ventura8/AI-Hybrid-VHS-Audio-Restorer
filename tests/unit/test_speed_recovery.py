@@ -1,0 +1,168 @@
+"""Regression cases for interrupted and concurrent two-pass jobs."""
+
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from modules import config, memory_guard, processing_job_share, two_pass, two_pass_concurrency
+from modules import two_pass_parallel as parallel
+from modules import two_pass_stage_share as share
+from modules import two_pass_switch as switch
+
+
+def _short(source, target):
+    Path(target).write_bytes(b"x")
+    raise OSError(28, "disk full")
+
+
+def test_restore_never_exposes_prefix(tmp_path, monkeypatch):
+    src, dest = tmp_path / "in", tmp_path / "out"
+    src.write_bytes(b"whole")
+    dest.write_bytes(b"previous")
+    with share.job(tmp_path):
+        share.store_file("ffmpeg", "k", src)
+        monkeypatch.setattr(share.shutil, "copy2", _short)
+        assert not share.restore_file("ffmpeg", "k", dest)
+    assert dest.read_bytes() == b"previous"
+
+
+def test_uncommitted_copy_invisible(tmp_path):
+    with share.job(tmp_path) as root:
+        entry = root / "ffmpeg" / "k"
+        entry.mkdir(parents=True)
+        (entry / "result.bin").write_bytes(b"x")
+        assert not share.restore_file("ffmpeg", "k", tmp_path / "out")
+
+
+def test_failed_pair_has_no_manifest(tmp_path, monkeypatch):
+    src = tmp_path / "out"
+    src.write_bytes(b"whole")
+    with share.job(tmp_path):
+        monkeypatch.setattr(share.shutil, "copy2", _short)
+        processing_job_share._store_neural(share, "k", tmp_path / "in", (src, src))
+        assert share.lookup("neural", "k") is None
+
+
+def test_resume_cannot_replay_model(tmp_path, monkeypatch):
+    from modules import processing
+
+    src = tmp_path / "in"
+    src.write_bytes(b"audio")
+    run = Mock(return_value=(src, src))
+    monkeypatch.setattr(processing, "_neural_output_now", run)
+    for model in ("", "deepfilternet3"):
+        monkeypatch.setattr(config, "NEURAL_MODEL_SWITCH", model)
+        with share.job(tmp_path):
+            processing_job_share.shared_neural(src, tmp_path, 3, "base", {}, {})
+    assert run.call_count == 2
+
+
+def test_missing_hash_bypasses_share(tmp_path, monkeypatch):
+    from modules import processing
+
+    dest = tmp_path / "out"
+    dest.write_bytes(b"audio")
+    run = Mock(return_value=dest)
+    monkeypatch.setattr(processing, "_dsp_filter_now", run)
+    with share.job(tmp_path):
+        for name in ("a", "b"):
+            processing_job_share.shared_ffmpeg(tmp_path / name, dest, "f", "desc", 2, 44100, 1)
+    assert run.call_count == 2
+
+
+def test_prep_outside_region(tmp_path, monkeypatch):
+    from modules import processing
+
+    prepare = Mock()
+    monkeypatch.setattr(processing, "_resolve_preconditioned_audio", prepare)
+    monkeypatch.setattr(two_pass, "_memo_scan", Mock(return_value={}))
+    monkeypatch.setattr(switch.two_pass_maps, "with_tape_maps", Mock(return_value={}))
+    switch._prep_apl(dict(original="in", folder=tmp_path, duration=3), parallel.APL, {})
+    assert tmp_path / "region_auto_pure_linear" not in prepare.call_args.args[0].parents
+
+
+def test_failed_tape_joins_early(monkeypatch):
+    pool, future = Mock(), Mock()
+    monkeypatch.setattr(parallel, "enabled", lambda: True)
+    monkeypatch.setattr(two_pass_concurrency, "enabled", lambda: False)
+    monkeypatch.setattr(two_pass, "_begin_early", Mock(return_value=(pool, future)))
+    monkeypatch.setattr(parallel, "tape_renders", Mock(side_effect=MemoryError))
+    with pytest.raises(MemoryError):
+        two_pass._tape_and_groups("auto", "in", "dir", None, ("cathar", {}, 3))
+    pool.shutdown.assert_called_once_with(wait=True, cancel_futures=True)
+
+
+def test_combined_budget(monkeypatch):
+    monkeypatch.setattr(parallel, "enabled", lambda: True)
+    monkeypatch.setattr(parallel, "need_gb", lambda seconds, engine: 8)
+    monkeypatch.setattr(parallel, "_vram_fits", lambda jobs: True)
+    monkeypatch.setattr(two_pass_concurrency, "ram_fits", lambda need: need <= 12)
+    monkeypatch.setattr(two_pass_concurrency, "runs_beside", lambda *args: False)
+    assert not parallel.beside_ok(300, parallel.APL)
+
+
+def test_retry_reclaims(monkeypatch):
+    claim = Mock(side_effect=[None, Mock()])
+    monkeypatch.setattr(share, "_claim", claim)
+    assert share.coalesce("neural", "k", lambda: None, lambda: claim.call_count) == 2
+
+
+@pytest.mark.parametrize(
+    "inner", [FileNotFoundError(2, "gone", ".temp_work_test/a.wav"), RuntimeError("Error opening '.temp_work_test/a.wav': System error.")]
+)
+def test_deep_work_failure(inner):
+    for _ in range(6):
+        outer = RuntimeError("worker")
+        outer.__context__ = inner
+        inner = outer
+    with pytest.raises(RuntimeError):
+        memory_guard.reraise_unrecoverable(inner)
+
+
+def test_neural_bytes_and_corrupt_member(tmp_path):
+    original, clean = tmp_path / "original", tmp_path / "clean"
+    clean.write_bytes(b"clean audio")
+    with share.job(tmp_path) as root:
+        assert processing_job_share._store_neural(share, "k", original, (original, clean))
+        src, result = processing_job_share._restore_neural(share, "k", original, tmp_path)
+        assert (src, result.read_bytes()) == (original, clean.read_bytes())
+        (root / "neural" / "k" / "denoised.wav").write_bytes(b"x")
+        assert processing_job_share._restore_neural(share, "k", original, tmp_path) is None
+        assert result.read_bytes() == clean.read_bytes()
+
+
+def test_fatal_failure_wakes_waiter(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    waiting = Event()
+    with share.job(tmp_path), ThreadPoolExecutor(max_workers=1) as pool:
+        owner = share._claim("scan", "k")
+        wait = owner.wait
+
+        def park():
+            waiting.set()
+            return wait(5)
+
+        monkeypatch.setattr(owner, "wait", park)
+        future = pool.submit(share._claim, "scan", "k")
+        assert waiting.wait(5)
+        with pytest.raises(MemoryError):
+            share._owned("scan", "k", owner, lambda: None, Mock(side_effect=MemoryError))
+        with pytest.raises(MemoryError):
+            future.result(timeout=5)
+
+
+def test_tape_reservation_released(monkeypatch):
+    from modules import ram_reservations as ram
+
+    monkeypatch.setattr(ram, "headroom_gb", lambda: (20, 12))
+    monkeypatch.setattr(ram, "budget_gb", lambda: 18)
+    with ram.tape_pair(13) as admitted:
+        assert not admitted
+    with pytest.raises(MemoryError), ram.tape_pair(11) as admitted, ram.reserved("neural", 5):
+        assert admitted
+        assert sum(ram.held_gb().values()) == 11
+        raise MemoryError
+    assert not ram.held_gb()

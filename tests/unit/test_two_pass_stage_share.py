@@ -60,8 +60,8 @@ def test_quantile_print_round_trip(tmp_path):
 
 
 def test_a_corrupt_entry_is_a_miss(tmp_path):
-    with share.job(tmp_path):
-        folder = tmp_path / "stage_share" / "scan" / "bad"
+    with share.job(tmp_path) as root:
+        folder = root / "scan" / "bad"
         folder.mkdir(parents=True)
         (folder / "payload.json").write_text("{", encoding="utf-8")
         assert share.lookup("scan", "bad") is None

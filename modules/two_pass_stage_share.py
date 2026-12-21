@@ -19,11 +19,13 @@ import hashlib
 import json
 import shutil
 import threading
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
 
+from . import memory_guard
 from .hygiene import atomic_target
 from .two_pass_stamps import _plain, fingerprint
 from .utils import log_msg, render_problem_scope
@@ -46,7 +48,7 @@ def active():
 def job(work_dir):
     """Opens the cache in `work_dir`/`stage_share` for one two-pass run, and closes it after."""
     previous = _JOB["root"]
-    root = Path(work_dir) / FOLDER
+    root = Path(work_dir) / FOLDER / uuid.uuid4().hex
     root.mkdir(parents=True, exist_ok=True)
     _JOB["root"] = root
     with _DIGEST_LOCK:
@@ -62,7 +64,7 @@ def job(work_dir):
 
 def key_of(*parts):
     """A content key of `parts` (JSON-stable, as two-pass fingerprints are)."""
-    return fingerprint(*parts)
+    return fingerprint(*parts) if parts and parts[0] else None
 
 
 def file_digest(path):
@@ -107,7 +109,8 @@ def _hash_file(path):
         with open(path, "rb") as handle:
             for block in iter(lambda: handle.read(1 << 20), b""):
                 digest.update(block)
-    except OSError:
+    except OSError as exc:
+        memory_guard.reraise_unrecoverable(exc, [path])
         return ""
     return digest.hexdigest()
 
@@ -122,26 +125,16 @@ def lookup(stage, key):
 
 def restore_file(stage, key, dest):
     """Copies the stored file of `stage`/`key` to `dest`; True on a hit."""
-    folder = _entry(stage, key)
-    source = None if folder is None else folder / "result.bin"
-    if source is None or not source.is_file():
-        return False
-    Path(dest).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, dest)
-    return True
+    return restore_named(stage, key, "result.bin", dest)
 
 
 def through_file(stage, key, dest, produce):
-    """`produce()` writing `dest`, or a copy of the stored file; stores a clean produce."""
-    if _hit_file(stage, key, dest):
-        return Path(dest)
-    claimed = _claim(stage, key)
-    if claimed is None:
-        return _after_wait(stage, key, dest, produce)
-    try:
-        return _store_produced(stage, key, produce)
-    finally:
-        _release_claim(stage, key, claimed)
+    """Reuse a committed file or produce it under the claim."""
+
+    def restore():
+        return Path(dest) if _hit_file(stage, key, dest) else None
+
+    return coalesce(stage, key, restore, lambda: _store_produced(stage, key, produce))
 
 
 def _hit_file(stage, key, dest):
@@ -150,13 +143,6 @@ def _hit_file(stage, key, dest):
         return False
     log_msg(f"    [Two-pass] Stage share: {stage} reused.")
     return True
-
-
-def _after_wait(stage, key, dest, produce):
-    """The stored file after another caller produced it, or `produce` when that store missed."""
-    if _hit_file(stage, key, dest):
-        return Path(dest)
-    return _store_produced(stage, key, produce)
 
 
 def _store_produced(stage, key, produce):
@@ -178,9 +164,12 @@ def _claim(stage, key):
             waiter = held
         else:
             owned = threading.Event()
+            owned.failure = None
             _INFLIGHT[token] = owned
     if waiter is not None:
         waiter.wait()
+        if waiter.failure is not None:
+            raise waiter.failure
         return None
     return owned
 
@@ -195,56 +184,53 @@ def _release_claim(stage, key, claimed):
 
 def store_file(stage, key, path):
     """Stores `path` as the file result of `stage`/`key`."""
-    store_named(stage, key, "result.bin", path)
+    size = store_named(stage, key, "result.bin", path)
+    if size is None:
+        return False
+    return store_value(stage, key, {"result.bin": size})
 
 
 def store_named(stage, key, name, path):
-    """Copies `path` into the entry of `stage`/`key` as `name`."""
-    folder = _writable(stage, key)
-    if not _can_store(folder, path):
-        return
+    """Return the copied byte count, or None without publishing a manifest."""
+    if path is None:
+        return None
     try:
-        _copy_named(folder, name, path)
-    except OSError:
+        folder = _writable(stage, key)
+        if folder is not None:
+            return _copy_checked(Path(path), folder / name, Path(path).stat().st_size)
+    except OSError as exc:
+        memory_guard.reraise_unrecoverable(exc, [path])
         log_msg(f"    [Two-pass] Stage share: {stage} {key[:12]} was not stored.", level="WARNING")
+    return None
 
 
-def _can_store(folder, path):
-    """Whether `path` can be copied into `folder`."""
-    return folder is not None and path is not None and Path(path).is_file()
-
-
-def _copy_named(folder, name, path):
-    """Copies `path` into `folder` as `name`, and marks a file payload."""
-    with _LOCK:
-        shutil.copy2(path, folder / name)
-        if name == "result.bin":
-            _write_json(folder / "payload.json", {"file": True})
+def _copy_checked(source, target, size):
+    """Publish only a complete copy, including on restore."""
+    with atomic_target(target, unique=True) as partial:
+        shutil.copy2(source, partial)
+        if partial.stat().st_size != size:
+            raise OSError("Incomplete stage copy")
+    return size
 
 
 def restore_named(stage, key, name, dest):
-    """Copies the stored `name` of `stage`/`key` to `dest`; True on a hit."""
-    folder = _entry(stage, key)
-    source = None if folder is None else folder / name
-    if source is None or not source.is_file():
+    """Require a committed length for this member."""
+    payload = lookup(stage, key)
+    if not isinstance(payload, dict) or type(payload.get(name)) is not int:
         return False
-    Path(dest).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, dest)
-    return True
+    try:
+        source = _entry(stage, key) / name
+        Path(dest).parent.mkdir(parents=True, exist_ok=True)
+        _copy_checked(source, Path(dest), payload[name])
+        return True
+    except OSError as exc:
+        memory_guard.reraise_unrecoverable(exc)
+        return False
 
 
 def through_scan(key, produce):
     """The scan strategy of `key`, stored and returned as a JSON-plain dict so a hit matches a miss."""
-    hit = _scan_hit(key)
-    if hit is not None:
-        return hit
-    claimed = _claim("scan", key)
-    if claimed is None:
-        return _scan_hit(key) or _produce_scan(key, produce)
-    try:
-        return _produce_scan(key, produce)
-    finally:
-        _release_claim("scan", key, claimed)
+    return coalesce("scan", key, lambda: _scan_hit(key), lambda: _produce_scan(key, produce))
 
 
 def _scan_hit(key):
@@ -274,16 +260,7 @@ def _store_scan(key, produced):
 
 def through_value(stage, key, produce):
     """`produce()` or the stored JSON value of `stage`/`key`."""
-    hit = _value_hit(stage, key)
-    if hit is not None:
-        return hit
-    claimed = _claim(stage, key)
-    if claimed is None:
-        return _value_hit(stage, key) or _produce_value(stage, key, produce)
-    try:
-        return _produce_value(stage, key, produce)
-    finally:
-        _release_claim(stage, key, claimed)
+    return coalesce(stage, key, lambda: _value_hit(stage, key), lambda: _produce_value(stage, key, produce))
 
 
 def _value_hit(stage, key):
@@ -306,43 +283,49 @@ def _produce_value(stage, key, produce):
 
 def store_value(stage, key, payload):
     """Stores JSON `payload` of `stage`/`key`."""
-    folder = _writable(stage, key)
-    if folder is None:
-        return
     try:
-        with _LOCK:
-            _write_json(folder / "payload.json", payload)
-    except (OSError, TypeError, ValueError):
+        folder = _writable(stage, key)
+        if folder is None:
+            return False
+        _write_json(folder / "payload.json", payload)
+        return True
+    except (OSError, TypeError, ValueError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         log_msg(f"    [Two-pass] Stage share: {stage} {key[:12]} was not stored.", level="WARNING")
+        return False
 
 
 def coalesce(stage, key, restore, produce):
-    """`restore()` on a hit, else `produce()` once; a second caller waits for the first."""
-    hit = restore()
-    if hit is not None:
-        return hit
-    claimed = _claim(stage, key)
-    if claimed is None:
-        found = restore()
-        return found if found is not None else produce()
-    try:
+    """Only the current owner can produce, including after a failed attempt."""
+    if not key:
         return produce()
+    while True:
+        hit = restore()
+        if hit is not None:
+            return hit
+        claimed = _claim(stage, key)
+        if claimed is not None:
+            return _owned(stage, key, claimed, restore, produce)
+
+
+def _owned(stage, key, claimed, restore, produce):
+    """Check again after claiming and relay fatal failures to waiting callers."""
+    try:
+        hit = restore()
+        return produce() if hit is None else hit
+    except Exception as exc:
+        try:
+            memory_guard.reraise_unrecoverable(exc)
+        except Exception:
+            claimed.failure = exc
+        raise
     finally:
         _release_claim(stage, key, claimed)
 
 
 def through_print(key, produce):
     """The quantile print `(noise, depth)` from `produce` or the cache."""
-    restored = _print_hit(key)
-    if restored is not None:
-        return restored
-    claimed = _claim("quantile", key)
-    if claimed is None:
-        return _print_hit(key) or _produce_print(key, produce)
-    try:
-        return _produce_print(key, produce)
-    finally:
-        _release_claim("quantile", key, claimed)
+    return coalesce("quantile", key, lambda: _print_hit(key), lambda: _produce_print(key, produce))
 
 
 def _print_hit(key):
@@ -400,11 +383,14 @@ def _read_json(path):
     """The JSON in `path`, or None."""
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         return None
 
 
 def _write_json(path, document):
     """`document` written atomically to `path`."""
-    with atomic_target(path) as partial:
+    with atomic_target(path, unique=True) as partial:
         Path(partial).write_text(json.dumps(document, sort_keys=True), encoding="utf-8")

@@ -6,6 +6,7 @@ folder. The neural pair is produced once per key; a second caller waits.
 
 from pathlib import Path
 
+from . import config
 from .utils import log_msg, render_problem_scope
 
 
@@ -40,7 +41,8 @@ def shared_neural(original_wav, audio_dir, total_duration, denoise_model, strate
     """The neural pair, reused when this job already rendered the same input bytes and settings."""
     from . import two_pass_stage_share as share
 
-    key = share.key_of(share.file_digest(original_wav), total_duration, denoise_model, strategy, flags)
+    model = (denoise_model, config.NEURAL_MODEL_SWITCH, config.DFN_ATTEN_LIM_DB, config.APL_MUSIC_PERSISTENCE_MIN)
+    key = share.key_of(share.file_digest(original_wav), total_duration, model, strategy, flags)
 
     def restore():
         return _restore_neural(share, key, original_wav, audio_dir)
@@ -59,7 +61,7 @@ def _produce_neural(original_wav, audio_dir, spec, cache):
     share, key = cache
     with render_problem_scope() as scope:
         produced = processing._neural_output_now(original_wav, audio_dir, total_duration, denoise_model, strategy, flags)
-    if scope.count == 0:
+    if key and scope.count == 0:
         _store_neural(share, key, original_wav, produced)
     return produced
 
@@ -69,8 +71,8 @@ def _restore_neural(share, key, original_wav, audio_dir):
     payload = share.lookup("neural", key)
     if not isinstance(payload, dict):
         return None
-    surgical = _neural_side(share, key, payload.get("surgical"), original_wav, audio_dir, "surgical")
-    denoised = _neural_side(share, key, payload.get("denoised"), original_wav, audio_dir, "denoised")
+    surgical = _neural_side(share, key, payload.get("surgical.wav"), original_wav, audio_dir, "surgical")
+    denoised = _neural_side(share, key, payload.get("denoised.wav"), original_wav, audio_dir, "denoised")
     if surgical is None or denoised is None:
         return None
     log_msg("    [Two-pass] Stage share: neural reused.")
@@ -89,15 +91,16 @@ def _store_neural(share, key, original_wav, produced):
     """Stores the neural pair under `key`."""
     surgical, denoised = produced
     payload = {
-        "surgical": _neural_record(share, key, surgical, original_wav, "surgical"),
-        "denoised": _neural_record(share, key, denoised, original_wav, "denoised"),
+        "surgical.wav": _neural_record(share, key, surgical, original_wav, "surgical"),
+        "denoised.wav": _neural_record(share, key, denoised, original_wav, "denoised"),
     }
-    share.store_value("neural", key, payload)
+    if None not in payload.values():
+        return share.store_value("neural", key, payload)
+    return False
 
 
 def _neural_record(share, key, path, original_wav, name):
-    """`"input"` or the stored file's stem; copies `path` into the cache entry."""
+    """`"input"` or the stored byte count; copies `path` into the cache entry."""
     if Path(path).resolve() == Path(original_wav).resolve():
         return "input"
-    share.store_named("neural", key, f"{name}.wav", path)
-    return name
+    return share.store_named("neural", key, f"{name}.wav", path)

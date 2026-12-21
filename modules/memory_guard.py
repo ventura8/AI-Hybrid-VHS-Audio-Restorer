@@ -165,6 +165,7 @@ def _link_texts(link, message):
     if message is not None:
         yield message(link)
         yield output
+        yield _text(getattr(link, "stderr", None))
         return
     known_paths = _diagnostic_paths(link)
     command = getattr(link, "cmd", None)
@@ -222,10 +223,19 @@ def _literal(text):
 
 def _named_paths(exc):
     """The paths the failure names: a FileNotFoundError's, and every file libsndfile could not open."""
-    opened = [
-        _literal(match.group("lit")) for text in _texts(exc, limit=4, message=str) for match in oom_report.OPEN_FAILURE.finditer(text)
-    ]
-    return [name for name in [getattr(exc, "filename", None), *opened] if name]
+    for link in _chain(exc):
+        if getattr(link, "filename", None):
+            yield link.filename
+        yield from _opened_paths(link)
+
+
+def _opened_paths(link):
+    """Extract libsndfile paths from this wrapper and its captured streams."""
+    for text in _link_texts(link, str):
+        for match in oom_report.OPEN_FAILURE.finditer(text):
+            name = _literal(match.group("lit"))
+            if name:
+                yield name
 
 
 @contextmanager
