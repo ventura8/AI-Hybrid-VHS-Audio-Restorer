@@ -491,6 +491,10 @@ powershell -ExecutionPolicy Bypass -File .\install_dependencies.ps1
 
 ## Usage
 
+[Better Stack diagnostics](docs/better_stack.md) are optional and off by
+default. You can enable error reporting and usage analytics separately.
+Audio, video, file names and exception messages stay on the machine.
+
 ### Option A: Drag & Drop (GUI / Desktop)
 
 - **Linux / macOS**: Pass video file paths to `./start.sh "path/to/video.mp4"`.
