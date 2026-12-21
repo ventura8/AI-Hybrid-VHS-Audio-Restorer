@@ -183,3 +183,11 @@ def test_parent_reports_native_fault_without_fake_trace(sent, monkeypatch, platf
     error = json.loads(envelope[-1].splitlines()[-1])
     assert error["exception"]["values"] == [{"type": kind, "value": "batch"}]
     assert error["event_id"] == json.loads(log[-1])["event_id"]
+
+
+def test_native_fault_without_consent_never_reaches_transport(sent, monkeypatch):
+    monkeypatch.setattr(bs, "_settings", lambda: {})
+    with bs.session("auto", True):
+        bs.child_exit(-11)
+        bs.child_exit(0xC0000005)
+    assert not sent
