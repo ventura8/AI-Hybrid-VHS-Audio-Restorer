@@ -74,6 +74,10 @@ def _near_edge(event, runs):
     history = defect_impulses.AR_ORDER
     if event["type"] == "click":
         return any(runs.hits(stop, stop + CLICK_POST + history))
+    if event["type"] == "clip":
+        # A crest changes the fitted predictor across its entire analysis frame.
+        frame = defect_impulses.AR_FRAME
+        return any(runs.hits(start // frame * frame - history, ((stop - 1) // frame + 1) * frame + history))
     margin = max(CRACKLE_EXTRAS) if event["type"] == "crackle" else 0
     return any(runs.hits(start - margin - history, start)) or any(runs.hits(stop, stop + margin + history))
 

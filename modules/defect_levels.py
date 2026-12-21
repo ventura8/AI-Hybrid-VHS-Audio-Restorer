@@ -55,10 +55,15 @@ def _clip_depth_db(samples, lo, hi):
 
 
 def plateau(samples, peaks):
-    """Samples on either polarity's plateau: within `CLIP_FLAT` of that polarity's whole-file extreme, when it reaches
-    `CLIP_MIN_PEAK` (a converter or an amplifier may clip its two sides at different levels)."""
+    """Check a mapped run against its own crest as well as the channel extremes.
+
+    A different repaired run can now exceed the original ceiling. An unchanged
+    run still contains its own ceiling. Detection still uses whole-file peaks.
+    """
     high, low = _plateaus(samples, peaks)
-    return high | low
+    local = (samples.max(initial=0), -samples.min(initial=0))
+    local_high, local_low = _plateaus(samples, local)
+    return high | low | local_high | local_low
 
 
 def _plateaus(samples, peaks):

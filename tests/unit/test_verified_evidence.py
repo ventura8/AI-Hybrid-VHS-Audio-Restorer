@@ -3,9 +3,37 @@
 import numpy as np
 import pytest
 
-from modules import defect_levels, verified_consistency, verified_evidence, verified_repair, verified_settle
+from modules import defect_impulses, defect_levels, verified_consistency, verified_evidence, verified_repair, verified_settle
+from modules.ear import defect_clip
 
 RATE = 16000
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_distant_rebuild_does_not_clear_an_untouched_plateau(sign):
+    audio = np.zeros((4 * RATE, 1), dtype=np.float32)
+    audio[100:105] = audio[slice(3 * RATE, 3 * RATE + 5)] = sign * 0.6
+    event = _event("clip", 3 * RATE, 3 * RATE + 5)
+    before = defect_clip.clip_excess(audio[:, 0], event, RATE, 90)
+    repaired = audio.copy()
+    repaired[102] = sign * 0.65
+    assert before > 0
+    assert defect_clip.clip_excess(repaired[:, 0], event, RATE, 90) == before
+    assert not verified_repair._join_allowed(audio, repaired, event, (3 * RATE, 3 * RATE + 5), RATE)
+
+
+def test_detector_group_repairs_both_impulses_and_preserves_the_gap():
+    rate = 48000
+    audio = np.full((2 * rate, 1), 0.001, dtype=np.float32)
+    starts = [rate, rate + 48]
+    audio[starts] = 0.6
+    events = defect_impulses.click_events(audio[:, 0], rate, 0, (0, len(audio)), 0)
+    assert len(events) == 1
+    assert [item["start"] for item in verified_evidence.confirmed(events, audio, rate)] == starts
+    repaired, _ = verified_repair.repair_array(audio, rate, {"version": 2, "sample_rate": rate, "events": events})
+    assert np.allclose(repaired[starts], 0.001, atol=0.0001)
+    gap = slice(rate + 10, rate + 38)
+    assert np.array_equal(repaired[gap], audio[gap])
 
 
 def _tone(frequency=310):
