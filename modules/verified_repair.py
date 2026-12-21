@@ -554,7 +554,8 @@ def _marked(strategy):
     """`strategy` marked as verified-repaired, carrying the map the engines must skip."""
     marked = dict(strategy or {})
     marked[DONE_KEY] = True
-    marked[MAP_KEY] = event_repair.strategy_map(strategy) or marked.get("defect_map")
+    if MAP_KEY not in marked:
+        marked[MAP_KEY] = event_repair.strategy_map(strategy) or marked.get("defect_map")
     return marked
 
 

@@ -42,8 +42,7 @@ _OVERRIDES = ContextVar("two_pass_map_overrides", default=None)
 
 def _on(name):
     """The switch `name` (its `config` constant) as the render being prepared has it."""
-    overrides = _OVERRIDES.get() or {}
-    return bool(overrides.get(name.lower(), getattr(cfg, name)))
+    return render_flag(name.lower(), _OVERRIDES.get())
 
 
 @contextmanager
@@ -185,7 +184,7 @@ def whole_defect_map(folder, original):
     found = _pieces_map(folder, [(0, info.frames, 0)], int(info.samplerate), kinds)
     if event_repair.repair_events(found):
         return found
-    return _hum_only(found) if _on("TWO_PASS_HUM_SUBTRACT") and _has_hum(found) else None
+    return _hum_only(found) if _whole_hum_kinds() and _has_hum(found) else None
 
 
 def whole_kinds():
@@ -230,7 +229,24 @@ def with_whole_map(folder, original, strategy):
 
 
 def with_tape_maps(folder, original, strategy):
-    """`strategy` with every whole-tape map its switches ask for: the notch spans, the defect map, the print's map."""
+    """Give candidates a separate verified map, independent of ordinary repair settings."""
+    from .verified_repair import MAP_KEY
+
+    mapped = with_incumbent_maps(folder, original, strategy)
+    if not isinstance(mapped, dict) or not _on("TWO_PASS_VERIFIED_REPAIR"):
+        return mapped
+    found = whole_defect_map(folder, original)
+    return mapped if found is None else {**mapped, MAP_KEY: found}
+
+
+def with_incumbent_maps(folder, original, strategy):
+    """Exclude candidate-only events from the incumbent and the ordinary repair stages."""
+    with overriding({**(_OVERRIDES.get() or {}), "two_pass_verified_repair": False}):
+        return _ordinary_maps(folder, original, strategy)
+
+
+def _ordinary_maps(folder, original, strategy):
+    """Build the notch, repair and print maps requested independently of verification."""
     strategy = with_whole_notch_map(folder, original, with_whole_map(folder, original, strategy))
     return with_print_map(folder, original, strategy)
 

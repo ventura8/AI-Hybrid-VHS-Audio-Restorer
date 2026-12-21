@@ -37,7 +37,7 @@ from .two_pass_maps import timeline_enabled, write_timeline
 from .two_pass_skip import same_as_incumbent
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
-from .utils import log_msg
+from .utils import log_msg, submit_in_context
 
 APL, CATHAR = presets.APL, presets.CATHAR
 _MISSING = object()
@@ -285,7 +285,7 @@ def _submit_apl_prep(held, name):
         return _prep_apl(held, n, o)
 
     pool = held.get("prep_pool") or held["pool"]
-    held.setdefault("prep", []).append(pool.submit(two_pass_parallel.run_copied, task))
+    held.setdefault("prep", []).append(submit_in_context(pool, task))
 
 
 def _prep_apl(held, name, overrides):

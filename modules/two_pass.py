@@ -41,6 +41,7 @@ import hashlib
 import json
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -100,8 +101,8 @@ from .two_pass_maps import (
     stamp_maps,
     timeline_enabled,
     warped_events,
+    with_incumbent_maps,
     with_maps,
-    with_tape_maps,
     write_defect_map,
     write_single_pass_timeline,
     write_timeline,
@@ -145,7 +146,7 @@ from .two_pass_stitch import (
 # Each `@timed` step logs its elapsed time and `@timed_run` logs the run's totals per step (`two_pass_timing`):
 # logging only, no audio or verdict reads them. `run` also starts and ends with the ear's memos cleared (`judge_memo`).
 from .two_pass_timing import timed, timed_run
-from .utils import log_msg
+from .utils import log_msg, submit_in_context
 
 # Kept as the module's long-standing public test and integration alias.
 cfg = config
@@ -340,7 +341,7 @@ def _memo_scan(source, engine):
     """`_scan(source, engine)`, once per (content, engine) in this run; a deep copy, so a caller's edits stay its own."""
     if not Path(source).is_file():
         return _scan(source, engine)
-    key = (file_sha256(source), engine)
+    key = (file_sha256(source), engine, *mains_vote.family_stamp())
     with _scan_lock(key):
         if key not in _SCAN_MEMO:
             _SCAN_MEMO[key] = _shared_scan(source, engine)
@@ -351,7 +352,7 @@ def _shared_scan(source, engine):
     """`_scan`, reused from the job cache when the same file and engine were scanned already."""
     if not two_pass_stage_share.active():
         return _scan(source, engine)
-    share_key = two_pass_stage_share.key_of(file_sha256(source), engine, config_digest())
+    share_key = two_pass_stage_share.key_of(file_sha256(source), engine, config_digest(), *mains_vote.family_stamp())
     return two_pass_stage_share.through_scan(share_key, lambda: _scan(source, engine))
 
 
@@ -537,7 +538,15 @@ def _group_stamp(group, pad, tape, events):
     bounds = [(scene.start, scene.stop) for scene in group.scenes]
     repaired = list(events) if config.TWO_PASS_REPAIR_EVENTS else []
     return fingerprint(
-        bounds, pad, list(group.key), list(tape), repaired, config_digest(), *stamp_maps(group), *configured_model_stamps(group.engine)
+        bounds,
+        pad,
+        list(group.key),
+        list(tape),
+        repaired,
+        config_digest(),
+        *mains_vote.family_stamp(),
+        *stamp_maps(group),
+        *configured_model_stamps(group.engine),
     )
 
 
@@ -814,12 +823,13 @@ def _tape_and_groups(mode, original_wav, folder, segmentation, tape):
     tape_engine, tape_strategy, video_dur = tape
     if not two_pass_parallel.enabled():
         return _serial_tape(mode, original_wav, folder, segmentation, tape)
-    with two_pass_concurrency.worker() as worker:
-        pending = _begin_early(worker, mode, segmentation, original_wav, folder, (tape_engine, tape_strategy, video_dur))
+    with two_pass_concurrency.worker() as worker, ThreadPoolExecutor(max_workers=1, thread_name_prefix="two-pass-early") as pool:
+        args = (worker, mode, segmentation, original_wav, folder, tape)
+        pending = None if mains_vote.filters.SCANNER_MAINS_VOTE == "family" else submit_in_context(pool, _early_groups, *args)
         incumbent = two_pass_parallel.tape_renders(original_wav, folder, tape_engine, tape_strategy, video_dur)
-        early = _end_early(pending)
         with mains_vote.tape_family(original_wav):
-            return _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent), early)
+            future = pending or submit_in_context(pool, _early_groups, *args)
+            return _prepared_pass(future, mode, segmentation, original_wav, folder, (tape_engine, incumbent))
 
 
 def _serial_tape(mode, original_wav, folder, segmentation, tape):
@@ -830,29 +840,18 @@ def _serial_tape(mode, original_wav, folder, segmentation, tape):
         return _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
 
 
-def _begin_early(worker, mode, segmentation, original, folder, tape):
-    """Starts group prepare, scans and, when they fit, cathar queues beside the incumbent."""
-    from concurrent.futures import ThreadPoolExecutor
-
-    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="two-pass-early")
-
-    def task():
-        return _early_groups(worker, mode, segmentation, original, folder, tape)
-
-    return pool, pool.submit(two_pass_parallel.run_copied, task)
-
-
-def _end_early(pending):
-    """The prepared groups of `_begin_early`, or None."""
+def _prepared_pass(future, mode, segmentation, original, folder, tape):
+    """Keep the completed single pass if group preparation failed recoverably."""
     from . import memory_guard
 
-    if pending is None:
-        return None
-    pool, future = pending
     try:
-        return two_pass_parallel._future_result(future, memory_guard)
-    finally:
-        pool.shutdown(wait=True)
+        early = future.result()
+    except Exception as exc:
+        memory_guard.reraise_unrecoverable(exc)
+        log_msg(f"  [Two-pass] Group preparation failed ({exc}). Muxing the incumbent.", level="WARNING")
+        incumbent = tape[1]
+        return incumbent.path, incumbent.strategy.get("sync_method")
+    return _pass_two(mode, segmentation, original, folder, tape, early)
 
 
 def _early_groups(worker, mode, segmentation, original, folder, tape):
@@ -895,7 +894,7 @@ def _mapped_tape_strategy(folder, original, engine, strategy):
     """The incumbent strategy after tape maps, without rendering."""
     scanned = _memo_scan(original, engine) if strategy is None else strategy
     mapped = two_pass_cathar_auto.for_render(engine, scanned)
-    return with_tape_maps(folder, original, mapped)
+    return with_incumbent_maps(folder, original, mapped)
 
 
 def _early_fits(original, duration):
