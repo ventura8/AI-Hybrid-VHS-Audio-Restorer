@@ -1561,9 +1561,12 @@ dfn_atten_lim_db: 24.0
 # worker beside the APL ones (GPU), the gate still deciding in group order.
 separator_cache_enable: true
 two_pass_concurrent_cathar: true
-# two_pass_parallel (on) overlaps a whole-tape cathar candidate with the APL
-# incumbent or APL candidate when RAM, commit and VRAM allow, and judges gate
-# candidates in parallel. Off is the serial schedule. Both keep every sample.
+# two_pass_parallel (on) overlaps every whole-tape cathar candidate and APL
+# candidate prep with the incumbent when RAM, commit and VRAM allow,
+# prepares and scans group files beside the incumbent, queues group cathar
+# beside the incumbent when region candidates are off, and judges gate
+# candidates and groups in parallel. Off is the serial schedule.
+# Both keep every sample.
 two_pass_parallel: true
 # A group renders its presets only when the span the ear judges it on (its
 # padded scenes) reaches this many seconds: the judge reads nothing under its

@@ -205,7 +205,29 @@ def column_stat(values, function):
 
 def stft_power(mono, rate):
     """`(freqs, power (frames, bins))`: Hann 2048 / hop 1024, centred frames, scaled so a band's sum is its mean square."""
-    padded = np.pad(np.asarray(mono, dtype=np.float64), (FRAME // 2, FRAME // 2))
+    audio = np.asarray(mono, dtype=np.float64)
+    key = ("stft", _stft_digest(audio), int(rate))
+    freqs, power = _memo_stft(key, lambda: _stft_power_now(audio, rate))
+    return freqs, np.array(power, copy=True)
+
+
+def _stft_digest(audio):
+    """The content key of one STFT input."""
+    from modules.ear import judge_memo
+
+    return judge_memo.digest(audio)
+
+
+def _memo_stft(key, compute):
+    """The memoised STFT of `key`."""
+    from modules.ear import judge_memo
+
+    return judge_memo.cached(key, compute)
+
+
+def _stft_power_now(audio, rate):
+    """`stft_power` without the memo."""
+    padded = np.pad(audio, (FRAME // 2, FRAME // 2))
     count = 1 + (len(padded) - FRAME) // HOP
     window = np.hanning(FRAME)
     spectrum = np.fft.rfft(sliding_window_view(padded, FRAME)[::HOP][:count] * window, axis=1)

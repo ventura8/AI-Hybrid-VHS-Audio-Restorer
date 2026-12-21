@@ -112,3 +112,33 @@ def test_a_warned_scan_is_not_stored(tmp_path):
     with share.job(tmp_path):
         share.through_scan("warn", produce)
         assert share.lookup("scan", "warn") is None
+
+
+def test_ffmpeg_and_cathar_stages_are_allowed(tmp_path):
+    source = tmp_path / "in.wav"
+    source.write_bytes(b"wav-bytes")
+    dest = tmp_path / "out.wav"
+    with share.job(tmp_path):
+        share.store_file("ffmpeg", "f", source)
+        share.store_file("cathar", "c", source)
+        assert share.restore_file("ffmpeg", "f", dest)
+        assert dest.read_bytes() == b"wav-bytes"
+        assert share.restore_file("cathar", "c", tmp_path / "c.wav")
+
+
+def test_coalesce_runs_produce_once(tmp_path):
+    calls = []
+
+    def restore():
+        return share.lookup("neural", "n")
+
+    def produce():
+        calls.append(1)
+        share.store_value("neural", "n", {"ok": True})
+        return {"ok": True}
+
+    with share.job(tmp_path):
+        first = share.coalesce("neural", "n", restore, produce)
+        second = share.coalesce("neural", "n", restore, produce)
+    assert first == second == {"ok": True}
+    assert calls == [1]

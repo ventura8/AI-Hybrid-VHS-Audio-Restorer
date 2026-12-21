@@ -127,3 +127,15 @@ def test_a_concurrent_cathar_render_is_counted_in_the_files_ram(monkeypatch):
     assert extra == pytest.approx(1.0 + batch_jobs.CATHAR_RAM_GB_PER_HOUR * 1920 / 3600)
     assert batch_jobs.file_ram_gb("auto", 1920) == pytest.approx(base + extra * batch_jobs.RAM_MARGIN)
     assert batch_jobs.concurrent_render_ram_gb("auto_pure_linear", 1920) == 0.0
+
+
+def test_hold_job_keeps_every_loaded_model(fake, monkeypatch, tmp_path):
+    monkeypatch.setattr(separator_cache.cfg, "SEPARATOR_CACHE_ENABLE", True)
+    with separator_cache.hold_job():
+        processing._loaded_separator(tmp_path / "a", "m.ckpt")
+        processing._loaded_separator(tmp_path / "a", "n.ckpt")
+        processing._loaded_separator(tmp_path / "a", "o.ckpt")
+        assert separator_cache.size() == 3
+        assert fake.built == 3
+    separator_cache.release()
+    assert separator_cache.size() == 0

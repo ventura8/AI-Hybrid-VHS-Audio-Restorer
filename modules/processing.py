@@ -1060,7 +1060,9 @@ def _resolve_preconditioned_audio(work_dir, original_wav, video_dur, mode, strat
     original_wav, precond_cfg, strategy = _declip_first.apply(original_wav, work_dir, mode, strategy, precond_cfg, video_dur)
     fingerprint = hashlib.sha256(json.dumps(precond_cfg, sort_keys=True).encode("utf-8")).hexdigest()[:12]
     precond_wav = work_dir / f"preconditioned_{fingerprint}_audio.wav"
-    clean_wav = _shared_precondition(original_wav, precond_wav, precond_cfg, strategy, video_dur)
+    from . import processing_job_share
+
+    clean_wav = processing_job_share.shared_precondition(original_wav, precond_wav, precond_cfg, strategy, video_dur)
     return clean_wav, strategy
 
 
@@ -1147,8 +1149,20 @@ def _run_dsp_filter_file(input_wav, output_wav, filter_expr, desc, total_duratio
 
     The filter renders to a partial and only a complete, valid render is published; a
     failed or interrupted render leaves nothing a resumed run could mistake for the stage
-    output.
+    output. Inside a two-pass job an identical input and filter reuse the stored WAV.
     """
+    from . import processing_job_share
+    from . import two_pass_stage_share as share
+
+    if share.active():
+        return processing_job_share.shared_ffmpeg(
+            input_wav, output_wav, filter_expr, desc, total_duration, PIPELINE_SAMPLE_RATE, CPU_THREADS
+        )
+    return _dsp_filter_now(input_wav, output_wav, filter_expr, desc, total_duration)
+
+
+def _dsp_filter_now(input_wav, output_wav, filter_expr, desc, total_duration):
+    """`_run_dsp_filter_file` without the job cache."""
     output_wav = Path(output_wav)
     tmp_wav = partial_path(output_wav)
     cmd = [
@@ -1392,7 +1406,9 @@ def _neural_output(original_wav, audio_dir, total_duration, denoise_model, strat
 
     if not share.active():
         return _neural_output_now(original_wav, audio_dir, total_duration, denoise_model, strategy, flags)
-    return _shared_neural(original_wav, audio_dir, total_duration, denoise_model, strategy, flags)
+    from . import processing_job_share
+
+    return processing_job_share.shared_neural(original_wav, audio_dir, total_duration, denoise_model, strategy, flags)
 
 
 def _neural_output_now(original_wav, audio_dir, total_duration, denoise_model, strategy, flags):
