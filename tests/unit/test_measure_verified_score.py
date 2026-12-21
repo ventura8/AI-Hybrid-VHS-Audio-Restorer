@@ -85,3 +85,25 @@ def test_opposite_polarity_clicks_cannot_cancel_in_measurement():
     assert score._new_audible(before, after, [], 48000, 100.0) == 2
     mapped = [{"type": "clip", "channel": 1, "start": 23990, "end": 24010}]
     assert score._new_audible(before, after, mapped, 48000, 100.0) == 1
+
+
+@pytest.mark.parametrize("polarity", [-1, 1])
+def test_one_rebuilt_peak_does_not_clear_a_distant_plateau(polarity):
+    clean = np.zeros((48000, 1), dtype=np.float32)
+    clean[1000:1010] = clean[35000:35010] = polarity * 0.9
+    damaged, events = inject.inject(clean, 48000, "clip")
+    trial = damaged.copy()
+    trial[1000:1010, 0] = polarity * np.linspace(0.61, 0.65, 10)
+    trial[35000, 0] += 0.0001
+    row = score.kind_row(clean, damaged, trial, events, 48000, "clip", "sample.wav", False, {})
+    assert row["audible"] == 2
+    assert row["events"][1]["after"] > 0
+    assert row["cleared"] <= 1
+
+
+def test_slow_crest_restored_exactly_does_not_count_as_damage():
+    clean = np.zeros((4800, 1), dtype=np.float32)
+    clean[1000:1010, 0] = [0.6001, 0.6003, 0.6009, 0.63, 0.7, 0.68, 0.65, 0.61, 0.604, 0.602]
+    damaged, events = inject.inject(clean, 48000, "clip")
+    assert not score._plateau_remains(clean, damaged, clean, events[0])
+    assert score._plateau_remains(clean, damaged, damaged, events[0])

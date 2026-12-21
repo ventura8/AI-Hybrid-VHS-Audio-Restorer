@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from modules import defect_audibility, defect_impulses, verified_settle
+from modules import defect_audibility, defect_impulses, defect_levels, verified_settle
 from modules.ear import defect_residual
 
 
@@ -30,6 +30,8 @@ def _event_detail(clean, damaged, repaired, event, rate, offset, detected, repai
     """One injected event's scores, length, loudness and leftover reason."""
     before = excess(damaged, event, rate, offset)
     after = excess(repaired, event, rate, offset)
+    if event["type"] == "clip" and _plateau_remains(clean, damaged, repaired, event):
+        after = max(before, after)
     found = _detected_overlap(event, repair_map) if detected else True
     return {
         "start": event["start"],
@@ -43,6 +45,22 @@ def _event_detail(clean, damaged, repaired, event, rate, offset, detected, repai
         "found": found,
         "why": _why(before, after, found),
     }
+
+
+def _plateau_remains(clean, damaged, repaired, event):
+    """A higher rebuilt crest elsewhere cannot clear a run at its original ceiling."""
+    span = slice(event["start"], event["end"])
+    channel = event["channel"]
+    original = damaged[span, channel]
+    current = repaired[span, channel]
+    tolerance = defect_levels.CLIP_FLAT * np.max(np.abs(original))
+    target = clean[span, channel]
+    # The true edge of a slow crest can lie within the detector tolerance.
+    # Only count unchanged plateau samples that the injection actually damaged.
+    same = (np.abs(current - original) <= tolerance) & (np.abs(target - original) > tolerance)
+    if np.array_equal(current, original) and not np.array_equal(current, target):
+        return True
+    return any(stop - start >= defect_levels.CLIP_MIN_RUN for start, stop in defect_levels.true_runs(same))
 
 
 def _detected_overlap(event, repair_map):
