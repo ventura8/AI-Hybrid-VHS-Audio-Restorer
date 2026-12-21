@@ -2637,8 +2637,7 @@ Identical stage work of one job is reused from
 pre-conditioning, the neural pair when the input bytes and settings match,
 the quantile print, and identical ffmpeg and cathar process starts (input
 bytes and arguments; `modules/cathar_job_share.py`,
-`modules/processing_job_share.py`; the older pre-conditioning and neural
-wrappers live in `modules/processing_share.py`). A second caller of the same key waits
+`modules/processing_job_share.py`). A second caller of the same key waits
 for the first.
 The cache is deny-by-default (those stages only) and stores nothing that
 logged a WARNING or ERROR. A whole-tape candidate whose engine, maps and

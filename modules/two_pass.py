@@ -584,10 +584,13 @@ def _render_held(mode, groups, where, tape):
 
 
 def _decide_all(mode, groups, where, tape):
-    """Every group decided (renders and candidates); gates run after, in group order when parallel."""
-    decided = [_decide_group(mode, index, group, where, tape) for index, group in enumerate(groups)]
-    if not all(decided):
-        return False
+    """Every group decided (renders and candidates); gates run after, in group order when parallel.
+
+    Stops on the first failed group so the worker can abort without deciding the rest.
+    """
+    for index, group in enumerate(groups):
+        if not _decide_group(mode, index, group, where, tape):
+            return False
     if two_pass_parallel.enabled():
         _gate_ready(groups, where[2], tape[2])
     return True

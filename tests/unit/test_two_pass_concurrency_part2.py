@@ -71,7 +71,8 @@ def test_a_render_that_does_not_fit_beside_apl_runs_serially_with_the_same_outpu
     _assert_same_renders(serial[1], held[1])
     assert serial[2] == held[2]
     assert _render_threads(held[3]) == {"MainThread"}
-    assert _asked_against_the_longest(asked) == 3
+    # One early whole-tape fit check, then one ask per group against the longest.
+    assert _asked_against_the_longest(asked) == 4
 
 
 def test_the_cathar_need_is_the_whole_file_declips(monkeypatch):

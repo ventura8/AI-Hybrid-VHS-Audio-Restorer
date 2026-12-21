@@ -74,7 +74,7 @@ def test_judge_workers_follow_free_ram(monkeypatch):
     monkeypatch.setattr(two_pass_concurrency, "ram_fits", lambda need: need <= 1.0)
     assert two_pass_parallel.judge_workers() == 1
     monkeypatch.setattr(two_pass_concurrency, "ram_fits", lambda _need: True)
-    assert two_pass_parallel.judge_workers() == 2
+    assert two_pass_parallel.judge_workers() == two_pass_parallel.JUDGE_CAP
 
 
 def test_judge_named_stays_serial_for_one_worker_or_one_name(monkeypatch):

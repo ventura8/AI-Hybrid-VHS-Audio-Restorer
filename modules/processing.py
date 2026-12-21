@@ -49,7 +49,6 @@ from . import notch_ring_guard as _notch_ring_guard
 from . import notch_spans as _notch_spans
 from . import notch_spans_pre as _notch_spans_pre
 from . import post_neural_suppress as _post_neural_suppress
-from . import processing_share as _processing_share
 from . import ram_reservations as _ram_reservations
 from . import reference_suppress as _reference_suppress
 from . import resemble_denoise as _resemble
@@ -126,14 +125,6 @@ _handle_enhance_output = _chunking.handle_enhance_output
 
 # Expose the GPU retry helper for test patching without aliasing to CPU retry.
 attempt_run_with_retry = _utils.attempt_run_with_retry
-
-# Re-export two-pass stage-share helpers so patches and call sites stay on processing.
-_shared_precondition = _processing_share._shared_precondition
-_shared_neural = _processing_share._shared_neural
-_restore_neural = _processing_share._restore_neural
-_neural_side = _processing_share._neural_side
-_store_neural = _processing_share._store_neural
-_neural_record = _processing_share._neural_record
 
 # Every stage runs at this rate: extraction, intermediate DSP, and the final mix.
 # ffmpeg's loudnorm upsamples internally for true-peak detection and does not come

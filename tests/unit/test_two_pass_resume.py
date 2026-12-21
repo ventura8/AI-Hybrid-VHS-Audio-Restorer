@@ -48,6 +48,8 @@ def test_the_incumbent_runs_with_the_single_pass_duration(tmp_path, monkeypatch)
     monkeypatch.setattr(two_pass, "_scan", lambda *_a: {"mode": "cathar"})
     monkeypatch.setattr(two_pass, "_pass_two", lambda *_a: (tmp_path / "r.wav", None))
     monkeypatch.setattr(two_pass, "_mux", lambda *_a: None)
+    # Serial schedule only: with parallel on, early group cathar also calls restore_step.
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_PARALLEL", False)
     seen = {}
     monkeypatch.setattr(processing, "_resolve_preconditioned_audio", lambda d, s, duration, e, st: (s, st))
 
