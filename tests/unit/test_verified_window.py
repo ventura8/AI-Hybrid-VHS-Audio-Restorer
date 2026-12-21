@@ -106,6 +106,34 @@ def test_a_failed_cache_leaves_no_partial_and_reaches_the_waiter(tmp_path, monke
         verified_repair.cached_repair(source, strategy, cache)
 
 
+def test_cache_retries_after_memory_pressure(tmp_path):
+    target = tmp_path / "entry.wav"
+
+    def exhausted():
+        raise MemoryError("allocation failed")
+
+    with pytest.raises(MemoryError, match="allocation failed"):
+        verified_cache.once(target, exhausted)
+    assert not target.exists()
+    assert not target.with_suffix(".wav.fail").exists()
+
+    def retry():
+        target.touch()
+        return target
+
+    assert verified_cache.once(target, retry) == target
+    assert target.is_file()
+
+
+def test_cache_ignores_legacy_failure_on_resume(tmp_path):
+    target = tmp_path / "entry.wav"
+    target.with_suffix(".wav.fail").write_text("MemoryError: allocation failed", encoding="utf-8")
+    source = tmp_path / "source.wav"
+    source.touch()
+    assert verified_cache.once(target, lambda: source, unchanged=source) == source
+    assert target.with_suffix(".unchanged").is_file()
+
+
 def test_once_publishes_the_produced_file(tmp_path):
     target = tmp_path / "entry.wav"
 
