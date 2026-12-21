@@ -1,0 +1,32 @@
+"""Settle leaves a repair unchanged when it added no audible click outside the mapped spans."""
+
+import numpy as np
+
+from modules import verified_repair, verified_settle
+
+RATE = 8000
+
+
+def _programme(seconds=1.0):
+    time = np.arange(int(seconds * RATE)) / RATE
+    mono = 0.2 * np.sin(2.0 * np.pi * 220.0 * time)
+    return np.column_stack([mono, mono]).astype(np.float32)
+
+
+def test_settle_is_identity_when_no_new_click_appeared():
+    audio = _programme()
+    event = {"type": "click", "start": 2000, "end": 2005, "channel": None, "severity": 30.0, "meta": {}}
+    settled = verified_settle.settle(audio, audio, [event], RATE, 0.0, verified_repair._score)
+    assert np.array_equal(settled, audio)
+
+
+def test_a_faded_programme_join_is_tried_before_the_unfaded_write():
+    audio = _programme()
+    attempt = np.array(audio, copy=True)
+    span = (2000, 2400)
+    attempt[slice(span[0], span[1])] *= 0.5
+    joins = verified_repair._joins(audio, attempt, span, RATE)
+    fade, plain = joins
+    assert len(joins) == 2
+    assert np.array_equal(plain[slice(span[0], span[1])], attempt[slice(span[0], span[1])])
+    assert not np.array_equal(fade[slice(span[0], span[0] + 4)], plain[slice(span[0], span[0] + 4)])

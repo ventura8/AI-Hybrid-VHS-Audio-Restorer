@@ -297,7 +297,12 @@ alignment:
   crackle, dropout, clip run and hum span once on the planned candidates'
   shared pre-conditioned source, keeps the lowest residual attempt, skips
   the engines' own repairs of those events, and repairs again any event the
-  denoise unmasks. The incumbent is never changed
+  denoise unmasks. Each event is tried on a bounded window and written
+  back alone; planned APL and cathar share one locked cache file. A clip
+  join less consistent than the original is refused, a click on a clip
+  or dropout span is left for that repair, a leftover click or crackle
+  is retried from the original widened span, and new audible clicks at
+  a span edge are settled. The incumbent is never changed
   (`modules/verified_repair.py`).
   PENDING: MODELS. A mono source is written as
   dual-mono stereo, panned

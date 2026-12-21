@@ -47,13 +47,24 @@ def surroundings_ok(before, after, span, rate):
 def hole_ok(before, after, span, rate):
     """True when the repair leaves no new hole more than 3 dB under the local programme.
 
-    A span that was already a hole must be filled to within 3 dB. A programme span is read
-    as the median 20 ms block against its 20 ms context, so a long speech span's natural
-    variation is not taken for a mute.
+    A span that was already a hole must be filled to within 3 dB of its immediate
+    neighbourhood (the span's own length, at least 5 ms), not of a 50 ms surround that
+    speech can make louder than the gap. A programme span shorter than 20 ms is read
+    against that same neighbourhood, so removing a click is not taken for a mute. A
+    longer programme span is the median 20 ms block against its 20 ms context.
     """
     if span_depth(before, span, rate) > HOLE_DB:
         return span_depth(after, span, rate) <= HOLE_DB
+    if span[1] - span[0] < fade_samples(rate):
+        return True
+    if span[1] - span[0] < max(1, int(round(HOLE_BLOCK_S * rate))):
+        return _short_drop(after, span, rate) <= HOLE_DB
     return _median_block_drop(after, span, rate) <= HOLE_DB
+
+
+def _short_drop(signal, span, rate):
+    """How far a short programme span sits under its immediate neighbours, in dB."""
+    return max(0.0, span_depth(signal, span, rate))
 
 
 def _median_block_drop(signal, span, rate):
@@ -170,10 +181,23 @@ def span_depth(signal, span, rate):
 
 
 def _local_power(signal, span, rate):
-    """The quieter side's power, so a loud neighbour does not invent a hole in a quiet span."""
-    left, right = _surroundings(span, len(signal), rate)
+    """The quieter immediate side's power, so a loud 50 ms surround does not invent a hole."""
+    left, right = _immediate(span, len(signal), rate)
     powers = [_mean_power(signal[slice(*bounds)]) for bounds in (left, right) if bounds[1] > bounds[0]]
     return min(powers) if powers else POWER_FLOOR
+
+
+def _immediate(span, length, rate):
+    """`(left, right)` slices of the span's own length immediately beside it.
+
+    A short click is a few samples: measuring it against a 5 ms neighbourhood 5 ms
+    away reads ordinary speech-envelope changes as holes and refuses a fill that
+    already matches the clean programme. The fade sits inside the span, so the
+    samples next to the span are the right reference.
+    """
+    margin = max(span[1] - span[0], 1)
+    start, stop = span
+    return (max(0, start - margin), start), (stop, min(length, stop + margin))
 
 
 def _mean_power(samples):

@@ -77,6 +77,19 @@ def test_a_click_is_repaired_and_untouched_samples_stay_identical():
     assert defect_residual.event_excess(repaired.mean(axis=1), event, RATE, offset) <= 0.0
 
 
+def test_a_clip_join_less_consistent_than_the_span_is_not_kept():
+    audio = _programme()
+    start, stop = 2000, 2010
+    audio[start:stop] = 0.6
+    event = {"type": "clip", "start": start, "end": stop, "channel": None, "severity": 3.0, "meta": {}}
+    original = np.array(audio, copy=True)
+    worse = np.array(audio, copy=True)
+    worse[start:stop] = 0.9
+    span = (start, stop)
+    held = verified_repair._accept_join(original, worse, event, span, RATE, 0.0, None, None)
+    assert held is None
+
+
 def test_no_attempt_better_than_the_original_keeps_the_original():
     audio = _programme()
     event = {"type": "click", "start": 2000, "end": 2005, "channel": None, "severity": 1.0, "meta": {}}
@@ -134,6 +147,24 @@ def test_an_unmasked_event_is_repaired_once_more_on_the_engine_output(tmp_path, 
     wave, _rate = sf.read(str(repaired), dtype="float32", always_2d=True)
     offset = verified_repair._offset_db(audio)
     assert defect_residual.event_excess(wave.mean(axis=1), event, RATE, offset) <= 0.0
+
+
+def test_a_click_on_a_clip_span_is_left_for_the_clip_repair():
+    audio = _programme()
+    click = {"type": "click", "start": 2000, "end": 2001, "channel": None, "severity": 30.0, "meta": {}}
+    clip = {"type": "clip", "start": 2000, "end": 2018, "channel": None, "severity": 3.0, "meta": {}}
+    held = verified_repair._ready({"version": 2, "sample_rate": RATE, "events": [click, clip]}, RATE, len(audio))
+    assert [event["type"] for event in held] == ["clip"]
+
+
+def test_a_widened_leftover_is_restored_from_the_original_span():
+    original = _programme()
+    audio = np.array(original, copy=True)
+    audio[2000:2004] = 0.0
+    before = [{"type": "click", "start": 2000, "end": 2004}]
+    after = [{"type": "click", "start": 1996, "end": 2008}]
+    verified_repair._restore_widened(original, audio, before, after)
+    assert np.array_equal(audio[1996:2008], original[1996:2008])
 
 
 def test_verified_repair_asks_pass_one_for_the_map(monkeypatch):
