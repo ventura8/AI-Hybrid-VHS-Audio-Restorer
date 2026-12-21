@@ -16,6 +16,41 @@ Core goals:
 The output-quality harness that judges every restoration (the "AI human ear")
 has its own architecture page: `docs/ai_human_ear_architecture.md`.
 
+## Two-pass restoration
+
+`modules/vhs_analysis.py` reads the whole tape once. The segmenter groups
+scenes with similar noise. `modules/two_pass.py` keeps the usual full
+restoration as the incumbent. By default the engines also render groups.
+
+**Whole-tape region selection (PLAN, off).** Pass 1 analyses the tape
+once. Pass 2 keeps the usual whole-tape restoration as the safe version
+(the incumbent). Set `two_pass_region_select` to true and replace the
+default `two_pass_region_candidates` list (`auto_pure_linear`, `cathar`)
+with `[planned_apl, planned_cathar]`. Both presets follow the same map of
+defects and learn their noise prints after repair. The ear compares each
+region with the incumbent. A winning span blends in the gain domain.
+Otherwise the incumbent stays.
+
+For whole-tape renders only, set `two_pass_engine_candidate` and
+`two_pass_engine_ear_pick` to false (both default to true). Leave group
+presets and model candidates empty, search off and model switching off.
+With these settings no engine restores a bare section. Region selection
+alone still allows group renders. In `auto`, the separate engine ear pick
+can render the other engine for groups of at least 45 s by default.
+
+`modules/verified_repair.py` shares a repaired source between the planned
+versions. It leaves the incumbent alone. The optional defect gate can
+break a ranking tie on fewer audible defects. `modules/region_blend.py`
+blends spectral magnitudes at region edges over 0.5 s by default. The
+finished track is synced and muxed once.
+
+`modules/two_pass_parallel.py` overlaps independent work when memory
+allows. The gate takes decisions in group order.
+
+In round one, the seven-minute SOTI tape took 559 s instead of 805 s.
+Every decoded sample matched. In round two, all 8 of 8 clips matched
+sample for sample. Round two was not timed.
+
 ## Module Map
 
 - `restore_audio_hybrid.py`: entry point and batch orchestration.
