@@ -36,9 +36,15 @@ def _gate_short(groups, original, incumbent, rate):
     """The short groups left pending, judged with their cluster-mates (`two_pass_cluster`), each taking the choice;
     then the provisional groups the cumulative whole-file check held (`two_pass_whole_gate.resolve`)."""
     pending = [group for group in groups if group.pending]
-    for members in two_pass_cluster.clusters(pending).values():
-        _gate_cluster(members, original, incumbent, rate)
+    clusters = two_pass_cluster.clusters(pending).values()
+    jobs = [(members, _cluster_thunk(members, original, incumbent, rate)) for members in clusters]
+    two_pass_parallel.judge_groups(jobs)
     two_pass_whole_gate.resolve(groups, incumbent, rate)
+
+
+def _cluster_thunk(members, original, incumbent, rate):
+    """The gate of one cluster, as a thunk `judge_groups` can run."""
+    return lambda m=members: _gate_cluster(m, original, incumbent, rate)
 
 
 def _gate_cluster(members, original, incumbent, rate):

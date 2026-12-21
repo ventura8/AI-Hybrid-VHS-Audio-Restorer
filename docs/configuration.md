@@ -2633,7 +2633,9 @@ every group, the other engine's render and the incumbent. A loaded separator
 is keyed by its model file, its normalization threshold and every constructor
 and batch parameter, pointed at each call's output folder, held at most two
 at a time, and released at the end of the file (each batch child restores
-one file, so it releases too). Speed only: on 2026-12-02 an APL render of a
+one file, so it releases too). A two-pass tape holds every model it loaded
+until that same release, so the next render of the job does not load it
+again. Speed only: on 2026-12-02 an APL render of a
 60 s Tele7abc excerpt gave the same samples uncached, cold and warm (every
 stage file, maximum difference 0; a WAV's bytes differ between any two runs,
 since libsndfile stamps a time in its `PEAK` chunk, so the proofs compare
@@ -2647,31 +2649,39 @@ for sample.
 ### Pass 2 parallel schedule
 
 `two_pass_parallel` (on) is scheduling only: both values keep every decoded
-sample. With it on, a whole-tape cathar candidate (CPU) runs on a worker
-beside the APL incumbent or the APL candidate when free RAM, commit headroom
+sample. With it on, every whole-tape cathar candidate (CPU) runs on a
+worker beside the APL incumbent, and each APL candidate's scan and
+pre-conditioning run beside that incumbent, when free RAM, commit headroom
 and VRAM pass the same guards as the concurrent cathar group renders
-(`modules/two_pass_parallel.py`, `modules/two_pass_concurrency.py`). Context
-variables are copied onto the worker at submit time; each candidate keeps
-its own folder. The worker holds its RAM reservation for the overlap. When
-the guards refuse, the serial order of earlier releases runs. An exception
-or an out-of-memory failure fails or falls back as the serial path
-does (`memory_guard.reraise_unrecoverable`). The incumbent gate reads each
-group's source once (`modules/ear/judge_memo.py`) and may judge candidates
-in two threads when 2 GB of RAM is free; the verdicts are taken in name
-order. Off, renders and the gate stay serial.
+(`modules/two_pass_parallel.py`, `modules/two_pass_concurrency.py`). APL
+candidate prep uses its own worker, so a waiting cathar candidate cannot
+hold it. Group files are prepared and scanned beside the incumbent; when
+region candidates are off, their cathar renders are queued then under the
+same guards. Context variables are copied onto the worker at submit time;
+each candidate keeps its own folder. The worker holds its RAM reservation
+for the overlap. When the guards refuse, the serial order of earlier
+releases runs. An exception or an out-of-memory failure fails or falls
+back as the serial path does (`memory_guard.reraise_unrecoverable`). The
+incumbent gate reads each group's source once
+(`modules/ear/judge_memo.py`), shares the source STFT, and may judge
+candidates and groups in up to four threads when 1 GB of RAM is free per
+thread; the verdicts are taken in name and group order. The whole-file
+check keeps the group gates serial. Off, renders and the gate stay serial.
 
 Identical stage work of one job is reused from
 `<work_dir>/stage_share` (`modules/two_pass_stage_share.py`): the scan,
 pre-conditioning, the neural pair when the input bytes and settings match,
-and the quantile print. The pre-conditioning and neural wrappers live in
-`modules/processing_share.py` and are re-exported from `processing.py`.
-The cache is deny-by-default (those four stages only) and stores nothing
-that logged a WARNING or ERROR. A whole-tape
-candidate whose engine, maps and idle overrides make it the incumbent's
-render reuses the incumbent audio and counts as a tie
-(`modules/two_pass_skip.py`); when the proof is incomplete the candidate
-renders. `scripts/check_two_pass_identity.py` renders given clips in a
-baseline checkout and this one and compares decoded samples.
+the quantile print, and identical ffmpeg and cathar process starts (input
+bytes and arguments; `modules/cathar_job_share.py`,
+`modules/processing_job_share.py`). A second caller of the same key waits
+for the first.
+The cache is deny-by-default (those stages only) and stores nothing that
+logged a WARNING or ERROR. A whole-tape candidate whose engine, maps and
+idle overrides make it the incumbent's render reuses the incumbent audio
+and counts as a tie (`modules/two_pass_skip.py`); when the proof is
+incomplete the candidate renders.
+`scripts/check_two_pass_identity.py` renders given clips in a baseline
+checkout and this one and compares decoded samples.
 
 ### Concurrent cathar renders
 

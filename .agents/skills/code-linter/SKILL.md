@@ -132,9 +132,9 @@ every other one. Exclusions belong in the properties file with a reason.
   change; the split kept the 40+ `patch("modules.cathar.<name>")` targets
   in the tests working. The pass-2 stage-share wrappers did the same for
   `modules/processing.py` (19.06): they now live in
-  `modules/processing_share.py` and look producers up on `processing` at
-  call time. `_precondition_now` stays in `processing.py` because tests
-  patch `_filter_precondition_step` and `_notch_spans_pre` there.
+  `modules/processing_job_share.py` and look producers up on `processing`
+  at call time. `_precondition_now` stays in `processing.py` because
+  tests patch `_filter_precondition_step` and `_notch_spans_pre` there.
 
 - **ML-group imports and CI pylint**: CI installs no `ml` group, so
   `pylint --errors-only` fails E0401 on a plain `import soxr` or

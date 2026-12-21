@@ -310,13 +310,12 @@ audio alignment, or FFmpeg multiplexing.
      safe bare `.rnnn` filename at config load (`_arnndn_model_filename`).
    - `_run_ffmpeg_filter_step`: Atomic execution with CPU thread fallback.
 1. **`modules/processing.py`**:
-   - Two-pass stage-share wrappers (`_shared_precondition`,
-     `_shared_neural` and the neural restore/store helpers) live in
-     `modules/processing_share.py` and are re-exported here, so patches
-     stay on `processing`. `_precondition_now` stays in this module
-     because tests patch `_filter_precondition_step` and
-     `_notch_spans_pre` on it. The split keeps `processing.py` at
-     maintainability index 20 or above.
+   - Two-pass stage-share wrappers (`shared_precondition`,
+     `shared_neural`, `shared_ffmpeg` and the neural restore/store
+     helpers) live in `modules/processing_job_share.py`. Call sites on
+     `processing` go through those helpers; `_precondition_now` stays
+     here because tests patch `_filter_precondition_step` and
+     `_notch_spans_pre` on it.
    - `_separate_stems_step`: Invokes `audio-separator` with BS-Roformer /
      MelBand-Roformer.
    - `_enhance_vocals_step`: Runs Resemble-Enhance with dynamic NFE and Tau
@@ -1800,7 +1799,8 @@ so patch them on `modules.two_pass`:
    choice applies to each member that rendered it, at its own level gain;
    the rest keep the incumbent (`modules/two_pass_cluster.py`). Alone, 95
    of 106 groups under 15 s in the v1.5.0 logs tied the incumbent or went
-   unread.
+   unread. The cluster defect tie-break and folder reuse live in
+   `tests/unit/test_two_pass_cluster_part2.py`.
 1. `two_pass_engine_candidate` (on, v1.5.0's bytes): off, a group on the
    tape's own engine skips that render (9 of 178 logged wins; identical to
    the incumbent on short clips); the gate weighs the incumbent span against
@@ -2062,7 +2062,8 @@ Known gaps:
 Two speed switches keep the output byte for byte (the user's rule: speed
 work only when the decoded audio is identical, each proven):
 `separator_cache_enable` keeps the separator model loaded between a file's
-renders (`modules/separator_cache.py`, released at the file's end), and
+renders (`modules/separator_cache.py`, released at the file's end; a
+two-pass tape holds every model it loaded until that release), and
 `two_pass_concurrent_cathar` queues the cathar renders on a worker beside the
 APL ones (`modules/two_pass_concurrency.py`, log lines `[G<n>]`), counted by
 `batch_jobs.concurrent_render_ram_gb`, the one place for that RAM; a render
@@ -2074,12 +2075,20 @@ stamp, so two identical renders never share a sha256 (`docs/configuration.md`,
 "Model cache" and "Concurrent cathar renders").
 
 `two_pass_parallel` (on, `modules/two_pass_parallel.py`) is the same kind of
-switch: a whole-tape cathar candidate may run beside APL, the job cache
+switch: every whole-tape cathar candidate and each APL candidate's CPU prep
+may run beside the incumbent, group cathar may start beside the incumbent
+when region candidates are off, the job cache
 (`modules/two_pass_stage_share.py`) reuses identical scan, pre-conditioning,
-neural and quantile-print results, a candidate proven to be the incumbent
-(`modules/two_pass_skip.py`) reuses that audio as a tie, and the gate may
-judge in parallel after reading the source once. Off is serial. Proof:
-`tests/unit/test_two_pass_parallel.py` and
+neural, quantile-print, ffmpeg and cathar results, a two-pass tape keeps
+each loaded separator (`separator_cache.hold_job`), a candidate proven to
+be the incumbent (`modules/two_pass_skip.py`) reuses that audio as a tie,
+group files are prepared and scanned beside the incumbent, and the gate
+may judge candidates and groups in parallel after reading the source once
+and sharing its STFT. Off is serial. A unit test that stubs `_pass_two`
+still reaches `_early_groups`, which opens the tape WAV; stub that
+prepare too, or take the serial schedule. Proof:
+`tests/unit/test_two_pass_parallel.py`,
+`tests/unit/test_two_pass_parallel_round2.py` and
 `scripts/check_two_pass_identity.py`.
 
 The first end-to-end run was Tele7abc + Gaudeamus5 joined, 120 s. The ear
@@ -2333,6 +2342,9 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   ordinary-hole floor (`defect_levels`, revision 4). The incumbent is
   never changed. Measure with `scripts/measure_verified_repair.py`
   (`--detected` uses the real map).
+  Helper edges are in `tests/unit/test_verified_repair_edges.py`.
+  The single-signal excess, including the hum reader, is in
+  `modules/ear/defect_excess.py` and `tests/unit/test_defect_excess.py`.
 - Whole-tape repair and print (screens AB, RBP, GAP):
   `two_pass_whole_repair` carries the defect map's click, crackle, clip and
   dropout events into the incumbent single pass, so the repair runs only at

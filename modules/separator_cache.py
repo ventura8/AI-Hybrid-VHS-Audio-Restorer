@@ -29,6 +29,8 @@ PER_CALL_PARAMS = ("output_dir", "normalization_threshold")
 
 _LOCK = threading.Lock()
 _ENTRIES = {}
+_LOADING = {}
+_HOLD = {"all": False}
 
 
 def enabled():
@@ -96,18 +98,73 @@ def get(key, call, build_and_load):
     cached when enabled."""
     if not enabled():
         return _load_with_retry(key[0], build_and_load)
+    held = _take(key)
+    if held is not None:
+        log_msg(f"    [AI] Reusing the loaded model: {key[0]}")
+        return retarget(held, *call)
+    return _load_once(key, call, build_and_load)
+
+
+def _take(key):
+    """The cached separator of `key`, moved to the newest slot, or None."""
     with _LOCK:
         separator = _ENTRIES.pop(key, None)
         if separator is not None:
             _ENTRIES[key] = separator
-            log_msg(f"    [AI] Reusing the loaded model: {key[0]}")
-            return retarget(separator, *call)
-    separator = _load_with_retry(key[0], build_and_load)
+        return separator
+
+
+def _load_once(key, call, build_and_load):
+    """Loads `key` once: a second caller waits for the first load."""
+    waiter = _begin_load(key)
+    if waiter is not None:
+        waiter.wait()
+        held = _take(key)
+        return retarget(held, *call) if held is not None else _load_once(key, call, build_and_load)
+    try:
+        separator = _load_with_retry(key[0], build_and_load)
+        _store(key, separator)
+        return separator
+    finally:
+        _end_load(key)
+
+
+def _begin_load(key):
+    """The Event of a load already running for `key`, or None when this caller owns the load."""
+    with _LOCK:
+        held = _LOADING.get(key)
+        if held is not None:
+            return held
+        _LOADING[key] = threading.Event()
+        return None
+
+
+def _end_load(key):
+    """Marks the load of `key` finished."""
+    with _LOCK:
+        event = _LOADING.pop(key, None)
+    if event is not None:
+        event.set()
+
+
+def _store(key, separator):
+    """Keeps `separator` under `key`, dropping the oldest past the cap unless a two-pass job holds every model."""
     with _LOCK:
         _ENTRIES[key] = separator
-        while len(_ENTRIES) > MAX_ENTRIES:
+        cap = len(_ENTRIES) if _HOLD["all"] else MAX_ENTRIES
+        while len(_ENTRIES) > cap:
             _ENTRIES.pop(next(iter(_ENTRIES)))
-    return separator
+
+
+@contextmanager
+def hold_job():
+    """Keeps every loaded separator until `release` (one two-pass tape)."""
+    previous = _HOLD["all"]
+    _HOLD["all"] = True
+    try:
+        yield
+    finally:
+        _HOLD["all"] = previous
 
 
 @contextmanager

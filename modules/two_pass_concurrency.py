@@ -64,6 +64,10 @@ class Worker:
         """The future queued under `key` (removed), or None."""
         return self._futures.pop(key, None)
 
+    def queued(self, key):
+        """Whether `key` is already queued on this worker."""
+        return key in self._futures
+
     def close(self):
         """Waits for every queued render and raises the first unrecoverable failure of one never taken (the others
         are logged)."""
@@ -178,6 +182,11 @@ def abort_active():
     active = _ACTIVE["worker"]
     if active is not None:
         active.abort()
+
+
+def active_worker():
+    """The worker of the current groups, or None."""
+    return _ACTIVE["worker"]
 
 
 def wants_cathar(engine, skip_own_case, ear_pick, cathar):

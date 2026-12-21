@@ -215,11 +215,14 @@ alignment:
   `two_pass_concurrent_cathar` renders the cathar groups on a worker beside
   the APL renders, the gate still deciding in group order
   (`docs/configuration.md`, "Concurrent cathar renders").
-  `two_pass_parallel` (on) overlaps a whole-tape cathar candidate with APL
-  when RAM, commit and VRAM allow, shares identical scan, pre-conditioning,
-  neural and quantile-print work inside the job, skips a candidate proven
-  identical to the incumbent, and judges the gate in parallel
-  (`docs/configuration.md`, "Pass 2 parallel schedule").
+  `two_pass_parallel` (on) overlaps every whole-tape cathar candidate and
+  APL candidate prep with the incumbent when RAM, commit and VRAM allow,
+  prepares and scans group files beside the incumbent, queues group cathar
+  beside the incumbent when region candidates are off, keeps each neural
+  model loaded for the tape, shares identical scan, pre-conditioning,
+  neural, quantile-print, ffmpeg and cathar work inside the job, skips a
+  candidate proven identical to the incumbent, and judges the gate in
+  parallel (`docs/configuration.md`, "Pass 2 parallel schedule").
   Long tapes (a 65 min stereo 48 kHz tape, 2026-12-02/03): cathar peaked
   at 50.2 GB in its whole-file SPADE declip (the summed RSS of both
   per-channel processes), `auto` at 17.35 GB (APL stages

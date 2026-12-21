@@ -30,6 +30,7 @@ except ImportError:
 from . import apl_chain as _apl_chain
 from . import apl_stems as _apl_stems
 from . import audio_gaps as _audio_gaps
+from . import better_stack
 from . import cathar_repair_apl as _cathar_repair_apl
 from . import clip_native as _clip_native
 from . import config as _config
@@ -49,7 +50,6 @@ from . import notch_ring_guard as _notch_ring_guard
 from . import notch_spans as _notch_spans
 from . import notch_spans_pre as _notch_spans_pre
 from . import post_neural_suppress as _post_neural_suppress
-from . import processing_share as _processing_share
 from . import ram_reservations as _ram_reservations
 from . import reference_suppress as _reference_suppress
 from . import resemble_denoise as _resemble
@@ -126,14 +126,6 @@ _handle_enhance_output = _chunking.handle_enhance_output
 
 # Expose the GPU retry helper for test patching without aliasing to CPU retry.
 attempt_run_with_retry = _utils.attempt_run_with_retry
-
-# Re-export two-pass stage-share helpers so patches and call sites stay on processing.
-_shared_precondition = _processing_share._shared_precondition
-_shared_neural = _processing_share._shared_neural
-_restore_neural = _processing_share._restore_neural
-_neural_side = _processing_share._neural_side
-_store_neural = _processing_share._store_neural
-_neural_record = _processing_share._neural_record
 
 # Every stage runs at this rate: extraction, intermediate DSP, and the final mix.
 # ffmpeg's loudnorm upsamples internally for true-peak detection and does not come
@@ -1060,7 +1052,9 @@ def _resolve_preconditioned_audio(work_dir, original_wav, video_dur, mode, strat
     original_wav, precond_cfg, strategy = _declip_first.apply(original_wav, work_dir, mode, strategy, precond_cfg, video_dur)
     fingerprint = hashlib.sha256(json.dumps(precond_cfg, sort_keys=True).encode("utf-8")).hexdigest()[:12]
     precond_wav = work_dir / f"preconditioned_{fingerprint}_audio.wav"
-    clean_wav = _shared_precondition(original_wav, precond_wav, precond_cfg, strategy, video_dur)
+    from . import processing_job_share
+
+    clean_wav = processing_job_share.shared_precondition(original_wav, precond_wav, precond_cfg, strategy, video_dur)
     return clean_wav, strategy
 
 
@@ -1147,8 +1141,20 @@ def _run_dsp_filter_file(input_wav, output_wav, filter_expr, desc, total_duratio
 
     The filter renders to a partial and only a complete, valid render is published; a
     failed or interrupted render leaves nothing a resumed run could mistake for the stage
-    output.
+    output. Inside a two-pass job an identical input and filter reuse the stored WAV.
     """
+    from . import processing_job_share
+    from . import two_pass_stage_share as share
+
+    if share.active():
+        return processing_job_share.shared_ffmpeg(
+            input_wav, output_wav, filter_expr, desc, total_duration, PIPELINE_SAMPLE_RATE, CPU_THREADS
+        )
+    return _dsp_filter_now(input_wav, output_wav, filter_expr, desc, total_duration)
+
+
+def _dsp_filter_now(input_wav, output_wav, filter_expr, desc, total_duration):
+    """`_run_dsp_filter_file` without the job cache."""
     output_wav = Path(output_wav)
     tmp_wav = partial_path(output_wav)
     cmd = [
@@ -1392,7 +1398,9 @@ def _neural_output(original_wav, audio_dir, total_duration, denoise_model, strat
 
     if not share.active():
         return _neural_output_now(original_wav, audio_dir, total_duration, denoise_model, strategy, flags)
-    return _shared_neural(original_wav, audio_dir, total_duration, denoise_model, strategy, flags)
+    from . import processing_job_share
+
+    return processing_job_share.shared_neural(original_wav, audio_dir, total_duration, denoise_model, strategy, flags)
 
 
 def _neural_output_now(original_wav, audio_dir, total_duration, denoise_model, strategy, flags):
@@ -1757,8 +1765,10 @@ def process_hybrid_audio(video_path, gpu_name, target_output_dir=None):
     """Main Orchestrator."""
     log_msg(f"\n[System] Processing Task: {video_path.name}")
     del gpu_name
+    started = time.monotonic()
 
     if not video_path.exists():
+        better_stack.event("input_missing")
         log_msg(f"  [Error] File not found: {video_path}", is_error=True)
         return False
 
@@ -1768,30 +1778,37 @@ def process_hybrid_audio(video_path, gpu_name, target_output_dir=None):
     final_output_video = output_dir / f"{video_path.stem}{output_suffix}{video_path.suffix}"
 
     if is_valid_video(final_output_video):
+        better_stack.event("output_exists")
         log_msg("  [System] Output already exists. Skipping.")
         # A run cut off between publishing the output and tidying up leaves its work
         # directory behind; a skipped task still owes that cleanup.
         _cleanup_work_dir(work_dir, final_output_video)
         return True
 
+    stage = "prepare"
     try:
         _open_work_dir(work_dir)
         sweep_partials(work_dir)
         original_wav = work_dir / "original.wav"
         video_dur = _log_video_duration(video_path)
         with scoped_temp_dir(work_dir), _memory_guard.guarding(work_dir):
+            stage = "extract"
             _extract_audio_step(video_path, original_wav, total_duration=video_dur)
+            stage = "restore"
             _run_processing_mode(work_dir, original_wav, video_path, final_output_video, video_dur)
 
+        better_stack.event("file_restored", elapsed=time.monotonic() - started)
         log_msg(f"  [System] Task Completed: {video_path.name}")
         return True
 
     except _source_checks.SourceSkipped as skip:
+        better_stack.event("source_skipped")
         log_msg(f"  [Skip] {video_path.name}: {skip}", is_error=True)
         return False
 
     except Exception as e:
         _memory_guard.note_start_failure(e)
+        better_stack.failure(stage, e)
         log_msg(f"  [Error] Processing failed: {e}", is_error=True)
         return False
 

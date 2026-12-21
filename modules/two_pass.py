@@ -101,6 +101,7 @@ from .two_pass_maps import (
     timeline_enabled,
     warped_events,
     with_maps,
+    with_tape_maps,
     write_defect_map,
     write_single_pass_timeline,
     write_timeline,
@@ -213,6 +214,9 @@ MODES = (AUTO, APL, CATHAR)
 PRECONDITIONED = {}
 _PRECONDITIONED_LOCK = threading.Lock()
 _SCAN_LOCK = threading.Lock()
+_SCAN_LOCKS = {}
+_SHA_LOCK = threading.Lock()
+_SHA_MEMO = {}
 
 
 @dataclass
@@ -288,12 +292,48 @@ def _scanned(group, source, engine):
 
 
 def file_sha256(path):
-    """The sha256 of `path`'s bytes, streamed."""
+    """The sha256 of `path`'s bytes, streamed, once per path stamp in this run."""
+    stamp = _sha_stamp(path)
+    held = _sha_held(stamp)
+    if held is not None:
+        return held
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
         for block in iter(lambda: handle.read(1 << 20), b""):
             digest.update(block)
-    return digest.hexdigest()
+    value = digest.hexdigest()
+    if stamp is not None:
+        _sha_store(stamp, value)
+    return value
+
+
+def _sha_held(stamp):
+    """The memoised sha256 of `stamp`, or None."""
+    if stamp is None:
+        return None
+    with _SHA_LOCK:
+        return _SHA_MEMO.get(stamp)
+
+
+def _sha_store(stamp, value):
+    """Keeps `value` for `stamp`."""
+    with _SHA_LOCK:
+        _SHA_MEMO[stamp] = value
+
+
+def _sha_stamp(path):
+    """`(path, mtime_ns, size)` of `path`, or None when it cannot be stated."""
+    try:
+        info = Path(path).stat()
+    except OSError:
+        return None
+    return (str(path), info.st_mtime_ns, info.st_size)
+
+
+def _scan_lock(key):
+    """The lock of one scan key, so two engines may scan together."""
+    with _SCAN_LOCK:
+        return _SCAN_LOCKS.setdefault(key, threading.Lock())
 
 
 def _memo_scan(source, engine):
@@ -301,7 +341,7 @@ def _memo_scan(source, engine):
     if not Path(source).is_file():
         return _scan(source, engine)
     key = (file_sha256(source), engine)
-    with _SCAN_LOCK:
+    with _scan_lock(key):
         if key not in _SCAN_MEMO:
             _SCAN_MEMO[key] = _shared_scan(source, engine)
         return copy.deepcopy(_SCAN_MEMO[key])
@@ -395,13 +435,12 @@ def _ear_pick(group, source, folder, default):
     """Both engines on the group; the ear keeps one (`judge.prefer`)."""
     from .ear import judge
 
-    verdicts = {}
     for engine in (APL, CATHAR):
         if engine not in group.renders:
             strategy = group.strategies.get(engine) or _scanned(group, source, engine)
             group.strategies[engine] = strategy
             group.renders[engine] = render(source, folder, engine, strategy)
-        verdicts[engine] = judge.judge(source, group.renders[engine])
+    verdicts = two_pass_parallel.judge_named(source, group.renders, [APL, CATHAR])
     choice = judge.prefer(verdicts, default, config.EAR_JUDGE_PREFER_MUSIC)
     _warn_unread(verdicts, default)
     entries = ", ".join(verdict_text(e, v) for e, v in verdicts.items())
@@ -415,12 +454,19 @@ def _warn_unread(verdicts, default):
         log_msg(f"    [Two-pass] WARNING: the ear read neither render; keeping the rule's {default}.", level="WARNING")
 
 
+def whole_tape_stands(engine, tape_engine):
+    """Whether a whole-tape render stands for the group's own one: the incumbent when the group keeps the tape's engine,
+    and `two_pass_region_select`'s candidates for every engine, so that no group is then rendered as a bare section."""
+    return engine == tape_engine or config.TWO_PASS_REGION_SELECT
+
+
 @timed("group engine renders")
 def _decide(mode, group, source, folder, rate, tape_engine=None, skip_own=False):
     """Sets the group's engine, renders it with the group's own scan, and matches its level to the group's source.
 
-    With `skip_own` (an incumbent and `two_pass_engine_candidate` off) a group whose engine is the tape's own is not
-    rendered with it: the incumbent span stands for that render, and the gate weighs it against the other engine
+    With `skip_own` (an incumbent and `two_pass_engine_candidate` off) a group a whole-tape render stands for
+    (`whole_tape_stands`) is not rendered with its engine: that whole-tape
+    span stands for the render, and the gate weighs it against the other engine
     (rendered where the ear pick asks for it) and the presets. `group.engine` then names the tape's engine with no
     render until the gate sets the choice.
     """
@@ -428,9 +474,9 @@ def _decide(mode, group, source, folder, rate, tape_engine=None, skip_own=False)
     if engine is None:
         return False
     group.strategies[engine] = group.strategies.get(engine) or _scanned(group, source, engine)
-    if skip_own and engine == tape_engine:
+    if skip_own and whole_tape_stands(engine, tape_engine):
         _render_other(mode, group, (source, folder, rate), engine)
-        group.engine = engine
+        group.engine = tape_engine
     else:
         _render_own(mode, group, (source, folder, rate), engine)
     return True
@@ -500,17 +546,81 @@ def _strategy_of(incumbent):
     return incumbent.strategy if incumbent else None
 
 
-def _render_groups(mode, groups, original, folder, rate, events=(), tape_engine=None, incumbent=None):
+def _render_groups(mode, groups, original, folder, rate, events=(), tape_engine=None, incumbent=None, sources=None):
     pad = two_pass_switch.pad_samples(rate)
     if tape_engine is None:
         tape_engine = _tape_engine(mode, original)
     events = warped_events(events, folder, rate)
     where = (original, folder, rate, pad, (mode, tape_engine, _strategy_of(incumbent)), events)
+    if sources is not None:
+        return _render_held(mode, groups, where, (sources, tape_engine, incumbent))
+    active = two_pass_concurrency.active_worker()
+    if active is not None:
+        return _render_on(active, mode, groups, where, (tape_engine, incumbent), original, rate)
     with two_pass_concurrency.worker() as worker:
-        sources = _queue_cathar(worker, mode, groups, where, incumbent)
-        if not all(_decide_group(mode, index, group, where, (sources, tape_engine, incumbent)) for index, group in enumerate(groups)):
-            two_pass_concurrency.abort_active()
+        return _render_on(worker, mode, groups, where, (tape_engine, incumbent), original, rate)
+
+
+def _render_on(worker, mode, groups, where, tape, original, rate):
+    """Queues cathar when a worker is present, decides every group, then the cluster gates."""
+    tape_engine, incumbent = tape
+    queued = _queue_cathar(worker, mode, groups, where, incumbent)
+    if not _decide_all(mode, groups, where, (queued, tape_engine, incumbent)):
+        two_pass_concurrency.abort_active()
+        return False
+    return _gates_done(groups, original, incumbent, rate)
+
+
+def _render_held(mode, groups, where, tape):
+    """Decides groups whose sources and cathar renders were started beside the incumbent."""
+    sources, tape_engine, incumbent = tape
+    worker = two_pass_concurrency.active_worker()
+    if worker is not None:
+        _queue_prepared(worker, mode, groups, sources, where[2], (tape_engine, incumbent), None)
+    if not _decide_all(mode, groups, where, (sources, tape_engine, incumbent)):
+        two_pass_concurrency.abort_active()
+        return False
+    return _gates_done(groups, where[0], incumbent, where[2])
+
+
+def _decide_all(mode, groups, where, tape):
+    """Every group decided (renders and candidates); gates run after, in group order when parallel.
+
+    Stops on the first failed group so the worker can abort without deciding the rest.
+    """
+    for index, group in enumerate(groups):
+        if not _decide_group(mode, index, group, where, tape):
             return False
+    if two_pass_parallel.enabled():
+        _gate_ready(groups, where[2], tape[2])
+    return True
+
+
+def _gate_ready(groups, rate, incumbent):
+    """The incumbent gate of every group that is not waiting for its cluster."""
+    if incumbent is None:
+        return
+    jobs = [_gate_job(group, rate, incumbent) for group in groups if not group.pending]
+    _run_group_gates(jobs)
+
+
+def _run_group_gates(jobs):
+    """The group gates, serial when the whole-file check is on."""
+    if config.TWO_PASS_GATE_WHOLE_FILE_CHECK or config.TWO_PASS_GATE_WHOLE_FILE_CUMULATIVE:
+        for _group, thunk in jobs:
+            thunk()
+        return
+    two_pass_parallel.judge_groups(jobs)
+
+
+def _gate_job(group, rate, incumbent):
+    """`(group, thunk)` of one group's incumbent gate."""
+    folder = Path(group.source).parent
+    return group, lambda g=group, f=folder: gate(g, g.source, f, incumbent, rate)
+
+
+def _gates_done(groups, original, incumbent, rate):
+    """Cluster gates and the group log; True."""
     _gate_short(groups, original, incumbent, rate)
     _log_groups(groups, rate)
     return True
@@ -561,7 +671,7 @@ def _wants_cathar(mode, group, rate, tape):
     """Whether `_decide` renders cathar for `group`; `tape` is `(tape_engine, incumbent)`."""
     tape_engine, incumbent = tape
     engine = rule_engine(mode, group, tape_engine)
-    skip_case = incumbent is not None and not config.TWO_PASS_ENGINE_CANDIDATE and engine == tape_engine
+    skip_case = incumbent is not None and not config.TWO_PASS_ENGINE_CANDIDATE and whole_tape_stands(engine, tape_engine)
     return two_pass_concurrency.wants_cathar(engine, skip_case, _wants_ear_pick(mode, group, rate), CATHAR)
 
 
@@ -574,15 +684,18 @@ def _queue_group_cathar(worker, place, group, source):
 
     index, mode, longest = place
     seconds = sf.info(str(source)).duration
+    folder = source.parent
+    key = two_pass_concurrency.render_key(folder, CATHAR)
+    if worker.queued(key):
+        return
     if not two_pass_concurrency.runs_beside(seconds, longest):
         log_msg(f"    [Two-pass] Group {index + 1}: cathar and APL do not fit in RAM together; cathar renders after APL.")
         return
     strategy = group.strategies.get(CATHAR) or _scanned(group, source, CATHAR)
     group.strategies[CATHAR] = strategy
-    folder = source.parent
     label = two_pass_concurrency.group_label(index, CATHAR)
     need = batch_jobs.concurrent_render_ram_gb(mode, seconds)
-    worker.submit(two_pass_concurrency.render_key(folder, CATHAR), label, lambda: _render_now(source, folder, CATHAR, strategy), need)
+    worker.submit(key, label, lambda: _render_now(source, folder, CATHAR, strategy), need)
 
 
 def _log_groups(groups, rate):
@@ -602,9 +715,14 @@ def _decide_and_gate(mode, group, source, folder, rate, tape):
         two_pass_switch.add_switches(group, source, folder, rate, incumbent)
         two_pass_switch.add_regions(group, folder, rate, incumbent)
         group.source, group.pending = source, judged_with_cluster(group, rate)
-        if not group.pending:
-            gate(group, source, folder, incumbent, rate)
+        _gate_now(group, source, folder, incumbent, rate)
     return True
+
+
+def _gate_now(group, source, folder, incumbent, rate):
+    """The serial incumbent gate, skipped when the group waits for its cluster or the parallel path gates later."""
+    if not group.pending and not two_pass_parallel.enabled():
+        gate(group, source, folder, incumbent, rate)
 
 
 def judged_with_cluster(group, rate):
@@ -665,7 +783,13 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     so its output keeps its bytes.
     """
     _SCAN_MEMO.clear()
-    with two_pass_cathar_auto.running(mode), clip_tape(original_wav), two_pass_stage_share.job(work_dir):
+    with _SHA_LOCK:
+        _SHA_MEMO.clear()
+    _SCAN_LOCKS.clear()
+    from . import separator_cache
+
+    caches = (two_pass_stage_share.job(work_dir), separator_cache.hold_job())
+    with two_pass_cathar_auto.running(mode), clip_tape(original_wav), caches[0], caches[1]:
         segmentation = _segmentation(original_wav, work_dir)
         if len(segmentation.scenes) < 2:
             log_msg("  [Two-pass] Pass 1: one scene: the single pass runs on the whole tape.")
@@ -679,11 +803,123 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
             wow_correct.discard(original_wav, source_wav)
             return False
         folder = Path(work_dir) / "two_pass"
-        incumbent = two_pass_parallel.tape_renders(original_wav, folder, tape_engine, tape_strategy, video_dur)
-        with mains_vote.tape_family(original_wav):
-            restored, sync_method = _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
+        tape = (tape_engine, tape_strategy, video_dur)
+        restored, sync_method = _tape_and_groups(mode, original_wav, folder, segmentation, tape)
         _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))
         return True
+
+
+def _tape_and_groups(mode, original_wav, folder, segmentation, tape):
+    """The incumbent (and region alternates), then pass 2; group cathar may start beside the incumbent."""
+    tape_engine, tape_strategy, video_dur = tape
+    if not two_pass_parallel.enabled():
+        return _serial_tape(mode, original_wav, folder, segmentation, tape)
+    with two_pass_concurrency.worker() as worker:
+        pending = _begin_early(worker, mode, segmentation, original_wav, folder, (tape_engine, tape_strategy, video_dur))
+        incumbent = two_pass_parallel.tape_renders(original_wav, folder, tape_engine, tape_strategy, video_dur)
+        early = _end_early(pending)
+        with mains_vote.tape_family(original_wav):
+            return _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent), early)
+
+
+def _serial_tape(mode, original_wav, folder, segmentation, tape):
+    """The serial schedule: incumbent and alternates, then the groups."""
+    tape_engine, tape_strategy, video_dur = tape
+    incumbent = two_pass_parallel.tape_renders(original_wav, folder, tape_engine, tape_strategy, video_dur)
+    with mains_vote.tape_family(original_wav):
+        return _pass_two(mode, segmentation, original_wav, folder, (tape_engine, incumbent))
+
+
+def _begin_early(worker, mode, segmentation, original, folder, tape):
+    """Starts group prepare, scans and, when they fit, cathar queues beside the incumbent."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="two-pass-early")
+
+    def task():
+        return _early_groups(worker, mode, segmentation, original, folder, tape)
+
+    return pool, pool.submit(two_pass_parallel.run_copied, task)
+
+
+def _end_early(pending):
+    """The prepared groups of `_begin_early`, or None."""
+    from . import memory_guard
+
+    if pending is None:
+        return None
+    pool, future = pending
+    try:
+        return two_pass_parallel._future_result(future, memory_guard)
+    finally:
+        pool.shutdown(wait=True)
+
+
+def _early_groups(worker, mode, segmentation, original, folder, tape):
+    """Prepared groups and queued cathar renders beside the coming incumbent, or None."""
+    tape_engine, tape_strategy, duration = tape
+    groups = group_scenes(segmentation.scenes)
+    strategy = _mapped_tape_strategy(folder, original, tape_engine, tape_strategy)
+    where = _group_where(mode, original, folder, segmentation, (tape_engine, strategy))
+    sources = [_prepare_group(index, group, where) for index, group in enumerate(groups)]
+    _scan_prepared(mode, groups, sources, tape_engine, where[2])
+    if worker is not None and not two_pass_switch.region_select_on() and _early_fits(original, duration):
+        _queue_prepared(worker, mode, groups, sources, where[2], (tape_engine, True), duration)
+    return {"groups": groups, "sources": sources}
+
+
+def _scan_prepared(mode, groups, sources, tape_engine, rate):
+    """Each group's rule-engine scan, and the ear pick's pair, beside the incumbent."""
+    for group, source in zip(groups, sources):
+        _scan_group(mode, group, source, tape_engine, rate)
+
+
+def _scan_group(mode, group, source, tape_engine, rate):
+    """The scans `_decide` will ask for, stored on `group`."""
+    engine = rule_engine(mode, group, tape_engine)
+    if engine is None:
+        return
+    group.strategies[engine] = group.strategies.get(engine) or _scanned(group, source, engine)
+    _scan_ear_pick(mode, group, source, rate)
+
+
+def _scan_ear_pick(mode, group, source, rate):
+    """Both engines' scans when the ear pick will render them."""
+    if not _wants_ear_pick(mode, group, rate):
+        return
+    for engine in (APL, CATHAR):
+        group.strategies[engine] = group.strategies.get(engine) or _scanned(group, source, engine)
+
+
+def _mapped_tape_strategy(folder, original, engine, strategy):
+    """The incumbent strategy after tape maps, without rendering."""
+    scanned = _memo_scan(original, engine) if strategy is None else strategy
+    mapped = two_pass_cathar_auto.for_render(engine, scanned)
+    return with_tape_maps(folder, original, mapped)
+
+
+def _early_fits(original, duration):
+    """Whether a group cathar render may start beside the whole-tape incumbent."""
+    from . import batch_jobs
+
+    seconds = float(duration or sf.info(str(original)).duration)
+    need = two_pass_concurrency.cathar_render_need_gb(seconds, batch_jobs.total_ram_gb())
+    return two_pass_concurrency.runs_beside(seconds, seconds) and two_pass_concurrency.ram_fits(need)
+
+
+def _group_where(mode, original, folder, segmentation, tape):
+    """`where` of `_prepare_group`: `(original, folder, rate, pad, tape, events)`."""
+    rate = segmentation.rate
+    events = warped_events(segmentation.events, folder, rate)
+    return (original, folder, rate, two_pass_switch.pad_samples(rate), (mode, tape[0], tape[1]), events)
+
+
+def _queue_prepared(worker, mode, groups, sources, rate, tape, duration):
+    """Queues each cathar group render the serial flow will ask for, beside the incumbent."""
+    longest = max(float(duration or 0.0), _longest_seconds(sources))
+    for index, (group, source) in enumerate(zip(groups, sources)):
+        if _wants_cathar(mode, group, rate, tape):
+            _queue_group_cathar(worker, (index, mode, longest), group, source)
 
 
 def one_scene(mode, work_dir, original_wav, segmentation, outputs):
@@ -732,12 +968,14 @@ def _applies(mode, tape_engine):
     return True
 
 
-def _pass_two(mode, segmentation, original_wav, folder, tape):
+def _pass_two(mode, segmentation, original_wav, folder, tape, early=None):
     """`(restored, sync_method)`: the groups gated against the incumbent, or the incumbent when they cannot render."""
     tape_engine, incumbent = tape
-    groups = group_scenes(segmentation.scenes)
+    groups = early["groups"] if early else group_scenes(segmentation.scenes)
     rate = segmentation.rate
-    if not _render_groups(mode, groups, original_wav, folder, rate, segmentation.events, tape_engine, incumbent):
+    sources = None if early is None else early["sources"]
+    held = (mode, groups, original_wav, folder, rate, segmentation.events, tape_engine, incumbent, sources)
+    if not _render_groups(*held):
         log_msg("  [Two-pass] No engine for a group: muxing the incumbent render (the single pass).")
         return incumbent.path, incumbent.strategy.get("sync_method")
     (folder / "groups.json").write_text(json.dumps([{"key": list(g.key), "engine": g.engine} for g in groups]), encoding="utf-8")
