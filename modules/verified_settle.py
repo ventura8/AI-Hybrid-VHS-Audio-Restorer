@@ -26,7 +26,8 @@ def settle(original, repaired, events, rate, offset_db, excess):
     """`repaired`, or a settled copy when that copy clears new edge clicks."""
     if _new_count(original, repaired, events, rate, offset_db) == 0:
         return repaired
-    held = _click_edges(original, repaired, events, rate, offset_db, excess)
+    held = _protect_transients(original, repaired, events, rate, offset_db, excess)
+    held = _next_settle(original, held, events, rate, offset_db, excess, _click_edges)
     held = _next_settle(original, held, events, rate, offset_db, excess, _crackle_edges)
     return _next_settle(original, held, events, rate, offset_db, excess, _clip_edges)
 
@@ -189,16 +190,19 @@ def _new_count(original, repaired, events, rate, offset_db):
 
 def _unmatched(before, after):
     """Match ordered, disjoint detector runs once each, allowing a peak to move inside its run."""
+    return sum(1 for _ in _new_runs(before, after))
+
+
+def _new_runs(before, after):
+    """Yield the actual unmatched runs so a tonal repair can protect transients."""
     previous = iter(before)
     held = next(previous, None)
-    count = 0
     for start, stop in after:
         held = _advance(previous, held, start)
         if held is None or held[0] >= stop:
-            count += 1
+            yield start, stop
         else:
             held = next(previous, None)
-    return count
 
 
 def _advance(previous, held, start):
@@ -224,3 +228,53 @@ def _outside(audio, mapped, rate, offset_db):
 def _unmapped(clicks, mapped):
     audible = [(click["start"], click["end"]) for click in clicks if click["meta"].get("audible")]
     return [(lo, hi) for lo, hi in audible if not any(mapped.hits(lo, hi))]
+
+
+def _protect_transients(original, repaired, events, rate, offset_db, excess):
+    """Ease back hum removal where it exposes a previously masked transient."""
+    if not any(event["type"] == "hum" for event in events):
+        return repaired
+    tones, excluded = _tone_index(events)
+    before = _outside(original, excluded, rate, offset_db)
+    after = _outside(repaired, excluded, rate, offset_db)
+    trial = repaired.copy()
+    for start, stop in _new_runs(before, after):
+        _restore_context(original, trial, start, stop, rate, tones, excluded)
+    return trial if _accepted(original, repaired, trial, events, rate, offset_db, excess) else repaired
+
+
+def _restore_context(original, trial, start, stop, rate, tones, excluded):
+    """Preserve the detector frame and adjacent spread estimates with a smooth join."""
+    frame = defect_impulses.AR_FRAME
+    margin = 2 * defect_impulses.MAD_BLOCK
+    fade = max(1, round(0.01 * rate))
+    left = (max(0, start - margin) // frame) * frame - defect_impulses.AR_ORDER
+    right = ((stop + margin + frame - 1) // frame) * frame
+    low, high = max(0, left - fade), min(len(trial), right + fade)
+    if any(excluded.hits(low, high)):
+        return
+    for event in tones.hits(low, high):
+        lo, hi = max(low, event["start"]), min(high, event["end"])
+        if hi > lo:
+            _blend_source(original, trial, lo, hi, left, right, fade, event)
+
+
+def _blend_source(original, trial, lo, hi, left, right, fade, event):
+    indices = np.arange(lo, hi)
+    distance = np.maximum(0, np.maximum(left - indices, indices - right))
+    weight = 0.5 - 0.5 * np.cos(np.pi * distance / fade)
+    for channel in verified_attempts._channels(event, trial.shape[1]):
+        source = original[lo:hi, channel]
+        trial[lo:hi, channel] = source + weight * (trial[lo:hi, channel] - source)
+
+
+def _tone_index(events):
+    """Index tonal spans separately from other repairs that must remain intact."""
+    tones = verified_window.SpanIndex()
+    excluded = verified_window.SpanIndex()
+    for event in events:
+        if event["type"] != "hum":
+            excluded.add(event["start"], event["end"], True)
+        else:
+            tones.add(event["start"], event["end"], event)
+    return tones, excluded

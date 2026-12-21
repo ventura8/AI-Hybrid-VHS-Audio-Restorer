@@ -104,3 +104,22 @@ def test_settlement_scans_bounded_blocks_with_unique_boundary_ownership(monkeypa
         (3 * block - RATE, (3 * block, 4 * block), RATE + block + 101),
         (4 * block - RATE, (4 * block, len(audio)), RATE + 101),
     ]
+
+
+def test_tonal_repair_protects_new_transient_only_on_affected_channel():
+    original = _programme(3)
+    trial = original.copy()
+    trial[12000, 0] += 0.9
+    trial[16000, 1] += 0.0001
+    event = {"type": "hum", "start": 2000, "end": 21000, "channel": 0}
+    result = verified_settle.settle(original, trial, [event], RATE, 100.0, lambda *_: 0.0)
+    np.testing.assert_array_equal(result[:, 0], original[:, 0])
+    np.testing.assert_array_equal(result[:, 1], trial[:, 1])
+
+
+def test_transient_protection_refuses_to_restore_audible_hum():
+    original = _programme(3)
+    trial = original.copy()
+    trial[12000] += 0.9
+    event = {"type": "hum", "start": 2000, "end": 21000}
+    assert verified_settle.settle(original, trial, [event], RATE, 100.0, lambda *_: 1.0) is trial

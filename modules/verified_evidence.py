@@ -10,7 +10,7 @@ def confirmed(events, audio, rate):
     """Keep isolated impulses and give each dense train a single repair."""
     clicks = _clicks(events, audio, rate)
     other = [event for event in events if _supported(event, audio, rate)]
-    refined = [_held_edges(event, audio, rate) for event in other]
+    refined = [_tone_edges(_held_edges(event, audio, rate), audio, rate) for event in other]
     grouped = _clusters(refined, clicks)
     return [_join_margin(event, len(audio)) for event in grouped]
 
@@ -230,3 +230,39 @@ def _fill_spike(signal, left, right, rate):
     window = signal[slice(low, right + pad)].astype(float)
     if event_repair.interpolate(window, left - low, right - low, 16):
         signal[left:right] = window[slice(left - low, right - low)]
+
+
+def _tone_edges(event, audio, rate):
+    """Trim coarse detector blocks to sustained, phase-consistent mains energy."""
+    meta = event.get("meta") or {}
+    if event["type"] != "hum":
+        return event
+    if "spans" not in meta:
+        return event
+    signal = audio[slice(event["start"], event["end"])].mean(axis=1)
+    width = max(1, round(rate / 10))
+    if len(signal) < 8 * width:
+        return event
+    return _stable_span(signal, width, rate, event)
+
+
+def _stable_span(signal, width, rate, event):
+    meta = event["meta"]
+    left = _quiet_prefix(signal, width, rate, meta["mains_hz"])
+    right = _quiet_prefix(signal[::-1], width, rate, meta["mains_hz"])
+    if left + right >= len(signal) - width:
+        return event
+    return {**event, "start": event["start"] + left, "end": event["end"] - right}
+
+
+def _quiet_prefix(signal, width, rate, hz):
+    """Require a stable phasor before trimming. Leave drifting tones to the tracker."""
+    blocks = signal[: len(signal) // width * width].reshape(-1, width)
+    phase = 2j * np.pi * hz / rate
+    lines = (blocks @ np.exp(phase * np.arange(width))) * np.exp(phase * width * np.arange(len(blocks)))
+    centre = np.median(lines.real) + 1j * np.median(lines.imag)
+    matches = np.abs(lines - centre) <= 0.45 * abs(centre)
+    if np.mean(matches) < 0.6:
+        return 0
+    runs = np.flatnonzero(matches[:-2] & matches[1:-1] & matches[2:])
+    return int(runs[0]) * width if runs.size else 0

@@ -179,3 +179,19 @@ def test_adjacent_mapped_clicks_do_not_mask_each_other(scale):
     assert not verified_evidence.confirmed(events[:1], audio, 48000)
     events[1]["channel"] = 1
     assert not verified_evidence.confirmed(events, audio, 48000)
+
+
+@pytest.mark.parametrize("scale", [0.002, 1.0])
+def test_coarse_mains_map_keeps_programme_at_both_ends(scale):
+    audio = _tone()
+    lo, hi = 3 * RATE // 10, 18 * RATE // 10
+    audio[lo:hi] += _tone(60)[: hi - lo]
+    event = _event("hum", 0, len(audio), spans=4, mains_hz=60)
+    assert verified_evidence.confirmed([event], scale * audio, RATE) == [{**event, "start": lo, "end": hi}]
+
+
+def test_short_and_drifting_mains_keep_their_map():
+    audio = _tone(50.7)
+    for length in (RATE // 2, len(audio)):
+        event = _event("hum", 0, length, spans=2, mains_hz=50)
+        assert verified_evidence._tone_edges(event, audio, RATE) == event
