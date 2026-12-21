@@ -2,6 +2,7 @@
 
 import os
 from concurrent.futures import Future
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -115,14 +116,30 @@ def test_prep_outside_region(tmp_path, monkeypatch):
 
 
 def test_failed_tape_joins_early(monkeypatch):
-    pool, future = Mock(), Mock()
+    pool, future = Mock(), Future()
+    future.set_exception(ValueError("failed group"))
     monkeypatch.setattr(parallel, "enabled", lambda: True)
     monkeypatch.setattr(two_pass_concurrency, "enabled", lambda: False)
-    monkeypatch.setattr(two_pass, "_begin_early", Mock(return_value=(pool, future)))
+    monkeypatch.setattr(two_pass.mains_vote.filters, "SCANNER_MAINS_VOTE", "confirmed")
+    monkeypatch.setattr(two_pass, "ThreadPoolExecutor", Mock(return_value=nullcontext(pool)))
+    monkeypatch.setattr(two_pass, "submit_in_context", Mock(return_value=future))
     monkeypatch.setattr(parallel, "tape_renders", Mock(side_effect=MemoryError))
-    with pytest.raises(MemoryError):
+    with pytest.raises(MemoryError) as failure:
         two_pass._tape_and_groups("auto", "in", "dir", None, ("cathar", {}, 3))
     pool.shutdown.assert_called_once_with(wait=True, cancel_futures=True)
+    assert "failed group" in failure.value.__notes__[0]
+
+
+def test_failed_tape_before_family_vote_has_no_worker_to_join(monkeypatch):
+    monkeypatch.setattr(parallel, "enabled", lambda: True)
+    monkeypatch.setattr(two_pass_concurrency, "enabled", lambda: False)
+    monkeypatch.setattr(two_pass.mains_vote.filters, "SCANNER_MAINS_VOTE", "family")
+    monkeypatch.setattr(parallel, "tape_renders", Mock(side_effect=MemoryError("tape")))
+    submit = Mock()
+    monkeypatch.setattr(two_pass, "submit_in_context", submit)
+    with pytest.raises(MemoryError, match="tape"):
+        two_pass._tape_and_groups("auto", "in", "dir", None, ("cathar", {}, 3))
+    submit.assert_not_called()
 
 
 def test_combined_budget(monkeypatch):

@@ -90,6 +90,8 @@ def tape_renders(original, folder, engine, strategy, duration):
 def join_failed_tape(pending, failure):
     """Stop queued prep and retain the tape error even if the worker also failed."""
     pool, future = pending
+    if future is None:  # Family voting starts preparation only after a successful tape render.
+        return
     pool.shutdown(wait=True, cancel_futures=True)
     if not future.cancelled():
         error = future.exception()

@@ -174,6 +174,11 @@ def family_from_excess(excess_by_family, line_rate_hz=0.0):
     return family if excess_by_family[family] >= MIN_EXCESS_DB else 0.0
 
 
+def family_stamp():
+    """Fingerprint the tape readings used by group scans, leaving other votes unchanged."""
+    return tuple(sorted(_TAPE_EXCESS.items()))
+
+
 def family_notch(signal_data, sample_rate, head_notch, line_rate_hz=0.0):
     """The fundamental of the family the whole signal's harmonics carry, when the head fired, else 0.0 (logged).
 
