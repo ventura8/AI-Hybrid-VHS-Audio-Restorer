@@ -38,6 +38,7 @@ from modules import (
     verified_copy,
     verified_evidence,
     verified_guard,
+    verified_mutes,
     verified_settle,
     verified_window,
 )
@@ -120,7 +121,9 @@ def repair_array(audio, rate, defect_map):
         return np.array(audio, dtype=np.float32, copy=True), 0
     out = np.array(audio, dtype=np.float32, copy=True)
     offset_db = _offset_db(out)
-    events = verified_evidence.confirmed(_ready(defect_map, rate, len(out)), out, rate)
+    placed = _ready(defect_map, rate, len(out))
+    extra = verified_mutes.missing(out, rate, placed)
+    events = verified_evidence.confirmed(_free_clicks(placed + extra), out, rate)
     kept, events = _repair_passes(audio, out, events, rate, offset_db)
     if not kept:
         return out, kept
