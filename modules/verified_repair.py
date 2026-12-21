@@ -31,6 +31,7 @@ import soundfile as sf
 from modules import config as cfg
 from modules import (
     defect_audibility,
+    defect_levels,
     event_repair,
     gap_similarity,
     verified_attempts,
@@ -134,11 +135,12 @@ def repair_array(audio, rate, defect_map):
 
 def _repair_passes(original, audio, events, rate, offset_db):
     """First repair, leftover widen from the original span, then a still-audible retry."""
-    kept = _repair_events(audio, events, rate, offset_db)
+    peaks = _clip_peaks(audio, events)
+    kept = _repair_events(audio, events, rate, offset_db, peaks)
     wide = [_widen_leftover(audio, event, rate, offset_db) for event in events]
     _restore_widened(original, audio, events, wide)
-    kept += _repair_events(audio, wide, rate, offset_db)
-    kept += _repair_events(audio, wide, rate, offset_db)
+    kept += _repair_events(audio, wide, rate, offset_db, peaks)
+    kept += _repair_events(audio, wide, rate, offset_db, peaks)
     return kept, wide
 
 
@@ -209,9 +211,8 @@ def _padded(event, frames):
     return {**event, "start": start, "end": stop}
 
 
-def _repair_events(audio, events, rate, offset_db):
+def _repair_events(audio, events, rate, offset_db, peaks):
     """Repair audible events, independent windows in parallel; return how many were kept."""
-    peaks = _clip_peaks(audio, events)
     pending = _audible_events(audio, events, rate, offset_db, peaks)
     if not pending:
         return 0
@@ -309,9 +310,37 @@ def _best_attempt(audio, event, rate, offset_db, copy_fill=None, ctx=None):
         return quick[:2]
     for attempt in verified_attempts.attempts(audio, event, rate, copy_fill):
         held = _keep_better(audio, attempt, event, rate, offset_db, held, ctx)
+    if _needs_crest(event, held):
+        held = _predict_crest(audio, event, rate, offset_db, held, ctx)
     held = _prefer_copy(audio, event, rate, offset_db, copy_fill, held, ctx)
     held = _escalate_held(audio, event, rate, offset_db, held, ctx)
     return _clip_or_best(audio, event, rate, offset_db, held, ctx)
+
+
+def _needs_crest(event, held):
+    return event["type"] == "clip" and held[1] > 0
+
+
+def _predict_crest(audio, event, rate, offset_db, held, ctx):
+    """Constrain the local fit at the ceiling, allowing near-peak shoulders to follow the prediction."""
+    trial = audio.copy()
+    region = slice(event["start"], event["end"])
+    for channel in verified_attempts._channels(event, audio.shape[1]):
+        prediction = verified_consistency._predict(audio[:, channel], event, rate)
+        if prediction is not None:
+            _project_crest(trial[region, channel], prediction)
+    return _keep_better(audio, trial, event, rate, offset_db, held, ctx)
+
+
+def _project_crest(values, prediction):
+    """Only samples at the actual extreme are known to have saturated."""
+    direction = np.sign(values)
+    saturated = np.abs(values) == np.max(np.abs(values))
+    projected = direction * np.maximum(np.abs(values), direction * prediction)
+    values[1:-1] = projected[1:-1]
+    for edge in (0, -1):
+        if not saturated[edge]:
+            values[edge] = prediction[edge]
 
 
 def _first_attempt(audio, event, rate, offset_db, copy_fill, held, ctx):
@@ -406,7 +435,10 @@ def _beats(chosen, held):
 def _quietest_join(original, attempt, event, span, rate, offset_db, ctx):
     """The allowed join of `attempt` with the lowest residual, or None."""
     held = None
-    for joined in _joins(original, attempt, span, rate):
+    joins = _joins(original, attempt, span, rate)
+    # Prefer the intact prediction when neither fade has room for a three-sample crest.
+    short_clip = event["type"] == "clip" and span[1] - span[0] < 2 * defect_levels.CLIP_MIN_RUN
+    for joined in reversed(joins) if short_clip else joins:
         held = _accept_join(original, joined, event, span, rate, offset_db, held, ctx)
     return held
 
@@ -442,6 +474,10 @@ def _accept_join(original, joined, event, span, rate, offset_db, held, ctx):
 
 def _join_allowed(original, joined, event, span, rate):
     """Whether the guard accepts `joined` and the rebuild is no less consistent."""
+    if event["type"] == "clip":
+        region = slice(event["start"], event["end"])
+        if np.array_equal(_event_signal(original[region], event), _event_signal(joined[region], event)):
+            return False
     if not verified_guard.accepted(original, joined, span, rate):
         return False
     return verified_consistency.repair_ok(original, joined, event, rate)

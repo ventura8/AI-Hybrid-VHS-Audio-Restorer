@@ -48,11 +48,33 @@ def _clicks(events, audio, rate):
     proposals = [event for event in events if event["type"] == "click"]
     mapped = _click_index(proposals)
     clicks = []
-    for event in proposals:
+    for event in _members(proposals, audio):
         confirmed_click = _impulse(event, audio, rate, mapped)
         if confirmed_click is not None:
             clicks.append(confirmed_click)
     return clicks
+
+
+def _members(proposals, audio):
+    """Recheck separated slope reversals inside each detector group, retaining its original background mask."""
+    for event in proposals:
+        yield event
+        if "peak" in (event.get("meta") or {}):
+            yield from _later_impulses(event, audio)
+
+
+def _later_impulses(event, audio):
+    """Scan in bounded blocks. One confirmation core already covers the first impulse and its ringing."""
+    start, stop = event["start"], event["end"]
+    for low in range(start + 10, stop, 1024):
+        high = min(stop, low + 1024)
+        samples = audio[slice(low - 1, high + 1), event["channel"]].astype(float)
+        slopes = np.diff(samples)
+        for index in np.flatnonzero(slopes[:-1] * slopes[1:] < 0):
+            at = low + int(index)
+            if at >= start + 10:
+                yield {**event, "start": at, "meta": {**event["meta"], "peak": at}}
+                start = at
 
 
 def _click_index(proposals):
@@ -110,13 +132,13 @@ def _steady_line(lines, block_s, nominal):
 
 
 def _background(diff, base, event, mapped):
-    """Exclude every four-sample difference touching a neighbouring impulse."""
+    """Exclude differences touching any mapped group, including the group under test."""
     values = np.diff(diff, 2)
     if mapped is None:
         return values
     keep = np.ones(len(values), dtype=bool)
     for other in mapped.hits(base, base + len(diff) + 1):
-        if other is not event and other["channel"] == event["channel"]:
+        if other["channel"] == event["channel"]:
             keep[slice(max(0, other["start"] - base - 3), other["end"] - base)] = False
     return values[keep]
 
