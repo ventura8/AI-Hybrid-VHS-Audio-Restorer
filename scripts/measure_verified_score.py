@@ -77,8 +77,8 @@ def offset_db(audio):
 
 
 def _new_audible(before, after, events, rate, offset):
-    """Audible clicks on `after` outside the mapped spans that `before` did not have."""
-    mapped = [(event["start"], event["end"]) for event in events]
+    """Audible clicks on `after` outside mapped non-hum spans that `before` did not have."""
+    mapped = [(event["start"], event["end"]) for event in events if event.get("type") != "hum"]
     original = _outside_clicks(before, mapped, rate, offset)
     return verified_settle._unmatched(original, _outside_clicks(after, mapped, rate, offset))
 

@@ -106,10 +106,13 @@ def _plateaus(channel, ceiling):
 
 
 def inject_hum(audio, rate):
-    """Two hum spans, light then heavy. Each is half the excerpt so the 2 s hum-line reader can vote."""
+    """Two hum spans, light then heavy, with clean margins for the sample identity check."""
     events = []
     mid = len(audio) // 2
-    spans = ((0, mid), (mid, len(audio)))
+    margin = rate // 2
+    if mid - margin < 2 * rate:
+        raise ValueError("Hum measurements require two 2 s spans and two 0.5 s margins")
+    spans = ((margin, mid), (mid, len(audio) - margin))
     for (start, stop), amp in zip(spans, HUM_AMPS):
         time = np.arange(stop - start) / float(rate)
         hum = amp * np.sin(2 * np.pi * 50.0 * time) + 0.5 * amp * np.sin(2 * np.pi * 150.0 * time)
