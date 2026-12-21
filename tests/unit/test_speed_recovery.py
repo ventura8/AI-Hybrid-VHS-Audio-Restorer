@@ -206,3 +206,32 @@ def test_reader_keeps_one_manifest_across_refresh(tmp_path, monkeypatch):
         restored = processing_job_share._restore_neural(share, "k", source, tmp_path)
         assert tuple(map(Path.read_bytes, restored)) == (b"old", b"old")
         share.lookup.assert_called_once_with("neural", "k")
+
+
+def test_resumed_prep_publishes_current_notch(tmp_path, monkeypatch):
+    from modules import filters, processing
+
+    def record_graph(output_wav, filter_str, **_kwargs):
+        output_wav.write_bytes(filter_str.encode())
+        return output_wav
+
+    src = tmp_path / "source.wav"
+    src.write_bytes(b"source")
+    strategy = {"precondition_filters": {"crt_notch_hz": 15625}}
+    held = dict(original=src, folder=tmp_path, duration=3)
+    monkeypatch.setattr(two_pass, "_memo_scan", Mock(return_value=strategy))
+    monkeypatch.setattr(switch.two_pass_maps, "with_tape_maps", Mock(return_value=strategy))
+    monkeypatch.setattr(filters, "is_valid_audio", Path.is_file)
+    run = Mock(side_effect=record_graph)
+    monkeypatch.setattr(filters, "_run_ffmpeg_filter_step", run)
+    monkeypatch.setattr(filters, "CRT_NOTCH_Q", 30)
+    with share.job(tmp_path):
+        switch._prep_apl(held, parallel.APL, {})
+    monkeypatch.setattr(filters, "CRT_NOTCH_Q", 60)
+    with share.job(tmp_path):
+        switch._prep_apl(held, parallel.APL, {})
+        region = tmp_path / "region_auto_pure_linear"
+        region.mkdir()
+        result, _ = processing._resolve_preconditioned_audio(region, src, 3, parallel.APL, strategy)
+    assert b"bandreject=f=15625.0:width_type=q:w=60" in result.read_bytes()
+    assert run.call_count == 2

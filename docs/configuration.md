@@ -2625,7 +2625,9 @@ same guards. Context variables are copied onto the worker at submit time;
 each candidate keeps its own folder. Before either engine starts, the
 parent reserves both peaks against RAM and commit, including APL preset
 children in the APL slot and a separate APL peak for concurrent prep.
-Prep writes outside the region folders. A failed tape joins the early group
+Each APL prep gets a fresh folder outside the region folders so a retry
+cannot publish an old WAV into the new job cache.
+A failed tape joins the early group
 worker before the next job starts. If the checks fail, rendering continues
 in serial order. An exception or an out-of-memory failure fails or falls
 back as the serial path does (`memory_guard.reraise_unrecoverable`). The
