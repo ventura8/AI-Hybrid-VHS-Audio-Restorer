@@ -2642,8 +2642,10 @@ the quantile print, and identical ffmpeg and cathar process starts (input
 bytes and arguments; `modules/cathar_job_share.py`,
 `modules/processing_job_share.py`). A second caller of the same key waits
 for the first. Each run opens a fresh subfolder, including on resume.
-A missing input digest bypasses sharing. Copies publish atomically and
-the entry records byte counts only after all members succeed. A failed
+A missing input digest bypasses sharing, including for a Cathar noise
+print. A vanished job input still fails the file. Each neural refresh
+writes unique files. Readers use one manifest for both members, so a
+failed refresh leaves the previous pair intact. A failed
 producer releases its claim for one retry at a time. Fatal failures
 propagate to waiting callers.
 The cache is deny-by-default (those stages only) and stores nothing that

@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from modules import config, memory_guard, processing_job_share, two_pass, two_pass_concurrency
+from modules import cathar_job_share, config, memory_guard, processing_job_share, two_pass, two_pass_concurrency
 from modules import two_pass_parallel as parallel
 from modules import two_pass_stage_share as share
 from modules import two_pass_switch as switch
@@ -127,7 +127,8 @@ def test_neural_bytes_and_corrupt_member(tmp_path):
         assert processing_job_share._store_neural(share, "k", original, (original, clean))
         src, result = processing_job_share._restore_neural(share, "k", original, tmp_path)
         assert (src, result.read_bytes()) == (original, clean.read_bytes())
-        (root / "neural" / "k" / "denoised.wav").write_bytes(b"x")
+        generation = share.lookup("neural", "k")["generation"]
+        (root / "neural" / "k" / f"{generation}_denoised.wav").write_bytes(b"x")
         assert processing_job_share._restore_neural(share, "k", original, tmp_path) is None
         assert result.read_bytes() == clean.read_bytes()
 
@@ -166,3 +167,42 @@ def test_tape_reservation_released(monkeypatch):
         assert sum(ram.held_gb().values()) == 11
         raise MemoryError
     assert not ram.held_gb()
+
+
+def test_failed_refresh_preserves_committed_pair(tmp_path):
+    source = tmp_path / "input"
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.write_bytes(b"old1")
+    second.write_bytes(b"old2")
+    with share.job(tmp_path):
+        assert processing_job_share._store_neural(share, "k", source, (first, second))
+        first.write_bytes(b"new1")
+        assert not processing_job_share._store_neural(share, "k", source, (first, tmp_path / "absent"))
+        restored = processing_job_share._restore_neural(share, "k", source, tmp_path)
+        assert tuple(map(Path.read_bytes, restored)) == (b"old1", b"old2")
+
+
+def test_missing_noiseprint_bypasses_cache(tmp_path):
+    assert cathar_job_share._share_args(share, ["denoise", "--noiseprint", str(tmp_path / "gone.json")]) is None
+
+
+def test_vanished_work_noiseprint_is_fatal(tmp_path):
+    folder = tmp_path / ".temp_work_test"
+    folder.mkdir()
+    with pytest.raises(FileNotFoundError):
+        cathar_job_share._share_args(share, ["denoise", "--noiseprint", str(folder / "gone.json")])
+
+
+def test_reader_keeps_one_manifest_across_refresh(tmp_path, monkeypatch):
+    source, member = tmp_path / "input", tmp_path / "member"
+    with share.job(tmp_path):
+        member.write_bytes(b"old")
+        processing_job_share._store_neural(share, "k", source, (member, member))
+        snapshot = share.lookup("neural", "k")
+        member.write_bytes(b"new")
+        processing_job_share._store_neural(share, "k", source, (member, member))
+        latest = share.lookup("neural", "k")
+        monkeypatch.setattr(share, "lookup", Mock(side_effect=[snapshot, latest, latest]))
+        restored = processing_job_share._restore_neural(share, "k", source, tmp_path)
+        assert tuple(map(Path.read_bytes, restored)) == (b"old", b"old")
+        share.lookup.assert_called_once_with("neural", "k")

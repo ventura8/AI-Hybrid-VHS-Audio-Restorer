@@ -4,6 +4,8 @@ A stage whose input bytes and settings match a stored result is copied into the 
 folder. The neural pair is produced once per key; a second caller waits.
 """
 
+import re
+import uuid
 from pathlib import Path
 
 from . import config
@@ -71,8 +73,8 @@ def _restore_neural(share, key, original_wav, audio_dir):
     payload = share.lookup("neural", key)
     if not isinstance(payload, dict):
         return None
-    surgical = _neural_side(share, key, payload.get("surgical.wav"), original_wav, audio_dir, "surgical")
-    denoised = _neural_side(share, key, payload.get("denoised.wav"), original_wav, audio_dir, "denoised")
+    surgical = _neural_side(share, key, payload, original_wav, audio_dir, "surgical")
+    denoised = _neural_side(share, key, payload, original_wav, audio_dir, "denoised")
     if surgical is None or denoised is None:
         return None
     log_msg("    [Two-pass] Stage share: neural reused.")
@@ -81,18 +83,24 @@ def _restore_neural(share, key, original_wav, audio_dir):
 
 def _neural_side(share, key, record, original_wav, audio_dir, name):
     """One restored neural output: the input path, or a copy of the stored file."""
-    if record == "input":
+    generation = record.get("generation") if isinstance(record, dict) else None
+    if not re.fullmatch("[0-9a-f]{32}", str(generation)):
+        return None
+    size = record.get(f"{name}.wav")
+    if size == "input":
         return original_wav
     dest = Path(audio_dir) / f"shared_{name}.wav"
-    return dest if share.restore_named("neural", key, f"{name}.wav", dest) else None
+    return dest if share.restore_member("neural", key, f"{generation}_{name}.wav", dest, size) else None
 
 
 def _store_neural(share, key, original_wav, produced):
     """Stores the neural pair under `key`."""
     surgical, denoised = produced
+    generation = uuid.uuid4().hex
     payload = {
-        "surgical.wav": _neural_record(share, key, surgical, original_wav, "surgical"),
-        "denoised.wav": _neural_record(share, key, denoised, original_wav, "denoised"),
+        "generation": generation,
+        "surgical.wav": _neural_record(share, key, surgical, original_wav, f"{generation}_surgical"),
+        "denoised.wav": _neural_record(share, key, denoised, original_wav, f"{generation}_denoised"),
     }
     if None not in payload.values():
         return share.store_value("neural", key, payload)

@@ -56,9 +56,11 @@ def _runner_key(runner):
 def _share_args(share, cmd_args):
     """`cmd_args` with every existing file argument replaced by its content digest."""
     keyed = []
+    required = False
     for arg in cmd_args:
         path = Path(str(arg))
-        keyed.append(share.file_digest(path) if _share_path(path) else arg)
+        keyed.append(share.file_digest(path) if required or _share_path(path) else arg)
+        required = arg == "--noiseprint"
     return None if "" in keyed else keyed
 
 

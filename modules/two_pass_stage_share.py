@@ -216,12 +216,17 @@ def _copy_checked(source, target, size):
 def restore_named(stage, key, name, dest):
     """Require a committed length for this member."""
     payload = lookup(stage, key)
-    if not isinstance(payload, dict) or type(payload.get(name)) is not int:
+    return restore_member(stage, key, name, dest, payload.get(name) if isinstance(payload, dict) else None)
+
+
+def restore_member(stage, key, name, dest, size):
+    """Copy one member using the length from the caller's manifest snapshot."""
+    if type(size) is not int:
         return False
     try:
         source = _entry(stage, key) / name
         Path(dest).parent.mkdir(parents=True, exist_ok=True)
-        _copy_checked(source, Path(dest), payload[name])
+        _copy_checked(source, Path(dest), size)
         return True
     except OSError as exc:
         memory_guard.reraise_unrecoverable(exc)
