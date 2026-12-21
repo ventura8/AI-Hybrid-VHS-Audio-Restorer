@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from modules import defect_audibility, defect_impulses
+from modules import defect_audibility, defect_impulses, verified_settle
 from modules.ear import defect_residual
 
 
@@ -79,14 +79,15 @@ def offset_db(audio):
 def _new_audible(before, after, events, rate, offset):
     """Audible clicks on `after` outside the mapped spans that `before` did not have."""
     mapped = [(event["start"], event["end"]) for event in events]
-    return max(0, _outside_clicks(after, mapped, rate, offset) - _outside_clicks(before, mapped, rate, offset))
+    original = _outside_clicks(before, mapped, rate, offset)
+    return verified_settle._unmatched(original, _outside_clicks(after, mapped, rate, offset))
 
 
 def _outside_clicks(audio, mapped, rate, offset):
-    """How many audible clicks sit outside `mapped`."""
+    """Audible spans outside `mapped` in detector order."""
     mono = np.asarray(audio).mean(axis=1)
     clicks = defect_impulses.click_events(mono, rate, 0, (0, len(mono)), 0, offset)
-    return sum(1 for click in clicks if click["meta"].get("audible") and not _overlaps(click, mapped))
+    return [(click["start"], click["end"]) for click in clicks if click["meta"].get("audible") and not _overlaps(click, mapped)]
 
 
 def _overlaps(click, mapped):
