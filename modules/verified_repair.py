@@ -489,6 +489,8 @@ def _score(audio, event, rate, offset_db, ctx=None):
         audio, event = audio[low:high], verified_window.remap(event, low)
     signal = _event_signal(audio, event)
     if event["type"] == "clip":
+        # Pass extrema as metadata. Appending a peak to the window would
+        # create a false neighbour for a plateau at the tape end.
         return verified_window.clip_excess(signal, event, rate, offset_db, None if ctx is None else ctx[1])
     return defect_excess.event_excess(signal, event, rate, offset_db)
 
@@ -505,6 +507,8 @@ def _shared_dropout(event):
 
 def _event_signal(audio, event):
     """Keep all channels for shared dropout power, otherwise use the named channel or mix."""
+    # The reader measures mean squared samples. Mixing first would silence
+    # an inverted pair even on both sides of the gap.
     if _shared_dropout(event):
         return audio
     channel = event.get("channel")

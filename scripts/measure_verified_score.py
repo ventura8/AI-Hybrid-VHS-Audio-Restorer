@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from modules import defect_audibility, defect_impulses, defect_levels, verified_settle
+from modules import defect_audibility, defect_impulses, defect_levels, verified_settle, verified_window
 from modules.ear import defect_residual
 
 
@@ -97,6 +97,10 @@ def excess(audio, event, rate, offset):
     if channel is None and event["type"] == "dropout":
         return defect_residual.event_excess(audio, event, rate, offset)
     signal = np.asarray(audio).mean(axis=1) if channel is None else audio[:, channel]
+    if event["type"] == "clip":
+        # Use the verified repair's local plateau check, independent of the
+        # whole-tape tie-break. Distant peaks never become adjacent samples.
+        return verified_window.clip_excess(signal.astype(np.float64, copy=False), event, rate, offset, None)
     return defect_residual.event_excess(signal, event, rate, offset)
 
 
