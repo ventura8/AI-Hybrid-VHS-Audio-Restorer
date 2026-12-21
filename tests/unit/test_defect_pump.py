@@ -113,3 +113,13 @@ def test_a_window_pumps_only_on_the_lift_the_block_and_the_law(found, direction)
     """Too small a lift, a scattered band (programme reaching it), a slope of programme content (about 1) or of a floor
     that moves on its own (about 0), or a slope against the lift, reads no pump."""
     assert defect_pump.pumps(found) == direction
+
+
+def test_batch_boundaries_preserve_smoothed_levels(monkeypatch):
+    audio = np.random.default_rng(42).normal(size=RATE + 37)
+    monkeypatch.setattr(defect_pump, "FFT_BATCH", len(audio))
+    expected, hop = defect_pump.band_levels_db(audio, RATE)
+    monkeypatch.setattr(defect_pump, "FFT_BATCH", 7)
+    actual, step = defect_pump.band_levels_db(audio, RATE)
+    assert step == hop
+    np.testing.assert_array_equal(actual, expected)

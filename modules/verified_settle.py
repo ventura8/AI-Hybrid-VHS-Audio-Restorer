@@ -1,0 +1,226 @@
+"""Settle new audible clicks a verified repair left at a mapped span's edge.
+
+A click fill can unmask a programme transient just past the span, and a crackle
+declick can step at the mapped end. When the repaired tape holds new audible
+clicks outside mapped non-hum spans relative to the source, this pass retries a short
+continuation: one LSAR sample after each click, a widened crackle declick
+inside the guard's fade, then a short fade of each clip end back toward the
+source. A candidate is kept only when every originally audible mapped event
+stays inaudible and the new-click count falls.
+"""
+
+from itertools import product
+
+import numpy as np
+
+from modules import defect_impulses, defect_map, event_repair, verified_attempts, verified_window
+
+CLICK_POST = 1
+CRACKLE_EXTRAS = (2, 4, 6, 8, 12)
+CRACKLE_THRESHOLDS = (4.0, 3.0, 2.0, 1.5)
+CRACKLE_RETRY = (1.5, 3)
+CLIP_FADES = (1, 2, 4, 8, 3, 6, 12, 16)
+
+
+def settle(original, repaired, events, rate, offset_db, excess):
+    """`repaired`, or a settled copy when that copy clears new edge clicks."""
+    if _new_count(original, repaired, events, rate, offset_db) == 0:
+        return repaired
+    held = _click_edges(original, repaired, events, rate, offset_db, excess)
+    held = _next_settle(original, held, events, rate, offset_db, excess, _crackle_edges)
+    return _next_settle(original, held, events, rate, offset_db, excess, _clip_edges)
+
+
+def _next_settle(original, repaired, events, rate, offset_db, excess, step):
+    """`repaired` when no new click remains, else `step`'s settled copy."""
+    if _new_count(original, repaired, events, rate, offset_db) == 0:
+        return repaired
+    return step(original, repaired, events, rate, offset_db, excess)
+
+
+def _click_edges(original, repaired, events, rate, offset_db, excess):
+    """One LSAR sample after each click, kept when it settles and mapped events stay clear."""
+    if not any(event.get("type") == "click" for event in events):
+        return repaired
+    trial = _post_clicks(repaired, events)
+    return trial if _accepted(original, repaired, trial, events, rate, offset_db, excess) else repaired
+
+
+def _crackle_edges(original, repaired, events, rate, offset_db, excess):
+    """The first widened crackle declick that settles new clicks, else `repaired`."""
+    if not any(event.get("type") == "crackle" for event in events):
+        return repaired
+    for extra, threshold, passes in _crackle_grid():
+        trial = _wide_crackle(repaired, events, rate, extra, threshold, passes)
+        if _accepted(original, repaired, trial, events, rate, offset_db, excess):
+            return trial
+    return repaired
+
+
+def _crackle_grid():
+    """Widened crackle retries, gentlest first."""
+    for extra in CRACKLE_EXTRAS:
+        for threshold in CRACKLE_THRESHOLDS:
+            yield extra, threshold, 1
+        yield extra, CRACKLE_RETRY[0], CRACKLE_RETRY[1]
+
+
+def _clip_edges(original, repaired, events, rate, offset_db, excess):
+    """The first clip-end fade that settles new clicks, else `repaired`."""
+    if not any(event.get("type") == "clip" for event in events):
+        return repaired
+    for power, fade in product((1, 2, 4, 0.5), CLIP_FADES):
+        trial = _fade_clips(original, repaired, events, fade, power)
+        if _accepted(original, repaired, trial, events, rate, offset_db, excess):
+            return trial
+    return repaired
+
+
+def _fade_clips(original, repaired, events, fade, power=1):
+    """`repaired` with each clip span's ends faded toward `original`."""
+    out = np.array(repaired, dtype=np.float32, copy=True)
+    for event in events:
+        if event.get("type") == "clip":
+            for channel in verified_attempts._channels(event, out.shape[1]):
+                _fade_one(original[:, channel], out[:, channel], event, fade, power)
+    return out
+
+
+def _fade_one(original, audio, event, fade, power=1):
+    """Fade `fade` samples at each end of `event` toward `original`."""
+    start, stop = int(event["start"]), int(event["end"])
+    count = min(fade, max(0, (stop - start) // 2))
+    for index in range(count):
+        weight = ((index + 1) / (count + 1)) ** power
+        audio[stop - 1 - index] = (1.0 - weight) * original[stop - 1 - index] + weight * audio[stop - 1 - index]
+        audio[start + index] = (1.0 - weight) * original[start + index] + weight * audio[start + index]
+
+
+def _post_clicks(audio, events):
+    """`audio` with one LSAR sample after each click span."""
+    out = np.array(audio, dtype=np.float32, copy=True)
+    for event in events:
+        if event.get("type") == "click":
+            _post_one(out, event)
+    return out
+
+
+def _post_one(audio, event):
+    """LSAR the sample just after `event` on the mapped channels."""
+    stop = int(event["end"])
+    if stop >= len(audio):
+        return
+    low, high = max(0, stop - 256), min(len(audio), stop + CLICK_POST + 256)
+    for channel in verified_attempts._channels(event, audio.shape[1]):
+        window = audio[low:high, channel].astype(float)
+        event_repair.interpolate(window, stop - low, stop - low + CLICK_POST, 16)
+        audio[stop, channel] = window[stop - low]
+
+
+def _wide_crackle(audio, events, rate, extra, threshold, passes):
+    """Declick each crackle span widened by `extra` samples."""
+    out = np.array(audio, dtype=np.float32, copy=True)
+    for event in events:
+        if event.get("type") == "crackle":
+            _wide_one(out, event, rate, extra, threshold, passes)
+    return out
+
+
+def _wide_one(audio, event, rate, extra, threshold, passes):
+    """Declick one widened crackle span in place."""
+    wide = _widened(event, len(audio), extra)
+    low, high = verified_window.bounds(wide, rate, len(audio))
+    local = verified_window.remap(wide, low)
+    nxt = verified_attempts._declick_passes(audio[low:high], local, rate, threshold, passes)
+    if nxt is None:
+        return
+    start, stop = int(wide["start"]), int(wide["end"])
+    audio[start:stop] = nxt[slice(start - low, stop - low)]
+
+
+def _widened(event, length, extra):
+    """`event` with `extra` samples either side, clamped to the file."""
+    start = max(0, int(event["start"]) - extra)
+    stop = min(length, int(event["end"]) + extra)
+    return {**event, "start": start, "end": stop}
+
+
+def _accepted(original, before, trial, events, rate, offset_db, excess):
+    """Whether `trial` clears new clicks and keeps originally audible mapped events inaudible."""
+    if _new_count(original, trial, events, rate, offset_db) >= _new_count(original, before, events, rate, offset_db):
+        return False
+    return _mapped_clear(original, trial, events, rate, offset_db, excess)
+
+
+def _mapped_clear(original, trial, events, rate, offset_db, excess):
+    """Whether every mapped event that was audible on `original` is inaudible on `trial`."""
+    before = _reader(original, rate, offset_db, excess)
+    after = _reader(trial, rate, offset_db, excess)
+    return not any(before(event) > 0.0 and after(event) > 0.0 for event in events)
+
+
+def _reader(audio, rate, offset_db, excess):
+    """Reuse each channel's extrema across all clip checks of this trial."""
+    peaks = {}
+
+    def read(event):
+        if event["type"] != "clip":
+            return excess(audio, event, rate, offset_db)
+        channel = event.get("channel")
+        if channel not in peaks:
+            signal = audio.mean(axis=1, dtype=float) if channel is None else audio[:, channel]
+            peaks[channel] = float(signal.max()), float(signal.min())
+        low, high = verified_window.bounds(event, rate, len(audio))
+        return excess(audio[low:high], verified_window.remap(event, low), rate, offset_db, (low, peaks[channel]))
+
+    return read
+
+
+def _new_count(original, repaired, events, rate, offset_db):
+    """Count unmatched audible spans, even when another peak disappeared."""
+    mapped = verified_window.SpanIndex()
+    for event in events:
+        # A tonal bed can cover the entire tape without explaining any impulse.
+        if event.get("type") != "hum":
+            mapped.add(int(event["start"]), int(event["end"]), True)
+    before = _outside(original, mapped, rate, offset_db)
+    return _unmatched(before, _outside(repaired, mapped, rate, offset_db))
+
+
+def _unmatched(before, after):
+    """Match ordered, disjoint detector runs once each, allowing a peak to move inside its run."""
+    previous = iter(before)
+    held = next(previous, None)
+    count = 0
+    for start, stop in after:
+        held = _advance(previous, held, start)
+        if held is None or held[0] >= stop:
+            count += 1
+        else:
+            held = next(previous, None)
+    return count
+
+
+def _advance(previous, held, start):
+    while held is not None and held[1] <= start:
+        held = next(previous, None)
+    return held
+
+
+def _outside(audio, mapped, rate, offset_db):
+    """Audible detector spans outside the map, in sample order."""
+    block = defect_map._block_frames(rate)
+    context = int(defect_map.CONTEXT_S * rate)
+    result = []
+    for start in range(0, len(audio), block):
+        stop = min(start + block, len(audio))
+        low = max(0, start - context)
+        mono = audio[slice(low, stop + context)].mean(axis=1, dtype=np.float64)
+        clicks = defect_impulses.click_events(mono, rate, low, (start, stop), 0, offset_db)
+        result.extend(_unmapped(clicks, mapped))
+    return result
+
+
+def _unmapped(clicks, mapped):
+    audible = [(click["start"], click["end"]) for click in clicks if click["meta"].get("audible")]
+    return [(lo, hi) for lo, hi in audible if not any(mapped.hits(lo, hi))]

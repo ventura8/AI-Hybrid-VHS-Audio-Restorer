@@ -6,32 +6,58 @@ hum span is repaired once. After each repair the ear's residual is read; a still
 escalates (wider span, lower local threshold, LSAR, gap-wise Burg, similarity copy). The attempt
 with the lowest audible residual is kept, or the original when none is better. An attempt that
 changes samples outside its span plus fade, moves the surroundings more than 0.5 dB per octave,
-or leaves a hole more than 3 dB under the local programme is refused. Untouched samples stay
+leaves a hole more than 3 dB under the local programme, fails the ear's clear-to-inaudible check,
+or is less consistent with its edges than the original is refused. Untouched samples stay
 bit-identical.
 
-Both planned candidates take that same repaired source, cached on disk and computed once. The
-engines' own repairs of those events are skipped. The noise print is learned after it. The
-incumbent is never changed. After denoising, an event the cleaning unmasked is repaired once
-more on that candidate's output. The gate still compares against the original source.
+Each event is scored and tried on a bounded window (the span plus the context its methods and
+readings need). Only the changed span is written back. Independent non-overlapping events run
+in parallel. Both planned candidates take that same repaired source, cached on disk and computed
+once under a per-target lock. The engines' own repairs of those events are skipped. The noise
+print is learned after it. The incumbent is never changed. After denoising, an event the
+cleaning unmasked is repaired once more on that candidate's output. The gate still compares
+against the original source.
 """
 
 import hashlib
+import json
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
 
 from modules import config as cfg
-from modules import defect_audibility, event_repair, verified_attempts, verified_guard
+from modules import (
+    defect_audibility,
+    event_repair,
+    gap_similarity,
+    verified_attempts,
+    verified_cache,
+    verified_consistency,
+    verified_copy,
+    verified_evidence,
+    verified_guard,
+    verified_mutes,
+    verified_settle,
+    verified_window,
+)
 from modules.ear import defect_excess
 from modules.hygiene import atomic_target
 from modules.utils import log_msg
 
 KINDS = frozenset({"click", "crackle", "dropout", "clip", "hum"})
+CLICK_PAD = 4
+CRACKLE_PAD = 32
+HUM_SPLIT_S = 8.0
 CACHE_DIR = "verified_repair"
 DONE_KEY = "verified_repair_done"
 MAP_KEY = "verified_repair_map"
 INCUMBENT = "incumbent"
+MAX_WORKERS = 4
+PARALLEL_MIN = 8
+WAV_PAYLOAD_LIMIT = (1 << 32) - 4096  # Reserve space for RIFF, format, fact and peak chunks.
 
 
 def enabled(strategy=None):
@@ -61,7 +87,7 @@ def after_engine(output, strategy, folder):
 
 def skip_engine_repairs(strategy):
     """Whether the engines' own repairs of verified events must be skipped."""
-    return isinstance(strategy, dict) and bool(strategy.get(DONE_KEY)) and _map_of(strategy) is not None
+    return isinstance(strategy, dict) and bool(strategy.get(DONE_KEY)) and _has_kinds(_map_of(strategy))
 
 
 def cached_repair(source_wav, strategy, cache_dir):
@@ -72,9 +98,7 @@ def cached_repair(source_wav, strategy, cache_dir):
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     target = cache_dir / f"{_digest(source_wav, defect_map)}.wav"
-    if target.is_file():
-        return target
-    return repair_file(source_wav, cache_dir, defect_map, target=target)
+    return verified_cache.once(target, lambda: repair_file(source_wav, cache_dir, defect_map, target=target), unchanged=source_wav)
 
 
 def repair_file(source_wav, output_dir, defect_map, label="Verified Repair", target=None):
@@ -99,61 +123,300 @@ def repair_array(audio, rate, defect_map):
         return np.array(audio, dtype=np.float32, copy=True), 0
     out = np.array(audio, dtype=np.float32, copy=True)
     offset_db = _offset_db(out)
-    events = _placed(defect_map, rate, len(out))
-    kept = sum(_repair_event(out, event, rate, offset_db) for event in events)
-    return out, kept
+    placed = _ready(defect_map, rate, len(out))
+    extra = verified_mutes.missing(out, rate, placed)
+    events = verified_evidence.confirmed(_free_clicks(placed + extra), out, rate)
+    kept, events = _repair_passes(audio, out, events, rate, offset_db)
+    if not kept:
+        return out, kept
+    return verified_settle.settle(audio, out, events, rate, offset_db, _score), kept
 
 
-def _repair_event(audio, event, rate, offset_db):
-    """1 when a better attempt replaced `event`, else 0."""
-    if not _audible(audio, event, rate, offset_db):
+def _repair_passes(original, audio, events, rate, offset_db):
+    """First repair, leftover widen from the original span, then a still-audible retry."""
+    kept = _repair_events(audio, events, rate, offset_db)
+    wide = [_widen_leftover(audio, event, rate, offset_db) for event in events]
+    _restore_widened(original, audio, events, wide)
+    kept += _repair_events(audio, wide, rate, offset_db)
+    kept += _repair_events(audio, wide, rate, offset_db)
+    return kept, wide
+
+
+def _restore_widened(original, audio, before, after):
+    """Put the original samples back on a click or crackle span that leftover widening grew."""
+    for old, new in zip(before, after):
+        if old["start"] != new["start"] or old["end"] != new["end"]:
+            span = slice(int(new["start"]), int(new["end"]))
+            for channel in verified_attempts._channels(new, audio.shape[1]):
+                audio[span, channel] = original[span, channel]
+
+
+def _ready(defect_map, rate, frames):
+    """Placed events, hum spans longer than 8 s split, clicks on a clip or dropout dropped."""
+    placed = _placed(defect_map, rate, frames)
+    split = [piece for event in placed for piece in _split_hum(event, rate)]
+    return _free_clicks(split)
+
+
+def _free_clicks(events):
+    """`events` without a click whose span overlaps a mapped clip or dropout."""
+    holds = _hold_spans(events)
+    return [event for event in events if not _held_click(event, holds)]
+
+
+def _hold_spans(events):
+    """`(start, end)` of every mapped clip and dropout."""
+    holds = verified_window.SpanIndex()
+    for event in events:
+        if event["type"] in ("clip", "dropout"):
+            holds.add(event["start"], event["end"], event.get("channel"))
+    return holds
+
+
+def _held_click(event, holds):
+    """Whether `event` is a click that overlaps a clip or dropout span."""
+    if event.get("type") != "click":
+        return False
+    start, stop = int(event["start"]), int(event["end"])
+    channel = event.get("channel")
+    return any(owner in (None, channel) for owner in holds.hits(start, stop))
+
+
+def _split_hum(event, rate):
+    """Split long hum spans into balanced windows no longer than HUM_SPLIT_S."""
+    if event.get("type") != "hum":
+        return [event]
+    start, stop = int(event["start"]), int(event["end"])
+    if stop - start <= int(round(HUM_SPLIT_S * rate)):
+        return [event]
+    mid = (start + stop) // 2
+    return _split_hum({**event, "end": mid}, rate) + _split_hum({**event, "start": mid}, rate)
+
+
+def _widen_leftover(audio, event, rate, offset_db):
+    """Widen a click or crackle when the padded span is still audible after the first pass."""
+    if event.get("type") not in ("click", "crackle"):
+        return event
+    wide = _padded(event, len(audio))
+    return wide if _score(audio, wide, rate, offset_db) > 0.0 else event
+
+
+def _padded(event, frames):
+    """`event` widened by the detector's typical shortfall, clamped to the file."""
+    pad = CLICK_PAD if event.get("type") == "click" else CRACKLE_PAD
+    start = max(0, int(event["start"]) - pad)
+    stop = min(frames, int(event["end"]) + pad)
+    return {**event, "start": start, "end": stop}
+
+
+def _repair_events(audio, events, rate, offset_db):
+    """Repair audible events, independent windows in parallel; return how many were kept."""
+    peaks = _clip_peaks(audio, events)
+    pending = _audible_events(audio, events, rate, offset_db, peaks)
+    if not pending:
         return 0
-    best, score = _best_attempt(audio, event, rate, offset_db)
-    if best is audio:
+    copies = _copies(audio, pending, rate)
+    kept = 0
+    bounds = [verified_window.bounds(event, rate, len(audio)) for event in pending]
+    for wave in verified_window.waves(bounds):
+        kept += _repair_wave(audio, pending, copies, wave, rate, offset_db, peaks)
+    return kept
+
+
+def _clip_peaks(audio, events):
+    channels = {e.get("channel") for e in events if e["type"] == "clip"}
+    return {channel: _peaks(audio, channel) for channel in channels}
+
+
+def _copies(audio, events, rate):
+    """Search for missing programme within twice the normal similarity radius."""
+    exclude = verified_window.SpanIndex()
+    for lo, hi in verified_copy._exclude(events):
+        exclude.add(lo, hi, (lo, hi))
+    return [_local_copy(audio, event, rate, exclude) for event in events]
+
+
+def _local_copy(audio, event, rate, exclude):
+    if event["type"] != "dropout":
+        return None
+    margin = round(2 * gap_similarity.SIMILARITY_CONTEXT_S * rate)
+    low, high = max(0, event["start"] - margin), min(len(audio), event["end"] + margin)
+    shifted = [(lo - low, hi - low) for lo, hi in exclude.hits(low, high)]
+    return verified_copy.plan_one(audio[low:high], verified_window.remap(event, low), rate, shifted)
+
+
+def _audible_events(audio, events, rate, offset_db, peaks):
+    """The events whose windowed residual is still audible, cheapest skip first."""
+    return [event for event in events if _audible(audio, event, rate, offset_db, peaks)]
+
+
+def _repair_wave(audio, events, copies, wave, rate, offset_db, peaks):
+    """Repair one wave of non-overlapping events; return how many were kept."""
+    jobs = [_job(audio, events[index], copies[index], rate, offset_db, peaks) for index in wave]
+    results = _run_jobs(jobs)
+    chosen = [events[index] for index in wave]
+    return sum(_apply_result(audio, event, result, rate) for event, result in zip(chosen, results))
+
+
+def _job(audio, event, copy_fill, rate, offset_db, peaks):
+    """`(window audio, remapped event, bounds, rate, offset, copy fill, peaks)` for one event."""
+    window = verified_window.bounds(event, rate, len(audio))
+    local = verified_window.remap(event, window[0])
+    return verified_window.extract(audio, window), local, window, rate, offset_db, copy_fill, peaks.get(event.get("channel"))
+
+
+def _run_jobs(jobs):
+    """Window repairs, in parallel when the wave is large and this process may spawn workers."""
+    if not _parallel_ok(len(jobs)):
+        return [_repair_job(job) for job in jobs]
+    with ProcessPoolExecutor(max_workers=min(MAX_WORKERS, len(jobs))) as pool:
+        return list(pool.map(_repair_job, jobs))
+
+
+def _parallel_ok(count):
+    """Whether this wave may start a process pool."""
+    if count < PARALLEL_MIN or multiprocessing.current_process().daemon:
+        return False
+    # Executor workers are non-daemonic but already share the outer pool memory budget.
+    return multiprocessing.parent_process() is None
+
+
+def _repair_job(job):
+    """`(repaired window, kept)` of one event."""
+    window, event, bounds, rate, offset_db, copy_fill, peaks = job
+    ctx = (bounds[0], peaks)
+    best, _score_held = _best_attempt(window, event, rate, offset_db, copy_fill, ctx)
+    return best, 0 if best is window else 1
+
+
+def _apply_result(audio, event, result, rate):
+    """Write a kept window repair back onto `audio`; return the kept flag."""
+    repaired, kept = result
+    if not kept:
         return 0
-    audio[:, :] = best
+    window = verified_window.bounds(event, rate, len(audio))
+    verified_window.write_changed(audio, window, repaired)
     return 1
 
 
-def _best_attempt(audio, event, rate, offset_db):
+def _best_attempt(audio, event, rate, offset_db, copy_fill=None, ctx=None):
     """The quietest allowed attempt, or `(audio, score)` when none beats the original."""
-    best, score = audio, _score(audio, event, rate, offset_db)
-    for attempt in verified_attempts.attempts(audio, event, rate):
-        best, score = _keep_better(audio, attempt, event, rate, offset_db, (best, score))
-        if score <= 0.0:
-            break
-    return best, score
+    event = verified_consistency.with_prediction(audio, event, rate)
+    score = _score(audio, event, rate, offset_db, ctx)
+    held = (audio, score, verified_consistency.cost(audio, event, rate), 0)
+    quick = _first_attempt(audio, event, rate, offset_db, copy_fill, held, ctx)
+    if quick[1] <= 0:
+        return quick[:2]
+    for attempt in verified_attempts.attempts(audio, event, rate, copy_fill):
+        held = _keep_better(audio, attempt, event, rate, offset_db, held, ctx)
+    held = _prefer_copy(audio, event, rate, offset_db, copy_fill, held, ctx)
+    held = _escalate_held(audio, event, rate, offset_db, held, ctx)
+    return _clip_or_best(audio, event, rate, offset_db, held, ctx)
 
 
-def _keep_better(original, attempt, event, rate, offset_db, held):
-    """`held` or the attempt when it is allowed and quieter."""
-    chosen = _consider(original, attempt, event, rate, offset_db, held[1])
+def _first_attempt(audio, event, rate, offset_db, copy_fill, held, ctx):
+    """Try a local interpolation or the preferred dropout copy before escalation."""
+    if event["type"] == "click":
+        trial = verified_attempts._lsar(audio, event, rate)
+    elif event["type"] == "crackle":
+        return _train_attempt(audio, event, rate, offset_db, held, ctx)
+    else:
+        return _prefer_copy(audio, event, rate, offset_db, copy_fill, held, ctx)
+    if trial is None:
+        return held
+    return _keep_better(audio, trial, event, rate, offset_db, held, ctx)
+
+
+def _train_attempt(audio, event, rate, offset_db, held, ctx):
+    """Try sparse interpolation, then remove residual clicks before the full ladder."""
+    trial = verified_evidence.interpolate_train(audio, event, rate)
+    chosen = _keep_better(audio, trial, event, rate, offset_db, held, ctx)
+    if chosen[1] <= 0.0:
+        return chosen
+    extra = verified_attempts._fill_leftover_clicks(trial, event, rate)
+    if extra is None:
+        return held
+    return _keep_better(audio, extra, event, rate, offset_db, held, ctx)
+
+
+def _escalate_held(original, event, rate, offset_db, held, ctx):
+    """A still-audible crackle span retried on the quietest attempt so far."""
+    if held[1] <= 0.0 or event.get("type") != "crackle":
+        return held
+    extra = verified_attempts._fill_leftover_clicks(held[0], event, rate)
+    return held if extra is None else _keep_better(original, extra, event, rate, offset_db, held, ctx)
+
+
+def _prefer_copy(original, event, rate, offset_db, copy_fill, held, ctx):
+    """Keep a clearing windowed dropout copy even when another fill matches neighbour energy."""
+    if event.get("type") != "dropout" or copy_fill is None:
+        return held
+    return _clearing_copy(original, event, rate, offset_db, copy_fill, held, ctx)
+
+
+def _clearing_copy(original, event, rate, offset_db, copy_fill, held, ctx):
+    """The planned copy when it is allowed and inaudible, else `held`."""
+    planned = verified_attempts._planned_copy(original, event, copy_fill, rate)
+    seed = (original, np.inf, np.inf, np.inf)
+    chosen = None if planned is None else _consider(original, planned, event, rate, offset_db, seed, ctx)
+    return chosen if chosen is not None and chosen[1] <= 0.0 else held
+
+
+def _clip_or_best(original, event, rate, offset_db, held, ctx):
+    """`held` unless a kept rebuild is less consistent than the original."""
+    rebuilt = held[0] is not original
+    if rebuilt and not verified_consistency.repair_ok(original, held[0], event, rate):
+        return original, _score(original, event, rate, offset_db, ctx)
+    return held[0], held[1]
+
+
+def _keep_better(original, attempt, event, rate, offset_db, held, ctx):
+    """`held` or the attempt when it is allowed and quieter, or equally quiet and more consistent."""
+    chosen = _consider(original, attempt, event, rate, offset_db, held, ctx)
     return held if chosen is None else chosen
 
 
-def _consider(original, attempt, event, rate, offset_db, held):
-    """`(faded attempt, score)` when the attempt is allowed and quieter than `held`, else None."""
+def _consider(original, attempt, event, rate, offset_db, held, ctx):
+    """`(faded attempt, score, cost)` when the attempt beats `held`, else None."""
     span = _repair_span(original, attempt, event)
-    chosen = _quietest_join(original, attempt, event, span, rate, offset_db)
-    if chosen is None or chosen[1] >= held:
+    chosen = _quietest_join(original, attempt, event, span, rate, offset_db, ctx)
+    if chosen is None:
         return None
-    return chosen
+    ranked = (chosen[0], chosen[1], verified_consistency.cost(chosen[0], event, rate), _changed(original, chosen[0], event))
+    return ranked if _beats(ranked, held) else None
 
 
-def _quietest_join(original, attempt, event, span, rate, offset_db):
+def _changed(original, attempt, event):
+    """How many samples of `event`'s span `attempt` changed."""
+    start, stop = int(event["start"]), int(event["end"])
+    return int(np.sum(np.any(attempt[start:stop] != original[start:stop], axis=-1)))
+
+
+def _beats(chosen, held):
+    """Whether `chosen` is quieter than `held`, or equally quiet and less rewritten, then more consistent."""
+    if chosen[1] < held[1]:
+        return True
+    if chosen[1] > held[1]:
+        return False
+    if chosen[3] < held[3]:
+        return True
+    return chosen[3] == held[3] and chosen[2] < held[2]
+
+
+def _quietest_join(original, attempt, event, span, rate, offset_db, ctx):
     """The allowed join of `attempt` with the lowest residual, or None."""
     held = None
     for joined in _joins(original, attempt, span, rate):
-        held = _accept_join(original, joined, event, span, rate, offset_db, held)
+        held = _accept_join(original, joined, event, span, rate, offset_db, held, ctx)
     return held
 
 
 def _joins(original, attempt, span, rate):
-    """The unfaded write, and the fade when the span is programme rather than a hole."""
+    """The fade first, then the unfaded write, when the span is programme rather than a hole."""
     plain = _write_span(original, attempt, span)
     if verified_guard.span_depth(original, span, rate) > verified_guard.HOLE_DB:
         return (plain,)
-    return (plain, verified_guard.apply_fade(original, attempt, span, rate))
+    return (verified_guard.apply_fade(original, attempt, span, rate), plain)
 
 
 def _write_span(original, attempt, span):
@@ -164,35 +427,74 @@ def _write_span(original, attempt, span):
     return out
 
 
-def _accept_join(original, joined, event, span, rate, offset_db, held):
-    """`held` or `joined` when it is allowed and quieter."""
-    if not verified_guard.accepted(original, joined, span, rate):
+def _accept_join(original, joined, event, span, rate, offset_db, held, ctx):
+    """`held` or `joined` when it is allowed, clears the ear, and is quieter."""
+    score = _score(joined, event, rate, offset_db, ctx)
+    before = _score(original, event, rate, offset_db, ctx)
+    if not verified_guard.clears_audible(before, score):
         return held
-    score = _score(joined, event, rate, offset_db)
+    if not _join_allowed(original, joined, event, span, rate):
+        return held
     if held is None or score < held[1]:
         return joined, score
     return held
 
 
-def _repair_span(original, attempt, event):
-    """The mapped event, widened to every sample the attempt moved."""
-    span = (int(event["start"]), int(event["end"]))
-    moved = np.any(original != attempt, axis=1)
-    if not moved.any():
-        return span
-    index = np.flatnonzero(moved)
-    return min(span[0], int(index[0])), max(span[1], int(index[-1]) + 1)
+def _join_allowed(original, joined, event, span, rate):
+    """Whether the guard accepts `joined` and the rebuild is no less consistent."""
+    if not verified_guard.accepted(original, joined, span, rate):
+        return False
+    return verified_consistency.repair_ok(original, joined, event, rate)
 
 
-def _audible(audio, event, rate, offset_db):
+def _repair_span(_original, _attempt, event):
+    """The mapped event: widening may inform a fill, but only the mapped span is written."""
+    return int(event["start"]), int(event["end"])
+
+
+def _audible(audio, event, rate, offset_db, peaks):
     """Whether `event` is still audible on `audio`."""
-    return _score(audio, event, rate, offset_db) > 0.0
+    low, high = verified_window.bounds(event, rate, len(audio))
+    local = verified_window.remap(event, low)
+    return _score(audio[low:high], local, rate, offset_db, (low, peaks.get(event.get("channel")))) > 0.0
 
 
-def _score(audio, event, rate, offset_db):
+def _score(audio, event, rate, offset_db, ctx=None):
     """The ear's audible excess of `event` on the louder channel, or the mono mix for a shared event."""
-    signal = _event_signal(audio, event)
+    if ctx is None and event["type"] != "clip":
+        low, high = verified_window.bounds(event, rate, len(audio))
+        audio, event = audio[low:high], verified_window.remap(event, low)
+    signal = _score_signal(_event_signal(audio, event), event, ctx)
     return defect_excess.event_excess(signal, event, rate, offset_db)
+
+
+def _score_signal(signal, event, ctx):
+    """`signal`, with the tape's clip peaks appended when scoring a windowed clip."""
+    if event.get("type") != "clip" or ctx is None:
+        return signal
+    return _with_peaks(signal, ctx[1])
+
+
+def _with_peaks(signal, peaks):
+    """`signal` with any missing file-wide clip peak appended past the event."""
+    extra = _missing_peaks(signal, peaks)
+    return signal if extra.size == 0 else np.concatenate([signal, extra])
+
+
+def _missing_peaks(signal, peaks):
+    """The file-wide max and min that `signal` does not already hold."""
+    extra = []
+    if float(np.max(signal)) < peaks[0]:
+        extra.append(peaks[0])
+    if float(np.min(signal)) > peaks[1]:
+        extra.append(peaks[1])
+    return np.asarray(extra, dtype=np.float64)
+
+
+def _peaks(audio, channel=None):
+    """File-wide extrema of the same signal used to score this clip."""
+    mono = _event_signal(audio, {"channel": channel})
+    return float(np.max(mono)), float(np.min(mono))
 
 
 def _event_signal(audio, event):
@@ -228,8 +530,7 @@ def _map_of(strategy):
     if not isinstance(strategy, dict):
         return None
     held = strategy.get(MAP_KEY, strategy.get("defect_map"))
-    loaded = event_repair.load_map(held)
-    return loaded if _has_kinds(loaded) else None
+    return event_repair.load_map(held)
 
 
 def _has_kinds(loaded):
@@ -257,15 +558,19 @@ def _is_incumbent(folder):
 
 def _digest(source_wav, defect_map):
     """A stable name for the repaired cache entry."""
-    digest = hashlib.sha256()
-    digest.update(Path(source_wav).read_bytes())
-    keys = sorted((e.get("type"), e.get("start"), e.get("end"), e.get("channel")) for e in defect_map["events"])
-    digest.update(repr(keys).encode())
+    with Path(source_wav).open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256")
+    # Placement depends on the map rate and eligibility on event metadata.
+    digest.update(json.dumps(defect_map, sort_keys=True, separators=(",", ":")).encode())
     return digest.hexdigest()
 
 
 def _write(path, audio, rate):
-    """Write `audio` as 32-bit float through a partial."""
+    """Write `audio` as 32-bit float through a unique partial, published atomically."""
     path = Path(path)
-    with atomic_target(path) as partial:
-        sf.write(str(partial), audio, rate, subtype="FLOAT")
+    with atomic_target(path, unique=True) as partial:
+        container = "RF64" if audio.size * np.dtype("float32").itemsize > WAV_PAYLOAD_LIMIT else "WAV"
+        sf.write(str(partial), audio, rate, format=container, subtype="FLOAT")
+        frames = sf.info(str(partial)).frames
+        if frames != len(audio):
+            raise OSError(f"Verified repair wrote {frames} frames, expected {len(audio)}")

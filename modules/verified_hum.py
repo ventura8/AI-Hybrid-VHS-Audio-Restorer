@@ -9,7 +9,7 @@ every harmonic that is audible at the listener's level, and ramp the estimate at
 
 import numpy as np
 
-from modules import defect_span_apply, hum_subtract
+from modules import defect_span_apply, hum_subtract, verified_guard
 from modules.ear import iso226
 
 FRAME_S = 0.15
@@ -45,7 +45,7 @@ def _repair_channel(out, channel, rate, start, stop, nominal):
     if planned is None:
         return False
     estimate = _fit(out[start:stop, channel], rate, *planned)
-    ramp = defect_span_apply.edge_ramp(stop - start, rate)
+    ramp = defect_span_apply.edge_ramp(stop - start, rate, ramp_s=verified_guard_fade())
     repaired = out[start:stop, channel] - estimate * ramp
     repaired = _subtract_leftover(repaired, rate, planned, ramp)
     out[start:stop, channel] = np.asarray(repaired, dtype=np.float32)
@@ -55,7 +55,9 @@ def _repair_channel(out, channel, rate, start, stop, nominal):
 def _subtract_leftover(repaired, rate, planned, ramp):
     """`repaired` with a second fit of the original audible harmonics, when any still stand."""
     leftover = _leftover_estimate(repaired, rate, planned)
-    return repaired if leftover is None else repaired - leftover * ramp
+    repaired = repaired if leftover is None else repaired - leftover * ramp
+    again = _leftover_estimate(repaired, rate, planned)
+    return repaired if again is None else repaired - again * ramp
 
 
 def _leftover_estimate(repaired, rate, planned):
@@ -74,20 +76,79 @@ def estimate_channel(signal, rate, nominal=None):
     return _fit(signal, rate, *planned)
 
 
+def repair_span_global(audio, event, rate):
+    """`audio` with a constant-f0 least-squares hum subtraction on `event`'s span."""
+    start, stop = int(event["start"]), int(event["end"])
+    if stop - start < int(round(FRAME_S * rate)):
+        return audio
+    out = np.array(audio, dtype=np.float32, copy=True)
+    changed = False
+    for channel in _channels(event, out.shape[1]):
+        if _repair_channel_global(out, channel, rate, start, stop, _nominal(event)):
+            changed = True
+    return out if changed else audio
+
+
+def _repair_channel_global(out, channel, rate, start, stop, nominal):
+    """Subtract a global least-squares hum estimate on one channel; True when an estimate stood."""
+    planned = plan_audible(out[start:stop, channel], rate, nominal)
+    if planned is None:
+        return False
+    estimate = _fit_global(out[start:stop, channel], rate, *planned)
+    ramp = defect_span_apply.edge_ramp(stop - start, rate, ramp_s=verified_guard_fade())
+    out[start:stop, channel] = np.asarray(out[start:stop, channel] - estimate * ramp, dtype=np.float32)
+    return True
+
+
+def _fit_global(signal, rate, f0, harmonics):
+    """Whole-span least-squares amplitude and phase of each harmonic at a constant `f0`."""
+    time = np.arange(len(signal)) / float(rate)
+    columns = []
+    for harmonic in harmonics:
+        hz = float(harmonic) * float(f0)
+        columns.append(np.sin(2.0 * np.pi * hz * time))
+        columns.append(np.cos(2.0 * np.pi * hz * time))
+    design = np.column_stack(columns)
+    coefficients, *_rest = np.linalg.lstsq(design, np.asarray(signal, dtype=np.float64), rcond=None)
+    return design @ coefficients
+
+
 def plan_audible(signal, rate, nominal=None):
     """`(f0, harmonics)` of every audible mains harmonic, or None when the fundamental is silent."""
     planned = hum_subtract.plan(signal, rate, nominal)
     f0 = planned[0] if planned is not None else _fallback_f0(signal, rate, nominal)
     if f0 is None:
         return None
+    f0 = _snap_f0(signal, rate, float(nominal) if nominal else f0)
     harmonics = audible_harmonics(signal, rate, f0)
     return (f0, harmonics) if len(harmonics) else None
 
 
+def _snap_f0(signal, rate, f0):
+    """The spectral peak within 1 Hz of `f0`, so a refined walk off the line does not miss it."""
+    window = np.hanning(len(signal))
+    spec = np.abs(np.fft.rfft(np.asarray(signal, dtype=np.float64) * window))
+    freqs = np.fft.rfftfreq(len(signal), 1.0 / rate)
+    band = np.flatnonzero(np.abs(freqs - f0) <= 1.0)
+    if band.size == 0:
+        return float(f0)
+    return float(freqs[int(band[int(np.argmax(spec[band]))])])
+
+
+def verified_guard_fade():
+    """The verified-repair fade, used as the hum ramp so the span edges do not keep the line."""
+    return verified_guard.FADE_S
+
+
 def audible_harmonics(signal, rate, f0):
-    """Harmonic numbers of `f0` that stand as a mains line and are audible at the listener's level."""
-    series = _series_harmonics(signal, rate, f0)
-    kept = [k for k in series if _audible_line(signal, rate, k * f0)]
+    """Harmonic numbers of `f0` that stand as a mains line and are audible at the listener's level.
+
+    Harmonics 1-4 are kept when they are audible even if the neighbourhood gate missed them:
+    loud programme can hide the fundamental from that gate while the ear still hears the line.
+    """
+    series = set(_series_harmonics(signal, rate, f0))
+    series.update(k for k in range(1, 5) if _audible_line(signal, rate, k * f0))
+    kept = [k for k in sorted(series) if _audible_line(signal, rate, k * f0)]
     return np.asarray(kept, dtype=np.float64)
 
 
@@ -136,7 +197,8 @@ def _line_dbfs(signal, rate, hz):
     window = np.hanning(len(signal))
     spec = np.fft.rfft(signal * window)
     freqs = np.fft.rfftfreq(len(signal), 1.0 / rate)
-    index = int(np.argmin(np.abs(freqs - hz)))
+    band = np.flatnonzero(np.abs(freqs - hz) <= 1.0)
+    index = int(band[int(np.argmax(np.abs(spec[band])))]) if band.size else int(np.argmin(np.abs(freqs - hz)))
     amp = 2.0 * np.abs(spec[index]) / max(float(np.sum(window)), 1e-12)
     return float(20.0 * np.log10(max(amp, 1e-12)))
 

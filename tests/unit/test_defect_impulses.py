@@ -81,3 +81,12 @@ def test_a_click_at_the_file_start_has_no_history():
     assert not defect_impulses.click_events(samples, RATE, 0, (0, 4096), 0)
     later = defect_impulses.click_events(samples, RATE, 4096, (4096, 8192), 0)
     assert [event["start"] for event in later] == [4099]
+
+
+def test_lag_batching_releases_fft_storage(monkeypatch):
+    frames = np.random.default_rng(42).normal(size=(13, 512))
+    expected = defect_impulses._frame_lags(frames, 24)
+    monkeypatch.setattr(defect_impulses, "FFT_BATCH", 4)
+    actual = defect_impulses._autocorrelation(frames, 24)
+    assert actual.flags.owndata
+    np.testing.assert_array_equal(actual, expected)
