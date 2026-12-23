@@ -11,6 +11,8 @@ from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _fake_render, _scene, _wav
 from tests.unit.test_two_pass_incumbent import HISS
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 
 def test_cut_incumbent_maps_the_pieces_through_the_render_rate(tmp_path):
     render = _wav(tmp_path / "inc.wav", np.arange(2 * 4000) / 8000.0, rate=2 * RATE)

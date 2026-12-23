@@ -114,6 +114,7 @@ def test_the_group_strategy_takes_the_cathar_map(tmp_path, monkeypatch):
     assert two_pass._scanned(group, "s.wav", "auto_pure_linear")["cathar_repair_map"] == group.cathar_repair_map
 
 
+@pytest.mark.usefixtures("group_engines")
 def test_the_switch_alone_has_pass_one_write_the_map(tmp_path, monkeypatch):
     written = []
     monkeypatch.setattr(two_pass_maps.defect_map, "defect_map_for", lambda *args: written.append(args) or {})

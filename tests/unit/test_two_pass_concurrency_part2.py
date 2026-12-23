@@ -28,6 +28,8 @@ from tests.unit.test_two_pass_concurrency import (
     _two_pass_run,
 )
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 
 def test_concurrent_log_lines_are_all_counted(monkeypatch):
     monkeypatch.setattr(utils, "_print_log_message", lambda _m: None)

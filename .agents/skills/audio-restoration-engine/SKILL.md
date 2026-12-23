@@ -2523,5 +2523,8 @@ For the PLAN comparison set `two_pass_region_select` and both gate keys
 can still render the other engine on a group in auto. Leave group
 presets, search and model switching off. The two presets request verified
 repair themselves. Leave the global repair key off so the incumbent
-remains the reference. These are screen settings until the ear passes
-the comparison.
+remains the reference. These are the shipped defaults since v1.5.2 (the
+user, 2026-12-24: the planned two-pass must be the default). A screen trip
+is a defect to fix and rescreen, never a reason to switch them off. A test
+of the older group path uses the `group_engines` fixture
+(`tests/unit/conftest.py`), or it starts real child renders and hangs.

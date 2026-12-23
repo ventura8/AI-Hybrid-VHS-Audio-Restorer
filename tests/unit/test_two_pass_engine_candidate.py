@@ -9,6 +9,8 @@ from modules import config, two_pass
 from tests.unit.test_two_pass import RATE, _scene
 from tests.unit.test_two_pass_incumbent import _incumbent_run
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 
 def _decide_setup(monkeypatch, rendered):
     monkeypatch.setattr(two_pass, "_scan", lambda _s, engine: {"mode": engine})
@@ -21,8 +23,8 @@ def _no_ear_pick(*_a):
     raise AssertionError("no ear pick")
 
 
-def test_on_by_default_keeps_v150():
-    assert config.TWO_PASS_ENGINE_CANDIDATE is True
+def test_off_by_default():
+    assert dict(config._BOOL_CONFIG_FIELDS)["two_pass_engine_candidate"] is False
 
 
 def test_skip_own_renders_nothing_without_the_ear_pick(tmp_path, monkeypatch):

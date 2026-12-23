@@ -11,6 +11,8 @@ from modules import config as cfg
 from modules import defect_map, event_repair, physical_repair, two_pass, two_pass_maps, two_pass_stamps
 from modules.two_pass_incumbent import render_incumbent
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 RATE = 48000
 CLICKS = ((30000, 30004), (70000, 70003))
 STRATEGY = {"mode": "auto_pure_linear", "sync_method": "shift"}

@@ -15,6 +15,8 @@ from modules import analysis_timeline, event_repair, filters, processing, two_pa
 from modules.cathar_repair_apl import MAP_KEY as CATHAR_REPAIR_KEY
 from modules.two_pass_stamps import fingerprint
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 cfg = event_repair.cfg
 
 MAINS = "bandreject=f=50.0:width_type=q:w=40"

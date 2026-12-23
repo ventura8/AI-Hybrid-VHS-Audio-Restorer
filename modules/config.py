@@ -896,7 +896,7 @@ _BOOL_CONFIG_FIELDS = (
     # In auto, each scene group may take its own engine (the scanner's rule on the group's own audio).
     ("two_pass_engine_per_scene", True),
     # In auto, render a group with both engines and keep the one the ear prefers (modules/ear/judge.py).
-    ("two_pass_engine_ear_pick", True),
+    ("two_pass_engine_ear_pick", False),
     # A crackly or clipped group goes to cathar (decrackle, inpaint and declip in one pass); no measured backing yet,
     # so off until the ear confirms it.
     ("two_pass_rule_damage_cathar", False),
@@ -946,18 +946,18 @@ _BOOL_CONFIG_FIELDS = (
     ("two_pass_gate_whole_file_cumulative", False),
     # The gate on the strict screen's rule: also refuse a group render whose ranked hiss readings move worse than their
     # tie (modules/ear/judge.STRICT_HISS_GUARDS). Off keeps every decision and byte.
-    ("two_pass_gate_strict", False),
+    ("two_pass_gate_strict", True),
     # Hold a shared bound trip against the incumbent, and let an eligible ranking tie win when it removes an audible
     # mapped defect and 20% of the residual without changing programme energy (modules/ear/defect_residual.py).
     # Off keeps every decision and byte.
-    ("two_pass_gate_defects", False),
+    ("two_pass_gate_defects", True),
     # Verified repair (modules/verified_repair.py): pass 2's planned candidates repair every audible mapped click,
     # crackle, dropout, clip run and hum span once on the pre-conditioned whole-tape source, keep the attempt with the
     # lowest audible residual, skip the engines' own repairs of those events, and repair again any event the denoise
     # unmasks. Off (every output keeping its bytes) until the AI ear confirms it.
     ("two_pass_verified_repair", False),
     # Render the tape's own engine on a group as a gate candidate; off lets the incumbent span stand for it.
-    ("two_pass_engine_candidate", True),
+    ("two_pass_engine_candidate", False),
     # The per-group strength search (modules/two_pass_search.py): each group's knobs of `two_pass_search_knobs`
     # stepped from the shipped values while the ear's gate prefers the step. Off (every output keeps its bytes)
     # until the AI ear confirms it.
@@ -981,7 +981,7 @@ _BOOL_CONFIG_FIELDS = (
     ("two_pass_parallel", True),
     # Per-region choice between whole-tape renders (`two_pass_region_candidates`), through the same gate and blend.
     # Off until the ear confirms it.
-    ("two_pass_region_select", False),
+    ("two_pass_region_select", True),
     # The reference suppressor's print follows the tape inside a two-pass render (modules/reference_suppress.py):
     # its level scaled per frame by pass 1's hiss floor, raised per bin at change points by the SPP tracker
     # (modules/spp_noise_tracker.py), never under the whole-file print. Off until the AI ear confirms it. Since v1.5.2 it
@@ -1520,7 +1520,7 @@ def _load_config():
         "two_pass_search_knobs": _two_pass_search.default_knobs(),
         # The whole-tape renders `two_pass_region_select` chooses between per region: engines or preset names; the
         # incumbent's own plain engine is skipped.
-        "two_pass_region_candidates": [_two_pass_presets.APL, _two_pass_presets.CATHAR],
+        "two_pass_region_candidates": ["planned_apl", "planned_cathar"],
         # Set only in a switched child's overlay (modules/tape_context.py): the folder of the whole tape's prints.
         "tape_context_dir": "",
         # Set only in the overlay of a two-pass render judging a named model (model_switch.marked): a missing or
@@ -1815,7 +1815,7 @@ EAR_JUDGE_PREFER_MUSIC = bool(CONFIG.get("ear_judge_prefer_music", False))
 APL_BURST_CEILING_PUMP_GUARD = bool(CONFIG.get("apl_burst_ceiling_pump_guard", True))
 MONO_TO_STEREO = bool(CONFIG.get("mono_to_stereo", True))
 TWO_PASS_ENGINE_PER_SCENE = bool(CONFIG.get("two_pass_engine_per_scene", True))
-TWO_PASS_ENGINE_EAR_PICK = bool(CONFIG.get("two_pass_engine_ear_pick", True))
+TWO_PASS_ENGINE_EAR_PICK = bool(CONFIG.get("two_pass_engine_ear_pick", False))
 TWO_PASS_RULE_DAMAGE_CATHAR = bool(CONFIG.get("two_pass_rule_damage_cathar", False))
 TWO_PASS_REPAIR_EVENTS = bool(CONFIG.get("two_pass_repair_events", False))
 TWO_PASS_DEFECT_REPAIR = bool(CONFIG.get("two_pass_defect_repair", False))
@@ -1861,12 +1861,12 @@ TWO_PASS_GATE_WHOLE_FILE_CUMULATIVE = bool(CONFIG.get("two_pass_gate_whole_file_
 # The gate on the strict screen's rule (collect.strict_trips): beside MOVE_GUARDS it refuses a group render whose ranked
 # hiss readings (all-band programme excess, pause median) move worse than their tie, the screen's hiss-worse condition.
 # Features then apply where they do not trip instead of being switched off wholesale. Off keeps every decision.
-TWO_PASS_GATE_STRICT = bool(CONFIG.get("two_pass_gate_strict", False))
+TWO_PASS_GATE_STRICT = bool(CONFIG.get("two_pass_gate_strict", True))
 # A shared bound trip is held against the incumbent; an eligible ranking tie may win by repairing audible mapped defects,
 # subject to modules/ear/defect_residual.py's programme checks. Off keeps every incumbent-gate decision.
-TWO_PASS_GATE_DEFECTS = bool(CONFIG.get("two_pass_gate_defects", False))
+TWO_PASS_GATE_DEFECTS = bool(CONFIG.get("two_pass_gate_defects", True))
 TWO_PASS_VERIFIED_REPAIR = bool(CONFIG.get("two_pass_verified_repair", False))
-TWO_PASS_ENGINE_CANDIDATE = bool(CONFIG.get("two_pass_engine_candidate", True))
+TWO_PASS_ENGINE_CANDIDATE = bool(CONFIG.get("two_pass_engine_candidate", False))
 TWO_PASS_CANDIDATES = list(CONFIG.get("two_pass_candidates") or [])
 NEURAL_MODEL_SWITCH = str(CONFIG.get("neural_model_switch") or "")
 TWO_PASS_MODEL_CANDIDATES = list(CONFIG.get("two_pass_model_candidates") or [])
@@ -1882,7 +1882,7 @@ TWO_PASS_SEARCH_KNOBS = dict(CONFIG.get("two_pass_search_knobs") or {})
 TWO_PASS_WOW_CORRECT = bool(CONFIG.get("two_pass_wow_correct", False))
 TWO_PASS_WOW_HUM_CONFIRM = bool(CONFIG.get("two_pass_wow_hum_confirm", False))
 TWO_PASS_MODEL_SWITCH = bool(CONFIG.get("two_pass_model_switch", False))
-TWO_PASS_REGION_SELECT = bool(CONFIG.get("two_pass_region_select", False))
+TWO_PASS_REGION_SELECT = bool(CONFIG.get("two_pass_region_select", True))
 TWO_PASS_REGION_CANDIDATES = list(CONFIG.get("two_pass_region_candidates") or [])
 TWO_PASS_BLEND_RAMP_S = float(CONFIG.get("two_pass_blend_ramp_s", 0.5))
 TAPE_CONTEXT_DIR = str(CONFIG.get("tape_context_dir") or "")

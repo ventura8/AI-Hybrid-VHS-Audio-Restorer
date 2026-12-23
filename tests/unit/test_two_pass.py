@@ -10,6 +10,8 @@ import soundfile as sf
 from modules import processing, two_pass
 from modules.vhs_segments import Scene, Segmentation
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 RATE = 8000
 
 

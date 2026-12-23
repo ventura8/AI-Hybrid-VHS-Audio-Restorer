@@ -3,10 +3,13 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from modules import processing, two_pass
 from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _scene, _wav
+
+pytestmark = pytest.mark.usefixtures("group_engines")
 
 
 def test_fingerprint_takes_mixed_and_numpy_keys():

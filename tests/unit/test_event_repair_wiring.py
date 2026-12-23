@@ -113,6 +113,7 @@ def test_pass_one_writes_the_defect_map_event_repair_reads(tmp_path, keys):
     assert event_repair.read_map(tmp_path) is not None
 
 
+@pytest.mark.usefixtures("group_engines")
 def test_with_both_keys_off_pass_one_writes_no_defect_map(tmp_path):
     with (
         patch.object(two_pass.cfg, "TWO_PASS_DEFECT_MAP", False),

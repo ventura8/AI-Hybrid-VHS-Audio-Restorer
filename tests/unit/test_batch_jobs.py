@@ -9,6 +9,8 @@ import pytest
 
 from modules import batch_jobs, cathar_declip_split, config
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 
 @pytest.mark.parametrize("raw", ["auto", "AUTO", " auto ", None, "", 0, "0"])
 def test_parse_reads_auto(raw):

@@ -38,6 +38,7 @@ def test_pass_one_writes_the_map_for_a_candidate_that_reads_it(monkeypatch):
     monkeypatch.setattr(cfg, "TWO_PASS_PRESETS", presets.default_presets())
     monkeypatch.setattr(cfg, "TWO_PASS_REGION_CANDIDATES", ["cathar", "planned_apl"])
     monkeypatch.setattr(maps.defect_map, "defect_map_for", lambda *_args: "map")
+    monkeypatch.setattr(cfg, "TWO_PASS_GATE_DEFECTS", False)
     monkeypatch.setattr(cfg, "TWO_PASS_REGION_SELECT", False)
     assert maps.write_defect_map("tape", "work", None) is None
     monkeypatch.setattr(cfg, "TWO_PASS_REGION_SELECT", True)

@@ -14,6 +14,8 @@ from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _scene, _wav
 from tests.unit.test_two_pass_incumbent import _incumbent_run
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 HISS = "hiss_prog_excess_db.output.median"
 
 

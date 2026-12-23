@@ -1337,7 +1337,7 @@ two_pass_enable: true
 # Per-scene engines in auto. Off: auto skips two-pass with a WARNING and the tape
 # takes the single pass (APL and cathar modes are unaffected).
 two_pass_engine_per_scene: true
-two_pass_engine_ear_pick: true
+two_pass_engine_ear_pick: false
 two_pass_rule_damage_cathar: false
 # Hand pass 1's short events (dropouts and click bursts under
 # two_pass_event_max_s) to each group's APL physical repair as time ranges: a
@@ -1463,9 +1463,9 @@ two_pass_cluster_gate: false
 # tape's: the incumbent span stands for it, and the gate weighs it against the
 # other engine (where the ear pick asks) and the presets. In the v1.5.0 logs
 # that render won 9 of 178 groups, and on 15 s clips it was sample-identical
-# to the incumbent. Whether to turn it off waits for the experiment's data and
-# the AI ear.
-two_pass_engine_candidate: true
+# to the incumbent. Off since v1.5.2: the planned whole-tape versions stand in
+# for group renders.
+two_pass_engine_candidate: false
 # Judge each group only on its own pieces with the padding trimmed, when that
 # span is at least 15 s; a shorter group falls back to the cluster gate and
 # then to incumbent context. The padded file lets up to 20 s of neighbouring
@@ -1491,7 +1491,7 @@ two_pass_gate_whole_file_cumulative: false
 # its max_move it refuses a group render whose ranked hiss readings (all-band
 # programme excess, pause median) move worse than their tie, so a feature
 # applies on the groups where it does not trip. Off keeps every decision.
-two_pass_gate_strict: false
+two_pass_gate_strict: true
 # Let a candidate with no new bound trip, missing reading or excessive
 # guard move win when the normal ranking does, or break its ranking tie by
 # removing at least one audible mapped click, crackle span, dropout or hum
@@ -1499,7 +1499,7 @@ two_pass_gate_strict: false
 # compared against it at the v4 jitter. Programme-preservation guards still
 # apply. Clipping is scored as a remaining flat-top's missing overshoot.
 # Off keeps every decision and output byte.
-two_pass_gate_defects: false
+two_pass_gate_defects: true
 # Verified repair (modules/verified_repair.py): the planned candidates repair
 # every audible mapped click, crackle, dropout, clip run and hum span once on
 # the pre-conditioned whole-tape source, keep the attempt with the lowest
@@ -1726,9 +1726,9 @@ two_pass_search_knobs:
 two_pass_model_switch: false
 # Per-region choice between whole-tape renders: each entry (an engine or a
 # preset) renders the whole tape once; each group's span of it joins the gate.
-# Off until the AI ear confirms it.
-two_pass_region_select: false
-two_pass_region_candidates: [auto_pure_linear, cathar]
+# On since v1.5.2 with the two planned versions.
+two_pass_region_select: true
+two_pass_region_candidates: [planned_apl, planned_cathar]
 # The gain-domain blend's raised-cosine ramp at each switched region's edge
 # (modules/region_blend.py), 0.2-1 s.
 two_pass_blend_ramp_s: 0.5

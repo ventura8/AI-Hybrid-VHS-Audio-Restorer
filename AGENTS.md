@@ -348,21 +348,22 @@ alignment:
 
 ______________________________________________________________________
 
-**Whole-tape region selection (PLAN, off).** Pass 1 analyses the tape
-once. Pass 2 keeps the usual whole-tape restoration as the safe version
-(the incumbent). Set `two_pass_region_select` to true and replace the
-default `two_pass_region_candidates` list (`auto_pure_linear`, `cathar`)
-with `[planned_apl, planned_cathar]`. Both presets follow the same map of
+**Whole-tape region selection (the default since v1.5.2).** Pass 1
+analyses the tape once. Pass 2 keeps the usual whole-tape restoration as
+the safe version (the incumbent). `two_pass_region_select` (on) adds a
+whole-tape render of each `two_pass_region_candidates` entry,
+`[planned_apl, planned_cathar]`. Both presets follow the same map of
 defects and learn their noise prints after repair. The ear compares each
 region with the incumbent. A winning span blends in the gain domain.
 Otherwise the incumbent stays.
 
-For whole-tape renders only, set `two_pass_engine_candidate` and
-`two_pass_engine_ear_pick` to false (both default to true). Leave group
-presets and model candidates empty, search off and model switching off.
-With these settings no engine restores a bare section. Region selection
-alone still allows group renders. In `auto`, the separate engine ear pick
-can render the other engine for groups of at least 45 s by default.
+No engine restores a bare section: `two_pass_engine_candidate` and
+`two_pass_engine_ear_pick` are off, and so are group presets, model
+candidates, search and model switching. `two_pass_gate_strict` and
+`two_pass_gate_defects` are on. To go back to v1.5.1's group renders, set
+these keys:
+`two_pass_region_select: false`, `two_pass_engine_candidate: true`,
+`two_pass_engine_ear_pick: true` and both gate keys `false`.
 
 ## Optional diagnostics
 

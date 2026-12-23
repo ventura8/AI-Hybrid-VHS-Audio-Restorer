@@ -13,6 +13,8 @@ from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _scene, _wav
 from tests.unit.two_pass_fakes import install_fakes
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 SECONDS = 30
 APL, CATHAR = "auto_pure_linear", "cathar"
 SCALE = {APL: 0.9, CATHAR: 0.5, "switch_apl_music": 0.6, "switch_apl_uvr": 0.7, "switch_cathar_speech": 0.4}

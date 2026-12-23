@@ -417,21 +417,22 @@ restore a tape in two passes (`modules/two_pass.py`). The user asked for it on
 2026-12-01: pass 1 reads the whole tape's VHS noise and damage with the AI
 human ear, pass 2 configures each part of the tape on its own.
 
-**Whole-tape region selection (PLAN, off).** Pass 1 analyses the tape
-once. Pass 2 keeps the usual whole-tape restoration as the safe version
-(the incumbent). Set `two_pass_region_select` to true and replace the
-default `two_pass_region_candidates` list (`auto_pure_linear`, `cathar`)
-with `[planned_apl, planned_cathar]`. Both presets follow the same map of
+**Whole-tape region selection (the default since v1.5.2).** Pass 1
+analyses the tape once. Pass 2 keeps the usual whole-tape restoration as
+the safe version (the incumbent). `two_pass_region_select` (on) adds a
+whole-tape render of each `two_pass_region_candidates` entry,
+`[planned_apl, planned_cathar]`. Both presets follow the same map of
 defects and learn their noise prints after repair. The ear compares each
 region with the incumbent. A winning span blends in the gain domain.
 Otherwise the incumbent stays.
 
-For whole-tape renders only, set `two_pass_engine_candidate` and
-`two_pass_engine_ear_pick` to false (both default to true). Leave group
-presets and model candidates empty, search off and model switching off.
-With these settings no engine restores a bare section. Region selection
-alone still allows group renders. In `auto`, the separate engine ear pick
-can render the other engine for groups of at least 45 s by default.
+No engine restores a bare section: `two_pass_engine_candidate` and
+`two_pass_engine_ear_pick` are off, and so are group presets, model
+candidates, search and model switching. `two_pass_gate_strict` and
+`two_pass_gate_defects` are on. To go back to v1.5.1's group renders, set
+these keys:
+`two_pass_region_select: false`, `two_pass_engine_candidate: true`,
+`two_pass_engine_ear_pick: true` and both gate keys `false`.
 
 **Pass 1** (`modules/vhs_analysis.py`) streams the whole `original.wav` in
 60 s blocks and writes a row every `two_pass_hop_ms` (100 ms). Each row holds
@@ -628,8 +629,8 @@ clips (048, 123) every short group's candidate was sample-identical to the
 incumbent (the 10 s padding made each group source the whole clip), so the
 gate read 0.00 for both and the gain, if any, must come from long tapes.
 
-**The tape's own engine as a candidate** (`two_pass_engine_candidate`, on).
-On, each group is rendered with its engine at the shipped settings, as in
+**The tape's own engine as a candidate** (`two_pass_engine_candidate`, off
+since v1.5.2). On, each group is rendered with its engine at the shipped settings, as in
 v1.5.0. In the v1.5.0 logs that render won 9 of 178 groups, and on 15 s
 clips it was sample-identical to the incumbent, so with presets enabled it
 costs one full render per group for little gain. Off, a group whose engine
@@ -706,8 +707,8 @@ as a gate and takes its choice from the group's later `Group n` line,
 so a pick the check kept counts as a group win.
 Off, nothing is held and every output keeps its bytes.
 
-**The strict incumbent gate** (`two_pass_gate_strict`, off: every
-decision and byte as before). The screen (`collect.strict_trips` over
+**The strict incumbent gate** (`two_pass_gate_strict`, on since
+v1.5.2; off keeps v1.5.1's decisions). The screen (`collect.strict_trips` over
 `confirm_presets_tally.strict_trips`) fails a candidate on any tata_v4
 constraint moved worse than its max_move, on a bound the incumbent kept
 and the candidate broke, on a lost reading, and on any ranked hiss
@@ -726,8 +727,8 @@ read `pause_depth_speech_db`, `sib_abs_level_db` or `sib_texture_db`;
 and the gate still needs a win outside the ties. It acts only through a
 group render: a feature the single pass runs too is in the incumbent.
 
-**The audible-defect incumbent gate** (`two_pass_gate_defects`, off: every
-decision and byte as before). The normal gate keeps priority: a candidate
+**The audible-defect incumbent gate** (`two_pass_gate_defects`, on since
+v1.5.2; off keeps v1.5.1's decisions). The normal gate keeps priority: a candidate
 must still lose no required reading and move no `max_move` or strict guard
 worse. A bound the incumbent kept still excludes a candidate as before. If
 the incumbent also breaks that bound, the candidate is held against it:
@@ -2276,9 +2277,9 @@ MODELS tripped and stays off. On 49 of 52 held-out clips, the ear found
 one material trip (`hiss_pause_margin_db`) and five strict trips. On 12 of
 18 local clips it found one strict trip.
 
-**Region choice** (`two_pass_region_select`, false, and
-`two_pass_region_candidates`, engines or preset names, both engines by
-default). The whole tape is rendered once more per candidate (the incumbent's
+**Region choice** (`two_pass_region_select`, true, and
+`two_pass_region_candidates`, engines or preset names, `planned_apl` and
+`planned_cathar` by default). The whole tape is rendered once more per candidate (the incumbent's
 own plain engine is skipped). Preset children use the video's duration just
 as the incumbent does. Each render is cut at every group's pieces and
 joins its gate as `region_<name>`, so a kept region keeps its whole-tape
@@ -2824,9 +2825,8 @@ The splice still checks each original sample against the threshold.
 
 ### Two-pass v2 status
 
-Every v1.5.1 key that can change the output is off by default (or, for
-`two_pass_engine_candidate`, at v1.5.0's `true`), so every output keeps
-v1.5.0's bytes; `separator_cache_enable` and `two_pass_concurrent_cathar` are
+Since v1.5.2 the planned whole-tape versions are the default. Every other
+v1.5.1 key that can change the output is off on its own; `separator_cache_enable` and `two_pass_concurrent_cathar` are
 on and speed-only (the same samples, see "Model cache" and "Concurrent cathar
 renders"). The ear's confirmation campaign
 (`scripts/confirm_two_pass_presets.py --feature KEY[=VALUE]`) stands at:
@@ -2852,14 +2852,14 @@ renders"). The ear's confirmation campaign
 | `two_pass_tracked_print` | tripped (6 material, 28 strict): off |
 | `tracked_print_bounded` | tripped (TPB, 0 material, 14 strict): off |
 | `two_pass_control_curves` | off: the tuner learned an empty table |
-| `two_pass_region_select` | PENDING |
+| `two_pass_region_select` | on: part of the planned default (v1.5.2) |
 | `two_pass_model_switch` | tripped (MODEL, 0 material, 3 strict): off |
 | `two_pass_model_candidates` | MODELS tripped. The list stays empty. |
 | `two_pass_gate_whole_file_check` | tripped (0 material, 2 strict): off |
 | `two_pass_gate_whole_file_cumulative` | PENDING (with the check on) |
-| `two_pass_gate_strict` | PENDING |
-| `two_pass_gate_defects` | PENDING |
-| `two_pass_verified_repair` | PENDING |
+| `two_pass_gate_strict` | on: part of the planned default (v1.5.2) |
+| `two_pass_gate_defects` | on: part of the planned default (v1.5.2) |
+| `two_pass_verified_repair` | off alone; the planned versions set it |
 | `two_pass_cathar_repair_for_apl` | PENDING |
 | `auto_cathar_repair_for_apl` | PENDING |
 | `two_pass_control_table` | empty: no tuner candidate won (2026-12-11) |
@@ -2879,7 +2879,7 @@ renders"). The ear's confirmation campaign
 | `cathar_declip_threshold_mode` | tripped (DECLIPTS, \_CATHAR): `fixed` |
 | `cathar_declip_method` | `social` tripped (DMETH, IA 1 material): `spade` |
 | `declip_verdict` | `analog` tripped (CLIPA); `plateau` tie (CLIPV) |
-| `two_pass_engine_candidate` | PENDING: false is the off experiment |
+| `two_pass_engine_candidate` | off: part of the planned default (v1.5.2) |
 | `two_pass_seam_fade` | PENDING: `adaptive` |
 | `ear_judge_prefer_music` | PENDING: screen 18 |
 | `cathar_declip_chunked` | PENDING: proof past 28 min (65 min queued) |

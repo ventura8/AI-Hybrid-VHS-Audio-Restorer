@@ -22,6 +22,8 @@ from modules import (
 from tests.unit.test_two_pass_incumbent import _incumbent_run
 from tests.unit.two_pass_fakes import load_child_config
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 KNOWN = {"pause_floor_fill_db", "cathar_alpha", "two_pass_enable"}
 
 
