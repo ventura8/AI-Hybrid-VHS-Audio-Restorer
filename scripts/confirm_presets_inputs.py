@@ -165,10 +165,13 @@ def render_failure_count(ctx):
 
 
 def same_members(manifest, names):
-    """A nonempty manifest, with every member accounted for exactly once."""
+    """A nonempty manifest, with every member accounted for as often as it is listed.
+
+    The IA tune corpus lists one clip name twice (235 rows, 234 names). Asking for unique names called that full set
+    unproven: the v1.5.2 PLAN screen's 40 rendered and 195 proven one-scene clips read as missing coverage."""
     if not isinstance(manifest, list) or not manifest:
         return False
-    return len(manifest) == len(set(manifest)) and sorted(manifest) == sorted(names)
+    return sorted(manifest) == sorted(names)
 
 
 def complete_set(folder, kind, count):

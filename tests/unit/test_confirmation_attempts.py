@@ -6,6 +6,7 @@ import os
 import pytest
 
 from modules.ear.audio_io import file_key
+from scripts import confirm_presets_inputs as inputs
 from scripts import confirm_two_pass_presets as driver
 from scripts import report_two_pass_confirmation as report
 from tests.unit.confirm_presets_fakes import build_world
@@ -139,3 +140,11 @@ def test_selected_ia_clip_requires_a_mapping(screen):
     args.only = ("one",)
     with pytest.raises(SystemExit, match="one.mkv"):
         driver.step_ia(ctx, ctx.work, "none", [], args)
+
+
+def test_a_name_the_corpus_lists_twice_still_completes_the_set():
+    names = ["one.mkv", "two.mkv", "two.mkv"]
+    assert inputs.same_members(names, ["two.mkv", "one.mkv", "two.mkv"])
+    assert not inputs.same_members(names, ["one.mkv", "two.mkv"])
+    assert not inputs.same_members(["one.mkv", "two.mkv"], names)
+    assert not inputs.same_members([], [])
