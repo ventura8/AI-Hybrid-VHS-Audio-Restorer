@@ -32,7 +32,7 @@ installation workflow (`install_dependencies.ps1` and `start.bat`).
 
 ## One Pinned FFmpeg on Every Platform
 
-Both installers pin FFmpeg 9.1 by exact URL and sha256 and install it into
+Both installers pin FFmpeg 9.0.2 by exact URL and sha256 and install it into
 the venv; the app uses that copy, never a system one (the user, 2026-12-02:
 macOS too, no Homebrew, not even with a warning). Ubuntu 26.10 ships 8.1, and
 a distro or Homebrew FFmpeg of another version can move the output.
@@ -50,8 +50,8 @@ a distro or Homebrew FFmpeg of another version can move the output.
   `install_pinned_pair`), and when `ffprobe` cannot be replaced (a running
   app locks `ffprobe.exe`) the previous `ffmpeg` is restored from a backup,
   so a venv never holds a mismatched pair. A zip that fails its checksum is
-  removed. The version check matches the pin exactly in both (9.10 or 9.1.1
-  is not 9.1; the shell's `grep -E` reads the dots as `[.]`).
+  removed. The version check matches the pin exactly in both (9.0.20 or
+  9.0.2.1 is not 9.0.2; the shell's `grep -E` reads the dots as `[.]`).
 - Bumping the pin: the version in `$ffmpegPinVersion` and both URLs, the
   zip's sha256 (gyan.dev's `.sha256` URL answered 503 on 2026-12-08; GitHub
   publishes the asset's digest), `FFMPEG_PIN_VERSION` and the four
@@ -60,13 +60,30 @@ a distro or Homebrew FFmpeg of another version can move the output.
   identity check: PCM of every mode's intermediates and final, old build
   against new. 9.0.2 to 9.1 was bit-identical in `auto_pure_linear`,
   `cathar`, `vhs_native` and `auto_ffmpeg_native`; only the AAC finals
-  moved (the 9.1 AAC encoder), and those need the ear's confirmation.
+  moved (the 9.1 AAC encoder), and the ear refused those (next item).
+- **9.1 was tried and re-pinned to 9.0.2 (2026-12-24).** 9.1's AAC encoder
+  defaults to a new coder (`-aac_coder nmr`; 9.0.2: `twoloop`), which moves
+  every `.mp4`, `.m4v`, `.ts` and `.m2ts` output. The same mastered PCM
+  (`pcm_f32le` finals) was encoded at the app's `-c:a aac -b:a 320k` by both
+  builds, decoded, and read by `scripts/audibility_check.py` and the v4
+  guards at the calibrated listener. The four Tata tapes passed: 0 trips,
+  every family a tie. The IA set did not: 3 of 234 clips tripped materially
+  on `tata_v4`, 5 on `music_v4`, where a dependency needs 0. Two of them read
+  a room band already at -88 and -141 dB; the others are hiss (clip 103's
+  pause tail 1.06 to 1.53 dB over its threshold, 212's hiss under the
+  programme 0 to 0.77). On realistic-v2 45 of 180 scored outputs moved over
+  0.01 dB further from their targets (20 closer). On 201 of 234 IA clips 9.1
+  sat further from the master (median error -38.6 dB, 9.0.2 -49.7).
+- Before the next bump: `-aac_coder twoloop` does not make 9.1 render
+  9.0.2's audio (median error against the master -36.5 dB, 9.0.2 -48.5, 14
+  files), and `-aac_pns 0 -aac_is 0` moved it under 1 dB. Encode stored
+  `pcm_f32le` finals, never `.mp4` ones: those went through AAC once already.
 - `install_dependencies.sh`: the static builds of ffmpeg.martin-riedl.de for
   `linux-amd64`, `linux-arm64`, `macos-amd64` and `macos-arm64` into
   `.venv/bin` (`ffmpeg_pin_for`: URL path, ffmpeg.zip and ffprobe.zip sha256),
   unpacked with the venv's Python `zipfile`, the macOS quarantine flag cleared.
-  BtbN publishes only floating `n9.1-latest` builds and johnvansickle stopped
-  at 7.0.2, so neither can pin 9.1. Any other OS or CPU stops the installer.
+  BtbN publishes only floating `-latest` builds and johnvansickle stopped at
+  7.0.2, so neither can pin a release. Any other OS or CPU stops the installer.
 - `modules/binary_lookup.py::_get_scripts_dirs` (imported by
   `modules/utils.py`) lists `Path(sys.executable).parent` and `.venv/bin`
   before the resolved interpreter directory: a POSIX venv's `python` links
