@@ -392,9 +392,16 @@ send nothing, and a script that renders for tuning or a confirmation
 starts the app with `AI_RESTORE_DIAGNOSTICS=0`. See
 `docs/better_stack.md`.
 
-- `modules/better_stack_ingest.py` holds the two send-only ingestion
-  values, public on purpose. Never add an API token there or anywhere else
-  in the repo.
+- The two send-only ingestion keys are private (the user, 2026-12-24:
+  "private, look how our other projects do it"). Never write them in the
+  source, a commit, a document or a log, and never an API token either.
+  `modules/better_stack_ingest.py` keeps their names with blank values, so
+  a source checkout reports nothing. The release workflow takes them from
+  the repository secrets `BETTERSTACK_LOG_TOKEN` and
+  `BETTERSTACK_ERROR_KEY`, and `scripts/release_ingestion_keys.py` writes
+  them into the packaged copy only. A tag build without them fails. Anyone
+  can still extract them from an installed package; say so, never call them
+  secret.
 - `modules/installation_id.py` keeps one random id per installation ("make
   sure we have installation id !!! so we can track improvements and
   crash/bug fixes!!!"). Never derive it from hardware, names or paths, and

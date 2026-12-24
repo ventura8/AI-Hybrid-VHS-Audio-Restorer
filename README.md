@@ -494,13 +494,15 @@ powershell -ExecutionPolicy Bypass -File .\install_dependencies.ps1
 
 ## Usage
 
-**Diagnostics are on by default.** The app reports errors and usage counts
-to its developer through [Better Stack](docs/better_stack.md): the app
-version, OS family, mode, counts, timings, the stage and type of an error,
-and a random installation id. Audio, video, file names, folders, error
-messages and command lines are never sent. The first run says so before it
-sends anything. To turn it off, set `AI_RESTORE_DIAGNOSTICS=0`, or put
-`{"enabled": false}` in `.ai-restore/betterstack.json` in your user folder.
+**Diagnostics are on by default in the release packages.** The app reports
+errors and usage counts to its developer through [Better
+Stack](docs/better_stack.md): the app version, OS family, mode, counts, timings,
+the stage and type of an error, and a random installation id. Audio, video, file
+names, folders, error messages and command lines are never sent. The first run
+says so before it sends anything. To turn it off, set
+`AI_RESTORE_DIAGNOSTICS=0`, or put `{"enabled": false}` in
+`.ai-restore/betterstack.json` in your user folder. A copy run from the source
+has no reporting keys and sends nothing.
 
 ### Option A: Drag & Drop (GUI / Desktop)
 

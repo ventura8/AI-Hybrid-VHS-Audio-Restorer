@@ -38,6 +38,12 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
 # Copy full application payload into Resources
 git archive HEAD | tar -x -C "$RESOURCES_DIR"
+
+# The private ingestion keys go into this staged copy only (docs/better_stack.md). They
+# arrive in the environment and are dropped before any packaging tool starts.
+python3 -m scripts.release_ingestion_keys write "$RESOURCES_DIR"
+unset BETTERSTACK_LOG_TOKEN BETTERSTACK_ERROR_KEY
+
 chmod -R 755 "$RESOURCES_DIR"
 
 # Create standard macOS Info.plist

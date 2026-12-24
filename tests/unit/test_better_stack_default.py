@@ -19,7 +19,7 @@ SETTINGS = {"enabled": True, "BETTERSTACK_LOG_TOKEN": "fakeLog", "BETTERSTACK_ER
 def away_from_the_real_service(monkeypatch, tmp_path):
     """No test reads the real user folder, the shipped credentials or the network."""
     monkeypatch.setattr(bs.Path, "home", lambda: tmp_path)
-    monkeypatch.setattr(bs, "PUBLIC_INGESTION", {"BETTERSTACK_LOG_TOKEN": "shippedLog", "BETTERSTACK_ERROR_KEY": "shippedError"})
+    monkeypatch.setattr(bs, "INGESTION", {"BETTERSTACK_LOG_TOKEN": "shippedLog", "BETTERSTACK_ERROR_KEY": "shippedError"})
     monkeypatch.setattr(bs, "HTTPSConnection", Mock(side_effect=OSError("no network in tests")))
 
 
@@ -89,11 +89,18 @@ def test_settings_file_overrides_the_shipped_credentials(user_run, monkeypatch, 
     assert bs._token(settings, "BETTERSTACK_LOG_TOKEN") == "fromEnv"
 
 
-def test_shipped_credentials_are_the_two_ingestion_values():
-    from modules.better_stack_ingest import PUBLIC_INGESTION
-
-    assert set(PUBLIC_INGESTION) == {"BETTERSTACK_LOG_TOKEN", "BETTERSTACK_ERROR_KEY"}
-    assert all(value.isalnum() and value.isascii() for value in PUBLIC_INGESTION.values())
+def test_a_source_checkout_without_keys_is_silent(user_run, monkeypatch, tmp_path, capsys):
+    """Blank keys, as in the repository: nothing is sent, no notice is printed and no id is created."""
+    for name in ("BETTERSTACK_LOG_TOKEN", "BETTERSTACK_ERROR_KEY"):
+        monkeypatch.delenv("AI_RESTORE_" + name, raising=False)
+    monkeypatch.setattr(bs, "INGESTION", {"BETTERSTACK_LOG_TOKEN": "", "BETTERSTACK_ERROR_KEY": ""})
+    connection = Mock()
+    monkeypatch.setattr(bs, "HTTPSConnection", connection)
+    with bs.session("auto", True):
+        bs.event("run_started")
+    connection.assert_not_called()
+    assert capsys.readouterr().out == ""
+    assert not (tmp_path / ".ai-restore").exists()
 
 
 @pytest.fixture

@@ -20,7 +20,7 @@ from http.client import HTTPSConnection
 from pathlib import Path
 
 from . import batch_parent, installation_id, version
-from .better_stack_ingest import PUBLIC_INGESTION
+from .better_stack_ingest import INGESTION
 
 LOG_HOST = "s3006533.eu-central-1a.betterstackdata.com"
 ERROR_HOST = "s3006534.eu-central-1a.betterstackdata.com"
@@ -105,7 +105,7 @@ def _agrees(config):
 def _token(settings, name):
     """The channel's ingestion credential: the environment, the settings file, then the app's own. An empty or
     malformed one turns the channel off."""
-    value = os.getenv("AI_RESTORE_" + name, settings.get(name, PUBLIC_INGESTION[name]))
+    value = os.getenv("AI_RESTORE_" + name, settings.get(name, INGESTION[name]))
     return value if isinstance(value, str) and value.isalnum() and value.isascii() else ""
 
 

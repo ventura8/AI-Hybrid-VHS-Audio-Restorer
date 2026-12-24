@@ -9,7 +9,8 @@
 
 ## Diagnostics
 
-[Better Stack reporting](better_stack.md) is on by default. To turn it off,
+[Better Stack reporting](better_stack.md) is on by default in the release
+packages; a source checkout has no keys and sends nothing. To turn it off,
 set the environment variable `AI_RESTORE_DIAGNOSTICS=0`, or put
 `"enabled": false` in `~/.ai-restore/betterstack.json`. It is not a
 `config.yaml` key. Analytics cover outcomes, retries, elapsed time, the

@@ -22,7 +22,7 @@ INSTALLATION = {"installation_id": "0b8e9a52-6a0f-4a43-8d0c-0b8f7a3f5c11", "pers
 def away_from_the_real_service(monkeypatch, tmp_path):
     """No test reads the real user folder, the shipped credentials or the network."""
     monkeypatch.setattr(bs.Path, "home", lambda: tmp_path)
-    monkeypatch.setattr(bs, "PUBLIC_INGESTION", {"BETTERSTACK_LOG_TOKEN": "shippedLog", "BETTERSTACK_ERROR_KEY": "shippedError"})
+    monkeypatch.setattr(bs, "INGESTION", {"BETTERSTACK_LOG_TOKEN": "shippedLog", "BETTERSTACK_ERROR_KEY": "shippedError"})
     monkeypatch.setattr(bs, "HTTPSConnection", Mock(side_effect=OSError("no network in tests")))
 
 

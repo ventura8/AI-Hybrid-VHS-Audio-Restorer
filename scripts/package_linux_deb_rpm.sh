@@ -32,6 +32,11 @@ APP_DIR="$BUILD_TMP/app"
 mkdir -p "$APP_DIR"
 git archive HEAD | tar -x -C "$APP_DIR"
 
+# The private ingestion keys go into this staged copy only (docs/better_stack.md). They
+# arrive in the environment and are dropped before any packaging tool starts.
+python3 -m scripts.release_ingestion_keys write "$APP_DIR"
+unset BETTERSTACK_LOG_TOKEN BETTERSTACK_ERROR_KEY
+
 # 1. Build .deb package structure
 DEB_ROOT="$BUILD_TMP/deb"
 mkdir -p "$DEB_ROOT$INSTALL_PREFIX"
