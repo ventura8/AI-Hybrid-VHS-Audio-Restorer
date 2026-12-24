@@ -749,7 +749,12 @@ The single-signal excess, including the hum reader, is in
   2.14 runs (`after_deps_20261027`, `v141_final`) stay for the record.
   audio-separator 0.48.0 kept the bytes (3/3 with torch 2.14.1), and 0.49.1
   with transformers 5.25.0 kept them too (3/3 against `v142_torch215`,
-  run `v150_deps`, 2026-12-01; cathar 5/5). v1.5.0 re-based both
+  run `v150_deps`, 2026-12-01; cathar 5/5). 0.49.2 does not keep them: it
+  overlap-adds the RoFormer's windows with a Hann weight in place of Hamming
+  (nulls -32 to -65 dB on five clips, 2026-12-24), so APL's reference is
+  re-based once the ear confirms it; torch 2.16.0 with 0.49.1 kept every
+  sample on the three clips compared. The chunk grid reads only the window's
+  length and step, so it is unaffected. v1.5.0 re-based both
   references on 2026-12-02 for `mux_limiter_latency_compensation`, the one
   change that moves them (isolation renders with it off: APL `r1nc` 3/3
   against `v142_torch215` with two-pass and DTW off, `r2nc` 3/3 with them on;

@@ -224,17 +224,18 @@ files = [
 
 [[package]]
 name = "audio-separator"
-version = "0.49.1"
+version = "0.49.2"
 description = "Easy to use audio stem separation, using various models from UVR trained primarily by @Anjok07"
 optional = false
 python-versions = "!=3.14.1,>=3.10"
 groups = ["ml"]
 files = [
-    {file = "audio_separator-0.49.1-py3-none-any.whl", hash = "sha256:6c4ef3fba2be3508355c13ab870f9d05733f2e5dcccbb2e0c7d0ceffc961bdf9"},
-    {file = "audio_separator-0.49.1.tar.gz", hash = "sha256:df52cb60887d2debfe6171d1fd3c817ebc3d48985b2338ed2902820ab4d4ba85"},
+    {file = "audio_separator-0.49.2-py3-none-any.whl", hash = "sha256:d3e6266b5f7c5799c10ae9e9f42207f8a00febc4cab89db673e12430cc412438"},
+    {file = "audio_separator-0.49.2.tar.gz", hash = "sha256:9781497a38c10edbf5bb4f0313774f3cbb9a36f61a0a6efd251426f15f8956da"},
 ]
 
 [package.dependencies]
+audioread = ">=3.1.0"
 beartype = ">=0.18.5,<0.19.0"
 diffq = {version = ">=0.2", markers = "sys_platform != \"win32\""}
 diffq-fixed = {version = ">=0.2", markers = "sys_platform == \"win32\""}
@@ -6413,4 +6414,4 @@ numpy = ">=1.20.0"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.13"
-content-hash = "a2ccd8b4353b6fae24d4efb016deba94938110f3f490203e5465adf324f97bca"
+content-hash = "3cf7d88e564e00a322319a06608cae6dee2204a5cd913f166d9f9f00ebc0eae1"
