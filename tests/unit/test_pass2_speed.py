@@ -139,7 +139,7 @@ def test_memory_freed_after_the_incumbent_lets_cathar_run_beside_apl(planned, mo
     import threading
 
     answers = iter([False, late])
-    ran = {}
+    ran, logged = {}, []
 
     def alternate(*args):
         name = args[1] if isinstance(args[0], dict) else args[3][0]
@@ -147,6 +147,7 @@ def test_memory_freed_after_the_incumbent_lets_cathar_run_beside_apl(planned, mo
         return Path(f"{name}.wav")
 
     monkeypatch.setattr(two_pass_parallel, "beside_ok", lambda *_a: next(answers))
+    monkeypatch.setattr(two_pass_parallel, "log_msg", logged.append)
     monkeypatch.setattr(ram_reservations, "budget_gb", lambda: 64.0)
     monkeypatch.setattr(ram_reservations, "headroom_gb", lambda: (64.0, 64.0))
     monkeypatch.setattr("modules.two_pass.render_incumbent", lambda *_a: SimpleNamespace(engine=APL))
@@ -155,6 +156,7 @@ def test_memory_freed_after_the_incumbent_lets_cathar_run_beside_apl(planned, mo
     incumbent = two_pass_parallel.tape_renders("o.wav", "f", APL, {}, 8.0)
     assert list(incumbent.alternates.items()) == [("p_apl", Path("p_apl.wav")), ("p_cathar", Path("p_cathar.wav"))]
     assert len(set(ran.values())) == threads
+    assert any("Memory is free after the incumbent" in line for line in logged) == late
     assert not ram_reservations.held_gb()
 
 
@@ -197,6 +199,34 @@ def test_the_waves_of_one_repair_share_one_pool(monkeypatch):
     counts.append((_Pool.started, _Pool.closed))
     assert waves == [_doubled(jobs), _doubled(jobs), [2]]
     assert counts == [(1, 0), (1, None), (2, 2)]
+
+
+def test_a_whole_repair_opens_one_pool_and_closes_it_before_settling(monkeypatch):
+    """`repair_array` itself holds the scope: its passes share the workers, which are gone when the settle step runs."""
+    monkeypatch.setattr(_Pool, "started", 0)
+    monkeypatch.setattr(_Pool, "closed", 0)
+    monkeypatch.setattr(verified_repair, "ProcessPoolExecutor", _Pool)
+    monkeypatch.setattr(verified_repair, "_repair_job", lambda job: job)
+    monkeypatch.setattr(verified_repair.multiprocessing, "parent_process", lambda: None)
+    jobs = list(range(verified_repair.PARALLEL_MIN))
+    settled = []
+
+    def passes(_original, _audio, events, *_rest):
+        for _pass in range(3):
+            assert verified_repair._run_jobs(jobs) == jobs
+        return 1, events
+
+    def settle(_original, repaired, *_rest):
+        settled.append((_Pool.started, _Pool.closed))
+        return repaired
+
+    monkeypatch.setattr(verified_repair, "_repair_passes", passes)
+    monkeypatch.setattr(verified_settle, "settle", settle)
+    source, _repaired, events = _noisy_tape()
+    defect_map = {"version": 2, "sample_rate": 8000, "events": events}
+    _out, kept = verified_repair.repair_array(source, 8000, defect_map)
+    assert kept == 1
+    assert settled == [(1, 1)]
 
 
 def _noisy_tape():

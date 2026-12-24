@@ -100,6 +100,7 @@ def _late_alternates(original, folder, engine, incumbent, duration):
     if _late_overlap(engine, original, duration):
         with ram_reservations.tape_pair(_pair_gb(_seconds(original, duration))) as admitted:
             if admitted:
+                log_msg("    [Two-pass] Memory is free after the incumbent: the cathar candidates run beside the APL ones.")
                 return _alternates_beside(original, folder, engine, incumbent, duration)
     return two_pass_switch.render_alternates(original, folder, incumbent, duration)
 
