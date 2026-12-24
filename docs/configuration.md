@@ -527,7 +527,8 @@ the row-to-row steps (never under 0.25 units squared), the hazard
 cuts when the posterior's likeliest run holds it for the 2 s minimum scene
 and some column steps a unit across it. The refinement, the snap, the
 local-step rule at the final row, the programme minimum and the ramp merge
-then apply unchanged. It is not judged by the AI ear yet.
+then apply unchanged. The AI ear tripped `bocpd` (screen BOCPD, held-out 3
+material and 4 strict trips), so the default stays `pelt`.
 
 The detector keeps the posterior's 128 likeliest runs and reads each run's
 posterior variance from a table by run length, so a row costs a few numpy
@@ -927,9 +928,8 @@ whine the deck recorded onto the tape, before any scan or render reads it:
   copied as it is. The rule is this project's inference, not
   a published one: Pastuszak 2008 tracked the NTSC MTS stereo pilot, not line
   whine, and states no such rule, and where a line whine comes from (a CRT in
-  the room, leaking sync) is UNVERIFIABLE (the v2 research fact-check,
-  `D:/ai_restore_work/v2_research/VERIFIED.md`, not in the repository, the
-  04 rows). The
+  the room, leaking sync) is UNVERIFIABLE (the v2 research fact-check
+  of 2026-12-02). The
   0.02 % floor, r and slope bounds are this module's own, set on synthetic
   tape; a deck's linear-track W&F is 0.2-0.4 % WRMS (Panasonic under 0.2 % at
   SP, 0.3 % LP, 0.4 % SLP; Audio 11/1984 measured 0.39 %).
@@ -1804,8 +1804,8 @@ its own hum series and finds its own glitch train.
 
 - Head-switch buzz (`modules/headswitch_buzz.py`). The fundamental is the
   video field rate, 50 Hz or 59.94 Hz, one switch per field (IEC 60774-1;
-  hifi-decode's `headswitch_hz = field_rate`, the v2 research fact-check,
-  `D:/ai_restore_work/v2_research/VERIFIED.md`, not in the repository, 8). The
+  hifi-decode's `headswitch_hz = field_rate`, the v2 research fact-check of
+  2026-12-02). The
   outlier envelope (the prediction residual read both ways, the smaller kept) is
   searched for the strongest comb within hifi-decode's Â±10 % of either rate,
   folded on its period, and each glitch is found to the sample within 200 Âµs
@@ -2815,7 +2815,7 @@ shipped settings, whose music model is empty, keep 32). The rate is
 provisional: it rests on the tree's RSS on CUDA, not its private commit,
 and waits for a re-measure of one chunk. The whole `auto` process tree on
 a 65 min tape, the RoFormer in two 33 min chunks, peaked at 6.37 GB
-(`D:/ai_restore_work/v151_longtape/mem_auto.csv`, t=139-517 s): that whole
+(measured 2026-12-02/03, t=139-517 s): that whole
 peak charged to one chunk reads 11.6 GB per hour, doubled for margin and
 rounded up, 24. The chunk length itself is unchanged. Otherwise the
 render is not queued and the serial flow renders it after the APL render,
@@ -2966,7 +2966,7 @@ programme still thins: 004 -10.89 to -11.08 dB and Sabina 12.6.1997 -17.56
 to -18.03 (`dsp.hiss_prog_kept_soft_db`); held-out gutsy-subs -15.3 to
 -16.18, Sesame Street -7.42 to -8.94, detn-e9 -15.21 to -16.19. The pause
 hiss rose on vhs_bingo, `dsp.hiss_pause_excess_db` 1.07 to 1.5. Both keys
-stay off (`D:/ai_restore_work/v152/screen_C.txt`).
+stay off.
 
 OM-LSA gain (set 06, 2026-12-04) tripped no material guard and 13 strict
 ones, all on the same soft-programme dulling guard, every one lower: 000
@@ -3036,8 +3036,7 @@ key); `two_pass_model_candidates` only lists the extra models it may offer.
 settings; it is not user-facing.
 
 **Long tapes and memory** (measured 2026-12-02/03 on a 65.4 min, 1.09 h,
-stereo 48 kHz tape, `D:/ai_restore_work/v151_longtape/mem_cathar.csv`
-and `D:/ai_restore_work/v151_longtape/mem_auto.csv`): cathar peaked at
+stereo 48 kHz tape): cathar peaked at
 50.2 GB, in its whole-file SPADE declip: the summed RSS of both per-channel
 processes, about 25.3 GB each, on the 65.4 min declip input (42.9 GiB per hour,
 `CATHAR_RAM_GB_PER_HOUR`
@@ -3097,8 +3096,8 @@ them:
   at its own span inside the whole-tape render, before the noise prints are
   learned, so a repair no longer needs a group render to reach the output.
 
-Why: in v1.5.1's campaign the incumbent gate let 3 of 87 groups win
-(`D:/ai_restore_work/v151_v2_confirm/TWO_PASS_WINS.md`). Of the
+Why: in v1.5.1's campaign the incumbent gate let 3 of 87 groups win.
+Of the
 better-scoring group renders, 87 were blocked by `hiss_prog_kept_soft_db`
 alone, 37 by `balance_top_db` and 30 by `hiss_pump_db`, the same groups on
 every screen: a scene rendered alone loses the whole-tape print and level,
@@ -3107,8 +3106,7 @@ and takes soft programme with the hiss.
 Screen against the current release. The v1.5.1 screens were compared with
 v1.5.0's baselines; read again against a v1.5.1 no-switch reference,
 defect repair (screen 01) turns from a trip into a tie, while the other
-screens' trips stay the switches' own
-(`D:/ai_restore_work/v151_v2_confirm/BASELINE_ARTIFACT_TRIPS.md`). A
+screens' trips stay the switches' own. A
 campaign screen renders the current release with no switch first and
 judges every switch against those renders.
 
@@ -4209,14 +4207,14 @@ goes before `highpass=f=2`; when it does not, there is no `adeclip`.
 reading. Re-probed 2026-12-07 (stereo 440 Hz tones): overshoot and the DC offset
 no longer fire, clips at 0.7 and 1.0 do; `adeclip` first took their peaks to
 0.870 and 1.328, after the blocker to 0.706 and 1.013
-(`tests/unit/test_v152_clip_verdict.py`). It waits for the ear's screen
-(`flags_CLIPV.txt`).
+(`tests/unit/test_v152_clip_verdict.py`). The ear's screen CLIPV tied
+it: no trip, and no reading better.
 
 `analog` tripped the ear's screen (CLIPA, rendered at 09e17934, after
 review fixes 9 to 11): local 1 material and 3 strict (002's hiss islands
 0.0 to 0.42; 015_Inregistrari_Sabina `hiss_prog_excess_db` 1.3 to 1.86
 and `hiss_pause_excess_db` 46.39 to 46.76; hiss worse on 4), IA 1
-material. `declip_verdict` stays `count`; `plateau` waits for CLIPV.
+material. `plateau` tied (CLIPV), so `declip_verdict` stays `count`.
 
 A plateau counts only where the waveform leaves it on its own slope: both
 neighbours stay on the rail's polarity (a 0.3 square tone jumps to the
@@ -4536,7 +4534,8 @@ partial-step, cosine, dithered, step and 8-bit staircase pedestals):
   `cathar_declip_threshold_mode: detected` (`channel_thresholds`, through
   `measured_plateaus`). Neither runs at the defaults.
 
-It waits for the ear's screen.
+The CLIPV and DECLIPT screens rendered before these fixes and CLIPA after
+them. None earned a default, so both keys stay as they are.
 
 ## auto_pure_linear Hiss After the Neural Stage
 
@@ -5178,8 +5177,7 @@ output keeps its samples and its name). They reach both engines' suppressor:
   2.8). It now reads 6.9, 2.1 and 0.2 dB low (median 7.8, 2.5 and 0.3). The
   remainder under 10 dB is the ML power's clip at -27 dB, not the log
   average. The v2 research fact-check
-  (`D:/ai_restore_work/v2_research/VERIFIED.md`, not in the repository) does
-  not cover this correction.
+  of 2026-12-02 does not cover this correction.
   An exact inverse of that clip's bias read within 0.3 dB at every SNR, but
   it raised the musical-noise proxy from 4.6 to 20.4 dB^2 (the shipped
   estimator 11.7) and the hiss left in the pauses from -67.4 to -61.2 dB, so

@@ -7,6 +7,8 @@ the Antigravity agent system.
 
 - [code-linter/SKILL.md](code-linter/SKILL.md): Linting, static analysis, TOML
   formatting, PowerShell analysis, security audits, and Radon metrics.
+- [coderabbit-review-wave/SKILL.md](coderabbit-review-wave/SKILL.md): Checking
+  and resolving a whole CodeRabbit review wave, then validating on hardware.
 - [pipeline-runner/SKILL.md](pipeline-runner/SKILL.md): Local pipeline execution
   (`./run_pipeline_locally.sh` on Linux/macOS, `./run_pipeline_locally.ps1` on
   Windows) and failure diagnosis.
@@ -37,7 +39,7 @@ the Antigravity agent system.
   Piper fixture generation, accelerator audit, and opt-in hardware validation.
 - [output-quality-harness/SKILL.md](output-quality-harness/SKILL.md): The "AI
   human ear": listener-like scoring, calibration, real-tape tuning and the
-  self-driving loop that asks the user only at its plateau. Ear v3 adds the
+  self-driving loop, whose plateau the ear alone confirms. Ear v3 adds the
   capture profile and the balance, absolute-sibilance, pause-residual,
   gain-ride, sync and time-base readings (R12,
   `restoration_quality/timebase_metrics.py`: DTW holds, 40 ms plateaus and
@@ -136,7 +138,20 @@ the Antigravity agent system.
     `scripts/confirm_presets_resume.py`; an input the app skips ("nothing
     to restore") is counted in `render_skips.json`, not failed
     (`scripts/confirm_presets_skips.py`); `--rv2-root` runs its rv2 step
-    on a joined set;
+    on a joined set; a one-scene tape's render is reused across defect-map
+    screens (`scripts/confirm_presets_local_skip.py`), `--mode cathar`
+    renders both sides in cathar (`scripts/confirm_presets_mode.py`), and
+    the idle wait lists processes off Windows with psutil
+    (`scripts/confirm_presets_processes.py`);
+  - `scripts/render_receipts.py` (a module of the confirmation and tuning
+    drivers): keeps the output of a failed or unfinished batch out of their
+    caches until a retry succeeds;
+  - `scripts/measure_verified_repair.py`
+    (`python -m scripts.measure_verified_repair --clean-root DIR`): verified
+    repair alone on synthetic defects, scored against the clean audio (CPU,
+    no engine; `--detected` uses the real defect map). It paints the defects
+    with `scripts/measure_verified_inject.py` and scores them with
+    `scripts/measure_verified_score.py`;
   - `scripts/make_realistic_fixtures_v2.py --breathing-v2 N`: the opt-in
     `breathing_v2` class (audible compander breathing, 6-12 dB) that
     realistic-v2's `breathing` cannot show; every other fixture keeps its

@@ -20,7 +20,8 @@ has its own architecture page: `docs/ai_human_ear_architecture.md`.
 
 `modules/vhs_analysis.py` reads the whole tape once. The segmenter groups
 scenes with similar noise. `modules/two_pass.py` keeps the usual full
-restoration as the incumbent. The two planned whole-tape versions compete with it.
+restoration as the incumbent. The two planned whole-tape versions compete
+with it.
 
 **Whole-tape region selection (the default since v1.5.2).** Pass 1
 analyses the tape once. Pass 2 keeps the usual whole-tape restoration as
@@ -40,7 +41,7 @@ these keys:
 `two_pass_engine_ear_pick: true` and both gate keys `false`.
 
 `modules/verified_repair.py` shares a repaired source between the planned
-versions. It leaves the incumbent alone. The optional defect gate can
+versions. It leaves the incumbent alone. The defect gate can
 break a ranking tie on fewer audible defects. `modules/region_blend.py`
 blends spectral magnitudes at region edges over 0.5 s by default. The
 finished track is synced and muxed once.
@@ -69,6 +70,25 @@ sample for sample. Round two was not timed.
   mastering, and container muxing.
 - `modules/processing_job_share.py`: two-pass reuse of identical
   pre-conditioning, ffmpeg and neural work within one job.
+- `modules/cathar_cache.py`: the sidecar that lets a cathar step be reused,
+  keyed on its command and its input's SHA-256.
+- `modules/event_repair.py`: repair of each mapped defect at its span.
+  `modules/event_repair_lsar.py` holds its least-squares AR interpolation of
+  gaps and clipped runs.
+- `modules/verified_repair.py`: the planned versions' repair, each event
+  checked by the ear. Its parts:
+  - `modules/verified_evidence.py`: asks for local proof in the waveform
+    before a detected event is repaired;
+  - `modules/verified_mutes.py`: finds digital mutes missing from the map;
+  - `modules/verified_trim.py`: trims an over-wide crackle span to its
+    clicks;
+  - `modules/verified_attempts.py`: the escalating attempts for one event;
+  - `modules/gap_synthesis.py`: continues the programme across a long mute
+    from its edges;
+  - `modules/verified_guard.py`: refuses an attempt that harms what is
+    around it;
+  - `modules/verified_cache.py`: publishes the repaired source once, for both
+    planned versions.
 - `modules/sync.py`: cross-correlation shift and DTW alignment.
 - `modules/ui.py`: interactive input handling and startup banner.
 - `modules/utils.py`: logging, progress rendering, subprocess handling, media

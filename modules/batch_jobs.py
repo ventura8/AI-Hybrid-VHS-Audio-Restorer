@@ -51,7 +51,7 @@ OTHER_BASE_RAM_GB = 3.0
 RAM_GB_PER_HOUR = 7.2
 # The MDXC (Mel-RoFormer) separator's host RAM per hour of its chunk, for scheduling only (`apl_render_peak_gb`):
 # the whole process tree of `auto` on a 65 min tape, denoised by `denoise_mel_band_roformer_aufr33` in two 33 min
-# chunks, peaked at 6.37 GB (`D:/ai_restore_work/v151_longtape/mem_auto.csv`, `run_auto.log`, t=139-517 s). Charging
+# chunks, peaked at 6.37 GB (measured 2026-12-02/03, t=139-517 s). Charging
 # that whole peak to one 33 min chunk reads 11.6 GB/h; doubled for margin, 23.2, rounded up to 24. The VR (UVR)
 # models keep `denoise_chunking.HOST_GB_PER_HOUR` (32), which also still sets the chunk length. Provisional: the
 # 6.37 GB is the tree's RSS on CUDA, not its private commit; re-measure one chunk with `tree_private_gb`.
