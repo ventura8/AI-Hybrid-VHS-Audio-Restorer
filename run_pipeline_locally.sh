@@ -78,7 +78,8 @@ echo "==> Step 11: Run Bandit Security Scan"
 invoke_poetry run bandit -ll -ii -r modules restore_audio_hybrid.py scripts/apply_patches.py
 
 echo "==> Step 12: Run pip-audit Dependency Scan"
-invoke_poetry run pip-audit
+# One exception, approved for v1.5.2 (AGENTS.md section 3); drop it with a fixed Pillow.
+invoke_poetry run pip-audit --ignore-vuln CVE-2026-137940
 
 echo "==> Step 13: Run Radon Cyclomatic Complexity & Maintainability Gates (CC grade A, MI >= 20)"
 invoke_poetry run radon cc modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts tests/tooling -s > radon-report.txt

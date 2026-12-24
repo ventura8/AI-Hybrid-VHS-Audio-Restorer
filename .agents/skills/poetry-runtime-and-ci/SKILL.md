@@ -275,7 +275,7 @@ poetry install --with dev --verbose
 ### 5. Audit Dependencies for Vulnerabilities
 
 ```powershell
-poetry run pip-audit
+poetry run pip-audit --ignore-vuln CVE-2026-137940
 ```
 
 pip-audit audits every package installed in `.venv`, not only the lock. The

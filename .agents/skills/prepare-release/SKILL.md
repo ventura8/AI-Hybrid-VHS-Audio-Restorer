@@ -232,7 +232,10 @@ Rules that the pins encode, and that a bump must respect:
 
 - A `pip-audit` finding with no fix version is still a finding: look the
   advisory up (`https://api.osv.dev/v1/vulns/<ID>`) for `last_affected`, and
-  bump past it. Never add `--ignore-vuln` to the gate.
+  bump past it. Never add `--ignore-vuln` to the gate on your own. The one
+  there, CVE-2026-137940 (Pillow), was approved by the user on 2026-12-24
+  because no fixed release existed: at every release, look for a fixed Pillow
+  first and drop the exception with it.
 
 Then relock, install, and let the gate prove the result. Poetry's own solver
 takes every bump, the ones that change the dependency graph (torch,

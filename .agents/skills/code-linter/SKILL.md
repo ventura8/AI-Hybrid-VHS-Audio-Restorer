@@ -66,7 +66,7 @@ Invoke-ScriptAnalyzer -Path .\.github\scripts\Invoke-PowerShellLint.ps1 -Severit
 
 ```powershell
 poetry run bandit -ll -ii -r modules restore_audio_hybrid.py scripts/apply_patches.py scripts/batch_restore.py
-poetry run pip-audit
+poetry run pip-audit --ignore-vuln CVE-2026-137940
 ```
 
 ### 6. Radon Maintainability and Cyclomatic Complexity Gates

@@ -75,7 +75,7 @@ if ($tomlFiles.Count -gt 0) {
 }
 .\.venv\Scripts\python.exe -m poetry run bandit -ll -ii -r modules `
     restore_audio_hybrid.py scripts/apply_patches.py
-.\.venv\Scripts\python.exe -m poetry run pip-audit
+.\.venv\Scripts\python.exe -m poetry run pip-audit --ignore-vuln CVE-2026-137940
 .\.venv\Scripts\python.exe -m poetry run radon cc `
     modules `
     tests\conftest.py tests\unit tests\integration restore_audio_hybrid.py `

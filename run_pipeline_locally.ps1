@@ -264,7 +264,8 @@ try {
     }
 
     Invoke-Step "Run pip-audit" {
-        Invoke-PoetryCommand @("run", "pip-audit")
+        # One exception, approved for v1.5.2 (AGENTS.md section 3); drop it with a fixed Pillow.
+        Invoke-PoetryCommand @("run", "pip-audit", "--ignore-vuln", "CVE-2026-137940")
     }
 
     Invoke-Step "Run Radon cyclomatic complexity report" {

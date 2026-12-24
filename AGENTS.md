@@ -769,6 +769,11 @@ This runner orchestrates the complete local/CI quality gate set:
 1. **Static Analysis & Linting**: `ruff`, `flake8`, and `pylint`.
 1. **TOML Configuration Formatting**: `taplo fmt --check`.
 1. **Security & Vulnerability Gates**: `bandit -ll -ii` and `pip-audit`.
+   `pip-audit` leaves out one advisory, CVE-2026-137940 in Pillow (the user,
+   2026-12-24): its `ImageMath` can crash on a crafted image, no fixed
+   release existed, and the app never imports Pillow. Remove the exception
+   from CI and both runners once a fixed Pillow can be locked. Any other
+   exception needs the user's own approval.
 1. **Complexity & Maintainability**: Radon CC (Grade A $\\le 5$) and Radon MI
    (Grade A $\\ge 20$).
 1. **Markdown Quality**: Read-only `mdformat --check` validation and
