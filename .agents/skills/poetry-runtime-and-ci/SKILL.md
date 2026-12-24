@@ -104,13 +104,13 @@ The rules that keep the solve at seconds:
   (2026-12-24) they cover Windows too, and cuBLAS is split: on Linux torch
   itself pins 13.4.3.11, which has no Windows wheel; on Windows the `cublas`
   extra of cuda-toolkit 13.2.2 pins 13.4.1.3. nvrtc is 13.2.86 and cuSPARSE
-  12.7.10.12 on both. The markers are torch's own (`platform_system == 'Linux'`, `platform_system == 'Windows'`); `sys_platform` markers fail the
-  solve or leave phantom entries (both tried). They change only when torch's
-  own requirements do: read them from the `.metadata` file beside the wheel
-  on the PyTorch index (torch 2.15.0+cu132 also required cuda-toolkit 13.2.2;
-  2.14.1+cu130 required 13.0.3). A
-  stale pin fails `poetry lock` in
-  about 2 s with a message naming the version cuda-toolkit wants.
+  12.7.10.12 on both. The markers read `platform_system`, as torch's own do;
+  `sys_platform` markers fail the solve or leave phantom entries (both tried).
+  They change only when torch's own requirements do: read them from the
+  `.metadata` file beside the wheel on the PyTorch index (torch 2.15.0+cu132
+  also required cuda-toolkit 13.2.2; 2.14.1+cu130 required 13.0.3). A stale
+  pin fails `poetry lock` in about 2 s with a message naming the version
+  cuda-toolkit wants.
 - cuda-toolkit's own duplicate requirements still make 19 of the 22 override
   rounds. That is upstream metadata and costs a few seconds.
 - Windows, since torch 2.16: the wheel no longer ships CUDA DLLs in
