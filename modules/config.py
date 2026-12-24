@@ -1134,7 +1134,8 @@ VALID_CRT_DETECT_MODES = {"head", "welch"}
 
 # Pass 1's cut search (modules/vhs_segments.py): 'pelt', the penalised binary segmentation every v1.5 release ran (so
 # every output keeps its bytes), or 'bocpd', Adams & MacKay's Bayesian online change-point detector (hazard
-# 1/two_pass_bocpd_lambda); both keep the rule that a cut stands only on a local step at its final row. Not yet judged.
+# 1/two_pass_bocpd_lambda); both keep the rule that a cut stands only on a local step at its final row. The AI
+# ear tripped 'bocpd' (screen BOCPD, held-out 3 material), so 'pelt' stays.
 VALID_TWO_PASS_SEGMENTERS = {"pelt", "bocpd"}
 
 # The scan's mains vote (modules/filters.py, every mode's scan; it sets the pre-conditioning's Q 15 notches at the
@@ -1498,7 +1499,7 @@ def _load_config():
         # output keeps its bytes) or the whole file's averaged spectrum ('welch',
         # VALID_CRT_DETECT_MODES); not yet judged by ear.
         "crt_detect_mode": "head",
-        # Pass 1's cut search ('pelt', every release's, or 'bocpd'; VALID_TWO_PASS_SEGMENTERS); not yet judged by ear.
+        # Pass 1's cut search ('pelt', every release's, or 'bocpd'; VALID_TWO_PASS_SEGMENTERS); the ear tripped bocpd.
         "two_pass_segmenter": "pelt",
         # The scan's mains vote: the first 32768 samples' single-bin vote ('head', every release's, so every
         # output keeps its bytes) or that vote confirmed by the whole analysed signal's harmonic excess

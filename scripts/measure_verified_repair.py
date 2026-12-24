@@ -8,6 +8,8 @@ defect map instead of handing the injected spans. The report is, per kind,
 the share of audible events made inaudible, new audible events (target 0),
 the error at the event against the clean reference before and after, every
 event that stays audible and why, and dropouts by length and loudness.
+
+`artifacts/` is not tracked: a git worktree without it needs `--clean-root`.
 """
 
 import argparse
@@ -30,7 +32,7 @@ from modules.ear import hum_line
 from scripts import measure_verified_inject as inject
 from scripts import measure_verified_score as score
 
-DEFAULT_CLEAN = Path(r"C:\Users\ventu\Projects\AI-Hybrid-VHS-Audio-Restorer\artifacts\realistic-v2")
+DEFAULT_CLEAN = Path(__file__).resolve().parent.parent / "artifacts" / "realistic-v2"
 KINDS = ("click", "crackle", "dropout", "clip", "hum")
 MAX_WORKERS = 4
 DEFAULT_LIMIT = 12

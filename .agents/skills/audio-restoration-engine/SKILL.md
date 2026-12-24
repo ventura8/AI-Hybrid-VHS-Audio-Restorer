@@ -2347,7 +2347,11 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   (1-2 ms floor frames) are kept by the map without lowering the 3 ms
   ordinary-hole floor (`defect_levels`, revision 4). The incumbent is
   never changed. Measure with `scripts/measure_verified_repair.py`
-  (`--detected` uses the real map).
+  (`--detected` uses the real map; defects painted by
+  `measure_verified_inject.py`, scored by `measure_verified_score.py`). It
+  reads the checkout's `artifacts/realistic-v2`, which is not tracked: a
+  worktree without it needs `--clean-root`. The module map is in
+  `docs/architecture.md`.
 - Whole-tape repair and print (screens AB, RBP, GAP):
   `two_pass_whole_repair` carries the defect map's click, crackle, clip and
   dropout events into the incumbent single pass, so the repair runs only at

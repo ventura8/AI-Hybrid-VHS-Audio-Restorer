@@ -154,7 +154,7 @@ for research use by the user's decision of 2026-10-08.
   the emptied body. `experiments/run_autotune_v3_apl_sibilance.cmd` reruns
   APL from the shipped defaults with mix up to 1.0 and the crossover 2-5 kHz.
   A plateau sitting on the edge of a knob's grid is not a plateau: widen the
-  grid before asking the user.
+  grid before confirming it.
 - A plateau whose outputs barely differ is not a result. The v3 sibilance
   loop (2026-10-06) accepted mix 0.9 then 1.0 and stopped, but its final
   differed from the v2 plateau by -70..-100 dBFS on 0.5-32% of the samples:
@@ -3364,6 +3364,10 @@ any other key that acts outside two-pass (scanner, pre-conditioning,
 chain, suppressor, polish, mux) belongs in it too. `run_phase_crt.cmd`
 and `run_phase_v2b.next5.cmd` pass the switch on their ia, rv2 and
 rv2joined steps.
+
+`scripts/render_receipts.py` keeps a failed or unfinished batch's outputs out
+of the confirmation and tuning caches: a receipt is written before the batch
+and cleared only when it exits 0 with every expected file.
 
 The local step's one-scene skip (`scripts/confirm_presets_local_skip.py`,
 2026-12-13, speedup item 6): when every `--feature` key is a defect-map

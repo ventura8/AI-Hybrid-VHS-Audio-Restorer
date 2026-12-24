@@ -94,7 +94,7 @@ skill holds the readings, their status and the measured facts behind them.
    no usable output aside with a `render failure:` line naming each tape's
    first `[Error]`, goes on, and ends such a round's plateau with "N
    render(s) failed, their moves untried": that plateau is not proven, so
-   fix the cause and rerun before asking the user to listen. The
+   fix the cause and rerun before confirming it with the ear. The
    incumbent failing, or three failures in a row, still stops the run, and
    so does a drive under the tapes, the loop's folder or the stage cache
    with less than 40 GB free, before the render (`MIN_FREE_GB`); a failure

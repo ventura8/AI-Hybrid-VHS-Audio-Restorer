@@ -3,8 +3,8 @@
 A RIFF WAV holds its sizes in 32 bits. Past 4 GiB of samples (3.38 h of stereo float at 44.1 kHz, 3.11 h at
 48 kHz) ffmpeg's wav muxer, by default `-rf64 never`, and libsndfile's WAV writer both write 0xFFFFFFFF: ffmpeg
 reads such a file to its end, but soundfile reads 536,870,911 frames and stops, so every stage that reads with
-soundfile silently drops the tape's tail. Measured on a 3.6 h 48 kHz stereo float file (2026-12-04,
-D:/ai_restore_work/v151_v2_confirm/WAV_RF64.md): 622,080,000 frames written, 536,870,911 read.
+soundfile silently drops the tape's tail. Measured on a 3.6 h 48 kHz stereo float file
+(2026-12-04): 622,080,000 frames written, 536,870,911 read.
 
 - ffmpeg writers take `ffmpeg_rf64_args(source, rate, ffprobe)`: nothing (today's bytes) when the output fits a RIFF WAV,
   `RF64_AUTO_ARGS` when it may not. `-rf64 auto` alone writes a 28-byte JUNK chunk into every WAV at any size,

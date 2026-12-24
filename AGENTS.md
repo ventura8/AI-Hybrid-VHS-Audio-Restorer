@@ -991,6 +991,8 @@ The repository defines the following modular skills in `.agents/skills/`.
 
 - [code-linter](.agents/skills/code-linter/SKILL.md): Comprehensive multi-linter
   rules and commands without suppressions.
+- [coderabbit-review-wave](.agents/skills/coderabbit-review-wave/SKILL.md):
+  Resolving a whole CodeRabbit review wave, hardware validation included.
 - [pipeline-runner](.agents/skills/pipeline-runner/SKILL.md): Execution and
   diagnosis of `./run_pipeline_locally.sh` (Linux/macOS) or the Windows command
   `powershell -NoProfile -ExecutionPolicy Bypass`
