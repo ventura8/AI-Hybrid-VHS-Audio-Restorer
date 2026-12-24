@@ -210,16 +210,16 @@ def test_a_kept_region_muxes_the_single_pass_itself(tmp_path, monkeypatch, paral
     np.testing.assert_array_equal(muxed[0], held[0])
 
 
-def _level(_source, _render):
+def _level(_source, _render, _tape=None):
     from modules.ear import judge
 
     return judge.Verdict({"hiss_prog_excess_db.output.median": 2.0}, [], 2.0, 0.1)
 
 
-def _cathar_wins(_source, render):
+def _cathar_wins(_source, render, _tape=None):
     from modules.ear import judge
 
-    value = 0.0 if "region_cathar" in str(render) else 2.0
+    value = 0.0 if "region_cathar" in str(render) or "whole_blend" in str(render) else 2.0
     return judge.Verdict({"hiss_prog_excess_db.output.median": value}, [], value, 0.1)
 
 

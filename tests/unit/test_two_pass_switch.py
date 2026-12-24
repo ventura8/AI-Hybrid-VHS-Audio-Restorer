@@ -34,7 +34,8 @@ def make_tape(tmp_path, monkeypatch):
     install_fakes(monkeypatch, SCALE, DISTANCE, SEEN)
     learned = _wav(tmp_path / "learned.wav", np.zeros(4))
     monkeypatch.setattr(cathar, "_learned_print", lambda *_a: learned)
-    for name, value in {"TWO_PASS_CANDIDATES": [], "TWO_PASS_CONCURRENT_CATHAR": False, "TWO_PASS_ENGINE_EAR_PICK": False}.items():
+    switches = {"CANDIDATES": [], "CONCURRENT_CATHAR": False, "ENGINE_EAR_PICK": False, "JUDGE_OWN_SPAN": False}
+    for name, value in ((f"TWO_PASS_{key}", value) for key, value in switches.items()):
         monkeypatch.setattr(two_pass.cfg, name, value)
     return original
 

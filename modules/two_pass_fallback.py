@@ -5,6 +5,7 @@ restoration to fall back on:
 
 - a group's or a cluster's gate fails: its groups keep their incumbent span (`held_gate`, then `keep_failed`), every
   other group keeps its own choice;
+- the whole-tape check of the blend fails: every version it was to clear goes back (`held_whole_check`);
 - the renders, the stitch or the blend fail: the whole tape takes the incumbent (`whole_tape`).
 
 `memory_guard.reraise_unrecoverable` runs first each time: out of memory or a vanished work file still fails the
@@ -51,6 +52,17 @@ def held_clusters(groups, gates):
         memory_guard.reraise_unrecoverable(exc)
         _warn("the cluster or whole-file gates", exc, "undecided groups")
         _mark_failed([group for group in groups if group.pending])
+
+
+def held_whole_check(groups, check):
+    """`check()` of the blended tape; on a recoverable error no blend was cleared, so every chosen version goes back."""
+    try:
+        check()
+    except Exception as exc:
+        memory_guard.reraise_unrecoverable(exc)
+        chosen = [group for group in groups if group.engine != INCUMBENT]
+        _warn("the whole-tape check", exc, _names(chosen))
+        _mark_failed(chosen)
 
 
 def _mark_failed(groups):

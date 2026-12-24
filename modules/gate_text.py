@@ -19,7 +19,7 @@ import re
 HELD_GATE = "held for the cumulative check"
 GATE_LINE = re.compile(r"\[Two-pass\] Incumbent gate: (" + HELD_GATE + r"|\S+) \((.*)\)")
 EAR_PICK = re.compile(r"\[Two-pass\] Ear pick: (\S+) \(rule (\S+); (.*?)\)(?: replay (\{.*\}))?\s*$")
-GATE_ENTRY = re.compile(r"(\S+) (unread|-?[\d.]+)(?: (trips|moved) (\S+)| (tie))?$")
+GATE_ENTRY = re.compile(r"(\S+) (unread|-?[\d.]+)(?: (trips|moved|damages|missing reading|unread on incumbent) (\S+)| (tie))?$")
 
 
 def verdict_text(name, verdict):
@@ -33,10 +33,17 @@ def reading_names(keys):
     return ",".join(key.split(".", 1)[0] for key in keys)
 
 
-def gate_text(name, verdict, held, choice):
-    """A gate candidate's distance and why it lost to the incumbent `held`. Nothing for the pick or an unread render."""
+def gate_text(name, verdict, held, choice, damaged=None):
+    """A gate candidate's distance and why it lost to the incumbent `held`: the defect kinds it damages (`damaged`,
+    `modules/ear/defect_damage.py`), else its guards. Nothing for the pick or an unread render."""
     distance = "unread" if verdict.distance is None else f"{verdict.distance:.2f}"
-    return f"{name} {distance}" + ("" if name == choice or verdict.distance is None else gate_reason(verdict, held))
+    return f"{name} {distance}" + ("" if name == choice else _lost_text(verdict, held, damaged))
+
+
+def _lost_text(verdict, held, damaged):
+    if damaged:
+        return f" damages {','.join(damaged)}"
+    return "" if verdict.distance is None else gate_reason(verdict, held)
 
 
 def gate_reason(verdict, held):
@@ -50,10 +57,12 @@ def gate_reason(verdict, held):
 
 
 def _refusal(verdict, held, judge):
-    """The first of: the guards tripped, the bound guard readings lost, the move guards moved worse (empty: none)."""
+    """The first of: the guards tripped, the bound guard readings lost, the hiss the incumbent
+    did not read, the move guards moved worse (empty: none)."""
     for label, keys in (
         ("trips", judge.bound_trips(held, verdict)),
         (judge.MISSING_READING, judge.missing_readings(held, verdict)),
+        (judge.UNREAD_TRIP, judge.unread_trips(held, verdict)),
         ("moved", judge.moved_worse(held, verdict)),
     ):
         if keys:

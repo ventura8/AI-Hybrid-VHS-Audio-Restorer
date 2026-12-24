@@ -72,6 +72,11 @@ def is_blended(group):
     return group.engine in group.blended
 
 
+def region_key(name):
+    """The render name the gate knows planned version `name` by."""
+    return _blend_key(f"{REGION_PREFIX}{name}")
+
+
 def _blend_key(name):
     """Reserve the same blend key for every group in the cluster."""
     return candidate_key(name, "blend")
@@ -471,7 +476,7 @@ def add_regions(group, folder, rate, incumbent):
     if incumbent is None:
         return
     for name, wav in incumbent.alternates.items():
-        key = _blend_key(f"{REGION_PREFIX}{name}")
+        key = region_key(name)
         group.renders[key] = _tp().cut_incumbent(wav, group, Path(folder) / f"{presets.candidate_stem(key)}.wav", rate)
         group.strategies[key] = incumbent.strategy
         group.blended.add(key)

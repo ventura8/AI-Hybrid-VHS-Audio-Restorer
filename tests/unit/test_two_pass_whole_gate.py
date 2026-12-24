@@ -19,9 +19,10 @@ PAUSE = "hiss_pause_excess_db.output.tail"
 def _setup(tmp_path, monkeypatch, readings, on=True):
     """A one-group tape whose cathar render the group window refuses on PROG; `readings` maps file stems to verdicts."""
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_GATE_WHOLE_FILE_CHECK", on)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_JUDGE_OWN_SPAN", False)
     calls = []
 
-    def fake(_source, render):
+    def fake(_source, render, _tape=None):
         calls.append(Path(render).stem)
         if Path(render).stem.startswith("whole_"):
             info = sf.info(str(render))

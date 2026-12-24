@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules import processing, region_blend, two_pass, two_pass_fallback, two_pass_incumbent
+from modules import processing, region_blend, two_pass, two_pass_fallback, two_pass_incumbent, two_pass_whole_gate
 from modules.ear import judge
 from tests.unit.test_two_pass import RATE
 from tests.unit.two_pass_parallel_helpers import APL, CATHAR, tape
@@ -16,7 +16,7 @@ REGION = f"region_{CATHAR}"
 SCHEDULES = pytest.mark.parametrize("parallel", [True, False])
 
 
-def _verdict(_source, render):
+def _verdict(_source, render, _tape=None):
     """Every region candidate beats the incumbent."""
     value = 5.0 if Path(render).stem == "incumbent" else 0.1
     return judge.Verdict({"hiss_prog_excess_db.output.median": value}, [], value, 0.1)
@@ -28,8 +28,9 @@ def _ship(tmp_path, monkeypatch):
     original = tape(tmp_path, monkeypatch)
     shipped, lines = {"root": tmp_path / "two_pass"}, []
     monkeypatch.setattr(judge, "judge", _verdict)
-    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_GATE_STRICT", False)
-    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_GATE_DEFECTS", False)
+    # The fake tape's 4 s scenes are under the ear's 15 s, which the own-span gate refuses unheard.
+    for name in ("GATE_STRICT", "GATE_DEFECTS", "JUDGE_OWN_SPAN"):
+        monkeypatch.setattr(two_pass.cfg, f"TWO_PASS_{name}", False)
     monkeypatch.setattr(processing, "_align_stems", lambda _ref, src, dst, **kw: shipped.update(path=Path(src), sync=kw["sync_method"]))
     for module in (two_pass, two_pass_fallback):
         monkeypatch.setattr(module, "log_msg", lambda text, **_kw: lines.append(text))
@@ -209,7 +210,7 @@ def test_an_unreadable_map_in_the_same_as_incumbent_check_leaves_only_that_candi
 def test_an_error_inside_the_ear_reaches_only_its_group(ship, monkeypatch, parallel, nested):
     """The error starts in one candidate's judge, on the group pool's thread or the nested candidate pool's."""
 
-    def broken(source, render):
+    def broken(source, render, _tape=None):
         if "group_00" in str(render) and Path(render).stem != "incumbent":
             raise ValueError("odd window")
         return _verdict(source, render)
@@ -226,3 +227,20 @@ def test_a_failed_preparation_leaves_no_delivery_file_of_an_earlier_run(ship, mo
     assert (root / "groups.json").exists() and (root / "blended.wav").exists()
     _failing(monkeypatch, two_pass, "_early_groups", ValueError("bad cut"))
     _assert_whole_tape_kept(ship(True))
+
+
+@SCHEDULES
+def test_a_failed_whole_tape_check_ships_no_unchecked_version(ship, monkeypatch, parallel):
+    """The check stands between the region picks and the output: when it cannot run, none of them ships."""
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_GATE_STRICT", True)
+    _failing(monkeypatch, two_pass_whole_gate, "_blend_trips", ValueError("unreadable blend"))
+    shipped = ship(parallel)
+    assert _engines(shipped) == ["incumbent", "incumbent"]
+    assert len(shipped["fallbacks"]) == 1 and "the whole-tape check failed" in shipped["fallbacks"][0]
+
+
+def test_out_of_memory_in_the_whole_tape_check_fails_the_file(ship, monkeypatch):
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_GATE_STRICT", True)
+    _failing(monkeypatch, two_pass_whole_gate, "_blend_trips", MemoryError("blend"))
+    with pytest.raises(MemoryError):
+        ship(False)

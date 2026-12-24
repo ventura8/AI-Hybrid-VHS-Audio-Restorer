@@ -1469,12 +1469,20 @@ two_pass_cluster_gate: false
 # for group renders, and true has no effect while two_pass_region_select is on.
 two_pass_engine_candidate: false
 # Judge each group only on its own pieces with the padding trimmed, when that
-# span is at least 15 s; a shorter group falls back to the cluster gate and
-# then to incumbent context. The padded file lets up to 20 s of neighbouring
-# audio dilute a verdict, so a preset that ruins the group's own span could
-# pass. Only the decision changes: the level gain and the stitch are
-# untouched. Off (v1.5.0's decisions) until the AI ear confirms it.
-two_pass_judge_own_span: false
+# span is at least 15 s; a shorter group is judged with its cluster. A cluster
+# still under 15 s keeps the incumbent when the planned whole-tape versions
+# are the candidates, and is padded with incumbent context otherwise. The
+# padded file lets up to 20 s of neighbouring audio dilute a verdict, so a
+# render that ruins the group's own span could pass. Only the decision
+# changes: the level gain and the stitch are untouched. On since v1.5.2;
+# false keeps v1.5.0's decisions.
+two_pass_judge_own_span: true
+# Read each gate's hiss on the whole tape: the source's hiss anchor, programme
+# band and loud level, and the loud level of the whole output each judged span
+# belongs to. A group's file alone can leave the anchor unread: on Tata 004's
+# group 6 (118 s) no hiss reading was read and a render with 11.4-11.6 dB of
+# audible hiss under the speech won. false keeps v1.5.1's decisions.
+two_pass_gate_tape_context: true
 # A group render the incumbent gate refuses only for a max_move trip (it
 # passes the applicable bound rule and learned veto, loses no required
 # reading and wins outside the ties) is provisional: it is stitched into the
@@ -1492,13 +1500,20 @@ two_pass_gate_whole_file_cumulative: false
 # The incumbent gate on the strict screen's rule: beside every move guard past
 # its max_move it refuses a group render whose ranked hiss readings (all-band
 # programme excess, pause median) move worse than their tie, so a feature
-# applies on the groups where it does not trip. Off keeps every decision.
+# applies on the groups where it does not trip. It also refuses hiss read
+# above its tie where the incumbent has no reading, gives the balance, pause
+# and gap readings a tie of their own, asks a win of at least 0.1 beyond the
+# ties, and (with two_pass_region_select) judges the blended tape once against
+# the incumbent, dropping the lowest-margin region while a guard trips. Off
+# keeps every decision of v1.5.1.
 two_pass_gate_strict: true
 # Let a candidate with no new bound trip, missing reading or excessive
 # guard move win when the normal ranking does, or break its ranking tie by
 # removing at least one audible mapped click, crackle span, dropout or hum
 # event and 20% of the summed residual. A bound the incumbent already trips is
-# compared against it at the v4 jitter. Programme-preservation guards still
+# compared against it at the v4 jitter. A candidate that leaves more audible
+# events of a kind than the incumbent, past what an inaudible copy moves, is
+# refused before the ranking. Programme-preservation guards still
 # apply. Clipping is scored as a remaining flat-top's missing overshoot.
 # Off keeps every decision and output byte.
 two_pass_gate_defects: true

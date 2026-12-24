@@ -5,6 +5,8 @@ import pytest
 from modules import config
 
 GROUP_ENGINE_SWITCHES = {
+    "TWO_PASS_JUDGE_OWN_SPAN": False,
+    "TWO_PASS_GATE_TAPE_CONTEXT": False,
     "TWO_PASS_REGION_SELECT": False,
     "TWO_PASS_REGION_CANDIDATES": ["auto_pure_linear", "cathar"],
     "TWO_PASS_GATE_STRICT": False,

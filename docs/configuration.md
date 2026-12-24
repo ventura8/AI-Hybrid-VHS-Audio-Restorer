@@ -432,7 +432,8 @@ candidates, search and model switching. `two_pass_gate_strict` and
 `two_pass_gate_defects` are on. To go back to v1.5.1's group renders, set
 these keys:
 `two_pass_region_select: false`, `two_pass_engine_candidate: true`,
-`two_pass_engine_ear_pick: true` and both gate keys `false`.
+`two_pass_engine_ear_pick: true`, `two_pass_judge_own_span: false`,
+`two_pass_gate_tape_context: false` and both gate keys `false`.
 
 With region selection on, `two_pass_engine_candidate` and
 `two_pass_engine_ear_pick` have no effect, even when an older configuration
@@ -448,7 +449,8 @@ holds:
   candidates (`[auto_pure_linear, cathar]`). It names neither
   `two_pass_gate_strict` nor `two_pass_gate_defects`, so both stay off too:
   they belong to the new default. Naming either key brings the shipped value of
-  the other back. To turn the new two-pass on, start from the new
+  the other back. `two_pass_gate_tape_context` stays off with them. To turn
+  the new two-pass on, start from the new
   `config.yaml`, or set `two_pass_region_select: true` and delete
   `two_pass_region_candidates`. The file's old `two_pass_presets` table can
   stay: the shipped presets are always there, and a preset of yours replaces a
@@ -700,29 +702,46 @@ clips (048, 123) every short group's candidate was sample-identical to the
 incumbent (the 10 s padding made each group source the whole clip), so the
 gate read 0.00 for both and the gain, if any, must come from long tapes.
 
-**The tape's own engine as a candidate** (`two_pass_engine_candidate`, off
-since v1.5.2). On, each group is rendered with its engine at the shipped
-settings, as in v1.5.0. In the v1.5.0 logs that render won 9 of 178 groups,
-and on 15 s clips it was sample-identical to the incumbent, so with presets
-enabled it
-costs one full render per group for little gain. Off, a group whose engine
-is the tape's own skips that render: the incumbent span stands for it, and
-the gate weighs it against the other engine (rendered only where the ear
-pick asks for it, with no ear pick between the two) and the presets. With
-neither, the group keeps the incumbent. A group sent to another engine (the
-damage rule) still renders it unless region selection is on. With region
-selection, whole-tape versions stand in for either engine.
+**The tape's own engine as a candidate** (`two_pass_engine_candidate`, off since
+v1.5.2). On, each group is rendered with its engine at the shipped settings, as
+in v1.5.0. In the v1.5.0 logs that render won 9 of 178 groups, and on 15 s clips
+it was sample-identical to the incumbent, so with presets enabled it costs one
+full render per group for little gain. Off, a group whose engine is the tape's
+own skips that render: the incumbent span stands for it, and the gate weighs it
+against the other engine (rendered only where the ear pick asks for it, with no
+ear pick between the two) and the presets. With neither, the group keeps the
+incumbent. A group sent to another engine (the damage rule) still renders it
+unless region selection is on. With region selection, whole-tape versions stand
+in for either engine.
 
-**Judging the group's own span** (`two_pass_judge_own_span`, off until the
-ear confirms it). The gate reads the padded group file, so up to 20 s of
+**Judging the group's own span** (`two_pass_judge_own_span`, on since
+v1.5.2). Off, the gate reads the padded group file, so up to 20 s of
 neighbouring audio (10 s a side) dilutes a group's verdict, and a preset that
 ruins the group's own span can still pass. On, the incumbent span and every
 candidate are trimmed to the group's own pieces (each scene without its
 padding) before the judge reads them, when that span is at least 15 s. A
-shorter group falls back to the cluster gate, which joins the members' own
-spans, and then to incumbent context around its first scene. Only the
-decision changes: the level gain and the stitch read the untrimmed files.
-Off keeps v1.5.0's decisions.
+shorter group is judged with its cluster, which joins the members' own
+spans. When the cluster is still under 15 s, the planned whole-tape
+versions do not compete and the group keeps the incumbent; without
+`two_pass_region_select` it is padded with incumbent context as before.
+The mapped defects are read on the same trimmed files. Only the decision
+changes: the level gain and the stitch read the untrimmed files. Off keeps
+v1.5.0's decisions.
+
+**The whole tape's hiss context** (`two_pass_gate_tape_context`, on since
+v1.5.2; `modules/two_pass_gate_context.py`, `modules/ear/judge_tape.py`).
+The hiss readings need an anchor (the source's stationary hiss), its
+programme band and its loud level. Read from a group's file alone they can
+fail: on Tata 004's group 6 (118 s) the anchor did not validate, no hiss
+reading was read, and a render won that leaves 11.4-11.6 dB of audible hiss
+under the speech at 86.8 dB SPL. The screen, which reads the whole tape,
+tripped on it. On, the source side is read once on the tape the groups were
+cut from, and each span takes the loud level of its own whole output: the
+incumbent's, or the planned version's it was cut from. A group render has no
+whole output; it takes the incumbent's level less its level gain. The
+context is part of the verdict's memo key. The engine ear pick and
+`two_pass_search` (both off) still read the group's file alone. Off keeps
+v1.5.1's decisions.
 
 **The gate's whole-file check** (`two_pass_gate_whole_file_check`, off until
 the ear confirms it; `modules/two_pass_whole_gate.py`). v1.5.1 reads a
@@ -792,7 +811,24 @@ and the pause median of `hiss_pause_excess_db` (tie 0.35), so a render
 could win on its margin while one of them rose. On, they join the move
 rules (`judge.STRICT_HISS_GUARDS`, `judge.move_guards()`), in the gate,
 the cluster gate, the whole-file checks, the search and the gate's deltas
-line. A feature then applies on the groups where it does not
+line. Four more rules came with the planned versions (2026-12-24):
+
+- A one-sided hiss excess the incumbent did not read, and the candidate
+  reads above its tie, refuses it (logged `unread on incumbent`).
+- The balance, pause-depth and gap readings, which the grid gives no tie,
+  get one in the gate (`judge.GATE_TIES`), charged only when a side lies
+  outside its dead zone. The values are the widest move of an inaudible
+  copy (0.1 dB, a 0.37-sample delay, 16 bits, a resampler round trip, a
+  fresh draw of the same floor) over 360 pairs from three local tapes.
+- A win needs 0.1 beyond every tie (`judge.MIN_MARGIN`). With both, none of
+  1,440 comparisons went to the copy.
+- With `two_pass_region_select`, the blended tape is judged once against
+  the whole incumbent (`two_pass_whole_gate.settle`). While a guard trips,
+  the region with the lowest margin goes back to the incumbent and the tape
+  is read again. The cost is one whole-file read, plus one per region
+  dropped.
+
+A feature then applies on the groups where it does not
 trip. Left apart: the gate reads a group's window, the screen the whole
 stitched tape (the cumulative check above narrows that); the ear does not
 read `pause_depth_speech_db`, `sib_abs_level_db` or `sib_texture_db`;
@@ -808,7 +844,18 @@ moving the reading worse beyond the v4 constraint jitter excludes it, while
 an equal or better shared trip may proceed. The app uses the ranked or strict
 tie where one exists and the v4 constraint fallback of 0.01 otherwise; it
 never substitutes a looser `max_move`. With the key off, every candidate
-bound trip remains an absolute refusal.
+bound trip remains an absolute refusal. The same jitter applies to
+the move rule once a reading is past its bound, which before refused any
+worsening at all.
+
+Damage is checked before the ranking, in both gates
+(`modules/ear/defect_damage.py`). A candidate that leaves at least one more
+audible event of a kind, with that kind's summed excess up by more than
+2.4 dB, is taken out (logged `damages dropout:3/19.84>5/43.05`), and the next
+clean candidate can win. That line is Tata 007's group 3, where the planned
+APL version used to win. 2.4 dB is the widest move an inaudible copy made
+over 96 pairs. Clicks outside the mapped events are not part of it: copies
+moved that count from 313 to 128.
 
 A normal ranking win is chosen first. When the ranking instead ties, the
 candidate may win by leaving at least one fewer audible mapped event and 20%
@@ -2939,11 +2986,10 @@ The splice still checks each original sample against the threshold.
 
 ### Two-pass v2 status
 
-Since v1.5.2 the planned whole-tape versions are the default. Every other
-v1.5.1 key that can change the output is off on its own;
-`separator_cache_enable` and `two_pass_concurrent_cathar` are on and
-speed-only (the same samples, see "Model cache" and "Concurrent cathar
-renders"). The ear's confirmation campaign
+Since v1.5.2 the planned whole-tape versions are the default. Every other v1.5.1
+key that can change the output is off on its own; `separator_cache_enable` and
+`two_pass_concurrent_cathar` are on and speed-only (the same samples, see "Model
+cache" and "Concurrent cathar renders"). The ear's confirmation campaign
 (`scripts/confirm_two_pass_presets.py --feature KEY[=VALUE]`) stands at:
 
 | Key | Ear verdict |
@@ -2985,7 +3031,8 @@ renders"). The ear's confirmation campaign
 | `two_pass_search` | PENDING |
 | `two_pass_candidates`, `_presets` | PENDING: none renders |
 | `two_pass_cluster_gate` | PENDING |
-| `two_pass_judge_own_span` | PENDING |
+| `two_pass_judge_own_span` | on: part of the planned default (v1.5.2) |
+| `two_pass_gate_tape_context` | on: a correctness fix (v1.5.2) |
 | `suppress_cepstral_soft_prior` | tripped (screen C, with smoothing): off |
 | `suppress_omlsa_soft_presence` | tripped (screen D, with OM-LSA gain): off |
 | `two_pass_linear_hiss_cap` | tripped (LINCAP, IA 3 material): off |

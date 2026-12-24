@@ -29,6 +29,8 @@ ENGINES = (APL, CATHAR)
 # The shipped `two_pass_region_candidates`: the default and what a blank or invalid value falls back to.
 REGION_CANDIDATES = ("planned_apl", "planned_cathar")
 GATE_KEYS = ("two_pass_gate_strict", "two_pass_gate_defects")
+# What a v1.5.1 configuration cannot name and must keep off to decide as v1.5.1 did.
+OLDER_OFF = (*GATE_KEYS, "two_pass_gate_tape_context")
 # Keys an overlay may not set: the overlay turns two-pass off itself and runs no presets of its own.
 PROTECTED_KEYS = ("two_pass_enable", "two_pass_candidates", "two_pass_presets")
 # Names that would collide with a group's render keys (the engines, the incumbent).
@@ -217,10 +219,10 @@ def normalize_region_candidates(raw, presets):
 
 def older_gate_defaults(user_config, region_select):
     """The gate defaults of a configuration written before v1.5.2's planned two-pass: `region_select` (its own value) off
-    and no gate key named, so both gates stay off as they were; `{}` (the shipped defaults) otherwise."""
+    and no gate key named, so both gates and the tape context stay off as they were; `{}` (the shipped defaults) otherwise."""
     if region_select or any(key in user_config for key in GATE_KEYS):
         return {}
-    return dict.fromkeys(GATE_KEYS, False)
+    return dict.fromkeys(OLDER_OFF, False)
 
 
 def normalize(defaults, known):

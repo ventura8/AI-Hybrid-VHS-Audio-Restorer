@@ -21,6 +21,10 @@ jitter. Between eligible renders, the lower weighted two-sided distance wins onl
 the summed tie bands of the readings that decide it, so a tie keeps the rule's pick. The
 sibilance and learned (MOS, ASR) readings of the harness are not here: they need models the app
 does not load for this.
+
+The two-pass gates judge a group standing on its whole tape (`two_pass_gate_tape_context`, `judge_tape.TapeSide`): the
+hiss context is the tape's, not the group file's. Under `two_pass_gate_strict` they also give the ranked readings with a
+dead zone a tie of their own (`GATE_TIES`), so that a copy of the incumbent no listener can tell apart never wins.
 """
 
 import tempfile
@@ -42,6 +46,7 @@ from modules.ear import (
     hiss_programme,
     hiss_stationary,
     judge_memo,
+    judge_tape,
     pause_metrics,
     source_profile,
 )
@@ -106,6 +111,23 @@ STRICT_HISS_GUARDS = {
 # ranked jitter band (`reward.CONSTRAINT_TIE_EPSILON`).  The app has no
 # per-run jitter report, so the defect gate never grants a wider tolerance.
 BOUND_GUARD_JITTER = 0.01
+# The gates' tie for each ranked reading the grid gives none, and the margin a win needs beyond every tie: the widest
+# move of an inaudible copy (+-0.1 dB, a 0.37-sample delay, 16 bits, a soxr round trip, a fresh draw of the same floor)
+# of the shipped and the planned renders of three local tapes: 360 pairs at the listener's level, 2026-12-24, each
+# compared both ways, with and without its hiss readings. At the transforms' p95 four of the 1,440 comparisons still
+# went to the copy; at the widest move none. They are not `RANKING` ties, which the grid owns
+# (`tests/unit/test_ear_judge.py`).
+GATE_TIES = {
+    "balance_tilt_db_oct.output.median": 0.01,
+    "balance_presence_db.output.median": 0.01,
+    "balance_body_db.output.median": 0.01,
+    "pause_depth_db.delta.median": 0.45,
+    "gap_mod_dist_db.output.median": 1.42,
+    "gap_island_kurt.output.median": 0.40,
+}
+MIN_MARGIN = 0.1
+# The one-sided hiss readings (target 0): any value above the tie is audible hiss.
+HISS_EXCESSES = tuple(key for key in RANKING if "_excess_" in key)
 INCUMBENT = "incumbent"
 # Which way is worse for the tail of a reading not in GUARDS (the hiss excesses: higher).
 WORSE_UP = {"hiss_pause_excess_db", "hiss_prog_excess_db", "hiss_prog_excess_all_db"}
@@ -163,9 +185,13 @@ def _mono(path, allocate=np.empty):
         return mono[:start], int(handle.samplerate)
 
 
-def _context(source, output, rate):
+def _context(source, output, rate, tape=None, gain_db=0.0):
     """The hiss context the runner builds (`runner.hiss_context`): R0's programme band and brickwall, the anchor, the
-    loud-frame levels. Without R0's band the anchor never validates and the hiss readings abstain."""
+    loud-frame levels. Without R0's band the anchor never validates and the hiss readings abstain. With `tape` the
+    pair is a span of a longer tape and the context is that tape's (`judge_tape.context`)."""
+    held = judge_tape.context(tape, rate, gain_db)
+    if held is not None:
+        return held
     key = (judge_memo.digest(source), rate, hiss_floor.L_CRIT_DB)
     profile, anchor, loud = judge_memo.source_side(key, lambda: _source_side(source, rate))
     return hiss_floor.HissContext(anchor, profile.get("brickwall_hz"), hiss_floor.L_CRIT_DB - loud, loud, hiss_floor.loud_db(output))
@@ -198,9 +224,8 @@ def _balance(readings):
     return paired
 
 
-def _collect(source, output, rate):
+def _collect(source, output, rate, context):
     """`({name: {"source": [...], "output": [...]}}, routes)` over every window."""
-    context = _context(source, output, rate)
     collected, routes = {}, []
     for window in audio_io.windows(len(source), rate, WINDOW_S, HOP_S):
         sl = window.slice_of(rate)
@@ -279,13 +304,14 @@ def _to_rate(audio, rate_in, rate_out, allocate=np.empty):
     return cast
 
 
-def judge(source_wav, output_wav):
+def judge(source_wav, output_wav, tape=None):
     """The `Verdict` of one render against its source (both read as mono, the render at the source's rate, aligned and
-    gain-matched). `music` is the source's route majority, so two renders of one source are ranked the same way.
+    gain-matched). `music` is the source's route majority, so two renders of one source are ranked the same way. `tape`
+    (`judge_tape.TapeSide`) is the whole tape the files are a span of, whose hiss context they are then read on.
 
     The whole-file signals live in a scratch folder beside the render (`Scratch`), removed on return; on a failure
     the traceback's frames are cleared first, so no mapped file stays open."""
-    return with_scratch(output_wav, lambda scratch: _judge_on(source_wav, output_wav, scratch.allocate))
+    return with_scratch(output_wav, lambda scratch: _judge_on(source_wav, output_wav, scratch.allocate, tape))
 
 
 def with_scratch(output_wav, read):
@@ -303,15 +329,15 @@ def with_scratch(output_wav, read):
         hygiene.remove_scratch(folder)
 
 
-def _judge_on(source_wav, output_wav, allocate):
+def _judge_on(source_wav, output_wav, allocate, tape=None):
     """`judge` with its whole-file arrays made by `allocate`."""
     source, rate = _source_mono(source_wav, allocate)
     output, out_rate = _mono(output_wav, allocate)
     output = _to_rate(output, out_rate, rate, allocate)
-    key = (judge_memo.digest(source, output), rate, hiss_floor.L_CRIT_DB)
+    key = (judge_memo.digest(source, output), rate, hiss_floor.L_CRIT_DB, *judge_tape.memo_key(tape))
     pair = [source, output]
     del source, output
-    return judge_memo.verdict(key, lambda: _judged_handed(pair, rate, allocate))
+    return judge_memo.verdict(key, lambda: _judged_handed(pair, rate, allocate, tape))
 
 
 def _source_mono(source_wav, allocate):
@@ -333,7 +359,7 @@ def aligned_files(source_wav, output_wav, allocate):
     return aligned_source, aligned_output, rate, alignment, lengths
 
 
-def _judged_handed(pair, rate, allocate=np.empty):
+def _judged_handed(pair, rate, allocate=np.empty, tape=None):
     """`_judged` on `[source, output]` handed over (the list is emptied): each side is widened to float64 and its
     float32 read dropped before the next, and the float64 pair goes to `aligned_pair` without a further copy. The same
     samples and readings as `_judged`; on a 4 h group about a third of its peak."""
@@ -343,7 +369,14 @@ def _judged_handed(pair, rate, allocate=np.empty):
     for index, side in enumerate(pair):
         pair[index] = _widened(side, allocate)
         del side
-    return _verdict_of(*audio_io.aligned_pair(pair.pop(0), pair.pop(0), rate, owned=True, allocate=allocate)[:2], rate)
+    scales = []
+    source, output = audio_io.aligned_pair(pair.pop(0), pair.pop(0), rate, owned=True, allocate=allocate, scales=scales)[:2]
+    return _verdict_of(source, output, rate, tape, _gain_db(scales[0]))
+
+
+def _gain_db(scale):
+    """The gain match's `scale` in dB (a silent output's 0 held finite)."""
+    return float(20.0 * np.log10(max(abs(scale), 1e-12)))
 
 
 def _widened(side, allocate):
@@ -363,9 +396,9 @@ def _judged(source, output, rate):
     return _verdict_of(aligned_source, aligned_output, rate)
 
 
-def _verdict_of(aligned_source, aligned_output, rate):
-    """The `Verdict` of an aligned, gain-matched pair."""
-    collected, routes = _collect(aligned_source, aligned_output, rate)
+def _verdict_of(aligned_source, aligned_output, rate, tape=None, gain_db=0.0):
+    """The `Verdict` of an aligned, gain-matched pair; `gain_db` is the gain match's, for the output's level on `tape`."""
+    collected, routes = _collect(aligned_source, aligned_output, rate, _context(aligned_source, aligned_output, rate, tape, gain_db))
     flat = summarise(collected)
     music = routes.count("music") > len(routes) / 2
     total, tie = distance(flat, music)
@@ -429,28 +462,39 @@ def move_guards():
 
 def moved_worse(incumbent, candidate):
     """The `move_guards()` readings `candidate` trips against `incumbent` (`reward.Constraint.trips`)."""
-    return [key for key, rule in move_guards().items() if _move_trips(incumbent.readings.get(key), candidate.readings.get(key), rule)]
+    return [key for key, rule in move_guards().items() if _move_trips(key, incumbent, candidate, rule)]
 
 
 def _finite(value):
     return value is not None and bool(np.isfinite(value))
 
 
-def _move_trips(held, moved, rule):
-    """Whether `moved` trips `rule` against `held`: nothing when the incumbent did not read it, a trip when the
-    candidate lost it, else the move (and, with a bound, how far past it)."""
+def _move_trips(key, incumbent, candidate, rule):
+    """Whether `candidate`'s `key` trips `rule` against `incumbent`: nothing when the incumbent did not read it
+    (`unread_trips` holds the hiss excesses), a trip when the candidate lost it, else the move (and, with a bound, how
+    far past it)."""
+    held, moved = incumbent.readings.get(key), candidate.readings.get(key)
     if not _finite(held):
         return False
-    return not _finite(moved) or _worse_past_limit(float(held), float(moved), rule)
+    return not _finite(moved) or _worse_past_limit(float(held), float(moved), rule, _bound_jitter(key))
 
 
-def _worse_past_limit(held, moved, rule):
-    """Worse than `held` by more than max_move; with a bound, also worse and more than max_move past it."""
+def _bound_jitter(key):
+    """How much worse a reading already past its bound may read before it trips: the guard's jitter under
+    `two_pass_gate_defects`, as `bound_trips` allows it, else nothing."""
+    from modules import config
+
+    return _guard_jitter(key) if config.TWO_PASS_GATE_DEFECTS else 0.0
+
+
+def _worse_past_limit(held, moved, rule, jitter=0.0):
+    """Worse than `held` by more than max_move; with a bound, also worse by more than `jitter` and more than max_move
+    past it."""
     worse, max_move, bound = rule
     sign = 1.0 if worse == "up" else -1.0
     move = sign * (moved - held)
     past = 0.0 if bound is None else sign * (moved - bound)
-    return move > max_move or (move > 0.0 and past > max_move)
+    return move > max_move or (move > jitter and past > max_move)
 
 
 def prefer_over(incumbent, candidates):
@@ -477,13 +521,31 @@ def _eligible_margin(incumbent, candidate):
 
 
 def _eligible(incumbent, candidate):
-    """Passes the applicable bound rule, reads every required guard and trips no move rule against the incumbent."""
-    return (
-        candidate.distance is not None
-        and not bound_trips(incumbent, candidate)
-        and not missing_readings(incumbent, candidate)
-        and not moved_worse(incumbent, candidate)
-    )
+    """Read, and no guard of `guard_trips` tripped against the incumbent."""
+    return candidate.distance is not None and not guard_trips(incumbent, candidate)
+
+
+def guard_trips(incumbent, candidate):
+    """Every guard key that excludes `candidate`: a bound, a lost reading, hiss the incumbent did not read, or a move."""
+    found = bound_trips(incumbent, candidate) + missing_readings(incumbent, candidate)
+    return list(dict.fromkeys(found + unread_trips(incumbent, candidate) + moved_worse(incumbent, candidate)))
+
+
+UNREAD_TRIP = "unread on incumbent"
+
+
+def unread_trips(incumbent, candidate):
+    """With `two_pass_gate_strict`, the ranked hiss excesses (one-sided, target 0) the incumbent did not read and
+    `candidate` reads above their tie: audible hiss with nothing to hold it to."""
+    from modules import config
+
+    if not config.TWO_PASS_GATE_STRICT:
+        return []
+    return [key for key in HISS_EXCESSES if _unread_excess(incumbent.readings.get(key), candidate.readings.get(key), RANKING[key][4])]
+
+
+def _unread_excess(held, moved, tie):
+    return not _finite(held) and _finite(moved) and float(moved) > tie
 
 
 def bound_trips(incumbent, candidate):
@@ -542,13 +604,53 @@ def _read_elsewhere(incumbent, candidate, key):
 
 
 def _margin(incumbent, candidate):
-    """How far `candidate` beats `incumbent` past the wider tie band, on their common ranked readings (None: none)."""
+    """How far `candidate` beats `incumbent` past the wider tie band, on their common ranked readings (None: none);
+    under `two_pass_gate_strict` also past `MIN_MARGIN`."""
+    from modules import config
+
+    pair = _pair_scores(incumbent, candidate)
+    if pair is None:
+        return None
+    held, moved, tie = pair
+    return held - moved - tie - (MIN_MARGIN if config.TWO_PASS_GATE_STRICT else 0.0)
+
+
+def margin_over(incumbent, candidate):
+    """`_margin`, or None for an unread candidate: how sure a gate's choice is."""
+    return None if candidate.distance is None else _margin(incumbent, candidate)
+
+
+def _pair_scores(incumbent, candidate):
+    """`(incumbent's distance, candidate's, tie band)` on their common ranked readings; None when they share none."""
     common = set(incumbent.readings) & set(candidate.readings) & set(RANKING)
-    held, held_tie = distance(_only(incumbent.readings, common), incumbent.music)
-    moved, moved_tie = distance(_only(candidate.readings, common), incumbent.music)
+    sides = [_only(verdict.readings, common) for verdict in (incumbent, candidate)]
+    (held, held_tie), (moved, moved_tie) = (distance(side, incumbent.music) for side in sides)
     if held is None:
         return None
-    return held - moved - max(held_tie, moved_tie)
+    return held, moved, max(held_tie, moved_tie) + _gate_tie(sides, incumbent.music)
+
+
+def _gate_tie(sides, music):
+    """The summed `GATE_TIES` of the readings that charge either side (inside both dead zones a reading decides
+    nothing, so its tie must not widen the band); 0 without `two_pass_gate_strict`."""
+    from modules import config
+
+    if not config.TWO_PASS_GATE_STRICT:
+        return 0.0
+    return sum(_charged_tie(key, sides, music) for key in GATE_TIES)
+
+
+def _charged_tie(key, sides, music):
+    """`key`'s tie in distance when it charges either side, else 0."""
+    if not any(_charges(side.get(key), key, music) for side in sides):
+        return 0.0
+    return RANKING[key][3] * GATE_TIES[key] / RANKING[key][2]
+
+
+def _charges(value, key, music):
+    """Whether `value` lies outside `key`'s dead zone (never when unread or unranked)."""
+    target, dead_zone = RANKING[key][:2]
+    return not _unranked(key, value, music) and abs(value - target) > dead_zone
 
 
 def ties_over(incumbent, candidates):
@@ -558,12 +660,8 @@ def ties_over(incumbent, candidates):
 
 def _inside_tie(incumbent, candidate):
     """Whether the common ranking reads `candidate` within its tie band of `incumbent` (a win is included)."""
-    common = set(incumbent.readings) & set(candidate.readings) & set(RANKING)
-    held, held_tie = distance(_only(incumbent.readings, common), incumbent.music)
-    moved, moved_tie = distance(_only(candidate.readings, common), incumbent.music)
-    if held is None:
-        return False
-    return moved - held <= max(held_tie, moved_tie)
+    pair = _pair_scores(incumbent, candidate)
+    return pair is not None and pair[1] - pair[0] <= pair[2]
 
 
 def provisional_trips(incumbent, candidate):
@@ -591,6 +689,7 @@ def _readable(incumbent, candidate):
         and candidate.distance is not None
         and not bound_trips(incumbent, candidate)
         and not missing_readings(incumbent, candidate)
+        and not unread_trips(incumbent, candidate)
     )
 
 
@@ -601,9 +700,10 @@ def _bound_trip(incumbent, candidate, key):
         return True
     worse, max_move, bound = move_guards()[key]
     sign = 1.0 if worse == "up" else -1.0
-    return bound is not None and sign * (float(moved) - float(incumbent.readings[key])) > 0.0 and sign * (float(moved) - bound) > max_move
+    worse_by = sign * (float(moved) - float(incumbent.readings[key]))
+    return bound is not None and worse_by > _bound_jitter(key) and sign * (float(moved) - bound) > max_move
 
 
 def still_trips(incumbent, candidate, keys):
     """The `keys` `candidate` still trips against `incumbent` (by move or bound), read on other files."""
-    return [key for key in keys if _move_trips(incumbent.readings.get(key), candidate.readings.get(key), move_guards()[key])]
+    return [key for key in keys if _move_trips(key, incumbent, candidate, move_guards()[key])]

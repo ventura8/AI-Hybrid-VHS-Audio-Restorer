@@ -24,6 +24,7 @@ def test_the_file_as_it_stands_keeps_v151s_two_pass(monkeypatch):
     loaded = load_child_config(monkeypatch, V151)
     assert loaded.TWO_PASS_REGION_SELECT is False
     assert (loaded.TWO_PASS_GATE_STRICT, loaded.TWO_PASS_GATE_DEFECTS) == (False, False)
+    assert (loaded.TWO_PASS_GATE_TAPE_CONTEXT, loaded.TWO_PASS_JUDGE_OWN_SPAN) == (False, False)
     assert (loaded.TWO_PASS_ENGINE_CANDIDATE, loaded.TWO_PASS_ENGINE_EAR_PICK) == (True, True)
 
 
