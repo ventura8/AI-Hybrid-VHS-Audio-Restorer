@@ -736,9 +736,11 @@ fail: on Tata 004's group 6 (118 s) the anchor did not validate, no hiss
 reading was read, and a render won that leaves 11.4-11.6 dB of audible hiss
 under the speech at 86.8 dB SPL. The screen, which reads the whole tape,
 tripped on it. On, the source side is read once on the tape the groups were
-cut from, and each span takes the loud level of its own whole output: the
-incumbent's, or the planned version's it was cut from. A group render has no
-whole output; it takes the incumbent's level less its level gain. The
+cut from, and every span is read at the volume set for the tape it ships in:
+the incumbent's loud level, less the gain that brings the render to it. A
+planned version's own whole-tape level is not used: 5 dB hotter elsewhere, it
+read the same shipped samples 1.6 dB less hissy, and they won against
+themselves. In a cluster each member is joined at the level it ships at. The
 context is part of the verdict's memo key. The engine ear pick and
 `two_pass_search` (both off) still read the group's file alone. Off keeps
 v1.5.1's decisions.
@@ -859,7 +861,9 @@ moved that count from 313 to 128.
 
 A normal ranking win is chosen first. When the ranking instead ties, the
 candidate may win by leaving at least one fewer audible mapped event and 20%
-less summed residual, with no defect kind worse.
+less summed residual (and over 2.4 dB, an inaudible copy's widest move), with
+no defect kind worse. The band of that tie is the v4 grid's alone: the gate's
+own ties only make a win harder.
 `modules/ear/defect_residual.py` reads clicks and crackle from their AR
 residual over the masked threshold, dropouts from the remaining level hole,
 hum with `ear/hum_line.py`, and clipping from a remaining flat-top's missing

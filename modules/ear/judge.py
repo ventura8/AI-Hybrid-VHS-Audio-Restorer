@@ -611,8 +611,8 @@ def _margin(incumbent, candidate):
     pair = _pair_scores(incumbent, candidate)
     if pair is None:
         return None
-    held, moved, tie = pair
-    return held - moved - tie - (MIN_MARGIN if config.TWO_PASS_GATE_STRICT else 0.0)
+    held, moved, tie, gate_tie = pair
+    return held - moved - tie - gate_tie - (MIN_MARGIN if config.TWO_PASS_GATE_STRICT else 0.0)
 
 
 def margin_over(incumbent, candidate):
@@ -621,13 +621,13 @@ def margin_over(incumbent, candidate):
 
 
 def _pair_scores(incumbent, candidate):
-    """`(incumbent's distance, candidate's, tie band)` on their common ranked readings; None when they share none."""
+    """`(incumbent's distance, candidate's, the grid's tie band, the gate's)` on their common ranked readings; None when they share none."""
     common = set(incumbent.readings) & set(candidate.readings) & set(RANKING)
     sides = [_only(verdict.readings, common) for verdict in (incumbent, candidate)]
     (held, held_tie), (moved, moved_tie) = (distance(side, incumbent.music) for side in sides)
     if held is None:
         return None
-    return held, moved, max(held_tie, moved_tie) + _gate_tie(sides, incumbent.music)
+    return held, moved, max(held_tie, moved_tie), _gate_tie(sides, incumbent.music)
 
 
 def _gate_tie(sides, music):
@@ -659,7 +659,8 @@ def ties_over(incumbent, candidates):
 
 
 def _inside_tie(incumbent, candidate):
-    """Whether the common ranking reads `candidate` within its tie band of `incumbent` (a win is included)."""
+    """Whether the common ranking reads `candidate` within its tie band of `incumbent` (a win is included). The band is
+    the grid's alone: `GATE_TIES` make a win harder and must not let a defect repair excuse a worse reading."""
     pair = _pair_scores(incumbent, candidate)
     return pair is not None and pair[1] - pair[0] <= pair[2]
 

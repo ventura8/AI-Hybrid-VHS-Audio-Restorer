@@ -82,14 +82,15 @@ def test_the_tape_is_read_once_and_its_side_carries_the_gain(tmp_path, monkeypat
     assert plain.source.loud_db - plain.out_loud_db == pytest.approx(6.02, abs=0.01)
 
 
-def test_each_candidate_stands_on_its_own_whole_output(tmp_path):
-    incumbent = _incumbent(tmp_path, planned_apl=0.25)
+def test_each_candidate_is_read_at_the_level_it_ships_at(tmp_path):
+    # The planned tape is louder than the incumbent as a whole, but its cut here is the incumbent's own samples.
+    incumbent = _incumbent(tmp_path, planned_apl=0.9)
     span = _wav(tmp_path / "span.wav", 0.5 * TONE[: 20 * RATE])
     renders = {"region_planned_apl": span, "cathar": _wav(tmp_path / "c.wav", 0.25 * TONE[: 20 * RATE])}
     sides = two_pass_gate_context.tapes(incumbent, renders, span)
     held = sides["incumbent"].out_loud_db
-    assert sides["region_planned_apl"].out_loud_db == pytest.approx(held - 6.02, abs=0.01)
-    # A group render ships at the span's level, so at its own level its tape is as much quieter as it is.
+    assert sides["region_planned_apl"].key == sides["incumbent"].key
+    # It is brought up to the span's level, so at its own level its tape is as much quieter as it is.
     assert sides["cathar"].out_loud_db == pytest.approx(held - 6.02, abs=0.01)
 
 
@@ -101,13 +102,24 @@ def test_the_key_off_or_no_tape_gives_no_context(tmp_path, monkeypatch):
     assert not two_pass_gate_context.tapes(incumbent, {}, incumbent.path)
 
 
-def test_a_cluster_candidate_takes_the_member_that_rendered_it(tmp_path):
+@pytest.mark.parametrize("on, second", [(True, 0.5), (False, 0.25)])
+def test_a_clusters_members_are_joined_at_the_level_they_ship_at(tmp_path, monkeypatch, on, second):
+    monkeypatch.setattr(config, "TWO_PASS_GATE_TAPE_CONTEXT", on)
     incumbent = _incumbent(tmp_path)
-    span = _wav(tmp_path / "span.wav", 0.5 * TONE[: 20 * RATE])
-    quiet = _wav(tmp_path / "c.wav", 0.25 * TONE[: 20 * RATE])
-    members = [SimpleNamespace(renders={}), SimpleNamespace(renders={"cathar": quiet})]
-    sides = two_pass_gate_context.cluster_tapes(incumbent, members, [span, span], ["incumbent", "cathar"])
-    assert sides["incumbent"].out_loud_db - sides["cathar"].out_loud_db == pytest.approx(6.02, abs=0.01)
+    span = _wav(tmp_path / "span.wav", 0.5 * TONE[: 10 * RATE])
+    members = [two_pass.Group((0,), [_scene(0, 10 * RATE)], pieces=[(0, 10 * RATE, 0)]) for _ in range(2)]
+    members[1].renders["cathar"] = _wav(tmp_path / "c.wav", 0.25 * TONE[: 10 * RATE])
+    empty = [np.zeros(0, np.float32)] * 4
+    names = ["incumbent", "cathar"]
+    files = two_pass_cluster._cluster_files(members, [span, span], RATE, empty, (tmp_path, incumbent), names)
+    halves = np.split(sf.read(str(files["cathar"]))[0], 2)
+    assert [np.abs(half).max() for half in halves] == pytest.approx([0.15, 0.3 * second], abs=1e-3)
+
+
+def test_a_clusters_files_share_the_incumbents_level(tmp_path):
+    sides = two_pass_gate_context.cluster_tapes(_incumbent(tmp_path), ["incumbent", "cathar"])
+    assert sides["cathar"].key == sides["incumbent"].key
+    assert not two_pass_gate_context.cluster_tapes(None, ["cathar"])
 
 
 # Gate ties and the minimum margin.
@@ -129,6 +141,13 @@ def test_a_tie_inside_both_dead_zones_is_not_charged():
     sides = [{MOD: 5.0, DEPTH: 40.0}, {MOD: 6.0, DEPTH: 39.0}]
     weight = judge.RANKING[DEPTH][3] / judge.RANKING[DEPTH][2]
     assert judge._gate_tie(sides, False) == pytest.approx(judge.GATE_TIES[DEPTH] * weight)
+
+
+def test_the_gates_tie_does_not_widen_the_defect_tie_break():
+    held, worse = _verdict({DEPTH: 40.0}), _verdict({DEPTH: 40.4})
+    assert judge._pair_scores(held, worse)[2:] == (0.0, pytest.approx(0.45))
+    assert not judge.ties_over(held, {"repaired": worse})
+    assert judge.ties_over(held, {"repaired": held}) == ["repaired"]
 
 
 def test_an_unread_candidate_has_no_margin():
@@ -175,6 +194,11 @@ def test_tape_007s_logged_residuals_are_damage():
 @pytest.mark.parametrize("events, excess", [(3, 43.05), (4, 22.0), (2, 43.05), (5, 10.0)])
 def test_no_new_event_or_a_copys_scatter_is_not_damage(events, excess):
     assert not defect_damage.damages(_residual("dropout", 3, 19.84), _residual("dropout", events, excess))
+
+
+@pytest.mark.parametrize("excess, choice", [(1.9, None), (2.5, "render")])
+def test_a_copys_scatter_is_not_a_repair(excess, choice):
+    assert defect_residual.choose(_residual("hum", 1, excess), {"render": _residual("hum", 0, 0.0)}) == choice
 
 
 def test_no_residual_leaves_every_candidate():

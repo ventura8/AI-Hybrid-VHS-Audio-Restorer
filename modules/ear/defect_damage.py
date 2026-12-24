@@ -5,16 +5,14 @@ dropouts where the incumbent left 3 (summed excess 43.05 dB against 19.84). The 
 `modules/ear/defect_residual.py` saw it, but broke ties only. Here they are read before the ranking: a damaged candidate is
 taken out, so the next clean one can win.
 
-A kind is damaged when it has at least one more audible event and its summed excess rises more than `TOLERANCE_DB`.
+A kind is damaged when it has at least one more audible event and its summed excess rises more than `COPY_SCATTER_DB`.
 That is the widest move of an inaudible copy (+-0.1 dB, a 0.37-sample delay, 16 bits, a soxr round trip, a fresh draw
 of the same floor), read on 96 pairs from three local tapes (2026-12-24): one click moved 2.35 dB, and one hum event
 1.90 dB over the threshold went inaudible. Clicks outside the mapped events are not judged here: the same copies moved
 their count from 313 to 128, and two sound engines' renders of one group read 2460 and 69.
 """
 
-from modules.ear.defect_residual import KINDS, KindResidual
-
-TOLERANCE_DB = 2.4
+from modules.ear.defect_residual import COPY_SCATTER_DB, KINDS, KindResidual
 
 
 def damages(held, candidate):
@@ -24,7 +22,7 @@ def damages(held, candidate):
 
 
 def _damaged(before, after):
-    return after.audible_events > before.audible_events and after.excess_db_events - before.excess_db_events > TOLERANCE_DB
+    return after.audible_events > before.audible_events and after.excess_db_events - before.excess_db_events > COPY_SCATTER_DB
 
 
 def _text(residual):
