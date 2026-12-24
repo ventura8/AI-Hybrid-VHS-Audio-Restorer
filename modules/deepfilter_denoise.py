@@ -25,6 +25,7 @@ half-second overlap hides the seams; read whole, a two-hour tape is 1.4 GB of fl
 the model has allocated anything, so the file is never read whole.
 """
 
+import contextlib
 import dataclasses
 import sys
 import types
@@ -88,6 +89,24 @@ def _shim_torchaudio_backend():
     sys.modules[_BACKEND_COMMON_MODULE] = common
 
 
+@contextlib.contextmanager
+def _eager_torch_script(torch):
+    """Lets DeepFilterNet build its model on torch 2.16, which removed `torch.jit.script`.
+
+    `init_df` scripts one layer for speed; unscripted it computes the same expression. The stand-in
+    is gone again afterwards, so no other package takes it for the real function.
+    """
+    jit = getattr(torch, "jit", None)
+    if jit is None or hasattr(jit, "script"):
+        yield
+        return
+    jit.script = lambda module, *_args, **_kwargs: module
+    try:
+        yield
+    finally:
+        del jit.script
+
+
 def _load():
     """Imports DeepFilterNet and initialises the model once, or returns None."""
     if "model" in _MODEL:
@@ -105,7 +124,8 @@ def _load():
         _MODEL["model"] = None
         return None
     try:
-        model, state, _ = init_df(log_level="ERROR")
+        with _eager_torch_script(torch):
+            model, state, _ = init_df(log_level="ERROR")
         _MODEL["model"] = (model, state, enhance, torch, torchaudio)
     except STAGE_FAILURES as exc:
         reraise_unrecoverable(exc)

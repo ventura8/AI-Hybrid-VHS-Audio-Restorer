@@ -941,7 +941,8 @@ ______________________________________________________________________
   (`.venv/bin/python -m poetry lock`, 2.5.3 like CI and the installers); it
   takes seconds. The torch, torchvision, torchaudio, audio-separator and
   onnxruntime pairs keep exactly complementary `sys_platform` markers, and the
-  `nvidia-cublas` / `nvidia-cuda-nvrtc` pins follow torch's cuda-toolkit: a
+  `nvidia-cublas`, `nvidia-cuda-nvrtc` and `nvidia-cusparse` pins follow the
+  versions torch installs (cuBLAS differs between Linux and Windows): a
   gap between two markers, or `platform_system` beside upstream's
   `sys_platform`, made the solve run for hours until v1.4.0 (the
   poetry-runtime-and-ci skill, "Markers That Keep the Lock Fast").

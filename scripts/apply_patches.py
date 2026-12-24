@@ -213,6 +213,25 @@ def _patch_resemble_cfm(resemble_dir):
         raise RuntimeError(f"Could not find target anchor in {cfm_py.name}")
 
 
+def _patch_resemble_jit(resemble_dir):
+    """Drops `@torch.jit.script` from the WaveNet layer: torch 2.16 removed `torch.jit.script`, and the module fails to import.
+
+    The decorated function is a tanh-sigmoid gate; undecorated it computes the same expression in eager mode.
+    """
+    wn_py = resemble_dir / "enhancer/lcfm/wn.py"
+    if not wn_py.exists():
+        print(f" -> Warning: {wn_py} not found; the torch.jit patch was not applied.")
+        return
+    content = wn_py.read_text(encoding="utf-8")
+    kept = [line for line in content.splitlines(keepends=True) if line.strip() != "@torch.jit.script"]
+    patched = "".join(kept)
+    if patched == content:
+        print(f" -> {wn_py.name} already free of torch.jit.script.")
+        return
+    print(f" -> Patching {wn_py.name} for torch 2.16 (torch.jit.script removed)...")
+    wn_py.write_text(patched, encoding="utf-8")
+
+
 def patch_resemble_enhance():
     print("[Patch] Checking Resemble-Enhance (DeepSpeed Removal)...")
     venv_site = _require_site_packages_dir("resemble_enhance")
@@ -224,6 +243,7 @@ def patch_resemble_enhance():
     _patch_deepspeed_usage(resemble_dir)
     _patch_torchaudio_loader(resemble_dir)
     _patch_resemble_cfm(resemble_dir)
+    _patch_resemble_jit(resemble_dir)
 
 
 def patch_resemble_cli_args():

@@ -53,7 +53,8 @@ def _fake_silero(stamps, calls):
     """A stand-in `silero_vad` module that records its calls and returns fixed speech timestamps."""
     module = types.ModuleType(pause_metrics.SILERO_MODULE)
     module.__spec__ = importlib.machinery.ModuleSpec(pause_metrics.SILERO_MODULE, None)
-    module.load_silero_vad = lambda: "model"
+    # The TorchScript build cannot load on torch 2.16 (no `torch.jit.load`): only the ONNX one is a model here.
+    module.load_silero_vad = lambda onnx=False: "model" if onnx else None
 
     def get_speech_timestamps(audio, model, sampling_rate):
         calls.append((len(audio), model, sampling_rate))

@@ -458,6 +458,22 @@ def test_patch_resemble_cfm(tmp_path, capsys):
     apply_patches._patch_resemble_cfm(non_existent)
 
 
+def test_patch_resemble_jit(tmp_path, capsys):
+    """The `@torch.jit.script` decorator torch 2.16 cannot run goes; everything else in the module stays."""
+    wn_py = tmp_path / "enhancer" / "lcfm" / "wn.py"
+    wn_py.parent.mkdir(parents=True)
+    wn_py.write_text("import torch\n\n\n@torch.jit.script\ndef gate(h):\n    return h\n", encoding="utf-8")
+
+    apply_patches._patch_resemble_jit(tmp_path)
+    assert wn_py.read_text(encoding="utf-8") == "import torch\n\n\ndef gate(h):\n    return h\n"
+
+    apply_patches._patch_resemble_jit(tmp_path)
+    assert "already free of torch.jit.script" in capsys.readouterr().out
+
+    apply_patches._patch_resemble_jit(tmp_path / "missing")
+    assert "patch was not applied" in capsys.readouterr().out
+
+
 def test_site_packages_for_root_posix(tmp_path):
     """Test _site_packages_for_root finds lib/python3.*/site-packages."""
     sp_dir = tmp_path / "lib" / "python3.12" / "site-packages"

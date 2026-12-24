@@ -650,8 +650,11 @@ def silero_vad(mono, rate, frame):
 
 @lru_cache(maxsize=1)
 def silero_model():
-    """The silero-vad model, loaded once per process."""
-    return importlib.import_module(SILERO_MODULE).load_silero_vad()
+    """The silero-vad model, loaded once per process.
+
+    The ONNX build: torch 2.16 removed `torch.jit.load`, which the package's default TorchScript build needs.
+    """
+    return importlib.import_module(SILERO_MODULE).load_silero_vad(onnx=True)
 
 
 def stamps_to_frames(stamps, stamp_rate, count, frame_s):
