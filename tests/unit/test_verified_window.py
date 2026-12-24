@@ -215,7 +215,8 @@ def test_lost_click_does_not_cancel_a_new_peak(monkeypatch):
     before[[10, 20]] = 1
     after = np.zeros_like(before)
     after[[20, 70, 90]] = 1
-    assert verified_settle._new_count(before, after, [{"start": 90, "end": 91}], RATE, 100) == 1
+    track = verified_settle._track(before, [{"start": 90, "end": 91}], RATE, 100)
+    assert verified_settle._look(track, after).runs == [(70, 71)]
 
 
 def test_widen_and_edge_retries_preserve_other_channel_repairs():

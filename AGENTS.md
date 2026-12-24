@@ -313,7 +313,10 @@ alignment:
   every kind, a click on a clip or dropout span is left for that repair,
   a leftover click or crackle is retried from the original widened span,
   an over-wide crackle is trimmed to its dense click cluster, and new
-  audible clicks at a span edge are settled. The incumbent is never
+  audible clicks at a span edge are settled, or the repair beside them is
+  undone when that leaves fewer. Mapped events are moved by the azimuth
+  delay in one place (`verified_repair._map_of`), and after cathar by its
+  own azimuth move too (`modules/verified_lag.py`). The incumbent is never
   changed (`modules/verified_repair.py`).
   MODELS tripped. Keep the model list empty. A mono source is written as
   dual-mono stereo, panned

@@ -374,7 +374,8 @@ def _chain(processing, where, engine, strategy, duration):
     step, dir_name = _mode(engine).restore_step(strategy)
     out_dir = engine_dir / dir_name
     out_dir.mkdir(exist_ok=True)
-    return Path(verified_repair.after_engine(step(clean, out_dir, total_duration=duration), strategy, folder))
+    produced = step(clean, out_dir, total_duration=duration)
+    return Path(verified_repair.after_engine(produced, strategy, folder, clean if engine == CATHAR else None))
 
 
 def rule_engine(mode, group, tape_engine):

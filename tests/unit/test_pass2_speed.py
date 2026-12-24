@@ -1,5 +1,5 @@
 """Pass 2's speed on the same samples: both channels' declip at once where the machine holds them, a cathar candidate
-beside the APL ones once memory frees up, no prep a child cannot read, one repair pool and one click scan per array."""
+beside the APL ones once memory frees up, no prep a child cannot read."""
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import batch_jobs, cathar_declip_split, ram_reservations, two_pass_parallel, two_pass_switch, verified_repair, verified_settle
+from modules import batch_jobs, cathar_declip_split, ram_reservations, two_pass_parallel, two_pass_switch
 
 APL, CATHAR = "auto_pure_linear", "cathar"
 MINUTES = [0.5, 3.0, 7.0, 23.0, 32.0, 47.3, 60.0, 70.0]
@@ -158,105 +158,6 @@ def test_memory_freed_after_the_incumbent_lets_cathar_run_beside_apl(planned, mo
     assert len(set(ran.values())) == threads
     assert any("Memory is free after the incumbent" in line for line in logged) == late
     assert not ram_reservations.held_gb()
-
-
-class _Pool:
-    """An in-process pool that counts its starts and closes."""
-
-    started, closed = 0, 0
-
-    def __init__(self, max_workers):
-        assert max_workers == verified_repair.MAX_WORKERS
-        type(self).started += 1
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_exc):
-        type(self).closed += 1
-
-    def map(self, call, jobs):
-        return map(call, jobs)
-
-
-def _doubled(jobs):
-    return [job * 2 for job in jobs]
-
-
-def test_the_waves_of_one_repair_share_one_pool(monkeypatch):
-    monkeypatch.setattr(_Pool, "started", 0)
-    monkeypatch.setattr(_Pool, "closed", 0)
-    monkeypatch.setattr(verified_repair, "ProcessPoolExecutor", _Pool)
-    monkeypatch.setattr(verified_repair, "_repair_job", lambda job: job * 2)
-    monkeypatch.setattr(verified_repair.multiprocessing, "parent_process", lambda: None)
-    jobs = list(range(verified_repair.PARALLEL_MIN))
-    counts = []
-    with verified_repair._shared_pool():
-        waves = [verified_repair._run_jobs(wave) for wave in (jobs, jobs, [1])]
-        counts.append((_Pool.started, _Pool.closed))
-    counts.append((_Pool.closed, verified_repair._POOL.get()))
-    verified_repair._run_jobs(jobs)
-    counts.append((_Pool.started, _Pool.closed))
-    assert waves == [_doubled(jobs), _doubled(jobs), [2]]
-    assert counts == [(1, 0), (1, None), (2, 2)]
-
-
-def test_a_whole_repair_opens_one_pool_and_closes_it_before_settling(monkeypatch):
-    """`repair_array` itself holds the scope: its passes share the workers, which are gone when the settle step runs."""
-    monkeypatch.setattr(_Pool, "started", 0)
-    monkeypatch.setattr(_Pool, "closed", 0)
-    monkeypatch.setattr(verified_repair, "ProcessPoolExecutor", _Pool)
-    monkeypatch.setattr(verified_repair, "_repair_job", lambda job: job)
-    monkeypatch.setattr(verified_repair.multiprocessing, "parent_process", lambda: None)
-    jobs = list(range(verified_repair.PARALLEL_MIN))
-    settled = []
-
-    def passes(_original, _audio, events, *_rest):
-        for _pass in range(3):
-            assert verified_repair._run_jobs(jobs) == jobs
-        return 1, events
-
-    def settle(_original, repaired, *_rest):
-        settled.append((_Pool.started, _Pool.closed))
-        return repaired
-
-    monkeypatch.setattr(verified_repair, "_repair_passes", passes)
-    monkeypatch.setattr(verified_settle, "settle", settle)
-    source, _repaired, events = _noisy_tape()
-    defect_map = {"version": 2, "sample_rate": 8000, "events": events}
-    _out, kept = verified_repair.repair_array(source, 8000, defect_map)
-    assert kept == 1
-    assert settled == [(1, 1)]
-
-
-def _noisy_tape():
-    """`(source, repaired, events)`: a click repair that left a step just past its span."""
-    rate = 8000
-    source = 0.1 * np.sin(np.arange(4 * rate) / 9.0).astype(np.float32)[:, None]
-    repaired = source.copy()
-    source[16000:16004] += 0.6
-    repaired[16004] += 0.5
-    event = {"type": "click", "start": 16000, "end": 16004, "channel": 0, "severity": 30.0, "meta": {}}
-    clip = {"type": "clip", "start": 16100, "end": 16130, "channel": 0, "severity": 3.0, "meta": {}}
-    return source, repaired, [event, clip]
-
-
-def test_settle_scans_each_array_once_and_keeps_the_samples(monkeypatch):
-    source, repaired, events = _noisy_tape()
-    args = (events, 8000, 100.0, lambda *_a: 1.0)
-    plain = verified_settle._settle_scanned(source, repaired, *args)
-    scanned, outside = [], verified_settle._outside
-
-    def counted(audio, *rest):
-        scanned.append(audio)
-        return outside(audio, *rest)
-
-    monkeypatch.setattr(verified_settle, "_outside", counted)
-    settled = verified_settle.settle(source, repaired, *args)
-    assert np.array_equal(settled, plain)
-    assert len(scanned) > verified_settle.SCANS_KEPT
-    assert len({id(audio) for audio in scanned}) == len(scanned)
-    assert verified_settle._SCANS.get() is None
 
 
 def test_cathar_routed_auto_still_overlaps_a_planned_apl_child(monkeypatch):

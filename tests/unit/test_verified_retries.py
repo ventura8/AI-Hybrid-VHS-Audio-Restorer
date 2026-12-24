@@ -41,9 +41,13 @@ def test_rejected_edge_trials_do_not_leak_into_the_render(monkeypatch, kind, acc
     repaired = source.copy()
     repaired[3000:3010, 0] = 0.8
     event = {"type": kind, "start": 3000, "end": 3010, "channel": 0}
-    monkeypatch.setattr(verified_settle, "_accepted", lambda *_: accept)
+    track = verified_settle._track(source, [event], RATE, 100)
+    held = verified_settle._look(track, repaired)
+    monkeypatch.setattr(
+        verified_settle, "_accepted", lambda track, _held, trial, _allowed: verified_settle._look(track, trial) if accept else None
+    )
     retry = verified_settle._clip_edges if kind == "clip" else verified_settle._crackle_edges
-    result = retry(source, repaired, [event], RATE, 100, None, [event])
+    result = retry(track, held, None, [event]).audio
     assert (result is not repaired) == accept
     np.testing.assert_array_equal(result[:, 1], source[:, 1])
     np.testing.assert_array_equal(result[:2988], source[:2988])

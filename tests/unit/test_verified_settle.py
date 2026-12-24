@@ -7,6 +7,10 @@ from modules import verified_hum, verified_repair, verified_settle
 RATE = 8000
 
 
+def _new_count(before, after, events, rate, offset_db):
+    return len(verified_settle._look(verified_settle._track(before, events, rate, offset_db), after).runs)
+
+
 def test_continuous_hum_does_not_hide_a_new_dropout_edge_click():
     rate = 48000
     before = np.zeros((8 * rate, 2), dtype=np.float32)
@@ -15,8 +19,8 @@ def test_continuous_hum_does_not_hide_a_new_dropout_edge_click():
     after[96481] = 0.8
     hum = {"type": "hum", "start": 0, "end": len(before)}
     dropout = {"type": "dropout", "start": 96000, "end": 96480}
-    assert verified_settle._new_count(before, after, [hum, dropout], rate, 100.0) == 1
-    assert verified_settle._new_count(before, before, [hum, dropout], rate, 100.0) == 0
+    assert _new_count(before, after, [hum, dropout], rate, 100.0) == 1
+    assert _new_count(before, before, [hum, dropout], rate, 100.0) == 0
 
 
 def test_hum_repair_preserves_clean_margins_and_checks_inside_the_span():
@@ -32,9 +36,9 @@ def test_hum_repair_preserves_clean_margins_and_checks_inside_the_span():
     np.testing.assert_array_equal(repaired[:margin], audio[:margin])
     np.testing.assert_array_equal(repaired[stop:], audio[stop:])
     offset = verified_repair._offset_db(audio)
-    assert verified_settle._new_count(audio, repaired, [event], RATE, offset) == 0
+    assert _new_count(audio, repaired, [event], RATE, offset) == 0
     repaired[margin + RATE // 10] += 0.9
-    assert verified_settle._new_count(audio, repaired, [event], RATE, offset) == 1
+    assert _new_count(audio, repaired, [event], RATE, offset) == 1
 
 
 def _programme(seconds=1.0):
@@ -77,7 +81,7 @@ def test_relocated_click_outside_clip_counts_as_new(monkeypatch):
 
     monkeypatch.setattr(verified_settle.defect_impulses, "click_events", detect)
     audio = _programme()
-    assert verified_settle._new_count(audio, audio, [{"start": 1000, "end": 1100}], RATE, 0.0) == 1
+    assert _new_count(audio, audio + 0.01, [{"start": 1000, "end": 1100}], RATE, 0.0) == 1
 
 
 def test_settlement_scans_bounded_blocks_with_unique_boundary_ownership(monkeypatch):
@@ -144,13 +148,17 @@ def test_settlement_rejects_unmasking_a_quiet_mapped_event():
     repaired = original.copy()
     repaired[3000] += 0.9
     trial = original.copy()
-    trial[3010] += 0.9
-    events = [{"type": "click", "start": 3010, "end": 3015}]
+    trial[5010] += 0.9
+    events = [{"type": "click", "start": 5010, "end": 5015}]
 
     def excess(audio, event, rate, offset):
         return float(audio[event["start"], 0] > 0.5)
 
-    assert not verified_settle._accepted(original, repaired, trial, events, RATE, 100.0, excess)
+    track = verified_settle._track(original, events, RATE, 100.0, excess)
+    held = verified_settle._look(track, repaired)
+    assert len(verified_settle._look(track, trial).runs) < len(held.runs)
+    for allowed in (verified_settle._all_silent, verified_settle._none_louder):
+        assert verified_settle._accepted(track, held, trial, allowed) is None
 
 
 def test_opposite_edge_clicks_are_settled_independently():
@@ -160,3 +168,41 @@ def test_opposite_edge_clicks_are_settled_independently():
     event = {"type": "hum", "start": 2000, "end": 44000, "channel": None}
     result = verified_settle.settle(original, trial, [event], 48000, 100.0, lambda *_: 0.0)
     np.testing.assert_array_equal(result, original)
+
+
+def test_an_event_no_repair_can_silence_does_not_veto_a_retry(monkeypatch):
+    original = _programme(3)[:, :1].copy()
+    repaired = original.copy()
+    repaired[3000] += 0.9
+    events = [{"type": "click", "start": start, "end": start + 2, "channel": 0} for start in (2998, 17000)]
+
+    def fill(window, start, stop, _order):
+        window[start:stop] = original[3000, 0]
+
+    monkeypatch.setattr(verified_settle.event_repair, "interpolate", fill)
+    stubborn = verified_settle.settle(original, repaired, events, RATE, 100.0, lambda _a, event, *_: float(event["start"] == 17000))
+    np.testing.assert_array_equal(stubborn, original)
+
+
+def test_a_retry_rescans_only_the_blocks_it_changed_and_reads_the_same_clicks(monkeypatch):
+    block = RATE + 137
+    monkeypatch.setattr(verified_settle.defect_map, "_block_frames", lambda rate: block)
+    original = _programme(12)[:, :1].copy()
+    trial = original.copy()
+    trial[[2 * block + 5000, 7 * block + 10]] += 0.8
+    track = verified_settle._track(original, [], RATE, 100.0)
+    scanned = []
+    detector = verified_settle.defect_impulses.click_events
+
+    def detect(samples, rate, offset, core, channel, offset_db):
+        scanned.append(core[0] // block)
+        return detector(samples, rate, offset, core, channel, offset_db)
+
+    monkeypatch.setattr(verified_settle.defect_impulses, "click_events", detect)
+    held = verified_settle._look(track, trial)
+    assert scanned == [1, 2, 3, 6, 7]
+    assert held.blocks == verified_settle._outside_blocks(trial, track.mapped, RATE, 100.0)
+    scanned.clear()
+    again = verified_settle._look(track, trial.copy(), held)
+    assert not scanned
+    assert (again.blocks, again.runs) == (held.blocks, held.runs)

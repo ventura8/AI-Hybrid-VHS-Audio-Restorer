@@ -78,3 +78,12 @@ def test_planned_overlay_recovers_unmapped_mute_without_touching_safe_source(tmp
     np.testing.assert_array_equal(sf.read(safe)[0], audio)
     assert np.any(sf.read(repaired)[0][start:stop])
     assert not verified_repair.enabled()
+
+
+def test_a_missed_mute_gets_each_channels_own_edges_under_unequal_delays(monkeypatch):
+    monkeypatch.setattr(verified_mutes, "_gaps", lambda *_: iter([(1022, 1100, -40.0)]))
+    audio = np.zeros((10, 2), dtype=np.float32)
+    found = verified_mutes.missing(audio, RATE, [], (22, 0))
+    assert [(event["channel"], event["start"], event["end"]) for event in found] == [(0, 1022, 1122), (1, 1000, 1100)]
+    (shared,) = verified_mutes.missing(audio, RATE, [], (0, 0))
+    assert (shared["channel"], shared["start"], shared["end"]) == (None, 1022, 1100)

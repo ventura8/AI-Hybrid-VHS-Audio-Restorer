@@ -2123,7 +2123,7 @@ prepare too, or take the serial schedule. Proof:
 `tests/unit/test_two_pass_parallel_round2.py`,
 `tests/unit/test_pass2_speed.py` and `scripts/check_two_pass_identity.py`.
 Verified repair keeps one process pool for all waves of a repair
-(`verified_repair._shared_pool`) and settle scans each array for clicks once
+(`modules/verified_pool.py`) and settle scans each array for clicks once
 (`verified_settle._scanned`); both give the same samples.
 
 The first end-to-end run was Tele7abc + Gaudeamus5 joined, 120 s. The ear
@@ -2372,7 +2372,28 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   trimmed to its dense click cluster. A click on a clip or dropout span
   is left for that repair. A leftover click or crackle is retried from
   the original widened span. New audible clicks at a span edge are
-  settled (`modules/verified_settle.py`). Short digital-mute dropouts
+  settled (`modules/verified_settle.py`); when no retry works, the repairs
+  beside them go back to the original samples if the count then falls:
+  each on its own first, the nearest to a click before the others, then
+  with the events that share its samples, then together, and never when
+  another mapped event gets louder (undoing a dropout put 31 dB of an
+  overlapping, already silent crackle back). Of 400 synthetic files with
+  dense mixed defects 42 kept such a click before and 24 after: in the six
+  checked, the original's own dropout edge, masked before by a neighbour
+  now repaired, clicks as well.
+  The rest kept their bytes. The map under
+  `verified_repair_map` and `defect_map` is always the source's own
+  timeline: `verified_repair._map_of` is the one place that applies the
+  azimuth shift, so never store a shifted map there. From 0.2 ms of delay
+  the unshifted map repaired nothing. The unmask pass adds the move of
+  cathar's own azimuth stage, read from its input and output
+  (`modules/verified_lag.py`): where the pre-conditioning delays one
+  channel by a misread skew, cathar moves the other about as far (0.52 ms,
+  then 20 samples). One pool serves a whole repair
+  (`modules/verified_pool.py`) and a retry rescans only the blocks it
+  changed: the 434 s SOTI tape took 79-81 s instead of 132-156 s on a busy
+  PC, same samples. Raise `verified_cache.REVISION` with any change that
+  can write other samples. Short digital-mute dropouts
   (1-2 ms floor frames) are kept by the map without lowering the 3 ms
   ordinary-hole floor (`defect_levels`, revision 4). The incumbent is
   never changed. Measure with `scripts/measure_verified_repair.py`

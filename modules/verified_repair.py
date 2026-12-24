@@ -19,12 +19,8 @@ cleaning unmasked is repaired once more on that candidate's output. The gate sti
 against the original source.
 """
 
-import contextlib
 import hashlib
 import json
-import multiprocessing
-from concurrent.futures import ProcessPoolExecutor
-from contextvars import ContextVar
 from pathlib import Path
 
 import numpy as np
@@ -42,10 +38,13 @@ from modules import (
     verified_copy,
     verified_evidence,
     verified_guard,
+    verified_lag,
     verified_mutes,
+    verified_pool,
     verified_settle,
     verified_window,
 )
+from modules.azimuth_shift import at_map_rate, channel_delays, shift_by
 from modules.ear import defect_excess
 from modules.hygiene import atomic_target
 from modules.utils import log_msg
@@ -57,11 +56,8 @@ HUM_SPLIT_S = 8.0
 CACHE_DIR = "verified_repair"
 DONE_KEY = "verified_repair_done"
 MAP_KEY = "verified_repair_map"
+DELAYS_KEY = "channel_delays"
 INCUMBENT = "incumbent"
-MAX_WORKERS = 4
-PARALLEL_MIN = 8
-# The worker pool every wave of one repair shares, opened by the first wave that needs it.
-_POOL = ContextVar("verified_repair_pool", default=None)
 WAV_PAYLOAD_LIMIT = (1 << 32) - 4096  # Reserve space for RIFF, format, fact and peak chunks.
 
 
@@ -80,14 +76,24 @@ def after_precondition(clean, strategy, folder):
     return repaired, _marked(strategy)
 
 
-def after_engine(output, strategy, folder):
-    """The engine output with unmasked mapped events repaired once more; `output` with the key off."""
+def after_engine(output, strategy, folder, moved_from=None):
+    """The engine output with unmasked mapped events repaired once more; `output` with the key off.
+
+    `moved_from` is the input of an engine that aligns the channels itself (cathar): the events follow that move too.
+    """
     if not enabled(strategy) or _is_incumbent(folder):
         return output
-    defect_map = _map_of(strategy)
-    if defect_map is None:
+    if _map_of(strategy) is None:
         return output
+    defect_map = _map_of(strategy, _engine_lags(moved_from, output))
     return repair_file(output, Path(folder) / CACHE_DIR / "unmask", defect_map, label="Verified Unmask")
+
+
+def _engine_lags(moved_from, output):
+    """The samples the engine moved each channel by; zeros for one that never moves them."""
+    if moved_from is None or not cfg.CATHAR_ENABLE_AZIMUTH:
+        return 0, 0
+    return verified_lag.channel_lags(moved_from, output, cfg.CATHAR_AZIMUTH_MAX_MS)
 
 
 def skip_engine_repairs(strategy):
@@ -129,25 +135,42 @@ def repair_array(audio, rate, defect_map):
     out = np.array(audio, dtype=np.float32, copy=True)
     offset_db = _offset_db(out)
     placed = _ready(defect_map, rate, len(out))
-    extra = verified_mutes.missing(out, rate, placed)
+    delays = at_map_rate(defect_map.get(DELAYS_KEY, (0, 0)), {"sample_rate": rate})
+    extra = verified_mutes.missing(out, rate, placed, delays)
     events = verified_evidence.confirmed(_free_clicks(placed + extra), out, rate)
-    with _shared_pool():
-        kept, events = _repair_passes(audio, out, events, rate, offset_db)
+    with verified_pool.Workers() as workers:
+        kept, events = _repair_passes(audio, out, events, rate, offset_db, workers)
     if not kept:
         return out, kept
-    return verified_settle.settle(audio, out, events, rate, offset_db, _score), kept
+    settled = verified_settle.settle(audio, out, events, rate, offset_db, _score)
+    return settled, _still_kept(kept, audio, out, settled, events)
 
 
-def _repair_passes(original, audio, events, rate, offset_db):
+def _still_kept(kept, original, repaired, settled, events):
+    """`kept` less the repairs the settle pass put back to the original; 0 when nothing differs any more."""
+    undone = 0 if settled is repaired else sum(_undone(original, repaired, settled, event) for event in events)
+    if not undone:
+        return kept
+    return 0 if np.array_equal(settled, original) else max(1, kept - undone)
+
+
+def _undone(original, repaired, settled, event):
+    """Whether `event`'s span was repaired and holds the original samples again."""
+    span = slice(int(event["start"]), int(event["end"]))
+    changed = not np.array_equal(repaired[span], original[span])
+    return changed and np.array_equal(settled[span], original[span])
+
+
+def _repair_passes(original, audio, events, rate, offset_db, workers):
     """First repair, leftover widen from the original span, then a still-audible retry."""
     # Freeze the source ceiling for every retry. A rebuilt crest can become the
     # channel maximum while distant plateaus still need their first repair.
     peaks = _clip_peaks(audio, events)
-    kept = _repair_events(audio, events, rate, offset_db, peaks)
+    kept = _repair_events(audio, events, rate, offset_db, peaks, workers)
     wide = [_widen_leftover(audio, event, rate, offset_db) for event in events]
     _restore_widened(original, audio, events, wide)
-    kept += _repair_events(audio, wide, rate, offset_db, peaks)
-    kept += _repair_events(audio, wide, rate, offset_db, peaks)
+    kept += _repair_events(audio, wide, rate, offset_db, peaks, workers)
+    kept += _repair_events(audio, wide, rate, offset_db, peaks, workers)
     return kept, wide
 
 
@@ -218,7 +241,7 @@ def _padded(event, frames):
     return {**event, "start": start, "end": stop}
 
 
-def _repair_events(audio, events, rate, offset_db, peaks):
+def _repair_events(audio, events, rate, offset_db, peaks, workers):
     """Repair audible events, independent windows in parallel; return how many were kept."""
     pending = _audible_events(audio, events, rate, offset_db, peaks)
     if not pending:
@@ -231,7 +254,7 @@ def _repair_events(audio, events, rate, offset_db, peaks):
     # Overlapping windows must see earlier writes. Disjoint windows can share
     # a wave because neither the fit nor the guard reads beyond its bounds.
     for wave in verified_window.waves(bounds):
-        kept += _repair_wave(audio, pending, copies, wave, rate, offset_db, peaks)
+        kept += _repair_wave(audio, pending, copies, wave, rate, offset_db, peaks, workers)
     return kept
 
 
@@ -262,13 +285,13 @@ def _audible_events(audio, events, rate, offset_db, peaks):
     return [event for event in events if _audible(audio, event, rate, offset_db, peaks)]
 
 
-def _repair_wave(audio, events, copies, wave, rate, offset_db, peaks):
+def _repair_wave(audio, events, copies, wave, rate, offset_db, peaks, workers):
     """Repair one wave of non-overlapping events; return how many were kept."""
     jobs = [_job(audio, events[index], copies[index], rate, offset_db, peaks) for index in wave]
     # Results stay in submission order. A result carries window-relative
     # coordinates, so applying it to the next completed event would write
     # the repair into the wrong place on the tape.
-    results = _run_jobs(jobs)
+    results = workers.map(_repair_job, jobs)
     chosen = [events[index] for index in wave]
     return sum(_apply_result(audio, event, result, rate) for event, result in zip(chosen, results))
 
@@ -278,45 +301,6 @@ def _job(audio, event, copy_fill, rate, offset_db, peaks):
     window = verified_window.bounds(event, rate, len(audio))
     local = verified_window.remap(event, window[0])
     return verified_window.extract(audio, window), local, window, rate, offset_db, copy_fill, peaks.get(event.get("channel"))
-
-
-def _run_jobs(jobs):
-    """Window repairs, in parallel when the wave is large and this process may spawn workers."""
-    if not _parallel_ok(len(jobs)):
-        return [_repair_job(job) for job in jobs]
-    with _shared_pool() as scope:
-        return list(_pool_of(scope).map(_repair_job, jobs))
-
-
-@contextlib.contextmanager
-def _shared_pool():
-    """The scope one worker pool lives in: nested scopes share the outer one's, which closes it. Starting the workers
-    again for each large wave took about 6 s a wave; each job is independent, so the samples do not change."""
-    held = _POOL.get()
-    if held is not None:
-        yield held
-        return
-    with contextlib.ExitStack() as stack:
-        token = _POOL.set({"stack": stack})
-        try:
-            yield _POOL.get()
-        finally:
-            _POOL.reset(token)
-
-
-def _pool_of(scope):
-    """The scope's pool, started on first use."""
-    if "pool" not in scope:
-        scope["pool"] = scope["stack"].enter_context(ProcessPoolExecutor(max_workers=MAX_WORKERS))
-    return scope["pool"]
-
-
-def _parallel_ok(count):
-    """Whether this wave may start a process pool."""
-    if count < PARALLEL_MIN or multiprocessing.current_process().daemon:
-        return False
-    # Executor workers are non-daemonic but already share the outer pool memory budget.
-    return multiprocessing.parent_process() is None
 
 
 def _repair_job(job):
@@ -559,7 +543,7 @@ def _placed(defect_map, rate, frames):
 
 def _place(event, ratio, frames):
     """`event` on the audio's timeline, or None when empty."""
-    start = min(int(event["start"] * ratio), frames)
+    start = max(0, min(int(event["start"] * ratio), frames))
     stop = min(int(np.ceil(event["end"] * ratio)), frames)
     return {**event, "start": start, "end": stop} if stop > start else None
 
@@ -570,12 +554,20 @@ def _offset_db(audio):
     return defect_audibility.spl_offset_db(defect_audibility.loud_power(powers))
 
 
-def _map_of(strategy):
-    """The defect map verified repair reads from `strategy`."""
+def _map_of(strategy, lags=(0, 0)):
+    """The defect map verified repair reads from `strategy`, on the pre-conditioned audio it repairs.
+
+    The only place verified repair moves events by the azimuth delay: both keys hold the source's own positions.
+    `lags` are the samples an engine moved each channel by after that.
+    """
     if not isinstance(strategy, dict):
         return None
-    held = strategy.get(MAP_KEY, strategy.get("defect_map"))
-    return event_repair.load_map(held)
+    held = event_repair.load_map(strategy.get(MAP_KEY, strategy.get("defect_map")))
+    delays = tuple(delay + lag for delay, lag in zip(channel_delays(strategy), lags))
+    if held is None or not any(delays):
+        return held
+    # A mute the map missed is found on the delayed audio, where only the delays tell its true edges.
+    return {**shift_by(held, delays), DELAYS_KEY: delays}
 
 
 def _has_kinds(loaded):
@@ -584,11 +576,11 @@ def _has_kinds(loaded):
 
 
 def _marked(strategy):
-    """`strategy` marked as verified-repaired, carrying the map the engines must skip."""
+    """`strategy` marked as verified-repaired, carrying the unshifted map of the events the engines must skip."""
     marked = dict(strategy or {})
     marked[DONE_KEY] = True
     if MAP_KEY not in marked:
-        marked[MAP_KEY] = event_repair.strategy_map(strategy) or marked.get("defect_map")
+        marked[MAP_KEY] = marked.get("defect_map")
     return marked
 
 
@@ -607,6 +599,7 @@ def _digest(source_wav, defect_map):
     with Path(source_wav).open("rb") as source:
         digest = hashlib.file_digest(source, "sha256")
     # Placement depends on the map rate and eligibility on event metadata.
+    digest.update(verified_cache.REVISION.encode())
     digest.update(json.dumps(defect_map, sort_keys=True, separators=(",", ":")).encode())
     return digest.hexdigest()
 

@@ -23,19 +23,35 @@ def _join_margin(event, frames):
 
 
 def _held_edges(event, audio, rate):
-    """Stop a digital hold at the first changing sample, even on quiet programme."""
+    """Stop a digital hold at the first changing sample, even on quiet programme.
+
+    Whether to trim is read on every channel at once; the edges are the event's own channel's. The azimuth delay
+    moves one side of a shared mute, and the edge both sides share would leave up to 1 ms of it unrepaired.
+    """
     if event["type"] != "dropout":
         return event
     start, stop = event["start"], event["end"]
     width = max(1, round(0.001 * rate))
     if stop - start < width:
         return event
-    middle = (start + stop) // 2
-    left = _held_margin(audio[start:middle][::-1], audio[middle])
-    right = _held_margin(audio[middle:stop], audio[middle])
+    left, right = _hold_margins(audio[start:stop])
     if max(left, right) > width or stop - start - left - right < width:
         return event
+    left, right = _hold_margins(_own_channel(audio[start:stop], event))
     return {**event, "start": start + left, "end": stop - right}
+
+
+def _own_channel(samples, event):
+    """The columns of `samples` the event is mapped on."""
+    channel = event.get("channel")
+    return samples if channel is None else samples[:, [channel]]
+
+
+def _hold_margins(samples):
+    """The samples before and after the constant run around the centre of `samples`."""
+    middle = len(samples) // 2
+    value = samples[middle]
+    return _held_margin(samples[:middle][::-1], value), _held_margin(samples[middle:], value)
 
 
 def _held_margin(samples, value):
