@@ -77,10 +77,10 @@ torchaudio = [
   { version = "^2.11.1", markers = "sys_platform != 'linux' and sys_platform != 'win32'" },
 ]
 audio-separator = [
-  { version = "^0.49.2", extras = [
+  { version = "^0.49.1", extras = [
     "gpu",
   ], markers = "sys_platform == 'linux' or sys_platform == 'win32'" },
-  { version = "^0.49.2", markers = "sys_platform != 'linux' and sys_platform != 'win32'" },
+  { version = "^0.49.1", markers = "sys_platform != 'linux' and sys_platform != 'win32'" },
 ]
 onnxruntime-gpu = { version = "~1.32.0", markers = "sys_platform == 'linux' or sys_platform == 'win32'" }
 onnxruntime = { version = "^1.32.0", markers = "sys_platform != 'linux' and sys_platform != 'win32'" }

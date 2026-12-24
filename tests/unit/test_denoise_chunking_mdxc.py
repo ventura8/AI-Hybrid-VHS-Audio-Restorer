@@ -1,7 +1,7 @@
 """The chunked denoiser with an MDXC model: its grid, its input level, its clean stem, and a join equal to the whole-file pass.
 
 The stand-in separator is audio-separator 0.47.0's RoFormer path in miniature: the input peak
-rule, windows overlap-added on the step grid with a Hann weight and a tail window, a
+rule, windows overlap-added on the step grid with a Hamming weight and a tail window, a
 level- and framing-dependent mask in place of the network, the residual as the mix less the
 target, the output peak rule, and '(other)' written before '(dry)'. A chunk that saw what the
 whole file's windows saw comes back as the whole file's samples; one cut to the VR grid does not.
@@ -84,9 +84,9 @@ def _network(part):
 
 
 def _demix(mix):
-    """The RoFormer branch of MDXCSeparator.demix (audio-separator 0.49.2): Hann-weighted overlap-add of independently denoised windows."""
+    """The RoFormer branch of MDXCSeparator.demix: Hamming-weighted overlap-add of independently denoised windows."""
     result, counter = np.zeros_like(mix), np.zeros_like(mix)
-    weight = (scipy.signal.windows.hann(WINDOW, sym=False) + 1e-5).astype(np.float32)
+    weight = scipy.signal.windows.hamming(WINDOW).astype(np.float32)
     for start in _window_starts(mix.shape[1]):
         end = start + WINDOW
         part = mix[:, start:end]
