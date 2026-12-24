@@ -190,6 +190,21 @@ def test_only_the_three_build_steps_receive_the_secrets():
     assert str(workflow).count("secrets.") == 6
 
 
+def test_no_other_workflow_can_reach_the_secrets():
+    """`ci.yml` also runs on pull requests: neither key may appear there, nor may any workflow hand over all secrets at once."""
+    for path in (ROOT / ".github").rglob("*.y*ml"):
+        text = path.read_text(encoding="utf-8")
+        assert path.name == "release.yml" or "BETTERSTACK" not in text, path.name
+        assert not re.search(r"toJSON\(\s*secrets|secrets\s*\[|secrets:\s*inherit", text, re.IGNORECASE), path.name
+
+
+def test_the_release_workflow_never_runs_for_a_pull_request():
+    workflow, _ = _package_steps()
+    # YAML 1.1 reads the bare key `on` as True.
+    assert set(workflow[True]) == {"push", "workflow_dispatch"}
+    assert workflow[True]["push"] == {"tags": ["v*"]}
+
+
 def test_no_command_line_names_a_secret():
     commands = " ".join(step.get("run", "") for step in _package_steps()[1])
     assert "secrets." not in commands
