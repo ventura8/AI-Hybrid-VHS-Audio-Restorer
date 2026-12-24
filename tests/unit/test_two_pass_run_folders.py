@@ -95,7 +95,9 @@ def test_a_whole_run_leaves_only_the_folders_a_resume_reads(tmp_path, monkeypatc
 
 def test_a_resume_after_the_cleanup_reuses_the_finished_renders(tmp_path, monkeypatch):
     root = run_tape(tmp_path / "work", monkeypatch, True)
-    before = {path: path.stat().st_mtime_ns for path in (root / "two_pass" / "incumbent").rglob("fingerprint.txt")}
+    # A render folder whose inputs no longer match is emptied (`two_pass_stamps.fresh_dir`), the mark with it.
+    marks = [_file(path.parent / "mark") for path in (root / "two_pass").glob("*/fingerprint.txt")]
     original = tape(root, monkeypatch)
     assert two_pass.run("auto", root, original, root / "v.mkv", root / "out.mkv", 8.0) is True
-    assert before and all(path.is_file() for path in before)
+    assert (root / "two_pass" / "incumbent" / "mark") in marks and any(mark.parent.name.startswith("region_") for mark in marks)
+    assert all(mark.is_file() for mark in marks)

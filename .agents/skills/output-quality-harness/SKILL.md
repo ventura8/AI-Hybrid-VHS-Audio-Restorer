@@ -4156,7 +4156,8 @@ incomplete, never a tie.
   ship: at least one set must lower its total ranked distance beyond the
   readings' tie bands.
 - A render that fell back to the single pass ties by construction, so it
-  can never count (`scripts/fallback_renders.py`). The driver leaves that
+  can never count (`scripts/fallback_renders.py`). Nor can one whose log says
+  a whole-tape version failed and was left out. The driver leaves that
   output's receipt pending and exits 1; the next run renders only that tape
   again. `report_two_pass_confirmation.run_counts` adds the reason under
   `fallbacks`, so a collector that calls `report.verdict` with it refuses

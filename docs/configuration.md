@@ -469,7 +469,8 @@ incumbent with its sync method, and the unfinished `stitched.wav`,
 is only left out of the choice, with a WARNING of its own. Every other case
 logs a WARNING ending in "fell back to the single pass"; do not count such a
 run as a normal result in a screen. The confirmation driver and its report
-refuse one (`scripts/fallback_renders.py`). Running out of memory (twice for
+refuse one, and one that left out a whole-tape candidate
+(`scripts/fallback_renders.py`). Running out of memory (twice for
 a whole-tape candidate), or a work file that vanished, still fails the file.
 
 **Pass 1** (`modules/vhs_analysis.py`) streams the whole `original.wav` in
@@ -2328,7 +2329,8 @@ more alone. If that fails too, the file fails, as every out-of-memory error
 does: the output must not depend on how much memory was free. The message
 names `two_pass_region_select`; setting it to `false` drops the extra
 versions on a machine too small for them. An early preparation that runs out
-of memory costs only its head start.
+of memory costs only its head start. A render that was waiting for a stage
+shared with it, or with a version on its first try, runs that stage itself.
 
 *Disk* (`modules/two_pass_disk.py`). Pass 2 keeps each render's stage files
 until the file ends, because a resume reads them. Before it starts, the app

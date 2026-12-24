@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules import two_pass_fallback
+from modules import two_pass_fallback, two_pass_switch
 from scripts import confirm_two_pass_presets as driver
 from scripts import fallback_renders
 from scripts import render_receipts as receipts
@@ -36,10 +36,36 @@ def test_the_marker_is_the_one_the_app_logs(monkeypatch):
     assert fallback_renders.fallen("\n".join([TASK.format("a"), *lines])) == {"a"}
 
 
+def test_a_lost_whole_tape_version_is_refused_too(tmp_path, monkeypatch):
+    lines, log = [], tmp_path / "child.log"
+    monkeypatch.setattr(two_pass_switch, "log_msg", lambda text, **_kw: lines.append(text))
+    monkeypatch.setattr(two_pass_switch, "_runnable", lambda *_a: True)
+
+    def broken(*_args):
+        raise RuntimeError("bad filter\nsecond line")
+
+    monkeypatch.setattr(two_pass_switch, "_same_or_rendered", broken)
+    assert two_pass_switch._alternate("in", tmp_path, None, ("planned_apl", 3)) is None
+    log.write_text("\n".join(lines), encoding="utf-8")
+    assert fallback_renders.fallen("\n".join([TASK.format("a"), *lines, TASK.format("b")])) == {"a"}
+    assert fallback_renders.fallen(f"[Batch] done   c.mkv in 9 s (log: {log})\n") == {"c"}
+
+
+def test_a_version_rendered_again_after_a_memory_shortage_counts():
+    warned = "[Two-pass] WARNING: region candidate planned_apl ran out of memory (x); once more after the other renders."
+    assert fallback_renders.fallen("\n".join([TASK.format("a"), warned])) == set()
+
+
 def test_each_fallback_belongs_to_its_clip_and_a_clean_rerender_clears_it():
     assert fallback_renders.fallen(_log("a", "b.v2", "c", fell=["b.v2"])) == {"b.v2"}
     assert fallback_renders.fallen(_log("a", fell=["a"]) + _log("a")) == set()
     assert fallback_renders.fallen(WARNED) == {fallback_renders.UNNAMED}
+
+
+def test_a_clean_batch_rerender_clears_an_earlier_solo_fallback(tmp_path):
+    text = _log("a", fell=["a"]) + f"[Batch] done   a.mkv in 9 s (log: {tmp_path / 'gone.log'})\n"
+    assert fallback_renders.fallen(text, children=False) == set()
+    assert fallback_renders.fallen(text) == set()
 
 
 def test_a_batch_parents_child_logs_are_read(tmp_path):

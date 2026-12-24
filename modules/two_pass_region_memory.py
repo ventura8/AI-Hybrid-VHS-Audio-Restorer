@@ -16,7 +16,7 @@ import sys
 import traceback
 from concurrent.futures import wait
 
-from . import hygiene, memory_guard, oom_report, separator_cache
+from . import hygiene, memory_guard, oom_report, separator_cache, two_pass_stage_share
 from .utils import log_msg
 
 NEURAL_ENGINE = "auto_pure_linear"
@@ -48,10 +48,17 @@ def wait_for_others(held):
         wait([*held.get("futures", {}).values(), *(held.get("prep") or ())])
 
 
-def with_retry(name, render, again=None, held=None):
-    """`render()`; after running out of memory `again()` (default `render`) once, after `held`'s other renders ended."""
-    try:
+def first_try(render):
+    """`render()` as optional work of the stage share (`two_pass_stage_share.optional_work`)."""
+    with two_pass_stage_share.optional_work():
         return render()
+
+
+def with_retry(name, render, again=None, held=None):
+    """`render()`; after running out of memory `again()` (default `render`) once, after `held`'s other renders ended.
+    The first try is `first_try` work: running out of memory in it must not fail a render that waits for a shared stage."""
+    try:
+        return first_try(render)
     except Exception as exc:
         if not out_of_memory(exc):
             raise
@@ -71,7 +78,7 @@ def optional_prep(name, folder, prepare):
     Out of memory only costs the head start, since the candidate's render does the same work again itself. Any other
     failure keeps the folder for the next run's sweep, so its files do not read as vanished when it is classified."""
     try:
-        prepare()
+        first_try(prepare)
     except Exception as exc:
         if not out_of_memory(exc):
             raise

@@ -2556,7 +2556,10 @@ after the tape's other renders ended, and a second failure fails the file
 with a message naming `two_pass_region_select`. Never leave the version out
 with a WARNING instead: the output would then depend on the free memory. A
 child's allocator text sits in the `CalledProcessError` its RuntimeError is
-raised from, not in the RuntimeError's own message.
+raised from, not in the RuntimeError's own message. The first try and the
+early preparation run as `two_pass_stage_share.optional_work`: the stage
+share hands a fatal failure to every waiting caller, and without the mark an
+optional render short of memory failed the first render that waited for it.
 
 `stage_share/<uuid>` and `two_pass/apl_prep/<name>/<uuid>` belong to one run.
 `two_pass_stage_share.job` removes them at its end and sweeps leftovers at

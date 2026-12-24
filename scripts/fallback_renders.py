@@ -4,6 +4,8 @@ A recoverable error in pass 2 ships the single pass and logs a WARNING ending in
 output ties with the incumbent by construction and says nothing about the candidate. The confirmation driver
 (`scripts/confirm_two_pass_presets.py`) leaves its receipt pending, so it is never scored and the next run renders it
 again; the report (`scripts/report_two_pass_confirmation.py`) refuses a run folder whose newest logs still show one.
+A render that lost a whole-tape version to an error (`two_pass_switch`, "region candidate ... failed") is refused the same
+way: the ear never read that version.
 """
 
 import re
@@ -15,6 +17,8 @@ from scripts import render_receipts as receipts
 # The driver's exit code for a batch that exited 0 with a fallback in it; no app exit code uses it.
 EXIT_FELL_BACK = 76
 UNNAMED = "?"
+LOST_VERSION = re.compile(r"WARNING: region candidate \S+ failed \(")
+REASON = f"{FELL_BACK} or lost a whole-tape version"
 ESC = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 TASK = re.compile(r"\[System\] Processing Task: (.+)\.\w+\s*$")
 BATCH_DONE = re.compile(r"\[Batch\] done\s+(.+)\.\w+ in \d+ s \(log: (.*)\)\s*$")
@@ -29,31 +33,35 @@ def read_log(path):
     return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
 
 
-def _batch_child(line):
-    """`(clip, fell back)` of a batch parent's line naming a finished child's own log, else None."""
-    done = BATCH_DONE.search(line)
-    return (done.group(1), FELL_BACK in read_log(done.group(2))) if done else None
+def incomplete(text):
+    """Whether `text` logs a fallback to the single pass or a lost whole-tape version."""
+    return FELL_BACK in text or LOST_VERSION.search(text) is not None
 
 
 def fallen(text, children=True):
-    """The clips whose last render in `text` fell back (`UNNAMED` before any task line). With `children` a batch
-    parent's per-file logs are read too, which only holds right after the batch: later runs write over them."""
+    """The clips whose last render in `text` is `incomplete` (`UNNAMED` before any task line). With `children` a batch
+    parent's per-file logs are read too, which only holds right after the batch: later runs write over them. Without,
+    a batch's finished clip counts as rendered anew: the driver read its log then, and kept a fallen output pending."""
     clip, found = UNNAMED, set()
     for line in ESC.sub("", text).splitlines():
-        task = TASK.search(line)
+        if incomplete(line):
+            found.add(clip)
+            continue
+        task, done = TASK.search(line), BATCH_DONE.search(line)
         if task:
             clip = task.group(1)
             found.discard(clip)
-        elif FELL_BACK in line:
-            found.add(clip)
-        elif children:
-            found |= _fallen_child(line)
+        elif done:
+            _batch_finished(found, done, children)
     return found
 
 
-def _fallen_child(line):
-    child = _batch_child(line)
-    return {child[0]} if child and child[1] else set()
+def _batch_finished(found, done, children):
+    """Updates `found` with a finished batch clip: rendered anew, unless its own log (read with `children`) fell back."""
+    clip, log = done.groups()
+    found.discard(clip)
+    if children and incomplete(read_log(log)):
+        found.add(clip)
 
 
 def last_launch(log, cmd):
@@ -78,7 +86,7 @@ def finish(ctx, label, launch, text, owner="app"):
     finished = receipts.finish(sorted(set(batch).difference(fell)), code, owner)
     if not fell:
         return code, finished
-    ctx.log(f"{label}: rejected, {FELL_BACK}: {', '.join(output.stem for output in fell)}")
+    ctx.log(f"{label}: rejected, {REASON}: {', '.join(output.stem for output in fell)}")
     return EXIT_FELL_BACK, False
 
 
@@ -97,4 +105,4 @@ def run_folder_logs(run_dir):
 def fallback_reasons(run_dir):
     """Why a run folder cannot count: one line per log whose last render of a clip fell back."""
     found = [(log, fallen(read_log(log), children=False)) for log in run_folder_logs(run_dir)]
-    return [f"{log.parent.name}: {', '.join(sorted(clips))} {FELL_BACK}" for log, clips in found if clips]
+    return [f"{log.parent.name}: {', '.join(sorted(clips))} {REASON}" for log, clips in found if clips]

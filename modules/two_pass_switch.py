@@ -35,7 +35,7 @@ from . import two_pass_presets as presets
 from .tonal_persistence import material_is_music
 from .two_pass_group_presets import candidate_key
 from .two_pass_maps import timeline_enabled, write_timeline
-from .two_pass_region_memory import optional_prep, release_for_child, with_retry
+from .two_pass_region_memory import first_try, optional_prep, release_for_child, with_retry
 from .two_pass_skip import same_as_incumbent
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
@@ -257,7 +257,7 @@ def start_cathar_alternates(held):
         if engine == CATHAR and _runnable(engine, overrides, dummy):
             ram_gb = two_pass_parallel.need_gb(float(held["duration"] or 0.0), CATHAR)
             held["futures"][name] = two_pass_parallel.submit_cathar(
-                held["pool"], lambda n=name, o=overrides: _render_named(held, n, o), ram_gb
+                held["pool"], lambda n=name, o=overrides: first_try(lambda: _render_named(held, n, o)), ram_gb
             )
 
 
@@ -292,20 +292,23 @@ def _submit_apl_prep(held, name):
 
 def _prep_apl(held, name, overrides):
     """Scan and pre-condition the whole tape for APL candidate `name` into the job cache."""
+    engine, _overrides = _alternate_spec(name)
+    if engine == APL:
+        # A resumed job must never seed its share from a previous prep's unstamped WAV.
+        prep = Path(held["folder"]) / "apl_prep" / presets.candidate_stem(name) / uuid.uuid4().hex
+        optional_prep(name, prep, lambda: _prepare_into(prep, held, overrides))
+
+
+def _prepare_into(prep, held, overrides):
+    """The scan, the tape's maps and the pre-conditioning of `_prep_apl`, its files in `prep`."""
     from . import processing
 
-    original, folder, duration = held["original"], Path(held["folder"]), held["duration"]
-    engine, _overrides = _alternate_spec(name)
-    if engine != APL:
-        return None
+    original = held["original"]
     strategy = _tp()._memo_scan(original, APL)
     with two_pass_maps.overriding(overrides):
-        strategy = two_pass_maps.with_tape_maps(folder, original, strategy)
-        # A resumed job must never seed its share from a previous prep's unstamped WAV.
-        prep = folder / "apl_prep" / presets.candidate_stem(name) / uuid.uuid4().hex
+        strategy = two_pass_maps.with_tape_maps(Path(held["folder"]), original, strategy)
         prep.mkdir(parents=True)
-        optional_prep(name, prep, lambda: processing._resolve_preconditioned_audio(prep, original, duration, APL, strategy))
-    return None
+        processing._resolve_preconditioned_audio(prep, original, held["duration"], APL, strategy)
 
 
 def render_apl_beside(held):

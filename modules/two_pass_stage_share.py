@@ -10,7 +10,8 @@ Deny by default: only the stages named in `STAGES` are stored. A stage that is n
 listed, a missing or unreadable entry, or a cache folder that cannot be written is a miss
 and the stage runs. Deterministic stages only: a WARNING or ERROR during the producer
 (`utils.render_problem_scope`) refuses the store, so a fallback is never frozen.
-A second caller of the same key waits for the first produce instead of running it twice.
+A second caller of the same key waits for the first produce instead of running it twice. When that produce fails fatally
+the waiter fails too, except when an optional render ran out of memory (`optional_work`): the waiter then runs it itself.
 
 The cache is off outside `job()`, so the single pass keeps its bytes. Each run has a folder of its own that no later run
 can read, so `job` removes it at the end, and at the start what a killed run left.
@@ -22,6 +23,7 @@ import shutil
 import threading
 import uuid
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 import numpy as np
@@ -40,6 +42,7 @@ _DIGEST_LOCK = threading.Lock()
 _JOB = {"root": None}
 _DIGESTS = {}
 _INFLIGHT = {}
+_OPTIONAL = ContextVar("two_pass_optional_work", default=False)
 
 
 def active():
@@ -66,6 +69,21 @@ def job(work_dir):
             _DIGESTS.clear()
         _INFLIGHT.clear()
         hygiene.remove_own_tree(root)
+
+
+@contextmanager
+def optional_work():
+    """Work the file can do without, or do again: out of memory in it stays its own and never fails a waiting caller."""
+    token = _OPTIONAL.set(True)
+    try:
+        yield
+    finally:
+        _OPTIONAL.reset(token)
+
+
+def _keeps_to_itself(exc):
+    """Whether `exc` is optional work short of memory; a vanished work file always reaches the waiters."""
+    return _OPTIONAL.get() and memory_guard.is_out_of_memory(exc) and not memory_guard.is_vanished_work_file(exc)
 
 
 def _clear_earlier_runs(work_dir, open_root):
@@ -340,7 +358,7 @@ def _owned(stage, key, claimed, restore, produce):
         try:
             memory_guard.reraise_unrecoverable(exc)
         except Exception:
-            claimed.failure = exc
+            claimed.failure = None if _keeps_to_itself(exc) else exc
         raise
     finally:
         _release_claim(stage, key, claimed)

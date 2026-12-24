@@ -1,14 +1,17 @@
 """An optional whole-tape render that runs out of memory: models released, one retry alone, then a failed file."""
 
 import subprocess
-from concurrent.futures import Future
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from modules import memory_guard, processing, separator_cache, two_pass, two_pass_parallel
 from modules import two_pass_presets as presets
 from modules import two_pass_region_memory as region_memory
+from modules import two_pass_stage_share as share
 from modules import two_pass_switch as switch
 from tests.unit.two_pass_parallel_helpers import APL, CATHAR, tape
 
@@ -169,3 +172,71 @@ def test_another_preparation_failure_keeps_its_folder_for_the_classification(tmp
     with pytest.raises(ValueError, match="bad filter"):
         _prep(tmp_path, monkeypatch, broken)
     assert len(_prep_folders(tmp_path)) == 1
+
+
+def test_a_preparation_scan_out_of_memory_does_not_fail_the_file(tmp_path, monkeypatch):
+    def short(*_args):
+        raise MemoryError("Unable to allocate 8.00 GiB")
+
+    monkeypatch.setattr(two_pass, "_memo_scan", short)
+    switch._prep_apl({"original": "in", "folder": tmp_path, "duration": 3}, APL, {})
+    assert not list(tmp_path.glob("apl_prep/*/*"))
+
+
+class _Seen(threading.Event):
+    """An Event that says when somebody waits on it."""
+
+    def __init__(self):
+        super().__init__()
+        self.waited = threading.Event()
+
+    def wait(self, timeout=None):
+        self.waited.set()
+        return super().wait(timeout)
+
+
+def _shared_with_a_waiter(tmp_path, monkeypatch, run_first, failure):
+    """What a second caller of a shared stage gets when the first, run through `run_first`, fails with `failure`."""
+    owner, started = _Seen(), threading.Event()
+    monkeypatch.setattr(share, "threading", SimpleNamespace(Event=lambda: owner))
+
+    def fails():
+        started.set()
+        assert owner.waited.wait(5)
+        raise failure
+
+    def first():
+        return run_first(lambda: share.coalesce("ffmpeg", "k", lambda: None, fails))
+
+    with share.job(tmp_path), ThreadPoolExecutor(max_workers=1) as pool:
+        lost = pool.submit(first)
+        assert started.wait(5)
+        try:
+            return share.coalesce("ffmpeg", "k", lambda: None, lambda: "own")
+        finally:
+            lost.exception(5)
+
+
+@pytest.mark.parametrize("run_first", [region_memory.first_try, lambda work: region_memory.optional_prep("p", "gone", work)])
+def test_a_waiter_runs_the_stage_an_optional_render_was_short_for(tmp_path, monkeypatch, run_first):
+    assert _shared_with_a_waiter(tmp_path, monkeypatch, run_first, MemoryError("Unable to allocate")) == "own"
+
+
+def test_a_waiter_still_fails_with_a_render_the_file_needs(tmp_path, monkeypatch):
+    with pytest.raises(MemoryError, match="allocate"):
+        _shared_with_a_waiter(tmp_path, monkeypatch, lambda work: work(), MemoryError("Unable to allocate"))
+
+
+def test_a_vanished_work_file_reaches_the_waiter_of_an_optional_render(tmp_path, monkeypatch):
+    with pytest.raises(memory_guard.VanishedWorkFile):
+        _shared_with_a_waiter(tmp_path, monkeypatch, region_memory.first_try, memory_guard.VanishedWorkFile("gone"))
+
+
+def test_a_queued_cathar_candidate_is_an_optional_first_try(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_CANDIDATES", [CATHAR])
+    monkeypatch.setattr(switch, "_runnable", lambda *_a: True)
+    monkeypatch.setattr(switch, "_render_named", lambda *_a: seen.append(share._OPTIONAL.get()))
+    monkeypatch.setattr(two_pass_parallel, "submit_cathar", lambda _pool, task, _ram: task())
+    switch.start_cathar_alternates({"original": tmp_path / "o.wav", "duration": 3, "futures": {}, "pool": None})
+    assert seen == [True] and not share._OPTIONAL.get()
