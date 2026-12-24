@@ -50,6 +50,13 @@ try {
 
     $appDir = Join-Path $stageDir "app"
 
+    # The private ingestion keys go into this staged copy only (docs/better_stack.md).
+    # They arrive in the environment, never on a command line.
+    python -m scripts.release_ingestion_keys write "$appDir"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not write the ingestion keys into the staged copy."
+    }
+
     Write-Information "Generating standalone Windows executable launcher..."
     $csharpCode = @"
 using System;

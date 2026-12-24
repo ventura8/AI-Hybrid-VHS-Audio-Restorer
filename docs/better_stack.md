@@ -2,9 +2,10 @@
 
 The app reports errors and usage counts to its developer, so that bugs
 and crashes can be found and shown to be fixed. Reporting is on by
-default since v1.5.2. The first run prints a short notice before it sends
-anything. CI, pytest and the help command send nothing. Local console and
-file logs do not depend on it.
+default since v1.5.2 in the release packages. A source checkout has no keys
+and [reports nothing](#the-apps-own-keys). The first run prints a short
+notice before it sends anything. CI, pytest and the help command send
+nothing. Local console and file logs do not depend on it.
 
 ## Turn it off
 
@@ -108,19 +109,54 @@ a group is its number of installations. A bug is fixed when its group stops
 appearing in releases after the fix while those releases do report
 `run_started`. A renamed function starts a new group.
 
-## The app's own credentials
+## The app's own keys
 
-`modules/better_stack_ingest.py` holds two send-only values: the Logs
-source token and the public key of the Errors DSN. They are public on
-purpose, because every copy of the app needs them. Better Stack's web
-clients expose the same kinds to every visitor. Never put a team API token
-there: that one can read and change the account.
+The app reports with two send-only keys: the Logs source token and the key
+of the Errors DSN. They are private: not in the source, the history, these
+documents or a build log. `modules/better_stack_ingest.py` holds the two
+names with blank values, and a blank value turns its channel off.
 
-The trade-off is that anyone can copy the two values and send junk records.
-The data can then be noisy, and the source's quota can be used up. Treat
-unexpected records with doubt. If it happens, issue new values, replace
-them in that file and release. Copies of older versions then stop
-reporting, which does not affect their restorations.
+- The release packages (`.deb`, `.rpm`, `.pkg`, Windows `.exe`) carry the
+  keys, so an installed app reports by default.
+- A source checkout or a source archive has none. It sends nothing, prints
+  no notice and creates no installation id, unless you supply keys of your
+  own as below.
+
+Private does not mean secret from a user of the app. **Anyone can extract
+the two keys from an installed package**, because the app has to send them.
+Keeping them out of the repository stops search engines and token scanners
+from finding them, nothing more. With them someone can send junk records:
+the data gets noisy and the source's quota can be used up. They cannot
+read, change or delete anything. Treat unexpected records with doubt. Never
+put a team API token in their place: that one can read and change the
+account.
+
+### How a package gets them
+
+- The repository secrets `BETTERSTACK_LOG_TOKEN` and
+  `BETTERSTACK_ERROR_KEY` hold the values. In
+  `.github/workflows/release.yml` only the three build steps receive them,
+  as environment variables.
+- Each `scripts/package_*` script exports the commit into a staging folder
+  and runs `python -m scripts.release_ingestion_keys write` on that copy
+  before it packs. No tracked file changes, no command line holds a value
+  and none is printed.
+- A tag build with a missing key stops there. A dry run or a local build
+  without keys warns and makes a package that does not report. A malformed
+  key (anything but ASCII letters and digits) always stops the build.
+- `python -m scripts.release_ingestion_keys check` then opens every
+  finished package and requires both keys, without printing them.
+- `tests/unit/test_release_ingestion_keys.py` fails when the source values
+  are not blank, or when a tracked file holds something shaped like a key
+  near those names.
+
+The smoke tests of the packages run with `CI` set, so they send nothing.
+
+To replace the keys, issue new ones in Better Stack, update the two secrets
+and release. Copies of older versions then stop reporting, which does not
+affect their restorations.
+
+### Report to your own sources
 
 To report to your own sources, set `AI_RESTORE_BETTERSTACK_LOG_TOKEN` and
 `AI_RESTORE_BETTERSTACK_ERROR_KEY`, or the same names without

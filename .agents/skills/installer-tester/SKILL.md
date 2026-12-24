@@ -106,6 +106,21 @@ ExtractToDirectory and the argument count: 3". The v1.4.3 release's Windows
 smoke test failed there, and v1.4.3 never published. A plain 5.1 on a desktop
 does not reproduce it, so a new extraction site uses the helper too.
 
+## The Better Stack Keys in a Package
+
+Every `scripts/package_*` script runs
+`python -m scripts.release_ingestion_keys write` on its staged copy, between
+`git archive` and the packing (`docs/better_stack.md`, "The app's own
+keys"). A working-tree edit would be lost: `git archive HEAD` packs the
+commit. A local build without keys warns and does not report. To test the
+path, set `BETTERSTACK_LOG_TOKEN` and `BETTERSTACK_ERROR_KEY` to made-up
+letters and digits and `BETTERSTACK_KEYS_REQUIRED=true`, build, then run
+`python -m scripts.release_ingestion_keys check PACKAGE`. Delete such a
+package afterwards and never run it: it would send with wrong keys. The
+Windows `.exe` holds the app as a base64 zip in a UTF-16 string, which the
+check reads without starting it. A new package format needs an entry in
+`UNPACKERS`.
+
 ## Testing Commands
 
 ### 1. Dry-Run PowerShell Script Analysis

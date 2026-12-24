@@ -408,6 +408,20 @@ Then watch it until it is green and the review wave is answered:
 gh workflow run release.yml --ref "$(git branch --show-current)" -f dry_run=true
 ```
 
+- Ingestion keys: the packages carry two private Better Stack keys from the
+  repository secrets `BETTERSTACK_LOG_TOKEN` and `BETTERSTACK_ERROR_KEY`
+  (`docs/better_stack.md`, "The app's own keys"). A tag build without them
+  fails in the packaging step, after the tag is pushed. Before tagging,
+  `gh secret list` must name both (it shows no values), and the dry run's
+  step "Check that the packages carry the ingestion keys" must say
+  `carries both ingestion keys` for every package: a dry run without the
+  secrets only warns. The user creates the secrets. Never print a value,
+  put it on a command line or commit it.
+- Never merge or push a branch whose history holds the values.
+  `v152/diagnostics-default` does (local, 2026-12-24); its work is in
+  `v152/plan-default` without them. A squash is no cure when the old commits
+  are pushed too.
+
 ## 10. Hand-off
 
 Report: the version, the PR URL, the gate result, what the reviewers raised

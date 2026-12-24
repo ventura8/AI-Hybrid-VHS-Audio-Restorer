@@ -180,8 +180,7 @@ here and in `docs/validation.md` ("CI Parity") in the same change.
   (the timeline's files inside its work folder, a preset's render inside its
   folder, the child's folders inside the overlay's from `AI_RESTORE_CONFIG`).
   A strategy never names a file to open: `event_repair.read_map(folder)`.
-- `modules/better_stack_ingest.py` holds two public, send-only ingestion
-  values (`docs/better_stack.md`). A hard-coded credential finding there
-  (S6418) is expected and has not been seen yet: do not hide or split the
-  strings. The user reviews it on sonarcloud.io. Any such finding in another
-  file is a real leak.
+- `modules/better_stack_ingest.py` keeps the names of two private ingestion
+  keys with blank values (`docs/better_stack.md`). A hard-coded credential
+  finding (S6418) there or in any other file is a real leak: remove the
+  value, tell the user to issue a new key, and never mark it Safe.

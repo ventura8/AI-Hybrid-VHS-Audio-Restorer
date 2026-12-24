@@ -229,9 +229,16 @@ jobs:
           test "$(uname -m)" = "${{ matrix.architecture }}"
           test "$(python3 -c 'import platform; print(platform.machine())')" = "${{ matrix.architecture }}"
 
+      # The Better Stack ingestion keys are private (docs/better_stack.md). Only the three build
+      # steps below receive them; the packaging script writes them into its staged copy. A tag
+      # build without them fails there, before anything is packed.
       - name: Build Linux installers (.deb & .rpm)
         if: matrix.platform == 'linux'
         shell: bash
+        env:
+          BETTERSTACK_LOG_TOKEN: ${{ secrets.BETTERSTACK_LOG_TOKEN }}
+          BETTERSTACK_ERROR_KEY: ${{ secrets.BETTERSTACK_ERROR_KEY }}
+          BETTERSTACK_KEYS_REQUIRED: ${{ github.event.inputs.dry_run != 'true' }}
         run: |
           ./scripts/package_linux_deb_rpm.sh "${TAG}" release-assets
           test -f "release-assets/AI-Hybrid-VHS-Audio-Restorer-${TAG}-linux.deb"
@@ -242,6 +249,10 @@ jobs:
       - name: Build macOS installer (.pkg)
         if: startsWith(matrix.platform, 'macos-')
         shell: bash
+        env:
+          BETTERSTACK_LOG_TOKEN: ${{ secrets.BETTERSTACK_LOG_TOKEN }}
+          BETTERSTACK_ERROR_KEY: ${{ secrets.BETTERSTACK_ERROR_KEY }}
+          BETTERSTACK_KEYS_REQUIRED: ${{ github.event.inputs.dry_run != 'true' }}
         run: |
           ./scripts/package_macos_pkg.sh "${TAG}" release-assets "${{ matrix.architecture }}"
           test -f "release-assets/AI-Hybrid-VHS-Audio-Restorer-${TAG}-macos-${{ matrix.architecture }}.pkg"
@@ -249,12 +260,24 @@ jobs:
       - name: Build Windows executable
         if: matrix.platform == 'windows'
         shell: pwsh
+        env:
+          BETTERSTACK_LOG_TOKEN: ${{ secrets.BETTERSTACK_LOG_TOKEN }}
+          BETTERSTACK_ERROR_KEY: ${{ secrets.BETTERSTACK_ERROR_KEY }}
+          BETTERSTACK_KEYS_REQUIRED: ${{ github.event.inputs.dry_run != 'true' }}
         run: |
           & .\scripts\package_windows_installer.ps1 -Tag $env:TAG -OutputDir release-assets
           $installer = "release-assets\AI-Hybrid-VHS-Audio-Restorer-$($env:TAG)-windows.exe"
           if (-not (Test-Path $installer)) {
             throw "Windows executable launcher was not created."
           }
+
+      # No secret here: it reads the finished packages back and never prints a value.
+      - name: Check that the packages carry the ingestion keys
+        shell: bash
+        env:
+          BETTERSTACK_KEYS_REQUIRED: ${{ github.event.inputs.dry_run != 'true' }}
+        run: |
+          python -m scripts.release_ingestion_keys check release-assets/*
 
       - name: Install and smoke-test Linux .deb installer package
         if: matrix.platform == 'linux'
