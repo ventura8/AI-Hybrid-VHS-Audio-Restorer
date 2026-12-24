@@ -33,7 +33,11 @@ def _milliseconds(strategy):
 
 def shift_map(defect_map, strategy):
     """`defect_map` with each event moved by its channel's delay (the module docstring); the map itself without one."""
-    delays = channel_delays(strategy)
+    return shift_by(defect_map, channel_delays(strategy))
+
+
+def shift_by(defect_map, delays):
+    """`defect_map` with each event moved by its channel's of `delays` (samples at `AZIMUTH_SAMPLE_RATE`)."""
     if not any(delays) or not isinstance(defect_map, dict):
         return defect_map
     return {**defect_map, "events": _shifted_events(defect_map.get("events") or (), at_map_rate(delays, defect_map))}

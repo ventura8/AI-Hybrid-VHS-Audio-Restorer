@@ -6,13 +6,32 @@ from modules import defect_levels, verified_window
 from modules.defect_impulses import make_event, true_runs
 
 
-def missing(audio, rate, events):
-    """Propose only exact all-channel silence bracketed by live programme."""
-    mapped = verified_window.SpanIndex()
+def missing(audio, rate, events, delays=(0, 0)):
+    """Propose only exact all-channel silence bracketed by live programme.
+
+    `delays`, the samples the azimuth correction moved each channel by, places the mute on each channel: the silence
+    the channels share is shorter than either one's by the difference.
+    """
+    mapped = _mapped(events)
+    found = [gap for gap in _gaps(audio, rate) if not any(mapped.hits(gap[0], gap[1]))]
+    return [event for gap in found for event in _per_channel(_event(*gap), delays)]
+
+
+def _mapped(events):
+    index = verified_window.SpanIndex()
     for event in events:
         if event["type"] == "dropout":
-            mapped.add(event["start"], event["end"], True)
-    return [_event(start, stop, floor) for start, stop, floor in _gaps(audio, rate) if not any(mapped.hits(start, stop))]
+            index.add(event["start"], event["end"], True)
+    return index
+
+
+def _per_channel(event, delays):
+    """The shared silence as one event, or as one per channel where unequal delays moved its edges apart."""
+    if delays[0] == delays[1]:
+        return [event]
+    late, early = max(delays), min(delays)
+    start, end = event["start"] - late, event["end"] - early
+    return [{**event, "channel": index, "start": start + delay, "end": end + delay} for index, delay in enumerate(delays)]
 
 
 def _event(start, stop, floor):

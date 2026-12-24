@@ -1507,10 +1507,10 @@ two_pass_gate_defects: true
 # the pre-conditioned whole-tape source, keep the attempt with the lowest
 # audible residual, skip the engines' own repairs of those events, learn the
 # noise print after it, and repair again any event the denoise unmasks. Events
-# follow the azimuth delay of their channel. A repair that leaves a new audible
-# click beside it is undone when no retry settles it and undoing it helps. The
-# incumbent is never changed. Off keeps every output's bytes until the AI ear
-# confirms it.
+# follow the azimuth delay of their channel, and cathar's own. A repair that
+# leaves a new audible click beside it is undone when no retry settles it and
+# undoing it helps. The incumbent is never changed. Off keeps every output's
+# bytes until the AI ear confirms it.
 two_pass_verified_repair: false
 # Setting presets each group also renders, in a child process with an overlay
 # config.yaml (the active settings plus the preset's overrides), so the ear's

@@ -75,6 +75,32 @@ def test_a_mix_event_becomes_one_event_per_channel_and_only_the_late_one_moves()
     assert found == [moved for at in CLICKS for moved in ((0, at), (1, at + 22))]
 
 
+def _muted(delay_ms):
+    """A tape whose 40 ms mute, shared by both channels, the azimuth correction pulled apart; and the mute's map."""
+    audio = _tape()
+    for start in CLICKS:
+        audio[slice(start, start + 3), 0] = audio[slice(start, start + 3), 1]
+    mute = slice(2 * RATE, 2 * RATE + 1764)
+    audio[mute] = 0
+    samples = round(abs(delay_ms) * 44.1)
+    late = _delayed(audio if delay_ms > 0 else audio[:, ::-1], samples) if samples else audio
+    event = {"type": "dropout", "start": mute.start, "end": mute.stop, "channel": None, "severity": 40.0, "meta": {}}
+    return late if delay_ms >= 0 else late[:, ::-1].copy(), event
+
+
+@pytest.mark.parametrize("mapped", [True, False])
+@pytest.mark.parametrize("delay_ms", [0.0, 0.2, 0.5, -0.5, 1.0])
+def test_a_shared_mute_is_filled_to_its_edges_on_both_channels(delay_ms, mapped):
+    audio, event = _muted(delay_ms)
+    document = {**_map(), "events": [event] if mapped else []}
+    repaired, kept = verified_repair.repair_array(audio, RATE, verified_repair._map_of(_strategy(delay_ms, defect_map=document)))
+    assert kept
+    span = slice(event["start"] - 60, event["end"] + 60)
+    assert np.all(np.count_nonzero(audio[span] == 0, axis=0) >= 1764)
+    # Both edges of each channel's own silence are programme again: before, up to 1 ms of it stayed dead.
+    assert np.all(np.count_nonzero(repaired[span] == 0, axis=0) <= 2)
+
+
 def test_without_a_delay_the_map_the_marked_strategy_and_the_samples_stay_as_they_were():
     document = _map()
     for strategy in (_strategy(0.0, defect_map=document), {"defect_map": document}):

@@ -668,8 +668,8 @@ incumbent (the 10 s padding made each group source the whole clip), so the
 gate read 0.00 for both and the gain, if any, must come from long tapes.
 
 **The tape's own engine as a candidate** (`two_pass_engine_candidate`, off
-since v1.5.2). On, each group is rendered with its engine at the shipped settings, as in
-v1.5.0. In the v1.5.0 logs that render won 9 of 178 groups, and on 15 s
+since v1.5.2). On, each group is rendered with its engine at the shipped
+settings, as in v1.5.0. In the v1.5.0 logs that render won 9 of 178 groups, and on 15 s
 clips it was sample-identical to the incumbent, so with presets enabled it
 costs one full render per group for little gain. Off, a group whose engine
 is the tape's own skips that render: the incumbent span stands for it, and
@@ -1626,10 +1626,13 @@ clip end back toward the source (`modules/verified_settle.py`). A retry
 that clears a click must leave every mapped event inaudible; when clicks
 are left and an event was audible before the retry, a second round only
 asks that no event gets louder. If clicks are still left, the repairs
-beside them are put back to the original samples on that channel, kept
-only when the count of new clicks falls. A tone (hum) repair is never put
+beside them are put back to the original samples on that channel, one at a
+time before several together, kept only when the count of new clicks falls
+and no other mapped event gets louder. A tone (hum) repair is never put
 back this way. The map's events are first moved by the azimuth delay
-("Azimuth" below), in `verified_repair._map_of` and nowhere else. One
+("Azimuth" below), in `verified_repair._map_of` and nowhere else; the
+pass after cathar adds the move of cathar's own azimuth stage, read from
+its input and output (`modules/verified_lag.py`). One
 process pool serves the whole repair (`modules/verified_pool.py`), and a
 retry rescans only the detector blocks it changed. Both
 planned candidates share that
@@ -1759,6 +1762,7 @@ the delay, counted in 44.1 kHz samples, is scaled to the map's own
 used as it is. cathar's own `azimuth` stage, run inside its chain before
 `declick`, estimates its skew itself; that shift is not known here, so
 cathar's event spans are widened by its `--max-ms` either side instead.
+Verified repair's second pass runs after the chain and measures it.
 
 Not done yet:
 
@@ -2328,8 +2332,8 @@ one material trip (`hiss_pause_margin_db`) and five strict trips. On 12 of
 
 **Region choice** (`two_pass_region_select`, true, and
 `two_pass_region_candidates`, engines or preset names, `planned_apl` and
-`planned_cathar` by default). The whole tape is rendered once more per candidate (the incumbent's
-own plain engine is skipped). Preset children use the video's duration just
+`planned_cathar` by default). The whole tape is rendered once more per
+candidate (the incumbent's own plain engine is skipped). Preset children use the video's duration just
 as the incumbent does. Each render is cut at every group's pieces and
 joins its gate as `region_<name>`, so a kept region keeps its whole-tape
 context.
@@ -2875,8 +2879,8 @@ The splice still checks each original sample against the threshold.
 ### Two-pass v2 status
 
 Since v1.5.2 the planned whole-tape versions are the default. Every other
-v1.5.1 key that can change the output is off on its own; `separator_cache_enable` and `two_pass_concurrent_cathar` are
-on and speed-only (the same samples, see "Model cache" and "Concurrent cathar
+v1.5.1 key that can change the output is off on its own; `separator_cache_enable` and
+`two_pass_concurrent_cathar` are on and speed-only (the same samples, see "Model cache" and "Concurrent cathar
 renders"). The ear's confirmation campaign
 (`scripts/confirm_two_pass_presets.py --feature KEY[=VALUE]`) stands at:
 

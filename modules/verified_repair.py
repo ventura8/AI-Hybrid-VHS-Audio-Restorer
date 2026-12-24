@@ -38,12 +38,13 @@ from modules import (
     verified_copy,
     verified_evidence,
     verified_guard,
+    verified_lag,
     verified_mutes,
     verified_pool,
     verified_settle,
     verified_window,
 )
-from modules.azimuth_shift import shift_map
+from modules.azimuth_shift import at_map_rate, channel_delays, shift_by
 from modules.ear import defect_excess
 from modules.hygiene import atomic_target
 from modules.utils import log_msg
@@ -55,6 +56,7 @@ HUM_SPLIT_S = 8.0
 CACHE_DIR = "verified_repair"
 DONE_KEY = "verified_repair_done"
 MAP_KEY = "verified_repair_map"
+DELAYS_KEY = "channel_delays"
 INCUMBENT = "incumbent"
 WAV_PAYLOAD_LIMIT = (1 << 32) - 4096  # Reserve space for RIFF, format, fact and peak chunks.
 
@@ -74,14 +76,24 @@ def after_precondition(clean, strategy, folder):
     return repaired, _marked(strategy)
 
 
-def after_engine(output, strategy, folder):
-    """The engine output with unmasked mapped events repaired once more; `output` with the key off."""
+def after_engine(output, strategy, folder, moved_from=None):
+    """The engine output with unmasked mapped events repaired once more; `output` with the key off.
+
+    `moved_from` is the input of an engine that aligns the channels itself (cathar): the events follow that move too.
+    """
     if not enabled(strategy) or _is_incumbent(folder):
         return output
-    defect_map = _map_of(strategy)
-    if defect_map is None:
+    if _map_of(strategy) is None:
         return output
+    defect_map = _map_of(strategy, _engine_lags(moved_from, output))
     return repair_file(output, Path(folder) / CACHE_DIR / "unmask", defect_map, label="Verified Unmask")
+
+
+def _engine_lags(moved_from, output):
+    """The samples the engine moved each channel by; zeros for one that never moves them."""
+    if moved_from is None or not cfg.CATHAR_ENABLE_AZIMUTH:
+        return 0, 0
+    return verified_lag.channel_lags(moved_from, output, cfg.CATHAR_AZIMUTH_MAX_MS)
 
 
 def skip_engine_repairs(strategy):
@@ -123,7 +135,8 @@ def repair_array(audio, rate, defect_map):
     out = np.array(audio, dtype=np.float32, copy=True)
     offset_db = _offset_db(out)
     placed = _ready(defect_map, rate, len(out))
-    extra = verified_mutes.missing(out, rate, placed)
+    delays = at_map_rate(defect_map.get(DELAYS_KEY, (0, 0)), {"sample_rate": rate})
+    extra = verified_mutes.missing(out, rate, placed, delays)
     events = verified_evidence.confirmed(_free_clicks(placed + extra), out, rate)
     with verified_pool.Workers() as workers:
         kept, events = _repair_passes(audio, out, events, rate, offset_db, workers)
@@ -530,7 +543,7 @@ def _placed(defect_map, rate, frames):
 
 def _place(event, ratio, frames):
     """`event` on the audio's timeline, or None when empty."""
-    start = min(int(event["start"] * ratio), frames)
+    start = max(0, min(int(event["start"] * ratio), frames))
     stop = min(int(np.ceil(event["end"] * ratio)), frames)
     return {**event, "start": start, "end": stop} if stop > start else None
 
@@ -541,15 +554,20 @@ def _offset_db(audio):
     return defect_audibility.spl_offset_db(defect_audibility.loud_power(powers))
 
 
-def _map_of(strategy):
+def _map_of(strategy, lags=(0, 0)):
     """The defect map verified repair reads from `strategy`, on the pre-conditioned audio it repairs.
 
     The only place verified repair moves events by the azimuth delay: both keys hold the source's own positions.
+    `lags` are the samples an engine moved each channel by after that.
     """
     if not isinstance(strategy, dict):
         return None
-    held = strategy.get(MAP_KEY, strategy.get("defect_map"))
-    return shift_map(event_repair.load_map(held), strategy)
+    held = event_repair.load_map(strategy.get(MAP_KEY, strategy.get("defect_map")))
+    delays = tuple(delay + lag for delay, lag in zip(channel_delays(strategy), lags))
+    if held is None or not any(delays):
+        return held
+    # A mute the map missed is found on the delayed audio, where only the delays tell its true edges.
+    return {**shift_by(held, delays), DELAYS_KEY: delays}
 
 
 def _has_kinds(loaded):

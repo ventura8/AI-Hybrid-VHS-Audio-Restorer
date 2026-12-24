@@ -9,7 +9,8 @@ source. A candidate is kept only when every mapped event
 is inaudible and the new-click count falls. When clicks are left and some mapped
 event was audible already, the same retries run again and may leave that event as
 loud as it was, never louder. When clicks are left even then, the repairs beside
-them are put back to the original samples, kept only when the count falls.
+them are put back to the original samples, kept only when the count falls and no
+mapped event gets louder than it was, or than the original for an undone one.
 
 Each retry costs one scan, and only of the detector blocks whose samples it changed.
 """
@@ -26,6 +27,7 @@ CRACKLE_EXTRAS = (2, 4, 6, 8, 12)
 CRACKLE_THRESHOLDS = (4.0, 3.0, 2.0, 1.5)
 CRACKLE_RETRY = (1.5, 3)
 CLIP_FADES = (1, 2, 4, 8, 3, 6, 12, 16)
+UNDO_TIE_DB = 0.5  # An undone event holds its original samples: only its neighbours' repairs move its reading.
 
 
 def settle(original, repaired, events, rate, offset_db, excess):
@@ -257,7 +259,7 @@ def _accepted(track, held, trial, allowed):
 
 def _all_silent(track, _held, seen):
     """Whether every mapped defect of `seen` is inaudible."""
-    after = _levels(track, seen)
+    after = _levels(track, seen.audio)
     return all(after(event) <= 0.0 for event in track.events)
 
 
@@ -266,19 +268,18 @@ def _none_louder(track, held, seen):
 
     One event no repair can silence would otherwise veto every retry on its channel.
     """
-    before, after = _levels(track, held), _levels(track, seen)
-    return all(level <= 0.0 or level <= before(event) for event, level in ((event, after(event)) for event in track.events))
+    return _within(track.events, _levels(track, seen.audio), _levels(track, held.audio))
 
 
 def _hum_silent(track, seen):
     """Whether every mapped hum span of `seen` is inaudible."""
-    after = _levels(track, seen)
+    after = _levels(track, seen.audio)
     return all(after(event) <= 0.0 for event in track.events if event["type"] == "hum")
 
 
-def _levels(track, held):
-    """The reader of each mapped event's audible excess on `held`."""
-    return _reader(held.audio, track.rate, track.offset_db, track.excess)
+def _levels(track, audio):
+    """The reader of each mapped event's audible excess on `audio`."""
+    return _reader(audio, track.rate, track.offset_db, track.excess)
 
 
 def _reader(audio, rate, offset_db, excess):
@@ -407,16 +408,63 @@ def _tone_index(events):
 
 
 def _undone(track, held, repaired):
-    """`held` with the repairs beside its new clicks put back to the original, when that leaves fewer of them.
+    """`held` with the repairs beside its new clicks put back to the original, where that leaves fewer of them.
 
-    A repair that swaps its defect for an audible click beside it did not help. `repaired` is the channel before any
-    retry: samples a retry wrote past an undone span return to it. Hum is left to `_protect_transients`.
+    A repair that swaps its defect for an audible click beside it did not help. Each is undone on its own first, the
+    nearest to a click before the others, so a good repair beside the same click stays; then with the events that
+    share its samples, then all that are still beside a click together. `repaired` is the channel before any retry:
+    samples a retry wrote past an undone span return to it. Hum is left to `_protect_transients`.
     """
-    affected = _affected(track, held, _beside)
-    if not affected:
+    for event in sorted(_affected(track, held, _beside), key=lambda event: _distance(event, held.runs)):
+        for undone in _undo_steps(track.events, event):
+            held = _without(track, held, repaired, undone)
+    return _without(track, held, repaired, _overlapping(track.events, _affected(track, held, _beside)))
+
+
+def _undo_steps(events, event):
+    """`event` alone, then with the events that share its samples when there are any."""
+    group = _overlapping(events, [event])
+    return ([event], group) if len(group) > 1 else ([event],)
+
+
+def _distance(event, runs):
+    """The samples between `event` and the nearest of `runs`."""
+    start, stop = _span(event)
+    return min(max(start - high, low - stop, 0) for low, high in runs)
+
+
+def _without(track, held, repaired, undone):
+    """`held` less the `undone` repairs, when one is still beside a new click and that leaves fewer and nothing louder."""
+    beside = {id(event) for event in _affected(track, held, _beside)}
+    if not any(id(event) in beside for event in undone):
         return held
-    seen = _look(track, _put_back(track.original, held.audio, repaired, affected, _others(track.events, affected)), held)
-    return seen if len(seen.runs) < len(held.runs) else held
+    trial = _put_back(track.original, held.audio, repaired, undone, _others(track.events, undone))
+    return _accepted(track, held, trial, lambda *looks: _undo_allowed(*looks, undone)) or held
+
+
+def _overlapping(events, chosen):
+    """`chosen` with every non-hum event that shares samples with one of them: half a repair can be louder than none."""
+    group = list(chosen)
+    for held in group:
+        group += [event for event in _others(events, group) if verified_window.overlaps(_span(event), _span(held))]
+    return group
+
+
+def _span(event):
+    return int(event["start"]), int(event["end"])
+
+
+def _undo_allowed(track, held, seen, undone):
+    """Whether each of the `undone` is no louder than on the original, and every other mapped defect than in `held`."""
+    chosen = {id(event) for event in undone}
+    kept = [event for event in track.events if id(event) not in chosen]
+    after = _levels(track, seen.audio)
+    return _within(undone, after, _levels(track, track.original), UNDO_TIE_DB) and _within(kept, after, _levels(track, held.audio))
+
+
+def _within(events, after, before, tie_db=0.0):
+    """Whether each of `events` is inaudible, or no more than `tie_db` louder than `before` reads it."""
+    return all(level <= 0.0 or level <= before(event) + tie_db for event, level in ((event, after(event)) for event in events))
 
 
 def _others(events, affected):
