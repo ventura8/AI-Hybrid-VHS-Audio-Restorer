@@ -3,11 +3,19 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from modules import two_pass_cluster as tpc
 from modules.ear import defect_residual, judge
 from tests.unit.test_two_pass import RATE, _scene, _wav
 from tests.unit.test_two_pass_cluster import _member, _tape, _verdict
+
+
+@pytest.fixture(autouse=True)
+def _padded_clusters(monkeypatch):
+    """The group renders' path: a short cluster is padded to the ear's window and judged."""
+    monkeypatch.setattr(tpc.cfg, "TWO_PASS_REGION_SELECT", False)
+    monkeypatch.setattr(tpc.cfg, "TWO_PASS_JUDGE_OWN_SPAN", False)
 
 
 def _residual(events, excess):

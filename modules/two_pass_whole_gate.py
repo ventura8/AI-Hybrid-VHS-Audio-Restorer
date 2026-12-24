@@ -16,6 +16,11 @@ stitched into the running result (the incumbent, the cluster gate's short-group 
 accepted) and refused when any `MOVE_GUARDS` reading there moves worse than max_move against the whole incumbent,
 bound or not. Per group the check saw at most 0.38 dB of pump on Tata 014 while twelve kept groups added up to 6.48.
 One whole-file read per held pick; each stitch is deleted once judged.
+
+In the planned set (`two_pass_region_select` with `two_pass_gate_strict`) `settle` judges what ships: every chosen
+region blended into the incumbent, read once on the whole tape against the whole incumbent. While a guard trips there,
+the region with the lowest gate margin goes back to the incumbent and the tape is read again, so regions that each
+passed alone cannot add up to a tape that does not.
 """
 
 import gc
@@ -135,6 +140,55 @@ def resolve(groups, incumbent, rate):
 def _resolve_one(groups, group, pick, incumbent, rate):
     if _cumulative_passes(groups, group, pick, incumbent, rate):
         _accept(group, *pick, incumbent)
+
+
+def remember(incumbent, group, judged, span):
+    """Keeps each candidate's gate margin and the incumbent `span` of `group` for `settle`; `judged` is `(held, verdicts)`."""
+    if incumbent is not None:
+        held, verdicts = judged
+        incumbent.margins[id(group)] = ({name: judge.margin_over(held, verdict) for name, verdict in verdicts.items()}, span)
+
+
+def _settles(incumbent):
+    planned = cfg.TWO_PASS_REGION_SELECT and cfg.TWO_PASS_GATE_STRICT
+    return planned and getattr(incumbent, "original", None) is not None
+
+
+def settle(groups, incumbent, rate):
+    """The blended tape against the whole incumbent; the lowest-margin region dropped until no guard trips."""
+    chosen = _regions(groups) if _settles(incumbent) else []
+    while chosen and _blend_trips(chosen, incumbent, rate):
+        weakest = min(chosen, key=lambda group: (_margin_of(group, incumbent), group.number))
+        log_msg(f"    [Two-pass] Whole-tape check: G{weakest.number} {weakest.engine} goes back to the incumbent (lowest margin).")
+        _accept(weakest, INCUMBENT, incumbent.margins[id(weakest)][1], incumbent)
+        chosen.remove(weakest)
+
+
+def _regions(groups):
+    return [group for group in groups if group.engine != INCUMBENT]
+
+
+def _margin_of(group, incumbent):
+    """The chosen render's gate margin; an unread one is the lowest."""
+    margin = incumbent.margins[id(group)][0].get(group.engine)
+    return -math.inf if margin is None or math.isnan(margin) else margin
+
+
+@timed("whole-file check")
+def _blend_trips(chosen, incumbent, rate):
+    """The guards the blend of `chosen` trips on the whole tape; logs them."""
+    whole_held = whole_incumbent(incumbent)
+    out = Path(incumbent.path).parent / "whole_blend.wav"
+    try:
+        whole = judge.judge(incumbent.original, stitch_groups(chosen, incumbent, rate, out))
+    finally:
+        _remove_stitch(out)
+        _remove_stitch(out.with_name(f"{out.stem}_base.wav"))
+    tripped = judge.guard_trips(whole_held, whole)
+    shown = tripped or sorted(judge.move_guards())
+    verdict = "refused" if tripped else "kept"
+    log_msg(f"    [Two-pass] Whole-tape check of {len(chosen)} region(s): {verdict} ({guard_values(shown, whole_held, whole)})")
+    return tripped
 
 
 def is_held(group, incumbent):

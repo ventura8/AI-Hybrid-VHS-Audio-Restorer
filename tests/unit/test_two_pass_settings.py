@@ -13,7 +13,7 @@ from scripts import tune_restoration
 
 GATE_BOOLS = {
     "two_pass_cluster_gate": False,
-    "two_pass_judge_own_span": False,
+    "two_pass_judge_own_span": True,
     "two_pass_gate_whole_file_check": False,
     "two_pass_gate_whole_file_cumulative": False,
     "two_pass_gate_defects": True,
@@ -98,7 +98,7 @@ def test_the_cluster_gate_logs_why_a_candidate_lost():
     member = MagicMock()
     member.seconds.return_value = 10.0
     with patch.object(two_pass_cluster, "log_msg") as log:
-        two_pass_cluster._log([member], 8000, "incumbent", held, verdicts)
+        two_pass_cluster._log([member], 8000, ("incumbent", {}), held, verdicts)
     assert "cathar 2.00 moved hiss_pump_db" in log.call_args.args[0]
 
 

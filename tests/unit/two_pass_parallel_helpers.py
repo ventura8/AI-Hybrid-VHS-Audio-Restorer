@@ -17,7 +17,7 @@ SCALE = {APL: 0.9, CATHAR: 0.5}
 DISTANCE = {"incumbent": 0.2, APL: 2.0, CATHAR: 2.0}
 
 
-def verdict(_source, render):
+def verdict(_source, render, _tape=None):
     """A fake ear verdict keyed by the render's file stem."""
     value = DISTANCE.get(Path(render).stem, 3.0)
     return judge.Verdict({"hiss_prog_excess_db.output.median": value}, [], value, 0.1)

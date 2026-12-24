@@ -242,8 +242,12 @@ alignment:
   groups with a spanned event (`modules/two_pass_cathar_auto.py`).
   `two_pass_engine_candidate` (true, v1.5.0's bytes; false, off until the ear
   confirms it, lets the incumbent span stand for the tape engine's group
-  render). `two_pass_judge_own_span` (false, off until the ear confirms it)
-  judges a group on its own pieces, padding trimmed.
+  render). `two_pass_judge_own_span` (true since v1.5.2) judges a group on
+  its own pieces, padding trimmed; a planned region whose cluster holds
+  under 15 s keeps the incumbent. `two_pass_gate_tape_context` (true) reads
+  the gate's hiss on the whole tape's anchor and levels
+  (`modules/two_pass_gate_context.py`): Tata 004's group 6 alone read no
+  hiss, and a render hissing under the speech won.
   `two_pass_gate_whole_file_check` (false, off until the ear confirms it)
   re-reads, on the whole stitched tape against the whole incumbent, the
   guards a group render tripped only by `max_move`, and ships the render

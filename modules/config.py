@@ -939,8 +939,10 @@ _BOOL_CONFIG_FIELDS = (
     ("two_pass_notch_spans", False),
     # The incumbent gate on a cluster's groups together (modules/two_pass_cluster.py); off until the ear confirms it.
     ("two_pass_cluster_gate", False),
-    # Judge a group on its own pieces with the padding trimmed; off until the ear confirms it.
-    ("two_pass_judge_own_span", False),
+    # Judge a group on its own pieces with the padding trimmed.
+    ("two_pass_judge_own_span", True),
+    # Read each gate's hiss on the whole tape's anchor and levels (modules/two_pass_gate_context.py).
+    ("two_pass_gate_tape_context", True),
     ("two_pass_gate_whole_file_check", False),
     # The whole-file check read on the running result (every group accepted so far), best distance first.
     ("two_pass_gate_whole_file_cumulative", False),
@@ -1846,9 +1848,13 @@ TWO_PASS_CLUSTER_GATE = bool(CONFIG.get("two_pass_cluster_gate", False))
 # the incumbent span stand for it (it won 9 of 178 logged groups and equals the incumbent on short clips), keeping
 # the other engine where the ear pick asks and the presets. Off waits for the experiment's data and the ear.
 # Judge each group on its own pieces, the padding trimmed (a group under 15 s falls back to its cluster, then to
-# incumbent context): the padded file lets up to 20 s of neighbouring audio dilute the verdict. Off keeps v1.5.0's
-# decisions until the ear confirms it; the level gain and the stitch read the untrimmed files either way.
-TWO_PASS_JUDGE_OWN_SPAN = bool(CONFIG.get("two_pass_judge_own_span", False))
+# incumbent context; with the planned versions, to the incumbent): the padded file lets up to 20 s of neighbouring audio
+# dilute the verdict. Off keeps v1.5.0's decisions; the level gain and the stitch read the untrimmed files either way.
+TWO_PASS_JUDGE_OWN_SPAN = bool(CONFIG.get("two_pass_judge_own_span", True))
+# The gate's hiss readings on the whole tape's anchor, programme band and loud levels instead of the group file's own:
+# on tape 004 group 6 (118 s) the group's own anchor did not validate, no hiss was read and a render with 11.4-11.6 dB of
+# audible hiss under the speech won. Off keeps v1.5.1's decisions.
+TWO_PASS_GATE_TAPE_CONTEXT = bool(CONFIG.get("two_pass_gate_tape_context", True))
 # A group render refused only by a max_move trip (no bound trip, no veto) is stitched into the incumbent and the
 # tripped guards are read again on the whole tape (`modules/two_pass_whole_gate.py`): v1.5.1's centred, untrimmed
 # group window tripped tempo-video G1 and genshin G4 where the whole tape read the same. Off until the ear confirms it.
@@ -1863,7 +1869,8 @@ TWO_PASS_GATE_WHOLE_FILE_CUMULATIVE = bool(CONFIG.get("two_pass_gate_whole_file_
 # Features then apply where they do not trip instead of being switched off wholesale. Off keeps every decision.
 TWO_PASS_GATE_STRICT = bool(CONFIG.get("two_pass_gate_strict", True))
 # A shared bound trip is held against the incumbent; an eligible ranking tie may win by repairing audible mapped defects,
-# subject to modules/ear/defect_residual.py's programme checks. Off keeps every incumbent-gate decision.
+# subject to modules/ear/defect_residual.py's programme checks; a candidate that leaves more audible events of a kind is
+# taken out before the ranking (modules/ear/defect_damage.py). Off keeps every incumbent-gate decision.
 TWO_PASS_GATE_DEFECTS = bool(CONFIG.get("two_pass_gate_defects", True))
 TWO_PASS_VERIFIED_REPAIR = bool(CONFIG.get("two_pass_verified_repair", False))
 TWO_PASS_ENGINE_CANDIDATE = bool(CONFIG.get("two_pass_engine_candidate", False))

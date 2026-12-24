@@ -3663,6 +3663,21 @@ the defect tie-break. A new trip, a missing reading or a move worse beyond
 the jitter still refuses it, and `two_pass_gate_strict` applies on top. With
 the defect key off, every candidate bound trip remains an absolute refusal.
 
+Judging a cut needs its tape (2026-12-24). `judge.judge(source, output)` on a
+cut builds the hiss context from the cut; where the anchor does not validate
+the hiss readings abstain, and the pick rests on what is left. Pass
+`judge_tape.side(whole_source, whole_output)` as its third argument, as the
+gates do under `two_pass_gate_tape_context`. Also set
+`AI_RESTORE_LISTENER=user` before the import in any probe: without it the
+readings stand at 75 dB SPL, not the app's 86.8.
+
+An inaudible copy can win where no tied reading is read: a fresh draw of the
+same floor moves `gap_mod_dist_db` 1.42, `gap_island_kurt` 0.39 and
+`pause_depth_db` 0.45. The gates' own ties (`judge.GATE_TIES`) are those
+moves; `RANKING` keeps the grid's. One such draw also moved the two
+programme-hiss readings 2.2 and 2.6 dB, past their ties: only a guard
+refused it.
+
 Defect readings (`modules/ear/defect_residual.py`): clicks and crackle from
 their AR residual over the masked threshold, dropouts from the remaining
 level hole, hum with `ear/hum_line.py`, and clipping from a remaining
@@ -4110,7 +4125,7 @@ incomplete, never a tie.
 
 ### Lessons of the v1.5.2 campaign (2026-12-13)
 
-- The strict runtime gate (`two_pass_gate_strict`, off): it puts the app's
+- The strict runtime gate (`two_pass_gate_strict`, on since v1.5.2): it puts the app's
   incumbent gate on the strict screen's rule, so a group render that moves
   any guard past its bound or `max_move` the worse way keeps the single
   pass. Off keeps every v1.5.1 byte; it ships only on the ear's

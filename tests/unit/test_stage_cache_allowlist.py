@@ -136,6 +136,7 @@ READ_SITES = {
         "TWO_PASS_JUDGE_OWN_SPAN",
         {"two_pass.py:*", "two_pass_incumbent.py:*", "two_pass_cluster.py:*", "two_pass_stamps.py:<module>"},
     ),
+    "two_pass_gate_tape_context": ("TWO_PASS_GATE_TAPE_CONTEXT", {"two_pass_gate_context.py:tapes", "two_pass_stamps.py:<module>"}),
     "two_pass_gate_whole_file_check": (
         "TWO_PASS_GATE_WHOLE_FILE_CHECK",
         {"two_pass_whole_gate.py:*", "two_pass.py:_run_group_gates", "two_pass_stamps.py:<module>"},
@@ -144,10 +145,10 @@ READ_SITES = {
         "TWO_PASS_GATE_WHOLE_FILE_CUMULATIVE",
         {"two_pass_whole_gate.py:*", "two_pass.py:_run_group_gates", "two_pass_stamps.py:<module>"},
     ),
-    "two_pass_gate_strict": ("TWO_PASS_GATE_STRICT", {"ear/judge.py:move_guards", "two_pass_stamps.py:<module>"}),
+    "two_pass_gate_strict": ("TWO_PASS_GATE_STRICT", {"ear/judge.py:*", "two_pass_whole_gate.py:_settles", "two_pass_stamps.py:<module>"}),
     "two_pass_gate_defects": (
         "TWO_PASS_GATE_DEFECTS",
-        {"ear/defect_residual.py:enabled", "ear/judge.py:bound_trips", "two_pass_stamps.py:<module>"},
+        {"ear/defect_residual.py:enabled", "ear/judge.py:bound_trips", "ear/judge.py:_bound_jitter", "two_pass_stamps.py:<module>"},
     ),
     "two_pass_engine_candidate": ("TWO_PASS_ENGINE_CANDIDATE", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_concurrent_cathar": (
@@ -182,6 +183,8 @@ READ_SITES = {
         "TWO_PASS_REGION_SELECT",
         {
             "two_pass.py:whole_tape_stands",
+            "two_pass_cluster.py:_too_short",
+            "two_pass_whole_gate.py:_settles",
             "two_pass_maps.py:_region_overrides",
             "two_pass_switch.py:*",
             "batch_jobs.py:presets_enabled",

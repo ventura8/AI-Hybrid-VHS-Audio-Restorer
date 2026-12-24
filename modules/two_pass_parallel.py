@@ -290,29 +290,40 @@ def _submit_group(pool, thunk):
     return pool.submit(copied.run, thunk)
 
 
-def judge_named(source, files, names):
-    """`{name: Verdict}` of `judge.judge(source, files[name])` for `names`, in that order."""
+def judge_named(source, files, names, tapes=None):
+    """`{name: Verdict}` of `judge.judge(source, files[name])` for `names`, in that order; each on its side of `tapes`
+    (`two_pass_gate_context`) when that has one."""
     from .ear import judge
 
+    calls = _judge_calls(source, files, names, tapes or {})
     workers = min(judge_workers(), max(len(names), 1))
     if workers <= 1 or len(names) <= 1:
-        return {name: judge.judge(source, files[name]) for name in names}
-    return _judge_pool(judge.judge, source, files, names, workers)
+        return {name: judge.judge(*calls[name]) for name in names}
+    return _judge_pool(judge.judge, calls, workers)
 
 
-def _judge_pool(judge_one, source, files, names, workers):
-    """`judge_one` of each name on a pool; results returned in `names` order."""
+def _judge_calls(source, files, names, tapes):
+    """`{name: judge.judge's arguments}`."""
+    return {name: _judge_args(source, files[name], tapes.get(name)) for name in names}
+
+
+def _judge_args(source, path, tape):
+    return (source, path) if tape is None else (source, path, tape)
+
+
+def _judge_pool(judge_one, calls, workers):
+    """`judge_one` of each `{name: arguments}` on a pool; results returned in `calls` order."""
     from . import memory_guard
 
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="two-pass-gate") as pool:
-        futures = {name: _submit_judge(pool, judge_one, source, files[name]) for name in names}
-        return {name: _future_result(futures[name], memory_guard) for name in names}
+        futures = {name: _submit_judge(pool, judge_one, args) for name, args in calls.items()}
+        return {name: _future_result(futures[name], memory_guard) for name in calls}
 
 
-def _submit_judge(pool, judge_one, source, path):
+def _submit_judge(pool, judge_one, args):
     """One judge call on `pool` with this thread's context copied at submit time."""
     copied = contextvars.copy_context()
-    return pool.submit(copied.run, lambda: judge_one(source, path))
+    return pool.submit(copied.run, lambda: judge_one(*args))
 
 
 def _future_result(future, memory_guard):

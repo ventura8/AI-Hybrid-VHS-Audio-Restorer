@@ -37,7 +37,12 @@ candidates, search and model switching. `two_pass_gate_strict` and
 `two_pass_gate_defects` are on. To go back to v1.5.1's group renders, set
 these keys:
 `two_pass_region_select: false`, `two_pass_engine_candidate: true`,
-`two_pass_engine_ear_pick: true` and both gate keys `false`.
+`two_pass_engine_ear_pick: true`, `two_pass_judge_own_span: false`,
+`two_pass_gate_tape_context: false` and both gate keys `false`.
+
+The gate reads each region's own span on the whole tape's hiss context,
+refuses a version that leaves more audible defects, and judges the blended
+tape once against the safe version before it ships.
 
 `modules/verified_repair.py` shares a repaired source between the planned
 versions. It leaves the incumbent alone. The optional defect gate can

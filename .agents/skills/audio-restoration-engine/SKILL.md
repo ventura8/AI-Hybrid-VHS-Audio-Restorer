@@ -1815,11 +1815,21 @@ so patch them on `modules.two_pass`:
    stitched source file, runs its own scan and learns whole-file cathar
    prints from that file. This key, true, is why same-engine groups
    re-render.
-1. `two_pass_judge_own_span` (off until the ear confirms it): the gate
-   reads each group's own pieces, padding trimmed, when they reach 15 s
-   (shorter: the cluster gate on the members' own spans, then incumbent
-   context). The padded file let 20 s of neighbours dilute a verdict. The
-   level gain and the stitch stay untrimmed.
+1. `two_pass_judge_own_span` (on since v1.5.2): the gate reads each
+   group's own pieces, padding trimmed, when they reach 15 s (shorter: the
+   cluster gate on the members' own spans; a cluster still under 15 s keeps
+   the incumbent with region selection on, else takes incumbent context).
+   The padded file let 20 s of neighbours dilute a verdict. The level gain
+   and the stitch stay untrimmed.
+1. The planned gate's judgement (2026-12-24). `two_pass_gate_tape_context`
+   reads the hiss anchor, programme band and levels on the whole tape:
+   alone, Tata 004's group 6 read no hiss and a hissing render won. Never
+   judge a cut without its tape: a reading that abstains is not a pass.
+   `modules/ear/defect_damage.py` refuses more audible defects before the
+   ranking (007 group 3: dropouts 3 to 5). `judge.GATE_TIES` and
+   `MIN_MARGIN` keep an inaudible copy from winning.
+   `two_pass_whole_gate.settle` judges the blended tape and drops the
+   lowest-margin region while a guard trips.
 1. The groups are joined with raised-cosine crossfades, then synced and
    muxed once. `two_pass_seam_fade: adaptive` (off; `linear` keeps the
    bytes) scales the weights by the renders' correlation r,

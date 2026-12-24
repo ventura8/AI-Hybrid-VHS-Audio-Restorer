@@ -44,8 +44,9 @@ def install_fakes(monkeypatch, scale, distance, seen=None):
             seen.setdefault("overlays", {})[name] = yaml.safe_load(Path(overlay_path).read_text(encoding="utf-8"))
         return scaled(source, Path(preset_dir) / f"{name}.wav", scale[name])
 
-    def verdict(_source, render):
-        value = distance[Path(render).stem]
+    def verdict(_source, render, _tape=None):
+        # The blended whole tape (`two_pass_whole_gate.settle`) reads clean.
+        value = 0.0 if Path(render).stem == "whole_blend" else distance[Path(render).stem]
         return judge.Verdict({"hiss_prog_excess_db.output.median": value}, [], value, 0.1)
 
     monkeypatch.setattr(two_pass, "render", fake_render)
