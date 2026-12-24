@@ -1,57 +1,77 @@
-# Optional Better Stack diagnostics
+# Better Stack diagnostics
 
-Reporting is off by default. Local console and file logs work without it.
-The app sends diagnostics only when you set `AI_RESTORE_DIAGNOSTICS=1`
-and provide a credential for at least one channel. CI and pytest disable
-reporting. The help command starts no session.
+The app reports errors and usage counts to its developer, so that bugs
+and crashes can be found and shown to be fixed. Reporting is on by
+default since v1.5.2. The first run prints a short notice before it sends
+anything. CI, pytest and the help command send nothing. Local console and
+file logs do not depend on it.
 
-## Set up the two channels
+## Turn it off
 
-Use ingestion credentials for this project's European Better Stack sources.
-The destinations are fixed in `modules/better_stack.py`. Never use a team
-API key, another application's credentials or a token in a command line.
+Do one of these. Either one wins over every other setting.
 
-- For analytics, set `AI_RESTORE_BETTERSTACK_LOG_TOKEN` to the Logs source
-  token.
-- For errors, set `AI_RESTORE_BETTERSTACK_ERROR_KEY` to the public key in
-  the Errors DSN. Use the key before the at sign, without the URL.
-
-Alternatively, put the values in `~/.ai-restore/betterstack.json` in your
-user profile. Restrict access to your account. The file stays outside the
-repository, installer and tape folders.
+- Set the environment variable `AI_RESTORE_DIAGNOSTICS=0`. `false`, `off`
+  and `no` work too, and so does any other word the app does not know as
+  "on". This lets you opt out before the first run.
+- Put `"enabled": false` in `~/.ai-restore/betterstack.json`, in your user
+  folder (`C:\Users\<you>\.ai-restore` on Windows):
 
 ```json
 {
-  "enabled": true,
-  "BETTERSTACK_LOG_TOKEN": "",
-  "BETTERSTACK_ERROR_KEY": ""
+  "enabled": false
 }
 ```
 
-Set `AI_RESTORE_DIAGNOSTICS=1` for the process that launches the app.
-Remove it or set it to `0` to turn off both channels. In the file,
-`"enabled": false` disables both even if environment credentials exist.
-An empty channel variable disables just that channel. Restart the app
-after a change.
+A settings file that cannot be read counts as opted out. When reporting is
+off, the app sends nothing, prints no notice and creates no installation
+id. Restart the app after a change.
 
 ## What leaves the machine
 
-The app reports the version, OS family, configured mode, two-pass switch,
-process role and a random identifier per process. No audio, video, tape
-names, paths, command arguments, exception text, local variables, user
-identifiers or raw logs are included. Network requests expose the sender's
-IP address to the service.
+Every record carries the app version, the OS family, the configured mode,
+the two-pass switch, the process role, a random id for the run and the
+[installation id](#the-installation-id).
 
-The parent emits `run_started`, `batch_finished` and `run_finished`.
-Use the batch totals for final file counts. Processing time excludes
-console input. The exit status distinguishes a successful run from a
-failed or empty one. A `retry_alone` event counts solo retries.
+| Record | Fields |
+| --- | --- |
+| `run_started`, `run_finished` | exit status |
+| `batch_finished` | files, failed files, seconds |
+| `file_restored` | seconds |
+| `output_exists`, `input_missing`, `source_skipped` | none |
+| `retry_alone` | files retried alone |
+| `two_pass_finished` | the counts below |
+| `failure` | stage, error type, event id, bug id |
+| `step_failed` | the same, for a step whose file was still delivered |
 
-File attempts report `file_restored` with elapsed seconds, `output_exists`,
-`input_missing` or `source_skipped`. Failures include the stage, a
-fixed exception category and an event ID shared with Errors. Errors adds
-application module names, function names and line numbers. An attempt can
-fail and later succeed on retry. Count attempts separately from batches.
+An error report adds the names and line numbers of the app's own functions
+that led to the error.
+
+Never sent: audio, video, file names, folders, error messages, command
+lines, local variables, user or computer names, raw logs. Every value is a
+number, a random id, the version, or a word from a fixed list in the code.
+The service sees the sender's IP address, as any web server does.
+
+The parent emits `run_started`, `batch_finished` and `run_finished`. Use
+the batch totals for final file counts: a file attempt can fail and later
+succeed on retry. Processing time excludes console input.
+
+`two_pass_finished` counts what a two-pass file shipped:
+
+- `regions_planned_apl` and `regions_planned_cathar`: regions taken from
+  each planned version.
+- `regions_safe`: regions that kept the single pass.
+- `regions_other`: regions from any other candidate.
+- `fallbacks`: steps that failed, so the single pass stood in.
+- `candidates_failed`: whole-tape versions that failed and were left out.
+- `repairs_kept`: repairs that passed their check in the source of the
+  planned versions. They reach the output only in the planned regions.
+
+Each failed step (at most eight a file) also sends a `step_failed` record
+and an error report of level `warning`, stage `two_pass`. Without them a
+bug that the single pass stands in for would only be a number.
+
+A region is a group of alike scenes, the unit the gate decides on. A tape
+restored in a single pass sends no such record.
 
 The parent can also report a batch worker that exited with a recognized
 native fault, such as a Windows access violation or a Unix segmentation
@@ -60,14 +80,63 @@ uploads a crash dump or invents a traceback. Cancellation and ordinary
 nonzero exit codes do not trigger this report. A standalone process that
 crashes before it can send a report has no parent observer.
 
+## The installation id
+
+`~/.ai-restore/installation.json` holds a random UUID and the version that
+created it (`first_seen_version`). The id is not derived from the hardware,
+the user name or a path. It lets the developer count how many installations
+a bug still hits in each release.
+
+- Runs and batch children on one user account share the id.
+- To reset it, delete `installation.json`. The next run creates a new id
+  and prints the notice again.
+- If the folder cannot be written, the run uses an id of its own, sends
+  `persistent: false`, and prints the notice each time.
+
+## See whether a bug is fixed
+
+Errors are grouped by stage, error type, the innermost three app
+functions and the function that raised (`fingerprint`). The shared code
+that starts and times every command is left out of the three
+(`PLUMBING`): with it, every failed command would be one group. Line
+numbers stay out, so one bug keeps its
+group from release to release. `bug_id` is a short hash of the same names.
+It is on the error and on the `failure` log record.
+
+The installation id is the error's user id, so the affected-users count of
+a group is its number of installations. A bug is fixed when its group stops
+appearing in releases after the fix while those releases do report
+`run_started`. A renamed function starts a new group.
+
+## The app's own credentials
+
+`modules/better_stack_ingest.py` holds two send-only values: the Logs
+source token and the public key of the Errors DSN. They are public on
+purpose, because every copy of the app needs them. Better Stack's web
+clients expose the same kinds to every visitor. Never put a team API token
+there: that one can read and change the account.
+
+The trade-off is that anyone can copy the two values and send junk records.
+The data can then be noisy, and the source's quota can be used up. Treat
+unexpected records with doubt. If it happens, issue new values, replace
+them in that file and release. Copies of older versions then stop
+reporting, which does not affect their restorations.
+
+To report to your own sources, set `AI_RESTORE_BETTERSTACK_LOG_TOKEN` and
+`AI_RESTORE_BETTERSTACK_ERROR_KEY`, or the same names without
+`AI_RESTORE_` in the settings file. The environment wins over the file, and
+the file over the app's values. An empty value turns that channel off. The
+destinations are fixed in `modules/better_stack.py`.
+
 ## Check delivery
 
 Use `AI_RESTORE_DIAGNOSTICS_TEST=1` for a verification run. Check the
 `verification` environment in Errors and Logs. Remove the variable for
-production. The dashboard separates the environments. An error key alone
-cannot populate the analytics charts.
+production. The tuning and confirmation scripts start the app with
+reporting off, so their renders never count as use.
 
-Delivery uses a bounded in-memory queue. A full queue drops reports.
-A failed connection or HTTP error stops delivery to that destination for
-the current run. Exit waits up to two seconds. Reports can be lost on a
-crash or during a network outage. Nothing is spooled to disk.
+Delivery runs on its own thread with a bounded in-memory queue. A full
+queue drops reports. A failed connection or HTTP error stops delivery to
+that destination for the current run. Exit waits up to two seconds. Reports
+can be lost on a crash or during a network outage. Nothing is spooled to
+disk.

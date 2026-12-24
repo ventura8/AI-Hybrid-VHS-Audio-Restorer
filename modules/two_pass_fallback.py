@@ -14,7 +14,7 @@ file. Each fallback logs a WARNING ending in `FELL_BACK`, so a screen can tell s
 
 from pathlib import Path
 
-from . import memory_guard, two_pass_concurrency
+from . import memory_guard, two_pass_concurrency, two_pass_outcome
 from .utils import log_msg
 
 INCUMBENT = "incumbent"
@@ -24,6 +24,7 @@ DELIVERY_FILES = ("stitched.wav", "blended.wav", "groups.json")
 
 
 def _warn(what, exc, where):
+    two_pass_outcome.add("fallbacks", exc)
     log_msg(f"    [Two-pass] WARNING: {what} failed ({type(exc).__name__}: {exc}); {where} {FELL_BACK}.", level="WARNING")
 
 
@@ -92,6 +93,7 @@ def whole_tape(what, exc, incumbent, folder=None):
     2's own files in `folder` removed. Re-raises an error that must fail the file."""
     memory_guard.reraise_unrecoverable(exc)
     _warn(what, exc, "the whole tape")
+    two_pass_outcome.whole_tape_kept()
     two_pass_concurrency.abort_active()
     if folder is not None:
         _discard(Path(folder))

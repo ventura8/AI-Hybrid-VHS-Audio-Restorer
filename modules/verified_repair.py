@@ -32,6 +32,7 @@ from modules import (
     defect_levels,
     event_repair,
     gap_similarity,
+    two_pass_outcome,
     verified_attempts,
     verified_cache,
     verified_consistency,
@@ -123,6 +124,7 @@ def repair_file(source_wav, output_dir, defect_map, label="Verified Repair", tar
     output_dir.mkdir(parents=True, exist_ok=True)
     path = Path(target) if target is not None else output_dir / f"{Path(source_wav).stem}_verified.wav"
     _write(path, repaired, rate)
+    two_pass_outcome.note_repairs(path, count)
     log_msg(f"    [{label}] Repaired {count} audible mapped event(s).")
     return path
 

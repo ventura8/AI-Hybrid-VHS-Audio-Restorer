@@ -156,6 +156,7 @@ class Context:
         self.env = {
             **os.environ,
             "AI_RESTORE_LISTENER": "user",
+            "AI_RESTORE_DIAGNOSTICS": "0",
             "PYTHONIOENCODING": "utf-8",
             "AI_RESTORE_DATA_ROOTS": os.pathsep.join([str(self.work.parent), str(self.night.parent), str(self.incumbent)]),
         }

@@ -381,15 +381,37 @@ these keys:
 `two_pass_region_select: false`, `two_pass_engine_candidate: true`,
 `two_pass_engine_ear_pick: true` and both gate keys `false`.
 
-## Optional diagnostics
+## Diagnostics
 
-Better Stack is off by default. Only `AI_RESTORE_DIAGNOSTICS=1` with a
-VHS ingestion credential enables it. See `docs/better_stack.md`. Keep
-credentials outside the repo. CI and pytest send nothing. Use bounded
-event names, counts, timings and application frames. Never send paths,
-media, exception text, command lines or local logs. Reporting failure
-must preserve the restoration result and any original exception. Check
-the two destinations separately in the verification environment.
+Better Stack reporting is on by default since v1.5.2 (the user,
+2026-12-24: "we need better stacks enabled by default!! with opt out
+option!!!"). `AI_RESTORE_DIAGNOSTICS=0` or `"enabled": false` in
+`~/.ai-restore/betterstack.json` turns it off, and either one wins over
+everything. An unreadable settings file counts as opted out. CI and pytest
+send nothing, and a script that renders for tuning or a confirmation
+starts the app with `AI_RESTORE_DIAGNOSTICS=0`. See
+`docs/better_stack.md`.
+
+- `modules/better_stack_ingest.py` holds the two send-only ingestion
+  values, public on purpose. Never add an API token there or anywhere else
+  in the repo.
+- `modules/installation_id.py` keeps one random id per installation ("make
+  sure we have installation id !!! so we can track improvements and
+  crash/bug fixes!!!"). Never derive it from hardware, names or paths, and
+  never create it when the user opted out.
+- The first-run notice (`better_stack.NOTICE`) is printed before anything
+  is sent. A new field means updating the notice and the document.
+- Send bounded event names, counts, timings and application frames. Never
+  send paths, media, exception text, command lines or local logs.
+- An error's `fingerprint` leaves line numbers out, so a bug keeps its
+  group across releases. Do not add anything that changes per release. A
+  new shared launcher or wrapper goes into `better_stack.PLUMBING`: the
+  first version named three launcher functions for every failed command, so
+  all of them were one bug.
+- A two-pass step that fails while the single pass stands in is reported
+  too (`two_pass_outcome.add(name, exc)`, level `warning`).
+- Reporting failure must preserve the restoration result and any original
+  exception. Tests use a local fake server, never the live service.
 
 ## 2. Restoration Modes Matrix
 

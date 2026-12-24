@@ -57,6 +57,7 @@ from . import (
     two_pass_concurrency,
     two_pass_disk,
     two_pass_fallback,
+    two_pass_outcome,
     two_pass_parallel,
     two_pass_region,
     two_pass_reuse,
@@ -257,6 +258,7 @@ def wanted(mode):
     return config.TWO_PASS_ENABLE and mode in MODES
 
 
+@two_pass_outcome.counts_regions
 def group_scenes(scenes):
     """Groups of scenes sharing a noise cluster, a route and a damage profile, in order of first appearance."""
     groups = {}
@@ -748,6 +750,7 @@ def _mux(work_dir, original_wav, restored, sync_method, outputs):
     processing._final_mux_single_audio_step(video_path, aligned, final_output_video, total_duration=video_dur)
 
 
+@two_pass_outcome.records_choices
 @timed("stitch")
 def _restored(groups, incumbent, original_wav, folder, rate):
     """The incumbent render when every group kept it, else the groups' winners stitched."""
@@ -761,6 +764,7 @@ def _restored(groups, incumbent, original_wav, folder, rate):
     return stitch(groups, rate, total, folder / "stitched.wav", two_pass_switch.pad_samples(rate))
 
 
+@two_pass_outcome.reports
 @timed_run
 def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur):
     """Pass 1 and pass 2 for one tape; False when the single pass is to run: no engine applies, or the tape is one scene

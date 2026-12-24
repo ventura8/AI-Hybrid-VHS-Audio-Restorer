@@ -10,6 +10,7 @@ This script does not change config. Both runs use each checkout's own `config.ya
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -99,8 +100,9 @@ def _find_cleaned(own, folder):
 def _run_app(args, checkout, clip, log):
     """Runs `restore_audio_hybrid.py` of `checkout` on `clip`; returns the exit status."""
     command = [str(args.python), str(Path(checkout) / APP), str(clip), "--no-pause"]
+    env = {**os.environ, "AI_RESTORE_DIAGNOSTICS": "0"}
     with open(log, "w", encoding="utf-8") as handle:
-        done = subprocess.run(command, cwd=str(checkout), stdout=handle, stderr=subprocess.STDOUT, check=False)
+        done = subprocess.run(command, cwd=str(checkout), env=env, stdout=handle, stderr=subprocess.STDOUT, check=False)
     return done.returncode
 
 

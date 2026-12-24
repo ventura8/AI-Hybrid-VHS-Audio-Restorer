@@ -7,14 +7,16 @@
   levels (1.0), `process_mode: auto`, and standard video extensions
   (`.mp4`, `.mkv`, `.avi`, `.mov`, `.mpg`, `.mpeg`, `.ts`, `.m2ts`).
 
-## Optional diagnostics
+## Diagnostics
 
-[Better Stack reporting](better_stack.md) is off by default. To enable it,
-supply a project ingestion credential for Errors, Logs or both and set
-`AI_RESTORE_DIAGNOSTICS=1`. Set it to `0` to stop reporting. Analytics
-cover outcomes, retries, elapsed time and the configured mode. Errors
-include a stage, category and application frames. Audio, video, file names,
-paths, exception messages and raw logs stay local.
+[Better Stack reporting](better_stack.md) is on by default. To turn it off,
+set the environment variable `AI_RESTORE_DIAGNOSTICS=0`, or put
+`"enabled": false` in `~/.ai-restore/betterstack.json`. It is not a
+`config.yaml` key. Analytics cover outcomes, retries, elapsed time, the
+configured mode and what two-pass shipped, as numbers. Errors include a
+stage, a type and application frames. A random installation id shows how
+many installations a bug hits. Audio, video, file names, paths, exception
+messages and raw logs stay local.
 
 ## Process Modes
 

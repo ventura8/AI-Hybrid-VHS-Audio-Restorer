@@ -381,7 +381,7 @@ def _absolute_path(path):
 
 def _launch(variant_dir, excerpts, python, keep_work, extra_env=None, app_repo=None):
     repo = app_repo or REPO
-    env = {**os.environ, **(extra_env or {}), "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(repo)}
+    env = {**os.environ, "AI_RESTORE_DIAGNOSTICS": "0", **(extra_env or {}), "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(repo)}
     if keep_work:
         env["AI_RESTORE_TEST_MODE"] = "1"
     started = time.time()

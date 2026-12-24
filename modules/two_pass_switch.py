@@ -31,7 +31,7 @@ import numpy as np
 import soundfile as sf
 
 from . import config as cfg
-from . import model_switch, region_blend, two_pass_cathar_auto, two_pass_maps, two_pass_parallel
+from . import model_switch, region_blend, two_pass_cathar_auto, two_pass_maps, two_pass_outcome, two_pass_parallel
 from . import two_pass_presets as presets
 from .tonal_persistence import material_is_music
 from .two_pass_group_presets import candidate_key
@@ -372,6 +372,7 @@ def _future_wav(name, future, held=None):
         return with_retry(name, future.result, again, held) if held else future.result()
     except Exception as exc:
         memory_guard.reraise_unrecoverable(exc)
+        two_pass_outcome.add("candidates_failed", exc)
         log_msg(f"    [Two-pass] WARNING: region candidate {name} failed ({exc}); left out.", level="WARNING")
         return None
 
@@ -398,6 +399,7 @@ def _alternate(original, folder, incumbent, what, held=None):
         return with_retry(name, lambda: _same_or_rendered(original, folder, incumbent, (name, engine, overrides, duration)), held=held)
     except Exception as exc:
         memory_guard.reraise_unrecoverable(exc)
+        two_pass_outcome.add("candidates_failed", exc)
         log_msg(f"    [Two-pass] WARNING: region candidate {name} failed ({exc}); left out.", level="WARNING")
         return None
 

@@ -436,7 +436,7 @@ def _restore(cand_dir, tapes, extra_env):
         subprocess.run(
             [PYTHON, str(REPO / "restore_audio_hybrid.py"), *(str(Path(p)) for p in tapes.values())],
             cwd=str(cand_dir),
-            env={**os.environ, **extra_env, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(REPO)},
+            env={**os.environ, "AI_RESTORE_DIAGNOSTICS": "0", **extra_env, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(REPO)},
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
