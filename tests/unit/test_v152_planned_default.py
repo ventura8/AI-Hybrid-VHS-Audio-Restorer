@@ -7,6 +7,7 @@ import yaml
 
 from modules import config
 from modules import two_pass_maps as maps
+from tests.unit.two_pass_fakes import load_child_config
 
 PLANNED = {
     "two_pass_region_select": True,
@@ -36,3 +37,39 @@ def test_every_planned_candidate_is_a_known_preset():
 def test_pass_one_writes_the_defect_map_by_default(monkeypatch):
     monkeypatch.setattr(maps.defect_map, "defect_map_for", lambda *_args: "map")
     assert maps.write_defect_map("tape", "work", None) == "map"
+
+
+def _copied_config(monkeypatch, path, settings):
+    """The settings a user's copied `config.yaml` holding `settings` loads as."""
+    path.write_text(yaml.safe_dump(settings), encoding="utf-8")
+    return load_child_config(monkeypatch, path)
+
+
+# What v1.5.1's own config.yaml writes out: its preset table has no planned version.
+COPIED_V151 = {
+    "two_pass_region_select": False,
+    "two_pass_region_candidates": ["auto_pure_linear", "cathar"],
+    "two_pass_presets": {"apl_v10": {"engine": "auto_pure_linear", "overrides": {"pause_floor_fill_db": 24.0}}},
+    "two_pass_engine_candidate": True,
+    "two_pass_engine_ear_pick": True,
+}
+
+
+def test_a_config_copied_from_v151_keeps_the_planned_two_pass_off(tmp_path, monkeypatch):
+    loaded = _copied_config(monkeypatch, tmp_path / "old.yaml", COPIED_V151)
+    assert loaded.TWO_PASS_REGION_SELECT is False
+    assert loaded.TWO_PASS_REGION_CANDIDATES == ["auto_pure_linear", "cathar"]
+
+
+def test_dropping_the_three_entries_turns_it_on(tmp_path, monkeypatch):
+    kept = {key: COPIED_V151[key] for key in ("two_pass_engine_candidate", "two_pass_engine_ear_pick")}
+    loaded = _copied_config(monkeypatch, tmp_path / "old.yaml", kept)
+    assert loaded.TWO_PASS_REGION_SELECT is True
+    assert loaded.TWO_PASS_REGION_CANDIDATES == PLANNED["two_pass_region_candidates"]
+    assert set(loaded.TWO_PASS_REGION_CANDIDATES) <= set(loaded.TWO_PASS_PRESETS)
+
+
+def test_the_first_entry_alone_is_not_enough(tmp_path, monkeypatch):
+    settings = {key: value for key, value in COPIED_V151.items() if key != "two_pass_region_candidates"}
+    loaded = _copied_config(monkeypatch, tmp_path / "old.yaml", {**settings, "two_pass_region_select": True})
+    assert loaded.TWO_PASS_REGION_CANDIDATES == []

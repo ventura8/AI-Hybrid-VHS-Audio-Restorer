@@ -1337,6 +1337,8 @@ two_pass_enable: true
 # Per-scene engines in auto. Off: auto skips two-pass with a WARNING and the tape
 # takes the single pass (APL and cathar modes are unaffected).
 two_pass_engine_per_scene: true
+# In auto, render a group with both engines and keep the one the ear prefers.
+# No effect while two_pass_region_select is on.
 two_pass_engine_ear_pick: false
 two_pass_rule_damage_cathar: false
 # Hand pass 1's short events (dropouts and click bursts under
@@ -1464,7 +1466,7 @@ two_pass_cluster_gate: false
 # other engine (where the ear pick asks) and the presets. In the v1.5.0 logs
 # that render won 9 of 178 groups, and on 15 s clips it was sample-identical
 # to the incumbent. Off since v1.5.2: the planned whole-tape versions stand in
-# for group renders.
+# for group renders, and true has no effect while two_pass_region_select is on.
 two_pass_engine_candidate: false
 # Judge each group only on its own pieces with the padding trimmed, when that
 # span is at least 15 s; a shorter group falls back to the cluster gate and

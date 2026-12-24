@@ -37,7 +37,6 @@ through the gain-domain blend (`modules/two_pass_switch.py`, `modules/region_ble
 """
 
 import copy
-import hashlib
 import json
 import sys
 import threading
@@ -54,9 +53,11 @@ from . import (
     two_pass_cathar_auto,
     two_pass_cluster,
     two_pass_concurrency,
+    two_pass_fallback,
     two_pass_parallel,
     two_pass_reuse,
     two_pass_search,
+    two_pass_sha,
     two_pass_stage_share,
     two_pass_switch,
     verified_repair,
@@ -107,6 +108,7 @@ from .two_pass_maps import (
     write_single_pass_timeline,
     write_timeline,
 )
+from .two_pass_sha import file_sha256
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_stitch import (
     BLOCK,
@@ -197,6 +199,7 @@ __all__ = [
     "children_judgeable",
     "correlation",
     "cut_incumbent",
+    "file_sha256",
     "gate",
     "judged_files",
     "level_gain",
@@ -216,8 +219,6 @@ PRECONDITIONED = {}
 _PRECONDITIONED_LOCK = threading.Lock()
 _SCAN_LOCK = threading.Lock()
 _SCAN_LOCKS = {}
-_SHA_LOCK = threading.Lock()
-_SHA_MEMO = {}
 
 
 @dataclass
@@ -238,6 +239,7 @@ class Group:
     gate_defect_map: dict = None
     source: Path = None
     pending: bool = False
+    failed: bool = False
     number: int = 0
     blended: set[str] = field(default_factory=set)
 
@@ -290,45 +292,6 @@ def _scanned(group, source, engine):
     if group.events and isinstance(strategy, dict):
         strategy["repair_events"] = list(group.events)
     return with_maps(group, strategy)
-
-
-def file_sha256(path):
-    """The sha256 of `path`'s bytes, streamed, once per path stamp in this run."""
-    stamp = _sha_stamp(path)
-    held = _sha_held(stamp)
-    if held is not None:
-        return held
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    value = digest.hexdigest()
-    if stamp is not None:
-        _sha_store(stamp, value)
-    return value
-
-
-def _sha_held(stamp):
-    """The memoised sha256 of `stamp`, or None."""
-    if stamp is None:
-        return None
-    with _SHA_LOCK:
-        return _SHA_MEMO.get(stamp)
-
-
-def _sha_store(stamp, value):
-    """Keeps `value` for `stamp`."""
-    with _SHA_LOCK:
-        _SHA_MEMO[stamp] = value
-
-
-def _sha_stamp(path):
-    """`(path, mtime_ns, size)` of `path`, or None when it cannot be stated."""
-    try:
-        info = Path(path).stat()
-    except OSError:
-        return None
-    return (str(path), info.st_mtime_ns, info.st_size)
 
 
 def _scan_lock(key):
@@ -455,6 +418,20 @@ def _warn_unread(verdicts, default):
         log_msg(f"    [Two-pass] WARNING: the ear read neither render; keeping the rule's {default}.", level="WARNING")
 
 
+def engine_candidate_on():
+    """Whether a group also renders the tape's own engine: `two_pass_engine_candidate`, never with region selection,
+    whose whole-tape versions replace every group render (a copied old configuration may still set the key)."""
+    return config.TWO_PASS_ENGINE_CANDIDATE and not config.TWO_PASS_REGION_SELECT
+
+
+def _log_ignored_keys():
+    """One line naming the group-render keys that are on but do nothing under region selection."""
+    keys = {"two_pass_engine_candidate": config.TWO_PASS_ENGINE_CANDIDATE, "two_pass_engine_ear_pick": config.TWO_PASS_ENGINE_EAR_PICK}
+    ignored = [key for key, on in keys.items() if on]
+    if config.TWO_PASS_REGION_SELECT and ignored:
+        log_msg(f"  [Two-pass] No effect with two_pass_region_select on: {', '.join(ignored)} (no group is rendered on its own).")
+
+
 def whole_tape_stands(engine, tape_engine):
     """Whether a whole-tape render stands for the group's own one: the incumbent when the group keeps the tape's engine,
     and `two_pass_region_select`'s candidates for every engine, so that no group is then rendered as a bare section."""
@@ -465,7 +442,7 @@ def whole_tape_stands(engine, tape_engine):
 def _decide(mode, group, source, folder, rate, tape_engine=None, skip_own=False):
     """Sets the group's engine, renders it with the group's own scan, and matches its level to the group's source.
 
-    With `skip_own` (an incumbent and `two_pass_engine_candidate` off) a group a whole-tape render stands for
+    With `skip_own` (an incumbent and `engine_candidate_on` false) a group a whole-tape render stands for
     (`whole_tape_stands`) is not rendered with its engine: that whole-tape
     span stands for the render, and the gate weighs it against the other engine
     (rendered where the ear pick asks for it) and the presets. `group.engine` then names the tape's engine with no
@@ -507,7 +484,10 @@ def _render_other(mode, group, where, engine):
 
 
 def _wants_ear_pick(mode, group, rate):
-    """True when auto lets the ear choose the engine of a group this long."""
+    """True when auto lets the ear choose the engine of a group this long; never with region selection, which judges
+    whole-tape versions instead of group renders."""
+    if config.TWO_PASS_REGION_SELECT:
+        return False
     return mode == AUTO and config.TWO_PASS_ENGINE_EAR_PICK and group.seconds(rate) >= config.TWO_PASS_EAR_PICK_MIN_S
 
 
@@ -611,13 +591,14 @@ def _gate_ready(groups, rate, incumbent):
         return
     jobs = [_gate_job(group, rate, incumbent) for group in groups if not group.pending]
     _run_group_gates(jobs)
+    two_pass_fallback.keep_failed(groups, incumbent, rate)
 
 
 def _run_group_gates(jobs):
     """The group gates, serial when the whole-file check is on."""
     if config.TWO_PASS_GATE_WHOLE_FILE_CHECK or config.TWO_PASS_GATE_WHOLE_FILE_CUMULATIVE:
-        for _group, thunk in jobs:
-            thunk()
+        for group, thunk in jobs:
+            two_pass_fallback.held_gate(group, thunk)
         return
     two_pass_parallel.judge_groups(jobs)
 
@@ -630,7 +611,8 @@ def _gate_job(group, rate, incumbent):
 
 def _gates_done(groups, original, incumbent, rate):
     """Cluster gates and the group log; True."""
-    _gate_short(groups, original, incumbent, rate)
+    two_pass_fallback.held_clusters(groups, lambda: _gate_short(groups, original, incumbent, rate))
+    two_pass_fallback.keep_failed(groups, incumbent, rate)
     _log_groups(groups, rate)
     return True
 
@@ -680,7 +662,7 @@ def _wants_cathar(mode, group, rate, tape):
     """Whether `_decide` renders cathar for `group`; `tape` is `(tape_engine, incumbent)`."""
     tape_engine, incumbent = tape
     engine = rule_engine(mode, group, tape_engine)
-    skip_case = incumbent is not None and not config.TWO_PASS_ENGINE_CANDIDATE and whole_tape_stands(engine, tape_engine)
+    skip_case = incumbent is not None and not engine_candidate_on() and whole_tape_stands(engine, tape_engine)
     return two_pass_concurrency.wants_cathar(engine, skip_case, _wants_ear_pick(mode, group, rate), CATHAR)
 
 
@@ -715,7 +697,7 @@ def _log_groups(groups, rate):
 def _decide_and_gate(mode, group, source, folder, rate, tape):
     """`_decide`, then the incumbent gate when there is an incumbent; `tape` is `(tape_engine, incumbent)`."""
     tape_engine, incumbent = tape
-    skip_own = incumbent is not None and not config.TWO_PASS_ENGINE_CANDIDATE
+    skip_own = incumbent is not None and not engine_candidate_on()
     if not _decide(mode, group, source, folder, rate, tape_engine, skip_own):
         return False
     if incumbent is not None:
@@ -731,7 +713,8 @@ def _decide_and_gate(mode, group, source, folder, rate, tape):
 def _gate_now(group, source, folder, incumbent, rate):
     """The serial incumbent gate, skipped when the group waits for its cluster or the parallel path gates later."""
     if not group.pending and not two_pass_parallel.enabled():
-        gate(group, source, folder, incumbent, rate)
+        two_pass_fallback.held_gate(group, lambda: gate(group, source, folder, incumbent, rate))
+        two_pass_fallback.keep_failed([group], incumbent, rate)
 
 
 def judged_with_cluster(group, rate):
@@ -792,8 +775,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     so its output keeps its bytes.
     """
     _SCAN_MEMO.clear()
-    with _SHA_LOCK:
-        _SHA_MEMO.clear()
+    two_pass_sha.clear()
     _SCAN_LOCKS.clear()
     from . import separator_cache
 
@@ -811,6 +793,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
         if not _applies(mode, tape_engine):
             wow_correct.discard(original_wav, source_wav)
             return False
+        _log_ignored_keys()
         folder = Path(work_dir) / "two_pass"
         tape = (tape_engine, tape_strategy, video_dur)
         restored, sync_method = _tape_and_groups(mode, original_wav, folder, segmentation, tape)
@@ -846,15 +829,10 @@ def _serial_tape(mode, original_wav, folder, segmentation, tape):
 
 def _prepared_pass(future, mode, segmentation, original, folder, tape):
     """Keep the completed single pass if group preparation failed recoverably."""
-    from . import memory_guard
-
     try:
         early = future.result()
     except Exception as exc:
-        memory_guard.reraise_unrecoverable(exc)
-        log_msg(f"  [Two-pass] Group preparation failed ({exc}). Muxing the incumbent.", level="WARNING")
-        incumbent = tape[1]
-        return incumbent.path, incumbent.strategy.get("sync_method")
+        return two_pass_fallback.whole_tape("group preparation", exc, tape[1])
     return _pass_two(mode, segmentation, original, folder, tape, early)
 
 
@@ -972,6 +950,14 @@ def _applies(mode, tape_engine):
 
 
 def _pass_two(mode, segmentation, original_wav, folder, tape, early=None):
+    """`_gated_groups`, or the incumbent it starts from when a render, the stitch or the blend fails recoverably."""
+    try:
+        return _gated_groups(mode, segmentation, original_wav, folder, tape, early)
+    except Exception as exc:
+        return two_pass_fallback.whole_tape("pass 2", exc, tape[1], folder)
+
+
+def _gated_groups(mode, segmentation, original_wav, folder, tape, early):
     """`(restored, sync_method)`: the groups gated against the incumbent, or the incumbent when they cannot render."""
     tape_engine, incumbent = tape
     groups = early["groups"] if early else group_scenes(segmentation.scenes)

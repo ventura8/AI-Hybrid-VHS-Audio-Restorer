@@ -181,7 +181,7 @@ READ_SITES = {
     "two_pass_region_select": (
         "TWO_PASS_REGION_SELECT",
         {
-            "two_pass.py:whole_tape_stands",
+            "two_pass.py:*",
             "two_pass_maps.py:_region_overrides",
             "two_pass_switch.py:*",
             "batch_jobs.py:presets_enabled",

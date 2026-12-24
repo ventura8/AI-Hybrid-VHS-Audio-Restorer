@@ -13,11 +13,12 @@ and group order.
 import contextvars
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 import soundfile as sf
 
 from . import config as cfg
-from . import two_pass_concurrency
+from . import two_pass_concurrency, two_pass_fallback
 from .log_context import log_prefix
 from .utils import log_msg
 
@@ -258,7 +259,9 @@ def _fit_judges(cap):
 
 
 def judge_groups(jobs):
-    """`[gate()]` of each `(group, thunk)` in `jobs`, in that order; groups run together when the pool allows."""
+    """`[gate()]` of each `(group, thunk)` in `jobs` (or `(a cluster's groups, thunk)`), in that order; groups run together
+    when the pool allows. A gate that fails recoverably marks its own groups only (`two_pass_fallback.held_gate`)."""
+    jobs = [(group, partial(two_pass_fallback.held_gate, group, thunk)) for group, thunk in jobs]
     workers = min(judge_workers(), max(len(jobs), 1))
     if workers <= 1 or len(jobs) <= 1:
         return [thunk() for _group, thunk in jobs]

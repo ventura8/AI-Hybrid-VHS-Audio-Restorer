@@ -2518,9 +2518,10 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
 
 For the PLAN comparison set `two_pass_region_select` and both gate keys
 (`two_pass_gate_strict`, `two_pass_gate_defects`) to true. Use
-`two_pass_region_candidates: [planned_apl, planned_cathar]`. Turn off
-`two_pass_engine_candidate` and `two_pass_engine_ear_pick`. The latter
-can still render the other engine on a group in auto. Leave group
+`two_pass_region_candidates: [planned_apl, planned_cathar]`. Leave
+`two_pass_engine_candidate` and `two_pass_engine_ear_pick` off; region
+selection ignores both, so a copied old config renders no bare section
+(`two_pass.engine_candidate_on`, `_wants_ear_pick`). Leave group
 presets, search and model switching off. The two presets request verified
 repair themselves. Leave the global repair key off so the incumbent
 remains the reference. These are the shipped defaults since v1.5.2 (the
@@ -2528,3 +2529,16 @@ user, 2026-12-24: the planned two-pass must be the default). A screen trip
 is a defect to fix and rescreen, never a reason to switch them off. A test
 of the older group path uses the `group_engines` fixture
 (`tests/unit/conftest.py`), or it starts real child renders and hangs.
+
+A `config.yaml` copied from v1.5.1 keeps PLAN off: it writes
+`two_pass_region_select: false`, the old candidates and a
+`two_pass_presets` table that replaces the shipped one, planned presets
+included. All three entries must go, not the first alone
+(`tests/unit/test_v152_planned_default.py`).
+
+Once the incumbent is rendered, a recoverable error never fails the file
+(`modules/two_pass_fallback.py`): a failed group or cluster gate keeps the
+incumbent for its groups, any other failure of pass 2 ships the incumbent
+whole. The WARNING ends in "fell back to the single pass"
+(`two_pass_fallback.FELL_BACK`). A screen must grep for it: such a run is
+not a PLAN result.

@@ -434,6 +434,42 @@ these keys:
 `two_pass_region_select: false`, `two_pass_engine_candidate: true`,
 `two_pass_engine_ear_pick: true` and both gate keys `false`.
 
+With region selection on, `two_pass_engine_candidate` and
+`two_pass_engine_ear_pick` have no effect, even when an older configuration
+still sets them to `true`: no group is rendered on its own. The log says so
+once per tape.
+
+**Upgrading with a copied `config.yaml`.** A setting your file writes out
+wins over the new default, so what an older file does depends on what it
+holds:
+
+- **Copied from v1.5.1:** the new two-pass stays off. That file says
+  `two_pass_region_select: false`, lists the old candidates
+  (`[auto_pure_linear, cathar]`), and has a `two_pass_presets` table without
+  `planned_apl` and `planned_cathar`. To turn the new two-pass on, start from
+  the new `config.yaml`, or delete those three entries
+  (`two_pass_region_select`, `two_pass_region_candidates` and the whole
+  `two_pass_presets` table) from your copy. Setting only
+  `two_pass_region_select: true` is not enough: the planned versions need the
+  new candidates and presets. If you added presets of your own, keep them and
+  copy the two planned ones in from the new file. Left as it is, that copy
+  keeps v1.5.1's group renders, now behind the stricter gate
+  (`two_pass_gate_strict` and `two_pass_gate_defects`, both new and on); set
+  both to `false` for v1.5.1's decisions.
+- **Copied from v1.5.0 or earlier:** the new two-pass is on. Those files do
+  not name the region keys, so they take the new defaults, and
+  `two_pass_engine_ear_pick: true` in them has no effect.
+
+**When a step of pass 2 fails**, the tape keeps the safe version already
+rendered (`modules/two_pass_fallback.py`). If the gate of a group or of a
+cluster fails, only its groups keep the incumbent. If the group preparation,
+a group render, the stitch or the blend fails, the whole tape ships the
+incumbent with its sync method, and the unfinished `stitched.wav`,
+`blended.wav` and `groups.json` are removed. Each case logs a WARNING ending
+in "fell back to the single pass"; do not count such a run as a normal
+result in a screen. Running out of memory, or a work file that vanished,
+still fails the file.
+
 **Pass 1** (`modules/vhs_analysis.py`) streams the whole `original.wav` in
 60 s blocks and writes a row every `two_pass_hop_ms` (100 ms). Each row holds
 the ear's own source readings, which moved into the app as `modules/ear/`:
