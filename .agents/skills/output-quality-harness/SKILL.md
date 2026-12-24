@@ -3666,7 +3666,7 @@ the defect key off, every candidate bound trip remains an absolute refusal.
 Judging a cut needs its tape (2026-12-24). `judge.judge(source, output)` on a
 cut builds the hiss context from the cut; where the anchor does not validate
 the hiss readings abstain, and the pick rests on what is left. Pass
-`judge_tape.side(whole_source, whole_output)` as its third argument, as the
+`judge_tape.side(whole_source, shipped_output)` as its third argument, as the
 gates do under `two_pass_gate_tape_context`. Also set
 `AI_RESTORE_LISTENER=user` before the import in any probe: without it the
 readings stand at 75 dB SPL, not the app's 86.8.

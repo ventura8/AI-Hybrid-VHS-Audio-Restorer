@@ -24,6 +24,9 @@ MAP_KINDS = frozenset(KINDS)
 ENERGY_TOLERANCE_DB = 0.5
 EVENT_LEVEL_TOLERANCE_DB = 3.0
 MIN_EXCESS_IMPROVEMENT = 0.20
+# The widest move of a kind's summed excess in an inaudible copy (`modules/ear/defect_damage.py`): neither damage nor a
+# repair is read inside it (one hum event 1.90 dB over the threshold went inaudible in a copy).
+COPY_SCATTER_DB = 2.4
 OCTAVE_BASE_HZ = 31.25
 PROFILE_FRAME = 2048
 PROFILE_BLOCK_FRAMES = 256
@@ -410,7 +413,7 @@ def _clicks(signal, rate, offset_db, source_start):
 
 
 def choose(held, candidates):
-    """The best candidate with a whole-event and 20% residual reduction, else ``None``."""
+    """The best candidate with a whole-event and 20% residual reduction past a copy's scatter, else ``None``."""
     scored = {name: _improvement(held, candidate) for name, candidate in candidates.items()}
     passing = {name: score for name, score in scored.items() if score is not None}
     return max(passing, key=passing.get) if passing else None
@@ -421,11 +424,16 @@ def _improvement(held, candidate):
         return None
     event_gain = held.audible_events - candidate.audible_events
     excess_gain = held.excess_db_events - candidate.excess_db_events
-    ratio_ok = candidate.excess_db_events <= (1.0 - MIN_EXCESS_IMPROVEMENT) * held.excess_db_events
-    if event_gain < 1 or not ratio_ok:
+    if event_gain < 1 or not _repaired(held, candidate, excess_gain):
         return None
     fraction = excess_gain / max(held.excess_db_events, POWER_FLOOR)
     return event_gain, fraction, excess_gain
+
+
+def _repaired(held, candidate, excess_gain):
+    """Whether the summed residual fell by the wanted share and by more than an inaudible copy moves it."""
+    ratio_ok = candidate.excess_db_events <= (1.0 - MIN_EXCESS_IMPROVEMENT) * held.excess_db_events
+    return ratio_ok and excess_gain > COPY_SCATTER_DB
 
 
 def _programme_kept(held, candidate):

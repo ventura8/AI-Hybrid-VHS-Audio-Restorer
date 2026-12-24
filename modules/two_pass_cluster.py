@@ -147,9 +147,13 @@ def context(members, judged, original, incumbent_wav, rate):
     return tape + held
 
 
-def joined(members, paths, rate, around, path):
-    """Each member's `paths` entry as the ear judges it (`member_mono`), in order between `around`'s two pieces."""
-    parts = [around[0]] + [member_mono(m, p, rate) for m, p in zip(members, paths)] + [around[1]]
+def joined(members, paths, rate, around, path, gains=None):
+    """Each member's `paths` entry as the ear judges it (`member_mono`), times its entry of `gains` (None: as read), in
+    order between `around`'s two pieces."""
+    monos = [member_mono(m, p, rate) for m, p in zip(members, paths)]
+    if gains is not None:
+        monos = [mono * np.float32(gain) for mono, gain in zip(monos, gains)]
+    parts = [around[0], *monos, around[1]]
     audio = np.concatenate(parts)
     sf.write(str(path), audio, rate, subtype="FLOAT", format=sf_format(len(audio), 1))
     return path
@@ -172,12 +176,15 @@ def _candidate_path(folder, name):
     return folder / f"{stem}.wav"
 
 
-def _cluster_files(members, spans, rate, pad, folder, names):
-    """Joined incumbent and candidate files of one cluster, keyed by name."""
+def _cluster_files(members, spans, rate, pad, place, names):
+    """Joined incumbent and candidate files of one cluster, keyed by name; `place` is `(folder, incumbent)`. On the
+    tape's context each member stands at the level it ships at (`two_pass_gate_context.cluster_gains`)."""
+    folder, incumbent = place
     files = {INCUMBENT: joined(members, spans, rate, pad[2:], _candidate_path(folder, INCUMBENT))}
     for name in names[1:]:
         paths = [member.renders.get(name, span) for member, span in zip(members, spans)]
-        files[name] = joined(members, paths, rate, pad[2:], _candidate_path(folder, name))
+        gains = two_pass_gate_context.cluster_gains(incumbent, spans, paths)
+        files[name] = joined(members, paths, rate, pad[2:], _candidate_path(folder, name), gains)
     return files
 
 
@@ -193,10 +200,10 @@ def judge_cluster(members, spans, original, incumbent_wav, rate, incumbent=None)
     source = joined(members, [m.source for m in members], rate, pad[:2], folder / "source.wav")
 
     names = [INCUMBENT, *candidates(members)]
-    files = _cluster_files(members, spans, rate, pad, folder, names)
+    files = _cluster_files(members, spans, rate, pad, (folder, incumbent), names)
     from . import two_pass_parallel
 
-    tapes = two_pass_gate_context.cluster_tapes(incumbent, members, spans, names)
+    tapes = two_pass_gate_context.cluster_tapes(incumbent, names)
     verdicts_all = two_pass_parallel.judge_named(source, files, names, tapes)
     held = verdicts_all[INCUMBENT]
     verdicts = {name: verdicts_all[name] for name in names[1:]}

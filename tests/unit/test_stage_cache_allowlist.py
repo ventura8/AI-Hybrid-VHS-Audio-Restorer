@@ -136,7 +136,7 @@ READ_SITES = {
         "TWO_PASS_JUDGE_OWN_SPAN",
         {"two_pass.py:*", "two_pass_incumbent.py:*", "two_pass_cluster.py:*", "two_pass_stamps.py:<module>"},
     ),
-    "two_pass_gate_tape_context": ("TWO_PASS_GATE_TAPE_CONTEXT", {"two_pass_gate_context.py:tapes", "two_pass_stamps.py:<module>"}),
+    "two_pass_gate_tape_context": ("TWO_PASS_GATE_TAPE_CONTEXT", {"two_pass_gate_context.py:_on", "two_pass_stamps.py:<module>"}),
     "two_pass_gate_whole_file_check": (
         "TWO_PASS_GATE_WHOLE_FILE_CHECK",
         {"two_pass_whole_gate.py:*", "two_pass.py:_run_group_gates", "two_pass_stamps.py:<module>"},

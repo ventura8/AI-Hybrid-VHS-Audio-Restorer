@@ -1476,10 +1476,11 @@ two_pass_engine_candidate: false
 # false keeps v1.5.0's decisions.
 two_pass_judge_own_span: true
 # Read each gate's hiss on the whole tape: the source's hiss anchor, programme
-# band and loud level, and the loud level of the whole output each judged span
-# belongs to. A group's file alone can leave the anchor unread: on Tata 004's
-# group 6 (118 s) no hiss reading was read and a render with 11.4-11.6 dB of
-# audible hiss under the speech won. false keeps v1.5.1's decisions.
+# band and loud level, and the loud level of the whole incumbent, the tape
+# each judged span ships in. A group's file alone can leave the anchor unread:
+# on Tata 004's group 6 (118 s) no hiss reading was read and a render with
+# 11.4-11.6 dB of audible hiss under the speech won. false keeps v1.5.1's
+# decisions.
 two_pass_gate_tape_context: true
 # A group render the incumbent gate refuses only for a max_move trip (it
 # passes the applicable bound rule and learned veto, loses no required
@@ -1508,7 +1509,8 @@ two_pass_gate_strict: true
 # Let a candidate with no new bound trip, missing reading or excessive
 # guard move win when the normal ranking does, or break its ranking tie by
 # removing at least one audible mapped click, crackle span, dropout or hum
-# event and 20% of the summed residual. A bound the incumbent already trips is
+# event and 20% of the summed residual (and over 2.4 dB, an inaudible copy's
+# widest move). A bound the incumbent already trips is
 # compared against it at the v4 jitter. A candidate that leaves more audible
 # events of a kind than the incumbent, past what an inaudible copy moves, is
 # refused before the ranking. Programme-preservation guards still

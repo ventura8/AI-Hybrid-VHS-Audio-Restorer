@@ -2,10 +2,10 @@
 
 `judge` reads a group of scenes on a file of its own. Read from that file alone, the hiss anchor, the programme
 band and the loud level are the group's: on tape 004's group 6 (118 s) the anchor did not validate, no hiss reading
-was read, and a render that left 10.7 dB of audible hiss under the speech won. The harness reads the same samples
+was read, and a render that left 11.4 dB of audible hiss under the speech won. The harness reads the same samples
 inside the whole tape, where they validate. A `TapeSide` carries that whole-tape context into the group's judge: the
 source's profile, anchor and loud level, read once per run on the tape the groups were cut from, and the loud level
-of the whole output the judged span belongs to (one listener sets one volume for a tape).
+of the whole output the judged span ships in (one listener sets one volume for a tape).
 """
 
 from dataclasses import dataclass
