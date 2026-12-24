@@ -82,6 +82,26 @@ def test_cathar_mode_has_nothing_to_render_beside_its_incumbent(tmp_path, monkey
         assert two_pass_parallel._overlap_wanted(CATHAR, tmp_path / "o.wav", 8.0) is want
 
 
+@pytest.mark.parametrize("candidates, want", [(PLANNED[:1], 14.0), ([APL], None)])
+def test_auto_pure_linear_mode_asks_no_ram_for_a_cathar_render(tmp_path, monkeypatch, candidates, want):
+    """The overlap is the APL render and one APL prep; cathar's 100 GB is never asked for, nor blamed in the log."""
+    asked = []
+    monkeypatch.setattr(cfg, "TWO_PASS_REGION_CANDIDATES", candidates)
+    monkeypatch.setattr(two_pass_parallel, "need_gb", lambda _s, engine: 100.0 if engine == CATHAR else 7.0)
+    monkeypatch.setattr(two_pass_parallel.two_pass_concurrency, "ram_fits", lambda need: asked.append(need) or need < 20.0)
+    monkeypatch.setattr(two_pass_parallel, "log_msg", mock.Mock(side_effect=AssertionError("cathar was blamed")))
+    with two_pass_cathar_auto.running(APL):
+        assert two_pass_parallel._overlap_wanted(APL, tmp_path / "o.wav", 8.0) is (want is not None)
+    assert asked == ([want] if want else [])
+
+
+@pytest.mark.parametrize("engine", [APL, CATHAR])
+def test_auto_still_asks_the_ram_of_both_engines(monkeypatch, engine):
+    monkeypatch.setattr(two_pass_parallel, "need_gb", lambda _s, name: 100.0 if name == CATHAR else 7.0)
+    with two_pass_cathar_auto.running(AUTO):
+        assert two_pass_parallel._beside_need_gb(engine, 8.0) == 114.0
+
+
 def test_the_maps_read_only_the_modes_own_versions():
     with two_pass_cathar_auto.running(CATHAR):
         assert two_pass_maps._region_overrides() == [presets.DEFAULT_PRESETS["planned_cathar"]["overrides"]]
@@ -160,6 +180,14 @@ def test_a_tape_whose_engine_is_missing_keeps_the_single_pass(monkeypatch):
         assert not region.one_scene_is_region(_one())
 
 
+@pytest.mark.parametrize("mode, want", [(CATHAR, False), (APL, False), (AUTO, True)])
+def test_a_fixed_modes_own_plain_engine_is_no_version_to_compare(monkeypatch, mode, want):
+    """v1.5.1's engine list in a fixed mode leaves only the single pass itself."""
+    monkeypatch.setattr(cfg, "TWO_PASS_REGION_CANDIDATES", [APL, CATHAR])
+    with two_pass_cathar_auto.running(mode):
+        assert region.one_scene_is_region(_one()) is want
+
+
 def _run_one_scene(tmp_path, monkeypatch):
     """A stub run of a one-scene tape; returns `(outcome, muxed WAV's samples, incumbent's samples)`."""
     helpers.tape(tmp_path, monkeypatch, APL)
@@ -222,7 +250,8 @@ def test_the_key_off_leaves_the_tape_to_the_single_pass(tmp_path, monkeypatch):
 def test_a_tape_two_pass_has_no_engine_for_takes_the_one_scene_path(tmp_path, monkeypatch):
     helpers.tape(tmp_path, monkeypatch, "auto_ffmpeg_native")
     monkeypatch.setattr(two_pass, "_segmentation", lambda *_a: _one())
-    with mock.patch.object(two_pass, "one_scene", return_value=False) as single:
+    with mock.patch.object(two_pass, "one_scene", return_value=False) as single, mock.patch.object(region, "log_msg") as logged:
         assert two_pass.run(AUTO, tmp_path, tmp_path / "o.wav", tmp_path / "v.mkv", tmp_path / "out.mkv", 20.0) is False
     single.assert_called_once()
+    assert "the single pass runs on the whole tape" in logged.call_args.args[0]
     assert not (tmp_path / "two_pass" / "incumbent").exists()

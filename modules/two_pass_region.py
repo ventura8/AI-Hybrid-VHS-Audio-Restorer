@@ -50,7 +50,7 @@ def one_scene_is_region(segmentation):
     of the mode's engine that can run here."""
     if len(segmentation.scenes) != 1 or not _one_scene_on():
         return False
-    return _readable(segmentation) and any(map(_installed, region_candidates()))
+    return _readable(segmentation) and any(map(_comparable, region_candidates()))
 
 
 def _one_scene_on():
@@ -64,11 +64,20 @@ def _readable(segmentation):
     return (scene.stop - scene.start) / segmentation.rate >= MIN_REGION_S
 
 
-def _installed(name):
+def _comparable(name):
+    """Whether candidate `name` can run and may differ from the single pass: a fixed mode's own plain engine is it."""
     from . import two_pass
 
+    if name == current_mode():
+        return False
     engine = candidate_engine(name)
     return engine is not None and two_pass._engine_available(engine)
+
+
+def log_single_pass(segmentation):
+    """One line for a one-scene tape two-pass turns out not to apply to, after `log_plan` called it a region."""
+    if len(segmentation.scenes) == 1:
+        log_msg("  [Two-pass] Two-pass does not apply to this tape's engine: the single pass runs on the whole tape.")
 
 
 def log_plan(segmentation):

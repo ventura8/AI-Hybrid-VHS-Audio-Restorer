@@ -176,6 +176,22 @@ def _run_mode_restoration(video_path: Path, mode: str, output_dir: Path, gpu_nam
     return expected_out if ok and is_valid_video(expected_out) else None
 
 
+def add_single_pass_argument(parser) -> None:
+    """The `--single-pass` switch of the scorers that run the app."""
+    parser.add_argument("--single-pass", action="store_true", help="Two-pass off: score the mode's own chain, not the version the ear kept")
+
+
+def apply_single_pass(wanted: bool) -> None:
+    """Turns two-pass off in this process when `wanted`.
+
+    A settings comparison needs it: with `two_pass_one_scene_regions` on, a one-scene fixture takes a planned version
+    where the ear prefers one, whose preset can overrule the setting under test.
+    """
+    if wanted:
+        config_mod.CONFIG["two_pass_enable"] = False
+        config_mod.TWO_PASS_ENABLE = False
+
+
 def apply_mode_override(mode: str) -> None:
     """Applies a mode consistently to processing and configuration bindings."""
     processing_mod.PROCESS_MODE = mode

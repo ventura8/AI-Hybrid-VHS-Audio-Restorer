@@ -795,6 +795,7 @@ def _run_regions(mode, work_dir, source_wav, segmentation, outputs):
     tape_engine, tape_strategy = _tape_scan(mode, original_wav)
     if not _applies(mode, tape_engine):
         wow_correct.discard(original_wav, source_wav)
+        two_pass_region.log_single_pass(segmentation)
         return len(segmentation.scenes) == 1 and one_scene(mode, work_dir, source_wav, segmentation, outputs)
     _log_ignored_keys()
     two_pass_region.log_left_out()

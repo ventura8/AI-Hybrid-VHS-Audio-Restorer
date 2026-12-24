@@ -65,7 +65,7 @@ from modules.ear.align import _match_gain, _read_mono
 from modules.hardware import get_gpu_name
 from modules.utils import FFMPEG_BIN
 from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
-from scripts.ia_benchmark_common import _run_mode_restoration
+from scripts.ia_benchmark_common import _run_mode_restoration, add_single_pass_argument, apply_single_pass
 from scripts.run_hardware_validation import _make_video_fixture
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -401,6 +401,7 @@ def _parse_args():
     parser.add_argument("--limit", type=int, default=None, help="Score at most this many fixtures per variant")
     parser.add_argument("--report", type=path_arg, default=Path("experiments/reference_scores.json"))
     parser.add_argument("--work-dir", type=path_arg, default=None, help="Keep restored audio here instead of a temp dir")
+    add_single_pass_argument(parser)
     return parser.parse_args()
 
 
@@ -447,6 +448,7 @@ def _load_manifest(args):
 def main():
     """Scores every mode against the paired reference corpus."""
     args = _parse_args()
+    apply_single_pass(args.single_pass)
     manifest = _load_manifest(args)
     gpu_name = get_gpu_name()
 

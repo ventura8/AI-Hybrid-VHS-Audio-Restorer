@@ -48,7 +48,7 @@ from modules.ear.levels import measure
 from modules.hardware import get_gpu_name
 from modules.utils import FFMPEG_BIN
 from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
-from scripts.ia_benchmark_common import _run_mode_restoration
+from scripts.ia_benchmark_common import _run_mode_restoration, add_single_pass_argument, apply_single_pass
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -126,6 +126,7 @@ def _parse_args():
     parser.add_argument("--limit", type=int, default=40)
     parser.add_argument("--work-dir", type=path_arg, default=Path("experiments/tradeoff_work"))
     parser.add_argument("--report", type=path_arg, default=Path("experiments/tradeoff.json"))
+    add_single_pass_argument(parser)
     parser.add_argument(
         "--rescore",
         action="store_true",
@@ -183,6 +184,7 @@ def _print_results(results):
 def main():
     """Measures the trade for each requested mode over real captures."""
     args = _parse_args()
+    apply_single_pass(args.single_pass)
     catalog_path = args.catalog or (args.corpus_dir / "catalog_1000.json")
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     gpu_name = None if args.rescore else get_gpu_name()

@@ -79,8 +79,7 @@ def tape_renders(original, folder, engine, strategy, duration):
         from . import ram_reservations
 
         seconds = _seconds(original, duration)
-        need = need_gb(seconds, CATHAR) + (1 + int(_apl_prep_wanted(engine))) * need_gb(seconds, APL)
-        with ram_reservations.tape_pair(need) as admitted:
+        with ram_reservations.tape_pair(_beside_need_gb(engine, seconds)) as admitted:
             if admitted:
                 return _tape_beside(original, folder, engine, strategy, duration, incumbent_render)
     incumbent = incumbent_render()
@@ -101,10 +100,17 @@ def join_failed_tape(pending, failure):
 
 
 def _overlap_wanted(engine, original, duration):
-    """Whether a cathar whole-tape render may start beside this incumbent."""
+    """Whether a cathar whole-tape render, or an APL candidate's CPU prep alone, may start beside this incumbent."""
     if not enabled() or not _versions_beside(engine):
         return False
     seconds = _seconds(original, duration)
+    if not _cathar_beside(engine):
+        return two_pass_concurrency.ram_fits(_beside_need_gb(engine, seconds))
+    return _both_fit(engine, seconds)
+
+
+def _both_fit(engine, seconds):
+    """Whether both engines' whole-tape renders fit at once; a refusal is logged."""
     needed = CATHAR if engine != CATHAR else APL
     if beside_ok(seconds, needed):
         return True
@@ -117,7 +123,21 @@ def _versions_beside(engine):
     mode), whose renders share the one cathar worker."""
     from . import two_pass_switch
 
-    return two_pass_switch.region_select_on() and (engine != CATHAR or _apl_prep_wanted(engine))
+    if not two_pass_switch.region_select_on():
+        return False
+    return _apl_prep_wanted(engine) or (engine != CATHAR and _cathar_beside(engine))
+
+
+def _cathar_beside(engine):
+    """Whether cathar renders the whole tape at all: as the incumbent or as a candidate. In auto_pure_linear mode it does
+    not, so no RAM is asked for it."""
+    return engine == CATHAR or any(two_pass_region.candidate_engine(name) == CATHAR for name in two_pass_region.region_candidates())
+
+
+def _beside_need_gb(engine, seconds):
+    """The RAM of the overlap: the APL render, an APL candidate's prep, and cathar's render when there is one."""
+    apl = (1 + int(_apl_prep_wanted(engine))) * need_gb(seconds, APL)
+    return apl + (need_gb(seconds, CATHAR) if _cathar_beside(engine) else 0.0)
 
 
 def _tape_beside(original, folder, engine, strategy, duration, incumbent_render):
