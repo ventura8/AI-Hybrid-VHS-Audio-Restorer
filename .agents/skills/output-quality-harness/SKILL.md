@@ -4155,6 +4155,13 @@ incomplete, never a tie.
   record is unread, not legacy-compatible. A no-regression tie also does not
   ship: at least one set must lower its total ranked distance beyond the
   readings' tie bands.
+- A render that fell back to the single pass ties by construction, so it
+  can never count (`scripts/fallback_renders.py`). The driver leaves that
+  output's receipt pending and exits 1; the next run renders only that tape
+  again. `report_two_pass_confirmation.run_counts` adds the reason under
+  `fallbacks`, so a collector that calls `report.verdict` with it refuses
+  the run too. One that builds its own counts must check its logs for
+  `two_pass_fallback.FELL_BACK` itself.
 
 ## MODELS and PLAN checks
 

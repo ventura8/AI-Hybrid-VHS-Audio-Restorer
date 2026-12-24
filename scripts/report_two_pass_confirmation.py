@@ -18,9 +18,10 @@ driver wrote there, and leaves out a section whose files are missing:
                               `<name> <dist> trips <n>` (v1.5.0: a count) or, from v1.5.1's gate reasons,
                               `trips <guard,...>`, `moved <guard,...>` or `tie`.
 
-A standalone screen requires complete evidence, no strict or material trips, no worse hiss, no drift away from
-realistic-v2 targets and a lower total ranked distance beyond the ties. Only the campaign collector has the baseline logs
-needed to credit group wins beyond the incumbent.
+A run whose newest candidate logs hold a render that fell back to the single pass never ships
+(`scripts/fallback_renders.py`). A standalone screen requires complete evidence, no strict or material trips, no worse
+hiss, no drift away from realistic-v2 targets and a lower total ranked distance beyond the ties. Only the campaign
+collector has the baseline logs needed to credit group wins beyond the incumbent.
 """
 
 import argparse
@@ -38,6 +39,7 @@ from modules import gate_text
 from modules.gate_text import GATE_ENTRY as ENTRY
 from modules.gate_text import GATE_LINE as GATE
 from scripts import confirm_presets_inputs as inputs_mode
+from scripts import fallback_renders
 from scripts.cli_paths import confined_path
 from scripts.confirm_presets_inputs import complete_json, unfinished
 from scripts.confirm_presets_tally import STEP_COMPLETE, rv2_deltas
@@ -360,6 +362,7 @@ def run_counts(run_dir, heldout_ran):
         counts["heldout_verdict"] = read_local(run_dir / "heldout_verdict.json")
     if _has_step(run_dir, JOINED, ("inputs", "reference", "summary")):
         counts[JOINED] = _set_count(run_dir, JOINED)
+    counts["fallbacks"] = fallback_renders.fallback_reasons(run_dir)
     return counts
 
 
@@ -386,13 +389,14 @@ def _heldout_flags(counts):
 
 
 def coverage_reasons(counts):
-    """Every set scored in full, every Tata tape among the local rows, no local hiss worse and no unread guard."""
+    """Every set scored in full, no render that fell back to the single pass, every Tata tape among the local rows, no
+    local hiss worse and no unread guard."""
     if counts is None:
         return ["no set counts"]
     reasons = [_short(label, counts[label]) for label in SETS_COUNTED if label in counts]
     if "heldout" in counts:
         reasons += _heldout_flags(counts)
-    return list(filter(None, reasons)) + _local_coverage(counts.get("local"))
+    return list(filter(None, reasons)) + counts.get("fallbacks", []) + _local_coverage(counts.get("local"))
 
 
 def _short(label, count):

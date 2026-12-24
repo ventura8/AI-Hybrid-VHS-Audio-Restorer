@@ -213,10 +213,12 @@ def test_candidate_handlers_propagate_model_allocation_failure(tmp_path, monkeyp
     child = Mock()
     monkeypatch.setattr(two_pass_switch.presets, "run_child", child)
     preset = {"engine": two_pass.APL, "overrides": {"apl_neural_model": MODEL}}
-    with pytest.raises(type(error)) as raised:
+    # A whole-tape candidate gets one more try, then fails the file with the setting to change.
+    tries, kind = (2, MemoryError) if render is _render_region else (1, type(error))
+    with pytest.raises(kind) as raised:
         render(tmp_path, monkeypatch, preset)
-    assert raised.value is error
-    read.assert_called_once()
+    assert error in (raised.value, raised.value.__cause__)
+    assert read.call_count == tries
     child.assert_not_called()
 
 

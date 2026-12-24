@@ -98,7 +98,10 @@ READ_SITES = {
         {"two_pass.py:*", "batch_jobs.py:presets_enabled", "batch_jobs.py:concurrent_render_ram_gb", "batch_jobs.py:_cathar_repair_keyed"},
     ),
     "two_pass_engine_per_scene": ("TWO_PASS_ENGINE_PER_SCENE", {"two_pass.py:*"}),
-    "two_pass_engine_ear_pick": ("TWO_PASS_ENGINE_EAR_PICK", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
+    "two_pass_engine_ear_pick": (
+        "TWO_PASS_ENGINE_EAR_PICK",
+        {"two_pass_disk.py:whole_tape_renders", "two_pass.py:*", "two_pass_stamps.py:<module>"},
+    ),
     "two_pass_rule_damage_cathar": ("TWO_PASS_RULE_DAMAGE_CATHAR", {"two_pass.py:*"}),
     # The warped repair spans enter the strategy before the neural cache lookup.
     "two_pass_repair_events": ("TWO_PASS_REPAIR_EVENTS", {"two_pass.py:*", "two_pass_maps.py:warped_events"}),
@@ -149,7 +152,10 @@ READ_SITES = {
         "TWO_PASS_GATE_DEFECTS",
         {"ear/defect_residual.py:enabled", "ear/judge.py:bound_trips", "two_pass_stamps.py:<module>"},
     ),
-    "two_pass_engine_candidate": ("TWO_PASS_ENGINE_CANDIDATE", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
+    "two_pass_engine_candidate": (
+        "TWO_PASS_ENGINE_CANDIDATE",
+        {"two_pass_disk.py:whole_tape_renders", "two_pass.py:*", "two_pass_stamps.py:<module>"},
+    ),
     "two_pass_concurrent_cathar": (
         "TWO_PASS_CONCURRENT_CATHAR",
         {"two_pass_concurrency.py:*", "batch_jobs.py:concurrent_render_ram_gb", "two_pass_stamps.py:<module>"},
@@ -167,7 +173,12 @@ READ_SITES = {
     ),
     "two_pass_candidates": (
         "TWO_PASS_CANDIDATES",
-        {"two_pass_group_presets.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"},
+        {
+            "two_pass_disk.py:whole_tape_renders",
+            "two_pass_group_presets.py:*",
+            "batch_jobs.py:presets_enabled",
+            "two_pass_stamps.py:<module>",
+        },
     ),
     "two_pass_search": ("TWO_PASS_SEARCH", {"two_pass.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"}),
     "two_pass_search_knobs": ("TWO_PASS_SEARCH_KNOBS", {"two_pass_stamps.py:<module>"}),
@@ -181,6 +192,7 @@ READ_SITES = {
     "two_pass_region_select": (
         "TWO_PASS_REGION_SELECT",
         {
+            "two_pass_disk.py:whole_tape_renders",
             "two_pass.py:*",
             "two_pass_maps.py:_region_overrides",
             "two_pass_switch.py:*",
@@ -191,6 +203,7 @@ READ_SITES = {
     "two_pass_region_candidates": (
         "TWO_PASS_REGION_CANDIDATES",
         {
+            "two_pass_disk.py:whole_tape_renders",
             "two_pass_maps.py:_region_overrides",
             "two_pass_switch.py:*",
             "two_pass_parallel.py:_apl_prep_wanted",

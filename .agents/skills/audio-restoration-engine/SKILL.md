@@ -2544,5 +2544,24 @@ Once the incumbent is rendered, a recoverable error never fails the file
 (`modules/two_pass_fallback.py`): a failed group or cluster gate keeps the
 incumbent for its groups, any other failure of pass 2 ships the incumbent
 whole. The WARNING ends in "fell back to the single pass"
-(`two_pass_fallback.FELL_BACK`). A screen must grep for it: such a run is
-not a PLAN result.
+(`two_pass_fallback.FELL_BACK`). Such a run is not a PLAN result: the
+confirmation driver and the report refuse it
+(`scripts/fallback_renders.py`).
+
+An optional whole-tape version short of memory
+(`modules/two_pass_region_memory.py`): the parent's separators are released
+before a planned APL child starts (the child's own load retries cannot help
+while its parent holds the VRAM), an out-of-memory render runs once more
+after the tape's other renders ended, and a second failure fails the file
+with a message naming `two_pass_region_select`. Never leave the version out
+with a WARNING instead: the output would then depend on the free memory. A
+child's allocator text sits in the `CalledProcessError` its RuntimeError is
+raised from, not in the RuntimeError's own message.
+
+`stage_share/<uuid>` and `two_pass/apl_prep/<name>/<uuid>` belong to one run.
+`two_pass_stage_share.job` removes them at its end and sweeps leftovers at
+its start. A preparation that failed for another reason than memory keeps
+its folder until then: removed at once, the file its error names would read
+as vanished and fail the tape (`memory_guard.is_vanished_work_file`).
+`modules/two_pass_disk.py` warns before pass 2 when the drive looks too
+small (20 float WAVs per whole-tape render, measured on one tape).

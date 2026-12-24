@@ -1559,7 +1559,8 @@ dfn_atten_lim_db: 24.0
 # Speed only; each keeps the output byte for byte (docs/configuration.md,
 # "Model cache" and "Concurrent cathar renders"). separator_cache_enable keeps
 # the neural model loaded between one file's renders (released at the file's
-# end); two_pass_concurrent_cathar renders two-pass's cathar renders (CPU) on a
+# end, and before a planned APL render starts in its own process, so the two
+# do not share the GPU); two_pass_concurrent_cathar renders two-pass's cathar renders (CPU) on a
 # worker beside the APL ones (GPU), the gate still deciding in group order.
 separator_cache_enable: true
 two_pass_concurrent_cathar: true
@@ -1728,7 +1729,9 @@ two_pass_search_knobs:
 two_pass_model_switch: false
 # Per-region choice between whole-tape renders: each entry (an engine or a
 # preset) renders the whole tape once; each group's span of it joins the gate.
-# On since v1.5.2 with the two planned versions.
+# On since v1.5.2 with the two planned versions. A version that runs out of
+# memory is rendered once more alone; a second time fails the file. On a
+# machine too small for them, set this to false.
 two_pass_region_select: true
 two_pass_region_candidates: [planned_apl, planned_cathar]
 # The gain-domain blend's raised-cosine ramp at each switched region's edge
