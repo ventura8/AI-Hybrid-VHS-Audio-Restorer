@@ -139,8 +139,9 @@ alignment:
   context to 15 s, and the shared winner applies to each member that
   rendered it (`two_pass_cluster_gate`, off until the ear confirms it,
   `modules/two_pass_cluster.py`; 95
-  of 106 such groups tied or went unread alone in the v1.5.0 logs). A
-  one-scene tape keeps the single pass byte for byte.
+  of 106 such groups tied or went unread alone in the v1.5.0 logs). A one-scene
+  tape is one region (`two_pass_one_scene_regions`, on); with the key off it
+  keeps the single pass byte for byte.
   `two_pass_candidates` (empty) lets each group also render named setting
   presets (`two_pass_presets`) in a child process with an overlay config, for
   the gate to weigh; the shipped presets stay off until the ear confirms them.
@@ -356,6 +357,12 @@ whole-tape render of each `two_pass_region_candidates` entry,
 defects and learn their noise prints after repair. The ear compares each
 region with the incumbent. A winning span blends in the gain domain.
 Otherwise the incumbent stays.
+
+`auto` compares both planned versions; `cathar` and `auto_pure_linear`
+compare only the one that runs on their own engine. A tape that reads as one
+scene is one region, its single pass the safe version
+(`two_pass_one_scene_regions`, on; `modules/two_pass_region.py`). Off, or
+under 15 s, it keeps the single pass alone, byte for byte.
 
 No engine restores a bare section: `two_pass_engine_candidate` and
 `two_pass_engine_ear_pick` are off, and so are group presets, model

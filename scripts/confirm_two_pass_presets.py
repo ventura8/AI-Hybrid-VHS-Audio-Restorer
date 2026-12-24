@@ -39,13 +39,15 @@ set (bare = true, VALUE read as YAML), an unknown key stops the run, and the fol
 incumbent's renders stay shared. --split laptop|desktop renders one half of every set on each machine
 (scripts/confirm_presets_feature.py).
 
-A one-scene input returns to the single pass byte for byte, so presets cannot change it: ia and rv2 run pass 1 on every
-input (the `scenes` subcommand: two_pass._segmentation on the extraction the app makes) and render the candidate only
-where it reads 2 or more scenes; a one-scene input counts as identical. Each set proves the skip once on one
-one-scene input rendered by both sides (identical decoded audio, `<set>_skip_proof.json`). Only this driver's own
+With `two_pass_one_scene_regions` on in either side's config (the default since v1.5.2) a one-scene input is compared
+region by region too, so every ia and rv2 input is rendered, as under --all-inputs, and the local step reuses nothing.
+With it off a one-scene input returns to the single pass byte for byte, so presets cannot change it: ia and rv2 run
+pass 1 on every input (the `scenes` subcommand: two_pass._segmentation on the extraction the app makes) and render the
+candidate only where it reads 2 or more scenes; a one-scene input counts as identical. Each set proves the skip once on
+one one-scene input rendered by both sides (identical decoded audio, `<set>_skip_proof.json`). Only this driver's own
 revision- and config-keyed incumbents are reused. The overnight test's stored outputs cannot prove another tape's
-provenance. One restore batch runs at a time (host RAM); each logs a measured ETA once 3 of its outputs exist.
-Every step resumes. See the output-quality-harness skill, "Confirming two-pass presets".
+provenance. One restore batch runs at a time (host RAM); each logs a measured ETA once 3 of its outputs exist. Every
+step resumes. See the output-quality-harness skill, "Confirming two-pass presets".
 
 --all-inputs renders every ia and rv2 input on both sides instead (no scene count, no skip proof), for a key that also
 changes the single pass; the mode goes to the run folder's inputs_mode.json, and a --feature key known to change the
@@ -70,6 +72,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -127,6 +130,7 @@ REPO = Path(__file__).resolve().parent.parent
 GRID_REL = Path(SCRIPTS_DIR) / "tune_grids" / "tata_v4.yaml"
 SUFFIX = "_Auto_Cleaned"
 SCORE_WORKERS = 3
+LOG_LOCK = threading.Lock()
 SOURCES = {"ia": "ia_v10_baseline", "rv2": "rv2_v10_baseline"}
 JOINED = "rv2joined"
 WORK_ROOT_ENV = "AI_RESTORE_WORK_ROOT"
@@ -170,7 +174,8 @@ class Context:
     def log(self, text):
         line = f"{time.strftime('%H:%M:%S')} {text}"
         print(line, flush=True)
-        with open(self.work / "confirm.log", "a", encoding="utf-8") as handle:
+        # The scoring pool logs from several threads: unlocked appends on Windows could overwrite each other's line.
+        with LOG_LOCK, open(self.work / "confirm.log", "a", encoding="utf-8") as handle:
             handle.write(line + "\n")
 
 
@@ -817,6 +822,14 @@ def log_start(ctx, presets, out):
     ctx.log(f"presets {presets} search {ctx.search.tag() or 'off'} features {features} split {ctx.split or 'none'}{mode} -> {out}")
 
 
+def follow_one_scene_key(ctx, presets):
+    """Every input is rendered while either side takes a one-scene tape as a region: the one-scene skip is unsound."""
+    if not ctx.all_inputs and inputs_mode.every_input_needed(candidate_config(ctx, presets), incumbent_config(ctx)):
+        ctx.all_inputs = True
+        ctx.work.mkdir(parents=True, exist_ok=True)
+        ctx.log(f"{inputs_mode.ONE_SCENE_KEY} is on: every input is rendered on both sides (no one-scene skip)")
+
+
 def settings_tag(ctx):
     """The run folder's suffix past the presets: the mode's tag (none for auto), the search's and the features', joined
     by '_'."""
@@ -836,6 +849,7 @@ def main(argv=None):
         return
     args = parse_args(argv)
     ctx = Context(args)
+    follow_one_scene_key(ctx, args.presets)
     inputs_mode.check_features(ctx.features.overrides(), args.steps, ctx.all_inputs)
     tag, out = out_folder(ctx.work, args.presets, bool(args.max_clips), settings_tag(ctx))
     out.mkdir(parents=True, exist_ok=True)

@@ -166,8 +166,6 @@ def test_unknown_or_unavailable_region_candidates_are_skipped(monkeypatch):
 
 def test_region_candidates_normalise_to_engines_and_presets():
     table = {"apl_v10": {}}
-    assert presets.normalize_region_candidates(None, table) == [APL, CATHAR]
-    assert presets.normalize_region_candidates("cathar", table) == [APL, CATHAR]
     assert presets.normalize_region_candidates([CATHAR, "apl_v10", "nope", CATHAR], table) == [CATHAR, "apl_v10"]
 
 

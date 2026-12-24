@@ -420,8 +420,11 @@ folder. Choose a new or empty `--out` directory for each build.
 
 For IA and realistic-v2 screens, use `--all-inputs` with
 `two_pass_tracked_print`, `two_pass_control_curves` or `two_pass_segmenter`.
-The first two can affect a one-scene tape. The last can change which tapes
-have one scene. For a preset that can skip one-scene tapes, a completed
+The first two can affect a one-scene tape. The last can change which tapes have
+one scene. With `two_pass_one_scene_regions` on (the default) in either
+configuration the driver renders every input by itself, because a one-scene
+tape is then restored as a region. For a preset that can skip one-scene tapes,
+a completed
 zero-of-zero reference needs a nonempty manifest made up entirely of
 skipped fixtures. The proof must name one of them and match the summary's
 key for the sources, code and settings. The report checks both scored and

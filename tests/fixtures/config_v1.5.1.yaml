@@ -1,0 +1,1636 @@
+# ==============================================================================
+# AI Hybrid VHS Audio Restorer - System Configuration
+# ==============================================================================
+# This configuration file controls the global parameters for the audio restoration
+# pipeline. Modifying these values allows you to fine-tune the mixing levels,
+# file scanning behavior, and other runtime settings without altering the codebase.
+#
+# USAGE NOTE:
+# - Changes require a restart of the application to take effect.
+# - Ensure strict indentation is maintained (YAML standard).
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Audio Mix Levels
+# ------------------------------------------------------------------------------
+# These parameters control the relative volume of the separated stems in the
+# final stereo mix. The restoration pipeline separates audio into 'Vocals' and
+# 'Instrumental' (Music) tracks, enhances them individually, and then recombines
+# them.
+#
+# Type: Float
+# Range: 0.0 to Infinity
+#   - 0.0 : Mutes the stem completely.
+#   - 1.0 : Retains the original volume level of the extracted stem (Default).
+#   - >1.0: Boosts the volume (e.g., 1.2 = +20% volume).
+#
+# Recommendation:
+# Keep at 1.0 for a neutral restoration. Adjust 'vocal_mix_volume' to 1.1 or 1.2
+# if the vocals in your source VHS footage are buried or muddy.
+# ------------------------------------------------------------------------------
+vocal_mix_volume: 1.0
+background_mix_volume: 1.0
+
+# ------------------------------------------------------------------------------
+# AI Model Selection
+# ------------------------------------------------------------------------------
+# Specify the filenames of the AI models used for separation and denoising.
+# Models required for 'hybrid' and 'denoise_only' modes are automatically
+# downloaded and cached by 'audio-separator' upon first execution.
+#
+# Model Breakdown & Selection Guide:
+# 
+# 1. Vocals Models (for extracting dialogue/speech and singing):
+#    - model_bs_roformer_ep_317_sdr_12.9755.ckpt
+#      * Architecture: Band-Split RoFormer (Transformer)
+#      * Best for: Maximum separation precision, clearest dialogue extraction.
+#      * Performance: High VRAM requirement (Recommended >= 8 GB VRAM).
+#    - UVR-MDX-NET-Voc_FT.onnx
+#      * Architecture: MDX-Net Fine-Tuned (ONNX)
+#      * Best for: Ultra-fast separation, lower VRAM footprints, high quality.
+#    - kim_vocal_2.onnx
+#      * Architecture: MDX-Net
+#      * Best for: Vintage recording styles and challenging vocal frequencies.
+#
+# 2. Instrumental Models (for isolating ambient background and music):
+#    - UVR-MDX-NET-Inst_HQ_3.onnx
+#      * Architecture: MDX-Net HQ
+#      * Best for: High-fidelity background stem isolation with minimal vocal bleed.
+#    - UVR-MDX-NET-Inst_Main.onnx
+#      * Architecture: MDX-Net
+#      * Best for: General-purpose background separation.
+#    - UVR_MDXNET_KARA_2.onnx
+#      * Architecture: MDX-Net Karaoke
+#      * Best for: Aggressive vocal removal from background music tracks.
+#
+# 3. Denoise Models (AI broadband tape noise and hiss removal):
+#    - UVR-DeNoise-Lite.pth
+#      * Best for: Transparent denoising. Preserves delicate high-frequency room
+#        ambiance and consonant air while eliminating broadband analog tape hiss.
+#    - UVR-DeNoise.pth
+#      * Best for: Heavy noise reduction on severely degraded analog tapes.
+#        May attenuate subtle environmental background sounds.
+#    Model names must be bare filenames inside models/; a path is ignored and the
+#    default is used.
+# ------------------------------------------------------------------------------
+vocals_model: "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+background_model: "UVR-MDX-NET-Inst_HQ_3.onnx"
+denoise_model: "UVR-DeNoise-Lite.pth"
+adaptive_denoise_threshold_db: -50.0
+
+# neural_chunk_seconds:
+#   - The longest track the neural denoiser (UVR, or the Mel-RoFormer that
+#     apl_neural_model names) processes in one pass, in seconds.
+#   - The UVR separator keeps several full-length copies of the track in memory after
+#     inference, about 30 GB per hour of audio, so a long capture fails outright:
+#     3h00m runs out of memory on a 62 GB machine. The RoFormer's memory per hour has
+#     never been measured; it is sized by the same figure. A track longer than this
+#     value is cut into equal chunks no longer than it, each overlapping the next by
+#     two seconds, denoised one at a time and rejoined with a crossfade; the result is
+#     the whole-track result to within float rounding, on each model's own grid (see
+#     docs/configuration.md, "Long Captures").
+#   - Default: 0, which sizes the chunk from the machine: half its memory at that
+#     rate, between five minutes and two hours (57 minutes on a 62 GB desktop,
+#     28 on a 30 GB laptop). Tracks up to the chunk length are processed whole. Set
+#     a value to fix the length, for example 3600; a value longer than any capture
+#     you have, such as 86400, keeps every track whole at the cost of memory,
+#     up to the clamp: at most two hours (7200), and never past the 4 GiB a WAV
+#     chunk can hold at the file's rate and channels. The stem split (hybrid,
+#     auto_pure, multipass_auto, the APL music stem path) is chunked by the same
+#     length (modules/stem_chunking.py).
+neural_chunk_seconds: 0
+
+# ------------------------------------------------------------------------------
+# Enhancement Settings (Resemble-Enhance)
+# ------------------------------------------------------------------------------
+# Controls the quality and behavior of the vocal enhancement stage.
+#
+# enhance_nfe (Number of Function Evaluations):
+#   - Type: Integer
+#   - Supported range: 1 to 128
+#   - Min behavior (1): Absolute minimum evaluations, fastest processing with coarse synthesis.
+#   - Values below 32: Aggressive speed optimization trading off neural detail and synthesis quality.
+#   - Baseline quality (32): Fast processing, but more artifacts and less detail than 128.
+#   - Max behavior (128): Best detail/cleanup quality, but slower processing.
+#   - Practical default: 128 (quality/speed balance).
+#
+# enhance_tau (Temperature/Scale):
+#   - Type: Float
+#   - Suggested range: 0.1 to 0.7
+#   - Min behavior (0.1): Conservative/safer enhancement, preserves more original tone,
+#                         but removes less noise.
+#   - Max behavior (0.7): More aggressive enhancement/noise suppression, but can sound
+#                         over-processed or less natural.
+#   - Practical default: 0.3 (balanced for this project).
+# ------------------------------------------------------------------------------
+enhance_nfe: 128
+enhance_tau: 0.3
+
+# ------------------------------------------------------------------------------
+# Synchronization Settings
+# ------------------------------------------------------------------------------
+# Controls how the processed audio stems are aligned with the original source.
+#
+# sync_method:
+#   - Type: String
+#   - Allowed values: 'shift' or 'dtw'
+#   - Min behavior ('shift'): Fastest, applies one global offset correction;
+#                             best when drift is small/constant.
+#   - Max behavior ('dtw'): Most adaptive, corrects variable drift/wow/flutter;
+#                           slower and more compute-heavy.
+#   - Practical default: 'shift' (good quality/speed balance).
+#
+# dtw_resolution:
+#   - Type: Integer (Hz)
+#   - Suggested range: 25 to 100
+#   - Min behavior (25 Hz): Faster processing, lower timing precision (~40ms).
+#   - Max behavior (100 Hz): Highest timing precision (~10ms), slower processing.
+#   - Practical default: 25 (faster); use 50 for better precision in drift-heavy audio.
+#
+# sync_dtw_enable:
+#   - Type: Boolean
+#   - true: a tape the scanner reads as drifting (has_drift) takes DTW sync, as
+#     every release before v1.5.0 ran.
+#   - false (default since v1.5.0): auto_pure_linear (its stem path too), cathar and every single-track
+#     mode take shift sync instead, whatever the scanner or sync_method says. Their
+#     chains keep the source's length and time base, so a warp can only add error:
+#     the DTW path plays whole 40 ms frames at 0x or 2x. On the IA hunt's stored
+#     outputs (2026-10-12) 24 of 30 cathar and 15 of 30 auto_pure_linear outputs
+#     sent to DTW carry frozen holds, none of the 205 per engine sent to shift.
+#     The stem modes (hybrid, multipass_auto, auto_pure) keep DTW. The holds are
+#     the AI ear's own time-base reading, which alone decides since 2026-10-30.
+# ------------------------------------------------------------------------------
+sync_method: "shift"
+dtw_resolution: 25
+sync_dtw_enable: false
+
+# ------------------------------------------------------------------------------
+# Processing Mode & Multi-Pass Cascaded Engine
+# ------------------------------------------------------------------------------
+# Controls the complexity and engine of the restoration pipeline.
+#
+# enable_multipass (Multi-Pass Cascaded Pipeline Toggle):
+#   - Kept for compatibility and no longer read. It used to send 'auto' to the 4-pass
+#     'multipass_auto' engine on dialogue; that engine measured 0.11 dB of noise removed on
+#     real tape against 10.10 for 'auto_pure_linear', so 'auto' no longer runs it. Set
+#     process_mode to 'multipass_auto' to run the 4-pass engine explicitly.
+#
+# process_mode:
+#   - 'auto_pure_linear'   : Full-Mix Pure Speech & Ambient Denoising Engine (*_PureLinear_Cleaned).
+#                            Dual-resolution scan, analog pre-conditioning, gated physical repair, hum
+#                            cancellation, plosive control, noise-profile subtraction and UVR-DeNoise.
+#   - 'auto_pure'          : Multi-Step Pure Speech & Ambient Denoising Engine (*_Pure_Cleaned).
+#                            Denoises voice without generative AI vocoder synthesis while cleanly
+#                            conserving and denoising original music and ambient acoustics.
+#   - 'auto'               : AI Auto-Detection & Restoration Engine (*_Auto_Cleaned). (Default) Profiles the
+#                            tape (speech, music, rhythm, tonality, noise floor, hum) and runs
+#                            'auto_pure_linear', which leads 'cathar' on every class measured on
+#                            real tape; runs 'cathar' on sustained tonal programme with no silence
+#                            for the noise probe to learn from, where cathar deviates less for
+#                            2-3 dB less removal ('auto_cathar_tonal', false keeps 'auto_pure_linear'
+#                            there), and when the neural denoiser is not installed; cathar only when
+#                            it is installed, and 'auto_ffmpeg_native' when neither engine is.
+#   - 'multipass_auto'     : Explicit 4-Pass Cascaded AI & DSP Restoration Engine (*_MultiPass_Cleaned).
+#   - 'multipass'          : Compatibility alias for 'multipass_auto'.
+#   - 'hybrid'             : Full AI separation + vocal enhance + background denoise.
+#   - 'denoise_only'       : Denoise full audio + Sync via AI (UVR-DeNoise-Lite).
+#                            Preserves original mix balance.
+#   - 'auto_ffmpeg_native' : Intelligent adaptive FFmpeg DSP restoration. Scans audio for mechanical
+#                            motor rumble, 50/60 Hz hum/buzz, click density, and tape hiss noise floor,
+#                            auto-tuning filter graphs for pristine studio-quality restoration.
+#   - 'ffmpeg_native'      : Ultra-fast native FFmpeg DSP restoration (afftdn + adeclick + highpass).
+#                            Best for tape hiss, mechanical rumble, and electrical clicks without GPU.
+#   - 'arnndn_speech'      : FFmpeg Recurrent Neural Network (RNNoise) speech denoiser.
+#                            Best for VHS recordings containing dialogue and spoken voice.
+#   - 'cathar'             : Pure-Rust Audio Restoration Engine (*_Cathar_Cleaned).
+#                            Specialized multi-stage DSP for VHS: dewind, azimuth, declick,
+#                            decrackle, declip, adaptive dehum, dewow, and phase-coherent denoise.
+#   - 'cathar_vhs'         : Compatibility alias for 'cathar'.
+# ------------------------------------------------------------------------------
+process_mode: "auto"
+enable_multipass: true
+# Files restored at the same time when a folder or several files are given. Each file runs
+# in its own interpreter with its own work directory, and its output is bit-identical to a
+# solo run, so this changes only the time a folder takes and the memory it needs.
+#   - "auto" (default): sized to this machine's hardware (modules/batch_jobs.py): cathar one
+#     file per physical core (it is single-threaded), the FFmpeg-only modes one per two cores,
+#     the neural modes (auto, auto_pure_linear, hybrid, ...) one per 6 GB of GPU memory and
+#     one at a time without a GPU. The console names the count and the hardware read.
+#   - 1..16: at most that many files at once.
+# Either way a file starts only while its RAM need fits beside the running ones (measured
+# 2026-11-29: 7 GB + 7.2 GB per hour of tape per neural file, under the installed RAM less
+# a tenth), longest tape first, and a file that fails beside the others is restored once
+# more on its own. 8 fixed jobs on a 61.6 GB machine had failed six of 18 tapes and
+# degraded one.
+# With two_pass_enable on (the default) a batch restores one file at a time: auto resolves
+# to 1 and an integer above 1 is capped at 1 with an INFO line (the user, 2026-12-02: "lets
+# hold off Batch parallelism for a future release. have it disabled for two pass for now").
+# Parallel batches return for two-pass in a future release, after measurement.
+batch_jobs: auto
+
+# ------------------------------------------------------------------------------
+# Native FFmpeg Filter Settings (for 'vhs_native' mode; 'ffmpeg_native' alias)
+# ------------------------------------------------------------------------------
+# Fine-tune native DSP filters built into FFmpeg for VHS tape artifacts.
+#
+# afftdn_nr (Noise Reduction dB):
+#   - Type: Float
+#   - Suggested range: 8.0 to 15.0 dB (Default: 10.0)
+#   - Recommendation: Avoid values >18 dB to prevent metallic chirping or phase artifacts.
+#   - Empirical multi-pass finding (26 tape-passes): 10.0 dB reduces over-processing
+#     on cleaner tapes while preserving dialogue transients and dynamic range.
+#
+# afftdn_nf (Noise Floor dB):
+#   - Type: Float
+#   - Suggested range: -80.0 to -20.0 dB (Default: -55.0)
+#   - Empirical multi-pass finding (26 tape-passes): -55.0 dB provides transparent
+#     tracking baseline across diverse VHS captures (NF -20 to -59 dB).
+#
+# afftdn_tn (Continuous Noise Tracking):
+#   - Type: Boolean
+#   - Default: true (Enables continuous adaptive estimation across tape dynamics)
+#
+# highpass_freq (Mechanical Rumble Cutoff in Hz):
+#   - Type: Integer
+#   - Default: 80 (Empirical: rumble detected at 45–75 Hz across 4/21 tapes;
+#     80 Hz safely eliminates all observed rumble including the 75 Hz case
+#     without impacting programme bass content above 80 Hz)
+#
+# enable_adeclick (Impulsive Click/Pop Interpolation):
+#   - Type: Boolean
+#   - Default: true (Empirical: click_density_high=true in ALL 21 tested tapes)
+#
+# notch_freq (mains-hum notch filter in Hz):
+#   - Type: Float
+#   - Default: 50.0 (Empirical: 50 Hz PAL mains hum detected in 13/21 tapes;
+#     100 Hz 2nd harmonic auto-detected separately by auto_ffmpeg_native scan;
+#     set to 60.0 for NTSC captures, 0.0 to disable entirely)
+#
+# azimuth_reject_inverted_pair (the scanner's azimuth reading, which the analog
+# pre-conditioning of every mode, cathar included, applies as a delay):
+#   - A pair whose channels correlate negatively (r <= -0.3) carries one channel with
+#     its polarity inverted. The azimuth gate reads |r|, so such a pair passes it and
+#     the lag it reads is not a skew: on L/-L pairs a 1 kHz tone reads -0.50 ms and a
+#     2 kHz tone -0.25 ms, which the pre-conditioning would apply as a delay. The scan
+#     always logs such a pair.
+#   - false (Default): the skew is read as before, so every output keeps its bytes.
+#   - true: no azimuth skew is read from an inverted pair.
+#
+# azimuth_estimate_method (where the scan reads that azimuth skew; 2026-10-12):
+#   - 'head' (Default): the first 32768 samples (0.74 s) cross-correlated, the integer
+#     peak taken, as every release has, so every output keeps its bytes. Its sign is
+#     the one the graph does not correct: a right channel 1 sample late reads -0.02 ms
+#     and the graph delays the right channel 1 more. On the IA hunt (232 stereo clips,
+#     the app's scan and pre-conditioning step on CPU) it delayed a channel on 43, and
+#     against the same graph without the delay the mono sum's 4-8 kHz fell on 40
+#     (median -1.43 dB, worst -3.14) while the programme's skew grew by a median 1.00
+#     sample.
+#   - 'spans': GCC-PHAT on up to seven of the loudest 1.5 s spans, 150-7000 Hz, voting
+#     to a fraction of a sample (modules/azimuth_spans.py); no delay when the spans
+#     disagree, cohere weakly or agree on under half a sample; the |r| gate and
+#     azimuth_reject_inverted_pair apply as before. It delayed a channel on 28: the
+#     mono 4-8 kHz rose on 27 (median +0.45 dB, up to +8.2) and fell on one (-0.36 dB,
+#     capture-a-3102), the residual skew a median 0.15 sample. The Tata tapes read no
+#     delay with either method. auto_pure_linear gains most: cathar's own azimuth
+#     stage re-aligns the channels whatever the pre-conditioning did. Not judged by
+#     ear yet.
+#
+# crt_detect_mode (where the scan looks for the CRT line whistle; 2026-10-12): the
+# pre-conditioning of every mode notches the line it finds, and its standard holds
+# the mains search to 50/100 or 60/120 Hz.
+#   - 'head' (Default): one FFT of the first 32768 samples (0.74 s), a line called at
+#     1.7x the band's median magnitude, as every release has, so every output keeps
+#     its bytes. Hiss in the band reads 2.9x on its own, so a hissy tape gets a notch
+#     and a mains family by chance (a 50 Hz tape read as NTSC keeps its hum), and a
+#     line that starts late or wanders is missed or named the wrong standard. IA hunt,
+#     235 sources: of R0's 71 lines 2 missed (et-el-extraterrestre, a 23 dB line the
+#     cathar render keeps) and 2 the wrong standard; 59 sources R0 finds no line on
+#     notched.
+#   - 'welch': up to 256 segments spread over the whole file, averaged, a line called
+#     at 10 dB over the band's median and 6 dB over the bins 108-215 Hz either side,
+#     both at least 21 dB over the root of the segments, and no tooth of a comb
+#     (modules/crt_line.py; noise of 0.8-60 s never fires it). 68 of R0's 71 lines
+#     named right, none wrong, 3 weak ones (7-10 dB) missed, 15 narrow tones R0 does
+#     not track notched, 5 combs refused; realistic-v2: 19 of 20 planted lines, 51 of
+#     440 captures without one (head 284). The hum notch moves on 14 sources, toward
+#     R0's mains on 8. cathar on CPU, 91 hunt clips: et-el's and toshiba's lines and
+#     terrytoons' 50 Hz hum come out; 9-october-2008-comedy-channel-promo-break-8's
+#     4.1 dB line, notched by head by chance, is exposed 4.6 dB by the denoise.
+#     Not judged by ear yet.
+# scanner_mains_vote (which mains notch the scan leaves; backlog B2, 2026-10-12):
+#   - The notch sets every mode's pre-conditioning pair (Q 15 at the fundamental and
+#     its second harmonic), cathar's dehum family (cathar_dehum_freq 'scanner') and
+#     auto_pure_linear's third-to-fifth harmonic and post-denoise notches.
+#   - 'head' (Default): the first 32768 samples (0.74 s), each candidate's bin against
+#     the bins two either side, as every release has, so every output keeps its bytes.
+#     It notched 123 of the 203 IA hunt clips R0 reads as hum-free and 29 of the 200
+#     hum-free realistic-v2 speech and chord fixtures. On a hum-free target the pair
+#     alone moves LSD 40-400 Hz by a median 1.6-1.7 dB and R11 by -0.2 to -0.4 dB
+#     (auto_pure_linear's five notches 2.8 dB and -0.5 to -0.7 dB).
+#   - 'confirmed': the head's notch kept only where the whole analysed signal's eight
+#     harmonics of its family stand 6 dB over their neighbourhood
+#     (spectral_denoise.harmonic_excess_db, the reading detect_mains_hz votes on); it
+#     never adds one. R0 names the IA hum tapes by measure_hum.hum_excess_db, the same
+#     computation at the same 6 dB, so on the hunt and catalog_hum48 it agrees with R0
+#     by construction (122 of the 123 hunt false fires cleared, all 35 right-family
+#     notches on the 75 hum tapes kept, one wrong-family notch dropped): those counts
+#     do not test it. cathar 0.8.0 on CPU without the cleared notches: R11 nearer 0 on
+#     99 of 121 hunt clips (a median 0.12 dB; the output's hum excess rose a median
+#     0.03 dB, at most 1.38 dB over the source). realistic-v2's labels test it: it
+#     cleared 17 of the 29 false fires (LSD 40-400 Hz nearer the target on 14, a
+#     median 0.23 dB) and kept 12 (6.1-10.7 dB, 8 of them music), and it dropped 10 of
+#     the 76 notches on hum fixtures, 5 of the right family (their injected 50 Hz hum
+#     reads 3.9-5.9 dB over the whole 15 s), which those fixtures cannot price
+#     (dropping any notch reads nearer their targets). A vote
+#     that also adds notches was measured and not built: the chord beds read as hum
+#     (13.4-15.2 dB of excess on targets without any), so it notched 112 of the 200.
+#     auto_pure_linear was not rendered (GPU). Not judged by ear yet.
+#   - 'family' (2026-12-04): the head's vote only triggers; the family is the one
+#     of 50 / 60 Hz with the larger whole-signal harmonic excess, 6 dB or more,
+#     notched at its fundamental; the line rate breaks only an exact tie; no head
+#     fire, no notch. Replayed on 299 clips (MAINS_VOTE_RATES.csv): 135 of 135
+#     noise fires dropped, 15 of 15 wrong families corrected, 18 right kept (the
+#     same on the clips' real audio). The head fires on 51% of white-noise draws
+#     and a hiss-read line rate forbids the real family (a 49.95 Hz hum under
+#     15734 is never named 50). "Whole signal" is the scan's analysis audio: four
+#     60 s blocks, only the first 60 s under 240 s ('confirmed' too). In
+#     two-pass each group's head triggers, the whole tape's readings decide.
+#     Changes bytes wherever the head fires; not judged by ear yet.
+#   - 'series' (2026-12-04, opt-in): may add the notch the head missed, where
+#     the file is over -90 dBFS, the family's excess is 6 dB in the whole signal
+#     and over its quietest 30% of frames, and the notched harmonic (h1, else
+#     h2) is 6 dB there, and that line's per-frame median over the quiet
+#     frames is 4.5 dB (a chord bed's partials come and go; 5 dB failed IA
+#     clip 018 under a fresh noise floor, MAINS_SERIES_ROBUST.md); otherwise
+#     'confirmed'. Offline: 10 of the 26 real missed-hum IA clips notched, all
+#     in the right family; 42 of the 355 hum-free realistic-v2 fixtures (19 of
+#     150 music, 109 without the per-frame gate). Waits for the ear
+#     (MAINS_SERIES.md).
+#   - 'audible' (2026-12-04, opt-in): the head ignored; 50 / 60 Hz h1 or h2 is
+#     notched only where its line, as a median over the quietest 30% of 2 s
+#     stretches with each file's loud frames at ear v4's critical level (86.8 dB
+#     SPL with AI_RESTORE_LISTENER, else 75), clears ISO 226 at its own
+#     frequency (read at k * f0' with mains_notch_center 'measured'). Offline at
+#     0 dB: 8 of the 10 local noise fires lose their notch (lines 7-15 dB under
+#     the threshold), 55 of 125 IA noise fires keep one, all 105 realistic-v2
+#     hum fixtures notched, 14 of 355 hum-free ones; but only 7 of 18 IA
+#     head/family 'agree' clips and 1 of 10 series hits carry an audible h1 / h2
+#     line. Waits for the ear (HUM_AUDIBLE_VOTE.md).
+# mains_notch_center (2026-12-04, opt-in): where every ffmpeg mains notch sits once a
+#   vote placed one (the pre-conditioning Q 15 pair, auto_pure_linear's Q 30 third to
+#   fifth harmonics and its post-denoise Q 40, auto_ffmpeg_native's pair).
+#   - 'nominal' (Default): k * 50 / 60 Hz, as every release has, so every output keeps
+#     its bytes.
+#   - 'measured': k * f0', f0' fitted on the whole analysed signal's quietest 30% of
+#     frames through the strongest line within 5% of the notched one; nominal where no
+#     line 6 dB over its neighbourhood holds there. Tape hum moves with playback speed
+#     (IA 52.12, 58.68, 63.39, ~98 Hz), where a nominal Q 15 notch cuts it 1.4-5.7 dB.
+#     Where the on-grid line also holds 6 dB over its neighbourhood at 0.25 Hz,
+#     more than 0.5 Hz from f0' (15 of 18 shifted centres, IA 136 among them), the
+#     nominal notches stay beside the centred ones; centred alone they cut that
+#     50 Hz line ~2-6 dB, not ~20. With cathar_dehum_freq 'scanner', cathar's
+#     dehum takes --freq f0' (two decimals) and APL's hum_cancel is seeded on f0'
+#     (family check against f0'), both on the family where the on-grid line holds.
+#     f0' is re-read on the quiet windows' 0.25 Hz bins and snaps back to nominal
+#     within the Q 15 notch's -20 dB half-width (0.167 Hz at 50, 0.201 at 60): 23
+#     clips centre, 33 return to nominal, none loses h1 to nominal by over 1 dB.
+#     Waits for the ear (v151_v2_confirm/NOTCH_MEASURED.md).
+# ------------------------------------------------------------------------------
+afftdn_nr: 10.0
+afftdn_nf: -55.0
+afftdn_tn: true
+highpass_freq: 80
+enable_adeclick: true
+notch_freq: 50.0
+azimuth_reject_inverted_pair: false
+azimuth_estimate_method: "head"
+crt_detect_mode: "head"
+scanner_mains_vote: "head"
+mains_notch_center: "nominal"
+
+# ------------------------------------------------------------------------------
+# ARNNDN Speech Settings (for 'arnndn_speech' mode)
+# ------------------------------------------------------------------------------
+# Controls the FFmpeg Recurrent Neural Network (RNNoise) speech denoiser.
+# The application automatically downloads the specified model into 'models/arnndn/'
+# if it is not already present locally on your system.
+#
+# arnndn_model:
+#   - "cb.rnnn"         : Standard balanced speech model trained on diverse noise profiles (Default).
+#   - "bd.rnnn"         : Optimized for clear studio/broadcast dialogue captures with background noise.
+#   - "lq.rnnn"         : Upstream general-purpose model for speech with varied noise.
+#   - "mp.rnnn"         : Tuned for mixed speech and medium persistent background interference.
+#   - "sh.rnnn"         : Specialized model for aggressive high-frequency hiss attenuation.
+#                         (Recommended for tapes with NF > -40 dB and high hiss content)
+#
+# Custom Models:
+#   You can also specify custom model filenames placed inside the application's own
+#   'models/arnndn/' or 'models/' folder (a 'models/' folder in the directory you
+#   launch from is not searched, and a model file that links outside its folder is
+#   skipped). The value must be a bare '.rnnn' filename: a path separator, '..', a leading
+#   dot, a drive prefix, a non-'.rnnn' suffix, or a filtergraph metacharacter
+#   (' " ; , [ ]) is rejected and falls back to cb.rnnn. The name is passed to an
+#   FFmpeg filter, so this blocks a planted config.yaml from injecting filters.
+#
+# arnndn_highpass_freq:
+#   - Cuts sub-audible mechanical rumble before neural inference (Default: 80 Hz)
+#   - Empirical finding: rumble at 45–75 Hz across 4/21 tapes; 80 Hz safely
+#     clears all observed rumble without attenuating programme bass.
+#
+# arnndn_enable_adeclick:
+#   - Cleans impulsive clicks before neural inference (Default: true)
+#   - Empirical finding: ALL 21 tested tapes show click_density_high=true;
+#     pre-click removal prevents ARNNDN from treating impulsive artifacts as
+#     speech transients and smearing them into the output.
+# ------------------------------------------------------------------------------
+arnndn_model: "cb.rnnn"
+arnndn_highpass_freq: 80
+arnndn_enable_adeclick: true
+
+# ------------------------------------------------------------------------------
+# Cathar Restoration Settings (for 'cathar' mode)
+# ------------------------------------------------------------------------------
+# Controls the pure-Rust Cathar audio restoration engine tailored for VHS captures.
+# Provides transparent, non-neural DSP filtering without hallucination.
+#
+# cathar_denoise_method:
+#   - Allowed values: 'spectral' (spectral subtraction) or 'wiener' (Wiener filter)
+#   - Default: 'spectral'
+#
+# cathar_alpha:
+#   - Noise subtraction aggressiveness factor (suggested: 1.0 to 6.0, default: 2.0)
+#   - Empirical tuning: reduced from 3.0 to 2.5 for more transparent restoration
+#     on cleaner tapes (NF < -50 dB); prevents musical noise artifacts without
+#     sacrificing effective hiss removal on noisier captures.
+#   - 2.0 (from 2.5) on the output-quality harness over 13 excerpts of five real
+#     tapes (docs/validation.md): SIGMOS colouration +0.125 against +0.062,
+#     discontinuity tail -0.34 against -0.42, Whisper CER 0.058 against 0.093,
+#     Audiobox PQ -0.11 against -0.35, 4-8 kHz on loud frames -2.5 dB against
+#     -3.0, for 1.6 dB less noise removed (11.4 against 13.1); chosen by ear on
+#     the same tapes. 3.5 and the Wiener filter lose every listener-side reading.
+#   - 1.0 (from 2.0) is the listener round's plateau (2026-09-25, cathar 0.7.6):
+#     the self-driving loop on the four full Tata tapes took 2.0 to 1.5 judging on
+#     the v1 harness, then to 1.0 judging on the listener readings (gap air, pause
+#     depth, sibilance), each move ahead on at least three of the four tapes. The
+#     same plateau set cathar_beta 0.02, cathar_repair_strength 2, the coherent
+#     path and the SBR enhance off on speech, cathar_noiseprint_duration_s 4.5 and
+#     cathar_deesser_threshold 12 (listed beside each key below). The plateau is
+#     the harness's; the listening round on
+#     D:\Tata\New folder\variants\v2 is what confirms or overrides it.
+#
+# cathar_music_profile / cathar_music_persistence_min / cathar_music_alpha /
+# cathar_music_enable_noiseprint / cathar_music_enable_coherent /
+# cathar_music_enable_deplosive / cathar_music_enable_deesser /
+# cathar_music_expander_depth_db / cathar_music_crt_notch_q:
+#   - The settings a music tape gets instead of cathar_alpha, cathar_enable_noiseprint,
+#     cathar_enable_coherent, cathar_enable_deplosive, cathar_enable_deesser,
+#     expander_depth_db and crt_notch_q. The speech settings shave
+#     music: a print learned from music is programme, and subtracting it at the speech
+#     factor takes 8-16 kHz down 14 dB and removes no noise. The self-driving loop on
+#     11 Internet Archive music clips and the first minute of Gaudeamus settled, over
+#     five rounds, on subtraction at 0.5 with no learned print, the coherent path off
+#     and the deplosive off: 22 hard-gate failures against 28 at the speech settings,
+#     ahead on 6-10 of 12 clips in every accepted round (docs/validation.md).
+#   - The listener round (2026-09-25, four rounds on the same 12 clips, hard-gate
+#     failures 31 -> 27) then switched the de-esser off and the coherent path on,
+#     narrowed the CRT notch to Q 60 and set the polish expander to 4 dB on music,
+#     each accepted on 8-9 of 12 clips.
+#   - A tape is music when the scanner's tonal persistence (the median share of held
+#     spectral peaks over 15 s windows; the band ratios read every music clip as
+#     dialogue) is at least cathar_music_persistence_min: music clips read 0.064-0.225,
+#     speech over a music bed 0.007-0.033, dry dialogue under 0.003, so 0.05 sits in
+#     the gap. cathar_music_profile false gives every tape the speech settings.
+#
+# cathar_music_beta / cathar_music_enable_repair / cathar_music_dewind_cutoff:
+#   - The music profile's subtraction floor, transient spike repair switch and dewind
+#     cutoff, in place of cathar_beta, cathar_enable_repair and cathar_dewind_cutoff on a
+#     tape the profile takes. Until 2026-10-09 music ran the speech keys, so 0.02, true
+#     and 80 keep every music output's bytes. Round C3 (music profile) searches them;
+#     none is judged by ear yet.
+#   - A cathar tape is high-passed twice: the pre-conditioning graph's highpass at the
+#     scanner's rumble pick (0 / 45 / 60 / 75 Hz, 80 when the scan fails), then cathar's
+#     dewind, a high-pass at its cutoff (80, the higher of the two). The music cutoff
+#     replaces the dewind's only; a tape the scanner cut at 60 or 75 Hz keeps that cut.
+#
+# cathar_beta:
+#   - Spectral floor to prevent musical noise artifacts (suggested: 0.005 to 0.05, default: 0.01)
+#
+# cathar_enable_coherent:
+#   - Phase-coherent stereo processing (default: true)
+#
+# cathar_enable_dewind:
+#   - Sub-audible mechanical rumble filter (default: true, cutoff 80 Hz)
+#   - Empirical: rumble at 45–75 Hz; 80 Hz cutoff clears all observed cases.
+#
+# cathar_enable_azimuth:
+#   - Inter-channel phase delay correction (default: true)
+#
+# cathar_enable_declick:
+#   - Impulse click / head-switching dropout repair (default: true)
+#
+# cathar_declick_threshold:
+#   - Empirical tuning: lowered from 10.0 to 8.0 — all 21 tapes show high click
+#     density; lower threshold catches subtler head-switching dropouts.
+#
+# cathar_enable_decrackle:
+#   - Tape surface crackle repair (default: true)
+#
+# cathar_decrackle_sensitivity:
+#   - Empirical tuning: raised from 5 to 6 — ubiquitous high click density
+#     across all 21 tapes warrants slightly higher crackle sensitivity.
+#
+# cathar_enable_declip:
+#   - Analog saturation / preamp de-clipping (default: true)
+#
+# cathar_declip_mode (round C4):
+#   - 'always' (Default): declip runs on every tape, as every release has.
+#   - 'detected': declip runs only on a tape the scanner flagged as clipped
+#     (profile.has_clipping_any_channel: 20 or more samples at |x| >= 0.985
+#     counted over every channel of the minutes the scan reads, the first 60 s of
+#     a tape under 4 min or four spread 60 s blocks of a longer one). Counted per
+#     channel, not in the mono mix: a tape with one dead channel (half the 21-tape
+#     library) has its live side halved by the mix, which then never reaches
+#     0.985, while the pre-conditioning mirrors that side to full scale before
+#     cathar runs. The mono-mix verdict (profile.has_clipping) still switches the
+#     pre-conditioning adeclip and auto_pure_linear's own declip, unchanged. A
+#     scan that left no verdict (unreadable audio, so the scanner's fallback
+#     strategy; a caller with no strategy) runs declip as on 'always' and logs a
+#     WARNING. Clipping outside the scanned minutes can go unflagged.
+#   - cathar 0.8.0's declip gave a synthetic file peaking at 0.5 back sample for
+#     sample and reshaped every sample over cathar_declip_threshold (0.95) on
+#     unclipped files peaking at 0.97 and 1.0, so the modes differ on tapes with
+#     peaks over 0.95 that the scanner does not flag; 'detected' also saves the
+#     stage's runtime (5.29 s on an 8 s fixture). Not judged by ear yet: the C3
+#     listening session decides.
+#
+# cathar_enable_dehum:
+#   - Adaptive mains buzz filter (default: true)
+#
+# cathar_dehum_freq (round C4):
+#   - 'scanner' (Default): dehum --freq takes the scanner's mains family (notch_hz
+#     50 or 100 -> 50, 60 or 120 -> 60; notch_freq when the strategy carries no
+#     reading) and no dehum runs on a tape the scan read as hum-free, as every
+#     release has. The scanner votes on the first 32768 samples (about 0.7 s).
+#   - 0: dehum --freq 0 on every tape: cathar 0.8.0 detects the family from the
+#     recording itself. With cathar_dehum_adaptive (true) the tracker also picks
+#     50 vs 60 and passes a file without hum through unchanged (synthetic files:
+#     --freq 0, 50 and 60 gave identical output on 50 Hz hum, and a hum-free file
+#     came back sample for sample), so the change shows on tapes the scanner read
+#     as hum-free. Not judged by ear yet: the C3 listening session decides.
+#   - Measured 2026-10-12 (cathar 0.8.0, CPU; catalog_hum48, the IA hunt's other 29
+#     hum clips and the 5 identity clips): 0 rendered 73 of 82 byte for byte as
+#     'scanner', the identity clips 5/5 at both values. Of the 38 hum clips the scan
+#     read as hum-free, 31 came out unchanged; 3 readable tapes lost 2.9-6.1 dB more
+#     excess (lines 2.8-6.7 dB) at 0.05-0.66 dB more low-band deviation and R11
+#     0.1-2.6 dB lower, 3 moved within 0.12 dB, one unreadable 3.1 dB. 2 of the 39
+#     notched hum clips did worse (diamonds-are-forever -0.61 dB, lines -1.44). Over
+#     the readable scanner-zero hum tapes the paired change was 0.0 dB (17 of 20 at
+#     6-12 dB of source excess and 5 of 7 at 12 and over unchanged; the group medians
+#     moved +0.05 and +0.40 dB): no consistent gain, so 'scanner' stays.
+#
+# cathar_noiseprint_mute_guard (2026-10-12):
+#   - false (Default): the noise print is learned from the quietest window
+#     whatever it holds, as every release has.
+#   - true: a candidate window that is a digital mute is left out of the pick,
+#     single-window and stitched: half or more of its samples repeat the one
+#     before (exact zeros, a held DC level), or it sits under -70 dBFS and 30 dB
+#     under the p20 of the material's 23 ms frames (frames under -90 dBFS left
+#     out of that p20). When every window is a mute the denoise runs without a
+#     learned print. 7 of 136 IA clips picked a window under -70 dBFS; on those 7
+#     (15 s, CPU, 2026-10-12) the pick moved on all 7 and removal rose a median
+#     0.42 dB (0.01 to 2.60), while bbc-two-continuity's -86 dBFS analog floor
+#     stayed sample for sample. lion-king-dodge lost 3.4 dB at 8-16 kHz: its new
+#     window straddles the mute and programme. The AI ear (v4, 86.8 dB SPL,
+#     2026-12-02, 9 Tata excerpts, scripts/tune_grids/v150_confirm.yaml): a tie,
+#     every reading identical on all 9, so it stays off; see
+#     docs/configuration.md, "cathar Noise-Print Mute Guard". cathar mode only.
+#
+# cathar_noiseprint_min_depth_db / cathar_noiseprint_shallow_action (2026-10-12):
+#   - 0 (Default): the learned print goes to the denoise as every release has;
+#     nothing is measured.
+#   - Over 0: the print's window(s), picked again as the extractor picked them,
+#     must sit at least this many dB under the material's loud frames (p90 of
+#     the mono mix's 1024-sample frame RMS). A shallower print is programme: on
+#     a 15 s clip with no pause the quietest 0.75 s is programme, and on the IA
+#     hunt the subtraction stripped the background bed on 56 of cathar's 64
+#     stems.octave_programme failures (their windows a median 8.3 dB under the
+#     loud frames, 13.0 on the passing clips). 'scale' (Default) scales the
+#     print so it sits exactly that deep (<print>_depth<D>db.np.json); 'drop'
+#     denoises without a learned print, as the music profile does; 'quantile'
+#     subtracts the whole-file quantile print instead (cathar_noiseprint_method
+#     below), and scales when it cannot be learned (fewer than 20 live
+#     windows), with a WARNING.
+#   - At 20 on the 159 speech-profile hunt clips (cathar 0.8.0 on CPU at the
+#     denoise stage, 2026-10-12): 109 touched; failing clips still failing 25
+#     of 62 ('scale') or 17 ('drop'), no passing clip fails, quiet-frame removal
+#     5.49 / 3.23 dB (failing / passing) -> 1.70 / 1.66 ('scale') or 0.11 / 0.30
+#     ('drop'). A deep print keeps its bytes (all 50 such clips). At 13: 88
+#     touched, 38 ('scale') or 22 ('drop') still failing, none new.
+#   - The four Tata tapes' stitched pauses sit only 13.7-16.9 dB under their
+#     loud frames, so at 20 the guard fires on all four and the denoise removes
+#     about half the noise ('scale') or none ('drop'); at 13 all four come out
+#     byte for byte as with the guard off. Not judged by ear; cathar only.
+#   - 'quantile' (2026-10-12, the 56 denoise-class failing and 96 passing hunt
+#     clips, re-read with the harness at 03afd4a, where 53 fail at the stage):
+#     at 13, 30 still fail as on 'scale' (14 on 'drop'), one passing clip
+#     starts, and the hiss floor under the programme comes down 10.6 / 9.5 dB
+#     (failing / passing; shipped 14.1 / 10.7, 'scale' 9.3 / 8.8). At 20 it
+#     still leaves 30 (the quantile print does not depend on D; 'scale' 17).
+#     The Tata tapes keep their bytes at 13. The candidate, 13 with
+#     'quantile', was rejected by the AI ear (v4, 86.8 dB SPL, 2026-12-02, 9
+#     Tata excerpts): the pause tail +5.49 on Gaudeamus5's start, Tele7abc's
+#     hiss under the programme +2.21 and its pause tail +5.23, 3 guard trips.
+#     It stays off.
+#
+# cathar_noiseprint_method (2026-10-12):
+#   - 'window' (Default): the print is learned from the quietest 0.75 s (six
+#     stitched 0.75 s pauses on 90 s of material or more), as every release has.
+#   - 'quantile': the print is written from the whole material
+#     (modules/noiseprint_quantile.py): per bin, the 5th percentile of the
+#     0.37 s moving mean of cathar's own frames (left channel), +0.62 dB, over
+#     the frames that are not digital mutes, streamed. On realistic-v2 it reads
+#     the exact tape noise at a median log-spectral distance of 4.22 dB (the
+#     window 4.93, the stitched pick 8.59); on music with no pause it reads
+#     the 3-16 kHz noise -1.4 to -0.3 dB off where the window learns programme
+#     (+5.0 to +5.8 dB). Material with fewer than 20 live windows goes back to
+#     the window pick; the window path's mute and depth guards do not apply.
+#   - CPU, cathar 0.8.0, 2026-10-12: at the denoise stage of the IA hunt, 25 of
+#     the 56 denoise-class stems.octave_programme failures stop failing (53 ->
+#     28) and 3 of the 96 passing clips start; the hiss floor under the
+#     programme comes down 10.2 dB instead of 14.1 (failing clips) and 8.9
+#     instead of 10.7 (passing). On the four Tata tapes it leaves 1.5-3.1 dB
+#     more hiss above 7 kHz, stops the stitched print's 24-32 dB cut of speech
+#     at 3-6 kHz on soti and tele7abc, and lowers musical noise. With
+#     cathar_alpha 1.25 the hiss removal comes back to the window's (hunt: 37
+#     of 56 still failing, 7 passing clips start). On real tape it reads
+#     1.0-1.1 dB under the true-pause hiss at 6-10 kHz (Tata, 52 IA clips),
+#     +0.3 dB over on the fixtures, and it needs noise-only material in 5 %
+#     of the windows (about 1.1 s of a 15 s clip) or it learns the
+#     programme's floor (itv-continuity). Rejected by the AI ear (v4, 86.8 dB
+#     SPL, 2026-12-02, 9 Tata excerpts): worse on all 9, Vaccin's hiss under
+#     the programme +4.4 to +5.3, soti_start's pause tail +9.2 with the pump
+#     +3.9 (past 3.0) and gap modulation past its bound of 10, 20 trips; see
+#     docs/configuration.md, "cathar Quantile Noise Print". cathar speech
+#     profile only.
+#
+# cathar_enable_repair:
+#   - Specialized non-linear transient spectral spike and dropout repair (default: true)
+#
+# cathar_repair_strength:
+#   - Repair aggressiveness factor (suggested: 1 to 10, default: 4)
+#   - Eliminates stubborn intermittent VHS head-switching bursts and dropouts.
+#
+# cathar_enable_dewow:
+#   - Tape transport wow and flutter pitch drift correction (default: false, experimental)
+#
+# Remaining Cathar controls:
+#   - cathar_enable_* switches accept true or false; enable only the stage needed.
+#   - cathar_dewind_cutoff and cathar_mono_below_hz are frequencies in Hz.
+#   - cathar_azimuth_method accepts 'gcc-phat' or 'correlation'; max_ms is milliseconds.
+#   - cathar_inpaint_max_gap_ms is milliseconds; iterations is a positive count.
+#   - cathar_declip_threshold is normalized peak amplitude from 0.0 to 1.0.
+#   - cathar_enhance_method accepts 'replicate' or 'interpolate'.
+#   - cathar_noiseprint_duration_s is the total quiet tape, in seconds, the noise print is
+#     learned from on a tape of 120 s or more (twenty times the print): stitched from that many 0.75 s pauses spread
+#     over the quietest fifth of the tape, because a single long window on dialogue
+#     carries speech and the print then strips sibilance (measured: one 4 s window took
+#     6 dB more off speech at 8-12 kHz than a 0.75 s one). Eight stitched pauses (6 s)
+#     removed 6.7 dB of noise on a 134 s dialogue tape against 3.4 dB for the single
+#     0.75 s window, at the same speech highs and with 5-6 dB less hiss in the pauses.
+#     Material under twenty times the print (120 s at 6 s) keeps the single 0.75 s
+#     window, so a 15 s clip is unchanged.
+#     dehum_harmonics is a positive count.
+#   - cathar_deplosive_strength, cathar_deesser_bands, and cathar_repair_strength
+#     are positive stage-strength/count settings; cathar_deesser_freq is Hz and
+#     cathar_dereverb_strength is a positive gain.
+#   - cathar_deesser_threshold is dB and its meaning depends on cathar_deesser_bands:
+#     with bands > 1 (default 3) it is dB ABOVE each band's running average (6 is
+#     cathar's suggested value; 12, the listener round's plateau on speech, only
+#     catches the loud 's'); with bands = 1 it is the HF/broadband ratio, where
+#     cathar's default is -24. A negative value with bands > 1 keeps the de-esser
+#     engaged on every frame and removes everything above cathar_deesser_freq
+#     (measured -28 dB from 4-12 kHz on real tape: muffled, "underwater" speech).
+# ------------------------------------------------------------------------------
+cathar_denoise_method: "spectral"
+cathar_alpha: 1.0
+cathar_beta: 0.02
+cathar_enable_coherent: false
+cathar_enable_dewind: true
+cathar_dewind_cutoff: 80
+cathar_enable_azimuth: true
+cathar_azimuth_method: "gcc-phat"
+cathar_azimuth_max_ms: 5.0
+cathar_enable_declick: true
+cathar_declick_threshold: 8.0
+cathar_enable_decrackle: true
+cathar_decrackle_sensitivity: 6
+cathar_enable_inpaint: true
+cathar_inpaint_max_gap_ms: 50
+cathar_inpaint_iterations: 3
+cathar_enable_declip: true
+cathar_declip_threshold: 0.95
+cathar_declip_mode: "always"
+# cathar_declip_chunked: declip each channel in time chunks of about
+# cathar_declip_chunk_minutes, all at once (bounded by the physical cores and
+# the free RAM), cut only at multiples of 256 samples from the file start with
+# no sample at or above cathar_declip_threshold within 1 s; the output is the
+# whole-file declip's, sample for sample (docs/configuration.md). Off until the
+# long-tape identity proof: the whole-file pass ran out of memory at about 26 GB
+# on a 65 min tape; identity proof pending. A tape whose whole-file declip
+# (about 45 GiB per hour of stereo, the summed RSS of both per-channel
+# processes) exceeds the RAM available now, less the reserve and a concurrent
+# neural chunk's reservation, chunks anyway, with a WARNING.
+cathar_declip_chunked: false
+cathar_declip_chunk_minutes: 5.0
+cathar_enable_dehum: true
+cathar_dehum_freq: "scanner"
+cathar_enable_repair: true
+cathar_repair_strength: 2
+cathar_enable_dewow: false
+cathar_enable_enhance: false
+cathar_enhance_method: "replicate"
+cathar_enable_noiseprint: true
+cathar_noiseprint_duration_s: 4.5
+cathar_noiseprint_mute_guard: false
+cathar_noiseprint_min_depth_db: 0.0
+cathar_noiseprint_shallow_action: "scale"
+cathar_noiseprint_method: "window"
+cathar_dehum_adaptive: true
+cathar_dehum_harmonics: 8
+cathar_enable_mono_below: true
+cathar_mono_below_hz: 100
+cathar_enable_deplosive: true
+cathar_deplosive_strength: 4
+cathar_music_profile: true
+cathar_music_persistence_min: 0.05
+cathar_music_alpha: 0.5
+cathar_music_enable_noiseprint: false
+cathar_music_enable_coherent: true
+cathar_music_enable_deplosive: false
+cathar_music_enable_deesser: false
+cathar_music_expander_depth_db: 4.0
+cathar_music_crt_notch_q: 60.0
+cathar_music_beta: 0.02
+cathar_music_enable_repair: true
+cathar_music_dewind_cutoff: 80
+cathar_enable_deesser: true
+cathar_deesser_bands: 3
+cathar_deesser_freq: 4000
+cathar_deesser_threshold: 12
+cathar_enable_dereverb: false
+cathar_dereverb_wpe: true
+cathar_dereverb_strength: 2.0
+
+# ------------------------------------------------------------------------------
+# Advanced Audio Polish & Archival Preservation
+# ------------------------------------------------------------------------------
+# enable_deesser:
+#   - true:  Applies dynamic sibilance control to tame harsh 's'/'sh' frequencies on enhanced speech (Default).
+#   - false: Disabled.
+#
+# enable_loudnorm:
+#   - true:  Applies two-pass EBU R128 loudness normalization (-16 LUFS, -1 dBTP) followed by a
+#            sample-peak limiter (alimiter at -1 dBFS; see loudnorm_linear_fallback) (Default).
+#   - false: Disabled.
+#
+# enable_dynamic_expander:
+#   - true:  Applies smooth downward dynamic expansion on background track during dialogue pauses (Default).
+#   - false: Disabled.
+#
+# enable_linear_air:
+#   - true:  Applies a high-frequency presence shelf at linear_air_freq_hz (7500 Hz by default) to
+#            auto_pure_linear (Default),
+#            linear_air_gain_db dB high (1.0; 2.0 until 2026-10-08).
+#            By ear (2026-10-08): the user heard APL's 's' as thin at +2 dB and picked +1 dB in an A/B
+#            against +2 dB and off on the four Tata tapes. The shelf is the only thing that brightens the
+#            's': on Vaccin's fricatives the APL output moves no more than on its other loud frames
+#            (under 1 dB in every band), while the whole output carried ~+1.6 dB above 4 kHz. At +1 dB
+#            8-12 kHz drops ~0.7 dB and 4-8 kHz ~0.3 dB; nothing below 4 kHz moves. The harness's
+#            loops kept +2 dB: it does not read the brighter top as a fault.
+#   - false: Disabled.
+#
+# linear_air_freq_hz:
+#   - The air shelf's corner frequency in Hz (ffmpeg treble f, 1000-16000). 7500 is the
+#     shelf every release has shipped (hard-coded until 2026-10-09), so outputs keep their
+#     bytes. Round A1 (brightness) searches 6000 / 7500 / 9000 beside linear_air_gain_db;
+#     not yet judged by ear. A lower corner lifts more: +1.5 dB at 6000 Hz lifts 4-8 kHz like
+#     +2.57 dB at 7500 Hz, past the +2 dB round 3 rejected, so the tuning loop refuses it.
+#
+# expander_depth_db / expander_knee_offset_db:
+#   - The expander's depth under its knee and the knee's offset above the scanner's
+#     noise floor (7 dB / +4 dB were the curve v1.3.2 shipped). This is the stage that
+#     turned a denoised pause into dead air on the auto_pure_linear outputs ("silent
+#     in pauses"); the tuning loop searches both. The listener round put the knee
+#     8 dB over the floor for every engine and material and kept 7 dB of depth for
+#     cathar on speech; auto_pure_linear takes 12 dB (apl_expander_depth_db, in
+#     modules/config.py) and cathar on music 4 dB (cathar_music_expander_depth_db).
+#     The 7 dB depth is now read only by the modes with no depth of their own.
+#
+# expander_attack_s / expander_decay_s:
+#   - The same expander's attack and decay in seconds (compand attacks / decays): how
+#     fast its level follower rises into a word and lets go after it, so how soon a
+#     pause is pushed down. 0.04 / 0.18 are the times every release has shipped
+#     (hard-coded until 2026-10-09), read by auto_pure_linear and the modes with no
+#     timing of their own, so their outputs keep their bytes. Round A3 (pause
+#     texture) searches 0.02-0.08 / 0.12-0.3; not yet judged by ear.
+#
+# cathar_expander_depth_db / cathar_expander_attack_s / cathar_expander_decay_s /
+# cathar_pause_floor_hf_cut_db (cathar only, 2026-10-25):
+#   - cathar's own expander depth on speech (12 dB; music keeps
+#     cathar_music_expander_depth_db), its expander timing on every material
+#     (0.08 / 0.12 s) and the depth of its pause fill's shelf cut (18 dB), in place
+#     of expander_depth_db, expander_attack_s / expander_decay_s and
+#     pause_floor_hf_cut_db, which auto_pure_linear or the other modes read. They are
+#     the cathar v9 loop's lighter set (candidate cfd333f9c7: the reference
+#     suppressor with its 6 dB release, the per-frame fill shelved at 2 kHz, the
+#     12 dB expander), heard blind 36-0 over the shipped settings on the four Tata
+#     tapes (session2_lite_vs_shipped, wired headphones at Windows 70 %), 6 of 235
+#     IA hunt clips past a v4 guard, realistic-v2 unchanged (LSD -0.01 dB, 1.1 dB
+#     more removal). The shelf's cut reaches only the files the suppressor runs on
+#     (pause_floor_suppressed_only).
+#
+# cathar_pause_floor_fill_db (cathar only, 2026-10-27):
+#   - cathar's own pause fill depth on the files its reference suppressor runs on, in
+#     place of pause_floor_fill_db, which auto_pure_linear reads. The cathar v10 loop
+#     (calibrated listener, 86.8 dB SPL, corpus guard) plateaued at 24 dB with
+#     cathar_suppress_noise_bias 1.5: IA 5 of 235 clips past a v4 guard, realistic-v2
+#     unmoved, the Tata pause tails 12.2 / 8.9 / 10.3 / 21.1 dB over to
+#     9.2 / 5.8 / 7.6 / 18.8. APL's guard refused 24 (13 of 42 sentinels), so the two
+#     engines need keys of their own. 24 (Default since 2026-10-29): heard blind
+#     against the shipped settings (session3_cathar_v10, wired headphones at Windows
+#     70 %) it never lost a pick, 3-0 with 33 same, and the listener heard hiss in
+#     the pauses on both.
+#
+# enable_pause_floor / pause_floor_fill_db / pause_floor_quiet_percentile:
+#   - The pause floor keeper: in the frames the source calls quiet (at or under its
+#     quiet percentile level), an attenuated copy of the source is put back under the
+#     restored audio so a pause keeps its own, quieter texture, pause_floor_fill_db
+#     under the source's pause level. On since the listener round: all four loops
+#     accepted it at 12 dB and none moved it (8 and 18 dB lost every round), with
+#     the cluster target and the flat fill. 18 dB (Default since 2026-10-23) with
+#     the per-frame target and the 2 kHz shelf, on the files the reference
+#     suppressor runs on (pause_floor_suppressed_only); every other file keeps the
+#     release fill at 12 dB. The APL v9 loop accepted the set with the suppressor
+#     (round 2, 2026-10-20) and plateaued there; heard blind 27-0 over the shipped
+#     settings on Tele7abc, SOTI and Vaccin, a tie on the choir (session1_v9);
+#     IA confirmation 9 of 202 clips past a v4 guard (31 for the loop's plateau
+#     before the suppressed-only fill and the 12 dB cut); realistic-v2 unchanged
+#     (the suppressor's depth line refuses all 92 fixtures, so they keep the
+#     release fill). docs/configuration.md, "Reference-SNR Suppressor".
+#
+# pause_floor_target (both engines, 2026-10-12):
+#   - 'cluster': every pause is aimed at one level, the quiet frames' median minus
+#     pause_floor_fill_db, as every release until v1.4.0 has, and as the release
+#     fill still does on every file the reference suppressor did not run on
+#     (pause_floor_suppressed_only). The hiss diagnosis of 2026-10-11 found three
+#     ways it misses: that
+#     median sits 9-15 dB over the true pauses on dense speech or music; where the
+#     neural stage passed the floor the fill adds on top of it (+5.6 dB over the
+#     source on dvd-205405-0); and the separator's peak normalisation drops the
+#     programme up to 10.6 dB, so the fill sits that much too loud (fourstarrevue's
+#     pauses +1.8 dB over the source).
+#   - 'frame' (Default since 2026-10-23): each quiet frame is aimed at
+#     pause_floor_fill_db under the source
+#     frame, scaled by the restored programme's gain on the source's loud frames
+#     (p70 and up); a frame already at its target gets nothing. CPU replay on the
+#     diagnosis work directories (the paused WAV, before the mux): true-pause hiss
+#     (3-16 kHz band median against the source) -7.6 -> -13.4 dB over 120 hunt
+#     clips, SOTI -10.9 -> -13.0, Tele7abc -3.5 -> -12.6; hunt clips with pause
+#     hiss over the source 10 -> 3, pause LF over it 27 -> 11.
+#
+# pause_floor_shape / pause_floor_shelf_hz / pause_floor_hf_cut_db:
+#   - 'flat': the fill is the source as it is, its tape hiss included (the release
+#     fill's shape).
+#   - 'shelf' (Default since 2026-10-23, at 2000 Hz and 12 dB; the APL v9 loop
+#     accepted 2000 Hz at 18 dB, and 12 dB is an audibility tie with 18 on every
+#     Tata tape that halves the IA pump trips): the fill is the source cut
+#     pause_floor_hf_cut_db above
+#     pause_floor_shelf_hz (a 4th-order Butterworth low-pass run forward and
+#     backward, plus the rest that many dB down); 'lowpass': low-passed there (2nd
+#     order, forward and backward; the cut is unused). The pause keeps its room tone
+#     and loses the hiss, and the deficit is read through the same shaping, so a
+#     hiss burst left in a pause never stands in for the body. Replayed with
+#     'frame': hunt true-pause hiss -30.3 dB ('shelf') / -40.3 dB ('lowpass') with
+#     the pause LF at -7.6 dB, as with no fill; SOTI -30.8 and Tele7abc -30.5 dB
+#     with the LF at -11.3 / -11.8 and gap_air at -20.0 / -11.7 dB. The -25 dB
+#     dead-air flag trips on 16 of 234 hunt clips with 'shelf', 11 today, 24 with
+#     no fill. 3000 Hz / 18 dB are the prototype's guesses; a GPU render and a
+#     blind A/B decide every non-default value here.
+#   - 'hiss_shelf' (2026-10-21): the shelf's cut taken only from the cells the
+#     source holds as hiss (the MMSE-LSA gain on the source's SNR against its
+#     whole-file quantile print, floored by the shelf), so soft programme above the
+#     corner that the neural stage emptied is filled whole. On the IA hunt it
+#     cleared capture-a-6398 (kept HF 0.1 -> -8.5 with 'shelf') and took a wedding
+#     broadcast from -32.7 to -19.3 dB; a partial held through the whole file is the
+#     print itself and is cut as hiss.
+#
+# pause_floor_deficit (both engines, 2026-10-27; read only on 'shelf' and 'hiss_shelf'):
+#   - 'broadband' (Default, what every release has run): the deficit is read on the
+#     shaped audio as a whole, where the low band carries most of the power. A pause
+#     whose room tone the chain left at its target is not filled, and the highs the
+#     mask emptied stay at digital silence: on the IA hunt's Pavarotti documentary at
+#     pause_floor_fill_db 24 the low band read -81 dB against a -82 dB target, the
+#     highs -127 dB, and the pump +46 dB (+2 at fill 18).
+#   - 'bands': the shelf is split at its corner and each band lifted to its own
+#     target, the low band pause_floor_fill_db under the source's, the highs
+#     pause_floor_fill_db plus the cut under the source's highs. Waits for a GPU
+#     render, the IA corpus and a listening session.
+#
+# pause_floor_suppressed_only (both engines, 2026-10-21):
+#   - false: every file takes the configured fill.
+#   - true (Default since 2026-10-23): the configured fill reaches only a file the
+#     reference suppressor ran on
+#     (apl_reference_suppress / cathar_reference_suppress); every other file takes
+#     the release fill (cluster, flat, 12 dB). The per-frame shelved fill is the
+#     suppressor's pause half: on the 135 IA hunt clips whose print it refuses, the
+#     programme keeps its hiss, and the fill tripped every v4 guard tripped there
+#     (pump, pause modulation, dulling; 15 clips). With it on those clips read the
+#     shipped output exactly; the four Tata tapes all run the suppressor.
+#
+# loudnorm_target_lra:
+#   - The mux's EBU R128 loudness-range target. ffmpeg's loudnorm holds its linear
+#     mode only while the measured range is at or under it; a denoised interview with
+#     silent pauses measures well above the broadcast 11 LU and the mux then rides the
+#     gain between words. The run log states the measured range and the mode. 20 is
+#     the listener round's plateau, accepted by all four loops.
+#
+# loudnorm_linear_fallback:
+#   - What the mux does when loudnorm would leave its linear mode only because of the
+#     true-peak rule. ffmpeg holds linear mode only while the measured true peak plus
+#     the gain to -16 LUFS stays at or under -1 dBTP, the measured range stays at or
+#     under loudnorm_target_lra, and the measurement is set (I and LRA not 0, TP not
+#     99, threshold not -70), except that a programme under 3 s always runs linear
+#     (mastering.linear_mode_blockers is the rule, the short case included when the
+#     mux passes the duration). The run log now applies all of it; it used to check
+#     the range alone, and of the 616 distinct decisions it logged as "linear" in the
+#     repository's run logs on 2026-10-09, 229 (37%) broke the true-peak half and ran
+#     dynamic.
+#   - 'ffmpeg' (Default): loudnorm falls back to its dynamic mode and rides the gain,
+#     as every release so far has; every output keeps its bytes.
+#   - 'gain_limiter': one gain to the target (volume) and the mux's existing limiter
+#     on the peaks instead. A range over its target still goes to loudnorm. That
+#     limiter is alimiter at -1 dBFS on the samples, not a true-peak limiter: on
+#     synthetic programmes with clicks the render peaked at up to +0.24 dBTP, where
+#     loudnorm's dynamic mode held -1.8. With AI_RESTORE_EVENT_LOG set the render's
+#     true peak is measured and recorded. Not yet judged by ear; the pause-texture
+#     round decides it.
+#
+# apl_post_neural_suppress / apl_post_neural_suppress_floor_gap_db /
+# apl_post_neural_suppress_min_residual_db (auto_pure_linear only):
+#   - The hiss the Mel-RoFormer passes. The neural stage is the only one in this mode
+#     that removes hiss, and it is nearly an identity on music and adverts; on some
+#     hiss-dominated tapes it passes the floor too, mostly in 3-4.8 kHz (in energy,
+#     -4.4/-7.7 dB under the programme there against cathar's -8.0/-9.2; diagnosis of
+#     2026-10-11). On, the mode's MMSE-LSA suppressor runs after the sibilant guard,
+#     its noise learned from the post-neural audio's quietest stretch
+#     (apl_suppress_noise_bias, apl_suppress_gain_floor_db, apl_suppress_dd_alpha,
+#     apl_noiseprint_duration_s), on a tape whose 8-16 kHz band is hiss-dominated
+#     (median minus p10 of its frame energy at or under floor_gap_db, 3.0) and whose
+#     floor under the programme the neural stage left within min_residual_db (6.0) of
+#     the source's, on the 3-16 kHz band median or the 3-4.8 kHz energy. CPU replay on
+#     the diagnosis's work folders: the gate opens on 47 of 235 hunt clips (10 on the
+#     band median alone) and on none of the Tata excerpts or music clips. Followed by
+#     the prototype's per-frame shelved pause fill it renders the prototype's numbers
+#     exactly (its 10 clips, 9 of which this gate opens on: floor under the programme
+#     -15.7 dB, loud-frame 8-16 kHz -3.5 dB, musical noise lkr 0.39). Followed by
+#     today's pause floor it makes the pauses worse, because the floor refills what
+#     the suppressor lowered with the source's hiss: on the 48 clips the gate opens on
+#     the pause hiss rose on 19 of the 27 with pauses, by 29-81 dB on 7, and the floor
+#     under the programme rose on 6, by up to 19 dB. Ungated it ate music's highs.
+#     false (Default): every output keeps its bytes; a GPU render with the per-frame
+#     pause fill and a listening session judge it.
+#
+# apl_reference_suppress (auto_pure_linear only):
+#   - The same MMSE-LSA gain, read on the pre-conditioned source instead of the
+#     post-neural audio and applied to the post-neural audio, after the sibilant
+#     guard: the neural stage's mask and the source's SNR multiply, so a cell where
+#     the source held only hiss loses up to apl_suppress_gain_floor_db and a cell
+#     where the programme stood over the hiss keeps its level. Its noise is the
+#     source's whole-file quantile print (5th percentile of the 0.37 s moving mean,
+#     +2 dB), held at its level: the quietest 4 s stretch the gated suppressor and
+#     the native one learn from read 13-25 dB over the Tata tapes' true pauses
+#     below 8 kHz (speech), the quantile print within 2.7 dB. Ungated, but a
+#     print standing under 23 dB below the loud frames (it learned programme)
+#     runs no suppressor. CPU replay of the v9 incumbent on the four Tata
+#     tapes, with the per-frame pause fill shelved at 2 kHz by 30 dB, and on
+#     the IA hunt: docs/configuration.md, "Reference-SNR Suppressor".
+#     true (Default since 2026-10-23): the APL v9 loop's accepted setting, heard
+#     blind 27-0 over the shipped settings on the three interview tapes and a
+#     tie on the choir (session1_v9); the hiss under speech and in the pauses
+#     reads inaudible on Tele7abc, SOTI and Vaccin. false: every output keeps
+#     the bytes of the releases before v1.4.0.
+#
+# cathar_reference_suppress (cathar only):
+#   - The same gain on cathar's output before the polish, at the estimator's
+#     shipped settings (noise bias 1.0, gain floor -20 dB, decision-directed
+#     0.96). CPU replay on the four Tata tapes with the per-frame fill shelved at
+#     2 kHz by 30 dB: the hiss under speech 14.5 / 9.0 / 7.8 / 11.6 dB over its
+#     masked threshold to 0 on every tape, the pause tail 26.8 / 19.9 / 19.5 /
+#     31.0 to 3.3 / 0 / 0 / 11.3, every v4 guard passing.
+#     true (Default since 2026-10-25): with its 6 dB release, the shelved
+#     per-frame fill (cut cathar_pause_floor_hf_cut_db) and cathar's own expander,
+#     the v9 loop's lighter set, heard blind 36-0 over the shipped settings on the
+#     four Tata tapes (9-0 on each); IA 6 of 235 clips past a v4 guard, the pump
+#     (4), the pause modulation (2) and one clip's highs; realistic-v2 holds. The
+#     loop's final (the same with cathar_alpha 1.5 and cathar_split_band_hz 4000)
+#     was preferred over it 21-0 (6 same) on the Tata tapes but dulls bright
+#     programme (57 of 235 IA clips): set those two keys for a tape whose top end
+#     holds only hiss. false: cathar's output as before v1.4.0's feed-back.
+#
+# apl_reference_release_db / cathar_reference_release_db:
+#   - The reference suppressor's programme release. The two masks multiply, so a
+#     cell the restoring stage kept as programme loses the source-SNR gain as well:
+#     soft programme 0-10 dB over the source's hiss lost 2-9 dB, and on 5 of the 63
+#     IA hunt clips past the 23 dB depth line a v4 guard tripped. Hiss the stage
+#     left sits at or under the source's print, so where the restored audio stands
+#     this many dB over the print the gain eases toward 1, fully 6 dB higher. CPU
+#     replay on 19 IA clips: at 3 dB the top band came back past -1 dB on the
+#     three clips that had crossed it, the soft programme 1.5-2 dB, the hiss excess
+#     moving under 0.45 dB. Read only with the engine's reference suppressor on.
+#     On the Tata tapes (APL v9 round 4) 3 dB let the hiss back under Vaccin's
+#     speech (+2.18 dB over its masked threshold): its MP3 coder drops the
+#     10-16 kHz band in speech frames, the print's 5th percentile reads those
+#     dropouts and sits 11.7 dB under the pauses' hiss, so the residual hiss
+#     stood over the print and the release took it for programme. It now reads
+#     against the pause print (the median over the source's pause frames, never
+#     under the print, 2026-10-21): on CPU replay of the Tata tapes 6 dB passes
+#     every v4 guard and brings back the loud highs on all four (Vaccin's hiss
+#     under speech 0.00; 3 dB still lifts Tele7abc's pause tail 0.57). On the
+#     loops' real renders cathar accepted 6 dB with its suppressor (round 5)
+#     and APL refused it (round 7: Tele7abc's pause tail +0.616). Steps 0, 6, 9.
+#     auto_pure_linear 0 (Default): off. cathar 6 (Default since 2026-10-25,
+#     with its suppressor; without it Gaudeamus5's loud highs fell 2.35 dB).
+#
+# suppress_cepstral_smoothing / suppress_omlsa_gain / suppress_masking_floor:
+#   - The reference suppressor's gain upgrades (modules/suppressor_gain.py),
+#     both engines. Each is off until the AI ear confirms it; off, every output
+#     keeps its bytes. The papers' constants are confirmed (fact-check of
+#     2026-12-02) and rescaled from their 16 kHz grids; the ear has not judged
+#     them.
+#   - suppress_cepstral_smoothing: the a priori SNR smoothed over time in the
+#     cepstrum (Breithaupt, Gerkmann and Martin 2008) in place of the
+#     decision-directed rule: the envelope follows fast, the fine structure is
+#     held, the pitch quefrency kept, so isolated noise peaks (musical noise)
+#     stop flickering. Quefrency ranges and the 70-300 Hz pitch band rescaled
+#     from 16 kHz to the file's rate, the per-frame constants to its hop.
+#   - suppress_omlsa_gain: G = G_H1^p * G_min^(1-p) (Cohen 2001), p the speech
+#     presence probability, G_min the suppressor's own gain floor; the averaged
+#     a priori SNR keeps Cohen's time constant at this hop.
+#   - suppress_masking_floor: per band, the gain never falls under
+#     sqrt(T_mask / noise), T_mask the hiss's masked threshold under the
+#     programme by ear v4's model (modules/ear/hiss_programme.py) at the
+#     critical playback level: hiss under its threshold is never cut, so no
+#     dead air and no dulling for hiss nobody hears. Ear verdict (2026-12-03,
+#     set 04): material trips on 7 of 18 Tata clips (pause hiss tail up to
+#     +4.04 dB on six, hiss under Vaccin's programme +0.97), hiss worse on 7
+#     and better on 3, 3 of 87 groups won: off.
+#   - reference_suppress_soft_guard (2026-12-04, off): under
+#     suppress_cepstral_smoothing or suppress_omlsa_gain, a cell where the
+#     reference and its 3 x 3 neighbourhood stand 6 dB or more over the print
+#     (the ear's soft_cells test on the suppressor's grid) takes
+#     max(upgraded gain, shipped gain), the mask smoothed 3 x 3; elsewhere the
+#     upgraded gain. Screens 05 and 06 tripped only the strict soft-programme
+#     move guard (0.3-2.5 dB under the incumbent in soft cells). Off, or with
+#     both upgrades off, every output keeps its bytes. Not yet screened.
+#
+# cathar_suppress_noise_bias / cathar_suppress_gain_floor_db (cathar only):
+#   - cathar's reference suppressor strength (2026-10-26): the MMSE-LSA noise
+#     bias (the print scaled by it before the SNR is read) and how far a cell
+#     where the source held only hiss may fall. A higher bias or a deeper floor
+#     takes more hiss there and leaves cells where the programme stood over the
+#     hiss near 1, where cathar_alpha 1.5 and the 4 kHz split band cut every cell
+#     (the loop's final dulled 57 of 235 IA clips). Read only with
+#     cathar_reference_suppress on; the loop steps 1 / 1.5 / 2 / 3 / 4 and
+#     -40 / -30 / -20 / -12 dB. At the calibrated 86.8 dB SPL on the Tata tapes
+#     the bias took Tele7abc's hiss under speech 3.57 / 2.02 / 1.21 / 0.71 /
+#     0.63 dB over its threshold (bias 1 to 4) and SOTI's 1.31 to -1.98, the
+#     loud highs unmoved, the soft programme 1-3 dB lower; on the 57 IA clips
+#     the v9 final dulled it trips 2-3 material guards (bias 1.5-4) against the
+#     defaults. The deeper floor alone moved nothing: at bias 1 no cell reaches
+#     -20 dB. 1.5 (Default since 2026-10-29, the v10 plateau's bias with
+#     cathar_pause_floor_fill_db 24) and -20 (Default, the estimator's own floor).
+#
+# apl_neural_level_restore (auto_pure_linear only):
+#   - The separator peak-normalises to 0.9, so a hot or declipped tape leaves the
+#     neural stage up to 10.7 dB quieter (fourstarrevue) and the expander's knee and
+#     the pause floor's target read the wrong level. true scales the neural output back
+#     by the loud-frame projection gain (within 0.1 dB of the separator's peak ratio on
+#     all 26 replayed clips that peaked over 0.9); a gain under 0.5 dB is left alone.
+#     false (Default): every output keeps its bytes.
+#
+# linear_air_gate (auto_pure_linear only):
+#   - 'none' (Default): the air shelf (linear_air_gain_db) on every tape, as every
+#     release has. 'hiss_dominated': skipped where the post-neural hiss gate opens; on
+#     those tapes the shelf lifted the residual 0.35 dB under the programme (replay
+#     median) and 0.67 dB in the loud frames' 8-16 kHz.
+#
+# apl_burst_ceiling / apl_burst_ceiling_depth_db (auto_pure_linear only):
+#   - The hiss the Mel-RoFormer leaves next to speech, held down after the
+#     polish and before the pause floor (modules/burst_ceiling.py). In the
+#     source's non-speech blocks ('gaps') or in those and the speech blocks
+#     within 150 ms of a gap ('edges'), each restored cell (one ERB band of
+#     3-16 kHz over 23 ms) keeps at most apl_burst_ceiling_depth_db (30) under
+#     the source's band floor where the source holds only hiss, and all of the
+#     source's programme where it carries some, a word's decaying tail
+#     included (3 dB over the floor, joined to sure programme); a band acts
+#     only where the neural stage emptied the gaps that deep. A cell under
+#     its ceiling and every sample no capped frame reaches keep their bytes.
+#   - 'none' (Default): nothing is read; every output keeps its bytes.
+#   - CPU replay on the hiss diagnosis's stage WAVs (2026-10-12), then the
+#     'frame' + 'shelf' pause floor: 'edges' took the hiss at the word edges
+#     from -20.5 to -22.9 dB (Tele7abc) and -24.6 to -25.9 dB (SOTI), the
+#     short gaps' energy from -16.5 to -17.2 and -22.5 to -28.5 dB, the floor
+#     under the programme 0.9-1.7 dB lower; gap air -11.8 / -20.8 dB (flag
+#     -25), loud-frame highs and sibilance unchanged, lkr +0.06 at most; the
+#     word-edge cells 3-6 dB over the source's floor lose 0.9-2.6 dB (as
+#     first committed, before the tail rule, 3.7-6.1 dB: it ate word tails).
+#     It skips the seven of 13 clips the RoFormer passed whole or that hold
+#     no gap. The pauses' energy mean barely moves: what carries it is
+#     programme the ceiling keeps (a word's tail on Tele7abc). Pumping risk
+#     where the hiss under the programme stays near the source's level
+#     (abc-primetime: short gaps -3.7 -> -26.8 dB under a -4 dB floor). Not
+#     rendered or heard yet.
+#
+# mux_limiter_latency_compensation:
+#   - The mux's limiter (alimiter at -1 dBFS) delays the audio by its lookahead: a
+#     synthetic impulse at sample 10000 came out at 10219, 219 samples or 4.97 ms at
+#     44.1 kHz (ffmpeg 9.0.1), so every output of every mode plays 4.97 ms late against
+#     its video and against the preserved original track.
+#   - false: the limiter as every release before v1.5.0 ran it.
+#   - true (Default since v1.5.0): alimiter's latency=1 removes the delay (the impulse
+#     stayed at 10000, the length unchanged). A pure time shift, which the ear's aligned
+#     readings tie; cathar's identity reference is re-based on it.
+#
+# mux_sample_rate:
+#   - Every stage runs at 44.1 kHz; this is the rate the mux encodes the restored track
+#     at. The source's audio start time is always kept: the restored track starts where
+#     the source's audio started against the video (it used to start with the video:
+#     a 48 kHz MPEG-PS capture with its audio 5.578 ms after the video came out with it
+#     10.911 ms before).
+#   - 'pipeline' (Default): 44.1 kHz in every container except MPEG-PS (.mpg/.mpeg),
+#     which keeps the source's rate (DVD-Video allows MP2 only at 48 kHz; a rate MP2
+#     cannot encode goes to 48 kHz). Every other container keeps its bytes.
+#   - 'source': every container keeps the source's rate when its codec encodes it
+#     (AAC's and MP2's rates; PCM takes any). Changes every 48 kHz source's bytes.
+#
+# crt_notch_q:
+#   - Q of the CRT line-whistle notch in the pre-conditioning graph (30 is the shipped
+#     width; cathar's music profile narrows it to cathar_music_crt_notch_q).
+#
+# preserve_original_audio_track:
+#   - true:  Preserves original untouched audio as Stream 2 alongside restored audio in container.
+#            The restored track is flagged default and the archival one cleared, so a player
+#            starts on the restored audio (MP4 and MOV opened on the tape audio until
+#            2026-10-17: ffmpeg copied the source stream's default flag to the archival copy).
+#   - false: Output container contains restored clean audio track only (Default).
+# ------------------------------------------------------------------------------
+enable_deesser: true
+enable_loudnorm: true
+enable_dynamic_expander: true
+expander_depth_db: 7.0
+cathar_expander_depth_db: 12.0
+expander_knee_offset_db: 8.0
+expander_attack_s: 0.04
+expander_decay_s: 0.18
+cathar_expander_attack_s: 0.08
+cathar_expander_decay_s: 0.12
+enable_pause_floor: true
+pause_floor_suppressed_only: true
+pause_floor_fill_db: 18.0
+pause_floor_quiet_percentile: 15.0
+pause_floor_target: "frame"
+pause_floor_shape: "shelf"
+pause_floor_shelf_hz: 2000.0
+pause_floor_hf_cut_db: 12.0
+pause_floor_deficit: "broadband"
+cathar_pause_floor_hf_cut_db: 18.0
+cathar_pause_floor_fill_db: 24.0
+loudnorm_target_lra: 20.0
+loudnorm_linear_fallback: "ffmpeg"
+mux_limiter_latency_compensation: true
+mux_sample_rate: "pipeline"
+crt_notch_q: 30.0
+enable_linear_air: true
+linear_air_gain_db: 1.0
+linear_air_freq_hz: 7500.0
+linear_air_gate: "none"
+apl_post_neural_suppress: false
+apl_post_neural_suppress_floor_gap_db: 3.0
+apl_post_neural_suppress_min_residual_db: 6.0
+apl_reference_suppress: true
+cathar_reference_suppress: true
+suppress_cepstral_smoothing: false
+suppress_omlsa_gain: false
+suppress_masking_floor: false
+reference_suppress_soft_guard: false
+apl_reference_release_db: 0.0
+cathar_reference_release_db: 6.0
+cathar_suppress_noise_bias: 1.5
+cathar_suppress_gain_floor_db: -20.0
+apl_neural_level_restore: false
+apl_burst_ceiling: "none"
+apl_burst_ceiling_depth_db: 30.0
+# hum_cancel_family_guard: the hum canceller waives its missing-fundamental refusal only
+# when the scanner's mains notch sits within 1 Hz of the detected fundamental (off: any
+# notch waives it). Clip 012 G4: a 50 Hz notch let a 60.30 Hz programme series be
+# cancelled. Off until the AI ear confirms it.
+hum_cancel_family_guard: false
+# apl_hum_own_evidence: the canceller re-reads its "no line at the fundamental", "lines do
+# not agree" and "no harmonic stands out" refusals on the recording alone: the fundamental
+# found within 6.5% of the family (the deck's speed), agreed over four stretches, two or
+# more of h1-h8 on it, its lowest line held in the quiet frames (modules/hum_evidence.py).
+# Offline: 12 of 26 missed-hum IA clips cancelled, 0 of 18 local tapes, but 91 of 355
+# hum-free realistic-v2 fixtures (HUM_CANCEL_OWN_EVIDENCE.md). Off keeps the bytes.
+apl_hum_own_evidence: false
+# The ceiling in the gaps is held no deeper than the hiss the neural stage keeps
+# under the programme, so the hiss cannot pump with the words. Inert while
+# apl_burst_ceiling is none.
+apl_burst_ceiling_pump_guard: true
+preserve_original_audio_track: false
+# A mono source's restored track is written as dual-mono stereo (L = R), after
+# loudnorm and the limiter, so each channel holds the mono render's samples.
+mono_to_stereo: true
+
+# ------------------------------------------------------------------------------
+# TWO-PASS RESTORATION (v1.5.0)
+# ------------------------------------------------------------------------------
+# Pass 1 reads the whole tape with the AI human ear's own source readings (the
+# hiss floor per band, mains hum and its family, CRT whistle, clicks, clipping,
+# channel state, speech or music) every 100 ms, and cuts it into scenes where
+# the VHS noise, the damage or the programme changes. Pass 2 renders each group
+# of alike scenes with its own settings and, in auto, its own engine, then
+# crossfades the seams. A tape that reads as one scene keeps the single pass
+# byte for byte. Off: the single pass everywhere. Applies to auto,
+# auto_pure_linear and cathar. See docs/configuration.md, "Two-pass".
+# ------------------------------------------------------------------------------
+two_pass_enable: true
+two_pass_engine_per_scene: true
+two_pass_engine_ear_pick: true
+two_pass_rule_damage_cathar: false
+# Hand pass 1's short events (dropouts and click bursts under
+# two_pass_event_max_s) to each group's APL physical repair as time ranges: a
+# click burst runs decrackle inside its range even when the file reads
+# click-free, a dropout is inpainted inside its range only. cathar's CLI runs
+# whole-file and is not confined. Off until the AI ear confirms it.
+two_pass_repair_events: false
+# Repair at each event of the defect map (modules/event_repair.py): APL's
+# gated repair stages run only on the map's click, crackle, clip and dropout
+# events plus a read-only margin, each sized from its severity (gap-wise
+# Burg Janssen up to 80 ms, a declick threshold lowered only inside crackle,
+# declip only on clipped runs: SPADE is validated on digital clipping only,
+# VHS clips in the analog domain). Every
+# sample outside the events keeps its value. Off until the AI ear confirms it.
+two_pass_defect_repair: false
+# Leave a click the defect map reads inaudible (its meta "audible" false, set
+# by modules/defect_audibility.py) unrepaired; a click without the flag is
+# still repaired. Off keeps every output's bytes until the AI ear confirms it.
+two_pass_repair_audible_only: false
+# Learn the noise prints (the reference suppressor's quantile print and the
+# hiss gate's reading; APL's subtraction probe already runs after the repair)
+# from the event-repaired audio. Off until the AI ear confirms it.
+two_pass_repair_before_print: false
+# Two-pass v2's defect map (modules/defect_map.py): pass 1 lists every click
+# (AR prediction error over a robust local spread), crackle span, clipped run,
+# dropout, buzz, hum, whistle and wow span with its severity, cached in the
+# work folder as defect_map.json; pass 1 writes it with this key or
+# two_pass_defect_repair on, whose repair reads it. Off keeps every output's bytes. See docs/configuration.md, "Two-Pass Restoration".
+two_pass_defect_map: false
+# cathar's declick, decrackle, inpaint, declip and dehum on the defect map's
+# click, crackle, dropout, clip and hum events, ahead of auto_pure_linear's
+# chain (modules/cathar_repair_apl.py); APL's own repair of those events and
+# its whole-file physical repair on their spans are skipped. cathar's denoise,
+# de-esser, SBR and expander never run here. Off keeps every output's bytes.
+two_pass_cathar_repair_for_apl: false
+# The same repair engaged in auto alone, on a two-pass group whose engine is
+# auto_pure_linear and whose defect map has an event
+# (modules/two_pass_cathar_auto.py); explicit auto_pure_linear keeps its
+# bytes. Off until the AI ear confirms it; off keeps every output's bytes.
+auto_cathar_repair_for_apl: false
+# Repairs driven by pass 1's defect map (strategy "defect_map", version 1), in
+# auto_pure_linear ahead of the surgical notch, each only inside its events'
+# spans and ramped in and out over 100 ms at their edges. Off until the AI ear
+# confirms them, so every output keeps its bytes.
+# Head-switch buzz: each field-locked glitch found to the sample and refilled
+# by Janssen AR interpolation (modules/headswitch_buzz.py); never a notch comb.
+two_pass_buzz_repair: false
+# Before the interpolation, subtract the median of the 50-200 quietest aligned
+# fields around each glitch (the switch's own waveform).
+two_pass_buzz_template: false
+# Mains hum: the drifting fundamental tracked, each harmonic's amplitude and
+# phase fitted by least squares over 150 ms frames and subtracted
+# (modules/hum_subtract.py).
+two_pass_hum_subtract: false
+two_pass_hop_ms: 100.0
+two_pass_event_max_s: 2.0
+two_pass_pad_s: 10.0
+two_pass_crossfade_s: 1.0
+# The crossfade's weights at a seam. linear (the default, every output keeping
+# its bytes) sums them to one: right for correlated renders, but two renders
+# whose residual hiss is uncorrelated dip it up to 3 dB mid-fade. adaptive
+# measures the renders' correlation r over the fade and scales the weights by
+# 1/sqrt(a^2 + b^2 + 2rab), so the expected power stays flat: identical
+# renders are joined exactly as linear joins them, uncorrelated ones with the
+# equal-power fade. Off until the AI ear confirms it.
+two_pass_seam_fade: linear
+# Internal: set per preset child to the whole tape's prints folder
+# (modules/tape_context.py); never set it by hand.
+# tape_context_dir: ""
+two_pass_ear_pick_min_s: 45.0
+# The music flag the two-pass engine pick ranks on (modules/ear/judge.py,
+# prefer). false (v1.5.0's picks) reads the first verdict's, APL's; true reads
+# the default engine's when it passes, else the first passing one's. It can
+# change a pick only when both engines pass, the default is cathar and the two
+# renders' trims route the source differently. Off until the AI ear's screen.
+ear_judge_prefer_music: false
+# A group under the ear's 15 s window is judged together with the other short
+# groups of its noise cluster (the joined spans of every candidate against the
+# joined sources), padded with the incumbent's render of the neighbouring
+# scenes to 15 s when still shorter; the winner applies to each member that
+# rendered it. On the v1.5.0 logs 95 of 106 groups under 15 s tied or went
+# unread when gated alone. Off (each group gated alone, v1.5.0's bytes) until
+# the AI ear confirms it: on two 15 s IA clips the short groups' candidates
+# were sample-identical to the incumbent, so any gain must come from long
+# tapes, which the ear has not read yet.
+two_pass_cluster_gate: false
+# Render each group with the tape's own engine at the shipped settings (true,
+# v1.5.0's bytes). false skips that render when the group's engine is the
+# tape's: the incumbent span stands for it, and the gate weighs it against the
+# other engine (where the ear pick asks) and the presets. In the v1.5.0 logs
+# that render won 9 of 178 groups, and on 15 s clips it was sample-identical
+# to the incumbent. Whether to turn it off waits for the experiment's data and
+# the AI ear.
+two_pass_engine_candidate: true
+# Judge each group only on its own pieces with the padding trimmed, when that
+# span is at least 15 s; a shorter group falls back to the cluster gate and
+# then to incumbent context. The padded file lets up to 20 s of neighbouring
+# audio dilute a verdict, so a preset that ruins the group's own span could
+# pass. Only the decision changes: the level gain and the stitch are
+# untouched. Off (v1.5.0's decisions) until the AI ear confirms it.
+two_pass_judge_own_span: false
+# A group render the incumbent gate refuses only for a max_move trip (it
+# passes every bound guard and learned veto and wins outside the ties) is
+# provisional: it is stitched into the incumbent with the seam crossfade, the
+# tripped guards are read again on the whole stitched tape against the whole
+# incumbent, and it ships only if none still moves past its max_move or its
+# bound there. v1.5.1's centred group window tripped tempo-video G1
+# (hiss_prog_excess_db) and genshin G4 (balance_top_db) where the whole tape
+# read those guards the same. One whole-file read per provisional group. Off
+# until the AI ear confirms it.
+two_pass_gate_whole_file_check: false
+# With the check on, read each provisional group on the running result (every group
+# accepted so far), best distance first; off until the ear confirms it.
+two_pass_gate_whole_file_cumulative: false
+# Setting presets each group also renders, in a child process with an overlay
+# config.yaml (the active settings plus the preset's overrides), so the ear's
+# incumbent gate chooses among the single pass, the engines and the presets.
+# An unknown override key is ignored with a warning. Empty (the default): no
+# preset runs and every output keeps its bytes. The presets below are defined
+# but off until the AI ear confirms them. Their sources in the tuning history
+# (.agents/skills/output-quality-harness/SKILL.md):
+# - apl_v10: the APL v10 loop's plateau (2026-10-26: fill 24, cut 18, no air
+#   shelf, bias 2), whose IA confirmation tripped 31 of 235 clips;
+# - cathar_final: the cathar v9 final's alpha 1.5 and 4 kHz split band,
+#   preferred on hiss-only top ends, dulling on bright programme;
+# - cathar_bias4: the suppressor's strength at bias 4 (Tele7abc's hiss under
+#   speech 3.57 to 0.63 dB over its threshold, loud highs unmoved).
+# The milder ladder, one step down from those, for a group a strong preset
+# trips a guard on:
+# - apl_fill24: the v10 plateau's fill alone;
+# - apl_bias15: one rung of the v10 loop's bias ladder (1 / 1.5 / 2 / 3 / 4);
+# - apl_v10_lite: apl_v10 without the bias, post-neural keys only, so the
+#   neural stage can replay from the stage cache;
+# - cathar_bias25: between the shipped 1.5 and bias4 on the same ladder;
+# - cathar_alpha125: cathar_alpha 1.25, which brought back the removal the
+#   quantile print gave up, short of the final's 1.5.
+# The stronger ladder, so the gate can find the strongest safe step per
+# section (every enabled step renders; the gate refuses an unsafe one):
+# - apl_v10_bias3, apl_v10_bias4: apl_v10 with apl_suppress_noise_bias 3 and
+#   4, the top rungs of the v10 loop's bias ladder (1 / 1.5 / 2 / 3 / 4);
+# - cathar_final_bias4: cathar_final plus cathar_suppress_noise_bias 4;
+# - cathar_bias6: the suppressor's bias past the 4 that took Tele7abc's hiss
+#   under speech from 3.57 to 0.63 dB over its threshold.
+two_pass_candidates: []
+# The neural model switch (modules/model_switch.py, docs/configuration.md,
+# "Model Switch Candidates"): "" runs the chain's own neural model;
+# "deepfilternet3" (DeepFilterNet3's official ONNX on onnxruntime-gpu,
+# modules/dfn_denoise.py) or "historical_music" (the Moliner & Valimaki
+# two-stage U-Net in tools/historical-denoise, modules/historical_music_denoise.py)
+# runs in its place in auto_pure_linear and denoise_only. Both are provisioned
+# by scripts/download_extra_denoisers.py; an absent one falls back.
+neural_model_switch: ""
+# The models two-pass also renders per group, each as an auto_pure_linear
+# preset named model_<name> added to two_pass_candidates. [] renders none, so
+# every output keeps its bytes until the AI ear confirms one.
+two_pass_model_candidates: []
+# DeepFilterNet3's attenuation limit in dB (1-60): the noisy spectrum is mixed
+# back so no frame ends more than this under its input, and the model never
+# outputs silence (a -10 dB SNR input lost at most 24.5 dB a frame). 24 until
+# the ear picks.
+dfn_atten_lim_db: 24.0
+# Speed only; each keeps the output byte for byte (docs/configuration.md,
+# "Model cache" and "Concurrent cathar renders"). separator_cache_enable keeps
+# the neural model loaded between one file's renders (released at the file's
+# end); two_pass_concurrent_cathar renders two-pass's cathar renders (CPU) on a
+# worker beside the APL ones (GPU), the gate still deciding in group order.
+separator_cache_enable: true
+two_pass_concurrent_cathar: true
+# A group renders its presets only when the span the ear judges it on (its
+# padded scenes) reaches this many seconds: the judge reads nothing under its
+# 15 s window, so a shorter group's preset renders could never win.
+two_pass_preset_min_s: 15.0
+two_pass_presets:
+  apl_v10:
+    engine: auto_pure_linear
+    overrides:
+      pause_floor_fill_db: 24.0
+      pause_floor_hf_cut_db: 18.0
+      linear_air_gain_db: 0.0
+      apl_suppress_noise_bias: 2.0
+  cathar_final:
+    engine: cathar
+    overrides:
+      cathar_alpha: 1.5
+      cathar_split_band_hz: 4000.0
+  cathar_bias4:
+    engine: cathar
+    overrides:
+      cathar_suppress_noise_bias: 4.0
+  apl_fill24:
+    engine: auto_pure_linear
+    overrides:
+      pause_floor_fill_db: 24.0
+  apl_bias15:
+    engine: auto_pure_linear
+    overrides:
+      apl_suppress_noise_bias: 1.5
+  apl_v10_lite:
+    engine: auto_pure_linear
+    overrides:
+      pause_floor_fill_db: 24.0
+      pause_floor_hf_cut_db: 18.0
+      linear_air_gain_db: 0.0
+  cathar_bias25:
+    engine: cathar
+    overrides:
+      cathar_suppress_noise_bias: 2.5
+  cathar_alpha125:
+    engine: cathar
+    overrides:
+      cathar_alpha: 1.25
+  apl_v10_bias3:
+    engine: auto_pure_linear
+    overrides:
+      pause_floor_fill_db: 24.0
+      pause_floor_hf_cut_db: 18.0
+      linear_air_gain_db: 0.0
+      apl_suppress_noise_bias: 3.0
+  apl_v10_bias4:
+    engine: auto_pure_linear
+    overrides:
+      pause_floor_fill_db: 24.0
+      pause_floor_hf_cut_db: 18.0
+      linear_air_gain_db: 0.0
+      apl_suppress_noise_bias: 4.0
+  cathar_final_bias4:
+    engine: cathar
+    overrides:
+      cathar_alpha: 1.5
+      cathar_split_band_hz: 4000.0
+      cathar_suppress_noise_bias: 4.0
+  cathar_bias6:
+    engine: cathar
+    overrides:
+      cathar_suppress_noise_bias: 6.0
+# The per-group strength search (modules/two_pass_search.py): after its
+# engine render, each group of at least two_pass_preset_min_s walks its
+# engine's knobs below from the shipped values, one grid step milder or
+# stronger at a time, each step a preset child (the best overrides so far plus
+# the step). A step is kept only when the ear's gate prefers it over the best
+# so far and it passes every bound guard and moves no move guard past its
+# max_move against the incumbent (the single pass), so the search cannot
+# creep. A knob keeps stepping while it wins and stops on its first non-win;
+# passes repeat until one accepts nothing. The best found joins the group's
+# gate as search_<engine>. Off (the default): nothing renders and every output
+# keeps its bytes, until the AI ear confirms it.
+two_pass_search: false
+# Wow and flutter correction (modules/wow_correct.py): each scene's speed is
+# tracked on the line whine the deck recorded (15625/15734.26 Hz; heterodyne,
+# +-200 Hz, a third-order PLL with a 30 Hz loop, lock lost under 6 dB) and
+# undone with a 64-tap windowed-sinc warp that keeps the scene's length. A
+# whine is used only when the programme's held partials drift with it; a steady
+# whine is the capture chain's and is refused. Off (the default): every output
+# keeps its bytes, until the AI ear confirms it.
+two_pass_wow_correct: false
+# The search's knobs per engine, in order (cheap first), each a key and its
+# grid. The grids come from the tuning history
+# (.agents/skills/output-quality-harness/SKILL.md):
+# - pause_floor_fill_db 12-30: the shipped 18, the APL v10 plateau's 24 (IA
+#   13 of 235 alone), one rung either side;
+# - pause_floor_hf_cut_db 6-24: the shipped 12 (an audibility tie with 18 on
+#   every Tata tape), the v10 plateau's 18 (IA 9 of the 39 alone);
+# - linear_air_gain_db 0 / 1: the v10 plateau's no air shelf, the shipped 1;
+# - apl_suppress_noise_bias 1-4: the v10 loop's bias ladder (plateau 2), a
+#   neural rerun per step, so last;
+# - cathar_pause_floor_fill_db 18-30: APL's shared 18, the cathar v10
+#   plateau's shipped 24, one rung past it;
+# - cathar_suppress_noise_bias 1-6: the v10 plateau's shipped 1.5, 2.5, the 4
+#   that took Tele7abc's hiss under speech from 3.57 to 0.63 dB over its
+#   threshold, and 6 past it;
+# - cathar_alpha 1.0-1.5: shipped 1.0, 1.25 (brought back the quantile
+#   print's lost removal), the v9 final's 1.5 (alone 29 of 57 IA trips),
+#   re-running the cathar denoise step, so last.
+two_pass_search_knobs:
+  auto_pure_linear:
+    - key: pause_floor_fill_db
+      grid: [12.0, 18.0, 24.0, 30.0]
+    - key: pause_floor_hf_cut_db
+      grid: [6.0, 12.0, 18.0, 24.0]
+    - key: linear_air_gain_db
+      grid: [0.0, 1.0]
+    - key: apl_suppress_noise_bias
+      grid: [1.0, 1.5, 2.0, 3.0, 4.0]
+  cathar:
+    - key: cathar_pause_floor_fill_db
+      grid: [18.0, 24.0, 30.0]
+    - key: cathar_suppress_noise_bias
+      grid: [1.0, 1.5, 2.5, 4.0, 6.0]
+    - key: cathar_alpha
+      grid: [1.0, 1.25, 1.5]
+# Switch a group's engine or model in pass 2 (modules/two_pass_switch.py):
+# each other choice (the engine, APL's neural model, cathar's music profile)
+# rendered in a child on the group plus at least 8 s either side, with the
+# whole tape's noise prints and separator gain, gated against the incumbent
+# and blended in the gain domain. Off until the AI ear confirms it.
+two_pass_model_switch: false
+# Per-region choice between whole-tape renders: each entry (an engine or a
+# preset) renders the whole tape once; each group's span of it joins the gate.
+# Off until the AI ear confirms it.
+two_pass_region_select: false
+two_pass_region_candidates: [auto_pure_linear, cathar]
+# The gain-domain blend's raised-cosine ramp at each switched region's edge
+# (modules/region_blend.py), 0.2-1 s.
+two_pass_blend_ramp_s: 0.5
+# The noise print that follows the tape (modules/reference_suppress.py): inside
+# a two-pass render the reference suppressor's whole-file quantile print keeps
+# its shape, its level scaled per frame by pass 1's hiss floor (1 s smoothed),
+# and at each change point the speech-presence-probability tracker
+# (modules/spp_noise_tracker.py, Gerkmann and Hendriks 2012) may raise it per
+# bin, never lower it. Off until the AI ear confirms it.
+two_pass_tracked_print: false
+# The tracked print bounded (variant V2, 2026-12-04, off): the raise capped at
+# tracked_print_max_raise_db (3 dB, not 12) and the SPP raise applied only to
+# bins under tracked_print_spp_max_hz (8 kHz; above it the level scale alone).
+# The 12 dB raise overestimated SOTI's top-band noise and cut it -6 to -9 dB at
+# 9-12 kHz (screen 07). Off: every output keeps its bytes and its name.
+tracked_print_bounded: false
+tracked_print_max_raise_db: 3.0
+tracked_print_spp_max_hz: 8000.0
+# The suppressor's settings over time (modules/control_curves.py): noise bias,
+# gain floor and pause-fill depth per frame from a bounded table keyed on pass
+# 1's class and hiss audibility. The shipped table holds today's constants
+# (every offset 0), so the output keeps its bytes until a learned table lands
+# (scripts/learn_control_table.py proposes one; a dry run). Off until the AI
+# ear confirms a learned table.
+two_pass_control_curves: false
+# The table's learned offsets, one line: cells `route.audibility knob=offset ...`
+# joined by `;` (scripts/tune_control_curves.py writes it). Empty: every offset
+# 0, the shipped constants.
+two_pass_control_table: ""
+# Gap fill on a source whose audio timestamps jump (modules/audio_gaps.py). The
+# default filter, aresample=async=1:min_hard_comp=0.1, fills jumps over 0.1 s
+# with silence and also soft-stretches every smaller deviation over 1 ms
+# (async=1 sets min_comp 0.001). true adds min_comp=1.0, so only the hard fill
+# acts. Off keeps today's extraction; an output change awaiting the ear.
+audio_gap_fill_hard_only: false
+# The calibrated listener the app's own ear judges for: "user" plays the loud
+# frames at their measured level plus 4 dB (86.8 dB SPL), as the harness does
+# with AI_RESTORE_LISTENER. Empty: the unmeasured 75 dB SPL.
+ear_listener: "user"
+
+# ------------------------------------------------------------------------------
+# Supported Video Extensions
+# ------------------------------------------------------------------------------
+# The application defines a whitelist of video file extensions to scan for within
+# the 'input/' directory. Files not matching these extensions will be ignored.
+#
+# Format: List of strings (must include the leading dot, e.g., '.mp4').
+# Case Sensitivity: The scanner is case-insensitive (accepts .MP4 and .mp4).
+# ------------------------------------------------------------------------------
+extensions:
+  - .mp4
+  - .mkv
+  - .mpg
+  - .mpeg
+  - .avi
+  - .mov
+  - .ts
+  - .m2ts
+
+# ------------------------------------------------------------------------------
+# DEBUGGING
+# ------------------------------------------------------------------------------
+# debug_logging:
+#   - false: Standard output (Recommended).
+#   - true:  Detailed terminal logs for troubleshooting.
+# ------------------------------------------------------------------------------
+debug_logging: false

@@ -11,7 +11,7 @@ whole graph (its adeclick and declip). Inside a span the notch runs after the re
 filters commute, so only rounding moves.
 
 Pass 1 reads no enclosure resonance, so the resonance notch stays in the clean graph and runs on the whole file.
-Without a map (the key off, a one-scene tape) the graph is today's, byte for byte.
+Without a map (the key off, the plain single pass) the graph is today's, byte for byte.
 """
 
 from pathlib import Path

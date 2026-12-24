@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from modules import config as cfg
 from modules import region_blend, two_pass, vhs_analysis, vhs_segments
 from modules.ear import judge
 from scripts import region_select_study as study
@@ -117,12 +118,23 @@ def test_study_blends_the_winning_group(tmp_path, monkeypatch):
 
 @pytest.mark.usefixtures("ear")
 def test_study_one_scene_keeps_the_single_pass(tmp_path, monkeypatch):
-    """One scene: no groups, the single pass stands."""
+    """One scene, one-scene regions off: no groups, the single pass stands."""
+    monkeypatch.setattr(cfg, "TWO_PASS_ONE_SCENE_REGIONS", False)
     _renders(tmp_path, "t", ["inc"])
     _fake_pass_one(monkeypatch, [SimpleNamespace(start=0, stop=40)])
     result = study.study("t", _args(tmp_path, {}))
     assert result["groups"] == []
     assert "one scene" in result["note"]
+
+
+@pytest.mark.usefixtures("ear")
+def test_study_takes_a_one_scene_tape_as_one_group(tmp_path, monkeypatch):
+    """One scene with the key on, as shipped: the whole tape is one group."""
+    _renders(tmp_path, "t", ["inc", "b"])
+    _fake_pass_one(monkeypatch, [SimpleNamespace(start=0, stop=40)])
+    monkeypatch.setattr(region_blend, "blend", lambda _inc, _layers, out, _ramp: _wav(out))
+    result = study.study("t", _args(tmp_path, {"b": str(tmp_path / "b")}))
+    assert [entry["winner"] for entry in result["groups"]] == ["b"]
 
 
 @pytest.mark.usefixtures("ear")

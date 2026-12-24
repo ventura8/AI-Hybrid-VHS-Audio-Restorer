@@ -16,7 +16,7 @@ from stat import S_ISREG
 from uuid import uuid4
 
 from . import config as cfg
-from . import memory_guard, model_switch, two_pass_cathar_auto
+from . import memory_guard, model_switch, two_pass_cathar_auto, two_pass_region
 from .two_pass_maps import timeline_enabled, write_timeline
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
@@ -342,11 +342,19 @@ def add_presets(group, source, folder, rate):
     seen = _engine_render_keys(group, source)
     for name in cfg.TWO_PASS_CANDIDATES:
         preset = cfg.TWO_PASS_PRESETS[name]
-        if not _tp()._engine_available(preset["engine"]):
-            log_msg(f"    [Two-pass] Preset {name}: {preset['engine']} is not installed; skipped.")
-            continue
-        if _serves_group(group, source, name, preset):
+        if _engine_runs(name, preset["engine"]) and _serves_group(group, source, name, preset):
             _preset_or_reuse(group, (source, folder), name, preset, seen)
+
+
+def _engine_runs(name, engine):
+    """Whether preset `name`'s engine is one the mode takes and is installed; a skipped one is logged."""
+    if not two_pass_region.takes_engine(engine):
+        log_msg(f"    [Two-pass] Preset {name}: {engine} is not this mode's engine; skipped.")
+        return False
+    if not _tp()._engine_available(engine):
+        log_msg(f"    [Two-pass] Preset {name}: {engine} is not installed; skipped.")
+        return False
+    return True
 
 
 def _serves_group(group, source, name, preset):

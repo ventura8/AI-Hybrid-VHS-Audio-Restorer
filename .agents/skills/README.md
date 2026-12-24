@@ -139,7 +139,8 @@ the Antigravity agent system.
     to restore") is counted in `render_skips.json`, not failed
     (`scripts/confirm_presets_skips.py`); `--rv2-root` runs its rv2 step
     on a joined set; a one-scene tape's render is reused across defect-map
-    screens (`scripts/confirm_presets_local_skip.py`), `--mode cathar`
+    screens when `two_pass_one_scene_regions` is off
+    (`scripts/confirm_presets_local_skip.py`), `--mode cathar`
     renders both sides in cathar (`scripts/confirm_presets_mode.py`), and
     the idle wait lists processes off Windows with psutil
     (`scripts/confirm_presets_processes.py`);

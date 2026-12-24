@@ -8,7 +8,7 @@ event. `run` names the mode for the tape's run (`running`, reset after it); the 
 (`wanted`), and `for_render` takes it off a strategy the render must not repair with. A preset or alternate render runs
 in a child interpreter that never sees this run's mode, so the decision travels in the overlay it reads (`carried`):
 with the auto key engaging the repair, the overlay sets the explicit key, which engages it in any mode. The single pass
-never carries the map, so a one-scene tape keeps its bytes.
+never carries the map, so a one-scene tape that runs it keeps its bytes.
 """
 
 from contextlib import contextmanager

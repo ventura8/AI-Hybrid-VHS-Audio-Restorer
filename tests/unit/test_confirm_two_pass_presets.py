@@ -185,6 +185,7 @@ def test_main_runs_the_named_steps(tmp_path, monkeypatch):
     ran = []
     monkeypatch.setattr(driver, "wait_idle", lambda ctx, no_wait: ran.append(("wait", no_wait)))
     monkeypatch.setattr(driver, "step_ia", lambda ctx, out, tag, presets, args: ran.append(("ia", tag, Path(out).name)))
+    (tmp_path / "config.yaml").write_text("process_mode: auto\n", encoding="utf-8")
     driver.main(["apl_v10", "--steps", "ia", "--no-wait", "--work-root", str(tmp_path), "--incumbent-repo", str(tmp_path)])
     assert ran == [("wait", True), ("ia", "apl_v10", "apl_v10")]
     assert "done" in (tmp_path / "confirm.log").read_text(encoding="utf-8")

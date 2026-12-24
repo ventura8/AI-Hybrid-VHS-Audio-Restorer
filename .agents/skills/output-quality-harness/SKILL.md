@@ -491,10 +491,9 @@ their module docstrings hold the full measurements.
   pump median 0.391, soft kept 0.005); the largest move, the pump tail
   0.292 to 0.257, sits under the 0.05 rounding of the grids' ties, so
   `tata_v4.yaml` and `music_v4.yaml` keep theirs. The app's own judge
-  (`modules/ear/judge.py`, the two-pass gate) reads this pair, so a
-  multi-scene tape's group choices can change; a one-scene tape never
-  reaches it and keeps its bytes
-  (`test_a_one_scene_tape_never_reaches_the_ear`).
+  (`modules/ear/judge.py`, the two-pass gate) reads this pair, so a multi-scene
+  tape's group choices can change; a one-scene tape reaches it only as a region
+  (`two_pass_one_scene_regions`, on since v1.5.2).
   The v1.5.0 Tata gate logs kept the incumbent on every group; the only
   near-tie, SOTI group 5 (incumbent 23.89, cathar 23.88), could flip. The
   group renders were not kept, so a re-run decides it.
@@ -3219,8 +3218,9 @@ tapes (strict tata_v4 trips and `confirm_trips`), the IA hunt set
 incumbent is the main worktree, checked blob for blob against
 `--incumbent-rev` (04cef16, v1.5.0) before it renders. What keeps it short:
 
-- A one-scene input returns to the single pass byte for byte, so only
-  inputs pass 1 reads as 2+ scenes get a candidate render (41 of 240 IA
+- With `two_pass_one_scene_regions` off, a one-scene input returns to the
+  single pass byte for byte, so only inputs pass 1 reads as 2+ scenes get a
+  candidate render (41 of 240 IA
   clips; all 92 realistic-v2 fixtures read one scene, and the earlier
   "87 of 92" multi-scene figure was 87 ffmpeg errors from a CRLF listing,
   each path ending in a stray `\r`). Listing lines are stripped and a
@@ -3337,6 +3337,17 @@ set. Example:
 ```powershell
 .venv\Scripts\python.exe -m scripts.confirm_two_pass_presets --feature two_pass_defect_map --split laptop
 ```
+
+The one-scene skips below hold only with `two_pass_one_scene_regions` off.
+With it on in either side's `config.yaml` (the shipped default since v1.5.2, and
+the default of a file that does not name it), a one-scene input gets the planned
+versions, so the driver turns `--all-inputs` on by itself and says so in
+`confirm.log`; the local skip is refused
+(`confirm_presets_inputs.every_input_needed`). Most IA clips (about 195 of 240)
+and all 92 realistic-v2 fixtures read one scene, so such a screen renders
+several times more than the older ones: plan its time from that.
+`--feature two_pass_one_scene_regions=false` with an incumbent whose file says
+the same brings the skip back.
 
 `--all-inputs` renders every ia and rv2 (and rv2joined) input on both
 sides: no scene count, no one-scene skip and no skip proof

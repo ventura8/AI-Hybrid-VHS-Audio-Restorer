@@ -9,13 +9,16 @@
 ## Two-pass restoration
 
 By default, `auto`, `auto_pure_linear` and `cathar` analyse the whole tape
-once, then restore it three ways: the usual restoration, which stays as the
-safe version, and two planned versions (`planned_apl`, `planned_cathar`)
-whose repairs and settings follow the analysis.
+once, then restore it again: the usual restoration, which stays as the safe
+version, and planned versions whose repairs and settings follow the analysis.
+`auto` compares two (`planned_apl`, `planned_cathar`); the other two modes
+compare the one on their own engine.
 
 The ear chooses by region and blends gains at the joins. It keeps the safe
 version wherever a planned one fails its checks or offers no improvement.
-Each version keeps the context of the full recording. See [two-pass settings][two-pass].
+Each version keeps the context of the full recording. A tape with one scene is
+compared as a whole (`two_pass_one_scene_regions: false` skips that and is
+faster). See [two-pass settings][two-pass].
 
 ## Documentation
 

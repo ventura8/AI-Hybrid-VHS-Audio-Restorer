@@ -443,22 +443,52 @@ those two keys ask for. The log says so once per tape.
 wins over the new default, so what an older file does depends on what it
 holds:
 
-- **Copied from v1.5.1:** the new two-pass stays off. That file says
-  `two_pass_region_select: false`, lists the old candidates
-  (`[auto_pure_linear, cathar]`), and has a `two_pass_presets` table without
-  `planned_apl` and `planned_cathar`. To turn the new two-pass on, start from
-  the new `config.yaml`, or delete those three entries
-  (`two_pass_region_select`, `two_pass_region_candidates` and the whole
-  `two_pass_presets` table) from your copy. Setting only
-  `two_pass_region_select: true` is not enough: the planned versions need the
-  new candidates and presets. If you added presets of your own, keep them and
-  copy the two planned ones in from the new file. Left as it is, that copy
-  keeps v1.5.1's group renders, now behind the stricter gate
-  (`two_pass_gate_strict` and `two_pass_gate_defects`, both new and on); set
-  both to `false` for v1.5.1's decisions.
+- **Copied from v1.5.1:** the new two-pass stays off, and the copy decides as
+  v1.5.1 did. That file says `two_pass_region_select: false` and lists the old
+  candidates (`[auto_pure_linear, cathar]`). It names neither
+  `two_pass_gate_strict` nor `two_pass_gate_defects`, so both stay off too:
+  they belong to the new default. Naming either key brings the shipped value of
+  the other back. To turn the new two-pass on, start from the new
+  `config.yaml`, or set `two_pass_region_select: true` and delete
+  `two_pass_region_candidates`. The file's old `two_pass_presets` table can
+  stay: the shipped presets are always there, and a preset of yours replaces a
+  shipped one only when it has the same name. The old engine list left in place
+  compares plain renders of the two engines instead of the planned versions.
 - **Copied from v1.5.0 or earlier:** the new two-pass is on. Those files do
   not name the region keys, so they take the new defaults, and
   `two_pass_engine_ear_pick: true` in them has no effect.
+
+**A blank or invalid list.** `two_pass_region_candidates` left blank, written
+as text, or naming nothing the app knows reads as the shipped list, with a
+WARNING unless it was blank. An empty list, `[]`, means none.
+
+**The mode decides which versions are compared.** `auto` compares both
+engines, also on a tape it sent to `cathar`. `process_mode: cathar` compares
+only versions that run on cathar (`planned_cathar`), and
+`process_mode: auto_pure_linear` only its own (`planned_apl`). The same rule
+covers the setting presets and the model switch. A version left out is not
+rendered, and the log names it once per tape
+(`two_pass_region.region_candidates`, `takes_engine`).
+
+**A tape with one scene** (`two_pass_one_scene_regions`, on). A tape pass 1
+reads as one scene is one region. Its single pass, rendered once on the whole
+tape, is the safe version. The planned versions are held against it by the same
+gate, with the same fallbacks. When none wins, the safe version is muxed as it
+is. The tape keeps the plain single pass when:
+
+- the key is off (then byte for byte, as before v1.5.2);
+- `two_pass_region_select` is off or no version is left to compare;
+- the tape is shorter than the 15 s the ear needs for a verdict;
+- `apl_music_stem_path` is on, a chain only the single pass runs;
+- the engines two-pass uses do not apply to the tape.
+
+It costs time. In `auto` such a tape now gets up to two more whole-tape renders
+and a gate where it had one render; `cathar` and `auto_pure_linear` get one
+more. There is no timing on a one-scene tape yet. The nearest figure is the
+434 s SOTI tape in `auto_pure_linear` on a busy machine: the safe version took
+115 s of a 14-minute run and its two alternates 592 s. The work folder grows
+with the renders too. Set the key to `false` to get the old speed back on these
+tapes. The AI ear has not screened one-scene regions yet.
 
 **When a step of pass 2 fails**, the tape keeps the safe version already
 rendered (`modules/two_pass_fallback.py`). If the gate of a group or of a
@@ -620,7 +650,8 @@ pass's `total_duration` (the video's). Against the incumbent the judge's
 constraint has one, and on a reading the incumbent has that the render lost.
 Sync uses shift: `sync_dtw_enable` is false since v1.5.0, and the
 limiter's 219-sample delay is compensated
-(`mux_limiter_latency_compensation`). A tape that reads as one scene runs the
+(`mux_limiter_latency_compensation`). A tape that reads as one scene is one
+region of its own (above); with `two_pass_one_scene_regions` off it runs the
 single pass unchanged, byte for byte.
 
 **Clean renders only on resume** (v1.5.2): every stage skips on an output it
@@ -668,9 +699,10 @@ incumbent (the 10 s padding made each group source the whole clip), so the
 gate read 0.00 for both and the gain, if any, must come from long tapes.
 
 **The tape's own engine as a candidate** (`two_pass_engine_candidate`, off
-since v1.5.2). On, each group is rendered with its engine at the shipped settings, as in
-v1.5.0. In the v1.5.0 logs that render won 9 of 178 groups, and on 15 s
-clips it was sample-identical to the incumbent, so with presets enabled it
+since v1.5.2). On, each group is rendered with its engine at the shipped
+settings, as in v1.5.0. In the v1.5.0 logs that render won 9 of 178 groups,
+and on 15 s clips it was sample-identical to the incumbent, so with presets
+enabled it
 costs one full render per group for little gain. Off, a group whose engine
 is the tape's own skips that render: the incumbent span stands for it, and
 the gate weighs it against the other engine (rendered only where the ear
@@ -1121,7 +1153,8 @@ output name and render fingerprints include the detector revision. This
 retires results that missed steps exactly at 12 or 8 dB. The output name
 also includes the cap frequency. Repair group maps omit the linear
 detector's constants from their digest, so toggling the cap leaves the
-neural cache key unchanged. A one-scene tape with no wow to correct
+neural cache key unchanged. A one-scene tape that is no region
+(`two_pass_one_scene_regions` off) and has no wow to correct
 (`two_pass_wow_correct`) goes on as the plain single pass. The defect map
 also lists each span as a `linear` event (severity
 the bandwidth loss in dB), which event repair does not repair. Off, every
@@ -1164,7 +1197,7 @@ For a single scene, pass 1 writes the whole-tape timeline beside the analysis
 in the job's work folder (`two_pass_maps.write_single_pass_timeline`). Even
 when the parent folder is named `two_pass`, the single pass reads this job's
 analysis to follow speech, pauses and changes in level frame by frame. With
-both keys off, or the all-zero table, a one-scene tape keeps its bytes.
+both keys off, or the all-zero table, the single pass keeps its bytes.
 Since v1.5.2 the tracked print therefore changes one-scene tapes too: a
 screen of it on a one-scene tape made before v1.5.2 rendered the plain single
 pass and is not comparable with a later one.
@@ -1556,10 +1589,11 @@ off, the incumbent's strategy carries the tape's repairable events under
 `event_repair.print_source` reads, so its prints learn from the repaired
 tape while its render repairs nothing. A model-switch child's whole-tape
 prints (`two_pass_switch.context_folder`, `modules/tape_context.py`) are
-learned on that same repaired audio. A plain one-scene tape runs the single
-pass, which carries no map, so it keeps its bytes; a one-scene tape under
-`two_pass_wow_correct` renders as the incumbent and takes the repaired
-print. Outside its scope, still read on the unrepaired source: the pause
+learned on that same repaired audio. A one-scene tape taken as a region
+(`two_pass_one_scene_regions`) or under `two_pass_wow_correct` renders as the
+incumbent and takes the repaired print. Otherwise it runs the plain single
+pass, which carries no map, and keeps its bytes. Outside its scope, still read
+on the unrepaired source: the pause
 floor's `hiss_shelf` print, the burst ceiling and the sibilant guard
 (`tests/unit/test_v152_rbp_scope.py`).
 
@@ -1581,9 +1615,10 @@ screened on its own, this one repairing the render and that one the print.
 The repair leaves every sample outside an event as it came.
 `two_pass_repair_audible_only` still skips the inaudible clicks. Without
 `two_pass_repair_before_print` the prints read the raw source, not the
-repaired one. A one-scene tape runs the plain single pass, which carries no
-map, so the key changes nothing there unless `two_pass_wow_correct` is on
-(the tape then renders as the incumbent). A tape with
+repaired one. It reaches a one-scene tape that renders as the incumbent: one
+taken as a region (`two_pass_one_scene_regions`), or one under
+`two_pass_wow_correct`. The plain single pass carries no map, so the key
+changes nothing there. A tape with
 no event left to repair renders with the strategy, the stamp and the bytes
 it had (`tests/unit/test_two_pass_whole_repair.py`).
 
@@ -1724,8 +1759,9 @@ and the ear pick; a cathar group already repairs) and whose map lists an
 event with a span (`event_repair.has_spans`); `_render_now` and
 `render_incumbent` take the map off any other render's strategy. Pass 1
 writes the map and the groups carry it when a key could engage it in the
-tape's mode; the single pass never carries it, so a one-scene tape keeps its
-bytes. Both keys stay in the stage cache's neural key. The default flips only
+tape's mode; the plain single pass never carries it, so a one-scene tape keeps
+its bytes with `two_pass_one_scene_regions` off. Both keys stay in the stage
+cache's neural key. The default flips only
 after the hybrid phase confirms it (`hybrid_default_plan.md`).
 
 **Memory.** The event stages stream their files (`modules/wav_blocks.py`):
@@ -1767,9 +1803,9 @@ widened 0.5 s and joined to the source in the gain domain (source + w \*
 (notched - source), w on 100 ms raised-cosine ramps): the source to the bit
 where w is 0, the notch's output where it is 1. A kind with no event leaves
 its notch out, so a tape pass 1 read no hum on loses even the mains
-fundamental's notch the single pass always keeps; a render without the map
-(key off, a one-scene tape) keeps the
-whole notch. The pre-conditioning graph's mains notches (fundamental and
+fundamental's notch the single pass always keeps; a render without the map (key
+off, the plain single pass) keeps the whole notch. The pre-conditioning graph's
+mains notches (fundamental and
 second harmonic, both pairs with a measured centre) and its CRT notch are
 gated too (`modules/notch_spans_pre.py`): the graph is rendered once without
 them (the clean graph), each tone's notch then runs alone over that output in
@@ -2203,14 +2239,15 @@ its own hum series and finds its own glitch train.
   hum spans in its whole-tape map (`two_pass_maps.whole_kinds`), warped like the
   group maps; before, its map held only event repair's kinds, so the subtraction
   logged "no hum span" there and acted on group renders alone. It acts on
-  multi-scene tapes, and on a one-scene tape only with `two_pass_wow_correct`
-  on: the plain single pass carries no defect map, so it subtracts no hum. A
+  multi-scene tapes, and on a one-scene tape that renders as the incumbent
+  (`two_pass_one_scene_regions` or `two_pass_wow_correct`): the plain single
+  pass carries no defect map, so it subtracts no hum. A
   tape whose repair events are all skipped (inaudible clicks) keeps only the hum
   in that map, so the hum key never switches the whole-file repair off. With the
   key off the incumbent's map, strategy and cache key keep their bytes
-  (`tests/unit/test_v152_hum_whole.py`). A one-scene tape without wow correction
-  still runs the plain single pass, which carries no map, so the key is not one
-  of the confirm driver's `SINGLE_PASS_KEYS`.
+  (`tests/unit/test_v152_hum_whole.py`). The key is not one of the confirm
+  driver's `SINGLE_PASS_KEYS`: with one-scene regions on the driver renders
+  every input anyway, and with them off the plain single pass carries no map.
 
 Not done yet:
 
@@ -2316,8 +2353,9 @@ one material trip (`hiss_pause_margin_db`) and five strict trips. On 12 of
 
 **Region choice** (`two_pass_region_select`, true, and
 `two_pass_region_candidates`, engines or preset names, `planned_apl` and
-`planned_cathar` by default). The whole tape is rendered once more per candidate (the incumbent's
-own plain engine is skipped). Preset children use the video's duration just
+`planned_cathar` by default). The whole tape is rendered once more per
+candidate of the mode's engine (the incumbent's own plain engine is skipped).
+Preset children use the video's duration just
 as the incumbent does. Each render is cut at every group's pieces and
 joins its gate as `region_<name>`, so a kept region keeps its whole-tape
 context.
@@ -2863,8 +2901,9 @@ The splice still checks each original sample against the threshold.
 ### Two-pass v2 status
 
 Since v1.5.2 the planned whole-tape versions are the default. Every other
-v1.5.1 key that can change the output is off on its own; `separator_cache_enable` and `two_pass_concurrent_cathar` are
-on and speed-only (the same samples, see "Model cache" and "Concurrent cathar
+v1.5.1 key that can change the output is off on its own;
+`separator_cache_enable` and `two_pass_concurrent_cathar` are on and
+speed-only (the same samples, see "Model cache" and "Concurrent cathar
 renders"). The ear's confirmation campaign
 (`scripts/confirm_two_pass_presets.py --feature KEY[=VALUE]`) stands at:
 
@@ -2890,6 +2929,7 @@ renders"). The ear's confirmation campaign
 | `tracked_print_bounded` | tripped (TPB, 0 material, 14 strict): off |
 | `two_pass_control_curves` | off: the tuner learned an empty table |
 | `two_pass_region_select` | on: part of the planned default (v1.5.2) |
+| `two_pass_one_scene_regions` | on (v1.5.2): no ear screen yet |
 | `two_pass_model_switch` | tripped (MODEL, 0 material, 3 strict): off |
 | `two_pass_model_candidates` | MODELS tripped. The list stays empty. |
 | `two_pass_gate_whole_file_check` | tripped (0 material, 2 strict): off |

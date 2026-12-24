@@ -15,8 +15,9 @@ either side (`pad_samples`; a wider `two_pass_pad_s` stands), with the whole tap
 A switched choice the gate keeps is blended over the group's scenes in the gain domain (`modules/region_blend.py`), not
 crossfaded as a waveform.
 
-`two_pass_region_select` (off). The whole tape is rendered once more per `two_pass_region_candidates` entry (an engine
-or a preset; the incumbent's own engine is skipped); each group's span of each render joins its gate as `region_<name>`
+`two_pass_region_select` (on). The whole tape is rendered once more per `two_pass_region_candidates` entry (an engine
+or a preset; the incumbent's own engine is skipped, and a fixed mode takes only its own engine's entries,
+`modules/two_pass_region.py`); each group's span of each render joins its gate as `region_<name>`
 and a kept one is blended in the same way. The renders are sample-aligned with the incumbent, so a region keeps its
 whole-tape context.
 
@@ -35,6 +36,7 @@ from . import two_pass_presets as presets
 from .tonal_persistence import material_is_music
 from .two_pass_group_presets import candidate_key
 from .two_pass_maps import timeline_enabled, write_timeline
+from .two_pass_region import region_candidates, takes_engine
 from .two_pass_skip import same_as_incumbent
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
@@ -149,7 +151,7 @@ def add_switches(group, source, folder, rate, incumbent):
         return
     seen, held = _tp()._engine_render_keys(group, source), {incumbent_signature(incumbent)}
     for name, spec in choices().items():
-        if _tp()._engine_available(spec[0]):
+        if takes_engine(spec[0]) and _tp()._engine_available(spec[0]):
             _switch_one(group, (source, Path(folder)), (name, spec), (seen, held, incumbent))
 
 
@@ -236,7 +238,7 @@ def render_alternates(original, folder, incumbent, duration, held=None):
     if not cfg.TWO_PASS_REGION_SELECT:
         return {}
     rendered = {}
-    for name in cfg.TWO_PASS_REGION_CANDIDATES:
+    for name in region_candidates():
         wav = _alternate_held(original, Path(folder), incumbent, (name, duration), held)
         if wav is not None:
             rendered[name] = wav
@@ -251,7 +253,7 @@ def start_cathar_alternate(held):
 def start_cathar_alternates(held):
     """Starts every runnable cathar region candidate on `held`'s worker, in candidate order."""
     dummy = _tp().Incumbent(Path(held["original"]), {}, engine=held.get("engine", APL))
-    for name in cfg.TWO_PASS_REGION_CANDIDATES:
+    for name in region_candidates():
         engine, overrides = _alternate_spec(name)
         if engine == CATHAR and _runnable(engine, overrides, dummy):
             ram_gb = two_pass_parallel.need_gb(float(held["duration"] or 0.0), CATHAR)
@@ -264,7 +266,7 @@ def start_apl_prep(held):
     """CPU-only scan and pre-conditioning of each APL region candidate, beside the incumbent."""
     if _apl_prep_short(held):
         return
-    for name in cfg.TWO_PASS_REGION_CANDIDATES:
+    for name in region_candidates():
         _submit_apl_prep(held, name)
 
 
@@ -311,7 +313,7 @@ def render_apl_beside(held):
     """APL region candidates on this thread while the cathar incumbent runs on the worker."""
     original, folder, duration = held["original"], Path(held["folder"]), held["duration"]
     dummy = _tp().Incumbent(Path(original), {}, engine=CATHAR)
-    for name in cfg.TWO_PASS_REGION_CANDIDATES:
+    for name in region_candidates():
         engine, _overrides = _alternate_spec(name)
         if engine == APL:
             held.setdefault("early", {})[name] = _alternate(original, folder, dummy, (name, duration))

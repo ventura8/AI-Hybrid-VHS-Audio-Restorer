@@ -77,6 +77,7 @@ NON_RENDER_KEYS = (
     "two_pass_model_switch",
     "two_pass_region_select",
     "two_pass_region_candidates",
+    "two_pass_one_scene_regions",
     "two_pass_blend_ramp_s",
     # The engine pick's route (judge.prefer) chooses among renders, never changes one.
     "ear_judge_prefer_music",

@@ -245,7 +245,7 @@ def test_two_pass_reads_the_file_the_incumbent_scans(tmp_path, time_map, read_na
     expected = tmp_path / read_name
     with (
         patch.object(two_pass, "_segmentation", return_value=Segmentation(RATE, scenes, [])),
-        patch.object(two_pass, "_log_scenes"),
+        patch.object(two_pass.two_pass_region, "log_plan"),
         patch.object(two_pass.wow_correct, "apply", return_value=corrected),
         patch.object(two_pass, "_tape_scan", side_effect=_tape_scan),
         patch.object(two_pass, "render_incumbent", side_effect=_incumbent),

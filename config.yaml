@@ -1329,8 +1329,8 @@ mono_to_stereo: true
 # channel state, speech or music) every 100 ms, and cuts it into scenes where
 # the VHS noise, the damage or the programme changes. Pass 2 renders each group
 # of alike scenes with its own settings and, in auto, its own engine, then
-# crossfades the seams. A tape that reads as one scene keeps the single pass
-# byte for byte. Off: the single pass everywhere. Applies to auto,
+# crossfades the seams. A tape that reads as one scene is one region of its own
+# (two_pass_one_scene_regions). Off: the single pass everywhere. Applies to auto,
 # auto_pure_linear and cathar. See docs/configuration.md, "Two-pass".
 # ------------------------------------------------------------------------------
 two_pass_enable: true
@@ -1574,6 +1574,8 @@ two_pass_parallel: true
 # padded scenes) reaches this many seconds: the judge reads nothing under its
 # 15 s window, so a shorter group's preset renders could never win.
 two_pass_preset_min_s: 15.0
+# Entries here go over the shipped presets by name; a shipped one left out is
+# still there.
 two_pass_presets:
   # Two-pass v2's planned render: the whole tape once, repaired at pass 1's
   # events, its notches and noise print following pass 1's readings.
@@ -1728,9 +1730,20 @@ two_pass_search_knobs:
 two_pass_model_switch: false
 # Per-region choice between whole-tape renders: each entry (an engine or a
 # preset) renders the whole tape once; each group's span of it joins the gate.
-# On since v1.5.2 with the two planned versions.
+# On since v1.5.2 with the two planned versions. auto compares both; cathar
+# compares only cathar versions and auto_pure_linear only its own. A blank or
+# invalid list reads as the shipped one, [] compares none. A config that sets
+# this false and names neither two_pass_gate_strict nor two_pass_gate_defects
+# (v1.5.1's own file) keeps those two off as well.
 two_pass_region_select: true
 two_pass_region_candidates: [planned_apl, planned_cathar]
+# A tape pass 1 reads as one scene is one region: its whole single pass is the
+# safe version, and the versions above are rendered and held against it by the
+# same gate. It costs those renders on every such tape of 15 s or more, so it
+# takes about as long as a tape with several scenes. Off: such a tape runs the
+# single pass alone, byte for byte. No effect with two_pass_region_select off
+# or apl_music_stem_path on.
+two_pass_one_scene_regions: true
 # The gain-domain blend's raised-cosine ramp at each switched region's edge
 # (modules/region_blend.py), 0.2-1 s.
 two_pass_blend_ramp_s: 0.5

@@ -36,7 +36,7 @@ def test_many_scenes_with_no_scene_corrected_scan_the_source_itself(tmp_path, mo
     scanned = []
     segmentation = Segmentation(RATE, [_scene(0, RATE // 2), _scene(RATE // 2, RATE)], [])
     with mock.patch.object(two_pass, "_segmentation", return_value=segmentation), mock.patch.object(two_pass, "log_msg"):
-        with mock.patch.object(two_pass, "_log_scenes"), mock.patch.object(wow_correct, "correct_span", return_value=None):
+        with mock.patch.object(two_pass.two_pass_region, "log_plan"), mock.patch.object(wow_correct, "correct_span", return_value=None):
             with mock.patch.object(two_pass, "_tape_scan", side_effect=_recorder(scanned)):
                 assert two_pass.run("auto", tmp_path, source, tmp_path / "v.mkv", tmp_path / "out.mkv", 1.0) is False
     assert scanned == [source]
@@ -52,7 +52,7 @@ def test_many_scenes_with_the_key_off_never_call_correct_file(tmp_path, monkeypa
     segmentation = Segmentation(RATE, [_scene(0, RATE // 2), _scene(RATE // 2, RATE)], [])
     refused = mock.Mock(side_effect=AssertionError("written"))
     with mock.patch.object(two_pass, "_segmentation", return_value=segmentation), mock.patch.object(two_pass, "log_msg"):
-        with mock.patch.object(two_pass, "_log_scenes"), mock.patch.object(wow_correct, "correct_file", refused):
+        with mock.patch.object(two_pass.two_pass_region, "log_plan"), mock.patch.object(wow_correct, "correct_file", refused):
             with mock.patch.object(two_pass, "_tape_scan", return_value=("hybrid", {})) as scan:
                 assert two_pass.run("auto", tmp_path, source, tmp_path / "v.mkv", tmp_path / "out.mkv", 1.0) is False
     assert scan.call_args.args[1] == source
