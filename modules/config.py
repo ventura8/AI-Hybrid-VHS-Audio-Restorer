@@ -885,7 +885,7 @@ _BOOL_CONFIG_FIELDS = (
     ("cathar_dereverb_wpe", True),
     # Two-pass restoration (v1.5.0, the user 2026-12-01: "default ... 2 pass"): pass 1 maps the whole tape's VHS noise
     # and damage, pass 2 renders each scene group with its own settings and, in auto, its own engine. A tape that reads
-    # as one scene runs the single pass unchanged, byte for byte.
+    # as one scene is one region of its own (`two_pass_one_scene_regions`).
     ("two_pass_enable", True),
     # The burst ceiling (apl_burst_ceiling, off) holds the gaps no deeper than the hiss the neural stage keeps under
     # the programme, so the hiss cannot follow the words (the pump on abc-primetime). Inert while the stage is off.
@@ -980,8 +980,12 @@ _BOOL_CONFIG_FIELDS = (
     ("two_pass_concurrent_cathar", True),
     ("two_pass_parallel", True),
     # Per-region choice between whole-tape renders (`two_pass_region_candidates`), through the same gate and blend.
-    # Off until the ear confirms it.
+    # On since v1.5.2. A configuration that turns it off and names neither gate key (v1.5.1's own file) also keeps
+    # `two_pass_gate_strict` and `two_pass_gate_defects` off (two_pass_presets.older_gate_defaults).
     ("two_pass_region_select", True),
+    # A tape pass 1 reads as one scene is one region (modules/two_pass_region.py): the same whole-tape versions gated
+    # against its whole single pass, with the same fallbacks. Off: the plain single pass, byte for byte.
+    ("two_pass_one_scene_regions", True),
     # The reference suppressor's print follows the tape inside a two-pass render (modules/reference_suppress.py):
     # its level scaled per frame by pass 1's hiss floor, raised per bin at change points by the SPP tracker
     # (modules/spp_noise_tracker.py), never under the whole-file print. Off until the AI ear confirms it. Since v1.5.2 it
@@ -1420,6 +1424,7 @@ def _apply_user_config(defaults, user_config):
     defaults["vocal_mix_volume"] = _normalize_mix_volume(defaults.get("vocal_mix_volume"), "vocal_mix_volume")
     defaults["background_mix_volume"] = _normalize_mix_volume(defaults.get("background_mix_volume"), "background_mix_volume")
     _normalize_typed_config_fields(defaults)
+    defaults.update(_two_pass_presets.older_gate_defaults(user_config, defaults["two_pass_region_select"]))
     _model_switch.normalize(defaults)
     _two_pass_search.normalize(defaults, known)
     return True
@@ -1520,8 +1525,9 @@ def _load_config():
         # The strength search's knobs and grids per engine (modules/two_pass_search.py), cheap knobs first.
         "two_pass_search_knobs": _two_pass_search.default_knobs(),
         # The whole-tape renders `two_pass_region_select` chooses between per region: engines or preset names; the
-        # incumbent's own plain engine is skipped.
-        "two_pass_region_candidates": ["planned_apl", "planned_cathar"],
+        # incumbent's own plain engine is skipped, and a fixed mode compares only its own engine's
+        # (modules/two_pass_region.py). Blank or invalid reads as this list; [] means none.
+        "two_pass_region_candidates": list(_two_pass_presets.REGION_CANDIDATES),
         # Set only in a switched child's overlay (modules/tape_context.py): the folder of the whole tape's prints.
         "tape_context_dir": "",
         # Set only in the overlay of a two-pass render judging a named model (model_switch.marked): a missing or
@@ -1884,6 +1890,7 @@ TWO_PASS_WOW_CORRECT = bool(CONFIG.get("two_pass_wow_correct", False))
 TWO_PASS_WOW_HUM_CONFIRM = bool(CONFIG.get("two_pass_wow_hum_confirm", False))
 TWO_PASS_MODEL_SWITCH = bool(CONFIG.get("two_pass_model_switch", False))
 TWO_PASS_REGION_SELECT = bool(CONFIG.get("two_pass_region_select", True))
+TWO_PASS_ONE_SCENE_REGIONS = bool(CONFIG.get("two_pass_one_scene_regions", True))
 TWO_PASS_REGION_CANDIDATES = list(CONFIG.get("two_pass_region_candidates") or [])
 TWO_PASS_BLEND_RAMP_S = float(CONFIG.get("two_pass_blend_ramp_s", 0.5))
 TAPE_CONTEXT_DIR = str(CONFIG.get("tape_context_dir") or "")

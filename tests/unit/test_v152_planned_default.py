@@ -12,6 +12,7 @@ from tests.unit.two_pass_fakes import load_child_config
 PLANNED = {
     "two_pass_region_select": True,
     "two_pass_region_candidates": ["planned_apl", "planned_cathar"],
+    "two_pass_one_scene_regions": True,
     "two_pass_gate_strict": True,
     "two_pass_gate_defects": True,
     "two_pass_engine_candidate": False,
@@ -69,7 +70,8 @@ def test_dropping_the_three_entries_turns_it_on(tmp_path, monkeypatch):
     assert set(loaded.TWO_PASS_REGION_CANDIDATES) <= set(loaded.TWO_PASS_PRESETS)
 
 
-def test_the_first_entry_alone_is_not_enough(tmp_path, monkeypatch):
+def test_the_old_preset_table_does_not_hide_the_planned_versions(tmp_path, monkeypatch):
     settings = {key: value for key, value in COPIED_V151.items() if key != "two_pass_region_candidates"}
     loaded = _copied_config(monkeypatch, tmp_path / "old.yaml", {**settings, "two_pass_region_select": True})
-    assert loaded.TWO_PASS_REGION_CANDIDATES == []
+    assert loaded.TWO_PASS_REGION_CANDIDATES == PLANNED["two_pass_region_candidates"]
+    assert set(loaded.TWO_PASS_REGION_CANDIDATES) <= set(loaded.TWO_PASS_PRESETS)

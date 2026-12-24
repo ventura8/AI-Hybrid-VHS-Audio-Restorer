@@ -13,6 +13,7 @@ import soundfile as sf
 
 from . import config as cfg
 from . import hygiene
+from .two_pass_region import region_candidates
 from .utils import log_msg
 
 WAVS_PER_RENDER = 20
@@ -24,7 +25,7 @@ def whole_tape_renders():
     """How many times pass 2 renders the tape's whole length: the incumbent, then each region candidate, or without
     region selection each candidate the groups render (together they cover the tape once each)."""
     if cfg.TWO_PASS_REGION_SELECT:
-        return 1 + len(cfg.TWO_PASS_REGION_CANDIDATES)
+        return 1 + len(region_candidates())
     return 1 + int(cfg.TWO_PASS_ENGINE_CANDIDATE) + int(cfg.TWO_PASS_ENGINE_EAR_PICK) + len(cfg.TWO_PASS_CANDIDATES)
 
 

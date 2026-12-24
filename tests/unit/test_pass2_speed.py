@@ -257,3 +257,17 @@ def test_settle_scans_each_array_once_and_keeps_the_samples(monkeypatch):
     assert len(scanned) > verified_settle.SCANS_KEPT
     assert len({id(audio) for audio in scanned}) == len(scanned)
     assert verified_settle._SCANS.get() is None
+
+
+def test_cathar_routed_auto_still_overlaps_a_planned_apl_child(monkeypatch):
+    """A preset child reads no prep, but its render still runs beside the cathar incumbent."""
+    from modules import two_pass_region
+
+    monkeypatch.setattr(two_pass_parallel.cfg, "TWO_PASS_REGION_SELECT", True)
+    engines = {"p_apl": two_pass_parallel.APL, "p_cathar": two_pass_parallel.CATHAR}
+    monkeypatch.setattr(two_pass_region, "region_candidates", lambda: list(engines))
+    monkeypatch.setattr(two_pass_region, "candidate_engine", engines.get)
+    assert not two_pass_parallel._apl_prep_wanted(two_pass_parallel.CATHAR)
+    assert two_pass_parallel._versions_beside(two_pass_parallel.CATHAR)
+    monkeypatch.setattr(two_pass_region, "region_candidates", lambda: ["p_cathar"])
+    assert not two_pass_parallel._versions_beside(two_pass_parallel.CATHAR)

@@ -1,10 +1,11 @@
 """The local step's one-scene skip for the two-pass confirmation driver (`confirm_two_pass_presets.py`).
 
-A tape pass 1 reads as one scene takes the single pass, and a key that only two-pass reads (the defect-map repairs:
-`two_pass_notch_spans`, `two_pass_buzz_repair`, `two_pass_buzz_template`, `two_pass_whole_repair`) cannot reach it,
-so its candidate render is the same audio whichever of those keys a screen sets. The local step renders all 18 local
-tapes for every screen; with this skip a one-scene tape's candidate render is reused from an earlier screen when the
-tape's fingerprint matches, and only rendered when none does (its render then seeds the pool).
+With `two_pass_one_scene_regions` off, a tape pass 1 reads as one scene takes the single pass, and a key that only
+two-pass reads (the defect-map repairs: `two_pass_notch_spans`, `two_pass_buzz_repair`, `two_pass_buzz_template`,
+`two_pass_whole_repair`) cannot reach it, so its candidate render is the same audio whichever of those keys a screen
+sets. The local step renders all 18 local tapes for every screen; with this skip a one-scene tape's candidate render is
+reused from an earlier screen when the tape's fingerprint matches, and only rendered when none does (its render then
+seeds the pool).
 
 The fingerprint of a one-scene tape is the SHA-256 of: the candidate checkout's commit and its uncommitted change to
 the code paths, the candidate's config with no `--feature` key (the presets, the search settings and the mode kept),
@@ -14,8 +15,10 @@ fresh one, so the verdict reads the same files it would have read.
 
 The skip is refused (every tape rendered as before) unless every `--feature` key is one of SKIP_KEYS, none is in
 `confirm_presets_inputs.SINGLE_PASS_KEYS` or names wow, declip, control curves or the tracked print (each acts on a
-one-scene tape), no preset or search is set and `--all-inputs` is off. A tape whose scene count is not exactly 1 (2+
-or an error entry) is always rendered.
+one-scene tape), no preset or search is set and every input is not rendered anyway (`--all-inputs`, or
+`two_pass_one_scene_regions` on in either side's configuration, the default since v1.5.2: such a tape then takes the
+planned renders, which those keys reach). A tape whose scene count is not exactly 1 (2+ or an error entry) is always
+rendered.
 """
 
 import hashlib

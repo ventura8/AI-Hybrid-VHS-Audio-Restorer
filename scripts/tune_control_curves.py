@@ -40,7 +40,7 @@ scoring, the v4 judgement with its constraints and vetoes, the corpus guard, the
   and, with `--apply-to config.yaml`, set as that file's `two_pass_control_table` line. It ships only
   on the ear's confirmation (AGENTS.md): the IA corpus and realistic-v2 runs still follow.
 
-A tape the two-pass gate keeps as one scene, or whose rows never reach a cell, renders the incumbent's
+A tape whose regions all keep the single pass, or whose rows never reach a cell, renders the incumbent's
 samples: the loop's inert hash sets those moves aside unscored.
 
     python -m scripts.tune_control_curves [--engine apl|cathar] [--tapes tata.json] [--corpus ia_heldout.json]

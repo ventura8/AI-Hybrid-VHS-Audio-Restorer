@@ -44,7 +44,7 @@ def _run(tmp_path, monkeypatch, scenes, apply_result):
     refused = mock.Mock(side_effect=AssertionError("rendered"))
     segmentation = Segmentation(RATE, scenes, [])
     with mock.patch.object(two_pass, "_segmentation", return_value=segmentation), mock.patch.object(two_pass, "log_msg"):
-        with mock.patch.object(two_pass, "write_single_pass_timeline"), mock.patch.object(two_pass, "_log_scenes"):
+        with mock.patch.object(two_pass, "write_single_pass_timeline"), mock.patch.object(two_pass.two_pass_region, "log_plan"):
             with mock.patch.object(two_pass.wow_correct, "apply", return_value=apply_result):
                 with mock.patch.object(two_pass, "_tape_scan", return_value=("hybrid", {"mode": "hybrid"})):
                     with mock.patch.object(two_pass, "render_incumbent", refused), mock.patch.object(two_pass, "_mux", refused):

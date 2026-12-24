@@ -128,6 +128,7 @@ READ_SITES = {
         "TWO_PASS_PRESETS",
         {
             "two_pass_maps.py:_region_overrides",
+            "two_pass_region.py:candidate_engine",
             "two_pass_group_presets.py:*",
             "two_pass_switch.py:_alternate_spec",
             "preset_render.py:main",
@@ -195,6 +196,7 @@ READ_SITES = {
             "two_pass_disk.py:whole_tape_renders",
             "two_pass.py:*",
             "two_pass_maps.py:_region_overrides",
+            "two_pass_region.py:*",
             "two_pass_switch.py:*",
             "batch_jobs.py:presets_enabled",
             "two_pass_stamps.py:<module>",
@@ -202,14 +204,9 @@ READ_SITES = {
     ),
     "two_pass_region_candidates": (
         "TWO_PASS_REGION_CANDIDATES",
-        {
-            "two_pass_disk.py:whole_tape_renders",
-            "two_pass_maps.py:_region_overrides",
-            "two_pass_switch.py:*",
-            "two_pass_parallel.py:_apl_prep_wanted",
-            "two_pass_stamps.py:<module>",
-        },
+        {"two_pass_region.py:*", "two_pass_stamps.py:<module>"},
     ),
+    "two_pass_one_scene_regions": ("TWO_PASS_ONE_SCENE_REGIONS", {"two_pass_region.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_blend_ramp_s": ("TWO_PASS_BLEND_RAMP_S", {"two_pass_switch.py:*", "two_pass_stamps.py:<module>"}),
     # The tracked print and the control curves act in the reference suppressor and the pause fill, both after the
     # neural stage. Two-pass writes their timeline and stamps finished renders with the active cap revision.

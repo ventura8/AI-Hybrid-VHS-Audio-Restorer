@@ -18,9 +18,11 @@ form a group. Pass 2 renders each group as one file:
 The renders are cut back to their scenes and joined with a raised-cosine crossfade of
 `two_pass_crossfade_s` at each seam (inside the padding, so both sides are real renders of the
 same audio), then synchronised and muxed once, as the single pass does. A tape that reads as
-one scene returns False here and runs the single pass unchanged, byte for byte; with `two_pass_control_curves` or
-`two_pass_tracked_print` on it first writes the whole-tape timeline into the work folder, so the single pass's stages
-follow pass 1's rows (a zero table still keeps the bytes).
+one scene is one region, its whole single pass the incumbent (`two_pass_one_scene_regions`, on;
+`modules/two_pass_region.py`). With that key off it returns False here and runs the single pass
+unchanged, byte for byte; with `two_pass_control_curves` or `two_pass_tracked_print` on it first
+writes the whole-tape timeline into the work folder, so the single pass's stages follow pass 1's
+rows (a zero table still keeps the bytes).
 
 The single pass is the incumbent (2026-12-01: the ear read v1.5.0's two-pass worse than it on
 three Tata tapes, SOTI's pause hiss tail +3.9 dB, Gaudeamus5's pump +13.3, Vaccin's hiss under
@@ -32,7 +34,7 @@ is. In auto the incumbent runs the engine with the whole tape's AUTO strategy, a
 `processing._process_auto_mode` does. APL's music stem path (`apl_music_stem_path`, off by
 default) is not used inside two-pass: `render` runs the mode's `restore_step`.
 
-`two_pass_model_switch` and `two_pass_region_select` (both off) add candidates to the same gate and join a kept one
+`two_pass_model_switch` (off) and `two_pass_region_select` (on) add candidates to the same gate and join a kept one
 through the gain-domain blend (`modules/two_pass_switch.py`, `modules/region_blend.py`).
 """
 
@@ -56,6 +58,7 @@ from . import (
     two_pass_disk,
     two_pass_fallback,
     two_pass_parallel,
+    two_pass_region,
     two_pass_reuse,
     two_pass_search,
     two_pass_sha,
@@ -497,12 +500,6 @@ def _sync_method(groups):
     return "dtw" if "dtw" in methods else next(iter(methods - {None}), None)
 
 
-def _log_scenes(segmentation, rate):
-    for index, scene in enumerate(segmentation.scenes):
-        start, stop = scene.seconds(rate)
-        log_msg(f"    [Two-pass] Scene {index + 1}: {start:8.1f}-{stop:8.1f} s {scene.reason:9s} cluster {scene.cluster} {scene.route}")
-
-
 @timed("pass 1")
 def _segmentation(original, work_dir):
     analysis = vhs_analysis.analyse(original, work_dir, config.TWO_PASS_HOP_MS / 1000.0)
@@ -765,15 +762,16 @@ def _restored(groups, incumbent, original_wav, folder, rate):
 
 @timed_run
 def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur):
-    """Pass 1 and pass 2 for one tape; False when the tape is one scene (or no engine applies) and the single pass runs.
+    """Pass 1 and pass 2 for one tape; False when the single pass is to run: no engine applies, or the tape is one scene
+    and is not taken as one region (`two_pass_region.one_scene_is_region`, `two_pass_one_scene_regions`).
 
     The preconditions are checked before the whole-tape incumbent is rendered, so a tape two-pass cannot take costs no
     render; should the groups still fail after it, the incumbent (the single pass itself) is muxed. With
     `two_pass_wow_correct` every later step (the scans, the renders, the sync reference) reads the scenes'
     wow-corrected source (`wow_correct.corrected_or_none`), which keeps each scene's length, or the source itself when
-    no scene was corrected; off, it reads `original_wav` itself. A one-scene tape with the key on is the single pass on
-    its wow-corrected source (`_one_scene_wow`); with the key off it returns False before anything is read or written,
-    so its output keeps its bytes.
+    no scene was corrected; off, it reads `original_wav` itself. A one-scene tape that is no region is, with the wow key
+    on, the single pass on its wow-corrected source (`_one_scene_wow`); off, it returns False before anything is read
+    or written, so its output keeps its bytes.
     """
     _SCAN_MEMO.clear()
     two_pass_sha.clear()
@@ -783,24 +781,30 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
     caches = (two_pass_stage_share.job(work_dir), separator_cache.hold_job())
     with two_pass_cathar_auto.running(mode), clip_tape(original_wav), caches[0], caches[1]:
         segmentation = _segmentation(original_wav, work_dir)
-        if len(segmentation.scenes) < 2:
-            log_msg("  [Two-pass] Pass 1: one scene: the single pass runs on the whole tape.")
-            return one_scene(mode, work_dir, original_wav, segmentation, (video_path, final_output_video, video_dur))
-        log_msg(f"  [Two-pass] Pass 1: {len(segmentation.scenes)} scenes, {len(segmentation.events)} short events.")
-        _log_scenes(segmentation, segmentation.rate)
-        source_wav = original_wav
-        original_wav = wow_correct.corrected_or_none(original_wav, work_dir, segmentation) or source_wav
-        tape_engine, tape_strategy = _tape_scan(mode, original_wav)
-        if not _applies(mode, tape_engine):
-            wow_correct.discard(original_wav, source_wav)
-            return False
-        _log_ignored_keys()
-        folder = Path(work_dir) / "two_pass"
-        two_pass_disk.warn_if_short(original_wav, folder)
-        tape = (tape_engine, tape_strategy, video_dur)
-        restored, sync_method = _tape_and_groups(mode, original_wav, folder, segmentation, tape)
-        _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))
-        return True
+        outputs = (video_path, final_output_video, video_dur)
+        if len(segmentation.scenes) >= 2 or two_pass_region.one_scene_is_region(segmentation):
+            return _run_regions(mode, work_dir, original_wav, segmentation, outputs)
+        log_msg("  [Two-pass] Pass 1: one scene: the single pass runs on the whole tape.")
+        return one_scene(mode, work_dir, original_wav, segmentation, outputs)
+
+
+def _run_regions(mode, work_dir, source_wav, segmentation, outputs):
+    """Pass 2 over the scene groups, or over a one-scene tape as one group; False when no engine of two-pass applies (a
+    one-scene tape then takes `one_scene`, as with its key off)."""
+    two_pass_region.log_plan(segmentation)
+    original_wav = wow_correct.corrected_or_none(source_wav, work_dir, segmentation) or source_wav
+    tape_engine, tape_strategy = _tape_scan(mode, original_wav)
+    if not _applies(mode, tape_engine):
+        wow_correct.discard(original_wav, source_wav)
+        two_pass_region.log_single_pass(segmentation)
+        return len(segmentation.scenes) == 1 and one_scene(mode, work_dir, source_wav, segmentation, outputs)
+    _log_ignored_keys()
+    two_pass_region.log_left_out()
+    folder = Path(work_dir) / "two_pass"
+    two_pass_disk.warn_if_short(original_wav, folder)
+    restored, sync_method = _tape_and_groups(mode, original_wav, folder, segmentation, (tape_engine, tape_strategy, outputs[2]))
+    _mux(work_dir, original_wav, restored, sync_method, outputs)
+    return True
 
 
 def _tape_and_groups(mode, original_wav, folder, segmentation, tape):
@@ -906,7 +910,7 @@ def _queue_prepared(worker, mode, groups, sources, rate, tape, duration):
 
 
 def one_scene(mode, work_dir, original_wav, segmentation, outputs):
-    """A one-scene tape: True when `_one_scene_wow` rendered it on the corrected tape (its incumbent folder holds the
+    """A one-scene tape that is no region: True when `_one_scene_wow` rendered it on the corrected tape (its incumbent folder holds the
     warped timeline, `two_pass_maps.write_timeline`); else the raw tape's timeline for the single pass, which reads the
     raw tape (`write_single_pass_timeline`), and False. With the wow key off nothing is read first, so the bytes stay."""
     if _one_scene_wow(mode, work_dir, original_wav, segmentation, outputs):

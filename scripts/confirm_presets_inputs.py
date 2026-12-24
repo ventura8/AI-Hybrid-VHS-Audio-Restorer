@@ -1,9 +1,12 @@
 """Which inputs the two-pass confirmation driver renders in its ia and rv2 steps (`--all-inputs`).
 
 By default ia and rv2 (rv2joined included) render the candidate only on inputs pass 1 reads as 2 or more scenes and
-count a one-scene input as identical, proven once per set by a skip proof: a one-scene input returns to the single
-pass byte for byte, so a two-pass preset cannot change it. A key that also changes the single pass (the scanner's
-CRT search, its mains vote, the azimuth estimate) breaks that premise: its one-scene inputs move too.
+count a one-scene input as identical, proven once per set by a skip proof: with `two_pass_one_scene_regions` off a
+one-scene input returns to the single pass byte for byte, so a two-pass preset cannot change it. With that key on (the
+default since v1.5.2) a one-scene tape is compared region by region like any other, so no input may be skipped:
+`every_input_needed` reads both sides' configurations and the driver then runs as under `--all-inputs`. A key that also
+changes the single pass (the scanner's CRT search, its mains vote, the azimuth estimate) breaks that premise: its
+one-scene inputs move too.
 
 `--all-inputs` renders every input of those steps on both sides and skips the scene count and the skip proof. The
 mode is recorded in the run folder's `inputs_mode.json` (`{"ia": "all", "rv2": "all"}`), written only when the switch
@@ -23,12 +26,16 @@ belongs here too. A segmenter switch also needs every input because the default 
 import json
 from pathlib import Path, PureWindowsPath
 
+import yaml
+
 from scripts.confirm_presets_feature import half
 from scripts.confirm_presets_tally import STEP_COMPLETE
 
 MODE_FILE = "inputs_mode.json"
 ALL = "all"
 SKIPPING_STEPS = ("ia", "rv2")
+ONE_SCENE_KEY = "two_pass_one_scene_regions"
+OFF_WORDS = ("false", "off", "no", "0")
 SINGLE_PASS_KEYS = (
     "crt_detect_mode",
     "scanner_mains_vote",
@@ -48,6 +55,26 @@ SINGLE_PASS_KEYS = (
     "cathar_declip_first",
     "declip_verdict",
 )
+
+
+def _on(settings, key, missing):
+    """A switch of a parsed config.yaml, `missing` when the file lacks it; an unclear value reads as on, which only
+    renders more."""
+    return str(settings.get(key, missing)).strip().lower() not in OFF_WORDS
+
+
+def one_scene_regions(text, missing):
+    """Whether the config.yaml `text` gives a one-scene tape the region gate (`modules/two_pass_region.py`). `missing` is
+    what the checkout reads for an absent `two_pass_one_scene_regions`: False for one made before the key."""
+    settings = yaml.safe_load(text) or {}
+    switches = (_on(settings, "two_pass_enable", True), _on(settings, "two_pass_region_select", True))
+    return all(switches) and _on(settings, ONE_SCENE_KEY, missing) and settings.get("two_pass_region_candidates") != []
+
+
+def every_input_needed(candidate, incumbent):
+    """Whether either side's configuration can change a one-scene input, so that none may be counted identical unseen.
+    An incumbent file without the key is an older checkout's, which has no such path."""
+    return one_scene_regions(candidate, True) or one_scene_regions(incumbent, False)
 
 
 def add_argument(parser):

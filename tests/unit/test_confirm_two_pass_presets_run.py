@@ -51,7 +51,8 @@ def test_every_step_writes_its_verdict(world, monkeypatch):
     out, _log, calls = _full_run(world, monkeypatch)
     summary = json.loads((out / "local_verdict.json").read_text(encoding="utf-8"))["summary"]
     assert {key: summary[key] for key in ("scored", "of", "tripped", "hiss_worse")} == {"scored": 2, "of": 2, "tripped": 0, "hiss_worse": 0}
-    assert next(out.glob("cand_*/config.yaml")).read_text(encoding="utf-8") == 'process_mode: auto\ntwo_pass_candidates: ["apl_v10"]\n'
+    config = next(out.glob("cand_*/config.yaml")).read_text(encoding="utf-8")
+    assert config == 'process_mode: auto\ntwo_pass_candidates: ["apl_v10"]\ntwo_pass_one_scene_regions: false\n'
     assert "tune_restoration.py" in json.dumps(calls)
 
 

@@ -26,6 +26,9 @@ import numpy as np
 
 APL, CATHAR = "auto_pure_linear", "cathar"
 ENGINES = (APL, CATHAR)
+# The shipped `two_pass_region_candidates`: the default and what a blank or invalid value falls back to.
+REGION_CANDIDATES = ("planned_apl", "planned_cathar")
+GATE_KEYS = ("two_pass_gate_strict", "two_pass_gate_defects")
 # Keys an overlay may not set: the overlay turns two-pass off itself and runs no presets of its own.
 PROTECTED_KEYS = ("two_pass_enable", "two_pass_candidates", "two_pass_presets")
 # Names that would collide with a group's render keys (the engines, the incumbent).
@@ -165,12 +168,13 @@ def _preset(name, spec, known):
 
 
 def normalize_presets(raw, known):
-    """The preset table: the shipped one when unset or invalid, invalid entries dropped with a warning."""
+    """The shipped presets with the valid entries of `raw` over them by name, so a table copied from an older release
+    never loses a preset added since; an invalid entry is dropped with a warning."""
     if not isinstance(raw, Mapping):
         if raw is not None:
             _warn(f"Invalid two_pass_presets={raw!r}; falling back to the shipped presets.")
         return default_presets()
-    return _valid_presets(raw, known)
+    return {**default_presets(), **_valid_presets(raw, known)}
 
 
 def _valid_presets(raw, known):
@@ -192,22 +196,31 @@ def normalize_candidates(raw, presets):
 def _known_names(raw, presets):
     names = []
     for name in raw:
-        if name not in presets:
-            _warn(f"two_pass_candidates: unknown preset {name!r} ignored.")
+        if not isinstance(name, str) or name not in presets:
+            _warn(f"two-pass candidates: unknown preset {name!r} ignored.")
         elif name not in names:
             names.append(name)
     return names
 
 
 def normalize_region_candidates(raw, presets):
-    """`two_pass_region_candidates`: engines or preset names, in order, each once; anything else dropped with a
-    warning. Unset reads as both engines."""
+    """`two_pass_region_candidates`: engines or preset names, in order, each once; an unknown one dropped with a
+    warning. Blank, not a list or nothing known in it reads as the shipped `REGION_CANDIDATES`; `[]` means none."""
     if raw is None:
-        return list(ENGINES)
-    if isinstance(raw, str) or not isinstance(raw, (list, tuple)):
-        _warn(f"Invalid two_pass_region_candidates={raw!r}; falling back to both engines.")
-        return list(ENGINES)
-    return _known_names(raw, {**{engine: None for engine in ENGINES}, **presets})
+        return list(REGION_CANDIDATES)
+    names = _known_names(raw, {**dict.fromkeys(ENGINES), **presets}) if isinstance(raw, (list, tuple)) else None
+    if names or raw in ([], ()):
+        return names
+    _warn(f"Invalid two_pass_region_candidates={raw!r}; falling back to {', '.join(REGION_CANDIDATES)}.")
+    return list(REGION_CANDIDATES)
+
+
+def older_gate_defaults(user_config, region_select):
+    """The gate defaults of a configuration written before v1.5.2's planned two-pass: `region_select` (its own value) off
+    and no gate key named, so both gates stay off as they were; `{}` (the shipped defaults) otherwise."""
+    if region_select or any(key in user_config for key in GATE_KEYS):
+        return {}
+    return dict.fromkeys(GATE_KEYS, False)
 
 
 def normalize(defaults, known):

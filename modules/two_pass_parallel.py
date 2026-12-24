@@ -18,7 +18,7 @@ from functools import partial
 import soundfile as sf
 
 from . import config as cfg
-from . import two_pass_concurrency, two_pass_fallback
+from . import two_pass_concurrency, two_pass_fallback, two_pass_region
 from .log_context import log_prefix
 from .utils import log_msg
 
@@ -79,8 +79,7 @@ def tape_renders(original, folder, engine, strategy, duration):
         from . import ram_reservations
 
         seconds = _seconds(original, duration)
-        need = _pair_gb(seconds, 1 + int(_apl_prep_wanted(engine)))
-        with ram_reservations.tape_pair(need) as admitted:
+        with ram_reservations.tape_pair(_beside_need_gb(engine, seconds)) as admitted:
             if admitted:
                 return _tape_beside(original, folder, engine, strategy, duration, incumbent_render)
     incumbent = incumbent_render()
@@ -140,17 +139,41 @@ def join_failed_tape(pending, failure):
 
 
 def _overlap_wanted(engine, original, duration):
-    """Whether a cathar whole-tape render may start beside this incumbent."""
-    from . import two_pass_switch
-
-    if not enabled() or not two_pass_switch.region_select_on():
+    """Whether a cathar whole-tape render, or an APL candidate's CPU prep alone, may start beside this incumbent."""
+    if not enabled() or not _versions_beside(engine):
         return False
     seconds = _seconds(original, duration)
+    return _both_fit(engine, seconds)
+
+
+def _both_fit(engine, seconds):
+    """Whether both engines' whole-tape renders fit at once; a refusal is logged."""
     needed = CATHAR if engine != CATHAR else APL
     if beside_ok(seconds, needed):
         return True
     log_msg("    [Two-pass] Whole-tape cathar does not fit beside APL; rendering in series.")
     return False
+
+
+def _versions_beside(engine):
+    """Whether region selection has work to overlap: never for a cathar incumbent without an APL candidate (cathar
+    mode), whose renders share the one cathar worker."""
+    from . import two_pass_switch
+
+    if not two_pass_switch.region_select_on():
+        return False
+    other = APL if engine == CATHAR else CATHAR
+    return _apl_prep_wanted(engine) or _candidate_of(other)
+
+
+def _candidate_of(engine):
+    """Whether a region candidate renders with `engine`."""
+    return any(two_pass_region.candidate_engine(name) == engine for name in two_pass_region.region_candidates())
+
+
+def _beside_need_gb(engine, seconds):
+    """The RAM of the overlap: cathar's render, the APL render, and an APL candidate's prep when one is read."""
+    return _pair_gb(seconds, 1 + int(_apl_prep_wanted(engine)))
 
 
 def _tape_beside(original, folder, engine, strategy, duration, incumbent_render):
@@ -182,7 +205,7 @@ def _tape_held(original, folder, engine, strategy, duration, incumbent_render, p
 
 def _apl_prep_wanted(engine):
     """Whether an APL candidate's CPU prep may run beside this incumbent."""
-    return any(prep_serves(name, engine) for name in cfg.TWO_PASS_REGION_CANDIDATES)
+    return any(prep_serves(name, engine) for name in two_pass_region.region_candidates())
 
 
 def prep_serves(name, incumbent_engine):

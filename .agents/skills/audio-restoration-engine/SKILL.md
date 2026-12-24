@@ -1833,7 +1833,10 @@ so patch them on `modules.two_pass`:
    1/sqrt(a^2 + b^2 + 2rab), so uncorrelated hiss does not dip 3 dB
    mid-fade; the seam guard is a design note in `docs/configuration.md`.
 
-A one-scene tape returns to the single pass byte for byte. The judge runs at
+A one-scene tape is one region held against its whole single pass
+(`two_pass_one_scene_regions`, on; `modules/two_pass_region.py`). It returns to
+the single pass byte for byte with the key off, under 15 s, or with
+`apl_music_stem_path` on. The judge runs at
 `ear_listener` "user" (86.8 dB SPL), ranks two renders only on the readings
 both carry, decides music from the source's route majority, and resamples a
 render at another rate. Stitch positions are rounded from the render rate,
@@ -1874,8 +1877,9 @@ it (`docs/configuration.md`).
 Measured on 2026-12-02 (v1.5.0 and the v1.5.1 branches):
 
 - Cost: two-pass takes a median 4.5x the single pass on real tapes
-  (2.6-9.4x on the local tapes, 2x on two-scene clips, 1.0 on one-scene
-  files, which return to the single pass). The model is 1 (the incumbent)
+  (2.6-9.4x on the local tapes, 2x on two-scene clips, 1.0 on one-scene files,
+  which returned to the single pass then; since v1.5.2 they render the planned
+  versions too, not timed yet). The model is 1 (the incumbent)
   plus 0.3 (pass 1) plus about 0.5 per group, plus 10-15 s fixed per render.
   Under the user's rule that quality comes first, it is never capped.
 - Ties on short clips: a 15 s two-scene clip's groups each render the whole
@@ -1999,7 +2003,8 @@ Known gaps:
   `auto_cathar_repair_for_apl` (off) engages it in `auto` only, on APL
   groups whose map has a spanned event (`modules/two_pass_cathar_auto.py`:
   `engaged`, `for_render` at `_render_now` and `render_incumbent`); explicit
-  `auto_pure_linear` and one-scene tapes keep their bytes.
+  `auto_pure_linear` keeps its bytes, and so does a one-scene tape that runs
+  the plain single pass.
 - `two_pass_rule_damage_cathar` stays off until the ear confirms it.
 - APL's music stem path is not used inside a group.
 - Setting presets (`two_pass_candidates`, `two_pass_presets`,
@@ -2549,10 +2554,23 @@ of the older group path uses the `group_engines` fixture
 (`tests/unit/conftest.py`), or it starts real child renders and hangs.
 
 A `config.yaml` copied from v1.5.1 keeps PLAN off: it writes
-`two_pass_region_select: false`, the old candidates and a
-`two_pass_presets` table that replaces the shipped one, planned presets
-included. All three entries must go, not the first alone
-(`tests/unit/test_v152_planned_default.py`).
+`two_pass_region_select: false` and the old candidates, and with no gate key
+named both new gates default to off, so it decides as v1.5.1 did
+(`two_pass_presets.older_gate_defaults`). Its `two_pass_presets` table goes
+over the shipped one by name, so the planned names always resolve.
+`tests/unit/test_v151_config.py` loads the real v1.5.1 file.
+
+Only `two_pass_region.region_candidates()` says which versions a run compares:
+never read `cfg.TWO_PASS_REGION_CANDIDATES` elsewhere. `auto` takes both
+engines, whatever engine it routed the tape to; explicit `cathar` and
+`auto_pure_linear` take their own. The mode comes from
+`two_pass_cathar_auto.current_mode()`; outside a run nothing is filtered. A
+blank or invalid list is the shipped one (`two_pass_presets.REGION_CANDIDATES`),
+`[]` is none.
+
+A one-scene region makes the incumbent carry the maps of any defect-map key
+that is on, so those keys reach one-scene tapes now. No ear screen or timing of
+one-scene regions exists yet (2026-12-24).
 
 Once the incumbent is rendered, a recoverable error never fails the file
 (`modules/two_pass_fallback.py`): a failed group or cluster gate keeps the

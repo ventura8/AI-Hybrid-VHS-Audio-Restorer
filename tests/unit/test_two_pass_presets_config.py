@@ -32,7 +32,7 @@ def test_shipped_overrides_are_known_keys():
 
 def test_unknown_and_protected_overlay_keys_are_rejected_with_a_warning(capsys):
     raw = {"p": {"engine": "cathar", "overrides": {"cathar_alpha": 1.5, "cathar_alfa": 2, "two_pass_enable": True}}}
-    assert presets.normalize_presets(raw, KNOWN) == {"p": {"engine": "cathar", "overrides": {"cathar_alpha": 1.5}}}
+    assert presets.normalize_presets(raw, KNOWN)["p"] == {"engine": "cathar", "overrides": {"cathar_alpha": 1.5}}
     out = capsys.readouterr().out
     assert "cathar_alfa" in out and "two_pass_enable" in out
 
@@ -42,7 +42,7 @@ def test_unknown_and_protected_overlay_keys_are_rejected_with_a_warning(capsys):
     [{"auto_pure_linear": {"engine": "cathar"}}, {"bad name": {"engine": "cathar"}}, {"p": "x"}, {"p": {"engine": "hybrid"}}],
 )
 def test_invalid_presets_are_dropped(raw, capsys):
-    assert not presets.normalize_presets(raw, KNOWN)
+    assert presets.normalize_presets(raw, KNOWN) == presets.DEFAULT_PRESETS
     assert "[Warning]" in capsys.readouterr().out
 
 

@@ -34,6 +34,12 @@ Otherwise the incumbent stays. A planned version that runs out of memory is
 rendered once more alone, then fails the file
 (`modules/two_pass_region_memory.py`).
 
+`auto` compares both planned versions; `cathar` and `auto_pure_linear`
+compare only the one that runs on their own engine. A tape that reads as one
+scene is one region, its single pass the safe version
+(`two_pass_one_scene_regions`, on; `modules/two_pass_region.py`). Off, or
+under 15 s, it keeps the single pass alone, byte for byte.
+
 No engine restores a bare section: `two_pass_engine_candidate` and
 `two_pass_engine_ear_pick` are off, and so are group presets, model
 candidates, search and model switching. `two_pass_gate_strict` and

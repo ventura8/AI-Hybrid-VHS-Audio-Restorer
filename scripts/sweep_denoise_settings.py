@@ -290,6 +290,7 @@ def _run(name, limit, catalog=None, keep_work=False):
         str(checked_number(limit, "--limit", 1, kind=int)),
         "--modes",
         "auto_pure_linear",
+        "--single-pass",
         "--work-dir",
         str(work),
         "--report",

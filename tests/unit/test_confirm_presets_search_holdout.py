@@ -120,6 +120,7 @@ def test_main_dispatches_the_holdout_step(tmp_path, monkeypatch):
     monkeypatch.setattr(holdout, "step_holdout", lambda *a: ran.append(a))
     monkeypatch.setattr(driver, "busy", lambda: [])
     monkeypatch.setattr(driver, "IDLE_RECHECK_S", 0)
+    (tmp_path / "config.yaml").write_text("process_mode: auto\n", encoding="utf-8")
     driver.main(["--steps", "holdout", "--search", "--work-root", str(tmp_path), "--incumbent-repo", str(tmp_path)])
     assert len(ran) == 1 and (tmp_path / "none_search").is_dir()
 

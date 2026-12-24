@@ -88,6 +88,12 @@ SNR gate can still leave both sides one chain (`docs/validation.md`, "Does it
 predict real tape"). When a stage is switched off by default, re-check the
 comparisons that read it.
 
+The validator and `scripts/sweep_denoise_settings.py` pass `--single-pass` to
+their scorers (`score_reference.py`, `measure_tradeoff.py`), which turns
+two-pass off. Every fixture reads one scene, and since v1.5.2 such a tape can
+ship a planned version, whose preset can overrule the setting being compared.
+Run the scorers without the switch to score the app as shipped.
+
 ## Long-tape memory test
 
 A 3-4 h tape must restore inside 64 GB (the user, 2026-12-03). The kit in

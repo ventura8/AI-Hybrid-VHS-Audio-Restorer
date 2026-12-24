@@ -98,7 +98,9 @@ def build_world(tmp_path):
     (night / "new" / "018_one_Auto_Cleaned.mkv").write_bytes(b"audio")
     (night / "new" / "019_two_Auto_Cleaned.mkv").write_bytes(b"audio")
     incumbent.mkdir()
-    (incumbent / "config.yaml").write_text("process_mode: auto\ntwo_pass_candidates: []\n", encoding="utf-8")
+    # The one-scene skip these tests follow exists only with the key off; test_confirm_one_scene_regions.py turns it on.
+    settings = "process_mode: auto\ntwo_pass_candidates: []\ntwo_pass_one_scene_regions: false\n"
+    (incumbent / "config.yaml").write_text(settings, encoding="utf-8")
     (incumbent / "scripts" / "tune_grids").mkdir(parents=True)
     (incumbent / driver.GRID_REL).write_text((driver.REPO / driver.GRID_REL).read_text(encoding="utf-8"), encoding="utf-8")
     for kind, rows in (("ia", ["one.mkv", "two.mkv"]), ("rv2", ["one.mkv", "mid00azimuthm15.mkv"])):

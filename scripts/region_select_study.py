@@ -153,13 +153,14 @@ def prepare(tape, args):
 
 
 def scan_groups(original, folder):
-    """Pass 1's groups of the tape (empty for a one-scene tape) and the analysis rate."""
+    """Pass 1's groups of the tape and the analysis rate; a one-scene tape is one group with
+    `two_pass_one_scene_regions` on, none with it off."""
     from modules import config as cfg
     from modules import two_pass, vhs_analysis, vhs_segments
 
     analysis = vhs_analysis.analyse(original, folder, cfg.TWO_PASS_HOP_MS / 1000.0)
     seg = vhs_segments.segment(analysis, vhs_segments.MIN_SCENE_S, cfg.TWO_PASS_EVENT_MAX_S)
-    groups = two_pass.group_scenes(seg.scenes) if len(seg.scenes) >= 2 else []
+    groups = two_pass.group_scenes(seg.scenes) if len(seg.scenes) >= (1 if cfg.TWO_PASS_ONE_SCENE_REGIONS else 2) else []
     return groups, seg.rate
 
 

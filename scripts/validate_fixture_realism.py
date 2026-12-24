@@ -251,6 +251,7 @@ def _score(config_name, fixtures_dir, variants, limit, work_root):
     command = [
         *interpreter,
         "scripts/score_reference.py",
+        "--single-pass",
         "--fixtures-dir",
         str(fixtures),
         "--modes",

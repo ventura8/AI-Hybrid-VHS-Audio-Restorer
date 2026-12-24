@@ -27,7 +27,7 @@ from pathlib import Path
 import soundfile as sf
 
 from . import config as cfg
-from . import defect_map, event_repair, notch_spans, two_pass_cathar_auto, wow_warp
+from . import defect_map, event_repair, notch_spans, two_pass_cathar_auto, two_pass_region, wow_warp
 from .analysis_timeline import write as write_analysis_timeline
 from .cathar_repair_apl import KINDS as CATHAR_REPAIR_KINDS
 from .cathar_repair_apl import MAP_KEY as CATHAR_REPAIR_KEY
@@ -74,10 +74,10 @@ def _map_wanted():
 
 
 def _region_overrides():
-    """The overrides of each preset `two_pass_region_candidates` names; empty with `two_pass_region_select` off."""
+    """The overrides of each preset the mode's region candidates name; empty with `two_pass_region_select` off."""
     if not cfg.TWO_PASS_REGION_SELECT:
         return []
-    found = [cfg.TWO_PASS_PRESETS.get(name) for name in cfg.TWO_PASS_REGION_CANDIDATES]
+    found = [cfg.TWO_PASS_PRESETS.get(name) for name in two_pass_region.region_candidates()]
     return [preset["overrides"] for preset in found if preset]
 
 
@@ -190,8 +190,9 @@ def whole_defect_map(folder, original):
 def whole_kinds():
     """The kinds the incumbent's map carries: event repair's with `two_pass_whole_repair`, the hum with
     `two_pass_hum_subtract`; empty with both off. The incumbent render carries the map on a multi-scene tape, and on a
-    one-scene tape only with `two_pass_wow_correct` on: the plain single pass carries no map and subtracts no hum.
-    With the hum key off the tuple is event repair's own, so the map keeps its bytes."""
+    one-scene tape only when it renders as the incumbent (a region, or `two_pass_wow_correct`): the plain single pass
+    carries no map and subtracts no hum. With the hum key off the tuple is event repair's own, so the map keeps its
+    bytes."""
     kinds = tuple(event_repair.REPAIR_KINDS) if _whole_repair_kinds() else ()
     return kinds + ("hum",) if _whole_hum_kinds() else kinds
 
@@ -220,9 +221,9 @@ def _has_hum(found):
 def with_whole_map(folder, original, strategy):
     """`strategy` (a copy) carrying the whole-tape defect map under `defect_map` (`whole_defect_map`), so the single
     pass's own repair stages run only on those events; its noise prints learn from the repaired audio
-    (`event_repair.print_source`) only with `two_pass_repair_before_print` on as well, the raw source otherwise. A
-    one-scene tape runs the single pass, which carries no map, unless `two_pass_wow_correct` is on. `strategy` itself with the key off or
-    nothing to repair.
+    (`event_repair.print_source`) only with `two_pass_repair_before_print` on as well, the raw source otherwise. The
+    plain single pass (a one-scene tape that is no region, without `two_pass_wow_correct`) carries no map. `strategy`
+    itself with the key off or nothing to repair.
     """
     found = whole_defect_map(folder, original) if isinstance(strategy, dict) else None
     return strategy if found is None else {**strategy, "defect_map": found}
