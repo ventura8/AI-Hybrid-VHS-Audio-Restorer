@@ -80,8 +80,8 @@ def test_a_render_that_does_not_fit_beside_apl_runs_serially_with_the_same_outpu
 def test_the_cathar_need_is_the_whole_file_declips(monkeypatch):
     _declip(monkeypatch, False)
     hour = two_pass_concurrency.cathar_render_need_gb(3600, 64.0)
-    assert hour == pytest.approx(batch_jobs.CATHAR_RENDER_BASE_GB + 0.3 + batch_jobs.CATHAR_RAM_GB_PER_HOUR)
-    assert two_pass_concurrency.cathar_render_need_gb(0, None) == pytest.approx(batch_jobs.CATHAR_RENDER_BASE_GB + 0.3)
+    assert hour == pytest.approx(batch_jobs.CATHAR_RENDER_BASE_GB + 0.6 + batch_jobs.CATHAR_RAM_GB_PER_HOUR)
+    assert two_pass_concurrency.cathar_render_need_gb(0, None) == pytest.approx(batch_jobs.CATHAR_RENDER_BASE_GB + 0.6)
 
 
 def test_a_declip_past_the_machine_takes_the_chunk_bounded_need(monkeypatch):
@@ -159,7 +159,7 @@ def test_the_scheduler_and_the_render_take_one_declip_decision(monkeypatch, tmp_
     monkeypatch.setattr(cathar_declip_split, "log_msg", lambda *_a, **_kw: None)
     chunks = cathar_declip_split.needs_chunks(tmp_path / "tape.wav")
     need = two_pass_concurrency.cathar_render_need_gb(hours * 3600, total) - batch_jobs.CATHAR_RENDER_BASE_GB
-    expected = cathar_declip_split.chunked_need_gb(hours * 3600, 2) if chunks else cathar_declip_split.whole_need_gb(hours * 3600, 1.0, 2)
+    expected = cathar_declip_split.chunked_need_gb(hours * 3600, 2) if chunks else cathar_declip_split.split_need_gb(hours * 3600, 1.0, 2)
     assert need == pytest.approx(expected)
     assert chunks == cathar_declip_split.declips_in_chunks(hours * 3600, 2, total)
 

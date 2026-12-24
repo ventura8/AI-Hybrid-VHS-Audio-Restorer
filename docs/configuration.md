@@ -2717,28 +2717,33 @@ for sample.
 
 `two_pass_parallel` (on) is scheduling only: both values keep every decoded
 sample. With it on, every whole-tape cathar candidate (CPU) runs on a
-worker beside the APL incumbent, and each APL candidate's scan and
-pre-conditioning run beside that incumbent, when free RAM, commit headroom
+worker beside the APL incumbent, when free RAM, commit headroom
 and VRAM pass the same guards as the concurrent cathar group renders
-(`modules/two_pass_parallel.py`, `modules/two_pass_concurrency.py`). APL
-candidate prep uses its own worker, so a waiting cathar candidate cannot
-hold it. Group files are prepared and scanned beside the incumbent; when
-region candidates are off, their cathar renders are queued then under the
-same guards. Context variables are copied onto the worker at submit time;
-each candidate keeps its own folder. Before either engine starts, the
-parent reserves both peaks against RAM and commit, including APL preset
-children in the APL slot and a separate APL peak for concurrent prep.
-Each APL prep gets a fresh folder outside the region folders so a retry
-cannot publish an old WAV into the new job cache.
-A failed tape joins the early group
-worker before the next job starts. If the checks fail, rendering continues
-in serial order. An exception or an out-of-memory failure fails or falls
-back as the serial path does (`memory_guard.reraise_unrecoverable`). The
-incumbent gate reads each group's source once
-(`modules/ear/judge_memo.py`), shares the source STFT, and may judge
-candidates and groups in up to four threads when 1 GB of RAM is free per
-thread; the verdicts are taken in name and group order. The whole-file
-check keeps the group gates serial. Off, renders and the gate stay serial.
+(`modules/two_pass_parallel.py`, `modules/two_pass_concurrency.py`).
+When they refuse at the start, they are read once more after the APL
+incumbent: if the memory is free by then, the cathar candidates run beside
+the APL ones, else in series. Beside a cathar incumbent, the plain
+`auto_pure_linear` candidate's scan and pre-conditioning run on their own
+worker. A candidate with overrides (the shipped `planned_apl`) gets no
+such prep: it renders in a child interpreter, which cannot read this
+process's job share. Until 2026-12-24 its prep ran anyway and was thrown
+away, and the second APL peak it reserved (20 GB at 20 min of tape) kept
+tapes of about 20-32 min from overlapping on a 61.6 GB machine. Group files
+are prepared and scanned beside the incumbent; when region candidates are off,
+their cathar renders are queued then under the same guards. Context variables
+are copied onto the worker at submit time; each candidate keeps its own
+folder. Before either engine starts, the parent reserves both peaks against
+RAM and commit, including APL preset children in the APL slot and, with a
+prep, a separate APL peak for it. Each APL prep gets a fresh folder outside
+the region folders so a retry cannot publish an old WAV into the new job
+cache. A failed tape joins the early group worker before the next job starts.
+If the checks fail, rendering continues in serial order. An exception or an
+out-of-memory failure fails or falls back as the serial path does
+(`memory_guard.reraise_unrecoverable`). The incumbent gate reads each group's
+source once (`modules/ear/judge_memo.py`), shares the source STFT, and may
+judge candidates and groups in up to four threads when 1 GB of RAM is free per
+thread; the verdicts are taken in name and group order. The whole-file check
+keeps the group gates serial. Off, renders and the gate stay serial.
 
 Identical stage work of one job is reused from
 `<work_dir>/stage_share` (`modules/two_pass_stage_share.py`): the scan,
@@ -2801,48 +2806,57 @@ A cathar render goes on the worker only when its peak and the APL chain's
 own peak fit the machine together (`two_pass_concurrency.runs_beside`,
 `batch_jobs.concurrent_render_fits`, 2026-12-03): the RAM less a tenth (at
 least 4 GB) must hold cathar's declip, 1 GB plus 45 GB per hour of the
-group (`CATHAR_RAM_GB_PER_HOUR`), or, when declip runs in time chunks
-(`cathar_declip_chunked`, or on its own because the whole file would not
-fit), one part per physical core of one chunk's length; plus the APL
-chain on the longest group, 7 GB plus 7.2 GB per hour plus the neural
-stage's chunk (half the machine's RAM at 32 GB per hour) at its model's
-rate (`batch_jobs.separator_gb_per_hour`): 32 GB per hour for a VR (UVR)
-model, 24 for the MDXC Mel-RoFormer APL ships
+group (`CATHAR_RAM_GB_PER_HOUR`) plus 0.3 GB for each channel's process, or,
+when declip runs in time chunks (`cathar_declip_chunked`, or on its own
+because the whole file would not fit), one part per physical core of one
+chunk's length; plus the APL chain on the longest group, 7 GB plus 7.2 GB per
+hour plus the neural stage's chunk (half the machine's RAM at 32 GB per hour)
+at its model's rate (`batch_jobs.separator_gb_per_hour`): 32 GB per hour for a
+VR (UVR) model, 24 for the MDXC Mel-RoFormer APL ships
 (`MDXC_HOST_GB_PER_HOUR`, used only when `apl_neural_model` and
-`apl_music_neural_model` both name a `.ckpt` and `two_pass_model_switch`
-is off; an empty model follows the chain's VR choice and keeps 32, so the
-shipped settings, whose music model is empty, keep 32). The rate is
-provisional: it rests on the tree's RSS on CUDA, not its private commit,
-and waits for a re-measure of one chunk. The whole `auto` process tree on
-a 65 min tape, the RoFormer in two 33 min chunks, peaked at 6.37 GB
+`apl_music_neural_model` both name a `.ckpt` and `two_pass_model_switch` is
+off; an empty model follows the chain's VR choice and keeps 32, so the shipped
+settings, whose music model is empty, keep 32). The rate is provisional: it
+rests on the tree's RSS on CUDA, not its private commit, and waits for a
+re-measure of one chunk. The whole `auto` process tree on a 65 min tape, the
+RoFormer in two 33 min chunks, peaked at 6.37 GB
 (measured 2026-12-02/03, t=139-517 s): that whole
 peak charged to one chunk reads 11.6 GB per hour, doubled for margin and
-rounded up, 24. The chunk length itself is unchanged. Otherwise the
-render is not queued and the serial flow renders it after the APL render,
-on the main thread: only the scheduling changes, the same samples (see
+rounded up, 24. The chunk length itself is unchanged. Otherwise the render is
+not queued and the serial flow renders it after the APL render, on the main
+thread: only the scheduling changes, the same samples (see
 `test_a_render_that_does_not_fit_beside_apl_runs_serially_with_the_same_output`
-for the test).
-A queued render also reserves its need (`modules/ram_reservations.py`,
-2026-12-03), as the APL neural stage reserves its chunk (32 GB per hour of one
-chunk): while one holds a reservation the other waits until both fit the RAM
-less the reserve and the commit headroom (the commit limit less the committed
-bytes, `GetPerformanceInfo` on Windows, as the batch gate reads it); a stage
-alone never waits. A reservation is compared with the budget, never subtracted
-from the RAM free now, which already lacks what a running stage has allocated.
-Only the order in time changes, never an input or a sample
-(`tests/unit/test_ram_reservations.py`). cathar's declip chooses the whole-file
-or the chunked path on the tape (its length and channels) and the machine's
-total RAM only (`batch_jobs.declips_in_chunks`): chunked when
-`cathar_declip_chunked` is on or the whole-file need (45 GB per hour of stereo)
-exceeds the RAM less the reserve, with a WARNING; on 64 GB that is a stereo tape
-past about 1.27 h. The chunked declip equals the whole one only where proven (14
-files, up to about 28 min), so the RAM free at that moment never picks the path:
-the same tape on the same machine always takes the same one. Free RAM only
-schedules: a whole-file declip waits until its need fits beside the other
-stages' reservations (`cathar_declip_split.whole_file_reserved`) and then
-starts. The batch sizing, `cathar_render_need_gb` and the render share that one
-decision, so a declip that will chunk is charged at its chunked need. On 64 GB a
-20 min group runs beside (10.6 + 20.1 GB), a 1 h group or longer does not.
+for the test). A queued render also reserves its need
+(`modules/ram_reservations.py`, 2026-12-03), as the APL neural stage reserves
+its chunk (32 GB per hour of one chunk): while one holds a reservation the
+other waits until both fit the RAM less the reserve and the commit headroom
+(the commit limit less the committed bytes, `GetPerformanceInfo` on Windows,
+as the batch gate reads it); a stage alone never waits. A reservation is
+compared with the budget, never subtracted from the RAM free now, which
+already lacks what a running stage has allocated. Only the order in time
+changes, never an input or a sample (`tests/unit/test_ram_reservations.py`).
+cathar's declip chooses the whole-file or the chunked path on the tape (its
+length and channels) and the machine's total RAM only
+(`batch_jobs.declips_in_chunks`): chunked when `cathar_declip_chunked` is on
+or the whole-file need (45 GB per hour of stereo) exceeds the RAM less the
+reserve, with a WARNING; on 64 GB that is a stereo tape past about 1.27 h. The
+chunked declip equals the whole one only where proven (14 files, up to about
+28 min), so the RAM free at that moment never picks the path: the same tape on
+the same machine always takes the same one. Free RAM only schedules: a
+whole-file declip waits until its need fits beside the other stages'
+reservations (`cathar_declip_split.whole_file_reserved`) and then starts. A
+stereo tape's two channels then declip at once, each in its own process, when
+the physical cores, the RAM free now and the commit headroom hold both (0.3 GB
+plus 22.5 GB per hour each), and one after the other when they do not; the
+samples are the same. Until 2026-12-24 the ceiling counted the 0.3 GB base
+once for both channels (`declip_whole_need_gb`), so `worker_count` gave 1 at
+every length and every RAM size: 120 s of tape 004 took 120.5 s against 50.2 s
+for both at once, the same sample hash. The ceiling and the reservation now
+count each process (`batch_jobs.declip_split_need_gb`); the whole-or-chunked
+rule keeps its own estimate, so no tape changes path. The batch sizing,
+`cathar_render_need_gb` and the render share that one decision, so a declip
+that will chunk is charged at its chunked need. On 64 GB a 20 min group runs
+beside (16.6 + 20.1 GB), a 1 h group or longer does not.
 
 The declip merge checks each mono part against the planned frame count
 and sample rate, even when every channel came back equally short. Both

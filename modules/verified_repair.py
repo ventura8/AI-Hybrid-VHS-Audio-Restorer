@@ -19,10 +19,12 @@ cleaning unmasked is repaired once more on that candidate's output. The gate sti
 against the original source.
 """
 
+import contextlib
 import hashlib
 import json
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
+from contextvars import ContextVar
 from pathlib import Path
 
 import numpy as np
@@ -58,6 +60,8 @@ MAP_KEY = "verified_repair_map"
 INCUMBENT = "incumbent"
 MAX_WORKERS = 4
 PARALLEL_MIN = 8
+# The worker pool every wave of one repair shares, opened by the first wave that needs it.
+_POOL = ContextVar("verified_repair_pool", default=None)
 WAV_PAYLOAD_LIMIT = (1 << 32) - 4096  # Reserve space for RIFF, format, fact and peak chunks.
 
 
@@ -127,7 +131,8 @@ def repair_array(audio, rate, defect_map):
     placed = _ready(defect_map, rate, len(out))
     extra = verified_mutes.missing(out, rate, placed)
     events = verified_evidence.confirmed(_free_clicks(placed + extra), out, rate)
-    kept, events = _repair_passes(audio, out, events, rate, offset_db)
+    with _shared_pool():
+        kept, events = _repair_passes(audio, out, events, rate, offset_db)
     if not kept:
         return out, kept
     return verified_settle.settle(audio, out, events, rate, offset_db, _score), kept
@@ -279,8 +284,31 @@ def _run_jobs(jobs):
     """Window repairs, in parallel when the wave is large and this process may spawn workers."""
     if not _parallel_ok(len(jobs)):
         return [_repair_job(job) for job in jobs]
-    with ProcessPoolExecutor(max_workers=min(MAX_WORKERS, len(jobs))) as pool:
-        return list(pool.map(_repair_job, jobs))
+    with _shared_pool() as scope:
+        return list(_pool_of(scope).map(_repair_job, jobs))
+
+
+@contextlib.contextmanager
+def _shared_pool():
+    """The scope one worker pool lives in: nested scopes share the outer one's, which closes it. Starting the workers
+    again for each large wave took about 6 s a wave; each job is independent, so the samples do not change."""
+    held = _POOL.get()
+    if held is not None:
+        yield held
+        return
+    with contextlib.ExitStack() as stack:
+        token = _POOL.set({"stack": stack})
+        try:
+            yield _POOL.get()
+        finally:
+            _POOL.reset(token)
+
+
+def _pool_of(scope):
+    """The scope's pool, started on first use."""
+    if "pool" not in scope:
+        scope["pool"] = scope["stack"].enter_context(ProcessPoolExecutor(max_workers=MAX_WORKERS))
+    return scope["pool"]
 
 
 def _parallel_ok(count):

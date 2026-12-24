@@ -251,8 +251,15 @@ def declip_part_need_gb(frames, rate):
 
 
 def declip_whole_need_gb(frames, rate, channels):
-    """The RAM the whole-file declip (one process, or every channel's at once) of `channels` channels holds, in GB."""
+    """The RAM the whole-file declip of `channels` channels holds in one process, in GB: what `declip_whole_fits` picks
+    the path on. The parts that run at once hold `declip_split_need_gb`."""
     return DECLIP_PART_BASE_GB + DECLIP_PART_GB_PER_CHANNEL_HOUR * channels * frames / rate / 3600.0
+
+
+def declip_split_need_gb(frames, rate, channels):
+    """The RAM the whole-file declip holds with every channel in its own process at once, in GB: the same slope as one
+    process, and every process's own base. Schedules and reserves only; the path never reads it."""
+    return channels * declip_part_need_gb(frames, rate)
 
 
 def declip_whole_fits(seconds, channels, total_gb):
@@ -277,7 +284,8 @@ def declips_in_chunks(seconds, channels, total_gb):
 def declip_chunked_need_gb(seconds, channels, longest_s=None):
     """The chunked declip's RAM: one mono part per physical core at once (`cathar_declip_split.worker_count`), each of
     the longest planned span, `longest_s` (`cathar_declip_split.longest_span_s`), or, before the cuts are planned, one
-    chunk's length (`cathar_declip_chunk_minutes`); `channels` channels' parts in all; never over the whole need. A tape
+    chunk's length (`cathar_declip_chunk_minutes`); `channels` channels' parts in all; never over the need of one
+    whole-channel part per channel (`declip_split_need_gb`). A tape
     clipped throughout has few or no safe cuts, so its longest span, and the stage's reservation, may be a whole
     channel: the stage reserves that once planned (`cathar_declip_split.declip_channels`)."""
     seconds = max(seconds or 0.0, 0.0)
@@ -285,7 +293,7 @@ def declip_chunked_need_gb(seconds, channels, longest_s=None):
     if chunk <= 0:
         return 0.0
     parts = channels * int(-(-seconds // chunk))
-    return min(min(parts, physical_cores()) * declip_part_need_gb(chunk, 1.0), declip_whole_need_gb(seconds, 1.0, channels))
+    return min(min(parts, physical_cores()) * declip_part_need_gb(chunk, 1.0), declip_split_need_gb(seconds, 1.0, channels))
 
 
 def _span_s(longest_s):
@@ -298,10 +306,11 @@ def _span_s(longest_s):
 
 
 def declip_need_gb(seconds, channels, total_gb, longest_s=None):
-    """The declip's peak on this machine: the chunked need when it chunks (`declips_in_chunks`), else the whole file's."""
+    """The declip's peak on this machine: the chunked need when it chunks (`declips_in_chunks`), else every whole
+    channel's at once (`declip_split_need_gb`)."""
     if declips_in_chunks(seconds, channels, total_gb):
         return declip_chunked_need_gb(seconds, channels, longest_s)
-    return declip_whole_need_gb(max(seconds or 0.0, 0.0), 1.0, channels)
+    return declip_split_need_gb(max(seconds or 0.0, 0.0), 1.0, channels)
 
 
 def separator_gb_per_hour():

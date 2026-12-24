@@ -1649,8 +1649,15 @@ The single-signal excess, including the hum reader, is in
   near every `cathar_declip_chunk_minutes` (5) at such a point, or not at all
   where none lies within 60 s (`modules/cathar_declip_chunks.py`), and runs
   every (channel, chunk) part at once, one per physical core, within the free
-  RAM at 22.5 GB per channel-hour and never past the whole-file declip's own
-  need, under the caller's process owner. Whole or chunked is decided on the
+  RAM and the commit headroom at 0.3 GB plus 22.5 GB per channel-hour and
+  never past one whole-channel part per channel
+  (`batch_jobs.declip_split_need_gb`), under the caller's process owner. The
+  whole-file declip of a stereo tape runs its two channels at once under the
+  same limits. A ceiling with one 0.3 GB base for both channels had floored
+  `worker_count` to 1 at every length until 2026-12-24 (120.5 s against
+  50.2 s on 120 s of tape 004, same hash), and no test saw it because each
+  one patched `worker_count`: test it unpatched
+  (`tests/unit/test_pass2_speed.py`). Whole or chunked is decided on the
   tape's length and channels and the machine's total RAM only
   (`batch_jobs.declips_in_chunks`), never on the RAM free now: chunked equals
   whole only where proven, so free RAM only schedules the whole-file start. A
@@ -2081,8 +2088,12 @@ stamp, so two identical renders never share a sha256 (`docs/configuration.md`,
 "Model cache" and "Concurrent cathar renders").
 
 `two_pass_parallel` (on, `modules/two_pass_parallel.py`) is the same kind of
-switch: every whole-tape cathar candidate and each APL candidate's CPU prep
-may run beside the incumbent, group cathar may start beside the incumbent
+switch: every whole-tape cathar candidate may run beside the incumbent, or
+beside the APL candidates when the memory frees up only after it
+(`_late_alternates`), and the plain APL candidate's CPU prep beside a cathar
+incumbent (`prep_serves`: a candidate with overrides renders in a child,
+which cannot read this process's job share, so it gets no prep and reserves
+no second APL peak), group cathar may start beside the incumbent
 when region candidates are off, the job cache
 (`modules/two_pass_stage_share.py`) reuses identical scan, pre-conditioning,
 neural, quantile-print, ffmpeg and cathar results, a two-pass tape keeps
@@ -2094,8 +2105,11 @@ and sharing its STFT. Off is serial. A unit test that stubs `_pass_two`
 still reaches `_early_groups`, which opens the tape WAV; stub that
 prepare too, or take the serial schedule. Proof:
 `tests/unit/test_two_pass_parallel.py`,
-`tests/unit/test_two_pass_parallel_round2.py` and
-`scripts/check_two_pass_identity.py`.
+`tests/unit/test_two_pass_parallel_round2.py`,
+`tests/unit/test_pass2_speed.py` and `scripts/check_two_pass_identity.py`.
+Verified repair keeps one process pool for all waves of a repair
+(`verified_repair._shared_pool`) and settle scans each array for clicks once
+(`verified_settle._scanned`); both give the same samples.
 
 The first end-to-end run was Tele7abc + Gaudeamus5 joined, 120 s. The ear
 picked cathar for the speech group and APL for the choir.

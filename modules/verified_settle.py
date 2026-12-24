@@ -9,6 +9,8 @@ source. A candidate is kept only when every mapped event
 is inaudible and the new-click count falls.
 """
 
+from collections import deque
+from contextvars import ContextVar
 from itertools import product
 
 import numpy as np
@@ -20,6 +22,9 @@ CRACKLE_EXTRAS = (2, 4, 6, 8, 12)
 CRACKLE_THRESHOLDS = (4.0, 3.0, 2.0, 1.5)
 CRACKLE_RETRY = (1.5, 3)
 CLIP_FADES = (1, 2, 4, 8, 3, 6, 12, 16)
+# One channel's latest whole-tape click scans, `(array, runs)`: the source, the repair so far and the current trial.
+SCANS_KEPT = 3
+_SCANS = ContextVar("verified_settle_scans", default=None)
 
 
 def settle(original, repaired, events, rate, offset_db, excess):
@@ -48,6 +53,15 @@ def _channel_events(events, channel):
 
 
 def _settle_track(original, repaired, events, rate, offset_db, excess):
+    """`_settle_scanned` with each array scanned once: every trial read the unchanged source and repair again."""
+    token = _SCANS.set(deque(maxlen=SCANS_KEPT))
+    try:
+        return _settle_scanned(original, repaired, events, rate, offset_db, excess)
+    finally:
+        _SCANS.reset(token)
+
+
+def _settle_scanned(original, repaired, events, rate, offset_db, excess):
     """Match and retry clicks on one channel without cancellation across channels."""
     if _new_count(original, repaired, events, rate, offset_db) == 0:
         return repaired
@@ -226,8 +240,29 @@ def _outside_new(original, repaired, events, rate, offset_db):
         # A tonal bed can cover the entire tape without explaining any impulse.
         if event.get("type") != "hum":
             mapped.add(int(event["start"]), int(event["end"]), True)
-    before = _outside(original, mapped, rate, offset_db)
-    return _new_runs(before, _outside(repaired, mapped, rate, offset_db))
+    before = _scanned(original, mapped, rate, offset_db)
+    return _new_runs(before, _scanned(repaired, mapped, rate, offset_db))
+
+
+def _scanned(audio, mapped, rate, offset_db):
+    """`_outside` of `audio`, kept while its channel settles: the map and the level are the channel's, and no array is
+    written after its first scan. A kept entry holds its array, so an identity never names another one."""
+    held = _SCANS.get()
+    if held is None:
+        return _outside(audio, mapped, rate, offset_db)
+    own = _taken(held, audio)
+    runs = own[0][1] if own else _outside(audio, mapped, rate, offset_db)
+    held.append((audio, runs))
+    return runs
+
+
+def _taken(held, audio):
+    """Takes `audio`'s entry out of `held`: its scan goes back last, so the source and the repair outlive the refused
+    trials."""
+    entries = list(held)
+    held.clear()
+    held.extend(entry for entry in entries if entry[0] is not audio)
+    return [entry for entry in entries if entry[0] is audio]
 
 
 def _unmatched(before, after):

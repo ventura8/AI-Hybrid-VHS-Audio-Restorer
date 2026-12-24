@@ -79,13 +79,52 @@ def tape_renders(original, folder, engine, strategy, duration):
         from . import ram_reservations
 
         seconds = _seconds(original, duration)
-        need = need_gb(seconds, CATHAR) + (1 + int(_apl_prep_wanted(engine))) * need_gb(seconds, APL)
+        need = _pair_gb(seconds, 1 + int(_apl_prep_wanted(engine)))
         with ram_reservations.tape_pair(need) as admitted:
             if admitted:
                 return _tape_beside(original, folder, engine, strategy, duration, incumbent_render)
     incumbent = incumbent_render()
-    incumbent.alternates = two_pass.two_pass_switch.render_alternates(original, folder, incumbent, duration)
+    incumbent.alternates = _late_alternates(original, folder, engine, incumbent, duration)
     return incumbent
+
+
+def _pair_gb(seconds, apl_peaks=1):
+    """The RAM a whole-tape cathar render holds together with `apl_peaks` APL ones."""
+    return need_gb(seconds, CATHAR) + apl_peaks * need_gb(seconds, APL)
+
+
+def _late_alternates(original, folder, engine, incumbent, duration):
+    """The alternates after a serial incumbent: the memory is read again, so a cathar candidate still runs beside the
+    APL ones when it was short only at the start; in series otherwise."""
+    from . import ram_reservations, two_pass_switch
+
+    if _late_overlap(engine, original, duration):
+        with ram_reservations.tape_pair(_pair_gb(_seconds(original, duration))) as admitted:
+            if admitted:
+                log_msg("    [Two-pass] Memory is free after the incumbent: the cathar candidates run beside the APL ones.")
+                return _alternates_beside(original, folder, engine, incumbent, duration)
+    return two_pass_switch.render_alternates(original, folder, incumbent, duration)
+
+
+def _late_overlap(engine, original, duration):
+    """Whether an APL incumbent leaves candidates of both engines to render and cathar fits beside APL now."""
+    from . import two_pass_switch
+
+    if engine != APL or not enabled() or two_pass_switch.candidate_engines(engine) != {APL, CATHAR}:
+        return False
+    return beside_ok(_seconds(original, duration), CATHAR)
+
+
+def _alternates_beside(original, folder, engine, incumbent, duration):
+    """The cathar candidates on a worker, the APL ones on this thread; the returned dict stays in candidate order."""
+    from . import two_pass_switch
+
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="two-pass-cathar-tape") as pool:
+        held = {**_held(pool, original, folder, duration, engine), "incumbent": incumbent}
+        two_pass_switch.start_cathar_alternates(held)
+        alternates = two_pass_switch.render_alternates(original, folder, incumbent, duration, held)
+        _finish_held(held)
+        return alternates
 
 
 def join_failed_tape(pending, failure):
@@ -143,17 +182,14 @@ def _tape_held(original, folder, engine, strategy, duration, incumbent_render, p
 
 def _apl_prep_wanted(engine):
     """Whether an APL candidate's CPU prep may run beside this incumbent."""
-    if engine == CATHAR:
-        return True
-    return any(_is_apl_candidate(name, engine) for name in cfg.TWO_PASS_REGION_CANDIDATES)
+    return any(prep_serves(name, engine) for name in cfg.TWO_PASS_REGION_CANDIDATES)
 
 
-def _is_apl_candidate(name, incumbent_engine):
-    """Whether `name` is an APL region candidate that is not the incumbent's own engine at shipped settings."""
-    from . import two_pass_switch
-
-    engine, overrides = two_pass_switch._alternate_spec(name)
-    return engine == APL and (bool(overrides) or incumbent_engine != APL)
+def prep_serves(name, incumbent_engine):
+    """Whether APL candidate `name` can read a prep made here: it renders in this process (no overrides) and is not the
+    incumbent itself. A candidate with overrides renders in a child interpreter, which never opens this process's job
+    share, so its prep was thrown away and its reserved APL peak kept cathar from running beside APL."""
+    return name == APL and incumbent_engine != APL
 
 
 def _held(pool, original, folder, duration, engine):
