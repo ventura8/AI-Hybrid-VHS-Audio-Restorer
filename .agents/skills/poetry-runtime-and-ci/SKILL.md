@@ -97,21 +97,35 @@ The rules that keep the solve at seconds:
   complements: `sys_platform == 'linux' or sys_platform == 'win32'` for the
   cu132 and GPU builds, `sys_platform != 'linux' and sys_platform != 'win32'`
   for the PyPI (macOS) builds. A new pair takes the same form.
-- `nvidia-cublas` and `nvidia-cuda-nvrtc` are pinned in the `ml` group to the
-  versions torch's cuda-toolkit requires (13.4.1.3 and 13.2.86 for
-  cuda-toolkit 13.2.2). cuda-toolkit pins them only behind its extras, and
-  nvidia-cudnn-cu13 and nvidia-cublas ask for them unpinned, so without the
-  pins the lock carries two of each on Linux. Their marker is torch's own
-  `platform_system == 'Linux'`; a `sys_platform` marker leaves phantom
-  entries. They change only when torch's cuda-toolkit version does (torch
-  2.15.0+cu132 requires 13.2.2; 2.14.1+cu130 required 13.0.3), and a
-  stale pin fails `poetry lock` in
-  about 2 s with a message naming the version cuda-toolkit wants.
+- `nvidia-cublas`, `nvidia-cuda-nvrtc` and `nvidia-cusparse` are pinned in the
+  `ml` group to the versions torch installs. nvidia-cudnn-cu13, nvidia-cublas
+  and nvidia-cusolver ask for them unpinned, so without the pins the lock
+  carries phantom copies no platform installs. Since torch 2.16.0+cu132
+  (2026-12-24) they cover Windows too, and cuBLAS is split: on Linux torch
+  itself pins 13.4.3.11, which has no Windows wheel; on Windows the `cublas`
+  extra of cuda-toolkit 13.2.2 pins 13.4.1.3. nvrtc is 13.2.86 and cuSPARSE
+  12.7.10.12 on both. The markers read `platform_system`, as torch's own do;
+  `sys_platform` markers fail the solve or leave phantom entries (both tried).
+  They change only when torch's own requirements do: read them from the
+  `.metadata` file beside the wheel on the PyTorch index (torch 2.15.0+cu132
+  also required cuda-toolkit 13.2.2; 2.14.1+cu130 required 13.0.3). A stale
+  pin fails `poetry lock` in about 2 s with a message naming the version
+  cuda-toolkit wants.
 - cuda-toolkit's own duplicate requirements still make 19 of the 22 override
   rounds. That is upstream metadata and costs a few seconds.
-- On Windows `nvidia-cublas`, `nvidia-cuda-nvrtc` and `nvidia-cudnn-cu13`
-  never affect a render (read from the installed files, 2026-12-08): the
-  lock keeps them Linux-only, torch 2.15.0+cu132 loads its own
+- Windows, since torch 2.16: the wheel no longer ships CUDA DLLs in
+  `torch/lib`. It depends on cuda-toolkit, cuda-pathfinder, nvidia-cudnn-cu13
+  and nvidia-cusparselt-cu13, and `import torch` loads their DLLs from
+  `nvidia/cu13/bin/x86_64` and `nvidia/cudnn/bin`. onnxruntime-gpu 1.32.0
+  reuses the loaded ones: a session made right after `import torch` runs on
+  `CUDAExecutionProvider`, and one copy of each DLL is loaded (checked
+  2026-12-24). So these packages now matter to a Windows render: never
+  install torch with `--no-deps` alone, and a `cuda.py` in the script's own
+  folder shadows the `cuda` package and breaks `import torch` ("cuda-pathfinder
+  is not installed or is unable to find DLLs").
+- Up to torch 2.15, on Windows `nvidia-cublas`, `nvidia-cuda-nvrtc` and
+  `nvidia-cudnn-cu13` never affected a render (read from the installed files,
+  2026-12-08): the lock kept them Linux-only, torch 2.15.0+cu132 loads its own
   cuBLAS/cuDNN/NVRTC DLLs from `torch/lib` on import, `audio_separator`
   imports torch before onnxruntime so `ort.preload_dlls()` returns early on
   matching CUDA majors and onnxruntime-gpu reuses torch's DLLs, and
@@ -185,6 +199,30 @@ What the v1.5.0 refresh moved and proved:
   1.8.0 to 1.9.0 moved only piper-tts in its lock. Piper 1.9.0 can change
   the generated fixture waveforms: regenerate the fixture matrix and rerun
   the hardware validation once no render campaign uses the venvs.
+
+What the v1.5.2 refresh of 2026-12-24 taught:
+
+- Poetry over ssh on a desktop machine (the NUC) hung for 10 minutes with 0.5 s
+  of CPU: it waited for the desktop keyring to unlock. Set
+  `PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring` there; the solve then
+  took 5-26 s. Compare CPU time with wall time before blaming the markers.
+- torch 2.16 removed `torch.jit.script`, `load`, `save`, `trace` and
+  `freeze`. Three packages used here still call them:
+  resemble-enhance decorates its WaveNet gate with `@torch.jit.script`
+  (`scripts/apply_patches.py` drops the line, or the import fails),
+  silero-vad's default model is TorchScript (`pause_metrics.silero_model`
+  loads its ONNX build) and DeepFilterNet scripts one layer
+  (`deepfilter_denoise._eager_torch_script`). A grep for `torch.jit` over
+  `site-packages` finds the next one. Every checkpoint in `models/` is in the
+  zip format, so `torch.load`'s new refusal of legacy files reaches none.
+- To test a lock beside running renders: export it with
+  `poetry-plugin-export`, then `pip install --no-deps --require-hashes -r` into
+  a new venv, copy `resemble_enhance` and the three binaries from the main
+  venv, and call the `scripts/apply_patches.py` functions with
+  `_require_site_packages_dir` pointed at it (run as a script it asks Poetry
+  for an environment and can patch another one).
+- To tell two moved packages apart, put the old version's folder first on
+  `PYTHONPATH` in the new venv and render again.
 
 ### 2b. Worktree Junctions and the Venvs Renders Use
 

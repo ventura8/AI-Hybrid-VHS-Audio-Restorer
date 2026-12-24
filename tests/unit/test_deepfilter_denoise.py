@@ -9,6 +9,7 @@ synthetic fixtures had it winning by 3.52 dB of log-spectral distance. That is t
 constant on this branch a fixture set wrongly.
 """
 
+import types
 from unittest.mock import patch
 
 import numpy as np
@@ -270,6 +271,24 @@ def test_load_succeeds_with_a_fake_package(monkeypatch):
         assert loaded is not None
         assert loaded[1].sr() == 48000
         assert deepfilter_denoise.available() is True
+
+
+def test_the_torch_script_stand_in_fills_the_gap_and_leaves():
+    """Without `torch.jit.script` (torch 2.16) the layer passes through unscripted, and the stand-in is removed again."""
+    bare = types.SimpleNamespace(jit=types.SimpleNamespace())
+    layer = object()
+    with deepfilter_denoise._eager_torch_script(bare):
+        assert bare.jit.script(layer) is layer
+    assert not hasattr(bare.jit, "script")
+
+
+def test_the_torch_script_stand_in_keeps_a_real_one():
+    """A torch that still scripts keeps its own function, inside the block and after it."""
+    real = object()
+    older = types.SimpleNamespace(jit=types.SimpleNamespace(script=real))
+    with deepfilter_denoise._eager_torch_script(older):
+        assert older.jit.script is real
+    assert older.jit.script is real
 
 
 def test_a_model_that_will_not_initialise_is_unavailable(monkeypatch):

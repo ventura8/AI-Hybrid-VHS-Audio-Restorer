@@ -221,11 +221,11 @@ Rules that the pins encode, and that a bump must respect:
 
 - `onnxruntime-gpu` is `~` (tilde) pinned; keep the operator, bump the number.
 
-- `nvidia-cublas` and `nvidia-cuda-nvrtc` repeat the versions torch's
-  cuda-toolkit requires, so the check above flags them `UPDATE` against PyPI;
-  that is not an update. After a torch bump, read the cuda-toolkit pin in the
-  new wheel's metadata (`Requires-Dist: cuda-toolkit[...]==X`) and set both
-  to the versions cuda-toolkit X requires; a stale pin fails `poetry lock`
+- `nvidia-cublas`, `nvidia-cuda-nvrtc` and `nvidia-cusparse` repeat the
+  versions torch installs, so the check above flags them `UPDATE` against
+  PyPI; that is not an update. After a torch bump, read the new wheel's
+  metadata: its own `nvidia-cublas==X` for Linux, and for Windows the versions
+  its `cuda-toolkit[...]==Y` requires; a stale pin fails `poetry lock`
   in seconds and names them. Every platform-split pair keeps complementary
   `sys_platform` markers (poetry-runtime-and-ci skill, "Markers That Keep the
   Lock Fast").
@@ -257,7 +257,7 @@ for an older CUDA line: the cu130 index ends at 2.14.1, and torch 2.15.0
 came (2026-10-28) with a matched trio on cu132 only, so check the newer
 indexes (`cu133`, ...) as well as the current one before calling torch
 current, and re-pin `nvidia-cublas` / `nvidia-cuda-nvrtc` from the new
-wheel's cuda-toolkit (13.4.1.3 and 13.2.86 for 13.2.2). When
+wheel's metadata (poetry-runtime-and-ci skill). When
 `experiments/apl_identity.py` reads the new torch DIFFERENT (cathar never
 loads torch), it is a change the ear confirms like a setting (the harness
 skill, "Confirming a change with the ear alone"), then the APL identity

@@ -19,15 +19,15 @@ python = ">=3.12,<3.13"
 numpy = "^2.5.5"
 scipy = "^1.18.1"
 soundfile = "^0.14.0"
-pyyaml = "^6.0.4"
+pyyaml = "^6.0.5"
 # psutil: physical cores and installed RAM for `batch_jobs: auto` (modules/batch_jobs.py) and the
 # neural chunk size (modules/denoise_chunking.py). It used to arrive only through accelerate in the
 # ml group, so an install without ml (Intel Macs) read logical cores and no RAM: no memory admission.
 psutil = "^7.2.2"
 # filelock: the per-model inter-process lock of modules/model_store.py (batch children share models/);
 # it used to arrive only through the dev and ml groups.
-filelock = "^4.3.3"
-tqdm = "^4.70.1"
+filelock = "^4.7.0"
+tqdm = "^4.70.2"
 pyloudnorm = "^0.2.0"
 # numba: the head-switching buzz repair's Burg recursion compiled (modules/burg_kernel.py), bit-identical
 # to its NumPy form and 3.6x faster on a 1280-order window; it used to arrive only through librosa in ml.
@@ -51,7 +51,8 @@ optional = true
 # null -53.7 to -58.8 dB, the Tata tapes' -65.7 to -79.8 dB), which the AI ear confirmed as no change: 0 material
 # v4 trips on 235 IA clips, realistic-v2's 92 fixtures +0.00 dB from their targets, every Tata reading within
 # 0.08 dB and no guard tripped (docs/releases/v1.4.2.md). v1.4.1 had held it for a listening session; since
-# 2026-10-30 the ear alone decides.
+# 2026-10-30 the ear alone decides. 2.16.0 (2026-12-17, same index) kept every sample on the clips compared
+# (docs/releases/v1.5.2.md).
 #
 # The markers keep `poetry lock` to seconds; it used to run for hours (six in CI) and never
 # finish. Poetry re-solves the whole graph once per branch of a dependency listed twice, and
@@ -64,8 +65,8 @@ optional = true
 # `platform_system` marker lets the solver explore platforms no machine reports, such as
 # platform_system != "Darwin" with sys_platform == "darwin", where more dependencies split.
 torch = [
-  { version = "2.15.0+cu132", source = "pytorch-cu132", markers = "sys_platform == 'linux' or sys_platform == 'win32'" },
-  { version = "^2.15.0", markers = "sys_platform != 'linux' and sys_platform != 'win32'" },
+  { version = "2.16.0+cu132", source = "pytorch-cu132", markers = "sys_platform == 'linux' or sys_platform == 'win32'" },
+  { version = "^2.16.0", markers = "sys_platform != 'linux' and sys_platform != 'win32'" },
 ]
 torchvision = [
   { version = "0.29.2+cu132", source = "pytorch-cu132", markers = "sys_platform == 'linux' or sys_platform == 'win32'" },
@@ -76,23 +77,28 @@ torchaudio = [
   { version = "^2.11.1", markers = "sys_platform != 'linux' and sys_platform != 'win32'" },
 ]
 audio-separator = [
-  { version = "^0.49.1", extras = [
+  { version = "^0.49.2", extras = [
     "gpu",
   ], markers = "sys_platform == 'linux' or sys_platform == 'win32'" },
-  { version = "^0.49.1", markers = "sys_platform != 'linux' and sys_platform != 'win32'" },
+  { version = "^0.49.2", markers = "sys_platform != 'linux' and sys_platform != 'win32'" },
 ]
 onnxruntime-gpu = { version = "~1.32.0", markers = "sys_platform == 'linux' or sys_platform == 'win32'" }
 onnxruntime = { version = "^1.32.0", markers = "sys_platform != 'linux' and sys_platform != 'win32'" }
-# torch's cuda-toolkit pins these two behind its cublas/nvrtc extras only, while
-# nvidia-cudnn-cu13 and nvidia-cublas ask for them unpinned: left alone, the solver's
-# leftover branch takes the newest release and the lock carries two of each on Linux.
-# They repeat torch's cuda-toolkit pins (13.2.2 for torch 2.15.0+cu132) and change only
-# when that cuda-toolkit version does; a stale pin fails `poetry lock` in seconds with a
-# message naming the version cuda-toolkit wants. The marker is torch's own
-# (`platform_system == "Linux"`); a `sys_platform` marker here leaves never-installed
-# phantom entries in the lock.
-nvidia-cublas = { version = "13.4.1.3", markers = "platform_system == 'Linux'" }
-nvidia-cuda-nvrtc = { version = "13.2.86", markers = "platform_system == 'Linux'" }
+# These three repeat the CUDA library versions torch 2.16.0+cu132 installs. nvidia-cudnn-cu13,
+# nvidia-cublas and nvidia-cusolver ask for them unpinned: left alone, the solver's leftover
+# branches take the newest release and the lock carries phantom copies no platform installs.
+# cuBLAS is split because torch splits it: on Linux it pins 13.4.3.11 itself (which has no Windows
+# wheel), on Windows cuda-toolkit 13.2.2's cublas extra pins 13.4.1.3. Since 2.16 the Windows
+# wheel no longer bundles the CUDA DLLs, so a render there uses these packages. They change only
+# when torch's own requirements do; a stale pin fails `poetry lock` in seconds with a message
+# naming the version wanted. The marker is torch's own (`platform_system`); a `sys_platform`
+# marker here fails the solve or leaves phantom entries in the lock.
+nvidia-cublas = [
+  { version = "13.4.3.11", markers = "platform_system == 'Linux'" },
+  { version = "13.4.1.3", markers = "platform_system == 'Windows'" },
+]
+nvidia-cuda-nvrtc = { version = "13.2.86", markers = "platform_system == 'Linux' or platform_system == 'Windows'" }
+nvidia-cusparse = { version = "12.7.10.12", markers = "platform_system == 'Linux' or platform_system == 'Windows'" }
 librosa = "^1.0.1"
 # Output-quality harness (scripts/restoration_quality): ASR consistency and the Audiobox
 # Aesthetics predictor. Weights are fetched by scripts/download_quality_models.py.
@@ -114,7 +120,7 @@ silero-vad = "^6.3"
 # "audio-separator is required for stem separation/denoising".
 audioread = "^3.1.0"
 fastdtw = "^0.3.4"
-transformers = "^5.27.0"
+transformers = "^5.27.1"
 accelerate = "^1.16.0"
 omegaconf = "^2.4.0"
 rich = "^15.0.0"
@@ -128,12 +134,12 @@ pytest = "^9.2.0"
 pytest-cov = "^7.1.0"
 coverage = "^7.18.0"
 flake8 = "^7.5.0"
-ruff = "^0.17.7"
-pylint = "^4.2.0"
+ruff = "^0.17.8"
+pylint = "^4.2.1"
 radon = "^6.0.1"
-mypy = "^2.4.1"
+mypy = "^2.5.0"
 mdformat = "^1.0.0"
-pymarkdownlnt = "^0.9.42"
+pymarkdownlnt = "^0.9.43"
 isort = "^9.0.2"
 black = "^26.12.0"
 taplo = "^0.9.3"
@@ -141,7 +147,7 @@ bandit = "^1.9.4"
 pip-audit = "^2.10.1"
 genbadge = "^1.1.3"
 pip = ">=26.3.1"
-mdformat-frontmatter = "^2.2.0"
+mdformat-frontmatter = "^2.3.0"
 # optuna: the ear v3 settings search baseline (approved 2026-10-08). Never an extra: [document] and
 # [optional] pull torch from PyPI beside the cu132 build.
 optuna = "^5.1.0"
