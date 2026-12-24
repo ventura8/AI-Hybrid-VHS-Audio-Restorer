@@ -83,6 +83,7 @@ from scripts import confirm_presets_local_skip as local_skip
 from scripts import confirm_presets_mode as mode_settings
 from scripts import confirm_presets_processes as processes
 from scripts import confirm_presets_search as search_settings
+from scripts import fallback_renders
 from scripts import render_receipts as receipts
 from scripts.cli_paths import checked_name, checked_number, checked_python, checked_token, confined_path, scratch_dir
 from scripts.confirm_presets_inputs import night_names, path_stem, proof_current, render_failure_count
@@ -352,7 +353,8 @@ def _pending_names(ctx, folder, names):
 
 def render_folder(ctx, folder, repo, config, names, src=None):
     """Renders the light copies of `names` that lack an output in `folder`, as one batch of `repo`'s app; a batch short
-    of commit is resumed (`scripts/confirm_presets_resume.py`)."""
+    of commit is resumed (`scripts/confirm_presets_resume.py`), and one with a render that fell back to the single pass
+    counts as failed (`scripts/fallback_renders.py`)."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / CONFIG_NAME).write_text(config, encoding="utf-8")
     todo = _stage_inputs(ctx, folder, names, src)
@@ -367,7 +369,7 @@ def render_folder(ctx, folder, repo, config, names, src=None):
         batch = receipts.begin(folder / f"{n}{mode_settings.suffix(ctx)}.mkv" for n in todo)
         cmd = [ctx.python, repo / "restore_audio_hybrid.py", *[f"{n}.mkv" for n in todo]]
         code = run(ctx, cmd, folder, folder / "run.log", progress=(folder.name, count, count() + len(todo)))
-        receipts.finish(batch, code)
+        code, _ = fallback_renders.finish(ctx, folder.name, (batch, code), fallback_renders.last_launch(folder / "run.log", cmd))
         ctx.log(f"{folder.name}: exit {code}")
         return code
 
@@ -598,7 +600,8 @@ def tune_render(ctx, spec, rows, out):
     batch = receipts.tune_batch(folder, manifest[EXCERPTS], mode_settings.suffix(ctx))
     code = run(ctx, cmd, repo, out / f"{kind}_{label}_render.log", progress=progress, env={"PYTHONPATH": str(repo)})
     ctx.log(f"{kind} {label}: {len(manifest['excerpts'])} clips in {name}, exit {code}")
-    if not receipts.finish(batch, code, "screen"):
+    log = fallback_renders.read_log(folder.parent / "run.log")
+    if not fallback_renders.finish(ctx, name, (batch, code), log, "screen")[1]:
         ctx.render_failures.append(name)
     return folder
 

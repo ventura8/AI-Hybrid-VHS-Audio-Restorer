@@ -35,6 +35,7 @@ from . import two_pass_presets as presets
 from .tonal_persistence import material_is_music
 from .two_pass_group_presets import candidate_key
 from .two_pass_maps import timeline_enabled, write_timeline
+from .two_pass_region_memory import first_try, optional_prep, release_for_child, with_retry
 from .two_pass_skip import same_as_incumbent
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
@@ -256,7 +257,7 @@ def start_cathar_alternates(held):
         if engine == CATHAR and _runnable(engine, overrides, dummy):
             ram_gb = two_pass_parallel.need_gb(float(held["duration"] or 0.0), CATHAR)
             held["futures"][name] = two_pass_parallel.submit_cathar(
-                held["pool"], lambda n=name, o=overrides: _render_named(held, n, o), ram_gb
+                held["pool"], lambda n=name, o=overrides: first_try(lambda: _render_named(held, n, o)), ram_gb
             )
 
 
@@ -296,20 +297,23 @@ def _submit_apl_prep(held, name):
 
 def _prep_apl(held, name, overrides):
     """Scan and pre-condition the whole tape for APL candidate `name` into the job cache."""
+    engine, _overrides = _alternate_spec(name)
+    if engine == APL:
+        # A resumed job must never seed its share from a previous prep's unstamped WAV.
+        prep = Path(held["folder"]) / "apl_prep" / presets.candidate_stem(name) / uuid.uuid4().hex
+        optional_prep(name, prep, lambda: _prepare_into(prep, held, overrides))
+
+
+def _prepare_into(prep, held, overrides):
+    """The scan, the tape's maps and the pre-conditioning of `_prep_apl`, its files in `prep`."""
     from . import processing
 
-    original, folder, duration = held["original"], Path(held["folder"]), held["duration"]
-    engine, _overrides = _alternate_spec(name)
-    if engine != APL:
-        return None
+    original = held["original"]
     strategy = _tp()._memo_scan(original, APL)
     with two_pass_maps.overriding(overrides):
-        strategy = two_pass_maps.with_tape_maps(folder, original, strategy)
-        # A resumed job must never seed its share from a previous prep's unstamped WAV.
-        prep = folder / "apl_prep" / presets.candidate_stem(name) / uuid.uuid4().hex
+        strategy = two_pass_maps.with_tape_maps(Path(held["folder"]), original, strategy)
         prep.mkdir(parents=True)
-        processing._resolve_preconditioned_audio(prep, original, duration, APL, strategy)
-    return None
+        processing._resolve_preconditioned_audio(prep, original, held["duration"], APL, strategy)
 
 
 def render_apl_beside(held):
@@ -319,7 +323,7 @@ def render_apl_beside(held):
     for name in cfg.TWO_PASS_REGION_CANDIDATES:
         engine, _overrides = _alternate_spec(name)
         if engine == APL:
-            held.setdefault("early", {})[name] = _alternate(original, folder, dummy, (name, duration))
+            held.setdefault("early", {})[name] = _alternate(original, folder, dummy, (name, duration), held)
 
 
 def _render_named(held, name, overrides):
@@ -340,7 +344,7 @@ def _alternate_held(original, folder, incumbent, what, held):
     taken = _taken_alternate(what[0], held)
     if taken is not _MISSING:
         return taken
-    return _alternate(original, folder, incumbent, what)
+    return _alternate(original, folder, incumbent, what, held)
 
 
 def _taken_alternate(name, held):
@@ -351,15 +355,19 @@ def _taken_alternate(name, held):
     if name in early:
         return early.pop(name)
     future = held.get("futures", {}).pop(name, None)
-    return _MISSING if future is None else _future_wav(name, future)
+    return _MISSING if future is None else _future_wav(name, future, held)
 
 
-def _future_wav(name, future):
-    """The worker's wav, or None after the same WARNING a serial failure logs."""
+def _future_wav(name, future, held=None):
+    """The worker's wav, or None after the same WARNING a serial failure logs. A render that ran out of memory beside
+    the others runs once more on this thread, alone."""
     from . import memory_guard
 
+    def again():
+        return _render_named(held, name, _alternate_spec(name)[1])
+
     try:
-        return future.result()
+        return with_retry(name, future.result, again, held) if held else future.result()
     except Exception as exc:
         memory_guard.reraise_unrecoverable(exc)
         log_msg(f"    [Two-pass] WARNING: region candidate {name} failed ({exc}); left out.", level="WARNING")
@@ -374,8 +382,9 @@ def _alternate_spec(name):
     return (preset[presets.ENGINE_KEY], preset[presets.OVERRIDES_KEY]) if preset else (None, None)
 
 
-def _alternate(original, folder, incumbent, what):
-    """One whole-tape candidate; `what` is `(name, duration)`. None when it is the incumbent, cannot run or failed."""
+def _alternate(original, folder, incumbent, what, held=None):
+    """One whole-tape candidate; `what` is `(name, duration)`. None when it is the incumbent, cannot run or failed. Out
+    of memory it is rendered once more after `held`'s other renders (`two_pass_region_memory.with_retry`)."""
     from . import memory_guard
 
     name, duration = what
@@ -384,7 +393,7 @@ def _alternate(original, folder, incumbent, what):
         log_msg(f"    [Two-pass] Region candidate {name}: the incumbent itself, unknown or not installed; skipped.")
         return None
     try:
-        return _same_or_rendered(original, folder, incumbent, (name, engine, overrides, duration))
+        return with_retry(name, lambda: _same_or_rendered(original, folder, incumbent, (name, engine, overrides, duration)), held=held)
     except Exception as exc:
         memory_guard.reraise_unrecoverable(exc)
         log_msg(f"    [Two-pass] WARNING: region candidate {name} failed ({exc}); left out.", level="WARNING")
@@ -443,6 +452,7 @@ def _render_alternate(original, where, incumbent, spec):
     if not overrides:
         return tp.render(original, where, engine, strategy, duration)
     overlay = presets.write_overlay(where, cfg.CONFIG, two_pass_cathar_auto.carried(model_switch.marked(overrides)))
+    release_for_child(engine)
     return presets.run_child(original, where, engine, strategy, overlay, where.parent / "stage_cache", duration)
 
 

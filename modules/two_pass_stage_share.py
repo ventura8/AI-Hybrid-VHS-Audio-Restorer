@@ -10,9 +10,11 @@ Deny by default: only the stages named in `STAGES` are stored. A stage that is n
 listed, a missing or unreadable entry, or a cache folder that cannot be written is a miss
 and the stage runs. Deterministic stages only: a WARNING or ERROR during the producer
 (`utils.render_problem_scope`) refuses the store, so a fallback is never frozen.
-A second caller of the same key waits for the first produce instead of running it twice.
+A second caller of the same key waits for the first produce instead of running it twice. When that produce fails fatally
+the waiter fails too, except when an optional render ran out of memory (`optional_work`): the waiter then runs it itself.
 
-The cache is off outside `job()`, so the single pass keeps its bytes.
+The cache is off outside `job()`, so the single pass keeps its bytes. Each run has a folder of its own that no later run
+can read, so `job` removes it at the end, and at the start what a killed run left.
 """
 
 import hashlib
@@ -21,22 +23,26 @@ import shutil
 import threading
 import uuid
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 import numpy as np
 
-from . import memory_guard
+from . import hygiene, memory_guard
 from .hygiene import atomic_target
 from .two_pass_stamps import _plain, fingerprint
 from .utils import log_msg, render_problem_scope
 
 STAGES = frozenset({"scan", "precondition", "neural", "quantile", "ffmpeg", "cathar"})
 FOLDER = "stage_share"
+# Under the work folder: folders named per run (`two_pass_switch._prep_apl` makes the second), unreadable to a resume.
+PER_RUN_FOLDERS = (FOLDER, "two_pass/apl_prep")
 _LOCK = threading.Lock()
 _DIGEST_LOCK = threading.Lock()
 _JOB = {"root": None}
 _DIGESTS = {}
 _INFLIGHT = {}
+_OPTIONAL = ContextVar("two_pass_optional_work", default=False)
 
 
 def active():
@@ -46,8 +52,10 @@ def active():
 
 @contextmanager
 def job(work_dir):
-    """Opens the cache in `work_dir`/`stage_share` for one two-pass run, and closes it after."""
+    """Opens the cache in `work_dir`/`stage_share` for one two-pass run, and closes and removes it after; the render
+    pools run inside the block, so nothing reads it by then."""
     previous = _JOB["root"]
+    _clear_earlier_runs(work_dir, previous)
     root = Path(work_dir) / FOLDER / uuid.uuid4().hex
     root.mkdir(parents=True, exist_ok=True)
     _JOB["root"] = root
@@ -60,6 +68,33 @@ def job(work_dir):
         with _DIGEST_LOCK:
             _DIGESTS.clear()
         _INFLIGHT.clear()
+        hygiene.remove_own_tree(root)
+
+
+@contextmanager
+def optional_work():
+    """Work the file can do without, or do again: out of memory in it stays its own and never fails a waiting caller."""
+    token = _OPTIONAL.set(True)
+    try:
+        yield
+    finally:
+        _OPTIONAL.reset(token)
+
+
+def _keeps_to_itself(exc):
+    """Whether `exc` is optional work short of memory; a vanished work file always reaches the waiters."""
+    return _OPTIONAL.get() and memory_guard.is_out_of_memory(exc) and not memory_guard.is_vanished_work_file(exc)
+
+
+def _clear_earlier_runs(work_dir, open_root):
+    """Removes what stopped runs left in `work_dir`'s per-run folders; nothing while a job is open in this process."""
+    if open_root is not None:
+        return
+    for name in PER_RUN_FOLDERS:
+        folder = Path(work_dir) / name
+        # A link on the way leads out of the work folder.
+        if folder.resolve() == Path(work_dir).resolve() / name:
+            hygiene.remove_children(folder)
 
 
 def key_of(*parts):
@@ -323,7 +358,7 @@ def _owned(stage, key, claimed, restore, produce):
         try:
             memory_guard.reraise_unrecoverable(exc)
         except Exception:
-            claimed.failure = exc
+            claimed.failure = None if _keeps_to_itself(exc) else exc
         raise
     finally:
         _release_claim(stage, key, claimed)

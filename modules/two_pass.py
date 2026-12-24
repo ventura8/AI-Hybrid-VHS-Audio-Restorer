@@ -53,6 +53,7 @@ from . import (
     two_pass_cathar_auto,
     two_pass_cluster,
     two_pass_concurrency,
+    two_pass_disk,
     two_pass_fallback,
     two_pass_parallel,
     two_pass_reuse,
@@ -795,6 +796,7 @@ def run(mode, work_dir, original_wav, video_path, final_output_video, video_dur)
             return False
         _log_ignored_keys()
         folder = Path(work_dir) / "two_pass"
+        two_pass_disk.warn_if_short(original_wav, folder)
         tape = (tape_engine, tape_strategy, video_dur)
         restored, sync_method = _tape_and_groups(mode, original_wav, folder, segmentation, tape)
         _mux(work_dir, original_wav, restored, sync_method, (video_path, final_output_video, video_dur))

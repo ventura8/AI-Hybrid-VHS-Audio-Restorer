@@ -468,8 +468,10 @@ incumbent with its sync method, and the unfinished `stitched.wav`,
 `blended.wav` and `groups.json` are removed. A whole-tape candidate that fails
 is only left out of the choice, with a WARNING of its own. Every other case
 logs a WARNING ending in "fell back to the single pass"; do not count such a
-run as a normal result in a screen. Running out of memory, or a work file that
-vanished, still fails the file.
+run as a normal result in a screen. The confirmation driver and its report
+refuse one, and one that left out a whole-tape candidate
+(`scripts/fallback_renders.py`). Running out of memory (twice for
+a whole-tape candidate), or a work file that vanished, still fails the file.
 
 **Pass 1** (`modules/vhs_analysis.py`) streams the whole `original.wav` in
 60 s blocks and writes a row every `two_pass_hop_ms` (100 ms). Each row holds
@@ -2317,10 +2319,30 @@ one material trip (`hiss_pause_margin_db`) and five strict trips. On 12 of
 **Region choice** (`two_pass_region_select`, true, and
 `two_pass_region_candidates`, engines or preset names, `planned_apl` and
 `planned_cathar` by default). The whole tape is rendered once more per candidate (the incumbent's
-own plain engine is skipped). Preset children use the video's duration just
-as the incumbent does. Each render is cut at every group's pieces and
-joins its gate as `region_<name>`, so a kept region keeps its whole-tape
-context.
+own plain engine is skipped).
+
+*Memory* (`modules/two_pass_region_memory.py`). A planned APL version runs
+in its own process with its own neural model, so the app first releases the
+model the incumbent used. A version that still runs out of memory logs a
+WARNING, waits until the tape's other renders have ended and renders once
+more alone. If that fails too, the file fails, as every out-of-memory error
+does: the output must not depend on how much memory was free. The message
+names `two_pass_region_select`; setting it to `false` drops the extra
+versions on a machine too small for them. An early preparation that runs out
+of memory costs only its head start. A render that was waiting for a stage
+shared with it, or with a version on its first try, runs that stage itself.
+
+*Disk* (`modules/two_pass_disk.py`). Pass 2 keeps each render's stage files
+until the file ends, because a resume reads them. Before it starts, the app
+logs a WARNING when the work drive has less free space than the estimate: 20
+float WAVs of the tape per whole-tape render, about 75 GB per hour of stereo
+with the planned versions. What an earlier run left in the work folder is
+counted as already there. The estimate rests on one tape (434 s, 9.0 GB), so
+it never stops the file.
+
+Preset children use the video's duration just as the incumbent does. Each
+render is cut at every group's pieces and joins its gate as `region_<name>`,
+so a kept region keeps its whole-tape context.
 
 **Gain-domain blend** (`two_pass_blend_ramp_s`, 0.5 s, held to 0.2-1 s;
 `modules/region_blend.py`). Each group records which candidates came from
@@ -2751,7 +2773,11 @@ pre-conditioning, the neural pair when the input bytes and settings match,
 the quantile print, and identical ffmpeg and cathar process starts (input
 bytes and arguments; `modules/cathar_job_share.py`,
 `modules/processing_job_share.py`). A second caller of the same key waits
-for the first. Each run opens a fresh subfolder, including on resume.
+for the first. Each run opens a fresh subfolder, including on resume, and
+removes it when it ends; the next run removes what a stopped one left. The
+APL preparation's folder (`two_pass/apl_prep`) is handled the same way.
+Neither can be read by a later run, so a resume loses nothing. A link is
+never followed, and a folder that cannot be removed only logs a WARNING.
 A missing input digest bypasses sharing, including for a Cathar noise
 print. A vanished job input still fails the file. Each neural refresh
 writes unique files. Readers use one manifest for both members, so a

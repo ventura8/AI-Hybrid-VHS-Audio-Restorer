@@ -355,7 +355,9 @@ whole-tape render of each `two_pass_region_candidates` entry,
 `[planned_apl, planned_cathar]`. Both presets follow the same map of
 defects and learn their noise prints after repair. The ear compares each
 region with the incumbent. A winning span blends in the gain domain.
-Otherwise the incumbent stays.
+Otherwise the incumbent stays. A planned version that runs out of memory is
+rendered once more alone, then fails the file
+(`modules/two_pass_region_memory.py`).
 
 No engine restores a bare section: `two_pass_engine_candidate` and
 `two_pass_engine_ear_pick` are off, and so are group presets, model
@@ -1096,16 +1098,17 @@ per-tape incumbent provenance, the 0.0 island median step, a queue that
 waits forever on a missing screen file) live in the output-quality-harness
 skill, "Lessons of the v1.5.2 campaign".
 
-Confirmation retries use `scripts/render_receipts.py`. A decodable output
-can come from a failed batch. Keep it pending until a successful retry,
+Confirmation retries use `scripts/render_receipts.py`. A decodable output can
+come from a failed batch, or from a planned run that fell back to the single
+pass (`scripts/fallback_renders.py`). Keep it pending until a successful retry,
 including on the incumbent side. A preserved unverified extraction is not
 source provenance: route it by the source's full digest, and never replace a
 staged source during an in-process retry. Use the current tuner for both sides
 and point `--app-repo` at the checkout being measured. Its cache identity
-includes the revision, relevant dirty and untracked code, and configuration;
-a rerender archives its stale score. A confirmation pair needs an explicit
-successful current-alignment record. The v1.5.1 tuner discarded the app's
-exit status. See `docs/validation.md`.
+includes the revision, relevant dirty and untracked code, and configuration; a
+rerender archives its stale score. A confirmation pair needs an explicit
+successful current-alignment record. The v1.5.1 tuner discarded the app's exit
+status. See `docs/validation.md`.
 
 Before declaring a task complete, re-read the touched skills and this file
 and ask: would the next agent, with only these files, repeat today's work or

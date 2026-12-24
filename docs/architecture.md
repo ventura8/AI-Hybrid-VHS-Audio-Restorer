@@ -30,7 +30,9 @@ whole-tape render of each `two_pass_region_candidates` entry,
 `[planned_apl, planned_cathar]`. Both presets follow the same map of
 defects and learn their noise prints after repair. The ear compares each
 region with the incumbent. A winning span blends in the gain domain.
-Otherwise the incumbent stays.
+Otherwise the incumbent stays. A planned version that runs out of memory is
+rendered once more alone, then fails the file
+(`modules/two_pass_region_memory.py`).
 
 No engine restores a bare section: `two_pass_engine_candidate` and
 `two_pass_engine_ear_pick` are off, and so are group presets, model

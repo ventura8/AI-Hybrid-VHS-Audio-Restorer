@@ -146,6 +146,9 @@ the Antigravity agent system.
   - `scripts/render_receipts.py` (a module of the confirmation and tuning
     drivers): keeps the output of a failed or unfinished batch out of their
     caches until a retry succeeds;
+  - `scripts/fallback_renders.py` (a module of the confirmation driver and
+    its report): finds the renders whose log says they fell back to the
+    single pass, so they are refused and rendered again;
   - `scripts/measure_verified_repair.py`
     (`python -m scripts.measure_verified_repair --clean-root DIR`): verified
     repair alone on synthetic defects, scored against the clean audio (CPU,
