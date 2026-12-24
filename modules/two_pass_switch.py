@@ -261,11 +261,16 @@ def start_cathar_alternates(held):
 
 
 def start_apl_prep(held):
-    """CPU-only scan and pre-conditioning of each APL region candidate, beside the incumbent."""
-    if _apl_prep_short(held):
-        return
-    for name in cfg.TWO_PASS_REGION_CANDIDATES:
-        _submit_apl_prep(held, name)
+    """CPU-only scan and pre-conditioning of each APL region candidate this process renders, beside the incumbent."""
+    names = _prep_names(held.get("engine", APL))
+    if names and not _apl_prep_short(held):
+        for name in names:
+            _submit_apl_prep(held, name)
+
+
+def _prep_names(engine):
+    """The candidates whose prep this process's own render reads (`two_pass_parallel.prep_serves`)."""
+    return [name for name in cfg.TWO_PASS_REGION_CANDIDATES if two_pass_parallel.prep_serves(name, engine)]
 
 
 def _apl_prep_short(held):
@@ -395,6 +400,15 @@ def _runnable(engine, overrides, incumbent):
     if engine is None or (engine == incumbent.engine and not overrides):
         return False
     return _tp()._engine_available(engine)
+
+
+def candidate_engines(engine):
+    """The engines of the region candidates left to render after an incumbent of `engine`; none with the choice off."""
+    if not region_select_on():
+        return set()
+    incumbent = _tp().Incumbent(Path(), {}, engine=engine)
+    specs = [_alternate_spec(name) for name in cfg.TWO_PASS_REGION_CANDIDATES]
+    return {candidate for candidate, overrides in specs if _runnable(candidate, overrides, incumbent)}
 
 
 def _region_stamp(stamp, overrides):

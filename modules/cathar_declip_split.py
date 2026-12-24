@@ -8,7 +8,8 @@ the audio-restoration-engine skill). With `cathar_declip_chunked` each channel, 
 included, is also cut in time where `cathar_declip_chunks.plan_cuts_from` finds a cut that keeps
 SPADE's frame grid and stays 1 s clear of clipping, so the chunks declip to the whole file's samples
 too (14 files identical; the 71 min tape's proof is pending). Every (channel, chunk) part runs in
-its own process, as many at once as the physical cores and the free RAM allow.
+its own process, as many at once as the physical cores, the free RAM and the commit headroom allow: a stereo
+tape's two channels together where both fit, one after the other where they do not (the same samples either way).
 
 Memory: the whole-file declip grows about 45 GiB per hour of stereo tape (`batch_jobs.CATHAR_RAM_GB_PER_HOUR`;
 the two per-channel processes summed 50.17 GB of RSS on a 65.4 min tape), so a tape past about an
@@ -53,6 +54,7 @@ PART_BASE_GB = batch_jobs.DECLIP_PART_BASE_GB
 PART_GB_PER_CHANNEL_HOUR = batch_jobs.DECLIP_PART_GB_PER_CHANNEL_HOUR
 part_need_gb = batch_jobs.declip_part_need_gb
 whole_need_gb = batch_jobs.declip_whole_need_gb
+split_need_gb = batch_jobs.declip_split_need_gb
 whole_fits = batch_jobs.declip_whole_fits
 declips_in_chunks = batch_jobs.declips_in_chunks
 chunked_need_gb = batch_jobs.declip_chunked_need_gb
@@ -79,6 +81,12 @@ def available_ram_gb():
         return None
 
 
+def commit_headroom_gb():
+    """The memory the system can still commit, in GB (None when it cannot tell): a process past it fails to allocate
+    even with RAM free."""
+    return ram_reservations.headroom_gb()[1]
+
+
 def needs_chunks(wav_path):
     """Whether the whole-file declip of `wav_path` never fits this machine (`whole_fits`); logs a WARNING when so. The
     chunked path it then takes gives the whole file's samples back where proven (the audio-restoration-engine skill),
@@ -101,12 +109,12 @@ def needs_chunks(wav_path):
 
 
 def whole_file_reserved(runner, input_wav, refuse=False):
-    """`runner` wrapped so it starts only once the whole-file declip's need fits beside the other stages of this process
-    (`ram_reservations.topped_up`): the free RAM schedules the start, never the path. With `refuse` (one cathar
+    """`runner` wrapped so it starts only once the need of every channel at once (`split_need_gb`) fits beside the other stages of this
+    process (`ram_reservations.topped_up`): the free RAM schedules the start, never the path. With `refuse` (one cathar
     process on the whole file) a need past the commit limit fails the file before it starts (`refuse_past_commit`)."""
     try:
         info = sf.info(str(input_wav))
-        need = whole_need_gb(info.frames, info.samplerate, info.channels)
+        need = split_need_gb(info.frames, info.samplerate, info.channels)
         length_s = info.frames / info.samplerate
     except (OSError, RuntimeError, ValueError) as exc:
         memory_guard.reraise_unrecoverable(exc)
@@ -123,15 +131,18 @@ def whole_file_reserved(runner, input_wav, refuse=False):
 
 
 def worker_count(parts, need_gb, ceiling_gb=None):
-    """How many parts run at once: one per physical core, no more than the free RAM holds at `need_gb` each, and
-    no more than `ceiling_gb` (the whole-file declip's own need) holds, so the split never needs more RAM than the
-    one process it replaces. Each process carries a fixed base, so 16 short parts at once held 6.0 GB where the
-    whole-file declip of Vaccin x6 (7.7 min) held 3.8."""
-    workers = min(parts, physical_cores())
-    for limit in (available_ram_gb(), ceiling_gb):
-        if limit is not None and need_gb > 0:
-            workers = min(workers, int(limit // need_gb))
-    return max(1, workers)
+    """How many parts run at once: one per physical core, no more than the free RAM and the commit headroom hold at
+    `need_gb` each, and no more than `ceiling_gb` holds: the need of one whole-channel part per channel
+    (`split_need_gb`), which the stage reserved. The ceiling counts every process's base; one base for all channels
+    had floored a stereo tape's two whole-channel parts to one worker at every length. Each process carries a fixed
+    base, so 16 short parts at once held 6.0 GB where the whole-file declip of Vaccin x6 (7.7 min) held 3.8."""
+    limits = [limit for limit in (available_ram_gb(), commit_headroom_gb(), ceiling_gb) if limit is not None and need_gb > 0]
+    return max(1, min([parts, physical_cores()] + [_held_parts(limit, need_gb) for limit in limits]))
+
+
+def _held_parts(limit_gb, need_gb):
+    """The whole parts of `need_gb` that `limit_gb` holds; two needs that differ only by rounding count as equal."""
+    return int(limit_gb / need_gb + 1e-9)
 
 
 def _part(tmp_wav, kind, channel, chunk):
@@ -294,7 +305,8 @@ def declip_channels(cmd_args, input_wav, tmp_wav, total_duration=None, chunk_s=0
     pairs = part_pairs(tmp_wav, channels, len(spans))
     try:
         _split(input_wav, spans, pairs)
-        workers = worker_count(len(pairs), part_gb, whole_need_gb(spans[-1][1], rate, channels))
+        workers = worker_count(len(pairs), part_gb, split_need_gb(spans[-1][1], rate, channels))
+        log_msg(f"    [Cathar] Declip: {len(pairs)} part(s), {workers} at once ({part_gb:.1f} GB each).")
         with ram_reservations.topped_up("the chunked declip", workers * part_gb):
             _run_parts(cmd_args, pairs, workers, total_duration, per_channel)
         _merge([out for _part_in, out in pairs], channels, rate, tmp_wav, spans)

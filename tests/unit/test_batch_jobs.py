@@ -274,13 +274,13 @@ def test_a_planned_longest_span_sizes_the_chunked_declip(monkeypatch):
     monkeypatch.setattr(batch_jobs, "physical_cores", lambda: 64)
     short = batch_jobs.declip_chunked_need_gb(3600, 2, longest_s=60)
     long_ = batch_jobs.declip_chunked_need_gb(3600, 2, longest_s=600)
-    assert short < long_ <= batch_jobs.declip_whole_need_gb(3600, 1.0, 2)
+    assert short < long_ <= batch_jobs.declip_split_need_gb(3600, 1.0, 2)
 
 
 def test_declip_need_is_whole_when_it_fits_and_chunked_otherwise(monkeypatch):
     monkeypatch.setattr(config, "CATHAR_DECLIP_CHUNKED", False)
     monkeypatch.setattr(batch_jobs, "physical_cores", lambda: 2)
-    assert batch_jobs.declip_need_gb(3600, 2, None) == pytest.approx(batch_jobs.declip_whole_need_gb(3600, 1.0, 2))
+    assert batch_jobs.declip_need_gb(3600, 2, None) == pytest.approx(batch_jobs.declip_split_need_gb(3600, 1.0, 2))
     chunked = batch_jobs.declip_need_gb(36000, 2, 16.0, longest_s=300)
     assert chunked == pytest.approx(batch_jobs.declip_chunked_need_gb(36000, 2, 300))
     assert chunked < batch_jobs.declip_whole_need_gb(36000, 1.0, 2)

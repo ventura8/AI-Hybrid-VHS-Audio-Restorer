@@ -51,23 +51,19 @@ def test_judge_groups_keeps_job_order(monkeypatch):
     assert two_pass_parallel.judge_groups(jobs) == ["A", "B"]
 
 
-def test_apl_prep_starts_beside_two_cathar_candidates(tmp_path, monkeypatch):
+def test_apl_prep_starts_beside_the_cathar_candidate(tmp_path, monkeypatch):
     started = []
-    original = tape(tmp_path, monkeypatch)
+    original = tape(tmp_path, monkeypatch, CATHAR)
     preset = {"engine": CATHAR, "overrides": {"cathar_alpha": 1.5}}
-    apl = {"engine": APL, "overrides": {"apl_expander_depth_db": 10}}
     monkeypatch.setitem(switch.cfg.TWO_PASS_PRESETS, "cathar_hard", preset)
-    monkeypatch.setitem(switch.cfg.TWO_PASS_PRESETS, "apl_soft", apl)
-    monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_CANDIDATES", [CATHAR, "cathar_hard", "apl_soft"])
+    monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_CANDIDATES", ["cathar_hard", APL])
     monkeypatch.setattr(two_pass, "_engine_available", lambda _engine: True)
     monkeypatch.setitem(SCALE, "region_cathar_hard", SCALE[CATHAR])
-    monkeypatch.setitem(SCALE, "region_apl_soft", SCALE[APL])
     rendezvous = Barrier(2, timeout=5)
     render_named = switch._render_named
 
     def cathar(held, name, overrides):
-        if name == CATHAR:
-            rendezvous.wait()
+        rendezvous.wait()
         result = render_named(held, name, overrides)
         started.append(name)
         return result
@@ -81,7 +77,7 @@ def test_apl_prep_starts_beside_two_cathar_candidates(tmp_path, monkeypatch):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_PARALLEL", True)
     monkeypatch.setattr(two_pass_parallel.cfg, "TWO_PASS_PARALLEL", True)
     assert two_pass.run("auto", tmp_path, original, tmp_path / "v.mkv", tmp_path / "out.mkv", 8.0) is True
-    assert sorted(started) == ["apl_soft", CATHAR, "cathar_hard"]
+    assert sorted(started) == [APL, "cathar_hard"]
 
 
 def test_region_select_early_prepare_matches_serial(tmp_path, monkeypatch):
