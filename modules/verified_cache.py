@@ -11,6 +11,9 @@ from pathlib import Path
 from filelock import FileLock
 
 LOCK_TIMEOUT_S = 3600.0
+# Named in every cached repair and planned render stamp: raise it when verified repair can write other samples.
+# 2: events moved by the azimuth delay, and repairs that leave new clicks beside them undone.
+REVISION = "verified-repair-v2"
 
 
 def once(target, produce, *, unchanged=None):

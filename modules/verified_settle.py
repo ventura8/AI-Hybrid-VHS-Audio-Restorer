@@ -6,9 +6,15 @@ clicks outside mapped non-hum spans relative to the source, this pass retries a 
 continuation: one LSAR sample after each affected click, a widened crackle declick
 inside the guard's fade, then a short fade of each clip end back toward the
 source. A candidate is kept only when every mapped event
-is inaudible and the new-click count falls.
+is inaudible and the new-click count falls. When clicks are left and some mapped
+event was audible already, the same retries run again and may leave that event as
+loud as it was, never louder. When clicks are left even then, the repairs beside
+them are put back to the original samples, kept only when the count falls.
+
+Each retry costs one scan, and only of the detector blocks whose samples it changed.
 """
 
+from dataclasses import dataclass
 from itertools import product
 
 import numpy as np
@@ -47,25 +53,75 @@ def _channel_events(events, channel):
     return [dict(e, channel=0) for e in events if e.get("channel") in (None, channel)]
 
 
+@dataclass(frozen=True)
+class _Track:
+    """One channel's original, its mapped events and the clicks the original held outside them."""
+
+    original: np.ndarray
+    events: list
+    rate: int
+    offset_db: float
+    excess: object
+    mapped: verified_window.SpanIndex
+    blocks: list
+
+
+@dataclass(frozen=True)
+class _Held:
+    """A repaired channel, its outside clicks per detector block, and the runs the original did not have."""
+
+    audio: np.ndarray
+    blocks: list
+    runs: list
+
+
+def _track(original, events, rate, offset_db, excess=None):
+    mapped = verified_window.SpanIndex()
+    for event in events:
+        # A tonal bed can cover the entire tape without explaining any impulse.
+        if event.get("type") != "hum":
+            mapped.add(int(event["start"]), int(event["end"]), True)
+    return _Track(original, events, rate, offset_db, excess, mapped, _outside_blocks(original, mapped, rate, offset_db))
+
+
+def _look(track, audio, known=None):
+    """`audio` with its new outside clicks; `known`, already scanned, spares every block it shares with `audio`."""
+    seen = (track.original, track.blocks) if known is None else (known.audio, known.blocks)
+    blocks = _outside_blocks(audio, track.mapped, track.rate, track.offset_db, seen)
+    return _Held(audio, blocks, list(_new_runs(_flat(track.blocks), _flat(blocks))))
+
+
 def _settle_track(original, repaired, events, rate, offset_db, excess):
     """Match and retry clicks on one channel without cancellation across channels."""
-    if _new_count(original, repaired, events, rate, offset_db) == 0:
-        return repaired
-    held = _protect_transients(original, repaired, events, rate, offset_db, excess)
-    held = _next_settle(original, held, events, rate, offset_db, excess, _click_edges)
-    held = _next_settle(original, held, events, rate, offset_db, excess, _crackle_edges)
-    return _next_settle(original, held, events, rate, offset_db, excess, _clip_edges)
+    track = _track(original, events, rate, offset_db, excess)
+    held = _look(track, repaired)
+    if held.runs:
+        held = _retried(track, held, _all_silent)
+    if held.runs and not _all_silent(track, held, held):
+        held = _retried(track, held, _none_louder)
+    return _undone(track, held, repaired).audio if held.runs else held.audio
 
 
-def _next_settle(original, repaired, events, rate, offset_db, excess, step):
-    """`repaired` when no new click remains, else `step`'s settled copy."""
+def _retried(track, held, allowed):
+    """`held` after each kind of retry, a trial kept when `allowed` and its new-click count falls."""
+    held = _protect_transients(track, held, allowed)
+    for step in (_click_edges, _crackle_edges, _clip_edges):
+        held = _next_settle(track, held, allowed, step)
+    return held
+
+
+def _next_settle(track, held, allowed, step):
+    """`held` when no new click remains, else `step`'s settled copy."""
+    affected = _affected(track, held, _near_edge)
+    return step(track, held, allowed, affected) if affected else held
+
+
+def _affected(track, held, near):
+    """The events `near` a new click of `held`."""
     runs = verified_window.SpanIndex()
-    for start, stop in _outside_new(original, repaired, events, rate, offset_db):
+    for start, stop in held.runs:
         runs.add(start, stop, True)
-    affected = [event for event in events if _near_edge(event, runs)]
-    if not affected:
-        return repaired
-    return step(original, repaired, events, rate, offset_db, excess, affected)
+    return [event for event in track.events if near(event, runs)]
 
 
 def _near_edge(event, runs):
@@ -82,23 +138,29 @@ def _near_edge(event, runs):
     return any(runs.hits(start - margin - history, start)) or any(runs.hits(stop, stop + margin + history))
 
 
-def _click_edges(original, repaired, events, rate, offset_db, excess, affected):
+def _click_edges(track, held, allowed, affected):
     """One LSAR sample after each affected click, kept when it settles and mapped events stay clear."""
-    if not any(event.get("type") == "click" for event in affected):
-        return repaired
-    trial = _post_clicks(repaired, affected)
-    return trial if _accepted(original, repaired, trial, events, rate, offset_db, excess) else repaired
+    if not _any_of("click", affected):
+        return held
+    return _accepted(track, held, _post_clicks(held.audio, affected), allowed) or held
 
 
-def _crackle_edges(original, repaired, events, rate, offset_db, excess, affected):
-    """The first widened crackle declick that settles new clicks, else `repaired`."""
-    if not any(event.get("type") == "crackle" for event in affected):
-        return repaired
-    for extra, threshold, passes in _crackle_grid():
-        trial = _wide_crackle(repaired, affected, rate, extra, threshold, passes)
-        if _accepted(original, repaired, trial, events, rate, offset_db, excess):
-            return trial
-    return repaired
+def _any_of(kind, events):
+    return any(event.get("type") == kind for event in events)
+
+
+def _crackle_edges(track, held, allowed, affected):
+    """The first widened crackle declick that settles new clicks, else `held`."""
+    if not _any_of("crackle", affected):
+        return held
+    trials = (_wide_crackle(held.audio, affected, track.rate, *step) for step in _crackle_grid())
+    return _first_accepted(track, held, trials, allowed)
+
+
+def _first_accepted(track, held, trials, allowed):
+    """The first of `trials` that is accepted, else `held`."""
+    seen = (_accepted(track, held, trial, allowed) for trial in trials)
+    return next((found for found in seen if found is not None), held)
 
 
 def _crackle_grid():
@@ -109,15 +171,13 @@ def _crackle_grid():
         yield extra, CRACKLE_RETRY[0], CRACKLE_RETRY[1]
 
 
-def _clip_edges(original, repaired, events, rate, offset_db, excess, affected):
-    """The first clip-end fade that settles new clicks, else `repaired`."""
-    if not any(event.get("type") == "clip" for event in affected):
-        return repaired
-    for power, fade in product((1, 2, 4, 0.5), CLIP_FADES):
-        trial = _fade_clips(original, repaired, affected, fade, power)
-        if _accepted(original, repaired, trial, events, rate, offset_db, excess):
-            return trial
-    return repaired
+def _clip_edges(track, held, allowed, affected):
+    """The first clip-end fade that settles new clicks, else `held`."""
+    if not _any_of("clip", affected):
+        return held
+    steps = product((1, 2, 4, 0.5), CLIP_FADES)
+    trials = (_fade_clips(track.original, held.audio, affected, fade, power) for power, fade in steps)
+    return _first_accepted(track, held, trials, allowed)
 
 
 def _fade_clips(original, repaired, events, fade, power=1):
@@ -189,12 +249,36 @@ def _widened(event, length, extra):
     return {**event, "start": start, "end": stop}
 
 
-def _accepted(original, before, trial, events, rate, offset_db, excess):
-    """Require fewer outside clicks and silence from every mapped defect."""
-    if _new_count(original, trial, events, rate, offset_db) >= _new_count(original, before, events, rate, offset_db):
-        return False
-    after = _reader(trial, rate, offset_db, excess)
-    return all(after(event) <= 0.0 for event in events)
+def _accepted(track, held, trial, allowed):
+    """`trial` scanned, when it leaves fewer outside clicks and `allowed` passes the mapped defects, else None."""
+    seen = _look(track, trial, held)
+    return seen if len(seen.runs) < len(held.runs) and allowed(track, held, seen) else None
+
+
+def _all_silent(track, _held, seen):
+    """Whether every mapped defect of `seen` is inaudible."""
+    after = _levels(track, seen)
+    return all(after(event) <= 0.0 for event in track.events)
+
+
+def _none_louder(track, held, seen):
+    """Whether every mapped defect of `seen` is inaudible, or no louder than `held` left it.
+
+    One event no repair can silence would otherwise veto every retry on its channel.
+    """
+    before, after = _levels(track, held), _levels(track, seen)
+    return all(level <= 0.0 or level <= before(event) for event, level in ((event, after(event)) for event in track.events))
+
+
+def _hum_silent(track, seen):
+    """Whether every mapped hum span of `seen` is inaudible."""
+    after = _levels(track, seen)
+    return all(after(event) <= 0.0 for event in track.events if event["type"] == "hum")
+
+
+def _levels(track, held):
+    """The reader of each mapped event's audible excess on `held`."""
+    return _reader(held.audio, track.rate, track.offset_db, track.excess)
 
 
 def _reader(audio, rate, offset_db, excess):
@@ -212,22 +296,6 @@ def _reader(audio, rate, offset_db, excess):
         return excess(audio[low:high], verified_window.remap(event, low), rate, offset_db, (low, peaks[channel]))
 
     return read
-
-
-def _new_count(original, repaired, events, rate, offset_db):
-    """Count unmatched audible spans, even when another peak disappeared."""
-    return sum(1 for _ in _outside_new(original, repaired, events, rate, offset_db))
-
-
-def _outside_new(original, repaired, events, rate, offset_db):
-    """Yield unmatched audible runs outside non-tonal spans."""
-    mapped = verified_window.SpanIndex()
-    for event in events:
-        # A tonal bed can cover the entire tape without explaining any impulse.
-        if event.get("type") != "hum":
-            mapped.add(int(event["start"]), int(event["end"]), True)
-    before = _outside(original, mapped, rate, offset_db)
-    return _new_runs(before, _outside(repaired, mapped, rate, offset_db))
 
 
 def _unmatched(before, after):
@@ -255,15 +323,32 @@ def _advance(previous, held, start):
 
 def _outside(audio, mapped, rate, offset_db):
     """Audible detector spans outside the map, in sample order."""
+    return _flat(_outside_blocks(audio, mapped, rate, offset_db))
+
+
+def _flat(blocks):
+    return [run for block in blocks for run in block]
+
+
+def _outside_blocks(audio, mapped, rate, offset_db, known=None):
+    """The audible outside spans each detector block owns.
+
+    `known`, an `(audio, blocks)` pair of the same length, lends its reading of a block whose samples, context
+    included, are the same: the detector reads nothing else, so the result is the one a scan would give.
+    """
     block = defect_map._block_frames(rate)
     context = int(defect_map.CONTEXT_S * rate)
     result = []
-    for start in range(0, len(audio), block):
+    for index, start in enumerate(range(0, len(audio), block)):
         stop = min(start + block, len(audio))
         low = max(0, start - context)
-        mono = audio[slice(low, stop + context)].mean(axis=1, dtype=np.float64)
+        window = slice(low, stop + context)
+        if known is not None and np.array_equal(known[0][window], audio[window]):
+            result.append(known[1][index])
+            continue
+        mono = audio[window].mean(axis=1, dtype=np.float64)
         clicks = defect_impulses.click_events(mono, rate, low, (start, stop), 0, offset_db)
-        result.extend(_unmapped(clicks, mapped))
+        result.append(_unmapped(clicks, mapped))
     return result
 
 
@@ -272,17 +357,16 @@ def _unmapped(clicks, mapped):
     return [(lo, hi) for lo, hi in audible if not any(mapped.hits(lo, hi))]
 
 
-def _protect_transients(original, repaired, events, rate, offset_db, excess):
-    """Ease back hum removal where it exposes a previously masked transient."""
-    if not any(event["type"] == "hum" for event in events):
-        return repaired
-    tones, excluded = _tone_index(events)
-    before = _outside(original, excluded, rate, offset_db)
-    after = _outside(repaired, excluded, rate, offset_db)
-    trial = repaired.copy()
-    for start, stop in _new_runs(before, after):
-        _restore_context(original, trial, start, stop, rate, tones, excluded)
-    return trial if _accepted(original, repaired, trial, events, rate, offset_db, excess) else repaired
+def _protect_transients(track, held, allowed):
+    """Ease back hum removal where it exposes a previously masked transient; the hum itself must stay inaudible."""
+    if not _any_of("hum", track.events):
+        return held
+    tones, excluded = _tone_index(track.events)
+    trial = held.audio.copy()
+    for start, stop in held.runs:
+        _restore_context(track.original, trial, start, stop, track.rate, tones, excluded)
+    seen = _accepted(track, held, trial, allowed)
+    return seen if seen is not None and _hum_silent(track, seen) else held
 
 
 def _restore_context(original, trial, start, stop, rate, tones, excluded):
@@ -320,3 +404,47 @@ def _tone_index(events):
         else:
             tones.add(event["start"], event["end"], event)
     return tones, excluded
+
+
+def _undone(track, held, repaired):
+    """`held` with the repairs beside its new clicks put back to the original, when that leaves fewer of them.
+
+    A repair that swaps its defect for an audible click beside it did not help. `repaired` is the channel before any
+    retry: samples a retry wrote past an undone span return to it. Hum is left to `_protect_transients`.
+    """
+    affected = _affected(track, held, _beside)
+    if not affected:
+        return held
+    seen = _look(track, _put_back(track.original, held.audio, repaired, affected, _others(track.events, affected)), held)
+    return seen if len(seen.runs) < len(held.runs) else held
+
+
+def _others(events, affected):
+    """The non-hum events that keep their repair."""
+    undone = {id(event) for event in affected}
+    return [event for event in events if event["type"] != "hum" and id(event) not in undone]
+
+
+def _beside(event, runs):
+    """Whether a new click stands where the detector's predictor reads `event`'s repair, on either side."""
+    if event["type"] == "hum":
+        return False
+    if _near_edge(event, runs):
+        return True
+    return any(runs.hits(int(event["start"]) - defect_impulses.AR_ORDER, int(event["start"])))
+
+
+def _put_back(original, audio, repaired, affected, kept):
+    """`audio` with the original on each affected span and `repaired` on the margins its retries may have written."""
+    out = audio.copy()
+    margin = max(CRACKLE_EXTRAS)
+    for event in affected:
+        near = slice(max(0, int(event["start"]) - margin), int(event["end"]) + margin)
+        out[near] = repaired[near]
+    for event in kept:
+        span = slice(int(event["start"]), int(event["end"]))
+        out[span] = audio[span]
+    for event in affected:
+        span = slice(int(event["start"]), int(event["end"]))
+        out[span] = original[span]
+    return out

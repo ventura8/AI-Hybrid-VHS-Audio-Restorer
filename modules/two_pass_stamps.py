@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import config as cfg
-from . import control_table, hygiene, track_flip
+from . import control_table, hygiene, track_flip, verified_cache
 
 FINGERPRINT = "fingerprint.txt"
 
@@ -125,6 +125,8 @@ def _render_revisions(settings, overrides):
     # Older children could silently use the launch configuration or render without a required timeline or warp.
     if overrides is not None:
         revisions.append("verified-child-v2")
+    if render_flag("two_pass_verified_repair", overrides):
+        revisions.append(verified_cache.REVISION)
     if _linear_cap_enabled(overrides):
         revisions.append(track_flip.DETECTOR_REVISION)
     return revisions

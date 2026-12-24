@@ -1622,10 +1622,21 @@ crackle span is retried with leftover-click declick on the quietest
 attempt. When repair leaves more audible clicks outside the mapped
 spans than the source, a settle pass continues each click by one LSAR
 sample, declicks a crackle span widened inside the fade, and fades a
-clip end back toward the source (`modules/verified_settle.py`). Both
+clip end back toward the source (`modules/verified_settle.py`). A retry
+that clears a click must leave every mapped event inaudible; when clicks
+are left and an event was audible before the retry, a second round only
+asks that no event gets louder. If clicks are still left, the repairs
+beside them are put back to the original samples on that channel, kept
+only when the count of new clicks falls. A tone (hum) repair is never put
+back this way. The map's events are first moved by the azimuth delay
+("Azimuth" below), in `verified_repair._map_of` and nowhere else. One
+process pool serves the whole repair (`modules/verified_pool.py`), and a
+retry rescans only the detector blocks it changed. Both
 planned candidates share that
 repaired source, cached once on disk under a per-target lock with an
-atomic publish (`modules/verified_cache.py`); a failure reaches both
+atomic publish (`modules/verified_cache.py`, whose `REVISION` is part of
+the cached name and of the planned versions' stamps: raise it when the
+repair can write other samples); a failure reaches both
 waiters and leaves no partial file. The engines' own repairs of those
 events are skipped, the noise print is learned after it, and an event the
 denoise unmasks is repaired once more on that candidate's output. The
@@ -1737,7 +1748,8 @@ context is read and only its samples written back with `soundfile`'s seek
 read's.
 
 **Azimuth.** The map counts the raw tape's samples, but every repair (APL's
-event repair, cathar's event spans, the buzz and hum spans, the print source)
+event repair, cathar's event spans, the planned versions' verified repair,
+the buzz and hum spans, the print source)
 reads the pre-conditioned audio, where the azimuth correction's `adelay`
 delays one channel by `round(|azimuth_delay_ms| x 44.1)` samples (up to about
 1 ms). Each channel's events are moved by that channel's delay, and an event

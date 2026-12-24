@@ -2343,7 +2343,18 @@ the output-quality-harness skill, "v1.5.2 screens"). The release notes
   trimmed to its dense click cluster. A click on a clip or dropout span
   is left for that repair. A leftover click or crackle is retried from
   the original widened span. New audible clicks at a span edge are
-  settled (`modules/verified_settle.py`). Short digital-mute dropouts
+  settled (`modules/verified_settle.py`); when no retry works, the repairs
+  beside them go back to the original samples if the count then falls (12
+  of 150 synthetic mixed-defect files kept such a click before, none
+  after; the other 138 kept their bytes). The map under
+  `verified_repair_map` and `defect_map` is always the source's own
+  timeline: `verified_repair._map_of` is the one place that applies the
+  azimuth shift, so never store a shifted map there. From 0.2 ms of delay
+  the unshifted map repaired nothing. One pool serves a whole repair
+  (`modules/verified_pool.py`) and a retry rescans only the blocks it
+  changed: the 434 s SOTI tape took 79-81 s instead of 132-156 s on a busy
+  PC, same samples. Raise `verified_cache.REVISION` with any change that
+  can write other samples. Short digital-mute dropouts
   (1-2 ms floor frames) are kept by the map without lowering the 3 ms
   ordinary-hole floor (`defect_levels`, revision 4). The incumbent is
   never changed. Measure with `scripts/measure_verified_repair.py`

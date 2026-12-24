@@ -87,6 +87,9 @@ sample for sample. Round two was not timed.
     from its edges;
   - `modules/verified_guard.py`: refuses an attempt that harms what is
     around it;
+  - `modules/verified_settle.py`: settles new clicks at a repair's edges,
+    or undoes that repair;
+  - `modules/verified_pool.py`: the one process pool of a repair;
   - `modules/verified_cache.py`: publishes the repaired source once, for both
     planned versions.
 - `modules/sync.py`: cross-correlation shift and DTW alignment.

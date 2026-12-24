@@ -1506,7 +1506,9 @@ two_pass_gate_defects: true
 # every audible mapped click, crackle, dropout, clip run and hum span once on
 # the pre-conditioned whole-tape source, keep the attempt with the lowest
 # audible residual, skip the engines' own repairs of those events, learn the
-# noise print after it, and repair again any event the denoise unmasks. The
+# noise print after it, and repair again any event the denoise unmasks. Events
+# follow the azimuth delay of their channel. A repair that leaves a new audible
+# click beside it is undone when no retry settles it and undoing it helps. The
 # incumbent is never changed. Off keeps every output's bytes until the AI ear
 # confirms it.
 two_pass_verified_repair: false
