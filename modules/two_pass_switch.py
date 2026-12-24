@@ -378,16 +378,23 @@ def _alternate(original, folder, incumbent, what):
     if not _runnable(engine, overrides, incumbent):
         log_msg(f"    [Two-pass] Region candidate {name}: the incumbent itself, unknown or not installed; skipped.")
         return None
-    if same_as_incumbent(engine, overrides, incumbent, folder, original):
-        log_msg(f"    [Two-pass] Region candidate {name}: same as the incumbent; reused, counted as a tie.")
-        return Path(incumbent.path)
     try:
-        where = folder / f"{REGION_PREFIX}{presets.candidate_stem(name)}"
-        return _render_alternate(original, where, incumbent, (engine, overrides, duration))
+        return _same_or_rendered(original, folder, incumbent, (name, engine, overrides, duration))
     except Exception as exc:
         memory_guard.reraise_unrecoverable(exc)
         log_msg(f"    [Two-pass] WARNING: region candidate {name} failed ({exc}); left out.", level="WARNING")
         return None
+
+
+def _same_or_rendered(original, folder, incumbent, spec):
+    """The incumbent's own render when the candidate would repeat it, else the candidate rendered; `spec` is `(name,
+    engine, overrides, duration)`."""
+    name, engine, overrides, duration = spec
+    if same_as_incumbent(engine, overrides, incumbent, folder, original):
+        log_msg(f"    [Two-pass] Region candidate {name}: same as the incumbent; reused, counted as a tie.")
+        return Path(incumbent.path)
+    where = folder / f"{REGION_PREFIX}{presets.candidate_stem(name)}"
+    return _render_alternate(original, where, incumbent, (engine, overrides, duration))
 
 
 def _runnable(engine, overrides, incumbent):

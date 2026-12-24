@@ -436,8 +436,8 @@ these keys:
 
 With region selection on, `two_pass_engine_candidate` and
 `two_pass_engine_ear_pick` have no effect, even when an older configuration
-still sets them to `true`: no group is rendered on its own. The log says so
-once per tape.
+still sets them to `true`: whole-tape versions stand in for the group renders
+those two keys ask for. The log says so once per tape.
 
 **Upgrading with a copied `config.yaml`.** A setting your file writes out
 wins over the new default, so what an older file does depends on what it
@@ -465,10 +465,11 @@ rendered (`modules/two_pass_fallback.py`). If the gate of a group or of a
 cluster fails, only its groups keep the incumbent. If the group preparation,
 a group render, the stitch or the blend fails, the whole tape ships the
 incumbent with its sync method, and the unfinished `stitched.wav`,
-`blended.wav` and `groups.json` are removed. Each case logs a WARNING ending
-in "fell back to the single pass"; do not count such a run as a normal
-result in a screen. Running out of memory, or a work file that vanished,
-still fails the file.
+`blended.wav` and `groups.json` are removed. A whole-tape candidate that fails
+is only left out of the choice, with a WARNING of its own. Every other case
+logs a WARNING ending in "fell back to the single pass"; do not count such a
+run as a normal result in a screen. Running out of memory, or a work file that
+vanished, still fails the file.
 
 **Pass 1** (`modules/vhs_analysis.py`) streams the whole `original.wav` in
 60 s blocks and writes a row every `two_pass_hop_ms` (100 ms). Each row holds

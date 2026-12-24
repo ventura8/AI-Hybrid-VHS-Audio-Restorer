@@ -429,7 +429,7 @@ def _log_ignored_keys():
     keys = {"two_pass_engine_candidate": config.TWO_PASS_ENGINE_CANDIDATE, "two_pass_engine_ear_pick": config.TWO_PASS_ENGINE_EAR_PICK}
     ignored = [key for key, on in keys.items() if on]
     if config.TWO_PASS_REGION_SELECT and ignored:
-        log_msg(f"  [Two-pass] No effect with two_pass_region_select on: {', '.join(ignored)} (no group is rendered on its own).")
+        log_msg(f"  [Two-pass] No effect with two_pass_region_select on: {', '.join(ignored)} (whole-tape versions stand in for both).")
 
 
 def whole_tape_stands(engine, tape_engine):
@@ -832,7 +832,7 @@ def _prepared_pass(future, mode, segmentation, original, folder, tape):
     try:
         early = future.result()
     except Exception as exc:
-        return two_pass_fallback.whole_tape("group preparation", exc, tape[1])
+        return two_pass_fallback.whole_tape("group preparation", exc, tape[1], folder)
     return _pass_two(mode, segmentation, original, folder, tape, early)
 
 

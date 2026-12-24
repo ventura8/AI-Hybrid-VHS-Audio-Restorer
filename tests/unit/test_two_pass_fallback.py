@@ -189,3 +189,40 @@ def test_the_ignored_keys_are_named_only_when_they_are_on_and_ignored(monkeypatc
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_EAR_PICK", keys)
     two_pass._log_ignored_keys()
     assert bool(lines) is noted
+
+
+@SCHEDULES
+def test_an_unreadable_map_in_the_same_as_incumbent_check_leaves_only_that_candidate_out(ship, monkeypatch, parallel):
+    """The check runs once the incumbent is rendered, so its error costs the candidate, never the file."""
+    switch = two_pass.two_pass_switch
+    _failing(monkeypatch, switch, "same_as_incumbent", ValueError("bad map"), lambda engine, *_a: engine == APL)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_REGION_CANDIDATES", ["planned_apl", CATHAR])
+    lines = []
+    monkeypatch.setattr(switch, "log_msg", lambda text, **_kw: lines.append(text))
+    shipped = ship(parallel)
+    assert _engines(shipped) == [REGION, REGION]
+    assert len([line for line in lines if "region candidate planned_apl failed (bad map); left out" in line]) == 1
+
+
+@SCHEDULES
+@pytest.mark.parametrize("nested", [True, False])
+def test_an_error_inside_the_ear_reaches_only_its_group(ship, monkeypatch, parallel, nested):
+    """The error starts in one candidate's judge, on the group pool's thread or the nested candidate pool's."""
+
+    def broken(source, render):
+        if "group_00" in str(render) and Path(render).stem != "incumbent":
+            raise ValueError("odd window")
+        return _verdict(source, render)
+
+    monkeypatch.setattr(judge, "judge", broken)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_GATE_WHOLE_FILE_CHECK", nested)
+    shipped = ship(parallel)
+    assert _engines(shipped) == ["incumbent", REGION]
+    assert len(shipped["fallbacks"]) == 1
+
+
+def test_a_failed_preparation_leaves_no_delivery_file_of_an_earlier_run(ship, monkeypatch):
+    root = ship(True)["root"]
+    assert (root / "groups.json").exists() and (root / "blended.wav").exists()
+    _failing(monkeypatch, two_pass, "_early_groups", ValueError("bad cut"))
+    _assert_whole_tape_kept(ship(True))
