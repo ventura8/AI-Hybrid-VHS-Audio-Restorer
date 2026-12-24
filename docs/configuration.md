@@ -630,17 +630,17 @@ clips (048, 123) every short group's candidate was sample-identical to the
 incumbent (the 10 s padding made each group source the whole clip), so the
 gate read 0.00 for both and the gain, if any, must come from long tapes.
 
-**The tape's own engine as a candidate** (`two_pass_engine_candidate`, off
-since v1.5.2). On, each group is rendered with its engine at the shipped settings, as in
-v1.5.0. In the v1.5.0 logs that render won 9 of 178 groups, and on 15 s
-clips it was sample-identical to the incumbent, so with presets enabled it
-costs one full render per group for little gain. Off, a group whose engine
-is the tape's own skips that render: the incumbent span stands for it, and
-the gate weighs it against the other engine (rendered only where the ear
-pick asks for it, with no ear pick between the two) and the presets. With
-neither, the group keeps the incumbent. A group sent to another engine (the
-damage rule) still renders it unless region selection is on. With region
-selection, whole-tape versions stand in for either engine.
+**The tape's own engine as a candidate** (`two_pass_engine_candidate`, off since
+v1.5.2). On, each group is rendered with its engine at the shipped settings, as
+in v1.5.0. In the v1.5.0 logs that render won 9 of 178 groups, and on 15 s clips
+it was sample-identical to the incumbent, so with presets enabled it costs one
+full render per group for little gain. Off, a group whose engine is the tape's
+own skips that render: the incumbent span stands for it, and the gate weighs it
+against the other engine (rendered only where the ear pick asks for it, with no
+ear pick between the two) and the presets. With neither, the group keeps the
+incumbent. A group sent to another engine (the damage rule) still renders it
+unless region selection is on. With region selection, whole-tape versions stand
+in for either engine.
 
 **Judging the group's own span** (`two_pass_judge_own_span`, on since
 v1.5.2). Off, the gate reads the padded group file, so up to 20 s of
@@ -2326,10 +2326,10 @@ one material trip (`hiss_pause_margin_db`) and five strict trips. On 12 of
 
 **Region choice** (`two_pass_region_select`, true, and
 `two_pass_region_candidates`, engines or preset names, `planned_apl` and
-`planned_cathar` by default). The whole tape is rendered once more per candidate (the incumbent's
-own plain engine is skipped). Preset children use the video's duration just
-as the incumbent does. Each render is cut at every group's pieces and
-joins its gate as `region_<name>`, so a kept region keeps its whole-tape
+`planned_cathar` by default). The whole tape is rendered once more per candidate
+(the incumbent's own plain engine is skipped). Preset children use the video's
+duration just as the incumbent does. Each render is cut at every group's pieces
+and joins its gate as `region_<name>`, so a kept region keeps its whole-tape
 context.
 
 **Gain-domain blend** (`two_pass_blend_ramp_s`, 0.5 s, held to 0.2-1 s;
@@ -2872,10 +2872,10 @@ The splice still checks each original sample against the threshold.
 
 ### Two-pass v2 status
 
-Since v1.5.2 the planned whole-tape versions are the default. Every other
-v1.5.1 key that can change the output is off on its own; `separator_cache_enable` and `two_pass_concurrent_cathar` are
-on and speed-only (the same samples, see "Model cache" and "Concurrent cathar
-renders"). The ear's confirmation campaign
+Since v1.5.2 the planned whole-tape versions are the default. Every other v1.5.1
+key that can change the output is off on its own; `separator_cache_enable` and
+`two_pass_concurrent_cathar` are on and speed-only (the same samples, see "Model
+cache" and "Concurrent cathar renders"). The ear's confirmation campaign
 (`scripts/confirm_two_pass_presets.py --feature KEY[=VALUE]`) stands at:
 
 | Key | Ear verdict |

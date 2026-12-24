@@ -4125,11 +4125,11 @@ incomplete, never a tie.
 
 ### Lessons of the v1.5.2 campaign (2026-12-13)
 
-- The strict runtime gate (`two_pass_gate_strict`, on since v1.5.2): it puts the app's
-  incumbent gate on the strict screen's rule, so a group render that moves
-  any guard past its bound or `max_move` the worse way keeps the single
-  pass. Off keeps every v1.5.1 byte; it ships only on the ear's
-  confirmation (`docs/configuration.md`, "The strict incumbent gate").
+- The strict runtime gate (`two_pass_gate_strict`, on since v1.5.2): it puts the
+  app's incumbent gate on the strict screen's rule, so a group render that moves
+  any guard past its bound or `max_move` the worse way keeps the single pass.
+  Off keeps every v1.5.1 byte; it ships only on the ear's confirmation
+  (`docs/configuration.md`, "The strict incumbent gate").
 - Early-stop screens: once a step's `collect.py --screen ID` reads a
   decisive trip (any material line, or a strict line other than a known
   incumbent artefact), the rest of the screen's steps cannot turn it into a
