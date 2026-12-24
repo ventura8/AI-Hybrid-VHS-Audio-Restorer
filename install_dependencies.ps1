@@ -94,9 +94,9 @@ if ($currentVersion -lt $minVersion -or $currentVersion -ge $maxVersionExclusive
 Write-Information "`nStep 2: Checking local FFmpeg..."
 $localFFmpegPath = "$VenvScripts\ffmpeg.exe"
 $localFFprobePath = "$VenvScripts\ffprobe.exe"
-# 9.1 (v1.5.2): every DSP graph renders bit-identical PCM to 9.0.2 in auto_pure_linear, cathar,
-# vhs_native and auto_ffmpeg_native; only the AAC encoder's output moves.
-$ffmpegPinVersion = "9.1"
+# 9.0.2, not 9.1: 9.1's new default AAC coder (nmr) moves every .mp4, .m4v, .ts and .m2ts output and
+# the AI ear did not confirm it (installer-tester skill). The DSP graphs' PCM is the same on both.
+$ffmpegPinVersion = "9.0.2"
 
 function Test-PinnedFFmpegVersion {
     param([string]$Path, [string]$Version)
@@ -156,9 +156,9 @@ if (-not $ffmpegCurrent) {
     # so existing installs stayed on old builds (9.0.1 under the 9.0.2 pin). Both are replaced.
     Write-Information "Pinned FFmpeg $ffmpegPinVersion not found in .venv. Downloading portable build..."
 
-    $url = "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip"
-    $urlFallback = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
-    $expectedSha256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
+    $url = "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip"
+    $urlFallback = "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip"
+    $expectedSha256 = "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"
     $zip = "$PSScriptRoot\ffmpeg.zip"
     $temp = "$PSScriptRoot\temp_ffmpeg"
 
