@@ -343,3 +343,24 @@ def remove_tree(path, attempts=3, delay_s=0.5):
         if attempt < attempts - 1:
             time.sleep(delay_s)
     return not path.exists()
+
+
+def remove_own_tree(path):
+    """`remove_tree` on a folder this app made: a link is refused, and a folder that stays only logs a WARNING."""
+    path = Path(path)
+    if is_link(path):
+        log_msg(f"    [Hygiene] WARNING: {path.name} is a link; it is not removed.", level="WARNING")
+        return False
+    if remove_tree(path):
+        return True
+    log_msg(f"    [Hygiene] WARNING: could not remove {path.name}; it goes with the work folder.", level="WARNING")
+    return False
+
+
+def remove_children(folder):
+    """`remove_own_tree` on every entry of `folder`; nothing when it is missing or itself a link."""
+    folder = Path(folder)
+    if is_link(folder) or not folder.is_dir():
+        return
+    for child in sorted(folder.iterdir()):
+        remove_own_tree(child)

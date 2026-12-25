@@ -118,6 +118,7 @@ def test_each_cluster_writes_into_a_cleared_folder_of_its_own(tmp_path):
     assert first.name.startswith("cluster_1_")
 
 
+@pytest.mark.usefixtures("group_engines")
 @pytest.mark.parametrize("candidates, ram, gpu", [([], 7.0 + 7.2, 2), (["p"], 2 * (7.0 + 7.2), 1)])
 def test_presets_double_the_files_ram_and_vram(monkeypatch, candidates, ram, gpu):
     monkeypatch.setattr(config, "TWO_PASS_ENABLE", True)

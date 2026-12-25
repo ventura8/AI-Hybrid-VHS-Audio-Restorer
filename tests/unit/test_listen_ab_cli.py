@@ -122,7 +122,7 @@ def _args(tmp_path, *extra, mode="abx", count=2):
     for label in "abc"[:count]:
         sf.write(str(tmp_path / f"{label}.wav"), np.zeros(RATE, dtype=np.float32), RATE)
     stims = [item for label in "abc"[:count] for item in ("--stim", f"{label}={tmp_path / f'{label}.wav'}")]
-    return listen_ab.parse_args([mode, "--tape", "vaccin", *stims, "--ledger", str(tmp_path / "v.jsonl"), *PLAYBACK, *extra])
+    return listen_ab.parse_args([mode, "--tape", "ht10", *stims, "--ledger", str(tmp_path / "v.jsonl"), *PLAYBACK, *extra])
 
 
 @pytest.mark.parametrize(
@@ -207,7 +207,7 @@ def _recorded_block(tmp_path, monkeypatch):
     first, second = _voice_file(tmp_path / "a.wav"), _voice_file(tmp_path / "b.wav")
     monkeypatch.setattr(listen_cuts, "decode_mono", _soundfile_mono)
     monkeypatch.setattr(listen_ab, "serve", _answering_serve)
-    argv = ["abx", "--tape", "vaccin", "--stim", f"a={first}", "--stim", f"b={second}", "--seconds", "8", "--trials", "16", *PLAYBACK]
+    argv = ["abx", "--tape", "ht10", "--stim", f"a={first}", "--stim", f"b={second}", "--seconds", "8", "--trials", "16", *PLAYBACK]
     code = listen_ab.main([*argv, "--port", "9100", "--no-browser", "--ledger", str(tmp_path / "v.jsonl"), "--seed", "1"])
     return code, ledger.read(tmp_path / "v.jsonl")[0], first
 
@@ -225,12 +225,12 @@ def test_main_refuses_bad_arguments(tmp_path):
     """A misuse stops before anything is cut or served."""
     first = _voice_file(tmp_path / "a.wav")
     with pytest.raises(SystemExit, match="abx takes 2 to 2"):
-        listen_ab.main(["abx", "--tape", "vaccin", "--stim", f"a={first}", "--ledger", str(tmp_path / "v.jsonl"), *PLAYBACK])
+        listen_ab.main(["abx", "--tape", "ht10", "--stim", f"a={first}", "--ledger", str(tmp_path / "v.jsonl"), *PLAYBACK])
 
 
 def _two_voices(tmp_path, *extra):
     first, second = _voice_file(tmp_path / "a.wav"), _voice_file(tmp_path / "b.wav")
-    argv = ["abx", "--tape", "vaccin", "--stim", f"a={first}", "--stim", f"b={second}", "--ledger", str(tmp_path / "v.jsonl")]
+    argv = ["abx", "--tape", "ht10", "--stim", f"a={first}", "--stim", f"b={second}", "--ledger", str(tmp_path / "v.jsonl")]
     return [*argv, *PLAYBACK, *extra]
 
 
@@ -244,7 +244,7 @@ def test_main_refuses_a_cut_past_the_end_of_the_files(tmp_path, monkeypatch):
 
 def test_main_refuses_a_label_the_ledger_gives_another_file(tmp_path, monkeypatch):
     """Label 'a' already names another file on this tape: refused before anything is decoded."""
-    older = {"id": "older", "date": "2026-10-09", "round": "1", "tape": "vaccin", "windows": [], "context": {}}
+    older = {"id": "older", "date": "2026-10-09", "round": "1", "tape": "ht10", "windows": [], "context": {}}
     older.update(files=[ledger.file_entry("a", "elsewhere.wav"), ledger.file_entry("b", "b2.wav")], n_trials=None, n_correct=None)
     older.update(question={"type": "preference", "stimuli": ["a", "b"]}, answer={"order": [["a"], ["b"]]}, confidence=None)
     ledger.append({**older, "playback": {"device": None, "volume": None}}, tmp_path / "v.jsonl")

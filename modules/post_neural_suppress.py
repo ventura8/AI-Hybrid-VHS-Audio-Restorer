@@ -39,7 +39,7 @@ stage only with the per-frame pause fill.
 source and applies it to the post-neural audio (`spectral_suppress.ReferenceSuppressor`): the
 neural stage's mask and the source's SNR multiply, so it can only remove. Its noise is the
 source's whole-file quantile print, held at its level; the quietest 4 s stretch the gated
-suppressor learns from holds speech on a speech tape (13-25 dB over the Tata tapes' true pauses
+suppressor learns from holds speech on a speech tape (13-25 dB over the Gold tapes' true pauses
 below 8 kHz). It needs no gate: where the neural stage already emptied a cell there is nothing
 left to lower, and where the source holds programme the gain stays near one. With both keys on,
 the gated suppressor runs first and this one on its output.

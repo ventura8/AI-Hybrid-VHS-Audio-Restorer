@@ -1,6 +1,6 @@
 """Transient readings on music: whether the drum hits kept their edge.
 
-On the Gaudeamus non-speech windows measured during planning, the attack rise of the
+On the HT17 and HT18 non-speech windows measured during planning, the attack rise of the
 percussive part (its 10 ms RMS envelope climbing out of the pre-onset floor) sat under the
 source by 4.3..4.6 dB for cathar, 2.0 dB for APL and 1.5 dB for the APL plateau, and the
 onset-strength curves correlated with the source's at 0.65..0.74 (cathar) against
@@ -22,9 +22,9 @@ smear (which lowers 59-68 % of the onsets and lifts the rest a little through th
 read +0.085 dB on fr's calibration bed and +0.516 on one en window, because the two medians
 landed on different onsets; paired every 20 ms window reads negative (en -0.25 / -0.10, fr
 -0.06 / -0.15) and the levels order on both languages (en -0.17 / -1.90 / -4.15, fr -0.10 /
--2.13 / -4.24 at 20 / 50 / 120 ms). The benign floor fell with it: SOTI's requantise read
-+0.00603 unpaired against -0.00014 paired. The Gaudeamus planning numbers above (cathar
-4.3-4.6 dB, APL 2.0) were read unpaired; on Gaudeamus1 and 5's round-2 finals the paired
+-2.13 / -4.24 at 20 / 50 / 120 ms). The benign floor fell with it: HT08's requantise read
++0.00603 unpaired against -0.00014 paired. The HT17 and HT18 planning numbers above (cathar
+4.3-4.6 dB, APL 2.0) were read unpaired; on HT18 and HT17's round-2 finals the paired
 window values move about 0.3 dB in the median and flip sign on 14-20 % of the windows, while
 the tail `listener.attack` reads (p10: unpaired +0.06..+0.66, paired +0.15..+0.59) keeps its
 verdicts at -4 dB.

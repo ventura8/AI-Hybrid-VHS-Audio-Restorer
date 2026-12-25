@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import two_pass, two_pass_whole_gate
+from modules import two_pass, two_pass_cluster, two_pass_whole_gate
 from modules.ear import judge
 from tests.unit.test_two_pass import RATE, _scene, _wav
 
@@ -19,10 +19,14 @@ PAUSE = "hiss_pause_excess_db.output.tail"
 def _setup(tmp_path, monkeypatch, readings, on=True):
     """A one-group tape whose cathar render the group window refuses on PROG; `readings` maps file stems to verdicts."""
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_GATE_WHOLE_FILE_CHECK", on)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_JUDGE_OWN_SPAN", False)
     calls = []
 
-    def fake(_source, render):
+    def fake(_source, render, _tape=None):
         calls.append(Path(render).stem)
+        if Path(render).stem.startswith("whole_"):
+            info = sf.info(str(render))
+            calls.append((info.samplerate, info.frames))
         return readings[Path(render).stem]
 
     monkeypatch.setattr(judge, "judge", fake)
@@ -47,19 +51,25 @@ def _whole(moved):
     return _group_readings(inc=judge.Verdict({PROG: 1.0}, [], 5.0, 1.0), whole_cathar=judge.Verdict({PROG: moved}, [], 4.0, 1.0))
 
 
+def _assert_stitched_and_removed(calls, tmp_path):
+    """The whole-tape stitch was judged at full length, then deleted with its base."""
+    assert (RATE, 6 * RATE) in calls
+    assert not list(tmp_path.glob("whole_cathar*.wav"))
+
+
 def test_a_group_window_trip_the_whole_file_does_not_show_ships_the_group(tmp_path, monkeypatch):
     group, incumbent, calls = _setup(tmp_path, monkeypatch, _whole(1.1))
     assert two_pass.gate(group, tmp_path / "s.wav", tmp_path, incumbent, RATE) == "cathar"
     assert group.engine == "cathar" and group.gain == pytest.approx(2.0, rel=1e-3)
     assert calls.count("inc") == 1 and calls.count("whole_cathar") == 1
-    stitched, rate = sf.read(str(tmp_path / "whole_cathar.wav"))
-    assert rate == RATE and len(stitched) == 6 * RATE
+    _assert_stitched_and_removed(calls, tmp_path)
 
 
 def test_a_trip_the_whole_file_also_shows_refuses_the_group(tmp_path, monkeypatch):
     group, incumbent, _calls = _setup(tmp_path, monkeypatch, _whole(1.6))
     assert two_pass.gate(group, tmp_path / "s.wav", tmp_path, incumbent, RATE) == "incumbent"
     assert group.engine == "incumbent"
+    assert not list(tmp_path.glob("whole_cathar*.wav"))
 
 
 def test_off_the_gate_reads_no_whole_file(tmp_path, monkeypatch):
@@ -118,6 +128,36 @@ def test_gaps_cover_the_tape_outside_the_scenes():
     assert not two_pass_whole_gate.uncovered([_scene(0, 100)], 100)
 
 
+def test_the_provisional_stitch_keeps_the_final_partial_row(tmp_path, monkeypatch):
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_HOP_MS", 100.0)
+    total = 30 * RATE + RATE // 20
+    original = _wav(tmp_path / "orig.wav", np.zeros(total))
+    incumbent = two_pass.Incumbent(original, {}, original=original)
+    group = two_pass.Group((0,), [_scene(0, 30 * RATE)], pieces=[(0, total, 0)], engine="cathar")
+    group.renders["cathar"] = _wav(tmp_path / "cathar.wav", np.ones(total))
+    checked = two_pass_whole_gate.stitch_groups([group], incumbent, RATE, tmp_path / "check.wav")
+    delivered = two_pass.stitch([group], RATE, total, tmp_path / "final.wav", RATE)
+    np.testing.assert_array_equal(sf.read(checked)[0], sf.read(delivered)[0])
+
+
+@pytest.mark.parametrize("include_first", [False, True])
+def test_whole_check_uses_first_delivery_groups_rate_even_when_judged_last(tmp_path, include_first):
+    total = 4 * RATE
+    original = _wav(tmp_path / "orig.wav", np.zeros(total))
+    incumbent = two_pass.Incumbent(original, {}, original=original)
+    first = two_pass.Group((0,), [_scene(0, 2 * RATE)], pieces=[(0, total, 0)], engine="incumbent", renders={"incumbent": original})
+    later = two_pass.Group((1,), [_scene(2 * RATE, total)], pieces=[(0, total, 0)], engine="cathar")
+    later.renders["cathar"] = _wav(tmp_path / "later.wav", np.ones(2 * total), 2 * RATE)
+    if include_first:
+        first.engine = "cathar"
+        first.renders["cathar"] = _wav(tmp_path / "first.wav", np.full(total, 0.25))
+    chosen = [later, first] if include_first else [later]
+    checked = two_pass_whole_gate.stitch_groups(chosen, incumbent, RATE, tmp_path / "check.wav")
+    delivered = two_pass.stitch([first, later], RATE, total, tmp_path / "final.wav", two_pass.two_pass_switch.pad_samples(RATE))
+    assert sf.info(checked).samplerate == sf.info(delivered).samplerate
+    np.testing.assert_array_equal(sf.read(checked)[0], sf.read(delivered)[0])
+
+
 def test_a_group_covering_the_tape_stitches_alone(tmp_path):
     tone = np.sin(np.arange(2 * RATE) / 5.0)
     original = _wav(tmp_path / "orig.wav", tone)
@@ -132,3 +172,25 @@ def test_a_group_covering_the_tape_stitches_alone(tmp_path):
 def test_values_name_each_guard_before_and_after():
     text = two_pass_whole_gate.guard_values([PROG], judge.Verdict({PROG: 1.0}), judge.Verdict())
     assert text == "hiss_prog_excess_db 1.00 -> n/a"
+
+
+def test_cluster_step_down_skips_candidates_a_member_does_not_hold(tmp_path, monkeypatch):
+    """A cluster member missing a mid-margin render steps down to the lower-margin winner it holds, not straight to incumbent."""
+    span = _wav(tmp_path / "span.wav", np.ones(100))
+    top = _wav(tmp_path / "top.wav", np.ones(100))
+    low = _wav(tmp_path / "low.wav", np.ones(100))
+    incumbent = two_pass.Incumbent(span, {}, engine="auto_pure_linear")
+    member = two_pass.Group((0,), [_scene(0, 100)], pieces=[(0, 100, 0)], engine="top", number=2)
+    member.renders = {"top": top, "low": low}
+    held = judge.Verdict({PROG: 4.0}, [], 12.0, 1.2)
+    verdicts = {
+        "top": judge.Verdict({PROG: 0.2}, [], 0.6, 1.2),
+        "mid": judge.Verdict({PROG: 1.0}, [], 3.0, 1.2),
+        "low": judge.Verdict({PROG: 2.0}, [], 6.0, 1.2),
+    }
+    lines = []
+    monkeypatch.setattr(two_pass_whole_gate, "log_msg", lines.append)
+    two_pass_cluster._remember(incumbent, ([member], [span]), (held, verdicts), verdicts)
+    two_pass_whole_gate._step_down(member, incumbent)
+    assert member.engine == "low"
+    assert "next-best version, low" in lines[-1]

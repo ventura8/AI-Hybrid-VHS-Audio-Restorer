@@ -24,6 +24,8 @@ def _shifted(seconds):
 
 def _tape(tmp_path, monkeypatch, cumulative=True):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_GATE_WHOLE_FILE_CHECK", True)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_JUDGE_OWN_SPAN", False)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_REGION_SELECT", False)
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_GATE_WHOLE_FILE_CUMULATIVE", cumulative)
     original = _wav(tmp_path / "orig.wav", 0.1 * TONE)
     return two_pass.Incumbent(_wav(tmp_path / "inc.wav", 0.4 * TONE), {}, original=original)
@@ -44,7 +46,7 @@ def _judge(monkeypatch, distances, whole, wins=()):
     and each cumulative stitch's audio by folder, read when it was judged."""
     seen, stitched = [], {}
 
-    def fake(_source, render):
+    def fake(_source, render, _tape=None):
         path = Path(render)
         seen.append(path)
         if path.stem == "inc":
@@ -129,7 +131,7 @@ def test_off_the_check_decides_each_group_at_once(tmp_path, monkeypatch):
     }
     seen = []
 
-    def fake(_source, render):
+    def fake(_source, render, _tape=None):
         seen.append(Path(render).stem)
         return readings[Path(render).stem]
 

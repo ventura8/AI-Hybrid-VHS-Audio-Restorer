@@ -19,8 +19,9 @@ Per two-pass scene (pass 1's segmentation), on the scene's mono mix:
    estimate keeps the band's full flutter. Lock is lost where the tone stands under `LOCK_SNR_DB`
    over the band's noise.
 3. **Validate.** The whine's speed curve against the programme's held partials' relative pitch:
-   a steady whine (under `MIN_WOW` RMS) or one that does not follow the programme (Pearson r under
-   `MIN_CORRELATION`, slope outside `SLOPE_RANGE`) is refused with an INFO line and the scene is
+   a steady whine (under `MIN_WOW` RMS, or under `STEADY_MARGIN` times the wow the tracker's own
+   noise reads) or one that does not follow the programme (Pearson r under `MIN_CORRELATION`,
+   slope outside `SLOPE_RANGE`; each held note its own run) is refused with an INFO line and the scene is
    copied as it is.
 4. **Warp.** Where lock is lost, the speed ramps to the local median over `HOLD_RAMP_S`; the speed is
    smoothed, normalised to the scene's mean (so the scene keeps its length, sample for sample, and
@@ -39,10 +40,10 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-from scipy.signal import butter, resample_poly, sosfiltfilt
+from scipy.signal import butter, oaconvolve, resample_poly, sosfiltfilt, sosfreqz
 
 from . import config as cfg
-from . import memory_guard
+from . import memory_guard, wow_hum
 from .hygiene import atomic_target
 from .utils import log_msg
 from .wav_rf64 import sf_format
@@ -72,6 +73,9 @@ SMOOTH_HZ = 40.0
 # Speed deviation (RMS) under which a whine is steady: a clean capture measures 0.0006 %; VHS linear W&F is 0.2-0.4 %
 # WRMS (VERIFIED.md: Panasonic <0.2 % SP, 0.3 % LP, 0.4 % SLP; Audio 11/1984 measured 0.39 %).
 MIN_WOW = 2e-4
+# A whine is steady unless its wow stands this many times over the wow the tracker's noise alone reads
+# (`tracker_noise`): a steady whine read 1.15-1.6 times it at 6-20 dB SNR, 0.1 % of wow at 10 dB 4.4 times.
+STEADY_MARGIN = 3.0
 PROGRAMME_FRAME_S = 0.17
 PROGRAMME_BAND_HZ = (80.0, 5000.0)
 # A partial is held while its frequency moves less than this share from frame to frame.
@@ -79,6 +83,8 @@ HELD_STEP = 0.01
 HELD_MIN_FRAMES = 6
 MIN_HELD_S = 3.0
 MIN_CORRELATION = 0.5
+# `wow_hum` refuses with it the near-rate null whose z clears its MIN_Z (slopes 0.04-0.22): do not widen it
+# (tests/unit/test_wow_hum_null_guard.py).
 SLOPE_RANGE = (0.5, 2.0)
 TAPS = 64
 PHASES = 512
@@ -111,10 +117,36 @@ def apply(original_wav, work_dir, segmentation):
         return original_wav
 
 
+def corrected_or_none(original_wav, work_dir, segmentation):
+    """`apply`'s corrected file, or None when it left the tape as it was: the key off, the correction failed, or no
+    scene held wow to correct (no time map saved beside it, so the file is a plain copy, which is removed)."""
+    result = apply(original_wav, work_dir, segmentation)
+    if result == original_wav:
+        return None
+    if (Path(result).parent / WARP_NAME).exists():
+        return result
+    Path(result).unlink(missing_ok=True)
+    log_msg("    [Wow] No scene held wow to correct: the tape goes on as it is.")
+    return None
+
+
+def discard(corrected, original_wav):
+    """Remove `apply`'s corrected copy and its time map when the tape will not use them (no engine of two-pass applies);
+    nothing when `corrected` is `original_wav` itself (the key off, or the correction failed)."""
+    if Path(corrected) == Path(original_wav):
+        return
+    Path(corrected).unlink(missing_ok=True)
+    (Path(corrected).parent / WARP_NAME).unlink(missing_ok=True)
+
+
 def correct_file(source, target, bounds):
     """`source` written to `target` with each `(start, stop)` span (samples) corrected on its own; the rest copied
     blockwise. The file is written to a partial and published with `os.replace` (`hygiene.atomic_target`); the
     corrected scenes' time maps are saved beside it (`wow_warp.WARP_NAME`), so pass 1's positions follow the warp."""
+    if _overlapping(bounds):
+        log_msg("    [Wow] WARNING: the scenes overlap; wow correction skipped, the tape goes on as it is.", level="WARNING")
+        (Path(target).parent / WARP_NAME).unlink(missing_ok=True)
+        return source
     warps = []
     with sf.SoundFile(str(source)) as reader, atomic_target(target) as partial:
         with sf.SoundFile(
@@ -130,6 +162,12 @@ def correct_file(source, target, bounds):
         rate = reader.samplerate
     save_warp(Path(target).parent / WARP_NAME, warps, rate)
     return Path(target)
+
+
+def _overlapping(bounds):
+    """True when two `(start, stop)` spans overlap: correcting both would write their shared frames twice."""
+    spans = sorted(bounds)
+    return any(nxt[0] < prev[1] for prev, nxt in zip(spans, spans[1:]))
 
 
 def _read(reader, first, count):
@@ -163,6 +201,8 @@ class SceneMono:
         return _read(self.reader, self.start + lo, max(0, hi - lo)).mean(axis=1)
 
     def __array__(self, dtype=None, copy=None):
+        """The whole mono as an array. Each read is a fresh array, so numpy's `copy` request needs no action."""
+        del copy
         return np.asarray(self[:], dtype=dtype)
 
 
@@ -226,11 +266,12 @@ def warp_knots(mono, rate, number=1):
 
 
 class Track:
-    """A tracked whine: its centre, its decimation, the speed curve and the lock mask at the decimated rate."""
+    """A tracked whine: its centre, its decimation, the speed curve and the lock mask at the decimated rate, and the
+    wow its noise alone reads (`tracker_noise`)."""
 
-    def __init__(self, centre_hz, decimation, rate, freq_hz, locked):
+    def __init__(self, centre_hz, decimation, rate, freq_hz, locked, noise=0.0):
         self.centre_hz, self.decimation, self.rate = centre_hz, decimation, rate
-        self.freq_hz, self.locked = freq_hz, locked
+        self.freq_hz, self.locked, self.noise = freq_hz, locked, noise
         self.speed = held_speed(freq_hz, locked, rate / decimation)
 
     @property
@@ -257,7 +298,7 @@ def track_whine(mono, rate):
     phase = _smooth(np.unwrap(pll(baseband, rate / decimation)), rate / decimation)
     locked = lock_mask(baseband, phase, rate / decimation)
     freq = centre + np.gradient(phase) * (rate / decimation) / (2.0 * math.pi)
-    return Track(centre, decimation, rate, freq, locked)
+    return Track(centre, decimation, rate, freq, locked, tracker_noise(baseband, phase, rate / decimation, centre))
 
 
 def whine_centre(mono, rate):
@@ -273,24 +314,31 @@ def whine_centre(mono, rate):
     return float(np.sum(freqs[near] * psd[near]) / np.sum(psd[near]))
 
 
+def _decimation_step(decimation):
+    """Keep every chunk on the original sample grid even when the factor does not divide DECIMATE_CHUNK."""
+    return max(1, DECIMATE_CHUNK // decimation) * decimation
+
+
 def to_baseband(mono, rate, centre, decimation):
     """The whine heterodyned to 0 Hz, decimated by `decimation` and low-passed to +-`BASEBAND_HZ` (zero phase)."""
-    parts = [_decimate_chunk(mono, rate, centre, decimation, first) for first in range(0, len(mono), DECIMATE_CHUNK)]
+    step = _decimation_step(decimation)
+    parts = [_decimate_chunk(mono, rate, centre, decimation, first) for first in range(0, len(mono), step)]
     baseband = np.concatenate(parts)[: -(-len(mono) // decimation)]
     sos = butter(6, BASEBAND_HZ, fs=rate / decimation, output="sos")
     return sosfiltfilt(sos, baseband.real) + 1j * sosfiltfilt(sos, baseband.imag)
 
 
 def _decimate_chunk(mono, rate, centre, decimation, first):
-    """Decimated baseband samples of `[first, first + DECIMATE_CHUNK)`, filtered with margins so chunks join exactly."""
+    """Decimated baseband samples of `[first, first + step)`, filtered with margins so chunks join exactly."""
+    step = _decimation_step(decimation)
     margin = 16 * decimation
-    lo, hi = max(0, first - margin), min(len(mono), first + DECIMATE_CHUNK + margin)
+    lo, hi = max(0, first - margin), min(len(mono), first + step + margin)
     index = np.arange(lo, hi, dtype=np.float64)
     turns = np.mod(index * (centre / rate), 1.0)
     mixed = mono[lo:hi] * np.exp(-2j * math.pi * turns)
     down = resample_poly(mixed.real, 1, decimation) + 1j * resample_poly(mixed.imag, 1, decimation)
     skip = (first - lo) // decimation
-    return down[skip:][: DECIMATE_CHUNK // decimation]
+    return down[skip:][: step // decimation]
 
 
 def pll(baseband, rate):
@@ -344,15 +392,36 @@ def _initial_frequency(baseband, rate):
 def lock_mask(baseband, phase, rate):
     """Per decimated sample, whether the tone, turned by the smoothed `phase`, stands `LOCK_SNR_DB` over the band's
     noise in its `LOCK_BLOCK_S` block. Noise leaves the smoothed phase wandering, so the turned tone loses coherence."""
+    tone, noise, block = block_powers(baseband, phase, rate)
+    blocks = 10.0 * np.log10(tone / noise + 1e-30) >= LOCK_SNR_DB
+    mask = np.repeat(blocks, block)
+    tail = blocks[-1] if len(blocks) else False
+    return np.concatenate([mask, np.full(len(baseband) - len(mask), tail, dtype=bool)])
+
+
+def block_powers(baseband, phase, rate):
+    """`(tone, noise, block)`: per `LOCK_BLOCK_S` block, the turned tone's power and the band's noise power around it."""
     block = max(2, int(LOCK_BLOCK_S * rate))
     count = len(baseband) // block * block
     turned = (baseband * np.exp(-1j * phase))[:count].reshape(-1, block)
     tone = np.abs(turned.mean(axis=1)) ** 2
     noise = np.maximum(np.mean(np.abs(turned) ** 2, axis=1) - tone, 1e-30)
-    blocks = 10.0 * np.log10(tone / noise + 1e-30) >= LOCK_SNR_DB
-    mask = np.repeat(blocks, block)
-    tail = blocks[-1] if len(blocks) else False
-    return np.concatenate([mask, np.full(len(baseband) - count, tail, dtype=bool)])
+    return tone, noise, block
+
+
+def tracker_noise(baseband, phase, rate, centre):
+    """The relative speed deviation (RMS) the band's noise alone puts into the tracked frequency: the phase noise of
+    the locked blocks (noise over twice the tone, spread flat over +-`BASEBAND_HZ`), differentiated and passed through
+    `_smooth`'s zero-phase response. A steady whine reads about this much wow (`STEADY_MARGIN`)."""
+    tone, noise, _block = block_powers(baseband, phase, rate)
+    locked = 10.0 * np.log10(tone / noise + 1e-30) >= LOCK_SNR_DB
+    if not np.any(locked):
+        return 0.0
+    phase_var = float(np.median(noise[locked] / (2.0 * tone[locked])))
+    freqs = np.linspace(0.0, min(BASEBAND_HZ, 0.5 * rate), 2048)
+    _f, response = sosfreqz(butter(2, min(SMOOTH_HZ, 0.45 * rate), fs=rate, output="sos"), worN=freqs, fs=rate)
+    shaped = np.trapezoid(freqs**2 * np.abs(response) ** 4, freqs)
+    return math.sqrt(phase_var / BASEBAND_HZ * shaped) / centre
 
 
 def held_speed(freq_hz, locked, rate):
@@ -370,9 +439,10 @@ def held_speed(freq_hz, locked, rate):
 
 
 def lock_weight(locked, rate):
-    """The tracked speed's weight: 1 inside a locked stretch, ramping to 0 over `HOLD_RAMP_S / 2` towards a lost one,
-    0 inside it (the share of locked samples within `HOLD_RAMP_S`, doubled less one)."""
-    ramp = np.ones(max(1, int(HOLD_RAMP_S * rate)))
+    """The tracked speed's weight: 1 inside a locked stretch, ramping to 0 over `HOLD_RAMP_S` towards a lost one, 0
+    inside it (the share of locked samples within twice `HOLD_RAMP_S`, doubled less one). The window of `HOLD_RAMP_S`
+    alone ramped over half of it, 0.5 s each side, not the plan's 1 s."""
+    ramp = np.ones(max(1, int(2.0 * HOLD_RAMP_S * rate)))
     share = np.convolve(locked.astype(np.float64), ramp, mode="same") / np.convolve(np.ones(len(locked)), ramp, mode="same")
     return np.clip(2.0 * share - 1.0, 0.0, 1.0)
 
@@ -416,9 +486,9 @@ def refusal(track, mono, rate):
     """Why the whine cannot serve as the time base, or '' when it can."""
     if track.locked_share < MIN_LOCKED_SHARE:
         return f"locked on {track.locked_share * 100:.0f} % of the scene"
-    if track.wow < MIN_WOW:
-        return f"steady, {track.wow * 100:.4f} % RMS: the capture chain's"
-    return follows_programme(track, mono, rate)
+    if track.wow < max(MIN_WOW, STEADY_MARGIN * track.noise):
+        return f"steady, {track.wow * 100:.4f} % RMS against {track.noise * 100:.4f} % of tracker noise: the capture chain's"
+    return wow_hum.second_opinion(track, mono, rate, follows_programme(track, mono, rate))
 
 
 def follows_programme(track, mono, rate):
@@ -427,10 +497,10 @@ def follows_programme(track, mono, rate):
     centres, pitch = programme_pitch(mono, rate, frame)
     whine = _whine_at(track, centres, frame)
     runs = held_runs(pitch)
-    if len(runs) * frame / 2.0 / rate < MIN_HELD_S:
+    if sum(len(run) for run in runs) * frame / 2.0 / rate < MIN_HELD_S:
         return "too few held partials in the programme to confirm it"
-    prog = np.concatenate([pitch[run] / np.mean(pitch[run]) - 1.0 for run in _split(runs)])
-    ref = np.concatenate([whine[run] - np.mean(whine[run]) for run in _split(runs)])
+    prog = np.concatenate([pitch[run] / np.mean(pitch[run]) - 1.0 for run in runs])
+    ref = np.concatenate([whine[run] - np.mean(whine[run]) for run in runs])
     return _agreement(prog, ref)
 
 
@@ -445,13 +515,15 @@ def _agreement(prog, ref):
 
 
 def _whine_at(track, centres, frame):
-    """The whine's relative speed (deviation from 1) averaged over each programme frame."""
-    half = frame / 2.0 / track.decimation
-    positions = centres / track.decimation
-    cumulative = np.concatenate([[0.0], np.cumsum(track.speed - 1.0)])
-    lo = np.clip(np.round(positions - half).astype(int), 0, len(track.speed))
-    hi = np.clip(np.round(positions + half).astype(int), 0, len(track.speed))
-    return (cumulative[hi] - cumulative[lo]) / np.maximum(hi - lo, 1)
+    """The whine's relative speed (deviation from 1) over each programme frame, weighted by the power of the frame's
+    own Hann window (`programme_pitch`): a spectral peak reads the instantaneous frequency weighted by the window's
+    power, so both reads see wow through the same response and the slope stays 1 across 0.5-4 Hz (0.99-1.05 on
+    synthetic music). A rectangular mean over the frame passed half of what the Hann frame passes at 4 Hz: slope
+    2.05 at 0.3-0.5 %, refused; the plain Hann window still read 1.13-1.21."""
+    window = np.hanning(max(3, int(round(frame / track.decimation)) | 1)) ** 2
+    weights = window / np.sum(window)
+    weighted = oaconvolve(track.speed - 1.0, weights, mode="same")
+    return np.interp(centres / track.decimation, np.arange(len(weighted)), weighted)
 
 
 def programme_pitch(mono, rate, frame):
@@ -480,18 +552,15 @@ def _frame_peaks(mono, starts, frame, window, band):
 
 
 def held_runs(pitch):
-    """The indices of frames inside runs of at least `HELD_MIN_FRAMES` whose partial steps under `HELD_STEP`."""
+    """Each run of at least `HELD_MIN_FRAMES` frames whose partial steps under `HELD_STEP`, as its own index array: two
+    held notes side by side stay two runs (joined, their mean was removed across both and every music scene was
+    refused, r -0.03 to 0.02)."""
     if len(pitch) < 2:
-        return np.empty(0, dtype=int)
+        return []
     steady = np.abs(pitch[1:] / np.maximum(pitch[:-1], 1e-9) - 1.0) < HELD_STEP
     edges = np.flatnonzero(np.diff(np.concatenate([[0], steady.astype(int), [0]])))
     spans = [np.arange(lo, hi + 1) for lo, hi in zip(edges[::2], edges[1::2]) if hi + 1 - lo >= HELD_MIN_FRAMES]
-    return np.concatenate(spans) if spans else np.empty(0, dtype=int)
-
-
-def _split(indices):
-    """`indices` cut into its consecutive runs."""
-    return np.split(indices, np.flatnonzero(np.diff(indices) != 1) + 1)
+    return spans
 
 
 def variable_resample(context, positions):

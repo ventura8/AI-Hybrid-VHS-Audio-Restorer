@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from modules import event_repair, run_status, two_pass
+from modules import event_repair, event_repair_lsar, run_status, two_pass
 from modules import two_pass_switch as switch
 
 
@@ -29,11 +29,11 @@ def test_masked_lsar_refuses_an_unsolvable_system(monkeypatch):
 
     monkeypatch.setattr(event_repair.scipy.linalg, "solve", fail)
     window = np.sin(np.arange(200) / 3.0)
-    assert event_repair.masked_lsar(window, np.array([100, 101]), np.array([1.0, -0.5])) is False
+    assert event_repair_lsar.masked_lsar(window, np.array([100, 101]), np.array([1.0, -0.5])) is False
 
 
 def test_interpolate_runs_refuses_without_coefficients(monkeypatch):
-    monkeypatch.setattr(event_repair, "_coefficients", lambda *_a: None)
+    monkeypatch.setattr(event_repair_lsar, "_coefficients", lambda *_a: None)
     window = np.zeros(100)
     assert event_repair.interpolate_runs(window, np.array([50]), 4, np.zeros(100, dtype=bool)) is False
 
@@ -145,13 +145,27 @@ def test_group_source_fill_skips_a_span_outside_the_block():
 
 
 def test_restore_blended_without_a_blended_group():
-    assert switch.restore_blended([SimpleNamespace(engine="cathar")], None, Path("f"), 1000, 10) is None
+    group = SimpleNamespace(engine="cathar", blended=set())
+    assert switch.restore_blended([group], None, Path("f"), 1000, 10) is None
 
 
 def test_base_stitches_when_a_group_moved(monkeypatch, tmp_path):
     monkeypatch.setattr(two_pass, "stitch", lambda groups, rate, total, path, pad: path)
     groups = [SimpleNamespace(engine="cathar")]
-    assert switch._base(groups, SimpleNamespace(path="inc.wav"), tmp_path, (1000, 10)) == tmp_path / "stitched.wav"
+    out = tmp_path / "stitched.wav"
+    assert switch._base(groups, SimpleNamespace(path="inc.wav"), out, (1000, 10)) == out
+
+
+def test_restore_blended_writes_the_stitch_and_the_blend_by_their_shipping_names(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(switch, "_base_without", lambda groups, chosen, incumbent, where: seen.setdefault("base", where[0]))
+    monkeypatch.setattr(switch, "_layers", lambda groups, chosen, where: [])
+    monkeypatch.setattr(switch.sf, "info", lambda path: SimpleNamespace(samplerate=1000))
+    monkeypatch.setattr(switch.region_blend, "blend", lambda base, layers, path, ramp: path)
+    groups = [SimpleNamespace(engine="switch_x")]
+    monkeypatch.setattr(switch, "is_blended", lambda name: True)
+    assert switch.restore_blended(groups, SimpleNamespace(path="inc.wav"), tmp_path, 1000, 10) == tmp_path / "blended.wav"
+    assert seen["base"] == tmp_path / "stitched.wav"
 
 
 class _AsciiOut(io.StringIO):

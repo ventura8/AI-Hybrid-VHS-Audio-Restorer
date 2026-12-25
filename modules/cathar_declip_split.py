@@ -8,7 +8,8 @@ the audio-restoration-engine skill). With `cathar_declip_chunked` each channel, 
 included, is also cut in time where `cathar_declip_chunks.plan_cuts_from` finds a cut that keeps
 SPADE's frame grid and stays 1 s clear of clipping, so the chunks declip to the whole file's samples
 too (14 files identical; the 71 min tape's proof is pending). Every (channel, chunk) part runs in
-its own process, as many at once as the physical cores and the free RAM allow.
+its own process, as many at once as the physical cores, the free RAM and the commit headroom allow: a stereo
+tape's two channels together where both fit, one after the other where they do not (the same samples either way).
 
 Memory: the whole-file declip grows about 45 GiB per hour of stereo tape (`batch_jobs.CATHAR_RAM_GB_PER_HOUR`;
 the two per-channel processes summed 50.17 GB of RSS on a 65.4 min tape), so a tape past about an
@@ -29,18 +30,19 @@ process fails, the parts not started never start and the running ones are killed
 
 import contextlib
 import functools
+import threading
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 
 import numpy as np
 import soundfile as sf
 
-from . import batch_free_memory, batch_jobs, cathar_declip_chunks, memory_guard, ram_reservations
+from . import batch_free_memory, batch_jobs, cathar_declip_chunks, declip_threshold, memory_guard, ram_reservations
 from .batch_jobs import physical_cores, total_ram_gb
 from .cathar_wav import cathar_files
 from .process_owner import current, owned_by
 from .process_watchdog import kill_process_tree
-from .utils import CATHAR_BIN, log_msg, run_command_with_progress, running_processes
-from .wav_blocks import BLOCK
+from .utils import CATHAR_BIN, log_msg, run_command_with_progress, running_processes, submit_in_context
+from .wav_blocks import BLOCK, read_exact
 from .wav_rf64 import sf_format
 
 # How often a failed declip re-kills a sibling that was still starting when the first kill ran.
@@ -52,6 +54,7 @@ PART_BASE_GB = batch_jobs.DECLIP_PART_BASE_GB
 PART_GB_PER_CHANNEL_HOUR = batch_jobs.DECLIP_PART_GB_PER_CHANNEL_HOUR
 part_need_gb = batch_jobs.declip_part_need_gb
 whole_need_gb = batch_jobs.declip_whole_need_gb
+split_need_gb = batch_jobs.declip_split_need_gb
 whole_fits = batch_jobs.declip_whole_fits
 declips_in_chunks = batch_jobs.declips_in_chunks
 chunked_need_gb = batch_jobs.declip_chunked_need_gb
@@ -62,7 +65,8 @@ def channel_count(wav_path):
     """The file's channel count, 1 when it cannot be read (the whole-file path then runs)."""
     try:
         return int(sf.info(str(wav_path)).channels)
-    except (OSError, RuntimeError, ValueError):
+    except (OSError, RuntimeError, ValueError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         return 1
 
 
@@ -72,8 +76,15 @@ def available_ram_gb():
         import psutil
 
         return psutil.virtual_memory().available / 2**30
-    except (ImportError, OSError):
+    except (ImportError, OSError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         return None
+
+
+def commit_headroom_gb():
+    """The memory the system can still commit, in GB (None when it cannot tell): a process past it fails to allocate
+    even with RAM free."""
+    return ram_reservations.headroom_gb()[1]
 
 
 def needs_chunks(wav_path):
@@ -82,7 +93,8 @@ def needs_chunks(wav_path):
     so only the memory and the time change. The RAM free now never enters: it only schedules (`whole_file_reserved`)."""
     try:
         info = sf.info(str(wav_path))
-    except (OSError, RuntimeError, ValueError):
+    except (OSError, RuntimeError, ValueError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         return False
     total = total_ram_gb()
     if whole_fits(info.frames / info.samplerate, info.channels, total):
@@ -97,14 +109,15 @@ def needs_chunks(wav_path):
 
 
 def whole_file_reserved(runner, input_wav, refuse=False):
-    """`runner` wrapped so it starts only once the whole-file declip's need fits beside the other stages of this process
-    (`ram_reservations.topped_up`): the free RAM schedules the start, never the path. With `refuse` (one cathar
+    """`runner` wrapped so it starts only once the need of every channel at once (`split_need_gb`) fits beside the other stages of this
+    process (`ram_reservations.topped_up`): the free RAM schedules the start, never the path. With `refuse` (one cathar
     process on the whole file) a need past the commit limit fails the file before it starts (`refuse_past_commit`)."""
     try:
         info = sf.info(str(input_wav))
-        need = whole_need_gb(info.frames, info.samplerate, info.channels)
+        need = split_need_gb(info.frames, info.samplerate, info.channels)
         length_s = info.frames / info.samplerate
-    except (OSError, RuntimeError, ValueError):
+    except (OSError, RuntimeError, ValueError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         need, length_s = 0.0, 0.0
 
     @functools.wraps(runner)
@@ -118,15 +131,18 @@ def whole_file_reserved(runner, input_wav, refuse=False):
 
 
 def worker_count(parts, need_gb, ceiling_gb=None):
-    """How many parts run at once: one per physical core, no more than the free RAM holds at `need_gb` each, and
-    no more than `ceiling_gb` (the whole-file declip's own need) holds, so the split never needs more RAM than the
-    one process it replaces. Each process carries a fixed base, so 16 short parts at once held 6.0 GB where the
-    whole-file declip of Vaccin x6 (7.7 min) held 3.8."""
-    workers = min(parts, physical_cores())
-    for limit in (available_ram_gb(), ceiling_gb):
-        if limit is not None and need_gb > 0:
-            workers = min(workers, int(limit // need_gb))
-    return max(1, workers)
+    """How many parts run at once: one per physical core, no more than the free RAM and the commit headroom hold at
+    `need_gb` each, and no more than `ceiling_gb` holds: the need of one whole-channel part per channel
+    (`split_need_gb`), which the stage reserved. The ceiling counts every process's base; one base for all channels
+    had floored a stereo tape's two whole-channel parts to one worker at every length. Each process carries a fixed
+    base, so 16 short parts at once held 6.0 GB where the whole-file declip of HT10 x6 (7.7 min) held 3.8."""
+    limits = [limit for limit in (available_ram_gb(), commit_headroom_gb(), ceiling_gb) if limit is not None and need_gb > 0]
+    return max(1, min([parts, physical_cores()] + [_held_parts(limit, need_gb) for limit in limits]))
+
+
+def _held_parts(limit_gb, need_gb):
+    """The whole parts of `need_gb` that `limit_gb` holds; two needs that differ only by rounding count as equal."""
+    return int(limit_gb / need_gb + 1e-9)
 
 
 def _part(tmp_wav, kind, channel, chunk):
@@ -169,27 +185,33 @@ def _split(input_wav, spans, pairs):
             start += block.shape[0]
 
 
-def _merge(outputs, channels, rate, tmp_wav):
-    """Each chunk's channel outputs interleaved into `tmp_wav` in chunk order, block by block; a chunk whose channel
-    outputs differ in length is refused."""
-    chunks = len(outputs) // channels
-    frames = sum(sf.info(str(path)).frames for path in outputs[:chunks])
+def _merge(outputs, channels, rate, tmp_wav, spans):
+    """Interleave the mono outputs against the original plan, even when every worker made the same error."""
+    chunks = len(spans)
+    if len(outputs) != channels * chunks:
+        raise ValueError("cathar declip: unexpected number of outputs")
+    frames = sum(end - start for start, end in spans)
     with _float_writer(tmp_wav, rate, channels, frames) as writer:
-        for chunk in range(chunks):
-            _merge_chunk([outputs[channel * chunks + chunk] for channel in range(channels)], writer)
+        for chunk, (start, end) in enumerate(spans):
+            _merge_chunk(outputs[chunk::chunks], writer, end - start)
 
 
-def _merge_chunk(paths, writer):
+def _merge_chunk(paths, writer, frames):
     with contextlib.ExitStack() as stack:
-        readers = _equal_length([stack.enter_context(sf.SoundFile(str(path))) for path in paths])
-        for blocks in zip(*(reader.blocks(blocksize=BLOCK, dtype="float32") for reader in readers)):
-            writer.write(np.stack(blocks, axis=1))
+        readers = [stack.enter_context(sf.SoundFile(str(path))) for path in paths]
+        _check_parts(readers, writer.samplerate, frames)
+        for start in range(0, frames, BLOCK):
+            count = min(BLOCK, frames - start)
+            blocks = [read_exact(reader, count) for reader in readers]
+            writer.write(np.concatenate(blocks, axis=1))
 
 
-def _equal_length(readers):
-    if len({reader.frames for reader in readers}) != 1:
-        raise ValueError("cathar declip: the channels' outputs differ in length")
-    return readers
+def _check_parts(readers, rate, frames):
+    for reader in readers:
+        if reader.frames != frames:
+            raise ValueError("cathar declip: the output and planned chunk differ in length")
+        if reader.samplerate != rate or reader.channels != 1:
+            raise ValueError("cathar declip: unexpected sample rate or channel count")
 
 
 def _remove(paths):
@@ -197,20 +219,51 @@ def _remove(paths):
         path.unlink(missing_ok=True)
 
 
-def _declip_one(cmd_args, part, out, total_duration, owner):
-    """Declips one part; its command is tagged with `owner`, the caller's, so an abort of the caller kills it."""
-    with owned_by(owner):
-        with cathar_files(part, out) as readable:
+def _declip_one(cmd_args, part, out, total_duration, owner, failed):
+    """Signal failure before this worker can take another part, even if the caller has yet to reach `_settle`."""
+    if failed.is_set():
+        return
+    try:
+        with owned_by(owner), cathar_files(part, out) as readable:
+            if failed.is_set():  # A sibling may have failed while preparing a plain copy of an RF64 input.
+                return
             cmd = [CATHAR_BIN] + list(cmd_args) + [str(readable), "-o", str(out), "--no-banner"]
             run_command_with_progress(cmd, description=f"Cathar Declip ({part.stem.rsplit('.', 1)[-1]})", total_duration=total_duration)
-        return out
+    except BaseException:
+        failed.set()
+        raise
 
 
-def _run_parts(cmd_args, pairs, workers, total_duration):
+def _run_parts(cmd_args, pairs, workers, total_duration, thresholds=None):
+    """Every part at once; with `thresholds` (one per channel, `detected`) each part's command takes its channel's."""
     owner = current()
+    failed = threading.Event()
+    per_part = _part_commands(cmd_args, len(pairs), thresholds)
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(_declip_one, cmd_args, part, out, total_duration, owner) for part, out in pairs]
-        _settle(futures, [part for part, _out in pairs])
+        futures = [
+            submit_in_context(pool, _declip_one, args, part, out, total_duration, owner, failed)
+            for args, (part, out) in zip(per_part, pairs)
+        ]
+        # RF64 inputs may be replaced by unique RIFF copies. The output path is stable in every command.
+        _settle(futures, [out for _part, out in pairs])
+
+
+def _part_commands(cmd_args, parts, thresholds):
+    """Each part's command: `cmd_args` as given, or, with per-channel `thresholds`, its channel's `-t` in place of the
+    placeholder (the parts run channel by channel, each channel's chunks in order)."""
+    if thresholds is None:
+        return [cmd_args] * parts
+    chunks = parts // len(thresholds)
+    return [declip_threshold.with_threshold(cmd_args, value) for value in thresholds for _chunk in range(chunks)]
+
+
+def _thresholds(input_wav, cmd_args, threshold):
+    """`(plan_threshold, per_channel)`: `threshold` as given, or, when `cmd_args` carry `detected`'s placeholder, the
+    per-channel `-t` measured now (the cuts keep clear of the lowest)."""
+    if declip_threshold.DETECTED not in cmd_args:
+        return threshold, None
+    per_channel = declip_threshold.channel_thresholds(input_wav)
+    return min(per_channel), per_channel
 
 
 def _plan(input_wav, chunk_s, threshold):
@@ -244,6 +297,7 @@ def declip_channels(cmd_args, input_wav, tmp_wav, total_duration=None, chunk_s=0
     writes the merged result to `tmp_wav`; `threshold` is the declip's own, which the cuts keep clear of. The parts
     running at once reserve their need at the longest planned span (`ram_reservations.topped_up`), and a part that
     cannot fit the commit limit fails the stage before anything is split (`refuse_past_commit`)."""
+    threshold, per_channel = _thresholds(input_wav, cmd_args, threshold)
     spans, rate, channels = _plan(input_wav, chunk_s, threshold)
     span_s = longest_span_s(spans, rate)
     part_gb = part_need_gb(span_s, 1.0)
@@ -251,38 +305,52 @@ def declip_channels(cmd_args, input_wav, tmp_wav, total_duration=None, chunk_s=0
     pairs = part_pairs(tmp_wav, channels, len(spans))
     try:
         _split(input_wav, spans, pairs)
-        workers = worker_count(len(pairs), part_gb, whole_need_gb(spans[-1][1], rate, channels))
+        workers = worker_count(len(pairs), part_gb, split_need_gb(spans[-1][1], rate, channels))
+        log_msg(f"    [Cathar] Declip: {len(pairs)} part(s), {workers} at once ({part_gb:.1f} GB each).")
         with ram_reservations.topped_up("the chunked declip", workers * part_gb):
-            _run_parts(cmd_args, pairs, workers, total_duration)
-        _merge([out for _part_in, out in pairs], channels, rate, tmp_wav)
+            _run_parts(cmd_args, pairs, workers, total_duration, per_channel)
+        _merge([out for _part_in, out in pairs], channels, rate, tmp_wav, spans)
     finally:
         _remove([path for pair in pairs for path in pair])
     return tmp_wav
 
 
-def _settle(futures, parts):
-    """Waits for every part; on the first failure cancels the parts not started, kills the running ones' commands
-    until they end, then raises it."""
+def _settle(futures, outputs):
+    """Stop siblings on failure, then check every completed worker for fatal errors, including those during shutdown."""
     done, pending = wait(futures, return_when=FIRST_EXCEPTION)
-    failed = next((future.exception() for future in done if future.exception() is not None), None)
-    if failed is None:
+    original = next(_failures(done), None)
+    if original is None:
         return
-    _stop(pending, parts)
-    raise failed
+    _stop(pending, outputs)
+    errors = list(_failures(futures))
+    for error in errors:
+        memory_guard.reraise_unrecoverable(error)
+    raise original
 
 
-def _stop(pending, parts):
+def _failures(futures):
+    for future in futures:
+        if not future.cancelled() and (error := future.exception()) is not None:
+            yield error
+
+
+def _stop(pending, outputs):
     """Cancels the parts not started and kills the running ones' commands until they end."""
     for future in pending:
         future.cancel()
     while pending:
-        _kill_channels(parts)
+        _kill_channels(outputs)
         pending = wait(pending, timeout=KILL_POLL_S).not_done
 
 
-def _kill_channels(parts):
-    """Kills, with their trees, the running commands that read one of `parts`."""
-    names = {str(part) for part in parts}
+def _writes_part(args, names):
+    return any(flag == "-o" and str(path) in names for flag, path in zip(args, args[1:]))
+
+
+def _kill_channels(outputs):
+    """Stop only commands writing a part output of this split."""
+    names = {str(out) for out in outputs}
     for process in running_processes():
-        if names.intersection(map(str, getattr(process, "args", None) or ())):
+        args = getattr(process, "args", None) or ()
+        if _writes_part(args, names):
             kill_process_tree(process.pid)

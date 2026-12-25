@@ -1,6 +1,6 @@
 """Speech readings that need a model: words unchanged (Whisper), timbre unchanged (WavLM-SV), naturalness (UTMOS).
 
-There is no transcript of a family tape, so ASR consistency is read between the
+There is no transcript of a private tape, so ASR consistency is read between the
 source's transcript and the output's: a restoration that changed words raises the
 character error rate between the two. Speaker cosine is read against the tape's own
 intra-speaker floor, because absolute values are model- and channel-specific.

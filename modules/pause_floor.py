@@ -67,7 +67,7 @@ import numpy as np
 import scipy.signal
 import soundfile as sf
 
-from . import analysis_timeline, control_curves, event_log, pause_fill_shape
+from . import analysis_timeline, channel_match, control_curves, event_log, pause_fill_shape
 from .blocked_curve import BlockedCurve, interp_at
 from .config import (
     ENABLE_PAUSE_FLOOR,
@@ -120,6 +120,8 @@ MAX_CORNER_SHARE = 0.45
 # start-up dies out well inside them (about 500 samples at a 3 kHz corner, 7500 at 200 Hz), so
 # block after block matches the whole file shaped at once to rounding.
 SHAPE_CONTEXT_SAMPLES = 1 << 14
+# The fill of a mono source the neural stage answered in stereo: its room tone alone (`for_channels`).
+MONO_SHELF_HZ, MONO_CUT_DB = 1000.0, 60.0
 # The output's name carries a non-default fill, so a render at other settings is never reused.
 SHAPE_TAGS = {"shelf": "_shelf{hz:g}c{cut:g}", "lowpass": "_lowpass{hz:g}", HISS_SHELF: "_hshelf{hz:g}c{cut:g}"}
 SHAPE_NOTES = {
@@ -165,6 +167,20 @@ def profile_for(suppressed, cut_db=None, fill_db=None):
         return release_profile()
     own = {key: float(value) for key, value in (("cut_db", cut_db), ("fill_db", fill_db)) if value is not None}
     return configured()._replace(**own)
+
+
+def for_channels(profile, reference_wav, restored_wav):
+    """`profile`, or the hiss-free room tone (`MONO_SHELF_HZ`, `MONO_CUT_DB`, at least `pause_floor_fill_db` deep) for
+    a mono reference under stereo audio.
+
+    Until 2026-12-24 the stage skipped that pair and left its pauses digitally silent. The file's own fill cured the
+    dead air but put audible hiss where there was none: ear v4 refused it on 23 of 92 realistic-v2 fixtures, a 2 kHz
+    corner on 9, a 1 kHz one at the release depth of 12 dB on 1 and this fill on none.
+    """
+    if sf.info(str(reference_wav)).channels >= sf.info(str(restored_wav)).channels:
+        return profile
+    depth = max(profile.fill_db, PAUSE_FLOOR_FILL_DB)
+    return profile._replace(shape="shelf", fill_db=depth, shelf_hz=MONO_SHELF_HZ, cut_db=MONO_CUT_DB, deficit="broadband")
 
 
 class Shaper(NamedTuple):
@@ -230,11 +246,11 @@ def _frame_rms(blocks, frame):
 
 
 def frame_levels(wav_path, frame):
-    """RMS of every whole `frame`-sample frame of the channel-mean, streamed; and the file's rate, channels, length."""
+    """RMS of every whole `frame`-sample frame of the channel-mean, streamed; and the file's rate and length."""
     with sf.SoundFile(str(wav_path)) as handle:
         blocks = handle.blocks(blocksize=BLOCK_SAMPLES, dtype="float32", always_2d=True)
         levels = _frame_rms((block.mean(axis=1).astype(np.float64) for block in blocks), frame)
-        return levels, handle.samplerate, handle.channels, handle.frames
+        return levels, handle.samplerate, handle.frames
 
 
 def shaper_for(shape, rate, corner_hz, cut_db):
@@ -362,7 +378,8 @@ def fill_file(reference_wav, restored_wav, target_wav, gain, shaper=None):
 
 
 def fill_file_parts(reference_wav, restored_wav, target_wav, parts):
-    """`fill_file` with one gained, shaped copy of the reference per (gain, shaper) of `parts`, summed in order."""
+    """`fill_file` with one gained, shaped copy of the reference per (gain, shaper) of `parts`, summed in order, at the
+    restored file's channel count (a mono reference is the same signal on every channel)."""
     with (
         atomic_target(target_wav) as partial,
         sf.SoundFile(str(reference_wav)) as reference,
@@ -374,7 +391,8 @@ def fill_file_parts(reference_wav, restored_wav, target_wav, parts):
         for start in range(0, restored.frames, BLOCK_SAMPLES):
             block = restored.read(BLOCK_SAMPLES, dtype="float32", always_2d=True)
             stop = start + len(block)
-            out.write((block.astype(np.float64) + _parts_block(reference, start, stop, parts)).astype(np.float32))
+            fill = channel_match.as_channels(_parts_block(reference, start, stop, parts), restored.channels)
+            out.write((block.astype(np.float64) + fill).astype(np.float32))
     return Path(target_wav)
 
 
@@ -414,10 +432,11 @@ def _deficit_db(target, restored, weight):
 
 
 def _shape_mismatch(reference_meta, restored_meta):
-    """Why the two files cannot be paired, or None."""
-    (rate, channels, frames), (rate2, channels2, frames2) = reference_meta, restored_meta
-    if rate != rate2 or channels != channels2:
-        return "reference and restored audio differ in rate or channels"
+    """Why the two files' `(rate, length)` cannot be paired, or None. Their channel counts may differ: the levels are
+    read on the channel mean and the fill is taken at the restored file's count (`channel_match.as_channels`)."""
+    (rate, frames), (rate2, frames2) = reference_meta, restored_meta
+    if rate != rate2:
+        return "reference and restored audio differ in rate"
     if abs(frames - frames2) > MAX_LENGTH_DIFF_S * rate:
         return "reference and restored audio differ in length"
     return None
@@ -671,6 +690,7 @@ def _in_samples(spans, frame):
 def keep_floor(reference_wav, restored_wav, audio_dir, profile):
     """Runs the stage at `profile`; returns the new path, or `restored_wav` with the reason logged."""
     frame = max(1, int(FRAME_S * sf.info(str(restored_wav)).samplerate))
+    profile = for_channels(profile, reference_wav, restored_wav)
     pair, reason, (rate, frames) = _levels_pair(reference_wav, restored_wav, frame)
     profile = with_curve(profile, audio_dir, len(pair[0][1]), (frame, rate))
     shaping = None if reason else _shaping(pair, (frame, rate), audio_dir, profile)
@@ -704,8 +724,8 @@ def _levels_pair(reference_wav, restored_wav, frame):
     """`((path, broadband frame levels) of the reference and the restored file, why they cannot be paired or None,
     (the restored file's rate, length))`."""
     reference, *reference_meta = frame_levels(reference_wav, frame)
-    restored, rate, channels, frames = frame_levels(restored_wav, frame)
-    reason = _shape_mismatch(tuple(reference_meta), (rate, channels, frames))
+    restored, rate, frames = frame_levels(restored_wav, frame)
+    reason = _shape_mismatch(tuple(reference_meta), (rate, frames))
     return ((reference_wav, reference), (restored_wav, restored)), reason, (rate, frames)
 
 

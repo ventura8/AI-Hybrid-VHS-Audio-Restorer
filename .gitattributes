@@ -3,3 +3,4 @@
 # (ARNNDN_MODEL_SHA256), and the first arnndn_speech run deleted the bundled model and
 # downloaded it again (offline: failed). They are data, never text.
 *.rnnn binary
+*.py text eol=lf

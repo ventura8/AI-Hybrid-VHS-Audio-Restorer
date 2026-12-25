@@ -16,6 +16,10 @@ so a slow drift or a steady hiss never cuts. A cut snaps to the quietest row wit
 so seams fall in gaps rather than inside words. A burst shorter than `two_pass_event_max_s`
 does not make a scene: it is listed as an event.
 
+`two_pass_segmenter: bocpd` swaps the binary segmentation for Adams & MacKay's Bayesian online change-point
+detector (`bocpd_cuts`, hazard 1/`two_pass_bocpd_lambda` rows); the refinement, the snap and the local-step rule
+after it are the same, so a cut still stands only on a local step at its final row.
+
 Scenes are then clustered by their noise signature (hiss floor, hum family, whistle,
 channel state), so a recording that returns later in the tape joins its earlier scenes, and
 a cluster's noise print can be learned from all of them together.
@@ -30,14 +34,14 @@ import scipy.ndimage
 from modules.ear.hum import HUM_PRESENT_DB
 from modules.vhs_analysis import ROUTES
 
-# The cut track reads the hiss where hiss leads: speech and music fill the valleys under 3 kHz (on the Tata tapes the
+# The cut track reads the hiss where hiss leads: speech and music fill the valleys under 3 kHz (on the Gold tapes the
 # low regions moved 3-36 dB inside one recording), so only 3-8 kHz and 8 kHz up cut. The tracker's 10th percentile over
 # 8 s follows a recording's floor, not its loud passages. The summary readings keep all four regions.
 FLOOR_REGIONS_HZ = ((0.0, 500.0), (500.0, 3000.0), (3000.0, 8000.0), (8000.0, np.inf))
 CUT_REGIONS = (2, 3)
 FLOOR_SMOOTH_S = 8.0
 FLOOR_PERCENTILE = 10.0
-# Channel state as categories: a dead channel or an inverted pair. Raw balance follows where the voice sits (the Tata
+# Channel state as categories: a dead channel or an inverted pair. Raw balance follows where the voice sits (the Gold
 # tapes moved 3-10 dB of it inside one recording) and never cuts.
 DEAD_CHANNEL_DB = 20.0
 INVERTED_CORR = -0.3
@@ -84,14 +88,26 @@ TRANSITION_S = 6.0
 # A cut stands only where its own kind's columns step by a unit right at its final row: the medians of the track with
 # its floor tracked over `LOCAL_S`, over `LOCAL_S` on each side, skipping `LOCAL_SKIP_S` nearest the row (that
 # tracker's ramp, up to 0.8 s). The whole split's mean read a slow drift (0.13-0.67 units locally) as a 1-3 unit step.
-# The 8 s cut track steps about 3 s from the refined row, so read at the row it lost real seams (SOTI at 164 s,
-# Gaudeamus5 at 26 s, both seams of a returning recording).
+# The 8 s cut track steps about 3 s from the refined row, so read at the row it lost real seams (HT08 at 164 s,
+# HT17 at 26 s, both seams of a returning recording).
 LOCAL_S = 2.0
 LOCAL_SKIP_S = 1.0
 # A programme scene shorter than this is a route wobble or a sting, not a render group (17 synthetic fixtures cut at
 # 6 s on a speech->mixed flip alone).
 MIN_PROGRAMME_SCENE_S = 20.0
 CLUSTER_FLOOR_DB = 3.0
+# BOCPD (`two_pass_segmenter: bocpd`): each column a Gaussian of unknown mean (prior N(track mean, 4 units^2)) and a
+# noise variance read from the row-to-row steps, never under 0.25 units^2 (the 8 s tracker leaves almost none); the
+# 128 likeliest run lengths are kept. A start must hold the posterior's best run for `min_rows` rows to cut.
+PELT, BOCPD = "pelt", "bocpd"
+BOCPD_LAMBDA_ROWS = 6000.0
+BOCPD_PRIOR_VAR = 4.0
+BOCPD_MIN_VAR = 0.25
+BOCPD_KEEP = 128
+# A BOCPD row with a value that is not finite or lies past this many units (the feature track reads a few dozen at
+# most) is bad: the posterior restarts after it and it never enters the prior or the noise reading, so squares cannot
+# overflow and one bad row cannot poison the rest of the tape.
+BOCPD_MAX_UNITS = 1.0e6
 
 
 @dataclass
@@ -277,14 +293,135 @@ def merge_transitions(cuts, x, shortest):
     return cuts
 
 
-def change_points(analysis, min_scene_s=MIN_SCENE_S):
+def _noise_var(x):
+    """Per-column noise variance from the row-to-row steps (robust), never under `BOCPD_MIN_VAR`."""
+    if len(x) < 2:
+        return np.full(x.shape[1], BOCPD_MIN_VAR)
+    steps = np.diff(x, axis=0)
+    mad = np.median(np.abs(steps - np.median(steps, axis=0)), axis=0) / 0.6745
+    return np.maximum(mad**2 / 2.0, BOCPD_MIN_VAR)
+
+
+def _predictive_tables(x):
+    """Per run length 0..len(x): the posterior variance, the inverse predictive variance and its log-normaliser.
+
+    A run's posterior variance depends on its length alone, so it is read from a table, never recomputed per row.
+    `x` must be a finite (rows >= 1, columns) matrix, as `map_run_starts` passes it after `_sanitised`.
+    """
+    if x.ndim != 2 or x.shape[0] == 0 or not np.isfinite(x).all():
+        raise ValueError("_predictive_tables needs a finite 2-D matrix with at least one row")
+    noise = _noise_var(x)
+    post_var = 1.0 / (1.0 / BOCPD_PRIOR_VAR + np.arange(len(x) + 1.0)[:, None] / noise)
+    var = post_var + noise
+    return x.mean(axis=0) / BOCPD_PRIOR_VAR, 1.0 / noise, post_var, 1.0 / var, np.log(2 * np.pi * var).sum(axis=1)
+
+
+def _log_predictive(row, counts, sums, tables):
+    """Log predictive density of `row` under each kept run length's posterior mean."""
+    prior_term, inv_noise, post_var, inv_var, log_norm = tables
+    post_mean = post_var[counts] * (prior_term + sums * inv_noise)
+    return -0.5 * (log_norm[counts] + ((row - post_mean) ** 2 * inv_var[counts]).sum(axis=1))
+
+
+def _log_sum_exp(values):
+    """log(sum(exp(values))); -inf when no value is finite (all -inf or NaN), never NaN from `top`."""
+    top = np.max(values)
+    if not np.isfinite(top):
+        return -np.inf
+    return top + np.log(np.exp(values - top).sum())
+
+
+def _bocpd_step(state, row, tables, log_hazard):
+    """The run-length posterior after `row`: every run grows, or a new one starts; the likeliest `BOCPD_KEEP` stay.
+
+    The posterior is normalised before the pruning, so the kept runs' mass sums to just under one.
+    """
+    log_p, counts, sums = state
+    joint = log_p + _log_predictive(row, counts, sums, tables)
+    size = len(joint) + 1
+    log_p, grown, summed = np.empty(size), np.zeros(size, dtype=np.intp), np.zeros((size, len(row)))
+    log_p[0], log_p[1:] = log_hazard[0], joint - (_log_sum_exp(joint) - log_hazard[1])
+    grown[1:], summed[1:] = counts + 1, sums + row
+    if size > BOCPD_KEEP:
+        cut = size - BOCPD_KEEP
+        keep = np.argsort(-log_p, kind="stable")[: size - cut]
+        return log_p[keep], grown[keep], summed[keep]
+    return log_p, grown, summed
+
+
+def _sanitised(x):
+    """`(x, bad)`: a float copy whose bad rows (see `BOCPD_MAX_UNITS`) read the good rows' column median, and the mask."""
+    x = np.array(x, dtype=float, ndmin=2)
+    with np.errstate(invalid="ignore"):
+        bad = ~(np.abs(x) <= BOCPD_MAX_UNITS).all(axis=1)
+    fill = np.median(x[~bad], axis=0) if (~bad).any() else np.zeros(x.shape[1])
+    x[bad] = fill
+    return x, bad
+
+
+def map_run_starts(x, hazard_rows=BOCPD_LAMBDA_ROWS):
+    """Per row, the first row of the run the posterior holds likeliest after it (Adams & MacKay 2007).
+
+    A bad row (not finite, or past `BOCPD_MAX_UNITS`) resets the posterior: its start is the next row.
+    """
+    hazard = 1.0 / max(float(hazard_rows), 1.0)
+    log_hazard = (np.log(hazard), np.log1p(-hazard) if hazard < 1.0 else -np.inf)
+    x, bad = _sanitised(x)
+    if x.shape[0] == 0:
+        return np.zeros(0, dtype=int)
+    tables = _predictive_tables(x)
+    fresh = (np.zeros(1), np.zeros(1, dtype=np.intp), np.zeros((1, x.shape[1])))
+    state = fresh
+    starts = np.zeros(len(x), dtype=int)
+    for t, row in enumerate(x):
+        state = fresh if bad[t] else _bocpd_step(state, row, tables, log_hazard)
+        starts[t] = t + 1 - int(state[1][int(np.argmax(state[0]))])
+    return starts
+
+
+def _spaced(rows, min_rows):
+    """`rows` (ascending) without a row closer than `min_rows` to the one kept before it."""
+    kept = []
+    for row in rows:
+        if not kept or row - kept[-1] >= min_rows:
+            kept.append(row)
+    return kept
+
+
+def _kinds(x, rows, names):
+    """`[(row, kind)]` of `rows`, each judged between its neighbours; a row no column steps a unit across is dropped."""
+    bounds = [0] + list(rows) + [len(x)]
+    spans = [slice(lo, hi) for lo, hi in zip(bounds, bounds[2:])]
+    found = [(row, _significant(x[span], row - span.start, names)) for span, row in zip(spans, rows)]
+    return [(row, kind) for row, kind in found if kind is not None]
+
+
+def bocpd_cuts(x, names, min_rows, hazard_rows=BOCPD_LAMBDA_ROWS):
+    """`[(row, kind)]`: the run starts BOCPD holds for at least `min_rows` rows, `min_rows` apart, that step a unit.
+
+    The steps are judged on the sanitised track, so a bad row's reset alone never cuts.
+    """
+    values, counts = np.unique(map_run_starts(x, hazard_rows), return_counts=True)
+    held = [int(v) for v, c in zip(values, counts) if c >= min_rows and min_rows <= v <= len(x) - min_rows]
+    return _kinds(_sanitised(x)[0], _spaced(held, min_rows)[: MAX_SCENES - 1], names)
+
+
+def _search(x, names, min_rows, searcher):
+    """The coarse cuts of `x`: `pelt` (penalised binary segmentation, every release's) or `bocpd`."""
+    method, hazard_rows = searcher
+    if method == BOCPD:
+        return bocpd_cuts(x, names, min_rows, hazard_rows)
+    cuts = []
+    _split(x, 0, (names, min_rows, BIC_WEIGHT * x.shape[1] * np.log(len(x))), cuts)
+    return cuts
+
+
+def change_points(analysis, min_scene_s=MIN_SCENE_S, searcher=(PELT, BOCPD_LAMBDA_ROWS)):
     """`[(row, kind)]`, ascending: the scene boundaries of `analysis`, each snapped to its quietest nearby row."""
     x, names = feature_track(analysis)
     if len(x) < 2:
         return []
-    penalty = BIC_WEIGHT * x.shape[1] * np.log(len(x))
-    cuts = []
-    _split(x, 0, (names, _rows_of(min_scene_s, analysis), penalty), cuts)
+    cuts = _search(x, names, _rows_of(min_scene_s, analysis), searcher)
     fine, _names = feature_track(analysis, FINE_SMOOTH_S)
     level, reach, span = analysis.rows["level_db"], _rows_of(SNAP_S, analysis), _rows_of(REFINE_S, analysis)
     snapped = sorted((_snap(_refine(row, _of_kind(fine, names, kind), span), level, reach), kind) for row, kind in cuts)
@@ -431,11 +568,14 @@ def _scene(analysis, bounds, kind, dropouts):
     return Scene(analysis.sample(lo), analysis.sample(hi), kind, 0, _route_of(analysis, lo, hi), readings, damage)
 
 
-def segment(analysis, min_scene_s=MIN_SCENE_S, event_max_s=MIN_SCENE_S):
-    """Pass 1's `Segmentation` of `analysis`: its scenes (clustered) and short events."""
+def segment(analysis, min_scene_s=MIN_SCENE_S, event_max_s=MIN_SCENE_S, searcher=(PELT, BOCPD_LAMBDA_ROWS)):
+    """Pass 1's `Segmentation` of `analysis`: its scenes (clustered) and short events.
+
+    `searcher` is `(two_pass_segmenter, two_pass_bocpd_lambda)`; the default is every release's search.
+    """
     if analysis.count == 0:
         return Segmentation(analysis.rate, [], [])
-    cuts = change_points(analysis, min_scene_s)
+    cuts = change_points(analysis, min_scene_s, searcher)
     bounds = [0] + [row for row, _kind in cuts] + [analysis.count]
     kinds = [START] + [kind for _row, kind in cuts]
     dropouts = dropout_rows(analysis)

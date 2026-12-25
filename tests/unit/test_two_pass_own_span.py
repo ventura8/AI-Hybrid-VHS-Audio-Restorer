@@ -42,12 +42,13 @@ def _padding_hides_a_bad_render(tmp_path):
     return group, source, folder, incumbent
 
 
-def test_off_by_default():
-    assert config.TWO_PASS_JUDGE_OWN_SPAN is False
+def test_on_by_default():
+    assert config.TWO_PASS_JUDGE_OWN_SPAN is True
 
 
 def test_the_padded_verdict_accepts_what_the_own_span_refuses(tmp_path, monkeypatch):
     _error_judge(monkeypatch)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_JUDGE_OWN_SPAN", False)
     group, source, folder, incumbent = _padding_hides_a_bad_render(tmp_path)
     assert two_pass.gate(group, source, folder, incumbent, RATE) == "bright"
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_JUDGE_OWN_SPAN", True)
@@ -68,6 +69,7 @@ def test_the_gain_and_the_render_stay_untrimmed(tmp_path, monkeypatch):
 
 def test_a_short_group_falls_back_to_its_cluster_with_context_around_its_own_scene(tmp_path, monkeypatch):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_JUDGE_OWN_SPAN", True)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_REGION_SELECT", False)
     clean = 0.3 * np.sin(np.arange(40 * RATE) / 7.0)
     original = _wav(tmp_path / "o.wav", clean)
     incumbent = two_pass.Incumbent(_wav(tmp_path / "inc.wav", clean), {"mode": "x"})

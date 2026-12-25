@@ -10,6 +10,7 @@ import pytest
 
 from modules import analysis_timeline, preset_render, two_pass_presets, wav_rf64, work_paths
 from modules.config import CONFIG_ENV
+from tests.unit.two_pass_fakes import load_child_config
 
 
 @pytest.mark.parametrize("value", ["", "-x", "--help"])
@@ -45,7 +46,7 @@ def test_ffprobe_reads_the_source_as_an_absolute_path(monkeypatch):
 
 def test_an_option_shaped_source_is_never_probed_and_takes_rf64(monkeypatch):
     monkeypatch.setattr(subprocess, "check_output", lambda *a, **k: pytest.fail("probed"))
-    assert wav_rf64.ffmpeg_rf64_args("-i", 44100) == wav_rf64.RF64_AUTO_ARGS
+    assert wav_rf64.ffmpeg_rf64_args("-i", 44100, "ffprobe") == wav_rf64.RF64_AUTO_ARGS
 
 
 def _timeline(tmp_path, analysis):
@@ -96,7 +97,7 @@ def test_read_result_refuses_an_empty_record(tmp_path):
 def _child(monkeypatch, tmp_path, rendered):
     from modules import batch_parent, two_pass
 
-    monkeypatch.setenv(CONFIG_ENV, str(tmp_path / "config.yaml"))
+    load_child_config(monkeypatch, two_pass_presets.write_overlay(tmp_path, {}, {}))
     monkeypatch.setattr(batch_parent, "start_watchdog", lambda _stop: None)
     monkeypatch.setattr(
         two_pass, "render", lambda source, out_dir, engine, strategy, duration: rendered.append(out_dir) or out_dir / "r.wav"
@@ -130,6 +131,15 @@ def test_the_preset_child_refuses_a_source_outside_the_job(monkeypatch, tmp_path
     argv = [str(tmp_path / "s.wav"), str(folder), "cathar", str(folder / two_pass_presets.STRATEGY_NAME), ""]
     assert preset_render.main(argv) == 2
     assert rendered == [] and "outside" in capsys.readouterr().err
+
+
+def test_the_preset_child_refuses_an_unknown_engine(monkeypatch, tmp_path, capsys):
+    rendered, folder = [], tmp_path / "two_pass" / "preset"
+    folder.mkdir(parents=True)
+    _child(monkeypatch, folder, rendered)
+    argv = [str(tmp_path / "s.wav"), str(folder), "../elsewhere", str(folder / two_pass_presets.STRATEGY_NAME), ""]
+    assert preset_render.main(argv) == 2
+    assert rendered == [] and "unknown engine" in capsys.readouterr().err
 
 
 def test_the_preset_child_refuses_a_missing_overlay(monkeypatch, tmp_path):

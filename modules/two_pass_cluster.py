@@ -12,7 +12,9 @@ without it). This module only judges: `two_pass._gate_short` cuts the spans and 
 When the joined source is still under `MIN_JUDGED_S`, it is padded with real tape from the scenes
 around the first member's first piece. The candidates get the incumbent's render of that same tape, so
 the context is equal on every side and only dilutes. This padding is for judging only: `stitch` reads
-each group's own span.
+each group's own span. With the planned whole-tape versions as candidates (`two_pass_region_select`) and own-span
+judging, a cluster under `MIN_JUDGED_S` is not padded but keeps the incumbent: its padded read was mostly the
+neighbours' audio, and on tape 012 such a 19 s neighbourhood decided a group on differences no reading holds.
 """
 
 import hashlib
@@ -24,7 +26,10 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from . import config as cfg
+from . import event_repair, two_pass_gate_context
+from .ear import defect_damage, defect_residual, judge
 from .gate_text import gate_text, verdict_text
+from .two_pass_presets import candidate_stem
 from .utils import log_msg
 from .wav_rf64 import sf_format
 
@@ -142,9 +147,13 @@ def context(members, judged, original, incumbent_wav, rate):
     return tape + held
 
 
-def joined(members, paths, rate, around, path):
-    """Each member's `paths` entry as the ear judges it (`member_mono`), in order between `around`'s two pieces."""
-    parts = [around[0]] + [member_mono(m, p, rate) for m, p in zip(members, paths)] + [around[1]]
+def joined(members, paths, rate, around, path, gains=None):
+    """Each member's `paths` entry as the ear judges it (`member_mono`), times its entry of `gains` (None: as read), in
+    order between `around`'s two pieces."""
+    monos = [member_mono(m, p, rate) for m, p in zip(members, paths)]
+    if gains is not None:
+        monos = [mono * np.float32(gain) for mono, gain in zip(monos, gains)]
+    parts = [around[0], *monos, around[1]]
     audio = np.concatenate(parts)
     sf.write(str(path), audio, rate, subtype="FLOAT", format=sf_format(len(audio), 1))
     return path
@@ -161,28 +170,119 @@ def cluster_folder(members):
     return folder
 
 
-def judge_cluster(members, spans, original, incumbent_wav, rate):
-    """The ear's choice for `members` judged together, `spans` being their incumbent cuts."""
-    from .ear import judge
+def _candidate_path(folder, name):
+    """Reserve source.wav for the reference. Each case variant has its own stem."""
+    stem = "source.candidate" if name == "source" else candidate_stem(name)
+    return folder / f"{stem}.wav"
 
+
+def _cluster_files(members, spans, rate, pad, place, names):
+    """Joined incumbent and candidate files of one cluster, keyed by name; `place` is `(folder, incumbent)`. On the
+    tape's context each member stands at the level it ships at (`two_pass_gate_context.cluster_gains`)."""
+    folder, incumbent = place
+    files = {INCUMBENT: joined(members, spans, rate, pad[2:], _candidate_path(folder, INCUMBENT))}
+    for name in names[1:]:
+        paths = [member.renders.get(name, span) for member, span in zip(members, spans)]
+        gains = two_pass_gate_context.cluster_gains(incumbent, spans, paths)
+        files[name] = joined(members, paths, rate, pad[2:], _candidate_path(folder, name), gains)
+    return files
+
+
+def judge_cluster(members, spans, original, incumbent_wav, rate, incumbent=None):
+    """The ear's choice for `members` judged together, `spans` being their incumbent cuts; `incumbent` is the whole
+    incumbent (`two_pass_incumbent.Incumbent`), for its tape context."""
+    if _too_short(members, rate):
+        log_msg(f"    [Two-pass] Cluster gate ({len(members)} group(s)): under {MIN_JUDGED_S:.0f} s together; the incumbent stays.")
+        return INCUMBENT
     folder = cluster_folder(members)
     judged = sum(len(member_mono(m, m.source, rate)) for m in members)
     pad = context(members, judged, original, incumbent_wav, rate)
     source = joined(members, [m.source for m in members], rate, pad[:2], folder / "source.wav")
 
-    def read(name, paths):
-        return judge.judge(source, joined(members, paths, rate, pad[2:], folder / f"{name}.wav"))
+    names = [INCUMBENT, *candidates(members)]
+    files = _cluster_files(members, spans, rate, pad, (folder, incumbent), names)
+    from . import two_pass_parallel
 
-    held = read(INCUMBENT, spans)
-    verdicts = {name: read(name, [m.renders.get(name, s) for m, s in zip(members, spans)]) for name in candidates(members)}
-    choice = judge.prefer_over(held, verdicts)
-    _log(members, rate, choice, held, verdicts)
+    tapes = two_pass_gate_context.cluster_tapes(incumbent, names)
+    verdicts_all = two_pass_parallel.judge_named(source, files, names, tapes)
+    held = verdicts_all[INCUMBENT]
+    verdicts = {name: verdicts_all[name] for name in names[1:]}
+    combined = _cluster_residuals(members, spans, verdicts, rate)
+    clean, damaged = defect_damage.split(combined, verdicts, INCUMBENT)
+    clean, own_refused = two_pass_gate_context.own_split(source, files, verdicts_all, clean, tapes)
+    choice = _defect_pick(combined, (held, clean), judge.prefer_over(held, clean))
+    _remember(incumbent, (members, spans), (held, verdicts), clean)
+    _log(members, rate, (choice, damaged, own_refused), held, verdicts)
     return choice
 
 
-def _log(members, rate, choice, held, verdicts):
+def _too_short(members, rate):
+    """Whether the planned set's cluster has too little time of its own to be judged."""
+    planned = cfg.TWO_PASS_REGION_SELECT and cfg.TWO_PASS_JUDGE_OWN_SPAN
+    return planned and sum(member.seconds(rate) for member in members) < MIN_JUDGED_S
+
+
+def _remember(incumbent, placed, judged, clean):
+    """The cluster's margin and winners kept for each member (`two_pass_whole_gate.settle`); `placed` is `(members, spans)`."""
+    from . import two_pass_whole_gate
+
+    for member, span in zip(*placed):
+        two_pass_whole_gate.remember(incumbent, member, judged, span, clean)
+
+
+def _cluster_residuals(members, spans, verdicts, rate):
+    """Each candidate's residual combined over the cluster members, with one line for each member group; empty with
+    `two_pass_gate_defects` off."""
+    if not defect_residual.enabled():
+        return {}
+    names = list(verdicts)
+    member_scores = [_member_residuals(member, span, names, rate) for member, span in zip(members, spans)]
+    return {name: defect_residual.combine(scores[name] for scores in member_scores) for name in (INCUMBENT, *names)}
+
+
+def _defect_pick(combined, judged, choice):
+    """A cluster residual tie-break only when the normal ranking kept the incumbent."""
+    if choice != INCUMBENT or not combined:
+        return choice
+    held, verdicts = judged
+    tied = judge.ties_over(held, verdicts)
+    picked = defect_residual.choose(combined[INCUMBENT], {name: combined[name] for name in tied})
+    return picked or INCUMBENT
+
+
+def _member_residuals(member, span, names, rate):
+    """One cluster member's residuals; a missing candidate lends its incumbent span."""
+    files = {INCUMBENT: span, **{name: member.renders.get(name, span) for name in names}}
+    source = member.source
+    if cfg.TWO_PASS_JUDGE_OWN_SPAN:
+        source, files = own_files(member, source, files, source.parent / "own", rate)
+    scores = defect_residual.read_many(source, files, judged_map(member))
+    number = getattr(member, "number", 0)
+    label = f"G{number}" if number else "group"
+    log_msg(
+        f"    [Two-pass] Defect residuals {label}: " + ", ".join(defect_residual.summary(name, score) for name, score in scores.items())
+    )
+    return scores
+
+
+def judged_map(group):
+    """The group's defect map on the file the ear judges: its own pieces with `two_pass_judge_own_span`, else as given."""
+    found = getattr(group, "gate_defect_map", None)
+    if found is None or not cfg.TWO_PASS_JUDGE_OWN_SPAN:
+        return found
+    pieces, offset = [], 0
+    for start, stop in own_ranges(group):
+        pieces.append((start, stop, offset))
+        offset += stop - start
+    return event_repair.group_map(found, pieces, found["sample_rate"], defect_residual.MAP_KINDS)
+
+
+def _log(members, rate, outcome, held, verdicts):
+    choice, damaged, own_refused = outcome
     seconds = sum(member.seconds(rate) for member in members)
-    texts = ", ".join(gate_text(name, verdict, held, choice) for name, verdict in verdicts.items())
+    texts = ", ".join(
+        gate_text(name, verdict, held, choice, damaged.get(name), own_refused.get(name)) for name, verdict in verdicts.items()
+    )
     log_msg(f"    [Two-pass] Cluster gate ({len(members)} group(s), {seconds:.0f} s): {choice} ({verdict_text(INCUMBENT, held)}, {texts})")
 
 
@@ -190,7 +290,7 @@ def own_files(group, source, files, folder, rate):
     """`(source, {name: path})` trimmed to the group's own span, written as mono into `folder`."""
     folder.mkdir(parents=True, exist_ok=True)
     trimmed = write_mono(own_mono(group, source, rate), rate, folder / "source.wav")
-    return trimmed, {name: write_mono(own_mono(group, path, rate), rate, folder / f"{name}.wav") for name, path in files.items()}
+    return trimmed, {name: write_mono(own_mono(group, path, rate), rate, _candidate_path(folder, name)) for name, path in files.items()}
 
 
 def write_mono(mono, rate, path):

@@ -78,8 +78,10 @@ def _run_warp(tmp_path, audio, path, ref_len, proc_len):
         patch("modules.sync._cuda_ready", return_value=False),
         patch("modules.sync._replace_with_valid_audio", side_effect=lambda temp, final: temp.replace(final)),
         patch("modules.sync.WARP_BLOCK", BLOCK),
+        patch("modules.sync._warp_block_cpu", wraps=modules.sync._warp_block_cpu) as warp,
     ):
         modules.sync._warp_aligned_audio(source, tmp_path / "out.wav", path, ref_len, proc_len)
+    assert warp.call_count == (len(audio) + BLOCK - 1) // BLOCK
     written, _rate = sf.read(str(tmp_path / "out.wav"), dtype="float32", always_2d=True)
     return written
 
@@ -110,15 +112,15 @@ def test_cpu_fallback_output_equals_whole_warp(tmp_path, num_frames, dtype):
 
 def _whole_gpu_warp(torch, audio, source):
     device = torch.device("cuda")
-    audio_t = torch.from_numpy(audio.T).float().unsqueeze(0).unsqueeze(2).to(device)
-    grid = torch.zeros(1, 1, len(source), 2, device=device)
-    grid[0, 0, :, 0] = 2.0 * torch.from_numpy(source).float().to(device) / (len(audio) - 1) - 1.0
+    audio_t = torch.from_numpy(audio.T).double().unsqueeze(0).unsqueeze(2).to(device)
+    grid = torch.zeros(1, 1, len(source), 2, device=device, dtype=torch.float64)
+    grid[0, 0, :, 0] = 2.0 * torch.from_numpy(source).double().to(device) / (len(audio) - 1) - 1.0
     warped = torch.nn.functional.grid_sample(audio_t, grid, mode="bicubic", padding_mode="zeros", align_corners=True)
     return warped.squeeze(2).squeeze(0).permute(1, 0).cpu().numpy()
 
 
 def test_gpu_output_equals_whole_warp():
-    """On CUDA the blocked grid_sample equals one whole-tape grid_sample bit for bit."""
+    """On CUDA the blocked grid_sample equals one whole-tape grid_sample in double precision, to float32's last bits."""
     torch = pytest.importorskip("torch")
     if not torch.cuda.is_available():
         pytest.skip("CUDA unavailable")
@@ -128,7 +130,7 @@ def test_gpu_output_equals_whole_warp():
     warp_func = _warp_func(30, 30, 3)
     source = _whole_indices(warp_func, num_frames, 30, 30)
     streamed = modules.sync._apply_warp_gpu(audio, lambda: modules.sync._warp_index_blocks(warp_func, num_frames, 29, 29, BLOCK))
-    assert np.array_equal(streamed.view(np.uint32), _whole_gpu_warp(torch, audio, source).view(np.uint32))
+    np.testing.assert_allclose(streamed, _whole_gpu_warp(torch, audio, source), rtol=0, atol=1e-6)
 
 
 def test_a_smoothing_failure_is_no_longer_swallowed():

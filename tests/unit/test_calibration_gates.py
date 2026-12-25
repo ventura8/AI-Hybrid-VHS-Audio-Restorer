@@ -18,7 +18,7 @@ def _ranked(good_values, bad_values, metric="dsp.hf_4k8k"):
     variants = {label: {"verdicts": [_verdict(metric, v)]} for label, v in zip(KNOWN_GOOD, good_values)}
     variants.update({label: {"verdicts": [_verdict(metric, v)]} for label, v in zip(KNOWN_BAD, bad_values)})
     ranks = {**{label: 1 for label in KNOWN_GOOD}, **{label: 5 for label in KNOWN_BAD}}
-    return {"tele": {"result": {"variants": variants}, "ranks": ranks}}
+    return {"ht01": {"result": {"variants": variants}, "ranks": ranks}}
 
 
 def test_a_clear_known_ordering_gap_sets_the_midpoint_and_counts_its_verdicts():
@@ -68,7 +68,7 @@ def _listed(bad_value, good_value, lists=None, rounds=None):
     lists = lists or {"flags": {"listener.dead_air": ["bad"]}, "clean": {"listener.dead_air": ["good"]}}
     gate_rounds = {"listener.dead_air": list(rounds)} if rounds else {}
     return {
-        "tele": {"result": {"variants": variants}, "ranks": {"spare": 1}, "verdict_source": "ledger", "gate_rounds": gate_rounds, **lists}
+        "ht01": {"result": {"variants": variants}, "ranks": {"spare": 1}, "verdict_source": "ledger", "gate_rounds": gate_rounds, **lists}
     }
 
 
@@ -194,7 +194,7 @@ def _bright_tape(round_id):
 def test_a_new_round_about_another_gate_on_another_tape_does_not_promote():
     """The run's id turns from 1 to 1+4, yet dead air still rests on round 1 alone: no second round agrees."""
     first = _dead_air(_listed(-33.0, -11.0, rounds=("1",)), round_id="1")
-    second = _dead_air({**_listed(-33.0, -11.0, rounds=("1",)), "soti": _bright_tape("4")}, first, "1+4")
+    second = _dead_air({**_listed(-33.0, -11.0, rounds=("1",)), "ht08": _bright_tape("4")}, first, "1+4")
     assert (first["rounds"], first["rounds_agreeing"]) == (["1"], 1)
     assert (second["severity"], second["rounds"], second["rounds_agreeing"]) == (FLAG, ["1"], 1)
     assert second["round"] == "1+4"
@@ -211,8 +211,8 @@ def test_a_manifest_run_then_a_ledger_run_on_the_same_verdicts_does_not_promote(
 
 def test_verdict_rounds_come_from_the_tapes_that_side_the_gate():
     """The tapes whose lists side a reading count their rounds (`*` for a listener flag); by-ear ranks count none."""
-    ordering = {**_listed(-33.0, -11.0, rounds=("1",)), "soti": _bright_tape("4")}
-    ordering["tele"]["gate_rounds"]["*"] = ["3"]
+    ordering = {**_listed(-33.0, -11.0, rounds=("1",)), "ht08": _bright_tape("4")}
+    ordering["ht01"]["gate_rounds"]["*"] = ["3"]
     assert cg.verdict_rounds(ordering, DEAD, "listener.dead_air") == ["1", "3"]
     assert cg.verdict_rounds(ordering, DEAD, "dsp.gap_air") == []
 

@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  POETRY_VERSION: "2.5.2"
+  POETRY_VERSION: "2.5.3"
 
 jobs:
   validation:
@@ -50,6 +50,16 @@ jobs:
         shell: bash
         run: |
           poetry check --lock
+      - name: Install FFmpeg for the tests
+        shell: bash
+        run: |
+          # Package mirrors return transient 5xx; one blip must not fail a run.
+          for attempt in 1 2 3 4 5; do
+            sudo apt-get update && sudo apt-get install --yes ffmpeg && break
+            [ "$attempt" = 5 ] && { echo "apt-get failed after 5 attempts" >&2; exit 1; }
+            echo "apt-get attempt $attempt failed; retrying in $((attempt * 20)) s..."; sleep $((attempt * 20))
+          done
+          ffmpeg -version | head -n 1
       - name: Sync Test/Light Dependencies
         shell: bash
         run: |
@@ -65,6 +75,11 @@ jobs:
             "./.github/scripts/Invoke-PowerShellLint.ps1"
           )
           & ./.github/scripts/Invoke-PowerShellLint.ps1 -ScriptPaths $scriptPaths
+      - name: Check for Private Tape Names
+        # CI has no private list, so it finds only the shape of a capture's name; the full check runs
+        # on the user's machine before every push (AGENTS.md section 10).
+        run: |
+          poetry run python scripts/scrub_private_names.py check
       - name: Run Ruff
         run: |
           poetry run ruff check modules tests restore_audio_hybrid.py scripts/apply_patches.py
@@ -95,7 +110,8 @@ jobs:
           poetry run bandit -ll -ii -r modules restore_audio_hybrid.py scripts/apply_patches.py
       - name: Run pip-audit
         run: |
-          poetry run pip-audit
+          # One exception, approved for v1.5.2 (AGENTS.md section 3); drop it with a fixed Pillow.
+          poetry run pip-audit --ignore-vuln CVE-2026-137940
       - name: Run Radon Gates and Reports
         shell: bash
         run: |
@@ -173,8 +189,8 @@ jobs:
         run: echo "version=$(poetry version -s)" >> "$GITHUB_OUTPUT"
       - name: SonarQube Cloud Scan
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-        # SonarSource/sonarqube-scan-action@v8.5.1
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
+        # SonarSource/sonarqube-scan-action@v9.0.0
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079
         with:
           # The project's new-code definition is "previous version": the version is the app's.
           args: -Dsonar.projectVersion=${{ steps.sonar_version.outputs.version }}

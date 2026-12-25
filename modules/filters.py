@@ -17,10 +17,7 @@ and robust process execution for VHS native DSP restoration and pre-conditioning
 - Stage 9: Fast Fourier Spectral Denoising (afftdn) or Neural RNNoise (arnndn).
 """
 
-import hashlib
-import http.client
 import math
-import urllib.parse
 from pathlib import Path
 
 try:
@@ -60,18 +57,17 @@ from .config import (
     SCANNER_MAINS_VOTE,
 )
 from .enclosure_resonance import _detect_enclosure_resonance_notch
+from .filters_arnndn import _resolve_arnndn_model_path
 from .hardware import CPU_THREADS
 from .stage_names import stage_output
 from .utils import (
     FFMPEG_BIN,
     FFPROBE_BIN,
-    MODELS_DIR,
     attempt_cpu_run_with_retry,
     ffmpeg_has_filter,
     is_valid_audio,
     log_msg,
 )
-from .version import __version__
 from .wav_rf64 import ffmpeg_rf64_args
 
 __all__ = [
@@ -79,25 +75,6 @@ __all__ = [
     "build_pre_denoise_surgical_filter",
     "build_full_audio_polish_filter",
 ]
-
-ARNNDN_REMOTE_HOST = "raw.githubusercontent.com"
-ARNNDN_REMOTE_PATH_PREFIX = "/GregorR/rnnoise-models/master"
-
-ARNNDN_MODEL_SUBDIR_MAP = {
-    "cb.rnnn": "conjoined-burgers-2018-08-28/cb.rnnn",
-    "bd.rnnn": "beguiling-drafter-2018-08-30/bd.rnnn",
-    "lq.rnnn": "leavened-quisling-2018-08-31/lq.rnnn",
-    "mp.rnnn": "marathon-prescription-2018-08-29/mp.rnnn",
-    "sh.rnnn": "somnolent-hogwash-2018-09-01/sh.rnnn",
-}
-
-ARNNDN_MODEL_SHA256 = {
-    "cb.rnnn": "f1357c4e5be9dee8467bead486dfced2d75b640c26ad0b594fa7f102322371d9",
-    "bd.rnnn": "ae3f7411e1e6a884f839a4a145c394408398f09854dbc1216ee02faafc98a17b",
-    "lq.rnnn": "1957528b752799fddf06270bc5469af7cf54c3badc358544ae2abed730943ff9",
-    "mp.rnnn": "4e84a448a4baf937992aaf4d10c8258007ec5d24219b6647dfd5fb4b563ad231",
-    "sh.rnnn": "70bb6685eb0c2a1d18e2918dca3fbfbd39317010b1802eb1b6ea73a92f3fdec0",
-}
 
 
 # Mains hum is often dominated by its second harmonic, so the detector can pick
@@ -235,6 +212,11 @@ def _append_azimuth_and_declip(filters, enable_adeclip, azimuth_delay_ms):
         filters.append(f"adelay=0|{delay_samples}S")
 
 
+def _leading_declip(enable_adeclip, adeclip_first):
+    """["adeclip"] when it runs ahead of the DC blocker (`declip_verdict: plateau` fired), else []."""
+    return ["adeclip"] if enable_adeclip and adeclip_first else []
+
+
 def _build_vhs_native_filter_string(
     nr=AFFTDN_NR,
     nf=AFFTDN_NF,
@@ -298,6 +280,7 @@ def _build_precondition_filter_string(
     resonance_freq=0.0,
     crt_notch_q=None,
     extra_notch_freq=0.0,
+    adeclip_first=False,
 ):
     """Builds non-destructive pre-conditioning filter string.
 
@@ -313,13 +296,15 @@ def _build_precondition_filter_string(
         resonance_freq (float): Enclosure resonance frequency in Hz.
         crt_notch_q (float, optional): Q of the CRT notch (`crt_notch_q` in the config when None).
         extra_notch_freq (float): A second mains pair (the nominal family beside a measured centre), 0 for none.
+        adeclip_first (bool): Put adeclip before the DC blocker (declip_verdict: plateau), which tilts a plateau.
 
     Returns:
         str: Formatted FFmpeg filter string or 'anull'.
     """
-    filters = []
+    filters = _leading_declip(enable_adeclip, adeclip_first)
+    later = enable_adeclip and not filters
     _append_dc_and_balance(filters, enable_dc_block, balance_db)
-    _append_azimuth_and_declip(filters, enable_adeclip, azimuth_delay_ms)
+    _append_azimuth_and_declip(filters, later, azimuth_delay_ms)
     if highpass_freq > 0:
         filters.append(f"highpass=f={highpass_freq}")
     if enable_adeclick:
@@ -327,144 +312,6 @@ def _build_precondition_filter_string(
     _append_notch_filters(filters, notch_freq, crt_notch, resonance_freq, crt_notch_q)
     _append_mains_notches(filters, extra_notch_freq)
     return ",".join(filters) if filters else "anull"
-
-
-def _validate_arnndn_file_integrity(model_path, model_name):
-    """Verifies that an existing RNNoise model file matches its known SHA-256 digest.
-
-    If the file is corrupt or incomplete, it is deleted so a fresh copy can be downloaded.
-    """
-    expected_hash = ARNNDN_MODEL_SHA256.get(model_name)
-    if not expected_hash:
-        return True
-
-    try:
-        data = model_path.read_bytes()
-        if len(data) < 100 or hashlib.sha256(data).hexdigest() != expected_hash:
-            log_msg(f"  [Warning] Corrupt ARNNDN model '{model_name}' detected. Deleting to re-download...", is_error=True)
-            model_path.unlink()
-            return False
-        return True
-    except Exception as exc:
-        log_msg(f"  [Warning] Failed to verify ARNNDN model '{model_name}': {exc}", is_error=True)
-        return False
-
-
-def _store_model_file(directory, model_name):
-    """The resolved model file inside directory, or None when absent or when its real path leaves it.
-
-    A file that is a link to somewhere outside the store folder is skipped, so a link placed
-    in the store can never hand FFmpeg a file outside it.
-    """
-    model_file = directory / model_name
-    if not model_file.is_file():
-        return None
-    resolved = model_file.resolve()
-    return resolved if resolved.parent == directory.resolve() else None
-
-
-def _search_model_in_dirs(model_name, search_dirs):
-    """Searches the store folders for an RNNoise model file confined to them and verifies its integrity."""
-    for directory in search_dirs:
-        model_file = _store_model_file(directory, model_name)
-        if model_file is not None and _validate_arnndn_file_integrity(model_file, model_name):
-            return model_file
-    return None
-
-
-def _get_remote_model_url_path(model_name):
-    """Resolves repository relative path for a known or specified model filename."""
-    subpath = ARNNDN_MODEL_SUBDIR_MAP.get(model_name, model_name)
-    quoted = urllib.parse.quote(subpath)
-    return f"{ARNNDN_REMOTE_PATH_PREFIX}/{quoted}"
-
-
-def _get_pinned_arnndn_digest(model_name):
-    """Returns the pinned digest for a supported ARNNDN model."""
-    expected_hash = ARNNDN_MODEL_SHA256.get(model_name)
-    if expected_hash is None:
-        raise ValueError(f"ARNNDN model '{model_name}' has no pinned SHA-256 digest.")
-    return expected_hash
-
-
-def _fetch_remote_model_bytes(model_name):
-    """Fetches raw bytes for a designated model over HTTPS."""
-    expected_hash = _get_pinned_arnndn_digest(model_name)
-    conn = http.client.HTTPSConnection(ARNNDN_REMOTE_HOST, timeout=30)
-    try:
-        conn.request("GET", _get_remote_model_url_path(model_name), headers={"User-Agent": f"AI-Hybrid-VHS-Audio-Restorer/{__version__}"})
-        resp = conn.getresponse()
-        if resp.status != 200:
-            raise RuntimeError(f"HTTP response error {resp.status}: {resp.reason}")
-        data = resp.read()
-        if len(data) < 100:
-            raise ValueError(f"Downloaded model content for {model_name} is too small or invalid.")
-        if hashlib.sha256(data).hexdigest() != expected_hash:
-            raise ValueError(f"Downloaded model content for {model_name} failed SHA-256 verification.")
-        return data
-    finally:
-        conn.close()
-
-
-def _download_arnndn_model(model_name, target_path):
-    """Downloads an RNNoise (.rnnn) model file automatically from remote repository."""
-    log_msg(f"  [System] ARNNDN model '{model_name}' not found locally. Downloading...")
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    temp_target = target_path.with_suffix(f"{target_path.suffix}.tmp")
-
-    try:
-        data = _fetch_remote_model_bytes(model_name)
-        with open(temp_target, "wb") as f:
-            f.write(data)
-        if target_path.exists():
-            target_path.unlink()
-        temp_target.rename(target_path)
-        log_msg(f"  [System] Successfully downloaded ARNNDN model: {target_path.name}")
-        return target_path.resolve()
-    except Exception as exc:
-        if temp_target.exists():
-            temp_target.unlink()
-        log_msg(f"  [Warning] Failed to auto-download ARNNDN model '{model_name}': {exc}", is_error=True)
-        return None
-
-
-def _is_direct_rnnn_name(model_name):
-    """Validates if target is a simple .rnnn filename without directories."""
-    return model_name.endswith(".rnnn") and "/" not in model_name and "\\" not in model_name
-
-
-def _try_auto_download_arnndn(model_name):
-    """Attempts auto-downloading an .rnnn model if the model name is a plain filename."""
-    if not _is_direct_rnnn_name(model_name) or model_name not in ARNNDN_MODEL_SHA256:
-        return None
-    default_target = MODELS_DIR / "arnndn" / model_name
-    downloaded = _download_arnndn_model(model_name, default_target)
-    if downloaded and downloaded.is_file():
-        return downloaded
-    return None
-
-
-def _arnndn_store_dirs():
-    """The RNNoise store folders: the package-anchored model store, never the working directory."""
-    return [MODELS_DIR / "arnndn", MODELS_DIR]
-
-
-def _resolve_arnndn_model_path(model_name=ARNNDN_MODEL):
-    """Resolves an RNNoise model inside the model store, auto-downloading known names.
-
-    Only the bare filename is honoured, so a planted config.yaml cannot name a path
-    outside the store (a CWD-relative or absolute `arnndn_model`): the name is joined onto
-    the package-anchored store folders and never opened as given. A `models/` folder in the
-    working directory is not searched (a folder of tapes would otherwise supply its own
-    store), and a store file whose real path leaves its folder is skipped. Returns None
-    when the store has no such model. modules.config also reduces `arnndn_model` to a bare
-    `.rnnn` filename before it reaches here.
-    """
-    safe_name = Path(str(model_name)).name
-    found = _search_model_in_dirs(safe_name, _arnndn_store_dirs())
-    if found is not None:
-        return found
-    return _try_auto_download_arnndn(safe_name)
 
 
 # Characters that cannot be represented inside a single-quoted FFmpeg filter option. A
@@ -490,20 +337,54 @@ def _escape_ffmpeg_filter_path(file_path):
     return posix.replace("\\", r"\\").replace(":", r"\:")
 
 
+# arnndn (cb.rnnn) writes NaN/Inf into its last ~10 ms (its final, partial RNNoise frame),
+# on one or both channels and differently from run to run (FFmpeg 9.0.1-9.1). The graph pads
+# the denoiser's input with silence first and trims the output back to the input's length,
+# so that tail falls in the padding and the kept samples are finite and repeatable.
+ARNNDN_TAIL_PAD_S = 0.1
+
+
 def _build_arnndn_filter_string(
     model_path,
     highpass_freq=ARNNDN_HIGHPASS_FREQ,
     enable_adeclick=ARNNDN_ENABLE_ADECLICK,
+    out_samples=None,
 ):
-    """Constructs FFmpeg filter expression with ARNNDN speech denoiser."""
+    """Constructs FFmpeg filter expression with ARNNDN speech denoiser.
+
+    With `out_samples`, the arnndn input is padded with silence and the 44.1 kHz output is
+    trimmed to exactly `out_samples` frames, dropping arnndn's non-finite tail.
+    """
     filters = []
     if highpass_freq > 0:
         filters.append(f"highpass=f={highpass_freq}")
     if enable_adeclick:
         filters.append("adeclick")
     escaped = _escape_ffmpeg_filter_path(model_path)
+    if out_samples is not None:
+        filters.append(f"apad=pad_dur={ARNNDN_TAIL_PAD_S}")
     filters.append(f"arnndn=m='{escaped}'")
+    if out_samples is not None:
+        filters.append(f"aresample=44100,atrim=end_sample={int(out_samples)}")
     return ",".join(filters)
+
+
+def _arnndn_out_samples(input_wav):
+    """The input's length in 44.1 kHz output frames, or None (with a WARNING) when it cannot be read."""
+    info = None
+    if sf is not None:
+        try:
+            info = sf.info(str(input_wav))
+        except (RuntimeError, OSError, ValueError):
+            info = None
+    if info is None:
+        log_msg(
+            f"    [ARNNDN] WARNING: the length of {Path(input_wav).name} could not be read; arnndn runs unpadded and "
+            "the last ~10 ms may hold non-finite samples.",
+            level="WARNING",
+        )
+        return None
+    return int(round(info.frames * 44100 / info.samplerate))
 
 
 def _build_filter_audio_cmd(input_wav, output_tmp_wav, filter_str, threads, rf64_args=None):
@@ -584,7 +465,7 @@ def _filter_arnndn_step(original_wav, filtered_audio_dir, total_duration=None, m
     if model_path is None:
         raise FileNotFoundError(f"ARNNDN model file not found: {selected_model}. Place it in models/arnndn/ or models/.")
 
-    filter_str = _build_arnndn_filter_string(str(model_path))
+    filter_str = _build_arnndn_filter_string(str(model_path), out_samples=_arnndn_out_samples(original_wav))
     return _run_ffmpeg_filter_step(
         original_wav,
         output_wav,
@@ -872,6 +753,9 @@ def _detect_stereo_azimuth_skew(stereo_audio, sr, max_lag_samples=44):
     """
     if not _is_valid_stereo(stereo_audio) or np is None:
         return 0.0
+    # The live channel is mirrored over a dead one: a lag read off the dead side's crosstalk would comb the two copies.
+    if _live_channel(stereo_audio) is not None:
+        return 0.0
     reader = _spans_azimuth_skew if AZIMUTH_ESTIMATE_METHOD == "spans" else _head_azimuth_skew
     return reader(stereo_audio, sr, max_lag_samples)
 
@@ -977,8 +861,28 @@ def _read_audio_for_analysis(wav_path):
     data, sr = _read_stereo_audio_for_analysis(wav_path)
     if data is None or sr is None or np is None:
         return None, None
-    mono_signal = np.mean(data, axis=1) if data.ndim > 1 else data
-    return mono_signal, sr
+    return analysis_mono(data), sr
+
+
+def analysis_mono(data):
+    """The mono signal a scan reads from `data`: the channel mean, or the live channel of a pair with a dead one.
+
+    The pre-conditioning mirrors that live channel to both sides at full level (`_append_dead_channel_collapse`), so the
+    mean read a tape 6 dB under the audio the stages get: its noise floor, and with it the expander's knee, and its
+    clipping came out 6 dB low.
+    """
+    if data.ndim < 2:
+        return data
+    live = _live_channel(data)
+    return np.mean(data, axis=1) if live is None else np.ascontiguousarray(data[:, live])
+
+
+def _live_channel(data):
+    """The index of the channel the pre-conditioning mirrors over a dead one, or None when it mirrors none."""
+    balance_db = _detect_stereo_balance_imbalance(data)
+    if abs(balance_db) <= DEAD_CHANNEL_DB:
+        return None
+    return 0 if balance_db > 0.0 else 1
 
 
 def _analyze_vhs_audio_profile(wav_path):
@@ -1007,7 +911,7 @@ def _analyze_vhs_audio_profile(wav_path):
             "resonance": 0.0,
         }
 
-    mono_signal = np.mean(stereo_data, axis=1) if stereo_data.ndim > 1 else stereo_data
+    mono_signal = analysis_mono(stereo_data)
     nf_db, nr_db = _estimate_noise_floor_and_reduction(mono_signal)
     crt = _detect_crt_flyback_notch(mono_signal, sr)
     notch = _detect_mains_buzz_notch(mono_signal, sr, crt)
@@ -1177,7 +1081,11 @@ def _detect_dc_offset_bias(signal_data, threshold=0.003):
 
 
 def _detect_stereo_balance_imbalance(stereo_audio):
-    """Calculates Left vs Right channel volume disparity in dB.
+    """Calculates Left vs Right channel volume disparity in dB, over the first 0.74 s.
+
+    Whether a channel is dead (`DEAD_CHANNEL_DB`) is read from the whole scanned signal: an IA clip opening 24.5 dB
+    apart and 35.7 dB apart as a whole kept its dead side. A head that alone reads one, a leader heard on one side,
+    neither collapses a stereo tape nor levels it: no gain fits both the leader and the rest.
 
     Args:
         stereo_audio (numpy.ndarray): Multichannel audio array.
@@ -1187,10 +1095,22 @@ def _detect_stereo_balance_imbalance(stereo_audio):
     """
     if not _is_valid_stereo(stereo_audio) or np is None:
         return 0.0
-    l_rms = float(np.sqrt(np.mean(stereo_audio[:32768, 0] ** 2) + 1e-12))
-    r_rms = float(np.sqrt(np.mean(stereo_audio[:32768, 1] ** 2) + 1e-12))
-    diff_db = 20.0 * np.log10(l_rms / r_rms)
+    diff_db = _trusted_ratio_db(_level_ratio_db(stereo_audio[:32768]), _level_ratio_db(stereo_audio))
     return round(float(diff_db), 2) if abs(diff_db) >= 1.0 else 0.0
+
+
+def _trusted_ratio_db(head_db, whole_db):
+    """The whole scan's ratio on a dead channel, none where the head alone reads one, else the head's."""
+    if abs(whole_db) > DEAD_CHANNEL_DB:
+        return whole_db
+    return 0.0 if abs(head_db) > DEAD_CHANNEL_DB else head_db
+
+
+def _level_ratio_db(stereo_audio):
+    """The left channel's RMS over the right one's, in dB."""
+    l_rms = float(np.sqrt(np.mean(stereo_audio[:, 0] ** 2) + 1e-12))
+    r_rms = float(np.sqrt(np.mean(stereo_audio[:, 1] ** 2) + 1e-12))
+    return 20.0 * np.log10(l_rms / r_rms)
 
 
 def _precondition_filter_from_config(precond_config):
@@ -1212,6 +1132,7 @@ def _precondition_filter_from_config(precond_config):
         resonance_freq=float(precond_config.get("resonance_hz", 0.0)),
         crt_notch_q=precond_config.get("crt_notch_q"),
         extra_notch_freq=mains_centre.strategy_notches({"precondition_filters": precond_config})[1],
+        adeclip_first=bool(precond_config.get("adeclip_first", False)),
     )
 
 
@@ -1364,9 +1285,21 @@ def build_post_denoise_cleanup_filter(strategy=None):
 
     Uses high-Q surgical notches to catch any lingering mains fundamental or CRT whistle.
     """
+    stages = [part for part in (build_post_denoise_mains_filter(strategy), build_post_denoise_crt_filter(strategy)) if part]
+    return ",".join(stages) if stages else None
+
+
+def build_post_denoise_mains_filter(strategy=None):
+    """The cleanup's mains fundamental notches alone (`build_post_denoise_cleanup_filter`'s first part), or None."""
     stages = []
-    notch_hz, crt_hz = _extract_notch_and_crt(strategy)
+    notch_hz, _ = _extract_notch_and_crt(strategy)
     _append_post_denoise_mains(stages, notch_hz)
     _append_post_denoise_mains(stages, mains_centre.strategy_notches(strategy)[1])
-    _append_post_denoise_crt(stages, crt_hz)
+    return ",".join(stages) if stages else None
+
+
+def build_post_denoise_crt_filter(strategy=None):
+    """The cleanup's CRT whistle notch alone (`build_post_denoise_cleanup_filter`'s last part), or None."""
+    stages = []
+    _append_post_denoise_crt(stages, _extract_notch_and_crt(strategy)[1])
     return ",".join(stages) if stages else None

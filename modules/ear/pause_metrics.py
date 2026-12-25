@@ -1,6 +1,6 @@
 """Pause readings that hear what the listener heard: dead air, hiss left, pauses collapsing, the residual's shape.
 
-The Tata listening set showed the median level of the source's quiet frames cannot tell a
+The Gold listening set showed the median level of the source's quiet frames cannot tell a
 dead pause from a hissy one: every restoration drives the deepest pauses to -96..-104 dBFS,
 so a mean over them is noise. The ear reacts to two other things, both read on 20 ms
 frames classed by the SOURCE's level:
@@ -25,7 +25,7 @@ alpha 2 ("has hiss", round 1) read -15..-18.5, less air than the accepted output
 hypotheses are left to test, and these readings make them measurable:
 
 - the gap frames carry word tails, breaths and fricatives, so a "gap" reading partly reads
-  speech. Measured on the cached 133 s Tele7abc cut (`experiments/tata_listen/cache`): the
+  speech. Measured on the cached 133 s HT01 cut (`experiments/gold_listen/cache`): the
   DSP VAD below calls 89% of the source's p15-p40 frames speech (97% with its hangover);
   the non-speech runs of at least 200 ms hold 338 frames, 302 of them at or under p15. A
   p15-p40 mask would keep 36 frames (0.7 s) of 133 s, so the true-pause mask is every
@@ -68,21 +68,21 @@ harmonic to within 1 dB of the floor). R0's `mains_hz` cannot replace the detect
 every bin, and how far a hum leaks depends on its level, which only the detection sees; a
 median over near neighbours reads a 50 Hz comb (every bin below its last harmonic) as the
 floor. On coloured noise the test calls 1.1% of the bins tones at 25 mask frames (the
-fewest a window reads), 0.08% at 40, none at 100. On Tele7abc it takes 100-400 or 100-600
+fewest a window reads), 0.08% at 40, none at 100. On HT01 it takes 100-400 or 100-600
 Hz on every window, plus 750-950 Hz on one and 5.25-5.45 kHz on two.
 
 Bins under the 16-bit dither leave too (`above_dither`): a bin whose mean pause power in the
 source sits less than 10 dB over the power 16-bit TPDF requantisation puts there
 (`dither_floor`, variance LSB^2 / 4) has no floor a 16-bit output can keep or lose. Calibration
-v3 (2026-10-09) found R4 had no absolute floor: Vaccin's capture holds a notch about 40 dB deep
+v3 (2026-10-09) found R4 had no absolute floor: HT10's capture holds a notch about 40 dB deep
 at 10.75-11.25 kHz (the pause frames -80..-87 dB raw rfft power against the dither's -71), the
 peaked test flags the 11.3-12.4 kHz hiss shelf beside it, and the top ERB band (10731-12000
 Hz) kept only the notch's bins, which the benign requantise lifted by +9.2..+16.5 dB on every
 window: slope +0.52 and LSD +2.35 for a change no one can hear (the Piper speech target's
 near-silent pauses, -110..-126 in this unit, read +0.82 / +1.50 the same way). Those two cases
 set the benign floors at 0.4426 dB/oct (slope) and 1.2744 dB (LSD), and the hiss residual's
-mild level cleared them only 2.58x and 1.53x. With the dither floor Vaccin's requantise reads
-0.003 / 0.017, en's 0.12 / 0.22, SOTI and Tele7abc unchanged (their pauses hold no bin under
+mild level cleared them only 2.58x and 1.53x. With the dither floor HT10's requantise reads
+0.003 / 0.017, en's 0.12 / 0.22, HT08 and HT01 unchanged (their pauses hold no bin under
 it within the cap). The floor is the p95 over every benign case of every language (24 cases
 R4 reads on en and the three tape cuts, 30 with fr), so it depends on the case set. On en
 and the tape cuts, the run that found the defect, en's requantise is a lone outlier the p95
@@ -93,7 +93,7 @@ cuts, fr's requantise reads 0.375 / 0.36 on its one readable window and the p95 
 between it and en's: the floors are about 0.07 and 0.13, and the mild level clears them
 about 16x and 15x. Both sets' floors are computed from the per-case readings with every
 other benign case at its measured 0, not yet from an en and fr calibration run. The hiss
-residual at +2 dB/oct reads slope 1.09 and LSD 2.10 on Vaccin (1.13 / 2.25 before), 1.00 /
+residual at +2 dB/oct reads slope 1.09 and LSD 2.10 on HT10 (1.13 / 2.25 before), 1.00 /
 2.25 on fr, and its other cases are unchanged. A margin of 20 dB empties the en target's
 pauses (R4 reads None there); clamping instead of leaving the bins out was rejected: an
 output clamped to an absolute floor saturates the attenuation on deep-cleaned outputs, and
@@ -121,7 +121,7 @@ final names (the design's `gap_shape_slope_db_oct` and `gap_shape_spread_db` bec
   reads 9.8 (and 3 dB more attenuation, half its frames being empty), islands 12.4-12.5.
   A rate band counts a span only when the span holds two periods of the band's lower edge
   (2-4 Hz needs 1 s, 4-8 Hz 0.5 s, 8-16 Hz 0.25 s): a Hann window over 0.2-0.5 s has a
-  main lobe of +-4-10 Hz, so a shorter span reads leakage there. Tele7abc's runs are
+  main lobe of +-4-10 Hz, so a shorter span reads leakage there. HT01's runs are
   0.2-1.0 s, so the reading rests mostly on 8-32 Hz;
 - `gap_island_kurt`: ln(output / source) of the median per-frame spectral kurtosis of the
   mask power, each bin whitened by its time mean and each frame divided by its own mean.
@@ -141,7 +141,7 @@ shape and texture reading 0; a fresh realisation of the same hiss reads slope 0.
 reads slope +2.4 and HF excess +9.8, a 1 kHz low pass -11.3 and -47.7; a 1.8-2.2 kHz band
 stop spread 7.4 and LSD 7.5 with slope -0.1; islands (5% of 256-point STFT cells kept) read
 modulation 12.5 and island kurtosis 1.00; bursts decaying into the pauses (80 ms) read
-11.7 dB attenuation with the VAD and 8.1 without it. On the Tele7abc cut (13 of 17 windows
+11.7 dB attenuation with the VAD and 8.1 without it. On the HT01 cut (13 of 17 windows
 read, 0.8 s of mask each, medians): cathar alpha 2 on 0.7.3 (heard: hiss) HF excess
 +3.1 dB, slope +1.9 dB/oct, island kurtosis 1.75; the same setting on 0.7.5 (clean, only
 the binary differs) +0.5, +1.1, 1.73; cathar baseline (clean) 0.0, +0.2, 0.96; APL
@@ -150,7 +150,7 @@ them to digital silence (the 60 dB floor). The attenuation does not order hiss a
 (42.3 against 42.8 dB), nor do the modulation (9.5 against 9.9) and the island kurtosis:
 both alpha 2 renders carry islands, and what the 0.7.3 one adds is highs. Before the tones
 left, APL baseline read -8.5 and -1.2 (hum in the 200-1000 Hz reference). No threshold is
-set: Round 0 decides which reading separates the verdicts and tests it on SOTI and Vaccin.
+set: Round 0 decides which reading separates the verdicts and tests it on HT08 and HT10.
 """
 
 import importlib
@@ -650,8 +650,11 @@ def silero_vad(mono, rate, frame):
 
 @lru_cache(maxsize=1)
 def silero_model():
-    """The silero-vad model, loaded once per process."""
-    return importlib.import_module(SILERO_MODULE).load_silero_vad()
+    """The silero-vad model, loaded once per process.
+
+    The ONNX build: torch 2.16 removed `torch.jit.load`, which the package's default TorchScript build needs.
+    """
+    return importlib.import_module(SILERO_MODULE).load_silero_vad(onnx=True)
 
 
 def stamps_to_frames(stamps, stamp_rate, count, frame_s):

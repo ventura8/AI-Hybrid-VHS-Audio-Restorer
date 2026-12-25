@@ -1,6 +1,6 @@
 """Tabulate a plateau's confirmation: which of a grid's constraints each candidate trips against the incumbent, per clip.
 
-usage: python -m scripts.confirm_trips --grid scripts/tune_grids/tata_v4.yaml --incumbent S
+usage: python -m scripts.confirm_trips --grid scripts/tune_grids/gold_v4.yaml --incumbent S
            --candidate W=DIR [--candidate F=DIR ...] [--states TSV] [--verbose]
 
 Each DIR holds one `scripts/validate_restoration.py` report per clip (the file stem names the clip),
@@ -140,7 +140,7 @@ def clip_lines(listed):
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
-    parser.add_argument("--grid", required=True, help="the grid whose constraints judge, e.g. scripts/tune_grids/tata_v4.yaml")
+    parser.add_argument("--grid", required=True, help="the grid whose constraints judge, e.g. scripts/tune_grids/gold_v4.yaml")
     parser.add_argument("--incumbent", required=True, help="the incumbent's label inside each report")
     parser.add_argument("--candidate", required=True, action="append", type=parse_candidate, help="LABEL=DIR, repeatable")
     parser.add_argument("--states", help="lines of group<TAB>clip")

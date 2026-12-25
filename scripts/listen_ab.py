@@ -1,17 +1,17 @@
 """A/B listening on this machine only: ABX, pairwise preference with "same", a blend threshold and a tone-threshold run.
 
-usage (from the repository root; the page binds 127.0.0.1, family tapes never leave the machine):
+usage (from the repository root; the page binds 127.0.0.1, private tapes never leave the machine):
 
-    python -m scripts.listen_ab abx --tape vaccin --stim A=<file> --stim B=<file> --device <name> --volume <setting>
-    python -m scripts.listen_ab pair --tape vaccin --stim a=<file> --stim b=<file> [--stim c=<file> ...] [--anchor hiss=<file>] ...
-    python -m scripts.listen_ab blend --tape vaccin --stim incumbent=<file> --stim candidate=<file> ...
+    python -m scripts.listen_ab abx --tape ht10 --stim A=<file> --stim B=<file> --device <name> --volume <setting>
+    python -m scripts.listen_ab pair --tape ht10 --stim a=<file> --stim b=<file> [--stim c=<file> ...] [--anchor hiss=<file>] ...
+    python -m scripts.listen_ab blend --tape ht10 --stim incumbent=<file> --stim candidate=<file> ...
     python -m scripts.listen_ab threshold --listener user --device <name> --volume <setting>
 
 `--device` and `--volume` are required (Session 0 recorded neither, and the masking model's
 playback level means nothing without them); `--connection`, `--eq`, `--anc` and `--surround`
 record the rest of the playback chain as text (Bluetooth or USB and its format, the EQ preset,
 noise cancelling on or off, virtual surround on or off). Files outside the repository and the
-temp directory need their root in $AI_RESTORE_DATA_ROOTS (`D:\\Tata` for the family tapes). A
+temp directory need their root in $AI_RESTORE_DATA_ROOTS (`D:\\Gold` for the private tapes). A
 comparison block's records go to the verdict ledger (`assets/quality_calibration/verdicts.jsonl`,
 schema in `modules/ear/ledger.py`), a threshold run's to the playback
 calibration file (`playback_calibration.py`), once the last answer is in, in one write after
@@ -74,7 +74,7 @@ from scripts.restoration_quality.listen_page import PAGE
 from scripts.restoration_quality.listen_threshold import CATCH_TONE, PERIOD_S, ThresholdMode
 
 HOST = "127.0.0.1"
-# The family tapes never leave the machine: the page is served on the loopback address only, so it needs no TLS.
+# The private tapes never leave the machine: the page is served on the loopback address only, so it needs no TLS.
 LOCAL_SCHEME = "http"
 DEFAULT_PORT = 8765
 CUT_SECONDS = (8.0, 12.0)
@@ -427,7 +427,7 @@ def parse_args(argv=None):
     """The command line, parsed; stimulus paths are resolved and must exist (`cli_paths`)."""
     parser = argparse.ArgumentParser(description="Blind A/B listening on 127.0.0.1; answers go to the verdict ledger.")
     parser.add_argument("mode", choices=tuple(DEFAULT_TRIALS))
-    parser.add_argument("--tape", type=tape_arg, default=None, help="tape slug, as in the ledger (vaccin, tele7abc, ...)")
+    parser.add_argument("--tape", type=tape_arg, default=None, help="tape slug, as in the ledger (ht10, ht01, ...)")
     parser.add_argument("--stim", action="append", default=[], type=stimulus_arg, metavar="LABEL=PATH")
     parser.add_argument("--anchor", action="append", default=[], type=stimulus_arg, metavar="LABEL=PATH", help="pair: a fixed anchor")
     parser.add_argument("--start", type=float, default=None, help="cut start in seconds (default: where the first two differ most audibly)")

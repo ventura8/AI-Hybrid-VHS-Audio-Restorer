@@ -7,7 +7,7 @@ package-mode = false
 [tool.poetry.dependencies]
 python = ">=3.12,<3.13"
 # Native Windows TensorFlow is CPU-only since 2.11: the model runs on the CPU there.
-tensorflow = "2.22.0"
+tensorflow = "2.22.1"
 # The upstream model is a Keras 2 subclassed model with a TensorFlow-format checkpoint,
 # which Keras 3 cannot load: the legacy Keras runs it (TF_USE_LEGACY_KERAS=1).
 tf-keras = "2.22.0"

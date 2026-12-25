@@ -16,7 +16,7 @@ landed against the first video frame:
   An AVI carries no start offset (ffmpeg's muxer writes none), so its audio starts with its
   video either way.
 - Every output was 44.1 kHz, MP2 in MPEG-PS included, which DVD-Video allows only at 48 kHz.
-  The capture E:/Test/2015_12_17_10_56_3.mpg (MP2 at 48 kHz, audio 5.578 ms after the video)
+  The capture E:/Test/ht00.mpg (MP2 at 48 kHz, audio 5.578 ms after the video)
   came out of the 16 Sep renders as 44.1 kHz MP2 with its audio 10.911 ms before the video.
 
 Placing the restored WAV at the source audio's own start time (`-itsoffset` on that input)

@@ -3,10 +3,13 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from modules import processing, two_pass
 from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _scene, _wav
+
+pytestmark = pytest.mark.usefixtures("group_engines")
 
 
 def test_fingerprint_takes_mixed_and_numpy_keys():
@@ -48,6 +51,8 @@ def test_the_incumbent_runs_with_the_single_pass_duration(tmp_path, monkeypatch)
     monkeypatch.setattr(two_pass, "_scan", lambda *_a: {"mode": "cathar"})
     monkeypatch.setattr(two_pass, "_pass_two", lambda *_a: (tmp_path / "r.wav", None))
     monkeypatch.setattr(two_pass, "_mux", lambda *_a: None)
+    # Serial schedule only: with parallel on, early group cathar also calls restore_step.
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_PARALLEL", False)
     seen = {}
     monkeypatch.setattr(processing, "_resolve_preconditioned_audio", lambda d, s, duration, e, st: (s, st))
 

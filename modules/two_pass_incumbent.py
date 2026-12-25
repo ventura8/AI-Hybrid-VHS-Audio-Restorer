@@ -11,9 +11,11 @@ from pathlib import Path
 import soundfile as sf
 
 from . import config as cfg
-from . import two_pass_cathar_auto, two_pass_cluster, two_pass_whole_gate
+from . import two_pass_cathar_auto, two_pass_cluster, two_pass_fallback, two_pass_gate_context, two_pass_parallel, two_pass_whole_gate
+from .ear import defect_damage, defect_residual, judge
 from .gate_text import HELD_GATE, deltas_text, gate_text, verdict_text
-from .two_pass_maps import write_timeline
+from .two_pass_group_presets import configured_model_stamps
+from .two_pass_maps import with_incumbent_maps, write_timeline
 from .two_pass_stamps import config_digest, fingerprint, fresh_dir
 from .two_pass_stitch import cut_incumbent
 from .two_pass_timing import timed
@@ -32,17 +34,25 @@ def _tp():
 @timed("cluster gates")
 def _gate_short(groups, original, incumbent, rate):
     """The short groups left pending, judged with their cluster-mates (`two_pass_cluster`), each taking the choice;
-    then the provisional groups the cumulative whole-file check held (`two_pass_whole_gate.resolve`)."""
+    then the provisional groups the cumulative whole-file check held (`two_pass_whole_gate.resolve`), and the blended
+    tape judged once as a whole (`two_pass_whole_gate.settle`)."""
     pending = [group for group in groups if group.pending]
-    for members in two_pass_cluster.clusters(pending).values():
-        _gate_cluster(members, original, incumbent, rate)
+    clusters = two_pass_cluster.clusters(pending).values()
+    jobs = [(members, _cluster_thunk(members, original, incumbent, rate)) for members in clusters]
+    two_pass_parallel.judge_groups(jobs)
     two_pass_whole_gate.resolve(groups, incumbent, rate)
+    two_pass_fallback.held_whole_check(groups, lambda: two_pass_whole_gate.settle(groups, incumbent, rate))
+
+
+def _cluster_thunk(members, original, incumbent, rate):
+    """The gate of one cluster, as a thunk `judge_groups` can run."""
+    return lambda m=members: _gate_cluster(m, original, incumbent, rate)
 
 
 def _gate_cluster(members, original, incumbent, rate):
     """One cluster's short groups judged together; each takes the shared choice (the incumbent without its render)."""
     spans = [cut_incumbent(incumbent.path, m, m.source.parent / "incumbent.wav", rate) for m in members]
-    choice = two_pass_cluster.judge_cluster(members, spans, original, incumbent.path, rate)
+    choice = two_pass_cluster.judge_cluster(members, spans, original, incumbent.path, rate, incumbent)
     for member, span in zip(members, spans):
         apply_choice(member, choice, span, incumbent)
         member.pending = False
@@ -61,9 +71,15 @@ class Incumbent:
     folder: Path = None
     reference: Path = None
     alternates: dict = field(default_factory=dict)
+    # `{name: wav}` of the planned hiss versions already written from `path` (`modules/planned_hiss.py`).
+    planned: dict = field(default_factory=dict)
     contexts: dict = field(default_factory=dict)
     whole_verdict: object = None
     deferred: list = field(default_factory=list)
+    # `{id(group): (margin, incumbent span)}` of each gated group, for the whole-tape check.
+    margins: dict = field(default_factory=dict)
+    # `{id(group): names}` of the versions that won that gate on their own, the whole-tape check's next choices.
+    winners: dict = field(default_factory=dict)
 
 
 @timed("incumbent render")
@@ -72,11 +88,16 @@ def render_incumbent(original, folder, engine, strategy=None, duration=None):
 
     In auto `strategy` is the AUTO scan's (`_tape_scan`), the one the single pass runs its engine with, so the incumbent
     is that pass exactly; without one the engine's own scan is taken, as a fixed mode's single pass does. `duration` is
-    the single pass's `total_duration` (the video's, from `run`).
+    the single pass's `total_duration` (the video's, from `run`). With `two_pass_whole_repair` the strategy carries
+    the tape's defect map (`two_pass_maps.with_whole_map`), so this render repairs each event at its own span (its
+    prints still learn from the raw source unless `two_pass_repair_before_print` is on too); with `two_pass_notch_spans` it carries the
+    tape's hum and whistle spans, so its surgical notches run only there (`modules/notch_spans.py`); with `two_pass_repair_before_print` and
+    `two_pass_defect_repair` its prints learn from the repaired tape (`two_pass_maps.with_print_map`).
     """
-    strategy = two_pass_cathar_auto.for_render(engine, _tp()._scan(original, engine) if strategy is None else strategy)
+    strategy = two_pass_cathar_auto.for_render(engine, _tp()._memo_scan(original, engine) if strategy is None else strategy)
+    strategy = with_incumbent_maps(folder, original, strategy)
     frames = sf.info(str(original)).frames
-    fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, frames, duration, config_digest()))
+    fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, frames, duration, config_digest(), *configured_model_stamps(engine)))
     write_timeline(folder, folder / INCUMBENT, [(0, frames, 0)])
     path = _tp().render(original, folder / INCUMBENT, engine, strategy, duration)
     reference = _tp().PRECONDITIONED.get(str(Path(folder / INCUMBENT)))
@@ -90,20 +111,54 @@ def gate(group, source, folder, incumbent, rate):
     A winning render is brought to the incumbent span's loud level, not its source's: a kept span is stitched as it is
     (gain 1), so matching the replaced ones to the single pass keeps the seams between kept and replaced groups level.
     """
-    from .ear import judge
-
     span = cut_incumbent(incumbent.path, group, folder / "incumbent.wav", rate)
-    judged_source, judged = judged_files(group, source, {INCUMBENT: span, **group.renders}, folder, rate)
-    held = judge.judge(judged_source, judged[INCUMBENT])
-    verdicts = {engine: judge.judge(judged_source, judged[engine]) for engine in group.renders}
-    choice = two_pass_whole_gate.recheck(judge.prefer_over(held, verdicts), group, (held, verdicts), (span, incumbent), rate)
-    texts = ", ".join(gate_text(engine, verdict, held, choice) for engine, verdict in verdicts.items())
+    files = {INCUMBENT: span, **group.renders}
+    judged_source, judged = judged_files(group, source, files, folder, rate)
+    names = [INCUMBENT, *group.renders]
+    tapes = two_pass_gate_context.tapes(incumbent, group.renders, span)
+    verdicts_all = two_pass_parallel.judge_named(judged_source, judged, names, tapes)
+    held = verdicts_all[INCUMBENT]
+    verdicts = {engine: verdicts_all[engine] for engine in group.renders}
+    scores = _defect_scores(group, judged_source, judged)
+    clean, damaged = defect_damage.split(scores, verdicts, INCUMBENT)
+    clean, own_refused = two_pass_gate_context.own_split(judged_source, judged, verdicts_all, clean, tapes)
+    choice = _defect_pick(scores, (held, clean), judge.prefer_over(held, clean))
+    choice = two_pass_whole_gate.recheck(choice, group, (held, clean), (span, incumbent), rate)
+    two_pass_whole_gate.remember(incumbent, group, (held, verdicts), span, clean)
+    _log_gate(group, incumbent, held, verdicts, (choice, damaged, own_refused))
+    return apply_choice(group, choice, span, incumbent)
+
+
+def _log_gate(group, incumbent, held, verdicts, outcome):
+    """The incumbent line and any moved-guard deltas; `outcome` is `(choice, {name: damaged kinds}, {name: own guards})`."""
+    choice, damaged, own_refused = outcome
+    texts = ", ".join(
+        gate_text(engine, verdict, held, choice, damaged.get(engine), own_refused.get(engine)) for engine, verdict in verdicts.items()
+    )
     shown = HELD_GATE if two_pass_whole_gate.is_held(group, incumbent) else choice
     log_msg(f"    [Two-pass] Incumbent gate: {shown} ({verdict_text(INCUMBENT, held)}, {texts})")
     deltas = deltas_text(verdicts, held)
     if deltas:
         log_msg(f"    [Two-pass] Gate deltas: {deltas}")
-    return apply_choice(group, choice, span, incumbent)
+
+
+def _defect_scores(group, source, files):
+    """Reads and logs one group's defect residuals on the files the ear judged; empty with `two_pass_gate_defects` off."""
+    if not defect_residual.enabled():
+        return {}
+    scores = defect_residual.read_many(source, files, two_pass_cluster.judged_map(group))
+    log_msg("    [Two-pass] Defect residuals: " + ", ".join(defect_residual.summary(name, score) for name, score in scores.items()))
+    return scores
+
+
+def _defect_pick(scores, judged, choice):
+    """A residual tie-break only when the normal ranking kept the incumbent."""
+    if choice != INCUMBENT or not scores:
+        return choice
+    held, verdicts = judged
+    tied = judge.ties_over(held, verdicts)
+    picked = defect_residual.choose(scores[INCUMBENT], {name: scores[name] for name in tied})
+    return picked or INCUMBENT
 
 
 def judged_files(group, source, files, folder, rate):

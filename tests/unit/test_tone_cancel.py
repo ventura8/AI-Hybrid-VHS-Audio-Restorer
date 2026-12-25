@@ -148,7 +148,7 @@ def test_a_failure_inside_the_stage_leaves_the_audio_usable(tmp_path):
     with (
         patch.object(tone_cancel, "APL_ENABLE_TONE_CANCEL", True),
         patch.object(tone_cancel, "_plan", return_value=([(3100.0, 1e-9)], None)),
-        patch.object(tone_cancel, "cancel_tones", side_effect=MemoryError("no room")),
+        patch.object(tone_cancel, "cancel_tones", side_effect=RuntimeError("no room")),
         patch("modules.tone_cancel.log_msg") as log,
     ):
         assert tone_cancel.apply_when_needed(source, tmp_path / "work") == source

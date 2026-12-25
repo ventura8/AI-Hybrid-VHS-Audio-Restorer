@@ -16,7 +16,7 @@ never tightens the threshold in code: a calibration takes the looser of the two,
 a hand-set value is loosened afterwards (lkr 0.3 -> 1.747) the stale entry would keep the
 old guess; the merge keeps the looser one, which is what re-deriving would give. The v3
 and v3b files (round "manifest", an empty known ordering) hold lkr 0.3 and dropouts 1.0 as
-such entries; re-gated under them, the shipped Tata outputs failed lkr on 3 of 4 tapes
+such entries; re-gated under them, the shipped Gold outputs failed lkr on 3 of 4 tapes
 (APL) and 4 of 4 (cathar).
 
 Retired names (`RETIRED`): a gates file that still sets one is read without it, so a
@@ -54,8 +54,8 @@ Ear v3 (2026-10-09):
   one, the dull side set on `deesser_bug` / `single4s` ("underwater"). A read-only probe of
   the v4_air set (APL, air shelf at 7.5 kHz +2 / +1 / off) found R1 cannot carry that on two
   of the three speech tapes: their programme band ends at 4.5 / 5.0 kHz, so air is unread,
-  and presence reads -0.06 / -0.08 / -0.10 (Tele7abc), 0.00 / -0.02 / -0.05 (SOTI). On
-  Vaccin (7.1 kHz) air reads +0.43 / +0.17 / -0.05 dB. On the accepted round-2 finals the
+  and presence reads -0.06 / -0.08 / -0.10 (HT01), 0.00 / -0.02 / -0.05 (HT08). On
+  HT10 (7.1 kHz) air reads +0.43 / +0.17 / -0.05 dB. On the accepted round-2 finals the
   presence and air medians sit within -0.60..+0.43 dB, so neither flag fires on them at the
   starting values.
 - the sync gates (`file_metrics.sync_drift`): one PAL video frame (40 ms) of drift or of
@@ -75,7 +75,7 @@ unblinded). A calibration with the `sync_holds` degradation, and a verdict, deci
 
 Ear v4 (2026-10-12): the user's rule of 2026-10-11, in capitals: the ear must be very critical
 of VHS hiss under speech or singing and in silence and pauses. The user heard hiss on every
-Tata tape for weeks while no flag moved: `listener.hiss` is display-only (above), and nothing
+Gold tape for weeks while no flag moved: `listener.hiss` is display-only (above), and nothing
 read the hiss under the programme. Two flags read the hiss's audibility at the critical
 playback level (each file's loud frames at 75 dB SPL, `hiss_floor.L_CRIT_DB`):
 `listener.hiss_programme` on the median of `dsp.hiss_prog_margin_db` (`hiss_programme.py`) and
@@ -94,7 +94,7 @@ from dataclasses import fields as dataclass_fields
 
 SOFT = "soft"
 HARD = "hard"
-# A listener flag: a reading that reproduced what the user heard on the Tata tapes (dead
+# A listener flag: a reading that reproduced what the user heard on the Gold tapes (dead
 # pauses, hiss left, thinned sibilants, softened attacks) and is counted by the tuning
 # loop, but does not veto on its own until a second listening round confirms its threshold.
 FLAG = "flag"
@@ -109,8 +109,8 @@ FLOOR_SOURCE = "floor"
 # check admits. Most of those holes are the count misreading noise and hum removal (m09 hum fixtures against their
 # clean programme: 10 of 10 read holes, up to 14); the dropouts degradation's mild level (3 holes) passes it.
 # Soft, not hard (integration review, 2026-10-12): a fixed count does not scale with the tape's length and it
-# misreads noise removal as holes, so it failed the shipped outputs the user accepted on 2 of the 4 Tata tapes
-# (cathar SOTI 16 holes, APL SOTI 9), and a hard gate there would refuse exactly the stronger hiss removal the
+# misreads noise removal as holes, so it failed the shipped outputs the user accepted on 2 of the 4 Gold tapes
+# (cathar HT08 16 holes, APL HT08 9), and a hard gate there would refuse exactly the stronger hiss removal the
 # user asked for. R12's holds (`timebase.holds`) catch the sync step's frozen frames; this count is reported.
 DROPOUT_BOUND = 4.0
 # The hole count's reading, and the name of the gate that reads it (the retired `dsp.dropouts` maps to it).
@@ -184,12 +184,12 @@ GATES = {
         HARD,
         False,
     ),
-    # Listener flags; starting values from the Tata listening set, re-derived by calibration.
+    # Listener flags; starting values from the Gold listening set, re-derived by calibration.
     "listener.hiss": Gate("dsp.gap_air_db", "median", "<=", -20.0, "air left in the inter-word gaps (display-only: R4 decides)", SOFT),
     "listener.dead_air": Gate("dsp.gap_air_db", "median", ">=", -25.0, "the gaps emptied: silent pauses", FLAG),
     "listener.pause_collapse": Gate("dsp.pause_depth_db", MEDIAN, "<=", 34.0, "the pauses dropped far under the speech", FLAG),
     # Thin and dull are two flags with different bounds: a de-esser lowers the top of every 's'
-    # (cathar reads -100..-380 Hz on Tele7abc and the listener did not object), the neural
+    # (cathar reads -100..-380 Hz on HT01 and the listener did not object), the neural
     # stage empties the body under it (APL +370..+620 Hz: "distortion of spoken 's'").
     "listener.sibilance_thin": Gate("dsp.sib_centroid_hz", MEDIAN, "<=", 300.0, "the 's' lost its body: thin, lisping", FLAG),
     "listener.sibilance_dull": Gate("dsp.sib_centroid_hz", MEDIAN, ">=", -600.0, "the 's' lost its top: dull", FLAG),

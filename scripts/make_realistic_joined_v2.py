@@ -21,7 +21,6 @@ that reads one scene is removed from all three places; the counts go to <out>/sc
 import argparse
 import hashlib
 import json
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -167,7 +166,9 @@ def build(source, out, seed=DEFAULT_SEED, language="en"):
     """Writes the joined set; returns the realistic-v2-schema manifest."""
     source, out = Path(source), Path(out)
     rate, by_name = source_rows(source, language)
-    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True, exist_ok=True)
+    if any(out.iterdir()):
+        raise ValueError(f"--out must be a new or empty directory: {out}")
     for folder in (out / language, out / "tapes", out / "tune" / "excerpts"):
         folder.mkdir(parents=True, exist_ok=True)
     fixtures = []

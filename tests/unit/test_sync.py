@@ -374,8 +374,8 @@ def test_collect_dtw_results_cancels_outstanding_futures_on_failure():
     mock_progress.assert_not_called()
 
 
-def test_warp_aligned_audio_handles_savgol_error_and_gpu_success(tmp_path):
-    """Warp should continue when savgol fails and use GPU output when available."""
+def test_warp_aligned_audio_surfaces_savgol_error_before_save(tmp_path):
+    """The lazy map must run before the GPU warp can publish any samples."""
     processed = tmp_path / "proc.wav"
     output = tmp_path / "out.wav"
     path = np.array([[0, 0], [1, 1], [2, 2], [3, 3]])
@@ -393,12 +393,14 @@ def test_warp_aligned_audio_handles_savgol_error_and_gpu_success(tmp_path):
         patch.object(modules.sync, "interp1d", mock_interp),
         patch.object(modules.sync, "scipy_signal", mock_signal),
         patch("modules.sync._read_for_warp", return_value=(np.zeros((60, 2)), 44100)),
-        patch("modules.sync._apply_warp_gpu", return_value=gpu_audio),
+        patch("modules.sync._apply_warp_gpu", side_effect=lambda audio, blocks: next(blocks())),
         patch("modules.sync._save_audio_atomic", return_value=True) as mock_save,
+        pytest.raises(ValueError, match="savgol fail"),
     ):
         modules.sync._warp_aligned_audio(processed, output, path, 4, 4)
 
-    assert mock_save.called
+    mock_signal.savgol_filter.assert_called_once()
+    mock_save.assert_not_called()
 
 
 def test_align_stems_shift_propagates_fallback_write_error(tmp_path):

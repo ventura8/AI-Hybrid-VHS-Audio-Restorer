@@ -6,10 +6,8 @@ import json
 import pytest
 
 from scripts import confirm_presets_inputs as inputs_mode
-from scripts import confirm_two_pass_presets as driver
 from scripts import report_two_pass_confirmation as rep
-from scripts import score_reference
-from tests.unit.confirm_presets_fakes import FakeMachine, build_world, fake_run
+from tests.unit.confirm_presets_fakes import build_world, run_driver
 from tests.unit.test_report_two_pass_confirmation import _joined, _run
 
 
@@ -19,13 +17,7 @@ def _world(tmp_path):
 
 
 def _main(world, monkeypatch, extra=()):
-    machine = FakeMachine(world, False)
-    fake_run(monkeypatch, machine)
-    monkeypatch.setattr(score_reference, "score_pair", lambda target, wav: {"lsd_db": 1.0, "residual_noise_db": -30.0})
-    monkeypatch.setattr(driver, "busy", lambda: [])
-    monkeypatch.setattr(driver, "REPO", world["incumbent"])
-    roots = ["--incumbent-repo", str(world["incumbent"]), "--night-root", str(world["night"]), "--work-root", str(world["work"])]
-    driver.main(["apl_v10", *roots, *extra])
+    machine = run_driver(world, monkeypatch, extra)
     log = (world["work"] / "confirm.log").read_text(encoding="utf-8")
     return world["work"] / "apl_v10", log, machine.calls
 
@@ -93,14 +85,24 @@ def test_check_features_allows_local_holdout_and_all_inputs():
         "suppress_cepstral_smoothing",
         "suppress_omlsa_gain",
         "reference_suppress_soft_guard",
+        "two_pass_wow_correct",
+        "two_pass_wow_hum_confirm",
+        "two_pass_tracked_print",
+        "two_pass_control_curves",
     ],
 )
 def test_stage_switches_that_run_on_one_scene_tapes_are_single_pass_keys(key):
-    assert inputs_mode.single_pass_keys([key, "two_pass_tracked_print"]) == [key]
+    assert inputs_mode.single_pass_keys([key, "two_pass_candidates"]) == [key]
     inputs_mode.check_features({key: True}, "local,holdout", False)
     inputs_mode.check_features({key: True}, "ia,rv2", True)
     with pytest.raises(SystemExit, match=f"{key} changes the single pass too, so the ia step"):
         inputs_mode.check_features({key: True}, "local,ia", False)
+
+
+def test_segmenter_cannot_skip_inputs_using_default_scene_counts():
+    with pytest.raises(SystemExit, match="--all-inputs"):
+        inputs_mode.check_features({"two_pass_segmenter": "bocpd"}, "rv2", False)
+    inputs_mode.check_features({"two_pass_segmenter": "bocpd"}, "ia,rv2", True)
 
 
 def test_record_sets_and_clears_without_creating(tmp_path):

@@ -32,7 +32,7 @@ SILENCE_DBFS = -50.0
 FALLBACK_WINDOW = ("kaiser", 16.0)
 SPEECH_RATIO_MIN = 0.25
 MUSIC_RATIO_MIN = 0.20
-# The scanner's music ratio reads 0.03-0.06 on the music of a 1991 VHS (Gaudeamus), so the
+# The scanner's music ratio reads 0.03-0.06 on the music of a VHS tape (HT19), so the
 # router also reads tonal persistence (`modules.tonal_persistence`): the share of spectral
 # peaks (100-4000 Hz, 12 dB prominent, 93 ms frames) that hold for the next eight frames.
 # Instrumental music 0.02 and up, speech over a music bed 0.005-0.011, dry speech
@@ -209,7 +209,7 @@ def align_pair(source, output, rate=NATIVE_RATE, method=None, prior_s=None):
     return aligned_source, aligned_output, alignment.applied_lag
 
 
-def aligned_pair(source, output, rate=NATIVE_RATE, method=None, prior_s=None, owned=False, allocate=np.empty):
+def aligned_pair(source, output, rate=NATIVE_RATE, method=None, prior_s=None, owned=False, allocate=np.empty, scales=None):
     """`(source, output, Alignment)` on one timeline, the output gain-matched to the source.
 
     `method` names the aligner (None: `AI_RESTORE_ALIGN_METHOD` or the default,
@@ -222,14 +222,17 @@ def aligned_pair(source, output, rate=NATIVE_RATE, method=None, prior_s=None, ow
     its float32 result is cast. `owned=True` says the caller hands over float64 arrays it no
     longer holds, which are then used (and changed) without a copy; every sample is the one the
     copying arithmetic gave (`tests/unit/test_ear_judge_memory.py`). `allocate(length, dtype)` makes the two
-    float32 results (the judge passes disk-backed arrays); each is filled by the same cast `astype` makes.
+    float32 results (the judge passes disk-backed arrays); each is filled by the same cast `astype` makes. A list
+    given as `scales` receives the gain match's scale of the output.
     """
     prior = None if prior_s is None else int(round(prior_s * rate))
     source, output = _float64(source, owned), _float64(output, owned)
     aligned_source, aligned_output, alignment = pair_alignment.align(source, output, rate, method, prior)
     pair = _span_centred_in_place(source, output, [aligned_source, aligned_output], alignment)
     del source, output, aligned_source, aligned_output
-    _match_gain_in_place(pair[0], pair[1])
+    scale = _match_gain_in_place(pair[0], pair[1])
+    if scales is not None:
+        scales.append(scale)
     return (*_float32_of(pair, allocate), alignment)
 
 
@@ -253,9 +256,11 @@ def _span_centred_in_place(source, output, pair, alignment):
 
 
 def _match_gain_in_place(reference, estimate):
-    """`modules.ear.align._match_gain` in place: `estimate` rescaled onto `reference` with the same scale and product."""
+    """`modules.ear.align._match_gain` in place: `estimate` rescaled onto `reference` with the same scale and product.
+    Returns the scale."""
     scale = float(np.dot(estimate, reference)) / (float(np.dot(estimate, estimate)) + 1e-12)
     estimate *= scale
+    return scale
 
 
 def _float32_of(pair, allocate=np.empty):

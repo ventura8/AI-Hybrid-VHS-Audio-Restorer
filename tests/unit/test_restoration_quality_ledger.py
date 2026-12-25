@@ -7,7 +7,7 @@ import pytest
 
 from modules.ear import ledger
 
-# The sets experiments/tata_listen/check_verdicts.py hard-coded before it read the ledger.
+# The sets experiments/gold_listen/check_verdicts.py hard-coded before it read the ledger.
 OLD_EXPECTED = {
     "listener.pause_collapse": {"apl__roformer", "apl__roformer_no_expander_no_air"},
     "listener.dead_air": {"apl__baseline", "apl__no_air", "apl__no_expander", "apl__no_expander_no_air"},
@@ -23,7 +23,7 @@ def _base(rid, kind, answer, labels=("a", "b")):
         "id": rid,
         "date": "2026-10-09",
         "round": "1",
-        "tape": "tele7abc",
+        "tape": "ht01",
         "windows": [[1.0, 11.0]],
         "files": [ledger.file_entry(label, f"{label}.wav") for label in labels],
         "question": {"type": kind, "stimuli": list(labels), "blind": True, "text": "which?"},
@@ -228,7 +228,7 @@ def test_sha256_of_hashes_small_files_only(tmp_path):
     assert ledger.sha256_of(tmp_path / "missing.wav") is None
 
 
-def _relabelled(rid, path, sha256=None, tape="tele7abc"):
+def _relabelled(rid, path, sha256=None, tape="ht01"):
     """A preference record whose stimulus 'a' is the file at `path`."""
     record = _preference(rid)
     record["files"][0] = ledger.file_entry("a", path, sha256)
@@ -255,7 +255,7 @@ def test_label_reuse_for_the_same_file_or_on_another_tape_is_fine(tmp_path):
     first["files"].append(ledger.file_entry("source", "src1.wav"))
     second = _relabelled("two", "copy/a.wav", "1" * 64)
     second["files"].append(ledger.file_entry("source", "src2.wav"))
-    ledger.append_many([first, second, _relabelled("three", "elsewhere.wav", tape="soti"), _relabelled("four", "a.wav")], path)
+    ledger.append_many([first, second, _relabelled("three", "elsewhere.wav", tape="ht08"), _relabelled("four", "a.wav")], path)
     assert [record["id"] for record in ledger.read(path)] == ["one", "two", "three", "four"]
 
 
@@ -264,7 +264,7 @@ def test_label_conflicts_trusts_the_digests_over_the_path():
     rebuilt = ledger.label_conflicts([_relabelled("one", "a.wav", "1" * 64)], _relabelled("two", "a.wav", "2" * 64))
     respelled = ledger.label_conflicts([_relabelled("one", "a.wav")], _relabelled("two", str(ledger.REPO_ROOT / "a.wav")))
     assert len(rebuilt) == 1
-    assert "'a' on tape 'tele7abc'" in rebuilt[0]
+    assert "'a' on tape 'ht01'" in rebuilt[0]
     assert not respelled
 
 
@@ -284,7 +284,7 @@ def test_preference_pairs_cross_every_tier():
     record = _base("p", "preference", {"order": [["a"], ["b", "c"], ["d"]]}, labels=("a", "b", "c", "d"))
     pairs = ledger.preference_pairs(record)
     assert pairs == [("a", "b"), ("a", "c"), ("a", "d"), ("b", "d"), ("c", "d")]
-    assert ledger.for_tape([record], "soti") == []
+    assert ledger.for_tape([record], "ht08") == []
 
 
 def _shipped():
@@ -295,13 +295,13 @@ def test_shipped_ledger_holds_rounds_one_to_three():
     """The backfill: round one, the v2 plateaus (round two), the air shelf (round three)."""
     records = _shipped()
     assert {"1", "2", "3"} <= {record["round"] for record in records.values()}
-    assert records["r3-vaccin-air-preference"]["answer"]["order"][0] == ["B_air_1dB"]
-    assert records["r2-soti-apl-over-cathar"]["answer"]["order"] == [["final2_apl"], ["final2_cathar"]]
+    assert records["r3-ht10-air-preference"]["answer"]["order"][0] == ["B_air_1dB"]
+    assert records["r2-ht08-apl-over-cathar"]["answer"]["order"] == [["final2_apl"], ["final2_cathar"]]
 
 
 def test_shipped_ledger_encodes_the_sets_check_verdicts_hard_coded():
-    """Round one's Tele7abc flags and its accepted outputs are exactly what the check used to hard-code."""
-    records = [record for record in ledger.for_tape(ledger.read(), "tele7abc") if record["id"].startswith("r1-tele7abc-listen")]
+    """Round one's HT01 flags and its accepted outputs are exactly what the check used to hard-code."""
+    records = [record for record in ledger.for_tape(ledger.read(), "ht01") if record["id"].startswith("r1-ht01-listen")]
     flagged, clean = ledger.flag_verdicts(records)
     assert flagged == OLD_EXPECTED
     assert clean[ledger.ANY_FLAG] == OLD_CLEAN
@@ -311,19 +311,19 @@ def test_shipped_ledger_holds_only_what_was_said():
     """No flag inferred from "b is better" in round three; no clean list the known set's words never gave."""
     records = _shipped()
     assert not [record for record in records.values() if record["round"] == "3" and record["question"]["type"] == "flag"]
-    assert not any(records[f"r1-{tape}-known-flags"]["answer"]["clean"] for tape in ("tele7abc", "soti", "vaccin"))
-    assert records["r1-tele7abc-known-flags"]["answer"]["flagged"] == {
+    assert not any(records[f"r1-{tape}-known-flags"]["answer"]["clean"] for tape in ("ht01", "ht08", "ht10"))
+    assert records["r1-ht01-known-flags"]["answer"]["flagged"] == {
         "listener.dull": ["deesser_bug", "single4s"],
         "listener.hiss": ["single4s"],
     }
 
 
 def test_shipped_alpha2_verdict_includes_the_baseline_it_replaced():
-    """SOTI and Vaccin "alpha 2 sounds better" moved the alpha default off cathar__baseline, so the record says so."""
+    """HT08 and HT10 "alpha 2 sounds better" moved the alpha default off cathar__baseline, so the record says so."""
     records = _shipped()
     expected = [["cathar__alpha_2_0"], ["apl__baseline", "cathar__baseline"]]
-    assert [records[f"r1-{tape}-alpha2-better"]["answer"]["order"] for tape in ("soti", "vaccin")] == [expected, expected]
-    assert "cathar075__alpha_2_0" in records["r1-soti-alpha2-better"]["context"]["heard"]
+    assert [records[f"r1-{tape}-alpha2-better"]["answer"]["order"] for tape in ("ht08", "ht10")] == [expected, expected]
+    assert "cathar075__alpha_2_0" in records["r1-ht08-alpha2-better"]["context"]["heard"]
 
 
 def test_shipped_ledger_hashes_every_file_but_the_full_tape_captures():

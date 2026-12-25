@@ -84,19 +84,19 @@ def test_without_paths_or_a_console_nothing_is_asked(capsys):
 
 
 def test_a_batch_never_waits_for_enter():
-    with patch.object(entry, "stdin_is_console", return_value=False), patch("builtins.input") as ask:
+    with patch.object(entry.exit_pause, "should_pause", return_value=False), patch("builtins.input") as ask:
         entry._wait_for_console_user()
     ask.assert_not_called()
 
 
 def test_a_console_user_still_gets_the_prompt():
-    with patch.object(entry, "stdin_is_console", return_value=True), patch("builtins.input", return_value="") as ask:
+    with patch.object(entry.exit_pause, "should_pause", return_value=True), patch("builtins.input", return_value="") as ask:
         entry._wait_for_console_user()
     ask.assert_called_once_with("Press Enter to exit...")
 
 
 def test_a_closed_console_exits_gracefully(capsys):
-    with patch.object(entry, "stdin_is_console", return_value=True), patch("builtins.input", side_effect=EOFError):
+    with patch.object(entry.exit_pause, "should_pause", return_value=True), patch("builtins.input", side_effect=EOFError):
         entry._wait_for_console_user()
     assert "Exiting gracefully" in capsys.readouterr().out
 
@@ -112,7 +112,7 @@ def _run_batch(results):
         patch.object(entry, "_get_input_files", return_value=(files, True)),
         patch.object(entry, "process_hybrid_audio", side_effect=lambda path, *_a, **_k: results[path.name]),
         patch.object(entry, "BATCH_JOBS", 1),
-        patch.object(entry, "stdin_is_console", return_value=False),
+        patch.object(entry.exit_pause, "should_pause", return_value=False),
         patch("sys.stdout", out),
     ):
         code = entry._run_restoration()
@@ -138,6 +138,8 @@ def test_the_parallel_batch_returns_its_failures(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(entry, "TWO_PASS_ENABLE", False)
     with (
+        # Mocked children allocate nothing. Keep this status test independent of the host's current free memory.
+        patch.object(entry.batch_free_memory, "free_gb", return_value=(1000.0, 1000.0)),
         patch.object(entry, "_restore_in_child", side_effect=lambda path, *_args, **_kwargs: 0 if path.name == "a.mp4" else 1),
         patch.object(entry, "get_video_duration_sec", return_value=600.0),
     ):

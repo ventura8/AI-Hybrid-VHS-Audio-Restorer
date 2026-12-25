@@ -3,14 +3,14 @@
 The listener heard `auto_pure_linear` create distortion of a spoken 's': its neural denoise
 stage takes the 1-4 kHz body from under each fricative and leaves a thin one. The harness
 reads the same thing as `dsp.sib_centroid_hz` +370..+620 Hz against the reference on
-Tele7abc, where cathar reads -100..-380 Hz and drew no objection.
+HT01, where cathar reads -100..-380 Hz and drew no objection.
 
 The guard finds the fricative events on the audio the neural stage was given -- hops well
 above the recording's floor whose energy sits mostly above the guard frequency and whose
 zero-crossing rate is noise-like, in runs a fricative's length -- and inside those events
 only puts a share of the reference's high band back into the restored audio. Outside the
 events the output is the restored audio to the bit. There is no tonal skip, unlike the
-plosive tamer: the Tata tapes, where the listener heard the 's' distorted, read tonal
+plosive tamer: the Gold tapes, where the listener heard the 's' distorted, read tonal
 (flatness 0.022). The detector's own rules keep a cymbal or a held note out: most of the
 hop's energy above the guard frequency, a zero-crossing rate a voiced sound never reaches,
 and a fricative's length (20-400 ms).
@@ -19,7 +19,7 @@ With `AI_RESTORE_EVENT_LOG=<dir>` set, the events the detector found on the refe
 written there as seconds (`modules/event_log.py`), with the guard frequency, high-band share
 and mix they were found and guarded at, so the harness can measure how many of the
 fricatives the stage actually reaches: at a high-band share of 0.5 it caught 3 events in
-five minutes of Vaccin against the harness's 30. Switched off, the record says so
+five minutes of HT10 against the harness's 30. Switched off, the record says so
 (`skipped`), and a stage that raised records `failed: <error>` (a failure after the
 detection replaces the events, since the output then carries no guard). Unset, nothing is
 written.
@@ -33,6 +33,7 @@ import soundfile as sf
 
 from . import event_log
 from .blocked_curve import BlockedCurve
+from .channel_match import as_channels
 from .config import APL_ENABLE_SIBILANT_GUARD, APL_SIBILANT_GUARD_HZ, APL_SIBILANT_HF_SHARE_MIN, APL_SIBILANT_MIX
 from .hygiene import atomic_target
 from .impulse_repair import _spans
@@ -163,12 +164,9 @@ def _event_weight(events, mix):
 
 
 def _matched(reference, restored):
-    """The rate, channel count and common length of two recordings that can be blended; raises when they cannot."""
-    if reference.channels != restored.channels or reference.samplerate != restored.samplerate:
-        raise ValueError(
-            f"reference {reference.channels} ch @ {reference.samplerate} Hz "
-            f"and restored {restored.channels} ch @ {restored.samplerate} Hz do not match"
-        )
+    """The rate, the restored channel count and the common length of two recordings; raises when their rates differ."""
+    if reference.samplerate != restored.samplerate:
+        raise ValueError(f"reference @ {reference.samplerate} Hz and restored @ {restored.samplerate} Hz do not match")
     return restored.samplerate, restored.channels, min(reference.frames, restored.frames)
 
 
@@ -196,7 +194,8 @@ def guard_file(reference_wav, restored_wav, target_wav, events, mix, guard_hz):
                 stop = min(start + BLOCK_SAMPLES, length)
                 low, top = max(0, start - pad), min(length, stop + pad)
                 inner = slice(start - low, stop - low)
-                source_high = scipy.signal.sosfiltfilt(high, _padded_block(reference, low, top), axis=0)[inner]
+                source = as_channels(_padded_block(reference, low, top), channels)
+                source_high = scipy.signal.sosfiltfilt(high, source, axis=0)[inner]
                 block = _padded_block(restored, low, top)
                 restored_high = scipy.signal.sosfiltfilt(high, block, axis=0)[inner]
                 out.write((block[inner] + weight[start:stop][:, None] * (source_high - restored_high)).astype(np.float32))
@@ -206,7 +205,7 @@ def guard_file(reference_wav, restored_wav, target_wav, events, mix, guard_hz):
 def _skip_reason(reference_wav):
     """Why the stage should not run on this recording, or None.
 
-    No tonal skip, unlike the plosive tamer: the Tata tapes read tonal (flatness 0.022) and
+    No tonal skip, unlike the plosive tamer: the Gold tapes read tonal (flatness 0.022) and
     they are where the listener heard the 's' distorted; the fricative detector's own rules
     (high-band share, zero-crossing rate, length) keep a cymbal or a held note out.
     """

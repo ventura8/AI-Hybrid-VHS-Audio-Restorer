@@ -21,8 +21,8 @@ detection.
 On real tape the threshold alone fires far more often than on the fixtures' synthetic voice.
 The shipped renders of the four local interviews (2026-10-09) logged 3.9 to 24.2 refilled
 spans a second over both channels, against the 4 a second the calibrated class allowed, on
-sources the harness reads as free of clicks. Re-rendered on CPU (2026-10-11), SOTI's and
-Vaccin's spans are single-sample residual outliers in loud frames (median at the 80th and
+sources the harness reads as free of clicks. Re-rendered on CPU (2026-10-11), HT08's and
+HT10's spans are single-sample residual outliers in loud frames (median at the 80th and
 71st percentile frame level), 98% of them no more than 1 dB over the waveform's own peak
 within 10 ms and 79-80% within 15 ms of another span: the heavy-tailed residual of speech,
 not clicks.
@@ -30,7 +30,7 @@ They lift no quiet frame and change the audio 31.5-32.7 dB under the programme. 
 prominence guard (`apl_depop_min_prominence_db`, off by default) refills a span only when its
 peak residual stands that far above every other residual within 5 ms either side; at 6 dB it
 keeps +4.35 of the +4.67 dB of repair inside the crackle fixtures' pops and refills 0.50
-spans a second per channel on SOTI and 1.38 on Vaccin (6.32 and 12.11 without it).
+spans a second per channel on HT08 and 1.38 on HT10 (6.32 and 12.11 without it).
 """
 
 from collections import deque
@@ -75,7 +75,7 @@ ISOLATION_MAX_DENSITY = 0.01
 # of the span. A click is one impulse and its residual stands alone; the residual of speech
 # that trips the threshold comes in clusters. A 10 ms window refused more of both: at 6 dB
 # the crackle fixtures kept +3.88 dB of repair against +4.35 at 5 ms, for 0.19 spans/s per
-# channel on SOTI against 0.50.
+# channel on HT08 against 0.50.
 PROMINENCE_WINDOW_SAMPLES = 220
 # `depop` streams (a four-hour tape's float64 residual, scale and copies peaked near 30 GB in memory). The decisions
 # are read on windows of `DECISION_CHUNK` core samples with `WINDOW_MARGIN` either side, on the residual's own block

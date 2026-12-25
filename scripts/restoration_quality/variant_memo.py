@@ -2,7 +2,7 @@
 
 A screen (`scripts/confirm_two_pass_presets.py`) scores every tape's incumbent (S) beside the candidate (P). S is
 the same file with the same source on every screen, and a feature that leaves a tape alone renders P sample for
-sample equal to S (15 of 18 Tata-set tapes on the defect-repair screen of 2026-12-03). Each of those cards was read
+sample equal to S (15 of 18 Gold-set tapes on the defect-repair screen of 2026-12-03). Each of those cards was read
 again, about half of the 46 minutes a screen spends scoring.
 
 The key holds everything a card depends on: the source WAV's and the output WAV's bytes, the scoring options, the
@@ -13,10 +13,13 @@ may run on a GPU. A stored card is the JSON the report writes, so a report built
 """
 
 import hashlib
+import importlib.util
 import json
 import os
 import tempfile
 from pathlib import Path
+
+from modules.ear import hiss_floor, pair_alignment, pause_metrics
 
 MEMO_DIR = "variant_memo"
 MEMO_FAMILIES = frozenset({"dsp"})
@@ -49,9 +52,28 @@ def memo_applies(families):
     return bool(families) and set(families) <= MEMO_FAMILIES
 
 
+def _pause_vad_state():
+    """`(env value, resolved VAD name)` without repeating `resolved_vad_name`'s missing-package warning."""
+    raw = (os.environ.get(pause_metrics.VAD_ENV) or "dsp").strip().lower()
+    if raw != "silero":
+        return raw, "dsp"
+    return raw, "silero" if importlib.util.find_spec(pause_metrics.SILERO_MODULE) is not None else "dsp"
+
+
+def runtime_options(options):
+    """`options` (without `registry`) plus the runtime environment that moves dsp readings: the listener's critical
+    level, the alignment method in force (option or `AI_RESTORE_ALIGN_METHOD`) and `AI_RESTORE_PAUSE_VAD`."""
+    kept = {name: value for name, value in options.items() if name != "registry"}
+    kept["l_crit_db"] = float(hiss_floor.L_CRIT_DB)
+    kept["align_method"] = pair_alignment.resolve_method(options.get("align_method"))
+    kept["pause_vad_env"], kept["pause_vad"] = _pause_vad_state()
+    return kept
+
+
 def memo_key(source_digest, output_digest, options, registries, code):
     """The key of one variant's card."""
-    text = json.dumps([source_digest, output_digest, sorted((k, repr(v)) for k, v in options.items()), registries, code])
+    resolved = runtime_options(options)
+    text = json.dumps([source_digest, output_digest, sorted((k, repr(v)) for k, v in resolved.items()), registries, code])
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
 
 

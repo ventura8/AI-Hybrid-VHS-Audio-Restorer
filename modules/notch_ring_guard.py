@@ -6,7 +6,7 @@ in reverse: in steady state it takes the line out, but when the audio feeding it
 band-pass half keeps ringing at the notch frequency for tens of milliseconds at the level of
 whatever sat in its band. Speech that holds a partial near 150, 200 or 250 Hz and then stops
 dead -- a stop closure, a word cut short -- hands the gap that follows a tone burst instead of
-silence. On the SOTI interview (its chain re-rendered on CPU bit for bit against the stage
+silence. On the HT08 interview (its chain re-rendered on CPU bit for bit against the stage
 cache of the shipped render, 2026-10-11) the notch lifted 332 of the 3,740 quietest 23 ms
 frames by 10 dB or more at 100-1000 Hz, by up to +28 dB: 46 ms holes inside speech at 111.15 s,
 100.98 s and 48.81 s, each filled with 237-258 Hz ringing at -27 dB where the pre-conditioned
@@ -22,14 +22,14 @@ ringing tail in a gap -- it is brought down to the gap's own level. The first an
 of a gap keep part of the ringing, their gain interpolated towards the frames that straddle
 the gap's edges: on a synthetic 46 ms gap after a 252 Hz partial the gap's interior returns
 to within the tolerance of its own level, while the whole gap, edges included, sits only 9 dB
-under the ringing (the gap itself is 61 dB under it). On SOTI the notch's output
+under the ringing (the gap itself is 61 dB under it). On HT08 the notch's output
 then lifts 3 quiet frames instead of 332 (none on 10 s cuts around the three holes, where the
 notch alone lifts 12, 19 and 24), its quiet frames sit 0.80 dB over the source's on average
 instead of 5.83, and 77% of the samples are untouched. The cap is broadband, so in a gap whose
 floor is hiss the ringing may still hold up to a fifth of the frame's energy and stand over
-its own narrow band: at 200-300 Hz, against the notch's input, 127 of SOTI's 3,740 quietest
+its own narrow band: at 200-300 Hz, against the notch's input, 127 of HT08's 3,740 quietest
 frames still rise 10 dB or more (491 without the guard, up to +24 dB against +40). On
-Vaccin, whose quiet frames the notch does not lift, it caps 2.7% of the frames and no
+HT10, whose quiet frames the notch does not lift, it caps 2.7% of the frames and no
 reading moves. On the ten calibrated hum
 fixtures (speech at 9 and 15 dB margins, five languages) the lines at 150-250 Hz stay as far
 under the clean reference as the notch put them (-8.81 against -8.79 dB, -8.56 against -8.57)
@@ -65,7 +65,7 @@ BLOCK_SAMPLES = SUBFRAME * 4096
 ENERGY_FLOOR = 1e-20
 # How far a frame may rise over its input before the guard acts, in dB: a notch shifts the
 # phase of what sits beside it, which moves a little energy across a frame's edge without
-# ringing. At 0 dB the guard capped 40% of SOTI's frames and 27-28% of the hum fixtures',
+# ringing. At 0 dB the guard capped 40% of HT08's frames and 27-28% of the hum fixtures',
 # at 1 dB 18.6% and 3.7-3.8%, for 3 lifted quiet frames instead of 1; at 3 dB 12.
 TOLERANCE_DB = 1.0
 STAGE_FAILURES = (OSError, RuntimeError, ValueError, MemoryError)

@@ -14,7 +14,7 @@ with a step.
 """
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -162,8 +162,8 @@ def ramp_slice(length, sample_rate, low, high, ramp_s=RAMP_S):
 
 
 def _channel_jobs(block, start, end, rate, span):
-    """`estimate`'s arguments for each channel the span names."""
-    return [(block[:, channel], start, end, rate, span) for channel in span.channels]
+    """`estimate`'s arguments for each channel the span names, the span narrowed to that channel."""
+    return [(block[:, channel], start, end, rate, replace(span, channels=(channel,))) for channel in span.channels]
 
 
 def _estimated(estimate, jobs, mapper):
@@ -272,10 +272,21 @@ def _write_block(handle, span, bound, estimated, held):
     (keep, next_start), (samples, found, any_channel) = bound, estimated
     found = _crossfaded(held, found)
     final = next_start - keep[0]
-    handle.seek(span.start + keep[0])
     weights = ramp_slice(span.end - span.start, handle.samplerate, keep[0], next_start).reshape(-1, 1)
-    handle.write((samples[:final] - weights * found[:final]).astype(np.float32))
+    _write_channels(handle, span.start + keep[0], span.channels, samples[:final] - weights * found[:final])
     return found[final:], any_channel
+
+
+def _write_channels(handle, position, channels, repaired):
+    """Write the repaired channels without rolling back earlier patches on the others."""
+    if len(channels) < handle.channels:
+        # Another event may already have repaired the other channel in this block.
+        handle.seek(position)
+        current = handle.read(len(repaired), dtype="float64", always_2d=True)
+        current[:, channels] = repaired[:, channels]
+        repaired = current
+    handle.seek(position)
+    handle.write(repaired.astype(np.float32))
 
 
 def _patch_span(handle, source, span, estimate, context, mapper=map, width=1):

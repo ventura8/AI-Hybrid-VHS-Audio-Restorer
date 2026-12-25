@@ -11,6 +11,8 @@ from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _fake_render, _scene, _wav
 from tests.unit.test_two_pass_incumbent import HISS
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 
 def test_cut_incumbent_maps_the_pieces_through_the_render_rate(tmp_path):
     render = _wav(tmp_path / "inc.wav", np.arange(2 * 4000) / 8000.0, rate=2 * RATE)
@@ -58,15 +60,27 @@ def test_the_auto_incumbent_runs_with_the_auto_scan_strategy(tmp_path, monkeypat
     assert two_pass._tape_scan("cathar", tmp_path / "o.wav") == ("cathar", None)
 
 
+def _warning_recorder(warnings):
+    """A `log_msg` stand-in that keeps only the WARNING lines."""
+
+    def record(msg, level=None):
+        if level == "WARNING":
+            warnings.append(msg)
+
+    return record
+
+
 def test_auto_without_per_scene_engines_renders_no_incumbent(tmp_path, monkeypatch):
     original = _wav(tmp_path / "o.wav", np.zeros(2 * RATE))
     monkeypatch.setattr(two_pass, "_segmentation", lambda *_a: Segmentation(RATE, [_scene(0, RATE), _scene(RATE, 2 * RATE, 1)], []))
     monkeypatch.setattr(two_pass, "_scan", lambda *_a: {"mode": "cathar"})
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_PER_SCENE", False)
-    rendered = []
+    rendered, warnings = [], []
     monkeypatch.setattr(two_pass, "render", lambda *a: rendered.append(a))
+    monkeypatch.setattr(two_pass, "log_msg", _warning_recorder(warnings))
     assert two_pass.run("auto", tmp_path, original, tmp_path / "v.mkv", tmp_path / "o.mkv", 2.0) is False
-    assert rendered == []
+    text = " ".join(warnings)
+    assert (rendered, len(warnings), "per_scene is off in auto" in text, "single pass" in text) == ([], 1, True, True)
 
 
 def test_groups_that_cannot_render_mux_the_incumbent(tmp_path, monkeypatch):

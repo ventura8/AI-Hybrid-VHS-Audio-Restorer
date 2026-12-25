@@ -1,6 +1,7 @@
 import atexit
 import collections
 import contextlib
+import contextvars
 import datetime
 import functools
 import os
@@ -32,7 +33,12 @@ from .binary_lookup import VENV_DIR_NAME, _cargo_bin_dirs, _get_scripts_dirs, _r
 from .config import DEBUG_LOGGING, LOG_FILE, PROCESS_MODE
 from .ffmpeg_failures import is_deterministic_failure
 from .hardware import get_nvidia_paths, prepare_runtime_library_paths
-from .memory_guard import UNRECOVERABLE_MARKER
+from .memory_guard import (
+    has_allocation_message,
+    has_memory_traceback,
+    has_unrecoverable_marker,
+    reraise_unrecoverable,
+)
 from .progress_layout import _adjust_bar_layout
 
 DEFAULT_PROGRESS_DESCRIPTION = "Running..."
@@ -95,6 +101,63 @@ _LEVEL_COUNTS = collections.Counter()
 def problem_count():
     """The WARNING and ERROR lines this process has logged so far."""
     return _LEVEL_COUNTS["WARNING"] + _LEVEL_COUNTS["ERROR"]
+
+
+# The same WARNING and ERROR count kept per thread: a two-pass group render reads its own thread's
+# count (modules/two_pass_reuse.py), so a warning on a concurrent render's thread does not mark it.
+_THREAD_PROBLEMS = threading.local()
+
+
+# The WARNING and ERROR count of the render running in this context (`render_problem_scope`): a two-pass group render
+# counts the problems its helper threads log too (they run in a copy of its context, `submit_in_context`), and not a
+# concurrent render's, which runs in a context of its own.
+_RENDER_SCOPE = contextvars.ContextVar("render_problem_scope", default=None)
+_SCOPE_LOCK = threading.Lock()
+
+
+class ProblemScope:
+    """A render's WARNING and ERROR count; an enclosing scope's count takes a nested scope's problems too."""
+
+    def __init__(self, parent=None):
+        self.parent = parent
+        self.count = 0
+
+    def add(self):
+        """One problem added to this scope and every scope enclosing it."""
+        scope = self
+        with _SCOPE_LOCK:
+            while scope is not None:
+                scope.count += 1
+                scope = scope.parent
+
+
+@contextlib.contextmanager
+def render_problem_scope():
+    """A `ProblemScope` counting every WARNING and ERROR logged in this context while the block runs."""
+    scope = ProblemScope(_RENDER_SCOPE.get())
+    token = _RENDER_SCOPE.set(scope)
+    try:
+        yield scope
+    finally:
+        _RENDER_SCOPE.reset(token)
+
+
+def submit_in_context(pool, fn, *args):
+    """`pool.submit(fn, *args)` run in a copy of the caller's context, so the render scope follows into the worker."""
+    return pool.submit(contextvars.copy_context().run, fn, *args)
+
+
+def count_thread_problem():
+    """Adds one WARNING or ERROR to the calling thread's count and to the render scope it runs in, if any."""
+    _THREAD_PROBLEMS.count = thread_problem_count() + 1
+    scope = _RENDER_SCOPE.get()
+    if scope is not None:
+        scope.add()
+
+
+def thread_problem_count():
+    """The WARNING and ERROR lines the calling thread has logged so far (audio-separator's included once watched)."""
+    return getattr(_THREAD_PROBLEMS, "count", 0)
 
 
 def _resolve_log_level(is_error, level):
@@ -204,6 +267,8 @@ def log_msg(message, is_error=False, console=True, level="INFO"):
     effective_level = _resolve_log_level(is_error, level)
     with _LOG_LOCK:
         _LEVEL_COUNTS[effective_level] += 1
+    if effective_level in ("WARNING", "ERROR"):
+        count_thread_problem()
     should_print = _should_print_log(console, effective_level)
 
     if should_print:
@@ -350,7 +415,8 @@ def _read_audio_duration(path):
             if f.frames <= 0 or f.samplerate <= 0:
                 return None
             return f.frames / f.samplerate
-    except Exception:
+    except Exception as exc:
+        reraise_unrecoverable(exc)
         return None
 
 
@@ -398,14 +464,12 @@ def _probe_stream_types(file_path):
 
 @functools.cache
 def _ffmpeg_has_filter(binary, filter_name):
-    """Probe one resolved FFmpeg binary for a named filter."""
-    cmd = [binary, "-filters"]
-    try:
-        output = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=15)
-        text = output.decode("utf-8", "replace")
-        return any(parts[1] == filter_name for line in text.splitlines() if len(parts := line.split()) >= 2)
-    except Exception:
+    """Check a resolved binary's filters. Startup failures must escape the cache."""
+    result = oom_report.successful_probe("FFmpeg -filters", [binary, "-filters"], log_msg, stdout=subprocess.PIPE, timeout=15)
+    if result is None:
         return False
+    text = result.stdout.decode("utf-8", "replace")
+    return any(parts[1] == filter_name for line in text.splitlines() if len(parts := line.split()) >= 2)
 
 
 def ffmpeg_has_filter(filter_name):
@@ -661,7 +725,7 @@ def _monitor_process_output(process, start_time, duration, description, tqdm_re)
 
     for line in _output_lines(process):
         output_buffer.append(line)
-        marker = marker or _unrecoverable_line(line)
+        marker = _unrecoverable_line(line, marker)
         _handle_progress_output_line(process, line, start_time, duration, description, tqdm_re)
     return _with_marker(output_buffer, marker)
 
@@ -676,9 +740,13 @@ def _output_lines(process):
             yield line
 
 
-def _unrecoverable_line(line):
-    """`line` when it carries `memory_guard.UNRECOVERABLE_MARKER`, else None."""
-    return line if UNRECOVERABLE_MARKER in line else None
+def _unrecoverable_line(line, marker):
+    """Keep the latest allocation diagnostic until the child supplies an explicit out-of-memory marker."""
+    if marker and has_unrecoverable_marker(marker):
+        return marker
+    if has_memory_traceback(line) or has_allocation_message(line):
+        return line
+    return marker
 
 
 def _with_marker(output_buffer, marker):
@@ -758,15 +826,15 @@ def run_command_with_progress(cmd, env=None, description=DEFAULT_PROGRESS_DESCRI
 
     With `timeout` (seconds) a hung command's whole process tree is killed and `subprocess.TimeoutExpired` raised.
     A command Windows could not start for want of commit (0xC0000142) is waited for and started again
-    (`modules/process_start.py`).
+    (`modules/process_start.py`). Returns the last lines the command printed.
     """
     label = Path(str(cmd[0])).name
     once = functools.partial(_run_command_once, cmd, env, description, total_duration, timeout)
-    process_start.retrying(once, label, log=lambda text: log_msg(text, is_error=True))
+    return process_start.retrying(once, label, log=lambda text: log_msg(text, is_error=True))
 
 
 def _run_command_once(cmd, env, description, total_duration, timeout):
-    """One run of `run_command_with_progress`'s command."""
+    """One run of `run_command_with_progress`'s command; the tail of its output."""
     start_time = time.time()
     sys.stdout.write("\n")  # Ensure we start on a new line
     sys.stdout.flush()
@@ -781,6 +849,7 @@ def _run_command_once(cmd, env, description, total_duration, timeout):
     drain = functools.partial(_drain_process_output, process, start_time, duration, description, tqdm_re)
     output_buffer = process_watchdog.watched(process, cmd, timeout, drain, _active_processes.discard)
     _finish_command(process, cmd, description, start_time, duration, output_buffer)
+    return "".join(output_buffer)
 
 
 def _clear_cuda_retry_state():
@@ -892,8 +961,12 @@ def _save_audio_atomic(file_path, data, sample_rate, subtype="FLOAT"):
         return _replace_with_valid_audio(temp_path, path)
 
     except Exception as e:
+        try:
+            _remove_if_exists(temp_path)
+        finally:
+            # A cleanup error must not hide an allocation failure from the caller's fallback guard.
+            reraise_unrecoverable(e)
         log_msg(f"[Error] Failed to save audio {path}: {e}", is_error=True)
-        _remove_if_exists(temp_path)
         return False
 
 

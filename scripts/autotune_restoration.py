@@ -19,7 +19,7 @@ candidate's per-reading distances per tape, and a round in which every scored ca
 level with the incumbent ends "every move below the Session 0 benign-pair floor (N readings
 unmoved)" instead of "plateau". The learned vetoes are family-wise (`autotune_guards`).
 
-An ear v3 grid (`tune_grids/tata_v3.yaml`, `music_v3.yaml`) adds three guards to that verdict
+An ear v3 grid (`tune_grids/gold_v3.yaml`, `music_v3.yaml`) adds three guards to that verdict
 (plan 1.5, `scripts/autotune_guards.py`); a v1 or v2 grid has none of these sections and is
 judged as before. `reversals:` refuses, before it is rendered, a move that heads past a ledger
 boundary the way the user rejected (`linear_air_gain_db` up to 2.0 or above: round 3 heard
@@ -31,7 +31,7 @@ from winning when a learned judge's median moved past `floor_multiple` x its ben
 (`--noise-floors`, a `scripts/reward_noise_floor.py` report) on some tape; a veto without a
 floor stops the loop before the first render.
 
-Ear v4 (`tune_grids/tata_v4.yaml`, `music_v4.yaml`, the default grid since 2026-10-12: the
+Ear v4 (`tune_grids/gold_v4.yaml`, `music_v4.yaml`, the default grid since 2026-10-12: the
 user's rule, be very critical of VHS hiss under the programme and in the pauses) adds
 `constraints:`, the grid's hard guards (`autotune_guards.mark_constraints`): a candidate whose
 reading, on some tape, is worse than the incumbent's by more than `max_move` and beyond `bound`,
@@ -69,7 +69,7 @@ Knob-table facts the tables below rest on (2026-10-09, read from the code paths)
 - `apl_tonal_flatness_max` is live with the subtraction stage off: the plosive tamer
   (`plosive_tamer._skip_reason`) and the hum canceller's series length
   (`hum_cancel._series_length`) read it. The tuned finals carry 0.01, the shipped default is
-  0.035 and the Tata tapes read 0.022, so tuned APL ran the tamer and the 40-harmonic hum
+  0.035 and the Gold tapes read 0.022, so tuned APL ran the tamer and the 40-harmonic hum
   series while shipped APL does not.
 - `apl_music_persistence_min` is live with the stem path off: it decides which tapes take
   `apl_music_neural_model` (`processing._neural_stage`).
@@ -128,7 +128,7 @@ crosses it. Cathar's speech keys on a clip set that is all music are still left 
 
 usage:
   autotune_restoration.py --engine cathar|apl --tapes tapes.json [--rounds 20] [--out experiments/autotune]
-                          [--grid scripts/tune_grids/tata_v4.yaml] [--families auto|dsp,stems,speech,mos]
+                          [--grid scripts/tune_grids/gold_v4.yaml] [--families auto|dsp,stems,speech,mos]
                           [--start '{"cathar_alpha": 2.0}' | --start-file final.json] [--language ro] [--gates gates.json]
                           [--parallel 2] [--noise-floors experiments/reward/noise_floor_benign.json]
                           [--jitter-floors experiments/reward/noise_floor.json]
@@ -161,7 +161,7 @@ tune = import_module("scripts.tune_restoration")
 audio_io = import_module("modules.ear.audio_io")
 guards_mod = import_module("scripts.autotune_guards")
 # Ear v4 (2026-10-12): critical of hiss under the programme and in the pauses, with the hard guards against dead air.
-DEFAULT_GRID = Path("scripts/tune_grids/tata_v4.yaml")
+DEFAULT_GRID = Path("scripts/tune_grids/gold_v4.yaml")
 cathar = import_module("modules.cathar")
 stage_cache = import_module("modules.stage_cache")
 scoring = import_module("scripts.autotune_scoring")
@@ -436,7 +436,7 @@ def _restore(cand_dir, tapes, extra_env):
         subprocess.run(
             [PYTHON, str(REPO / "restore_audio_hybrid.py"), *(str(Path(p)) for p in tapes.values())],
             cwd=str(cand_dir),
-            env={**os.environ, **extra_env, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(REPO)},
+            env={**os.environ, "AI_RESTORE_DIAGNOSTICS": "0", **extra_env, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(REPO)},
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
@@ -456,7 +456,7 @@ def _move_stale_outputs(cid, tapes, suffix, out_dir):
     The app skips a tape whose output exists ("Output already exists. Skipping."), and the loop
     would collect that file as this candidate's audio. A render stopped after one tape left one:
     on 2026-10-17 a stopped v8 run handed three of its outputs to the v9 incumbent, and a stopped
-    candidate's Tele7abc to the next candidate. Moved, never deleted: the file may be the user's.
+    candidate's HT01 to the next candidate. Moved, never deleted: the file may be the user's.
     """
     for tape in tapes.values():
         produced = _produced(tape, suffix)
@@ -926,7 +926,7 @@ def _parse_args(argv):
     )
     parser.add_argument("--stage-cache-gb", type=float, default=None, help="the stage cache's cap in GB (default 50)")
     # A knob a corpus confirmation refused, which the tapes cannot show (cathar_alpha 1.5 and the 4 kHz split band dull
-    # bright IA programme the Tata tapes do not carry, 2026-10-23/26), is held at the incumbent's value.
+    # bright IA programme the Gold tapes do not carry, 2026-10-23/26), is held at the incumbent's value.
     parser.add_argument("--freeze", action="append", default=[], metavar="KNOB", help="a knob held at the incumbent's value (repeatable)")
     # Three plateaus failed their IA confirmation after the loop had accepted them (2026-10-21/23/26): a round's
     # winner is checked on sentinel IA clips before it is accepted (scripts/autotune_corpus.py).
@@ -994,7 +994,7 @@ def main(argv=None):
     grid = tune.load_grid(args.grid)
     ranking = grid["ranking"]
     args.floors = _floors(args)
-    args.guards = guards_mod.loop_guards(grid, judging.veto_floors(args.floors), ALL_KNOBS)
+    args.guards = guards_mod.loop_guards(grid, judging.veto_floors(args.floors), ALL_KNOBS, getattr(args.floors, "jitter", None))
     print(f"guards: {guards_mod.describe_guards(args.guards)}; floors: {judging.describe_floors(args.floors)}", flush=True)
     args.families = scoring.resolve_families(args.families, grid, args.gates)
     print(f"scoring families: {','.join(args.families)}", flush=True)

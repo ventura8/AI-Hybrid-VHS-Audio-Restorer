@@ -45,11 +45,20 @@ fi
 
 if [ -z "$PYTHON_BIN" ]; then
     echo "ERROR: Python 3.12 is required (>=3.12,<3.13) but was not found." >&2
-    echo "Please install Python 3.12 (e.g. 'sudo apt install python3.12 python3.12-venv' or 'brew install python@3.12')." >&2
+    echo "Please install Python 3.12 (e.g. 'sudo apt install python3.12 python3.12-venv python3.12-dev build-essential' or 'brew install python@3.12')." >&2
     exit 1
 fi
 
 echo "Found Python: $($PYTHON_BIN --version) ($PYTHON_BIN)"
+
+# diffq (audio-separator needs it) has no Linux wheel for Python 3.12 and is compiled here. Without the headers or a
+# compiler its long build error names neither package. Only a warning: an environment that already holds it needs neither.
+PY_HEADER="$("$PYTHON_BIN" -c 'import sysconfig; print(sysconfig.get_path("include"))')/Python.h"
+if [ "$(uname -s)" = "Linux" ] && { [ ! -f "$PY_HEADER" ] || ! command -v gcc >/dev/null 2>&1; }; then
+    echo "WARNING: The setup may fail without a C compiler and Python's headers. If it does, install them and run it again:" >&2
+    echo "  Ubuntu / Debian: sudo apt install build-essential python3.12-dev" >&2
+    echo "  Fedora / RHEL:   sudo dnf install gcc python3.12-devel" >&2
+fi
 
 # Step 2: Create Virtual Environment
 echo -e "\nStep 2: Setting up Python Virtual Environment..."
@@ -64,12 +73,18 @@ if [ -x "$VENV_PY" ]; then
     fi
 fi
 
-if [ ! -f "$VENV_PY" ]; then
+# An environment without pip is one whose creation was cut short (Debian without python3.12-venv leaves
+# one behind): creating it again completes it.
+if [ ! -f "$VENV_PY" ] || [ ! -d "$VENV_DIR/lib/python3.12/site-packages/pip" ]; then
     echo "Creating virtual environment at $VENV_DIR..."
     "$PYTHON_BIN" -m venv "$VENV_DIR"
 else
     echo "Virtual environment already exists."
 fi
+
+# A release package names its version in .installed_version. The copy in .venv says that setup finished
+# for it; it goes first and comes back last, so start.sh runs a setup that failed midway again.
+rm -f "$VENV_DIR/.setup_version"
 
 # Step 3: Provision the pinned FFmpeg & FFprobe into the venv
 # The FFmpeg release the Windows installer pins (9.0.2), as static builds from
@@ -115,33 +130,71 @@ sha256_of() {
 }
 
 ffmpeg_venv_version_ok() {
-    [ -x "$1" ] && "$1" -version 2>/dev/null | head -n 1 | grep -q "version $FFMPEG_PIN_VERSION"
+    # The exact pin: 9.0.20 or 9.0.2.1 is not 9.0.2 (the .ps1's Test-PinnedFFmpegVersion bounds it the same way).
+    # The whole banner is captured, never piped to head: under pipefail head's early exit could SIGPIPE a correct binary.
+    local first
+    [ -x "$1" ] || return 1
+    first="$("$1" -version 2>/dev/null)" || return 1
+    first="${first%%$'\n'*}"
+    grep -Eq "version ${FFMPEG_PIN_VERSION//./[.]}([^0-9.]|$)" <<<"$first"
 }
 
-install_pinned_tool() {
-    local tool="$1" url_path="$2" expected="$3" tmp zip actual
-    tmp="$(mktemp -d)"
-    zip="$tmp/$tool.zip"
+# Downloads, verifies and extracts one tool into the stage directory $2; nothing in the venv moves.
+stage_pinned_tool() {
+    local tool="$1" stage="$2" url_path="$3" expected="$4" zip actual
+    zip="$stage/$tool.zip"
     echo "Downloading $tool $FFMPEG_PIN_VERSION ($url_path)..."
     if ! curl -fsSL -o "$zip" "$FFMPEG_BASE_URL/$url_path/$tool.zip"; then
-        rm -rf "$tmp"
+        rm -rf "$stage"
         echo "ERROR: Download of $tool failed." >&2
         exit 1
     fi
     actual="$(sha256_of "$zip")"
     if [ "$actual" != "$expected" ]; then
-        rm -rf "$tmp"
+        rm -rf "$stage"
         echo "ERROR: $tool archive checksum mismatch. Expected $expected but got $actual" >&2
         exit 1
     fi
-    "$VENV_PY" -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract(sys.argv[2], sys.argv[3])' "$zip" "$tool" "$tmp"
-    mkdir -p "$VENV_DIR/bin"
-    mv -f "$tmp/$tool" "$VENV_DIR/bin/$tool"
-    chmod +x "$VENV_DIR/bin/$tool"
-    if [ "$(uname -s)" = "Darwin" ]; then
-        xattr -d com.apple.quarantine "$VENV_DIR/bin/$tool" 2>/dev/null || true
+    # A failed extraction removes the stage directory too; the venv's previous pair is untouched.
+    if ! "$VENV_PY" -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract(sys.argv[2], sys.argv[3])' "$zip" "$tool" "$stage"         || ! chmod +x "$stage/$tool"; then
+        rm -rf "$stage"
+        echo "ERROR: Extraction of $tool failed; the previous pair is unchanged." >&2
+        exit 1
     fi
-    rm -rf "$tmp"
+    rm -f "$zip"
+    if [ "$(uname -s)" = "Darwin" ]; then
+        xattr -d com.apple.quarantine "$stage/$tool" 2>/dev/null || true
+    fi
+}
+
+# Both tools are downloaded and verified before either is replaced, then moved in as a pair:
+# a failed ffprobe move restores the previous ffmpeg, so the venv never holds a mismatched pair.
+install_pinned_pair() {
+    local url_path="$1" ffmpeg_sha="$2" ffprobe_sha="$3" stage bin
+    bin="$VENV_DIR/bin"
+    mkdir -p "$bin"
+    stage="$(mktemp -d "$bin/.ffmpeg-stage.XXXXXX")"
+    stage_pinned_tool ffmpeg "$stage" "$url_path" "$ffmpeg_sha"
+    stage_pinned_tool ffprobe "$stage" "$url_path" "$ffprobe_sha"
+    if [ -e "$bin/ffmpeg" ]; then
+        cp -p "$bin/ffmpeg" "$stage/ffmpeg.bak"
+    fi
+    if ! mv -f "$stage/ffmpeg" "$bin/ffmpeg"; then
+        rm -rf "$stage"
+        echo "ERROR: Could not replace $bin/ffmpeg; the previous pair is unchanged." >&2
+        exit 1
+    fi
+    if ! mv -f "$stage/ffprobe" "$bin/ffprobe"; then
+        if [ -e "$stage/ffmpeg.bak" ]; then
+            mv -f "$stage/ffmpeg.bak" "$bin/ffmpeg"
+        else
+            rm -f "$bin/ffmpeg"
+        fi
+        rm -rf "$stage"
+        echo "ERROR: Could not replace $bin/ffprobe; the previous ffmpeg was restored." >&2
+        exit 1
+    fi
+    rm -rf "$stage"
 }
 
 FFMPEG_PLATFORM="$(ffmpeg_platform_key)"
@@ -155,8 +208,7 @@ read -r FFMPEG_URL_PATH FFMPEG_SHA FFPROBE_SHA <<<"$FFMPEG_PIN"
 if ffmpeg_venv_version_ok "$VENV_DIR/bin/ffmpeg" && ffmpeg_venv_version_ok "$VENV_DIR/bin/ffprobe"; then
     echo "Pinned FFmpeg $FFMPEG_PIN_VERSION already installed in $VENV_DIR/bin."
 else
-    install_pinned_tool ffmpeg "$FFMPEG_URL_PATH" "$FFMPEG_SHA"
-    install_pinned_tool ffprobe "$FFMPEG_URL_PATH" "$FFPROBE_SHA"
+    install_pinned_pair "$FFMPEG_URL_PATH" "$FFMPEG_SHA" "$FFPROBE_SHA"
     echo "FFmpeg $FFMPEG_PIN_VERSION installed to $VENV_DIR/bin."
 fi
 SYSTEM_FFMPEG="$(command -v ffmpeg 2>/dev/null || true)"
@@ -317,7 +369,7 @@ echo "Cathar ready: $VENV_DIR/bin/cathar ($CATHAR_EXPECTED_VER)"
 # Step 4: Install Dependencies via Poetry
 echo -e "\nStep 4: Installing Dependencies via Poetry..."
 "$VENV_PY" -m pip install --upgrade pip
-"$VENV_PY" -m pip install poetry==2.5.2
+"$VENV_PY" -m pip install poetry==2.5.3
 
 "$VENV_PY" -m poetry config --local virtualenvs.in-project true
 "$VENV_PY" -m poetry config --local virtualenvs.create false
@@ -417,37 +469,15 @@ else
 fi
 
 # Step 5: Create Folders & Launcher
-echo -e "\nStep 5: Creating Project Directories & Launcher..."
+echo -e "\nStep 5: Creating Project Directories..."
 mkdir -p input
 
-cat << 'EOF' > "$SCRIPT_DIR/start.sh"
-#!/usr/bin/env bash
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -x "$SCRIPT_DIR/.venv/bin/python" ]; then
-    VENV_PY="$SCRIPT_DIR/.venv/bin/python"
-elif [ -x "$SCRIPT_DIR/.venv/Scripts/python.exe" ]; then
-    VENV_PY="$SCRIPT_DIR/.venv/Scripts/python.exe"
-else
-    for arg in "$@"; do
-        case "$arg" in
-            -h|--help)
-                echo "AI Hybrid VHS Audio Restorer"
-                echo
-                echo "Usage: ./start.sh [PATH ...]   video files or folders; omit for interactive mode"
-                echo "       ./start.sh --help"
-                echo
-                echo "Run ./install_dependencies.sh first to enable restoration."
-                exit 0
-                ;;
-        esac
-    done
-    echo "ERROR: Virtual environment not found at $SCRIPT_DIR/.venv" >&2
-    echo "Please run ./install_dependencies.sh first." >&2
-    exit 1
-fi
-exec "$VENV_PY" "$SCRIPT_DIR/restore_audio_hybrid.py" "$@"
-EOF
+# start.sh is shipped, never written here: it may be the script that started this one, and bash
+# reads a running script from the file.
 chmod +x "$SCRIPT_DIR/start.sh"
+if [ -f "$SCRIPT_DIR/.installed_version" ]; then
+    cp "$SCRIPT_DIR/.installed_version" "$VENV_DIR/.setup_version"
+fi
 
 echo -e "\n=== Installation Complete! ==="
 echo "1. Place your input video files into the 'input' folder."

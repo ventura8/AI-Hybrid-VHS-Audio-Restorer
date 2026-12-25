@@ -30,8 +30,11 @@ except ImportError:
 from . import apl_chain as _apl_chain
 from . import apl_stems as _apl_stems
 from . import audio_gaps as _audio_gaps
+from . import better_stack
 from . import cathar_repair_apl as _cathar_repair_apl
+from . import clip_native as _clip_native
 from . import config as _config
+from . import declip_first as _declip_first
 from . import deepfilter_denoise as _deepfilter
 from . import denoise_cache as _denoise_cache
 from . import denoise_chunking as _denoise_chunking
@@ -39,11 +42,13 @@ from . import denoise_model as _denoise_model
 from . import enhance_chunking as _chunking
 from . import mastering as _mastering
 from . import memory_guard as _memory_guard
+from . import model_store as _model_store
 from . import model_switch as _model_switch
 from . import mux_format as _mux_format
 from . import neural_level as _neural_level
 from . import notch_ring_guard as _notch_ring_guard
-from . import oom_report as _oom_report
+from . import notch_spans as _notch_spans
+from . import notch_spans_pre as _notch_spans_pre
 from . import post_neural_suppress as _post_neural_suppress
 from . import ram_reservations as _ram_reservations
 from . import reference_suppress as _reference_suppress
@@ -79,6 +84,8 @@ from .filters import (
     _filter_vhs_native_step,
     build_full_audio_polish_filter,
     build_post_denoise_cleanup_filter,
+    build_post_denoise_crt_filter,
+    build_post_denoise_mains_filter,
     build_pre_denoise_surgical_filter,
 )
 from .hardware import CPU_THREADS, CUDA_ENV, CUDA_VISIBLE_DEVICE, GPU_BATCH_SIZE
@@ -192,6 +199,7 @@ def _extract_audio_step(video_path, original_wav, total_duration=None):
     """Extracts raw input audio stream as 32-bit float stereo PCM (44.1 kHz)."""
     if is_valid_audio(original_wav):
         log_msg("  [System] Skipping Extraction (valid exists)")
+        _clip_native.on_resume(original_wav, video_path)
         return
 
     remove_stale(original_wav)
@@ -230,6 +238,8 @@ def _extract_audio_step(video_path, original_wav, total_duration=None):
 
     attempt_cpu_run_with_retry(build_extract_cmd, CPU_THREADS, description="Extracting Audio", total_duration=total_duration)
     _publish_extraction(tmp_wav, original_wav)
+    # `declip_verdict: plateau` reads the source at its own rate: the `-ar` above ripples a clip's plateau.
+    _clip_native.on_extraction(original_wav, video_path)
 
 
 def _publish_extraction(tmp_wav, original_wav):
@@ -335,30 +345,15 @@ def _resolve_separation_result(separation_out_dir, original_wav, output_files):
 
 
 def _purge_corrupted_model_file(model_name):
-    """Deletes a downloaded model file from the model store if it became corrupt.
-
-    Only a file that actually lives inside the model store is ever unlinked: the name
-    comes from config, and neither an absolute path nor a ``..`` segment may escape.
-    """
-    store = MODELS_DIR.resolve()
-    candidate = (store / model_name).resolve()
-    if candidate.parent != store:
-        log_msg(f"    [Warning] Refusing to purge '{model_name}': not a file in the model store.", is_error=True)
-        return
-    if candidate.is_file():
-        try:
-            log_msg(f"    [Warning] Corrupt model '{model_name}' detected. Deleting to re-download...", is_error=True)
-            candidate.unlink()
-        except OSError:
-            pass
+    """Deletes the model store's copy of `model_name` only when it fails its published checksum; returns whether it did."""
+    return _model_store.purge_if_corrupt(MODELS_DIR, model_name, log_msg)
 
 
 def _load_separator_model(separator, model_name):
-    """Loads model into separator, purging and re-downloading it if corrupt; out of memory raises and keeps the file."""
+    """Loads the model under its store lock, re-downloading it only when the file fails its checksum; out of memory
+    raises (failing a batch child's file) and keeps the file."""
     log_msg(f"    [AI] Loading Model: {model_name}")
-    _oom_report.load_model_or_purge(
-        lambda: separator.load_model(model_filename=model_name), model_name, _purge_corrupted_model_file, log_msg
-    )
+    _model_store.load(lambda: separator.load_model(model_filename=model_name), MODELS_DIR, model_name, _purge_corrupted_model_file, log_msg)
 
 
 def _separate_stems_step(original_wav, separation_out_dir, vocals_model=None):
@@ -370,7 +365,7 @@ def _separate_stems_step(original_wav, separation_out_dir, vocals_model=None):
     existing_v, existing_b = _verify_separation_output(separation_out_dir, original_wav)
     if existing_v and existing_b:
         log_msg("  [Step 1/5] Skipping Separation (exists & valid)")
-        return existing_v, existing_b
+        return _ensure_float_pcm(existing_v), _ensure_float_pcm(existing_b)
 
     log_msg("  [Step 1/5] Separating Stems (BS-Roformer - AI Engine)...")
 
@@ -580,7 +575,9 @@ def _run_denoise_separator(
         return _ensure_float_pcm(result)
 
     except Exception as e:
+        _memory_guard.reraise_unrecoverable(e)
         log_msg(f"    [Error] {error_message}: {e}", is_error=True)
+        _memory_guard.reraise_unrecoverable(e, inputs=(input_wav,))
         if fallback_on_failure:
             return input_wav
         raise
@@ -621,6 +618,7 @@ def _ensure_float_pcm(wav_path):
             temp_path = wav_path.with_name(f"{wav_path.stem}.float.tmp{wav_path.suffix}")
             _write_float_blocks_atomic(wav_path, info, temp_path)
     except Exception as exc:
+        _memory_guard.reraise_unrecoverable(exc, inputs=(wav_path,))
         log_msg(f"    [Warning] Left {wav_path.name} at its original bit depth: {exc}", level="WARNING")
     return wav_path
 
@@ -646,7 +644,7 @@ def _denoise_vocals_step(vocals_wav, denoised_vocals_dir, total_duration=None, d
     existing = _existing_denoised_output(denoised_vocals_dir, denoise_model)
     if existing is not None:
         log_msg("  [Step 2/5] Skipping Speech Denoising (exists)")
-        return existing
+        return _ensure_float_pcm(existing)
 
     log_msg("  [Step 2/5] Denoising Speech Stem (UVR-DeNoise-Lite - AI Engine)...")
 
@@ -666,7 +664,7 @@ def _denoise_background_step(background_wav, denoised_background_dir, denoise_mo
     existing = _existing_denoised_output(denoised_background_dir, denoise_model)
     if existing is not None:
         log_msg("  [Step 3/5] Skipping Background Denoising (exists)")
-        return existing
+        return _ensure_float_pcm(existing)
 
     log_msg("  [Step 3/5] Denoising Background (UVR-DeNoise-Lite - AI Engine)...")
 
@@ -686,7 +684,7 @@ def _denoise_full_audio_step(original_wav, denoised_audio_dir, denoise_model=Non
     existing = _existing_denoised_output(denoised_audio_dir, denoise_model)
     if existing is not None:
         log_msg("  [Step 2/4] Skipping Full-Audio Denoise (exists)")
-        return existing
+        return _ensure_float_pcm(existing)
 
     log_msg("  [Step 2/4] Denoising Full Audio (UVR-DeNoise-Lite - AI Engine)...")
 
@@ -1049,10 +1047,22 @@ def _resolve_preconditioned_audio(work_dir, original_wav, video_dur, mode, strat
 
         strategy = scan_and_decide_restoration_strategy(original_wav, executed_mode=mode)
     precond_cfg = _precondition_config_for(mode, strategy)
+    # `cathar_declip_first` (off): cathar's declip before the graph's high-passes, its own inputs in the fingerprint
+    # (`declip_first.fingerprint`); unchanged otherwise.
+    original_wav, precond_cfg, strategy = _declip_first.apply(original_wav, work_dir, mode, strategy, precond_cfg, video_dur)
     fingerprint = hashlib.sha256(json.dumps(precond_cfg, sort_keys=True).encode("utf-8")).hexdigest()[:12]
     precond_wav = work_dir / f"preconditioned_{fingerprint}_audio.wav"
-    clean_wav = _filter_precondition_step(original_wav, precond_wav, precond_cfg, total_duration=video_dur)
+    from . import processing_job_share
+
+    clean_wav = processing_job_share.shared_precondition(original_wav, precond_wav, precond_cfg, strategy, video_dur)
     return clean_wav, strategy
+
+
+def _precondition_now(original_wav, precond_wav, precond_cfg, strategy, video_dur):
+    """The pre-conditioning graph, gated per notch span when the strategy carries a map."""
+    if _notch_spans.active(strategy):
+        return _notch_spans_pre.precondition(original_wav, precond_wav, precond_cfg, strategy, total_duration=video_dur)
+    return _filter_precondition_step(original_wav, precond_wav, precond_cfg, total_duration=video_dur)
 
 
 def _precondition_config_for(mode, strategy):
@@ -1131,8 +1141,20 @@ def _run_dsp_filter_file(input_wav, output_wav, filter_expr, desc, total_duratio
 
     The filter renders to a partial and only a complete, valid render is published; a
     failed or interrupted render leaves nothing a resumed run could mistake for the stage
-    output.
+    output. Inside a two-pass job an identical input and filter reuse the stored WAV.
     """
+    from . import processing_job_share
+    from . import two_pass_stage_share as share
+
+    if share.active():
+        return processing_job_share.shared_ffmpeg(
+            input_wav, output_wav, filter_expr, desc, total_duration, PIPELINE_SAMPLE_RATE, CPU_THREADS
+        )
+    return _dsp_filter_now(input_wav, output_wav, filter_expr, desc, total_duration)
+
+
+def _dsp_filter_now(input_wav, output_wav, filter_expr, desc, total_duration):
+    """`_run_dsp_filter_file` without the job cache."""
     output_wav = Path(output_wav)
     tmp_wav = partial_path(output_wav)
     cmd = [
@@ -1246,11 +1268,42 @@ def _pre_denoise_surgical_step(precond_wav, audio_dir, total_duration=None, stra
     return _run_dsp_filter_file(precond_wav, output_wav, surgical_filter, "Pre-Denoise Surgical DSP", total_duration)
 
 
+def _gated_surgical(original_wav, audio_dir, total_duration, strategy, hum_cancel):
+    """The pre-denoise surgical notch, ring-guarded and kept inside pass 1's hum spans; not rendered where the notch span
+    map holds no hum span, since the gated output would be `original_wav` to the bit."""
+    if _notch_spans.skips(original_wav, strategy, "hum"):
+        return original_wav
+    surgical_wav = _pre_denoise_surgical_step(
+        original_wav, audio_dir, total_duration=total_duration, strategy=strategy, hum_cancel=hum_cancel
+    )
+    surgical_wav = _notch_ring_guard.apply_when_enabled(original_wav, surgical_wav)
+    return _notch_spans.apply_when_enabled(original_wav, surgical_wav, strategy, "hum")
+
+
 def _post_denoise_cleanup_step(denoised_wav, audio_dir, total_duration=None, strategy=None):
-    """Pass 3.5: Post-denoise high-Q surgical cleanup for lingering tonal residuals."""
+    """Pass 3.5: Post-denoise high-Q surgical cleanup for lingering tonal residuals.
+
+    With a notch span map (`two_pass_notch_spans`, modules/notch_spans.py) the mains and the CRT parts run one after
+    the other, each kept only inside its own tone's spans."""
     if not is_valid_audio(denoised_wav):
         return denoised_wav
-    cleanup_filter = build_post_denoise_cleanup_filter(strategy=strategy)
+    if _notch_spans.active(strategy):
+        return _gated_cleanup(denoised_wav, audio_dir, total_duration, strategy)
+    return _render_cleanup(denoised_wav, audio_dir, build_post_denoise_cleanup_filter(strategy=strategy), total_duration)
+
+
+def _gated_cleanup(wav, audio_dir, total_duration, strategy):
+    """The cleanup's mains part gated by pass 1's hum spans, then its CRT part by the whistle spans."""
+    for kind, builder in (("hum", build_post_denoise_mains_filter), ("whistle", build_post_denoise_crt_filter)):
+        if _notch_spans.skips(wav, strategy, kind):
+            continue
+        notched = _render_cleanup(wav, audio_dir, builder(strategy=strategy), total_duration)
+        wav = _notch_spans.apply_when_enabled(wav, notched, strategy, kind)
+    return wav
+
+
+def _render_cleanup(denoised_wav, audio_dir, cleanup_filter, total_duration):
+    """`cleanup_filter` rendered on `denoised_wav` (cached by its fingerprint); the input itself without a filter."""
     if not cleanup_filter:
         return denoised_wav
     fingerprint = hashlib.sha256(cleanup_filter.encode("utf-8")).hexdigest()[:12]
@@ -1310,11 +1363,12 @@ POST_NEURAL_SWITCHES = (
 NEURAL_FLAGS = ("spectral_denoise", "physical_repair", "deepfilternet", "hum_cancel", "plosive_tamer", "tone_cancel", "resemble_denoise")
 
 
-def _run_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration):
-    """The neural model: the switched model when `neural_model_switch` names one (modules/model_switch.py), else
-    DeepFilterNet when asked for, else Resemble when asked for, else the UVR / RoFormer separator."""
+def _run_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration, strategy=None):
+    """The neural model: the switched model when `neural_model_switch` names one that serves the strategy's material
+    (modules/model_switch.py), else DeepFilterNet when asked for, else Resemble when asked for, else the UVR /
+    RoFormer separator."""
     return _model_switch.run_or(
-        _config.NEURAL_MODEL_SWITCH,
+        _model_switch.for_material(_config.NEURAL_MODEL_SWITCH, strategy, _config.APL_MUSIC_PERSISTENCE_MIN),
         surgical_wav,
         audio_dir,
         lambda: _chain_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration),
@@ -1339,7 +1393,18 @@ def _chain_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, 
 
 
 def _neural_output(original_wav, audio_dir, total_duration, denoise_model, strategy, flags):
-    """Everything up to and including the neural model: (surgical_wav, denoised_wav).
+    """Everything up to and including the neural model: (surgical_wav, denoised_wav)."""
+    from . import two_pass_stage_share as share
+
+    if not share.active():
+        return _neural_output_now(original_wav, audio_dir, total_duration, denoise_model, strategy, flags)
+    from . import processing_job_share
+
+    return processing_job_share.shared_neural(original_wav, audio_dir, total_duration, denoise_model, strategy, flags)
+
+
+def _neural_output_now(original_wav, audio_dir, total_duration, denoise_model, strategy, flags):
+    """`_neural_output` without the two-pass share.
 
     cathar's repair on pass 1's click, crackle, clip, dropout and hum events (`two_pass_cathar_repair_for_apl`, off;
     `modules/cathar_repair_apl.py`, which hands on the strategy APL's repairs read), the defect-map repairs
@@ -1352,10 +1417,7 @@ def _neural_output(original_wav, audio_dir, total_duration, denoise_model, strat
     model_to_use = _resolve_adaptive_denoise_model(strategy, denoise_model)
     original_wav, strategy = _cathar_repair_apl.apply_when_needed(original_wav, audio_dir, strategy, total_duration)
     original_wav = _apl_chain.defect_repairs(original_wav, audio_dir, strategy)
-    surgical_wav = _pre_denoise_surgical_step(
-        original_wav, audio_dir, total_duration=total_duration, strategy=strategy, hum_cancel=flags["hum_cancel"]
-    )
-    surgical_wav = _notch_ring_guard.apply_when_enabled(original_wav, surgical_wav)
+    surgical_wav = _gated_surgical(original_wav, audio_dir, total_duration, strategy, flags["hum_cancel"])
     plan = _apl_chain.stage_plan(
         audio_dir,
         total_duration,
@@ -1373,7 +1435,7 @@ def _neural_output(original_wav, audio_dir, total_duration, denoise_model, strat
     denoise_sub_dir = _without_stale_neural_output(_neural_denoise_dir(audio_dir, Path(surgical_wav), model_to_use))
     if not neural_wanted:
         return surgical_wav, surgical_wav
-    return surgical_wav, _run_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration)
+    return surgical_wav, _run_neural_model(surgical_wav, audio_dir, denoise_sub_dir, model_to_use, flags, total_duration, strategy)
 
 
 def _denoise_and_polish_full_audio_step(
@@ -1681,7 +1743,8 @@ def _resolve_output_dir(video_path, target_output_dir):
 def _run_processing_mode(work_dir, original_wav, video_path, final_output_video, video_dur):
     from . import two_pass
 
-    # Two-pass (two_pass_enable, v1.5.0): a tape that reads as one scene falls through to the single pass, byte for byte.
+    # Two-pass (two_pass_enable, v1.5.0). A tape it leaves alone (no engine applies, or one scene with
+    # two_pass_one_scene_regions off or nothing to compare) falls through to the single pass, byte for byte.
     if two_pass.wanted(PROCESS_MODE) and two_pass.run(PROCESS_MODE, work_dir, original_wav, video_path, final_output_video, video_dur):
         return
     if PROCESS_MODE == "auto":
@@ -1703,8 +1766,10 @@ def process_hybrid_audio(video_path, gpu_name, target_output_dir=None):
     """Main Orchestrator."""
     log_msg(f"\n[System] Processing Task: {video_path.name}")
     del gpu_name
+    started = time.monotonic()
 
     if not video_path.exists():
+        better_stack.event("input_missing")
         log_msg(f"  [Error] File not found: {video_path}", is_error=True)
         return False
 
@@ -1714,29 +1779,37 @@ def process_hybrid_audio(video_path, gpu_name, target_output_dir=None):
     final_output_video = output_dir / f"{video_path.stem}{output_suffix}{video_path.suffix}"
 
     if is_valid_video(final_output_video):
+        better_stack.event("output_exists")
         log_msg("  [System] Output already exists. Skipping.")
         # A run cut off between publishing the output and tidying up leaves its work
         # directory behind; a skipped task still owes that cleanup.
         _cleanup_work_dir(work_dir, final_output_video)
         return True
 
+    stage = "prepare"
     try:
         _open_work_dir(work_dir)
         sweep_partials(work_dir)
         original_wav = work_dir / "original.wav"
         video_dur = _log_video_duration(video_path)
         with scoped_temp_dir(work_dir), _memory_guard.guarding(work_dir):
+            stage = "extract"
             _extract_audio_step(video_path, original_wav, total_duration=video_dur)
+            stage = "restore"
             _run_processing_mode(work_dir, original_wav, video_path, final_output_video, video_dur)
 
+        better_stack.event("file_restored", elapsed=time.monotonic() - started)
         log_msg(f"  [System] Task Completed: {video_path.name}")
         return True
 
     except _source_checks.SourceSkipped as skip:
+        better_stack.event("source_skipped")
         log_msg(f"  [Skip] {video_path.name}: {skip}", is_error=True)
         return False
 
     except Exception as e:
+        _memory_guard.note_start_failure(e)
+        better_stack.failure(stage, e)
         log_msg(f"  [Error] Processing failed: {e}", is_error=True)
         return False
 

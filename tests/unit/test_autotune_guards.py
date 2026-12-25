@@ -31,13 +31,13 @@ def _v3_floors(name):
 
 
 def test_a_v2_grid_brings_no_guards():
-    """tata_v2 has no vetoes, reversals or audibility section, so its rounds are judged as before."""
-    guards = _guards("tata_v2.yaml")
+    """gold_v2 has no vetoes, reversals or audibility section, so its rounds are judged as before."""
+    guards = _guards("gold_v2.yaml")
     assert guards == ag.NO_GUARDS
     assert ag.describe_guards(guards).startswith("none")
 
 
-@pytest.mark.parametrize("name", ["tata_v3.yaml", "music_v3.yaml"])
+@pytest.mark.parametrize("name", ["gold_v3.yaml", "music_v3.yaml"])
 def test_a_v3_grid_brings_its_vetoes_the_air_reversal_and_the_tie(name):
     """Every veto is one benign-pair floor (Session 0); round 3's air verdict is a boundary; the tie uses the calibrated offset."""
     guards = _guards(name, _v3_floors(name))
@@ -50,7 +50,7 @@ def test_a_v3_grid_brings_its_vetoes_the_air_reversal_and_the_tie(name):
 def test_a_v3_grid_without_its_noise_floors_does_not_start():
     """A veto with no benign floor would veto every move or none, so the loop refuses to run unguarded."""
     with pytest.raises(SystemExit, match="no benign floor"):
-        _guards("tata_v3.yaml")
+        _guards("gold_v3.yaml")
 
 
 @pytest.mark.parametrize(
@@ -378,12 +378,12 @@ def test_the_command_line_refuses_a_zero_floor_before_it_renders(tmp_path, monke
 
 # ----------------------------------------------------------------------------- ear v4: the constraints guard
 
-V4_FLOORS = {reading: 0.12 for reading in at.tune.load_grid(GRIDS / "tata_v4.yaml")["vetoes"]}
+V4_FLOORS = {reading: 0.12 for reading in at.tune.load_grid(GRIDS / "gold_v4.yaml")["vetoes"]}
 PUMP = "dsp.hiss_pump_db.output.median"
 EXCESS = "dsp.hiss_prog_excess_db.output.median"
 
 
-@pytest.mark.parametrize(("name", "constraints"), [("tata_v4.yaml", 17), ("music_v4.yaml", 9)])
+@pytest.mark.parametrize(("name", "constraints"), [("gold_v4.yaml", 17), ("music_v4.yaml", 9)])
 def test_a_v4_grid_brings_its_constraints(name, constraints):
     """The v4 grids parse with their vetoes measured in benign floors, the air reversal, the tie and the constraints."""
     guards = _guards(name, V4_FLOORS | _v3_floors(name))
@@ -428,3 +428,16 @@ def test_the_log_says_which_constraint_kept_a_candidate_from_winning():
     assert ag.guard_findings(ordered, lambda cid: "{pause_floor_fill_db: 8}") == [
         "guard: `abc` {pause_floor_fill_db: 8} cannot win: t1 dsp.hiss_pump_db.output.median +16"
     ]
+
+
+def test_loop_guards_give_every_constraint_its_tie_from_the_grid_or_the_jitter_floors():
+    """A move inside a constraint's tie is noise, not a loss (the v1.5.2 control tuner, 2026-12-10)."""
+    top, hiss = "dsp.balance_top_db.output.median", "dsp.hiss_prog_excess_db.output.median"
+    grid = {
+        "ranking": {hiss: {"target": 0.0, "family": "hiss_programme", "tie": 0.4}},
+        "constraints": {top: {"worse": "down", "max_move": 0.25, "bound": -1.0}, hiss: {"worse": "up", "max_move": 0.4}},
+    }
+    guards = ag.loop_guards(grid, jitter={top: 0.0002})
+    assert guards.constraints[top].tie == 0.0002
+    assert guards.constraints[hiss].tie == 0.4
+    assert ag.loop_guards(grid).constraints[top].tie == ag.reward.CONSTRAINT_TIE_EPSILON

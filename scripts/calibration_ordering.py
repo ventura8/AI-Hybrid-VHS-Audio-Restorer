@@ -9,7 +9,7 @@ overall, Audiobox PQ) against the benign floor. The v2 calibration ran with `--m
 (`experiments/quality_calibration_v2/ordering/*.json` carry `families: {"dsp": "ok"}` and
 none of the three readings), and a missing judge read as 0: the composite was 0.0 for every
 variant, the ranking fell back to the order the variants were listed in (alphabetical on the
-13-variant Tele7abc set) and `good_in_top` / `bug_in_bottom_two` tested that order. Learned
+13-variant HT01 set) and `good_in_top` / `bug_in_bottom_two` tested that order. Learned
 judges are vetoes now, never in a score sum (plan principle 7), so the composite is gone:
 
 - the v3 score is the grid's two-sided distance, `sum(weight * max(0, |x - target| -
@@ -18,7 +18,7 @@ judges are vetoes now, never in a score sum (plan principle 7), so the composite
   unit (`reward.fill_missing`), so destroying what a reading reads never helps;
 - `--grid FILE` names the grid (a YAML or JSON mapping `{metric.side.stat: {target, family,
   dead_zone?, scale?, weight?}}`, under a `reward:` key, under `ranking:` as the v3 tuning
-  grids keep it (`tata_v3.yaml` 12 entries, `music_v3.yaml` 10), or at the top level). A file
+  grids keep it (`gold_v3.yaml` 12 entries, `music_v3.yaml` 10), or at the top level). A file
   with no such entry is refused: the v3 grids used to load empty and rank, without a word, on
   the default grid. Without `--grid`, `default_grid` takes every two-sided dsp reading
   of `scorecard.METRICS` at its neutral target (no change from the source), with a dead zone
@@ -34,8 +34,8 @@ judges are vetoes now, never in a score sum (plan principle 7), so the composite
 Listener verdicts come from the ledger (`modules/ear/ledger.py`,
 `assets/quality_calibration/verdicts.jsonl`) when the module and records exist: per manifest
 tape, the ledger tape it belongs to (the entry's `ledger_tape`, the tape's own name, or the
-longest ledger tape the name starts with followed by `_`, so `tele7abc_listen` reads
-`tele7abc`), the flag records whose stimuli include a label the manifest scores (round 2's
+longest ledger tape the name starts with followed by `_`, so `ht01_listen` reads
+`ht01`), the flag records whose stimuli include a label the manifest scores (round 2's
 flags on `final2_*` say nothing about the round-1 set on the same tape), merged by
 `ledger.flag_verdicts` and narrowed to those labels. A tape no such record covers keeps the
 manifest's own lists, and so does every tape under `--no-ledger`, whatever `ledger_tape` it
@@ -45,7 +45,7 @@ label (`gate_rounds`): a gate counts agreeing rounds on the rounds of its own ve
 ranks stay the manifest's. Flags the ledger names that no gate
 reads are reported (`unmapped_flags`), and a listed (gate, label) whose verdict read nothing
 is counted by `flags_unread` instead of failing `flags_reproduced`. Read on the stored v2
-results (2026-10-09), the ledger puts round 1 on all four manifest tapes; Tele7abc's
+results (2026-10-09), the ledger puts round 1 on all four manifest tapes; HT01's
 "light hiss" on the single 4 s probe passes the v2 hiss flag there, so `flags_reproduced`
 reads False on that tape, the hiss flag that never moved.
 """
@@ -57,6 +57,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from scripts import private_names
 from scripts.calibration_gates import ANY_FLAG, EFFECT_MULTIPLE, LISTENER_PREFIX
 from scripts.restoration_quality import gates as gates_mod
 from scripts.restoration_quality import reward, runner
@@ -406,9 +407,10 @@ def scored_tape(tape, entry, scoring):
     stored = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
     if stored is not None and covers(stored, families):
         return stored
-    result, _cards = runner.score_variants(
-        entry["source"], entry["variants"], families=families, registry=registry, cache_dir=cache_dir, language="ro"
-    )
+    # The manifest's paths are neutral; the private list knows the files they stand for on this machine.
+    source = private_names.local_path(entry["source"])
+    variants = {label: private_names.local_path(path) for label, path in entry["variants"].items()}
+    result, _cards = runner.score_variants(source, variants, families=families, registry=registry, cache_dir=cache_dir, language="ro")
     result["requested"] = sorted(families)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(result, indent=1, default=json_default), encoding="utf-8")
@@ -419,7 +421,7 @@ def run_known_ordering(manifest_path, scoring, floor, grid=None, records=None):
     """Scores every tape of the manifest (`scoring`: see `scored_tape`) and applies the rules.
 
     Each tape carries its own by-ear ranks: the single 4 s probe is a known-bad output on
-    Tele7abc and a known-good one on SOTI and Vaccin, so good and bad are read per tape.
+    HT01 and a known-good one on HT08 and HT10, so good and bad are read per tape.
     """
     manifest = json.loads(manifest_inside_repo(manifest_path).read_text(encoding="utf-8"))
     out = {}

@@ -1,5 +1,8 @@
 """scripts/cli_paths.py: command-line paths refused when shaped like options or outside the allowed roots."""
 
+import argparse
+from pathlib import Path
+
 import pytest
 
 from scripts import cli_paths
@@ -46,3 +49,19 @@ def test_tokens_and_urls_refuse_option_shaped_values():
         cli_paths.checked_token("-rf", "--variants")
     with pytest.raises(SystemExit):
         cli_paths.checked_url("-i /etc/passwd", "url")
+
+
+def test_scratch_lies_under_the_work_root_when_set_and_the_system_temp_otherwise(tmp_path, monkeypatch):
+    monkeypatch.delenv(cli_paths.WORK_ROOT_ENV, raising=False)
+    assert cli_paths.scratch_parent() is None
+    root = tmp_path / "work"
+    monkeypatch.setenv(cli_paths.WORK_ROOT_ENV, str(root))
+    assert cli_paths.scratch_parent() == str(root.resolve())
+    with cli_paths.scratch_dir("clip_") as scratch:
+        assert Path(scratch).parent == root.resolve()
+
+
+def test_a_language_code_is_kept_and_anything_else_refused():
+    assert cli_paths.language_arg("ro") == "ro"
+    with pytest.raises(argparse.ArgumentTypeError, match="language code"):
+        cli_paths.language_arg("romanian")

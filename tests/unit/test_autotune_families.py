@@ -25,8 +25,8 @@ def test_a_reading_belongs_to_its_prefix_family_or_to_the_dsp_pass():
 
 
 def test_the_speech_grid_skips_the_stems_family_and_the_music_grid_skips_speech():
-    """tata_v3 ranks dsp and file readings and vetoes on speech and mos; music_v3 ranks stems and vetoes on stems and mos."""
-    assert scoring.grid_families(tune.load_grid(GRIDS / "tata_v3.yaml")) == ("dsp", "speech", "mos")
+    """gold_v3 ranks dsp and file readings and vetoes on speech and mos; music_v3 ranks stems and vetoes on stems and mos."""
+    assert scoring.grid_families(tune.load_grid(GRIDS / "gold_v3.yaml")) == ("dsp", "speech", "mos")
     assert scoring.grid_families(tune.load_grid(GRIDS / "music_v3.yaml")) == ("dsp", "stems", "mos")
 
 
@@ -88,10 +88,10 @@ def test_the_command_line_keeps_a_named_family_list(tmp_path, monkeypatch):
     assert _run(monkeypatch, tmp_path, "--families", "dsp,stems,speech,mos") == ("dsp", "stems", "speech", "mos")
 
 
-@pytest.mark.parametrize("name", ["tata_v4.yaml", "music_v4.yaml"])
+@pytest.mark.parametrize("name", ["gold_v4.yaml", "music_v4.yaml"])
 def test_the_v4_constraints_read_the_dsp_pass(name):
     """The v4 grids' constraints are dsp readings, counted among the keys; the families stay those of v3."""
     grid = tune.load_grid(GRIDS / name)
-    expected = {"tata_v4.yaml": ("dsp", "speech", "mos"), "music_v4.yaml": ("dsp", "stems", "mos")}[name]
+    expected = {"gold_v4.yaml": ("dsp", "speech", "mos"), "music_v4.yaml": ("dsp", "stems", "mos")}[name]
     assert scoring.grid_families(grid) == expected
     assert scoring.grid_families({"constraints": {"mos.x.output.median": {"worse": "up", "max_move": 1.0}}}) == ("dsp", "mos")

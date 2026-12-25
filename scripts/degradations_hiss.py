@@ -1,7 +1,7 @@
 """Ear v4's calibration material and degradations: hiss changed under the programme or in the pauses alone.
 
 The material (fixtures only, `linear_capture`): a linear-track capture built from a realistic-v2
-speech fixture: its clean programme through an 8th-order 4.5 kHz low pass (the Tata tapes'
+speech fixture: its clean programme through an 8th-order 4.5 kHz low pass (the Gold tapes'
 programme band ends at 4.5-5 kHz), two 1.2 s gaps spliced in at a third and two thirds of its
 length (10 ms fades) so R4 finds true pauses and the hiss anchor validates, and stationary tape
 hiss running on through the gaps (`tape_hiss`: white noise plus a first-order 2 kHz high-passed

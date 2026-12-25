@@ -254,8 +254,8 @@ def _source_band(name, cases, readings):
     """The widest programme band R0 read on the degradation's sources, None when it read none.
 
     The widest, not the median: with `--excerpts` the fixture and tape cases of one degradation
-    pool under its name, and the median of en (3000 Hz), Tele7abc (4490), SOTI (5040) and Vaccin
-    (7127) is 4765 Hz, which called an air reading Vaccin failed to give 'clipped'. 'clipped'
+    pool under its name, and the median of en (3000 Hz), HT01 (4490), HT08 (5040) and HT10
+    (7127) is 4765 Hz, which called an air reading HT10 failed to give 'clipped'. 'clipped'
     means no case's band leaves the reading a band of R1's layout.
     """
     bands = [readings.get(case.case_id, {}).get(PROGRAMME_BAND) for case in _cases_of(cases, "degradation", name)]

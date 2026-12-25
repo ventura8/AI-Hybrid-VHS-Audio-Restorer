@@ -1,7 +1,7 @@
 """The loop survives a candidate whose render failed and stops before rendering on a full disk (2026-10-20).
 
 APL's round 3 ended after two minutes when `apl_burst_ceiling` `gaps` left no output on three
-Tata tapes, and cathar's crashed on "No space left on device"; both runs were lost for the day.
+Gold tapes, and cathar's crashed on "No space left on device"; both runs were lost for the day.
 """
 
 from collections import namedtuple

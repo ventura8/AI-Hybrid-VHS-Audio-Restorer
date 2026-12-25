@@ -15,6 +15,7 @@ starts; its path (whole or chunked) never depends on the free RAM (`cathar_decli
 Units: GiB (2**30 bytes), as `batch_jobs.total_ram_gb` and every RAM model in `batch_jobs` read them.
 """
 
+import contextvars
 import threading
 from contextlib import contextmanager
 
@@ -23,6 +24,37 @@ POLL_S = 5.0
 
 _COND = threading.Condition()
 _HELD = {}
+_PAIR = contextvars.ContextVar("tape_pair", default=False)
+
+
+def _hold_pair(need):
+    """Admit the whole schedule atomically, before its workers or children start."""
+    available, commit = headroom_gb()
+    budget = budget_gb()
+    with _COND:
+        total = need + sum(_HELD.values())
+        if not all(_at_most(total, limit) for limit in (budget, available, commit)):
+            return None
+        ticket = object()
+        _HELD[ticket] = need
+        return ticket
+
+
+@contextmanager
+def tape_pair(need):
+    """The parent covers the APL, prep and cathar peaks, including preset children."""
+    ticket = _hold_pair(need)
+    if ticket is None:
+        yield False
+        return
+    token = _PAIR.set(True)
+    try:
+        yield True
+    finally:
+        _PAIR.reset(token)
+        with _COND:
+            _HELD.pop(ticket)
+            _COND.notify_all()
 
 
 def others_gb():
@@ -100,6 +132,9 @@ def _wait_turn(label, need_gb):
 @contextmanager
 def reserved(label, need_gb):
     """Holds `need_gb` GiB for the calling thread while the block runs, after waiting for it to fit (`fits`)."""
+    if _PAIR.get():
+        yield
+        return
     need_gb = max(float(need_gb or 0.0), 0.0)
     me = threading.get_ident()
     _wait_turn(label, need_gb)

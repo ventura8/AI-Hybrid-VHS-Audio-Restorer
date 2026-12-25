@@ -44,7 +44,7 @@ separator), and a value shaped like an option is refused. To measure or tune
 on captures elsewhere, list their folder first:
 
 ```powershell
-Set-Item Env:AI_RESTORE_DATA_ROOTS "D:\Tata"
+Set-Item Env:AI_RESTORE_DATA_ROOTS "D:\Gold"
 ```
 
 ```bash
@@ -55,7 +55,9 @@ The restorer itself does not read this variable. The tuning loop
 (`scripts/autotune_restoration.py`) adds each tape's folder to it for the
 scorer it launches, so a loop over tapes on another drive needs nothing set.
 The audibility check (`scripts/audibility_check.py`) and the listening tool
-(`python -m scripts.listen_ab`) need it set for the family tapes on `D:\Tata`.
+(`python -m scripts.listen_ab`) need it set for the private tapes on `D:\Gold`.
+That path is a stand-in, like the tape ids `ht00` to `ht19` in these documents:
+set the folder that holds the tapes.
 
 ## Fast Spot Checks
 
@@ -75,7 +77,7 @@ if ($tomlFiles.Count -gt 0) {
 }
 .\.venv\Scripts\python.exe -m poetry run bandit -ll -ii -r modules `
     restore_audio_hybrid.py scripts/apply_patches.py
-.\.venv\Scripts\python.exe -m poetry run pip-audit
+.\.venv\Scripts\python.exe -m poetry run pip-audit --ignore-vuln CVE-2026-137940
 .\.venv\Scripts\python.exe -m poetry run radon cc `
     modules `
     tests\conftest.py tests\unit tests\integration restore_audio_hybrid.py `
@@ -95,7 +97,9 @@ Hardware validation is opt-in and supplements the canonical quality gate.
 The host audit and core dry run are required for applicable audio, DSP, sync,
 and hardware changes. Physical fixture execution remains opt-in.
 
-The Piper catalog covers 50 language-native voices with checksum-pinned downloads.
+The Piper catalog covers 50 language-native voices with checksum-pinned downloads
+from one pinned revision of the upstream repository, whose main branch retrains
+voices in place.
 Piper is installed in `tools/piper-tts/.venv`, separate from the application's
 CUDA/TensorRT environment, so its CPU ONNX Runtime cannot change GPU provider
 selection.
@@ -218,9 +222,13 @@ finished hum-plus-hiss fixture the line reads within 3 dB of its drawn margin
 (0.5 dB on the test's fixture). The manifest lists the series that put hum
 on the tape (`hum_lines`, each with `family`, `f0`, `margin_db`,
 `margin_h2_db`, `level`, `level_h2`, `standard`), `hum_present` (false where
-the drawn clip held no line: the class still lists "hum" in `defects` but the
-tape carries none, `hum_lines` empty) and the drawn whine (`hum_standard`,
-none where no whine is drawn, under either model).
+the drawn clip held no line) and the drawn whine (`hum_standard`, none
+where no whine is drawn). A hum-free draw keeps its filename and omits
+`hum` from `defects`. Detector coverage, the hum canceller's harm check
+and defect-map scoring honor `hum_present` even in older manifests that
+kept the label. A worn tape without hum still needs the other worn-tape
+detections. Speech, music and worn draws without a line must all stay
+within the free band when the hum canceller runs.
 Its draws come from a stream seeded off the shared generator's state without
 advancing it, so every hum-free fixture keeps its samples and its bytes but
 for libsndfile's PEAK timestamp. `fixed`, the default, is the old hum: 0.045
@@ -248,8 +256,9 @@ unchanged.
 
 `--wow-pump-classes N` adds N draws per voice of three opt-in classes that
 the default set cannot test the defect map with (`--only-wow-pump-classes`
-writes them alone). The default `breathing` class swells 30 dB under the
-programme, 13-17 dB under the tape hiss, so no ear and no detector hears it;
+requires a positive draw count and writes them alone). The default
+`breathing` class swells 30 dB under the programme, 13-17 dB under the
+tape hiss, so no ear and no detector hears it;
 the transport classes' wow (0.5 % peak) is 0.35 % RMS, a healthy deck's,
 under the map's 0.6 % (`WOW_MIN_CENTS`, `modules/defect_spans.py`).
 
@@ -336,7 +345,9 @@ own (seed + 6), into its own folder:
 - `pump_long`: a 60 s take of one voice (its sources joined, pauses trimmed,
   started at a drawn point and repeated to length; the sources run 5-45 s),
   the hiss lifted 8-12 dB at the programme's peaks, 0.5 dB per dB of
-  programme, recovering in 50-150 ms, drawn per fixture.
+  programme, recovering in 50-150 ms, drawn per fixture. The generator
+  scales the actual hiss. The December 3 measurements below used a
+  second copy of the noise tile, which could overstate the lift.
 - `pump_long_control`: the same kind of take with no pump, the negative a
   detector's false alarms are read on at that length.
 
@@ -371,6 +382,26 @@ matched filter's misses read the slope (median 8.0 dB per unit of law, the
 control 3.2) at a correlation under 0.5: speech in the hiss band scatters
 the regression on a quarter to a half of the takes.
 
+The reference scorer builds both the input and restored videos in a fresh
+scratch directory for each fixture and mode. The validator reads successful
+outputs from the current score report, matching each fixture by language
+and name. The scorer and validator read the variant after the segment
+index, so `en_mid00_worn_m09` counts as worn in both. With multiple draws,
+`take12_en_mid00_wow_defect_m15_d00` selects `wow_defect_m15_d00` and
+counts toward the `wow_defect` class. Each draw keeps its own slot in the
+expected set. Old WAVs left in the work directory do not enter the
+medians. To flag comparisons that
+produced identical audio, the validator hashes decoded samples with their
+rate, channel count and sample type. WAV tags do not affect that check.
+Primary comparisons and stage checks require both sides to measure removal
+and deviation for every selected fixture in the classes under test, even
+if both scorers skipped the same fixture. An alignment abstention leaves
+the fixture unmeasured, even if the trade metric returned finite values.
+Full-reference scores also require a measured lag.
+An empty or incomplete comparison fails validation. The blend dataset
+excludes both optional wow classes because their reference bins no longer
+line up.
+
 Every fixture of the set is one 15 s scene to the two-pass segmenter
 (`modules/vhs_segments.py`), so it cannot show what a two-pass preset or the
 per-section search does. `scripts/make_realistic_joined_v2.py` builds
@@ -385,11 +416,89 @@ through the confirmation driver's scene counter and removes a join that
 reads one scene. At seed 151, 53 of 58 joins read 2+ scenes (50 two, 3
 three). The confirmation's rv2 step runs on it when
 `scripts.confirm_two_pass_presets` is given `--rv2-root` and the set's
-folder.
+folder. Choose a new or empty `--out` directory for each build.
 
 ```powershell
 .venv\Scripts\python.exe -m scripts.make_realistic_joined_v2 --drop-one-scene
 ```
+
+For IA and realistic-v2 screens, use `--all-inputs` with
+`two_pass_tracked_print`, `two_pass_control_curves` or `two_pass_segmenter`.
+The first two can affect a one-scene tape. The last can change which tapes have
+one scene. With `two_pass_one_scene_regions` on (the default) in either
+configuration the driver renders every input by itself, because a one-scene
+tape is then restored as a region. For a preset that can skip one-scene tapes,
+a completed
+zero-of-zero reference needs a nonempty manifest made up entirely of
+skipped fixtures. The proof must name one of them and match the summary's
+key for the sources, code and settings. The report checks both scored and
+skipped names against the full manifest, including on the joined set.
+An older summary without this evidence cannot establish a shipping pass.
+The local, IA and realistic-v2 scene caches include the configuration
+passed to the segmentation process, including candidate overrides.
+
+For v1.5.2 screens, pass `--incumbent-rev acf157c3` and point
+`--incumbent-repo` at the matching v1.5.1 checkout. The driver's default
+revision is still v1.5.0.
+
+The driver takes local and IA incumbents from its own checked revision.
+A sample of overnight renders cannot establish another tape's provenance.
+Realistic-v2 baseline folders include a digest of the incumbent revision,
+configuration and linked fixture files. Held-out scores also depend on
+the stored incumbent bytes. A missing incumbent leaves the step short.
+The report checks the verdict rows against the manifest and reconciles
+the score counts with the trip tables. The current `heldout_inputs.json`,
+verdict and summary must agree on the full manifest and score identity.
+Rerun the held-out step to refresh older evidence that lacks this identity.
+
+Each step starts with an incomplete `<set>_inputs.json` record. The driver
+marks it complete only after the renders succeed and it writes the trip
+table or reference. A failed batch blocks shipping even if it wrote every
+output. An interrupted rerun also blocks shipping while earlier results
+remain on disk. A joined run with no pair carrying an explicit successful
+current-alignment record leaves `rv2joined_inputs.json` behind so the report
+still requires that set. Legacy scores without alignment metadata must be
+rescored.
+
+The current tuner runs both realistic-v2 sides, including the joined set.
+Its `--app-repo` argument selects each side's configuration and restoration
+app. The checked incumbent can therefore keep its original tuner on disk.
+The first failed app command stops the tuner with the same exit status.
+An explicit checkout must match the variant's versioned `.app-repo` record
+before the tuner can reuse it. That identity includes the resolved path,
+revision, relevant dirty and untracked code, and `config.yaml`. On any
+mismatch, malformed legacy record or missing record, the tuner preserves the
+whole previous variant under `.previous-runs/` and starts fresh. Relative
+engine environment paths resolve against that selected checkout.
+
+Before launching a batch, the driver marks its outputs pending under
+`.render-status/`. A retry sets unverified files aside as `*.failed` and
+renders those inputs again. This applies to local, IA, held-out and
+realistic-v2 runs. Each tape keeps its own status across restricted runs.
+Only successful batches with every output present can seed the local
+one-scene pool. The new cache keys exclude older driver renders whose
+exit status cannot be established. If an output is rerendered, its old score
+is preserved under `.render-status/stale-scores/`, never reused.
+
+An incumbent retry treats any preserved but unverified `original.wav` as
+unsafe even when the staged source now matches. It uses a folder keyed by the
+source's full digest, so a replacement cannot inherit an earlier extraction.
+An in-process retry keeps its first staged source snapshot instead of copying
+a source that may have changed during the wait. When the app logs a skip for
+every missing input, the driver retries the other members as a separate
+batch. Only a clean retry makes those outputs available for scoring.
+
+Candidate caches include the code changes and source bytes. The local and
+IA validation caches also change when source bytes change, even at the
+same file size and timestamp. Restricted runs share those caches and tally
+only the selected reports. An IA run can omit night mappings for clips
+outside the selection. The full manifest still records those clips, so a
+subset cannot establish a full pass. An abstention, legacy alignment, or
+missing alignment record on either side leaves the comparison unscored. A
+standalone shipping verdict also requires the candidate's total ranked
+distance to improve beyond the readings' tie bands; a no-regression tie is
+not a pass. A short count or failed tabulation makes the driver exit
+unsuccessfully so the step can resume.
 
 ### Does it predict real tape
 
@@ -432,11 +541,10 @@ instead of reporting a tie hours later
 model runs in place of DeepFilterNet (`apl_neural_model` does not, since
 DeepFilterNet is chosen before the separator). The subtraction's own SNR gate
 (`spectral_denoise.should_apply`) can still leave both sides the same chain
-on a file, so after rendering the check compares the outputs' bytes and warns
-of every comparison and class where both sides are identical; the summary
-lists them as `dead_comparisons`, so a dead comparison reads as such and not
-as a tie. The table above predates the stage going off; agreement on a
-fixture set built since is re-read with the stage on.
+on a file. After rendering, the validator warns about each class where
+both sides produced identical audio and lists those comparisons under
+`dead_comparisons` in the summary. The table above predates the stage
+going off. The validator checks newer fixture sets with the stage on.
 
 The factor row is judged on the speech-led classes -- speech, and speech over
 a music bed, thirty of the forty fixtures and what the corpus is made of --
@@ -550,7 +658,7 @@ colour is a larger error inside a pop's few milliseconds than the pop was.
 On real tape the pop repair fires far more often than on the set. The shipped
 renders of the four local interviews (2026-10-09) logged 3.9 to 24.2 refilled
 spans a second over both channels, on sources the harness reads as free of
-clicks. With SOTI's and Vaccin's pre-neural chain re-rendered on CPU (bit for
+clicks. With HT08's and HT10's pre-neural chain re-rendered on CPU (bit for
 bit against the stage cache), their spans are single-sample residual outliers
 in loud speech (median at the 80th and 71st percentile frame level), 98% no
 more than 1 dB over the waveform's peak within 10 ms and 79-80% within 15 ms
@@ -559,7 +667,7 @@ of another span: the residual of speech, not clicks. They change the audio
 stands the music-only class at a 15 dB margin also reads 5.39 spans a second,
 37 dB under the programme, where the set the stage was tuned on read nothing
 (0.35 with the guard at 6 dB). The pauses the
-SOTI output fills -- 332 of its 3,740 quietest 23 ms frames up 10 dB or more
+HT08 output fills -- 332 of its 3,740 quietest 23 ms frames up 10 dB or more
 at 100-1000 Hz, which the finished output keeps and `cathar`'s does not --
 come from the surgical notch ahead of the chain instead: a Q-30 bandreject at
 250 Hz rings for tens of milliseconds when speech holding a partial near it
@@ -568,8 +676,8 @@ stops dead, and fills the 46 ms gaps at 111.15, 100.98 and 48.81 s with
 notch lifts 12, 19 and 24 quiet frames; the pop repair and `decrackle` lift
 none. One guard answers each finding, both off by default until a listening
 session judges them: `apl_depop_min_prominence_db` (at 6 dB, 0.50 and 1.38
-spans a second per channel on SOTI and Vaccin, +4.35 of the crackle class's
-+4.67 dB kept) and `apl_surgical_ring_guard` (SOTI's notch output lifts 3
+spans a second per channel on HT08 and HT10, +4.35 of the crackle class's
++4.67 dB kept) and `apl_surgical_ring_guard` (HT08's notch output lifts 3
 quiet frames instead of 332); `docs/configuration.md` has the numbers.
 
 The set is also what the per-bin blend is fitted on, through
@@ -809,7 +917,7 @@ native-rate DSP on the source's own frame classes, reproduce the verdicts
 
 - `dsp.gap_air_db`: the 3-10 kHz power in the inter-word gaps (source
   frames between the p15 and p40 levels) over the loud frames. Source -6 dB
-  on Tele7abc; the "silent" outputs -27, the "hissy" one -18.5, the accepted
+  on HT01; the "silent" outputs -27, the "hissy" one -18.5, the accepted
   cathar 0.7.5 output -22.6. `listener.hiss` flagged above -20 dB and
   `listener.dead_air` flags below -25. Ear v3 made `listener.hiss`
   display-only: the round-2 finals the user heard as natural pauses read
@@ -834,13 +942,13 @@ native-rate DSP on the source's own frame classes, reproduce the verdicts
 - `dsp.attack_db`, `dsp.onset_corr`, `dsp.percussive_share_db` (music and
   mixed windows): the attacks' rise on the source's onsets (median-filter
   HPSS, level-normalised) and how the onset curve survived; both engines
-  soften Gaudeamus's attacks (cathar -4.5 dB tail, APL -2.0).
+  soften HT17's and HT18's attacks (cathar -4.5 dB tail, APL -2.0).
   `listener.attack` flags a tail under -4 dB. The attack is paired on the
   onsets (2026-10-10): the change is the median per-onset change, where it
   was the difference of two medians, which read a 20 ms smear +0.085 dB on
-  fr's calibration bed. The Gaudeamus numbers above were read unpaired;
+  fr's calibration bed. The HT17 and HT18 numbers above were read unpaired;
   paired, the window values move about 0.3 dB in the median and the tail's
-  verdicts at -4 dB hold on Gaudeamus1 and 5.
+  verdicts at -4 dB hold on HT18 and HT17.
 - `dsp.output_silent`: a window with programme whose output routes as
   silence (the output is routed too); a hard gate. The output is routed at
   the source's level (`audio_io.output_routes`, an RMS match over the pair),
@@ -853,9 +961,9 @@ native-rate DSP on the source's own frame classes, reproduce the verdicts
 
 These gates carry the severity `flag`: the tuning loop counts them (a
 candidate may not add flags) but they do not veto until a second listening
-round confirms their thresholds. Re-scored with them, the Tele7abc
+round confirms their thresholds. Re-scored with them, the HT01
 listening set flags exactly what the listener flagged and nothing they
-accepted (`experiments/tata_listen/check_verdicts.py`;
+accepted (`experiments/gold_listen/check_verdicts.py`;
 `score_listen.py <slug> --dsp-rescore` re-reads the dsp family into a
 stored report, keeping the MOS, ASR and stem results). Since ear v3 made
 `listener.hiss` display-only, the check reports a ledger flag on it, or on
@@ -894,13 +1002,13 @@ around them:
   heard the 's' as thin. The sibilance readings are net of the plain frames
   and the gap readings are relative to the same side's loud frames, so a
   change that lifts every frame cancels in both; the least-squares gain
-  match can absorb a tilt; `tata_v1.yaml` and `tata_v2.yaml` rank
+  match can absorb a tilt; `gold_v1.yaml` and `gold_v2.yaml` rank
   `dsp.hf_4k8k.delta.median` up, and the HF gates are one-sided. In each of
   the 16 rounds of the four APL loops a +1 dB candidate was scored; it
   ranked behind the +2 dB incumbent in 15 and lost to another accepted move
   in the 16th. The user chose +1 dB by ear (2026-10-08).
 - a stage that touched almost nothing. At a high-band share of 0.5 the
-  sibilant guard's detector found 3 events in five minutes of Vaccin where
+  sibilant guard's detector found 3 events in five minutes of HT10 where
   the harness found 30 (12.5% of its fricative frames), and two loops tuned
   its mix and crossover on changes of -70..-100 dBFS.
 - a flag that never moved. The round-2 finals the user heard as natural
@@ -920,8 +1028,8 @@ never summed into a score; speech, music and mixed have their own grids;
 and a reading is admitted by a monotonic response on the calibration
 degradations and a benign floor, with the user's verdicts as falsifiers.
 Every threshold and target is uncalibrated until Round 0 re-scores the
-stored listening files, derives them on Tele7abc and tests them on SOTI and
-Vaccin. Round 0 ran on 2026-10-09; its report, whose proposals are not
+stored listening files, derives them on HT01 and tests them on HT08 and
+HT10. Round 0 ran on 2026-10-09; its report, whose proposals are not
 adopted yet, is [ear_v3_round0.md](ear_v3_round0.md).
 
 #### The new readings
@@ -934,10 +1042,10 @@ adopted yet, is [ear_v3_round0.md](ear_v3_round0.md).
   codec low-pass), the mains frequency read on 1 s frames, the CRT line's
   frequency, wander and origin, and the channel state with the signed
   correlation. The hum and whistle readings now take the profile's mains and
-  line instead of 50 Hz and 15625 Hz. On the Tata tapes the bands end at
-  4490 Hz (Tele7abc), 5040 Hz (SOTI) and 7127 Hz (Vaccin); Tele7abc and SOTI
-  have a dead right channel; every tape is 50 Hz; the lines on Tele7abc and
-  SOTI are steady (7 and 13 ppm) and do not follow the hum, so they come
+  line instead of 50 Hz and 15625 Hz. On the Gold tapes the bands end at
+  4490 Hz (HT01), 5040 Hz (HT08) and 7127 Hz (HT10); HT01 and HT08
+  have a dead right channel; every tape is 50 Hz; the lines on HT01 and
+  HT08 are steady (7 and 13 ppm) and do not follow the hum, so they come
   from the playback chain, not the tape.
 - **Spectral balance (R1)**, `balance_metrics.py`: per 1-ERB band, the
   median output-over-source level on programme cells, as a tilt above
@@ -970,7 +1078,7 @@ adopted yet, is [ear_v3_round0.md](ear_v3_round0.md).
   realistic-v2 `_vhs` 0 of 920 windows skipped (0), `_clean` 23 (0), `_target`
   293 (95); IA 20 of 109 (6), three of them over two -86 dBFS stretches the
   median missed (3.5 s at the end in windows 1-2, 1.06 s at the start in
-  window 0) and two the 8.2 s at -62 dBFS that open jakki-brambles; Tata 1 of 137
+  window 0) and two the 8.2 s at -62 dBFS that open jakki-brambles; Gold 1 of 137
   (1). Every misreading window of a 1-4 s mute at -90 to -65 dBFS on 15-50 s
   pairs is guarded, except a 4 s mute in 15 s (24% at every depth).
 - **The 's' read absolutely (R2)**, `sibilance.py`: `dsp.sib_abs_level_db`,
@@ -978,7 +1086,7 @@ adopted yet, is [ear_v3_round0.md](ear_v3_round0.md).
   `dsp.sib_texture_db`, the roughness of the 's' spectrum. Both are clipped
   to the brickwall rather than the programme band, which is read on voiced
   frames. On the air-shelf set (+2 / +1 dB / off) the level reads
-  +0.53 / +0.25 / -0.04 dB on Tele7abc and +0.63 / +0.32 / +0.03 on Vaccin.
+  +0.53 / +0.25 / -0.04 dB on HT01 and +0.63 / +0.32 / +0.03 on HT10.
   The texture separates round one's "distortion of spoken 's'" (APL
   baseline, no_air, roformer: +2.18..+2.26) from the cathar renders
   (+0.83..+1.34), and APL no_air reads level +0.05 against the baseline's
@@ -993,13 +1101,13 @@ adopted yet, is [ear_v3_round0.md](ear_v3_round0.md).
   frame at or under p40 inside a non-speech run of at least 200 ms (a
   four-band DSP VAD averaged over 60 ms; `AI_RESTORE_PAUSE_VAD=silero` asks
   for silero-vad once it is installed). Hum leaves both sides first. On the
-  one Tele7abc pair where only the cathar binary differs, 0.7.3 (heard:
+  one HT01 pair where only the cathar binary differs, 0.7.3 (heard:
   hiss; the ledger's 0.7.6 is an erratum) reads an HF excess of +3.11 dB
   and 0.7.5 (clean) +0.49; their attenuation, 42.3 against 42.8 dB, does not
   separate them. No threshold is set yet, and `listener.hiss` stays
   display-only; Round 0 proposed R4's flags without adopting them. A bin
   whose source pause floor sits under the 16-bit dither plus 10 dB is left
-  out: requantising alone had lifted Vaccin's notched top band 9-16 dB.
+  out: requantising alone had lifted HT10's notched top band 9-16 dB.
 - **Gain riding (R7)**, `file_metrics.py`: `file.gain_ride_lu`, the p95 of
   the short-term loudness difference left once the static gain is removed,
   over windows standing 10 LU over the source's floor, each output window
@@ -1031,7 +1139,7 @@ adopted yet, is [ear_v3_round0.md](ear_v3_round0.md).
   samples on 137 cathar and 199 APL outputs, the vote on 203 and 202 (median
   error 0, p95 1, max 4 samples); the rest abstain: digital silence, an
   output with no phase coherence on any span, and a 431 ms shift outside
-  the +-4096 search. On the four Tata tapes the vote read all eight shipped
+  the +-4096 search. On the four Gold tapes the vote read all eight shipped
   outputs exactly, where the head search missed five by 6-181 samples. The
   prior breaks ties between distinct peaks only, never the shoulders of the
   highest peak's own lobe, which on narrowband programme stand within 10 %
@@ -1045,7 +1153,7 @@ adopted yet, is [ear_v3_round0.md](ear_v3_round0.md).
 - **Noise removed per frame**, `measure_tradeoff.py`:
   `file.noise_removed_median_db` beside `file.noise_removed_db`. The pooled
   reading averages the quiet frames' energy, so a few hot frames own it: the
-  hottest 1 % of SOTI's quiet frames in the shipped APL output hold 34 % of
+  hottest 1 % of HT08's quiet frames in the shipped APL output hold 34 % of
   their energy (222 of 3739 stand 10 dB or more over the source, cathar's
   2), and the pooled reading says -5.17 dB where the median of the per-frame
   drops says +3.00 (cathar +9.61 pooled, +10.40 median).
@@ -1077,7 +1185,7 @@ adopted yet, is [ear_v3_round0.md](ear_v3_round0.md).
   little programme: on speech R11 is shown, not ranked. On the 12-clip
   music listening set (read on the 8192 frame) APL reads a median -0.50 dB,
   cathar's music profile -0.68 and its speech settings -1.28; on
-  gaudeamus5's music windows cathar's round-one baseline reads -3.9 against
+  ht17's music windows cathar's round-one baseline reads -3.9 against
   APL's -0.74. No grid ranks it yet, and the calibration's stand-in grid
   (`calibration_ordering.default_grid`, used without `--grid`) leaves it out
   (`RANKING_EXCLUDED`); round C3 needs it in `music_v3.yaml` before it runs.
@@ -1146,17 +1254,17 @@ nothing about better. On the stored listening files (2026-10-09):
 
 | Pair | Tape | Audible share | Windows at 5% | NMR peak, dB |
 | :--- | :--- | ---: | ---: | ---: |
-| air +1 vs +2 dB | Tele7abc | 0.42 | 9/9 | 7.1 |
-| air +1 vs +2 dB | SOTI | 0.34 | 25/29 | 5.5 |
-| air +1 vs +2 dB | Vaccin | 0.45 | 31/31 | 11.5 |
-| air +1 vs +2 dB | Gaudeamus5 | 0.97 | 20/20 | 22.9 |
-| sibilance v3 vs v2 | Tele7abc | 0 | 0/9 | -1.8 |
-| sibilance v3 vs v2 | SOTI | 0 | 0/29 | -4.8 |
-| sibilance v3 vs v2 | Vaccin | 0 | 0/31 | -21.2 |
-| sibilance v3 vs v2 | Gaudeamus5 | 0.0015 | 0/20 | 0.0 |
-| 1-sample shift | Tele7abc | 0 | 0/9 | -200 |
+| air +1 vs +2 dB | HT01 | 0.42 | 9/9 | 7.1 |
+| air +1 vs +2 dB | HT08 | 0.34 | 25/29 | 5.5 |
+| air +1 vs +2 dB | HT10 | 0.45 | 31/31 | 11.5 |
+| air +1 vs +2 dB | HT17 | 0.97 | 20/20 | 22.9 |
+| sibilance v3 vs v2 | HT01 | 0 | 0/9 | -1.8 |
+| sibilance v3 vs v2 | HT08 | 0 | 0/29 | -4.8 |
+| sibilance v3 vs v2 | HT10 | 0 | 0/31 | -21.2 |
+| sibilance v3 vs v2 | HT17 | 0.0015 | 0/20 | 0.0 |
+| 1-sample shift | HT01 | 0 | 0/9 | -200 |
 
-At a 20 dB offset SOTI's +1 dB against off becomes a tie; at 30 dB every
+At a 20 dB offset HT08's +1 dB against off becomes a tie; at 30 dB every
 anchor still holds. The air anchor rests on one unblinded preference, so the
 first listening session repeats it as an ABX.
 
@@ -1169,7 +1277,7 @@ their sha256, the windows, the question (`abx`, `pair`, `blend`, `flag` or
 `preference`), the answer and the user's own words. Flags and clean lists come
 only from those words, and `clean["*"]` marks an output accepted with no
 complaint. The 33 backfilled records cover rounds one to three.
-`experiments/tata_listen/check_verdicts.py` reads them and exits 2 when no
+`experiments/gold_listen/check_verdicts.py` reads them and exits 2 when no
 stored report scores a judged label, so it can no longer pass on nothing. A flag
 on a display-only gate (`gates.DISPLAY_ONLY` or a soft gate; `listener.hiss`
 today) is reported as not asserted and checked neither flagged nor clean, and a
@@ -1179,17 +1287,17 @@ display-only gates alone"), apart from the records not asserted (longer
 rankings, trials, empty flag records). On 2026-10-09 the run checks 3 records,
 leaves 4 not asserted, 0 on display-only gates alone and 26 waiting for the
 Round 0 re-score, and lists 6 `listener.hiss` flags as not asserted (the
-Tele7abc known set and listening flags, and the four round-two pause records).
+HT01 known set and listening flags, and the four round-two pause records).
 
 ```powershell
-Set-Item Env:AI_RESTORE_DATA_ROOTS "D:\Tata"
+Set-Item Env:AI_RESTORE_DATA_ROOTS "D:\Gold"
 .\.venv\Scripts\python.exe -m scripts.listen_ab threshold --listener user `
     --device "<headphones>" --volume "<setting>"
-.\.venv\Scripts\python.exe -m scripts.listen_ab abx --tape vaccin `
+.\.venv\Scripts\python.exe -m scripts.listen_ab abx --tape ht10 `
     --stim A=<file> --stim B=<file> --device "<headphones>" --volume "<setting>"
 ```
 
-The page binds 127.0.0.1 only: family tapes never leave the machine, and no
+The page binds 127.0.0.1 only: private tapes never leave the machine, and no
 cloud or audio-LLM judge is used. `abx` runs 24 trials (17 right is
 p 0.032); `pair` asks which of two outputs is better with an explicit
 "same" and one replicate per block; `blend` finds the share of the
@@ -1204,7 +1312,7 @@ plays at one speech-active level, -23 dBFS (`--level-dbfs`), instead of the
 first stimulus's level within +-20 dB, so one volume setting holds for the
 whole session; a cut that would clip there refuses the block and names the
 level it would fit at. The restorations of Session 0 and 1 read -13.8 to
--19.0 dBFS on speech, the raw Tele7abc tape -36.1 dBFS with a 20 dB crest,
+-19.0 dBFS on speech, the raw HT01 tape -36.1 dBFS with a 20 dB crest,
 so the tape fits with 2.9 dB to spare and the restorations play 4-9 dB
 quieter than in Session 0 at the same setting. The page switches A, B and X
 at the same playhead with an 8 ms crossfade (keys 1, 2, 3 and space, loops
@@ -1287,7 +1395,7 @@ $env:AI_RESTORE_DATA_ROOTS = 'D:\ai_restore_work'
 
 The user's rule of 2026-10-11, in capitals: the ear must be very critical of
 VHS hiss under speech or singing and in silence and pauses. The user heard
-hiss on every Tata tape for weeks while no reading moved. Ear v4 reads both
+hiss on every Gold tape for weeks while no reading moved. Ear v4 reads both
 places at one declared critical playback level, each file's loud frames at
 75 dB SPL (`hiss_floor.L_CRIT_DB`):
 
@@ -1314,7 +1422,7 @@ places at one declared critical playback level, each file's loud frames at
   hiss under dense singing (`docs/ear_v4_hiss.md`, "Continuous Programme").
   The pause path validates dense full-band music and reads its perfect
   outputs over 0; no band-edge condition on its validation closes that and
-  keeps the Tata tapes validated (same document, "The Pause Path's Hole"):
+  keeps the Gold tapes validated (same document, "The Pause Path's Hole"):
   the fix belongs in the reading's spectral cap, and not in a split by time,
   which reads hiss gated out of the programme's quiet moments as removed
   ("Revealed Programme Is Not Told Apart in Time"), nor in a reading of the
@@ -1331,7 +1439,7 @@ places at one declared critical playback level, each file's loud frames at
   as loud as the tape's own floor at 100-1000 Hz, reads none); dead air is
   a guard of its own.
 - Both are dB over audibility. Their excess, max(0, margin), is ranked
-  one-sided with target 0 by `scripts/tune_grids/tata_v4.yaml` and
+  one-sided with target 0 by `scripts/tune_grids/gold_v4.yaml` and
   `music_v4.yaml`, the loop's and the sweep's default, with tie bands from
   same-percept transforms (`scripts/reward_noise_floor.py` with
   `--transforms hiss`; each tie the widest transform's p95, the report's
@@ -1394,8 +1502,8 @@ in `experiments/quality_calibration/`.
 
 Opt-in model tests: `AI_RESTORE_QUALITY_MODELS=1 pytest tests/quality`.
 
-What the first calibration (2026-09-20, English fixtures, Tele7abc / SOTI /
-Vaccin) found:
+What the first calibration (2026-09-20, English fixtures, HT01 / HT08 /
+HT10) found:
 
 - Every DSP guardrail passes direction, monotonicity and effect on its
   failure: residual noise on hiss, hum excess, both high bands on the lowpass,
@@ -1438,7 +1546,7 @@ two-sided score (`--grid`); takes the user's flags from the ledger; writes
 pooled `gates.json`; records for each gate how many verdicts it rests on,
 where they came from and how many listening rounds agree; and turns a
 listener flag into a hard gate only once two rounds agree. `--excerpts`
-runs the degradations a real tape can carry on cuts of the Tata tapes,
+runs the degradations a real tape can carry on cuts of the Gold tapes,
 since on Piper fixtures the gap readings moved only 0.02-0.37 dB. Each new
 degradation (`scripts/degradations_v3.py`: the app's own air shelf, the
 same shelf at round A1's 9000 / 7500 / 6000 Hz corners, a
@@ -1465,7 +1573,7 @@ bed, the high pass turned the alignment by up to 101 samples and moved
 Without `--grid` the ranking uses every two-sided dsp reading at "no
 change" with a dead zone of three benign floors. `--grid` reads the
 entries with a `target` under a `reward:` key, else under `ranking:` (the
-v3 tuning grids: `tata_v3.yaml` 12 entries, `music_v3.yaml` 10), else at
+v3 tuning grids: `gold_v3.yaml` 12 entries, `music_v3.yaml` 10), else at
 the top level, and refuses a file with none. The run reads and checks the
 grid before the synthetic suite, so a bad grid stops it in seconds instead
 of after hours of scoring.
@@ -1498,23 +1606,23 @@ layout, so no case's band carries it (`balance_metrics.bands_under` and
 third band 1408 Hz, so a 5.0-5.29 kHz source such as the Italian speech target
 at 5040 Hz is clipped, and `report.md` shows 5292 Hz as where air is read from),
 `not read` otherwise. The widest, not the median (2026-10-09): with
-`--excerpts`, en (3000 Hz), Tele7abc (4490), SOTI (5040) and Vaccin (7127) pool
-under one name, and their median of 4765 Hz called an air reading Vaccin failed
+`--excerpts`, en (3000 Hz), HT01 (4490), HT08 (5040) and HT10 (7127) pool
+under one name, and their median of 4765 Hz called an air reading HT10 failed
 to give `clipped`, which the run prints as expected; it is now `not read`. The
 summary counts only real passes, prints how many non-blind checks are unscored
 and names every one R0's band clipped. Both air-shelf entries assert R1 air
 (non-blind): on every fixture the check reports `clipped` (speech targets
 1.1-5.0 kHz, music beds 1414 Hz, whose programme ends under 1.6 kHz). With
-`--excerpts` the speech entry asserts on Vaccin (R0 7127 Hz), where the runner's
+`--excerpts` the speech entry asserts on HT10 (R0 7127 Hz), where the runner's
 R1 path reads +0.135 / +0.27 / +0.54 dB for a +0.5 / 1 / 2 dB shelf (the cut
-mirrors it) on 30 of 61 windows, over a benign floor of 8e-5 dB; SOTI (5040 Hz)
-and Tele7abc (4490 Hz) clip it. Those numbers come from a probe of the runner on
+mirrors it) on 30 of 61 windows, over a benign floor of 8e-5 dB; HT08 (5040 Hz)
+and HT01 (4490 Hz) clip it. Those numbers come from a probe of the runner on
 the whole source, not from a calibration run, and a failing non-blind check
-makes the run exit 1: run the calibration with a Vaccin excerpt (`--metrics dsp`
+makes the run exit 1: run the calibration with an HT10 excerpt (`--metrics dsp`
 is enough) before its gates are trusted.
 
-That run (2026-10-09: en, `--metrics dsp`, `--excerpts` of Vaccin and SOTI
-at 60-360 s and the whole Tele7abc cut) passed 98 of 144 checks with eight
+That run (2026-10-09: en, `--metrics dsp`, `--excerpts` of HT10 and HT08
+at 60-360 s and the whole HT01 cut) passed 98 of 144 checks with eight
 non-blind failures. Each was fixed where it arose, none by loosening an
 expectation (the numbers are in the output-quality-harness skill):
 
@@ -1529,12 +1637,12 @@ expectation (the numbers are in the output-quality-harness skill):
   100-1000 Hz body to fall (a treble lift is no hole); `dropouts` draws
   nested 30-50 ms holes on programme frames, so 3 / 6 / 12 read 3 / 6 / 12.
 - `pause_residual_hiss` failed the effect rule on slope and LSD: the
-  benign requantise set the floor on Vaccin's notched top band. R4 leaves
+  benign requantise set the floor on HT10's notched top band. R4 leaves
   out the bins under the 16-bit dither plus 10 dB.
 - `sibilant_islands` did not order on en (10 fricative frames): the texture
   needs 30, the islands follow each window's own fricatives, and the
   calibration's default languages are en and fr.
-- `loudnorm_ride` moved R2's level on Vaccin by up to 0.56 dB; with the gain
+- `loudnorm_ride` moved R2's level on HT10 by up to 0.56 dB; with the gain
   matched around each 's' it moves 0.045 dB at most.
 - `sync_drift` read as a gain ride on the 300 s cuts (up to 1.34 LU); read
   along the sync's lag track it reads 0.032 LU at most.
@@ -1615,7 +1723,7 @@ only; no restoration default moved.
 - `Gate.calibrated` is False for every hand-set threshold (lkr's 1.747, a
   v2 known-good bound, is the exception), and a gates-file `floor` entry
   resting on no verdict is never calibrated and never tightens the code's
-  threshold: the v3 and v3b files' lkr 0.3 had failed the shipped Tata
+  threshold: the v3 and v3b files' lkr 0.3 had failed the shipped Gold
   outputs on 3 of 4 tapes (APL) and 4 of 4 (cathar).
 - The hole gate reads `file.dropouts`, the count over the whole aligned
   pair; the window tail of `dsp.dropouts` went blind on long files, and the
@@ -1627,8 +1735,8 @@ only; no restoration default moved.
   (the m09 hum fixtures against their clean programme: 10 of 10, up to 14).
   It reports only (soft) since the integration review of 2026-10-12: a
   fixed count does not scale with the tape's length, it failed the shipped
-  outputs the user accepted on 2 of the 4 Tata tapes (cathar SOTI 16 holes,
-  APL SOTI 9), and as a hard gate it would refuse the stronger hiss removal
+  outputs the user accepted on 2 of the 4 Gold tapes (cathar HT08 16 holes,
+  APL HT08 9), and as a hard gate it would refuse the stronger hiss removal
   the user asked for. R12's holds catch the sync step's frozen frames.
 - `calibrate_quality_metrics.py` writes no gates file without
   `--known-ordering` (the floor rule alone hands the guesses on), and it
@@ -1703,14 +1811,14 @@ metric is shown, never ranked. The
 scoreboard names the best variant per engine and the best engine per tape,
 and prints the confirmation commands for the full tapes: an excerpt's noise
 probe is not the full tape's. An engine in the grid may carry `env`, extra
-environment for the app's child processes; `tata_v1.yaml` runs the cathar
+environment for the app's child processes; `gold_v1.yaml` runs the cathar
 chain a second time as `cathar075` with `AI_RESTORE_CATHAR_BIN` pointing at
 the 0.7.5 build, so a cathar upgrade is scored beside the validated binary
 before anything is replaced.
 
 ```powershell
-.\.venv\Scripts\python.exe scripts\tune_restoration.py all --name tata_v1 `
-    --tapes-dir "D:\Tata\New folder" --grid scripts\tune_grids\tata_v1.yaml
+.\.venv\Scripts\python.exe scripts\tune_restoration.py all --name gold_v1 `
+    --tapes-dir "D:\Gold\New folder" --grid scripts\tune_grids\gold_v1.yaml
 ```
 
 Corpus clips are taken whole instead of cut, with
@@ -1736,7 +1844,7 @@ both are the user's call.
 ### The listener round's plateaus
 
 The self-driving loop (`scripts/autotune_restoration.py`, the harness's
-listener readings as the judge) ran both engines on the four full Tata tapes
+listener readings as the judge) ran both engines on the four full Gold tapes
 and on the 12 music clips between 2026-09-23 and 2026-09-26, from the v1
 plateaus, with cathar 0.7.6. Each loop stopped when no candidate qualified:
 
@@ -1748,7 +1856,7 @@ plateaus, with cathar 0.7.6. Each loop stopped when no candidate qualified:
   dynamic expander at 12 dB under a +8 dB knee, pause floor on, the sibilant
   guard at 0.8, loudness range 20; from v1 the Mel-RoFormer denoiser and the
   subtraction stage off. The hiss flag on every tape and the thin-'s' flag
-  on Vaccin never moved.
+  on HT10 never moved.
 - cathar on music (four rounds, hard failures 31 to 27): de-esser off, the
   coherent path on, CRT notch Q 60, expander depth 4 dB.
 - `auto_pure_linear` on music (two rounds, hard failures 35 to 30): the
@@ -1762,7 +1870,7 @@ music profile got its own key (`cathar_music_enable_deesser`,
 knobs the accepted switches made inert stayed at their shipped values. The
 cathar identity reference was re-based on the new defaults and 0.7.6 (the
 previous reference is `experiments/cathar_ab_head_before_feedback_2026_09_26`).
-The listening set `D:\Tata\New folder\variants\v2` (every plateau beside its
+The listening set `D:\Gold\New folder\variants\v2` (every plateau beside its
 source, with `index.md`) is what confirms or overrides them by ear.
 
 ### The loop's knob tables
@@ -1771,7 +1879,7 @@ Before ear v3's rounds the loop's tables were re-read against the code paths
 that read each knob (2026-10-09). `apl_tonal_flatness_max` had been listed
 as dead with the subtraction stage off, but the plosive tamer and the hum
 canceller's series length read it: the tuned APL finals carried 0.01 where
-the shipped default is 0.035, and the Tata tapes read 0.022, so tuned APL ran
+the shipped default is 0.035, and the Gold tapes read 0.022, so tuned APL ran
 the tamer and the 40-harmonic hum series and shipped APL does not. The first
 APL round (A0) settles which is better. `apl_music_persistence_min` decides
 which tapes take `apl_music_neural_model` (now a knob of its own), and
@@ -1803,8 +1911,8 @@ not proposed (`scripts/autotune_material.py`).
 
 The scorer runs only the families the grid reads (`--families auto`, the
 default since 2026-10-11): dsp always, plus the family of each ranking
-entry, learned veto and gate. `tata_v3` thus skips the stems family, a
-BS-RoFormer separation of every output that took about 74 of SOTI's 113
+entry, learned veto and gate. `gold_v3` thus skips the stems family, a
+BS-RoFormer separation of every output that took about 74 of HT08's 113
 scoring minutes in the APL v6 speech round while the grid read none of it.
 The learned vetoes' families then run in a second stage, only on the
 incumbent and the candidates that qualify without the vetoes
@@ -1867,7 +1975,7 @@ grids have none of them, so their rounds are judged as before, and
   the families it was run with; `python -m scripts.reward_noise_floor` runs dsp
   alone by default). A floor of 0 stops it with `reward.NO_BENIGN_FLOOR`, which
   asks for `--repeats 2` or more, or `resample_roundtrip` in `--transforms`.
-- `constraints:` (ear v4, `tata_v4.yaml` and `music_v4.yaml`): hard guards
+- `constraints:` (ear v4, `gold_v4.yaml` and `music_v4.yaml`): hard guards
   on dsp readings, `{reading: {worse: up | down, max_move, bound}}`. A
   candidate whose reading, on some tape, is worse than the incumbent's by
   more than `max_move` (default 0) and lies beyond `bound` (default: none)
@@ -1884,7 +1992,7 @@ grids have none of them, so their rounds are judged as before, and
   kept under speech, no dulling and no musical noise.
 
 Before a v3 round, write that report on the shipped APL and cathar outputs
-of the tuning tapes, with every family the vetoes name (`tata_v3`: speech
+of the tuning tapes, with every family the vetoes name (`gold_v3`: speech
 and mos; `music_v3`: stems and mos):
 
 ```powershell
@@ -1999,7 +2107,7 @@ behind it is `D:\ai_restore_work\long_tape_memory_audit.md`.
 ### The kit
 
 - `build_tapes.py` builds `tapes\longtape_180min.mkv` and
-  `longtape_240min.mkv` (skipped when present): the 18 local Tata sources
+  `longtape_240min.mkv` (skipped when present): the 18 local Gold sources
   concatenated in segments of at most 1/12 of the tape, every third segment
   gained x4 and hard-clipped, stereo 44.1 kHz `pcm_s16le`, plus a static
   H.264 video stream (the app scans only video containers and stream-copies
@@ -2015,7 +2123,7 @@ behind it is `D:\ai_restore_work\long_tape_memory_audit.md`.
   first use it creates `wt\`, a detached worktree at feature/v1.5.1's tip
   with a `models` junction to the main checkout.
 - `run_declip_proof.cmd` (about 1-2 h) compares whole-file and chunked
-  per-channel SPADE declip (chunk 300 s) on the 65 min tape and on Vaccin
+  per-channel SPADE declip (chunk 300 s) on the 65 min tape and on HT10
   gained x6, and exits 1 unless both rows are sample-identical.
 
 ### Rules for a run

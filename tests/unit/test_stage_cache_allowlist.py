@@ -23,6 +23,7 @@ WHOLE = "*"
 
 # key -> (constant in modules/config.py, the sites allowed to read it: "<module>:<qualified function>" or "<module>:*").
 READ_SITES = {
+    # "two_pass_stamps.py:<module>" is the key's name in NON_RENDER_KEYS (left out of the resume digest), never a read.
     # The post-neural air gate reads whether the polish has a shelf to skip.
     "enable_linear_air": ("ENABLE_LINEAR_AIR", {"filters.py:_build_linear_air_filter", "post_neural_suppress.py:_shelf_on"}),
     "linear_air_gain_db": ("LINEAR_AIR_GAIN_DB", {"filters.py:_build_linear_air_filter", "post_neural_suppress.py:_shelf_on"}),
@@ -48,14 +49,15 @@ READ_SITES = {
     "apl_sibilant_guard_hz": ("APL_SIBILANT_GUARD_HZ", {"sibilant_guard.py:*"}),
     "apl_sibilant_hf_share_min": ("APL_SIBILANT_HF_SHARE_MIN", {"sibilant_guard.py:*"}),
     "enable_pause_floor": ("ENABLE_PAUSE_FLOOR", {"pause_floor.py:*"}),
-    "two_pass_control_table": ("TWO_PASS_CONTROL_TABLE", {"control_curves.py:*"}),
+    "two_pass_control_table": ("TWO_PASS_CONTROL_TABLE", {"control_curves.py:*", "two_pass_stamps.py:_curve_stamp"}),
+    "two_pass_control_audibility": ("TWO_PASS_CONTROL_AUDIBILITY", {"control_curves.py:*"}),
     "pause_floor_fill_db": ("PAUSE_FLOOR_FILL_DB", {"pause_floor.py:*"}),
     "pause_floor_quiet_percentile": ("PAUSE_FLOOR_QUIET_PERCENTILE", {"pause_floor.py:*"}),
     "pause_floor_target": ("PAUSE_FLOOR_TARGET", {"pause_floor.py:*"}),
-    "pause_floor_shape": ("PAUSE_FLOOR_SHAPE", {"pause_floor.py:*"}),
-    "pause_floor_shelf_hz": ("PAUSE_FLOOR_SHELF_HZ", {"pause_floor.py:*"}),
-    "pause_floor_hf_cut_db": ("PAUSE_FLOOR_HF_CUT_DB", {"pause_floor.py:*"}),
-    "pause_floor_deficit": ("PAUSE_FLOOR_DEFICIT", {"pause_floor.py:*"}),
+    "pause_floor_shape": ("PAUSE_FLOOR_SHAPE", {"two_pass_skip.py:<module>", "pause_floor.py:*"}),
+    "pause_floor_shelf_hz": ("PAUSE_FLOOR_SHELF_HZ", {"two_pass_skip.py:<module>", "pause_floor.py:*"}),
+    "pause_floor_hf_cut_db": ("PAUSE_FLOOR_HF_CUT_DB", {"two_pass_skip.py:<module>", "pause_floor.py:*"}),
+    "pause_floor_deficit": ("PAUSE_FLOOR_DEFICIT", {"two_pass_skip.py:<module>", "pause_floor.py:*"}),
     "pause_floor_suppressed_only": ("PAUSE_FLOOR_SUPPRESSED_ONLY", {"pause_floor.py:*"}),
     # The post-neural hiss stages: the suppressor's gate and the air shelf's gate, and the level restore.
     "apl_post_neural_suppress": ("APL_POST_NEURAL_SUPPRESS", {"post_neural_suppress.py:*"}),
@@ -68,6 +70,8 @@ READ_SITES = {
     "suppress_omlsa_gain": ("SUPPRESS_OMLSA_GAIN", {"suppressor_gain.py:*"}),
     "suppress_masking_floor": ("SUPPRESS_MASKING_FLOOR", {"suppressor_gain.py:*"}),
     "reference_suppress_soft_guard": ("REFERENCE_SUPPRESS_SOFT_GUARD", {"suppressor_gain.py:*"}),
+    "suppress_cepstral_soft_prior": ("SUPPRESS_CEPSTRAL_SOFT_PRIOR", {"suppressor_gain.py:*"}),
+    "suppress_omlsa_soft_presence": ("SUPPRESS_OMLSA_SOFT_PRESENCE", {"suppressor_gain.py:*"}),
     "linear_air_gate": ("LINEAR_AIR_GATE", {"post_neural_suppress.py:*"}),
     "apl_neural_level_restore": ("APL_NEURAL_LEVEL_RESTORE", {"neural_level.py:*"}),
     # The burst ceiling after the polish.
@@ -94,71 +98,150 @@ READ_SITES = {
         {"two_pass.py:*", "batch_jobs.py:presets_enabled", "batch_jobs.py:concurrent_render_ram_gb", "batch_jobs.py:_cathar_repair_keyed"},
     ),
     "two_pass_engine_per_scene": ("TWO_PASS_ENGINE_PER_SCENE", {"two_pass.py:*"}),
-    "two_pass_engine_ear_pick": ("TWO_PASS_ENGINE_EAR_PICK", {"two_pass.py:*"}),
+    "two_pass_engine_ear_pick": (
+        "TWO_PASS_ENGINE_EAR_PICK",
+        {"two_pass_disk.py:whole_tape_renders", "two_pass.py:*", "two_pass_stamps.py:<module>"},
+    ),
     "two_pass_rule_damage_cathar": ("TWO_PASS_RULE_DAMAGE_CATHAR", {"two_pass.py:*"}),
-    "two_pass_repair_events": ("TWO_PASS_REPAIR_EVENTS", {"two_pass.py:*"}),
+    # The warped repair spans enter the strategy before the neural cache lookup.
+    "two_pass_repair_events": ("TWO_PASS_REPAIR_EVENTS", {"two_pass.py:*", "two_pass_maps.py:warped_events"}),
     # The defect map reaches the chain only through the group strategy (keyed); the print source is post-neural.
-    "two_pass_defect_repair": ("TWO_PASS_DEFECT_REPAIR", {"two_pass_maps.py:*"}),
-    "two_pass_repair_before_print": ("TWO_PASS_REPAIR_BEFORE_PRINT", {"event_repair.py:print_source"}),
-    "two_pass_hop_ms": ("TWO_PASS_HOP_MS", {"two_pass.py:*", "defect_map.py:settings_digest"}),
+    "two_pass_defect_repair": ("TWO_PASS_DEFECT_REPAIR", {"two_pass_maps.py:*", "two_pass_skip.py:*"}),
+    "two_pass_repair_before_print": (
+        "TWO_PASS_REPAIR_BEFORE_PRINT",
+        {"event_repair.py:print_source", "two_pass_maps.py:*", "reference_suppress.py:_rbp_tags", "two_pass_skip.py:*"},
+    ),
+    "two_pass_whole_repair": ("TWO_PASS_WHOLE_REPAIR", {"two_pass_maps.py:*", "two_pass_skip.py:*"}),
+    # The whole-file gate uses the hop to stitch the final partial row after rendering.
+    "two_pass_hop_ms": ("TWO_PASS_HOP_MS", {"two_pass.py:*", "defect_map.py:settings_digest", "two_pass_whole_gate.py:stitch_groups"}),
     "two_pass_event_max_s": ("TWO_PASS_EVENT_MAX_S", {"two_pass.py:*"}),
+    "two_pass_segmenter": ("TWO_PASS_SEGMENTER", {"two_pass.py:*"}),
+    "two_pass_bocpd_lambda": ("TWO_PASS_BOCPD_LAMBDA", {"two_pass.py:*"}),
     "two_pass_pad_s": ("TWO_PASS_PAD_S", {"two_pass_switch.py:pad_samples"}),
-    "two_pass_crossfade_s": ("TWO_PASS_CROSSFADE_S", {"two_pass_stitch.py:*"}),
+    "two_pass_crossfade_s": ("TWO_PASS_CROSSFADE_S", {"two_pass_stitch.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_seam_fade": ("TWO_PASS_SEAM_FADE", {"two_pass_stitch.py:*", "two_pass_stamps.py:<module>"}),
-    "two_pass_ear_pick_min_s": ("TWO_PASS_EAR_PICK_MIN_S", {"two_pass.py:*"}),
+    "two_pass_ear_pick_min_s": ("TWO_PASS_EAR_PICK_MIN_S", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "ear_judge_prefer_music": ("EAR_JUDGE_PREFER_MUSIC", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_preset_min_s": ("TWO_PASS_PRESET_MIN_S", {"two_pass_group_presets.py:*", "two_pass_stamps.py:<module>"}),
     # preset_render.py names the module two_pass_presets, the same token as the key; it reads no setting.
     "two_pass_presets": (
         "TWO_PASS_PRESETS",
-        {"two_pass_group_presets.py:*", "two_pass_switch.py:_alternate_spec", "preset_render.py:main", "two_pass_stamps.py:<module>"},
+        {
+            "two_pass_maps.py:_region_overrides",
+            "two_pass_region.py:candidate_engine",
+            "two_pass_group_presets.py:*",
+            "two_pass_switch.py:_alternate_spec",
+            "preset_render.py:main",
+            "two_pass_stamps.py:<module>",
+        },
     ),
     "two_pass_cluster_gate": ("TWO_PASS_CLUSTER_GATE", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_judge_own_span": (
         "TWO_PASS_JUDGE_OWN_SPAN",
         {"two_pass.py:*", "two_pass_incumbent.py:*", "two_pass_cluster.py:*", "two_pass_stamps.py:<module>"},
     ),
-    "two_pass_gate_whole_file_check": ("TWO_PASS_GATE_WHOLE_FILE_CHECK", {"two_pass_whole_gate.py:*", "two_pass_stamps.py:<module>"}),
+    "two_pass_gate_tape_context": ("TWO_PASS_GATE_TAPE_CONTEXT", {"two_pass_gate_context.py:_on", "two_pass_stamps.py:<module>"}),
+    "two_pass_gate_whole_file_check": (
+        "TWO_PASS_GATE_WHOLE_FILE_CHECK",
+        {"two_pass_whole_gate.py:*", "two_pass.py:_run_group_gates", "two_pass_stamps.py:<module>"},
+    ),
     "two_pass_gate_whole_file_cumulative": (
         "TWO_PASS_GATE_WHOLE_FILE_CUMULATIVE",
-        {"two_pass_whole_gate.py:*", "two_pass_stamps.py:<module>"},
+        {"two_pass_whole_gate.py:*", "two_pass.py:_run_group_gates", "two_pass_stamps.py:<module>"},
     ),
-    "two_pass_engine_candidate": ("TWO_PASS_ENGINE_CANDIDATE", {"two_pass.py:*", "two_pass_stamps.py:<module>"}),
+    "two_pass_gate_strict": ("TWO_PASS_GATE_STRICT", {"ear/judge.py:*", "two_pass_whole_gate.py:_settles", "two_pass_stamps.py:<module>"}),
+    "two_pass_gate_defects": (
+        "TWO_PASS_GATE_DEFECTS",
+        {"ear/defect_residual.py:enabled", "ear/judge.py:bound_trips", "ear/judge.py:_bound_jitter", "two_pass_stamps.py:<module>"},
+    ),
+    "two_pass_engine_candidate": (
+        "TWO_PASS_ENGINE_CANDIDATE",
+        {"two_pass_disk.py:whole_tape_renders", "two_pass.py:*", "two_pass_stamps.py:<module>"},
+    ),
     "two_pass_concurrent_cathar": (
         "TWO_PASS_CONCURRENT_CATHAR",
         {"two_pass_concurrency.py:*", "batch_jobs.py:concurrent_render_ram_gb", "two_pass_stamps.py:<module>"},
     ),
+    "two_pass_parallel": (
+        "TWO_PASS_PARALLEL",
+        {
+            "two_pass_parallel.py:*",
+            "two_pass.py:*",
+            "two_pass_switch.py:*",
+            "two_pass_incumbent.py:*",
+            "two_pass_cluster.py:judge_cluster",
+            "two_pass_stamps.py:<module>",
+        },
+    ),
     "two_pass_candidates": (
         "TWO_PASS_CANDIDATES",
-        {"two_pass_group_presets.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"},
+        {
+            "two_pass_disk.py:whole_tape_renders",
+            "two_pass_group_presets.py:*",
+            "batch_jobs.py:presets_enabled",
+            "two_pass_stamps.py:<module>",
+        },
     ),
     "two_pass_search": ("TWO_PASS_SEARCH", {"two_pass.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"}),
     "two_pass_search_knobs": ("TWO_PASS_SEARCH_KNOBS", {"two_pass_stamps.py:<module>"}),
-    "two_pass_wow_correct": ("TWO_PASS_WOW_CORRECT", {"wow_correct.py:apply", "two_pass_maps.py:tape_warp"}),
+    "two_pass_wow_correct": (
+        "TWO_PASS_WOW_CORRECT",
+        {"two_pass_maps.py:_planned_hiss_wants_map", "wow_correct.py:apply", "two_pass_maps.py:tape_warp", "two_pass.py:_one_scene_wow"},
+    ),
+    "two_pass_wow_hum_confirm": ("TWO_PASS_WOW_HUM_CONFIRM", {"wow_hum.py:second_opinion"}),
+    # batch_jobs.separator_gb_per_hour reads it only to size a file's RAM (the switch may load VR models), never in a render.
     "two_pass_model_switch": (
         "TWO_PASS_MODEL_SWITCH",
-        {"two_pass_switch.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"},
+        {"two_pass_switch.py:*", "batch_jobs.py:presets_enabled", "batch_jobs.py:separator_gb_per_hour", "two_pass_stamps.py:<module>"},
     ),
     "two_pass_region_select": (
         "TWO_PASS_REGION_SELECT",
-        {"two_pass_switch.py:*", "batch_jobs.py:presets_enabled", "two_pass_stamps.py:<module>"},
+        {
+            "two_pass_disk.py:derived_versions",
+            "two_pass_maps.py:_planned_hiss_wants_map",
+            "two_pass_disk.py:whole_tape_renders",
+            "two_pass.py:*",
+            "two_pass_cluster.py:_too_short",
+            "two_pass_whole_gate.py:_settles",
+            "two_pass_maps.py:_region_overrides",
+            "two_pass_region.py:*",
+            "two_pass_switch.py:*",
+            "batch_jobs.py:presets_enabled",
+            "two_pass_stamps.py:<module>",
+        },
     ),
-    "two_pass_region_candidates": ("TWO_PASS_REGION_CANDIDATES", {"two_pass_switch.py:*", "two_pass_stamps.py:<module>"}),
+    "two_pass_region_candidates": (
+        "TWO_PASS_REGION_CANDIDATES",
+        {"two_pass_region.py:*", "two_pass_stamps.py:<module>"},
+    ),
+    "two_pass_one_scene_regions": ("TWO_PASS_ONE_SCENE_REGIONS", {"two_pass_region.py:*", "two_pass_stamps.py:<module>"}),
     "two_pass_blend_ramp_s": ("TWO_PASS_BLEND_RAMP_S", {"two_pass_switch.py:*", "two_pass_stamps.py:<module>"}),
     # The tracked print and the control curves act in the reference suppressor and the pause fill, both after the
-    # neural stage; two-pass only writes the timeline they read.
-    "two_pass_tracked_print": ("TWO_PASS_TRACKED_PRINT", {"two_pass_maps.py:*", "reference_suppress.py:*"}),
+    # neural stage. Two-pass writes their timeline and stamps finished renders with the active cap revision.
+    "two_pass_scene_suppress": (
+        "TWO_PASS_SCENE_SUPPRESS",
+        {"reference_suppress.py:_scene_timeline", "reference_suppress.py:_scene_tags", "two_pass_maps.py:<module>"},
+    ),
+    "two_pass_tracked_print": (
+        "TWO_PASS_TRACKED_PRINT",
+        {"two_pass_maps.py:*", "reference_suppress.py:*", "two_pass_stamps.py:_linear_cap_enabled"},
+    ),
     "tracked_print_bounded": ("TRACKED_PRINT_BOUNDED", {"reference_suppress.py:*"}),
     "tracked_print_max_raise_db": ("TRACKED_PRINT_MAX_RAISE_DB", {"reference_suppress.py:*"}),
     "tracked_print_spp_max_hz": ("TRACKED_PRINT_SPP_MAX_HZ", {"reference_suppress.py:*"}),
+    "two_pass_linear_hiss_cap": (
+        "TWO_PASS_LINEAR_HISS_CAP",
+        {"reference_suppress.py:*", "defect_map.py:*", "two_pass_stamps.py:_linear_cap_enabled"},
+    ),
+    "two_pass_linear_hiss_cap_hz": ("TWO_PASS_LINEAR_HISS_CAP_HZ", {"reference_suppress.py:*"}),
     "two_pass_control_curves": (
         "TWO_PASS_CONTROL_CURVES",
-        {"two_pass_maps.py:*", "reference_suppress.py:*", "pause_floor.py:*"},
+        {"two_pass_maps.py:*", "reference_suppress.py:*", "pause_floor.py:*", "two_pass_stamps.py:_curve_stamp"},
     ),
     # Pass 1 writes the defect map (two_pass_maps.write_defect_map) for event repair to read.
     "two_pass_defect_map": ("TWO_PASS_DEFECT_MAP", {"two_pass_maps.py:*"}),
     # model_switch.py (SKIPPED) turns it into presets while config.py normalises; two_pass_switch offers it.
-    "two_pass_model_candidates": ("TWO_PASS_MODEL_CANDIDATES", {"two_pass_switch.py:*"}),
+    "two_pass_model_candidates": ("TWO_PASS_MODEL_CANDIDATES", {"two_pass_switch.py:*", "two_pass_stamps.py:<module>"}),
 }
 
 # processing and cathar's mode run the post-cache stages; the two post-neural hiss stages import the
@@ -173,6 +256,7 @@ POST_CACHE_IMPORTERS = {
     "neural_level.py",
     "mux_format.py",
     "burst_ceiling.py",
+    "planned_hiss.py",
 }
 
 
@@ -309,4 +393,6 @@ def test_the_tracked_print_and_the_curves_replay_the_cached_neural_output():
     """Both act only after the neural stage (review finding 17): toggling them, or the curves' table, keeps the key."""
     base = {"two_pass_tracked_print": False, "two_pass_control_curves": False, "two_pass_control_table": "", "mode": "auto"}
     moved = {**base, "two_pass_tracked_print": True, "two_pass_control_curves": True, "two_pass_control_table": "speech.faint noise_bias=1"}
+    capped = {**moved, "two_pass_linear_hiss_cap": True, "two_pass_linear_hiss_cap_hz": 12000.0}
     assert stage_cache_key.config_identity(base) == stage_cache_key.config_identity(moved) == {"mode": "auto"}
+    assert stage_cache_key.config_identity(capped) == stage_cache_key.config_identity(moved)

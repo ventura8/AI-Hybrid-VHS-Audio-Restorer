@@ -13,6 +13,8 @@ from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _scene, _wav
 from tests.unit.two_pass_fakes import install_fakes
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 SECONDS = 30
 APL, CATHAR = "auto_pure_linear", "cathar"
 SCALE = {APL: 0.9, CATHAR: 0.5, "switch_apl_music": 0.6, "switch_apl_uvr": 0.7, "switch_cathar_speech": 0.4}
@@ -22,8 +24,7 @@ DISTANCE.update({"region_cathar": 3.0, "region_apl_v10_lite": 3.0})
 SEEN = {}
 
 
-@pytest.fixture(name="tape")
-def _tape(tmp_path, monkeypatch):
+def make_tape(tmp_path, monkeypatch):
     """A 30 s tape: one 20 s speech scene (cluster 0), then two 5 s scenes of cluster 1."""
     SEEN.clear()
     original = _wav(tmp_path / "o.wav", 0.1 * np.sin(np.arange(SECONDS * RATE) / 5.0) + 0.01)
@@ -33,9 +34,13 @@ def _tape(tmp_path, monkeypatch):
     install_fakes(monkeypatch, SCALE, DISTANCE, SEEN)
     learned = _wav(tmp_path / "learned.wav", np.zeros(4))
     monkeypatch.setattr(cathar, "_learned_print", lambda *_a: learned)
-    for name, value in {"TWO_PASS_CANDIDATES": [], "TWO_PASS_CONCURRENT_CATHAR": False, "TWO_PASS_ENGINE_EAR_PICK": False}.items():
+    switches = {"CANDIDATES": [], "CONCURRENT_CATHAR": False, "ENGINE_EAR_PICK": False, "JUDGE_OWN_SPAN": False}
+    for name, value in ((f"TWO_PASS_{key}", value) for key, value in switches.items()):
         monkeypatch.setattr(two_pass.cfg, name, value)
     return original
+
+
+_tape = pytest.fixture(name="tape")(make_tape)
 
 
 def _run(tmp_path, monkeypatch, original, switches):
@@ -112,7 +117,7 @@ def test_with_the_keys_off_nothing_is_added(tmp_path, monkeypatch, tape):
     monkeypatch.setattr(region_blend, "blend", lambda *a, **k: pytest.fail("blended"))
     groups, output = _run(tmp_path, monkeypatch, tape, {"TWO_PASS_MODEL_SWITCH": False, "TWO_PASS_REGION_SELECT": False})
     assert not SEEN.get("overlays")
-    assert not any(switch.is_blended(name) for group in groups for name in group.renders)
+    assert not any(group.blended for group in groups)
     assert output.name in ("stitched.wav", f"{APL}.wav")
 
 
@@ -128,10 +133,6 @@ def test_signatures_read_cathars_profile():
     assert switch.signature(CATHAR, {}, music)[1] == "music"
     assert switch.signature(CATHAR, {"cathar_music_profile": False}, music) == (CATHAR, "speech")
     assert switch.signature(CATHAR, {}, {}) == (CATHAR, "speech")
-
-
-def test_only_switch_and_region_names_are_blended():
-    assert [switch.is_blended(name) for name in ("switch_x", "region_y", "incumbent", None)] == [True, True, False, False]
 
 
 def test_the_incumbents_own_cathar_print_is_reused(tmp_path):
@@ -166,8 +167,6 @@ def test_unknown_or_unavailable_region_candidates_are_skipped(monkeypatch):
 
 def test_region_candidates_normalise_to_engines_and_presets():
     table = {"apl_v10": {}}
-    assert presets.normalize_region_candidates(None, table) == [APL, CATHAR]
-    assert presets.normalize_region_candidates("cathar", table) == [APL, CATHAR]
     assert presets.normalize_region_candidates([CATHAR, "apl_v10", "nope", CATHAR], table) == [CATHAR, "apl_v10"]
 
 

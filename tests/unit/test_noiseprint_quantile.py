@@ -10,6 +10,7 @@ import pytest
 import soundfile as sf
 
 import modules.noiseprint_quantile as nq
+from modules import two_pass_stage_share as share
 
 RATE = 16000
 DEFAULT_BLOCK = nq.BLOCK_FRAMES
@@ -233,3 +234,48 @@ def test_a_print_that_cannot_be_written_falls_back_to_the_window_pick(tmp_path):
     with patch.object(nq, LOG, log), patch.object(nq, "write_print", side_effect=OSError("disk full")):
         assert nq.quantile_print(wav, tmp_path) is None
     assert log.call_args.args[0] == f"{nq.LOG_PREFIX} could not be learned (disk full); the window pick learns the print"
+
+
+def test_a_missing_print_is_not_an_existing_print(tmp_path):
+    assert nq.existing_print(tmp_path / "gone.np.json") is None
+
+
+def test_a_short_block_counts_no_window():
+    acc = nq.MovingQuantile()
+    acc.add(np.zeros((3, nq.BINS)), np.ones(3, dtype=bool))
+    acc._count(np.zeros((0, nq.BINS)))
+    assert acc.windows == 0
+    assert acc.frames == 3
+
+
+def test_share_learns_once_and_reuses_the_print(tmp_path):
+    wav = _write(tmp_path / HISS_WAV, _hiss(3.0))
+    first_dir, second_dir = tmp_path / "a", tmp_path / "b"
+    first_dir.mkdir()
+    second_dir.mkdir()
+    with share.job(tmp_path), patch.object(nq, LOG):
+        first = nq.quantile_print(wav, first_dir)
+        with patch.object(nq, "learn", side_effect=AssertionError("learned again")):
+            second = nq.quantile_print(wav, second_dir)
+    assert first.read_bytes() == second.read_bytes()
+
+
+def test_a_local_print_is_reused_while_the_share_is_active(tmp_path):
+    wav = _write(tmp_path / HISS_WAV, _hiss(3.0))
+    kept = tmp_path / nq.print_name(wav)
+    kept.write_text(json.dumps([0.5] * nq.BINS), encoding=UTF8)
+    with share.job(tmp_path), patch.object(nq, "learn", side_effect=AssertionError("learned again")):
+        assert nq.quantile_print(wav, tmp_path) == kept
+
+
+def test_a_warned_quantile_learn_is_not_shared(tmp_path):
+    wav = _write(tmp_path / "mute.wav", np.zeros(3 * RATE))
+    first_dir, second_dir = tmp_path / "a", tmp_path / "b"
+    first_dir.mkdir()
+    second_dir.mkdir()
+    with share.job(tmp_path), patch.object(nq, LOG):
+        assert nq.quantile_print(wav, first_dir) is None
+    log = MagicMock()
+    with share.job(tmp_path), patch.object(nq, LOG, log):
+        assert nq.quantile_print(wav, second_dir) is None
+    assert "live windows" in log.call_args.args[0]

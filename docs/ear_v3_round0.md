@@ -2,18 +2,18 @@
 
 Round 0 (plan 1.6) re-scored every file the verdict ledger judged with the
 ear v3 readings on 2026-10-09. When it ran nothing was adopted. After
-Session 0, the same day, the grid notes below went into `tata_v3.yaml` and
+Session 0, the same day, the grid notes below went into `gold_v3.yaml` and
 `music_v3.yaml` (see "What the grids took"); no gate, flag or reversal
-changed, and the proposed flags stay proposals. T, S, V and G are Tele7abc,
-SOTI, Vaccin and Gaudeamus5; A, B and C are round three's air shelf at
+changed, and the proposed flags stay proposals. T, S, V and G are HT01,
+HT08, HT10 and HT17; A, B and C are round three's air shelf at
 +2 dB, +1 dB (shipped) and off.
 
 ## What was scored and how
 
-`experiments/tata_listen/score_round0.py` (new; untracked, `experiments/` is
+`experiments/gold_listen/score_round0.py` (new; untracked, `experiments/` is
 gitignored) scores the ledger's files per set and tape with
 `scripts/validate_restoration.py` (dsp family, the v2 `gates.json`) into
-`experiments/tata_listen/scores_v3/<set>/<tape>.json`: `r1_known`, the
+`experiments/gold_listen/scores_v3/<set>/<tape>.json`: `r1_known`, the
 known-ordering excerpts (13 outputs); `r1_listen`, the round-one full-tape
 variants (17); `r2`, the v2 plateaus on four speech tapes and 12 music
 clips; `r3`, `variants/v4_air` on T, S, V, G. `check_verdicts.py --scores`
@@ -101,16 +101,16 @@ live candidates, five display-only until Session 0 or a second tape agrees.
   fires on T known `apl` (+2.257, ranked first), three APL renders with no
   's' verdict (+2.12..+2.26) and T single4s (+3.49).
 
-## Grid target notes (`tata_v3.yaml`)
+## Grid target notes (`gold_v3.yaml`)
 
 These reverse a verdict or charge accepted files; do not adopt them:
 
 - `gap_atten_db` 14.5 / 11.3: dead APL (34.95-38.45) costs 9.2-12.7, the
   cleared cathar (42.31-42.84) 16.5-17.0: it reverses the round-one
   dead-air verdict, as today's 8.7 / 5.4 does (20.9-24.4 against 28.2-28.7).
-- `balance_air_db` +0.17 / 0.25 (one Vaccin file): V's preferred alpha 2
+- `balance_air_db` +0.17 / 0.25 (one HT10 file): V's preferred alpha 2
   (-0.875) is out by 0.795, the less preferred `apl__baseline` (+0.963) by
-  0.543, reversing the round-one Vaccin preference.
+  0.543, reversing the round-one HT10 preference.
 - `pause_depth_db` +5.0 / 9.0: T's renders cleared of dead air cost
   15.0-19.0, preferred alpha 2 13.3 / 16.2 (S / V), the dead APL 22.9-26.3.
 - `gap_hf_excess_db` gated 0.49 / 1.31: its low side charges T and V known
@@ -129,7 +129,7 @@ hypothesis (Session 0 told no two restorations apart). This list is the grid
 as taken on the pre-fix readings; the calibration v3 re-score changed five
 of its values (next section).
 
-- `tata_v3.yaml`, 12 entries (from 15): `balance_air_db` and
+- `gold_v3.yaml`, 12 entries (from 15): `balance_air_db` and
   `sib_centroid_hz` dropped, `gap_atten_db` and `gap_hf_excess_db` shown,
   not ranked. Pause depth is ranked as a band of 2.95-35.0 dB: the high
   edge is `dead_air`'s 35.0, the low edge one scale unit under the
@@ -152,8 +152,8 @@ of its values (next section).
 ## The grid after calibration v3 (2026-10-10)
 
 Round 0 was re-scored with the readings calibration v3 fixed (commit
-1d644fb) into `experiments/tata_listen/scores_v3`; the pre-fix reports are
-kept in `experiments/tata_listen/scores_v3_precal`. On the 50 speech-tape
+1d644fb) into `experiments/gold_listen/scores_v3`; the pre-fix reports are
+kept in `experiments/gold_listen/scores_v3_precal`. On the 50 speech-tape
 files the grid reads, R1 (tilt, presence, body), pause depth and the gain
 ride read exactly as before. R2 moved on every file it reads: the gain is
 matched around each 's', and the texture needs 30 fricative frames a
@@ -264,11 +264,11 @@ and R2 `sib_abs_level_db` (clipped to the brickwall) carry the shelf.
 
 ## Provenance erratum: the hiss pair is 0.7.3 against 0.7.5
 
-The round-one "has hiss" file `tele7abc__cathar__alpha_2_0.mov` was
+The round-one "has hiss" file `ht01__cathar__alpha_2_0.mov` was
 rendered 2026-09-20 19:11 with the venv's cathar 0.7.3, the validated
 binary then (`install_dependencies.ps1` pinned 0.7.3 until b54c217,
 2026-09-26). 0.7.6 arrived later that evening and is bit-identical to 0.7.5
-on the app's stages. The append-only ledger (`r1-tele7abc-listen-*`
+on the app's stages. The append-only ledger (`r1-ht01-listen-*`
 `context.note`) says 0.7.6 and stays as written: read it as 0.7.3.
 
 ## The learned vetoes' floors are too tight
@@ -291,11 +291,11 @@ pairs nobody told apart, written to
 Blind, `python -m scripts.listen_ab` on 127.0.0.1, blocks of 16-20 trials,
 every new render through `scripts/audibility_check.py` first:
 
-1. Hiss, T: ABX 20 of `tele7abc__cathar__alpha_2_0.mov` (0.7.3) against
-   `tele7abc__cathar075__alpha_2_0.mov` (0.7.5) at 105 s, on the pauses (15
+1. Hiss, T: ABX 20 of `ht01__cathar__alpha_2_0.mov` (0.7.3) against
+   `ht01__cathar075__alpha_2_0.mov` (0.7.5) at 105 s, on the pauses (15
    of 20 is p 0.021), then a pair with "same". Not heard: drop `pause_hiss`.
-1. Air, S: ABX 20 of `v4_air/soti__B_air_1dB.wav` against
-   `soti__A_as_heard.wav` at 165 s or 270 s (window-paired A-B +0.188 /
+1. Air, S: ABX 20 of `v4_air/ht08__B_air_1dB.wav` against
+   `ht08__A_as_heard.wav` at 165 s or 270 s (window-paired A-B +0.188 /
    +0.187), then B against C with "same". Not heard: `MASKING_OFFSET_DB`
    moves. Not G: its A and B differ beyond the shelf (NMR 22.9 dB).
 1. Pause depth, T: blend 20 of B against B rendered with
@@ -303,7 +303,7 @@ every new render through `scripts/audibility_check.py` first:
    37 dB, to place `dead_air`'s edge in 32.98-37.22.
 1. If time remains: T and V `known/*_single4s.wav` against `*_stitched.wav`
    (muffled or watery?); S pauses at 180 s, 0.7.3 against 0.7.5 alpha 2 and
-   baseline (settles SOTI); G baseline against 0.7.5 alpha 2: dead pauses?
+   baseline (settles HT08); G baseline against 0.7.5 alpha 2: dead pauses?
 
 ## Session 0 results (2026-10-09, blind)
 
@@ -343,7 +343,7 @@ What it means:
   which removes 5.6 against 11.0 dB of noise.
 - The unblinded verdicts this ledger rests on do not reproduce blind: round
   one's "cathar alpha 2 has hiss" (two tapes) and round three's "B is better"
-  (SOTI).
+  (HT08).
 - The audibility check's "audible" does not predict this listener at all.
   Its masking model is calibrated for a nominal playback level
   (`PLAYBACK_SPL_LOUD_FRAMES = 65`), and its anchors came from the unblinded
@@ -351,7 +351,7 @@ What it means:
   check is recalibrated against a blind threshold.
 - The A0 drift (shipped `apl_tonal_flatness_max` 0.035 and
   `apl_sibilant_mix` 0.8, against round-three B's 0.01 and 1.0, which tamed 9
-  plosives on Tele7abc) is not heard: the shipped values stay.
+  plosives on HT01) is not heard: the shipped values stay.
 
 Next measurement, before any tuning round: the listener's blind threshold on a
 blend continuum from the shipped restoration toward the raw tape (the

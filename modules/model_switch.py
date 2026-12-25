@@ -5,7 +5,7 @@ chain's own (DeepFilterNet3 or the separator): `deepfilternet3` (`modules/dfn_de
 `dfn_atten_lim_db`) or `historical_music` (`modules/historical_music_denoise.py`). Empty, the
 default, changes nothing. The switch reaches the modes whose neural stage that is
 (`auto_pure_linear`, `denoise_only`); a model that is not provisioned or fails falls back to
-the chain's own.
+the chain's own, except in a two-pass switch candidate, which then fails and is left out.
 
 `two_pass_model_candidates` lists the switch's models two-pass also renders for each group: each
 becomes an `auto_pure_linear` preset named `model_<name>` (`neural_model_switch` set in its
@@ -15,8 +15,13 @@ overlay) and joins `two_pass_candidates`, where the incumbent gate weighs it lik
 
 from collections.abc import Mapping
 
+from .tonal_persistence import material_is_music
+
 DFN3, HISTORICAL = "deepfilternet3", "historical_music"
 CHOICES = (DFN3, HISTORICAL)
+# The material each model serves: DeepFilterNet3 is a speech model, the historical denoiser a music one. A group or
+# tape whose tonal persistence reads the other material never renders or runs it.
+SERVES_MUSIC = {DFN3: False, HISTORICAL: True}
 SWITCH_KEY, PRESETS_KEY, LIST_KEY = "neural_model_switch", "two_pass_model_candidates", "two_pass_candidates"
 PRESET_PREFIX = "model_"
 
@@ -85,8 +90,53 @@ def _add_presets(defaults, presets):
     defaults[LIST_KEY] = candidates
 
 
+def serves(model, strategy, floor):
+    """Whether `model` serves the strategy's material (`material_is_music` at `floor`); "" (off) serves any."""
+    return not model or SERVES_MUSIC.get(model) == material_is_music(strategy, floor)
+
+
+def for_material(model, strategy, floor):
+    """`model` where it serves the strategy's material, else "" (the chain's own model runs)."""
+    return model if serves(model, strategy, floor) else ""
+
+
+class CandidateUnavailable(RuntimeError):
+    """A two-pass switch candidate's model is missing or failed: the candidate is left out, never the chain's model."""
+
+
+CANDIDATE_KEY = "model_candidate"
+
+
+def marked(overrides):
+    """A two-pass child's overrides, marked `model_candidate: true` when they name a model: the render exists to
+    judge that model, so a missing or failed one fails it. Overrides naming none are returned as they were."""
+    return {**overrides, CANDIDATE_KEY: True} if overrides.get(SWITCH_KEY) else overrides
+
+
+def in_switch_candidate():
+    """Whether this render is a two-pass candidate for a named model: a `model_<name>` preset or alternate
+    (`model_candidate`, set by `marked`) or a switch candidate (`modules/two_pass_switch.py` sets `tape_context_dir`)."""
+    from . import config
+
+    return bool(config.CONFIG.get(CANDIDATE_KEY)) or bool(str(config.CONFIG.get("tape_context_dir") or "").strip())
+
+
+def _no_fallback(model):
+    """A fallback that fails the candidate render, so the gate keeps the incumbent instead of a mislabelled render."""
+
+    def fail():
+        raise CandidateUnavailable(f"{model} is not provisioned or failed; the switch candidate is left out.")
+
+    return fail
+
+
 def run_or(model, input_wav, audio_dir, fallback, atten_lim_db):
-    """The switched model's output for `input_wav`, or `fallback()` when the switch is off or the model unavailable."""
+    """The switched model's output for `input_wav`, or `fallback()` when the switch is off or the model unavailable.
+
+    In a two-pass switch candidate (`in_switch_candidate`) a missing or failed model raises `CandidateUnavailable`
+    instead: the render fails and the candidate is absent, so its name never labels the chain's own model."""
+    if model and in_switch_candidate():
+        fallback = _no_fallback(model)
     if model == DFN3:
         from . import dfn_denoise
 

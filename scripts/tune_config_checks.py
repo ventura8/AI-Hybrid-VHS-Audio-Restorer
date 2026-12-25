@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 
 from modules import config as config_mod
+from modules import control_table
 
 REPO = Path(__file__).resolve().parent.parent
 PROBE_RATIO_KEY = "cathar_noiseprint_duration_s"
@@ -39,8 +40,9 @@ def known_config_fields():
     fields["crt_detect_mode"] = (set(config_mod.VALID_CRT_DETECT_MODES), None, None)
     fields["scanner_mains_vote"] = (set(config_mod.VALID_SCANNER_MAINS_VOTES), None, None)
     fields["apl_neural_model"] = (str, None, None)
-    # The control-curve table as one line (modules/control_curves.py, `encode_table`): no separator or drive character.
+    # Validate the table with the parser the app uses before applying its fallback.
     fields["two_pass_control_table"] = (str, None, None)
+    fields["two_pass_control_audibility"] = (set(config_mod.VALID_TWO_PASS_CONTROL_AUDIBILITIES), None, None)
     # `auto` or 1..16 (modules/batch_jobs.py); a tuning run pins 1 so each candidate renders alone.
     fields["batch_jobs"] = (int, 1, config_mod._batch_jobs.MAX_JOBS)
     # A list of preset names from the preset table (modules/two_pass_presets.py), each checked as a choice.
@@ -79,8 +81,20 @@ def _problem(name, value, spec):
     return _number_problem(name, value, low, high)
 
 
+def _table_problem(name, value):
+    if not isinstance(value, str):
+        return f"{name}: expected a table string"
+    try:
+        control_table.parse_table(value)
+    except ValueError as exc:
+        return f"{name}: {exc}"
+    return None
+
+
 def _typed_problem(name, value, kind):
-    """A true/false setting that is not a bool, or a model name that is not a bare filename."""
+    """Validate a boolean, a table line or a bare model filename."""
+    if name == "two_pass_control_table":
+        return _table_problem(name, value)
     if kind is bool:
         return None if isinstance(value, bool) else f"{name}: expected true/false, got {value!r}"
     return None if config_mod._is_bare_filename(str(value)) else f"{name}: model names must be bare filenames"
@@ -134,11 +148,11 @@ def _probe_problems(engine, variants, shortest):
     return problems
 
 
-def engine_env(engine_spec):
+def engine_env(engine_spec, repo=None):
     """Extra environment for an engine's child processes (`env:` in the grid); a value naming a repo path is made absolute."""
     env = {}
     for key, value in (engine_spec.get("env") or {}).items():
-        candidate = REPO / str(value)
+        candidate = Path(repo or REPO) / str(value)
         env[key] = str(candidate.resolve()) if candidate.exists() else str(value)
     return env
 
@@ -151,10 +165,10 @@ def materialise_config(repo_config_text, process_mode, overrides):
     return yaml.safe_dump(config, sort_keys=False, allow_unicode=True)
 
 
-def resolved_config(variant_dir, python, extra_env=None):
+def resolved_config(variant_dir, python, extra_env=None, repo=None):
     """CONFIG as a fresh interpreter launched in `variant_dir` resolves it."""
     code = "import json, modules.config as c; print(json.dumps(c.CONFIG, default=str))"
-    env = {**os.environ, **(extra_env or {}), "PYTHONPATH": str(REPO), "PYTHONIOENCODING": "utf-8"}
+    env = {**os.environ, **(extra_env or {}), "PYTHONPATH": str(repo or REPO), "PYTHONIOENCODING": "utf-8"}
     result = subprocess.run(
         [python, "-c", code],
         cwd=str(variant_dir),

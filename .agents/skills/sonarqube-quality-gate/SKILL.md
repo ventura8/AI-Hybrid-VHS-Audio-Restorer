@@ -137,7 +137,7 @@ here and in `docs/validation.md` ("CI Parity") in the same change.
   and requires the path to lie inside the repository, the temp directory or a
   root listed in `AI_RESTORE_DATA_ROOTS` (`os.pathsep`-separated; set it to run
   a developer script on tapes or a corpus outside the checkout, for example
-  `AI_RESTORE_DATA_ROOTS=D:\Tata`). `scripts/test_installed_executable.py` runs
+  `AI_RESTORE_DATA_ROOTS=D:\Gold`). `scripts/test_installed_executable.py` runs
   standalone in the release workflow, so it carries the same check locally and
   `release.yml` lists the install directory in `AI_RESTORE_DATA_ROOTS`. A new
   script's path argument gets a `cli_paths` type and a `confined_path` at its
@@ -180,3 +180,11 @@ here and in `docs/validation.md` ("CI Parity") in the same change.
   (the timeline's files inside its work folder, a preset's render inside its
   folder, the child's folders inside the overlay's from `AI_RESTORE_CONFIG`).
   A strategy never names a file to open: `event_repair.read_map(folder)`.
+- Floating-point equality (`python:S1244`; v1.5.2, 2026-12-25): a spread
+  compares with `<= 0.0`, a non-zero mask reads `array.astype(bool)`, two
+  decoded files compare with `np.array_equal`. Each gives the same result as
+  the `==` it replaced, NaN included, so no output moved.
+- `modules/better_stack_ingest.py` keeps the names of two private ingestion
+  keys with blank values (`docs/better_stack.md`). A hard-coded credential
+  finding (S6418) there or in any other file is a real leak: remove the
+  value, tell the user to issue a new key, and never mark it Safe.

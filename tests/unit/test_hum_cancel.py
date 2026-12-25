@@ -292,7 +292,7 @@ def test_a_failure_inside_the_stage_leaves_the_audio_usable(humming, tmp_path):
     source, _hum = humming
     with (
         patch.object(hum_cancel, "APL_ENABLE_HUM_CANCEL", True),
-        patch.object(hum_cancel, "cancel_mains", side_effect=MemoryError("no room")),
+        patch.object(hum_cancel, "cancel_mains", side_effect=RuntimeError("no room")),
         patch("modules.hum_cancel.log_msg") as log,
     ):
         assert hum_cancel.apply_when_needed(source, tmp_path / "work") == source
@@ -381,7 +381,7 @@ def test_a_failure_while_planning_leaves_the_audio_usable(humming, tmp_path):
     source, _hum = humming
     with (
         patch.object(hum_cancel, "APL_ENABLE_HUM_CANCEL", True),
-        patch.object(hum_cancel, "_plan", side_effect=MemoryError("no room")),
+        patch.object(hum_cancel, "_plan", side_effect=RuntimeError("no room")),
         patch("modules.hum_cancel.log_msg") as log,
     ):
         assert hum_cancel.apply_when_needed(source, tmp_path / "work") == source

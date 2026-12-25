@@ -80,3 +80,8 @@ poetry run pymarkdown --config .pymarkdown.json scan $(git ls-files '*.md')
 - The CI Markdown job scans every tracked `.md`, including generated ones
   such as `models/*/README.md`; MD034 rejects a bare URL there, so a
   generator writes `<https://...>`.
+- pymarkdown must run with `--config .pymarkdown.json`: without it, it
+  reports MD013 on lines inside code blocks, which the gate allows.
+- A docs-wide rewrap conflicts with every concurrent edit of the same
+  docs (v1.5.2, `docs/configuration.md` and the release notes). Rewrap
+  only after the fix branches touching those files have landed.

@@ -193,4 +193,5 @@ When fixing issues in a file, follow this order of operations in a single pass:
 - [Architecture](../docs/architecture.md)
 - [Setup](../docs/setup.md)
 - [Validation](../docs/validation.md)
+- [Two-Pass Gain Test](../docs/two_pass_gain_test.md)
 - [Instructions](../docs/instructions.md)

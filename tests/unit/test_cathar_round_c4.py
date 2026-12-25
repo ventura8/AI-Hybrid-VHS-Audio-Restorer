@@ -21,9 +21,10 @@ from modules import physical_repair, spectral_denoise
 from modules.filters import DEAD_CHANNEL_DB
 
 NP = "<NP>"
+# "exact-positions-sinc32-r2" is not part of the recording: `cathar_azimuth_exact` (v1.5.2) adds it to the cached azimuth command only.
 SHARED_HEAD = [
     ["dewind", "--cutoff", "80"],
-    ["azimuth", "--max-ms", "5.0", "--method", "gcc-phat"],
+    ["azimuth", "--max-ms", "5.0", "--method", "gcc-phat", "exact-positions-sinc32-r2"],
     ["stereo", "--mono-below", "100"],
     ["declick", "--method", "ar", "--threshold", "8.0"],
     ["decrackle", "--sensitivity", "6"],
@@ -353,11 +354,8 @@ def _capture(left, right):
 
 
 def test_the_scan_flags_the_clipped_live_side_of_a_dead_channel_tape(tmp_path):
-    """The mono mix halves the live side (has_clipping False); the channel count flags it, and 'detected' declips.
-
-    The pre-conditioning mirrors the live side to full scale (balance past DEAD_CHANNEL_DB) and keeps its
-    adeclip off, as before: has_clipping and every pre-conditioning setting are unchanged.
-    """
+    """The channel mean halved the live side and missed its clipping; the scan reads the side the pre-conditioning
+    mirrors to full scale (balance past DEAD_CHANNEL_DB), so both verdicts flag it and 'detected' declips."""
     wav = tmp_path / "dead_right.wav"
     stereo = _capture(1.5, 0.0)
     stereo[:, 1] = 1e-5 * np.random.default_rng(3).standard_normal(len(stereo))
@@ -365,9 +363,9 @@ def test_the_scan_flags_the_clipped_live_side_of_a_dead_channel_tape(tmp_path):
     with patch("modules.auto_scanner.log_msg"):
         strategy = auto_scanner.scan_and_decide_restoration_strategy(wav, executed_mode="cathar")
     profile, precondition = strategy["profile"], strategy["precondition_filters"]
-    assert (profile["has_clipping"], profile["has_clipping_any_channel"]) == (False, True)
+    assert (profile["has_clipping"], profile["has_clipping_any_channel"]) == (True, True)
     assert precondition["balance_db"] > DEAD_CHANNEL_DB
-    assert precondition["enable_adeclip"] is False
+    assert precondition["enable_adeclip"] is True
     with patch("modules.cathar.CATHAR_DECLIP_MODE", "detected"), patch("modules.cathar.log_msg"):
         assert cathar._declip_wanted(strategy) is True
 

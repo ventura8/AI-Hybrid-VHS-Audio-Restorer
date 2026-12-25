@@ -12,7 +12,8 @@ from pathlib import Path
 import numpy as np
 
 from . import config as cfg
-from . import hygiene
+from . import control_table, hygiene, track_flip, verified_cache
+from .channel_match import REVISION as CHANNEL_REVISION
 
 FINGERPRINT = "fingerprint.txt"
 
@@ -63,10 +64,14 @@ NON_RENDER_KEYS = (
     "two_pass_cluster_gate",
     "two_pass_engine_candidate",
     "two_pass_judge_own_span",
+    "two_pass_gate_tape_context",
     "two_pass_gate_whole_file_check",
     "two_pass_gate_whole_file_cumulative",
+    "two_pass_gate_strict",
+    "two_pass_gate_defects",
     "separator_cache_enable",
     "two_pass_concurrent_cathar",
+    "two_pass_parallel",
     "two_pass_search",
     "two_pass_search_knobs",
     # The switch and the region choice add renders in folders of their own (each stamped by its overlay) and move the
@@ -74,16 +79,67 @@ NON_RENDER_KEYS = (
     "two_pass_model_switch",
     "two_pass_region_select",
     "two_pass_region_candidates",
+    "two_pass_one_scene_regions",
     "two_pass_blend_ramp_s",
     # The engine pick's route (judge.prefer) chooses among renders, never changes one.
     "ear_judge_prefer_music",
+    # The final stitch (`two_pass_stitch._half_fade`) is rewritten on every run, never reused from a stamped folder.
+    "two_pass_crossfade_s",
+    # The ear pick renders the other engine in its own stamped folder and chooses; the model candidates feed
+    # `two_pass_candidates` (modules/model_switch.py), each preset stamped by its overrides. `ear_listener` stays in:
+    # the critical level it sets moves the defect map's audibility and the audible hum notch (renders).
+    "two_pass_engine_ear_pick",
+    "two_pass_ear_pick_min_s",
+    "two_pass_model_candidates",
 )
 
 
-def config_digest():
+def _curve_stamp(settings):
+    """Only active curves depend on the calculation revision. Invalid tables fall back to zero at config load."""
+    key = "two_pass_control_curves"
+    if not cfg._coerce_bool(settings.get(key, False), key, False):
+        return []
+    try:
+        table = control_table.parse_table(settings.get("two_pass_control_table"))
+    except ValueError:
+        return []
+    return control_table.calculation_stamp(table)
+
+
+def render_flag(key, overrides):
+    """A default-off render switch after the child's typed configuration overrides."""
+    if overrides and key in overrides:
+        return cfg._coerce_bool(overrides[key], key, False)
+    return getattr(cfg, key.upper())
+
+
+def _linear_cap_enabled(overrides):
+    """The cap needs tracking. A child can turn tracking on when the parent disabled the requested cap."""
+    if not render_flag("two_pass_tracked_print", overrides):
+        return False
+    if overrides and "two_pass_linear_hiss_cap" not in overrides:
+        return cfg.CONFIG.get("two_pass_linear_hiss_cap", False)
+    return render_flag("two_pass_linear_hiss_cap", overrides)
+
+
+def _render_revisions(settings, overrides):
+    """Calculation revisions outside the configuration values themselves."""
+    revisions = [*_curve_stamp({**settings, **(overrides or {})}), CHANNEL_REVISION]
+    # Older children could silently use the launch configuration or render without a required timeline or warp.
+    if overrides is not None:
+        revisions.append("verified-child-v2")
+    if render_flag("two_pass_verified_repair", overrides):
+        revisions.append(verified_cache.REVISION)
+    if _linear_cap_enabled(overrides):
+        revisions.append(track_flip.DETECTOR_REVISION)
+    return revisions
+
+
+def config_digest(overrides=None):
     """A hash of the configuration values a render depends on (`cfg.CONFIG` without `NON_RENDER_KEYS`): a resume
     after a settings change re-renders rather than reuse a render made under the old ones."""
-    return fingerprint({key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS})
+    settings = {key: value for key, value in cfg.CONFIG.items() if key not in NON_RENDER_KEYS}
+    return fingerprint(settings, *_render_revisions(settings, overrides))
 
 
 def _clear(folder):
@@ -120,3 +176,8 @@ def fresh_dir(folder, stamp):
     folder.mkdir(parents=True, exist_ok=True)
     path.write_text(stamp, encoding="utf-8")
     return folder
+
+
+def clear_tree(folder):
+    """Removes `folder`'s tree as `fresh_dir` does (a judge scratch folder Windows still holds is left behind)."""
+    _clear(Path(folder))

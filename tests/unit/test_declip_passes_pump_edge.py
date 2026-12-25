@@ -3,7 +3,7 @@ is never known data, and a pump event ends inside the file and needs a frame aft
 
 import numpy as np
 
-from modules import defect_pump, event_repair
+from modules import defect_pump, event_repair, event_repair_lsar
 
 RATE = 48000
 
@@ -41,7 +41,7 @@ def test_the_repeat_passes_refit_on_the_filled_runs(monkeypatch):
     assert fitted[0] == len(clean) - len(missing)
     assert all(count == len(clean) for count in fitted[1:])
     once = _two_runs(clean)[0]
-    monkeypatch.setattr(event_repair, "JANSSEN_ITERATIONS", 1)
+    monkeypatch.setattr(event_repair_lsar, "JANSSEN_ITERATIONS", 1)
     event_repair.interpolate_runs(once, missing, 16, exclude)
     assert not np.array_equal(once[missing], window[missing])
 
@@ -57,7 +57,7 @@ def test_other_damage_in_the_band_is_solved_not_read():
     for level in (0.9, -0.9):
         window = clean.copy()
         window[damaged] = level
-        assert event_repair.masked_lsar(window, missing, coefficients, damaged)
+        assert event_repair_lsar.masked_lsar(window, missing, coefficients, damaged)
         assert np.all(window[damaged] == level)
         results.append(window[missing].copy())
     np.testing.assert_allclose(results[0], results[1], atol=1e-12)

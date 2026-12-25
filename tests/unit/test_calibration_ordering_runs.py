@@ -55,7 +55,7 @@ def _manifest(tmp_path, monkeypatch):
     path = tmp_path / "manifest.json"
     lists = {"flags": {"listener.dead_air": ["dead"]}, "clean": {"listener.dead_air": ["live"]}}
     path.write_text(
-        json.dumps({"tele": {"source": "tele.wav", "variants": {"live": "a.wav", "dead": "b.wav"}, "by_ear_rank": {"live": 1}, **lists}}),
+        json.dumps({"ht01": {"source": "ht01.wav", "variants": {"live": "a.wav", "dead": "b.wav"}, "by_ear_rank": {"live": 1}, **lists}}),
         "utf-8",
     )
     monkeypatch.setattr(co, "manifest_inside_repo", Path)
@@ -69,8 +69,8 @@ def test_each_tape_is_scored_once_and_kept(manifest, tmp_path, monkeypatch):
     first = co.run_known_ordering(manifest, _scoring(("dsp",), tmp_path), {})
     co.run_known_ordering(manifest, _scoring(("dsp",), tmp_path), {})
     assert len(calls) == 1
-    assert json.loads((tmp_path / "ordering" / "tele.json").read_text("utf-8"))["requested"] == ["dsp"]
-    assert first["tele"]["verdict_source"] == "manifest"
+    assert json.loads((tmp_path / "ordering" / "ht01.json").read_text("utf-8"))["requested"] == ["dsp"]
+    assert first["ht01"]["verdict_source"] == "manifest"
 
 
 def test_a_result_scored_without_a_family_now_asked_for_is_scored_again(manifest, tmp_path, monkeypatch):
@@ -87,9 +87,9 @@ def test_the_rules_are_read_again_under_the_derived_gates(manifest, tmp_path, mo
     monkeypatch.setattr(co.runner, "score_variants", _scored()[0])
     ordering = co.run_known_ordering(manifest, _scoring(("dsp",), tmp_path), {})
     strict = {"listener.dead_air": Gate("dsp.gap_air_db", "median", ">=", -25.0, severity=FLAG)}
-    assert co.reevaluate_ordering(ordering, strict, {})["tele"]["rules"]["flags_reproduced"] is True
+    assert co.reevaluate_ordering(ordering, strict, {})["ht01"]["rules"]["flags_reproduced"] is True
     loose = {"listener.dead_air": Gate("dsp.gap_air_db", "median", ">=", -40.0, severity=FLAG)}
-    after = co.reevaluate_ordering(ordering, loose, {})["tele"]
+    after = co.reevaluate_ordering(ordering, loose, {})["ht01"]
     assert after["rules"]["flags_reproduced"] is False
     assert after["flags"] == {"listener.dead_air": ["dead"]}
 
@@ -98,8 +98,8 @@ def test_a_route_view_reads_only_that_routes_windows_and_keeps_the_file_readings
     """A route view reads only that routes windows and keeps the file readings."""
     monkeypatch.setattr(co.runner, "score_variants", _scored()[0])
     ordering = co.run_known_ordering(manifest, _scoring(("dsp",), tmp_path), {})
-    music = co.route_ordering(ordering, "music", GATES, {})["tele"]["result"]["variants"]["dead"]["aggregate"]
-    speech = co.route_ordering(ordering, "speech", GATES, {})["tele"]["result"]["variants"]["dead"]["aggregate"]
+    music = co.route_ordering(ordering, "music", GATES, {})["ht01"]["result"]["variants"]["dead"]["aggregate"]
+    speech = co.route_ordering(ordering, "speech", GATES, {})["ht01"]["result"]["variants"]["dead"]["aggregate"]
     assert "dsp.gap_air_db" not in music
     assert speech["dsp.gap_air_db"]["output"]["median"] == -30.0
     assert music["file.lufs"] == speech["file.lufs"]
@@ -120,7 +120,7 @@ def _asset(name):
 
 
 def _listen():
-    listen = _asset("known_ordering_v2.json")["tele7abc_listen"]
+    listen = _asset("known_ordering_v2.json")["ht01_listen"]
     return listen, set(listen["variants"])
 
 
@@ -130,8 +130,8 @@ def test_v2_manifest_keeps_the_old_tapes():
     assert {tape: v2[tape] for tape in v1} == v1
 
 
-def test_the_listened_tele7abc_has_thirteen_variants_of_a_mov_with_lists_for_every_listen_gate():
-    """The listened tele7abc has thirteen variants of a mov with lists for every listen gate."""
+def test_the_listened_ht01_has_thirteen_variants_of_a_mov_with_lists_for_every_listen_gate():
+    """The listened ht01 has thirteen variants of a mov with lists for every listen gate."""
     listen, labels = _listen()
     assert len(labels) == 13
     assert listen["source"].endswith(".mov")
@@ -156,9 +156,9 @@ def test_the_by_ear_ranks_name_listened_labels_and_leave_the_finals_unranked():
 
 
 def test_the_listened_tape_reads_its_flags_from_the_ledger():
-    """`tele7abc_listen` belongs to the ledger's `tele7abc`; its round-1 flag record names the same flags, and `*`."""
+    """`ht01_listen` belongs to the ledger's `ht01`; its round-1 flag record names the same flags, and `*`."""
     listen, _labels = _listen()
-    verdicts = co.tape_verdicts("tele7abc_listen", listen, co.ledger_records())
+    verdicts = co.tape_verdicts("ht01_listen", listen, co.ledger_records())
     assert verdicts["verdict_source"] == "ledger"
     assert "1" in verdicts["rounds"]
     assert verdicts["flags"]["listener.hiss"] == sorted(listen["flags"]["listener.hiss"])

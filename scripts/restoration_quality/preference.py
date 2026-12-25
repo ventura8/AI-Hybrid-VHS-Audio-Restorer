@@ -38,7 +38,7 @@ calibration bank `known_ordering_v2.json` holds 66 strict pairs from about three
 enough to calibrate the weights of readings that already exist, not to learn new
 perception. Open audio LLMs were at chance on "which clip is more degraded" (Qwen2.5-Omni
 50.17 %, Audio Flamingo 3 50.50 %, against 94-99 % for humans), their Whisper front end
-hears nothing above 8 kHz, they have no Romanian, and a cloud judge would upload family
+hears nothing above 8 kHz, they have no Romanian, and a cloud judge would upload private
 tapes. The head sets the grids' weights and targets and is the falsifier in
 `check_verdicts.py`; it is never the loop objective on its own. numpy/scipy, CPU, no new
 dependency.

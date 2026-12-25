@@ -3,7 +3,7 @@
 The harness reads fricatives, plosives and pauses with locators of its own, and until now it
 could only guess what the engine's stages saw. The APL sibilant guard is the case that made
 this matter: at `apl_sibilant_hf_share_min` 0.5 it caught 3 events in five minutes of
-Vaccin against the harness's 30, so the loops tuned its mix and crossover for two passes
+HT10 against the harness's 30, so the loops tuned its mix and crossover for two passes
 while it touched almost nothing. With the stages' own spans on disk, the coverage check
 (`meta.fricative_coverage`, plan R3) compares the real detector to the harness's, in one
 unit (frames), instead of a re-implementation of it.

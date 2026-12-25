@@ -28,19 +28,20 @@ import json
 import sys
 from pathlib import Path
 
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-if hasattr(sys.stderr, "reconfigure"):
-    sys.stderr.reconfigure(encoding="utf-8")
-
 import numpy as np
 import scipy.signal
 import soundfile as sf
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from modules.ear.align import _align, _match_gain
 from scripts.cli_paths import confined_path, existing_path_arg, path_arg
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
 
 EPS = 1e-12
 # Fraction of samples treated as damaged. The injected defects are sparse by construction:
@@ -177,6 +178,12 @@ def _prepare(clean_path, degraded_path, restored_path, mask_path):
     return clean, degraded, restored, marker, clean_stereo, restored_stereo
 
 
+def _skew_difference(clean_stereo, restored_stereo):
+    skew_clean = _azimuth_skew_samples(clean_stereo)
+    skew_restored = _azimuth_skew_samples(restored_stereo)
+    return None if skew_restored is None else abs(skew_restored - (skew_clean or 0))
+
+
 def score_repair(clean_path, degraded_path, restored_path, mask_path=None):
     """Returns repair and collateral figures for one restored fixture."""
     clean, degraded, restored, marker, clean_stereo, restored_stereo = _prepare(clean_path, degraded_path, restored_path, mask_path)
@@ -197,14 +204,13 @@ def score_repair(clean_path, degraded_path, restored_path, mask_path=None):
     before_spectral = _spectral_distance_db(clean, degraded, spans)
     after_spectral = _spectral_distance_db(clean, restored, spans)
 
-    skew_clean = _azimuth_skew_samples(clean_stereo)
-    skew_restored = _azimuth_skew_samples(restored_stereo)
+    skew = _skew_difference(clean_stereo, restored_stereo)
     return {
         "repaired_db": round(20.0 * np.log10(before_damaged / after_damaged), 3),
         "spectral_repaired_db": None if before_spectral is None else round(before_spectral - after_spectral, 3),
         "collateral_db": round(20.0 * np.log10(after_clean / _rms(clean)), 3),
         "damaged_samples": int(damaged.sum()),
-        "azimuth_skew_samples": None if skew_restored is None else abs(skew_restored - (skew_clean or 0)),
+        "azimuth_skew_samples": skew,
     }
 
 
@@ -235,18 +241,27 @@ def _score_record(args, language, record):
     return scored
 
 
-def main():
-    """Scores every fixture that has a restored counterpart."""
-    args = _parse_args()
-    manifest = json.loads((args.fixtures_dir / "manifest.json").read_text(encoding="utf-8"))
-    rows = []
-    for language, records in manifest["languages"].items():
-        rows.extend(row for record in records if (row := _score_record(args, language, record)))
-
+def _print_fixture_scores(rows):
     print(f"{'fixture':<26}{'repaired dB':>13}{'collateral dB':>15}{'skew':>7}")
     for row in sorted(rows, key=lambda r: r["name"]):
         skew = "-" if row["azimuth_skew_samples"] is None else str(row["azimuth_skew_samples"])
         print(f"{row['name']:<26}{row['repaired_db']:>13.2f}{row['collateral_db']:>15.2f}{skew:>7}")
+
+
+def _score_manifest(manifest, args):
+    rows = []
+    for language, records in manifest["languages"].items():
+        rows.extend(row for record in records if (row := _score_record(args, language, record)))
+    return rows
+
+
+def main():
+    """Scores every fixture that has a restored counterpart."""
+    args = _parse_args()
+    manifest = json.loads((args.fixtures_dir / "manifest.json").read_text(encoding="utf-8"))
+    rows = _score_manifest(manifest, args)
+
+    _print_fixture_scores(rows)
     if rows:
         repaired = np.median([r["repaired_db"] for r in rows])
         collateral = np.median([r["collateral_db"] for r in rows])

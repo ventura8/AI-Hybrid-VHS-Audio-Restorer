@@ -10,7 +10,7 @@ import yaml
 from modules.ear import judge
 
 RATE = 44100
-GRID = Path(__file__).resolve().parents[2] / "scripts" / "tune_grids" / "tata_v4.yaml"
+GRID = Path(__file__).resolve().parents[2] / "scripts" / "tune_grids" / "gold_v4.yaml"
 
 
 def test_ranking_and_guards_copy_the_speech_grid():

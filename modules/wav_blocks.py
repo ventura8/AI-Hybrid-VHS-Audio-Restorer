@@ -14,6 +14,14 @@ from .wav_rf64 import sf_format
 BLOCK = 1 << 20
 
 
+def read_exact(handle, frames):
+    """Read one planned float32 block. SoundFile.blocks() can yield a full buffer after a short read."""
+    rows = handle.read(frames, dtype="float32", always_2d=True)
+    if len(rows) != frames:
+        raise ValueError(f"WAV short read: expected {frames} frames, got {len(rows)}")
+    return rows
+
+
 def copy_float(source, target, gain=None):
     """`source` written to `target` as 32-bit float WAV, `BLOCK` frames at a time, each block times `gain` (float32)
     when one is given. Returns the sample rate."""

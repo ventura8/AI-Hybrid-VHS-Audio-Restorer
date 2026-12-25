@@ -23,14 +23,10 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-if hasattr(sys.stderr, "reconfigure"):
-    sys.stderr.reconfigure(encoding="utf-8")
-
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from modules.filters import (
     CRT_MIN_PROMINENCE,
@@ -44,6 +40,11 @@ from modules.filters import (
 )
 from scripts.benchmark_ia_corpus_batch import _extract_audio_pcm
 from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
 
 # The window the current detectors use, and the cap on how many such windows the
 # whole-file comparison walks. 120 windows of 32768 covers ~89 s at 44.1 kHz, well beyond
@@ -80,11 +81,7 @@ def _iter_windows(mono, sr):
             return
 
 
-def _crt_head_vs_whole(mono, sr):
-    """Measures the CRT tone in the first window only, then across every window."""
-    head_mag, head_freqs = _spectrum(mono[:DETECTOR_WINDOW], sr)
-    head_hz, head_prom = _band_peak(head_mag, head_freqs, CRT_SEARCH_LOW_HZ, CRT_SEARCH_HIGH_HZ)
-
+def _crt_windows(mono, sr, head_hz, head_prom):
     # Per-window, so the persistent tone can be told apart from a one-off noise peak: a
     # CRT whistle is recorded continuously and shows up in nearly every window, whereas
     # the maximum across windows rises for transient content just as readily.
@@ -98,10 +95,25 @@ def _crt_head_vs_whole(mono, sr):
         per_window.append((peak_hz, prom))
         if prom > best_prom:
             best_hz, best_prom = peak_hz, prom
+    return per_window, best_hz, best_prom
 
-    proms = [p for _, p in per_window]
-    median_prom = float(np.median(proms)) if proms else head_prom
-    median_hz = float(np.median([hz for hz, p in per_window if p >= median_prom])) if proms else head_hz
+
+def _median_crt(per_window, head_prom, head_hz):
+    if not per_window:
+        return head_prom, head_hz
+    median_prom = float(np.median([p for _, p in per_window]))
+    median_hz = float(np.median([hz for hz, p in per_window if p >= median_prom]))
+    return median_prom, median_hz
+
+
+def _crt_head_vs_whole(mono, sr):
+    """Measures the CRT tone in the first window only, then across every window."""
+    head_mag, head_freqs = _spectrum(mono[:DETECTOR_WINDOW], sr)
+    head_hz, head_prom = _band_peak(head_mag, head_freqs, CRT_SEARCH_LOW_HZ, CRT_SEARCH_HIGH_HZ)
+
+    per_window, best_hz, best_prom = _crt_windows(mono, sr, head_hz, head_prom)
+
+    median_prom, median_hz = _median_crt(per_window, head_prom, head_hz)
     return {
         "head_hz": head_hz,
         "head_prominence": head_prom,
@@ -127,6 +139,12 @@ def _local_ratio(mag, freqs, target_hz, offset_bins):
     return float(mag[idx]) / neighbours
 
 
+def _window_mains_ratio(chunk, sr, candidates):
+    mag, freqs = _spectrum(chunk, sr, window=True)
+    ratios = [_local_ratio(mag, freqs, target, 8) for target in candidates]
+    return max(ratios) if ratios else 0.0
+
+
 def _mains_variants(mono, sr, line_rate_hz):
     """Compares the shipped mains ratio against windowed and wider-reference variants."""
     candidates = MAINS_CANDIDATES_BY_LINE_RATE.get(line_rate_hz, MAINS_CANDIDATES_DEFAULT)
@@ -144,10 +162,9 @@ def _mains_variants(mono, sr, line_rate_hz):
     for chunk in _iter_windows(mono, sr):
         if len(chunk) < DETECTOR_WINDOW:
             continue
-        mag, freqs = _spectrum(chunk, sr, window=True)
-        ratios = [_local_ratio(mag, freqs, target, 8) for target in candidates]
-        per_window.append(max(ratios) if ratios else 0.0)
-        best["whole_file"] = max(best["whole_file"], max(ratios) if ratios else 0.0)
+        ratio = _window_mains_ratio(chunk, sr, candidates)
+        per_window.append(ratio)
+        best["whole_file"] = max(best["whole_file"], ratio)
     # Mains hum is continuous; a median across windows rejects the transient bass peaks
     # that inflate a whole-file maximum.
     best["whole_file_median"] = float(np.median(per_window)) if per_window else 0.0
@@ -213,31 +230,50 @@ def _percentiles(values):
     }
 
 
+def _missing_notches(rows):
+    crt_missing = sum(1 for r in rows if not r["crt_shipped_hz"])
+    mains_missing = sum(1 for r in rows if not r["mains_shipped_hz"])
+    return crt_missing, mains_missing
+
+
+def _lite_count(rows):
+    lite = sum(1 for r in rows if (r.get("denoise_model") or "").startswith("UVR-DeNoise-Lite"))
+    return lite
+
+
+def _recoverable_crt_count(rows):
+    rescued = sum(1 for r in rows if not r["crt_shipped_hz"] and r["crt"]["whole_prominence"] >= CRT_MIN_PROMINENCE)
+    return rescued
+
+
+def _nested_percentiles(rows, group, key):
+    return _percentiles([row[group][key] for row in rows])
+
+
 def _summarise(rows):
     """Aggregates per-clip rows into the attribution counts the plan asks for."""
     total = len(rows)
-    crt_missing = sum(1 for r in rows if not r["crt_shipped_hz"])
-    mains_missing = sum(1 for r in rows if not r["mains_shipped_hz"])
-    lite = sum(1 for r in rows if (r.get("denoise_model") or "").startswith("UVR-DeNoise-Lite"))
-    rescued = sum(1 for r in rows if not r["crt_shipped_hz"] and r["crt"]["whole_prominence"] >= CRT_MIN_PROMINENCE)
+    crt_missing, mains_missing = _missing_notches(rows)
+    lite = _lite_count(rows)
+    rescued = _recoverable_crt_count(rows)
     return {
         "clips": total,
         "crt_notch_not_applied": crt_missing,
         "mains_notch_not_applied": mains_missing,
         "lite_model_chosen": lite,
         "crt_recoverable_by_whole_file_scan": rescued,
-        "crt_prominence_head": _percentiles([r["crt"]["head_prominence"] for r in rows]),
-        "crt_prominence_whole": _percentiles([r["crt"]["whole_prominence"] for r in rows]),
-        "crt_prominence_median": _percentiles([r["crt"]["median_prominence"] for r in rows]),
+        "crt_prominence_head": _nested_percentiles(rows, "crt", "head_prominence"),
+        "crt_prominence_whole": _nested_percentiles(rows, "crt", "whole_prominence"),
+        "crt_prominence_median": _nested_percentiles(rows, "crt", "median_prominence"),
         "crt_offset_from_nominal_hz": _percentiles(
             [abs(r["crt_offset_from_nominal_hz"]) for r in rows if r["crt_offset_from_nominal_hz"] is not None]
         ),
         "noise_floor_db": _percentiles([r.get("noise_floor_db") for r in rows]),
-        "mains_ratio_shipped": _percentiles([r["mains_ratios"]["shipped"] for r in rows]),
-        "mains_ratio_hann": _percentiles([r["mains_ratios"]["hann"] for r in rows]),
-        "mains_ratio_hann_wide": _percentiles([r["mains_ratios"]["hann_wide"] for r in rows]),
-        "mains_ratio_whole_file": _percentiles([r["mains_ratios"]["whole_file"] for r in rows]),
-        "mains_ratio_whole_median": _percentiles([r["mains_ratios"]["whole_file_median"] for r in rows]),
+        "mains_ratio_shipped": _nested_percentiles(rows, "mains_ratios", "shipped"),
+        "mains_ratio_hann": _nested_percentiles(rows, "mains_ratios", "hann"),
+        "mains_ratio_hann_wide": _nested_percentiles(rows, "mains_ratios", "hann_wide"),
+        "mains_ratio_whole_file": _nested_percentiles(rows, "mains_ratios", "whole_file"),
+        "mains_ratio_whole_median": _nested_percentiles(rows, "mains_ratios", "whole_file_median"),
         "models": dict(Counter(r.get("denoise_model") for r in rows)),
     }
 
@@ -269,16 +305,7 @@ def _parse_args():
     return parser.parse_args()
 
 
-def main():
-    """Measures the corpus and writes the attribution report."""
-    args = _parse_args()
-    catalog = args.catalog or (args.corpus_dir / "catalog_1000.json")
-    entries = _load_catalog(catalog, args.corpus_dir)
-    if args.limit:
-        entries = entries[: args.limit]
-    if not entries:
-        raise SystemExit(f"No clips found from {catalog} under {args.corpus_dir}")
-
+def _measure_entries(entries, args):
     rows = []
     with scratch_dir("apl_gap_") as tmp:
         work_dir = Path(tmp)
@@ -289,13 +316,32 @@ def main():
             if index % 10 == 0 or index == len(entries):
                 sys.stdout.write(f"  [{index}/{len(entries)}] measured {len(rows)} clips\n")
                 sys.stdout.flush()
+    return rows
+
+
+def _region_report(rows):
+    report = {"overall": _summarise(rows), "by_region": {}, "clips": rows}
+    for region in sorted({r["region"] for r in rows}):
+        report["by_region"][region] = _summarise([r for r in rows if r["region"] == region])
+    return report
+
+
+def main():
+    """Measures the corpus and writes the attribution report."""
+    args = _parse_args()
+    catalog = args.catalog or (args.corpus_dir / "catalog_1000.json")
+    entries = _load_catalog(catalog, args.corpus_dir)
+    if args.limit:
+        entries = entries[: args.limit]
+    if not entries:
+        raise SystemExit(f"No clips found from {catalog} under {args.corpus_dir}")
+
+    rows = _measure_entries(entries, args)
 
     if not rows:
         raise SystemExit("No clip could be measured; the corpus audio is unreadable.")
 
-    report = {"overall": _summarise(rows), "by_region": {}, "clips": rows}
-    for region in sorted({r["region"] for r in rows}):
-        report["by_region"][region] = _summarise([r for r in rows if r["region"] == region])
+    report = _region_report(rows)
 
     output_path = confined_path(args.output, "--output")
     output_path.parent.mkdir(parents=True, exist_ok=True)

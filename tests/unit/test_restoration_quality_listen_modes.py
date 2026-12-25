@@ -15,7 +15,7 @@ def _record(mode, rid, result=0):
         "id": rid,
         "date": "2026-10-09",
         "round": "session0",
-        "tape": "vaccin",
+        "tape": "ht10",
         "windows": [[1.0, 11.0]],
         "files": [ledger.file_entry(label, f"{label}.wav") for label in mode.labels],
         "playback": {"device": None, "volume": None},

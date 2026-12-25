@@ -22,11 +22,14 @@ def test_plan_excerpts_keeps_the_margins():
     assert parts["middle"] == (540.0 - 125.0) / 2.0
 
 
-def test_slug_for_maps_the_tata_names_and_folds_diacritics():
-    assert tr.slug_for("Interviu Tele7abc Dr. Alexandrescu Cristian Feb 1997_stab_starlight_mini") == "tele7abc"
-    assert tr.slug_for("\u021ai-ai vaccinat feti\u021ba \u00eempotriva cancerului 2010_starlight_mini") == "vaccin"
-    assert tr.slug_for("Campanie Electorala, Mai 1992") == "campanie"
-    assert tr.slug_for("\u00dcnknown tape") == "unknown"
+# Made-up titles: a real one never enters the repository (AGENTS.md, "Private Tapes").
+TITLES = {"lighthouse": "ht91", "strana de vant": "ht92"}
+
+
+def test_slug_for_maps_a_title_to_its_id_and_folds_diacritics():
+    assert tr.slug_for("The Lighthouse Keeper 1901_stab_starlight_mini", TITLES) == "ht91"
+    assert tr.slug_for("\u0218i strana de v\u00e2nt_starlight_mini", TITLES) == "ht92"
+    assert tr.slug_for("\u00dcnknown tape", TITLES) == "unknown"
 
 
 def test_validate_overrides_against_the_apps_own_tables():
@@ -112,8 +115,8 @@ def test_variant_ids_filter_by_engine_and_id():
 def test_run_variant_launches_a_fresh_interpreter_in_the_variant_dir(tmp_path):
     variant_dir, excerpts_dir = tmp_path / "runs" / "cathar__x", tmp_path / "excerpts"
     excerpts_dir.mkdir(parents=True)
-    (excerpts_dir / "soti_start.mov").write_bytes(b"clip")
-    manifest = {"excerpts": [{"excerpt": "soti_start.mov", "slug": "soti"}]}
+    (excerpts_dir / "ht08_start.mov").write_bytes(b"clip")
+    manifest = {"excerpts": [{"excerpt": "ht08_start.mov", "slug": "ht08"}]}
     with (
         patch.object(tr, "resolved_config", return_value={"cathar_alpha": 3.5, "batch_jobs": 1}),
         patch.object(tr, "is_valid_video", return_value=False),
@@ -124,15 +127,15 @@ def test_run_variant_launches_a_fresh_interpreter_in_the_variant_dir(tmp_path):
         )
     assert run.call_args.kwargs["cwd"] == str(variant_dir)
     assert run.call_args.kwargs["stdin"] is tr.subprocess.DEVNULL
-    assert str(variant_dir / "excerpts" / "soti_start.mov") in run.call_args[0][0]
+    assert str(variant_dir / "excerpts" / "ht08_start.mov") in run.call_args[0][0]
     assert timing["n"] == 1
 
 
 def test_run_variant_hands_the_engine_env_to_the_child(tmp_path):
     variant_dir, excerpts_dir = tmp_path / "runs" / "cathar075__x", tmp_path / "excerpts"
     excerpts_dir.mkdir(parents=True)
-    (excerpts_dir / "soti_start.mov").write_bytes(b"clip")
-    manifest = {"excerpts": [{"excerpt": "soti_start.mov", "slug": "soti"}]}
+    (excerpts_dir / "ht08_start.mov").write_bytes(b"clip")
+    manifest = {"excerpts": [{"excerpt": "ht08_start.mov", "slug": "ht08"}]}
     spec = {"process_mode": "cathar", "suffix": "_Cathar_Cleaned", "env": {"AI_RESTORE_CATHAR_BIN": "other-cathar"}}
     with (
         patch.object(tr, "resolved_config", return_value={"batch_jobs": 1}) as resolved,
@@ -148,13 +151,13 @@ def test_run_variant_skips_a_complete_variant_and_refuses_reverted_overrides(tmp
     variant_dir, excerpts_dir = tmp_path / "runs" / "cathar__x", tmp_path / "excerpts"
     variant_dir.mkdir(parents=True)
     excerpts_dir.mkdir()
-    manifest = {"excerpts": [{"excerpt": "soti_start.mov", "slug": "soti"}]}
+    manifest = {"excerpts": [{"excerpt": "ht08_start.mov", "slug": "ht08"}]}
     with patch.object(tr, "is_valid_video", return_value=True), patch.object(tr.subprocess, "run") as run:
         assert tr.run_variant(variant_dir, {"process_mode": "cathar", "suffix": "_x"}, {}, manifest, excerpts_dir, "py") == {
             "skipped": True
         }
     run.assert_not_called()
-    (excerpts_dir / "soti_start.mov").write_bytes(b"clip")
+    (excerpts_dir / "ht08_start.mov").write_bytes(b"clip")
     with patch.object(tr, "resolved_config", return_value={"cathar_alpha": 2.5}), patch.object(tr, "is_valid_video", return_value=False):
         with pytest.raises(SystemExit, match="did not honour"):
             tr.run_variant(variant_dir, {"process_mode": "cathar", "suffix": "_x"}, {"cathar_alpha": 3.5}, manifest, excerpts_dir, "py")
@@ -192,5 +195,5 @@ def test_an_entry_without_a_tie_ranks_as_before():
 
 
 def test_the_sweep_defaults_to_the_v4_grid():
-    """`--grid` defaults to tata_v4."""
-    assert tr.DEFAULT_GRID.name == "tata_v4.yaml"
+    """`--grid` defaults to gold_v4."""
+    assert tr.DEFAULT_GRID.name == "gold_v4.yaml"

@@ -9,7 +9,7 @@ median, the skip rules and the gain curve. The stage runs as the repository's co
 it (no target or shape patched), once through auto_pure_linear's post-neural stages and once
 through cathar's step, and must write exactly those samples, or skip exactly where it skipped.
 The CPU replay of 2026-10-12 found the same on real audio: the default wrote the shipped
-paused WAV sample for sample on all 13 diagnosis clips, on cathar's Tata excerpts and on the
+paused WAV sample for sample on all 13 diagnosis clips, on cathar's Gold excerpts and on the
 235 hunt work directories.
 """
 

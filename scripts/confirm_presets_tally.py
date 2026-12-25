@@ -5,8 +5,11 @@ import hashlib
 import json
 import math
 import re
+import shutil
 import statistics as st
 from pathlib import Path
+
+from scripts.restoration_quality import reward
 
 ETA_AFTER = 3
 # The line a step writes last; a step's file without it (a crash, a kill) is MISSING, never a pass.
@@ -37,29 +40,37 @@ def blob_mismatches(wanted, held):
 
 
 def reading(aggregate, key):
-    """A grid key's value (`metric.side.stat`) in a report's aggregate, None when absent or NaN."""
+    """A grid key's value (`metric.side.stat`) in a report's aggregate, None when absent or non-finite."""
     name, side, stat = key.rsplit(".", 2)
     entry = aggregate.get(name, {}).get(side, {})
     value = entry.get(stat) if isinstance(entry, dict) else None
-    return None if value is None or math.isnan(value) else value
+    return None if value is None or not math.isfinite(value) else value
 
 
 def _past(spec, value):
     return value > spec["bound"] if spec["worse"] == "up" else value < spec["bound"]
 
 
-def _breaks_bound(spec, base, new):
-    return "bound" in spec and _past(spec, new) and not _past(spec, base)
+def _move(spec, base, new):
+    return (new - base) if spec["worse"] == "up" else (base - new)
+
+
+def _already_past_worse(spec, base, new, jitter):
+    return base is None or not _past(spec, base) or _move(spec, base, new) > jitter
+
+
+def _breaks_bound(spec, base, new, jitter=reward.CONSTRAINT_TIE_EPSILON):
+    return "bound" in spec and _past(spec, new) and _already_past_worse(spec, base, new, jitter)
 
 
 def _moves_past(spec, base, new):
-    move = (new - base) if spec["worse"] == "up" else (base - new)
-    return "max_move" in spec and move > spec["max_move"]
+    return base is not None and "max_move" in spec and _move(spec, base, new) > spec["max_move"]
 
 
-def worse(spec, base, new):
-    """'bound' when `new` breaks a bound `base` kept, 'move' when it moves past max_move the worse way, else None."""
-    if _breaks_bound(spec, base, new):
+def worse(spec, base, new, jitter=reward.CONSTRAINT_TIE_EPSILON):
+    """'bound' when `new` breaks a bound `base` kept, worsens one `base` broke past `jitter`, or crosses one `base`
+    did not read; 'move' when it moves past max_move the worse way; else None."""
+    if _breaks_bound(spec, base, new, jitter):
         return "bound"
     return "move" if _moves_past(spec, base, new) else None
 
@@ -75,22 +86,52 @@ def _kept(pair, need_new):
     return base is not None and (new is not None or not need_new)
 
 
+def _constraint_pairs(base, new, constraints):
+    """`{key: (S, P)}` for every constraint at least one side reads."""
+    pairs = {key: (reading(base, key), reading(new, key)) for key in constraints}
+    return {key: pair for key, pair in pairs.items() if pair != (None, None)}
+
+
+def _hiss_keys(ranking):
+    return [key for key in ranking if "hiss" in key]
+
+
+def _lost_hiss(base, new, ranking):
+    """Ranked hiss readings S read and P lost (missing or non-finite)."""
+    pairs = _pairs(base, new, _hiss_keys(ranking), need_new=False)
+    return {key: [round(b, 2), None] for key, (b, n) in pairs.items() if n is None}
+
+
 def strict_trips(report, grid):
-    """`(trips, hiss)`: the constraints P trips against S, and the hiss readings that moved past their tie."""
+    """`(trips, hiss)`: the constraints (and lost ranked hiss readings) P trips against S, and the hiss readings that
+    moved past their tie."""
     data = json.loads(Path(report).read_text(encoding="utf-8"))["variants"]
     base, new = data["S"]["aggregate"], data["P"]["aggregate"]
-    limits = _pairs(base, new, grid["constraints"], need_new=False)
-    ranked = _pairs(base, new, [key for key in grid["ranking"] if "hiss" in key])
-    return _tripped(limits, grid["constraints"]), _hiss_moves(ranked, grid["ranking"])
+    ranking = grid.get("ranking") or {}
+    limits = _constraint_pairs(base, new, grid["constraints"])
+    tripped = {**_tripped(limits, grid["constraints"], ranking), **_lost_hiss(base, new, ranking)}
+    ranked = _pairs(base, new, _hiss_keys(ranking))
+    return tripped, _hiss_moves(ranked, ranking)
 
 
-def _tripped(pairs, constraints):
-    """The constraints P trips: worse past its bound or move, or unread (missing or NaN) where S reads it."""
-    return {key: [round(b, 2), None if n is None else round(n, 2)] for key, (b, n) in pairs.items() if _trips(constraints[key], b, n)}
+def _round_reading(value):
+    return None if value is None else round(value, 2)
 
 
-def _trips(spec, base, new):
-    return new is None or bool(worse(spec, base, new))
+def _tripped(pairs, constraints, ranking):
+    """The constraints P trips: worse past bound or move, unread where S reads it, or past a bound S missed."""
+    tripped = {}
+    for key, (base, new) in pairs.items():
+        jitter = reward.constraint_tie(key, ranking)
+        if _trips(constraints[key], base, new, jitter):
+            tripped[key] = [_round_reading(base), _round_reading(new)]
+    return tripped
+
+
+def _trips(spec, base, new, jitter=reward.CONSTRAINT_TIE_EPSILON):
+    if new is None:
+        return base is not None
+    return bool(worse(spec, base, new, jitter))
 
 
 def unread_both(report, grid):
@@ -102,6 +143,46 @@ def unread_both(report, grid):
 
 def _hiss_moves(pairs, ranking):
     return {key: round(n - b, 2) for key, (b, n) in pairs.items() if abs(n - b) > ranking[key].get("tie", 0.0)}
+
+
+def _rank_distance(spec, value):
+    return spec.get("weight", 1.0) * max(0.0, abs(value - spec["target"]) - spec.get("dead_zone", 0.0)) / spec.get("scale", 1.0)
+
+
+def _ranking_specs(grid):
+    return {key: spec for key, spec in grid["ranking"].items() if isinstance(spec, dict) and "target" in spec}
+
+
+def _rank_pairs(base, new, specs):
+    return {key: (reading(base, key), reading(new, key)) for key in specs}
+
+
+def _readable_pairs(pairs):
+    return {key: pair for key, pair in pairs.items() if pair != (None, None)}
+
+
+def _rank_totals(readable, specs):
+    old = sum(_rank_distance(specs[key], pair[0]) for key, pair in readable.items())
+    fresh = sum(_rank_distance(specs[key], pair[1]) for key, pair in readable.items())
+    tie = sum(specs[key].get("weight", 1.0) * specs[key].get("tie", 0.0) / specs[key].get("scale", 1.0) for key in readable)
+    return old, fresh, tie
+
+
+def _rank_result(old, fresh, tie):
+    if old - fresh <= tie:
+        return {}
+    return {"distance": [round(old, 4), round(fresh, 4)], "margin": round(old - fresh, 4)}
+
+
+def ranked_improvement(report, grid):
+    """The candidate's lower total ranked distance, only when its margin clears every reading's tie contribution."""
+    data = json.loads(Path(report).read_text(encoding="utf-8"))["variants"]
+    base, new = data["S"]["aggregate"], data["P"]["aggregate"]
+    specs = _ranking_specs(grid)
+    readable = _readable_pairs(_rank_pairs(base, new, specs))
+    if not readable or any(None in pair for pair in readable.values()):
+        return {}
+    return _rank_result(*_rank_totals(readable, specs))
 
 
 def _hiss_worse(row):
@@ -180,11 +261,33 @@ def _delta(pair):
     return pair["P"]["lsd_db"] - pair["S"]["lsd_db"], pair["P"]["residual_noise_db"] - pair["S"]["residual_noise_db"]
 
 
+def selected_reports(folder, reports):
+    """A view for confirm_trips containing only the selected, aligned reports, preserving the shared resume cache."""
+    selected = list(filter(aligned_report, reports))
+    if set(selected) == set(folder.glob("*.json")):
+        return folder
+    subset = folder / key_tag(sorted(path.name for path in selected))
+    subset.mkdir(exist_ok=True)
+    for path in selected:
+        shutil.copyfile(path, subset / path.name)
+    return subset
+
+
+def aligned_pair(pair):
+    """Both sides scored with the current aligner and an explicit successful status."""
+    return all(pair.get(side) and (pair[side].get("alignment") or {}).get("status") == "ok" for side in ("S", "P"))
+
+
+def aligned_report(report):
+    """A validation report whose two scores may be compared."""
+    return aligned_pair(json.loads(Path(report).read_text(encoding="utf-8"))["variants"])
+
+
 def rv2_deltas(scores):
     """`{class: [(LSD move, residual noise move)]}` over the fixtures both sides scored."""
     rows = {}
     for fx, pair in scores.items():
-        if pair.get("S") and pair.get("P"):
+        if aligned_pair(pair):
             rows.setdefault(fixture_group(fx), []).append(_delta(pair))
     return rows
 

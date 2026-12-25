@@ -73,3 +73,15 @@ def test_deltas_text_lists_only_the_guards_a_read_candidate_moves_worse():
 
 def test_read_deltas_skips_empty_parts_and_malformed_entries():
     assert gate_text.read_deltas("a=x:1.00>2.00/-/-,junk; ; b=") == {"a": {"x": (1.0, 2.0, None, None)}, "b": {}}
+
+
+def test_gate_text_logs_own_context_refusal_with_guards_and_parses_back():
+    from modules.ear import judge
+
+    held = judge.Verdict({_PUMP: 1.0}, [], 5.0, 1.0)
+    candidate = judge.Verdict({_PUMP: 1.0}, [], 2.0, 1.0)
+    text = gate_text.gate_text("c", candidate, held, "incumbent", own_refused=[_PUMP, _SOFT])
+    assert text == "c 2.00 refused own-context hiss_pump_db,hiss_prog_kept_soft_db"
+    line = f"    [Two-pass] Incumbent gate: incumbent ({gate_text.verdict_text('incumbent', held)}, {text})"
+    entry = gate_text.GATE_ENTRY.match(gate_text.GATE_LINE.search(line).group(2).split(", ")[1])
+    assert (entry.group(1), entry.group(3), entry.group(4)) == ("c", gate_text.OWN_CONTEXT_REFUSED, "hiss_pump_db,hiss_prog_kept_soft_db")

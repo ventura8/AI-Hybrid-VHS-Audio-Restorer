@@ -54,23 +54,24 @@ import subprocess
 import sys
 from pathlib import Path
 
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-if hasattr(sys.stderr, "reconfigure"):
-    sys.stderr.reconfigure(encoding="utf-8")
-
 import numpy as np
 import scipy.signal
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from modules.ear import pair_alignment
 from modules.ear.align import _match_gain, _read_mono
 from modules.hardware import get_gpu_name
 from modules.utils import FFMPEG_BIN
 from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
-from scripts.ia_benchmark_common import _run_mode_restoration
+from scripts.ia_benchmark_common import _run_mode_restoration, add_single_pass_argument, apply_single_pass
 from scripts.run_hardware_validation import _make_video_fixture
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
 
 # The pipeline time-aligns its output against the source, so a restored track can sit a
 # few hundred samples off the reference; measured lags run 209-219 samples. Sample-aligned
@@ -231,15 +232,19 @@ def _residual_noise_db(reference, estimate, frame=1024):
     return float(20.0 * np.log10(float(np.sqrt(np.mean(est[quiet] ** 2))) + 1e-9))
 
 
+def _optional_db(value):
+    return None if value is None else round(value, 3)
+
+
 def score_pair(clean_path, candidate_path, variant=None, band_hz=SCORE_BAND_HZ):
-    """Returns every full-reference metric for one restored candidate."""
+    """Return full-reference metrics only when the pair has a measured lag."""
     reference, sample_rate = _read_mono(clean_path)
     estimate, candidate_rate = _read_mono(candidate_path)
     if candidate_rate != sample_rate:
         print(f"    {Path(candidate_path).name}: {candidate_rate} Hz against the reference's {sample_rate}; not scored")
         return None
     reference, estimate, alignment = pair_alignment.align(reference, estimate, sample_rate)
-    if len(reference) < STFT_FRAME:
+    if alignment.lag is None or len(reference) < STFT_FRAME:
         return None
     estimate = _match_gain(reference, estimate)
     # Defect-band energy uses the full-band signals: the whistle sits above the broadband
@@ -250,8 +255,8 @@ def score_pair(clean_path, candidate_path, variant=None, band_hz=SCORE_BAND_HZ):
     hum_excess = _hum_excess_db(reference, estimate, sample_rate)
     return {
         "lsd_db": round(_lsd_db(limited_reference, limited_estimate), 3),
-        "defect_band_db": None if band_error is None else round(band_error, 3),
-        "hum_excess_db": None if hum_excess is None else round(hum_excess, 3),
+        "defect_band_db": _optional_db(band_error),
+        "hum_excess_db": _optional_db(hum_excess),
         "residual_noise_db": round(_residual_noise_db(limited_reference, limited_estimate), 3),
         "si_sdr_db": round(_si_sdr_db(limited_reference, limited_estimate), 3),
         "align_lag_samples": alignment.applied_lag,
@@ -262,25 +267,30 @@ def score_pair(clean_path, candidate_path, variant=None, band_hz=SCORE_BAND_HZ):
 def _extract_audio(video_path, wav_path):
     """Pulls the restored track back out of the muxed container."""
     command = [FFMPEG_BIN, "-y", "-i", str(video_path), "-vn", "-acodec", "pcm_f32le", "-ar", "44100", str(wav_path)]
-    subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=300)
-    return wav_path if wav_path.exists() else None
+    result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=300)
+    return wav_path if result.returncode == 0 and wav_path.exists() else None
 
 
 def _restore(degraded_wav, mode, work_dir, gpu_name):
-    """Runs one mode over one fixture and returns the restored audio path."""
+    """Keep the WAV at its published path, but never let either MKV come from an earlier run."""
     work_dir.mkdir(parents=True, exist_ok=True)
-    video_path = work_dir / f"{degraded_wav.stem}.mkv"
-    if not video_path.exists():
-        try:
-            _make_video_fixture(degraded_wav, video_path)
-        except (OSError, subprocess.SubprocessError) as exc:
-            print(f"    could not mux {degraded_wav.name}: {exc}")
-            return None
-    restored_video = _run_mode_restoration(video_path, mode, work_dir, gpu_name)
+    with scratch_dir("score_video_") as folder:
+        video_path = Path(folder) / f"{degraded_wav.stem}.mkv"
+        wav_path = work_dir / f"{degraded_wav.stem}_{mode}.wav"
+        return _restore_video(degraded_wav, mode, video_path, gpu_name, wav_path)
+
+
+def _restore_video(degraded_wav, mode, video_path, gpu_name, wav_path):
+    try:
+        _make_video_fixture(degraded_wav, video_path)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"    could not mux {degraded_wav.name}: {exc}")
+        return None
+    restored_video = _run_mode_restoration(video_path, mode, video_path.parent, gpu_name)
     if restored_video is None:
         return None
     try:
-        return _extract_audio(restored_video, work_dir / f"{degraded_wav.stem}_{mode}.wav")
+        return _extract_audio(restored_video, wav_path)
     except subprocess.TimeoutExpired:
         print(f"    extraction timed out: {degraded_wav.name} ({mode})")
         return None
@@ -288,15 +298,24 @@ def _restore(degraded_wav, mode, work_dir, gpu_name):
 
 # Fixture names are "<stem><two-digit segment index>_<variant>", and both halves may carry
 # underscores and the stem may carry digits, so the variant is anchored on the index.
+# For realistic-v2, take the last index before the margin. A stem can contain "12_",
+# and the margin, optional hum marker and draw index must stay part of the variant.
+_MARGIN_FIXTURE_NAME = re.compile(r"^.*\d{2}_(.+_m\d+(?:_hum)?(?:_d\d{2,})?)$")
 _FIXTURE_NAME = re.compile(r"^.*?\d{2}_(.+)$")
 
 
 def _fixture_variant(name):
     """Returns the defect family a fixture name encodes: everything after the segment index."""
-    match = _FIXTURE_NAME.match(name)
+    match = _MARGIN_FIXTURE_NAME.match(name) or _FIXTURE_NAME.match(name)
     if match:
         return match.group(1)
     return name.split("_", 1)[1] if "_" in name else name
+
+
+def _score_modes(modes, degraded_path, work_root, record, gpu_name, row, clean_path, variant):
+    for mode in modes:
+        restored = _restore(degraded_path, mode, work_root / mode / record["name"], gpu_name)
+        row["scores"][mode] = score_pair(clean_path, restored, variant) if restored else None
 
 
 def _score_fixture(record, language_dir, work_root, modes, gpu_name):
@@ -309,11 +328,32 @@ def _score_fixture(record, language_dir, work_root, modes, gpu_name):
     baseline = score_pair(clean_path, degraded_path, variant)
     if baseline is None:
         return None
-    row = {"fixture": record["name"], "variant": variant, "scores": {"degraded_input": baseline}}
-    for mode in modes:
-        restored = _restore(degraded_path, mode, work_root / mode / record["name"], gpu_name)
-        row["scores"][mode] = score_pair(clean_path, restored, variant) if restored else None
+    row = {"language": language_dir.name, "fixture": record["name"], "variant": variant, "scores": {"degraded_input": baseline}}
+    if "hum_present" in record:
+        row["hum_present"] = record["hum_present"]
+    _score_modes(modes, degraded_path, work_root, record, gpu_name, row, clean_path, variant)
     return row
+
+
+def _metric_median(scored, metric):
+    values = [s[metric] for s in scored if s.get(metric) is not None]
+    return round(statistics.median(values), 3) if values else None
+
+
+def _summarise_label(subset, label, entry):
+    scored = [r["scores"][label] for r in subset if r["scores"].get(label)]
+    if not scored:
+        return
+    entry[label] = {}
+    for metric in METRIC_KEYS:
+        entry[label][metric] = _metric_median(scored, metric)
+
+
+def _variant_summary(subset, modes):
+    entry = {"clips": len(subset)}
+    for label in ["degraded_input"] + list(modes):
+        _summarise_label(subset, label, entry)
+    return entry
 
 
 def _summarise(rows, modes):
@@ -321,15 +361,7 @@ def _summarise(rows, modes):
     summary = {}
     for variant in sorted({r["variant"] for r in rows}):
         subset = [r for r in rows if r["variant"] == variant]
-        entry = {"clips": len(subset)}
-        for label in ["degraded_input"] + list(modes):
-            scored = [r["scores"][label] for r in subset if r["scores"].get(label)]
-            if not scored:
-                continue
-            entry[label] = {}
-            for metric in METRIC_KEYS:
-                values = [s[metric] for s in scored if s.get(metric) is not None]
-                entry[label][metric] = round(statistics.median(values), 3) if values else None
+        entry = _variant_summary(subset, modes)
         summary[variant] = entry
     return summary
 
@@ -337,6 +369,13 @@ def _summarise(rows, modes):
 def _format_metric(value):
     """Formats one metric cell, tolerating metrics that do not apply."""
     return f"{value:>12.2f}" if isinstance(value, (int, float)) else f"{'n/a':>12}"
+
+
+def _print_metrics(label, values):
+    print(
+        f"{label:<20}"
+        + "".join(f"{values.get(k):>11.2f}" if isinstance(values.get(k), (int, float)) else f"{'n/a':>11}" for k in METRIC_KEYS)
+    )
 
 
 def _print_summary(summary, modes):
@@ -349,10 +388,7 @@ def _print_summary(summary, modes):
             if not values:
                 print(f"{label:<20}{'(failed)':>12}")
                 continue
-            print(
-                f"{label:<20}"
-                + "".join(f"{values.get(k):>11.2f}" if isinstance(values.get(k), (int, float)) else f"{'n/a':>11}" for k in METRIC_KEYS)
-            )
+            _print_metrics(label, values)
     print("\n  LSD and defect-band energy are the decision metrics (lower |value| is better).")
     print("  * SI-SDR is phase-sensitive and favours mask-based processing; diagnostic only.")
 
@@ -365,7 +401,16 @@ def _parse_args():
     parser.add_argument("--limit", type=int, default=None, help="Score at most this many fixtures per variant")
     parser.add_argument("--report", type=path_arg, default=Path("experiments/reference_scores.json"))
     parser.add_argument("--work-dir", type=path_arg, default=None, help="Keep restored audio here instead of a temp dir")
+    add_single_pass_argument(parser)
     return parser.parse_args()
+
+
+def _variant_allowed(variants, variant, limit, seen):
+    if variants and variant not in variants:
+        return False
+    if limit and seen.get(variant, 0) >= limit:
+        return False
+    return True
 
 
 def _select(records, variants, limit):
@@ -373,37 +418,45 @@ def _select(records, variants, limit):
     chosen, seen = [], {}
     for record in records:
         variant = _fixture_variant(record["name"])
-        if variants and variant not in variants:
-            continue
-        if limit and seen.get(variant, 0) >= limit:
+        if not _variant_allowed(variants, variant, limit, seen):
             continue
         seen[variant] = seen.get(variant, 0) + 1
         chosen.append(record)
     return chosen
 
 
-def main():
-    """Scores every mode against the paired reference corpus."""
-    args = _parse_args()
+def _score_languages(manifest, args, work_root, gpu_name, rows):
+    for language, records in manifest["languages"].items():
+        language_dir = args.fixtures_dir / language
+        selected = _select(records, args.variants, args.limit)
+        for index, record in enumerate(selected, start=1):
+            row = _score_fixture(record, language_dir, work_root / language, args.modes, gpu_name)
+            if row:
+                rows.append(row)
+            sys.stdout.write(f"  [{language} {index}/{len(selected)}] {record['name']}\n")
+            sys.stdout.flush()
+
+
+def _load_manifest(args):
     manifest_path = args.fixtures_dir / "manifest.json"
     if not manifest_path.exists():
         raise SystemExit(f"No manifest at {manifest_path}; run scripts/make_reference_fixtures.py first.")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    return manifest
+
+
+def main():
+    """Scores every mode against the paired reference corpus."""
+    args = _parse_args()
+    apply_single_pass(args.single_pass)
+    manifest = _load_manifest(args)
     gpu_name = get_gpu_name()
 
     temp_dir = None if args.work_dir else scratch_dir("score_ref_")
     work_root = args.work_dir if args.work_dir else Path(temp_dir.name)
     rows = []
     try:
-        for language, records in manifest["languages"].items():
-            language_dir = args.fixtures_dir / language
-            selected = _select(records, args.variants, args.limit)
-            for index, record in enumerate(selected, start=1):
-                row = _score_fixture(record, language_dir, work_root / language, args.modes, gpu_name)
-                if row:
-                    rows.append(row)
-                sys.stdout.write(f"  [{language} {index}/{len(selected)}] {record['name']}\n")
-                sys.stdout.flush()
+        _score_languages(manifest, args, work_root, gpu_name, rows)
     finally:
         if temp_dir is not None:
             temp_dir.cleanup()

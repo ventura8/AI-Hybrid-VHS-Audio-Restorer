@@ -2,26 +2,33 @@
 
 Two-pass renders the whole tape (the incumbent) and each group's padded scenes joined end to end
 (`two_pass.write_group_source`). A stage inside such a render reads only its own files, so with
-`two_pass_tracked_print` or `two_pass_control_curves` on, `two_pass` writes `timeline.json` into
+`two_pass_tracked_print`, `two_pass_control_curves` or `two_pass_scene_suppress` on, `two_pass` writes `timeline.json` into
 the render's folder: where pass 1's rows (`vhs_analysis.npz`) and scenes (`vhs_segments.json`) lie,
-the tape's rate, and the render file's pieces as `(lo, hi, offset)` tape samples. A stage finds it
-by walking up from its own output folder (`find`), so a preset child in another process finds it
-too. Without the file (a single pass, or both keys off) nothing changes.
+the tape's rate, and the render file's pieces as `(lo, hi, offset)` tape samples. An enabled render
+binds its expected file before cached stages can skip their reads; a stage otherwise finds it by
+walking up from its own output folder (`find`), so a preset child in another process finds it too.
+A one-scene tape's single pass finds the whole-tape file in the work folder itself
+(`two_pass_maps.write_single_pass_timeline`). Without the file (both keys off) nothing changes.
 
 Times are mapped in seconds, so a pre-conditioned file at another rate reads the same rows.
 """
 
 import json
 import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 
-from . import wow_warp
-from .vhs_analysis import ROUTES
+from . import memory_guard, wow_warp
+from .vhs_analysis import ROUTES, linear_rows
 
 FILE_NAME = "timeline.json"
+_CHILD_PATH = ContextVar("child_timeline", default=None)
 # How far up from a stage's output folder the file is looked for: the incumbent's restore folder
 # sits four levels under it (two_pass/incumbent/<engine>/<step dir>/<stage dir>).
 MAX_LEVELS = 6
@@ -29,6 +36,14 @@ MAX_LEVELS = 6
 # (`vhs_segments.FLOOR_REGIONS_HZ`, the regions that cut).
 HISS_FROM_HZ = 3000.0
 EPS = 1e-20
+
+
+class TapeScene(NamedTuple):
+    """One of pass 1's scenes: its first tape sample, its noise cluster and its route."""
+
+    start: float
+    cluster: int
+    route: str
 
 
 @dataclass
@@ -42,11 +57,18 @@ class Timeline:
     cuts: np.ndarray
     pieces: list
     warp: wow_warp.Warp = None
+    scenes: tuple = ()
 
     @property
     def count(self):
         """How many rows the tape has."""
         return len(self.rows["level_db"])
+
+    @cached_property
+    def linear_mask(self):
+        """Per row, whether it lies in a linear-only span (`vhs_analysis.linear_rows`: none without `floor_db`); read
+        once per timeline."""
+        return linear_rows(self)
 
     def tape_samples(self, seconds):
         """The tape sample each render time (seconds, an array) falls on, through the pieces."""
@@ -113,11 +135,13 @@ def find(start):
     return None
 
 
-def _scene_starts(segments_path, rate):
-    """The scene starts after the first, in tape samples, from `vhs_segments.json` (read at `rate`)."""
+def _tape_scenes(segments_path, rate):
+    """Pass 1's scenes in tape order, their starts in tape samples, from `vhs_segments.json` (read at `rate`)."""
     document = json.loads(Path(segments_path).read_text(encoding="utf-8"))
     scale = rate / float(document.get("rate", rate))
-    return np.asarray([scene["start"] * scale for scene in document["scenes"][1:]], dtype=np.float64)
+    return tuple(
+        TapeScene(scene["start"] * scale, int(scene.get("cluster", 0)), str(scene.get("route", ""))) for scene in document["scenes"]
+    )
 
 
 # Pass 1's files in the job's work folder, as `write` names them; a stored path is never opened.
@@ -132,27 +156,100 @@ def _read(document, base, two_pass_dir):
         rate, hop, _channels = (int(value) for value in np.asarray(data["meta"]).tolist())
         centres = np.asarray(data["centres"])
     pieces = [tuple(piece) for piece in document["pieces"]]
-    return Timeline(rate, hop, rows, centres, _scene_starts(base / SEGMENTS_NAME, rate), pieces, _warp(document, two_pass_dir))
+    scenes = _tape_scenes(base / SEGMENTS_NAME, rate)
+    return Timeline(rate, hop, rows, centres, _cuts(scenes), pieces, _warp(document, two_pass_dir), scenes)
+
+
+def _cuts(scenes):
+    """The scene starts after the first, in tape samples."""
+    return np.asarray([scene.start for scene in scenes[1:]], dtype=np.float64)
 
 
 def _warp(document, two_pass_dir):
-    """The wow correction's time maps the document names (`write`'s `warp`), or None."""
-    return wow_warp.load_warp(two_pass_dir) if document.get("warp") else None
+    """Only an uncorrected timeline may omit the warp. Never open a path supplied by the document."""
+    if not document.get("warp"):
+        return None
+    warp = wow_warp.load_warp(two_pass_dir)
+    if warp is None:
+        raise memory_guard.VanishedWorkFile(f"missing timeline warp: {two_pass_dir / wow_warp.WARP_NAME}")
+    return warp
 
 
 def load(path):
-    """The `Timeline` a `timeline.json` names; None when it or its analysis cannot be read. Its files sit in the job's
-    work folder, two levels over the render folder holding it (`write`'s `work_dir`, `<work>/two_pass/<render>`)."""
+    """Read the timeline or return None for invalid data. Missing job files are fatal. The files sit in the job's
+    work folder: beside it for the single pass, else two levels over the render folder holding it (`write`'s `work_dir`,
+    `<work>/two_pass/<render>`)."""
     path = Path(path)
     try:
         where = Path(os.path.abspath(path))
-        timeline = _read(json.loads(path.read_text(encoding="utf-8")), where.parents[2], where.parents[1])
-    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        base = _work_folder(where)
+        timeline = _read(json.loads(path.read_text(encoding="utf-8")), base, base / "two_pass")
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+        memory_guard.reraise_unrecoverable(exc)
         return None
     return timeline if {"floor_db", "level_db"} <= set(timeline.rows) and timeline.pieces else None
 
 
+def _work_folder(where):
+    """A job can itself sit under a directory called two_pass. Keep looking in that job even if its rows vanished."""
+    folder = where.parent
+    if folder.name.startswith(memory_guard.WORK_DIR_MARKER) or folder.parent.name != "two_pass":
+        return folder
+    return folder if (folder / ANALYSIS_NAME).is_file() else folder.parent.parent
+
+
+def _child_timeline_path(folder):
+    """The timeline a group preset shares with its group, or a region keeps itself."""
+    return (folder.parent if folder.name.startswith("preset_") else folder) / FILE_NAME
+
+
+def _require_work_inputs(path):
+    """Fail if either pass-1 input named by this job has vanished."""
+    base = _work_folder(Path(os.path.abspath(path)))
+    missing = next((base / name for name in (ANALYSIS_NAME, SEGMENTS_NAME) if not (base / name).is_file()), None)
+    if missing is not None:
+        raise memory_guard.VanishedWorkFile(f"missing timeline input: {missing}")
+
+
+def _require_warp(path, document):
+    """Fail if a declared wow warp has vanished."""
+    warp = path.parent.parent / wow_warp.WARP_NAME
+    if document.get("warp") and not warp.is_file():
+        raise memory_guard.VanishedWorkFile(f"missing timeline warp: {warp}")
+
+
+def _child_path(folder):
+    """Check required inputs before a cached stage can skip its read."""
+    path = _child_timeline_path(folder)
+    if not path.is_file():
+        raise memory_guard.VanishedWorkFile(f"missing child timeline: {path}")
+    document = json.loads(path.read_text(encoding="utf-8"))
+    _require_work_inputs(path)
+    _require_warp(path, document)
+    return path
+
+
+def require_child_inputs(folder):
+    """Validate every file a timeline-enabled child may read, including before a cached receipt is reused."""
+    return _child_path(Path(folder))
+
+
+@contextmanager
+def render_timeline(folder, enabled):
+    """Bind stage reads to this render so a lost timeline cannot fall back or silently disable tracking."""
+    path = require_child_inputs(folder) if enabled else _CHILD_PATH.get()
+    token = _CHILD_PATH.set(path)
+    try:
+        yield
+    finally:
+        _CHILD_PATH.reset(token)
+
+
+# The child entry point names the same render-level guard.
+child_timeline = render_timeline
+
+
 def for_folder(start):
     """The `Timeline` for a stage writing under `start`; None when two-pass wrote none there."""
-    path = find(start)
+    path = _CHILD_PATH.get() or find(start)
     return None if path is None else load(path)

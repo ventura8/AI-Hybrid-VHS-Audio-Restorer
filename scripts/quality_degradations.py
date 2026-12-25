@@ -26,12 +26,12 @@ live in `scripts/degradations_v3.py`; their measured effect on the realistic-v2 
   assert R1 air, non-blind. On every fixture the check reports "unscored", reason "clipped"
   (`calibration_checks.why_unscored`), and the run names it; with `--excerpts` the speech
   entry runs on the tape cuts (`on_tape`) and asserts where R0's band reaches 5292 Hz: of
-  the Tata tapes Vaccin (7127 Hz; SOTI 5040 and Tele7abc 4490 Hz clip it). Read the way the
-  runner reads it (R0 clip, mute guard) on the whole cached Vaccin source, this shelf reads
+  the Gold tapes HT10 (7127 Hz; HT08 5040 and HT01 4490 Hz clip it). Read the way the
+  runner reads it (R0 clip, mute guard) on the whole cached HT10 source, this shelf reads
   R1 air +0.135 / +0.27 / +0.54 dB and the cut the mirror, on 30 of 61 windows, with the
   speech benign set's floor at 0.0001 dB: the check passes there. A failing assertion makes
   the run exit 1. (The user's own air shelf read +0.43 / +0.17 / -0.05 for +2 / +1 / off on
-  Vaccin, `scripts/tune_grids/tata_v3.yaml`.)
+  HT10, `scripts/tune_grids/gold_v3.yaml`.)
 - `air_corner` (the same shelf at +1.5 dB, round A1's top gain, its corner at 9000 / 7500 /
   6000 Hz, A1's corners; `linear_air_freq_hz` made the corner a knob on 2026-10-09, and the
   `air_shelf_*` rows hold it at 7500 Hz): read with the runner's dsp family on the en / fr
@@ -69,7 +69,7 @@ live in `scripts/degradations_v3.py`; their measured effect on the realistic-v2 
   slope (1 kHz: -7.6 against -12.3 at 2 kHz), and a keep share of 50 % reads the island
   kurtosis negative (-0.09). The en and de fixtures hold no 200 ms non-speech run R4 reads.
   On the tape cuts the hiss residual's slope and LSD failed only the effect rule (calibration
-  v3): the dither lifted Vaccin's notched top band, see `pause_metrics.above_dither`.
+  v3): the dither lifted HT10's notched top band, see `pause_metrics.above_dither`.
 - `hifi_compander_mistrack` (3 / 6 / 10 dB): pause depth +2.0 / +4.2 / +7.2 dB, pumping
   +0.30 / +0.70 / +1.33, R4 attenuation +2.4 / +4.9 / +8.4 (es); R1's tilt moves too (es
   +0.30 / +0.61 / +1.02 dB/oct: the sidechain pre-emphasis gives the 's' frames more gain),
@@ -78,7 +78,7 @@ live in `scripts/degradations_v3.py`; their measured effect on the realistic-v2 
   0.65 / 0.99 LU (en), 0.35 / 0.70 / 1.06 (fr), sync drift under 0.03 ms. R1 moves on en
   (tilt +0.18 / +0.36 / +0.53: a 15 s window holds frames the rider treats differently), so
   only R2's level and the sync are asserted flat. On the tape cuts R2 read the ride itself
-  (Vaccin +0.19 / +0.37 / +0.56 dB, calibration v3) until it matched the gain around each 's'
+  (HT10 +0.19 / +0.37 / +0.56 dB, calibration v3) until it matched the gain around each 's'
   (`sibilance.frame_gains_db`): 0.045 dB at most, inside the 0.05 tolerance.
 - `phasey_resynth` (STFT phases moved by 15 / 40 / 100 % of +-pi): magnitudes are kept per
   frame, yet the overlap-add of incoherent frames reads as dulling on R1 at full
@@ -89,17 +89,17 @@ live in `scripts/degradations_v3.py`; their measured effect on the realistic-v2 
 - `linear_bandwidth` (source low-passed at 10 / 8 / 5 kHz, output an oracle that removed the
   hiss by 20 dB): R1 moves under 0.03 dB. R0 reads the fixtures' own programme band at
   0.7-4.5 kHz (speech and music beds alike), below every cut-off, so on them the check only
-  confirms a cut cannot raise the reading; the Tata excerpts (`--excerpts`; PAL linear, about
+  confirms a cut cannot raise the reading; the Gold excerpts (`--excerpts`; PAL linear, about
   8 kHz) carry the real test at 5 kHz, their output the cut capture itself.
 - `treble_dropouts` (d = 0.5 / 1 / 2 um): `file.dropouts` reads 0 on en and the tape cuts,
-  a hole taking the 100-1000 Hz body too (broadband alone SOTI read 10 at 2 um). R1 reads
+  a hole taking the 100-1000 Hz body too (broadband alone HT08 read 10 at 2 um). R1 reads
   0.00 (the events are sparse for a window median), R2's texture rises on fr (0.08 / 0.18 /
   0.52). R9's flicker reading, which these are for, is not built yet (P1).
 - `dropouts` and `words_muted` assert `file.dropouts`, the count over the whole aligned pair
   (`runner.dropout_entry`): one hole sits in at most two of a 300 s cut's 40 windows, so the
   window median `dsp.dropouts` read 0 on every tape case (calibration v3). `dropouts` draws
   nested, resolvable holes (`degradations_v3.holes`): 3 / 6 / 12 on en and every cut;
-  `words_muted` 2 / 3 / 4 (en, Tele7abc), 1 / 2 / 3 (Vaccin), 2 / 3 / 5 (SOTI); benign 0.
+  `words_muted` 2 / 3 / 4 (en, HT01), 1 / 2 / 3 (HT10), 2 / 3 / 5 (HT08); benign 0.
 - `sibilant_islands` and `sync_drift` (the R2 and R7 owners' requests) and the R2 readings on
   the v2 `sibilants_*` pair: measured beside their table entries.
 - `sync_holds` (1 / 3 / 6 DTW glitches, R12's own case, 2026-10-12) asserts R12's holds and
@@ -219,7 +219,7 @@ SPEECH_ABOVE_FLOOR = 4.0
 UNITY_GAIN_SNAP = 1e-3
 SIB_RAMP_S = 0.005
 # What the neural stage takes from under an 's': the 1-4 kHz body (APL's fricative centroid
-# rose +370..+620 Hz on Tele7abc with the body ratio +14 dB). The synthetic voices' fricatives
+# rose +370..+620 Hz on HT01 with the body ratio +14 dB). The synthetic voices' fricatives
 # carry little body and a low centroid, so on them the body ratio is the asserted reading
 # and the centroid's direction is reported blind (it moved by a few hertz).
 SIB_BODY_HZ = (1000.0, 4000.0)
@@ -461,7 +461,7 @@ def _same_percept(name, base, rate, rng, noise):
     return base, same_percept.tpdf_dither(base, rng)
 
 
-# --- the listener degradations: what the user heard on the Tata tapes, one at a time ---------
+# --- the listener degradations: what the user heard on the Gold tapes, one at a time ---------
 
 
 def _frame_level(mono, rate, frame_s):
@@ -680,7 +680,7 @@ DEGRADATIONS = {
     "whistle": Degradation("speech", (-50.0, -40.0, -30.0), (Expectation("dsp.whistle_db", "up"),)),
     "gain": Degradation("speech", (-3.0, -6.0, -12.0), (Expectation("file.lufs", "down"),)),
     "compression": Degradation("speech", (4.0, 8.0, 20.0), (Expectation("file.lra", "down", True),)),
-    # The listener degradations (v2): each reproduces one thing the user heard on the Tata tapes.
+    # The listener degradations (v2): each reproduces one thing the user heard on the Gold tapes.
     "gated_pauses": Degradation(
         "speech",
         (-15.0, -30.0, -45.0),
@@ -792,7 +792,7 @@ def _air_speech(direction):
     """The shelf on speech: R2's absolute level reads it, the net level lags it, the texture stays, R1's air reads it.
 
     R1's air asserts wherever R0's programme band leaves it a band (5292 Hz up): on the
-    `--excerpts` cuts (Vaccin 7127 Hz), not on a fixture, where it reports "clipped".
+    `--excerpts` cuts (HT10 7127 Hz), not on a fixture, where it reports "clipped".
     """
     return (
         Expectation(SIB_ABS, direction),
@@ -968,7 +968,7 @@ V3_DEGRADATIONS = {
     # The round-1 "distorted s" hypothesis: a fluctuating mask on the 's' (15 / 30 / 50 % of its 4-12 kHz
     # cells). en's one readable window holds 10 fricative frames, where the spread is noise (the order
     # failed, calibration v3): the texture needs 30 (`sibilance.TEXTURE_MIN_FRAMES`), so it rests on fr
-    # 0.16 / 0.22 / 0.62, SOTI 0.13 / 0.31 / 0.64 and Tele7abc 0.16 / 0.32 / 0.59 (en and Vaccin unread),
+    # 0.16 / 0.22 / 0.62, HT08 0.13 / 0.31 / 0.64 and HT01 0.16 / 0.32 / 0.59 (en and HT10 unread),
     # and the calibration runs fr beside en. The overlap-add loses level (abs -0.1..-1.6 dB): reported.
     "sibilant_islands": Degradation(
         "speech",
@@ -987,7 +987,7 @@ V3_DEGRADATIONS = {
     # (`file_metrics.lag_track`): 0.032 LU at most against the 0.1 allowed. R12 reads the speed error
     # 0.056 / 0.108 / 0.217 % (fr 0.058 / 0.116 / 0.239: the p95 of the local speed sits a little over
     # the drift) and no hold, plateau or rate jump (2026-10-12). On the stored v3b cases of the tape
-    # cuts (Vaccin and SOTI 60-360 s, Tele7abc whole) it reads 0.054-0.056 / 0.105-0.114 / 0.210-0.234 %
+    # cuts (HT10 and HT08 60-360 s, HT01 whole) it reads 0.054-0.056 / 0.105-0.114 / 0.210-0.234 %
     # and no event, although the drift outruns the track's +-100 ms search and its tracked share falls
     # to 0.10-0.26 at 0.2 %.
     "sync_drift": Degradation(
@@ -1012,7 +1012,7 @@ V3_DEGRADATIONS = {
     # exists; `file.dropouts` reads 1 / 1 / 1 (fr 0 / 1 / 2): a frozen hold keeps its level, so the
     # hole count misses most of them. The speed reading jumps between 0 and 4 % as a 300 ms plateau
     # does or does not fill half a 0.5 s block, so it is not asserted. Built on the tape cuts' base
-    # (Vaccin, SOTI, Tele7abc) it reads holds 1 / 3 / 6 on each, plateaus 1 / 3 / 6 (Tele7abc 5 at
+    # (HT10, HT08, HT01) it reads holds 1 / 3 / 6 on each, plateaus 1 / 3 / 6 (HT01 5 at
     # six) and rate jumps 2 / 4-6 / 9-11; their benign cases read nothing.
     "sync_holds": Degradation(
         "speech",
@@ -1044,7 +1044,7 @@ PAUSE_STEADY_DB = 0.5
 PAUSE_FLAT_DB = 0.3
 KEPT_HF_FLAT_DB = 0.5
 # Hiss removed from the programme takes the soft cells only its own share down: a perfect output reads -0.30..-1.33 dB
-# on the realistic-v2 fixtures (Tele7abc's shape, median -0.56; the tape-hiss shape -0.25..-1.97, median -0.65).
+# on the realistic-v2 fixtures (HT01's shape, median -0.56; the tape-hiss shape -0.25..-1.97, median -0.65).
 KEPT_SOFT_FLAT_DB = 1.0
 SOFT_CUT_DB = (4.0, 8.0, 12.0)
 LINEAR = "vhs_linear"
@@ -1177,7 +1177,7 @@ TAPE_BASES = ("speech", "vhs")
 
 
 def on_tape():
-    """The degradations a real excerpt (the Tata tapes) can carry: speech or capture based, no reference needed."""
+    """The degradations a real excerpt (the Gold tapes) can carry: speech or capture based, no reference needed."""
     return tuple(name for name, spec in DEGRADATIONS.items() if spec.base in TAPE_BASES and name not in NEEDS_REFERENCE)
 
 

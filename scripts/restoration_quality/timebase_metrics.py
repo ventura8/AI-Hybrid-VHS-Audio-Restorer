@@ -61,7 +61,7 @@ shift; read through the harness's own loader and alignment):
   holds of the raw-over-high-passed rule the frozen test replaced: 42.5 dB, p10 25.7, 94 %).
 - shift, 205 per engine: no hold, plateau or rate jump; the speed reading's p95 is 0.007 %
   (cathar) and 0.0009 % (APL) in the median.
-- the 32 accepted v2 finals (`D:/Tata/New folder/variants/v2`): nothing, but one hold on the APL
+- the 32 accepted v2 finals (`D:/Gold/New folder/variants/v2`): nothing, but one hold on the APL
   final of `x_videoplayback-20260504-2342`, the one music clip the scanner sent to DTW; round
   two heard all twelve music clips as fine, unblinded.
 - the en / fr calibration targets: the benign cases (identity, requantise, resample round
@@ -73,7 +73,7 @@ shift; read through the harness's own loader and alignment):
   fixture came out at -0.016 (no confident frame), and of the hunt's APL output of
   `frequently-asked-questions-about-time-travel` negative too (no track; 10 holds, 9 plateaus
   and 13 jumps at its own polarity).
-- cost: about 0.25 s per 15 s pair and 9 s on the 7.7 min Vaccin pair, the lag track nearly
+- cost: about 0.25 s per 15 s pair and 9 s on the 7.7 min HT10 pair, the lag track nearly
   all of it (the FFTs run on every core, `FFT_WORKERS`).
 """
 

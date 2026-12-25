@@ -2,7 +2,7 @@
 
 A candidate whose render leaves no output for some tape used to stop the whole loop
 (2026-10-20: `apl_burst_ceiling` `gaps` made a stage name 261 characters long, the app could
-not write it on three Tata tapes, and APL's round 3 ended after two minutes while the `both`
+not write it on three Gold tapes, and APL's round 3 ended after two minutes while the `both`
 launcher went on to cathar). Now `RenderFailed` carries each missing tape's reason, read from
 the candidate's run log, and the loop sets the candidate aside like an inert one, says why in
 `log.md`, and goes on. The incumbent failing still stops the run: nothing can be judged
@@ -19,7 +19,7 @@ import shutil
 from pathlib import Path
 
 # The free space a render needs on the tapes' drive and the loop's: the four restored videos the
-# app writes beside the Tata tapes before the loop extracts their audio (about 20 GB), a tape's
+# app writes beside the Gold tapes before the loop extracts their audio (about 20 GB), a tape's
 # 32-bit work files (about 3 GB), the candidate's WAVs (0.5 GB) and the stage cache's growth.
 MIN_FREE_GB = 40.0
 GB = 1024**3

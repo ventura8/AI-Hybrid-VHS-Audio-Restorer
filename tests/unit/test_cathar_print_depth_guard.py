@@ -30,9 +30,10 @@ TAPE_RATE = 8000
 PRINT = [0.25 * (1 + k % 7) for k in range(1025)]
 WORK = "<WORK>"
 GUARD = noiseprint_depth.LOG_PREFIX
+# "exact-positions-sinc32-r2" is not part of the recording: `cathar_azimuth_exact` (v1.5.2) adds it to the cached azimuth command only.
 STAGES = [
     ["cathar", "dewind", "--cutoff", "80"],
-    ["cathar", "azimuth", "--max-ms", "5.0", "--method", "gcc-phat"],
+    ["cathar", "azimuth", "--max-ms", "5.0", "--method", "gcc-phat", "exact-positions-sinc32-r2"],
     ["cathar", "stereo", "--mono-below", "100"],
     ["cathar", "declick", "--method", "ar", "--threshold", "8.0"],
     ["cathar", "decrackle", "--sensitivity", "6"],

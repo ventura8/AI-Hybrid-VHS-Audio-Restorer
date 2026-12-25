@@ -16,6 +16,58 @@ Core goals:
 The output-quality harness that judges every restoration (the "AI human ear")
 has its own architecture page: `docs/ai_human_ear_architecture.md`.
 
+## Two-pass restoration
+
+`modules/vhs_analysis.py` reads the whole tape once. The segmenter groups
+scenes with similar noise. `modules/two_pass.py` keeps the usual full
+restoration as the incumbent. The planned whole-tape versions compete
+with it.
+
+**Whole-tape region selection (the default since v1.5.2).** Pass 1
+analyses the tape once. Pass 2 keeps the usual whole-tape restoration as
+the safe version (the incumbent). `two_pass_region_select` (on) adds five
+whole-tape versions (`two_pass_region_candidates`): the safe version with the
+hiss it left turned down at three strengths, `planned_hiss_light`,
+`planned_hiss` and `planned_hiss_deep` (`modules/planned_hiss.py`), one more
+APL render, `planned_apl`, and one cathar render with the full repair,
+`planned_cathar`. The ear compares each
+region with the incumbent. A winning span blends in the gain domain.
+Otherwise the incumbent stays. A planned version that runs out of memory is
+rendered once more alone, then fails the file
+(`modules/two_pass_region_memory.py`).
+
+`auto` compares all five. `auto_pure_linear` leaves out `planned_cathar` and
+`cathar` leaves out `planned_apl`; the hiss versions run on no engine.
+A tape that reads as one scene is one region, its single pass the safe version
+(`two_pass_one_scene_regions`, on; `modules/two_pass_region.py`). Off, or
+under 15 s, it keeps the single pass alone, byte for byte.
+
+No engine restores a bare section: `two_pass_engine_candidate` and
+`two_pass_engine_ear_pick` are off, and so are group presets, model
+candidates, search and model switching. `two_pass_gate_strict` and
+`two_pass_gate_defects` are on. To go back to v1.5.1's group renders, set
+these keys:
+`two_pass_region_select: false`, `two_pass_engine_candidate: true`,
+`two_pass_engine_ear_pick: true`, `two_pass_judge_own_span: false`,
+`two_pass_gate_tape_context: false` and both gate keys `false`.
+
+The gate reads each region's own span on the whole tape's hiss context,
+refuses a version that leaves more audible defects, and judges the blended
+tape once against the safe version before it ships.
+
+`modules/verified_repair.py` shares a repaired source between the planned
+versions. It leaves the incumbent alone. The defect gate can
+break a ranking tie on fewer audible defects. `modules/region_blend.py`
+blends spectral magnitudes at region edges over 0.5 s by default. The
+finished track is synced and muxed once.
+
+`modules/two_pass_parallel.py` overlaps independent work when memory
+allows. The gate takes decisions in group order.
+
+In round one, the seven-minute HT08 tape took 559 s instead of 805 s.
+Every decoded sample matched. In round two, all 8 of 8 clips matched
+sample for sample. Round two was not timed.
+
 ## Module Map
 
 - `restore_audio_hybrid.py`: entry point and batch orchestration.
@@ -31,6 +83,38 @@ has its own architecture page: `docs/ai_human_ear_architecture.md`.
 - `modules/filters.py`: defect detectors and every FFmpeg DSP filter graph.
 - `modules/processing.py`: stage orchestration, stem separation, denoising,
   mastering, and container muxing.
+- `modules/processing_job_share.py`: two-pass reuse of identical
+  pre-conditioning, ffmpeg and neural work within one job.
+- `modules/cathar_cache.py`: the sidecar that lets a cathar step be reused,
+  keyed on its command and its input's SHA-256.
+- `modules/event_repair.py`: repair of each mapped defect at its span.
+  `modules/event_repair_lsar.py` holds its least-squares AR interpolation of
+  gaps and clipped runs.
+- `modules/planned_hiss.py`: the three planned hiss versions of the finished
+  safe version. `modules/planned_hiss_gain.py` holds their gain;
+  `modules/planned_repair.py` fills the damaged dropouts first.
+- `modules/verified_repair.py`: the `planned_cathar` repair, each event
+  checked by the ear. Its parts:
+  - `modules/verified_evidence.py`: asks for local proof in the waveform
+    before a detected event is repaired;
+  - `modules/verified_dropouts.py`: tells a damaged dropout from a gap between
+    words;
+  - `modules/verified_joins.py`: solves a filled dropout's joins again when
+    they click;
+  - `modules/verified_mutes.py`: finds digital mutes missing from the map;
+  - `modules/verified_trim.py`: trims an over-wide crackle span to its
+    clicks;
+  - `modules/verified_attempts.py`: the escalating attempts for one event;
+  - `modules/gap_synthesis.py`: continues the programme across a long mute
+    from its edges;
+  - `modules/verified_guard.py`: refuses an attempt that harms what is
+    around it;
+  - `modules/verified_settle.py`: settles new clicks at a repair's edges,
+    or undoes that repair;
+  - `modules/verified_lag.py`: reads how far cathar moved each channel;
+  - `modules/verified_pool.py`: the one process pool of a repair;
+  - `modules/verified_cache.py`: publishes the repaired source once, for every
+    version that reads it.
 - `modules/sync.py`: cross-correlation shift and DTW alignment.
 - `modules/ui.py`: interactive input handling and startup banner.
 - `modules/utils.py`: logging, progress rendering, subprocess handling, media
@@ -418,7 +502,7 @@ runs the same arithmetic a block of frames at a time and holds 48 MB and
 59 MB. Every routing number stays exactly what the thresholds were calibrated
 on: the loud-frame selection, the flatness and the probe correlation are
 equal bit for bit on the 136 corpus clips, the five cathar identity clips,
-81 one-minute local captures and the Tata tapes (issue #14).
+81 one-minute local captures and the Gold tapes (issue #14).
 
 ## Mode: `multipass_auto`
 

@@ -14,11 +14,11 @@ def test_gates_by_clip_name_the_clip_and_group_of_screen01s_three_wins(tmp_path)
     rows = rep.read_gates_by_clip(tmp_path)
     assert len(rows) == 87
     assert all(row[0] for row in rows)
-    assert ("000_2015_12_17_10_56_3", 3, "incumbent", 418) in rows
+    assert ("000_ht00", 3, "incumbent", 418) in rows
     assert [row[:3] for row in rows if row[2] != "incumbent"] == [
-        ("004_2015_12_17_11_3_53", 6, "cathar"),
-        ("007_Interviu_Dr._Cristian_Alexandrescu_pentru_Spitalul_pentru_st", 3, "cathar"),
-        ("014_Inregistrari_Sabina_22.3.1997_", 4, "auto_pure_linear"),
+        ("004_ht04", 6, "cathar"),
+        ("007_ht07", 3, "cathar"),
+        ("014_ht14", 4, "auto_pure_linear"),
     ]
 
 

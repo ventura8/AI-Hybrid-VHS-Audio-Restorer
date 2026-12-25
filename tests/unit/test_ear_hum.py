@@ -1,8 +1,10 @@
 """Edge paths of the ear's hum and rumble readings (`modules/ear/hum.py`)."""
 
+from types import SimpleNamespace
+
 import numpy as np
 
-from modules.ear import hum
+from modules.ear import hum, levels
 
 RATE = 16000
 
@@ -16,7 +18,7 @@ def _patch_io(monkeypatch, source, restored):
     """Serves the two signals in place of the files and skips the alignment."""
     signals = {"src": source, "rst": restored}
     monkeypatch.setattr(hum, "_mono", lambda path: (signals[path], RATE))
-    monkeypatch.setattr(hum, "_align", lambda a, b, _rate: (a, b, 0))
+    monkeypatch.setattr(hum.pair_alignment, "align", lambda a, b, _rate: (a, b, SimpleNamespace(lag=0)))
 
 
 def test_harmonics_past_nyquist_stop_the_sum():
@@ -36,6 +38,23 @@ def test_rumble_reads_a_level_and_refuses_short_audio():
     """The quiet frames' low band gives a finite level; a short clip gives none."""
     assert np.isfinite(hum._rumble_db(_noise(2), RATE))
     assert hum._rumble_db(_noise(0.1), RATE) is None
+
+
+def test_rumble_is_limited_to_the_quietest_fifth():
+    """With 100 distinct frame levels, the last 80 frames must not affect rumble."""
+    frames = np.repeat(np.arange(1, 101, dtype=float), levels.FRAME)
+    raised = frames.copy()
+    boundary = 20 * levels.FRAME
+    raised[boundary:] += 100
+    assert hum._rumble_db(frames, RATE) == hum._rumble_db(raised, RATE)
+
+
+def test_unrelated_audio_cannot_receive_a_paired_score(monkeypatch):
+    """GCC abstains on independent noise, even when both clips are long enough to score."""
+    monkeypatch.setenv(hum.pair_alignment.METHOD_ENV, hum.pair_alignment.ALIGN_GCC)
+    signals = {"src": _noise(6), "rst": _noise(6, seed=2)}
+    monkeypatch.setattr(hum, "_mono", lambda path: (signals[path], RATE))
+    assert hum.measure("src", "rst", 50.0) is None
 
 
 def test_gain_match_refuses_short_or_unrankable_audio():

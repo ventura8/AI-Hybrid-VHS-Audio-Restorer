@@ -122,7 +122,7 @@ def test_main_refuses_a_stimulus_that_would_clip_at_the_level(tmp_path, monkeypa
     clicked = (0.05 * audio).astype(np.float32)
     clicked[3 * RATE] = 0.9
     sf.write(str(tmp_path / "b.wav"), clicked, RATE, subtype="FLOAT")
-    argv = ["abx", "--tape", "vaccin", "--stim", f"a={first}", "--stim", f"b={tmp_path / 'b.wav'}", "--start", "1", *PLAYBACK]
+    argv = ["abx", "--tape", "ht10", "--stim", f"a={first}", "--stim", f"b={tmp_path / 'b.wav'}", "--start", "1", *PLAYBACK]
     with pytest.raises(SystemExit, match="cannot be levelled at -23 dBFS: b peaks at"):
         listen_ab.main([*argv, "--ledger", str(tmp_path / "v.jsonl"), "--no-browser"])
 
@@ -131,7 +131,7 @@ def test_main_with_a_raw_tape_adds_the_half_raw_catch(tmp_path, monkeypatch):
     """--catch-raw: the raw tape is a file of the record but not a stimulus, and its half-raw catch plays among the catch trials."""
     first, second, raw = _voice_file(tmp_path / "a.wav"), _voice_file(tmp_path / "b.wav"), _voice_file(tmp_path / "raw.wav")
     monkeypatch.setattr(listen_ab, "serve", _answering_serve)
-    argv = ["abx", "--tape", "vaccin", "--stim", f"a={first}", "--stim", f"b={second}", "--catch-raw", str(raw), "--start", "1"]
+    argv = ["abx", "--tape", "ht10", "--stim", f"a={first}", "--stim", f"b={second}", "--catch-raw", str(raw), "--start", "1"]
     argv += ["--trials", "16", "--catch", "4", "--port", "9100", "--no-browser", "--ledger", str(tmp_path / "v.jsonl"), *PLAYBACK]
     assert listen_ab.main(argv) == 0
     record = ledger.read(tmp_path / "v.jsonl")[0]

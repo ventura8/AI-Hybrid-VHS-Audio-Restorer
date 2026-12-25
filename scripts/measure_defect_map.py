@@ -37,7 +37,7 @@ LABELS = {
     "crackle": {"crackle"},
     "dropout": {"dropout"},
     "clip": {"clip"},
-    "pump": {"breathing", "breathinghiss", "pumpstrong", "pumplong"},
+    "pump": {"breathing", "breathinghiss", "pumpstrong", "pumplong", "breathingv2"},
 }
 SPAN_KINDS = ("hum", "whistle", "wow", "buzz", "pump")
 # Dropouts and crackle that a later time warp (the transport classes' flutter) moved by up to ~60 samples.
@@ -250,6 +250,8 @@ def _score_false_alarms(tally, defects, found, minutes):
 
 def _score_events(tally, record, path, found, truth):
     defects = set(record["defects"])
+    if record.get("hum_present") is False:  # Older IA manifests kept the label on a draw with no line.
+        defects.discard("hum")
     frames = int(record["frames"])
     _score_spans(tally, defects, found, frames)
     _score_pump_classes(tally, defects, found)

@@ -99,7 +99,8 @@ import numpy as np
 import scipy.signal
 import soundfile as sf
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if str(Path(__file__).resolve().parent.parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts import realistic_hum
 from scripts.realistic_defects import (
@@ -109,8 +110,10 @@ from scripts.realistic_defects import (
     WOW_HEALTHY_RMS,
     assemble_stereo,
     build_noise_bank,
+    full_band_noise,
     inject_breathing,
     inject_breathing_hiss,
+    inject_breathing_v2,
     inject_clipping,
     inject_codec,
     inject_crackle,
@@ -317,6 +320,15 @@ PUMP_STRONG_CLASSES = {"pump_strong": ("pumpstrong",)}
 # stream of their own (seed + 6), so every other class keeps its bytes.
 PUMP_LONG_CLASSES = {"pump_long": ("pumplong",), "pump_long_control": ("steadyfloor",)}
 PUMP_LONG_SECONDS = 60.0
+# `breathing_v2` (opt-in, `--breathing-v2 DRAWS`): breathing a listener hears, the hiss lifted
+# 6-12 dB at the peaks and released in 0.2-0.5 s (`scripts/realistic_defects.py`), on 15 s
+# clips; `breathing` stays as realistic-v2 holds it. A stream of its own (seed + 7).
+BREATHING_V2_CLASSES = {"breathing_v2": ("breathingv2",)}
+# `breathing_v2_fullband` (opt-in, `--breathing-v2-fullband DRAWS`): the same breathing over a
+# tape noise filled to 20 kHz (`full_band_noise`), so the breath reaches past the speech's
+# 11 kHz; the floor is full-band too, so the band over 11 kHz never holds the breath alone.
+# A stream of its own (seed + 8).
+BREATHING_V2_FULLBAND_CLASSES = {"breathing_v2_fullband": ("breathingv2",)}
 STEADY_FLOOR_DEFECTS = frozenset({"pumplong", "steadyfloor"})
 DIGITAL_MUTE_CLASS = "digitalmute"
 DIGITAL_MUTE_GAPS = (1, 3)
@@ -370,7 +382,7 @@ def _trim_pauses(mono, rate):
     for start, stop in pauses:
         allowed = PAUSE_LONGEST_S if (start, stop) == longest else PAUSE_MAX_S
         half = int(allowed * rate / 2)
-        keep[start + half : stop - half] = False
+        keep[slice(start + half, stop - half)] = False
     return mono[keep]
 
 
@@ -384,7 +396,7 @@ def _with_breaths(mono, rate, rng):
         breath = scipy.signal.lfilter(b, a, rng.normal(0.0, 1.0, length))
         envelope = np.sin(np.pi * np.arange(length) / length) ** 0.7
         breath *= envelope * level / (float(np.sqrt(np.mean(breath**2))) + 1e-12)
-        out[stop - length : stop] += breath.astype(np.float32)
+        out[slice(stop - length, stop)] += breath.astype(np.float32)
     return out
 
 
@@ -402,7 +414,7 @@ def _with_gaps(mono, rate):
     phrase = int(gap * (1.0 - GAP_SHARE) / GAP_SHARE)
     pieces, start = [], 0
     while start < len(mono):
-        pieces.append(mono[start : start + phrase])
+        pieces.append(mono[slice(start, start + phrase)])
         pieces.append(np.zeros(gap, dtype=np.float32))
         start += phrase
     out = np.concatenate(pieces)
@@ -596,13 +608,15 @@ def _write_pair(out_dir, name, signals, defects, music, margin):
     }
     if "hum" in defects:
         record.update(_hum_record(realistic_hum.last_plan()))
+        if not record["hum_present"]:
+            record["defects"] = [name for name in defects if name != "hum"]
     return record
 
 
 def _hum_record(plan):
     """A hum fixture's manifest fields: the series that put hum on the tape (`hum_lines`),
     whether any did (`hum_present`: False where the drawn IA clip held no line, so the class
-    lists "hum" but the tape carries none), and the drawn whine standard (`hum_standard`)."""
+    name keeps its suffix but the defect list omits hum), and the drawn whine standard (`hum_standard`)."""
     lines = realistic_hum.held_lines(plan)
     return {"hum_lines": lines, "hum_present": bool(lines), "hum_standard": plan[0]["standard"] if plan else None}
 
@@ -651,10 +665,15 @@ def _clean_segments(clean_paths, segment_frames, max_segments):
             yield stem, index, np.pad(trimmed, (0, max(0, segment_frames - len(trimmed))))
 
 
+def _speech_led_combinations():
+    combinations = [(music, margin, hum) for music in (False, True) for margin in MARGIN_DB for hum in (False, True)]
+    return combinations
+
+
 def _build_speech_led(clean_paths, out_dir, segment_frames, max_segments, noise_bank, others, rng):
     """The speech-led classes: speech, and speech over a sustained bed, at every margin."""
     records = []
-    combinations = [(music, margin, hum) for music in (False, True) for margin in MARGIN_DB for hum in (False, True)]
+    combinations = _speech_led_combinations()
     for stem, index, segment in _clean_segments(clean_paths, segment_frames, max_segments):
         for music, margin, hum in combinations:
             other = others[int(rng.integers(len(others)))] if others else None
@@ -695,15 +714,20 @@ def _band_limit(signals, rate, defects):
     return signals
 
 
-def _camcorder_faults(programme, rate, defects, rng, other=None):
-    """What the camcorder adds before the tape: on the reference, since it was recorded, not on the target."""
-    reference, target = programme
+def _microphone_faults(reference, rate, defects, rng):
     if "resonance" in defects:
         reference = inject_enclosure_resonance(reference, rate, rng)
     if "plosive" in defects:
         reference = inject_plosives(reference, rate, rng)
     if "handling" in defects:
         reference = inject_handling_noise(reference, rate, rng)
+    return reference
+
+
+def _camcorder_faults(programme, rate, defects, rng, other=None):
+    """What the camcorder adds before the tape: on the reference, since it was recorded, not on the target."""
+    reference, target = programme
+    reference = _microphone_faults(reference, rate, defects, rng)
     if "ghost" in defects and other is not None:
         reference = inject_ghost_recording(reference, rate, other)
     return reference, target
@@ -736,7 +760,7 @@ TAPE_FAULTS = (
     ("breathing", lambda x, rate, noise, rng, _w: inject_breathing(x, rate, noise, rng)),
     ("breathinghiss", lambda x, rate, noise, rng, _w: inject_breathing_hiss(x, rate, noise, rng, DEFECT_MARGIN_DB)),
     ("pumpstrong", lambda x, rate, noise, rng, _w: inject_pump_strong(x, rate, noise, rng, DEFECT_MARGIN_DB)),
-    ("pumplong", lambda x, rate, noise, rng, _w: inject_pump_long(x, rate, noise, rng, DEFECT_MARGIN_DB)),
+    ("breathingv2", lambda x, rate, noise, rng, _w: inject_breathing_v2(x, rate, noise, rng, DEFECT_MARGIN_DB)),
     ("trackswitch", lambda x, rate, noise, rng, _w: inject_track_switch(x, rate, noise, rng)),
     ("dolbyb", lambda x, rate, _n, _r, _w: inject_undecoded_dolby_b(x, rate)),
     ("edgedamage", lambda x, rate, _n, rng, _w: inject_edge_damage(x, rate, rng)),
@@ -808,16 +832,7 @@ def _with_crowd(programme, rate, rng):
     return _normalised(reference + bed, target + bed)
 
 
-def degrade_with(programme, rate, noise, margin_db, defects, rng, other=None, work_dir=None):
-    """The full recording chain with a chosen set of faults; returns (reference, target, degraded)."""
-    if "crowd" in defects:
-        programme = _with_crowd(programme, rate, rng)
-    programme = _camcorder_faults(_band_limit(programme, rate, defects), rate, defects, rng, other)
-    reference, target, recorded = _record(programme, rate, "hum" in defects, rng, "recordedwhine" not in defects)
-    noisy = inject_tape_noise(recorded, noise, margin_db, rng=rng, wobble_db=floor_wobble_db(defects))
-    if "clip" in defects:
-        reference, target, noisy = _clipped_capture(reference, target, noisy)
-    degraded = _tape_faults(noisy, rate, defects, noise, rng, work_dir)
+def _capture_channels(reference, target, degraded, rate, defects, rng):
     if "low_level" in defects:
         scale = 10.0 ** (LOW_LEVEL_DB / 20.0)
         reference, target, degraded = reference * scale, target * scale, degraded * scale
@@ -825,6 +840,21 @@ def degrade_with(programme, rate, noise, margin_db, defects, rng, other=None, wo
         degraded = assemble_stereo(degraded, rate, rng, "azimuth" in defects, "imbalance" in defects)
         reference, target = np.column_stack((reference, reference)), np.column_stack((target, target))
     return reference.astype(np.float32), target.astype(np.float32), degraded.astype(np.float32)
+
+
+def degrade_with(programme, rate, noise, margin_db, defects, rng, other=None, work_dir=None):
+    """The full recording chain with a chosen set of faults; returns (reference, target, degraded)."""
+    if "crowd" in defects:
+        programme = _with_crowd(programme, rate, rng)
+    programme = _camcorder_faults(_band_limit(programme, rate, defects), rate, defects, rng, other)
+    reference, target, recorded = _record(programme, rate, "hum" in defects, rng, "recordedwhine" not in defects)
+    noisy = inject_tape_noise(recorded, noise, margin_db, rng=rng, wobble_db=floor_wobble_db(defects))
+    if "pumplong" in defects:
+        noisy = inject_pump_long(recorded, rate, noisy - recorded, rng)
+    if "clip" in defects:
+        reference, target, noisy = _clipped_capture(reference, target, noisy)
+    degraded = _tape_faults(noisy, rate, defects, noise, rng, work_dir)
+    return _capture_channels(reference, target, degraded, rate, defects, rng)
 
 
 def floor_wobble_db(defects):
@@ -883,6 +913,27 @@ def _pump_long_records(clean_paths, out_dir, noise_bank, others, seed, voice, dr
         source = ("long", draw, long_programme(clean_paths, frames, rng))
         records += [_class_fixture(out_dir, source, kind, noise_bank, others, rng) for kind in PUMP_LONG_CLASSES.items()]
     return records
+
+
+def _breathing_v2_of(clean_paths, out_dir, segment_frames, noise_bank, others, run):
+    """The opt-in `breathing_v2` class, `options["breathing_v2"]` draws per voice on the stream seed + 7; none by default."""
+    seed, voice, options = run
+    draws = int(options.get("breathing_v2", 0))
+    if draws <= 0:
+        return []
+    rng = np.random.default_rng([seed + 7, voice])
+    return _build_pump_wow(clean_paths, out_dir, segment_frames, noise_bank, others, rng, draws, BREATHING_V2_CLASSES)
+
+
+def _breathing_v2_fullband_of(clean_paths, out_dir, segment_frames, noise_bank, others, run):
+    """The opt-in `breathing_v2_fullband` class, `options["breathing_v2_fullband"]` draws per voice on seed + 8."""
+    seed, voice, options = run
+    draws = int(options.get("breathing_v2_fullband", 0))
+    if draws <= 0:
+        return []
+    rng = np.random.default_rng([seed + 8, voice])
+    bank = [full_band_noise(noise, FIXTURE_SAMPLE_RATE, rng) for noise in noise_bank]
+    return _build_pump_wow(clean_paths, out_dir, segment_frames, bank, others, rng, draws, BREATHING_V2_FULLBAND_CLASSES)
 
 
 def _overlaps(span, other):
@@ -962,7 +1013,7 @@ def _renamed(out_dir, record, suffix):
     name = record["name"] + suffix
     renamed = dict(record, name=name)
     for key in ("clean", "target", "degraded"):
-        new = name + record[key][len(record["name"]) :]
+        new = name + record[key][slice(len(record["name"]), None)]
         (out_dir / record[key]).replace(out_dir / new)
         renamed[key] = new
     return renamed
@@ -982,6 +1033,8 @@ def _build(clean_paths, out_dir, segment_frames, max_segments, noise_bank, other
     if options.get("only"):
         out_dir.mkdir(parents=True, exist_ok=True)
         records = _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options)
+        records += _breathing_v2_of(clean_paths, out_dir, segment_frames, noise_bank, others, (seed, voice, options))
+        records += _breathing_v2_fullband_of(clean_paths, out_dir, segment_frames, noise_bank, others, (seed, voice, options))
         return records + _pump_long_of(clean_paths, out_dir, noise_bank, others, (seed, voice, options))
     out_dir.mkdir(parents=True, exist_ok=True)
     records = _build_speech_led(
@@ -992,6 +1045,8 @@ def _build(clean_paths, out_dir, segment_frames, max_segments, noise_bank, other
     if digital_mute:
         records += _build_digital_mute(clean_paths, out_dir, segment_frames, noise_bank, others, np.random.default_rng([seed + 3, voice]))
     records += _pump_wow_records(clean_paths, out_dir, segment_frames, noise_bank, others, seed, voice, options)
+    records += _breathing_v2_of(clean_paths, out_dir, segment_frames, noise_bank, others, (seed, voice, options))
+    records += _breathing_v2_fullband_of(clean_paths, out_dir, segment_frames, noise_bank, others, (seed, voice, options))
     return records + _pump_long_of(clean_paths, out_dir, noise_bank, others, (seed, voice, options))
 
 
@@ -1051,12 +1106,30 @@ def _parse_args():
         help="DRAWS 60 s takes per voice of pump_long and its control pump_long_control; 0: none",
     )
     parser.add_argument(
+        "--breathing-v2",
+        type=int,
+        default=0,
+        metavar="DRAWS",
+        help="DRAWS fixtures per voice of breathing_v2 (the hiss lifted 6-12 dB, 0.2-0.5 s release); 0: none",
+    )
+    parser.add_argument(
+        "--breathing-v2-fullband",
+        type=int,
+        default=0,
+        metavar="DRAWS",
+        help="DRAWS fixtures per voice of breathing_v2_fullband (breathing_v2 over tape noise filled to 20 kHz); 0: none",
+    )
+    parser.add_argument(
         "--tile-crossfade-ms",
         type=float,
         default=0.0,
         help="Join the repeated 4 s tape-noise windows with an equal-power crossfade this long; 0 keeps the calibrated butt join",
     )
-    parser.add_argument("--only-wow-pump-classes", action="store_true", help="Write only the pump and wow classes (and --pump-long's)")
+    parser.add_argument(
+        "--only-wow-pump-classes",
+        action="store_true",
+        help="Write only the pump and wow classes (and --pump-long's, --breathing-v2's, --breathing-v2-fullband's)",
+    )
     parser.add_argument(
         "--hum-model",
         choices=realistic_hum.HUM_MODELS,
@@ -1066,19 +1139,14 @@ def _parse_args():
             "ia: level and frequency drawn from real IA hum at the calibrated level, which changes every hum fixture"
         ),
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    draws = (args.wow_pump_classes, args.pump_long, args.breathing_v2, args.breathing_v2_fullband)
+    if args.only_wow_pump_classes and max(draws) <= 0:
+        parser.error("--only-wow-pump-classes requires at least one positive draw count")
+    return args
 
 
-def main():
-    """Builds the calibrated fixture set for every language found."""
-    args = _parse_args()
-    realistic_hum.set_model(args.hum_model)
-    set_tile_crossfade(args.tile_crossfade_ms / 1000.0)
-    catalog = json.loads((args.catalog or args.corpus_dir / "catalog_1000.json").read_text(encoding="utf-8"))
-    noise_bank = build_noise_bank(args.corpus_dir, catalog, args.output_dir / "_noise_probe", count=args.noise_windows)
-    if not noise_bank:
-        raise SystemExit(f"No usable tape noise found under {args.corpus_dir}")
-    print(f"  sampled real tape noise from {len(noise_bank)} captures")
+def _language_manifest(args, noise_bank):
     manifest = {"sample_rate": FIXTURE_SAMPLE_RATE, "languages": {}}
     segment_frames = int(args.segment_seconds * FIXTURE_SAMPLE_RATE)
     languages = _discover_languages(args.fixtures_dir)
@@ -1095,10 +1163,30 @@ def main():
             args.seed,
             index,
             args.digital_mute,
-            {"pump_wow": args.wow_pump_classes, "pump_long": args.pump_long, "only": args.only_wow_pump_classes},
+            {
+                "pump_wow": args.wow_pump_classes,
+                "pump_long": args.pump_long,
+                "breathing_v2": args.breathing_v2,
+                "breathing_v2_fullband": args.breathing_v2_fullband,
+                "only": args.only_wow_pump_classes,
+            },
         )
         manifest["languages"][language] = records
         print(f"  {language}: {len(records)} paired fixtures")
+    return manifest
+
+
+def main():
+    """Builds the calibrated fixture set for every language found."""
+    args = _parse_args()
+    realistic_hum.set_model(args.hum_model)
+    set_tile_crossfade(args.tile_crossfade_ms / 1000.0)
+    catalog = json.loads((args.catalog or args.corpus_dir / "catalog_1000.json").read_text(encoding="utf-8"))
+    noise_bank = build_noise_bank(args.corpus_dir, catalog, args.output_dir / "_noise_probe", count=args.noise_windows)
+    if not noise_bank:
+        raise SystemExit(f"No usable tape noise found under {args.corpus_dir}")
+    print(f"  sampled real tape noise from {len(noise_bank)} captures")
+    manifest = _language_manifest(args, noise_bank)
     (args.output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     total = sum(len(r) for r in manifest["languages"].values())
     print(f"\nWrote {total} paired fixtures and {args.output_dir / 'manifest.json'}")

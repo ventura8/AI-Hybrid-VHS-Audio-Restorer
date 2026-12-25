@@ -162,7 +162,7 @@ def test_the_whole_file_declip_waits_for_its_reservation(tmp_path, monkeypatch):
     source = _write(tmp_path / "group.wav", 1.0)
     seen = []
     runner = cathar_declip_split.whole_file_reserved(lambda *args: seen.append(dict(ram_reservations.held_gb())), source)
-    need = cathar_declip_split.whole_need_gb(8000, 8000, 2)
+    need = cathar_declip_split.split_need_gb(8000, 8000, 2)
     runner()
     assert list(seen[-1].values()) == [need]
     with ram_reservations.reserved("render", 10.0):

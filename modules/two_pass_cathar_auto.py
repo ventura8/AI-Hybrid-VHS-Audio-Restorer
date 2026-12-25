@@ -8,7 +8,7 @@ event. `run` names the mode for the tape's run (`running`, reset after it); the 
 (`wanted`), and `for_render` takes it off a strategy the render must not repair with. A preset or alternate render runs
 in a child interpreter that never sees this run's mode, so the decision travels in the overlay it reads (`carried`):
 with the auto key engaging the repair, the overlay sets the explicit key, which engages it in any mode. The single pass
-never carries the map, so a one-scene tape keeps its bytes.
+never carries the map, so a one-scene tape that runs it keeps its bytes.
 """
 
 from contextlib import contextmanager
@@ -48,17 +48,25 @@ def wanted(mode):
     return cfg.TWO_PASS_CATHAR_REPAIR_FOR_APL or (mode == AUTO and cfg.AUTO_CATHAR_REPAIR_FOR_APL)
 
 
-def engaged(mode, engine, defect_map):
+def engaged(mode, engine, defect_map, overlay=None):
     """Whether a render of `engine` in `mode` with `defect_map` takes cathar's repair first."""
-    if engine != APL or not event_repair.has_spans(defect_map):
-        return False
-    return wanted(mode)
+    enabled, audible_only = _repair_settings(mode, overlay)
+    return engine == APL and enabled and event_repair.has_spans(defect_map, audible_only)
 
 
-def for_render(engine, strategy):
+def _repair_settings(mode, overlay):
+    """The child has no run mode. Its overlay carries the explicit repair and click audibility decisions."""
+    if overlay is None:
+        return wanted(mode), cfg.TWO_PASS_REPAIR_AUDIBLE_ONLY
+    audible_key = "two_pass_repair_audible_only"
+    enabled = cfg._coerce_bool(overlay.get(EXPLICIT_KEY, False), EXPLICIT_KEY, False)
+    return enabled, cfg._coerce_bool(overlay.get(audible_key, False), audible_key, False)
+
+
+def for_render(engine, strategy, overlay=None):
     """`strategy` as the render of `engine` reads it: the same object unless it carries a map the render must not use,
     else a copy without it."""
-    if isinstance(strategy, dict) and MAP_KEY in strategy and not engaged(_RUN["mode"], engine, strategy[MAP_KEY]):
+    if isinstance(strategy, dict) and MAP_KEY in strategy and not engaged(_RUN["mode"], engine, strategy[MAP_KEY], overlay):
         return _without_map(strategy)
     return strategy
 

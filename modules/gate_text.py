@@ -1,7 +1,8 @@
 """Log text of the two-pass incumbent gates (`two_pass.gate`, `two_pass_cluster.judge_cluster`).
 
-A verdict reads as its name and distance; a candidate that lost the gate also names why: the bound guards it
-trips, the move guards it moves worse than the incumbent, or `tie` when it reads lower inside the tie band.
+A verdict reads as its name and distance; a candidate that lost the gate also names why: the defect kinds it damages,
+the own-context guards that refused it, the bound guards it trips, the move guards it moves worse than the incumbent,
+or `tie` when it reads lower inside the tie band.
 The patterns that read those lines back (`scripts/report_two_pass_confirmation.py`) sit here beside the formatter, so
 the two cannot drift: `GATE_LINE` is one incumbent gate's log line (a held gate's choice reads `HELD_GATE`),
 `GATE_ENTRY` one candidate's text in it (a v1.5.0
@@ -17,9 +18,12 @@ import re
 # A long group the cumulative whole-file check defers logs `held for the cumulative check` in place of its choice; the
 # check's pick (`two_pass_whole_gate.resolve`) is known only from the group's later `Group n (...): <engine>` line.
 HELD_GATE = "held for the cumulative check"
+OWN_CONTEXT_REFUSED = "refused own-context"
 GATE_LINE = re.compile(r"\[Two-pass\] Incumbent gate: (" + HELD_GATE + r"|\S+) \((.*)\)")
 EAR_PICK = re.compile(r"\[Two-pass\] Ear pick: (\S+) \(rule (\S+); (.*?)\)(?: replay (\{.*\}))?\s*$")
-GATE_ENTRY = re.compile(r"(\S+) (unread|-?[\d.]+)(?: (trips|moved) (\S+)| (tie))?$")
+GATE_ENTRY = re.compile(
+    rf"(\S+) (unread|-?[\d.]+)(?: (trips|moved|damages|missing reading|unread on incumbent|{OWN_CONTEXT_REFUSED}) (\S+)| (tie))?$"
+)
 
 
 def verdict_text(name, verdict):
@@ -33,22 +37,44 @@ def reading_names(keys):
     return ",".join(key.split(".", 1)[0] for key in keys)
 
 
-def gate_text(name, verdict, held, choice):
-    """A gate candidate's distance and why it lost to the incumbent `held`. Nothing for the pick or an unread render."""
+def gate_text(name, verdict, held, choice, damaged=None, own_refused=None):
+    """A gate candidate's distance and why it lost to the incumbent `held`: the defect kinds it damages (`damaged`,
+    `modules/ear/defect_damage.py`), the own-context guards that refused it (`own_refused`), else its guards. Nothing
+    for the pick or an unread render."""
     distance = "unread" if verdict.distance is None else f"{verdict.distance:.2f}"
-    return f"{name} {distance}" + ("" if name == choice or verdict.distance is None else gate_reason(verdict, held))
+    return f"{name} {distance}" + ("" if name == choice else _lost_text(verdict, held, damaged, own_refused))
+
+
+def _lost_text(verdict, held, damaged, own_refused=None):
+    if damaged:
+        return f" damages {','.join(damaged)}"
+    if own_refused:
+        return f" {OWN_CONTEXT_REFUSED} {reading_names(own_refused)}"
+    return "" if verdict.distance is None else gate_reason(verdict, held)
 
 
 def gate_reason(verdict, held):
     """The reason text of a read candidate that lost the gate to `held` (empty when it simply read higher)."""
     from .ear import judge
 
-    if verdict.trips:
-        return f" trips {reading_names(verdict.trips)}"
-    moved = judge.moved_worse(held, verdict)
-    if moved:
-        return f" moved {reading_names(moved)}"
+    refusal = _refusal(verdict, held, judge)
+    if refusal:
+        return refusal
     return " tie" if held.distance is not None and verdict.distance < held.distance else ""
+
+
+def _refusal(verdict, held, judge):
+    """The first of: the guards tripped, the bound guard readings lost, the hiss the incumbent
+    did not read, the move guards moved worse (empty: none)."""
+    for label, keys in (
+        ("trips", judge.bound_trips(held, verdict)),
+        (judge.MISSING_READING, judge.missing_readings(held, verdict)),
+        (judge.UNREAD_TRIP, judge.unread_trips(held, verdict)),
+        ("moved", judge.moved_worse(held, verdict)),
+    ):
+        if keys:
+            return f" {label} {reading_names(keys)}"
+    return ""
 
 
 # One line after an incumbent gate's: per read candidate, each guard it reads worse than the incumbent (or lost), as
@@ -74,7 +100,7 @@ def _rules():
     """`{reading: (worse, max_move or None, bound or None)}`: the move guards, then the bound guards they lack."""
     from .ear import judge
 
-    rules = dict(judge.MOVE_GUARDS)
+    rules = dict(judge.move_guards())
     rules.update({key: (worse, None, bound) for key, (worse, bound) in judge.GUARDS.items() if key not in rules})
     return rules
 

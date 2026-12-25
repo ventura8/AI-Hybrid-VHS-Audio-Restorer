@@ -1,7 +1,7 @@
 """Tests for the DeepFilterNet3 ONNX port (modules/dfn_denoise.py), the networks mocked.
 
 On 2026-12-02 the port matched the official `df.enhance` (torch, the same DFN3 weights) on a
-30 s Tata excerpt at 48 kHz to 76.7 dB SNR (24 dB limit) and 78.7 dB (12 dB limit). What these
+30 s Gold excerpt at 48 kHz to 76.7 dB SNR (24 dB limit) and 78.7 dB (12 dB limit). What these
 pin is the processing around the networks: libDF's ERB bands, its STFT, the feature
 normalisations, the look-ahead, the deep filter, the attenuation limit (never silence) and the
 piecewise rendering.
@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import dfn_denoise
+from modules import dfn_denoise, processing
 
 PARAMS = dfn_denoise.Params()
 # DFN3's bands as libDF builds them (`df_state.erb_widths()` of the official package).
@@ -73,6 +73,18 @@ def test_read_params_and_norm_alpha(tmp_path):
     assert dfn_denoise.norm_alpha(params) == pytest.approx(0.99)
 
 
+@pytest.mark.parametrize("tau", [-1.0, 0.0, float("nan"), float("inf"), 1e30])
+def test_invalid_smoothing_fails_before_rounding(tau):
+    """Even a finite time constant can give exactly 1.0, which no precision can round down."""
+    with patch.object(dfn_denoise, "round", create=True, side_effect=AssertionError("unbounded rounding")):
+        with pytest.raises(ValueError, match="norm_tau"):
+            dfn_denoise.norm_alpha(dfn_denoise.Params(norm_tau=tau))
+
+
+def test_smoothing_can_need_more_than_three_places():
+    assert dfn_denoise.norm_alpha(dfn_denoise.Params(norm_tau=100.0)) == pytest.approx(0.9999)
+
+
 def test_erb_widths_match_libdf():
     """The bands sum to the 481 bins and match the official build band for band."""
     widths = dfn_denoise.erb_widths(PARAMS)
@@ -122,6 +134,17 @@ def test_attenuation_limit_never_outputs_silence():
     out = dfn_denoise.enhance_spectrum(spec, np.zeros((4, 32), np.float32), np.zeros((4, 96, 5), np.complex64), PARAMS, 24.0)
     assert np.allclose(np.abs(out), 10 ** (-24 / 20))
     assert dfn_denoise.attenuation_limit(-12.0) == pytest.approx(10 ** (-12 / 20))
+
+
+def test_opposing_deep_filter_cannot_cancel_the_attenuation_floor():
+    spec = np.zeros((1, 481), np.complex64)
+    spec[0, :3] = 1.0, 1j, 1.0 + 1j
+    lim = dfn_denoise.attenuation_limit(24.0)
+    coefs = np.zeros((1, 96, 5), np.complex64)
+    coefs[0, :3, 2] = -0.05, -lim / (1.0 - lim), 1.0
+    out = dfn_denoise.enhance_spectrum(spec, np.ones((1, 32), np.float32), coefs, PARAMS, 24.0)
+    np.testing.assert_allclose(np.abs(out[0, :2]), lim, rtol=1e-6)
+    np.testing.assert_array_equal(out[0, 2:], spec[0, 2:])
 
 
 def test_enhance_with_identity_networks_returns_input():
@@ -234,18 +257,48 @@ def test_denoise_writes_a_float_wav(tmp_path):
     assert rate == 44100 and restored.shape == audio.shape
 
 
+def test_attenuation_change_prevents_cleanup_reuse(tmp_path, monkeypatch):
+    """Run the actual stage twice, with a completed cleanup for the first attenuation."""
+    source = tmp_path / "in.wav"
+    sf.write(source, np.ones(4800, np.float32), 48000, subtype="FLOAT")
+    model = _write_model(tmp_path)
+    monkeypatch.setattr(dfn_denoise, "load_sessions", MagicMock(return_value=_identity_sessions()))
+    default = dfn_denoise.denoise(source, tmp_path, model_dir=model)
+    changed = dfn_denoise.denoise(source, tmp_path, 18.0, model_dir=model)
+    assert changed.name != default.name
+    assert changed == dfn_denoise.target_path(source, tmp_path, 18.0)
+
+    cleanup = "bandreject=f=50:t=q:w=30"
+    compute = MagicMock(side_effect=lambda _source, target, *_args: target)
+    monkeypatch.setattr(processing, "_run_dsp_filter_file", compute)
+    cached = set()
+    monkeypatch.setattr(processing, "is_valid_audio", cached.__contains__)
+    cached.add(processing._render_cleanup(default, tmp_path, cleanup, None))
+    compute.reset_mock()
+    result = processing._render_cleanup(changed, tmp_path, cleanup, None)
+    assert result not in cached
+    compute.assert_called_once_with(changed, result, cleanup, "Post-Denoise Residual Cleanup", None)
+
+
 def test_denoise_without_model_returns_none(tmp_path):
     """An unprovisioned model is no output."""
     assert dfn_denoise.denoise(tmp_path / "in.wav", tmp_path, model_dir=tmp_path) is None
 
 
-def test_denoise_or_falls_back_and_removes_partial(tmp_path):
-    """A failure removes the stage's output and runs the fallback; an absent model runs it too."""
+def test_denoise_or_preserves_a_completed_output_on_retry(tmp_path):
+    """Session loading fails before the atomic writer even opens its partial."""
     target = dfn_denoise.target_path(tmp_path / "in.wav", tmp_path)
-    target.write_bytes(b"partial")
-    with patch.object(dfn_denoise, "denoise", side_effect=RuntimeError("cuda")):
+    target.write_bytes(b"completed")
+    with (
+        patch.object(dfn_denoise, "load_sessions", side_effect=RuntimeError("cuda")),
+        patch.object(Path, "unlink", autospec=True) as unlink,
+    ):
         assert dfn_denoise.denoise_or(tmp_path / "in.wav", tmp_path, lambda: "fallback") == "fallback"
-    assert not target.exists()
+    unlink.assert_not_called()
+    assert target.read_bytes() == b"completed"
+
+
+def test_denoise_or_only_falls_back_without_a_result(tmp_path):
     with patch.object(dfn_denoise, "denoise", return_value=None):
         assert dfn_denoise.denoise_or(tmp_path / "in.wav", tmp_path, lambda: "fallback") == "fallback"
     with patch.object(dfn_denoise, "denoise", return_value=Path("done.wav")):

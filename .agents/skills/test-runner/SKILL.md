@@ -70,6 +70,21 @@ poetry run python tests/tooling/quality_gate.py
 
 ## Tool Quirks That Cost Time
 
+- **A Python wrapper that calls `pytest.main` needs a main guard on Windows.**
+  Without `if __name__ == "__main__":`, every `ProcessPoolExecutor` worker a
+  test starts re-imports the wrapper and runs its own pytest; the pool breaks
+  and its shutdown waits for ever. On 2026-12-07 this read as a hang in
+  `test_the_pool_writes_the_serial_bytes_whole_and_blocked` in
+  `test_buzz_repair_speed.py`
+  for over 30 minutes; with the guard the file passes in 41 s.
+- **Agents in parallel worktrees never use `git stash`.** The stash list is
+  shared by every worktree of a repository. On 2026-12-07 two agents in
+  different worktrees ran `git stash push` and `git stash pop` at the same
+  moment, and each popped the other's changes: `modules/hum_subtract.py`
+  moved into one tree, `config.py` and `control_curves.py` into the other;
+  they were restored by hand. To measure the old behaviour, save
+  `git diff > file`, run `git checkout -- <files>`, then `git apply file`;
+  or read the old code with `git show HEAD:path` into a scratch file.
 - **The conftest updates the badge only from this session's reports.**
   `tests/conftest.py`'s `pytest_sessionfinish` returns early under `--no-cov` or
   without `--cov` (pytest-cov's `_cov` plugin not registered). With `--cov` it
@@ -117,6 +132,10 @@ poetry run python tests/tooling/quality_gate.py
     pytest with `PYTHONPATH=.` from the worktree's `/mnt/...` path. Keep the
     venv in the home directory: WSL wipes `/tmp` when the distribution
     stops.
+- **Agents' worktrees have no `.venv` (2026-12-07)**: run the main
+  checkout's interpreter with `PYTHONPATH` set to the worktree. PowerShell
+  once resolved relative paths against the main checkout and left stray
+  files there: always pass absolute paths.
 - **Tests that pass here and fail on CI (PR #28, 2026-12-06)**: the
   CI runner has no `ml` group, no ffmpeg binary, no E: drive and about
   16 GB of RAM. A test must not read the host: pin `batch_jobs.total_ram_gb`
@@ -132,12 +151,45 @@ poetry run python tests/tooling/quality_gate.py
   Write the output to a file, keep `$?` right after pytest, and read the
   `passed`/`failed` line before calling a run green (two such runs passed a
   test that CI failed, PR #28, 2026-12-06).
+- **The NUC's `/tmp` is a 16 GB tmpfs.** Old `pytest-of-*` folders fill
+  it, and a session then crashes with "lost sys.stderr". Set `TMPDIR` to a
+  folder on disk under `~/Projects`, and never clear a `pytest-N` folder that
+  a running session still uses.
+- **Linux gate3_2 per-file coverage (2026-12-20).** The full suite left
+  four modules under 90 %: `modules/ear/defect_residual.py` (89.09 %),
+  `modules/noiseprint_quantile.py` (88.16 %),
+  `modules/two_pass_cluster.py` (86.75 %) and
+  `modules/two_pass_parallel.py` (84.21 %). The misses were the
+  residual's edge helpers, the quantile print's stage-share path, the
+  cluster defect tie-break, and the parallel guards (`_vram_fits`,
+  `judge_workers`, `run_copied`). Cover those in
+  `test_defect_residual_edges.py`, `test_noiseprint_quantile.py`,
+  `test_two_pass_cluster_part2.py` and
+  `test_two_pass_parallel_guards.py`. Adding the cluster tests to
+  `test_two_pass_cluster.py` dropped that file to MI 19.00, so they
+  live in the part2 file.
+- **Linux gate3_3 per-file coverage (2026-12-20).** The full suite
+  left `modules/ear/defect_excess.py` at 76.19 %: 5 of 21 statements,
+  all of `_hum_excess`, unread. `event_excess` for a hum event is
+  covered in `test_defect_excess.py`.
+- **Linux gate4_1 two-pass family test (2026-12-21).** With
+  `two_pass_parallel` on, `two_pass.run` prepares groups beside the
+  incumbent (`_early_groups` -> `_prepare_group` ->
+  `write_group_source`). A test that stubs `_pass_two` still reaches
+  that prepare. `test_two_pass_reads_the_file_the_incumbent_scans`
+  wrote empty or missing WAVs and failed there
+  (`Format not recognised` / `System error`). Stub `_early_groups`
+  with `_pass_two`, and write a real WAV for any path the run may
+  open. A serial-only stub of `TWO_PASS_PARALLEL` is the other
+  choice (`test_two_pass_resume.py`); the family test keeps the
+  default parallel schedule.
 
 ## Mocking Conventions and Invariants
 
 1. **Subprocess Isolation**: Never invoke real external binaries (FFmpeg,
    resemble-enhance, etc.) during unit tests. Use `unittest.mock.patch` to mock
-   `run_command_with_progress`, `attempt_cpu_run_with_retry`, or `subprocess.run`.
+   `run_command_with_progress`, `attempt_cpu_run_with_retry`, or
+   `subprocess.run`.
 1. **Audio File Validation**: Use `@patch("modules.utils.is_valid_audio")` or
    temporary mock `.wav` files created via `tmp_path`.
 1. **Atomic Writes**: Ensure tests clean up temporary working artifacts and
@@ -149,3 +201,11 @@ poetry run python tests/tooling/quality_gate.py
 1. **Byte-Identity on Float WAVs**: libsndfile writes the write time into 4
    bytes of a float WAV's PEAK chunk, so two identical renders differ there.
    Compare through `tests/unit/wav_bytes.py`, which zeroes those bytes.
+
+## Mocked parallel batches
+
+When a test mocks every child and checks only the batch result, give
+`batch_free_memory.free_gb` an ample reading in that test. On the NUC a
+mocked 600 s file still requested 21.85 GiB plus the margin with 19.2 GiB
+available, so each attempt waited the full 120 s. Keep the real admission
+logic in memory-gate tests and in the application.

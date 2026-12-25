@@ -85,7 +85,7 @@ def test_driver_carries_features_into_config_grid_and_folder(tmp_path, monkeypat
     assert "flag" not in yaml.safe_load(driver.config_text(tmp_path))
     grid_dir = tmp_path / "scripts" / "tune_grids"
     grid_dir.mkdir(parents=True)
-    (grid_dir / "tata_v4.yaml").write_text("variants: {}\n", encoding="utf-8")
+    (grid_dir / "gold_v4.yaml").write_text("variants: {}\n", encoding="utf-8")
     grid = yaml.safe_load(driver.grid_file(ctx, tmp_path, "rv2_presets", []).read_text(encoding="utf-8"))
     assert grid["variants"]["auto"]["rv2_presets"] == {"two_pass_candidates": [], "flag": True}
     tag, out = driver.out_folder(tmp_path, [], False, driver.settings_tag(ctx))

@@ -40,7 +40,7 @@ listener hears, never from Session 0's benign pairs, which differed grossly (res
   block and no more than 2x the median envelope of the 21 bins around it: a steady tone sits
   at its own P20 like the floor, so without the spectral-peak test a held note in a music
   tape's pauses was redrawn as a band of noise, the pause reading (which leaves tones out)
-  read it as hiss and Gaudeamus5's pause median moved +1.6..+2.1 dB. A noise-led cell mixes
+  read it as hiss and HT17's pause median moved +1.6..+2.1 dB. A noise-led cell mixes
   power-complementarily, sqrt(1 - s) Z + sqrt(s E) W, with W the STFT of seeded white noise
   (one draw over the whole file, unit mean power per bin) and s its share: 0 with half or
   less of its 5 x 5 neighbourhood noise-led, 1 from 90 %, linear between. Every other cell is

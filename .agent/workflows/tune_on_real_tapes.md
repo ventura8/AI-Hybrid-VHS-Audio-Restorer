@@ -36,7 +36,7 @@ skill holds the readings, their status and the measured facts behind them.
    reading, and a `listener.*` gate at severity `flag` with `calibrated`
    false until Round 0 derives it. Re-score the stored listening reports
    with `score_listen.py <slug> --dsp-rescore` and run
-   `experiments/tata_listen/check_verdicts.py`: exit 0 means every checked
+   `experiments/gold_listen/check_verdicts.py`: exit 0 means every checked
    verdict holds and nothing the user accepted is flagged, 1 means one
    broke, 2 means no report scored a judged label (a false green otherwise).
    A flag on a display-only gate (`gates.DISPLAY_ONLY` or a soft gate;
@@ -45,8 +45,8 @@ skill holds the readings, their status and the measured facts behind them.
    that judges labels on display-only gates alone is counted on its own ("on
    display-only gates alone"). With the default `scores/` the run on 2026-10-09
    checks 3 records and leaves 26 waiting. Round 0 scored every judged file
-   (`experiments/tata_listen/score_round0.py`, one folder per round under
-   `scores_v3/`): pass `--scores experiments/tata_listen/scores_v3/<set>`.
+   (`experiments/gold_listen/score_round0.py`, one folder per round under
+   `scores_v3/`): pass `--scores experiments/gold_listen/scores_v3/<set>`.
    r1_known, r1_listen and r3 reproduce every checked verdict; r2 fails 9 on the
    v2 flags (see `docs/ear_v3_round0.md`).
 
@@ -54,7 +54,7 @@ skill holds the readings, their status and the measured facts behind them.
 
 1. List the tapes in `experiments/autotune/tapes.json` (whole tapes under
    20 min; cut longer ones, for example the first 300 s, with
-   `ffmpeg -t 300 -c copy` into `D:\Tata\New folder\variants\`).
+   `ffmpeg -t 300 -c copy` into `D:\Gold\New folder\variants\`).
 1. Run one loop at a time on a tape list: never two restorations on one
    source path (the user's rule). The loop renders each tape from its own
    path, and the app keeps its work folder beside the source
@@ -70,7 +70,7 @@ skill holds the readings, their status and the measured facts behind them.
      whose output exists ("Output already exists. Skipping."), so a render
      stopped after one tape handed that output to the next candidate: three
      stale outputs of a stopped v8 run became the v9 incumbent's audio, and
-     one stopped candidate's Tele7abc became the next candidate's. The loop
+     one stopped candidate's HT01 became the next candidate's. The loop
      now moves any `<stem><suffix>` beside a tape into
      `<out>/stale_outputs/` before it renders (and says so); still kill the
      launcher's `cmd` first (else `both` starts the next engine), then the
@@ -87,23 +87,25 @@ skill holds the readings, their status and the measured facts behind them.
      stage again after any code change.
 1. A render can fail, and the day is lost if nothing notices (2026-10-20:
    `apl_burst_ceiling` `gaps` made a stage name 261 characters long, the
-   app could not write it on three Tata tapes, and APL's round 3 ended
+   app could not write it on three Gold tapes, and APL's round 3 ended
    after two minutes while `both` went on to cathar; cathar then filled
    drive D: and crashed on "No space left on device"). The loop
    (`scripts/autotune_renders.py`) now sets a candidate whose render left
    no usable output aside with a `render failure:` line naming each tape's
    first `[Error]`, goes on, and ends such a round's plateau with "N
    render(s) failed, their moves untried": that plateau is not proven, so
-   fix the cause and rerun before asking the user to listen. The
+   fix the cause and rerun before confirming it with the ear. The
    incumbent failing, or three failures in a row, still stops the run, and
    so does a drive under the tapes, the loop's folder or the stage cache
    with less than 40 GB free, before the render (`MIN_FREE_GB`); a failure
    is retried on the next run. Watch the process, not a word in the log:
    a watcher that waited for "failed" or "Traceback" missed both stops.
    Free a drive by moving only folders with no junction in them: robocopy
-   follows junctions (pipeline-runner skill). A Tata screen writes 7-20 GB;
-   under 20 GB free the stage cache stops storing and renders fail with
-   `WinError 112`.
+   follows junctions (pipeline-runner skill), and so does
+   `git worktree remove`: unlink a worktree's junctions with
+   `cmd /c rmdir` first (poetry-runtime-and-ci skill). A Gold screen
+   writes 7-20 GB; under 20 GB free the stage cache stops storing and
+   renders fail with `WinError 112`.
 1. Read the guard lines of a move that should have helped. A guard that
    names a dependency (cathar's reference suppressor emptying the room band
    while its pause fill was off, 2026-10-20) means the loop cannot get there
@@ -116,10 +118,10 @@ skill holds the readings, their status and the measured facts behind them.
    would reproduce byte for byte: a carried render is reused, never
    re-rendered. On 2026-10-21 the release candidates carried across the
    pause print's commit kept their old renders, and round 6 judged the
-   release on audio the new code no longer makes (Vaccin's +2.18 again);
+   release on audio the new code no longer makes (HT10's +2.18 again);
    set such folders aside (`stale_outputs/`) before the restart.
 1. The loop steps to adjacent knob values only. A value whose neighbour
-   loses for a measured reason (the release's 3 dB lifts Tele7abc's pause
+   loses for a measured reason (the release's 3 dB lifts HT01's pause
    tail with either reference) is unreachable behind it: change the
    table's steps (the release's now 0, 6, 9) rather than the incumbent.
 1. Check the knob table against the code paths before a round: a knob is
@@ -141,7 +143,7 @@ skill holds the readings, their status and the measured facts behind them.
    (`AI_RESTORE_STAGE_CACHE`, `docs/configuration.md`, "Stage Cache"), and
    each candidate's `timing.json` counts its hits and misses. cathar ignores
    the flag. Ear v3 rounds take
-   `--grid scripts/tune_grids/tata_v3.yaml` (speech) or `music_v3.yaml`
+   `--grid scripts/tune_grids/gold_v3.yaml` (speech) or `music_v3.yaml`
    only after Round 0 and Session 0 have set their targets; until then
    their values are uncalibrated starting points. A v3 round also takes
    `--noise-floors`, a `python -m scripts.reward_noise_floor` report of the
@@ -172,7 +174,7 @@ skill holds the readings, their status and the measured facts behind them.
    a plateau, not a fault.
 1. Ear v4 (2026-10-12, the user's rule: be very critical of VHS hiss under
    the programme and in the pauses) is the loop's and the sweep's default:
-   `--grid scripts/tune_grids/tata_v4.yaml` (speech) or `music_v4.yaml`.
+   `--grid scripts/tune_grids/gold_v4.yaml` (speech) or `music_v4.yaml`.
    Before a v4 round, write the hiss jitter report on the shipped outputs
    (`python -m scripts.reward_noise_floor SOURCE=OUTPUT ...` with
    `--transforms hiss`, `--repeats 2`, `--families dsp`, `--max-seconds 600`
@@ -196,20 +198,27 @@ skill holds the readings, their status and the measured facts behind them.
    hiss").
 1. Let the loop run while a round can still improve; nobody listens in
    between (or after: the user ended live listening on 2026-10-30).
+1. Keep side loads off the machine while the loop renders: read
+   `Win32_OperatingSystem` `FreeVirtualMemory` first (25-40 GB free), keep
+   runtime checks under about 4 GB and never run the full test suite. A
+   stage that fails under memory pressure still writes its output, which
+   the loop scores: grep each candidate's `run.log` for "Failed (" and
+   re-render or re-judge (`scripts/rejudge_autotune.py`) before trusting a
+   round (the harness skill, "Campaign pitfalls", 2026-12-08).
 
 ## Step 3: Confirm and hand over
 
 1. At the plateau, run the winners on the full tapes into
-   `D:\Tata\New folder\variants\<tape>__<variant>`.
+   `D:\Gold\New folder\variants\<tape>__<variant>`.
 
 1. Run `scripts/audibility_check.py` on each final against the shipped
    render of the same tape. Inaudible on every tape means the plateau ties
-   the incumbent. Set `AI_RESTORE_DATA_ROOTS=D:\Tata` for paths on that
+   the incumbent. Set `AI_RESTORE_DATA_ROOTS=D:\Gold` for paths on that
    drive.
 
 1. Confirm with the ear alone: no listening session (the user, 2026-10-30:
    "no live listening from me!! we rely only on ai human ear!!!"). Score
-   the finals against the shipped renders on the Tata tapes at the
+   the finals against the shipped renders on the Gold tapes at the
    calibrated level, then on the IA corpus and realistic-v2 (the harness
    skill, "Confirming a change with the ear alone"). An "audible" flag is
    read, not obeyed: look at what the flagged frames hold. The verdict
@@ -225,7 +234,7 @@ skill holds the readings, their status and the measured facts behind them.
    `cathar_ab_head_before_<tag>`). Where the speech and music plateaus
    disagree on a shared key, add a music-profile key; a knob the final
    carries but an accepted switch made inert stays at its shipped value.
-   No default ships without the ear's confirmation: the Tata readings,
+   No default ships without the ear's confirmation: the Gold readings,
    one `artifacts/realistic-v2` and one IA-corpus confirmation
    (AGENTS.md section 3). For the IA half, replay the plateau against the
    shipped settings on the hunt's kept work folders, split the clips by what the
@@ -237,5 +246,9 @@ skill holds the readings, their status and the measured facts behind them.
    plateauing where the corpus refuses it, run it with the corpus guard
    (`--corpus` sentinel clips, `--corpus-max-trips`; the harness skill,
    beside `--freeze`): each round accepts only a winner the sentinels hold.
+   Before an IA campaign run, read the harness skill's "Campaign pitfalls":
+   exclude truncated clips by true excerpt stem after checking their audio,
+   never trust the `inputs.json` path column past key 146, and find waiters
+   by command-line pattern.
 
 1. Run the full local quality gate before pushing.

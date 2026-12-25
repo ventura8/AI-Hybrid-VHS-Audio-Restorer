@@ -3,8 +3,22 @@
 ![AI Hybrid VHS Audio Restorer Logo](assets/logo.svg)
 
 ![Python](assets/python.svg) ![Coverage](assets/coverage.svg)
-[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=ventura8_AI-Hybrid-VHS-Audio-Restorer&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=ventura8_AI-Hybrid-VHS-Audio-Restorer)
+[![Quality Gate][quality-badge]][quality]
 [![Downloads][downloads-badge]][releases]
+
+## Two-pass restoration
+
+By default, `auto`, `auto_pure_linear` and `cathar` analyse the whole tape
+once, then restore it again: the usual restoration, which stays as the safe
+version, and planned versions with less tape hiss. Three take the safe version
+and turn down only what the original recording shows to be hiss alone; `auto`
+and `auto_pure_linear` also compare one more render with gentler settings.
+
+The ear chooses by region and blends gains at the joins. It keeps the safe
+version wherever a planned one fails its checks or offers no improvement.
+Each version keeps the context of the full recording. A tape with one scene is
+compared as a whole (`two_pass_one_scene_regions: false` skips that and is
+faster). See [two-pass settings][two-pass].
 
 ## Documentation
 
@@ -18,7 +32,7 @@
 - [docs/validation.md](docs/validation.md) - Local and CI validation process.
 - [docs/instructions.md](docs/instructions.md) - Contributor instructions and
   workflow rules.
-- [.agent/workflows/run_hardware_validation.md](.agent/workflows/run_hardware_validation.md)
+- [.agent/workflows/run_hardware_validation.md][hardware]
   - Reproducible Piper fixture generation and physical accelerator validation.
 
 ## Hardware Validation Fixtures
@@ -88,7 +102,7 @@ The pipeline supports multiple execution modes controlled by `process_mode`:
   measured across 136 clips, and removes the mains hum neither mode used to
   touch: a median 1.19 dB of harmonic excess on the readable humming tapes
   against `cathar`'s -0.74. See
-  [the head-to-head benchmark](docs/cathar_vs_auto_pure_linear_1000_benchmark.md).
+  [the head-to-head benchmark][benchmark].
 - Output suffix: `*_PureLinear_Cleaned.<ext>`.
 
 1. **`auto_pure` (4-pass pure speech & ambient denoising engine)**
@@ -100,7 +114,8 @@ The pipeline supports multiple execution modes controlled by `process_mode`:
 - Pass 3: Dual-track AI stem separation (BS-Roformer) with pure neural speech
   denoising (UVR-DeNoise + de-esser, bypassing vocoder synthesis) and pure
   music/ambient background conservation (UVR-DeNoise + dynamic expander).
-- Pass 4: Sub-sample DTW/shift synchronization and 32-bit float intermediate mix.
+- Pass 4: Sub-sample DTW/shift synchronization and 32-bit float intermediate
+  mix.
 - Output suffix: `*_Pure_Cleaned.<ext>`.
 
 1. **`auto` (AI auto-detection & restoration engine - default)**
@@ -363,9 +378,11 @@ The script automatically scales performance based on your GPU VRAM:
   batch size 1.
 
 > [!TIP]
-> **Smart OOM Recovery**: If an operation fails (GPU or CPU memory pressure), the
-> script automatically retries with reduced settings: GPU steps: Halves the batch
-> size until success. CPU steps (FFmpeg): Halves the thread count until success.
+> **Memory recovery**. If CUDA runs out of memory while loading a separator
+> model, the restorer frees cached GPU memory and retries with the same
+> settings up to 20 times, waiting 15 seconds each time. Host allocation
+> failures and inference errors skip this wait. Separate command retries
+> can reduce the GPU batch size or FFmpeg thread count.
 
 <!-- -->
 
@@ -443,15 +460,23 @@ process_mode: "auto"   # profile the tape and pick the engine (default); "auto_p
 
 ### Native Installers & Executables (Recommended)
 
-- **Windows**: Download and double-click `AI-Hybrid-VHS-Audio-Restorer-v*-windows.exe`
-  (auto-installs environment on first run, supports CLI arguments & drag-and-drop).
-- **macOS (Apple Silicon / Intel)**: Download `.pkg` (`macos-arm64` or `macos-x86_64`)
-  to install `/Applications/AI-Hybrid-VHS-Audio-Restorer.app` and `ai-hybrid-vhs-audio-restorer`
+- **Windows**: Download and double-click
+  `AI-Hybrid-VHS-Audio-Restorer-v*-windows.exe`
+  (auto-installs environment on first run, supports CLI arguments &
+  drag-and-drop).
+- **macOS (Apple Silicon / Intel)**: Download `.pkg` (`macos-arm64` or
+  `macos-x86_64`)
+  to install `/Applications/AI-Hybrid-VHS-Audio-Restorer.app` and
+  `ai-hybrid-vhs-audio-restorer`
   command.
 - **Linux (Ubuntu / Debian)**: Download `.deb` from GitHub Releases and run
   `sudo dpkg -i AI-Hybrid-VHS-Audio-Restorer-v*-linux.deb`.
 - **Linux (Fedora / RHEL)**: Download `.rpm` from GitHub Releases and run
-  `sudo rpm -i AI-Hybrid-VHS-Audio-Restorer-v*-linux.rpm`.
+  `sudo rpm -U AI-Hybrid-VHS-Audio-Restorer-v*-linux.rpm`.
+
+To upgrade, install the newer package over the old one. Your models, outputs
+and an edited `config.yaml` stay; see
+[Upgrading](docs/setup.md#upgrading).
 
 ### Manual Source Setup
 
@@ -472,6 +497,16 @@ powershell -ExecutionPolicy Bypass -File .\install_dependencies.ps1
 ```
 
 ## Usage
+
+**Diagnostics are on by default in the release packages.** The app reports
+errors and usage counts to its developer through [Better
+Stack](docs/better_stack.md): the app version, OS family, mode, counts, timings,
+the stage and type of an error, and a random installation id. Audio, video, file
+names, folders, error messages and command lines are never sent. The first run
+says so before it sends anything. To turn it off, set
+`AI_RESTORE_DIAGNOSTICS=0`, or put `{"enabled": false}` in
+`.ai-restore/betterstack.json` in your user folder. A copy run from the source
+has no reporting keys and sends nothing.
 
 ### Option A: Drag & Drop (GUI / Desktop)
 
@@ -501,6 +536,11 @@ python restore_audio_hybrid.py "C:\Path\To\Video.mp4"
 
 Pass `--help` (or `-h`) to `start.sh`, `start.bat`, or
 `restore_audio_hybrid.py` to print usage and exit without processing.
+The app waits for Enter at the end only in a console window you can see;
+pass `--no-pause` (or set `AI_RESTORE_NO_PAUSE=1`) to never wait, as a
+script or a scheduled task should. `start.bat` passes `--no-pause` and waits
+once itself, so its window stays open even when Python fails to start;
+`start.sh` never waits.
 
 A folder of tapes restores several files at once: `batch_jobs: auto` (the
 default in `config.yaml`) sizes the count to the mode and your machine's
@@ -584,8 +624,14 @@ Both local validation and CI fail when either gate is violated.
 - **Audio-Separator**:
   [beveradb/audio-separator](https://github.com/beveradb/audio-separator)
 - **Resemble-Enhance**:
-  [resemble-ai/resemble-enhance](https://github.com/resemble-ai/resemble-enhance)
+  [resemble-ai/resemble-enhance][enhance]
 - **FFmpeg**: [ffmpeg.org](https://ffmpeg.org/)
 
+[benchmark]: docs/cathar_vs_auto_pure_linear_1000_benchmark.md
 [downloads-badge]: https://img.shields.io/github/downloads/ventura8/AI-Hybrid-VHS-Audio-Restorer/total?label=downloads
+[enhance]: https://github.com/resemble-ai/resemble-enhance
+[hardware]: .agent/workflows/run_hardware_validation.md
+[quality]: https://sonarcloud.io/summary/new_code?id=ventura8_AI-Hybrid-VHS-Audio-Restorer
+[quality-badge]: https://sonarcloud.io/api/project_badges/measure?project=ventura8_AI-Hybrid-VHS-Audio-Restorer&metric=alert_status
 [releases]: https://github.com/ventura8/AI-Hybrid-VHS-Audio-Restorer/releases
+[two-pass]: docs/configuration.md#two-pass-restoration

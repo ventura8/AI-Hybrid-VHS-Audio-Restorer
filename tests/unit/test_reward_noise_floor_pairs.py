@@ -13,7 +13,7 @@ from scripts import cli_paths
 from scripts import reward_noise_floor as nf
 from tests.unit.test_reward_noise_floor import KEY, RATE, _card, _registry
 
-LEDGER_ID = "2026-10-09-pair-tele7abc-cedee2-1"
+LEDGER_ID = "2026-10-09-pair-ht01-cedee2-1"
 # What the fake scorer reads per output file name; anything else reads 1.0.
 READS = {"b.wav": 1.25, "take=2,b.wav": 1.5}
 

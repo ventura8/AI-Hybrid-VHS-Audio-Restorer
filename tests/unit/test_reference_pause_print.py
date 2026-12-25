@@ -1,6 +1,6 @@
 """The programme release's reference, the pause print (2026-10-21): a coder's dropouts cannot pull it down.
 
-Vaccin's MP3 coder drops 10-16 kHz in its speech frames. The whole-file print's 5th percentile
+HT10's MP3 coder drops 10-16 kHz in its speech frames. The whole-file print's 5th percentile
 read those dropouts and sat 11.7 dB under the hiss its pauses hold, so the residual hiss stood over
 the print and the release gave it back (the APL v9 loop's round 4). The pause print reads the
 pauses, where the coder keeps the hiss.

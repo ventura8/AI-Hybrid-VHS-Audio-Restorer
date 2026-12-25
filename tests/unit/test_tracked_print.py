@@ -288,3 +288,14 @@ def test_the_hiss_scale_reads_its_percentile_over_finite_rows_only():
     floor[:20, :] = np.nan
     holed = reference_suppress.hiss_scale(_synthetic(floor=floor), np.arange(300))
     assert np.all(np.isfinite(holed)) and np.array_equal(holed[40:], clean[40:])
+
+
+def test_the_tracked_suppressor_tells_the_soft_presence_where_its_block_starts(tmp_path):
+    source = _write(tmp_path / "source.wav", _hiss(1.0))
+    bins = FRAME // 2 + 1
+    upgraded = functools.partial(
+        suppressor_gain.UpgradedSuppressor, upgrades=frozenset({suppressor_gain.OMLSA}), reference_wav=source, soft_presence=True
+    )
+    tracked = reference_suppress.tracked_suppressor(upgraded, np.ones(bins), (1.0, -20.0, 0.96), (0.0, None), _ones_plan(8, bins))
+    tracked.seek(5)
+    assert tracked.frame == 5 and tracked.soft_presence.first == 5

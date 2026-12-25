@@ -3,7 +3,7 @@
 A stage writes `<tag>_<input name>`, so a name carries the chain that made it
 (`aligned_paused_..._polished_<fp>_referenced_<fp>_guarded_cleaned_<fp>_...`). The chain only
 grows: with the burst ceiling, the reference suppressor and a surgical notch on, the sync
-stage's output on a Tata tape reached 261 characters (2026-10-20), past the 255 NTFS allows in
+stage's output on a Gold tape reached 261 characters (2026-10-20), past the 255 NTFS allows in
 one name, and the render failed writing it ("System error"). A Windows install without long
 paths also refuses any path over 260 characters, which a long chain under a long work folder
 reaches sooner.
@@ -16,7 +16,7 @@ two different chains never share one.
 import hashlib
 from pathlib import Path
 
-# The longest stage-output name kept whole. A Tata work folder is about 100 characters, so a
+# The longest stage-output name kept whole. A Gold work folder is about 100 characters, so a
 # name this long keeps the path under Windows' 260 and leaves room for what is derived from
 # it (`<name>.tmp.wav` while it is written, cathar's `noise_<stem>_..._4s.np.json`).
 NAME_LIMIT = 120

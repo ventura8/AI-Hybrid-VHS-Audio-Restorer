@@ -344,6 +344,22 @@ def test_process_cathar_mode(tmp_path):
     assert mock_single.call_args[0][7] == "Cathar DSP"
 
 
+def test_dewow_leaves_a_tape_its_positions_cannot_hold(tmp_path, monkeypatch):
+    """Past the bound cathar's dewow repeats samples, so the stage is skipped with a WARNING; at the bound it runs."""
+    import numpy as np
+    import soundfile as sf
+
+    levels, ran = [], []
+    monkeypatch.setattr(cathar, "DEWOW_MAX_FRAMES", 100)
+    monkeypatch.setattr(cathar, "log_msg", lambda _text, **kwargs: levels.append(kwargs.get("level")))
+    monkeypatch.setattr(cathar, "_run_cathar_step", lambda _cmd, _source, target, *_rest: ran.append(target) or target)
+    sf.write(str(tmp_path / "100.wav"), np.zeros((100, 2)), 44100, subtype="FLOAT")
+    sf.write(str(tmp_path / "101.wav"), np.zeros((101, 2)), 44100, subtype="FLOAT")
+    assert cathar._cathar_dewow_step(tmp_path / "101.wav", tmp_path) == tmp_path / "101.wav"
+    assert (levels, ran) == (["WARNING"], [])
+    assert cathar._cathar_dewow_step(tmp_path / "100.wav", tmp_path) == ran[0]
+
+
 def test_cathar_dewow_fallback_on_error(tmp_path):
     """Gracefully falls back to input audio stream when dewow raises error."""
     in_wav = tmp_path / "in.wav"

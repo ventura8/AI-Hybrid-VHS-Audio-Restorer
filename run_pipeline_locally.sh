@@ -48,6 +48,10 @@ else
     echo "==> Step 4: pwsh not found in PATH — skipping PowerShell script lint"
 fi
 
+echo "==> Step 4b: Check for Private Tape Names"
+# Reads the private list where it exists (AGENTS.md section 10); elsewhere only the shape of a capture's name.
+invoke_poetry run python scripts/scrub_private_names.py check
+
 echo "==> Step 5: Run Ruff"
 invoke_poetry run ruff check modules tests restore_audio_hybrid.py scripts/apply_patches.py
 
@@ -57,7 +61,7 @@ while IFS= read -r -d '' python_file; do
 done < <(git ls-files -z '*.py')
 
 echo "==> Step 7: Run isort (import ordering check)"
-invoke_poetry run isort --check-only --diff modules tests restore_audio_hybrid.py scripts/apply_patches.py
+(export PYTHONUTF8=1; invoke_poetry run isort --check-only --diff modules tests restore_audio_hybrid.py scripts/apply_patches.py)
 
 echo "==> Step 8: Run Taplo (TOML format check)"
 toml_files=()
@@ -78,7 +82,8 @@ echo "==> Step 11: Run Bandit Security Scan"
 invoke_poetry run bandit -ll -ii -r modules restore_audio_hybrid.py scripts/apply_patches.py
 
 echo "==> Step 12: Run pip-audit Dependency Scan"
-invoke_poetry run pip-audit
+# One exception, approved for v1.5.2 (AGENTS.md section 3); drop it with a fixed Pillow.
+invoke_poetry run pip-audit --ignore-vuln CVE-2026-137940
 
 echo "==> Step 13: Run Radon Cyclomatic Complexity & Maintainability Gates (CC grade A, MI >= 20)"
 invoke_poetry run radon cc modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts tests/tooling -s > radon-report.txt

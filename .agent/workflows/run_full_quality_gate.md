@@ -28,6 +28,8 @@ code `0`:
    `install_dependencies.ps1`, `run_pipeline_locally.ps1`,
    `scripts/install_pr_review_tooling.ps1`, and
    `.github/scripts/Invoke-PowerShellLint.ps1`.
+1. **Private tape names**: `scripts/scrub_private_names.py check` ends with
+   `none found`, and does not say that the private list is missing.
 1. **Ruff / Black / isort**: Python code formatted and delinted.
 1. **Taplo**: TOML configuration files formatted cleanly.
 1. **Flake8 / Pylint**: Static analysis checks pass with 0 errors.

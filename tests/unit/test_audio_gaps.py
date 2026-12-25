@@ -195,14 +195,14 @@ def test_a_packet_without_a_duration_opens_no_gap():
 
 
 def test_hard_only_adds_min_comp():
-    """`audio_gap_fill_hard_only` (off) adds an explicit min_comp over the hard threshold."""
+    """Both thresholds must admit a half-second gap, while jitter below the hard threshold stays untouched."""
     assert audio_gaps.fill_filter() == audio_gaps.GAP_FILL_FILTER
     assert audio_gaps.GAP_FILL_FILTER == "aresample=async=1:min_hard_comp=0.1"
     with patch.dict(audio_gaps.CONFIG, {"audio_gap_fill_hard_only": True}):
-        assert audio_gaps.fill_filter() == "aresample=async=1:min_hard_comp=0.1:min_comp=1.0"
+        assert audio_gaps.fill_filter() == "aresample=async=1:min_hard_comp=0.1:min_comp=0.1"
         with (
             patch.object(audio_gaps, "default_audio_stream", return_value=1),
-            patch.object(audio_gaps, "_packets", return_value=(0.001, [(0, 21), (3000, 21)])),
+            patch.object(audio_gaps, "_packets", return_value=(0.001, [(0, 21), (521, 21)])),
         ):
             assert audio_gaps.gap_filter_args("x.mkv") == ["-af", audio_gaps.HARD_ONLY_FILTER]
 

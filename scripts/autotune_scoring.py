@@ -3,9 +3,9 @@
 - Which families: `--families auto` (the loop's default) scores only the families the grid
   reads, dsp always (every gate and listener flag reads it, and the file.*, listener.* and src.*
   readings come from that pass) plus the family of every ranking entry, learned veto and gate
-  name (`grid_families`). `tata_v3` reads dsp, speech and mos; `music_v3` dsp, stems and mos. The
+  name (`grid_families`). `gold_v3` reads dsp, speech and mos; `music_v3` dsp, stems and mos. The
   stems family separates every output with BS-RoFormer and was the dearest part of a speech
-  round while `tata_v3` reads none of it: about 74 of the 113 minutes SOTI's scorer took in the
+  round while `gold_v3` reads none of it: about 74 of the 113 minutes HT08's scorer took in the
   APL v6 round (2026-10-10, 29 outputs). A named list is scored as given, in the two stages.
 - Two stages (plan 1.5, `autotune_restoration.score_and_judge`): the families the ranking, the
   gates and the grid's constraints read (`split_families`) on every candidate; the rest, the

@@ -3,6 +3,8 @@
 import hashlib
 import io
 import tarfile
+import urllib.error
+import urllib.request
 import zipfile
 
 import pytest
@@ -23,15 +25,82 @@ class _Response(io.BytesIO):
 
 
 def _serve(monkeypatch, pages):
-    """`urlopen` answers from `pages` (url -> bytes) and records each URL."""
+    """The HTTPS opener answers from `pages` (url -> bytes) and records each URL."""
     asked = []
 
-    def urlopen(url):
-        asked.append(url)
-        return _Response(pages[url])
+    class _Opener:
+        def open(self, request, timeout=None):
+            assert timeout == dl.FETCH_TIMEOUT_S
+            asked.append(request.full_url)
+            return _Response(pages[request.full_url])
 
-    monkeypatch.setattr(dl.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(dl, "https_opener", _Opener)
     return asked
+
+
+def test_https_opener_has_no_handler_for_other_schemes():
+    """Only HTTPS opens: a file:, data: or plain http: URL, or a redirect to one, has no handler."""
+    opener = dl.https_opener()
+    assert any(isinstance(h, urllib.request.HTTPSHandler) for h in opener.handlers)
+    for url in ("file:///etc/passwd", "data:,x", "http://github.com/x"):
+        with pytest.raises(urllib.error.URLError):
+            opener.open(url)
+
+
+def test_https_opener_honours_the_https_proxy_only(monkeypatch):
+    """HTTPS_PROXY reaches the opener; an http: proxy or redirect still has no handler."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:3128")
+    opener = dl.https_opener()
+    by_type = {type(handler): handler for handler in opener.handlers}
+    assert by_type[urllib.request.ProxyHandler].proxies == {"https": "http://proxy.invalid:3128"}
+    redirect = by_type[dl.AllowedHostRedirectHandler]
+    request = urllib.request.Request("https://github.com/x")
+    with pytest.raises(urllib.error.URLError):
+        redirect.redirect_request(request, io.BytesIO(), 302, "Found", {}, "http://github.com/y")
+
+
+def _redirect(newurl):
+    request = urllib.request.Request("https://github.com/x")
+    return dl.AllowedHostRedirectHandler().redirect_request(request, io.BytesIO(), 302, "Found", {}, newurl)
+
+
+def test_redirect_to_an_allowed_asset_host_is_followed():
+    """GitHub's release-asset and raw hosts are followed."""
+    for url in ("https://release-assets.githubusercontent.com/a", "https://raw.githubusercontent.com/b"):
+        assert _redirect(url).full_url == url
+
+
+def test_redirect_to_another_https_host_is_refused():
+    """An https host off the list raises URLError."""
+    with pytest.raises(urllib.error.URLError):
+        _redirect("https://evil.example/x")
+
+
+def test_redirect_to_http_is_refused():
+    """A plain http: redirect, even to an allowed host, raises URLError."""
+    with pytest.raises(urllib.error.URLError):
+        _redirect("http://raw.githubusercontent.com/x")
+
+
+def test_fetch_passes_the_timeout(monkeypatch):
+    """The opener is called with FETCH_TIMEOUT_S."""
+    seen = {}
+
+    class _Opener:
+        def open(self, request, timeout=None):
+            seen["timeout"] = timeout
+            return _Response(b"x")
+
+    monkeypatch.setattr(dl, "https_opener", _Opener)
+    dl.fetch(dl.DFN_URL, hashlib.sha256(b"x").hexdigest())
+    assert seen["timeout"] == 60 == dl.FETCH_TIMEOUT_S
+
+
+def test_pinned_https_needs_scheme_host_and_pin():
+    assert dl.pinned_https(dl.DFN_URL)
+    assert not dl.pinned_https(dl.DFN_URL.replace("https://", "http://"))
+    assert not dl.pinned_https("https://example.com/DeepFilterNet3_onnx.tar.gz")
 
 
 def _tar(members):

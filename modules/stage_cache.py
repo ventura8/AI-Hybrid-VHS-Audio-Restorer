@@ -28,12 +28,10 @@ key recurs, so such a candidate skips the chain and the model.
   and cathar never calls this module.
 """
 
-import collections
 import dataclasses
 import datetime
 import hashlib
 import json
-import logging
 import math
 import os
 import re
@@ -45,6 +43,9 @@ from . import event_log as _event_log
 from . import stage_cache_key as _key
 from . import utils as _utils
 from .hygiene import atomic_target, remove_tree
+
+# audio-separator's counting lives in `separator_log`, so two-pass watches it without importing this module.
+from .separator_log import _SEPARATOR_PROBLEMS, watch_separator_log
 from .utils import log_msg
 
 ENV_VAR = _key.CACHE_ENV_VAR
@@ -71,16 +72,12 @@ PREFIX = "    [Stage Cache]"
 # audio-separator logs through `logging`. What it logs at WARNING on every render, or as a
 # fixed function of the input's length, is no fallback; anything else it logs at WARNING or
 # above is (a stem written at 16 bits when the input's format could not be read, say).
-SEPARATOR_LOGGER = "audio_separator"
-SEPARATOR_ROUTINE = ("Using soundfile for writing.", "Audio duration (", "Automatically enabling override_model_segment_size")
 _UNSAFE_IN_PART = ("\\", ":", "\0")
 _HEX = frozenset("0123456789abcdef")
 # ASCII: `\d` then matches 0-9 only, the digits `os.getpid()` writes, as `[0-9]` did.
 _IN_PROGRESS_NAME = re.compile(r"tmp-[0-9a-f]{12}-\d+", re.ASCII)
 _WARNED = set()
 _NOTED = set()
-_SEPARATOR_PROBLEMS = collections.Counter()
-_WATCHING = []
 
 
 @dataclasses.dataclass(frozen=True)
@@ -182,40 +179,6 @@ def _keyed(input_wav, call):
             reason = "no key"
     log_msg(f"{PREFIX} Bypassed: {reason}.")
     return None, None
-
-
-# ----------------------------------------------------------------------------- audio-separator's warnings
-
-
-def _separator_problem(record):
-    """An audio-separator record at WARNING or above that is not one of its routine ones."""
-    name = record.name
-    from_separator = name == SEPARATOR_LOGGER or name.startswith(f"{SEPARATOR_LOGGER}.")
-    return from_separator and record.levelno >= logging.WARNING and not str(record.msg).startswith(SEPARATOR_ROUTINE)
-
-
-def _counting_factory(previous):
-    """A log-record factory that makes records as `previous` does and counts audio-separator's problems."""
-
-    def factory(*args, **kwargs):
-        record = previous(*args, **kwargs)
-        if _separator_problem(record):
-            _SEPARATOR_PROBLEMS["count"] += 1
-        return record
-
-    return factory
-
-
-def watch_separator_log():
-    """Counts audio-separator's warnings and errors from now on; installed once per process, never removed.
-
-    The separator logs through `logging`, not `log_msg`, so its fallbacks would not move
-    `utils.problem_count`. A record factory sees every record whatever handlers exist, so the
-    console handler the separator adds only when no handler is reachable is left as it is.
-    """
-    if not _WATCHING:
-        _WATCHING.append(True)
-        logging.setLogRecordFactory(_counting_factory(logging.getLogRecordFactory()))
 
 
 def problem_count():

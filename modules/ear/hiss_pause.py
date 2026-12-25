@@ -5,9 +5,9 @@ frames inside DSP-VAD non-speech runs of 200 ms or more) less the runs whose sou
 partials held across the run (`pause_partials.unsung`: the odd and the even 2048-point frames
 of the run agree on their fine spectrum, r >= 0.3; a window whose such runs held half its
 true-pause frames keeps none), so the decision rests on the source and is the same for every
-candidate. On Gaudeamus5 the sung runs left 606 of 2,369 true-pause frames and the vote 163
-more, 8 windows of 30 reading None; the speech tapes left 0 (Tele7abc, SOTI) and 23 of 3,036
-(Vaccin, no window); APL's frame fill read 13.14 at the tail, not 21.67, and the reference
+candidate. On HT17 the sung runs left 606 of 2,369 true-pause frames and the vote 163
+more, 8 windows of 30 reading None; the speech tapes left 0 (HT01, HT08) and 23 of 3,036
+(HT10, no window); APL's frame fill read 13.14 at the tail, not 21.67, and the reference
 suppressor 0.00, not 6.43 (docs/ear_v4_hiss.md, "Sung Pauses"):
 
 1. 20 ms mean-square frames of both sides (`hiss_floor.ms_frames`) on the mask; the bins a
@@ -26,11 +26,11 @@ suppressor 0.00, not 6.43 (docs/ear_v4_hiss.md, "Sung Pauses"):
    fixtures); 200 ms is the ear's integration time for a noise. Only the source's silent blocks
    count, band by band, on both sides: a block whose source band of 1 kHz and up stands 3 dB
    or more over the source's stationary hiss (the anchor, `anchor_band_power`) holds programme
-   there, not hiss. On a choir tape R4's quiet frames are soft singing: Gaudeamus5's source
+   there, not hiss. On a choir tape R4's quiet frames are soft singing: HT17's source
    pause blocks stood +4.1 dB (median) over its anchor at 2-8 kHz, against +0.2..+1.2 per
-   window on Tele7abc (SOTI -1.0..+2.0, Vaccin -1.2..+2.9). At 6 dB most singing blocks passed
+   window on HT01 (HT08 -1.0..+2.0, HT10 -1.2..+2.9). At 6 dB most singing blocks passed
    the test, so the singing set the floor: the pause tail of the APL keeper ladder read 36.25 /
-   33.00 / 32.67 / 32.67 (fill 8 / 12 / 18 / keeper off, Gaudeamus5), and a render that took
+   33.00 / 32.67 / 32.67 (fill 8 / 12 / 18 / keeper off, HT17), and a render that took
    the soft singing out would have won the family. At 3 dB it reads 34.66 / 31.21 / 25.09 /
    20.50; the speech tapes move under 0.6 dB (adversarial review, docs/ear_v4_hiss.md). A
    window whose every such band held programme reads None.
@@ -66,7 +66,7 @@ suppressor 0.00, not 6.43 (docs/ear_v4_hiss.md, "Sung Pauses"):
    w(f), summed over bands of 2 kHz and up.
 
 R4's HF excess ordered round one's hiss pair (+3.11 dB "has hiss" against +0.49 clean,
-Tele7abc) where the pause level alone did not (the accepted v2 outputs read gap air -8..-12 dB,
+HT01) where the pause level alone did not (the accepted v2 outputs read gap air -8..-12 dB,
 the "hissy" cathar alpha 2 -15..-18.5): shape and audibility, not raw level, so this reading
 weighs the floor's high bands at their audibility rather than its level.
 """

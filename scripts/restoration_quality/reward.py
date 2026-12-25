@@ -17,7 +17,7 @@ Given the flat readings of a group of candidates rendered from the same material
 
 Why this shape (ear v3 plan, 3.0; facts as measured in the repository):
 
-- Two-sided, never raw direction. `tune_grids/tata_v2.yaml` ranks
+- Two-sided, never raw direction. `tune_grids/gold_v2.yaml` ranks
   `dsp.hf_4k8k.delta.median: up` and the HF gates in `gates.py` are one-sided (-8 / -12 dB),
   so a brighter top could only ever rank better. The +2 dB air shelf lifted the APL output
   ~1.6 dB above 4 kHz on every frame; the user picked +1 dB over +2 dB and off by ear
@@ -99,7 +99,11 @@ Ear v4 (2026-10-12, the user's rule: be very critical of VHS hiss) adds two piec
   than `max_move` (default 0) and lies beyond `bound` (default: none), or is worse than the
   incumbent's and more than `max_move` past the bound (the limit does not follow the incumbent
   round by round); losing a reading the incumbent has trips it too. A tripped candidate is
-  "excluded" (`Constraints.dsp_guard`).
+  "excluded" (`Constraints.dsp_guard`). A move no larger than `CONSTRAINT_TIE_EPSILON` never
+  trips (float noise of 1e-9..1e-5 dB on a tape already past a bound refused every candidate
+  of the v1.5.2 control tuner, 2026-12-10); a move no larger than the constraint's `tie`
+  (`Constraint.tie`, set by `with_constraint_ties`) never trips inside the limit, but more
+  than `max_move` past the bound any larger worse move trips (no creep by one tie a round).
   They keep "no hiss" from being won by deleting programme: no new audible hiss, no dead air,
   no gated hiss, no dulling, no musical noise.
 
@@ -108,7 +112,7 @@ on when the listener's preference is two-sided. numpy only; nothing here reads a
 """
 
 import itertools
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -123,6 +127,12 @@ HARD_KEY = "gates.hard_failures"
 FLAG_KEY = "gates.listener_flags"
 # A learned judge's `worse` direction as the sign of a worse move.
 WORSE_SIGN = {"up": 1.0, "down": -1.0}
+# A constraint's tie when neither the grid's `tie` nor the jitter report measured its reading (dB, or the reading's
+# units). Half the smallest same-percept tie floor of any hiss guard reading (dsp.hiss_prog_kept_hf_db.output.median,
+# 0.0198 in the hiss jitter report of 2026-10-12, noise_floor_hiss.json), a thirtieth of the next (0.30-1.06): no
+# hiss or dulling move a listener could hear fits in it, while the float noise of a re-render (1e-9..1e-5 dB in the
+# control tuner's run of 2026-12-09, and +0.0014 on a pause margin) does.
+CONSTRAINT_TIE_EPSILON = 0.01
 DEFAULT_FLOOR_MULTIPLE = 3.0
 # A veto's reading absent from the report (or not finite there): the report reads only the
 # families it was run with, and `scripts/reward_noise_floor.py` runs dsp alone by default.
@@ -481,6 +491,7 @@ class Constraint:
     worse: str
     max_move: float = 0.0
     bound: float | None = None
+    tie: float = 0.0
 
     def _past(self, value):
         """How far `value` lies past the bound the worse way, None without a bound."""
@@ -500,17 +511,23 @@ class Constraint:
         Past the bound the limit does not follow the incumbent: with the move alone a loop could creep `max_move` further
         on every accepted round (pump 11 -> 14 -> 17 against a bound of 11: dead air in three steps), so a candidate that
         is worse than its incumbent and more than `max_move` past the bound trips whatever the incumbent read.
+
+        A move at or under `CONSTRAINT_TIE_EPSILON` is a re-render's float noise and never trips, so a tape already past
+        its bound keeps its candidates. Past `max_move` beyond the bound any larger worse move trips: the wider `tie` (a
+        jitter floor) forgives only inside the limit, or the loop could creep one tie past the bound every round.
         """
         move = WORSE_SIGN[self.worse] * (value - incumbent)
+        if move <= CONSTRAINT_TIE_EPSILON:
+            return False
         past = self._past(value)
         if past is None:
-            return move > self.max_move
-        return move > 0.0 and past > 0.0 and max(move, past) > self.max_move
+            return move > max(self.tie, self.max_move)
+        return past > self.max_move or (past > 0.0 and move > max(self.tie, self.max_move))
 
     def describe(self, value, incumbent):
         """Why `value` trips the constraint against `incumbent`, for the loop's log."""
         where = "" if self.bound is None else f" and past {self.bound:g}, or worse and more than {self.max_move:g} past it"
-        return f"{value} against the incumbent's {incumbent}: worse ({self.worse}) by more than {self.max_move:g}{where}"
+        return f"{value} against the incumbent's {incumbent}: worse ({self.worse}) by more than {self.max_move:g}{where} (tie {self.tie:g})"
 
 
 CONSTRAINT_CHECKS = (
@@ -541,6 +558,23 @@ def parse_constraints(section):
     if not isinstance(section or {}, dict):
         raise ValueError("constraints must map a reading to {worse, max_move?, bound?}")
     return {reading: _constraint(reading, entry) for reading, entry in (section or {}).items()}
+
+
+def constraint_tie(reading, ranking=None, jitter=None):
+    """The tie of `reading`'s constraint: the larger of the grid ranking's `tie` and its jitter floor, else the epsilon.
+
+    `jitter` is `{reading: floor}` from a scorer-jitter / same-percept report (`--jitter-floors`), never a benign-pair
+    report: a hiss reading's tie is its grid tie or its jitter floor (the user's rule of 2026-10-11).
+    """
+    spec = (ranking or {}).get(reading)
+    grid_tie = spec.get("tie", 0.0) if isinstance(spec, dict) else 0.0
+    measured = max(_floor_of({reading: grid_tie}, reading), _floor_of(jitter or {}, reading))
+    return measured if measured > 0.0 else CONSTRAINT_TIE_EPSILON
+
+
+def with_constraint_ties(constraints, ranking=None, jitter=None):
+    """`constraints` with each `Constraint.tie` set by `constraint_tie`, so a move inside it ties and never trips."""
+    return {reading: replace(rule, tie=constraint_tie(reading, ranking, jitter)) for reading, rule in constraints.items()}
 
 
 def constrained_readings(flat, incumbent, constraints):

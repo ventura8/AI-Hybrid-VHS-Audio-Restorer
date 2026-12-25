@@ -1,7 +1,7 @@
 """`defect_span_apply.patch` on an ffmpeg-written WAV: its LIST/INFO string chunk no longer blocks the in-place repair.
 
 libsndfile refuses read/write mode on a WAV whose header holds string data; the patch used to byte-copy the source
-and open the copy "r+", which failed 009_vhs_bingo's buzz repair (screen 02) and, through the vanished-partial rule,
+and open the copy "r+", which failed 009_ht09's buzz repair (screen 02) and, through the vanished-partial rule,
 the whole file.
 """
 

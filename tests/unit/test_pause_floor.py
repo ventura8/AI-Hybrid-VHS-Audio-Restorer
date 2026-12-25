@@ -119,10 +119,11 @@ def test_switched_off_returns_the_restored_audio_and_writes_nothing(tmp_path):
 def test_mismatched_inputs_return_the_restored_audio_and_write_nothing(tmp_path):
     source = _voice()
     reference = _write(tmp_path / "ref.wav", source)
-    mono = _write(tmp_path / "mono.wav", _gated(source)[:, :1])
+    other = tmp_path / "other.wav"
+    sf.write(str(other), _gated(source), RATE // 2, subtype="FLOAT")
     short = _write(tmp_path / "short.wav", _gated(source)[: 3 * RATE])
     with _on()[0], _on()[1], _on()[2]:
-        assert pause_floor.apply_when_needed(reference, mono, tmp_path) == mono
+        assert pause_floor.apply_when_needed(reference, other, tmp_path) == other
         assert pause_floor.apply_when_needed(reference, short, tmp_path) == short
     assert _nothing_written(tmp_path)
 

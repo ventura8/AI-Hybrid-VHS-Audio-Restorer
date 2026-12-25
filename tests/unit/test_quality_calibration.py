@@ -259,13 +259,13 @@ def test_a_written_case_is_kept_on_the_next_build(tmp_path):
 @pytest.mark.usefixtures("fake_scoring")
 def test_a_tape_excerpt_carries_only_the_degradations_it_can(tmp_path):
     """The speech and capture degradations and the speech benign set go in, as Romanian; the cut capture is its own output."""
-    excerpt = tmp_path / "Tele7abc_125s.wav"
+    excerpt = tmp_path / "HT01_125s.wav"
     sf.write(str(excerpt), _materials(None, None)["vhs"], RATE, subtype="FLOAT")
     cases = cal.build_tape_cases([excerpt], tmp_path)
     assert {case.name for case in cases if case.kind == "degradation"} == set(SUBSET)
     assert {case.name for case in cases if case.kind == "benign"} == set(deg.on_tape_benign())
     assert {cal.whisper_language(case) for case in cases} == {"ro"}
-    assert cases[0].language == "ro-Tele7abc_125s"
+    assert cases[0].language == "ro-HT01_125s"
 
 
 def test_no_excerpt_adds_no_case(tmp_path):
@@ -326,7 +326,7 @@ def test_a_language_built_first_leaves_the_next_languages_cases_byte_identical(t
 def test_a_tape_excerpts_cases_ignore_the_table_order_and_the_excerpts_before_it(tmp_path, monkeypatch):
     """`build_tape_cases` seeds the same way: another excerpt first and a reordered table change no sample."""
     excerpts = []
-    for stem in ("SOTI", "Tele7abc"):
+    for stem in ("HT08", "HT01"):
         excerpts.append(tmp_path / f"{stem}.wav")
         sf.write(str(excerpts[-1]), _materials(None, None)["vhs"], RATE, subtype="FLOAT")
     _table(monkeypatch, DRAWING[:2])

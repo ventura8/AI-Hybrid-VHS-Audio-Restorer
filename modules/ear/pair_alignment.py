@@ -8,7 +8,7 @@ peak of |corr|. The lag an output really carries is the mux limiter's 219 sample
 (4.97 ms) plus whatever shift the app's sync stage applied (its run log prints it). On
 the 205 shift-synced clips of the IA hunt (`tune_ia_hunt_v3`, 2026-10-11) the head search
 read that lag within 8 samples on 137 cathar outputs and 199 APL ones, this aligner on
-203 and 202 (median error 0, p95 1, max 4 samples; the rest abstain); on the four Tata
+203 and 202 (median error 0, p95 1, max 4 samples; the rest abstain); on the four Gold
 tapes it read all eight shipped outputs exactly, the head search missed five by 6-181
 samples. A quiet or silent head gives the head search nothing to correlate, its waveform
 correlation follows the bass, whose phase cathar's 80 Hz dewind turns, and |corr| hides
@@ -41,13 +41,13 @@ loses its last `lag` samples, so the pair `trim` leaves ends `lag` samples earli
 081 (20 s) an output 219 samples late (the mux limiter, uncompensated) and the same audio
 on time read `dsp.hiss_pump_db` 7.44 and 13.52: the 5 ms the late pair lacked took one
 band of the tail window under its readable-cell count, the window read None and the
-two-window median became one window; an early output (SOTI's compensated render, lag
+two-window median became one window; an early output (HT08's compensated render, lag
 -21) drops the source's head instead and moves every frame by |lag| samples. The
 harness's pair (`audio_io.aligned_pair`) therefore reads every `gcc_phat_spans` pair on
 the source's samples 0 to `MAX_LAG` before the shorter file's end, an early output's lost
 head held as silence (`guarded`): any lag within +-`MAX_LAG` scores the same frames, the
 same samples for a late output. Trimming the head too (the source from `MAX_LAG`) moved
-the aligned readings themselves (081's pump 13.52 to 8.91, SOTI's tail 7.35 to 16.59),
+the aligned readings themselves (081's pump 13.52 to 8.91, HT08's tail 7.35 to 16.59),
 so the grid stays on the source's first sample. `align` itself keeps `trim`'s pair for
 its other callers.
 

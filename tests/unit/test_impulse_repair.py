@@ -156,12 +156,13 @@ def test_the_stage_is_wired_in_ahead_of_decrackle():
     assert steps["depop"].func is impulse_repair.depop
 
 
-def test_a_capture_the_host_cannot_hold_is_left_unrepaired(tmp_path, monkeypatch):
-    """Running out of memory inside the stage skips it rather than ending the restoration."""
+def test_a_capture_the_host_cannot_hold_fails_the_file(tmp_path, monkeypatch):
+    """Running out of memory inside the stage fails the file (v1.5.2) rather than shipping it unrepaired."""
     source = tmp_path / "in.wav"
     sf.write(str(source), _voiced(0.5), RATE, subtype="FLOAT")
     monkeypatch.setattr(impulse_repair, "_all_attempts", lambda *_a, **_k: (_ for _ in ()).throw(MemoryError()))
-    assert impulse_repair.depop(source, tmp_path / "out") is None
+    with pytest.raises(MemoryError):
+        impulse_repair.depop(source, tmp_path / "out")
 
 
 def test_an_empty_file_yields_an_empty_repair():

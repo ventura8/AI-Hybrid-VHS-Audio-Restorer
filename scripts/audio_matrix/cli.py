@@ -6,7 +6,6 @@ import json
 import sys
 from pathlib import Path
 
-import librosa
 import numpy as np
 import soundfile as sf
 
@@ -23,6 +22,9 @@ def _resample_fixture(samples, source_rate):
     """Return samples resampled to the fixed hardware-validation rate."""
     if source_rate == FIXTURE_SAMPLE_RATE:
         return samples
+    # Imported here: librosa comes with the ml group, which CI leaves out, and the constant above is imported without it.
+    import librosa
+
     channels = [
         librosa.resample(samples[:, channel], orig_sr=source_rate, target_sr=FIXTURE_SAMPLE_RATE) for channel in range(samples.shape[1])
     ]
@@ -34,7 +36,7 @@ def _synthesize_clean_voice(voice, output_dir, piper_python, voices_dir):
     language_dir = output_dir / voice.language
     language_dir.mkdir(parents=True, exist_ok=True)
     clean_path = language_dir / "clean.wav"
-    model = ensure_voice(voice.voice, voice.md5, voices_dir, piper_python)
+    model = ensure_voice(voice.voice, voice.md5, voices_dir)
     synthesize(voice.text, model, clean_path, piper_python)
     samples, sample_rate = sf.read(clean_path, dtype="float32", always_2d=True)
     return _resample_fixture(samples, sample_rate)

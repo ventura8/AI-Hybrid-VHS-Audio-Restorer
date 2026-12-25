@@ -16,9 +16,10 @@ from modules import processing
 from modules.filters import _precondition_filter_from_config
 
 NP = "<NP>"
+# "exact-positions-sinc32-r2" is not part of the recording: `cathar_azimuth_exact` (v1.5.2) adds it to the cached azimuth command only.
 SHARED_HEAD = [
     ["dewind", "--cutoff", "80"],
-    ["azimuth", "--max-ms", "5.0", "--method", "gcc-phat"],
+    ["azimuth", "--max-ms", "5.0", "--method", "gcc-phat", "exact-positions-sinc32-r2"],
     ["stereo", "--mono-below", "100"],
     ["declick", "--method", "ar", "--threshold", "8.0"],
     ["decrackle", "--sensitivity", "6"],

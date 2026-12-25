@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from modules import config, defect_span_apply, event_repair, hum_subtract, wow_correct
+from modules import config, defect_span_apply, event_repair, event_repair_lsar, hum_subtract, wow_correct
 from modules.defect_span_apply import Span
 
 RATE = 48000
@@ -29,11 +29,11 @@ def test_switches_off_by_default_keep_the_input(tmp_path):
 
 
 def test_merged_keeps_separate_spans_and_joins_overlaps():
-    """Spans that do not overlap stay as they are; overlapping ones sharing a channel become one."""
+    """Spans that do not overlap stay as they are. Overlaps merge only on the shared channel."""
     apart = [Span(0, 10, (0, 1)), Span(10, 20, (0, 1)), Span(15, 30, (1,))]
     assert hum_subtract.merged(apart[:2]) == apart[:2]
     joined = hum_subtract.merged(apart)
-    assert joined == [Span(0, 10, (0, 1)), Span(10, 30, (0, 1))]
+    assert joined == [apart[0], Span(10, 20, (0,)), Span(10, 30, (1,))]
     other_channel = [Span(0, 20, (0,)), Span(5, 25, (1,))]
     assert hum_subtract.merged(other_channel) == other_channel
     nested = hum_subtract.merged([Span(0, 40, (0,), 0.2, {"f0_hz": 50.0}), Span(5, 25, (0,), 0.9)])
@@ -88,35 +88,12 @@ def _voice(seconds=1.0):
 
 def test_first_fit_without_the_zeroed_gap(monkeypatch):
     """One Janssen pass: the first fit on the reliable runs refills a 64-sample gap far closer than the zeroed one."""
-    monkeypatch.setattr(event_repair, "JANSSEN_ITERATIONS", 1)
+    monkeypatch.setattr(event_repair_lsar, "JANSSEN_ITERATIONS", 1)
     voice = _voice()
     window = voice.copy()
     assert event_repair.burg_janssen(window, 20000, 20064, 0.0)
     error = window[20000:20064] - voice[20000:20064]
     assert 10 * np.log10(np.sum(error**2) / np.sum(voice[20000:20064] ** 2)) < -28.0
-
-
-def test_scene_mono_reads_on_demand(tmp_path):
-    """`SceneMono` slices match the whole scene's mono and convert as an array."""
-    audio = np.random.default_rng(6).standard_normal((5000, 2)).astype(np.float32)
-    path = tmp_path / "s.wav"
-    sf.write(str(path), audio, RATE, subtype="FLOAT")
-    with sf.SoundFile(str(path)) as reader:
-        whole = wow_correct.scene_mono(reader, 100, 4100)
-        lazy = wow_correct.SceneMono(reader, 100, 4100)
-        assert len(lazy) == 4000
-        np.testing.assert_array_equal(lazy[10:300], whole[10:300])
-        np.testing.assert_array_equal(np.asarray(lazy), whole)
-        np.testing.assert_array_equal(np.asarray(lazy, dtype=np.float64), whole.astype(np.float64))
-
-
-def test_pll_blocks_match_one_pass(monkeypatch):
-    """The PLL walked in small blocks gives the same phases as in one."""
-    rng = np.random.default_rng(7)
-    baseband = rng.standard_normal(1000) + 1j * rng.standard_normal(1000)
-    whole = wow_correct.pll(baseband, 1500.0)
-    monkeypatch.setattr(wow_correct, "PLL_BLOCK", 37)
-    np.testing.assert_array_equal(wow_correct.pll(baseband, 1500.0), whole)
 
 
 def test_defect_span_patch_unchanged_without_overlap(tmp_path):

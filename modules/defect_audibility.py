@@ -15,6 +15,7 @@ from modules.ear import auditory, hiss_floor
 
 HALF_WINDOW = auditory.NMR_FRAME
 AUDIBLE_NMR_DB = auditory.AUDIBLE_NMR_DB
+POWER_BLOCK = 1024 * auditory.LEVEL_FRAME
 
 
 def spl_offset_db(loud_power):
@@ -33,7 +34,14 @@ def loud_power(frame_powers):
 def frame_powers(audio):
     """The mean square of each whole 1024-sample frame of `(samples, channels)` audio over every channel."""
     count = len(audio) // auditory.LEVEL_FRAME
-    frames = np.asarray(audio[slice(count * auditory.LEVEL_FRAME)], dtype=np.float64).reshape(count, -1)
+    if not count:
+        return np.empty(0, dtype=np.float64)
+    end = count * auditory.LEVEL_FRAME
+    return np.concatenate([_block_powers(audio[slice(start, min(end, start + POWER_BLOCK))]) for start in range(0, end, POWER_BLOCK)])
+
+
+def _block_powers(block):
+    frames = np.asarray(block, dtype=np.float64).reshape(len(block) // auditory.LEVEL_FRAME, -1)
     return np.mean(frames**2, axis=1)
 
 

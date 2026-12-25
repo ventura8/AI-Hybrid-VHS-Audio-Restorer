@@ -14,6 +14,8 @@ from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _scene, _wav
 from tests.unit.two_pass_fakes import install_fakes
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 SECONDS = 30
 # Each candidate's render is the group source scaled by its own factor, so every level gain is known.
 SCALE = {"auto_pure_linear": 0.9, "cathar": 0.5, "apl_v10_lite": 0.7, "cathar_bias25": 0.6}

@@ -32,6 +32,14 @@ def test_a_quiet_line_or_none_reads_under_the_threshold():
     assert clean < 0.0
 
 
+def test_unconfirmed_families_report_no_frequency():
+    """An all-floor score has a margin but no winning frequency."""
+    clean = programme(40)
+    entries = hum_line.hum_entries(clean, clean, RATE)
+    assert entries["dsp.hum_line_margin_db"]["source"] == hum_line.MARGIN_FLOOR_DB
+    assert entries["meta.hum_line_hz"] == {"source": None, "output": None}
+
+
 def test_silent_or_short_sides_read_nothing():
     """Digital silence and a side shorter than one stretch read no line."""
     assert not hum_line.side_lines(np.zeros(RATE * 10), RATE)
@@ -71,7 +79,7 @@ def test_the_flag_is_reported_only_and_in_no_grid():
     gate = g.GATES["listener.hum"]
     assert (gate.metric, gate.op, gate.threshold, gate.severity) == ("dsp.hum_line_margin_db", "<=", 0.0, g.SOFT)
     assert "dsp.hum_line_excess_db" in scorecard.METRICS
-    for grid in ("tata_v4.yaml", "music_v4.yaml"):
+    for grid in ("gold_v4.yaml", "music_v4.yaml"):
         text = (hum_line.__file__.rsplit("modules", 1)[0] + "scripts/tune_grids/" + grid).replace("\\", "/")
         with open(text, encoding="utf-8") as handle:
             assert "hum_line" not in handle.read()

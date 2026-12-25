@@ -60,9 +60,15 @@ skill is the one to correct.
 branch="$(git branch --show-current)"
 [[ "$branch" =~ ^feature/v?([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo "not a release branch: '$branch' (want feature/X.Y.Z)"; exit 1; }
 version="${BASH_REMATCH[1]}"
-prev="$(git describe --tags --abbrev=0 main)"
+prev="$(git tag --list 'v*' --sort=-v:refname | grep -vx "v$version" | head -1)"
 echo "releasing $version, previous tag $prev"
 ```
+
+`prev` is the previous release tag. Never take it from
+`git describe --tags --abbrev=0 main`: main lags the release branches (on
+2026-12-07 it returned v1.4.5 while v1.5.1 was the last release), so the
+compare link would span three releases. Check `prev` against the latest
+published GitHub Release.
 
 Both `feature/1.3.1` and `feature/v1.3.1` are in use historically; accept
 either, and nothing else: a `hotfix/` or `main` checkout must stop here,
@@ -89,7 +95,8 @@ Two pins outside the grep's reach failed CI on PR #27 (v1.5.0, 2026-12-02):
 
 - `tests/unit/test_version.py` pins the version it expects; it failed with
   `'1.5.0' == '1.4.5'`. The gate installs with `--no-root`, so no installed
-  metadata moves with `pyproject.toml`: update the test's string in the same step.
+  metadata moves with `pyproject.toml`: update the test's string in the same
+  step.
 - A module moved from `scripts/` (outside the per-file coverage gate) into
   `modules/` comes under the >= 90% per-file gate: `modules/ear/hum.py`
   arrived at 80.47% and failed CI until tests were added. Check every moved
@@ -130,7 +137,7 @@ pair first and match its voice: concrete, measured, no marketing.
   `## Quality gates and testing` (test count, coverage, gates that ran),
   `## Upgrade Notes` (behaviour or config a user could notice), and a closing
   `**Full Changelog**` compare link
-  `https://github.com/ventura8/AI-Hybrid-VHS-Audio-Restorer/compare/vPREV...vX.Y.Z`.
+  ending in `/compare/vPREV...vX.Y.Z` on the repository’s GitHub URL.
 - `vX.Y.Z_github_description.md` is the GitHub Release body. Its heading is
   the bare version, `# vX.Y.Z`, and so is the heading of `vX.Y.Z.md`: the
   release workflow titles the GitHub Release with the bare tag, and the body
@@ -214,18 +221,21 @@ Rules that the pins encode, and that a bump must respect:
 
 - `onnxruntime-gpu` is `~` (tilde) pinned; keep the operator, bump the number.
 
-- `nvidia-cublas` and `nvidia-cuda-nvrtc` repeat the versions torch's
-  cuda-toolkit requires, so the check above flags them `UPDATE` against PyPI;
-  that is not an update. After a torch bump, read the cuda-toolkit pin in the
-  new wheel's metadata (`Requires-Dist: cuda-toolkit[...]==X`) and set both
-  to the versions cuda-toolkit X requires; a stale pin fails `poetry lock`
+- `nvidia-cublas`, `nvidia-cuda-nvrtc` and `nvidia-cusparse` repeat the
+  versions torch installs, so the check above flags them `UPDATE` against
+  PyPI; that is not an update. After a torch bump, read the new wheel's
+  metadata: its own `nvidia-cublas==X` for Linux, and for Windows the versions
+  its `cuda-toolkit[...]==Y` requires; a stale pin fails `poetry lock`
   in seconds and names them. Every platform-split pair keeps complementary
   `sys_platform` markers (poetry-runtime-and-ci skill, "Markers That Keep the
   Lock Fast").
 
 - A `pip-audit` finding with no fix version is still a finding: look the
   advisory up (`https://api.osv.dev/v1/vulns/<ID>`) for `last_affected`, and
-  bump past it. Never add `--ignore-vuln` to the gate.
+  bump past it. Never add `--ignore-vuln` to the gate on your own. The one
+  there, CVE-2026-137940 (Pillow), was approved by the user on 2026-12-24
+  because no fixed release existed: at every release, look for a fixed Pillow
+  first and drop the exception with it.
 
 Then relock, install, and let the gate prove the result. Poetry's own solver
 takes every bump, the ones that change the dependency graph (torch,
@@ -250,14 +260,14 @@ for an older CUDA line: the cu130 index ends at 2.14.1, and torch 2.15.0
 came (2026-10-28) with a matched trio on cu132 only, so check the newer
 indexes (`cu133`, ...) as well as the current one before calling torch
 current, and re-pin `nvidia-cublas` / `nvidia-cuda-nvrtc` from the new
-wheel's cuda-toolkit (13.4.1.3 and 13.2.86 for 13.2.2). When
+wheel's metadata (poetry-runtime-and-ci skill). When
 `experiments/apl_identity.py` reads the new torch DIFFERENT (cathar never
 loads torch), it is a change the ear confirms like a setting (the harness
 skill, "Confirming a change with the ear alone"), then the APL identity
 reference is re-based on it. torch 2.15.0 moved APL repeatably (identity
 clips' null -53.7 to -58.8 dB); v1.4.1 held it for a listening session, and
 v1.4.2 adopted it on the ear's confirmation: 0 material trips on 235 IA
-clips, realistic-v2 +0.00 dB, every Tata reading within 0.08 dB. To isolate
+clips, realistic-v2 +0.00 dB, every Gold reading within 0.08 dB. To isolate
 torch in such a check, swap only the trio from Poetry's wheel cache (the
 three cached wheels through `pip install --no-deps --force-reinstall`),
 render, and restore with `poetry install --with dev,ml --no-root` (`ml` is an
@@ -367,9 +377,25 @@ git show --stat HEAD
 
 ## 9. Push, open the PR, watch it
 
+First the private names (AGENTS.md, section 10): the user's tapes are private
+and everything pushed here is public. On the machine that holds the private
+list, with `git fetch origin` done:
+
+```bash
+.venv/bin/python scripts/scrub_private_names.py check --require --commits origin/main..HEAD
+```
+
+It must end with `private names: none found`. Exit 1 names the places, exit 2
+means the list is missing and nothing was proven. Both stop the push. A name
+in a commit's message or added lines stays in the history after a later
+commit removes it, so squash or rewrite that commit. The PR title and body,
+the release description and every review reply follow the same rule: the
+check reads the description file, not what is typed on GitHub.
+
 The PR body is the GitHub release description with its `# ...` title line
 removed, followed by the attribution footer of the agent that did the work
-(Claude Code's is `🤖 Generated with [Claude Code](https://claude.com/claude-code)`;
+(Claude Code's is
+`🤖 Generated with [Claude Code](https://claude.com/claude-code)`;
 another agent uses its own; a human omits the footer):
 
 ```bash
@@ -388,9 +414,39 @@ Then watch it until it is green and the review wave is answered:
   push. Handle them with the `coderabbit-review-wave` and
   `resolve-pr-comments` skills: verify every finding, fix or refute, reply
   on the thread, resolve it. Re-run the gate after fixes.
+- Packaging: before tagging, a release dry run builds and smoke-tests every
+  installer of the package matrix on the branch without publishing (the
+  command below). It packages the dispatched commit (`github.sha`) under
+  `v` plus pyproject.toml's version, skips the tag format and tag existence
+  checks, and skips the publish job. A tag push and a dispatch without
+  `dry_run` behave as before. Use it whenever a package job failed (the
+  v1.5.1 macos-intel llvmlite build, run 47800597749).
+
+```bash
+gh workflow run release.yml --ref "$(git branch --show-current)" -f dry_run=true
+```
+
+- Ingestion keys: the packages carry two private Better Stack keys from the
+  repository secrets `BETTERSTACK_LOG_TOKEN` and `BETTERSTACK_ERROR_KEY`
+  (`docs/better_stack.md`, "The app's own keys"). A tag build without them
+  fails in the packaging step, after the tag is pushed. Before tagging,
+  `gh secret list` must name both (it shows no values), and the dry run's
+  step "Check that the packages carry the ingestion keys" must say
+  `carries both ingestion keys` for every package: a dry run without the
+  secrets only warns. The user creates the secrets. Never print a value,
+  put it on a command line or commit it.
+- Never merge or push a branch whose history holds the values.
+  `v152/diagnostics-default` does (local, 2026-12-24); its work is in
+  `v152/plan-default` without them. A squash is no cure when the old commits
+  are pushed too.
 
 ## 10. Hand-off
 
 Report: the version, the PR URL, the gate result, what the reviewers raised
 and how each thread was closed, and the two steps left to the user: merge,
 then `git tag vX.Y.Z && git push origin vX.Y.Z` to trigger the release build.
+
+Before the release commit, check the campaign's incumbent per tape: a
+screen verdict that rests on an incumbent render not proven at the
+incumbent revision is re-scored first (output-quality-harness, "Lessons of
+the v1.5.2 campaign").

@@ -12,6 +12,12 @@ Use this skill when developing, refactoring, or debugging audio restoration
 algorithms, AI inference pipelines, DSP filters, Dynamic Time Warping (DTW)
 audio alignment, or FFmpeg multiplexing.
 
+## Verified repair test references
+
+Helper edges are in `tests/unit/test_verified_repair_edges.py`.
+The single-signal excess, including the hum reader, is in
+`modules/ear/defect_excess.py` and `tests/unit/test_defect_excess.py`.
+
 ## Restoration Modes Matrix
 
 - **`auto`** -> `*_Auto_Cleaned.<ext>`
@@ -34,7 +40,8 @@ audio alignment, or FFmpeg multiplexing.
     profile, polish and pause floor $\\rightarrow$ shift/DTW $\\rightarrow$
     remux; bit-identity on its five reference clips guards every change.
 - **`multipass_auto`** -> `*_MultiPass_Cleaned.<ext>`
-  - Pre-scan $\\rightarrow$ pre-conditioning $\\rightarrow$ BS-Roformer $\\rightarrow$
+  - Pre-scan $\\rightarrow$ pre-conditioning $\\rightarrow$ BS-Roformer
+    $\\rightarrow$
     Resemble-Enhance $\\rightarrow$ shift/DTW $\\rightarrow$ amix.
   - 4-pass cascaded restoration with analog pre-conditioning.
 - **`auto_pure`** / **`pure`** -> `*_Pure_Cleaned.<ext>`
@@ -48,14 +55,17 @@ audio alignment, or FFmpeg multiplexing.
     $\\rightarrow$ amix.
   - Full 2-stem vocal/background separation and enhancement.
 - **`denoise_only`** -> `*_Denoised_Cleaned.<ext>`
-  - UVR-DeNoise-Lite on the full track $\\rightarrow$ shift/DTW $\\rightarrow$ remux.
+  - UVR-DeNoise-Lite on the full track $\\rightarrow$ shift/DTW $\\rightarrow$
+    remux.
   - AI broadband denoising without stem separation.
-- **`auto_ffmpeg_native`** / **`auto_vhs_native`** -> `*_AutoFFmpeg_Cleaned.<ext>`
+- **`auto_ffmpeg_native`** / **`auto_vhs_native`** ->
+  `*_AutoFFmpeg_Cleaned.<ext>`
   - Auto-tuned `highpass` + `adeclick` + `afftdn` + optional `bandreject`
     $\\rightarrow$ shift/DTW $\\rightarrow$ remux.
   - Native FFmpeg DSP chain tuned to the measured noise profile.
 - **`vhs_native`** / **`ffmpeg_native`** -> `*_FFmpeg_Cleaned.<ext>`
-  - `highpass` + `adeclick` + `afftdn` + optional `bandreject` $\\rightarrow$ DTW
+  - `highpass` + `adeclick` + `afftdn` + optional `bandreject` $\\rightarrow$
+    DTW
     $\\rightarrow$ remux.
   - Fixed native FFmpeg multi-threaded DSP filter chain.
 - **`arnndn_speech`** -> `*_Speech_Cleaned.<ext>`
@@ -104,9 +114,9 @@ audio alignment, or FFmpeg multiplexing.
      component above the programme band holds most of its bins; read
      azimuth in the programme band. cathar's own `dewind` plus `azimuth`
      left the same residual from either pre-conditioning on ten clips, so
-     `auto_pure_linear` is the engine the key changes. The Tata tapes read
+     `auto_pure_linear` is the engine the key changes. The Gold tapes read
      no delay either way (four dead right channels, one identical pair;
-     both Gaudeamus captures are dead on the right too). The residual skew
+     both HT06 and HT19 captures are dead on the right too). The residual skew
      the docs quote was measured with the estimator's own GCC-PHAT; judge a
      change to the vote with an estimator it does not share. The review
      re-run did (coherence-weighted Welch phase fit, mono 4-8 kHz by Welch:
@@ -279,7 +289,8 @@ audio alignment, or FFmpeg multiplexing.
    - `_detect_enclosure_resonance_notch`: Requires a high-contrast bump of
      moderate width in the averaged spectral envelope, so speech formants and
      harmonic spikes are rejected.
-   - `_resolve_arnndn_model_path`: Scans only the package-anchored
+   - `_resolve_arnndn_model_path` (in `modules/filters_arnndn.py`, with the
+     model pins and the download): Scans only the package-anchored
      `MODELS_DIR/arnndn/` and `MODELS_DIR/` for RNNoise `.rnnn` models, never a
      `models/` folder in the working directory: a folder of tapes launched as
      the CWD would otherwise supply its own store, and a link planted there
@@ -305,6 +316,12 @@ audio alignment, or FFmpeg multiplexing.
      safe bare `.rnnn` filename at config load (`_arnndn_model_filename`).
    - `_run_ffmpeg_filter_step`: Atomic execution with CPU thread fallback.
 1. **`modules/processing.py`**:
+   - Two-pass stage-share wrappers (`shared_precondition`,
+     `shared_neural`, `shared_ffmpeg` and the neural restore/store
+     helpers) live in `modules/processing_job_share.py`. Call sites on
+     `processing` go through those helpers; `_precondition_now` stays
+     here because tests patch `_filter_precondition_step` and
+     `_notch_spans_pre` on it.
    - `_separate_stems_step`: Invokes `audio-separator` with BS-Roformer /
      MelBand-Roformer.
    - `_enhance_vocals_step`: Runs Resemble-Enhance with dynamic NFE and Tau
@@ -354,7 +371,7 @@ audio alignment, or FFmpeg multiplexing.
      silence (`modules/audio_gaps.py`): a packet starting over 0.1 s after
      the previous one ended adds `aresample=async=1:min_hard_comp=0.1`
      (gutsy-subs: five 3 s gaps, extracted 136.0 s of 150.98 s, up to 15 s
-     early). Only on a gap: forced on the Gaudeamus5 excerpts the filter
+     early). Only on a gap: forced on the HT17 excerpts the filter
      changed the samples, gated it is sample-identical on 17 real sources
      (`docs/configuration.md`, "Gaps in the Source's Audio Timestamps").
      The ear's `modules/ear/audio_io.extract_wav` takes the same gate.
@@ -491,12 +508,27 @@ audio alignment, or FFmpeg multiplexing.
      pre-neural stage needs the same. A deterministic skip (a recording too
      short to scan) stays at INFO.
    - audio-separator logs through Python logging, not `log_msg`:
-     `stage_cache.watch_separator_log` counts its WARNING and ERROR records
+     `separator_log.watch_separator_log` (`modules/separator_log.py`, moved
+     out of `stage_cache` in v1.5.2, so that only `processing` imports
+     `stage_cache`, as `test_stage_cache_reach.py` requires) counts its
+     WARNING and ERROR records
      with a log-record factory (a handler would stop the separator adding
      its own console handler, which it adds only when none is reachable).
      Its routine lines (`SEPARATOR_ROUTINE`) do not count: every one of the
      5,252 WARNING lines in 826 APL candidate logs was
      `Using soundfile for writing.`, logged on every render (2026-10-09).
+     Each counted record also bumps the render's problem scope
+     (`utils.render_problem_scope`, a ContextVar `ProblemScope`):
+     `two_pass_reuse.guarded()` marks a render clean only when its own
+     scope counted no WARNING or ERROR, so a warning from the APL render
+     running beside it no longer marks a cathar render degraded (v1.5.2).
+     `utils.submit_in_context` carries the scope into pool workers; a bare
+     `threading.Thread` does not inherit it, so any new pool inside a
+     render must submit through `submit_in_context`, or its warnings are
+     lost to the render's count. A cathar preset
+     folder seeded from a clean group render carries `seed_marker.json`
+     and is kept on resume (`docs/configuration.md`, "Clean renders only
+     on resume").
    - The code and package fingerprints are read at start-up
      (`stage_cache_key.prime`, with the cache on), when the process loads
      its code; `stage_cache_key.drift` refuses a store when a module source
@@ -525,7 +557,7 @@ audio alignment, or FFmpeg multiplexing.
    repair and the surgical notch's ring guard (2026-10-11). Facts that
    redirect a diagnosis:
    - A quiet-frame rise on an `auto_pure_linear` output is not
-     necessarily the repair. SOTI's 332 lifted quiet frames (of 3,740, 10 dB
+     necessarily the repair. HT08's 332 lifted quiet frames (of 3,740, 10 dB
      or more at 100-1000 Hz) come from the Q-30 surgical notch at 250 Hz
      ringing into 46 ms gaps after speech; the pop repair and `decrackle`
      lift none. Reproduce before blaming a stage: the pre-neural chain
@@ -535,19 +567,19 @@ audio alignment, or FFmpeg multiplexing.
      `build_pre_denoise_surgical_filter(hum_cancel=True)`, then the chain),
      checked against `manifest.json`'s `input.pcm_sha256` and the
      `surgical.wav` samples.
-   - The render log's "Refilled N pop spans" counts every channel: SOTI's
+   - The render log's "Refilled N pop spans" counts every channel: HT08's
      pre-conditioning mirrors one channel, so its 5,486 are 2,743 spans
      twice. On clean speech the spans are the residual of speech
      (single-sample, clustered, no louder than the waveform), at 6-12 a
-     second per channel on SOTI and Vaccin.
+     second per channel on HT08 and HT10.
    - `apl_depop_min_prominence_db` (off) refuses a span whose peak residual
      does not stand that far over every residual within 5 ms;
      `apl_surgical_ring_guard` (off) caps each 512-sample frame of the
      notch's output at 1 dB over its input. Both keep today's bytes off;
-     the AI ear rejected both on 2026-12-02 (`v150_confirm`, 9 Tata
+     the AI ear rejected both on 2026-12-02 (`v150_confirm`, 9 Gold
      excerpts): the ring guard tied on hiss but moved the soft programme's
      kept highs past their 0.05 `max_move` on 3 (a tight limit, worth a
-     jitter-floor check), and 6 dB lifted vaccin_end's hiss under the
+     jitter-floor check), and 6 dB lifted ht10_end's hiss under the
      programme 0.73 past its 0.4 tie. The numbers are in
      `docs/configuration.md`.
    - `depop` streams (2026-12-03; held whole, float64, a 4 h tape peaked
@@ -559,14 +591,14 @@ audio alignment, or FFmpeg multiplexing.
      failure instead of raising.
    - Judge the ring guard in the notch's own band too. The 100-1000 Hz
      reading (332 lifted frames down to 3) hides what the broadband cap
-     leaves: at 200-300 Hz against the notch's input, 127 of SOTI's quiet
+     leaves: at 200-300 Hz against the notch's input, 127 of HT08's quiet
      frames still rise 10 dB or more (491 without it). A band-limited cap
      is the next step if the listening session still hears the ring.
 1. **`modules/auto_scanner.py`**:
    - `_detect_flutter_or_pitch_drift`: Tracks the recorded video line whine as a
      fixed-frequency speed reference, so programme pitch cannot read as drift.
      The harness's capture profile (R0, 2026-10-09) found the line on the
-     Tata tapes steady (7 and 13 ppm) and not wandering with the hum, the
+     Gold tapes steady (7 and 13 ppm) and not wandering with the hum, the
      `playback_chain` class: on a PAL SP linear track the line's wavelength
      (about 1.5 um) is far beyond the ~8 kHz response, so it cannot be on
      the tape. F3, its own change, revisits the DTW trigger and this
@@ -592,7 +624,7 @@ audio alignment, or FFmpeg multiplexing.
      59 MB. `_loudest_frames` reads levels 2048 rows at a time (each row's
      mean is its own; `einsum` is not bit-identical). Checked old against
      new on 136 IA clips, the five cathar identity clips, 81 local minutes
-     and the four Tata tapes, at block 256 and at block 7, plus the whole
+     and the four Gold tapes, at block 256 and at block 7, plus the whole
      profile dict: all equal. A scipy release that changes either code
      path fails `tests/unit/test_lean_spectra.py`, which compares against
      scipy itself. Keep the stft's block a multiple of the FFT vector width
@@ -666,7 +698,7 @@ audio alignment, or FFmpeg multiplexing.
   `stage_names.stage_output(dir, tag, input)`: `<tag>_<input name>` up to
   120 characters, `<tag>_<16-hex digest><suffix>` past that (the same chain
   always gets the same name, two chains never share one). The chain of tags
-  only grows; the APL post-neural stages pushed a Tata sync output to 261
+  only grows; the APL post-neural stages pushed a Gold sync output to 261
   characters on 2026-10-20 and the write failed on three tapes ("System
   error", NTFS's 255 per name). A chain up to 120 characters keeps its old
   name. On today's defaults APL's names change from the post-denoise
@@ -688,7 +720,7 @@ audio alignment, or FFmpeg multiplexing.
   `MDXCSeparator.separate` / `demix` and a stub network driven through
   `_run_denoise_separator` (synthetic 150 s, three 60 s chunks: body equal,
   seams -161 dB; VR grid -23 to -33 dB). On the GPU with the real network
-  (2026-10-12, a 374 s SOTI cut, four 120 s chunks against the whole file):
+  (2026-10-12, a 374 s HT08 cut, four 120 s chunks against the whole file):
   99.67 % of the `(dry)` samples equal, the rest within -150.5 dBFS around
   the seams; both renders peaked at 2.3-2.4 GB of process memory, so the
   chunk length, still set by UVR's 32 GB/h, is conservative for the
@@ -804,14 +836,11 @@ audio alignment, or FFmpeg multiplexing.
   `filters._detect_analog_clipping` on the multichannel array: 20 or more
   samples at `|x| >= 0.985` counted over every channel of the scanned
   minutes (the first 60 s of a tape under 4 minutes, else four spread 60 s
-  blocks), the count vhs_native's own scan takes. The mono-mix reading
-  (`has_clipping`) could not serve: on a tape with one dead channel (half
-  the 21-tape library) the mix halves the live side, so it never reaches
-  0.985, while the pre-conditioning mirrors that side to full scale before
-  cathar runs (a 10 s file with 95,592 clipped samples on its live side
-  scanned `has_clipping` False). Wherever the mix reaches the threshold one
-  channel does too, so the count never misses a tape the mix flags.
-  `has_clipping` is left alone: it still switches the pre-conditioning
+  blocks), the count vhs_native's own scan takes. On a tape with one dead
+  channel (half the 21-tape library) both verdicts read the live side since
+  2026-12-24 (`filters.analysis_mono`). Wherever the mix reaches the
+  threshold one channel does too, so the count never misses a tape the mix
+  flags. `has_clipping` still switches the pre-conditioning
   `adeclip` and `physical_repair._stage_plan`'s declip. `_clipping_verdict`
   is three-way: the bool, or None when there is no strategy, profile or
   bool (the scanner's fallback strategy on unreadable audio carries no
@@ -835,6 +864,93 @@ audio alignment, or FFmpeg multiplexing.
   HEAD 549705a's command lines for ten strategies and APL's two calls); APL
   never reads them: its physical repair keeps its own `has_clipping` plan
   and its tonal cleanup calls the dehum step without `autodetect`.
+- **cathar declip threshold and method (v1.5.2, 2026-12-07)**: cathar
+  0.8.0's `declip --help` names `spade` A-SPADE; only `-t` and `--method`
+  are settable (not s, r or epsilon). `-t` is absolute: every sample at or
+  over it is reconstructed, every one under it kept. On tones clipped at
+  0.3-0.95, `-t` at the plateau gained 23.3-23.7 dB SDR and moved no
+  reliable sample; 0.05-1 % under it rewrote reliable samples (up to
+  0.008-0.044 FS); 0.05 % over it repaired nothing. So the fixed 0.95 never
+  repairs a capture that clips lower. `detected`
+  (`cathar_declip_threshold_mode`, off) measures the plateau on the declip's
+  input (`modules/declip_threshold.py`: flat runs, neighbours within 1e-6 of the
+  peak, stepping down on both sides, a level 3 runs share), per channel, 1e-6
+  under it, else 0.95; it gained 23.3-23.7 dB at 0.3-0.95 with no reliable
+  sample moved. cathar applies `-t` to |x| (a clean bottom under a top clipped
+  at 0.3 lost 16,040 samples), so a channel whose unclipped polarity peaks over
+  the plateau keeps 0.95 or a `-t` over its peak. The command carries the
+  placeholder `detected` (cache key; nothing measured before a cache hit or
+  SKIP); `declip_channels` gives each channel its own `-t`, the mono, event and
+  `cathar_repair_apl.run_declip` runs resolve the highest (`resolve_args`).
+  Smooth 10-60 Hz crests with 1e-4 noise read false plateaus under the old
+  scaled rule. cathar's 80 Hz dewind runs before its declip and leaves no flat
+  plateau, so in the cathar chain it finds a level only with the dewind off.
+  `cathar_declip_method: social` (default `spade`) gained 0.02 dB on the same
+  files. Both keys stay in the stage-cache key.
+- **Declip before the high-passes** (`cathar_declip_first`, v1.5.2, off;
+  `modules/declip_first.py`): cathar's declip on the source ahead of the
+  pre-conditioning graph and the dewind (cathar, and APL's cathar repair on
+  its clip events), the graph's `adeclip` dropped, the chain's declip not
+  run again. Probe 2026-12-07 (cathar 0.8.0, tones clipped at 0.98, SDR vs
+  the clean tone through the same dewind): 440 Hz none 15.36, dewind then
+  declip 14.02, declip then dewind 27.71 dB; a three-tone mix 19.56, 18.49,
+  71.22 dB. Eight clipping IA clips (AAC) held no flat plateau even at the
+  input (peaks 1.03-1.61 FS), so `detected` found no level and the fixed
+  0.95 rewrote 24,801-232,517 overshoot samples whatever the order; the
+  2 Hz DC blocker took one clip's 47,794 samples over 0.95 to 60. The key
+  is for lossless captures; screen it with `detected`
+  (`flags_DECLIPF.txt`).
+- **Clipping verdict** (`declip_verdict`, v1.5.2, `count` by default): `count`
+  is 20+ samples at |x| >= 0.985 of the mono mix, which fired on codec overshoot
+  (600 samples at 1.03 FS, no plateau) and a 0.3 DC offset and missed a clip at
+  0.7. `plateau` runs `declip_threshold`'s plateau search on the raw scan array
+  (rails are absolute; 0.5 s block means put one rail at a level per block, a 2
+  Hz IIR tilts it past the 1e-6 flat test), firing when 3 flat runs sit within
+  0.2 % of a polarity's highest flat run (no global peak, so clicks over the
+  rail do not hide it), feeds `has_clipping` and `has_clipping_any_channel` from
+  it, and puts `adeclip` before `highpass=f=2` (`adeclip_first` in the
+  precondition config), where it repairs: probe peaks 0.870 / 1.328 first, 0.706
+  / 1.013 after the blocker, for clips at 0.7 / 1.0 (`flags_CLIPV.txt`). ffmpeg
+  `adeclip` repairs flat plateaus only, never overshoot above 1.0, and rewrites
+  about 1,800 samples at each file edge even on clean input.
+  `count` also misses flat clipping under 0.985.
+  Limits of `plateau` (review 2026-12-07): it sees only digitally exact
+  plateaus (`FLAT_TOL` 1e-6, as v1.5.1), so clipping in the VCR before an
+  analog capture, or a clip noised afterwards, reads clean. Fixed the same
+  day (`v152/clip-verdict-fix-2`): the scan reads the extraction's source at
+  its own rate (`modules/clip_native.py`; the 44.1 kHz resample rippled 48
+  and 32 kHz clips to about 1.06), falling back to `count` on a lossy or
+  unreadable source or an unregistered WAV, never to "no clip"; and a run
+  counts only where the waveform leaves it on its slope (both neighbours on
+  the rail's polarity, one not held) at half its polarity's peak or more, so
+  a 0.3 square tone and a 12-bit 40 Hz crest no longer fire.
+  Fix 3 (`v152/clip-verdict-fix-3`): the verdict maps ffmpeg's own
+  stream pick (an AVI or an MKV defaulting to `a:1` was read on `a:0`);
+  the mapping lives in `<wav>.clip_source.json` (path, stream, size,
+  mtime), so resumed runs and batch children agree, and two-pass's derived
+  WAVs take the tape's verdict (`clip_native.tape`); a rail jump counts as
+  a slope when the other rail's run ends between the rails, so overdriven
+  sines fire again. Limits: runs under 3 samples, and drives with no
+  sample off the rails (sampled squares), read clean. The decode is one
+  channel at a time in float32 (about 85 MB at 96 kHz). The `detected`
+  threshold search (`_Polarity`) keeps its older rules on purpose: it
+  still finds plateaus on square tones and drops a sub-3-sample run split
+  by a block end; changing it would move `-t`.
+  Fix 4 (`v152/clip-verdict-fix-4`): `clip_native.on_extraction` and
+  `on_resume` register only under `plateau` (keys off: no ffprobe, no
+  sidecar); a resume registers a sidecar-less WAV newer than its source.
+  A run whose crest overshoots its level (Gibbs ringing of a low-passed
+  square) is not a plateau (`_no_overshoot`, verdict path only). The
+  slope and rail-jump rules never feed the `detected` `-t`; measured
+  identical on 81 signals.
+- **Declip reads the raw source (2026-12-07)**: cathar's A-SPADE `-t` is
+  absolute and applies to |x|, so both polarities count; a `-t` above 1
+  changes nothing. Any high-pass (the 80 Hz dewind, the 2 Hz DC blocker)
+  tilts a plateau past the 1e-6 flatness tolerance, so the detected
+  threshold falls back. Removing DC first loses clipping at the converter's
+  rail, which is absolute. A whole file as float64 for `sosfiltfilt` needs
+  about 4.3x the input (3 h stereo at 48 kHz: about 44 GB): stream it in
+  blocks.
 - **Hum vote and dehum skip (backlog B2, 2026-10-12)**: measured with
   cathar 0.8.0 on CPU from a worktree (`D:/ai_restore_work/scratch_hum`,
   local: `tools/render_cathar.py`, `render_fixtures.py` with the vote
@@ -873,12 +989,33 @@ audio alignment, or FFmpeg multiplexing.
   cleared false fires (median 1.9 dB); identity 5/5 at the default, and
   `confirmed` changes only tugs (50 Hz, 1.93 dB) and vid-20220331 (100 Hz,
   4.20 dB).
+- **Mono and one-sided sources (2026-12-24)**: a stage that pairs a
+  reference with restored audio never refuses a channel count: the separator
+  answers mono in stereo, so read the reference through
+  `modules/channel_match.as_channels` (the same object at equal counts, so
+  stereo bytes hold). A scan reads through `filters.analysis_mono`, never
+  `np.mean(axis=1)`: three of the four Gold tapes have a dead channel, which
+  the pre-conditioning mirrors at full level and the mean read 6 dB low.
+  Raw-tape events go through `azimuth_shift.shift_map` or `mirror_map`, and on
+  an engine's stereo output of a mono source through `on_both`. Never mark a
+  mirrored click `channel` None: verified repair indexes the audio by it, its
+  evidence check then reads zeros and drops every click. The
+  pause fill of a mono source is the room tone alone
+  (`pause_floor.for_channels`), because its own fill tripped the pause hiss
+  guard on 23 of 92 fixtures. Confirmed by the ear on all 92 fixtures and on
+  12 of 14 unseen recordings mixed to mono; the one material refusal holds
+  noise and no programme. Only 3 IA clips are mono and one of them changes, so
+  mix stereo clips to mono (with a video stream, or the remux fails) to test
+  this path. To prove two builds identical, render with
+  `CUDA_VISIBLE_DEVICES=` empty: GPU repeats differed on 7 of 60
+  fixtures (-63 dB or less) and a CPU one once, so repeat a lone
+  difference. See `docs/configuration.md`, "Mono and One-Sided Sources".
 - **Pause floor target and shape (2026-10-12)**: the hiss diagnosis of
   2026-10-11 found the pause floor is where `auto_pure_linear` puts the tape
   hiss back. The Mel-RoFormer takes the true pauses to about -93 dB; the
-  flat fill brings them to -10.9 dB (SOTI) and -4.1 dB (Tele7abc), -7.1 dB
+  flat fill brings them to -10.9 dB (HT08) and -4.1 dB (HT01), -7.1 dB
   median over the hunt, and lifts the floor under the programme 4-7 dB; on
-  cathar's Tele7abc excerpt it sets the pauses too. Its one target misses
+  cathar's HT01 excerpt it sets the pauses too. Its one target misses
   three ways: the quiet cluster's median sits 9-15 dB over the true pauses
   on dense speech or music; where the neural stage passed the floor the
   fill sums on top of it (dvd-205405-0, +5.6 dB over the source); and
@@ -895,7 +1032,7 @@ audio alignment, or FFmpeg multiplexing.
   16384 samples of context and matches a whole-file `sosfiltfilt` to
   1e-9), and reads the deficit through the same shaping. That is the body
   guard: cathar leaves hiss bursts in its pauses, which read broadband as a
-  target met, so the flat-read deficit kept Tele7abc's pause low band at
+  target met, so the flat-read deficit kept HT01's pause low band at
   -17.8 dB where the guard keeps -14.5. The CPU replay of 2026-10-12 (the
   local scratch scripts `D:\ai_restore_work\scratch_pfloor\replay.py` and
   `compare.py`, measured with the diagnosis's own `measure.py`): the
@@ -962,7 +1099,7 @@ audio alignment, or FFmpeg multiplexing.
   ungated. Facts that shaped it: (1) the quietest-4 s probe
   (`spectral_suppress.noise_profile`, cathar's rule, also what
   `apl_use_native_suppress` and the gated suppressor learn from) read
-  13-25 dB over the Tata tapes' true-pause floor below 8 kHz: on a speech
+  13-25 dB over the Gold tapes' true-pause floor below 8 kHz: on a speech
   tape that probe is speech, so do not trust a suppressor fed from it on
   speech; (2) the whole-file quantile print in power on the suppressor's
   grid (`reference_noise`: p5 of the 16-frame moving mean, +2.0 dB, built on
@@ -971,7 +1108,7 @@ audio alignment, or FFmpeg multiplexing.
   raised the estimate during speech, so the print is held (`HeldLevel`);
   (4) with no 0.37 s of hiss alone in 5 % of the windows the print learns
   the programme (a gapless fixture lost 15 dB of its partials), hence
-  `MIN_DEPTH_DB` 23 on the loud frames' 300-3000 Hz P90 (Tata 24.7-31.9,
+  `MIN_DEPTH_DB` 23 on the loud frames' 300-3000 Hz P90 (Gold 24.7-31.9,
   one gapless music clip 1.7; on the IA hunt's 15 s clips a print 18-23 dB
   down dulled the loud HF over 1 dB on 11 of 37 and newly tripped a guard
   on 4, against 9 and 5 of 63 deeper prints, for the same 22 % of hiss
@@ -980,8 +1117,8 @@ audio alignment, or FFmpeg multiplexing.
   reference power and a faster decision-directed alpha let hiss through
   under speech and trip the pump guard. On CPU replay of the v9 incumbent
   with the per-frame fill shelved at 2 kHz by 30 dB the hiss reads
-  inaudible under speech and in the pauses on Tele7abc, SOTI and Vaccin
-  (Gaudeamus5's pause tail 21.7 to 6.4), pump 8.8-9.6, kept HF -0.39 to
+  inaudible under speech and in the pauses on HT01, HT08 and HT10
+  (HT17's pause tail 21.7 to 6.4), pump 8.8-9.6, kept HF -0.39 to
   -4.05, lkr up to 1.41, every v4 guard passing. The production stage
   matched the prototype to -83 dB. Without the suppressor that fill trips
   the pump (35.7-40.9). The replay harness (kept work folders of one render
@@ -994,8 +1131,8 @@ audio alignment, or FFmpeg multiplexing.
   cathar render per tape with `AI_RESTORE_TEST_MODE=1` on a second set of
   hardlinked copies, since the work folder is named by the tape's stem, not
   the mode) the hiss under speech went 14.5 / 9.0 / 7.8 / 11.6 to 0 and the
-  pause tail to 3.3 / 0 / 0 / 11.3 (Tata), guards passing, kept HF down to
-  -4.20 on Gaudeamus5. Replaying cathar needs the scan's strategy, which
+  pause tail to 3.3 / 0 / 0 / 11.3 (Gold), guards passing, kept HF down to
+  -4.20 on HT17. Replaying cathar needs the scan's strategy, which
   cathar never stores; the APL stage cache's `key.json` (`call.strategy`)
   for the same tape served, and the shipped replay matched cathar's own
   output exactly. The APL v9 loop accepted the suppressor in round 2 (with
@@ -1029,6 +1166,26 @@ audio alignment, or FFmpeg multiplexing.
   1-bin held partial 0.33, region edges 0.67 and corners 0.44 (review of
   dec707d9). It enters the settings (and the output's name) only with
   the cepstral or OM-LSA key on, so every other output keeps its bytes.
+- **Cepstral soft prior (2026-12-07)**: `suppress_cepstral_soft_prior`
+  (off; `SoftPrior`). Why cepstral smoothing thinned the soft highs: it
+  averages log ML power held at -27 dB, so a soft bin's hiss-led dips,
+  carried by the 0.97 fine-quefrency hold, pull its a priori SNR under the
+  arithmetic mean (pitch protection off moved the soft reading 0.02 dB; a
+  -10 dB hold or a 0.5 fine beta fixed it but weakened the smoothing on
+  hiss). In the soft cells it takes max(cepstral, decision-directed) prior.
+  Synthetic voice in tape hiss, ear v4 soft reading: shipped -0.79,
+  cepstral -0.86, prior -0.64; musical noise on hiss alone 11.7 / 4.6 /
+  4.6 dB^2. Enters the settings only with cepstral smoothing on.
+- **OM-LSA soft presence (2026-12-07)**: `suppress_omlsa_soft_presence`
+  (off; `SoftPresence`). Why OM-LSA thinned the soft highs: at a soft
+  partial's onsets and hiss-led frames the decision-directed prior, read on
+  the gain OM-LSA already lowered, lags near its floor, the absence
+  probability hits its 0.95 cap and the presence falls under 0.5 (the
+  15-bin global span is not the cause). In the soft cells, held 4 frames
+  either side, presence becomes p + w * (1 - p): the LSA gain. Synthetic
+  soft reading shipped -0.79, OM-LSA -1.00, with it -0.81 (mask alone
+  -0.88); pause hiss -65.2 / -67.3 / -67.3 dB. Enters the settings only
+  with OM-LSA on. Not screened.
 - **Reference suppressor's programme release (2026-10-20)**:
   `apl_reference_release_db` / `cathar_reference_release_db` (0, off;
   `ReferenceSuppressor._released`, `RELEASE_SPAN_DB` 6). Of the IA trips
@@ -1046,50 +1203,50 @@ audio alignment, or FFmpeg multiplexing.
   under the print) and Pugwash's `lkr` (print 61 dB down, unmoved by any
   release). Prototype and stage in `D:/ai_restore_work/scratch_relguard`
   (`replay_guard.py`, `run.sh`, `table.py`); the app's release reproduced
-  the prototype's samples exactly. On the Tata tapes the APL loop refused it
-  (v9 round 4, 2026-10-21): the hiss under Vaccin's speech rose 2.18 dB over
-  its masked threshold and Tele7abc's pause tail 0.62. Measured cause
+  the prototype's samples exactly. On the Gold tapes the APL loop refused it
+  (v9 round 4, 2026-10-21): the hiss under HT10's speech rose 2.18 dB over
+  its masked threshold and HT01's pause tail 0.62. Measured cause
   (`scratch_relguard/hiss_ride.py`, the 10-16 kHz band where PAL linear
-  audio carries no programme): Vaccin's MP3 coder drops that band in speech
+  audio carries no programme): HT10's MP3 coder drops that band in speech
   frames, 16.9 dB under its quiet frames, while the other three tapes hold
   within 0.3 dB. The print's 5th percentile reads the dropouts and sits
-  11.7 dB under the hiss in Vaccin's pauses, so residual hiss stands over the
+  11.7 dB under the hiss in HT10's pauses, so residual hiss stands over the
   print, which the release assumes it stays under. A first guess, hiss riding
   with the speech, was wrong. A release needs a print the coder's dropouts
   cannot pull down (a higher quantile on bands a coder gates, say). Built
   (2026-10-21): the release reads against `spectral_suppress.pause_print`,
   the median of the 4-frame moving mean over the source's pause frames
   (frame power at or under p15 + 3 dB), never under the print. CPU replay on
-  the Tata tapes (`D:/ai_restore_work/scratch_confirm/tata`, the plateau as
-  incumbent): Vaccin's hiss under speech 1.54 with the print, 0.00 with the
-  pause print; at 3 dB Tele7abc's pause tail still rises 0.57 (single hiss
+  the Gold tapes (`D:/ai_restore_work/scratch_confirm/gold`, the plateau as
+  incumbent): HT10's hiss under speech 1.54 with the print, 0.00 with the
+  pause print; at 3 dB HT01's pause tail still rises 0.57 (single hiss
   frames clear a 3 dB margin over a 5th-percentile print by chance, in the
   source too, so a source condition did not help); at 6 dB every guard
   passes and the loud highs return on all four. The replay reproduced round
   4's refusal, but not round 7's: on the loop's real renders 6 dB lifted
-  Tele7abc's pause tail 0.616 (the replay's plateau read it at 0.34, the
+  HT01's pause tail 0.616 (the replay's plateau read it at 0.34, the
   loop's at 0), the highs of its soft frames 1-2.7 dB, so APL keeps it off.
   On cathar the loop accepted it (round 5, with the suppressor and the
   per-frame shelved fill as a joint move): hiss 0 on all four tapes.
   Heard blind (2026-10-23, `session1_v9`): both finals beat shipped on
   every interview tape (9-0 each), cathar's on the choir too (9-0), APL's
-  ties there (8 same, 1 shipped); APL against cathar ties on Tele7abc and
-  leads on SOTI (5, 4 same).
+  ties there (8 same, 1 shipped); APL against cathar ties on HT01 and
+  leads on HT08 (5, 4 same).
   APL's set (with the fill on suppressed files and the cut at 12 dB) is the
   default since 2026-10-23 (IA 9 of 202, realistic-v2 unchanged). cathar's
   final failed its IA (57 of 235) and realistic-v2 (LSD +0.75 dB)
   confirmations: the split band at 4 kHz and `cathar_alpha` 1.5, accepted
-  on the Tata tapes, dull HF-rich programme (alone 38 and 29 of the 57
+  on the Gold tapes, dull HF-rich programme (alone 38 and 29 of the 57
   tripped clips). The lighter candidate without them (cfd333f9c7) trips 6
-  and keeps the Tata hiss at 0 under the programme. Blind (2026-10-25) the
+  and keeps the Gold hiss at 0 under the programme. Blind (2026-10-25) the
   final beat it 21-0 (6 same): the listener hears its extra 1.7-2.4 dB of
-  removal on the Tata tapes. But it beat shipped 36-0 (9-0 on each tape), so
+  removal on the Gold tapes. But it beat shipped 36-0 (9-0 on each tape), so
   it is cathar's default since 2026-10-25: the suppressor with its 6 dB
   release, the shelved per-frame fill (cut `cathar_pause_floor_hf_cut_db`
   18), the expander at `cathar_expander_depth_db` 12 and
   `cathar_expander_attack_s` / `_decay_s` 0.08 / 0.12. These are
   cathar-only keys because APL reads the shared timing and cut, and
-  the other modes the shared depth. The four Tata tapes rendered at the new
+  the other modes the shared depth. The four Gold tapes rendered at the new
   defaults match the candidate sample for sample (the loop's own render
   with empty overrides,
   `D:/ai_restore_work/scratch_confirm/repro/run_repro.py`). The final's
@@ -1100,8 +1257,8 @@ audio alignment, or FFmpeg multiplexing.
   (`D:/ai_restore_work/scratch_confirm/cathar_ia/features.py`,
   `scratch_confirm/hfcoh/hfcoh.py`, `hfsnr.py`): the programme bandwidth;
   the loud-quiet spread per band; the 6-12 kHz level's correlation with
-  1-4 kHz (median r 0.56 on the trips, 0.42 on the rest, the Tata tapes
-  0.23-0.56; a Tata-like box, r at most 0.6 and the top band's lift at most
+  1-4 kHz (median r 0.56 on the trips, 0.42 on the rest, the Gold tapes
+  0.23-0.56; a Gold-like box, r at most 0.6 and the top band's lift at most
   8 dB, holds 24 of the 57 trips); and the share of 4-12 kHz cells 6 or
   12 dB over each bin's floor (medians 0.75 and 0.51 in both groups).
 - What does reach the final's cleaning without its dulling (2026-10-26):
@@ -1109,8 +1266,8 @@ audio alignment, or FFmpeg multiplexing.
   SNR, where `cathar_alpha` 1.5 and the split band cut every cell.
   `cathar_suppress_noise_bias` and `cathar_suppress_gain_floor_db` (defaults
   1.0 / -20 dB keep every output's bytes) are loop knobs. At the calibrated
-  86.8 dB SPL the bias 1 / 1.5 / 2 / 3 / 4 took Tele7abc's hiss under speech
-  3.57 / 2.02 / 1.21 / 0.71 / 0.63 dB over its threshold and SOTI's 1.31 /
+  86.8 dB SPL the bias 1 / 1.5 / 2 / 3 / 4 took HT01's hiss under speech
+  3.57 / 2.02 / 1.21 / 0.71 / 0.63 dB over its threshold and HT08's 1.31 /
   -0.43 / -1.22 / -1.89 / -1.98, the loud highs unmoved (-0.50, -1.55), the
   soft programme 1-3 dB lower, the pump 5.0 to 2.7; the final reads -7.96 /
   -8.89 with the loud highs at -1.33 / -2.88. On the 57 IA clips the final
@@ -1148,7 +1305,7 @@ audio alignment, or FFmpeg multiplexing.
   pump +46). It cleared that clip only; at the shipped fill it puts hissy
   highs back (4 of 102 IA clips tripped, deathofalegend's pauses 0 to
   18 dB over), so it is off. The pump trips are a depth matter: they fall
-  on clips whose programme keeps hiss (11-23 dB removed under it; the Tata
+  on clips whose programme keeps hiss (11-23 dB removed under it; the Gold
   tapes 28-39), and ear v4's pump stays under depth less that removal plus
   5 dB. A per-file depth needs ear v4's removal reading inside `modules/`;
   `hiss_floor.read` and a compact copy of the noise-dominated cells both
@@ -1166,7 +1323,7 @@ audio alignment, or FFmpeg multiplexing.
   33 same, and hiss heard in the pauses on both, so it ships on the
   listener's call: `cathar_pause_floor_fill_db` 24 and
   `cathar_suppress_noise_bias` 1.5 are cathar's defaults since, the four
-  Tata tapes at the new defaults equal to the plateau sample for sample, the
+  Gold tapes at the new defaults equal to the plateau sample for sample, the
   identity reference re-based (`docs/configuration.md`, "The cathar v10
   loop").
 - **APL burst ceiling (2026-10-12)**: `apl_burst_ceiling` (`none`, `gaps`,
@@ -1175,14 +1332,14 @@ audio alignment, or FFmpeg multiplexing.
   "auto_pure_linear Burst Ceiling"). The diagnosis's "bursts" (2-11 % of the
   true-pause frames carrying 80 % of their 3-16 kHz energy) are mostly
   programme: read per 20 ms ERB cell against the source's own band floor,
-  Tele7abc's four burst frames are a word's tail (source 10-13 dB over its
+  HT01's four burst frames are a word's tail (source 10-13 dB over its
   floor at 3.2-3.6 kHz, kept within 1 dB) and abc-primetime's is the file's
-  first frame; only 2 % (Tele7abc) and 14 % (SOTI) of the pauses' output
+  first frame; only 2 % (HT01) and 14 % (HT08) of the pauses' output
   energy sits in cells where the source holds hiss alone. So the true
   pauses' energy mean is the wrong target; read the hiss-only cells. The
   residual hiss sits beside the programme: the tail's 4.5-7 kHz bands, the
   short gaps, the word edges (-21 / -25 dB) and under the programme (-16 /
-  -18 dB, with 3.2-4 kHz only 14-20 dB under the source on Tele7abc). Design
+  -18 dB, with 3.2-4 kHz only 14-20 dB under the source on HT01). Design
   facts the replay fixed: (1) the ceiling is a level, not a gain: a cell
   keeps `min(R, C)`, C = depth under the source's p10 floor (+-1 s) for hiss
   alone, the source's closed envelope + 3 dB for programme, blended in power
@@ -1207,14 +1364,14 @@ audio alignment, or FFmpeg multiplexing.
   dB over the floor, three whose neighbourhood read 5.6-5.9 dB cut 34-37
   dB; tail cells 22-48 % of the removed energy on five clips; word-edge
   cells 3-6 dB over the floor -3.7 to -6.1 dB).
-  Now a cell over 3 dB (the hiss's own p95 in the Tata gaps) joined along
+  Now a cell over 3 dB (the hiss's own p95 in the Gold gaps) joined along
   time in its band to a sure programme cell (share 1, so a chance hiss peak
   starts no tail) ramps from 3 dB. No STFT frame is cut deeper than its own
   block (the dB interpolation gave a word's last frame 0.375 of the next
   block's cut), and the floor's percentile mirrors the file's ends
   (`nearest` repeated the partial last block and held the floor up to 6 dB
   low over the last 0.8 s). Most of the first commit's short-gap gain on
-  Tele7abc (-25.2 against -16.5 dB) was those tails: with the fixes -17.2,
+  HT01 (-25.2 against -16.5 dB) was those tails: with the fixes -17.2,
   word-edge hiss -22.9 (was -27.7), tail cells -0.9 dB. Read eaten
   programme on the word-edge cells 3-6 and 6-10 dB over the source's floor,
   against the stage's input; a 10 dB "signal" threshold in the gaps alone
@@ -1261,7 +1418,7 @@ audio alignment, or FFmpeg multiplexing.
   moved the stitched pick on two, a 1 s digital lead-in and a digital tail,
   and the single-window pick on none. Numbers and the table:
   `docs/configuration.md`, "cathar Noise-Print Mute Guard". The AI ear
-  (2026-12-02, 9 Tata excerpts) read a tie, identical on all 9: off.
+  (2026-12-02, 9 Gold excerpts) read a tie, identical on all 9: off.
 - **cathar noise-print depth guard (2026-10-12)**: on a 15 s clip with no
   pause the quietest 0.75 s is programme, and the learned print strips the
   bed (56 of cathar's 64 `stems.octave_programme` failures on the IA hunt).
@@ -1278,7 +1435,7 @@ audio alignment, or FFmpeg multiplexing.
   denoise stage on the 159 speech-profile hunt clips (CPU): at 20, 25 of
   62 failing clips still fail on `scale`, 17 on `drop`, none new (the
   investigation's emulation exactly; deep prints wrote the shipped bytes);
-  at 13, 38 and 22. The fact that decides the default: the four Tata tapes'
+  at 13, 38 and 22. The fact that decides the default: the four Gold tapes'
   stitched pauses sit only 13.7-16.9 dB under their loud frames, so 20
   fires on all four (removal at the denoise stage 12.6-17.0 dB down to
   6.6-13.0 on `scale`, to 0 on `drop`), while 13 leaves all four byte for
@@ -1286,7 +1443,7 @@ audio alignment, or FFmpeg multiplexing.
   clip's programme (8.3 dB median on failing clips, 13.0 on passing); a
   single-window-only guard would. Scripts and data:
   `D:\ai_restore_work\scratch_npdepth` (`validate_guard.py` with
-  `GUARD_D`, `analyze_validate.py`, `run_tata.py`, `tata_compare.py`).
+  `GUARD_D`, `analyze_validate.py`, `run_gold.py`, `gold_compare.py`).
   Third action, `quantile` (same day): the shallow print is replaced by
   the whole-file quantile print (`noiseprint_quantile.quantile_print`, the
   file the method writes, beside the learned print); too few live windows
@@ -1301,15 +1458,15 @@ audio alignment, or FFmpeg multiplexing.
   passing; shipped 14.1 / 10.7, `scale` 9.3 / 8.8, `drop` 2.1 / 4.6),
   the pauses 14.1 / 11.0 (`scale` 12.4 / 10.9). The quantile print does
   not depend on D: at 20 it still leaves 30 failing (`scale` 17, `drop`
-  9). Tata at 13 with `quantile`: all four byte for byte the guard-off
+  9). Gold at 13 with `quantile`: all four byte for byte the guard-off
   outputs; at 20, byte for byte the quantile method's. The listening
   session's candidate: 13 with `quantile` against the shipped print on the
   85 hunt clips it touches. Scripts and data:
   `D:\ai_restore_work\scratch_shq\tools` (`shq_validate.py`,
-  `shq_table.py`, `run_tata.py`, `tata_compare.py`); table in
+  `shq_table.py`, `run_gold.py`, `gold_compare.py`); table in
   `docs/configuration.md`, "The three actions on one reading".
-  The AI ear rejected 13 with `quantile` on 2026-12-02 (Gaudeamus5 start
-  pause tail +5.49, Tele7abc programme hiss +2.21 and pause tail +5.23,
+  The AI ear rejected 13 with `quantile` on 2026-12-02 (HT17 start
+  pause tail +5.49, HT01 programme hiss +2.21 and pause tail +5.23,
   3 trips): off.
 - **cathar quantile noise print (2026-10-12)**:
   `cathar_noiseprint_method: quantile` (default `window`;
@@ -1323,7 +1480,7 @@ audio alignment, or FFmpeg multiplexing.
   back to the window pick; the window path's guards do not apply. How the
   estimator was chosen: realistic-v2's vhs minus clean is the exact tape
   noise, and the bank's noise is no Rayleigh magnitude (mean/p10 3.2-4.7
-  at 5 kHz, class medians, against 2.73; 2.6-3.8 in the Tata tapes'
+  at 5 kHz, class medians, against 2.73; 2.6-3.8 in the Gold tapes'
   pauses; codec holes above 10 kHz), so the textbook raw
   quantile with the Rayleigh correction misses by 5-20 dB; over 1-64 frames
   and q 0.05-0.5 with the correction fitted as the median per-bin error,
@@ -1337,12 +1494,12 @@ audio alignment, or FFmpeg multiplexing.
   intro and the quantile print the programme's floor, 12-18 dB over it:
   the 5th percentile needs noise-only material in 5 % of the windows, about
   1.1 s of a 15 s clip); the hiss floor under the programme comes down
-  10.2 dB instead of 14.1. On the Tata tapes it leaves 1.5-3.1 dB more hiss
+  10.2 dB instead of 14.1. On the Gold tapes it leaves 1.5-3.1 dB more hiss
   above 7 kHz and stops the stitched print's 24-32 dB cut of speech at
-  3-6 kHz (soti, tele7abc): the stitched pauses carry speech (that print
+  3-6 kHz (ht08, ht01): the stitched pauses carry speech (that print
   reads +4.3 dB over the true-pause noise at 3-6 kHz, +8 to +11 under
   3 kHz). Against the true-pause noise the quantile print reads 1.0-1.1 dB
-  under at 6-10 kHz on real tape (Tata, 52 IA clips with pauses) but
+  under at 6-10 kHz on real tape (Gold, 52 IA clips with pauses) but
   +0.3 dB over on realistic-v2's fixtures with pauses: the +0.62 dB
   correction does not transfer whole, so recheck it on real tape before a
   default moves. It also learns a codec-emptied near-silence over -90 dBFS
@@ -1355,10 +1512,10 @@ audio alignment, or FFmpeg multiplexing.
   The real-tape and limit readings: `scratch_qprint\review` (`pause_truth.py`,
   `fixture_pause.py`, `noise_ratio.py`, `synthetic.py`, `clip_profile.py`).
   Scripts and data: `D:\ai_restore_work\scratch_qprint` (`tools/calibrate3.py`,
-  `cal3_table.py`, `hunt_validate.py`, `hunt_alpha.py`, `run_tata.py`,
-  `tata_measure.py`, `tata_alpha.py`). The AI ear rejected it on
-  2026-12-02: worse on all 9 Tata excerpts (Vaccin programme hiss +4.4 to
-  +5.3, soti_start pause tail +9.2, pump +3.9, 20 trips): `window` stays.
+  `cal3_table.py`, `hunt_validate.py`, `hunt_alpha.py`, `run_gold.py`,
+  `gold_measure.py`, `gold_alpha.py`). The AI ear rejected it on
+  2026-12-02: worse on all 9 Gold excerpts (HT10 programme hiss +4.4 to
+  +5.3, ht08_start pause tail +9.2, pump +3.9, 20 trips): `window` stays.
 - **Listener-round stages (2026-09-23)**: every new behaviour is a
   config-gated stage the tuning loop switches, shipped off until a loop
   accepts it (the pause floor and the sibilant guard are on since
@@ -1383,12 +1540,12 @@ audio alignment, or FFmpeg multiplexing.
   emptying the 1-4 kHz body under fricatives (`dsp.sib_centroid_hz`
   +370..+620 Hz): `modules/sibilant_guard.py` puts a share of the pre-neural
   high band back inside the fricative events only. The guard has no tonal
-  skip, unlike the plosive tamer: the Tata tapes, where the 's' was heard
+  skip, unlike the plosive tamer: the Gold tapes, where the 's' was heard
   distorted, read tonal (flatness 0.022); its detector's own rules (most of
   the hop's energy above the guard frequency, a zero-crossing rate no voiced
   sound reaches, 20-400 ms) keep cymbals and held notes out. At
   `apl_sibilant_hf_share_min` 0.5 it caught 3 events in five minutes of
-  Vaccin where the harness found 30 (12.5% of its fricative frames), so the
+  HT10 where the harness found 30 (12.5% of its fricative frames), so the
   loops' mix and crossover moves changed the audio by -70..-100 dBFS only;
   measure a detector-bound stage's coverage (the event log) before tuning
   it. Ear v3 found the thin 's' was the air shelf's whole-spectrum tilt
@@ -1412,7 +1569,7 @@ audio alignment, or FFmpeg multiplexing.
   code path that reads it is: `apl_tonal_flatness_max` stays live with the
   subtraction stage off, because the plosive tamer (`_skip_reason`) and the
   hum canceller's series length (`_series_length`) read it. The tuned APL
-  finals carried 0.01, the shipped default is 0.035 and the Tata tapes read
+  finals carried 0.01, the shipped default is 0.035 and the Gold tapes read
   0.022, so tuned APL ran the tamer and the 40-harmonic hum series where
   shipped APL does not (round A0 decides). `apl_music_persistence_min`
   picks the tapes that take `apl_music_neural_model`, and
@@ -1458,7 +1615,7 @@ audio alignment, or FFmpeg multiplexing.
   (both installers pin the version and the archive checksums). Stages our
   chain calls were bit-identical between 0.7.5 and 0.7.6; the upstream
   `cathar vhs` chain is not a candidate (single quietest-4 s probe, alpha 3:
-  colouration -0.43, discontinuity tail -1.61 on Tele7abc; vbasky/cathar#26).
+  colouration -0.43, discontinuity tail -1.61 on HT01; vbasky/cathar#26).
   cathar 0.8.0 (round C0, 2026-10-09): the Windows archive, checksum
   `6c85b985...`, sits in `experiments/cathar-0.8.0/bin/`. Behind
   `AI_RESTORE_CATHAR_BIN` it gave identical audio on the five
@@ -1501,22 +1658,34 @@ audio alignment, or FFmpeg multiplexing.
   30-31 s changed 10-89 samples 20-25 s away). A cut on that grid with no sample
   at or above the threshold (absolute, 0.95) within 1 s gives the whole file's
   samples back; a grid cut 0.01 s from clipping changed 12.
+  So SPADE declip is local (fixed threshold 0.95; a 1 s clip-free margin on
+  the 256-sample grid), which `cathar_declip_confined` exploits. The stage
+  cache keys do not include that key: a proof render needs a fresh work
+  folder. On the laptop SPADE runs about 1x real time per channel; tape 003
+  took 3 h there, 85-90 % of it in declip.
   `cathar_declip_chunked` (off until the 65 min proof below) cuts each channel
   near every `cathar_declip_chunk_minutes` (5) at such a point, or not at all
   where none lies within 60 s (`modules/cathar_declip_chunks.py`), and runs
   every (channel, chunk) part at once, one per physical core, within the free
-  RAM at 22.5 GB per channel-hour and never past the whole-file declip's own
-  need, under the caller's process owner. Whole or chunked is decided on the
+  RAM and the commit headroom at 0.3 GB plus 22.5 GB per channel-hour and
+  never past one whole-channel part per channel
+  (`batch_jobs.declip_split_need_gb`), under the caller's process owner. The
+  whole-file declip of a stereo tape runs its two channels at once under the
+  same limits. A ceiling with one 0.3 GB base for both channels had floored
+  `worker_count` to 1 at every length until 2026-12-24 (120.5 s against
+  50.2 s on 120 s of tape 004, same hash), and no test saw it because each
+  one patched `worker_count`: test it unpatched
+  (`tests/unit/test_pass2_speed.py`). Whole or chunked is decided on the
   tape's length and channels and the machine's total RAM only
   (`batch_jobs.declips_in_chunks`), never on the RAM free now: chunked equals
   whole only where proven, so free RAM only schedules the whole-file start. A
   file clipped everywhere has no cut and runs whole per channel. Proof
   (2026-12-02, cathar 0.8.0, sha256 of the float32 samples, whole file against
-  the split): identical on all 14 files tried. Tata tapes as captured
-  (Tele7abc, SOTI, Vaccin; no sample over 0.95) and pushed into clipping
-  (SOTI x4: 74,190 clipped samples, 17 cuts, 220.6 s to 35.9 s;
-  Gaudeamus 1991 x2, 27.9 min: 27 cuts, 1503.5 s to 37.1 s, peak RAM 11.8 to 3.5
-  GB; Tele7abc x8: 6,231 clipped, 71.2 to 34.2 s; Vaccin x6: 17,095 clipped,
+  the split): identical on all 14 files tried. Gold tapes as captured
+  (HT01, HT08, HT10; no sample over 0.95) and pushed into clipping
+  (HT08 x4: 74,190 clipped samples, 17 cuts, 220.6 s to 35.9 s;
+  HT19 x2, 27.9 min: 27 cuts, 1503.5 s to 37.1 s, peak RAM 11.8 to 3.5
+  GB; HT01 x8: 6,231 clipped, 71.2 to 34.2 s; HT10 x6: 17,095 clipped,
   535.7 to 58.5 s, RAM 3.8 to 6.0 GB), six clipped IA clips at 4 s chunks (1 to
   34,161 clipped samples, 1.7-7.3x). Long tape: the whole-file pass ran out of
   memory at about 26 GB on a 65 min tape; identity proof pending; the switch
@@ -1531,16 +1700,31 @@ audio alignment, or FFmpeg multiplexing.
   and a declip out of memory raises `memory_guard.UnrecoverableOutOfMemory`,
   never skipped, solo run or batch. Two-pass's concurrent cathar render and the
   APL neural stage (one chunk at 32 GB per hour) each reserve their peak in
-  `modules/ram_reservations.py`; one waits while the other holds its own and
+  `modules/ram_reservations.py`. The fit check beside APL
+  (`batch_jobs.apl_render_peak_gb`) charges that chunk at the model's rate:
+  32 GB/h for VR, 24 for the MDXC RoFormer (`MDXC_HOST_GB_PER_HOUR`: the
+  6.37 GB whole-tree peak of a 65 min tape in two 33 min chunks, 11.6 GB/h,
+  doubled and rounded up; only when both APL models name a `.ckpt` and
+  `two_pass_model_switch` is off, an empty model meaning VR; provisional,
+  RSS on CUDA, not private commit); the chunk length stays at 32. In the
+  reservations one waits while the other holds its own and
   the two do not fit the RAM less the reserve and the commit headroom. A lone
   stage never waits; only the order changes, never a sample. At 45 GB per hour
-  a two-pass cathar group renders beside APL up to about 35 min on 64 GB (44 at
+  a two-pass cathar group renders beside APL up to about 35 min on 64 GB
+  with the shipped models (the music model is empty, so VR's rate; 39 when
+  both APL models name the MDXC `.ckpt`) (44 at
   28), and with two-pass off a batch admits 3 cathar files of 15 min at once
   (5 at 28), 1 of 30 min (2). With two-pass on (the default) a batch runs
   one file at a time since v1.5.1 (`batch_jobs.two_pass_job_count`; the user,
   2026-12-02: "lets hold off Batch parallelism for a future release. have it
   disabled for two pass for now"), until parallel batches are measured for
-  two-pass. With two-pass off the lever is `batch_jobs`: files at once, each in
+  two-pass. Batch children share `models/`: `modules/model_store.py`
+  deletes a model only when it is empty or fails audio-separator's published
+  SHA-256, under `models/<name>.lock` (one child downloads); a load out of
+  memory keeps the file and goes to `memory_guard.reraise_unrecoverable`
+  (until v1.5.2 any load failure purged the shared checkpoint, 2026-11-29 and
+  2026-12-02). With two-pass off the lever is `batch_jobs`: files at once, each
+  in
   a child interpreter, outputs unchanged. `auto` (the default since v1.4.3,
   `modules/batch_jobs.py`) reads the hardware's totals, never free memory (a
   running restoration skews it): cathar one job per physical core, the FFmpeg
@@ -1549,7 +1733,7 @@ audio alignment, or FFmpeg multiplexing.
   7 GB + 7.2 GB per hour of tape per neural job, 3.7 GB of GPU memory) fits
   under the RAM less a tenth. cathar takes 3 GB + 45 GB per hour (its declip's
   measured slope: the summed RSS of both per-channel SPADE processes, 50.17 GB
-  on the 65.4 min declip input, the whole tape; SOTI 28, Gaudeamus 2x 25 were
+  on the 65.4 min declip input, the whole tape; HT08 28, HT19 2x 25 were
   milder tapes, and "past 26 GB" only the lower bound of a run that died with
   error 1455), `auto` the larger of the neural and cathar models since it may
   route to cathar: on 2026-12-02 the shared 7.2 GB per hour let about 11 long
@@ -1567,12 +1751,17 @@ audio alignment, or FFmpeg multiplexing.
   other heavy processes failed 23 files on the commit limit, all fine alone.
   Several failed files are retried side by side through the same RAM gate, still
   as batch children; what fails again, or a single failed file, is retried
-  alone. Batch children fail on out-of-memory instead of skipping a stage, and
-  every run fails on a vanished file of its own `.temp_work_*` folder
+  alone. Every run (since v1.5.2, solo runs too: a solo sibilant guard shipped
+  a degraded file on numpy's 8 MiB allocation) fails on out-of-memory instead
+  of skipping a stage, and every run fails on a vanished file of its own
+  `.temp_work_*` folder
   (`modules/memory_guard.py`, `reraise_unrecoverable` in every stage's except
   block): fixed `batch_jobs: 8` on 61.6 GB failed six of 18 tapes and silently
   degraded one. Any new stage that skips on failure calls
-  `reraise_unrecoverable(exc)` first. A command that exits 0xC0000142
+  `reraise_unrecoverable(exc)` first. The guard reads a subprocess's stderr
+  with its stdout, and strips a command argument that only contains
+  allocation words, so a tape named `Out of Memory.mkv` is not treated as
+  one. A command that exits 0xC0000142
   (3221225794 / -1073741502: Windows could not start it, commit exhausted; twice
   on 2026-12-02, "44 of 52 files failed" a minute before a rerun passed) is
   transient (`modules/process_start.py`): ffmpeg runs and batch children are
@@ -1589,6 +1778,12 @@ audio alignment, or FFmpeg multiplexing.
   separator model load is reported as out of memory and raised as `MemoryError`
   (`modules/oom_report.py`), never as a missing dependency or a corrupt model to
   delete.
+- **"Corrupt model" events (2026-11-29, 12-02)**: concurrent batch children
+  ran out of memory loading the 913 MB RoFormer; audio-separator words any
+  load failure as "corrupt", and our retry then deleted the shared good
+  file under the other children. Fixed in `model-store-1`: a model file is
+  deleted only when it fails its published checksum, each model load holds
+  a per-model filelock, with a 1800 s timeout.
 
 ## Two-Pass Restoration (v1.5.0)
 
@@ -1628,63 +1823,91 @@ so patch them on `modules.two_pass`:
 1. Short groups (`two_pass_cluster_gate`, off until the ear confirms it;
    on 15 s IA clips the candidates equalled the incumbent): a group under
    15 s of its own waits; the short groups of one noise cluster are then
-   judged as one joined span per candidate (a member without the render lends its
+   judged as one joined span per candidate (a member without the render lends
+   its
    incumbent span), padded with the incumbent's render of the neighbouring
    tape to 15 s when still shorter (judging only, never stitched). The
    choice applies to each member that rendered it, at its own level gain;
    the rest keep the incumbent (`modules/two_pass_cluster.py`). Alone, 95
    of 106 groups under 15 s in the v1.5.0 logs tied the incumbent or went
-   unread.
+   unread. The cluster defect tie-break and folder reuse live in
+   `tests/unit/test_two_pass_cluster_part2.py`.
 1. `two_pass_engine_candidate` (on, v1.5.0's bytes): off, a group on the
    tape's own engine skips that render (9 of 178 logged wins; identical to
    the incumbent on short clips); the gate weighs the incumbent span against
    the other engine where the ear pick asks and the presets.
-1. `two_pass_judge_own_span` (off until the ear confirms it): the gate
-   reads each group's own pieces, padding trimmed, when they reach 15 s
-   (shorter: the cluster gate on the members' own spans, then incumbent
-   context). The padded file let 20 s of neighbours dilute a verdict. The
-   level gain and the stitch stay untrimmed.
+   A group render cannot reuse the incumbent's audio: it reads its own
+   stitched source file, runs its own scan and learns whole-file cathar
+   prints from that file. This key, true, is why same-engine groups
+   re-render.
+1. `two_pass_judge_own_span` (on since v1.5.2): the gate reads each
+   group's own pieces, padding trimmed, when they reach 15 s (shorter: the
+   cluster gate on the members' own spans; a cluster still under 15 s keeps
+   the incumbent with region selection on, else takes incumbent context).
+   The padded file let 20 s of neighbours dilute a verdict. The level gain
+   and the stitch stay untrimmed.
+1. The planned gate's judgement (2026-12-24). `two_pass_gate_tape_context`
+   reads the hiss anchor, programme band and levels on the whole tape:
+   alone, Gold 004's group 6 read no hiss and a hissing render won. Never
+   judge a cut without its tape: a reading that abstains is not a pass.
+   `modules/ear/defect_damage.py` refuses more audible defects before the
+   ranking (007 group 3: dropouts 3 to 5). `judge.GATE_TIES` and
+   `MIN_MARGIN` keep an inaudible copy from winning.
+   `two_pass_whole_gate.settle` judges the blended tape and drops the
+   lowest-margin region while a guard trips.
 1. The groups are joined with raised-cosine crossfades, then synced and
    muxed once. `two_pass_seam_fade: adaptive` (off; `linear` keeps the
    bytes) scales the weights by the renders' correlation r,
    1/sqrt(a^2 + b^2 + 2rab), so uncorrelated hiss does not dip 3 dB
    mid-fade; the seam guard is a design note in `docs/configuration.md`.
 
-A one-scene tape returns to the single pass byte for byte. The judge runs at
+A one-scene tape is one region held against its whole single pass
+(`two_pass_one_scene_regions`, on; `modules/two_pass_region.py`). It returns to
+the single pass byte for byte with the key off, under 15 s, or with
+`apl_music_stem_path` on. The judge runs at
 `ear_listener` "user" (86.8 dB SPL), ranks two renders only on the readings
 both carry, decides music from the source's route majority, and resamples a
 render at another rate. Stitch positions are rounded from the render rate,
 so a 48 kHz render of a 44.1 kHz tape does not drift.
 
 Why the gate: ear v4 at 86.8 dB SPL read two-pass without it worse than the
-single pass on SOTI, Gaudeamus5 and Vaccin: pause hiss +1.6 to +3.9 dB,
-Gaudeamus5's pump +13 dB, Vaccin's hiss under programme +0.8 dB, the level
+single pass on HT08, HT17 and HT10: pause hiss +1.6 to +3.9 dB,
+HT17's pump +13 dB, HT10's hiss under programme +0.8 dB, the level
 ride +1.6 to +2.6 LU. The gate costs one extra whole-tape render.
 
-**Confirmed on the Tata tapes** (2026-12-02, commit 1db2c5b, ear v4 at
-86.8 dB SPL): on SOTI, Gaudeamus5 and Vaccin in `auto` every group kept the
+**Confirmed on the Gold tapes** (2026-12-02, commit 1db2c5b, ear v4 at
+86.8 dB SPL): on HT08, HT17 and HT10 in `auto` every group kept the
 single pass, so each output is the incumbent's render (705-762 readings per
 tape, largest move 0.000, no trip). Five groups had an engine render with a
-lower distance (Vaccin G2 cathar 28.43 against 32.99, Gaudeamus5 G3 69.01
+lower distance (HT10 G2 cathar 28.43 against 32.99, HT17 G3 69.01
 against 84.70), but each moved a `max_move` guard (pump, kept soft programme)
-or won only inside the ties (Gaudeamus5 G4 12.90 against 15.56). Scene cuts:
-SOTI 20.7, 44.4, 99.0, 164.3 s (5 scenes; the earlier 144.5 s programme cut
-is gone), Gaudeamus5 26.3, 35.1, 291.0 s, Vaccin 329.2 s; Tele7abc is one
+or won only inside the ties (HT17 G4 12.90 against 15.56). Scene cuts:
+HT08 20.7, 44.4, 99.0, 164.3 s (5 scenes; the earlier 144.5 s programme cut
+is gone), HT17 26.3, 35.1, 291.0 s, HT10 329.2 s; HT01 is one
 scene and keeps its bytes. The cost is one extra whole-tape render.
 
 Segmenter facts (2026-12-02): the local-step test moved the multi-scene
 counts on short clips from 40 to 41 (IA excerpts), 12 to 11 (`ia_corpus`)
-and 31 to 15 (realistic-v2), every Tata cut kept. The short-clip cuts left
+and 31 to 15 (realistic-v2), every Gold cut kept. The short-clip cuts left
 are recording cuts at 6-9 s, mostly false on synthetic fixtures; the gate
 keeps the incumbent there, at the cost of extra renders. A pause-only floor
 (branch `worktree-agent-a419e96b6e43fe08f`, 09878d4) cut the false cuts from
-67 to 32 but lost Gaudeamus5's real cuts at 26 s and 291 s: not taken.
+67 to 32 but lost HT17's real cuts at 26 s and 291 s: not taken.
+
+`two_pass_segmenter` (v1.5.2, `pelt` by default, every output keeping its
+bytes): `bocpd` runs a Bayesian online change-point search on the same
+feature track (hazard 1/`two_pass_bocpd_lambda`, 6000 rows). A run-length
+variance table made it 4.8x faster with the same cuts: 1.4 s on 1 h and
+4.6 s on 3 h of 100 ms rows, `pelt` 0.03 / 0.10 s
+(`tests/unit/test_v152_bocpd_speed.py`). Off until the ear's screen passes
+it (`docs/configuration.md`).
 
 Measured on 2026-12-02 (v1.5.0 and the v1.5.1 branches):
 
 - Cost: two-pass takes a median 4.5x the single pass on real tapes
-  (2.6-9.4x on the local tapes, 2x on two-scene clips, 1.0 on one-scene
-  files, which return to the single pass). The model is 1 (the incumbent)
+  (2.6-9.4x on the local tapes, 2x on two-scene clips, 1.0 on one-scene files,
+  which returned to the single pass then; since v1.5.2 they render the planned
+  versions too, not timed yet). The model is 1 (the incumbent)
   plus 0.3 (pass 1) plus about 0.5 per group, plus 10-15 s fixed per render.
   Under the user's rule that quality comes first, it is never capped.
 - Ties on short clips: a 15 s two-scene clip's groups each render the whole
@@ -1710,6 +1933,22 @@ Known gaps:
 - Short events (dropouts, click bursts under 2 s) reach APL's physical
   repair as time ranges only with `two_pass_repair_events` (off until the
   ear confirms it); cathar runs its stages on the whole file.
+- The same event repair on pass 2's whole-tape incumbent render
+  (`two_pass_whole_repair`, v1.5.2, off): `two_pass_maps.with_whole_map`
+  puts the tape's repairable events into the incumbent's strategy, and its
+  prints learn from the repaired audio; no event keeps the bytes. The
+  v1.5.1 clip 002 scene-3 change blamed on `two_pass_defect_map` was the
+  strict incumbent gate refusing G3's APL render with
+  `two_pass_gate_whole_file_check` off, not the map.
+- Similarity copy over gaps past 80 ms (`two_pass_gap_similarity`, off,
+  `modules/gap_similarity.py`): the AR fill is replaced by the stretch of
+  the same recording (4 s each way) whose 30 ms neighbourhoods match best
+  (correlation >= 0.6), energy-matched, crossfaded 5 ms; synthetic 150 ms
+  dropout across a note change: AR -0.02 dB, copy -19.8 dB. Not screened.
+  APL only (`event_repair.repair_file`; cathar fills with its own inpaint):
+  a cathar-rendered group renders as with the key off, so its screen reads a
+  tie there by construction; the copy reaches cathar only through the
+  noise-print source with `two_pass_repair_before_print` on.
 - Repair at each defect-map event (`two_pass_defect_repair`, off) and the
   print learned from the repaired source (`two_pass_repair_before_print`,
   off): `modules/event_repair.py` replaces APL's whole-file depop,
@@ -1718,7 +1957,7 @@ Known gaps:
   samples or fewer and past 80 ms), a severity-lowered declick and run-only
   declip on each event, every other sample kept exactly. Severity reads on
   0-1 (`event_repair.SEVERITY_SCALES`): click 10-30 sigmas and crackle 2-12
-  a second on log axes (2026-12-03: on 41 IA clips and the Tata tapes clicks
+  a second on log axes (2026-12-03: on 41 IA clips and the Gold tapes clicks
   ran p95 22.9 sigmas, max 71, crackle 2-14 a second; the old 100 and 20
   tops left the scales mostly unused), clip 0.05-6 dB, dropout 20-60 dB.
   A 0-frame source maps to no events. Declip stays
@@ -1733,6 +1972,9 @@ Known gaps:
   `two_pass_buzz_repair`, `two_pass_buzz_template`) and mains hum subtraction
   (`modules/hum_subtract.py`, `two_pass_hum_subtract`) ahead of the surgical
   notch, only inside the events' spans, all off until the ear confirms them.
+  APL only: a cathar-rendered group renders as with the key off (cathar's
+  own dehum runs on the whole file regardless), so its screen reads a tie
+  there by construction.
   The buzz's fundamental is the field rate (VERIFIED.md 8), never the frame
   rate; its template spans one frame (two heads). Interpolation alone costs
   programme under loud speech (a glitch 21 dB under the voice came down
@@ -1746,9 +1988,27 @@ Known gaps:
   address, fastmath off, no FMA; 3.6x per Burg, serial stereo 2.2x;
   `AI_RESTORE_BURG_NUMPY` or no numba keeps NumPy). A WAV's bytes differ
   run to run only in libsndfile's PEAK timestamp, so compare samples.
+  The patch never byte-copies an ffmpeg WAV: libsndfile refuses read/write
+  mode on a header holding string data (ffmpeg's LIST/INFO), which failed
+  009_ht09's buzz screen on 2026-12-04 (fixed in 3378aed4 and
+  ab48b3de: a soundfile-written copy, and a removed `.tmp` partial is no
+  vanished work file; `tests/unit/test_defect_span_rw.py`).
   Pass 1 writes the map (`two_pass_maps.write_defect_map`) with
   `two_pass_defect_map` or `two_pass_defect_repair` on
   (`docs/configuration.md`, "Two-Pass Restoration").
+- Notches per span (`two_pass_notch_spans`, off, PENDING;
+  `modules/notch_spans.py`): the surgical mains notches (pre-denoise) and the
+  cleanup's mains and CRT parts (post-denoise, rendered apart) kept only
+  inside the strategy's `notch_span_map` hum or whistle spans, widened 0.5 s,
+  joined by 100 ms gain ramps; the source elsewhere, to the bit. Its own map
+  key, so `two_pass_hum_subtract` never sees these events; the incumbent
+  gets the whole tape's (`two_pass_maps.with_whole_notch_map`). The
+  pre-conditioning graph's mains pairs and CRT notch are gated the same way
+  (`modules/notch_spans_pre.py`): the graph rendered without them, each
+  notch run alone after it (one biquad FFmpeg pass per tone, +0.27 s per
+  minute of tape on top of 2.0) and gated, the clean graph's bits between
+  the spans. The resonance notch stays whole: pass 1 has no resonance
+  reading.
 - cathar's repair ahead of APL (`two_pass_cathar_repair_for_apl`, off;
   `modules/cathar_repair_apl.py`): the group's click, crackle, clip, dropout
   and hum events (`strategy["cathar_repair_map"]`, its own key so no other
@@ -1771,7 +2031,8 @@ Known gaps:
   `auto_cathar_repair_for_apl` (off) engages it in `auto` only, on APL
   groups whose map has a spanned event (`modules/two_pass_cathar_auto.py`:
   `engaged`, `for_render` at `_render_now` and `render_incumbent`); explicit
-  `auto_pure_linear` and one-scene tapes keep their bytes.
+  `auto_pure_linear` keeps its bytes, and so does a one-scene tape that runs
+  the plain single pass.
 - `two_pass_rule_damage_cathar` stays off until the ear confirms it.
 - APL's music stem path is not used inside a group.
 - Setting presets (`two_pass_candidates`, `two_pass_presets`,
@@ -1803,7 +2064,7 @@ Known gaps:
   a child per file. Tests: `tests/unit/test_two_pass_search.py`.
 - Bounded tracked print (`tracked_print_bounded`, off; variant V2 of
   `D:/ai_restore_work/v151_v2_confirm/SUPPRESSOR_DULLING.md`): screen 07's
-  trip was the 12 dB raise overestimating top-band noise (SOTI -6 to -9 dB at
+  trip was the 12 dB raise overestimating top-band noise (HT08 -6 to -9 dB at
   9-12 kHz). On, `reference_suppress.max_raise_db` caps the hiss scale and the
   SPP raise at `tracked_print_max_raise_db` (3) and `spp_band` holds the SPP
   raise to one at and above `tracked_print_spp_max_hz` (8000). The bounds join
@@ -1847,7 +2108,8 @@ Known gaps:
 Two speed switches keep the output byte for byte (the user's rule: speed
 work only when the decoded audio is identical, each proven):
 `separator_cache_enable` keeps the separator model loaded between a file's
-renders (`modules/separator_cache.py`, released at the file's end), and
+renders (`modules/separator_cache.py`, released at the file's end; a
+two-pass tape holds every model it loaded until that release), and
 `two_pass_concurrent_cathar` queues the cathar renders on a worker beside the
 APL ones (`modules/two_pass_concurrency.py`, log lines `[G<n>]`), counted by
 `batch_jobs.concurrent_render_ram_gb`, the one place for that RAM; a render
@@ -1858,13 +2120,38 @@ decoded samples, never WAV bytes: libsndfile's `PEAK` chunk carries a time
 stamp, so two identical renders never share a sha256 (`docs/configuration.md`,
 "Model cache" and "Concurrent cathar renders").
 
-The first end-to-end run was Tele7abc + Gaudeamus5 joined, 120 s. The ear
+`two_pass_parallel` (on, `modules/two_pass_parallel.py`) is the same kind of
+switch: every whole-tape cathar candidate may run beside the incumbent, or
+beside the APL candidates when the memory frees up only after it
+(`_late_alternates`), and the plain APL candidate's CPU prep beside a cathar
+incumbent (`prep_serves`: a candidate with overrides renders in a child,
+which cannot read this process's job share, so it gets no prep and reserves
+no second APL peak), group cathar may start beside the incumbent
+when region candidates are off, the job cache
+(`modules/two_pass_stage_share.py`) reuses identical scan, pre-conditioning,
+neural, quantile-print, ffmpeg and cathar results, a two-pass tape keeps
+each loaded separator (`separator_cache.hold_job`), a candidate proven to
+be the incumbent (`modules/two_pass_skip.py`) reuses that audio as a tie,
+group files are prepared and scanned beside the incumbent, and the gate
+may judge candidates and groups in parallel after reading the source once
+and sharing its STFT. Off is serial. A unit test that stubs `_pass_two`
+still reaches `_early_groups`, which opens the tape WAV; stub that
+prepare too, or take the serial schedule. Proof:
+`tests/unit/test_two_pass_parallel.py`,
+`tests/unit/test_two_pass_parallel_round2.py`,
+`tests/unit/test_pass2_speed.py` and `scripts/check_two_pass_identity.py`.
+Verified repair keeps one process pool for all waves of a repair
+(`modules/verified_pool.py`) and settle scans each array for clicks once
+(`verified_settle._scanned`); both give the same samples.
+
+The first end-to-end run was HT01 + HT17 joined, 120 s. The ear
 picked cathar for the speech group and APL for the choir.
 
 ## Model Switch Candidates (2026-12-02, off)
 
 `modules/model_switch.py` puts a candidate model in the neural stage's place
-(`neural_model_switch`) and two-pass presets for it (`two_pass_model_candidates`):
+(`neural_model_switch`) and two-pass presets for it
+(`two_pass_model_candidates`):
 
 - `deepfilternet3`: `modules/dfn_denoise.py` runs the official ONNX export
   with a NumPy port of libDF (STFT, ERB and complex features, look-ahead,
@@ -1874,7 +2161,10 @@ picked cathar for the speech group and APL for the choir.
   does not. RTF about 0.03 on CPU or GPU.
 - `historical_music`: the two-stage U-Net in `tools/historical-denoise`,
   started as a subprocess; a regression model (not a mask), CPU only on
-  Windows, RTF about 1.2-1.5.
+  Windows, RTF about 1.2-1.5 before 2026-12-07, when each 5 s segment got a
+  window with 8 s of real context either side (21 s at most, sized to the
+  real span in whole hops; about 4x the model time on long files;
+  `tests/unit/test_historical_context.py`).
 
 Both fall back to the chain's model when absent and keep the stage cache out.
 The older `apl_use_deepfilternet` path tripled programme deviation on 50 real
@@ -1920,17 +2210,17 @@ captures; the candidates enter only where the ear confirms them per region.
   dropout depths in dB, crackle impulses per second. `event_repair` places
   each on 0-1 through `SEVERITY_SCALES` (from the detector's threshold to
   an upper end). Since `fix/severity-scales` (5f93f1b9, 2026-12-03) the
-  tops are measured on the maps of 41 IA clips and the four Tata tapes:
+  tops are measured on the maps of 41 IA clips and the four Gold tapes:
   click 10 to 30 sigmas and crackle 2 to 12 a second (log), clip 0.05 to
   6 dB, dropout 20 to 60 dB. Raw click p95 was 22.9 sigmas (max 71), so
   100 left 60 % of the scale unused; half the crackle spans sit at the 2 a
   second floor; dropouts are bimodal (21-26 dB, mutes at 60-100 dB). An
   empty (0-sample) IA source maps to no events. How hard a top-severity
   event is repaired is a judgement call pending the ear.
-- `two_pass_wow_correct` never fires on the Tata tapes or the IA clips
-  (2026-12-03): `WHINE_PROMINENCE` 16x refuses Tele7abc's 14-15x line,
-  `MIN_LOCKED_SHARE` 0.5 refuses Gaudeamus5 and SOTI (locked 1-5 % of a
-  scene), Vaccin has no whine, and `MIN_WOW` 0.02 % RMS refuses the IA
+- `two_pass_wow_correct` never fires on the Gold tapes or the IA clips
+  (2026-12-03): `WHINE_PROMINENCE` 16x refuses HT01's 14-15x line,
+  `MIN_LOCKED_SHARE` 0.5 refuses HT17 and HT08 (locked 1-5 % of a
+  scene), HT10 has no whine, and `MIN_WOW` 0.02 % RMS refuses the IA
   whines, steady at 0.005-0.01 % (the capture chain's). The campaign does
   not screen it (a tie by construction); it stays off. The defect map's
   `WOW_MIN_CENTS` (0.6 %, 1.5x the 0.4 % deck ceiling) stands: faint tones
@@ -1939,7 +2229,12 @@ captures; the candidates enter only where the ear confirms them per region.
   e0d60e31): false alarms 13 to 0 of 455 realistic-v2 files and 30 to 3 of
   238 IA excerpts; 69 of 100 found under a laid-on 2:1 compander. The
   `breathing` fixtures are undetectable by construction (breath 13-17 dB
-  under the hiss). See `docs/configuration.md`, "Defect map".
+  under the hiss): re-checked 2026-12-07, their floor stands 0.17-0.39 dB
+  higher under the loud frames (the injection, recomputed), the free band
+  reads 0.01-0.39 dB, and the 451 negatives' own wobble reads a median
+  0.35 dB (p90 1.86), so no threshold separates them; the realistic-v2
+  pump row is 0/5 found, 0/455 flagged. See `docs/configuration.md`,
+  "Defect map".
 - realistic-v2's default classes cannot test the pump or the wow detector:
   `breathing` sits 13-17 dB under the hiss and the transport classes' wow is
   0.35 % RMS, under the map's 0.6 %. Measure them on the opt-in classes
@@ -1965,6 +2260,28 @@ captures; the candidates enter only where the ear confirms them per region.
   larger than the tape noise's 3 dB wobble, and 15 s clips hold too few loud
   passages. Next: a lift well over the wobble on longer clips, or tape noise
   without it. The detector is unchanged (`docs/configuration.md`).
+- `breathing_v2` (2026-12-07, `--breathing-v2 N`, seed + 7, opt-in; the
+  default set keeps its bytes): the hiss lifted 6-12 dB at the peaks, 0.5
+  dB per dB, 0.2-0.5 s release, 15 s clips. `breathing`'s 0.17-0.39 dB lift
+  sits under a clean file's wobble (median 0.35, p90 1.86 dB); this one is
+  audible. On 30 fixtures the residual over 4 kHz reads 3.1 dB (-1.9 to
+  5.9) loud over pause; `defect_pump` per file found 3/30 (17 misses under
+  the 2 dB lift, 10 over the 2.5 dB spread), false alarms realistic-v2
+  0/455, IA 3/238. The slow release lifts the pause median the lift is read
+  against (`docs/configuration.md`). Detector unchanged.
+- No pump reader finds `breathing_v2` (study 2026-12-07; best 9/30 with at most
+  1/455 realistic-v2 and 3/235 IA false alarms): the bank's tape noise
+  is 30-50 dB down above 13-15 kHz, Piper speech reaches 11 kHz with its own
+  noise rising per word, and `modnoise` correlates 0.76-0.93 with the
+  programme above 11.5 kHz. Do not search that set again.
+  `--breathing-v2-fullband N` (seed + 8, opt-in) fills the tape noise to
+  20 kHz (`full_band_noise`, 6-10 kHz level, -3 dB/octave from 10 kHz).
+  There `defect_pump_fullband` (off; `modules/defect_pump_fullband.py`:
+  14-20 kHz over its minimum statistics, against a 29 dB/s peak follower of
+  the programme; lift 2-8 dB, r >= 0.35, slope 0.15-0.6, spread under 10 dB)
+  finds 26/30, 28/30 held out (seed 5151), 0/455 realistic-v2 (`modnoise`
+  a negative, 0/5), 1/238 IA. Asked only where `defect_pump` finds none;
+  off keeps every map and its digest.
 - cathar `dehum` is not local: its adaptive tracker reads the whole file,
   so dehum run on chunks differs from the whole-file run by -45 to -55
   dBFS. The hybrid therefore runs dehum on the whole file and splices only
@@ -2020,3 +2337,402 @@ Read it before measuring hum again. No holdout clip was used.
   b135eaf9 (its line and speed gates are off; 268779d2 and 4a3d16d2 are
   merged), `fix/hum-cancel-own-evidence` ec631608, and
   `fix/mains-notch-measured` (no commits yet).
+
+## Hi-Fi/linear track flips (2026-12-07, off)
+
+- `modules/track_flip.py` reads a flip from pass 1's floor rows: the 2 s
+  medians either side show the 12-16 kHz floor falling 12 dB or more
+  against the 3-8 kHz floor while that floor rises 8 dB or more (or the
+  reverse). A span is linear-only when its 12-16 kHz floor sits 12 dB or
+  more under its 3-8 kHz floor; a tape with no flip is never marked.
+- Measured on 400 synthetic floor-row tapes with programme steps, tilts and
+  dropouts: 389 of 400 flips found within 1 s (the misses: flips onto a
+  Hi-Fi scene whose floor already stood near the linear hiss), and 0 false
+  alarms on 200 tapes without a flip (`tests/unit/test_track_flip.py`).
+  384 before the end fix: near either end the medians read only real rows
+  (at least 0.5 s). A head span before a first flip to Hi-Fi also needs
+  its floor 8 dB over the wide span after it; of two same-way flips in a
+  row the stronger stands; events start at `row * hop`, pass 1's row start.
+- `two_pass_linear_hiss_cap` (off; `two_pass_linear_hiss_cap_hz` 12000)
+  holds the tracked print's factor at or under one there on linear-only
+  frames; it needs `two_pass_tracked_print` (alone, or with control
+  curves only, the factor is all ones: the config warns and turns the cap
+  off; review fixes 4). Repair group maps carry the map's `repair_settings`
+  digest, without `track_flip`'s constants, so the cap misses no neural
+  cache. Screen flags (cap plus tracked print):
+  `D:/ai_restore_work/v152/flags_LINCAP.txt` (prepared, not queued).
+- No Dolby B flag: speech's soft, bright fricatives raise the high-band
+  share as the level falls, like an undecoded track, so it would fire on
+  clean speech (`docs/configuration.md`).
+
+## Two-pass v2 in v1.5.2 (2026-12-07, all off)
+
+Every key below is off by default, so every output keeps v1.5.1's bytes,
+and waits for its screen in the v1.5.2 campaign (the screen IDs are the
+`switches()` table in `D:/ai_restore_work/v152/collect.py`; the rule is in
+the output-quality-harness skill, "v1.5.2 screens"). The release notes
+(`docs/releases/v1.5.2.md`) hold every number.
+
+- Verified repair (`two_pass_verified_repair`, off): the planned candidates
+  repair every audible mapped click, crackle, dropout, clip run and hum
+  span once on the shared pre-conditioned whole-tape source, keep a
+  clearing residual attempt (ear check
+  `verified_guard.clears_audible`), skip the engines' own repairs of
+  those events, learn the noise print after it, and repair again any
+  event the denoise unmasks (`modules/verified_repair.py`). Each event
+  is tried on a bounded window aligned to the click NMR frames; only
+  changed samples are written back. Independent windows run in parallel.
+  Planned APL and cathar share one repaired source under a per-target
+  lock and an atomic publish (`modules/verified_cache.py`). The waiter has
+  no time limit of its own: a mapped dropout of 7.4 s (a pause in a concert
+  clip) took one core 70 minutes in the dense AR solves, past the old hour,
+  and the waiting candidate was lost. A join less
+  consistent than the original is refused for every kind. A falsely
+  detected span that does not clear is refused, so clean audio stays
+  bit-identical outside the true events. An over-wide crackle span is
+  trimmed to its dense click cluster. A click on a clip or dropout span
+  is left for that repair. A leftover click or crackle is retried from
+  the original widened span. New audible clicks at a span edge are
+  settled (`modules/verified_settle.py`); when no retry works, the repairs
+  beside them go back to the original samples if the count then falls:
+  each on its own first, the nearest to a click before the others, then
+  with the events that share its samples, then together, and never when
+  another mapped event gets louder (undoing a dropout put 31 dB of an
+  overlapping, already silent crackle back). Of 400 synthetic files with
+  dense mixed defects 42 kept such a click before and 24 after: in the six
+  checked, the original's own dropout edge, masked before by a neighbour
+  now repaired, clicks as well.
+  The rest kept their bytes. The map under
+  `verified_repair_map` and `defect_map` is always the source's own
+  timeline: `verified_repair._map_of` is the one place that applies the
+  azimuth shift, so never store a shifted map there. From 0.2 ms of delay
+  the unshifted map repaired nothing. The unmask pass adds the move of
+  cathar's own azimuth stage, read from its input and output
+  (`modules/verified_lag.py`): where the pre-conditioning delays one
+  channel by a misread skew, cathar moves the other about as far (0.52 ms,
+  then 20 samples). One pool serves a whole repair
+  (`modules/verified_pool.py`) and a retry rescans only the blocks it
+  changed: the 434 s HT08 tape took 79-81 s instead of 132-156 s on a busy
+  PC, same samples. Raise `verified_cache.REVISION` with any change that
+  can write other samples. Short digital-mute dropouts
+  (1-2 ms floor frames) are kept by the map without lowering the 3 ms
+  ordinary-hole floor (`defect_levels`, revision 4). The incumbent is
+  never changed. Measure with `scripts/measure_verified_repair.py`
+  (`--detected` uses the real map; defects painted by
+  `measure_verified_inject.py`, scored by `measure_verified_score.py`). It
+  reads the checkout's `artifacts/realistic-v2`, which is not tracked: a
+  worktree without it needs `--clean-root`. The module map is in
+  `docs/architecture.md`.
+- Whole-tape repair and print (screens AB, RBP, GAP):
+  `two_pass_whole_repair` carries the defect map's click, crackle, clip and
+  dropout events into the incumbent single pass, so the repair runs only at
+  those spans. `two_pass_repair_before_print` is scoped to its own key
+  (`two_pass_whole_repair` no longer turns it on); it needs
+  `two_pass_defect_repair` and reaches the incumbent's print and the model
+  switch children's prints. The pause floor's `hiss_shelf` print, the burst
+  ceiling and the sibilant guard still read the unrepaired source.
+  `two_pass_defect_repair` alone tripped 1 strict (screen 01) and stays off.
+- Event repair (`modules/event_repair.py`): dropout edges refined to the
+  sample (a 20 ms hole on music 9.7 to 32.9 dB SNR), touching gaps and
+  neighbours within 2 ms merged, gaps before crackle, damage indexed once
+  (16,000 clicks 65.4 to 15.2 s). The similarity copy past 80 ms
+  (`two_pass_gap_similarity`, `modules/gap_similarity.py`) refuses a
+  non-finite score, copies one stretch into every channel and never from
+  another event. Its `MIN_SCORE` stays 0.6: speech copies scored 0.67-0.85
+  at -4 to 0 dB, and no real corpus gap has settled it yet (the gap audit
+  found gaps only in `gutsy-subs`).
+- Control curves (screens A, AB): `two_pass_control_curves` with
+  `two_pass_control_table` set the suppressor per frame from pass 1's
+  route and hiss audibility. The table ships all-zero, so A and AB wait
+  for a non-zero `control_table.txt` line. The curve glides over a piece
+  join (0.4 s ramp, odd kernel, only within 0.4 s of a join); the hiss
+  median is odd and NaN-aware. The table parser is strict
+  (`modules/control_table.py`: NaN, inf, doubled knobs or cells and `1_0`
+  refused); a malformed table logs a WARNING and falls back to the
+  shipped one. `two_pass_control_audibility` `ear` bins by the hiss's
+  weighted excess at the listener's level, edges 0/35/42 dB (0/6/15 put
+  99.5 % of rows in `loud`); a no-op while the table is zero. A tape pass 1
+  reads as one scene now writes its timeline, so the single pass follows
+  the curves and the tracked print: a one-scene screen made before v1.5.2
+  is not comparable.
+- Control curves glide 5: with the wow warp on, piece edges are mapped
+  through `warp.inverse` before clamping `per_frame` to the piece's raw-tape
+  rows.
+- Tracked print (screens TPB, LINCAP): `tracked_print_bounded` caps scale
+  and SPP raise together at 3 dB, under 8 kHz, ramped over 0.4 s; scene
+  weights are held sparse (a 3 h, 200-scene tape built 2.2 GB dense).
+  `two_pass_linear_hiss_cap` needs `two_pass_tracked_print`.
+- Hum subtraction (`two_pass_hum_subtract`, screens HUM, HUMWOW;
+  `modules/hum_subtract.py`): up to 16 drifting mains harmonics in pass 1's
+  hum spans, subtracted, never notched; APL only. The incumbent's map now
+  carries the hum spans (the first HUM screen reached group renders only,
+  so it measured nothing where the incumbent stood). A note guard caps
+  each harmonic at the span's quiet hum plus 3 dB; the cap rises frame by
+  frame with the rise common to every harmonic, and a rise stands only
+  where its run keeps the hum's phase across its edges. Hum on part of a
+  span is read at the 75th percentile and capped per 3 s block (0.0 to
+  54-56 dB removed). Known limits, measured: a hum step whose phase jumps
+  about 90 degrees or more (mains jump, tape edit, capture switch) is held
+  at the quiet cap (removal -1.3 dB, not -56): under-subtracted, never
+  eating programme; jumps to about 45 degrees pass; about 7.5 % of random
+  50 Hz bass notes (6 of 80) still read as hum and are subtracted; a run
+  covering the whole span has no edges and is always kept. Two guard
+  versions were held for eating programme (ee13c2c7: held notes;
+  c08a573f: bass notes lifting the rise).
+  Hum evidence (rounds 9-13, 2026-12-07/08): persistence is streamed over
+  the whole span (up to 600 s, 30-frame blocks); a fundamental whose 1 s
+  levels follow the programme above 400 Hz (r over 0.6 where it moves
+  6 dB, 8 frames at least, on the third harmonic too) is a note, not hum.
+  Each 30 s block reads its own fundamental, anchored on the median of
+  the blocks' supported fundamentals (`consensus_f0`), each block within
+  0.2 Hz of its neighbour; a line stands 10 dB over its block median or
+  over its bin's 25th percentile across 4 s frames (`quiet_power`), and
+  one more low harmonic must peak there. Pitfalls each round fixed: a bass
+  partial on 98/196 Hz pulling a free block to 49 Hz, a held note
+  0.25-1.5 Hz off in the middle block taking the anchor, a decaying bass
+  line hiding hum 15-25 dB over noise. Still taken: a note within 0.27 Hz
+  of a drifted hum; refused: 10 dB odd-only hum under speech.
+  `TapeEvidence` locks per span and pickles (output identical).
+- Head-switch buzz (`two_pass_buzz_repair`, `two_pass_buzz_template`,
+  screens BUZZ, BUZZT; `modules/headswitch_buzz.py`): a train is decided by
+  the comb and a fold that holds in each third of 2 s and lands once on
+  every field (mod 2 and 3; half and two-thirds folds under the field
+  fold), so clicks and 25/75/100 Hz trains read none. Under wow the phase
+  is a quadratic per field index (3 fields either side, 6 where they
+  disagree); since round 6 a field moves off the fit only where the signed
+  glitch score backs it, and fields on one peak are not merged. A zero
+  retrack radius turns tracking off. The template is skipped on programme
+  with no pauses.
+  Buzz fill guard (rounds 8-12): each head's fills are read against the
+  head's median change over all its fields; a fill against its sign, off
+  its shape by 2x, or over 3x its size keeps its audio. The median may
+  move one sample, each shifted copy scaled by its own energy; a change
+  the unmoved median explains (either sign) to half the change's size
+  keeps the unmoved scale, and a non-finite median energy refuses
+  nothing. Synthetic sweep (175,680 cases): misread fields 33,554 (r10),
+  15,210 (r11), 2,501 (r12), 1,269 (r13: the earlier shift decides where
+  it fits 1.5x closer; the later one cannot, it is round 10's fs/2
+  opposite transient). A NaN in the fills' context leaves the span
+  unrepaired. A head with under `MIN_FIELDS` fields
+  refuses nothing; the template test reads -22.03 dB in every round.
+- Notches by span (`two_pass_notch_spans`, screen NOTCH;
+  `modules/notch_spans.py`, `modules/notch_spans_pre.py`): APL's surgical
+  and post-denoise mains and CRT notches, and the pre-conditioning ones,
+  act only in pass 1's hum and whistle spans (+0.5 s, 100 ms ramps); a
+  notch with no span is not rendered. The resonance notch stays whole.
+- Model switch (`two_pass_model_switch`, `two_pass_model_candidates`,
+  screen MODEL): a missing or failing switched model is left out (never
+  the chain's model under its name); DeepFilterNet3 serves speech only and
+  the historical denoiser music only (`model_switch.serves`). The
+  historical U-Net reads 8 s of context either side (about 4x slower).
+- Wow (`two_pass_wow_correct`, screen WOW, and `two_pass_wow_hum_confirm`,
+  which waits for the WOW screen; `modules/wow_correct.py`,
+  `modules/wow_hum.py`): the tape's own line whine is the time base, never
+  programme pitch. Measured on synthetic speech: speech pitch confirms at
+  most 15 of 158 wowed scenes and the held-partial runs 19 of 158, so
+  neither can confirm wow on speech; the strongest mains harmonic on the
+  tape (2nd-6th, z >= 6, slope 0.5-2) confirms 30 of 52 scenes that carry
+  hum and 0 of 1,000 nulls. The whine tracker loses lock at 0.3-0.5 % wow
+  below about 14 dB SNR. Wow now also corrects a one-scene tape (7 of 11
+  IA wow clips); both keys are in `SINGLE_PASS_KEYS`. No Gold scene has
+  wow, so the WOW screen runs on its own set (`WOW_MATERIAL.md`).
+  On 30-60 s scenes a hum and a whine wobbling on their own at rates
+  within 10 % read z 3-9; only the slope range and the 20 ms lag check
+  refuse them, so never loosen either
+  (`tests/unit/test_wow_hum_null_guard.py`).
+- Wow fixes 3 and 4: overlapping scenes are refused (WARNING, source kept,
+  stale `wow_warp.npz` removed); a multi-scene tape with no scene holding wow
+  reads its source and keeps no corrected copy.
+- Suppressor (`modules/suppressor_gain.py`; screens C, C2, D, OMLSA,
+  OMLSAP, MASK): `suppress_cepstral_smoothing` with
+  `suppress_cepstral_soft_prior`, `suppress_omlsa_gain` with
+  `suppress_omlsa_soft_presence`, and `suppress_masking_floor`. After the
+  literature fixes (OM-LSA's prior reads G_H1 without the gain floor,
+  Cohen 2001; cepstral c(0) takes Euler's constant) the soft prior and
+  soft presence move the programme only 0.04 and 0.01 dB; the soft guard
+  reads context across block edges, so results do not depend on block
+  size. Before v1.5.2 cepstral and OM-LSA tripped 13 strict each (all on
+  `hiss_prog_kept_soft_db`) and the masking floor 7 material, 18 strict.
+- Clipping verdict (`declip_verdict`, `count` keeps the bytes; screens
+  CLIPV for `plateau`, CLIPA for `analog`): `plateau` fires only on a flat
+  run 3 runs hold at a polarity's top, read at the source's own rate on
+  the raw signal, and puts `adeclip` before the DC blocker; overshooting
+  crests, squares and quantised crests are not clips. `analog` reads a
+  rail's pile-up in the amplitude histogram, falling back to `count` where
+  a coarse quantiser leaves too few bins. cathar's declip keys
+  (`cathar_declip_first`, `cathar_declip_threshold_mode` `detected`) wait
+  for DECLIPF and DECLIPT.
+- Clipping verdict fixes 6 and 7: a pedestal holds `SETTLE_S` (64 samples
+  at 44.1 kHz, timed from the rate; 4 after a ramp or step) within a
+  noise-aware tolerance (max of `FLAT_TOL` x level and 6x the robust noise,
+  capped at 1e-3), and its settled level must not sit under zero; a held
+  step under 0.1 of the rail run is a staircase slope. Fix 8
+  (`_cut_short`): the short hold needs the last arrival move at least 0.9
+  (`CUT_SHARE`) of the move before it, so a rail that cut the edge
+  mid-step needs the full hold and stays a clip (1 kHz clips with the
+  other rail at 0.0 or 0.05 read clipped again; `declip_threshold.py` at
+  100% coverage). Identity tests pin v1.5.1 with the v1.5.2 keys off; an
+  18 s HT01 CPU render at defaults matched v1.5.1 byte for byte in
+  `auto_pure_linear` and `cathar`.
+- Clipping verdict fixes 9-11 (plateau/detected modes only, defaults
+  unchanged): a cut landing after `STEADY_MIN` 16 steady moves is a ramp; a run
+  whose
+  side's parabola fit crests inside it by `OVERSHOOT_SHARE` 0.1 of the fall
+  is never a pedestal (sample-rate-locked clips); a staircase side
+  (`STAIR_STEPS` 3 equal steps, equal holds of 2+) settles where it ends.
+  Sweep harness: 23,625 cases, fix 9 6,555 wrong, fix 10 4,715, none fix 9
+  had right changed. Fix 11: the vertex window (-1.5 to -2 x span) reaches
+  past the run on purpose (to the run only: 282 clips regress); NaN/inf
+  samples are set to 0 (`_finite`). The verdict code also sets cathar's
+  `detected` `-t` (`channel_thresholds`).
+  Keep sweep/runtime processes under ~4 GB of commit:
+  a 3 h stereo float64 run committed 17 GB beside the render campaign;
+  time 10 minutes and extrapolate.
+
+## Whole-tape PLAN candidates
+
+For the PLAN comparison set `two_pass_region_select` and both gate keys
+(`two_pass_gate_strict`, `two_pass_gate_defects`) to true. Use the shipped
+`two_pass_region_candidates` (`planned_hiss_light`, `planned_hiss`,
+`planned_hiss_deep`, `planned_apl`, `planned_cathar`). Leave
+`two_pass_engine_candidate` and `two_pass_engine_ear_pick` off; region
+selection ignores both, so a copied old config renders no bare section
+(`two_pass.engine_candidate_on`, `_wants_ear_pick`). Leave group
+presets, search and model switching off. Leave the global repair key off so
+the incumbent remains the reference.
+These are the shipped defaults since v1.5.2 (the
+user, 2026-12-24: the planned two-pass must be the default). A screen trip
+is a defect to fix and rescreen, never a reason to switch them off. A test
+of the older group path uses the `group_engines` fixture
+(`tests/unit/conftest.py`), or it starts real child renders and hangs.
+
+### Planned hiss versions (2026-12-24)
+
+`modules/planned_hiss.py` cuts three versions from the finished incumbent;
+`modules/planned_hiss_gain.py` holds the gain. Facts that shaped them:
+
+- Another engine or preset render almost never beats the incumbent: it moves
+  the soft programme and trips a kept-highs guard. A gain of at most 1 on the
+  incumbent's own samples, 1 wherever the source is over its own floor, cannot.
+- A pause cleaned far below the speech beside it trips the pump guard. Hence the
+  balance limits (1.5, 3.5 dB, none) and three strengths; the gate picks per
+  region, and the light one wins where the strong ones trip.
+- Never cut lone cells or cut below the threshold in quiet: the first rings,
+  the second is dead air for no audible gain.
+- A mapped dropout is mostly a gap between words (197 of 212). Fill only what
+  `verified_dropouts.damaged` proves, and prove it on the source: the
+  denoised output has already softened the hole. After a fill, solve the join
+  again (`verified_joins`), or settle undoes the fill for the click it leaves.
+- `planned_apl` is the APL render with `pause_floor_hf_cut_db` 14.9 and nothing
+  else. A programme release of 8 dB beside it won the same scenes but gave noise
+  back: DNSMOS BAK fell 0.022 on a choir (017), past the learned veto. The app
+  has no learned veto, so check `speech,mos` on whole tapes before a preset
+  joins the list.
+- A region the whole-tape check refuses steps down its own gate winners
+  (`two_pass_whole_gate._step_down`) before it returns to the safe version.
+- Raise `planned_hiss.REVISION` when the gain changes, or a resume reuses the
+  old versions.
+- The success test, fixed before the first render, and its results:
+  `docs/two_pass_gain_test.md`.
+
+A `config.yaml` copied from v1.5.1 keeps PLAN off: it writes
+`two_pass_region_select: false` and the old candidates, and with no gate key
+named both new gates default to off, so it decides as v1.5.1 did
+(`two_pass_presets.older_gate_defaults`). Its `two_pass_presets` table goes
+over the shipped one by name, so the planned names always resolve.
+`tests/unit/test_v151_config.py` loads the real v1.5.1 file.
+
+Only `two_pass_region.region_candidates()` says which versions a run compares:
+never read `cfg.TWO_PASS_REGION_CANDIDATES` elsewhere. `auto` takes both
+engines, whatever engine it routed the tape to; explicit `cathar` and
+`auto_pure_linear` take their own. The mode comes from
+`two_pass_cathar_auto.current_mode()`; outside a run nothing is filtered. A
+blank or invalid list is the shipped one (`two_pass_presets.REGION_CANDIDATES`),
+`[]` is none.
+
+A one-scene region makes the incumbent carry the maps of any defect-map key
+that is on, so those keys reach one-scene tapes now. No ear screen or timing of
+one-scene regions exists yet (2026-12-24).
+
+Once the incumbent is rendered, a recoverable error never fails the file
+(`modules/two_pass_fallback.py`): a failed group or cluster gate keeps the
+incumbent for its groups, any other failure of pass 2 ships the incumbent
+whole. The WARNING ends in "fell back to the single pass"
+(`two_pass_fallback.FELL_BACK`). Such a run is not a PLAN result: the
+confirmation driver and the report refuse it
+(`scripts/fallback_renders.py`).
+
+An optional whole-tape version short of memory
+(`modules/two_pass_region_memory.py`): the parent's separators are released
+before a planned APL child starts (the child's own load retries cannot help
+while its parent holds the VRAM), an out-of-memory render runs once more
+after the tape's other renders ended, and a second failure fails the file
+with a message naming `two_pass_region_select`. Never leave the version out
+with a WARNING instead: the output would then depend on the free memory. A
+child's allocator text sits in the `CalledProcessError` its RuntimeError is
+raised from, not in the RuntimeError's own message. The first try and the
+early preparation run as `two_pass_stage_share.optional_work`: the stage
+share hands a fatal failure to every waiting caller, and without the mark an
+optional render short of memory failed the first render that waited for it.
+
+`stage_share/<uuid>` and `two_pass/apl_prep/<name>/<uuid>` belong to one run.
+`two_pass_stage_share.job` removes them at its end and sweeps leftovers at
+its start. A preparation that failed for another reason than memory keeps
+its folder until then: removed at once, the file its error names would read
+as vanished and fail the tape (`memory_guard.is_vanished_work_file`).
+`modules/two_pass_disk.py` warns before pass 2 when the drive looks too
+small (20 float WAVs per whole-tape render, measured on one tape).
+
+Two keys came with `planned_cathar` (2026-12-24, from tape 004's one
+strict trip, `hiss_prog_kept_soft_db` -12.32 against -10.89):
+
+- `cathar_azimuth_exact` (`modules/cathar_azimuth.py`): `cathar azimuth`
+  0.8.0 adds its lag to the sample index in float32, so past 2^24 samples
+  (380 s at 44.1 kHz) the right channel becomes a sample-and-hold, at a lag
+  of 0.00 too: +11 dB
+  at 6-10 kHz and +19 dB at 10-16 kHz on tape 004. A group cut from the
+  tape is short and escapes it, which is why the bare-section render won
+  where the whole-tape one lost. `dewind`, `decrackle`, `inpaint`,
+  `deplosive`, `repair`, `denoise`, `deesser` and `dehum` read clean on a
+  1500 s file against its last 200 s. One key covers `cathar` mode, every
+  two-pass version and `physical_repair` (all take
+  `cathar._cathar_azimuth_step`). It is on by default, confirmed by the
+  ear on 2026-12-24 (12 long tapes, no material trip; the table is in
+  `docs/configuration.md`); off, the fault reaches `cathar` mode and
+  `physical_repair` again. What the confirmation taught:
+  - Interpolate a fractional delay with a windowed sinc, never a straight
+    line: at 0.35 sample the line takes 6 dB at 16 kHz off one channel.
+  - The flat read is for faulty files only (past 2^24 samples, no dead right
+    channel; a dead left one leaves the right as the programme). On short
+    clips it brings back hiss the line had hidden, and 3 of 113 IA clips
+    tripped.
+  - Any change ahead of the noise print can swap which six pauses it learns
+    from, and that alone moves the pause tail about 1 dB. Before blaming the
+    change, render once with the old pauses forced (patch
+    `cathar._stitched_picks`).
+  - More audible clicks after a hiss is removed may be uncovered ones:
+    compare the click's own peak on both sides.
+  - `declick` takes 40 to 90 minutes on a 32 to 35 minute tape with many
+    clicks (003, 009).
+- Long-file check of every stage (2026-12-24): repeat a 2^21-sample tile for
+  an hour and compare each period with a three-period cut. The mono-below
+  stage is identical. `dewow` has the azimuth's fault from 190 s on
+  and cuts the file at 2^27 samples, so it is skipped past 2^23
+  (`cathar.DEWOW_MAX_FRAMES`). `declick` drifts slightly (-58 dB at 26
+  minutes) and slows down faster than the tape grows. Our numpy/scipy
+  stages and the FFmpeg chains hold. The table is in
+  `docs/configuration.md`, "Which stages hold on a long tape". Check any new
+  cathar stage the same way: an error that grows with the position is the
+  fault, a constant one is filter state or block phase.
+- Run a cathar command through `run_command_with_progress`, never a bare
+  `subprocess.run`: it registers the process, so a stop reaches it, and has
+  no fixed time limit. It returns what the command printed.
+- `two_pass_scene_suppress` (`modules/scene_suppress.py`, on in
+  `planned_cathar` only): the reference suppressor held off a scene cluster
+  neither the tape's print nor its own sits 18 dB under. The prints
+  alone were not the cause: before the azimuth fix no own print cured the
+  scene. `docs/configuration.md` has the numbers.
+- Result: tape 004's whole-tape `hiss_prog_kept_soft_db` went from -12.32
+  to -10.02 (shipped -10.89) with no strict trip, and tapes 002, 007, 012
+  and 014 have none either. `planned_cathar` newly won one group on each of
+  004, 002, 012 and 014. 007's right channel is dead, so nothing moved there.

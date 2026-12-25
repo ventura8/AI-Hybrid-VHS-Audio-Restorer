@@ -37,6 +37,7 @@ def test_a_failed_render_is_recorded(world, monkeypatch):
 
 def test_main_exits_non_zero_after_a_failed_render(world, monkeypatch):
     monkeypatch.setattr(driver, "busy", lambda: [])
+    monkeypatch.setattr(driver, "IDLE_RECHECK_S", 0)
     monkeypatch.setattr(driver, "run_steps", lambda ctx, out, tag, args: ctx.render_failures.append("cand_x"))
     argv = ["--incumbent-repo", str(world["incumbent"]), "--night-root", str(world["night"]), "--work-root", str(world["work"])]
     world["work"].mkdir(exist_ok=True)
@@ -59,7 +60,7 @@ def test_eta_logs_each_new_count(world, monkeypatch):
 
 def test_wait_idle_waits_for_other_jobs(world, monkeypatch):
     ctx, _args = _ctx(world)
-    answers = iter([["python restore_audio_hybrid.py x"], []])
+    answers = iter([["python restore_audio_hybrid.py x"], [], [], [], []])
     monkeypatch.setattr(driver, "busy", lambda: next(answers))
     monkeypatch.setattr(driver.time, "sleep", lambda seconds: None)
     driver.wait_idle(ctx, False)
@@ -70,8 +71,9 @@ def test_wait_idle_waits_for_other_jobs(world, monkeypatch):
 def test_busy_reads_the_process_list(world, monkeypatch):
     ctx, _args = _ctx(world)
     out = "python restore_audio_hybrid.py a\npython -m scripts.confirm_two_pass_presets\n"
-    fake_run(monkeypatch, lambda cmd, **kw: SimpleNamespace(stdout=out))
+    fake_run(monkeypatch, lambda cmd, **kw: SimpleNamespace(stdout=out, returncode=0))
     monkeypatch.setattr(driver, "tool", lambda name: name)
+    monkeypatch.setattr(driver.processes, "on_windows", lambda: True)
     assert driver.busy() == ["python restore_audio_hybrid.py a"]
 
 
@@ -103,7 +105,7 @@ def test_rv2_root_runs_the_step_on_the_joined_set(world, monkeypatch, tmp_path):
     scores = json.loads((out / "rv2joined_reference.json").read_text(encoding="utf-8"))
     assert list(scores) == ["join00_hiss"] and set(scores["join00_hiss"]) == {"S", "P"}
     assert (out / "rv2joined_summary.json").exists() and (out / "rv2joined_skip_proof.json").exists()
-    assert (world["work"] / "scenes_rv2joined.json").exists()
+    assert list(world["work"].glob("scenes_rv2joined_*.json"))
 
 
 def test_rv2_paths_follow_the_root(world, tmp_path):
@@ -125,3 +127,33 @@ def test_split_halves_render_and_score_their_own_inputs(world, monkeypatch):
         driver.step_local(ctx, out, [], args)
         scored.append(json.loads((out / "local_verdict.json").read_text(encoding="utf-8"))["summary"]["of"])
     assert sum(scored) == len(names)
+
+
+def test_busy_reads_a_timed_out_query_as_busy(monkeypatch):
+    def hang(cmd, **kw):
+        assert kw["timeout"] == driver.PROCESS_QUERY_TIMEOUT_S
+        raise driver.subprocess.TimeoutExpired(cmd, kw["timeout"])
+
+    fake_run(monkeypatch, hang)
+    monkeypatch.setattr(driver, "tool", lambda name: name)
+    monkeypatch.setattr(driver.processes, "on_windows", lambda: True)
+    assert driver.busy() == [driver.PROCESS_QUERY_TIMED_OUT]
+
+
+def test_wait_idle_needs_three_idle_readings_in_a_row(world, monkeypatch):
+    ctx, _args = _ctx(world)
+    answers = iter([[], [], ["python restore_audio_hybrid.py x"], [], [], [], ["never read"]])
+    slept = []
+    monkeypatch.setattr(driver, "busy", lambda: next(answers))
+    monkeypatch.setattr(driver.time, "sleep", slept.append)
+    driver.wait_idle(ctx, False)
+    assert next(answers) == ["never read"]
+    assert slept == [60, 60, 300, 60, 60]
+
+
+@pytest.mark.parametrize("done", [SimpleNamespace(stdout="python x.py", returncode=1), SimpleNamespace(stdout="  ", returncode=0)])
+def test_busy_reads_a_failed_or_empty_query_as_busy(monkeypatch, done):
+    fake_run(monkeypatch, lambda cmd, **kw: done)
+    monkeypatch.setattr(driver, "tool", lambda name: name)
+    monkeypatch.setattr(driver.processes, "on_windows", lambda: True)
+    assert driver.busy() == [driver.PROCESS_QUERY_FAILED]

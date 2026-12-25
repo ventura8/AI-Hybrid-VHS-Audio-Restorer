@@ -10,12 +10,17 @@ on:
         description: 'Release tag (e.g. v1.1.0)'
         required: false
         default: ''
+      dry_run:
+        description: 'Build and package the dispatched ref (github.sha) without a tag; never publish'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 env:
-  POETRY_VERSION: "2.5.2"
+  POETRY_VERSION: "2.5.3"
 
 jobs:
   validate:
@@ -33,13 +38,23 @@ jobs:
         shell: bash
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: |
-          if [ -n "${INPUT_TAG}" ]; then
+          if [ "${DRY_RUN}" = "true" ]; then
+            # Dry run: package the dispatched commit under pyproject.toml's version.
+            VER="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)"
+            if ! [[ "${VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Error: dry run read no semver version from pyproject.toml ('${VER}')" >&2
+              exit 1
+            fi
+            TAG="v${VER}"
+            echo "Dry run: building $(git rev-parse HEAD) as ${TAG}; nothing is published"
+          elif [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG}"
           else
             TAG="${GITHUB_REF#refs/tags/}"
           fi
-          if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [ "${DRY_RUN}" != "true" ] && ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Error: Invalid tag format '${TAG}'" >&2
             exit 1
           fi
@@ -51,6 +66,7 @@ jobs:
           echo "Building release for version ${VER} (tag: ${TAG})"
 
       - name: Verify and Check Out Release Tag
+        if: github.event.inputs.dry_run != 'true'
         shell: bash
         run: |
           git fetch --tags --force || true
@@ -83,6 +99,17 @@ jobs:
         shell: bash
         run: |
           ./.venv/bin/python -m poetry check --lock
+
+      - name: Install FFmpeg for the tests
+        shell: bash
+        run: |
+          # Package mirrors return transient 5xx; one blip must not fail a run.
+          for attempt in 1 2 3 4 5; do
+            sudo apt-get update && sudo apt-get install --yes ffmpeg && break
+            [ "$attempt" = 5 ] && { echo "apt-get failed after 5 attempts" >&2; exit 1; }
+            echo "apt-get attempt $attempt failed; retrying in $((attempt * 20)) s..."; sleep $((attempt * 20))
+          done
+          ffmpeg -version | head -n 1
 
       # Dependencies are installed by the gate itself (its Step 3). `poetry sync`
       # is deliberately not used here: it prunes everything outside main,dev,
@@ -136,22 +163,9 @@ jobs:
         run: |
           # Package mirrors return transient 5xx; one blip must not fail a release.
           for attempt in 1 2 3 4 5; do
-            sudo apt-get update && sudo apt-get install --yes dpkg-dev alien rpm ffmpeg && break
+            sudo apt-get update && sudo apt-get install --yes dpkg-dev rpm cpio ffmpeg && break
             [ "$attempt" = 5 ] && { echo "apt-get failed after 5 attempts" >&2; exit 1; }
             echo "apt-get attempt $attempt failed; retrying in $((attempt * 20)) s..."; sleep $((attempt * 20))
-          done
-
-      - name: Install FFmpeg for macOS artifact smoke test
-        if: startsWith(matrix.platform, 'macos-')
-        shell: bash
-        run: |
-          # Hosted macOS images can carry this unused tap. Remove it rather
-          # than granting broad trust to a third-party tap.
-          brew untap aws/tap || true
-          for attempt in 1 2 3 4 5; do
-            brew install ffmpeg && break
-            [ "$attempt" = 5 ] && { echo "brew install failed after 5 attempts" >&2; exit 1; }
-            echo "brew attempt $attempt failed; retrying in $((attempt * 20)) s..."; sleep $((attempt * 20))
           done
 
       - name: Install FFmpeg for Windows runner smoke test
@@ -176,21 +190,33 @@ jobs:
         shell: bash
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: |
-          if [ -n "${INPUT_TAG}" ]; then
+          if [ "${DRY_RUN}" = "true" ]; then
+            # Dry run: package the dispatched commit under pyproject.toml's version.
+            VER="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)"
+            if ! [[ "${VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Error: dry run read no semver version from pyproject.toml ('${VER}')" >&2
+              exit 1
+            fi
+            TAG="v${VER}"
+            echo "Dry run: building $(git rev-parse HEAD) as ${TAG}; nothing is published"
+          elif [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG}"
           else
             TAG="${GITHUB_REF#refs/tags/}"
           fi
-          if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [ "${DRY_RUN}" != "true" ] && ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Error: Invalid tag format '${TAG}'" >&2
             exit 1
           fi
-          if ! git rev-parse -q --verify "refs/tags/${TAG}^{commit}" >/dev/null; then
-            echo "Error: tag '${TAG}' does not exist in this repository" >&2
-            exit 1
+          if [ "${DRY_RUN}" != "true" ]; then
+            if ! git rev-parse -q --verify "refs/tags/${TAG}^{commit}" >/dev/null; then
+              echo "Error: tag '${TAG}' does not exist in this repository" >&2
+              exit 1
+            fi
+            git checkout --detach "refs/tags/${TAG}"
           fi
-          git checkout --detach "refs/tags/${TAG}"
           echo "TAG=${TAG}" >> "$GITHUB_ENV"
 
       - name: Verify macOS release environment
@@ -201,9 +227,16 @@ jobs:
           test "$(uname -m)" = "${{ matrix.architecture }}"
           test "$(python3 -c 'import platform; print(platform.machine())')" = "${{ matrix.architecture }}"
 
+      # The Better Stack ingestion keys are private (docs/better_stack.md). Only the three build
+      # steps below receive them; the packaging script writes them into its staged copy. A tag
+      # build without them fails there, before anything is packed.
       - name: Build Linux installers (.deb & .rpm)
         if: matrix.platform == 'linux'
         shell: bash
+        env:
+          BETTERSTACK_LOG_TOKEN: ${{ secrets.BETTERSTACK_LOG_TOKEN }}
+          BETTERSTACK_ERROR_KEY: ${{ secrets.BETTERSTACK_ERROR_KEY }}
+          BETTERSTACK_KEYS_REQUIRED: ${{ github.event.inputs.dry_run != 'true' }}
         run: |
           ./scripts/package_linux_deb_rpm.sh "${TAG}" release-assets
           test -f "release-assets/AI-Hybrid-VHS-Audio-Restorer-${TAG}-linux.deb"
@@ -214,6 +247,10 @@ jobs:
       - name: Build macOS installer (.pkg)
         if: startsWith(matrix.platform, 'macos-')
         shell: bash
+        env:
+          BETTERSTACK_LOG_TOKEN: ${{ secrets.BETTERSTACK_LOG_TOKEN }}
+          BETTERSTACK_ERROR_KEY: ${{ secrets.BETTERSTACK_ERROR_KEY }}
+          BETTERSTACK_KEYS_REQUIRED: ${{ github.event.inputs.dry_run != 'true' }}
         run: |
           ./scripts/package_macos_pkg.sh "${TAG}" release-assets "${{ matrix.architecture }}"
           test -f "release-assets/AI-Hybrid-VHS-Audio-Restorer-${TAG}-macos-${{ matrix.architecture }}.pkg"
@@ -221,12 +258,24 @@ jobs:
       - name: Build Windows executable
         if: matrix.platform == 'windows'
         shell: pwsh
+        env:
+          BETTERSTACK_LOG_TOKEN: ${{ secrets.BETTERSTACK_LOG_TOKEN }}
+          BETTERSTACK_ERROR_KEY: ${{ secrets.BETTERSTACK_ERROR_KEY }}
+          BETTERSTACK_KEYS_REQUIRED: ${{ github.event.inputs.dry_run != 'true' }}
         run: |
           & .\scripts\package_windows_installer.ps1 -Tag $env:TAG -OutputDir release-assets
           $installer = "release-assets\AI-Hybrid-VHS-Audio-Restorer-$($env:TAG)-windows.exe"
           if (-not (Test-Path $installer)) {
             throw "Windows executable launcher was not created."
           }
+
+      # No secret here: it reads the finished packages back and never prints a value.
+      - name: Check that the packages carry the ingestion keys
+        shell: bash
+        env:
+          BETTERSTACK_KEYS_REQUIRED: ${{ github.event.inputs.dry_run != 'true' }}
+        run: |
+          python -m scripts.release_ingestion_keys check release-assets/*
 
       - name: Install and smoke-test Linux .deb installer package
         if: matrix.platform == 'linux'
@@ -251,6 +300,12 @@ jobs:
           sudo chown -R "$USER:admin" /Applications/AI-Hybrid-VHS-Audio-Restorer.app
           cd /Applications/AI-Hybrid-VHS-Audio-Restorer.app/Contents/Resources
           ./install_dependencies.sh
+          # The smoke test makes its clip with ffmpeg: the pinned build the installer just put in the app's venv.
+          # Homebrew has no Intel bottle for ffmpeg 9.1; building it from source had not finished after 55 minutes.
+          mkdir -p "$RUNNER_TEMP/ffmpeg-bin"
+          ln -sf "$PWD/.venv/bin/ffmpeg" "$PWD/.venv/bin/ffprobe" "$RUNNER_TEMP/ffmpeg-bin/"
+          export PATH="$RUNNER_TEMP/ffmpeg-bin:$PATH"
+          ffmpeg -version | head -n 1
           if [ "${{ matrix.platform }}" = "macos-arm64" ]; then
             # The installer controls whether the wheel carries MPS (is_built); whether the device runs it
             # (is_available) is the hardware's: GitHub's arm64 runners are VMs whose paravirtual GPU lacks
@@ -272,6 +327,32 @@ jobs:
           $env:AI_RESTORE_DATA_ROOTS = $appDir
           python "$env:GITHUB_WORKSPACE\scripts\test_installed_executable.py" $installer.FullName --config-dir $appDir
 
+      # Each upgrade goes over the install that was just tested, with an edited config.yaml and made-up user
+      # files, to a package built from the same commit under a higher version. It is never uploaded.
+      - name: Upgrade the installed Linux .deb package
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          ./scripts/package_linux_deb_rpm.sh v999.0.0 upgrade-test
+          ./scripts/test_package_upgrade.sh /opt/ai-hybrid-vhs-audio-restorer \
+            sudo dpkg -i upgrade-test/AI-Hybrid-VHS-Audio-Restorer-v999.0.0-linux.deb
+
+      - name: Upgrade the installed macOS .pkg
+        if: startsWith(matrix.platform, 'macos-')
+        shell: bash
+        run: |
+          ./scripts/package_macos_pkg.sh v999.0.0 upgrade-test "${{ matrix.architecture }}"
+          ./scripts/test_package_upgrade.sh /Applications/AI-Hybrid-VHS-Audio-Restorer.app/Contents/Resources \
+            sudo installer -pkg "upgrade-test/AI-Hybrid-VHS-Audio-Restorer-v999.0.0-macos-${{ matrix.architecture }}.pkg" -target /
+
+      - name: Upgrade the installed Windows app
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: |
+          pwsh -NoProfile -File scripts/package_windows_installer.ps1 -Tag v999.0.0 -OutputDir upgrade-test
+          ./scripts/test_package_upgrade.sh "$(cygpath -u "$USERPROFILE")/AI-Hybrid-VHS-Audio-Restorer" \
+            ./upgrade-test/AI-Hybrid-VHS-Audio-Restorer-v999.0.0-windows.exe --help
+
       - name: Upload platform release installer assets
         # actions/upload-artifact@v7.0.2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -288,6 +369,8 @@ jobs:
     needs:
       - validate
       - package
+    # A dry run (workflow_dispatch, dry_run: true) packages without publishing.
+    if: github.event.inputs.dry_run != 'true'
     runs-on: ubuntu-latest
     steps:
       # actions/checkout@v7.0.1
@@ -300,13 +383,23 @@ jobs:
         shell: bash
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: |
-          if [ -n "${INPUT_TAG}" ]; then
+          if [ "${DRY_RUN}" = "true" ]; then
+            # Dry run: package the dispatched commit under pyproject.toml's version.
+            VER="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)"
+            if ! [[ "${VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Error: dry run read no semver version from pyproject.toml ('${VER}')" >&2
+              exit 1
+            fi
+            TAG="v${VER}"
+            echo "Dry run: building $(git rev-parse HEAD) as ${TAG}; nothing is published"
+          elif [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG}"
           else
             TAG="${GITHUB_REF#refs/tags/}"
           fi
-          if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [ "${DRY_RUN}" != "true" ] && ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Error: Invalid tag format '${TAG}'" >&2
             exit 1
           fi
@@ -341,8 +434,8 @@ jobs:
 
       - name: Create GitHub Release (authored notes)
         if: steps.notes.outputs.use_body == 'true'
-        # softprops/action-gh-release@v3.0.5
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60
+        # softprops/action-gh-release@v3.1.0
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3
         with:
           tag_name: ${{ env.TAG }}
           name: ${{ env.TAG }}
@@ -353,8 +446,8 @@ jobs:
 
       - name: Create GitHub Release (generated fallback notes)
         if: steps.notes.outputs.use_body == 'false'
-        # softprops/action-gh-release@v3.0.5
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60
+        # softprops/action-gh-release@v3.1.0
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3
         with:
           tag_name: ${{ env.TAG }}
           name: ${{ env.TAG }}

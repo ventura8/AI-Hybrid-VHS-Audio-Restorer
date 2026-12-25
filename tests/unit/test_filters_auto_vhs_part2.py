@@ -201,6 +201,7 @@ def test_build_pre_denoise_surgical_filter():
         "precondition_filters": {"highpass_hz": 75, "notch_hz": 50.0, "crt_notch_hz": 15625.0},
     }
     filter_str = modules.filters.build_pre_denoise_surgical_filter(strategy)
+    assert isinstance(filter_str, str)
     expected_tokens = (
         "bandreject=f=150.0:width_type=q:w=30",
         "bandreject=f=200.0:width_type=q:w=30",
@@ -226,6 +227,7 @@ def test_build_pre_denoise_surgical_filter_leaves_the_harmonics_to_the_canceller
 def test_build_pre_denoise_surgical_filter_omits_preconditioned_bands():
     """Bands already handled during pre-conditioning must not be filtered a second time."""
     filter_str = _pre_denoise_fallback_filter()
+    assert isinstance(filter_str, str)
     assert "highpass" not in filter_str
     assert "bandreject=f=60.0:width_type=q:w=30" not in filter_str
     assert "bandreject=f=15734.0:width_type=q:w=50" not in filter_str
@@ -235,6 +237,7 @@ def test_build_pre_denoise_surgical_filter_notches_the_third_harmonic_only():
     """120 Hz is the second harmonic of 60 Hz mains, already notched during
     pre-conditioning; the surgical pass starts at the third."""
     filter_str = _pre_denoise_fallback_filter()
+    assert isinstance(filter_str, str)
     assert "bandreject=f=120.0:width_type=q:w=30" not in filter_str
     assert "bandreject=f=180.0:width_type=q:w=30" in filter_str
 

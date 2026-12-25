@@ -8,13 +8,13 @@
 Run it as a module from the repository root. Per language, every m12 tape-noise fixture becomes
 a gapped programme (two 1.2 s gaps spliced in, `degradations_hiss.with_gaps`, so R4 finds true
 pauses and the anchor validates): `--programme linear` low-passes the fixture's target at
-4.5 kHz first (the Tata tapes' band), `full` keeps it. The hiss is the fixture's own recorded
+4.5 kHz first (the Gold tapes' band), `full` keeps it. The hiss is the fixture's own recorded
 noise (`--shape corpus`, `vhs - clean`, repeated on through the gaps), stationary tape hiss at
 its 3-10 kHz level (`hiss`, `degradations_hiss.tape_hiss`, the calibration's linear capture), a
 flat noise at that level (`white`), or noise shaped by a pause spectrum (a `SHAPE.npy` written by
 `--shape-from WAV`: rows freqs, pause spectrum, loud spectrum, in `hiss_floor.stft_power`'s
 scaling), placed against the programme's loud frames as the tape's hiss stands against its own.
-A shape derived from a family tape stays under the gitignored `artifacts/`; never commit it.
+A shape derived from a private tape stays under the gitignored `artifacts/`; never commit it.
 
 Each source (programme + hiss) is read with its own capture profile and hiss anchor (the
 runner's: `hiss_stationary.source_anchor`, the pause anchor or, when that one is not validated,

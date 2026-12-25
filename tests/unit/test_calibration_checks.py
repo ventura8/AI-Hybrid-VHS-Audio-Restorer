@@ -190,7 +190,7 @@ def test_a_reading_r0s_band_clips_away_says_so():
     [("dsp.balance_air_db", 5000.0), ("dsp.balance_air_db", 5100.0), ("dsp.balance_air_db", 5200.0), ("dsp.balance_presence_db", 2100.0)],
 )
 def test_a_band_past_the_readings_nominal_start_still_clips_it_when_the_layout_has_no_band_there(metric, band):
-    """R1's layout, not the span's start, decides: a 5.0-5.29 kHz band leaves air no band (Tele7abc's R0 ends at 5.0 kHz)."""
+    """R1's layout, not the span's start, decides: a 5.0-5.29 kHz band leaves air no band (HT01's R0 ends at 5.0 kHz)."""
     assert checks.why_unscored("air_shelf_boost_music", metric, *_air_bed(band))["reason"] == checks.CLIPPED
 
 
@@ -216,7 +216,7 @@ def test_an_unread_reading_inside_the_band_is_not_called_clipped(metric, band):
 
 
 # R0's programme band per source of a pooled `--excerpts` run: a fixture and three tapes (2026-10-09).
-POOLED_BANDS = {"en": 3000.0, "tele7abc": 4490.0, "soti": 5040.0, "vaccin": 7127.0}
+POOLED_BANDS = {"en": 3000.0, "ht01": 4490.0, "ht08": 5040.0, "ht10": 7127.0}
 
 
 def _pooled_air(bands):
@@ -231,15 +231,15 @@ def _pooled_air(bands):
 
 
 def test_one_source_wide_enough_for_the_reading_makes_an_unread_reading_not_read():
-    """The median band of the four (4765 Hz) called it clipped; Vaccin's 7127 Hz carries air, so its miss is data."""
+    """The median band of the four (4765 Hz) called it clipped; HT10's 7127 Hz carries air, so its miss is data."""
     result = _pooled_air(POOLED_BANDS)
     assert (result["status"], result["reason"]) == ("unscored", checks.NOT_READ)
     assert "programme_band_hz" not in result
 
 
 def test_clipped_names_the_widest_band_when_no_source_carries_the_reading():
-    """Without Vaccin every band ends under 5292 Hz: clipped, quoting the widest (SOTI's 5040 Hz)."""
-    result = _pooled_air({language: band for language, band in POOLED_BANDS.items() if language != "vaccin"})
+    """Without HT10 every band ends under 5292 Hz: clipped, quoting the widest (HT08's 5040 Hz)."""
+    result = _pooled_air({language: band for language, band in POOLED_BANDS.items() if language != "ht10"})
     assert (result["reason"], result["programme_band_hz"]) == (checks.CLIPPED, 5040.0)
 
 

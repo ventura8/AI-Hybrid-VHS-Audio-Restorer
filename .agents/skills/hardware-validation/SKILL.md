@@ -25,8 +25,12 @@ from `nvidia-smi` when that executable is present.
 ## Generate fixtures
 
 The checked-in language catalog includes every Piper language represented by the
-reference voice matrix. Each voice has an upstream MD5 pin. Generate every
-language with zero noise and noise-width scales:
+reference voice matrix. Each voice has an upstream MD5 pin, and both its files
+come from the repository revision in `scripts/audio_matrix/piper.py`. Upstream
+retrains voices in place on `main` (38 of our 50 within six weeks, found on
+2026-12-24 when the generator refused one), so never fetch them with Piper's
+own downloader, and never re-pin a checksum without moving that revision.
+Generate every language with zero noise and noise-width scales:
 
 ```powershell
 poetry run python scripts/generate_audio_matrix.py core --language all
@@ -88,6 +92,12 @@ SNR gate can still leave both sides one chain (`docs/validation.md`, "Does it
 predict real tape"). When a stage is switched off by default, re-check the
 comparisons that read it.
 
+The validator and `scripts/sweep_denoise_settings.py` pass `--single-pass` to
+their scorers (`score_reference.py`, `measure_tradeoff.py`), which turns
+two-pass off. Every fixture reads one scene, and since v1.5.2 such a tape can
+ship a planned version, whose preset can overrule the setting being compared.
+Run the scorers without the switch to score the app as shipped.
+
 ## Long-tape memory test
 
 A 3-4 h tape must restore inside 64 GB (the user, 2026-12-03). The kit in
@@ -97,3 +107,49 @@ whole process tree's RAM per stage. It needs an idle machine, fails a run
 over 60 GB and kills the tree over 62 GB. Run `rmdir wt\models` before
 `git worktree remove`, and never robocopy through that junction. Usage and
 the measured peaks: `docs/validation.md`, "Long-tape memory test".
+
+## Identity e2e driver
+
+The identity e2e driver, `run.ps1 <sha>` in
+`D:/ai_restore_work/ident_e2e/v152/`, renders the apl, cat, apl2 and auto
+clips on a commit and compares them with the incumbent's (`progress.log`
+per run). Each clip waits for free commit first: a 40 GB gate never opened
+beside the campaign (2026-12-08), 20 GB did. Exit codes logged: 0 on every
+finished clip, a blank code where the process handle was not kept (read
+`$p.Handle` before `WaitForExit`), and `SKIPPED memory` when the gate's
+deadline passes.
+
+## The machines' limits (v1.5.2)
+
+- Desktop (RTX 5090, Ryzen 9 9950X3D): the commit limit is 124 GB (the C:
+  pagefile stays at 64 GB). The CPU's integrated GPU (a 2-CU Radeon) is
+  useless for our models. Run at most two GPU screens plus one CPU job at
+  a time; the declip identity proof alone peaks at about 50 GB of commit,
+  so start it only beside nothing else heavy.
+- Laptop: its GPU throttles thermally (86 C, half clock) unless it stands
+  on a laptop stand (79 C, then power-capped, not heat-capped). Put it on
+  the stand before a GPU screen, or its timings mislead.
+
+## GPU driver crashes under load
+
+On 2026-12-03, 12-06 and 12-08 the desktop (RTX 5090) blue-screened or hung
+under heavy GPU load: concurrent CUDA restoration renders, and Topaz Video AI
+on 12-06. Both dumps read bugcheck 0x7F, arg1 8: a kernel stack overflow in a
+System thread full of `nvlddmkm.sys` 32.0.16.2140 (NVIDIA 621.40) frames,
+faulting in `nt!EtwWrite` called from `nvlddmkm+0x107ddf`. A GPU TDR
+(LiveKernelReports `Kernel_117`) came about 1.5 min before each. Driver
+621.47 replaced it on 2026-12-08.
+
+To diagnose the next one: copy the minidumps out of `C:\Windows\Minidump`
+from a UAC-elevated shell, open them with WinDbg's `cdbX64` alias, and look
+in `C:\Windows\LiveKernelReports` for TDRs. Event 6008's "previous shutdown"
+time is a stale heartbeat: take the crash time from Kernel-Power 41.
+
+## Pass 2 sample identity
+
+Use `scripts/check_two_pass_identity.py` with a pinned baseline checkout,
+the same source clips and a fresh output directory. Compare decoded
+samples before claiming a speed gain. In the first v1.5.2 comparison the
+seven-minute HT08 tape took 559 s versus 805 s with identical samples.
+All eight second-round clips matched. That round recorded no timing.
+Keep subsequent measurements separate from those two results.

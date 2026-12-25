@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import restore_audio_hybrid
-from modules import memory_guard, oom_report, processing, utils
+from modules import memory_guard, oom_report, process_start, processing, utils
 
 
 def _paging_error():
@@ -71,9 +71,62 @@ def test_probe_import_out_of_memory_raises_memory_error():
 
 
 def test_probe_spawn_out_of_memory_raises_memory_error():
-    with patch("modules.oom_report.subprocess.run", side_effect=_paging_error()):
-        with pytest.raises(MemoryError):
+    with patch("modules.oom_report.subprocess.run", side_effect=_paging_error()), patch("modules.process_start._pause", return_value=True):
+        with pytest.raises(oom_report.DependencyStartFailure):
             oom_report.probe_succeeds("FFmpeg", ["ffmpeg"], MagicMock())
+
+
+@pytest.fixture
+def filter_probe(monkeypatch):
+    """Only the filter listing can fail, after both version checks succeed."""
+    listing = MagicMock(return_value=subprocess.CompletedProcess([], 0, stdout=b" TSC arnndn A->A\n"))
+
+    def run(command, **kwargs):
+        if command[-1] == "-version":
+            return _completed(0)
+        assert command == [utils.FFMPEG_BIN, "-filters"]
+        result = listing()
+        if kwargs.get("check"):
+            result.check_returncode()
+        return result
+
+    monkeypatch.setattr(utils, "PROCESS_MODE", "arnndn_speech")
+    monkeypatch.setattr(utils, "log_msg", MagicMock())
+    monkeypatch.setattr(process_start, "_pause", lambda *_args: True)
+    monkeypatch.setattr(subprocess, "run", run)
+    utils._ffmpeg_has_filter.cache_clear()
+    yield listing
+    utils._ffmpeg_has_filter.cache_clear()
+
+
+@pytest.fixture(params=["dll", "signed_dll", "paging"])
+def start_failure(request):
+    if request.param == "paging":
+        return _paging_error()
+    code = process_start.DLL_INIT_FAILED
+    return _completed(code if request.param == "dll" else code - 2**32)
+
+
+def test_filter_probe_recovers_and_caches_success(filter_probe, start_failure):
+    filter_probe.side_effect = [start_failure, filter_probe.return_value]
+    assert restore_audio_hybrid._dependency_failure() is None
+    assert utils.ffmpeg_has_filter("arnndn")
+    assert filter_probe.call_count == 2
+
+
+def test_exhausted_filter_probe_exits_resource_without_caching_failure(filter_probe, start_failure):
+    attempts = process_start.RETRIES + 1
+    filter_probe.side_effect = [start_failure] * attempts + [filter_probe.return_value]
+    assert restore_audio_hybrid._dependency_failure() == process_start.EXIT_RESOURCE
+    assert filter_probe.call_count == attempts
+    assert restore_audio_hybrid._dependency_failure() is None
+    assert filter_probe.call_count == attempts + 1
+
+
+def test_filter_probe_distinguishes_a_missing_filter(filter_probe):
+    filter_probe.return_value.stdout = b" TSC arnndn_extra A->A\n"
+    assert restore_audio_hybrid._dependency_failure() == restore_audio_hybrid.EXIT_NOTHING_RAN
+    filter_probe.assert_called_once()
 
 
 def test_check_dependencies_never_calls_out_of_memory_missing():
@@ -128,3 +181,31 @@ def test_model_retry_other_failure_propagates():
     with patch.object(processing, "_purge_corrupted_model_file"), patch.object(processing, "log_msg"):
         with pytest.raises(RuntimeError, match="still bad"):
             processing._load_separator_model(separator, "model.ckpt")
+
+
+@pytest.mark.parametrize("exc", [ConnectionError("reset"), TimeoutError("slow")])
+def test_transient_failure_loads_once_more_without_purging(exc):
+    """A download or network failure retries even when purge kept the file."""
+    load = MagicMock(side_effect=[exc, None])
+    purge = MagicMock(return_value=False)
+    oom_report.load_model_or_purge(load, "model.ckpt", purge, MagicMock())
+    assert load.call_count == 2
+
+
+def test_permanent_failure_on_a_kept_file_raises():
+    """A non-transient failure on a file purge kept raises without a retry."""
+    load = MagicMock(side_effect=RuntimeError("bad header"))
+    with pytest.raises(RuntimeError):
+        oom_report.load_model_or_purge(load, "model.ckpt", MagicMock(return_value=False), MagicMock())
+    assert load.call_count == 1
+
+
+def test_transient_found_in_the_cause_chain():
+    """A wrapped network error still counts as transient."""
+    try:
+        try:
+            raise ConnectionError("reset")
+        except ConnectionError as inner:
+            raise ValueError("download failed") from inner
+    except ValueError as outer:
+        assert oom_report.is_transient_failure(outer)

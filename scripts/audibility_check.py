@@ -29,7 +29,7 @@ candidate_sha256}`:
 
 One-sided: "inaudible" is trusted, "audible" proves nothing about better. Inputs are any
 file soundfile reads (the loop's candidates are WAVs); both must share a sample rate. The
-model and its calibration on the stored Tata files are in `modules/ear/auditory.py`.
+model and its calibration on the stored Gold files are in `modules/ear/auditory.py`.
 """
 
 import argparse
