@@ -17,6 +17,8 @@ import hashlib
 import io
 import sys
 import tarfile
+import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -77,6 +79,48 @@ SHA-256 as fetched:
 
 
 PINNED_URLS = frozenset((DFN_URL, HIST_URL, HIST_UNET_URL))
+# The hosts the pinned URLs and GitHub's redirects resolve to (2026-12-08, `curl -sI`:
+# `/raw/` 302s to raw.githubusercontent.com, a release asset to
+# release-assets.githubusercontent.com; objects.githubusercontent.com is the older asset host).
+ALLOWED_HOSTS = frozenset(
+    ("github.com", "raw.githubusercontent.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
+)
+# Seconds per socket operation (connect, each read) before a stalled server or proxy fails the fetch.
+FETCH_TIMEOUT_S = 60
+
+
+class AllowedHostRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to an https URL on ALLOWED_HOSTS; any other target raises URLError."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parts = urllib.parse.urlsplit(newurl)
+        if parts.scheme != "https" or parts.hostname not in ALLOWED_HOSTS:
+            raise urllib.error.URLError(f"redirect to {newurl} refused: not https on an allowed host")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def https_opener():
+    """An opener that speaks HTTPS only: no file:, ftp:, data: or plain http: handler,
+    so a URL or redirect to another scheme raises URLError. The environment's HTTPS
+    proxy (HTTPS_PROXY, NO_PROXY) is honoured; proxies for other schemes are dropped."""
+    proxies = {scheme: url for scheme, url in urllib.request.getproxies().items() if scheme == "https"}
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler(proxies),
+        urllib.request.UnknownHandler(),
+        urllib.request.HTTPSHandler(),
+        AllowedHostRedirectHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPErrorProcessor(),
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
+def pinned_https(url):
+    """Whether `url` is one of the pinned URLs, on HTTPS, on an allowed host."""
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme == "https" and parts.hostname in ALLOWED_HOSTS and url in PINNED_URLS
 
 
 def sha256_bytes(data):
@@ -92,9 +136,9 @@ def sha256_file(path):
 
 def fetch(url, expected):
     """The bytes at `url`; refused unless they hash to `expected`."""
-    if not url.startswith("https://") or url not in PINNED_URLS:
+    if not pinned_https(url):
         raise SystemExit(f"{url}: not one of the pinned URLs; refusing to fetch it")
-    with urllib.request.urlopen(url) as response:
+    with https_opener().open(urllib.request.Request(url), timeout=FETCH_TIMEOUT_S) as response:
         data = response.read()
     actual = sha256_bytes(data)
     if actual != expected:

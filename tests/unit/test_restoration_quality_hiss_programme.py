@@ -130,7 +130,7 @@ def _pause_gate(source):
 
 def test_a_pause_gate_reads_its_depth_on_the_pump():
     """The source with its true pauses gated 10 / 20 dB (an expander: hiss kept under speech, the pauses emptied) reads
-    the pump about the gate's depth; the mean over the pause frames read Tele7abc's 20-50 dB gates at +8.2..+11.5."""
+    the pump about the gate's depth; the mean over the pause frames read HT01's 20-50 dB gates at +8.2..+11.5."""
     source = capture()[2]
     gate = _pause_gate(source)
     pumps = [out_of(read(source * np.where(gate, 10.0 ** (-depth / 20.0), 1.0)), "hiss_pump_db") for depth in (10.0, 20.0)]

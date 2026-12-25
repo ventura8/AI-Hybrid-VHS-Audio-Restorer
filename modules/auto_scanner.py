@@ -20,6 +20,7 @@ try:
 except ImportError:
     sf = None
 
+from . import analog_clip, clip_native, config, declip_threshold
 from .config import (
     APL_NOISEPRINT_DURATION_S,
     APL_TONAL_FLATNESS_MAX,
@@ -45,6 +46,7 @@ from .filters import (
     _detect_stereo_balance_imbalance,
     _estimate_noise_floor_and_reduction,
     _read_stereo_audio_for_analysis,
+    analysis_mono,
 )
 from .mains_vote import centre_entry
 from .utils import CATHAR_BIN, log_msg
@@ -623,6 +625,7 @@ def evaluate_restoration_strategy(profile):
             "balance_db": profile.get("balance_db", 0.0),
             "crt_notch_hz": profile.get("crt_notch_hz", 0.0),
             "resonance_hz": profile.get("resonance_hz", 0.0),
+            **_adeclip_first_entry(profile),
         },
         "enhance_nfe": min(int(ENHANCE_NFE), MAX_ENHANCE_NFE),
         "enhance_tau": tau,
@@ -638,15 +641,63 @@ def _detect_clipping_any_channel(stereo_signal, mono_clipping):
 
     `_detect_analog_clipping` on the multichannel array counts the samples at |x| >= 0.985 of
     every channel together, as vhs_native's own scan does. Wherever the mono mix reaches the
-    threshold one channel does too, so the count never falls below the mono mix's, while a
-    tape with one dead channel (half the 21-tape library) is no longer halved out of it: the
-    pre-conditioning mirrors its live side to full scale before cathar runs. `has_clipping`,
-    the mono-mix reading, keeps switching the pre-conditioning adeclip and auto_pure_linear's
+    threshold one channel does too, so the count never falls below the mono mix's. A tape with
+    one dead channel (half the 21-tape library) is read on its live side in both
+    (`filters.analysis_mono`). `has_clipping`, the mono-mix reading, keeps switching the pre-conditioning adeclip and auto_pure_linear's
     declip. Without the channels the mono reading stands.
     """
     if stereo_signal is None:
         return mono_clipping
     return _detect_analog_clipping(stereo_signal)
+
+
+def _adeclip_first_entry(profile):
+    """{"adeclip_first": True} when the plateau verdict fired (adeclip ahead of the DC blocker), else {}."""
+    return {"adeclip_first": True} if profile.get("clipping_verdict") == "plateau" and profile.get("has_clipping") else {}
+
+
+def _clipping_verdicts(mono_signal, sr, stereo_signal, wav_path=None):
+    """(has_clipping, has_clipping_any_channel, extra profile keys) under declip_verdict.
+
+    'count' is v1.5.1's reading. 'plateau' reads both from one search for held clip plateaus on the DC-blocked
+    channels (modules/declip_threshold.py), so codec overshoot and a DC offset no longer fire it and a clip under
+    0.985 does. With `wav_path` it reads the extraction's source at its own rate (a resampler ripples a plateau) and
+    falls back to the count, recorded as `clipping_verdict: count`, where that cannot be read. 'analog' reads both
+    from the amplitude histogram's pile-up at a rail (modules/analog_clip.py), which survives the low-pass,
+    high-pass, noise and resample a clip before an analog capture went through.
+    """
+    reader = _VERDICT_READERS.get(config.DECLIP_VERDICT)
+    if reader is None:
+        return (*_count_verdicts(mono_signal, stereo_signal), {})
+    clipped = reader(mono_signal, sr, stereo_signal, wav_path)
+    if clipped is None:
+        return (*_count_verdicts(mono_signal, stereo_signal), {"clipping_verdict": "count"})
+    return clipped, clipped, {"clipping_verdict": config.DECLIP_VERDICT}
+
+
+def _count_verdicts(mono_signal, stereo_signal):
+    """v1.5.1's `(has_clipping, has_clipping_any_channel)`: samples counted at the rail."""
+    has_clip = _detect_analog_clipping(mono_signal)
+    return has_clip, _detect_clipping_any_channel(stereo_signal, has_clip)
+
+
+def _plateau_verdict(mono_signal, sr, stereo_signal, wav_path):
+    """The plateau verdict: on the source of `wav_path` at its own rate (`modules/clip_native.py`; None where that
+    cannot be read), or on the in-memory signal when no file is named."""
+    if wav_path is not None:
+        return clip_native.native_clipped(wav_path)
+    return declip_threshold.plateau_clipped(mono_signal if stereo_signal is None else stereo_signal, sr)
+
+
+def _analog_verdict(mono_signal, sr, stereo_signal, _wav_path):
+    """The analog verdict on the in-memory scan signal, each channel's DC offset removed (the pile-up survives the
+    extraction's resample); None, so the count decides, where a polarity is unreadable (too short, too few unsteady
+    frames, a coarse quantiser) or a lossy coder's low-pass shows in the spectrum."""
+    return analog_clip.analog_clipped(mono_signal if stereo_signal is None else stereo_signal, sr)
+
+
+# The verdicts beside v1.5.1's 'count' (any other value); a reader returning None falls back to the count.
+_VERDICT_READERS = {"plateau": _plateau_verdict, "analog": _analog_verdict}
 
 
 def _notch_centre_entry(profile):
@@ -658,7 +709,7 @@ def _notch_centre_entry(profile):
     return {"notch_centre_hz": centre, **({"notch_keep_nominal": True} if profile.get("notch_keep_nominal") else {})}
 
 
-def _extract_profile_from_signal(mono_signal, sr, stereo_signal=None):
+def _extract_profile_from_signal(mono_signal, sr, stereo_signal=None, wav_path=None):
     """Extracts all acoustic metrics from audio signal."""
     speech_ratio = _estimate_speech_presence_ratio(mono_signal, sr)
     music_ratio = _estimate_music_harmonic_ratio(mono_signal, sr)
@@ -673,8 +724,7 @@ def _extract_profile_from_signal(mono_signal, sr, stereo_signal=None):
     hp_freq = _detect_low_frequency_rumble(mono_signal, sr)
     clicks = _detect_click_density(mono_signal)
     has_drift = _detect_flutter_or_pitch_drift(mono_signal, sr)
-    has_clip = _detect_analog_clipping(mono_signal)
-    has_clip_any = _detect_clipping_any_channel(stereo_signal, has_clip)
+    has_clip, has_clip_any, verdict_entry = _clipping_verdicts(mono_signal, sr, stereo_signal, wav_path)
     azimuth_ms = _detect_stereo_azimuth_skew(stereo_signal, sr) if stereo_signal is not None else 0.0
     has_dc = _detect_dc_offset_bias(mono_signal)
     bal_db = _detect_stereo_balance_imbalance(stereo_signal) if stereo_signal is not None else 0.0
@@ -697,6 +747,7 @@ def _extract_profile_from_signal(mono_signal, sr, stereo_signal=None):
         "has_clicks": clicks,
         "has_clipping": has_clip,
         "has_clipping_any_channel": has_clip_any,
+        **verdict_entry,
         "azimuth_delay_ms": azimuth_ms,
         "has_dc_offset": has_dc,
         "balance_db": bal_db,
@@ -801,8 +852,8 @@ def scan_and_decide_restoration_strategy(wav_path, executed_mode=None):
         _log_strategy_decision(strategy, executed_mode)
         return strategy
 
-    mono_signal = np.mean(raw_audio, axis=1) if raw_audio.ndim > 1 else raw_audio
-    profile = _extract_profile_from_signal(mono_signal, sr, stereo_signal=raw_audio)
+    mono_signal = analysis_mono(raw_audio)
+    profile = _extract_profile_from_signal(mono_signal, sr, stereo_signal=raw_audio, wav_path=wav_path)
     strategy = evaluate_restoration_strategy(profile)
     _log_strategy_decision(strategy, executed_mode)
     return strategy

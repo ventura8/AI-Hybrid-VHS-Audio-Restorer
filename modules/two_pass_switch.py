@@ -15,28 +15,37 @@ either side (`pad_samples`; a wider `two_pass_pad_s` stands), with the whole tap
 A switched choice the gate keeps is blended over the group's scenes in the gain domain (`modules/region_blend.py`), not
 crossfaded as a waveform.
 
-`two_pass_region_select` (off). The whole tape is rendered once more per `two_pass_region_candidates` entry (an engine
-or a preset; the incumbent's own engine is skipped); each group's span of each render joins its gate as `region_<name>`
+`two_pass_region_select` (on). The whole tape is rendered once more per `two_pass_region_candidates` entry (an engine
+or a preset; the incumbent's own engine is skipped, and a fixed mode takes only its own engine's entries,
+`modules/two_pass_region.py`); a planned hiss version is made from the finished incumbent instead
+(`modules/planned_hiss.py`). Each group's span of each render joins its gate as `region_<name>`
 and a kept one is blended in the same way. The renders are sample-aligned with the incumbent, so a region keeps its
 whole-tape context.
 
 Both off, nothing here runs and every output keeps its bytes.
 """
 
+import uuid
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
 
 from . import config as cfg
-from . import region_blend, two_pass_cathar_auto
+from . import model_switch, planned_hiss, region_blend, two_pass_cathar_auto, two_pass_maps, two_pass_outcome, two_pass_parallel
 from . import two_pass_presets as presets
 from .tonal_persistence import material_is_music
+from .two_pass_group_presets import candidate_key
+from .two_pass_maps import timeline_enabled, write_timeline
+from .two_pass_region import region_candidates, takes_engine
+from .two_pass_region_memory import first_try, optional_prep, release_for_child, with_retry
+from .two_pass_skip import same_as_incumbent
 from .two_pass_stamps import _plain, config_digest, fingerprint, fresh_dir
 from .two_pass_timing import timed
-from .utils import log_msg
+from .utils import log_msg, submit_in_context
 
 APL, CATHAR = presets.APL, presets.CATHAR
+_MISSING = object()
 SWITCH_PREFIX, REGION_PREFIX = "switch_", "region_"
 SWITCH_PAD_S = 8.0
 CONTEXT_KEY = "tape_context_dir"
@@ -59,9 +68,14 @@ def pad_samples(rate):
     return int(seconds * rate)
 
 
-def is_blended(name):
-    """Whether a render chosen under `name` joins the tape through the gain-domain blend."""
-    return isinstance(name, str) and name.startswith((SWITCH_PREFIX, REGION_PREFIX))
+def is_blended(group):
+    """Only a successful switch or region cut in this group needs a gain-domain blend."""
+    return group.engine in group.blended
+
+
+def _blend_key(name):
+    """Reserve the same blend key for every group in the cluster."""
+    return candidate_key(name, "blend")
 
 
 def _both_models(model):
@@ -84,6 +98,12 @@ def _candidate_models():
     """`two_pass_model_candidates` (modules/model_switch.py): each model APL's neural stage can switch to, as a choice
     `switch_apl_<model>`; none with the list empty, the default."""
     return {f"switch_apl_{model}": (APL, {SWITCH_MODEL_KEY: model}) for model in cfg.TWO_PASS_MODEL_CANDIDATES}
+
+
+def _serves(overrides, strategy):
+    """Whether a choice's switched model (none: any choice) serves the group's material (`model_switch.serves`)."""
+    floor = cfg.CONFIG.get("apl_music_persistence_min", 0.05)
+    return model_switch.serves(str(overrides.get(SWITCH_MODEL_KEY) or ""), strategy, floor)
 
 
 def _setting(overrides, key):
@@ -133,7 +153,7 @@ def add_switches(group, source, folder, rate, incumbent):
         return
     seen, held = _tp()._engine_render_keys(group, source), {incumbent_signature(incumbent)}
     for name, spec in choices().items():
-        if _tp()._engine_available(spec[0]):
+        if takes_engine(spec[0]) and _tp()._engine_available(spec[0]):
             _switch_one(group, (source, Path(folder)), (name, spec), (seen, held, incumbent))
 
 
@@ -144,7 +164,7 @@ def _switch_one(group, where, choice, state):
     (source, folder), (name, (engine, overrides)), (seen, held, incumbent) = where, choice, state
     group.strategies[engine] = group.strategies.get(engine) or tp._scanned(group, source, engine)
     model = signature(engine, overrides, group.strategies[engine])
-    if model in held:
+    if model in held or not _serves(overrides, group.strategies[engine]):
         return
     held.add(model)
     context = _guarded_context(incumbent, folder.parent, (name, engine == CATHAR))
@@ -152,7 +172,14 @@ def _switch_one(group, where, choice, state):
         return
     preset = {presets.ENGINE_KEY: engine, presets.OVERRIDES_KEY: {**overrides, CONTEXT_KEY: str(context)}}
     log_msg(f"    [Two-pass] Model switch {name}: {model[0]} with {model[1]} on the group, whole-tape prints.")
-    tp._preset_or_reuse(group, (source, folder), name, preset, seen)
+    _render_switch(group, (source, folder), _blend_key(name), preset, seen)
+
+
+def _render_switch(group, where, key, preset, seen):
+    """Record the blend only if the child succeeded or an identical render was available."""
+    _tp()._preset_or_reuse(group, where, key, preset, seen)
+    if key in group.renders:
+        group.blended.add(key)
 
 
 def _guarded_context(incumbent, root, choice):
@@ -171,11 +198,13 @@ def _guarded_context(incumbent, root, choice):
 
 def context_folder(incumbent, root, with_cathar):
     """The whole tape's prints and gain (`tape_context.build`), learned once per run on the incumbent's pre-conditioned
-    tape; with `with_cathar` cathar's print too (the incumbent's own when it ran cathar)."""
+    tape; with `with_cathar` cathar's print too (the incumbent's own when it ran cathar). With
+    `two_pass_repair_before_print` the tape is the event-repaired one the incumbent's prints read
+    (`event_repair.print_source` on its whole-tape map); off, the tape itself."""
     if with_cathar not in incumbent.contexts:
-        from . import tape_context
+        from . import event_repair, tape_context
 
-        reference = incumbent.reference or incumbent.original
+        reference = event_repair.print_source(incumbent.reference or incumbent.original, Path(root) / "tape_context", incumbent.strategy)
         cathar_json = _cathar_print(incumbent, reference, root) if with_cathar else None
         incumbent.contexts[with_cathar] = tape_context.build(reference, Path(root) / "tape_context", cathar_json)
     return incumbent.contexts[with_cathar]
@@ -199,43 +228,204 @@ def _cathar_print(incumbent, reference, root):
         return None
 
 
+def region_select_on():
+    """Whether whole-tape region candidates are rendered."""
+    return bool(cfg.TWO_PASS_REGION_SELECT)
+
+
 @timed("incumbent alternates")
-def render_alternates(original, folder, incumbent, duration):
+def render_alternates(original, folder, incumbent, duration, held=None):
     """`{name: wav}`: the whole tape rendered per `two_pass_region_candidates` entry (`two_pass_region_select`); an
     entry that cannot run or fails is left out with a line in the log."""
     if not cfg.TWO_PASS_REGION_SELECT:
         return {}
     rendered = {}
-    for name in cfg.TWO_PASS_REGION_CANDIDATES:
-        wav = _alternate(original, Path(folder), incumbent, (name, duration))
+    for name in region_candidates():
+        wav = _alternate_held(original, Path(folder), incumbent, (name, duration), held)
         if wav is not None:
             rendered[name] = wav
     return rendered
 
 
+def start_cathar_alternate(held):
+    """Starts the first runnable cathar region candidate on `held`'s worker."""
+    start_cathar_alternates(held)
+
+
+def start_cathar_alternates(held):
+    """Starts every runnable cathar region candidate on `held`'s worker, in candidate order."""
+    dummy = _tp().Incumbent(Path(held["original"]), {}, engine=held.get("engine", APL))
+    for name in region_candidates():
+        engine, overrides = _alternate_spec(name)
+        if engine == CATHAR and _runnable(engine, overrides, dummy):
+            ram_gb = two_pass_parallel.need_gb(float(held["duration"] or 0.0), CATHAR)
+            held["futures"][name] = two_pass_parallel.submit_cathar(
+                held["pool"], lambda n=name, o=overrides: first_try(lambda: _render_named(held, n, o)), ram_gb
+            )
+
+
+def start_apl_prep(held):
+    """CPU-only scan and pre-conditioning of each APL region candidate this process renders, beside the incumbent."""
+    names = _prep_names(held.get("engine", APL))
+    if names and not _apl_prep_short(held):
+        for name in names:
+            _submit_apl_prep(held, name)
+
+
+def _prep_names(engine):
+    """The candidates whose prep this process's own render reads (`two_pass_parallel.prep_serves`)."""
+    return [name for name in region_candidates() if two_pass_parallel.prep_serves(name, engine)]
+
+
+def _apl_prep_short(held):
+    """Whether APL candidate prep must stay serial because RAM is short."""
+    from . import two_pass_concurrency
+
+    seconds = float(held["duration"] or 0.0)
+    return bool(seconds) and not two_pass_concurrency.ram_fits(two_pass_parallel.need_gb(seconds, APL))
+
+
+def _submit_apl_prep(held, name):
+    """Queues one APL candidate's CPU prep when that candidate can run."""
+    engine, overrides = _alternate_spec(name)
+    if engine != APL or not _tp()._engine_available(APL):
+        return
+
+    def task(n=name, o=overrides):
+        return _prep_apl(held, n, o)
+
+    pool = held.get("prep_pool") or held["pool"]
+    held.setdefault("prep", []).append(submit_in_context(pool, task))
+
+
+def _prep_apl(held, name, overrides):
+    """Scan and pre-condition the whole tape for APL candidate `name` into the job cache."""
+    engine, _overrides = _alternate_spec(name)
+    if engine == APL:
+        # A resumed job must never seed its share from a previous prep's unstamped WAV.
+        prep = Path(held["folder"]) / "apl_prep" / presets.candidate_stem(name) / uuid.uuid4().hex
+        optional_prep(name, prep, lambda: _prepare_into(prep, held, overrides))
+
+
+def _prepare_into(prep, held, overrides):
+    """The scan, the tape's maps and the pre-conditioning of `_prep_apl`, its files in `prep`."""
+    from . import processing
+
+    original = held["original"]
+    strategy = _tp()._memo_scan(original, APL)
+    with two_pass_maps.overriding(overrides):
+        strategy = two_pass_maps.with_tape_maps(Path(held["folder"]), original, strategy)
+        prep.mkdir(parents=True)
+        processing._resolve_preconditioned_audio(prep, original, held["duration"], APL, strategy)
+
+
+def render_apl_beside(held):
+    """APL region candidates on this thread while the cathar incumbent runs on the worker."""
+    original, folder, duration = held["original"], Path(held["folder"]), held["duration"]
+    dummy = _tp().Incumbent(Path(original), {}, engine=CATHAR)
+    for name in region_candidates():
+        engine, _overrides = _alternate_spec(name)
+        if engine == APL:
+            held.setdefault("early", {})[name] = _alternate(original, folder, dummy, (name, duration), held)
+
+
+def _render_named(held, name, overrides):
+    """The whole-tape cathar candidate `name`; the incumbent is filled in later for the stamp."""
+    original, folder, duration = held["original"], held["folder"], held["duration"]
+    where = Path(folder) / f"{REGION_PREFIX}{presets.candidate_stem(name)}"
+    incumbent = held.get("incumbent")
+    engine = CATHAR
+    if incumbent is None:
+        incumbent = _tp().Incumbent(Path(original), {}, engine=APL)
+    return _render_alternate(original, where, incumbent, (engine, overrides, duration))
+
+
+def _alternate_held(original, folder, incumbent, what, held):
+    """`_alternate`, taking a queued cathar render from `held` when one was started."""
+    if held is not None:
+        held["incumbent"] = incumbent
+    taken = _taken_alternate(what[0], held)
+    if taken is not _MISSING:
+        return taken
+    return _alternate(original, folder, incumbent, what, held)
+
+
+def _taken_alternate(name, held):
+    """A queued or early alternate of `name`, or `_MISSING` when this thread should render it."""
+    if held is None:
+        return _MISSING
+    early = held.get("early") or {}
+    if name in early:
+        return early.pop(name)
+    future = held.get("futures", {}).pop(name, None)
+    return _MISSING if future is None else _future_wav(name, future, held)
+
+
+def _future_wav(name, future, held=None):
+    """The worker's wav, or None after the same WARNING a serial failure logs. A render that ran out of memory beside
+    the others runs once more on this thread, alone."""
+    from . import memory_guard
+
+    def again():
+        return _render_named(held, name, _alternate_spec(name)[1])
+
+    try:
+        return with_retry(name, future.result, again, held) if held else future.result()
+    except Exception as exc:
+        memory_guard.reraise_unrecoverable(exc)
+        two_pass_outcome.add("candidates_failed", exc)
+        log_msg(f"    [Two-pass] WARNING: region candidate {name} failed ({exc}); left out.", level="WARNING")
+        return None
+
+
 def _alternate_spec(name):
-    """`(engine, overrides)` of a region candidate: an engine plain, or a preset."""
+    """`(engine, overrides)` of a region candidate: an engine plain, or a preset; `(None, None)` for a planned hiss
+    version, which no engine renders."""
     if name in presets.ENGINES:
         return name, {}
     preset = cfg.TWO_PASS_PRESETS.get(name)
     return (preset[presets.ENGINE_KEY], preset[presets.OVERRIDES_KEY]) if preset else (None, None)
 
 
-def _alternate(original, folder, incumbent, what):
-    """One whole-tape candidate; `what` is `(name, duration)`. None when it is the incumbent, cannot run or failed."""
+def _alternate(original, folder, incumbent, what, held=None):
+    """One whole-tape candidate; `what` is `(name, duration)`. None when it is the incumbent, cannot run or failed. Out
+    of memory it is rendered once more after `held`'s other renders (`two_pass_region_memory.with_retry`)."""
     from . import memory_guard
 
-    name, duration = what
-    engine, overrides = _alternate_spec(name)
-    if not _runnable(engine, overrides, incumbent):
+    name = what[0]
+    render = _alternate_render(original, folder, incumbent, what)
+    if render is None:
         log_msg(f"    [Two-pass] Region candidate {name}: the incumbent itself, unknown or not installed; skipped.")
         return None
     try:
-        return _render_alternate(original, folder / f"{REGION_PREFIX}{name}", incumbent, (engine, overrides, duration))
+        return with_retry(name, render, held=held)
     except Exception as exc:
         memory_guard.reraise_unrecoverable(exc)
+        two_pass_outcome.add("candidates_failed", exc)
         log_msg(f"    [Two-pass] WARNING: region candidate {name} failed ({exc}); left out.", level="WARNING")
         return None
+
+
+def _alternate_render(original, folder, incumbent, what):
+    """The candidate's render as a thunk, None when it cannot run; `what` is `(name, duration)`."""
+    name, duration = what
+    if planned_hiss.is_planned_hiss(name):
+        return lambda: planned_hiss.version(name, original, folder, incumbent, region_candidates())
+    engine, overrides = _alternate_spec(name)
+    if not _runnable(engine, overrides, incumbent):
+        return None
+    return lambda: _same_or_rendered(original, folder, incumbent, (name, engine, overrides, duration))
+
+
+def _same_or_rendered(original, folder, incumbent, spec):
+    """The incumbent's own render when the candidate would repeat it, else the candidate rendered; `spec` is `(name,
+    engine, overrides, duration)`."""
+    name, engine, overrides, duration = spec
+    if same_as_incumbent(engine, overrides, incumbent, folder, original):
+        log_msg(f"    [Two-pass] Region candidate {name}: same as the incumbent; reused, counted as a tie.")
+        return Path(incumbent.path)
+    where = folder / f"{REGION_PREFIX}{presets.candidate_stem(name)}"
+    return _render_alternate(original, where, incumbent, (engine, overrides, duration))
 
 
 def _runnable(engine, overrides, incumbent):
@@ -245,19 +435,49 @@ def _runnable(engine, overrides, incumbent):
     return _tp()._engine_available(engine)
 
 
+def candidate_engines(engine):
+    """The engines of the region candidates left to render after an incumbent of `engine`; none with the choice off."""
+    if not region_select_on():
+        return set()
+    incumbent = _tp().Incumbent(Path(), {}, engine=engine)
+    specs = [_alternate_spec(name) for name in region_candidates()]
+    return {candidate for candidate, overrides in specs if _runnable(candidate, overrides, incumbent)}
+
+
+def _region_stamp(stamp, overrides):
+    """Retire alternates made without a requested timeline or with the WAV duration in the child."""
+    if not timeline_enabled() and timeline_enabled(overrides):
+        return fingerprint(stamp, "region-child-timeline")
+    return fingerprint(stamp, "region-v2") if overrides or timeline_enabled() else stamp
+
+
 def _render_alternate(original, where, incumbent, spec):
     """The whole tape with `spec` = `(engine, overrides, duration)` into `where`: in this process when plain, else in
     a preset child."""
     tp = _tp()
     engine, overrides, duration = spec
-    strategy = incumbent.strategy if engine == incumbent.engine else tp._scan(original, engine)
-    stamp = fingerprint(engine, overrides, _plain(strategy), sf.info(str(original)).frames, duration, config_digest())
+    strategy = incumbent.strategy if engine == incumbent.engine else tp._memo_scan(original, engine)
+    with two_pass_maps.overriding(overrides):
+        strategy = two_pass_maps.with_tape_maps(where.parent, original, strategy)
+    frames = sf.info(str(original)).frames
+    stamp = fingerprint(engine, overrides, _plain(strategy), frames, duration, config_digest(overrides), *_model_stamp(overrides, engine))
+    stamp = _region_stamp(stamp, overrides)
+    if overrides:
+        tp._unfinished_cleared(where, presets.read_result)
+    fresh_dir(where, stamp)
+    write_timeline(where.parent, where, [(0, frames, 0)], overrides)
     if not overrides:
-        fresh_dir(where, stamp)
         return tp.render(original, where, engine, strategy, duration)
-    fresh_dir(tp._unfinished_cleared(where, presets.read_result), stamp)
-    overlay = presets.write_overlay(where, cfg.CONFIG, two_pass_cathar_auto.carried(overrides))
-    return presets.run_child(original, where, engine, strategy, overlay, where.parent / "stage_cache")
+    overlay = presets.write_overlay(where, cfg.CONFIG, two_pass_cathar_auto.carried(model_switch.marked(overrides)))
+    release_for_child(engine)
+    return presets.run_child(original, where, engine, strategy, overlay, where.parent / "stage_cache", duration)
+
+
+def _model_stamp(overrides, engine=APL):
+    """Stamp the alternate's effective switch and any named APL model overrides."""
+    from .two_pass_group_presets import override_model_stamps
+
+    return override_model_stamps(overrides, engine)
 
 
 @timed("group regions")
@@ -266,9 +486,10 @@ def add_regions(group, folder, rate, incumbent):
     if incumbent is None:
         return
     for name, wav in incumbent.alternates.items():
-        key = f"{REGION_PREFIX}{name}"
-        group.renders[key] = _tp().cut_incumbent(wav, group, Path(folder) / f"{key}.wav", rate)
+        key = _blend_key(f"{REGION_PREFIX}{name}")
+        group.renders[key] = _tp().cut_incumbent(wav, group, Path(folder) / f"{presets.candidate_stem(key)}.wav", rate)
         group.strategies[key] = incumbent.strategy
+        group.blended.add(key)
 
 
 class GroupSource:
@@ -308,31 +529,32 @@ class GroupSource:
         out[slice(start - first, stop - first)] = tp._as_channels(read, len(out[0]))
 
 
-def restore_blended(groups, incumbent, folder, rate, total):
+def restore_blended(groups, incumbent, folder, rate, total, names=("stitched.wav", "blended.wav")):
     """The tape with each group whose choice is blended (`is_blended`) laid over the rest in the gain domain; None when
     no group chose one (the stitch then runs as before).
 
     The rest is the incumbent when every other group kept it, else the stitch with the blended groups' incumbent spans
-    in their place; each blended group's render then takes its scenes through `region_blend.blend`.
+    in their place; each blended group's render then takes its scenes through `region_blend.blend`. `names` are the
+    base stitch's and the blend's file names in `folder` (the whole-file check writes its own).
     """
-    chosen = [group for group in groups if is_blended(group.engine)]
+    chosen = [group for group in groups if is_blended(group)]
     if not chosen:
         return None
-    base = _base_without(groups, chosen, incumbent, (folder, rate, total))
+    base = _base_without(groups, chosen, incumbent, (Path(folder) / names[0], rate, total))
     layers = _layers(groups, chosen, (rate, total, sf.info(str(base)).samplerate))
     log_msg(f"  [Two-pass] Blending {len(chosen)} group(s) in the gain domain ({cfg.TWO_PASS_BLEND_RAMP_S:g} s ramps).")
-    return region_blend.blend(base, layers, Path(folder) / "blended.wav", cfg.TWO_PASS_BLEND_RAMP_S)
+    return region_blend.blend(base, layers, Path(folder) / names[1], cfg.TWO_PASS_BLEND_RAMP_S)
 
 
 def _base_without(groups, chosen, incumbent, where):
     """The base the chosen groups are blended over: each set to its incumbent span for the stitch, then back to its
-    choice; `where` is `(folder, rate, total)`."""
-    folder, rate, total = where
+    choice; `where` is `(stitch path, rate, total)`."""
+    out, rate, total = where
     picks = [(group.engine, group.gain) for group in chosen]
     try:
         for group in chosen:
             _as_incumbent(group, incumbent, rate)
-        return _base(groups, incumbent, folder, (rate, total))
+        return _base(groups, incumbent, out, (rate, total))
     finally:
         for group, (engine, gain) in zip(chosen, picks):
             group.engine, group.gain = engine, gain
@@ -347,13 +569,13 @@ def _as_incumbent(group, incumbent, rate):
     group.engine, group.gain = tp.INCUMBENT, 1.0
 
 
-def _base(groups, incumbent, folder, where):
+def _base(groups, incumbent, out, where):
     """The incumbent render when every group holds it now, else the stitch; `where` is `(rate, total)`."""
     tp = _tp()
     rate, total = where
     if all(group.engine == tp.INCUMBENT for group in groups):
         return incumbent.path
-    return tp.stitch(groups, rate, total, Path(folder) / "stitched.wav", pad_samples(rate))
+    return tp.stitch(groups, rate, total, Path(out), pad_samples(rate))
 
 
 def _layers(groups, chosen, where):

@@ -41,8 +41,8 @@ The pair is scored as the `reference` (source, A) and then as (source, B) under 
 is compared with it, so B's deviation is |x_B - x_A| and a repeat's re-scoring of A adds
 the scorer's own jitter under `reference`. No near-copy is made of A or B, and a pair whose
 A and B are one file is refused. Session 0 (`round: session0` in the ledger) gave the first
-such pairs: cathar alpha 2 on 0.7.3 against 0.7.5 (Tele7abc, SOTI), +1 against +2 dB air
-(SOTI), and the shipped v1.3.8 APL against round three's B (Tele7abc). Its listener told no
+such pairs: cathar alpha 2 on 0.7.3 against 0.7.5 (HT01, HT08), +1 against +2 dB air
+(HT08), and the shipped v1.3.8 APL against round three's B (HT01). Its listener told no
 two restorations apart, at a playback level nobody recorded, so these floors are generous:
 read `floor_multiple` against them, not against the near-copy floors.
 
@@ -50,7 +50,7 @@ One point per report. Entries at more than one operating point (identity, output
 benign_pair) are refused unless `--pool` is given: the percentile of a pool depends on how
 many deviations each point brought (eight output pairs give 40 per reading at two repeats,
 four benign pairs 12), and the floors serve two uses. The benign-pair report is what the
-learned vetoes of `scripts/tune_grids/tata_v3.yaml` and `music_v3.yaml` are measured in
+learned vetoes of `scripts/tune_grids/gold_v3.yaml` and `music_v3.yaml` are measured in
 (`autotune_restoration.py --noise-floors experiments/reward/noise_floor_benign.json`); the
 output-point report stays the test-retest tie band of the group reward. In a pooled report,
 `by_transform` shows what each kind contributed.

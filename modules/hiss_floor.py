@@ -1,6 +1,6 @@
 """The hiss floor a restored file keeps under the programme, read against the audio it was restored from.
 
-The diagnosis of 2026-10-11 (77-91 hiss-dominated clips of the IA hunt, the Tata excerpts)
+The diagnosis of 2026-10-11 (77-91 hiss-dominated clips of the IA hunt, the Gold excerpts)
 found the Mel-RoFormer denoiser strong wherever a tape's 8-16 kHz band is hiss-dominated and
 nearly an identity on programme-dominated material (music, adverts): -27.7 dB under the
 programme on the hiss-dominated clips, -1.2 dB on the others. Even where it is strong, in

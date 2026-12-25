@@ -53,7 +53,7 @@ Their floors come only from scorer repeat jitter and same-percept near-copies
 (`listener.hiss_programme`, `listener.hiss_pause`, `gates.USER_RULE_FIXED`) fall under the
 same prefixes, so no floor reaches them either.
 
-The hiss ear's ties (ear v4, `tune_grids/tata_v4.yaml`, `music_v4.yaml`). A v4 reading spec may
+The hiss ear's ties (ear v4, `tune_grids/gold_v4.yaml`, `music_v4.yaml`). A v4 reading spec may
 carry `tie`, in the reading's units: the p95 of same-percept transforms (a fresh realisation of
 the same noise, a 0.37-sample delay, +-0.1 dB, a soxr round trip, 16-bit requantisation;
 `scripts/reward_noise_floor.py --transforms hiss`, its `tie_floor` rounded up). Its band is the

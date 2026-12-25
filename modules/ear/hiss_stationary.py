@@ -46,7 +46,7 @@ validates here: 38 of the 360 stationary-hiss music variants (music-only program
 the ladder monotone, a render that keeps the hiss under the programme +19.6..+32.6; 3 more of the 40
 gapped hiss-shape fixtures of `check_hiss_fixtures`. No realistic-v2 corpus fixture (a median of 3 of
 23 bands accepted), no music clip and no IA hunt source: real continuous programme exposes its hiss in
-pauses, not in a stationary floor (even the Tata speech tapes accept 0-8 of 20-24 bands).
+pauses, not in a stationary floor (even the Gold speech tapes accept 0-8 of 20-24 bands).
 """
 
 import dataclasses

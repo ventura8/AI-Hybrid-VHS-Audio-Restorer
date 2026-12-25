@@ -7,7 +7,8 @@ import numpy as np
 import soundfile as sf
 
 from modules import reference_suppress, spectral_suppress, suppressor_gain
-from tests.unit.test_suppressor_gain import SETTINGS, _noise_frames, _patch, _run, _spectra, _speech_in_hiss, _write
+from modules.blend_weights import _frame_count, _read_frames
+from tests.unit.test_suppressor_gain import SETTINGS, _noise_frames, _patch, _run, _speech_in_hiss, _write
 
 
 def _guard(monkeypatch, value):
@@ -51,8 +52,11 @@ def test_the_guard_does_not_enter_with_the_masking_floor_alone(monkeypatch):
 def _estimators(tmp_path, chosen):
     samples, quiet = _speech_in_hiss(seconds=3.0)
     source = _write(tmp_path / "s.wav", samples)
-    spectra = _spectra(samples)
-    noise = np.mean(np.abs(spectra[_noise_frames(quiet)[: len(spectra)]]) ** 2, axis=(0, 1))
+    # The file's own frame grid: the guard reads the reference file around each block, so its frames must be these.
+    with sf.SoundFile(str(source)) as handle:
+        spectra = spectral_suppress._spectra(_read_frames(handle, 0, _frame_count(handle.frames), handle.frames))
+    quiet_frames = _noise_frames(quiet)
+    noise = np.mean(np.abs(spectra[slice(1, 1 + len(quiet_frames))][quiet_frames]) ** 2, axis=(0, 1))
     make = functools.partial(suppressor_gain.UpgradedSuppressor, noise, 1.0, -20.0, 0.96, upgrades=chosen, reference_wav=source)
     shipped = spectral_suppress.ReferenceSuppressor(noise, 1.0, -20.0, 0.96).apply_pair(spectra, spectra)
     return spectra, noise, make(), make(soft_guard=True), shipped

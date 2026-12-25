@@ -50,87 +50,23 @@ try {
 
     $appDir = Join-Path $stageDir "app"
 
-    Write-Information "Generating standalone Windows executable launcher..."
-    $csharpCode = @"
-using System;
-using System.IO;
-using System.IO.Compression;
-using System.Diagnostics;
-using System.Text;
-
-namespace Launcher {
-    class Program {
-        static int Main(string[] args) {
-            try {
-                string appDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AI-Hybrid-VHS-Audio-Restorer");
-                Directory.CreateDirectory(appDir);
-
-                string launcherBat = Path.Combine(appDir, "start.bat");
-                string pythonExe = Path.Combine(appDir, ".venv", "Scripts", "python.exe");
-
-                // Extract bundle payload if not present or on version update
-                string versionFile = Path.Combine(appDir, ".installed_version");
-                string currentVersion = "$Tag";
-                bool needsExtract = !File.Exists(launcherBat) || !File.Exists(versionFile) || File.ReadAllText(versionFile).Trim() != currentVersion;
-
-                if (needsExtract) {
-                    Console.WriteLine("Extracting AI Hybrid VHS Audio Restorer ($Tag) to: " + appDir);
-                    byte[] payload = Convert.FromBase64String("BASE64_PAYLOAD_PLACEHOLDER");
-                    string tempZip = Path.Combine(Path.GetTempPath(), "ai_vhs_" + Guid.NewGuid().ToString("N") + ".zip");
-                    File.WriteAllBytes(tempZip, payload);
-                    ZipFile.ExtractToDirectory(tempZip, appDir);
-                    File.Delete(tempZip);
-                    File.WriteAllText(versionFile, currentVersion);
-                }
-
-                // Check environment
-                if (!File.Exists(pythonExe)) {
-                    Console.WriteLine("First-time setup: Initializing environment...");
-                    string setupScript = Path.Combine(appDir, "install_dependencies.ps1");
-                    ProcessStartInfo psiSetup = new ProcessStartInfo {
-                        FileName = "powershell.exe",
-                        Arguments = "-NoProfile -ExecutionPolicy Bypass -File \"" + setupScript + "\"",
-                        WorkingDirectory = appDir,
-                        UseShellExecute = false
-                    };
-                    Process pSetup = Process.Start(psiSetup);
-                    pSetup.WaitForExit();
-                    if (pSetup.ExitCode != 0) {
-                        Console.Error.WriteLine("Environment initialization failed with code: " + pSetup.ExitCode);
-                        return pSetup.ExitCode;
-                    }
-                }
-
-                // Run main restoration pipeline with forwarded arguments
-                string mainScript = Path.Combine(appDir, "restore_audio_hybrid.py");
-                StringBuilder argBuilder = new StringBuilder();
-                argBuilder.Append("\"").Append(mainScript).Append("\"");
-                foreach (string arg in args) {
-                    argBuilder.Append(" \"").Append(arg.Replace("\"", "\\\"")).Append("\"");
-                }
-
-                ProcessStartInfo psi = new ProcessStartInfo {
-                    FileName = pythonExe,
-                    Arguments = argBuilder.ToString(),
-                    WorkingDirectory = appDir,
-                    UseShellExecute = false
-                };
-
-                Process p = Process.Start(psi);
-                p.WaitForExit();
-                return p.ExitCode;
-            } catch (Exception ex) {
-                Console.Error.WriteLine("Execution error: " + ex.Message);
-                return 1;
-            }
-        }
+    # The private ingestion keys go into this staged copy only (docs/better_stack.md).
+    # They arrive in the environment, never on a command line.
+    python -m scripts.release_ingestion_keys write "$appDir"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not write the ingestion keys into the staged copy."
     }
-}
-"@
+    python -m scripts.package_marks "$appDir" "$Tag"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not write the version and the released configurations into the staged copy."
+    }
+
+    Write-Information "Generating standalone Windows executable launcher..."
+    $csharpCode = Get-Content -Path (Join-Path $PSScriptRoot "windows_launcher.cs") -Raw -Encoding utf8
     $bundleZip = Join-Path $stageDir "bundle.zip"
     [System.IO.Compression.ZipFile]::CreateFromDirectory($appDir, $bundleZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
     $base64 = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($bundleZip))
-    $csharpSource = $csharpCode.Replace("BASE64_PAYLOAD_PLACEHOLDER", $base64)
+    $csharpSource = $csharpCode.Replace("RELEASE_TAG_PLACEHOLDER", $Tag).Replace("BASE64_PAYLOAD_PLACEHOLDER", $base64)
     $sourceFile = Join-Path $stageDir "Launcher.cs"
     Set-Content -Path $sourceFile -Value $csharpSource -Encoding utf8
 
@@ -142,12 +78,12 @@ namespace Launcher {
 
     if (Test-Path $csc) {
         Write-Information "Compiling with .NET Framework compiler: $csc"
-        & $csc /target:exe /platform:anycpu /out:"$outputPath" /r:System.IO.Compression.FileSystem.dll /r:System.IO.Compression.dll "$sourceFile" | Out-Null
+        & $csc /target:exe /platform:anycpu /out:"$outputPath" /r:System.IO.Compression.FileSystem.dll /r:System.IO.Compression.dll /r:System.Core.dll "$sourceFile" | Out-Null
     }
     else {
         # Fallback to Windows PowerShell 5.1 which supports OutputType ConsoleApplication
         Write-Information "Compiling with Windows PowerShell 5.1..."
-        powershell.exe -NoProfile -Command "Add-Type -TypeDefinition (Get-Content '$sourceFile' -Raw) -OutputAssembly '$outputPath' -OutputType ConsoleApplication -ReferencedAssemblies @('System.IO.Compression.FileSystem.dll', 'System.IO.Compression.dll')"
+        powershell.exe -NoProfile -Command "Add-Type -TypeDefinition (Get-Content '$sourceFile' -Raw) -OutputAssembly '$outputPath' -OutputType ConsoleApplication -ReferencedAssemblies @('System.IO.Compression.FileSystem.dll', 'System.IO.Compression.dll', 'System.Core.dll')"
     }
 
     if (-not (Test-Path $outputPath) -or (Get-Item $outputPath).Length -eq 0) {

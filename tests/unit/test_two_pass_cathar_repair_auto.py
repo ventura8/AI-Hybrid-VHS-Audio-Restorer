@@ -12,6 +12,8 @@ import modules.processing as processing
 from modules import event_repair, stage_cache_key, two_pass, two_pass_cathar_auto, two_pass_maps
 from modules.vhs_segments import Scene
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 RATE = 8000
 APL, CATHAR, AUTO = two_pass.APL, two_pass.CATHAR, two_pass.AUTO
 MAP = {"version": 2, "sample_rate": RATE, "source_sha": "0" * 64, "events": [{"type": "click", "start": 10, "end": 20}]}
@@ -186,7 +188,7 @@ def _child_render(tmp_path, monkeypatch, mode, overrides):
 
     seen = {}
 
-    def child(_source, _where, engine, strategy, overlay, _cache):
+    def child(_source, _where, engine, strategy, overlay, _cache, _duration=None):
         data = yaml.safe_load(Path(overlay).read_text(encoding="utf-8"))
         two_pass_cathar_auto.begin(None)
         monkeypatch.setattr(cfg, "TWO_PASS_CATHAR_REPAIR_FOR_APL", bool(data.get("two_pass_cathar_repair_for_apl")))

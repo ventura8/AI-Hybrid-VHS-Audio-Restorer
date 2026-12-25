@@ -15,7 +15,7 @@ row is listed as not passed, with the evidence, under "Rows Whose Check
 Contradicts the Evidence". Nothing here shipped a default: the blind block
 (`audibility_check.py`, then `listen_ab` with the device and volume
 recorded) and the realistic-v2 plus IA confirmation come first. T, S, V and
-G are Tele7abc, SOTI, Vaccin and Gaudeamus5. The readings and the grids are
+G are HT01, HT08, HT10 and HT17. The readings and the grids are
 described in the output-quality-harness skill, "Critical of hiss (ear v4,
 2026-10-12)". The continuous-programme round of 2026-10-17 (third
 section) added a second anchor for the programme reading and measured why
@@ -76,7 +76,7 @@ IA-1000 positives (4 of 5) and drops 253's 199 Hz programme line on an NTSC
 tape; no other count moves and no unverified output fires.
 The hiss readings cannot see hum by design (w(f), 1 kHz summaries, tonal
 bins dropped), and the NMR's bands leave the 50 Hz bin out. No grid
-(`tata_v4.yaml`, `music_v4.yaml`), guard or loop reads it until the ear's
+(`gold_v4.yaml`, `music_v4.yaml`), guard or loop reads it until the ear's
 confirmation places it.
 
 Its jitter floor (2026-12-04, `scripts/hum_line_jitter.py`, 26 files that
@@ -109,12 +109,12 @@ report-only (soft, in no grid), so no verdict moves
 ## The Critical Level of a Calibrated Listener (2026-10-25)
 
 Session 2's listener preferred cathar's v9 final over the lighter candidate
-21-0 (6 same), 9-0 on Tele7abc and SOTI, while ear v4 read both renders'
+21-0 (6 same), 9-0 on HT01 and HT08, while ear v4 read both renders'
 hiss as inaudible under the programme and in the pauses: a tie. The excess
 clips everything under the masked threshold, and the margins under it were
 10 dB apart. On the whole files the programme margin read the final at
 -10.9 / -14.8 / -16.6 dB (T, S, G) and the lighter set at -1.0 / -6.1 /
--4.2 dB, the lighter set +0.4 dB on the Tele7abc cut the listener heard. The
+-4.2 dB, the lighter set +0.4 dB on the HT01 cut the listener heard. The
 level was the cause: every reading stood on each file's loud frames at
 75 dB SPL, while the threshold run of the same day (`session2_threshold`,
 wired headphones at Windows 70 %, the setup of every blind block since
@@ -137,15 +137,15 @@ which the listener heard APL's and cathar's finals as the same (0.40 dB,
 | 87 | 16 of 17 | S APL |
 | 90 | 16 of 17 | S APL |
 
-At 75 the readings tie the final with the lighter set on Tele7abc and SOTI
-(heard 9-0 each) and Gaudeamus5's shipped render with its final (9-0); at
-84 the lighter set's margin on the SOTI cut is still -0.6 dB. SOTI's APL
+At 75 the readings tie the final with the lighter set on HT01 and HT08
+(heard 9-0 each) and HT17's shipped render with its final (9-0); at
+84 the lighter set's margin on the HT08 cut is still -0.6 dB. HT08's APL
 against cathar (5-0, 4 same) carries no hiss on its cut at any level and is
 not a hiss verdict: there cathar's final reads duller (presence -1.6 dB,
 tilt -1.5 dB per octave, loud highs kept -5.4 dB against APL's -0.6, soft
 programme -23.4 against -11.0) and its gaps deeper (42.7 dB against 26.0),
 the dulling its IA confirmation blamed on `cathar_alpha` 1.5 and the split
-band. The SOTI final-against-lighter pair sets the level:
+band. The HT08 final-against-lighter pair sets the level:
 the lighter set's programme hiss crosses its threshold near 85.5 dB SPL and
 clears the 0.5 dB gap near 86.3 (0.40 dB at 86, 0.75 at 87, 1.03 at 88).
 
@@ -165,7 +165,7 @@ carry the record's id (`autotune_scoring.score_name`, read by
 Nothing reads a record unless the variable is set; a loop at the calibrated
 level runs in a fresh output folder. At 84 dB SPL the v9 finals already
 leave audible pause hiss (APL 3.2-4.8 dB, cathar 3.6-5.5 dB over the
-threshold on Tele7abc), and at 87 Vaccin's APL final its programme hiss
+threshold on HT01), and at 87 HT10's APL final its programme hiss
 (23.7 dB of excess on the listened cut), which is the direction the
 listener's verdicts point.
 
@@ -184,9 +184,9 @@ Two ways the floor sits under the hiss there:
   -ln(0.75), calibrated on white noise. A coder's HF bins spread wider than
   noise: in the quiet frames, the valley over the band mean sat 1.5-13 dB
   under white's -5.2 dB on IA promo breaks (growing toward the codec's
-  cutoff) and 35-40 dB under it at 10-12 kHz on Vaccin, where its MP3 coder
-  drops the band in speech frames. Tele7abc and SOTI sit within 0.4 dB of
-  white below 14 kHz, Gaudeamus5 except at 14 kHz. These are not holes:
+  cutoff) and 35-40 dB under it at 10-12 kHz on HT10, where its MP3 coder
+  drops the band in speech frames. HT01 and HT08 sit within 0.4 dB of
+  white below 14 kHz, HT17 except at 14 kHz. These are not holes:
   fewer than 1 % of the bins sit 20 dB under the band median.
 - The anchor that caps the floor. On the realistic-v2 fixtures it reads the
   hiss up to 17.6 dB low; on IA promo breaks the floor sat 4-13 dB under each
@@ -200,9 +200,9 @@ mean more than 2 dB under white noise's, `coded_bands`). Neither half alone
 was enough: the bound left Yorkshire and tv-1 tripping (their coder thins
 the quiet frames too, so the quiet level reads low), the coded test fox and
 SAS. The soft reading keeps today's floor: leaving the coded bands out moved
-Vaccin's soft readings 4.9-5.7 dB down (V single4s, which the user ranked
+HT10's soft readings 4.9-5.7 dB down (V single4s, which the user ranked
 first, from -26.51 to -32.10), past its bound, and the quiet bound moved
-Vaccin's de-esser bug from -30.0 to -24.6, inside it.
+HT10's de-esser bug from -30.0 to -24.6, inside it.
 
 | check | before | after |
 |---|---|---|
@@ -218,9 +218,9 @@ Vaccin's de-esser bug from -30.0 to -24.6, inside it.
 Every judged file keeps its side of the bound (-6.0, the hold at -7.0), so
 the bound stands. The two kept-HF trips left (f1-1950, Thomas) are clips the
 shipped output already dulls past the bound, where the suppressor takes
-2.3-2.8 dB more. On the Tata renders no reading crosses the bound before or
-after: shipped and accepted cathar read Gaudeamus5 at -1.02 / -2.39 (-1.80 /
--5.03 before), the APL plateau SOTI at -0.54 (-2.17). Vaccin, which read
+2.3-2.8 dB more. On the Gold renders no reading crosses the bound before or
+after: shipped and accepted cathar read HT17 at -1.02 / -2.39 (-1.80 /
+-5.03 before), the APL plateau HT08 at -0.54 (-2.17). HT10, which read
 nothing, now reads (-0.46 to +0.13 for the shipped renders).
 
 Not fixed: the fixtures' perfect hiss removal still reads -19.6 dB median.
@@ -369,7 +369,7 @@ dB per window).
    moves at most 0.98 dB; 0, 0 and 0.8 % of their true-pause frames leave.
    **Pass.**
 1. The hiss fixtures (`check_hiss_fixtures`, 40 per shape): the tape-hiss
-   and Tele7abc shapes read every pause value as before (0 of 352 each
+   and HT01 shapes read every pause value as before (0 of 352 each
    move), and every same-percept row is unchanged. **Pass** on pauses of
    hiss alone. The corpus shape (each fixture's own `vhs - clean`) moves:
    13 of 40 fixtures, 229 of 1,280 pause values, 160 to None (5 identity
@@ -386,12 +386,12 @@ dB per window).
    draw replaces that programme with stationary noise over fewer blocks.
 1. Coverage. The 12 music clips (identity plus one APL and one cathar
    candidate each): windows read 48 -> 34 of 81, clips with a read window
-   9 -> 9; gaudeamus1 5 -> 2, x_vid-20230606 2 -> 1, x_y2matecom's cathar
+   9 -> 9; ht18 5 -> 2, x_vid-20230606 2 -> 1, x_y2matecom's cathar
    pair 2 -> 0 (its identity and APL pairs keep 2, moving at most 0.43 dB:
-   the vote sits at its boundary there). The stored v2 Tata pairs (15):
+   the vote sits at its boundary there). The stored v2 Gold pairs (15):
    342 of 555 windows read against 375; T, S identical, V's aggregates
    identical (one window 0.48), G 30 -> 22 (final2_apl 28.19 / 31.23 ->
-   28.50 / 31.20), gaudeamus1 5 -> 2.
+   28.50 / 31.20), ht18 5 -> 2.
 
 The jitter report (`reward_noise_floor --transforms hiss`, its eight pairs:
 v4_air `B_air_1dB` and v2 `final2_cathar` of T, S, V and G, the first 125 s),
@@ -438,7 +438,7 @@ candidate lost as a trip (an unread reading loses, so an optimiser cannot
 win by making readings unread). In the v9 APL round 1 that excluded the
 loop's own combined candidate (the per-frame fill, the shelf, the reference
 suppressor, the aggressive model and an 18 dB fill) with one reason only:
-Gaudeamus5's island reading unread, because that candidate had taken the
+HT17's island reading unread, because that candidate had taken the
 hiss under the programme out of audibility. The reading now returns 0.0
 there, no audible islands, and keeps None for a window with no readable
 band of 3 kHz and up or too few active frames, where nothing was measured.
@@ -450,7 +450,7 @@ the guard reads them there as before.
 
 The reference-SNR suppressor (`apl_reference_suppress`,
 `cathar_reference_suppress`, docs/configuration.md "Reference-SNR
-Suppressor") takes the Tata tapes' hiss under speech to inaudible, but it
+Suppressor") takes the Gold tapes' hiss under speech to inaudible, but it
 also lowers programme that stands only a little over the hiss. Measured on
 the replays with and without it (the source's cells, 1-8 kHz, classed by
 their SNR against the source's quantile print): cells under 3 dB moved
@@ -474,31 +474,31 @@ HF; the output median is the guarded key. Each piece was measured:
 
 - The neighbourhood test. A cell of hiss alone stands 6 dB over its mean
   1.9 % of the time (the exponential's tail: 1.87 % on a synthetic field,
-  4.6 % in Tele7abc's true pauses). On the cell's own power alone, the bands
+  4.6 % in HT01's true pauses). On the cell's own power alone, the bands
   above a 4.5 kHz programme held hundreds of such cells and a perfect output
   read -17.7..-24.1 dB (median -20.3, the 40 gapped linear fixtures on
-  Tele7abc's shape). With the neighbourhood: 0 of 800,000 synthetic hiss
-  cells, 0.8 % of Tele7abc's true-pause cells (0.0-0.35 % in its bands of
+  HT01's shape). With the neighbourhood: 0 of 800,000 synthetic hiss
+  cells, 0.8 % of HT01's true-pause cells (0.0-0.35 % in its bands of
   4.4-14 kHz).
-- The shaped floor. The band floor is the band's mean; Tele7abc's shape
+- The shaped floor. The band floor is the band's mean; HT01's shape
   spans 4.5-9.8 dB inside its 12-15 kHz bands, so with a flat floor the
   band at 13.6 kHz kept 77 hiss cells and read -55.6 dB, and the perfect
   outputs of the German fixtures read -4.8..-5.9 dB. Spread by the shape,
   those bands keep 0-2 cells.
-- 1 kHz, not 3 kHz. On Tele7abc 34-38 % of the active cells of each band
+- 1 kHz, not 3 kHz. On HT01 34-38 % of the active cells of each band
   from 1 to 3.5 kHz are soft programme, and the suppressor acts from 1 kHz
   (the measurement above read 1-8 kHz). On a 4.5 kHz programme the 3 kHz
   form averages about 6 bands against 15, the programme's skirt band among
   them. Both forms separate a perfect output from a soft cut (3 kHz: -0.75
-  against -3.17 on Tele7abc's shape; 1 kHz -0.56 against -2.76) and move
+  against -3.17 on HT01's shape; 1 kHz -0.56 against -2.76) and move
   little under a fresh floor (0.008 against 0.045).
 - The mean over bands, as kept HF takes it. The median over bands moved less
   under a fresh floor (0.019) and is not carried by one band whose floor is
-  misread (Tele7abc's top band, 15.1 kHz, passes 9.75 % of its true-pause
+  misread (HT01's top band, 15.1 kHz, passes 9.75 % of its true-pause
   cells, and takes the accepted APL render's mean to -1.78 where every band
   to 12 kHz reads -0.15..-1.54 and its median -0.60). But it reads a 4 kHz
-  low pass at 0.00 (every fixture; Vaccin -0.01) and Tele7abc's de-esser bug
-  (-29.8) over the single4s renders the user ranked first on SOTI and Vaccin
+  low pass at 0.00 (every fixture; HT10 -0.01) and HT01's de-esser bug
+  (-29.8) over the single4s renders the user ranked first on HT08 and HT10
   (-31.7, -33.5), so no bound at the judged files' edge exists on it. The
   pooled median over every soft cell moved 0.35 dB under a fresh floor.
 
@@ -513,10 +513,10 @@ HF; the output median is the guarded key. Each piece was measured:
   rounded up to 0.05, is the guard's `max_move`. Kept HF on the same run:
   0.002.
 - The fixtures (40 per shape): gain, delay, soxr and requantisation at most
-  0.003 (p95) on Tele7abc's shape and the tape-hiss shape.
+  0.003 (p95) on HT01's shape and the tape-hiss shape.
 - A fresh draw of the whole hiss under an untouched programme (the
   fixtures' `fresh`, a pass-through) reads -0.18..-0.93 dB (median -0.37,
-  Tele7abc's shape; -0.44 tape hiss; -0.35 on the unit tests' capture): the
+  HT01's shape; -0.44 tape hiss; -0.35 on the unit tests' capture): the
   cells are chosen on the source's own draw, so any output that does not
   carry that draw reads the hiss's share in them, as a perfect output does.
   A restoration never carries it; its own residual's fresh draw is the
@@ -528,7 +528,7 @@ The fixtures (`artifacts/realistic-v2`, the 40 gapped m12 linear
 programmes per shape, `check_hiss_fixtures`' material;
 `D:\ai_restore_work\scratch_soft` holds the probes and their JSON):
 
-| case | Tele7abc's shape | tape-hiss shape |
+| case | HT01's shape | tape-hiss shape |
 |---|---|---|
 | hiss 6 / 12 / 20 dB down | -0.31 / -0.45 / -0.52 | -0.36 / -0.51 / -0.60 |
 | perfect output | -0.56 (-0.30..-1.33) | -0.65 (-0.25..-1.97) |
@@ -550,10 +550,10 @@ wanders 8.5-8.7 dB p5-p95 over 100 ms frames) reads a perfect output at
 gaps) at -7.16 (-17.35..+1.25). The floor, the P10 of the valley per 1 s
 block, sits under a wandering noise's mean, so cells 6-18 dB over it hold
 noise surges a perfect output removes. Kept HF fails there too (-27.4 and
--4.25). On the Tata tapes the floor holds: Tele7abc's true-pause cells sit
+-4.25). On the Gold tapes the floor holds: HT01's true-pause cells sit
 -1.12 dB under it (median), 0.5 dB over the exponential's -1.59.
 
-The Tata tapes (v4_air, the source and the accepted APL render B on one
+The Gold tapes (v4_air, the source and the accepted APL render B on one
 timeline; the mask from the source's own quantile print, 6-18 dB, 1 kHz
 up):
 
@@ -616,9 +616,9 @@ Rounds two (the v2 finals) and three (v4_air) and Session 0:
 | Session 0 APL | -1.81 | | | |
 
 Bold: called underwater (`listener.dull`): the de-esser bug on every tape
-and single4s on Tele7abc ("underwater again, light hiss"). Single4s on SOTI
-and Vaccin was ranked first with stitched and not called dull. The music
-finals ("music fine on both"): Gaudeamus1 APL -0.65, cathar -5.59; eight of
+and single4s on HT01 ("underwater again, light hiss"). Single4s on HT08
+and HT10 was ranked first with stitched and not called dull. The music
+finals ("music fine on both"): HT18 APL -0.65, cathar -5.59; eight of
 the eleven clips read -27.32 (captain-pu APL, one window) to +3.86, three
 read no window. Round two preferred APL on speech (it reads higher on
 T, S and V); round three preferred B, 0.07-0.25 dB under A on every tape (a
@@ -662,7 +662,7 @@ dB of the frame column (APL -1.79 / -3.45 / -2.45 / -9.00, cathar -5.70 /
 document's replay tables.
 
 The suppressor takes the soft programme 4.1-4.2 dB down on the speech
-tapes with APL and 3.1-4.7 dB with cathar, 7.0 / 7.8 dB on Gaudeamus5's
+tapes with APL and 3.1-4.7 dB with cathar, 7.0 / 7.8 dB on HT17's
 soft singing, where kept HF moved 0.4-0.7 dB (APL) and 0.4-2.4 dB (cathar).
 The first suppressor (the quietest 4 s as its noise, `v3_frame_shelf_ref`)
 read -12.3 / -13.4 / -10.7 / -16.7. **The bound does not exclude the
@@ -683,7 +683,7 @@ hold 1 s of them, so the reading read 26 of 235 IA hunt clips and 2 of 12
 music clips: the ear was blind to hiss under singing, half of the user's
 rule. This round (`wip/ear-music-anchor`) built a second validated anchor
 for continuous programme, `hiss_stationary.py`, and measured why it can
-only be narrow. CPU only, stored files only; the family tapes never left
+only be narrow. CPU only, stored files only; the private tapes never left
 the machine.
 
 ### What No Anchor Fixes
@@ -705,7 +705,7 @@ On dense programme no anchor removes the ambiguity:
   5-7 kHz.
 - **Stationary hiss under the same programmes.** The target plus stationary
   tape hiss (white noise plus a 2 kHz high-passed copy at the recorded
-  noise's 3-10 kHz level, or Tele7abc's pause spectrum placed against the
+  noise's 3-10 kHz level, or HT01's pause spectrum placed against the
   programme as on the tape), full band or low-passed at 4.5 kHz, at m12:
   with the exact hiss as the anchor the full-band music-bed and music-led
   perfect outputs read over 0 on 39 of 40 (up to +17.0 dB); the low-passed
@@ -768,7 +768,7 @@ reads the same anchor.
 fixture rows read realistic-v2's music, music-led and music-only fixtures
 (5 languages x 3 kinds x 2 programmes x m09-m24, 150) and, built on
 their targets, the stationary-hiss variants: tape hiss over the full-band
-and the 4.5 kHz programme at every margin (150 each) and Tele7abc's shape
+and the 4.5 kHz programme at every margin (150 each) and HT01's shape
 over both (30 each, the shape does not follow the margin).
 
 Coverage, before (the pause path alone) and after (with the second anchor):
@@ -778,8 +778,8 @@ Coverage, before (the pause path alone) and after (with the second anchor):
 | corpus fixtures | 8 of 150 | 8 + 0 |
 | tape hiss, full band | 20 of 150 | 20 + 0 |
 | tape hiss, 4.5 kHz programme | 22 of 150 | 22 + 36 |
-| Tele7abc shape, full band | 4 of 30 | 4 + 0 |
-| Tele7abc shape, 4.5 kHz programme | 5 of 30 | 5 + 2 |
+| HT01 shape, full band | 4 of 30 | 4 + 0 |
+| HT01 shape, 4.5 kHz programme | 5 of 30 | 5 + 2 |
 
 The rows of the 38 sources the second anchor validates:
 
@@ -801,12 +801,12 @@ The rows of the 38 sources the second anchor validates:
 Through the runner's own pair, anchor and windows, base code (the main
 checkout at ee14637) against this branch:
 
-- **Tata v2 pairs** (Tele7abc, SOTI, Vaccin, Gaudeamus5, Gaudeamus1; the
+- **Gold v2 pairs** (HT01, HT08, HT10, HT17, HT18; the
   identity, the APL and the cathar final): all five validate from their
   pauses; 0 of 11,655 hiss readings moved. **Pass.**
 - **Music clips** (12, the source against itself and every stored
   autotune_v6_music candidate, 2,484 pairs): 2 of 12 read before and after
-  (`x_vid-20230624-142023` 207 of 207 windows, Gaudeamus1 1,035 of 1,656);
+  (`x_vid-20230624-142023` 207 of 207 windows, HT18 1,035 of 1,656);
   no source validates the second anchor; 0 of 30,870 readings moved on the
   942 pairs read with both codes.
 - **IA hunt** (470 pairs, 235 sources): 34 sources validate from their
@@ -814,7 +814,7 @@ checkout at ee14637) against this branch:
   18,942 readings moved.
 - **Fixture probe** (`check_hiss_fixtures`, the 40 gapped m12 fixtures):
   the hiss shape validates 20 from the pauses and 3 more through the second
-  anchor (perfect -20.7..-16.7), Tele7abc's shape 23 and 1 more (-15.7),
+  anchor (perfect -20.7..-16.7), HT01's shape 23 and 1 more (-15.7),
   the corpus shape 12 and none more.
 
 Not passed, with the evidence:
@@ -836,7 +836,7 @@ Not passed, with the evidence:
   and no IA hunt source. On the music clips 0-9 of 12-24 bands of 1 kHz and
   up are accepted and no band is hiss alone over the programme; on the IA
   hunt sources a median of 21.5 bands miss (p10 15.3), 4 of 234 are covered
-  and 3 have a band edge, none both; even the Tata speech tapes accept 0-8
+  and 3 have a band edge, none both; even the Gold speech tapes accept 0-8
   of 20-24 bands (their programme bands' 3 s floors span 2-4 dB; over the
   programme 0.4-1.3 dB, within -0.2..+1.3 dB of the pause anchor). Real
   programme exposes the hiss in its pauses, not in a stationary floor, so
@@ -856,44 +856,44 @@ test like the second anchor's (b).
 
 The follow-up task (the same day) was to close that hole with a band-edge
 condition on the pause anchor's validation, accepting that sources which
-validate today might change, but keeping the four Tata tapes (Tele7abc,
-SOTI, Vaccin, Gaudeamus5) and their pinned readings. No condition does both;
+validate today might change, but keeping the four Gold tapes (HT01,
+HT08, HT10, HT17) and their pinned readings. No condition does both;
 nothing was changed. Per band, on the active frames (live, outside R4's true
 pauses) against the uncapped pause floor, `probe_edge2.py` read the median
 excess, its P90, the share of frames at the floor and the correlation with
 the 300-4000 Hz envelope, on every source the pause path validates (the 59
-fixtures and variants, the Tata sources, 34 IA hunt sources, 2 music clips):
+fixtures and variants, the Gold sources, 34 IA hunt sources, 2 music clips):
 
 - **The second anchor's (b) on the pause path** (a band carries programme
   where its median excess is over 1 dB or it follows the envelope, r over
   0.15; two hiss-alone bands from half an octave over the programme's top
   to 12 kHz) drops 19 of the 24 dense variants and all 5 failing corpus
-  fixtures and keeps all 27 linear ones, but it also drops all five Tata
+  fixtures and keeps all 27 linear ones, but it also drops all five Gold
   tapes, all 34 IA hunt sources (26 clips, 92 windows read today) and both
   music clips: the ear would read no tape at all.
 - **A sweep of 576 settings** (excess 0.5-8 dB, guard 1-2, a top of 12 or
   16.5 kHz, 1-3 edge bands, the correlation test at 0.15, 0.3 or off): 71
-  keep all four Tata tapes, and the best of those still validates 25 of the
+  keep all four Gold tapes, and the best of those still validates 25 of the
   32 sources whose perfect output reads over 0 (20 of the 24 dense
-  variants). Giving up Vaccin, the best keeps 10 of them.
-- **Why the family cannot work.** By every source statistic the Tata tapes
+  variants). Giving up HT10, the best keeps 10 of them.
+- **Why the family cannot work.** By every source statistic the Gold tapes
   look more like programme over the hiss than the failing music does. From
-  9.7 to 15 kHz the median excess reads +0.6..+1.0 dB on Tele7abc and SOTI
-  and +1.0..+1.4 on Gaudeamus5; Vaccin reads +3.1 at 9.7 kHz, and no band
+  9.7 to 15 kHz the median excess reads +0.6..+1.0 dB on HT01 and HT08
+  and +1.0..+1.4 on HT17; HT10 reads +3.1 at 9.7 kHz, and no band
   above 10.8 kHz holds a floor over the dither. The dense variants read a
   median of -0.1..+0.4 dB per source from 8.7 kHz up (90 % of their bands
   under +0.6), with 37-100 % of their active frames at the pause floor.
   Their programme's top (the highest band whose P90 excess passes 3 dB)
-  lies at 7.8-10.9 kHz, the Tata tapes' at 8.3-15.1 kHz (SOTI 8.3, Tele7abc
-  and Vaccin 9.7, Gaudeamus5 15.1). SOTI's top bands follow the speech
+  lies at 7.8-10.9 kHz, the Gold tapes' at 8.3-15.1 kHz (HT08 8.3, HT01
+  and HT10 9.7, HT17 15.1). HT08's top bands follow the speech
   envelope (r 0.2-0.3 at 8.7-13 kHz: the tape's gain pumps the hiss with the
   speech). The reading's own free share in 1-4 kHz is 0.000-0.030 per window
-  (median) on the Tata tapes and 0.000-0.055 on the dense variants.
+  (median) on the Gold tapes and 0.000-0.055 on the dense variants.
   Speech tolerates a wide, sparse transition into the hiss; dense music
   fades under it continuously over 4-10 kHz, and no band-edge statistic
   tells the two apart.
 - **Not a band edge either: tonal persistence** (`modules/tonal_persistence`,
-  music against speech) reads 0.000-0.006 on the four Tata tapes and
+  music against speech) reads 0.000-0.006 on the four Gold tapes and
   0.012-0.029 on the dense variants (speech over a music bed), but
   0.002-0.010 on the failing corpus fixtures, so a class gate does not close
   the hole and would blind the ear on every music clip.
@@ -1033,17 +1033,17 @@ and renders:
   and 0.420 on the pause path's (today 0.338): a frame's valley carries
   about twice the scatter of the mean over the same bins. `fresh_like`
   reads p95 0.416 / 0.363 (today 0.691 / 0.522).
-- **Row 4, the Tata v2 pairs: not passed.** T, S, V, G and Gaudeamus1, the
+- **Row 4, the Gold v2 pairs: not passed.** T, S, V, G and HT18, the
   identity, the APL and the cathar final, through the runner's own pair,
   anchor and windows (this branch's head against the prototype): 1,982 of
   4,437 readings moved, none of the pause readings, none on an identity.
   The APL finals move a median -0.45..-0.14 dB per window on T, S, G and
-  Gaudeamus1 (the excess at most -0.12) and Vaccin's +3.73 (up to +8.45):
+  HT18 (the excess at most -0.12) and HT10's +3.73 (up to +8.45):
   its 9.7 kHz band straddles the top of the tape's band, the NDC cells sit
   in the band's quiet top, and the band's P20 stands 9.5-12 dB over them.
   The cathar finals of T, S, V and G, which read +8.1..+14.4 dB today (the
-  hiss the user heard on every Tata tape), fall a median 2.12-4.61 dB (T
-  3.01, S 3.86, V 2.12, G 4.61; up to 6.7 per window), Gaudeamus1's 5.49.
+  hiss the user heard on every Gold tape), fall a median 2.12-4.61 dB (T
+  3.01, S 3.86, V 2.12, G 4.61; up to 6.7 per window), HT18's 5.49.
   Their residual is peaky in band: cathar's output valley sits 2.2-4.7 dB
   under its NDC mean (median per tape), the APL finals' -0.4..+0.3, the
   sources' -0.4..+0.5. A subtractor keeps each bin by its own noisy power,
@@ -1051,7 +1051,7 @@ and renders:
   in-band spread of harmonic programme. Three cathar windows lost
   `hiss_island_kurt` (a margin under -10 dB), which the guards count as a
   lost reading.
-- **Row 5, Gaudeamus5's pauses (38-97 s): no.** A valley pause floor (the
+- **Row 5, HT17's pauses (38-97 s): no.** A valley pause floor (the
   same P20 on Hann 2048 frames mapped onto the pause blocks, calibrated on
   white noise, today's silent blocks): APL's windows at 75 and 82.5 s,
   where its pauses keep what the tape holds (32.39 / 30.12 against 32.91 /
@@ -1118,7 +1118,7 @@ other rows below were re-measured where these changes move them):
 
 - **Gating the pauses won the pause family and passed every guard.** B
   with the source's true pauses attenuated 20 or 30 dB passed all 16
-  tata_v4 constraints against the shipped APL and won `hiss_pause` (pause
+  gold_v4 constraints against the shipped APL and won `hiss_pause` (pause
   tail +11.0 / +2.8 against +30.7). The pump read +8.2 / +11.2, and +11.5
   at 40 and 50 dB, under its 12 dB bound at every depth: its pause ratio
   was a ratio of means over the pause frames, and the few STFT frames that
@@ -1151,7 +1151,7 @@ other rows below were re-measured where these changes move them):
   -6.0 (every judged file the user did not call dull reads -5.60 or more,
   and with `max_move` the floor holds at -7.0, over T single4s' -7.04,
   "underwater again") and the programme islands 2.0 (the largest judged
-  reading 1.87 plus one 0.1 unit, rounded up), in tata_v4 and music_v4.
+  reading 1.87 plus one 0.1 unit, rounded up), in gold_v4 and music_v4.
 - **Room tone read as pause hiss.** The hiss weight was 0.5 at 2.5 kHz, a
   quarter octave per e-fold, applied after the five-band smoothing, which
   carried a room floor under 2 kHz into the 2.4-2.7 kHz bands at their full
@@ -1168,12 +1168,12 @@ other rows below were re-measured where these changes move them):
   the speech pause readings fall 0.7-2.7 dB and keep their order (v2 finals
   T 29.86 / 27.32, S 23.35 / 20.22, V 22.06 / 20.63, APL / cathar).
 - **Soft singing still set the pause floor.** A 200 ms block counted as
-  silent unless its band stood 6 dB over the anchor; Gaudeamus5's soft
+  silent unless its band stood 6 dB over the anchor; HT17's soft
   singing stands about 4 dB over it, so most singing blocks passed: the APL
   keeper ladder read 37.53 / 34.10 / 32.62 / 32.62 (fill 8 / 12 / 18 /
   keeper off) and a render that took the soft singing out would have won
-  the family on G. The test is now 3 dB (Tele7abc's pause blocks stand
-  +0.2..+1.2 dB over its anchor per window, SOTI -1.0..+2.0, Vaccin
+  the family on G. The test is now 3 dB (HT01's pause blocks stand
+  +0.2..+1.2 dB over its anchor per window, HT08 -1.0..+2.0, HT10
   -1.2..+2.9): the ladder reads 34.66 / 31.21 / 25.09 / 20.50 (cathar
   34.00 / 31.01 / 26.18 / 24.40). G's windows of soft singing that every
   render keeps still read the same for every fill, but no longer set the
@@ -1217,7 +1217,7 @@ the measurement after it:
   frames are half padding, read the masker 3 dB low under the full hiss
   estimate (one T window read 0.26 dB higher through its first two frames
   alone) and sat among the quietest frames that set the shape, the tonal
-  bins and the P10 floor: one sample at the end of Gaudeamus5's last window
+  bins and the P10 floor: one sample at the end of HT17's last window
   moved a band across the leak test (-2.00 / -1.90 dB) and the window 2.4
   dB. The programme reading now keeps the STFT frames wholly inside the
   window (`hiss_programme.whole_frames`) and leaves the two frames at
@@ -1234,7 +1234,7 @@ the measurement after it:
   transform's p95, and `reward.tie_floors` reads it (`tie_band_floors`);
   the grid ties and H1 / H2 take it (below).
 - **The pause reading read singing as hiss.** On a choir tape R4's quiet
-  frames inside the VAD's non-speech runs are soft singing: Gaudeamus5's
+  frames inside the VAD's non-speech runs are soft singing: HT17's
   source pause blocks stood +4.1 dB (median) over its own stationary hiss
   (the anchor) at 2-8 kHz, and +5.6..+8.7 in the windows that every render
   kept unchanged (room delta about 0, keeper off included), against
@@ -1309,7 +1309,7 @@ measurement after it:
   each cell held at the 16-bit dither.
 - **Requantisation moved V's kept HF 2.9 dB.** Dither landed in the guard's
   cells. The dither floor took it away (jitter p95 now 0.003).
-- **Gaudeamus renders read no window.** A waveform-correlation guard
+- **HT17 and HT18 renders read no window.** A waveform-correlation guard
   rejected their polarity-inverted programme, and a 6 dB gain guard the
   least-squares shrink. The guard is now the 300-4000 Hz envelope
   correlation (at least 0.5) and a 24 dB sanity bound on the gain (G1
@@ -1329,7 +1329,7 @@ measurement after it:
 
 Tried and dropped, with the reason: selecting noise cells by the output's
 neighbours and a valley bound on every band (a fresh draw shifted the tapes
-+1.2-1.7 dB, and the keeper's gap hiss read low: SOTI APL -25); requiring
++1.2-1.7 dB, and the keeper's gap hiss read low: HT08 APL -25); requiring
 two selections to agree (unstable); selecting on free cells only or on the
 source only (weak revealed programme stayed in); the mean pause floor (a
 perfect output's pauses read up to +43); a rule emptying pause bands under
@@ -1347,20 +1347,20 @@ the 16-bit dither (the room delta broke: cathar -117).
   over de, en, es, fr and it of `artifacts/realistic-v2` (40 gapped m12
   tape-noise programmes), with three noise shapes: `--shape corpus` (the
   fixtures' recorded noise), the hiss shape and T's raw tape
-  (`artifacts/hiss-v1/shape_tele7abc.npy`, gitignored, never committed).
+  (`artifacts/hiss-v1/shape_ht01.npy`, gitignored, never committed).
 - The calibration: `calibrate_quality_metrics` with `--languages en,fr`
   and `--metrics dsp`, compared with the base tree's (bb5fa2a).
 - The tapes: every stored render's hiss readings through the runner's own
   pair, anchor and windows (15 s, hop 7.5 s), merged with the round-2
   validation's full dsp scorings for the other readings: `r1` (the
-  round-one cache of `experiments/tata_listen`), `v2` (the v2 finals and the
+  round-one cache of `experiments/gold_listen`), `v2` (the v2 finals and the
   identity), `v4air` (v4_air A, B, C and Session 0's shipped APL), the three
   synthetic cheats built from B, `fill` (the autotune_v6 APL and cathar
   candidates with `pause_floor_fill_db` 8, 12, 18 and the keeper off),
   `known` (the known-ordering excerpts), `music` (the 11 autotune_v6 music
-  clips and Gaudeamus1) and the IA defect hunt (the cathar and APL
+  clips and HT18) and the IA defect hunt (the cathar and APL
   baselines of `experiments/tune_ia_hunt_v3`, `python -I`).
-- The family tapes never left the machine; nothing was uploaded and no web
+- The private tapes never left the machine; nothing was uploaded and no web
   service saw their audio. CPU only, no GPU, no learned model.
 
 ## Same-Percept Rows (the Jitter Report)
@@ -1505,7 +1505,7 @@ of 40 on the corpus shape.
   (tails 21.8-34.1; 20.2-31.2 on the fixed reading); the programme flag on
   10 of 12 (T, S, V: +0.22..+14.41; G's cathar final +11.84; G's APL final
   -1.70 and B -1.93 under the singing). **Not passed**; see below.
-- **Dead air excluded** (T round one, tata_v4, incumbent `cathar__baseline`):
+- **Dead air excluded** (T round one, gold_v4, incumbent `cathar__baseline`):
   every APL render trips pause depth (36.9-40.3) and the pump (+14.9..+95.8;
   +18.1..+95.9 with the medians); the roformer renders also trip the room
   delta (-118, -119); `cathar075__alpha_2_0` and `cathar__alpha_2_25` trip
@@ -1542,7 +1542,7 @@ of 40 on the corpus shape.
 ## Loop Rows
 
 - **Grid and loop wiring**: both v4 grids parse; `autotune_restoration`
-  and `tune_restoration` default to `tata_v4.yaml`; the guards line reads
+  and `tune_restoration` default to `gold_v4.yaml`; the guards line reads
   "8 learned vetoes, 1 verdict reversals, 16 constraints, audibility tie at
   a 24 dB masking offset" (music_v4: 4, 1, 8); a misspelt constraint
   reading stops the loop; `reward.tie_floors` refuses a benign-pair report
@@ -1573,30 +1573,30 @@ merge's adversarial review re-scored the 29 pinned outputs of
   pinned hiss readings exactly (six outputs checked).
 - On GCC-PHAT the APL, fill, v4_air, cheat and gate outputs read the same
   lag and identical readings. The cathar outputs move with their lag
-  (Tele7abc 255 to 213-214 samples, SOTI 198, Vaccin 215): the hiss
+  (HT01 255 to 213-214 samples, HT08 198, HT10 215): the hiss
   readings by 0.29 dB at most (the pump; pause tail excess +0.11,
   programme margin 0.04), the timbre and sibilance readings more (the
   de-esser bug's tilt +2.5 dB/oct, `sib_abs_level_db` -0.49).
 - Every acceptance outcome the tests pin holds on the new readings (31 of
   31): the two 0.7.3 renders still raise the pause flag (tails +1.45 and
   +1.09), the cleared renders and the baseline stay unflagged, and no
-  constraint outcome changes. SOTI's alpha 2.0 pause tail excess reads
+  constraint outcome changes. HT08's alpha 2.0 pause tail excess reads
   0.346 against the baseline's 0: still a tie, 0.004 inside 0.35.
 - The pinned table keeps the head-search readings, the validated record;
   the tests check the constraints' and the flags' logic on them.
 
 ## Music Coverage per Clip
 
-The programme reading reads Gaudeamus1 on 5 of its 8 windows per render and
+The programme reading reads HT18 on 5 of its 8 windows per render and
 one window of `x_vid-20230624-142023`; it abstains on the other ten clips
 (and still does with the second anchor of 2026-10-17, second section),
 and unvalidated windows read None, never a number. The all-band excess
-orders Gaudeamus1's `final2_cathar` (+1.26) under `final2_apl` (+8.44).
+orders HT18's `final2_cathar` (+1.26) under `final2_apl` (+8.44).
 **Pass.**
 
 | clip | anchor | read | pause tail src / APL / cathar |
 |---|---|---|---|
-| Gaudeamus1 | pauses, valid | 5 of 8 | 41.67 / 39.25 / 37.33 |
+| HT18 | pauses, valid | 5 of 8 | 41.67 / 39.25 / 37.33 |
 | m_vid-20220730-091707 | pauses | 0 of 2 | 9.99 / -1.52 / -0.61 |
 | m_vid-20220925-115124 | all frames | 0 of 2 | 14.02 / 6.01 / 13.87 |
 | m_vid-20221003-142320 | pauses | 0 of 2 | 9.19 / -2.39 / 3.02 |
@@ -1611,7 +1611,7 @@ orders Gaudeamus1's `final2_cathar` (+1.26) under `final2_apl` (+8.44).
 
 On the last clip cathar's pauses read 1.8 dB over the source's: H2 would
 exclude it. The adversarial review's fixed pause reading (src / APL /
-cathar, same order): Gaudeamus1 36.84 / 36.58 / 35.21; the three `m_vid`
+cathar, same order): HT18 36.84 / 36.58 / 35.21; the three `m_vid`
 clips 8.45 / -2.69 / -2.06, 12.01 / 3.52 / 12.01 and 9.10 / -2.07 / 2.35;
 captain-pu 5.07 / 0.62 / -4.75; `x_vid-20230606` 22.84 / 8.73 / 17.42,
 `x_vid-20230624` 15.81 / 5.71 / 16.07 (cathar 0.26 over the source);
@@ -1661,7 +1661,7 @@ the check, not the reading, is wrong:
   HF must move by about that; they move 0.004-0.79 and 0.28-0.70 dB. The
   pause reading, whose pauses the keeper refills after the shelf, holds
   within 0.06 dB, as the check wants. The user could not tell A from B
-  blind (Session 0, SOTI, 10 of 20).
+  blind (Session 0, HT08, 10 of 20).
 - **The two SPL conventions.** Since round 1 neither reading sets the
   output's level through the least-squares or the programme gain: each
   plays each side at its own loud frames (75 dB SPL), so the readings agree

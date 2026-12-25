@@ -29,6 +29,7 @@ import argparse
 import json
 import re
 import sys
+from importlib import import_module
 from pathlib import Path
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -42,8 +43,9 @@ import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from modules import spectral_denoise
-from modules.blend_weights import FEATURE_NAMES, FRAME, feature_stack
+spectral_denoise = import_module("modules.spectral_denoise")
+blend_weights = import_module("modules.blend_weights")
+FEATURE_NAMES, FRAME, feature_stack = blend_weights.FEATURE_NAMES, blend_weights.FRAME, blend_weights.feature_stack
 
 EPS = 1e-10
 
@@ -109,7 +111,7 @@ def _pair_arrays(clean_path, degraded_path, denoised_path):
 
 # Faults that move the audio in time. The ideal weight is computed bin against bin, and a
 # reference that no longer lines up with its degraded signal has no ideal weight.
-TIMING_DEFECTS = ("flutter", "scrapeflutter", "drift")
+TIMING_DEFECTS = ("flutter", "scrapeflutter", "drift", "wowdefect", "wowhealthy")
 
 
 # Fixture names are "<recording><segment index>_<variant>", and both the recording name and
@@ -166,19 +168,28 @@ def _subsample(parts, stride, seed=0):
     return tuple(part[keep] for part in parts)
 
 
+def _usable(record, clean, degraded):
+    return clean.exists() and degraded.exists() and not _moves_in_time(record)
+
+
+def _aligned_pair(record, fixtures_dir, work_root):
+    """Only denoise usable fixtures whose bins line up with the reference."""
+    clean = fixtures_dir / record["clean"]
+    degraded = fixtures_dir / record["degraded"]
+    if not _usable(record, clean, degraded):
+        return None
+    denoised = _denoise(degraded, work_root / record["name"])
+    if denoised is None or not Path(denoised).exists():
+        return None
+    return _pair_arrays(clean, degraded, Path(denoised))
+
+
 def _collect(records, fixtures_dir, work_root, limit, stride=1):
     """Denoises each fixture and accumulates its bins."""
     features, weights, originals, denoiseds, cleans, sources = [], [], [], [], [], []
     names = []
     for index, record in enumerate(records[:limit] if limit else records):
-        clean_path = fixtures_dir / record["clean"]
-        degraded_path = fixtures_dir / record["degraded"]
-        if not clean_path.exists() or not degraded_path.exists() or _moves_in_time(record):
-            continue
-        denoised = _denoise(degraded_path, work_root / record["name"])
-        if denoised is None or not Path(denoised).exists():
-            continue
-        paired = _pair_arrays(clean_path, degraded_path, Path(denoised))
+        paired = _aligned_pair(record, fixtures_dir, work_root)
         if paired is None:
             continue
         parts = _subsample(paired, stride, seed=index)

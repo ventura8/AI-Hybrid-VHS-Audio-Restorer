@@ -25,7 +25,7 @@ cuts differ in nothing but the restoration, so:
   block instead of playing it (`info["fits_at_dbfs"]` names the highest target every stimulus
   fits). 10 ms fades keep the cut edges from clicking. Measured 2026-10-12 on the Session 0
   and Session 1 stimuli (10 s cuts): the restorations' speech-active level is -13.8 to -19.0
-  dBFS with peaks at -1.0 to -5.5 dBFS (crest 12.8-17.7 dB), the raw Tele7abc tape at 80 s
+  dBFS with peaks at -1.0 to -5.5 dBFS (crest 12.8-17.7 dB), the raw HT01 tape at 80 s
   -36.1 dBFS with its peak 20.0 dB above it, so -23 dBFS leaves that tape 2.9 dB of headroom
   and plays the restorations 4-9 dB quieter than Session 0 did at the same volume setting;
 - the catch trials' stimuli (`catch_cuts`, scored apart, `listen_protocol`): the reference cut
@@ -46,7 +46,7 @@ cuts differ in nothing but the restoration, so:
   proxy: the mean absolute third-octave level difference (100 Hz-16 kHz, 93 ms frames, frames
   above -70 dBFS so digital silence does not count). The proxy counts every frame down to -70
   dBFS, so on its own it drifts towards pause-level differences whatever the question.
-  Measured 2026-10-09 on SOTI's air-shelf pair (v4_air, +1 dB against +2 dB, 434 s): decoding
+  Measured 2026-10-09 on HT08's air-shelf pair (v4_air, +1 dB against +2 dB, 434 s): decoding
   both and scoring 85 windows of 10 s took 1.3 s, the NMR pick lands at 220 s (45.9% of its
   frames audible, median window 16.2%), the proxy alone would have taken 215 s (40.8% there);
   the temp directory was empty afterwards.

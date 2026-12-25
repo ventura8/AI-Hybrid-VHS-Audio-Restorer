@@ -38,7 +38,7 @@ SHARED_KNOBS = {
     "pause_floor_shelf_hz": [2000.0, 3000.0, 4000.0],
     "pause_floor_hf_cut_db": [12.0, 18.0, 24.0, 30.0],
     # The configured fill only where the reference suppressor ran, the release fill elsewhere (2026-10-21): inert on a
-    # tape the suppressor runs on (all four Tata tapes), it decides the files whose print the suppressor refuses.
+    # tape the suppressor runs on (all four Gold tapes), it decides the files whose print the suppressor refuses.
     "pause_floor_suppressed_only": [False, True],
     # The scan's searches every mode reads (2026-10-12): the CRT line on the whole file, the mains notch
     # confirmed on the whole file, the azimuth skew from the loudest spans with the sign the graph corrects.
@@ -108,7 +108,7 @@ KNOBS = {
         # (3 dB lifted the hiss on the APL replays, so the first step is 6 dB).
         "cathar_reference_release_db": [0.0, 6.0, 9.0],
         # Its strength (2026-10-26): more taken from the cells where the source held only hiss, the programme's left near 1.
-        # On the Tata tapes at 86.8 dB SPL the bias took Tele7abc's hiss under speech 3.57 / 2.02 / 1.21 / 0.71 / 0.63 dB
+        # On the Gold tapes at 86.8 dB SPL the bias took HT01's hiss under speech 3.57 / 2.02 / 1.21 / 0.71 / 0.63 dB
         # over its threshold (1 to 4), loud highs unmoved; on the 57 IA clips the v9 final dulled it trips 2-3 material
         # guards at 1.5-4. Alone the deeper floor moved nothing (no cell reaches -20 at bias 1); past bias 2 cells do.
         "cathar_suppress_noise_bias": [1.0, 1.5, 2.0, 3.0, 4.0],
@@ -123,7 +123,7 @@ KNOBS = {
         "cathar_pause_floor_fill_db": [8.0, 12.0, 18.0, 24.0, 30.0],
         **SHARED_KNOBS,
     },
-    # On the Tata tapes the scanner reads a spectral flatness of 0.022 (< apl_tonal_flatness_max 0.035),
+    # On the Gold tapes the scanner reads a spectral flatness of 0.022 (< apl_tonal_flatness_max 0.035),
     # so APL takes its tonal path: apl_spectral_alpha_tonal and apl_noiseprint_tonal_s are the live
     # knobs there (apl_spectral_alpha and apl_noiseprint_duration_s produced bit-identical audio),
     # and the flatness threshold itself decides whether an interview is treated as tonal at all, in
@@ -149,7 +149,7 @@ KNOBS = {
         "apl_use_native_suppress": [False, True],
         # The native suppressor's gain floor: what a pause keeps once the subtraction slot is on.
         "apl_suppress_gain_floor_db": [-30.0, -20.0, -12.0],
-        # The suppressors' noise bias (2026-10-26): the APL v10 loop plateaued with Vaccin's hiss under speech 7.0 dB over
+        # The suppressors' noise bias (2026-10-26): the APL v10 loop plateaued with HT10's hiss under speech 7.0 dB over
         # its threshold at 86.8 dB SPL and every quieter pause fill excluded by the pump guard (the hiss kept under the
         # programme); a higher bias takes more of it cell by cell, as cathar_suppress_noise_bias does for cathar.
         "apl_suppress_noise_bias": [1.0, 1.5, 2.0, 3.0, 4.0],
@@ -161,11 +161,11 @@ KNOBS = {
         "apl_sibilant_mix": [0.3, 0.5, 0.8, 0.9, 1.0],
         "apl_sibilant_guard_hz": [2000, 2500, 3000, 4000, 5000],
         # The fricative detector's high-band share: at 0.5 the guard found 12.5% of the harness's
-        # fricatives on Vaccin, so mix and crossover moves barely touched the audio (-70..-100 dBFS).
+        # fricatives on HT10, so mix and crossover moves barely touched the audio (-70..-100 dBFS).
         "apl_sibilant_hf_share_min": [0.2, 0.3, 0.4, 0.5],
         # This mode's own expander depth (the shared expander_depth_db is cathar's on speech).
         "apl_expander_depth_db": [7.0, 12.0, 18.0],
-        # The stem path on music (modules/apl_stems.py); 0.005 admits Gaudeamus (held partials 0.009).
+        # The stem path on music (modules/apl_stems.py); 0.005 admits HT18 (held partials 0.009).
         "apl_music_stem_path": [False, True],
         "apl_music_persistence_min": [0.005, 0.02, 0.05],
         "apl_music_bg_floor_db": [-20.0, -10.0, -5.0, 0.0],
@@ -177,7 +177,7 @@ KNOBS = {
         # The reference-SNR suppressor: the gain read on the source, applied after the neural stage (ungated).
         "apl_reference_suppress": [False, True],
         # Its programme release: the gain eased toward 1 where the neural output stands this far over the pause print.
-        # 3 dB lifted Tele7abc's pause tail 0.57-0.62 with either reference (round 4, CPU replay 2026-10-21) and the loop
+        # 3 dB lifted HT01's pause tail 0.57-0.62 with either reference (round 4, CPU replay 2026-10-21) and the loop
         # steps to adjacent values only, so 6 dB, which passes every guard on CPU replay, is the first step.
         "apl_reference_release_db": [0.0, 6.0, 9.0],
         "apl_neural_level_restore": [False, True],

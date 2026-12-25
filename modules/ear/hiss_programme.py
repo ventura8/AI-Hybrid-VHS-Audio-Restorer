@@ -7,9 +7,9 @@ one timeline:
    on the STFT frames below) correlating under 0.5 between the sides, or a programme gain
    over 24 dB (R1's match, `auditory.programme_gain_db`) reads every name None. The
    envelope, not the waveform: a render whose programme band is polarity-inverted and 2 ms
-   off the runner's broadband lag (Gaudeamus1's renders: waveform correlation 0.31-0.34,
+   off the runner's broadband lag (HT18's renders: waveform correlation 0.31-0.34,
    envelope 0.96-1.00) is the same programme to a power reading, and the least-squares gain
-   match then shrinks it in every window (Gaudeamus1 8.2-8.3 dB, Gaudeamus5 14.6-14.9 dB, at
+   match then shrinks it in every window (HT18 8.2-8.3 dB, HT17 14.6-14.9 dB, at
    envelope correlations of 0.995-0.998), which R1's gain undoes; the gain bound is only a
    sanity limit once the envelopes match.
 2. The STFT frames wholly inside the window (`whole_frames`: the centred first and last are half
@@ -86,7 +86,7 @@ one timeline:
    the output in the source's gain; 0.0 where the output's margin is under -10 dB: its residual
    sits 10 dB under its masked threshold, so no island in it can be heard. Read as None there,
    it tripped the guard as a lost reading and excluded the render that removed the hiss best:
-   the v9 APL round 1's combined candidate, on Gaudeamus5, 2026-10-19. None stays for a window
+   the v9 APL round 1's combined candidate, on HT17, 2026-10-19. None stays for a window
    with no readable band of 3 kHz and up or too few frames, where nothing was measured).
 
 Checked on `artifacts/realistic-v2` m12 tape-noise fixtures with two spliced 1.2 s gaps at the
@@ -135,10 +135,10 @@ BOUND_FRAMES = 5
 MIN_KEPT_BAND_CELLS = 20
 # A coded band (2026-10-21): in the source's quiet frames (each band's lowest 30 % of active frames by band mean) its
 # valley over its mean sits more than CODED_MARGIN_DB under white noise's. A perceptual coder's HF bins spread wider
-# than noise (Vaccin's MP3 dropouts at 10-12 kHz read the valley 35-40 dB under the band mean; the IA promo breaks
+# than noise (HT10's MP3 dropouts at 10-12 kHz read the valley 35-40 dB under the band mean; the IA promo breaks
 # 1.5-13 dB under white's ratio, growing toward the codec's cutoff), so the floor there sits under the hiss and hiss
 # peaks cleared the 18 dB programme test: the shipped APL output read kept HF -10..-21 on six IA clips for hiss it
-# removed. Tele7abc and SOTI below 14 kHz read within 0.4 dB of white.
+# removed. HT01 and HT08 below 14 kHz read within 0.4 dB of white.
 CODED_MARGIN_DB = 2.0
 CODED_QUIET_PCT = 30.0
 CODED_MIN_FRAMES = 10
@@ -284,7 +284,7 @@ def whole_frames(power):
 
     A half-padded frame reads the masker 3 dB low under the full hiss estimate, and it sits among the quietest frames
     that set the shape, the tonal bins and the P10 floor: one sample more or less at the end of a window (the runner's
-    alignment, under a 0.37-sample shift of the output) moved a band of Gaudeamus5 across the leak test and the window's
+    alignment, under a 0.37-sample shift of the output) moved a band of HT17 across the leak test and the window's
     margin 2.4 dB.
     """
     return power[1:-1]
@@ -293,7 +293,7 @@ def whole_frames(power):
 def edge_frames(count):
     """Per STFT frame, whether it lies within two frames of either end of the window (step 2).
 
-    The tests two frames away read past the window there; on Tele7abc a 0.37-sample shift of the output moved one
+    The tests two frames away read past the window there; on HT01 a 0.37-sample shift of the output moved one
     window's margin 0.26 dB through its first two frames alone.
     """
     edge = np.zeros(count, dtype=bool)
@@ -528,9 +528,9 @@ def paused_ratio(powers, pause, layout):
 
     NaN where the source's median sits under the 16-bit dither plus 10 dB: a pause the source holds as digital silence
     (a muted Hi-Fi break) carries no hiss to gate. The medians, not the means: a gate's few frames that straddle its
-    edges carried the mean, so gating Tele7abc's true pauses 20, 30, 40 or 50 dB read pump +8.2 / +11.2 / +11.5 / +11.5,
+    edges carried the mean, so gating HT01's true pauses 20, 30, 40 or 50 dB read pump +8.2 / +11.2 / +11.5 / +11.5,
     under the 12 dB bound at every depth; the medians read +11.9 / +21.9 / +31.9 / +41.9 (adversarial review of ear v4).
-    The output is not held at the dither: Tele7abc's pause hiss stands only 28-31 dB over the 16-bit dither per band,
+    The output is not held at the dither: HT01's pause hiss stands only 28-31 dB over the 16-bit dither per band,
     and its round-one dead APL pauses sit 3-17 dB under it, so a dither floor read them at pump +5.9 instead of +19.4.
     """
     src = np.median(layout.band_power(powers[0][pause]), axis=0)
@@ -564,7 +564,7 @@ def shaped_floor(floor, layout):
     """`(frames, bins)`: each band's floor spread over its kept bins by the source's own shape (`Layout.shape`).
 
     The band floor is the mean over the band's bins; a band holding a tape's roll-off or the brickwall's edge spans up to
-    10 dB of hiss (Tele7abc's shape at 12-15 kHz), so a flat floor read the band's hissier bins 6 dB over it. Infinite
+    10 dB of hiss (HT01's shape at 12-15 kHz), so a flat floor read the band's hissier bins 6 dB over it. Infinite
     off every band and where the floor is unread.
     """
     kept = layout.kindex >= 0
@@ -675,18 +675,18 @@ def kept_readings(powers, floor, layout, active):
     up (`programme_cells` on `loud_floor`) and on its soft programme cells of 1 kHz and up (`soft_cells`), each the mean
     over the bands.
 
-    Only the loud reading takes `loud_floor`. Leaving the coded bands out of the soft one moved Vaccin's soft readings
+    Only the loud reading takes `loud_floor`. Leaving the coded bands out of the soft one moved HT10's soft readings
     4.9-5.7 dB down (its single4s render, which the user ranked first, from -26.51 to -32.10), past the bound the
-    judged files set, and the quiet bound moved Vaccin's de-esser bug from -30.0 to -24.6, inside it; the loud reading
+    judged files set, and the quiet bound moved HT10's de-esser bug from -30.0 to -24.6, inside it; the loud reading
     keeps every judged file on its side of its bound (T single4s -7.13, V single4s -5.83, the de-esser bugs -29.9 and
     under).
 
     The soft reading takes the mean over bands as kept HF does: of the forms measured (docs/ear_v4_hiss.md, "The Soft
     Programme Kept") it alone keeps the judged files apart at an edge and reads a 4 kHz low pass. The median over bands
-    moved less under a fresh floor (0.019 dB p95 against 0.045) and shrugs off a band whose floor is misread (Tele7abc's
+    moved less under a fresh floor (0.019 dB p95 against 0.045) and shrugs off a band whose floor is misread (HT01's
     top band, 15.1 kHz, passes 9.75 % of its true-pause cells and takes the accepted APL render's mean to -1.78 dB, its
-    median to -0.60), but it reads Tele7abc's de-esser bug (-29.8) over the single4s renders the user ranked first on
-    SOTI and Vaccin (-31.7, -33.5) and a 4 kHz low pass at 0.00; the pooled median over every soft cell moved 0.35 dB
+    median to -0.60), but it reads HT01's de-esser bug (-29.8) over the single4s renders the user ranked first on
+    HT08 and HT10 (-31.7, -33.5) and a 4 kHz low pass at 0.00; the pooled median over every soft cell moved 0.35 dB
     under a fresh floor.
     """
     level = held_level_db(powers)

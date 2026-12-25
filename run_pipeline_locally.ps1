@@ -13,7 +13,7 @@ $VenvPy = "$repoRoot\.venv\Scripts\python.exe"
 $PoetryVenvDir = "$repoRoot\.poetry-venv"
 $PoetryPy = "$PoetryVenvDir\Scripts\python.exe"
 $PoetryExe = "$PoetryVenvDir\Scripts\poetry.exe"
-$PoetryVersion = "2.5.2"
+$PoetryVersion = "2.5.3"
 
 if (-not (Test-Path $VenvPy)) {
     throw "Virtual environment interpreter not found at $VenvPy. Run install_dependencies.ps1 first."
@@ -174,6 +174,11 @@ try {
         )
     }
 
+    # Reads the private list where it exists (AGENTS.md section 10); elsewhere only the shape of a capture's name.
+    Invoke-Step "Check for private tape names" {
+        Invoke-PoetryCommand @("run", "python", "scripts/scrub_private_names.py", "check")
+    }
+
     Invoke-Step "Run Ruff" {
         Invoke-PoetryCommand @(
             "run",
@@ -199,16 +204,25 @@ try {
     }
 
     Invoke-Step "Run isort" {
-        Invoke-PoetryCommand @(
-            "run",
-            "isort",
-            "--check-only",
-            "--diff",
-            "modules",
-            "tests",
-            "restore_audio_hybrid.py",
-            "scripts/apply_patches.py"
-        )
+        # isort writes its check output in the locale codec (cp1252 on
+        # Windows) and skips any file holding a character it cannot encode;
+        # UTF-8 mode lets it check every file.
+        $previousUtf8 = $env:PYTHONUTF8
+        $env:PYTHONUTF8 = "1"
+        try {
+            Invoke-PoetryCommand @(
+                "run",
+                "isort",
+                "--check-only",
+                "--diff",
+                "modules",
+                "tests",
+                "restore_audio_hybrid.py",
+                "scripts/apply_patches.py"
+            )
+        } finally {
+            $env:PYTHONUTF8 = $previousUtf8
+        }
     }
 
     Invoke-Step "Run Taplo (TOML format check)" {
@@ -255,7 +269,8 @@ try {
     }
 
     Invoke-Step "Run pip-audit" {
-        Invoke-PoetryCommand @("run", "pip-audit")
+        # One exception, approved for v1.5.2 (AGENTS.md section 3); drop it with a fixed Pillow.
+        Invoke-PoetryCommand @("run", "pip-audit", "--ignore-vuln", "CVE-2026-137940")
     }
 
     Invoke-Step "Run Radon cyclomatic complexity report" {

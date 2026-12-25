@@ -11,8 +11,8 @@ from scripts.confirm_presets_tally import STEP_COMPLETE
 LOCAL_TRIPS = """clips held by every report: 3
 P      speech     trips   2 material   1 /   3  {'hiss_pump_db': 2}
 P speech
-  008_Interviu_SOTI                            *pump 1.0 -> 3.0; soft -20 -> -21
-  012_Inregistrari                             soft -20 -> -21
+  008_ht08                            *pump 1.0 -> 3.0; soft -20 -> -21
+  012_ht12                             soft -20 -> -21
 # step complete
 """
 IA_TRIPS = """P      speech     trips   3 material   0 /  40  {}
@@ -28,33 +28,43 @@ LOG = """\x1b[K    [Two-pass] Incumbent gate: apl_v10 (incumbent 2.00, auto_pure
 
 
 def _rv2(lsd_move, noise_move):
-    pair = {"S": {"lsd_db": 5.0, "residual_noise_db": -40.0}, "P": {"lsd_db": 5.0 + lsd_move, "residual_noise_db": -40.0 + noise_move}}
+    alignment = {"alignment": {"status": "ok"}}
+    pair = {
+        "S": {"lsd_db": 5.0, "residual_noise_db": -40.0, **alignment},
+        "P": {"lsd_db": 5.0 + lsd_move, "residual_noise_db": -40.0 + noise_move, **alignment},
+    }
     return {"mid01_speech_m1": pair, "mid02_music_m3": pair, "broken": {"S": None}}
 
 
-TATA_ROWS = {"001_Tele7abc": {}, "008_SOTI": {"x": [1, 3]}, "010_Vaccin": {}, "017_gaudeamus5": {}}
+GOLD_ROWS = {"001_ht01": {}, "008_ht08": {"x": [1, 3]}, "010_ht10": {}, "017_ht17": {}}
 
 
 def _complete(data):
     return json.dumps({**data, "complete": STEP_COMPLETE})
 
 
+def _full_count(names, scored=None):
+    clips = [f"{name.replace('_', '')}.mkv" for name in names]
+    evidence = {"manifest": clips, "rendered": clips, "skipped": []}
+    return _complete({"expected": len(clips), "scored": len(clips) if scored is None else scored, "coverage": evidence})
+
+
 def _run(tmp_path, local_trips=LOCAL_TRIPS, rv2=(0.0, 0.0), heldout=None, hiss=(-0.5, 0.3)):
     run = tmp_path / "apl_v10"
     (run / "cand").mkdir(parents=True)
-    rows = {name: {"trips": trips, "hiss": {}} for name, trips in TATA_ROWS.items()}
-    rows["001_Tele7abc"]["hiss"] = dict(zip("ab", hiss))
+    rows = {name: {"trips": trips, "hiss": {}} for name, trips in GOLD_ROWS.items()}
+    rows["001_ht01"]["hiss"] = dict(zip("ab", hiss))
     summary = {"scored": 4, "of": 4, "tripped": 1, "hiss_worse": 0, "unread": 0}
     (run / "local_verdict.json").write_text(_complete({"summary": summary, "rows": rows}), encoding="utf-8")
     (run / "local_confirm_trips.txt").write_text(local_trips, encoding="utf-8")
     (run / "ia_confirm_trips.txt").write_text(IA_TRIPS, encoding="utf-8")
-    (run / "ia_summary.json").write_text(_complete({"expected": 50, "scored": 50}), encoding="utf-8")
+    (run / "ia_summary.json").write_text(_full_count([f"ia{i}" for i in range(50)]), encoding="utf-8")
     if heldout:
         (run / "heldout_confirm_trips.txt").write_text(heldout + STEP_COMPLETE + "\n", encoding="utf-8")
         (run / "heldout_summary.json").write_text(_complete({"expected": 5, "scored": 5}), encoding="utf-8")
     if rv2:
         (run / "rv2_reference.json").write_text(json.dumps(_rv2(*rv2)), encoding="utf-8")
-        (run / "rv2_summary.json").write_text(_complete({"expected": 2, "scored": 2}), encoding="utf-8")
+        (run / "rv2_summary.json").write_text(_full_count(["mid01_speech_m1", "mid02_music_m3"]), encoding="utf-8")
     (run / "cand" / "run.log").write_text(LOG, encoding="utf-8")
     return run
 
@@ -62,10 +72,10 @@ def _run(tmp_path, local_trips=LOCAL_TRIPS, rv2=(0.0, 0.0), heldout=None, hiss=(
 def test_trip_reports_are_summed_and_material_clips_named(tmp_path):
     run = _run(tmp_path)
     local = rep.read_trips(run / "local_confirm_trips.txt")
-    assert local == {"clips": 3, "strict": 2, "material": 1, "material_clips": ["008_Interviu_SOTI"]}
+    assert local == {"clips": 3, "strict": 2, "material": 1, "material_clips": ["008_ht08"]}
     assert rep.read_trips(run / "ia_confirm_trips.txt")["strict"] == 4
     assert rep.read_trips(run / "nope.txt") is None
-    assert rep.tata_material(local) == ["008_Interviu_SOTI"] and rep.tata_material(None) == []
+    assert rep.gold_material(local) == ["008_ht08"] and rep.gold_material(None) == []
 
 
 def test_gates_count_wins_seconds_and_blocked_losers(tmp_path):
@@ -88,6 +98,19 @@ def test_v151_gate_reasons_name_the_blocking_guards():
     rows = rep.preset_lines(rep._gates_in(line))
     assert "| auto_pure_linear | 0 | 0 | 1 | 1 | hiss_pump_db 1, hiss_prog_kept_hf_db 1 |" in rows
     assert "| cathar | 0 | 0 | 1 | 0 | - |" in rows
+
+
+def test_own_context_refusal_parses_beside_old_gate_reasons():
+    line = (
+        "    [Two-pass] Incumbent gate: incumbent (incumbent 211.58, "
+        "region_planned_hiss 207.31 refused own-context hiss_prog_kept_soft_db,hiss_pump_db, "
+        "region_planned_hiss_light 208.87 tie, region_planned_cathar 220.00 damages click:0/0.00>1/5.00)\n"
+        "    [Two-pass] Group 1 (1 scene(s), 20 s): incumbent\n"
+    )
+    entries = rep._gates_in(line)[0][2]
+    assert entries["region_planned_hiss"] == ["hiss_prog_kept_soft_db (own-context)", "hiss_pump_db (own-context)"]
+    assert entries["region_planned_hiss_light"] == ["tie"]
+    assert entries["region_planned_cathar"] == ["click:0/0.00>1/5.00"]
 
 
 SCREEN01 = Path(__file__).resolve().parents[1] / "fixtures" / "two_pass_gates" / "screen01_gates.log"
@@ -135,17 +158,16 @@ def test_missing_or_empty_rv2_reads_none(tmp_path):
     assert rep.read_rv2(tmp_path / "empty.json") is None
 
 
-def test_a_material_trip_on_a_tata_tape_and_rv2_drift_refuse(tmp_path):
+def test_a_material_trip_on_a_gold_tape_and_rv2_drift_refuse(tmp_path):
     text = rep.run_section(_run(tmp_path, rv2=(0.2, 0.0)))
     verdict = text[-2]
-    assert verdict.startswith("Verdict: does not ship") and "Tata" in verdict and "realistic-v2 further" in verdict
+    assert verdict.startswith("Verdict: does not ship") and "Gold" in verdict and "realistic-v2 further" in verdict
     assert "| local | 3 | 2 | 1 | 1 / 1 |" in text and "| IA | 50 | 4 | 0 | n/a |" in text
     assert "| apl_v10 | 1 | 30 | 1 | 0 | - |" in text
 
 
 def test_a_clean_run_ships(tmp_path):
-    clean = LOCAL_TRIPS.replace("material   1", "material   0").replace("*pump", "pump")
-    run = _run(tmp_path, local_trips=clean, heldout="P      speech     trips   0 material   0 /   5  {}\n", hiss=(-0.5, -0.3))
+    run = _clean_run(tmp_path, heldout=True)
     text = rep.report([run])
     assert "Verdict: ships." in text and "| held-out | 5 | 0 | 0 | n/a |" in text
 
@@ -154,12 +176,30 @@ def _ships(run):
     return rep.run_section(run)[-2]
 
 
-def _clean_run(tmp_path):
-    clean = LOCAL_TRIPS.replace("material   1", "material   0").replace("*pump", "pump")
-    return _run(tmp_path, local_trips=clean, hiss=(-0.5, -0.3))
+def _clean_run(tmp_path, heldout=False):
+    clean = "P speech trips 0 material 0 / 4 {}\n# step complete\n"
+    run = _run(tmp_path, local_trips=clean, heldout="P speech trips 0 material 0 / 5 {}\n" if heldout else None, hiss=(-0.5, -0.3))
+    (run / "ia_confirm_trips.txt").write_text(clean.replace("/ 4", "/ 50"), encoding="utf-8")
+    rows = {name: {"trips": {}, "hiss": {}} for name in GOLD_ROWS}
+    rows["001_ht01"]["hiss"] = {"x": -0.5}
+    rows["001_ht01"]["better"] = {"distance": [1.0, 0.5], "margin": 0.5}
+    reference = _rv2(0, 0)
+    reference.pop("broken")
+    (run / "rv2_reference.json").write_text(json.dumps(reference), encoding="utf-8")
+    local = {"summary": {"of": 4, "scored": 4, "tripped": 0}, "rows": rows, "manifest": list(rows)}
+    (run / "local_verdict.json").write_text(_complete(local), encoding="utf-8")
+    if heldout:
+        held_rows = {f"h{i}": {"trips": {}, "hiss": {}} for i in range(5)}
+        inputs = {"manifest": list(held_rows), "score_tag": "current"}
+        (run / "heldout_inputs.json").write_text(_complete(inputs), encoding="utf-8")
+        count = {"expected": 5, "scored": 5, "coverage": inputs}
+        (run / "heldout_summary.json").write_text(_complete(count), encoding="utf-8")
+        held = {"summary": {"of": 5, "scored": 5}, "rows": held_rows, **inputs}
+        (run / "heldout_verdict.json").write_text(_complete(held), encoding="utf-8")
+    return run
 
 
 def _joined(run, lsd_move, scored=2):
     pair = _rv2(lsd_move, 0.0)["mid01_speech_m1"]
     (run / "rv2joined_reference.json").write_text(json.dumps({"join00_hiss": pair, "join01_hum": pair}), encoding="utf-8")
-    (run / "rv2joined_summary.json").write_text(_complete({"expected": 2, "scored": scored}), encoding="utf-8")
+    (run / "rv2joined_summary.json").write_text(_full_count(["join00_hiss", "join01_hum"], scored), encoding="utf-8")

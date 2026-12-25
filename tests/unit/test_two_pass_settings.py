@@ -13,10 +13,11 @@ from scripts import tune_restoration
 
 GATE_BOOLS = {
     "two_pass_cluster_gate": False,
-    "two_pass_judge_own_span": False,
+    "two_pass_judge_own_span": True,
     "two_pass_gate_whole_file_check": False,
     "two_pass_gate_whole_file_cumulative": False,
-    "two_pass_engine_candidate": True,
+    "two_pass_gate_defects": True,
+    "two_pass_engine_candidate": False,
 }
 GATE_KEYS = ("two_pass_preset_min_s", *GATE_BOOLS)
 
@@ -67,8 +68,11 @@ CACHED_STAGE_KEYS = {
     "two_pass_buzz_repair",
     "two_pass_buzz_template",
     "two_pass_hum_subtract",
+    "two_pass_notch_spans",
     "two_pass_cathar_repair_for_apl",
     "two_pass_repair_audible_only",
+    "two_pass_gap_similarity",
+    "two_pass_verified_repair",
 }
 
 
@@ -94,5 +98,21 @@ def test_the_cluster_gate_logs_why_a_candidate_lost():
     member = MagicMock()
     member.seconds.return_value = 10.0
     with patch.object(two_pass_cluster, "log_msg") as log:
-        two_pass_cluster._log([member], 8000, "incumbent", held, verdicts)
+        two_pass_cluster._log([member], 8000, ("incumbent", {}, {}), held, verdicts)
     assert "cathar 2.00 moved hiss_pump_db" in log.call_args.args[0]
+
+
+def test_verified_repair_is_a_render_key_that_moves_the_digest(monkeypatch):
+    """The planned candidates repair the source, so the key stays in the digest and the stage-cache key."""
+    held = two_pass.config_digest()
+    monkeypatch.setitem(cfg.CONFIG, "two_pass_verified_repair", True)
+    assert "two_pass_verified_repair" not in two_pass_stamps.NON_RENDER_KEYS
+    assert two_pass.config_digest() != held
+
+
+def test_keys_that_never_change_a_render_leave_the_digest_alone():
+    """The final stitch is rewritten on every run (crossfade); the ear pick and the model candidates choose among
+    renders stamped in folders of their own."""
+    keys = ("two_pass_crossfade_s", "two_pass_engine_ear_pick", "two_pass_ear_pick_min_s", "two_pass_model_candidates")
+    assert set(keys) <= set(two_pass_stamps.NON_RENDER_KEYS)
+    assert "ear_listener" not in two_pass_stamps.NON_RENDER_KEYS

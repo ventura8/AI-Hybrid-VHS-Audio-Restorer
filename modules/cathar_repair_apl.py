@@ -30,7 +30,7 @@ from pathlib import Path
 
 import soundfile as sf
 
-from . import cathar_spans, config, event_repair, wav_blocks
+from . import cathar_spans, config, declip_first, declip_threshold, event_repair, wav_blocks
 from .azimuth_shift import shift_map
 from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
@@ -102,7 +102,12 @@ def _run(source_wav, work_dir, defect_map, context):
             if Path(produced) != Path(current):
                 kinds.update(cathar_spans.STAGES[stage][0])
                 current = Path(produced)
-    return current, frozenset(kinds)
+    return current, frozenset(kinds | _declipped_first(context[0]))
+
+
+def _declipped_first(strategy):
+    """The clip kind when cathar's declip already ran on the clip events ahead of the high-passes, else nothing."""
+    return set(cathar_spans.STAGES["declip"][0]) if declip_first.done(strategy) else set()
 
 
 def _attempt(stage, step, current, where):
@@ -138,15 +143,18 @@ def _transient(name):
     return step
 
 
-def _declip(current, work_dir, context):
-    """cathar's declip on the clip events only, whatever `cathar_declip_mode` says (never on the whole file)."""
+def run_declip(current, work_dir, context, threshold=None):
+    """cathar's declip on the clip events only, whatever `cathar_declip_mode` says (never on the whole file); not again
+    when it already ran ahead of the high-passes (`cathar_declip_first`, `modules/declip_first.py`, which passes the
+    measured `threshold`; None reads `cathar_declip_threshold_mode`)."""
     from . import cathar
 
-    if not config.CATHAR_ENABLE_DECLIP:
+    if not config.CATHAR_ENABLE_DECLIP or declip_first.done(context[0]):
         return current
-    cmd = ["declip", "--method", "spade", "--threshold", str(config.CATHAR_DECLIP_THRESHOLD)]
+    cmd = declip_threshold.declip_command(declip_threshold.declip_threshold() if threshold is None else threshold)
     labels = ("Peak Saturation Declip", "Cathar Declip", context[1])
-    return cathar._run_confinable("declip", cmd, current, stage_output(work_dir, "declipped", current), labels)
+    runner = declip_threshold.resolving(cathar._run_whole_file)
+    return cathar._run_confinable("declip", cmd, current, stage_output(work_dir, "declipped", current), labels, runner)
 
 
 def _dehum(current, work_dir, context):
@@ -168,7 +176,7 @@ STEPS = (
     ("declick", _transient("declick")),
     ("decrackle", _transient("decrackle")),
     ("inpaint", _transient("inpaint")),
-    ("declip", _declip),
+    ("declip", run_declip),
     ("dehum", _dehum),
 )
 
@@ -255,10 +263,12 @@ def _keep(out, reference, span, where):
     """`reference`'s samples crossfaded in on `span`; `where` is `(channels, length)`, `length` the clamp `spans` used,
     so an edge at the shorter file's end takes no fade as it took no widening."""
     channels, length = where
-    rows = wav_blocks.read_rows(out, *span)
     fade = cathar_spans.edge_fades(out.samplerate, span, length)
-    rows[:, channels] = cathar_spans.crossfade(rows[:, channels], wav_blocks.read_rows(reference, *span)[:, channels], fade)
-    wav_blocks.write_rows(out, span[0], rows)
+    for start, stop, edges in cathar_spans.splice_parts(span, wav_blocks.BLOCK, fade):
+        rows = wav_blocks.read_rows(out, start, stop)
+        kept = wav_blocks.read_rows(reference, start, stop)
+        rows[:, channels] = cathar_spans.crossfade(rows[:, channels], kept[:, channels], edges)
+        wav_blocks.write_rows(out, start, rows)
 
 
 def spans(repaired, length, shape, kinds=PROTECTED_KINDS):

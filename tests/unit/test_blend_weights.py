@@ -242,11 +242,11 @@ def test_layers_that_do_not_chain_are_refused(change):
     assert blend_weights.predict_weights(np.zeros((4, 11)), model) is None
 
 
-def test_running_out_of_memory_leaves_the_audio_untouched(pair, tmp_path):
-    """A capture too long for the host skips the refinement rather than ending the restoration."""
+def test_running_out_of_memory_fails_the_file(pair, tmp_path):
+    """Out of memory fails the file in every run (v1.5.2), never ships it without the refinement."""
     original, denoised = pair
-    with patch.object(blend_weights, "_write_blend", side_effect=MemoryError()):
-        assert blend_weights.apply_blend(original, denoised, tmp_path / "out.wav") == denoised
+    with patch.object(blend_weights, "_write_blend", side_effect=MemoryError()), pytest.raises(MemoryError):
+        blend_weights.apply_blend(original, denoised, tmp_path / "out.wav")
 
 
 def test_a_model_that_refuses_mid_way_leaves_no_partial_output(pair, tmp_path):

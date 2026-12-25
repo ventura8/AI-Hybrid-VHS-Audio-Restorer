@@ -4,12 +4,15 @@ engine scan runs once per group source and engine."""
 import itertools
 from pathlib import Path
 
+import pytest
 import soundfile as sf
 
 from modules import two_pass
 from modules import two_pass_presets as presets
 from tests.unit.test_two_pass import _fake_render
 from tests.unit.test_two_pass_incumbent import _incumbent_run
+
+pytestmark = pytest.mark.usefixtures("group_engines")
 
 APL = "auto_pure_linear"
 PRESETS = {"same": {"engine": APL, "overrides": {}}, "diff": {"engine": APL, "overrides": {"cathar_alpha": 9.9}}}

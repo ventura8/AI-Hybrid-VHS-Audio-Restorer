@@ -7,9 +7,14 @@ Scaling by the sample rate does not move an event by that, so each channel's eve
 delay here (counted in 44.1 kHz samples, so scaled to the map's own `sample_rate`): an event on one channel by that
 channel's delay, an event on the mix (`channel` None) split into one event per channel when the two delays differ.
 With no delay the map is returned as it is, so every output without an azimuth correction keeps its bytes.
+
+The pre-conditioning also mirrors the live channel of a pair with a dead one onto both sides (`filters`, over
+`DEAD_CHANNEL_DB`): there the live channel's events lie on both channels and the dead channel's on neither
+(`mirror_map`), or a repair would fix one copy of a click and leave the other. Each copy gets an event of its own, as
+the map of a dual-mono file has: a click with `channel` None is a shared one, which the repairs' evidence cannot read.
 """
 
-from .filters import AZIMUTH_SAMPLE_RATE
+from .filters import AZIMUTH_SAMPLE_RATE, DEAD_CHANNEL_DB
 
 STEREO = 2
 
@@ -23,17 +28,56 @@ def channel_delays(strategy):
 
 def _milliseconds(strategy):
     """The strategy's pre-conditioning azimuth delay in ms (0 without one)."""
+    return _setting(strategy, "azimuth_delay_ms")
+
+
+def _setting(strategy, key):
+    """A number of the strategy's pre-conditioning (0 without one)."""
     if not isinstance(strategy, dict):
         return 0.0
     settings = strategy.get("precondition_filters")
     if not isinstance(settings, dict):
         return 0.0
-    return float(settings.get("azimuth_delay_ms") or 0.0)
+    return float(settings.get(key) or 0.0)
 
 
 def shift_map(defect_map, strategy):
-    """`defect_map` with each event moved by its channel's delay (the module docstring); the map itself without one."""
-    delays = channel_delays(strategy)
+    """`defect_map` with each event on the channels that hold it (`mirror_map`), moved by its channel's delay (the
+    module docstring); the map itself with neither to do."""
+    return shift_by(mirror_map(defect_map, strategy), channel_delays(strategy))
+
+
+def mirror_map(defect_map, strategy):
+    """`defect_map` on a pair whose live channel was mirrored over a dead one: the live channel's events on both
+    channels, the dead one's left out. The map itself when nothing was mirrored."""
+    balance_db = _setting(strategy, "balance_db")
+    if abs(balance_db) <= DEAD_CHANNEL_DB or not isinstance(defect_map, dict):
+        return defect_map
+    return on_both({**defect_map, "events": _off_channel(defect_map, int(balance_db > 0.0))})
+
+
+def _off_channel(defect_map, dead):
+    """The events of `defect_map` that do not lie on the channel `dead`."""
+    return [event for event in defect_map.get("events") or () if _side(event) != dead]
+
+
+def on_both(defect_map):
+    """`defect_map` with every event of one channel on both, for audio whose two channels carry that one's signal."""
+    return {**defect_map, "events": [copy for event in defect_map.get("events") or () for copy in _copies(event)]}
+
+
+def _copies(event):
+    """`event` once per channel, or as it is when it already lies on the mix."""
+    return [event] if _side(event) is None else [{**event, "channel": index} for index in range(STEREO)]
+
+
+def _side(event):
+    """The channel an event names, or None for one of the whole mix (or no event at all)."""
+    return event.get("channel") if isinstance(event, dict) else None
+
+
+def shift_by(defect_map, delays):
+    """`defect_map` with each event moved by its channel's of `delays` (samples at `AZIMUTH_SAMPLE_RATE`)."""
     if not any(delays) or not isinstance(defect_map, dict):
         return defect_map
     return {**defect_map, "events": _shifted_events(defect_map.get("events") or (), at_map_rate(delays, defect_map))}

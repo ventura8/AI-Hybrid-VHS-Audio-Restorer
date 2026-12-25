@@ -48,6 +48,7 @@ MIN_LOUD_S = 0.05
 BRIDGE_S = 0.1
 RECOVERY_S = 0.3
 MIN_TOP_HZ = 4000.0
+FFT_BATCH = 64
 
 
 def _edges(rate):
@@ -59,12 +60,16 @@ def band_levels_db(mono, rate):
     """Per `FRAME_S` frame the level in dB of each of the `BANDS` bands (smoothed over `SMOOTH_FRAMES`), and the hop."""
     hop = max(1, int(FRAME_S * rate))
     data = np.asarray(mono, dtype=np.float64)
-    count = max(0, (len(data) - FFT_SIZE) // hop + 1)
-    index = np.arange(FFT_SIZE)[None, :] + hop * np.arange(count)[:, None]
-    power = np.abs(np.fft.rfft(data[index] * np.hanning(FFT_SIZE), axis=1)) ** 2
+    frames = np.lib.stride_tricks.sliding_window_view(data, FFT_SIZE)[::hop]
+    bands = np.empty((len(frames), BANDS))
     freqs = np.fft.rfftfreq(FFT_SIZE, 1.0 / rate)
     edges = _edges(rate)
-    bands = np.stack([power[:, (freqs >= lo) & (freqs < hi)].mean(axis=1) for lo, hi in zip(edges[:-1], edges[1:])], axis=1)
+    masks = [(freqs >= lo) & (freqs < hi) for lo, hi in zip(edges[:-1], edges[1:])]
+    window = np.hanning(FFT_SIZE)
+    for start in range(0, len(frames), FFT_BATCH):
+        batch = slice(start, start + FFT_BATCH)
+        power = np.abs(np.fft.rfft(frames[batch] * window, axis=1)) ** 2
+        bands[batch] = np.stack([power[:, mask].mean(axis=1) for mask in masks], axis=1)
     kernel = np.ones(SMOOTH_FRAMES) / SMOOTH_FRAMES
     smoothed = np.stack([np.convolve(column, kernel, mode="same") for column in bands.T], axis=1)
     return 10.0 * np.log10(smoothed + 1e-30), hop

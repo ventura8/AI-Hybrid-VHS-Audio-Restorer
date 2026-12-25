@@ -48,23 +48,23 @@ def _probe_as(monkeypatch, result):
 
 def test_ffmpeg_rf64_args_none_for_a_small_output(monkeypatch):
     _probe_as(monkeypatch, SHORT)
-    assert wav_rf64.ffmpeg_rf64_args("in.mkv", 44100) == ()
+    assert wav_rf64.ffmpeg_rf64_args("in.mkv", 44100, "ffprobe") == ()
 
 
 def test_ffmpeg_rf64_args_auto_for_a_long_output(monkeypatch):
     _probe_as(monkeypatch, LONG)
-    assert wav_rf64.ffmpeg_rf64_args("in.mkv", 44100) == wav_rf64.RF64_AUTO_ARGS
+    assert wav_rf64.ffmpeg_rf64_args("in.mkv", 44100, "ffprobe") == wav_rf64.RF64_AUTO_ARGS
 
 
 def test_ffmpeg_rf64_args_counts_mono_as_stereo_and_follows_the_rate(monkeypatch):
     _probe_as(monkeypatch, (3.3 * 3600, 1))
-    assert wav_rf64.ffmpeg_rf64_args("in.wav", 44100) == ()
-    assert wav_rf64.ffmpeg_rf64_args("in.wav", 48000) == wav_rf64.RF64_AUTO_ARGS
+    assert wav_rf64.ffmpeg_rf64_args("in.wav", 44100, "ffprobe") == ()
+    assert wav_rf64.ffmpeg_rf64_args("in.wav", 48000, "ffprobe") == wav_rf64.RF64_AUTO_ARGS
 
 
 def test_ffmpeg_rf64_args_auto_when_the_probe_fails(monkeypatch):
     _probe_as(monkeypatch, subprocess.CalledProcessError(1, "ffprobe"))
-    assert wav_rf64.ffmpeg_rf64_args("in.mkv", 44100) == wav_rf64.RF64_AUTO_ARGS
+    assert wav_rf64.ffmpeg_rf64_args("in.mkv", 44100, "ffprobe") == wav_rf64.RF64_AUTO_ARGS
 
 
 def test_probe_reads_the_widest_and_longest_audio_stream(monkeypatch):

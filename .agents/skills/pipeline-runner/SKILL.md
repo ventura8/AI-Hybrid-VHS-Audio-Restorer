@@ -47,10 +47,14 @@ The local pipeline executes the following stages sequentially:
    - Syncs runtime and development dependencies.
    - Bootstraps and checks developer tooling.
 1. **Code Quality & Linting Gates**:
+   - `scripts/scrub_private_names.py check`: no name of a private tape in a
+     tracked file (AGENTS.md, section 10). A failure prints the place; `--show`
+     prints the word, for your own terminal only.
    - `PSScriptAnalyzer`: PowerShell script linting.
    - `Ruff`: Fast Python linting.
    - `Black`: Python formatting check.
-   - `isort`: Python import sorting check.
+   - `isort`: Python import sorting check (run with `PYTHONUTF8=1`, or it
+     skips non-ASCII files on Windows and still passes; code-linter skill).
    - `Taplo`: TOML format checking.
    - `Flake8`: PEP 8 compliance.
    - `Pylint`: In-depth static analysis and code smell detection.
@@ -136,3 +140,41 @@ The local pipeline executes the following stages sequentially:
     Pass `-f -f` only for a finished agent's clean, merged worktree, after
     its `.venv` junction is unlinked as above. Deep paths under a worktree
     can exceed `MAX_PATH`: prefix them with `\\?\` to delete them.
+  - Short disk or memory means cleaning up our own leftovers unasked (the
+    user, 2026-12-08): merged clean worktrees (junction guard above),
+    duplicate scratch files, pip's `~*` leftover folders in site-packages
+    and our own idle side processes. Remove each worktree right after its
+    branch merges. Never touch other people's processes or the campaign's
+    outputs.
+  - Over ssh on the NUC, Poetry hangs at "Checking keyring availability"
+    unless `PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring` is set:
+    export it before any `poetry` call or `./run_pipeline_locally.sh`.
+  - Stop a remote gate or render by its pid, never with `pkill -f` on a
+    path: the pattern also matches your own ssh shell, whose command line
+    holds the same path, and kills the session.
+  - On the NUC `/tmp` is a 16 GB tmpfs, and old `pytest-of-*` folders fill
+    it until a gate dies with "lost sys.stderr". Export `TMPDIR` to a folder
+    on disk under `~/Projects` before a gate, and never clear a `pytest-N`
+    folder that a running session still uses.
+  - The NUC keeps a prepared gate for the v1.5.2 line in
+    `~/Projects/gate-v152rel` (2026-12-24): `gate.sh BUNDLE BRANCH` updates
+    two checkouts from a git bundle, reinstalls only when the lock changed,
+    and runs every step side by side, pytest split in 8 parts with the
+    coverage combined before the total and the per-file floor. `src` holds
+    the `ml` group, `light` only `main,dev` as CI does: a test that needs
+    librosa, torch or audio-separator without `importorskip` passes in the
+    first and fails in the second, and in CI.
+    `ONLY="radon-mi pytest"` limits it to named steps and says so in its last
+    line; a step without a PASS line, or a failed install, fails the gate.
+  - The PC's venv ships its own ffmpeg (9.0.1), not the one on `PATH`
+    (8.0.1): a test of a container seek passed there and failed on Ubuntu's
+    8.1.2, so run seek tests on the NUC too.
+  - On Windows, walking a process tree by `ParentProcessId` reaches
+    unrelated jobs, because pids are reused: select the processes by their
+    command line (`Win32_Process`, a job-unique pattern) instead.
+  - `NtSuspendProcess` counts nest: a process suspended twice needs two
+    resumes before it runs again.
+  - Suspending a process does not free its commit memory: only stopping it
+    gives the commit back.
+  - `gate_common.ps1` reads only `launcher2.log`: a gate writing to any
+    other log is invisible to it.

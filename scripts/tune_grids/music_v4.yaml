@@ -1,7 +1,7 @@
 # Ear v4 (2026-10-12): critical of hiss. The user's rule (2026-10-11, in capitals): the AI human
 # ear must be VERY CRITICAL of VHS hiss under speech or singing and in silence and pauses. The
-# user heard hiss on every Tata tape for weeks (the ledger: "underwater again, light hiss (single4s,
-# Tele7abc)"; the harness's own round-two note flagged listener.hiss on every v2 plateau while the
+# user heard hiss on every Gold tape for weeks (the ledger: "underwater again, light hiss (single4s,
+# HT01)"; the harness's own round-two note flagged listener.hiss on every v2 plateau while the
 # listener heard natural pauses) while the harness never moved: listener.hiss was display-only, pause
 # depth ranked a 2.95..35 dB band, gap_atten and gap_hf_excess were shown only, and nothing read
 # the hiss under the programme. The same user rejected dead pauses ("silent in pauses"), so "no
@@ -16,7 +16,7 @@
 #   frames; hiss_floor.L_CRIT_DB), target 0, dead zone 0, so any audible hiss is charged and none
 #   is forgiven. Each place weighs 4.5 (programme: all-band 3.0, median 1.5; pauses: tail 3.0,
 #   median 1.5), 9.0 of the 19.0 rank weight (47 %). The
-#   programme tail is not ranked: before the window guard its p90 read +19..+28 on SOTI and Vaccin
+#   programme tail is not ranked: before the window guard its p90 read +19..+28 on HT08 and HT10
 #   round-one renders, above the sources' median (misaligned windows, not hiss).
 # - `tie` (reading units): the p95 of same-percept transforms (a fresh realisation of the same
 #   noise, a 0.37-sample delay, +-0.1 dB, a soxr round trip, 16-bit requantisation;
@@ -29,7 +29,7 @@
 #   by deleting programme or emptying the pauses.
 # Why 75 dB SPL (reconciliation probe, D:\ai_restore_work\scratch_hiss\recon): at 65 dB the
 # programme reading reproduced none of round one's hiss labels; at 75 it separates them on
-# Tele7abc (cathar alpha 2 on 0.7.3 +2.39, its beta 0.005 +2.16, against the cleared 0.7.5 alpha
+# HT01 (cathar alpha 2 on 0.7.3 +2.39, its beta 0.005 +2.16, against the cleared 0.7.5 alpha
 # 2 -0.70, alpha 2.25 -0.98, baseline -3.01) and orders single4s ("light hiss", +0.01) over
 # stitched (-3.01). Validation round 1 (2026-10-12, docs/ear_v4_hiss.md) found the first build's
 # programme reading saturating 13-14 dB under the source (a perfect fixture output read +9..+22):
@@ -40,7 +40,7 @@
 # pooling transforms that barely move a hiss reading, and soft singing in R4's pause mask read as
 # pause hiss; the fixed build keeps whole frames only, takes each tie from the widest transform's p95
 # and reads the pauses where the source is silent apart from its hiss (hiss_pause.silent_rows). On
-# Tele7abc's round one it reads both 0.7.3 alpha 2 renders 2.6-6.7 dB over the cleared ones under
+# HT01's round one it reads both 0.7.3 alpha 2 renders 2.6-6.7 dB over the cleared ones under
 # the programme, all under 0 (the user's blind ABX of 2026-10-09 could not tell 0.7.3 from 0.7.5),
 # and in the pauses +1.34 / +0.97 against -2.8 and under: the pause flag fires on both.
 # The audibility tie keeps 65 dB and its 24 dB offset. Only a blind
@@ -51,13 +51,13 @@
 # Music (music_v4): many 15 s IA clips do not validate (R0's programme band under 2 kHz, or
 # under 1 s of true pauses in the clip) and abstain: their margins read None, never a number, and
 # the hiss entries rank on the clips that validate. The all-band reading carries singing (on
-# Gaudeamus1 only about 1.5 measured bands are readable), so it weighs 3.0 here. Music takes
+# HT18 only about 1.5 measured bands are readable), so it weighs 3.0 here. Music takes
 # relative timbre guards, because the music v2 finals the user accepted already sit outside
 # music_v3's uncalibrated R1 dead zones. DNSMOS and SIGMOS read speech routes only, so no noise
 # veto joins.
 #
 # Ear v3 grid for music (plan Part 1 / 1.5, design section 5.3): the Internet Archive clips
-# that carry music plus the first minute of the Gaudeamus tape, as music_v2. Speech, music and
+# that carry music plus the first minute of the HT18 tape, as music_v2. Speech, music and
 # mixed take separate grids and thresholds (principle 8); no speech reading is ranked here.
 #
 # Every ranked reading is a two-sided distance from what the listener accepted:
@@ -74,7 +74,7 @@
 # the music listening session (after A6) set them. Weights are all 1.0 (the speech-side 1.5
 # applies to speech).
 #
-# Round 0 (2026-10-09, experiments/tata_listen/scores_v3/r2) re-derived presence only, the one
+# Round 0 (2026-10-09, experiments/gold_listen/scores_v3/r2) re-derived presence only, the one
 # music reading its `dull` flag read on all 24 v2 finals the user called "music fine". The other
 # two-sided entries still charge 16 of those 24 outputs (onset correlation and the stems
 # entries rank one way by design; the stems were not scored): tilt 9 of the 20 that read it
@@ -109,7 +109,7 @@ ranking:
   dsp.balance_tilt_db_oct.output.median: {target: 0.0, dead_zone: 0.3, scale: 0.1, weight: 1.0, family: timbre}
   # Presence, Round 0 (docs/ear_v3_round0.md, `dull`): 20 of the 24 v2 finals the user called
   # "music fine" read -0.610 (m_vid-20220925-115124 APL) to +0.410 (m_videoplayback-2021-07-11
-  # APL), 4 read none (experiments/tata_listen/scores_v3/r2); 0.3 charged five of them. 0.75
+  # APL), 4 read none (experiments/gold_listen/scores_v3/r2); 0.3 charged five of them. 0.75
   # admits all by 0.140 or more (one scale unit, rounded up to 0.05).
   dsp.balance_presence_db.output.median: {target: 0.0, dead_zone: 0.75, scale: 0.12, weight: 1.0, family: timbre}
   dsp.balance_air_db.output.median: {target: 0.0, dead_zone: 0.3, scale: 0.25, weight: 1.0, family: timbre}
@@ -134,14 +134,14 @@ ranking:
   stems.lsd_db.output.median: {target: 0.0, dead_zone: 0.0, scale: 1.0, weight: 1.0, family: background}
   stems.envelope_corr.output.median: {target: 1.0, dead_zone: 0.0, scale: 0.02, weight: 1.0, family: background}
 
-  # --- level (R7): Gaudeamus5 v2 finals p95 0.22 (APL) / 0.54 (cathar) LU; dense music whose
+  # --- level (R7): HT17 v2 finals p95 0.22 (APL) / 0.54 (cathar) LU; dense music whose
   # quietest tenth is still music reads None (3 of 11 clips). Scale [S].
   file.gain_ride_lu.output.median: {target: 0.0, dead_zone: 0.6, scale: 0.2, weight: 1.0, family: level}
 
   # --- v4: hiss under the programme and in the pauses (one-sided excess, target 0, dead zone 0; tie from the
   # same-percept jitter report). The all-band reading carries singing.
-  # Ties from tata_v4's jitter report (the adversarial review's re-run, 2026-10-12, on the fixed pause reading and
-  # pump: the eight pairs of v4_air B_air_1dB and v2 final2_cathar on Tele7abc, SOTI, Vaccin and Gaudeamus5, first
+  # Ties from gold_v4's jitter report (the adversarial review's re-run, 2026-10-12, on the fixed pause reading and
+  # pump: the eight pairs of v4_air B_air_1dB and v2 final2_cathar on HT01, HT08, HT10 and HT17, first
   # 125 s, --transforms hiss, two repeats, dsp; DSP repeat jitter exactly 0): each tie is the report's tie_floor for
   # its flat key, the widest same-percept transform's p95, rounded up to 0.05: programme excess median 0.294 -> 0.30,
   # all-band 0.239 -> 0.25, pause excess tail 0.319 -> 0.35, median 0.331 -> 0.35 (validation round 2: 0.50 / 0.25).
@@ -153,7 +153,7 @@ ranking:
   dsp.hiss_pause_excess_db.output.tail: {target: 0.0, dead_zone: 0.0, scale: 1.0, weight: 3.0, tie: 0.35, family: hiss_pause}
   dsp.hiss_pause_excess_db.output.median: {target: 0.0, dead_zone: 0.0, scale: 1.0, weight: 1.5, tie: 0.35, family: hiss_pause}
 
-# The loop's guards (plan 1.5; tata_v3.yaml says how each works): `autotune_restoration.py`
+# The loop's guards (plan 1.5; gold_v3.yaml says how each works): `autotune_restoration.py`
 # applies them, `tune_restoration.py` reads none of them.
 #
 # Learned judges are vetoes, never in the score: a candidate cannot win when, on some clip, the
@@ -166,14 +166,14 @@ ranking:
 # Floors and multiple (2026-10-09): the default report is the Session 0 benign-pair one
 # (experiments/reward/noise_floor_benign.json: MERT 0.0029, Audiobox PQ 0.205 / PC 0.167,
 # SIGMOS COL 0.226), measured on speech pairs only, so the music floors are provisional until a
-# music benign pair is heard; multiple 1 for the same reason as tata_v3.yaml.
+# music benign pair is heard; multiple 1 for the same reason as gold_v3.yaml.
 vetoes:
   stems.mert_dist.output.median: {worse: up, floor_multiple: 1}
   mos.audiobox_pq.delta.median: {worse: down, floor_multiple: 1}
   mos.audiobox_pc.delta.median: {worse: down, floor_multiple: 1}
   mos.sigmos_col.delta.median: {worse: down, floor_multiple: 1}
 
-# Round 3 (2026-10-08) judged Gaudeamus5 too: air +1 dB over +2 dB and off.
+# Round 3 (2026-10-08) judged HT17 too: air +1 dB over +2 dB and off.
 reversals:
   - {key: linear_air_gain_db, rejected_above: 2.0, verdict: r3-air-preference}
 
@@ -182,17 +182,17 @@ reversals:
 # past the bound (the limit does not follow the incumbent round by round) and a reading it lost.
 # H1 max_move = the entry's tie; H2 bound = the delta key's own tie floor rounded up to 0.05 (all-band
 # 0.506 -> 0.55, unchanged in the adversarial review's re-run). The pump (medians over the pause frames), kept HF and island
-# bounds are tata_v4's, with its evidence (adversarial review, 2026-10-12): the readings are the same, no music verdict
-# names dead pauses, dulling or musical noise, and the music v2 finals sit far inside them (Gaudeamus1: kept HF
+# bounds are gold_v4's, with its evidence (adversarial review, 2026-10-12): the readings are the same, no music verdict
+# names dead pauses, dulling or musical noise, and the music v2 finals sit far inside them (HT18: kept HF
 # +0.10 / -2.08, islands 0.29 / 0.93).
 constraints:
   dsp.hiss_prog_excess_all_db.output.median: {worse: up, max_move: 0.25}
   dsp.hiss_pause_excess_db.output.tail: {worse: up, max_move: 0.35}
   dsp.hiss_prog_margin_all_db.delta.median: {worse: up, bound: 0.55}
   dsp.hiss_pump_db.output.median: {worse: up, max_move: 3.0, bound: 12.0}
-  # kept HF: tata_v4's bound and its loud floor of 2026-10-21 (the coded bands out, the quiet bound).
+  # kept HF: gold_v4's bound and its loud floor of 2026-10-21 (the coded bands out, the quiet bound).
   dsp.hiss_prog_kept_hf_db.output.median: {worse: down, max_move: 1.0, bound: -6.0}
-  # The soft programme kept (tata_v4's evidence): no music verdict names dulling; the bound is the next whole decibel
+  # The soft programme kept (gold_v4's evidence): no music verdict names dulling; the bound is the next whole decibel
   # under the lowest accepted music final, the captain-pu APL final (-27.32, one window, "music fine on both").
   dsp.hiss_prog_kept_soft_db.output.median: {worse: down, max_move: 0.05, bound: -28.0}
   dsp.hiss_island_kurt.output.median: {worse: up, max_move: 0.3, bound: 2.0}

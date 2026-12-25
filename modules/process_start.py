@@ -54,15 +54,19 @@ def _one_start_failure(exc):
     return is_start_failure_code(getattr(exc, "returncode", None)) or getattr(exc, "winerror", None) == COMMITMENT_LIMIT
 
 
+def exception_chain(exc, *, include_context=False):
+    """Follow explicit causes once each, optionally following context where no cause was set."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        yield exc
+        exc = exc.__cause__ or (exc.__context__ if include_context else None)
+
+
 def is_start_failure(exc):
     """Whether the failure, or one it was explicitly raised from (`__cause__`, never the `__context__` it was merely
     raised during), is a start failure (`_one_start_failure`)."""
-    seen = 0
-    while exc is not None and seen < 4:
-        if _one_start_failure(exc):
-            return True
-        exc, seen = exc.__cause__, seen + 1
-    return False
+    return any(_one_start_failure(link) for link in exception_chain(exc))
 
 
 def begin_file():
@@ -177,7 +181,8 @@ def _gives_up(code, error, attempt):
 
 
 def retrying(start, label, log=print, sleep=None):
-    """Runs `start()`, which returns an exit status or raises CalledProcessError, again while it fails to start.
+    """Runs `start()`, which returns an exit status (or the output tail of a command that
+    succeeded) or raises CalledProcessError, again while it fails to start.
 
     Returns the last status; a failure that outlasts the retries, or meets a stopping run, is raised.
     """

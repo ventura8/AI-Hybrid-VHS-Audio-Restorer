@@ -9,29 +9,29 @@ from scripts import tune_restoration as tr
 def _manifest():
     return {
         "excerpts": [
-            {"excerpt": "soti_start.mov", "slug": "soti"},
-            {"excerpt": "soti_end.mov", "slug": "soti"},
-            {"excerpt": "vaccin_whole.mov", "slug": "vaccin"},
+            {"excerpt": "ht08_start.mov", "slug": "ht08"},
+            {"excerpt": "ht08_end.mov", "slug": "ht08"},
+            {"excerpt": "ht10_whole.mov", "slug": "ht10"},
         ]
     }
 
 
 def test_aggregate_variant_and_gates():
     pairs = {
-        "soti_start": {"m.delta.median": 1.0, "hard_failures": []},
-        "soti_end": {"m.delta.median": 3.0, "hard_failures": ["dsp.lkr"]},
-        "vaccin_whole": {"m.delta.median": 2.0, "hard_failures": []},
+        "ht08_start": {"m.delta.median": 1.0, "hard_failures": []},
+        "ht08_end": {"m.delta.median": 3.0, "hard_failures": ["dsp.lkr"]},
+        "ht10_whole": {"m.delta.median": 2.0, "hard_failures": []},
     }
     summary = tr.aggregate_variant(pairs, _manifest())
     assert summary["metrics"]["m.delta.median"]["median"] == 2.0
-    assert summary["per_tape"]["soti"]["m.delta.median"] == 2.0
+    assert summary["per_tape"]["ht08"]["m.delta.median"] == 2.0
     vetoed, reasons, per_tape = tr.apply_gates(summary, 1)
-    assert (vetoed, reasons, per_tape) == (False, ["dsp.lkr"], {"soti": True, "vaccin": False})
+    assert (vetoed, reasons, per_tape) == (False, ["dsp.lkr"], {"ht08": True, "ht10": False})
     assert tr.apply_gates(summary, 0)[0] is True
 
 
 def test_apply_gates_tolerates_what_the_baseline_fails_too():
-    summary = tr.aggregate_variant({"soti_start": {"m": 1.0, "hard_failures": ["dsp.lkr"]}}, _manifest())
+    summary = tr.aggregate_variant({"ht08_start": {"m": 1.0, "hard_failures": ["dsp.lkr"]}}, _manifest())
     assert tr.apply_gates(summary, 0)[0] is True
     assert tr.apply_gates(summary, 0, baseline_failed=1)[0] is False
 
@@ -54,21 +54,21 @@ def test_rank_variants_ranks_every_variant_by_direction():
 
 def test_best_engine_per_tape_ranks_across_engines():
     summaries = {
-        "cathar__baseline": _summary(0.0, per_tape={"soti": {"k": 2.0}, "vaccin": {"k": 5.0}}),
-        "apl__baseline": _summary(0.0, per_tape={"soti": {"k": 4.0}, "vaccin": {"k": 1.0}}),
+        "cathar__baseline": _summary(0.0, per_tape={"ht08": {"k": 2.0}, "ht10": {"k": 5.0}}),
+        "apl__baseline": _summary(0.0, per_tape={"ht08": {"k": 4.0}, "ht10": {"k": 1.0}}),
     }
     best = tr.best_engine_per_tape(summaries, {"k": "up"})
-    assert best["soti"]["engine"] == "apl"
-    assert best["vaccin"]["engine"] == "cathar"
+    assert best["ht08"]["engine"] == "apl"
+    assert best["ht10"]["engine"] == "cathar"
 
 
 def _board():
     grid = {"engines": {"cathar": {}, "apl": {}}, "ranking": {"k": "up"}}
     manifest = {"config_sha256": "abc123def456", "excerpts": [{"excerpt": "x"}], "tapes_dir": "D:/tapes"}
     summaries = {
-        "cathar__baseline": {**_summary(1.0, per_tape={"soti": {"k": 1.0}}), "veto_reasons": [], "overrides": {}},
-        "cathar__alpha": {**_summary(2.0, per_tape={"soti": {"k": 2.0}}), "veto_reasons": [], "overrides": {"cathar_alpha": 3.5}},
-        "apl__baseline": {**_summary(0.0, vetoed=True, per_tape={"soti": {"k": 0.0}}), "veto_reasons": ["dsp.lkr"], "overrides": {}},
+        "cathar__baseline": {**_summary(1.0, per_tape={"ht08": {"k": 1.0}}), "veto_reasons": [], "overrides": {}},
+        "cathar__alpha": {**_summary(2.0, per_tape={"ht08": {"k": 2.0}}), "veto_reasons": [], "overrides": {"cathar_alpha": 3.5}},
+        "apl__baseline": {**_summary(0.0, vetoed=True, per_tape={"ht08": {"k": 0.0}}), "veto_reasons": ["dsp.lkr"], "overrides": {}},
     }
     return tr.build_scoreboard("t", grid, manifest, summaries)
 
@@ -84,7 +84,7 @@ def test_scoreboard_renders_warnings_and_survives_json():
     text = tr.render_scoreboard_md(board)
     assert "## Warnings" in text
     assert "dsp.lkr" in text
-    assert json.loads(json.dumps(board, default=str))["per_tape_engine"]["soti"]["variant"] == "cathar__alpha"
+    assert json.loads(json.dumps(board, default=str))["per_tape_engine"]["ht08"]["variant"] == "cathar__alpha"
 
 
 def test_flatten_pair_carries_hard_failures():
@@ -96,7 +96,7 @@ def test_flatten_pair_carries_hard_failures():
 
 
 def test_output_path_uses_the_engine_suffix():
-    assert tr.output_path(Path("x/soti_start.mov"), "_Cathar_Cleaned") == Path("x/soti_start_Cathar_Cleaned.mov")
+    assert tr.output_path(Path("x/ht08_start.mov"), "_Cathar_Cleaned") == Path("x/ht08_start_Cathar_Cleaned.mov")
 
 
 def _pair(clicks, disc):

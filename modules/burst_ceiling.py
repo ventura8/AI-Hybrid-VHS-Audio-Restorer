@@ -4,7 +4,7 @@ The Mel-RoFormer takes `auto_pure_linear`'s true pauses to about -93 dB under th
 not every frame near speech: on the hiss diagnosis's stage WAVs (2026-10-11, the pause floor
 off) 2-11 % of the true-pause frames carry 80 % of the pause's 3-16 kHz energy, and the energy
 mean of the pauses stands 50-75 dB over their median. Read per (frame, ERB band) cell against
-the source's own band floor (2026-10-12), most of that energy is not hiss: on Tele7abc the
+the source's own band floor (2026-10-12), most of that energy is not hiss: on HT01 the
 four frames that carry it are a word's tail, the source 10.9 dB over its pause level there and
 10-13 dB over its own floor in the 3.2-3.6 kHz bands the output keeps; on abc-primetime the
 file's first frame, where the source starts on programme. The hiss the RoFormer passes sits in
@@ -71,7 +71,7 @@ FLOOR_HALF_S = 1.0
 FLOOR_PERCENTILE = 10.0
 # Where the source carries programme over its hiss. A cell's envelope averaged over BAND_SMOOTH
 # neighbouring bands reads 1.5-1.8 / 2.6-2.7 / 3.8-6.6 dB over the p10 floor at the median / p90
-# / p99 in the Tata excerpts' gaps (the p99 holds word tails), a single cell 6-7 dB at the p99:
+# / p99 in the Gold excerpts' gaps (the p99 holds word tails), a single cell 6-7 dB at the p99:
 # the neighbourhood counts as programme from PROGRAMME_DB, a cell on its own from
 # PROGRAMME_CELL_DB, each surely so RAMP_DB further on (read 4 dB, one hiss cell in ten to a
 # hundred passed as programme and kept the burst over it).
@@ -81,7 +81,7 @@ RAMP_DB = 3.0
 # A word's tail decays through PROGRAMME_DB: a cell whose three-band average stands over TAIL_DB
 # above the floor and that joins a sure programme cell along time in its band, through such
 # cells, is that programme's tail, its share ramping from TAIL_DB to PROGRAMME_DB. TAIL_DB is the
-# hiss's own p95 in the Tata excerpts' gaps away from speech (2.9-3.3 dB). Read as hiss, the tails
+# hiss's own p95 in the Gold excerpts' gaps away from speech (2.9-3.3 dB). Read as hiss, the tails
 # the RoFormer kept at the source's level were cut to the depth (abc-primetime at 3.88 s: five
 # 3-5.3 kHz bands 5.4-7.1 dB over the floor, the three whose neighbourhood read under 6 dB cut
 # 34-37 dB): 22-48 % of the energy the stage removed on five of the six replayed clips it acted

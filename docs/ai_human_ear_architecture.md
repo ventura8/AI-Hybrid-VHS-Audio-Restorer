@@ -29,7 +29,7 @@ acceptance record in `docs/ear_v4_hiss.md`, ear v3's re-score in
 - **Know when a difference is inaudible**, so an inaudible change ties and
   an audible one goes to the ear's own confirmation; nobody is asked to
   listen (2026-10-30).
-- **Keep the family tapes on this machine.** No cloud judge, no audio LLM;
+- **Keep the private tapes on this machine.** No cloud judge, no audio LLM;
   the listening page of sessions 0-3 served on 127.0.0.1 only.
 
 ## The Whole Path
@@ -60,7 +60,7 @@ flowchart TD
     AGG --> JUDGE["Judging<br/>grid ranking, ties, constraints, vetoes"]:::step
     JUDGE --> LOOP["Self-driving loop<br/>autotune_restoration.py"]:::step
     LOOP --> AUD{"Audibly different<br/>from the shipped render?<br/>auditory.py"}:::gate
-    AUD -->|yes, at a plateau| CONF["Ear confirmation<br/>Tata readings, IA corpus, realistic-v2"]:::step
+    AUD -->|yes, at a plateau| CONF["Ear confirmation<br/>Gold readings, IA corpus, realistic-v2"]:::step
     LEDGER[("Verdict ledger<br/>sessions 0-3")]:::human
     LEDGER --> CAL["Calibration, checks, preference head"]:::step
     CAL --> JUDGE
@@ -182,7 +182,7 @@ better. Two consequences:
   a tie, never accepted.
 - An audible plateau goes on to the ear's confirmation; nobody listens
   (2026-10-30). "Audible" alone decides nothing: torch 2.15's flagged
-  Gaudeamus5 frames moved no ranked reading past 0.08 dB.
+  HT17 frames moved no ranked reading past 0.08 dB.
 
 The model assumes the loud frames play at 65 dB SPL until a listener measures
 it. A threshold run (`listen_ab threshold`) writes
@@ -194,7 +194,7 @@ curve, critical by the user's rule.
 
 ## Layer 5: Judging Candidates
 
-A grid (`scripts/tune_grids/tata_v4.yaml` for speech, `music_v4.yaml` for
+A grid (`scripts/tune_grids/gold_v4.yaml` for speech, `music_v4.yaml` for
 music) declares how a group of candidates is judged:
 
 | Section | Meaning |
@@ -281,7 +281,7 @@ The ledger closes the loop: verdicts falsify readings (a reading that orders a
 verdict pair the wrong way past its noise is demoted), set the bounds of the
 hard guards (the dulling and soft-programme bounds sit at the edge of the files
 the user did not call dull), and feed the Bradley-Terry preference head.
-`experiments/tata_listen/check_verdicts.py` checks the ear against every
+`experiments/gold_listen/check_verdicts.py` checks the ear against every
 verdict.
 
 ## Layer 8: Calibration and Confirmation
@@ -305,14 +305,14 @@ flowchart LR
     classDef human fill:#EADDFF,stroke:#4F378B,color:#21005D,rx:10,ry:10;
     classDef gate fill:#F9DEDC,stroke:#8C1D18,color:#410E0B,rx:6,ry:6;
 
-    P["Loop plateau<br/>on the Tata tapes"]:::step --> A{"Audible against<br/>the shipped render?"}:::gate
-    A -->|yes| L["Tata readings and guards<br/>at the calibrated level"]:::step
+    P["Loop plateau<br/>on the Gold tapes"]:::step --> A{"Audible against<br/>the shipped render?"}:::gate
+    A -->|yes| L["Gold readings and guards<br/>at the calibrated level"]:::step
     L --> RV["realistic-v2<br/>distance to the clean target"]:::step
     RV --> IA["IA corpus confirmation<br/>constraint trips per clip"]:::step
     IA --> FB["Feed back as default,<br/>cathar identity 5/5"]:::step
 ```
 
-The corpus confirmation is where a Tata-only win is caught. On 2026-10-23
+The corpus confirmation is where a Gold-only win is caught. On 2026-10-23
 the cathar final the user preferred 36-0 tripped 57 of 235 IA clips; each
 component rendered alone on the tripped clips named the split band and the
 stronger subtraction, and a lighter candidate without them tripped 6. APL's

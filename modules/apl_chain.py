@@ -126,4 +126,8 @@ def defect_repairs(source_wav, audio_dir, strategy):
     hum fit would otherwise take for hum. The notch comes after, so the fits see the lines it would flatten.
     """
     repaired = _headswitch_buzz.apply_when_needed(source_wav, audio_dir, strategy=strategy)
+    from . import verified_repair
+
+    if verified_repair.skip_engine_repairs(strategy):
+        return repaired
     return _hum_subtract.apply_when_needed(repaired, audio_dir, strategy=strategy)

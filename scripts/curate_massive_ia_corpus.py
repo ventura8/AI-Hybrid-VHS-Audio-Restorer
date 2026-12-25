@@ -31,7 +31,7 @@ EUROPE_SEARCH_QUERIES = [
     ('collection:(vhsvault OR home_movies) AND ("UK VHS" OR "PAL VHS" OR "Home Video UK" OR "camcorder")', "home", 50.0, 15625.0),
     ('collection:(vhsvault) AND (BBC OR ITV OR "Channel 4" OR "British Television" OR "TV PAL")', "tv", 50.0, 15625.0),
     ('collection:(vhsvault OR musicvideos) AND ("Top of the Pops" OR Eurodance OR "MTV Europe" OR "TOTP")', "music", 50.0, 15625.0),
-    ('collection:(vhsvault) AND ("PAL" OR "Tele 7" OR "SOTI" OR "Romanian VHS" OR "German VHS" OR "French VHS")', "tv", 50.0, 15625.0),
+    ('collection:(vhsvault) AND ("PAL" OR "Romanian VHS" OR "German VHS" OR "French VHS")', "tv", 50.0, 15625.0),
 ]
 
 AMERICA_SEARCH_QUERIES = [

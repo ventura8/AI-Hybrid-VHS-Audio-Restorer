@@ -8,7 +8,7 @@ package-mode = false
 python = ">=3.12,<3.13"
 # ja and zh: the catalog's Japanese and Chinese voices need pyopenjtalk-plus and g2pW,
 # which the bare package does not pull in.
-piper-tts = { version = "1.8.0", extras = ["ja", "zh"] }
+piper-tts = { version = "1.9.2", extras = ["ja", "zh"] }
 # pyopenjtalk-plus imports typing_extensions without declaring it; without this line the
 # Japanese voice dies on import with ModuleNotFoundError.
 typing-extensions = ">=4.12"

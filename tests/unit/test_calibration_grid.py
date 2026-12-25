@@ -38,10 +38,10 @@ def test_a_grid_file_reads_its_ranking_section(tmp_path):
 
 @pytest.mark.parametrize(
     ("name", "count", "reading"),
-    [("tata_v3.yaml", 12, "dsp.pause_depth_db.delta.median"), ("music_v3.yaml", 10, "dsp.balance_air_db.output.median")],
+    [("gold_v3.yaml", 12, "dsp.pause_depth_db.delta.median"), ("music_v3.yaml", 10, "dsp.balance_air_db.output.median")],
 )
 def test_the_v3_tuning_grids_load_their_ranking(name, count, reading):
-    """`--grid tata_v3.yaml` ranks on its own readings, not on the default grid."""
+    """`--grid gold_v3.yaml` ranks on its own readings, not on the default grid."""
     grid = co.load_grid(REPO / "scripts" / "tune_grids" / name)
     assert len(grid) == count
     assert reading in grid

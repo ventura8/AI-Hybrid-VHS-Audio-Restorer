@@ -6,7 +6,7 @@ import pytest
 
 from modules import burst_ceiling, pause_floor, post_neural_suppress, reference_suppress, stage_names
 
-# The sync stage's input on Tele7abc with the burst ceiling, the reference suppressor and a surgical notch on: its
+# The sync stage's input on HT01 with the burst ceiling, the reference suppressor and a surgical notch on: its
 # `aligned_` output was 261 characters with `.tmp`, past NTFS's 255, and the render failed writing it.
 FAILED_CHAIN = (
     "paused_18db_p15_frame_shelf2000c18_capped_gaps30_polished_bd27d863ff55_referenced_eda2ba96d7e2_guarded_cleaned_"
@@ -19,7 +19,7 @@ def test_a_short_chain_keeps_its_whole_name():
     assert stage_names.stage_name("guarded", "cleaned_ab12_audio.wav") == "guarded_cleaned_ab12_audio.wav"
 
 
-def test_the_chain_that_failed_on_tele7abc_collapses_under_the_bound():
+def test_the_chain_that_failed_on_ht01_collapses_under_the_bound():
     name = stage_names.stage_name("aligned", FAILED_CHAIN)
     assert len(f"aligned_{FAILED_CHAIN}") > 250
     assert (name.startswith("aligned_"), name.endswith(".wav"), len(name) <= stage_names.NAME_LIMIT) == (True, True, True)

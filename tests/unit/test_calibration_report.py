@@ -31,8 +31,8 @@ def _report():
         "checks": checks,
         "families": {"dsp": {"ok": 3}, "mos": {"unavailable": 3}},
         "floor": {"m": {"centre": 0.0, "floor": 0.1}},
-        "ordering_records": {"tele": record},
-        "ordering_after_records": {"tele": record},
+        "ordering_records": {"ht01": record},
+        "ordering_after_records": {"ht01": record},
         "gates": {"listener.dead_air": gate},
         "skipped_gates": {"mos.sigmos_col": "family mos not scored in this run"},
         "route_gates": {route: {} for route in report_mod.ROUTES},
@@ -75,7 +75,7 @@ def test_the_json_report_keeps_the_rules_not_the_scored_results(tmp_path):
     """The json report keeps the rules not the scored results."""
     report_mod.write_reports(tmp_path, _report(), {})
     written = json.loads((tmp_path / "report.json").read_text("utf-8"))
-    assert written["ordering"]["tele"] == {"ranked_on": 0, "scores": {"a": None}, "verdict_source": "ledger"}
+    assert written["ordering"]["ht01"] == {"ranked_on": 0, "scores": {"a": None}, "verdict_source": "ledger"}
     assert "ordering_records" not in written
 
 

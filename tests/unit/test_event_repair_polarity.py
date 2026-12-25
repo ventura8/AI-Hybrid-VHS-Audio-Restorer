@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from modules import event_repair, impulse_repair
+from modules import event_repair, event_repair_lsar, impulse_repair
 
 RATE = 48000
 
@@ -69,9 +69,9 @@ def test_masked_lsar_matches_the_contiguous_solver_on_one_run():
     other = window.copy()
     coefficients = impulse_repair._ar_coefficients(window, 32)
     assert event_repair.lsar(window, 1000, 1040, coefficients)
-    assert event_repair.masked_lsar(other, np.arange(1000, 1040), coefficients)
+    assert event_repair_lsar.masked_lsar(other, np.arange(1000, 1040), coefficients)
     assert np.allclose(window, other, atol=1e-6)
-    assert not event_repair.masked_lsar(other, np.arange(5, 10), coefficients)
+    assert not event_repair_lsar.masked_lsar(other, np.arange(5, 10), coefficients)
 
 
 def test_a_one_sided_clip_marks_only_that_side():

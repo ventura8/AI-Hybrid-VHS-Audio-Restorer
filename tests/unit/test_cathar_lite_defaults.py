@@ -2,7 +2,7 @@
 
 The reference suppressor with its 6 dB release, the per-frame fill shelved at 2 kHz (cut 18 dB,
 fill 18 dB) and a 12 dB expander at 0.08 / 0.12 s, heard blind 36-0 over the shipped settings on
-the four Tata tapes (session2_lite_vs_shipped), 6 of 235 IA clips past a v4 guard, realistic-v2
+the four Gold tapes (session2_lite_vs_shipped), 6 of 235 IA clips past a v4 guard, realistic-v2
 holding. The keys auto_pure_linear and the other modes share (the expander depth and timing, the
 shelf's cut) keep their values; cathar reads its own twins, so only cathar's output moves.
 Rendered at these defaults, the four tapes match the candidate's audio sample for sample.

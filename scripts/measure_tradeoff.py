@@ -14,7 +14,7 @@ to look:
   are mostly noise, so a drop there is noise going away. Higher is better. It is read twice:
   `noise_removed_db` on the quiet frames' pooled energy, and `noise_removed_median_db` as
   the median of the per-frame drops. The pooled figure follows the loudest few frames: on
-  SOTI the hottest 1 % of the shipped APL output's quiet frames hold 34 % of their energy
+  HT08 the hottest 1 % of the shipped APL output's quiet frames hold 34 % of their energy
   (222 of its 3739 quiet frames stand 10 dB or more over the source, cathar's 2; the
   backlog traces them to the repair stage's pop refills, unconfirmed), and the pooled
   reading says APL removed -5.17 dB where the median says +3.00 (cathar +9.61 pooled,
@@ -38,21 +38,22 @@ import subprocess
 import sys
 from pathlib import Path
 
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-if hasattr(sys.stderr, "reconfigure"):
-    sys.stderr.reconfigure(encoding="utf-8")
-
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from modules.ear import pair_alignment
 from modules.ear.levels import measure
 from modules.hardware import get_gpu_name
 from modules.utils import FFMPEG_BIN
 from scripts.cli_paths import confined_path, existing_path_arg, path_arg, scratch_dir
-from scripts.ia_benchmark_common import _run_mode_restoration
+from scripts.ia_benchmark_common import _run_mode_restoration, add_single_pass_argument, apply_single_pass
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
 
 
 def _extract(video_path, target):
@@ -125,6 +126,7 @@ def _parse_args():
     parser.add_argument("--limit", type=int, default=40)
     parser.add_argument("--work-dir", type=path_arg, default=Path("experiments/tradeoff_work"))
     parser.add_argument("--report", type=path_arg, default=Path("experiments/tradeoff.json"))
+    add_single_pass_argument(parser)
     parser.add_argument(
         "--rescore",
         action="store_true",
@@ -161,18 +163,32 @@ def _measure_clip_modes(clip, record, args, labels, results, context):
             results[labels[mode]].append(row)
 
 
-def main():
-    """Measures the trade for each requested mode over real captures."""
-    args = _parse_args()
-    catalog_path = args.catalog or (args.corpus_dir / "catalog_1000.json")
-    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-    gpu_name = None if args.rescore else get_gpu_name()
+def _mode_results(args):
     # The configuration under test is auto_pure_linear; --label names its row and its key
     # in the report, so a sweep's variants can be told apart.
     labels = {mode: (args.label if mode == "auto_pure_linear" else mode) for mode in args.modes}
     if len(set(labels.values())) != len(labels):
         raise SystemExit(f"--label {args.label!r} collides with a requested mode; the rows would be merged into one")
     results = {labels[mode]: [] for mode in args.modes}
+    return labels, results
+
+
+def _print_results(results):
+    print(f"\n{'configuration':<26}{'noise removed dB':>16}{'median per frame':>18}{'programme deviation dB':>22}")
+    print(f"{'':<26}{'(higher better)':>16}{'(higher better)':>18}{'(lower better)':>22}")
+    for label, rows in results.items():
+        if rows:
+            _summarise(rows, label)
+
+
+def main():
+    """Measures the trade for each requested mode over real captures."""
+    args = _parse_args()
+    apply_single_pass(args.single_pass)
+    catalog_path = args.catalog or (args.corpus_dir / "catalog_1000.json")
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    gpu_name = None if args.rescore else get_gpu_name()
+    labels, results = _mode_results(args)
 
     with scratch_dir("tradeoff_") as temp:
         temp_dir = Path(temp)
@@ -181,11 +197,7 @@ def main():
             sys.stdout.write(f"  [{seen}/{args.limit}] {record['identifier'][:44]}\n")
             sys.stdout.flush()
 
-    print(f"\n{'configuration':<26}{'noise removed dB':>16}{'median per frame':>18}{'programme deviation dB':>22}")
-    print(f"{'':<26}{'(higher better)':>16}{'(higher better)':>18}{'(lower better)':>22}")
-    for label, rows in results.items():
-        if rows:
-            _summarise(rows, label)
+    _print_results(results)
     report_path = confined_path(args.report, "--report")
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")

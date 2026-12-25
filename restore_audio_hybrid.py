@@ -6,11 +6,21 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from modules import batch_free_memory, batch_jobs, batch_parent, process_start, run_status, separator_cache
+from modules import (
+    batch_free_memory,
+    batch_jobs,
+    batch_parent,
+    better_stack,
+    ear_listener,
+    exit_pause,
+    process_start,
+    run_status,
+    separator_cache,
+)
 from modules.config import APP_DIR, BATCH_JOBS, EAR_LISTENER, PROCESS_MODE, TWO_PASS_ENABLE
 from modules.memory_guard import BATCH_CHILD_ENV
-from modules.processing import get_video_duration_sec, process_hybrid_audio
-from modules.ui import _get_input_files, _show_banner, run_init_sequence, stdin_is_console
+from modules.oom_report import DependencyStartFailure
+from modules.ui import _get_input_files, _show_banner, run_init_sequence
 from modules.utils import check_dependencies, one_line, open_private_log, stop_for_lost_parent
 
 # The batch's per-file logs sit beside the application, like session_log.txt, never in the launch directory: a
@@ -36,10 +46,12 @@ Arguments:
 
 Options:
   -h, --help   Show this help message and exit.
+  --no-pause   Exit without waiting for Enter (also AI_RESTORE_NO_PAUSE=1).
 
 With no arguments the app starts in interactive mode: drag & drop a file, or
 press Enter to scan the 'input/' folder. Without a terminal on stdin it asks
-nothing: pass the paths as arguments. The restoration engine is chosen by
+nothing: pass the paths as arguments. It waits for Enter at the end only in a
+console window a person can see. The restoration engine is chosen by
 'process_mode' in config.yaml (current: {mode}).
 
 Exit status: 0 when every file was restored (or already was), 1 when any file
@@ -49,6 +61,21 @@ failed or was skipped, 2 when nothing ran (dependencies missing, no files)."""
 EXIT_OK = 0
 EXIT_TASKS_FAILED = 1
 EXIT_NOTHING_RAN = 2
+_PROCESSING_EXPORTS = ("get_video_duration_sec", "process_hybrid_audio")
+
+
+def __getattr__(name):
+    """Loads `modules.processing` on demand so importing this module does not freeze `modules/ear` before `select_ear_listener`."""
+    if name in _PROCESSING_EXPORTS:
+        from modules import processing
+
+        return getattr(processing, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _processing(name):
+    """Returns `name` from this module's globals (honouring test patches) or lazily from `modules.processing`."""
+    return globals()[name] if name in globals() else __getattr__(name)
 
 
 def _wants_help(argv):
@@ -74,12 +101,17 @@ def main():
     if _wants_help(sys.argv[1:]):
         _print_help()
         return EXIT_OK
-    return _run_restoration()
+    sys.argv[:], no_pause = exit_pause.strip_flag(sys.argv)
+    with better_stack.session(PROCESS_MODE, TWO_PASS_ENABLE):
+        better_stack.event("run_started")
+        status = _run_restoration(no_pause)
+        better_stack.event("run_finished", status=status)
+        return status
 
 
-def _wait_for_console_user():
-    """Keeps a console window open until Enter; a batch without a terminal on stdin never waits."""
-    if not stdin_is_console():
+def _wait_for_console_user(no_pause=False):
+    """Keeps a visible console open until Enter; a run with nobody at it never waits (`modules/exit_pause.py`)."""
+    if not exit_pause.should_pause(no_pause):
         return
     try:
         input("Press Enter to exit...")
@@ -88,23 +120,9 @@ def _wait_for_console_user():
 
 
 def select_ear_listener(environ=None):
-    """Names the calibrated listener (`ear_listener`) for the app's own ear before anything imports it.
-
-    The ear fixes its critical playback level at import from $AI_RESTORE_LISTENER; a name already set wins, and a
-    listener the calibration file does not hold leaves the unmeasured 75 dB SPL.
-    """
-    environ = os.environ if environ is None else environ
-    if environ.get("AI_RESTORE_LISTENER") or not EAR_LISTENER:
-        return
-    from modules.ear import playback_calibration
-
-    try:
-        playback_calibration.usable(
-            playback_calibration.latest_for(playback_calibration.read(), EAR_LISTENER), EAR_LISTENER, playback_calibration.CALIBRATION_PATH
-        )
-    except (playback_calibration.CalibrationError, OSError):
-        return
-    environ["AI_RESTORE_LISTENER"] = EAR_LISTENER
+    """Names the calibrated listener for the app's own ear. `modules/ear_listener.py` already did so on import, before
+    any module here imported the ear; this covers an app run started from another program."""
+    ear_listener.select(EAR_LISTENER, environ)
 
 
 def _dependency_failure():
@@ -116,14 +134,20 @@ def _dependency_failure():
     try:
         if check_dependencies():
             return None
-    except MemoryError:
+    except DependencyStartFailure as exc:
+        better_stack.failure("dependencies", exc)
+        print(f"\n[Init] Critical Error: {exc}.")
+        return process_start.EXIT_RESOURCE
+    except MemoryError as exc:
+        better_stack.failure("dependencies", exc)
         print("\n[Init] Critical Error: Out of memory while loading dependencies (they are installed).")
         return EXIT_TASKS_FAILED
+    better_stack.failure("dependencies", RuntimeError())
     print("\n[Init] Critical Error: Dependencies Missing.")
     return EXIT_NOTHING_RAN
 
 
-def _run_restoration():
+def _run_restoration(no_pause=False):
     # A batch child stops with its parent (modules/batch_parent.py); a run started by hand watches nothing.
     batch_parent.start_watchdog(stop_for_lost_parent)
     select_ear_listener()
@@ -157,12 +181,14 @@ def _run_restoration():
     print("[System] Starting Batch Processing...")
 
     # 4. Processing Loop
+    started = time.monotonic()
     failed = _process_files(files, gpu_name)
+    better_stack.event("batch_finished", total=len(files), failed=len(failed), elapsed=time.monotonic() - started)
 
     print("\n" + "=" * 60)
     print("   BATCH PROCESSING COMPLETE")
     print("=" * 60)
-    _wait_for_console_user()
+    _wait_for_console_user(no_pause)
     return _exit_status(failed)
 
 
@@ -210,7 +236,8 @@ def _restore_in_this_process(files, gpu_name):
 
     The run's status line (modules/run_status.py) weighs each file by its length.
     """
-    run_status.begin([get_video_duration_sec(path) for path in files])
+    duration = _processing("get_video_duration_sec")
+    run_status.begin([duration(path) for path in files])
     return [path.name for index, path in enumerate(files) if not _restore_tracked(index, path, gpu_name)]
 
 
@@ -221,7 +248,7 @@ def _restore_tracked(index, path, gpu_name):
     process_start.begin_file()
     ok = False
     try:
-        ok = process_hybrid_audio(path, gpu_name, target_output_dir=path.parent)
+        ok = _processing("process_hybrid_audio")(path, gpu_name, target_output_dir=path.parent)
         return ok
     finally:
         process_start.end_file(ok)
@@ -268,6 +295,7 @@ def _run_parallel_batch(files, jobs, host=None):
     try:
         log_dir = _batch_log_dir()
     except OSError as exc:
+        better_stack.failure("batch", exc)
         print(f"[System] {exc}; nothing was restored.")
         return _report_failures([path.name for path in files], len(files))
     print(f"[System] {len(files)} files, up to {jobs} at a time; per-file logs under {log_dir}")
@@ -298,12 +326,17 @@ def _run_admitted(files, jobs, host, log_dir, retry=False):
     order = sorted(files, key=needs.get, reverse=True)
     batch = _batch_status(durations, log_dir)
     with run_status.BatchStatus(batch), ThreadPoolExecutor(max_workers=jobs) as pool:
-        return dict(zip(order, pool.map(lambda path: _admitted_child(path, needs[path], gate, log_dir, batch, retry, admission), order)))
+        codes = dict(zip(order, pool.map(lambda path: _admitted_child(path, needs[path], gate, log_dir, batch, retry, admission), order)))
+    # The reporting session belongs to the parent thread, not pool workers.
+    for code in codes.values():
+        better_stack.child_exit(code)
+    return codes
 
 
 def _durations(files):
     """Every file's media length in seconds (an unreadable one counts as 1)."""
-    return {path: get_video_duration_sec(path) or 1.0 for path in files}
+    duration = _processing("get_video_duration_sec")
+    return {path: duration(path) or 1.0 for path in files}
 
 
 def _batch_status(durations, log_dir):
@@ -325,7 +358,7 @@ def _drop_progress(path):
 
 def progress_path(log_dir, video_path):
     """Where a batch child publishes its file's progress for the parent's status line."""
-    return batch_log_path(log_dir, video_path, ".progress")
+    return batch_log_path(log_dir, video_path).with_suffix(".progress")
 
 
 def _admitted_child(video_path, need_gb, gate, log_dir, batch=None, retry=False, admission=None):
@@ -346,6 +379,7 @@ def _admitted_child(video_path, need_gb, gate, log_dir, batch=None, retry=False,
 def _retry_alone(failed, log_dir):
     """Restores each failed file once more, one at a time with the machine to itself; returns the names still failing."""
     if failed:
+        better_stack.event("retry_alone", total=len(failed))
         print(f"[System] {len(failed)} files still failing; restoring each again on its own.")
     return [path.name for path in failed if _alone_until_started(path, log_dir) != 0]
 
@@ -355,11 +389,13 @@ def _alone_until_started(path, log_dir):
     alone once more after the commit frees, and a failure that still stands is noted, so the batch exits
     `process_start.EXIT_RESOURCE`."""
     code = _restore_in_child(path, log_dir, alone=True)
+    better_stack.child_exit(code)
     if not process_start.is_transient_exit(code):
         return code
     print(f"[System] {one_line(path.name)}: short of commit (exit {code}); waiting, then restoring it alone once more.")
     process_start.wait_for_commit()
     code = _restore_in_child(path, log_dir, alone=True)
+    better_stack.child_exit(code)
     if process_start.is_transient_exit(code):
         process_start.note_failed_file()
     return code
@@ -381,8 +417,8 @@ def _child_env(video_path, log_dir, alone):
 def _restore_in_child(video_path, log_dir, alone=False, retry=False):
     """One file through a child interpreter, its stdout in a log opened refusing a symlink; returns its exit code.
 
-    Beside other jobs the child is marked a batch child, where running out of memory fails the
-    file instead of skipping a stage (`modules/memory_guard.py`); `alone` runs it as a solo run,
+    Beside other jobs the child is marked a batch child (running out of memory fails the file in
+    every run, `modules/memory_guard.py`); `alone` runs it as a solo run,
     with its log as `<stem>.retry.log`; `retry` keeps it a batch child with that log (a side-by-side retry).
     """
     again = alone or retry
@@ -390,10 +426,20 @@ def _restore_in_child(video_path, log_dir, alone=False, retry=False):
     started = time.time()
     _say(f"[Batch] {'retry' if again else 'start'}  {name}")
     with open_private_log(log_path, truncate=True) as log:
-        code = process_start.retrying(lambda: _child_status(video_path, log_dir, alone, log), name, log=_say)
+        code = _launch_child(video_path, log_dir, alone, log, name)
     state = "done  " if code == 0 else f"FAILED ({code})"
     _say(f"[Batch] {state} {name} in {time.time() - started:.0f} s (log: {log_path})")
     return code
+
+
+def _launch_child(video_path, log_dir, alone, log, name):
+    """Let the batch retry a child that Windows could not launch even after the start retries."""
+    try:
+        return process_start.retrying(lambda: _child_status(video_path, log_dir, alone, log), name, log=_say)
+    except OSError as exc:
+        if not process_start.is_start_failure(exc):
+            raise
+        return process_start.EXIT_RESOURCE
 
 
 def _child_status(video_path, log_dir, alone, log):

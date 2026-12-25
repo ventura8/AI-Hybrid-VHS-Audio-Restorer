@@ -131,7 +131,7 @@ def _voice_over_hum(seconds=20.0):
 
 
 def test_a_lone_fundamental_under_louder_programme_is_still_read_by_its_frames():
-    """The SOTI case: the summed rule follows the loudest neighbourhoods (the voice), the frames' medians the hum."""
+    """The HT08 case: the summed rule follows the loudest neighbourhoods (the voice), the frames' medians the hum."""
     signal = _voice_over_hum()
     profile = _profile(signal)
     assert source_profile.summed_rule_mains(signal, RATE) == 60.0
@@ -223,7 +223,7 @@ def test_an_ntsc_line_reads_against_its_own_rate():
 
 
 def test_frames_where_a_stronger_neighbour_wins_are_dropped_from_the_line():
-    """The SOTI case: frames where a sideband 60 Hz away wins are not part of the line."""
+    """The HT08 case: frames where a sideband 60 Hz away wins are not part of the line."""
     t = _times(40.0)
     # Every seventh second a tone three times the line's level sits 60 Hz above it.
     bursts = ((t.astype(int) % 7) == 3).astype(np.float64)
@@ -249,7 +249,7 @@ def test_no_line_reads_none(signal, rate):
 
 
 def test_a_line_that_wanders_too_fast_to_track_is_no_line():
-    """The Vaccin case: a peak hopping ~100 Hz from second to second is not a line."""
+    """The HT10 case: a peak hopping ~100 Hz from second to second is not a line."""
     t = _times(30.0)
     hops = 15625.0 + 150.0 * np.sin(np.floor(t) * 2.4)
     signal = 0.01 * np.sin(2 * np.pi * np.cumsum(hops) / RATE) + 1e-3 * np.random.default_rng(6).standard_normal(len(t))

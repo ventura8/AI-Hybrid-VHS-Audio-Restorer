@@ -140,7 +140,7 @@ METRICS = {
         MetricSpec("dsp.gap_mod_dist_db", "dsp", LOWER, "dB", SPEECH_ROUTES),
         MetricSpec("dsp.gap_island_kurt", "dsp", LOWER, LOG_RATIO, SPEECH_ROUTES),
         MetricSpec("dsp.gap_pause_s", "dsp", NONE, "s", SPEECH_ROUTES),
-        # Round 0 asked for pause depth on speech windows alone: on Vaccin 47 of 61 windows route mixed, and the
+        # Round 0 asked for pause depth on speech windows alone: on HT10 47 of 61 windows route mixed, and the
         # mixed-route aggregate put the ranked-first known excerpts at 38-40 dB (speech windows 29-30). Ear v4's dead-air
         # guard (G1) reads it.
         MetricSpec("dsp.pause_depth_speech_db", "dsp", LOWER, "dB", ("speech",)),
@@ -209,7 +209,7 @@ METRICS = {
         MetricSpec("file.lra", "file", NONE, "LU"),
         MetricSpec("file.noise_removed_db", "file", HIGHER, "dB"),
         # The same drop as the median of the quiet frames' own drops (measure_tradeoff.py): on
-        # SOTI the hottest 1 % of APL's quiet frames hold 34 % of their energy and own the
+        # HT08 the hottest 1 % of APL's quiet frames hold 34 % of their energy and own the
         # pooled reading (-5.17 dB pooled, +3.00 median).
         MetricSpec("file.noise_removed_median_db", "file", HIGHER, "dB"),
         MetricSpec("file.programme_deviation_db", "file", LOWER, "dB"),

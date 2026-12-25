@@ -5,12 +5,13 @@ The presets (`two_pass_candidates`) offer a group a fixed menu; the strongest (a
 (6). The search walks each engine's strength knobs (`two_pass_search_knobs`) from the shipped values instead: for each
 knob in order it tries the grid's neighbours of the current value (one milder, one stronger), renders each as a preset
 child (the current best overrides plus the step) and keeps a step only when the ear's gate prefers it over the current
-best (`judge.prefer_over`) and it passes every bound guard and moves no `judge.MOVE_GUARDS` reading past its max_move
-against the incumbent, the single pass's span. Holding every step to the incumbent keeps the search from creeping a
-guard `max_move` further at each accepted step. A won step fixes that knob's direction and the knob keeps stepping;
-the first step that does not win stops it. Passes over the knobs repeat until one accepts nothing. Every accepted step
-lowers the distance past the ties on a finite grid, so the search ends. The best found joins the group's renders as
-`search_<engine>`, and the normal incumbent gate still weighs it against the incumbent, the engines and the presets.
+best (`judge.prefer_over`), it passes the applicable bound rule, and it moves no `judge.MOVE_GUARDS` reading past its
+max_move against the incumbent, the single pass's span. Holding every step to the incumbent keeps the search from
+creeping a guard `max_move` further at each accepted step. A won step fixes that knob's direction and the knob keeps
+stepping; the first step that does not win stops it. Passes over the knobs repeat until one accepts nothing. Every
+accepted step lowers the distance past the ties on a finite grid, so the search ends. The best found joins the group's
+renders as `search_<engine>`, and the normal incumbent gate still weighs it against the incumbent, the engines and the
+presets.
 
 Off (the default) renders nothing, so every output keeps its bytes, until the AI ear confirms it.
 """
@@ -63,27 +64,37 @@ def _grid(raw):
     return sorted({float(value) for value in raw})
 
 
-def _usable(key, grid, known):
-    return key in known and key not in PROTECTED_KEYS and grid is not None
+def _valid_starting_value(defaults, key, grid):
+    """Whether `defaults[key]` is a finite number or a Boolean with a binary `{0, 1}` grid."""
+    if defaults is None:
+        return True
+    value = defaults.get(key)
+    if isinstance(value, bool):
+        return set(grid) <= {0.0, 1.0}
+    return _number(value)
 
 
-def _knob(engine, raw, known):
+def _usable(key, grid, known, defaults=None):
+    return key in known and key not in PROTECTED_KEYS and grid is not None and _valid_starting_value(defaults, key, grid)
+
+
+def _knob(engine, raw, known, defaults=None):
     """`{key, grid}` of a valid knob (a known, unprotected key and a valid grid), else None with a warning."""
     spec = raw if isinstance(raw, Mapping) else {}
     key, grid = spec.get(KEY), _grid(spec.get(GRID))
-    if _usable(key, grid, known):
+    if _usable(key, grid, known, defaults):
         return {KEY: key, GRID: grid}
-    _warn(f"two_pass_search_knobs.{engine}: invalid knob {raw!r} (a known key and a list of numbers) ignored.")
+    _warn(f"two_pass_search_knobs.{engine}: invalid knob {raw!r} (a known numeric or binary Boolean key and a list of numbers) ignored.")
     return None
 
 
-def _engine_knobs(engine, raw, known):
+def _engine_knobs(engine, raw, known, defaults=None):
     """The valid knobs of one engine, in order, each key once (the first)."""
     if not isinstance(raw, (list, tuple)):
         _warn(f"two_pass_search_knobs.{engine}: not a list; ignored.")
         return []
     kept = {}
-    for knob in filter(None, (_knob(engine, item, known) for item in raw)):
+    for knob in filter(None, (_knob(engine, item, known, defaults) for item in raw)):
         kept.setdefault(knob[KEY], knob)
     return list(kept.values())
 
@@ -95,18 +106,18 @@ def _known_engines(raw):
     return {engine: raw[engine] for engine in ENGINES if engine in raw}
 
 
-def normalize_knobs(raw, known):
+def normalize_knobs(raw, known, defaults=None):
     """The knob table: the shipped one when unset or not a mapping, unknown engines and invalid knobs dropped."""
     if not isinstance(raw, Mapping):
         if raw is not None:
             _warn(f"Invalid two_pass_search_knobs={raw!r}; falling back to the shipped knobs.")
         return default_knobs()
-    return {engine: _engine_knobs(engine, knobs, known) for engine, knobs in _known_engines(raw).items()}
+    return {engine: _engine_knobs(engine, knobs, known, defaults) for engine, knobs in _known_engines(raw).items()}
 
 
 def normalize(defaults, known):
     """Normalises `two_pass_search_knobs` in `defaults` against the `known` keys."""
-    defaults["two_pass_search_knobs"] = normalize_knobs(defaults.get("two_pass_search_knobs"), known)
+    defaults["two_pass_search_knobs"] = normalize_knobs(defaults.get("two_pass_search_knobs"), known, defaults)
 
 
 def neighbours(grid, value):
@@ -241,6 +252,13 @@ def search_name(engine):
     return f"search_{'apl' if engine == APL else engine}"
 
 
+def _search_key(name):
+    """Keep both candidates and their child folders distinct, including on case-insensitive filesystems."""
+    from .two_pass_group_presets import candidate_key
+
+    return candidate_key(name, "search")
+
+
 def _tp():
     """`modules.two_pass`, imported late: it imports this module."""
     from . import two_pass
@@ -298,7 +316,7 @@ def search_engine(group, where, engine, held):
     notes = "; ".join(state.notes + [f"final {final_text(state)}"])
     tp.log_msg(f"    [Two-pass] Search group {group.number} ({engine}): {notes}")
     if state.overrides:
-        name = search_name(engine)
+        name = _search_key(search_name(engine))
         group.renders[name], group.strategies[name] = state.path, group.strategies.get(engine)
 
 
@@ -319,7 +337,7 @@ class SearchSteps:
 
     def _render(self, overrides, key):
         source, folder, _rate = self.where
-        name = f"{search_name(self.engine)}_{key[:16]}"
+        name = _search_key(f"{search_name(self.engine)}_{key[:16]}")
         _tp().render_preset(self.group, source, folder, name, {"engine": self.engine, "overrides": dict(overrides)})
         path = self.group.renders.pop(name, None)
         self.group.strategies.pop(name, None)

@@ -34,7 +34,7 @@ def _setup(tmp_path):
     grid.write_text(GRID, encoding="utf-8")
     reports = tmp_path / "reports"
     _report(reports, "gated", _variant(-2.0, -1.0), _variant(20.0, -1.0))
-    _report(reports, "already_dull", _variant(0.0, -11.71), _variant(0.0, -11.72))
+    _report(reports, "already_dull", _variant(0.0, -11.71), _variant(0.0, -11.75))
     _report(reports, "clean", _variant(0.0, -1.0), _variant(1.0, -1.2))
     states = tmp_path / "states.tsv"
     states.write_text("refused\tgated\nrefused\talready_dull\nruns\tclean\n", encoding="utf-8")
@@ -45,7 +45,7 @@ def test_a_move_past_a_broken_bound_trips_the_loop_but_is_not_material(setup):
     grid, reports, _states = setup
     constraints = confirm_trips.load_constraints(grid)
     result = json.loads((reports / "already_dull.json").read_text(encoding="utf-8"))
-    assert confirm_trips.clip_trips(result, "S", "W", constraints) == [("dsp.hiss_prog_kept_hf_db.output.median", -11.71, -11.72, False)]
+    assert confirm_trips.clip_trips(result, "S", "W", constraints) == [("dsp.hiss_prog_kept_hf_db.output.median", -11.71, -11.75, False)]
     gated = json.loads((reports / "gated.json").read_text(encoding="utf-8"))
     assert confirm_trips.clip_trips(gated, "S", "W", constraints) == [("dsp.hiss_pump_db.output.median", -2.0, 20.0, True)]
 
@@ -93,7 +93,7 @@ def test_the_command_prints_the_table_and_with_verbose_every_tripped_clip(setup,
     assert ("clips held by every report: 3" in plain, "W      refused    trips   2 material   1 /   2" in plain) == (True, True)
     confirm_trips.main([*argv, "--verbose"])
     verbose = capsys.readouterr().out
-    assert ("*hiss_pump_db -2.00 -> 20.00" in verbose, "hiss_prog_kept_hf_db -11.71 -> -11.72" in verbose) == (True, True)
+    assert ("*hiss_pump_db -2.00 -> 20.00" in verbose, "hiss_prog_kept_hf_db -11.71 -> -11.75" in verbose) == (True, True)
 
 
 @pytest.mark.parametrize("text", ["W", "=dir", "W="])

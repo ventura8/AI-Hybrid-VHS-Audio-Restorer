@@ -10,12 +10,20 @@ the AI ear confirms them:
   are held, and the pitch quefrency of voiced frames is let through, so the isolated peaks that read as musical noise
   stop flickering while the harmonics stay. The paper's grid is 16 kHz with a 512-point frame: its quefrency ranges
   and pitch band are rescaled by the file's rate (a quefrency is a time, so its index grows with the rate) and its
-  per-frame smoothing constants by the hop's duration (`per_hop`).
+  per-frame smoothing constants by the hop's duration (`per_hop`). The smoothed c(0) takes Euler's constant
+  (EULER_C0): a log-averaged periodogram reads 2.5 dB low. On a stationary exponential periodogram (3000 frames) the
+  mean smoothed xi read 9.4, 4.6 and 2.7 dB low at 0, 10 and 20 dB SNR, and now reads 6.9, 2.1 and 0.2 dB low (the
+  remainder under 10 dB is the ML power's clip at XI_ML_MIN).
 - `suppress_omlsa_gain` (Cohen 2001): G = G_H1^p * G_min^(1 - p), with G_H1 the log-spectral amplitude gain, G_min the
   suppressor's own gain floor and p the speech-presence probability, from the a priori speech-absence probability
   read on the recursively averaged a priori SNR over a local and a global span of bins (Cohen and Berdugo's local and
   global terms; the frame term is left out). The paper's grid is a 512-point frame at a hop of 128 at 16 kHz: the
   bin spans are rescaled to the same width in Hz and the recursive average to the same time constant (`per_hop`).
+  The decision-directed prior reads the previous frame's G_H1^2 gamma (Cohen 2001), not its final OM-LSA gain: on the
+  final gain a soft partial lost 3.2-3.4 dB more (0 dB SNR: -19.62 against -16.20 dB; 3 dB: -10.90 against -7.10).
+  G_H1 enters the prior without the gain floor, clipped only at 1 like the shipped LSA gain. Dropping the floor moves
+  a soft partial by 0.02 dB at most (0 dB SNR: -16.31 against -16.29 dB; 3 and 6 dB: -7.09 and -4.03, unchanged); the
+  0.2-0.35 dB a raw, unclipped G_H1 would give back (-15.96, -6.80, -3.85) is the upper clip's, which stays.
 - `suppress_masking_floor`: per band, G_floor = max(G_min, sqrt(T_mask / noise)), T_mask the masked threshold of the
   programme over the hiss (the source's band power less its hiss) by ear v4's own model
   (`ear.hiss_programme.masked_threshold_spl`: Johnston's offsets on the programme's tonality, the 27 / 12 dB per ERB
@@ -32,8 +40,11 @@ the AI ear confirms them:
   (max(mask, smoothed)); only its surroundings feather. Like the ear, only bins of 1 kHz and up are guarded, so the
   upgrade's sub-1 kHz cut, which the soft reading never measures, stays. Approximations against the ear's test: the
   margin stands on the per-bin print, not the ear's band-shaped floor (`shaped_floor`), and with no 18 dB ceiling
-  (above it both gains are near 1); the mask reads one block of frames at a time, its edge frames held
-  (`mode="nearest"`), so a block's first and last frames see no neighbour across the block edge.
+  (above it both gains are near 1). Like the soft prior and the soft presence, the mask reads each block with
+  SOFT_PRESENCE_CONTEXT reference frames either side (`SoftCells`), so it does not depend on how the blocks are cut.
+- `suppress_omlsa_soft_presence` (2026-12-07, off; `SoftPresence`): under the OM-LSA upgrade, the soft cells, held
+  SOFT_PRESENCE_HOLD frames in time, take speech presence p + w * (1 - p), so they keep the LSA gain. The cut it undoes
+  sits at soft partials' onsets and hiss-led frames, where the decision-directed prior lags on OM-LSA's own lowered gain.
 
 The constants are the papers' own, confirmed by the fact-check of 2026-12-02 (`D:/ai_restore_work/v2_research/
 VERIFIED.md`, item 5 and file 03: Breithaupt 2008 Table 1, Cohen 2001 Table 1), except where marked. The fact-check
@@ -53,8 +64,15 @@ import soundfile as sf
 from modules.ear import auditory, hiss_floor, hiss_programme
 
 from . import spectral_suppress
-from .blend_weights import FRAME, HOP
-from .config import REFERENCE_SUPPRESS_SOFT_GUARD, SUPPRESS_CEPSTRAL_SMOOTHING, SUPPRESS_MASKING_FLOOR, SUPPRESS_OMLSA_GAIN
+from .blend_weights import FRAME, HOP, _frame_count, _read_frames
+from .config import (
+    REFERENCE_SUPPRESS_SOFT_GUARD,
+    SUPPRESS_CEPSTRAL_SMOOTHING,
+    SUPPRESS_CEPSTRAL_SOFT_PRIOR,
+    SUPPRESS_MASKING_FLOOR,
+    SUPPRESS_OMLSA_GAIN,
+    SUPPRESS_OMLSA_SOFT_PRESENCE,
+)
 
 CEPSTRAL, OMLSA, MASKING = "cepstral_smoothing", "omlsa_gain", "masking_floor"
 UPGRADES = (CEPSTRAL, OMLSA, MASKING)
@@ -78,6 +96,11 @@ PITCH_THRESHOLD = 0.2
 PITCH_HALF_WIDTH = 1
 BETA_FORGET = 0.96
 XI_ML_MIN = 10.0 ** (-27.0 / 10.0)
+# The log-domain average's bias: E[log P] = log E[P] - Euler's constant for an exponential periodogram, undone on the
+# smoothed c(0), which shifts every bin's log by the same amount (the correction of the cepstro-temporal smoothing
+# literature; not in the fact-check). It removes the bias where the ML estimate is a plain periodogram (high SNR);
+# under about 10 dB the max(gamma - 1, XI_ML_MIN) clip adds its own low bias, which it leaves.
+EULER_C0 = float(np.euler_gamma)
 # Cohen 2001: the a priori SNR's recursive average (beta 0.7 per 8 ms hop), its local and global spans (1 and 15 bins
 # either side at 31.25 Hz; the global 15 is not in the fact-check), the presence ramp from -10 to -5 dB and the absence
 # probability's cap 0.95 (confirmed). Its alpha 0.92 and G_min -25 dB are the suppressor's own dd_alpha and gain floor
@@ -105,6 +128,19 @@ SOFT_GUARDED = (CEPSTRAL, OMLSA)
 SOFT_GUARD = "soft_guard"
 SOFT_CONTEXT = hiss_programme.SOFT_CONTEXT
 SOFT_MARGIN = 10.0 ** (hiss_programme.SOFT_MARGIN_DB / 10.0)
+# The cepstral soft prior: its settings entry (it enters only with the cepstral upgrade).
+SOFT_PRIOR = "cepstral_soft_prior"
+# The OM-LSA soft presence: its settings entry (it enters only with the OM-LSA upgrade).
+SOFT_PRESENCE = "omlsa_soft_presence"
+# Its weights held over SOFT_PRESENCE_HOLD frames in time (4 either side): the presence a soft cell loses sits mostly in
+# the frames just before and after the 3 x 3 mask (onsets and decays, where the decision-directed prior still lags). On
+# the synthetic voice in tape hiss the soft reading went -0.88 dB with the mask alone, -0.84 held 3, -0.82 held 5 and
+# -0.81 held 9 (shipped -0.79, OM-LSA -1.00); the hiss left in the pauses stayed -67.3 dB on every hold.
+SOFT_PRESENCE_HOLD = 9
+# The reference frames read either side of a block for its soft weights (the prior's, the held presence's): the hold's
+# half and the two 3-frame filters of `soft_weights`, so every weight is the one the whole file reads, however the blocks
+# are cut.
+SOFT_PRESENCE_CONTEXT = SOFT_PRESENCE_HOLD // 2 + 2 * (SOFT_CONTEXT[0] // 2)
 
 
 def upgrades():
@@ -117,13 +153,29 @@ def with_upgrades(settings):
     """`settings` with each upgrade switched on as a 1.0 entry, so the output's name carries it; as they are with none.
     The soft guard enters only where it acts: switched on with the cepstral or the OM-LSA upgrade."""
     chosen = upgrades()
-    guard = {SOFT_GUARD: 1.0} if REFERENCE_SUPPRESS_SOFT_GUARD and set(chosen) & set(SOFT_GUARDED) else {}
-    return {**settings, **{name: 1.0 for name in chosen}, **guard}
+    return {**settings, **{name: 1.0 for name in chosen}, **_soft_entries(chosen)}
+
+
+def _soft_entries(chosen):
+    """The soft guard's, the cepstral soft prior's and the OM-LSA soft presence's settings entries, each only where it
+    acts: the guard with the cepstral or the OM-LSA upgrade, the prior with the cepstral one, the presence with OM-LSA."""
+    acting = (
+        (SOFT_GUARD, REFERENCE_SUPPRESS_SOFT_GUARD, SOFT_GUARDED),
+        (SOFT_PRIOR, SUPPRESS_CEPSTRAL_SOFT_PRIOR, (CEPSTRAL,)),
+        (SOFT_PRESENCE, SUPPRESS_OMLSA_SOFT_PRESENCE, (OMLSA,)),
+    )
+    return {name: 1.0 for name, on, covered in acting if _acts(on, chosen, covered)}
+
+
+def _acts(on, chosen, covered):
+    """Whether a soft entry acts: switched on, with one of the upgrades it covers chosen."""
+    return bool(on) and bool(set(chosen) & set(covered))
 
 
 def _guard_keywords(settings):
-    """The suppressor's soft-guard keyword, popped from `settings`: none when the guard is off."""
-    return {"soft_guard": True} if settings.pop(SOFT_GUARD, 0.0) else {}
+    """The suppressor's soft-guard, soft-prior and soft-presence keywords, popped from `settings`: none when off."""
+    names = (("soft_guard", SOFT_GUARD), ("soft_prior", SOFT_PRIOR), ("soft_presence", SOFT_PRESENCE))
+    return {keyword: True for keyword, entry in names if settings.pop(entry, 0.0)}
 
 
 def suppress_by_reference_or_none(reference_wav, restored_wav, target_wav, **settings):
@@ -183,7 +235,8 @@ class CepstralSmoother:
         return betas
 
     def smooth(self, speech_power):
-        """The smoothed speech power for one frame's ML estimate (positive, per bin)."""
+        """The smoothed speech power for one frame's ML estimate (positive, per bin). The log of an exponential
+        periodogram reads Euler's constant low on average, so the smoothed c(0) takes EULER_C0 before the exp."""
         cepstrum = np.fft.irfft(np.log(np.maximum(speech_power, EPS)), n=self.size)[: len(self.betas)]
         if self.state is None:
             self.state = cepstrum
@@ -191,6 +244,7 @@ class CepstralSmoother:
             self.held = self.forget * self.held + (1.0 - self.forget) * self._betas_for(cepstrum)
             self.state = self.held * self.state + (1.0 - self.held) * cepstrum
         mirrored = np.concatenate([self.state, self.state[-2:0:-1]])
+        mirrored[0] += EULER_C0
         return np.exp(np.fft.rfft(mirrored).real)
 
 
@@ -344,20 +398,82 @@ def soft_weights(power, noise, band=None):
     return np.clip(np.maximum(mask, smoothed), 0.0, 1.0)
 
 
-class SoftGuard:
+class ReferencePower:
+    """The reference's channel-mean power over a block and SOFT_PRESENCE_CONTEXT frames either side, read and
+    transformed once per block and shared by every soft reader (guard, prior, presence). Without the reference file
+    the block's own frames are read."""
+
+    def __init__(self, bins, reference_wav=None):
+        self.bins = bins
+        self.reference_wav = reference_wav
+        self.key = None
+        self.value = None
+
+    def read(self, reference, first):
+        """The power of the block starting at frame `first` and its context, and the frame it starts at; cached."""
+        key = (first, len(reference))
+        if key != self.key:
+            self.key, self.value = key, self._context_power(reference, first)
+        return self.value
+
+    def _context_power(self, reference, first):
+        """The channel-mean power of the block's frames and their context, and the frame it starts at."""
+        if self.reference_wav is None:
+            return np.mean(np.abs(reference) ** 2, axis=1), first
+        with sf.SoundFile(str(self.reference_wav)) as handle:
+            high = min(_frame_count(handle.frames), first + len(reference) + SOFT_PRESENCE_CONTEXT)
+            # A block that starts past the reference's last frame and its context reads no frame of it: all silence.
+            low = min(max(0, first - SOFT_PRESENCE_CONTEXT), high)
+            power = self._read_power(handle, low, high)
+        # The restored file can run a hop or more past the reference: its frames read as silence, so the weights always
+        # cover the block and its context.
+        short = max(0, first + len(reference) + SOFT_PRESENCE_CONTEXT - low - len(power))
+        return np.pad(power, ((0, short), (0, 0))), low
+
+    def _read_power(self, handle, low, high):
+        """The channel-mean power of the reference's frames [low, high); none when the span is empty."""
+        if low >= high:
+            return np.zeros((0, self.bins))
+        return np.mean(np.abs(spectral_suppress._spectra(_read_frames(handle, low, high, handle.frames))) ** 2, axis=1)
+
+
+class SoftCells:
+    """The soft guard's cell weights (`soft_weights`, 1 kHz up), read one block of reference frames at a time. With the
+    reference file, each block is read with SOFT_PRESENCE_CONTEXT frames of it either side, so the weights do not reset
+    at a block edge: the same audio gives the same weights however its blocks are cut."""
+
+    def __init__(self, noise, rate, reference_wav=None, power=None):
+        self.noise = noise
+        self.band = soft_bins(rate, len(noise))
+        self.weights = iter(())
+        self.power = power if power is not None else ReferencePower(len(noise), reference_wav)
+        self.first = 0
+
+    def seek(self, frame):
+        """Where the next block starts (frames)."""
+        self.first = frame
+
+    def read_block(self, reference):
+        """The weights of a block of reference frames `(frames, channels, bins)`, read with their context."""
+        first = self.first
+        self.first += len(reference)
+        power, low = self.power.read(reference, first)
+        weights = self._held(soft_weights(power, self.noise, self.band))
+        self.weights = iter(weights[slice(first - low, first - low + len(reference))])
+
+    def _held(self, weights):
+        """The weights as the reader uses them: as read."""
+        return weights
+
+
+class SoftGuard(SoftCells):
     """The shipped estimator's gain kept in the soft programme's cells: a shadow of the decision-directed LSA beside the
     upgraded estimator, and per cell max(upgraded, shipped) blended in by `soft_weights`."""
 
-    def __init__(self, noise, rate):
-        self.noise = noise
-        self.band = soft_bins(rate, len(noise))
+    def __init__(self, noise, rate, reference_wav=None, power=None):
+        super().__init__(noise, rate, reference_wav, power)
         self.gain = np.ones_like(noise)
         self.gamma = np.ones_like(noise)
-        self.weights = iter(())
-
-    def read_block(self, reference):
-        """The weights of a block of reference frames `(frames, channels, bins)`."""
-        self.weights = iter(soft_weights(np.mean(np.abs(reference) ** 2, axis=1), self.noise, self.band))
 
     def shipped(self, gamma, alpha, floor):
         """The shipped estimator's gain for the frame, advancing its own state."""
@@ -373,10 +489,63 @@ class SoftGuard:
         return upgraded + weight * np.maximum(self.shipped(gamma, alpha, floor) - upgraded, 0.0)
 
 
+class SoftPrior(SoftCells):
+    """The decision-directed a priori SNR kept in the soft programme's cells under cepstral smoothing: per cell
+    xi = xi_cep + w * max(xi_dd - xi_cep, 0), w the `soft_weights` of the block's reference frames. The cepstral
+    average is a log-domain one, and a soft bin's ML power dips to XI_ML_MIN in its hiss-led frames, so the held fine
+    quefrencies (0.97) pull its smoothed SNR under the arithmetic one: the cut the soft reading measured."""
+
+    def raise_prior(self, smoothed, decision_directed):
+        """The cepstral prior raised toward the decision-directed one where the frame's weight says soft programme."""
+        return smoothed + next(self.weights) * np.maximum(decision_directed - smoothed, 0.0)
+
+
+class SoftPresence(SoftCells):
+    """OM-LSA's speech presence kept in the soft programme's cells: per cell p = p + w * (1 - p), w the `soft_weights`
+    of the block's reference frames held SOFT_PRESENCE_HOLD frames in time, so a soft cell takes the LSA gain G_H1 in
+    place of G_H1^p * G_min^(1 - p). The cut comes from the decision-directed prior's lag: at a soft partial's onset, or
+    in its hiss-led frames, xi is read on the previous frame's gain, which OM-LSA has already pulled toward G_min, so
+    xi stays near its floor (median 0.25 on the synthetic voice, gamma 6.5), its recursive average under ZETA_MIN, the
+    absence at Q_MAX 0.95 and the presence under 0.5: the cell takes most of G_min. Inside the steady soft programme
+    the presence is 1 and OM-LSA's gain equals the LSA one; the cut sits at the soft partials' edges in time."""
+
+    def _held(self, weights):
+        """The weights held SOFT_PRESENCE_HOLD frames in time."""
+        return scipy.ndimage.maximum_filter(weights, size=(SOFT_PRESENCE_HOLD, 1), mode="nearest")
+
+    def raise_presence(self, presence):
+        """The presence raised toward 1 where the frame's weight says soft programme."""
+        return presence + next(self.weights) * (1.0 - presence)
+
+
+def _soft_readers(noise, rate, guard, prior, power):
+    """The soft guard and the cepstral soft prior, each None when off, reading the shared reference `power`."""
+    guard_reader = SoftGuard(noise, rate, power=power) if guard else None
+    return guard_reader, (SoftPrior(noise, rate, power=power) if prior else None)
+
+
+def _presence_reader(noise, rate, on, absence, power):
+    """The OM-LSA soft presence, None when off or without the OM-LSA upgrade (`absence` None)."""
+    return SoftPresence(noise, rate, power=power) if on and absence is not None else None
+
+
 class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
     """The reference suppressor with the upgrades in `upgrades` (module docstring); the rest is the shipped estimator."""
 
-    def __init__(self, noise, noise_bias, gain_floor_db, dd_alpha, release=(0.0, None), *, upgrades, reference_wav, soft_guard=False):
+    def __init__(
+        self,
+        noise,
+        noise_bias,
+        gain_floor_db,
+        dd_alpha,
+        release=(0.0, None),
+        *,
+        upgrades,
+        reference_wav,
+        soft_guard=False,
+        soft_prior=False,
+        soft_presence=False,
+    ):
         super().__init__(noise, noise_bias, gain_floor_db, dd_alpha, release)
         rate = sf.info(str(reference_wav)).samplerate
         self.cepstrum = CepstralSmoother(rate) if CEPSTRAL in upgrades else None
@@ -386,31 +555,53 @@ class UpgradedSuppressor(spectral_suppress.ReferenceSuppressor):
         # a constant gain floor max(G_min, max(0, F)) is max(G_min, F), the floor as before, bit for bit.
         self.masking = MaskingFloor(noise, rate, spl_offset_db(reference_wav), 0.0) if MASKING in upgrades else None
         self.floors = itertools.repeat(0.0)
-        self.soft = SoftGuard(noise, rate) if soft_guard else None
+        # OM-LSA's decision-directed prior reads the previous frame's G_H1, not its final gain (Cohen 2001); None
+        # until a frame was gained, and always None without the OM-LSA upgrade (the shipped rule).
+        self.gain_h1 = None
+        # One reader of the reference's spectra per block, shared by the soft readers: read and transformed once.
+        power = ReferencePower(len(noise), reference_wav)
+        self.soft, self.soft_prior = _soft_readers(noise, rate, soft_guard, soft_prior and self.cepstrum is not None, power)
+        self.soft_presence = _presence_reader(noise, rate, soft_presence, self.absence, power)
+
+    def seek(self, frame):
+        """Where the next block starts (frames), told to the soft prior and presence, which read the reference around it."""
+        super().seek(frame)
+        for reader in (self.soft, self.soft_prior, self.soft_presence):
+            if reader is not None:
+                reader.seek(frame)
 
     def apply_pair(self, reference, restored):
         """The shipped pass, with the masking floor of each reference frame read for the block first."""
         if self.masking is not None:
             self.floors = iter(self.masking.rows(np.mean(np.abs(reference) ** 2, axis=1)))
-        if self.soft is not None:
-            self.soft.read_block(reference)
+        for reader in (self.soft, self.soft_prior, self.soft_presence):
+            if reader is not None:
+                reader.read_block(reference)
         return super().apply_pair(reference, restored)
 
     def _prior(self, power, noise, gamma):
         """The a priori SNR: cepstrally smoothed, or the decision-directed rule of the shipped estimator."""
-        if self.cepstrum is not None:
-            smoothed = self.cepstrum.smooth(np.maximum(power - noise, XI_ML_MIN * noise))
-            return np.maximum(smoothed / noise, spectral_suppress.XI_MIN)
-        estimate = self.alpha * self.gain**2 * self.gamma + (1.0 - self.alpha) * np.maximum(gamma - 1.0, 0.0)
-        return np.maximum(estimate, spectral_suppress.XI_MIN)
+        previous = self.gain if self.gain_h1 is None else self.gain_h1
+        estimate = self.alpha * previous**2 * self.gamma + (1.0 - self.alpha) * np.maximum(gamma - 1.0, 0.0)
+        decision_directed = np.maximum(estimate, spectral_suppress.XI_MIN)
+        if self.cepstrum is None:
+            return decision_directed
+        smoothed = self.cepstrum.smooth(np.maximum(power - noise, XI_ML_MIN * noise))
+        prior = np.maximum(smoothed / noise, spectral_suppress.XI_MIN)
+        if self.soft_prior is None:
+            return prior
+        return self.soft_prior.raise_prior(prior, decision_directed)
 
     def _rule(self, gamma, xi):
         """The gain for the frame: the LSA gain, or OM-LSA's presence-weighted one."""
         gain = spectral_suppress.lsa_gain(gamma, xi)
         if self.absence is None:
             return gain
+        self.gain_h1 = np.minimum(gain, 1.0)
         presence = presence_probability(gamma, xi, self.absence.current(len(xi)))
         self.absence.update(xi)
+        if self.soft_presence is not None:
+            presence = self.soft_presence.raise_presence(presence)
         return omlsa_gain(gain, presence, self.floor)
 
     def _gain(self, power):

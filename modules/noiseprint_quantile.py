@@ -19,7 +19,7 @@ vhs - clean (the hiss is injected after the recorder's gain control), and each e
 read by the log-spectral distance of its print to that noise's print over the bins within 40 dB
 of the noise's loudest (100 Hz-16 kHz). The bank's tape noise is no Rayleigh magnitude (its
 5 kHz bin's mean sits 3.2-4.7 times its p10, class medians over the 200 tape-noise-only
-fixtures, against 2.73, and 2.6-3.8 in the Tata tapes' true pauses; codec holes empty bins
+fixtures, against 2.73, and 2.6-3.8 in the Gold tapes' true pauses; codec holes empty bins
 above 10 kHz), so a raw low quantile with the Rayleigh correction misses by 5-20 dB; a moving mean first
 narrows each bin to its local mean, holes included. Over 1-64 frames and quantiles 0.05-0.5,
 each with its correction fitted as the median per-bin error over the 300 tape-noise-only
@@ -38,14 +38,14 @@ Noise Print"): at the denoise stage of the IA hunt's 56 denoise-class stems.octa
 failures, 25 stop failing (53 read failing there, 28 after), the print sitting a median 13.5 dB
 under the loud frames' programme band against 8.6 for the window; 3 of the 96 passing clips
 start failing. It removes less: the hiss floor under the programme comes down 10.2 dB against
-14.1 (failing clips) and 8.9 against 10.7 (passing). On the four Tata tapes, whole, it sits
+14.1 (failing clips) and 8.9 against 10.7 (passing). On the four Gold tapes, whole, it sits
 1.2-3.5 dB under the stitched print above 6 kHz and 2-13 dB under it below, where the stitched
 pauses carry speech: in the output the floor above 7 kHz comes down 1.5-3.1 dB less, the 24-32
-dB cut at 3-6 kHz on soti and tele7abc (that speech) becomes 12-13 dB, and musical noise and
+dB cut at 3-6 kHz on ht08 and ht01 (that speech) becomes 12-13 dB, and musical noise and
 the 's' lift fall.
 
 On real tape, against the noise of the true pauses, this print reads 1.0-1.1 dB under it at
-6-10 kHz (the Tata tapes, 52 IA hunt clips with pauses) where it reads +0.3 dB over it on the
+6-10 kHz (the Gold tapes, 52 IA hunt clips with pauses) where it reads +0.3 dB over it on the
 realistic-v2 fixtures with pauses, so BIAS_DB does not transfer whole. The 5th percentile needs
 noise-only material in 5 % of the windows (about 1.1 s of a 15 s clip): with less it learns the
 programme's floor (itv-continuity, 12-18 dB over its pause noise). A near-silent stretch over
@@ -197,6 +197,33 @@ def existing_print(out_path):
 
 def quantile_print(wav_path, output_dir, fallback=FALLBACK):
     """The quantile print of wav_path written into output_dir, or None (logged, with what the caller does instead: `fallback`)."""
+    from . import two_pass_stage_share as share
+
+    out_path = Path(output_dir) / print_name(wav_path)
+    if existing_print(out_path) is not None:
+        return out_path
+    if share.active():
+        key = share.key_of(share.file_digest(wav_path), print_name(wav_path), SMOOTH_FRAMES, QUANTILE)
+        if share.restore_file("quantile", key, out_path):
+            log_msg("    [Two-pass] Stage share: quantile reused.")
+            return out_path
+        return _shared_quantile(share, key, wav_path, output_dir, fallback)
+    return _quantile_print_now(wav_path, output_dir, fallback)
+
+
+def _shared_quantile(share, key, wav_path, output_dir, fallback):
+    """Learns the print and stores it only when the learn logged no WARNING or ERROR."""
+    from .utils import render_problem_scope
+
+    with render_problem_scope() as scope:
+        produced = _quantile_print_now(wav_path, output_dir, fallback)
+    if scope.count == 0:
+        share.store_file("quantile", key, produced)
+    return produced
+
+
+def _quantile_print_now(wav_path, output_dir, fallback):
+    """`quantile_print` without the two-pass share."""
     out_path = Path(output_dir) / print_name(wav_path)
     if existing_print(out_path) is not None:
         return out_path

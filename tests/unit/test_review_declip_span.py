@@ -33,7 +33,7 @@ def test_the_chunked_need_follows_the_longest_planned_span(monkeypatch):
     planned = batch_jobs.declip_chunked_need_gb(4 * HOUR, 2)
     assert planned == batch_jobs.declip_chunked_need_gb(4 * HOUR, 2, 300.0)
     whole_channel = batch_jobs.declip_chunked_need_gb(4 * HOUR, 2, 4 * HOUR)
-    assert whole_channel == pytest.approx(batch_jobs.declip_whole_need_gb(4 * HOUR, 1.0, 2))
+    assert whole_channel == pytest.approx(batch_jobs.declip_split_need_gb(4 * HOUR, 1.0, 2))
     assert whole_channel > 5 * planned
     assert batch_jobs.declip_chunked_need_gb(HOUR, 2, -1.0) == 0.0
 

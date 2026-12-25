@@ -82,6 +82,14 @@ def test_long_span_blocks_without_an_estimate_keep_the_source(tmp_path):
     assert not np.array_equal(out[:, 0], audio[:, 0])
 
 
+def test_overlapping_long_spans_keep_both_channel_repairs(tmp_path):
+    audio = _write(tmp_path / "in.wav", 91.0)
+    spans = [defect_span_apply.Span(0, 90000, (1,)), defect_span_apply.Span(1, 90001, (0,))]
+    assert defect_span_apply.patch(tmp_path / "in.wav", tmp_path / "out.wav", spans, _half, 500) == 2
+    expected = _reference(_reference(audio, spans[0], _half, 500), spans[1], _half, 500)
+    np.testing.assert_array_equal(sf.read(tmp_path / "out.wav", dtype="float32")[0], expected)
+
+
 def test_blocks_overlap_and_cover_the_span():
     """Neighbouring blocks overlap by the overlap and the last one ends at the span's end."""
     assert defect_span_apply.blocks(250, 100, 10) == [(0, 105), (95, 205), (195, 250)]

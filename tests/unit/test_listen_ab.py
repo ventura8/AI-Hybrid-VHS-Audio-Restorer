@@ -27,7 +27,7 @@ def _base(labels=("a", "b")):
         "id": "2026-10-09-test",
         "date": "2026-10-09",
         "round": "session0",
-        "tape": "vaccin",
+        "tape": "ht10",
         "windows": [[1.0, 11.0]],
         "files": [ledger.file_entry(label, f"{label}.wav") for label in labels],
         "playback": {"device": None, "volume": None},
@@ -210,7 +210,7 @@ def test_a_blend_trial_plays_the_mix(tmp_path):
 
 
 def _conflicting_ledger(path):
-    """A ledger where stimulus 'a' on vaccin is another file than the session's a.wav."""
+    """A ledger where stimulus 'a' on ht10 is another file than the session's a.wav."""
     record = {**_base(), "id": "older", "files": [ledger.file_entry("a", "elsewhere.wav"), ledger.file_entry("b", "b.wav")]}
     record.update(question={"type": "preference", "stimuli": ["a", "b"]}, answer={"order": [["a"], ["b"]]})
     ledger.append({**record, "n_trials": None, "n_correct": None, "confidence": None}, path)

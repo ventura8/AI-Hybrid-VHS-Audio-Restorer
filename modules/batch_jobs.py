@@ -49,11 +49,18 @@ FFMPEG_CORES_PER_JOB = 2
 NEURAL_BASE_RAM_GB = 7.0
 OTHER_BASE_RAM_GB = 3.0
 RAM_GB_PER_HOUR = 7.2
+# The MDXC (Mel-RoFormer) separator's host RAM per hour of its chunk, for scheduling only (`apl_render_peak_gb`):
+# the whole process tree of `auto` on a 65 min tape, denoised by `denoise_mel_band_roformer_aufr33` in two 33 min
+# chunks, peaked at 6.37 GB (measured 2026-12-02/03, t=139-517 s). Charging
+# that whole peak to one 33 min chunk reads 11.6 GB/h; doubled for margin, 23.2, rounded up to 24. The VR (UVR)
+# models keep `denoise_chunking.HOST_GB_PER_HOUR` (32), which also still sets the chunk length. Provisional: the
+# 6.37 GB is the tree's RSS on CUDA, not its private commit; re-measure one chunk with `tree_private_gb`.
+MDXC_HOST_GB_PER_HOUR = 24.0
 # cathar's own peak, `declip --method spade` on a stereo tape, in GiB (2**30 bytes, as `total_ram_gb`): the two
 # per-channel SPADE processes summed 50.17 GB (46.7 GiB) of RSS, about 25.3 GB each, on a 65.4 min stereo 48 kHz
 # tape, every third segment gained x4 into clipping (`D:/ai_restore_work/v151_longtape/mem_cathar.csv`, t=7228 s,
 # the summed RSS of the process tree; the declip input `longtape1h.in.wav`): 42.9 GiB per hour. Earlier readings
-# were lower bounds or milder tapes: SOTI 3.41 GB (7.2 min, 44.1 kHz, mildly clipped, 28 GB per hour), Gaudeamus 2x
+# were lower bounds or milder tapes: HT08 3.41 GB (7.2 min, 44.1 kHz, mildly clipped, 28 GB per hour), HT19 2x
 # 11.8 GB (28 min, 25), a 32 min tape 7.9 GB (14.8), and "past 26 GB" only where a run died with Windows error 1455.
 # SPADE's work follows the clipped samples, so the steep, measured slope is the model, with a 5 % margin. `auto` may
 # route to cathar, so it takes the larger model.
@@ -244,8 +251,15 @@ def declip_part_need_gb(frames, rate):
 
 
 def declip_whole_need_gb(frames, rate, channels):
-    """The RAM the whole-file declip (one process, or every channel's at once) of `channels` channels holds, in GB."""
+    """The RAM the whole-file declip of `channels` channels holds in one process, in GB: what `declip_whole_fits` picks
+    the path on. The parts that run at once hold `declip_split_need_gb`."""
     return DECLIP_PART_BASE_GB + DECLIP_PART_GB_PER_CHANNEL_HOUR * channels * frames / rate / 3600.0
+
+
+def declip_split_need_gb(frames, rate, channels):
+    """The RAM the whole-file declip holds with every channel in its own process at once, in GB: the same slope as one
+    process, and every process's own base. Schedules and reserves only; the path never reads it."""
+    return channels * declip_part_need_gb(frames, rate)
 
 
 def declip_whole_fits(seconds, channels, total_gb):
@@ -270,7 +284,8 @@ def declips_in_chunks(seconds, channels, total_gb):
 def declip_chunked_need_gb(seconds, channels, longest_s=None):
     """The chunked declip's RAM: one mono part per physical core at once (`cathar_declip_split.worker_count`), each of
     the longest planned span, `longest_s` (`cathar_declip_split.longest_span_s`), or, before the cuts are planned, one
-    chunk's length (`cathar_declip_chunk_minutes`); `channels` channels' parts in all; never over the whole need. A tape
+    chunk's length (`cathar_declip_chunk_minutes`); `channels` channels' parts in all; never over the need of one
+    whole-channel part per channel (`declip_split_need_gb`). A tape
     clipped throughout has few or no safe cuts, so its longest span, and the stage's reservation, may be a whole
     channel: the stage reserves that once planned (`cathar_declip_split.declip_channels`)."""
     seconds = max(seconds or 0.0, 0.0)
@@ -278,7 +293,7 @@ def declip_chunked_need_gb(seconds, channels, longest_s=None):
     if chunk <= 0:
         return 0.0
     parts = channels * int(-(-seconds // chunk))
-    return min(min(parts, physical_cores()) * declip_part_need_gb(chunk, 1.0), declip_whole_need_gb(seconds, 1.0, channels))
+    return min(min(parts, physical_cores()) * declip_part_need_gb(chunk, 1.0), declip_split_need_gb(seconds, 1.0, channels))
 
 
 def _span_s(longest_s):
@@ -291,20 +306,34 @@ def _span_s(longest_s):
 
 
 def declip_need_gb(seconds, channels, total_gb, longest_s=None):
-    """The declip's peak on this machine: the chunked need when it chunks (`declips_in_chunks`), else the whole file's."""
+    """The declip's peak on this machine: the chunked need when it chunks (`declips_in_chunks`), else every whole
+    channel's at once (`declip_split_need_gb`)."""
     if declips_in_chunks(seconds, channels, total_gb):
         return declip_chunked_need_gb(seconds, channels, longest_s)
-    return declip_whole_need_gb(max(seconds or 0.0, 0.0), 1.0, channels)
+    return declip_split_need_gb(max(seconds or 0.0, 0.0), 1.0, channels)
+
+
+def separator_gb_per_hour():
+    """The APL separator's host RAM per hour of chunk: `MDXC_HOST_GB_PER_HOUR` only when every model the render can
+    resolve is a named MDXC checkpoint, else the VR rate (32). An empty model follows the chain's own VR choice
+    (`processing`), and `two_pass_model_switch` may load VR or other models, so either keeps 32."""
+    from . import config as cfg
+    from . import denoise_chunking, denoise_model
+
+    models = (getattr(cfg, "APL_NEURAL_MODEL", ""), getattr(cfg, "APL_MUSIC_NEURAL_MODEL", ""))
+    mdxc = all(map(denoise_model.is_mdxc_checkpoint, models)) and not getattr(cfg, "TWO_PASS_MODEL_SWITCH", False)
+    return MDXC_HOST_GB_PER_HOUR if mdxc else denoise_chunking.HOST_GB_PER_HOUR
 
 
 def apl_render_peak_gb(seconds, total_gb):
     """The APL chain's own peak on a group of `seconds`: the neural base and its float copies (7.2 GB/h), plus the
-    separator on one chunk, sized to half of `total_gb` (`denoise_chunking`), or the whole group when shorter."""
+    separator on one chunk at its model's rate (`separator_gb_per_hour`); the chunk, sized to half of `total_gb` at
+    the VR rate (`denoise_chunking`), or the whole group when shorter. Scheduling only: no sample changes."""
     from . import denoise_chunking
 
     chunk = denoise_chunking.resolved_chunk_seconds(total_gb)
     seconds = max(seconds or 0.0, 0.0)
-    neural = denoise_chunking.HOST_GB_PER_HOUR * min(seconds, chunk) / 3600
+    neural = separator_gb_per_hour() * min(seconds, chunk) / 3600
     return NEURAL_BASE_RAM_GB + RAM_GB_PER_HOUR * seconds / 3600 + neural
 
 

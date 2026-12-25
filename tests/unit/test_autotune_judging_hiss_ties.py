@@ -13,7 +13,7 @@ from scripts.restoration_quality import reward
 
 EXCESS = "dsp.hiss_prog_excess_db.output.median"
 TILT = "dsp.balance_tilt_db_oct.output.median"
-# The tata_v4 entry: one-sided excess, target 0, dead zone 0, tie 0.3 (the jitter report's tie_floor, rounded up).
+# The gold_v4 entry: one-sided excess, target 0, dead zone 0, tie 0.3 (the jitter report's tie_floor, rounded up).
 HISS_SPEC = {"target": 0.0, "dead_zone": 0.0, "scale": 1.0, "weight": 3.0, "tie": 0.3, "family": "hiss_programme"}
 TILT_SPEC = {"target": 0.0, "dead_zone": 1.0, "scale": 0.1, "weight": 1.0, "family": "timbre"}
 RANKING = {EXCESS: HISS_SPEC}

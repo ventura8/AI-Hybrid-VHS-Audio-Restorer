@@ -26,7 +26,7 @@ def test_the_readings_come_from_the_scanner_lines_of_the_render_log(tmp_path):
 
 
 def test_speech_tapes_make_every_music_only_knob_dead():
-    """All four Tata readings sit far under the 0.05 floor: cathar's music keys and APL's music model and stem path go."""
+    """All four Gold readings sit far under the 0.05 floor: cathar's music keys and APL's music model and stem path go."""
     assert material.material_inert("cathar", {}, SPEECH) == CATHAR_MUSIC
     assert material.material_inert("apl", {"apl_music_persistence_min": 0.05}, SPEECH) == APL_MUSIC
 

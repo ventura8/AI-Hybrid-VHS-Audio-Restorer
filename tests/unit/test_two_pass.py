@@ -10,6 +10,8 @@ import soundfile as sf
 from modules import processing, two_pass
 from modules.vhs_segments import Scene, Segmentation
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 RATE = 8000
 
 
@@ -185,10 +187,12 @@ def test_segmentation_passes_the_scene_minimum(tmp_path, monkeypatch):
     monkeypatch.setattr(two_pass.vhs_analysis, "analyse", lambda *_a: "analysis")
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_EVENT_MAX_S", 0.5)
 
-    def fake_segment(analysis, min_scene_s, event_max_s):
+    def fake_segment(analysis, min_scene_s, event_max_s, searcher=None):
         seen["args"] = (analysis, min_scene_s, event_max_s)
+        seen["searcher"] = searcher
         return Segmentation(RATE, [], [])
 
     monkeypatch.setattr(two_pass.vhs_segments, "segment", fake_segment)
     two_pass._segmentation(tmp_path / "o.wav", tmp_path)
     assert seen["args"] == ("analysis", two_pass.vhs_segments.MIN_SCENE_S, 0.5)
+    assert seen["searcher"] == (two_pass.cfg.TWO_PASS_SEGMENTER, two_pass.cfg.TWO_PASS_BOCPD_LAMBDA)

@@ -7,11 +7,16 @@ import hashlib
 import os
 import shutil
 import unicodedata
+from importlib import import_module
+
+private_names = import_module("scripts.private_names")
 
 # Windows caps a command line at 32,767 characters: 240 corpus clips in one app call raised WinError 206
 # (the defect hunt of 2026-10-11), so the app is launched on batches that stay under this budget.
 COMMAND_LINE_BUDGET = 24000
-DEFAULT_TAPE_MAP = {"campanie": "campanie", "spitalul": "spitalul", "soti": "soti", "tele7abc": "tele7abc", "vaccinat": "vaccin"}
+# A keyword of a real title to the tape's neutral id. The titles are private, so the map comes from the private list; it is
+# empty without one, and a tape then takes its name's first word.
+DEFAULT_TAPE_MAP = private_names.tape_map()
 
 
 def plan_excerpts(duration_s, excerpt_s, margin_s):

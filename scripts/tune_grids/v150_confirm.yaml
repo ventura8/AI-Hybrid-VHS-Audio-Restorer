@@ -1,10 +1,10 @@
 # v1.5.0 confirmation (2026-12-01): each guard that waited for a listening session, one variant each, judged by
-# ear v4 (the ranking and constraints below are tata_v4's). Two-pass is off in every variant so a guard is read
+# ear v4 (the ranking and constraints below are gold_v4's). Two-pass is off in every variant so a guard is read
 # alone; it is confirmed on its own (docs/configuration.md, "Two-Pass Restoration").
 # Ear v4 (2026-10-12): critical of hiss. The user's rule (2026-10-11, in capitals): the AI human
 # ear must be VERY CRITICAL of VHS hiss under speech or singing and in silence and pauses. The
-# user heard hiss on every Tata tape for weeks (the ledger: "underwater again, light hiss (single4s,
-# Tele7abc)"; the harness's own round-two note flagged listener.hiss on every v2 plateau while the
+# user heard hiss on every Gold tape for weeks (the ledger: "underwater again, light hiss (single4s,
+# HT01)"; the harness's own round-two note flagged listener.hiss on every v2 plateau while the
 # listener heard natural pauses) while the harness never moved: listener.hiss was display-only, pause
 # depth ranked a 2.95..35 dB band, gap_atten and gap_hf_excess were shown only, and nothing read
 # the hiss under the programme. The same user rejected dead pauses ("silent in pauses"), so "no
@@ -19,7 +19,7 @@
 #   frames; hiss_floor.L_CRIT_DB), target 0, dead zone 0, so any audible hiss is charged and none
 #   is forgiven. Each place weighs 4.5 (programme: median 3.0, all-band 1.5; pauses: tail 3.0,
 #   median 1.5), 9.0 of the 20.5 rank weight (44 %), each hiss entry twice a speech-side one. The
-#   programme tail is not ranked: before the window guard its p90 read +19..+28 on SOTI and Vaccin
+#   programme tail is not ranked: before the window guard its p90 read +19..+28 on HT08 and HT10
 #   round-one renders, above the sources' median (misaligned windows, not hiss).
 # - `tie` (reading units): the p95 of same-percept transforms (a fresh realisation of the same
 #   noise, a 0.37-sample delay, +-0.1 dB, a soxr round trip, 16-bit requantisation;
@@ -29,7 +29,7 @@
 #   pair with it (autotune_judging: the band is the larger of the tie and the reading's jitter floor,
 #   never a benign-pair floor, and the entry's dead zone stays 0, so the tie forgives once).
 # - R4's shape entries (gap_slope_db_oct, gap_spread_db, gap_lsd_db) are display only here (still
-#   read and shown, still ranked in tata_v3): their target is the source floor's own shape, so
+#   read and shown, still ranked in gold_v3): their target is the source floor's own shape, so
 #   they score a scaled copy of tape hiss as perfect, and their low side charges a pause that keeps
 #   room tone and loses hiss, which the user allows (a shaped fill reads slope -16.6 dB/oct, about
 #   96 units). Modulation and island kurtosis stay ranked as texture guards.
@@ -38,7 +38,7 @@
 # - Two learned vetoes join: DNSMOS BAK and SIGMOS NOISE (floor multiple 1), vetoes only.
 # Why 75 dB SPL (reconciliation probe, D:\ai_restore_work\scratch_hiss\recon): at 65 dB the
 # programme reading reproduced none of round one's hiss labels; at 75 it separates them on
-# Tele7abc (cathar alpha 2 on 0.7.3 +2.39, its beta 0.005 +2.16, against the cleared 0.7.5 alpha
+# HT01 (cathar alpha 2 on 0.7.3 +2.39, its beta 0.005 +2.16, against the cleared 0.7.5 alpha
 # 2 -0.70, alpha 2.25 -0.98, baseline -3.01) and orders single4s ("light hiss", +0.01) over
 # stitched (-3.01). Validation round 1 (2026-10-12, docs/ear_v4_hiss.md) found the first build's
 # programme reading saturating 13-14 dB under the source (a perfect fixture output read +9..+22):
@@ -49,7 +49,7 @@
 # pooling transforms that barely move a hiss reading, and soft singing in R4's pause mask read as
 # pause hiss; the fixed build keeps whole frames only, takes each tie from the widest transform's p95
 # and reads the pauses where the source is silent apart from its hiss (hiss_pause.silent_rows). On
-# Tele7abc's round one it reads both 0.7.3 alpha 2 renders 2.6-6.7 dB over the cleared ones under
+# HT01's round one it reads both 0.7.3 alpha 2 renders 2.6-6.7 dB over the cleared ones under
 # the programme, all under 0 (the user's blind ABX of 2026-10-09 could not tell 0.7.3 from 0.7.5),
 # and in the pauses +1.34 / +0.97 against -2.8 and under: the pause flag fires on both.
 # The audibility tie keeps 65 dB and its 24 dB offset. Only a blind
@@ -57,7 +57,7 @@
 # listener.hiss_programme / listener.hiss_pause at 0 dB) are the user's rule: no gates file and
 # no calibration moves them (gates.USER_RULE_FIXED).
 #
-# Ear v3 grid for the Tata speech tapes (plan Part 1 / 1.5, design section 5.3, critique fixes).
+# Ear v3 grid for the Gold speech tapes (plan Part 1 / 1.5, design section 5.3, critique fixes).
 #
 # Every ranked reading is a two-sided distance from what the listener accepted, never a raw
 # direction (principle 1): `weight * max(0, |x - target| - dead_zone) / scale`, lower is better,
@@ -68,10 +68,10 @@
 #
 # Round 0 (2026-10-09, docs/ear_v3_round0.md, "Grid target notes") re-derived every entry the
 # notes named, and the slope, on every file the ledger judged; the readings are the aggregate
-# medians the grid reads, from experiments/tata_listen/scores_v3/<set>/<tape>.json: r1k
+# medians the grid reads, from experiments/gold_listen/scores_v3/<set>/<tape>.json: r1k
 # (r1_known, the known-ordering excerpts), r1l (r1_listen, round one's full tapes), r2 (the v2
-# finals) and r3 (v4_air: A air +2 dB, B +1 dB, C off); T / S / V / G are Tele7abc, SOTI,
-# Vaccin, Gaudeamus5. Speech-route readings aggregate the speech and mixed windows
+# finals) and r3 (v4_air: A air +2 dB, B +1 dB, C off); T / S / V / G are HT01, HT08,
+# HT10, HT17. Speech-route readings aggregate the speech and mixed windows
 # (scorecard.SPEECH_ROUTES), R1 every programme window. The rule for those entries: the dead
 # zone admits every judged file the user accepted (ranked first, preferred, cleared, or not
 # flagged on that reading's complaint) with a margin of at least one scale unit, rounded up to
@@ -79,7 +79,7 @@
 #
 # Calibration v3 re-score (2026-10-10, docs/ear_v3_round0.md, "The grid after calibration v3"):
 # scores_v3 now holds Round 0 re-scored with the readings commit 1d644fb fixed; the pre-fix
-# reports are kept in experiments/tata_listen/scores_v3_precal. R1, pause depth and the gain
+# reports are kept in experiments/gold_listen/scores_v3_precal. R1, pause depth and the gain
 # ride read exactly as before on all 50 speech-tape files. R2 moved on every file it reads (the
 # gain is matched around each 's'; the texture needs 30 fricative frames a window, so V and G
 # go unread) and R4's shape readings moved on V only (pause bins under the 16-bit dither plus
@@ -108,7 +108,7 @@
 # 2.59) above cathar075 (second) 2.56 (modulation), stitched 0 and single4s 12.49 (texture),
 # where the grid before Round 0 had 112.12 against 149.43 for apl / cathar075, the right way
 # round; V r1k single4s 3.00 and stitched 5.33 (pause depth) above cathar075 2.16 (modulation),
-# a verdict this re-derivation newly reverses (r1-vaccin-known-rank, 2 pairs): Round 0's grid on
+# a verdict this re-derivation newly reverses (r1-ht10-known-rank, 2 pairs): Round 0's grid on
 # the pre-fix reports read 17.76 / 22.21 against 24.68, its spread and LSD charging cathar075
 # (9.41 + 13.11) more than the others, and the rule's spread and LSD admit cathar075 (6.072 /
 # 8.280), which leaves pause depth's mixed-route aggregate to order the pair. No dead zone under
@@ -122,7 +122,7 @@
 # cathar__baseline 5.33 and apl__baseline 10.39. A raw pass-through scores 2.95 (pause depth's
 # low edge; every other entry reads an identity as 0), above every round-two and round-three
 # file: Session 0's one blind verdict between a restoration and the tape (raw against shipped
-# APL, Tele7abc 80 s, APL 3 of 3) holds.
+# APL, HT01 80 s, APL 3 of 3) holds.
 #
 # Session 0 (blind, 2026-10-09) told no two restorations apart, the largest difference available
 # included, so every verdict below is an unblinded hypothesis and every value here is one too,
@@ -137,13 +137,13 @@
 # P.835 SIG/BAK prior, English population data].
 #
 # Not ranked here, on purpose (every one is still read and shown in each report):
-# - dsp.gap_slope_db_oct, dsp.gap_spread_db, dsp.gap_lsd_db (v4: display only, ranked in tata_v3):
+# - dsp.gap_slope_db_oct, dsp.gap_spread_db, dsp.gap_lsd_db (v4: display only, ranked in gold_v3):
 #   they score a scaled copy of tape hiss as perfect and charge a room-tone-only pause;
 # - the hiss margins (v4): dsp.hiss_prog_margin_db and dsp.hiss_pause_margin_db feed the flags and
 #   the constraints, their excess is ranked; dsp.hiss_prog_removed*_db (physical removal), the
 #   all-band and HF margins, the onset, sone and room onset are shown; dsp.hiss_pump_db,
 #   hiss_prog_kept_hf_db, hiss_prog_kept_soft_db, hiss_island_kurt and hiss_room_delta_db are constraints;
-# - dsp.hf_4k8k / dsp.hf_8k16k: one-sided, they ranked a brighter top better (tata_v2 ranked
+# - dsp.hf_4k8k / dsp.hf_8k16k: one-sided, they ranked a brighter top better (gold_v2 ranked
 #   hf_4k8k "up" while the user heard +2 dB air thin); they stay as backstop gates in gates.py;
 # - dsp.residual_noise_db, file.noise_removed_db: more noise removed is shown, never ranked;
 # - dsp.lkr: a hard gate (backstop) until R10 reproduces a musical-noise verdict;
@@ -152,7 +152,7 @@
 # - the sync (file.sync_*): hard gates in gates.py, not a distance;
 # - learned judges: vetoes only (below), never in the score;
 # - dsp.balance_air_db (dropped, Round 0): R1 air needs a 5292 Hz band, so it is unread on the
-#   linear tapes (T / S / G end at 4490 / 5040 / 5040 Hz) and its target came from one Vaccin
+#   linear tapes (T / S / G end at 4490 / 5040 / 5040 Hz) and its target came from one HT10
 #   file; at 0.0 / 0.3 it charged V's ranked-first r1k single4s (-1.476), r1k stitched (-1.114)
 #   and r1l alpha 2 (-0.875, preferred). hf_8k16k (paired) and R2 carry the shelf;
 # - dsp.sib_centroid_hz (dropped, Round 0): its -600..+300 Hz band admits V's C (+183) and
@@ -249,7 +249,7 @@ ranking:
   # shallowest accepted speech file (S r3 C 3.990, admitted by 1.04; r2 / r3 3.990-13.734): with
   # gap_atten_db display-only, this edge is what keeps a candidate from undoing the denoise. A
   # pass-through reads 0 and is charged 2.95, so the raw tape no longer ties every accepted file
-  # (Session 0: raw against shipped APL, APL 3 of 3). The music set's gaudeamus1 final2_apl
+  # (Session 0: raw against shipped APL, APL 3 of 3). The music set's ht18 final2_apl
   # reads 2.688, but music_v3 does not rank this reading. Scale 1 dB [S]. The 3.9 dB gap the
   # high edge sits in is under this reading's Session 0 benign-pair floor (5.78 dB), and on V,
   # where 47 of 61 windows route mixed, the aggregate puts the ranked-first r1k single4s /
@@ -295,7 +295,7 @@ ranking:
   # same-percept transforms, never a Session 0 benign-pair floor.
   # Ties from the jitter report of the adversarial review (2026-10-12, re-run on the fixed pause reading and pump;
   # experiments/reward/noise_floor_hiss.json's recipe: the eight pairs of v4_air B_air_1dB and v2 final2_cathar on
-  # Tele7abc, SOTI, Vaccin and Gaudeamus5, first 125 s, --transforms hiss, two repeats, dsp; DSP repeat jitter exactly
+  # HT01, HT08, HT10 and HT17, first 125 s, --transforms hiss, two repeats, dsp; DSP repeat jitter exactly
   # 0): each tie is the report's tie_floor for its flat key, the widest same-percept transform's p95, rounded up to
   # 0.05: programme excess median 0.294 -> 0.30, all-band 0.239 -> 0.25 (as in validation round 2: the programme
   # reading did not change), pause excess tail 0.319 -> 0.35, median 0.331 -> 0.35 (round 2: 0.494 -> 0.50, 0.232 ->
@@ -307,7 +307,7 @@ ranking:
   # sung-pause step): the loop reads whole tapes, and there the programme readings scatter more than in the first 125 s
   # (programme excess median 0.24 -> 0.359, all-band 0.21 -> 0.413), so their ties are 0.40 and 0.45 (H1's max_move
   # 0.40 with them). The pause ties stay 0.35: whole tapes read 0.264 (tail) and 0.181 (median), where the 125 s
-  # report read 0.865 / 0.544 once the sung-pause step left Gaudeamus5's excerpt one window (docs/ear_v4_hiss.md).
+  # report read 0.865 / 0.544 once the sung-pause step left HT17's excerpt one window (docs/ear_v4_hiss.md).
   dsp.hiss_prog_excess_db.output.median: {target: 0.0, dead_zone: 0.0, scale: 1.0, weight: 3.0, tie: 0.4, family: hiss_programme}
   dsp.hiss_prog_excess_all_db.output.median: {target: 0.0, dead_zone: 0.0, scale: 1.0, weight: 1.5, tie: 0.45, family: hiss_programme}
   # --- v4: hiss in the pauses (hiss_pause.py; family hiss_pause): the hissiest tenth of windows and the median.
@@ -363,11 +363,11 @@ reversals:
 # A reading the incumbent has and the candidate lost excludes too. They keep "no hiss" from being won by
 # deleting programme or emptying the pauses. Each value names its evidence.
 constraints:
-  # H1: no new audible hiss over the incumbent beyond jitter (fill 8 against the shipped 12 on Tele7abc: programme
+  # H1: no new audible hiss over the incumbent beyond jitter (fill 8 against the shipped 12 on HT01: programme
   # +11.7 against +6.4 and pause tail +32.4 against +29.9, refused; fill 18, +3.2 / +23.7, allowed). max_move = the
-  # entry's tie (jitter report). SOTI's cathar alpha 2.0 ("alpha 2 sounds better", round one, before the rule) reads
-  # its pause tail at -0.39 against the baseline's -6.01, both excess 0; Vaccin's excess rises 0.14 (+0.85 against
-  # +0.71), within the tie. Tele7abc's alpha 2.0 on cathar 0.7.3 and its beta 0.005 ("has hiss", round one) trip it
+  # entry's tie (jitter report). HT08's cathar alpha 2.0 ("alpha 2 sounds better", round one, before the rule) reads
+  # its pause tail at -0.39 against the baseline's -6.01, both excess 0; HT10's excess rises 0.14 (+0.85 against
+  # +0.71), within the tie. HT01's alpha 2.0 on cathar 0.7.3 and its beta 0.005 ("has hiss", round one) trip it
   # (1.34 / 0.98), the cleared renders do not (docs/ear_v4_hiss.md).
   dsp.hiss_prog_excess_db.output.median: {worse: up, max_move: 0.4}
   dsp.hiss_pause_excess_db.output.tail: {worse: up, max_move: 0.35}
@@ -377,16 +377,16 @@ constraints:
   dsp.hiss_pause_margin_db.delta.tail: {worse: up, bound: 0.35}
   # G1 dead air on speech windows (round-one dead APL 36.89-37.22, roformer 40.3; cleared cathar 29.0-33.0).
   dsp.pause_depth_speech_db.delta.median: {worse: up, bound: 35.0}
-  # G2 room band emptied to digital silence (APL keeper off on Tele7abc -62.2; shaped fill -5.8..-9.5).
+  # G2 room band emptied to digital silence (APL keeper off on HT01 -62.2; shaped fill -5.8..-9.5).
   dsp.hiss_room_delta_db.output.median: {worse: down, bound: -54.0}
   # Gated hiss: pauses emptied while the hiss stays under speech. The pump takes medians over the pause frames
-  # (adversarial review, 2026-10-12): with means a gate's straddling edge frames carried it, and Tele7abc's true pauses
+  # (adversarial review, 2026-10-12): with means a gate's straddling edge frames carried it, and HT01's true pauses
   # gated 20 / 30 / 40 / 50 dB read +8.2 / +11.2 / +11.5 / +11.5, under the bound at every depth; now +11.8 / +21.8 /
-  # +31.8 / +41.8 (SOTI's 20 / 30 dB +11.6 / +21.6). Bound 12.0: midway between the round-one renders the user did not
+  # +31.8 / +41.8 (HT08's 20 / 30 dB +11.6 / +21.6). Bound 12.0: midway between the round-one renders the user did not
   # call dead (T r1l cathar, at most +6.49, beta 0.005; cleared cathar075 alpha 2 +2.93, alpha 2 +4.88; known cathar075
   # +6.29) and the dead APL (+18.09..+19.40; roformer +95), 12.29, rounded down. A 20 dB pause gate still leaves
   # audible hiss in the pauses (T pause tail +10.1) and passes; 30 dB does not. v2 finals -3.4..-11.2, fill 8 / 12 /
-  # 18 -11.5..-1.2, cathar keeper off +1.2..+3.4, APL keeper off +72..+89. Vaccin's programme windows hold no 0.5 s of
+  # 18 -11.5..-1.2, cathar keeper off +1.2..+3.4, APL keeper off +72..+89. HT10's programme windows hold no 0.5 s of
   # pause over the dither: its pump reads None, the other tapes carry it.
   dsp.hiss_pump_db.output.median: {worse: up, max_move: 3.0, bound: 12.0}
   # Dulling inside the bands the hiss reading rewards: the mean over bands of 3 kHz and up of each band's median
@@ -410,7 +410,7 @@ constraints:
   # Programme Kept").
   dsp.hiss_prog_kept_soft_db.output.median: {worse: down, max_move: 0.05, bound: -27.0}
   # Musical noise under the programme (islands +0.55..+0.71) and in the pauses (R4 texture). The pause islands also need
-  # tata_v3's dead-zone edge, 1.85 (the largest judged reading is 1.754): with max_move alone the cleared round-one cathar
+  # gold_v3's dead-zone edge, 1.85 (the largest judged reading is 1.754): with max_move alone the cleared round-one cathar
   # renders (cathar075 alpha 2 1.734, alpha 2.25 1.736 against the baseline's 0.959, T r1l) were excluded, which the
   # acceptance (dead air excluded, the cleared renders not) forbids. The benign floor of hiss_island_kurt is 0.015
   # (calibration en / fr; 0.22 before validation round 1 drew the fresh hiss exactly) and its tape jitter p95 0.028
@@ -420,7 +420,7 @@ constraints:
   dsp.hiss_island_kurt.output.median: {worse: up, max_move: 0.3, bound: 2.0}
   dsp.gap_island_kurt.output.median: {worse: up, max_move: 0.3, bound: 1.85}
   # The pause modulation guard takes the ranking entry's dead-zone edge, 10.0, as its bound (2026-10-17). With max_move
-  # alone it followed the incumbent down: the first ear v4 APL round accepted the per-frame fill, which took Tele7abc
+  # alone it followed the incumbent down: the first ear v4 APL round accepted the per-frame fill, which took HT01
   # from 4.64 to 2.32 (under every judged file: v2 finals 3.76-5.97), and from there any pause texture change, the
   # hiss-free shelf fill (6.74 from the shipped incumbent) included, tripped a 1.2 step while staying inside the range
   # the user accepted. Below the bound it no longer trips; past it a move worse by 1.2 still does. The cheats stay out:

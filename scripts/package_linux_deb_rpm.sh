@@ -32,6 +32,24 @@ APP_DIR="$BUILD_TMP/app"
 mkdir -p "$APP_DIR"
 git archive HEAD | tar -x -C "$APP_DIR"
 
+# The private ingestion keys go into this staged copy only (docs/better_stack.md). They
+# arrive in the environment and are dropped before any packaging tool starts.
+python3 -m scripts.release_ingestion_keys write "$APP_DIR"
+unset BETTERSTACK_LOG_TOKEN BETTERSTACK_ERROR_KEY
+python3 -m scripts.package_marks "$APP_DIR" "$TAG"
+
+# A maintainer script: the variables and functions of package_hooks.sh, then the script's own steps from stdin.
+write_hook() {
+    {
+        echo "#!/usr/bin/env bash"
+        echo "set -e"
+        echo "APP_DIR=\"$INSTALL_PREFIX\""
+        echo "RELEASED_CONFIGS=\"$(cat "$APP_DIR/.released_configs")\""
+        cat "$SCRIPT_DIR/package_hooks.sh" -
+    } > "$1"
+    chmod 755 "$1"
+}
+
 # 1. Build .deb package structure
 DEB_ROOT="$BUILD_TMP/deb"
 mkdir -p "$DEB_ROOT$INSTALL_PREFIX"
@@ -61,33 +79,38 @@ Description: High-performance AI Hybrid VHS Audio Restoration Pipeline
  AI-powered restoration engine specializing in VHS tape audio captures.
 EOF
 
-# Post-install script
-cat << 'EOF' > "$DEB_ROOT/DEBIAN/postinst"
-#!/usr/bin/env bash
-set -e
+# dpkg replaces the application's files and puts them back itself when unpacking fails. config.yaml is no
+# conffile: dpkg would ask about it, and stop half-configured without a terminal. An edited one is set
+# aside before unpacking and put back after, or by `dpkg --configure -a` when dpkg was interrupted.
+write_hook "$DEB_ROOT/DEBIAN/preinst" << 'EOF'
+set_edited_config_aside
+EOF
+
+write_hook "$DEB_ROOT/DEBIAN/postinst" << 'EOF'
+restore_edited_config
+keep_owner
 echo "AI Hybrid VHS Audio Restorer installed to /opt/ai-hybrid-vhs-audio-restorer."
 echo "Run 'ai-hybrid-vhs-audio-restorer' or run /opt/ai-hybrid-vhs-audio-restorer/install_dependencies.sh to initialize environment."
-exit 0
 EOF
-chmod 755 "$DEB_ROOT/DEBIAN/postinst"
+
+# After a failed unpack dpkg has put the old files back: the copy goes, unless it is the only one.
+write_hook "$DEB_ROOT/DEBIAN/postrm" << 'EOF'
+case "$1" in
+    abort-install | abort-upgrade)
+        if cmp -s "$KEPT_CONFIG" "$APP_DIR/config.yaml"; then
+            rm -f "$KEPT_CONFIG"
+        fi
+        ;;
+esac
+EOF
 
 DEB_OUT="$REPO_ROOT/$OUTPUT_DIR/AI-Hybrid-VHS-Audio-Restorer-${TAG}-linux.deb"
 dpkg-deb --root-owner-group --build "$DEB_ROOT" "$DEB_OUT"
 echo "Generated Debian package: $DEB_OUT"
 
-# 2. Build .rpm package if alien / rpmbuild / fpm is available
-if command -v alien >/dev/null 2>&1; then
-    echo "Generating RPM from Debian package via alien..."
-    (
-        cd "$BUILD_TMP"
-        alien --to-rpm --scripts "$DEB_OUT"
-        RPM_GENERATED="$(find . -maxdepth 1 -name '*.rpm' -print -quit)"
-        if [[ -n "$RPM_GENERATED" ]]; then
-            mv "$RPM_GENERATED" "$REPO_ROOT/$OUTPUT_DIR/AI-Hybrid-VHS-Audio-Restorer-${TAG}-linux.rpm"
-            echo "Generated RPM package: $REPO_ROOT/$OUTPUT_DIR/AI-Hybrid-VHS-Audio-Restorer-${TAG}-linux.rpm"
-        fi
-    )
-elif command -v rpmbuild >/dev/null 2>&1; then
+# 2. Build the .rpm package. Its own spec, not alien: alien drops the noreplace that keeps an edited
+# config.yaml (rpm puts the new one beside it as config.yaml.rpmnew).
+if command -v rpmbuild >/dev/null 2>&1; then
     echo "Generating RPM using rpmbuild..."
     RPM_TOP="$BUILD_TMP/rpmbuild"
     mkdir -p "$RPM_TOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
@@ -99,7 +122,9 @@ Release:        1%{?dist}
 Summary:        High-performance AI Hybrid VHS Audio Restoration Pipeline
 License:        MIT
 BuildArch:      noarch
-Requires:       python3 >= 3.12, ffmpeg
+AutoReqProv:    no
+
+%global __os_install_post %{nil}
 
 %description
 High-performance AI Hybrid VHS Audio Restoration Pipeline.
@@ -108,6 +133,7 @@ High-performance AI Hybrid VHS Audio Restoration Pipeline.
 mkdir -p %{buildroot}$INSTALL_PREFIX
 mkdir -p %{buildroot}/usr/local/bin
 cp -a $APP_DIR/. %{buildroot}$INSTALL_PREFIX/
+chmod -R 755 %{buildroot}$INSTALL_PREFIX
 cat << 'WRAPPER' > %{buildroot}/usr/local/bin/ai-hybrid-vhs-audio-restorer
 #!/usr/bin/env bash
 exec /opt/ai-hybrid-vhs-audio-restorer/start.sh "\$@"
@@ -115,12 +141,19 @@ WRAPPER
 chmod 755 %{buildroot}/usr/local/bin/ai-hybrid-vhs-audio-restorer
 
 %files
+%defattr(-,root,root,-)
 $INSTALL_PREFIX
+%config(noreplace) $INSTALL_PREFIX/config.yaml
 /usr/local/bin/ai-hybrid-vhs-audio-restorer
 
-%post
+%post -p /bin/bash
+EOF
+    # In a spec a percent sign is written twice.
+    write_hook "$BUILD_TMP/rpm_post" << 'EOF'
+keep_owner
 echo "AI Hybrid VHS Audio Restorer installed to /opt/ai-hybrid-vhs-audio-restorer."
 EOF
+    sed 's/%/%%/g' "$BUILD_TMP/rpm_post" >> "$SPEC_FILE"
     rpmbuild --define "_topdir $RPM_TOP" -bb "$SPEC_FILE"
     RPM_GENERATED="$(find "$RPM_TOP/RPMS" -name '*.rpm' -print -quit)"
     if [[ -n "$RPM_GENERATED" ]]; then
@@ -128,5 +161,5 @@ EOF
         echo "Generated RPM package: $REPO_ROOT/$OUTPUT_DIR/AI-Hybrid-VHS-Audio-Restorer-${TAG}-linux.rpm"
     fi
 else
-    echo "Neither alien nor rpmbuild available; skipping .rpm generation."
+    echo "rpmbuild not available; skipping .rpm generation."
 fi

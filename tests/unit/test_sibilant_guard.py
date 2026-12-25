@@ -123,12 +123,12 @@ def test_the_guard_changes_nothing_outside_the_events_and_their_ramps(pair, tmp_
     assert not np.array_equal(out[~untouched], thinned[~untouched])
 
 
-def test_mismatched_channels_are_refused(pair, tmp_path):
+def test_mismatched_rates_are_refused(pair, tmp_path):
     reference, restored = pair
-    mono = tmp_path / "mono.wav"
-    sf.write(str(mono), sf.read(str(restored), dtype="float32")[0][:, 0], RATE, subtype="FLOAT")
+    other = tmp_path / "other.wav"
+    sf.write(str(other), sf.read(str(restored), dtype="float32")[0], RATE // 2, subtype="FLOAT")
     with pytest.raises(ValueError):
-        sibilant_guard.guard_file(reference, mono, tmp_path / "out.wav", [(0, 4096)], 1.0, 4000)
+        sibilant_guard.guard_file(reference, other, tmp_path / "out.wav", [(0, 4096)], 1.0, 4000)
 
 
 def test_switched_off_returns_the_restored_audio_and_writes_nothing(pair, tmp_path):

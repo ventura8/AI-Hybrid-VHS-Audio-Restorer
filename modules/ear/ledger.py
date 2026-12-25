@@ -1,7 +1,7 @@
 """The listener-verdict ledger: every by-ear verdict as one JSON object per line, append-only.
 
 Until ear v3 the user's verdicts lived in three places: `known_ordering_v2.json` (round one),
-sets hard-coded in `experiments/tata_listen/check_verdicts.py`, and prose in the skills (rounds
+sets hard-coded in `experiments/gold_listen/check_verdicts.py`, and prose in the skills (rounds
 two and three). The ledger, `assets/quality_calibration/verdicts.jsonl`, gathers them so the
 verdict check, the calibration and the listening tool (`scripts/listen_ab.py`) read and write
 one source. A record:
@@ -43,7 +43,7 @@ A stimulus label means one file per tape across the whole ledger: `read` and `ap
 record whose stimulus label already names another file on the same tape (other digests when
 both are known, else another path). `for_tape`, `flag_verdicts` and `heard_labels` merge the
 records of a tape by label, so a label reused for another file would merge two stimuli's
-verdicts. Reference entries that are not stimuli (`source`) are free to differ: on Tele7abc
+verdicts. Reference entries that are not stimuli (`source`) are free to differ: on HT01
 `source` is four different excerpts across rounds.
 
 The backfill (33 records) holds what the user said, one listener, playback not recorded; where
@@ -51,9 +51,9 @@ a record has to read the words (which comparisons they cover, which render they 
 `context` says so. Flags and clean lists come only from words: a rank is not a flag, and calibration
 reads clean lists as by-ear bounds. Round one (2026-09-20): the known set from the de-esser and
 probe fixes (the ranks of `known_ordering_v2.json`; the flags the words carry, "speech from under
-water" on every tape's de-esser-bug output and "underwater again, light hiss" on Tele7abc's single
-4 s probe; no clean lists, since no words cleared an output), the 13-variant Tele7abc listening
-set, SOTI/Vaccin "alpha 2 sounds better" (over the cathar baseline at alpha 2.5, whose default it
+water" on every tape's de-esser-bug output and "underwater again, light hiss" on HT01's single
+4 s probe; no clean lists, since no words cleared an output), the 13-variant HT01 listening
+set, HT08/HT10 "alpha 2 sounds better" (over the cathar baseline at alpha 2.5, whose default it
 replaced, and the APL baseline). Round two (2026-10-05, the v2 plateaus): APL better on speech,
 pauses natural on both, music fine on both, APL's 's' still thin. Round three (2026-10-08, the
 air shelf): "b is better", +1 dB over +2 dB and off, unblinded, so a `preference` and not an

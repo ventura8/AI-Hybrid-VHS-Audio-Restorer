@@ -1,8 +1,8 @@
 """cathar's repair stages on the defect map's event spans, spliced back sample for sample (`two_pass_defect_repair`).
 
 With a defect map active (`filter_cathar_vhs_pipeline` sets it from the strategy, which two-pass fills only with the
-key on), declick and decrackle run on chunks around the click and crackle events, inpaint on a chunk around each
-dropout with its span named (`--start-ms`, `--len-ms`), and declip on chunks around the clip events. Only the events'
+key on), declick and decrackle run on chunks around the click and crackle events, inpaint on bounded chunks of each
+dropout with each piece named (`--start-ms`, `--len-ms`), and declip on chunks around the clip events. Only the events'
 own samples are written back; every other sample keeps its value, and a stage with no event of its kind does not run.
 
 The chunk cuts follow what makes a chunk's output equal the whole file's inside the event (cathar 0.8.0, measured
@@ -41,7 +41,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import cathar_wav, config, event_repair, wav_blocks
+from . import cathar_wav, config, declip_threshold, event_repair, wav_blocks
 from .utils import CATHAR_BIN, log_msg, run_command_with_progress
 
 # stage -> (event kinds it repairs, margin in seconds, cut alignment in samples)
@@ -61,6 +61,8 @@ WHOLE, SKIP, EVENTS = "whole", "skip", "events"
 # The hybrid's splice crossfade (equal gain), at most the azimuth margin each event is widened by.
 FADE_MS = 3.0
 DIGEST_BLOCK = 1 << 22
+# Dense events and single mutes can last hours. Limit reads and their float RIFF intermediates, including margins.
+MERGED_CHUNK_S = 60
 
 _ACTIVE = ContextVar("cathar_defect_map", default=None)
 _HYBRID = ContextVar("cathar_spans_hybrid", default=None)
@@ -140,11 +142,22 @@ def _repairs(event, kinds):
 
 
 def mode(stage):
-    """`WHOLE` with no map active (today's run), `SKIP` with no event of the stage's kinds, `EVENTS` otherwise."""
+    """`WHOLE` with no map active (today's run), `SKIP` with no event of the stage's kinds, `EVENTS` otherwise.
+
+    With `two_pass_verified_repair` on, the mapped events were already repaired on the source, so every repair
+    stage is skipped and nothing is repaired twice.
+    """
     events = events_for(stage)
     if events is None:
         return WHOLE
+    if _verified_skip():
+        return SKIP
     return EVENTS if events else SKIP
+
+
+def _verified_skip():
+    """Whether verified repair already treated the mapped events of this cathar render."""
+    return bool(config.TWO_PASS_VERIFIED_REPAIR)
 
 
 def keyed(stage, cmd_args):
@@ -155,6 +168,7 @@ def keyed(stage, cmd_args):
         "events": events_for(stage),
         "sample_rate": _ACTIVE.get()["sample_rate"],
         "stage": STAGES[stage],
+        "inpaint_chunk_s" if stage == "inpaint" else "merged_chunk_s": MERGED_CHUNK_S,
         "azimuth": [bool(config.CATHAR_ENABLE_AZIMUTH), float(config.CATHAR_AZIMUTH_MAX_MS)],
     }
     if _HYBRID.get() is not None:
@@ -176,15 +190,55 @@ def cut_bounds(span, length, rate, stage):
 
 
 def _chunks(spans, length, rate, stage):
-    """`[(lo, hi, [spans])]`: overlapping chunks merged (inpaint keeps one chunk per dropout, as it names its span)."""
+    """Merge overlapping margins up to `MERGED_CHUNK_S`. Split pieces carry their own fades as a fourth field."""
     chunks = []
-    for span in sorted(spans):
+    parts = (part for span in spans for part in _parts(span, length, rate, stage))
+    for span in sorted(parts):
         lo, hi = cut_bounds(span[:2], length, rate, stage)
-        if chunks and stage != "inpaint" and lo <= chunks[-1][1]:
-            chunks[-1] = (chunks[-1][0], max(hi, chunks[-1][1]), chunks[-1][2] + [span])
+        if _mergeable(chunks, lo, hi, rate, stage):
+            first, last, group = chunks[-1]
+            group.append(span)
+            chunks[-1] = (first, max(hi, last), group)
         else:
             chunks.append((lo, hi, [span]))
     return chunks
+
+
+def _parts(span, length, rate, stage):
+    """Bound even a single long crackle or dropout. Inpaint takes one range per invocation, never a merged group."""
+    if stage not in ("declick", "decrackle", "inpaint"):
+        return [span]
+    start, stop, channels = span
+    limit = max(1, int(MERGED_CHUNK_S * rate) - 2 * int(np.ceil(STAGES[stage][1] * rate)))
+    if stop - start <= limit:
+        return [span]
+    fade = fade_length(rate, (start, stop), length)
+    return [(lo, hi, channels, edges) for lo, hi, edges in splice_parts((start, stop), limit, fade)]
+
+
+def splice_parts(span, limit, fade):
+    """Bound the splice size and keep fades at the original edges only. Even spacing avoids a short final sliver."""
+    start, stop = span
+    if stop - start <= limit:
+        yield start, stop, fade
+        return
+    count = (stop - start + limit - 1) // limit
+    cuts = np.linspace(start, stop, count + 1, dtype=np.int64).tolist()
+    for lo, hi in zip(cuts, cuts[1:]):
+        yield lo, hi, _part_fade((lo, hi), span, fade)
+
+
+def _part_fade(piece, span, fade):
+    """The original event's fade at the edges shared with this piece."""
+    return (fade[0] if piece[0] == span[0] else 0, fade[1] if piece[1] == span[1] else 0)
+
+
+def _mergeable(chunks, lo, hi, rate, stage):
+    """Merge only when both full context margins fit in the bounded chunk."""
+    if not chunks or stage == "inpaint":
+        return False
+    first, last, _ = chunks[-1]
+    return lo <= last and max(last, hi) - first <= MERGED_CHUNK_S * rate
 
 
 def azimuth_pad(rate):
@@ -193,9 +247,20 @@ def azimuth_pad(rate):
     return int(np.ceil(config.CATHAR_AZIMUTH_MAX_MS * rate / 1000.0)) if config.CATHAR_ENABLE_AZIMUTH else 0
 
 
-def _spans(stage, length, rate, channels):
+def _spans(stage, length, rate, channels, picked=None):
     """The stage's events as `(start, stop, channels)` in the audio's samples, widened by `azimuth_pad` (in the hybrid
-    `hybrid_pad`)."""
+    `hybrid_pad`); with `picked`, only those channels (a span left with none is dropped)."""
+    spans = _all_spans(stage, length, rate, channels)
+    return spans if picked is None else _only(spans, picked)
+
+
+def _only(spans, picked):
+    """`spans` on the `picked` channels only, a span left with none dropped."""
+    kept = [(start, stop, tuple(sorted(picked.intersection(chosen)))) for start, stop, chosen in spans]
+    return [span for span in kept if span[2]]
+
+
+def _all_spans(stage, length, rate, channels):
     pad = azimuth_pad(rate) if _HYBRID.get() is None else hybrid_pad(rate)
     ratio = rate / float(_ACTIVE.get()["sample_rate"])
     spans = []
@@ -209,7 +274,7 @@ def _spans(stage, length, rate, channels):
 def _span_args(stage, lo, spans, rate):
     if stage != "inpaint":
         return []
-    start, stop, _channels = spans[0]
+    start, stop = spans[0][:2]
     return ["--start-ms", f"{(start - lo) * 1000.0 / rate:.6f}", "--len-ms", f"{(stop - start) * 1000.0 / rate:.6f}"]
 
 
@@ -228,10 +293,10 @@ def _run_chunk(cathar_args, chunk_audio, rate, tmp_wav, task_desc):
 
 def _splice(out, repaired, lo, spans):
     """Writes the chunk's repaired samples back on the events' own samples and channels only (`out` an open file)."""
-    for start, stop, channels in spans:
+    for start, stop, channels, *part_fade in spans:
         rows = wav_blocks.read_rows(out, start, stop)
         picked = list(channels)
-        fade = fade_length(out.samplerate, (start, stop), out.frames)
+        fade = part_fade[0] if part_fade else fade_length(out.samplerate, (start, stop), out.frames)
         rows[:, picked] = crossfade(rows[:, picked], repaired[slice(start - lo, stop - lo)][:, picked], fade)
         wav_blocks.write_rows(out, start, rows)
 
@@ -240,26 +305,33 @@ def run_on_events(stage, cmd_args, input_wav, tmp_wav, task_desc, _total_duratio
     """A `_run_cathar_step` runner: `input_wav` with the stage run on each event chunk and only the events' samples
     spliced back, written to `tmp_wav`.
 
-    Streamed: the input is copied blockwise into `tmp_wav` (`wav_blocks.copy_float`); each chunk is read from the
-    copy and only its events' samples are written over it, so a long group file is never held whole. Reading the copy
-    keeps an earlier chunk's repair where inpaint's chunks (one per dropout) overlap; merged chunks never overlap, so
-    for the other stages it reads the input's own samples."""
+    The input is copied blockwise into `tmp_wav` (`wav_blocks.copy_float`). Only inpaint reads the copy, so a later
+    dropout sees the earlier repair. Other stages read the untouched source where bounded chunks share context."""
     rate = wav_blocks.copy_float(input_wav, tmp_wav)
-    args = [arg for arg in cmd_args if not str(arg).startswith(EVENTS_TAG)]
-    if STAGES[stage][1] is None:
-        _run_whole(stage, args, (input_wav, tmp_wav), task_desc)
-        return
+    # `cathar_declip_threshold_mode: detected` resolves its placeholder per channel: one run per distinct `-t`, each
+    # spliced on its own channels only (one `-t` for every channel left a lower clipping channel unrepaired).
+    stripped = [arg for arg in cmd_args if not str(arg).startswith(EVENTS_TAG)]
+    for args, picked in declip_threshold.channel_groups(stripped, input_wav):
+        runner = _run_whole if STAGES[stage][1] is None else _run_chunks
+        runner(stage, args, (input_wav, tmp_wav, picked), task_desc, rate)
+
+
+def _run_chunks(stage, args, paths, task_desc, rate):
+    """The stage on each event chunk of `tmp_wav`, only the events' samples (of the `picked` channels, all for None)
+    spliced back (`paths` is `(input_wav, tmp_wav, picked)`)."""
+    input_wav, tmp_wav, picked = paths
     with sf.SoundFile(str(input_wav)) as source, sf.SoundFile(str(tmp_wav), "r+") as out:
         length = source.frames
-        for lo, hi, spans in _chunks(_spans(stage, length, rate, source.channels), length, rate, stage):
-            chunk = wav_blocks.read_rows(out, lo, hi)
+        for lo, hi, spans in _chunks(_spans(stage, length, rate, source.channels, picked), length, rate, stage):
+            chunk = wav_blocks.read_rows(out if stage == "inpaint" else source, lo, hi)
             _splice(out, _run_chunk(args + _span_args(stage, lo, spans, rate), chunk, rate, tmp_wav, task_desc), lo, spans)
 
 
-def _run_whole(stage, args, paths, task_desc):
+def _run_whole(stage, args, paths, task_desc, _rate=None):
     """The stage on the whole of `input_wav`, its output's samples spliced into `tmp_wav` (a copy of the input) on
-    the events' own samples and channels only, one span at a time (`paths` is `(input_wav, tmp_wav)`)."""
-    input_wav, tmp_wav = paths
+    the events' own samples and channels only (of the `picked` channels, all for None), one span at a time (`paths`
+    is `(input_wav, tmp_wav, picked)`)."""
+    input_wav, tmp_wav, picked = paths
     cached = _cached_whole(args, input_wav)
     whole = cached or tmp_wav.with_name(f"{tmp_wav.stem}.whole_out.wav")
     try:
@@ -267,7 +339,7 @@ def _run_whole(stage, args, paths, task_desc):
             _run_into(args, input_wav, whole, task_desc)
         with sf.SoundFile(str(whole)) as repaired, sf.SoundFile(str(tmp_wav), "r+") as out:
             length = _checked_length(repaired, out, cached)
-            for start, stop, channels in _spans(stage, length, out.samplerate, out.channels):
+            for start, stop, channels in _spans(stage, length, out.samplerate, out.channels, picked):
                 _splice(out, wav_blocks.read_rows(repaired, start, stop), start, [(start, stop, channels)])
     finally:
         if cached is None:

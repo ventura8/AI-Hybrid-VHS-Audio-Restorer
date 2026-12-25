@@ -31,7 +31,7 @@ CLICK_RATIO = 12.0
 CLICK_REFRACTORY_S = 0.005
 # An impulse must also clear this level above 4 kHz: a denoiser that gates a pause to
 # -85 dBFS leaves dither-scale residue that stands 60x above its own floor and is not a
-# click anyone hears (measured on the APL output of the Tata tapes, -87..-90 dBFS).
+# click anyone hears (measured on the APL output of the Gold tapes, -87..-90 dBFS).
 CLICK_MIN_LEVEL_DBFS = -60.0
 # Oxide dropouts last 5-50 ms (docs/vhs_audio_defects_research.md 2.7); 10 ms frames see them,
 # and a run of two keeps a single-frame flicker of a denoiser from counting.
@@ -77,7 +77,7 @@ LRA_ABSOLUTE_GATE = -70.0
 LRA_RELATIVE_GATE = -20.0
 # Pauses, read on 20 ms frames the source calls quiet: how much the floor jumps about
 # (a denoiser's mask opening and closing, heard as the room switching off between words)
-# and whether what is left is low rumble or hiss. Measured on the Tata tapes: a source
+# and whether what is left is low rumble or hiss. Measured on the Gold tapes: a source
 # pause moves 3.8 dB (sd) and every denoiser 11-23 dB; APL left 100-500 Hz untouched
 # while taking 13 dB off 2-8 kHz (heard as dead pauses), cathar the reverse (heard as hiss).
 PAUSE_FRAME_S = 0.02

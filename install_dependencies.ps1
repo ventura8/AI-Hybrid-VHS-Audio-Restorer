@@ -66,7 +66,8 @@ if ($currentVersion -lt $minVersion -or $currentVersion -ge $maxVersionExclusive
     throw "Python version must be >= 3.12.0 and < 3.13.0. Found $currentVersion"
 }
 
-if (-not (Test-Path "$PSScriptRoot\.venv\Scripts\python.exe")) {
+# An environment without pip is one whose creation was cut short: creating it again completes it.
+if (-not (Test-Path "$PSScriptRoot\.venv\Scripts\python.exe") -or -not (Test-Path "$PSScriptRoot\.venv\Lib\site-packages\pip")) {
     Invoke-CheckedCommand "python" @("-m", "venv", ".venv")
     Write-Information "Created .venv virtual environment."
 }
@@ -81,6 +82,18 @@ if (-not (Test-Path $VenvPy)) {
     throw "Virtual environment interpreter not found at $VenvPy"
 }
 
+# A release package names its version in .installed_version. The copy in .venv says that setup finished for it; it goes
+# first and comes back last, so the launchers run a setup that failed midway again.
+$packageVersion = "$PSScriptRoot\.installed_version"
+$setupStamp = "$PSScriptRoot\.venv\.setup_version"
+$setupComplete = "$PSScriptRoot\.venv\.setup_complete"
+if (Test-Path $setupStamp) {
+    Remove-Item $setupStamp -Force
+}
+if (Test-Path $setupComplete) {
+    Remove-Item $setupComplete -Force
+}
+
 $resolvedPyVersion = & $VenvPy -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')"
 if ($LASTEXITCODE -ne 0) {
     throw "Failed to resolve virtual environment interpreter version."
@@ -93,12 +106,71 @@ if ($currentVersion -lt $minVersion -or $currentVersion -ge $maxVersionExclusive
 # 3. Install FFmpeg Setup (Portable & Enforced Local)
 Write-Information "`nStep 2: Checking local FFmpeg..."
 $localFFmpegPath = "$VenvScripts\ffmpeg.exe"
+$localFFprobePath = "$VenvScripts\ffprobe.exe"
+# 9.0.2, not 9.1: 9.1's new default AAC coder (nmr) moves every .mp4, .m4v, .ts and .m2ts output and
+# the AI ear did not confirm it (installer-tester skill). The DSP graphs' PCM is the same on both.
+$ffmpegPinVersion = "9.0.2"
 
-if (-not (Test-Path $localFFmpegPath)) {
-    Write-Information "Local FFmpeg not found. Downloading full portable build..."
+function Test-PinnedFFmpegVersion {
+    param([string]$Path, [string]$Version)
+    if (-not (Test-Path $Path)) {
+        return $false
+    }
+    $banner = (& $Path -version 2>$null | Select-Object -First 1)
+    return ([string]$banner -match ("version " + [regex]::Escape($Version) + "([^0-9.]|$)"))
+}
 
-    $url = "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip"
-    $urlFallback = "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip"
+# Replaces ffmpeg.exe and ffprobe.exe as a pair: both are staged beside their targets first, and
+# when ffprobe.exe cannot be replaced (locked by a running app) the previous ffmpeg.exe is restored
+# from its backup, so .venv never holds a mismatched pair.
+function Install-FFmpegPair {
+    param([string]$SourceDir, [string]$TargetDir)
+    $ffmpegTarget = Join-Path $TargetDir "ffmpeg.exe"
+    $ffprobeTarget = Join-Path $TargetDir "ffprobe.exe"
+    $ffmpegStaged = "$ffmpegTarget.new"
+    $ffprobeStaged = "$ffprobeTarget.new"
+    $ffmpegBackup = "$ffmpegTarget.bak"
+    $hadFFmpeg = Test-Path $ffmpegTarget
+    try {
+        Copy-Item (Join-Path $SourceDir "ffmpeg.exe") $ffmpegStaged -Force -ErrorAction Stop
+        Copy-Item (Join-Path $SourceDir "ffprobe.exe") $ffprobeStaged -Force -ErrorAction Stop
+        if ($hadFFmpeg) {
+            Copy-Item $ffmpegTarget $ffmpegBackup -Force -ErrorAction Stop
+        }
+        Move-Item $ffmpegStaged $ffmpegTarget -Force -ErrorAction Stop
+        try {
+            Move-Item $ffprobeStaged $ffprobeTarget -Force -ErrorAction Stop
+        }
+        catch {
+            Restore-FFmpegBackup -Target $ffmpegTarget -Backup $ffmpegBackup -HadOriginal $hadFFmpeg
+            throw "FFmpeg install failed: ffprobe.exe could not be replaced ($($_.Exception.Message)); the previous ffmpeg.exe was restored."
+        }
+    }
+    finally {
+        Remove-Item $ffmpegStaged, $ffprobeStaged, $ffmpegBackup -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Restore-FFmpegBackup {
+    param([string]$Target, [string]$Backup, [bool]$HadOriginal)
+    if ($HadOriginal) {
+        Move-Item $Backup $Target -Force -ErrorAction Stop
+    }
+    else {
+        Remove-Item $Target -Force -ErrorAction SilentlyContinue
+    }
+}
+
+$ffmpegCurrent = (Test-PinnedFFmpegVersion -Path $localFFmpegPath -Version $ffmpegPinVersion) -and
+(Test-PinnedFFmpegVersion -Path $localFFprobePath -Version $ffmpegPinVersion)
+
+if (-not $ffmpegCurrent) {
+    # Missing, or from an earlier pin: a present ffmpeg.exe used to be kept whatever its version,
+    # so existing installs stayed on old builds (9.0.1 under the 9.0.2 pin). Both are replaced.
+    Write-Information "Pinned FFmpeg $ffmpegPinVersion not found in .venv. Downloading portable build..."
+
+    $url = "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip"
+    $urlFallback = "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip"
     $expectedSha256 = "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"
     $zip = "$PSScriptRoot\ffmpeg.zip"
     $temp = "$PSScriptRoot\temp_ffmpeg"
@@ -125,6 +197,7 @@ if (-not (Test-Path $localFFmpegPath)) {
     }
 
     if ($actualSha256 -ne $expectedSha256) {
+        Remove-Item $zip -Force -ErrorAction SilentlyContinue
         throw "FFmpeg archive checksum mismatch. Expected $expectedSha256 but got $actualSha256"
     }
 
@@ -132,11 +205,10 @@ if (-not (Test-Path $localFFmpegPath)) {
     Expand-ZipToDirectory -Path $zip -DestinationPath $temp
 
     $bin = Get-ChildItem -Path $temp -Recurse -Filter "ffmpeg.exe" | Select-Object -ExpandProperty DirectoryName -First 1
-    if ([string]::IsNullOrWhiteSpace($bin)) {
-        throw "FFmpeg extraction failed: ffmpeg.exe was not found in the extracted archive."
+    if ([string]::IsNullOrWhiteSpace($bin) -or -not (Test-Path "$bin\ffprobe.exe")) {
+        throw "FFmpeg extraction failed: ffmpeg.exe and ffprobe.exe were not both found in the extracted archive."
     }
-    Copy-Item "$bin\ffmpeg.exe" $VenvScripts -Force
-    Copy-Item "$bin\ffprobe.exe" $VenvScripts -Force
+    Install-FFmpegPair -SourceDir $bin -TargetDir $VenvScripts
 
     Remove-Item $zip -Force
     Remove-Item $temp -Recurse -Force
@@ -144,7 +216,7 @@ if (-not (Test-Path $localFFmpegPath)) {
     Write-Information "FFmpeg installed to .venv\Scripts."
 }
 else {
-    Write-Information "Local FFmpeg already installed in .venv."
+    Write-Information "Pinned FFmpeg $ffmpegPinVersion already installed in .venv."
 }
 
 # 3b. Install Cathar Audio Restoration Toolkit (Local & Portable)
@@ -262,7 +334,7 @@ else {
 # 4. Install runtime dependencies with Poetry (verbose)
 Write-Information "`nStep 3: Installing runtime dependencies with Poetry..."
 Invoke-CheckedCommand $VenvPy @("-m", "pip", "install", "--upgrade", "pip")
-Invoke-CheckedCommand $VenvPy @("-m", "pip", "install", "poetry==2.5.2")
+Invoke-CheckedCommand $VenvPy @("-m", "pip", "install", "poetry==2.5.3")
 
 # Prevent Poetry from inheriting an unrelated active environment (for example, an external "venv").
 if ($env:VIRTUAL_ENV) {
@@ -422,21 +494,35 @@ New-Item -ItemType Directory -Force -Path "input" | Out-Null
 
 # 6. Create launcher
 Write-Information "Step 5: Creating launcher..."
+if (Test-Path $packageVersion) {
+    Copy-Item $packageVersion $setupStamp -Force
+}
+Set-Content -Path $setupComplete -Value "complete" -Encoding Ascii
 $batContent = @"
 @echo off
+setlocal
 set "SCRIPT_DIR=%~dp0"
 set "PYTHON_EXE=%SCRIPT_DIR%.venv\Scripts\python.exe"
-if not exist "%PYTHON_EXE%" (
-    echo Virtual environment not found. Setting up environment automatically...
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%install_dependencies.ps1"
-)
-if not exist "%PYTHON_EXE%" (
-    echo Failed to configure environment.
-    pause
-    exit /b 1
-)
-"%PYTHON_EXE%" "%SCRIPT_DIR%restore_audio_hybrid.py" %*
+set "NEEDS_SETUP="
+if not exist "%PYTHON_EXE%" set "NEEDS_SETUP=1"
+if not exist "%SCRIPT_DIR%.venv\.setup_complete" set "NEEDS_SETUP=1"
+rem An installed package names its version: a .venv set up for another one, or only half set up, is set up again.
+if exist "%SCRIPT_DIR%.installed_version" fc /b "%SCRIPT_DIR%.installed_version" "%SCRIPT_DIR%.venv\.setup_version" >nul 2>&1 || set "NEEDS_SETUP=1"
+if not defined NEEDS_SETUP goto run
+if defined SETUP_TRIED goto failed
+set "SETUP_TRIED=1"
+echo Setting up the environment automatically...
+rem Setup rewrites this file as its final step, so on success it is started afresh from the line already read.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%install_dependencies.ps1" && "%~f0" %*
+:failed
+echo Failed to configure environment.
 pause
+exit /b 1
+:run
+"%PYTHON_EXE%" "%SCRIPT_DIR%restore_audio_hybrid.py" --no-pause %*
+set RC=%ERRORLEVEL%
+pause
+exit /b %RC%
 "@
 Set-Content -Path "start.bat" -Value $batContent -Encoding Ascii
 

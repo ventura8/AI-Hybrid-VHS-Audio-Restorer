@@ -9,7 +9,7 @@ import pytest
 
 from modules import config, event_log
 
-TRACK = Path("D:/tapes/.temp_work_Vaccin 1990/apl/preconditioned.wav")
+TRACK = Path("D:/tapes/.temp_work_HT10 copy/apl/preconditioned.wav")
 
 
 @pytest.fixture(name="log_dir")
@@ -38,7 +38,7 @@ def test_the_log_is_off_unless_the_environment_names_a_folder(monkeypatch, tmp_p
 
 def test_a_work_file_is_named_after_its_tape_and_any_other_after_itself():
     """The `.temp_work_<stem>` folder names the tape."""
-    assert event_log.recording_name(TRACK) == "Vaccin 1990"
+    assert event_log.recording_name(TRACK) == "HT10 copy"
     assert event_log.recording_name(Path("D:/tapes/clip.wav")) == "clip"
 
 
@@ -51,7 +51,7 @@ def test_sample_spans_become_seconds_to_the_microsecond():
 
 def test_the_record_path_is_safe_for_a_file_name(log_dir, monkeypatch):
     """Spaces and separators become underscores; an empty name is 'unnamed'."""
-    expected = log_dir / "sibilant_guard__Vaccin_1990__auto_pure_linear__preconditioned.json"
+    expected = log_dir / "sibilant_guard__HT10_copy__auto_pure_linear__preconditioned.json"
     assert event_log.record_path("sibilant guard", TRACK) == expected
     assert event_log.record_path("", Path("x/.wav")) == log_dir / "unnamed__.wav__auto_pure_linear__.wav.json"
     monkeypatch.delenv(event_log.ENV_VAR)
@@ -65,14 +65,14 @@ def test_two_modes_on_one_tape_keep_a_record_each(log_dir, monkeypatch):
     second = event_log.write_skip("pause_floor", TRACK, "switched off")
     assert first != second
     assert [_read(path)["mode"] for path in (first, second)] == ["auto_pure_linear", "cathar"]
-    assert len(list(log_dir.glob("pause_floor__Vaccin_1990__*__preconditioned.json"))) == 2
+    assert len(list(log_dir.glob("pause_floor__HT10_copy__*__preconditioned.json"))) == 2
 
 
 def test_a_missing_mode_reads_unknown(monkeypatch):
     """A configuration without a mode still names the record."""
     monkeypatch.setattr(config, "PROCESS_MODE", "")
     assert event_log.process_mode() == "unknown"
-    assert event_log.record_name("loudnorm", TRACK) == "loudnorm__Vaccin_1990__unknown__preconditioned.json"
+    assert event_log.record_name("loudnorm", TRACK) == "loudnorm__HT10_copy__unknown__preconditioned.json"
 
 
 def test_values_json_cannot_hold_are_written_plainly(tmp_path):
@@ -95,7 +95,7 @@ def test_spans_are_written_with_the_thresholds_and_the_track(log_dir):
     path = event_log.write_spans("plosive_tamer", TRACK, [(4410, 8820)], 44100, excess_db=12.0)
     record = _read(path)
     assert path.parent == log_dir
-    assert (record["stage"], record["recording"], record["schema"]) == ("plosive_tamer", "Vaccin 1990", event_log.SCHEMA)
+    assert (record["stage"], record["recording"], record["schema"]) == ("plosive_tamer", "HT10 copy", event_log.SCHEMA)
     assert (record["rate"], record["count"], record["excess_db"], record["events_s"]) == (44100, 1, 12.0, [[0.1, 0.2]])
 
 

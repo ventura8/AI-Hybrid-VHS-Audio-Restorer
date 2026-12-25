@@ -115,17 +115,17 @@ def test_score_round_launches_at_most_parallel_scorers_at_once(tmp_path):
 def test_drop_cache_entries_removes_the_scored_outputs_entries_and_keeps_the_sources(tmp_path):
     from modules.ear import audio_io
 
-    wav = tmp_path / "cands" / "abc" / "soti.wav"
+    wav = tmp_path / "cands" / "abc" / "ht08.wav"
     wav.parent.mkdir(parents=True)
     wav.write_bytes(b"RIFF")
     cache = tmp_path / "cache"
     cache.mkdir()
     output_key, source_key = audio_io.file_key(wav), "0123456789abcdef"
-    for name in (f"{output_key}_219_16000.npy", f"{output_key}_dcfree.wav", f"{source_key}_219_16000.npy", f"{source_key}_soti.wav"):
+    for name in (f"{output_key}_219_16000.npy", f"{output_key}_dcfree.wav", f"{source_key}_219_16000.npy", f"{source_key}_ht08.wav"):
         (cache / name).write_bytes(b"x")
-    scoring._drop_cache_entries(tmp_path, "abc", "soti")
-    scoring._drop_cache_entries(tmp_path, "missing", "soti")
-    assert sorted(p.name for p in cache.iterdir()) == [f"{source_key}_219_16000.npy", f"{source_key}_soti.wav"]
+    scoring._drop_cache_entries(tmp_path, "abc", "ht08")
+    scoring._drop_cache_entries(tmp_path, "missing", "ht08")
+    assert sorted(p.name for p in cache.iterdir()) == [f"{source_key}_219_16000.npy", f"{source_key}_ht08.wav"]
 
 
 def test_knobs_a_switch_makes_inert_are_not_proposed():
@@ -184,6 +184,6 @@ def test_judge_keeps_the_constraints_in_the_vetoed_pass():
 
 
 def test_the_loop_defaults_to_the_v4_grid():
-    """The self-driving loop judges with tata_v4 unless told otherwise."""
+    """The self-driving loop judges with gold_v4 unless told otherwise."""
     args = at._parse_args(["--engine", "cathar", "--tapes", "tapes.json"])
-    assert args.grid == at.DEFAULT_GRID == at.Path("scripts/tune_grids/tata_v4.yaml")
+    assert args.grid == at.DEFAULT_GRID == at.Path("scripts/tune_grids/gold_v4.yaml")

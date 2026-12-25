@@ -40,8 +40,14 @@ def test_errors_fail(tmp_path):
 
 
 def test_an_excluded_file_is_skipped_in_either_slash_style(tmp_path):
-    payload = {"scripts\\tune_restoration.py": [_block("f", "C", 12)], "./scripts/validate_fixture_realism.py": [_block("g", "B", 9)]}
+    payload = {"scripts\\batch_restore.py": [_block("f", "C", 12)], "./scripts/ablate_apl_chain.py": [_block("g", "B", 9)]}
     assert radon_cc_gate.main([_report(tmp_path, payload)]) == 0
+
+
+def test_tuner_has_no_legacy_exemption():
+    path = "scripts/tune_restoration.py"
+    assert not radon_cc_gate.is_excluded(path)
+    assert _ranks(cc_visit((REPO / path).read_text(encoding="utf-8"))) == {"A"}
 
 
 def test_missing_report(tmp_path):

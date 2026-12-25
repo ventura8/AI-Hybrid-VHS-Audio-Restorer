@@ -36,8 +36,8 @@ def _report(tmp_path, base, new):
 def test_worse_reads_bounds_and_moves():
     spec = GRID["constraints"]["dsp.hiss_pump_db.output.median"]
     assert tally.worse(spec, 10.0, 13.0) == "bound"
-    assert tally.worse(spec, 13.0, 13.5) is None
-    assert tally.worse(spec, 13.0, 16.5) == "move"
+    assert tally.worse(spec, 13.0, 13.005) is None
+    assert tally.worse(spec, 13.0, 13.5) == "bound"
     assert tally.worse(GRID["constraints"]["dsp.kept_hf_db.output.median"], -1.0, -2.5) == "move"
 
 
@@ -141,8 +141,15 @@ def test_fixture_groups():
 
 
 def test_rv2_summary():
-    pair = {"S": {"lsd_db": 5.0, "residual_noise_db": -30.0}, "P": {"lsd_db": 5.5, "residual_noise_db": -31.0}}
-    line = tally.rv2_summary({"mid03_speech_m15": pair, "mid04_speech_m15": {"S": pair["S"]}}, 4)
+    pair = {
+        "S": {"lsd_db": 5.0, "residual_noise_db": -30.0, "alignment": {"status": "ok"}},
+        "P": {"lsd_db": 5.5, "residual_noise_db": -31.0, "alignment": {"status": "ok"}},
+    }
+    unaligned = {"S": pair["S"], "P": {**pair["P"], "alignment": {"status": "abstained"}}}
+    line = tally.rv2_summary(
+        {"mid03_speech_m15": pair, "mid04_speech_m15": {"S": pair["S"]}, "mid05_speech_m15": unaligned},
+        4,
+    )
     assert line.startswith("rv2: 1 multi-scene fixtures scored (4 one-scene identical); LSD further on 1, closer on 0")
     assert "speech LSD +0.50 noise -1.00" in line
     assert tally.rv2_summary({}, 0).endswith("closer on 0")
@@ -178,6 +185,7 @@ def test_main_runs_the_named_steps(tmp_path, monkeypatch):
     ran = []
     monkeypatch.setattr(driver, "wait_idle", lambda ctx, no_wait: ran.append(("wait", no_wait)))
     monkeypatch.setattr(driver, "step_ia", lambda ctx, out, tag, presets, args: ran.append(("ia", tag, Path(out).name)))
+    (tmp_path / "config.yaml").write_text("process_mode: auto\n", encoding="utf-8")
     driver.main(["apl_v10", "--steps", "ia", "--no-wait", "--work-root", str(tmp_path), "--incumbent-repo", str(tmp_path)])
     assert ran == [("wait", True), ("ia", "apl_v10", "apl_v10")]
     assert "done" in (tmp_path / "confirm.log").read_text(encoding="utf-8")

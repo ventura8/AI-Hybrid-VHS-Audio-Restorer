@@ -20,7 +20,8 @@ def _long(tmp_path, channels=2):
 def _workers(parts, need_gb, available):
     with patch.object(cathar_declip_split, "physical_cores", return_value=8):
         with patch.object(cathar_declip_split, "available_ram_gb", return_value=available):
-            return cathar_declip_split.worker_count(parts, need_gb)
+            with patch.object(cathar_declip_split, "commit_headroom_gb", return_value=None):
+                return cathar_declip_split.worker_count(parts, need_gb)
 
 
 def test_worker_count_follows_cores_and_free_ram():

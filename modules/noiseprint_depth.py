@@ -32,7 +32,7 @@ clip's own stage input, the 159 speech-profile hunt clips): at D = 20, 'scale' l
 falls from 5.49 / 3.23 dB (failing / passing) to 1.70 / 1.66 ('scale') and 0.11 / 0.30
 ('drop'); at D = 13, 38 and 22 still fail, none new. A print deep enough is handed on
 untouched, so its command lines and its bytes are the chain's without the guard. The four
-local Tata tapes' stitched pauses sit only 13.7-16.9 dB under their loud frames: at 20 the
+local Gold tapes' stitched pauses sit only 13.7-16.9 dB under their loud frames: at 20 the
 guard fires on all four and the denoise removes about half the noise ('scale') or none
 ('drop'); at 13 all four keep their bytes. Off by default (0); cathar mode alone reads the keys.
 
@@ -41,7 +41,7 @@ re-read with the harness at 03afd4a (53 fail at the stage): at D = 13, 30 still 
 'scale' (14 on 'drop'), one passing clip starts failing, and the hiss floor under the programme
 comes down 10.6 / 9.5 dB (failing / passing; shipped 14.1 / 10.7, 'scale' 9.3 / 8.8, 'drop'
 2.1 / 4.6). The quantile print does not depend on D, so at 20 it still leaves 30 ('scale' 17,
-'drop' 9). The four Tata tapes keep their bytes at 13; at 20 they get the quantile method's.
+'drop' 9). The four Gold tapes keep their bytes at 13; at 20 they get the quantile method's.
 """
 
 import json

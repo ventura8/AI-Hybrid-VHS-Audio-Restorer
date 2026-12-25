@@ -68,7 +68,7 @@ STAGE_FAILURES = (OSError, RuntimeError, ValueError, MemoryError)
 # The reference-SNR suppressor's noise (`quantile_noise_profile`): per bin, the 5th percentile
 # over the whole recording of the 16-frame (0.37 s) moving mean of the channel-mean power, the
 # quantile print's estimator (`noiseprint_quantile`) read in power on this grid. The quietest
-# stretch above holds speech on a speech tape: on the four Tata tapes it read 13-25 dB over the
+# stretch above holds speech on a speech tape: on the four Gold tapes it read 13-25 dB over the
 # floor of their true pauses below 8 kHz (0-3 dB over it at 12-16 kHz), and a gain read against
 # it took the loud programme over 3 kHz down 4 dB. The quantile read that floor within -2.7 to
 # +2.2 dB per band before its bias; a 16-frame mean's 5th percentile sits 2.3 dB under the mean
@@ -79,12 +79,12 @@ QUANTILE_BIAS_DB = 2.0
 # With no 0.37 s of hiss alone in 5 % of the windows (dense music) the print learns the programme,
 # and a gain read against it takes the programme down: a fixture of 0.3 s bursts and 0.2 s gaps
 # lost 15 dB of its partials. Such a print sits close under the loud frames: over 300-3000 Hz the
-# loud frames' P90 stood 24.7-31.9 dB over the print on the four Tata tapes and 32.5 on bursts with
+# loud frames' P90 stood 24.7-31.9 dB over the print on the four Gold tapes and 32.5 on bursts with
 # a 0.8 s pause every 3 s, 3.8 on the gapless bursts and 1.7-58.6 on the twelve music clips. Under
 # MIN_DEPTH_DB the suppressor does not run. On the IA hunt's 15 s clips (CPU replay, 2026-10-17) a
 # print 18-23 dB down still held programme often enough to matter: on 37 such clips the loud HF fell
 # more than 1 dB on 11 and a v4 guard newly tripped on 4, against 9 and 5 of the 63 clips at 23 dB and
-# over, for the same share of clear hiss wins (8 and 14, 22 % each). 23 dB keeps every Tata tape.
+# over, for the same share of clear hiss wins (8 and 14, 22 % each). 23 dB keeps every Gold tape.
 DEPTH_BAND_HZ = (300.0, 3000.0)
 DEPTH_LOUD_PERCENTILE = 90.0
 MIN_DEPTH_DB = 23.0
@@ -100,9 +100,9 @@ RELEASE_SPAN_DB = 6.0
 RELEASE_SMOOTH = np.ones(3) / 3.0
 # The release's reference, the pause print (2026-10-21): per bin, the median of the PAUSE_SMOOTH_FRAMES-frame moving
 # mean over the source's pause frames (frame power at or under its PAUSE_PERCENTILE frame plus PAUSE_MARGIN_DB), never
-# under the print. Vaccin's MP3 coder drops 10-16 kHz in its speech frames, so the whole-file print's 5th percentile
+# under the print. HT10's MP3 coder drops 10-16 kHz in its speech frames, so the whole-file print's 5th percentile
 # sat 11.7 dB under the hiss its pauses hold, the residual hiss stood over it and the release gave it back (the APL
-# v9 loop's round 4: hiss under Vaccin's speech +2.18 dB over its masked threshold). The coder keeps the hiss in the
+# v9 loop's round 4: hiss under HT10's speech +2.18 dB over its masked threshold). The coder keeps the hiss in the
 # pauses. Under PAUSE_MIN_WINDOWS pause windows the release reads against the print.
 PAUSE_PERCENTILE = 15.0
 PAUSE_MARGIN_DB = 3.0
@@ -187,6 +187,16 @@ def reference_noise(source_wav):
     """`(noise power per bin, depth in dB)` from the whole recording: the quantile print (QUANTILE_* above) and how far
     the live frames' DEPTH_LOUD_PERCENTILE stands over it in DEPTH_BAND_HZ; `(None, None)` under the print's minimum of
     live windows."""
+    from . import two_pass_stage_share as share
+
+    if share.active():
+        key = share.key_of(share.file_digest(source_wav), "reference_noise", QUANTILE, QUANTILE_SMOOTH_FRAMES, QUANTILE_BIAS_DB)
+        return share.through_print(key, lambda: _reference_noise_now(source_wav))
+    return _reference_noise_now(source_wav)
+
+
+def _reference_noise_now(source_wav):
+    """`reference_noise` without the two-pass share."""
     acc = noiseprint_quantile.MovingQuantile(bins=FRAME // 2 + 1, smooth=QUANTILE_SMOOTH_FRAMES, scale=10.0)
     levels = []
     with sf.SoundFile(str(source_wav)) as source:

@@ -7,9 +7,13 @@ Called by `modules/historical_music_denoise.py` as
 
 The processing is upstream's `inference.py`: 44.1 kHz, a 2048-sample Hamming STFT with a
 512 hop, 5 s segments (the training length) overlapped by 2048 samples and crossfaded with
-Hann halves. Two changes, both for the restorer: every channel is denoised on its own
-(upstream averages a stereo file to mono), and the result is resampled back to the input's
-rate and written as 32-bit float at the input's length.
+Hann halves. Three changes, all for the restorer: every channel is denoised on its own
+(upstream averages a stereo file to mono); each 5 s segment is predicted inside a window
+holding `CONTEXT` (8 s) of the real signal either side where the file has it (the plan's
+rule for neural models; the U-Net is fully convolutional in time, so a longer window is a
+valid input, and upstream's bare segments left a sample by a segment's edge 23 ms of context
+on that side), and only the segment's own samples are kept; and the result is resampled back
+to the input's rate and written as 32-bit float at the input's length.
 """
 
 import os
@@ -26,6 +30,12 @@ WIN_SIZE = 2048
 HOP_SIZE = 512
 SEGMENT = MODEL_RATE * 5
 OVERLAP = 2048
+# Real context either side of each segment, and the longest window it is predicted in (zero-padded only past the file).
+CONTEXT = MODEL_RATE * 8
+WINDOW = SEGMENT + 2 * CONTEXT
+# The shortest window the U-Net takes: its six stride-2 encoder levels mirror-pad the frame axis, which fails on 32 hops
+# or fewer (every length of 1-32 hops raised InvalidArgumentError in the tool's venv; 33 to 200 hops ran).
+MIN_WINDOW = 33 * HOP_SIZE
 UNET_ARGS = types.SimpleNamespace(
     activation="elu",
     use_SAM=True,
@@ -60,7 +70,7 @@ def _istft(tf, data):
 
 
 def denoise_segment(tf, model, segment):
-    """One 5 s segment through the model's second (final) stage."""
+    """One window (a segment and its context) through the model's second (final) stage."""
     spec = _stft(tf, tf.constant(segment, dtype=tf.float32))
     pred = model.predict(spec[None], verbose=0)[0][0]
     return _istft(tf, tf.constant(pred))[: len(segment)]
@@ -71,20 +81,21 @@ def _starts(length):
     return list(range(0, max(length - OVERLAP, 1), SEGMENT - OVERLAP))
 
 
+def context_span(start, length):
+    """`(lo, hi)`: the model samples of the segment at `start` with `CONTEXT` either side, clipped to the file."""
+    return max(0, start - CONTEXT), min(length, start + SEGMENT + CONTEXT)
+
+
 def denoise_channel(tf, model, audio):
-    """One channel at 44.1 kHz, upstream's segmentation and Hann crossfades."""
-    window = np.hanning(2 * OVERLAP)
+    """One channel at 44.1 kHz, upstream's segmentation and Hann crossfades, each segment predicted in its context."""
     out = np.zeros(len(audio), dtype=np.float64)
     starts = _starts(len(audio))
     for index, start in enumerate(starts):
-        segment = np.zeros(SEGMENT, dtype=np.float32)
-        piece = audio[start:][:SEGMENT]
-        segment[: len(piece)] = piece
-        pred = denoise_segment(tf, model, segment)[: len(piece)].astype(np.float64)
-        if index > 0:
-            pred[:OVERLAP] *= window[:OVERLAP]
-        if index < len(starts) - 1:
-            pred[-OVERLAP:] *= window[OVERLAP:]
+        lo, hi = context_span(start, len(audio))
+        count = min(SEGMENT, len(audio) - start)
+        pred = _segment_prediction(
+            lambda segment: denoise_segment(tf, model, segment), audio[lo:hi], (start - lo, count), index, len(starts)
+        )
         out[start:][: len(pred)] += pred
     return out
 
@@ -132,7 +143,17 @@ def write_denoised(input_wav, output_wav, denoise):
         restored = _resample(denoise(at_model), MODEL_RATE, rate)[:frames]
         del at_model
         out[: len(restored), channel] = restored
-    sf.write(str(output_wav), out, rate, subtype="FLOAT")
+    sf.write(str(output_wav), out, rate, subtype="FLOAT", format=_sf_format(frames, info.channels))
+
+
+# A RIFF WAV's sizes are 32-bit: past them the output is written as RF64 (as modules/wav_rf64.py chooses).
+RIFF_SIZE_MAX = 0xFFFFFFFF
+HEADER_ROOM = 1 << 20
+
+
+def _sf_format(frames, channels):
+    """ "WAV" while `frames` x `channels` float32 samples fit a RIFF header, else "RF64"."""
+    return "RF64" if int(frames) * int(channels) * 4 > RIFF_SIZE_MAX - HEADER_ROOM else "WAV"
 
 
 # resample_poly's filter reaches `RESAMPLE_HALF_TAPS * max(up, down)` upsampled samples either side of each output.
@@ -196,12 +217,22 @@ class _Tail:
         self.data, self.base = self.data[cut:], self.base + cut
 
 
-def _segment_prediction(denoise, piece, index, count):
-    """One segment's windowed prediction, as `denoise_channel` makes it."""
+def window_length(span):
+    """The window a `span`-sample piece is predicted in: the piece rounded up to whole STFT hops, never over `WINDOW`,
+    so a short file or an edge segment is not padded out to 21 s of zeros, and never under `MIN_WINDOW`, the shortest
+    window the model takes."""
+    return min(WINDOW, max(MIN_WINDOW, -(-int(span) // HOP_SIZE) * HOP_SIZE))
+
+
+def _segment_prediction(denoise, piece, core, index, count):
+    """One segment's windowed prediction: `piece` (the segment with its context) zero-padded to `window_length`,
+    `denoise`d, and the `core` `(offset, length)` of the segment itself kept and Hann-faded where it overlaps its
+    neighbours."""
     window = np.hanning(2 * OVERLAP)
-    segment = np.zeros(SEGMENT, dtype=np.float32)
-    segment[: len(piece)] = piece
-    pred = np.asarray(denoise(segment))[: len(piece)].astype(np.float64)
+    padded = np.zeros(window_length(len(piece)), dtype=np.float32)
+    padded[: len(piece)] = piece
+    offset, length = core
+    pred = np.asarray(denoise(padded))[slice(offset, offset + length)].astype(np.float64)
     if index > 0:
         pred[:OVERLAP] *= window[:OVERLAP]
     if index < count - 1:
@@ -228,10 +259,12 @@ class _Stream:
         return read
 
     def model_piece(self, channel, start):
-        """The model-rate input of the segment at `start`, float32 as `write_denoised` takes it."""
-        count = min(SEGMENT, self.length - start)
+        """The model-rate input of the segment at `start` with its context, float32 as `write_denoised` takes it, and
+        the segment's `(offset, length)` in it."""
+        lo, hi = context_span(start, self.length)
         rates = (self.rate, MODEL_RATE)
-        return resampled_range(self._input(channel), self.frames, rates, start, count).astype(np.float32)
+        piece = resampled_range(self._input(channel), self.frames, rates, lo, hi - lo).astype(np.float32)
+        return piece, (start - lo, min(SEGMENT, self.length - start))
 
     def emit(self, final):
         """Writes every output row whose model samples are final up to `final` (`self.length`: all of them)."""
@@ -266,9 +299,9 @@ class _Stream:
 
 
 def write_streamed(input_wav, output_wav, denoise):
-    """`write_denoised` block by block: each 5 s segment of every channel taken to the model's rate from whole
-    resampling periods around it, `denoise`d (one zero-padded `SEGMENT` in, its prediction out), overlap-added in
-    float64 and brought back to the input's rate as soon as its samples are final. Holds about a segment per channel;
+    """`write_denoised` block by block: each 5 s segment of every channel and its `CONTEXT` taken to the model's rate
+    from whole resampling periods around them, `denoise`d (one zero-padded `window_length` in, the segment's prediction
+    out), overlap-added in float64 and brought back to the input's rate as soon as its samples are final. Holds about a window per channel;
     the samples are `write_denoised`'s with `denoise_channel` on the same `denoise`."""
     info = sf.info(str(input_wav))
     with (
@@ -279,7 +312,8 @@ def write_streamed(input_wav, output_wav, denoise):
         starts = _starts(stream.length)
         for index, start in enumerate(starts):
             for channel, tail in enumerate(stream.tails):
-                tail.add(start, _segment_prediction(denoise, stream.model_piece(channel, start), index, len(starts)))
+                piece, core = stream.model_piece(channel, start)
+                tail.add(start, _segment_prediction(denoise, piece, core, index, len(starts)))
             stream.emit(starts[index + 1] if index + 1 < len(starts) else stream.length)
 
 

@@ -7,6 +7,8 @@ the Antigravity agent system.
 
 - [code-linter/SKILL.md](code-linter/SKILL.md): Linting, static analysis, TOML
   formatting, PowerShell analysis, security audits, and Radon metrics.
+- [coderabbit-review-wave/SKILL.md](coderabbit-review-wave/SKILL.md): Checking
+  and resolving a whole CodeRabbit review wave, then validating on hardware.
 - [pipeline-runner/SKILL.md](pipeline-runner/SKILL.md): Local pipeline execution
   (`./run_pipeline_locally.sh` on Linux/macOS, `./run_pipeline_locally.ps1` on
   Windows) and failure diagnosis.
@@ -32,12 +34,12 @@ the Antigravity agent system.
 - [prepare-release/SKILL.md](prepare-release/SKILL.md): Version bumping,
   changelog curation, release documentation, and commit message preparation.
 - [installer-tester/SKILL.md](installer-tester/SKILL.md): End-user Windows
-  installation scripts and CUDA runtime provisioning.
+  installation scripts, CUDA runtime provisioning, and package upgrades.
 - [hardware-validation/SKILL.md](hardware-validation/SKILL.md): Deterministic
   Piper fixture generation, accelerator audit, and opt-in hardware validation.
 - [output-quality-harness/SKILL.md](output-quality-harness/SKILL.md): The "AI
   human ear": listener-like scoring, calibration, real-tape tuning and the
-  self-driving loop that asks the user only at its plateau. Ear v3 adds the
+  self-driving loop, whose plateau the ear alone confirms. Ear v3 adds the
   capture profile and the balance, absolute-sibilance, pause-residual,
   gain-ride, sync and time-base readings (R12,
   `restoration_quality/timebase_metrics.py`: DTW holds, 40 ms plateaus and
@@ -133,8 +135,41 @@ the Antigravity agent system.
     `scripts/confirm_presets_tally.py` and its process plumbing in
     `scripts/confirm_presets_plumbing.py` (a command that exits 0xC0000142
     is retried) and its resume of a render short of commit in
-    `scripts/confirm_presets_resume.py`; `--rv2-root` runs its rv2 step
-    on a joined set;
+    `scripts/confirm_presets_resume.py`; an input the app skips ("nothing
+    to restore") is counted in `render_skips.json`, not failed
+    (`scripts/confirm_presets_skips.py`); `--rv2-root` runs its rv2 step
+    on a joined set; a one-scene tape's render is reused across defect-map
+    screens when `two_pass_one_scene_regions` is off
+    (`scripts/confirm_presets_local_skip.py`), `--mode cathar`
+    renders both sides in cathar (`scripts/confirm_presets_mode.py`), and
+    the idle wait lists processes off Windows with psutil
+    (`scripts/confirm_presets_processes.py`);
+  - `scripts/render_receipts.py` (a module of the confirmation and tuning
+    drivers): keeps the output of a failed or unfinished batch out of their
+    caches until a retry succeeds;
+  - `scripts/fallback_renders.py` (a module of the confirmation driver and
+    its report): finds the renders whose log says they fell back to the
+    single pass, so they are refused and rendered again;
+  - `scripts/measure_verified_repair.py`
+    (`python -m scripts.measure_verified_repair --clean-root DIR`): verified
+    repair alone on synthetic defects, scored against the clean audio (CPU,
+    no engine; `--detected` uses the real defect map). It paints the defects
+    with `scripts/measure_verified_inject.py` and scores them with
+    `scripts/measure_verified_score.py`;
+  - `scripts/make_realistic_fixtures_v2.py --breathing-v2 N`: the opt-in
+    `breathing_v2` class (audible compander breathing, 6-12 dB) that
+    realistic-v2's `breathing` cannot show; every other fixture keeps its
+    bytes;
+  - `scripts/check_two_pass_identity.py`: renders given clips in a
+    baseline checkout and this one (`--baseline`, `--clips`, `--out`),
+    compares decoded samples, and reports two-pass per-step seconds;
+  - `scripts/region_select_study.py` (`python -m scripts.region_select_study`):
+    `two_pass_region_select` studied offline on stored whole-tape renders: per
+    group the ear's pick (`judge.prefer_over`, incumbent fallback), the winners
+    blended by `modules/region_blend.py`, the blend judged against the
+    incumbent; run with `AI_RESTORE_LISTENER=user`. On 2026-12-07 it kept the
+    incumbent in all 16 Gold groups (every closer candidate took soft programme,
+    `hiss_prog_kept_soft_db`);
   - `scripts/make_realistic_joined_v2.py`
     (`python -m scripts.make_realistic_joined_v2 --drop-one-scene`):
     `artifacts/realistic-v2-joined`, two or three realistic-v2 fixtures end
@@ -150,8 +185,15 @@ the Antigravity agent system.
     `D:/ai_restore_work`): a dry run proposing
     `modules/control_curves.py` table offsets from stored two-pass
     `result.json` verdicts per route and source hiss class; writes nothing;
+  - `scripts/control_cell_census.py` (`--tapes`, `--work`, `--md`,
+    `--json`): pass 1 alone (CPU, low priority, one tape at a time) on a
+    tape list, counting the rows of each route x audibility cell under the
+    relative and the ear binning, and the scenes pass 1 finds;
   - `scripts/tune_control_curves.py` (`--engine`, `--tapes`, `--corpus`,
-    `--out`, `--apply-to FILE`): searches that table cell by cell with the
+    `--out`, `--table`, `--cells` (`auto`: the census's order), `--census`,
+    `--audibility ear|relative`, `--knobs`, `--directions`,
+    `--apply-to FILE`): judges the proposed table against v1.5.1, then
+    searches that table cell by cell with the
     loop's round and the ear, each step held on a disjoint IA slice, until a
     quiet pass; writes `two_pass_control_table`;
   - `scripts/autotune_corpus.py` (a module of the self-driving loop): the
@@ -162,7 +204,7 @@ the Antigravity agent system.
   - ear v4 (2026-10-12, the user's rule: be very critical of VHS hiss under
     the programme and in the pauses): the hiss readings
     (`restoration_quality/hiss_floor.py`, `hiss_programme.py`,
-    `hiss_pause.py`), the grids `scripts/tune_grids/tata_v4.yaml` and
+    `hiss_pause.py`), the grids `scripts/tune_grids/gold_v4.yaml` and
     `music_v4.yaml` (the loop's and the sweep's default) with their `tie`
     bands and `constraints:`, and the hiss degradations
     (`scripts/degradations_hiss.py`);

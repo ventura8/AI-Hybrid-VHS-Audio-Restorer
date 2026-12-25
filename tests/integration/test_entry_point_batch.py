@@ -46,6 +46,7 @@ def test_process_files_uses_children_for_several_files_and_several_jobs(monkeypa
 
 
 def test_auto_sizes_the_batch_to_the_hardware(capsys, monkeypatch):
+    monkeypatch.setattr("modules.config.TWO_PASS_ENABLE", False)
     monkeypatch.setattr(restore_audio_hybrid, "TWO_PASS_ENABLE", False)
     monkeypatch.setattr(restore_audio_hybrid, "BATCH_JOBS", "auto")
     monkeypatch.setattr(restore_audio_hybrid, "PROCESS_MODE", "auto")

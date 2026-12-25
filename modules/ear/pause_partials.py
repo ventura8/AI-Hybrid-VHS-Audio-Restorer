@@ -3,7 +3,7 @@
 On a choir tape R4's true pauses (`pause_metrics.true_pause_mask`: the quiet frames inside
 DSP-VAD non-speech runs of 200 ms or more) hold soft singing and choir reverb as well as hiss,
 and the 3 dB test against the stationary hiss (`hiss_pause.silent_rows`) cannot tell them
-apart: on Gaudeamus5 the Mel-RoFormer kept the source's 500-3000 Hz power within 4 dB in runs
+apart: on HT17 the Mel-RoFormer kept the source's 500-3000 Hz power within 4 dB in runs
 holding 927 of the 2,369 true-pause frames (singing, 36.8-92.4 s) and emptied the others by
 8 dB or more, and the pause reading read that kept singing as hiss (APL frame fill 21.67 at
 the tail, with the reference suppressor 6.43: a render that deleted the singing won). Neither
@@ -31,7 +31,7 @@ run of the window that holds true-pause frames, on the source:
    to 0.77 without this step, 8 of 9 hiss-only runs over 0.3, and at most 0.25 with it;
    excluding the file's tone bins instead (a 1 dB bump over the 7-bin median, or bins steadier
    than noise) left 6-7 flagged. Subtracting the pattern unfitted gave every hiss-only run of a
-   choir tape the same negative copy of its recurring pitches (56 % of Gaudeamus5's emptied
+   choir tape the same negative copy of its recurring pitches (56 % of HT17's emptied
    frames flagged); a fitted regression gains nothing on hiss;
 5. r, the Pearson correlation of the two residuals. On hiss r scatters around 0 with sd
    0.094-0.099 whatever the run's length (synthetic tape hiss, 4-40 frames, p99.9 0.27-0.28,
@@ -39,19 +39,19 @@ run of the window that holds true-pause frames, on the source:
    leaves the mask.
 
 Short runs hold too few frames to lift weak partials over the noise of each half: on
-Gaudeamus5 r read 0.15-0.5 on the sung runs of 4-6 frames, 0.44-0.60 on 13-17 and 0.72-0.84
+HT17 r read 0.15-0.5 on the sung runs of 4-6 frames, 0.44-0.60 on 13-17 and 0.72-0.84
 on 33-37. A window whose sung runs held half its true-pause frames or more is a sung passage,
 and its runs too short to be told apart are sung too: it keeps no true pause and the pause
 reading reads None there.
 
 Measured against what the neural stage kept (the share of true-pause frames left out, 15 s
-windows, hop 7.5): of Gaudeamus5's runs kept within 4 dB (programme) the run test leaves 65.4 %
+windows, hop 7.5): of HT17's runs kept within 4 dB (programme) the run test leaves 65.4 %
 and the vote 79.3 % in all (735 of the 773 frames of 36-93 s), of those emptied by 8 dB or
-more 0 % and 2.5 % (hiss runs inside sung windows); Tele7abc and SOTI 0 % of either; Vaccin
-0.8 % of its emptied runs. Rejected on the same proxy: adjacent 200 ms blocks on 20 ms frames (Vaccin's per-scene room colour
-correlated 52.6 % of its emptied frames), DPSS tapers (they found Vaccin's weak lines: 67-80 %),
+more 0 % and 2.5 % (hiss runs inside sung windows); HT01 and HT08 0 % of either; HT10
+0.8 % of its emptied runs. Rejected on the same proxy: adjacent 200 ms blocks on 20 ms frames (HT10's per-scene room colour
+correlated 52.6 % of its emptied frames), DPSS tapers (they found HT10's weak lines: 67-80 %),
 rank correlation (no help with the hum, singing 49 %), a 500 Hz low edge (the hum still read
-0.65), and a pooled test of a window's remaining runs (seven Vaccin windows over 0.3).
+0.65), and a pooled test of a window's remaining runs (seven HT10 windows over 0.3).
 """
 
 import numpy as np

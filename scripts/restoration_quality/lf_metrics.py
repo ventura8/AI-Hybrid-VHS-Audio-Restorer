@@ -64,7 +64,7 @@ Measured (2026-10-10, the band STFT, the runner's window path):
   until a verdict says otherwise;
 - read on the 8192-sample frame and not read again on the band STFT: the 12-clip music
   listening set (2026-09-22), APL a median -0.50 dB, cathar's music profile -0.68 and cathar's
-  speech settings -1.28 (down to -16.8 on dances-with-wolves); gaudeamus5's music windows,
+  speech settings -1.28 (down to -16.8 on dances-with-wolves); ht17's music windows,
   cathar's round-one baseline -3.9 against APL's -0.74, its plateau final -1.55 against APL's
   -0.98.
 

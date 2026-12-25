@@ -30,7 +30,7 @@ def _records(seed=0, clips=80, pairs=3000):
     return [(pool[i], pool[j], _answer(rng, pool[i], pool[j])) for i, j in picks]
 
 
-def _taped(tapes=("tele7abc", "soti", "vaccin"), pairs=400):
+def _taped(tapes=("ht01", "ht08", "ht10"), pairs=400):
     """Records and their tape labels: each tape has its own clips, the listener's weights are shared."""
     records, groups = [], []
     for index, tape in enumerate(tapes):
@@ -95,7 +95,7 @@ def test_leave_one_tape_out_does_as_well_as_the_listeners_own_weights():
     """Held out tape by tape, the head predicts within 3 points of the true weights."""
     records, groups = _taped()
     validation = pref.leave_one_group_out(records, groups)
-    assert set(validation.by_group) == {"tele7abc", "soti", "vaccin"}
+    assert set(validation.by_group) == {"ht01", "ht08", "ht10"}
     assert validation.n_pairs == len(records)
     assert max(_held_out_gap(validation, records, groups, tape) for tape in validation.by_group) < 0.03
     assert validation.log_loss < _oracle(records)["log_loss"] + 0.02

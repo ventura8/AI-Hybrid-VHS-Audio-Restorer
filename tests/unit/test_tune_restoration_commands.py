@@ -21,7 +21,7 @@ GRID = {
 MANIFEST = {
     "tapes_dir": "D:/tapes",
     "config_sha256": "0" * 64,
-    "excerpts": [{"excerpt": "soti_start.mov", "slug": "soti", "source_wav": "soti_start.src.wav", "probed_s": 124.98}],
+    "excerpts": [{"excerpt": "ht08_start.mov", "slug": "ht08", "source_wav": "ht08_start.src.wav", "probed_s": 124.98}],
 }
 
 
@@ -56,7 +56,7 @@ def _fake_media(monkeypatch):
 def _tapes(tmp_path):
     tapes = tmp_path / "tapes"
     tapes.mkdir()
-    for name in ("Interviu Tele7abc.mov", "Soti si alte.mov", "Soti si alte_Cathar_Cleaned.mov"):
+    for name in ("HT01.mov", "HT08 two words.mov", "HT08 two words_Cathar_Cleaned.mov"):
         (tapes / name).write_bytes(b"tape")
     return tapes
 
@@ -66,10 +66,10 @@ def test_build_manifest_cuts_start_and_end_of_every_source_tape(monkeypatch, tmp
     _fake_media(monkeypatch)
     manifest = tr.build_manifest(_tapes(tmp_path), GRID, tmp_path / "out")
     assert [(row["slug"], row["part"]) for row in manifest["excerpts"]] == [
-        ("tele7abc", "start"),
-        ("tele7abc", "end"),
-        ("soti", "start"),
-        ("soti", "end"),
+        ("ht01", "start"),
+        ("ht01", "end"),
+        ("ht08", "start"),
+        ("ht08", "end"),
     ]
     assert manifest["excerpts"][0]["probed_s"] == 124.98
     assert json.loads((tmp_path / "out" / "manifest.json").read_text(encoding="utf-8"))["whole"] is False
@@ -112,15 +112,15 @@ def test_score_variant_scores_valid_outputs_and_merges_a_one_family_rescore(monk
     """Missing outputs are skipped; a rescore of one family merges into the stored pair instead of replacing it."""
     variant = tmp_path / "cathar__baseline"
     calls, merged = [], []
-    monkeypatch.setattr(tr, "is_valid_video", lambda path: "soti_start" in str(path))
+    monkeypatch.setattr(tr, "is_valid_video", lambda path: "ht08_start" in str(path))
     monkeypatch.setattr(
         tr.runner, "score_variants", lambda *args, **kwargs: (calls.append(kwargs["families"]), (_scored_doc(variant.name), {}))[1]
     )
     monkeypatch.setattr(tr, "merge_families", lambda stored, fresh, families, gates: merged.append(families) or stored)
-    manifest = {"excerpts": [*MANIFEST["excerpts"], {"excerpt": "soti_end.mov", "source_wav": "soti_end.src.wav"}]}
+    manifest = {"excerpts": [*MANIFEST["excerpts"], {"excerpt": "ht08_end.mov", "source_wav": "ht08_end.src.wav"}]}
     first = tr.score_variant(variant, GRID["engines"]["cathar"], manifest, tmp_path, tr.runner.ALL_FAMILIES, None, None, tmp_path)
     tr.score_variant(variant, GRID["engines"]["cathar"], manifest, tmp_path, ("dsp",), None, None, tmp_path, rescore=True)
-    assert list(first) == ["soti_start"]
+    assert list(first) == ["ht08_start"]
     assert (calls, merged) == ([tr.runner.ALL_FAMILIES, ("dsp",)], [("dsp",)])
 
 
@@ -198,7 +198,7 @@ def test_score_scores_the_chosen_families_with_the_chosen_gates(tmp_path, monkey
 def _write_score(out_dir, variant_id, top):
     scores = out_dir / "runs" / variant_id / "scores"
     scores.mkdir(parents=True)
-    (scores / "soti_start.json").write_text(json.dumps(_scored_doc(variant_id, top)), encoding="utf-8")
+    (scores / "ht08_start.json").write_text(json.dumps(_scored_doc(variant_id, top)), encoding="utf-8")
 
 
 def test_report_ranks_a_v3_reading_spec_on_its_distance(tmp_path, monkeypatch):
@@ -219,11 +219,11 @@ def test_listen_cuts_the_board_winners_picks(tmp_path, monkeypatch):
     (out_dir / "scoreboard.json").write_text(json.dumps(board), encoding="utf-8")
     pick = listening.Pick("dsp.balance_top_db", "v", 0, 0.0, 15.0, 0.4)
     cut = []
-    monkeypatch.setattr(tr, "pick_worst_windows", lambda variant_dir, *_args: [("soti_start", pick)])
+    monkeypatch.setattr(tr, "pick_worst_windows", lambda variant_dir, *_args: [("ht08_start", pick)])
     monkeypatch.setattr(tr.listening, "render_from_files", lambda picks, _src, outputs, _dir: cut.append(list(outputs)) or ["- line"])
     tr.cmd_listen(_args(grid_path))
     assert cut == [["cathar__baseline"], ["cathar__alpha"]]
-    assert "## cathar__alpha / soti_start" in (out_dir / "listen" / "index.md").read_text(encoding="utf-8")
+    assert "## cathar__alpha / ht08_start" in (out_dir / "listen" / "index.md").read_text(encoding="utf-8")
 
 
 def test_all_runs_every_step_in_order(monkeypatch):

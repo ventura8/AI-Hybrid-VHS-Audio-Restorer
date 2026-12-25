@@ -14,7 +14,7 @@ a pure function of the source; the caller caches it per source. Its fields:
   qualify too (one stray band cannot). Hiss sits in both classes and cancels; programme sits
   only in the loud one. A band counts only below the brickwall and within 80 dB of the
   loudest band's density: above a cut both classes sit at the digital floor, where a
-  relative excess means nothing (the Tata sources read 12-19 dB of "excess" at 18-20 kHz,
+  relative excess means nothing (the Gold sources read 12-19 dB of "excess" at 18-20 kHz,
   110-123 dB under the loudest band). A band-limited programme reads within 1/6 octave of
   its cut.
 - `brickwall_hz`: the top of the highest 100 Hz band (2 kHz up to 0.9 x Nyquist, CRT line out)
@@ -31,12 +31,12 @@ a pure function of the source; the caller caches it per source. Its fields:
   120 against 114.) 1 % of k x 60 Hz still covers a 1.2 % speed error on the 50 Hz series.
   300 Hz is the 6th harmonic of 50 Hz and the 5th of 60 Hz, so each series reads the other's
   hum there. Per harmonic the median prominence over a +-20 Hz neighbourhood, summed above
-  6 dB, is `mains_evidence_db` (a search with no harmonic in it reads 0.8-5.7 dB on the Tata
+  6 dB, is `mains_evidence_db` (a search with no harmonic in it reads 0.8-5.7 dB on the Gold
   tapes). The frames name the mains only with >= 3 dB of evidence on >= 10 frames: noise
   alone reads at most 2.7 dB on 10 s, 2.2 dB on 15 s and 0.6 dB on 60 s (the same 300 clips
   per length), but up to 7.1 dB on 5 s. Otherwise `measure_hum._mains_by_evidence` names it
   (`summed_rule_mains`). That rule sums peaks and floors over the series on one long-term
-  spectrum, so the loudest neighbourhoods decide, and those are programme: on SOTI the
+  spectrum, so the loudest neighbourhoods decide, and those are programme: on HT08 the
   150-250 Hz speech peaks sit 21-29 dB over the 50 Hz fundamental, both series read
   1.2-1.7 dB of excess and 60 Hz wins by 0.5 dB, while on the frames the fundamental's
   median prominence is 14.3 dB and no 60 Hz-series harmonic reaches 5 dB. A hum holds its
@@ -48,19 +48,19 @@ a pure function of the source; the caller caches it per source. Its fields:
   60 Hz on en (3.36 dB), es and it, and one series reads up to 11.1 dB (fr mid01, 50 Hz),
   most of it from search-edge peaks on fixed partials (calibration v3, 2026-10-09). The
   fundamental tells them apart: Piper's k = 1 median prominence is at most 8.1 dB on either
-  series, the Tata tapes' 13.1-19.9 dB at 50 Hz. A rule naming a mains only above about
+  series, the Gold tapes' 13.1-19.9 dB at 50 Hz. A rule naming a mains only above about
   10 dB there is proposed, not adopted, until the IA clips and the noise clips confirm it (a
   hum carried by its 100 Hz harmonic would be missed); the `hum` calibration case injects at
   whatever mains R0 names (`quality_degradations.capture_mains_hz`).
   `measure_hum` is already imported by `dsp_metrics`, so this adds no import side effect.
 - `line_hz` / `line_ppm` / `line_sd_ppm` / `line_hum_corr` / `line_origin`: the CRT line
   tracked on 1 s frames: the strongest bin in 15375-15984 Hz standing >= 12 dB over the
-  band's median and above -125 dBFS as a sine (the Tata lines peak at -94..-100 dBFS, a band
+  band's median and above -125 dBFS as a sine (the Gold lines peak at -94..-100 dBFS, a band
   with no line at the 16-bit floor, -136..-149), its frequency refined by Grandke's two-bin
   interpolation for the Hann window (exact for one tone). A frame counts when it sits
-  within 10 Hz of the running median of five tracked frames: on SOTI 7 of 434 frames jump
+  within 10 Hz of the running median of five tracked frames: on HT08 7 of 434 frames jump
   16-100 Hz to a sideband and alone lift the spread from 13 to 430 ppm, while a band with no
-  line (Vaccin) hops ~100 Hz from frame to frame and only 24 % of its frames count. A line
+  line (HT10) hops ~100 Hz from frame to frame and only 24 % of its frames count. A line
   needs >= 10 such frames (the corpus clips are 15 s) covering half the file, its median
   within 1 % of the nearer standard rate (15625 Hz PAL, 15734 Hz NTSC), else every line
   field is None. `line_ppm` is the mean offset from that rate, `line_sd_ppm` the spread,
@@ -72,7 +72,7 @@ a pure function of the source; the caller caches it per source. Its fields:
   recorded: a deck without a time-base corrector takes its video timing off the tape, so a
   whistle from video crosstalk in its own playback chain follows the transport just as
   recorded hum does. A steady line (spread <= 200 ppm) that does not wander with the hum is
-  `playback_chain`, the class the Tata measurements back (on a linear track the line
+  `playback_chain`, the class the Gold measurements back (on a linear track the line
   cannot be on the tape: at PAL SP its wavelength is ~1.5 um, far beyond the ~8 kHz
   response); anything else is `unresolved`. The 200 ppm and r 0.6 cuts are declared: no
   speed-locked line has been measured yet.
@@ -86,16 +86,16 @@ a pure function of the source; the caller caches it per source. Its fields:
   fields are read on the live channel of a dead pair and on (L - R) / 2 of an inverted one, so a
   plain downmix that cancels the programme does not empty the profile.
 
-Measured on the three cached Tata sources (`experiments/tata_listen/cache`, 44.1 kHz,
+Measured on the three cached Gold sources (`experiments/gold_listen/cache`, 44.1 kHz,
 134-460 s, 0.6-1.5 s each):
 
 | source   | band    | brickwall | mains, evidence, excess | line (playback_chain) | channels          |
 |----------|---------|-----------|-------------------------|-----------------------|-------------------|
-| Tele7abc | 4490 Hz | 18.9 kHz  | 50 Hz, 7.3, 2.0 dB      | 15624.97 Hz, 7 ppm    | right dead, 43 dB |
-| SOTI     | 5040 Hz | 15.4 kHz  | 50 Hz, 8.3, 1.2 dB      | 15624.99 Hz, 13 ppm   | right dead, 51 dB |
-| Vaccin   | 7127 Hz | None      | 50 Hz, 21.5, 4.3 dB     | None                  | r 1.00, 0 dB      |
+| HT01 | 4490 Hz | 18.9 kHz  | 50 Hz, 7.3, 2.0 dB      | 15624.97 Hz, 7 ppm    | right dead, 43 dB |
+| HT08     | 5040 Hz | 15.4 kHz  | 50 Hz, 8.3, 1.2 dB      | 15624.99 Hz, 13 ppm   | right dead, 51 dB |
+| HT10   | 7127 Hz | None      | 50 Hz, 21.5, 4.3 dB     | None                  | r 1.00, 0 dB      |
 
-The two interviews' 4-5 kHz bands look like PAL LP linear tracks and Vaccin's 7 kHz like SP
+The two interviews' 4-5 kHz bands look like PAL LP linear tracks and HT10's 7 kHz like SP
 (an inference, not checked against the cassettes). On 24 Internet Archive corpus clips (12
 evenly spaced per region folder of `experiments/ia_corpus_1000`, 15 s, decoded at 48 kHz):
 a brickwall on 20 (12.0-21.0 kHz, 13 of them 13.6-16.2 kHz), a line on 6: four NTSC at
@@ -110,6 +110,7 @@ never holds more than one block of spectra beside its samples.
 
 import numpy as np
 import scipy.ndimage
+import soundfile as sf
 
 from modules.ear.dsp_metrics import CRT_LINE_HALF_WIDTH_HZ, CRT_LINE_HZ, band_bins, frame_levels, framed_psd
 from modules.ear.hum import HARMONICS, MAINS_CANDIDATES_HZ, _mains_by_evidence, hum_excess_db
@@ -143,7 +144,7 @@ MIN_TRACK_FRAMES = 10
 MIN_CORR_FRAMES = 20
 LINE_BAND_HZ = (min(CRT_LINE_HZ) - CRT_LINE_HALF_WIDTH_HZ, max(CRT_LINE_HZ) + CRT_LINE_HALF_WIDTH_HZ)
 LINE_PRESENT_DB = 12.0
-# The Tata tapes' lines peak at -94..-100 dBFS as a sine; a band with no line (Vaccin, a
+# The Gold tapes' lines peak at -94..-100 dBFS as a sine; a band with no line (HT10, a
 # 16-bit floor) peaks at -136..-149, where any rounding residue stands 15+ dB "out".
 LINE_MIN_DBFS = -125.0
 LINE_SMOOTH_FRAMES = 5
@@ -203,6 +204,11 @@ def _as_columns(audio):
     if not np.isfinite(audio).all():
         audio = np.nan_to_num(audio, nan=0.0, posinf=0.0, neginf=0.0)
     return audio[:, np.newaxis] if audio.ndim == 1 else audio
+
+
+def profile_mono(audio, state):
+    """The live channel of a dead pair, (L - R) / 2 of an inverted one, the channel mean otherwise."""
+    return _profile_mono(audio, state)
 
 
 def _profile_mono(audio, state):
@@ -561,6 +567,41 @@ def channel_state(audio, rate):
         "dead_channel": dead,
         "inverted": bool(dead is None and corr is not None and corr <= INVERTED_MAX_CORR),
     }
+
+
+def channel_state_file(path):
+    """`channel_state` streamed block by block from an audio file (without `dual_mono`)."""
+    with sf.SoundFile(str(path)) as handle:
+        if handle.channels < 2:
+            return dict(MONO_STATE)
+        cross, left_band, right_band, left_all, right_all = _file_channel_sums(handle)
+        ratio = _energy_ratio_db(left_all, right_all)
+        corr = _signed_correlation(cross, left_band, right_band)
+        dead = _dead_channel(ratio)
+        return {
+            "channels": int(handle.channels),
+            "correlation": corr,
+            "energy_ratio_db": ratio,
+            "dual_mono": False,
+            "dead_channel": dead,
+            "inverted": bool(dead is None and corr is not None and corr <= INVERTED_MAX_CORR),
+        }
+
+
+def _file_channel_sums(handle):
+    """`_channel_sums` streamed from an open SoundFile, whole profile frames at a time."""
+    rate = int(handle.samplerate)
+    frame = profile_frame(rate)
+    freqs = np.fft.rfftfreq(frame, 1.0 / rate)
+    band = (freqs >= CHANNEL_BAND_HZ[0]) & (freqs < CHANNEL_BAND_HZ[1])
+    audible = freqs >= ENERGY_MIN_HZ
+    totals = np.zeros(5)
+    for block in handle.blocks(blocksize=frame * BLOCK_FRAMES, dtype="float32", always_2d=True):
+        usable = (len(block) // frame) * frame
+        if usable:
+            clean = _as_columns(block[:usable])
+            totals += _block_sums(_spectrum(clean[:, 0], frame), _spectrum(clean[:, 1], frame), band, audible)
+    return tuple(float(value) for value in totals)
 
 
 def _channel_sums(left, right, rate):

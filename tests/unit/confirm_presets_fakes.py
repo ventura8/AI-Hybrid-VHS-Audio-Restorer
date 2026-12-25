@@ -4,12 +4,15 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import yaml
+
 from scripts import confirm_presets_plumbing as plumbing
 from scripts import confirm_two_pass_presets as driver
+from scripts import score_reference
 
 NIGHT = {
     "000_tape": "E:/tapes/tape.mp4",
-    "001_tata": "E:/tapes/tata.mp4",
+    "001_gold": "E:/tapes/gold.mp4",
     "018_one": "E:/ia/one.mp4",
     "019_two": "E:/ia/two.mp4",
 }
@@ -43,23 +46,26 @@ class FakeMachine:
         return SimpleNamespace(returncode=0, stdout=b"")
 
     def app(self, cmd, kwargs):
+        cathar = 'process_mode: "cathar"' in (Path(kwargs["cwd"]) / "config.yaml").read_text(encoding="utf-8")
+        suffix = "_Cathar_Cleaned" if cathar else "_Auto_Cleaned"
         for name in cmd[2:]:
-            (Path(kwargs["cwd"]) / f"{Path(name).stem}_Auto_Cleaned.mkv").write_bytes(b"audio")
+            (Path(kwargs["cwd"]) / f"{Path(name).stem}{suffix}.mkv").write_bytes(b"audio")
         return SimpleNamespace(returncode=0)
 
     def tune(self, cmd, _kwargs):
         name, grid = cmd[cmd.index("--name") + 1], Path(cmd[cmd.index("--grid") + 1])
         target = self.world["incumbent"] / "experiments" / f"tune_{name}"
-        folder = target / "runs" / f"auto__{grid.stem[len('grid_'):]}" / "excerpts"
+        engine, spec = next(iter(yaml.safe_load(grid.read_text(encoding="utf-8"))["engines"].items()))
+        folder = target / "runs" / f"{engine}__{grid.stem[len('grid_'):]}" / "excerpts"
         folder.mkdir(parents=True, exist_ok=True)
         for row in json.loads((target / "manifest.json").read_text(encoding="utf-8"))["excerpts"]:
             stem, suffix = Path(row["excerpt"]).stem, Path(row["excerpt"]).suffix
-            (folder / f"{stem}_Auto_Cleaned{suffix}").write_bytes(b"audio")
+            (folder / f"{stem}{spec['suffix']}{suffix}").write_bytes(b"audio")
         return SimpleNamespace(returncode=0)
 
     def validate(self, cmd, _kwargs):
         report = Path(cmd[cmd.index("--report") + 1])
-        variants = {label: {"aggregate": AGGREGATE} for label in ("S", "P")}
+        variants = {label: {"aggregate": AGGREGATE, "alignment": {"status": "ok"}} for label in ("S", "P")}
         report.write_text(json.dumps({"variants": variants}), encoding="utf-8")
         return SimpleNamespace(returncode=0)
 
@@ -92,7 +98,9 @@ def build_world(tmp_path):
     (night / "new" / "018_one_Auto_Cleaned.mkv").write_bytes(b"audio")
     (night / "new" / "019_two_Auto_Cleaned.mkv").write_bytes(b"audio")
     incumbent.mkdir()
-    (incumbent / "config.yaml").write_text("two_pass_candidates: []\n", encoding="utf-8")
+    # The one-scene skip these tests follow exists only with the key off; test_confirm_one_scene_regions.py turns it on.
+    settings = "process_mode: auto\ntwo_pass_candidates: []\ntwo_pass_one_scene_regions: false\n"
+    (incumbent / "config.yaml").write_text(settings, encoding="utf-8")
     (incumbent / "scripts" / "tune_grids").mkdir(parents=True)
     (incumbent / driver.GRID_REL).write_text((driver.REPO / driver.GRID_REL).read_text(encoding="utf-8"), encoding="utf-8")
     for kind, rows in (("ia", ["one.mkv", "two.mkv"]), ("rv2", ["one.mkv", "mid00azimuthm15.mkv"])):
@@ -112,3 +120,20 @@ def fake_run(monkeypatch, handler):
     monkeypatch.setattr(plumbing.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(driver.subprocess, "run", handler)
     return handler
+
+
+def run_driver(world, monkeypatch, args):
+    """main() for preset `apl_v10` on the fake machine with the world's roots and `args`; returns the machine."""
+    machine = FakeMachine(world, False)
+    fake_run(monkeypatch, machine)
+    monkeypatch.setattr(
+        score_reference,
+        "score_pair",
+        lambda target, wav: {"lsd_db": 1.0, "residual_noise_db": -30.0, "alignment": {"status": "ok"}},
+    )
+    monkeypatch.setattr(driver, "busy", lambda: [])
+    monkeypatch.setattr(driver, "IDLE_RECHECK_S", 0)
+    monkeypatch.setattr(driver, "REPO", world["incumbent"])
+    roots = ["--incumbent-repo", str(world["incumbent"]), "--night-root", str(world["night"]), "--work-root", str(world["work"])]
+    driver.main(["apl_v10", *roots, *args])
+    return machine

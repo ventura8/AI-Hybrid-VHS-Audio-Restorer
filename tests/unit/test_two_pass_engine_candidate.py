@@ -9,6 +9,8 @@ from modules import config, two_pass
 from tests.unit.test_two_pass import RATE, _scene
 from tests.unit.test_two_pass_incumbent import _incumbent_run
 
+pytestmark = pytest.mark.usefixtures("group_engines")
+
 
 def _decide_setup(monkeypatch, rendered):
     monkeypatch.setattr(two_pass, "_scan", lambda _s, engine: {"mode": engine})
@@ -21,8 +23,8 @@ def _no_ear_pick(*_a):
     raise AssertionError("no ear pick")
 
 
-def test_on_by_default_keeps_v150():
-    assert config.TWO_PASS_ENGINE_CANDIDATE is True
+def test_off_by_default():
+    assert dict(config._BOOL_CONFIG_FIELDS)["two_pass_engine_candidate"] is False
 
 
 def test_skip_own_renders_nothing_without_the_ear_pick(tmp_path, monkeypatch):
@@ -61,6 +63,16 @@ def test_skip_own_does_not_apply_to_another_engine(tmp_path, monkeypatch):
     damaged = two_pass.Group((0, "speech", True, False), [_scene(0, 5 * RATE)])
     assert two_pass._decide("auto", damaged, tmp_path / "s.wav", tmp_path, RATE, "auto_pure_linear", True)
     assert rendered == ["cathar"] and damaged.gain == pytest.approx(0.5)
+
+
+def test_region_select_renders_no_group_as_a_bare_section(tmp_path, monkeypatch):
+    rendered = []
+    _decide_setup(monkeypatch, rendered)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_RULE_DAMAGE_CATHAR", True)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_REGION_SELECT", True)
+    damaged = two_pass.Group((0, "speech", True, False), [_scene(0, 5 * RATE)])
+    assert two_pass._decide("auto", damaged, tmp_path / "s.wav", tmp_path, RATE, "auto_pure_linear", True)
+    assert rendered == [] and damaged.engine == "auto_pure_linear"
 
 
 def test_off_with_no_other_candidate_keeps_the_incumbent_everywhere(tmp_path, monkeypatch):

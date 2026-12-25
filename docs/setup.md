@@ -43,14 +43,30 @@ GitHub Release:
 # Debian / Ubuntu:
 sudo dpkg -i AI-Hybrid-VHS-Audio-Restorer-v*.deb
 
-# Fedora / RHEL:
-sudo rpm -i AI-Hybrid-VHS-Audio-Restorer-v*.rpm
+# Fedora / RHEL (installs and upgrades; `rpm -i` cannot upgrade):
+sudo rpm -U AI-Hybrid-VHS-Audio-Restorer-v*.rpm
 ```
+
+The setup compiles one dependency, so on Linux install a C compiler and
+Python's headers first: `sudo apt install python3.12-venv python3.12-dev build-essential`,
+or `sudo dnf install gcc python3.12-devel`.
+
+The first start sets up the environment inside the app's folder, so that
+folder must belong to the user who runs the app:
+
+```bash
+sudo chown -R "$USER" /opt/ai-hybrid-vhs-audio-restorer
+```
+
+On macOS the folder is
+`/Applications/AI-Hybrid-VHS-Audio-Restorer.app/Contents/Resources`. An upgrade
+keeps the owner.
 
 ### macOS (.pkg & .app Bundle)
 
 Download the native `.pkg` installer from the GitHub Release (`arm64` for
-Apple Silicon M1/M2/M3/M4 or `intel` for x86_64), double-click to install or run:
+Apple Silicon M1/M2/M3/M4 or `intel` for x86_64), double-click to install or
+run:
 
 ```bash
 # Apple Silicon (M1/M2/M3/M4):
@@ -78,6 +94,35 @@ $launcher = Get-ChildItem -Filter "AI-Hybrid-VHS-Audio-Restorer-*-windows.exe" |
     Select-Object -First 1
 & $launcher.FullName
 ```
+
+It installs into `AI-Hybrid-VHS-Audio-Restorer` in your user folder. Set
+`AI_RESTORE_INSTALL_DIR` to another folder to install there; set it on every
+run. It must be empty or hold the app: a folder whose own files the app would
+replace is refused.
+
+### Upgrading
+
+Close the app, then install the newer package over the old one, the same way as
+the first time. An upgrade:
+
+- replaces the application's files;
+- keeps models, inputs, outputs, `.venv` and every other file of yours;
+- replaces `config.yaml` only if it is one a release shipped, so an unedited
+  file gets the new defaults. An edited one stays, and the new one is put beside
+  it as `config.yaml.new` (`config.yaml.rpmnew` with the `.rpm`). If you edited
+  it again after a `.deb` or `.pkg` upgrade that was cut off, the older edit is
+  kept as `config.yaml.old`;
+- updates the environment on the next start, before the app runs. This needs the
+  internet. If it fails, start the app again to resume.
+
+If replacing the files fails, the old ones are put back. The Windows installer
+also undoes an upgrade that was cut off, for example by a power cut, on its next
+run. It changes nothing while the app is running, and it refuses a folder that
+is a git checkout.
+
+**Windows, from v1.5.1 or earlier:** run the new `.exe`; the old one could not
+upgrade. **Linux:** the `.deb` and `.rpm` of v1.5.1 and earlier overwrote an
+edited `config.yaml`; the new ones keep it.
 
 Installer responsibilities:
 

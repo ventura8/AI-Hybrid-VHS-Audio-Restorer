@@ -74,7 +74,7 @@ def denoise(input_wav, output_dir, tool_dir=TOOL_DIR, model_dir=MODEL_DIR):
     """Denoises a WAV with the two-stage U-Net; the output path, or None when the tool is not provisioned."""
     absent = missing(tool_dir, model_dir)
     if absent:
-        log_msg(f"    [Historical U-Net] Not provisioned ({absent[0]}); falling back.")
+        log_msg(f"    [Historical U-Net] Not provisioned ({absent[0]}); falling back.", level="WARNING")
         return None
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -110,7 +110,7 @@ def denoise_or(input_wav, output_dir, fallback):
         produced = denoise(input_wav, output_dir)
     except STAGE_FAILURES as exc:
         reraise_unrecoverable(exc)
-        log_msg(f"    [Historical U-Net] Failed ({type(exc).__name__}: {str(exc)[:80]}); falling back.{stderr_tail(exc)}")
+        log_msg(f"    [Historical U-Net] Failed ({type(exc).__name__}: {str(exc)[:80]}); falling back.{stderr_tail(exc)}", level="WARNING")
         target_path(input_wav, output_dir).unlink(missing_ok=True)
         produced = None
     return produced if produced is not None else fallback()

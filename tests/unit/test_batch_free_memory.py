@@ -78,6 +78,7 @@ def _note(order, value):
     return 0
 
 
+@pytest.mark.usefixtures("group_engines")
 def test_admitted_child_waits_for_memory_without_changing_the_job_count(tmp_path):
     gate, order = batch_jobs.MemoryGate(50.0), []
     host = {"cores": 16, "ram_gb": 61.6, "vram_gb": 31.8}

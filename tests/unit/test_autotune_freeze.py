@@ -1,6 +1,6 @@
 """`--freeze KNOB`: a knob held at the incumbent's value, for one a corpus confirmation refused that the tapes cannot show.
 
-cathar's v10 loop accepted cathar_alpha 1.5 in its first round on the Tata tapes (2026-10-26), the setting that alone
+cathar's v10 loop accepted cathar_alpha 1.5 in its first round on the Gold tapes (2026-10-26), the setting that alone
 tripped 29 of the v9 final's 57 IA clips (dulling bright programme those tapes do not carry). Frozen, no single move and
 no joint move touches the knob; an unknown name stops the run before anything renders.
 """

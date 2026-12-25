@@ -106,7 +106,8 @@ def test_cuda_ready_reads_torch_and_survives_its_absence():
 def test_an_invalid_output_is_not_written(tmp_path):
     """A track under 0.1 s is refused by the atomic save's check, as `_save_audio_atomic` refused it."""
     src = _source(tmp_path / "p.wav", 300, 1, "FLOAT")
-    modules.sync._warp_aligned_audio_cpu(src, _index_blocks(_warp_path(30, 30, 1), 300, 30, 30), tmp_path / "out.wav")
+    with pytest.raises(RuntimeError, match="save"):
+        modules.sync._warp_aligned_audio_cpu(src, _index_blocks(_warp_path(30, 30, 1), 300, 30, 30), tmp_path / "out.wav")
     assert not (tmp_path / "out.wav").exists() and not (tmp_path / "out.tmp.wav").exists()
 
 

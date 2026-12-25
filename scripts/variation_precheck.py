@@ -17,7 +17,7 @@ Each pick is then one of:
 
 - `selectable`: the check calls it audible and its difference stands above `--heard-db`, the
   largest restoration difference the listener has failed to hear blind (Session 0: the 0.7.3
-  against 0.7.5 control on Tele7abc, -17.6 dB, 8/16). These go to an ABX before anything else.
+  against 0.7.5 control on HT01, -17.6 dB, 8/16). These go to an ABX before anything else.
 - `below_heard`: called audible, but smaller than a difference already not heard. The check's
   "audible" did not predict this listener (Session 0), so these are taken as unheard.
 - `tie`: the check cannot tell it from the best. A tie is trusted, so its rank gain is what
@@ -46,7 +46,7 @@ except ModuleNotFoundError:
     from modules.ear import auditory
     from scripts.cli_paths import confined_path, existing_path_arg, path_arg
 
-# Session 0's ABX control (0.7.3 against 0.7.5 alpha 2, Tele7abc 105 s): -17.6 dB, heard 8/16.
+# Session 0's ABX control (0.7.3 against 0.7.5 alpha 2, HT01 105 s): -17.6 dB, heard 8/16.
 DEFAULT_HEARD_DB = -17.6
 
 

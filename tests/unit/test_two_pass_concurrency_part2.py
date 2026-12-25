@@ -10,6 +10,7 @@ import pytest
 from modules import (
     batch_jobs,
     cathar_declip_split,
+    config,
     denoise_chunking,
     process_owner,
     ram_reservations,
@@ -26,6 +27,8 @@ from tests.unit.test_two_pass_concurrency import (
     _run_threads,
     _two_pass_run,
 )
+
+pytestmark = pytest.mark.usefixtures("group_engines")
 
 
 def test_concurrent_log_lines_are_all_counted(monkeypatch):
@@ -70,14 +73,15 @@ def test_a_render_that_does_not_fit_beside_apl_runs_serially_with_the_same_outpu
     _assert_same_renders(serial[1], held[1])
     assert serial[2] == held[2]
     assert _render_threads(held[3]) == {"MainThread"}
-    assert _asked_against_the_longest(asked) == 3
+    # One early whole-tape fit check, then one ask per group against the longest.
+    assert _asked_against_the_longest(asked) == 4
 
 
 def test_the_cathar_need_is_the_whole_file_declips(monkeypatch):
     _declip(monkeypatch, False)
     hour = two_pass_concurrency.cathar_render_need_gb(3600, 64.0)
-    assert hour == pytest.approx(batch_jobs.CATHAR_RENDER_BASE_GB + 0.3 + batch_jobs.CATHAR_RAM_GB_PER_HOUR)
-    assert two_pass_concurrency.cathar_render_need_gb(0, None) == pytest.approx(batch_jobs.CATHAR_RENDER_BASE_GB + 0.3)
+    assert hour == pytest.approx(batch_jobs.CATHAR_RENDER_BASE_GB + 0.6 + batch_jobs.CATHAR_RAM_GB_PER_HOUR)
+    assert two_pass_concurrency.cathar_render_need_gb(0, None) == pytest.approx(batch_jobs.CATHAR_RENDER_BASE_GB + 0.6)
 
 
 def test_a_declip_past_the_machine_takes_the_chunk_bounded_need(monkeypatch):
@@ -94,15 +98,45 @@ def test_chunked_declip_takes_the_chunk_bounded_need(monkeypatch):
     assert two_pass_concurrency.chunked_declip_need_gb(0.0) == 0.0
 
 
+def _vr(monkeypatch):
+    monkeypatch.setattr(batch_jobs, "separator_gb_per_hour", lambda: denoise_chunking.HOST_GB_PER_HOUR)
+
+
 def test_the_apl_peak_counts_its_neural_chunk(monkeypatch):
     monkeypatch.setattr(denoise_chunking, "NEURAL_CHUNK_SECONDS", 0.0)
-    # 64 GB: one-hour neural chunks; a 20 min group's APL peak is 7 + 2.4 + 10.7 GB.
+    _vr(monkeypatch)
+    # 64 GB: one-hour neural chunks; a 20 min group's APL peak with a VR model is 7 + 2.4 + 10.7 GB.
     assert batch_jobs.apl_render_peak_gb(1200, 64.0) == pytest.approx(7.0 + 7.2 / 3 + 32.0 / 3)
     assert batch_jobs.apl_render_peak_gb(4 * 3600, 64.0) == pytest.approx(7.0 + 7.2 * 4 + 32.0)
 
 
+def test_the_mdxc_peak_takes_its_measured_rate(monkeypatch):
+    monkeypatch.setattr(denoise_chunking, "NEURAL_CHUNK_SECONDS", 0.0)
+    monkeypatch.setattr(config, "APL_NEURAL_MODEL", "denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt")
+    monkeypatch.setattr(config, "APL_MUSIC_NEURAL_MODEL", "denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt")
+    monkeypatch.setattr(config, "TWO_PASS_MODEL_SWITCH", False)
+    assert batch_jobs.separator_gb_per_hour() == batch_jobs.MDXC_HOST_GB_PER_HOUR == 24.0
+    assert batch_jobs.apl_render_peak_gb(1200, 64.0) == pytest.approx(7.0 + 7.2 / 3 + 24.0 / 3)
+    # The chunk length stays the VR rate's: one hour on 64 GB.
+    assert batch_jobs.apl_render_peak_gb(4 * 3600, 64.0) == pytest.approx(7.0 + 7.2 * 4 + 24.0)
+
+
+def test_a_vr_model_anywhere_keeps_the_vr_rate(monkeypatch):
+    monkeypatch.setattr(config, "APL_NEURAL_MODEL", "denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt")
+    monkeypatch.setattr(config, "APL_MUSIC_NEURAL_MODEL", "UVR-DeNoise.pth")
+    monkeypatch.setattr(config, "TWO_PASS_MODEL_SWITCH", False)
+    assert batch_jobs.separator_gb_per_hour() == denoise_chunking.HOST_GB_PER_HOUR
+    monkeypatch.setattr(config, "APL_MUSIC_NEURAL_MODEL", "")
+    # An empty music model follows the chain's VR choice.
+    assert batch_jobs.separator_gb_per_hour() == denoise_chunking.HOST_GB_PER_HOUR
+    monkeypatch.setattr(config, "APL_MUSIC_NEURAL_MODEL", "denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt")
+    monkeypatch.setattr(config, "TWO_PASS_MODEL_SWITCH", True)
+    assert batch_jobs.separator_gb_per_hour() == denoise_chunking.HOST_GB_PER_HOUR
+
+
 def test_the_fit_counts_both_peaks(monkeypatch):
     monkeypatch.setattr(denoise_chunking, "NEURAL_CHUNK_SECONDS", 0.0)
+    _vr(monkeypatch)
     assert batch_jobs.concurrent_render_fits(10.0, 1200, 64.0)
     assert not batch_jobs.concurrent_render_fits(30.0, 3600, 64.0)
     assert not batch_jobs.concurrent_render_fits(1.0, 60, None)
@@ -125,7 +159,7 @@ def test_the_scheduler_and_the_render_take_one_declip_decision(monkeypatch, tmp_
     monkeypatch.setattr(cathar_declip_split, "log_msg", lambda *_a, **_kw: None)
     chunks = cathar_declip_split.needs_chunks(tmp_path / "tape.wav")
     need = two_pass_concurrency.cathar_render_need_gb(hours * 3600, total) - batch_jobs.CATHAR_RENDER_BASE_GB
-    expected = cathar_declip_split.chunked_need_gb(hours * 3600, 2) if chunks else cathar_declip_split.whole_need_gb(hours * 3600, 1.0, 2)
+    expected = cathar_declip_split.chunked_need_gb(hours * 3600, 2) if chunks else cathar_declip_split.split_need_gb(hours * 3600, 1.0, 2)
     assert need == pytest.approx(expected)
     assert chunks == cathar_declip_split.declips_in_chunks(hours * 3600, 2, total)
 

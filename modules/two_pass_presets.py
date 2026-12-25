@@ -26,12 +26,21 @@ import numpy as np
 
 APL, CATHAR = "auto_pure_linear", "cathar"
 ENGINES = (APL, CATHAR)
+# The shipped `two_pass_region_candidates`: the default and what a blank or invalid value falls back to.
+# Planned versions made from the finished safe version instead of a render of their own (`modules/planned_hiss.py`):
+# names a candidate list knows without a preset.
+DERIVED_CANDIDATES = ("planned_hiss_light", "planned_hiss", "planned_hiss_deep")
+REGION_CANDIDATES = (*DERIVED_CANDIDATES, "planned_apl", "planned_cathar")
+GATE_KEYS = ("two_pass_gate_strict", "two_pass_gate_defects")
+# What a v1.5.1 configuration cannot name and must keep off to decide as v1.5.1 did.
+OLDER_OFF = (*GATE_KEYS, "two_pass_gate_tape_context")
 # Keys an overlay may not set: the overlay turns two-pass off itself and runs no presets of its own.
 PROTECTED_KEYS = ("two_pass_enable", "two_pass_candidates", "two_pass_presets")
 # Names that would collide with a group's render keys (the engines, the incumbent).
-RESERVED_NAMES = ENGINES + ("incumbent", "auto")
+RESERVED_NAMES = ENGINES + ("incumbent", "auto") + DERIVED_CANDIDATES
 _NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 ENGINE_KEY, OVERRIDES_KEY, FILL_KEY = "engine", "overrides", "pause_floor_fill_db"
+_WINDOWS_DEVICES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 
 
 def _row(engine, overrides):
@@ -40,6 +49,26 @@ def _row(engine, overrides):
 
 
 DEFAULT_PRESETS = {
+    # The planned APL render: the pause shelf's cut one step past the default, so less hiss in the pauses. No programme
+    # release: it gives noise back with the soft programme, and on a choir tape a learned noise judge refused that. Its
+    # repair and notch keys went on 2026-12-24: five of the seven tripped a material guard on their own
+    # (`docs/configuration.md`, "Two-pass v2 status").
+    "planned_apl": _row(APL, {"pause_floor_hf_cut_db": 14.9}),
+    # The planned cathar render: the whole tape repaired at pass 1's events. It won no group of the local tapes so far.
+    "planned_cathar": _row(
+        CATHAR,
+        {
+            # A whole tape is long enough for cathar's single-precision azimuth to repeat samples (`cathar_azimuth`).
+            "cathar_azimuth_exact": True,
+            "two_pass_whole_repair": True,
+            "two_pass_defect_repair": True,
+            "two_pass_repair_before_print": True,
+            "two_pass_scene_suppress": True,
+            "two_pass_gap_similarity": True,
+            "two_pass_notch_spans": True,
+            "two_pass_verified_repair": True,
+        },
+    ),
     "apl_v10": _row(
         APL,
         {
@@ -59,7 +88,7 @@ DEFAULT_PRESETS = {
     "cathar_bias25": _row(CATHAR, {"cathar_suppress_noise_bias": 2.5}),
     "cathar_alpha125": _row(CATHAR, {"cathar_alpha": 1.25}),
     # The stronger ladder, so the gate can find the strongest safe step per section: the v10 loop's bias ladder
-    # (1 / 1.5 / 2 / 3 / 4) past its plateau's 2, and cathar's bias past the 4 that took Tele7abc's hiss under speech
+    # (1 / 1.5 / 2 / 3 / 4) past its plateau's 2, and cathar's bias past the 4 that took HT01's hiss under speech
     # from 3.57 to 0.63 dB over its threshold.
     "apl_v10_bias3": _row(
         APL,
@@ -85,6 +114,7 @@ DEFAULT_PRESETS = {
 OVERLAY_NAME = "config.yaml"
 STRATEGY_NAME = "strategy.json"
 RESULT_NAME = "rendered.txt"
+EXIT_MISSING_WORK_FILE = 66
 STAGE_CACHE_ENV = "AI_RESTORE_STAGE_CACHE"
 EVENT_LOG_ENV = "AI_RESTORE_EVENT_LOG"
 
@@ -100,6 +130,13 @@ def _warn(message):
 
 def _valid_name(name):
     return isinstance(name, str) and bool(_NAME.match(name)) and name not in RESERVED_NAMES
+
+
+def candidate_stem(name):
+    """Keep names distinct on case-insensitive volumes and usable when a Windows device name is configured."""
+    uppercase = sum(1 << position for position, char in enumerate(name) if char.isupper())
+    stem = f"{name}.{uppercase:x}" if uppercase else name
+    return f"_.{stem}" if stem.partition(".")[0].casefold() in _WINDOWS_DEVICES else stem
 
 
 def _known_overrides(name, overrides, known):
@@ -132,12 +169,13 @@ def _preset(name, spec, known):
 
 
 def normalize_presets(raw, known):
-    """The preset table: the shipped one when unset or invalid, invalid entries dropped with a warning."""
+    """The shipped presets with the valid entries of `raw` over them by name, so a table copied from an older release
+    never loses a preset added since; an invalid entry is dropped with a warning."""
     if not isinstance(raw, Mapping):
         if raw is not None:
             _warn(f"Invalid two_pass_presets={raw!r}; falling back to the shipped presets.")
         return default_presets()
-    return _valid_presets(raw, known)
+    return {**default_presets(), **_valid_presets(raw, known)}
 
 
 def _valid_presets(raw, known):
@@ -159,22 +197,31 @@ def normalize_candidates(raw, presets):
 def _known_names(raw, presets):
     names = []
     for name in raw:
-        if name not in presets:
-            _warn(f"two_pass_candidates: unknown preset {name!r} ignored.")
+        if not isinstance(name, str) or name not in presets:
+            _warn(f"two-pass candidates: unknown preset {name!r} ignored.")
         elif name not in names:
             names.append(name)
     return names
 
 
 def normalize_region_candidates(raw, presets):
-    """`two_pass_region_candidates`: engines or preset names, in order, each once; anything else dropped with a
-    warning. Unset reads as both engines."""
+    """`two_pass_region_candidates`: engines, planned hiss versions or preset names, in order, each once; an unknown one dropped with a
+    warning. Blank, not a list or nothing known in it reads as the shipped `REGION_CANDIDATES`; `[]` means none."""
     if raw is None:
-        return list(ENGINES)
-    if isinstance(raw, str) or not isinstance(raw, (list, tuple)):
-        _warn(f"Invalid two_pass_region_candidates={raw!r}; falling back to both engines.")
-        return list(ENGINES)
-    return _known_names(raw, {**{engine: None for engine in ENGINES}, **presets})
+        return list(REGION_CANDIDATES)
+    names = _known_names(raw, {**dict.fromkeys(ENGINES + DERIVED_CANDIDATES), **presets}) if isinstance(raw, (list, tuple)) else None
+    if names or raw in ([], ()):
+        return names
+    _warn(f"Invalid two_pass_region_candidates={raw!r}; falling back to {', '.join(REGION_CANDIDATES)}.")
+    return list(REGION_CANDIDATES)
+
+
+def older_gate_defaults(user_config, region_select):
+    """The gate defaults of a configuration written before v1.5.2's planned two-pass: `region_select` (its own value) off
+    and no gate key named, so both gates and the tape context stay off as they were; `{}` (the shipped defaults) otherwise."""
+    if region_select or any(key in user_config for key in GATE_KEYS):
+        return {}
+    return dict.fromkeys(OLDER_OFF, False)
 
 
 def normalize(defaults, known):
@@ -226,6 +273,23 @@ def _is_step_sidecar(path):
     return isinstance(data, dict) and set(data) == {"command", "input_sha256"} and path.with_suffix(".wav").is_file()
 
 
+def _ran_clean(marker):
+    """Whether a group render's marker (`two_pass_reuse.read_marker`) says it ran clean."""
+    return bool(marker) and marker.get("clean") is True
+
+
+def _copy_steps(own, seeded):
+    """Copies `own`'s CLI step outputs and sidecars into `seeded`; returns how many steps it copied."""
+    copied = 0
+    for sidecar in filter(_is_step_sidecar, own.rglob("*.json")):
+        target = seeded / sidecar.relative_to(own)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(sidecar.with_suffix(".wav"), target.with_suffix(".wav"))
+        shutil.copy2(sidecar, target)
+        copied += 1
+    return copied
+
+
 def seed_from(group_dir, preset_dir, engine):
     """Copies the group's cathar CLI step outputs and their sidecars into the preset's folder, once.
 
@@ -233,16 +297,17 @@ def seed_from(group_dir, preset_dir, engine):
     output (a decrackle step of the APL chain carries a sidecar too). Only the sidecar-keyed steps are seeded:
     cathar re-runs a step whose command or input changed. The Python stages after cathar (the reference suppressor,
     the pause floor, the polish) skip on any output of the same name, so
-    seeding theirs would reuse outputs made from the old denoise.
+    seeding theirs would reuse outputs made from the old denoise. Only a group render whose marker says clean is
+    seeded (a degraded render is never reused); the seed marker keeps the folder from being cleared
+    (`two_pass_reuse.prepare`).
     """
+    from . import two_pass_reuse  # imported here: config imports this module, and two_pass_reuse imports config
+
     own, seeded = Path(group_dir) / engine, Path(preset_dir) / engine
-    if engine != CATHAR or not own.is_dir() or seeded.exists():
+    if engine != CATHAR or seeded.exists() or not _ran_clean(two_pass_reuse.read_marker(own)):
         return
-    for sidecar in filter(_is_step_sidecar, own.rglob("*.json")):
-        target = seeded / sidecar.relative_to(own)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(sidecar.with_suffix(".wav"), target.with_suffix(".wav"))
-        shutil.copy2(sidecar, target)
+    if _copy_steps(own, seeded):
+        two_pass_reuse.mark_seeded(seeded)
 
 
 def repo_root():
@@ -370,29 +435,85 @@ def child_timeout(source):
     return CHILD_TIMEOUT_PER_SECOND * length + CHILD_TIMEOUT_BASE_S
 
 
-def run_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=None):
+def _overlay_data(overlay_path):
+    """The child overlay mapping, empty for another YAML type; an unreadable job file is fatal."""
+    import yaml
+
+    from . import memory_guard
+
+    path = Path(overlay_path)
+    try:
+        overlay = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, yaml.YAMLError) as exc:
+        raise memory_guard.VanishedWorkFile(f"unreadable preset overlay: {path}") from exc
+    return overlay if isinstance(overlay, Mapping) else {}
+
+
+def _child_strategy(engine, strategy, overlay_path):
+    """Apply the child's repair-map filter without changing the parent's mode or its shared strategy."""
+    from . import two_pass_cathar_auto
+
+    if not isinstance(strategy, dict) or two_pass_cathar_auto.MAP_KEY not in strategy:
+        return strategy
+    return two_pass_cathar_auto.for_render(engine, strategy, _overlay_data(overlay_path))
+
+
+def _timeline_requested(overlay_path):
+    """Whether the already-written child overlay requests pass 1's timeline."""
+    from .two_pass_maps import timeline_enabled
+
+    return timeline_enabled(_overlay_data(overlay_path))
+
+
+def _reusable_result(preset_dir, engine, strategy, overlay_path):
+    """Check the previous child's marker before accepting its receipt. A fresh result is read unconditionally."""
+    from . import analysis_timeline, two_pass_reuse
+
+    if not (Path(preset_dir) / RESULT_NAME).is_file():
+        return None
+    wanted = two_pass_reuse.digest(preset_dir, engine, _child_strategy(engine, strategy, overlay_path))
+    if not two_pass_reuse.reusable(Path(preset_dir) / engine, wanted):
+        return None
+    if _timeline_requested(overlay_path):
+        analysis_timeline.require_child_inputs(preset_dir)
+    return read_result(preset_dir)
+
+
+def _child_failure(preset_dir, exc):
+    """Preserve the child's missing-work-file verdict even when the command runner truncated the traceback."""
+    import subprocess
+
+    from . import memory_guard
+
+    if isinstance(exc, subprocess.CalledProcessError) and exc.returncode == EXIT_MISSING_WORK_FILE:
+        return memory_guard.VanishedWorkFile(f"preset render in {preset_dir} lost a work file")
+    return RuntimeError(f"preset render in {preset_dir} failed: {exc}")
+
+
+def run_child(source, preset_dir, engine, strategy, overlay_path, stage_cache=None, duration=None):
     """Renders `source` with `engine` in a child reading `overlay_path`, into `preset_dir`; returns the restored WAV.
 
     The child keeps the parent's working directory, so relative paths in the settings resolve as the parent's do.
-    Raises RuntimeError when the child fails or records no output. A recorded output from an earlier run is reused.
+    Raises RuntimeError when the child fails or records no output. Resume requires a clean marker for the same inputs.
+    Whole-tape alternates take the video's duration. Group renders use the length of their padded WAV.
     """
     import subprocess
 
     from .utils import log_msg, run_command_with_progress
 
-    done = read_result(preset_dir)
+    done = _reusable_result(preset_dir, engine, strategy, overlay_path)
     if done is not None:
         return done
     dump_strategy(strategy, Path(preset_dir) / STRATEGY_NAME)
     try:
-        cmd = child_command(source, preset_dir, engine, None)
+        cmd = child_command(source, preset_dir, engine, duration)
         limit = child_timeout(source)
         run_command_with_progress(cmd, env=child_env(overlay_path, stage_cache), description="Two-pass preset", timeout=limit)
     except subprocess.TimeoutExpired as exc:
         log_msg(f"    [Two-pass] WARNING: preset child in {preset_dir} hung past {limit:.0f} s; killed.", level="WARNING")
         raise RuntimeError(f"preset render in {preset_dir} timed out after {limit:.0f} s") from exc
     except Exception as exc:
-        raise RuntimeError(f"preset render in {preset_dir} failed: {exc}") from exc
+        raise _child_failure(preset_dir, exc) from exc
     wav = read_result(preset_dir)
     if wav is None:
         raise RuntimeError(f"preset render in {preset_dir} recorded no output")

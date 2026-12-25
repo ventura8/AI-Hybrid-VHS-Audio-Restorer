@@ -3,7 +3,7 @@
 Every paired reading runs on a lag-aligned, gain-matched pair (`audio_io.align_pair`), so two
 faults a listener hears on a whole tape are invisible to them. Both readings take the RAW mono
 pair at one rate (the runner's `Pair` resamples the output to the source's rate first: the
-Tele7abc source is 48 kHz, its outputs 44.1 kHz). `file_entries` reads the sync first and
+HT01 source is 48 kHz, its outputs 44.1 kHz). `file_entries` reads the sync first and
 hands the ride its median lag and its lag track (the matched anchors' lags at their centres),
 so a sync fault does not read as a ride as well: neither a constant offset nor a drift.
 
@@ -42,14 +42,14 @@ swing). A late copy read without the lag rides 0.02 / 0.19 / 0.43 / 0.93 / 2.03 
 A speed error the sync stage missed is no constant lag: once the median lag is out the output
 is still early by up to half the drift near the start and late by up to half near the end,
 and each 3 s window compares the source with a shifted output. Calibration v3 (2026-10-09)
-read `sync_drift` 0.05 / 0.1 / 0.2 % slow on the 300 s Tata cuts (146 / 293 / 587 ms of
-drift) as a ride of 0.41 / 0.80 / 1.34 LU p95 (Vaccin; SOTI 0.24 / 0.42 / 1.06, Tele7abc's
+read `sync_drift` 0.05 / 0.1 / 0.2 % slow on the 300 s Gold cuts (146 / 293 / 587 ms of
+drift) as a ride of 0.41 / 0.80 / 1.34 LU p95 (HT10; HT08 0.24 / 0.42 / 1.06, HT01's
 134 s 0.12 / 0.19 / 0.37), over the 0.1 LU the table allows a speed error. So each output
 window is read along the lag track (`lag_track`: linear between the matched anchors and past
 the end ones on the end segments' slopes, a constant with one anchor), on a grid of the
 largest divisor of the 100 ms block within 1 ms (`track_step`), so a window the track does
 not move starts where the block grid starts it. Those cases then read 0.008 / 0.014 / 0.031
-(Vaccin), 0.008 / 0.015 / 0.032 (SOTI), 0.009 / 0.017 / 0.021 (Tele7abc) and 0.006 / 0.009 /
+(HT10), 0.008 / 0.015 / 0.032 (HT08), 0.009 / 0.017 / 0.021 (HT01) and 0.006 / 0.009 /
 0.010 LU (en); 200 s of synthetic speech 0.2 / 0.5 % slow (382 / 958 ms) 0.62 / 1.11 LU with
 the median lag alone, 0.021 / 0.049 along the track, and the +-3 dB rider 0.2 % slow still
 reads 2.27 (2.25 without the drift). A track that moves no window by half a step (0.48 ms at
@@ -58,10 +58,10 @@ reads 2.27 (2.25 without the drift). A track that moves no window by half a step
 `loudnorm_ride` and benign cases read the same to the fourth decimal.
 
 Measured on the v2 finals the user accepted
-(round 2, "pauses natural on both"), p95 APL / cathar: Tele7abc 1.13 / 1.55, SOTI
-0.96 / 0.82, Vaccin 1.80 / 1.66, Gaudeamus5 (music) 0.22 / 0.54; the floor gate drops 0-5
+(round 2, "pauses natural on both"), p95 APL / cathar: HT01 1.13 / 1.55, HT08
+0.96 / 0.82, HT10 1.80 / 1.66, HT17 (music) 0.22 / 0.54; the floor gate drops 0-5
 of their 131-458 windows. The design's 1.5 LU flag [S] would fire on three accepted files,
-so it stays display-only until the `loudnorm_ride` degradation calibrates it. On Vaccin the
+so it stays display-only until the `loudnorm_ride` degradation calibrates it. On HT10 the
 deviation falls 0.09-0.14 LU per LU of source level: the quiet windows come up, which is
 compression (hiss removal would push them down).
 
@@ -84,7 +84,7 @@ inward is tried (up to 16 per third, so a blank leader moves the start anchor in
   the 32 under it, 3 peaked under 0.5 and 4 at a wrong lag (a denoiser had removed the
   low-level content they held);
 - its envelope changes within one PAL frame: self-similarity 40 ms apart under 0.9. Speech
-  anchors on the Tata tapes read at most 0.75; a lone sustained burst heading an otherwise
+  anchors on the Gold tapes read at most 0.75; a lone sustained burst heading an otherwise
   silent 15 s clip read 0.95 and matched an output that trails by 5 ms at 111 ms (its
   envelope correlating 0.93-0.98 from 0 to 150 ms), a false sync fault on an accepted file;
 - a finite source envelope.
@@ -106,7 +106,7 @@ unmatched; dense music clips read no anchor.
 
 The K-weighting runs in 60 s chunks carrying the filter state, so a three-hour capture never
 needs a float64 copy of itself; the sync reading touches only its anchors and their search.
-Both readings together take 1.0 s on the 7.7 min Vaccin pair.
+Both readings together take 1.0 s on the 7.7 min HT10 pair.
 """
 
 import numpy as np

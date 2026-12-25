@@ -43,25 +43,25 @@ def test_the_module_level_follows_the_listener_named_at_import(tmp_path):
 
 
 def test_score_files_keep_their_names_without_a_listener_and_carry_the_record_with_one(monkeypatch):
-    assert (scoring.score_name("tele"), scoring.score_name("tele", scoring.LEARNED_STAGE)) == ("tele.score.json", "tele.learned.score.json")
+    assert (scoring.score_name("ht01"), scoring.score_name("ht01", scoring.LEARNED_STAGE)) == ("ht01.score.json", "ht01.learned.score.json")
     monkeypatch.setattr(scoring.auditory, "PLAYBACK_CALIBRATION", _record("r-9"))
-    names = (scoring.score_name("tele"), scoring.score_name("tele", scoring.LEARNED_STAGE))
-    assert names == ("tele.cal-r-9.score.json", "tele.learned.cal-r-9.score.json")
+    names = (scoring.score_name("ht01"), scoring.score_name("ht01", scoring.LEARNED_STAGE))
+    assert names == ("ht01.cal-r-9.score.json", "ht01.learned.cal-r-9.score.json")
 
 
 def test_a_score_read_at_the_unmeasured_level_is_not_served_to_a_calibrated_loop(tmp_path, monkeypatch):
     """The 75 dB score on disk does not count as scored once a listener is named: the candidate is scored again."""
     cand = tmp_path / "cands" / "c1"
     cand.mkdir(parents=True)
-    (cand / "tele.score.json").write_text(json.dumps({"dsp.hiss_prog_excess_db.output.median": 0.0}), encoding="utf-8")
-    assert scoring._unscored(["c1"], {"tele": "tape.wav"}, tmp_path) == []
+    (cand / "ht01.score.json").write_text(json.dumps({"dsp.hiss_prog_excess_db.output.median": 0.0}), encoding="utf-8")
+    assert scoring._unscored(["c1"], {"ht01": "tape.wav"}, tmp_path) == []
     monkeypatch.setattr(scoring.auditory, "PLAYBACK_CALIBRATION", _record("r-9"))
-    assert scoring._unscored(["c1"], {"tele": "tape.wav"}, tmp_path) == [("tele", "tape.wav", ["c1"])]
+    assert scoring._unscored(["c1"], {"ht01": "tape.wav"}, tmp_path) == [("ht01", "tape.wav", ["c1"])]
 
 
 def test_the_offline_rejudge_reads_the_calibrated_files(tmp_path, monkeypatch):
     monkeypatch.setattr(scoring.auditory, "PLAYBACK_CALIBRATION", _record("r-9"))
-    (tmp_path / "tele.cal-r-9.score.json").write_text(json.dumps({"a": 1.0}), encoding="utf-8")
-    (tmp_path / "tele.learned.cal-r-9.score.json").write_text(json.dumps({"b": 2.0}), encoding="utf-8")
-    (tmp_path / "tele.score.json").write_text(json.dumps({"a": 9.0}), encoding="utf-8")
-    assert rejudge._flat(tmp_path, "tele") == {"a": 1.0, "b": 2.0}
+    (tmp_path / "ht01.cal-r-9.score.json").write_text(json.dumps({"a": 1.0}), encoding="utf-8")
+    (tmp_path / "ht01.learned.cal-r-9.score.json").write_text(json.dumps({"b": 2.0}), encoding="utf-8")
+    (tmp_path / "ht01.score.json").write_text(json.dumps({"a": 9.0}), encoding="utf-8")
+    assert rejudge._flat(tmp_path, "ht01") == {"a": 1.0, "b": 2.0}

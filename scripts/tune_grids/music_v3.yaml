@@ -1,5 +1,5 @@
 # Ear v3 grid for music (plan Part 1 / 1.5, design section 5.3): the Internet Archive clips
-# that carry music plus the first minute of the Gaudeamus tape, as music_v2. Speech, music and
+# that carry music plus the first minute of the HT18 tape, as music_v2. Speech, music and
 # mixed take separate grids and thresholds (principle 8); no speech reading is ranked here.
 #
 # Every ranked reading is a two-sided distance from what the listener accepted:
@@ -16,7 +16,7 @@
 # the music listening session (after A6) set them. Weights are all 1.0 (the speech-side 1.5
 # applies to speech).
 #
-# Round 0 (2026-10-09, experiments/tata_listen/scores_v3/r2) re-derived presence only, the one
+# Round 0 (2026-10-09, experiments/gold_listen/scores_v3/r2) re-derived presence only, the one
 # music reading its `dull` flag read on all 24 v2 finals the user called "music fine". The other
 # two-sided entries still charge 16 of those 24 outputs (onset correlation and the stems
 # entries rank one way by design; the stems were not scored): tilt 9 of the 20 that read it
@@ -51,7 +51,7 @@ ranking:
   dsp.balance_tilt_db_oct.output.median: {target: 0.0, dead_zone: 0.3, scale: 0.1, weight: 1.0, family: timbre}
   # Presence, Round 0 (docs/ear_v3_round0.md, `dull`): 20 of the 24 v2 finals the user called
   # "music fine" read -0.610 (m_vid-20220925-115124 APL) to +0.410 (m_videoplayback-2021-07-11
-  # APL), 4 read none (experiments/tata_listen/scores_v3/r2); 0.3 charged five of them. 0.75
+  # APL), 4 read none (experiments/gold_listen/scores_v3/r2); 0.3 charged five of them. 0.75
   # admits all by 0.140 or more (one scale unit, rounded up to 0.05).
   dsp.balance_presence_db.output.median: {target: 0.0, dead_zone: 0.75, scale: 0.12, weight: 1.0, family: timbre}
   dsp.balance_air_db.output.median: {target: 0.0, dead_zone: 0.3, scale: 0.25, weight: 1.0, family: timbre}
@@ -76,11 +76,11 @@ ranking:
   stems.lsd_db.output.median: {target: 0.0, dead_zone: 0.0, scale: 1.0, weight: 1.0, family: background}
   stems.envelope_corr.output.median: {target: 1.0, dead_zone: 0.0, scale: 0.02, weight: 1.0, family: background}
 
-  # --- level (R7): Gaudeamus5 v2 finals p95 0.22 (APL) / 0.54 (cathar) LU; dense music whose
+  # --- level (R7): HT17 v2 finals p95 0.22 (APL) / 0.54 (cathar) LU; dense music whose
   # quietest tenth is still music reads None (3 of 11 clips). Scale [S].
   file.gain_ride_lu.output.median: {target: 0.0, dead_zone: 0.6, scale: 0.2, weight: 1.0, family: level}
 
-# The loop's guards (plan 1.5; tata_v3.yaml says how each works): `autotune_restoration.py`
+# The loop's guards (plan 1.5; gold_v3.yaml says how each works): `autotune_restoration.py`
 # applies them, `tune_restoration.py` reads none of them.
 #
 # Learned judges are vetoes, never in the score: a candidate cannot win when, on some clip, the
@@ -93,14 +93,14 @@ ranking:
 # Floors and multiple (2026-10-09): the default report is the Session 0 benign-pair one
 # (experiments/reward/noise_floor_benign.json: MERT 0.0029, Audiobox PQ 0.205 / PC 0.167,
 # SIGMOS COL 0.226), measured on speech pairs only, so the music floors are provisional until a
-# music benign pair is heard; multiple 1 for the same reason as tata_v3.yaml.
+# music benign pair is heard; multiple 1 for the same reason as gold_v3.yaml.
 vetoes:
   stems.mert_dist.output.median: {worse: up, floor_multiple: 1}
   mos.audiobox_pq.delta.median: {worse: down, floor_multiple: 1}
   mos.audiobox_pc.delta.median: {worse: down, floor_multiple: 1}
   mos.sigmos_col.delta.median: {worse: down, floor_multiple: 1}
 
-# Round 3 (2026-10-08) judged Gaudeamus5 too: air +1 dB over +2 dB and off.
+# Round 3 (2026-10-08) judged HT17 too: air +1 dB over +2 dB and off.
 reversals:
   - {key: linear_air_gain_db, rejected_above: 2.0, verdict: r3-air-preference}
 

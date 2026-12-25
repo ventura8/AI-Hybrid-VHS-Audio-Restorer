@@ -121,30 +121,30 @@ check calls inaudible is a tie (it cannot win and skips the learned judges); a c
 calls audible has still proved nothing about being better.
 
 Calibration (2026-10-09, read-only on the stored listening files in
-`D:/Tata/New folder/variants`, offset 24 dB; the three anchors of plan 1.2):
+`D:/Gold/New folder/variants`, offset 24 dB; the three anchors of plan 1.2):
 
 | pair | tape | diff_db | changed | audible_frac | windows >= 5% | nmr_max |
 |---|---|---|---|---|---|---|
-| air +1 vs +2 dB (v4_air B, A) | tele7abc | -42.2 | 0.985 | 0.42 | 9/9 | 7.1 |
-| | soti | -40.9 | 0.977 | 0.34 | 25/29 | 5.5 |
-| | vaccin | -44.3 | 0.969 | 0.45 | 31/31 | 11.5 |
-| | gaudeamus5 | -42.2 | 0.997 | 0.97 | 20/20 | 22.9 |
-| sibilance v3 final vs v2 (v3 final2, final3) | tele7abc | -73.5 | 0.014 | 0 | 0/9 | -1.8 |
-| | soti | -77.3 | 0.316 | 0 | 0/29 | -4.8 |
-| | vaccin | -101.6 | 0.024 | 0 | 0/31 | -21.2 |
-| | gaudeamus5 | -75.5 | 0.005 | 0.0015 | 0/20 | 0.0 |
-| 1-sample shift of tele7abc B | tele7abc | none left | 0 | 0 | 0/9 | -200 |
+| air +1 vs +2 dB (v4_air B, A) | ht01 | -42.2 | 0.985 | 0.42 | 9/9 | 7.1 |
+| | ht08 | -40.9 | 0.977 | 0.34 | 25/29 | 5.5 |
+| | ht10 | -44.3 | 0.969 | 0.45 | 31/31 | 11.5 |
+| | ht17 | -42.2 | 0.997 | 0.97 | 20/20 | 22.9 |
+| sibilance v3 final vs v2 (v3 final2, final3) | ht01 | -73.5 | 0.014 | 0 | 0/9 | -1.8 |
+| | ht08 | -77.3 | 0.316 | 0 | 0/29 | -4.8 |
+| | ht10 | -101.6 | 0.024 | 0 | 0/31 | -21.2 |
+| | ht17 | -75.5 | 0.005 | 0.0015 | 0/20 | 0.0 |
+| 1-sample shift of ht01 B | ht01 | none left | 0 | 0 | 0/9 | -200 |
 
 - +1 vs +2 reads audible on every tape and v3 vs v2 inaudible on every tape, as the plan
   requires. The audible frames sit in the 4.9-8.6 kHz bands of programme frames, where the
   shelf acts. The +1 vs +2 anchor rests on one unblinded preference; if the Session 0 ABX
   cannot tell the two apart, the offset moves.
-- At a 20 dB offset soti's +1 vs +2 reaches 5% in only 3 of 29 windows (audible_frac 0.087)
+- At a 20 dB offset ht08's +1 vs +2 reaches 5% in only 3 of 29 windows (audible_frac 0.087)
   and its +1 vs off becomes a tie (0.026); at 30 dB every anchor still holds. 24 dB keeps
   margin on both sides.
-- The +2 dB renders of vaccin and gaudeamus5 sit one sample early against the +1 dB ones
+- The +2 dB renders of ht10 and ht17 sit one sample early against the +1 dB ones
   (lag -1, the same in every window); the integer alignment removes it.
-- gaudeamus5 reads nmr_max 22.9 dB (+1 vs +2) and 32.0 dB (+1 vs off) at 8.6 kHz, more than
+- ht17 reads nmr_max 22.9 dB (+1 vs +2) and 32.0 dB (+1 vs off) at 8.6 kHz, more than
   any 1 dB shelf can produce (a coherent change of g dB caps the NMR at
   20 log10(10^(g/20) - 1) + 24 dB, +5.7 dB for 1 dB): its renders differ there by more than
   the shelf (not traced yet).
@@ -188,8 +188,8 @@ LISTENER_SHIFT_HZ, LISTENER_SHIFT_DB = playback_calibration.threshold_shift(PLAY
 # Masked threshold = spread excitation minus this offset. Published offsets run from ~5 dB
 # (noise masking noise) to 14.5 + z dB on the Bark scale (tone masking noise, Johnston 1988);
 # 24 dB leans towards "audible": a coherent level change of ~0.5 dB in a band reads at the
-# threshold, and it reproduces the plan's three anchors on the stored Tata files with margin,
-# where 20 dB leaves soti's +1 vs +2 dB air audible in 3 of 29 windows only (see the module
+# threshold, and it reproduces the plan's three anchors on the stored Gold files with margin,
+# where 20 dB leaves ht08's +1 vs +2 dB air audible in 3 of 29 windows only (see the module
 # docstring). Session 0's ABX may move it.
 MASKING_OFFSET_DB = 24.0
 # Spreading of the excitation across 1-ERB bands, in dB per band: masking falls steeply

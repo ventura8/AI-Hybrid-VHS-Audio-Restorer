@@ -13,7 +13,7 @@ NOTCH_DB = 60.0
 
 
 def _notched(noise, band=NOTCH_HZ, depth_db=NOTCH_DB):
-    """`noise` with `band` taken `depth_db` down: Vaccin's 11 kHz notch, its floor sunk under the 16-bit dither."""
+    """`noise` with `band` taken `depth_db` down: HT10's 11 kHz notch, its floor sunk under the 16-bit dither."""
     freqs = np.fft.rfftfreq(len(noise), 1.0 / RATE)
     gain = np.where((freqs >= band[0]) & (freqs < band[1]), 10.0 ** (-depth_db / 20.0), 1.0)
     return np.fft.irfft(np.fft.rfft(noise) * gain, n=len(noise))
@@ -34,7 +34,7 @@ def test_requantising_a_notched_floor_moves_no_shape_reading():
 
 
 def test_without_the_dither_floor_the_requantised_notch_reads_as_hiss(monkeypatch):
-    """Every bin kept, the same pair reads the shape change the calibration's Vaccin requantise case read (slope +0.39, LSD +2.5)."""
+    """Every bin kept, the same pair reads the shape change the calibration's HT10 requantise case read (slope +0.39, LSD +2.5)."""
     monkeypatch.setattr(pause_metrics, "DITHER_MARGIN_DB", -1000.0)
     out = _read(*_requantised_pair())
     assert out["gap_slope_db_oct"] > 0.2

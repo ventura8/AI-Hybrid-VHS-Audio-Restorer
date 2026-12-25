@@ -38,8 +38,10 @@ from pathlib import Path
 import numpy as np
 import scipy.signal
 import soundfile as sf
+from scipy.ndimage import uniform_filter1d
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if str(Path(__file__).resolve().parent.parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from modules.utils import FFMPEG_BIN
 
@@ -126,10 +128,7 @@ def _without_tones(window, rate):
     return np.fft.irfft(spectrum, n=len(window)).astype(np.float32)
 
 
-def _quietest_window(mono, window):
-    """Returns the quietest stationary window of a recording, which is its noise, or None."""
-    if len(mono) <= window:
-        return mono if _is_stationary_noise(mono) else None
+def _quietest_start(mono, window):
     hop = max(window // 2, 1)
     best_start, best_rms = None, None
     for start in range(0, len(mono) - window + 1, hop):
@@ -138,6 +137,14 @@ def _quietest_window(mono, window):
         rms = float(np.sqrt(np.mean(candidate**2)))
         if (best_rms is None or rms < best_rms) and _is_stationary_noise(candidate):
             best_start, best_rms = start, rms
+    return best_start
+
+
+def _quietest_window(mono, window):
+    """Returns the quietest stationary window of a recording, which is its noise, or None."""
+    if len(mono) <= window:
+        return mono if _is_stationary_noise(mono) else None
+    best_start = _quietest_start(mono, window)
     if best_start is None:
         return None
     stop = best_start + window
@@ -156,6 +163,20 @@ def _extract_mono(video_path, work_wav):
         return None
     samples, _rate = sf.read(str(work_wav), dtype="float32", always_2d=True)
     return samples.mean(axis=1)
+
+
+def _collect_noise_window(work_dir, index, clip, window, bank):
+    probe = work_dir / f"probe_{index}.wav"
+    try:
+        mono = _extract_mono(clip, probe)
+    finally:
+        # The decoded capture is read once; kept, a bank of 48 windows left 250 of them.
+        probe.unlink(missing_ok=True)
+    if mono is None or len(mono) <= window:
+        return
+    noise = _quietest_window(mono, window)
+    if noise is not None:
+        bank.append(_without_tones(noise, TARGET_RATE))
 
 
 def build_noise_bank(corpus_dir, catalog, work_dir, count=24, seconds=4.0):
@@ -178,17 +199,7 @@ def build_noise_bank(corpus_dir, catalog, work_dir, count=24, seconds=4.0):
         clip = corpus_dir / record["file"]
         if not clip.exists():
             continue
-        probe = work_dir / f"probe_{index}.wav"
-        try:
-            mono = _extract_mono(clip, probe)
-        finally:
-            # The decoded capture is read once; kept, a bank of 48 windows left 250 of them.
-            probe.unlink(missing_ok=True)
-        if mono is None or len(mono) <= window:
-            continue
-        noise = _quietest_window(mono, window)
-        if noise is not None:
-            bank.append(_without_tones(noise, TARGET_RATE))
+        _collect_noise_window(work_dir, index, clip, window, bank)
     return bank
 
 
@@ -384,7 +395,7 @@ def inject_crackle(mono, rate, rng):
     for position in rng.integers(0, max(1, len(mono) - CRACKLE_TAIL), count):
         amplitude = float(rng.uniform(*CRACKLE_LEVEL)) * peak * float(rng.choice([-1.0, 1.0]))
         tail = np.exp(-np.arange(CRACKLE_TAIL) / float(rng.uniform(4.0, 12.0))) * rng.normal(1.0, 0.3, CRACKLE_TAIL)
-        out[position : position + CRACKLE_TAIL] += (amplitude * tail).astype(np.float32)
+        out[slice(position, position + CRACKLE_TAIL)] += (amplitude * tail).astype(np.float32)
     return out
 
 
@@ -399,9 +410,9 @@ def inject_dropouts(mono, rate, rng):
         if len(mono) <= 2 * margin + length:
             break
         start = int(rng.integers(margin, len(mono) - margin - length))
-        out[start : start + edge] *= ramp
-        out[start + edge : start + length - edge] = 0.0
-        out[start + length - edge : start + length] *= ramp[::-1]
+        out[slice(start, start + edge)] *= ramp
+        out[slice(start + edge, start + length - edge)] = 0.0
+        out[slice(start + length - edge, start + length)] *= ramp[::-1]
     return out
 
 
@@ -482,7 +493,7 @@ def inject_head_switching(mono, rate, rng, field_hz=None):
     modulation = 1.0 + 0.4 * np.sin(2.0 * np.pi * 0.3 * time + rng.uniform(0, 6.28))
     for start in np.arange(0.0, len(mono) - burst, period):
         position = min(max(int(start + rng.uniform(-2, 2)), 0), len(mono) - burst)
-        out[position : position + burst] += (level * modulation[position] * rng.normal(0.0, 1.0, burst)).astype(np.float32)
+        out[slice(position, position + burst)] += (level * modulation[position] * rng.normal(0.0, 1.0, burst)).astype(np.float32)
     return out
 
 
@@ -525,7 +536,7 @@ def _bursts(mono, rate, rng, count, length_ms, band_hz, level_db):
         start = int(rng.integers(rate // 8, len(mono) - length - rate // 8))
         burst = scipy.signal.lfilter(b, a, rng.normal(0.0, 1.0, length))
         burst *= np.exp(-np.arange(length) / (0.3 * length)) * level / (_level_of(burst) + 1e-12)
-        out[start : start + length] += burst.astype(np.float32)
+        out[slice(start, start + length)] += burst.astype(np.float32)
     return out
 
 
@@ -590,7 +601,7 @@ def inject_breathing(mono, rate, noise, rng):
     envelope = envelope / (np.max(envelope) + 1e-12)
     noise = tile_noise(noise, len(mono))
     offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
-    breath = noise[offset : offset + len(mono)] / (_level_of(noise) + 1e-12)
+    breath = noise[slice(offset, offset + len(mono))] / (_level_of(noise) + 1e-12)
     gain = _level_of(mono) * (10.0 ** ((BREATHING_DB - 40.0) / 20.0))
     return (mono + breath * gain * (1.0 + (10.0 ** (BREATHING_DB / 20.0) - 1.0) * envelope)).astype(np.float32)
 
@@ -614,7 +625,7 @@ def inject_breathing_hiss(mono, rate, noise, rng, margin_db):
     noise = tile_noise(noise, len(mono))
     offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
     hiss_rms = _level_of(mono) / (10.0 ** (margin_db / 20.0))
-    extra = noise[offset : offset + len(mono)] / _level_of(noise) * hiss_rms * np.sqrt(10.0 ** (lift_db / 10.0) - 1.0)
+    extra = noise[slice(offset, offset + len(mono))] / _level_of(noise) * hiss_rms * np.sqrt(10.0 ** (lift_db / 10.0) - 1.0)
     return (mono + extra).astype(np.float32)
 
 
@@ -650,23 +661,81 @@ PUMP_LONG_RELEASE_S = (0.05, 0.15)
 PUMP_LONG_WOBBLE_DB = 1.0
 
 
-def inject_pump_long(mono, rate, noise, rng, margin_db):
-    """A tracking 2:1 compander's floor: the hiss lifted 8-12 dB at the peaks, 0.5 dB per dB, recovering in 50-150 ms."""
+def inject_pump_long(mono, rate, hiss, rng):
+    """Scale the actual tape hiss. A second copy of the same four-second tile would add coherently."""
     release_s = float(rng.uniform(*PUMP_LONG_RELEASE_S))
     peak_db = float(rng.uniform(*PUMP_LONG_LIFT_DB))
-    return _compander_floor(mono, rate, noise, rng, margin_db, (peak_db, peak_db / PUMP_LONG_SLOPE, release_s))
+    lift_db = _compander_lift(mono, rate, (peak_db, peak_db / PUMP_LONG_SLOPE, release_s))
+    return (mono + hiss * 10.0 ** (lift_db / 20.0)).astype(np.float32)
 
 
-def _compander_floor(mono, rate, noise, rng, margin_db, law):
-    """The hiss (`margin_db` under the programme) lifted by `law` = (peak lift dB, range dB, release s) on the envelope."""
+# Breathing as a listener hears it (opt-in class `breathing_v2`; `breathing` keeps its bytes,
+# so realistic-v2's targets stand). `breathing` swells a noise 30 dB under the programme, 15
+# dB under the hiss at margin 15: it lifts the floor 0.17-0.39 dB under the loud frames, under
+# a clean file's own wobble (median 0.35, p90 1.86 dB), so no reader can find it. A
+# mistracking compander moves the hiss itself: a 2:1 dbx-style expander (VHS Hi-Fi, IEC
+# 60774-2) doubles a level error, and Dolby B/C (10 and 20 dB of noise reduction) leave the
+# hiss breathing by several dB when their decoder mistracks; noise modulation of a broadband
+# hiss is heard from about 1 dB (the intensity JND) and plainly at 3 or more. The floor here
+# rises 6-12 dB at the programme's peaks, 0.5 dB per dB of programme, and falls back with the
+# slow release that gives breathing its name (0.2-0.5 s, the swell after each word), not the
+# 70 ms of a tracking expander (`pump_long`, `pump_strong`), so the pauses between words stay
+# partly lifted. The 15 s clip keeps the 3 dB tape-noise wobble.
+BREATHING_V2_LIFT_DB = (6.0, 12.0)
+BREATHING_V2_SLOPE = 0.5
+BREATHING_V2_RELEASE_S = (0.2, 0.5)
+
+
+def inject_breathing_v2(mono, rate, noise, rng, margin_db):
+    """An audibly breathing compander: the hiss lifted 6-12 dB at the peaks, 0.5 dB per dB, falling back in 0.2-0.5 s."""
+    release_s = float(rng.uniform(*BREATHING_V2_RELEASE_S))
+    peak_db = float(rng.uniform(*BREATHING_V2_LIFT_DB))
+    return _compander_floor(mono, rate, noise, rng, margin_db, (peak_db, peak_db / BREATHING_V2_SLOPE, release_s))
+
+
+# A full-band hiss for `breathing_v2_fullband` (opt-in). The bank's tape-noise windows are
+# band-limited: 30-50 dB down above 13-15 kHz (the captures' own codecs and the linear
+# track's ~10 kHz head-gap loss), while the Piper speech reaches 11 kHz, so a breathing hiss
+# in `breathing_v2` sits wholly under the programme's band and no reader found it (best 9 of
+# 30 at the false-alarm targets). A Hi-Fi track's FM carrier noise reaches 20 kHz; its
+# 50 us de-emphasis tilts it down, about 3 dB per octave over the reference band. The window
+# keeps every bin it holds where it is above the target; where it falls under, an
+# independent Gaussian fill (on the class's own stream) brings it up to the target level.
+FULL_BAND_REFERENCE_HZ = (6000.0, 10000.0)
+FULL_BAND_FROM_HZ = 10000.0
+FULL_BAND_TILT_DB_PER_OCTAVE = 3.0
+FULL_BAND_SMOOTH_HZ = 500.0
+
+
+def full_band_noise(noise, rate, rng):
+    """`noise` with its band above `FULL_BAND_FROM_HZ` filled to its 6-10 kHz level, tilted 3 dB per octave."""
+    noise = np.asarray(noise, dtype=np.float64)
+    spectrum = np.fft.rfft(noise)
+    freqs = np.fft.rfftfreq(len(noise), 1.0 / rate)
+    power = uniform_filter1d(np.abs(spectrum) ** 2, max(1, int(FULL_BAND_SMOOTH_HZ * len(noise) / rate)))
+    reference = (freqs >= FULL_BAND_REFERENCE_HZ[0]) & (freqs < FULL_BAND_REFERENCE_HZ[1])
+    octaves = np.log2(np.maximum(freqs, FULL_BAND_REFERENCE_HZ[1]) / FULL_BAND_REFERENCE_HZ[1])
+    target = np.mean(power[reference]) * 10.0 ** (-FULL_BAND_TILT_DB_PER_OCTAVE * octaves / 10.0)
+    missing = np.where(freqs >= FULL_BAND_FROM_HZ, np.maximum(target - power, 0.0), 0.0)
+    fill = np.fft.rfft(rng.normal(0.0, 1.0, len(noise))) * np.sqrt(missing / len(noise))
+    return np.fft.irfft(spectrum + fill, len(noise)).astype(np.float32)
+
+
+def _compander_lift(mono, rate, law):
+    """Lift in dB for (peak lift dB, range dB, release s) on the programme envelope."""
     peak_db, range_db, release_s = law
     envelope = _envelope(mono, rate, release_s)
     envelope_db = 20.0 * np.log10(envelope / (np.max(envelope) + 1e-12) + 1e-12)
-    lift_db = peak_db * np.clip(1.0 + envelope_db / range_db, 0.0, 1.0)
+    return peak_db * np.clip(1.0 + envelope_db / range_db, 0.0, 1.0)
+
+
+def _compander_floor(mono, rate, noise, rng, margin_db, law):
+    """Add the power needed to lift an independent noise floor."""
+    lift_db = _compander_lift(mono, rate, law)
     noise = tile_noise(noise, len(mono))
     offset = int(rng.integers(0, max(1, len(noise) - len(mono) + 1)))
     hiss_rms = _level_of(mono) / (10.0 ** (margin_db / 20.0))
-    extra = noise[offset : offset + len(mono)] / _level_of(noise) * hiss_rms * np.sqrt(10.0 ** (lift_db / 10.0) - 1.0)
+    extra = noise[slice(offset, offset + len(mono))] / _level_of(noise) * hiss_rms * np.sqrt(10.0 ** (lift_db / 10.0) - 1.0)
     return (mono + extra).astype(np.float32)
 
 
@@ -677,11 +746,11 @@ def inject_track_switch(mono, rate, noise, rng):
         return mono.astype(np.float32)
     start = int(rng.integers(rate // 2, len(mono) - length - rate // 2))
     b, a = scipy.signal.butter(4, TRACK_SWITCH_LOWPASS_HZ / (rate / 2), "low")
-    linear = scipy.signal.lfilter(b, a, mono[start : start + length])
+    linear = scipy.signal.lfilter(b, a, mono[slice(start, start + length)])
     noise = tile_noise(noise, length)
     hiss = noise[:length] / (_level_of(noise) + 1e-12) * _level_of(mono) * (10.0 ** ((TRACK_SWITCH_NOISE_DB - 30.0) / 20.0))
     out = mono.astype(np.float32).copy()
-    out[start : start + length] = (linear + hiss).astype(np.float32)
+    out[slice(start, start + length)] = (linear + hiss).astype(np.float32)
     return out
 
 

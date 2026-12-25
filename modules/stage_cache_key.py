@@ -109,6 +109,8 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "suppress_omlsa_gain",
         "suppress_masking_floor",
         "reference_suppress_soft_guard",
+        "suppress_cepstral_soft_prior",
+        "suppress_omlsa_soft_presence",
         "linear_air_gate",
         "apl_neural_level_restore",
         # The burst ceiling after the polish (modules/burst_ceiling.py).
@@ -138,8 +140,12 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         # attaches with the key on (the strategy is in the key); the print source is read after the cached point.
         "two_pass_defect_repair",
         "two_pass_repair_before_print",
+        # The whole-tape repair, likewise: the incumbent's strategy carries the map (`two_pass_maps.with_whole_map`).
+        "two_pass_whole_repair",
         "two_pass_hop_ms",
         "two_pass_event_max_s",
+        "two_pass_segmenter",
+        "two_pass_bocpd_lambda",
         "two_pass_pad_s",
         "two_pass_crossfade_s",
         "two_pass_seam_fade",
@@ -149,26 +155,35 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "two_pass_presets",
         "two_pass_cluster_gate",
         "two_pass_judge_own_span",
+        "two_pass_gate_tape_context",
         "two_pass_gate_whole_file_check",
         "two_pass_gate_whole_file_cumulative",
+        "two_pass_gate_strict",
+        "two_pass_gate_defects",
         "two_pass_engine_candidate",
         "two_pass_concurrent_cathar",
+        "two_pass_parallel",
         "two_pass_candidates",
         "two_pass_search",
         "two_pass_search_knobs",
         "two_pass_wow_correct",
+        "two_pass_wow_hum_confirm",
         # The model switch and the region choice (modules/two_pass_switch.py) pick and blend in the parent; the
         # switched child's whole-tape prints reach the cached stages through `tape_context_dir`, which stays in.
         "two_pass_model_switch",
         "two_pass_region_select",
         "two_pass_region_candidates",
+        "two_pass_one_scene_regions",
         "two_pass_blend_ramp_s",
-        # The tracked print and the control curves move only the reference suppressor and the pause fill, after the
-        # neural stage (modules/reference_suppress.py, pause_floor.py).
+        # The tracked print, the per-scene hold and the control curves move only the reference suppressor and the pause
+        # fill, after the neural stage (modules/reference_suppress.py, scene_suppress.py, pause_floor.py).
+        "two_pass_scene_suppress",
         "two_pass_tracked_print",
         "tracked_print_bounded",
         "tracked_print_max_raise_db",
         "tracked_print_spp_max_hz",
+        "two_pass_linear_hiss_cap",
+        "two_pass_linear_hiss_cap_hz",
         "two_pass_control_curves",
         # `two_pass_cathar_repair_for_apl` is deliberately not here: cathar's repair (modules/cathar_repair_apl.py)
         # runs inside the cached stages and changes the neural input, so the key stays in the config part, and its
@@ -178,6 +193,7 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         # The model-switch presets two-pass adds (modules/model_switch.py); a preset child's own switch is in its key.
         "two_pass_model_candidates",
         "two_pass_control_table",
+        "two_pass_control_audibility",
     }
 )
 

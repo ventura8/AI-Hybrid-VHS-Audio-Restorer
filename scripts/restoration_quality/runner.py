@@ -50,7 +50,7 @@ Ear v3 wiring (the dsp family):
   IA corpus 20 of 109 (6), three of them over two -86 dBFS stretches the median missed (3.5 s
   at 16.5-20 s in windows 1-2, the 1.06 s opening in window 0),
   two (jakki-brambles windows 0-1, skipped by the median too) over the 8.2 s at -62 dBFS
-  that open the clip, 41 % of it; the three Tata sources 1 of 137 (1). The cost falls on the
+  that open the clip, 41 % of it; the three Gold sources 1 of 137 (1). The cost falls on the
   calibration's clean speech targets: R1 reads its spectral tilt cases on window 1 only on
   en, es and fr and not at all on it (the median alone: both windows on all four; de's
   1122 Hz band leaves no tilt either way). The p20 keeps every one of those windows (IA 14
@@ -61,12 +61,12 @@ Ear v3 wiring (the dsp family):
   The programme bandwidth is read on the loud frames, which are voiced: no 's' frame is a
   loud frame, and the pauses hold the residual the listener hears above the voiced band.
   Measured read-only on 2026-10-09 (medians over the speech windows, band = R0's
-  programme bandwidth, Tele7abc 4490 Hz, SOTI 5040 Hz, Vaccin 7127 Hz):
+  programme bandwidth, HT01 4490 Hz, HT08 5040 Hz, HT10 7127 Hz):
     * the v4_air set (APL, air shelf at 7.5 kHz +2 / +1 / off; the user picked +1, round 3,
       and heard +2 thin, round 2): R2 abs level with the brickwall reads +0.53 / +0.25 /
-      -0.04 (Tele7abc), +0.27 / +0.14 / -0.01 (SOTI), +0.63 / +0.32 / +0.03 (Vaccin, 5 of
-      61 windows); clipped to the band +0.13 / +0.06 / -0.02 on Tele7abc: a quarter of it;
-    * the round-one Tele7abc cache: R4's HF excess reads cathar alpha 2 on 0.7.3 (heard:
+      -0.04 (HT01), +0.27 / +0.14 / -0.01 (HT08), +0.63 / +0.32 / +0.03 (HT10, 5 of
+      61 windows); clipped to the band +0.13 / +0.06 / -0.02 on HT01: a quarter of it;
+    * the round-one HT01 cache: R4's HF excess reads cathar alpha 2 on 0.7.3 (heard:
       hiss) +3.11 dB and on 0.7.5 (clean) +0.49 with the brickwall, -0.32 for both clipped
       to the band; R2's texture reads APL baseline / no_air / roformer ("distortion of
       spoken 's'") +2.18..+2.26 and the cathar renders +0.83..+1.34 with the brickwall,
@@ -91,7 +91,7 @@ Ear v3 wiring (the dsp family):
   re-reads the files with the same choice.
 - R12, the time base (`timebase_entry`), runs once per pair on the raw pair at the alignment's
   lag (not gain-matched: see `timebase_entry`): holds, 40 ms plateaus, rate jumps and the speed
-  error the source does not have. About 0.25 s per 15 s pair and 9 s on the 7.7 min Vaccin pair
+  error the source does not have. About 0.25 s per 15 s pair and 9 s on the 7.7 min HT10 pair
   (2026-10-12, its batched FFTs on every core).
 
 Ear v4 wiring (the user's rule of 2026-10-11: be very critical of VHS hiss under speech or
@@ -142,6 +142,7 @@ from modules.ear import (
     hiss_programme,
     hiss_stationary,
     hum_line,
+    mute_guard,
     pair_alignment,
     pause_metrics,
     pause_partials,
@@ -170,16 +171,16 @@ LF_READING = f"dsp.{lf_metrics.READING}"
 # three windows at most, so it cannot own a median of seven; five let a 4 s mute own it on a
 # 37.5-40 s pair, half of six's on 45 s), else the higher of that median and the p25 of every
 # live frame in them; a window with 5 % of its live frames 15 dB under that floor skips R1.
-MUTE_FRAME_S = pause_metrics.FRAME_S
-MUTE_FLOOR_PERCENTILE = 10.0
-MUTE_MEDIAN_WINDOWS = 7
-MUTE_SPAN_PERCENTILE = 25.0
-MUTE_MARGIN_DB = 15.0
-MUTE_MAX_SHARE = 0.05
+MUTE_FRAME_S = mute_guard.MUTE_FRAME_S
+MUTE_FLOOR_PERCENTILE = mute_guard.MUTE_FLOOR_PERCENTILE
+MUTE_MEDIAN_WINDOWS = mute_guard.MUTE_MEDIAN_WINDOWS
+MUTE_SPAN_PERCENTILE = mute_guard.MUTE_SPAN_PERCENTILE
+MUTE_MARGIN_DB = mute_guard.MUTE_MARGIN_DB
+MUTE_MAX_SHARE = mute_guard.MUTE_MAX_SHARE
 # `median_floor_db`'s percentile method: the mean of the two middle p10s, or the higher one (`upper`).
-MEDIAN_METHODS = {False: "linear", True: "higher"}
-LEVEL_EPS = 1e-9
-SILENCE = "silence"
+MEDIAN_METHODS = mute_guard.MEDIAN_METHODS
+LEVEL_EPS = mute_guard.LEVEL_EPS
+SILENCE = mute_guard.SILENCE
 
 
 class ModelRegistry:
@@ -471,80 +472,38 @@ def top_db(presence, air):
 
 
 def mute_floor_db(pair):
-    """The source's floor, from the programme windows' 20 ms levels; None with no live frame.
-
-    Seven programme windows or more: the median of each window's p10, where its pauses sit (the
-    hiss on a linear track, the floor on a Hi-Fi one). A mute up to 7.5 s touches at most three
-    windows, so it cannot own the median of seven. Fewer: the higher of that median and the p25
-    of every live frame in them (`span_floor_db`), the median taking the higher middle p10 of an
-    even count, so a mute sets the floor only when it fills more than half the windows and a
-    quarter of the span too. Either alone missed one: a 15 s pair has two windows, both over its
-    last 7.5 s, so a 2 s mute there was the median and the guard never
-    fired; a blank lead-in counts in the span of the window it opens, so 4 s of blank before
-    11 s of speech was the p25. Windows routed as silence (a blank stretch whole) are left out
-    unless every window is one.
-    """
-    windows = programme_windows(pair)
-    if len(windows) >= MUTE_MEDIAN_WINDOWS:
-        return median_floor_db(pair, windows)
-    return _higher(median_floor_db(pair, windows, upper=True), span_floor_db(pair, windows))
-
-
-def _higher(*floors):
-    """The highest of the floors that were read, None when none was."""
-    read = [floor for floor in floors if floor is not None]
-    return max(read) if read else None
+    """The source's floor, from the programme windows' 20 ms levels; None with no live frame (`mute_guard.mute_floor_db`)."""
+    return mute_guard.mute_floor_db(pair.source, pair.rate, pair.windows, pair.routes)
 
 
 def median_floor_db(pair, windows, upper=False):
-    """The median over `windows` of each one's p10 (`quiet_level_db`), None when none has a live frame.
-
-    `upper` takes the higher of the two middle p10s of an even count instead of their mean: a mute
-    over exactly half the windows of a short pair otherwise sets the floor half-way between itself
-    and the hiss in dB, which caught a -90 dBFS lead-in but not a -65 dBFS one under -40 dBFS hiss.
-    """
-    floors = [floor for floor in (quiet_level_db(pair.source[w.slice_of(pair.rate)], pair.rate) for w in windows) if floor is not None]
-    return float(np.percentile(floors, 50, method=MEDIAN_METHODS[bool(upper)])) if floors else None
+    """The median over `windows` of each one's p10 (`quiet_level_db`), None when none has a live frame."""
+    return mute_guard.median_floor_db(pair.source, pair.rate, windows, upper)
 
 
 def span_floor_db(pair, windows):
-    """The p25 of the live 20 ms levels over the source samples `windows` cover (each sample once), None with none.
-
-    Over 10.7 % of a window a mute owns R1's quiet frames; the p25 stays off the mute while it
-    fills under a quarter of the covered span (3.75 s of 15 s, 5 s of 20 s). The covered span
-    holds the blank part of a window a lead-in opens, so `mute_floor_db` takes the median too.
-    """
-    covered = np.zeros(len(pair.source), dtype=bool)
-    for window in windows:
-        covered[window.slice_of(pair.rate)] = True
-    levels = live_levels_db(pair.source[covered], pair.rate)
-    return float(np.percentile(levels, MUTE_SPAN_PERCENTILE)) if levels.size else None
+    """The p25 of the live 20 ms levels over the source samples `windows` cover (each sample once), None with none."""
+    return mute_guard.span_floor_db(pair.source, pair.rate, windows)
 
 
 def programme_windows(pair):
     """The windows not routed as silence, or every window when all of them are."""
-    kept = [w for w, route in zip(pair.windows, pair.routes) if route != SILENCE]
-    return kept or list(pair.windows)
+    return mute_guard.programme_windows(pair.windows, pair.routes)
 
 
 def quiet_level_db(mono, rate):
     """The p10 of `live_levels_db`, or None when no frame is live."""
-    levels = live_levels_db(mono, rate)
-    return float(np.percentile(levels, MUTE_FLOOR_PERCENTILE)) if levels.size else None
+    return mute_guard.quiet_level_db(mono, rate)
 
 
 def live_levels_db(mono, rate):
     """The 20 ms frame levels in dB within R1's 90 dB of the loudest one: digital silence and padding are no mute."""
-    levels = 20.0 * np.log10(dsp_metrics.frame_levels(mono, max(1, int(MUTE_FRAME_S * rate))) + LEVEL_EPS)
-    return levels[levels > levels.max() - balance_metrics.DYNAMIC_RANGE_DB] if levels.size else levels
+    return mute_guard.live_levels_db(mono, rate)
 
 
 def holds_mute(mono, rate, floor_db):
     """Whether a source window holds an analog mute: 5 % of its live 20 ms frames 15 dB or more under `floor_db`."""
-    if floor_db is None:
-        return False
-    levels = live_levels_db(mono, rate)
-    return bool(levels.size) and float(np.mean(levels <= floor_db - MUTE_MARGIN_DB)) >= MUTE_MAX_SHARE
+    return mute_guard.holds_mute(mono, rate, floor_db)
 
 
 def _listener_window(pair, row):
@@ -841,7 +800,7 @@ class _Keyer:
 
     def __init__(self, source_wav, gates, options):
         self.source = variant_memo.content_digest(source_wav)
-        self.options = {name: value for name, value in options.items() if name != "registry"}
+        self.options = variant_memo.runtime_options(options)
         self.registries = json.loads(json.dumps(_registries(gates), default=_json_default))
         self.code = variant_memo.code_digest()
 

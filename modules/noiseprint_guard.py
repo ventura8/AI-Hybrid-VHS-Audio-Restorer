@@ -35,7 +35,7 @@ NOISEPRINT_MUTE_PERCENTILE = 20.0
 NOISEPRINT_DIGITAL_FLOOR_DBFS = -90.0
 # 1024 samples at 44.1 kHz, the frame the IA evidence read its p20 on.
 NOISEPRINT_MUTE_FRAME_S = 1024 / 44100
-# The single-window search's grid (cathar._evaluate_quiet_probes): this many windows at most.
+# The single-window search's grid (cathar_probe.quietest_probe_start): this many windows at most.
 PROBE_POSITIONS = 40
 # The stitched pick's blocks (cathar._window_levels): this many hops per read.
 BLOCK_HOPS = 240
@@ -89,7 +89,7 @@ def p20_text(p20_db):
 def guarded_quiet_probe(mono, win, rate, offset=0):
     """The single-window pick behind the guard: the quietest window of cathar's grid that is not a mute, or None.
 
-    The grid, the RMS and the order are `cathar._evaluate_quiet_probes`'s, so with nothing
+    The grid, the RMS and the order are `cathar_probe.quietest_probe_start`'s, so with nothing
     rejected the pick is the same window. `offset` (the searched block's first sample in the
     file) only places the log's times. Needs `len(mono) > win`.
     """

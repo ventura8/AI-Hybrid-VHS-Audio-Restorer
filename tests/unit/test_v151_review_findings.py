@@ -25,9 +25,10 @@ def test_a_broken_process_pool_fails_a_batch_child(monkeypatch):
         memory_guard.reraise_unrecoverable(BrokenProcessPool("a child process terminated abruptly"))
 
 
-def test_a_broken_process_pool_outside_a_batch_skips_the_stage(monkeypatch):
+def test_a_broken_process_pool_outside_a_batch_fails_the_file(monkeypatch):
     monkeypatch.delenv(memory_guard.BATCH_CHILD_ENV, raising=False)
-    assert memory_guard.reraise_unrecoverable(BrokenProcessPool("gone")) is None
+    with pytest.raises(BrokenProcessPool):
+        memory_guard.reraise_unrecoverable(BrokenProcessPool("gone"))
 
 
 def test_the_spp_raise_stays_finite_on_an_empty_span_print(tmp_path):

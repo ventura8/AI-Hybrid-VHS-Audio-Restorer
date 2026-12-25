@@ -19,7 +19,8 @@ def test_shipped_presets_are_defined_but_not_enabled():
     strong = {"apl_v10", "cathar_final", "cathar_bias4"}
     ladder = {"apl_fill24", "apl_bias15", "apl_v10_lite", "cathar_bias25", "cathar_alpha125"}
     stronger = {"apl_v10_bias3", "apl_v10_bias4", "cathar_final_bias4", "cathar_bias6"}
-    assert set(config.TWO_PASS_PRESETS) == strong | ladder | stronger
+    planned = {"planned_apl", "planned_cathar"}
+    assert set(config.TWO_PASS_PRESETS) == strong | ladder | stronger | planned
     assert config.TWO_PASS_PRESETS["cathar_bias4"] == {"engine": "cathar", "overrides": {"cathar_suppress_noise_bias": 4.0}}
 
 
@@ -31,7 +32,7 @@ def test_shipped_overrides_are_known_keys():
 
 def test_unknown_and_protected_overlay_keys_are_rejected_with_a_warning(capsys):
     raw = {"p": {"engine": "cathar", "overrides": {"cathar_alpha": 1.5, "cathar_alfa": 2, "two_pass_enable": True}}}
-    assert presets.normalize_presets(raw, KNOWN) == {"p": {"engine": "cathar", "overrides": {"cathar_alpha": 1.5}}}
+    assert presets.normalize_presets(raw, KNOWN)["p"] == {"engine": "cathar", "overrides": {"cathar_alpha": 1.5}}
     out = capsys.readouterr().out
     assert "cathar_alfa" in out and "two_pass_enable" in out
 
@@ -41,7 +42,7 @@ def test_unknown_and_protected_overlay_keys_are_rejected_with_a_warning(capsys):
     [{"auto_pure_linear": {"engine": "cathar"}}, {"bad name": {"engine": "cathar"}}, {"p": "x"}, {"p": {"engine": "hybrid"}}],
 )
 def test_invalid_presets_are_dropped(raw, capsys):
-    assert not presets.normalize_presets(raw, KNOWN)
+    assert presets.normalize_presets(raw, KNOWN) == presets.DEFAULT_PRESETS
     assert "[Warning]" in capsys.readouterr().out
 
 

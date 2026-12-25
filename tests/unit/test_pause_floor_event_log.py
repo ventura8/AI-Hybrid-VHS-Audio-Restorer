@@ -54,10 +54,11 @@ def test_the_event_log_says_how_much_was_filled_or_why_nothing_was(tmp_path, mon
     """A fill logs its frame count; a mismatched pair logs the reason it filled nothing."""
     _fill_with_log(tmp_path, tmp_path / "work", tmp_path / "events", monkeypatch)
     assert _pause_record(tmp_path / "events")["outcome"] > 0
-    mono = _write(tmp_path / "res.wav", _gated(_voice())[:, :1])
+    other = tmp_path / "res.wav"
+    sf.write(str(other), _gated(_voice()), RATE // 2, subtype="FLOAT")
     with _on()[0], _on()[1], _on()[2]:
-        assert pause_floor.apply_when_needed(tmp_path / "ref.wav", mono, tmp_path / "work") == mono
-    assert _pause_record(tmp_path / "events")["outcome"] == "reference and restored audio differ in rate or channels"
+        assert pause_floor.apply_when_needed(tmp_path / "ref.wav", other, tmp_path / "work") == other
+    assert _pause_record(tmp_path / "events")["outcome"] == "reference and restored audio differ in rate"
 
 
 def test_pause_spans_land_on_the_restored_timeline():

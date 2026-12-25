@@ -12,7 +12,6 @@ Orchestrates multi-stage deterministic DSP filtering using the Cathar engine:
 
 import errno
 import functools
-import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -27,7 +26,20 @@ try:
 except ImportError:
     sf = None
 
-from . import cathar_declip_split, cathar_spans, event_repair, noiseprint_depth, noiseprint_guard, noiseprint_quantile, tape_context
+from . import (
+    cathar_azimuth,
+    cathar_declip_confined,
+    cathar_declip_split,
+    cathar_spans,
+    declip_first,
+    event_repair,
+    noiseprint_depth,
+    noiseprint_guard,
+    noiseprint_quantile,
+    tape_context,
+)
+from .cathar_cache import cathar_cache_matches as _cathar_cache_matches
+from .cathar_cache import command_cache_key as _build_cathar_cache_key
 from .cathar_pause_windows import (
     NOISEPRINT_CROSSFADE_S,
     NOISEPRINT_HOP_S,
@@ -36,18 +48,20 @@ from .cathar_pause_windows import (
     _stitch_windows,
     _window_levels,
 )
+from .cathar_probe import quietest_probe_start as _evaluate_quiet_probes
 from .cathar_wav import cathar_files
 from .config import (
     CATHAR_ALPHA,
     CATHAR_ALPHA_HIGH,
+    CATHAR_AZIMUTH_EXACT,
     CATHAR_AZIMUTH_MAX_MS,
     CATHAR_AZIMUTH_METHOD,
     CATHAR_BETA,
     CATHAR_DECLICK_THRESHOLD,
     CATHAR_DECLIP_CHUNK_MINUTES,
     CATHAR_DECLIP_CHUNKED,
+    CATHAR_DECLIP_CONFINED,
     CATHAR_DECLIP_MODE,
-    CATHAR_DECLIP_THRESHOLD,
     CATHAR_DECRACKLE_SENSITIVITY,
     CATHAR_DEESSER_BANDS,
     CATHAR_DEESSER_FREQ,
@@ -106,6 +120,7 @@ from .config import (
     MAINS_NOTCH_CENTER,
     NOTCH_FREQ,
 )
+from .declip_threshold import DETECTED, declip_command, declip_threshold, resolving
 from .memory_guard import UNRECOVERABLE_MARKER, UnrecoverableOutOfMemory, is_out_of_memory, is_vanished_work_file, reraise_unrecoverable
 from .stage_names import stage_output
 from .tonal_persistence import material_is_music
@@ -122,18 +137,6 @@ def _promote_cathar_tmp(tmp_wav, output_wav, step_label):
     if tmp_wav.exists():
         tmp_wav.unlink()
     raise RuntimeError(f"Cathar {step_label} failed: Output audio is invalid or empty.")
-
-
-def _build_cathar_cache_key(cmd_args, input_wav):
-    """Computes identity hash and command cache payload for a Cathar step."""
-    digest = hashlib.sha256()
-    with input_wav.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return {
-        "command": list(cmd_args),
-        "input_sha256": digest.hexdigest(),
-    }
 
 
 def _is_cathar_cached(cmd_args, input_wav, output_wav, cache_path):
@@ -162,14 +165,35 @@ def _declip_runner(input_wav, threshold):
     when the whole-file declip would never fit the machine's RAM), or one whole-file process for a mono file
     that is not chunked; a whole-file declip waits for its RAM beside the other stages (`whole_file_reserved`)."""
     if CATHAR_DECLIP_CHUNKED or cathar_declip_split.needs_chunks(input_wav):
-        return functools.partial(_run_per_channel, chunk_s=CATHAR_DECLIP_CHUNK_MINUTES * 60.0, threshold=float(threshold))
+        return functools.partial(_run_per_channel, chunk_s=CATHAR_DECLIP_CHUNK_MINUTES * 60.0, threshold=_threshold_arg(threshold))
     if cathar_declip_split.channel_count(input_wav) > 1:
         return cathar_declip_split.whole_file_reserved(_run_per_channel, input_wav)
-    return cathar_declip_split.whole_file_reserved(_run_whole_file, input_wav, refuse=True)
+    # `detected` resolves its placeholder on the input only when this mono declip runs.
+    whole = resolving(_run_whole_file) if threshold == DETECTED else _run_whole_file
+    return cathar_declip_split.whole_file_reserved(whole, input_wav, refuse=True)
+
+
+def _threshold_arg(threshold):
+    """The per-channel runner's threshold: a float, or `detected`'s placeholder, which it resolves per channel."""
+    return DETECTED if threshold == DETECTED else float(threshold)
 
 
 def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration=None, runner=_run_whole_file):
-    """Executes a Cathar CLI restoration command with atomic tmp handling."""
+    """Executes a Cathar CLI restoration command with atomic tmp handling.
+
+    Inside a two-pass job an identical input and command reuse the stored WAV.
+    """
+    from . import cathar_job_share
+    from . import two_pass_stage_share as share
+
+    if share.active():
+        spec = (step_label, task_desc, total_duration, runner)
+        return cathar_job_share.shared_step(cmd_args, input_wav, output_wav, spec)
+    return _cathar_step_now(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration, runner)
+
+
+def _cathar_step_now(cmd_args, input_wav, output_wav, step_label, task_desc, total_duration=None, runner=_run_whole_file):
+    """`_run_cathar_step` without the job cache."""
     cache_path = output_wav.with_suffix(".json")
     if _is_cathar_cached(cmd_args, input_wav, output_wav, cache_path):
         log_msg(f"    [Cathar] Skipping {step_label} (exists: {output_wav.name})")
@@ -181,6 +205,7 @@ def _run_cathar_step(cmd_args, input_wav, output_wav, step_label, task_desc, tot
     except Exception as exc:
         if tmp_wav.exists():
             tmp_wav.unlink()
+        reraise_unrecoverable(exc)
         raise RuntimeError(f"Cathar {step_label} failed: {exc}") from exc
     result = _promote_cathar_tmp(tmp_wav, output_wav, step_label)
     cache_path.write_text(json.dumps(_build_cathar_cache_key(cmd_args, input_wav)), encoding="utf-8")
@@ -198,14 +223,6 @@ def _run_confinable(stage, cmd_args, input_wav, output_wav, labels, runner=_run_
     return _run_cathar_step(cmd_args, input_wav, output_wav, *labels, runner)
 
 
-def _cathar_cache_matches(cache_path, cache_key):
-    """Returns whether a Cathar artifact sidecar matches this exact command/input."""
-    try:
-        return cache_path.is_file() and json.loads(cache_path.read_text(encoding="utf-8")) == cache_key
-    except (OSError, json.JSONDecodeError):
-        return False
-
-
 def _cathar_dewind_step(input_wav, output_dir, cutoff=CATHAR_DEWIND_CUTOFF, total_duration=None):
     output_wav = stage_output(output_dir, "dewinded", input_wav)
     cmd = ["dewind", "--cutoff", str(cutoff)]
@@ -219,9 +236,17 @@ def _cathar_azimuth_step(
     method=CATHAR_AZIMUTH_METHOD,
     total_duration=None,
 ):
-    output_wav = stage_output(output_dir, "azimuth", input_wav)
+    """cathar's azimuth: the right channel moved by the lag it finds within `max_ms` of the left.
+
+    With `cathar_azimuth_exact` the lag is applied by `cathar_azimuth.run`, under a cache key and a file name of its own,
+    so an exact output is never taken for cathar's.
+    """
     cmd = ["azimuth", "--max-ms", str(max_ms), "--method", str(method)]
-    return _run_cathar_step(cmd, input_wav, output_wav, "Stereo Azimuth Phase Alignment", "Cathar Azimuth", total_duration)
+    labels = ("Stereo Azimuth Phase Alignment", "Cathar Azimuth", total_duration)
+    if CATHAR_AZIMUTH_EXACT:
+        output_wav = stage_output(output_dir, cathar_azimuth.OUTPUT_PREFIX, input_wav)
+        return _run_cathar_step(cathar_azimuth.keyed(cmd), input_wav, output_wav, *labels, cathar_azimuth.run)
+    return _run_cathar_step(cmd, input_wav, stage_output(output_dir, "azimuth", input_wav), *labels)
 
 
 def _is_stereo_audio(wav_path):
@@ -286,10 +311,13 @@ def _cathar_enhance_step(
     return _run_cathar_step(cmd, input_wav, output_wav, "High-Frequency Harmonic SBR", "Cathar Enhance", total_duration)
 
 
-def _cathar_declip_step(input_wav, output_dir, threshold=CATHAR_DECLIP_THRESHOLD, total_duration=None):
+def _cathar_declip_step(input_wav, output_dir, threshold=None, total_duration=None):
     output_wav = stage_output(output_dir, "declipped", input_wav)
-    cmd = ["declip", "--method", "spade", "--threshold", str(threshold)]
-    runner = _declip_runner(input_wav, threshold)
+    # `cathar_declip_threshold`, or `detected`'s placeholder: the runner measures each channel's plateau on this input
+    # only when the declip runs (never before the stage cache or the confined SKIP).
+    threshold = declip_threshold() if threshold is None else threshold
+    cmd = declip_command(threshold)
+    runner = _confined_runner(_declip_runner(input_wav, threshold), threshold)
     # `always` declips the whole file even with a defect map active; only `detected` defers to the map's clip events.
     labels = ("Peak Saturation Declip", "Cathar Declip", total_duration)
     try:
@@ -297,6 +325,14 @@ def _cathar_declip_step(input_wav, output_dir, threshold=CATHAR_DECLIP_THRESHOLD
     except Exception as exc:
         raise_declip_out_of_memory(exc)
         raise
+
+
+def _confined_runner(runner, threshold):
+    """`runner`, or with `cathar_declip_confined` under `always` and a fixed threshold, the same runner on the clipped
+    runs' chunks only (`modules/cathar_declip_confined.py`)."""
+    if not (CATHAR_DECLIP_CONFINED and CATHAR_DECLIP_MODE == "always") or threshold == DETECTED:
+        return runner
+    return cathar_declip_confined.confined(runner, float(threshold))
 
 
 def raise_declip_out_of_memory(exc):
@@ -409,7 +445,32 @@ def _cathar_deesser_step(
     return _run_cathar_step(cmd, input_wav, output_wav, "Multiband Sibilance Control", "Cathar De-Esser", total_duration)
 
 
+# cathar 0.8.0's dewow resamples at single-precision positions: a synthetic hour of repeated tape read 8% of its samples
+# repeated at 190 s (2^23 samples), 51% at 380 s and 94% at 50 min, and its output stops at 2^27 samples (50.7 min).
+DEWOW_MAX_FRAMES = 2**23
+
+
+def _past_dewow(input_wav):
+    """Whether `input_wav` is longer than dewow's positions hold, with a WARNING; a file soundfile cannot read is not."""
+    try:
+        frames = sf.info(str(input_wav)).frames
+    except (AttributeError, OSError, RuntimeError):
+        return False
+    if frames <= DEWOW_MAX_FRAMES:
+        return False
+    log_msg(
+        "    [Cathar] Dewow skipped: past 2^23 samples (190 s at 44.1 kHz) cathar 0.8.0 repeats samples and past 2^27 it "
+        "drops the tape's end. `two_pass_wow_correct` corrects a long tape.",
+        level="WARNING",
+    )
+    return True
+
+
 def _cathar_dewow_step(input_wav, output_dir, total_duration=None):
+    """cathar's own wow correction, a refinement: a file past `DEWOW_MAX_FRAMES`, or one the step fails on, goes on
+    unchanged."""
+    if _past_dewow(input_wav):
+        return input_wav
     output_wav = stage_output(output_dir, "dewowed", input_wav)
     cmd = ["dewow"]
     try:
@@ -417,22 +478,6 @@ def _cathar_dewow_step(input_wav, output_dir, total_duration=None):
     except RuntimeError as exc:
         log_msg(f"    [Cathar] Dewow stage bypassed due to upstream error: {exc}", is_error=True)
         return input_wav
-
-
-def _evaluate_quiet_probes(mono, win):
-    max_start = len(mono) - win
-    if max_start <= 0:
-        return 0
-    positions = np.linspace(0, max_start, min(40, max_start + 1), dtype=int)
-    best_pos, min_rms = 0, float("inf")
-    for pos in positions:
-        pos = int(pos)
-        end_pos = pos + win
-        chunk = mono[pos:end_pos]
-        rms = float(np.sqrt(np.mean(chunk**2) + 1e-12))
-        if 1e-6 < rms < min_rms:
-            best_pos, min_rms = pos, rms
-    return best_pos
 
 
 # A preserved work directory must not hand an unguarded print to a guarded request (the
@@ -571,6 +616,18 @@ def _cathar_noiseprint_step(input_wav, output_dir, duration_s=CATHAR_NOISEPRINT_
     output_json = output_dir / _noiseprint_name(input_wav, duration_s, stitched, mute_guard)
     if _validate_existing_noiseprint(output_json):
         return output_json
+    from . import cathar_job_share
+    from . import two_pass_stage_share as share
+
+    spec = (duration_s, stitched, mute_guard, output_json)
+    if share.active():
+        return cathar_job_share.shared_noiseprint(input_wav, output_dir, spec)
+    return _noiseprint_now(input_wav, output_dir, spec)
+
+
+def _noiseprint_now(input_wav, output_dir, spec):
+    """`_cathar_noiseprint_step` without the job cache."""
+    duration_s, stitched, mute_guard, output_json = spec
     slice_wav = output_dir / f"silence_probe_{input_wav.stem}.wav"
     try:
         return _learn_noiseprint(_noiseprint_extractor(stitched, mute_guard), input_wav, slice_wav, duration_s, output_json)
@@ -720,7 +777,7 @@ def _declip_now(strategy):
     confined = cathar_spans.mode("declip")
     if confined == cathar_spans.WHOLE or CATHAR_DECLIP_MODE != "detected":
         return _declip_wanted(strategy)
-    return confined == cathar_spans.EVENTS
+    return CATHAR_ENABLE_DECLIP and confined == cathar_spans.EVENTS
 
 
 def _dehum_autodetect():
@@ -993,7 +1050,7 @@ def filter_cathar_vhs_pipeline(original_wav, work_dir, total_duration=None, stra
             notch_freq=notch_freq,
             total_duration=total_duration,
             repair=settings["repair"],
-            declip=_declip_now(strategy),
+            declip=_declip_now(strategy) and not declip_first.done(strategy),
             **_centre_kwargs(_measured_dehum_centre(strategy)),
         )
     np_path = _learned_print(current, work_dir, total_duration) if settings["noiseprint"] else None

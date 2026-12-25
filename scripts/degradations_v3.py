@@ -78,7 +78,7 @@ a mono float signal and returns a float32 array of the same length.
   generator (`realistic_defects.inject_dropouts`, the fixtures' injector, unchanged) drew a
   count per file at 5-50 ms anywhere from the shared generator, each level its own: under
   25 ms a hole cannot fill two frames and half of them fell under the programme cut, so the
-  whole pair read 1 / 2 / 2 on Vaccin and 1 / 0 / 3 on SOTI at 3 / 6 / 12 (calibration v3).
+  whole pair read 1 / 2 / 2 on HT10 and 1 / 0 / 3 on HT08 at 3 / 6 / 12 (calibration v3).
   These read 3 / 6 / 12 on en and on every tape cut. They draw nothing from the caller's
   generator, which shifted the shared stream of every later rng-driven case once.
 - `sync_holds`: the app's DTW sync at its worst (backlog B1): the output read through a warp
@@ -90,7 +90,7 @@ a mono float signal and returns a float32 array of the same length.
   of the hunt's stood 20 dB or more over their high-passed level).
 - `window_fricatives`: the 's' frames each 15 s runner window finds on its own percentiles,
   joined; what `quality_degradations.fricative_ramp` weights, so the R2 degradations reach
-  the frames R2 reads (the whole-file mask reached 0.80-0.82 of them on Tele7abc).
+  the frames R2 reads (the whole-file mask reached 0.80-0.82 of them on HT01).
 """
 
 from fractions import Fraction
@@ -484,9 +484,9 @@ def window_fricatives(mono, rate):
     """Per sample, whether any 15 s runner window (7.5 s hop) calls it fricative on its own percentiles.
 
     R2 classifies each window's frames on that window's floor and gap hiss; a mask from
-    whole-file percentiles missed them on a tape whose floor moves: on Tele7abc the 15 %
+    whole-file percentiles missed them on a tape whose floor moves: on HT01 the 15 %
     islands reached 18 of window 1's 55 read fricative frames (coverage 0.80-0.82 over the cut,
-    SOTI 0.97, Vaccin 0.87), the union 0.97-1.00.
+    HT08 0.97, HT10 0.87), the union 0.97-1.00.
     """
     mask = np.zeros(len(mono), dtype=bool)
     for window in audio_io.windows(len(mono), rate, RUNNER_WINDOW_S, RUNNER_HOP_S):

@@ -4,11 +4,14 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 import soundfile as sf
 
 from modules import processing, two_pass
 from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _fake_render, _scene, _wav
+
+pytestmark = pytest.mark.usefixtures("group_engines")
 
 HISS = "hiss_prog_excess_db.output.median"
 
@@ -128,3 +131,43 @@ def test_gate_logs_no_deltas_line_when_nothing_moved(tmp_path, monkeypatch):
     group.renders["cathar"] = _wav(tmp_path / "cathar.wav", np.zeros(200))
     two_pass.gate(group, tmp_path / "s.wav", tmp_path, two_pass.Incumbent(original, {}), RATE)
     assert len(lines) == 1 and "Incumbent gate:" in lines[0]
+
+
+def _install_own_refusal(monkeypatch, lines):
+    from modules import two_pass_gate_context, two_pass_incumbent
+    from modules.ear import judge
+
+    pump = "hiss_pump_db.output.median"
+    tape_verdicts = {"incumbent": judge.Verdict({HISS: 2.0}, [], 6.0, 1.2), "cathar": judge.Verdict({HISS: 0.2}, [], 0.6, 1.2)}
+    own_verdicts = {
+        "incumbent": judge.Verdict({HISS: 2.0, pump: 1.0}, [], 6.0, 1.2),
+        "cathar": judge.Verdict({HISS: 0.2, pump: 9.0}, [], 0.6, 1.2),
+    }
+
+    def fake(_source, render, tape=None):
+        return (own_verdicts if tape is None else tape_verdicts)[Path(render).stem]
+
+    monkeypatch.setattr(two_pass_gate_context, "tapes", lambda *_a: {"incumbent": "t", "cathar": "t"})
+    monkeypatch.setattr(judge, "judge", fake)
+    monkeypatch.setattr(two_pass_incumbent, "log_msg", lines.append)
+    monkeypatch.setattr(two_pass_gate_context, "log_msg", lines.append)
+
+
+def _find_line(lines, marker):
+    return next(line for line in lines if marker in line)
+
+
+def test_gate_logs_own_context_refusal_instead_of_tie(tmp_path, monkeypatch):
+    """A candidate refused by `Own-context check` logs its refusing guards rather than `tie`, keeping the same pick."""
+    from modules import gate_text
+
+    lines = []
+    _install_own_refusal(monkeypatch, lines)
+    original = _wav(tmp_path / "o.wav", np.arange(400) / 400.0)
+    group = two_pass.Group((0,), [_scene(100, 200)], pieces=[(50, 250, 0)], engine="cathar", gain=0.5)
+    group.renders["cathar"] = _wav(tmp_path / "cathar.wav", np.zeros(200))
+    choice = two_pass.gate(group, tmp_path / "s.wav", tmp_path, two_pass.Incumbent(original, {}), RATE)
+    gate_line = _find_line(lines, "Incumbent gate:")
+    assert choice == "incumbent"
+    assert f"cathar 0.60 {gate_text.OWN_CONTEXT_REFUSED} hiss_pump_db" in gate_line
+    assert " tie" not in gate_line

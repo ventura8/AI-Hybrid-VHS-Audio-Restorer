@@ -15,7 +15,7 @@ APL_SUFFIX = "_PureLinear_Cleaned"
 
 @pytest.fixture(autouse=True)
 def _any_free_space(monkeypatch):
-    """The render's free-space floor is off: a CI runner has less than the 40 GB a Tata render needs."""
+    """The render's free-space floor is off: a CI runner has less than the 40 GB a Gold render needs."""
     monkeypatch.setattr(at.renders, "MIN_FREE_GB", 0.0)
 
 

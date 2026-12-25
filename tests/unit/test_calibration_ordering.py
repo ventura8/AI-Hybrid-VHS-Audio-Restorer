@@ -141,20 +141,20 @@ def _record(tape, round_id, flagged, clean, kind="flag"):
 
 def test_a_listening_tape_reads_the_ledger_tape_its_name_starts_with():
     """A listening tape reads the ledger tape its name starts with."""
-    assert co.ledger_tape("tele7abc_listen", {}, {"tele7abc", "tele"}) == "tele7abc"
-    assert co.ledger_tape("soti", {}, {"soti"}) == "soti"
-    assert co.ledger_tape("x", {"ledger_tape": "soti"}, set()) == "soti"
-    assert co.ledger_tape("vaccin", {}, {"soti"}) is None
+    assert co.ledger_tape("ht01_listen", {}, {"ht01", "ht01"}) == "ht01"
+    assert co.ledger_tape("ht08", {}, {"ht08"}) == "ht08"
+    assert co.ledger_tape("x", {"ledger_tape": "ht08"}, set()) == "ht08"
+    assert co.ledger_tape("ht10", {}, {"ht08"}) is None
 
 
 def test_the_ledger_lists_replace_the_manifests_narrowed_to_the_scored_labels():
     """The ledger lists replace the manifests narrowed to the scored labels."""
     records = [
-        _record("tele7abc", "1", {"listener.dull": ["deesser_bug", "other"]}, {"*": ["apl"]}),
-        _record("tele7abc", "3", {}, {}, "preference"),
+        _record("ht01", "1", {"listener.dull": ["deesser_bug", "other"]}, {"*": ["apl"]}),
+        _record("ht01", "3", {}, {}, "preference"),
     ]
     entry = {"variants": {"deesser_bug": "a.wav", "apl": "b.wav"}, "flags": {"listener.hiss": ["apl"]}}
-    verdicts = co.tape_verdicts("tele7abc", entry, records)
+    verdicts = co.tape_verdicts("ht01", entry, records)
     assert verdicts == {
         "flags": {"listener.dull": ["deesser_bug"]},
         "clean": {"*": ["apl"]},
@@ -167,13 +167,13 @@ def test_the_ledger_lists_replace_the_manifests_narrowed_to_the_scored_labels():
 def test_a_tape_the_ledger_does_not_flag_keeps_the_manifest_lists():
     """A tape the ledger does not flag keeps the manifest lists."""
     entry = {"variants": {"apl": "b.wav"}, "flags": {"listener.hiss": ["apl"]}}
-    assert co.tape_verdicts("soti", entry, [_record("soti", "3", {}, {}, "preference")])["verdict_source"] == "manifest"
-    assert co.tape_verdicts("soti", entry, None)["flags"] == {"listener.hiss": ["apl"]}
+    assert co.tape_verdicts("ht08", entry, [_record("ht08", "3", {}, {}, "preference")])["verdict_source"] == "manifest"
+    assert co.tape_verdicts("ht08", entry, None)["flags"] == {"listener.hiss": ["apl"]}
 
 
 def test_without_a_ledger_an_entry_naming_its_ledger_tape_reads_the_manifest():
     """`--no-ledger` (records None) never reaches the ledger, even for an entry that names its ledger tape."""
-    entry = {"variants": {"a": "a.wav"}, "ledger_tape": "tele7abc", "flags": {"listener.hiss": ["a"]}}
+    entry = {"variants": {"a": "a.wav"}, "ledger_tape": "ht01", "flags": {"listener.hiss": ["a"]}}
     verdicts = co.tape_verdicts("x", entry, None)
     assert (verdicts["verdict_source"], verdicts["flags"], verdicts["gate_rounds"]) == ("manifest", {"listener.hiss": ["a"]}, {})
 
@@ -181,8 +181,8 @@ def test_without_a_ledger_an_entry_naming_its_ledger_tape_reads_the_manifest():
 def test_a_flag_takes_the_rounds_of_the_records_that_name_it_on_a_scored_label():
     """A round-2 record that names hiss on another file only says nothing about hiss on the scored set."""
     records = [
-        _record("tele7abc", "1", {"listener.dull": ["deesser_bug"]}, {}),
-        _record("tele7abc", "2", {"listener.hiss": ["final2"]}, {"listener.dull": ["deesser_bug"]}),
+        _record("ht01", "1", {"listener.dull": ["deesser_bug"]}, {}),
+        _record("ht01", "2", {"listener.hiss": ["final2"]}, {"listener.dull": ["deesser_bug"]}),
     ]
     assert co.gate_rounds(records, {"deesser_bug"}) == {"listener.dull": ["1", "2"]}
 
@@ -234,9 +234,9 @@ def test_a_flag_whose_gate_read_nothing_is_counted_unread_not_failed():
 def test_only_the_ledger_records_that_judged_a_scored_label_count():
     """A round-2 flag on other files of the same tape says nothing about the round-1 set."""
     records = [
-        _record("tele7abc", "1", {"listener.dull": ["deesser_bug"]}, {}),
-        _record("tele7abc", "2", {"listener.hiss": ["final2"]}, {}),
+        _record("ht01", "1", {"listener.dull": ["deesser_bug"]}, {}),
+        _record("ht01", "2", {"listener.hiss": ["final2"]}, {}),
     ]
-    verdicts = co.tape_verdicts("tele7abc", {"variants": {"deesser_bug": "a.wav"}}, records)
+    verdicts = co.tape_verdicts("ht01", {"variants": {"deesser_bug": "a.wav"}}, records)
     assert verdicts["flags"] == {"listener.dull": ["deesser_bug"]}
     assert verdicts["rounds"] == ["1"]

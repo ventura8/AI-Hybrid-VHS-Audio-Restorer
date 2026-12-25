@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import two_pass
+from modules import two_pass, wow_warp
 from modules.vhs_segments import Scene
 
 RATE = 8000
@@ -31,6 +31,22 @@ def test_group_events_map_into_the_group_file_in_seconds():
         {"kind": "clicks", "start_s": 1.0, "stop_s": 1.5},
         {"kind": "dropout", "start_s": 3.0, "stop_s": 4.0},
     ]
+
+
+def test_legacy_repair_events_follow_wow_before_piece_clipping(tmp_path, monkeypatch):
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_WOW_CORRECT", True)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_REPAIR_EVENTS", True)
+    original = _wav(tmp_path / "o.wav", np.zeros(2 * RATE))
+    knots = (0, 2 * RATE, [0, RATE, 2 * RATE], [0, RATE + 160, 2 * RATE])
+    wow_warp.save_warp(tmp_path / wow_warp.WARP_NAME, [knots], RATE)
+    group = two_pass.Group(("k",), [_scene(RATE + 100, 2 * RATE)])
+    events = [{"kind": "clicks", "start": RATE, "stop": RATE + 80}]
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_PAD_S", 0.0)
+    monkeypatch.setattr(two_pass.cfg, "TWO_PASS_CONCURRENT_CATHAR", False)
+    monkeypatch.setattr(two_pass, "_decide", lambda *_a: True)
+    two_pass._render_groups(two_pass.APL, [group], original, tmp_path, RATE, events)
+    assert group.events == [{"kind": "clicks", "start_s": 60 / RATE, "stop_s": 139 / RATE}]
+    assert events[0]["start"] == RATE
 
 
 def test_scanned_carries_the_group_events_only_when_there_are_some(monkeypatch):

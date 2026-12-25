@@ -231,7 +231,7 @@ def test_soft_programme_3_to_6_db_over_the_hiss_leaves_the_floor(monkeypatch):
 
 
 def test_the_reading_judges_blocks_from_1_khz_at_3_db_and_reads_the_margin_from_2_khz():
-    """The silent test runs at 3 dB from 1 kHz up (6 dB let Gaudeamus5's soft singing through); the margin starts at 2 kHz."""
+    """The silent test runs at 3 dB from 1 kHz up (6 dB let HT17's soft singing through); the margin starts at 2 kHz."""
     assert hiss_pause.PROGRAMME_DB == 3.0
     assert hiss_pause.SILENT_FROM_HZ == 1000.0 < hiss_pause.HISS_FROM_HZ == 2000.0
 

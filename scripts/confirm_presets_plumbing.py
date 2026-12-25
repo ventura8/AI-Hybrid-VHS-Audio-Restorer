@@ -11,9 +11,11 @@ import time
 from pathlib import Path
 
 from modules import process_start
+from modules.clip_native import DECODE_TIMEOUT_S
 from scripts.confirm_presets_tally import STEP_COMPLETE, blob_mismatches, eta_text
 
 SCORE_WORKERS = 3
+GIT_TIMEOUT_S = 120
 CODE_PATHS = ("modules", "scripts", "restore_audio_hybrid.py", "config.yaml")
 
 
@@ -35,6 +37,7 @@ def main_worktree(repo):
         encoding="utf-8",
         errors="replace",
         check=True,
+        timeout=GIT_TIMEOUT_S,
     ).stdout
     return Path(out.splitlines()[0].split(" ", 1)[1])
 
@@ -84,7 +87,7 @@ def _eta(ctx, label, count_fn, total, stop):
 def audio_sha(video):
     """The SHA-256 of `video`'s first audio stream, decoded to float."""
     cmd = [tool("ffmpeg"), "-v", "error", "-i", str(video), "-map", "0:a:0", "-f", "f32le", "-"]
-    return hashlib.sha256(subprocess.run(cmd, capture_output=True, check=True).stdout).hexdigest()
+    return hashlib.sha256(subprocess.run(cmd, capture_output=True, check=True, timeout=DECODE_TIMEOUT_S).stdout).hexdigest()
 
 
 def pool(func, items):
@@ -98,7 +101,13 @@ def check_incumbent(ctx):
         return
     git = [tool("git"), "-C", str(ctx.candidate)]
     listing = subprocess.run(
-        [*git, "ls-tree", "-r", ctx.rev, "--", *CODE_PATHS], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True
+        [*git, "ls-tree", "-r", ctx.rev, "--", *CODE_PATHS],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
+        timeout=GIT_TIMEOUT_S,
     ).stdout
     wanted = {line.split("\t", 1)[1]: line.split()[2] for line in listing.splitlines()}
     held = subprocess.run(
@@ -108,6 +117,7 @@ def check_incumbent(ctx):
         encoding="utf-8",
         errors="replace",
         check=True,
+        timeout=GIT_TIMEOUT_S,
     )
     differ = blob_mismatches(wanted, held.stdout.split()) + untracked_code(ctx.incumbent)
     if differ:
@@ -125,6 +135,7 @@ def untracked_code(repo):
         encoding="utf-8",
         errors="replace",
         check=True,
+        timeout=GIT_TIMEOUT_S,
     ).stdout
     return [f"untracked {line}" for line in out.splitlines() if line.endswith(".py")]
 
@@ -146,10 +157,13 @@ def nothing_scored(path, expected, scored, log=print, stale=()):
     return True
 
 
-def write_summary(path, expected, scored, stale=()):
+def write_summary(path, expected, scored, stale=(), coverage=None):
     """A set's `{"expected", "scored"}` count, written fresh with the completion marker the report requires; returns
     whether it was written (not when 0 of `expected` were scored, `nothing_scored`, which also removes `stale`)."""
     if nothing_scored(path, expected, scored, log=lambda text: None, stale=stale):
         return False
-    path.write_text(json.dumps({"expected": expected, "scored": scored, "complete": STEP_COMPLETE}), encoding="utf-8")
+    data = {"expected": expected, "scored": scored, "complete": STEP_COMPLETE}
+    if coverage is not None:
+        data["coverage"] = coverage
+    path.write_text(json.dumps(data), encoding="utf-8")
     return True

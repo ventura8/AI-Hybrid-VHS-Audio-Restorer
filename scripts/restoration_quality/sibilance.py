@@ -1,11 +1,11 @@
 """Sibilance integrity: whether the 's' sounds kept their shape.
 
 The listener heard APL "distort the spoken 's'"; nothing in the harness read it, and nothing
-published detects it. Measured on the Tata listening set with 10 ms frames, fricatives are
+published detects it. Measured on the Gold listening set with 10 ms frames, fricatives are
 the source frames at least 12 dB above the pause floor (the p15 level; an 's' is quieter
 than the vowels around it, so a vowel-relative cut would miss it) whose spectral centroid
 sits above 3.5 kHz with more than 40 % of their power in 4-12 kHz (about 1-2 % of
-Tele7abc's frames, ~19 per 15 s window in the planning prototype). On those frames, the
+HT01's frames, ~19 per 15 s window in the planning prototype). On those frames, the
 output's centroid minus the source's, net of the same shift on the non-fricative loud frames:
 APL baseline +629 Hz, no_air +490, roformer +631, the APL plateau +269; cathar alpha 2 -5,
 cathar 0.7.5 -27, cathar baseline -2. APL's neural stage
@@ -29,9 +29,9 @@ Ear v3 (R2) adds two readings beside the three net ones, on the same source fric
   benign-floor paragraph below are re-read with the local match. The match is local since
   calibration v3 (2026-10-09): under a slow level rider (`loudnorm_ride`, loudnorm's dynamic
   mode) one window gain, set by the loud frames, cannot cancel a ride the 's' frames sample
-  elsewhere. The window gain read Vaccin +0.19 / +0.37 / +0.56 dB at depths 0.3 / 0.6 / 0.9
-  (SOTI +0.14, Tele7abc -0.13 at 0.9) and failed the flat check; the local match reads
-  0.045 dB at most over en, fr and the three tape cuts (Vaccin 0.015 / 0.030 / 0.045), and on
+  elsewhere. The window gain read HT10 +0.19 / +0.37 / +0.56 dB at depths 0.3 / 0.6 / 0.9
+  (HT08 +0.14, HT01 -0.13 at 0.9) and failed the flat check; the local match reads
+  0.045 dB at most over en, fr and the three tape cuts (HT10 0.015 / 0.030 / 0.045), and on
   the unit tests' ridden voice 0.00 where the window gain read +2.29 / +6.86 dB (depths 0.3 /
   0.9). With R1's 90 dB range term alone, hiss cells joined the match: on the test voice
   low-passed at 8 kHz with -45 dBFS white hiss removed by an oracle that match read -0.054 /
@@ -70,10 +70,10 @@ Ear v3 (R2) adds two readings beside the three net ones, on the same source fric
   texture needs `TEXTURE_MIN_FRAMES` (30) fricative frames in the window and reads None under
   that, while the level still reads from `MIN_FRAMES` (10): the en speech target's one
   readable window held 10, where the spread is noise (+-0.17..0.35 over 8 seeds). With 30, en
-  and Vaccin go unread; fr holds 102 and orders the 15 / 30 / 50 % islands 0.14 / 0.36 / 0.75
+  and HT10 go unread; fr holds 102 and orders the 15 / 30 / 50 % islands 0.14 / 0.36 / 0.75
   over 8 seeds. The calibration places its islands on each runner window's own fricative frames
-  (`degradations_v3.window_fricatives`), where they read fr 0.16 / 0.22 / 0.62, SOTI 0.13 /
-  0.31 / 0.64 and Tele7abc 0.16 / 0.32 / 0.59.
+  (`degradations_v3.window_fricatives`), where they read fr 0.16 / 0.22 / 0.62, HT08 0.13 /
+  0.31 / 0.64 and HT01 0.16 / 0.32 / 0.59.
 
 The benign floor (plan principle 9: hiss removal must not move a reading), measured with an
 oracle denoiser: the test voice low-passed at 8 kHz (8th-order Butterworth, forward and
@@ -88,9 +88,9 @@ islands, with the opposite sign. The level moves -0.04..-0.06 there (-0.01..-0.1
 band change (the hiss sat in the 's'), so its benign floor is its dead zone. The runner's
 `_listener_window` caps both readings at R0's `brickwall_hz`, not at `prog_bandwidth_hz`:
 the programme bandwidth is read on the loud, voiced frames, and no 's' frame is one. A
-brickwall at or above 12 kHz, or none (the Tata tapes: Tele7abc 18.9 kHz, SOTI 15.4 kHz,
-Vaccin none), leaves the band at 12 kHz, so the uncapped floor above applies. The texture is
-scored all the same: two-sided around 0 in the `tata_v3` grid, where that floor sits inside
+brickwall at or above 12 kHz, or none (the Gold tapes: HT01 18.9 kHz, HT08 15.4 kHz,
+HT10 none), leaves the band at 12 kHz, so the uncapped floor above applies. The texture is
+scored all the same: two-sided around 0 in the `gold_v3` grid, where that floor sits inside
 the 2.0 dB dead zone, and "lower is better" in the scorecard, whose tail and listening
 picks (`listening.DEFAULT_PICK_METRICS`) rank a denoiser that clears hiss above the
 programme band 0.1-0.2 dB better than one that leaves it.

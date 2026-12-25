@@ -92,7 +92,7 @@ def test_cathar_precondition_pass_enabled(tmp_path):
         patch("modules.cathar.CATHAR_ENABLE_DEPLOSIVE", True),
     ):
         res = cathar._cathar_precondition_pass(in_wav, tmp_path)
-    assert "deplosived_inpainted_decrackled_declicked_monobelow_azimuth_dewinded_in.wav" in res.name
+    assert "deplosived_inpainted_decrackled_declicked_monobelow_azimuthexact_dewinded_in.wav" in res.name
 
 
 def test_cathar_precondition_pass_disabled(tmp_path):
@@ -197,7 +197,7 @@ def test_cathar_steps_call_runner(tmp_path):
     )
     expected = (
         "dewinded_in.wav",
-        "azimuth_in.wav",
+        "azimuthexact_in.wav",
         "monobelow_in.wav",
         "declicked_in.wav",
         "decrackled_in.wav",

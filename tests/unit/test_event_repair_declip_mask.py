@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from modules import event_repair, impulse_repair
+from modules import event_repair, event_repair_lsar, impulse_repair
 
 RATE = 48000
 
@@ -26,7 +26,7 @@ def test_declip_keeps_the_other_clipped_runs_out_of_each_fit(monkeypatch):
         fitted.append(float(np.max(np.abs(samples))))
         return real(samples, order)
 
-    monkeypatch.setattr(event_repair, "_coefficients", record)
+    monkeypatch.setattr(event_repair_lsar, "_coefficients", record)
     window = clipped[slice(span[0] - 4096, span[1] + 4096)].astype(np.float64)
     runs = impulse_repair._spans(np.abs(window[4096:-4096]) >= 0.9 * event_repair.CLIP_LEVEL_SHARE)
     assert len(runs) > 1
@@ -41,7 +41,7 @@ def test_interpolate_without_an_exclusion_keeps_the_gap_only_fit():
     reference = window.copy()
     coefficients = event_repair._coefficients(np.concatenate([reference[:4000], reference[4010:]]), 48)
     assert event_repair.lsar(reference, 4000, 4010, coefficients)
-    for _ in range(event_repair.JANSSEN_ITERATIONS - 1):
+    for _ in range(event_repair_lsar.JANSSEN_ITERATIONS - 1):
         event_repair.lsar(reference, 4000, 4010, impulse_repair._ar_coefficients(reference, 48))
     assert event_repair.interpolate(window, 4000, 4010, 48)
     assert np.array_equal(window, reference)

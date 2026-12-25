@@ -14,8 +14,13 @@ With `two_pass_gate_whole_file_cumulative` a long group's pick, its gate win or 
 first, an unread distance last, ties by group number (so the order and the output are deterministic). Each is
 stitched into the running result (the incumbent, the cluster gate's short-group wins, and every held pick already
 accepted) and refused when any `MOVE_GUARDS` reading there moves worse than max_move against the whole incumbent,
-bound or not. Per group the check saw at most 0.38 dB of pump on Tata 014 while twelve kept groups added up to 6.48.
+bound or not. Per group the check saw at most 0.38 dB of pump on Gold 014 while twelve kept groups added up to 6.48.
 One whole-file read per held pick; each stitch is deleted once judged.
+
+In the planned set (`two_pass_region_select` with `two_pass_gate_strict`) `settle` judges what ships: every chosen
+region blended into the incumbent, read once on the whole tape against the whole incumbent. While a guard trips there,
+the region with the lowest gate margin steps down to its next version that won its own gate, or to the incumbent after
+the last one, and the tape is read again, so regions that each passed alone cannot add up to a tape that does not.
 """
 
 import gc
@@ -64,8 +69,12 @@ def _hold_pick(choice, group, judged, span, incumbent):
 def _check(group, provisional, span, incumbent, rate):
     """The provisional `(name, keys)` render stitched alone into the incumbent, kept unless a key still trips."""
     name, keys = provisional
-    stitched = stitch_into(group, name, span, incumbent, rate)
-    return name if _whole_passes(name, keys, incumbent, stitched) else INCUMBENT
+    stitched = Path(stitch_into(group, name, span, incumbent, rate))
+    try:
+        return name if _whole_passes(name, keys, incumbent, stitched) else INCUMBENT
+    finally:
+        _remove_stitch(stitched)
+        _remove_stitch(stitched.with_name(f"{stitched.stem}_base.wav"))
 
 
 def _hold(group, name, verdicts, span, incumbent):
@@ -133,6 +142,78 @@ def _resolve_one(groups, group, pick, incumbent, rate):
         _accept(group, *pick, incumbent)
 
 
+def remember(incumbent, group, judged, span, clean=()):
+    """Keeps each candidate's gate margin, the incumbent `span` of `group` and the versions among `clean` (those no
+    check refused) that `group` holds and that beat the incumbent on their own, for `settle`; `judged` is
+    `(held, verdicts)`."""
+    if incumbent is not None:
+        held, verdicts = judged
+        incumbent.margins[id(group)] = ({name: judge.margin_over(held, verdict) for name, verdict in verdicts.items()}, span)
+        incumbent.winners[id(group)] = _own_winners(group, held, verdicts, clean)
+
+
+def _own_winners(group, held, verdicts, clean):
+    """The versions among `clean` that `group` holds and that beat `held` on their own."""
+    return {name for name in clean if name in group.renders and judge.prefer_over(held, {name: verdicts[name]}) == name}
+
+
+def _settles(incumbent):
+    planned = cfg.TWO_PASS_REGION_SELECT and cfg.TWO_PASS_GATE_STRICT
+    return planned and getattr(incumbent, "original", None) is not None
+
+
+def settle(groups, incumbent, rate):
+    """The blended tape against the whole incumbent; the lowest-margin region steps down until no guard trips."""
+    chosen = _regions(groups) if _settles(incumbent) else []
+    while chosen and _blend_trips(chosen, incumbent, rate):
+        weakest = min(chosen, key=lambda group: (_margin_of(group, incumbent), group.number))
+        _step_down(weakest, incumbent)
+        chosen = _regions(chosen)
+
+
+def _step_down(group, incumbent):
+    """`group` on its next-best version that won its own gate, the incumbent when none is left."""
+    name = _next_best(group, incumbent)
+    where = "back to the incumbent" if name == INCUMBENT else f"to its next-best version, {name}"
+    log_msg(f"    [Two-pass] Whole-tape check: G{group.number} {group.engine} goes {where} (lowest margin).")
+    _accept(group, name, incumbent.margins[id(group)][1], incumbent)
+
+
+def _next_best(group, incumbent):
+    """The winner with the highest gate margin under the present choice's; each step goes down, so the steps end."""
+    margins, _span = incumbent.margins[id(group)]
+    present = _margin_of(group, incumbent)
+    below = [name for name in sorted(incumbent.winners.get(id(group), ())) if name in group.renders and margins[name] < present]
+    return max(below, key=margins.get, default=INCUMBENT)
+
+
+def _regions(groups):
+    return [group for group in groups if group.engine != INCUMBENT]
+
+
+def _margin_of(group, incumbent):
+    """The chosen render's gate margin; an unread one is the lowest."""
+    margin = incumbent.margins[id(group)][0].get(group.engine)
+    return -math.inf if margin is None or math.isnan(margin) else margin
+
+
+@timed("whole-file check")
+def _blend_trips(chosen, incumbent, rate):
+    """The guards the blend of `chosen` trips on the whole tape; logs them."""
+    whole_held = whole_incumbent(incumbent)
+    out = Path(incumbent.path).parent / "whole_blend.wav"
+    try:
+        whole = judge.judge(incumbent.original, stitch_groups(chosen, incumbent, rate, out))
+    finally:
+        _remove_stitch(out)
+        _remove_stitch(out.with_name(f"{out.stem}_base.wav"))
+    tripped = judge.guard_trips(whole_held, whole)
+    shown = tripped or sorted(judge.move_guards())
+    verdict = "refused" if tripped else "kept"
+    log_msg(f"    [Two-pass] Whole-tape check of {len(chosen)} region(s): {verdict} ({guard_values(shown, whole_held, whole)})")
+    return tripped
+
+
 def is_held(group, incumbent):
     """Whether `group`'s pick waits for the cumulative check."""
     return incumbent is not None and any(item[2] is group for item in incumbent.deferred)
@@ -163,6 +244,7 @@ def _cumulative_passes(groups, group, pick, incumbent, rate):
         whole = judge.judge(incumbent.original, stitched)
     finally:
         _remove_stitch(out)
+        _remove_stitch(out.with_name(f"{out.stem}_base.wav"))
     moved = judge.moved_worse(whole_held, whole)
     _log_cumulative(f"G{group.number} {name}", moved, whole_held, whole)
     return not moved
@@ -185,7 +267,7 @@ def _remove_stitch(path, attempts=5, delay_s=0.2):
 def _log_cumulative(name, moved, held, whole):
     """The cumulative check's line: the guards that moved past max_move when refused, every guard when kept."""
     verdict = "refused" if moved else "kept"
-    shown = moved or sorted(judge.MOVE_GUARDS)
+    shown = moved or sorted(judge.move_guards())
     log_msg(f"    [Two-pass] Cumulative whole-file check of {name}: {verdict} ({guard_values(shown, held, whole)})")
 
 
@@ -203,16 +285,34 @@ def stitch_into(group, name, span, incumbent, rate):
 
 @timed("whole-file stitch")
 def stitch_groups(chosen, incumbent, rate, out):
-    """The incumbent with each of `chosen`'s scenes taken from its group's chosen render, stitched into `out`."""
+    """The incumbent with each of `chosen`'s scenes taken from its group's chosen render, into `out`: blended in the gain
+    domain when a pick is a `switch_`/`region_` render (`two_pass_switch.restore_blended`), as the tape ships, else
+    stitched."""
     from . import two_pass
 
     total = sf.info(str(incumbent.original)).frames
+    # Scenes end on complete analysis rows. The delivery stitch extends the last real scene through the partial row.
+    hop = max(1, round(cfg.TWO_PASS_HOP_MS / 1000.0 * rate))
+    rest = _rest(chosen, incumbent, total - total % hop)
+    groups = [*chosen, rest] if rest.scenes else list(chosen)
+    # Delivery groups are ordered by first appearance. The first one's render sets the stitch rate.
+    groups.sort(key=lambda group: group.scenes[0].start)
+    out = Path(out)
+    blended = two_pass.two_pass_switch.restore_blended(groups, incumbent, out.parent, rate, total, (f"{out.stem}_base.wav", out.name))
+    if blended is not None:
+        return blended
+    return two_pass.stitch(groups, rate, total, out, two_pass.two_pass_switch.pad_samples(rate))
+
+
+def _rest(chosen, incumbent, total):
+    """The incumbent over every span no group of `chosen` covers, as one group."""
+    from . import two_pass
+
     rest = two_pass.Group(("rest",), [], engine=INCUMBENT, renders={INCUMBENT: incumbent.path})
     for start, stop in uncovered([scene for group in chosen for scene in group.scenes], total):
         rest.scenes.append(SimpleNamespace(start=start, stop=stop))
         rest.pieces.append((start, stop, start))
-    groups = [*chosen, rest] if rest.scenes else list(chosen)
-    return two_pass.stitch(groups, rate, total, out, two_pass.two_pass_switch.pad_samples(rate))
+    return rest
 
 
 def uncovered(scenes, total):

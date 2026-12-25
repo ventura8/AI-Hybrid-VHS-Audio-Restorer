@@ -9,7 +9,7 @@ one declared critical playback level, `L_CRIT_DB`: each file's loud frames (>= p
 listener's measured level plus 4 dB (`critical_level_db`). One listener
 sets one volume, so both places use one level. A reconciliation probe re-ran the programme
 prototype at 65 and 75 dB SPL: at 65 it reproduced none of round one's hiss labels; at 75 it
-separates them on Tele7abc (cathar alpha 2 on 0.7.3 +2.39, its beta 0.005 +2.16, against the
+separates them on HT01 (cathar alpha 2 on 0.7.3 +2.39, its beta 0.005 +2.16, against the
 cleared 0.7.5 alpha 2 -0.70, alpha 2.25 -0.98 and baseline -3.01) and orders single4s ("light
 hiss", +0.01) over stitched (-3.01). The prototype's fixture check (worst perfect output -8.79,
 fresh realisation p95 0.617) ran with its shaped noise 30.1 dB under the tape's relation; at the
@@ -205,7 +205,29 @@ def column_stat(values, function):
 
 def stft_power(mono, rate):
     """`(freqs, power (frames, bins))`: Hann 2048 / hop 1024, centred frames, scaled so a band's sum is its mean square."""
-    padded = np.pad(np.asarray(mono, dtype=np.float64), (FRAME // 2, FRAME // 2))
+    audio = np.asarray(mono, dtype=np.float64)
+    key = ("stft", _stft_digest(audio), int(rate))
+    freqs, power = _memo_stft(key, lambda: _stft_power_now(audio, rate))
+    return freqs, np.array(power, copy=True)
+
+
+def _stft_digest(audio):
+    """The content key of one STFT input."""
+    from modules.ear import judge_memo
+
+    return judge_memo.digest(audio)
+
+
+def _memo_stft(key, compute):
+    """The memoised STFT of `key`."""
+    from modules.ear import judge_memo
+
+    return judge_memo.cached(key, compute)
+
+
+def _stft_power_now(audio, rate):
+    """`stft_power` without the memo."""
+    padded = np.pad(audio, (FRAME // 2, FRAME // 2))
     count = 1 + (len(padded) - FRAME) // HOP
     window = np.hanning(FRAME)
     spectrum = np.fft.rfft(sliding_window_view(padded, FRAME)[::HOP][:count] * window, axis=1)

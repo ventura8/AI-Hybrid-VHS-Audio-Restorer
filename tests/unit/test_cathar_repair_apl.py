@@ -61,8 +61,9 @@ def test_off_or_without_events_hands_back_the_same_objects(tmp_path, monkeypatch
 
 
 def test_the_map_follows_the_azimuth_delay(switch):
-    strategy = {"cathar_repair_map": _map(_event("click", 1000, 1010))}
-    assert cathar_repair_apl.repair_map(strategy)["events"][0]["start"] == 1000
+    strategy = {"cathar_repair_map": _map(_event("click", 1000, 1010)), "precondition_filters": {"azimuth_delay_ms": 1.0}}
+    events = cathar_repair_apl.repair_map(strategy)["events"]
+    assert [(e["channel"], e["start"], e["end"]) for e in events] == [(0, 1008, 1018), (1, 1000, 1010)]
     assert cathar_repair_apl.events_of("not a map", cathar_repair_apl.KINDS) == []
 
 
@@ -104,6 +105,24 @@ def test_the_handed_strategy_is_a_copy_naming_the_repaired_spans(tmp_path, switc
     _audio_in, _out, strategy, handed = _repaired_three(tmp_path, switch)
     assert [event["type"] for event in handed["cathar_repaired_map"]["events"]] == ["click", "clip"]
     assert "cathar_repaired_map" not in strategy and len(halving) == 4
+
+
+def test_a_dense_crackle_run_is_bounded_without_fading_at_internal_cuts(tmp_path, switch):
+    switch.setattr(cathar_spans, "MERGED_CHUNK_S", 2)
+    audio = _audio()
+    source = _wav(tmp_path / "in.wav", audio)
+    out = tmp_path / "out.wav"
+    sizes = []
+
+    def halve(_args, chunk, *_rest):
+        sizes.append(len(chunk))
+        return 0.5 * chunk
+
+    switch.setattr(cathar_spans, "_run_chunk", halve)
+    with cathar_spans.active(_map(_event("crackle", 0, len(audio))), hybrid={}):
+        cathar_spans.run_on_events("declick", ["declick"], source, out, "declick")
+    assert max(sizes) <= 2 * RATE
+    np.testing.assert_array_equal(shared.read(out), 0.5 * audio)
 
 
 def test_a_dropout_runs_inpaint_on_its_span(tmp_path, switch, halving):

@@ -28,7 +28,7 @@ def test_a_failed_child_logs_its_stderr_tail(tmp_path, monkeypatch):
 
     messages = []
     monkeypatch.setattr(hist, "denoise", broken)
-    monkeypatch.setattr(hist, "log_msg", messages.append)
+    monkeypatch.setattr(hist, "log_msg", lambda message, **_kw: messages.append(message))
     assert hist.denoise_or(tmp_path / "in.wav", tmp_path, lambda: "fallback") == "fallback"
     assert "line 29" in messages[-1]
     assert "line 17" not in messages[-1]

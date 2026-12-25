@@ -5,6 +5,7 @@ import json
 import subprocess
 from pathlib import Path
 
+from modules.clip_native import DECODE_TIMEOUT_S
 from scripts.cli_paths import confined_path
 from scripts.confirm_presets_plumbing import tool
 from scripts.confirm_presets_tally import split_rows
@@ -21,7 +22,9 @@ def count_scenes(video, cache):
     wav = folder / "original.wav"
     if not wav.exists():
         subprocess.run(
-            [tool("ffmpeg"), "-v", "error", "-i", str(video), "-acodec", "pcm_f32le", "-ar", "44100", "-y", str(wav)], check=True
+            [tool("ffmpeg"), "-v", "error", "-i", str(video), "-acodec", "pcm_f32le", "-ar", "44100", "-y", str(wav)],
+            check=True,
+            timeout=DECODE_TIMEOUT_S,
         )
     return len(two_pass._segmentation(wav, folder).scenes)
 

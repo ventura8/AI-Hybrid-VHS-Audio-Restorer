@@ -30,6 +30,7 @@ from modules import defect_audibility
 from modules.ear import dsp_metrics
 from modules.vhs_segments import CRACKLE_CLICKS_PER_S
 
+FFT_BATCH = 64
 AR_ORDER = 24
 AR_FRAME = 2048
 MAD_BLOCK = 256
@@ -51,6 +52,15 @@ TINY = 1e-12
 
 def _autocorrelation(frames, order):
     """The Hann-windowed autocorrelation of each frame, lags 0..order, with a 1e-9 ridge on lag 0."""
+    result = np.empty((len(frames), order + 1))
+    for start in range(0, len(frames), FFT_BATCH):
+        batch = slice(start, start + FFT_BATCH)
+        result[batch] = _frame_lags(frames[batch], order)
+    return result
+
+
+def _frame_lags(frames, order):
+    """Keep the padded inverse FFT temporary local to one batch."""
     width = frames.shape[1]
     spectrum = np.fft.rfft(frames * np.hanning(width), 2 * width, axis=1)
     lags = np.fft.irfft(np.abs(spectrum) ** 2, axis=1)[:, : order + 1]

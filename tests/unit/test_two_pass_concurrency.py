@@ -60,6 +60,7 @@ def _two_pass_run(tmp_path, monkeypatch, concurrent):
     return sf.read(str(calls["align"]))[0], renders, groups, threads
 
 
+@pytest.mark.usefixtures("group_engines")
 def test_concurrent_cathar_renders_give_the_serial_renders_gate_and_stitch(tmp_path, monkeypatch):
     # The machine's total RAM never decides either (macOS CI): every cathar render fits beside APL here.
     monkeypatch.setattr(two_pass_concurrency, "runs_beside", lambda _seconds, _longest: True)

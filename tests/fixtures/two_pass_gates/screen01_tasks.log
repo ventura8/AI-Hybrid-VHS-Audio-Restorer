@@ -1,12 +1,12 @@
-   [System] Processing Task: 000_2015_12_17_10_56_3.mkv
+   [System] Processing Task: 000_ht00.mkv
 [K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 154.98 trips 1, auto_pure_linear 202.48 trips hiss_pump_db,gap_mod_dist_db)
 [K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 141.64, auto_pure_linear 194.27 trips balance_top_db)
 [K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 54.95, auto_pure_linear 45.90 trips balance_top_db, cathar 25.51 trips hiss_pump_db)
 [K    [Two-pass] Group 1 (1 scene(s), 16 s): incumbent
 [K    [Two-pass] Group 2 (1 scene(s), 18 s): incumbent
 [K    [Two-pass] Group 3 (1 scene(s), 418 s): incumbent
-   [System] Processing Task: 001_Interviu_Tele7abc_Dr._Alexandrescu_Cristian_Feb_1997.mkv
-   [System] Processing Task: 002_2015_12_16_12_6_15.mkv
+   [System] Processing Task: 001_ht01.mkv
+   [System] Processing Task: 002_ht02.mkv
 [K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 133.95, auto_pure_linear 134.38 moved hiss_pause_excess_db, cathar 176.88 moved hiss_pause_excess_db)
 [K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 89.41, auto_pure_linear 259.40 moved hiss_prog_excess_db,hiss_pause_excess_db, cathar 276.79 moved hiss_prog_excess_db,hiss_pause_excess_db,gap_island_kurt,balance_top_db)
 [K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 48.71, auto_pure_linear 37.41 moved hiss_prog_kept_soft_db)
@@ -19,12 +19,12 @@
 [K    [Two-pass] Group 4 (1 scene(s), 190 s): incumbent
 [K    [Two-pass] Group 5 (1 scene(s), 1089 s): incumbent
 [K    [Two-pass] Group 6 (1 scene(s), 95 s): incumbent
-   [System] Processing Task: 003_2015_12_17_11_27_6.mkv
+   [System] Processing Task: 003_ht03.mkv
 [K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 93.00, auto_pure_linear 62.52 moved hiss_prog_kept_soft_db, cathar 275.43 trips hiss_prog_margin_db,hiss_pump_db)
 [K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 79.96, auto_pure_linear 162.52 moved hiss_pause_excess_db,hiss_island_kurt,gap_mod_dist_db, cathar 161.74 moved hiss_pause_excess_db,hiss_pump_db,hiss_island_kurt,gap_island_kurt,gap_mod_dist_db)
 [K    [Two-pass] Group 1 (1 scene(s), 1710 s): incumbent
 [K    [Two-pass] Group 2 (1 scene(s), 207 s): incumbent
-   [System] Processing Task: 004_2015_12_17_11_3_53.mkv
+   [System] Processing Task: 004_ht04.mkv
 [K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 25.76, auto_pure_linear 68.74 trips hiss_pause_margin_db, cathar 36.22 moved hiss_pump_db,hiss_prog_kept_soft_db,hiss_island_kurt,gap_mod_dist_db)
 [K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 111.45, auto_pure_linear 198.83 trips hiss_pause_margin_db, cathar 233.89 moved hiss_prog_excess_db,hiss_pause_excess_db,hiss_prog_kept_soft_db,hiss_island_kurt,gap_mod_dist_db,balance_top_db)
 [K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 68.02, auto_pure_linear 68.33, cathar 53.96 moved hiss_prog_kept_soft_db,gap_island_kurt,gap_mod_dist_db)
@@ -41,8 +41,8 @@
 [K    [Two-pass] Group 6 (1 scene(s), 118 s): cathar
 [K    [Two-pass] Group 7 (1 scene(s), 41 s): incumbent
 [K    [Two-pass] Group 8 (1 scene(s), 11 s): incumbent
-   [System] Processing Task: 005_Campanie_Electorala_Mai_1992_Dr._Cristian_Alexandrescu.mkv
-   [System] Processing Task: 006_Gaudeamus_Dr._Cristian_Alexandrescu_Oct_1991_V3.mkv
+   [System] Processing Task: 005_ht05.mkv
+   [System] Processing Task: 006_ht06.mkv
 [K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 0.00, auto_pure_linear 6.76)
 [K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 84.89, auto_pure_linear 84.82 tie, cathar 71.51 moved hiss_pump_db,hiss_island_kurt,gap_island_kurt,gap_mod_dist_db)
 [K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 13.74, auto_pure_linear 176.00 moved hiss_prog_excess_db,hiss_pause_excess_db,hiss_island_kurt)
@@ -53,7 +53,7 @@
 [K    [Two-pass] Group 3 (1 scene(s), 40 s): incumbent
 [K    [Two-pass] Group 4 (1 scene(s), 620 s): incumbent
 [K    [Two-pass] Group 5 (1 scene(s), 722 s): incumbent
-   [System] Processing Task: 007_Interviu_Dr._Cristian_Alexandrescu_pentru_Spitalul_pentru_st.mkv
+   [System] Processing Task: 007_ht07.mkv
 [K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 121.80 trips 3, auto_pure_linear 0.00 trips balance_top_db)
 [K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 0.00 trips 1, auto_pure_linear 0.00 moved gap_island_kurt)
 [K    [G3] [Two-pass] Incumbent gate: cathar (incumbent 2.53, auto_pure_linear 1.20 tie, cathar 0.00)
@@ -68,7 +68,7 @@
 [K    [Two-pass] Group 5 (1 scene(s), 564 s): incumbent
 [K    [Two-pass] Group 6 (1 scene(s), 534 s): incumbent
 [K    [Two-pass] Group 7 (1 scene(s), 10 s): incumbent
-   [System] Processing Task: 008_Interviu_SOTI_Dr._Cristian_Alexandrescu_1994.mkv
+   [System] Processing Task: 008_ht08.mkv
 [K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 14.96 trips 1, cathar 68.26 moved hiss_prog_excess_db,hiss_pause_excess_db,hiss_pump_db)
 [K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 28.88, cathar 68.71 moved hiss_prog_excess_db,hiss_pause_excess_db,gap_mod_dist_db)
 [K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 13.41 trips 1, auto_pure_linear 21.42 moved hiss_pause_excess_db, cathar 36.68 moved hiss_pause_excess_db)
@@ -79,7 +79,7 @@
 [K    [Two-pass] Group 3 (1 scene(s), 55 s): incumbent
 [K    [Two-pass] Group 4 (1 scene(s), 65 s): incumbent
 [K    [Two-pass] Group 5 (1 scene(s), 270 s): incumbent
-   [System] Processing Task: 009_vhs_bingo.mkv
+   [System] Processing Task: 009_ht09.mkv
 [K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 41.84 trips 4, auto_pure_linear 41.54 trips hiss_prog_kept_hf_db,balance_tilt_db_oct,balance_presence_db,balance_top_db, cathar 225.33 trips hiss_prog_margin_db,hiss_pump_db,hiss_prog_kept_hf_db,balance_tilt_db_oct,balance_presence_db,balance_top_db)
 [K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 67.44 trips 4, auto_pure_linear 65.76 moved hiss_pause_excess_db)
 [K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 65.00 trips 4, auto_pure_linear 40.01 trips balance_top_db)
@@ -90,13 +90,13 @@
 [K    [Two-pass] Group 3 (1 scene(s), 35 s): incumbent
 [K    [Two-pass] Group 4 (1 scene(s), 22 s): incumbent
 [K    [Two-pass] Group 5 (1 scene(s), 23 s): incumbent
-   [System] Processing Task: 010__i-ai_vaccinat_feti_a_mpotriva_cancerului_de_col_uterin_2010.mkv
+   [System] Processing Task: 010_ht10.mkv
 [K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 42.18, auto_pure_linear 86.09 moved hiss_prog_excess_db,hiss_pause_excess_db, cathar 38.19 moved hiss_prog_kept_soft_db)
 [K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 33.39, auto_pure_linear 52.69 moved hiss_pause_excess_db, cathar 25.03 moved hiss_prog_kept_soft_db)
 [K    [Two-pass] Group 1 (1 scene(s), 329 s): incumbent
 [K    [Two-pass] Group 2 (1 scene(s), 131 s): incumbent
-   [System] Processing Task: 011_Inregistrari_Sabina_12.6.1997_.mkv
-   [System] Processing Task: 012_Inregistrari_Sabina_19.10.1996_.mkv
+   [System] Processing Task: 011_ht11.mkv
+   [System] Processing Task: 012_ht12.mkv
 [K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 27.58, auto_pure_linear 25.74 tie, cathar 228.19 trips hiss_prog_margin_db)
 [K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 94.40, auto_pure_linear 139.35 moved hiss_pause_excess_db, cathar 199.21 moved hiss_prog_excess_db,hiss_pause_excess_db,hiss_prog_kept_hf_db,hiss_prog_kept_soft_db,hiss_island_kurt,balance_top_db)
 [K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 2.37, auto_pure_linear 2.93)
@@ -105,8 +105,8 @@
 [K    [Two-pass] Group 2 (1 scene(s), 149 s): incumbent
 [K    [Two-pass] Group 3 (1 scene(s), 19 s): incumbent
 [K    [Two-pass] Group 4 (1 scene(s), 237 s): incumbent
-   [System] Processing Task: 013_Inregistrari_Sabina_19.5.1996_.mkv
-   [System] Processing Task: 014_Inregistrari_Sabina_22.3.1997_.mkv
+   [System] Processing Task: 013_ht13.mkv
+   [System] Processing Task: 014_ht14.mkv
 [K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 165.54 trips 1, auto_pure_linear 166.17 trips hiss_pause_margin_db, cathar 203.59 moved hiss_prog_excess_db,hiss_pump_db,hiss_prog_kept_hf_db,hiss_prog_kept_soft_db)
 [K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 3.01, auto_pure_linear 2.70 moved hiss_prog_kept_soft_db)
 [K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 2.89, auto_pure_linear 2.85 moved hiss_prog_kept_soft_db)
@@ -157,7 +157,7 @@
 [K    [Two-pass] Group 23 (1 scene(s), 34 s): incumbent
 [K    [Two-pass] Group 24 (1 scene(s), 57 s): incumbent
 [K    [Two-pass] Group 25 (1 scene(s), 34 s): incumbent
-   [System] Processing Task: 015_Inregistrari_Sabina_28.4.1996_.mkv
+   [System] Processing Task: 015_ht15.mkv
 [K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 93.57 trips 1, auto_pure_linear 91.20 trips balance_top_db)
 [K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 228.91, auto_pure_linear 244.23 moved hiss_prog_excess_db,hiss_prog_kept_soft_db, cathar 233.95 moved hiss_prog_excess_db,hiss_prog_kept_hf_db,gap_island_kurt,balance_top_db)
 [K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 224.18, auto_pure_linear 80.84 moved hiss_prog_kept_hf_db,hiss_prog_kept_soft_db)
@@ -168,7 +168,7 @@
 [K    [Two-pass] Group 3 (1 scene(s), 20 s): incumbent
 [K    [Two-pass] Group 4 (1 scene(s), 62 s): incumbent
 [K    [Two-pass] Group 5 (1 scene(s), 69 s): incumbent
-   [System] Processing Task: 016_Inregistrari_Sabina_31.12.1996_.mkv
+   [System] Processing Task: 016_ht16.mkv
 [K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 207.63 trips 1, auto_pure_linear 207.03 trips hiss_pump_db, cathar 217.28 moved hiss_pause_excess_db)
 [K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 2.79, auto_pure_linear 2.76 moved balance_top_db)
 [K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 35.65, auto_pure_linear 3.53 trips gap_mod_dist_db)
@@ -181,7 +181,7 @@
 [K    [Two-pass] Group 4 (1 scene(s), 16 s): incumbent
 [K    [Two-pass] Group 5 (1 scene(s), 27 s): incumbent
 [K    [Two-pass] Group 6 (1 scene(s), 64 s): incumbent
-   [System] Processing Task: 017_gaudeamus5__source.mkv
+   [System] Processing Task: 017_ht17__source.mkv
 [K    [G1] [Two-pass] Incumbent gate: incumbent (incumbent 231.38 trips 1, auto_pure_linear 244.77 trips hiss_pump_db)
 [K    [G2] [Two-pass] Incumbent gate: incumbent (incumbent 0.00 trips 1, auto_pure_linear 6.50)
 [K    [G3] [Two-pass] Incumbent gate: incumbent (incumbent 84.70, auto_pure_linear 84.26 tie, cathar 69.00 moved hiss_pump_db,hiss_prog_kept_soft_db,hiss_island_kurt,gap_island_kurt,gap_mod_dist_db)

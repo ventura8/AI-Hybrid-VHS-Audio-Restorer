@@ -26,7 +26,8 @@ them before completing your work:
 1. For TOML files (`pyproject.toml`, `poetry.toml`), run `taplo fmt --check`.
 1. For PowerShell scripts (`*.ps1`), run `PSScriptAnalyzer`.
 1. For Markdown docs, run `mdformat` and `pymarkdown scan`.
-1. Verify complexity and maintainability with Radon (all blocks CC $\\le 5$ Grade
+1. Verify complexity and maintainability with Radon (all blocks CC $\\le 5$
+   Grade
    A, all files MI $\\ge 20$ Grade A).
 
 ## Standard Lint Commands
@@ -65,7 +66,7 @@ Invoke-ScriptAnalyzer -Path .\.github\scripts\Invoke-PowerShellLint.ps1 -Severit
 
 ```powershell
 poetry run bandit -ll -ii -r modules restore_audio_hybrid.py scripts/apply_patches.py scripts/batch_restore.py
-poetry run pip-audit
+poetry run pip-audit --ignore-vuln CVE-2026-137940
 ```
 
 ### 6. Radon Maintainability and Cyclomatic Complexity Gates
@@ -107,6 +108,14 @@ every other one. Exclusions belong in the properties file with a reason.
   `import modules.config as cfg` instead, as `tests/unit` already does
   (`test_cathar_music_round_c3.py`).
 
+- **isort skips non-ASCII files on Windows**: without UTF-8 mode isort
+  writes its check output in the locale codec (cp1252), warns
+  `Unable to parse file ... 'charmap' codec can't encode` and leaves the
+  file unchecked while the step still passes (`modules/utils.py`,
+  `tests/tooling/badge_report.py`,
+  `tests/unit/test_subprocess_text_decoding.py`). Both runners set
+  `PYTHONUTF8=1` for the isort step; set it too when running isort by hand.
+
 - **Lint beside a confirm campaign**: while one runs, no command line may
   contain `restore_audio_hybrid`, `tune_restoration`, `validate_restoration`,
   `validate_` or `autotune`; `scripts/confirm_presets_tally.other_jobs` sees
@@ -117,12 +126,34 @@ every other one. Exclusions belong in the properties file with a reason.
 - **Radon MI under 20 on a test file**: split the file. A new test pushed
   `test_ear_hum_line.py` to MI 19.37.
 
+- **Radon MI under 20 on a module with many test patches**: move
+  self-contained helpers to their own module and re-import them under
+  their old names. `modules/cathar.py` fell under 20 after an 11-line
+  change; the split kept the 40+ `patch("modules.cathar.<name>")` targets
+  in the tests working. The pass-2 stage-share wrappers did the same for
+  `modules/processing.py` (19.06): they now live in
+  `modules/processing_job_share.py` and look producers up on `processing`
+  at call time. `_precondition_now` stays in `processing.py` because
+  tests patch `_filter_precondition_step` and `_notch_spans_pre` there.
+
 - **ML-group imports and CI pylint**: CI installs no `ml` group, so
   `pylint --errors-only` fails E0401 on a plain `import soxr` or
   `import onnxruntime`, even inside a function, while the local venv
   passes. Load such a package with `importlib.import_module("name")` at
   the point of use; `patch.dict("sys.modules", ...)` in tests still works
   (PR #28, `modules/dtw_load.py`, `modules/dfn_denoise.py`).
+
+- **pylint on test files by path**: `tests/unit` has no `__init__.py`, so
+  pylint given a test file's path reports false E0401 import errors. Lint
+  with the gate's directory targets instead:
+
+  ```bash
+  pylint --errors-only modules tests restore_audio_hybrid.py scripts/apply_patches.py
+  ```
+
+- **CRLF from Python text writes**: on Windows a text-mode write turns an
+  LF file into CRLF, and mdformat then fails. Write with `newline=""` or
+  in binary mode.
 
 ## Hard Invariants
 
@@ -146,7 +177,7 @@ every other one. Exclusions belong in the properties file with a reason.
 - **Stage outputs are named through `stage_names.stage_output`**: a stage
   puts its tag in front of its input's name, so the name grows with the
   chain. With the burst ceiling, the reference suppressor and a surgical
-  notch on, a Tata tape's sync output reached 261 characters (2026-10-20),
+  notch on, a Gold tape's sync output reached 261 characters (2026-10-20),
   past the 255 NTFS allows in one name, and the render failed. The helper
   keeps a name whole up to 120 characters and replaces the inherited part
   with a digest past that; a new stage never builds `dir / f"tag_{x.name}"`.

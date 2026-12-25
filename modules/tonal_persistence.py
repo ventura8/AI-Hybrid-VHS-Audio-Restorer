@@ -1,15 +1,15 @@
 """Tonal persistence: the reading that tells music from speech on a VHS capture.
 
 The scanner's band ratios cannot: its speech ratio reads 1.0 and its music ratio 0.02-0.25
-on every Internet Archive music clip in the tuning set, because a 1991 tape's music sits in
+on every Internet Archive music clip in the tuning set, because one tape's music sits in
 the speech band with the hiss over it. What music has and speech has not is held partials:
 the share of prominent spectral peaks (100-4000 Hz, 12 dB over their neighbourhood, 93 ms
 frames) still present in each of the next eight frames. Measured as the median over 15 s
 windows of a whole file:
 
 - music, with or without singing (11 archive clips): 0.064-0.225
-- speech over a music bed (three of the identity clips, Vaccin): 0.007-0.033
-- dry dialogue (Tele7abc, SOTI, Campanie, Spitalul, two identity clips): 0.000-0.003
+- speech over a music bed (three of the identity clips, HT10): 0.007-0.033
+- dry dialogue (HT01, HT08, HT05, HT07, two identity clips): 0.000-0.003
 
 Singing is told from instrumental by syllabic modulation, the envelope's power density at
 3-8 Hz over 0.5-3 Hz; a steady envelope reads 0. The output-quality harness routes its

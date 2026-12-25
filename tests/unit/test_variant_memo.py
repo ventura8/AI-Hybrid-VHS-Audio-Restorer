@@ -96,3 +96,55 @@ def test_a_replace_refused_on_a_written_entry_keeps_it(tmp_path, monkeypatch):
     with pytest.raises(PermissionError):
         variant_memo.write_memo(tmp_path / "y.json", {"variant": {}}, str)
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_the_memo_key_changes_with_critical_level_aligner_and_pause_vad(monkeypatch):
+    """The memo key carries `L_CRIT_DB`, the resolved aligner and `AI_RESTORE_PAUSE_VAD`."""
+    from modules.ear import hiss_floor, pair_alignment, pause_metrics
+
+    monkeypatch.delenv(pair_alignment.METHOD_ENV, raising=False)
+    monkeypatch.delenv(pause_metrics.VAD_ENV, raising=False)
+    old_l_crit = hiss_floor.L_CRIT_DB
+    base = variant_memo.memo_key("s", "o", {"align_method": None}, {}, "c")
+    monkeypatch.setattr(hiss_floor, "L_CRIT_DB", old_l_crit + 5.0)
+    assert variant_memo.memo_key("s", "o", {"align_method": None}, {}, "c") != base
+    monkeypatch.setattr(hiss_floor, "L_CRIT_DB", old_l_crit)
+    monkeypatch.setenv(pair_alignment.METHOD_ENV, pair_alignment.ALIGN_LEGACY)
+    assert variant_memo.memo_key("s", "o", {"align_method": None}, {}, "c") != base
+    assert variant_memo.memo_key("s", "o", {"align_method": pair_alignment.ALIGN_GCC}, {}, "c") == base
+
+
+def test_the_memo_key_tracks_pause_vad_env(monkeypatch):
+    from modules.ear import pause_metrics
+
+    monkeypatch.delenv(pause_metrics.VAD_ENV, raising=False)
+    unset = variant_memo.memo_key("s", "o", {}, {}, "c")
+    monkeypatch.setenv(pause_metrics.VAD_ENV, "dsp")
+    assert variant_memo.memo_key("s", "o", {}, {}, "c") == unset
+    monkeypatch.setenv(pause_metrics.VAD_ENV, "silero")
+    assert variant_memo.memo_key("s", "o", {}, {}, "c") != unset
+
+
+def test_score_variants_recomputes_when_critical_level_or_aligner_changes(pair, tmp_path, monkeypatch):
+    """Reusing a cache folder across critical levels or aligners misses the memo and scores afresh."""
+    from modules.ear import hiss_floor, pair_alignment
+
+    folder, outputs = pair
+    cache = tmp_path / "cache"
+    monkeypatch.delenv(pair_alignment.METHOD_ENV, raising=False)
+    first, _cards = runner.score_variants(
+        folder / "source.wav", {"S": outputs["S"]}, families=("dsp",), registry=_registry(), cache_dir=cache, memo=True
+    )
+    monkeypatch.setattr(hiss_floor, "L_CRIT_DB", hiss_floor.L_CRIT_DB + 10.0)
+    second, cards = runner.score_variants(
+        folder / "source.wav", {"S": outputs["S"]}, families=("dsp",), registry=_registry(), cache_dir=cache, memo=True
+    )
+    assert ("S" in cards, second["variants"]["S"]["meta"]["hiss_anchor"]["l_crit_db"]) == (
+        True,
+        pytest.approx(first["variants"]["S"]["meta"]["hiss_anchor"]["l_crit_db"] + 10.0),
+    )
+    monkeypatch.setenv(pair_alignment.METHOD_ENV, pair_alignment.ALIGN_LEGACY)
+    third, legacy_cards = runner.score_variants(
+        folder / "source.wav", {"S": outputs["S"]}, families=("dsp",), registry=_registry(), cache_dir=cache, memo=True
+    )
+    assert ("S" in legacy_cards, third["variants"]["S"]["alignment"]["method"]) == (True, pair_alignment.ALIGN_LEGACY)

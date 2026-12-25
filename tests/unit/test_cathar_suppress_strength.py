@@ -75,7 +75,7 @@ def test_the_cathar_loop_tunes_the_strength_and_reads_it_inert_with_the_suppress
 
 def test_the_apl_loop_tunes_its_suppressors_noise_bias_dead_only_with_every_suppressor_off():
     """auto_pure_linear's key already existed (the native, post-neural and reference suppressors read it); since the v10
-    plateau left Vaccin's hiss under speech audible it is a loop knob, inert where the gain floor is."""
+    plateau left HT10's hiss under speech audible it is a loop knob, inert where the gain floor is."""
     assert at.KNOBS["apl"]["apl_suppress_noise_bias"] == [1.0, 1.5, 2.0, 3.0, 4.0]
     holding = _apl_conditions_holding("apl_suppress_noise_bias")
     assert holding == _apl_conditions_holding("apl_suppress_gain_floor_db")

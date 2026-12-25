@@ -14,6 +14,7 @@ from scipy.signal import resample_poly
 
 from . import config as cfg
 from . import two_pass_grid
+from .channel_match import as_channels as _as_channels
 from .two_pass_maps import pad_bounds as _pad_bounds
 from .wav_rf64 import sf_format
 
@@ -70,7 +71,7 @@ def level_gain(source, restored):
 
     Each engine (and its neural stage's own normalisation) leaves a group at its own level; the single pass has one
     level for the tape, so the groups are each brought to their source's before the seams are joined (the ear read
-    the level ride 1.6-2.6 LU up on the Tata tapes without it, 2026-12-01).
+    the level ride 1.6-2.6 LU up on the Gold tapes without it, 2026-12-01).
     """
     source_db, restored_db = loud_level_db(source), loud_level_db(restored)
     if source_db is None or restored_db is None or restored_db < SILENT_DB:
@@ -134,12 +135,6 @@ def _render_pos(shift, tape, rate_in, rate_out):
     """The render sample of tape sample `tape` in a piece `shift` samples from the render's start: whole spans and
     their blocks round the same positions, so blocks never drift when the render's rate is not the tape's."""
     return int(round((shift + tape) * rate_out / rate_in))
-
-
-def _as_channels(data, channels):
-    if data.shape[1] == channels:
-        return data
-    return np.repeat(data.mean(axis=1, keepdims=True), channels, axis=1)
 
 
 def _fade(count):

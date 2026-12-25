@@ -50,7 +50,7 @@ compatibility aliases.
    the quietest audio is subtracted, then blended back toward the original per
    frequency bin by a fitted model, which repairs over-subtraction rather than
    trading fidelity against it. Off by default since the listener round
-   (`apl_enable_spectral_denoise`): on the Tata tapes the loop judged the chain
+   (`apl_enable_spectral_denoise`): on the Gold tapes the loop judged the chain
    better with the neural stage alone.
 1. **Pass 7 (Full-Mix UVR Denoise)**: Single-pass UVR-DeNoise applied directly to
    the full mix without stem separation or generative speech synthesis,

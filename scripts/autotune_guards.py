@@ -1,7 +1,7 @@
 """The self-driving loop's ear v3 guards (plan 1.5): what a v3 grid adds to `autotune_restoration`'s verdict.
 
-A v3 grid (`tune_grids/tata_v3.yaml`, `music_v3.yaml`) carries three sections the loop
-applies and a v4 grid (`tata_v4.yaml`, `music_v4.yaml`) a fourth, `constraints:`; a v1 or v2
+A v3 grid (`tune_grids/gold_v3.yaml`, `music_v3.yaml`) carries three sections the loop
+applies and a v4 grid (`gold_v4.yaml`, `music_v4.yaml`) a fourth, `constraints:`; a v1 or v2
 grid has none of them (`NO_GUARDS`) and its rounds are judged as before:
 
 - `reversals:` the verdict-reversal guard, one ledger boundary per entry
@@ -178,28 +178,29 @@ def known_reading(key):
     return len(parts) == 3 and parts[0] in scorecard.METRICS and parts[1] in CONSTRAINT_SIDES and parts[2] in runner.FLAT_STATS
 
 
-def _parsed_guards(grid, floors):
+def _parsed_guards(grid, floors, jitter=None):
     """The grid's guard sections parsed; SystemExit names a bad entry."""
     try:
         return Guards(
             reward.parse_vetoes(grid.get("vetoes"), floors or {}),
             reward.parse_reversals(grid.get("reversals")),
             _audibility_offset(grid.get("audibility")),
-            reward.parse_constraints(grid.get("constraints")),
+            reward.with_constraint_ties(reward.parse_constraints(grid.get("constraints")), grid.get("ranking"), jitter),
         )
     except ValueError as error:
         raise SystemExit(f"grid: {error}") from error
 
 
-def loop_guards(grid, floors=None, knobs=()):
+def loop_guards(grid, floors=None, knobs=(), jitter=None):
     """The grid's `vetoes:`, `reversals:`, `audibility:` and `constraints:` sections, checked; SystemExit names what is wrong.
 
     `floors` is `reward.noise_floors(report)`: a veto is measured in its reading's benign floor,
     so a grid with a veto and no floor above 0 for it stops the loop. `knobs` are the settings the loop
     tunes; a reversal naming none of them would never fire, so it is refused as a typo, and so is a
-    constraint naming a reading the harness does not produce.
+    constraint naming a reading the harness does not produce. `jitter` (`Floors.jitter`, the `--jitter-floors` report)
+    gives each constraint its tie (`reward.with_constraint_ties`): a move inside it never trips.
     """
-    guards = _parsed_guards(grid, floors)
+    guards = _parsed_guards(grid, floors, jitter)
     _refuse("reversals name settings no engine tunes", sorted({rule.key for rule in guards.reversals} - set(knobs)))
     _refuse("constraints name readings the harness does not produce", sorted(key for key in guards.constraints if not known_reading(key)))
     return guards

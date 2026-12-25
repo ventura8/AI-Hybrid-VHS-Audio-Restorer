@@ -3,7 +3,7 @@
 
     calibrate_quality_metrics.py --fixtures artifacts/realistic-v2 [--languages en de ...]
         [--excerpts tape_cut.wav ...] [--metrics all|dsp,...]
-        [--known-ordering known_ordering.json] [--grid tata_v3.yaml]
+        [--known-ordering known_ordering.json] [--grid gold_v3.yaml]
         [--ledger verdicts.jsonl | --no-ledger] [--round ID] [--previous DIR]
         [--oracle-max N] [--out experiments/quality_calibration] [--device cuda]
 
@@ -19,7 +19,7 @@ condition the degradation built. A check that reads nothing is "unscored" with i
 and the run prints every non-blind one R0's programme band clipped away (R1's air on every
 fixture: the music beds end under 1.6 kHz, the speech targets under the 5292 Hz band R1's
 first air band needs; `--excerpts` asserts it on a cut whose band reaches that, as
-Vaccin's 7127 Hz does). The known-ordering set is the user's own tapes with
+HT10's 7127 Hz does). The known-ordering set is the user's own tapes with
 outputs judged by ear (`scripts/calibration_ordering.py`); the verdicts come from the ledger
 when it has them, and the gates are derived from both (`scripts/calibration_gates.py`).
 
@@ -43,7 +43,7 @@ What changed for ear v3 (design 4.4, critique 11), and why:
   id (`round`, display only) is `--round`, or the ledger rounds the verdicts came from.
 - The ranking uses the v3 score (`calibration_ordering`); the v2 composite read 0 for every
   variant because its learned judges were never scored.
-- Real excerpts (plan 1.3: effect sizes on real 5-minute Tata cuts, not only Piper fixtures).
+- Real excerpts (plan 1.3: effect sizes on real 5-minute Gold cuts, not only Piper fixtures).
   `--excerpts` adds, per WAV excerpt, every degradation a real tape can carry
   (`quality_degradations.on_tape`: no clean reference, second voice or separate bed needed)
   and the speech benign set, as language `ro-<stem>` (Whisper reads Romanian). On the
@@ -56,7 +56,7 @@ Two refusals (E1, 2026-10-12):
 
 - No gates file without `--known-ordering`. Without one every gate falls back to the floor
   rule, which is the hand-set value in `gates.py` or three benign floors: the v3 and v3b
-  files (round "manifest") were written that way and their lkr 0.3 vetoed the shipped Tata
+  files (round "manifest") were written that way and their lkr 0.3 vetoed the shipped Gold
   outputs on 3 of 4 tapes (APL) and 4 of 4 (cathar). Such a run (the `--metrics dsp`
   re-check after a detector change) still writes both reports.
 - The oracle check. Every realistic-v2 capture (`*_vhs.wav`) is scored against the
