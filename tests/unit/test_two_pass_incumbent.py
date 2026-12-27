@@ -11,7 +11,7 @@ from modules import processing, two_pass
 from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _fake_render, _scene, _wav
 
-pytestmark = pytest.mark.usefixtures("group_engines")
+pytestmark = [pytest.mark.usefixtures("group_engines"), pytest.mark.usefixtures("renders_by_name")]
 
 HISS = "hiss_prog_excess_db.output.median"
 

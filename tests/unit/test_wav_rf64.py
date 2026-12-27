@@ -282,12 +282,9 @@ def test_copy_runs_ffmpeg_stream_copy_with_the_mode(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(cathar_wav.subprocess, "run", lambda cmd, **_kw: seen.append(cmd))
     target = cathar_wav.plain_copy(tmp_path / "in.wav")
-    assert target.parent == tmp_path
-    assert target.name.startswith("in.riff.")
-    assert target.suffix == ".wav"
+    assert (target.parent, bool(target.name.startswith("in.riff.")), target.suffix) == (tmp_path, True, ".wav")
     cmd = seen[0]
-    assert cmd[cmd.index("-c:a") + 1] == "copy"
-    assert cmd[cmd.index("-rf64") + 1] == "never"
+    assert (cmd[cmd.index("-c:a") + 1], cmd[cmd.index("-rf64") + 1]) == ("copy", "never")
     cathar_wav._copy(tmp_path / "a.wav", tmp_path / "b.wav", ("-ignore_length", "1"), "auto")
     assert seen[1][seen[1].index("-rf64") + 1] == "auto"
     assert "-ignore_length" in seen[1]

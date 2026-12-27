@@ -113,8 +113,7 @@ def test_a_resume_after_a_segmentation_change_clears_the_group_and_incumbent_dir
     two_pass._render_groups("auto", [two_pass.Group((0,), [_scene(0, RATE)])], original, folder, RATE, (), "auto_pure_linear")
     assert stale.exists()
     two_pass._render_groups("auto", [two_pass.Group((0,), [_scene(0, 2 * RATE)])], original, folder, RATE, (), "auto_pure_linear")
-    assert not stale.exists()
-    assert (folder / "group_00" / "source.wav").exists()
+    assert (bool(stale.exists()), bool((folder / "group_00" / "source.wav").exists())) == (False, True)
     monkeypatch.setattr(two_pass, "render", lambda _s, f, engine, _st, *_a: Path(f) / engine)
     old = folder / "incumbent" / "old.wav"
     two_pass.render_incumbent(original, folder, "cathar", {"a": 1})

@@ -203,21 +203,23 @@ def _blend_trips(chosen, incumbent, rate):
     whole_held = whole_incumbent(incumbent)
     out = Path(incumbent.path).parent / "whole_blend.wav"
     incumbent.checked = None
-    tripped = True
     try:
         blend = stitch_groups(chosen, incumbent, rate, out)
         whole = judge.judge(incumbent.original, blend)
         tripped = judge.guard_trips(whole_held, whole)
+        if not tripped and _ships(chosen):
+            incumbent.checked = (_picks(chosen), Path(blend))
     finally:
         _remove_stitch(out.with_name(f"{out.stem}_base.wav"))
-        if tripped or not _ships(chosen):
+        if incumbent.checked is None:
             _remove_stitch(out)
-    if not tripped and _ships(chosen):
-        incumbent.checked = (_picks(chosen), Path(blend))
-    shown = tripped or sorted(judge.move_guards())
-    verdict = "refused" if tripped else "kept"
-    log_msg(f"    [Two-pass] Whole-tape check of {len(chosen)} region(s): {verdict} ({guard_values(shown, whole_held, whole)})")
+    _log_blend(len(chosen), tripped, whole_held, whole)
     return tripped
+
+
+def _log_blend(regions, tripped, whole_held, whole):
+    verdict, shown = ("refused", tripped) if tripped else ("kept", sorted(judge.move_guards()))
+    log_msg(f"    [Two-pass] Whole-tape check of {regions} region(s): {verdict} ({guard_values(shown, whole_held, whole)})")
 
 
 def _ships(chosen):

@@ -32,9 +32,11 @@ def _codes(*codes):
 
 
 def test_both_spellings_of_the_status_are_a_start_failure():
-    assert process_start.is_start_failure_code(UNSIGNED)
-    assert process_start.is_start_failure_code(SIGNED)
-    assert not process_start.is_start_failure_code(1)
+    assert (
+        bool(process_start.is_start_failure_code(UNSIGNED)),
+        bool(process_start.is_start_failure_code(SIGNED)),
+        bool(process_start.is_start_failure_code(1)),
+    ) == (True, True, False)
     assert not process_start.is_start_failure_code(None)
     assert process_start.is_transient_exit(process_start.EXIT_RESOURCE)
     assert not process_start.is_transient_exit(0)
@@ -54,9 +56,11 @@ def test_the_status_is_read_through_the_cause():
 def test_a_start_failure_is_retried_after_the_backoff():
     start, calls = _codes(UNSIGNED, SIGNED, 0)
     sleeps, logs = [], []
-    assert process_start.retrying(start, "ffmpeg", log=logs.append, sleep=sleeps.append) == 0
-    assert len(calls) == 3
-    assert sum(sleeps) == process_start.BACKOFF_S * 2
+    assert (process_start.retrying(start, "ffmpeg", log=logs.append, sleep=sleeps.append), len(calls), sum(sleeps)) == (
+        0,
+        3,
+        process_start.BACKOFF_S * 2,
+    )
     assert len(logs) == 2
     assert max(sleeps) <= process_start.STEP_S
     assert not process_start.seen()

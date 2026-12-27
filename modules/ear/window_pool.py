@@ -64,10 +64,13 @@ def run(function, arrays, jobs):
     the caller is to do it itself. `function` is a module's own, and pure."""
     files = [file_span(array) for array in arrays]
     pool = _pool(len(jobs)) if all(files) else None
-    if pool is None:
-        return None
+    return None if pool is None else _mapped(pool, [(function, files, job) for job in jobs])
+
+
+def _mapped(pool, tasks):
+    """The tasks' results in order, or None when the pool broke."""
     try:
-        return list(pool.map(_work, [(function, files, job) for job in jobs], chunksize=2))
+        return list(pool.map(_work, tasks, chunksize=2))
     except (BrokenProcessPool, MemoryError) as exc:
         _give_up(exc)
         return None
@@ -103,11 +106,14 @@ def _pool(count):
     if count < MIN_JOBS or multiprocessing.parent_process() is not None:
         return None
     with _LOCK:
-        if not _STATE["open"] or _STATE["refused"]:
-            return None
-        if _STATE["pool"] is None:
-            _STATE["pool"] = _started()
-        return _STATE["pool"]
+        return _held_pool() if _STATE["open"] and not _STATE["refused"] else None
+
+
+def _held_pool():
+    """The pool this run started, or a new one."""
+    if _STATE["pool"] is None:
+        _STATE["pool"] = _started()
+    return _STATE["pool"]
 
 
 def _started():

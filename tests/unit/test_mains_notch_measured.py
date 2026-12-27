@@ -156,9 +156,11 @@ def test_an_on_grid_line_beside_the_centre_keeps_the_nominal_notches():
     both, alone = _entry(_with_grid_line(52.12), 50.0), _entry(_hum(52.12), 50.0)
     assert both["notch_keep_nominal"]
     assert abs(both["notch_centre_hz"] - 52.12) <= 0.1
-    assert list(alone) == ["notch_centre_hz"]
-    assert abs(alone["notch_centre_hz"] - 52.12) <= 0.05
-    assert _entry(_hum(52.12), 50.0, "nominal") == {}
+    assert (list(alone), (abs(alone["notch_centre_hz"] - 52.12) <= 0.05), _entry(_hum(52.12), 50.0, "nominal")) == (
+        ["notch_centre_hz"],
+        True,
+        {},
+    )
     assert _entry(_hum(50.0, harmonics=(), scale=0.0), 50.0) == {}
 
 

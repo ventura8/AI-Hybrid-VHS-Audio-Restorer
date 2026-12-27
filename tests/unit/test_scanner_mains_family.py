@@ -158,8 +158,7 @@ def test_the_family_flows_to_every_consumer():
     assert notch == 50.0
     assert "f=50.0" in graph
     assert "f=100.0" in graph
-    assert cathar._dehum_freq_arg(notch, autodetect=False) == "50"
-    assert hum_cancel._scanner_notch_hz({"profile": {"notch_hz": notch}}) == 50.0
+    assert (cathar._dehum_freq_arg(notch, autodetect=False), hum_cancel._scanner_notch_hz({"profile": {"notch_hz": notch}})) == ("50", 50.0)
 
 
 def test_one_spectrum_reads_what_harmonic_excess_db_reads():

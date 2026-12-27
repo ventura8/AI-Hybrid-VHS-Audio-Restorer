@@ -368,7 +368,19 @@ def _judge_key(call):
     """What tells two judge calls on one source apart: the render's bytes and its tape's context."""
     from .ear import judge_tape
 
-    return two_pass_sha.file_sha256(call[1]), *judge_tape.memo_key(call[2] if len(call) > 2 else None)
+    return _render_key(call[1]), *judge_tape.memo_key(call[2] if len(call) > 2 else None)
+
+
+def _render_key(path):
+    """A render's bytes: two versions that came out the same are one to the ear."""
+    return two_pass_sha.file_sha256(path)
+
+
+def read_distinct(read_one, outputs, arguments):
+    """`{name: read_one(*arguments(path))}` of the `outputs` `{name: path}`; files with the same bytes are read once."""
+    keys = {name: _render_key(path) for name, path in outputs.items()}
+    found = read_each(read_one, {key: arguments(outputs[name]) for name, key in keys.items()})
+    return {name: found[key] for name, key in keys.items()}
 
 
 def read_each(read_one, calls):

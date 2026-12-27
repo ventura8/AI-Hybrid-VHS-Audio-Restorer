@@ -87,8 +87,7 @@ def test_a_long_source_is_read_in_four_bounded_blocks():
 
 
 def test_lossless_codecs():
-    assert clip_native.lossless("pcm_s16le")
-    assert clip_native.lossless("flac")
+    assert (bool(clip_native.lossless("pcm_s16le")), bool(clip_native.lossless("flac"))) == (True, True)
     assert not clip_native.lossless("aac")
     assert not clip_native.lossless("mp3")
     assert clip_native.source_of(None) is None

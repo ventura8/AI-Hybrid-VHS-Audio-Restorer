@@ -27,8 +27,7 @@ def _mods(monkeypatch, scenes=2):
 
 def test_a_tape_counts_every_row_once_under_each_binning(monkeypatch, tmp_path):
     found = census.census_of(tmp_path / "a.wav", tmp_path, _mods(monkeypatch))
-    assert found["scenes"] == 2
-    assert found["rows"] == 40
+    assert (found["scenes"], found["rows"]) == (2, 40)
     for name in census.BINNINGS:
         assert sum(found[name].values()) == 40
         assert all(key.split(".")[0] in control_curves.ROUTES for key in found[name])
@@ -56,8 +55,7 @@ def test_extract_runs_ffmpeg_once(monkeypatch, tmp_path):
 
     monkeypatch.setattr(census.subprocess, "run", fake_run)
     wav = tmp_path / "t" / "audio.wav"
-    assert census.extract(tmp_path / "v.mkv", wav, "ffmpeg") == wav
-    assert census.extract(tmp_path / "v.mkv", wav, "ffmpeg") == wav
+    assert (census.extract(tmp_path / "v.mkv", wav, "ffmpeg"), census.extract(tmp_path / "v.mkv", wav, "ffmpeg")) == (wav, wav)
     assert len(calls) == 1
     assert calls[0][0] == "ffmpeg"
     assert "pcm_f32le" in calls[0]
@@ -75,13 +73,14 @@ def test_main_writes_the_markdown_and_the_json(monkeypatch, tmp_path, capsys):
     argv = ["--tapes", str(tapes), "--work", str(tmp_path / "w"), "--md", str(md), "--json", str(js)]
     assert census.main(argv) == 0
     text = md.read_text(encoding="utf-8")
-    assert text.startswith("# Control-Curve Cell Census")
-    assert "## gold_x" in text
+    assert (bool(text.startswith("# Control-Curve Cell Census")), ("## gold_x" in text)) == (True, True)
     assert "| relative |" in text
     saved = json.loads(js.read_text(encoding="utf-8"))
-    assert saved["total"]["rows"] == 40
-    assert saved["tapes"]["gold_x"]["scenes"] == 1
-    assert "gold_x: 1 scene(s), 40 rows" in capsys.readouterr().out
+    assert (saved["total"]["rows"], saved["tapes"]["gold_x"]["scenes"], ("gold_x: 1 scene(s), 40 rows" in capsys.readouterr().out)) == (
+        40,
+        1,
+        True,
+    )
 
 
 def test_low_priority_hides_the_gpu_and_lowers_the_priority(monkeypatch):

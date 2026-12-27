@@ -111,8 +111,7 @@ def test_runs_started_together_agree_on_one_id(home):
     code = "from modules import installation_id as i; print('ID', i.identity(lambda: print('NOTICE', flush=True))['installation_id'])"
     lines = _together(code, home)
     found = [line for line in lines if line.startswith("ID ")]
-    assert len(found) == 5
-    assert len(set(found)) == 1
+    assert (len(found), len(set(found))) == (5, 1)
     assert lines.count("NOTICE") == 1
 
 

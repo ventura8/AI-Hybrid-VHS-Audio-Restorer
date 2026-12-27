@@ -11,6 +11,8 @@ from modules import config, gate_text, two_pass, two_pass_cluster, two_pass_gate
 from modules.ear import defect_damage, defect_residual, hiss_floor, judge, judge_memo, judge_tape
 from tests.unit.test_two_pass import RATE, _scene, _wav
 
+pytestmark = pytest.mark.usefixtures("renders_by_name")
+
 PROG = "hiss_prog_excess_db.output.median"
 PUMP = "hiss_pump_db.output.median"
 DEPTH = "pause_depth_db.delta.median"

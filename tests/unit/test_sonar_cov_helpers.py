@@ -116,8 +116,7 @@ def test_copy_runs_ffmpeg_with_timeout(tmp_path, monkeypatch):
     cmd, kwargs = calls[0]
     assert cmd[0] == cathar_wav.FFMPEG_BIN
     assert "-ignore_length" in cmd
-    assert cmd[-1] == str(tmp_path / "b.wav")
-    assert kwargs["timeout"] == cathar_wav.COPY_TIMEOUT_S
+    assert (cmd[-1], kwargs["timeout"]) == (str(tmp_path / "b.wav"), cathar_wav.COPY_TIMEOUT_S)
     assert kwargs["check"]
 
 

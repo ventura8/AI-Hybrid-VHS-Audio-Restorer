@@ -82,6 +82,5 @@ def test_every_dry_run_refuses_a_version_that_is_not_semver():
     assert len(scripts) == 3
     for script in scripts:
         branch = script.split('if [ "${DRY_RUN}" = "true" ]; then', 1)[1].split("elif", 1)[0]
-        assert re.search(r'\[\[ "\$\{VER\}" =~ \^\[0-9\]\+', branch)
-        assert "exit 1" in branch
+        assert (bool(re.search(r'\[\[ "\$\{VER\}" =~ \^\[0-9\]\+', branch)), ("exit 1" in branch)) == (True, True)
         assert branch.index("exit 1") < branch.index('TAG="v${VER}"')

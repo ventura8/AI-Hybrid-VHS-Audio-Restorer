@@ -157,8 +157,7 @@ def test_a_cathar_print_that_cannot_be_learned_is_none(tmp_path, monkeypatch):
 
 def test_unknown_or_unavailable_region_candidates_are_skipped(monkeypatch):
     incumbent = two_pass.Incumbent(Path("r.wav"), {}, APL)
-    assert switch._alternate_spec("nope") == (None, None)
-    assert not switch._runnable(None, None, incumbent)
+    assert (switch._alternate_spec("nope"), bool(switch._runnable(None, None, incumbent))) == ((None, None), False)
     assert not switch._runnable(APL, {}, incumbent)
     monkeypatch.setattr(two_pass, "_engine_available", lambda engine: False)
     assert not switch._runnable(CATHAR, {}, incumbent)

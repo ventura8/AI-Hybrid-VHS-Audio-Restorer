@@ -81,11 +81,13 @@ def test_scratch_arrays_are_memory_maps_in_their_folder(tmp_path):
     wide = scratch.allocate(10, np.float64)
     narrow = scratch.allocate(5, np.float32)
     assert isinstance(wide, np.memmap)
-    assert wide.dtype == np.float64
-    assert len(wide) == 10
-    assert narrow.dtype == np.float32
-    assert scratch.count == 2
-    assert scratch.allocate(0, np.float32).shape == (0,)
+    assert (wide.dtype, len(wide), narrow.dtype, scratch.count, scratch.allocate(0, np.float32).shape) == (
+        np.float64,
+        10,
+        np.float32,
+        2,
+        (0,),
+    )
     assert scratch.count == 2
     del wide, narrow
     assert sorted(path.name for path in tmp_path.iterdir()) == ["1.f64", "2.f32"]

@@ -62,8 +62,7 @@ def _failing(monkeypatch, module, name, error, when=lambda *_a: True):
 
 
 def _assert_whole_tape_kept(shipped):
-    assert shipped["path"] == shipped["root"] / "incumbent" / f"{APL}.wav"
-    assert shipped["sync"] == "shift"
+    assert (shipped["path"], shipped["sync"]) == (shipped["root"] / "incumbent" / f"{APL}.wav", "shift")
     assert len(shipped["fallbacks"]) == 1
     assert "the whole tape" in shipped["fallbacks"][0]
     assert not [name for name in two_pass_fallback.DELIVERY_FILES if (shipped["root"] / name).exists()]
@@ -148,8 +147,7 @@ def test_a_failed_group_leaves_the_held_picks_and_is_cut_again(tmp_path, monkeyp
     incumbent.deferred = [(1.0, 1, group, REGION, None), (2.0, 2, other, REGION, None)]
     monkeypatch.setattr(two_pass, "cut_incumbent", lambda _wav, _group, path, _rate: path)
     two_pass_fallback.keep_failed([group, other], incumbent, RATE)
-    assert [held[2] for held in incumbent.deferred] == [other]
-    assert group.renders == {"incumbent": tmp_path / "g" / "incumbent.wav"}
+    assert ([held[2] for held in incumbent.deferred], group.renders) == ([other], {"incumbent": tmp_path / "g" / "incumbent.wav"})
     assert group.engine == "incumbent"
     assert not group.failed
     assert not group.pending
@@ -184,8 +182,7 @@ def test_old_group_keys_render_no_group_under_region_selection(ship, old_keys, m
     monkeypatch.setattr(two_pass, "rule_engine", lambda *_a: engine)
     monkeypatch.setattr(two_pass, "run", lambda _mode, *args: run(mode, *args))
     notes = [line for line in ship(parallel)["lines"] if "No effect with two_pass_region_select" in line]
-    assert set(old_keys) == {"o.wav"}
-    assert len(notes) == 1
+    assert (set(old_keys), len(notes)) == ({"o.wav"}, 1)
     assert "two_pass_engine_candidate, two_pass_engine_ear_pick" in notes[0]
 
 

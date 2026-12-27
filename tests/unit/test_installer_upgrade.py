@@ -120,9 +120,7 @@ def test_start_bat_sets_a_new_version_up_once(app):
     for version in ("v1", "v2"):
         (app / ".installed_version").write_text(version, encoding="ascii")
         first, second = _start(app), _start(app)
-        assert first.count("SETUP") == 1
-        assert first.count("RAN --no-pause a(1).mp4") == 1
-        assert "Failed" not in first
+        assert (first.count("SETUP"), first.count("RAN --no-pause a(1).mp4"), ("Failed" not in first)) == (1, 1, True)
         assert "SETUP" not in second
         assert "RAN" in second
 

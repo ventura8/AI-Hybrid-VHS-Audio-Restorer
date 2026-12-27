@@ -169,14 +169,10 @@ def _paper_betas(rate):
 def test_the_cepstral_bands_scale_with_the_rate():
     envelope, middle, fine = _paper_betas(16000)
     at_paper = suppressor_gain.cepstral_betas(16000, 257)
-    assert at_paper[2] == envelope
-    assert at_paper[3] == middle
-    assert at_paper[19] == middle
-    assert at_paper[20] == fine
+    assert (at_paper[2], at_paper[3], at_paper[19], at_paper[20]) == (envelope, middle, middle, fine)
     envelope, middle, fine = _paper_betas(48000)
     at_48k = suppressor_gain.cepstral_betas(48000, 1025)
-    assert at_48k[8] == envelope
-    assert at_48k[9] == middle
+    assert (at_48k[8], at_48k[9]) == (envelope, middle)
     assert at_48k[59] == middle
     assert at_48k[60] == fine
 

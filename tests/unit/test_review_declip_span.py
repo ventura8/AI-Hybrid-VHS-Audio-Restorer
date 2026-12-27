@@ -213,9 +213,11 @@ def test_the_gpu_warp_reserves_its_host_copies(monkeypatch, tmp_path):
 def test_the_worker_pre_check_reads_the_available_memory_and_the_commit_headroom(monkeypatch):
     """`ram_fits` refuses a render the RAM available or the commit headroom cannot hold; an unknown reading admits."""
     monkeypatch.setattr(ram_reservations, "headroom_gb", lambda: (8.0, 100.0))
-    assert two_pass_concurrency.ram_fits(0)
-    assert two_pass_concurrency.ram_fits(7.9)
-    assert not two_pass_concurrency.ram_fits(8.1)
+    assert (bool(two_pass_concurrency.ram_fits(0)), bool(two_pass_concurrency.ram_fits(7.9)), bool(two_pass_concurrency.ram_fits(8.1))) == (
+        True,
+        True,
+        False,
+    )
     monkeypatch.setattr(ram_reservations, "headroom_gb", lambda: (100.0, 6.0))
     assert two_pass_concurrency.ram_fits(5.9)
     assert not two_pass_concurrency.ram_fits(7.0)

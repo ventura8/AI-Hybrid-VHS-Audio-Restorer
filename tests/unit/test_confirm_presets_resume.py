@@ -59,8 +59,7 @@ def test_a_stop_during_the_resume_commit_wait_ends_the_resume(monkeypatch):
 def test_process_start_no_longer_imports_utils():
     tree = ast.parse(Path(process_start.__file__).read_text(encoding="utf-8"))
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names}
-    assert "utils" not in imported
-    assert "process_owner" in imported
+    assert (("utils" not in imported), ("process_owner" in imported)) == (True, True)
 
 
 def test_batch_parent_imports_nothing_of_modules():

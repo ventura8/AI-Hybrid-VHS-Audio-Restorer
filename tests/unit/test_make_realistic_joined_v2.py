@@ -39,8 +39,7 @@ def _fake_tools(monkeypatch):
 
 def test_the_plan_is_deterministic_and_keeps_only_present_parts():
     plan = joined.plan_joins(NAMES, seed=1)
-    assert plan == joined.plan_joins(NAMES, seed=1)
-    assert [kind for _name, kind, _parts in plan] == ["hiss", "hiss", "prog", "defect"]
+    assert (plan, [kind for _name, kind, _parts in plan]) == (joined.plan_joins(NAMES, seed=1), ["hiss", "hiss", "prog", "defect"])
     assert plan[0] == ("join00_hiss", "hiss", ["mid00_speech_m09", "mid00_speech_m24"])
     assert plan[-1][2][1] == "mid00_azimuth_m15"
     assert plan[-1][2][0] in {f"mid00_speech_{m}" for m in joined.PLAIN_MARGINS}
@@ -62,17 +61,13 @@ def test_build_writes_every_role_and_both_manifests(tmp_path, monkeypatch):
     out = tmp_path / "joined"
     manifest = joined.build(_source(tmp_path), out, seed=1)
     fixtures = manifest["languages"]["en"]
-    assert len(fixtures) == 4
-    assert fixtures[0]["frames"] == 2 * RATE
-    assert fixtures[2]["music"]
+    assert (len(fixtures), fixtures[0]["frames"], bool(fixtures[2]["music"])) == (4, 2 * RATE, True)
     target, _rate = sf.read(out / "en" / "join00_hiss_target.wav", dtype="float32")
-    assert target[0] == 0.0
-    assert target[-1] == np.float32(0.1)
+    assert (target[0], target[-1]) == (0.0, np.float32(0.1))
     defect, _rate = sf.read(out / "en" / fixtures[-1]["degraded"])
     assert defect.shape == (2 * RATE, 2)
     tune = json.loads((out / "tune" / "manifest.json").read_text(encoding="utf-8"))
-    assert tune["excerpts"][0]["excerpt"] == "join00hiss.mkv"
-    assert tune["whole"]
+    assert (tune["excerpts"][0]["excerpt"], bool(tune["whole"])) == ("join00hiss.mkv", True)
 
 
 def test_main_drops_the_joins_that_read_one_scene(tmp_path, monkeypatch, capsys):

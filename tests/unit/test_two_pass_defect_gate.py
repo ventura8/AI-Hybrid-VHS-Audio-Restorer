@@ -4,11 +4,14 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from modules import config, event_repair, gate_text, two_pass, two_pass_incumbent, two_pass_maps
 from modules.ear import defect_residual, judge
 from scripts.restoration_quality import reward
 from tests.unit.test_two_pass import RATE, _scene, _wav
+
+pytestmark = pytest.mark.usefixtures("renders_by_name")
 
 HISS = "hiss_prog_excess_db.output.median"
 PUMP = "hiss_pump_db.output.median"

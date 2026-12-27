@@ -95,9 +95,11 @@ def test_a_tracked_file_counts_only_its_own_start_failure(monkeypatch):
     assert not app._restore_tracked(0, Path("a.mp4"), "cpu")
     assert process_start.seen()
     monkeypatch.setattr(process_start, "_seen", [])
-    assert not app._restore_tracked(1, Path("b.mp4"), "cpu")
-    assert not process_start.seen()
-    assert app._restore_tracked(2, Path("c.mp4"), "cpu")
+    assert (
+        bool(app._restore_tracked(1, Path("b.mp4"), "cpu")),
+        bool(process_start.seen()),
+        bool(app._restore_tracked(2, Path("c.mp4"), "cpu")),
+    ) == (False, False, True)
     assert not process_start.seen()
 
 
@@ -212,9 +214,11 @@ def test_an_unscored_step_removes_its_stale_derived_files(tmp_path):
     verdict, local_trips = tmp_path / "local_verdict.json", tmp_path / "local_confirm_trips.txt"
     _seed([verdict, local_trips])
     ctx = SimpleNamespace(log=lambda text: None, step_failures=[])
-    assert driver.write_verdict(ctx, [], 3, verdict, stale=(local_trips,)) is None
-    assert ctx.step_failures == ["local_verdict scored 0/3"]
-    assert not verdict.exists()
+    assert ((driver.write_verdict(ctx, [], 3, verdict, stale=(local_trips,)) is None), ctx.step_failures, bool(verdict.exists())) == (
+        True,
+        ["local_verdict scored 0/3"],
+        False,
+    )
     assert not local_trips.exists()
 
 

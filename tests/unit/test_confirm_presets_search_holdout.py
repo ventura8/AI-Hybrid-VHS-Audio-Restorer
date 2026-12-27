@@ -32,10 +32,7 @@ def test_search_sets_the_line_and_the_block(tmp_path):
     assert plain["two_pass_search_knobs"] == {"cathar": [{"key": "x", "grid": [1.0, 2.0]}]}
     text = driver.config_text(tmp_path, [], search.Search(knobs=KNOBS))
     loaded = yaml.safe_load(text)
-    assert loaded["two_pass_search_knobs"] == KNOBS
-    assert loaded["b"] == 2
-    assert "# next" in text
-    assert search.Search(True).tag() == "search"
+    assert (loaded["two_pass_search_knobs"], loaded["b"], ("# next" in text), search.Search(True).tag()) == (KNOBS, 2, True, "search")
     assert search.Search(knobs=KNOBS).tag().startswith("search-")
 
 

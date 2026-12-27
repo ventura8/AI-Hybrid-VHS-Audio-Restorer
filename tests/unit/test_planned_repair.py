@@ -125,8 +125,7 @@ def test_the_base_fills_the_damaged_dropout_only(tape):
     base, held = sf.read(planned_repair.base(safe, found, 50, folder))[0], sf.read(safe)[0]
     span = slice(HOLE[0] + 50, HOLE[1] + 50)
     changed = np.flatnonzero(np.any(base != held, axis=1))
-    assert len(changed)
-    assert changed[0] >= span.start
+    assert (bool(len(changed)), (changed[0] >= span.start)) == (True, True)
     assert changed[-1] < span.stop
     assert np.mean(base[span] ** 2) > 0.3 * np.mean(held[slice(span.start - 800, span.start)] ** 2)
 

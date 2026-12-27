@@ -70,8 +70,7 @@ def test_stereo_readings_and_mono(tmp_path):
     stereo = np.stack([left, 0.5 * left], axis=1).astype(np.float32)
     sf.write(str(tmp_path / "s.wav"), stereo, RATE, subtype="FLOAT")
     rows = va.read(tmp_path / "s.wav").rows
-    assert np.median(rows["balance_db"]) == pytest.approx(6.02, abs=0.05)
-    assert np.median(rows["corr"]) == pytest.approx(1.0, abs=1e-3)
+    assert (np.median(rows["balance_db"]), np.median(rows["corr"])) == (pytest.approx(6.02, abs=0.05), pytest.approx(1.0, abs=1e-3))
     mono = va.read(_write(tmp_path / "m.wav", left, channels=1))
     assert mono.channels == 1
     assert np.all(mono.rows["balance_db"] == 0.0)

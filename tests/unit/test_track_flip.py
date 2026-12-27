@@ -200,8 +200,7 @@ def test_steps_read_the_change_between_the_medians_either_side():
 def test_events_give_samples_and_the_bandwidth_loss():
     floor = _tape_rows(np.random.default_rng(3), [300, 600])
     (event,) = track_flip.events(floor, CENTRES, RATE, HOP)
-    assert event["type"] == "linear"
-    assert event["channel"] is None
+    assert (event["type"], (event["channel"] is None)) == ("linear", True)
     assert abs(event["start"] - 300 * HOP) <= 10 * HOP
     assert abs(event["end"] - 600 * HOP) <= 10 * HOP
     assert event["severity"] > 20.0

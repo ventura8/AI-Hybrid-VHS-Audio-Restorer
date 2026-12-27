@@ -59,8 +59,7 @@ def test_streamed_warp_writes_the_whole_track_samples(tmp_path, subtype, channel
     with patch("modules.sync.SPLINE_MARGIN", MARGIN):
         modules.sync._warp_aligned_audio_cpu(src, blocks, tmp_path / "out.wav")
     written, rate = sf.read(str(tmp_path / "out.wav"), dtype="float32", always_2d=True)
-    assert rate == 44100
-    assert sf.info(str(tmp_path / "out.wav")).subtype == "FLOAT"
+    assert (rate, sf.info(str(tmp_path / "out.wav")).subtype) == (44100, "FLOAT")
     whole = _whole_track_warp(src, blocks)
     assert written.shape == whole.shape
     assert np.array_equal(written.view(np.uint32), whole.view(np.uint32))

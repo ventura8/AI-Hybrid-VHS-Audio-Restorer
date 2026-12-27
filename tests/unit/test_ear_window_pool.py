@@ -161,11 +161,13 @@ def test_outputs_with_the_same_bytes_are_scored_once(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(defect_residual, "read", lambda _source, path, _map: calls.append(path) or path)
     files = {name: tmp_path / name for name in ("incumbent", "copy", "other")}
-    for name, path in files.items():
-        path.write_text("other" if name == "other" else "same", encoding="utf-8")
+    for path, text in zip(files.values(), ("same", "same", "other")):
+        path.write_text(text, encoding="utf-8")
     found = {"version": 2, "sample_rate": RATE, "events": []}
     scores = defect_residual.read_many("source.wav", files, found)
-    assert list(scores) == list(files)
-    assert len(calls) == 2
-    assert scores["copy"] == scores["incumbent"]
-    assert defect_residual.read_many("source.wav", files, None)["other"] == defect_residual.empty()
+    assert (list(scores), len(calls), scores["copy"], defect_residual.read_many("source.wav", files, None)["other"]) == (
+        list(files),
+        2,
+        scores["incumbent"],
+        defect_residual.empty(),
+    )

@@ -66,8 +66,7 @@ def test_the_sweep_removes_only_an_earlier_process_scratch(tmp_path):
     new = _scratch(tmp_path, "new", age_s=-60.0)
     nested = _scratch(old, "inner")
     os.utime(old, (time.time() - 3600.0,) * 2)
-    assert set(hygiene.judge_scratch_dirs(tmp_path)) == {old, new}
-    assert nested not in hygiene.judge_scratch_dirs(tmp_path)
+    assert (set(hygiene.judge_scratch_dirs(tmp_path)), (nested not in hygiene.judge_scratch_dirs(tmp_path))) == ({old, new}, True)
     # The process start is pinned between the two folders' times: a long suite outlives the hour `old` is aged by.
     with patch.object(hygiene, "_process_start", return_value=time.time() - 60.0):
         assert not hygiene.sweep_partials(tmp_path)
@@ -111,8 +110,7 @@ def test_fresh_dir_clears_around_a_scratch_it_cannot_remove(tmp_path):
         assert two_pass_stamps.fresh_dir(folder, "new") == folder
     assert (scratch / HELD).exists()
     assert not (folder / "render.wav").exists()
-    assert not (folder / "other").exists()
-    assert (folder / two_pass_stamps.FINGERPRINT).read_text(encoding="utf-8") == "new"
+    assert (bool((folder / "other").exists()), (folder / two_pass_stamps.FINGERPRINT).read_text(encoding="utf-8")) == (False, "new")
 
 
 def test_fresh_dir_still_raises_on_any_other_content(tmp_path):

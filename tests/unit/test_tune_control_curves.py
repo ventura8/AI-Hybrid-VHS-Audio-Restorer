@@ -59,8 +59,7 @@ def test_a_cell_offers_each_knob_up_and_down():
     moves = tcc.cell_moves(tcc.SWITCHES, CELL)
     assert len(moves) == 6
     lines = sorted(settings[tcc.TABLE_KEY] for settings in moves.values())
-    assert "speech.audible noise_bias=0.25" in lines
-    assert "speech.audible gain_floor_db=-3" in lines
+    assert (("speech.audible noise_bias=0.25" in lines), ("speech.audible gain_floor_db=-3" in lines)) == (True, True)
     assert all(settings["two_pass_control_curves"] for settings in moves.values())
 
 
@@ -122,9 +121,7 @@ def test_a_round_judges_the_cell_and_moves_the_cursor(monkeypatch, tmp_path):
     assert tcc.run_cell_round(args, {"t": "t.mp4"}, tmp_path, state, 1) is False
     assert len(calls["settle"][1]) == 7
     assert calls["report"]
-    assert state["rounds"][-1]["cell"] == list(tcc.CELLS[0])
-    assert state["cell"] == 1
-    assert state["number"] == 1
+    assert (state["rounds"][-1]["cell"], state["cell"], state["number"]) == (list(tcc.CELLS[0]), 1, 1)
 
 
 def test_a_round_on_a_cell_at_its_bounds_judges_nothing(monkeypatch, tmp_path):

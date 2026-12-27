@@ -108,7 +108,9 @@ def test_a_resume_after_the_cleanup_reuses_the_finished_renders(tmp_path, monkey
     # A render folder whose inputs no longer match is emptied (`two_pass_stamps.fresh_dir`), the mark with it.
     marks = [_file(path.parent / "mark") for path in (root / "two_pass").glob("*/fingerprint.txt")]
     original = tape(root, monkeypatch)
-    assert two_pass.run("auto", root, original, root / "v.mkv", root / "out.mkv", 8.0) is True
-    assert (root / "two_pass" / "incumbent" / "mark") in marks
+    assert (
+        (two_pass.run("auto", root, original, root / "v.mkv", root / "out.mkv", 8.0) is True),
+        ((root / "two_pass" / "incumbent" / "mark") in marks),
+    ) == (True, True)
     assert any(mark.parent.name.startswith("region_") for mark in marks)
     assert all(mark.is_file() for mark in marks)

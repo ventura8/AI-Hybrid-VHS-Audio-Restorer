@@ -46,10 +46,12 @@ def test_build_writes_the_prints_and_the_gain(tmp_path, monkeypatch):
     assert folder.name.startswith("tape_")
     assert not (tmp_path / "ctx" / "staging").exists()
     reference = tape_context.reference_print()
-    assert reference.depth == 21.5
-    assert reference.noise.tolist() == [2.0] * 5
-    assert reference.pause.tolist() == [3.0] * 5
-    assert abs(tape_context.input_gain() - 0.9 / 1.8) < 1e-6
+    assert (reference.depth, reference.noise.tolist(), reference.pause.tolist(), (abs(tape_context.input_gain() - 0.9 / 1.8) < 1e-6)) == (
+        21.5,
+        [2.0] * 5,
+        [3.0] * 5,
+        True,
+    )
     assert tape_context.cathar_print() == folder / tape_context.CATHAR_NAME
 
 
@@ -72,8 +74,7 @@ def test_the_reference_suppressor_reads_the_tapes_print(tmp_path, monkeypatch):
     monkeypatch.setattr(spectral_suppress, "reference_noise", lambda _wav: (np.zeros(5), 1.0))
     monkeypatch.setattr(spectral_suppress, "pause_print", lambda _wav, _noise: np.zeros(5))
     noise, depth = spectral_suppress._reference_noise("group.wav")
-    assert depth == 21.5
-    assert noise.tolist() == [2.0] * 5
+    assert (depth, noise.tolist()) == (21.5, [2.0] * 5)
     assert spectral_suppress._pause_print("group.wav", noise).tolist() == [3.0] * 5
     monkeypatch.setattr(tape_context.cfg, "TAPE_CONTEXT_DIR", "")
     assert spectral_suppress._reference_noise("group.wav")[1] == 1.0

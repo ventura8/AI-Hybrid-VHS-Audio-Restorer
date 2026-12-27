@@ -46,8 +46,7 @@ def test_hum_off_the_incumbent_keeps_its_strategy_and_stamp(tmp_path, monkeypatc
     source, folder = _tape(tmp_path, [CLICK, HUM])
     monkeypatch.setattr(cfg, "TWO_PASS_WHOLE_REPAIR", True)
     strategy, stamp = _rendered(monkeypatch, source, folder)
-    assert _spans(strategy) == [("click", 30000, 30004)]
-    assert two_pass_maps.whole_kinds() == tuple(two_pass_maps.event_repair.REPAIR_KINDS)
+    assert (_spans(strategy), two_pass_maps.whole_kinds()) == ([("click", 30000, 30004)], tuple(two_pass_maps.event_repair.REPAIR_KINDS))
     monkeypatch.setattr(cfg, "TWO_PASS_WHOLE_REPAIR", False)
     assert _rendered(monkeypatch, source, folder)[0] == STRATEGY
     assert not two_pass_maps.whole_kinds()

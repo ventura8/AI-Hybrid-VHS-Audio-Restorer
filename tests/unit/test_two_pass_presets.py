@@ -144,8 +144,10 @@ def test_preset_render_entry_point(tmp_path, monkeypatch):
     monkeypatch.setattr(batch_parent, "start_watchdog", lambda stop: calls.update(watched=True))
     monkeypatch.setenv("AI_RESTORE_EVENT_LOG", str(tmp_path))
     load_child_config(monkeypatch, presets.write_overlay(tmp_path, {}, {}))
-    assert preset_render.main([str(tmp_path / "s.wav"), str(tmp_path), "cathar", str(strategy), "3.5"]) == 0
-    assert calls["args"][2:] == ("cathar", {"mode": "cathar"}, 3.5)
+    assert (preset_render.main([str(tmp_path / "s.wav"), str(tmp_path), "cathar", str(strategy), "3.5"]), calls["args"][2:]) == (
+        0,
+        ("cathar", {"mode": "cathar"}, 3.5),
+    )
     assert calls["watched"]
     assert "AI_RESTORE_EVENT_LOG" not in os.environ
     assert presets.read_result(tmp_path) == (tmp_path / "r.wav").resolve()

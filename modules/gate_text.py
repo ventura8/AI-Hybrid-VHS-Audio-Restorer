@@ -172,7 +172,7 @@ def parse_ear_pick(line):
     match = EAR_PICK.search(line)
     if not match:
         return None
-    _, _, replay = line[match.end() :].rstrip().partition(_REPLAY)
+    _, _, replay = line[slice(match.end(), None)].rstrip().partition(_REPLAY)
     record = json.loads(replay) if replay else {}
     return match.group(1), match.group(2), {name: _read_fields(fields) for name, fields in record.items()}
 

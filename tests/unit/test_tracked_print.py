@@ -133,8 +133,7 @@ def test_the_spp_tracker_raises_the_print_where_a_new_recording_s_noise_has_anot
     times = np.arange(len(t) // 1024 + 2) * 1024 / RATE
     scenes, raises = reference_suppress.scene_raises(source, timeline, noise, (times, np.ones(len(times))))
     freqs = np.fft.rfftfreq(FRAME, 1.0 / RATE)
-    assert scenes[0] == 0
-    assert scenes[-1] == 1
+    assert (scenes[0], scenes[-1]) == (0, 1)
     assert np.all(raises[0] == 1.0)
     assert 10.0 * np.log10(np.median(raises[1][(freqs > 50) & (freqs < 300)])) > 6.0
     assert 10.0 * np.log10(np.median(raises[1][freqs > 4000])) < 1.0
@@ -148,8 +147,7 @@ def test_a_change_point_too_close_to_the_end_raises_nothing(tmp_path):
 
 def test_a_plan_s_curves_set_the_bias_and_the_floor_per_frame():
     plan = reference_suppress.FramePlan(np.ones(3), np.zeros(3, dtype=int), np.ones((1, 2)), {"noise_bias": np.array([1.0, 2.0, 3.0])})
-    assert plan.setting("noise_bias", 1, 9.0) == 2.0
-    assert plan.setting("gain_floor_db", 1, -20.0) == -20.0
+    assert (plan.setting("noise_bias", 1, 9.0), plan.setting("gain_floor_db", 1, -20.0)) == (2.0, -20.0)
     suppressor = reference_suppress.TrackedReferenceSuppressor(np.ones(2), (1.0, -20.0, 0.96), (0.0, None), plan)
     for _ in range(5):
         suppressor._gain(np.ones(2))

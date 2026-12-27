@@ -59,8 +59,7 @@ def _assert_stitched_and_removed(calls, tmp_path):
 
 def test_a_group_window_trip_the_whole_file_does_not_show_ships_the_group(tmp_path, monkeypatch):
     group, incumbent, calls = _setup(tmp_path, monkeypatch, _whole(1.1))
-    assert two_pass.gate(group, tmp_path / "s.wav", tmp_path, incumbent, RATE) == "cathar"
-    assert group.engine == "cathar"
+    assert (two_pass.gate(group, tmp_path / "s.wav", tmp_path, incumbent, RATE), group.engine) == ("cathar", "cathar")
     assert group.gain == pytest.approx(2.0, rel=1e-3)
     assert calls.count("inc") == 1
     assert calls.count("whole_cathar") == 1

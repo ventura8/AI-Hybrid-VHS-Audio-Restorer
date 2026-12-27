@@ -14,7 +14,7 @@ from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _scene, _wav
 from tests.unit.test_two_pass_incumbent import _incumbent_run
 
-pytestmark = pytest.mark.usefixtures("group_engines")
+pytestmark = [pytest.mark.usefixtures("group_engines"), pytest.mark.usefixtures("renders_by_name")]
 
 HISS = "hiss_prog_excess_db.output.median"
 
@@ -121,10 +121,7 @@ def test_cluster_mates_are_judged_together_and_share_the_winner(tmp_path, monkey
     values = {"incumbent": 2.0, "cathar": 0.2, "auto_pure_linear": 1.9}
     monkeypatch.setattr(judge, "judge", lambda s, r: seen.append((sf.info(str(s)).frames, Path(r).name)) or _verdict(values[Path(r).stem]))
     two_pass._gate_short([a, b], original, incumbent, RATE)
-    assert {length for length, _name in seen} == {2 * 6 * RATE + 3 * RATE}
-    assert a.engine == "cathar"
-    assert b.engine == "incumbent"
-    assert b.gain == 1.0
+    assert ({length for length, _name in seen}, a.engine, b.engine, b.gain) == ({2 * 6 * RATE + 3 * RATE}, "cathar", "incumbent", 1.0)
     assert not a.pending
     assert not b.pending
 

@@ -44,8 +44,7 @@ def test_whole_repair_alone_does_not_repair_the_print(tmp_path, monkeypatch):
 def test_the_incumbents_print_is_repaired_and_its_render_is_not(tmp_path, monkeypatch):
     _keys(monkeypatch, rbp=True)
     incumbent, seen, original = _incumbent(tmp_path, monkeypatch)
-    assert seen[0][two_pass_maps.PRINT_MAP_KEY]
-    assert "defect_map" not in seen[0]
+    assert (bool(seen[0][two_pass_maps.PRINT_MAP_KEY]), ("defect_map" not in seen[0])) == (True, True)
     assert event_repair.active_map(incumbent.strategy) is None
     repaired = event_repair.print_source(original, tmp_path, incumbent.strategy)
     assert repaired != original

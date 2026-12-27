@@ -13,8 +13,7 @@ def test_missing_steps_and_material_ia_trips_never_ship(tmp_path):
     ships, reasons = rep.verdict(
         rep.read_trips(run / "local_confirm_trips.txt"), None, None, rep.read_trips(run / "heldout_confirm_trips.txt")
     )
-    assert not ships
-    assert "no IA step" in reasons
+    assert (bool(ships), ("no IA step" in reasons)) == (False, True)
     assert "no realistic-v2 step" in reasons
     assert "2 material held-out trips" in reasons
     assert "Realistic-v2: not run." in rep.run_section(run)

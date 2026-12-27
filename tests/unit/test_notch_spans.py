@@ -118,8 +118,10 @@ def test_the_cleanup_splits_into_gated_parts(monkeypatch, tmp_path):
     strategy = _strategy([])
     monkeypatch.setattr(processing, "build_post_denoise_mains_filter", lambda strategy: "mains")
     monkeypatch.setattr(processing, "build_post_denoise_crt_filter", lambda strategy: "crt")
-    assert processing._post_denoise_cleanup_step("in.wav", tmp_path, strategy=strategy) == "in.wav+mains+crt"
-    assert rendered == ["mains", "crt"]
+    assert (processing._post_denoise_cleanup_step("in.wav", tmp_path, strategy=strategy), rendered) == (
+        "in.wav+mains+crt",
+        ["mains", "crt"],
+    )
     assert gated == ["hum", "whistle"]
 
 

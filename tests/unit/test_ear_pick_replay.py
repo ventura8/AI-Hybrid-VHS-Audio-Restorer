@@ -7,6 +7,8 @@ import pytest
 from modules import gate_text, two_pass
 from modules.ear import judge
 
+pytestmark = pytest.mark.usefixtures("renders_by_name")
+
 _HISS, _PAUSE = "hiss_prog_excess_db.output.median", "hiss_pause_excess_db.output.tail"
 _GUARD = "hiss_pump_db.output.median"
 

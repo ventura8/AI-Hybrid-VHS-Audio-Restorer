@@ -115,8 +115,7 @@ def test_each_cluster_writes_into_a_cleared_folder_of_its_own(tmp_path):
     a.source, b.source = tmp_path / "a.wav", tmp_path / "b.wav"
     first = tpc.cluster_folder([a])
     (first / "stale.wav").write_bytes(b"x")
-    assert tpc.cluster_folder([a]) == first
-    assert not (first / "stale.wav").exists()
+    assert (tpc.cluster_folder([a]), bool((first / "stale.wav").exists())) == (first, False)
     assert tpc.cluster_folder([b]) != first
     assert tpc.cluster_folder([a, b]) != first
     assert first.name.startswith("cluster_1_")

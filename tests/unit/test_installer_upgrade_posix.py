@@ -179,8 +179,7 @@ def test_a_new_version_sets_the_environment_up_once(app):
         _fill(app, version)
         assert "SETUP" in _start(app, "film.mp4").stdout
         again = _start(app, "film.mp4")
-        assert "SETUP" not in again.stdout
-        assert "RAN" in again.stdout
+        assert (("SETUP" not in again.stdout), ("RAN" in again.stdout)) == (True, True)
         assert "film.mp4" in again.stdout
 
 

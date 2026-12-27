@@ -33,8 +33,7 @@ def test_extract_wav_calls_ffmpeg_for_a_container(tmp_path):
     no_gaps = patch("modules.ear.audio_io.audio_gaps.probe_gaps", return_value=False)
     with no_gaps, patch("modules.ear.audio_io.subprocess.run") as run, patch("modules.ear.audio_io.ffmpeg_rf64_args", return_value=()):
         target = audio_io.extract_wav(video, tmp_path / "cache")
-    assert target.parent == tmp_path / "cache"
-    assert target.suffix == ".wav"
+    assert (target.parent, target.suffix) == (tmp_path / "cache", ".wav")
     # ffmpeg writes the partial beside the target, published only on success (hygiene.atomic_target).
     written = Path(run.call_args[0][0][-1])
     assert written.parent == target.parent

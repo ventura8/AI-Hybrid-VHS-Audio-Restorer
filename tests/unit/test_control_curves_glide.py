@@ -67,10 +67,7 @@ def test_fill_curve_ramps_join():
 def test_nan_median_odd_and_nan():
     values = np.array([1.0, np.nan, np.nan, 5.0, 2.0, 3.0, np.nan])
     out = control_curves.nan_median(values, 2)
-    assert out[1] == 1.0
-    assert out[2] == 5.0
-    assert out[6] == 3.0
-    assert np.isnan(control_curves.nan_median(np.full(3, np.nan), 3)).all()
+    assert (out[1], out[2], out[6], bool(np.isnan(control_curves.nan_median(np.full(3, np.nan), 3)).all())) == (1.0, 5.0, 3.0, True)
     clean = np.arange(9.0)
     assert np.array_equal(control_curves.nan_median(clean, 4), control_curves.scipy.ndimage.median_filter(clean, 5, mode="nearest"))
     assert control_curves._odd(10) == 11

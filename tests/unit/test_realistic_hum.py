@@ -126,8 +126,7 @@ def test_a_fixture_whose_clip_held_no_line_carries_no_hum():
     speech = _speech(1.0)
     outcomes = [(seed, _unheld(speech, seed)) for seed in range(40)]
     silent = [hummed for _, (unheld, hummed) in outcomes if unheld]
-    assert silent
-    assert all(np.array_equal(hummed, speech) for hummed in silent)
+    assert (bool(silent), bool(all(np.array_equal(hummed, speech) for hummed in silent))) == (True, True)
 
 
 def _unheld(speech, seed):
@@ -230,8 +229,7 @@ def test_a_hum_fixture_whose_clip_held_no_line_is_flagged_hum_free(tmp_path):
     seed = next(seed for seed in range(200) if _unheld(speech, seed)[0])
     hum.add_hum(speech, RATE, np.random.default_rng(seed), whine=False)
     record = gen._write_pair(tmp_path, "x_hum", (speech, speech, speech), ["tape_noise", "hum"], False, 15.0)
-    assert record["hum_lines"] == []
-    assert record["hum_present"] is False
+    assert (record["hum_lines"], (record["hum_present"] is False)) == ([], True)
     assert record["hum_standard"] is None
 
 

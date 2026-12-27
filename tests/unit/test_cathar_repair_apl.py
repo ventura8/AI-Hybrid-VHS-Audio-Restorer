@@ -56,8 +56,7 @@ def test_off_or_without_events_hands_back_the_same_objects(tmp_path, monkeypatch
     monkeypatch.setattr(cfg, "TWO_PASS_CATHAR_REPAIR_FOR_APL", True)
     for empty in ({}, {"cathar_repair_map": _map()}, {"cathar_repair_map": _map(_event("buzz", 1, 9))}, None):
         result = cathar_repair_apl.apply_when_needed(source, tmp_path, empty)
-        assert result[0] is source
-        assert result[1] is empty
+        assert ((result[0] is source), (result[1] is empty)) == (True, True)
     assert not (tmp_path / "cathar_repair").exists()
 
 

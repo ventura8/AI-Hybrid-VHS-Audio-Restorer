@@ -63,6 +63,5 @@ def test_an_unreadable_wav_falls_back_to_the_count_with_a_warning(tmp_path, monk
     monkeypatch.setattr(clip_native, "log_msg", lambda msg, level="INFO": logged.append((msg, level)))
     monkeypatch.setattr(clip_native, "_native_verdict", lambda *a: (_ for _ in ()).throw(AssertionError("read")))
     assert clip_native._read_verdict(tmp_path / "missing.wav", "src.mp4", 0) is None
-    assert len(logged) == 1
-    assert logged[0][1] == "WARNING"
+    assert (len(logged), logged[0][1]) == (1, "WARNING")
     assert "counting clipped samples" in logged[0][0]

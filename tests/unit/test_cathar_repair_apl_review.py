@@ -135,9 +135,7 @@ def test_a_group_runs_dehum_once_for_every_render(tmp_path, monkeypatch):
     assert len(runs) == 1
     assert np.array_equal(outputs[0], outputs[1])
     cached = list(hybrid["cache_dir"].iterdir())
-    assert len(cached) == 1
-    assert cached[0].name.startswith("dehum_")
-    assert not list(tmp_path.glob("*.whole_out.wav"))
+    assert (len(cached), bool(cached[0].name.startswith("dehum_")), bool(list(tmp_path.glob("*.whole_out.wav")))) == (1, True, False)
 
 
 def test_a_stopped_dehum_leaves_no_cache_hit(tmp_path, monkeypatch):
@@ -269,8 +267,10 @@ def test_the_cathar_engines_splice_stays_hard(tmp_path, azimuth):
 
 def test_the_hybrids_splice_fades_inside_the_margin(tmp_path, azimuth):
     audio, out = _spliced(tmp_path, {"cache_dir": None})
-    assert np.array_equal(out[1024:1176], audio[1024:1176] + 1.0)
-    assert np.all(out[1000:1024] - audio[1000:1024] < 1.0)
+    assert (bool(np.array_equal(out[1024:1176], audio[1024:1176] + 1.0)), bool(np.all(out[1000:1024] - audio[1000:1024] < 1.0))) == (
+        True,
+        True,
+    )
     assert np.all(out[1000:1024] - audio[1000:1024] > 0.0)
     assert np.array_equal(out[:1000], audio[:1000])
     assert np.array_equal(out[1200:], audio[1200:])

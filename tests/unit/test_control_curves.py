@@ -51,8 +51,7 @@ def test_the_curve_follows_the_class_and_glides_between_sections():
     timeline = _synthetic()
     timeline.rows["route"][150:] = 3.0
     curve = control_curves.curve(timeline, np.arange(300), "noise_bias", 1.0, _table(noise_bias=2.0))
-    assert curve[0] == 3.0
-    assert curve[-1] == 1.0
+    assert (curve[0], curve[-1]) == (3.0, 1.0)
     # Smoothed over SMOOTH_S (5 rows): the step spreads over the rows either side of it.
     assert 1.0 < curve[150] < 3.0
     assert curve[146] == 3.0

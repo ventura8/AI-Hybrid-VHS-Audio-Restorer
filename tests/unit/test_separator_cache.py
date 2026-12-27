@@ -51,8 +51,7 @@ def test_on_reuses_the_loaded_model_aimed_at_each_calls_folder(fake, monkeypatch
     first = processing._loaded_separator(tmp_path / "a", "m.ckpt")
     second = processing._loaded_separator(tmp_path / "b", "m.ckpt")
     assert first is second
-    assert fake.built == 1
-    assert first.loaded == ["m.ckpt"]
+    assert (fake.built, first.loaded) == (1, ["m.ckpt"])
     assert second.output_dir == str(tmp_path / "b") == second.model_instance.output_dir
     assert (tmp_path / "b").is_dir()
 
@@ -66,9 +65,11 @@ def test_the_threshold_is_set_per_call_and_the_key_holds_at_most_two(fake, monke
     assert whole.normalization_threshold == 1.0 == whole.model_instance.normalization_threshold
     other = processing._loaded_separator(tmp_path / "a", "n.ckpt")
     third = processing._loaded_separator(tmp_path / "a", "o.ckpt")
-    assert len({id(whole), id(other), id(third)}) == 3
-    assert separator_cache.size() == separator_cache.MAX_ENTRIES
-    assert processing._loaded_separator(tmp_path / "c", "m.ckpt") is not whole
+    assert (
+        len({id(whole), id(other), id(third)}),
+        separator_cache.size(),
+        (processing._loaded_separator(tmp_path / "c", "m.ckpt") is not whole),
+    ) == (3, separator_cache.MAX_ENTRIES, True)
 
 
 @pytest.mark.usefixtures("fake")

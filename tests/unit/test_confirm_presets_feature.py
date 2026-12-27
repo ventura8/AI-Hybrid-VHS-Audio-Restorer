@@ -44,8 +44,7 @@ def test_apply_replaces_entries_and_reads_back():
     loaded = yaml.safe_load(text)
     assert loaded == {"a": 3, "b": 2, "two_pass_candidates": [], "listy": ["z"], "flag": True}
     assert "# next" in text
-    assert text.count("listy:") == 1
-    assert feature.apply(CONFIG, feature.Features()) == CONFIG
+    assert (text.count("listy:"), feature.apply(CONFIG, feature.Features())) == (1, CONFIG)
     assert yaml.safe_load(feature.apply(CONFIG, feature.Features(["flag"], known=KNOWN)))["flag"] is True
 
 
@@ -66,9 +65,7 @@ def test_tag_names_the_features_and_differs_between_them():
 def test_halves_are_disjoint_and_cover_the_set():
     names = [f"clip{i}" for i in range(40)]
     laptop, desktop = feature.half(names, "laptop"), feature.half(names, "desktop")
-    assert set(laptop).isdisjoint(desktop)
-    assert sorted(laptop + desktop) == sorted(names)
-    assert len(laptop) > 0
+    assert (bool(set(laptop).isdisjoint(desktop)), sorted(laptop + desktop), (len(laptop) > 0)) == (True, sorted(names), True)
     assert len(desktop) > 0
     assert feature.half(names, None) == names
 
@@ -86,9 +83,11 @@ def test_driver_carries_features_into_config_grid_and_folder(tmp_path, monkeypat
     args = driver.parse_args(["--feature", "flag", "--split", "desktop", "--incumbent-repo", str(tmp_path), "--work-root", str(tmp_path)])
     ctx = driver.Context(args)
     ctx.candidate = tmp_path
-    assert ctx.split == "desktop"
-    assert yaml.safe_load(driver.candidate_config(ctx, []))["flag"] is True
-    assert "flag" not in yaml.safe_load(driver.config_text(tmp_path))
+    assert (
+        ctx.split,
+        (yaml.safe_load(driver.candidate_config(ctx, []))["flag"] is True),
+        ("flag" not in yaml.safe_load(driver.config_text(tmp_path))),
+    ) == ("desktop", True, True)
     grid_dir = tmp_path / "scripts" / "tune_grids"
     grid_dir.mkdir(parents=True)
     (grid_dir / "gold_v4.yaml").write_text("variants: {}\n", encoding="utf-8")

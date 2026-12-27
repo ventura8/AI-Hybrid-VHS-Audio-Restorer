@@ -162,9 +162,11 @@ def test_discard_chunks_logs_at_info_what_a_locked_rmtree_left(tmp_path, monkeyp
     messages = []
     monkeypatch.setattr(chunking.shutil, "rmtree", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(chunking, "log_msg", lambda message, **kwargs: messages.append((message, kwargs)))
-    assert chunking.discard_chunks(chunk_dir, [target], frames) is True
-    assert len(messages) == 1
-    assert str(chunk_dir) in messages[0][0]
+    assert ((chunking.discard_chunks(chunk_dir, [target], frames) is True), len(messages), (str(chunk_dir) in messages[0][0])) == (
+        True,
+        1,
+        True,
+    )
     assert "1 file(s) remain" in messages[0][0]
     assert "WARNING" not in messages[0][0]
     assert not messages[0][1]

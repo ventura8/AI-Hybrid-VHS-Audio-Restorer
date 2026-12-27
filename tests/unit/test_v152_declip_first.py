@@ -38,8 +38,7 @@ def _source(path, samples=None, rate=8000):
 def test_off_hands_back_the_same_objects(tmp_path):
     strategy = {"has_clipping": True}
     result = declip_first.apply(tmp_path / "in.wav", tmp_path, "cathar", strategy, CFG)
-    assert result[0] == tmp_path / "in.wav"
-    assert result[1] is CFG
+    assert (result[0], (result[1] is CFG)) == (tmp_path / "in.wav", True)
     assert result[2] is strategy
     assert not declip_first.done(strategy)
     assert not declip_first.done(None)
@@ -53,9 +52,7 @@ def test_cathar_declips_first_and_drops_the_graph_adeclip(tmp_path, on):
     assert wav == tmp_path / "declip_first" / "declipped.wav"
     assert seen == [(tmp_path / "in.wav", tmp_path / "declip_first", 9.0, declip_threshold.DETECTED)]
     expected = {**CFG, "enable_adeclip": False, "declip_first": declip_first.fingerprint({"a": 1})}
-    assert precond == expected
-    assert CFG["enable_adeclip"]
-    assert declip_first.done(strategy)
+    assert (precond, bool(CFG["enable_adeclip"]), bool(declip_first.done(strategy))) == (expected, True, True)
     assert strategy["a"] == 1
 
 
@@ -96,9 +93,7 @@ def test_apl_declips_the_clip_events_first(tmp_path, on):
     wav, precond, strategy = declip_first.apply(source, tmp_path, "auto_pure_linear", _clip_strategy(), CFG, 4.0)
     assert wav == source
     assert not precond["enable_adeclip"]
-    assert seen[0][2] == declip_threshold.DETECTED
-    assert seen[0][0] == cathar_spans.EVENTS
-    assert seen[0][1][1] == 4.0
+    assert (seen[0][2], seen[0][0], seen[0][1][1]) == (declip_threshold.DETECTED, cathar_spans.EVENTS, 4.0)
     assert declip_first.done(strategy)
 
 
@@ -154,10 +149,12 @@ def test_preconditioning_reads_the_declipped_source_and_config(tmp_path, monkeyp
     monkeypatch.setattr(cathar, "_require_cathar_binary", lambda: None)
     monkeypatch.setattr(cathar, "_cathar_declip_step", _declip_into([]))
     out, marked = processing._resolve_preconditioned_audio(tmp_path, _source(tmp_path / "in.wav"), 3.0, "cathar", strategy)
-    assert seen[0] == (tmp_path / "in.wav", CFG)
-    assert seen[1][0] == tmp_path / "declip_first" / "declipped.wav"
-    assert out != seen[0][0]
-    assert declip_first.done(marked)
+    assert (seen[0], seen[1][0], (out != seen[0][0]), bool(declip_first.done(marked))) == (
+        (tmp_path / "in.wav", CFG),
+        tmp_path / "declip_first" / "declipped.wav",
+        True,
+        True,
+    )
     assert not seen[1][1]["enable_adeclip"]
 
 

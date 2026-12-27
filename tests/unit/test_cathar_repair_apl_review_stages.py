@@ -179,8 +179,7 @@ def test_protect_fades_against_the_clamped_length(tmp_path, monkeypatch):
     cathar_repair_apl.protect(produced, reference, strategy, tmp_path / "out")
     assert seen
     assert all(length == end for _span, length in seen)
-    assert seen[-1][0][1] == end
-    assert real(RATE, seen[-1][0], end)[1] == 0
+    assert (seen[-1][0][1], real(RATE, seen[-1][0], end)[1]) == (end, 0)
 
 
 def test_the_digest_follows_the_binary(tmp_path, monkeypatch):

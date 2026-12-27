@@ -32,8 +32,7 @@ def test_skip_own_renders_nothing_without_the_ear_pick(tmp_path, monkeypatch):
     _decide_setup(monkeypatch, rendered)
     group = two_pass.Group((0, "speech", False, False), [_scene(0, 5 * RATE)])
     assert two_pass._decide("cathar", group, tmp_path / "s.wav", tmp_path, RATE, "cathar", True)
-    assert rendered == []
-    assert group.engine == "cathar"
+    assert (rendered, group.engine) == ([], "cathar")
     assert group.renders == {}
     assert group.gain == 1.0
 

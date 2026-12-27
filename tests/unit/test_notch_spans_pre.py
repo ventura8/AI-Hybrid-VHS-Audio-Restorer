@@ -52,9 +52,7 @@ def test_the_clean_graph_and_the_notches_make_the_whole_graph():
     whole = filters._precondition_filter_from_config(CONFIG)
     clean = filters._precondition_filter_from_config(notch_spans_pre.clean_config(CONFIG))
     parts = notch_spans_pre.gated_filters(CONFIG)
-    assert [kind for kind, _ in parts] == ["hum", "whistle"]
-    assert "w=12" in clean
-    assert "f=50" not in clean
+    assert ([kind for kind, _ in parts], ("w=12" in clean), ("f=50" not in clean)) == (["hum", "whistle"], True, True)
     assert "f=15625" not in clean
     notches = ",".join(graph for _, graph in parts)
     prefix, resonance = clean.rsplit(",", 1)
@@ -79,8 +77,7 @@ def test_off_the_graph_is_todays(monkeypatch, tmp_path):
     strategy = {"precondition_filters": CONFIG, **_strategy([])}
     out, _ = processing._resolve_preconditioned_audio(tmp_path, tmp_path / "in.wav", 8.0, "auto_pure_linear", strategy)
     assert calls
-    assert calls[0][0][2] == CONFIG
-    assert out == calls[0][0][1]
+    assert (calls[0][0][2], out) == (CONFIG, calls[0][0][1])
     monkeypatch.setattr(notch_spans_pre, "_filter_precondition_step", lambda *a, **k: a[1])
     assert notch_spans_pre.precondition("in.wav", "out.wav", CONFIG, strategy) == "out.wav"
 

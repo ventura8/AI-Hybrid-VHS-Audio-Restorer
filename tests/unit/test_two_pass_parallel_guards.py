@@ -91,8 +91,10 @@ def test_judge_named_stays_serial_for_one_worker_or_one_name(monkeypatch, tmp_pa
         path.write_text(name, encoding="utf-8")
     assert list(two_pass_parallel.judge_named("src.wav", files, ["incumbent", "cathar"])) == ["incumbent", "cathar"]
     monkeypatch.setattr(two_pass_parallel, "judge_workers", lambda: 2)
-    assert list(two_pass_parallel.judge_named("src.wav", files, ["cathar"])) == ["cathar"]
-    assert seen == ["incumbent.wav", "cathar.wav", "cathar.wav"]
+    assert (list(two_pass_parallel.judge_named("src.wav", files, ["cathar"])), seen) == (
+        ["cathar"],
+        ["incumbent.wav", "cathar.wav", "cathar.wav"],
+    )
 
 
 def test_a_recoverable_worker_failure_is_raised():

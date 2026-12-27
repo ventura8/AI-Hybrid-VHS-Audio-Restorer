@@ -329,8 +329,7 @@ def test_unique_partials_differ_and_are_swept():
     """Two unique partials of one target never share a name, and the sweep still reads them as partials."""
     first = hygiene.partial_path("c/k.json", unique=True)
     second = hygiene.partial_path("c/k.json", unique=True)
-    assert first != second
-    assert first.suffix == ".json"
+    assert ((first != second), first.suffix) == (True, ".json")
     assert f".tmp.{os.getpid()}-" in first.name
     assert hygiene.is_partial(first)
     assert hygiene.partial_path("c/k.json") == Path("c/k.tmp.json")

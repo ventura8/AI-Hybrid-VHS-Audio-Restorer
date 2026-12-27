@@ -91,8 +91,7 @@ def test_plumbing_run_retries_a_scorer_that_could_not_start(monkeypatch, tmp_pat
 def test_nothing_scored_writes_no_summary_and_removes_a_stale_one(tmp_path):
     path = tmp_path / "ia_summary.json"
     path.write_text("{}", encoding="utf-8")
-    assert not plumbing.write_summary(path, 5, 0)
-    assert not path.exists()
+    assert (bool(plumbing.write_summary(path, 5, 0)), bool(path.exists())) == (False, False)
     assert plumbing.write_summary(path, 5, 1)
     assert path.exists()
     assert plumbing.write_summary(tmp_path / "empty_summary.json", 0, 0)

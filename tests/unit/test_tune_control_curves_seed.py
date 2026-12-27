@@ -16,8 +16,7 @@ def test_the_baseline_is_the_zero_table_and_the_seed_judges_the_proposed_once():
     assert tcc.baseline_of(proposed) == tcc.SWITCHES
     state = tcc.fresh_state(proposed)
     baseline, moves = tcc.seed_moves(state)
-    assert baseline == tcc.SWITCHES
-    assert list(moves.values()) == [proposed]
+    assert (baseline, list(moves.values())) == (tcc.SWITCHES, [proposed])
     state["seeded"] = True
     assert tcc.seed_moves(state) is None
     assert tcc.seed_moves(tcc.fresh_state(dict(tcc.SWITCHES))) is None
@@ -53,9 +52,11 @@ def test_a_narrowed_search_keeps_its_narrowing_in_the_state():
     assert tcc.search_moves(state) == [("fill_db", -1)]
     tcc.advance(state, False)
     assert tcc.plateaued(state)
-    assert tcc.current_cell(state) == CELL
-    assert len(tcc.cell_moves(tcc.SWITCHES, CELL, tcc.search_moves(state))) == 1
-    assert len(tcc.cell_moves(tcc.SWITCHES, CELL, [("fill_db", 1)])) == 1
+    assert (
+        tcc.current_cell(state),
+        len(tcc.cell_moves(tcc.SWITCHES, CELL, tcc.search_moves(state))),
+        len(tcc.cell_moves(tcc.SWITCHES, CELL, [("fill_db", 1)])),
+    ) == (CELL, 1, 1)
 
 
 def _seed_loop(monkeypatch, accepted):
@@ -71,9 +72,7 @@ def test_a_seed_that_fails_starts_from_the_baseline(monkeypatch, tmp_path):
     args = SimpleNamespace(engine="apl", ranking={}, floors=None, corpus_guard=None)
     state = tcc.fresh_state({**tcc.SWITCHES, tcc.TABLE_KEY: "speech.audible fill_db=3"})
     tcc.run_seed_round(args, {"t": "t.mp4"}, tmp_path, state)
-    assert state["incumbent"] == tcc.SWITCHES
-    assert state["rounds"][-1]["cell"] == "seed"
-    assert saved == [True]
+    assert (state["incumbent"], state["rounds"][-1]["cell"], saved) == (tcc.SWITCHES, "seed", [True])
     assert calls["settle"][0] == 0
     assert len(calls["settle"][1]) == 2
     tcc.run_seed_round(args, {"t": "t.mp4"}, tmp_path, state)

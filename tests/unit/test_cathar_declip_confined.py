@@ -21,8 +21,7 @@ def test_chunk_bounds_widen_align_and_merge():
     total = 20 * RATE
     clips = np.array([3 * RATE + 7, 3 * RATE + 8, 4 * RATE + 1, 15 * RATE + 3], dtype=np.int64)
     chunks = cathar_declip_confined.chunk_bounds(clips, total, RATE)
-    assert len(chunks) == 2
-    assert all(bound % 256 == 0 for chunk in chunks for bound in chunk)
+    assert (len(chunks), bool(all(bound % 256 == 0 for chunk in chunks for bound in chunk))) == (2, True)
     assert chunks[0][0] <= 2 * RATE + 7
     assert chunks[0][1] >= 5 * RATE + 2
     assert chunks[1][0] <= 14 * RATE + 3

@@ -112,8 +112,7 @@ def test_the_stage_keeps_the_kept_scenes_bit_for_bit(tape, tmp_path, monkeypatch
     monkeypatch.setattr(reference_suppress, "TWO_PASS_SCENE_SUPPRESS", True)
     monkeypatch.setattr(analysis_timeline, "for_folder", lambda _start: _Timeline(_scenes()))
     held = reference_suppress.suppress(tape, tape, tmp_path / "on", SETTINGS)
-    assert reference_suppress.is_output(held)
-    assert held.name != plain.name
+    assert (bool(reference_suppress.is_output(held)), (held.name != plain.name)) == (True, True)
     source, off, on = (sf.read(str(path), dtype="float32")[0] for path in (tape, plain, held))
     kept, refused = slice(0, 19 * RATE), slice(21 * RATE, 39 * RATE)
     assert np.array_equal(on[kept], off[kept])

@@ -72,8 +72,7 @@ def test_presets_both_ways_stitch_the_same_bytes(tmp_path, monkeypatch):
     assert fast_bytes == slow_bytes
     assert set(fast_engines) <= {APL, "same"}
     assert set(slow_engines) <= {APL, "same"}
-    assert slow_children == ["same", "diff"] * 2
-    assert fast_children == ["diff", "diff"]
+    assert (slow_children, fast_children) == (["same", "diff"] * 2, ["diff", "diff"])
 
 
 def test_a_preset_equal_to_the_defaults_reuses_the_own_render(tmp_path, monkeypatch, capsys):

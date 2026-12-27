@@ -49,9 +49,7 @@ def test_a_failed_correction_leaves_the_tape_and_drops_a_stale_time_map(monkeypa
     stale.write_bytes(b"old warp")
     original = tmp_path / "original.wav"
     assert wow_correct.apply(original, tmp_path, _segmentation(RATE)) is original
-    assert not stale.exists()
-    assert lines
-    assert lines[-1][0] == "WARNING"
+    assert (bool(stale.exists()), bool(lines), lines[-1][0]) == (False, True, "WARNING")
     assert "boom" in lines[-1][1]
     assert wow_correct.corrected_or_none(original, tmp_path, _segmentation(RATE)) is None
 

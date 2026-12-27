@@ -54,8 +54,7 @@ def test_the_entries_pair_source_and_output_one_sided():
     assert margin["source"] > 0.0 > margin["output"]
     assert margin["delta"] == pytest.approx(margin["output"] - margin["source"])
     excess = entries["dsp.hum_line_excess_db"]
-    assert excess["output"] == 0.0
-    assert excess["source"] == pytest.approx(margin["source"])
+    assert (excess["output"], excess["source"]) == (0.0, pytest.approx(margin["source"]))
     assert entries["meta.hum_line_hz"]["source"] == pytest.approx(60.0, abs=0.5)
 
 
