@@ -26,8 +26,9 @@ _MARKERS = (
     "paging file is too small",
 )
 # A traceback line or a loader's embedded diagnostic can name the exception. A filename can contain the same word.
+# The lookbehind is the start of a line.
 _MEMORY_ERROR = re.compile(
-    r"(?:(?:^)|: )[ \t]*(?:memoryerror|(?:torch\.(?:cuda\.)?)?outofmemoryerror)(?=:|; |(?:[ \t\r]*$))",
+    r"(?:(?<![^\n])|: )[ \t]*(?:memoryerror|(?:torch\.(?:cuda\.)?)?outofmemoryerror)(?=:|; |(?:[ \t\r]*$))",
     re.MULTILINE,
 )
 # libsndfile quotes the path before its diagnostic ("Error opening '...': Internal malloc () failed.").
