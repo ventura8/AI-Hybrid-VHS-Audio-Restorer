@@ -37,6 +37,8 @@ import os
 import re
 import shutil
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from . import event_log as _event_log
@@ -77,6 +79,7 @@ _HEX = frozenset("0123456789abcdef")
 # ASCII: `\d` then matches 0-9 only, the digits `os.getpid()` writes, as `[0-9]` did.
 _IN_PROGRESS_NAME = re.compile(r"tmp-[0-9a-f]{12}-\d+", re.ASCII)
 _WARNED = set()
+_FILLING = ContextVar("stage_cache_filling", default=None)
 _NOTED = set()
 
 
@@ -105,12 +108,23 @@ def directory():
     """
     raw = os.environ.get(ENV_VAR, "").strip()
     if not raw:
-        return None
+        return _FILLING.get()
     root = Path(raw)
     if root.is_absolute():
         return root
     _warn_once(f"{PREFIX} {ENV_VAR}={raw!r} is not an absolute path; the cache is off.")
     return None
+
+
+@contextmanager
+def filling(root):
+    """Inside the block, with no cache named in the environment, the stages of this context are stored under `root` (None:
+    nowhere), so a later render of the same tape replays them: two-pass's incumbent stores for its candidates' children."""
+    token = _FILLING.set(None if root is None else Path(root).resolve())
+    try:
+        yield
+    finally:
+        _FILLING.reset(token)
 
 
 def _positive_gb(raw):

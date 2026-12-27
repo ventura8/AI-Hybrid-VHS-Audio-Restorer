@@ -131,6 +131,10 @@ SHAPE_NOTES = {
 }
 
 
+# `{stage folder: the fill's shape}` of the stage's runs in this process, for `unshaped_under`.
+_RAN = {}
+
+
 class Profile(NamedTuple):
     """The fill's settings for one file (`profile_for`): `target` and `shape` as `pause_floor_target` and
     `pause_floor_shape`; `fill_db`, `shelf_hz` and `cut_db` as `pause_floor_fill_db`, `pause_floor_shelf_hz` and
@@ -687,10 +691,19 @@ def _in_samples(spans, frame):
     return [(start * frame, stop * frame) for start, stop in spans]
 
 
+def unshaped_under(folder):
+    """Whether the stage ran under `folder` in this process and never on a shaped fill: the shelf's corner and cut
+    (`pause_floor_shelf_hz`, `pause_floor_hf_cut_db`) then touched nothing of that render."""
+    folder = Path(folder).resolve()
+    shapes = {shape for ran, shape in list(_RAN.items()) if ran.is_relative_to(folder)}
+    return bool(shapes) and not shapes & set(SHAPED)
+
+
 def keep_floor(reference_wav, restored_wav, audio_dir, profile):
     """Runs the stage at `profile`; returns the new path, or `restored_wav` with the reason logged."""
     frame = max(1, int(FRAME_S * sf.info(str(restored_wav)).samplerate))
     profile = for_channels(profile, reference_wav, restored_wav)
+    _RAN[Path(audio_dir).resolve()] = profile.shape
     pair, reason, (rate, frames) = _levels_pair(reference_wav, restored_wav, frame)
     profile = with_curve(profile, audio_dir, len(pair[0][1]), (frame, rate))
     shaping = None if reason else _shaping(pair, (frame, rate), audio_dir, profile)

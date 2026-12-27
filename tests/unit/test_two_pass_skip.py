@@ -134,3 +134,23 @@ def test_unreadable_audio_blocks_the_mono_pause_floor_skip(tmp_path, monkeypatch
     monkeypatch.setattr(two_pass_skip.cfg, "CONFIG", {**two_pass_skip.cfg.CONFIG, "pause_floor_hf_cut_db": 12.0})
     overrides = {"pause_floor_hf_cut_db": 14.9}
     assert not two_pass_skip.same_as_incumbent("auto_pure_linear", overrides, held, folder, tmp_path / "missing.wav")
+
+
+@pytest.mark.parametrize(
+    "shapes, engine, same",
+    [
+        (("flat",), "auto_pure_linear", True),
+        (("flat", "shelf"), "auto_pure_linear", False),
+        ((), "auto_pure_linear", False),
+        (("flat",), "cathar", False),
+    ],
+)
+def test_the_shelf_cut_is_idle_only_after_a_flat_fill(tmp_path, monkeypatch, shapes, engine, same):
+    """planned_apl on a tape the suppressor skipped: the fill is flat, so its shelf's cut moves no sample."""
+    folder = tmp_path / "two_pass"
+    held = _incumbent(tmp_path, engine)
+    held.folder = folder / "incumbent"
+    ran = {(held.folder / f"stage{index}").resolve(): shape for index, shape in enumerate(shapes)}
+    monkeypatch.setattr(two_pass_skip.pause_floor, "_RAN", ran)
+    monkeypatch.setattr(two_pass_skip, "_same_plan", lambda *_a: True)
+    assert two_pass_skip.same_as_incumbent(engine, {"pause_floor_hf_cut_db": 14.9}, held, folder, tmp_path / "o.wav") is same

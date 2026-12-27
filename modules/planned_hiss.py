@@ -14,6 +14,7 @@ adds nothing, so a tape without a hiss-only cell comes out sample for sample as 
 shows as damage is filled first (`modules/planned_repair.py`), on a copy the safe version never sees. CPU only.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from math import gcd
@@ -411,20 +412,26 @@ def _write_versions(handle, signals, tape, targets):
             partial = stack.enter_context(atomic_target(path))
             writer = sf.SoundFile(str(partial), "w", *layout, format=sf_format(handle.frames, handle.channels))
             adders[name] = _Adder(stack.enter_context(writer), handle)
+        pool = stack.enter_context(ThreadPoolExecutor(max_workers=max(1, len(adders)), thread_name_prefix="planned-hiss"))
         for first, stop in _blocks(len(tape.pause)):
-            _write_block(handle, signals, tape, (first, stop), adders)
+            _write_block(handle, signals, tape, (first, stop), (adders, pool))
 
 
-def _write_block(handle, signals, tape, block, adders):
-    """One block of every version: the gain read with the tape around it, applied to the safe version's own channels."""
+def _write_block(handle, signals, tape, block, writers):
+    """One block of every version: the gain read with the tape around it, applied to the safe version's own channels.
+    Each version has its own writer, so the versions of a block are made side by side."""
     first, stop = block
+    adders, pool = writers
     low, high = max(0, first - AROUND_FRAMES), min(len(tape.pause), stop + AROUND_FRAMES)
     cells = gains.cells(tape, low, *(_mono_power(signal, low, high) for signal in signals))
     own = region_blend.read_at(handle, *_reach(first, stop))
     spectra = [gains.spectra(channel) for channel in own.T]
-    for name, adder in adders.items():
+
+    def add(name):
         gain = gains.gain_db(tape, cells, STRENGTHS[name])[slice(first - low, stop - low)]
-        adder.add(own, spectra, 10 ** (gain / 20) - 1, stop == len(tape.pause))
+        adders[name].add(own, spectra, 10 ** (gain / 20) - 1, stop == len(tape.pause))
+
+    list(pool.map(add, adders))
 
 
 def overlap_add(frames):

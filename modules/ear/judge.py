@@ -50,6 +50,7 @@ from modules.ear import (
     mute_guard,
     pause_metrics,
     source_profile,
+    window_pool,
 )
 
 WINDOW_S, HOP_S = 15.0, 7.5
@@ -248,15 +249,45 @@ def _collect_found(collected, found):
 def _collect(source, output, rate, context, bandwidth_hz=None, tape_floor=(False, None)):
     """`({name: {"source": [...], "output": [...]}}, routes)` over every window."""
     windows = audio_io.windows(len(source), rate, WINDOW_S, HOP_S)
-    routes = [audio_io.route_window(source[window.slice_of(rate)], rate) for window in windows]
+    routes = _routes(source, rate, windows)
     has_floor, floor = tape_floor
     mute_floor = floor if has_floor else mute_guard.mute_floor_db(source, rate, windows, routes)
     balance_ctx = (bandwidth_hz, mute_floor)
     collected = {}
-    for window, route in zip(windows, routes):
-        sl = window.slice_of(rate)
-        _collect_found(collected, _window_readings(source[sl], output[sl], rate, context, route, balance_ctx))
+    for found in _found_windows((source, output), rate, windows, routes, (context, balance_ctx)):
+        _collect_found(collected, found)
     return collected, routes
+
+
+def _jobs(windows, rate, extras):
+    """`window_pool.run`'s jobs: each window's samples with its own extra."""
+    slices = [window.slice_of(rate) for window in windows]
+    return [(piece.start, piece.stop, extra) for piece, extra in zip(slices, extras)]
+
+
+def _routes(source, rate, windows):
+    """Each window's route, on the run's worker processes when they are open (`window_pool`)."""
+    found = window_pool.run(_route_job, [source], _jobs(windows, rate, [rate] * len(windows)))
+    if found is not None:
+        return found
+    return [audio_io.route_window(source[window.slice_of(rate)], rate) for window in windows]
+
+
+def _route_job(pieces, rate):
+    return audio_io.route_window(pieces[0], rate)
+
+
+def _found_windows(pair, rate, windows, routes, contexts):
+    """Each window's readings in order; `contexts` is `(hiss context, balance context)`."""
+    extras = [(rate, contexts[0], route, contexts[1]) for route in routes]
+    found = window_pool.run(_readings_job, pair, _jobs(windows, rate, extras))
+    if found is not None:
+        return found
+    return (_window_readings(*(side[w.slice_of(rate)] for side in pair), *extra) for w, extra in zip(windows, extras))
+
+
+def _readings_job(pieces, extra):
+    return _window_readings(*pieces, *extra)
 
 
 def _append(entry, src_value, out_value):

@@ -444,6 +444,16 @@ def candidate_engines(engine):
     return {candidate for candidate, overrides in specs if _runnable(candidate, overrides, incumbent)}
 
 
+def replayed_from(folder, engine):
+    """The stage cache a candidate's child reads, when one of `engine` differs from the incumbent only after the neural
+    stage: the incumbent then stores its neural pair there and the child replays it. None when no candidate does."""
+    from .stage_cache_key import POST_NEURAL_CONFIG_KEYS
+
+    specs = [_alternate_spec(name) for name in region_candidates()] if region_select_on() and engine == APL else []
+    after = any(overrides and own == engine and set(overrides) <= POST_NEURAL_CONFIG_KEYS for own, overrides in specs)
+    return Path(folder) / "stage_cache" if after else None
+
+
 def _region_stamp(stamp, overrides):
     """Retire alternates made without a requested timeline or with the WAV duration in the child."""
     if not timeline_enabled() and timeline_enabled(overrides):

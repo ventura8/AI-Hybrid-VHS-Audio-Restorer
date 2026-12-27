@@ -11,7 +11,16 @@ from pathlib import Path
 import soundfile as sf
 
 from . import config as cfg
-from . import two_pass_cathar_auto, two_pass_cluster, two_pass_fallback, two_pass_gate_context, two_pass_parallel, two_pass_whole_gate
+from . import (
+    stage_cache,
+    two_pass_cathar_auto,
+    two_pass_cluster,
+    two_pass_fallback,
+    two_pass_gate_context,
+    two_pass_parallel,
+    two_pass_switch,
+    two_pass_whole_gate,
+)
 from .ear import defect_damage, defect_residual, judge
 from .gate_text import HELD_GATE, deltas_text, gate_text, verdict_text
 from .two_pass_group_presets import configured_model_stamps
@@ -78,6 +87,8 @@ class Incumbent:
     deferred: list = field(default_factory=list)
     # `{id(group): (margin, incumbent span)}` of each gated group, for the whole-tape check.
     margins: dict = field(default_factory=dict)
+    # `(regions, wav)` of the blend the whole-tape check passed, which then ships (`two_pass_whole_gate.checked_blend`).
+    checked: object = None
     # `{id(group): names}` of the versions that won that gate on their own, the whole-tape check's next choices.
     winners: dict = field(default_factory=dict)
 
@@ -99,7 +110,8 @@ def render_incumbent(original, folder, engine, strategy=None, duration=None):
     frames = sf.info(str(original)).frames
     fresh_dir(folder / INCUMBENT, fingerprint(engine, strategy, frames, duration, config_digest(), *configured_model_stamps(engine)))
     write_timeline(folder, folder / INCUMBENT, [(0, frames, 0)])
-    path = _tp().render(original, folder / INCUMBENT, engine, strategy, duration)
+    with stage_cache.filling(two_pass_switch.replayed_from(folder, engine)):
+        path = _tp().render(original, folder / INCUMBENT, engine, strategy, duration)
     reference = _tp().PRECONDITIONED.get(str(Path(folder / INCUMBENT)))
     return Incumbent(path, strategy, engine, Path(original), folder / INCUMBENT, reference)
 

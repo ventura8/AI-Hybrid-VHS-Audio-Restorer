@@ -22,7 +22,11 @@ spectrum: a frame whose weights are all 0 contributes exactly 0, so every sample
 incumbent's value, bit for bit. Weights 0 everywhere return the incumbent's file itself.
 """
 
-from dataclasses import dataclass
+import threading
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -37,6 +41,7 @@ HOP = FRAME // 4
 # The periodic Hann window squared, summed over the four frames covering each sample (analysis times synthesis).
 WOLA_NORM = 1.5
 CHUNK = HOP * 512
+CHUNK_THREADS = 4
 RAMP_MIN_S, RAMP_MAX_S, RAMP_DEFAULT_S = 0.2, 1.0, 0.5
 EPS = 1e-12
 
@@ -170,6 +175,8 @@ class _Plan:
     channels: int
     layers: list
     ramp: float
+    # The base is one open file: its chunks are read one at a time.
+    lock: object = field(default_factory=threading.Lock)
 
 
 def blend(base_path, layers, out_path, ramp_s=RAMP_DEFAULT_S):
@@ -198,9 +205,18 @@ def _usable(layers):
 
 
 def _chunks(plan):
-    """The output, chunk by chunk."""
-    for start in range(0, plan.length, CHUNK):
-        yield _chunk(plan, start, min(plan.length, start + CHUNK))
+    """The output, chunk by chunk and in order, `CHUNK_THREADS` of them computed at a time."""
+    starts = iter(range(0, plan.length, CHUNK))
+    with ThreadPoolExecutor(max_workers=CHUNK_THREADS, thread_name_prefix="region-blend") as pool:
+        waiting = deque(_queued(pool, plan, start) for start in islice(starts, CHUNK_THREADS))
+        while waiting:
+            block = waiting.popleft().result()
+            waiting.extend(_queued(pool, plan, start) for start in islice(starts, 1))
+            yield block
+
+
+def _queued(pool, plan, start):
+    return pool.submit(_chunk, plan, start, min(plan.length, start + CHUNK))
 
 
 def blend_arrays(base, layers, rate, ramp_s=RAMP_DEFAULT_S):
@@ -216,7 +232,8 @@ def blend_arrays(base, layers, rate, ramp_s=RAMP_DEFAULT_S):
 def _read_base(plan, first, count):
     if isinstance(plan.base, ArraySource):
         return plan.base.read(first, count)
-    return read_at(plan.base, first, count)
+    with plan.lock:
+        return read_at(plan.base, first, count)
 
 
 def _chunk(plan, start, stop):

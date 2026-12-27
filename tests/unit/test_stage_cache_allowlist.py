@@ -166,6 +166,9 @@ READ_SITES = {
         "TWO_PASS_PARALLEL",
         {
             "two_pass_parallel.py:*",
+            # Imports of the module of that name, not reads of the key.
+            "ear/defect_residual.py:read_many",
+            "ear/window_pool.py:_workers",
             "two_pass.py:*",
             "two_pass_switch.py:*",
             "two_pass_incumbent.py:*",
@@ -249,6 +252,8 @@ READ_SITES = {
 # calls them after the cached point; each returns at once unless its caller opted in. mux_format.py
 # takes the codec table and the pipeline rate from mastering; it runs only in the mux.
 POST_CACHE_IMPORTERS = {
+    # Reads which fill the incumbent's finished render took.
+    "two_pass_skip.py",
     "processing.py",
     "modes/cathar.py",
     "pause_floor.py",

@@ -202,16 +202,42 @@ def _blend_trips(chosen, incumbent, rate):
     """The guards the blend of `chosen` trips on the whole tape; logs them."""
     whole_held = whole_incumbent(incumbent)
     out = Path(incumbent.path).parent / "whole_blend.wav"
+    incumbent.checked = None
+    tripped = True
     try:
-        whole = judge.judge(incumbent.original, stitch_groups(chosen, incumbent, rate, out))
+        blend = stitch_groups(chosen, incumbent, rate, out)
+        whole = judge.judge(incumbent.original, blend)
+        tripped = judge.guard_trips(whole_held, whole)
     finally:
-        _remove_stitch(out)
         _remove_stitch(out.with_name(f"{out.stem}_base.wav"))
-    tripped = judge.guard_trips(whole_held, whole)
+        if tripped or not _ships(chosen):
+            _remove_stitch(out)
+    if not tripped and _ships(chosen):
+        incumbent.checked = (_picks(chosen), Path(blend))
     shown = tripped or sorted(judge.move_guards())
     verdict = "refused" if tripped else "kept"
     log_msg(f"    [Two-pass] Whole-tape check of {len(chosen)} region(s): {verdict} ({guard_values(shown, whole_held, whole)})")
     return tripped
+
+
+def _ships(chosen):
+    """Whether the final stitch of `chosen` over the incumbent is the blend the check wrote: every pick is blended."""
+    from .two_pass_switch import is_blended
+
+    return all(is_blended(group) for group in chosen)
+
+
+def _picks(chosen):
+    """What a blend is made of: each region's group, version and level."""
+    return {(id(group), group.engine, group.gain) for group in chosen}
+
+
+def checked_blend(groups, incumbent):
+    """The whole-tape check's blend when it holds exactly the regions `groups` ship; else None, and they are stitched."""
+    if getattr(incumbent, "checked", None) is None:
+        return None
+    picks, path = incumbent.checked
+    return path if picks == _picks(_regions(groups)) and path.is_file() else None
 
 
 def is_held(group, incumbent):

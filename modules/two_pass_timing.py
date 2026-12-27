@@ -9,7 +9,7 @@ import functools
 import time
 from contextlib import contextmanager
 
-from .ear import judge_memo
+from .ear import judge_memo, window_pool
 
 _TOTALS = {}
 
@@ -23,7 +23,8 @@ def timed_run(function):
         reset()
         judge_memo.clear()
         try:
-            return function(*args, **kwargs)
+            with window_pool.session():
+                return function(*args, **kwargs)
         finally:
             summary()
             judge_memo.clear()

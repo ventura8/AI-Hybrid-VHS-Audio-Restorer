@@ -77,7 +77,7 @@ def test_judge_workers_follow_free_ram(monkeypatch):
     assert two_pass_parallel.judge_workers() == two_pass_parallel.JUDGE_CAP
 
 
-def test_judge_named_stays_serial_for_one_worker_or_one_name(monkeypatch):
+def test_judge_named_stays_serial_for_one_worker_or_one_name(monkeypatch, tmp_path):
     seen = []
 
     def fake(_source, path):
@@ -86,7 +86,9 @@ def test_judge_named_stays_serial_for_one_worker_or_one_name(monkeypatch):
 
     monkeypatch.setattr(judge, "judge", fake)
     monkeypatch.setattr(two_pass_parallel, "judge_workers", lambda: 1)
-    files = {"incumbent": Path("incumbent.wav"), "cathar": Path("cathar.wav")}
+    files = {name: tmp_path / f"{name}.wav" for name in ("incumbent", "cathar")}
+    for name, path in files.items():
+        path.write_text(name, encoding="utf-8")
     assert list(two_pass_parallel.judge_named("src.wav", files, ["incumbent", "cathar"])) == ["incumbent", "cathar"]
     monkeypatch.setattr(two_pass_parallel, "judge_workers", lambda: 2)
     assert list(two_pass_parallel.judge_named("src.wav", files, ["cathar"])) == ["cathar"]

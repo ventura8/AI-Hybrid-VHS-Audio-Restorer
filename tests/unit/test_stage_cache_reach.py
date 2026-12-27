@@ -262,12 +262,12 @@ def _touches_the_cache(node):
     return node[0].startswith("stage_cache") or node[1] == "_denoise_and_polish_full_audio_step"
 
 
-def test_cathar_never_reaches_the_cache_and_only_processing_imports_it():
+def test_cathar_never_reaches_the_cache_and_only_processing_and_the_incumbent_import_it():
     """cathar's path stays as it was: its mode reaches neither the cache nor the step that calls it."""
     sources = _sources()
     reached = _Graph(sources).reachable([("modes/cathar.py", "CatharMode")])
     touched = [node for node in reached if _touches_the_cache(node)]
-    assert (touched, _cache_importers(sources)) == ([], {"processing.py", "stage_cache.py"})
+    assert (touched, _cache_importers(sources)) == ([], {"processing.py", "stage_cache.py", "two_pass_incumbent.py"})
 
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)

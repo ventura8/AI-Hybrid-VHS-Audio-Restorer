@@ -14,7 +14,7 @@ from pathlib import Path
 import soundfile as sf
 
 from . import config as cfg
-from . import event_repair, two_pass_maps
+from . import event_repair, pause_floor, two_pass_maps
 from .two_pass_presets import APL
 from .two_pass_stamps import _plain
 
@@ -40,6 +40,9 @@ MONO_PAUSE_FLOOR_KEYS = frozenset(
     }
 )
 
+# Read by a shaped pause fill only: idle where the incumbent's fill was flat (the reference suppressor did not run).
+SHELF_KEYS = frozenset({"pause_floor_hf_cut_db", "pause_floor_shelf_hz"})
+
 
 def same_as_incumbent(engine, overrides, incumbent, folder, original):
     """Whether a whole-tape candidate of `engine` with `overrides` is the incumbent's render."""
@@ -55,7 +58,16 @@ def _overrides_idle(overrides, folder, engine, incumbent, original):
     changed = set(_changed(overrides))
     if not changed <= (IDLE_KEYS | MONO_PAUSE_FLOOR_KEYS):
         return False
-    return _mono_idle(changed & MONO_PAUSE_FLOOR_KEYS, engine, incumbent, original) and _maps_idle(changed & IDLE_KEYS, folder)
+    pause_keys = changed & MONO_PAUSE_FLOOR_KEYS
+    pauses_idle = _shelf_idle(pause_keys, engine, incumbent) or _mono_idle(pause_keys, engine, incumbent, original)
+    return pauses_idle and _maps_idle(changed & IDLE_KEYS, folder)
+
+
+def _shelf_idle(keys, engine, incumbent):
+    """Whether `keys` name only the pause fill's shelf and the APL incumbent, rendered in this process, filled flat."""
+    if engine != APL or not keys <= SHELF_KEYS or incumbent.folder is None:
+        return False
+    return pause_floor.unshaped_under(incumbent.folder)
 
 
 def _mono_idle(keys, engine, incumbent, original):

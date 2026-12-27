@@ -66,6 +66,7 @@ from . import (
     two_pass_sha,
     two_pass_stage_share,
     two_pass_switch,
+    two_pass_whole_gate,
     verified_repair,
     vhs_analysis,
     vhs_segments,
@@ -758,6 +759,10 @@ def _restored(groups, incumbent, original_wav, folder, rate):
     if all(group.engine == INCUMBENT for group in groups):
         log_msg("  [Two-pass] Every group keeps the single pass: muxing the incumbent render.")
         return incumbent.path
+    checked = two_pass_whole_gate.checked_blend(groups, incumbent)
+    if checked is not None:
+        log_msg("  [Two-pass] The blend the whole-tape check passed ships as it is.")
+        return checked
     total = sf.info(str(original_wav)).frames
     blended = two_pass_switch.restore_blended(groups, incumbent, folder, rate, total)
     if blended is not None:
