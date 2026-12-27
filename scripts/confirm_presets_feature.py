@@ -62,7 +62,7 @@ class Features:
     """The keys the candidate sets on top of the incumbent's config, in the order given."""
 
     def __init__(self, specs=(), known=None):
-        self.values = {key: value for key, value in map(parse_spec, specs)}
+        self.values = dict(map(parse_spec, specs))
         if self.values:
             unknown = sorted(set(self.values) - (known_keys() if known is None else set(known)))
             if unknown:

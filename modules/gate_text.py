@@ -134,7 +134,7 @@ def read_deltas(text):
     found = {}
     for part in filter(None, (piece.strip() for piece in text.split("; "))):
         name, _, body = part.partition("=")
-        found[name] = {key: value for key, value in map(_parsed, filter(DELTA_ENTRY.match, body.split(",")))}
+        found[name] = dict(map(_parsed, filter(DELTA_ENTRY.match, body.split(","))))
     return found
 
 

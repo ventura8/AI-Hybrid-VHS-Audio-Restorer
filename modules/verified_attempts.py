@@ -33,7 +33,7 @@ def attempts(audio, event, rate, copy_fill=None):
     if builder is None:
         return []
     found = builder(audio, event, rate)
-    planned = _planned_copy(audio, event, copy_fill, rate)
+    planned = _planned_copy(audio, event, copy_fill)
     return found if planned is None else found + [planned]
 
 
@@ -46,7 +46,7 @@ def _gap_attempts(audio, event, rate):
     return [item for item in found if item is not None]
 
 
-def _planned_copy(audio, event, copy_fill, rate):
+def _planned_copy(audio, event, copy_fill):
     """`audio` with a precomputed whole-tape copy written on the gap, or None."""
     if copy_fill is None:
         return None
@@ -57,7 +57,7 @@ def _planned_copy(audio, event, copy_fill, rate):
     out[start:stop] = np.asarray(copy_fill, dtype=np.float32)
     for channel in range(out.shape[1]):
         window = np.array(out[:, channel], dtype=np.float64, copy=True)
-        _level_gap(window, start, stop, "dropout", rate)
+        _level_gap(window, start, stop, "dropout")
         out[:, channel] = window.astype(np.float32)
     return out
 
@@ -161,7 +161,7 @@ def _copy_channel(out, channel, start, stop, margin, rate):
     if not _copy_window(window, start - low, stop - low, rate):
         return False
     gap = slice(start - low, stop - low)
-    _level_gap(window, start - low, stop - low, "dropout", rate)
+    _level_gap(window, start - low, stop - low, "dropout")
     out[start:stop, channel] = window[gap].astype(np.float32)
     return True
 
@@ -210,7 +210,7 @@ def _fill_one_channel(out, channel, event, rate, kernel):
     if not kernel(window, start - low, stop - low, event_repair.severity_of(event), rate):
         return False
     kind = "dropout" if event.get("type") == "dropout" else None
-    _level_gap(window, start - low, stop - low, kind, rate)
+    _level_gap(window, start - low, stop - low, kind)
     out[start:stop, channel] = window[slice(start - low, stop - low)].astype(np.float32)
     return True
 
@@ -270,9 +270,9 @@ def _declip_window(window, start, stop, severity, rate, share):
     return changed
 
 
-def _level_gap(window, start, stop, kind, rate):
+def _level_gap(window, start, stop, kind):
     """Scale a quiet click or dropout fill up to the quieter neighbour the hole guard reads."""
-    if not _level_ready(window, start, stop, kind, rate):
+    if not _level_ready(window, start, stop, kind):
         return
     target = _quiet_neighbour_rms(window, start, stop)
     found = _rms(window[start:stop])
@@ -280,7 +280,7 @@ def _level_gap(window, start, stop, kind, rate):
         window[start:stop] *= target / found
 
 
-def _level_ready(window, start, stop, kind, rate):
+def _level_ready(window, start, stop, kind):
     """Whether a gap fill can be scaled to its neighbours."""
     if kind not in ("click", "dropout") or stop <= start:
         return False

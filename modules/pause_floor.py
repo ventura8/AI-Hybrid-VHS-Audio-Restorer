@@ -695,7 +695,7 @@ def unshaped_under(folder):
     """Whether the stage ran under `folder` in this process and never on a shaped fill: the shelf's corner and cut
     (`pause_floor_shelf_hz`, `pause_floor_hf_cut_db`) then touched nothing of that render."""
     folder = Path(folder).resolve()
-    shapes = {shape for ran, shape in list(_RAN.items()) if ran.is_relative_to(folder)}
+    shapes = {shape for ran, shape in _RAN.copy().items() if ran.is_relative_to(folder)}
     return bool(shapes) and not shapes & set(SHAPED)
 
 

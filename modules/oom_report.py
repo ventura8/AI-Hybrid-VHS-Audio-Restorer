@@ -27,7 +27,7 @@ _MARKERS = (
 )
 # A traceback line or a loader's embedded diagnostic can name the exception. A filename can contain the same word.
 _MEMORY_ERROR = re.compile(
-    r"(?:^|: )[ \t]*(?:memoryerror|(?:torch\.(?:cuda\.)?)?outofmemoryerror)(?=:|; |[ \t\r]*$)",
+    r"(?:(?:^)|: )[ \t]*(?:memoryerror|(?:torch\.(?:cuda\.)?)?outofmemoryerror)(?=:|; |(?:[ \t\r]*$))",
     re.MULTILINE,
 )
 # libsndfile quotes the path before its diagnostic ("Error opening '...': Internal malloc () failed.").
@@ -46,8 +46,9 @@ _HOST_OOM = re.compile(
     r"\b(?:defaultcpuallocator|cpu|host):?\s+(?:out of memory|not enough memory)\b|\bout of memory on (?:the )?(?:cpu|host)\b"
 )
 # Match only the allocation that names the GPU. Another allocation in the same message may be NumPy's.
-_GPU_ALLOCATION = re.compile(
-    r"\b(?:unable to allocate(?: (?:memory|\d+(?:\.\d+)? *(?:bytes?|[kmgt]?i?b)))?|cannot allocate memory) on (?:the )?(?:gpu|cuda)\b"
+_GPU_ALLOCATIONS = (
+    re.compile(r"\b(?:cannot|unable to) allocate memory on (?:the )?(?:gpu|cuda)\b"),
+    re.compile(r"\bunable to allocate (?:\d[\d.]* *(?:bytes?|[kmgt]?i?b) )?on (?:the )?(?:gpu|cuda)\b"),
 )
 _CUDA_MARKERS = (
     "cuda out of memory",
@@ -145,6 +146,13 @@ def diagnostic_message(exc, known_paths=()):
     return diagnostic_text(text, known_paths)
 
 
+def _without_gpu_allocations(message):
+    """`message` without the allocations that name the GPU."""
+    for allocation in _GPU_ALLOCATIONS:
+        message = allocation.sub("", message)
+    return message
+
+
 def is_host_allocation_error(exc, known_paths=()):
     """Recognize a single host allocation error even when the OS message is localized."""
     if isinstance(exc, MemoryError) or getattr(exc, "winerror", None) in _HOST_WINERRORS:
@@ -154,7 +162,7 @@ def is_host_allocation_error(exc, known_paths=()):
     message = diagnostic_message(exc, known_paths).lower()
     if _cuda_message(message):
         # A stringified torch.OutOfMemoryError can describe this same CUDA failure.
-        message = _GPU_ALLOCATION.sub("", message.replace("outofmemoryerror", ""))
+        message = _without_gpu_allocations(message.replace("outofmemoryerror", ""))
     return text_is_allocation_failure(message)
 
 

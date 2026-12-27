@@ -118,7 +118,7 @@ def test_guard_helpers_cover_empty_and_short_slices():
     assert verified_guard.fade_samples(RATE) >= 1
     assert verified_guard._mean_power([]) == verified_guard.POWER_FLOOR
     tone = _programme()
-    assert verified_guard.span_depth(tone, (2000, 2400), RATE) >= 0.0
+    assert verified_guard.span_depth(tone, (2000, 2400)) >= 0.0
     assert verified_guard._profile_ok(tone, tone, (0, 8), RATE) is True
 
 

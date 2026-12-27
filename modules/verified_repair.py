@@ -460,7 +460,7 @@ def _joins(original, attempt, span, rate):
     """The fade first, then the unfaded write, when the span is programme rather than a hole."""
     # Crossfading against a deep mute would reintroduce the level dip.
     plain = _write_span(original, attempt, span)
-    if verified_guard.span_depth(original, span, rate) > verified_guard.HOLE_DB:
+    if verified_guard.span_depth(original, span) > verified_guard.HOLE_DB:
         return [plain]
     return [verified_guard.apply_fade(original, attempt, span, rate), plain]
 
