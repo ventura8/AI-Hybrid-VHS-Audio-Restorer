@@ -1,6 +1,7 @@
 """Short groups judged with their cluster-mates and padded with incumbent context (`modules/two_pass_cluster.py`)."""
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
