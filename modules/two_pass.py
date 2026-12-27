@@ -756,13 +756,9 @@ def _mux(work_dir, original_wav, restored, sync_method, outputs):
 @timed("stitch")
 def _restored(groups, incumbent, original_wav, folder, rate):
     """The incumbent render when every group kept it, else the groups' winners stitched."""
-    if all(group.engine == INCUMBENT for group in groups):
-        log_msg("  [Two-pass] Every group keeps the single pass: muxing the incumbent render.")
-        return incumbent.path
-    checked = two_pass_whole_gate.checked_blend(groups, incumbent)
-    if checked is not None:
-        log_msg("  [Two-pass] The blend the whole-tape check passed ships as it is.")
-        return checked
+    ready = two_pass_whole_gate.ready_render(groups, incumbent)
+    if ready is not None:
+        return ready
     total = sf.info(str(original_wav)).frames
     blended = two_pass_switch.restore_blended(groups, incumbent, folder, rate, total)
     if blended is not None:

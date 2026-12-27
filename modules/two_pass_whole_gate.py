@@ -242,6 +242,18 @@ def checked_blend(groups, incumbent):
     return path if picks == _picks(_regions(groups)) and path.is_file() else None
 
 
+def ready_render(groups, incumbent):
+    """The render the tape ships that already exists: the incumbent when every group kept it, or the blend the
+    whole-tape check passed; None when the winners are still to be stitched."""
+    if not _regions(groups):
+        log_msg("  [Two-pass] Every group keeps the single pass: muxing the incumbent render.")
+        return incumbent.path
+    checked = checked_blend(groups, incumbent)
+    if checked is not None:
+        log_msg("  [Two-pass] The blend the whole-tape check passed ships as it is.")
+    return checked
+
+
 def is_held(group, incumbent):
     """Whether `group`'s pick waits for the cumulative check."""
     return incumbent is not None and any(item[2] is group for item in incumbent.deferred)

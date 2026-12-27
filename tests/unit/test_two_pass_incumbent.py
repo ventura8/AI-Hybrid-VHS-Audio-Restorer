@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import processing, two_pass
+from modules import processing, two_pass, two_pass_parallel
 from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _fake_render, _scene, _wav
 
@@ -57,6 +57,7 @@ def _assert_synced_stitch_and_groups(tmp_path, calls):
 
 
 def _incumbent_run(tmp_path, monkeypatch, values):
+    monkeypatch.setattr(two_pass_parallel, "_render_key", str)
     original = _wav(tmp_path / "o.wav", np.sin(np.arange(4 * RATE) / 5.0))
     scenes = [_scene(0, RATE * 2, 0), _scene(RATE * 2, RATE * 4, 1, "music")]
     monkeypatch.setattr(two_pass, "_segmentation", lambda *_a: Segmentation(RATE, scenes, []))
