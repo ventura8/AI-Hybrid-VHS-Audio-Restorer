@@ -396,7 +396,7 @@ def _prefer_copy(original, event, rate, offset_db, copy_fill, held, ctx):
 
 def _clearing_copy(original, event, rate, offset_db, copy_fill, held, ctx):
     """The planned copy when it is allowed and inaudible, else `held`."""
-    planned = verified_attempts._planned_copy(original, event, copy_fill, rate)
+    planned = verified_attempts._planned_copy(original, event, copy_fill)
     seed = (original, np.inf, np.inf, np.inf)
     chosen = None if planned is None else _consider(original, planned, event, rate, offset_db, seed, ctx)
     return chosen if chosen is not None and chosen[1] <= 0.0 else held
