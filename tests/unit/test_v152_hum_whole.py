@@ -49,7 +49,8 @@ def test_hum_off_the_incumbent_keeps_its_strategy_and_stamp(tmp_path, monkeypatc
     assert _spans(strategy) == [("click", 30000, 30004)]
     assert two_pass_maps.whole_kinds() == tuple(two_pass_maps.event_repair.REPAIR_KINDS)
     monkeypatch.setattr(cfg, "TWO_PASS_WHOLE_REPAIR", False)
-    assert _rendered(monkeypatch, source, folder)[0] == STRATEGY and not two_pass_maps.whole_kinds()
+    assert _rendered(monkeypatch, source, folder)[0] == STRATEGY
+    assert not two_pass_maps.whole_kinds()
     assert stamp != _rendered(monkeypatch, source, folder)[1]
 
 

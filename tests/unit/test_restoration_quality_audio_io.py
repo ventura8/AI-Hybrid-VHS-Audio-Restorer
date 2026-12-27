@@ -37,7 +37,9 @@ def test_extract_wav_calls_ffmpeg_for_a_container(tmp_path):
     assert target.suffix == ".wav"
     # ffmpeg writes the partial beside the target, published only on success (hygiene.atomic_target).
     written = Path(run.call_args[0][0][-1])
-    assert written.parent == target.parent and written.name.startswith(f"{target.stem}.tmp.") and written.suffix == ".wav"
+    assert written.parent == target.parent
+    assert written.name.startswith(f"{target.stem}.tmp.")
+    assert written.suffix == ".wav"
 
 
 def test_windows_keep_a_tail_of_at_least_five_seconds():

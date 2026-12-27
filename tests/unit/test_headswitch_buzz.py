@@ -56,7 +56,8 @@ def test_glitches_are_found_once_per_field_at_their_own_samples(field_rate):
     assert len(instants) == len(truth)
     assert np.max(np.abs(instants - truth)) <= 2
     # The core reaches over the whole three-sample glitch.
-    assert before >= 1 and after >= 3
+    assert before >= 1
+    assert after >= 3
 
 
 @pytest.mark.parametrize("field_rate", [PAL_FIELD, NTSC_FIELD])
@@ -126,7 +127,8 @@ def test_janssen_refills_a_short_gap_from_its_context():
     damaged[20000:20004] = 1.0
     assert headswitch_buzz.janssen(damaged, 20000, 20004)
     assert np.max(np.abs(damaged[20000:20004] - clean[20000:20004])) < 0.01
-    assert np.array_equal(damaged[:20000], clean[:20000]) and np.array_equal(damaged[20004:], clean[20004:])
+    assert np.array_equal(damaged[:20000], clean[:20000])
+    assert np.array_equal(damaged[20004:], clean[20004:])
 
 
 def test_a_longer_gap_is_refilled_by_burg():
@@ -160,7 +162,8 @@ def test_the_stage_repairs_inside_the_span_only(tmp_path, monkeypatch):
     assert output != source
     before, after = sf.read(str(source))[0], sf.read(str(output))[0]
     assert np.array_equal(before[:, 1], after[:, 1])
-    assert np.array_equal(before[:start, 0], after[:start, 0]) and np.array_equal(before[end:, 0], after[end:, 0])
+    assert np.array_equal(before[:start, 0], after[:start, 0])
+    assert np.array_equal(before[end:, 0], after[end:, 0])
     inner = slice(start + RATE // 4, end - RATE // 4)
     assert _db(after[inner, 0] - clean[inner], buzz[inner]) < -20.0
 

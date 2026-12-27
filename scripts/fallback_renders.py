@@ -21,7 +21,7 @@ LOST_VERSION = re.compile(r"WARNING: region candidate \S+ failed \(")
 REASON = f"{FELL_BACK} or lost a whole-tape version"
 ESC = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 TASK = re.compile(r"\[System\] Processing Task: (.+)\.\w+\s*$")
-BATCH_DONE = re.compile(r"\[Batch\] done\s+(.+)\.\w+ in \d+ s \(log: (.*)\)\s*$")
+BATCH_DONE = re.compile(r"\[Batch\] done\s+(\S.*) in \d+ s \(log: ")
 OUTPUT_SUFFIX = re.compile(r"_[A-Za-z]+_Cleaned$")
 # The candidate logs a run folder holds, and the IA ones the driver keeps beside it (`night_renders`).
 RUN_LOGS = ("cand_*/run.log", "heldout_cand_*/run.log")
@@ -47,7 +47,7 @@ def fallen(text, children=True):
         if incomplete(line):
             found.add(clip)
             continue
-        task, done = TASK.search(line), BATCH_DONE.search(line)
+        task, done = TASK.search(line), _batch_done(line)
         if task:
             clip = task.group(1)
             found.discard(clip)
@@ -56,9 +56,15 @@ def fallen(text, children=True):
     return found
 
 
+def _batch_done(line):
+    """`(clip, its log)` of a batch parent's line for a finished file, None for any other line."""
+    match = BATCH_DONE.search(line)
+    return None if match is None else (match.group(1).rpartition(".")[0], line[match.end() :].rstrip().removesuffix(")"))
+
+
 def _batch_finished(found, done, children):
     """Updates `found` with a finished batch clip: rendered anew, unless its own log (read with `children`) fell back."""
-    clip, log = done.groups()
+    clip, log = done
     found.discard(clip)
     if children and incomplete(read_log(log)):
         found.add(clip)

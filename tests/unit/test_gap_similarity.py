@@ -123,14 +123,17 @@ def test_no_candidate_touches_the_gap_or_its_neighbourhoods():
 def test_a_window_too_short_for_the_template_scores_nothing():
     """No room for the template, or for a candidate, scores nothing."""
     starts, score = gap_similarity.scores(np.ones(500), 10, 400, 50)
-    assert starts.size == 0 and score.size == 0
+    assert starts.size == 0
+    assert score.size == 0
     starts, score = gap_similarity.scores(np.ones(3000), 1000, 2000, 100)
-    assert starts.size == 0 and score.size == 0
+    assert starts.size == 0
+    assert score.size == 0
 
 
 def test_the_crossfade_rises_from_the_edges_and_holds_one_inside():
     """The copy's weight starts near 0 at either edge and holds 1 inside."""
     weight = gap_similarity.crossfade(100, 10)
-    assert weight[0] < 0.05 and weight[-1] < 0.05
+    assert weight[0] < 0.05
+    assert weight[-1] < 0.05
     assert np.all(weight[10:90] == 1.0)
     assert np.array_equal(gap_similarity.crossfade(5, 0), np.ones(5))

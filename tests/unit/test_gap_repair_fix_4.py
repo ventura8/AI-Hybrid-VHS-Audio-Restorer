@@ -175,7 +175,8 @@ def test_a_split_gap_with_no_pick_takes_ar_on_every_channel(monkeypatch):
     split, _ = event_repair.repair_array(audio, RATE, _map([DROPOUT, CLICK]))
     assert searches == [(GAP.start, CLICK["end"])]
     alone, _ = event_repair.repair_array(audio, RATE, _map([DROPOUT]))
-    assert copies and not any(copies)
+    assert copies
+    assert not any(copies)
     assert abs(_correlation(split) - _correlation(alone)) <= 0.05
 
 

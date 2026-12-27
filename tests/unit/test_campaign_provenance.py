@@ -22,7 +22,7 @@ def test_applying_the_winner_to_the_repository_allows_resume_before_plateau(tmp_
     line = "speech.loud fill_db=3"
     argv = _campaign(tmp_path, monkeypatch) + ["--table", line, "--max-hours", "0", "--apply-to", str(config)]
     start = tuner.start_settings(tuner._parse_args(argv))
-    tuner.loop.run_and_judge.return_value = _verdicts(tuner.loop.candidate_id(start))
+    monkeypatch.setattr(tuner.loop.run_and_judge, "return_value", _verdicts(tuner.loop.candidate_id(start)))
     assert tuner.main(argv) == 0
     assert yaml.safe_load(config.read_bytes())[tuner.TABLE_KEY] == line
     assert not tuner.plateaued(tuner.loop.load_state(tmp_path / "apl", {}))

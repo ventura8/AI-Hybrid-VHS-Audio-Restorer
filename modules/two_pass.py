@@ -240,11 +240,11 @@ class Group:
     strategies: dict = field(default_factory=dict)
     gain: float = 1.0
     events: list = field(default_factory=list)
-    defect_map: dict = None
-    cathar_repair_map: dict = None
-    notch_span_map: dict = None
-    gate_defect_map: dict = None
-    source: Path = None
+    defect_map: dict | None = None
+    cathar_repair_map: dict | None = None
+    notch_span_map: dict | None = None
+    gate_defect_map: dict | None = None
+    source: Path | None = None
     pending: bool = False
     failed: bool = False
     number: int = 0

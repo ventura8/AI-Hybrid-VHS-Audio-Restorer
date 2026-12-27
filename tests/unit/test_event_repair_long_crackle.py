@@ -45,5 +45,6 @@ def test_long_crackle_reads_bounded_windows_and_writes_only_its_span():
     assert event_repair._repair_spans((frames, 1), RATE, defect_map, (fetch, store)) == 1
     assert max(fetched) <= int(event_repair.CRACKLE_BLOCK_S * RATE) + 2 * event_repair.CONTEXT_MIN_SAMPLES
     head, tail = slice(0, 2 * RATE), slice(152 * RATE, frames)
-    assert np.array_equal(out[head], audio[head]) and np.array_equal(out[tail], audio[tail])
+    assert np.array_equal(out[head], audio[head])
+    assert np.array_equal(out[tail], audio[tail])
     assert np.abs(out[clicks, 0]).mean() < np.abs(audio[clicks, 0]).mean()

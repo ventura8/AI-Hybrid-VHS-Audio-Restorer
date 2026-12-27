@@ -32,7 +32,10 @@ def test_skip_own_renders_nothing_without_the_ear_pick(tmp_path, monkeypatch):
     _decide_setup(monkeypatch, rendered)
     group = two_pass.Group((0, "speech", False, False), [_scene(0, 5 * RATE)])
     assert two_pass._decide("cathar", group, tmp_path / "s.wav", tmp_path, RATE, "cathar", True)
-    assert rendered == [] and group.engine == "cathar" and group.renders == {} and group.gain == 1.0
+    assert rendered == []
+    assert group.engine == "cathar"
+    assert group.renders == {}
+    assert group.gain == 1.0
 
 
 def test_skip_own_renders_only_the_other_engine_for_the_ear_pick(tmp_path, monkeypatch):
@@ -62,7 +65,8 @@ def test_skip_own_does_not_apply_to_another_engine(tmp_path, monkeypatch):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_RULE_DAMAGE_CATHAR", True)
     damaged = two_pass.Group((0, "speech", True, False), [_scene(0, 5 * RATE)])
     assert two_pass._decide("auto", damaged, tmp_path / "s.wav", tmp_path, RATE, "auto_pure_linear", True)
-    assert rendered == ["cathar"] and damaged.gain == pytest.approx(0.5)
+    assert rendered == ["cathar"]
+    assert damaged.gain == pytest.approx(0.5)
 
 
 def test_region_select_renders_no_group_as_a_bare_section(tmp_path, monkeypatch):
@@ -72,14 +76,16 @@ def test_region_select_renders_no_group_as_a_bare_section(tmp_path, monkeypatch)
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_REGION_SELECT", True)
     damaged = two_pass.Group((0, "speech", True, False), [_scene(0, 5 * RATE)])
     assert two_pass._decide("auto", damaged, tmp_path / "s.wav", tmp_path, RATE, "auto_pure_linear", True)
-    assert rendered == [] and damaged.engine == "auto_pure_linear"
+    assert rendered == []
+    assert damaged.engine == "auto_pure_linear"
 
 
 def test_off_with_no_other_candidate_keeps_the_incumbent_everywhere(tmp_path, monkeypatch):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENGINE_CANDIDATE", False)
     restored, groups = _incumbent_run(tmp_path, monkeypatch, {"incumbent": 2.0, "auto_pure_linear": 0.2})
     assert [g["engine"] for g in groups] == ["incumbent", "incumbent"]
-    assert Path(restored).name == "auto_pure_linear.wav" and not (tmp_path / "two_pass" / "group_00" / "auto_pure_linear.wav").exists()
+    assert Path(restored).name == "auto_pure_linear.wav"
+    assert not (tmp_path / "two_pass" / "group_00" / "auto_pure_linear.wav").exists()
 
 
 def test_off_with_the_cluster_gate_and_no_candidate_keeps_the_incumbent(tmp_path, monkeypatch):
@@ -98,4 +104,5 @@ def test_off_lets_a_preset_win_and_stitch(tmp_path, monkeypatch):
 
     monkeypatch.setattr(two_pass, "add_presets", preset)
     restored, groups = _incumbent_run(tmp_path, monkeypatch, {"incumbent": 2.0, "bright": 0.2})
-    assert [g["engine"] for g in groups] == ["bright", "bright"] and Path(restored).name == "stitched.wav"
+    assert [g["engine"] for g in groups] == ["bright", "bright"]
+    assert Path(restored).name == "stitched.wav"

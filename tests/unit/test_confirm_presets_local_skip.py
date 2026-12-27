@@ -66,7 +66,8 @@ def test_the_fingerprint_moves_with_code_config_mode_and_source(tmp_path):
         local_skip.fingerprint(state, "cfg", "cathar", src)[0],
         local_skip.fingerprint(state, "cfg", "auto", other)[0],
     ]
-    assert base not in moved and len(set(moved)) == len(moved)
+    assert base not in moved
+    assert len(set(moved)) == len(moved)
 
 
 def test_code_state_reads_the_commit_and_the_uncommitted_diff(tmp_path):
@@ -78,7 +79,8 @@ def test_code_state_reads_the_commit_and_the_uncommitted_diff(tmp_path):
     clean = local_skip.code_state(repo)
     (repo / "modules" / "a.py").write_text("x = 2\n", encoding="utf-8")
     dirty = local_skip.code_state(repo)
-    assert clean["head"] == dirty["head"] and len(clean["head"]) == 40
+    assert clean["head"] == dirty["head"]
+    assert len(clean["head"]) == 40
     assert clean["diff_sha256"] != dirty["diff_sha256"]
 
 
@@ -172,7 +174,8 @@ def test_the_driver_reuses_one_scene_tapes_across_screens(tmp_path, monkeypatch)
     local_skip.render_local(_ctx(tmp_path, ["two_pass_notch_spans"]), tmp_path / "c2", [], ["one", "two"], driver)
     assert rendered == [["one", "two"], ["two"]]
     held = json.loads((tmp_path / "c2" / local_skip.REUSED).read_text(encoding="utf-8"))
-    assert list(held) == ["one"] and held["one"]["reused"]
+    assert list(held) == ["one"]
+    assert held["one"]["reused"]
 
 
 def test_the_driver_renders_everything_for_a_refused_key(tmp_path, monkeypatch):

@@ -231,7 +231,8 @@ def test_the_resolving_runner_passes_the_resolved_command(tmp_path):
     run(["--threshold", declip_threshold.DETECTED], path, "tmp", "desc", 3.0)
     run(["--threshold", "0.95"], path, "tmp", "desc", 3.0)
     assert float(seen[0][0][-1]) == pytest.approx(0.4, abs=1e-6)
-    assert seen[1][0] == ["--threshold", "0.95"] and seen[1][2] == ("tmp", "desc", 3.0)
+    assert seen[1][0] == ["--threshold", "0.95"]
+    assert seen[1][2] == ("tmp", "desc", 3.0)
 
 
 def test_apl_repair_routes_through_the_same_helper(tmp_path, detected, monkeypatch):

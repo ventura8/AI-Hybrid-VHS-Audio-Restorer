@@ -40,7 +40,8 @@ def test_a_non_finite_sample_in_the_burg_context_leaves_the_span_alone():
 def test_a_finite_context_is_repaired():
     signal = _impulses()
     change = headswitch_buzz.repair(signal, 3850, len(signal), RATE)
-    assert change is not None and np.all(np.isfinite(change))
+    assert change is not None
+    assert np.all(np.isfinite(change))
 
 
 def test_a_refused_field_keeps_the_audio_from_before_its_fill():

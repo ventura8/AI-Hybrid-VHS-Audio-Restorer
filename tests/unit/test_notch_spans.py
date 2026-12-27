@@ -104,7 +104,8 @@ def test_a_channel_event_gates_only_its_channel():
     """An event on one channel weights only that channel."""
     weights = notch_spans.block_weights([(10, 20, (1,)), (500, 600, (0, 1))], 0, 40, 2, 5)
     assert weights[:, 0].max() == 0.0
-    assert weights[12, 1] == 1.0 and weights[2, 1] == 0.0
+    assert weights[12, 1] == 1.0
+    assert weights[2, 1] == 0.0
 
 
 def test_the_cleanup_splits_into_gated_parts(monkeypatch, tmp_path):
@@ -118,7 +119,8 @@ def test_the_cleanup_splits_into_gated_parts(monkeypatch, tmp_path):
     monkeypatch.setattr(processing, "build_post_denoise_mains_filter", lambda strategy: "mains")
     monkeypatch.setattr(processing, "build_post_denoise_crt_filter", lambda strategy: "crt")
     assert processing._post_denoise_cleanup_step("in.wav", tmp_path, strategy=strategy) == "in.wav+mains+crt"
-    assert rendered == ["mains", "crt"] and gated == ["hum", "whistle"]
+    assert rendered == ["mains", "crt"]
+    assert gated == ["hum", "whistle"]
 
 
 def test_the_cleanup_without_a_filter_returns_its_input(tmp_path):

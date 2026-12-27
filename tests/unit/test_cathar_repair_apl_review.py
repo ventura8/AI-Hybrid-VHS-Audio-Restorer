@@ -132,9 +132,12 @@ def test_a_group_runs_dehum_once_for_every_render(tmp_path, monkeypatch):
         with cathar_spans.active(_map(_event("hum", 4000, 8000)), hybrid=hybrid):
             cathar_spans.run_on_events("dehum", ["dehum", "--freq", "50"], source, tmp_path / name, "d")
         outputs.append(_read(tmp_path / name))
-    assert len(runs) == 1 and np.array_equal(outputs[0], outputs[1])
+    assert len(runs) == 1
+    assert np.array_equal(outputs[0], outputs[1])
     cached = list(hybrid["cache_dir"].iterdir())
-    assert len(cached) == 1 and cached[0].name.startswith("dehum_") and not list(tmp_path.glob("*.whole_out.wav"))
+    assert len(cached) == 1
+    assert cached[0].name.startswith("dehum_")
+    assert not list(tmp_path.glob("*.whole_out.wav"))
 
 
 def test_a_stopped_dehum_leaves_no_cache_hit(tmp_path, monkeypatch):
@@ -222,7 +225,8 @@ def test_the_hybrid_crossfades_with_azimuth_off(tmp_path, monkeypatch):
     assert not out[1000:1040].any()
     ramp = (np.arange(24, dtype=np.float32) + 0.5) / 24
     np.testing.assert_allclose(out[976:1000, 0], audio[976:1000, 0] * (1 - ramp), atol=1e-7)
-    assert np.array_equal(out[:976], audio[:976]) and np.array_equal(out[1064:], audio[1064:])
+    assert np.array_equal(out[:976], audio[:976])
+    assert np.array_equal(out[1064:], audio[1064:])
 
 
 def test_an_event_at_the_files_start_stays_all_cathars(tmp_path, monkeypatch):
@@ -242,7 +246,8 @@ def test_an_event_at_the_files_end_stays_all_cathars(tmp_path, monkeypatch):
 def test_crossfade_is_equal_gain_and_keeps_the_middle():
     old, new = np.zeros((100, 1), np.float32), np.ones((100, 1), np.float32)
     faded = cathar_spans.crossfade(old, new, 10)
-    assert np.allclose(faded[:10, 0], (np.arange(10) + 0.5) / 10) and np.allclose(faded[-10:, 0], faded[:10, 0][::-1])
+    assert np.allclose(faded[:10, 0], (np.arange(10) + 0.5) / 10)
+    assert np.allclose(faded[-10:, 0], faded[:10, 0][::-1])
     assert np.array_equal(faded[10:90], new[10:90])
     assert cathar_spans.crossfade(old, new, 0) is new
 
@@ -265,8 +270,10 @@ def test_the_cathar_engines_splice_stays_hard(tmp_path, azimuth):
 def test_the_hybrids_splice_fades_inside_the_margin(tmp_path, azimuth):
     audio, out = _spliced(tmp_path, {"cache_dir": None})
     assert np.array_equal(out[1024:1176], audio[1024:1176] + 1.0)
-    assert np.all(out[1000:1024] - audio[1000:1024] < 1.0) and np.all(out[1000:1024] - audio[1000:1024] > 0.0)
-    assert np.array_equal(out[:1000], audio[:1000]) and np.array_equal(out[1200:], audio[1200:])
+    assert np.all(out[1000:1024] - audio[1000:1024] < 1.0)
+    assert np.all(out[1000:1024] - audio[1000:1024] > 0.0)
+    assert np.array_equal(out[:1000], audio[:1000])
+    assert np.array_equal(out[1200:], audio[1200:])
 
 
 def test_protect_fades_its_edges_inside_the_margin(tmp_path, azimuth):
@@ -275,4 +282,5 @@ def test_protect_fades_its_edges_inside_the_margin(tmp_path, azimuth):
     out = _read(cathar_repair_apl.protect(produced, reference, strategy, tmp_path))
     assert np.array_equal(out[984:1116], _read(reference)[984:1116])
     assert not np.array_equal(out[960:984], _read(reference)[960:984])
-    assert np.array_equal(out[:960], _read(produced)[:960]) and np.array_equal(out[1140:], _read(produced)[1140:])
+    assert np.array_equal(out[:960], _read(produced)[:960])
+    assert np.array_equal(out[1140:], _read(produced)[1140:])

@@ -60,7 +60,9 @@ def test_a_coded_source_falls_back_to_the_count(tmp_path, monkeypatch, peak, fir
     _ffmpeg("-i", pcm, "-c:a", "aac", "-b:a", "192k", tmp_path / "source.m4a")
     wav = _extract(tmp_path / "source.m4a", tmp_path / "original.wav")
     has_clip, has_clip_any, entry = _scan_verdict(monkeypatch, wav)
-    assert entry == {"clipping_verdict": "count"} and has_clip is fires and has_clip_any is fires
+    assert entry == {"clipping_verdict": "count"}
+    assert has_clip is fires
+    assert has_clip_any is fires
 
 
 def test_an_unregistered_or_unreadable_source_falls_back_to_the_count(tmp_path, monkeypatch):
@@ -85,8 +87,10 @@ def test_a_long_source_is_read_in_four_bounded_blocks():
 
 
 def test_lossless_codecs():
-    assert clip_native.lossless("pcm_s16le") and clip_native.lossless("flac")
-    assert not clip_native.lossless("aac") and not clip_native.lossless("mp3")
+    assert clip_native.lossless("pcm_s16le")
+    assert clip_native.lossless("flac")
+    assert not clip_native.lossless("aac")
+    assert not clip_native.lossless("mp3")
     assert clip_native.source_of(None) is None
 
 

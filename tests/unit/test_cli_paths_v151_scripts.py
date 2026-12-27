@@ -116,15 +116,16 @@ def test_the_confirmation_context_confines_its_roots(tmp_path):
 
 @pytest.mark.parametrize("option", ["--work-root", "--night-root", "--incumbent-repo", "--rv2-root"])
 def test_the_confirmation_refuses_a_root_outside(tmp_path, option):
+    args = _confirm_args(tmp_path, option, OUTSIDE)
     with pytest.raises(SystemExit, match=option):
-        driver.Context(_confirm_args(tmp_path, option, OUTSIDE))
+        driver.Context(args)
 
 
 def test_the_confirmation_refuses_a_foreign_interpreter_and_a_bad_rev(tmp_path):
-    with pytest.raises(SystemExit, match="--python"):
-        driver.Context(_confirm_args(tmp_path, "--python", OUTSIDE))
-    with pytest.raises(SystemExit, match="--incumbent-rev"):
-        driver.Context(_confirm_args(tmp_path, "--incumbent-rev", "HEAD;rm"))
+    for option, value in (("--python", OUTSIDE), ("--incumbent-rev", "HEAD;rm")):
+        args = _confirm_args(tmp_path, option, value)
+        with pytest.raises(SystemExit, match=option):
+            driver.Context(args)
 
 
 def test_only_names_are_checked_where_they_select():

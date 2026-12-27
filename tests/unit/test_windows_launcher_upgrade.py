@@ -123,7 +123,8 @@ def test_a_file_that_cannot_be_replaced_undoes_the_upgrade(app, new):
     # Python opens files without delete sharing, so Windows refuses to move this one.
     with open(app / "modules" / "a.py", encoding="utf-8"):
         result = _run(new, app)
-    assert result.returncode == 1 and "previous files were put back" in result.stderr
+    assert result.returncode == 1
+    assert "previous files were put back" in result.stderr
     assert _snapshot(app) == before
     assert _run(new, app).returncode == 0
 
@@ -131,7 +132,8 @@ def test_a_file_that_cannot_be_replaced_undoes_the_upgrade(app, new):
 def test_a_failed_setup_keeps_the_app_from_running_and_is_resumed(app, new):
     (app / "fail_setup").touch()
     failed = _run(new, app)
-    assert failed.returncode == 1 and "RAN" not in failed.stdout
+    assert failed.returncode == 1
+    assert "RAN" not in failed.stdout
     assert not (app / "start.bat").exists()
     (app / "fail_setup").unlink()
     assert "RAN" in _run(new, app).stdout
@@ -188,21 +190,24 @@ def test_a_running_app_is_left_alone(app, new):
         running.stdout.readline()
         result = _run(new, app)
         running.communicate(b"\n")
-    assert result.returncode == 1 and "the app is running" in result.stderr
+    assert result.returncode == 1
+    assert "the app is running" in result.stderr
     assert _snapshot(app) == before
 
 
 def test_a_second_installer_waits_its_turn(app, new):
     with open(app / ".install.lock", "w", encoding="utf-8"):
         result = _run(new, app)
-    assert result.returncode == 1 and "another copy of this installer" in result.stderr
+    assert result.returncode == 1
+    assert "another copy of this installer" in result.stderr
 
 
 def test_a_git_checkout_is_refused(new, tmp_path):
     (tmp_path / ".git").mkdir()
     (tmp_path / "config.yaml").write_text("mine", encoding="utf-8")
     result = _run(new, tmp_path)
-    assert result.returncode == 1 and "git checkout" in result.stderr
+    assert result.returncode == 1
+    assert "git checkout" in result.stderr
     assert _snapshot(tmp_path) == {"config.yaml": b"mine"}
 
 
@@ -212,7 +217,8 @@ def test_a_folder_named_by_the_user_loses_nothing_of_another_project(new, tmp_pa
     (tmp_path / "modules/a.py").write_text("another program", encoding="utf-8")
     before = _snapshot(tmp_path)
     result = _run(new, tmp_path)
-    assert result.returncode == 1 and "holds other files" in result.stderr
+    assert result.returncode == 1
+    assert "holds other files" in result.stderr
     assert _snapshot(tmp_path) == before
 
 

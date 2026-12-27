@@ -79,7 +79,8 @@ def test_the_streamed_depop_writes_the_whole_channel_bytes(
 
 def test_the_margins_cover_every_window_a_span_reads():
     """The decision margin is on the block grid and wider than isolation, guard and prominence reach past a span."""
-    assert impulse_repair.WINDOW_MARGIN % BLOCK == 0 and impulse_repair.DECISION_CHUNK % BLOCK == 0
+    assert impulse_repair.WINDOW_MARGIN % BLOCK == 0
+    assert impulse_repair.DECISION_CHUNK % BLOCK == 0
     reach = impulse_repair.ISOLATION_WINDOW_SAMPLES + impulse_repair.MAX_SPAN_SAMPLES + impulse_repair.MERGE_SAMPLES
     assert impulse_repair.WINDOW_MARGIN > reach + impulse_repair.PROMINENCE_WINDOW_SAMPLES + impulse_repair.GUARD_SAMPLES
     assert impulse_repair.REPAIR_BEHIND >= impulse_repair.CONTEXT_SAMPLES + impulse_repair.AR_ORDER

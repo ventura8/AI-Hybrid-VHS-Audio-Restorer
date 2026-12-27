@@ -56,7 +56,8 @@ def test_off_or_without_events_hands_back_the_same_objects(tmp_path, monkeypatch
     monkeypatch.setattr(cfg, "TWO_PASS_CATHAR_REPAIR_FOR_APL", True)
     for empty in ({}, {"cathar_repair_map": _map()}, {"cathar_repair_map": _map(_event("buzz", 1, 9))}, None):
         result = cathar_repair_apl.apply_when_needed(source, tmp_path, empty)
-        assert result[0] is source and result[1] is empty
+        assert result[0] is source
+        assert result[1] is empty
     assert not (tmp_path / "cathar_repair").exists()
 
 
@@ -104,7 +105,8 @@ def test_only_the_repair_stages_run_and_declip_stays_confined(tmp_path, switch, 
 def test_the_handed_strategy_is_a_copy_naming_the_repaired_spans(tmp_path, switch, halving):
     _audio_in, _out, strategy, handed = _repaired_three(tmp_path, switch)
     assert [event["type"] for event in handed["cathar_repaired_map"]["events"]] == ["click", "clip"]
-    assert "cathar_repaired_map" not in strategy and len(halving) == 4
+    assert "cathar_repaired_map" not in strategy
+    assert len(halving) == 4
 
 
 def test_a_dense_crackle_run_is_bounded_without_fading_at_internal_cuts(tmp_path, switch):
@@ -131,7 +133,8 @@ def test_a_dropout_runs_inpaint_on_its_span(tmp_path, switch, halving):
         source, tmp_path, {"cathar_repair_map": _map(_event("dropout", RATE, RATE + 80))}
     )
     assert repaired != source
-    assert halving[0][0] == "inpaint" and "--start-ms" in halving[0]
+    assert halving[0][0] == "inpaint"
+    assert "--start-ms" in halving[0]
 
 
 def test_switched_off_stages_leave_the_source(tmp_path, switch, halving):

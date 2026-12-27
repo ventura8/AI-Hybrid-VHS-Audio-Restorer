@@ -52,8 +52,9 @@ def test_a_cpu_run_raises_a_start_failure_at_once(monkeypatch):
     threads = []
     monkeypatch.setattr(utils, "run_command_with_progress", _raise_start_failure)
     monkeypatch.setattr(utils, "log_msg", lambda *args, **kwargs: None)
+    builder = _builder(threads)
     with pytest.raises(subprocess.CalledProcessError):
-        utils.attempt_cpu_run_with_retry(_builder(threads), 8, total_duration=1.0)
+        utils.attempt_cpu_run_with_retry(builder, 8, total_duration=1.0)
     assert threads == [8]
     assert not utils._retry_with_fewer_threads(subprocess.CalledProcessError(SIGNED, ["ffmpeg"]), 8)
 
@@ -61,8 +62,9 @@ def test_a_cpu_run_raises_a_start_failure_at_once(monkeypatch):
 def test_a_gpu_run_raises_a_start_failure_at_once(monkeypatch):
     sizes = []
     monkeypatch.setattr(utils, "run_command_with_progress", _raise_start_failure)
+    builder = _builder(sizes)
     with pytest.raises(subprocess.CalledProcessError):
-        utils.attempt_run_with_retry(_builder(sizes), 8)
+        utils.attempt_run_with_retry(builder, 8)
     assert sizes == [8]
 
 
@@ -73,7 +75,8 @@ def test_the_start_failure_is_reset_per_file():
     assert not process_start.seen()
     process_start.note()
     process_start.end_file(True)
-    assert not process_start.seen() and not process_start._file
+    assert not process_start.seen()
+    assert not process_start._file
 
 
 def test_a_tracked_file_counts_only_its_own_start_failure(monkeypatch):
@@ -89,10 +92,13 @@ def test_a_tracked_file_counts_only_its_own_start_failure(monkeypatch):
     monkeypatch.setattr(app.separator_cache, "release", lambda: None)
     monkeypatch.setattr(app.run_status, "begin_file", lambda index: None)
     monkeypatch.setattr(app.run_status, "end_file", lambda: None)
-    assert not app._restore_tracked(0, Path("a.mp4"), "cpu") and process_start.seen()
+    assert not app._restore_tracked(0, Path("a.mp4"), "cpu")
+    assert process_start.seen()
     monkeypatch.setattr(process_start, "_seen", [])
-    assert not app._restore_tracked(1, Path("b.mp4"), "cpu") and not process_start.seen()
-    assert app._restore_tracked(2, Path("c.mp4"), "cpu") and not process_start.seen()
+    assert not app._restore_tracked(1, Path("b.mp4"), "cpu")
+    assert not process_start.seen()
+    assert app._restore_tracked(2, Path("c.mp4"), "cpu")
+    assert not process_start.seen()
 
 
 def _stop_by(monkeypatch, stop):
@@ -131,14 +137,16 @@ def test_a_stop_during_the_backoff_ends_the_retries(monkeypatch):
 
     start, calls = _codes(UNSIGNED, 0)
     assert process_start.retrying(start, "ffmpeg", log=lambda text: None, sleep=sleep) == UNSIGNED
-    assert len(calls) == 1 and len(sleeps) == 3
+    assert len(calls) == 1
+    assert len(sleeps) == 3
 
 
 def test_a_stop_during_the_commit_wait_ends_the_retries(monkeypatch):
     monkeypatch.setattr(process_start, "nap", lambda seconds, sleep: True)
     monkeypatch.setattr(process_start, "wait_for_commit", lambda sleep: monkeypatch.setattr(process_owner, "REFUSING", True))
     start, calls = _codes(UNSIGNED, 0)
-    assert process_start.retrying(start, "ffmpeg", log=lambda text: None) == UNSIGNED and len(calls) == 1
+    assert process_start.retrying(start, "ffmpeg", log=lambda text: None) == UNSIGNED
+    assert len(calls) == 1
 
 
 def test_a_nap_that_ends_while_stopping_says_so(monkeypatch):
@@ -158,7 +166,8 @@ def test_a_popen_short_of_commit_is_a_start_failure_and_retried():
         return item
 
     assert process_start.is_start_failure(error)
-    assert process_start.retrying(start, "ffmpeg", log=lambda text: None, sleep=lambda s: None) == 0 and not queue
+    assert process_start.retrying(start, "ffmpeg", log=lambda text: None, sleep=lambda s: None) == 0
+    assert not queue
 
 
 def test_another_oserror_is_raised_at_once():
@@ -198,13 +207,15 @@ def _seed(paths):
 def test_an_unscored_step_removes_its_stale_derived_files(tmp_path):
     trips = tmp_path / "ia_confirm_trips.txt"
     _seed([trips])
-    assert not plumbing.write_summary(tmp_path / "ia_summary.json", 4, 0, stale=(trips,)) and not trips.exists()
+    assert not plumbing.write_summary(tmp_path / "ia_summary.json", 4, 0, stale=(trips,))
+    assert not trips.exists()
     verdict, local_trips = tmp_path / "local_verdict.json", tmp_path / "local_confirm_trips.txt"
     _seed([verdict, local_trips])
     ctx = SimpleNamespace(log=lambda text: None, step_failures=[])
     assert driver.write_verdict(ctx, [], 3, verdict, stale=(local_trips,)) is None
     assert ctx.step_failures == ["local_verdict scored 0/3"]
-    assert not verdict.exists() and not local_trips.exists()
+    assert not verdict.exists()
+    assert not local_trips.exists()
 
 
 def test_an_unscored_holdout_removes_its_stale_files(monkeypatch, tmp_path):
@@ -234,4 +245,5 @@ def test_an_unscored_rv2_step_removes_its_stale_reference(monkeypatch, tmp_path)
     ctx = SimpleNamespace(candidate=tmp_path, log=lambda text: None, step_failures=[])
     driver.step_rv2(ctx, tmp_path, "t", [], SimpleNamespace(max_clips=0, only=None))
     assert ctx.step_failures == ["rv2 scored 0/1"]
-    assert not reference.exists() and not (tmp_path / "rv2_summary.json").exists()
+    assert not reference.exists()
+    assert not (tmp_path / "rv2_summary.json").exists()

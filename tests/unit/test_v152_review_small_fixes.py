@@ -88,7 +88,8 @@ def test_no_warning_when_off_or_working():
     with patch.object(cfg, "TWO_PASS_REPAIR_BEFORE_PRINT", True), patch.object(cfg, "TWO_PASS_DEFECT_REPAIR", True):
         with patch.object(two_pass_maps, "log_msg") as log2:
             two_pass_maps._warn_idle_repair_before_print()
-    assert not log.called and not log2.called
+    assert not log.called
+    assert not log2.called
 
 
 def _target(tmp_path):
@@ -101,4 +102,5 @@ def test_rbp_in_the_suppressor_name_only_when_on(tmp_path):
     assert off == reference_suppress.target_for(tmp_path / "r.wav", tmp_path, {"a": 1})
     with patch.object(reference_suppress, "TWO_PASS_REPAIR_BEFORE_PRINT", True):
         on = _target(tmp_path)
-    assert on != off and isinstance(on, Path)
+    assert on != off
+    assert isinstance(on, Path)

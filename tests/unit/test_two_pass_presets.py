@@ -145,7 +145,8 @@ def test_preset_render_entry_point(tmp_path, monkeypatch):
     monkeypatch.setenv("AI_RESTORE_EVENT_LOG", str(tmp_path))
     load_child_config(monkeypatch, presets.write_overlay(tmp_path, {}, {}))
     assert preset_render.main([str(tmp_path / "s.wav"), str(tmp_path), "cathar", str(strategy), "3.5"]) == 0
-    assert calls["args"][2:] == ("cathar", {"mode": "cathar"}, 3.5) and calls["watched"]
+    assert calls["args"][2:] == ("cathar", {"mode": "cathar"}, 3.5)
+    assert calls["watched"]
     assert "AI_RESTORE_EVENT_LOG" not in os.environ
     assert presets.read_result(tmp_path) == (tmp_path / "r.wav").resolve()
 
@@ -174,11 +175,13 @@ def _presets_on(monkeypatch, tmp_path, fail=(), missing=()):
     monkeypatch.setattr(two_pass, "_engine_available", lambda engine: engine not in missing)
 
     def fake_child(source, preset_dir, _engine, strategy, overlay_path, stage_cache):
-        assert overlay_path == Path(preset_dir) / presets.OVERLAY_NAME and stage_cache.name == "stage_cache"
+        assert overlay_path == Path(preset_dir) / presets.OVERLAY_NAME
+        assert stage_cache.name == "stage_cache"
         name = Path(preset_dir).name.removeprefix("preset_")
         if name in fail:
             raise RuntimeError("child died")
-        assert (Path(preset_dir) / presets.OVERLAY_NAME).is_file() and strategy["mode"]
+        assert (Path(preset_dir) / presets.OVERLAY_NAME).is_file()
+        assert strategy["mode"]
         out = Path(preset_dir) / f"{name}.wav"
         data, rate = sf.read(str(source))
         sf.write(str(out), data, rate, subtype="FLOAT")
@@ -198,7 +201,8 @@ def test_a_failed_or_unavailable_preset_is_left_out(tmp_path, monkeypatch, capsy
     _restored, groups = _incumbent_run(tmp_path, monkeypatch, {"incumbent": 2.0, "auto_pure_linear": 0.2, "apl_v10": 0.1})
     assert [group["engine"] for group in groups] == ["auto_pure_linear", "auto_pure_linear"]
     out = capsys.readouterr().out
-    assert "preset apl_v10 failed" in out and "not installed" in out
+    assert "preset apl_v10 failed" in out
+    assert "not installed" in out
 
 
 def test_no_candidates_runs_no_child(tmp_path, monkeypatch):

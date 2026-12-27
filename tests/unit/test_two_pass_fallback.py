@@ -64,14 +64,16 @@ def _failing(monkeypatch, module, name, error, when=lambda *_a: True):
 def _assert_whole_tape_kept(shipped):
     assert shipped["path"] == shipped["root"] / "incumbent" / f"{APL}.wav"
     assert shipped["sync"] == "shift"
-    assert len(shipped["fallbacks"]) == 1 and "the whole tape" in shipped["fallbacks"][0]
+    assert len(shipped["fallbacks"]) == 1
+    assert "the whole tape" in shipped["fallbacks"][0]
     assert not [name for name in two_pass_fallback.DELIVERY_FILES if (shipped["root"] / name).exists()]
 
 
 @SCHEDULES
 def test_without_an_error_both_groups_take_the_region(ship, parallel):
     shipped = ship(parallel)
-    assert shipped["path"].name == "blended.wav" and shipped["fallbacks"] == []
+    assert shipped["path"].name == "blended.wav"
+    assert shipped["fallbacks"] == []
     assert _engines(shipped) == [REGION, REGION]
 
 
@@ -81,7 +83,8 @@ def test_a_failed_group_gate_keeps_the_incumbent_for_that_group_only(ship, monke
     shipped = ship(parallel)
     assert _engines(shipped) == ["incumbent", REGION]
     assert shipped["path"].name == "blended.wav"
-    assert len(shipped["fallbacks"]) == 1 and "ValueError: bad reading); G1 " in shipped["fallbacks"][0]
+    assert len(shipped["fallbacks"]) == 1
+    assert "ValueError: bad reading); G1 " in shipped["fallbacks"][0]
 
 
 def test_a_failed_group_gate_beside_the_whole_file_check_keeps_the_incumbent(ship, monkeypatch):
@@ -96,7 +99,8 @@ def test_a_failed_cluster_gate_keeps_the_incumbent_for_that_cluster_only(ship, m
     _failing(monkeypatch, two_pass_incumbent, "_gate_cluster", OSError("no span"), lambda members, *_a: members[0].number == 1)
     shipped = ship(parallel)
     assert _engines(shipped) == ["incumbent", REGION]
-    assert len(shipped["fallbacks"]) == 1 and "G1 " in shipped["fallbacks"][0]
+    assert len(shipped["fallbacks"]) == 1
+    assert "G1 " in shipped["fallbacks"][0]
 
 
 @SCHEDULES
@@ -145,8 +149,10 @@ def test_a_failed_group_leaves_the_held_picks_and_is_cut_again(tmp_path, monkeyp
     monkeypatch.setattr(two_pass, "cut_incumbent", lambda _wav, _group, path, _rate: path)
     two_pass_fallback.keep_failed([group, other], incumbent, RATE)
     assert [held[2] for held in incumbent.deferred] == [other]
-    assert group.renders == {"incumbent": tmp_path / "g" / "incumbent.wav"} and group.engine == "incumbent"
-    assert not group.failed and not group.pending
+    assert group.renders == {"incumbent": tmp_path / "g" / "incumbent.wav"}
+    assert group.engine == "incumbent"
+    assert not group.failed
+    assert not group.pending
 
 
 def test_a_delivery_file_that_stays_is_logged(tmp_path, monkeypatch):
@@ -155,7 +161,8 @@ def test_a_delivery_file_that_stays_is_logged(tmp_path, monkeypatch):
     monkeypatch.setattr(two_pass_fallback, "log_msg", lambda text, **_kw: lines.append(text))
     incumbent = SimpleNamespace(path="clean", strategy={})
     assert two_pass_fallback.whole_tape("pass 2", ValueError("x"), incumbent, tmp_path) == ("clean", None)
-    assert len(lines) == 2 and "could not remove blended.wav" in lines[1]
+    assert len(lines) == 2
+    assert "could not remove blended.wav" in lines[1]
 
 
 @pytest.fixture(name="old_keys")
@@ -178,7 +185,8 @@ def test_old_group_keys_render_no_group_under_region_selection(ship, old_keys, m
     monkeypatch.setattr(two_pass, "run", lambda _mode, *args: run(mode, *args))
     notes = [line for line in ship(parallel)["lines"] if "No effect with two_pass_region_select" in line]
     assert set(old_keys) == {"o.wav"}
-    assert len(notes) == 1 and "two_pass_engine_candidate, two_pass_engine_ear_pick" in notes[0]
+    assert len(notes) == 1
+    assert "two_pass_engine_candidate, two_pass_engine_ear_pick" in notes[0]
 
 
 @pytest.mark.parametrize("region, keys, noted", [(True, False, False), (False, True, False), (True, True, True)])
@@ -224,7 +232,8 @@ def test_an_error_inside_the_ear_reaches_only_its_group(ship, monkeypatch, paral
 
 def test_a_failed_preparation_leaves_no_delivery_file_of_an_earlier_run(ship, monkeypatch):
     root = ship(True)["root"]
-    assert (root / "groups.json").exists() and (root / "blended.wav").exists()
+    assert (root / "groups.json").exists()
+    assert (root / "blended.wav").exists()
     _failing(monkeypatch, two_pass, "_early_groups", ValueError("bad cut"))
     _assert_whole_tape_kept(ship(True))
 
@@ -236,7 +245,8 @@ def test_a_failed_whole_tape_check_ships_no_unchecked_version(ship, monkeypatch,
     _failing(monkeypatch, two_pass_whole_gate, "_blend_trips", ValueError("unreadable blend"))
     shipped = ship(parallel)
     assert _engines(shipped) == ["incumbent", "incumbent"]
-    assert len(shipped["fallbacks"]) == 1 and "the whole-tape check failed" in shipped["fallbacks"][0]
+    assert len(shipped["fallbacks"]) == 1
+    assert "the whole-tape check failed" in shipped["fallbacks"][0]
 
 
 def test_out_of_memory_in_the_whole_tape_check_fails_the_file(ship, monkeypatch):

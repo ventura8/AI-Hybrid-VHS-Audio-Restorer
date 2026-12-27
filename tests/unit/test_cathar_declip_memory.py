@@ -110,8 +110,9 @@ def test_a_declip_out_of_memory_fails_the_file_on_a_solo_run(tmp_path, monkeypat
         with pytest.raises(memory_guard.UnrecoverableOutOfMemory) as caught:
             cathar._cathar_declip_step(source, tmp_path)
     assert caught.value.__cause__ is failure
+    wrapped = _wrapped(caught.value)
     with pytest.raises(RuntimeError, match="two-pass group render failed"):
-        memory_guard.reraise_unrecoverable(_wrapped(caught.value))
+        memory_guard.reraise_unrecoverable(wrapped)
 
 
 def _wrapped(inner):

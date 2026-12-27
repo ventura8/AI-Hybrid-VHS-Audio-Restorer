@@ -70,7 +70,8 @@ def test_no_clip_passes_the_input_through(declip):
     audio = _programme(3.0, 1).astype(np.float32)
     whole, confined, chunks = declip(audio)
     assert chunks == []
-    assert np.array_equal(whole, audio) and np.array_equal(confined, whole)
+    assert np.array_equal(whole, audio)
+    assert np.array_equal(confined, whole)
 
 
 def test_sparse_clips_at_off_grid_offsets(declip):
@@ -88,7 +89,8 @@ def test_clips_within_a_second_of_the_file_edges(declip):
     _clip_burst(audio, 0.3001, 0.015)
     _clip_burst(audio, 3.6123, 0.02, channels=(0,))
     whole, confined, chunks = declip(audio)
-    assert chunks[0][0] == 0 and chunks[-1][1] == audio.shape[0]
+    assert chunks[0][0] == 0
+    assert chunks[-1][1] == audio.shape[0]
     assert np.array_equal(confined, whole)
 
 

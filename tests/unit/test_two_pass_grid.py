@@ -111,7 +111,8 @@ def test_at_another_render_rate_the_length_is_exact_and_nothing_drifts(tmp_path,
     with mock.patch.object(two_pass.cfg, "TWO_PASS_CROSSFADE_S", crossfade):
         out = two_pass.stitch(groups, TAPE, TOTAL, tmp_path / "s.wav", 800)
     data, rate = sf.read(str(out), dtype="float32", always_2d=True)
-    assert rate == RATE_OUT and len(data) == int(round(TOTAL * RATE_OUT / TAPE))
+    assert rate == RATE_OUT
+    assert len(data) == int(round(TOTAL * RATE_OUT / TAPE))
     expected = 0.5 * np.sin(2 * np.pi * 3.0 * np.arange(len(data)) / RATE_OUT)
     # One render sample of the 3 Hz sine is under 1.1e-4: every output sample sits within a sample of its tape time.
     np.testing.assert_allclose(data[:, 0], expected, atol=2.5e-4)

@@ -214,7 +214,8 @@ def test_splice_keeps_the_repair_only_inside_its_range():
 
 def test_splice_handles_mono_and_a_range_at_the_start():
     out = physical_repair.splice_ranges(np.zeros(100), np.ones(100), [(0.0, 0.002)], 8000)
-    assert out[0] > 0.0 and out[99] == 0.0
+    assert out[0] > 0.0
+    assert out[99] == 0.0
 
 
 def test_splice_repairs_an_event_at_the_file_edges_in_full():
@@ -244,7 +245,8 @@ def test_click_event_runs_decrackle_inside_its_range_on_a_click_free_file(tmp_pa
     mock_inpaint.assert_not_called()
     data, _ = sf.read(str(result))
     assert np.all(data[slice(2000, 4000)] == 0.5)
-    assert np.all(data[slice(0, 1900)] == 0.0) and np.all(data[slice(4100, rate)] == 0.0)
+    assert np.all(data[slice(0, 1900)] == 0.0)
+    assert np.all(data[slice(4100, rate)] == 0.0)
 
 
 def test_dropout_event_inpaints_inside_its_range_only(tmp_path):
@@ -259,7 +261,9 @@ def test_dropout_event_inpaints_inside_its_range_only(tmp_path):
     ):
         result = physical_repair.apply_when_needed(source, tmp_path, strategy=strategy)
     data, _ = sf.read(str(result))
-    assert np.all(data[slice(4000, 4400)] == 0.25) and data[100] == 0.0 and data[7000] == 0.0
+    assert np.all(data[slice(4000, 4400)] == 0.25)
+    assert data[100] == 0.0
+    assert data[7000] == 0.0
 
 
 def test_an_event_stage_the_plan_ran_is_not_run_again(quiet_wav, tmp_path):

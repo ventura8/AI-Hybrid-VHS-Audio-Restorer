@@ -70,7 +70,8 @@ def test_own_span_keeps_each_source_variant_audio_after_all_writes(tmp_path):
 def test_candidate_paths_escape_windows_device_names(tmp_path, name):
     path = tpc._candidate_path(tmp_path, name)
     path.write_bytes(b"safe")
-    assert path.is_file() and path.name.startswith("_.")
+    assert path.is_file()
+    assert path.name.startswith("_.")
 
 
 def test_source_preset_keeps_the_cluster_reference(tmp_path, monkeypatch):
@@ -95,7 +96,8 @@ def test_clusters_and_candidates_keep_first_appearance():
 
 def test_context_pads_to_the_window_and_moves_the_rest_past_the_tape_start():
     before, after = tpc.context_bounds((RATE, 4 * RATE), 3 * RATE, RATE, 100 * RATE)
-    assert before == (0, RATE) and after == (4 * RATE, 4 * RATE + 11 * RATE)
+    assert before == (0, RATE)
+    assert after == (4 * RATE, 4 * RATE + 11 * RATE)
     assert tpc.context_bounds((0, 16 * RATE), 16 * RATE, RATE, 100 * RATE) == ((0, 0), (16 * RATE, 16 * RATE))
 
 
@@ -107,7 +109,8 @@ def test_resampled_and_fit():
 def test_incumbent_context_reads_the_render_at_its_own_rate(tmp_path):
     wav = _wav(tmp_path / "i.wav", np.arange(2 * 2 * RATE) / (4.0 * RATE), 2 * RATE)
     data = tpc.incumbent_mono(wav, RATE, RATE + 100, RATE)
-    assert len(data) == 100 and abs(data[50] - 0.5 - 50 / (2.0 * RATE)) < 0.01
+    assert len(data) == 100
+    assert abs(data[50] - 0.5 - 50 / (2.0 * RATE)) < 0.01
 
 
 def test_cluster_mates_are_judged_together_and_share_the_winner(tmp_path, monkeypatch):
@@ -119,8 +122,11 @@ def test_cluster_mates_are_judged_together_and_share_the_winner(tmp_path, monkey
     monkeypatch.setattr(judge, "judge", lambda s, r: seen.append((sf.info(str(s)).frames, Path(r).name)) or _verdict(values[Path(r).stem]))
     two_pass._gate_short([a, b], original, incumbent, RATE)
     assert {length for length, _name in seen} == {2 * 6 * RATE + 3 * RATE}
-    assert a.engine == "cathar" and b.engine == "incumbent" and b.gain == 1.0
-    assert not a.pending and not b.pending
+    assert a.engine == "cathar"
+    assert b.engine == "incumbent"
+    assert b.gain == 1.0
+    assert not a.pending
+    assert not b.pending
 
 
 def test_a_lone_short_group_is_padded_with_incumbent_context(tmp_path, monkeypatch):
@@ -141,7 +147,8 @@ def test_the_switch_is_off_by_default_and_keeps_the_per_group_gate(tmp_path, mon
     with mock.patch.object(tpc, "judge_cluster") as clustered:
         _restored, groups = _incumbent_run(tmp_path, monkeypatch, {"incumbent": 2.0, "auto_pure_linear": 0.2})
     clustered.assert_not_called()
-    assert (tmp_path / "two_pass" / "group_00" / "incumbent.wav").exists() and not (tmp_path / "two_pass" / "group_00" / "cluster").exists()
+    assert (tmp_path / "two_pass" / "group_00" / "incumbent.wav").exists()
+    assert not (tmp_path / "two_pass" / "group_00" / "cluster").exists()
     assert [g["engine"] for g in groups] == ["auto_pure_linear", "auto_pure_linear"]
 
 
@@ -149,7 +156,8 @@ def test_the_run_gates_short_groups_by_cluster(tmp_path, monkeypatch):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_CLUSTER_GATE", True)
     with mock.patch.object(tpc, "judge_cluster", wraps=tpc.judge_cluster) as gated:
         _restored, groups = _incumbent_run(tmp_path, monkeypatch, {"incumbent": 2.0, "auto_pure_linear": 0.2})
-    assert gated.call_count == 2 and [g["engine"] for g in groups] == ["auto_pure_linear", "auto_pure_linear"]
+    assert gated.call_count == 2
+    assert [g["engine"] for g in groups] == ["auto_pure_linear", "auto_pure_linear"]
 
 
 def test_the_switch_off_gates_each_group_alone(tmp_path, monkeypatch):
@@ -163,7 +171,8 @@ def test_apply_choice_keeps_the_incumbent_without_the_render(tmp_path):
     group = two_pass.Group((0,), [], renders={"cathar": tmp_path / "c.wav"})
     span = _wav(tmp_path / "s.wav", np.ones(10))
     assert two_pass.apply_choice(group, "auto_pure_linear", span, two_pass.Incumbent(span, {"m": 1})) == "incumbent"
-    assert group.engine == "incumbent" and group.renders["incumbent"] == span
+    assert group.engine == "incumbent"
+    assert group.renders["incumbent"] == span
 
 
 def test_a_one_scene_tape_never_reaches_the_cluster_gate_and_writes_nothing(tmp_path):

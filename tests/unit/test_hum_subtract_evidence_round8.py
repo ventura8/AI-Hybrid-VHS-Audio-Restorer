@@ -84,7 +84,8 @@ def test_hum_through_programme_pauses_is_evidence():
     clock = _time(20.0)
     speech = 0.05 * (np.sin(2 * np.pi * 0.4 * clock) > 0) * np.sin(2 * np.pi * 440.0 * clock)
     reading = hum_subtract.tape_evidence(_series(50.0, 0.003, 1.0, 20.0) + speech + _noise(seconds=20.0), RATE, 50.0)
-    assert reading is not None and reading[0] == pytest.approx(50.0, abs=0.01)
+    assert reading is not None
+    assert reading[0] == pytest.approx(50.0, abs=0.01)
 
 
 def _stereo_tape(tmp_path, left, right):
@@ -115,7 +116,8 @@ def test_a_span_on_the_other_channel_at_the_same_time_is_not_evidence(tmp_path):
     edge = defect_span_apply.Span(0, whole, (0,), meta={"mains_hz": 50.0})
     beside = defect_span_apply.Span(0, whole, (1,), meta={"mains_hz": 50.0})
     evidence = hum_subtract.file_evidence(path, [edge, beside], None)
-    assert not evidence.near(edge, 0) and not evidence.near(edge, 1)
+    assert not evidence.near(edge, 0)
+    assert not evidence.near(edge, 1)
 
 
 def _consecutive(length, count):

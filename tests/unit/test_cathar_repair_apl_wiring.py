@@ -95,8 +95,10 @@ def _group(tmp_path):
 
 def test_off_a_group_carries_no_map(tmp_path):
     group = _group(tmp_path)
-    assert group.defect_map is None and group.cathar_repair_map is None
-    assert two_pass_maps.stamp_maps(group) == [] and two_pass_maps.with_maps(group, {}) == {}
+    assert group.defect_map is None
+    assert group.cathar_repair_map is None
+    assert two_pass_maps.stamp_maps(group) == []
+    assert two_pass_maps.with_maps(group, {}) == {}
 
 
 def test_on_a_group_carries_the_cathar_map_alone(tmp_path, monkeypatch):

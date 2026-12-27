@@ -80,7 +80,8 @@ def test_layout_matches_the_roll():
 def test_failed_shift_removes_the_temporary_file(tmp_path):
     out = tmp_path / "out.wav"
     assert not stream_shift.shift_file(tmp_path / "missing.wav", out, 0)
-    assert not out.exists() and not (tmp_path / "out.tmp.wav").exists()
+    assert not out.exists()
+    assert not (tmp_path / "out.tmp.wav").exists()
 
 
 def test_shift_failure_raises_alignment_error(tmp_path):

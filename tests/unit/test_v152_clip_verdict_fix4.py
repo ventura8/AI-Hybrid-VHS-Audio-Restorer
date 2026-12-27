@@ -34,7 +34,8 @@ def _extract(tmp_path, monkeypatch, verdict):
 @pytest.mark.parametrize("verdict", ["count", "analog"])
 def test_keys_off_write_no_sidecar_and_probe_nothing(tmp_path, monkeypatch, verdict):
     _source_path, wav, probe = _extract(tmp_path, monkeypatch, verdict)
-    assert wav.exists() and not clip_native.sidecar(wav).exists()
+    assert wav.exists()
+    assert not clip_native.sidecar(wav).exists()
     probe.assert_not_called()
     assert sorted(path.name for path in tmp_path.iterdir()) == ["original.wav", "source.wav"]
 

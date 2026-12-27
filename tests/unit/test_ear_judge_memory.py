@@ -101,7 +101,8 @@ def test_a_float64_pair_is_copied_unless_handed_over():
     output = _render(source.astype(np.float32), 219, 6).astype(np.float64)
     kept = (source.copy(), output.copy())
     audio_io.aligned_pair(source, output, RATE)
-    assert np.array_equal(source, kept[0]) and np.array_equal(output, kept[1])
+    assert np.array_equal(source, kept[0])
+    assert np.array_equal(output, kept[1])
     handed = audio_io.aligned_pair(source, output, RATE, owned=True)
     assert all(np.array_equal(a, b) for a, b in zip(handed[:2], _copying_aligned_pair(*kept, RATE)[:2]))
 

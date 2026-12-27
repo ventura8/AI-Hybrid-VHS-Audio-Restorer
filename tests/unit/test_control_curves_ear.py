@@ -43,7 +43,8 @@ def test_the_ear_classes_rise_with_the_floor(monkeypatch):
     monkeypatch.setattr(hiss_floor, "L_CRIT_DB", 86.8)
     timeline = _floors([-140.0, -60.0, -20.0])
     classes = control_curves.audibility_classes(timeline, "ear")
-    assert classes[50] == "inaudible" and classes[250] == "loud"
+    assert classes[50] == "inaudible"
+    assert classes[250] == "loud"
     order = [control_curves.AUDIBILITY_CLASSES.index(name) for name in classes[::100]]
     assert order == sorted(order)
 

@@ -170,12 +170,12 @@ def test_float_pcm_ordinary_failure_keeps_original_stem(float_writer, message):
 
 @pytest.mark.parametrize("title", ["MemoryError", "CUDA out of memory", "Cannot allocate memory"])
 @pytest.mark.parametrize("two_paths", [False, True])
-def test_resume_keeps_readable_stem_when_filename_mentions_memory(tmp_path, float_writer, stem, title, two_paths):
+def test_resume_keeps_readable_stem_when_filename_mentions_memory(tmp_path, float_writer, stem, monkeypatch, title, two_paths):
     """Windows can deny replacement while the existing PCM_16 file remains readable."""
     output = tmp_path / f".temp_work_{title}" / "denoised" / "clean.wav"
     output.parent.mkdir(parents=True)
     output.write_bytes(b"pcm16")
-    processing._existing_denoised_output.return_value = output
+    monkeypatch.setattr(processing._existing_denoised_output, "return_value", output)
     temp_path = output.with_name(f"{output.stem}.float.tmp{output.suffix}")
     error = (
         PermissionError(errno.EACCES, "Permission denied", str(temp_path), None, str(output))
@@ -202,7 +202,7 @@ def test_subprocess_command_filename_is_not_mistaken_for_oom(waits, stem):
 def test_denoise_resume_retries_interrupted_conversion(monkeypatch, float_writer, stem, stage):
     """The first invocation produced a clean stem before running out of RAM."""
     source, output = Path("input.wav"), Path("out/clean.wav")
-    processing._existing_denoised_output.side_effect = [None, output]
+    monkeypatch.setattr(processing._existing_denoised_output, "side_effect", [None, output])
     denoise = Mock(return_value=output)
     monkeypatch.setattr(processing, "_denoise_whole", denoise)
     float_writer.side_effect = [MemoryError(), None]
@@ -226,7 +226,9 @@ def test_separation_resume_finishes_only_unconverted_stems(monkeypatch, float_wr
         converted.add(path)
 
     float_writer.side_effect = write
-    processing.sf.info.side_effect = lambda name: SimpleNamespace(subtype="FLOAT" if Path(name) in converted else "PCM_16")
+    monkeypatch.setattr(
+        processing.sf.info, "side_effect", lambda name: SimpleNamespace(subtype="FLOAT" if Path(name) in converted else "PCM_16")
+    )
     monkeypatch.setattr(processing, "_verify_separation_output", Mock(return_value=pair))
     with pytest.raises(MemoryError):
         processing._resolve_separation_result(Path("out"), source, pair)

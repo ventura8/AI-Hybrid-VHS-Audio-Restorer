@@ -61,7 +61,8 @@ def test_run_or_routes(tmp_path):
     """Each model goes to its wrapper; off runs the fallback."""
     with patch("modules.dfn_denoise.denoise_or", return_value="dfn") as dfn:
         assert model_switch.run_or("deepfilternet3", "in.wav", tmp_path, lambda: "own", 18.0) == "dfn"
-    assert dfn.call_args.args[1] == tmp_path / "dfn3_denoised" and dfn.call_args.args[3] == 18.0
+    assert dfn.call_args.args[1] == tmp_path / "dfn3_denoised"
+    assert dfn.call_args.args[3] == 18.0
     with patch("modules.historical_music_denoise.denoise_or", return_value="hist"):
         assert model_switch.run_or("historical_music", "in.wav", tmp_path, lambda: "own", 18.0) == "hist"
     assert model_switch.run_or("", "in.wav", tmp_path, lambda: "own", 18.0) == "own"

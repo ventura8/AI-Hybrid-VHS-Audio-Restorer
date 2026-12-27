@@ -53,7 +53,8 @@ def _error_db(repaired, clean, channel, span=SPLIT):
 def test_the_split_gap_is_picked_once_for_every_channel(seed, monkeypatch):
     calls = []
     _repair(_damaged(_clean(seed)), monkeypatch, True, calls)
-    assert len(calls) == 1 and calls[0] is not None
+    assert len(calls) == 1
+    assert calls[0] is not None
 
 
 @pytest.mark.parametrize("seed", range(3))

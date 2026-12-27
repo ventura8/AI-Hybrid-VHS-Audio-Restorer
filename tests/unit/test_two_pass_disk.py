@@ -42,7 +42,8 @@ def test_the_estimate_matches_the_measured_tape():
 
 def test_a_short_drive_warns_with_the_numbers(logged):
     ((level, text),) = logged(NEED - 1)
-    assert level == "WARNING" and "2 channel(s), 3 whole-tape renders" in text
+    assert level == "WARNING"
+    assert "2 channel(s), 3 whole-tape renders" in text
 
 
 def test_enough_room_says_nothing(logged):
@@ -66,7 +67,8 @@ def test_an_unreadable_drive_never_fails_the_file(logged, monkeypatch, tmp_path)
 
 def test_group_renders_count_without_region_selection(group_engines, monkeypatch):
     monkeypatch.setattr(two_pass_disk.cfg, "TWO_PASS_CANDIDATES", ["apl_v10"])
-    assert group_engines is None and two_pass_disk.whole_tape_renders() == 4
+    assert group_engines is None
+    assert two_pass_disk.whole_tape_renders() == 4
 
 
 def test_the_check_runs_before_pass_two(tmp_path, monkeypatch):

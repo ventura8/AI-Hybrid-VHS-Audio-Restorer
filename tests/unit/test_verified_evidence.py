@@ -123,7 +123,8 @@ def test_settling_a_click_only_interpolates_its_post_sample(monkeypatch):
 
     def fill(window, start, stop, order):
         assert len(window) < 1024
-        assert stop - start == 1 and order == 16
+        assert stop - start == 1
+        assert order == 16
         window[:] = 0.75
         return True
 

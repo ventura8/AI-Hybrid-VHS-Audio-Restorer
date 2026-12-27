@@ -49,7 +49,8 @@ def test_a_step_stays_inside_its_bound():
     table[CELL]["noise_bias"] = 3.0
     assert tcc.stepped(table, CELL, "noise_bias", 1) is None
     down = tcc.stepped(table, CELL, "noise_bias", -1)
-    assert down[CELL]["noise_bias"] == 2.75 and table[CELL]["noise_bias"] == 3.0
+    assert down[CELL]["noise_bias"] == 2.75
+    assert table[CELL]["noise_bias"] == 3.0
     table[CELL]["fill_db"] = 11.0
     assert tcc.stepped(table, CELL, "fill_db", 1)[CELL]["fill_db"] == 12.0
 
@@ -58,7 +59,8 @@ def test_a_cell_offers_each_knob_up_and_down():
     moves = tcc.cell_moves(tcc.SWITCHES, CELL)
     assert len(moves) == 6
     lines = sorted(settings[tcc.TABLE_KEY] for settings in moves.values())
-    assert "speech.audible noise_bias=0.25" in lines and "speech.audible gain_floor_db=-3" in lines
+    assert "speech.audible noise_bias=0.25" in lines
+    assert "speech.audible gain_floor_db=-3" in lines
     assert all(settings["two_pass_control_curves"] for settings in moves.values())
 
 
@@ -118,8 +120,11 @@ def test_a_round_judges_the_cell_and_moves_the_cursor(monkeypatch, tmp_path):
     args = SimpleNamespace(engine="apl", ranking={}, floors=None, corpus_guard=None)
     state = tcc.fresh_state(dict(tcc.SWITCHES))
     assert tcc.run_cell_round(args, {"t": "t.mp4"}, tmp_path, state, 1) is False
-    assert len(calls["settle"][1]) == 7 and calls["report"]
-    assert state["rounds"][-1]["cell"] == list(tcc.CELLS[0]) and state["cell"] == 1 and state["number"] == 1
+    assert len(calls["settle"][1]) == 7
+    assert calls["report"]
+    assert state["rounds"][-1]["cell"] == list(tcc.CELLS[0])
+    assert state["cell"] == 1
+    assert state["number"] == 1
 
 
 def test_a_round_on_a_cell_at_its_bounds_judges_nothing(monkeypatch, tmp_path):
@@ -127,7 +132,8 @@ def test_a_round_on_a_cell_at_its_bounds_judges_nothing(monkeypatch, tmp_path):
     monkeypatch.setattr(tcc, "cell_moves", lambda *a: {})
     state = tcc.fresh_state({})
     assert tcc.run_cell_round(SimpleNamespace(), {}, tmp_path, state, 4) is False
-    assert "settle" not in calls and state["quiet"] == 1
+    assert "settle" not in calls
+    assert state["quiet"] == 1
 
 
 def _sets(tmp_path, tapes, clips):
@@ -187,8 +193,10 @@ def test_a_state_from_another_loop_starts_fresh(monkeypatch, tmp_path):
     tapes, corpus = _sets(tmp_path, {"t": "t.mp4"}, {"c": "c.mp4"})
     args = tcc._parse_args(["--tapes", str(tapes), "--corpus", str(corpus), "--start", '{"k": 1}'])
     state = tcc._prepare(args, tmp_path)
-    assert state["cell"] == 0 and state["incumbent"] == {"k": 1, **tcc.SWITCHES}
-    assert args.ranking == {"r": 1} and args.corpus_guard == "guard"
+    assert state["cell"] == 0
+    assert state["incumbent"] == {"k": 1, **tcc.SWITCHES}
+    assert args.ranking == {"r": 1}
+    assert args.corpus_guard == "guard"
 
 
 def test_the_time_budget_sets_a_deadline_only_when_asked():

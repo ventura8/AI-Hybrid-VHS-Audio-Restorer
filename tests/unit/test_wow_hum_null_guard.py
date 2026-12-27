@@ -94,7 +94,8 @@ def test_sinusoidal_near_rate_null_is_refused(seconds, mains, seed):
 
 def _assert_refused_on_slope_alone(z, slope, lag):
     """z and the lag pass, and `_follows` still refuses: the slope is the reason."""
-    assert z >= wow_hum.MIN_Z and abs(lag) <= wow_hum.MAX_LAG_S
+    assert z >= wow_hum.MIN_Z
+    assert abs(lag) <= wow_hum.MAX_LAG_S
     assert not wow_hum._follows(z, slope, lag)
 
 
@@ -116,7 +117,8 @@ def test_a_late_hum_is_refused_by_the_lag_alone(seconds, monkeypatch):
     """A 40 ms late hum passes z and the slope: the lag check is what refuses it, and a wider one accepts it."""
     track, mono = _delayed_hum(seconds, 0.04)
     z, slope, lag = _reading(track, mono)[1]
-    assert z >= wow_hum.MIN_Z and wow_correct.SLOPE_RANGE[0] <= slope <= wow_correct.SLOPE_RANGE[1]
+    assert z >= wow_hum.MIN_Z
+    assert wow_correct.SLOPE_RANGE[0] <= slope <= wow_correct.SLOPE_RANGE[1]
     assert abs(lag) > wow_hum.MAX_LAG_S
     assert "lag" in wow_hum.hum_refusal(track, mono, RATE)
     monkeypatch.setattr(wow_hum, "MAX_LAG_S", 0.05)

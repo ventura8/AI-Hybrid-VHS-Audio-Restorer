@@ -46,7 +46,8 @@ def test_a_skipped_input_is_counted_not_failed(monkeypatch, tmp_path):
 
     monkeypatch.setattr(driver, "run", run)
     driver.render_folder(ctx, folder, tmp_path, "cfg", ["a", "b"])
-    assert not ctx.render_failures and ctx.render_skips == {"cand": ["b"]}
+    assert not ctx.render_failures
+    assert ctx.render_skips == {"cand": ["b"]}
     assert json.loads((tmp_path / "render_skips.json").read_text(encoding="utf-8")) == {"cand": ["b"]}
     driver.stop_on_render_failures(ctx)
     assert any("1 input(s) skipped" in line for line in lines)
@@ -74,7 +75,8 @@ def test_a_missing_output_without_a_skip_line_stays_a_failure(monkeypatch, tmp_p
     ctx, _ = _ctx(tmp_path)
     monkeypatch.setattr(driver, "run", _fake_run([], ["b"]))
     driver.render_folder(ctx, tmp_path / "cand", tmp_path, "cfg", ["a", "b"])
-    assert ctx.render_failures == ["cand"] and not ctx.render_skips
+    assert ctx.render_failures == ["cand"]
+    assert not ctx.render_skips
 
 
 def test_a_failing_exit_with_every_output_present_stays_a_failure(monkeypatch, tmp_path):
@@ -89,7 +91,9 @@ def test_a_clean_render_records_nothing(monkeypatch, tmp_path):
     monkeypatch.setattr(driver, "run", _fake_run(["a", "b"], [], code=0))
     driver.render_folder(ctx, tmp_path / "cand", tmp_path, "cfg", ["a", "b"])
     skips.report(ctx)
-    assert not ctx.render_failures and not ctx.render_skips and not [line for line in lines if "skipped" in line]
+    assert not ctx.render_failures
+    assert not ctx.render_skips
+    assert not [line for line in lines if "skipped" in line]
 
 
 def test_skipped_names_reads_only_the_named_inputs_skip_lines(tmp_path):

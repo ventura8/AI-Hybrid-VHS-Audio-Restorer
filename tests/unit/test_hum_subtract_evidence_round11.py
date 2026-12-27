@@ -30,13 +30,15 @@ def _drifting(seconds, drift_hz, harmonics, level=None):
 
 def test_ten_minutes_of_hum_drifting_one_and_a_half_percent_is_evidence(tmp_path):
     reading = _span_reading(tmp_path, _drifting(600.0, 1.5, (1, 2, 3)) + _noise(600.0))
-    assert reading is not None and reading[0] == pytest.approx(50.0, abs=0.05)
+    assert reading is not None
+    assert reading[0] == pytest.approx(50.0, abs=0.05)
 
 
 def test_hum_drifting_to_the_tracking_limit_is_evidence(tmp_path):
     """3 % end to end (1.5 Hz either side of the middle): round 10 read the far frames 8-13 dB low and refused it."""
     reading = _span_reading(tmp_path, _drifting(600.0, 3.0, (1, 2, 3)) + _noise(600.0))
-    assert reading is not None and reading[0] == pytest.approx(50.0, abs=0.05)
+    assert reading is not None
+    assert reading[0] == pytest.approx(50.0, abs=0.05)
 
 
 def test_a_drifting_buzz_whose_level_wanders_is_evidence(tmp_path):

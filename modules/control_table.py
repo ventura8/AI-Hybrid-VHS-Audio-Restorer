@@ -33,7 +33,7 @@ def calculation_stamp(table):
 
 def default_table():
     """The shipped table: every (route, audibility) cell at offset 0 on every knob."""
-    return {cell: {knob: 0.0 for knob in KNOBS} for cell in CELLS}
+    return {cell: dict.fromkeys(KNOBS, 0.0) for cell in CELLS}
 
 
 def bounded(table):

@@ -65,15 +65,25 @@ def _readable(path):
     return plain_copy(path) if path.is_file() and is_rf64(path) else path
 
 
+def _remove(paths):
+    for path in paths:
+        path.unlink(missing_ok=True)
+
+
 @contextlib.contextmanager
 def cathar_files(input_wav, output_wav=None):
     """Yields the path cathar should read for `input_wav` (a plain copy when it is RF64); once the block succeeds,
     `output_wav`, when given, is rewritten as RF64 if cathar wrapped its sizes."""
-    readable = _readable(Path(input_wav))
+    source = Path(input_wav)
+    readable = _readable(source)
+    copies = [] if readable == source else [readable]
     try:
         yield readable
-    finally:
-        if readable != Path(input_wav):
-            readable.unlink(missing_ok=True)
-    if output_wav is not None:
-        widen(output_wav)
+    except BaseException:
+        _remove(copies)
+        raise
+    else:
+        # The copy goes first: the rewrite needs its disk space.
+        _remove(copies)
+        if output_wav is not None:
+            widen(output_wav)

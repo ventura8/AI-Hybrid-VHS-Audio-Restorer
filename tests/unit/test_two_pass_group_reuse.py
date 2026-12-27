@@ -121,7 +121,8 @@ def test_a_seeded_preset_folder_survives_and_its_steps_are_skipped(tmp_path):
     assert two_pass_reuse.seeded(engine_dir)
     calls = []
     two_pass_reuse.guarded(engine_dir, "preset-digest", _rendering(engine_dir, calls))
-    assert not calls and (engine_dir / "out.wav").read_text(encoding="utf-8") == "seeded"
+    assert not calls
+    assert (engine_dir / "out.wav").read_text(encoding="utf-8") == "seeded"
     assert not (engine_dir / two_pass_reuse.SEED_MARKER).exists()
     assert two_pass_reuse.reusable(engine_dir, "preset-digest")
 

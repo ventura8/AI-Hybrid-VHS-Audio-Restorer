@@ -137,7 +137,8 @@ def test_off_the_check_decides_each_group_at_once(tmp_path, monkeypatch):
 
     monkeypatch.setattr(judge, "judge", fake)
     assert two_pass.gate(group, folder / "s.wav", folder, incumbent, RATE) == "cathar"
-    assert not incumbent.deferred and "whole_cathar" in seen
+    assert not incumbent.deferred
+    assert "whole_cathar" in seen
     two_pass_whole_gate.resolve([group], incumbent, RATE)
     assert not any(stem.startswith("cumulative_") for stem in seen)
 

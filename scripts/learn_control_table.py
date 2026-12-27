@@ -197,14 +197,19 @@ def _level_refusal(entries, knob, level, min_wins):
     return f"{len(clean)} pure group(s) at {level:+g}, {wins} wins, need {min_wins} and a positive median"
 
 
+def _levels(entries, kind, knob):
+    """The offset of `knob` in every entry marked `kind`."""
+    return [entry["offsets"].get(knob, 0.0) for entry in entries if entry[kind]]
+
+
 def _pure_levels(entries, knob, sign):
     """The offsets of `knob` with `sign` (+1 or -1) that pure evidence holds, weakest first."""
-    return sorted({level for entry in entries if entry["pure"] and (level := entry["offsets"].get(knob, 0.0)) * sign > 0}, key=abs)
+    return sorted({level for level in _levels(entries, "pure", knob) if level * sign > 0}, key=abs)
 
 
 def _weakest_block(entries, knob, sign):
     """The weakest offset of `knob` with `sign` that any evidence (pure or not) was blocked at, or None."""
-    blocked = [level for entry in entries if entry["blocked"] and (level := entry["offsets"].get(knob, 0.0)) * sign > 0]
+    blocked = [level for level in _levels(entries, "blocked", knob) if level * sign > 0]
     return min(blocked, key=abs) if blocked else None
 
 

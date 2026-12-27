@@ -80,7 +80,8 @@ def test_the_rate_is_read_once(tmp_path, monkeypatch):
     monkeypatch.setattr(hum_subtract.sf, "info", lambda name: calls.append(name) or real(name))
     evidence = hum_subtract.file_evidence(path, found, None)
     _all_near(evidence, found)
-    assert len(calls) == 1 and evidence.sample_rate() == RATE
+    assert len(calls) == 1
+    assert evidence.sample_rate() == RATE
 
 
 def test_the_evidence_pickles_and_estimates_alike(tmp_path):
@@ -88,7 +89,8 @@ def test_the_evidence_pickles_and_estimates_alike(tmp_path):
     evidence = hum_subtract.file_evidence(path, found, None)
     expected = _all_near(evidence, found)
     loaded = pickle.loads(pickle.dumps(evidence))
-    assert loaded.cache == evidence.cache and not loaded.span_locks
+    assert loaded.cache == evidence.cache
+    assert not loaded.span_locks
     assert _all_near(loaded, found) == expected
     fresh = pickle.loads(pickle.dumps(hum_subtract.file_evidence(path, found, None)))
     assert _all_near(fresh, found) == expected

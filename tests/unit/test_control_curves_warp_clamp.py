@@ -46,4 +46,5 @@ def test_no_warp_keeps_the_corrected_edges():
     timeline.warp = None
     times = np.arange(0, 2 * CUT, 64) / RATE
     low, high = control_curves._piece_rows(timeline, times)
-    assert set(np.unique(low)) == {0.5, 150.5} and set(np.unique(high)) == {49.5, 199.5}
+    assert set(np.unique(low)) == {0.5, 150.5}
+    assert set(np.unique(high)) == {49.5, 199.5}

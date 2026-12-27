@@ -68,7 +68,8 @@ def test_verified_hum_survives_marking(monkeypatch):
     switches = config.TWO_PASS_PRESETS["planned_cathar"]["overrides"]
     strategy = _mapped(monkeypatch, "hum", switches)
     found = verified._map_of(verified._marked(strategy))
-    assert found and found["events"][0]["type"] == "hum"
+    assert found
+    assert found["events"][0]["type"] == "hum"
     assert "defect_map" not in strategy
 
 

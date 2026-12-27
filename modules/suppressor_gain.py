@@ -153,7 +153,7 @@ def with_upgrades(settings):
     """`settings` with each upgrade switched on as a 1.0 entry, so the output's name carries it; as they are with none.
     The soft guard enters only where it acts: switched on with the cepstral or the OM-LSA upgrade."""
     chosen = upgrades()
-    return {**settings, **{name: 1.0 for name in chosen}, **_soft_entries(chosen)}
+    return {**settings, **dict.fromkeys(chosen, 1.0), **_soft_entries(chosen)}
 
 
 def _soft_entries(chosen):

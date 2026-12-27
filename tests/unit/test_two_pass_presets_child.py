@@ -69,7 +69,9 @@ def test_child_command_and_env_leave_the_parent_environment_alone(tmp_path, monk
     monkeypatch.setenv("PYTHONPATH", "elsewhere")
     monkeypatch.delenv(presets.STAGE_CACHE_ENV, raising=False)
     cmd = presets.child_command(tmp_path / "s.wav", tmp_path, "cathar", None)
-    assert cmd[1:3] == ["-m", "modules.preset_render"] and cmd[-1] == "" and cmd[-3] == "cathar"
+    assert cmd[1:3] == ["-m", "modules.preset_render"]
+    assert cmd[-1] == ""
+    assert cmd[-3] == "cathar"
     assert presets.child_command(tmp_path / "s.wav", tmp_path, "cathar", 2)[-1] == "2.0"
     env = presets.child_env(tmp_path / "config.yaml", tmp_path / "cache")
     assert env["PYTHONPATH"].split(os.pathsep) == [str(presets.repo_root()), "elsewhere"]
@@ -96,7 +98,10 @@ def test_config_env_names_the_first_config_path(tmp_path, monkeypatch):
 def test_overlay_coerces_tuples_paths_and_numpy(tmp_path):
     raw = {"a": (1, 2), "b": Path("x/y"), "c": np.float32(1.5), "d": np.arange(2), "e": {"f": {3}}}
     data = yaml.safe_load(presets.write_overlay(tmp_path, raw, {}).read_text(encoding="utf-8"))
-    assert data["a"] == [1, 2] and data["b"] == str(Path("x/y")) and data["c"] == 1.5 and data["d"] == [0, 1]
+    assert data["a"] == [1, 2]
+    assert data["b"] == str(Path("x/y"))
+    assert data["c"] == 1.5
+    assert data["d"] == [0, 1]
     assert data["e"] == {"f": [3]}
 
 
@@ -104,9 +109,14 @@ def test_strategy_round_trip_keeps_types(tmp_path):
     strategy = {"t": (1, (2.0, "x")), "p": Path("a/b"), "n": np.float64(0.5), "i": np.int32(3), "arr": np.arange(3), 4: [None, True]}
     presets.dump_strategy(strategy, tmp_path / "s.json")
     back = presets.load_strategy(tmp_path / "s.json")
-    assert back["t"] == (1, (2.0, "x")) and back["p"] == Path("a/b") and back[4] == [None, True]
-    assert isinstance(back["n"], np.float64) and back["n"] == pytest.approx(0.5) and back["i"].dtype == np.int32
-    assert isinstance(back["arr"], np.ndarray) and back["arr"].tolist() == [0, 1, 2]
+    assert back["t"] == (1, (2.0, "x"))
+    assert back["p"] == Path("a/b")
+    assert back[4] == [None, True]
+    assert isinstance(back["n"], np.float64)
+    assert back["n"] == pytest.approx(0.5)
+    assert back["i"].dtype == np.int32
+    assert isinstance(back["arr"], np.ndarray)
+    assert back["arr"].tolist() == [0, 1, 2]
 
 
 def test_two_preset_children_share_a_stage_cache_key_environment(tmp_path):

@@ -92,15 +92,15 @@ def probe(job):
     for name, function in [("identity", lambda m: m), *transforms(tone_safe_module(tone_path)).items()]:
         margin, line_hz, lines, whine = base if name == "identity" else reading(function(mono))
         rows.append(
-            dict(
-                label=label,
-                transform=name,
-                margin=margin,
-                line_hz=line_hz,
-                base_line_margin=lines.get(top),
-                whine=whine,
-                lines=" ".join(f"{k:g}:{v:+.2f}" for k, v in sorted(lines.items())),
-            )
+            {
+                "label": label,
+                "transform": name,
+                "margin": margin,
+                "line_hz": line_hz,
+                "base_line_margin": lines.get(top),
+                "whine": whine,
+                "lines": " ".join(f"{k:g}:{v:+.2f}" for k, v in sorted(lines.items())),
+            }
         )
     return rows
 

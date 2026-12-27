@@ -142,21 +142,24 @@ def test_fetch_refuses_a_non_https_url(monkeypatch):
     plain = dl.DFN_URL.replace("https://", "http://")
     monkeypatch.setattr(dl, "PINNED_URLS", frozenset((plain,)))
     asked = _serve(monkeypatch, {plain: b"x"})
+    pin = _sha(b"x")
     with pytest.raises(SystemExit, match="not one of the pinned URLs"):
-        dl.fetch(plain, _sha(b"x"))
+        dl.fetch(plain, pin)
     assert not asked
 
 
 def test_fetch_checks_the_hash(monkeypatch):
     _serve(monkeypatch, {dl.DFN_URL: b"data"})
     assert dl.fetch(dl.DFN_URL, _sha(b"data")) == b"data"
+    other = _sha(b"other")
     with pytest.raises(SystemExit, match="refusing to keep it"):
-        dl.fetch(dl.DFN_URL, _sha(b"other"))
+        dl.fetch(dl.DFN_URL, other)
 
 
 def test_write_pinned_refuses_a_moved_member(tmp_path):
+    pins = {"a": _sha(b"y")}
     with pytest.raises(SystemExit, match="refusing to keep it"):
-        dl.write_pinned(tmp_path / "t", {"a": b"x"}, {"a": _sha(b"y")})
+        dl.write_pinned(tmp_path / "t", {"a": b"x"}, pins)
 
 
 def test_provision_dfn_fetches_then_reuses(monkeypatch, tmp_path):

@@ -40,7 +40,8 @@ def test_arnndn_out_samples_warns_on_unpadded_fallback(tmp_path):
     assert "last ~10 ms may hold non-finite samples" in message
     assert mock_log.call_args.kwargs["level"] == "WARNING"
     graph = modules.filters._build_arnndn_filter_string("model.rnnn", highpass_freq=0, enable_adeclick=False, out_samples=None)
-    assert "apad" not in graph and "atrim" not in graph
+    assert "apad" not in graph
+    assert "atrim" not in graph
 
 
 def _real_cb_model():

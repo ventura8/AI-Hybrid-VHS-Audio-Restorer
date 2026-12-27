@@ -42,14 +42,17 @@ def test_off_builds_and_loads_for_every_call(fake, monkeypatch, tmp_path):
     monkeypatch.setattr(separator_cache.cfg, "SEPARATOR_CACHE_ENABLE", False)
     processing._loaded_separator(tmp_path / "a", "m.ckpt")
     processing._loaded_separator(tmp_path / "b", "m.ckpt")
-    assert fake.built == 2 and separator_cache.size() == 0
+    assert fake.built == 2
+    assert separator_cache.size() == 0
 
 
 def test_on_reuses_the_loaded_model_aimed_at_each_calls_folder(fake, monkeypatch, tmp_path):
     monkeypatch.setattr(separator_cache.cfg, "SEPARATOR_CACHE_ENABLE", True)
     first = processing._loaded_separator(tmp_path / "a", "m.ckpt")
     second = processing._loaded_separator(tmp_path / "b", "m.ckpt")
-    assert first is second and fake.built == 1 and first.loaded == ["m.ckpt"]
+    assert first is second
+    assert fake.built == 1
+    assert first.loaded == ["m.ckpt"]
     assert second.output_dir == str(tmp_path / "b") == second.model_instance.output_dir
     assert (tmp_path / "b").is_dir()
 
@@ -58,11 +61,13 @@ def test_the_threshold_is_set_per_call_and_the_key_holds_at_most_two(fake, monke
     monkeypatch.setattr(separator_cache.cfg, "SEPARATOR_CACHE_ENABLE", True)
     whole = processing._loaded_separator(tmp_path / "a", "m.ckpt")
     chunk = processing._loaded_separator(tmp_path / "a", "m.ckpt", normalization_threshold=1.0)
-    assert chunk is whole and fake.built == 1
+    assert chunk is whole
+    assert fake.built == 1
     assert whole.normalization_threshold == 1.0 == whole.model_instance.normalization_threshold
     other = processing._loaded_separator(tmp_path / "a", "n.ckpt")
     third = processing._loaded_separator(tmp_path / "a", "o.ckpt")
-    assert len({id(whole), id(other), id(third)}) == 3 and separator_cache.size() == separator_cache.MAX_ENTRIES
+    assert len({id(whole), id(other), id(third)}) == 3
+    assert separator_cache.size() == separator_cache.MAX_ENTRIES
     assert processing._loaded_separator(tmp_path / "c", "m.ckpt") is not whole
 
 
@@ -79,7 +84,8 @@ def test_a_separation_that_raises_drops_the_separator(monkeypatch, tmp_path):
     separator.separate = broken
     with pytest.raises(RuntimeError, match="CUDA error"):
         separator_cache.separate(separator, "x.wav")
-    assert separator_cache.size() == 0 and freed == [1]
+    assert separator_cache.size() == 0
+    assert freed == [1]
     assert processing._loaded_separator(tmp_path / "a", "m.ckpt") is not separator
     separator.separate = lambda path: [path]
     assert separator_cache.separate(separator, "y.wav") == ["y.wav"]
@@ -104,7 +110,8 @@ def test_release_frees_the_device_and_is_a_no_op_when_empty(monkeypatch):
     monkeypatch.setattr(separator_cache.cfg, "SEPARATOR_CACHE_ENABLE", True)
     separator_cache.get(("k",), "unused", object)
     separator_cache.release()
-    assert emptied == [1] and separator_cache.size() == 0
+    assert emptied == [1]
+    assert separator_cache.size() == 0
 
 
 def test_release_without_torch(monkeypatch):

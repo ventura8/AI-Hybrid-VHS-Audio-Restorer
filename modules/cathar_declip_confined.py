@@ -89,11 +89,10 @@ def run(runner, threshold, call, input_wav):
     clips, total, rate = cathar_declip_chunks.scan_clips(input_wav, threshold, SCAN_BLOCK)
     wav_blocks.copy_float(input_wav, call[1])
     chunks = chunk_bounds(clips, total, rate)
-    if not chunks:
-        return chunks
-    with sf.SoundFile(str(call[1]), "r+") as out:
-        for span in chunks:
-            _declip_chunk(runner, call, out, span, threshold)
+    if chunks:
+        with sf.SoundFile(str(call[1]), "r+") as out:
+            for span in chunks:
+                _declip_chunk(runner, call, out, span, threshold)
     return chunks
 
 

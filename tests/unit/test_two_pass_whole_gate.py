@@ -60,8 +60,10 @@ def _assert_stitched_and_removed(calls, tmp_path):
 def test_a_group_window_trip_the_whole_file_does_not_show_ships_the_group(tmp_path, monkeypatch):
     group, incumbent, calls = _setup(tmp_path, monkeypatch, _whole(1.1))
     assert two_pass.gate(group, tmp_path / "s.wav", tmp_path, incumbent, RATE) == "cathar"
-    assert group.engine == "cathar" and group.gain == pytest.approx(2.0, rel=1e-3)
-    assert calls.count("inc") == 1 and calls.count("whole_cathar") == 1
+    assert group.engine == "cathar"
+    assert group.gain == pytest.approx(2.0, rel=1e-3)
+    assert calls.count("inc") == 1
+    assert calls.count("whole_cathar") == 1
     _assert_stitched_and_removed(calls, tmp_path)
 
 
@@ -75,7 +77,8 @@ def test_a_trip_the_whole_file_also_shows_refuses_the_group(tmp_path, monkeypatc
 def test_off_the_gate_reads_no_whole_file(tmp_path, monkeypatch):
     group, incumbent, calls = _setup(tmp_path, monkeypatch, _group_readings(), on=False)
     assert two_pass.gate(group, tmp_path / "s.wav", tmp_path, incumbent, RATE) == "incumbent"
-    assert "inc" not in calls and not (tmp_path / "whole_cathar.wav").exists()
+    assert "inc" not in calls
+    assert not (tmp_path / "whole_cathar.wav").exists()
 
 
 def test_the_whole_incumbent_is_read_once_per_tape(tmp_path, monkeypatch):

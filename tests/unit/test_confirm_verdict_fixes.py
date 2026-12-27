@@ -47,7 +47,8 @@ def test_a_step_file_is_written_fresh_and_marked_only_on_success(ctx, monkeypatc
     out.write_text("P  speech  trips 9 material 9 / 9  {}\n# step complete\n", encoding="utf-8")
     _calls(monkeypatch, code=1)
     assert driver.confirm_trips(ctx, tmp_path / "reports", out) == 1
-    assert "material 9" not in out.read_text(encoding="utf-8") and tally.STEP_COMPLETE not in out.read_text(encoding="utf-8")
+    assert "material 9" not in out.read_text(encoding="utf-8")
+    assert tally.STEP_COMPLETE not in out.read_text(encoding="utf-8")
     _calls(monkeypatch, code=0)
     driver.confirm_trips(ctx, tmp_path / "reports", out)
     assert out.read_text(encoding="utf-8").splitlines()[-1] == tally.STEP_COMPLETE

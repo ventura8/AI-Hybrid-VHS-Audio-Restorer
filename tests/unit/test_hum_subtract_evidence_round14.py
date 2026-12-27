@@ -76,4 +76,5 @@ def test_pickling_copies_the_cache_under_the_guard():
     evidence.lock = Watch()
     state = evidence.__getstate__()
     assert Watch.held == [True]
-    assert state["cache"] == evidence.cache and state["cache"] is not evidence.cache
+    assert state["cache"] == evidence.cache
+    assert state["cache"] is not evidence.cache

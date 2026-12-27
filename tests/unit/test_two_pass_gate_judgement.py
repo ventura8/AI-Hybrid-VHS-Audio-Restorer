@@ -257,7 +257,8 @@ def test_a_version_clean_on_its_own_context_still_wins(tmp_path, monkeypatch):
 def test_a_gate_with_every_guard_read_is_not_read_twice(tmp_path, monkeypatch):
     held = {**dict.fromkeys([*judge.GUARDS, *judge.move_guards()], 0.0), PROG: 9.0}
     choice, _lines, read = _own_context_gate(tmp_path, monkeypatch, held, 8.0)
-    assert choice == "version" and not any(read)
+    assert choice == "version"
+    assert not any(read)
 
 
 def test_a_version_the_tapes_context_refused_is_not_read_again(tmp_path):

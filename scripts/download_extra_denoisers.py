@@ -40,11 +40,12 @@ HIST_ARCHIVE_SHA256 = "964cda73631a60ca09def2640f71b48e97f3e3fee9a6bcaf4827dc1f9
 HIST_UNET_URL = (
     "https://raw.githubusercontent.com/eloimoliner/denoising-historical-recordings/114fce7c849c5c5ed9c1c69bdb1610a5b949796b/unet.py"
 )
+UNET_FILE = "unet.py"
 HIST_FILES = {
     "checkpoint": "02988027faf3f16b4088ee83c2ade14098e8ffb325c23a576cc639dae48aa936",
     "checkpoint.index": "d582e6b5724cd7faa646b54bf3befe9e759241261118e2ddc22f1704deffc540",
     "checkpoint.data-00000-of-00001": "40385267bb050426ed8a1384f983f19b1de18333fb6143689dd6f3bc5420aeaa",
-    "unet.py": "91264259eeb18c75d7878c9f66a827ce33fb2ad36d6748d967504ed27e1dcbb4",
+    UNET_FILE: "91264259eeb18c75d7878c9f66a827ce33fb2ad36d6748d967504ed27e1dcbb4",
 }
 DFN_README = """# DeepFilterNet3 (official ONNX export): provenance and licensing
 
@@ -184,7 +185,7 @@ def provision_historical(target_dir=MODELS / "historical-denoise"):
     """The U-Net's checkpoint and definition into `target_dir`."""
     if not present(target_dir, HIST_FILES):
         members = zip_members(fetch(HIST_URL, HIST_ARCHIVE_SHA256))
-        members["unet.py"] = fetch(HIST_UNET_URL, HIST_FILES["unet.py"])
+        members[UNET_FILE] = fetch(HIST_UNET_URL, HIST_FILES[UNET_FILE])
         write_pinned(target_dir, members, HIST_FILES)
     write_readme(target_dir, HIST_README, HIST_FILES)
 

@@ -223,8 +223,9 @@ def test_a_waiter_runs_the_stage_an_optional_render_was_short_for(tmp_path, monk
 
 
 def test_a_waiter_still_fails_with_a_render_the_file_needs(tmp_path, monkeypatch):
+    failure = MemoryError("Unable to allocate")
     with pytest.raises(MemoryError, match="allocate"):
-        _shared_with_a_waiter(tmp_path, monkeypatch, lambda work: work(), MemoryError("Unable to allocate"))
+        _shared_with_a_waiter(tmp_path, monkeypatch, lambda work: work(), failure)
 
 
 def test_a_vanished_work_file_reaches_the_waiter_of_an_optional_render(tmp_path, monkeypatch):
@@ -239,4 +240,5 @@ def test_a_queued_cathar_candidate_is_an_optional_first_try(tmp_path, monkeypatc
     monkeypatch.setattr(switch, "_render_named", lambda *_a: seen.append(share._OPTIONAL.get()))
     monkeypatch.setattr(two_pass_parallel, "submit_cathar", lambda _pool, task, _ram: task())
     switch.start_cathar_alternates({"original": tmp_path / "o.wav", "duration": 3, "futures": {}, "pool": None})
-    assert seen == [True] and not share._OPTIONAL.get()
+    assert seen == [True]
+    assert not share._OPTIONAL.get()

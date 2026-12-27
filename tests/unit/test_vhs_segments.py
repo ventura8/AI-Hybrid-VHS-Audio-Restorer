@@ -151,7 +151,8 @@ def _one_row():
 def test_the_segmentation_writes_json_and_seconds(tmp_path):
     segmentation = vs.segment(_analysis(tmp_path, _joined(0, 10)))
     document = json.loads(segmentation.to_json())
-    assert document["rate"] == RATE and len(document["scenes"]) == len(segmentation.scenes)
+    assert document["rate"] == RATE
+    assert len(document["scenes"]) == len(segmentation.scenes)
     assert segmentation.scenes[0].seconds(RATE)[0] == 0.0
 
 

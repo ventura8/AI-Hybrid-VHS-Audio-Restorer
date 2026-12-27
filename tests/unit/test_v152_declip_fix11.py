@@ -24,8 +24,10 @@ def test_non_finite_summary_peak_stays_finite(bad):
     signal = _clipped().astype(np.float64)
     signal[1000] = bad
     peak, runs, candidates = declip_threshold.polarity_summary(signal, 48000)
-    assert np.isfinite(peak) and peak == pytest.approx(0.9)
-    assert runs and candidates
+    assert np.isfinite(peak)
+    assert peak == pytest.approx(0.9)
+    assert runs
+    assert candidates
     assert declip_threshold.polarity_levels(signal, 48000)
 
 

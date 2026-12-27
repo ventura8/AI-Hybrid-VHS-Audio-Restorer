@@ -130,7 +130,8 @@ def test_gate_logs_no_deltas_line_when_nothing_moved(tmp_path, monkeypatch):
     group = two_pass.Group((0,), [_scene(100, 200)], pieces=[(50, 250, 0)], engine="cathar", gain=0.5)
     group.renders["cathar"] = _wav(tmp_path / "cathar.wav", np.zeros(200))
     two_pass.gate(group, tmp_path / "s.wav", tmp_path, two_pass.Incumbent(original, {}), RATE)
-    assert len(lines) == 1 and "Incumbent gate:" in lines[0]
+    assert len(lines) == 1
+    assert "Incumbent gate:" in lines[0]
 
 
 def _install_own_refusal(monkeypatch, lines):

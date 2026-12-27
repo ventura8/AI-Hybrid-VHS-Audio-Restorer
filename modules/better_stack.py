@@ -41,13 +41,14 @@ TWO_PASS_COUNTS = frozenset(
 )
 STAGES = frozenset("startup dependencies prepare extract restore batch two_pass".split())
 _ACTIVE = threading.local()
+_PACKAGE = "modules."
 # Any other value of AI_RESTORE_DIAGNOSTICS opts out: a misspelt "no" must not send anything.
 _ON = frozenset(("", "1", "true", "on", "yes"))
 # The innermost application frames that name a bug. Line numbers stay out, or every release would open a new group.
 GROUPING_FRAMES = 3
 # Every failed command unwinds through the same launchers and wrappers: they say nothing about which step failed.
 PLUMBING = frozenset(
-    "modules." + name for name in "utils process_start process_watchdog memory_guard two_pass_timing two_pass_outcome".split()
+    _PACKAGE + name for name in "utils process_start process_watchdog memory_guard two_pass_timing two_pass_outcome".split()
 )
 NOTICE = """
 [Diagnostics] This app reports errors and usage counts to its developer (Better Stack, EU).
@@ -258,7 +259,7 @@ def _kind(exc):
 
 
 def _is_known(module):
-    return module in ("builtins", "subprocess") or module.startswith("modules.")
+    return module in ("builtins", "subprocess") or module.startswith(_PACKAGE)
 
 
 def _frames(exc):
@@ -269,7 +270,7 @@ def _frames(exc):
         code = trace.tb_frame.f_code
         module = trace.tb_frame.f_globals.get("__name__", "")
         module = "restore_audio_hybrid" if module == "__main__" else module
-        if module.startswith("modules.") or module == "restore_audio_hybrid":
+        if module.startswith(_PACKAGE) or module == "restore_audio_hybrid":
             result.append({"module": module, "function": code.co_name, "lineno": trace.tb_lineno, "in_app": True})
         trace = trace.tb_next
     return result[-16:]

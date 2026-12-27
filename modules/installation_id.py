@@ -20,7 +20,7 @@ from . import batch_parent, hygiene, version
 FILE_NAME = "installation.json"
 RUN_ENV = "AI_RESTORE_INSTALLATION_RUN_ID"
 LOCK_TIMEOUT_S = 1.0
-_VERSION = re.compile(r"[0-9][0-9A-Za-z.+-]{0,31}")
+_VERSION = re.compile(r"\d[\dA-Za-z.+-]{0,31}", re.ASCII)
 
 
 def path():

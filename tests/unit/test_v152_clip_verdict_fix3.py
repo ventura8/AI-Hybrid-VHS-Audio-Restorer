@@ -142,7 +142,8 @@ def test_a_bad_or_unwritable_sidecar_falls_back(tmp_path, monkeypatch):
     wav = tmp_path / "original.wav"
     sf.write(str(wav), _stereo(_tone(level=1.0)), 44100, subtype="FLOAT")
     clip_native.sidecar(wav).write_text("{", encoding="utf-8")
-    assert clip_native.source_of(wav) is None and clip_native.native_clipped(None) is None
+    assert clip_native.source_of(wav) is None
+    assert clip_native.native_clipped(None) is None
     clip_native.register(tmp_path / "missing" / "x.wav", _clipped_source(tmp_path))
     assert not (tmp_path / "missing").exists()
 

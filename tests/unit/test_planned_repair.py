@@ -76,7 +76,8 @@ def test_the_events_own_channel_is_read():
 def test_a_gradual_dropout_is_never_repaired():
     audio = _with_hole(0.03, 4000)
     repaired, kept = verified_repair.repair_array(audio, RATE, {"version": 2, "sample_rate": RATE, "events": [_event()]})
-    assert kept == 0 and np.array_equal(repaired, audio)
+    assert kept == 0
+    assert np.array_equal(repaired, audio)
 
 
 def test_damage_the_source_proved_needs_no_second_proof():
@@ -124,13 +125,16 @@ def test_the_base_fills_the_damaged_dropout_only(tape):
     base, held = sf.read(planned_repair.base(safe, found, 50, folder))[0], sf.read(safe)[0]
     span = slice(HOLE[0] + 50, HOLE[1] + 50)
     changed = np.flatnonzero(np.any(base != held, axis=1))
-    assert len(changed) and changed[0] >= span.start and changed[-1] < span.stop
+    assert len(changed)
+    assert changed[0] >= span.start
+    assert changed[-1] < span.stop
     assert np.mean(base[span] ** 2) > 0.3 * np.mean(held[slice(span.start - 800, span.start)] ** 2)
 
 
 def test_a_tape_without_damage_keeps_the_safe_version(tape, monkeypatch):
     source, safe, folder = tape
-    assert planned_repair.base(safe, None, 0, folder) == safe and planned_repair.stamp(None) is None
+    assert planned_repair.base(safe, None, 0, folder) == safe
+    assert planned_repair.stamp(None) is None
     monkeypatch.setattr(verified_repair, "repair_array", lambda audio, _rate, _found: (audio, 0))
     assert planned_repair.base(safe, planned_repair.damaged_dropouts(source, folder), 50, folder) == safe
     monkeypatch.setattr(two_pass_maps, "tape_warp", lambda _folder: "warp")
@@ -143,7 +147,8 @@ def test_the_planned_versions_are_cut_from_the_repaired_base(tape):
     found = planned_hiss.render(source, safe, folder / planned_hiss.FOLDER, ("planned_hiss_light",))
     span = slice(HOLE[0] + 50, HOLE[1] + 50)
     assert np.any(sf.read(found["planned_hiss_light"])[0][span])
-    assert not np.any(sf.read(safe)[0][span]) and safe.read_bytes() == before
+    assert not np.any(sf.read(safe)[0][span])
+    assert safe.read_bytes() == before
 
 
 def test_planned_hiss_requests_the_defect_map_even_with_defect_gate_off(monkeypatch):

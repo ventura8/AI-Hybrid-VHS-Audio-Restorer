@@ -461,8 +461,8 @@ def _joins(original, attempt, span, rate):
     # Crossfading against a deep mute would reintroduce the level dip.
     plain = _write_span(original, attempt, span)
     if verified_guard.span_depth(original, span, rate) > verified_guard.HOLE_DB:
-        return (plain,)
-    return (verified_guard.apply_fade(original, attempt, span, rate), plain)
+        return [plain]
+    return [verified_guard.apply_fade(original, attempt, span, rate), plain]
 
 
 def _write_span(original, attempt, span):

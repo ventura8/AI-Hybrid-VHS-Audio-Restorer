@@ -31,7 +31,8 @@ def _alternate_stamps(tmp_path, monkeypatch, overrides, marks):
 
 def test_a_changed_model_stamp_invalidates_the_alternate(tmp_path, monkeypatch):
     stamps = _alternate_stamps(tmp_path, monkeypatch, MODEL, ("weightsA", "weightsB", "weightsB"))
-    assert stamps[0] != stamps[1] and stamps[1] == stamps[2]
+    assert stamps[0] != stamps[1]
+    assert stamps[1] == stamps[2]
 
 
 def test_an_alternate_without_a_model_keeps_its_stamp(tmp_path, monkeypatch):
@@ -66,7 +67,8 @@ def test_the_whole_file_check_judges_the_blend_that_ships(tmp_path, monkeypatch)
     ship_dir = tmp_path / "ship"
     ship_dir.mkdir()
     shipped = two_pass._restored([first, second], incumbent, incumbent.original, ship_dir, RATE)
-    assert Path(shipped).name == "blended.wav" and Path(judged).name == f"whole_{name}.wav"
+    assert Path(shipped).name == "blended.wav"
+    assert Path(judged).name == f"whole_{name}.wav"
     np.testing.assert_array_equal(sf.read(str(judged))[0], sf.read(str(shipped))[0])
 
 
@@ -75,4 +77,5 @@ def test_a_plain_engine_pick_is_still_stitched(tmp_path, monkeypatch):
     first.renders["cathar"] = first.renders.pop("switch_apl_uvr")
     monkeypatch.setattr(two_pass.two_pass_switch.region_blend, "blend", lambda *_a: (_ for _ in ()).throw(AssertionError("blended")))
     judged = two_pass_whole_gate.stitch_into(first, "cathar", first.renders[two_pass.INCUMBENT], incumbent, RATE)
-    assert Path(judged).name == "whole_cathar.wav" and not (tmp_path / "whole_cathar_base.wav").exists()
+    assert Path(judged).name == "whole_cathar.wav"
+    assert not (tmp_path / "whole_cathar_base.wav").exists()

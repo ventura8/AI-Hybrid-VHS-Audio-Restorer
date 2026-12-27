@@ -536,11 +536,17 @@ def events(analysis, max_s):
     return sorted(found, key=lambda event: event["start"])
 
 
+def _channel_state(readings):
+    """`inverted`, `imbalanced` or `normal`, from a scene's channel correlation and balance."""
+    if readings["corr"] <= -0.3:
+        return "inverted"
+    return "imbalanced" if abs(readings["balance_db"]) >= 3.0 else "normal"
+
+
 def _signature(scene):
     r = scene.readings
     hum = r["hum_hz"] if r["hum_db"] >= HUM_PRESENT_DB else 0.0
-    channel = "inverted" if r["corr"] <= -0.3 else ("imbalanced" if abs(r["balance_db"]) >= 3.0 else "normal")
-    return np.asarray(r["floor_db"]), (hum, r["whistle_db"] >= UNITS["whistle_db"], channel)
+    return np.asarray(r["floor_db"]), (hum, r["whistle_db"] >= UNITS["whistle_db"], _channel_state(r))
 
 
 def _matching_cluster(representatives, floor, kind):

@@ -22,7 +22,7 @@ def _tty_stdout(monkeypatch):
         return out
 
     yield use
-    run_status._RUN = None
+    monkeypatch.setattr(run_status, "_RUN", None)
 
 
 @pytest.mark.usefixtures("tty")
@@ -50,7 +50,7 @@ def test_a_finished_file_counts_whole():
 @pytest.mark.usefixtures("tty")
 def test_the_line_shows_an_eta_once_one_percent_is_done(monkeypatch):
     run_status.begin([100.0])
-    run_status._RUN.started = 1000.0
+    monkeypatch.setattr(run_status._RUN, "started", 1000.0)
     monkeypatch.setattr(run_status.time, "time", lambda: 1100.0)
     assert run_status.line(0.0).endswith("ETA --:--:--")
     assert run_status.line(0.25).endswith("ETA 0:05:00")
@@ -69,8 +69,8 @@ def test_redraw_and_suffix_draw_only_on_a_terminal(tty, monkeypatch):
     run_status.redraw()
 
 
-def test_nothing_is_tracked_without_a_run(tty):
-    run_status._RUN = None
+def test_nothing_is_tracked_without_a_run(tty, monkeypatch):
+    monkeypatch.setattr(run_status, "_RUN", None)
     run_status.begin_file(0)
     run_status.end_file()
     run_status.note_log("[Step 1/4]")
@@ -88,7 +88,7 @@ def test_a_child_publishes_and_the_parent_reads_the_batch(tmp_path, monkeypatch)
     run_status.begin_file(0)
     run_status.note_log("[Step 3/4]")
     assert run_status.read_fraction(progress) == pytest.approx(0.5)
-    run_status._RUN = None
+    monkeypatch.setattr(run_status, "_RUN", None)
     batch = run_status.Batch({"a": 60.0, "b": 60.0, "c": 120.0}, {"a": progress, "b": tmp_path / "none"})
     batch.finished.add("c")
     assert batch.fraction() == pytest.approx((30.0 + 0.0 + 120.0) / 240.0)
@@ -127,7 +127,8 @@ def test_a_new_batch_drops_an_earlier_batch_s_progress_files(tmp_path):
     stale = restore_audio_hybrid.progress_path(tmp_path, video)
     stale.write_text("1.0", encoding="utf-8")
     batch = restore_audio_hybrid._batch_status({video: 10.0}, tmp_path)
-    assert not stale.exists() and batch._file_fraction(video) == 0.0
+    assert not stale.exists()
+    assert batch._file_fraction(video) == 0.0
     restore_audio_hybrid._drop_progress(tmp_path)
 
 
@@ -158,4 +159,5 @@ def test_console_writes_take_the_status_line_s_lock(monkeypatch):
     monkeypatch.setattr(restore_audio_hybrid.sys, "stdout", out)
     restore_audio_hybrid._say("line")
     utils._print_log_message("message")
-    assert held and all(held)
+    assert held
+    assert all(held)

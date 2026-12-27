@@ -27,7 +27,7 @@ _MARKERS = (
 )
 # A traceback line or a loader's embedded diagnostic can name the exception. A filename can contain the same word.
 _MEMORY_ERROR = re.compile(
-    r"(?:^|: )[ \t]*(?:memoryerror|(?:torch\.(?:cuda\.)?)?outofmemoryerror)(?=:|; |(?:[ \t\r]*$))",
+    r"(?:^|: )[ \t]*(?:memoryerror|(?:torch\.(?:cuda\.)?)?outofmemoryerror)(?=:|; |[ \t\r]*$)",
     re.MULTILINE,
 )
 # libsndfile quotes the path before its diagnostic ("Error opening '...': Internal malloc () failed.").
@@ -37,16 +37,17 @@ _WRAPPER_PATH = re.compile(
     r"(?<=preset render in ).+?(?= (?:timed out|failed:|recorded no output))"
     r"|(?<=Audio file ).+?(?= contains (?:no audio frames|non-finite samples))"
 )
+_PATH_MARK = "<path>"
 _QUOTED_TEXT = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\"""")
 _ABS_PATH_PREFIX = re.compile(r"^(?:[A-Za-z]:[/\\]|\\\\|/)")
 _PATH_BOUNDARY = r"(?=$|[/\\\s:;,)\].!?'\"])"
 # A RoFormer error can combine two loaders' diagnostics. A CPU mention alone is not an allocation failure.
 _HOST_OOM = re.compile(
-    r"\b(?:defaultcpuallocator|cpu|host):?\s+(?:out of memory|not enough memory)\b" r"|\bout of memory on (?:the )?(?:cpu|host)\b"
+    r"\b(?:defaultcpuallocator|cpu|host):?\s+(?:out of memory|not enough memory)\b|\bout of memory on (?:the )?(?:cpu|host)\b"
 )
 # Match only the allocation that names the GPU. Another allocation in the same message may be NumPy's.
 _GPU_ALLOCATION = re.compile(
-    r"\b(?:unable to allocate(?: (?:memory|\d+(?:\.\d+)? *(?:bytes?|[kmgt]?i?b)))?|cannot allocate memory)" r" on (?:the )?(?:gpu|cuda)\b"
+    r"\b(?:unable to allocate(?: (?:memory|\d+(?:\.\d+)? *(?:bytes?|[kmgt]?i?b)))?|cannot allocate memory) on (?:the )?(?:gpu|cuda)\b"
 )
 _CUDA_MARKERS = (
     "cuda out of memory",
@@ -85,7 +86,7 @@ def _os_error_message(exc):
 def _replace_quoted_path(match):
     inner = match.group(0)[1:-1]
     if ".temp_work_" in inner or _ABS_PATH_PREFIX.match(inner):
-        return "<path>"
+        return _PATH_MARK
     return match.group(0)
 
 
@@ -97,7 +98,7 @@ def _known_path_spellings(path):
 def _scrub_known_paths(text, known_paths):
     spellings = {spelling for path in known_paths if path for spelling in _known_path_spellings(path)}
     for spelling in sorted(spellings, key=len, reverse=True):
-        text = re.sub(re.escape(spelling) + _PATH_BOUNDARY, "<path>", text, flags=re.IGNORECASE)
+        text = re.sub(re.escape(spelling) + _PATH_BOUNDARY, _PATH_MARK, text, flags=re.IGNORECASE)
     return text
 
 
@@ -105,7 +106,7 @@ def diagnostic_text(text, known_paths=()):
     """Scrub bounded path forms and exact paths supplied by the caller, never guessed free text."""
     cleaned = _scrub_known_paths(str(text), known_paths)
     cleaned = OPEN_FAILURE.sub("Error opening <path>", cleaned)
-    cleaned = _WRAPPER_PATH.sub("<path>", cleaned)
+    cleaned = _WRAPPER_PATH.sub(_PATH_MARK, cleaned)
     cleaned = _QUOTED_TEXT.sub(_replace_quoted_path, cleaned)
     return cleaned
 

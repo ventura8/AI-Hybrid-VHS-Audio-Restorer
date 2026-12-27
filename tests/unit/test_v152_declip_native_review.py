@@ -69,11 +69,9 @@ def test_empty_decode_falls_back_and_can_be_retried(mapped, monkeypatch):
 def test_commit_failure_escapes_native_fallback(mapped, monkeypatch, step):
     wav, source = mapped
     monkeypatch.setattr(clip_native, step, Mock(side_effect=_commit_error(monkeypatch)))
+    call, args = (clip_native.register, (wav, source)) if step == "default_audio_stream" else (clip_native.native_clipped, (wav,))
     with pytest.raises(OSError, match="commit exhausted"):
-        if step == "default_audio_stream":
-            clip_native.register(wav, source)
-        else:
-            clip_native.native_clipped(wav)
+        call(*args)
 
 
 def _commit_error(monkeypatch):

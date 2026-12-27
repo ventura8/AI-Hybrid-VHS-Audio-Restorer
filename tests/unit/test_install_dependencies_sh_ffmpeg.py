@@ -151,9 +151,11 @@ def test_the_posix_pin_check_matches_the_exact_version():
 def test_the_posix_pin_check_reads_the_whole_banner_without_a_pipe():
     """A pipe into head can SIGPIPE a correct binary under pipefail; the banner is captured whole."""
     check = _posix_function("ffmpeg_venv_version_ok")
-    assert "| head" not in check and '"$1" -version |' not in check
+    assert "| head" not in check
+    assert '"$1" -version |' not in check
     expected = ('first="$("$1" -version 2>/dev/null)" || return 1', "first=\"${first%%$'\\n'*}\"")
-    assert all(line in check for line in expected) and check.rstrip().endswith('<<<"$first"')
+    assert all(line in check for line in expected)
+    assert check.rstrip().endswith('<<<"$first"')
 
 
 def test_the_posix_installer_removes_the_stage_when_extraction_fails():

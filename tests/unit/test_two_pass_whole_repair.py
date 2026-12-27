@@ -50,7 +50,8 @@ def test_the_key_defaults_to_off_and_is_a_render_key():
 def test_off_the_incumbent_renders_with_the_strategy_as_it_was(tmp_path, monkeypatch):
     source, folder = _tape(tmp_path)
     strategy, _stamp = _rendered(monkeypatch, source, folder)
-    assert strategy == STRATEGY and two_pass_maps.whole_defect_map(folder, source) is None
+    assert strategy == STRATEGY
+    assert two_pass_maps.whole_defect_map(folder, source) is None
 
 
 @pytest.mark.parametrize("clicks", [(), ((0, 0),)])
@@ -98,4 +99,5 @@ def test_the_map_is_written_with_the_key_on_alone(tmp_path, monkeypatch):
     monkeypatch.setattr(defect_map, "defect_map_for", lambda *a: calls.append(a) or {})
     assert two_pass_maps.write_defect_map("tape.wav", tmp_path, None) is None
     monkeypatch.setattr(cfg, "TWO_PASS_WHOLE_REPAIR", True)
-    assert two_pass_maps.write_defect_map("tape.wav", tmp_path, None) == {} and len(calls) == 1
+    assert two_pass_maps.write_defect_map("tape.wav", tmp_path, None) == {}
+    assert len(calls) == 1

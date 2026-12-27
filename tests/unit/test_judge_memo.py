@@ -31,7 +31,8 @@ def test_memoised_verdicts_equal_fresh_ones(tmp_path):
     judge_memo.clear()
     got = [judge.judge(source, held), judge.judge(source, render), judge.judge(source, held)]
     assert got == expected
-    assert expected[0].readings and expected[0] != expected[1]
+    assert expected[0].readings
+    assert expected[0] != expected[1]
     judge_memo.clear()
 
 
@@ -44,7 +45,8 @@ def test_source_side_memo_hits_and_matches(tmp_path, monkeypatch):
     first = judge.judge(source, _tape(tmp_path / "a.wav", 4, hiss=0.01))
     second = judge.judge(source, _tape(tmp_path / "b.wav", 5, hiss=0.008))
     assert len(calls) == 1
-    assert first == _fresh(source, tmp_path / "a.wav") and second == _fresh(source, tmp_path / "b.wav")
+    assert first == _fresh(source, tmp_path / "a.wav")
+    assert second == _fresh(source, tmp_path / "b.wav")
 
 
 def test_verdict_copy_cannot_change_the_memo(tmp_path):

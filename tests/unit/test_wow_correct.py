@@ -111,7 +111,8 @@ def test_each_scene_keeps_its_length(tmp_path):
     bounds = [(first + gap, 2 * first + gap), (0, first)]
     target = wow_correct.correct_file(source, tmp_path / "out.wav", bounds)
     out, rate = sf.read(str(target), dtype="float32", always_2d=True)
-    assert rate == RATE and out.shape == stereo.shape
+    assert rate == RATE
+    assert out.shape == stereo.shape
     between = slice(first, first + gap)
     np.testing.assert_array_equal(out[between], stereo[between].astype(np.float32))
     assert not np.array_equal(out[:first], stereo[:first].astype(np.float32))

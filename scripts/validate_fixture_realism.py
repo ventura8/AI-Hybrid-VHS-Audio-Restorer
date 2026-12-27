@@ -360,7 +360,7 @@ def _class_of(fixture_name):
 def _family_of(fixture_name, hum_present=True):
     """Keep filename conventions for old manifests unless a draw explicitly carried no hum."""
     family = score_reference._fixture_variant(fixture_name)
-    name = re.sub(r"(?:_m\d+)|(?:_d\d{2,}$)", "", family)
+    name = re.sub(r"_m\d+|_d\d{2,}$", "", family)
     if hum_present:
         return name
     return "worn_no_hum" if name == "worn" else name.removesuffix("_hum")

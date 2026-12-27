@@ -23,7 +23,8 @@ def test_run_logs_the_command_and_its_eta(world, monkeypatch):
     seen = {}
     fake_run(monkeypatch, lambda cmd, **kw: seen.update(cmd=cmd, cwd=kw["cwd"]) or SimpleNamespace(returncode=3))
     assert driver.run(ctx, ["tool", Path("x")], world["work"], world["work"] / "o.log", progress=("t", lambda: 0, 4)) == 3
-    assert seen["cmd"] == ["tool", "x"] and "$ tool x" in (world["work"] / "o.log").read_text(encoding="utf-8")
+    assert seen["cmd"] == ["tool", "x"]
+    assert "$ tool x" in (world["work"] / "o.log").read_text(encoding="utf-8")
 
 
 def test_a_failed_render_is_recorded(world, monkeypatch):
@@ -103,8 +104,10 @@ def test_rv2_root_runs_the_step_on_the_joined_set(world, monkeypatch, tmp_path):
     out.mkdir()
     driver.step_rv2(ctx, out, "none", [], args)
     scores = json.loads((out / "rv2joined_reference.json").read_text(encoding="utf-8"))
-    assert list(scores) == ["join00_hiss"] and set(scores["join00_hiss"]) == {"S", "P"}
-    assert (out / "rv2joined_summary.json").exists() and (out / "rv2joined_skip_proof.json").exists()
+    assert list(scores) == ["join00_hiss"]
+    assert set(scores["join00_hiss"]) == {"S", "P"}
+    assert (out / "rv2joined_summary.json").exists()
+    assert (out / "rv2joined_skip_proof.json").exists()
     assert list(world["work"].glob("scenes_rv2joined_*.json"))
 
 
@@ -112,8 +115,9 @@ def test_rv2_paths_follow_the_root(world, tmp_path):
     ctx, _args = _ctx(world)
     assert (driver.rv2_kind(ctx), driver.rv2_targets(ctx)) == ("rv2", world["incumbent"] / "artifacts" / "realistic-v2" / "en")
     ctx.rv2_root = tmp_path
-    expected = ("rv2joined", tmp_path / "en", tmp_path / "tune")
-    assert (driver.rv2_kind(ctx), driver.rv2_targets(ctx), driver.source_dir(ctx, "rv2joined")) == expected
+    assert driver.rv2_kind(ctx) == "rv2joined"
+    assert driver.rv2_targets(ctx) == tmp_path / "en"
+    assert driver.source_dir(ctx, "rv2joined") == tmp_path / "tune"
 
 
 def test_split_halves_render_and_score_their_own_inputs(world, monkeypatch):

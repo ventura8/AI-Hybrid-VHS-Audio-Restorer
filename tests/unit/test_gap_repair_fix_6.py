@@ -59,7 +59,8 @@ def _error_db(repaired, clean, span):
 def test_every_part_fits_the_one_pick(side, monkeypatch):
     fits = []
     _repair(_clean(0), monkeypatch, (COMMON, CASES[side][0]), fits)
-    assert fits and all(fits)
+    assert fits
+    assert all(fits)
 
 
 @pytest.mark.parametrize("side", sorted(CASES))

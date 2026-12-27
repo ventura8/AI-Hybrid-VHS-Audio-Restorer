@@ -92,8 +92,10 @@ def test_the_step_uses_the_exact_runner_and_its_own_name(tmp_path, monkeypatch, 
     out = sf.read(str(out_path), dtype="float32", always_2d=True)[0]
     assert out_path.name.startswith(cathar_azimuth.OUTPUT_PREFIX)
     assert np.array_equal(out[:-1, 1], data[1:, 1] if moved else data[:-1, 1])
-    assert len(calls) == 1 and cathar_azimuth.MARKER not in calls[0]
-    assert cathar._cathar_azimuth_step(source, tmp_path) == out_path and len(calls) == 1
+    assert len(calls) == 1
+    assert cathar_azimuth.MARKER not in calls[0]
+    assert cathar._cathar_azimuth_step(source, tmp_path) == out_path
+    assert len(calls) == 1
 
 
 def test_off_keeps_the_shipped_command_and_name(tmp_path, monkeypatch):

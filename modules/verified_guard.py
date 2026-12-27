@@ -189,12 +189,12 @@ def span_depth(signal, span, rate):
 
 def _local_power(signal, span, rate):
     """The quieter immediate side's power, so a loud 50 ms surround does not invent a hole."""
-    left, right = _immediate(span, len(signal), rate)
+    left, right = _immediate(span, len(signal))
     powers = [_mean_power(signal[slice(*bounds)]) for bounds in (left, right) if bounds[1] > bounds[0]]
     return min(powers) if powers else POWER_FLOOR
 
 
-def _immediate(span, length, rate):
+def _immediate(span, length):
     """`(left, right)` slices of the span's own length immediately beside it.
 
     A short click is a few samples: measuring it against a 5 ms neighbourhood 5 ms

@@ -75,10 +75,10 @@ class Incumbent:
 
     path: Path
     strategy: dict
-    engine: str = None
-    original: Path = None
-    folder: Path = None
-    reference: Path = None
+    engine: str | None = None
+    original: Path | None = None
+    folder: Path | None = None
+    reference: Path | None = None
     alternates: dict = field(default_factory=dict)
     # `{name: wav}` of the planned hiss versions already written from `path` (`modules/planned_hiss.py`).
     planned: dict = field(default_factory=dict)

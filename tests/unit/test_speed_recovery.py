@@ -211,10 +211,15 @@ def test_tape_reservation_released(monkeypatch):
     monkeypatch.setattr(ram, "budget_gb", lambda: 18)
     with ram.tape_pair(13) as admitted:
         assert not admitted
-    with pytest.raises(MemoryError), ram.tape_pair(11) as admitted, ram.reserved("neural", 5):
-        assert admitted
-        assert sum(ram.held_gb().values()) == 11
-        raise MemoryError
+
+    def fail():
+        with ram.tape_pair(11) as admitted, ram.reserved("neural", 5):
+            assert admitted
+            assert sum(ram.held_gb().values()) == 11
+            raise MemoryError
+
+    with pytest.raises(MemoryError):
+        fail()
     assert not ram.held_gb()
 
 

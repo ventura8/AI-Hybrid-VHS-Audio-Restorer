@@ -161,7 +161,7 @@ def _write(text):
         try:
             sys.stdout.write(f"\r\033[K   {text}")
             sys.stdout.flush()
-        except (UnicodeEncodeError, ValueError, OSError):
+        except (ValueError, OSError):
             return
 
 

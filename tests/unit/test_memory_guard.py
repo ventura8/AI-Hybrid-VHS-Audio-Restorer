@@ -47,10 +47,10 @@ def test_out_of_memory_fails_the_file_in_every_run(monkeypatch, child):
         monkeypatch.delenv(memory_guard.BATCH_CHILD_ENV, raising=False)
     else:
         monkeypatch.setenv(memory_guard.BATCH_CHILD_ENV, child)
-    with pytest.raises(MemoryError):
-        memory_guard.reraise_unrecoverable(MemoryError("Unable to allocate 8.00 MiB for an array"))
-    with pytest.raises(ValueError):
-        memory_guard.reraise_unrecoverable(ValueError("Unable to allocate 653. MiB for an array"))
+    failures = MemoryError("Unable to allocate 8.00 MiB for an array"), ValueError("Unable to allocate 653. MiB for an array")
+    for failure in failures:
+        with pytest.raises(type(failure)):
+            memory_guard.reraise_unrecoverable(failure)
     assert memory_guard.reraise_unrecoverable(OSError("unreadable")) is None
 
 

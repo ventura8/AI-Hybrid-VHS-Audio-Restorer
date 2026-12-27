@@ -44,16 +44,19 @@ def test_whole_repair_alone_does_not_repair_the_print(tmp_path, monkeypatch):
 def test_the_incumbents_print_is_repaired_and_its_render_is_not(tmp_path, monkeypatch):
     _keys(monkeypatch, rbp=True)
     incumbent, seen, original = _incumbent(tmp_path, monkeypatch)
-    assert seen[0][two_pass_maps.PRINT_MAP_KEY] and "defect_map" not in seen[0]
+    assert seen[0][two_pass_maps.PRINT_MAP_KEY]
+    assert "defect_map" not in seen[0]
     assert event_repair.active_map(incumbent.strategy) is None
     repaired = event_repair.print_source(original, tmp_path, incumbent.strategy)
-    assert repaired != original and repaired.is_file()
+    assert repaired != original
+    assert repaired.is_file()
 
 
 def test_with_the_keys_off_the_incumbents_strategy_keeps_its_bytes(tmp_path, monkeypatch):
     _keys(monkeypatch, rbp=False)
     incumbent, seen, _original = _incumbent(tmp_path, monkeypatch)
-    assert seen == [{"a": 1}] and incumbent.strategy == {"a": 1}
+    assert seen == [{"a": 1}]
+    assert incumbent.strategy == {"a": 1}
 
 
 def test_rbp_without_defect_repair_adds_no_print_map(tmp_path, monkeypatch):
@@ -65,7 +68,8 @@ def test_rbp_without_defect_repair_adds_no_print_map(tmp_path, monkeypatch):
 def test_whole_repair_keeps_its_own_map_and_adds_no_print_map(tmp_path, monkeypatch):
     _keys(monkeypatch, rbp=True, whole=True)
     _incumbent_, seen, _original = _incumbent(tmp_path, monkeypatch)
-    assert seen[0]["defect_map"] and two_pass_maps.PRINT_MAP_KEY not in seen[0]
+    assert seen[0]["defect_map"]
+    assert two_pass_maps.PRINT_MAP_KEY not in seen[0]
 
 
 def _context_reference(tmp_path, monkeypatch, strategy):
@@ -80,7 +84,8 @@ def _context_reference(tmp_path, monkeypatch, strategy):
 def test_the_switch_context_reads_the_repaired_print_with_rbp_on(tmp_path, monkeypatch):
     _keys(monkeypatch, rbp=True)
     reference, original = _context_reference(tmp_path, monkeypatch, {two_pass_maps.PRINT_MAP_KEY: MAP})
-    assert reference != original and reference.is_file()
+    assert reference != original
+    assert reference.is_file()
 
 
 def test_the_switch_context_reads_the_tape_with_rbp_off(tmp_path, monkeypatch):

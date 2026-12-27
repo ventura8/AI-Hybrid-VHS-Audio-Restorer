@@ -42,10 +42,7 @@ def _gap_attempts(audio, event, rate):
     found = []
     for widen in WIDEN_SAMPLES:
         spanned = _widened(event, audio, widen)
-        found.append(_filled(audio, spanned, rate))
-        found.append(_lsar(audio, spanned, rate))
-        found.append(_burg(audio, spanned, rate))
-        found.append(_copy(audio, spanned, rate))
+        found.extend(attempt(audio, spanned, rate) for attempt in (_filled, _lsar, _burg, _copy))
     return [item for item in found if item is not None]
 
 
@@ -69,7 +66,7 @@ def _crackle_attempts(audio, event, rate):
     """Declick at the mapped threshold, then lower local thresholds, then a wider span."""
     found = _declick_ladder(audio, event, rate)
     found.extend(_leftover_fills(found, event, rate))
-    found.extend(_declick(item, event, rate, 1.5) for item in list(found) if item is not None)
+    found.extend(_declick(item, event, rate, 1.5) for item in tuple(found) if item is not None)
     found.append(_declick_passes(audio, event, rate, 1.0, 8))
     return [item for item in found if item is not None]
 
@@ -78,12 +75,10 @@ def _declick_ladder(audio, event, rate):
     """Declick attempts from the mapped threshold down to 1.5, plus two widened spans."""
     found = []
     for threshold in CRACKLE_THRESHOLDS:
-        found.append(_declick(audio, event, rate, threshold))
-        found.append(_declick_passes(audio, event, rate, threshold, 3))
-    found.append(_declick_passes(audio, _widened(event, audio, 32), rate, 4.0, 3))
-    found.append(_declick_passes(audio, _widened(event, audio, 32), rate, 3.0, 5))
-    found.append(_declick_passes(audio, event, rate, 1.5, 8))
-    return found
+        found.extend((_declick(audio, event, rate, threshold), _declick_passes(audio, event, rate, threshold, 3)))
+    wide = _widened(event, audio, 32)
+    last = ((wide, 4.0, 3), (wide, 3.0, 5), (event, 1.5, 8))
+    return found + [_declick_passes(audio, span, rate, threshold, passes) for span, threshold, passes in last]
 
 
 def _leftover_fills(found, event, rate):
@@ -279,7 +274,7 @@ def _level_gap(window, start, stop, kind, rate):
     """Scale a quiet click or dropout fill up to the quieter neighbour the hole guard reads."""
     if not _level_ready(window, start, stop, kind, rate):
         return
-    target = _quiet_neighbour_rms(window, start, stop, rate)
+    target = _quiet_neighbour_rms(window, start, stop)
     found = _rms(window[start:stop])
     if _under_db(target, found) > LEVEL_HOLE_DB:
         window[start:stop] *= target / found
@@ -289,10 +284,10 @@ def _level_ready(window, start, stop, kind, rate):
     """Whether a gap fill can be scaled to its neighbours."""
     if kind not in ("click", "dropout") or stop <= start:
         return False
-    return _quiet_neighbour_rms(window, start, stop, rate) > 0.0 and _rms(window[start:stop]) > 0.0
+    return _quiet_neighbour_rms(window, start, stop) > 0.0 and _rms(window[start:stop]) > 0.0
 
 
-def _quiet_neighbour_rms(window, start, stop, rate):
+def _quiet_neighbour_rms(window, start, stop):
     """RMS of the quieter immediate side the hole guard uses."""
     margin = max(stop - start, 1)
     left = window[slice(max(0, start - margin), start)]

@@ -113,8 +113,9 @@ def test_the_worker_hands_each_queued_render_over_once_and_reraises_its_failure(
         worker.submit(two_pass_concurrency.render_key("g", "cathar"), "[G2 cathar] ", fail)
         assert two_pass_concurrency.take("f", "cathar").result() == Path("f/cathar.wav")
         assert two_pass_concurrency.take("f", "cathar") is None
+        failed = two_pass_concurrency.take("g", "cathar")
         with pytest.raises(RuntimeError, match="cathar failed"):
-            two_pass_concurrency.take("g", "cathar").result()
+            failed.result()
     assert two_pass_concurrency.take("g", "cathar") is None
 
 
@@ -151,13 +152,17 @@ def test_an_error_while_unwinding_cancels_the_queue_and_kills_the_running_render
         started.set()
         release.wait(5)
 
-    with pytest.raises(ValueError, match="main thread"):
+    def unwind():
         with two_pass_concurrency.worker() as worker:
             worker.submit(("a", "cathar"), "", running)
             worker.submit(("b", "cathar"), "", lambda: ran.append("b"))
             started.wait(5)
             raise ValueError("main thread")
-    assert killed and not ran
+
+    with pytest.raises(ValueError, match="main thread"):
+        unwind()
+    assert killed
+    assert not ran
 
 
 def test_an_early_end_aborts_the_active_worker(monkeypatch):
@@ -192,13 +197,15 @@ def test_an_unused_failed_render_is_logged_or_reraised_when_unrecoverable(monkey
     def fail():
         raise RuntimeError("cathar failed")
 
-    with two_pass_concurrency.worker() as worker:
-        worker.submit(("a", "cathar"), "", fail)
+    def unused():
+        with two_pass_concurrency.worker() as worker:
+            worker.submit(("a", "cathar"), "", fail)
+
+    unused()
     assert "unused cathar render failed" in logged[-1]
     monkeypatch.setattr(memory_guard, "reraise_unrecoverable", lambda exc, inputs=(): (_ for _ in ()).throw(exc))
     with pytest.raises(RuntimeError, match="cathar failed"):
-        with two_pass_concurrency.worker() as worker:
-            worker.submit(("a", "cathar"), "", fail)
+        unused()
 
 
 def test_a_render_whose_ram_is_not_free_is_left_to_the_main_thread(monkeypatch, tmp_path):

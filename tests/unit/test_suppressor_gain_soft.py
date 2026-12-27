@@ -56,7 +56,8 @@ def test_the_soft_prior_needs_cepstral_smoothing(tmp_path):
     path, _spectra, noise = _setup(tmp_path)
     chosen = frozenset([suppressor_gain.OMLSA])
     suppressor = suppressor_gain.UpgradedSuppressor(noise, 1.0, -30.0, 0.96, upgrades=chosen, reference_wav=path, soft_prior=True)
-    assert suppressor.soft_prior is None and suppressor.soft is None
+    assert suppressor.soft_prior is None
+    assert suppressor.soft is None
 
 
 def test_the_soft_weights_keep_only_the_band():

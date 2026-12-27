@@ -34,7 +34,9 @@ def test_a_failed_correction_keeps_the_tape_with_a_warning(monkeypatch, tmp_path
     monkeypatch.setattr(wow_correct, "log_msg", lambda text, **kw: messages.append((text, kw.get("level"))))
     source = _source(tmp_path)
     assert wow_correct.apply(source, tmp_path, _segmentation()) == source
-    assert messages and messages[-1][1] == "WARNING" and "tracker broke" in messages[-1][0]
+    assert messages
+    assert messages[-1][1] == "WARNING"
+    assert "tracker broke" in messages[-1][0]
 
 
 def test_an_unrecoverable_failure_still_fails_the_file(monkeypatch, tmp_path):
@@ -45,8 +47,9 @@ def test_an_unrecoverable_failure_still_fails_the_file(monkeypatch, tmp_path):
         raise exc
 
     monkeypatch.setattr(memory_guard, "reraise_unrecoverable", reraise)
+    source, segmentation = _source(tmp_path), _segmentation()
     with pytest.raises(RuntimeError, match="tracker broke"):
-        wow_correct.apply(_source(tmp_path), tmp_path, _segmentation())
+        wow_correct.apply(source, tmp_path, segmentation)
 
 
 def test_a_failure_mid_write_leaves_no_partial_and_no_target(monkeypatch, tmp_path):

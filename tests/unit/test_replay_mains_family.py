@@ -100,7 +100,8 @@ def test_scan_notch_reads_the_clip_as_the_scan_does(tmp_path):
     ):
         assert replay._scan_notch(tmp_path / "a.mkv") == 50.0
         assert replay.filters.SCANNER_MAINS_VOTE == "family"
-    assert "pcm_f32le" in run.call_args.args[0] and vote.called
+    assert "pcm_f32le" in run.call_args.args[0]
+    assert vote.called
 
 
 def test_below_normal_lowers_the_priority():

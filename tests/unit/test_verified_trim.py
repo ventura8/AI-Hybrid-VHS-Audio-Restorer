@@ -31,4 +31,6 @@ def test_the_detector_reads_only_a_window_around_the_crackle(monkeypatch):
     audio = np.zeros((RATE * 60, 1), dtype=np.float32)
     event = {"type": "crackle", "start": RATE * 30, "end": RATE * 30 + 100, "channel": 0}
     assert verified_trim.trim_event(event, audio, RATE) is event
-    assert seen["length"] < RATE * 4 and seen["offset"] <= RATE * 30 and seen["core"] == (RATE * 30, RATE * 30 + 100)
+    assert seen["length"] < RATE * 4
+    assert seen["offset"] <= RATE * 30
+    assert seen["core"] == (RATE * 30, RATE * 30 + 100)

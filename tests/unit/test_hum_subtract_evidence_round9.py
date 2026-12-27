@@ -73,14 +73,16 @@ def test_hum_under_music_with_pauses_is_evidence():
     phrases = (np.sin(2 * np.pi * clock / 6.0) > -0.3) * (0.6 + 0.4 * np.sin(2 * np.pi * clock / 2.5)) ** 2
     bass = phrases * _sawtooth(55.0, clock, 0.02)
     reading = hum_subtract.tape_evidence(_hum(40.0) + bass + _chords(clock, phrases) + _noise(40.0), RATE, 50.0)
-    assert reading is not None and reading[0] == pytest.approx(50.0, abs=0.01)
+    assert reading is not None
+    assert reading[0] == pytest.approx(50.0, abs=0.01)
 
 
 def test_hum_under_speech_over_a_long_span_is_evidence():
     clock = _time(60.0)
     speech = 0.05 * (np.sin(2 * np.pi * 0.4 * clock) > 0) * np.sin(2 * np.pi * 440.0 * clock) * (1 + (clock > 30.0))
     reading = hum_subtract.tape_evidence(_hum(60.0) + speech + _noise(60.0), RATE, 50.0)
-    assert reading is not None and reading[0] == pytest.approx(50.0, abs=0.01)
+    assert reading is not None
+    assert reading[0] == pytest.approx(50.0, abs=0.01)
 
 
 def test_steady_hum_alone_is_evidence():

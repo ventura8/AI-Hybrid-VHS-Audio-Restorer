@@ -64,7 +64,8 @@ def test_long_span_reads_bounded_blocks_and_matches_a_linear_estimate(tmp_path):
     out = sf.read(tmp_path / "out.wav", dtype="float32", always_2d=True)[0]
     assert max(seen) <= (60 + 1) * RATE + 2 * 500
     assert np.allclose(out, _reference(audio, span, _half, 500), atol=1e-6)
-    assert np.array_equal(out[:10000], audio[:10000]) and np.array_equal(out[210000:], audio[210000:])
+    assert np.array_equal(out[:10000], audio[:10000])
+    assert np.array_equal(out[210000:], audio[210000:])
 
 
 def test_long_span_blocks_without_an_estimate_keep_the_source(tmp_path):

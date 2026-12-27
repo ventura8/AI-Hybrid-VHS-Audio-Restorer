@@ -40,7 +40,8 @@ def test_remove_scratch_warns_when_the_folder_stays(tmp_path):
     with patch.object(hygiene, "remove_tree", return_value=False) as remove, patch.object(hygiene, "log_msg") as log:
         assert not hygiene.remove_scratch(folder, attempts=4, delay_s=0.0)
     remove.assert_called_once_with(folder, attempts=4, delay_s=0.0)
-    assert log.call_args.kwargs["level"] == "WARNING" and folder.name in log.call_args.args[0]
+    assert log.call_args.kwargs["level"] == "WARNING"
+    assert folder.name in log.call_args.args[0]
 
 
 def test_judge_warns_and_returns_when_its_scratch_stays(tmp_path):
@@ -70,7 +71,8 @@ def test_the_sweep_removes_only_an_earlier_process_scratch(tmp_path):
     # The process start is pinned between the two folders' times: a long suite outlives the hour `old` is aged by.
     with patch.object(hygiene, "_process_start", return_value=time.time() - 60.0):
         assert not hygiene.sweep_partials(tmp_path)
-    assert not old.exists() and new.exists()
+    assert not old.exists()
+    assert new.exists()
 
 
 def test_the_sweep_keeps_a_locked_scratch(tmp_path):
@@ -108,7 +110,8 @@ def test_fresh_dir_clears_around_a_scratch_it_cannot_remove(tmp_path):
     with patch.object(hygiene, "remove_scratch", return_value=False), patch.object(os, "unlink", _locked_unlink(os.unlink)):
         assert two_pass_stamps.fresh_dir(folder, "new") == folder
     assert (scratch / HELD).exists()
-    assert not (folder / "render.wav").exists() and not (folder / "other").exists()
+    assert not (folder / "render.wav").exists()
+    assert not (folder / "other").exists()
     assert (folder / two_pass_stamps.FINGERPRINT).read_text(encoding="utf-8") == "new"
 
 

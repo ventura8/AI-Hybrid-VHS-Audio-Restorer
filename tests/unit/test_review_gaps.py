@@ -29,7 +29,8 @@ def test_the_whole_file_declip_past_the_commit_limit_fails_the_file(monkeypatch,
     runner = cathar._declip_runner(wav, 1.0)
     with pytest.raises(memory_guard.UnrecoverableOutOfMemory, match="whole-file declip.*commit limit") as raised:
         runner([], wav, tmp_path / "o.wav", "d", 2.0)
-    assert memory_guard.is_unrecoverable_out_of_memory(raised.value) and not calls
+    assert memory_guard.is_unrecoverable_out_of_memory(raised.value)
+    assert not calls
     for limit in (need * 2, None):
         monkeypatch.setattr(batch_free_memory, "commit_limit_gb", lambda value=limit: value)
         runner([], wav, tmp_path / "o.wav", "d", 2.0)

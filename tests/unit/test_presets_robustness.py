@@ -34,7 +34,8 @@ def test_a_hung_child_is_killed_logged_and_dropped(tmp_path, monkeypatch):
     monkeypatch.setattr(run_utils, "log_msg", lambda message, level="INFO", **_k: logged.append((level, message)))
     with pytest.raises(RuntimeError, match="timed out"):
         presets.run_child(tmp_path / "s.wav", tmp_path, "cathar", {}, tmp_path / "c.yaml")
-    assert seen["timeout"] == 1800 and logged[0][0] == "WARNING"
+    assert seen["timeout"] == 1800
+    assert logged[0][0] == "WARNING"
 
 
 def test_the_runner_kills_a_hung_process_tree_at_its_timeout():
@@ -105,7 +106,8 @@ def test_the_cluster_context_reads_a_48k_original_at_the_judged_rate(tmp_path):
     original = _wav(tmp_path / "o.wav", seconds, 48000)
     assert tpc.tape_frames(original, rate) == 30 * rate
     data = tpc.tape_mono(original, 10 * rate, 10 * rate + 100, rate)
-    assert len(data) == 100 and abs(data[50] - (10 + 50 / rate)) < 0.01  # unresampled, it read 9.19 s
+    assert len(data) == 100
+    assert abs(data[50] - (10 + 50 / rate)) < 0.01  # unresampled, it read 9.19 s
 
 
 def test_each_cluster_writes_into_a_cleared_folder_of_its_own(tmp_path):
@@ -113,8 +115,10 @@ def test_each_cluster_writes_into_a_cleared_folder_of_its_own(tmp_path):
     a.source, b.source = tmp_path / "a.wav", tmp_path / "b.wav"
     first = tpc.cluster_folder([a])
     (first / "stale.wav").write_bytes(b"x")
-    assert tpc.cluster_folder([a]) == first and not (first / "stale.wav").exists()
-    assert tpc.cluster_folder([b]) != first and tpc.cluster_folder([a, b]) != first
+    assert tpc.cluster_folder([a]) == first
+    assert not (first / "stale.wav").exists()
+    assert tpc.cluster_folder([b]) != first
+    assert tpc.cluster_folder([a, b]) != first
     assert first.name.startswith("cluster_1_")
 
 

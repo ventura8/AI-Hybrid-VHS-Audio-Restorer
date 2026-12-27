@@ -36,7 +36,8 @@ def test_a_positive_then_a_stronger_negative_level_never_returns_the_negative():
 def test_a_block_seen_only_on_non_pure_evidence_refuses_that_level_and_past():
     entries = _many(1.0) + _many(2.0) + _many(3.0) + [_entry(2.0, pure=False, blocked=["hiss_pump_db"])]
     choice = learn.knob_choice(entries, "fill_db", 3)
-    assert choice["offset"] == 1.0 and "hiss_pump_db" in choice["bound"]
+    assert choice["offset"] == 1.0
+    assert "hiss_pump_db" in choice["bound"]
 
 
 def test_a_block_between_pure_levels_refuses_the_stronger_ones():
@@ -46,7 +47,8 @@ def test_a_block_between_pure_levels_refuses_the_stronger_ones():
 
 def test_both_signs_accepted_holds_the_knob_at_zero():
     choice = learn.knob_choice(_many(0.5) + _many(-0.5), "fill_db", 3)
-    assert choice["offset"] == 0.0 and "both signs" in choice["bound"]
+    assert choice["offset"] == 0.0
+    assert "both signs" in choice["bound"]
 
 
 @pytest.mark.parametrize("rounds", [[], [{"cell": ["speech", "loud"]}]], ids=["before-seeding", "mid-search"])
@@ -80,5 +82,6 @@ def test_every_dry_run_refuses_a_version_that_is_not_semver():
     assert len(scripts) == 3
     for script in scripts:
         branch = script.split('if [ "${DRY_RUN}" = "true" ]; then', 1)[1].split("elif", 1)[0]
-        assert re.search(r'\[\[ "\$\{VER\}" =~ \^\[0-9\]\+', branch) and "exit 1" in branch
+        assert re.search(r'\[\[ "\$\{VER\}" =~ \^\[0-9\]\+', branch)
+        assert "exit 1" in branch
         assert branch.index("exit 1") < branch.index('TAG="v${VER}"')

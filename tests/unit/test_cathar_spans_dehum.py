@@ -57,7 +57,9 @@ def test_dehum_runs_once_on_the_whole_input_and_splices_the_events(tmp_path, mon
     second = slice(RATE, RATE + 50)
     expected[second] += 1.0
     assert np.array_equal(out, expected)
-    assert len(calls) == 1 and calls[0][0][1:4] == ["dehum", "--freq", "50"] and calls[0][0][4] == str(source)
+    assert len(calls) == 1
+    assert calls[0][0][1:4] == ["dehum", "--freq", "50"]
+    assert calls[0][0][4] == str(source)
     assert not (tmp_path / "o.whole_out.wav").exists()
 
 

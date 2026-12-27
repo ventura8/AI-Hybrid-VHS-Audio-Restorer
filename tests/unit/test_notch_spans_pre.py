@@ -53,7 +53,9 @@ def test_the_clean_graph_and_the_notches_make_the_whole_graph():
     clean = filters._precondition_filter_from_config(notch_spans_pre.clean_config(CONFIG))
     parts = notch_spans_pre.gated_filters(CONFIG)
     assert [kind for kind, _ in parts] == ["hum", "whistle"]
-    assert "w=12" in clean and "f=50" not in clean and "f=15625" not in clean
+    assert "w=12" in clean
+    assert "f=50" not in clean
+    assert "f=15625" not in clean
     notches = ",".join(graph for _, graph in parts)
     prefix, resonance = clean.rsplit(",", 1)
     assert whole == f"{prefix},{notches},{resonance}"
@@ -63,7 +65,8 @@ def test_a_measured_centre_and_its_kept_nominal_are_both_gated():
     """Both mains pairs move into the hum part; none stays in the clean graph."""
     measured = {**CONFIG, "notch_centre_hz": 49.7, "notch_keep_nominal": True}
     hum = dict(notch_spans_pre.gated_filters(measured))["hum"]
-    assert "f=49.7" in hum and "f=50.0" in hum
+    assert "f=49.7" in hum
+    assert "f=50.0" in hum
     assert "f=49.7" not in filters._precondition_filter_from_config(notch_spans_pre.clean_config(measured))
     assert notch_spans_pre.gated_filters({"notch_hz": 0.0}) == []
 
@@ -75,7 +78,9 @@ def test_off_the_graph_is_todays(monkeypatch, tmp_path):
     monkeypatch.setattr(processing, "_filter_precondition_step", lambda *a, **k: calls.append((a, k)) or a[1])
     strategy = {"precondition_filters": CONFIG, **_strategy([])}
     out, _ = processing._resolve_preconditioned_audio(tmp_path, tmp_path / "in.wav", 8.0, "auto_pure_linear", strategy)
-    assert calls and calls[0][0][2] == CONFIG and out == calls[0][0][1]
+    assert calls
+    assert calls[0][0][2] == CONFIG
+    assert out == calls[0][0][1]
     monkeypatch.setattr(notch_spans_pre, "_filter_precondition_step", lambda *a, **k: a[1])
     assert notch_spans_pre.precondition("in.wav", "out.wav", CONFIG, strategy) == "out.wav"
 

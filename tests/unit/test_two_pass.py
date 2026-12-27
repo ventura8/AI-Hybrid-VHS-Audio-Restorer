@@ -26,7 +26,9 @@ def _wav(path, data, rate=RATE):
 
 def test_wanted_follows_the_switch_and_the_mode(monkeypatch):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENABLE", True)
-    assert two_pass.wanted("auto") and two_pass.wanted("cathar") and not two_pass.wanted("hybrid")
+    assert two_pass.wanted("auto")
+    assert two_pass.wanted("cathar")
+    assert not two_pass.wanted("hybrid")
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENABLE", False)
     assert not two_pass.wanted("auto")
 

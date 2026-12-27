@@ -77,8 +77,10 @@ def test_the_spectra_are_taken_once_per_scan():
         patch.object(mains_vote, "_fine_quiet_psd", wraps=mains_vote._fine_quiet_psd) as fine,
     ):
         entry = mains_vote.centre_entry(signal.astype(np.float32), 44100, 50.0)
-    assert entry["notch_keep_nominal"] and abs(entry["notch_centre_hz"] - 52.12) <= 0.1
-    assert quiet.call_count == 1 and fine.call_count == 1
+    assert entry["notch_keep_nominal"]
+    assert abs(entry["notch_centre_hz"] - 52.12) <= 0.1
+    assert quiet.call_count == 1
+    assert fine.call_count == 1
 
 
 @pytest.mark.parametrize(("f0_hz", "notch"), [(52.12, 50.0), (52.12, 100.0), (58.68, 60.0), (58.68, 120.0), (49.08, 100.0)])

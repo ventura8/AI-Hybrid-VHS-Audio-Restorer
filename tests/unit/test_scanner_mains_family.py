@@ -156,7 +156,8 @@ def test_the_family_flows_to_every_consumer():
     notch = profile["notch_hz"]
     graph = filters._precondition_filter_from_config({"highpass_hz": 80, "notch_hz": notch})
     assert notch == 50.0
-    assert "f=50.0" in graph and "f=100.0" in graph
+    assert "f=50.0" in graph
+    assert "f=100.0" in graph
     assert cathar._dehum_freq_arg(notch, autodetect=False) == "50"
     assert hum_cancel._scanner_notch_hz({"profile": {"notch_hz": notch}}) == 50.0
 

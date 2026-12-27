@@ -241,7 +241,8 @@ def test_a_failed_gate_ships_the_single_pass(tmp_path, monkeypatch):
 def test_the_key_off_leaves_the_tape_to_the_single_pass(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "TWO_PASS_ONE_SCENE_REGIONS", False)
     outcome, muxed, _held_audio = _run_one_scene(tmp_path, monkeypatch)
-    assert outcome is False and not muxed
+    assert outcome is False
+    assert not muxed
     assert not (tmp_path / "two_pass").exists()
 
 

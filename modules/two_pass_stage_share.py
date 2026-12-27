@@ -138,6 +138,9 @@ def _stamp(path):
     return (str(path), info.st_mtime_ns, info.st_size)
 
 
+_RESULT = "result.bin"
+
+
 def _hash_file(path):
     """The sha256 of `path`'s bytes, or empty when the file cannot be read."""
     digest = hashlib.sha256()
@@ -161,7 +164,7 @@ def lookup(stage, key):
 
 def restore_file(stage, key, dest):
     """Copies the stored file of `stage`/`key` to `dest`; True on a hit."""
-    return restore_named(stage, key, "result.bin", dest)
+    return restore_named(stage, key, _RESULT, dest)
 
 
 def through_file(stage, key, dest, produce):
@@ -220,10 +223,10 @@ def _release_claim(stage, key, claimed):
 
 def store_file(stage, key, path):
     """Stores `path` as the file result of `stage`/`key`."""
-    size = store_named(stage, key, "result.bin", path)
+    size = store_named(stage, key, _RESULT, path)
     if size is None:
         return False
-    return store_value(stage, key, {"result.bin": size})
+    return store_value(stage, key, {_RESULT: size})
 
 
 def store_named(stage, key, name, path):

@@ -53,7 +53,8 @@ def test_normalize_background_name_renames(tmp_path):
     background = _touch(tmp_path, "t_(other).wav")
     result = stem_naming._normalize_background_name(tmp_path, tmp_path / "t_(Vocals).wav", background)
     assert result == tmp_path / "t_(Background).wav"
-    assert result.exists() and not background.exists()
+    assert result.exists()
+    assert not background.exists()
 
 
 def test_normalize_background_name_target_exists(tmp_path):
@@ -113,8 +114,11 @@ def test_copy_runs_ffmpeg_with_timeout(tmp_path, monkeypatch):
     monkeypatch.setattr(cathar_wav.subprocess, "run", lambda cmd, **kw: calls.append((cmd, kw)))
     cathar_wav._copy(tmp_path / "a.wav", tmp_path / "b.wav", ("-ignore_length", "1"), "auto")
     cmd, kwargs = calls[0]
-    assert cmd[0] == cathar_wav.FFMPEG_BIN and "-ignore_length" in cmd and cmd[-1] == str(tmp_path / "b.wav")
-    assert kwargs["timeout"] == cathar_wav.COPY_TIMEOUT_S and kwargs["check"]
+    assert cmd[0] == cathar_wav.FFMPEG_BIN
+    assert "-ignore_length" in cmd
+    assert cmd[-1] == str(tmp_path / "b.wav")
+    assert kwargs["timeout"] == cathar_wav.COPY_TIMEOUT_S
+    assert kwargs["check"]
 
 
 def test_plain_copy_failure_removes_part(tmp_path, monkeypatch):
@@ -137,7 +141,8 @@ def test_cathar_files_rf64_input_and_output(tmp_path, monkeypatch):
     widened = []
     monkeypatch.setattr(cathar_wav, "widen", widened.append)
     with cathar_wav.cathar_files(source, tmp_path / "out.wav") as readable:
-        assert readable != source and readable.exists()
+        assert readable != source
+        assert readable.exists()
     assert not readable.exists()
     assert widened == [tmp_path / "out.wav"]
 
@@ -216,7 +221,8 @@ def test_audible_notch_logs_changed_vote(monkeypatch):
     monkeypatch.setattr(mains_audible, "family_margins", lambda *_a: {(50.0, 1): 3.0, (50.0, 2): -1.0})
     monkeypatch.setattr(mains_audible, "log_msg", logged.append)
     assert mains_audible.audible_notch(np.zeros(8000 * 3), 8000, 0.0) == 50.0
-    assert logged and "50 Hz" in logged[0]
+    assert logged
+    assert "50 Hz" in logged[0]
 
 
 def test_notch_from_margins_h2_only():

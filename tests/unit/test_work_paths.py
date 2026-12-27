@@ -75,7 +75,8 @@ def test_a_timeline_reads_its_files_inside_the_work_folder(tmp_path):
     (tmp_path / analysis_timeline.SEGMENTS_NAME).write_text(segments, encoding="utf-8")
     document = json.loads(_timeline(tmp_path, tmp_path / "elsewhere.npz").read_text(encoding="utf-8"))
     timeline = analysis_timeline._read(document, tmp_path, tmp_path)
-    assert timeline.rate == 44100 and timeline.pieces == [(0, 10, 0)]
+    assert timeline.rate == 44100
+    assert timeline.pieces == [(0, 10, 0)]
 
 
 def test_read_result_takes_a_render_inside_the_preset_folder_only(tmp_path):
@@ -121,7 +122,8 @@ def test_the_preset_child_refuses_a_folder_outside_its_overlay_s(monkeypatch, tm
     _child(monkeypatch, tmp_path / "preset", rendered)
     argv = ["s.wav", str(tmp_path), "cathar", str(tmp_path / "preset" / two_pass_presets.STRATEGY_NAME), ""]
     assert preset_render.main(argv) == 2
-    assert rendered == [] and "preset folder" in capsys.readouterr().err
+    assert rendered == []
+    assert "preset folder" in capsys.readouterr().err
 
 
 def test_the_preset_child_refuses_a_source_outside_the_job(monkeypatch, tmp_path, capsys):
@@ -130,7 +132,8 @@ def test_the_preset_child_refuses_a_source_outside_the_job(monkeypatch, tmp_path
     _child(monkeypatch, folder, rendered)
     argv = [str(tmp_path / "s.wav"), str(folder), "cathar", str(folder / two_pass_presets.STRATEGY_NAME), ""]
     assert preset_render.main(argv) == 2
-    assert rendered == [] and "outside" in capsys.readouterr().err
+    assert rendered == []
+    assert "outside" in capsys.readouterr().err
 
 
 def test_the_preset_child_refuses_an_unknown_engine(monkeypatch, tmp_path, capsys):
@@ -139,7 +142,8 @@ def test_the_preset_child_refuses_an_unknown_engine(monkeypatch, tmp_path, capsy
     _child(monkeypatch, folder, rendered)
     argv = [str(tmp_path / "s.wav"), str(folder), "../elsewhere", str(folder / two_pass_presets.STRATEGY_NAME), ""]
     assert preset_render.main(argv) == 2
-    assert rendered == [] and "unknown engine" in capsys.readouterr().err
+    assert rendered == []
+    assert "unknown engine" in capsys.readouterr().err
 
 
 def test_the_preset_child_refuses_a_missing_overlay(monkeypatch, tmp_path):

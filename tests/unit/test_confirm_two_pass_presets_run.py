@@ -153,7 +153,8 @@ def test_tune_render_with_no_rows_renders_nothing(world, monkeypatch):
     machine = _machine(monkeypatch, world)
     ctx, _args = _ctx(world)
     folder = driver.tune_render(ctx, ("rv2", "P", ctx.incumbent, "rv2_empty", ["x"]), [], world["work"])
-    assert folder.name == "excerpts" and not machine.calls
+    assert folder.name == "excerpts"
+    assert not machine.calls
 
 
 def _joined_root(tmp_path):

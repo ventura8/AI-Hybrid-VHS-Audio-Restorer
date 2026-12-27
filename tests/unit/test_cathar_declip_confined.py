@@ -23,7 +23,8 @@ def test_chunk_bounds_widen_align_and_merge():
     chunks = cathar_declip_confined.chunk_bounds(clips, total, RATE)
     assert len(chunks) == 2
     assert all(bound % 256 == 0 for chunk in chunks for bound in chunk)
-    assert chunks[0][0] <= 2 * RATE + 7 and chunks[0][1] >= 5 * RATE + 2
+    assert chunks[0][0] <= 2 * RATE + 7
+    assert chunks[0][1] >= 5 * RATE + 2
     assert chunks[1][0] <= 14 * RATE + 3
 
 
@@ -73,7 +74,8 @@ def test_runner_rewrites_only_clipped_samples_in_their_chunks(tmp_path):
     expected = audio.copy()
     expected[3 * RATE + 5, 1] = 1.92
     assert np.array_equal(result, expected)
-    assert len(calls) == 1 and calls[0] < audio.shape[0]
+    assert len(calls) == 1
+    assert calls[0] < audio.shape[0]
     assert sorted(path.name for path in tmp_path.iterdir()) == ["in.wav", "out.wav"]
 
 

@@ -2,6 +2,7 @@
 
 import json
 import shutil
+import tempfile
 from collections import Counter, defaultdict
 from contextlib import nullcontext
 from pathlib import Path
@@ -93,10 +94,10 @@ def _stub_video_io(monkeypatch, settings):
 
 
 @pytest.mark.parametrize("changed", ["input", "settings"])
-def test_reference_medians_require_fresh_videos(tmp_path, tmp_path_factory, monkeypatch, changed):
+def test_reference_medians_require_fresh_videos(tmp_path, monkeypatch, changed):
     settings = {"value": b"A"}
     _stub_video_io(monkeypatch, settings)
-    monkeypatch.setattr(score_reference, "scratch_dir", lambda prefix: nullcontext(tmp_path_factory.mktemp(prefix)))
+    monkeypatch.setattr(score_reference, "scratch_dir", lambda prefix: nullcontext(Path(tempfile.mkdtemp(prefix=prefix, dir=tmp_path))))
     record = {"name": NAME, "clean": "clean.wav", "degraded": f"{NAME}_vhs.wav"}
     (tmp_path / record["clean"]).touch()
     degraded = tmp_path / record["degraded"]

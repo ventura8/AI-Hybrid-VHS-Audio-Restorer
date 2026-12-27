@@ -35,14 +35,16 @@ def test_unity_gain_returns_the_input_and_any_other_gain_scales(monkeypatch, tmp
     monkeypatch.setattr(tape_context, "_input_key", lambda _wav: "key")
     monkeypatch.setattr(tape_context.wav_blocks, "copy_float", lambda src, dst, gain: (copied.append(gain), Path(dst).write_bytes(b"x")))
     target = tape_context.scaled_input("in.wav", tmp_path / "out")
-    assert target.is_file() and copied == [1.0 + 1e-9]
+    assert target.is_file()
+    assert copied == [1.0 + 1e-9]
 
 
 def test_run_repeats_passes_until_none_moves(monkeypatch):
     calls = iter([True, True, False])
     monkeypatch.setattr(two_pass_search, "_one_pass", lambda _search, _state: next(calls))
     state = two_pass_search.run(object(), "start.wav", "verdict")
-    assert state.path == "start.wav" and next(calls, None) is None
+    assert state.path == "start.wav"
+    assert next(calls, None) is None
 
 
 def test_the_work_root_comes_from_the_option_then_the_environment_then_the_fallback(monkeypatch):
@@ -57,13 +59,15 @@ def test_main_searches_the_work_root_option(monkeypatch, tmp_path, capsys):
     seen = []
     monkeypatch.setattr(learn, "find_results", lambda roots: seen.extend(roots) or [])
     assert learn.main(["--work-root", str(tmp_path)]) == 0
-    assert seen[0] == tmp_path and "0 result file(s)" in capsys.readouterr().out
+    assert seen[0] == tmp_path
+    assert "0 result file(s)" in capsys.readouterr().out
 
 
 def test_preset_render_refuses_a_wrong_argument_count(capsys):
     assert preset_render.main(["a"]) == 2
     assert "usage" in capsys.readouterr().err
-    assert preset_render._duration(" ") is None and preset_render._duration("2.5") == 2.5
+    assert preset_render._duration(" ") is None
+    assert preset_render._duration("2.5") == 2.5
 
 
 def test_preset_render_as_a_script_exits_with_main_s_status(monkeypatch):

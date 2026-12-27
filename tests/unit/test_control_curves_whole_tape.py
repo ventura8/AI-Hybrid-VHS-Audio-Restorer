@@ -82,7 +82,8 @@ def test_a_one_scene_tape_writes_no_timeline_with_the_keys_off(tmp_path, monkeyp
 def test_a_one_scene_tape_writes_the_whole_tape_timeline_into_the_work_folder(tmp_path, monkeypatch):
     _one_scene_run(tmp_path, monkeypatch, True)
     document = json.loads((tmp_path / analysis_timeline.FILE_NAME).read_text(encoding="utf-8"))
-    assert document["pieces"] == [[0, 800, 0]] and "warp" not in document
+    assert document["pieces"] == [[0, 800, 0]]
+    assert "warp" not in document
 
 
 def _single_pass(tmp_path, monkeypatch, table):
@@ -122,7 +123,8 @@ def test_a_moved_table_changes_a_one_scene_tape(tmp_path, monkeypatch):
 def test_a_render_timeline_still_reads_the_work_folder_two_levels_up(tmp_path):
     _tape(tmp_path, gains=(1.0, 1.0))
     found = analysis_timeline.for_folder(tmp_path / "two_pass" / "incumbent" / "apl" / "post")
-    assert found is not None and found.pieces
+    assert found is not None
+    assert found.pieces
 
 
 def test_a_moved_cell_moves_only_its_own_frames_and_the_ramp():
@@ -149,7 +151,8 @@ def test_curves_never_leave_their_limits(sign, knob, where):
     low, high = control_curves.LIMITS[knob]
     base = (low + high) / 2.0 + where * (high - low)
     curve = control_curves.curve(timeline, np.arange(timeline.count), knob, base, table)
-    assert np.all(curve >= low) and np.all(curve <= high)
+    assert np.all(curve >= low)
+    assert np.all(curve <= high)
 
 
 def test_the_incumbent_reads_the_whole_tape_timeline(tmp_path, monkeypatch):

@@ -120,7 +120,8 @@ def test_the_long_programme_is_the_voice_joined_to_length(monkeypatch):
     monkeypatch.setattr(gen, "_load_clean", lambda path: np.column_stack((sources[path], sources[path])))
     monkeypatch.setattr(gen, "_trim_pauses", lambda mono, rate: mono)
     take = gen.long_programme(["a", "b"], 5 * RATE, np.random.default_rng(3))
-    assert len(take) == 5 * RATE and set(np.round(np.unique(take), 3)) == {0.1, 0.2}
+    assert len(take) == 5 * RATE
+    assert set(np.round(np.unique(take), 3)) == {0.1, 0.2}
     assert np.isclose(np.mean(np.isclose(take, 0.2)), 1.0 / 3.0, atol=0.05)
 
 

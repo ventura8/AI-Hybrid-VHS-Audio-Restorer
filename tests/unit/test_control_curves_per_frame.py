@@ -62,8 +62,10 @@ def test_clipped_offset_is_logged(caplog):
     assert table[("speech", "loud")]["noise_bias"] == 3.0
     assert table[("music", "faint")]["gain_floor_db"] == -10.0
     text = caplog.text
-    assert "speech.loud noise_bias=5" in text and "clipped to 3" in text
-    assert "music.faint gain_floor_db=-20" in text and "clipped to -10" in text
+    assert "speech.loud noise_bias=5" in text
+    assert "clipped to 3" in text
+    assert "music.faint gain_floor_db=-20" in text
+    assert "clipped to -10" in text
 
 
 def test_in_bounds_table_logs_nothing(caplog):

@@ -27,7 +27,8 @@ def test_the_resume_wait_steps_at_most_a_second(monkeypatch):
     render, calls = _resume_codes(process_start.EXIT_RESOURCE, 0)
     ctx = SimpleNamespace(log=lambda text: None)
     assert resume.render_with_resume(ctx, "x", render, ["a"], lambda: ["a"], sleep=sleeps.append) == 0
-    assert len(calls) == 2 and max(sleeps) <= process_start.STEP_S
+    assert len(calls) == 2
+    assert max(sleeps) <= process_start.STEP_S
     assert sum(sleeps) == pytest.approx(process_start.BACKOFF_S)
 
 
@@ -43,7 +44,8 @@ def test_a_stop_during_the_resume_wait_keeps_the_last_status(monkeypatch):
     render, calls = _resume_codes(process_start.EXIT_RESOURCE, 0)
     ctx = SimpleNamespace(log=lambda text: None)
     assert resume.render_with_resume(ctx, "x", render, ["a"], pytest.fail, sleep=sleep) == process_start.EXIT_RESOURCE
-    assert len(calls) == 1 and len(sleeps) == 3
+    assert len(calls) == 1
+    assert len(sleeps) == 3
 
 
 def test_a_stop_during_the_resume_commit_wait_ends_the_resume(monkeypatch):
@@ -57,7 +59,8 @@ def test_a_stop_during_the_resume_commit_wait_ends_the_resume(monkeypatch):
 def test_process_start_no_longer_imports_utils():
     tree = ast.parse(Path(process_start.__file__).read_text(encoding="utf-8"))
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names}
-    assert "utils" not in imported and "process_owner" in imported
+    assert "utils" not in imported
+    assert "process_owner" in imported
 
 
 def test_batch_parent_imports_nothing_of_modules():

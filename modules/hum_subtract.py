@@ -741,7 +741,8 @@ def persistence_verdict(lines, broadband):
     follow the programme's broadband level (`follows_programme`): hum holds through the programme and its pauses, a
     note rises, decays and rides the programme on every partial. Fewer than two frames read no hum."""
     levels = lines[0]
-    if len(levels) < 2 or not np.median(levels) > 0:
+    steady = len(levels) >= 2 and float(np.median(levels)) > 0.0
+    if not steady:
         return False
     if np.percentile(levels, PERSIST_PERCENTILE) < 10.0 ** (-PERSIST_DROP_DB / 20.0) * np.median(levels):
         return False

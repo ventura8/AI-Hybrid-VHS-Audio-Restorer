@@ -161,8 +161,8 @@ def scan_groups(original, folder):
 
     analysis = vhs_analysis.analyse(original, folder, cfg.TWO_PASS_HOP_MS / 1000.0)
     seg = vhs_segments.segment(analysis, vhs_segments.MIN_SCENE_S, cfg.TWO_PASS_EVENT_MAX_S)
-    groups = two_pass.group_scenes(seg.scenes) if len(seg.scenes) >= (1 if cfg.TWO_PASS_ONE_SCENE_REGIONS else 2) else []
-    return groups, seg.rate
+    fewest = 1 if cfg.TWO_PASS_ONE_SCENE_REGIONS else 2
+    return two_pass.group_scenes(seg.scenes) if len(seg.scenes) >= fewest else [], seg.rate
 
 
 def same_length(wavs):
@@ -246,7 +246,7 @@ def parse_args(argv=None):
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--ramp", type=float, default=0.5)
     args = parser.parse_args(argv)
-    args.candidates = dict(item.split("=", 1) for item in args.candidate)
+    args.candidates = {name: value for name, value in (item.split("=", 1) for item in args.candidate)}
     return args
 
 

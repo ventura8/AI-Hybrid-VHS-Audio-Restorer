@@ -30,7 +30,8 @@ def test_zero_weight_returns_the_incumbent_file_itself(tmp_path):
     held = base.read_bytes()
     layer = rb.Layer(rb.ArraySource(_noise(1)), [])
     assert rb.blend(base, [layer], tmp_path / "out.wav") == base
-    assert base.read_bytes() == held and not (tmp_path / "out.wav").exists()
+    assert base.read_bytes() == held
+    assert not (tmp_path / "out.wav").exists()
 
 
 def test_zero_weight_arrays_are_the_incumbents_exactly():
@@ -77,7 +78,9 @@ def test_a_file_blend_matches_the_array_blend(tmp_path):
 
 def test_regions_merge_and_ramps_clamp():
     assert rb.merged([(10, 20), (5, 12), (30, 30), (20, 25)]) == [(5, 25)]
-    assert rb.clamp_ramp(0.01) == rb.RAMP_MIN_S and rb.clamp_ramp(9) == rb.RAMP_MAX_S and rb.clamp_ramp(0.5) == 0.5
+    assert rb.clamp_ramp(0.01) == rb.RAMP_MIN_S
+    assert rb.clamp_ramp(9) == rb.RAMP_MAX_S
+    assert rb.clamp_ramp(0.5) == 0.5
 
 
 def test_two_layers_meeting_at_an_edge_sum_to_one():
@@ -85,7 +88,8 @@ def test_two_layers_meeting_at_an_edge_sum_to_one():
     layers = [rb.Layer(None, [(0, 1000)]), rb.Layer(None, [(1000, 2000)])]
     weights = rb.frame_weights(centres, layers, 400.0, 2000)
     assert np.allclose(weights.sum(axis=1), 1.0)
-    assert weights[0, 0] == 1.0 and weights[-1, 1] == 1.0
+    assert weights[0, 0] == 1.0
+    assert weights[-1, 1] == 1.0
 
 
 def test_overlapping_layers_are_scaled_to_one():

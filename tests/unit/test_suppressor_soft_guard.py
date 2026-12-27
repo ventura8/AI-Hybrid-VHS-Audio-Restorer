@@ -107,7 +107,8 @@ def test_a_one_bin_line_and_a_region_corner_keep_weight_one():
     power[20:30, 40:50] = 1000.0
     weights = suppressor_gain.soft_weights(power, noise)
     assert np.all(weights[1:-1, 10] == 1.0)
-    assert weights[20, 40] == 1.0 and weights[29, 49] == 1.0
+    assert weights[20, 40] == 1.0
+    assert weights[29, 49] == 1.0
     assert 0.0 < weights[19, 39] < 1.0
 
 

@@ -49,7 +49,8 @@ def test_a_child_that_could_not_start_is_started_again(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "_child_status", lambda *args: codes.pop(0))
     monkeypatch.setattr(process_start.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(app, "_say", lambda text: None)
-    assert app._restore_in_child(Path("a.mp4"), tmp_path) == 0 and not codes
+    assert app._restore_in_child(Path("a.mp4"), tmp_path) == 0
+    assert not codes
 
 
 def test_child_status_runs_the_child(monkeypatch, tmp_path):
@@ -63,7 +64,8 @@ def test_a_file_short_of_commit_is_restored_alone_once_more(monkeypatch, tmp_pat
     monkeypatch.setattr(app, "_restore_in_child", lambda path, log_dir, alone: codes[path.name].pop(0))
     monkeypatch.setattr(process_start, "wait_for_commit", lambda: True)
     failed = app._retry_alone([Path("a.mp4"), Path("b.mp4"), Path("c.mp4")], tmp_path)
-    assert failed == ["b.mp4", "c.mp4"] and process_start.seen()
+    assert failed == ["b.mp4", "c.mp4"]
+    assert process_start.seen()
 
 
 def test_the_start_gate_needs_free_commit_beside_free_ram(monkeypatch):
@@ -72,7 +74,8 @@ def test_the_start_gate_needs_free_commit_beside_free_ram(monkeypatch):
     monkeypatch.setattr(bfm, "free_gb", lambda: (2.0, 40.0))
     assert not bfm.fits(10.0)
     monkeypatch.setattr(bfm, "free_gb", lambda: (40.0, 40.0))
-    assert bfm.fits(10.0) and not bfm.fits(10.0, reserved_gb=30.0)
+    assert bfm.fits(10.0)
+    assert not bfm.fits(10.0, reserved_gb=30.0)
 
 
 def test_plumbing_run_retries_a_scorer_that_could_not_start(monkeypatch, tmp_path):
@@ -81,14 +84,17 @@ def test_plumbing_run_retries_a_scorer_that_could_not_start(monkeypatch, tmp_pat
     monkeypatch.setattr(process_start.time, "sleep", lambda seconds: None)
     ctx = SimpleNamespace(env={}, log=logs.append)
     assert plumbing.run(ctx, ["python", "-m", "scripts.confirm_trips"], tmp_path, tmp_path / "out.txt", fresh=True) == 0
-    assert (tmp_path / "out.txt").read_text(encoding="utf-8").count("$ python") == 2 and logs
+    assert (tmp_path / "out.txt").read_text(encoding="utf-8").count("$ python") == 2
+    assert logs
 
 
 def test_nothing_scored_writes_no_summary_and_removes_a_stale_one(tmp_path):
     path = tmp_path / "ia_summary.json"
     path.write_text("{}", encoding="utf-8")
-    assert not plumbing.write_summary(path, 5, 0) and not path.exists()
-    assert plumbing.write_summary(path, 5, 1) and path.exists()
+    assert not plumbing.write_summary(path, 5, 0)
+    assert not path.exists()
+    assert plumbing.write_summary(path, 5, 1)
+    assert path.exists()
     assert plumbing.write_summary(tmp_path / "empty_summary.json", 0, 0)
 
 
@@ -96,7 +102,8 @@ def test_write_verdict_leaves_an_unscored_step_incomplete(tmp_path):
     logs = []
     ctx = SimpleNamespace(log=logs.append, step_failures=[])
     assert driver.write_verdict(ctx, [], 18, tmp_path / "local_verdict.json") is None
-    assert not (tmp_path / "local_verdict.json").exists() and "0 of 18" in logs[0]
+    assert not (tmp_path / "local_verdict.json").exists()
+    assert "0 of 18" in logs[0]
 
 
 def test_a_render_short_of_commit_retries_the_unverified_batch(monkeypatch, tmp_path):
@@ -130,7 +137,8 @@ def test_a_transient_retry_keeps_the_staged_source_snapshot(monkeypatch, tmp_pat
     monkeypatch.setattr(process_start.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(process_start, "wait_for_commit", lambda: True)
     driver.render_folder(ctx, folder, tmp_path, "cfg", ["a"])
-    assert staged == [b"x", b"x"] and not ctx.render_failures
+    assert staged == [b"x", b"x"]
+    assert not ctx.render_failures
 
 
 def test_a_render_that_stays_short_of_commit_is_recorded(monkeypatch, tmp_path):

@@ -61,7 +61,8 @@ def test_jobs_come_back_in_order_and_the_pool_closes_with_the_run(tmp_path, here
     with window_pool.session():
         assert window_pool.run(_total, [array, array], jobs) == [2.5, 10.0]
         assert window_pool.run(_total, [np.zeros(9)], jobs) is None
-    assert here.closed and window_pool.run(_total, [array], jobs) is None
+    assert here.closed
+    assert window_pool.run(_total, [array], jobs) is None
 
 
 def test_few_jobs_or_a_worker_read_their_own_windows(tmp_path, monkeypatch, here):
@@ -87,7 +88,8 @@ def test_a_broken_pool_is_not_used_again(tmp_path, monkeypatch, here):
         assert window_pool.run(_total, [array], [(0, 2, 0.0)]) is None
         monkeypatch.delattr(here, "map")
         assert window_pool.run(_total, [array], [(0, 2, 0.0)]) is None
-    assert len(lines) == 1 and "BrokenProcessPool" in lines[0]
+    assert len(lines) == 1
+    assert "BrokenProcessPool" in lines[0]
 
 
 def test_the_workers_follow_the_free_ram_and_the_switch(monkeypatch):
@@ -163,5 +165,7 @@ def test_outputs_with_the_same_bytes_are_scored_once(tmp_path, monkeypatch):
         path.write_text("other" if name == "other" else "same", encoding="utf-8")
     found = {"version": 2, "sample_rate": RATE, "events": []}
     scores = defect_residual.read_many("source.wav", files, found)
-    assert list(scores) == list(files) and len(calls) == 2 and scores["copy"] == scores["incumbent"]
+    assert list(scores) == list(files)
+    assert len(calls) == 2
+    assert scores["copy"] == scores["incumbent"]
     assert defect_residual.read_many("source.wav", files, None)["other"] == defect_residual.empty()

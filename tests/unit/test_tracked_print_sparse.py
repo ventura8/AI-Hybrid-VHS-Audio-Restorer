@@ -47,7 +47,8 @@ def test_sparse_matches_dense_plan(name, hop):
 def test_sparse_empty_input():
     """No frame: no weight."""
     weights = reference_suppress.ramped_scenes(np.zeros(0, dtype=np.int64), np.zeros(0))
-    assert weights.index.shape[0] == 0 and weights.weight.shape[0] == 0
+    assert weights.index.shape[0] == 0
+    assert weights.weight.shape[0] == 0
 
 
 def test_dense_weights_convert_to_their_non_zero_entries():

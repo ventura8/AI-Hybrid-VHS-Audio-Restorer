@@ -112,7 +112,8 @@ def test_hum_cancel_is_seeded_on_f0_prime(tmp_path):
     source = _hum_wav(tmp_path / "hum.wav", 52.12)
     with patch.object(hum_cancel, "MAINS_NOTCH_CENTER", "measured"), patch.object(hum_cancel, "HUM_CANCEL_FAMILY_GUARD", True):
         plan, reason = hum_cancel._plan(source, strategy=_strategy())
-    assert reason is None and abs(plan[0] - 52.12) < 0.05
+    assert reason is None
+    assert abs(plan[0] - 52.12) < 0.05
     with patch.object(hum_cancel, "MAINS_NOTCH_CENTER", "nominal"):
         nominal = hum_cancel._plan(source, strategy=_strategy())
     assert nominal[0] is None or abs(nominal[0][0] - 52.12) > 0.5

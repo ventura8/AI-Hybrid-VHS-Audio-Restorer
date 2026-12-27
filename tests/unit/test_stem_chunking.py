@@ -156,7 +156,8 @@ def test_a_chunk_stays_under_the_riff_limit_at_a_high_rate():
     assert 0 < seconds < chunking.MAX_CHUNK_SECONDS
     frames = int(seconds * 384000) * 3
     ranges = chunking.plan(frames, 384000, chunking.MAX_CHUNK_SECONDS, stride=1, channels=8)
-    assert ranges and max(stop - start for start, stop in ranges) <= seconds * 384000
+    assert ranges
+    assert max(stop - start for start, stop in ranges) <= seconds * 384000
     assert chunking.riff_chunk_seconds(48000, 2) > chunking.MAX_CHUNK_SECONDS
 
 

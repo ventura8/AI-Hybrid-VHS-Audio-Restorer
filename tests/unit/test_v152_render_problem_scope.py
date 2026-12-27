@@ -42,7 +42,8 @@ def test_an_error_on_a_declip_worker_marks_the_render_degraded(tmp_path, monkeyp
     produce, threads = _declip_warning(tmp_path, monkeypatch)
     engine_dir = tmp_path / "cathar"
     two_pass_reuse.guarded(engine_dir, "d", produce)
-    assert threads and threading.get_ident() not in threads
+    assert threads
+    assert threading.get_ident() not in threads
     assert not two_pass_reuse.reusable(engine_dir, "d")
 
 
@@ -75,7 +76,8 @@ def test_nested_scopes_count_into_the_enclosing_one_and_none_outside():
     assert (inner.count, outer.count) == (1, 2)
     before = utils.thread_problem_count()
     utils.log_msg("no scope", level="WARNING")
-    assert utils.thread_problem_count() == before + 1 and outer.count == 2
+    assert utils.thread_problem_count() == before + 1
+    assert outer.count == 2
 
 
 def test_a_separator_record_counts_into_the_scope():

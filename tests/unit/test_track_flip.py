@@ -102,7 +102,8 @@ def test_the_linear_span_is_marked_between_its_flips():
     floor = _tape_rows(np.random.default_rng(3), [300, 600])
     mask = track_flip.linear_rows(floor, CENTRES, ROWS_PER_S)
     assert mask[310:590].all()
-    assert not mask[:290].any() and not mask[610:].any()
+    assert not mask[:290].any()
+    assert not mask[610:].any()
 
 
 def test_a_tape_that_starts_on_the_linear_track_is_marked_up_to_its_flip_to_hifi():
@@ -111,7 +112,8 @@ def test_a_tape_that_starts_on_the_linear_track_is_marked_up_to_its_flip_to_hifi
     floor[:400] = _linear_row(rng)
     floor += rng.normal(0.0, 1.5, floor.shape)
     mask = track_flip.linear_rows(floor, CENTRES, ROWS_PER_S)
-    assert mask[:390].all() and not mask[410:].any()
+    assert mask[:390].all()
+    assert not mask[410:].any()
 
 
 def test_a_tape_without_a_flip_is_never_marked_even_on_the_linear_track():
@@ -145,7 +147,9 @@ def test_a_flip_in_the_first_seconds_reads_its_full_step():
     floor += rng.normal(0.0, 1.5, floor.shape)
     found = track_flip.readings(floor, CENTRES, ROWS_PER_S)
     ((row, to_linear, score),) = track_flip.scored_flips(found, ROWS_PER_S)
-    assert abs(row - 12) <= 10 and not to_linear and score > 1.0
+    assert abs(row - 12) <= 10
+    assert not to_linear
+    assert score > 1.0
 
 
 def test_a_band_limited_hifi_head_without_the_linear_floor_is_not_marked():
@@ -156,7 +160,8 @@ def test_a_band_limited_hifi_head_without_the_linear_floor_is_not_marked():
     assert track_flip.spans(found, ROWS_PER_S) == []
     found.mid_db[:200] = -48.0
     ((lo, hi),) = track_flip.spans(found, ROWS_PER_S)
-    assert lo == 0 and abs(hi - 200) <= 10
+    assert lo == 0
+    assert abs(hi - 200) <= 10
 
 
 def test_the_head_floor_needs_a_wide_span_after_it():
@@ -195,8 +200,10 @@ def test_steps_read_the_change_between_the_medians_either_side():
 def test_events_give_samples_and_the_bandwidth_loss():
     floor = _tape_rows(np.random.default_rng(3), [300, 600])
     (event,) = track_flip.events(floor, CENTRES, RATE, HOP)
-    assert event["type"] == "linear" and event["channel"] is None
-    assert abs(event["start"] - 300 * HOP) <= 10 * HOP and abs(event["end"] - 600 * HOP) <= 10 * HOP
+    assert event["type"] == "linear"
+    assert event["channel"] is None
+    assert abs(event["start"] - 300 * HOP) <= 10 * HOP
+    assert abs(event["end"] - 600 * HOP) <= 10 * HOP
     assert event["severity"] > 20.0
 
 
@@ -223,7 +230,8 @@ def test_pass_1_marks_the_linear_rows_of_a_wav(tmp_path):
     analysis = vhs_analysis.read(_flip_wav(tmp_path / "flip.wav"))
     mask = vhs_analysis.linear_rows(analysis)
     assert mask[90:150].all()
-    assert not mask[:70].any() and not mask[170:].any()
+    assert not mask[:70].any()
+    assert not mask[170:].any()
 
 
 def test_an_empty_analysis_has_no_linear_rows():
@@ -341,4 +349,5 @@ def test_on_the_frame_plan_carries_the_cap(tmp_path, monkeypatch):
     timeline = analysis_timeline.Timeline(RATE, HOP, analysis.rows, analysis.centres, np.zeros(0), [(0, analysis.count * HOP, 0)])
     noise = spectral_suppress.reference_noise(source)[0]
     plan = reference_suppress.frame_plan(source, noise, SETTINGS, timeline)
-    assert plan.cap is not None and plan.cap[0].any()
+    assert plan.cap is not None
+    assert plan.cap[0].any()

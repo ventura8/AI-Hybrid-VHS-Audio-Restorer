@@ -47,14 +47,15 @@ python3 -m scripts.package_marks "$RESOURCES_DIR" "$TAG"
 
 # A maintainer script: the variables and functions of package_hooks.sh, then the script's own steps from stdin.
 write_hook() {
+    local hook="$1"
     {
         echo "#!/usr/bin/env bash"
         echo "set -e"
         echo "APP_DIR=\"/Applications/AI-Hybrid-VHS-Audio-Restorer.app/Contents/Resources\""
         echo "RELEASED_CONFIGS=\"$(cat "$RESOURCES_DIR/.released_configs")\""
         cat "$SCRIPT_DIR/package_hooks.sh" -
-    } > "$1"
-    chmod 755 "$1"
+    } > "$hook"
+    chmod 755 "$hook"
 }
 
 chmod -R 755 "$RESOURCES_DIR"
