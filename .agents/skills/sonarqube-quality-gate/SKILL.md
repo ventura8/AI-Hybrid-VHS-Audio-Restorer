@@ -192,3 +192,6 @@ here and in `docs/validation.md` ("CI Parity") in the same change.
   the conditions inside one, so a test over grade A after a `S9073` split
   compares tuples: `assert (a, b) == (1, 2)`. A `yield` whose cleanup must
   not be skipped (`S9152`) keeps it in `except`/`else` or `finally`.
+- A regex remark that comes back in another form after each rewrite
+  (`S5850`, then `S6395`, then `S8786`, one scan each; v1.5.3) is replaced by
+  plain string code, checked against the old pattern on random texts.

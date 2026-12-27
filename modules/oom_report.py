@@ -26,11 +26,7 @@ _MARKERS = (
     "paging file is too small",
 )
 # A traceback line or a loader's embedded diagnostic can name the exception. A filename can contain the same word.
-# The lookbehind is the start of a line.
-_MEMORY_ERROR = re.compile(
-    r"(?:(?<![^\n])|: )[ \t]*(?:memoryerror|(?:torch\.(?:cuda\.)?)?outofmemoryerror)(?=:|; |(?:[ \t\r]*$))",
-    re.MULTILINE,
-)
+_MEMORY_ERROR_NAMES = ("memoryerror", "outofmemoryerror", "torch.outofmemoryerror", "torch.cuda.outofmemoryerror")
 # libsndfile quotes the path before its diagnostic ("Error opening '...': Internal malloc () failed.").
 OPEN_FAILURE = re.compile(r"""Error opening (?P<lit>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""")
 # Path-bearing wrapper templates in two_pass_presets and audio-separator.
@@ -73,12 +69,28 @@ def exception_chain(exc):
         exc = exc.__cause__ if exc.__cause__ is not None else exc.__context__
 
 
+def _names_memory_error(message):
+    """Whether a line of `message`, or a part of it after ": ", starts with the name of a memory error."""
+    return any(_starts_with_memory_error(part) for line in message.split("\n") for part in _error_parts(line))
+
+
+def _error_parts(line):
+    """`line` and what follows each ": " in it."""
+    pieces = line.split(": ")
+    return [": ".join(pieces[index:]) for index in range(len(pieces))]
+
+
+def _starts_with_memory_error(text):
+    """Whether `text` starts with a memory error's name that ends there: at the line's end, a ":" or a "; "."""
+    text = text.lstrip(" \t")
+    rests = [text.removeprefix(name) for name in _MEMORY_ERROR_NAMES if text.startswith(name)]
+    return any(rest.startswith((":", "; ")) or not rest.strip(" \t\r") for rest in rests)
+
+
 def text_is_allocation_failure(text):
     """Whether a message or a child's output reports an allocation failure."""
     lowered = (text or "").lower()
-    return (
-        any(marker in lowered for marker in _MARKERS) or _HOST_OOM.search(lowered) is not None or _MEMORY_ERROR.search(lowered) is not None
-    )
+    return any(marker in lowered for marker in _MARKERS) or _HOST_OOM.search(lowered) is not None or _names_memory_error(lowered)
 
 
 def _os_error_message(exc):
