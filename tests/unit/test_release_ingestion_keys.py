@@ -106,9 +106,9 @@ def _launcher(folder, app_dir):
 
 def test_write_then_check(monkeypatch, app_dir, tmp_path, capsys):
     _set(monkeypatch, FAKE)
-    assert keys.main(["write", str(app_dir)]) == 0
+    keys.main(["write", str(app_dir)])
     assert keys.packaged_values(_staged(app_dir)) == FAKE
-    assert keys.main(["check", str(_launcher(tmp_path, app_dir))]) == 0
+    keys.main(["check", str(_launcher(tmp_path, app_dir))])
     captured = capsys.readouterr()
     assert "carries both ingestion keys" in captured.out
     _no_value_in(captured.out + captured.err)

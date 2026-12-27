@@ -196,7 +196,7 @@ def _run_one_scene(tmp_path, monkeypatch):
     muxed = []
     monkeypatch.setattr(two_pass, "_mux", lambda _w, _o, restored, _s, _out: muxed.append(helpers.samples(restored)))
     outcome = two_pass.run(AUTO, tmp_path, original, tmp_path / "v.mkv", tmp_path / "out.mkv", float(SECONDS))
-    held = [helpers.samples(path) for path in (tmp_path / "two_pass" / "incumbent").glob("*.wav")]
+    held = [helpers.samples(path) for path in (tmp_path / "two_pass" / "incumbent").glob("*.wav") if path.name != "whole_blend.wav"]
     return outcome, muxed, held
 
 
