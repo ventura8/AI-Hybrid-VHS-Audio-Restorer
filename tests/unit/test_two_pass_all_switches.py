@@ -89,6 +89,7 @@ def test_each_winner_is_matched_to_its_incumbent_span(tmp_path, monkeypatch, tap
     assert [round(group.gain, 3) for group in groups] == [round(0.9 / 0.7, 3)] * 3
 
 
+@pytest.mark.usefixtures("renders_by_name")
 def test_the_defaults_take_v150s_path(tmp_path, monkeypatch, tape):
     defaults = {"TWO_PASS_CANDIDATES": [], "TWO_PASS_CLUSTER_GATE": False, "TWO_PASS_JUDGE_OWN_SPAN": False}
     defaults.update({"TWO_PASS_ENGINE_CANDIDATE": True, "TWO_PASS_SEAM_FADE": "linear"})

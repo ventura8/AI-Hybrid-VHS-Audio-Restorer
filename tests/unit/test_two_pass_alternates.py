@@ -203,6 +203,7 @@ def test_preset_named_for_skipped_incumbent_model_uses_waveform_stitch(tmp_path,
     assert output.name == "stitched.wav"
 
 
+@pytest.mark.usefixtures("renders_by_name")
 @pytest.mark.parametrize(("name", "setting"), [("region_cathar", "TWO_PASS_REGION_SELECT"), ("switch_apl_uvr", "TWO_PASS_MODEL_SWITCH")])
 def test_preset_and_blended_candidate_can_both_compete(tmp_path, monkeypatch, tape, name, setting):
     _ordinary_preset(monkeypatch, name)
@@ -212,7 +213,7 @@ def test_preset_and_blended_candidate_can_both_compete(tmp_path, monkeypatch, ta
     groups, output = _run(tmp_path, monkeypatch, tape, {setting: True, "TWO_PASS_REGION_CANDIDATES": [CATHAR]})
     assert [group.engine for group in groups] == [f"{name}.blend"] * 2
     assert all(group.renders[name].is_file() for group in groups)
-    assert output.name == "blended.wav"
+    assert output.name == "whole_blend.wav"
 
 
 def test_a_failed_switch_leaves_only_the_ordinary_preset(tmp_path, monkeypatch, tape):
