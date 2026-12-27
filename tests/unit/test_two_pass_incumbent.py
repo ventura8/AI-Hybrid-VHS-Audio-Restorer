@@ -148,7 +148,7 @@ def _install_own_refusal(monkeypatch, lines):
     def fake(_source, render, tape=None):
         return (own_verdicts if tape is None else tape_verdicts)[Path(render).stem]
 
-    monkeypatch.setattr(two_pass_gate_context, "tapes", lambda *_a: {"incumbent": "t", "cathar": "t"})
+    monkeypatch.setattr(two_pass_gate_context, "tapes", lambda *_a: dict.fromkeys(("incumbent", "cathar"), SimpleNamespace(key="t")))
     monkeypatch.setattr(judge, "judge", fake)
     monkeypatch.setattr(two_pass_incumbent, "log_msg", lines.append)
     monkeypatch.setattr(two_pass_gate_context, "log_msg", lines.append)

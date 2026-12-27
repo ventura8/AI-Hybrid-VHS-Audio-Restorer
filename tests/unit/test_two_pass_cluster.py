@@ -193,7 +193,9 @@ def _install_cluster_own_refusal(monkeypatch, lines):
     def fake(_source, render, tape=None):
         return (own_v if tape is None else tape_v)[Path(render).stem]
 
-    monkeypatch.setattr(two_pass_gate_context, "cluster_tapes", lambda *_a: {"incumbent": "t", "cathar": "t"})
+    monkeypatch.setattr(
+        two_pass_gate_context, "cluster_tapes", lambda *_a: dict.fromkeys(("incumbent", "cathar"), SimpleNamespace(key="t"))
+    )
     monkeypatch.setattr(judge, "judge", fake)
     monkeypatch.setattr(tpc, "log_msg", lines.append)
 
