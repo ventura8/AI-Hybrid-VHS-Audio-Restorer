@@ -105,7 +105,7 @@ here and in `docs/validation.md` ("CI Parity") in the same change.
   cyclomatic gate pull against each other: radon counts every `assert` as a
   branch, so a test may hold at most four assertions after the split. Split
   the test over a shared builder instead (`_board()`, `_merged_variant()`
-  style), never merge the asserts back.
+  style), or compare tuples (v1.5.3); never bring the `and` back.
 - An exception class derived from `SystemExit` (`python:S5709`, critical):
   derive it from `Exception` and raise the `SystemExit` where the program
   decides to stop (`autotune_renders.RenderFailed` and `incumbent_failed`,
@@ -188,3 +188,7 @@ here and in `docs/validation.md` ("CI Parity") in the same change.
   keys with blank values (`docs/better_stack.md`). A hard-coded credential
   finding (S6418) there or in any other file is a real leak: remove the
   value, tell the user to issue a new key, and never mark it Safe.
+- v1.5.3 cleared all 606 open remarks. Radon counts each `assert` and none of
+  the conditions inside one, so a test over grade A after a `S9073` split
+  compares tuples: `assert (a, b) == (1, 2)`. A `yield` whose cleanup must
+  not be skipped (`S9152`) keeps it in `except`/`else` or `finally`.
