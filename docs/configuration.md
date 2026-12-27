@@ -3131,7 +3131,7 @@ Since v1.5.3, with the same samples and readings:
 
 - `planned_apl` is the incumbent itself on a tape whose APL incumbent used a
   flat pause fill, which its shelf keys do not reach (`_shelf_idle`). It cost
-  9.5 minutes on a 62 minute tape. Where the fill was shelved, the incumbent
+  9.5 minutes on a 50 minute tape. Where the fill was shelved, the incumbent
   stores its neural pair and the child replays it
   (`two_pass_switch.replayed_from`), so only the later stages run.
 - The ear reads its windows and click blocks on worker processes
