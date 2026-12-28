@@ -23,7 +23,8 @@ def test_decide_without_a_rule_engine_renders_nothing(monkeypatch):
     monkeypatch.setattr(two_pass, "_scanned", lambda *a: (_ for _ in ()).throw(AssertionError("scanned")))
     group = SimpleNamespace(strategies={}, engine=None)
     assert two_pass._decide(two_pass.AUTO, group, "s.wav", "f", 48000) is False
-    assert group.strategies == {} and group.engine is None
+    assert group.strategies == {}
+    assert group.engine is None
 
 
 def test_decide_and_gate_stops_before_the_gate_when_decide_fails(monkeypatch):
@@ -62,4 +63,5 @@ def test_an_unreadable_wav_falls_back_to_the_count_with_a_warning(tmp_path, monk
     monkeypatch.setattr(clip_native, "log_msg", lambda msg, level="INFO": logged.append((msg, level)))
     monkeypatch.setattr(clip_native, "_native_verdict", lambda *a: (_ for _ in ()).throw(AssertionError("read")))
     assert clip_native._read_verdict(tmp_path / "missing.wav", "src.mp4", 0) is None
-    assert len(logged) == 1 and logged[0][1] == "WARNING" and "counting clipped samples" in logged[0][0]
+    assert (len(logged), logged[0][1]) == (1, "WARNING")
+    assert "counting clipped samples" in logged[0][0]

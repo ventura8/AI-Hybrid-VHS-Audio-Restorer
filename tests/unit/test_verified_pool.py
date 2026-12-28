@@ -71,7 +71,7 @@ def test_one_repair_opens_one_pool_and_writes_the_samples_of_a_serial_one(opened
     document = {"version": 2, "sample_rate": RATE, "events": events}
     monkeypatch.setattr(verified_repair.verified_window, "bounds", lambda event, *_: (event["start"] - 2000, event["end"] + 2000))
     pooled, kept = verified_repair.repair_array(audio, RATE, document)
-    assert len(opened) == 1 and kept >= len(events)
+    assert (len(opened), (kept >= len(events))) == (1, True)
     monkeypatch.setattr(verified_pool, "parallel_ok", lambda _count: False)
     serial, count = verified_repair.repair_array(audio, RATE, document)
     assert count == kept

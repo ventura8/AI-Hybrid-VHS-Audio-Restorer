@@ -33,9 +33,11 @@ def _auto_key(monkeypatch):
 
 
 def test_both_keys_ship_off_and_enter_the_neural_key():
-    assert cfg.CONFIG["auto_cathar_repair_for_apl"] is False and cfg.AUTO_CATHAR_REPAIR_FOR_APL is False
+    assert cfg.CONFIG["auto_cathar_repair_for_apl"] is False
+    assert cfg.AUTO_CATHAR_REPAIR_FOR_APL is False
     identity = stage_cache_key.config_identity()
-    assert "auto_cathar_repair_for_apl" in identity and "two_pass_cathar_repair_for_apl" in identity
+    assert "auto_cathar_repair_for_apl" in identity
+    assert "two_pass_cathar_repair_for_apl" in identity
 
 
 def test_auto_engages_an_apl_group_with_spans(auto_key):
@@ -71,7 +73,8 @@ def test_a_render_keeps_the_map_only_when_engaged(auto_key):
     assert two_pass_cathar_auto.for_render(APL, strategy) is strategy
     assert two_pass_cathar_auto.for_render(CATHAR, strategy) == {"mode": "x"}
     plain = {"mode": "x"}
-    assert two_pass_cathar_auto.for_render(APL, plain) is plain and two_pass_cathar_auto.for_render(APL, None) is None
+    assert two_pass_cathar_auto.for_render(APL, plain) is plain
+    assert two_pass_cathar_auto.for_render(APL, None) is None
 
 
 def test_an_empty_map_renders_the_plain_strategy(auto_key):
@@ -115,7 +118,8 @@ def test_the_incumbent_never_carries_the_map(auto_key, tmp_path):
     seen = []
     auto_key.setattr(two_pass, "render", lambda _o, _f, engine, strategy, _d: seen.append(strategy) or tmp_path / "r.wav")
     incumbent = two_pass.render_incumbent(original, tmp_path / "two_pass", CATHAR, {"cathar_repair_map": MAP}, 1.0)
-    assert seen == [{}] and incumbent.strategy == {}
+    assert seen == [{}]
+    assert incumbent.strategy == {}
 
 
 def _scene(start, stop):
@@ -147,7 +151,8 @@ def test_pass_one_writes_the_map_for_auto_with_the_auto_key(auto_key, tmp_path):
     two_pass_cathar_auto.begin(APL)
     assert two_pass_maps.write_defect_map("o.wav", tmp_path, None) is None
     two_pass_cathar_auto.begin(AUTO)
-    assert two_pass_maps.write_defect_map("o.wav", tmp_path, None) == {} and len(written) == 1
+    assert two_pass_maps.write_defect_map("o.wav", tmp_path, None) == {}
+    assert len(written) == 1
 
 
 def test_run_names_the_mode_during_the_run_and_forgets_it_after(monkeypatch, tmp_path):
@@ -159,7 +164,8 @@ def test_run_names_the_mode_during_the_run_and_forgets_it_after(monkeypatch, tmp
 
     monkeypatch.setattr(two_pass, "_segmentation", segmentation)
     assert two_pass.run(AUTO, tmp_path, "o.wav", "v.mp4", "out.mp4", 1.0) is False
-    assert seen == [AUTO] and two_pass_cathar_auto.current_mode() is None
+    assert seen == [AUTO]
+    assert two_pass_cathar_auto.current_mode() is None
 
 
 def test_run_forgets_the_mode_when_it_fails(monkeypatch, tmp_path):
@@ -175,7 +181,8 @@ def test_run_forgets_the_mode_when_it_fails(monkeypatch, tmp_path):
 def test_has_spans_reads_the_map_a_folder_keeps(tmp_path):
     path = tmp_path / event_repair.DEFECT_MAP_NAME
     path.write_text(json.dumps(MAP), encoding="utf-8")
-    assert event_repair.has_spans(event_repair.read_map(tmp_path)) and not event_repair.has_spans(EMPTY)
+    assert event_repair.has_spans(event_repair.read_map(tmp_path))
+    assert not event_repair.has_spans(EMPTY)
     assert not event_repair.has_spans(path)
 
 

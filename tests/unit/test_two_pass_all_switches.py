@@ -89,12 +89,14 @@ def test_each_winner_is_matched_to_its_incumbent_span(tmp_path, monkeypatch, tap
     assert [round(group.gain, 3) for group in groups] == [round(0.9 / 0.7, 3)] * 3
 
 
+@pytest.mark.usefixtures("renders_by_name")
 def test_the_defaults_take_v150s_path(tmp_path, monkeypatch, tape):
     defaults = {"TWO_PASS_CANDIDATES": [], "TWO_PASS_CLUSTER_GATE": False, "TWO_PASS_JUDGE_OWN_SPAN": False}
     defaults.update({"TWO_PASS_ENGINE_CANDIDATE": True, "TWO_PASS_SEAM_FADE": "linear"})
     monkeypatch.setattr(presets, "run_child", lambda *a, **k: pytest.fail("a preset rendered"))
     groups, output, clusters = _run(tmp_path, monkeypatch, tape, defaults)
-    assert clusters == [] and not list((tmp_path / "two_pass").glob("group_*/own"))
+    assert clusters == []
+    assert not list((tmp_path / "two_pass").glob("group_*/own"))
     assert [group.engine for group in groups] == ["auto_pure_linear"] * 3
     stitched = sf.read(str(output))[0]
     monkeypatch.setattr(two_pass, "_blend", lambda out_part, in_part: _v150_blend(out_part, in_part))

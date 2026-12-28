@@ -20,7 +20,8 @@ import re
 HELD_GATE = "held for the cumulative check"
 OWN_CONTEXT_REFUSED = "refused own-context"
 GATE_LINE = re.compile(r"\[Two-pass\] Incumbent gate: (" + HELD_GATE + r"|\S+) \((.*)\)")
-EAR_PICK = re.compile(r"\[Two-pass\] Ear pick: (\S+) \(rule (\S+); (.*?)\)(?: replay (\{.*\}))?\s*$")
+EAR_PICK = re.compile(r"\[Two-pass\] Ear pick: (\S+) \(rule ([^\s;]+); ")
+_REPLAY = ") replay "
 GATE_ENTRY = re.compile(
     rf"(\S+) (unread|-?[\d.]+)(?: (trips|moved|damages|missing reading|unread on incumbent|{OWN_CONTEXT_REFUSED}) (\S+)| (tie))?$"
 )
@@ -81,7 +82,7 @@ def _refusal(verdict, held, judge):
 # `reading:incumbent>candidate/max_move/bound` (`-` for no max_move, no bound or an unread value), candidates split by
 # "; ". Log text only: the gate's decision is made before it is written.
 GATE_DELTAS = re.compile(r"\[Two-pass\] Gate deltas: (.*)$")
-DELTA_ENTRY = re.compile(r"([^:,]+):(\S+?)>(\S+?)/(\S+?)/(\S+)$")
+DELTA_ENTRY = re.compile(r"([^:,]+):([^\s>]+)>([^\s/]+)/([^\s/]+)/(\S+)$")
 
 
 def deltas_text(verdicts, held):
@@ -133,7 +134,7 @@ def read_deltas(text):
     found = {}
     for part in filter(None, (piece.strip() for piece in text.split("; "))):
         name, _, body = part.partition("=")
-        found[name] = dict(_parsed(entry) for entry in body.split(",") if DELTA_ENTRY.match(entry))
+        found[name] = dict(map(_parsed, filter(DELTA_ENTRY.match, body.split(","))))
     return found
 
 
@@ -171,7 +172,8 @@ def parse_ear_pick(line):
     match = EAR_PICK.search(line)
     if not match:
         return None
-    record = json.loads(match.group(4)) if match.group(4) else {}
+    _, _, replay = line[slice(match.end(), None)].rstrip().partition(_REPLAY)
+    record = json.loads(replay) if replay else {}
     return match.group(1), match.group(2), {name: _read_fields(fields) for name, fields in record.items()}
 
 

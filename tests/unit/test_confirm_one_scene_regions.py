@@ -29,7 +29,8 @@ def test_the_key_is_read_with_the_switches_it_needs(text, missing, want):
 
 def test_either_side_is_enough():
     off = "two_pass_one_scene_regions: false\n"
-    assert inputs_mode.every_input_needed(ON, off) and inputs_mode.every_input_needed(off, ON)
+    assert inputs_mode.every_input_needed(ON, off)
+    assert inputs_mode.every_input_needed(off, ON)
     assert not inputs_mode.every_input_needed(off, "{}")
 
 

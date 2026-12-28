@@ -59,7 +59,8 @@ def _run(tmp_path, monkeypatch, original, switches):
 def test_a_switched_model_wins_and_is_blended_in_the_gain_domain(tmp_path, monkeypatch, tape):
     groups, output = _run(tmp_path, monkeypatch, tape, {"TWO_PASS_MODEL_SWITCH": True})
     assert [group.engine for group in groups] == ["switch_apl_uvr"] * 2
-    assert output.name == "blended.wav" and sf.info(str(output)).frames == SECONDS * RATE
+    assert output.name == "blended.wav"
+    assert sf.info(str(output)).frames == SECONDS * RATE
     incumbent = sf.read(str(tmp_path / "two_pass" / "incumbent" / f"{APL}.wav"))[0]
     assert np.allclose(sf.read(str(output))[0], incumbent, atol=1e-4)
 
@@ -156,8 +157,8 @@ def test_a_cathar_print_that_cannot_be_learned_is_none(tmp_path, monkeypatch):
 
 def test_unknown_or_unavailable_region_candidates_are_skipped(monkeypatch):
     incumbent = two_pass.Incumbent(Path("r.wav"), {}, APL)
-    assert switch._alternate_spec("nope") == (None, None)
-    assert not switch._runnable(None, None, incumbent) and not switch._runnable(APL, {}, incumbent)
+    assert (switch._alternate_spec("nope"), bool(switch._runnable(None, None, incumbent))) == ((None, None), False)
+    assert not switch._runnable(APL, {}, incumbent)
     monkeypatch.setattr(two_pass, "_engine_available", lambda engine: False)
     assert not switch._runnable(CATHAR, {}, incumbent)
     monkeypatch.setattr(switch.cfg, "TWO_PASS_REGION_SELECT", False)
@@ -189,7 +190,8 @@ def test_a_later_pieces_padding_never_overwrites_an_earlier_scene(tmp_path):
     group = two_pass.Group(("k",), [_scene(0, 100), _scene(100, 200)], pieces=[(0, 150, 0), (50, 200, 150)])
     group.renders, group.engine = {APL: render}, APL
     out = switch.GroupSource(group, (RATE, RATE)).read(0, 200)[:, 0]
-    assert np.all(out[:100] == 1.0) and np.all(out[100:] == 2.0)
+    assert np.all(out[:100] == 1.0)
+    assert np.all(out[100:] == 2.0)
 
 
 def test_the_groups_choices_come_back_when_the_base_fails(tmp_path, monkeypatch):
@@ -198,7 +200,8 @@ def test_the_groups_choices_come_back_when_the_base_fails(tmp_path, monkeypatch)
     group.renders = {two_pass.INCUMBENT: span}
 
     def failing(*_a):
-        assert group.engine == two_pass.INCUMBENT and group.gain == 1.0
+        assert group.engine == two_pass.INCUMBENT
+        assert group.gain == 1.0
         raise RuntimeError("stitch")
 
     monkeypatch.setattr(switch, "_base", failing)

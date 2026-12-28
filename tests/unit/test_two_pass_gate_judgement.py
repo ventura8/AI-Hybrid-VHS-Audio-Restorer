@@ -11,6 +11,8 @@ from modules import config, gate_text, two_pass, two_pass_cluster, two_pass_gate
 from modules.ear import defect_damage, defect_residual, hiss_floor, judge, judge_memo, judge_tape
 from tests.unit.test_two_pass import RATE, _scene, _wav
 
+pytestmark = pytest.mark.usefixtures("renders_by_name")
+
 PROG = "hiss_prog_excess_db.output.median"
 PUMP = "hiss_pump_db.output.median"
 DEPTH = "pause_depth_db.delta.median"
@@ -257,7 +259,8 @@ def test_a_version_clean_on_its_own_context_still_wins(tmp_path, monkeypatch):
 def test_a_gate_with_every_guard_read_is_not_read_twice(tmp_path, monkeypatch):
     held = {**dict.fromkeys([*judge.GUARDS, *judge.move_guards()], 0.0), PROG: 9.0}
     choice, _lines, read = _own_context_gate(tmp_path, monkeypatch, held, 8.0)
-    assert choice == "version" and not any(read)
+    assert choice == "version"
+    assert not any(read)
 
 
 def test_a_version_the_tapes_context_refused_is_not_read_again(tmp_path):

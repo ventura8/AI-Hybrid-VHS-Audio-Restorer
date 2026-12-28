@@ -11,7 +11,8 @@ CENSUS = {"total": {"relative": {"speech.inaudible": 9, "music.faint": 30, "sile
 
 
 def test_the_ear_binning_enters_every_render_and_relative_leaves_the_key_out():
-    assert tcc.binning_switch("relative") == {} and tcc.binning_switch("ear") == {tcc.AUDIBILITY_KEY: "ear"}
+    assert tcc.binning_switch("relative") == {}
+    assert tcc.binning_switch("ear") == {tcc.AUDIBILITY_KEY: "ear"}
     args = SimpleNamespace(start="{}", table="", audibility="ear")
     assert tcc.start_settings(args) == {**tcc.SWITCHES, tcc.AUDIBILITY_KEY: "ear"}
     assert tcc.start_settings(SimpleNamespace(start="{}", table="")) == tcc.SWITCHES
@@ -38,4 +39,6 @@ def test_a_new_state_reads_the_census_only_for_auto(tmp_path):
 
 def test_the_options_parse(tmp_path):
     args = tcc._parse_args(["--cells", "auto", "--audibility", "ear", "--census", str(tmp_path / "c.json")])
-    assert args.cells == "auto" and args.audibility == "ear" and args.census == (tmp_path / "c.json").resolve()
+    assert args.cells == "auto"
+    assert args.audibility == "ear"
+    assert args.census == (tmp_path / "c.json").resolve()

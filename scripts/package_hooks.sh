@@ -5,15 +5,17 @@ KEPT_CONFIG="$APP_DIR/.config.yaml.kept"
 
 # Without carriage returns, like scripts/package_marks.py.
 config_hash() {
+    local file="$1"
     if command -v sha256sum >/dev/null 2>&1; then
-        tr -d '\r' < "$1" | sha256sum | cut -d ' ' -f 1
+        tr -d '\r' < "$file" | sha256sum | cut -d ' ' -f 1
     else
-        tr -d '\r' < "$1" | shasum -a 256 | cut -d ' ' -f 1
+        tr -d '\r' < "$file" | shasum -a 256 | cut -d ' ' -f 1
     fi
 }
 
 config_was_edited() {
-    [ -f "$1" ] && ! grep -qx "$(config_hash "$1")" <<< "$RELEASED_CONFIGS"
+    local file="$1"
+    [ -f "$file" ] && ! grep -qx "$(config_hash "$file")" <<< "$RELEASED_CONFIGS"
 }
 
 # A copy already there comes from an upgrade that was cut short. If config.yaml is the package's by now, that
@@ -59,7 +61,7 @@ KEPT_APP="${APP_DIR%/*.app/*}/.ai-hybrid-vhs-audio-restorer-kept"
 # $1: the paths the installed package shipped, one per line, without the leading slash. They are the app's,
 # not the user's, so they do not come back; config.yaml is judged by its content.
 keep_app_state() {
-    local shipped
+    local shipped shipped_paths="$1"
     rm -rf "$KEPT_APP" "$KEPT_APP.part"
     # -c clones on APFS; elsewhere, and in the Linux tests, it is a plain copy.
     if ! cp -cRp "$APP_DIR" "$KEPT_APP.part" 2>/dev/null; then
@@ -72,17 +74,18 @@ keep_app_state() {
         case "$shipped" in
             "$APP_DIR/config.yaml") ;;
             "$APP_DIR"/*) rm -f "$KEPT_APP.part/${shipped#"$APP_DIR"/}" ;;
+            *) ;;
         esac
-    done <<< "$1"
+    done <<< "$shipped_paths"
     mv "$KEPT_APP.part" "$KEPT_APP"
 }
 
 # Moves everything of $1 that $2 does not hold. Two environments are never mixed.
 move_missing() {
-    local source target
-    for source in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+    local source target from="$1" to="$2"
+    for source in "$from"/* "$from"/.[!.]* "$from"/..?*; do
         [ -e "$source" ] || [ -L "$source" ] || continue
-        target="$2/${source##*/}"
+        target="$to/${source##*/}"
         if [ ! -e "$target" ] && [ ! -L "$target" ]; then
             mv "$source" "$target"
         elif [ "${source##*/}" != .venv ] && [ -d "$source" ] && [ ! -L "$source" ] && [ -d "$target" ] && [ ! -L "$target" ]; then

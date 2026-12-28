@@ -253,5 +253,5 @@ def _drop_edge_rows(system, padded, shifted, model):
         taps = row - shifted
         vector = np.where((taps >= 0) & (taps <= order), coefficients[np.clip(taps, 0, order)], 0.0)
         reading = known[slice(row - order - low, row + 1 - low)]
-        matrix -= np.outer(vector, vector)
-        rhs += vector * float(np.dot(coefficients[::-1], reading))
+        np.subtract(matrix, np.outer(vector, vector), out=matrix)
+        np.add(rhs, vector * float(np.dot(coefficients[::-1], reading)), out=rhs)

@@ -154,9 +154,13 @@ def _entry(signal, notch, value="measured"):
 def test_an_on_grid_line_beside_the_centre_keeps_the_nominal_notches():
     """52.12 Hz hum with a 50 Hz line of its own: both are notched; without it, the centre alone."""
     both, alone = _entry(_with_grid_line(52.12), 50.0), _entry(_hum(52.12), 50.0)
-    assert both["notch_keep_nominal"] and abs(both["notch_centre_hz"] - 52.12) <= 0.1
-    assert list(alone) == ["notch_centre_hz"] and abs(alone["notch_centre_hz"] - 52.12) <= 0.05
-    assert _entry(_hum(52.12), 50.0, "nominal") == {}
+    assert both["notch_keep_nominal"]
+    assert abs(both["notch_centre_hz"] - 52.12) <= 0.1
+    assert (list(alone), (abs(alone["notch_centre_hz"] - 52.12) <= 0.05), _entry(_hum(52.12), 50.0, "nominal")) == (
+        ["notch_centre_hz"],
+        True,
+        {},
+    )
     assert _entry(_hum(50.0, harmonics=(), scale=0.0), 50.0) == {}
 
 
@@ -190,9 +194,11 @@ def test_auto_ffmpeg_native_keeps_the_nominal_pair_beside_the_centre():
     with patch("modules.mains_vote.centre_entry", return_value=entry), patch.object(filters, "_detect_mains_buzz_notch", return_value=50.0):
         with patch.object(filters, "_read_stereo_audio_for_analysis", return_value=(np.stack([_hum(52.12)] * 2, axis=1), RATE)):
             profile = filters._analyze_vhs_audio_profile("x.wav")
-    assert profile["notch"] == 52.12 and profile["notch_extra"] == 50.0
+    assert profile["notch"] == 52.12
+    assert profile["notch_extra"] == 50.0
     graph = filters._build_vhs_native_filter_string(notch_freq=52.12, extra_notch_freq=50.0)
-    assert "bandreject=f=52.12:width_type=q:w=15" in graph and "bandreject=f=50.0:width_type=q:w=15" in graph
+    assert "bandreject=f=52.12:width_type=q:w=15" in graph
+    assert "bandreject=f=50.0:width_type=q:w=15" in graph
 
 
 def _on_grid_with_neighbours():

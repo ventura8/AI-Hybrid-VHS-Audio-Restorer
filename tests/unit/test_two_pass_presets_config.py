@@ -34,7 +34,8 @@ def test_unknown_and_protected_overlay_keys_are_rejected_with_a_warning(capsys):
     raw = {"p": {"engine": "cathar", "overrides": {"cathar_alpha": 1.5, "cathar_alfa": 2, "two_pass_enable": True}}}
     assert presets.normalize_presets(raw, KNOWN)["p"] == {"engine": "cathar", "overrides": {"cathar_alpha": 1.5}}
     out = capsys.readouterr().out
-    assert "cathar_alfa" in out and "two_pass_enable" in out
+    assert "cathar_alfa" in out
+    assert "two_pass_enable" in out
 
 
 @pytest.mark.parametrize(

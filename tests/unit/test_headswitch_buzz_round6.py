@@ -40,7 +40,8 @@ def test_wow_with_flutter_is_no_worse_than_retrack_off(monkeypatch):
     hits, strays = _hits_and_strays(signal, instants, 48000)
     monkeypatch.setattr(headswitch_buzz, "retrack", lambda envelope, found, period, radius, signed=None: found)
     off_hits, off_strays = _hits_and_strays(signal, instants, 48000)
-    assert hits >= off_hits and strays <= off_strays
+    assert hits >= off_hits
+    assert strays <= off_strays
 
 
 def test_retrack_drops_no_field():

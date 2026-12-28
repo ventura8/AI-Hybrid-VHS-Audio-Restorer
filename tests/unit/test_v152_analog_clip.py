@@ -176,7 +176,8 @@ def test_coarse_full_scale_clip_falls_back_to_count(monkeypatch):
     values = _quantised(_clipped(1.0), 127)
     assert analog_clip.analog_clipped(values, RATE) is None
     has_clip, has_clip_any, entry = _scanner_verdict(monkeypatch, values)
-    assert has_clip and has_clip_any
+    assert has_clip
+    assert has_clip_any
     assert entry == {"clipping_verdict": "count"}
 
 
@@ -184,7 +185,8 @@ def test_coarse_unclipped_falls_back_to_no_clip(monkeypatch):
     values = _quantised(_peak(0.7), 127)
     assert analog_clip.analog_clipped(values, RATE) is None
     has_clip, has_clip_any, entry = _scanner_verdict(monkeypatch, values)
-    assert not has_clip and not has_clip_any
+    assert not has_clip
+    assert not has_clip_any
     assert entry == {"clipping_verdict": "count"}
 
 

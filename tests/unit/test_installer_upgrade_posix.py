@@ -120,7 +120,9 @@ def test_the_mac_app_gets_its_users_files_back(mac_app):
 
 def test_a_failed_mac_installation_leaves_the_old_app(mac_app):
     _preinstall(mac_app)
-    assert _user_files(mac_app) and _config(mac_app) == "config: mine\n" and (mac_app / "modules/dropped.py").exists()
+    assert _user_files(mac_app)
+    assert _config(mac_app) == "config: mine\n"
+    assert (mac_app / "modules/dropped.py").exists()
 
 
 def test_a_mac_upgrade_cut_short_is_finished_by_the_next(mac_app):
@@ -129,7 +131,8 @@ def test_a_mac_upgrade_cut_short_is_finished_by_the_next(mac_app):
     _preinstall(mac_app)
     _installer_replaces(mac_app)
     _hook(mac_app, "restore_app_state")
-    assert _user_files(mac_app) and _config(mac_app) == "config: mine\n"
+    assert _user_files(mac_app)
+    assert _config(mac_app) == "config: mine\n"
 
 
 def test_an_edit_made_after_a_cut_short_mac_upgrade_is_not_lost(mac_app):
@@ -145,7 +148,8 @@ def test_an_edit_made_after_a_cut_short_mac_upgrade_is_not_lost(mac_app):
 def test_a_mac_copy_that_does_not_fit_stops_the_upgrade_and_frees_the_disk(mac_app):
     with pytest.raises(subprocess.CalledProcessError):
         _hook(mac_app, 'cp() { mkdir -p "$KEPT_APP.part"; return 1; }\nkeep_app_state ""')
-    assert _user_files(mac_app) and not list(mac_app.parents[2].glob(".ai-hybrid*"))
+    assert _user_files(mac_app)
+    assert not list(mac_app.parents[2].glob(".ai-hybrid*"))
 
 
 def test_two_environments_are_never_mixed(mac_app):
@@ -175,7 +179,8 @@ def test_a_new_version_sets_the_environment_up_once(app):
         _fill(app, version)
         assert "SETUP" in _start(app, "film.mp4").stdout
         again = _start(app, "film.mp4")
-        assert "SETUP" not in again.stdout and "RAN" in again.stdout and "film.mp4" in again.stdout
+        assert (("SETUP" not in again.stdout), ("RAN" in again.stdout)) == (True, True)
+        assert "film.mp4" in again.stdout
 
 
 def test_a_system_without_cmp_starts(app):
@@ -186,7 +191,8 @@ def test_a_system_without_cmp_starts(app):
         (app / "bin" / name).symlink_to(shutil.which(name))
     env = {**os.environ, "PATH": str(app / "bin")}
     result = subprocess.run([shutil.which("bash"), str(app / "start.sh")], env=env, capture_output=True, text=True, check=False)
-    assert result.returncode == 0 and "RAN" in result.stdout
+    assert result.returncode == 0
+    assert "RAN" in result.stdout
 
 
 def test_a_failed_setup_stops_and_is_resumed(app):
@@ -194,7 +200,8 @@ def test_a_failed_setup_stops_and_is_resumed(app):
     (app / "fail_setup").touch()
     for _ in range(2):
         failed = _start(app)
-        assert failed.returncode == 1 and "RAN" not in failed.stdout
+        assert failed.returncode == 1
+        assert "RAN" not in failed.stdout
     (app / "fail_setup").unlink()
     assert "RAN" in _start(app).stdout
 
@@ -206,4 +213,6 @@ def test_a_source_checkout_needs_no_stamp(app):
 
 def test_help_never_starts_a_setup(app):
     result = _start(app, "--help")
-    assert result.returncode == 0 and "Usage" in result.stdout and not (app / ".venv").exists()
+    assert result.returncode == 0
+    assert "Usage" in result.stdout
+    assert not (app / ".venv").exists()

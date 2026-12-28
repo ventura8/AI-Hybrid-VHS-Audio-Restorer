@@ -34,6 +34,7 @@ from scripts.confirm_presets_plumbing import tool
 REPO = Path(__file__).resolve().parent.parent
 
 ROLES = {"vhs": "degraded", "target": "target", "clean": "clean"}
+MANIFEST = "manifest.json"
 MIDS = ("mid00", "mid01")
 PLAIN_MARGINS = ("m09", "m12", "m18", "m24")
 DEFAULT_SEED = 151
@@ -146,19 +147,19 @@ def write_tape(wav, video):
 
 def source_rows(source, language):
     """realistic-v2's sample rate and `{name: row}` for one language."""
-    manifest = json.loads((Path(source) / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((Path(source) / MANIFEST).read_text(encoding="utf-8"))
     return manifest["sample_rate"], {row["name"]: row for row in manifest["languages"][language]}
 
 
 def write_manifests(out, language, rate, fixtures, seed):
     """<out>/manifest.json (realistic-v2's schema) and <out>/tune/manifest.json (tune_restoration's)."""
     manifest = {"sample_rate": rate, "seed": seed, "joined_from": "realistic-v2", "languages": {language: fixtures}}
-    (out / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    (out / MANIFEST).write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     tune = out / "tune"
     whole_row = getattr(tune_restoration, "_whole_row")
     rows = [whole_row(out / "tapes" / f"{fx['name']}.mkv", fx["name"].replace("_", ""), tune / "excerpts") for fx in fixtures]
     tune_manifest = {"tapes_dir": str(out / "tapes"), "excerpt_s": 0, "whole": True, "config_sha256": "", "excerpts": rows}
-    (tune / "manifest.json").write_text(json.dumps(tune_manifest, indent=1), encoding="utf-8")
+    (tune / MANIFEST).write_text(json.dumps(tune_manifest, indent=1), encoding="utf-8")
     return manifest
 
 
@@ -206,7 +207,7 @@ def _split(fixtures, counts):
 def drop_one_scene(out, language, counts):
     """Removes every join that reads fewer than two scenes from the set; returns the dropped names."""
     out = Path(out)
-    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((out / MANIFEST).read_text(encoding="utf-8"))
     fixtures = manifest["languages"][language]
     kept, dropped = _split(fixtures, counts)
     for name in dropped:

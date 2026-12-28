@@ -49,8 +49,8 @@ def test_a_failed_correction_leaves_the_tape_and_drops_a_stale_time_map(monkeypa
     stale.write_bytes(b"old warp")
     original = tmp_path / "original.wav"
     assert wow_correct.apply(original, tmp_path, _segmentation(RATE)) is original
-    assert not stale.exists()
-    assert lines and lines[-1][0] == "WARNING" and "boom" in lines[-1][1]
+    assert (bool(stale.exists()), bool(lines), lines[-1][0]) == (False, True, "WARNING")
+    assert "boom" in lines[-1][1]
     assert wow_correct.corrected_or_none(original, tmp_path, _segmentation(RATE)) is None
 
 
@@ -59,8 +59,9 @@ def test_an_unrecoverable_failure_fails_the_file(monkeypatch, tmp_path):
     monkeypatch.setattr(wow_correct.cfg, "TWO_PASS_WOW_CORRECT", True)
     monkeypatch.setattr(wow_correct, "correct_file", _raise(MemoryError("out")))
     monkeypatch.setattr(memory_guard, "_must_fail", lambda exc, _inputs: isinstance(exc, MemoryError))
+    segmentation = _segmentation(RATE)
     with pytest.raises(MemoryError):
-        wow_correct.apply(tmp_path / "original.wav", tmp_path, _segmentation(RATE))
+        wow_correct.apply(tmp_path / "original.wav", tmp_path, segmentation)
 
 
 def test_a_copy_without_a_time_map_is_removed(monkeypatch, tmp_path):
@@ -76,7 +77,8 @@ def test_a_copy_without_a_time_map_is_removed(monkeypatch, tmp_path):
     monkeypatch.setattr(wow_correct, "correct_file", plain_copy)
     lines = _logged(monkeypatch)
     assert wow_correct.corrected_or_none(tmp_path / "original.wav", tmp_path, _segmentation(RATE)) is None
-    assert written and not written[0].exists()
+    assert written
+    assert not written[0].exists()
     assert "No scene held wow" in lines[-1][1]
 
 
@@ -89,7 +91,8 @@ def test_overlapping_scenes_are_not_corrected(monkeypatch, tmp_path):
     stale.write_bytes(b"old warp")
     lines = _logged(monkeypatch)
     assert wow_correct.correct_file(source, target, [(0, 30000), (20000, RATE)]) == source
-    assert not target.exists() and not stale.exists()
+    assert not target.exists()
+    assert not stale.exists()
     assert lines[-1][0] == "WARNING"
 
 
@@ -101,7 +104,8 @@ def test_scene_mono_is_the_channel_mean_zero_padded_past_the_end(monkeypatch, tm
     with sf.SoundFile(str(source)) as reader:
         mono = wow_correct.scene_mono(reader, 500, 5000)
         lazy = np.asarray(wow_correct.SceneMono(reader, 500, 5000))
-    assert mono.dtype == np.float32 and len(mono) == 4500
+    assert mono.dtype == np.float32
+    assert len(mono) == 4500
     np.testing.assert_array_equal(mono[:4000], data[500:].mean(axis=1))
     np.testing.assert_array_equal(mono[4000:], 0.0)
     np.testing.assert_array_equal(mono, lazy)

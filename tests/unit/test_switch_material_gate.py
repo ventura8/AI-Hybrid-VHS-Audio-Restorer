@@ -17,10 +17,16 @@ DFN3, HISTORICAL = model_switch.DFN3, model_switch.HISTORICAL
 
 
 def test_each_model_serves_only_its_material():
-    assert model_switch.serves(DFN3, SPEECH, 0.05) and not model_switch.serves(DFN3, MUSIC, 0.05)
-    assert model_switch.serves(HISTORICAL, MUSIC, 0.05) and not model_switch.serves(HISTORICAL, SPEECH, 0.05)
-    assert model_switch.serves("", MUSIC, 0.05) and model_switch.serves("", SPEECH, 0.05)
-    assert model_switch.for_material(DFN3, MUSIC, 0.05) == "" and model_switch.for_material(DFN3, None, 0.05) == DFN3
+    assert model_switch.serves(DFN3, SPEECH, 0.05)
+    assert not model_switch.serves(DFN3, MUSIC, 0.05)
+    assert model_switch.serves(HISTORICAL, MUSIC, 0.05)
+    assert (
+        bool(model_switch.serves(HISTORICAL, SPEECH, 0.05)),
+        bool(model_switch.serves("", MUSIC, 0.05)),
+        bool(model_switch.serves("", SPEECH, 0.05)),
+        model_switch.for_material(DFN3, MUSIC, 0.05),
+        model_switch.for_material(DFN3, None, 0.05),
+    ) == (False, True, True, "", DFN3)
 
 
 @pytest.mark.parametrize(

@@ -126,7 +126,7 @@ def test_a_fixture_whose_clip_held_no_line_carries_no_hum():
     speech = _speech(1.0)
     outcomes = [(seed, _unheld(speech, seed)) for seed in range(40)]
     silent = [hummed for _, (unheld, hummed) in outcomes if unheld]
-    assert silent and all(np.array_equal(hummed, speech) for hummed in silent)
+    assert (bool(silent), bool(all(np.array_equal(hummed, speech) for hummed in silent))) == (True, True)
 
 
 def _unheld(speech, seed):
@@ -229,7 +229,7 @@ def test_a_hum_fixture_whose_clip_held_no_line_is_flagged_hum_free(tmp_path):
     seed = next(seed for seed in range(200) if _unheld(speech, seed)[0])
     hum.add_hum(speech, RATE, np.random.default_rng(seed), whine=False)
     record = gen._write_pair(tmp_path, "x_hum", (speech, speech, speech), ["tape_noise", "hum"], False, 15.0)
-    assert record["hum_lines"] == [] and record["hum_present"] is False
+    assert (record["hum_lines"], (record["hum_present"] is False)) == ([], True)
     assert record["hum_standard"] is None
 
 
@@ -240,7 +240,8 @@ def test_the_fixed_models_record_carries_the_ia_schema():
     fixed = hum.last_plan()[0]
     hum.add_hum(_speech(1.0), RATE, np.random.default_rng(3))
     assert set(fixed) == set(hum.last_plan()[0])
-    assert fixed["margin_h2_db"] is None and fixed["standard"] is None
+    assert fixed["margin_h2_db"] is None
+    assert fixed["standard"] is None
     assert fixed["level_h2"] == pytest.approx(hum.FIXED_LEVEL / 2.0**defects.HUM_ROLLOFF)
 
 

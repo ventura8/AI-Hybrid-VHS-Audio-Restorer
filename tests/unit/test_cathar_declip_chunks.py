@@ -48,7 +48,8 @@ def test_no_cut_where_clipping_fills_the_search_window():
     audio = _audio(40, clipped=range(5_000, 16_000, 500))
     cuts = chunks.plan_cuts(audio, RATE, 0.95, 10.0)
     assert all(not 5_000 - RATE <= cut <= 15_500 + RATE for cut in cuts)
-    assert 10 * RATE not in cuts and len(cuts) == 2
+    assert 10 * RATE not in cuts
+    assert len(cuts) == 2
 
 
 def test_safe_cut_returns_none_without_a_clear_candidate():

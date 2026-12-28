@@ -13,7 +13,7 @@ from modules import two_pass_search as search
 from modules.ear import judge
 from tests.unit.test_two_pass_incumbent import _incumbent_run
 
-pytestmark = pytest.mark.usefixtures("group_engines")
+pytestmark = [pytest.mark.usefixtures("group_engines"), pytest.mark.usefixtures("renders_by_name")]
 
 HISS = "hiss_prog_excess_db.output.median"
 SOFT = "hiss_prog_kept_soft_db.output.median"

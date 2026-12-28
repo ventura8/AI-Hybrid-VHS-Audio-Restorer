@@ -154,7 +154,8 @@ def test_enhance_with_identity_networks_returns_input():
     out = dfn_denoise.enhance(audio, sessions, PARAMS, 24.0)
     assert np.allclose(out, audio, atol=1e-4)
     feeds = sessions["enc"].feeds[0]
-    assert feeds["feat_erb"].shape[:2] == (1, 1) and feeds["feat_spec"].shape[:2] == (1, 2)
+    assert feeds["feat_erb"].shape[:2] == (1, 1)
+    assert feeds["feat_spec"].shape[:2] == (1, 2)
 
 
 def test_enhance_block_resamples_each_channel_back():
@@ -254,7 +255,8 @@ def test_denoise_writes_a_float_wav(tmp_path):
         out = dfn_denoise.denoise(tmp_path / "in.wav", tmp_path / "out", 24.0, model_dir=model)
     assert out == dfn_denoise.target_path(tmp_path / "in.wav", tmp_path / "out")
     restored, rate = sf.read(out, dtype="float32", always_2d=True)
-    assert rate == 44100 and restored.shape == audio.shape
+    assert rate == 44100
+    assert restored.shape == audio.shape
 
 
 def test_attenuation_change_prevents_cleanup_reuse(tmp_path, monkeypatch):

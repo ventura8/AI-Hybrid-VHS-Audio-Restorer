@@ -59,7 +59,7 @@ def test_streamed_warp_writes_the_whole_track_samples(tmp_path, subtype, channel
     with patch("modules.sync.SPLINE_MARGIN", MARGIN):
         modules.sync._warp_aligned_audio_cpu(src, blocks, tmp_path / "out.wav")
     written, rate = sf.read(str(tmp_path / "out.wav"), dtype="float32", always_2d=True)
-    assert rate == 44100 and sf.info(str(tmp_path / "out.wav")).subtype == "FLOAT"
+    assert (rate, sf.info(str(tmp_path / "out.wav")).subtype) == (44100, "FLOAT")
     whole = _whole_track_warp(src, blocks)
     assert written.shape == whole.shape
     assert np.array_equal(written.view(np.uint32), whole.view(np.uint32))
@@ -106,9 +106,11 @@ def test_cuda_ready_reads_torch_and_survives_its_absence():
 def test_an_invalid_output_is_not_written(tmp_path):
     """A track under 0.1 s is refused by the atomic save's check, as `_save_audio_atomic` refused it."""
     src = _source(tmp_path / "p.wav", 300, 1, "FLOAT")
+    blocks = _index_blocks(_warp_path(30, 30, 1), 300, 30, 30)
     with pytest.raises(RuntimeError, match="save"):
-        modules.sync._warp_aligned_audio_cpu(src, _index_blocks(_warp_path(30, 30, 1), 300, 30, 30), tmp_path / "out.wav")
-    assert not (tmp_path / "out.wav").exists() and not (tmp_path / "out.tmp.wav").exists()
+        modules.sync._warp_aligned_audio_cpu(src, blocks, tmp_path / "out.wav")
+    assert not (tmp_path / "out.wav").exists()
+    assert not (tmp_path / "out.tmp.wav").exists()
 
 
 def test_a_failed_block_removes_the_partial_file(tmp_path):
@@ -116,4 +118,5 @@ def test_a_failed_block_removes_the_partial_file(tmp_path):
     blocks = _index_blocks(_warp_path(30, 30, 1), 3000, 30, 30)
     with patch("modules.sync.map_coordinates", side_effect=ValueError("bad block")), pytest.raises(ValueError, match="bad block"):
         modules.sync._warp_aligned_audio_cpu(src, blocks, tmp_path / "out.wav")
-    assert not (tmp_path / "out.tmp.wav").exists() and not (tmp_path / "out.wav").exists()
+    assert not (tmp_path / "out.tmp.wav").exists()
+    assert not (tmp_path / "out.wav").exists()

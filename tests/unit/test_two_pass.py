@@ -10,7 +10,7 @@ import soundfile as sf
 from modules import processing, two_pass
 from modules.vhs_segments import Scene, Segmentation
 
-pytestmark = pytest.mark.usefixtures("group_engines")
+pytestmark = [pytest.mark.usefixtures("group_engines"), pytest.mark.usefixtures("renders_by_name")]
 
 RATE = 8000
 
@@ -26,7 +26,9 @@ def _wav(path, data, rate=RATE):
 
 def test_wanted_follows_the_switch_and_the_mode(monkeypatch):
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENABLE", True)
-    assert two_pass.wanted("auto") and two_pass.wanted("cathar") and not two_pass.wanted("hybrid")
+    assert two_pass.wanted("auto")
+    assert two_pass.wanted("cathar")
+    assert not two_pass.wanted("hybrid")
     monkeypatch.setattr(two_pass.cfg, "TWO_PASS_ENABLE", False)
     assert not two_pass.wanted("auto")
 

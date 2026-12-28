@@ -105,7 +105,7 @@ def test_an_out_of_memory_on_the_worker_fails_the_file(tmp_path, monkeypatch):
     assert memory_guard.is_out_of_memory(MemoryError("out of memory"))
 
 
-def test_judge_named_keeps_name_order(monkeypatch):
+def test_judge_named_keeps_name_order(monkeypatch, tmp_path):
     seen = []
 
     def fake(_source, path):
@@ -114,7 +114,7 @@ def test_judge_named_keeps_name_order(monkeypatch):
 
     monkeypatch.setattr(judge, "judge", fake)
     monkeypatch.setattr(two_pass_parallel, "judge_workers", lambda: 2)
-    files = {"incumbent": Path("incumbent.wav"), "cathar": Path("cathar.wav")}
+    files = {name: _wav(tmp_path / f"{name}.wav", np.full(8, level)) for name, level in (("incumbent", 0.1), ("cathar", 0.2))}
     verdicts = two_pass_parallel.judge_named("src.wav", files, ["incumbent", "cathar"])
     assert list(verdicts) == ["incumbent", "cathar"]
     assert {name for name, _thread in seen} == {"incumbent.wav", "cathar.wav"}

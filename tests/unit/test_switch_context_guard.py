@@ -30,7 +30,8 @@ def test_a_failed_context_leaves_the_choice_out_with_a_warning(monkeypatch, tmp_
     choice = ("model_dfn", ("auto_pure_linear", {}))
     switch._switch_one(group, (tmp_path / "src.wav", tmp_path / "group"), choice, ({}, set(), incumbent))
     assert not rendered
-    assert messages[-1][1] == "WARNING" and "prints broke" in messages[-1][0]
+    assert messages[-1][1] == "WARNING"
+    assert "prints broke" in messages[-1][0]
 
 
 def test_an_unrecoverable_context_failure_fails_the_file(monkeypatch, tmp_path):
@@ -61,8 +62,9 @@ def test_two_builds_of_the_same_tape_settle_on_one_folder_and_leave_no_staging(m
 
 def test_a_failed_build_leaves_no_staging(monkeypatch, tmp_path):
     monkeypatch.setattr(tape_context, "_learn_into", _broken)
+    reference = _reference(tmp_path)
     with pytest.raises(RuntimeError):
-        tape_context.build(_reference(tmp_path), tmp_path / "ctx")
+        tape_context.build(reference, tmp_path / "ctx")
     assert not list((tmp_path / "ctx").iterdir())
 
 

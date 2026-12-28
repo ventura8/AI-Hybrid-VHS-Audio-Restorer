@@ -51,7 +51,8 @@ def test_a_release_outside_the_middle_window_is_refused(tmp_path):
 
 def test_steady_hum_over_a_long_span_is_evidence(tmp_path):
     reading = _span_reading(tmp_path, _hum(60.0) + _noise(60.0))
-    assert reading is not None and reading[0] == pytest.approx(50.0, abs=0.01)
+    assert reading is not None
+    assert reading[0] == pytest.approx(50.0, abs=0.01)
 
 
 def test_persistence_streams_in_blocks(monkeypatch):
@@ -64,7 +65,8 @@ def test_persistence_streams_in_blocks(monkeypatch):
 
     monkeypatch.setattr(hum_subtract, "frame_readings", counted)
     assert hum_subtract.persists(_hum(70.0) + _noise(70.0), RATE, 50.0)
-    assert max(sizes) == hum_subtract.PERSIST_BLOCK_FRAMES * RATE and sum(sizes) == 70 * RATE
+    assert max(sizes) == hum_subtract.PERSIST_BLOCK_FRAMES * RATE
+    assert sum(sizes) == 70 * RATE
 
 
 def _short_speech():
@@ -79,7 +81,8 @@ def _short_speech():
 
 def test_a_short_span_of_hum_under_speech_is_evidence():
     reading = hum_subtract.tape_evidence(_short_speech(), RATE, 50.0)
-    assert reading is not None and reading[0] == pytest.approx(50.0, abs=0.01)
+    assert reading is not None
+    assert reading[0] == pytest.approx(50.0, abs=0.01)
 
 
 def test_coupling_needs_enough_frames():
@@ -108,7 +111,8 @@ def test_bass_at_the_mains_bin_follows_the_programme_on_the_fundamental():
 
 def test_hum_under_bass_music_is_evidence():
     reading = hum_subtract.tape_evidence(_bass_music()[0], RATE, 50.0)
-    assert reading is not None and reading[0] == pytest.approx(50.0, abs=0.01)
+    assert reading is not None
+    assert reading[0] == pytest.approx(50.0, abs=0.01)
 
 
 def test_broadband_leaves_out_the_mains_harmonics():

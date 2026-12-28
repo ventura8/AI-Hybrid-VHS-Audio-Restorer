@@ -14,8 +14,10 @@ def _verdict(value, **extra):
 
 
 def test_the_guard_keys_are_bound_guards_outside_the_move_guards():
-    assert ROOM in judge.GUARDS and ROOM not in judge.MOVE_GUARDS
-    assert TILT in judge.GUARDS and TILT not in judge.MOVE_GUARDS
+    assert ROOM in judge.GUARDS
+    assert ROOM not in judge.MOVE_GUARDS
+    assert TILT in judge.GUARDS
+    assert TILT not in judge.MOVE_GUARDS
 
 
 def test_a_candidate_that_lost_a_reading_the_incumbent_read_is_refused():

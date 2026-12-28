@@ -90,7 +90,12 @@ def test_the_dry_run_prints_and_saves_its_report_and_nothing_else(tmp_path, caps
     report = tmp_path / "report.json"
     assert learn.main(["--root", str(tmp_path), "--min-wins", "1", "--json", str(report)]) == 0
     printed = capsys.readouterr().out
-    assert "Dry run: nothing is written." in printed and "two_pass_control_table: 'speech.loud fill_db=6'" in printed
+    assert "Dry run: nothing is written." in printed
+    assert "two_pass_control_table: 'speech.loud fill_db=6'" in printed
     rows = json.loads(report.read_text(encoding="utf-8"))["cells"]
-    assert rows[0]["fill_db"] == 6.0 and rows[0]["wins"] == 1 and rows[0]["why"]["fill_db"]["evidence"] == 1
-    assert learn.main(["--root", str(tmp_path / "missing")]) == 0
+    assert (
+        rows[0]["fill_db"],
+        rows[0]["wins"],
+        rows[0]["why"]["fill_db"]["evidence"],
+        learn.main(["--root", str(tmp_path / "missing")]),
+    ) == (6.0, 1, 1, 0)

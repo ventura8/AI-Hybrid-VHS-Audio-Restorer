@@ -27,7 +27,8 @@ def test_plan_finds_the_injected_50_hz_series():
     assert planned is not None
     f0, harmonics = planned
     assert abs(f0 - 50.0) < 1.0
-    assert 1.0 in set(harmonics) and 3.0 in set(harmonics)
+    assert 1.0 in set(harmonics)
+    assert 3.0 in set(harmonics)
 
 
 def test_repair_lowers_the_injected_hum_and_ramps_the_edges():

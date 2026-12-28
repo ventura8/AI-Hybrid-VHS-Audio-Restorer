@@ -3127,6 +3127,23 @@ incomplete the candidate renders.
 `scripts/check_two_pass_identity.py` renders given clips in a baseline
 checkout and this one and compares decoded samples.
 
+Since v1.5.3, with the same samples and readings:
+
+- `planned_apl` is the incumbent itself on a tape whose APL incumbent used a
+  flat pause fill, which its shelf keys do not reach (`_shelf_idle`). It cost
+  9.5 minutes on a 50 minute tape. Where the fill was shelved, the incumbent
+  stores its neural pair and the child replays it
+  (`two_pass_switch.replayed_from`), so only the later stages run.
+- The ear reads its windows and click blocks on worker processes
+  (`modules/ear/window_pool.py`): up to 12, never over half the logical
+  CPUs, 0.8 GB of free RAM each. Without the RAM for two, or when a worker
+  is lost, the windows are read in the main process.
+- Versions with the same bytes are judged once.
+- The blend the whole-tape check passed ships as it is; it was stitched a
+  second time before (`two_pass_whole_gate.checked_blend`).
+- The region blend computes its chunks on four threads, and the hiss versions
+  of one block are written side by side.
+
 In round one, the seven-minute HT08 tape took 559 s instead of 805 s.
 Every decoded sample matched. In round two, all 8 of 8 clips matched
 sample for sample. Round two was not timed.

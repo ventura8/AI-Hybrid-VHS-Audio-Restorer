@@ -13,6 +13,7 @@ outside a span, and ramps its estimate in and out at the span's edges (`edge_ram
 with a step.
 """
 
+import itertools
 import json
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -210,9 +211,8 @@ def _block_estimates(source, span, keeps, estimate, context, mapper=map):
     the untouched source, so the order they are estimated in changes nothing.
     """
     reads = [_read_block(source, span, keep, context) for keep in keeps]
-    values = _estimated(
-        estimate, sum((_channel_jobs(block, start, end, source.samplerate, span) for block, start, end in reads), []), mapper
-    )
+    jobs = itertools.chain.from_iterable(_channel_jobs(block, start, end, source.samplerate, span) for block, start, end in reads)
+    values = _estimated(estimate, list(jobs), mapper)
     shares = _groups(values, len(span.channels))
     return [_assemble(block, start, end, span, share) for (block, start, end), share in zip(reads, shares)]
 

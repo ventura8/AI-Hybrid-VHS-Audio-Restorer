@@ -34,17 +34,24 @@ def _built(tmp_path, monkeypatch, cathar_json=None):
 def test_without_a_context_nothing_is_read(monkeypatch):
     monkeypatch.setattr(tape_context.cfg, "TAPE_CONTEXT_DIR", "")
     assert tape_context.folder() is None
-    assert tape_context.reference_print() is None and tape_context.cathar_print() is None and tape_context.input_gain() is None
+    assert tape_context.reference_print() is None
+    assert tape_context.cathar_print() is None
+    assert tape_context.input_gain() is None
 
 
 def test_build_writes_the_prints_and_the_gain(tmp_path, monkeypatch):
     print_json = tmp_path / "print.np.json"
     print_json.write_text("{}", encoding="utf-8")
     folder = _built(tmp_path, monkeypatch, print_json)
-    assert folder.name.startswith("tape_") and not (tmp_path / "ctx" / "staging").exists()
+    assert folder.name.startswith("tape_")
+    assert not (tmp_path / "ctx" / "staging").exists()
     reference = tape_context.reference_print()
-    assert reference.depth == 21.5 and reference.noise.tolist() == [2.0] * 5 and reference.pause.tolist() == [3.0] * 5
-    assert abs(tape_context.input_gain() - 0.9 / 1.8) < 1e-6
+    assert (reference.depth, reference.noise.tolist(), reference.pause.tolist(), (abs(tape_context.input_gain() - 0.9 / 1.8) < 1e-6)) == (
+        21.5,
+        [2.0] * 5,
+        [3.0] * 5,
+        True,
+    )
     assert tape_context.cathar_print() == folder / tape_context.CATHAR_NAME
 
 
@@ -57,7 +64,8 @@ def test_a_print_that_cannot_be_learned_is_left_out(tmp_path, monkeypatch):
     monkeypatch.setattr(spectral_suppress, "reference_noise", lambda _wav: (None, None))
     folder = tape_context.build(_reference(tmp_path / "ref.wav", peak=0.5), tmp_path / "ctx")
     monkeypatch.setattr(tape_context.cfg, "TAPE_CONTEXT_DIR", str(folder))
-    assert tape_context.reference_print() is None and tape_context.input_gain() == 1.0
+    assert tape_context.reference_print() is None
+    assert tape_context.input_gain() == 1.0
     assert json.loads((folder / tape_context.GAIN_NAME).read_text(encoding="utf-8")) == {"gain": 1.0}
 
 
@@ -66,7 +74,7 @@ def test_the_reference_suppressor_reads_the_tapes_print(tmp_path, monkeypatch):
     monkeypatch.setattr(spectral_suppress, "reference_noise", lambda _wav: (np.zeros(5), 1.0))
     monkeypatch.setattr(spectral_suppress, "pause_print", lambda _wav, _noise: np.zeros(5))
     noise, depth = spectral_suppress._reference_noise("group.wav")
-    assert depth == 21.5 and noise.tolist() == [2.0] * 5
+    assert (depth, noise.tolist()) == (21.5, [2.0] * 5)
     assert spectral_suppress._pause_print("group.wav", noise).tolist() == [3.0] * 5
     monkeypatch.setattr(tape_context.cfg, "TAPE_CONTEXT_DIR", "")
     assert spectral_suppress._reference_noise("group.wav")[1] == 1.0

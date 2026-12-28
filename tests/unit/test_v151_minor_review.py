@@ -74,7 +74,8 @@ def test_burg_segments_never_reads_the_gap():
     rng = np.random.default_rng(5)
     left, right = rng.standard_normal(600), rng.standard_normal(600)
     fitted = event_repair.burg_segments((left, right), 48)
-    assert len(fitted) == 49 and fitted[0] == 1.0
+    assert len(fitted) == 49
+    assert fitted[0] == 1.0
     np.testing.assert_array_equal(event_repair.burg_segments((left, right, np.zeros(1)), 48), fitted)
 
 

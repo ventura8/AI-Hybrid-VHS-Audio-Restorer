@@ -202,16 +202,56 @@ def _blend_trips(chosen, incumbent, rate):
     """The guards the blend of `chosen` trips on the whole tape; logs them."""
     whole_held = whole_incumbent(incumbent)
     out = Path(incumbent.path).parent / "whole_blend.wav"
+    incumbent.checked = None
     try:
-        whole = judge.judge(incumbent.original, stitch_groups(chosen, incumbent, rate, out))
+        blend = stitch_groups(chosen, incumbent, rate, out)
+        whole = judge.judge(incumbent.original, blend)
+        tripped = judge.guard_trips(whole_held, whole)
+        if not tripped and _ships(chosen):
+            incumbent.checked = (_picks(chosen), Path(blend))
     finally:
-        _remove_stitch(out)
         _remove_stitch(out.with_name(f"{out.stem}_base.wav"))
-    tripped = judge.guard_trips(whole_held, whole)
-    shown = tripped or sorted(judge.move_guards())
-    verdict = "refused" if tripped else "kept"
-    log_msg(f"    [Two-pass] Whole-tape check of {len(chosen)} region(s): {verdict} ({guard_values(shown, whole_held, whole)})")
+        if incumbent.checked is None:
+            _remove_stitch(out)
+    _log_blend(len(chosen), tripped, whole_held, whole)
     return tripped
+
+
+def _log_blend(regions, tripped, whole_held, whole):
+    verdict, shown = ("refused", tripped) if tripped else ("kept", sorted(judge.move_guards()))
+    log_msg(f"    [Two-pass] Whole-tape check of {regions} region(s): {verdict} ({guard_values(shown, whole_held, whole)})")
+
+
+def _ships(chosen):
+    """Whether the final stitch of `chosen` over the incumbent is the blend the check wrote: every pick is blended."""
+    from .two_pass_switch import is_blended
+
+    return all(is_blended(group) for group in chosen)
+
+
+def _picks(chosen):
+    """What a blend is made of: each region's group, version and level."""
+    return {(id(group), group.engine, group.gain) for group in chosen}
+
+
+def checked_blend(groups, incumbent):
+    """The whole-tape check's blend when it holds exactly the regions `groups` ship; else None, and they are stitched."""
+    if getattr(incumbent, "checked", None) is None:
+        return None
+    picks, path = incumbent.checked
+    return path if picks == _picks(_regions(groups)) and path.is_file() else None
+
+
+def ready_render(groups, incumbent):
+    """The render the tape ships that already exists: the incumbent when every group kept it, or the blend the
+    whole-tape check passed; None when the winners are still to be stitched."""
+    if not _regions(groups):
+        log_msg("  [Two-pass] Every group keeps the single pass: muxing the incumbent render.")
+        return incumbent.path
+    checked = checked_blend(groups, incumbent)
+    if checked is not None:
+        log_msg("  [Two-pass] The blend the whole-tape check passed ships as it is.")
+    return checked
 
 
 def is_held(group, incumbent):

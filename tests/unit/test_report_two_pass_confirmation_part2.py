@@ -13,7 +13,9 @@ def test_missing_steps_and_material_ia_trips_never_ship(tmp_path):
     ships, reasons = rep.verdict(
         rep.read_trips(run / "local_confirm_trips.txt"), None, None, rep.read_trips(run / "heldout_confirm_trips.txt")
     )
-    assert not ships and "no IA step" in reasons and "no realistic-v2 step" in reasons and "2 material held-out trips" in reasons
+    assert (bool(ships), ("no IA step" in reasons)) == (False, True)
+    assert "no realistic-v2 step" in reasons
+    assert "2 material held-out trips" in reasons
     assert "Realistic-v2: not run." in rep.run_section(run)
 
 
@@ -39,7 +41,8 @@ def test_a_set_scored_short_or_without_its_count_never_ships(tmp_path):
     (run / "ia_summary.json").write_text(_complete({"expected": 50, "scored": 49}), encoding="utf-8")
     (run / "rv2_summary.json").unlink()
     verdict = _ships(run)
-    assert "ia scored 49 of 50" in verdict and "no rv2 count" in verdict
+    assert "ia scored 49 of 50" in verdict
+    assert "no rv2 count" in verdict
 
 
 def test_a_missing_gold_tape_or_a_short_local_run_never_ships(tmp_path):
@@ -52,13 +55,15 @@ def test_a_missing_gold_tape_or_a_short_local_run_never_ships(tmp_path):
     assert "no local verdict" in _ships(run)
     (run / "local_verdict.json").write_text(_complete(local), encoding="utf-8")
     verdict = _ships(run)
-    assert "Gold tape 010_* not scored" in verdict and "local scored 3 of 4" in verdict
+    assert "Gold tape 010_* not scored" in verdict
+    assert "local scored 3 of 4" in verdict
 
 
 def test_material_trips_on_any_local_tape_and_worse_hiss_block(tmp_path):
     other = LOCAL_TRIPS.replace("*pump", "pump").replace("soft -20 -> -21\n# step", "*soft -20 -> -21\n# step")
     verdict = _ships(_run(tmp_path, local_trips=other))
-    assert "material trips on other local tapes: 012_ht12" in verdict and "1 local hiss readings worse" in verdict
+    assert "material trips on other local tapes: 012_ht12" in verdict
+    assert "1 local hiss readings worse" in verdict
 
 
 def test_unread_guards_are_reported_not_blocking(tmp_path):
@@ -84,7 +89,8 @@ def test_the_joined_set_drifting_or_scored_short_blocks(tmp_path):
     run = _clean_run(tmp_path)
     _joined(run, 0.3, scored=1)
     verdict = _ships(run)
-    assert "realistic-v2 joined further from its targets (LSD +0.30" in verdict and "rv2joined scored 1 of 2" in verdict
+    assert "realistic-v2 joined further from its targets (LSD +0.30" in verdict
+    assert "rv2joined scored 1 of 2" in verdict
     (run / "rv2joined_summary.json").unlink()
     assert "no rv2joined count" in _ships(run)
 

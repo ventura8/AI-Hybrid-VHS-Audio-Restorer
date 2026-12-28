@@ -2140,6 +2140,14 @@ prepare too, or take the serial schedule. Proof:
 `tests/unit/test_two_pass_parallel.py`,
 `tests/unit/test_two_pass_parallel_round2.py`,
 `tests/unit/test_pass2_speed.py` and `scripts/check_two_pass_identity.py`.
+Since v1.5.3 the ear reads its windows on worker processes
+(`modules/ear/window_pool.py`, alive only inside `timed_run`; a job takes
+memory-mapped arrays and is a module's own pure function), `planned_apl` is
+the incumbent when the pause fill ran flat (`two_pass_skip._shelf_idle`) and
+otherwise replays its neural stage (`stage_cache.filling`), and the checked
+blend ships without a second stitch (`two_pass_whole_gate.ready_render`). A
+test whose fake judge scores stand-in files by name needs the
+`renders_by_name` fixture: files with the same bytes are judged once.
 Verified repair keeps one process pool for all waves of a repair
 (`modules/verified_pool.py`) and settle scans each array for clicks once
 (`verified_settle._scanned`); both give the same samples.

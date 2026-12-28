@@ -423,7 +423,7 @@ def _undone(track, held, repaired):
     share its samples, then all that are still beside a click together. `repaired` is the channel before any retry:
     samples a retry wrote past an undone span return to it. Hum is left to `_protect_transients`.
     """
-    for event in sorted(_affected(track, held, _beside), key=lambda event: _distance(event, held.runs)):
+    for event in sorted(_affected(track, held, _beside), key=lambda event, runs=held.runs: _distance(event, runs)):
         for undone in _undo_steps(track.events, event):
             held = _without(track, held, repaired, undone)
     return _without(track, held, repaired, _overlapping(track.events, _affected(track, held, _beside)))

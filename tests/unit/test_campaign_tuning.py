@@ -89,7 +89,8 @@ def _winning_campaign(tmp_path, monkeypatch):
     _fake_scoring(monkeypatch, set())
     assert tuner.main(argv) == 0
     state = tuner.loop.load_state(tmp_path / "apl", {})
-    assert tuner.plateaued(state) and state["incumbent"] == start
+    assert tuner.plateaued(state)
+    assert state["incumbent"] == start
     return argv, guard, cid
 
 

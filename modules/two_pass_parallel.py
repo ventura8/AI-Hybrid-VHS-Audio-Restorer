@@ -11,6 +11,7 @@ and group order.
 """
 
 import contextvars
+import copy
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -18,7 +19,7 @@ from functools import partial
 import soundfile as sf
 
 from . import config as cfg
-from . import two_pass_concurrency, two_pass_fallback, two_pass_region
+from . import two_pass_concurrency, two_pass_fallback, two_pass_region, two_pass_sha
 from .log_context import log_prefix
 from .utils import log_msg
 
@@ -358,10 +359,36 @@ def judge_named(source, files, names, tapes=None):
     from .ear import judge
 
     calls = _judge_calls(source, files, names, tapes or {})
-    workers = min(judge_workers(), max(len(names), 1))
-    if workers <= 1 or len(names) <= 1:
-        return {name: judge.judge(*calls[name]) for name in names}
-    return _judge_pool(judge.judge, calls, workers)
+    keys = {name: _judge_key(calls[name]) for name in names}
+    found = read_each(judge.judge, {key: calls[name] for name, key in keys.items()})
+    return {name: copy.deepcopy(found[key]) for name, key in keys.items()}
+
+
+def _judge_key(call):
+    """What tells two judge calls on one source apart: the render's bytes and its tape's context."""
+    from .ear import judge_tape
+
+    return _render_key(call[1]), *judge_tape.memo_key(call[2] if len(call) > 2 else None)
+
+
+def _render_key(path):
+    """A render's bytes: two versions that came out the same are one to the ear."""
+    return two_pass_sha.file_sha256(path)
+
+
+def read_distinct(read_one, outputs, arguments):
+    """`{name: read_one(*arguments(path))}` of the `outputs` `{name: path}`; files with the same bytes are read once."""
+    keys = {name: _render_key(path) for name, path in outputs.items()}
+    found = read_each(read_one, {key: arguments(outputs[name]) for name, key in keys.items()})
+    return {name: found[key] for name, key in keys.items()}
+
+
+def read_each(read_one, calls):
+    """`{key: read_one(*arguments)}` of `calls`, side by side when the RAM allows it."""
+    workers = min(judge_workers(), max(len(calls), 1))
+    if workers <= 1:
+        return {key: read_one(*args) for key, args in calls.items()}
+    return _judge_pool(read_one, calls, workers)
 
 
 def _judge_calls(source, files, names, tapes):

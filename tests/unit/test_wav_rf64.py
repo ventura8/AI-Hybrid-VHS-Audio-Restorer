@@ -110,7 +110,8 @@ def test_processing_filter_render_rf64_follows_the_length(tmp_path, monkeypatch,
         processing._run_dsp_filter_file(tmp_path / "in.wav", tmp_path / "out.wav", "anull", "Filter", None)
     except (RuntimeError, OSError):
         pass
-    assert seen and _has_rf64_auto(seen[0]) is expected
+    assert seen
+    assert _has_rf64_auto(seen[0]) is expected
 
 
 @pytest.mark.parametrize(("probe", "expected"), [(LONG, True), (SHORT, False)])
@@ -126,7 +127,8 @@ def test_extraction_rf64_follows_the_length(tmp_path, monkeypatch, probe, expect
     monkeypatch.setattr(processing._audio_gaps, "gap_filter_args", lambda _p: [])
     monkeypatch.setattr(processing, "_publish_extraction", lambda *_a: None)
     processing._extract_audio_step(tmp_path / "in.mkv", tmp_path / "original.wav")
-    assert seen and _has_rf64_auto(seen[0]) is expected
+    assert seen
+    assert _has_rf64_auto(seen[0]) is expected
 
 
 @pytest.mark.parametrize(("probe", "expected"), [(LONG, True), (SHORT, False)])
@@ -143,7 +145,8 @@ def test_ear_decode_rf64_follows_the_length(tmp_path, monkeypatch, probe, expect
     monkeypatch.setattr(audio_io, "_cached_gap_fill", lambda *_a: [])
     monkeypatch.setattr(audio_io.subprocess, "run", fake_run)
     audio_io.extract_wav(source, tmp_path / "cache")
-    assert seen and _has_rf64_auto(seen[0]) is expected
+    assert seen
+    assert _has_rf64_auto(seen[0]) is expected
 
 
 def _write_wav(path, frames=480, channels=2, fmt="WAV"):
@@ -156,7 +159,8 @@ def test_header_helpers_read_riff_and_rf64(tmp_path):
     plain, wide = tmp_path / "plain.wav", tmp_path / "wide.wav"
     _write_wav(plain)
     _write_wav(wide, fmt="RF64")
-    assert not wav_rf64.is_rf64(plain) and wav_rf64.is_rf64(wide)
+    assert not wav_rf64.is_rf64(plain)
+    assert wav_rf64.is_rf64(wide)
     assert wav_rf64.frames_on_disk(plain) == 480 == wav_rf64.frames_on_disk(wide)
     assert not wav_rf64.is_oversize(plain)
 
@@ -215,7 +219,8 @@ def test_cathar_files_hands_cathar_a_plain_copy_of_rf64(tmp_path, monkeypatch):
     _write_wav(source, fmt="RF64")
     monkeypatch.setattr(cathar_wav, "_copy", _fake_copy)
     with cathar_wav.cathar_files(source) as readable:
-        assert readable != source and not wav_rf64.is_rf64(readable)
+        assert readable != source
+        assert not wav_rf64.is_rf64(readable)
         copy = readable
     assert not copy.exists()
 
@@ -242,7 +247,8 @@ def test_widen_rewrites_an_oversize_wrapped_file_as_rf64(tmp_path, monkeypatch):
     monkeypatch.setattr(cathar_wav, "is_oversize", lambda _p: True)
     monkeypatch.setattr(cathar_wav, "_copy", _fake_copy)
     assert cathar_wav.widen(path) == path
-    assert wav_rf64.is_rf64(path) and sf.info(str(path)).frames == 480
+    assert wav_rf64.is_rf64(path)
+    assert sf.info(str(path)).frames == 480
     assert sorted(p.name for p in tmp_path.iterdir()) == ["out.wav"]
 
 
@@ -257,7 +263,8 @@ def test_widen_refuses_a_rewrite_that_loses_frames(tmp_path, monkeypatch):
     monkeypatch.setattr(cathar_wav, "_copy", short_copy)
     with pytest.raises(RuntimeError, match="RF64 rewrite holds 10 frames"):
         cathar_wav.widen(path)
-    assert not wav_rf64.is_rf64(path) and sorted(p.name for p in tmp_path.iterdir()) == ["out.wav"]
+    assert not wav_rf64.is_rf64(path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["out.wav"]
 
 
 def test_widen_leaves_small_missing_and_rf64_files(tmp_path, monkeypatch):
@@ -275,11 +282,12 @@ def test_copy_runs_ffmpeg_stream_copy_with_the_mode(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(cathar_wav.subprocess, "run", lambda cmd, **_kw: seen.append(cmd))
     target = cathar_wav.plain_copy(tmp_path / "in.wav")
-    assert target.parent == tmp_path and target.name.startswith("in.riff.") and target.suffix == ".wav"
+    assert (target.parent, bool(target.name.startswith("in.riff.")), target.suffix) == (tmp_path, True, ".wav")
     cmd = seen[0]
-    assert cmd[cmd.index("-c:a") + 1] == "copy" and cmd[cmd.index("-rf64") + 1] == "never"
+    assert (cmd[cmd.index("-c:a") + 1], cmd[cmd.index("-rf64") + 1]) == ("copy", "never")
     cathar_wav._copy(tmp_path / "a.wav", tmp_path / "b.wav", ("-ignore_length", "1"), "auto")
-    assert seen[1][seen[1].index("-rf64") + 1] == "auto" and "-ignore_length" in seen[1]
+    assert seen[1][seen[1].index("-rf64") + 1] == "auto"
+    assert "-ignore_length" in seen[1]
 
 
 @pytest.mark.skipif(not shutil.which(utils.FFMPEG_BIN or ""), reason="ffmpeg is not installed")

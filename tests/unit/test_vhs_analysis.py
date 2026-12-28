@@ -70,11 +70,11 @@ def test_stereo_readings_and_mono(tmp_path):
     stereo = np.stack([left, 0.5 * left], axis=1).astype(np.float32)
     sf.write(str(tmp_path / "s.wav"), stereo, RATE, subtype="FLOAT")
     rows = va.read(tmp_path / "s.wav").rows
-    assert np.median(rows["balance_db"]) == pytest.approx(6.02, abs=0.05)
-    assert np.median(rows["corr"]) == pytest.approx(1.0, abs=1e-3)
+    assert (np.median(rows["balance_db"]), np.median(rows["corr"])) == (pytest.approx(6.02, abs=0.05), pytest.approx(1.0, abs=1e-3))
     mono = va.read(_write(tmp_path / "m.wav", left, channels=1))
     assert mono.channels == 1
-    assert np.all(mono.rows["balance_db"] == 0.0) and np.all(mono.rows["corr"] == 1.0)
+    assert np.all(mono.rows["balance_db"] == 0.0)
+    assert np.all(mono.rows["corr"] == 1.0)
 
 
 def test_clicks_and_clipping_are_counted(tmp_path):
@@ -90,7 +90,8 @@ def test_clicks_and_clipping_are_counted(tmp_path):
 
 def test_a_tape_shorter_than_a_hop_has_no_rows(tmp_path):
     analysis = va.read(_write(tmp_path / "tiny.wav", np.zeros(100)))
-    assert analysis.count == 0 and analysis.rows == {}
+    assert analysis.count == 0
+    assert analysis.rows == {}
 
 
 def test_analyse_caches_by_key_and_reads_again_when_the_version_changes(tape, tmp_path, monkeypatch):

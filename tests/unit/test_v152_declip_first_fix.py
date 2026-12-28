@@ -117,7 +117,8 @@ def test_the_cathar_path_reads_the_map_in_the_source_timeline(tmp_path, on):
     strategy = _shifted_strategy()
     sf.write(str(tmp_path / "in.wav"), np.zeros((800, 2)), RATE, subtype="FLOAT")
     declip_first.apply(tmp_path / "in.wav", tmp_path, "cathar", strategy, CFG)
-    assert held and all(seen is strategy["defect_map"] for seen in held)
+    assert held
+    assert all(seen is strategy["defect_map"] for seen in held)
 
 
 def _recording(real, held):

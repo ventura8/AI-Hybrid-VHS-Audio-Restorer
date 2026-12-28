@@ -44,7 +44,8 @@ def test_cut_incumbent_matches_the_whole_read_across_block_edges(tmp_path, monke
     whole = sf.read(str(two_pass.cut_incumbent(tmp_path / "r.wav", group, tmp_path / "w.wav", 44100)), dtype="float32")[0]
     monkeypatch.setattr(two_pass, "BLOCK", SMALL)
     got = sf.read(str(two_pass.cut_incumbent(tmp_path / "r.wav", group, tmp_path / "b.wav", 44100)), dtype="float32")[0]
-    assert len(got) > SMALL and np.array_equal(got, whole)
+    assert len(got) > SMALL
+    assert np.array_equal(got, whole)
 
 
 @pytest.mark.parametrize(
@@ -57,7 +58,9 @@ def test_load_mono_matches_librosa_load(tmp_path, rate, channels, frames):
     librosa = pytest.importorskip("librosa")
     want = librosa.load(str(tmp_path / "a.wav"), sr=8192, mono=True)[0]
     got = dtw_load.load_mono(tmp_path / "a.wav", 8192)
-    assert got.dtype == want.dtype and got.shape == want.shape and np.array_equal(got, want)
+    assert got.dtype == want.dtype
+    assert got.shape == want.shape
+    assert np.array_equal(got, want)
 
 
 def test_fix_length_pads_a_short_stream():
@@ -81,4 +84,5 @@ def test_load_mono_resamples_through_a_soxr_stream_and_fixes_the_length(tmp_path
     fake = SimpleNamespace(ResampleStream=_FakeStream)
     with patch.dict("sys.modules", {"soxr": fake}):
         got = dtw_load.load_mono(tmp_path / "a.wav", 8192)
-    assert got.dtype == np.float32 and len(got) == 1001
+    assert got.dtype == np.float32
+    assert len(got) == 1001

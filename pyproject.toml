@@ -4,7 +4,7 @@ build-backend = "poetry.core.masonry.api"
 
 [project]
 name = "ai-hybrid-vhs-audio-restorer"
-version = "1.5.2"
+version = "1.5.3"
 description = "Hybrid AI VHS audio restoration pipeline"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -132,7 +132,7 @@ tabulate = "^0.10.0"
 [tool.poetry.group.dev.dependencies]
 pytest = "^9.2.0"
 pytest-cov = "^7.1.0"
-coverage = "^7.18.0"
+coverage = "^7.18.1"
 flake8 = "^7.5.0"
 ruff = "^0.17.8"
 pylint = "^4.2.1"

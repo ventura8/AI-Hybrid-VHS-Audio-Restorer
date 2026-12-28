@@ -2,16 +2,17 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import processing, two_pass
+from modules import processing, two_pass, two_pass_parallel
 from modules.vhs_segments import Segmentation
 from tests.unit.test_two_pass import RATE, _fake_render, _scene, _wav
 
-pytestmark = pytest.mark.usefixtures("group_engines")
+pytestmark = [pytest.mark.usefixtures("group_engines"), pytest.mark.usefixtures("renders_by_name")]
 
 HISS = "hiss_prog_excess_db.output.median"
 
@@ -56,6 +57,7 @@ def _assert_synced_stitch_and_groups(tmp_path, calls):
 
 
 def _incumbent_run(tmp_path, monkeypatch, values):
+    monkeypatch.setattr(two_pass_parallel, "_render_key", str)
     original = _wav(tmp_path / "o.wav", np.sin(np.arange(4 * RATE) / 5.0))
     scenes = [_scene(0, RATE * 2, 0), _scene(RATE * 2, RATE * 4, 1, "music")]
     monkeypatch.setattr(two_pass, "_segmentation", lambda *_a: Segmentation(RATE, scenes, []))
@@ -130,7 +132,8 @@ def test_gate_logs_no_deltas_line_when_nothing_moved(tmp_path, monkeypatch):
     group = two_pass.Group((0,), [_scene(100, 200)], pieces=[(50, 250, 0)], engine="cathar", gain=0.5)
     group.renders["cathar"] = _wav(tmp_path / "cathar.wav", np.zeros(200))
     two_pass.gate(group, tmp_path / "s.wav", tmp_path, two_pass.Incumbent(original, {}), RATE)
-    assert len(lines) == 1 and "Incumbent gate:" in lines[0]
+    assert len(lines) == 1
+    assert "Incumbent gate:" in lines[0]
 
 
 def _install_own_refusal(monkeypatch, lines):
@@ -147,7 +150,7 @@ def _install_own_refusal(monkeypatch, lines):
     def fake(_source, render, tape=None):
         return (own_verdicts if tape is None else tape_verdicts)[Path(render).stem]
 
-    monkeypatch.setattr(two_pass_gate_context, "tapes", lambda *_a: {"incumbent": "t", "cathar": "t"})
+    monkeypatch.setattr(two_pass_gate_context, "tapes", lambda *_a: dict.fromkeys(("incumbent", "cathar"), SimpleNamespace(key="t")))
     monkeypatch.setattr(judge, "judge", fake)
     monkeypatch.setattr(two_pass_incumbent, "log_msg", lines.append)
     monkeypatch.setattr(two_pass_gate_context, "log_msg", lines.append)

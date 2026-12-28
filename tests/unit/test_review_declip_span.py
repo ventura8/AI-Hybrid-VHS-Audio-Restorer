@@ -177,7 +177,8 @@ def test_the_gap_probe_names_its_cause(monkeypatch):
     for kwargs, cause in cases:
         with patch.object(audio_gaps.subprocess, "run", **kwargs), patch.object(audio_gaps, "log_msg") as log:
             assert audio_gaps._run_probe(["ffprobe"]) is None
-        assert cause in log.call_args.args[0] and "WARNING" in log.call_args.args[0]
+        assert cause in log.call_args.args[0]
+        assert "WARNING" in log.call_args.args[0]
 
 
 def _float_wav(tmp_path):
@@ -212,9 +213,13 @@ def test_the_gpu_warp_reserves_its_host_copies(monkeypatch, tmp_path):
 def test_the_worker_pre_check_reads_the_available_memory_and_the_commit_headroom(monkeypatch):
     """`ram_fits` refuses a render the RAM available or the commit headroom cannot hold; an unknown reading admits."""
     monkeypatch.setattr(ram_reservations, "headroom_gb", lambda: (8.0, 100.0))
-    assert two_pass_concurrency.ram_fits(0) and two_pass_concurrency.ram_fits(7.9)
-    assert not two_pass_concurrency.ram_fits(8.1)
+    assert (bool(two_pass_concurrency.ram_fits(0)), bool(two_pass_concurrency.ram_fits(7.9)), bool(two_pass_concurrency.ram_fits(8.1))) == (
+        True,
+        True,
+        False,
+    )
     monkeypatch.setattr(ram_reservations, "headroom_gb", lambda: (100.0, 6.0))
-    assert two_pass_concurrency.ram_fits(5.9) and not two_pass_concurrency.ram_fits(7.0)
+    assert two_pass_concurrency.ram_fits(5.9)
+    assert not two_pass_concurrency.ram_fits(7.0)
     monkeypatch.setattr(ram_reservations, "headroom_gb", lambda: (None, None))
     assert two_pass_concurrency.ram_fits(1000.0)

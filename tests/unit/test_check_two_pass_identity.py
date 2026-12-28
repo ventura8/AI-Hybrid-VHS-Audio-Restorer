@@ -40,7 +40,8 @@ def test_same_audio_matches_identical_wavs(tmp_path):
     wav = tmp_path / "a.wav"
     sf.write(str(wav), np.zeros((8, 1), dtype=np.float32), 8000, subtype="FLOAT")
     match, detail = ident._same_audio(wav, wav)
-    assert match and "0.0" in detail
+    assert match
+    assert "0.0" in detail
 
 
 def test_same_audio_reports_a_missing_file():

@@ -16,9 +16,9 @@ def test_stage_logs_each_run_and_the_totals(monkeypatch):
         raise ValueError("boom")
     two_pass_timing.summary()
     text = " | ".join(lines)
-    assert text.count("Timing: gate") == 2
-    assert "Timing: mux" in text
-    assert "Timing total: gate" in text and "over 2" in text
+    assert (text.count("Timing: gate"), ("Timing: mux" in text)) == (2, True)
+    assert "Timing total: gate" in text
+    assert "over 2" in text
 
 
 def test_reset_forgets_the_totals(monkeypatch):

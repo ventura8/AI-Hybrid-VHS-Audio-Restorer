@@ -79,7 +79,7 @@ def _blend_key(name):
 
 
 def _both_models(model):
-    return {key: model for key in _APL_MODEL_KEYS}
+    return dict.fromkeys(_APL_MODEL_KEYS, model)
 
 
 def choices():
@@ -442,6 +442,22 @@ def candidate_engines(engine):
     incumbent = _tp().Incumbent(Path(), {}, engine=engine)
     specs = [_alternate_spec(name) for name in region_candidates()]
     return {candidate for candidate, overrides in specs if _runnable(candidate, overrides, incumbent)}
+
+
+def replayed_from(folder, engine):
+    """The stage cache a candidate's child reads, when one of `engine` differs from the incumbent only after the neural
+    stage: the incumbent then stores its neural pair there and the child replays it. None when no candidate does."""
+    if engine != APL or not region_select_on():
+        return None
+    after = any(_after_neural(*_alternate_spec(name)) for name in region_candidates())
+    return Path(folder) / "stage_cache" if after else None
+
+
+def _after_neural(engine, overrides):
+    """Whether `overrides` move APL only after its neural stage (a plain render is the incumbent itself)."""
+    from .stage_cache_key import POST_NEURAL_CONFIG_KEYS
+
+    return engine == APL and bool(overrides) and set(overrides) <= POST_NEURAL_CONFIG_KEYS
 
 
 def _region_stamp(stamp, overrides):

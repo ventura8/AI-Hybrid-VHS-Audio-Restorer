@@ -50,24 +50,29 @@ from modules.ear import (
     mute_guard,
     pause_metrics,
     source_profile,
+    window_pool,
 )
 
 WINDOW_S, HOP_S = 15.0, 7.5
 TAIL_PERCENTILE = 10.0
 SILENCE = "silence"
 SPEECH_ROUTES = ("speech", "mixed")
+TILT = "balance_tilt_db_oct.output.median"
+PRESENCE = "balance_presence_db.output.median"
+GAP_MOD = "gap_mod_dist_db.output.median"
+GAP_ISLAND = "gap_island_kurt.output.median"
 # reading -> (target, dead_zone, scale, weight, tie), from gold_v4.yaml's ranking.
 RANKING = {
     "hiss_prog_excess_db.output.median": (0.0, 0.0, 1.0, 3.0, 0.4),
     "hiss_prog_excess_all_db.output.median": (0.0, 0.0, 1.0, 1.5, 0.45),
     "hiss_pause_excess_db.output.tail": (0.0, 0.0, 1.0, 3.0, 0.35),
     "hiss_pause_excess_db.output.median": (0.0, 0.0, 1.0, 1.5, 0.35),
-    "balance_tilt_db_oct.output.median": (0.0, 2.25, 0.1, 1.5, 0.0),
-    "balance_presence_db.output.median": (0.0, 2.25, 0.1, 1.5, 0.0),
+    TILT: (0.0, 2.25, 0.1, 1.5, 0.0),
+    PRESENCE: (0.0, 2.25, 0.1, 1.5, 0.0),
     "balance_body_db.output.median": (0.0, 2.35, 0.1, 1.5, 0.0),
     "pause_depth_db.delta.median": (18.975, 16.025, 1.0, 1.0, 0.0),
-    "gap_mod_dist_db.output.median": (0.0, 10.0, 1.2, 1.0, 0.0),
-    "gap_island_kurt.output.median": (0.0, 1.85, 0.1, 1.0, 0.0),
+    GAP_MOD: (0.0, 10.0, 1.2, 1.0, 0.0),
+    GAP_ISLAND: (0.0, 1.85, 0.1, 1.0, 0.0),
 }
 SPEECH_ONLY = ("pause_depth_db", "gap_mod_dist_db", "gap_island_kurt")
 # reading -> (worse, bound), from gold_v4.yaml's constraints with an absolute bound.
@@ -79,10 +84,10 @@ GUARDS = {
     "hiss_prog_kept_hf_db.output.median": ("down", -6.0),
     "hiss_prog_kept_soft_db.output.median": ("down", -27.0),
     "hiss_island_kurt.output.median": ("up", 2.0),
-    "gap_island_kurt.output.median": ("up", 1.85),
-    "gap_mod_dist_db.output.median": ("up", 10.0),
-    "balance_tilt_db_oct.output.median": ("down", -2.25),
-    "balance_presence_db.output.median": ("down", -2.25),
+    GAP_ISLAND: ("up", 1.85),
+    GAP_MOD: ("up", 10.0),
+    TILT: ("down", -2.25),
+    PRESENCE: ("down", -2.25),
     "balance_top_db.output.median": ("down", -1.0),
 }
 # reading -> (worse, max_move, bound or None), from gold_v4.yaml's constraints that carry a max_move, tripped as the
@@ -97,8 +102,8 @@ MOVE_GUARDS = {
     "hiss_prog_kept_hf_db.output.median": ("down", 1.0, -6.0),
     "hiss_prog_kept_soft_db.output.median": ("down", 0.05, -27.0),
     "hiss_island_kurt.output.median": ("up", 0.3, 2.0),
-    "gap_island_kurt.output.median": ("up", 0.3, 1.85),
-    "gap_mod_dist_db.output.median": ("up", 1.2, 10.0),
+    GAP_ISLAND: ("up", 0.3, 1.85),
+    GAP_MOD: ("up", 1.2, 10.0),
     "balance_top_db.output.median": ("down", 0.25, -1.0),
 }
 # With `two_pass_gate_strict` the gate also refuses the strict screen's hiss-worse condition
@@ -119,12 +124,12 @@ BOUND_GUARD_JITTER = 0.01
 # went to the copy; at the widest move none. They are not `RANKING` ties, which the grid owns
 # (`tests/unit/test_ear_judge.py`).
 GATE_TIES = {
-    "balance_tilt_db_oct.output.median": 0.01,
-    "balance_presence_db.output.median": 0.01,
+    TILT: 0.01,
+    PRESENCE: 0.01,
     "balance_body_db.output.median": 0.01,
     "pause_depth_db.delta.median": 0.45,
-    "gap_mod_dist_db.output.median": 1.42,
-    "gap_island_kurt.output.median": 0.40,
+    GAP_MOD: 1.42,
+    GAP_ISLAND: 0.40,
 }
 MIN_MARGIN = 0.1
 # The one-sided hiss readings (target 0): any value above the tie is audible hiss.
@@ -248,15 +253,45 @@ def _collect_found(collected, found):
 def _collect(source, output, rate, context, bandwidth_hz=None, tape_floor=(False, None)):
     """`({name: {"source": [...], "output": [...]}}, routes)` over every window."""
     windows = audio_io.windows(len(source), rate, WINDOW_S, HOP_S)
-    routes = [audio_io.route_window(source[window.slice_of(rate)], rate) for window in windows]
+    routes = _routes(source, rate, windows)
     has_floor, floor = tape_floor
     mute_floor = floor if has_floor else mute_guard.mute_floor_db(source, rate, windows, routes)
     balance_ctx = (bandwidth_hz, mute_floor)
     collected = {}
-    for window, route in zip(windows, routes):
-        sl = window.slice_of(rate)
-        _collect_found(collected, _window_readings(source[sl], output[sl], rate, context, route, balance_ctx))
+    for found in _found_windows((source, output), rate, windows, routes, (context, balance_ctx)):
+        _collect_found(collected, found)
     return collected, routes
+
+
+def _jobs(windows, rate, extras):
+    """`window_pool.run`'s jobs: each window's samples with its own extra."""
+    slices = [window.slice_of(rate) for window in windows]
+    return [(piece.start, piece.stop, extra) for piece, extra in zip(slices, extras)]
+
+
+def _routes(source, rate, windows):
+    """Each window's route, on the run's worker processes when they are open (`window_pool`)."""
+    found = window_pool.run(_route_job, [source], _jobs(windows, rate, [rate] * len(windows)))
+    if found is not None:
+        return found
+    return [audio_io.route_window(source[window.slice_of(rate)], rate) for window in windows]
+
+
+def _route_job(pieces, rate):
+    return audio_io.route_window(pieces[0], rate)
+
+
+def _found_windows(pair, rate, windows, routes, contexts):
+    """Each window's readings in order; `contexts` is `(hiss context, balance context)`."""
+    extras = [(rate, contexts[0], route, contexts[1]) for route in routes]
+    found = window_pool.run(_readings_job, pair, _jobs(windows, rate, extras))
+    if found is not None:
+        return found
+    return (_window_readings(*(side[w.slice_of(rate)] for side in pair), *extra) for w, extra in zip(windows, extras))
+
+
+def _readings_job(pieces, extra):
+    return _window_readings(*pieces, *extra)
 
 
 def _append(entry, src_value, out_value):

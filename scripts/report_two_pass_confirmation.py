@@ -47,6 +47,7 @@ from scripts.confirm_presets_tally import STEP_COMPLETE, rv2_deltas
 MATERIAL, MATERIAL_CLIPS, SECONDS = "material", "material_clips", "seconds"
 GOLD = ("001_", "008_", "010_", "017_")
 MAX_MATERIAL = 0
+LOCAL_VERDICT = "local_verdict.json"
 COUNTED = ("ia", "rv2")
 SETS_COUNTED = ("ia", "rv2", "rv2joined", "heldout")
 JOINED = "rv2joined"
@@ -54,7 +55,7 @@ JOINED_LABEL = "realistic-v2 joined"
 RV2_TIE_DB = 0.01
 TRIP_SETS = (("local", "local_confirm_trips.txt"), ("IA", "ia_confirm_trips.txt"), ("held-out", "heldout_confirm_trips.txt"))
 SUMMARY = re.compile(r"^(\S+)\s+(\S+)\s+trips\s+(\d+) material\s+(\d+) /\s*(\d+)")
-CLIP = re.compile(r"^  (.{44}|\S.*?)\s+(.*)$")
+CLIP = re.compile(r"^ {2}(.{44}|\S+)\s(.*)$")
 GROUP = re.compile(r"\[Two-pass\] Group (\d+) \(\d+ scene\(s\), (\d+) s\): (\S+)")
 GATE_NUMBER = re.compile(r"\[G(\d+)(?: [^\]]*)?\] \[Two-pass\] Incumbent gate:")
 TASK = re.compile(r"\[System\] Processing Task: (.+?)\.\w+\s*$")
@@ -94,7 +95,7 @@ def _read_line(line, totals):
 def read_local(path):
     """`{"summary", "rows"}` from local_verdict.json, None when missing or unfinished."""
     path = Path(path)
-    if path.name == "local_verdict.json" and unfinished(path.parent, "local"):
+    if path.name == LOCAL_VERDICT and unfinished(path.parent, "local"):
         return None
     return complete_json(path)
 
@@ -362,7 +363,7 @@ def _material_reason(trips, label):
 def run_counts(run_dir, heldout_ran):
     """What `coverage_reasons` checks: the local verdict and the IA, realistic-v2 (and held-out) summaries."""
     run_dir = Path(run_dir)
-    counts = {"local": read_local(run_dir / "local_verdict.json")}
+    counts = {"local": read_local(run_dir / LOCAL_VERDICT)}
     counts.update({label: _set_count(run_dir, label) for label in COUNTED})
     if heldout_ran or _has_step(run_dir, "heldout", ("inputs", "summary", "verdict")):
         counts["heldout_inputs"] = complete_json(run_dir / "heldout_inputs.json")
@@ -450,7 +451,7 @@ def _improved(counts):
 
 def unread_line(run_dir):
     """The guards neither side read (missing or NaN on both), reported: they judge nothing either way."""
-    rows = (read_local(Path(run_dir) / "local_verdict.json") or {}).get("rows", {})
+    rows = (read_local(Path(run_dir) / LOCAL_VERDICT) or {}).get("rows", {})
     texts = [f"{name} ({', '.join(row['unread'])})" for name, row in rows.items() if row.get("unread")]
     return "Guards neither side reads: " + ("; ".join(texts) or "none") + "."
 
@@ -471,7 +472,7 @@ def _missing(value, label):
 def set_lines(run_dir):
     """The per-set table rows."""
     run_dir = Path(run_dir)
-    hiss = _local_hiss(read_local(run_dir / "local_verdict.json"))
+    hiss = _local_hiss(read_local(run_dir / LOCAL_VERDICT))
     rows = ((label, read_trips(run_dir / name)) for label, name in TRIP_SETS)
     return [_set_row(label, trips, hiss.get(label, "n/a")) for label, trips in rows if trips]
 

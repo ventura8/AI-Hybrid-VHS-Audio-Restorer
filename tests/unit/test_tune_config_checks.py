@@ -82,7 +82,8 @@ def test_the_resolved_config_reads_the_last_line(tmp_path, monkeypatch):
 
     monkeypatch.setattr(checks.subprocess, "run", fake_run)
     assert checks.resolved_config(tmp_path, "python", {"X": "1"}) == {"a": 1}
-    assert seen["env"]["X"] == "1" and seen["cwd"] == str(tmp_path)
+    assert seen["env"]["X"] == "1"
+    assert seen["cwd"] == str(tmp_path)
 
 
 def test_reverted_overrides_are_named():

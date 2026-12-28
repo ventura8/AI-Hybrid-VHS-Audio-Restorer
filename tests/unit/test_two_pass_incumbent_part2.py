@@ -18,7 +18,8 @@ def test_cut_incumbent_maps_the_pieces_through_the_render_rate(tmp_path):
     render = _wav(tmp_path / "inc.wav", np.arange(2 * 4000) / 8000.0, rate=2 * RATE)
     group = two_pass.Group((0,), [], pieces=[(100, 300, 0), (3000, 3500, 200), (3900, 4100, 700)])
     cut, rate = sf.read(str(two_pass.cut_incumbent(render, group, tmp_path / "cut.wav", RATE)))
-    assert rate == 2 * RATE and len(cut) == 2 * 900
+    assert rate == 2 * RATE
+    assert len(cut) == 2 * 900
     np.testing.assert_allclose(cut[:400] * 8000.0, np.arange(200, 600), atol=1e-3)
     np.testing.assert_allclose(cut[400:1400] * 8000.0, np.arange(6000, 7000), atol=1e-3)
     np.testing.assert_allclose(cut[1400:1600] * 8000.0, np.arange(7800, 8000), atol=1e-3)
@@ -112,7 +113,7 @@ def test_a_resume_after_a_segmentation_change_clears_the_group_and_incumbent_dir
     two_pass._render_groups("auto", [two_pass.Group((0,), [_scene(0, RATE)])], original, folder, RATE, (), "auto_pure_linear")
     assert stale.exists()
     two_pass._render_groups("auto", [two_pass.Group((0,), [_scene(0, 2 * RATE)])], original, folder, RATE, (), "auto_pure_linear")
-    assert not stale.exists() and (folder / "group_00" / "source.wav").exists()
+    assert (bool(stale.exists()), bool((folder / "group_00" / "source.wav").exists())) == (False, True)
     monkeypatch.setattr(two_pass, "render", lambda _s, f, engine, _st, *_a: Path(f) / engine)
     old = folder / "incumbent" / "old.wav"
     two_pass.render_incumbent(original, folder, "cathar", {"a": 1})

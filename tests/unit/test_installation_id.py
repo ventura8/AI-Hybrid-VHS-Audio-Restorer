@@ -70,7 +70,8 @@ def test_unwritable_folder_uses_one_id_for_the_run_and_its_children(home, monkey
     announce = Mock()
     parent = ids.identity(announce)
     announce.assert_called_once()
-    assert parent["persistent"] is False and "first_seen_version" not in parent
+    assert parent["persistent"] is False
+    assert "first_seen_version" not in parent
     monkeypatch.setenv(ids.batch_parent.PARENT_ENV, "parent")
     assert ids.identity(announce) == parent
     announce.assert_called_once()
@@ -110,7 +111,7 @@ def test_runs_started_together_agree_on_one_id(home):
     code = "from modules import installation_id as i; print('ID', i.identity(lambda: print('NOTICE', flush=True))['installation_id'])"
     lines = _together(code, home)
     found = [line for line in lines if line.startswith("ID ")]
-    assert len(found) == 5 and len(set(found)) == 1
+    assert (len(found), len(set(found))) == (5, 1)
     assert lines.count("NOTICE") == 1
 
 

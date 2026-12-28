@@ -31,7 +31,8 @@ def test_overrides_reach_the_switches_only_inside_the_block_and_thread(monkeypat
         other = threading.Thread(target=lambda: seen.append(maps.whole_kinds()))
         other.start()
         other.join()
-    assert seen == [()] and maps.whole_kinds() == ()
+    assert seen == [()]
+    assert maps.whole_kinds() == ()
 
 
 def test_pass_one_writes_the_map_for_a_candidate_that_reads_it(monkeypatch):

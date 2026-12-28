@@ -51,8 +51,9 @@ def test_two_failing_commands_are_two_bugs(sent):
     """A command's error unwinds through the shared launchers; the step that ran it names the bug."""
     for name in ("declick_step", "mux_step"):
         with bs.session("auto", True):
+            step = _failing_step(name)
             with pytest.raises(subprocess.CalledProcessError) as caught:
-                _failing_step(name)()
+                step()
             bs.failure("restore", caught.value)
     groups = [data["fingerprint"] for data in _errors(sent)]
     last = "modules.utils._finish_command"

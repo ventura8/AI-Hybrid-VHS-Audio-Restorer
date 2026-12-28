@@ -33,7 +33,8 @@ def test_planned_repair_base_works_on_bounded_windows_and_matches_whole_tape(tmp
     repaired_path = planned_repair.base(safe, found, 0, tmp_path / "out")
     with sf.SoundFile(str(repaired_path)) as handle:
         got = handle.read(dtype="float32", always_2d=True)
-    assert seen and max(seen) < len(audio)
+    assert seen
+    assert max(seen) < len(audio)
     np.testing.assert_array_equal(got, expected)
 
 

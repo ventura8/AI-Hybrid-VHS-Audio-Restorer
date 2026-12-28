@@ -80,7 +80,9 @@ EXTRACT_CACHE_VERSION = 2
 
 def _fill_tag(gap_fill):
     """The cache name's tag: the version, which gap fill (if any) the extraction ran, and the fill parameters' hash."""
-    filter_tag = "nofill" if not gap_fill else ("hardfill" if gap_fill[-1] == audio_gaps.HARD_ONLY_FILTER else "fill")
+    filter_tag = "nofill"
+    if gap_fill:
+        filter_tag = "hardfill" if gap_fill[-1] == audio_gaps.HARD_ONLY_FILTER else "fill"
     return f"v{EXTRACT_CACHE_VERSION}{filter_tag}{audio_gaps.params_tag()}"
 
 

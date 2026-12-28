@@ -109,12 +109,12 @@ def _local_best(channel, start, stop, rate, exclude):
 
 def _remote_best(channel, start, stop, rate, envelope, hop, exclude):
     """The best refined coarse hit, or None."""
-    coarse = _coarse_hits(envelope, start, stop, hop, rate, exclude)
+    coarse = _coarse_hits(envelope, start, stop, hop, exclude)
     refined = [_refine(channel, start, stop, rate, hit, exclude) for hit in coarse]
     return _best_scored(channel, start, stop, rate, refined)
 
 
-def _coarse_hits(envelope, start, stop, hop, rate, exclude):
+def _coarse_hits(envelope, start, stop, hop, exclude):
     """Full-rate starts of the top coarse envelope matches."""
     neighbour = max(1, int(round(gap_similarity.NEIGHBOUR_S * COARSE_HZ)))
     count = max(1, int(round((stop - start) / float(hop))))

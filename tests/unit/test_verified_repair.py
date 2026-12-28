@@ -74,8 +74,9 @@ def test_short_write_is_never_published(tmp_path, monkeypatch):
 
     monkeypatch.setattr(sf, "write", truncated)
     path = tmp_path / "result.wav"
+    programme = _programme()
     with pytest.raises(OSError, match="7999 frames, expected 8000"):
-        verified_repair._write(path, _programme(), RATE)
+        verified_repair._write(path, programme, RATE)
     assert not path.exists()
 
 
@@ -91,7 +92,8 @@ def test_key_off_leaves_the_preconditioned_source_and_the_engine_output(tmp_path
     source = _write(tmp_path / "clean.wav", _programme())
     strategy = {"defect_map": _map(_clicked()[1])}
     repaired, marked = verified_repair.after_precondition(source, strategy, tmp_path / "planned")
-    assert repaired is source and marked is strategy
+    assert repaired is source
+    assert marked is strategy
     assert verified_repair.after_engine(source, strategy, tmp_path / "planned") is source
     assert not verified_repair.skip_engine_repairs(strategy)
 
@@ -103,7 +105,8 @@ def test_the_incumbent_folder_is_never_changed(tmp_path, monkeypatch):
     strategy = {"defect_map": _map(event)}
     folder = tmp_path / "incumbent"
     repaired, marked = verified_repair.after_precondition(source, strategy, folder)
-    assert repaired is source and marked is strategy
+    assert repaired is source
+    assert marked is strategy
     assert verified_repair.after_engine(source, strategy, folder) is source
 
 
@@ -168,7 +171,8 @@ def test_escalation_keeps_the_lowest_residual_attempt():
     offset = verified_repair._offset_db(audio)
     held = defect_residual.event_excess(audio.mean(axis=1), event, RATE, offset)
     best = defect_residual.event_excess(repaired.mean(axis=1), event, RATE, offset)
-    assert kept == 1 and best < held
+    assert kept == 1
+    assert best < held
 
 
 def test_the_cache_computes_the_repaired_source_once(tmp_path, monkeypatch):

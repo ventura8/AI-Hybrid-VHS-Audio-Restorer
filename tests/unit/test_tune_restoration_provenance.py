@@ -74,7 +74,8 @@ def test_legacy_path_only_checkout_marker_is_not_reusable(tmp_path, monkeypatch)
     monkeypatch.setattr(tr.receipts, "checkout_identity", _checkout_identity)
     tr.receipts.bind_checkout(variant, repo)
     archived = list((tmp_path / "tune/.previous-runs").iterdir())
-    assert len(archived) == 1 and (archived[0] / "old").is_file()
+    assert len(archived) == 1
+    assert (archived[0] / "old").is_file()
     assert json.loads((variant / ".app-repo").read_text(encoding="utf-8")) == _checkout_identity(repo)
 
 

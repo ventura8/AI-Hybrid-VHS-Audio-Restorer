@@ -41,7 +41,8 @@ def test_windows_path_runs_the_cim_query(monkeypatch):
     monkeypatch.setattr(driver.subprocess, "run", run)
     monkeypatch.setattr(driver.processes.psutil, "process_iter", lambda attrs: pytest.fail("psutil used on Windows"))
     assert driver.busy() == ["python restore_audio_hybrid.py a"]
-    assert calls[0][0] == "powershell" and "Win32_Process" in calls[0][-1]
+    assert calls[0][0] == "powershell"
+    assert "Win32_Process" in calls[0][-1]
 
 
 def test_linux_path_lists_python_processes(linux, monkeypatch):

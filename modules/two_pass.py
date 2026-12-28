@@ -66,6 +66,7 @@ from . import (
     two_pass_sha,
     two_pass_stage_share,
     two_pass_switch,
+    two_pass_whole_gate,
     verified_repair,
     vhs_analysis,
     vhs_segments,
@@ -239,11 +240,11 @@ class Group:
     strategies: dict = field(default_factory=dict)
     gain: float = 1.0
     events: list = field(default_factory=list)
-    defect_map: dict = None
-    cathar_repair_map: dict = None
-    notch_span_map: dict = None
-    gate_defect_map: dict = None
-    source: Path = None
+    defect_map: dict | None = None
+    cathar_repair_map: dict | None = None
+    notch_span_map: dict | None = None
+    gate_defect_map: dict | None = None
+    source: Path | None = None
     pending: bool = False
     failed: bool = False
     number: int = 0
@@ -755,9 +756,9 @@ def _mux(work_dir, original_wav, restored, sync_method, outputs):
 @timed("stitch")
 def _restored(groups, incumbent, original_wav, folder, rate):
     """The incumbent render when every group kept it, else the groups' winners stitched."""
-    if all(group.engine == INCUMBENT for group in groups):
-        log_msg("  [Two-pass] Every group keeps the single pass: muxing the incumbent render.")
-        return incumbent.path
+    ready = two_pass_whole_gate.ready_render(groups, incumbent)
+    if ready is not None:
+        return ready
     total = sf.info(str(original_wav)).frames
     blended = two_pass_switch.restore_blended(groups, incumbent, folder, rate, total)
     if blended is not None:

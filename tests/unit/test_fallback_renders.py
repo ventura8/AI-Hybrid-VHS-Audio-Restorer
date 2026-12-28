@@ -95,7 +95,8 @@ def test_only_the_fallen_output_stays_unverified(tmp_path):
     batch = receipts.begin(_outputs(tmp_path, "a", "a_2"))
     ctx = _ctx()
     assert fallback_renders.finish(ctx, "cand", (batch, 0), _log("a", "a_2", fell=["a"])) == (fallback_renders.EXIT_FELL_BACK, False)
-    assert receipts.available(batch[0]) is None and receipts.available(batch[1]) == batch[1]
+    assert receipts.available(batch[0]) is None
+    assert receipts.available(batch[1]) == batch[1]
     assert "a_Auto_Cleaned" in ctx.lines[0]
 
 
@@ -179,7 +180,8 @@ def _candidate_log(folder, text, when):
 def test_the_report_never_ships_a_run_with_a_fallback(tmp_path, folder):
     _candidate_log(tmp_path / folder, _log("a", "b", fell=["b"]), 100)
     text = "\n".join(report.run_section(tmp_path / "run"))
-    assert f"b {two_pass_fallback.FELL_BACK}" in text and "does not ship" in text
+    assert f"b {two_pass_fallback.FELL_BACK}" in text
+    assert "does not ship" in text
 
 
 def test_the_report_reads_only_the_newest_code_states_logs(tmp_path):

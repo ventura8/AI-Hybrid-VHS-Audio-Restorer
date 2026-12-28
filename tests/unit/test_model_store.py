@@ -82,9 +82,11 @@ def test_out_of_memory_fails_a_batch_child(tmp_path, checksums, monkeypatch):
     monkeypatch.setenv(memory_guard.BATCH_CHILD_ENV, "1")
     seen = []
     monkeypatch.setattr(model_store, "reraise_unrecoverable", seen.append)
+    build, first, second = MagicMock(side_effect=_oom()), MagicMock(), MagicMock()
     with pytest.raises(MemoryError):
-        model_store.load(MagicMock(side_effect=_oom()), tmp_path, NAME, MagicMock(), MagicMock())
-    assert len(seen) == 1 and isinstance(seen[0], MemoryError)
+        model_store.load(build, tmp_path, NAME, first, second)
+    assert len(seen) == 1
+    assert isinstance(seen[0], MemoryError)
     assert (tmp_path / NAME).read_bytes() == GOOD
     assert checksums
 

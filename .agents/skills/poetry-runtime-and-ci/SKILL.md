@@ -306,3 +306,9 @@ v1.5.1 macos-intel package job built llvmlite from source, CMake failed, and
 the release was not published. numba carries a marker keeping it off macOS
 Intel (`burg_kernel` falls back to its NumPy form). Before moving a compiled
 dependency into the main group, check its wheels for every packaged platform.
+
+## Poetry Over SSH
+
+On a Linux machine reached over SSH, Poetry can wait forever on the desktop
+keyring (2026-12-27, an install that never started). Set
+`PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring` for the command.

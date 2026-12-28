@@ -133,7 +133,7 @@ def test_the_spp_tracker_raises_the_print_where_a_new_recording_s_noise_has_anot
     times = np.arange(len(t) // 1024 + 2) * 1024 / RATE
     scenes, raises = reference_suppress.scene_raises(source, timeline, noise, (times, np.ones(len(times))))
     freqs = np.fft.rfftfreq(FRAME, 1.0 / RATE)
-    assert scenes[0] == 0 and scenes[-1] == 1
+    assert (scenes[0], scenes[-1]) == (0, 1)
     assert np.all(raises[0] == 1.0)
     assert 10.0 * np.log10(np.median(raises[1][(freqs > 50) & (freqs < 300)])) > 6.0
     assert 10.0 * np.log10(np.median(raises[1][freqs > 4000])) < 1.0
@@ -147,13 +147,13 @@ def test_a_change_point_too_close_to_the_end_raises_nothing(tmp_path):
 
 def test_a_plan_s_curves_set_the_bias_and_the_floor_per_frame():
     plan = reference_suppress.FramePlan(np.ones(3), np.zeros(3, dtype=int), np.ones((1, 2)), {"noise_bias": np.array([1.0, 2.0, 3.0])})
-    assert plan.setting("noise_bias", 1, 9.0) == 2.0
-    assert plan.setting("gain_floor_db", 1, -20.0) == -20.0
+    assert (plan.setting("noise_bias", 1, 9.0), plan.setting("gain_floor_db", 1, -20.0)) == (2.0, -20.0)
     suppressor = reference_suppress.TrackedReferenceSuppressor(np.ones(2), (1.0, -20.0, 0.96), (0.0, None), plan)
     for _ in range(5):
         suppressor._gain(np.ones(2))
     # Past the plan's last frame the last frame's settings hold.
-    assert suppressor.bias == 3.0 and suppressor.frame == 5
+    assert suppressor.bias == 3.0
+    assert suppressor.frame == 5
 
 
 def _ones_plan(frames, bins):
@@ -278,7 +278,8 @@ def test_two_pass_writes_the_timeline_only_while_a_key_is_on(tmp_path, monkeypat
 def test_the_output_name_spells_text_settings_as_they_are(tmp_path):
     named = reference_suppress.target_for(tmp_path / "r.wav", tmp_path, {**SETTINGS, "two_pass_control_curves": "abc"})
     assert named != reference_suppress.target_for(tmp_path / "r.wav", tmp_path, SETTINGS)
-    assert reference_suppress._named(1.5) == "1.5" and reference_suppress._named("abc") == "abc"
+    assert reference_suppress._named(1.5) == "1.5"
+    assert reference_suppress._named("abc") == "abc"
 
 
 def test_the_hiss_scale_reads_its_percentile_over_finite_rows_only():
@@ -287,7 +288,8 @@ def test_the_hiss_scale_reads_its_percentile_over_finite_rows_only():
     clean = reference_suppress.hiss_scale(_synthetic(floor=floor), np.arange(300))
     floor[:20, :] = np.nan
     holed = reference_suppress.hiss_scale(_synthetic(floor=floor), np.arange(300))
-    assert np.all(np.isfinite(holed)) and np.array_equal(holed[40:], clean[40:])
+    assert np.all(np.isfinite(holed))
+    assert np.array_equal(holed[40:], clean[40:])
 
 
 def test_the_tracked_suppressor_tells_the_soft_presence_where_its_block_starts(tmp_path):
@@ -298,4 +300,5 @@ def test_the_tracked_suppressor_tells_the_soft_presence_where_its_block_starts(t
     )
     tracked = reference_suppress.tracked_suppressor(upgraded, np.ones(bins), (1.0, -20.0, 0.96), (0.0, None), _ones_plan(8, bins))
     tracked.seek(5)
-    assert tracked.frame == 5 and tracked.soft_presence.first == 5
+    assert tracked.frame == 5
+    assert tracked.soft_presence.first == 5

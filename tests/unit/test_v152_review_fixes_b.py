@@ -24,7 +24,8 @@ def test_the_plateau_hold_reads_the_source_s_own_rate(tmp_path):
         with patch.object(declip_threshold, "summaries_clipped", return_value=False):
             info = sf.info(str(wav))
             assert clip_native._native_verdict(source, None, info.frames, info.samplerate) is False
-    assert rates and set(rates) == {96000}
+    assert rates
+    assert set(rates) == {96000}
 
 
 @pytest.mark.parametrize(("count", "order", "spread"), [(4096, 32, 3), (700, 40, 2), (50, 8, 30)])
@@ -110,7 +111,8 @@ def test_damaged_fits_read_only_the_reliable_runs():
     gap = slice(200, 220)
     order = 8
     masked = gap_solve.first_fit(segment, gap, damaged, order)
-    assert masked.shape == (order + 1,) and masked[0] == 1.0
+    assert masked.shape == (order + 1,)
+    assert masked[0] == 1.0
     assert np.allclose(gap_solve.first_fit(segment, gap, None, order), gap_solve.first_fit(segment, gap, damaged & False, order))
 
 

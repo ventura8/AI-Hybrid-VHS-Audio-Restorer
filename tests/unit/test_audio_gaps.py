@@ -248,7 +248,8 @@ def test_a_cache_hit_runs_no_probe(tmp_path):
     ):
         first = audio_io.extract_wav(source, cache)
         second = audio_io.extract_wav(source, cache)
-    assert first == second and first.name.endswith(f"fill{audio_gaps.params_tag()}.wav")
+    assert first == second
+    assert first.name.endswith(f"fill{audio_gaps.params_tag()}.wav")
     assert probe.call_count == 1
     assert probe.call_args.kwargs == {"stream": "a:0"}
 
@@ -320,7 +321,8 @@ def test_a_failed_probe_is_not_memoised_and_a_later_success_is(tmp_path):
         False,
         2,
     )
-    assert audio_io._read_memo(memo) is True and not list(cache.glob("*.tmp*"))
+    assert audio_io._read_memo(memo) is True
+    assert not list(cache.glob("*.tmp*"))
 
 
 def test_probe_gaps_tells_unreadable_from_gap_free():

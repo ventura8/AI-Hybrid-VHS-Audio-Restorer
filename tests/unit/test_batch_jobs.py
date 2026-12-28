@@ -135,7 +135,8 @@ def test_a_declip_that_fits_whole_is_charged_whole_and_one_that_chunks_at_the_ch
     monkeypatch.setattr(batch_jobs, "physical_cores", lambda: 8)
     assert batch_jobs.cathar_declip_ram_gb(1800) == pytest.approx(batch_jobs.CATHAR_RAM_GB_PER_HOUR / 2)
     four = batch_jobs.cathar_declip_ram_gb(4 * 3600)
-    assert four == pytest.approx(cathar_declip_split.chunked_need_gb(4 * 3600, 2)) and four < 30
+    assert four == pytest.approx(cathar_declip_split.chunked_need_gb(4 * 3600, 2))
+    assert four < 30
     assert batch_jobs.concurrent_render_ram_gb("auto", 4 * 3600) == pytest.approx(batch_jobs.CATHAR_RENDER_BASE_GB + four)
 
 

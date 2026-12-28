@@ -156,5 +156,6 @@ def test_the_flags_parse_off_by_default():
 def test_the_recall_script_labels_the_new_classes():
     """`breathing_hiss` counts as a pump and `wow_defect` as wow; `wow_healthy` counts as no wow."""
     labels = measure_defect_map.LABELS
-    assert "breathinghiss" in labels["pump"] and "wowdefect" in labels["wow"]
+    assert "breathinghiss" in labels["pump"]
+    assert "wowdefect" in labels["wow"]
     assert not any("wowhealthy" in kinds for kinds in labels.values())

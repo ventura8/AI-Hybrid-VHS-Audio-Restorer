@@ -108,3 +108,11 @@ def pytest_sessionfinish(session, exitstatus):
         return
     _update_coverage_badge(session.config, COVERAGE_XML)
     _enforce_per_file_coverage(session, COVERAGE_JSON)
+
+
+@pytest.fixture
+def renders_by_name(monkeypatch):
+    """Renders told apart by path, for tests whose fake judge scores stand-in files (the same bytes, or none) by name."""
+    from modules import two_pass_parallel
+
+    monkeypatch.setattr(two_pass_parallel, "_render_key", str)

@@ -16,7 +16,6 @@ import io
 import os
 import re
 import subprocess
-import sys
 import zipfile
 from pathlib import Path
 
@@ -141,11 +140,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "write":
         write(args.app_dir)
-        return 0
-    for package in args.packages:
-        check(package)
-    return 0
+    else:
+        for package in args.packages:
+            check(package)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

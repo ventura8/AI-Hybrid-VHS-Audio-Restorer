@@ -216,7 +216,7 @@ def test_the_chunk_cuts_keep_clear_of_the_clipped_sample_and_on_the_grid(tmp_pat
     assert (rate, channels) == (1000, 2)
     cuts = [start for start, _end in spans[1:]]
     assert all(cut % 256 == 0 and abs(cut - 5000) > rate for cut in cuts)
-    assert spans[0][0] == 0 and spans[-1][1] == 12_000
+    assert (spans[0][0], spans[-1][1]) == (0, 12_000)
 
 
 def test_the_merge_interleaves_each_chunk_s_channels_in_chunk_order(tmp_path):

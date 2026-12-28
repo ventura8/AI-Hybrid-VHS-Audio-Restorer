@@ -136,7 +136,8 @@ def test_the_masking_floor_rows_stay_between_the_gain_floor_and_one(tmp_path):
     floor = suppressor_gain.MaskingFloor(noise, RATE, suppressor_gain.spl_offset_db(source), 0.1)
     rows = floor.rows(np.mean(np.abs(spectra) ** 2, axis=1))
     assert rows.shape == (len(spectra), FRAME // 2 + 1)
-    assert rows.min() >= 0.1 and rows.max() <= 1.0
+    assert rows.min() >= 0.1
+    assert rows.max() <= 1.0
     assert rows[:, 0].max() == pytest.approx(0.1)
 
 
@@ -168,10 +169,12 @@ def _paper_betas(rate):
 def test_the_cepstral_bands_scale_with_the_rate():
     envelope, middle, fine = _paper_betas(16000)
     at_paper = suppressor_gain.cepstral_betas(16000, 257)
-    assert at_paper[2] == envelope and at_paper[3] == middle and at_paper[19] == middle and at_paper[20] == fine
+    assert (at_paper[2], at_paper[3], at_paper[19], at_paper[20]) == (envelope, middle, middle, fine)
     envelope, middle, fine = _paper_betas(48000)
     at_48k = suppressor_gain.cepstral_betas(48000, 1025)
-    assert at_48k[8] == envelope and at_48k[9] == middle and at_48k[59] == middle and at_48k[60] == fine
+    assert (at_48k[8], at_48k[9]) == (envelope, middle)
+    assert at_48k[59] == middle
+    assert at_48k[60] == fine
 
 
 def test_the_per_frame_constants_keep_their_time_constant():

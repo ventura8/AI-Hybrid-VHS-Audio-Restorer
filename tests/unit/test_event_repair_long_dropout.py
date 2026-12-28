@@ -35,8 +35,9 @@ def test_half_hour_mute_starts_writing_without_fetching_the_gap(split, monkeypat
         assert len(rows) <= LIMIT
         raise FirstWrite
 
+    found = _map(start, stop, split)
     with pytest.raises(FirstWrite):
-        event_repair._repair_spans((stop + RATE, 2), RATE, _map(start, stop, split), (fetch, store))
+        event_repair._repair_spans((stop + RATE, 2), RATE, found, (fetch, store))
 
 
 def test_lsar_rejects_an_oversize_system_before_allocating_the_band(monkeypatch):

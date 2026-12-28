@@ -33,7 +33,8 @@ def test_mandatory_start_failure_sets_resource_exit(tmp_path, stage):
         patch.object(app, "run_status"),
         patch.object(app, "separator_cache"),
     ):
-        {"_extract_audio_step": extract, "_run_processing_mode": render}[stage].side_effect = error
+        failing = {"_extract_audio_step": extract, "_run_processing_mode": render}[stage]
+        failing.configure_mock(side_effect=error)
         assert not app._restore_tracked(0, source, "cpu")
     assert app._exit_status([source.name]) == process_start.EXIT_RESOURCE
 

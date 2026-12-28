@@ -99,7 +99,8 @@ def test_every_failed_stage_hands_back_the_input(tmp_path, monkeypatch):
     stages = {stage for stage, _step in cathar_repair_apl.STEPS}
     strategy_source = tmp_path / "in.wav"
     wav, handed = _three_stages(tmp_path, monkeypatch, stages)
-    assert wav == strategy_source and cathar_repair_apl.REPAIRED_KEY not in handed
+    assert wav == strategy_source
+    assert cathar_repair_apl.REPAIRED_KEY not in handed
 
 
 def test_an_unrecoverable_stage_failure_propagates(tmp_path, monkeypatch):
@@ -133,8 +134,9 @@ def test_a_misshapen_dehum_output_fails_the_hybrids_stage_and_leaves_no_cache(tm
 
 def test_a_refused_cached_output_runs_cathar_again(tmp_path, monkeypatch):
     hybrid = {"cache_dir": tmp_path / "cache"}
+    short = _audio()[:-1]
     with pytest.raises(ValueError):
-        _whole_dehum(tmp_path, monkeypatch, _audio()[:-1], hybrid)
+        _whole_dehum(tmp_path, monkeypatch, short, hybrid)
     _whole_dehum(tmp_path, monkeypatch, _audio() + 1.0, hybrid)
     expected = _audio()
     expected[10:20] += 1.0
@@ -175,8 +177,9 @@ def test_protect_fades_against_the_clamped_length(tmp_path, monkeypatch):
     end = len(_audio()) - 100
     strategy = {cathar_repair_apl.REPAIRED_KEY: _map(_event("click", end - 10, end))}
     cathar_repair_apl.protect(produced, reference, strategy, tmp_path / "out")
-    assert seen and all(length == end for _span, length in seen)
-    assert seen[-1][0][1] == end and real(RATE, seen[-1][0], end)[1] == 0
+    assert seen
+    assert all(length == end for _span, length in seen)
+    assert (seen[-1][0][1], real(RATE, seen[-1][0], end)[1]) == (end, 0)
 
 
 def test_the_digest_follows_the_binary(tmp_path, monkeypatch):

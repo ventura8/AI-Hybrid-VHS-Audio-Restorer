@@ -63,9 +63,11 @@ def test_a_lone_line_off_the_mains_ratios_reads_no_hum():
 def test_a_lone_steady_mains_line_reads_hum():
     """One steady line alone confirms its family at a mains ratio: 50 Hz h1 (mtv), and 125 Hz, h2 of 62.5 Hz."""
     margin, line_hz = hum_line.side_margin(hum_line.side_lines(programme(40) + tone(40, 50.0, -30.0), RATE))
-    assert margin > 0.0 and line_hz == pytest.approx(50.0, abs=0.5)
+    assert margin > 0.0
+    assert line_hz == pytest.approx(50.0, abs=0.5)
     lines = hum_line.side_lines(programme(40) + tone(40, 125.0, -30.0), RATE)
-    assert lines[120.0][0] > 0.0 and lines[120.0][1] == pytest.approx(125.0, abs=0.5)
+    assert lines[120.0][0] > 0.0
+    assert lines[120.0][1] == pytest.approx(125.0, abs=0.5)
 
 
 def test_the_mains_ratios_hold_within_half_a_percent():

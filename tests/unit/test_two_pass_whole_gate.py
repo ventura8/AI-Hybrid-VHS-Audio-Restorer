@@ -59,9 +59,10 @@ def _assert_stitched_and_removed(calls, tmp_path):
 
 def test_a_group_window_trip_the_whole_file_does_not_show_ships_the_group(tmp_path, monkeypatch):
     group, incumbent, calls = _setup(tmp_path, monkeypatch, _whole(1.1))
-    assert two_pass.gate(group, tmp_path / "s.wav", tmp_path, incumbent, RATE) == "cathar"
-    assert group.engine == "cathar" and group.gain == pytest.approx(2.0, rel=1e-3)
-    assert calls.count("inc") == 1 and calls.count("whole_cathar") == 1
+    assert (two_pass.gate(group, tmp_path / "s.wav", tmp_path, incumbent, RATE), group.engine) == ("cathar", "cathar")
+    assert group.gain == pytest.approx(2.0, rel=1e-3)
+    assert calls.count("inc") == 1
+    assert calls.count("whole_cathar") == 1
     _assert_stitched_and_removed(calls, tmp_path)
 
 
@@ -75,7 +76,8 @@ def test_a_trip_the_whole_file_also_shows_refuses_the_group(tmp_path, monkeypatc
 def test_off_the_gate_reads_no_whole_file(tmp_path, monkeypatch):
     group, incumbent, calls = _setup(tmp_path, monkeypatch, _group_readings(), on=False)
     assert two_pass.gate(group, tmp_path / "s.wav", tmp_path, incumbent, RATE) == "incumbent"
-    assert "inc" not in calls and not (tmp_path / "whole_cathar.wav").exists()
+    assert "inc" not in calls
+    assert not (tmp_path / "whole_cathar.wav").exists()
 
 
 def test_the_whole_incumbent_is_read_once_per_tape(tmp_path, monkeypatch):
@@ -194,3 +196,30 @@ def test_cluster_step_down_skips_candidates_a_member_does_not_hold(tmp_path, mon
     two_pass_whole_gate._step_down(member, incumbent)
     assert member.engine == "low"
     assert "next-best version, low" in lines[-1]
+
+
+def test_the_blend_the_check_passed_ships_only_for_the_same_regions(tmp_path):
+    blend = _wav(tmp_path / "whole_blend.wav", np.ones(100))
+    chosen = two_pass.Group((0,), [_scene(0, 100)], pieces=[(0, 100, 0)], engine="light", gain=1.5)
+    kept = two_pass.Group((1,), [_scene(100, 200)], pieces=[(100, 200, 0)], engine="incumbent")
+    incumbent = two_pass.Incumbent(blend, {}, engine="auto_pure_linear")
+    assert two_pass_whole_gate.checked_blend([chosen, kept], incumbent) is None
+    incumbent.checked = (two_pass_whole_gate._picks([chosen]), blend)
+    assert two_pass_whole_gate.checked_blend([chosen, kept], incumbent) == blend
+    assert two_pass._restored([chosen, kept], incumbent, blend, tmp_path, RATE) == blend
+    chosen.gain = 1.0
+    assert two_pass_whole_gate.checked_blend([chosen, kept], incumbent) is None
+
+
+@pytest.mark.parametrize("tripped, stays", [([], True), ([PROG], False)])
+def test_the_checked_blend_stays_on_disk_only_when_it_ships(tmp_path, monkeypatch, tripped, stays):
+    out = tmp_path / "whole_blend.wav"
+    incumbent = two_pass.Incumbent(tmp_path / "inc.wav", {}, engine="auto_pure_linear", original=tmp_path / "src.wav")
+    incumbent.whole_verdict = judge.Verdict()
+    chosen = two_pass.Group((0,), [_scene(0, 100)], pieces=[(0, 100, 0)], engine="light")
+    chosen.blended.add("light")
+    monkeypatch.setattr(two_pass_whole_gate, "stitch_groups", lambda *_a: _wav(out, np.ones(10)))
+    monkeypatch.setattr(judge, "judge", lambda *_a: judge.Verdict())
+    monkeypatch.setattr(judge, "guard_trips", lambda *_a: tripped)
+    assert two_pass_whole_gate._blend_trips([chosen], incumbent, RATE) == tripped
+    assert (out.is_file(), incumbent.checked is not None) == (stays, stays)

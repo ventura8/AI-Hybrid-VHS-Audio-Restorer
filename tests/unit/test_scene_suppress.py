@@ -57,7 +57,8 @@ def test_only_the_cluster_no_print_fits_is_refused(tape):
     assert np.all(weights[(seconds > 21) & (seconds < 39)] == 0.0)
     assert np.all(weights[(seconds < 19) | (seconds > 41)] == 1.0)
     ramp = weights[(seconds > 19.7) & (seconds < 20.3)]
-    assert np.all(np.diff(ramp) <= 1e-12) and np.any((ramp > 0.0) & (ramp < 1.0))
+    assert np.all(np.diff(ramp) <= 1e-12)
+    assert np.any((ramp > 0.0) & (ramp < 1.0))
 
 
 @pytest.mark.parametrize("scenes", [_scenes("silence"), [TapeScene(0.0, 0, "speech")], []])
@@ -111,7 +112,7 @@ def test_the_stage_keeps_the_kept_scenes_bit_for_bit(tape, tmp_path, monkeypatch
     monkeypatch.setattr(reference_suppress, "TWO_PASS_SCENE_SUPPRESS", True)
     monkeypatch.setattr(analysis_timeline, "for_folder", lambda _start: _Timeline(_scenes()))
     held = reference_suppress.suppress(tape, tape, tmp_path / "on", SETTINGS)
-    assert reference_suppress.is_output(held) and held.name != plain.name
+    assert (bool(reference_suppress.is_output(held)), (held.name != plain.name)) == (True, True)
     source, off, on = (sf.read(str(path), dtype="float32")[0] for path in (tape, plain, held))
     kept, refused = slice(0, 19 * RATE), slice(21 * RATE, 39 * RATE)
     assert np.array_equal(on[kept], off[kept])
@@ -124,7 +125,8 @@ def test_without_a_timeline_the_name_and_the_bytes_stay(tape, tmp_path, monkeypa
     monkeypatch.setattr(reference_suppress, "TWO_PASS_SCENE_SUPPRESS", True)
     monkeypatch.setattr(analysis_timeline, "for_folder", lambda _start: None)
     held = reference_suppress.suppress(tape, tape, tmp_path / "on", SETTINGS)
-    assert held.name == plain.name and np.array_equal(*(sf.read(str(path), dtype="float32")[0] for path in (plain, held)))
+    assert held.name == plain.name
+    assert np.array_equal(*(sf.read(str(path), dtype="float32")[0] for path in (plain, held)))
 
 
 def test_the_timeline_carries_the_scenes(tmp_path):
@@ -138,4 +140,5 @@ def test_the_key_is_off_asks_for_the_timeline_and_the_planned_preset_turns_it_on
     assert config.CONFIG["two_pass_scene_suppress"] is False
     assert not two_pass_maps.timeline_enabled()
     overrides = two_pass_presets.DEFAULT_PRESETS["planned_cathar"]["overrides"]
-    assert overrides["two_pass_scene_suppress"] is True and two_pass_maps.timeline_enabled(overrides)
+    assert overrides["two_pass_scene_suppress"] is True
+    assert two_pass_maps.timeline_enabled(overrides)

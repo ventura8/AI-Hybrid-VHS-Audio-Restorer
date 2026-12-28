@@ -58,7 +58,8 @@ def test_short_hard_clip_falls_back_to_count(monkeypatch, samples):
     assert analog_clip.analog_clipped(values, RATE) is None
     monkeypatch.setattr(config, "DECLIP_VERDICT", "analog")
     has_clip, _any, entry = auto_scanner._clipping_verdicts(values, RATE, None)
-    assert has_clip and entry == {"clipping_verdict": "count"}
+    assert has_clip
+    assert entry == {"clipping_verdict": "count"}
 
 
 def test_constant_channels_read_clean():

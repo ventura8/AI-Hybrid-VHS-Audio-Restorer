@@ -225,7 +225,8 @@ alignment:
   model loaded for the tape, shares identical scan, pre-conditioning,
   neural, quantile-print, ffmpeg and cathar work inside the job, skips a
   candidate proven identical to the incumbent, and judges the gate in
-  parallel (`docs/configuration.md`, "Pass 2 parallel schedule").
+  parallel, on worker processes since v1.5.3 (`modules/ear/window_pool.py`;
+  `docs/configuration.md`, "Pass 2 parallel schedule").
   Long tapes (a 65 min stereo 48 kHz tape, 2026-12-02/03): cathar peaked
   at 50.2 GB in its whole-file SPADE declip (the summed RSS of both
   per-channel processes), `auto` at 17.35 GB (APL stages

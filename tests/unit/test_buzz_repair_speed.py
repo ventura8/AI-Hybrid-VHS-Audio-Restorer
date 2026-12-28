@@ -104,7 +104,8 @@ def test_pool_width_follows_the_work():
 def test_serial_mapper_is_the_builtin_map():
     """Width 1 never starts a process."""
     with headswitch_buzz._mapper(1) as (mapper, width):
-        assert mapper is map and width == 1
+        assert mapper is map
+        assert width == 1
 
 
 def _stereo_wav(path, seconds=2.0):

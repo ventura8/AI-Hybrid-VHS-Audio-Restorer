@@ -55,13 +55,19 @@ def test_an_abort_stops_the_workers_next_command_and_waits_for_the_worker(monkey
         except utils.RunStoppingError:
             outcome.append("refused")
 
-    with pytest.raises(ValueError):
+    owners = []
+
+    def unwind():
         with two_pass_concurrency.worker() as worker:
+            owners.append(worker)
             worker.submit(("a", "cathar"), "", render)
             started.wait(5)
             raise ValueError("main thread")
+
+    with pytest.raises(ValueError):
+        unwind()
     assert outcome == ["refused"]
-    assert worker.owner not in process_owner.STOPPED
+    assert owners[0].owner not in process_owner.STOPPED
 
 
 def test_a_render_that_does_not_fit_beside_apl_runs_serially_with_the_same_output(tmp_path, monkeypatch):

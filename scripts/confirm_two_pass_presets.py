@@ -130,6 +130,7 @@ SCRIPTS_DIR, CONFIG_NAME = "scripts", "config.yaml"
 REPO = Path(__file__).resolve().parent.parent
 GRID_REL = Path(SCRIPTS_DIR) / "tune_grids" / "gold_v4.yaml"
 SUFFIX = "_Auto_Cleaned"
+RUN_LOG = "run.log"
 SCORE_WORKERS = 3
 LOG_LOCK = threading.Lock()
 SOURCES = {"ia": "ia_v10_baseline", "rv2": "rv2_v10_baseline"}
@@ -374,8 +375,8 @@ def render_folder(ctx, folder, repo, config, names, src=None):
     def render(todo):
         batch = receipts.begin(folder / f"{n}{mode_settings.suffix(ctx)}.mkv" for n in todo)
         cmd = [ctx.python, repo / "restore_audio_hybrid.py", *[f"{n}.mkv" for n in todo]]
-        code = run(ctx, cmd, folder, folder / "run.log", progress=(folder.name, count, count() + len(todo)))
-        code, _ = fallback_renders.finish(ctx, folder.name, (batch, code), fallback_renders.last_launch(folder / "run.log", cmd))
+        code = run(ctx, cmd, folder, folder / RUN_LOG, progress=(folder.name, count, count() + len(todo)))
+        code, _ = fallback_renders.finish(ctx, folder.name, (batch, code), fallback_renders.last_launch(folder / RUN_LOG, cmd))
         ctx.log(f"{folder.name}: exit {code}")
         return code
 
@@ -606,7 +607,7 @@ def tune_render(ctx, spec, rows, out):
     batch = receipts.tune_batch(folder, manifest[EXCERPTS], mode_settings.suffix(ctx))
     code = run(ctx, cmd, repo, out / f"{kind}_{label}_render.log", progress=progress, env={"PYTHONPATH": str(repo)})
     ctx.log(f"{kind} {label}: {len(manifest['excerpts'])} clips in {name}, exit {code}")
-    log = fallback_renders.read_log(folder.parent / "run.log")
+    log = fallback_renders.read_log(folder.parent / RUN_LOG)
     if not fallback_renders.finish(ctx, name, (batch, code), log, "screen")[1]:
         ctx.render_failures.append(name)
     return folder

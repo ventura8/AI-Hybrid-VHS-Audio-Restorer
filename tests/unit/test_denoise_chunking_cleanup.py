@@ -129,8 +129,9 @@ def test_a_failed_join_keeps_the_chunks_for_the_resume(tmp_path, monkeypatch):
         raise RuntimeError("join failed")
 
     monkeypatch.setattr(chunking, "join", failing_join)
+    denoiser = _identity_denoiser([])
     with pytest.raises(RuntimeError, match="join failed"):
-        chunking.run(source, tmp_path / "out", _identity_denoiser([]), chunk_seconds=7)
+        chunking.run(source, tmp_path / "out", denoiser, chunk_seconds=7)
     assert list((tmp_path / "out").glob("chunks_*/out_*"))
 
 
@@ -161,10 +162,14 @@ def test_discard_chunks_logs_at_info_what_a_locked_rmtree_left(tmp_path, monkeyp
     messages = []
     monkeypatch.setattr(chunking.shutil, "rmtree", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(chunking, "log_msg", lambda message, **kwargs: messages.append((message, kwargs)))
-    assert chunking.discard_chunks(chunk_dir, [target], frames) is True
-    assert len(messages) == 1
-    assert str(chunk_dir) in messages[0][0] and "1 file(s) remain" in messages[0][0]
-    assert "WARNING" not in messages[0][0] and not messages[0][1]
+    assert ((chunking.discard_chunks(chunk_dir, [target], frames) is True), len(messages), (str(chunk_dir) in messages[0][0])) == (
+        True,
+        1,
+        True,
+    )
+    assert "1 file(s) remain" in messages[0][0]
+    assert "WARNING" not in messages[0][0]
+    assert not messages[0][1]
 
 
 def test_discard_chunks_logs_nothing_when_the_folder_is_gone(tmp_path, monkeypatch):

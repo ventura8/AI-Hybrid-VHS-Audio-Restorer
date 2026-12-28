@@ -72,18 +72,24 @@ def _run(tmp_path, local_trips=LOCAL_TRIPS, rv2=(0.0, 0.0), heldout=None, hiss=(
 def test_trip_reports_are_summed_and_material_clips_named(tmp_path):
     run = _run(tmp_path)
     local = rep.read_trips(run / "local_confirm_trips.txt")
-    assert local == {"clips": 3, "strict": 2, "material": 1, "material_clips": ["008_ht08"]}
-    assert rep.read_trips(run / "ia_confirm_trips.txt")["strict"] == 4
+    assert (local, rep.read_trips(run / "ia_confirm_trips.txt")["strict"]) == (
+        {"clips": 3, "strict": 2, "material": 1, "material_clips": ["008_ht08"]},
+        4,
+    )
     assert rep.read_trips(run / "nope.txt") is None
-    assert rep.gold_material(local) == ["008_ht08"] and rep.gold_material(None) == []
+    assert rep.gold_material(local) == ["008_ht08"]
+    assert rep.gold_material(None) == []
 
 
 def test_gates_count_wins_seconds_and_blocked_losers(tmp_path):
     gates = rep.read_gates(_run(tmp_path))
     assert gates[0] == ("apl_v10", 30, {"incumbent": [], "auto_pure_linear": ["1 trips"], "apl_v10": []})
     wins = rep.preset_wins(gates)
-    assert {k: v for k, v in wins["apl_v10"].items() if k != "guards"} == {"groups": 1, "seconds": 30, "lost": 1, "blocked": 0}
-    assert wins["auto_pure_linear"]["lost"] == 2 and wins["auto_pure_linear"]["blocked"] == 1
+    assert ({k: v for k, v in wins["apl_v10"].items() if k != "guards"}, wins["auto_pure_linear"]["lost"]) == (
+        {"groups": 1, "seconds": 30, "lost": 1, "blocked": 0},
+        2,
+    )
+    assert wins["auto_pure_linear"]["blocked"] == 1
     assert dict(wins["auto_pure_linear"]["guards"]) == {"1 trips": 1}
 
 
@@ -93,8 +99,12 @@ def test_v151_gate_reasons_name_the_blocking_guards():
         "apl_v10 0.50 moved hiss_pump_db, cathar_bias4 0.90 tie, cathar 3.00)\n    [Two-pass] Group 1 (1 scene(s), 20 s): incumbent\n"
     )
     entries = rep._gates_in(line)[0][2]
-    assert entries["auto_pure_linear"] == ["hiss_pump_db", "hiss_prog_kept_hf_db"]
-    assert entries["apl_v10"] == ["hiss_pump_db (moved)"] and entries["cathar_bias4"] == ["tie"] and entries["cathar"] == []
+    assert (entries["auto_pure_linear"], entries["apl_v10"], entries["cathar_bias4"]) == (
+        ["hiss_pump_db", "hiss_prog_kept_hf_db"],
+        ["hiss_pump_db (moved)"],
+        ["tie"],
+    )
+    assert entries["cathar"] == []
     rows = rep.preset_lines(rep._gates_in(line))
     assert "| auto_pure_linear | 0 | 0 | 1 | 1 | hiss_pump_db 1, hiss_prog_kept_hf_db 1 |" in rows
     assert "| cathar | 0 | 0 | 1 | 0 | - |" in rows
@@ -149,7 +159,8 @@ def test_hiss_and_rv2_readings(tmp_path):
     assert rep.hiss_counts(rep.read_local(run / "local_verdict.json")["rows"]) == (1, 1)
     assert rep.read_local(tmp_path / "missing.json") is None
     fixtures, lsd, noise = rep.read_rv2(run / "rv2_reference.json")
-    assert fixtures == 2 and lsd == pytest.approx(0.2, abs=0.005) and noise == pytest.approx(-1.0, abs=0.005)
+    assert (fixtures, lsd) == (2, pytest.approx(0.2, abs=0.005))
+    assert noise == pytest.approx(-1.0, abs=0.005)
 
 
 def test_missing_or_empty_rv2_reads_none(tmp_path):
@@ -161,15 +172,21 @@ def test_missing_or_empty_rv2_reads_none(tmp_path):
 def test_a_material_trip_on_a_gold_tape_and_rv2_drift_refuse(tmp_path):
     text = rep.run_section(_run(tmp_path, rv2=(0.2, 0.0)))
     verdict = text[-2]
-    assert verdict.startswith("Verdict: does not ship") and "Gold" in verdict and "realistic-v2 further" in verdict
-    assert "| local | 3 | 2 | 1 | 1 / 1 |" in text and "| IA | 50 | 4 | 0 | n/a |" in text
+    assert (bool(verdict.startswith("Verdict: does not ship")), ("Gold" in verdict), ("realistic-v2 further" in verdict)) == (
+        True,
+        True,
+        True,
+    )
+    assert "| local | 3 | 2 | 1 | 1 / 1 |" in text
+    assert "| IA | 50 | 4 | 0 | n/a |" in text
     assert "| apl_v10 | 1 | 30 | 1 | 0 | - |" in text
 
 
 def test_a_clean_run_ships(tmp_path):
     run = _clean_run(tmp_path, heldout=True)
     text = rep.report([run])
-    assert "Verdict: ships." in text and "| held-out | 5 | 0 | 0 | n/a |" in text
+    assert "Verdict: ships." in text
+    assert "| held-out | 5 | 0 | 0 | n/a |" in text
 
 
 def _ships(run):

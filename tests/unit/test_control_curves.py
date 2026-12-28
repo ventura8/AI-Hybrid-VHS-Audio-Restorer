@@ -42,7 +42,8 @@ def test_a_cell_s_offsets_are_bounded_and_the_curve_held_within_its_limits():
     table = _table(noise_bias=10.0, gain_floor_db=-50.0)
     assert control_curves.bounded(table)[("speech", "loud")] == {"noise_bias": 3.0, "gain_floor_db": -10.0, "fill_db": 0.0}
     curves = control_curves.suppressor_curves(_synthetic(), np.arange(10), {"noise_bias": 6.0, "gain_floor_db": -35.0}, table)
-    assert np.allclose(curves["noise_bias"], 8.0) and np.allclose(curves["gain_floor_db"], -40.0)
+    assert np.allclose(curves["noise_bias"], 8.0)
+    assert np.allclose(curves["gain_floor_db"], -40.0)
     assert control_curves.digest(table) != control_curves.digest()
 
 
@@ -50,9 +51,11 @@ def test_the_curve_follows_the_class_and_glides_between_sections():
     timeline = _synthetic()
     timeline.rows["route"][150:] = 3.0
     curve = control_curves.curve(timeline, np.arange(300), "noise_bias", 1.0, _table(noise_bias=2.0))
-    assert curve[0] == 3.0 and curve[-1] == 1.0
+    assert (curve[0], curve[-1]) == (3.0, 1.0)
     # Smoothed over SMOOTH_S (5 rows): the step spreads over the rows either side of it.
-    assert 1.0 < curve[150] < 3.0 and curve[146] == 3.0 and curve[154] == 1.0
+    assert 1.0 < curve[150] < 3.0
+    assert curve[146] == 3.0
+    assert curve[154] == 1.0
 
 
 def test_hiss_audibility_reads_the_hiss_over_the_loud_rows():
@@ -60,7 +63,8 @@ def test_hiss_audibility_reads_the_hiss_over_the_loud_rows():
     timeline.rows["floor_db"][:, 1:] = -40.0
     timeline.rows["floor_db"][100:, 1:] = -70.0
     classes = control_curves.audibility_classes(timeline)
-    assert classes[0] == "loud" and classes[-1] == "faint"
+    assert classes[0] == "loud"
+    assert classes[-1] == "faint"
 
 
 def test_the_reference_suppressor_reads_a_learned_bias_per_frame(tmp_path, monkeypatch):
@@ -103,7 +107,8 @@ def test_the_pause_fill_target_reads_the_curve_on_the_aligned_frames():
     env = pause_floor.Envelopes(*(np.ones(8),) * 4, np.ones(8), -2)
     assert np.allclose(pause_floor._fill_db(env, profile), 20.0)
     target, gain_db = pause_floor._target(env, profile)
-    assert gain_db is None and np.allclose(target, 10.0 ** (-1.0))
+    assert gain_db is None
+    assert np.allclose(target, 10.0 ** (-1.0))
     assert pause_floor._fill_db(env, profile._replace(fill_curve=None)) == profile.fill_db
 
 

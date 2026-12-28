@@ -141,7 +141,8 @@ def test_the_ear_reads_a_render_at_another_rate(tmp_path):
     sf.write(str(src), take, RATE, subtype="FLOAT")
     sf.write(str(out), judge._to_rate(take, RATE, 48000), 48000, subtype="FLOAT")
     verdict = judge.judge(src, out)
-    assert verdict.distance is not None and not verdict.music
+    assert verdict.distance is not None
+    assert not verdict.music
 
 
 def _speech(n, rng):

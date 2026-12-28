@@ -71,7 +71,8 @@ def test_field_polarity_reads_each_parity():
     _envelope, signed, true = _train(count=20)
     signed[true[1::2]] *= -1.0
     polarity = headswitch_buzz.field_polarity(signed, true, PERIOD)
-    assert polarity[::2].tolist() == [1.0] * 10 and polarity[1::2].tolist() == [-1.0] * 10
+    assert polarity[::2].tolist() == [1.0] * 10
+    assert polarity[1::2].tolist() == [-1.0] * 10
 
 
 def test_field_polarity_is_zero_without_a_majority():
@@ -140,6 +141,7 @@ def test_retrack_runs_200k_fields_in_linear_time():
     signed[instants] = envelope[instants]
     small_cpu, small = _cpu_seconds(lambda: headswitch_buzz.retrack(envelope, instants[:20_000], PERIOD, 2, signed), repeats=3)
     full_cpu, out = _cpu_seconds(lambda: headswitch_buzz.retrack(envelope, instants, PERIOD, 2, signed), repeats=1)
-    assert len(small) == 20_000 and len(out) == count
+    assert len(small) == 20_000
+    assert len(out) == count
     # 10x the fields: linear costs ~10x, quadratic ~100x. The calling thread's CPU time ignores pauses and other load.
     assert full_cpu < 30.0 * max(small_cpu, 1e-3)

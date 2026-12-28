@@ -28,14 +28,21 @@ def test_a_run_removes_its_own_folder(tmp_path):
     with share.job(tmp_path) as root:
         share.store_value("scan", "k", {"mode": "cathar"})
         assert root.is_dir()
-    assert not root.exists() and not share.active()
+    assert not root.exists()
+    assert not share.active()
 
 
 def test_a_failed_run_removes_its_folder_and_keeps_the_error(tmp_path):
-    with pytest.raises(ValueError, match="render"):
+    roots = []
+
+    def fail():
         with share.job(tmp_path) as root:
+            roots.append(root)
             raise ValueError("render")
-    assert not root.exists()
+
+    with pytest.raises(ValueError, match="render"):
+        fail()
+    assert not roots[0].exists()
 
 
 def test_a_start_removes_what_a_killed_run_left_and_nothing_else(tmp_path):
@@ -43,7 +50,8 @@ def test_a_start_removes_what_a_killed_run_left_and_nothing_else(tmp_path):
     prep_left = _file(tmp_path / "two_pass" / "apl_prep" / "planned_apl" / "old" / "a.wav")
     resumed = _file(tmp_path / "two_pass" / "incumbent" / "auto_pure_linear" / "a.wav")
     with share.job(tmp_path):
-        assert not share_left.exists() and not prep_left.exists()
+        assert not share_left.exists()
+        assert not prep_left.exists()
         assert resumed.is_file()
 
 
@@ -51,7 +59,8 @@ def test_a_nested_job_leaves_the_open_one_alone(tmp_path):
     with share.job(tmp_path) as outer:
         with share.job(tmp_path) as inner:
             assert outer.is_dir()
-        assert outer.is_dir() and not inner.exists()
+        assert outer.is_dir()
+        assert not inner.exists()
 
 
 def test_a_folder_that_stays_does_not_fail_the_file(tmp_path, monkeypatch):
@@ -60,7 +69,8 @@ def test_a_folder_that_stays_does_not_fail_the_file(tmp_path, monkeypatch):
     monkeypatch.setattr(hygiene, "log_msg", lambda text, **kw: lines.append((kw["level"], text)))
     with share.job(tmp_path):
         pass
-    assert len(lines) == 1 and lines[0][0] == "WARNING"
+    assert len(lines) == 1
+    assert lines[0][0] == "WARNING"
 
 
 @pytest.mark.parametrize("name", [share.FOLDER, f"{share.FOLDER}/planted", "two_pass", "two_pass/apl_prep", "two_pass/apl_prep/planted"])
@@ -98,6 +108,9 @@ def test_a_resume_after_the_cleanup_reuses_the_finished_renders(tmp_path, monkey
     # A render folder whose inputs no longer match is emptied (`two_pass_stamps.fresh_dir`), the mark with it.
     marks = [_file(path.parent / "mark") for path in (root / "two_pass").glob("*/fingerprint.txt")]
     original = tape(root, monkeypatch)
-    assert two_pass.run("auto", root, original, root / "v.mkv", root / "out.mkv", 8.0) is True
-    assert (root / "two_pass" / "incumbent" / "mark") in marks and any(mark.parent.name.startswith("region_") for mark in marks)
+    assert (
+        (two_pass.run("auto", root, original, root / "v.mkv", root / "out.mkv", 8.0) is True),
+        ((root / "two_pass" / "incumbent" / "mark") in marks),
+    ) == (True, True)
+    assert any(mark.parent.name.startswith("region_") for mark in marks)
     assert all(mark.is_file() for mark in marks)

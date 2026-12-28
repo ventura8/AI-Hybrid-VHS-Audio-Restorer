@@ -56,7 +56,8 @@ def test_the_lift_clears_the_tape_noises_wobble_and_follows_a_two_to_one_compand
 def test_the_class_is_its_own_entry_and_injector():
     order = [name for name, _inject in gen.TAPE_FAULTS]
     assert gen.PUMP_STRONG_CLASSES == {"pump_strong": ("pumpstrong",)}
-    assert "pump_strong" not in gen.PUMP_WOW_CLASSES and "pumpstrong" in order
+    assert "pump_strong" not in gen.PUMP_WOW_CLASSES
+    assert "pumpstrong" in order
 
 
 def _recorder(seen):

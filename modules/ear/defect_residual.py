@@ -14,7 +14,7 @@ import numpy as np
 
 from modules import config as cfg
 from modules import defect_audibility, defect_impulses, defect_levels, event_repair
-from modules.ear import auditory, defect_clip, defect_excess, hum_line, judge, pair_alignment
+from modules.ear import auditory, defect_clicks, defect_clip, defect_excess, hum_line, judge, pair_alignment
 
 KINDS = ("click", "crackle", "dropout", "hum", "clip")
 MAP_KINDS = frozenset(KINDS)
@@ -30,8 +30,6 @@ COPY_SCATTER_DB = 2.4
 OCTAVE_BASE_HZ = 31.25
 PROFILE_FRAME = 2048
 PROFILE_BLOCK_FRAMES = 256
-CLICK_BLOCK_S = 20.0
-CLICK_CONTEXT_S = 1.0
 POWER_FLOOR = 1e-20
 
 
@@ -112,8 +110,12 @@ def read(source_wav, output_wav, defect_map):
 
 
 def read_many(source_wav, outputs, defect_map):
-    """``{name: Residual}`` for every output path in ``outputs``."""
-    return {name: read(source_wav, path, defect_map) for name, path in outputs.items()}
+    """``{name: Residual}`` for every output path in ``outputs``; outputs with the same bytes are read once."""
+    from modules import two_pass_parallel
+
+    if event_repair.load_map(defect_map) is None:
+        return {name: empty() for name in outputs}
+    return two_pass_parallel.read_distinct(read, outputs, lambda path: (source_wav, path, defect_map))
 
 
 def _read_on(source_wav, output_wav, defect_map, scratch):
@@ -385,7 +387,7 @@ def _outside_click_residual(signal, rate, events, offset_db, source_start):
     # Mapped impulses are scored above; this second pass exists only to stop a
     # repair from moving or creating an audible click elsewhere.
     excluded = _impulse_spans(events)
-    clicks = _clicks(signal, rate, offset_db, source_start)
+    clicks = defect_clicks.scan(signal, rate, offset_db, source_start)
     audible = [click for click in clicks if _outside_audible_click(click, excluded, source_start)]
     return float(sum(max(0.0, click["meta"]["nmr_db"]) for click in audible)), len(audible)
 
@@ -399,17 +401,6 @@ def _outside_audible_click(click, excluded, source_start):
     """Whether a detected audible click lies outside every mapped impulse span."""
     span = (click["start"] - source_start, click["end"] - source_start)
     return bool(click["meta"].get("audible")) and not _overlaps_any(span, excluded)
-
-
-def _clicks(signal, rate, offset_db, source_start):
-    block = max(1, int(round(CLICK_BLOCK_S * rate)))
-    context = max(1, int(round(CLICK_CONTEXT_S * rate)))
-    found = []
-    for start in range(0, len(signal), block):
-        low, high = max(0, start - context), min(len(signal), start + block + context)
-        core = (source_start + start, source_start + min(len(signal), start + block))
-        found += defect_impulses.click_events(np.asarray(signal[low:high]), rate, source_start + low, core, 0, offset_db)
-    return found
 
 
 def choose(held, candidates):

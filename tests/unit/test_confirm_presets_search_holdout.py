@@ -28,11 +28,12 @@ def test_search_off_keeps_the_text_and_tag():
 def test_search_sets_the_line_and_the_block(tmp_path):
     (tmp_path / "config.yaml").write_text(CONFIG, encoding="utf-8")
     plain = yaml.safe_load(driver.config_text(tmp_path, ["p"], search.Search(True)))
-    assert plain["two_pass_search"] is True and plain["two_pass_search_knobs"] == {"cathar": [{"key": "x", "grid": [1.0, 2.0]}]}
+    assert plain["two_pass_search"] is True
+    assert plain["two_pass_search_knobs"] == {"cathar": [{"key": "x", "grid": [1.0, 2.0]}]}
     text = driver.config_text(tmp_path, [], search.Search(knobs=KNOBS))
     loaded = yaml.safe_load(text)
-    assert loaded["two_pass_search_knobs"] == KNOBS and loaded["b"] == 2 and "# next" in text
-    assert search.Search(True).tag() == "search" and search.Search(knobs=KNOBS).tag().startswith("search-")
+    assert (loaded["two_pass_search_knobs"], loaded["b"], ("# next" in text), search.Search(True).tag()) == (KNOBS, 2, True, "search")
+    assert search.Search(knobs=KNOBS).tag().startswith("search-")
 
 
 def test_search_refuses_a_config_without_its_keys():
@@ -122,7 +123,8 @@ def test_main_dispatches_the_holdout_step(tmp_path, monkeypatch):
     monkeypatch.setattr(driver, "IDLE_RECHECK_S", 0)
     (tmp_path / "config.yaml").write_text("process_mode: auto\n", encoding="utf-8")
     driver.main(["--steps", "holdout", "--search", "--work-root", str(tmp_path), "--incumbent-repo", str(tmp_path)])
-    assert len(ran) == 1 and (tmp_path / "none_search").is_dir()
+    assert len(ran) == 1
+    assert (tmp_path / "none_search").is_dir()
 
 
 def test_heldout_missing_score_prevents_done(tmp_path, monkeypatch):

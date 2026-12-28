@@ -16,7 +16,7 @@ def test_the_baseline_is_the_zero_table_and_the_seed_judges_the_proposed_once():
     assert tcc.baseline_of(proposed) == tcc.SWITCHES
     state = tcc.fresh_state(proposed)
     baseline, moves = tcc.seed_moves(state)
-    assert baseline == tcc.SWITCHES and list(moves.values()) == [proposed]
+    assert (baseline, list(moves.values())) == (tcc.SWITCHES, [proposed])
     state["seeded"] = True
     assert tcc.seed_moves(state) is None
     assert tcc.seed_moves(tcc.fresh_state(dict(tcc.SWITCHES))) is None
@@ -34,7 +34,8 @@ def test_the_proposed_table_is_read_from_a_line_or_a_json_file(tmp_path):
 
 def test_the_search_can_be_narrowed():
     """`--cells`, `--knobs` and `--directions` name a subset; a name the table lacks is refused."""
-    assert tcc.parse_cells("") == [] and tcc.parse_cells("speech.audible") == [CELL]
+    assert tcc.parse_cells("") == []
+    assert tcc.parse_cells("speech.audible") == [CELL]
     assert tcc.parse_moves("fill_db", "up") == [("fill_db", 1)]
     assert len(tcc.parse_moves("", "both")) == 6
     with pytest.raises(ValueError):
@@ -47,11 +48,15 @@ def test_a_narrowed_search_keeps_its_narrowing_in_the_state():
     """The narrowing survives a JSON round trip of the state, so a resume searches the same cells and moves."""
     state = tcc.new_state(SimpleNamespace(cells="speech.audible", knobs="fill_db", directions="down"), {})
     state = json.loads(json.dumps(state))
-    assert tcc.search_cells(state) == [CELL] and tcc.search_moves(state) == [("fill_db", -1)]
+    assert tcc.search_cells(state) == [CELL]
+    assert tcc.search_moves(state) == [("fill_db", -1)]
     tcc.advance(state, False)
-    assert tcc.plateaued(state) and tcc.current_cell(state) == CELL
-    assert len(tcc.cell_moves(tcc.SWITCHES, CELL, tcc.search_moves(state))) == 1
-    assert len(tcc.cell_moves(tcc.SWITCHES, CELL, [("fill_db", 1)])) == 1
+    assert tcc.plateaued(state)
+    assert (
+        tcc.current_cell(state),
+        len(tcc.cell_moves(tcc.SWITCHES, CELL, tcc.search_moves(state))),
+        len(tcc.cell_moves(tcc.SWITCHES, CELL, [("fill_db", 1)])),
+    ) == (CELL, 1, 1)
 
 
 def _seed_loop(monkeypatch, accepted):
@@ -67,8 +72,9 @@ def test_a_seed_that_fails_starts_from_the_baseline(monkeypatch, tmp_path):
     args = SimpleNamespace(engine="apl", ranking={}, floors=None, corpus_guard=None)
     state = tcc.fresh_state({**tcc.SWITCHES, tcc.TABLE_KEY: "speech.audible fill_db=3"})
     tcc.run_seed_round(args, {"t": "t.mp4"}, tmp_path, state)
-    assert state["incumbent"] == tcc.SWITCHES and state["rounds"][-1]["cell"] == "seed" and saved == [True]
-    assert calls["settle"][0] == 0 and len(calls["settle"][1]) == 2
+    assert (state["incumbent"], state["rounds"][-1]["cell"], saved) == (tcc.SWITCHES, "seed", [True])
+    assert calls["settle"][0] == 0
+    assert len(calls["settle"][1]) == 2
     tcc.run_seed_round(args, {"t": "t.mp4"}, tmp_path, state)
     assert len(state["rounds"]) == 1
 
@@ -79,7 +85,8 @@ def test_a_seed_that_passes_keeps_the_proposed_table(monkeypatch, tmp_path):
     proposed = {**tcc.SWITCHES, tcc.TABLE_KEY: "speech.audible fill_db=3"}
     state = tcc.fresh_state(proposed)
     tcc.run_seed_round(SimpleNamespace(engine="apl", ranking={}, floors=None, corpus_guard=None), {}, tmp_path, state)
-    assert state["incumbent"] == proposed and state["seeded"]
+    assert state["incumbent"] == proposed
+    assert state["seeded"]
 
 
 def test_the_run_needs_the_calibrated_listener(monkeypatch):

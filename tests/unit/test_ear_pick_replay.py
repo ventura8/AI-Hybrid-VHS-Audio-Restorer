@@ -7,6 +7,8 @@ import pytest
 from modules import gate_text, two_pass
 from modules.ear import judge
 
+pytestmark = pytest.mark.usefixtures("renders_by_name")
+
 _HISS, _PAUSE = "hiss_prog_excess_db.output.median", "hiss_pause_excess_db.output.tail"
 _GUARD = "hiss_pump_db.output.median"
 
@@ -84,7 +86,8 @@ def _replay(verdicts, default):
 def test_non_finite_values_are_null_and_replay_as_unread():
     verdicts = {"a": judge.Verdict({_HISS: float("nan"), _PAUSE: 0.1}, [], float("inf")), "b": _verdict({_HISS: 0.2})}
     text = gate_text.pick_replay_text(verdicts, judge.RANKING)
-    assert "NaN" not in text and "Infinity" not in text
+    assert "NaN" not in text
+    assert "Infinity" not in text
     replayed, record = _replay(verdicts, "b")
     assert (record["a"]["distance"], record["a"]["readings"]) == (None, {_PAUSE: 0.1})
     assert replayed == judge.prefer(_replayed(record), "b")
@@ -112,4 +115,5 @@ def test_an_unwritable_value_gives_an_empty_record_and_the_pick_stands(tmp_path,
     assert gate_text.pick_replay_text(bad, judge.RANKING) == " replay {}"
     monkeypatch.setattr(judge, "prefer", lambda _v, _d, *_a: "cathar")
     choice, line = _picked(bad, "cathar", tmp_path, monkeypatch)
-    assert choice == "cathar" and gate_text.parse_ear_pick(line)[2] == {}
+    assert choice == "cathar"
+    assert gate_text.parse_ear_pick(line)[2] == {}

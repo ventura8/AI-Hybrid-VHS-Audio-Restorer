@@ -53,7 +53,8 @@ def test_judge_reads_source_bandwidth_once_and_passes_it_to_balance(tmp_path, mo
     verdict = judge.judge(src, out)
     judge_memo.clear()
     assert len(profile_calls) == 1
-    assert len(seen_caps) > 1 and set(seen_caps) == {1400.0}
+    assert len(seen_caps) > 1
+    assert set(seen_caps) == {1400.0}
     assert {"balance_tilt_db_oct.output.median", "balance_top_db.output.median"}.isdisjoint(verdict.readings)
 
 

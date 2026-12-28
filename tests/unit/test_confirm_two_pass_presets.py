@@ -115,7 +115,8 @@ def test_the_roots_come_from_the_env_or_artifacts(tmp_path, monkeypatch):
 def test_defaults_and_folders(tmp_path, monkeypatch):
     monkeypatch.delenv(driver.WORK_ROOT_ENV, raising=False)
     args = driver.parse_args([])
-    assert args.work_root == str(driver.WORK_FALLBACK / "v151_confirm") and args.incumbent_rev == "04cef16"
+    assert args.work_root == str(driver.WORK_FALLBACK / "v151_confirm")
+    assert args.incumbent_rev == "04cef16"
     assert driver.out_folder(tmp_path, [], False) == ("none", tmp_path / "none")
     assert driver.out_folder(tmp_path, ["a", "b"], True) == ("a_b", tmp_path / "a_b_dry")
 
@@ -171,7 +172,8 @@ def test_scenes_main_counts_once_and_retries_errors(tmp_path, capsys):
     assert counts == {"one": 1, "two": 2, "bad": "error no audio"}
     assert json.loads(capsys.readouterr().out) == {"inputs": 3, "multi": 2}
     driver.scenes_main(out, tmp_path / "cache", listing, counter)
-    assert seen.count("a/bad.mp4") == 2 and len(seen) == 4
+    assert seen.count("a/bad.mp4") == 2
+    assert len(seen) == 4
 
 
 def test_main_dispatches_the_scenes_subcommand(monkeypatch):

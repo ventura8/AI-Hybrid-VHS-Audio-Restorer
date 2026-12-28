@@ -196,7 +196,7 @@ def _run_one_scene(tmp_path, monkeypatch):
     muxed = []
     monkeypatch.setattr(two_pass, "_mux", lambda _w, _o, restored, _s, _out: muxed.append(helpers.samples(restored)))
     outcome = two_pass.run(AUTO, tmp_path, original, tmp_path / "v.mkv", tmp_path / "out.mkv", float(SECONDS))
-    held = [helpers.samples(path) for path in (tmp_path / "two_pass" / "incumbent").glob("*.wav")]
+    held = [helpers.samples(path) for path in (tmp_path / "two_pass" / "incumbent").glob("*.wav") if path.name != "whole_blend.wav"]
     return outcome, muxed, held
 
 
@@ -241,7 +241,8 @@ def test_a_failed_gate_ships_the_single_pass(tmp_path, monkeypatch):
 def test_the_key_off_leaves_the_tape_to_the_single_pass(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "TWO_PASS_ONE_SCENE_REGIONS", False)
     outcome, muxed, _held_audio = _run_one_scene(tmp_path, monkeypatch)
-    assert outcome is False and not muxed
+    assert outcome is False
+    assert not muxed
     assert not (tmp_path / "two_pass").exists()
 
 

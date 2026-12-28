@@ -80,9 +80,15 @@ def test_scratch_arrays_are_memory_maps_in_their_folder(tmp_path):
     scratch = judge.Scratch(tmp_path)
     wide = scratch.allocate(10, np.float64)
     narrow = scratch.allocate(5, np.float32)
-    assert isinstance(wide, np.memmap) and wide.dtype == np.float64 and len(wide) == 10
-    assert narrow.dtype == np.float32 and scratch.count == 2
-    assert scratch.allocate(0, np.float32).shape == (0,) and scratch.count == 2
+    assert isinstance(wide, np.memmap)
+    assert (wide.dtype, len(wide), narrow.dtype, scratch.count, scratch.allocate(0, np.float32).shape) == (
+        np.float64,
+        10,
+        np.float32,
+        2,
+        (0,),
+    )
+    assert scratch.count == 2
     del wide, narrow
     assert sorted(path.name for path in tmp_path.iterdir()) == ["1.f64", "2.f32"]
 
@@ -91,7 +97,8 @@ def test_to_rate_casts_into_the_allocated_array(tmp_path):
     audio = _programme(1.0, 2)
     expected = judge._to_rate(audio, RATE, 48000)
     cast = judge._to_rate(audio, RATE, 48000, judge.Scratch(tmp_path).allocate)
-    assert isinstance(cast, np.memmap) and np.array_equal(np.asarray(cast), expected)
+    assert isinstance(cast, np.memmap)
+    assert np.array_equal(np.asarray(cast), expected)
     assert judge._to_rate(audio, RATE, RATE) is audio
 
 
@@ -124,7 +131,8 @@ def test_the_blocked_loud_level_matches_at_full_block_size_with_a_partial_tail(l
     mono = (rng.standard_normal(length) * np.exp(rng.standard_normal(length))).astype(np.float32)
     whole = (length // auditory.LEVEL_FRAME) * auditory.LEVEL_FRAME
     mono[whole:] = 50.0  # a loud partial tail the whole-file read drops as well
-    assert length % auditory.LEVEL_FRAME and hiss_floor.LOUD_BLOCK == 1 << 20
+    assert length % auditory.LEVEL_FRAME
+    assert hiss_floor.LOUD_BLOCK == 1 << 20
     expected = _whole_loud_db(mono)
     assert hiss_floor.loud_db(mono) == expected
     assert expected == _whole_loud_db(mono[:whole])

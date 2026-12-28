@@ -74,7 +74,8 @@ def test_lost_ranked_hiss_reading_trips_while_keeping_return_shape(tmp_path):
     key = "dsp.hiss_prog_excess_all_db.output.median"
     report = _report(tmp_path, "lost", _agg(**{key: 1.5}), _agg())
     trips, hiss = tally.strict_trips(report, GRID)
-    assert trips == {key: [1.5, None]} and hiss == {}
+    assert trips == {key: [1.5, None]}
+    assert hiss == {}
     assert tally.local_summary({"a": {"trips": trips, "hiss": hiss}}, 1) == {
         "scored": 1,
         "of": 1,

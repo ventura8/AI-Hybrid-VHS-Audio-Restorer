@@ -64,8 +64,8 @@ def test_declip_first_off_returns_its_inputs(keys_off, monkeypatch, tmp_path, mo
     source = tmp_path / "source.wav"
     precond = {"highpass_hz": 60, "enable_adeclip": True}
     result = declip_first.apply(source, tmp_path, mode, strategy, precond, 12.0)
-    assert result[0] is source and result[1] is precond and result[2] is strategy
-    assert precond == {"highpass_hz": 60, "enable_adeclip": True}
+    assert result[0] is source
+    assert ((result[1] is precond), (result[2] is strategy), precond) == (True, True, {"highpass_hz": 60, "enable_adeclip": True})
     assert not declip_first.done(strategy)
     assert not list(tmp_path.iterdir())
 
@@ -81,7 +81,8 @@ def test_precondition_fingerprint_with_declip_first_off_matches_v151(keys_off, m
     clean, kept = processing._resolve_preconditioned_audio(tmp_path, source, 12.0, "cathar", strategy)
     digest = hashlib.sha256(json.dumps(precond, sort_keys=True).encode("utf-8")).hexdigest()[:12]
     expected = tmp_path / f"preconditioned_{digest}_audio.wav"
-    assert clean == expected and kept is strategy
+    assert clean == expected
+    assert kept is strategy
     assert calls == [((source, expected, precond), {"total_duration": 12.0})]
 
 

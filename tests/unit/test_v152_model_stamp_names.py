@@ -58,7 +58,8 @@ def test_yaml_beside_the_weights_is_stamped(tmp_path, monkeypatch):
     assert first[2:4] == ["denoise_test_model_config.yaml", "missing"]
     (tmp_path / "denoise_test_model.yaml").write_bytes(b"x: 1")
     second = gp.named_model_stamp(MODEL)
-    assert second[2] == "denoise_test_model.yaml" and second != first
+    assert second[2] == "denoise_test_model.yaml"
+    assert second != first
 
 
 def test_separator_model_dir_and_subfolders(tmp_path, monkeypatch):
@@ -85,7 +86,8 @@ def test_content_hash_read_once_per_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr("builtins.open", counting_open)
     first = gp._file_marks(path)
-    assert gp._file_marks(path) == first and gp.named_model_stamp(MODEL)[1:3] == first[1:]
+    assert gp._file_marks(path) == first
+    assert gp.named_model_stamp(MODEL)[1:3] == first[1:]
     assert reads == [path]
 
 
@@ -146,7 +148,8 @@ def test_uvr_model_stamps_its_model_data(tmp_path, monkeypatch):
     for name, data in (("UVR-DeNoise.pth", "vr_model_data.json"), ("UVR-MDX-NET.onnx", "mdx_model_data.json")):
         (tmp_path / name).write_bytes(b"w")
         first = gp.named_model_stamp(name)
-        assert first[2] == data and "UVR-DeNoise_config.yaml" not in first
+        assert first[2] == data
+        assert "UVR-DeNoise_config.yaml" not in first
         (tmp_path / data).write_text('{"abc": {"n_fft": 1}}', encoding="utf-8")
         second = gp.named_model_stamp(name)
         (tmp_path / data).write_text('{"abc": {"n_fft": 2}}', encoding="utf-8")

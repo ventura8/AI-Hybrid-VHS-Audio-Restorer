@@ -131,7 +131,8 @@ def test_the_held_weights_do_not_depend_on_the_block_size(tmp_path):
     sf.write(str(path), samples.astype(np.float32), RATE, subtype="FLOAT")
     noise = np.full(spectral_suppress.FRAME // 2 + 1, np.mean(np.abs(np.fft.rfft(samples[:512] * np.hanning(512))) ** 2))
     whole = _block_weights(path, noise, 1 << 20)
-    assert whole.max() == 1.0 and whole.min() == 0.0
+    assert whole.max() == 1.0
+    assert whole.min() == 0.0
     for size in (1, 7):
         np.testing.assert_array_equal(_block_weights(path, noise, size), whole)
 

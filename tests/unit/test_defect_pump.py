@@ -79,7 +79,8 @@ def test_events_outside_the_core_are_left_to_their_block():
     audio, _gates = pump_audio.compander(1)
     everything = _events(audio)
     first = defect_pump.pump_events(audio[:, 0], RATE, 0, (0, 6 * RATE))
-    assert first and len(first) < len(everything)
+    assert first
+    assert len(first) < len(everything)
     assert all(event["start"] < 6 * RATE for event in first)
 
 

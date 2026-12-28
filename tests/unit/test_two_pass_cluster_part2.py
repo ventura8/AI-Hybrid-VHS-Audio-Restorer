@@ -10,6 +10,8 @@ from modules.ear import defect_residual, judge
 from tests.unit.test_two_pass import RATE, _scene, _wav
 from tests.unit.test_two_pass_cluster import _member, _tape, _verdict
 
+pytestmark = pytest.mark.usefixtures("renders_by_name")
+
 
 @pytest.fixture(autouse=True)
 def _padded_clusters(monkeypatch):

@@ -72,7 +72,8 @@ def _band_db(audio, seconds, band):
 def test_a_stronger_version_leaves_less_hiss_in_a_pause(tape, rendered):
     safe = sf.read(tape[1], dtype="float32")[0]
     levels = [_band_db(audio, (13.5, 14.5), HISS_HZ) for audio in (safe, rendered[LIGHT], rendered[MIDDLE], rendered[DEEP])]
-    assert levels[0] - 3 > levels[1] > levels[2] - 0.01 and levels[2] > levels[3] - 0.01
+    assert levels[0] - 3 > levels[1] > levels[2] - 0.01
+    assert levels[2] > levels[3] - 0.01
 
 
 def test_the_programme_and_the_room_keep_their_level(tape, rendered):
@@ -111,7 +112,8 @@ def test_a_mute_tape_shorter_than_a_block_comes_back_as_it_was(tmp_path):
     silent = tmp_path / "silent.wav"
     sf.write(silent, np.zeros((5000, 1)), RATE, subtype="FLOAT")
     found = planned_hiss.render(silent, silent, tmp_path / "v", (DEEP,))
-    assert not np.any(sf.read(found[DEEP])[0]) and sf.info(str(found[DEEP])).frames == 5000
+    assert not np.any(sf.read(found[DEEP])[0])
+    assert sf.info(str(found[DEEP])).frames == 5000
 
 
 def test_a_long_scenes_rows_are_thinned(monkeypatch):

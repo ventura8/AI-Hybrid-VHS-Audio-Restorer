@@ -24,7 +24,8 @@ def test_identical_cathar_step_runs_once(tmp_path, monkeypatch):
         cathar_job_share.shared_step(["dewind"], source, second, spec)
     assert first.read_bytes() == second.read_bytes() == b"cathar-out"
     assert calls == [str(first)]
-    assert first.with_suffix(".json").is_file() and second.with_suffix(".json").is_file()
+    assert first.with_suffix(".json").is_file()
+    assert second.with_suffix(".json").is_file()
 
 
 def test_identical_ffmpeg_runs_once(tmp_path, monkeypatch):
