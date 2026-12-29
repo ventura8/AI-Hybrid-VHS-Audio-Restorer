@@ -49,8 +49,7 @@ def test_the_render_that_checked_the_card_is_found_by_the_next_call(tmp_path, ca
         return {**small_document(input_wav, call), "runtime": {"hardware": {"amd_gpu_verdicts": verdicts(None)}}}
 
     monkeypatch.setattr(stage_cache._key, "key_document", document)
-    monkeypatch.setattr(stage_cache._key.amd_gpu, "device", lambda: "a card")
-    monkeypatch.setattr(stage_cache._key.amd_gpu, "verdicts", verdicts)
+    monkeypatch.setattr(stage_cache._key, "amd_gpu", SimpleNamespace(device=lambda: "a card", verdicts=verdicts))
     problems = stage_cache.problem_count
 
     def checking():
