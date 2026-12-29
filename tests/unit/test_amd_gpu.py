@@ -103,6 +103,7 @@ def test_the_stage_cache_reads_the_cards_verdicts(machine, tmp_path):
     folder = tmp_path / amd_gpu.FOLDER
     folder.mkdir()
     (folder / "net.json").write_bytes(b"{}")
+    (folder / "net.tmp.123-abcd.json").write_bytes(b"{")  # another file of the batch is writing its own
     machine(NVIDIA)
     assert amd_gpu.verdicts(tmp_path) == {}
     machine(VEGA)
@@ -297,8 +298,8 @@ def _masks(model, spectrum):
     return [estimator(model.final_norm(bands)) for estimator in model.mask_estimators]
 
 
-def _accelerated_roformer(tmp_path, card):
-    model = _Roformer()
+def _accelerated_roformer(tmp_path, card, model=None):
+    model = model or _Roformer()
     settings = SimpleNamespace(inference=SimpleNamespace(dim_t=9))
     separator = SimpleNamespace(model_instance=SimpleNamespace(model_run=model, model_data_cfgdict=settings))
     with (
@@ -322,6 +323,25 @@ def test_a_roformer_s_core_is_traced_once_with_its_attention_put_back(tmp_path, 
     ((network, (probe,), options),) = torch.exported
     assert (probe.shape, options["dynamo"]) == ((1, 9, sum(WIDTHS)), False)
     assert {type(layer[0].attend) for layer in network.layers} == {_WholeAttention}
+
+
+def test_a_replaced_checkpoint_is_traced_and_checked_anew(tmp_path, torch):
+    _accelerated_roformer(tmp_path, _Card(_core()))
+    other = _Roformer()
+    other.band_split.to_features[0].weight = other.band_split.to_features[0].weight * np.float32(2.0)
+    _accelerated_roformer(tmp_path, _Card(_core(), error=1.0), other)
+    assert len(torch.exported) == 2
+    assert len(other.layers) == 2
+    assert len(list((tmp_path / amd_gpu.FOLDER).glob("mel_*.json"))) == 2
+
+
+def test_the_digest_follows_the_weights_and_the_settings():
+    network = _Linear(3, 2)
+    digest = onnx_core._digest(network, "heads: 8")
+    assert digest == onnx_core._digest(_Linear(3, 2), "heads: 8")
+    assert digest != onnx_core._digest(network, "heads: 4")
+    network.weight = network.weight + np.float32(1.0)
+    assert digest != onnx_core._digest(network, "heads: 8")
 
 
 def test_a_roformer_s_core_runs_on_the_card(tmp_path):

@@ -33,7 +33,8 @@ stopped at torch 2.4), so the app uses ONNX Runtime's WebGPU plugin
   for UVR-DeNoise, 916 MB for the Mel-RoFormer denoiser), and the card then
   computes one block of noise beside the processor. A card whose answer differs
   by more than -60 dB, or that is slower than the processor, is not used, and
-  the log says so. The result is kept per card.
+  the log says so. The result is kept per card. A model file you replace is
+  converted and checked again, even under the same name.
 - **When a card fails** in the middle, the processor finishes the file.
 - **What stays on the processor**: Resemble-Enhance (`hybrid`,
   `multipass_auto`), the time alignment and every FFmpeg and cathar stage.

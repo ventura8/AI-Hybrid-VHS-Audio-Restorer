@@ -11,6 +11,7 @@ import importlib
 from pathlib import Path
 
 from . import config as cfg
+from .hygiene import is_partial
 from .utils import log_msg
 
 AMD_VENDOR_ID = 0x1002
@@ -91,7 +92,8 @@ def verdicts(models_dir):
     leaves the processor's samples. Empty without a device."""
     if device() is None:
         return {}
-    return {path.name: path.read_bytes().hex() for path in sorted((Path(models_dir) / FOLDER).glob("*.json"))}
+    records = sorted((Path(models_dir) / FOLDER).glob("*.json"))
+    return {path.name: path.read_bytes().hex() for path in records if not is_partial(path)}
 
 
 def memory_gb():

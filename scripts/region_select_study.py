@@ -246,7 +246,7 @@ def parse_args(argv=None):
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--ramp", type=float, default=0.5)
     args = parser.parse_args(argv)
-    args.candidates = dict(item.split("=", 1) for item in args.candidate)
+    args.candidates = {name: path for name, path in (item.split("=", 1) for item in args.candidate)}
     return args
 
 

@@ -1,6 +1,7 @@
 """The neural models' heavy part on an AMD card (`modules/amd_gpu.py`); everything around it stays on the processor.
 
-A loaded separator's network is traced once into `models/webgpu/` and run there from then on. The first time a card
+A loaded separator's network is traced once into `models/webgpu/`, under a name that carries a digest of its weights and
+settings (a replaced checkpoint is traced and checked anew), and run there from then on. The first time a card
 runs a network, one block of noise is computed on both the card and the processor: a card whose answer is further than
 MIN_MATCH_DB from the processor's, or that is slower, is refused, and the restoration goes on as it did without it
 (`amd_gpu: "on"` keeps a slow one). A block the
@@ -8,6 +9,7 @@ graph was not traced for (a clip shorter than the model's window), or a card tha
 the processor too, so a card can only make a restoration faster.
 """
 
+import hashlib
 import importlib
 import json
 import time
@@ -74,7 +76,10 @@ def _accelerate(instance, stem, folder):
     if roformer_core.is_roformer(model):
         frames = int(instance.model_data_cfgdict.inference.dim_t)
         core = roformer_core.RoformerCore(model).eval()
-        run = runner(core, (1, frames, sum(core.band_split.dim_inputs)), stem, folder, roformer_core.traceable)
+        shape = (1, frames, sum(core.band_split.dim_inputs))
+        # The number of attention heads is in the settings alone: the weights' shapes do not tell it.
+        digest = _digest(core, str(instance.model_data_cfgdict))
+        run = runner(core, shape, f"{stem}_{digest}", folder, roformer_core.traceable)
         if run is not None:
             roformer_core.install(model, core, run)
 
@@ -91,11 +96,21 @@ def _accelerate_when_loaded(instance, stem, folder):
             return
         moved[:] = [model]
         try:
-            _install_vr(model, runner(model.eval(), (1, 2, model.output_bin, instance.window_size), stem, folder))
+            shape = (1, 2, model.output_bin, instance.window_size)
+            _install_vr(model, runner(model.eval(), shape, f"{stem}_{_digest(model)}", folder))
         except Exception as exc:
             _stays(stem, exc)
 
     instance._ensure_model_loaded = load_and_move
+
+
+def _digest(network, settings=""):
+    """12 hex digits that name the loaded weights and `settings`, wherever they came from and whatever their file's name."""
+    digest = hashlib.sha256(settings.encode("utf-8"))
+    for key, values in sorted(network.state_dict().items()):
+        digest.update(f"{key}{tuple(values.shape)}".encode("utf-8"))
+        digest.update(values.detach().cpu().numpy().tobytes())
+    return digest.hexdigest()[:12]
 
 
 def _stays(stem, exc):

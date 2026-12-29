@@ -346,7 +346,7 @@ def _profile_starts(length, frame, spans):
 
 def _profile_totals(signal, starts, window, bands, min_hz):
     """Summed profile power over ``starts``."""
-    totals = {name: 0.0 for name in bands}
+    totals = dict.fromkeys(bands, 0.0)
     if min_hz <= 0.0:
         totals["broadband"] = 0.0
     for first in range(0, len(starts), PROFILE_BLOCK_FRAMES):

@@ -62,10 +62,21 @@ class Module:
             for held in _held(value):
                 yield from held.modules()
 
+    def state_dict(self):
+        """Every array it and the modules below it hold."""
+        parts = enumerate(self.modules())
+        return {f"{index}.{key}": value for index, part in parts for key, value in _arrays(part).items()}
+
+
+def _arrays(module):
+    return {key: tensor(value) for key, value in vars(module).items() if isinstance(value, np.ndarray)}
+
 
 def _held(value):
     if isinstance(value, Module):
         return [value]
+    if isinstance(value, SimpleNamespace):
+        return _held(list(vars(value).values()))
     if isinstance(value, (list, tuple)):
         return [held for item in value for held in _held(item)]
     return []

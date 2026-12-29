@@ -667,6 +667,15 @@ def key_document(input_wav, call, root=None):
     }
 
 
+def settled(document):
+    """The document with the AMD card's verdicts as the render left them: the first render on a card writes them, and
+    stored under the key from before, it would never be found again."""
+    if amd_gpu.device() is None:
+        return document
+    machine = {**document["runtime"]["hardware"], "amd_gpu_verdicts": amd_gpu.verdicts(utils.MODELS_DIR)}
+    return {**document, "runtime": {**document["runtime"], "hardware": machine}}
+
+
 # ----------------------------------------------------------------------------- what this process loaded
 
 

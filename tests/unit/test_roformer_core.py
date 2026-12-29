@@ -80,6 +80,17 @@ def test_only_a_two_part_roformer_is_cut():
     assert not roformer_core.is_roformer(SimpleNamespace(band_split=1, mask_estimators=[], layers=[(1, 2, 3)]))
 
 
+def test_the_digest_sees_every_part_of_the_core():
+    model = _model()
+    core = roformer_core.RoformerCore(model)
+    seen = {onnx_core._digest(core)}
+    for part in (model.band_split, model.layers, model.mask_estimators):
+        with torch.no_grad():
+            next(part.parameters()).add_(1.0)
+        seen.add(onnx_core._digest(core))
+    assert len(seen) == 4
+
+
 def test_the_traced_graph_computes_the_model(tmp_path):
     """Traced for real and run by onnxruntime on the processor, in the card's place."""
     pytest.importorskip("onnx")
