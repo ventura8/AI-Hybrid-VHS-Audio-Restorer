@@ -7316,14 +7316,14 @@ even when slower; `off` keeps the processor. Another value warns and reads as
 
 ## Emptied pauses (`pause_floor_dead_pauses`)
 
-`pause_floor_dead_pauses` (true; v1.6.0) fills a pause the neural stage
-emptied on a tape whose other pauses need no fill. The release fill leaves a
-tape alone when 95% of its quiet frames meet its target, and a 50 minute tape
-kept one 0.4 s hole at -150 dB in the middle of a song where the source held
-its hiss at -60 dB. A run of 0.1 s or more, 20 dB or more under its own
-target, is now filled alone with the source's room tone below 1 kHz
-(`pause_floor.room_tone`: 18 dB down, the hiss 60 dB further); every other
-sample stays. A pause the source itself holds silent stays silent.
+`pause_floor_dead_pauses` (true; v1.6.0) fills a pause the neural stage emptied
+on a tape whose other pauses need no fill. The release fill leaves a tape alone
+when 95% of its quiet frames meet its target, and a 50 minute tape kept one 0.4
+s hole at -150 dB in the middle of a song where the source held its hiss at -60
+dB. A run of 0.1 s or more, 20 dB or more under its own target, is now filled
+alone with the source's room tone below 1 kHz (`pause_floor.room_tone`: 18 dB
+down, the hiss 60 dB further), with a fade under 50 ms at each edge; nothing
+else changes. A pause the source itself holds silent stays silent.
 
 The first version used the release fill (12 dB under the source, its hiss
 included) and the ear refused it: 4 of the 8 affected clips tripped a guard,

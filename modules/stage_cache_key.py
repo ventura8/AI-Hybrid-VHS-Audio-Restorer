@@ -625,6 +625,7 @@ def runtime():
             "gpu_batch_size": hardware.GPU_BATCH_SIZE,
             "cuda_device": hardware.CUDA_DEVICE,
             "amd_gpu": amd_gpu.name(),
+            "amd_gpu_verdicts": amd_gpu.verdicts(utils.MODELS_DIR),
             "profile": hardware.PROFILE_NAME,
         },
         # Chunked and whole-file denoising differ, and the length follows host memory when the setting is 0.

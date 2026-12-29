@@ -8,6 +8,7 @@ card and no Apple GPU asks for it, so nothing changes elsewhere.
 
 import functools
 import importlib
+from pathlib import Path
 
 from . import config as cfg
 from .utils import log_msg
@@ -15,6 +16,10 @@ from .utils import log_msg
 AMD_VENDOR_ID = 0x1002
 PLUGIN = "onnxruntime_ep_webgpu"
 REGISTRATION = "ai_restore_webgpu"
+# The folder of the model store that holds the traced networks and, beside each, the cards' verdicts.
+FOLDER = "webgpu"
+# Several adapters and no number to pick one by (Vulkan): the plugin takes its own pick, which may not be `device()`.
+UNKNOWN_ADAPTER = "the default Vulkan adapter"
 
 
 def _other_gpu():
@@ -65,10 +70,28 @@ def device():
     return found[0] if found else None
 
 
+def _picked(found):
+    """Whether the session surely runs on `found`: it is picked by its number, or the plugin offers nothing else."""
+    if _adapter(found):
+        return True
+    offered = importlib.import_module("onnxruntime").get_ep_devices()
+    return sum(other.ep_name == found.ep_name for other in offered) < 2
+
+
 def name():
-    """The AMD device's name, or None when none is used."""
+    """The name of the adapter the session runs on, or None when none is used."""
     found = device()
-    return None if found is None else str(dict(found.device.metadata).get("Description") or "AMD GPU")
+    if found is None:
+        return None
+    return str(dict(found.device.metadata).get("Description") or "AMD GPU") if _picked(found) else UNKNOWN_ADAPTER
+
+
+def verdicts(models_dir):
+    """What the cards' checks said per traced network, as stored; the stage cache keys on it, since a refused card
+    leaves the processor's samples. Empty without a device."""
+    if device() is None:
+        return {}
+    return {path.name: path.read_bytes().hex() for path in sorted((Path(models_dir) / FOLDER).glob("*.json"))}
 
 
 def memory_gb():

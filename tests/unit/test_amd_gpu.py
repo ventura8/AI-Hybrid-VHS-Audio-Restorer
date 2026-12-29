@@ -91,6 +91,24 @@ def test_the_session_names_the_adapter(machine):
     assert amd_gpu._adapter(_device()) == {}
 
 
+def test_an_adapter_the_plugin_picks_itself_is_not_called_the_card(machine):
+    card = _device(Description="Radeon RX Vega")
+    machine(card, _device(ep_name="CPUExecutionProvider"))
+    assert amd_gpu.name() == "Radeon RX Vega"
+    machine(card, _device(vendor=0x8086, Description="Intel"))
+    assert amd_gpu.name() == amd_gpu.UNKNOWN_ADAPTER
+
+
+def test_the_stage_cache_reads_the_cards_verdicts(machine, tmp_path):
+    folder = tmp_path / amd_gpu.FOLDER
+    folder.mkdir()
+    (folder / "net.json").write_bytes(b"{}")
+    machine(NVIDIA)
+    assert amd_gpu.verdicts(tmp_path) == {}
+    machine(VEGA)
+    assert amd_gpu.verdicts(tmp_path) == {"net.json": b"{}".hex()}
+
+
 def test_the_banner_names_the_card(machine):
     machine(VEGA)
     no_other = patch.multiple(ui, _has_cuda_backend=lambda: False, _has_mps_backend=lambda: False, _has_xpu_backend=lambda: False)
@@ -172,7 +190,7 @@ def test_a_card_that_matches_runs_the_blocks(tmp_path):
     block = tensor(np.ones((3, 2, 5, 4)))
     assert np.array_equal(network.predict_mask(block), block * 0.5)
     assert card.blocks == checked + 3
-    record = json.loads(next((tmp_path / onnx_core.FOLDER).glob("*.json")).read_text(encoding="utf-8"))
+    record = json.loads(next((tmp_path / amd_gpu.FOLDER).glob("*.json")).read_text(encoding="utf-8"))
     assert record == {"Radeon RX Vega": [200.0, 2.0]}
 
 
@@ -201,7 +219,16 @@ def test_a_card_that_is_wrong_or_slower_is_refused(tmp_path, error, speeds, mode
 def test_a_card_that_fails_its_check_is_asked_again_next_time(tmp_path):
     network = _accelerated(tmp_path, _Card(_Mask(), fails=True))
     assert np.array_equal(network.predict_mask(tensor(np.ones((1, 2, 5, 4)))), np.full((1, 2, 5, 4), 0.5))
-    assert not list((tmp_path / onnx_core.FOLDER).glob("*.json"))
+    assert not list((tmp_path / amd_gpu.FOLDER).glob("*.json"))
+
+
+@pytest.mark.parametrize("damaged", ["{", "[1]"])
+def test_a_damaged_verdict_is_measured_again(tmp_path, damaged):
+    _accelerated(tmp_path, _Card(_Mask()))
+    record = next((tmp_path / amd_gpu.FOLDER).glob("*.json"))
+    record.write_text(damaged, encoding="utf-8")
+    _accelerated(tmp_path, _Card(_Mask()))
+    assert json.loads(record.read_text(encoding="utf-8")) == {"Radeon RX Vega": [200.0, 2.0]}
 
 
 def test_without_a_card_or_with_an_unknown_model_nothing_changes(tmp_path):

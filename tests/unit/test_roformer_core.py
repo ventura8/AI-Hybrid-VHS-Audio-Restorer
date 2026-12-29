@@ -89,7 +89,7 @@ def test_the_traced_graph_computes_the_model(tmp_path):
     expected = _run(model, audio)
     settings = SimpleNamespace(inference=SimpleNamespace(dim_t=FRAMES))
     separator = SimpleNamespace(model_instance=SimpleNamespace(model_run=model, model_data_cfgdict=settings))
-    device = SimpleNamespace(device=SimpleNamespace(metadata={"Description": "card"}))
+    device = SimpleNamespace(ep_name="card", device=SimpleNamespace(metadata={"Description": "card"}))
 
     def session(path):
         return onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])

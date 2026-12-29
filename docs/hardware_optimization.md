@@ -39,6 +39,9 @@ stopped at torch 2.4), so the app uses ONNX Runtime's WebGPU plugin
   `multipass_auto`), the time alignment and every FFmpeg and cathar stage.
 - **Linux** needs a Vulkan driver (`libvulkan1` and `mesa-vulkan-drivers` on
   Debian and Ubuntu, `vulkan-loader` and `mesa-vulkan-drivers` on Fedora).
+  Vulkan gives no adapter number, so with several graphics adapters the plugin
+  picks one itself; the app then names it "the default Vulkan adapter" and
+  checks it like any other.
 - **Setting**: `amd_gpu` in `config.yaml` (`auto`, `on`, `off`).
 
 `python scripts/audit_hardware.py` names the card under `amd_gpu`, and the

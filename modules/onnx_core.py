@@ -21,7 +21,6 @@ from .hygiene import atomic_target
 from .memory_guard import reraise_unrecoverable
 from .utils import log_msg
 
-FOLDER = "webgpu"
 # Raised when the traced graph changes, so an older file is traced again.
 REVISION = 1
 OPSET = 17
@@ -60,7 +59,7 @@ def accelerate(separator, model_name, models_dir):
     if amd_gpu.device() is None:
         return
     try:
-        _accelerate(separator.model_instance, Path(model_name).stem, Path(models_dir) / FOLDER)
+        _accelerate(separator.model_instance, Path(model_name).stem, Path(models_dir) / amd_gpu.FOLDER)
     except Exception as exc:
         _stays(model_name, exc)
 
@@ -145,7 +144,7 @@ def _trace(network, shape, path, traceable):
     torch = _torch()
     path.parent.mkdir(parents=True, exist_ok=True)
     probe = torch.zeros(shape)
-    with torch.no_grad(), atomic_target(path) as partial:
+    with torch.no_grad(), atomic_target(path, unique=True) as partial:
         # The rotary tables are built and kept on a first pass; built during the trace they come out malformed.
         network(probe)
         arguments = {"dynamo": False, "opset_version": OPSET, "input_names": ["x"], "output_names": ["y"]}
@@ -156,14 +155,23 @@ def _trace(network, shape, path, traceable):
             torch.onnx.export(network, (probe,), str(partial), **arguments)
 
 
+def _verdicts(record):
+    """The stored verdicts by card; none when the record is missing or damaged, so the card is measured again."""
+    try:
+        known = json.loads(record.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return known if isinstance(known, dict) else {}
+
+
 def _checked(path, network, run, shape):
     """`[match in dB, speed over the processor's]` of the card on one block of noise, kept per card beside the graph."""
     record = path.with_suffix(".json")
-    known = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {}
+    known = _verdicts(record)
     card = amd_gpu.name()
     if card not in known:
         known[card] = _check(network, run, shape)
-        with atomic_target(record) as partial:
+        with atomic_target(record, unique=True) as partial:
             Path(partial).write_text(json.dumps(known), encoding="utf-8")
     return known[card]
 

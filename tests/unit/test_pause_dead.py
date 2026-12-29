@@ -82,4 +82,6 @@ def test_short_dips_and_loud_frames_are_not_dead():
     restored[20:28] = 0.0
     quiet = np.ones(30, dtype=bool)
     quiet[20:28] = False
+    restored[10] = 0.1  # exactly 20 dB under
+    target[29] = 0.0
     assert np.flatnonzero(pause_dead.dead_frames(restored, target, quiet)).tolist() == [10, 11, 12, 13, 14]

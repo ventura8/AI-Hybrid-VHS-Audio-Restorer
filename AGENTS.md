@@ -40,7 +40,9 @@ alignment:
   `models/webgpu/`, checked against the processor (60 dB, and faster) before
   use, and the processor computes whatever the card cannot. The plugin takes
   the machine's strongest adapter unless told `adapterIndex`, whatever device
-  the session names. It is held at 0.4.0: 0.6.0 needs Windows Developer Mode.
+  the session names; Vulkan has no such number. `models/webgpu/` is ignored by
+  git: a committed verdict made other machines skip their own check (caught in
+  review, 2026-12-29). It is held at 0.4.0: 0.6.0 needs Windows Developer Mode.
 - **Emptied pauses** (v1.6.0, `pause_floor_dead_pauses`, on): a pause of 0.1 s
   or more the neural stage emptied, on a tape whose other pauses need no fill,
   gets the source's room tone below 1 kHz (`modules/pause_dead.py`). The
