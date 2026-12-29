@@ -72,14 +72,16 @@ def _arrays(module):
     return {key: tensor(value) for key, value in vars(module).items() if isinstance(value, np.ndarray)}
 
 
+def _items(value):
+    if isinstance(value, SimpleNamespace):
+        return vars(value).values()
+    return value if isinstance(value, (list, tuple)) else ()
+
+
 def _held(value):
     if isinstance(value, Module):
         return [value]
-    if isinstance(value, SimpleNamespace):
-        return _held(list(vars(value).values()))
-    if isinstance(value, (list, tuple)):
-        return [held for item in value for held in _held(item)]
-    return []
+    return [held for item in _items(value) for held in _held(item)]
 
 
 class Identity(Module):
