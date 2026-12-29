@@ -55,7 +55,7 @@ try:
 except ImportError:
     psutil = None
 
-from . import blend_weights, config, denoise_chunking, hardware, spectral_denoise, utils
+from . import amd_gpu, blend_weights, config, denoise_chunking, hardware, spectral_denoise, utils
 
 KEY_SCHEMA = 2
 STAGE_FULL_MIX_NEURAL = "full_mix_neural"
@@ -97,6 +97,7 @@ POST_NEURAL_CONFIG_KEYS = frozenset(
         "pause_floor_hf_cut_db",
         "pause_floor_deficit",
         "pause_floor_suppressed_only",
+        "pause_floor_dead_pauses",
         # The post-neural hiss stages (modules/post_neural_suppress.py, modules/neural_level.py):
         # the suppressor's gate, the air shelf's gate and the level restore after the model.
         "apl_post_neural_suppress",
@@ -623,6 +624,7 @@ def runtime():
             "cpu_threads": hardware.CPU_THREADS,
             "gpu_batch_size": hardware.GPU_BATCH_SIZE,
             "cuda_device": hardware.CUDA_DEVICE,
+            "amd_gpu": amd_gpu.name(),
             "profile": hardware.PROFILE_NAME,
         },
         # Chunked and whole-file denoising differ, and the length follows host memory when the setting is 0.

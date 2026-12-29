@@ -3587,6 +3587,22 @@ quantization = ["ml_dtypes"]
 symbolic = ["sympy"]
 
 [[package]]
+name = "onnxruntime-ep-webgpu"
+version = "0.4.0"
+description = "ONNX Runtime WebGPU Plugin Execution Provider"
+optional = false
+python-versions = ">=3.11"
+groups = ["ml"]
+markers = "sys_platform == \"linux\" or sys_platform == \"win32\""
+files = [
+    {file = "onnxruntime_ep_webgpu-0.4.0-py3-none-macosx_14_0_universal2.whl", hash = "sha256:8d0a91d44b43d931c3068b9134aed9770f27803e353c2b58c93e1700bb68bcca"},
+    {file = "onnxruntime_ep_webgpu-0.4.0-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:17f660db53b1a509c63e721ac6784a2daa1c4e91a968523ee9986505ee5b0a55"},
+    {file = "onnxruntime_ep_webgpu-0.4.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:5d8c961eda91a88961cad1fb7621f389f006b18497d6ea9ecf96f729f066cbfb"},
+    {file = "onnxruntime_ep_webgpu-0.4.0-py3-none-win_amd64.whl", hash = "sha256:7db646669d1a2390551da675115ea125e68cb3d4d2c3a2d6e463372bf8d6ea87"},
+    {file = "onnxruntime_ep_webgpu-0.4.0-py3-none-win_arm64.whl", hash = "sha256:a9586f6744370776059edd794c11bca2f563258a5bd2707864aefff31d3af39f"},
+]
+
+[[package]]
 name = "onnxruntime-gpu"
 version = "1.32.0"
 description = "ONNX Runtime is a runtime accelerator for Machine Learning models"
@@ -6413,4 +6429,4 @@ numpy = ">=1.20.0"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.13"
-content-hash = "6c9285915959d862fa5f13ff33fa1ad8135f46237a78dab60e992aa4790399f9"
+content-hash = "d1f8293fa806e2d7f910c5bed7409640a15bcfa897cf8f44d0640046e8c9e2e9"

@@ -33,6 +33,18 @@ alignment:
   from), and peak de-clipping (`adeclip`).
 - **Native VHS DSP Filtering**: Multi-threaded FFmpeg filter graphs (`afftdn`,
   `adeclick`, `highpass`, `bandreject`).
+- **AMD cards** (v1.6.0, `amd_gpu`, `auto`): without a usable NVIDIA card or
+  an Apple GPU, the neural denoiser and the RoFormer split run on an AMD card
+  through ONNX Runtime's WebGPU plugin (`modules/amd_gpu.py`,
+  `modules/onnx_core.py`, `modules/roformer_core.py`): traced once into
+  `models/webgpu/`, checked against the processor (60 dB, and faster) before
+  use, and the processor computes whatever the card cannot. The plugin takes
+  the machine's strongest adapter unless told `adapterIndex`, whatever device
+  the session names. It is held at 0.4.0: 0.6.0 needs Windows Developer Mode.
+- **Emptied pauses** (v1.6.0, `pause_floor_dead_pauses`, on): a pause of 0.1 s
+  or more the neural stage emptied, on a tape whose other pauses need no fill,
+  gets the source's room tone below 1 kHz (`modules/pause_dead.py`). The
+  release fill there put hiss back and the ear refused it on 4 of 8 clips.
 - **Surgical Tone Notching**: mains hum constrained to the family the detected
   video line rate allows and always notched at its fundamental, unless
   `two_pass_notch_spans` is on and pass 1 read no hum (the scan's 0.74 s

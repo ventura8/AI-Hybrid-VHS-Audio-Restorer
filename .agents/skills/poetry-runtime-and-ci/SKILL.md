@@ -312,3 +312,17 @@ dependency into the main group, check its wheels for every packaged platform.
 On a Linux machine reached over SSH, Poetry can wait forever on the desktop
 keyring (2026-12-27, an install that never started). Set
 `PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring` for the command.
+
+## The WebGPU Plugin's Pin
+
+`onnxruntime-ep-webgpu` (`ml` group, v1.6.0) has no dependencies and registers
+into the installed `onnxruntime-gpu`; `onnxruntime-directml` would replace it.
+It is held at 0.4.0: 0.6.0 loads a preview Direct3D runtime that Windows
+accepts only in Developer Mode, and 0.5.0 and 0.6.0 leave out `dxil.dll`, which
+signs the shaders. Before moving the pin, check both on a PC with Developer
+Mode off.
+
+Poetry in a venv of its own installs into the active environment. On the NUC
+`poetry env use` answered with the shared uv Python instead of a new `.venv`
+(2026-12-29). Create the `.venv` first, activate it, and compare
+`poetry env info -p` with its path before any `sync`.

@@ -67,10 +67,11 @@ import numpy as np
 import scipy.signal
 import soundfile as sf
 
-from . import analysis_timeline, channel_match, control_curves, event_log, pause_fill_shape
+from . import analysis_timeline, channel_match, control_curves, event_log, pause_dead, pause_fill_shape
 from .blocked_curve import BlockedCurve, interp_at
 from .config import (
     ENABLE_PAUSE_FLOOR,
+    PAUSE_FLOOR_DEAD_PAUSES,
     PAUSE_FLOOR_DEFICIT,
     PAUSE_FLOOR_FILL_DB,
     PAUSE_FLOOR_HF_CUT_DB,
@@ -100,6 +101,7 @@ SMOOTH_FRAMES = 3
 BLOCK_SAMPLES = 1 << 20
 STAGE_FAILURES = (OSError, RuntimeError, ValueError, MemoryError)
 STAGE = "pause_floor"
+NOTHING_TO_FILL = "nothing to fill"
 # The 'frame' target: the restored programme's level is read on the source's frames at or over this percentile.
 LOUD_PERCENTILE = 70.0
 FRAME_TARGET = "frame"
@@ -183,6 +185,11 @@ def for_channels(profile, reference_wav, restored_wav):
     """
     if sf.info(str(reference_wav)).channels >= sf.info(str(restored_wav)).channels:
         return profile
+    return room_tone(profile)
+
+
+def room_tone(profile):
+    """`profile` filling with the hiss-free room tone (`for_channels`)."""
     depth = max(profile.fill_db, PAUSE_FLOOR_FILL_DB)
     return profile._replace(shape="shelf", fill_db=depth, shelf_hz=MONO_SHELF_HZ, cut_db=MONO_CUT_DB, deficit="broadband")
 
@@ -451,7 +458,7 @@ def _nothing_to_fill(env, target, kind):
     if int((env.weight > 0.5).sum()) < MIN_QUIET_FRAMES:
         return "too few quiet frames"
     if _targets_met(_deficit_db(target, env.band, env.weight), kind):
-        return "nothing to fill"
+        return NOTHING_TO_FILL
     return None
 
 
@@ -605,10 +612,43 @@ def _lift(env, target, kind, timeline):
     reason = _nothing_to_fill(env, target, kind)
     if reason is not None:
         return None, reason
-    frame, rate, frames = timeline
     gains = deficit_gains(env.fill, env.band, env.weight, target)
-    frame_gain = np.concatenate((np.zeros(max(env.lag, 0)), gains))
-    return (gain_curve(frame_gain, frames, frame, rate), gains), None
+    return (_on_timeline(gains, env.lag, timeline), gains), None
+
+
+def _on_timeline(gains, lag, timeline):
+    """The per-sample gain of the aligned per-frame `gains` on the restored file's (frame, rate, length)."""
+    frame, rate, frames = timeline
+    return gain_curve(np.concatenate((np.zeros(max(lag, 0)), gains)), frames, frame, rate)
+
+
+def _planned_fill(pair, profile, timeline, audio_dir):
+    """`((Shaping, Profile), Fill)` at `profile`, or of the emptied pauses alone where the rest needs nothing."""
+    plan = (_shaping(pair, timeline[:2], audio_dir, profile), profile)
+    fill = _fill_for(pair, plan, timeline)
+    dead = _dead_fill(pair, plan, timeline, audio_dir) if fill.outcome == NOTHING_TO_FILL else None
+    return dead or (plan, fill)
+
+
+def _dead_fill(pair, plan, timeline, audio_dir):
+    """`(plan, Fill)` with the emptied pauses alone filled (`pause_dead`), or None without one.
+
+    Read where a 'cluster' target found nothing to fill. The fill is `for_channels`' hiss-free room tone, each frame at
+    its own target: the release fill put audible hiss back into the pauses and ear v4 refused it on 4 of 8 clips.
+    """
+    if not PAUSE_FLOOR_DEAD_PAUSES or plan[1].target == FRAME_TARGET:
+        return None
+    profile = room_tone(plan[1])._replace(target=FRAME_TARGET)
+    shaping = _shaping(pair, timeline[:2], audio_dir, profile)
+    env = _envelopes(_paired_levels(*pair, timeline[0], shaping))
+    target, programme_gain_db = _target(env, profile)
+    dead = pause_dead.dead_frames(env.restored, np.minimum(target, env.reference), env.weight > 0.5)
+    if not dead.any():
+        return None
+    gains = deficit_gains(env.fill, env.band, dead.astype(np.float64), target)
+    log_msg(f"    [Pause Floor] {int(dead.sum()) * FRAME_S:.1f} s of emptied pauses found; only they are filled.")
+    fill = Fill(_on_timeline(gains, env.lag, timeline), int((gains > 0).sum()), _found(env.weight, gains, env.lag), programme_gain_db)
+    return (shaping, profile), fill
 
 
 def band_shapers(shaping):
@@ -706,8 +746,10 @@ def keep_floor(reference_wav, restored_wav, audio_dir, profile):
     _RAN[Path(audio_dir).resolve()] = profile.shape
     pair, reason, (rate, frames) = _levels_pair(reference_wav, restored_wav, frame)
     profile = with_curve(profile, audio_dir, len(pair[0][1]), (frame, rate))
-    shaping = None if reason else _shaping(pair, (frame, rate), audio_dir, profile)
-    fill = Fill(None, reason, ([], []), None) if reason else _fill_for(pair, (shaping, profile), (frame, rate, frames))
+    if reason:
+        (shaping, profile), fill = (None, profile), Fill(None, reason, ([], []), None)
+    else:
+        (shaping, profile), fill = _planned_fill(pair, profile, (frame, rate, frames), audio_dir)
     _log_pauses(restored_wav, fill, (frame, rate), profile)
     if fill.gain is None:
         log_msg(f"    [Pause Floor] Skipped: {fill.outcome}.")

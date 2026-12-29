@@ -153,3 +153,21 @@ samples before claiming a speed gain. In the first v1.5.2 comparison the
 seven-minute HT08 tape took 559 s versus 805 s with identical samples.
 All eight second-round clips matched. That round recorded no timing.
 Keep subsequent measurements separate from those two results.
+
+## AMD cards
+
+The AMD path (`modules/amd_gpu.py`, v1.6.0) can be tested on the graphics built
+into an AMD processor, with `amd_gpu: on` and `CUDA_VISIBLE_DEVICES=-1` so
+torch reports no GPU. Facts that cost time (2026-12-29):
+
+- The plugin uses the machine's strongest adapter whatever device the session
+  is given. Only the provider option `adapterIndex` (the device's
+  `DxgiHighPerformanceIndex`) moves it. Without it a test meant for the AMD
+  graphics ran on the RTX card and failed with `E_INVALIDARG`.
+- A WebGPU stage binds few storage buffers: a `Split` into 60 bands or one
+  `Concat` of them fails. `roformer_core.join` joins six at a time.
+- Attention over a whole block passes the card's buffer limit:
+  `SlicedAttention` computes it in slices.
+- Run the network once before tracing it, or the rotary tables enter the graph
+  malformed.
+- No Vega was available: nothing here has run on one.

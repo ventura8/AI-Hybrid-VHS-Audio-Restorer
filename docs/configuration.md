@@ -7304,6 +7304,35 @@ The app makes no links, so the sweep removes every link inside the work
 directory, the link and never its target, and the extraction removes a
 stale partial or link at its partial's name before ffmpeg runs.
 
+## AMD card (`amd_gpu`)
+
+`amd_gpu` (`auto`; v1.6.0) lets an AMD card run the neural denoiser and the
+RoFormer stem split where torch drives no GPU of its own. `auto` takes a card
+of its own that computes each model right (within -60 dB of the processor) and
+faster than the processor; `on` also takes graphics built into the processor,
+even when slower; `off` keeps the processor. Another value warns and reads as
+`auto`. The setting is not read beside a usable NVIDIA card or on macOS. See
+`docs/hardware_optimization.md`, "AMD Cards".
+
+## Emptied pauses (`pause_floor_dead_pauses`)
+
+`pause_floor_dead_pauses` (true; v1.6.0) fills a pause the neural stage
+emptied on a tape whose other pauses need no fill. The release fill leaves a
+tape alone when 95% of its quiet frames meet its target, and a 50 minute tape
+kept one 0.4 s hole at -150 dB in the middle of a song where the source held
+its hiss at -60 dB. A run of 0.1 s or more, 20 dB or more under its own
+target, is now filled alone with the source's room tone below 1 kHz
+(`pause_floor.room_tone`: 18 dB down, the hiss 60 dB further); every other
+sample stays. A pause the source itself holds silent stays silent.
+
+The first version used the release fill (12 dB under the source, its hiss
+included) and the ear refused it: 4 of the 8 affected clips tripped a guard,
+three of them on hiss. Replayed on 706 stored finished restorations (235 IA
+clips and 92 realistic-v2 fixtures on both engines, 52 held-out clips), the
+room tone fills a pause on 6. The ear read no trip, strict or material, on
+those 6 or on the tape itself (`gold_v4`, `music_v4`). The Gold tapes run the
+suppressor, whose fill already works per frame, so they do not change.
+
 ## Long Captures
 
 `neural_chunk_seconds` is the longest track the neural denoiser (the UVR

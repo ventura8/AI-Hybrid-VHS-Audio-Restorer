@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 hardware = importlib.import_module("modules.hardware")
+amd_gpu = importlib.import_module("modules.amd_gpu")
 
 
 def _nvidia_smi():
@@ -51,7 +52,8 @@ def build_report():
         "recommended_batch_size": settings["gpu_batch_size"],
         "profile": settings["profile_name"],
         "onnx_execution_providers": _onnx_providers(),
-        "directml_note": "Install onnxruntime-directml to validate DirectML providers on Windows.",
+        # The AMD card the neural models run on where there is no NVIDIA one (`amd_gpu`), or None.
+        "amd_gpu": amd_gpu.name(),
     }
 
 
