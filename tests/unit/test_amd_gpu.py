@@ -223,6 +223,15 @@ def test_a_card_that_fails_its_check_is_asked_again_next_time(tmp_path):
     assert not list((tmp_path / amd_gpu.FOLDER).glob("*.json"))
 
 
+def test_another_process_s_verdict_does_not_name_this_one_s_render(machine, tmp_path):
+    _accelerated(tmp_path, _Card(_Mask()))
+    record = next((tmp_path / amd_gpu.FOLDER).glob("*.json"))
+    own = record.read_bytes().hex()
+    record.write_text('{"Radeon RX Vega": [200.0, 0.9]}', encoding="utf-8")
+    machine(VEGA)
+    assert amd_gpu.verdicts(tmp_path) == {record.name: own}
+
+
 @pytest.mark.parametrize("damaged", ["{", "[1]"])
 def test_a_damaged_verdict_is_measured_again(tmp_path, damaged):
     _accelerated(tmp_path, _Card(_Mask()))

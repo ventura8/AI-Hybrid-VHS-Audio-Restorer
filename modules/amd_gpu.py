@@ -21,6 +21,8 @@ REGISTRATION = "ai_restore_webgpu"
 FOLDER = "webgpu"
 # Several adapters and no number to pick one by (Vulkan): the plugin takes its own pick, which may not be `device()`.
 UNKNOWN_ADAPTER = "the default Vulkan adapter"
+# The verdicts this process went by, by file: another process checking the same card may write its own over them.
+_WENT_BY = {}
 
 
 def _other_gpu():
@@ -87,13 +89,18 @@ def name():
     return str(dict(found.device.metadata).get("Description") or "AMD GPU") if _picked(found) else UNKNOWN_ADAPTER
 
 
+def went_by(record, text):
+    """Notes the verdicts (`text`, as stored in the file `record`) that this process's network runs under."""
+    _WENT_BY[str(record)] = text.encode("utf-8")
+
+
 def verdicts(models_dir):
-    """What the cards' checks said per traced network, as stored; the stage cache keys on it, since a refused card
+    """What the cards' checks said per traced network, as this process went by them, else as stored; the stage cache keys on it, since a refused card
     leaves the processor's samples. Empty without a device."""
     if device() is None:
         return {}
     records = sorted((Path(models_dir) / FOLDER).glob("*.json"))
-    return {path.name: path.read_bytes().hex() for path in records if not is_partial(path)}
+    return {path.name: (_WENT_BY.get(str(path)) or path.read_bytes()).hex() for path in records if not is_partial(path)}
 
 
 def memory_gb():

@@ -188,6 +188,7 @@ def _checked(path, network, run, shape):
         known[card] = _check(network, run, shape)
         with atomic_target(record, unique=True) as partial:
             Path(partial).write_text(json.dumps(known), encoding="utf-8")
+    amd_gpu.went_by(record, json.dumps(known))
     return known[card]
 
 
