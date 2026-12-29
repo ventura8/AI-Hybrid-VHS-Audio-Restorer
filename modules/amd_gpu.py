@@ -95,8 +95,8 @@ def went_by(record, text):
 
 
 def verdicts(models_dir):
-    """What the cards' checks said per traced network, as this process went by them, else as stored; the stage cache keys on it, since a refused card
-    leaves the processor's samples. Empty without a device."""
+    """What the cards' checks said per traced network, as this process went by them, else as stored; the stage cache
+    keys on it, since a refused card leaves the processor's samples. Empty without a device."""
     if device() is None:
         return {}
     records = sorted((Path(models_dir) / FOLDER).glob("*.json"))
