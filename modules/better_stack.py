@@ -52,7 +52,7 @@ PLUMBING = frozenset(
 )
 NOTICE = """
 [Diagnostics] This app reports errors and usage counts to its developer (Better Stack, EU).
-  Sent: app version, OS family, mode, counts, timings, the stage and type of an error
+  Sent: app version, OS family, mode, counts, timings, the stage, type and number of an error
   with the app's own function names, and a random installation id. The service sees
   your IP address, as any web server does.
   Never sent: audio, video, file names, folders, error messages, command lines.
@@ -285,15 +285,22 @@ def failure(stage, exc):
 
 
 def described(exc):
-    """An exception's type and application frames. Unlike the exception, they keep no audio in memory."""
-    return _kind(exc), _frames(exc)
+    """An exception's type, application frames and number. Unlike the exception, they keep no audio in memory."""
+    return _kind(exc), _frames(exc), _number(exc)
+
+
+def _number(exc):
+    """The operating system's error number or a failed command's exit code, 0 without one: 28 (ffmpeg's 228) is a full
+    disk, which two reports of 2026-12-28 could not be told from a bug."""
+    value = getattr(exc, "returncode", None) or getattr(exc, "errno", None)
+    return value if type(value) is int else 0
 
 
 @_best_effort
-def handled(kind, frames):
+def handled(kind, frames, number=0):
     """Report a two-pass step that failed while the file was still delivered; the values come from `described`."""
     if getattr(_ACTIVE, "session", None):
-        _report("two_pass", kind, frames, level="warning")
+        _report("two_pass", kind, frames, number, level="warning")
 
 
 @_best_effort
@@ -314,13 +321,13 @@ def _grouping(stage, kind, frames):
     return [stage, kind, *dict.fromkeys(steps + names[-1:])]
 
 
-def _report(stage, kind, frames, level="error"):
+def _report(stage, kind, frames, number=0, level="error"):
     pending, _, key, common = _ACTIVE.session
     event_id = uuid.uuid4().hex
     grouping = _grouping(stage, kind, frames)
     bug_id = hashlib.sha256("|".join(grouping).encode()).hexdigest()[:16]
     name = "failure" if level == "error" else "step_failed"
-    _log(name, {"level": level, "stage": stage, "error_type": kind, "event_id": event_id, "bug_id": bug_id})
+    _log(name, {"level": level, "stage": stage, "error_type": kind, "error_number": number, "event_id": event_id, "bug_id": bug_id})
     if not key:
         return
     value = {"type": kind, "value": stage}
@@ -335,7 +342,7 @@ def _report(stage, kind, frames, level="error"):
         "environment": common["environment"],
         "user": {"id": common["installation_id"]},
         "fingerprint": grouping,
-        "tags": {name: str(value) for name, value in {**common, "stage": stage, "bug_id": bug_id}.items()},
+        "tags": {name: str(value) for name, value in {**common, "stage": stage, "error_number": number, "bug_id": bug_id}.items()},
         "exception": {"values": [value]},
     }
     headers = {"Content-Type": "application/x-sentry-envelope", "X-Sentry-Auth": f"Sentry sentry_version=7, sentry_key={key}"}

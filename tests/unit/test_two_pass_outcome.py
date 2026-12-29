@@ -100,7 +100,7 @@ def test_hidden_errors_are_reported_even_when_the_file_fails(monkeypatch, tmp_pa
     with pytest.raises(RuntimeError, match="later"):
         run("auto", tmp_path)
     assert outcome._STATE["fallbacks"] == outcome.MAX_REPORTED + 2
-    assert [call.args for call in handled.call_args_list] == [("ValueError", [])] * outcome.MAX_REPORTED
+    assert [call.args for call in handled.call_args_list] == [("ValueError", [], 0)] * outcome.MAX_REPORTED
 
 
 def test_nothing_is_reported_without_a_two_pass_output(reported, tmp_path):
