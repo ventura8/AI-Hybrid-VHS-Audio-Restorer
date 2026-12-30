@@ -1,5 +1,6 @@
 """Unit tests for test_installed_executable test runner script."""
 
+import io
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -165,3 +166,16 @@ def test_the_install_dir_may_not_exist_yet_at_parse_time(tmp_path):
     assert tie._install_dir(str(missing)) == missing.resolve()
     with pytest.raises(tie.argparse.ArgumentTypeError):
         tie._install_dir("-x")
+
+
+def test_a_failed_command_shows_its_output_on_a_cp1252_console(monkeypatch):
+    """A progress bar in the output hid why v1.6.1's Windows package failed its smoke test."""
+    out, err = (io.TextIOWrapper(io.BytesIO(), encoding="cp1252") for _ in range(2))
+    monkeypatch.setattr(tie.sys, "stdout", out)
+    monkeypatch.setattr(tie.sys, "stderr", err)
+    tie._print_any_text()
+    failed = MagicMock(returncode=1, stdout="Extract[\u2588\u2591] the reason", stderr="")
+    with patch("scripts.test_installed_executable.subprocess.run", return_value=failed), pytest.raises(RuntimeError):
+        tie._run_cmd(["app"])
+    out.flush()
+    assert b"the reason" in out.buffer.getvalue()
