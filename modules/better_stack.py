@@ -169,6 +169,13 @@ def _start(mode, two_pass):
     return worker
 
 
+def notice_due():
+    """Whether the next run would print the first-run notice: the text interface shows it before it starts that run."""
+    settings = _settings()
+    channels = settings and (_token(settings, "BETTERSTACK_LOG_TOKEN") or _token(settings, "BETTERSTACK_ERROR_KEY"))
+    return bool(channels) and not installation_id.path().exists()
+
+
 def _announce():
     """The first-run notice, on the console before anything is sent."""
     print(NOTICE, flush=True)

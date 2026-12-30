@@ -475,6 +475,28 @@ starts the app with `AI_RESTORE_DIAGNOSTICS=0`. See
 - Reporting failure must preserve the restoration result and any original
   exception. Tests use a local fake server, never the live service.
 
+## Text Interface
+
+`start.bat` and `start.sh` run `restore_audio_tui.py`: a Textual interface
+(v1.7.0; the user: "add tui [...] drag and drop must still work. also fallback
+to cli when tui does not work", "this must work on all oss we support", "we must
+follow os accent collor", "we want config in
+tui"). See `docs/text_interface.md`.
+
+- It restores nothing itself: `restore_audio_hybrid.py` is its child and stays
+  the plain console that tuners, batches and scripts call.
+- Every way it can fail ends in the plain console, with the unfinished files.
+- Dropped paths, in both, go through `modules/path_drop.py`.
+- The card of a run is small and expands (F3, a click); the user: "show more
+  info in progress", "expandable card with details view when expanded". Its
+  steps come from `run_phases.Phases.overview`, through `run_report`.
+- Settings (F2) change `config.yaml` through `modules/config_edit.py` only: one
+  value in place, comments kept, judged by the app's own loader before it is
+  written. A new everyday setting gets its plain words in
+  `modules/tui/settings.py`; every other one-value key is found by the search
+  with the comment above it, so write that comment for a reader.
+- Its text says states in words, and every action has a key.
+
 ## 2. Restoration Modes Matrix
 
 The engine supports 10 execution modes configured in `config.yaml`:

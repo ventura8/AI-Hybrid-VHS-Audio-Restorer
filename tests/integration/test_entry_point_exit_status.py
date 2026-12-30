@@ -18,7 +18,7 @@ import pytest
 
 import modules.ui as ui
 import restore_audio_hybrid as entry
-from modules import utils
+from modules import console_check, utils
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -40,17 +40,17 @@ class _Stdin:
     ("stdin", "expected"), [(_Stdin(tty=True), True), (_Stdin(), False), (_Stdin(error=ValueError("closed")), False), (None, False)]
 )
 def test_only_an_open_terminal_is_a_console(monkeypatch, stdin, expected):
-    monkeypatch.setattr(ui.sys, "stdin", stdin)
-    monkeypatch.setattr(ui, "_windows_console", lambda _fd: True)
-    assert ui.stdin_is_console() is expected
+    monkeypatch.setattr(console_check.sys, "stdin", stdin)
+    monkeypatch.setattr(console_check, "windows_console", lambda _fd: True)
+    assert console_check.stdin_is_console() is expected
 
 
 @pytest.mark.parametrize(("platform", "console", "expected"), [("win32", False, False), ("win32", True, True), ("linux", False, True)])
 def test_windows_asks_the_console_itself(monkeypatch, platform, console, expected):
     """On Windows the NUL device of a detached stdin reports a tty; only a handle GetConsoleMode accepts is a console."""
-    monkeypatch.setattr(ui.sys, "platform", platform)
-    monkeypatch.setattr(ui, "_windows_console", lambda _fd: console)
-    assert ui._is_terminal(_Stdin(tty=True)) is expected
+    monkeypatch.setattr(console_check.sys, "platform", platform)
+    monkeypatch.setattr(console_check, "windows_console", lambda _fd: console)
+    assert console_check.is_terminal(_Stdin(tty=True)) is expected
 
 
 @pytest.mark.parametrize(("mode_ok", "expected"), [(1, True), (0, False)])
@@ -62,14 +62,14 @@ def test_the_console_check_reads_getconsolemode(monkeypatch, mode_ok, expected):
     monkeypatch.setitem(sys.modules, "msvcrt", types.SimpleNamespace(get_osfhandle=lambda fd: handles.append(fd) or 77))
     kernel32 = types.SimpleNamespace(GetConsoleMode=lambda handle, _mode: mode_ok if handle == 77 else 1)
     monkeypatch.setattr(ctypes, "windll", types.SimpleNamespace(kernel32=kernel32), raising=False)
-    assert ui._windows_console(5) is expected
+    assert console_check.windows_console(5) is expected
     assert handles == [5]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the NUL device quirk is Windows'")
 def test_the_nul_device_reports_a_tty_but_is_no_console():
     with open(os.devnull, "r", encoding="utf-8") as nul:
-        assert (nul.isatty(), ui._windows_console(nul.fileno())) == (True, False)
+        assert (nul.isatty(), console_check.windows_console(nul.fileno())) == (True, False)
 
 
 def test_without_paths_or_a_console_nothing_is_asked(capsys):

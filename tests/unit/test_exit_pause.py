@@ -62,7 +62,7 @@ def test_the_default_environment_is_the_process_one(monkeypatch):
 def test_stdout_to_a_file_never_pauses(monkeypatch):
     monkeypatch.setattr(exit_pause, "stdin_is_console", lambda: True)
     monkeypatch.setattr(exit_pause, "console_window_visible", lambda: True)
-    monkeypatch.setattr(exit_pause, "_is_terminal", lambda _stream: False)
+    monkeypatch.setattr(exit_pause, "is_terminal", lambda _stream: False)
     assert exit_pause.should_pause(environ={}) is False
 
 
@@ -124,11 +124,12 @@ def test_an_off_value_allows_the_pause(monkeypatch, value):
 
 
 def test_start_bat_keeps_the_app_exit_code():
-    """start.bat pauses, then exits with python's own status."""
+    """start.bat pauses unless a person closed the interface, then exits with python's own status."""
     text = (REPO_ROOT / "install_dependencies.ps1").read_text(encoding="utf-8-sig")
     tail = text.split("--no-pause %*", 1)[1]
     lines = [line.strip() for line in tail.splitlines()]
-    assert lines[1:4] == ["set RC=%ERRORLEVEL%", "pause", "exit /b %RC%"]
+    marked = '"%AI_RESTORE_CLOSED_FILE%"'
+    assert lines[1:4] == ["set RC=%ERRORLEVEL%", f"if exist {marked} (del {marked}) else (pause)", "exit /b %RC%"]
 
 
 def test_main_strips_the_flag_before_reading_inputs(monkeypatch):

@@ -52,7 +52,7 @@ def test_normalize_without_a_preset_table():
 def test_config_applies_the_switch():
     """A user config listing a model gets its preset through the real loader."""
     defaults, _ = config.load_config()
-    config._apply_user_config(defaults, {"two_pass_model_candidates": ["historical_music"], "neural_model_switch": "bogus"})
+    config.apply_user_config(defaults, {"two_pass_model_candidates": ["historical_music"], "neural_model_switch": "bogus"})
     assert "model_historical_music" in defaults["two_pass_candidates"]
     assert defaults["neural_model_switch"] == ""
 

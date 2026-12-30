@@ -105,7 +105,7 @@ def _app(tmp_path):
     app.mkdir()
     (app / "start.bat").write_text(launcher + "\n", encoding="ascii", newline="\r\n")
     (app / "install_dependencies.ps1").write_text(SETUP, encoding="utf-8")
-    (app / "restore_audio_hybrid.py").write_text("import sys; print('RAN', *sys.argv[1:])", encoding="utf-8")
+    (app / "restore_audio_tui.py").write_text("import sys; print('RAN', *sys.argv[1:])", encoding="utf-8")
     return app
 
 

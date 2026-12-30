@@ -83,7 +83,7 @@ jobs:
           poetry run python scripts/scrub_private_names.py check
       - name: Run Ruff
         run: |
-          poetry run ruff check modules tests restore_audio_hybrid.py scripts/apply_patches.py
+          poetry run ruff check modules tests restore_audio_hybrid.py restore_audio_tui.py scripts/apply_patches.py
       - name: Run Black
         shell: bash
         run: |
@@ -91,7 +91,7 @@ jobs:
           git ls-files -z '*.py' | xargs -0 poetry run black --check
       - name: Run isort
         run: |
-          poetry run isort --check-only --diff modules tests restore_audio_hybrid.py scripts/apply_patches.py
+          poetry run isort --check-only --diff modules tests restore_audio_hybrid.py restore_audio_tui.py scripts/apply_patches.py
       - name: Run Taplo (TOML format check)
         shell: bash
         run: |
@@ -101,13 +101,13 @@ jobs:
           fi
       - name: Run Flake8
         run: |
-          poetry run flake8 modules tests restore_audio_hybrid.py scripts/apply_patches.py
+          poetry run flake8 modules tests restore_audio_hybrid.py restore_audio_tui.py scripts/apply_patches.py
       - name: Run Pylint
         run: |
-          poetry run pylint --errors-only modules tests restore_audio_hybrid.py scripts/apply_patches.py
+          poetry run pylint --errors-only modules tests restore_audio_hybrid.py restore_audio_tui.py scripts/apply_patches.py
       - name: Run Bandit
         run: |
-          poetry run bandit -ll -ii -r modules restore_audio_hybrid.py scripts/apply_patches.py
+          poetry run bandit -ll -ii -r modules restore_audio_hybrid.py restore_audio_tui.py scripts/apply_patches.py
       - name: Run pip-audit
         run: |
           # One exception, approved for v1.5.2 (AGENTS.md section 3); drop it with a fixed Pillow.
@@ -115,12 +115,12 @@ jobs:
       - name: Run Radon Gates and Reports
         shell: bash
         run: |
-          poetry run radon cc modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts tests/tooling -s > radon-report.txt
-          poetry run radon cc modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts tests/tooling -j -O radon-cc-report.json
-          poetry run radon mi modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts tests/tooling -s > radon-mi-report.txt
-          poetry run radon mi modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts tests/tooling -j -O radon-mi-report.json
-          poetry run radon raw modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts tests/tooling > radon-raw-report.txt
-          poetry run radon hal modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py scripts tests/tooling > radon-hal-report.txt
+          poetry run radon cc modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py restore_audio_tui.py scripts tests/tooling -s > radon-report.txt
+          poetry run radon cc modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py restore_audio_tui.py scripts tests/tooling -j -O radon-cc-report.json
+          poetry run radon mi modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py restore_audio_tui.py scripts tests/tooling -s > radon-mi-report.txt
+          poetry run radon mi modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py restore_audio_tui.py scripts tests/tooling -j -O radon-mi-report.json
+          poetry run radon raw modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py restore_audio_tui.py scripts tests/tooling > radon-raw-report.txt
+          poetry run radon hal modules tests/conftest.py tests/unit tests/integration restore_audio_hybrid.py restore_audio_tui.py scripts tests/tooling > radon-hal-report.txt
           {
             echo "## Radon Cyclomatic Complexity"
             echo
@@ -176,7 +176,7 @@ jobs:
           echo "threshold=${THRESHOLD}" >> "$GITHUB_OUTPUT"
       - name: Run Tests with Coverage
         run: |
-          poetry run pytest -o addopts= --cov=restore_audio_hybrid --cov=modules --cov-branch \
+          poetry run pytest -o addopts= --cov=restore_audio_hybrid --cov=restore_audio_tui --cov=modules --cov-branch \
             --cov-report=xml --cov-report=json --cov-report=term --junitxml=junit.xml \
             --cov-fail-under=${{ steps.coverage.outputs.threshold }} tests/
       - name: Enforce Strict Per-File Coverage

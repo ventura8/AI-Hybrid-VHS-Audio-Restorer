@@ -519,9 +519,11 @@ echo Failed to configure environment.
 pause
 exit /b 1
 :run
-"%PYTHON_EXE%" "%SCRIPT_DIR%restore_audio_hybrid.py" --no-pause %*
+rem The text interface keeps its results on screen until it is closed, then leaves this file: no second "press any key".
+set "AI_RESTORE_CLOSED_FILE=%TEMP%\ai-restore-closed-%RANDOM%%RANDOM%.txt"
+"%PYTHON_EXE%" "%SCRIPT_DIR%restore_audio_tui.py" --no-pause %*
 set RC=%ERRORLEVEL%
-pause
+if exist "%AI_RESTORE_CLOSED_FILE%" (del "%AI_RESTORE_CLOSED_FILE%") else (pause)
 exit /b %RC%
 "@
 Set-Content -Path "start.bat" -Value $batContent -Encoding Ascii

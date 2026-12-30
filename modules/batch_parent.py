@@ -15,6 +15,8 @@ import threading
 from pathlib import Path
 
 PARENT_ENV = "AI_RESTORE_BATCH_PARENT"
+# The text interface (modules/tui) is a parent too, but its child is a whole run, not one file of a batch.
+INTERFACE_ENV = "AI_RESTORE_INTERFACE_PARENT"
 EXIT_PARENT_GONE = 3
 POLL_SECONDS = 5.0
 # A process's start, read so that it never moves while the process lives and differs for the next process
@@ -69,9 +71,13 @@ def _watch(parent, stop, event, interval):
 
 
 def start_watchdog(stop, env=None, interval=POLL_SECONDS):
-    """Watches the parent `env[PARENT_ENV]` names and calls `stop` once it is gone (`utils.stop_for_lost_parent`,
-    injected so this module imports nothing of `modules`); returns the thread's stop event, or None outside a batch."""
-    parent = (os.environ if env is None else env).get(PARENT_ENV, "").strip()
+    """Watches the parent `env[PARENT_ENV]` (else `env[INTERFACE_ENV]`) names and calls `stop` once it is gone
+    (`utils.stop_for_lost_parent`, injected so this module imports nothing of `modules`).
+
+    Returns the thread's stop event, or None outside a batch.
+    """
+    env = os.environ if env is None else env
+    parent = (env.get(PARENT_ENV) or env.get(INTERFACE_ENV, "")).strip()
     if not parent:
         return None
     event = threading.Event()

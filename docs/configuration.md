@@ -6163,6 +6163,21 @@ output within 0.4 ms of it at 2, 12, 40, 77, 85, 95, 110 and 130 s (1.5 s
 windows, after every gap; 0.00 ms from 77 s on), where it had been up to
 15 s early.
 
+## Text Interface
+
+`start.bat` and `start.sh` open the text interface (`docs/text_interface.md`).
+Its F2 changes the settings of this file. The interface itself is set by the
+environment and the command line, not by `config.yaml`:
+
+| Setting | Effect |
+| --- | --- |
+| `--no-tui`, `AI_RESTORE_TUI=0` | Always the plain console |
+| `AI_RESTORE_TUI=1` | Also in a small window or beside a screen reader |
+| `--no-pause` | The interface closes when the run is done |
+| `--files-from LIST` | Reads the files to restore from LIST, one path a line |
+
+Its exit status is the plain console's; a stopped file counts as failed.
+
 ## Exit Status and Prompts
 
 `restore_audio_hybrid.py` exits 0 when every file was restored (or already

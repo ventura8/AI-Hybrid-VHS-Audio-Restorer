@@ -46,4 +46,4 @@ if ! setup_done; then
     fi
 fi
 
-exec "$(venv_python)" "$SCRIPT_DIR/restore_audio_hybrid.py" "$@"
+exec "$(venv_python)" "$SCRIPT_DIR/restore_audio_tui.py" "$@"

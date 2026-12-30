@@ -14,6 +14,7 @@ from modules import (
     ear_listener,
     exit_pause,
     process_start,
+    run_report,
     run_status,
     separator_cache,
 )
@@ -47,6 +48,10 @@ Arguments:
 Options:
   -h, --help   Show this help message and exit.
   --no-pause   Exit without waiting for Enter (also AI_RESTORE_NO_PAUSE=1).
+  --no-tui     Plain console instead of the full-screen interface that start.sh
+               and start.bat open (also AI_RESTORE_TUI=0).
+  --files-from LIST
+               Read more paths from the text file LIST, one a line.
 
 With no arguments the app starts in interactive mode: drag & drop a file, or
 press Enter to scan the 'input/' folder. Without a terminal on stdin it asks
@@ -61,6 +66,9 @@ failed or was skipped, 2 when nothing ran (dependencies missing, no files)."""
 EXIT_OK = 0
 EXIT_TASKS_FAILED = 1
 EXIT_NOTHING_RAN = 2
+# The launcher's own switch (restore_audio_tui.py), accepted here too: this file is always the plain console.
+NO_TUI_FLAG = "--no-tui"
+FILES_FROM_FLAG = "--files-from"
 _PROCESSING_EXPORTS = ("get_video_duration_sec", "process_hybrid_audio")
 
 
@@ -76,6 +84,16 @@ def __getattr__(name):
 def _processing(name):
     """Returns `name` from this module's globals (honouring test patches) or lazily from `modules.processing`."""
     return globals()[name] if name in globals() else __getattr__(name)
+
+
+def _expand_file_list(argv):
+    """`argv` with `--files-from LIST` replaced by the paths in LIST: a long queue does not fit a Windows command line."""
+    if FILES_FROM_FLAG not in argv[:-1]:
+        return argv
+    at = argv.index(FILES_FROM_FLAG)
+    _flag, listed, *after = argv[at:]
+    lines = Path(listed).read_text(encoding="utf-8").split("\n")
+    return [*argv[:at], *filter(None, lines), *after]
 
 
 def _wants_help(argv):
@@ -102,6 +120,7 @@ def main():
         _print_help()
         return EXIT_OK
     sys.argv[:], no_pause = exit_pause.strip_flag(sys.argv)
+    sys.argv[:] = _expand_file_list([arg for arg in sys.argv if arg != NO_TUI_FLAG])
     with better_stack.session(PROCESS_MODE, TWO_PASS_ENABLE):
         better_stack.event("run_started")
         status = _run_restoration(no_pause)
@@ -181,6 +200,7 @@ def _run_restoration(no_pause=False):
     print("[System] Starting Batch Processing...")
 
     # 4. Processing Loop
+    run_report.begin(files)
     started = time.monotonic()
     failed = _process_files(files, gpu_name)
     better_stack.event("batch_finished", total=len(files), failed=len(failed), elapsed=time.monotonic() - started)
@@ -237,7 +257,9 @@ def _restore_in_this_process(files, gpu_name):
     The run's status line (modules/run_status.py) weighs each file by its length.
     """
     duration = _processing("get_video_duration_sec")
-    run_status.begin([duration(path) for path in files])
+    lengths = [duration(path) for path in files]
+    run_report.lengths(dict(zip(files, lengths)))
+    run_status.begin(lengths)
     with run_status.Heartbeat(log_msg):
         return [path.name for index, path in enumerate(files) if not _restore_tracked(index, path, gpu_name)]
 
@@ -245,6 +267,7 @@ def _restore_in_this_process(files, gpu_name):
 def _restore_tracked(index, path, gpu_name):
     """One file of the run, its share of the status line opened and closed around it; a failed file that lost a command
     to the start failure (`process_start.note`) counts for the run's exit status, the previous file's never."""
+    run_report.file_state(path, run_report.RUNNING)
     run_status.begin_file(index)
     process_start.begin_file()
     ok = False
@@ -255,6 +278,7 @@ def _restore_tracked(index, path, gpu_name):
         process_start.end_file(ok)
         separator_cache.release()
         run_status.end_file()
+        run_report.result(path, ok)
 
 
 def _batch_log_dir():
@@ -346,6 +370,7 @@ def _batch_status(durations, log_dir):
     progress = {path: progress_path(log_dir, path) for path in durations}
     for path in progress.values():
         _drop_progress(path)
+    run_report.lengths(durations)
     return run_status.Batch(durations, progress)
 
 
@@ -408,6 +433,7 @@ def _child_env(video_path, log_dir, alone):
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", batch_parent.PARENT_ENV: batch_parent.token()}
     env[run_status.PROGRESS_ENV] = str(progress_path(log_dir, video_path))
     _drop_progress(env[run_status.PROGRESS_ENV])
+    env.pop(run_report.REPORT_ENV, None)
     if alone:
         env.pop(BATCH_CHILD_ENV, None)
     else:
@@ -426,8 +452,10 @@ def _restore_in_child(video_path, log_dir, alone=False, retry=False):
     log_path, name = batch_log_path(log_dir, video_path, ".retry" if again else ""), one_line(video_path.name)
     started = time.time()
     _say(f"[Batch] {'retry' if again else 'start'}  {name}")
+    run_report.file_state(video_path, run_report.RUNNING)
     with open_private_log(log_path, truncate=True) as log:
         code = _launch_child(video_path, log_dir, alone, log, name)
+    run_report.result(video_path, code == 0)
     state = "done  " if code == 0 else f"FAILED ({code})"
     _say(f"[Batch] {state} {name} in {time.time() - started:.0f} s (log: {log_path})")
     return code

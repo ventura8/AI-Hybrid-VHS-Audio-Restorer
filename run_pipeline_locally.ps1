@@ -189,6 +189,7 @@ try {
             "modules",
             "tests",
             "restore_audio_hybrid.py",
+            "restore_audio_tui.py",
             "scripts/apply_patches.py"
         )
     }
@@ -201,6 +202,7 @@ try {
             "modules",
             "tests",
             "restore_audio_hybrid.py",
+            "restore_audio_tui.py",
             "scripts/apply_patches.py"
         )
     }
@@ -220,6 +222,7 @@ try {
                 "modules",
                 "tests",
                 "restore_audio_hybrid.py",
+                "restore_audio_tui.py",
                 "scripts/apply_patches.py"
             )
         } finally {
@@ -242,7 +245,7 @@ try {
     }
 
     Invoke-Step "Run Flake8" {
-        Invoke-PoetryCommand @("run", "flake8", "modules", "tests", "restore_audio_hybrid.py", "scripts/apply_patches.py")
+        Invoke-PoetryCommand @("run", "flake8", "modules", "tests", "restore_audio_hybrid.py", "restore_audio_tui.py", "scripts/apply_patches.py")
     }
 
     Invoke-Step "Run Pylint" {
@@ -253,6 +256,7 @@ try {
             "modules",
             "tests",
             "restore_audio_hybrid.py",
+            "restore_audio_tui.py",
             "scripts/apply_patches.py"
         )
     }
@@ -266,6 +270,7 @@ try {
             "-r",
             "modules",
             "restore_audio_hybrid.py",
+            "restore_audio_tui.py",
             "scripts/apply_patches.py"
         )
     }
@@ -285,6 +290,7 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
+            "restore_audio_tui.py",
             "scripts",
             "tests/tooling",
             "-s"
@@ -301,6 +307,7 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
+            "restore_audio_tui.py",
             "scripts",
             "tests/tooling",
             "-s"
@@ -317,6 +324,7 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
+            "restore_audio_tui.py",
             "scripts",
             "tests/tooling"
         )
@@ -332,6 +340,7 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
+            "restore_audio_tui.py",
             "scripts",
             "tests/tooling"
         )
@@ -347,6 +356,7 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
+            "restore_audio_tui.py",
             "scripts",
             "tests/tooling",
             "-j",
@@ -366,6 +376,7 @@ try {
             "tests\unit",
             "tests\integration",
             "restore_audio_hybrid.py",
+            "restore_audio_tui.py",
             "scripts",
             "tests/tooling",
             "-j",
@@ -398,6 +409,7 @@ try {
             "-o",
             "addopts=",
             "--cov=restore_audio_hybrid",
+            "--cov=restore_audio_tui",
             "--cov=modules",
             "--cov-branch",
             "--cov-report=xml",

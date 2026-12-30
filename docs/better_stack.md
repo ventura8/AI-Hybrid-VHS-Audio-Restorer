@@ -4,8 +4,9 @@ The app reports errors and usage counts to its developer, so that bugs
 and crashes can be found and shown to be fixed. Reporting is on by
 default since v1.5.2 in the release packages. A source checkout has no keys
 and [reports nothing](#the-apps-own-keys). The first run prints a short
-notice before it sends anything. CI, pytest and the help command send
-nothing. Local console and file logs do not depend on it.
+notice before it sends anything; the text interface shows it as a page.
+CI, pytest and the help command send nothing. Local console and file logs do
+not depend on it.
 
 ## Turn it off
 

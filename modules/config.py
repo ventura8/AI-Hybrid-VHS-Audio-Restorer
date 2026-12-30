@@ -1399,7 +1399,7 @@ def _read_user_config(config_path):
         return None
 
 
-def _apply_user_config(defaults, user_config):
+def apply_user_config(defaults, user_config):
     """Merges parsed configuration over the defaults, sanitising every value."""
     if not isinstance(user_config, Mapping):
         return False
@@ -1451,8 +1451,8 @@ def _apply_user_config(defaults, user_config):
     return True
 
 
-def _load_config():
-    """Return settings, the display label and the path actually applied, if any."""
+def default_settings():
+    """The settings of a run without a configuration file."""
     defaults = {
         "vocal_mix_volume": 1.0,
         "background_mix_volume": 1.0,
@@ -1572,6 +1572,12 @@ def _load_config():
         "two_pass_control_audibility": "relative",
     }
     defaults.update(_typed_config_defaults())
+    return defaults
+
+
+def _load_config():
+    """Return settings, the display label and the path actually applied, if any."""
+    defaults = default_settings()
     config_path = _find_config_path()
     if config_path is None:
         return defaults, "Defaults", None
@@ -1584,7 +1590,7 @@ def _load_config():
     if not user_config:
         return defaults, "Defaults", None
 
-    if not _apply_user_config(defaults, user_config):
+    if not apply_user_config(defaults, user_config):
         return defaults, "Defaults (invalid config.yaml)", None
     return defaults, CONFIG_FILE_NAME, config_path.resolve()
 
