@@ -92,3 +92,17 @@ def test_the_activity_names_the_innermost_stage(now):
 
 def test_format_duration():
     assert run_phases.format_duration(3725) == "1:02:05"
+
+
+def test_a_new_plan_keeps_the_preparation_and_forgets_the_rest():
+    """The preparation measures this machine's pace; a finished two-pass is no part of the single pass after it."""
+    now = [0.0]
+    phases = run_phases.Phases(3000.0, clock=lambda: now[0])
+    now[0] = 100.0
+    phases.replan(run_phases.TWO_PASS)
+    phases.begin("pass 1")
+    assert phases.spent(run_phases.PREPARE) == 100.0
+    now[0] = 900.0
+    phases.replan(run_phases.FOUR_STEPS)
+    assert phases.spent(run_phases.PREPARE) == 100.0
+    assert phases.spent("pass 1") == 0.0

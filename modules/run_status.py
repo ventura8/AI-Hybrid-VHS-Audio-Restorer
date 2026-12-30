@@ -67,22 +67,41 @@ class Run:
     step_text: str = "Preparing"
     pace_s: float = sum(cost for _name, cost in run_phases.TWO_PASS)
     shown: float = 0.0
+    # The heartbeat reads the run while its files change.
+    lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
     def left_s(self):
         """The seconds the run still needs: the current file's phases, then the files after it at the same pace."""
-        waiting = max(0.0, sum(self.durations) - self.done_s - self.current_s)
-        if self.phases is None:
-            return waiting * self.pace_s
-        return self.phases.left() + waiting * self.phases.whole()
+        with self.lock:
+            waiting = max(0.0, sum(self.durations) - self.done_s - self.current_s)
+            if self.phases is None:
+                return waiting * self.pace_s
+            return self.phases.left() + waiting * self.phases.whole()
 
     def fraction(self):
         """How far the whole run is, by time; it never goes back."""
-        left = self.left_s()
-        if left <= 0.0:
-            return 1.0
-        elapsed = max(0.0, time.time() - self.started)
-        self.shown = max(self.shown, min(MAX_RUNNING, elapsed / (elapsed + left)))
-        return self.shown
+        with self.lock:
+            left = self.left_s()
+            if left <= 0.0:
+                return 1.0
+            elapsed = max(0.0, time.time() - self.started)
+            self.shown = max(self.shown, min(MAX_RUNNING, elapsed / (elapsed + left)))
+            return self.shown
+
+    def start_file(self, index):
+        """The file `index` (0-based) starts."""
+        with self.lock:
+            self.current_s = self.durations[index] if index < len(self.durations) else 1.0
+            self.phases, self.two_pass, self.step_text = run_phases.Phases(self.current_s), False, "Preparing"
+
+    def finish_file(self):
+        """The current file is finished."""
+        with self.lock:
+            if self.phases is not None:
+                self.pace_s = self.phases.whole()
+            self.done_s += self.current_s
+            self.files_done += 1
+            self.current_s, self.phases = 0.0, None
 
 
 _RUN = None
@@ -103,18 +122,13 @@ def active():
 def begin_file(index):
     """The run's file `index` (0-based) starts."""
     if _RUN is not None:
-        _RUN.current_s = _RUN.durations[index] if index < len(_RUN.durations) else 1.0
-        _RUN.phases, _RUN.two_pass, _RUN.step_text = run_phases.Phases(_RUN.current_s), False, "Preparing"
+        _RUN.start_file(index)
 
 
 def end_file():
     """The current file is finished (restored, skipped or failed)."""
     if _RUN is not None:
-        if _RUN.phases is not None:
-            _RUN.pace_s = _RUN.phases.whole()
-        _RUN.done_s += _RUN.current_s
-        _RUN.files_done += 1
-        _RUN.current_s, _RUN.phases = 0.0, None
+        _RUN.finish_file()
         _publish()
 
 
@@ -200,15 +214,19 @@ def _publish():
             return
 
 
-def line(fraction=None, started=None, counts=None):
-    """The status text: `Total 37.0% | files 2/5 | elapsed 0:05:02 | ETA 0:08:31` (the run's own state by default)."""
-    run = _RUN
-    fraction = run.fraction() if fraction is None else fraction
-    started = run.started if started is None else started
-    done, total = counts if counts is not None else (run.files_done, len(run.durations))
+def line(fraction=None, started=0.0, counts=(0, 0)):
+    """The status text: `Total 37.0% | files 2/5 | elapsed 0:05:02 | ETA 0:08:31`, the run's own by default. The run's
+    ETA is what its phases still need, never read off its percentage, which cannot go back when the pace drops."""
+    if fraction is None:
+        run = _RUN
+        return _status(run.fraction(), time.time() - run.started, (run.files_done, len(run.durations)), run.left_s())
     elapsed = time.time() - started
-    eta = format_duration(elapsed * (1.0 - fraction) / fraction) if fraction >= MIN_ETA_FRACTION else "--:--:--"
-    return f"Total {fraction:5.1%} | files {done}/{total} | elapsed {format_duration(elapsed)} | ETA {eta}"
+    return _status(fraction, elapsed, counts, elapsed * (1.0 - fraction) / max(fraction, MIN_ETA_FRACTION))
+
+
+def _status(fraction, elapsed, counts, left):
+    eta = format_duration(left) if fraction >= MIN_ETA_FRACTION else "--:--:--"
+    return f"Total {fraction:5.1%} | files {counts[0]}/{counts[1]} | elapsed {format_duration(elapsed)} | ETA {eta}"
 
 
 def _activity():

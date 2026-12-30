@@ -117,3 +117,34 @@ def test_a_stage_without_a_run_still_runs(monkeypatch):
     with run_status.stage("stitch"):
         run_status.end_two_pass()
     assert run_status._activity() == ""
+
+
+def test_the_eta_follows_the_pace_when_the_percentage_cannot(monkeypatch):
+    """A slower pace raises the time left; the percentage stays, so the ETA is not read off it."""
+    run = run_status.Run([3000.0], started=run_status.time.time() - 1000.0, shown=0.9)
+    monkeypatch.setattr(run_status, "_RUN", run)
+    monkeypatch.setattr(run, "left_s", lambda: 3000.0)
+    assert "Total 90.0%" in run_status.line()
+    assert "ETA 0:50:00" in run_status.line()
+
+
+def test_the_run_is_read_while_its_files_change():
+    """The heartbeat read a tracker that the end of a file had just cleared, and stopped for good."""
+    run, errors, stop = run_status.Run([10.0] * 4000), [], run_status.threading.Event()
+
+    def read():
+        try:
+            while not stop.is_set():
+                run.fraction()
+        except AttributeError as exc:
+            errors.append(exc)
+
+    reader = run_status.threading.Thread(target=read)
+    reader.start()
+    for index in range(2000):
+        run.start_file(index)
+        run.finish_file()
+    stop.set()
+    reader.join()
+    assert not errors
+    assert run.files_done == 2000

@@ -113,9 +113,10 @@ def test_the_line_shows_an_eta_once_one_percent_is_done(monkeypatch):
     run_status.begin([100.0])
     monkeypatch.setattr(run_status._RUN, "started", 1000.0)
     monkeypatch.setattr(run_status.time, "time", lambda: 1100.0)
-    assert run_status.line(0.0).endswith("ETA --:--:--")
-    assert run_status.line(0.25).endswith("ETA 0:05:00")
-    assert "elapsed 0:01:40" in run_status.line(0.25)
+    started = run_status._RUN.started
+    assert run_status.line(0.0, started, (0, 1)).endswith("ETA --:--:--")
+    assert run_status.line(0.25, started, (0, 1)).endswith("ETA 0:05:00")
+    assert "elapsed 0:01:40" in run_status.line(0.25, started, (0, 1))
 
 
 def test_redraw_and_suffix_draw_only_on_a_terminal(tty, monkeypatch):

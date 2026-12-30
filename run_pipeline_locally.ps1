@@ -108,8 +108,10 @@ function Initialize-Poetry {
     if (-not (Test-Path $PoetryExe)) {
         Write-Information "Poetry CLI was not found in helper environment. Installing Poetry..."
         Invoke-CheckedCommand $PoetryPy @("-m", "pip", "install", "--upgrade", "pip")
-        Invoke-CheckedCommand $PoetryPy @("-m", "pip", "install", "poetry==$PoetryVersion")
     }
+
+    # On every run: an environment made for an older pin moves to this one, a matching install stays.
+    Invoke-CheckedCommand $PoetryPy @("-m", "pip", "install", "poetry==$PoetryVersion")
 
     Invoke-PoetryCommand @("--version")
 }

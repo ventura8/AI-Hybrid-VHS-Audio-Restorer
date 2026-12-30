@@ -52,9 +52,11 @@ class Phases:
         return [name for name, _cost in self.plan]
 
     def replan(self, plan):
-        """Another plan from here on; the time spent before it counts as its preparation."""
+        """Another plan from here on. The preparation keeps its time; the old plan's other phases are forgotten."""
         with self._lock:
-            self._spent, self._running, self.plan, self.latest = {}, {}, plan, 0
+            self._spent = {name: took for name, took in self._spent.items() if name == PREPARE}
+            self._running = {name: run for name, run in self._running.items() if name == PREPARE}
+            self.plan, self.latest = plan, 0
 
     def begin(self, name):
         """The phase `name` starts, or runs once more beside itself; the preparation ends with the first other phase."""
