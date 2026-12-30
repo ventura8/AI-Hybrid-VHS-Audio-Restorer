@@ -212,3 +212,9 @@ launcher") runs `restore_audio_hybrid.py --no-pause %*` and then its own
 `pause`, so a double-click asks for Enter exactly once, even when Python
 crashes before `modules/exit_pause.py` runs. Check both lines when the
 launcher changes; `start.sh` never pauses.
+
+## AMD Cards
+
+The installers need nothing extra for an AMD card on Windows. On Linux the
+`.deb` and `.rpm` recommend a Vulkan loader and Mesa's drivers; without them
+the app logs nothing at the default level and uses the processor.

@@ -20,7 +20,8 @@ jobs:
   validation:
     name: "🔍 Static Quality Verification + Automated Pipeline Validation"
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 40 minutes on a good day; a slow package mirror alone has added 19.
+    timeout-minutes: 90
     steps:
       # actions/checkout@v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -86,9 +87,8 @@ jobs:
       - name: Run Black
         shell: bash
         run: |
-          while IFS= read -r -d '' python_file; do
-            poetry run black --check "$python_file"
-          done < <(git ls-files -z '*.py')
+          # One start for every file: one start each took 13 minutes of the job.
+          git ls-files -z '*.py' | xargs -0 poetry run black --check
       - name: Run isort
         run: |
           poetry run isort --check-only --diff modules tests restore_audio_hybrid.py scripts/apply_patches.py

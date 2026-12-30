@@ -81,8 +81,8 @@ def reports(function):
 
 def _report_errors():
     """Without this a bug the fallback hides would only ever be a number, and could not be told fixed."""
-    for kind, frames in _STATE["errors"][:MAX_REPORTED]:
-        better_stack.handled(kind, frames)
+    for error in _STATE["errors"][:MAX_REPORTED]:
+        better_stack.handled(*error)
 
 
 def counts(work_dir):

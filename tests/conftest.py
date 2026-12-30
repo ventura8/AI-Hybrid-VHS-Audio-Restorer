@@ -89,6 +89,17 @@ def _separator_cache_off(monkeypatch):
     separator_cache.release()
 
 
+@pytest.fixture(autouse=True)
+def _amd_gpu_off(monkeypatch):
+    """No test asks this machine for an AMD card (`modules/amd_gpu.py`) unless it says so."""
+    from modules import amd_gpu, config
+
+    monkeypatch.setattr(config, "AMD_GPU", "off")
+    amd_gpu.device.cache_clear()
+    yield
+    amd_gpu.device.cache_clear()
+
+
 def pytest_sessionstart(session):
     """Record the coverage reports' modification times, so the finish hook reads only reports this run writes."""
     session.config.stash[REPORT_MTIMES_KEY] = {path: _report_mtime_ns(path) for path in COVERAGE_REPORTS}

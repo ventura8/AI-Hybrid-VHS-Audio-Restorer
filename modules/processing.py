@@ -49,6 +49,7 @@ from . import neural_level as _neural_level
 from . import notch_ring_guard as _notch_ring_guard
 from . import notch_spans as _notch_spans
 from . import notch_spans_pre as _notch_spans_pre
+from . import onnx_core as _onnx_core
 from . import post_neural_suppress as _post_neural_suppress
 from . import ram_reservations as _ram_reservations
 from . import reference_suppress as _reference_suppress
@@ -327,6 +328,7 @@ def _loaded_separator(output_dir, model_name, normalization_threshold=_denoise_c
     def build_and_load():
         separator = _build_separator(output_dir, normalization_threshold=normalization_threshold)
         _load_separator_model(separator, model_name)
+        _onnx_core.accelerate(separator, model_name, MODELS_DIR)
         return separator
 
     key = _separator_cache.cache_key(model_name, _separator_params(output_dir, normalization_threshold))

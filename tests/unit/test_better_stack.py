@@ -2,6 +2,7 @@
 
 import json
 import queue
+import subprocess
 import threading
 import time
 from unittest.mock import Mock
@@ -192,3 +193,20 @@ def test_a_hanging_service_never_holds_the_run(sent, monkeypatch):
         assert time.monotonic() - started < 1.5
     assert time.monotonic() - started < 6
     release.set()
+
+
+@pytest.mark.parametrize(
+    ("error", "number"),
+    [
+        (OSError(28, "No space left on device: secret"), 28),
+        (subprocess.CalledProcessError(228, ["ffmpeg", "secret"]), 228),
+        (subprocess.CalledProcessError("secret", ["ffmpeg"]), 0),
+        (ValueError("secret"), 0),
+    ],
+)
+def test_an_error_carries_its_number_and_nothing_else_of_it(sent, error, number):
+    with bs.session("auto", True):
+        bs.failure("restore", error)
+        bs.handled(*bs.described(error))
+    assert [json.loads(row[-1])["error_number"] for row in sent[::2]] == [number, number]
+    assert all(b"secret" not in row[-1] for row in sent)

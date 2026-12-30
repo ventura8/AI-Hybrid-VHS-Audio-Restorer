@@ -4,7 +4,7 @@ build-backend = "poetry.core.masonry.api"
 
 [project]
 name = "ai-hybrid-vhs-audio-restorer"
-version = "1.5.3"
+version = "1.6.0"
 description = "Hybrid AI VHS audio restoration pipeline"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -84,6 +84,11 @@ audio-separator = [
 ]
 onnxruntime-gpu = { version = "~1.32.0", markers = "sys_platform == 'linux' or sys_platform == 'win32'" }
 onnxruntime = { version = "^1.32.0", markers = "sys_platform != 'linux' and sys_platform != 'win32'" }
+# AMD cards (Vega 56 and newer) for the neural models where there is no NVIDIA one (modules/amd_gpu.py): Microsoft's
+# WebGPU plugin on Direct3D 12 or Vulkan. It registers into the onnxruntime above and has no dependencies, so it never
+# replaces onnxruntime-gpu, as onnxruntime-directml would. Held at 0.4.0: 0.6.0 loads a preview Direct3D that works only
+# in Windows Developer Mode, and 0.5.0 and 0.6.0 leave out dxil.dll, the shader signer.
+onnxruntime-ep-webgpu = { version = "0.4.0", markers = "sys_platform == 'linux' or sys_platform == 'win32'" }
 # These three repeat the CUDA library versions torch 2.16.0+cu132 installs. nvidia-cudnn-cu13,
 # nvidia-cublas and nvidia-cusolver ask for them unpinned: left alone, the solver's leftover
 # branches take the newest release and the lock carries phantom copies no platform installs.

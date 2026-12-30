@@ -795,6 +795,8 @@ _BOOL_CONFIG_FIELDS = (
     # PAUSE_FLOOR_SUPPRESSED_ONLY below); every other file takes the release fill. Off: every file the configured one.
     # On since 2026-10-23, so every file the suppressor refuses keeps the release fill's bytes.
     ("pause_floor_suppressed_only", True),
+    # The emptied pauses of a tape whose other pauses need no fill (modules/pause_dead.py, 2026-12-29).
+    ("pause_floor_dead_pauses", True),
     # A pair correlating at r <= -0.3 is one channel polarity-inverted; the |r| azimuth gate
     # passes it and reads a false skew (L/-L: 1 kHz tone -0.50 ms, 2 kHz -0.25 ms; see
     # modules/filters.py). The scan always logs such a pair; on, it reads no skew from it.
@@ -1105,6 +1107,8 @@ VALID_PAUSE_FLOOR_SHAPES = {"flat", "shelf", "lowpass", "hiss_shelf"}
 # emptied highs stay at digital silence; 'bands' lifts the low band and the highs to their own targets
 # (modules/pause_floor.py). Read only on a shelf ('shelf', 'hiss_shelf').
 VALID_PAUSE_FLOOR_DEFICITS = {"broadband", "bands"}
+# amd_gpu (2026-12-29, modules/amd_gpu.py): whether an AMD card runs the neural models where there is no NVIDIA card.
+VALID_AMD_GPU = {"auto", "on", "off"}
 
 # linear_air_gate: 'none' keeps auto_pure_linear's air shelf on every tape, as every release has;
 # 'hiss_dominated' skips it on a tape the post-neural hiss gate opens on (a hiss-dominated source
@@ -1271,6 +1275,13 @@ def _normalize_pause_floor_shape(raw_value):
     return _normalize_choice(raw_value, VALID_PAUSE_FLOOR_SHAPES, "pause_floor_shape", "shelf")
 
 
+def _normalize_amd_gpu(raw_value):
+    """YAML reads a bare `on` and `off` as true and false."""
+    if isinstance(raw_value, bool):
+        return "on" if raw_value else "off"
+    return _normalize_choice(raw_value, VALID_AMD_GPU, "amd_gpu", "auto")
+
+
 def _normalize_pause_floor_deficit(raw_value):
     return _normalize_choice(raw_value, VALID_PAUSE_FLOOR_DEFICITS, "pause_floor_deficit", "broadband")
 
@@ -1421,6 +1432,7 @@ def _apply_user_config(defaults, user_config):
     defaults["pause_floor_target"] = _normalize_pause_floor_target(defaults.get("pause_floor_target"))
     defaults["pause_floor_shape"] = _normalize_pause_floor_shape(defaults.get("pause_floor_shape"))
     defaults["pause_floor_deficit"] = _normalize_pause_floor_deficit(defaults.get("pause_floor_deficit"))
+    defaults["amd_gpu"] = _normalize_amd_gpu(defaults.get("amd_gpu"))
     defaults["linear_air_gate"] = _normalize_linear_air_gate(defaults.get("linear_air_gate"))
     defaults["apl_burst_ceiling"] = _normalize_apl_burst_ceiling(defaults.get("apl_burst_ceiling"))
     defaults["mux_sample_rate"] = _normalize_mux_sample_rate(defaults.get("mux_sample_rate"))
@@ -1496,6 +1508,8 @@ def _load_config():
         # How a shelved fill reads its deficit (VALID_PAUSE_FLOOR_DEFICITS): 'broadband', as every release
         # has, so every output keeps its bytes; 'bands' waits for a GPU render, the corpus and a listening session.
         "pause_floor_deficit": "broadband",
+        # The AMD card for the neural models (VALID_AMD_GPU); read only where torch drives no GPU of its own.
+        "amd_gpu": "auto",
         # auto_pure_linear's air shelf on every tape ('none', as every release has run) or skipped
         # where the post-neural hiss gate opens ('hiss_dominated'); not yet judged by ear.
         "linear_air_gate": "none",
@@ -1660,6 +1674,7 @@ VOCALS_MODEL = _model_filename("vocals_model", CONFIG["vocals_model"], DEFAULT_V
 BACKGROUND_MODEL = _model_filename("background_model", CONFIG["background_model"], DEFAULT_BACKGROUND_MODEL)
 DENOISE_MODEL = _model_filename("denoise_model", CONFIG["denoise_model"], DEFAULT_DENOISE_MODEL)
 ADAPTIVE_DENOISE_THRESHOLD_DB = float(CONFIG.get("adaptive_denoise_threshold_db", -50.0))
+AMD_GPU = str(CONFIG.get("amd_gpu", "auto"))
 NEURAL_CHUNK_SECONDS = float(CONFIG.get("neural_chunk_seconds", 0.0))
 ENHANCE_NFE = str(CONFIG["enhance_nfe"])
 ENHANCE_TAU = str(CONFIG["enhance_tau"])
@@ -1805,6 +1820,7 @@ PAUSE_FLOOR_DEFICIT = str(CONFIG.get("pause_floor_deficit", "broadband"))
 # 12 dB), the 135 clips read the shipped output exactly, and the four Gold tapes, all past the suppressor's depth
 # line (31.9 / 30.3 / 24.7 / 27.5 dB), keep the configured fill.
 PAUSE_FLOOR_SUPPRESSED_ONLY = bool(CONFIG.get("pause_floor_suppressed_only", True))
+PAUSE_FLOOR_DEAD_PAUSES = bool(CONFIG.get("pause_floor_dead_pauses", True))
 CATHAR_SPLIT_BAND_HZ = int(CONFIG.get("cathar_split_band_hz", 0))
 CATHAR_ALPHA_HIGH = float(CONFIG.get("cathar_alpha_high", 2.0))
 CATHAR_MUSIC_ALPHA_HIGH = float(CONFIG.get("cathar_music_alpha_high", 0.5))

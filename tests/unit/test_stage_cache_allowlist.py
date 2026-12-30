@@ -59,6 +59,7 @@ READ_SITES = {
     "pause_floor_hf_cut_db": ("PAUSE_FLOOR_HF_CUT_DB", {"two_pass_skip.py:<module>", "pause_floor.py:*"}),
     "pause_floor_deficit": ("PAUSE_FLOOR_DEFICIT", {"two_pass_skip.py:<module>", "pause_floor.py:*"}),
     "pause_floor_suppressed_only": ("PAUSE_FLOOR_SUPPRESSED_ONLY", {"pause_floor.py:*"}),
+    "pause_floor_dead_pauses": ("PAUSE_FLOOR_DEAD_PAUSES", {"pause_floor.py:*"}),
     # The post-neural hiss stages: the suppressor's gate and the air shelf's gate, and the level restore.
     "apl_post_neural_suppress": ("APL_POST_NEURAL_SUPPRESS", {"post_neural_suppress.py:*"}),
     "apl_post_neural_suppress_floor_gap_db": ("APL_POST_NEURAL_SUPPRESS_FLOOR_GAP_DB", {"post_neural_suppress.py:*"}),

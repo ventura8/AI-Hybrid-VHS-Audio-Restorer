@@ -6,6 +6,8 @@
 - **macOS**: macOS 13+ on Apple Silicon (M1/M2/M3/M4) or Intel.
 - **Windows**: Windows 10/11 (64-bit).
 - **Python**: Python 3.12.x in PATH.
+- **AMD card** (optional): its current driver; on Linux also a Vulkan loader
+  (`docs/hardware_optimization.md`, "AMD Cards").
 - Internet access for first dependency install.
 
 Every installer provisions the same FFmpeg, 9.0.2, into the venv and the app

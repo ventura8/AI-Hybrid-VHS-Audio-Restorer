@@ -122,3 +122,5 @@ models/deepfilternet3/*
 !models/deepfilternet3/README.md
 models/historical-denoise/*
 !models/historical-denoise/README.md
+# Graphs traced for an AMD card and this machine's verdict on it (modules/onnx_core.py): never shipped
+models/webgpu/

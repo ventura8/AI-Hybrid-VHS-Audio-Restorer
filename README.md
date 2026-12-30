@@ -236,6 +236,10 @@ Output naming is mode-specific:
 
 - **Hybrid GPU Support**: Automatically prioritizes high-performance NVIDIA GPUs
   over Intel/integrated graphics. Ideal for laptops with dual GPUs.
+- **AMD Cards**: Without an NVIDIA card, an AMD one (Vega 56 and newer) runs
+  the neural denoiser and the RoFormer stem split through Direct3D 12 or
+  Vulkan, after a check that it matches the processor
+  (`docs/hardware_optimization.md`).
 - **Python API Integration**: Uses a direct Python interface for all AI models
   (BS-Roformer, UVR-DeNoise), ensuring better reliability and driver stability
   than command-line calling.
@@ -441,8 +445,8 @@ process_mode: "auto"   # profile the tape and pick the engine (default); "auto_p
 ## Requirements & Compatibility
 
 - **Operating Systems**:
-  - **Linux**: Ubuntu 22.04+, Debian 12+, Fedora, Arch Linux (NVIDIA CUDA /
-    CPU).
+  - **Linux**: Ubuntu 22.04+, Debian 12+, Fedora, Arch Linux (NVIDIA CUDA,
+    AMD through Vulkan, or CPU).
   - **macOS**: macOS 13+ (Ventura, Sonoma, Sequoia) on Apple Silicon
     (M1/M2/M3/M4) accelerated via **Metal Performance Shaders (MPS)**. Intel
     x86_64 Macs are supported for the FFmpeg-native DSP modes only
@@ -450,7 +454,7 @@ process_mode: "auto"   # profile the tape and pick the engine (default); "auto_p
     no longer ship Intel-mac wheels, so the AI separation and neural
     enhancement stack is not installed there.
   - **Windows**: Windows 10 / 11 (64-bit) with the tested NVIDIA CUDA 13.2
-    stack or CPU
+    stack, an AMD card (Vega 56 and newer) through Direct3D 12, or CPU
     fallback.
 - **Python**: Python `>= 3.12, < 3.13` (managed via Poetry & in-project
   `.venv`).

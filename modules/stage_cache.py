@@ -420,12 +420,19 @@ def _render_and_store(produce, job):
     produced = produce()
     elapsed = time.monotonic() - started
     try:
+        job = _settled(job)
         reason = _refusal(job, resumed, before) or _store(job, produced, elapsed)
     except CACHE_FAILURES as exc:
         reason = f"{type(exc).__name__}: {exc}"
     if reason:
         log_msg(f"{PREFIX} Not stored {job.key[:12]}: {reason}.", level="WARNING")
     return produced
+
+
+def _settled(job):
+    """The job under the key its next identical call will ask for (`stage_cache_key.settled`)."""
+    document = _key.settled(job.document)
+    return job if document is job.document else dataclasses.replace(job, key=_key.key_of(document), document=document)
 
 
 def _refusal(job, resumed, before):

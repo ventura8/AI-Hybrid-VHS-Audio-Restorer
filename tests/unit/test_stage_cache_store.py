@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from modules import stage_cache
-from tests.unit.test_stage_cache import cache_on, capture_log, render, said, stored_entries, warned
+from tests.unit.test_stage_cache import cache_on, capture_log, render, said, small_document, stored_entries, warned
 
 
 @pytest.fixture(name="cache")
@@ -37,6 +37,30 @@ def _cap_for(cache, entries_that_fit):
     """A cap, as the environment spells it, that holds this many of the stored entries."""
     size = max(size for _used, size, _folder in stage_cache.entries(cache / stage_cache.LAYOUT))
     return f"{entries_that_fit * size / stage_cache.GB:.12f}"
+
+
+def test_the_render_that_checked_the_card_is_found_by_the_next_call(tmp_path, cache, monkeypatch):
+    checked = {}
+
+    def verdicts(_models_dir):
+        return dict(checked)
+
+    def document(input_wav, call):
+        return {**small_document(input_wav, call), "runtime": {"hardware": {"amd_gpu_verdicts": verdicts(None)}}}
+
+    monkeypatch.setattr(stage_cache._key, "key_document", document)
+    monkeypatch.setattr(stage_cache._key, "amd_gpu", SimpleNamespace(device=lambda: "a card", verdicts=verdicts))
+    problems = stage_cache.problem_count
+
+    def checking():
+        checked["net.json"] = "7b7d"
+        return problems()
+
+    monkeypatch.setattr(stage_cache, "problem_count", checking)
+    first = _stored_by(cache, 1.0, tmp_path)
+    _pair, producer, _folder = render(tmp_path, value=1.0)
+    assert producer.calls == 0
+    assert stored_entries(cache) == [first]
 
 
 def test_an_entry_over_the_cap_is_not_stored(tmp_path, cache, monkeypatch, logged):

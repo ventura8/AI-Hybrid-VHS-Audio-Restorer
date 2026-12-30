@@ -41,11 +41,15 @@ the two-pass switch, the process role, a random id for the run and the
 | `output_exists`, `input_missing`, `source_skipped` | none |
 | `retry_alone` | files retried alone |
 | `two_pass_finished` | the counts below |
-| `failure` | stage, error type, event id, bug id |
+| `failure` | stage, error type, error number, event id, bug id |
 | `step_failed` | the same, for a step whose file was still delivered |
 
 An error report adds the names and line numbers of the app's own functions
 that led to the error.
+
+The error number (since v1.6.0) is the operating system's or a failed
+command's exit code, 0 without one. It tells a full disk (28, or 228 from
+FFmpeg) from a bug.
 
 Never sent: audio, video, file names, folders, error messages, command
 lines, local variables, user or computer names, raw logs. Every value is a

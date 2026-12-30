@@ -10,6 +10,7 @@ try:
 except ImportError:
     torch = None
 
+from . import amd_gpu
 from .config import (
     ARNNDN_MODEL,
     BACKGROUND_MIX_VOL,
@@ -61,7 +62,12 @@ def _get_torch_backend(gpu_name):
         return "MPS (Apple Silicon Accelerated)"
     if _has_xpu_backend():
         return "XPU (Intel Accelerated)"
-    return "CPU (Slow)"
+    return _get_other_backend()
+
+
+def _get_other_backend():
+    """The AMD card's backend, which torch does not know, or the processor."""
+    return "CPU (Slow)" if amd_gpu.device() is None else "WebGPU (AMD Accelerated)"
 
 
 def _get_active_models_label():
@@ -85,6 +91,13 @@ def _get_active_models_label():
     return labels.get(PROCESS_MODE, "Default")
 
 
+def _gpu_line(gpu_name):
+    """The banner's GPU: the AMD card and its memory where that one is used."""
+    if amd_gpu.device() is None:
+        return f"{gpu_name} ({GPU_VRAM_GB:.2f} GB VRAM)"
+    return f"{amd_gpu.name()} ({amd_gpu.memory_gb():.2f} GB VRAM)"
+
+
 def _print_banner(cpu_name, gpu_name, torch_backend):
     print("=" * 60)
     print(f"   AI HYBRID VHS AUDIO RESTORER - v{__version__}")
@@ -93,7 +106,7 @@ def _print_banner(cpu_name, gpu_name, torch_backend):
 
     print("[HARDWARE DETECTED]")
     print(f"   CPU : {os.cpu_count()} Logical Cores ({cpu_name})")
-    print(f"   GPU : {gpu_name} ({GPU_VRAM_GB:.2f} GB VRAM)")
+    print(f"   GPU : {_gpu_line(gpu_name)}")
     print(f"   AI Acceleration: {torch_backend}\n")
 
     print(f"[AUTO-TUNED SETTINGS -> Profile: {PROFILE_NAME}]")

@@ -76,6 +76,7 @@ Priority: optional
 Architecture: all
 Maintainer: AI Hybrid VHS Audio Restorer Team
 Depends: python3 (>= 3.12), ffmpeg
+Recommends: libvulkan1, mesa-vulkan-drivers
 Description: High-performance AI Hybrid VHS Audio Restoration Pipeline
  AI-powered restoration engine specializing in VHS tape audio captures.
 EOF
@@ -124,6 +125,8 @@ Summary:        High-performance AI Hybrid VHS Audio Restoration Pipeline
 License:        MIT
 BuildArch:      noarch
 AutoReqProv:    no
+Recommends:     vulkan-loader
+Recommends:     mesa-vulkan-drivers
 
 %global __os_install_post %{nil}
 

@@ -99,6 +99,16 @@ adaptive_denoise_threshold_db: -50.0
 #     auto_pure, multipass_auto, the APL music stem path) is chunked by the same
 #     length (modules/stem_chunking.py).
 neural_chunk_seconds: 0
+#
+# amd_gpu (auto, on, off; Default: auto):
+#   - Runs the neural denoiser and the RoFormer stem split on an AMD card (Vega 56 and
+#     64, Radeon VII, RX 400 and newer) through Direct3D 12 or Vulkan. Read only where
+#     there is no usable NVIDIA card and no Apple GPU.
+#   - auto: an AMD card of its own, when it computes the models right and faster than
+#     the processor (measured once per card, kept in models/webgpu/).
+#   - on: also the graphics built into an AMD processor, even when slower.
+#   - off: the processor. Resemble-Enhance (hybrid, multipass_auto) always uses it.
+amd_gpu: auto
 
 # ------------------------------------------------------------------------------
 # Enhancement Settings (Resemble-Enhance)
@@ -998,6 +1008,12 @@ cathar_dereverb_strength: 2.0
 #     pause_floor_fill_db plus the cut under the source's highs. Waits for a GPU
 #     render, the IA corpus and a listening session.
 #
+# pause_floor_dead_pauses (both engines, 2026-12-29; Default: true):
+#   - A tape whose pauses mostly need no fill keeps them as they are; a pause of 0.1 s or
+#     more the neural stage emptied (20 dB or more under its target) is then filled
+#     alone, with the source's room tone below 1 kHz and no hiss. Before, such a pause stayed digitally silent
+#     (0.4 s in a 50 minute tape). false: as v1.5.3.
+#
 # pause_floor_suppressed_only (both engines, 2026-10-21):
 #   - false: every file takes the configured fill.
 #   - true (Default since 2026-10-23): the configured fill reaches only a file the
@@ -1284,6 +1300,7 @@ cathar_expander_attack_s: 0.08
 cathar_expander_decay_s: 0.12
 enable_pause_floor: true
 pause_floor_suppressed_only: true
+pause_floor_dead_pauses: true
 pause_floor_fill_db: 18.0
 pause_floor_quiet_percentile: 15.0
 pause_floor_target: "frame"
