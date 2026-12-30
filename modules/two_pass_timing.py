@@ -9,6 +9,7 @@ import functools
 import time
 from contextlib import contextmanager
 
+from . import run_status
 from .ear import judge_memo, window_pool
 
 _TOTALS = {}
@@ -28,6 +29,7 @@ def timed_run(function):
         finally:
             summary()
             judge_memo.clear()
+            run_status.end_two_pass()
 
     return run
 
@@ -39,10 +41,11 @@ def reset():
 
 @contextmanager
 def stage(label):
-    """Times the wrapped block under `label`."""
+    """Times the wrapped block under `label`, which the status line names while it runs (`run_status.stage`)."""
     start = time.perf_counter()
     try:
-        yield
+        with run_status.stage(label):
+            yield
     finally:
         elapsed = time.perf_counter() - start
         seconds, count = _TOTALS.get(label, (0.0, 0))

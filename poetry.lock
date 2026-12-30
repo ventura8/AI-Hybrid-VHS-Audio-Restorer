@@ -6429,4 +6429,4 @@ numpy = ">=1.20.0"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.13"
-content-hash = "d1f8293fa806e2d7f910c5bed7409640a15bcfa897cf8f44d0640046e8c9e2e9"
+content-hash = "092ffe71407784ddc27532dce8139e560f9428aaec809420653c7a2d0eedb6a9"

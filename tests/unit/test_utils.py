@@ -586,6 +586,18 @@ def test_is_valid_video_large_real(tmp_path):
     assert modules.utils.is_valid_video(p) is True
 
 
+def test_a_whole_decimal_percentage_is_read():
+    """`48.4% |` was read as 4 %."""
+    assert modules.utils._parse_tqdm_progress("done 48.4% | 3 of 6", modules.utils.PERCENT_RE) == (48.4, "")
+    assert modules.utils._parse_tqdm_progress(" 52%|#####", modules.utils.PERCENT_RE) == (52.0, "")
+
+
+def test_a_child_of_ours_does_not_move_the_bar():
+    """Its bars restart at every small step, and its status line counts something else."""
+    for line in ("  Denoise[####....]  42.4% | 00:00:07", "  Total 48.4% | files 0/1 | elapsed 0:00:44"):
+        assert modules.utils._parse_tqdm_progress(line, modules.utils.PERCENT_RE) == (None, None)
+
+
 def test_terminal_columns_and_parse_tqdm_fallbacks():
     """Test helper fallbacks for terminal size and tqdm parsing."""
     with patch("modules.utils.shutil.get_terminal_size", side_effect=RuntimeError("boom")):

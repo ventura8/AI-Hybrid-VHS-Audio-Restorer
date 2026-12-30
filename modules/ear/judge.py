@@ -37,7 +37,7 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import resample_poly
 
-from modules import hygiene
+from modules import hygiene, run_status
 from modules.ear import (
     audio_io,
     balance_metrics,
@@ -287,7 +287,8 @@ def _found_windows(pair, rate, windows, routes, contexts):
     found = window_pool.run(_readings_job, pair, _jobs(windows, rate, extras))
     if found is not None:
         return found
-    return (_window_readings(*(side[w.slice_of(rate)] for side in pair), *extra) for w, extra in zip(windows, extras))
+    read = (_window_readings(*(side[w.slice_of(rate)] for side in pair), *extra) for w, extra in zip(windows, extras))
+    return run_status.counted(read, len(windows))
 
 
 def _readings_job(pieces, extra):

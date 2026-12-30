@@ -13,7 +13,7 @@ $VenvPy = "$repoRoot\.venv\Scripts\python.exe"
 $PoetryVenvDir = "$repoRoot\.poetry-venv"
 $PoetryPy = "$PoetryVenvDir\Scripts\python.exe"
 $PoetryExe = "$PoetryVenvDir\Scripts\poetry.exe"
-$PoetryVersion = "2.5.3"
+$PoetryVersion = "2.5.4"
 
 if (-not (Test-Path $VenvPy)) {
     throw "Virtual environment interpreter not found at $VenvPy. Run install_dependencies.ps1 first."
@@ -108,8 +108,10 @@ function Initialize-Poetry {
     if (-not (Test-Path $PoetryExe)) {
         Write-Information "Poetry CLI was not found in helper environment. Installing Poetry..."
         Invoke-CheckedCommand $PoetryPy @("-m", "pip", "install", "--upgrade", "pip")
-        Invoke-CheckedCommand $PoetryPy @("-m", "pip", "install", "poetry==$PoetryVersion")
     }
+
+    # On every run: an environment made for an older pin moves to this one, a matching install stays.
+    Invoke-CheckedCommand $PoetryPy @("-m", "pip", "install", "poetry==$PoetryVersion")
 
     Invoke-PoetryCommand @("--version")
 }

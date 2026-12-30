@@ -21,7 +21,7 @@ from modules.config import APP_DIR, BATCH_JOBS, EAR_LISTENER, PROCESS_MODE, TWO_
 from modules.memory_guard import BATCH_CHILD_ENV
 from modules.oom_report import DependencyStartFailure
 from modules.ui import _get_input_files, _show_banner, run_init_sequence
-from modules.utils import check_dependencies, one_line, open_private_log, stop_for_lost_parent
+from modules.utils import check_dependencies, log_msg, one_line, open_private_log, stop_for_lost_parent
 
 # The batch's per-file logs sit beside the application, like session_log.txt, never in the launch directory: a
 # folder of tapes shipping logs/<stem>.log as a symlink to ~/.bashrc or ~/.ssh/authorized_keys would otherwise have
@@ -238,7 +238,8 @@ def _restore_in_this_process(files, gpu_name):
     """
     duration = _processing("get_video_duration_sec")
     run_status.begin([duration(path) for path in files])
-    return [path.name for index, path in enumerate(files) if not _restore_tracked(index, path, gpu_name)]
+    with run_status.Heartbeat(log_msg):
+        return [path.name for index, path in enumerate(files) if not _restore_tracked(index, path, gpu_name)]
 
 
 def _restore_tracked(index, path, gpu_name):
