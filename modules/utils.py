@@ -621,9 +621,9 @@ def _draw_bar_line(width, filled_length, info_str, label=""):
     else:
         line_content = f"   [{bar}] {info_str}"
 
-    # Terminal width safety; the run's status follows the bar where it fits (modules/run_status.py)
+    # Terminal width safety; the run's status always shows beside the bar (modules/run_status.py)
     cols = _get_terminal_columns()
-    line_content += run_status.suffix(cols - 1 - len(line_content))
+    line_content = run_status.beside_bar(line_content, f"{label}{info_str}", cols)
     if len(line_content) >= cols:
         line_content = line_content[: cols - 1]
 

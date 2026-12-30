@@ -31,10 +31,10 @@ def test_sigmos_reads_seven_dimensions(registry):
     assert all(math.isfinite(v) for v in scores.values())
 
 
-def test_dnsmos_reads_four_scales(registry):
+def test_dnsmos_reads_its_scales(registry):
     sessions = registry.get("dnsmos", mos_models.load_dnsmos)
     scores = mos_models.dnsmos_scores(sessions, _speechlike())
-    assert set(scores) == {"mos.dnsmos_sig", "mos.dnsmos_bak", "mos.dnsmos_ovrl", "mos.dnsmos_p808"}
+    assert set(scores) == {"mos.dnsmos_sig", "mos.dnsmos_bak", "mos.dnsmos_ovrl", "mos.dnsmos_p808", "mos.dnsmos_gap"}
 
 
 def test_audiobox_reads_four_axes(registry):

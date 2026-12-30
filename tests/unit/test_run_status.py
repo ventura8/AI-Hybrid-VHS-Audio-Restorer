@@ -4,7 +4,7 @@ import io
 
 import pytest
 
-from modules import run_status
+from modules import run_phases, run_status
 
 
 class _Tty(io.StringIO):
@@ -25,26 +25,87 @@ def _tty_stdout(monkeypatch):
     monkeypatch.setattr(run_status, "_RUN", None)
 
 
+def _clock(monkeypatch):
+    """A clock the test moves: both of the module's clocks read it. No run is left over after the test."""
+    monkeypatch.setattr(run_status, "_RUN", None)
+    now = [1000.0]
+    monkeypatch.setattr(run_status.time, "time", lambda: now[0])
+    monkeypatch.setattr(run_status.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(run_status.ACTIVITY, "clock", lambda: now[0])
+    monkeypatch.setattr(run_phases.Phases.__init__, "__defaults__", (run_phases.FOUR_STEPS, lambda: now[0]))
+    return now
+
+
 @pytest.mark.usefixtures("tty")
-def test_a_file_moves_by_its_steps_and_its_stage_bar():
-    run_status.begin([100.0, 300.0])
+def test_a_file_moves_by_the_time_its_phases_take(monkeypatch):
+    now = _clock(monkeypatch)
+    run_status.begin([1000.0])
     run_status.begin_file(0)
-    assert run_status._RUN.fraction() == 0.0
     run_status.note_log("  [Step 2/4] Denoise...")
-    run_status.note_percent(50.0)
-    assert run_status._RUN.file_fraction() == pytest.approx(0.375)
-    assert run_status._RUN.fraction() == pytest.approx(100 * 0.375 / 400)
+    now[0] += 60.0
+    early = run_status._RUN.fraction()
+    now[0] += 60.0
+    late = run_status._RUN.fraction()
+    assert 0.2 < early < 0.4 < late < 0.8
 
 
 @pytest.mark.usefixtures("tty")
-def test_a_finished_file_counts_whole():
+def test_two_pass_no_longer_sits_at_half_with_an_eta_like_the_elapsed_time(monkeypatch):
+    now = _clock(monkeypatch)
+    run_status.begin([1000.0])
+    run_status.begin_file(0)
+    with run_status.stage("pass 1"):
+        now[0] += 40.0
+    run_status.note_log("[Step 2/4]")
+    with run_status.stage("incumbent render"):
+        run_status.note_percent(100.0)
+        now[0] += 120.0
+    left = run_status._RUN.left_s()
+    assert left == pytest.approx(385.0, rel=0.04)
+    with run_status.stage("incumbent alternates"):
+        now[0] += 170.0
+    with run_status.stage("group incumbent gate"):
+        now[0] += 130.0
+    assert run_status._RUN.left_s() == pytest.approx(85.0, rel=0.04)
+    assert run_status._RUN.fraction() > 0.8
+
+
+@pytest.mark.usefixtures("tty")
+def test_a_single_pass_after_two_pass_goes_by_its_steps():
+    run_status.begin([100.0])
+    run_status.begin_file(0)
+    with run_status.stage("pass 1"):
+        assert run_status._RUN.two_pass
+    run_status.end_two_pass()
+    run_status.note_log("[Step 3/5] Denoising Background...")
+    assert run_status._RUN.phases.names()[-1] == "step 5"
+    assert run_status._activity() == "Denoising Background"
+
+
+@pytest.mark.usefixtures("tty")
+def test_the_total_never_goes_back(monkeypatch):
+    now = _clock(monkeypatch)
+    run_status.begin([1000.0])
+    run_status.begin_file(0)
+    now[0] += 100.0
+    before = run_status._RUN.fraction()
+    monkeypatch.setattr(run_status._RUN, "left_s", lambda: 1e6)
+    assert run_status._RUN.fraction() == before
+
+
+@pytest.mark.usefixtures("tty")
+def test_the_files_still_to_come_count(monkeypatch):
+    now = _clock(monkeypatch)
     run_status.begin([100.0, 300.0])
     run_status.begin_file(0)
-    run_status.note_log("[Step 2/4]")
+    now[0] += 20.0
     run_status.end_file()
+    waiting = run_status._RUN.left_s()
+    assert waiting == pytest.approx(300.0 * run_status._RUN.pace_s)
     run_status.begin_file(1)
-    assert run_status._RUN.fraction() == pytest.approx(0.25)
     assert "files 1/2" in run_status.line()
+    run_status.end_file()
+    assert run_status._RUN.fraction() == 1.0
 
 
 @pytest.mark.usefixtures("tty")
@@ -86,6 +147,7 @@ def test_a_child_publishes_and_the_parent_reads_the_batch(tmp_path, monkeypatch)
     monkeypatch.setenv(run_status.PROGRESS_ENV, str(progress))
     run_status.begin([60.0])
     run_status.begin_file(0)
+    monkeypatch.setattr(run_status._RUN, "shown", 0.5)
     run_status.note_log("[Step 3/4]")
     assert run_status.read_fraction(progress) == pytest.approx(0.5)
     monkeypatch.setattr(run_status, "_RUN", None)

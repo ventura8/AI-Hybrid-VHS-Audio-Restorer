@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from modules import defect_impulses
+from modules import defect_impulses, run_status
 from modules.ear import window_pool
 
 CLICK_BLOCK_S = 20.0
@@ -14,7 +14,7 @@ def scan(signal, rate, offset_db, source_start):
     jobs = _jobs(len(signal), rate, offset_db, source_start)
     found = window_pool.run(block_clicks, [signal], jobs)
     if found is None:
-        found = (block_clicks([signal[low:high]], extra) for low, high, extra in jobs)
+        found = run_status.counted((block_clicks([signal[low:high]], extra) for low, high, extra in jobs), len(jobs))
     return [click for clicks in found for click in clicks]
 
 

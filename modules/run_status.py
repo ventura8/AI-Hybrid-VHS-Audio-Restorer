@@ -4,61 +4,85 @@ The user (2026-12-01): "when processing: always show at the bottom statistics (e
 (single file, batch)". One state per process:
 
 - a single run (one file, or files one after another) weighs each file by its media length; inside a file the
-  pipeline's `[Step n/m]` lines (`log_msg`) and each stage's progress bar (`draw_progress_bar`) say how far it is;
+  pipeline's `[Step n/m]` lines (`log_msg`), two-pass's stages (`two_pass_timing`) and each progress bar
+  (`draw_progress_bar`) say how far it is;
 - a batch child writes its file's fraction to `$AI_RESTORE_PROGRESS_FILE` (its stdout is a log, so it draws nothing);
   the parent reads every child's file each second and draws one line for the whole batch.
 
 The line is appended to every progress bar and redrawn as the console's last line after every log message, so it
-stays at the bottom. ETA is the elapsed time scaled by what is left, shown once 1 % is done.
+stays at the bottom. ETA is what the phases still to come cost at this machine's pace (`run_phases.py`), shown
+once 1 % is done. `Heartbeat` keeps the line moving, and the log written, whatever a step says.
 """
 
 import os
 import re
+import shutil
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from modules import run_phases
+from modules.run_phases import format_duration
 
 PROGRESS_ENV = "AI_RESTORE_PROGRESS_FILE"
 STEP_RE = re.compile(r"\[Step (\d+)/(\d+)\]")
 MIN_ETA_FRACTION = 0.01
 POLL_S = 1.0
-
-
-def format_duration(seconds):
-    """`H:MM:SS`."""
-    seconds = max(0, int(seconds))
-    return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
+# A file still running never shows more than this.
+MAX_RUNNING = 0.99
+# A progress line is logged this often, always; a progress bar counts as moving for `BAR_QUIET_S`.
+PROGRESS_S = 60.0
+BAR_QUIET_S = 3.0
+STAGE_TEXT = {
+    "pass 1": "Analysing the tape",
+    "incumbent render": "Restoring the whole tape",
+    "planned hiss versions": "Making the versions with less hiss",
+    "incumbent alternates": "Restoring the other versions",
+    "group regions": "Cutting the versions",
+    "group incumbent gate": "Comparing the versions",
+    "cluster gates": "Checking the choices",
+    "whole-file check": "Checking the whole tape",
+    "whole-file stitch": "Joining the chosen parts",
+    "stitch": "Joining the chosen parts",
+    "sync and mux": "Syncing and writing the video",
+}
+ACTIVITY = run_phases.Activity()
+_SEEN = {"log": 0.0, "bar": float("-inf")}
 
 
 @dataclass
 class Run:
-    """One process's run: the media seconds of every file, what is done, and where the current file stands."""
+    """One process's run: the media seconds of every file, what is done, and the current file's phases."""
 
     durations: list
     started: float = field(default_factory=time.time)
     done_s: float = 0.0
     files_done: int = 0
     current_s: float = 0.0
-    step: int = 0
-    steps: int = 4
-    step_percent: float = 0.0
+    phases: run_phases.Phases | None = None
+    two_pass: bool = False
+    step_text: str = "Preparing"
+    pace_s: float = sum(cost for _name, cost in run_phases.TWO_PASS)
+    shown: float = 0.0
 
-    @property
-    def total_s(self):
-        """Every file's media seconds, with a safe denominator for an empty run."""
-        return float(sum(self.durations)) or 1.0
-
-    def file_fraction(self):
-        """How far the current file is: its finished steps plus the running stage's share."""
-        if self.step <= 0:
-            return 0.0
-        return min(1.0, (self.step - 1 + self.step_percent / 100.0) / max(1, self.steps))
+    def left_s(self):
+        """The seconds the run still needs: the current file's phases, then the files after it at the same pace."""
+        waiting = max(0.0, sum(self.durations) - self.done_s - self.current_s)
+        if self.phases is None:
+            return waiting * self.pace_s
+        return self.phases.left() + waiting * self.phases.whole()
 
     def fraction(self):
-        """How far the whole run is, by media seconds."""
-        return min(1.0, (self.done_s + self.current_s * self.file_fraction()) / self.total_s)
+        """How far the whole run is, by time; it never goes back."""
+        left = self.left_s()
+        if left <= 0.0:
+            return 1.0
+        elapsed = max(0.0, time.time() - self.started)
+        self.shown = max(self.shown, min(MAX_RUNNING, elapsed / (elapsed + left)))
+        return self.shown
 
 
 _RUN = None
@@ -68,7 +92,7 @@ _LOCK = threading.Lock()
 def begin(durations):
     """Starts the run's state for files of these media lengths (seconds; an unknown length counts as 1)."""
     global _RUN
-    _RUN = Run([float(d) if d and d > 0 else 1.0 for d in durations])
+    _RUN = Run([float(d) if d and d > 0 else 1.0 for d in durations], started=time.time())
 
 
 def active():
@@ -80,25 +104,74 @@ def begin_file(index):
     """The run's file `index` (0-based) starts."""
     if _RUN is not None:
         _RUN.current_s = _RUN.durations[index] if index < len(_RUN.durations) else 1.0
-        _RUN.step, _RUN.step_percent = 0, 0.0
+        _RUN.phases, _RUN.two_pass, _RUN.step_text = run_phases.Phases(_RUN.current_s), False, "Preparing"
 
 
 def end_file():
     """The current file is finished (restored, skipped or failed)."""
     if _RUN is not None:
+        if _RUN.phases is not None:
+            _RUN.pace_s = _RUN.phases.whole()
         _RUN.done_s += _RUN.current_s
         _RUN.files_done += 1
-        _RUN.current_s, _RUN.step, _RUN.step_percent = 0.0, 0, 0.0
+        _RUN.current_s, _RUN.phases = 0.0, None
         _publish()
+
+
+def _phases():
+    """The current file's phases, or None."""
+    return _RUN.phases if _RUN is not None else None
 
 
 def note_log(message):
-    """Reads a `[Step n/m]` log line: the current file entered step n of m."""
+    """Reads a `[Step n/m]` log line: the current file entered step n of m. Two-pass goes by its own stages."""
     match = STEP_RE.search(str(message))
-    if _RUN is not None and match:
-        _RUN.step, _RUN.steps, _RUN.step_percent = int(match.group(1)), int(match.group(2)), 0.0
-        _RUN.step = max(1, min(_RUN.step, _RUN.steps))
-        _publish()
+    phases = _phases()
+    if phases is None or not match:
+        return
+    _RUN.step_text = STEP_RE.split(str(message))[-1].strip(" .") or _RUN.step_text
+    if not _RUN.two_pass:
+        _enter_step(phases, int(match.group(1)), int(match.group(2)))
+    _publish()
+
+
+def _enter_step(phases, number, count):
+    plan = run_phases.STEP_PLANS.get(count, run_phases.FOUR_STEPS)
+    if phases.plan is not plan:
+        phases.replan(plan)
+    phases.step(max(1, min(number, len(plan) - 1)))
+
+
+@contextmanager
+def stage(label):
+    """A two-pass stage (`two_pass_timing.stage`) runs: the status line names it and the file's phases time it."""
+    phases = _phases()
+    if phases is not None:
+        _enter_two_pass(phases)
+        phases.begin(label)
+    try:
+        with ACTIVITY.stage(STAGE_TEXT.get(label, label.capitalize())):
+            yield
+    finally:
+        if phases is not None:
+            phases.end(label)
+
+
+def _enter_two_pass(phases):
+    if not _RUN.two_pass:
+        _RUN.two_pass = True
+        phases.replan(run_phases.TWO_PASS)
+
+
+def end_two_pass():
+    """Two-pass is over: a single pass that follows it goes by its steps again."""
+    if _RUN is not None:
+        _RUN.two_pass = False
+
+
+def counted(items, total):
+    """`items`, counted on the status line as the running stage's parts."""
+    return ACTIVITY.counted(items, total)
 
 
 def after_log(message, printed):
@@ -110,9 +183,10 @@ def after_log(message, printed):
 
 def note_percent(percent):
     """The running stage's own progress bar stands at `percent`."""
-    if _RUN is not None:
-        _RUN.step = max(_RUN.step, 1)
-        _RUN.step_percent = max(0.0, min(100.0, float(percent)))
+    _SEEN["bar"] = time.monotonic()
+    phases = _phases()
+    if phases is not None:
+        phases.bar(max(0.0, min(100.0, float(percent))))
         _publish()
 
 
@@ -127,7 +201,7 @@ def _publish():
 
 
 def line(fraction=None, started=None, counts=None):
-    """The status text: `Total 37% | files 2/5 | elapsed 0:05:02 | ETA 0:08:31` (the run's own state by default)."""
+    """The status text: `Total 37.0% | files 2/5 | elapsed 0:05:02 | ETA 0:08:31` (the run's own state by default)."""
     run = _RUN
     fraction = run.fraction() if fraction is None else fraction
     started = run.started if started is None else started
@@ -135,6 +209,11 @@ def line(fraction=None, started=None, counts=None):
     elapsed = time.time() - started
     eta = format_duration(elapsed * (1.0 - fraction) / fraction) if fraction >= MIN_ETA_FRACTION else "--:--:--"
     return f"Total {fraction:5.1%} | files {done}/{total} | elapsed {format_duration(elapsed)} | ETA {eta}"
+
+
+def _activity():
+    """What the run is doing now, in words."""
+    return ACTIVITY.text(_RUN.step_text if _RUN is not None else "")
 
 
 def suffix(room):
@@ -145,6 +224,15 @@ def suffix(room):
     return text if len(text) <= room else ""
 
 
+def beside_bar(bar, short, columns):
+    """The bar's line with the run's status after it; on a console too narrow for both, the status with the bar's
+    label and numbers (`short`) in place of its drawing, so the total and the ETA always show."""
+    if not (active() and console()):
+        return bar
+    status = suffix(columns - 1 - len(bar))
+    return bar + status if status else f"   {line()} | {short}"
+
+
 def console():
     """Whether stdout is a terminal (a batch child's stdout is its log file: it draws nothing)."""
     return bool(getattr(sys.stdout, "isatty", lambda: False)())
@@ -153,7 +241,12 @@ def console():
 def redraw():
     """The status as the console's last line (no newline): the next print clears it first."""
     if active() and console():
-        _write(line())
+        _write(_fitted(f"{line()} | {_activity()}"))
+
+
+def _fitted(text):
+    """`text` cut to one console line: a wrapped one could not be cleared."""
+    return text[: max(20, shutil.get_terminal_size((80, 20)).columns - 5)]
 
 
 def _write(text):
@@ -223,3 +316,39 @@ class BatchStatus:
         """The batch's line at the bottom of the console."""
         if console():
             _write(self.batch.line())
+
+
+class Heartbeat:
+    """Keeps every step visible: the status line is redrawn every `POLL_S`, unless a progress bar draws it
+    (`beside_bar`), and a progress line goes through `log` every `PROGRESS_S`, always (the user, 2026-12-30)."""
+
+    def __init__(self, log):
+        self.log = log
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, name="run-heartbeat", daemon=True)
+
+    def __enter__(self):
+        _SEEN["log"] = time.monotonic()
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join(timeout=5 * POLL_S)
+        return False
+
+    def _loop(self):
+        while not self._stop.wait(POLL_S):
+            self.tick()
+
+    def tick(self):
+        """One look at the run."""
+        if _phases() is None:
+            return
+        _publish()
+        now = time.monotonic()
+        if now - _SEEN["log"] >= PROGRESS_S:
+            _SEEN["log"] = now
+            self.log(f"  [Progress] {_activity()} | {line()}")
+        elif now - _SEEN["bar"] >= BAR_QUIET_S:
+            redraw()

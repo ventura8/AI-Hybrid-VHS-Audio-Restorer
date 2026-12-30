@@ -6686,6 +6686,28 @@ Limits, measured on the hunt clips and on synthetic 15 s material (hiss at
   held 15 s reads +52 dB over the hiss at its partials) and subtracted, as
   the window pick does on such material.
 
+## Progress, Elapsed Time and ETA
+
+The last console line shows the whole run and what it is doing:
+
+```text
+Total 62.0% | files 0/1 | elapsed 0:35:10 | ETA 0:21:33 | Comparing the versions, ...
+```
+
+- **The percentage and the ETA go by time** (`modules/run_phases.py`). Every
+  phase has an expected cost per second of tape, and each finished phase
+  corrects this machine's pace. Until v1.6.0 the four steps counted the same.
+  Two-pass spends nearly all of its time in step 2, so the total stayed near
+  50 % and the ETA equalled the elapsed time.
+- The first minutes are the least certain, above all on a machine much slower
+  than the one the costs were measured on (an RTX 5090).
+- **It always shows** (`run_status.Heartbeat`). The line is redrawn every
+  second, and beside a progress bar the total and the ETA stay: on a narrow
+  console the bar gives up its drawing for them. Every 60 s a `[Progress]` line
+  is also printed and logged, with the parts done where they can be counted.
+
+None of this reads or changes the audio.
+
 ## Event Log
 
 `AI_RESTORE_EVENT_LOG=<dir>` in the environment (not a `config.yaml` key)

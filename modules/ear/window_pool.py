@@ -19,6 +19,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from modules import run_status
+
 MAX_WORKERS = 12
 MIN_JOBS = 48
 WORKER_RAM_GB = 0.8
@@ -70,7 +72,7 @@ def run(function, arrays, jobs):
 def _mapped(pool, tasks):
     """The tasks' results in order, or None when the pool broke."""
     try:
-        return list(pool.map(_work, tasks, chunksize=2))
+        return list(run_status.counted(pool.map(_work, tasks, chunksize=2), len(tasks)))
     except (BrokenProcessPool, MemoryError) as exc:
         _give_up(exc)
         return None

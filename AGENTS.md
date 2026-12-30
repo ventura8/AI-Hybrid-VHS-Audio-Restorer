@@ -418,6 +418,20 @@ same fault and is skipped past 2^23 samples. A new cathar stage is checked on an
 hour-long file first (`docs/configuration.md`, "Which stages hold on a long
 tape").
 
+## Progress and ETA
+
+The status line's percentage and ETA go by the time phases take
+(`modules/run_phases.py`), never by counting `[Step n/4]`: two-pass is nearly
+all step 2, which held the total at 50 % and the ETA equal to the elapsed time
+(the user, 2026-12-30: "mostly they are the same"). Every step shows progress
+("add progress lines to all silent steps", then "show it always"):
+`run_status.Heartbeat` logs a line every 60 s, and the status stays beside a
+progress bar at any console width. A new two-pass stage takes `@timed(label)`,
+a name in `run_status.STAGE_TEXT` and, when it is long, a cost in
+`run_phases.TWO_PASS`; a loop over many parts goes through
+`run_status.counted`. See `docs/configuration.md`, "Progress, Elapsed Time and
+ETA".
+
 ## Diagnostics
 
 Better Stack reporting is on by default since v1.5.2 (the user,
@@ -1026,7 +1040,7 @@ ______________________________________________________________________
     (`poetry install --with dev`).
 - **CUDA Runtime Stack**: Preserve NVIDIA CUDA 13.2 runtime stack compatibility.
 - **Locking**: lock with the repository's Poetry
-  (`.venv/bin/python -m poetry lock`, 2.5.3 like CI and the installers); it
+  (`.venv/bin/python -m poetry lock`, 2.5.4 like CI and the installers); it
   takes seconds. The torch, torchvision, torchaudio, audio-separator and
   onnxruntime pairs keep exactly complementary `sys_platform` markers, and the
   `nvidia-cublas`, `nvidia-cuda-nvrtc` and `nvidia-cusparse` pins follow the
@@ -1036,7 +1050,7 @@ ______________________________________________________________________
   poetry-runtime-and-ci skill, "Markers That Keep the Lock Fast").
 - **Venvs Renders Use**: never run Poetry with
   `POETRY_VIRTUALENVS_CREATE=false` through one (lock in a throwaway venv
-  holding only Poetry 2.5.3), and unlink a worktree's junctions with
+  holding only Poetry 2.5.4), and unlink a worktree's junctions with
   `cmd /c rmdir` before `git worktree remove`, which on Windows deletes
   through them (2026-12-08: 13 dists gone from the main `.venv`, twice; the
   poetry-runtime-and-ci skill, "Worktree Junctions and the Venvs Renders
