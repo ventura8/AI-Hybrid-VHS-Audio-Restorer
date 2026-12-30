@@ -667,9 +667,15 @@ def draw_progress_bar(percent, label="", width=20, elapsed_sec=None, media_sec=N
     _draw_bar_line(width, filled_length, info_str, final_label)
 
 
+# A percentage as a command prints it, and the lines this app draws itself: a child process of ours restarts its
+# bar at every small step, so its percentage says nothing about the whole child.
+PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)%\s*[|:]")
+OWN_LINE_RE = re.compile(r"\]\s+\d+\.\d%|\bTotal \d+\.\d%")
+
+
 def _parse_tqdm_progress(line, tqdm_re):
     """Parses TQDM progress lines, returning only the percentage for our own bar."""
-    match = tqdm_re.search(line)
+    match = None if OWN_LINE_RE.search(line) else tqdm_re.search(line)
     if not match:
         return None, None
 
@@ -845,8 +851,7 @@ def _run_command_once(cmd, env, description, total_duration, timeout):
     )
 
     duration = max(0.1, total_duration) if total_duration else None
-    tqdm_re = re.compile(r"(\d+)%\s*[|:]")
-    drain = functools.partial(_drain_process_output, process, start_time, duration, description, tqdm_re)
+    drain = functools.partial(_drain_process_output, process, start_time, duration, description, PERCENT_RE)
     output_buffer = process_watchdog.watched(process, cmd, timeout, drain, _active_processes.discard)
     _finish_command(process, cmd, description, start_time, duration, output_buffer)
     return "".join(output_buffer)

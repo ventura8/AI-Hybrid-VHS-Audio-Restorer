@@ -432,6 +432,10 @@ a name in `run_status.STAGE_TEXT` and, when it is long, a cost in
 `run_status.counted`. See `docs/configuration.md`, "Progress, Elapsed Time and
 ETA".
 
+A child process of ours (a preset render) prints its own bars, which restart at
+every small step: `utils.OWN_LINE_RE` keeps them out of the parent's bar and
+ETA (v1.6.1: they held the bar near 0 % and the ETA at 12 minutes).
+
 ## Diagnostics
 
 Better Stack reporting is on by default since v1.5.2 (the user,

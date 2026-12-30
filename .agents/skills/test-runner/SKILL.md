@@ -70,6 +70,10 @@ poetry run python tests/tooling/quality_gate.py
 
 ## Tool Quirks That Cost Time
 
+- pytest dying at once with a segmentation fault in `torch.cuda.is_available`
+  (2026-12-30, driver 621.47, Android emulators and other apps on the card) is
+  the driver, not the code: a bare `import torch` check crashes too, in spells
+  of a minute or so. Check that first, then run the tests again.
 - **A Python wrapper that calls `pytest.main` needs a main guard on Windows.**
   Without `if __name__ == "__main__":`, every `ProcessPoolExecutor` worker a
   test starts re-imports the wrapper and runs its own pytest; the pool breaks
