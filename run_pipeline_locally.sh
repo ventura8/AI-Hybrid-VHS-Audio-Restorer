@@ -56,9 +56,11 @@ echo "==> Step 5: Run Ruff"
 invoke_poetry run ruff check modules tests restore_audio_hybrid.py scripts/apply_patches.py
 
 echo "==> Step 6: Run Black (format check)"
+python_files=()
 while IFS= read -r -d '' python_file; do
-    invoke_poetry run black --check "$python_file"
+    python_files+=("$python_file")
 done < <(git ls-files -z '*.py')
+invoke_poetry run black --check "${python_files[@]}"
 
 echo "==> Step 7: Run isort (import ordering check)"
 (export PYTHONUTF8=1; invoke_poetry run isort --check-only --diff modules tests restore_audio_hybrid.py scripts/apply_patches.py)

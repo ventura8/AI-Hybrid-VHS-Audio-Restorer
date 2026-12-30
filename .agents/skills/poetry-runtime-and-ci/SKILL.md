@@ -313,6 +313,14 @@ On a Linux machine reached over SSH, Poetry can wait forever on the desktop
 keyring (2026-12-27, an install that never started). Set
 `PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring` for the command.
 
+## The Main Check's Time Limit
+
+On 2026-12-30 the main CI job was cancelled at its 60 minute limit with
+three quarters of the tests run and none failed: apt took 19 minutes for
+ffmpeg. The job also started Black once per file, 13 minutes; one start for
+every file takes seconds. The limit is now 90 minutes. A cancelled job with
+no failed step means the limit: read the step times before the tests.
+
 ## The WebGPU Plugin's Pin
 
 `onnxruntime-ep-webgpu` (`ml` group, v1.6.0) has no dependencies and registers
