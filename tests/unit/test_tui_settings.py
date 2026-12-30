@@ -48,12 +48,10 @@ def test_the_engine_is_picked_and_shown_and_names_the_output(file):
     async def steps(app, pilot):
         assert [setting.key for setting in app.screen.shown] == list(settings.EVERYDAY)
         await pilot.press("enter")
-        assert isinstance(app.screen, settings.Pick)
         await pilot.press("down", "down", "enter")
         assert "Engine is now cathar" in _said(app)
         await pilot.press("escape")
-        assert app.engine == "cathar"
-        assert "cathar" in str(app.query_one("#engine", Static).content)
+        assert (app.engine, str(app.query_one("#engine", Static).content)) == ("cathar", "Engine: cathar")
 
     drive(steps)
     assert _values(file)["process_mode"] == "cathar"

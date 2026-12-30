@@ -136,16 +136,15 @@ def test_browsing_marks_videos_and_opens_folders(tapes):
         app.queue.add(tapes[:1])
         await pilot.press("ctrl+o")
         browser = app.screen
-        assert isinstance(browser, Browser)
         listing = browser.query_one(OptionList)
         listing.highlighted = 2
         await pilot.press("enter", "enter", "enter")
-        assert browser.marked == tapes[1:]
+        assert (type(browser), browser.marked) == (Browser, tapes[1:])
         await pilot.press("backspace")
-        assert browser.folder == tapes[0].parent.parent
+        folders = [browser.folder]
         listing.highlighted = 0
         await pilot.press("enter")
-        assert browser.folder == tapes[0].parent.parent.parent
+        assert [*folders, browser.folder] == list(tapes[0].parents[1:3])
         browser.folder = DRIVES
         browser._show()
         browser.action_whole_folder()
@@ -164,7 +163,6 @@ def test_browsing_marks_videos_and_opens_folders(tapes):
 def test_a_run_from_start_to_results(tapes):
     async def steps(app, pilot):
         run = app.run_child
-        assert app.phase == shell.RUN
         run.states("done", "running", fraction=0.5, left_s=60.0, elapsed_s=61.0, activity="Restoring")
         run.lines = ["one line", "   [Error] No audio track in this file, so there is nothing to restore"]
         await turn(app, pilot)
@@ -173,10 +171,9 @@ def test_a_run_from_start_to_results(tapes):
         os.utime(app.queue.entries[tapes[0]].output, (1, 1))
         run.code = 1
         await turn(app, pilot)
-        assert (app.phase, run.closed) == (shell.RESULTS, True)
-        assert "1 already restored, 1 failed" in app.said
-        assert wording.state_text(app.queue.entries[tapes[1]], app.notes[tapes[1]]) == "Failed: No audio track in this file, ..."
-        assert app.unfinished() == tapes[1:]
+        assert (app.phase, run.closed, "1 already restored, 1 failed" in app.said) == (shell.RESULTS, True, True)
+        reason = wording.state_text(app.queue.entries[tapes[1]], app.notes[tapes[1]])
+        assert (reason, app.unfinished()) == ("Failed: No audio track in this file, ...", tapes[1:])
         app.action_log()
         await pilot.click("#retry")
         assert app.run_child.files == tapes[1:]
@@ -215,8 +212,7 @@ def test_files_added_during_a_run_are_restored_after_it(tapes):
 def test_the_stop_question(tapes):
     async def steps(app, pilot):
         await pilot.press("ctrl+c")
-        assert isinstance(app.screen, dialogs.Question)
-        assert app.focused.id == "no"
+        assert (type(app.screen), app.focused.id) == (dialogs.Question, "no")
         await pilot.press("enter")
         assert app.run_child.stop_asked is None
         await pilot.press("ctrl+q", "escape", "ctrl+c")

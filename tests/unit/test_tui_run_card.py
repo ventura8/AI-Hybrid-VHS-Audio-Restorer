@@ -43,16 +43,19 @@ def drive(steps, monkeypatch, size=(120, 30)):
     asyncio.run(session())
 
 
+def _starts(app):
+    """The first step's name and every fact, as the card shows them."""
+    return {_text(app, "#steps")[:22], *_text(app, "#facts").splitlines()}
+
+
 def test_it_opens_small_and_expands_with_a_key_and_a_click(monkeypatch):
     async def steps(app, pilot, card):
-        assert not app.query_one("#details").display
-        assert "Show details (F3)" in _text(app, "#more")
+        assert (app.query_one("#details").display, _text(app, "#more")) == (False, "[+] Show details (F3)")
         small = card.size.height
         await pilot.press("f3")
         await pilot.pause()
         assert card.size.height > small
-        assert "[x] Analysing the tape" in _text(app, "#steps")
-        assert "2.0 times playing speed" in _text(app, "#facts")
+        assert {"[x] Analysing the tape", "Speed        2.0 times playing speed"} <= _starts(app)
         await pilot.click("#more")
         assert not card.expanded
 
