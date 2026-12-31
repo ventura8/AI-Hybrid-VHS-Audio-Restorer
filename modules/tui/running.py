@@ -165,7 +165,9 @@ class RunningShell(Shell):
 
     def _settle(self, run, stopped, code=None):
         """Every file of the run gets its last state: one the child never finished was stopped, or lost with it."""
-        ends = ENDS_WHEN_STOPPED if stopped else ENDS_WHEN_LOST if code else ENDS_WHEN_WELL
+        ends = ENDS_WHEN_LOST if code else ENDS_WHEN_WELL
+        if stopped:
+            ends = ENDS_WHEN_STOPPED
         for entry in map(self.queue.entries.get, self.queue.given):
             entry.state = ends.get(entry.state, entry.state)
             entry.state = _done_state(entry, run.started)

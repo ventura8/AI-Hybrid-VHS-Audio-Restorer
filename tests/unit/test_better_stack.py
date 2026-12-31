@@ -182,10 +182,18 @@ def test_two_pass_outcome_is_catalogued_numbers_only(sent):
     assert {name: row[name] for name in counts} == counts
 
 
+def _join_all(workers):
+    """A thread left running sends its queued events into the next test's list (macOS, 2026-12-31)."""
+    for worker in workers:
+        worker.join(timeout=10)
+    assert not any(worker.is_alive() for worker in workers)
+
+
 def test_a_hanging_service_never_holds_the_run(sent, monkeypatch):
     """200 events against a host that never answers: none waits, and the exit is bounded."""
     release = threading.Event()
     monkeypatch.setattr(bs, "_send", lambda *_item: release.wait(30) and 202)
+    before = set(threading.enumerate())
     started = time.monotonic()
     with bs.session("auto", True):
         for _ in range(200):
@@ -193,6 +201,7 @@ def test_a_hanging_service_never_holds_the_run(sent, monkeypatch):
         assert time.monotonic() - started < 1.5
     assert time.monotonic() - started < 6
     release.set()
+    _join_all(set(threading.enumerate()) - before)
 
 
 @pytest.mark.parametrize(
