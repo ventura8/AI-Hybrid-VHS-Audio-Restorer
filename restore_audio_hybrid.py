@@ -449,7 +449,7 @@ def _restore_in_child(video_path, log_dir, alone=False, retry=False):
     run_report.file_state(video_path, run_report.RUNNING)
     with open_private_log(log_path, truncate=True) as log:
         code = _launch_child(video_path, log_dir, alone, log, name)
-    run_report.result(video_path, code == 0)
+    run_report.result(video_path, code == 0, run_report.reason_in(log_path))
     state = "done  " if code == 0 else f"FAILED ({code})"
     _say(f"[Batch] {state} {name} in {time.time() - started:.0f} s (log: {log_path})")
     return code

@@ -6,7 +6,7 @@ from textual import events
 from textual.widgets import DataTable, Input, Static
 
 from modules import path_drop
-from modules.config import APP_DIR, CONFIG_FILE_NAME, INPUT_DIR, LOADED_CONFIG_PATH
+from modules.config import INPUT_DIR, config_to_edit
 from modules.config_edit import ConfigFile, Refused
 
 from . import dialogs
@@ -165,7 +165,7 @@ class RestorerApp(RunningShell):
     def action_settings(self):
         """The settings, unless a run is on: its later files would start with other ones."""
         try:
-            file = ConfigFile(LOADED_CONFIG_PATH or APP_DIR / CONFIG_FILE_NAME)
+            file = ConfigFile(config_to_edit())
         except Refused as exc:
             self.say(str(exc), warn=True)
             return

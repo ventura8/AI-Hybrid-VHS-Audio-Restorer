@@ -142,3 +142,19 @@ def test_every_number_shown_and_typed_back_restores_the_shipped_bytes(copy):
     numbers = [item for item in copy.all() if isinstance(copy.content.get(item.key), (int, float))]
     texts = {copy._changed(item.key, typed(str(item.value).lower())) for item in numbers}
     assert (len(numbers) > 100, texts) == (True, {copy.text})
+
+
+def test_a_malformed_table_and_a_number_past_every_float_are_refused(copy):
+    with pytest.raises(Refused, match="two_pass_control_table"):
+        copy.change("two_pass_control_table", "invalid")
+    with pytest.raises(Refused, match="too large"):
+        copy.change("enhance_tau", 10**400)
+    assert copy.path.read_bytes() == SHIPPED.read_bytes()
+
+
+def test_the_file_to_edit_is_the_one_the_next_run_reads(tmp_path, monkeypatch):
+    monkeypatch.delenv(config_edit.config.CONFIG_ENV, raising=False)
+    monkeypatch.chdir(tmp_path)
+    assert config_edit.config.config_to_edit() == SHIPPED
+    (tmp_path / "config.yaml").write_text("{}", encoding="utf-8")
+    assert config_edit.config.config_to_edit() == (tmp_path / "config.yaml").resolve()

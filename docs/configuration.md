@@ -4686,7 +4686,8 @@ the chunk's samples at or over T are written back over the copy
 (`modules/cathar_declip_confined.py`). A file clipped everywhere is one
 chunk, the whole file. The confined runner writes the chunk and splices
 the result in blocks, using RF64 for a chunk too large for RIFF. This
-does not create new safe cuts for SPADE. `detected` (either key) keeps
+does not create new safe cuts for SPADE. `detected` (either key) and
+`cathar_declip_method: social`, for which no identity is proven, keep
 the usual runner. The stage cache keys the command and the input only:
 render the proof in fresh work folders.
 

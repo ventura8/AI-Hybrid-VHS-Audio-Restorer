@@ -128,6 +128,13 @@ def test_confined_runner_only_under_always_with_a_fixed_threshold(monkeypatch, e
     assert (cathar._confined_runner(base, threshold) is not base) is wrapped
 
 
+def test_the_social_method_keeps_the_whole_file(monkeypatch):
+    monkeypatch.setattr(cathar, "CATHAR_DECLIP_CONFINED", True)
+    monkeypatch.setattr(cathar, "CATHAR_DECLIP_MODE", "always")
+    monkeypatch.setattr(config, "CATHAR_DECLIP_METHOD", "social")
+    assert cathar._confined_runner("base", 0.95) == "base"
+
+
 def test_the_declip_step_takes_the_confined_runner(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setattr(cathar, "_confined_runner", lambda runner, threshold: seen.setdefault("args", (runner, threshold)) and "runner")

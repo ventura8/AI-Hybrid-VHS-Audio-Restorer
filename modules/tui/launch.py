@@ -70,9 +70,12 @@ def _show(app_class, argv, environ):
 
 
 def _take_over(app, paths, no_pause):
-    """The interface broke down: the plain console goes on with the files that are not restored yet."""
+    """The interface broke down: the plain console goes on with the files that are not restored yet, if any."""
     print(">> The text interface stopped working. Going on in the plain console (AI_RESTORE_TUI=0 always uses it).")
-    left = [str(path) for path in app.unfinished()] or paths
+    # An empty list of files: it broke down before it took them.
+    left = list(map(str, app.unfinished())) if len(app.queue) else paths
+    if len(app.queue) > len(left) == 0:
+        return 0
     return PlainConsole([*left, *([exit_pause.NO_PAUSE_FLAG] if no_pause else [])], fresh=True)
 
 

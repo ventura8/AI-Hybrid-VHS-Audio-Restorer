@@ -16,13 +16,16 @@ from pathlib import Path
 
 import yaml
 
-from . import batch_jobs, config
+from . import batch_jobs, config, control_table
 
 Setting = namedtuple("Setting", "key value")
 _SCALARS = (bool, int, float, str)
 _RULER = re.compile(r"^#\s*[-=]{5,}\s*$")
 _TOPIC = re.compile(r"^#\s*'?[a-z][a-z0-9]*(?:_[a-z0-9]+)+'?\s*(?:\(.*|:.*)$")
 _VALUE = r"(?P<value>\"[^\"]*\"|'[^']*'|[^\s#][^#\r\n]*?)?"
+
+
+TABLE = "two_pass_control_table"
 
 
 class Refused(ValueError):
@@ -35,11 +38,20 @@ def _line(key):
 
 
 def judged(user_config):
+    """`_judged`; Refused for a number no float can hold."""
+    try:
+        return _judged(user_config)
+    except OverflowError as exc:
+        raise Refused("A number is too large") from exc
+
+
+def _judged(user_config):
     """The settings the app would run with for a parsed file, and the warnings it would print."""
     settings, printed = config.default_settings(), io.StringIO()
     with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
         config.apply_user_config(settings, dict(user_config))
         settings.update(config.usable_model_names(settings))
+        settings[TABLE] = control_table.validated(settings.get(TABLE))
         settings["batch_jobs"] = batch_jobs.parse(settings.get("batch_jobs"))
     return settings, printed.getvalue()
 

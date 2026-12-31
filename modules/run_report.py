@@ -10,6 +10,7 @@ restoration: without the variable every call returns at once, and a report that 
 
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -19,7 +20,7 @@ QUEUED, RUNNING, DONE, FAILED = "queued", "running", "done", "failed"
 WRITE_EVERY_S = 0.5
 # A file's end may be the last write there is, so it is tried again while a reader has the report open.
 END_TRIES, END_WAIT_S = 20, 0.02
-ERROR_MARK = "[Error]"
+REASON_RE = re.compile(r"\[(?:Error|Skip)\]\s*(.+)")
 # The run counts a file of unknown length as one second.
 UNKNOWN_S = 1.0
 
@@ -112,8 +113,22 @@ def file_state(path, state):
 def said(line):
     """A log line: the last error before a file fails is its reason."""
     report = _ACTIVE.get("report")
-    if report is not None and ERROR_MARK in str(line):
-        report.last_error = str(line).split(ERROR_MARK, 1)[1].strip()
+    if report is not None:
+        report.last_error = _reason(line) or report.last_error
+
+
+def _reason(line):
+    match = REASON_RE.search(str(line))
+    return match[1].strip() if match else ""
+
+
+def reason_in(log_path):
+    """The last reason in the log of a file restored by a child of its own; "" when there is none."""
+    try:
+        with open(log_path, encoding="utf-8", errors="replace") as log:
+            return next(filter(None, map(_reason, reversed(log.readlines()))), "")
+    except OSError:
+        return ""
 
 
 def lengths(seconds_by_path):
@@ -125,8 +140,11 @@ def lengths(seconds_by_path):
             report.write()
 
 
-def result(path, succeeded):
-    """`path` is finished."""
+def result(path, succeeded, reason=""):
+    """`path` is finished; `reason` when it failed in a child whose lines never came through here."""
+    report = _ACTIVE.get("report")
+    if report is not None:
+        report.last_error = reason or report.last_error
     file_state(path, DONE if succeeded else FAILED)
 
 

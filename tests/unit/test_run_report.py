@@ -124,3 +124,14 @@ def test_a_list_is_read_from_the_temp_folder_or_the_current_one_only(tmp_path, m
     assert file_list.read("files.txt") == file_list.read(temp / "files.txt") == ["a.mp4"]
     with pytest.raises(ValueError, match="outside"):
         file_list.read(tmp_path / "files.txt")
+
+
+def test_a_skipped_file_and_one_restored_by_a_child_have_a_reason(target, tmp_path):
+    run_report.file_state("a.mp4", run_report.RUNNING)
+    run_status.note_log("  [Skip] a.mp4: no audio")
+    run_report.result("a.mp4", False)
+    log = tmp_path / "b.log"
+    log.write_text("[Error] first\n[Error] The disk is full\nbye\n", encoding="utf-8")
+    run_report.result("b.mp4", False, run_report.reason_in(log))
+    assert [item["error"] for item in run_report.read(target)["files"]] == ["a.mp4: no audio", "The disk is full"]
+    assert run_report.reason_in(tmp_path / "none.log") == ""

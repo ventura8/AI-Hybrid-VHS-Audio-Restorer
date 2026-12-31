@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from modules import better_stack
+from modules import better_stack, process_start
 
 from . import dialogs, wording
 from .file_queue import ALREADY, DONE, FAILED, FINISHED, RUNNING, STOPPED, WAITING
@@ -28,17 +28,18 @@ class RunningShell(Shell):
         super().__init__()
         self.close_when_done, self.run_class = close_when_done, run_class
         self.run_child, self.last_report = None, {}
-        self.outcome = None
+        self.outcome, self.short = None, set()
 
     def _retry(self):
         self.queue.move((FAILED, STOPPED), WAITING)
         self.action_start()
 
     def action_start(self):
-        """Restores the waiting files; the first time, after the diagnostics notice."""
+        """Restores the waiting files; the first time, after the diagnostics notice, which the child
+        prints itself where nobody is there to read a page (`--no-pause`)."""
         if self.phase == RUN or not self.queue.having(WAITING):
             return
-        if better_stack.notice_due():
+        if better_stack.notice_due() and not self.close_when_done:
             page = dialogs.Page("Before the first run", better_stack.NOTICE.strip(), "Continue")
             self.push_screen(page, lambda _read: self._start())
             return
@@ -52,10 +53,11 @@ class RunningShell(Shell):
 
     def _start(self):
         files = self._files_to_run()
-        self.run_child, self.last_report = self.run_class(files), {}
+        self.last_report = {}
         self.queue.give(files)
         self.notes = {path: note for path, note in self.notes.items() if path not in files}
         try:
+            self.run_child = self.run_class(files)
             self.run_child.start()
         except OSError as exc:
             self._could_not_start(exc)
@@ -124,6 +126,7 @@ class RunningShell(Shell):
         stopped = self.run_child.stop_asked
         self._drop_question()
         self._settle(self.run_child, stopped)
+        self._note_shortage(code)
         self._finish_run()
         if self.queue.having(WAITING) and not stopped:
             self._start()
@@ -135,6 +138,11 @@ class RunningShell(Shell):
         self._focus_results()
         if self.close_when_done:
             self.exit_with_result()
+
+    def _note_shortage(self, code):
+        """Remembers which files failed because the computer was short of memory; a later try of one settles it anew."""
+        failed = {entry.path for entry in self.queue.having(FAILED)} & self.queue.given
+        self.short = (self.short - self.queue.given) | (failed if code == process_start.EXIT_RESOURCE else set())
 
     def _drop_question(self):
         """Nothing is left to stop: the question still on screen goes unanswered."""
@@ -204,7 +212,7 @@ class RunningShell(Shell):
 
     def _status(self):
         if self.queue.having(FAILED, STOPPED):
-            return EXIT_FAILED
+            return EXIT_FAILED if self.queue.having(STOPPED) or not self.short else process_start.EXIT_RESOURCE
         return EXIT_OK if self.queue.having(*FINISHED) else EXIT_NOTHING_RAN
 
     def unfinished(self):

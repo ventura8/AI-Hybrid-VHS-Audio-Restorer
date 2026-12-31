@@ -19,7 +19,7 @@ SHIPPED = Path(__file__).resolve().parents[2] / "config.yaml"
 def _file(tmp_path, monkeypatch):
     target = tmp_path / "config.yaml"
     target.write_bytes(SHIPPED.read_bytes())
-    monkeypatch.setattr(tui, "LOADED_CONFIG_PATH", target)
+    monkeypatch.setattr(tui, "config_to_edit", lambda: target)
     monkeypatch.setattr(theme.os_accent, "read", lambda: (None, None))
     return target
 

@@ -16,6 +16,7 @@ import numpy as np
 import soundfile as sf
 
 from . import cathar_declip_chunks, cathar_spans, wav_blocks, wav_rf64
+from .declip_threshold import declips_with_spade
 
 # Frames read per block while the declip input is scanned.
 SCAN_BLOCK = 1 << 20
@@ -98,6 +99,8 @@ def run(runner, threshold, call, input_wav):
 
 def confined(runner, threshold):
     """A `_run_cathar_step` runner that declips `input_wav` with `runner` only around its clipped runs (`run`)."""
+    if not declips_with_spade():
+        return runner  # no identity is proven for another method
 
     def _runner(cmd_args, input_wav, tmp_wav, task_desc, _total_duration=None):
         run(runner, threshold, (cmd_args, tmp_wav, task_desc), input_wav)

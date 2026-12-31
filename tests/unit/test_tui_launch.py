@@ -191,10 +191,21 @@ def test_after_a_breakdown_the_console_is_a_new_interpreter(monkeypatch):
         return given
 
     started = []
-    monkeypatch.setattr(restore_audio_tui.subprocess, "Popen", lambda command: started.append(command) or SimpleNamespace(wait=wait))
-    monkeypatch.setattr(launch, "run", lambda _argv: launch.PlainConsole(["a.mp4"], fresh=True))
+
+    def start(command):
+        started.extend([command[:-1], restore_audio_tui.file_list.read(command[-1])])
+        return SimpleNamespace(wait=wait)
+
+    monkeypatch.setattr(restore_audio_tui.subprocess, "Popen", start)
+    monkeypatch.setattr(launch, "run", lambda _argv: launch.PlainConsole(["a.mp4", "--no-pause"], fresh=True))
     assert restore_audio_tui.main() == 1
-    assert started == [[sys.executable, str(restore_audio_tui.CONSOLE), "a.mp4"]]
+    assert started == [[sys.executable, str(restore_audio_tui.CONSOLE), "--no-pause", "--files-from"], ["a.mp4"]]
+
+
+def test_a_breakdown_with_every_file_restored_starts_nothing(fake, monkeypatch):
+    monkeypatch.setattr(fake, "ending", None)
+    monkeypatch.setattr(fake, "unfinished", lambda _self: [])
+    assert launch.run(["a.mp4"], {}) == 0
 
 
 def test_why_nothing_ran_is_left_in_the_terminal(fake, monkeypatch, capsys):

@@ -771,3 +771,8 @@ def array_plateaus(values, rate=None):
 def plateau_clipped(signal, rate=None):
     """True when any channel polarity of the raw `signal` holds `MIN_RUNS` plateaus at its highest flat level."""
     return any(polarity_clipped(sign * column, rate) for column in _columns(signal) for sign in (1.0, -1.0))
+
+
+def declips_with_spade():
+    """Whether `cathar_declip_method` is SPADE, the one whose confined run is proven identical."""
+    return config.CATHAR_DECLIP_METHOD == "spade"

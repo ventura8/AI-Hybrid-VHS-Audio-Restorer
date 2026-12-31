@@ -79,7 +79,8 @@ as `two_pass_presets`, are changed in the file itself.
 - The file is the one the app reads: `AI_RESTORE_CONFIG`, then `config.yaml` in
   the current folder, then the one beside the app.
 - An upgrade keeps a changed `config.yaml` and puts the new one beside it as
-  `config.yaml.new`. Setting everything back makes it the shipped file again.
+  `config.yaml.new` (`config.yaml.rpmnew` with the `.rpm`). F2 goes on with
+  yours; to take the new one, rename it to `config.yaml`.
 
 ## Keys
 

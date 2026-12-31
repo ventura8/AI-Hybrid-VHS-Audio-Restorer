@@ -1389,6 +1389,11 @@ def _find_config_path():
     return None
 
 
+def config_to_edit():
+    """The configuration file the next run reads, whether or not it holds a setting yet."""
+    return (_find_config_path() or _config_paths()[-1]).resolve()
+
+
 def _read_user_config(config_path):
     """Parses a configuration file, returning None when it cannot be read."""
     try:

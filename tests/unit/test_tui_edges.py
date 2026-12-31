@@ -105,3 +105,38 @@ def test_a_file_that_ended_as_the_person_quits_counts(tapes):
         app.exit_with_result()
 
     assert drive(steps, tapes[:1]).outcome == running.EXIT_OK
+
+
+def test_no_page_waits_for_a_reader_where_nobody_is(tapes, monkeypatch):
+    monkeypatch.setattr(running.better_stack, "notice_due", lambda: True)
+
+    async def steps(app, _pilot):
+        assert (app.phase, len(app.screen_stack)) == (shell.RUN, 1)
+
+    drive(steps, tapes, close_when_done=True)
+
+
+def test_a_run_that_cannot_be_made_leaves_the_files_waiting(tapes):
+    def no_room(_files):
+        raise OSError("no space left")
+
+    async def steps(app, _pilot):
+        assert (app.phase, len(app.queue.having("queued")), "no space left" in app.said) == (shell.QUEUE, 2, True)
+
+    drive(steps, tapes, run_class=no_room)
+
+
+@pytest.mark.parametrize(("retried", "status"), [("failed", 75), ("done", 0)])
+def test_a_file_lost_for_want_of_memory_keeps_its_exit_status(tapes, retried, status):
+    async def steps(app, pilot):
+        app.run_child.states("failed")
+        app.run_child.code = 75
+        await turn(app, pilot)
+        assert app._status() == 75
+        app._retry()
+        app.run_child.states(retried)
+        app.run_child.code = status
+        await turn(app, pilot)
+        assert app._status() == status
+
+    drive(steps, tapes[:1])
