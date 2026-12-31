@@ -17,8 +17,17 @@ from modules import stage_cache_key
 MODULES = Path(stage_cache_key.__file__).resolve().parent
 # two_pass_presets.py and two_pass_search.py name keys as a preset or knob table's data (written into a child's
 # config.yaml); two_pass_search.py reads only the two two_pass_search switches, never a render setting. model_switch.py
-# adds its presets to those tables while config.py normalises them, and reads no render setting.
-SKIPPED = {"config.py", "stage_cache.py", "stage_cache_key.py", "two_pass_presets.py", "two_pass_search.py", "model_switch.py"}
+# adds its presets to those tables while config.py normalises them, and reads no render setting. config_edit.py is the
+# text interface's editor: it judges config.yaml as config.py does, and no render imports it.
+SKIPPED = {
+    "config.py",
+    "config_edit.py",
+    "stage_cache.py",
+    "stage_cache_key.py",
+    "two_pass_presets.py",
+    "two_pass_search.py",
+    "model_switch.py",
+}
 WHOLE = "*"
 
 # key -> (constant in modules/config.py, the sites allowed to read it: "<module>:<qualified function>" or "<module>:*").
