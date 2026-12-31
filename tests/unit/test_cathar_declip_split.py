@@ -59,7 +59,8 @@ def test_the_declip_step_splits_a_stereo_file_and_keeps_a_mono_one_whole(tmp_pat
     stereo, _audio = _stereo(tmp_path)
     mono = tmp_path / "mono.wav"
     sf.write(str(mono), np.zeros(4410, dtype=np.float32), 44100, subtype="FLOAT")
-    with patch.object(cathar, "_run_cathar_step", return_value="out") as step:
+    confined = patch.object(cathar, "CATHAR_DECLIP_CONFINED", False)
+    with confined, patch.object(cathar, "_run_cathar_step", return_value="out") as step:
         cathar._cathar_declip_step(stereo, tmp_path)
         cathar._cathar_declip_step(mono, tmp_path)
     assert step.call_args_list[0].args[-1].__wrapped__ is cathar._run_per_channel

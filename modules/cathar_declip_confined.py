@@ -9,7 +9,7 @@ over T within 1 s of the cut declips to the whole file's samples (`modules/catha
 runs only on the 256-aligned chunks reaching 1 s past each clipped run (`cathar_spans.cut_bounds`, overlapping chunks
 merged), through the declip's own runner, and only the chunk samples at or over T are written back over the copy.
 A file clipped everywhere becomes one chunk, the whole file. The identity is proven on synthetic stereo files
-(`tests/unit/test_cathar_declip_confined.py`); the real-tape proof is pending, so the key is off.
+(`tests/unit/test_cathar_declip_confined_identity.py`) and on real tapes (docs/configuration.md), so the key is on.
 """
 
 import numpy as np

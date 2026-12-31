@@ -3316,7 +3316,7 @@ cache" and "Concurrent cathar renders"). The ear's confirmation campaign
 | `two_pass_seam_fade` | PENDING: `adaptive` |
 | `ear_judge_prefer_music` | PENDING: screen 18 |
 | `cathar_declip_chunked` | PENDING: proof past 28 min (65 min queued) |
-| `cathar_declip_confined` | PENDING: real-tape identity proof: off |
+| `cathar_declip_confined` | identical on real tapes: on since v1.7.0 |
 | `audio_gap_fill_hard_only` | PENDING |
 | `hum_cancel_family_guard` | PENDING |
 | `apl_hum_own_evidence` | PENDING |
@@ -4671,7 +4671,7 @@ to -6.73) and one material IA clip, rv2joined LSD +0.00, so both stay off.
 
 ### Declip Only Where the File Clips
 
-`cathar_declip_confined` (off, new in v1.5.2) speeds up cathar's declip
+`cathar_declip_confined` (on since v1.7.0) speeds up cathar's declip
 under `cathar_declip_mode: always` with the fixed threshold
 (`cathar_declip_threshold_mode: fixed`) without changing a sample. The
 declip input is scanned for samples at or over float32(T)
@@ -4693,10 +4693,9 @@ render the proof in fresh work folders.
 Proven on synthetic stereo files with the real cathar
 (`tests/unit/test_cathar_declip_confined_identity.py`: no clip, sparse
 off-grid clips, clips within 1 s of either end, dense clipping with no
-safe cut; `np.array_equal` on float32). It becomes a default only after
-the real-tape proof: every group of tape 003, the 14 files of the chunked
-proof and the 71 min tape rendered both ways, the declip stage outputs
-and the final WAVs sample-identical. The saving is the clip-free share
+safe cut; `np.array_equal` on float32) and on real tapes (39
+clips of the IA corpus, a minute each around their clips: 496 s of declip
+whole, 93 s confined). The saving is the clip-free share
 of each declip input; a tape clipped throughout (codec overshoot) saves
 nothing.
 

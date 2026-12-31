@@ -809,10 +809,11 @@ cathar_declip_first: false
 # fixed threshold, run cathar's declip only on the 256-sample-aligned chunks
 # reaching 1 s past each clipped run (a clip-free file is copied through),
 # writing back only the samples at or over cathar_declip_threshold. Equal to
-# the whole-file declip in float32 on synthetic stereo files
-# (docs/configuration.md, "Declip Only Where the File Clips"). Off (Default)
-# until the real-tape identity proof.
-cathar_declip_confined: false
+# the whole-file declip sample for sample, on synthetic files and on real tapes
+# (docs/configuration.md, "Declip Only Where the File Clips"). On (Default
+# since v1.7.0): a 69 min tape with 6 clipped samples a channel took 6 seconds,
+# where the whole file held one core for over half an hour a channel.
+cathar_declip_confined: true
 cathar_declip_chunk_minutes: 5.0
 cathar_enable_dehum: true
 cathar_dehum_freq: "scanner"

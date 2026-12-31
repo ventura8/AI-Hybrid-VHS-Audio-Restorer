@@ -750,7 +750,7 @@ _BOOL_CONFIG_FIELDS = (
     # cathar's declip cut in time chunks run in parallel (modules/cathar_declip_split.py): cuts on SPADE's
     # 256-sample grid, 1 s clear of clipping, give the whole-file declip's samples back (docs/configuration.md).
     ("cathar_declip_chunked", False),
-    ("cathar_declip_confined", False),
+    ("cathar_declip_confined", True),
     # cathar's declip ahead of the pre-conditioning high-passes and the dewind (modules/declip_first.py, v1.5.2).
     ("cathar_declip_first", False),
     ("cathar_enable_dehum", True),
@@ -985,7 +985,7 @@ _BOOL_CONFIG_FIELDS = (
     # neural model, cathar's music profile) rendered on the group plus at least 8 s either side with the whole tape's
     # prints and input gain, gated against the incumbent and blended in the gain domain. Off until the ear confirms it.
     ("two_pass_model_switch", False),
-    ("cathar_declip_confined", False),
+    ("cathar_declip_confined", True),
     ("ear_judge_prefer_music", False),
     ("separator_cache_enable", True),
     ("two_pass_concurrent_cathar", True),
@@ -1744,7 +1744,7 @@ CATHAR_DECLIP_METHOD = str(CONFIG.get("cathar_declip_method", "spade"))
 DECLIP_VERDICT = str(CONFIG.get("declip_verdict", "count"))
 CATHAR_DECLIP_CHUNKED = bool(CONFIG.get("cathar_declip_chunked", False))
 CATHAR_DECLIP_FIRST = bool(CONFIG.get("cathar_declip_first", False))
-CATHAR_DECLIP_CONFINED = bool(CONFIG.get("cathar_declip_confined", False))
+CATHAR_DECLIP_CONFINED = bool(CONFIG.get("cathar_declip_confined", True))
 CATHAR_DECLIP_CHUNK_MINUTES = float(CONFIG.get("cathar_declip_chunk_minutes", 5.0))
 CATHAR_ENABLE_DEHUM = bool(CONFIG.get("cathar_enable_dehum", True))
 CATHAR_DEHUM_ADAPTIVE = bool(CONFIG.get("cathar_dehum_adaptive", True))

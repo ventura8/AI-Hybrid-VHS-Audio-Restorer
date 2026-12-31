@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import cathar, cathar_declip_confined, wav_blocks, wav_rf64
+from modules import cathar, cathar_declip_confined, config, wav_blocks, wav_rf64
 
 RATE = 48000
 
@@ -135,3 +135,10 @@ def test_the_declip_step_takes_the_confined_runner(monkeypatch, tmp_path):
     monkeypatch.setattr(cathar, "_run_confinable", lambda *args: args[5])
     assert cathar._cathar_declip_step(Path(tmp_path / "in.wav"), tmp_path, threshold=0.95) == "runner"
     assert seen["args"] == ("base", 0.95)
+
+
+def test_it_is_the_default(tmp_path, monkeypatch):
+    path = tmp_path / "config.yaml"
+    path.write_text('process_mode: "cathar"\n', encoding="utf-8")
+    monkeypatch.setattr(config, "_find_config_path", lambda: path)
+    assert config.load_config()[0]["cathar_declip_confined"] is True
