@@ -5,17 +5,24 @@ from pathlib import Path
 from modules import better_stack, process_start
 
 from . import dialogs, wording
-from .file_queue import ALREADY, DONE, FAILED, FINISHED, RUNNING, STOPPED, WAITING
+from .file_queue import ALREADY, DONE, ENDED, FAILED, FINISHED, RUNNING, STOPPED, WAITING
 from .log_card import LogCard
 from .run_card import RunCard
 from .runner import Run
 from .shell import QUEUE, RESULTS, RUN, Shell
 
-ENDS_WHEN_STOPPED = {WAITING: STOPPED, RUNNING: STOPPED}
-ENDS_WHEN_LOST = {WAITING: FAILED, RUNNING: FAILED}
-# The child says all went well, but its last report could not be written.
-ENDS_WHEN_WELL = {WAITING: DONE, RUNNING: DONE}
+NO_COPY = "No restored copy was made. The file may have been moved or renamed before its turn."
 EXIT_OK, EXIT_FAILED, EXIT_NOTHING_RAN = 0, 1, 2
+
+
+def _last_state(entry, stopped, code):
+    """How a file ended that the child's last report left open. A child that ended well may have failed to write that
+    report, or never found the file: the restored copy tells which."""
+    if entry.state in ENDED:
+        return entry.state
+    if stopped:
+        return STOPPED
+    return DONE if code == EXIT_OK and entry.output.exists() else FAILED
 
 
 def _done_state(entry, started):
@@ -149,7 +156,7 @@ class RunningShell(Shell):
         self.phase = RESULTS
         self.bell()
         self._refresh_all()
-        self.say(self.summary(), warn=code != 0)
+        self.say(self.summary(), warn=self._status() != EXIT_OK)
         self._focus_results()
         if self.close_when_done:
             self.exit_with_result()
@@ -165,11 +172,10 @@ class RunningShell(Shell):
 
     def _settle(self, run, stopped, code=None):
         """Every file of the run gets its last state: one the child never finished was stopped, or lost with it."""
-        ends = ENDS_WHEN_LOST if code else ENDS_WHEN_WELL
-        if stopped:
-            ends = ENDS_WHEN_STOPPED
         for entry in map(self.queue.entries.get, self.queue.given):
-            entry.state = ends.get(entry.state, entry.state)
+            before, entry.state = entry.state, _last_state(entry, stopped, code)
+            if code == EXIT_OK and entry.state == FAILED != before:
+                self.notes[entry.path] = NO_COPY
             entry.state = _done_state(entry, run.started)
 
     def _finish_run(self):

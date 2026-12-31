@@ -163,8 +163,22 @@ def test_the_exit_code_settles_what_the_last_report_left_open(tapes, code, state
     async def steps(app, pilot):
         app.run_child.states("running", "queued")
         app.run_child.code = code
+        for entry in app.queue.entries.values():
+            entry.output.write_bytes(b"restored")
         await turn(app, pilot)
         assert ([entry.state for entry in app.queue.entries.values()], app._status()) == ([state] * 2, code)
+
+    drive(steps, tapes)
+
+
+def test_a_file_moved_away_before_its_turn_is_not_called_restored(tapes):
+    async def steps(app, pilot):
+        app.run_child.files = tapes[:1]
+        app.run_child.states("done")
+        app.run_child.code = 0
+        await turn(app, pilot)
+        assert [entry.state for entry in app.queue.entries.values()] == ["done", "failed"]
+        assert (app.notes, app._status()) == ({tapes[1]: running.NO_COPY}, running.EXIT_FAILED)
 
     drive(steps, tapes)
 
