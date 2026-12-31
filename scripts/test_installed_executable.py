@@ -59,6 +59,13 @@ def _launcher_command(launcher):
     return [found]
 
 
+def _print_any_text():
+    """A console that cannot show a character prints its code: on Windows' cp1252 a progress bar in a failed
+    command's output raised UnicodeEncodeError and hid why the command failed (v1.6.1's release build)."""
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="backslashreplace")
+
+
 def _run_cmd(cmd, cwd=None, stdin_data=None):
     """Executes a command and returns the completed process."""
     print(f"Running: {' '.join(str(c) for c in cmd)}")
@@ -214,6 +221,7 @@ def main():
     parser.add_argument("--config-dir", type=_install_dir, help="Directory where config.yaml is located", default=None)
     args = parser.parse_args()
 
+    _print_any_text()
     launcher_cmd = _launcher_command(args.launcher)
 
     temp_dir = Path(tempfile.mkdtemp(prefix="ai_vhs_e2e_", dir=_scratch_parent()))
