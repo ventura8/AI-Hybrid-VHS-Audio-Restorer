@@ -158,3 +158,11 @@ def test_the_file_to_edit_is_the_one_the_next_run_reads(tmp_path, monkeypatch):
     assert config_edit.config.config_to_edit() == SHIPPED
     (tmp_path / "config.yaml").write_text("{}", encoding="utf-8")
     assert config_edit.config.config_to_edit() == (tmp_path / "config.yaml").resolve()
+
+
+@pytest.mark.parametrize("text", ["{}", "# mine\n{}\n", "", "# mine\n"])
+def test_a_file_without_settings_takes_its_first_one(tmp_path, text):
+    path = tmp_path / "config.yaml"
+    path.write_text(text, encoding="utf-8")
+    ConfigFile(path).change("process_mode", "cathar")
+    assert path.read_text(encoding="utf-8") == text.replace("{}", "").strip("\n") + "\n" * ("#" in text) + "process_mode: cathar\n"

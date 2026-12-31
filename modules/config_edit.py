@@ -25,6 +25,8 @@ _TOPIC = re.compile(r"^#\s*'?[a-z][a-z0-9]*(?:_[a-z0-9]+)+'?\s*(?:\(.*|:.*)$")
 _VALUE = r"(?P<value>\"[^\"]*\"|'[^']*'|[^\s#][^#\r\n]*?)?"
 
 
+_WRITTEN = re.compile(r"^[ \t]*[^\s#]", re.MULTILINE)
+_EMPTY = re.compile(r"^\{\s*\}[ \t]*\r?\n?", re.MULTILINE)
 TABLE = "two_pass_control_table"
 
 
@@ -103,7 +105,8 @@ class ConfigFile:
             self.text = self.path.read_bytes().decode("utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             raise Refused(f"Could not read {self.path}: {exc}") from exc
-        self.content = _parsed(self.text)
+        # Blank or only comments: a file the app reads as no settings yet.
+        self.content = _parsed(self.text) if _WRITTEN.search(self.text) else {}
         if not isinstance(self.content, dict):
             raise Refused(f"{self.path} is not a valid settings file")
         self.settings, _warnings = judged(self.content)
@@ -154,8 +157,10 @@ class ConfigFile:
 
     def _appended(self, key, value):
         ending = "\r\n" if "\r\n" in self.text else "\n"
-        gap = "" if self.text.endswith("\n") else ending
-        return f"{self.text}{gap}{key}: {_written(value, '')}{ending}"
+        # `{}`, a mapping with nothing in it, takes no line after it.
+        text = self.text if self.content else _EMPTY.sub("", self.text)
+        gap = "" if not text or text.endswith("\n") else ending
+        return f"{text}{gap}{key}: {_written(value, '')}{ending}"
 
     def _write(self, text):
         """Replaces the file in one step, so a crash leaves the old one or the new one."""

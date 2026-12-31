@@ -56,7 +56,7 @@ def _show(app_class, argv, environ):
     paths, flagged = exit_pause.strip_flag(argv)
     no_pause = flagged or exit_pause.asked_by(environ)
     launcher_waits = bool(environ.get(CLOSED_ENV))
-    app = app_class(list(map(Path, paths)), close_when_done=no_pause and not launcher_waits)
+    app = app_class(list(map(Path, paths)), close_when_done=no_pause and not launcher_waits, no_pause=no_pause)
     try:
         app.run()
     except Exception as exc:
@@ -72,11 +72,11 @@ def _show(app_class, argv, environ):
 def _take_over(app, paths, no_pause):
     """The interface broke down: the plain console goes on with the files that are not restored yet, if any."""
     print(">> The text interface stopped working. Going on in the plain console (AI_RESTORE_TUI=0 always uses it).")
-    # An empty list of files: it broke down before it took them.
-    left = list(map(str, app.unfinished())) if len(app.queue) else paths
-    if len(app.queue) > len(left) == 0:
+    left = list(map(str, app.unfinished()))
+    if not left and (app.took_paths or len(app.queue)):
         return 0
-    return PlainConsole([*left, *([exit_pause.NO_PAUSE_FLAG] if no_pause else [])], fresh=True)
+    left = left or paths  # it broke down before it took them
+    return PlainConsole(left + [exit_pause.NO_PAUSE_FLAG] * no_pause, fresh=True)
 
 
 def _say_goodbye(app, environ):

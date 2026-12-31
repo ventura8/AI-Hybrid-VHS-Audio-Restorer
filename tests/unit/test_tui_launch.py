@@ -79,8 +79,9 @@ class _App:
 
     ending = 0
 
-    def __init__(self, paths, close_when_done):
+    def __init__(self, paths, close_when_done, no_pause):
         self.paths, self.close_when_done, self.closed = paths, close_when_done, False
+        self.no_pause, self.took_paths = no_pause, False
         self.outcome, self.phase, self.queue = None, "results", self
         type(self).last = self
 
@@ -205,7 +206,13 @@ def test_after_a_breakdown_the_console_is_a_new_interpreter(monkeypatch):
 def test_a_breakdown_with_every_file_restored_starts_nothing(fake, monkeypatch):
     monkeypatch.setattr(fake, "ending", None)
     monkeypatch.setattr(fake, "unfinished", lambda _self: [])
+    monkeypatch.setattr(fake, "run", lambda self: setattr(self, "took_paths", True))
     assert launch.run(["a.mp4"], {}) == 0
+
+
+def test_no_pause_reaches_the_interface_under_the_launcher_too(fake, tmp_path):
+    launch.run(["--no-pause", "a.mp4"], {launch.CLOSED_ENV: str(tmp_path / "closed")})
+    assert (fake.last.close_when_done, fake.last.no_pause) == (False, True)
 
 
 def test_why_nothing_ran_is_left_in_the_terminal(fake, monkeypatch, capsys):

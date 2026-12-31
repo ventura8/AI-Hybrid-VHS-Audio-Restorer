@@ -2,6 +2,7 @@
 
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -135,3 +136,13 @@ def test_a_skipped_file_and_one_restored_by_a_child_have_a_reason(target, tmp_pa
     run_report.result("b.mp4", False, run_report.reason_in(log))
     assert [item["error"] for item in run_report.read(target)["files"]] == ["a.mp4: no audio", "The disk is full"]
     assert run_report.reason_in(tmp_path / "none.log") == ""
+
+
+def test_files_that_fail_side_by_side_keep_their_own_reasons(target):
+    names = ("a.mp4", "b.mp4")
+    run_report.said("[Error] of the parent")
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda name: [run_report.result(name, False, f"{name} broke") for _ in range(20)], names))
+    assert [item["error"] for item in run_report.read(target)["files"]] == [f"{name} broke" for name in names]
+    run_report.result("b.mp4", False, "")
+    assert run_report.read(target)["files"][1]["error"] == ""

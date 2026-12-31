@@ -113,7 +113,7 @@ def test_no_page_waits_for_a_reader_where_nobody_is(tapes, monkeypatch):
     async def steps(app, _pilot):
         assert (app.phase, len(app.screen_stack)) == (shell.RUN, 1)
 
-    drive(steps, tapes, close_when_done=True)
+    drive(steps, tapes, no_pause=True)
 
 
 def test_a_run_that_cannot_be_made_leaves_the_files_waiting(tapes):
@@ -140,3 +140,18 @@ def test_a_file_lost_for_want_of_memory_keeps_its_exit_status(tapes, retried, st
         assert app._status() == status
 
     drive(steps, tapes[:1])
+
+
+def test_a_removed_file_leaves_no_exit_status_and_is_not_restored_again(tapes):
+    async def steps(app, pilot):
+        app.run_child.states("failed", "failed")
+        app.run_child.code = 75
+        await turn(app, pilot)
+        app.queue.remove(tapes[0])
+        assert app._status() == 75
+        app.short.discard(tapes[1])
+        assert (app._status(), app.short) == (1, {tapes[0]})
+        app.queue.remove(tapes[1])
+        assert (app.unfinished(), app.took_paths) == ([], True)
+
+    drive(steps, tapes)

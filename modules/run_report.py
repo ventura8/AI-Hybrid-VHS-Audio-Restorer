@@ -51,11 +51,11 @@ class Report:
         ]
         return json.dumps({"files": files, **self.progress})
 
-    def enter(self, path, state):
-        """`path` is now `state`; a file that ends took the time since it last started."""
+    def enter(self, path, state, reason=None):
+        """`path` is now `state`; a file that ends took the time since it last started. `reason` None: the last error said."""
         self.states[path] = state
         if state == FAILED:
-            self.errors[path] = self.last_error
+            self.errors[path] = self.last_error if reason is None else reason
         if state == RUNNING:
             self.started[path], self.last_error = time.monotonic(), ""
         elif path in self.started:
@@ -98,12 +98,12 @@ def reporting():
     return "report" in _ACTIVE
 
 
-def file_state(path, state):
-    """`path` is now `state`."""
+def file_state(path, state, reason=None):
+    """`path` is now `state`; see `result` for `reason`."""
     report = _ACTIVE.get("report")
     if report is not None:
         with report.lock:
-            report.enter(str(path), state)
+            report.enter(str(path), state, reason)
             if state in (DONE, FAILED):
                 report.finish()
             else:
@@ -140,12 +140,9 @@ def lengths(seconds_by_path):
             report.write()
 
 
-def result(path, succeeded, reason=""):
-    """`path` is finished; `reason` when it failed in a child whose lines never came through here."""
-    report = _ACTIVE.get("report")
-    if report is not None:
-        report.last_error = reason or report.last_error
-    file_state(path, DONE if succeeded else FAILED)
+def result(path, succeeded, reason=None):
+    """`path` is finished; `reason` ("" for none found) when a child restored it, whose lines never came through here."""
+    file_state(path, DONE if succeeded else FAILED, reason)
 
 
 def progress(fraction, elapsed_s, left_s, activity="", file=None):

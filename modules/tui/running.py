@@ -24,9 +24,10 @@ def _done_state(entry, started):
 class RunningShell(Shell):
     """The screen with a run behind it."""
 
-    def __init__(self, close_when_done=False, run_class=Run):
+    def __init__(self, close_when_done=False, no_pause=False, run_class=Run):
         super().__init__()
         self.close_when_done, self.run_class = close_when_done, run_class
+        self.no_pause = no_pause or close_when_done
         self.run_child, self.last_report = None, {}
         self.outcome, self.short = None, set()
 
@@ -39,7 +40,7 @@ class RunningShell(Shell):
         prints itself where nobody is there to read a page (`--no-pause`)."""
         if self.phase == RUN or not self.queue.having(WAITING):
             return
-        if better_stack.notice_due() and not self.close_when_done:
+        if better_stack.notice_due() and not self.no_pause:
             page = dialogs.Page("Before the first run", better_stack.NOTICE.strip(), "Continue")
             self.push_screen(page, lambda _read: self._start())
             return
@@ -212,8 +213,13 @@ class RunningShell(Shell):
 
     def _status(self):
         if self.queue.having(FAILED, STOPPED):
-            return EXIT_FAILED if self.queue.having(STOPPED) or not self.short else process_start.EXIT_RESOURCE
+            return self._failure()
         return EXIT_OK if self.queue.having(*FINISHED) else EXIT_NOTHING_RAN
+
+    def _failure(self):
+        """75 when a file still in the list failed for want of memory and none was stopped, as the console says it."""
+        short = self.short.intersection(entry.path for entry in self.queue.having(FAILED))
+        return process_start.EXIT_RESOURCE if short and not self.queue.having(STOPPED) else EXIT_FAILED
 
     def unfinished(self):
         """The files the plain console has to take over when this interface breaks down."""

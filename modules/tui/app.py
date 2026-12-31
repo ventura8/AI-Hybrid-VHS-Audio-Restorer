@@ -27,7 +27,7 @@ class RestorerApp(RunningShell):
 
     def __init__(self, paths=(), **options):
         super().__init__(**options)
-        self.first_paths = list(paths)
+        self.first_paths, self.took_paths = list(paths), False
         self.burst, self.quiet_timer = Burst(), None
         # What is typed while a dialog without a field of its own is open: a drop there counts too.
         self.heard = ""
@@ -40,6 +40,7 @@ class RestorerApp(RunningShell):
     def _take_first_paths(self):
         if self.first_paths:
             self.add_paths(self.first_paths)
+            self.took_paths = True
             self.action_start()
             if self.close_when_done and not self.queue.having(WAITING):
                 self.exit_with_result()
