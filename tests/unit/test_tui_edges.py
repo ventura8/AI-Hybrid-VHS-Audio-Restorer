@@ -2,6 +2,7 @@
 
 import pytest
 
+from modules.tui import app as tui
 from modules.tui import running, settings, shell
 from tests.unit.tui_pilot import FakeRun, drive, turn, two_tapes
 
@@ -175,5 +176,20 @@ def test_a_later_failure_without_a_reason_drops_the_earlier_one(tapes):
             app.tick()
             await pilot.pause()
             assert app.notes[tapes[0]] == reason
+
+    drive(steps, tapes)
+
+
+def test_a_timer_that_ends_while_the_interface_closes_finds_nothing_to_do(tapes, monkeypatch):
+    monkeypatch.setattr(tui.Burst, "dropped", lambda _self: True)
+
+    async def steps(app, _pilot):
+        app.outcome = 1
+        for card in (tui.PathInput, running.RunCard, running.LogCard):
+            await app.query(card).remove()
+        app.run_child.lines, app.run_child.code = ["a line"], 0
+        app.tick()
+        app._after_quiet(app._typing_paused)
+        assert app.phase == shell.RUN
 
     drive(steps, tapes)

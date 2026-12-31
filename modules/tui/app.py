@@ -78,7 +78,12 @@ class RestorerApp(RunningShell):
     def _wait_for_quiet(self, then):
         if self.quiet_timer is not None:
             self.quiet_timer.stop()
-        self.quiet_timer = self.set_timer(QUIET_S, then)
+        self.quiet_timer = self.set_timer(QUIET_S, lambda: self._after_quiet(then))
+
+    def _after_quiet(self, then):
+        """The interface may be closing by now, its fields gone."""
+        if self.query(PathInput):
+            then()
 
     def on_paste(self, event):
         """Files dropped on the window, or a path pasted."""

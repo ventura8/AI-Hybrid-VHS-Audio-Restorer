@@ -95,7 +95,7 @@ class RunningShell(Shell):
 
     def tick(self):
         """Four times a second: the child's lines, its report, and whether it has ended."""
-        if self.phase != RUN:
+        if self.phase != RUN or self.outcome is not None:
             return
         code = self.run_child.exit_code()
         self._take_lines(self.run_child.drain())
