@@ -4696,7 +4696,9 @@ Proven on synthetic stereo files with the real cathar
 off-grid clips, clips within 1 s of either end, dense clipping with no
 safe cut; `np.array_equal` on float32) and on real tapes (39
 clips of the IA corpus, a minute each around their clips: 496 s of declip
-whole, 93 s confined). The saving is the clip-free share
+whole, 93 s confined), and on one channel of a whole 69 min tape (2026-12-31:
+183,000,064 samples at 44.1 kHz, none different; 2 h 20 min whole, 6.3 s
+confined for both channels). The saving is the clip-free share
 of each declip input; a tape clipped throughout (codec overshoot) saves
 nothing.
 
