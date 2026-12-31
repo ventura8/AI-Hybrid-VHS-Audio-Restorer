@@ -13,6 +13,7 @@ from . import dialogs
 from .browse import Browser
 from .drop_field import QUIET_S, Burst, PathInput
 from .file_queue import RUNNING, WAITING
+from .log_card import LogCard
 from .run_card import RunCard
 from .running import RunningShell
 from .settings import Settings
@@ -152,7 +153,7 @@ class RestorerApp(RunningShell):
 
     def action_log(self):
         """Shows or hides the log."""
-        self._open(log=not self.query_one("#log").display)
+        self._open(log=not self.query_one(LogCard).expanded)
 
     def action_details(self):
         """Expands the card of the run, or makes it small again."""
@@ -162,9 +163,13 @@ class RestorerApp(RunningShell):
         """A click on the card."""
         self.action_details()
 
+    def on_log_head_clicked(self):
+        """A click on the log's first row."""
+        self.action_log()
+
     def _open(self, log=False, details=False):
         """The log or the details: a usual window has no room for both."""
-        self.query_one("#log").display = log
+        self.query_one(LogCard).expand(log)
         self.query_one(RunCard).expand(details)
         self.screen_stack[0].set_class(log, "with-log")
         self.screen_stack[0].set_class(details, "with-details")

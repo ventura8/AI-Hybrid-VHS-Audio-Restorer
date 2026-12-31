@@ -69,7 +69,7 @@ class RunCard(Vertical):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.expanded, self.report, self.engine, self.latest = False, {}, "", ""
+        self.expanded, self.report, self.engine = False, {}, ""
 
     def compose(self) -> ComposeResult:
         yield Static(id="activity", markup=False)
@@ -78,7 +78,6 @@ class RunCard(Vertical):
         with Horizontal(id="details"):
             yield Static(id="steps", markup=False)
             yield Static(id="facts", markup=False)
-        yield Static(id="latest", markup=False)
         yield Static(id="more", markup=False)
 
     def on_mount(self):
@@ -98,14 +97,13 @@ class RunCard(Vertical):
 
     def begin(self, engine):
         """A new run."""
-        self.engine, self.latest = engine, ""
+        self.engine = engine
 
     def note(self, line):
-        """A line of the log: the newest one is shown, and the engine `auto` chose is read from it."""
+        """A line of the log: the engine `auto` chose is read from it."""
         chosen = CHOSEN.search(line)
         if chosen and self.engine == "auto":
             self.engine = f"{chosen[1]} (auto)"
-        self.latest = line.strip() or self.latest
 
     def show(self, report, heading):
         """The report's numbers under what happens now."""
@@ -122,4 +120,3 @@ class RunCard(Vertical):
         self.query_one("#steps", Static).update("\n".join(map(step_line, file.get("steps", ()))))
         facts = {"Engine": self.engine, **file_facts(file), **computer_facts()}
         self.query_one("#facts", Static).update(facts_text(facts))
-        self.query_one("#latest", Static).update(wording.plain(f"Log: {self.latest}" if self.latest else ""))

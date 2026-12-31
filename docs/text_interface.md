@@ -32,14 +32,16 @@ time it took.
 
 F3 or a click on the card shows the details: every step with its time or what
 it still needs, the engine `auto` chose, this file's share, its speed against
-playing time, how busy the computer is, and the newest log line. The times left
-are estimates, corrected as steps finish.
+playing time, and how busy the computer is. The times left are estimates,
+corrected as steps finish.
 
 ![The card with its details](../assets/screenshots/tui_details.png)
 
-Ctrl+L opens the log:
+The log has its own card. Closed, it shows the newest line; Ctrl+L or a click on
+its first row opens it. In a window of the usual size the details and the log
+take turns:
 
-![The log below the list](../assets/screenshots/tui_log.png)
+![The log card, open](../assets/screenshots/tui_log.png)
 
 Stopping asks first, with the safe answer selected:
 
@@ -87,7 +89,7 @@ as `two_pass_presets`, are changed in the file itself.
 | Tab, Shift+Tab | Next or previous field or button |
 | Delete | Takes the selected file out of the list |
 | F3 | Shows or hides the details of a run |
-| Ctrl+L | Shows or hides the log |
+| Ctrl+L | Opens or closes the log card |
 | Ctrl+C | Asks to stop the run; pressed again, stops at once; quits when idle |
 | Ctrl+Q | Quits, and asks first during a run |
 | F1 | Help |

@@ -22,7 +22,7 @@ HELP = """\
   F2             Settings, when nothing runs
   Delete         Take the selected file out of the list
   F3             Shows or hides the details of a run
-  Ctrl+L         Show or hide the log
+  Ctrl+L         Open or close the log card
   Ctrl+C         Stop the run, or quit when nothing runs
   Ctrl+Q         Quit
 

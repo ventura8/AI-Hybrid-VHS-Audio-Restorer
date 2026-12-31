@@ -10,6 +10,7 @@ from modules import config
 from modules.config_edit import ConfigFile, Setting
 from modules.tui import app as tui
 from modules.tui import settings, shell, theme
+from tests.unit.tui_pilot import PatientPilot
 
 SHIPPED = Path(__file__).resolve().parents[2] / "config.yaml"
 
@@ -29,9 +30,9 @@ def drive(steps):
     async def session():
         app = tui.RestorerApp()
         async with app.run_test(size=(110, 34)) as pilot:
-            await pilot.press("f2")
-            await pilot.pause()
-            await steps(app, pilot)
+            patient = PatientPilot(app, pilot)
+            await patient.press("f2")
+            await steps(app, patient)
 
     asyncio.run(session())
 

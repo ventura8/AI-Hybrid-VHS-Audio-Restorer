@@ -2,12 +2,11 @@
 
 from pathlib import Path
 
-from textual.widgets import RichLog
-
 from modules import better_stack
 
 from . import dialogs, wording
 from .file_queue import ALREADY, DONE, FAILED, FINISHED, RUNNING, STOPPED, WAITING
+from .log_card import LogCard
 from .run_card import RunCard
 from .runner import Run
 from .shell import RESULTS, RUN, Shell
@@ -78,9 +77,8 @@ class RunningShell(Shell):
             self._run_ended(code)
 
     def _take_lines(self, lines):
-        log = self.query_one(RichLog)
         for line in lines:
-            log.write(line)
+            self.query_one(LogCard).note(line)
             self.query_one(RunCard).note(line)
             if "[Error]" in line:
                 self.last_error = line.split("[Error]", 1)[1].strip()

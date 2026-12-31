@@ -8,7 +8,8 @@ from textual.widgets import Static
 
 from modules import run_phases, run_report, run_status
 from modules.tui import app as tui
-from modules.tui import run_card, shell, theme, wording
+from modules.tui import log_card, run_card, shell, theme, wording
+from tests.unit.tui_pilot import PatientPilot
 
 STEPS = [
     {"text": "Analysing the tape", "state": "done", "took_s": 102.0, "left_s": 0.0},
@@ -37,7 +38,7 @@ def drive(steps, monkeypatch, size=(120, 30)):
             card.begin("auto")
             card.show(REPORT, "Restoring\nFile 1 of 1: tape.mp4")
             await pilot.pause()
-            await steps(app, pilot, card)
+            await steps(app, PatientPilot(app, pilot), card)
             app.phase = shell.QUEUE
 
     asyncio.run(session())
@@ -72,13 +73,37 @@ def test_the_log_and_the_details_take_turns(monkeypatch):
     drive(steps, monkeypatch, size=(80, 24))
 
 
-def test_the_engine_auto_chose_and_the_newest_line(monkeypatch):
+def test_the_log_card_shows_the_newest_line_and_opens_on_a_click(monkeypatch):
+    async def steps(app, pilot, _card):
+        log = app.query_one(log_card.LogCard)
+        app._take_lines(["one line", "the newest line", "  "])
+        assert (_text(app, "#log-more"), _text(app, "#latest")) == ("[+] Show log (Ctrl+L)", "the newest line")
+        await pilot.click("#log-more")
+        await pilot.pause()
+        assert (log.expanded, len(app.query_one("#log").lines)) == (True, 3)
+        await pilot.click("#log")
+        assert (log.expanded, _text(app, "#log-more"), _text(app, "#latest")) == (True, "[-] Hide log (Ctrl+L)", "")
+        await pilot.press("ctrl+l")
+        assert (log.expanded, _text(app, "#latest")) == (False, "the newest line")
+
+    drive(steps, monkeypatch)
+
+
+def test_before_a_run_there_is_no_log_card(monkeypatch):
+    async def steps(app, pilot, _card):
+        app.phase = shell.QUEUE
+        app._refresh_all()
+        await pilot.pause()
+        assert (app.query_one(log_card.LogCard).display, app.check_action("log", ())) == (False, False)
+
+    drive(steps, monkeypatch)
+
+
+def test_the_engine_auto_chose(monkeypatch):
     async def steps(app, _pilot, card):
         card.note("  [AI Auto-Decision] Target Mode: 'cathar'")
-        card.note("   ")
         card.expand(True)
         assert "cathar (auto)" in _text(app, "#facts")
-        assert "Target Mode" in _text(app, "#latest")
         card.begin("cathar")
         card.note("  [AI Auto-Decision] Target Mode: 'cathar'")
         assert card.engine == "cathar"

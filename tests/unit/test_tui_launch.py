@@ -2,6 +2,7 @@
 
 import ctypes
 import os
+import runpy
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -157,3 +158,10 @@ def test_both_launchers_open_it():
     installer = (root / "install_dependencies.ps1").read_text(encoding="utf-8")
     assert "restore_audio_tui.py" in installer
     assert launch.CLOSED_ENV in installer
+
+
+def test_the_file_run_as_a_program_exits_with_the_status(monkeypatch):
+    monkeypatch.setattr(launch, "run", lambda _argv: 3)
+    with pytest.raises(SystemExit) as stop:
+        runpy.run_path(restore_audio_tui.__file__, run_name="__main__")
+    assert stop.value.code == 3

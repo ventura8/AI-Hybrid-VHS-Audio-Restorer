@@ -13,6 +13,7 @@ from modules import better_stack
 from modules.tui import app as tui
 from modules.tui import dialogs, file_queue, running, shell, theme, wording
 from modules.tui.browse import DRIVES, Browser
+from tests.unit.tui_pilot import PatientPilot
 
 
 class FakeRun:
@@ -66,7 +67,7 @@ def drive(steps, paths=(), size=(110, 34), **options):
         app = tui.RestorerApp(paths, run_class=options.pop("run_class", FakeRun), **options)
         async with app.run_test(size=size) as pilot:
             await pilot.pause(0.2 if paths else 0)
-            await steps(app, pilot)
+            await steps(app, PatientPilot(app, pilot))
         return app
 
     return asyncio.run(session())

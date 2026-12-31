@@ -3,7 +3,7 @@
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, DataTable, Footer, RichLog, Static
+from textual.widgets import Button, DataTable, Footer, Static
 
 from modules.config import PROCESS_MODE
 from modules.version import __version__
@@ -11,6 +11,7 @@ from modules.version import __version__
 from . import theme, wording
 from .drop_field import PathInput
 from .file_queue import FAILED, STOPPED, WAITING, Queue
+from .log_card import LogCard
 from .run_card import RunCard
 
 QUEUE, RUN, RESULTS = "queue", "run", "results"
@@ -63,7 +64,7 @@ class Shell(App):
         yield RunCard(id="progress")
         yield Static(id="message", markup=False)
         yield DataTable(id="files", cursor_type="row", zebra_stripes=True)
-        yield RichLog(id="log", max_lines=5000, wrap=True, markup=False, highlight=False)
+        yield LogCard(id="log-card")
         with Horizontal(id="buttons"):
             yield Button("Start restoring", id="start", variant="primary")
             yield Button("Browse", id="browse")
@@ -78,7 +79,6 @@ class Shell(App):
     def on_mount(self):
         """The system's colours and an empty list."""
         self._follow_system()
-        self.query_one("#log").display = False
         self.query_one("#path").focus()
         self._refresh_all()
 
@@ -173,5 +173,6 @@ class Shell(App):
             "remove": bool(self.queue.having(WAITING)),
             "settings": self.phase != RUN,
             "details": self.phase == RUN,
+            "log": self.phase != QUEUE,
         }
         return allowed.get(action, True)
