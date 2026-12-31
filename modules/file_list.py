@@ -1,21 +1,33 @@
 """`--files-from LIST`: the files of a long queue, which do not fit a Windows command line.
 
 LIST holds one path a line, or, when its name ends in `.json`, one JSON array: a file name may hold a line break on
-Linux and macOS, so the text interface writes the array.
+Linux and macOS, so the text interface writes the array. LIST lies in the temp folder, where the interface keeps it, or
+in the folder the app is started in.
 """
 
 import json
+import tempfile
 from pathlib import Path
+
+from .work_paths import inside
 
 FLAG = "--files-from"
 
 
 def read(path):
     """The paths in a list; OSError when it cannot be opened, ValueError when it is no such list."""
-    text = Path(path).read_text(encoding="utf-8-sig")
-    if Path(path).suffix.lower() != ".json":
+    listed = _checked(path)
+    text = listed.read_text(encoding="utf-8-sig")
+    if listed.suffix.lower() != ".json":
         return [line for line in text.split("\n") if line]
     return _paths(json.loads(text))
+
+
+def _checked(path):
+    try:
+        return inside(path, tempfile.gettempdir())
+    except ValueError:
+        return inside(path, Path.cwd())
 
 
 def _paths(listed):

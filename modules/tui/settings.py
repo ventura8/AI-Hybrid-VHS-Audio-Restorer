@@ -84,10 +84,14 @@ def _holds(setting, words):
     return all(word in name for word in words)
 
 
+LEAVE_KEYS = "escape,ctrl+c"
+LISTING = "#settings"
+
+
 class Settings(ModalScreen[bool]):
     """The list of settings; each change is saved at once. Closes with whether anything changed."""
 
-    BINDINGS = [Binding("escape,ctrl+c", "close", "Close"), Binding("down", "to_list", show=False)]
+    BINDINGS = [Binding(LEAVE_KEYS, "close", "Close"), Binding("down", "to_list", show=False)]
 
     def __init__(self, file):
         super().__init__()
@@ -107,12 +111,12 @@ class Settings(ModalScreen[bool]):
     def on_mount(self):
         """The everyday settings, the first one selected."""
         self._show()
-        self.query_one("#settings").focus()
+        self.query_one(LISTING).focus()
 
     def _show(self, at=0):
         self.shown = matching(self.file.all(), self.query_one("#search", Input).value)
         width = max((len(label_of(setting)) for setting in self.shown), default=0)
-        listing = self.query_one("#settings", OptionList)
+        listing = self.query_one(LISTING, OptionList)
         listing.clear_options()
         listing.add_options([Option(f"{label_of(setting):<{width}}   {value_text(setting)}") for setting in self.shown])
         listing.highlighted = at if self.shown else None
@@ -129,7 +133,7 @@ class Settings(ModalScreen[bool]):
 
     def action_to_list(self):
         """Into the list."""
-        self.query_one("#settings").focus()
+        self.query_one(LISTING).focus()
 
     def on_option_list_option_highlighted(self, event):
         """What the selected setting is about."""
@@ -176,7 +180,7 @@ class Settings(ModalScreen[bool]):
 class Pick(ModalScreen):
     """One of a few values; None when left."""
 
-    BINDINGS = [Binding("escape,ctrl+c", "leave", "Back")]
+    BINDINGS = [Binding(LEAVE_KEYS, "leave", "Back")]
 
     def __init__(self, title, options, value):
         super().__init__()
@@ -212,7 +216,7 @@ class Pick(ModalScreen):
 class Type(ModalScreen):
     """A number or a text; None when left."""
 
-    BINDINGS = [Binding("escape,ctrl+c", "leave", "Back")]
+    BINDINGS = [Binding(LEAVE_KEYS, "leave", "Back")]
 
     def __init__(self, title, value):
         super().__init__()

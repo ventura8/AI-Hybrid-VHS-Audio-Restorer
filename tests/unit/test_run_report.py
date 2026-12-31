@@ -31,7 +31,7 @@ def test_states_and_progress(target, monkeypatch):
     run_report.result("a.mp4", True)
     run_report.result(Path("b.mp4"), False)
     assert [item["state"] for item in run_report.read(target)["files"]] == ["done", "failed"]
-    run_report._ACTIVE["report"].written = float("-inf")
+    monkeypatch.setattr(run_report._ACTIVE["report"], "written", float("-inf"))
     monkeypatch.setattr(run_report.time, "monotonic", lambda: 100.0)
     run_report.progress(0.25, 10.0, 30.0, "Restoring")
     run_report.progress(0.99, 11.0, 1.0, "too soon to write")
@@ -53,8 +53,8 @@ def test_a_missing_or_damaged_report_reads_empty(tmp_path):
     assert run_report.read(tmp_path / "bad.json") == {}
 
 
-def test_a_batch_reports_its_children(target):
-    run_report._ACTIVE["report"].written = float("-inf")
+def test_a_batch_reports_its_children(target, monkeypatch):
+    monkeypatch.setattr(run_report._ACTIVE["report"], "written", float("-inf"))
     batch = run_status.Batch({"a": 1.0, "b": 1.0}, finished={"a"})
     batch.report()
     data = json.loads(target.read_text(encoding="utf-8"))
@@ -112,3 +112,15 @@ def test_a_list_that_cannot_be_read_ends_with_nothing_ran(tmp_path, monkeypatch,
     monkeypatch.setattr(sys, "argv", ["app", file_list.FLAG, str(listed)])
     assert restore_audio_hybrid.main() == restore_audio_hybrid.EXIT_NOTHING_RAN
     assert "cannot be read" in capsys.readouterr().out
+
+
+def test_a_list_is_read_from_the_temp_folder_or_the_current_one_only(tmp_path, monkeypatch):
+    here, temp = tmp_path / "here", tmp_path / "temp"
+    for folder in (here, temp):
+        folder.mkdir()
+        (folder / "files.txt").write_text("a.mp4\n", encoding="utf-8")
+    monkeypatch.setattr(file_list.tempfile, "gettempdir", lambda: str(temp))
+    monkeypatch.chdir(here)
+    assert file_list.read("files.txt") == file_list.read(temp / "files.txt") == ["a.mp4"]
+    with pytest.raises(ValueError, match="outside"):
+        file_list.read(tmp_path / "files.txt")

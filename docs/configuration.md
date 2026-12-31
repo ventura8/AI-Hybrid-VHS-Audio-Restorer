@@ -6177,7 +6177,8 @@ environment and the command line, not by `config.yaml`:
 
 `AI_RESTORE_NO_PAUSE=1` does what `--no-pause` does. An interface opened by
 `start.bat` stays open all the same. LIST holds one path a line, or a JSON array
-when its name ends in `.json`.
+when its name ends in `.json`, and lies in the folder the app is started in or
+in the temp folder.
 
 Its exit status is the plain console's; a stopped file counts as failed.
 
