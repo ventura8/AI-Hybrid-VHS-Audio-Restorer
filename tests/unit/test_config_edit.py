@@ -1,5 +1,6 @@
 """One setting of config.yaml changed in place (modules/config_edit.py)."""
 
+import io
 from pathlib import Path
 
 import pytest
@@ -150,6 +151,17 @@ def test_a_malformed_table_and_a_number_past_every_float_are_refused(copy):
     with pytest.raises(Refused, match="too large"):
         copy.change("enhance_tau", 10**400)
     assert copy.path.read_bytes() == SHIPPED.read_bytes()
+
+
+def test_the_next_run_reads_what_the_editor_wrote_whatever_the_locale(tmp_path, monkeypatch):
+    def western(path, mode="r", encoding="cp1252"):
+        return io.open(path, mode, encoding=encoding)
+
+    monkeypatch.setattr(config_edit.config, "open", western, raising=False)
+    path = tmp_path / "config.yaml"
+    path.write_text("", encoding="utf-8")
+    ConfigFile(path).change("denoise_model", "\u00cd.pth")
+    assert config_edit.config._read_user_config(path) == {"denoise_model": "\u00cd.pth"}
 
 
 def test_the_file_to_edit_is_the_one_the_next_run_reads(tmp_path, monkeypatch):

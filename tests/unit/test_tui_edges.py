@@ -149,9 +149,31 @@ def test_a_removed_file_leaves_no_exit_status_and_is_not_restored_again(tapes):
         await turn(app, pilot)
         app.queue.remove(tapes[0])
         assert app._status() == 75
-        app.short.discard(tapes[1])
-        assert (app._status(), app.short) == (1, {tapes[0]})
+        app.codes[tapes[1]] = 1
+        assert app._status() == 1
         app.queue.remove(tapes[1])
         assert (app.unfinished(), app.took_paths) == ([], True)
+
+    drive(steps, tapes)
+
+
+@pytest.mark.parametrize(("code", "state"), [(0, "done"), (1, "failed"), (2, "failed")])
+def test_the_exit_code_settles_what_the_last_report_left_open(tapes, code, state):
+    async def steps(app, pilot):
+        app.run_child.states("running", "queued")
+        app.run_child.code = code
+        await turn(app, pilot)
+        assert ([entry.state for entry in app.queue.entries.values()], app._status()) == ([state] * 2, code)
+
+    drive(steps, tapes)
+
+
+def test_a_later_failure_without_a_reason_drops_the_earlier_one(tapes):
+    async def steps(app, pilot):
+        for reason in ("The disk is full", ""):
+            app.run_child.said = {"files": [{"path": str(tapes[0]), "state": "failed", "error": reason}]}
+            app.tick()
+            await pilot.pause()
+            assert app.notes[tapes[0]] == reason
 
     drive(steps, tapes)

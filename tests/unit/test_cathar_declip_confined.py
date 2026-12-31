@@ -11,6 +11,12 @@ from modules import cathar, cathar_declip_confined, config, wav_blocks, wav_rf64
 RATE = 48000
 
 
+@pytest.fixture(autouse=True)
+def _spade(monkeypatch):
+    """The method these tests are about, whatever this computer's config.yaml says."""
+    monkeypatch.setattr(config, "CATHAR_DECLIP_METHOD", "spade")
+
+
 def test_clipped_runs_groups_consecutive_indices():
     assert cathar_declip_confined.clipped_runs(np.zeros(0, dtype=np.int64)) == []
     clips = np.array([5, 6, 7, 20, 40, 41], dtype=np.int64)

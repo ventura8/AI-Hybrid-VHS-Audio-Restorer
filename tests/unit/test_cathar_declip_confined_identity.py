@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import cathar, cathar_declip_confined, cathar_declip_split, utils
+from modules import cathar, cathar_declip_confined, cathar_declip_split, config, utils
 
 RATE = 48000
 THRESHOLD = 0.95
@@ -40,6 +40,7 @@ def _clip_burst(audio, start_s, length_s, channels=(0, 1)):
 
 def _render(monkeypatch, tmp_path, audio, confined):
     monkeypatch.setattr(cathar, "CATHAR_DECLIP_CONFINED", confined)
+    monkeypatch.setattr(config, "CATHAR_DECLIP_METHOD", "spade")
     folder = tmp_path / ("confined" if confined else "whole")
     folder.mkdir()
     source = folder / "source.wav"

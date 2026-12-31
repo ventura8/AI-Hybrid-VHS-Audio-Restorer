@@ -1397,7 +1397,7 @@ def config_to_edit():
 def _read_user_config(config_path):
     """Parses a configuration file, returning None when it cannot be read."""
     try:
-        with open(config_path, "r") as handle:
+        with open(config_path, encoding="utf-8") as handle:
             return yaml.safe_load(handle)
     except Exception as exc:
         print(f"[Warning] Failed to load config.yaml: {exc}")

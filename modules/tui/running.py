@@ -13,12 +13,24 @@ from .shell import QUEUE, RESULTS, RUN, Shell
 
 ENDS_WHEN_STOPPED = {WAITING: STOPPED, RUNNING: STOPPED}
 ENDS_WHEN_LOST = {WAITING: FAILED, RUNNING: FAILED}
+# The child says all went well, but its last report could not be written.
+ENDS_WHEN_WELL = {WAITING: DONE, RUNNING: DONE}
 EXIT_OK, EXIT_FAILED, EXIT_NOTHING_RAN = 0, 1, 2
 
 
 def _done_state(entry, started):
     """A file whose output is older than the run was restored before it."""
     return ALREADY if entry.state == DONE and wording.older(entry.output, started) else entry.state
+
+
+def _failure_status(codes, stopped, any_restored):
+    """The plain console's exit status for files that failed in runs which ended with `codes`: 75 when one was lost for
+    want of memory, 2 when no run got as far as a file, else 1."""
+    if stopped:
+        return EXIT_FAILED
+    if process_start.EXIT_RESOURCE in codes:
+        return process_start.EXIT_RESOURCE
+    return EXIT_NOTHING_RAN if codes == {EXIT_NOTHING_RAN} and not any_restored else EXIT_FAILED
 
 
 class RunningShell(Shell):
@@ -29,7 +41,9 @@ class RunningShell(Shell):
         self.close_when_done, self.run_class = close_when_done, run_class
         self.no_pause = no_pause or close_when_done
         self.run_child, self.last_report = None, {}
-        self.outcome, self.short = None, set()
+        self.outcome = None
+        # How the run ended in which a file failed.
+        self.codes = {}
 
     def _retry(self):
         self.queue.move((FAILED, STOPPED), WAITING)
@@ -96,7 +110,7 @@ class RunningShell(Shell):
 
     def _note_failures(self):
         """The reason of every failed file, as the child reported it."""
-        self.notes.update({entry.path: entry.error for entry in self.queue.having(FAILED) if entry.error})
+        self.notes.update({entry.path: entry.error for entry in self.queue.having(FAILED)})
 
     def _take_report(self, report):
         if not report or report == self.last_report:
@@ -126,8 +140,8 @@ class RunningShell(Shell):
     def _run_ended(self, code):
         stopped = self.run_child.stop_asked
         self._drop_question()
-        self._settle(self.run_child, stopped)
-        self._note_shortage(code)
+        self._settle(self.run_child, stopped, code)
+        self._note_code(code)
         self._finish_run()
         if self.queue.having(WAITING) and not stopped:
             self._start()
@@ -140,21 +154,21 @@ class RunningShell(Shell):
         if self.close_when_done:
             self.exit_with_result()
 
-    def _note_shortage(self, code):
-        """Remembers which files failed because the computer was short of memory; a later try of one settles it anew."""
-        failed = {entry.path for entry in self.queue.having(FAILED)} & self.queue.given
-        self.short = (self.short - self.queue.given) | (failed if code == process_start.EXIT_RESOURCE else set())
+    def _note_code(self, code):
+        """Remembers how the run ended for each file that failed in it; a later try of one replaces it."""
+        self.codes.update(dict.fromkeys(self.queue.given, code))
 
     def _drop_question(self):
         """Nothing is left to stop: the question still on screen goes unanswered."""
         if isinstance(self.screen, dialogs.Question):
             self.pop_screen()
 
-    def _settle(self, run, stopped):
+    def _settle(self, run, stopped, code=None):
         """Every file of the run gets its last state: one the child never finished was stopped, or lost with it."""
-        ends = ENDS_WHEN_STOPPED if stopped else ENDS_WHEN_LOST
+        ends = ENDS_WHEN_STOPPED if stopped else ENDS_WHEN_LOST if code else ENDS_WHEN_WELL
         for entry in map(self.queue.entries.get, self.queue.given):
-            entry.state = ends.get(entry.state) or _done_state(entry, run.started)
+            entry.state = ends.get(entry.state, entry.state)
+            entry.state = _done_state(entry, run.started)
 
     def _finish_run(self):
         if self.run_child is not None:
@@ -217,9 +231,8 @@ class RunningShell(Shell):
         return EXIT_OK if self.queue.having(*FINISHED) else EXIT_NOTHING_RAN
 
     def _failure(self):
-        """75 when a file still in the list failed for want of memory and none was stopped, as the console says it."""
-        short = self.short.intersection(entry.path for entry in self.queue.having(FAILED))
-        return process_start.EXIT_RESOURCE if short and not self.queue.having(STOPPED) else EXIT_FAILED
+        codes = {self.codes.get(entry.path) for entry in self.queue.having(FAILED)}
+        return _failure_status(codes, self.queue.having(STOPPED), self.queue.having(*FINISHED))
 
     def unfinished(self):
         """The files the plain console has to take over when this interface breaks down."""
