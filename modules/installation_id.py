@@ -15,7 +15,7 @@ import re
 import uuid
 from pathlib import Path
 
-from . import batch_parent, hygiene, version
+from . import batch_parent, version
 
 FILE_NAME = "installation.json"
 RUN_ENV = "AI_RESTORE_INSTALLATION_RUN_ID"
@@ -35,6 +35,11 @@ def identity(announce):
         return _run_only(os.getenv(RUN_ENV)) or _read_quietly()
     os.environ.pop(RUN_ENV, None)
     return _read_quietly() or _first_use(announce)
+
+
+def known():
+    """Whether a usable id is stored; without one the next run says its first-run notice."""
+    return _read_quietly() is not None
 
 
 def _is_uuid4(value):
@@ -95,16 +100,20 @@ def _create(announce):
     """The stored id, made by the first process to take the lock."""
     from filelock import FileLock  # imported here: a broken install must still be able to say what is missing
 
+    # Imported here: it brings torch, and the text interface only asks whether an id exists. Before the lock: the
+    # import takes seconds, and the other runs waiting for the lock would give up and make ids of their own.
+    from . import hygiene
+
     path().parent.mkdir(parents=True, exist_ok=True)
     with FileLock(f"{path()}.lock", timeout=LOCK_TIMEOUT_S):
         stored = _read()
         if stored:
             return stored
         announce()
-        return _store({"installation_id": str(uuid.uuid4()), "first_seen_version": version.__version__})
+        return _store(hygiene, {"installation_id": str(uuid.uuid4()), "first_seen_version": version.__version__})
 
 
-def _store(record):
+def _store(hygiene, record):
     with hygiene.atomic_target(path(), unique=True) as partial:
         partial.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     return _read()

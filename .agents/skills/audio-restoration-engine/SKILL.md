@@ -1659,7 +1659,9 @@ The single-signal excess, including the hum reader, is in
   at or above the threshold (absolute, 0.95) within 1 s gives the whole file's
   samples back; a grid cut 0.01 s from clipping changed 12.
   So SPADE declip is local (fixed threshold 0.95; a 1 s clip-free margin on
-  the 256-sample grid), which `cathar_declip_confined` exploits. The stage
+  the 256-sample grid), which `cathar_declip_confined` exploits (on since
+  v1.7.0: one clipped sample made SPADE process the whole tape on one core,
+  over 30 min a channel at 69 min; confined it took 6 s). The stage
   cache keys do not include that key: a proof render needs a fresh work
   folder. On the laptop SPADE runs about 1x real time per channel; tape 003
   took 3 h there, 85-90 % of it in declip.

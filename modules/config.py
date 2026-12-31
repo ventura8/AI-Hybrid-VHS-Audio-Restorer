@@ -750,7 +750,7 @@ _BOOL_CONFIG_FIELDS = (
     # cathar's declip cut in time chunks run in parallel (modules/cathar_declip_split.py): cuts on SPADE's
     # 256-sample grid, 1 s clear of clipping, give the whole-file declip's samples back (docs/configuration.md).
     ("cathar_declip_chunked", False),
-    ("cathar_declip_confined", False),
+    ("cathar_declip_confined", True),
     # cathar's declip ahead of the pre-conditioning high-passes and the dewind (modules/declip_first.py, v1.5.2).
     ("cathar_declip_first", False),
     ("cathar_enable_dehum", True),
@@ -985,7 +985,7 @@ _BOOL_CONFIG_FIELDS = (
     # neural model, cathar's music profile) rendered on the group plus at least 8 s either side with the whole tape's
     # prints and input gain, gated against the incumbent and blended in the gain domain. Off until the ear confirms it.
     ("two_pass_model_switch", False),
-    ("cathar_declip_confined", False),
+    ("cathar_declip_confined", True),
     ("ear_judge_prefer_music", False),
     ("separator_cache_enable", True),
     ("two_pass_concurrent_cathar", True),
@@ -1389,17 +1389,22 @@ def _find_config_path():
     return None
 
 
+def config_to_edit():
+    """The configuration file the next run reads, whether or not it holds a setting yet."""
+    return (_find_config_path() or _config_paths()[-1]).resolve()
+
+
 def _read_user_config(config_path):
     """Parses a configuration file, returning None when it cannot be read."""
     try:
-        with open(config_path, "r") as handle:
+        with open(config_path, encoding="utf-8") as handle:
             return yaml.safe_load(handle)
     except Exception as exc:
         print(f"[Warning] Failed to load config.yaml: {exc}")
         return None
 
 
-def _apply_user_config(defaults, user_config):
+def apply_user_config(defaults, user_config):
     """Merges parsed configuration over the defaults, sanitising every value."""
     if not isinstance(user_config, Mapping):
         return False
@@ -1451,8 +1456,8 @@ def _apply_user_config(defaults, user_config):
     return True
 
 
-def _load_config():
-    """Return settings, the display label and the path actually applied, if any."""
+def default_settings():
+    """The settings of a run without a configuration file."""
     defaults = {
         "vocal_mix_volume": 1.0,
         "background_mix_volume": 1.0,
@@ -1572,6 +1577,12 @@ def _load_config():
         "two_pass_control_audibility": "relative",
     }
     defaults.update(_typed_config_defaults())
+    return defaults
+
+
+def _load_config():
+    """Return settings, the display label and the path actually applied, if any."""
+    defaults = default_settings()
     config_path = _find_config_path()
     if config_path is None:
         return defaults, "Defaults", None
@@ -1584,7 +1595,7 @@ def _load_config():
     if not user_config:
         return defaults, "Defaults", None
 
-    if not _apply_user_config(defaults, user_config):
+    if not apply_user_config(defaults, user_config):
         return defaults, "Defaults (invalid config.yaml)", None
     return defaults, CONFIG_FILE_NAME, config_path.resolve()
 
@@ -1664,9 +1675,23 @@ def _model_filename(setting, value, default=""):
     return _sanitized_model_name(setting, value, default, _is_bare_filename)
 
 
+_DEFAULT_MODEL_NAMES = {
+    "vocals_model": DEFAULT_VOCALS_MODEL,
+    "background_model": DEFAULT_BACKGROUND_MODEL,
+    "denoise_model": DEFAULT_DENOISE_MODEL,
+}
+
+
 def _arnndn_model_filename(setting, value, default):
     """An arnndn_model setting reduced to a safe bare `.rnnn` filename inside the model store."""
     return _sanitized_model_name(setting, value, default, _is_bare_arnndn_name)
+
+
+def usable_model_names(settings):
+    """The model names of `settings` as a run would take them; one it would not falls back and is named on stderr."""
+    names = ("vocals_model", "background_model", "denoise_model", "apl_neural_model", "apl_music_neural_model")
+    taken = {name: _model_filename(name, settings.get(name), _DEFAULT_MODEL_NAMES.get(name, "")) for name in names}
+    return {**taken, "arnndn_model": _arnndn_model_filename("arnndn_model", settings.get("arnndn_model"), DEFAULT_ARNNDN_MODEL)}
 
 
 # AI Configs
@@ -1724,7 +1749,7 @@ CATHAR_DECLIP_METHOD = str(CONFIG.get("cathar_declip_method", "spade"))
 DECLIP_VERDICT = str(CONFIG.get("declip_verdict", "count"))
 CATHAR_DECLIP_CHUNKED = bool(CONFIG.get("cathar_declip_chunked", False))
 CATHAR_DECLIP_FIRST = bool(CONFIG.get("cathar_declip_first", False))
-CATHAR_DECLIP_CONFINED = bool(CONFIG.get("cathar_declip_confined", False))
+CATHAR_DECLIP_CONFINED = bool(CONFIG.get("cathar_declip_confined", True))
 CATHAR_DECLIP_CHUNK_MINUTES = float(CONFIG.get("cathar_declip_chunk_minutes", 5.0))
 CATHAR_ENABLE_DEHUM = bool(CONFIG.get("cathar_enable_dehum", True))
 CATHAR_DEHUM_ADAPTIVE = bool(CONFIG.get("cathar_dehum_adaptive", True))

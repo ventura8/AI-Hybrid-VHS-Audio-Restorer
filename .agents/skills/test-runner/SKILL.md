@@ -70,6 +70,14 @@ poetry run python tests/tooling/quality_gate.py
 
 ## Tool Quirks That Cost Time
 
+- A test that replaces a standard library function through a module
+  (`monkeypatch.setattr(gate.shutil, "get_terminal_size", ...)`) replaces it
+  for pytest too, so the stand-in takes every argument the real one does. The
+  macOS and Windows CI jobs run `pytest -v`, whose progress line calls it:
+  both stopped with an INTERNALERROR (2026-12-31) while the quiet runs passed.
+  Run a new test file once with `-v`.
+- A test that releases a stuck background thread joins it before it ends, or
+  the thread goes on inside the next test.
 - pytest dying at once with a segmentation fault in `torch.cuda.is_available`
   (2026-12-30, driver 621.47, Android emulators and other apps on the card) is
   the driver, not the code: a bare `import torch` check crashes too, in spells

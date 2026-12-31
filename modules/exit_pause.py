@@ -11,8 +11,8 @@ import ctypes
 import os
 import sys
 
+from .console_check import is_terminal, stdin_is_console
 from .memory_guard import BATCH_CHILD_ENV
-from .ui import _is_terminal, stdin_is_console
 
 NO_PAUSE_FLAG = "--no-pause"
 NO_PAUSE_ENV = "AI_RESTORE_NO_PAUSE"
@@ -28,15 +28,18 @@ def strip_flag(argv):
 
 def _env_forbids(environ):
     """True when the environment asks for no pause, or names this process a batch child."""
-    if environ.get(BATCH_CHILD_ENV):
-        return True
+    return bool(environ.get(BATCH_CHILD_ENV)) or asked_by(environ)
+
+
+def asked_by(environ):
+    """True when `AI_RESTORE_NO_PAUSE` asks for what `--no-pause` does."""
     return environ.get(NO_PAUSE_ENV, "").strip().lower() not in _OFF_VALUES
 
 
 def _stdout_is_terminal():
     """True when stdout is an open terminal (a file or a pipe means nobody reads the prompt)."""
     try:
-        return sys.stdout is not None and _is_terminal(sys.stdout)
+        return sys.stdout is not None and is_terminal(sys.stdout)
     except (AttributeError, ValueError, OSError):
         return False
 
@@ -76,9 +79,9 @@ def should_pause(no_pause_flag=False, environ=None):
     environ = os.environ if environ is None else environ
     if no_pause_flag or _env_forbids(environ):
         return False
-    return _person_present()
+    return person_present()
 
 
-def _person_present():
+def person_present():
     """True when stdin and stdout are terminals and the console's window can be seen."""
     return all(check() for check in (stdin_is_console, _stdout_is_terminal, console_window_visible))

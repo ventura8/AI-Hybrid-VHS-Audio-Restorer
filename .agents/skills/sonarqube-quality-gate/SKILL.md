@@ -180,6 +180,8 @@ here and in `docs/validation.md` ("CI Parity") in the same change.
   (the timeline's files inside its work folder, a preset's render inside its
   folder, the child's folders inside the overlay's from `AI_RESTORE_CONFIG`).
   A strategy never names a file to open: `event_repair.read_map(folder)`.
+  The app's own `--files-from LIST` (v1.7.0) is read only from the temp folder
+  or the current one (`modules/file_list.py`).
 - Floating-point equality (`python:S1244`; v1.5.2, 2026-12-25): a spread
   compares with `<= 0.0`, a non-zero mask reads `array.astype(bool)`, two
   decoded files compare with `np.array_equal`. Each gives the same result as

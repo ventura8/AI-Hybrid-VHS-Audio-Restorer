@@ -120,3 +120,10 @@ def _together(code, home):
     env = {**os.environ, "USERPROFILE": str(home), "HOME": str(home), "PYTHONPATH": str(REPO)}
     runs = [subprocess.Popen([sys.executable, "-c", code], env=env, cwd=str(home), stdout=subprocess.PIPE, text=True) for _ in range(5)]
     return "".join(run.communicate(timeout=120)[0] for run in runs).splitlines()
+
+
+def test_a_damaged_record_is_no_known_id(monkeypatch, tmp_path):
+    monkeypatch.setattr(ids, "path", lambda: tmp_path / "installation.json")
+    assert ids.known() is False
+    (tmp_path / "installation.json").write_text("{}", encoding="utf-8")
+    assert ids.known() is False

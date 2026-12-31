@@ -514,19 +514,28 @@ has no reporting keys and sends nothing.
 
 ### Option A: Drag & Drop (GUI / Desktop)
 
-- **Linux / macOS**: Pass video file paths to `./start.sh "path/to/video.mp4"`.
-- **Windows**: Drag and drop your video file(s) or folder directly onto
-  `start.bat`.
+- **In the app**: launch `./start.sh` (Linux/macOS) or double-click `start.bat`
+  (Windows), then drop video files or folders anywhere in its window.
+- **Windows**: or drag and drop your video file(s) or folder directly onto
+  `start.bat`; the run starts at once.
 
-### Option B: Interactive Mode (Default)
+### Option B: Text Interface (Default)
 
-Launch `./start.sh` (Linux/macOS) or double-click `start.bat` (Windows) without
-arguments.
+`./start.sh` and `start.bat` open a full-screen interface in the terminal: the
+list of files, a file browser (Ctrl+O), the progress with the time left, and
+the log (Ctrl+L). F3 shows every step of a run. It follows your system's accent colour.
 
-- The initialization sequence scans your CPU, GPU, and acceleration backend
-  (CUDA / MPS / CPU).
-- Press **Enter** to scan and process all video files in the `input/` folder.
+![The text interface during a run](assets/screenshots/tui_running.png)
+
+![The settings](assets/screenshots/tui_settings.png)
+
+- Press **F5** to start, **F2** for the settings, **F1** for help.
 - Restored videos are saved in the same directory as each source file.
+- Where the interface cannot run, the plain console takes over by itself. Pass
+  `--no-tui` (or set `AI_RESTORE_TUI=0`) to always get the plain console, where
+  **Enter** scans the `input/` folder.
+
+See [the text interface](docs/text_interface.md).
 
 ### Option C: CLI Mode
 
@@ -543,7 +552,8 @@ Pass `--help` (or `-h`) to `start.sh`, `start.bat`, or
 The app waits for Enter at the end only in a console window you can see;
 pass `--no-pause` (or set `AI_RESTORE_NO_PAUSE=1`) to never wait, as a
 script or a scheduled task should. `start.bat` passes `--no-pause` and waits
-once itself, so its window stays open even when Python fails to start;
+once itself, so its window stays open even when Python fails to start (not
+when you closed the text interface yourself);
 `start.sh` never waits.
 
 A folder of tapes restores several files at once: `batch_jobs: auto` (the

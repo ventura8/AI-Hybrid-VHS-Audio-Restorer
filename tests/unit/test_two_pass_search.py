@@ -81,7 +81,7 @@ def test_neighbours_and_the_name():
 
 def test_search_keeps_a_quoted_numeric_setting_after_config_parsing():
     defaults = dict(config.CONFIG)
-    config._apply_user_config(defaults, {FILL: "18", "two_pass_search_knobs": {search.APL: KNOBS}})
+    config.apply_user_config(defaults, {FILL: "18", "two_pass_search_knobs": {search.APL: KNOBS}})
     assert defaults[FILL] == 18.0
     assert defaults["two_pass_search_knobs"] == {search.APL: KNOBS}
 
@@ -97,7 +97,7 @@ def test_search_rejects_a_numeric_grid_for_a_text_setting(capsys):
 def test_search_keeps_boolean_setting_with_binary_grid(capsys):
     defaults = dict(config.CONFIG)
     knobs = {search.APL: [{"key": "enable_pause_floor", "grid": [0, 1]}]}
-    config._apply_user_config(defaults, {"two_pass_search": True, "two_pass_search_knobs": knobs})
+    config.apply_user_config(defaults, {"two_pass_search": True, "two_pass_search_knobs": knobs})
     assert defaults["two_pass_search_knobs"] == {search.APL: [{"key": "enable_pause_floor", "grid": [0.0, 1.0]}]}
     assert not capsys.readouterr().out
 

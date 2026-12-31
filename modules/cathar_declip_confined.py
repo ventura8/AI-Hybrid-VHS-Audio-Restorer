@@ -9,13 +9,14 @@ over T within 1 s of the cut declips to the whole file's samples (`modules/catha
 runs only on the 256-aligned chunks reaching 1 s past each clipped run (`cathar_spans.cut_bounds`, overlapping chunks
 merged), through the declip's own runner, and only the chunk samples at or over T are written back over the copy.
 A file clipped everywhere becomes one chunk, the whole file. The identity is proven on synthetic stereo files
-(`tests/unit/test_cathar_declip_confined.py`); the real-tape proof is pending, so the key is off.
+(`tests/unit/test_cathar_declip_confined_identity.py`) and on real tapes (docs/configuration.md), so the key is on.
 """
 
 import numpy as np
 import soundfile as sf
 
 from . import cathar_declip_chunks, cathar_spans, wav_blocks, wav_rf64
+from .declip_threshold import declips_with_spade
 
 # Frames read per block while the declip input is scanned.
 SCAN_BLOCK = 1 << 20
@@ -98,6 +99,8 @@ def run(runner, threshold, call, input_wav):
 
 def confined(runner, threshold):
     """A `_run_cathar_step` runner that declips `input_wav` with `runner` only around its clipped runs (`run`)."""
+    if not declips_with_spade():
+        return runner  # no identity is proven for another method
 
     def _runner(cmd_args, input_wav, tmp_wav, task_desc, _total_duration=None):
         run(runner, threshold, (cmd_args, tmp_wav, task_desc), input_wav)

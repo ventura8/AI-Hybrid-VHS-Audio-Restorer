@@ -84,6 +84,7 @@ def test_needs_chunks_warns_past_the_machine_s_ram(tmp_path):
 
 
 def test_the_declip_step_chunks_a_tape_too_long_for_the_machine(tmp_path, monkeypatch):
+    monkeypatch.setattr(cathar, "CATHAR_DECLIP_CONFINED", False)
     source, _audio = _long(tmp_path, channels=1)
     monkeypatch.setattr(cathar, "CATHAR_DECLIP_CHUNKED", False)
     monkeypatch.setattr(cathar_declip_split, "total_ram_gb", lambda: 0.1)
@@ -95,6 +96,7 @@ def test_the_declip_step_chunks_a_tape_too_long_for_the_machine(tmp_path, monkey
 
 
 def test_the_declip_step_chunks_a_mono_tape_when_switched_on(tmp_path, monkeypatch):
+    monkeypatch.setattr(cathar, "CATHAR_DECLIP_CONFINED", False)
     source, _audio = _long(tmp_path, channels=1)
     monkeypatch.setattr(cathar, "CATHAR_DECLIP_CHUNKED", True)
     with patch.object(cathar, "_run_cathar_step", return_value="out") as step:

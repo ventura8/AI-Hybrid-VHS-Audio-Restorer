@@ -208,10 +208,36 @@ poetry install --only main --dry-run --verbose
 ```
 
 The generated `start.bat` (install_dependencies.ps1, "Step 5: Creating
-launcher") runs `restore_audio_hybrid.py --no-pause %*` and then its own
+launcher") runs `restore_audio_tui.py --no-pause %*` and then its own
 `pause`, so a double-click asks for Enter exactly once, even when Python
-crashes before `modules/exit_pause.py` runs. Check both lines when the
-launcher changes; `start.sh` never pauses.
+crashes before `modules/exit_pause.py` runs. The pause is left out when the
+interface wrote the file `AI_RESTORE_CLOSED_FILE` names: a person closed it and
+has seen the result. Check these lines when the launcher changes; `start.sh`
+never pauses.
+
+### 4. Verify the Text Interface
+
+What terminals and systems do, measured for v1.7.0 (`docs/text_interface.md`):
+
+- conhost pastes only the first of several dropped files, and quotes it only
+  when it holds a space. Windows Terminal pastes all. VS Code types the path as
+  key presses, with no paste event.
+- Textual's `Input` keeps only the first line of a paste and stops the event,
+  so `PathInput` leaves it to the app.
+- A Textual dialog hides the app's own key bindings, so each dialog binds
+  Ctrl+C itself. The base class binds Ctrl+C to copy and hides it in the footer.
+- The Windows accent is entry 3 of `AccentPalette`; DWM's `AccentColor` is
+  another colour.
+- An import that brings torch takes seconds: `installation_id._create` does it
+  before it takes its lock, or runs started together each make an id.
+- `modules/hygiene.py` imports torch. Nothing the interface loads may import
+  it at the top (`test_the_interface_loads_no_torch`).
+- The pictures in `assets/screenshots/` come from `run_test` and
+  `export_screenshot` with a fake run, rendered to PNG by a browser. Take them
+  again when a screen changes, with files in a neutral folder: the list shows
+  the full path, and a home folder would publish the user's name.
+- Drive it on a real terminal with a pseudo console (pywinpty on Windows,
+  `pty` on Linux): `run_test` skips the terminal's own input handling.
 
 ## AMD Cards
 

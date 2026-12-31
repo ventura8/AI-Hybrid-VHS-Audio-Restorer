@@ -11,6 +11,7 @@ import time
 from contextlib import contextmanager
 
 PREPARE = "prepare"
+WAITING, RUNNING, DONE = "waiting", "running", "done"
 TWO_PASS = (
     (PREPARE, 0.01),
     ("pass 1", 0.04),
@@ -135,6 +136,21 @@ class Phases:
         if name in self._running:
             return max(due, OVERRUN_SHARE * spent, self._bar_left())
         return due if index >= self.latest else 0.0
+
+    def overview(self):
+        """Every phase as `(name, state, seconds taken, seconds left)`, in order; one that was passed over is left out."""
+        with self._lock:
+            pace = self.pace()
+            rows = [(name, self._state(index), self.spent(name), self._phase_left(index, pace)) for index, name in enumerate(self.names())]
+        return [row for row in rows if row[1] is not None]
+
+    def _state(self, index):
+        name = self.names()[index]
+        if name in self._running:
+            return RUNNING
+        if name in self._spent:
+            return DONE
+        return WAITING if index >= self.latest else None
 
     def whole(self):
         """The seconds a file of one media second needs at this pace (the files still to come)."""

@@ -3316,7 +3316,7 @@ cache" and "Concurrent cathar renders"). The ear's confirmation campaign
 | `two_pass_seam_fade` | PENDING: `adaptive` |
 | `ear_judge_prefer_music` | PENDING: screen 18 |
 | `cathar_declip_chunked` | PENDING: proof past 28 min (65 min queued) |
-| `cathar_declip_confined` | PENDING: real-tape identity proof: off |
+| `cathar_declip_confined` | identical on real tapes: on since v1.7.0 |
 | `audio_gap_fill_hard_only` | PENDING |
 | `hum_cancel_family_guard` | PENDING |
 | `apl_hum_own_evidence` | PENDING |
@@ -4671,7 +4671,7 @@ to -6.73) and one material IA clip, rv2joined LSD +0.00, so both stay off.
 
 ### Declip Only Where the File Clips
 
-`cathar_declip_confined` (off, new in v1.5.2) speeds up cathar's declip
+`cathar_declip_confined` (on since v1.7.0) speeds up cathar's declip
 under `cathar_declip_mode: always` with the fixed threshold
 (`cathar_declip_threshold_mode: fixed`) without changing a sample. The
 declip input is scanned for samples at or over float32(T)
@@ -4686,17 +4686,19 @@ the chunk's samples at or over T are written back over the copy
 (`modules/cathar_declip_confined.py`). A file clipped everywhere is one
 chunk, the whole file. The confined runner writes the chunk and splices
 the result in blocks, using RF64 for a chunk too large for RIFF. This
-does not create new safe cuts for SPADE. `detected` (either key) keeps
+does not create new safe cuts for SPADE. `detected` (either key) and
+`cathar_declip_method: social`, for which no identity is proven, keep
 the usual runner. The stage cache keys the command and the input only:
 render the proof in fresh work folders.
 
 Proven on synthetic stereo files with the real cathar
 (`tests/unit/test_cathar_declip_confined_identity.py`: no clip, sparse
 off-grid clips, clips within 1 s of either end, dense clipping with no
-safe cut; `np.array_equal` on float32). It becomes a default only after
-the real-tape proof: every group of tape 003, the 14 files of the chunked
-proof and the 71 min tape rendered both ways, the declip stage outputs
-and the final WAVs sample-identical. The saving is the clip-free share
+safe cut; `np.array_equal` on float32) and on real tapes (39
+clips of the IA corpus, a minute each around their clips: 496 s of declip
+whole, 93 s confined), and on one channel of a whole 69 min tape (2026-12-31:
+183,000,064 samples at 44.1 kHz, none different; 2 h 20 min whole, 6.3 s
+confined for both channels). The saving is the clip-free share
 of each declip input; a tape clipped throughout (codec overshoot) saves
 nothing.
 
@@ -6162,6 +6164,26 @@ cross-correlation against the source decoded on its timeline reads the
 output within 0.4 ms of it at 2, 12, 40, 77, 85, 95, 110 and 130 s (1.5 s
 windows, after every gap; 0.00 ms from 77 s on), where it had been up to
 15 s early.
+
+## Text Interface
+
+`start.bat` and `start.sh` open the text interface (`docs/text_interface.md`).
+Its F2 changes the settings of this file. The interface itself is set by the
+environment and the command line, not by `config.yaml`:
+
+| Setting | Effect |
+| --- | --- |
+| `--no-tui`, `AI_RESTORE_TUI=0` | Always the plain console |
+| `AI_RESTORE_TUI=1` | Also in a small window or beside a screen reader |
+| `--no-pause` | The interface closes when the run is done |
+| `--files-from LIST` | Reads the files to restore from LIST |
+
+`AI_RESTORE_NO_PAUSE=1` does what `--no-pause` does. An interface opened by
+`start.bat` stays open all the same. LIST holds one path a line, or a JSON array
+when its name ends in `.json`, and lies in the folder the app is started in or
+in the temp folder.
+
+Its exit status is the plain console's; a stopped file counts as failed.
 
 ## Exit Status and Prompts
 

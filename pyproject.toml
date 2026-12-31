@@ -4,7 +4,7 @@ build-backend = "poetry.core.masonry.api"
 
 [project]
 name = "ai-hybrid-vhs-audio-restorer"
-version = "1.6.1"
+version = "1.7.0"
 description = "Hybrid AI VHS audio restoration pipeline"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -28,6 +28,9 @@ psutil = "^7.2.2"
 # it used to arrive only through the dev and ml groups.
 filelock = "^4.7.0"
 tqdm = "^4.70.2"
+# textual: the full-screen interface (modules/tui). Only restore_audio_tui.py loads it, and the plain console stands in
+# when it is missing or the terminal cannot show it.
+textual = "^8.2.8"
 pyloudnorm = "^0.2.0"
 # numba: the head-switching buzz repair's Burg recursion compiled (modules/burg_kernel.py), bit-identical
 # to its NumPy form and 3.6x faster on a 1280-order window; it used to arrive only through librosa in ml.
@@ -193,7 +196,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["modules", "restore_audio_hybrid"]
+source = ["modules", "restore_audio_hybrid", "restore_audio_tui"]
 omit = ["tests/*", "*/__pycache__/*"]
 
 [tool.coverage.report]

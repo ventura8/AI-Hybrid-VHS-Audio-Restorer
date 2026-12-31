@@ -24,7 +24,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from modules import run_phases
+from modules import run_phases, run_report
 from modules.run_phases import format_duration
 
 PROGRESS_ENV = "AI_RESTORE_PROGRESS_FILE"
@@ -37,6 +37,7 @@ MAX_RUNNING = 0.99
 PROGRESS_S = 60.0
 BAR_QUIET_S = 3.0
 STAGE_TEXT = {
+    run_phases.PREPARE: "Preparing",
     "pass 1": "Analysing the tape",
     "incumbent render": "Restoring the whole tape",
     "planned hiss versions": "Making the versions with less hiss",
@@ -49,6 +50,8 @@ STAGE_TEXT = {
     "stitch": "Joining the chosen parts",
     "sync and mux": "Syncing and writing the video",
 }
+# The last two steps are the same in every plan; the ones before them are named by the log as they start.
+LAST_STEPS = ("Syncing", "Writing the video")
 ACTIVITY = run_phases.Activity()
 _SEEN = {"log": 0.0, "bar": float("-inf")}
 
@@ -65,6 +68,8 @@ class Run:
     phases: run_phases.Phases | None = None
     two_pass: bool = False
     step_text: str = "Preparing"
+    step_names: dict = field(default_factory=dict)
+    file_started: float = field(default_factory=time.time)
     pace_s: float = sum(cost for _name, cost in run_phases.TWO_PASS)
     shown: float = 0.0
     # The heartbeat reads the run while its files change.
@@ -93,6 +98,23 @@ class Run:
         with self.lock:
             self.current_s = self.durations[index] if index < len(self.durations) else 1.0
             self.phases, self.two_pass, self.step_text = run_phases.Phases(self.current_s), False, "Preparing"
+            self.step_names, self.file_started = {}, time.time()
+
+    def file_view(self):
+        """The file under way for the text interface: its length, its times and its steps; None between files."""
+        with self.lock:
+            if self.phases is None:
+                return None
+            steps = [
+                {"text": self._step_name(name), "state": state, "took_s": took, "left_s": left}
+                for name, state, took, left in self.phases.overview()
+            ]
+            times = {"elapsed_s": max(0.0, time.time() - self.file_started), "left_s": self.phases.left()}
+            return {"length_s": self.current_s if self.current_s > run_report.UNKNOWN_S else None, **times, "steps": steps}
+
+    def _step_name(self, name):
+        last = dict(zip(self.phases.names()[-2:], LAST_STEPS)) if name.startswith("step ") else {}
+        return self.step_names.get(name) or STAGE_TEXT.get(name) or last.get(name) or name.capitalize()
 
     def finish_file(self):
         """The current file is finished."""
@@ -139,11 +161,13 @@ def _phases():
 
 def note_log(message):
     """Reads a `[Step n/m]` log line: the current file entered step n of m. Two-pass goes by its own stages."""
+    run_report.said(message)
     match = STEP_RE.search(str(message))
     phases = _phases()
     if phases is None or not match:
         return
     _RUN.step_text = STEP_RE.split(str(message))[-1].strip(" .") or _RUN.step_text
+    _RUN.step_names[f"step {match.group(1)}"] = _RUN.step_text
     if not _RUN.two_pass:
         _enter_step(phases, int(match.group(1)), int(match.group(2)))
     _publish()
@@ -205,13 +229,19 @@ def note_percent(percent):
 
 
 def _publish():
-    """A batch child writes its file's fraction where its parent reads it."""
+    """A batch child writes its file's fraction where its parent reads it; a run the text interface started reports."""
+    if _RUN is not None and run_report.reporting():
+        run_report.progress(_RUN.fraction(), time.time() - _RUN.started, _RUN.left_s(), _activity(), _RUN.file_view())
     path = os.environ.get(PROGRESS_ENV)
     if path and _RUN is not None:
-        try:
-            Path(path).write_text(f"{_RUN.fraction():.4f}", encoding="utf-8")
-        except OSError:
-            return
+        _write_fraction(path)
+
+
+def _write_fraction(path):
+    try:
+        Path(path).write_text(f"{_RUN.fraction():.4f}", encoding="utf-8")
+    except OSError:
+        return
 
 
 def line(fraction=None, started=0.0, counts=(0, 0)):
@@ -304,6 +334,12 @@ class Batch:
             return 1.0
         return read_fraction(self.progress[path]) if path in self.progress else 0.0
 
+    def report(self):
+        """The batch's progress, for the text interface."""
+        fraction, elapsed = self.fraction(), time.time() - self.started
+        left = elapsed * (1.0 - fraction) / fraction if fraction >= MIN_ETA_FRACTION else None
+        run_report.progress(fraction, elapsed, left, f"{len(self.finished)} of {len(self.durations)} files finished", {})
+
     def line(self):
         """The batch's status text."""
         return line(self.fraction(), self.started, (len(self.finished), len(self.durations)))
@@ -331,7 +367,8 @@ class BatchStatus:
             self.draw()
 
     def draw(self):
-        """The batch's line at the bottom of the console."""
+        """The batch's line at the bottom of the console, and the text interface's report."""
+        self.batch.report()
         if console():
             _write(self.batch.line())
 

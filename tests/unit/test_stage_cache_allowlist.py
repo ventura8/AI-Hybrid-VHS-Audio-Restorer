@@ -17,8 +17,17 @@ from modules import stage_cache_key
 MODULES = Path(stage_cache_key.__file__).resolve().parent
 # two_pass_presets.py and two_pass_search.py name keys as a preset or knob table's data (written into a child's
 # config.yaml); two_pass_search.py reads only the two two_pass_search switches, never a render setting. model_switch.py
-# adds its presets to those tables while config.py normalises them, and reads no render setting.
-SKIPPED = {"config.py", "stage_cache.py", "stage_cache_key.py", "two_pass_presets.py", "two_pass_search.py", "model_switch.py"}
+# adds its presets to those tables while config.py normalises them, and reads no render setting. config_edit.py is the
+# text interface's editor: it judges config.yaml as config.py does, and no render imports it.
+SKIPPED = {
+    "config.py",
+    "config_edit.py",
+    "stage_cache.py",
+    "stage_cache_key.py",
+    "two_pass_presets.py",
+    "two_pass_search.py",
+    "model_switch.py",
+}
 WHOLE = "*"
 
 # key -> (constant in modules/config.py, the sites allowed to read it: "<module>:<qualified function>" or "<module>:*").
@@ -87,16 +96,23 @@ READ_SITES = {
     "mux_sample_rate": ("MUX_SAMPLE_RATE", {"mux_format.py:_keeps_source_rate"}),
     "preserve_original_audio_track": (
         "PRESERVE_ORIGINAL_AUDIO_TRACK",
-        {"processing.py:_final_mix_output_command", "processing.py:_build_single_audio_mux_command"},
+        {"processing.py:_final_mix_output_command", "processing.py:_build_single_audio_mux_command", "tui/settings.py:<module>"},
     ),
     "dtw_resolution": ("DTW_RESOLUTION", {"sync.py:*"}),
     "sync_dtw_enable": ("SYNC_DTW_ENABLE", {"sync.py:*"}),
     "apl_music_bg_floor_db": ("APL_MUSIC_BG_FLOOR_DB", {"apl_stems.py:_background_pass"}),
+    # The settings screen names a few keys to describe them; it renders nothing.
     # Two-pass reads its settings only in its own modules, around the renders, never inside one; batch_jobs reads
     # whether presets run only to size the parallel files; two_pass_stamps names the keys a render ignores.
     "two_pass_enable": (
         "TWO_PASS_ENABLE",
-        {"two_pass.py:*", "batch_jobs.py:presets_enabled", "batch_jobs.py:concurrent_render_ram_gb", "batch_jobs.py:_cathar_repair_keyed"},
+        {
+            "two_pass.py:*",
+            "batch_jobs.py:presets_enabled",
+            "batch_jobs.py:concurrent_render_ram_gb",
+            "batch_jobs.py:_cathar_repair_keyed",
+            "tui/settings.py:<module>",
+        },
     ),
     "two_pass_engine_per_scene": ("TWO_PASS_ENGINE_PER_SCENE", {"two_pass.py:*"}),
     "two_pass_engine_ear_pick": (

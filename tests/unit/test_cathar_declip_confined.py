@@ -6,9 +6,15 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from modules import cathar, cathar_declip_confined, wav_blocks, wav_rf64
+from modules import cathar, cathar_declip_confined, config, wav_blocks, wav_rf64
 
 RATE = 48000
+
+
+@pytest.fixture(autouse=True)
+def _spade(monkeypatch):
+    """The method these tests are about, whatever this computer's config.yaml says."""
+    monkeypatch.setattr(config, "CATHAR_DECLIP_METHOD", "spade")
 
 
 def test_clipped_runs_groups_consecutive_indices():
@@ -128,6 +134,13 @@ def test_confined_runner_only_under_always_with_a_fixed_threshold(monkeypatch, e
     assert (cathar._confined_runner(base, threshold) is not base) is wrapped
 
 
+def test_the_social_method_keeps_the_whole_file(monkeypatch):
+    monkeypatch.setattr(cathar, "CATHAR_DECLIP_CONFINED", True)
+    monkeypatch.setattr(cathar, "CATHAR_DECLIP_MODE", "always")
+    monkeypatch.setattr(config, "CATHAR_DECLIP_METHOD", "social")
+    assert cathar._confined_runner("base", 0.95) == "base"
+
+
 def test_the_declip_step_takes_the_confined_runner(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setattr(cathar, "_confined_runner", lambda runner, threshold: seen.setdefault("args", (runner, threshold)) and "runner")
@@ -135,3 +148,10 @@ def test_the_declip_step_takes_the_confined_runner(monkeypatch, tmp_path):
     monkeypatch.setattr(cathar, "_run_confinable", lambda *args: args[5])
     assert cathar._cathar_declip_step(Path(tmp_path / "in.wav"), tmp_path, threshold=0.95) == "runner"
     assert seen["args"] == ("base", 0.95)
+
+
+def test_it_is_the_default(tmp_path, monkeypatch):
+    path = tmp_path / "config.yaml"
+    path.write_text('process_mode: "cathar"\n', encoding="utf-8")
+    monkeypatch.setattr(config, "_find_config_path", lambda: path)
+    assert config.load_config()[0]["cathar_declip_confined"] is True
