@@ -28,8 +28,11 @@ def strip_flag(argv):
 
 def _env_forbids(environ):
     """True when the environment asks for no pause, or names this process a batch child."""
-    if environ.get(BATCH_CHILD_ENV):
-        return True
+    return bool(environ.get(BATCH_CHILD_ENV)) or asked_by(environ)
+
+
+def asked_by(environ):
+    """True when `AI_RESTORE_NO_PAUSE` asks for what `--no-pause` does."""
     return environ.get(NO_PAUSE_ENV, "").strip().lower() not in _OFF_VALUES
 
 

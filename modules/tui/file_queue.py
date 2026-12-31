@@ -17,6 +17,7 @@ LABELS = {
     STOPPED: "Stopped",
 }
 FINISHED = (DONE, ALREADY)
+ENDED = (*FINISHED, FAILED, STOPPED)
 
 
 @dataclass
@@ -29,6 +30,12 @@ class Entry:
     engine: str = PROCESS_MODE
     length_s: float | None = None
     took_s: float | None = None
+    error: str = ""
+
+    def take(self, item):
+        """What the child reports of it."""
+        self.state, self.error = item["state"], item.get("error", "")
+        self.length_s, self.took_s = item.get("length_s"), item.get("took_s")
 
     @property
     def output(self):
@@ -92,6 +99,8 @@ class Queue:
 
     def __init__(self):
         self.entries = {}
+        # The files the running child has and speaks for; one dropped again after it failed is a new one, for the next run.
+        self.given = set()
 
     def __len__(self):
         return len(self.entries)
@@ -112,15 +121,25 @@ class Queue:
                 added.known += 1
             else:
                 self.entries[video] = Entry(video, _size(video))
+                self.given.discard(video)
                 added.new += 1
 
     def remove(self, path):
-        """Takes a file out of the list, unless it is being restored; returns whether it did."""
-        entry = self.entries.get(path)
-        if entry is None or entry.state == RUNNING:
+        """Takes a file out of the list, unless the run under way will restore it; returns whether it did."""
+        if not self.removable(path):
             return False
         del self.entries[path]
+        self.given.discard(path)
         return True
+
+    def removable(self, path):
+        """Whether the list can let go of it: the child cannot be told to leave out a file it was given."""
+        entry = self.entries.get(path)
+        return entry is not None and (path not in self.given or entry.state in ENDED)
+
+    def give(self, paths):
+        """These go to the child that starts now."""
+        self.given = set(paths)
 
     def having(self, *states):
         """The entries in any of these states."""
@@ -138,6 +157,6 @@ class Queue:
     def apply(self, report):
         """Takes the states a running child reported."""
         for item in report.get("files", ()):
-            entry = self.entries.get(Path(item["path"]))
-            if entry is not None and entry.state not in FINISHED:
-                entry.state, entry.length_s, entry.took_s = item["state"], item.get("length_s"), item.get("took_s")
+            path = Path(item["path"])
+            if path in self.given and self.entries[path].state not in FINISHED:
+                self.entries[path].take(item)

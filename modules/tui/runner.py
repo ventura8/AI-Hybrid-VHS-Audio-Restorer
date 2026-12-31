@@ -16,7 +16,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from modules import batch_parent, run_report
+from modules import batch_parent, file_list, run_report
 from modules.process_watchdog import kill_process_tree
 
 APP = Path(__file__).resolve().parents[2] / "restore_audio_hybrid.py"
@@ -61,10 +61,10 @@ class Run:
 
     def start(self):
         """Starts the child; OSError when the system cannot."""
-        listed = self.folder / "files.txt"
-        listed.write_text("".join(f"{path}\n" for path in self.files), encoding="utf-8")
+        listed = self.folder / "files.json"
+        file_list.write(listed, self.files)
         self.process = subprocess.Popen(
-            [sys.executable, str(APP), "--no-pause", "--files-from", str(listed)],
+            [sys.executable, str(APP), "--no-pause", file_list.FLAG, str(listed)],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

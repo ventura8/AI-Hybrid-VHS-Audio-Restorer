@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from textual import events
-from textual.widgets import DataTable, Static
+from textual.widgets import DataTable, Input, Static
 
 from modules import path_drop
 from modules.config import APP_DIR, CONFIG_FILE_NAME, INPUT_DIR, LOADED_CONFIG_PATH
@@ -12,7 +12,7 @@ from modules.config_edit import ConfigFile, Refused
 from . import dialogs
 from .browse import Browser
 from .drop_field import QUIET_S, Burst, PathInput
-from .file_queue import RUNNING, WAITING
+from .file_queue import WAITING
 from .log_card import LogCard
 from .run_card import RunCard
 from .running import RunningShell
@@ -29,6 +29,8 @@ class RestorerApp(RunningShell):
         super().__init__(**options)
         self.first_paths = list(paths)
         self.burst, self.quiet_timer = Burst(), None
+        # What is typed while a dialog without a field of its own is open: a drop there counts too.
+        self.heard = ""
 
     def on_mount(self):
         """The clock, and the files given on the command line."""
@@ -39,6 +41,8 @@ class RestorerApp(RunningShell):
         if self.first_paths:
             self.add_paths(self.first_paths)
             self.action_start()
+            if self.close_when_done and not self.queue.having(WAITING):
+                self.exit_with_result()
 
     # Drag and drop, paste and typing
 
@@ -50,11 +54,30 @@ class RestorerApp(RunningShell):
 
     def _to_path_field(self, event):
         if len(self.screen_stack) > 1:
+            self._hear(event.character)
             return
         field = self.query_one(PathInput)
         if self.focused is not field and event.character != " ":
             self.screen.set_focus(field)
         self.burst.key()
+
+    def _hear(self, character):
+        if isinstance(self.focused, Input):
+            return
+        self.burst.key()
+        self.heard += character
+        self._wait_for_quiet(self._hearing_paused)
+
+    def _hearing_paused(self):
+        heard, self.heard = self.heard, ""
+        if self.burst.dropped():
+            self._take_text(heard)
+        self.burst.clear()
+
+    def _wait_for_quiet(self, then):
+        if self.quiet_timer is not None:
+            self.quiet_timer.stop()
+        self.quiet_timer = self.set_timer(QUIET_S, then)
 
     def on_paste(self, event):
         """Files dropped on the window, or a path pasted."""
@@ -63,12 +86,11 @@ class RestorerApp(RunningShell):
 
     def on_input_changed(self, event):
         """Waits for the typing to pause, then looks whether it was a drop."""
-        if self.quiet_timer is not None:
-            self.quiet_timer.stop()
+        if not isinstance(event.input, PathInput):
+            return
         if not event.value:
             self.burst.clear()
-            return
-        self.quiet_timer = self.set_timer(QUIET_S, self._typing_paused)
+        self._wait_for_quiet(self._typing_paused)
 
     def _typing_paused(self):
         if self.burst.dropped():
@@ -76,9 +98,15 @@ class RestorerApp(RunningShell):
 
     def on_input_submitted(self, event):
         """Enter adds the path; in an empty field it starts, or looks into the input folder like the plain console."""
+        if not isinstance(event.input, PathInput):
+            return
         if event.value.strip():
             self._take_text(event.value)
-        elif self.queue.having(WAITING):
+        else:
+            self._enter_in_empty_field()
+
+    def _enter_in_empty_field(self):
+        if self.queue.having(WAITING):
             self.action_start()
         elif self.phase == QUEUE:
             self._use_input_folder()
@@ -178,7 +206,12 @@ class RestorerApp(RunningShell):
         """Takes the selected file out of the list."""
         paths = list(self.queue.entries)
         row = self.query_one(DataTable).cursor_row
-        if 0 <= row < len(paths) and self.queue.entries[paths[row]].state != RUNNING:
-            self.queue.remove(paths[row])
-            self.say(f"Removed {paths[row].name} from the list (the file itself stays)")
-            self._refresh_all()
+        if not 0 <= row < len(paths):
+            return
+        if not self.queue.remove(paths[row]):
+            self.say(f"{paths[row].name} is part of the run: stop the run to leave it out", warn=True)
+            return
+        self.say(f"Removed {paths[row].name} from the list (the file itself stays)")
+        if self.phase == RESULTS and not len(self.queue):
+            self.phase = QUEUE
+        self._refresh_all()

@@ -173,7 +173,7 @@ def notice_due():
     """Whether the next run would print the first-run notice: the text interface shows it before it starts that run."""
     settings = _settings()
     channels = settings and (_token(settings, "BETTERSTACK_LOG_TOKEN") or _token(settings, "BETTERSTACK_ERROR_KEY"))
-    return bool(channels) and not installation_id.path().exists()
+    return bool(channels) and not installation_id.known()
 
 
 def _announce():

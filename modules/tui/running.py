@@ -9,7 +9,7 @@ from .file_queue import ALREADY, DONE, FAILED, FINISHED, RUNNING, STOPPED, WAITI
 from .log_card import LogCard
 from .run_card import RunCard
 from .runner import Run
-from .shell import RESULTS, RUN, Shell
+from .shell import QUEUE, RESULTS, RUN, Shell
 
 ENDS_WHEN_STOPPED = {WAITING: STOPPED, RUNNING: STOPPED}
 ENDS_WHEN_LOST = {WAITING: FAILED, RUNNING: FAILED}
@@ -28,7 +28,7 @@ class RunningShell(Shell):
         super().__init__()
         self.close_when_done, self.run_class = close_when_done, run_class
         self.run_child, self.last_report = None, {}
-        self.last_error, self.outcome = "", None
+        self.outcome = None
 
     def _retry(self):
         self.queue.move((FAILED, STOPPED), WAITING)
@@ -52,19 +52,29 @@ class RunningShell(Shell):
 
     def _start(self):
         files = self._files_to_run()
-        self.run_child, self.last_report, self.last_error = self.run_class(files), {}, ""
+        self.run_child, self.last_report = self.run_class(files), {}
+        self.queue.give(files)
         self.notes = {path: note for path, note in self.notes.items() if path not in files}
         try:
             self.run_child.start()
         except OSError as exc:
-            self._finish_run()
-            self.say(f"Could not start the restoration: {exc}", warn=True)
+            self._could_not_start(exc)
             return
         self.phase = RUN
         self.query_one(RunCard).begin(self.engine)
         self.say("")
         self._refresh_all()
         self._show_progress()
+
+    def _could_not_start(self, exc):
+        """The files stay in the list for another try, unless nobody is there to try."""
+        self._finish_run()
+        self.phase = QUEUE
+        self.say(f"Could not start the restoration: {exc}", warn=True)
+        self._refresh_all()
+        if self.close_when_done:
+            self.queue.move((WAITING,), FAILED)
+            self.exit_with_result()
 
     def tick(self):
         """Four times a second: the child's lines, its report, and whether it has ended."""
@@ -80,14 +90,10 @@ class RunningShell(Shell):
         for line in lines:
             self.query_one(LogCard).note(line)
             self.query_one(RunCard).note(line)
-            if "[Error]" in line:
-                self.last_error = line.split("[Error]", 1)[1].strip()
 
     def _note_failures(self):
-        """A file that has just failed takes the last error as its reason: the child prints it before it reports."""
-        failed = [entry.path for entry in self.queue.having(FAILED) if entry.path not in self.notes]
-        for path in failed:
-            self.notes[path] = self.last_error
+        """The reason of every failed file, as the child reported it."""
+        self.notes.update({entry.path: entry.error for entry in self.queue.having(FAILED) if entry.error})
 
     def _take_report(self, report):
         if not report or report == self.last_report:
@@ -138,13 +144,14 @@ class RunningShell(Shell):
     def _settle(self, run, stopped):
         """Every file of the run gets its last state: one the child never finished was stopped, or lost with it."""
         ends = ENDS_WHEN_STOPPED if stopped else ENDS_WHEN_LOST
-        for entry in filter(None, map(self.queue.entries.get, run.files)):
+        for entry in map(self.queue.entries.get, self.queue.given):
             entry.state = ends.get(entry.state) or _done_state(entry, run.started)
 
     def _finish_run(self):
         if self.run_child is not None:
             self.run_child.close()
             self.run_child = None
+        self.queue.give(())
 
     def _focus_results(self):
         self.query_one("#retry" if self.queue.having(FAILED, STOPPED) else "#quit").focus()
@@ -189,6 +196,8 @@ class RunningShell(Shell):
     def exit_with_result(self):
         """Leaves with the exit status the plain console would give."""
         if self.phase == RUN:
+            # A file may have ended since the last tick.
+            self.queue.apply(self.run_child.report())
             self._settle(self.run_child, True)
         self.outcome = self._status()
         self.exit(self.outcome)

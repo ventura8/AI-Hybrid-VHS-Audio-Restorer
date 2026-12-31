@@ -14,6 +14,7 @@ from modules.run_phases import format_duration
 from . import wording
 
 MARKS = {run_phases.DONE: "[x]", run_phases.RUNNING: "[>]", run_phases.WAITING: "[ ]"}
+SIDE_BY_SIDE = "Several files are restored side by side:\neach file's steps are in its log under logs."
 CHOSEN = re.compile(r"\[AI Auto-Decision\] Target Mode: '(\w+)'")
 GIB = 1024**3
 
@@ -27,6 +28,11 @@ def step_line(step, width=29):
         run_phases.WAITING: f"about {left}",
     }
     return f"{MARKS[state]} {step['text'][:width]:<{width}} {times[state]}"
+
+
+def steps_text(file):
+    """Every step a line; {} is a run of several files at once (`run_report.progress`)."""
+    return SIDE_BY_SIDE if file == {} else "\n".join(map(step_line, (file or {}).get("steps", ())))
 
 
 def speed_text(length_s, whole_s):
@@ -69,7 +75,7 @@ class RunCard(Vertical):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.expanded, self.report, self.engine = False, {}, ""
+        self.expanded, self.report, self.mode, self.engine = False, {}, "", ""
 
     def compose(self) -> ComposeResult:
         yield Static(id="activity", markup=False)
@@ -97,12 +103,12 @@ class RunCard(Vertical):
 
     def begin(self, engine):
         """A new run."""
-        self.engine = engine
+        self.mode = self.engine = engine
 
     def note(self, line):
         """A line of the log: the engine `auto` chose is read from it."""
         chosen = CHOSEN.search(line)
-        if chosen and self.engine == "auto":
+        if chosen and self.mode == "auto":
             self.engine = f"{chosen[1]} (auto)"
 
     def show(self, report, heading):
@@ -116,7 +122,7 @@ class RunCard(Vertical):
     def _show_details(self):
         if not self.expanded:
             return
-        file = self.report.get("file") or {}
-        self.query_one("#steps", Static).update("\n".join(map(step_line, file.get("steps", ()))))
+        file = self.report.get("file")
+        self.query_one("#steps", Static).update(steps_text(file))
         facts = {"Engine": self.engine, **file_facts(file), **computer_facts()}
         self.query_one("#facts", Static).update(facts_text(facts))

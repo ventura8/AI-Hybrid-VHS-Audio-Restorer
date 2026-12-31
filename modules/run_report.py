@@ -3,7 +3,7 @@
 The text interface (`modules/tui`) runs the plain app as a child and reads this file. Nothing here changes a
 restoration: without the variable every call returns at once, and a report that cannot be written is skipped.
 
-    {"files": [{"path": ..., "state": "queued|running|done|failed", "length_s": 2530.0, "took_s": 811.0}],
+    {"files": [{"path": ..., "state": "queued|running|done|failed", "length_s": 2530.0, "took_s": 811.0, "error": ""}],
      "file": {"length_s": ..., "elapsed_s": ..., "left_s": ..., "steps": [{"text", "state", "took_s", "left_s"}]},
      "fraction": 0.37, "left_s": 511.0, "elapsed_s": 302.0, "activity": "Restoring the whole tape"}
 """
@@ -17,6 +17,9 @@ from pathlib import Path
 REPORT_ENV = "AI_RESTORE_REPORT_FILE"
 QUEUED, RUNNING, DONE, FAILED = "queued", "running", "done", "failed"
 WRITE_EVERY_S = 0.5
+# A file's end may be the last write there is, so it is tried again while a reader has the report open.
+END_TRIES, END_WAIT_S = 20, 0.02
+ERROR_MARK = "[Error]"
 # The run counts a file of unknown length as one second.
 UNKNOWN_S = 1.0
 
@@ -29,13 +32,20 @@ class Report:
         self.states = dict.fromkeys((str(path) for path in paths), QUEUED)
         self.progress = {"fraction": 0.0, "left_s": None, "elapsed_s": 0.0, "activity": "", "file": None}
         self.lengths, self.started, self.took = {}, {}, {}
+        self.errors, self.last_error = {}, ""
         self.lock = threading.Lock()
         self.written = float("-inf")
 
     def text(self):
         """The report as JSON."""
         files = [
-            {"path": path, "state": state, "length_s": self.lengths.get(path), "took_s": self.took.get(path)}
+            {
+                "path": path,
+                "state": state,
+                "length_s": self.lengths.get(path),
+                "took_s": self.took.get(path),
+                "error": self.errors.get(path, ""),
+            }
             for path, state in self.states.items()
         ]
         return json.dumps({"files": files, **self.progress})
@@ -43,13 +53,22 @@ class Report:
     def enter(self, path, state):
         """`path` is now `state`; a file that ends took the time since it last started."""
         self.states[path] = state
+        if state == FAILED:
+            self.errors[path] = self.last_error
         if state == RUNNING:
-            self.started[path] = time.monotonic()
+            self.started[path], self.last_error = time.monotonic(), ""
         elif path in self.started:
             self.took[path] = time.monotonic() - self.started.pop(path)
 
+    def finish(self):
+        """Writes a file's end, again when that fails: no later write may come."""
+        for _ in range(END_TRIES):
+            if self.write():
+                return
+            time.sleep(END_WAIT_S)
+
     def write(self):
-        """Replaces the file; a reader that has it open on Windows makes the replace fail, and the next write says more."""
+        """Replaces the file and says whether it could: a reader that has it open on Windows makes the replace fail."""
         self.written = time.monotonic()
         partial = self.target.with_suffix(".partial")
         try:
@@ -57,6 +76,8 @@ class Report:
             os.replace(partial, self.target)
         except OSError:
             self.written = float("-inf")
+            return False
+        return True
 
 
 _ACTIVE = {}
@@ -82,7 +103,17 @@ def file_state(path, state):
     if report is not None:
         with report.lock:
             report.enter(str(path), state)
-            report.write()
+            if state in (DONE, FAILED):
+                report.finish()
+            else:
+                report.write()
+
+
+def said(line):
+    """A log line: the last error before a file fails is its reason."""
+    report = _ACTIVE.get("report")
+    if report is not None and ERROR_MARK in str(line):
+        report.last_error = str(line).split(ERROR_MARK, 1)[1].strip()
 
 
 def lengths(seconds_by_path):
@@ -100,7 +131,8 @@ def result(path, succeeded):
 
 
 def progress(fraction, elapsed_s, left_s, activity="", file=None):
-    """How far the whole run is; written at most every `WRITE_EVERY_S`."""
+    """How far the whole run is; written at most every `WRITE_EVERY_S`. `file` is None before a file's figures are known,
+    and {} where files run side by side and none has figures of its own."""
     report = _ACTIVE.get("report")
     if report is None:
         return

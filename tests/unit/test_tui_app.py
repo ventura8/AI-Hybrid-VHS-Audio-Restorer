@@ -1,8 +1,6 @@
 """The text interface on Textual's test terminal: adding files every way, a run, stopping and leaving (modules/tui/app.py)."""
 
-import asyncio
 import os
-import time
 from pathlib import Path
 
 import pytest
@@ -13,70 +11,12 @@ from modules import better_stack
 from modules.tui import app as tui
 from modules.tui import dialogs, file_queue, running, shell, theme, wording
 from modules.tui.browse import DRIVES, Browser
-from tests.unit.tui_pilot import PatientPilot
-
-
-class FakeRun:
-    """A run the test moves on by hand."""
-
-    refuses = False
-
-    def __init__(self, files):
-        self.files, self.started, self.stop_asked = list(files), time.time(), None
-        self.code, self.lines, self.said, self.closed = None, [], {}, False
-
-    def start(self):
-        if self.refuses:
-            raise OSError("no more processes")
-
-    def drain(self):
-        lines, self.lines = self.lines, []
-        return lines
-
-    def report(self):
-        return self.said
-
-    def exit_code(self):
-        return self.code
-
-    def stop(self):
-        self.stop_asked, self.code = 1.0, 1
-
-    def close(self):
-        self.closed = True
-
-    def states(self, *states, **more):
-        self.said = {"files": [{"path": str(path), "state": state} for path, state in zip(self.files, states)], **more}
+from tests.unit.tui_pilot import FakeRun, drive, turn, two_tapes
 
 
 @pytest.fixture(name="tapes")
 def _tapes(tmp_path, monkeypatch):
-    monkeypatch.setattr(better_stack, "notice_due", lambda: False)
-    monkeypatch.setattr(theme.os_accent, "read", lambda: ("#637593", True))
-    monkeypatch.setattr(tui, "INPUT_DIR", tmp_path / "input")
-    files = [tmp_path / "tape one.mp4", tmp_path / "tape two.mkv"]
-    for file in files:
-        file.write_bytes(b"0" * 2000)
-    return files
-
-
-def drive(steps, paths=(), size=(110, 34), **options):
-    """Runs `steps(app, pilot)` in the interface; returns the app."""
-
-    async def session():
-        app = tui.RestorerApp(paths, run_class=options.pop("run_class", FakeRun), **options)
-        async with app.run_test(size=size) as pilot:
-            await pilot.pause(0.2 if paths else 0)
-            await steps(app, PatientPilot(app, pilot))
-        return app
-
-    return asyncio.run(session())
-
-
-async def turn(app, pilot):
-    """One tick of the clock."""
-    app.tick()
-    await pilot.pause()
+    return two_tapes(tmp_path, monkeypatch)
 
 
 def test_files_dropped_as_a_paste(tapes):
@@ -165,10 +105,11 @@ def test_a_run_from_start_to_results(tapes):
     async def steps(app, pilot):
         run = app.run_child
         run.states("done", "running", fraction=0.5, left_s=60.0, elapsed_s=61.0, activity="Restoring")
-        run.lines = ["one line", "   [Error] No audio track in this file, so there is nothing to restore"]
+        run.lines = ["one line", "another"]
         await turn(app, pilot)
         assert "File 2 of 2: tape two.mkv" in app._now_text("Restoring")
         run.states("done", "failed", fraction=1.0)
+        run.said["files"][1]["error"] = "No audio track in this file, so there is nothing to restore"
         os.utime(app.queue.entries[tapes[0]].output, (1, 1))
         run.code = 1
         await turn(app, pilot)

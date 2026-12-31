@@ -156,7 +156,7 @@ class Shell(App):
         shown = {
             "start": self.phase == QUEUE,
             "input-folder": self.phase == QUEUE and len(self.queue) == 0,
-            "remove": bool(waiting),
+            "remove": self._can_remove(),
             "settings-button": not running,
             "retry": self.phase == RESULTS and bool(self.queue.having(FAILED, STOPPED)),
             "stop": running,
@@ -165,12 +165,15 @@ class Shell(App):
         for name, visible in shown.items():
             self.query_one(f"#{name}").display = visible
 
+    def _can_remove(self):
+        return any(map(self.queue.removable, self.queue.entries))
+
     def check_action(self, action, parameters):
         """The footer shows only the keys that do something now."""
         del parameters
         allowed = {
             "start": self.phase != RUN and bool(self.queue.having(WAITING)),
-            "remove": bool(self.queue.having(WAITING)),
+            "remove": self._can_remove(),
             "settings": self.phase != RUN,
             "details": self.phase == RUN,
             "log": self.phase != QUEUE,

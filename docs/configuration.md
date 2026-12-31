@@ -6174,7 +6174,11 @@ environment and the command line, not by `config.yaml`:
 | `--no-tui`, `AI_RESTORE_TUI=0` | Always the plain console |
 | `AI_RESTORE_TUI=1` | Also in a small window or beside a screen reader |
 | `--no-pause` | The interface closes when the run is done |
-| `--files-from LIST` | Reads the files to restore from LIST, one path a line |
+| `--files-from LIST` | Reads the files to restore from LIST |
+
+`AI_RESTORE_NO_PAUSE=1` does what `--no-pause` does. An interface opened by
+`start.bat` stays open all the same. LIST holds one path a line, or a JSON array
+when its name ends in `.json`.
 
 Its exit status is the plain console's; a stopped file counts as failed.
 

@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 _WINDOWS_TOKEN = re.compile(r"\"([^\"]+)\"|'((?:[^']|'')+)'|(\S+)")
+_LOCALHOST = re.compile(r"^localhost(?=/)", re.IGNORECASE)
 _DRIVE = re.compile(r"^/?([A-Za-z]:[\\/].*)$", re.DOTALL)
 
 
@@ -26,10 +27,18 @@ def _from_uri(text):
     scheme, mark, rest = text.partition("://")
     if not mark or scheme.lower() != "file":
         return text
-    drive = _DRIVE.match(rest)
+    drive = _DRIVE.match(_LOCALHOST.sub("", rest))
     if drive:
         return unquote(drive.group(1))
-    parts = urlsplit(text.replace("#", "%23").replace("?", "%3F"))
+    return _from_parts(text)
+
+
+def _from_parts(text):
+    """The path of an address without a drive; one no address can be is text."""
+    try:
+        parts = urlsplit(text.replace("#", "%23").replace("?", "%3F"))
+    except ValueError:
+        return text
     host = "" if parts.netloc.lower() in ("", "localhost") else f"//{parts.netloc}"
     return host + unquote(parts.path)
 

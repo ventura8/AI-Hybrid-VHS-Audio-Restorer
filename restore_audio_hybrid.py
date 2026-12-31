@@ -13,6 +13,7 @@ from modules import (
     better_stack,
     ear_listener,
     exit_pause,
+    file_list,
     process_start,
     run_report,
     run_status,
@@ -68,7 +69,6 @@ EXIT_TASKS_FAILED = 1
 EXIT_NOTHING_RAN = 2
 # The launcher's own switch (restore_audio_tui.py), accepted here too: this file is always the plain console.
 NO_TUI_FLAG = "--no-tui"
-FILES_FROM_FLAG = "--files-from"
 _PROCESSING_EXPORTS = ("get_video_duration_sec", "process_hybrid_audio")
 
 
@@ -84,16 +84,6 @@ def __getattr__(name):
 def _processing(name):
     """Returns `name` from this module's globals (honouring test patches) or lazily from `modules.processing`."""
     return globals()[name] if name in globals() else __getattr__(name)
-
-
-def _expand_file_list(argv):
-    """`argv` with `--files-from LIST` replaced by the paths in LIST: a long queue does not fit a Windows command line."""
-    if FILES_FROM_FLAG not in argv[:-1]:
-        return argv
-    at = argv.index(FILES_FROM_FLAG)
-    _flag, listed, *after = argv[at:]
-    lines = Path(listed).read_text(encoding="utf-8").split("\n")
-    return [*argv[:at], *filter(None, lines), *after]
 
 
 def _wants_help(argv):
@@ -120,7 +110,11 @@ def main():
         _print_help()
         return EXIT_OK
     sys.argv[:], no_pause = exit_pause.strip_flag(sys.argv)
-    sys.argv[:] = _expand_file_list([arg for arg in sys.argv if arg != NO_TUI_FLAG])
+    try:
+        sys.argv[:] = file_list.expand([arg for arg in sys.argv if arg != NO_TUI_FLAG])
+    except (OSError, ValueError) as exc:
+        print(f"[Error] The list after {file_list.FLAG} cannot be read: {exc}")
+        return EXIT_NOTHING_RAN
     with better_stack.session(PROCESS_MODE, TWO_PASS_ENABLE):
         better_stack.event("run_started")
         status = _run_restoration(no_pause)

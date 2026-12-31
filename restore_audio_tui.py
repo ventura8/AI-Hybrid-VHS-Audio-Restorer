@@ -5,9 +5,23 @@
 loaded only when it is needed here: it brings torch, and this process stays open for as long as the run takes.
 """
 
+import subprocess
 import sys
+from pathlib import Path
 
 from modules.tui import launch
+
+CONSOLE = Path(__file__).resolve().with_name("restore_audio_hybrid.py")
+
+
+def _in_new_interpreter(argv):
+    """The plain console as a child in this terminal; Ctrl+C reaches it too, and this waits for how it ends."""
+    child = subprocess.Popen([sys.executable, str(CONSOLE), *argv])
+    while True:
+        try:
+            return child.wait()
+        except KeyboardInterrupt:
+            continue
 
 
 def main():
@@ -15,6 +29,8 @@ def main():
     outcome = launch.run(sys.argv[1:])
     if not isinstance(outcome, launch.PlainConsole):
         return outcome
+    if outcome.fresh:
+        return _in_new_interpreter(outcome.argv)
     import restore_audio_hybrid
 
     sys.argv[1:] = outcome.argv

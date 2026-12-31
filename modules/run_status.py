@@ -161,6 +161,7 @@ def _phases():
 
 def note_log(message):
     """Reads a `[Step n/m]` log line: the current file entered step n of m. Two-pass goes by its own stages."""
+    run_report.said(message)
     match = STEP_RE.search(str(message))
     phases = _phases()
     if phases is None or not match:
@@ -337,7 +338,7 @@ class Batch:
         """The batch's progress, for the text interface."""
         fraction, elapsed = self.fraction(), time.time() - self.started
         left = elapsed * (1.0 - fraction) / fraction if fraction >= MIN_ETA_FRACTION else None
-        run_report.progress(fraction, elapsed, left, f"{len(self.finished)} of {len(self.durations)} files finished")
+        run_report.progress(fraction, elapsed, left, f"{len(self.finished)} of {len(self.durations)} files finished", {})
 
     def line(self):
         """The batch's status text."""

@@ -37,6 +37,11 @@ def identity(announce):
     return _read_quietly() or _first_use(announce)
 
 
+def known():
+    """Whether a usable id is stored; without one the next run says its first-run notice."""
+    return _read_quietly() is not None
+
+
 def _is_uuid4(value):
     """Whether `value` is a UUID4 in its canonical form, so an edited file cannot send anything else."""
     try:

@@ -37,8 +37,9 @@ def _line(key):
 def judged(user_config):
     """The settings the app would run with for a parsed file, and the warnings it would print."""
     settings, printed = config.default_settings(), io.StringIO()
-    with contextlib.redirect_stdout(printed):
+    with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
         config.apply_user_config(settings, dict(user_config))
+        settings.update(config.usable_model_names(settings))
         settings["batch_jobs"] = batch_jobs.parse(settings.get("batch_jobs"))
     return settings, printed.getvalue()
 
@@ -50,6 +51,11 @@ def choices(key):
     stem = f"VALID_{key.upper()}"
     names = (stem, f"{stem}S", f"{stem.removesuffix('Y')}IES")
     return tuple(sorted(next((getattr(config, name) for name in names if hasattr(config, name)), ())))
+
+
+def _same(taken, value):
+    """Whether the loader took `value`; True is not the number 1 here, though Python calls them equal."""
+    return taken == value and isinstance(taken, bool) == isinstance(value, bool)
 
 
 def _written(value, before):
@@ -93,7 +99,12 @@ class ConfigFile:
     def all(self):
         """Every setting with one value, the file's own first and in its order; lists and tables are left to an editor."""
         keys = dict.fromkeys([*self.content, *self.settings])
-        return [Setting(key, self.settings[key]) for key in keys if isinstance(self.settings.get(key), _SCALARS)]
+        return [Setting(key, self._shown(key)) for key in keys if isinstance(self.settings.get(key), _SCALARS)]
+
+    def _shown(self, key):
+        """The value as the file writes it (0, not the loader's 0.0), so putting it back restores the same bytes."""
+        written, taken = self.content.get(key), self.settings[key]
+        return written if isinstance(written, _SCALARS) and _same(taken, written) else taken
 
     def comment(self, key):
         """What the file says about a setting: the comment above it, from the line that names it when one does."""
@@ -106,13 +117,15 @@ class ConfigFile:
         return "\n".join(line.lstrip("#").removeprefix(" ").rstrip() for line in _about(key, block)).strip()
 
     def change(self, key, value):
-        """Writes a new value; Refused when the app would not take it or the file cannot be written."""
+        """Writes a new value; Refused when the app would not take it or the file cannot be written. The file is read
+        again first: an editor or a second window may have changed it since."""
+        self.reload()
         text = self._changed(key, value)
         content = _parsed(text)
         if content != {**self.content, key: value}:
             raise Refused(f"Could not change {key} in {self.path.name}; edit the file instead")
         settings, warnings = judged(content)
-        if settings.get(key) != value:
+        if not _same(settings.get(key), value):
             raise Refused(_reason(key, value, warnings))
         self._write(text)
         self.text, self.content, self.settings = text, content, settings
@@ -155,7 +168,11 @@ def _remove(name):
 def _reason(key, value, warnings):
     """The loader's own words on the setting, without its prefix."""
     said = [line for line in warnings.splitlines() if key in line]
-    return said[0].removeprefix("[Warning] ").split("; falling back")[0] if said else f"{value!r} is no value for {key}"
+    return (
+        said[0].removeprefix("[Warning] ").removeprefix("[Config] ").split("; falling back")[0]
+        if said
+        else f"{value!r} is no value for {key}"
+    )
 
 
 def _split(block):

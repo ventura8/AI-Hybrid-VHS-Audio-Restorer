@@ -1670,9 +1670,23 @@ def _model_filename(setting, value, default=""):
     return _sanitized_model_name(setting, value, default, _is_bare_filename)
 
 
+_DEFAULT_MODEL_NAMES = {
+    "vocals_model": DEFAULT_VOCALS_MODEL,
+    "background_model": DEFAULT_BACKGROUND_MODEL,
+    "denoise_model": DEFAULT_DENOISE_MODEL,
+}
+
+
 def _arnndn_model_filename(setting, value, default):
     """An arnndn_model setting reduced to a safe bare `.rnnn` filename inside the model store."""
     return _sanitized_model_name(setting, value, default, _is_bare_arnndn_name)
+
+
+def usable_model_names(settings):
+    """The model names of `settings` as a run would take them; one it would not falls back and is named on stderr."""
+    names = ("vocals_model", "background_model", "denoise_model", "apl_neural_model", "apl_music_neural_model")
+    taken = {name: _model_filename(name, settings.get(name), _DEFAULT_MODEL_NAMES.get(name, "")) for name in names}
+    return {**taken, "arnndn_model": _arnndn_model_filename("arnndn_model", settings.get("arnndn_model"), DEFAULT_ARNNDN_MODEL)}
 
 
 # AI Configs

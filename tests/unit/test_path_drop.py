@@ -75,3 +75,8 @@ def test_an_unknown_system_is_asked_and_quotes_that_do_not_close_are_text(tapes,
 
 def test_text_no_path_can_hold_does_not_exist():
     assert path_drop._exists("a\0b") is False
+
+
+def test_an_address_that_is_none_is_text_and_localhost_is_here():
+    assert path_drop.paths_in("file://[", windows=True) == [path_drop.Path("file://[")]
+    assert path_drop.paths_in("file://localhost/C:/tapes/a%20b.mp4", windows=True) == [path_drop.Path("C:/tapes/a b.mp4")]

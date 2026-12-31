@@ -33,7 +33,9 @@ time it took.
 F3 or a click on the card shows the details: every step with its time or what
 it still needs, the engine `auto` chose, this file's share, its speed against
 playing time, and how busy the computer is. The times left are estimates,
-corrected as steps finish.
+corrected as steps finish. Where several files are restored side by side
+(`batch_jobs`, only with two-pass off), the details have the engine and the
+computer only.
 
 ![The card with its details](../assets/screenshots/tui_details.png)
 

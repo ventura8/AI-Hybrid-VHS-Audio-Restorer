@@ -171,3 +171,15 @@ def test_lengths_without_a_report_are_dropped():
     run_report.begin([], {})
     run_report.lengths({"a.mp4": 5.0})
     assert not run_report.reporting()
+
+
+def test_every_file_has_its_own_engine_and_files_side_by_side_no_steps(monkeypatch):
+    async def steps(app, _pilot, card):
+        for engine in ("cathar", "auto_pure_linear"):
+            card.note(f"  [AI Auto-Decision] Target Mode: '{engine}'")
+        assert card.engine == "auto_pure_linear (auto)"
+        card.show({**REPORT, "file": {}}, "1 of 3 files finished")
+        card.expand(True)
+        assert _text(app, "#steps") == run_card.SIDE_BY_SIDE
+
+    drive(steps, monkeypatch)

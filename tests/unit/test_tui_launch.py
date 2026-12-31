@@ -128,7 +128,7 @@ def test_no_pause_closes_it_when_done_and_a_mark_that_cannot_be_left_is_no_error
 @pytest.mark.parametrize("ending", [None, RuntimeError("broken")])
 def test_a_breakdown_hands_the_files_to_the_plain_console(fake, monkeypatch, ending, capsys):
     monkeypatch.setattr(fake, "ending", ending)
-    assert launch.run(["--no-pause", "a.mp4"], {}) == launch.PlainConsole(["a.mp4", "--no-pause"])
+    assert launch.run(["--no-pause", "a.mp4"], {}) == launch.PlainConsole(["a.mp4", "--no-pause"], fresh=True)
     assert fake.last.closed
     assert "Going on in the plain console" in capsys.readouterr().out
 
@@ -165,3 +165,41 @@ def test_the_file_run_as_a_program_exits_with_the_status(monkeypatch):
     with pytest.raises(SystemExit) as stop:
         runpy.run_path(restore_audio_tui.__file__, run_name="__main__")
     assert stop.value.code == 3
+
+
+def test_the_environment_asks_for_no_pause_too(fake):
+    launch.run(["a.mp4"], {"AI_RESTORE_NO_PAUSE": "1"})
+    assert fake.last.close_when_done is True
+
+
+def test_a_list_of_files_is_read_here_and_a_bad_one_left_to_the_console(fake, tmp_path):
+    listed = tmp_path / "files.txt"
+    listed.write_text("a.mp4\nb.mp4\n", encoding="utf-8")
+    launch.run(["--files-from", str(listed)], {})
+    assert fake.last.paths == [Path("a.mp4"), Path("b.mp4")]
+    missing = ["--files-from", str(tmp_path / "none.txt")]
+    assert launch.run(missing, {}) == launch.PlainConsole(missing)
+
+
+def test_after_a_breakdown_the_console_is_a_new_interpreter(monkeypatch):
+    waits = [KeyboardInterrupt(), 1]
+
+    def wait():
+        given = waits.pop(0)
+        if isinstance(given, KeyboardInterrupt):
+            raise given
+        return given
+
+    started = []
+    monkeypatch.setattr(restore_audio_tui.subprocess, "Popen", lambda command: started.append(command) or SimpleNamespace(wait=wait))
+    monkeypatch.setattr(launch, "run", lambda _argv: launch.PlainConsole(["a.mp4"], fresh=True))
+    assert restore_audio_tui.main() == 1
+    assert started == [[sys.executable, str(restore_audio_tui.CONSOLE), "a.mp4"]]
+
+
+def test_why_nothing_ran_is_left_in_the_terminal(fake, monkeypatch, capsys):
+    monkeypatch.setattr(fake, "ending", launch.EXIT_NOTHING_RAN)
+    monkeypatch.setattr(fake, "__len__", lambda _self: 0)
+    monkeypatch.setattr(fake, "said", "Not found: a.mp4", raising=False)
+    assert launch.run(["--no-pause", "a.mp4"], {}) == launch.EXIT_NOTHING_RAN
+    assert capsys.readouterr().out == "Not found: a.mp4\n"

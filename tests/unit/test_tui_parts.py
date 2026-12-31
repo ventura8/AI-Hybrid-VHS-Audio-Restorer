@@ -39,12 +39,15 @@ def test_what_came_of_adding(folder):
 def test_a_failed_file_can_be_added_again_and_a_running_one_not_removed(folder):
     queue, tape = file_queue.Queue(), folder / "b.mp4"
     queue.add([tape])
+    queue.give([tape])
+    before = queue.remove(tape)
     queue.apply({"files": [{"path": str(tape), "state": "running"}, {"path": "unknown", "state": "done"}]})
-    assert queue.remove(tape) is False
+    assert (before, queue.remove(tape)) == (False, False)
     queue.apply({"files": [{"path": str(tape), "state": "failed"}]})
     assert queue.add([tape]).new == 1
-    assert queue.remove(tape) is True
-    assert queue.remove(tape) is False
+    queue.apply({"files": [{"path": str(tape), "state": "failed"}]})
+    assert len(queue.having("queued")) == 1
+    assert (queue.remove(tape), queue.remove(tape)) == (True, False)
 
 
 def test_unreadable_places_are_empty(tmp_path):

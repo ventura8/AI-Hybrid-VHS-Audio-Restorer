@@ -119,3 +119,26 @@ def test_choices_come_from_the_app(key, values):
 @pytest.mark.parametrize(("text", "value"), [(" 3 ", 3), ("0.5", 0.5), ("no", False), ("a: b", "a: b"), ("[", "["), ("", "")])
 def test_typed_values(text, value):
     assert typed(text) == value
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("cathar_alpha", True), ("arnndn_model", "../bad.rnnn"), ("denoise_model", "a/b.pth"), ("apl_neural_model", "..")],
+)
+def test_what_a_run_would_replace_is_refused_too(copy, key, value):
+    with pytest.raises(Refused, match=key):
+        copy.change(key, value)
+    assert copy.path.read_bytes() == SHIPPED.read_bytes()
+
+
+def test_an_edit_made_elsewhere_meanwhile_stays(copy):
+    copy.path.write_bytes(b"# mine\n" + SHIPPED.read_bytes().replace(b"batch_jobs: ", b"batch_jobs:  "))
+    copy.change("enhance_nfe", 65)
+    text = copy.path.read_text(encoding="utf-8")
+    assert (text.startswith("# mine\n"), "\nbatch_jobs:  " in text, "\nenhance_nfe: 65" in text) == (True, True, True)
+
+
+def test_every_number_shown_and_typed_back_restores_the_shipped_bytes(copy):
+    numbers = [item for item in copy.all() if isinstance(copy.content.get(item.key), (int, float))]
+    texts = {copy._changed(item.key, typed(str(item.value).lower())) for item in numbers}
+    assert (len(numbers) > 100, texts) == (True, {copy.text})
